@@ -3259,9 +3259,19 @@ describe("LSP completion: receiver methods", () => {
     assert.equal(stringItems[4]!.detail, "fn into_bytes() -> Bytes");
 
     const arrayItems = completionsAt(h, positionOf(METHODS_SOURCE, "push", "a."));
-    assert.deepEqual(arrayItems.map((item) => item.label), ["push", "pop", "get", "set", "len"]);
+    assert.deepEqual(arrayItems.map((item) => item.label), [
+      "push",
+      "pop",
+      "get",
+      "getUnchecked",
+      "set",
+      "setUnchecked",
+      "len",
+    ]);
     assert.equal(arrayItems[0]!.detail, "fn push(value: i32) -> unit");
     assert.equal(arrayItems[1]!.detail, "fn pop() -> i32");
+    assert.equal(arrayItems[3]!.detail, "fn getUnchecked(index: i32) -> i32");
+    assert.equal(arrayItems[5]!.detail, "fn setUnchecked(index: i32, value: i32) -> unit");
 
     const mapItems = completionsAt(h, positionOf(METHODS_SOURCE, "set", "map."));
     assert.deepEqual(mapItems.map((item) => item.label), [
@@ -3282,9 +3292,17 @@ describe("LSP completion: receiver methods", () => {
     assert.equal(setItems[0]!.detail, "fn add(value: bool) -> unit");
 
     const bytesItems = completionsAt(h, positionOf(METHODS_SOURCE, "push", "b."));
-    assert.deepEqual(bytesItems.map((item) => item.label), ["push", "get", "set", "len"]);
+    assert.deepEqual(bytesItems.map((item) => item.label), [
+      "push",
+      "get",
+      "getUnchecked",
+      "set",
+      "setUnchecked",
+      "len",
+    ]);
     assert.equal(bytesItems[0]!.detail, "fn push(value: i32) -> unit");
-    assert.equal(bytesItems[2]!.detail, "fn set(index: i32, value: i32) -> unit");
+    assert.equal(bytesItems[3]!.detail, "fn set(index: i32, value: i32) -> unit");
+    assert.equal(bytesItems[4]!.detail, "fn setUnchecked(index: i32, value: i32) -> unit");
   });
 
   it("completes enum variants after '::' and impl methods on an enum receiver", () => {

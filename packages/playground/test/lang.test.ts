@@ -761,12 +761,19 @@ describe("createLanguageService receiver methods", () => {
 
     const arrayLine = 29; // `  a.push(1);`
     const arrayItems = service.completions(PROGRAM, arrayLine, afterDot(arrayLine, "a"));
-    assert.deepEqual(
-      arrayItems.map((item) => item.label),
-      ["push", "pop", "get", "set", "len"],
-    );
+    assert.deepEqual(arrayItems.map((item) => item.label), [
+      "push",
+      "pop",
+      "get",
+      "getUnchecked",
+      "set",
+      "setUnchecked",
+      "len",
+    ]);
     assert.equal(arrayItems[0]!.detail, "fn push(value: i32) -> unit");
     assert.equal(arrayItems[1]!.detail, "fn pop() -> i32");
+    assert.equal(arrayItems[3]!.detail, "fn getUnchecked(index: i32) -> i32");
+    assert.equal(arrayItems[5]!.detail, "fn setUnchecked(index: i32, value: i32) -> unit");
   });
 
   it("offers enum impl methods after a dot and the variants after '::'", () => {

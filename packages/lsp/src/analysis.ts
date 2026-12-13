@@ -2863,14 +2863,38 @@ const ARRAY_METHODS: readonly BuiltinMethodSpec[] = [
   { name: "push", signature: "fn push(value: T) -> unit", builtin: "array_push" },
   { name: "pop", signature: "fn pop() -> T", builtin: "array_pop" },
   { name: "get", signature: "fn get(index: i32) -> T", builtin: "array_get" },
+  {
+    name: "getUnchecked",
+    signature: "fn getUnchecked(index: i32) -> T",
+    documentation:
+      "Return the element at `index` with no bounds check emitted. Out of range the read is undefined within the sandbox — it may read garbage, corrupt the heap, or trap; use it only where a proof the analysis cannot see holds.",
+  },
   { name: "set", signature: "fn set(index: i32, value: T) -> unit", builtin: "array_set" },
+  {
+    name: "setUnchecked",
+    signature: "fn setUnchecked(index: i32, value: T) -> unit",
+    documentation:
+      "Overwrite the element at `index` with no bounds check emitted. Out of range the write is undefined within the sandbox — it may corrupt the heap or trap; use it only where a proof the analysis cannot see holds.",
+  },
   { name: "len", signature: "fn len() -> i32", builtin: "array_len" },
 ];
 
 const BYTES_METHODS: readonly BuiltinMethodSpec[] = [
   { name: "push", signature: "fn push(value: i32) -> unit", builtin: "bytes_push" },
   { name: "get", signature: "fn get(index: i32) -> i32", builtin: "bytes_get" },
+  {
+    name: "getUnchecked",
+    signature: "fn getUnchecked(index: i32) -> i32",
+    documentation:
+      "Return the byte at `index` as an i32 with no bounds check emitted. Out of range the read is undefined within the sandbox — it may read garbage, corrupt the heap, or trap; use it only where a proof the analysis cannot see holds.",
+  },
   { name: "set", signature: "fn set(index: i32, value: i32) -> unit", builtin: "bytes_set" },
+  {
+    name: "setUnchecked",
+    signature: "fn setUnchecked(index: i32, value: i32) -> unit",
+    documentation:
+      "Overwrite the byte at `index` with `value`'s low 8 bits, no bounds check emitted. Out of range the write is undefined within the sandbox — it may corrupt the heap or trap; use it only where a proof the analysis cannot see holds.",
+  },
   { name: "len", signature: "fn len() -> i32", builtin: "bytes_len" },
 ];
 

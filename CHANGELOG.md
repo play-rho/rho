@@ -20,6 +20,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   in place — the slot keeps its key and its position in the iteration order,
   the replaced value is released exactly once, and a pair taken out before
   the update keeps the old value readable.
+- The Bytes escape hatch mirrors Array's exactly: `b.setUnchecked(i, v)` joins
+  `b.getUnchecked(i)` as the explicit spelling of the unchecked write the range
+  analysis produces on its own — the same shape as `b.set(i, v)` with the same
+  value law (an i32 stores its low eight bits, a `byte` rides masked), no check
+  emitted, and out-of-range undefined within the sandbox, documented exactly as
+  the Array pair's contract is. The unchecked store refuses the loop-invariant
+  header hoist for its whole loop, like the Array spelling does, and the
+  language server now completes the unchecked pair on both receivers.
 - The std dedup set — helpers the demo tools and std units had been
   hand-rolling privately become the published API, each with its twins
   deleted and its pins extended: `text::utf8Width` (the query half of
