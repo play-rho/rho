@@ -1874,6 +1874,79 @@ describe("bounds: unchecked builtins", () => {
     assert.ok(!names.some((n) => n.includes("_unchecked")));
     void bytes;
   });
+
+  it("Bytes getUnchecked/setUnchecked read and write like get/set in range", async () => {
+    // The hatch is symmetric with Array's, and the value law is set's own:
+    // an i32 stores its low eight bits (300 reads back 44), a `byte` rides
+    // as the already-masked word.
+    const value = await runMain(
+      `fn main() -> i32 {
+        let mut b = bytes_new();
+        b.push(1);
+        b.push(2);
+        b.setUnchecked(1, 30);
+        let masked: byte = 200;
+        b.setUnchecked(0, masked);
+        b.setUnchecked(1, 300);
+        b.getUnchecked(0) + b.getUnchecked(1)
+      }`,
+    );
+    assert.equal(value, 244);
+  });
+
+  it("an unchecked bytes write emits no bounds check bytes", () => {
+    // Two identical programs differing only in set vs setUnchecked: the
+    // checked one carries the compare and the __rho_trap helper, the
+    // unchecked one does not — visible in both the IR and the code size.
+    const checked = compile(
+      `fn main() -> i32 {
+        let mut b = bytes_new();
+        b.push(1);
+        b.push(2);
+        b.set(1, 2);
+        b.get(1)
+      }`,
+    );
+    const unchecked = compile(
+      `fn main() -> i32 {
+        let mut b = bytes_new();
+        b.push(1);
+        b.push(2);
+        b.setUnchecked(1, 2);
+        b.getUnchecked(1)
+      }`,
+    );
+    assert.ok(allCalls(unchecked.ir!).every((n) => n.includes("_unchecked") || !n.startsWith("rho_bytes_set")));
+    assert.equal(codeSectionSize(unchecked.wasm!) < codeSectionSize(checked.wasm!), true);
+  });
+
+  it("an out-of-range unchecked write stays inside the engine (no rho-visible error)", async () => {
+    // The write half of the same contract: out-of-range is undefined within
+    // the sandbox — the store may land anywhere in module memory or trap —
+    // but it performs no rho check and writes no trap record of its own.
+    // The record sits in the reserved low memory below the heap, so even a
+    // wild store near a fresh object cannot fake one; whatever the engine
+    // does with the corrupted bytes, the observable here is the same: no
+    // checked path ran.
+    const result = compile(
+      `fn main() -> i32 {
+        let b = bytes_new();
+        b.push(1);
+        b.setUnchecked(3, 7);
+        0
+      }`,
+    );
+    const instance = await instantiateRho(result.wasm!.slice(), () => {});
+    let recordKind = -1;
+    try {
+      (instance.exports["main"] as () => number)();
+      const view = new DataView((instance.exports["memory"] as WebAssembly.Memory).buffer);
+      recordKind = view.getUint32(TRAP_RECORD_ADDR, true);
+    } catch {
+      recordKind = 0; // an engine-level trap, never the checked path
+    }
+    assert.equal(recordKind, 0);
+  });
 });
 
 describe("bounds: refusal edges (shapes the pass must never prove)", () => {

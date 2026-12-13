@@ -83,6 +83,32 @@ describe("loop-invariant access hoisting", () => {
     assert.equal(countHoisted(body), 0, "the wild set refuses the loop's hoist");
   });
 
+  it("a user-facing bytes setUnchecked refuses the hoist for its whole loop", () => {
+    // The same gate on the Bytes spelling: b.setUnchecked(i, v) lowers to
+    // the same unchecked store name a bounds.ts rename produces, so the
+    // header-neutrality scan cannot tell it apart from a wild Array store
+    // — and refuses the loop the same way.
+    const body = mainBody(`fn main() -> i32 {
+  let n = 100;
+  let mut b = bytes_new();
+  let mut i = 0;
+  while i < n {
+    b.push(i);
+    i += 1;
+  }
+  let mut s = 0;
+  let mut j = 0;
+  while j < n {
+    b.setUnchecked(j, s);
+    s += b.get(j);
+    j += 1;
+  }
+  s
+}
+`);
+    assert.equal(countHoisted(body), 0, "the wild bytes set refuses the loop's hoist");
+  });
+
   it("a foreign call in the loop refuses the hoist", () => {
     // A call may allocate, grow a buffer, or drop the receiver — every
     // header word is suspect after one, so the loop keeps per-access loads.

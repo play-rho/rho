@@ -599,7 +599,7 @@ Works today:
   `cs.len()` to the bound exactly) — renaming a site only when its index interval folds
   to `[numeric ≥ 0, length − numeric ≥ 1]` in exact algebra with wrap-headroom gates, and
   refusing the whole loop on any capture, allocation, field store or user call
-- `getUnchecked`/`setUnchecked` on `Array[T]` (`getUnchecked` on `Bytes`) are the explicit
+- `getUnchecked`/`setUnchecked` on `Array[T]` and on `Bytes` are the explicit
   escape hatch for hot loops the analysis cannot prove: same shapes as `get`/`set`, no
   check emitted, and out-of-range is undefined within the sandbox — it may read garbage,
   corrupt the heap, or trap, so the record carries nothing reliable for such a trap
@@ -707,9 +707,9 @@ What is not guaranteed — the honest edges:
   into a compile error, but a host that keeps a view into module memory past a
   call that may grow it — or reads through a pointer after the object was
   released — is outside every guarantee here.
-- **`getUnchecked` out of range is undefined within the sandbox.** It may read
-  garbage or corrupt the heap; the trap record carries nothing reliable for such
-  a trap.
+- **An unchecked access out of range is undefined within the sandbox.**
+  `getUnchecked` may read garbage and `setUnchecked` may corrupt the heap; the
+  trap record carries nothing reliable for such a trap.
 - **A trapped exported call leaves the instance reusable but never pristine.**
   See the instance contract above: the record stays pending and the trapped
   call's objects stay stranded for the life of the instance.

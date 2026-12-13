@@ -135,6 +135,7 @@ export interface BuiltinCallInfo {
     | "bytes_get"
     | "bytes_get_unchecked"
     | "bytes_set"
+    | "bytes_set_unchecked"
     | "bytes_len"
     | "map_new"
     | "map_set"
@@ -4365,6 +4366,9 @@ class Checker {
         return this.ctx.i32;
       }
       if (methodName === "getUnchecked" && expr.args.length === 1) {
+        // The explicit escape hatch from bounds checking: same shape as get,
+        // but out-of-range access is undefined within the sandbox (the
+        // documentation holds the contract; the checker only pins the shape).
         const it = this.checkExpr(expr.args[0]!, this.ctx.i32);
         this.unify(it, this.ctx.i32, expr.args[0]!.span, "Bytes.getUnchecked index");
         this.builtinCalls.set(expr, { kind: "bytes_get_unchecked", isMethod: true });
@@ -4381,6 +4385,21 @@ class Checker {
           this.unify(vt, this.ctx.i32, expr.args[1]!.span, "Bytes.set value");
         }
         this.builtinCalls.set(expr, { kind: "bytes_set", isMethod: true });
+        return this.ctx.unit;
+      }
+      if (methodName === "setUnchecked" && expr.args.length === 2) {
+        // The explicit escape hatch from bounds checking: same shape as set,
+        // but out-of-range access is undefined within the sandbox (the
+        // documentation holds the contract; the checker only pins the shape).
+        // The value law is set's own: an i32 stores its low eight bits, a
+        // `byte` rides as the already-masked word.
+        const it = this.checkExpr(expr.args[0]!, this.ctx.i32);
+        this.unify(it, this.ctx.i32, expr.args[0]!.span, "Bytes.setUnchecked index");
+        const vt = this.checkExpr(expr.args[1]!, this.ctx.i32);
+        if (!typesEqual(vt, this.ctx.i32) && !typesEqual(vt, this.ctx.byte)) {
+          this.unify(vt, this.ctx.i32, expr.args[1]!.span, "Bytes.setUnchecked value");
+        }
+        this.builtinCalls.set(expr, { kind: "bytes_set_unchecked", isMethod: true });
         return this.ctx.unit;
       }
       if (methodName === "len" && expr.args.length === 0) {

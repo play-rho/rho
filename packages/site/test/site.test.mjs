@@ -301,7 +301,9 @@ describe("built website", () => {
     // compound borrow law, two runtime bodies at fixed ordinals 45/46, and
     // the elision/borrow/hoist/strength table wiring). Measured 115.10 KB
     // with the feature; the inline-only variant measured 115.06, so the
-    // cost is the acceptance logic itself, not the helpers.
+    // cost is the acceptance logic itself, not the helpers. The Bytes
+    // unchecked spellings (`b.setUnchecked`, accepting a runtime body that
+    // already existed) added 0.04: 115.14 measured.
     assert.ok(gzipKb("compiler.js") < 116, "compiler.js grew past its budget");
     // The docs pages' shared script: the card engine (compile + run worker +
     // i18n machinery) plus, as data, every example program (the gallery shows

@@ -4109,6 +4109,14 @@ class Lowerer {
         emitCall("rho_bytes_set", args.map((a) => a.index), undefined, undefined, expr.span);
         return;
       }
+      case "bytes_set_unchecked": {
+        // Explicit escape hatch: identical lowering to `set`, but the emitted
+        // store performs no bounds check — out-of-range is undefined. The
+        // `_b` suffix rc-insert adds keeps its usual place after `_unchecked`.
+        const args = evalArgs();
+        emitCall("rho_bytes_set_unchecked", args.map((a) => a.index), undefined, undefined, expr.span);
+        return;
+      }
       case "bytes_len": {
         const args = evalArgs();
         emitCall("rho_bytes_len", args.map((a) => a.index));

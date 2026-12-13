@@ -107,7 +107,9 @@ conversions are explicit with `as` (see the cast table in section 3).
   `?` unwraps any payload — primitives and aggregates (`string`, `Array`, structs,
   `Map`) alike — exactly once per path: the success binding owns the payload, the
   error return drops the rest.
-- `Array[T]`: a growable sequence (`push`, `pop`, `get`, `set`, `len`)
+- `Array[T]`: a growable sequence (`push`, `pop`, `get`, `set`, `len`;
+  `getUnchecked`/`setUnchecked` are the same two accesses with the bounds check
+  removed — out of range they are undefined within the sandbox)
 - `Map[K, V]`: a hash table (FNV-1a over open addressing). `get` returns `Option[V]`;
   `set`, `has`, `remove` and `len` are the other operations, and `remove` returns whether
   the key was present. `keys()` returns an `Array[K]` and `values()` an `Array[V]`, each a
@@ -118,7 +120,9 @@ conversions are explicit with `as` (see the cast table in section 3).
   reachable only under its old content.
 - `Set[T]`: the same hash table under the same key restriction, with `add`, `has`,
   `remove` and `len`. A `for` loop iterates its live elements.
-- `Bytes`: a growable byte buffer (`push`, `get`, `set`, `len`). A `for` loop yields its
+- `Bytes`: a growable byte buffer (`push`, `get`, `set`, `len`; `getUnchecked`/
+  `setUnchecked` are the same two accesses with the bounds check removed — out of
+  range they are undefined within the sandbox). A `for` loop yields its
   bytes; `set` (and the `b[i] = v` sugar) overwrites one byte in place, storing the
   value's low eight bits — the same store `push` writes with.
 
@@ -128,7 +132,11 @@ Element access has an indexing spelling: `a[i]` reads and `a[i] = v` writes, com
 forms included (`a[i] += 1` reads, computes and writes back). Each spelling lowers to
 the exact builtin the equivalent `.get(i)` / `.set(i, v)` call carries, bounds-checked
 the same way, with the whole `a[i]` expression — not the call — as the reported trap
-site. Reads work on `Array[T]` (yielding the element) and on `Bytes` (yielding an `i32`
+site. The explicit opt-out from that check is the `getUnchecked(i)` /
+`setUnchecked(i, v)` pair on `Array[T]` and `Bytes`: the same shapes with no check
+emitted, so an out-of-range access there is undefined within the sandbox — it may
+read garbage, corrupt the heap, or trap.
+Reads work on `Array[T]` (yielding the element) and on `Bytes` (yielding an `i32`
 in 0..255); writes on both — a `Bytes` write stores the value's low eight bits, so a
 compound form wraps at the byte edge exactly as `push` does. Like `set`, an index write
 needs no `mut` on the binding holding the collection: the array or buffer object itself
