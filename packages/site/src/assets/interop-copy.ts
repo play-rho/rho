@@ -31,7 +31,7 @@ export const INTEROP_COPY: Copy = {
     "boundary.note.i64": "Exact in both directions: no <code>Number</code> rounding.",
     "boundary.note.char": "Rides a wasm i32 as its Unicode scalar value. A per-export configuration maps it to a one-character string instead.",
     "boundary.note.string": "UTF-8 both ways, encoded and decoded by the glue; invalid bytes decode to U+FFFD rather than throwing.",
-    "boundary.note.bytes": "Copied out by default; a per-export view mode hands back a real typed array over module memory instead. An <code>Array[byte]</code> view is a <code>Uint32Array</code> — the array law's 4-byte element slots.",
+    "boundary.note.bytes": "Copied out by default; a per-export view mode hands back a real typed array over module memory instead. An <code>Array[byte]</code> view is a <code>Uint8Array</code> — the bytes are packed one per element slot.",
     "boundary.note.unit": "A unit result is <code>void</code>.",
     "boundary.note.reject": "Rejected at the boundary, naming the parameter — signatures beyond the table are not approximated.",
 
@@ -98,7 +98,7 @@ export const INTEROP_COPY: Copy = {
     "boundary.note.i64": "两个方向都精确：没有 <code>Number</code> 的舍入。",
     "boundary.note.char": "以 Unicode 标量值搭乘一个 wasm i32。按导出配置也可以映射为单字符字符串。",
     "boundary.note.string": "两个方向都是 UTF-8，由胶水负责编码和解码；非法字节解码为 U+FFFD，而不是抛异常。",
-    "boundary.note.bytes": "默认复制出来；按导出配置的视图模式则直接返回模块内存上的真实类型化数组。<code>Array[byte]</code> 的视图是 <code>Uint32Array</code>——数组法则的 4 字节元素槽。",
+    "boundary.note.bytes": "默认复制出来；按导出配置的视图模式则直接返回模块内存上的真实类型化数组。<code>Array[byte]</code> 的视图是 <code>Uint8Array</code>——字节按每元素一槽连续紧排。",
     "boundary.note.unit": "unit 结果就是 <code>void</code>。",
     "boundary.note.reject": "在边界处拒绝，并指名参数——超出这张表的签名不会被近似处理。",
 
