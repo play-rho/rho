@@ -8,6 +8,45 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- Reliability contracts for long-running hosts (todo.md sections 1 and 8), as
+  tests and precise docs. The instance contract is now pinned per trap class in
+  `tools/reliability.test.mjs` — out-of-bounds access, integer division fault
+  (divisor zero and i32 MIN / -1), call-depth overflow and the out-of-memory
+  abort: each trap escapes as exactly a `WebAssembly.RuntimeError` with the
+  record's kind and operands filled; the record stays pending across clean
+  calls, and only `main`'s prologue clears the kind flag (the operand words
+  survive it); the trapped call's heap objects stay stranded, exactly +1 per
+  object, unreclaimed even by `main`; and the instance is reusable for clean
+  calls, which compute bit-identically while the next export's prologue resets
+  the call-depth counter, so re-entry after a depth trap is never poisoned.
+  Reusable, never pristine — the rule the playground's exports panel already
+  lives by — now written into the README's module-surface section. A host-driven
+  soak drives 30,000 exported calls with allocation churn (checksum-mirrored,
+  periodic 4,000-character spikes so the allocator's high-water is real) and
+  ends at zero live objects with no net memory growth beyond a warmup cycle;
+  `RHO_SOAK_LONG=1` scales it to 2,000,000 calls and 40 full program runs for a
+  minutes-scale local run, with a wall-clock budget that stops the loop early
+  and reports honestly on a slow machine. A seeded boundary fuzzer
+  (`tools/boundary-fuzz.test.mjs`, the argument-path twin of `.probe/fuzz.mjs`)
+  hammers every export of a per-kind module through the `rho build --web` glue
+  — garbage types, out-of-range and huge bigints, NaN/±Infinity and their
+  string spellings, surrogate-laden strings, view-like objects, shadowed
+  absurd lengths, truncated argument lists — over the full seed range 1..600
+  (~16,000 calls): malformed input always raises exactly a `TypeError` naming
+  the first malformed parameter with the validator's own phrase, never a wasm
+  trap, never another error shape, and a rejected call never crosses (zero live
+  objects throughout, canonical results bit-identical before and after). The
+  README gains a "Safety, stated precisely" section separating the tested
+  guarantees (bounds checks, the wasm sandbox, the RC balance verifier, the
+  validating boundary, located failures, reproducible builds) from the honest
+  edges (reference cycles, use after release, unchecked access out of range,
+  silent integer wrap), each with a pointer to the tests that pin it. The CLI's
+  wasmtime leftover test now snapshots a per-test private tmpdir handed to the
+  child through `TMPDIR`: the shared-system-tmpdir snapshot raced every
+  concurrent `rho run --wasmtime` user (engine-shims' fake wasmtime included)
+  and failed spuriously under overlap. The soak module's single iteration is
+  itself exported (`soakStep`), with `soak` looping over it — `main`'s
+  checksum is unchanged.
 - The playground calls exports. After a successful compile, the site's
   playground lists every exported `pub fn` from the module's `rho_abi` section
   — exact signature, one input per scalar parameter (text for i32/i64/f32/

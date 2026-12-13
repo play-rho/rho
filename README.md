@@ -527,11 +527,81 @@ Works today:
   `rho build --web` generates an ES-module glue beside the module — one validated,
   exactly-typed method per export (a wrong argument raises a `TypeError` naming the
   parameter, never a trap), TypeScript declarations included. Round-trip tests pin
-  every mapping cell; two instances of one module keep independent heaps
+  every mapping cell; two instances of one module keep independent heaps.
+  The instance contract, for calls that trap: the trap escapes as a
+  `WebAssembly.RuntimeError` with the trap record filled (kind, operands, source
+  offset), and the record stays pending — only `main`'s prologue clears the kind
+  flag, and the objects the trapped call built stay stranded, because traps unwind
+  without the reference-counting cleanups. The instance is reusable for clean
+  calls — they compute bit-identically, and every export's prologue resets the
+  call-depth counter, so re-entry after a depth trap is never poisoned — but it is
+  never pristine: a host that needs a clean slate instantiates fresh, as the
+  playground's exports panel does. All four trap classes (out-of-bounds access,
+  integer division fault, call-depth overflow, out-of-memory abort) are pinned in
+  `tools/reliability.test.mjs`.
 
 Does not exist yet:
 
 - Packages on npm and an extension on the VS Code Marketplace
+
+### Safety, stated precisely
+
+What is guaranteed — each claim pinned by tests that fail if it stops holding:
+
+- **Bounds checks at every access site.** Every `array.get`/`array.set`/`array.pop`
+  and `bytes.get` compares the index against the length before touching memory. A
+  site the compiler provably renames to unchecked (the counting and interval
+  proofs, or an explicit `getUnchecked`) stays inside the wasm sandbox: an
+  out-of-range access there reads garbage or corrupts the module's own heap, but
+  never memory outside the module. Pinned by the trap-record and boundary tests in
+  `tools/reliability.test.mjs`, the located-error tests in
+  `packages/cli/test/cli.test.mjs`, and the browser leg in
+  `tools/browser-contract.test.mjs`.
+- **The WebAssembly sandbox.** A compiled module is standard wasm: linear memory
+  only, and no imports beyond the WASI shims its shape needs and the externs it
+  declares — a module that neither prints nor reads instantiates with an empty
+  import object. The engine, not rho, enforces the line between the module and
+  its host. Pinned by the "modules load with no host" tests in
+  `tools/reliability.test.mjs`.
+- **Reference counting is verified, not trusted.** A dedicated IR pass inserts
+  every increment and decrement, and a balance checker proves the counts re-zero
+  on every path before a module is emitted; `compile` reports the check in its
+  result, and the tests refuse a build where it did not pass. Pinned by
+  `packages/compiler/test/rc-verify.test.ts` and by the zero-live-object
+  assertions every runner and soak applies (`__rho_live_objects`).
+- **The boundary validates before it crosses.** The `rho build --web` glue checks
+  every argument in JavaScript — type, range, length — and a wrong call raises a
+  `TypeError` naming the parameter, never a trap; a rejected call leaves the
+  module untouched. Pinned by `packages/cli/test/web.test.mjs` and run over a
+  full seeded range by `tools/boundary-fuzz.test.mjs`.
+- **Failures carry locations; clean runs reclaim everything.** Every checked
+  runtime failure fills a trap record in the module's own memory — kind,
+  operands, source offset — that an in-process host reads after the trap, and a
+  program that ends normally owns zero live objects, short run or long churn.
+  Pinned by the trap-record tests, the soak tests in `tools/reliability.test.mjs`,
+  and the fuzzer's leak oracle in `.probe/fuzz.mjs`.
+- **Builds are reproducible.** The same sources compile to byte-identical wasm,
+  metadata included. Pinned by the reproducible-builds tests in
+  `tools/reliability.test.mjs` and the byte-identity tests in the compiler's own
+  suite.
+
+What is not guaranteed — the honest edges:
+
+- **Reference cycles leak.** Reference counting cannot free a cycle, and there is
+  no cycle collector; a cycle is counted live by `__rho_live_objects` forever.
+  The leak check is the detector: end interactive scenarios at zero live objects.
+- **Use after release is undefined.** The move rules turn most use-after-move
+  into a compile error, but a host that keeps a view into module memory past a
+  call that may grow it — or reads through a pointer after the object was
+  released — is outside every guarantee here.
+- **`getUnchecked` out of range is undefined within the sandbox.** It may read
+  garbage or corrupt the heap; the trap record carries nothing reliable for such
+  a trap.
+- **A trapped exported call leaves the instance reusable but never pristine.**
+  See the instance contract above: the record stays pending and the trapped
+  call's objects stay stranded for the life of the instance.
+- **Integers wrap silently on overflow.** There is no checked, wrapping or
+  saturating form yet.
 
 ## Get started
 
@@ -783,6 +853,16 @@ spec/              Language overview
 pnpm build        # compile every package and build the website into packages/site/dist
 pnpm test         # unit tests, end-to-end WebAssembly runs, CLI, LSP, website
 pnpm typecheck
+```
+
+The reliability contracts in `tools/reliability.test.mjs` end with a host-driven
+soak — a loop of exported calls with allocation and release churn that must end
+at zero live objects and no net memory growth. The CI leg runs 30,000 calls
+(seconds); `RHO_SOAK_LONG=1` scales it to 2,000,000 calls and 40 full program
+runs, a minutes-scale loop for a local machine:
+
+```bash
+RHO_SOAK_LONG=1 node --test tools/reliability.test.mjs
 ```
 
 A few rules the repository keeps:

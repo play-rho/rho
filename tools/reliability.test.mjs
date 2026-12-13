@@ -41,6 +41,30 @@
  *    the module and function names, and rho's `rho_abi` section carrying
  *    RHO_ABI_VERSION, the compiler version and every export's scalar
  *    signature — with the whole binary still byte-identical across runs.
+ * 8. Exported-call failures: an OOM abort inside a non-main export traps
+ *    with the kind-2 record and no location, and a module instantiates
+ *    synchronously through `new Module` + `new Instance`.
+ * 9. The ABI version has a consumer: `instantiateRho` refuses a module
+ *    whose `rho_abi` version differs.
+ * 10. The instance contract after a trap (todo.md §1 "Instance contract",
+ *     §8 "State after a failure"), per trap class — out-of-bounds, division
+ *     fault, call-depth overflow, out-of-memory abort: the trap escapes as
+ *     exactly a WebAssembly.RuntimeError; the record stays pending (only
+ *     main's prologue clears the kind flag, and the operand words survive
+ *     it); the trapped call's objects stay stranded; and the instance is
+ *     reusable — clean calls compute bit-identically and the next export's
+ *     prologue resets the depth counter, so re-entry is never poisoned.
+ *     Reusable, never pristine: a host wanting a clean slate (the
+ *     playground's exports panel) instantiates fresh.
+ * 11. Host-driven soak (todo.md §8 "Soak tests"): a loop of exported calls
+ *     with allocation and release churn, checksum-mirrored in JS, ending at
+ *     zero live objects and no net memory growth beyond a warmup cycle's
+ *     high-water. The CI leg runs a fixed 30,000 calls (seconds);
+ *     RHO_SOAK_LONG=1 in the environment scales it to 2,000,000 calls and
+ *     40 full program runs — a minutes-scale loop for a local machine. A
+ *     wall-clock budget stops both legs early on a pathologically slow
+ *     machine; the invariants (checksum, zero live objects, no net growth)
+ *     hold over whatever work ran.
  */
 
 import { describe, it } from "node:test";
@@ -56,7 +80,10 @@ import {
   instantiateRho,
   RHO_ABI_VERSION,
   readRhoAbiVersion,
+  TRAP_KIND_DEPTH,
+  TRAP_KIND_DIV_FAULT,
   TRAP_KIND_INDEX_OOB,
+  TRAP_KIND_OOM,
   TRAP_RECORD_ADDR,
 } from "../packages/compiler/dist/src/index.js";
 
@@ -111,6 +138,36 @@ function hasWasmtime() {
   const probe = spawnSync("wasmtime", ["-V"], { encoding: "utf8" });
   return !probe.error && probe.status === 0;
 }
+
+/** Byte-patch the memory section to a fixed one-page memory (min 1, max 1). */
+const capMemoryAtOnePage = (wasm) => {
+  const b = Buffer.from(wasm);
+  let off = 8;
+  while (off < b.length) {
+    const id = b[off++];
+    let size = 0;
+    let shift = 0;
+    const sizeStart = off;
+    for (;;) {
+      const byte = b[off++];
+      size |= (byte & 0x7f) << shift;
+      shift += 7;
+      if ((byte & 0x80) === 0) break;
+    }
+    if (id === 5) {
+      assert.deepEqual(
+        [...b.subarray(off, off + size)],
+        [1, 0, 1],
+        "expected the memory section (1 page, no maximum)",
+      );
+      return new Uint8Array(
+        Buffer.concat([b.subarray(0, sizeStart), Buffer.from([0x04, 0x01, 0x01, 0x01, 0x01]), b.subarray(off + size)]),
+      );
+    }
+    off += size;
+  }
+  assert.fail("no memory section found");
+};
 
 // ===========================================================================
 // 1. Empty-host loading
@@ -628,8 +685,10 @@ describe("reliability: scalar export boundary fuzz", () => {
 
 // The whole soak lives inside the compiled program: `main` runs 200k
 // iterations of build-two-strings-compare-drop, so the harness pays one
-// instantiate. `soak` is exported so a second instance of the SAME module
-// can run a 1000-iteration warmup as the memory baseline.
+// instantiate. `soak` and its single-iteration `soakStep` are exported: the
+// host-driven soak below calls `soakStep` from Node in a long loop, and a
+// second instance of the SAME module runs a 1000-iteration warmup as the
+// memory baseline.
 const SOAK_SOURCE = `fn build(n: i32) -> string {
   let mut s = "";
   let mut k = 0;
@@ -640,22 +699,27 @@ const SOAK_SOURCE = `fn build(n: i32) -> string {
   s
 }
 
+pub fn soakStep(n: i32) -> i64 {
+  let s = build(n);
+  let t = build(n);
+  if s != t {
+    return -1;
+  }
+  if s.len() != n {
+    return -2;
+  }
+  let mut sum: i64 = 0;
+  for c in s {
+    sum += c as i32 as i64;
+  }
+  sum
+}
+
 pub fn soak(iters: i32) -> i64 {
   let mut sum: i64 = 0;
   let mut i = 0;
   while i < iters {
-    let n = i % 97;
-    let s = build(n);
-    let t = build(n);
-    if s != t {
-      return -1;
-    }
-    if s.len() != n {
-      return -2;
-    }
-    for c in s {
-      sum += c as i32 as i64;
-    }
+    sum += soakStep(i % 97);
     i += 1;
   }
   sum
@@ -1029,36 +1093,6 @@ describe("reliability: module metadata", () => {
 // ===========================================================================
 
 describe("reliability: exported-call failures and sync instantiation", () => {
-  /** Byte-patch the memory section to a fixed one-page memory (min 1, max 1). */
-  const capMemoryAtOnePage = (wasm) => {
-    const b = Buffer.from(wasm);
-    let off = 8;
-    while (off < b.length) {
-      const id = b[off++];
-      let size = 0;
-      let shift = 0;
-      const sizeStart = off;
-      for (;;) {
-        const byte = b[off++];
-        size |= (byte & 0x7f) << shift;
-        shift += 7;
-        if ((byte & 0x80) === 0) break;
-      }
-      if (id === 5) {
-        assert.deepEqual(
-          [...b.subarray(off, off + size)],
-          [1, 0, 1],
-          "expected the memory section (1 page, no maximum)",
-        );
-        return new Uint8Array(
-          Buffer.concat([b.subarray(0, sizeStart), Buffer.from([0x04, 0x01, 0x01, 0x01, 0x01]), b.subarray(off + size)]),
-        );
-      }
-      off += size;
-    }
-    assert.fail("no memory section found");
-  };
-
   it("an OOM abort inside a non-main exported call traps with the kind-2 record and no location", async () => {
     const wasm = compileOk(
       `
@@ -1086,7 +1120,7 @@ describe("reliability: exported-call failures and sync instantiation", () => {
       "the failed grow inside the exported call must trap",
     );
     const record = trapRecord(instance);
-    assert.equal(record.kind, 2, "the record names out of memory");
+    assert.equal(record.kind, TRAP_KIND_OOM, "the record names out of memory");
     assert.ok(record.index > 0, "the record carries the refused allocation size");
     assert.ok(record.index <= 65536, `the recorded size is an allocation size, got ${record.index}`);
     // An allocation has no source position: the location words stay zero.
@@ -1221,5 +1255,310 @@ describe("reliability: ABI version mismatch fails loudly", () => {
     assert.equal(readRhoAbiVersion(wasm), RHO_ABI_VERSION);
     const instance = await instantiateRho(wasm.slice());
     assert.equal(instance.exports["__rho_live_objects"](), 0);
+  });
+});
+
+// ===========================================================================
+// 10. The instance contract after a trap
+//
+// todo.md §1 "Instance contract" and §8 "State after a failure". One module
+// carries a trapping export per trap class, each of which allocates exactly
+// one heap object before trapping, so the stranded-object law is uniform:
+// what the trap leaves behind is pinned per class, and what calling another
+// export on the SAME instance then does is pinned once for all four.
+//
+//   - The trap escapes as exactly a WebAssembly.RuntimeError, with the
+//     record's kind word and operands filled.
+//   - The record stays PENDING after later clean calls: it is
+//     write-on-trap, and only main's prologue clears it — the kind word
+//     alone, leaving the operand words of the trapped call readable.
+//   - The trapped call's heap objects stay stranded (traps unwind without
+//     the reference-counting cleanups): exactly +1 live object per trap,
+//     and main() does not reclaim them either.
+//   - The instance is REUSABLE for clean calls: results stay bit-identical,
+//     the live count does not move, and every export's prologue resets the
+//     frame-depth global, so re-entry after a depth trap is not poisoned.
+//
+// It is reusable, never pristine — which is why the playground's exports
+// panel instantiates a fresh module per call instead of reusing one.
+// ===========================================================================
+
+const CONTRACT_SOURCE = `pub fn trapOOB(i: i32) -> i32 {
+  let a: Array[i32] = array_new();
+  a.push(7);
+  a.get(i)
+}
+
+pub fn trapDiv(a: i32, b: i32) -> i32 {
+  let s: Array[i32] = array_new();
+  s.push(a);
+  a / b
+}
+
+fn recurse(n: i32) -> i32 {
+  1 + recurse(n + 1)
+}
+
+pub fn trapDepth(n: i32) -> i32 {
+  let a: Array[i32] = array_new();
+  a.push(1);
+  recurse(n)
+}
+
+pub fn churn(n: i32) -> i32 {
+  let a: Array[i32] = array_new();
+  let mut i = 0;
+  while i < n {
+    a.push(i);
+    i += 1;
+  }
+  a.len()
+}
+
+pub fn add(a: i32, b: i32) -> i32 {
+  a + b
+}
+
+pub fn cleanDeep(n: i32) -> i32 {
+  if n <= 0 {
+    0
+  } else {
+    1 + cleanDeep(n - 1)
+  }
+}
+
+fn main() -> i32 {
+  0
+}
+`;
+
+describe("reliability: the instance contract after a trap", () => {
+  const wasm = compileOk(CONTRACT_SOURCE);
+
+  /**
+   * The reuse half of the contract, shared by all four trap classes: a
+   * clean call computes identically, re-entry is not poisoned (the next
+   * export resets the depth counter, exercised past half the limit), the
+   * record stays pending, and clean calls neither reclaim nor add to the
+   * stranded set.
+   */
+  async function assertReusable(instance, liveAfterTrap, recordAfterTrap) {
+    const E = instance.exports;
+    assert.equal(E.add(20, 22), 42, "a clean call on the trapped instance computes");
+    assert.equal(
+      E.cleanDeep(3000),
+      3000,
+      "re-entry is not poisoned: the next export's prologue resets the depth counter",
+    );
+    const record = trapRecord(instance);
+    assert.equal(record.kind, recordAfterTrap.kind, "the record stays pending across clean calls");
+    assert.equal(
+      E.__rho_live_objects(),
+      liveAfterTrap,
+      "clean calls neither reclaim nor add to the stranded set",
+    );
+  }
+
+  it("an out-of-bounds access traps with the kind-1 record and strands exactly its array", async () => {
+    const instance = await instantiateRho(wasm.slice());
+    assert.equal(instance.exports.__rho_live_objects(), 0, "the fresh instance starts clean");
+    assert.throws(() => instance.exports.trapOOB(5), WebAssembly.RuntimeError);
+    const record = trapRecord(instance);
+    assert.equal(record.kind, TRAP_KIND_INDEX_OOB, "the record names index out of bounds");
+    assert.equal(record.index, 5, "the record carries the index");
+    assert.equal(record.length, 1, "the record carries the array's length");
+    assert.ok(record.offset > 0, "the record carries the access's source offset");
+    await assertReusable(instance, 1, record);
+  });
+
+  it("a division fault (divisor zero, and i32 MIN / -1) traps with the kind-3 record", async () => {
+    const instance = await instantiateRho(wasm.slice());
+    // Divisor zero: the record carries the operands' low words, divisor
+    // first, and the division site's offset.
+    assert.throws(() => instance.exports.trapDiv(9, 0), WebAssembly.RuntimeError);
+    let record = trapRecord(instance);
+    assert.equal(record.kind, TRAP_KIND_DIV_FAULT, "the record names the division fault");
+    assert.equal(record.index, 0, "the record's first operand is the divisor");
+    assert.equal(record.length, 9, "the record's second operand is the dividend");
+    assert.ok(record.offset > 0, "the record carries the division site's offset");
+    await assertReusable(instance, 1, record);
+
+    // MIN / -1 is the same trap class (the hardware overflow case): the
+    // divisor lands in the record and the instance survives it too.
+    assert.throws(
+      () => instance.exports.trapDiv(-2147483648, -1),
+      WebAssembly.RuntimeError,
+      "MIN / -1 must trap like a zero divisor",
+    );
+    record = trapRecord(instance);
+    assert.equal(record.kind, 3, "the overflow case names the same kind");
+    assert.equal(record.index, -1, "the record's first operand is the divisor");
+    assert.equal(record.length, -2147483648, "the record's second operand is the dividend");
+    // Stranding is per trap: the fresh array of this call joins the first
+    // call's stranded array.
+    assert.equal(
+      instance.exports.__rho_live_objects(),
+      2,
+      "each trapped call strands exactly its own array",
+    );
+  });
+
+  it("a call-depth overflow traps with the kind-4 record and leaves the frame counter reset for the next export", async () => {
+    const instance = await instantiateRho(wasm.slice());
+    assert.throws(() => instance.exports.trapDepth(0), WebAssembly.RuntimeError);
+    const record = trapRecord(instance);
+    assert.equal(record.kind, TRAP_KIND_DEPTH, "the record names the depth overflow");
+    assert.equal(record.index, 5000, "the record carries the limit");
+    assert.equal(record.length, 5001, "the record carries the depth reached");
+    assert.ok(record.offset > 0, "the record carries the recursive function's declaration");
+    // The reuse law is the interesting one here: a trap unwinds the whole
+    // wasm stack without running any return path, so the frame-depth global
+    // stays wherever the trap found it — but every export's prologue resets
+    // it, and cleanDeep(3000) proves re-entry is not poisoned (the record's
+    // own kind-4 check would trip immediately on a poisoned counter).
+    await assertReusable(instance, 1, record);
+  });
+
+  it("an out-of-memory abort traps with the kind-2 record and strands the growing array", async () => {
+    const instance = await instantiateRho(capMemoryAtOnePage(wasm).slice());
+    assert.throws(() => instance.exports.churn(100000), WebAssembly.RuntimeError);
+    const record = trapRecord(instance);
+    assert.equal(record.kind, TRAP_KIND_OOM, "the record names out of memory");
+    assert.ok(record.index > 0, "the record carries the refused allocation size");
+    assert.ok(record.index <= 65536, `the recorded size is an allocation size, got ${record.index}`);
+    assert.equal(record.length, 0, "an allocation has no length operand");
+    assert.equal(record.offset, 0, "an allocation has no source position to name");
+    await assertReusable(instance, 1, record);
+  });
+
+  it("only main's prologue clears the pending flag; stranded objects stay counted", async () => {
+    const instance = await instantiateRho(wasm.slice());
+    assert.throws(() => instance.exports.trapOOB(3), WebAssembly.RuntimeError);
+    const trapped = trapRecord(instance);
+    assert.equal(trapped.kind, 1);
+    // A clean call leaves the record exactly as the trap wrote it.
+    assert.equal(instance.exports.add(1, 2), 3);
+    assert.deepEqual(trapRecord(instance), trapped, "a clean call does not touch the record");
+    // main()'s prologue clears the pending flag — the kind word alone.
+    assert.equal(instance.exports.main(), 0);
+    const afterMain = trapRecord(instance);
+    assert.equal(afterMain.kind, 0, "main's prologue cleared the kind flag");
+    assert.equal(afterMain.index, trapped.index, "the operand words survive the clear");
+    assert.equal(afterMain.length, trapped.length, "the operand words survive the clear");
+    assert.equal(afterMain.offset, trapped.offset, "the operand words survive the clear");
+    // The stranded array is unreachable but never reclaimed: the live count
+    // is exactly what the trap left, and stays there.
+    assert.equal(instance.exports.__rho_live_objects(), 1, "main() does not reclaim stranded objects");
+    assert.equal(instance.exports.add(3, 4), 7, "the instance still computes after main()");
+  });
+});
+
+// ===========================================================================
+// 11. Host-driven soak (todo.md §8 "Soak tests")
+//
+// The §5 soak runs inside one program; this one churns from the HOST: a
+// long loop of exported `soakStep` calls, each building two strings
+// (allocation) and dropping them (release), with periodic long spikes so
+// the allocator's high-water is real. Deterministic: the call sequence and
+// every string length are fixed functions of the loop index, and the JS
+// mirror recomputes the exact checksum the calls must return. The laws:
+//
+//   - the checksum matches the mirror exactly (sentinels -1/-2 would mean
+//     compare or length corruption);
+//   - zero live objects after every leg — every string built across the
+//     whole soak is reclaimed;
+//   - no net memory growth: the 30k-call leg never exceeds the high-water
+//     a 512-call warmup cycle (including one spike) reached on the same
+//     instance.
+//
+// Scale: the CI leg is a fixed 30,000 calls plus 8 full program runs
+// (seconds — the file's whole budget stays far under the ~90 s gate).
+// RHO_SOAK_LONG=1 scales the loop to 2,000,000 calls and 40 program runs,
+// a minutes-scale run for a local machine. A wall-clock budget stops the
+// loop early on a pathologically slow machine; every invariant above holds
+// over whatever work ran (the mirror is computed over the calls actually
+// made).
+// ===========================================================================
+
+const SOAK_LONG = process.env.RHO_SOAK_LONG !== undefined && process.env.RHO_SOAK_LONG !== "";
+const SOAK_CALLS = SOAK_LONG ? 2000000 : 30000;
+const SOAK_PROGRAM_RUNS = SOAK_LONG ? 40 : 8;
+const SOAK_BUDGET_MS = SOAK_LONG ? 600000 : 60000;
+// Every 512th call spikes to a 4,000-character string pair (8 KB of live
+// churn in one call — the build loop is quadratic in the length, so the
+// spike stays cheap), so the memory bound below means something: the
+// allocator must reuse the spike's high-water, not grow.
+const SPIKE_CYCLE = 512;
+const SPIKE_AT = 256;
+const SPIKE_LEN = 4000;
+const soakN = (i) => (i % SPIKE_CYCLE === SPIKE_AT ? SPIKE_LEN : (i * 7) % 997);
+
+/** JS mirror of one soakStep(n) call: the char-code sum over the built string. */
+function soakStepChecksum(n) {
+  let sum = 0;
+  for (let k = 0; k < n; k++) sum += 97 + (k % 26);
+  return sum;
+}
+
+function soakChecksumMirror(calls) {
+  let sum = 0n;
+  for (let i = 0; i < calls; i++) sum += BigInt(soakStepChecksum(soakN(i)));
+  return sum;
+}
+
+describe("reliability: host-driven soak", () => {
+  const wasm = compileOk(SOAK_SOURCE);
+
+  it(`${SOAK_CALLS} exported calls with allocation churn end clean and do not grow memory`, async () => {
+    const instance = await instantiateRho(wasm.slice());
+    // The warmup cycle reaches the allocator's high-water (the spike
+    // included); the full soak must never exceed it.
+    let acc = 0n;
+    for (let i = 0; i < SPIKE_CYCLE; i++) acc += BigInt(instance.exports.soakStep(soakN(i)));
+    assert.equal(acc, soakChecksumMirror(SPIKE_CYCLE), "warmup checksum");
+    assert.equal(instance.exports.__rho_live_objects(), 0, "warmup leaves nothing live");
+    const warmBytes = instance.exports.memory.buffer.byteLength;
+
+    let ran = 0;
+    const t0 = Date.now();
+    for (let i = SPIKE_CYCLE; i < SPIKE_CYCLE + SOAK_CALLS; i++) {
+      acc += BigInt(instance.exports.soakStep(soakN(i)));
+      ran++;
+      if ((ran & 0x3fff) === 0 && Date.now() - t0 > SOAK_BUDGET_MS) break;
+    }
+    assert.equal(
+      acc,
+      soakChecksumMirror(SPIKE_CYCLE + ran),
+      `checksum over ${ran} calls (sentinels -1/-2 would mean corruption)`,
+    );
+    assert.equal(
+      instance.exports.__rho_live_objects(),
+      0,
+      "zero live objects after the whole churn loop",
+    );
+    const churnBytes = instance.exports.memory.buffer.byteLength;
+    assert.ok(
+      churnBytes <= warmBytes,
+      `no net memory growth: warmup high-water ${warmBytes} bytes, ` +
+        `after ${ran} calls ${churnBytes} bytes`,
+    );
+    if (Date.now() - t0 > SOAK_BUDGET_MS) {
+      console.log(`  soak note: the ${SOAK_BUDGET_MS / 1000}s budget stopped the loop after ${ran} calls`);
+    }
+  });
+
+  it(`${SOAK_PROGRAM_RUNS} full program runs (fresh instance each) end clean with identical results`, async () => {
+    // One run computes the expected main() value; every further run — a
+    // fresh instance of the same bytes each time — must return exactly it
+    // and end at zero live objects.
+    const first = await instantiateRho(wasm.slice());
+    const expected = first.exports.main();
+    assert.equal(BigInt(expected), soakChecksum(200000), "main() is the §5 soak checksum");
+    assert.equal(first.exports.__rho_live_objects(), 0);
+    for (let k = 1; k < SOAK_PROGRAM_RUNS; k++) {
+      const instance = await instantiateRho(wasm.slice());
+      assert.equal(instance.exports.main(), expected, `program run ${k}`);
+      assert.equal(instance.exports.__rho_live_objects(), 0, `program run ${k} ends clean`);
+    }
   });
 });

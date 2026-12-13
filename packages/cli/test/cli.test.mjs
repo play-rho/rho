@@ -22,6 +22,13 @@ function rho(...args) {
   return { status: proc.status, stdout: proc.stdout, stderr: proc.stderr };
 }
 
+/** Run the CLI with an environment override (e.g. a private TMPDIR). */
+function rhoWithEnv(env, ...args) {
+  const proc = spawnSync(process.execPath, [CLI, ...args], { encoding: "utf8", env: { ...process.env, ...env } });
+  if (proc.error) throw proc.error;
+  return { status: proc.status, stdout: proc.stdout, stderr: proc.stderr };
+}
+
 /** Run the CLI with bytes piped to its stdin. */
 function rhoWithStdin(input, ...args) {
   const proc = spawnSync(process.execPath, [CLI, ...args], { encoding: "utf8", input });
@@ -457,15 +464,27 @@ describe("rho CLI", () => {
     }));
 
   it("run --wasmtime: runs the same module through wasmtime and leaves no temporary file", { skip: hasWasmtime ? false : "wasmtime is not on PATH" }, () => {
-    const scratchDirs = () =>
-      readdirSync(tmpdir()).filter((name) => name.startsWith("rho-run-")).sort();
-    const before = scratchDirs();
-    const result = rho("run", join(EXAMPLES, "01-fibonacci.rho"), "--wasmtime");
-    // The status is main()'s return; wasmtime executes the module as a WASI
-    // command through its generated `_start`, so nothing is printed.
-    assert.equal(result.status, 55);
-    assert.equal(result.stdout, "");
-    assert.deepEqual(scratchDirs(), before, "the temporary module must be removed on every exit path");
+    // The leftover check runs in a PRIVATE tmpdir handed to the child through
+    // TMPDIR (os.tmpdir() honors it): the shared system tmpdir is raced by
+    // every concurrent `rho run --wasmtime` user — this file's neighbors and
+    // engine-shims.test.mjs's fake wasmtime shims run in parallel under
+    // node --test, and their transient `rho-run-*` modules used to land in
+    // this snapshot and fail it spuriously. A per-test directory sees only
+    // this run.
+    const basket = mkdtempSync(join(tmpdir(), "rho-cli-basket-"));
+    try {
+      const scratchDirs = () =>
+        readdirSync(basket).filter((name) => name.startsWith("rho-run-")).sort();
+      const before = scratchDirs();
+      const result = rhoWithEnv({ TMPDIR: basket }, "run", join(EXAMPLES, "01-fibonacci.rho"), "--wasmtime");
+      // The status is main()'s return; wasmtime executes the module as a WASI
+      // command through its generated `_start`, so nothing is printed.
+      assert.equal(result.status, 55);
+      assert.equal(result.stdout, "");
+      assert.deepEqual(scratchDirs(), before, "the temporary module must be removed on every exit path");
+    } finally {
+      rmSync(basket, { recursive: true, force: true });
+    }
   });
 
   it("run --wasmtime: a trap shows the engine's own report, with no located rho error line", { skip: hasWasmtime ? false : "wasmtime is not on PATH" }, () =>
