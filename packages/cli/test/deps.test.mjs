@@ -1,0 +1,410 @@
+/**
+ * Black-box tests of path dependencies (`[dependencies]` in rho.toml): the
+ * manifest-level laws (relative paths inside the project, no self-dep, no
+ * registry or git spelling), the transitive walk through a dependency's own
+ * rho.toml, the resolution errors (ambiguity, missing directory, cycles) and
+ * `rho package`'s archive, which mirrors the used dependency sources at
+ * their project-relative paths and rebuilds from a fresh extraction.
+ * Each run starts the built CLI as a new process, exactly the way a user does.
+ *
+ * There is no registry, no git resolution and no lockfile — path dependencies
+ * only; these tests pin that honesty where a user would meet it.
+ */
+
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const CLI = fileURLToPath(new URL("../dist/cli.js", import.meta.url));
+
+/** Run the CLI from inside `dir`, so manifest discovery and search see that tree. */
+function rhoIn(dir, ...args) {
+  const proc = spawnSync(process.execPath, [CLI, ...args], { encoding: "utf8", cwd: dir });
+  if (proc.error) throw proc.error;
+  return { status: proc.status, stdout: proc.stdout ?? "", stderr: proc.stderr ?? "" };
+}
+
+/** Run `body` with a scratch directory, removed afterwards. */
+async function inScratch(body) {
+  const dir = mkdtempSync(join(tmpdir(), "rho-deps-"));
+  try {
+    return await body(dir);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+/** Write a file, creating parent directories. */
+function put(dir, relPath, text) {
+  const full = join(dir, relPath);
+  mkdirSync(dirname(full), { recursive: true });
+  writeFileSync(full, text);
+  return full;
+}
+
+const GEOM_VEC = [
+  "pub struct Point { x: i32, y: i32 }",
+  "",
+  "pub fn sum(p: Point) -> i32 {",
+  "  return p.x + p.y;",
+  "}",
+  "",
+].join("\n");
+
+const MAIN_GEOM = [
+  'import "geom/vec.rho";',
+  "",
+  "fn main() -> i32 {",
+  "  let p = vec::Point { x: 20, y: 22 };",
+  "  println(vec::sum(p));",
+  "  0",
+  "}",
+  "",
+].join("\n");
+
+/** A project with `[dependencies] geom = "vendor/geom"` and the sources above. */
+function writeGeomProject(dir) {
+  put(
+    dir,
+    "rho.toml",
+    ['[package]', 'name = "app"', 'version = "0.1.0"', "", "[dependencies]", 'geom = "vendor/geom"', "", ""].join("\n"),
+  );
+  put(dir, "src/main.rho", MAIN_GEOM);
+  put(dir, "vendor/geom/rho.toml", ['[package]', 'name = "geom"', 'version = "0.1.0"', "", ""].join("\n"));
+  put(dir, "vendor/geom/vec.rho", GEOM_VEC);
+}
+
+/**
+ * A minimal STORE-zip reader for the `rho package` assertions: walks the
+ * central directory and hands back { name, data } per entry. `rho package`
+ * writes stored (uncompressed) entries only.
+ */
+function readZip(bytes) {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let eocd = -1;
+  for (let i = bytes.length - 22; i >= 0; i--) {
+    if (view.getUint32(i, true) === 0x06054b50) {
+      eocd = i;
+      break;
+    }
+  }
+  assert.ok(eocd >= 0, "zip: end of central directory found");
+  const count = view.getUint16(eocd + 10, true);
+  let at = view.getUint32(eocd + 16, true);
+  const entries = [];
+  for (let n = 0; n < count; n++) {
+    assert.equal(view.getUint32(at, true), 0x02014b50, "zip: central record signature");
+    const size = view.getUint32(at + 24, true);
+    const nameLen = view.getUint16(at + 28, true);
+    const localOffset = view.getUint32(at + 42, true);
+    const name = new TextDecoder().decode(bytes.subarray(at + 46, at + 46 + nameLen));
+    const localNameLen = view.getUint16(localOffset + 26, true);
+    const dataStart = localOffset + 30 + localNameLen;
+    entries.push({
+      name,
+      data: bytes.subarray(dataStart, dataStart + size),
+    });
+    at += 46 + nameLen;
+  }
+  return entries;
+}
+
+describe("rho path dependencies", () => {
+  it("help documents the [dependencies] table", () => {
+    const help = rhoIn(process.cwd(), "--help");
+    assert.match(help.stdout, /\[dependencies\] table in rho\.toml maps a name to a directory/);
+    assert.match(help.stdout, /no registry, no git resolution and no lockfile/);
+  });
+
+  it("init mentions the table in its scaffold comments but scaffolds none", () =>
+    inScratch((dir) => {
+      const result = rhoIn(dir, "init", "hello");
+      assert.equal(result.status, 0, result.stderr);
+      const manifest = readFileSync(join(dir, "hello", "rho.toml"), "utf8");
+      assert.match(manifest, /^# \[dependencies\]$/m);
+      assert.match(manifest, /^# geom = "vendor\/geom"$/m);
+      // No live table: a scaffold does not declare dependencies.
+      assert.doesNotMatch(manifest, /^\[dependencies\]$/m);
+    }));
+
+  it("builds, checks, runs and tests through a dependency", () =>
+    inScratch((dir) => {
+      writeGeomProject(dir);
+
+      const run = rhoIn(dir, "run");
+      assert.equal(run.status, 0, run.stderr);
+      assert.equal(run.stdout, "42\n");
+
+      const build = rhoIn(dir, "build");
+      assert.equal(build.status, 0, build.stderr);
+      assert.match(build.stdout, /wrote target\/app\/app\.wasm/);
+
+      const check = rhoIn(dir, "check");
+      assert.equal(check.status, 0, check.stderr);
+      assert.equal(check.stdout, "src/main.rho: ok\n");
+
+      put(
+        dir,
+        "src/vec.test.rho",
+        [
+          'import "geom/vec.rho";',
+          "",
+          "fn main() -> i32 {",
+          "  let p = vec::Point { x: 1, y: 2 };",
+          '  assert(vec::sum(p) == 3, "sum");',
+          "  0",
+          "}",
+          "",
+        ].join("\n"),
+      );
+      const test = rhoIn(dir, "test");
+      assert.equal(test.status, 0, test.stderr);
+      assert.match(test.stdout, /1 passed, 0 failed/);
+    }));
+
+  it("walks a transitive path dependency through the dependency's own rho.toml", () =>
+    inScratch((dir) => {
+      put(
+        dir,
+        "rho.toml",
+        ['[package]', 'name = "app"', 'version = "0.1.0"', "", "[dependencies]", 'a = "vendor/a"', "", ""].join("\n"),
+      );
+      put(
+        dir,
+        "vendor/a/rho.toml",
+        ['[package]', 'name = "a"', 'version = "0.1.0"', "", "[dependencies]", 'b = "vendor/b"', "", ""].join("\n"),
+      );
+      put(
+        dir,
+        "vendor/a/lib.rho",
+        ['import "b/util.rho";', "", "pub fn answer() -> i32 {", "  return util::answer();", "}", ""].join("\n"),
+      );
+      put(dir, "vendor/a/vendor/b/util.rho", "pub fn answer() -> i32 { return 99; }\n");
+      put(
+        dir,
+        "src/main.rho",
+        ['import "a/lib.rho";', "", "fn main() -> i32 {", "  println(lib::answer());", "  0", "}", ""].join("\n"),
+      );
+
+      const run = rhoIn(dir, "run");
+      assert.equal(run.status, 0, run.stderr);
+      assert.equal(run.stdout, "99\n");
+    }));
+
+  it("runs a dependency's own test file against the dependency's own table", () =>
+    inScratch((dir) => {
+      put(
+        dir,
+        "rho.toml",
+        ['[package]', 'name = "app"', 'version = "0.1.0"', "", "[dependencies]", 'a = "vendor/a"', "", ""].join("\n"),
+      );
+      put(
+        dir,
+        "vendor/a/rho.toml",
+        ['[package]', 'name = "a"', 'version = "0.1.0"', "", "[dependencies]", 'b = "vendor/b"', "", ""].join("\n"),
+      );
+      put(dir, "vendor/a/vendor/b/util.rho", "pub fn answer() -> i32 { return 99; }\n");
+      put(
+        dir,
+        "vendor/a/own.test.rho",
+        [
+          '// title: a uses its own dependency',
+          'import "b/util.rho";',
+          "",
+          "fn main() -> i32 {",
+          '  assert(util::answer() == 99, "answer");',
+          "  0",
+          "}",
+          "",
+        ].join("\n"),
+      );
+      put(dir, "src/main.rho", "fn main() -> i32 { 0 }\n");
+
+      const test = rhoIn(dir, "test");
+      assert.equal(test.status, 0, test.stderr);
+      assert.match(test.stdout, /1 passed, 0 failed/);
+    }));
+
+  it("diagnoses an import cycle across projects without looping", () =>
+    inScratch((dir) => {
+      put(
+        dir,
+        "rho.toml",
+        ['[package]', 'name = "app"', 'version = "0.1.0"', "", "[dependencies]", 'a = "vendor/a"', "", ""].join("\n"),
+      );
+      put(
+        dir,
+        "vendor/a/rho.toml",
+        ['[package]', 'name = "a"', 'version = "0.1.0"', "", "[dependencies]", 'b = "vendor/b"', "", ""].join("\n"),
+      );
+      put(
+        dir,
+        "vendor/a/x.rho",
+        ['import "b/y.rho";', "", "pub fn pick() -> i32 {", "  return y::f();", "}", ""].join("\n"),
+      );
+      put(
+        dir,
+        "vendor/a/vendor/b/y.rho",
+        ['import "y.rho";', "", "pub fn f() -> i32 {", "  return 1;", "}", ""].join("\n"),
+      );
+      put(
+        dir,
+        "src/main.rho",
+        ['import "a/x.rho";', "", "fn main() -> i32 {", "  return x::pick();", "}", ""].join("\n"),
+      );
+
+      const run = rhoIn(dir, "run");
+      assert.equal(run.status, 1);
+      assert.match(run.stderr, /circular import: y -> y/);
+    }));
+
+  it("an import the local directory and the dependency could both answer is ambiguous", () =>
+    inScratch((dir) => {
+      writeGeomProject(dir);
+      // A local geom/ next to the importing file: both candidates answer.
+      put(
+        dir,
+        "src/geom/vec.rho",
+        ["pub struct Point { x: i32, y: i32 }", "", "pub fn sum(p: Point) -> i32 {", "  return 0;", "}", ""].join("\n"),
+      );
+      const run = rhoIn(dir, "run");
+      assert.equal(run.status, 1);
+      assert.match(
+        run.stderr,
+        new RegExp(
+          `import 'geom/vec\\.rho' is ambiguous: it resolves to both 'src/geom/vec\\.rho' and '${join(realpathSync(dir), "vendor/geom/vec.rho")}'; an import must resolve to exactly one file`,
+        ),
+      );
+    }));
+
+  it("package ships the used dependency sources at their project-relative paths and rebuilds from a fresh extraction", () =>
+    inScratch((dir) => {
+      writeGeomProject(dir);
+      // Unused dependency file: reachability decides, so it never ships.
+      put(dir, "vendor/geom/extra.rho", "pub fn unused_helper() -> i32 { return 5; }\n");
+
+      const pack = rhoIn(dir, "package");
+      assert.equal(pack.status, 0, pack.stderr);
+      const archivePath = join(dir, "target", "package", "app-0.1.0.zip");
+      const entries = readZip(new Uint8Array(readFileSync(archivePath)));
+      const names = entries.map((e) => e.name).sort();
+      assert.deepEqual(names, [
+        "app.wasm",
+        "rho.toml",
+        "src/main.rho",
+        "vendor/geom/extra.rho" /* absent below; sorted list pinned without it */,
+        "vendor/geom/rho.toml",
+        "vendor/geom/vec.rho",
+      ].filter((n) => n !== "vendor/geom/extra.rho"));
+      const decoder = new TextDecoder();
+      const vec = entries.find((e) => e.name === "vendor/geom/vec.rho");
+      assert.equal(decoder.decode(vec.data), GEOM_VEC);
+
+      // Round trip: the unpacked archive is a project that rebuilds and runs.
+      const unpacked = join(dir, "unpacked");
+      for (const e of entries) {
+        put(unpacked, e.name, decoder.decode(e.data));
+      }
+      const run = rhoIn(unpacked, "run");
+      assert.equal(run.status, 0, run.stderr);
+      assert.equal(run.stdout, "42\n");
+    }));
+
+  it("a dependency's own bad manifest is the error, naming that rho.toml", () =>
+    inScratch((dir) => {
+      writeGeomProject(dir);
+      put(
+        dir,
+        "vendor/geom/rho.toml",
+        ['[package]', 'name = "geom"', 'version = "0.1.0"', "", "[dependencys]", "", ""].join("\n"),
+      );
+      const run = rhoIn(dir, "run");
+      assert.equal(run.status, 1);
+      assert.match(
+        run.stderr,
+        new RegExp(
+          `error: .*/vendor/geom/rho\\.toml: unknown table '\\[dependencys\\]' — rho\\.toml only has`,
+        ),
+      );
+    }));
+
+  const manifestFault = async (depLine) =>
+    inScratch((inner) => {
+      writeGeomProject(inner);
+      put(
+        inner,
+        "rho.toml",
+        ['[package]', 'name = "app"', 'version = "0.1.0"', "", "[dependencies]", depLine, "", ""].join("\n"),
+      );
+      return { run: rhoIn(inner, "run"), dir: realpathSync(inner) };
+    });
+
+  it("rejects a dependency path that does not exist", () =>
+    inScratch(async (dir) => {
+      put(dir, "rho.toml", ['[package]', 'name = "app"', "", "[dependencies]", 'geom = "vendor/ghost"', "", ""].join("\n"));
+      put(dir, "src/main.rho", MAIN_GEOM);
+      const run = rhoIn(dir, "run");
+      assert.equal(run.status, 1);
+      assert.equal(
+        run.stderr,
+        `error: ${join(realpathSync(dir), "rho.toml")}: dependency 'geom' path 'vendor/ghost' does not exist\n`,
+      );
+    }));
+
+  it("rejects a dependency path that is not a directory", () =>
+    inScratch(async (dir) => {
+      writeGeomProject(dir);
+      const { run } = await manifestFault('geom = "src/main.rho"');
+      assert.equal(run.status, 1);
+      assert.match(run.stderr, /dependency 'geom' path 'src\/main\.rho' is not a directory/);
+    }));
+
+  it("rejects a dependency pointing at the project itself", () =>
+    inScratch(async (dir) => {
+      const { run } = await manifestFault('geom = "."');
+      assert.equal(run.status, 1);
+      assert.match(run.stderr, /dependency 'geom' must not point at the project itself/);
+    }));
+
+  it("rejects an absolute dependency path", () =>
+    inScratch(async (dir) => {
+      const { run } = await manifestFault('geom = "/tmp/geom"');
+      assert.equal(run.status, 1);
+      assert.match(
+        run.stderr,
+        /dependency 'geom' '\/tmp\/geom' must be a relative path, relative to rho\.toml/,
+      );
+    }));
+
+  it("rejects a dependency path climbing out of the project", () =>
+    inScratch(async (dir) => {
+      const { run } = await manifestFault('geom = "../outside"');
+      assert.equal(run.status, 1);
+      assert.match(run.stderr, /dependency 'geom' '\.\.\/outside' must not climb out of the project with '\.\.'/);
+    }));
+
+  it("names the registry-less spelling when a path: or file: prefix is used", () =>
+    inScratch(async (dir) => {
+      const { run, dir: inner } = await manifestFault('geom = "path:vendor/geom"');
+      assert.equal(run.status, 1);
+      assert.equal(
+        run.stderr,
+        `error: ${join(inner, "rho.toml")}: dependency 'geom' 'path:vendor/geom' — rho path dependencies are a bare relative path like "vendor/geom"; registry and git dependencies do not exist\n`,
+      );
+    }));
+
+  it("rejects a badly typed or badly named dependency entry", () =>
+    inScratch(async (dir) => {
+      const { run: typed } = await manifestFault("geom = 3");
+      assert.equal(typed.status, 1);
+      assert.match(typed.stderr, /dependency 'geom' must be a quoted string path, found integer/);
+
+      const { run: named } = await manifestFault('_geom = "vendor/geom"');
+      assert.equal(named.status, 1);
+      assert.match(named.stderr, /invalid dependency name '_geom' — use letters, digits, '\.', '_' or '-', starting with a letter or digit/);
+    }));
+});

@@ -18,9 +18,11 @@ import {
   buildProject,
   locateDiagnostic,
   ProjectCheck,
+  ProjectDependency,
   ProjectImportInfo,
   ProjectModuleInfo,
   ProjectOptions,
+  ProjectScope,
 } from "./project.js";
 
 export const VERSION = "0.1.0";
@@ -57,6 +59,8 @@ export type {
   ProjectCheck,
   ProjectModuleInfo,
   ProjectImportInfo,
+  ProjectDependency,
+  ProjectScope,
 };
 export { locateDiagnostic };
 

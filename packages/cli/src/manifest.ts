@@ -10,10 +10,21 @@
  * trap-mode OOM reporting with one initial memory page and no cap — while a
  * key that is misspelled or badly typed is a hard, positioned error, never a
  * silent fallback.
+ *
+ * The optional `[dependencies]` table declares PATH dependencies: a name maps
+ * to a bare relative path (`geom = "vendor/geom"`), resolved against the
+ * manifest's directory. There is no registry, no git resolution and no
+ * lockfile — path dependencies only. Every dependency must stay strictly
+ * inside its declaring project (no absolute paths, no `..`, not the project
+ * directory itself), which keeps the dependency graph acyclic by
+ * construction; `loadDependencyScopes` walks the graph — each dependency may
+ * declare its own rho.toml with its own table — and hands the compiler one
+ * scope per project.
  */
 
 import { readFileSync, statSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import type { ProjectDependency } from "@play-rho/compiler";
 import { parseToml, TomlValue } from "./toml.js";
 
 /**
@@ -76,6 +87,17 @@ export interface WebConfig {
   chars?: Record<string, string>;
 }
 
+/**
+ * One entry of the `[dependencies]` table, resolved: the dependency NAME (the
+ * leading segment of the imports that reach into it), the path exactly as
+ * written (for messages), and the absolute root directory it resolves to.
+ */
+export interface ManifestDependency {
+  name: string;
+  path: string;
+  root: string;
+}
+
 /** The parsed rho.toml, with defaults filled in and paths made absolute. */
 export interface Manifest {
   /** Absolute directory containing rho.toml; every layout path hangs off it. */
@@ -92,6 +114,8 @@ export interface Manifest {
   build: BuildConfig;
   /** The resolved `[web]` section: per-export glue configuration; absent keys keep the defaults. */
   web: WebConfig;
+  /** The resolved `[dependencies]` table, in manifest order; empty when the section is absent. */
+  dependencies: ManifestDependency[];
 }
 
 /** Load failed: the message is the full `error: …` line to print. */
@@ -123,8 +147,9 @@ export function findManifest(from: string): string | null {
  * Parse and validate the manifest at `filePath`. Throws `ManifestError` with
  * a complete, user-facing message for every malformed case: bad TOML syntax
  * (with line and column), an unknown table or key, a value of the wrong type,
- * a name/version that cannot be used in file names, or an entry that escapes
- * the project directory.
+ * a name/version that cannot be used in file names, an entry that escapes
+ * the project directory, or a `[dependencies]` entry that is not a bare
+ * relative path strictly inside the project.
  */
 export function loadManifest(filePath: string): Manifest {
   let text: string;
@@ -142,9 +167,9 @@ export function loadManifest(filePath: string): Manifest {
   const root = parsed.root;
 
   for (const key of Object.keys(root)) {
-    if (key !== "package" && key !== "build" && key !== "web") {
+    if (key !== "package" && key !== "build" && key !== "web" && key !== "dependencies") {
       throw new ManifestError(
-        `${filePath}: unknown table '[${key}]' — rho.toml only has '[package]', '[build]' and '[web]' tables`,
+        `${filePath}: unknown table '[${key}]' — rho.toml only has '[package]', '[build]', '[web]' and '[dependencies]' tables`,
       );
     }
   }
@@ -195,6 +220,15 @@ export function loadManifest(filePath: string): Manifest {
     web = parseWebSection(filePath, rawWeb);
   }
 
+  let dependencies: ManifestDependency[] = [];
+  const rawDependencies = root["dependencies"];
+  if (rawDependencies !== undefined) {
+    if (typeof rawDependencies !== "object" || rawDependencies === null || Array.isArray(rawDependencies)) {
+      throw new ManifestError(`${filePath}: '[dependencies]' must be a table`);
+    }
+    dependencies = parseDependenciesSection(filePath, dir, rawDependencies);
+  }
+
   if (!NAME_PATTERN.test(name)) {
     throw new ManifestError(
       `${filePath}: invalid package name '${name}' — use letters, digits, '.', '_' or '-', starting with a letter or digit`,
@@ -211,7 +245,68 @@ export function loadManifest(filePath: string): Manifest {
     );
   }
 
-  return { dir, filePath, name, version, entry, build, web };
+  return { dir, filePath, name, version, entry, build, web, dependencies };
+}
+
+/**
+ * The `[dependencies]` table: PATH dependencies only — a name maps to a bare
+ * relative path (`geom = "vendor/geom"`), resolved against the manifest's
+ * directory. There is no registry, no git resolution and no lockfile, and a
+ * `path:` or `file:` prefix is called out as such rather than silently read
+ * as a directory name. Shape and lexical laws are checked here (relative, no
+ * `..`, strictly inside the declaring project, never the project itself); the
+ * filesystem laws (the directory exists and is one) are `loadDependencyScopes`'s.
+ */
+function parseDependenciesSection(
+  filePath: string,
+  dir: string,
+  table: Record<string, TomlValue | undefined>,
+): ManifestDependency[] {
+  const deps: ManifestDependency[] = [];
+  for (const name of Object.keys(table)) {
+    const value = table[name];
+    if (!NAME_PATTERN.test(name)) {
+      throw new ManifestError(
+        `${filePath}: invalid dependency name '${name}' — use letters, digits, '.', '_' or '-', starting with a letter or digit`,
+      );
+    }
+    if (typeof value !== "string") {
+      throw new ManifestError(
+        `${filePath}: dependency '${name}' must be a quoted string path, found ${typeName(value)}`,
+      );
+    }
+    if (value.length === 0) {
+      throw new ManifestError(`${filePath}: dependency '${name}' has an empty path`);
+    }
+    if (value.startsWith("path:") || value.startsWith("file:")) {
+      throw new ManifestError(
+        `${filePath}: dependency '${name}' '${value}' — rho path dependencies are a bare relative path like "vendor/geom"; registry and git dependencies do not exist`,
+      );
+    }
+    if (isAbsolute(value)) {
+      throw new ManifestError(
+        `${filePath}: dependency '${name}' '${value}' must be a relative path, relative to rho.toml`,
+      );
+    }
+    if (value.split(/[\\/]/).includes("..")) {
+      throw new ManifestError(
+        `${filePath}: dependency '${name}' '${value}' must not climb out of the project with '..'`,
+      );
+    }
+    const root = resolve(dir, value);
+    if (root === dir) {
+      throw new ManifestError(
+        `${filePath}: dependency '${name}' must not point at the project itself`,
+      );
+    }
+    // Relative with no `..` segment and not the project itself: the root is
+    // strictly inside the declaring project. That containment is
+    // load-bearing — the archive mirrors dependency sources at their
+    // project-relative paths, and every dependency edge points strictly
+    // down the directory tree, so the dependency graph cannot cycle.
+    deps.push({ name, path: value, root });
+  }
+  return deps;
 }
 
 /** The name of a parsed TOML value's type, as the manifest's type errors print it. */
@@ -420,6 +515,94 @@ function entryExists(path: string): boolean {
   }
 }
 
+/** One project of the dependency graph, as the walk discovered it. */
+export interface DependencyScope {
+  /** Absolute directory of the project (the manifest's directory). */
+  dir: string;
+  /** Absolute path of the project's rho.toml, or null for a plain source directory. */
+  manifestPath: string | null;
+  /** The project's dependency table, in manifest order; roots are absolute. */
+  dependencies: ProjectDependency[];
+}
+
+/**
+ * Walk the dependency graph of `manifest`: the project itself first, then
+ * each dependency depth-first in manifest order. A dependency root must
+ * exist and be a directory; when it holds a rho.toml of its own, that
+ * manifest is loaded and validated like any other (its table, its lexical
+ * laws), which is how transitive path dependencies resolve. A dependency
+ * without one is a plain source directory with an empty table.
+ *
+ * Containment (every dependency root lies strictly inside its declaring
+ * project) makes the graph acyclic by construction; the visited-set guard
+ * turns a violation of that invariant into a `circular dependency` error
+ * naming the chain instead of a loop, and keeps one scope per project
+ * however many names reach it.
+ */
+export function loadDependencyScopes(manifest: Manifest): DependencyScope[] {
+  const scopes: DependencyScope[] = [];
+  /** Directories on the current walk path, for the cycle guard. */
+  const visiting = new Set<string>();
+  /** Every directory ever visited: one scope per project, however reached. */
+  const seen = new Set<string>();
+
+  const visit = (m: Manifest): void => {
+    if (seen.has(m.dir)) return;
+    seen.add(m.dir);
+    visiting.add(m.dir);
+    scopes.push({
+      dir: m.dir,
+      manifestPath: m.filePath,
+      dependencies: m.dependencies.map((d) => ({ name: d.name, root: d.root })),
+    });
+    for (const dep of m.dependencies) {
+      let stats;
+      try {
+        stats = statSync(dep.root);
+      } catch {
+        throw new ManifestError(
+          `${m.filePath}: dependency '${dep.name}' path '${dep.path}' does not exist`,
+        );
+      }
+      if (!stats.isDirectory()) {
+        throw new ManifestError(
+          `${m.filePath}: dependency '${dep.name}' path '${dep.path}' is not a directory`,
+        );
+      }
+      if (visiting.has(dep.root)) {
+        const chain = [...visiting, dep.root]
+          .map((dir) =>
+            dir === manifest.dir ? "." : relative(manifest.dir, dir).split(sep).join("/"),
+          )
+          .join(" -> ");
+        throw new ManifestError(`${m.filePath}: circular dependency: ${chain}`);
+      }
+      // A dependency that declares its own rho.toml is a project: load and
+      // validate that manifest like any other (a bad table surfaces as the
+      // positioned error naming the dependency's manifest) and recurse into
+      // its own table. A dependency without one is a plain source directory.
+      const depManifestPath = join(dep.root, "rho.toml");
+      let depHasManifest = false;
+      try {
+        depHasManifest = statSync(depManifestPath).isFile();
+      } catch {
+        depHasManifest = false;
+      }
+      if (depHasManifest) {
+        visit(loadManifest(depManifestPath));
+      } else if (!seen.has(dep.root)) {
+        seen.add(dep.root);
+        scopes.push({ dir: dep.root, manifestPath: null, dependencies: [] });
+      }
+      // Backtrack: the guard set mirrors the current path only.
+      visiting.delete(dep.root);
+    }
+  };
+
+  visit(manifest);
+  return scopes;
+}
+
 /** Where a project's build output lives: `target/<name>/<name>.wasm`. */
 export function buildArtifactPath(manifest: Manifest): string {
   return join(manifest.dir, "target", manifest.name, `${manifest.name}.wasm`);
@@ -479,6 +662,13 @@ export function scaffoldFiles(projectName: string): Record<string, string> {
       "# result = true",
       "# [web.chars]",
       '# ord = "string"',
+      "",
+      "# Path dependencies (optional): a name maps to a directory inside the",
+      '# project, and `import "name/file.rho";` resolves file.rho under it.',
+      '# A dependency may carry its own rho.toml with its own [dependencies].',
+      "# There is no registry, no git resolution and no lockfile: paths only.",
+      "# [dependencies]",
+      '# geom = "vendor/geom"',
       "",
     ].join("\n"),
     [join("src", "main.rho")]: [

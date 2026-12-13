@@ -20,6 +20,26 @@
  * - Generic instantiation works across module boundaries: a generic declared
  *   in a module monomorphizes per use site exactly like a local one.
  *
+ * Path dependencies (`[dependencies]` in rho.toml, resolved by the host and
+ * handed in as `options.scopes`):
+ * - A dependency maps a NAME to a root directory: `geom = "vendor/geom"`. An
+ *   import whose first path segment names a dependency routes into it:
+ *   `import "geom/vec.rho";` resolves the rest of the path under that root.
+ *   The name is explicit in the import; a bare `import "vec.rho";` never
+ *   reaches into a dependency.
+ * - Candidates are tried in law order: the importing file's directory first,
+ *   then the named dependency's root. An import must resolve to EXACTLY ONE
+ *   file — when both candidates answer, that is a compile error naming both.
+ * - Each project's dependency table applies only to its own files: a file
+ *   inside a dependency routes imports against THAT dependency's own table
+ *   (its rho.toml [dependencies], walked by the host), never the root's.
+ *   The module name stays the file's stem, and all stems share the one
+ *   project-wide namespace, so a collision across dependencies is the
+ *   existing duplicate-module error.
+ * - Dependencies live strictly inside their declaring project, so a
+ *   dependency graph cannot cycle; the remaining cycles are import cycles,
+ *   and the circular-import diagnosis covers those across boundaries too.
+ *
  * Implementation shape: the modules are flattened into ONE `Module` AST.
  * Every top-level item of module `m` is renamed to `m::Name`; references
  * inside `m` to its own items are rewritten to the mangled form, and
@@ -73,12 +93,27 @@ export interface ProjectOptions {
   modulePath?: string;
   /**
    * Resolve one import to the imported file's source text, or null when the
-   * file cannot be read. `path` is the import as written (`"vector.rho"`);
-   * `importingFile` is the display path of the file containing the import.
+   * file cannot be read. `path` is the import as written (`"vector.rho"`) —
+   * or, when a manifest dependency route answers, the lexically joined
+   * dependency candidate path (a rooted display path, resolvable without the
+   * importing file's directory); `importingFile` is the display path of the
+   * file containing the import.
    */
   resolve?: (path: string, importingFile: string) => string | null;
   /** Observe each import encountered: the importing file and the path as written. */
   onPath?: (importingFile: string, path: string) => void;
+  /**
+   * The project's dependency scopes, as resolved from the rho.toml manifests
+   * by the host (the CLI and the LSP read and validate them; this driver only
+   * routes with the result). Index 0 is the root project whose manifest
+   * directory owns the compiled sources; each further scope is a dependency
+   * that declares its own rho.toml, or an un-manifested dependency directory.
+   * A file's scope is the deepest scope whose directory prefixes its display
+   * path, and that scope's table — never another project's — routes the
+   * file's `name/…` imports. Absent: every import resolves against the
+   * importing file's directory only, exactly as before.
+   */
+  scopes?: ProjectScope[];
   /**
    * Internal switch for the self-tail-recursion IR pass (default on). Test
    * code passes false to compile the plain recursive form for comparison.
@@ -126,6 +161,30 @@ export interface ProjectModuleInfo {
   rootImportSpan?: Span;
   /** The parsed (span-shifted) AST of this file, as it enters the merge. */
   ast: Module;
+}
+
+/**
+ * One entry of a rho.toml `[dependencies]` table: a dependency NAME (the
+ * leading import path segment that routes into it) and the display path of
+ * its root directory, resolved against the declaring manifest's directory by
+ * the host.
+ */
+export interface ProjectDependency {
+  name: string;
+  root: string;
+}
+
+/**
+ * One project of the dependency graph: a manifest directory and its
+ * `[dependencies]` table in manifest order. The root project comes first in
+ * `ProjectOptions.scopes`; each dependency that declares its own rho.toml
+ * contributes the next, so a file inside a dependency routes imports against
+ * its own table, never the root's.
+ */
+export interface ProjectScope {
+  /** Display path of the project directory (the manifest's directory). */
+  dir: string;
+  dependencies: ProjectDependency[];
 }
 
 export interface ProjectCheck {
@@ -248,6 +307,57 @@ interface LoaderState {
   /** Modules whose load is still in progress (the DFS stack), for cycles. */
   stack: string[];
   diagnostics: Diagnostic[];
+  /**
+   * The dependency scopes with display paths normalized (forward slashes, no
+   * trailing slash); index 0 is the root project. Empty when no scopes were
+   * given: every import then resolves against the importing file's directory.
+   */
+  projectScopes: ProjectScope[];
+}
+
+/**
+ * Normalize a scope display path for prefix matching: forward slashes (the
+ * driver's display-path separator), no trailing slash.
+ */
+function normalizeScopeDir(dir: string): string {
+  const slashed = dir.split("\\").join("/");
+  return slashed.length > 1 && slashed.endsWith("/") ? slashed.slice(0, -1) : slashed;
+}
+
+/**
+ * The scope whose directory prefixes `displayPath` deepest — the project the
+ * file belongs to, whose own `[dependencies]` table routes its imports. The
+ * root scope answers anything else (the compiled sources hang off it).
+ */
+function scopeOfDisplay(scopes: ProjectScope[], displayPath: string): ProjectScope | undefined {
+  let best: ProjectScope | undefined;
+  let bestLen = -1;
+  for (const scope of scopes) {
+    const dir = scope.dir;
+    if (displayPath === dir || displayPath.startsWith(`${dir}/`)) {
+      if (dir.length > bestLen) {
+        best = scope;
+        bestLen = dir.length;
+      }
+    }
+  }
+  return best ?? scopes[0];
+}
+
+/**
+ * The dependency an import's first path segment names in its scope's table
+ * (manifest order decides when names could repeat — they cannot: TOML keys
+ * are unique). Only a path with a directory part routes: a bare
+ * `import "vec.rho";` never reaches into a dependency.
+ */
+function dependencyForImport(
+  scope: ProjectScope | undefined,
+  importPath: string,
+): ProjectDependency | undefined {
+  const cut = importPath.indexOf("/");
+  if (cut <= 0) return undefined;
+  const head = importPath.slice(0, cut);
+  return scope?.dependencies.find((dep) => dep.name === head);
 }
 
 function loadModules(source: string, options: ProjectOptions): LoaderState {
@@ -258,6 +368,13 @@ function loadModules(source: string, options: ProjectOptions): LoaderState {
     scopes: new Map(),
     stack: [],
     diagnostics: [],
+    projectScopes: (options.scopes ?? []).map((scope) => ({
+      dir: normalizeScopeDir(scope.dir),
+      dependencies: scope.dependencies.map((dep) => ({
+        name: dep.name,
+        root: normalizeScopeDir(dep.root),
+      })),
+    })),
   };
 
   // The root file's name is its stem when the caller gave a path (so a file
@@ -367,14 +484,43 @@ function loadOne(
       continue;
     }
 
-    const resolved =
-      state.options.resolve === undefined ? null : state.options.resolve(decl.path, displayPath);
-    if (resolved === null || resolved === undefined) {
+    // Candidate resolution. The importing file's directory answers first
+    // (the unchanged law); a dependency route named by the first path
+    // segment answers second, with the rest of the path under the
+    // dependency's root. An import must resolve to exactly one file: when
+    // both candidates answer, that is an ambiguity error naming both.
+    const resolve = state.options.resolve;
+    const localDisplay = joinDisplay(dirOf(displayPath), decl.path);
+    const localSource = resolve === undefined ? null : resolve(decl.path, displayPath);
+    const dep = dependencyForImport(scopeOfDisplay(state.projectScopes, displayPath), decl.path);
+    const depDisplay =
+      dep === undefined ? undefined : joinDisplay(dep.root, decl.path.slice(dep.name.length + 1));
+    const depSource =
+      dep === undefined || resolve === undefined || depDisplay === localDisplay
+        ? null
+        : resolve(depDisplay!, displayPath);
+
+    let childDisplay: string;
+    let resolved: string;
+    if (localSource !== null && localSource !== undefined && depSource !== null) {
+      errorAt(
+        state.diagnostics,
+        `import '${decl.path}' is ambiguous: it resolves to both '${localDisplay}' and '${depDisplay}'; an import must resolve to exactly one file`,
+        decl.span,
+        "E0212",
+      );
+      continue;
+    } else if (localSource !== null && localSource !== undefined) {
+      childDisplay = localDisplay;
+      resolved = localSource;
+    } else if (depSource !== null) {
+      childDisplay = depDisplay!;
+      resolved = depSource;
+    } else {
       errorAt(state.diagnostics, `cannot resolve import '${decl.path}'`, decl.span, "E0211");
       continue;
     }
 
-    const childDisplay = joinDisplay(dirOf(displayPath), decl.path);
     loadOne(
       state,
       moduleName,

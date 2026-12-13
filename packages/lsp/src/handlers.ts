@@ -6,7 +6,9 @@
  * coordinate conversion — lives in `./analysis.js`, which is Node-free so the
  * playground can share it. What remains here is the protocol server itself:
  * document sync, the multi-file project resolution that reads imports from
- * disk, and go-to-definition, which produces locations across files.
+ * disk — the manifest's `[dependencies]` included, through `./manifest.js`,
+ * the server-side twin of the CLI's dependency walk — and go-to-definition,
+ * which produces locations across files.
  */
 
 import {
@@ -23,6 +25,7 @@ import {
 } from "@play-rho/compiler";
 import { readFileSync } from "node:fs";
 import { dirname, resolve as resolvePath } from "node:path";
+import { dependencyScopesFor } from "./manifest.js";
 import {
   applyContentChanges,
   collectProjectReferences,
@@ -531,13 +534,21 @@ export class LspServer {
 
     // Multi-file analysis, best-effort: when the document is a real file,
     // its imports resolve from disk and the whole project is checked. The
-    // open file's own diagnostics publish here; a problem inside an imported
-    // module surfaces on the import line that pulled it in. A missing import
-    // file is already a diagnostic on its import line.
+    // manifest's `[dependencies]` join the search (dependencyScopesFor walks
+    // the manifests the way the CLI does; a manifest beyond the reader's
+    // subset resolves nothing extra — the build reports it). The open file's
+    // own diagnostics publish here; a problem inside an imported module
+    // surfaces on the import line that pulled it in. A missing import file
+    // is already a diagnostic on its import line.
     let project: ProjectTables | undefined;
     if (filePath !== null) {
       try {
-        const projectCheck = checkProject(text, { path: filePath, resolve: diskResolverFor() });
+        const scopes = dependencyScopesFor(filePath);
+        const projectCheck = checkProject(text, {
+          path: filePath,
+          resolve: diskResolverFor(),
+          ...(scopes !== null && scopes.length > 0 ? { scopes } : {}),
+        });
         published = projectCheck.diagnostics.filter(
           (d) => d.file === undefined || d.file === filePath,
         );

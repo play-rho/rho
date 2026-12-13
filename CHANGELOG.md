@@ -37,6 +37,35 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- Path dependencies. A rho.toml `[dependencies]` table maps a name to a bare
+  relative path inside the project (`geom = "vendor/geom"`), and an import
+  names the dependency explicitly as its first path segment
+  (`import "geom/vec.rho";` resolves `vec.rho` under the dependency's root,
+  module `vec` as always). The importing file's directory answers first, the
+  named dependency's root second, and an import both could answer is a
+  compile error naming both candidates — an import must resolve to exactly
+  one file. A bare `import "vec.rho";` never reaches into a dependency. Each
+  project's table routes only its own files, so a dependency that carries its
+  own rho.toml chains transitively; every dependency stays strictly inside
+  its declaring project (no absolute paths, no `..`, not the project itself —
+  a cycle at the graph root is rejected), which makes the dependency graph
+  acyclic by construction, and the circular-import diagnosis covers the
+  remaining cycles across project bounds. `rho check` (now also a project
+  command with no file argument), `rho build`, `rho run`, `rho test` and
+  `rho package` honor the table: `rho package` ships the used dependency
+  sources at their project-relative paths (the archive mirrors `vendor/…`,
+  each reached dependency's rho.toml beside them, unused files excluded —
+  reachability decides), so it unpacks into a project that rebuilds. The
+  language server resolves dependency imports the same way, so diagnostics,
+  hover and go-to-definition cross the boundary, with a drift-guard test
+  (`tools/deps-drift.test.mjs`) keeping the server's strict manifest scanner
+  and the CLI's loader honest against each other. This is path dependencies
+  only — no registry, no git resolution, no lockfile, no versions; those are
+  todo.md section 10's later steps. New tests:
+  `packages/compiler/test/project-deps.test.ts` (the pure, browser-compatible
+  model), `packages/cli/test/deps.test.mjs` (end-to-end, archive round trip
+  included), `packages/lsp/test/deps.test.ts` (definition inside vendor/).
+
 - Reliability contracts for long-running hosts (todo.md sections 1 and 8), as
   tests and precise docs. The instance contract is now pinned per trap class in
   `tools/reliability.test.mjs` — out-of-bounds access, integer division fault

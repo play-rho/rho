@@ -47,14 +47,17 @@ import {
   ProjectCompileResult,
   ProjectModuleInfo,
   ProjectOptions,
+  ProjectScope,
   WasiRead,
 } from "@play-rho/compiler";
 import { wasiByteImports } from "./wasi.js";
 import { generateGlue, GlueConfigError, type ModuleImport } from "./glue.js";
 import {
   buildArtifactPath,
+  DependencyScope,
   entryPath,
   findManifest,
+  loadDependencyScopes,
   loadManifest,
   ManifestError,
   packageArchivePath,
@@ -72,7 +75,7 @@ function printHelp(): void {
   console.log("Usage:");
   console.log("  rho build [<file.rho>] [-o out.wasm] [--dts] [--web] [--diagnostics json]");
   console.log("                                             Compile to WebAssembly binary");
-  console.log("  rho check <file.rho> [--diagnostics json]  Type-check without emitting Wasm");
+  console.log("  rho check [<file.rho>] [--diagnostics json]  Type-check without emitting Wasm");
   console.log("  rho run [<file.rho>] [--wasmtime]          Compile and run main()");
   console.log("  rho test [paths...] [--list] [--wasmtime]  Run *.test.rho files");
   console.log("  rho fmt [paths...] [--check]               Format *.rho files in place");
@@ -108,6 +111,10 @@ function printHelp(): void {
   );
   console.log("");
   console.log(
+    'Path dependencies: a [dependencies] table in rho.toml maps a name to a directory inside the project (geom = "vendor/geom"; a dependency may carry its own rho.toml, transitive paths included, and must stay inside its declaring project). An import names the dependency explicitly as its first path segment: import "geom/vec.rho" resolves against the importing file\'s directory first, then that dependency\'s root — an import both could answer is an error naming both. There is no registry, no git resolution and no lockfile: path dependencies only. rho package ships the used dependency sources at their project-relative paths, so the archive mirrors vendor/...; unused dependency files are left out.',
+  );
+  console.log("");
+  console.log(
     'Imports (`import "vector.rho";`) resolve relative to the importing file on disk; every imported item is used qualified (vector::Item).',
   );
 }
@@ -120,7 +127,7 @@ function printProjectDiagnostics(
 ): void {
   for (const d of diagnostics) {
     const { module, local } = locateDiagnostic(d, modules);
-    const label = module.base === 0 ? rootLabel : module.path;
+    const label = module.base === 0 ? rootLabel : displayPath(module.path);
     console.error(formatDiagnostic(module.source, local, label));
   }
 }
@@ -149,7 +156,7 @@ function projectDiagnosticsJson(
   const list = [];
   for (const d of diagnostics) {
     const { module, local } = locateDiagnostic(d, modules);
-    const label = module.base === 0 ? rootLabel : module.path;
+    const label = module.base === 0 ? rootLabel : displayPath(module.path);
     const loc = offsetToLineCol(module.source, local.start);
     list.push({
       file: label,
@@ -210,6 +217,47 @@ function readSource(input: string): string {
 function displayPath(path: string): string {
   const rel = relative(process.cwd(), path);
   return rel.length > 0 && !rel.startsWith("..") ? rel : path;
+}
+
+/**
+ * The project's dependency scopes shaped for the compiler. The graph — every
+ * dependency's manifest, the filesystem laws, the cycle guard — is validated
+ * here, once per command run; a bad graph is a manifest error naming the
+ * offending rho.toml. With `realpath` the scope directories go through the
+ * filesystem first: the command that searches for files through
+ * `realpathSync` (`rho test`) needs the same spelling, or a test file inside
+ * a dependency would not prefix-match its own project's table.
+ */
+function compilerScopes(manifest: Manifest, realpath = false): ProjectScope[] {
+  return withManifestErrors(() => loadDependencyScopes(manifest)).map((scope) =>
+    toCompilerScope(scope, realpath),
+  );
+}
+
+/**
+ * A walked scope into the compiler's display-path shape. The directories stay
+ * absolute (forward-slash): a dependency candidate path must resolve on disk
+ * without the importing file's directory, and the scope prefixes must match
+ * the display paths a dep-routed import builds from them. Absolute scope
+ * paths print relative at the end — the diagnostic printers pass labels
+ * through `displayPath`.
+ */
+function toCompilerScope(scope: DependencyScope, realpath: boolean): ProjectScope {
+  const display = (p: string): string => {
+    let out = p;
+    if (realpath) {
+      try {
+        out = realpathSync(p);
+      } catch {
+        out = p;
+      }
+    }
+    return out.split(sep).join("/");
+  };
+  return {
+    dir: display(scope.dir),
+    dependencies: scope.dependencies.map((dep) => ({ name: dep.name, root: display(dep.root) })),
+  };
 }
 
 /**
@@ -506,6 +554,9 @@ function compileManifestEntry(manifest: Manifest, build: EmitOptions, json?: "js
     modulePath: manifest.entry,
     resolve: diskResolver(),
     build,
+    // The `[dependencies]` graph, walked and validated: a bad dependency
+    // (missing directory, bad nested manifest) is a manifest error here.
+    scopes: compilerScopes(manifest),
   });
   const result = project.result;
   if (result.diagnostics.length > 0) {
@@ -725,7 +776,7 @@ function trapMessage(trap: TrapRecord, project: ProjectCompileResult | undefined
     { severity: "error", message: "", start: trap.offset, end: trap.offset },
     project.modules,
   );
-  const fileLabel = module.base === 0 ? label : module.path;
+  const fileLabel = module.base === 0 ? label : displayPath(module.path);
   const loc = offsetToLineCol(module.source, local.start);
   return `${what} at ${fileLabel}:${loc.line}:${loc.col}`;
 }
@@ -1031,11 +1082,18 @@ interface TestOutcome {
  * return, the `// expect-print:` lines state its whole stdout, and a file
  * with no headers at all still must compile and run without trapping. `build`
  * carries the resolved build options (flags, and the manifest's `[build]`
- * when the run is rooted at a project). The same engines `rho run` uses do
+ * when the run is rooted at a project), `scopes` the project's dependency
+ * graph when there is one — a project-rooted run resolves `name/…` imports
+ * against the manifest's dependencies. The same engines `rho run` uses do
  * the running; a compile error, a trap or any failed check is a failed test,
  * never a crashed `rho test`.
  */
-async function runOneTest(file: string, wasmtime: boolean, build: EmitOptions): Promise<TestOutcome> {
+async function runOneTest(
+  file: string,
+  wasmtime: boolean,
+  build: EmitOptions,
+  scopes?: ProjectScope[],
+): Promise<TestOutcome> {
   const path = relative(process.cwd(), file);
   let source: string;
   try {
@@ -1048,7 +1106,12 @@ async function runOneTest(file: string, wasmtime: boolean, build: EmitOptions): 
   const name = header.title ?? path;
   const expectedLines = header.expectPrint;
 
-  const project = compileProject(source, { path: file, resolve: diskResolver(), build });
+  const project = compileProject(source, {
+    path: file,
+    resolve: diskResolver(),
+    build,
+    ...(scopes !== undefined ? { scopes } : {}),
+  });
   const result = project.result;
   if (!result.ok || !result.wasm) {
     // A file that does not compile is a failed test carrying the first
@@ -1058,7 +1121,7 @@ async function runOneTest(file: string, wasmtime: boolean, build: EmitOptions): 
       return { name, passed: false, reason: "failed to compile" };
     }
     const { module, local } = locateDiagnostic(first, project.modules);
-    const label = module.base === 0 ? path : module.path;
+    const label = module.base === 0 ? path : displayPath(module.path);
     return {
       name,
       passed: false,
@@ -1174,20 +1237,39 @@ async function runCommand(): Promise<void> {
       ["--diagnostics"],
       "accepted flags: --diagnostics json",
       ["--diagnostics"],
+      false,
+      true,
     );
     const json = diagnosticsMode("check", values);
-    const source = readSource(input);
-    const project = checkProject(source, { path: input, resolve: diskResolver() });
+    // Project mode: no file named — check the manifest's entry with the
+    // project's dependencies. A file argument stays single-file.
+    let source: string;
+    let checkPath: string;
+    let scopes: ProjectScope[] | undefined;
+    if (input === "") {
+      const manifest = enclosingManifest(cmd);
+      checkPath = displayPath(withManifestErrors(() => entryPath(manifest)));
+      source = readSource(checkPath);
+      scopes = compilerScopes(manifest);
+    } else {
+      checkPath = input;
+      source = readSource(input);
+    }
+    const project = checkProject(source, {
+      path: checkPath,
+      resolve: diskResolver(),
+      ...(scopes !== undefined ? { scopes } : {}),
+    });
     if (project.diagnostics.length > 0) {
-      printProjectDiagnostics(project.diagnostics, project.modules, input);
+      printProjectDiagnostics(project.diagnostics, project.modules, checkPath);
     }
     if (!project.ok) {
       if (json === "json") {
-        console.log(projectDiagnosticsJson(project.diagnostics, project.modules, input));
+        console.log(projectDiagnosticsJson(project.diagnostics, project.modules, checkPath));
       }
       process.exit(1);
     }
-    console.log(`${input}: ok`);
+    console.log(`${checkPath}: ok`);
     process.exit(0);
   }
 
@@ -1408,16 +1490,18 @@ async function runCommand(): Promise<void> {
     // found by walking up from the working directory) when there is one, the
     // working directory otherwise. Each path given is one file to run as it
     // stands, or a directory searched with the same rules. A project-rooted
-    // run compiles every test file with the manifest's `[build]` options;
-    // explicit paths stay single-file, flags only.
+    // run compiles every test file with the manifest's `[build]` options and
+    // its `[dependencies]` graph; explicit paths stay single-file, flags only.
     let defaultRoot = process.cwd();
     let manifestBuild: BuildConfig | undefined;
+    let manifestScopes: ProjectScope[] | undefined;
     if (inputs.length === 0) {
       const found = findManifest(process.cwd());
       if (found !== null) {
         const manifest = withManifestErrors(() => loadManifest(found));
         defaultRoot = manifest.dir;
         manifestBuild = manifest.build;
+        manifestScopes = compilerScopes(manifest, true);
       }
     }
     const buildOpts = resolveBuildOptions(manifestBuild, overrides);
@@ -1469,7 +1553,7 @@ async function runCommand(): Promise<void> {
     let passed = 0;
     let failed = 0;
     for (const file of ordered) {
-      const outcome = await runOneTest(file, useWasmtime, buildOpts);
+      const outcome = await runOneTest(file, useWasmtime, buildOpts, manifestScopes);
       if (outcome.passed) {
         passed += 1;
         console.log(`✔ ${outcome.name}`);
@@ -1744,6 +1828,35 @@ async function runCommand(): Promise<void> {
       }
     }
     const seen = new Set<string>(["rho.toml", `${manifest.name}.wasm`]);
+    // The dependency scopes the loaded sources reached into ship their
+    // rho.toml beside their sources, so the archive unpacks into a project
+    // that rebuilds: a dependency's own table routes its own dependencies.
+    // Unused dependency files are already excluded — reachability decides,
+    // and only loaded modules are emitted.
+    const walked = withManifestErrors(() => loadDependencyScopes(manifest));
+    const shippedManifests = new Set<string>();
+    for (const module of project.modules) {
+      const absolute = resolve(process.cwd(), module.path);
+      let owner: DependencyScope | undefined;
+      for (const scope of walked) {
+        if (absolute === scope.dir || absolute.startsWith(scope.dir + sep)) {
+          if (owner === undefined || scope.dir.length > owner.dir.length) owner = scope;
+        }
+      }
+      const manifestPath = owner?.manifestPath;
+      if (
+        manifestPath !== undefined &&
+        manifestPath !== null &&
+        !shippedManifests.has(manifestPath)
+      ) {
+        shippedManifests.add(manifestPath);
+        const archivePath = relative(manifest.dir, manifestPath).split(sep).join("/");
+        if (!seen.has(archivePath)) {
+          seen.add(archivePath);
+          entries.push({ name: archivePath, data: new Uint8Array(readFileSync(manifestPath)) });
+        }
+      }
+    }
     for (const module of project.modules) {
       const absolute = resolve(process.cwd(), module.path);
       const archivePath = relative(manifest.dir, absolute).split(sep).join("/");

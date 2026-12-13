@@ -310,6 +310,49 @@ The law:
   input file. The playground and the website stay single-file: they compile one source
   string, and an `import` there is a diagnostic.
 
+Inside a project, imports can also reach into **path dependencies** declared in the
+manifest. A `[dependencies]` table maps a name to a directory inside the project, and
+an import names that dependency explicitly as its first path segment:
+
+```toml
+# rho.toml
+[dependencies]
+geom = "vendor/geom"
+```
+
+```text
+// src/main.rho — "geom/vec.rho" resolves to vendor/geom/vec.rho
+import "geom/vec.rho";
+
+fn main() -> i32 {
+  let p = vec::Point { x: 20, y: 22 };
+  vec::sum(p)
+}
+```
+
+The law:
+
+- The value is a **bare relative path**, resolved against the manifest's directory. A
+  dependency may carry its own `rho.toml` with its own `[dependencies]` — transitive
+  path dependencies — and each project's table routes only its own files' imports.
+- The importing file's directory answers **first**; the named dependency's root
+  answers second. An import **both** could answer is a compile error naming both
+  candidates: an import must resolve to exactly one file. A bare `import "vec.rho";`
+  never reaches into a dependency.
+- Every dependency stays **strictly inside its declaring project** (no absolute paths,
+  no `..`, not the project itself), so the dependency graph cannot cycle; the
+  remaining cycles are import cycles, and `circular import: …` names the chain.
+- Module names stay file stems in the one project-wide namespace, so a dependency's
+  `vec.rho` is reached as `vec::` — and two dependencies cannot both ship a `vec.rho`
+  under that name.
+- `rho check` (with no file argument), `rho build`, `rho run`, `rho test` and
+  `rho package` honor the table, and `rho package` ships the used dependency sources at
+  their project-relative paths, so the archive mirrors `vendor/…` and unpacks into a
+  project that rebuilds; unused dependency files are left out.
+- This is **path dependencies only**: there is no registry, no git resolution and no
+  lockfile, and no version keys to pin — versioned dependencies are future work
+  (todo.md section 10).
+
 A module can also reach past the language and import what its host provides. An
 `extern` declaration names a host function with a typed signature; the declaration has
 no body, and every call of it compiles to a wasm import:
@@ -676,7 +719,7 @@ it moves.
 | Command | Does |
 | --- | --- |
 | `rho build [<file.rho>] [-o <out.wasm>] [--dts] [--web]` | Compile to a WebAssembly binary; `--dts` also writes TypeScript declarations beside it; `--web` writes those plus an ES-module glue that validates every call |
-| `rho check <file.rho>` | Type-check without emitting a module |
+| `rho check [<file.rho>]` | Type-check without emitting a module |
 | `rho run [<file.rho>] [--wasmtime]` | Compile and run `main()` |
 | `rho test [paths...] [--list] [--wasmtime]` | Run `*.test.rho` files and check their headers |
 | `rho fmt [paths...] [--check]` | Format `*.rho` files in place, or check that they are formatted |
@@ -705,17 +748,25 @@ version = "0.1.0"
 `rho init <dir>` (or `rho init .` for the current directory, `rho new` as an alias)
 scaffolds a hello-world project — `rho.toml`, `src/main.rho`, a `.gitignore` for `/target` —
 refusing a non-empty directory without `--force`, and even `--force` only ever adds the
-missing scaffold files. Inside a project:
+missing scaffold files. An optional `[dependencies]` table declares path dependencies
+(the law is in "Imports" above: bare relative paths inside the project, an explicit
+`name/…` first segment in the import, transitive through a dependency's own manifest —
+and no registry, git, or lockfile; paths only). Inside a project:
 
-- `rho build` writes the module to `target/<name>/<name>.wasm` (`-o` overrides the path), and
-  with `--dts` (or `dts = true` in `[build]`) a `<name>.d.ts` beside it.
+- `rho check` (with no file argument) checks the manifest's entry; `rho build` writes the
+  module to `target/<name>/<name>.wasm` (`-o` overrides the path), and with `--dts` (or
+  `dts = true` in `[build]`) a `<name>.d.ts` beside it.
 - `rho run` builds the entry and runs the built module; the manifest is found by walking up,
   so any subdirectory of the project works.
-- `rho test` searches the whole project for `*.test.rho` files, rooted at the manifest.
+- `rho test` searches the whole project for `*.test.rho` files, rooted at the manifest, and
+  resolves their dependency imports against the project's `[dependencies]`.
 - `rho package` writes `target/package/<name>-<version>.zip` holding the compiled module,
-  the manifest, and exactly the sources that produced it — plus the declarations when
-  `dts = true`. The archive is deterministic: entries are sorted, stored uncompressed with
-  a fixed timestamp, so two runs of the same sources produce byte-identical zips.
+  the manifest, and exactly the sources that produced it — the used dependency sources
+  included, at their project-relative paths, each reached dependency's `rho.toml` beside
+  them, so the archive unpacks into a project that rebuilds; unused dependency files are
+  left out. Plus the declarations when `dts = true`. The archive is deterministic: entries
+  are sorted, stored uncompressed with a fixed timestamp, so two runs of the same sources
+  produce byte-identical zips.
 
 Beyond the showcased examples, `demo/` carries verified command-line tools written in rho —
 the JSON tool, a rho tokenizer, a CSV-to-JSON converter and an INI parser — covered in
