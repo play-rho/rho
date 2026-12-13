@@ -1,0 +1,133 @@
+// checked — Option-returning integer arithmetic for i32 and i64, the
+// "explicit overflow forms" of the language plan, next to the language's
+// silent wrap. Written in rho on top of the ordinary operators: the wrap of
+// `+`/`-`/`*` is exactly what makes the overflow tests computable, and every
+// function here answers Some of the mathematical result when it fits the
+// width, None when it does not.
+//
+// LAW (pinned at the exact boundaries by std/tests/checked_api.rho, which
+// compiles this module through the real pipeline and leak-checks every run;
+// the laws match Rust's checked_* family and the wasm instruction set):
+// - add / add64: None when the sum leaves the width's range. The test is the
+//   branchless two's-complement trick: the sum overflowed iff BOTH operands'
+//   signs differ from the sum's sign, i.e. (a^t) & (b^t) < 0.
+// - sub / sub64: the same shape with (a^b) & (a^t).
+// - mul: None unless the product fits. The i32 form widens both operands to
+//   i64 and compares the exact product against the i32 range (no division,
+//   no traps); the i64 form wraps first, then answers None when b is not
+//   zero and the wrapped product divided by b disagrees with a — the
+//   division is trap-free because its divisor is neither 0 nor -1, so the
+//   MIN / -1 corner the raw operator traps on cannot be reached.
+// - div / div64: None for a zero divisor AND for MIN / -1 (that corner is
+//   the one division the raw `/` traps on); every other pair answers Some of
+//   the quotient.
+// - rem / rem64: None ONLY for a zero divisor — MIN % -1 is defined here as
+//   0, exactly what the wasm rem_s instruction computes and Rust's
+//   checked_rem answers.
+//
+// Byte arithmetic stays as-is (silent wrap): these are the demanding-code
+// forms for the wide integers.
+//
+// version: 1.0.0
+
+fn add(a: i32, b: i32) -> Option[i32] {
+  let t = a + b;
+  let ovf = (a ^ t) & (b ^ t) < 0;
+  if ovf {
+    Option::None
+  } else {
+    Option::Some(t)
+  }
+}
+
+fn sub(a: i32, b: i32) -> Option[i32] {
+  let t = a - b;
+  let ovf = (a ^ b) & (a ^ t) < 0;
+  if ovf {
+    Option::None
+  } else {
+    Option::Some(t)
+  }
+}
+
+fn mul(a: i32, b: i32) -> Option[i32] {
+  let p = a as i64 * b as i64;
+  if p < -2147483648i64 || p > 2147483647i64 {
+    Option::None
+  } else {
+    Option::Some(p as i32)
+  }
+}
+
+fn div(a: i32, b: i32) -> Option[i32] {
+  if b == 0 || a == -2147483647 - 1 && b == -1 {
+    Option::None
+  } else {
+    Option::Some(a / b)
+  }
+}
+
+fn rem(a: i32, b: i32) -> Option[i32] {
+  if b == 0 {
+    Option::None
+  } else {
+    Option::Some(a % b)
+  }
+}
+
+fn add64(a: i64, b: i64) -> Option[i64] {
+  let t = a + b;
+  let ovf = (a ^ t) & (b ^ t) < 0i64;
+  if ovf {
+    Option::None
+  } else {
+    Option::Some(t)
+  }
+}
+
+fn sub64(a: i64, b: i64) -> Option[i64] {
+  let t = a - b;
+  let ovf = (a ^ b) & (a ^ t) < 0i64;
+  if ovf {
+    Option::None
+  } else {
+    Option::Some(t)
+  }
+}
+
+fn mul64(a: i64, b: i64) -> Option[i64] {
+  let t = a * b;
+  if b == 0i64 {
+    Option::Some(t)
+  } else {
+    if b == -1i64 {
+      if a == -9223372036854775807i64 - 1 {
+        Option::None
+      } else {
+        Option::Some(t)
+      }
+    } else {
+      if t / b != a {
+        Option::None
+      } else {
+        Option::Some(t)
+      }
+    }
+  }
+}
+
+fn div64(a: i64, b: i64) -> Option[i64] {
+  if b == 0i64 || a == -9223372036854775807i64 - 1 && b == -1i64 {
+    Option::None
+  } else {
+    Option::Some(a / b)
+  }
+}
+
+fn rem64(a: i64, b: i64) -> Option[i64] {
+  if b == 0i64 {
+    Option::None
+  } else {
+    Option::Some(a % b)
+  }
+}

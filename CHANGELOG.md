@@ -64,6 +64,61 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   beside a wasm section reader (`sections.ts`) that breaks the module's size
   down by section — shown in a new Module panel — and a `.wasm` download
   helper (`download.ts`) the Download button now uses.
+- Unicode escapes in string and character literals: `\uXXXX` (exactly four hex
+  digits, BMP) and `\u{...}` (one to six hex digits, full range). The value law
+  is a compile-time rule, not a silent replacement: the escape must name a
+  Unicode scalar value, so a surrogate half (`\u{D800}`..`\u{DFFF}`) and
+  anything above U+10FFFF is a compile error with a span covering the escape as
+  far as it scanned, next to the malformed shapes (`\u` alone, three digits, an
+  empty or unterminated `\u{...}`). Both forms work in interpolations and in
+  character literals; `\u{1F600}` is one character and four UTF-8 bytes.
+- Strings convert to and from bytes. `string::from_bytes(b)` decodes a `Bytes`
+  buffer as UTF-8 and answers `Option[string]`: `None` unless the buffer is
+  well-formed RFC 3629 — no overlong forms, no surrogate halves, nothing above
+  U+10FFFF, no truncated sequence at the end; the empty buffer is `Some("")`.
+  `string::from_bytes_lossy(b)` always builds a string, replacing with U+FFFD
+  one time per MAXIMAL ill-formed subsequence — the WHATWG / Unicode
+  recommended practice, pinned by tests: a bare continuation byte is its own
+  subsequence (`C0 80` yields two replacements), a byte that breaks a pending
+  sequence reprocesses as a fresh lead (`ED A0 80` yields three), and a
+  truncated-but-well-formed prefix at the end of the buffer is one replacement
+  for the whole pending sequence (`F0 9F 98` yields one); well-formed text
+  passes through byte-for-byte. `s.into_bytes()` moves the string's bytes into
+  a fresh `Bytes` of the exact length (the bytes were always well-formed, so
+  the move needs no check) and consumes the string; `string::from_bytes`
+  accepts them back. All three consume their input, one shared decoder rides
+  under the two decode laws, and the probes end with zero live objects.
+- The cast table is complete: `byte as f32` and `byte as f64` are defined,
+  riding the unsigned wasm conversions (`f32.convert_i32_u`,
+  `f64.convert_i32_u`), so byte 255 lands on 255.0 — never -1.0, which the
+  signed conversion would have produced. Byte is unsigned 0..255, every value
+  is exactly representable in both widths, and the numeric cast matrix is now
+  total over i32/i64/f32/f64/byte (pinned bit-exact through `toBits` at byte
+  0, 200 and 255).
+- Float values gain the four classification methods — `is_nan`, `is_infinite`,
+  `is_finite` and `is_normal` — answering bool per the IEEE categories, pinned
+  bit-exact over ±0, minimum subnormal, minimum normal, MAX, ±inf and three
+  NaN payloads in both widths: `is_nan` is `f != f` (every NaN payload, and
+  only NaN); `is_infinite` is `abs(f) == +inf`; `is_finite` is
+  `abs(f) < +inf`; `is_normal` is `abs(f) < +inf and abs(f) >= the smallest
+  normal` — so the infinities are NOT normal, matching Rust's
+  `is_normal`. Each lowers to one `abs` plus one comparison (is_normal adds
+  the `and`) over existing IR — no new runtime helpers.
+- i32 and i64 gain the five checked arithmetic methods — `checked_add(y)`,
+  `checked_sub(y)`, `checked_mul(y)`, `checked_div(y)`, `checked_rem(y)` —
+  each answering `Option[T]`: Some of the mathematical result when it fits,
+  None on overflow. The boundary laws are pinned by tests and probes at the
+  exact corners: i32::MAX + 1, i32::MIN - 1 and the i64 twins answer None;
+  MIN * -1 is THE multiplication overflow in both widths while MAX * -1 is
+  fine; division answers None for a zero divisor AND for MIN / -1 (the
+  two's-complement corner the raw operator traps on); remainder answers None
+  only for a zero divisor — MIN % -1 is defined here as 0, exactly what the
+  wasm `rem_s` instruction and Rust's `checked_rem` answer. The helpers run
+  branchless overflow tests where the hardware offers them (the sign-xor
+  trick for add/sub, an i64 widening for i32 mul) and guarded division
+  elsewhere; byte arithmetic stays as-is (silent wrap). The Option results
+  ride the leak counter — every probe ends with zero live objects.
+
 - Bounds-checked element access with source locations. Every `array.get`,
   `array.set`, `bytes.get` and `array.pop` compares the index against the length
   unsigned (negative indices wrap and trap; `idx == len` traps) and branches to a

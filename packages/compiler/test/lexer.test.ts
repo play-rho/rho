@@ -570,8 +570,30 @@ describe("lexer: diagnostic messages are pinned", () => {
   it("E0005: bad hex and unknown escapes in string literals are pinned", () => {
     expectOneDiag('"\\xZZ"', "E0005", "invalid hex escape sequence in string literal");
     expectOneDiag('"\\q"', "E0005", "unknown escape sequence '\\q'");
-    // `\u{...}` is the escape people reach for first; it is not in the set.
-    expectOneDiag('"\\u{41}"', "E0005", "unknown escape sequence '\\u'");
+  });
+
+  it("E0005: \\u escape shapes that do not scan are pinned", () => {
+    expectOneDiag('"\\u"', "E0005", "invalid unicode escape sequence in string literal: expected '\\uXXXX' or '\\u{...}'");
+    expectOneDiag('"\\uZ"', "E0005", "invalid unicode escape sequence in string literal: expected '\\uXXXX' or '\\u{...}'");
+    expectOneDiag('"\\u41"', "E0005", "invalid unicode escape sequence in string literal: '\\u' needs exactly four hex digits");
+    expectOneDiag('"\\u41Z"', "E0005", "invalid unicode escape sequence in string literal: '\\u' needs exactly four hex digits");
+    expectOneDiag('"\\u{}"', "E0005", "invalid unicode escape sequence in string literal: '\\u{}' has no hex digits");
+    expectOneDiag('"\\u{41"', "E0005", "unterminated '\\u{...}' escape in string literal");
+    expectOneDiag('"\\u{110000}"', "E0005", "unicode escape value out of range: '\\u{...}' must not exceed U+10FFFF");
+    expectOneDiag('"\\u{12345678}"', "E0005", "unicode escape value out of range: '\\u{...}' must not exceed U+10FFFF");
+    expectOneDiag('"\\u{D800}"', "E0005", "unicode escape names a surrogate half (U+D800..U+DFFF): string and character literals hold Unicode scalar values only");
+    expectOneDiag('"\\u{DFFF}"', "E0005", "unicode escape names a surrogate half (U+D800..U+DFFF): string and character literals hold Unicode scalar values only");
+    // Char literals diagnose the same shapes with the E0007 string/char split.
+    expectOneDiag("'\\u{D800}'", "E0007", "unicode escape names a surrogate half (U+D800..U+DFFF): string and character literals hold Unicode scalar values only");
+    expectOneDiag("'\\u'", "E0007", "invalid unicode escape sequence in character literal: expected '\\uXXXX' or '\\u{...}'");
+  });
+
+  it("E0005: the \\u escape span covers the escape as far as it scanned", () => {
+    const src = '"x\\u{110000}y"';
+    const { diagnostics } = tokenize(src);
+    assert.equal(diagnostics.length, 1);
+    const d = diagnostics[0]!;
+    assert.equal(src.slice(d.start, d.end), "\\u{110000}");
   });
 
   it("E0007: empty and unterminated character literals are pinned", () => {
@@ -617,5 +639,46 @@ describe("lexer: string escape corners", () => {
     const first = res.diagnostics[0]!;
     assert.equal(first.code, "E0006");
     assert.equal(first.message, "unterminated string literal");
+  });
+});
+
+describe("lexer: \\u unicode escapes", () => {
+  it("scans \\uXXXX as exactly four hex digits and unescapes the scalar", () => {
+    const { tokens, diagnostics } = tokenize('"\\u0041\\u00e9\\u{FFFD}"');
+    assert.deepEqual(diagnostics, [], JSON.stringify(diagnostics));
+    assert.equal(tokens.length, 2); // StringLit + Eof
+    assert.equal(unescapeStringLiteral(tokens[0]!.text), "A\u00e9\u{FFFD}");
+  });
+
+  it("scans \\u{...} with one to six digits, uppercase included", () => {
+    const { tokens, diagnostics } = tokenize('"\\u{0}\\u{41}\\u{7f}\\u{7FF}\\u{10FFFF}\\u{1F600}"');
+    assert.deepEqual(diagnostics, [], JSON.stringify(diagnostics));
+    const value = unescapeStringLiteral(tokens[0]!.text);
+    assert.deepEqual(
+      [...value].map((c) => c.codePointAt(0)),
+      [0x0, 0x41, 0x7f, 0x7ff, 0x10ffff, 0x1f600],
+    );
+  });
+
+  it("accepts both escape forms at the \\u{10FFFF} boundary and rejects one past it", () => {
+    assert.deepEqual(tokenize('"\\u{10ffff}"').diagnostics, []);
+    assert.ok(tokenize('"\\u{110000}"').diagnostics.length === 1);
+  });
+
+  it("reads astral escapes in char literals as one scalar value", () => {
+    const { tokens, diagnostics } = tokenize("'\\u{1F600}' '\\u{2764}' '\\u2764'");
+    assert.deepEqual(diagnostics, [], JSON.stringify(diagnostics));
+    const chars = tokens.filter((t) => t.kind === "CharLit").map((t) => unescapeCharLiteral(t.text));
+    assert.deepEqual(chars, [0x1f600, 0x2764, 0x2764]);
+  });
+
+  it("keeps escapes working inside interpolations", () => {
+    const { diagnostics } = tokenize('"\\u{41}${1 + 1}\\u{42}"');
+    assert.deepEqual(diagnostics, [], JSON.stringify(diagnostics));
+  });
+
+  it("the escape compiles and runs end to end", () => {
+    const res = check('fn main() -> i32 {\n  let s = "\\u{1F600}";\n  return s.len() * 10 + s.chars_count();\n}\n');
+    assert.equal(res.ok, true, JSON.stringify(res.diagnostics));
   });
 });

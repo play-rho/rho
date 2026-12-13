@@ -423,6 +423,24 @@ export const RHO_BUILTIN_FUNCTIONS: readonly BuiltinFunctionInfo[] = [
       "Return the number of characters (Unicode scalar values) in a string; invalid UTF-8 bytes count as U+FFFD each.",
   },
   {
+    name: "str_from_bytes",
+    detail: "fn string::from_bytes(b: Bytes) -> Option[string]",
+    documentation:
+      "Decode a Bytes buffer as UTF-8: Some of the string when the buffer is well-formed RFC 3629 (no overlong forms, no surrogate halves, nothing above U+10FFFF, no truncated sequence), None otherwise. Consumes the buffer. See also string::from_bytes_lossy.",
+  },
+  {
+    name: "str_from_bytes_lossy",
+    detail: "fn string::from_bytes_lossy(b: Bytes) -> string",
+    documentation:
+      "Decode a Bytes buffer as UTF-8 with replacement: one U+FFFD per maximal ill-formed subsequence (WHATWG / Unicode recommended practice) — C0 80 yields two, ED A0 80 three, a truncated well-formed prefix at the end one. The result is always well-formed text. Consumes the buffer.",
+  },
+  {
+    name: "str_into_bytes",
+    detail: "fn string::into_bytes(s: string) -> Bytes",
+    documentation:
+      "Move the string's UTF-8 bytes into a fresh Bytes buffer of the exact byte length and consume the string. The bytes were always well-formed UTF-8, so the move is the whole story; string::from_bytes accepts them back.",
+  },
+  {
     name: "array_new",
     detail: "fn array_new[T]() -> Array[T]",
     documentation: "Create an empty array; the element type is inferred from use.",
@@ -2638,6 +2656,8 @@ type ReceiverInfo =
   | { kind: "string" }
   | { kind: "f64" }
   | { kind: "f32" }
+  | { kind: "i64" }
+  | { kind: "i32" }
   | { kind: "bytes" }
   | { kind: "array"; typeArgs?: RhoType[] }
   | { kind: "set"; typeArgs?: RhoType[] }
@@ -2649,6 +2669,8 @@ function receiverOfRhoType(type: RhoType): ReceiverInfo | undefined {
       if (type.name === "string") return { kind: "string" };
       if (type.name === "f64") return { kind: "f64" };
       if (type.name === "f32") return { kind: "f32" };
+      if (type.name === "i64") return { kind: "i64" };
+      if (type.name === "i32") return { kind: "i32" };
       return undefined;
     case "struct":
       if (type.def.isTuple) return { kind: "tuple", type };
@@ -2708,6 +2730,8 @@ function receiverFromLocal(doc: AnalysisDoc, dotOffset: number): ReceiverInfo | 
   if (text === "string") return { kind: "string" };
   if (text === "f64") return { kind: "f64" };
   if (text === "f32") return { kind: "f32" };
+  if (text === "i64") return { kind: "i64" };
+  if (text === "i32") return { kind: "i32" };
   if (findStructDecl(doc.module, text) !== undefined) return { kind: "struct", name: text };
   if (findEnumDecl(doc.module, text) !== undefined) return { kind: "enum", name: text };
   // A tuple binding mid-edit: the shape comes straight off the initializer's
@@ -2770,6 +2794,11 @@ const STRING_METHODS: readonly BuiltinMethodSpec[] = [
   { name: "chars", signature: "fn chars() -> Array[char]", builtin: "str_chars" },
   { name: "char_at", signature: "fn char_at(index: i32) -> Option[char]", builtin: "str_char_at" },
   { name: "chars_count", signature: "fn chars_count() -> i32", builtin: "str_chars_count" },
+  {
+    name: "into_bytes",
+    signature: "fn into_bytes() -> Bytes",
+    builtin: "str_into_bytes",
+  },
 ];
 
 const ARRAY_METHODS: readonly BuiltinMethodSpec[] = [
@@ -2860,6 +2889,28 @@ const F64_METHODS: readonly BuiltinMethodSpec[] = [
     documentation: "The magnitude of `self` carrying the sign bit of `y`.",
   },
   {
+    name: "is_nan",
+    signature: "fn is_nan() -> bool",
+    documentation: "True exactly for NaN (every payload); `f != f`.",
+  },
+  {
+    name: "is_infinite",
+    signature: "fn is_infinite() -> bool",
+    documentation: "True for +inf and -inf only.",
+  },
+  {
+    name: "is_finite",
+    signature: "fn is_finite() -> bool",
+    documentation:
+      "True for everything except NaN and the infinities: zero, subnormals and every finite magnitude.",
+  },
+  {
+    name: "is_normal",
+    signature: "fn is_normal() -> bool",
+    documentation:
+      "True for finite non-zero values at full exponent: false for NaN, \u00b10.0 and every subnormal; the infinities are excluded too.",
+  },
+  {
     name: "toBits",
     signature: "fn toBits() -> i64",
     documentation:
@@ -2918,10 +2969,100 @@ const F32_METHODS: readonly BuiltinMethodSpec[] = [
     documentation: "The magnitude of `self` carrying the sign bit of `y`.",
   },
   {
+    name: "is_nan",
+    signature: "fn is_nan() -> bool",
+    documentation: "True exactly for NaN (every payload); `f != f`.",
+  },
+  {
+    name: "is_infinite",
+    signature: "fn is_infinite() -> bool",
+    documentation: "True for +inf and -inf only.",
+  },
+  {
+    name: "is_finite",
+    signature: "fn is_finite() -> bool",
+    documentation:
+      "True for everything except NaN and the infinities: zero, subnormals and every finite magnitude.",
+  },
+  {
+    name: "is_normal",
+    signature: "fn is_normal() -> bool",
+    documentation:
+      "True for finite non-zero values at full exponent: false for NaN, \u00b10.0 and every subnormal; the infinities are excluded too.",
+  },
+  {
     name: "toBits",
     signature: "fn toBits() -> i32",
     documentation:
       "Reinterprets the receiver's bits as an i32 without conversion: `f32_from_bits(x.toBits())` is bit-for-bit `x`.",
+  },
+];
+
+/** The checked arithmetic surface of an i64 receiver, one `Option[i64]` answer each. */
+const I64_METHODS: readonly BuiltinMethodSpec[] = [
+  {
+    name: "checked_add",
+    signature: "fn checked_add(y: i64) -> Option[i64]",
+    documentation:
+      "`Some(a + y)` when the sum fits i64, None on overflow. The test is the branchless two's-complement trick: both operands' signs differ from the sum's sign, `(a^t) & (b^t) < 0`.",
+  },
+  {
+    name: "checked_sub",
+    signature: "fn checked_sub(y: i64) -> Option[i64]",
+    documentation:
+      "`Some(a - y)` when the difference fits i64, None on overflow — the same shape as checked_add with `(a^b) & (a^t) < 0`.",
+  },
+  {
+    name: "checked_mul",
+    signature: "fn checked_mul(y: i64) -> Option[i64]",
+    documentation:
+      "`Some(a * y)` when the product fits i64, None on overflow; `MIN * -1` is THE multiplication overflow. The wrapped product is probed by a trap-free division (its divisor is neither 0 nor -1).",
+  },
+  {
+    name: "checked_div",
+    signature: "fn checked_div(y: i64) -> Option[i64]",
+    documentation:
+      "`Some(a / y)` unless the division is impossible: None for a zero divisor AND for `MIN / -1` — the one division the raw `/` traps on.",
+  },
+  {
+    name: "checked_rem",
+    signature: "fn checked_rem(y: i64) -> Option[i64]",
+    documentation:
+      "`Some(a % y)`; None ONLY for a zero divisor. `MIN % -1` is defined here as 0, exactly what wasm's rem_s and Rust's checked_rem answer.",
+  },
+];
+
+/** The same checked arithmetic surface as `I64_METHODS`, on an i32 receiver. */
+const I32_METHODS: readonly BuiltinMethodSpec[] = [
+  {
+    name: "checked_add",
+    signature: "fn checked_add(y: i32) -> Option[i32]",
+    documentation:
+      "`Some(a + y)` when the sum fits i32, None on overflow. The test is the branchless two's-complement trick: both operands' signs differ from the sum's sign, `(a^t) & (b^t) < 0`.",
+  },
+  {
+    name: "checked_sub",
+    signature: "fn checked_sub(y: i32) -> Option[i32]",
+    documentation:
+      "`Some(a - y)` when the difference fits i32, None on overflow — the same shape as checked_add with `(a^b) & (a^t) < 0`.",
+  },
+  {
+    name: "checked_mul",
+    signature: "fn checked_mul(y: i32) -> Option[i32]",
+    documentation:
+      "`Some(a * y)` when the product fits i32, None on overflow; `MIN * -1` is THE multiplication overflow. The exact product is compared against the i32 range in i64 — no division, no traps.",
+  },
+  {
+    name: "checked_div",
+    signature: "fn checked_div(y: i32) -> Option[i32]",
+    documentation:
+      "`Some(a / y)` unless the division is impossible: None for a zero divisor AND for `MIN / -1` — the one division the raw `/` traps on.",
+  },
+  {
+    name: "checked_rem",
+    signature: "fn checked_rem(y: i32) -> Option[i32]",
+    documentation:
+      "`Some(a % y)`; None ONLY for a zero divisor. `MIN % -1` is defined here as 0, exactly what wasm's rem_s and Rust's checked_rem answer.",
   },
 ];
 
@@ -2940,10 +3081,10 @@ function substituteTypeNames(
 }
 
 /**
- * The hover of a builtin float method (`x.sqrt()`): the signature spelled
- * with the receiver's own type, the same text the after-dot completions
- * show. Null when the receiver is not an f64/f32 or the name is not one of
- * the checker's float methods.
+ * The hover of a builtin primitive method (`x.sqrt()`, `x.checked_add(y)`):
+ * the signature spelled with the receiver's own type, the same text the
+ * after-dot completions show. Null when the receiver is not an f64/f32/i64/
+ * i32 or the name is not one of the checker's builtin methods for it.
  */
 function hoverForFloatMethod(
   objType: RhoType | undefined,
@@ -2951,7 +3092,16 @@ function hoverForFloatMethod(
   range: LspRange,
 ): Hover | null {
   if (objType?.kind !== "prim") return null;
-  const methods = objType.name === "f64" ? F64_METHODS : objType.name === "f32" ? F32_METHODS : undefined;
+  const methods =
+    objType.name === "f64"
+      ? F64_METHODS
+      : objType.name === "f32"
+        ? F32_METHODS
+        : objType.name === "i64"
+          ? I64_METHODS
+          : objType.name === "i32"
+            ? I32_METHODS
+            : undefined;
   if (methods === undefined) return null;
   const spec = methods.find((candidate) => candidate.name === methodName);
   if (spec === undefined) return null;
@@ -2990,6 +3140,12 @@ function builtinMethodCompletions(receiver: ReceiverInfo): CompletionItem[] {
       break;
     case "f32":
       methods = F32_METHODS;
+      break;
+    case "i64":
+      methods = I64_METHODS;
+      break;
+    case "i32":
+      methods = I32_METHODS;
       break;
     default:
       return [];

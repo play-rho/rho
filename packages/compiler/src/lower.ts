@@ -51,8 +51,14 @@ import {
   FnValueInfo,
   MethodValueInfo,
   PatternInfo,
+  FloatClassOp,
 } from "./checker.js";
 import type { Span } from "./span.js";
+
+/** The exact smallest-normal constants for the is_normal builtin: comparison
+ * against these pins the IEEE category (see FLOAT_CLASS_OPS in checker.ts). */
+const F32_MIN_NORMAL = 1.1754943508222875e-38;
+const F64_MIN_NORMAL = 2.2250738585072014e-308;
 import {
   IrArgConv,
   IrBinOp,
@@ -66,6 +72,7 @@ import {
   IrModule,
   STRING_POOL_BASE,
   TRAP_KIND_ASSERT,
+  IrUnOp,
 } from "./ir.js";
 import {
   ARRAY_HEAP_TYPE_TAG,
@@ -3504,6 +3511,25 @@ class Lowerer {
         emitCall("rho_str_chars_count", args.map((a) => a.index));
         return;
       }
+      // string::from_bytes / string::from_bytes_lossy: one runtime decoder,
+      // strict chosen by optionType's presence (the checker's convention).
+      // The strict form carries the Option[string] type id and size for the
+      // Some/None build; the lossy form passes zeros the helper never reads.
+      case "str_from_bytes": {
+        const args = evalArgs();
+        const strictArg = this.emitConstI32(info.optionType !== undefined ? 1 : 0, "fromBytesStrict");
+        const optTypeId = this.emitConstI32(info.optionType?.def.typeId ?? 0, "optTypeId");
+        const optSize = this.emitConstI32(info.optionType?.def.size ?? 0, "optSize");
+        emitCall("rho_str_from_bytes", [args[0]!.index, strictArg.index, optTypeId.index, optSize.index]);
+        return;
+      }
+      // s.into_bytes(): the bytes move into a fresh Bytes buffer, the string
+      // is consumed.
+      case "str_into_bytes": {
+        const args = evalArgs();
+        emitCall("rho_str_into_bytes", [args[0]!.index]);
+        return;
+      }
       case "array_new": {
         const elem = info.typeArgs?.[0];
         const tag = this.emitConstI32(isHeapFlag(elem) ? ARRAY_HEAP_TYPE_TAG : ARRAY_TYPE_TAG, "arrTag");
@@ -3800,11 +3826,58 @@ class Lowerer {
           this.emit({
             k: "unop",
             dst: dst.index,
-            op: mathOp,
+            op: mathOp as IrUnOp,
             wasm: wasmOf(info.argType ?? F64_TYPE) as WasmVal,
             src: args[0]!.index,
           });
         }
+        return;
+      }
+      // The classification methods answer bool from the IEEE categories, with
+      // the laws pinned on FLOAT_CLASS_OPS in checker.ts: `is_nan` is f != f
+      // (exact for every NaN payload, false for ±0); the other three compare
+      // `abs(f)` against the exact boundary constant — +inf for the
+      // infinite/finite pair, the smallest normal for is_normal (NaN fails
+      // every comparison, ±0 and subnormals fail the normal test, ±inf
+      // passes it). Each lowers to one abs + one comparison over existing IR.
+      case "float_class": {
+        const classOp = info.floatOp as FloatClassOp;
+        const args = evalArgs();
+        if (dst === undefined || dst.wasm === "none") return;
+        const wasm = wasmOf(info.argType ?? F64_TYPE) as WasmVal;
+        if (classOp === "is_nan") {
+          this.emit({ k: "binop", dst: dst.index, op: "ne", wasm, lhs: args[0]!.index, rhs: args[0]!.index });
+          return;
+        }
+        const absTemp = this.newTemp(info.argType ?? F64_TYPE, "classAbs");
+        this.emit({ k: "unop", dst: absTemp.index, op: "abs", wasm, src: args[0]!.index });
+        // +inf as a float constant: the encoder writes the true infinity
+        // pattern (f32 0x7f800000 / f64 0x7ff0...); a decimal spelling like
+        // 3.4e38 would round to f32::MAX, not infinity.
+        const inf = Number.POSITIVE_INFINITY;
+        if (classOp === "is_infinite") {
+          const boundTemp = this.newTemp(info.argType ?? F64_TYPE, "classBound");
+          this.emit({ k: "const", dst: boundTemp.index, wasm, value: inf });
+          this.emit({ k: "binop", dst: dst.index, op: "eq", wasm, lhs: absTemp.index, rhs: boundTemp.index });
+          return;
+        }
+        if (classOp === "is_finite") {
+          const boundTemp = this.newTemp(info.argType ?? F64_TYPE, "classBound");
+          this.emit({ k: "const", dst: boundTemp.index, wasm, value: inf });
+          this.emit({ k: "binop", dst: dst.index, op: "lt", wasm, lhs: absTemp.index, rhs: boundTemp.index });
+          return;
+        }
+        // is_normal: abs(f) < +inf (NaN fails the comparison, ±inf excluded)
+        // AND abs(f) >= the smallest normal (±0 and subnormals fail).
+        const infTemp = this.newTemp(info.argType ?? F64_TYPE, "classInf");
+        this.emit({ k: "const", dst: infTemp.index, wasm, value: inf });
+        const ltTemp = this.newTemp(I32_TYPE, "classLtInf");
+        this.emit({ k: "binop", dst: ltTemp.index, op: "lt", wasm, lhs: absTemp.index, rhs: infTemp.index });
+        const normTemp = this.newTemp(info.argType ?? F64_TYPE, "classNorm");
+        this.emit({ k: "const", dst: normTemp.index, wasm, value: wasm === "f32" ? F32_MIN_NORMAL : F64_MIN_NORMAL });
+        const geTemp = this.newTemp(I32_TYPE, "classGeNorm");
+        this.emit({ k: "binop", dst: geTemp.index, op: "ge", wasm, lhs: absTemp.index, rhs: normTemp.index });
+        this.emit({ k: "binop", dst: dst.index, op: "and", wasm: "i32", lhs: ltTemp.index, rhs: geTemp.index });
         return;
       }
       // Bit reinterpretation: the value's bits ride unchanged between the
@@ -3821,6 +3894,200 @@ class Lowerer {
           dst: dst.index,
           src: args[0]!.index,
           wasm: wasmOf(srcType) as WasmVal,
+        });
+        return;
+      }
+      // The i32/i64 checked arithmetic methods, each building its Option[T]
+      // answer right here — no runtime helper. The overflow laws are pinned
+      // on CHECKED_ARITH_OPS in checker.ts; the shapes mirror the rho-written
+      // std/checked.rho layer so both spellings answer identically at every
+      // boundary:
+      // - add/sub: the branchless two's-complement test — the result
+      //   overflowed iff BOTH operands' signs differ from the result's sign,
+      //   `(a^t) & (b^t) < 0` for add and `(a^b) & (a^t) < 0` for sub. The
+      //   wrapped result is computed unconditionally (wrapping cannot trap)
+      //   and rides into Some when the test says it fits.
+      // - mul i32: widen both operands to i64, multiply exactly there, and
+      //   compare the product against the i32 range — no division, no traps.
+      // - mul i64: wrap first, then a guarded probe: `b == 0` never
+      //   overflows; `b == -1` overflows exactly on `a == MIN`; otherwise the
+      //   wrapped product divided by `b` must agree with `a`. The probe
+      //   division is trap-free because its divisor is neither 0 nor -1, so
+      //   the MIN / -1 corner the raw operator traps on cannot be reached.
+      // - div: the branchless guard `(b == 0) | ((a == MIN) & (b == -1))`
+      //   answers None; every other pair divides on the Some path — where the
+      //   guard makes the division trap-free by construction.
+      // - rem: None ONLY for a zero divisor; the Some path's `rem_s` answers
+      //   MIN % -1 as 0, exactly the wasm instruction's (and Rust's
+      //   `checked_rem`) value.
+      // The Option object itself is allocated on both arms of one `if` into
+      // the pre-declared destination — the same shape the if-expression
+      // lowering produces for `if ovf { None } else { Some(t) }` — so the RC
+      // inserter sees an ordinary merge and every dropped Some stays
+      // balanced.
+      case "checked_arith": {
+        const args = evalArgs();
+        if (dst === undefined || dst.wasm === "none") return;
+        const op = info.arithOp!;
+        const wasm = wasmOf(info.argType ?? I32_TYPE) as WasmVal;
+        const is64 = wasm === "i64";
+        const a = args[0]!;
+        const b = args[1]!;
+        const opt = info.optionType!;
+        const inner = info.argType ?? I32_TYPE;
+        // The exact width constants: MIN is the one value whose negation (and
+        // whose division by -1) leaves the width, spelled as a const of the
+        // receiver's own type so the comparisons are exact in both widths.
+        const minConst = is64
+          ? this.emitConstI64(-(2n ** 63n), "chkMin")
+          : this.emitConstI32(-2147483648, "chkMin");
+        const negOneConst = is64 ? this.emitConstI64(-1n, "chkNeg1") : this.emitConstI32(-1, "chkNeg1");
+        const zeroConst = is64 ? this.emitConstI64(0n, "chkZero") : this.emitConstI32(0, "chkZero");
+
+        // Some(res) on the no-overflow path, None on the overflow path. The
+        // res thunk runs INSIDE the Some branch so a guarded division is
+        // emitted only where its divisor is known trap-free.
+        const emitCheckedResult = (ovf: IrLocal, resThunk?: () => IrLocal): void => {
+          this.emit({ k: "declareLocal", local: dst.index });
+          const thenList: IrInstr[] = [];
+          this.intoList(thenList, () => {
+            this.emitAllocEnum({ def: opt.def, variantIndex: 1, payloadTypes: [] }, dst, []);
+          });
+          const elseList: IrInstr[] = [];
+          this.intoList(elseList, () => {
+            const res = resThunk !== undefined ? resThunk() : undefined;
+            this.emitAllocEnum(
+              { def: opt.def, variantIndex: 0, payloadTypes: [inner] },
+              dst,
+              res !== undefined ? [res] : [],
+            );
+          });
+          this.emit({ k: "if", cond: ovf.index, then: thenList, else: elseList });
+        };
+        // A comparison against a constant (or plain pair) answering bool.
+        const emitCmp = (
+          dstLocal: IrLocal,
+          cmp: "eq" | "ne" | "lt" | "gt",
+          lhs: IrLocal,
+          rhs: IrLocal,
+        ): void => {
+          this.emit({ k: "binop", dst: dstLocal.index, op: cmp, wasm, lhs: lhs.index, rhs: rhs.index });
+        };
+
+        if (op === "add" || op === "sub") {
+          const t = this.newTemp(inner, "chkRes");
+          this.emit({ k: "binop", dst: t.index, op, wasm, lhs: a.index, rhs: b.index });
+          // (a^t) & (b^t) for add; (a^b) & (a^t) for sub — negative iff the
+          // mathematical result left the width (both sign bits flipped).
+          const xorA = this.newTemp(inner, "chkXorA");
+          this.emit({
+            k: "binop",
+            dst: xorA.index,
+            op: "xor",
+            wasm,
+            lhs: a.index,
+            rhs: op === "add" ? t.index : b.index,
+          });
+          const xorB = this.newTemp(inner, "chkXorB");
+          this.emit({
+            k: "binop",
+            dst: xorB.index,
+            op: "xor",
+            wasm,
+            lhs: op === "add" ? b.index : a.index,
+            rhs: t.index,
+          });
+          const signBits = this.newTemp(inner, "chkSign");
+          this.emit({ k: "binop", dst: signBits.index, op: "and", wasm, lhs: xorA.index, rhs: xorB.index });
+          const ovf = this.newTemp(I32_TYPE, "chkOvf");
+          emitCmp(ovf, "lt", signBits, zeroConst);
+          emitCheckedResult(ovf, () => t);
+          return;
+        }
+
+        if (op === "mul" && !is64) {
+          // Widen to i64, multiply exactly, compare against the i32 range.
+          // The widening rides the cast instruction (i64.extend_i32_s), NOT
+          // convertInt — the latter is the shift-count helper and zero-fills,
+          // which would turn a negative operand into a huge positive one.
+          const a64 = this.newTemp(I64_TYPE, "chkWideA");
+          this.emit({ k: "convert", dst: a64.index, src: a.index, from: a.type, to: I64_TYPE });
+          const b64 = this.newTemp(I64_TYPE, "chkWideB");
+          this.emit({ k: "convert", dst: b64.index, src: b.index, from: b.type, to: I64_TYPE });
+          const p64 = this.newTemp(I64_TYPE, "chkProd");
+          this.emit({ k: "binop", dst: p64.index, op: "mul", wasm: "i64", lhs: a64.index, rhs: b64.index });
+          const lo64 = this.emitConstI64(-2147483648n, "chkI32Min");
+          const hi64 = this.emitConstI64(2147483647n, "chkI32Max");
+          const tooLow = this.newTemp(I32_TYPE, "chkLow");
+          this.emit({ k: "binop", dst: tooLow.index, op: "lt", wasm: "i64", lhs: p64.index, rhs: lo64.index });
+          const tooHigh = this.newTemp(I32_TYPE, "chkHigh");
+          this.emit({ k: "binop", dst: tooHigh.index, op: "gt", wasm: "i64", lhs: p64.index, rhs: hi64.index });
+          const ovf = this.newTemp(I32_TYPE, "chkOvf");
+          this.emit({ k: "binop", dst: ovf.index, op: "or", wasm: "i32", lhs: tooLow.index, rhs: tooHigh.index });
+          // The wrapped result: the low 32 bits of the exact product, the
+          // value Some carries when the range test passed.
+          const res = this.newTemp(I32_TYPE, "chkRes");
+          this.emit({ k: "convert", dst: res.index, src: p64.index, from: I64_TYPE, to: I32_TYPE });
+          emitCheckedResult(ovf, () => res);
+          return;
+        }
+
+        if (op === "mul" && is64) {
+          const t = this.newTemp(I64_TYPE, "chkRes");
+          this.emit({ k: "binop", dst: t.index, op: "mul", wasm, lhs: a.index, rhs: b.index });
+          // The guarded probe: ovf starts false, stays false for a zero
+          // multiplier, and otherwise comes from the b == -1 corner test or
+          // the (trap-free) wrapped-product division.
+          const ovf = this.newTemp(I32_TYPE, "chkOvf");
+          this.emit({ k: "declareLocal", local: ovf.index });
+          this.emit({ k: "const", dst: ovf.index, wasm: "i32", value: 0 });
+          const bIsZero = this.newTemp(I32_TYPE, "chkMulZero");
+          emitCmp(bIsZero, "eq", b, zeroConst);
+          const nonzeroList: IrInstr[] = [];
+          this.intoList(nonzeroList, () => {
+            const bIsNeg1 = this.newTemp(I32_TYPE, "chkMulNeg1");
+            emitCmp(bIsNeg1, "eq", b, negOneConst);
+            const neg1List: IrInstr[] = [];
+            this.intoList(neg1List, () => {
+              emitCmp(ovf, "eq", a, minConst); // ovf := (a == MIN64)
+            });
+            const generalList: IrInstr[] = [];
+            this.intoList(generalList, () => {
+              const q = this.newTemp(I64_TYPE, "chkProbe");
+              this.emit({ k: "binop", dst: q.index, op: "div", wasm, lhs: t.index, rhs: b.index });
+              emitCmp(ovf, "ne", q, a); // ovf := (t / b != a)
+            });
+            this.emit({ k: "if", cond: bIsNeg1.index, then: neg1List, else: generalList });
+          });
+          this.emit({ k: "if", cond: bIsZero.index, then: [], else: nonzeroList });
+          emitCheckedResult(ovf, () => t);
+          return;
+        }
+
+        // div and rem: an overflow bool first, then the guarded operation on
+        // the Some path only — a zero divisor (and div's MIN / -1 corner)
+        // never reaches the raw instruction.
+        const bIsZero = this.newTemp(I32_TYPE, "chkDivZero");
+        emitCmp(bIsZero, "eq", b, zeroConst);
+        let ovf: IrLocal;
+        if (op === "div") {
+          const bIsNeg1 = this.newTemp(I32_TYPE, "chkDivNeg1");
+          emitCmp(bIsNeg1, "eq", b, negOneConst);
+          const aIsMin = this.newTemp(I32_TYPE, "chkDivMin");
+          emitCmp(aIsMin, "eq", a, minConst);
+          const corner = this.newTemp(I32_TYPE, "chkCorner");
+          this.emit({ k: "binop", dst: corner.index, op: "and", wasm: "i32", lhs: aIsMin.index, rhs: bIsNeg1.index });
+          ovf = this.newTemp(I32_TYPE, "chkOvf");
+          this.emit({ k: "binop", dst: ovf.index, op: "or", wasm: "i32", lhs: bIsZero.index, rhs: corner.index });
+        } else {
+          // rem: MIN % -1 is NOT an overflow — wasm's rem_s answers 0 there
+          // and this surface adopts that answer.
+          ovf = bIsZero;
+        }
+        emitCheckedResult(ovf, () => {
+          const res = this.newTemp(inner, "chkRes");
+          this.emit({ k: "binop", dst: res.index, op, wasm, lhs: a.index, rhs: b.index });
+          return res;
         });
         return;
       }

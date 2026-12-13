@@ -1,7 +1,11 @@
 // Final claim-check suite for rho 0.1.x — one probe per language claim.
 // Green = claim verified through the REAL pipeline (compile + run + leak check).
 // Usage: node claimcheck.mjs [filter]
-import { compile, instantiateRho, TRAP_RECORD_ADDR } from "../packages/compiler/dist/src/index.js";
+import { compile, compileProject, instantiateRho, TRAP_RECORD_ADDR } from "../packages/compiler/dist/src/index.js";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+const claimDir = fileURLToPath(new URL(".", import.meta.url));
 
 // 2000-arm literal match on a loop-computed scrutinee: the arm chain lowers
 // iteratively, so deep matches compile and run (and stay leak-free).
@@ -73,6 +77,10 @@ const P = [
   ["cast/into-byte-clamp", 'fn main() -> i32 {\n  let f: f64 = 300.9;\n  return f as byte as i32;\n}\n', "", 255],
   ["cast/int-to-byte-mask", 'fn main() -> i32 {\n  let x: i32 = 300;\n  return x as byte as i32;\n}\n', "", 44],
   ["cast/byte-to-char", 'fn main() -> i32 {\n  let b: byte = 65;\n  let c = b as char;\n  if c == \'A\' {\n    return 1;\n  }\n  return 0;\n}\n', "", 1],
+  // byte -> float rides the UNSIGNED conversion: byte is unsigned 0..255, so
+  // 255 lands on 255.0 (never -1.0), bit-exact through toBits in both widths.
+  ["cast/byte-to-f32", 'fn main() -> i32 {\n  let b: byte = 255;\n  let zero: byte = 0;\n  if (b as f32).toBits() != 1132396544 {\n    return 1;\n  }\n  if (zero as f32).toBits() != 0 {\n    return 2;\n  }\n  return 3;\n}\n', "", 3],
+  ["cast/byte-to-f64", 'fn main() -> i32 {\n  let b: byte = 255;\n  if (b as f64).toBits() != 4643176031446892544i64 {\n    return 1;\n  }\n  if b as f64 != 255.0 {\n    return 2;\n  }\n  return 3;\n}\n', "", 3],
 
   // ---- match ----
   ["match/i32-lit", 'fn main() -> i32 {\n  let x = 2;\n  match x {\n    1 => {\n      return 10;\n    }\n    2 => {\n      return 20;\n    }\n    _ => {\n      return 30;\n    }\n  }\n}\n', "", 20],
@@ -97,6 +105,22 @@ const P = [
   ["string/char-at-out-of-range", 'fn main() -> i32 {\n  let s = "hé";\n  match s.char_at(2) {\n    Some(_) => {\n      return 1;\n    }\n    None => {\n      return 2;\n    }\n  }\n}\n', "", 2],
   ["string/chars-count-vs-len", 'fn main() -> i32 {\n  let s = "😀😀";\n  return s.chars_count() * 100 + s.len();\n}\n', "", 208],
   ["string/chars-snapshot", 'fn main() -> i32 {\n  let cs = "aé😀".chars();\n  return cs.len() * 10 + cs.get(1) as i32 / 100;\n}\n', "", 32],
+  // Unicode escapes: \uXXXX (exactly four hex digits) and \u{...} (one to six)
+  // decode to the same scalars as the written characters; the brace form
+  // reaches astral code points, and char literals take both forms.
+  ["escape/u-four-digit", 'fn main() -> i32 {\n  let s = "\\u00e9\\u00C9";\n  if s != "éÉ" {\n    return 1;\n  }\n  return s.len() * 10 + s.chars_count();\n}\n', "", 42],
+  ["escape/u-brace-astral", 'fn main() -> i32 {\n  let s = "\\u{1F600}";\n  if s.len() != 4 || s.chars_count() != 1 {\n    return 1;\n  }\n  if s != "😀" {\n    return 2;\n  }\n  return 7;\n}\n', "", 7],
+  ["escape/u-char-literal", 'fn main() -> i32 {\n  let c = \'\\u{2949}\';\n  let d = \'\\u2949\';\n  if c != d {\n    return 1;\n  }\n  return c as i32 / 10569;\n}\n', "", 1],
+  ["escape/u-interp", 'fn main() -> i32 {\n  let s = "\\u{41}${1 + 1}\\u0042";\n  if s == "A2B" {\n    return 1;\n  }\n  return 0;\n}\n', "", 1],
+  // string <-> bytes: strict from_bytes is None on any ill-formed byte
+  // (overlong C0 80, surrogate ED A0 80, above U+10FFFF F4 90 80 80,
+  // truncated E2 82 at the end) and Some on clean text; lossy replaces with
+  // one U+FFFD per MAXIMAL ill-formed subsequence (C0 80 -> two, ED A0 80 ->
+  // three, truncated F0 9F 98 at end -> one); into_bytes moves the bytes and
+  // the strict form round-trips them.
+  ["str/from-bytes-strict", 'fn main() -> i32 {\n  let mut g = bytes_new();\n  g.push(104);\n  g.push(105);\n  let mut bad = bytes_new();\n  bad.push(0xc0);\n  bad.push(0x80);\n  let mut trunc = bytes_new();\n  trunc.push(0xe2);\n  trunc.push(0x82);\n  let ok = match string::from_bytes(g) {\n    Some(s) => {\n      if s == "hi" {\n        1\n      } else {\n        0\n      }\n    }\n    None => 0,\n  };\n  let no1 = match string::from_bytes(bad) {\n    Some(_) => 1,\n    None => 0,\n  };\n  let no2 = match string::from_bytes(trunc) {\n    Some(_) => 1,\n    None => 0,\n  };\n  return ok * 100 + no1 * 10 + no2;\n}\n', "", 100],
+  ["str/from-bytes-lossy", 'fn main() -> i32 {\n  let mut c080 = bytes_new();\n  c080.push(0xc0);\n  c080.push(0x80);\n  let mut eda080 = bytes_new();\n  eda080.push(0xed);\n  eda080.push(0xa0);\n  eda080.push(0x80);\n  let mut trunc = bytes_new();\n  trunc.push(0xf0);\n  trunc.push(0x9f);\n  trunc.push(0x98);\n  let a = string::from_bytes_lossy(c080).len();\n  let b = string::from_bytes_lossy(eda080).len();\n  let c = string::from_bytes_lossy(trunc).len();\n  return a * 100 + b * 10 + c;\n}\n', "", 693],
+  ["str/into-bytes-roundtrip", 'fn main() -> i32 {\n  let s = "héllo 😀";\n  let b = s.into_bytes();\n  if b.len() != 11 {\n    return 1;\n  }\n  match string::from_bytes(b) {\n    Some(t) => {\n      if t == s {\n        return 7;\n      }\n      return 2;\n    }\n    None => {\n      return 3;\n    }\n  }\n}\n', "", 7],
   ["bytes/map-key-content-eq", 'fn main() -> i32 {\n  let mut m: Map[Bytes, i32] = map_new();\n  let mut k1 = bytes_new();\n  k1.push(104);\n  let mut k2 = bytes_new();\n  k2.push(104);\n  m.set(k1, 5);\n  m.set(k2, 7);\n  let mut probe = bytes_new();\n  probe.push(104);\n  match m.get(probe) {\n    Some(v) => {\n      return m.len() * 10 + v;\n    }\n    None => {\n      return 0;\n    }\n  }\n}\n', "", 17],
 
   // ---- closures & function values ----
@@ -787,7 +811,20 @@ fn main() -> i32 {
   ["fmath/nearest-ties-even", 'fn main() -> i32 {\n  let a = 2.5.nearest() as i32;\n  let b = 3.5.nearest() as i32;\n  let c = -2.5.nearest() as i32;\n  if a * 1000 + b * 100 + c * 10 != 2380 {\n    return 1;\n  }\n  if (-0.5).nearest().toBits() != -9223372036854775807i64 - 1 {\n    return 2;\n  }\n  if (-0.0).abs().toBits() != 0i64 {\n    return 3;\n  }\n  if (-1.5).floor() != -2.0 {\n    return 4;\n  }\n  0\n}\n', "", 0],
   // The f32 narrower path: subnormals and the full i32 range survive the bits
   // round-trip exactly, and f32 min carries the same zero law.
-  ["fmath/f32-subnormal-bits", 'fn main() -> i32 {\n  let sub = f32_from_bits(1i32);\n  if sub.toBits() != 1 {\n    return 1;\n  }\n  if f32_from_bits(2147483647i32).toBits() != 2147483647 {\n    return 2;\n  }\n  if 7.5f32.min(2.5f32).toBits() != 1075838976 {\n    return 3;\n  }\n  0\n}\n', "", 0],
+  // Classification: the IEEE categories via the four bool methods. NaN fails
+  // every comparison; the infinities are their own category (is_normal false);
+  // \u00b10 and subnormals fail is_normal; every other finite value passes.
+  ["fclass/f64-edges", 'fn main() -> i64 {\n  let nan = 0.0 / 0.0;\n  let inf = 1.0 / 0.0;\n  let ninf = -1.0 / 0.0;\n  let nz = -0.0;\n  let sub = f64_from_bits(1i64);\n  let one = 1.0;\n  return (if nan.is_nan() { 1i64 } else { 0i64 })\n    + (if nan.is_finite() { 10i64 } else { 0i64 })\n    + (if inf.is_infinite() { 100i64 } else { 0i64 })\n    + (if ninf.is_infinite() { 1000i64 } else { 0i64 })\n    + (if ninf.is_normal() { 10000i64 } else { 0i64 })\n    + (if sub.is_normal() { 100000i64 } else { 0i64 })\n    + (if sub.is_finite() { 1000000i64 } else { 0i64 })\n    + (if nz.is_normal() { 10000000i64 } else { 0i64 })\n    + (if nz.is_finite() { 100000000i64 } else { 0i64 })\n    + (if one.is_normal() { 1000000000i64 } else { 0i64 });\n}\n', "", 1101001101],
+  ["fclass/f32-edges", 'fn main() -> i32 {\n  let nan = 0.0f32 / 0.0f32;\n  let inf = 1.0f32 / 0.0f32;\n  let sub = f32_from_bits(1i32);\n  let big = f32_from_bits(2139095039i32);\n  return (if nan.is_nan() { 1 } else { 0 })\n    + (if nan.is_infinite() { 10 } else { 0 })\n    + (if inf.is_infinite() { 100 } else { 0 })\n    + (if inf.is_finite() { 1000 } else { 0 })\n    + (if sub.is_normal() { 10000 } else { 0 })\n    + (if sub.is_finite() { 100000 } else { 0 })\n    + (if big.is_normal() { 1000000 } else { 0 });\n}\n', "", 1100101],
+  // Checked arithmetic (the std/checked unit, compiled as a real multi-file
+  // project through compileProject + the on-disk import resolver): the
+  // driver sums 22 boundary flags — 1 = every call answered the documented
+  // Option (None on i32/i64 MAX+1, MIN-1, MIN*-1, MIN/-1 and the zero
+  // divisors; Some of the exact result everywhere else, including
+  // MIN % -1 == Some(0)) — so the only green values are all-ones.
+  ["checked/i32-edges", "PROJECT checked", "i32=1111111111,1111 i64=11111111\n", 0],
+  ["checked/i64-some", "PROJECT checked", "i32=1111111111,1111 i64=11111111\n", 0],
+    ["fmath/f32-subnormal-bits", 'fn main() -> i32 {\n  let sub = f32_from_bits(1i32);\n  if sub.toBits() != 1 {\n    return 1;\n  }\n  if f32_from_bits(2147483647i32).toBits() != 2147483647 {\n    return 2;\n  }\n  if 7.5f32.min(2.5f32).toBits() != 1075838976 {\n    return 3;\n  }\n  0\n}\n', "", 0],
 
   // ---- division/remainder by a constant: bit-identical to the runtime div ----
   // 500 seeded operands drive BOTH forms in the same program: the reduced
@@ -1031,6 +1068,52 @@ let green = 0, red = 0, skip = 0;
 const reds = [];
 for (const [name, src, wantOut, wantRet] of P) {
   if (process.argv[2] && !name.includes(process.argv[2])) { skip++; continue; }
+  // PROJECT probes: std-unit claims through the real multi-file pipeline.
+  // `src` is "PROJECT <unit>": compile std/tests/<unit>_api.rho importing the
+  // std source from disk, then the same result/stdout/leak checks as below.
+  if (src.startsWith("PROJECT ")) {
+    const unit = src.slice("PROJECT ".length);
+    const driver = join(claimDir, "..", "std", "tests", unit + "_api.rho");
+    const pc = compileProject(readFileSync(driver, "utf8"), {
+      path: driver,
+      resolve: (p, importingFile) => {
+        try { return readFileSync(join(dirname(importingFile), p), "utf8"); } catch { return null; }
+      },
+    });
+    if (!pc.result.ok) {
+      red++; reds.push(name);
+      console.log("RED " + name + " — compile: " + (pc.result.diagnostics[0] ? pc.result.diagnostics[0].message.slice(0, 90) : "?"));
+      continue;
+    }
+    if (!pc.result.rcVerify?.ok) {
+      red++; reds.push(name);
+      console.log("RED " + name + " — rc verify failed");
+      continue;
+    }
+    try {
+      let pout = "";
+      const pinst = await instantiateRho(pc.result.wasm.slice(), (t) => { pout += t; });
+      const pret = pinst.exports.main();
+      const plive = pinst.exports.__rho_live_objects();
+      if (!typeEq(pret, wantRet)) {
+        red++; reds.push(name);
+        console.log("RED " + name + " — main()=" + pret + ", want " + wantRet);
+      } else if (pout !== wantOut) {
+        red++; reds.push(name);
+        console.log("RED " + name + " — stdout=" + JSON.stringify(pout) + ", want " + JSON.stringify(wantOut));
+      } else if (plive !== 0) {
+        red++; reds.push(name);
+        console.log("RED " + name + " — leaked " + plive + " objects");
+      } else {
+        green++;
+        console.log("OK  " + name + " -> " + pret);
+      }
+    } catch (e) {
+      red++; reds.push(name);
+      console.log("RED " + name + " — runtime: " + String(e).slice(0, 100));
+    }
+    continue;
+  }
   // TRAP-KIND and EXTERN-RUN probes carry their own build options.
   const c = compile(src, (wantOut === "TRAP-KIND" || wantOut === "EXTERN-RUN") && wantRet.build !== undefined ? { build: wantRet.build } : undefined);
   // EXTERN-RUN: the module declares host functions with `extern`; the probe

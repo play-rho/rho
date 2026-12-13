@@ -480,8 +480,10 @@ describe("cast checking (`as`)", () => {
 
   it("rejects pairs outside the matrix, naming both types", () => {
     expectCastError("fn main() -> i32 { let o = 5 as Option[i32]; 0 }", "cannot cast 'i32' to 'Option[i32]': casts are only defined between numeric types and char/byte");
-    expectCastError("fn main() -> i32 { let b: byte = 1; let f = b as f32; 0 }", "cannot cast 'byte' to 'f32'");
+    // byte -> f32/f64 JOINED the matrix (the unsigned conversions); char ->
+    // i64 is still outside it.
     expectCastError("fn main() -> i32 { let c = 'a'; let b = c as i64; 0 }", "cannot cast 'char' to 'i64'");
+    expectCastError("fn main() -> i32 { let c = 'a'; let f = c as f32; 0 }", "cannot cast 'char' to 'f32': cast to i32 first");
     expectCastError(
       "fn main() -> i32 { let a: Array[i32] = array_new(); let n = a as i32; 0 }",
       "cannot cast 'Array[i32]' to 'i32': casts are only defined between numeric types and char/byte",

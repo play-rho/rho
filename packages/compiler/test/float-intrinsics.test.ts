@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { compile } from "../src/index.js";
+import { check, compile } from "../src/index.js";
 
 /**
  * Bit-exact tests for the f32/f64 math intrinsics and bit casts.
@@ -602,5 +602,98 @@ describe("float intrinsics: checker rejections", () => {
   it("rejects wrong arity on from_bits", () => {
     rejects(`fn main() -> f64 { return f64_from_bits(); }`, "expects 1 argument");
     rejects(`fn main() -> f64 { return f64_from_bits(1i64, 2i64); }`, "expects 1 argument");
+  });
+});
+
+describe("float classification: is_nan / is_infinite / is_finite / is_normal", () => {
+  const rejects = (source: string, needle: string): void => {
+    const res = check(source);
+    assert.equal(res.ok, false, "expected the program to be rejected");
+    assert.ok(
+      res.diagnostics.some((d) => d.message.includes(needle)),
+      JSON.stringify(res.diagnostics),
+    );
+  };
+  // The classification laws (see FLOAT_CLASS_OPS in checker.ts): is_nan is
+  // f != f; the other three compare abs(f) against the exact boundary —
+  // +inf for the infinite/finite pair, the smallest normal for is_normal.
+  const refClass = (bits: bigint, width: 32 | 64): [boolean, boolean, boolean, boolean] => {
+    const signMask = width === 64 ? SIGN_64 : BigInt(SIGN_32);
+    const expMask = width === 64 ? EXP_64 : BigInt(EXP_32);
+    const mantMask = width === 64 ? MANT_64 : BigInt(MANT_32);
+    const minNormal = width === 64 ? 0x0010000000000000n : BigInt(0x00800000);
+    const v = bits & signMask;
+    const nan = (bits & expMask) === expMask && (bits & mantMask) !== 0n;
+    const inf = (bits & expMask) === expMask && (bits & mantMask) === 0n;
+    const normal = !nan && !inf && (bits & expMask) !== 0n && (bits & expMask) >= minNormal;
+    return [nan, inf, !nan && !inf, normal];
+  };
+
+  const f64Cases: [bigint, string][] = [
+    [0n, "+0.0"],
+    [SIGN_64, "-0.0"],
+    [1n, "min subnormal"],
+    [SIGN_64 | 1n, "-min subnormal"],
+    [0x0010000000000000n, "min normal"],
+    [0x3ff0000000000000n, "1.0"],
+    [0xc008000000000000n, "-3.0"],
+    [0x7fefffffffffffffn, "MAX"],
+    [0xffefffffffffffffn, "-MAX"],
+    [0x7ff0000000000000n, "+inf"],
+    [0xfff0000000000000n, "-inf"],
+    [0x7ff8000000000000n, "canonical NaN"],
+    [0x7ff8000000000001n, "payload NaN"],
+    [0xfff8000000000000n, "-canonical NaN"],
+  ];
+  for (const [bits, name] of f64Cases) {
+    it(`f64 ${name} (0x${bits.toString(16)}) classifies bit-exact`, async () => {
+      const lit = `f64_from_bits(${i64Lit(bits)})`;
+      const got = await runI64(
+        `fn main() -> i64 { let x = ${lit}; return (if x.is_nan() { 1i64 } else { 0i64 }) + (if x.is_infinite() { 10i64 } else { 0i64 }) + (if x.is_finite() { 100i64 } else { 0i64 }) + (if x.is_normal() { 1000i64 } else { 0i64 }); }`,
+      );
+      const [nan, inf, fin, normal] = refClass(bits, 64);
+      const want = (nan ? 1n : 0n) + (inf ? 10n : 0n) + (fin ? 100n : 0n) + (normal ? 1000n : 0n);
+      assert.equal(got, want, `${name} classification`);
+    });
+  }
+
+  const f32Cases: [number, string][] = [
+    [0, "+0.0"],
+    [SIGN_32, "-0.0"],
+    [1, "min subnormal"],
+    [SIGN_32 | 1, "-min subnormal"],
+    [0x00800000, "min normal"],
+    [0x3f800000, "1.0"],
+    [0xc0400000, "-3.0"],
+    [0x7f7fffff, "MAX"],
+    [0x7f800000, "+inf"],
+    [0xff800000, "-inf"],
+    [0x7fc00000, "canonical NaN"],
+    [0x7fc00001, "payload NaN"],
+    [0xffc00000, "-canonical NaN"],
+  ];
+  for (const [bits, name] of f32Cases) {
+    it(`f32 ${name} (0x${bits.toString(16)}) classifies bit-exact`, async () => {
+      const lit = `f32_from_bits(${i32Lit(bits)})`;
+      const got = await runI32(
+        `fn main() -> i32 { let x = ${lit}; return (if x.is_nan() { 1 } else { 0 }) + (if x.is_infinite() { 10 } else { 0 }) + (if x.is_finite() { 100 } else { 0 }) + (if x.is_normal() { 1000 } else { 0 }); }`,
+      );
+      const [nan, inf, fin, normal] = refClass(BigInt(bits >>> 0), 32);
+      const want = (nan ? 1 : 0) + (inf ? 10 : 0) + (fin ? 100 : 0) + (normal ? 1000 : 0);
+      assert.equal(got, want, `${name} classification`);
+    });
+  }
+
+  it("rejects classification with arguments", () => {
+    rejects(`fn main() -> i32 { let x = 1.5; return x.is_nan(1.0); }`, "expects 0 argument");
+    rejects(`fn main() -> i32 { let x = 1.5f32; return x.is_finite(1.0f32); }`, "expects 0 argument");
+  });
+
+  it("rejects classification on a non-float receiver", () => {
+    rejects(`fn main() -> i32 { let i = 3; return i.is_nan(); }`, "no method");
+  });
+
+  it("rejects classification method values", () => {
+    rejects(`fn main() -> i32 { let x = 1.5; let g = x.is_nan; return 0; }`, "method values");
   });
 });

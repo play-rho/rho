@@ -222,7 +222,12 @@ describe("built website", () => {
     // by-exhaustiveness loop scan, the header-read splicing and the site
     // annotations that cut two dependent loads per element access out of
     // every provably-unchanged loop (fir 1.5-1.7x, luma 1.15-1.19x A/B).
-    assert.ok(gzipKb("compiler.js") < 102, "compiler.js grew past its budget");
+    // 102 -> 105: the string <-> bytes boundary — the one UTF-8 decoder
+    // behind `string::from_bytes`/`from_bytes_lossy` (WHATWG maximal-subsequence
+    // replacement), `into_bytes`, and the checked-arithmetic wave that rode the
+    // same lane. Measured 103.46 KB at that wave's commit; the from_bytes fix
+    // itself is size-neutral.
+    assert.ok(gzipKb("compiler.js") < 105, "compiler.js grew past its budget");
   });
 });
 

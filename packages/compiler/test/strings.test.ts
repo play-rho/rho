@@ -462,6 +462,289 @@ describe("strings: type checking", () => {
   });
 });
 
+describe("strings: \\u unicode escapes end to end", () => {
+  it("\\uXXXX and \\u{...} both decode to the same scalars as the written characters", async () => {
+    await runMain(
+      `
+      fn main() -> i32 {
+        let four = "\\u00e9\\u00C9";
+        let brace = "\\u{e9}\\u{C9}";
+        if four != brace {
+          return 1;
+        }
+        if four != "éÉ" {
+          return 2;
+        }
+        return four.len() * 10 + four.chars_count();
+      }`,
+      42,
+    );
+  });
+
+  it("an astral \\u{...} escape is one character and four UTF-8 bytes", async () => {
+    await runMain(
+      `
+      fn main() -> i32 {
+        let s = "\\u{1F600}";
+        if s.len() != 4 || s.chars_count() != 1 {
+          return 1;
+        }
+        if s != "\u{1F600}" {
+          return 2;
+        }
+        let c = '\\u{1F600}';
+        if c as i32 != 128512 {
+          return 3;
+        }
+        return 7;
+      }`,
+      7,
+    );
+  });
+
+  it("escapes compose with interpolation and the plain escapes", async () => {
+    await runMain(
+      `
+      fn main() -> i32 {
+        let s = "A\\u{41}\\u0042${"${1 + 1}"}C\\n";
+        if s != "AAB2C\\n" {
+          return 1;
+        }
+        return s.len();
+      }`,
+      6,
+    );
+  });
+});
+
+describe("strings: string <-> bytes conversions", () => {
+  // The strict law: None unless the buffer is well-formed RFC 3629 UTF-8 —
+  // no overlong forms, no surrogate halves, nothing above U+10FFFF, no
+  // truncated sequence at the end. The empty buffer is Some("").
+  it("string::from_bytes accepts ASCII, all multibyte widths and the empty buffer", async () => {
+    await runMain(
+      `
+      fn main() -> i32 {
+        let mut a = bytes_new();
+        match string::from_bytes(a) {
+          Some(s) => {
+            if s != "" || s.len() != 0 {
+              return 1;
+            }
+          }
+          None => {
+            return 2;
+          }
+        }
+        let mut b = bytes_new();
+        b.push(72);
+        b.push(105);
+        match string::from_bytes(b) {
+          Some(s) => {
+            if s != "Hi" {
+              return 3;
+            }
+          }
+          None => {
+            return 4;
+          }
+        }
+        let mut c = bytes_new();
+        c.push(0xc3);
+        c.push(0xa9);
+        c.push(0xe2);
+        c.push(0x82);
+        c.push(0xac);
+        c.push(0xf0);
+        c.push(0x9f);
+        c.push(0x98);
+        c.push(0x80);
+        match string::from_bytes(c) {
+          Some(s) => {
+            if s != "é€😀" {
+              return 5;
+            }
+            return s.len() * 10 + s.chars_count();
+          }
+          None => {
+            return 6;
+          }
+        }
+      }`,
+      93,
+    );
+  });
+
+  it("string::from_bytes rejects overlong forms, surrogates, out-of-range and truncation", async () => {
+    await runMain(
+      `
+      fn check(b: Bytes) -> i32 {
+        match string::from_bytes(b) {
+          Some(_) => {
+            return 0;
+          }
+          None => {
+            return 1;
+          }
+        }
+      }
+      fn one(v: i32) -> Bytes {
+        let mut b = bytes_new();
+        b.push(v);
+        return b;
+      }
+      fn main() -> i32 {
+        let mut overlong2 = bytes_new();
+        overlong2.push(0xc0);
+        overlong2.push(0xaf);
+        let mut overlong3 = bytes_new();
+        overlong3.push(0xe0);
+        overlong3.push(0x80);
+        overlong3.push(0x80);
+        let mut surrogate = bytes_new();
+        surrogate.push(0xed);
+        surrogate.push(0xa0);
+        surrogate.push(0x80);
+        let mut above = bytes_new();
+        above.push(0xf4);
+        above.push(0x90);
+        above.push(0x80);
+        above.push(0x80);
+        let mut truncated = bytes_new();
+        truncated.push(0xe2);
+        truncated.push(0x82);
+        let mut bare = bytes_new();
+        bare.push(0x80);
+        let n = check(one(0xc1)) + check(one(0xf5)) + check(one(0x80)) + check(one(0xff));
+        return n * 10 + check(overlong2) * 1000 + check(overlong3) * 100 + check(surrogate) + check(above) * 10000 + check(truncated);
+      }`,
+      11142,
+    );
+  });
+
+  // The lossy law (WHATWG / Unicode-recommended): one U+FFFD per MAXIMAL
+  // ill-formed subsequence. A bare continuation byte is its own subsequence
+  // (C0 80 -> two), a byte that breaks a pending sequence reprocesses as a
+  // fresh lead (ED A0 80 -> three), and a truncated-but-well-formed prefix
+  // at the end is one replacement for the whole pending sequence.
+  it("string::from_bytes_lossy replaces per the maximal-subsequence rule", async () => {
+    await runMain(
+      `
+      fn lossyLen(b: Bytes) -> i32 {
+        return string::from_bytes_lossy(b).len();
+      }
+      fn main() -> i32 {
+        let mut c080 = bytes_new();
+        c080.push(0xc0);
+        c080.push(0x80);
+        let mut eda080 = bytes_new();
+        eda080.push(0xed);
+        eda080.push(0xa0);
+        eda080.push(0x80);
+        let mut truncated = bytes_new();
+        truncated.push(0xf0);
+        truncated.push(0x9f);
+        truncated.push(0x98);
+        let mut mixed = bytes_new();
+        mixed.push(97);
+        mixed.push(0xc0);
+        mixed.push(0x80);
+        mixed.push(98);
+        let clean = lossyLen(mixed) * 100 + string::from_bytes_lossy(bytes_new()).len();
+        return lossyLen(c080) * 1000 + lossyLen(eda080) * 100 + lossyLen(truncated) * 10 + clean;
+      }`,
+      7730,
+    );
+  });
+
+  it("string::from_bytes_lossy passes well-formed text through byte-for-byte", async () => {
+    await runMain(
+      `
+      fn main() -> i32 {
+        let s = "héllo 😀";
+        let t = string::from_bytes_lossy(s.into_bytes());
+        if t != s {
+          return 1;
+        }
+        return t.chars_count();
+      }`,
+      7,
+    );
+  });
+
+  // into_bytes: the string's bytes move into a fresh Bytes of the exact
+  // length, the string is consumed, and from_bytes accepts them back.
+  it("into_bytes moves the bytes and from_bytes round-trips them", async () => {
+    await runMain(
+      `
+      fn main() -> i32 {
+        let s = "héllo 😀";
+        let b = s.into_bytes();
+        if b.len() != 11 {
+          return 1;
+        }
+        if b.get(1) != 0xc3 {
+          return 2;
+        }
+        match string::from_bytes(b) {
+          Some(t) => {
+            if t != "héllo 😀" {
+              return 3;
+            }
+          }
+          None => {
+            return 4;
+          }
+        }
+        let u = "plain";
+        let c = u.into_bytes();
+        if c.len() != 5 || c.get(0) != 112 {
+          return 5;
+        }
+        return 7;
+      }`,
+      7,
+    );
+  });
+
+  it("rejects string::from_bytes on a string argument and from_bytes with wrong arity", () => {
+    reject(
+      `fn main() -> i32 {
+        let s = "x";
+        match string::from_bytes(s) {
+          Some(_) => {
+            return 1;
+          }
+          None => {
+            return 0;
+          }
+        }
+      }`,
+      "string::from_bytes bytes",
+    );
+    reject(
+      `fn main() -> i32 {
+        match string::from_bytes() {
+          Some(_) => {
+            return 1;
+          }
+          None => {
+            return 0;
+          }
+        }
+      }`,
+      "string::from_bytes expects 1 argument",
+    );
+    reject(
+      `fn main() -> i32 {
+        let s = "x";
+        return s.into_bytes(1).len();
+      }`,
+      "type 'string' has no method 'into_bytes'",
+    );
+  });
+});
+
 describe("collections: Bytes as map keys and set elements", () => {
   it("dedups a Map[Bytes, i32] by content, not by pointer", async () => {
     await runMain(

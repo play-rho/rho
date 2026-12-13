@@ -142,6 +142,14 @@ function isHexDigit(ch: number): boolean {
   );
 }
 
+/** The value of one hex digit character code, or -1 when it is not hex. */
+function hexDigitValue(ch: number): number {
+  if (ch >= 48 && ch <= 57) return ch - 48;
+  if (ch >= 65 && ch <= 70) return ch - 55;
+  if (ch >= 97 && ch <= 102) return ch - 87;
+  return -1;
+}
+
 function isIdentStart(ch: number): boolean {
   return (
     (ch >= 65 && ch <= 90) || // 'A'..'Z'
@@ -509,6 +517,94 @@ export function tokenize(
     };
   };
 
+  /**
+   * Scan a `\u` escape: `\uXXXX` (exactly four hex digits) or `\u{...}`
+   * (one to six hex digits). `pos` sits on the first character after the
+   * `u`. Every malformed shape is a diagnostic whose span covers the escape
+   * as far as it scanned; scanning recovers by leaving `pos` on the
+   * character that broke the escape, so the rest of the literal still lexes.
+   * The value law: the escape must name a Unicode SCALAR VALUE — surrogate
+   * halves (U+D800..U+DFFF) and anything above U+10FFFF are compile errors,
+   * not silent replacements.
+   */
+  const scanUnicodeEscape = (code: "E0005" | "E0007", literal: string): void => {
+    const afterU = pos; // first character after the 'u'
+    if (peek() === 123) {
+      // \u{...}: one to six hex digits, value at most U+10FFFF.
+      pos++;
+      let digits = 0;
+      let value = 0;
+      while (pos < len && isHexDigit(peek())) {
+        if (digits < 6) value = value * 16 + hexDigitValue(peek());
+        digits++;
+        pos++;
+      }
+      if (digits === 0) {
+        pushDiag(
+          makeError(
+            `invalid unicode escape sequence in ${literal} literal: '\\u{}' has no hex digits`,
+            makeSpan(afterU - 2, Math.min(pos + 1, len)),
+            code,
+          ),
+        );
+        return;
+      }
+      if (peek() !== 125) {
+        pushDiag(
+          makeError(
+            `unterminated '\\u{...}' escape in ${literal} literal`,
+            makeSpan(afterU - 2, pos),
+            code,
+          ),
+        );
+        return;
+      }
+      pos++; // consume '}'
+      if (digits > 6 || value > 0x10ffff) {
+        pushDiag(
+          makeError(
+            "unicode escape value out of range: '\\u{...}' must not exceed U+10FFFF",
+            makeSpan(afterU - 2, pos),
+            code,
+          ),
+        );
+      } else if (value >= 0xd800 && value <= 0xdfff) {
+        pushDiag(
+          makeError(
+            "unicode escape names a surrogate half (U+D800..U+DFFF): string and character literals hold Unicode scalar values only",
+            makeSpan(afterU - 2, pos),
+            code,
+          ),
+        );
+      }
+      return;
+    }
+    if (!isHexDigit(peek())) {
+      pushDiag(
+        makeError(
+          `invalid unicode escape sequence in ${literal} literal: expected '\\uXXXX' or '\\u{...}'`,
+          makeSpan(afterU - 2, Math.min(pos + 1, len)),
+          code,
+        ),
+      );
+      return;
+    }
+    let seen = 0;
+    while (seen < 4 && pos < len && isHexDigit(peek())) {
+      seen++;
+      pos++;
+    }
+    if (seen < 4) {
+      pushDiag(
+        makeError(
+          `invalid unicode escape sequence in ${literal} literal: '\\u' needs exactly four hex digits`,
+          makeSpan(afterU - 2, Math.min(pos + 1, len)),
+          code,
+        ),
+      );
+    }
+  };
+
   const lexString = (): Token => {
     const start = pos;
     pos++; // consume opening '"'
@@ -554,6 +650,10 @@ export function tokenize(
               makeError("invalid hex escape sequence in string literal", makeSpan(pos - 2, Math.min(pos + 2, len)), "E0005"),
             );
           }
+        } else if (esc === 117) {
+          // \uXXXX or \u{...}
+          pos++;
+          scanUnicodeEscape("E0005", "string");
         } else {
           pushDiag(
             makeError(`unknown escape sequence '\\${source[pos] ?? ""}'`, makeSpan(pos - 1, pos + 1), "E0005"),
@@ -594,6 +694,10 @@ export function tokenize(
             makeError("invalid hex escape sequence in character literal", makeSpan(pos - 2, Math.min(pos + 2, len)), "E0007"),
           );
           pos++;
+        } else if (esc === 117) {
+          // \uXXXX or \u{...}: same shapes the string lexer accepts.
+          pos++;
+          scanUnicodeEscape("E0007", "character");
         } else if (
           esc === 110 || // n
           esc === 114 || // r
@@ -868,6 +972,32 @@ export function unescapeStringText(inner: string): string {
           if (!Number.isNaN(code)) {
             out += String.fromCharCode(code);
             i += 2;
+          }
+          break;
+        }
+        case "u": {
+          // \uXXXX (four hex digits) or \u{...} (one to six hex digits).
+          // The scanner already diagnosed every malformed shape and every
+          // value that is not a Unicode scalar value, so this only has to
+          // recover inertly: a valid escape expands, anything else passes
+          // through verbatim so the raw text stays visible.
+          if (inner[i + 1] === "{") {
+            const close = inner.indexOf("}", i + 2);
+            if (close !== -1) {
+              const hex = inner.slice(i + 2, close);
+              const cp = /^[0-9a-fA-F]{1,6}$/.test(hex) ? Number.parseInt(hex, 16) : Number.NaN;
+              if (!Number.isNaN(cp) && cp <= 0x10ffff && (cp < 0xd800 || cp > 0xdfff)) {
+                out += String.fromCodePoint(cp);
+                i = close;
+              }
+            }
+            break;
+          }
+          const hex = inner.slice(i + 1, i + 5);
+          if (/^[0-9a-fA-F]{4}$/.test(hex)) {
+            const cp = Number.parseInt(hex, 16);
+            out += cp >= 0xd800 && cp <= 0xdfff ? "\u{FFFD}" : String.fromCharCode(cp);
+            i += 4;
           }
           break;
         }

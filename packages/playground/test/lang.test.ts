@@ -196,18 +196,35 @@ describe("createLanguageService completions", () => {
     const f64Items = service.completions(source, 3, 13); // caret after the `x.` of `x.sqrt`
     assert.deepEqual(
       f64Items.map((item) => item.label),
-      ["sqrt", "abs", "floor", "ceil", "trunc", "nearest", "min", "max", "copysign", "toBits"],
+      [
+        "sqrt",
+        "abs",
+        "floor",
+        "ceil",
+        "trunc",
+        "nearest",
+        "min",
+        "max",
+        "copysign",
+        "is_nan",
+        "is_infinite",
+        "is_finite",
+        "is_normal",
+        "toBits",
+      ],
     );
     assert.ok(f64Items.every((item) => item.kind === "method"));
     assert.equal(f64Items[0]?.detail, "fn sqrt() -> f64");
     assert.equal(f64Items[6]?.detail, "fn min(y: f64) -> f64");
     assert.equal(f64Items[8]?.detail, "fn copysign(y: f64) -> f64");
-    assert.equal(f64Items[9]?.detail, "fn toBits() -> i64");
+    assert.equal(f64Items[9]?.detail, "fn is_nan() -> bool");
+    assert.equal(f64Items[13]?.detail, "fn toBits() -> i64");
 
     const f32Items = service.completions(source, 5, 13); // caret after the `y.` of `y.abs`
     assert.equal(f32Items[1]?.detail, "fn abs() -> f32");
     assert.equal(f32Items[6]?.detail, "fn min(y: f32) -> f32");
-    assert.equal(f32Items[9]?.detail, "fn toBits() -> i32");
+    assert.equal(f32Items[9]?.detail, "fn is_nan() -> bool");
+    assert.equal(f32Items[13]?.detail, "fn toBits() -> i32");
   });
 
   it("completes on an empty source and past the end of a line", () => {
@@ -734,11 +751,13 @@ describe("createLanguageService receiver methods", () => {
       "chars",
       "char_at",
       "chars_count",
+      "into_bytes",
     ]);
     assert.equal(stringItems[0]!.kind, "method");
     assert.equal(stringItems[0]!.detail, "fn len() -> i32");
     assert.equal(stringItems[1]!.detail, "fn chars() -> Array[char]");
     assert.equal(stringItems[3]!.detail, "fn chars_count() -> i32");
+    assert.equal(stringItems[4]!.detail, "fn into_bytes() -> Bytes");
 
     const arrayLine = 29; // `  a.push(1);`
     const arrayItems = service.completions(PROGRAM, arrayLine, afterDot(arrayLine, "a"));

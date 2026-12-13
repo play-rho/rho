@@ -1055,6 +1055,30 @@ describe("cast expressions (`as`)", () => {
     assert.equal(liveObjects, 0);
   });
 
+  // byte -> f32/f64: the UNSIGNED conversion. Byte is unsigned 0..255, so
+  // every value is exactly representable and 255 lands on 255.0 — bit-exact
+  // through toBits (the signed conversion would have produced -1.0).
+  it("converts byte into f32 and f64 with the unsigned conversion, edge values bit-exact", async () => {
+    const { value, liveObjects } = await runMain(`
+      fn main() -> i32 {
+        let b: byte = 255;
+        let zero: byte = 0;
+        let mid: byte = 200;
+        let f32Bits = b as f32;
+        let f64Bits = b as f64;
+        // 255.0f32 = 0x437F0000 = 1132462080; 255.0f64 = 0x407FE00000000000
+        if f32Bits.toBits() == 1132396544 { 1 } else { 0 }
+          + if f64Bits.toBits() == 4643176031446892544i64 { 10 } else { 0 }
+          + if (zero as f32).toBits() == 0 && (zero as f64).toBits() == 0i64 { 100 } else { 0 }
+          + if (mid as f32).toBits() == 1128792064 { 1000 } else { 0 }
+          + if (mid as f64).toBits() == 4641240890982006784i64 { 10000 } else { 0 }
+          + if b as f64 == 255.0 && (b as f32) as f64 == 255.0 { 100000 } else { 0 }
+      }
+    `);
+    assert.equal(value, 111111);
+    assert.equal(liveObjects, 0);
+  });
+
   it("masks i32 and i64 into byte with the low 8 bits", async () => {
     const { value, liveObjects } = await runMain(`
       fn main() -> i32 {

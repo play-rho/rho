@@ -101,14 +101,18 @@ export interface TryInfo {
 /**
  * The `expr as Target` conversion matrix between non-heap scalar types.
  * Every pair not listed here (and not an identity) is a compile error.
- * `byte` is unsigned 8-bit, `char` a Unicode scalar value.
+ * `byte` is unsigned 8-bit, `char` a Unicode scalar value. The numeric
+ * rows are complete: every i32/i64/f32/f64/byte pair is castable (the
+ * matrix is the zero-extend/sign-extend/saturate table the emitter lowers),
+ * and `byte -> f32/f64` ride the unsigned conversions (byte 255 is 255.0,
+ * never -1.0 — byte is UNSIGNED, the signed conversion would be wrong).
  */
 const CAST_TARGETS: Partial<Record<PrimName, PrimName[]>> = {
   i32: ["i64", "f32", "f64", "byte"],
   i64: ["i32", "f32", "f64", "byte"],
   f32: ["f64", "i32", "i64", "byte"],
   f64: ["f32", "i32", "i64", "byte"],
-  byte: ["i32", "i64", "char"],
+  byte: ["i32", "i64", "f32", "f64", "char"],
   char: ["i32", "byte"],
 };
 
@@ -146,9 +150,13 @@ export interface BuiltinCallInfo {
     | "str_chars"
     | "str_char_at"
     | "str_chars_count"
-    | "float_math"
-    | "float_to_bits"
-    | "float_from_bits"
+    | "str_from_bytes"
+    | "str_into_bytes"
+  | "float_math"
+  | "float_class"
+  | "float_to_bits"
+  | "float_from_bits"
+  | "checked_arith"
     | "print"
     | "read_line"
     | "assert"
@@ -166,8 +174,10 @@ export interface BuiltinCallInfo {
    * float_from_bits: the RESULT f32/f64 type (the argument is its bits).
    */
   argType?: RhoType;
-  /** For float_math: which intrinsic the call names (see FloatMathOp). */
-  floatOp?: FloatMathOp;
+  /** For float_math / float_class: which intrinsic the call names. */
+  floatOp?: FloatMathOp | FloatClassOp;
+  /** For checked_arith: which checked method the call names (the `checked_` suffix). */
+  arithOp?: CheckedArithOp;
   /**
    * For assert / debug_assert / unreachable: the message text. The message
    * must be a compile-time string literal (checked here): the lowering puts
@@ -765,6 +775,8 @@ const BUILTIN_METHOD_NAMES = new Set([
   "has",
   "remove",
   "add",
+  // The string -> bytes move consumes its receiver, so it has no method value.
+  "into_bytes",
   // The f32/f64 math intrinsics: each compiles to exactly one wasm
   // instruction on the receiver, so there is no closure object to capture.
   "sqrt",
@@ -776,7 +788,19 @@ const BUILTIN_METHOD_NAMES = new Set([
   "min",
   "max",
   "copysign",
+  // The classification methods: bool answers over the IEEE categories.
+  "is_nan",
+  "is_infinite",
+  "is_finite",
+  "is_normal",
   "toBits",
+  // The checked arithmetic methods: each builds its Option[T] answer right
+  // in the lowering, so there is no closure object to capture.
+  "checked_add",
+  "checked_sub",
+  "checked_mul",
+  "checked_div",
+  "checked_rem",
 ]);
 
 /**
@@ -799,6 +823,9 @@ export type FloatMathOp =
   | "max"
   | "copysign";
 
+/** The f32/f64 classification methods (see FLOAT_CLASS_OPS). */
+export type FloatClassOp = "is_nan" | "is_infinite" | "is_finite" | "is_normal";
+
 const FLOAT_MATH_OPS: ReadonlySet<string> = new Set([
   "sqrt",
   "abs",
@@ -809,6 +836,63 @@ const FLOAT_MATH_OPS: ReadonlySet<string> = new Set([
   "min",
   "max",
   "copysign",
+] as const);
+
+/**
+ * The f32/f64 classification methods: `is_nan`, `is_infinite`, `is_finite`
+ * and `is_normal`, each answering bool. The laws are the IEEE categories the
+ * names name, pinned bit-exact by tests:
+ * - `is_nan` is `f != f` — true for every NaN payload, false for everything
+ *   else (±0 are equal, so not NaN);
+ * - the other three test `abs(f)` (sign-blind) against the exact boundary:
+ *   `is_infinite` is `abs(f) == +inf`, `is_finite` is `abs(f) < +inf`
+ *   (NaN and both infinities fail, every other value passes), and
+ *   `is_normal` is `abs(f) >= the smallest normal` (NaN, ±0 and every
+ *   subnormal fail; every normal and ±inf pass).
+ */
+const FLOAT_CLASS_OPS: ReadonlySet<string> = new Set([
+  "is_nan",
+  "is_infinite",
+  "is_finite",
+  "is_normal",
+] as const);
+
+/** The arithmetic half of a `checked_*` method name (see CHECKED_ARITH_OPS). */
+export type CheckedArithOp = "add" | "sub" | "mul" | "div" | "rem";
+
+/**
+ * The i32/i64 checked arithmetic methods: `checked_add(y)`, `checked_sub(y)`,
+ * `checked_mul(y)`, `checked_div(y)` and `checked_rem(y)`, each answering
+ * `Option[T]` — Some of the mathematical result when it fits the width, None
+ * on overflow. The laws, pinned at the exact boundaries by tests (and lived
+ * by the rho-written std/checked.rho layer on top of the ordinary operators):
+ * - add / sub: None when the result leaves T's range. The test is the
+ *   branchless two's-complement trick — the sum overflowed iff BOTH operands'
+ *   signs differ from the result's sign: `(a^t) & (b^t) < 0` for add, the
+ *   same shape with `(a^b) & (a^t)` for sub.
+ * - mul: None unless the product fits. The i32 form widens both operands to
+ *   i64 and compares the exact product against the i32 range (no division,
+ *   no traps); the i64 form wraps first, then answers None when `b != 0` and
+ *   the wrapped product divided by `b` disagrees with `a` — the probe
+ *   division is trap-free because its divisor is neither 0 nor -1, so the
+ *   MIN / -1 corner the raw operator traps on cannot be reached (the b == -1
+ *   case answers directly on `a == MIN`).
+ * - div: None for a zero divisor AND for MIN / -1 (the one division the raw
+ *   `/` traps on); every other pair answers Some of the quotient.
+ * - rem: None ONLY for a zero divisor — MIN % -1 is defined here as 0,
+ *   exactly what the wasm `rem_s` instruction and Rust's `checked_rem`
+ *   answer.
+ *
+ * Byte arithmetic stays as-is (silent wrap): these are the demanding-code
+ * forms for the wide integers. The lowerer builds the Some/None from these
+ * tests over existing IR — no new runtime helpers.
+ */
+const CHECKED_ARITH_OPS: ReadonlySet<string> = new Set([
+  "checked_add",
+  "checked_sub",
+  "checked_mul",
+  "checked_div",
+  "checked_rem",
 ] as const);
 
 /**
@@ -3883,6 +3967,24 @@ class Checker {
       if (enumName === "Result" && (variantName === "Ok" || variantName === "Err")) {
         return this.checkBuiltinResultCtor(expr, variantName, expected);
       }
+      // The string <-> bytes conversions live under the `string` namespace:
+      // `string::from_bytes(b)` validates UTF-8 into Option[string],
+      // `string::from_bytes_lossy(b)` decodes with one U+FFFD per maximal
+      // ill-formed subsequence. A function the program defines under the same
+      // path (a module literally named `string`) wins, like every bare
+      // builtin gives user code precedence.
+      if (
+        enumName === "string" &&
+        (variantName === "from_bytes" || variantName === "from_bytes_lossy") &&
+        !this.functions.has(`${enumName}::${variantName}`)
+      ) {
+        const builtin = this.tryCheckBuiltinFn(
+          expr,
+          variantName === "from_bytes" ? "str_from_bytes" : "str_from_bytes_lossy",
+          expected,
+        );
+        if (builtin !== undefined) return builtin;
+      }
       const info = this.resolveEnumCtor(enumName, variantName, expr.callee.span, expected);
       if (info === undefined) return { kind: "error" };
       return this.checkEnumCtorCallWithInfo(expr, info);
@@ -4227,6 +4329,14 @@ class Checker {
         this.builtinCalls.set(expr, { kind: "str_chars_count", isMethod: true });
         return this.ctx.i32;
       }
+      // into_bytes() moves the string's UTF-8 bytes into a fresh exact-length
+      // Bytes buffer and consumes the receiver (Rust's spelling: the string
+      // is gone afterwards; the bytes were always well-formed UTF-8, so the
+      // move is the whole story).
+      if (methodName === "into_bytes" && expr.args.length === 0) {
+        this.builtinCalls.set(expr, { kind: "str_into_bytes", isMethod: true });
+        return this.ctx.bytes;
+      }
     }
     // The f32/f64 math intrinsics and bit casts. Each `float_math` method is
     // exactly one wasm instruction, so the checked semantics ARE the wasm
@@ -4238,6 +4348,18 @@ class Checker {
     // |self|'s magnitude carrying y's sign bit. `toBits` reinterprets the
     // receiver's bits without conversion (f64 -> i64, f32 -> i32).
     if (recvType.kind === "prim" && (recvType.name === "f64" || recvType.name === "f32")) {
+      if (FLOAT_CLASS_OPS.has(methodName)) {
+        if (expr.args.length !== 0) {
+          this.error(
+            `float method '${methodName}' expects 0 argument(s), found ${expr.args.length}`,
+            expr.span,
+          );
+          for (const a of expr.args) this.checkExpr(a, undefined);
+          return { kind: "error" };
+        }
+        this.builtinCalls.set(expr, { kind: "float_class", isMethod: true, floatOp: methodName as FloatMathOp, argType: recvType });
+        return this.ctx.bool;
+      }
       if (FLOAT_MATH_OPS.has(methodName)) {
         const mathOp = methodName as FloatMathOp;
         const binary = mathOp === "min" || mathOp === "max" || mathOp === "copysign";
@@ -4259,6 +4381,36 @@ class Checker {
       if (methodName === "toBits" && expr.args.length === 0) {
         this.builtinCalls.set(expr, { kind: "float_to_bits", isMethod: true, argType: recvType });
         return recvType.name === "f64" ? this.ctx.i64 : this.ctx.i32;
+      }
+    }
+
+    // The i32/i64 checked arithmetic methods (see CHECKED_ARITH_OPS for the
+    // laws): one argument of the receiver's own width, an Option[T] answer.
+    // The argument is pinned to the receiver's type — a cross-width call
+    // (`5.checked_add(1i64)`) is a type error, not a silent widening — and
+    // the lowerer builds the Some/None from the branchless overflow tests,
+    // so no runtime helper and no new IR is involved.
+    if (recvType.kind === "prim" && (recvType.name === "i32" || recvType.name === "i64")) {
+      if (CHECKED_ARITH_OPS.has(methodName)) {
+        if (expr.args.length !== 1) {
+          this.error(
+            `checked method '${methodName}' expects 1 argument(s), found ${expr.args.length}`,
+            expr.span,
+          );
+          for (const a of expr.args) this.checkExpr(a, undefined);
+          return { kind: "error" };
+        }
+        const at = this.checkExpr(expr.args[0]!, recvType);
+        this.unify(at, recvType, expr.args[0]!.span, `checked method '${methodName}' argument`);
+        const optType = this.ctx.getOrCreateOption(recvType);
+        this.builtinCalls.set(expr, {
+          kind: "checked_arith",
+          isMethod: true,
+          arithOp: methodName.slice("checked_".length) as CheckedArithOp,
+          argType: recvType,
+          optionType: optType,
+        });
+        return optType;
       }
     }
 
@@ -4797,6 +4949,32 @@ class Checker {
         this.unify(st, this.ctx.string, expr.args[0]!.span, "str_chars_count argument");
         this.builtinCalls.set(expr, { kind: "str_chars_count", isMethod: false });
         return this.ctx.i32;
+      }
+      // string::from_bytes / string::from_bytes_lossy: a Bytes buffer comes
+      // back as a string or None. The strict law: None unless the buffer is
+      // well-formed RFC 3629 UTF-8 (no overlong forms, no surrogate halves,
+      // nothing above U+10FFFF, no truncated sequence at the end); the empty
+      // buffer is Some(""). The lossy law (WHATWG / Unicode-recommended): one
+      // U+FFFD per MAXIMAL ill-formed subsequence — C0 80 is two, ED A0 80 is
+      // three, a truncated-but-well-formed prefix at the end is one — and the
+      // result is always well-formed text. Both consume the buffer. The
+      // lowerer reads strict from optionType's presence. (User precedence was
+      // checked at the call site.)
+      case "str_from_bytes":
+      case "str_from_bytes_lossy": {
+        if (expr.args.length !== 1) {
+          this.error(`${name === "str_from_bytes" ? "string::from_bytes" : "string::from_bytes_lossy"} expects 1 argument, found ${expr.args.length}`, expr.span);
+          return { kind: "error" };
+        }
+        const bt = this.checkExpr(expr.args[0]!, this.ctx.bytes);
+        this.unify(bt, this.ctx.bytes, expr.args[0]!.span, `${name === "str_from_bytes" ? "string::from_bytes" : "string::from_bytes_lossy"} bytes`);
+        if (name === "str_from_bytes") {
+          const optType = this.ctx.getOrCreateOption(this.ctx.string);
+          this.builtinCalls.set(expr, { kind: "str_from_bytes", isMethod: false, optionType: optType });
+          return optType;
+        }
+        this.builtinCalls.set(expr, { kind: "str_from_bytes", isMethod: false });
+        return this.ctx.string;
       }
       // Bit reinterpretation constructors for the f32/f64 toBits() methods:
       // the i64/i32 argument's bits come back as the float of the same width,

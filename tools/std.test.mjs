@@ -1204,6 +1204,13 @@ function bigCmpStr(a, b) {
 
 const toBig = (s) => BigInt(s);
 
+describe("std/checked", () => {
+  it("answers the documented Option at every integer boundary, leak-free", async () => {
+    const out = await driverLines("checked_api.rho");
+    assert.deepEqual(out.split("\n"), ["i32=1111111111,1111 i64=11111111", ""]);
+  });
+});
+
 describe("std/bigint", () => {
   it("covers the pinned decimal, conversion, algebra, division and shift laws", async () => {
     const out = await driverLines("bigint_api.rho");

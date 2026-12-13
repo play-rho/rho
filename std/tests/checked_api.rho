@@ -1,0 +1,234 @@
+// std/checked test driver: every function at the documented boundaries —
+// i32/i64 MAX+1 and MIN-1 for add/sub, MIN * -1 (the multiplication
+// overflow), MAX * -1 (fine), MIN / -1 and zero divisors for div/rem,
+// MIN % -1 as Some(0), plus ordinary in-range values answering Some of the
+// mathematical result. One line per width: ten digit columns, 1 = the call
+// answered exactly the documented Option, 0 = it did not.
+import "../checked.rho";
+
+fn i32Col(matched: bool, noneOk: bool) -> i32 {
+  if matched || noneOk {
+    1
+  } else {
+    0
+  }
+}
+
+fn main() -> i32 {
+  let max = 2147483647;
+  let min = -2147483647 - 1;
+  let iMax = 9223372036854775807i64;
+  let iMin = -9223372036854775807i64 - 1;
+
+  // i32: add overflow at MAX+1 and MIN-1, in-range next to it.
+  let mut c1 = 0;
+  match checked::add(max, 1) {
+    Some(v) => {
+      c1 = v;
+    },
+    None => {
+      c1 = 1;
+    },
+  }
+  let mut c2 = 0;
+  match checked::add(min, -1) {
+    Some(v) => {
+      c2 = v;
+    },
+    None => {
+      c2 = 1;
+    },
+  }
+  let mut c3 = 0;
+  match checked::add(2147483646, 1) {
+    Some(v) => {
+      if v == 2147483647 {
+        c3 = 1;
+      }
+    },
+    None => {},
+  }
+  // i32: sub overflow at MIN-1 and MAX+1 (sub -1).
+  let mut c4 = 0;
+  match checked::sub(min, 1) {
+    Some(v) => {
+      c4 = v;
+    },
+    None => {
+      c4 = 1;
+    },
+  }
+  let mut c5 = 0;
+  match checked::sub(max, -1) {
+    Some(v) => {
+      c5 = v;
+    },
+    None => {
+      c5 = 1;
+    },
+  }
+  // i32: mul — MIN * -1 is THE overflow, MAX * -1 is fine, 65536^2 overflows.
+  let mut c6 = 0;
+  match checked::mul(min, -1) {
+    Some(v) => {
+      c6 = v;
+    },
+    None => {
+      c6 = 1;
+    },
+  }
+  let mut c7 = 0;
+  match checked::mul(max, -1) {
+    Some(v) => {
+      if v == -2147483647 {
+        c7 = 1;
+      }
+    },
+    None => {},
+  }
+  let mut c8 = 0;
+  match checked::mul(65536, 65536) {
+    Some(v) => {
+      c8 = v;
+    },
+    None => {
+      c8 = 1;
+    },
+  }
+  // i32: div — MIN / -1 and the zero divisor are None; MIN / 2 is Some.
+  let mut c9 = 0;
+  match checked::div(min, -1) {
+    Some(v) => {
+      c9 = v;
+    },
+    None => {
+      c9 = 1;
+    },
+  }
+  let mut c10 = 0;
+  match checked::div(5, 0) {
+    Some(v) => {
+      c10 = v;
+    },
+    None => {
+      c10 = 1;
+    },
+  }
+  let mut c11 = 0;
+  match checked::div(min, 2) {
+    Some(v) => {
+      if v == -1073741824 {
+        c11 = 1;
+      }
+    },
+    None => {},
+  }
+  // i32: rem — zero divisor None; MIN % -1 == Some(0); a normal remainder.
+  let mut c12 = 0;
+  match checked::rem(5, 0) {
+    Some(v) => {
+      c12 = v;
+    },
+    None => {
+      c12 = 1;
+    },
+  }
+  let mut c13 = 0;
+  match checked::rem(min, -1) {
+    Some(v) => {
+      if v == 0 {
+        c13 = 1;
+      }
+    },
+    None => {},
+  }
+  let mut c14 = 0;
+  match checked::rem(7, -2) {
+    Some(v) => {
+      if v == 1 {
+        c14 = 1;
+      }
+    },
+    None => {},
+  }
+
+  // i64: the same boundary set at the 64-bit corners.
+  let mut d1 = 0;
+  match checked::add64(iMax, 1i64) {
+    Some(v) => {
+      d1 = v as i32;
+    },
+    None => {
+      d1 = 1;
+    },
+  }
+  let mut d2 = 0;
+  match checked::sub64(iMin, 1i64) {
+    Some(v) => {
+      d2 = v as i32;
+    },
+    None => {
+      d2 = 1;
+    },
+  }
+  let mut d3 = 0;
+  match checked::mul64(iMin, -1i64) {
+    Some(v) => {
+      d3 = v as i32;
+    },
+    None => {
+      d3 = 1;
+    },
+  }
+  let mut d4 = 0;
+  match checked::mul64(123456789i64, -1i64) {
+    Some(v) => {
+      if v == -123456789i64 {
+        d4 = 1;
+      }
+    },
+    None => {},
+  }
+  let mut d5 = 0;
+  match checked::div64(iMin, -1i64) {
+    Some(v) => {
+      d5 = v as i32;
+    },
+    None => {
+      d5 = 1;
+    },
+  }
+  let mut d6 = 0;
+  match checked::div64(iMin, 2i64) {
+    Some(v) => {
+      if v == -4611686018427387904i64 {
+        d6 = 1;
+      }
+    },
+    None => {},
+  }
+  let mut d7 = 0;
+  match checked::rem64(iMax, 0i64) {
+    Some(v) => {
+      d7 = v as i32;
+    },
+    None => {
+      d7 = 1;
+    },
+  }
+  let mut d8 = 0;
+  match checked::rem64(iMin, -1i64) {
+    Some(v) => {
+      if v == 0i64 {
+        d8 = 1;
+      }
+    },
+    None => {},
+  }
+
+  let i32Sum = c1 + c2 * 10 + c3 * 100 + c4 * 1000 + c5 * 10000 + c6 * 100000 + c7 * 1000000 + c8 * 10000000 + c9 * 100000000 + c10 * 1000000000;
+  let i32Low = c11 + c12 * 10 + c13 * 100 + c14 * 1000;
+  let i64Sum = d1 + d2 * 10 + d3 * 100 + d4 * 1000 + d5 * 10000 + d6 * 100000 + d7 * 1000000 + d8 * 10000000;
+  println("i32=${i32Sum},${i32Low} i64=${i64Sum}");
+  return 0;
+}
