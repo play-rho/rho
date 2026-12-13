@@ -8,6 +8,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- The std dedup set — helpers the demo tools and std units had been
+  hand-rolling privately become the published API, each with its twins
+  deleted and its pins extended: `text::utf8Width` (the query half of
+  `utf8Push`'s encoding law, pinned beside it with a `same=1` no-drift
+  verdict per boundary code point), `text::utf8Push` (one code point's
+  exact bytes, width returned), `bytesio::bomSkip` (both BOM forms
+  `read_line` leaves; csv, ini and the demo source reader now share it),
+  `bytesio::peek` (the byte at i, −1 past end — bytesio's no-trap law
+  means a negative index answers −1 where the old twins trapped), the
+  published `hex::digitVal`/`hex::digitChar` (csv's and ini's escape
+  writers, hash's formatters and rholex now share them), and
+  `text::isAsciiDigit`/`isAsciiHex`/`isAsciiWhitespace` — the whitespace
+  law is deliberately the FOUR-character JSON/lexer layout set, not the
+  six-character trim rule (`\v`/`\f` stay trim-only), and json's private
+  `hexVal` keeps its own contract (its callers pre-check, so it has no
+  −1 answer).
 - `@play-rho/vite-plugin`: import `.rho` files directly in a vite app.
   Every `.rho` import compiles during the build with the same project
   resolution the CLI uses (multi-file programs and path dependencies
