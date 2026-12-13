@@ -2,9 +2,15 @@ import * as vscode from "vscode";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import * as path from "node:path";
 import { resolveServerCommand } from "./serverCommand.js";
+import { RhoTaskProvider, runRhoTask } from "./taskProvider.js";
+import { startStatusBar } from "./statusBar.js";
 
 export { resolveServerCommand } from "./serverCommand.js";
 export type { ResolvedServerCommand } from "./serverCommand.js";
+export { asRhoDefinition, taskArgs, taskName, discoverTasksIn, TASK_TYPE, PROBLEM_MATCHER } from "./tasks.js";
+export { statusBarPresentation, showToolchainMenu, showInstallHelp } from "./statusBar.js";
+export { parseVersionOutput, probeVersion, versionSpawn } from "./toolchain.js";
+export { RhoTaskProvider, makeTask, runRhoTask, cliPathOf } from "./taskProvider.js";
 
 interface LspPosition {
   line: number;
@@ -81,6 +87,15 @@ interface LspDocumentHighlight {
   kind?: number;
 }
 
+interface LspDocumentSymbol {
+  name: string;
+  detail?: string;
+  kind?: number;
+  range: LspRange;
+  selectionRange: LspRange;
+  children?: LspDocumentSymbol[];
+}
+
 interface JsonRpcMessage {
   jsonrpc: "2.0";
   id?: number | string;
@@ -134,6 +149,58 @@ function toVscodeHighlightKind(kind: number | undefined): vscode.DocumentHighlig
   return vscode.DocumentHighlightKind.Text;
 }
 
+/**
+ * LSP's SymbolKind values (1-based, EnumMember 22, Struct 23) onto VS Code's
+ * (0-based, EnumMember 21, Struct 22): the two enumerations agree on order
+ * through `Constant`, then part ways.
+ */
+const SYMBOL_KINDS: ReadonlyArray<vscode.SymbolKind | undefined> = [
+  vscode.SymbolKind.File,
+  vscode.SymbolKind.Module,
+  vscode.SymbolKind.Namespace,
+  vscode.SymbolKind.Package,
+  vscode.SymbolKind.Class,
+  vscode.SymbolKind.Method,
+  vscode.SymbolKind.Property,
+  vscode.SymbolKind.Field,
+  vscode.SymbolKind.Constructor,
+  vscode.SymbolKind.Enum,
+  vscode.SymbolKind.Interface,
+  vscode.SymbolKind.Function,
+  vscode.SymbolKind.Variable,
+  vscode.SymbolKind.Constant,
+  vscode.SymbolKind.String,
+  vscode.SymbolKind.Number,
+  vscode.SymbolKind.Boolean,
+  vscode.SymbolKind.Array,
+  vscode.SymbolKind.Object,
+  vscode.SymbolKind.Key,
+  vscode.SymbolKind.Null,
+  vscode.SymbolKind.EnumMember,
+  vscode.SymbolKind.Struct,
+];
+
+function toVscodeSymbolKind(kind: number | undefined): vscode.SymbolKind {
+  if (kind === undefined || kind < 1 || kind > SYMBOL_KINDS.length) {
+    return vscode.SymbolKind.Object;
+  }
+  return SYMBOL_KINDS[kind - 1] ?? vscode.SymbolKind.Object;
+}
+
+function toVscodeDocumentSymbol(entry: LspDocumentSymbol): vscode.DocumentSymbol {
+  const symbol = new vscode.DocumentSymbol(
+    entry.name,
+    entry.detail ?? "",
+    toVscodeSymbolKind(entry.kind),
+    toVscodeRange(entry.range),
+    toVscodeRange(entry.selectionRange),
+  );
+  if (entry.children !== undefined) {
+    symbol.children = entry.children.map(toVscodeDocumentSymbol);
+  }
+  return symbol;
+}
+
 function formatHoverContents(
   contents: LspHoverResult["contents"],
 ): vscode.MarkdownString | string | Array<vscode.MarkdownString | string> {
@@ -173,6 +240,7 @@ export function clientCapabilities(): Record<string, unknown> {
       definition: {},
       documentHighlight: {},
       references: {},
+      documentSymbol: {},
       rename: {
         prepareSupport: true,
       },
@@ -187,6 +255,9 @@ export function clientCapabilities(): Record<string, unknown> {
  * Uses only Node built-in modules and the VS Code API to keep packaging minimal.
  */
 class RhoLspClient implements vscode.Disposable {
+  /** Commands whose install hint was already surfaced in this session. */
+  private static readonly installHintShown = new Set<string>();
+
   private proc: ChildProcessWithoutNullStreams | undefined;
   private readBuffer: Buffer = Buffer.alloc(0);
   private nextRequestId = 1;
@@ -256,6 +327,7 @@ class RhoLspClient implements vscode.Disposable {
           `'${launch.command}' was not found on PATH. Install @play-rho/lsp ` +
             `(its bin is \`rho-lsp\`) or point "rho.lsp.path" at the executable.`,
         );
+        this.suggestServerInstall(launch.command);
       }
       if (this.proc !== child) return;
       this.rejectAllPending(err);
@@ -345,8 +417,31 @@ class RhoLspClient implements vscode.Disposable {
         prepareRename: (doc, pos) => this.providePrepareRename(doc, pos),
         provideRenameEdits: (doc, pos, newName) => this.provideRenameEdits(doc, pos, newName),
       }),
+      vscode.languages.registerReferenceProvider(selector, {
+        provideReferences: (doc, pos) => this.provideReferences(doc, pos),
+      }),
+      vscode.languages.registerDocumentSymbolProvider(selector, {
+        provideDocumentSymbols: (doc) => this.provideDocumentSymbols(doc),
+      }),
       vscode.languages.registerDocumentFormattingEditProvider(selector, {
         provideDocumentFormattingEdits: (doc) => this.provideDocumentFormattingEdits(doc),
+      }),
+      // Format-on-save: the save participant runs the same server formatter
+      // the Format Document command uses and feeds its edits back to the
+      // save. The formatter refuses (returns nothing) when a comment would
+      // have to move, so a format can never lose one; when the extension
+      // setting is off, saves are untouched.
+      vscode.workspace.onWillSaveTextDocument((event) => {
+        if (event.document.languageId !== "rho") {
+          return;
+        }
+        const enabled = vscode.workspace
+          .getConfiguration("rho")
+          .get<boolean>("format.onSave", true);
+        if (!enabled) {
+          return;
+        }
+        event.waitUntil(this.provideDocumentFormattingEdits(event.document));
       }),
     );
 
@@ -433,6 +528,58 @@ class RhoLspClient implements vscode.Disposable {
         uri: doc.uri.toString(),
       },
     });
+  }
+
+  /**
+   * Every reference to the symbol at the position across the project's
+   * files, each in its own file's coordinates — the shapes Find References
+   * renders. undefined keeps the editor quiet at positions that resolve to
+   * nothing.
+   */
+  private async provideReferences(
+    doc: vscode.TextDocument,
+    position: vscode.Position,
+  ): Promise<vscode.Location[] | undefined> {
+    if (!this.initialized) return undefined;
+    try {
+      const result = (await this.sendRequest("textDocument/references", {
+        textDocument: { uri: doc.uri.toString() },
+        position: { line: position.line, character: position.character },
+        context: { includeDeclaration: true },
+      })) as LspLocation[] | null;
+
+      if (result === null || result === undefined || result.length === 0) {
+        return undefined;
+      }
+      return result.map(
+        (loc) => new vscode.Location(vscode.Uri.parse(loc.uri), toVscodeRange(loc.range)),
+      );
+    } catch {
+      return undefined;
+    }
+  }
+
+  /**
+   * The document's outline: functions, structs (fields nested), enums
+   * (variants nested), traits and inherent impls (methods nested), each with
+   * its full range and its name's selection range.
+   */
+  private async provideDocumentSymbols(
+    doc: vscode.TextDocument,
+  ): Promise<vscode.DocumentSymbol[] | undefined> {
+    if (!this.initialized) return undefined;
+    try {
+      const result = (await this.sendRequest("textDocument/documentSymbol", {
+        textDocument: { uri: doc.uri.toString() },
+      })) as LspDocumentSymbol[] | null;
+
+      if (result === null || result === undefined || result.length === 0) {
+        return undefined;
+      }
+      return result.map(toVscodeDocumentSymbol);
+    } catch {
+      return undefined;
+    }
   }
 
   private async provideHover(
@@ -637,6 +784,32 @@ class RhoLspClient implements vscode.Disposable {
     }
   }
 
+  /**
+   * One actionable message when the server binary is missing: install the
+   * language server or point the settings at it. Shown once per activation
+   * (per configured command), never in a loop on every keystroke.
+   */
+  private suggestServerInstall(command: string): void {
+    if (RhoLspClient.installHintShown.has(command)) {
+      return;
+    }
+    RhoLspClient.installHintShown.add(command);
+    void vscode.window
+      .showErrorMessage(
+        `The rho language server '${command}' was not found. ` +
+          `Diagnostics, completions and formatting need it. Install @play-rho/lsp (npm install -g @play-rho/lsp, its bin is \`rho-lsp\`) or point "rho.lsp.path" at the executable.`,
+        "Open rho.lsp.path setting",
+        "Show output",
+      )
+      .then(async (choice) => {
+        if (choice === "Open rho.lsp.path setting") {
+          await vscode.commands.executeCommand("workbench.action.openSettings", "rho.lsp.path");
+        } else if (choice === "Show output") {
+          this.output.show();
+        }
+      });
+  }
+
   private sendRequest(method: string, params: unknown): Promise<unknown> {
     const child = this.proc;
     if (child === undefined || child.killed) {
@@ -772,7 +945,15 @@ class RhoLspClient implements vscode.Disposable {
 
 let activeClient: RhoLspClient | undefined;
 
-export function activate(context: vscode.ExtensionContext): void {
+/** What the extension answers to `vscode.extensions.getExtension(...).exports`. */
+export interface RhoExtensionApi {
+  /** Re-probe the rho CLI for the status bar. */
+  refreshToolchain: () => Promise<void>;
+  /** The current status bar presentation, for tests and curious callers. */
+  statusBarState: () => { text: string | undefined; tooltip: string | undefined; command: string | undefined };
+}
+
+export function activate(context: vscode.ExtensionContext): RhoExtensionApi {
   const output = vscode.window.createOutputChannel("rho Language Server");
   const client = new RhoLspClient(context.extensionPath, output);
   activeClient = client;
@@ -784,9 +965,25 @@ export function activate(context: vscode.ExtensionContext): void {
     await client.stop();
     await client.start();
   });
+  const buildCommand = vscode.commands.registerCommand("rho.build", () => runRhoTask("build"));
+  const testCommand = vscode.commands.registerCommand("rho.test", () => runRhoTask("test"));
 
-  context.subscriptions.push(output, client, restartCommand);
+  const taskProvider = vscode.tasks.registerTaskProvider("rho", new RhoTaskProvider());
+  const statusBar = startStatusBar(vscode, context, {
+    appendLine: (line) => output.appendLine(line),
+  });
+
+  context.subscriptions.push(output, client, restartCommand, buildCommand, testCommand, taskProvider, {
+    dispose: () => statusBar.dispose(),
+  });
   void client.start();
+
+  return {
+    refreshToolchain: async () => {
+      await statusBar.refresh();
+    },
+    statusBarState: () => statusBar.state(),
+  };
 }
 
 export async function deactivate(): Promise<void> {

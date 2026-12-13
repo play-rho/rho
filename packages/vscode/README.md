@@ -1,74 +1,196 @@
-# @play-rho/vscode
+# rho — language support for Visual Studio Code
 
-Syntax highlighting and language-server support for rho in Visual Studio Code.
+Syntax highlighting, snippets, a language server, and build/test tasks for the
+[rho programming language](https://github.com/play-rho/rho) — a small, statically
+typed language that compiles to plain WebAssembly.
 
-## What it provides
+## Features
 
-- **Syntax highlighting** comes from `syntaxes/rho.tmLanguage.json`. A test keeps its
-  keywords, types and literals in step with the compiler's lexer.
-- **Language features** (diagnostics, hover, go to definition, completion) come from the
-  `@play-rho/lsp` server (`rho-lsp`), which the extension starts and talks to over stdio
-  with hand-rolled JSON-RPC framing — no `vscode-languageclient` dependency.
-- A `rho: Restart Language Server` command and the `rho.lsp.enabled`, `rho.lsp.path` and
-  `rho.lsp.args` settings.
-- The extension is not published to the Marketplace yet.
+**Editing**
 
-## How the server is found
+- Syntax highlighting for `.rho`, kept in step with the compiler's own lexer,
+  types and operators by the test suite.
+- Editor conveniences from the language configuration: comment toggling
+  (`//`, `/* */`), bracket auto-closing and surrounding, indent-on-open-brace,
+  folding, and `///` continuation on Enter.
+- Snippets for the shapes every program starts with — `fn`, `pub fn`, `main`,
+  `struct`, `enum`, `trait`, `impl` (inherent and `impl Trait for Type`),
+  `match`, `for`, a `*.test.rho` entry point, and a recording test suite over
+  `std/test.rho`. Every snippet expands into code that type-checks and is
+  already in the formatter's canonical form — no snippet ever inserts code
+  `rho fmt` would rewrite.
 
-`resolveServerCommand` (`src/serverCommand.ts`) decides what to spawn:
+**Language intelligence** (powered by the `rho-lsp` language server, which the
+extension starts and talks to over stdio)
 
-- **In a workspace checkout**, `packages/vscode` sits next to `packages/lsp`, so the
-  default `rho.lsp.path` (`rho-lsp`) runs the sibling build
-  `packages/lsp/dist/src/server.js` with the extension host's own Node.js
-  (`ELECTRON_RUN_AS_NODE=1`).
-- **Anywhere else** the configured command is looked up on `PATH` unchanged, so a globally
-  installed `rho-lsp` (the bin of `@play-rho/lsp`) — or any custom path with
-  `rho.lsp.args` — is used as given. When a `PATH` lookup fails, the extension's output
-  channel (`rho Language Server`) says so and points at the settings.
+- Live diagnostics as you type, with the exact message the compiler prints.
+- Hover: signatures for functions, fields, variants and built-ins.
+- Go to Definition — within a file, to imported modules, and into the files
+  that declare a qualified item (`vec::Vec3`, `geom::Color::Red`).
+- Find All References across the project's files.
+- Rename (F2) with prepare support, across the whole project.
+- Highlight Occurrences, with reads and writes told apart.
+- Completions for keywords, built-in types, the document's own symbols and
+  imported items; traits are offered where a `dyn Trait` type is expected.
+- Outline (symbol view) for functions, structs with their fields, enums with
+  their variants, traits and impl blocks.
+- Formatting (Shift+Alt+F) through the canonical formatter. The formatter
+  never loses a comment: when a comment would have to move, formatting
+  refuses and the document is left alone.
+- Format on save is on by default for rho documents (see `rho.format.onSave`).
 
-The extension activates on `onLanguage:rho`, and its providers register for the `rho`
-document selector, matching the language contributed in `package.json`.
+**Building and testing**
 
-## Tests
+- A `rho` task type. Where a `rho.toml` manifest exists, **rho build** and
+  **rho test** project tasks appear in the task list (and under the
+  `rho: Build Project` / `rho: Run Tests` commands); in a manifest-less
+  folder, one single-file **rho build** task per top-level `.rho` file.
+- The `$rho` problem matcher maps the compiler's
+  `file:line:col: error[CODE]: message` output onto the Problems panel with
+  exact positions, and `$rho-test` maps `rho test`'s failing-test lines
+  (`✘ file — assertion failed: … at file:line:col`) the same way. Both are
+  attached to the tasks the extension provides automatically; when you write
+  your own tasks, add `"problemMatcher": ["$rho", "$rho-test"]`.
+- A status bar item shows the rho toolchain version. When the CLI is missing
+  it turns into a `rho not found` warning that offers the install command
+  (`npm install -g @play-rho/cli`) and opens the `rho.cli.path` setting.
 
-`pnpm test` in this package runs three headless suites:
+## Requirements
 
-- `test/grammar.test.mjs` — the manifest and the TextMate grammar, checked against the
-  compiler's lexer and type checker.
-- `test/extension.test.mjs` — the client module against the real spawned server, with a
-  small stand-in for the VS Code API (handshake, diagnostics, hover, definition,
-  completion, restart, shutdown).
-- `test/server.test.mjs` — `resolveServerCommand` against real directory layouts, plus a
-  raw LSP JSON-RPC conversation with the spawned `rho-lsp` over real stdio frames
-  (initialize capabilities → publishDiagnostics for a broken program → shutdown → clean
-  exit).
+- **The rho toolchain**, for anything beyond plain syntax highlighting:
 
-### Real-host smoke test
+  ```
+  npm install -g @play-rho/cli     # the rho command: build, run, test, fmt
+  npm install -g @play-rho/lsp     # the rho-lsp language server
+  ```
 
-The extension is additionally validated inside a real VS Code: `test/smoke.test.mjs`
-downloads a stable VS Code (into the OS temp dir, never into the repository), launches it
-with `@vscode/test-electron`, loads the extension from this checkout, opens a `.rho` file
-with a deliberate type error, and asserts that a `rho` diagnostic and completion items
-arrive through the real editor APIs (`test/smoke-runner.cjs` runs inside the extension
-host).
+  Both are optional but strongly recommended; without `rho-lsp` the editor
+  works as a highlighting-only experience and the extension tells you how to
+  fix it (once, in an actionable message — not on every keystroke).
 
-The download makes it opt-in, so plain `pnpm test` skips it:
+- VS Code 1.85 or newer.
+
+## Settings
+
+| Setting | Default | Description |
+| --- | --- | --- |
+| `rho.lsp.enabled` | `true` | Enable the rho language server (`rho-lsp`). |
+| `rho.lsp.path` | `"rho-lsp"` | Path or command name for the language server executable. |
+| `rho.lsp.args` | `[]` | Additional command-line arguments passed to `rho-lsp`. |
+| `rho.cli.path` | `"rho"` | Path or command name for the rho CLI, used by the build/test tasks and the status bar. |
+| `rho.format.onSave` | `true` | Format rho documents with the language server every time they are saved (the formatter refuses to drop comments). |
+| `rho.statusBar.enabled` | `true` | Show the rho toolchain version in the status bar. |
+
+The extension also sets itself as the default formatter for `[rho]` documents,
+so a plain `"editor.formatOnSave": true` formats rho files out of the box.
+
+## Commands
+
+| Command | What it does |
+| --- | --- |
+| `rho: Restart Language Server` | Stops and starts `rho-lsp`; pick it after changing `rho.lsp.*` settings. |
+| `rho: Build Project` | Runs the best matching `rho build` task (project or the active file). |
+| `rho: Run Tests` | Runs the best matching `rho test` task. |
+| `rho: Show Toolchain Menu` | Quick pick over build, test and language-server commands (the status bar item, when the CLI is healthy). |
+
+## Tasks
+
+Tasks have type `rho` with one required property:
+
+```jsonc
+// .vscode/tasks.json
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "rho build (verbose)",
+      "type": "rho",
+      "command": "build",
+      "args": ["--initial-pages", "16"],
+      "problemMatcher": ["$rho", "$rho-test"],
+      "group": { "kind": "build", "isDefault": true }
+    },
+    {
+      "label": "rho test one file",
+      "type": "rho",
+      "command": "test",
+      "file": "json.test.rho",
+      "problemMatcher": ["$rho", "$rho-test"]
+    }
+  ]
+}
+```
+
+`command` is one of `build`, `check`, `test`, `fmt`, `run`; `file` optionally
+narrows the command to a single `.rho` file; `args` are appended verbatim.
+Without a `file`, the command runs project-wide — the CLI finds the enclosing
+`rho.toml` manifest by walking up from the workspace folder, exactly like on
+the command line.
+
+## How the servers are found
+
+Both executables are resolved the same way: the configured name is looked up
+on `PATH` unchanged, so a global npm install works as-is.
+
+- `rho.lsp.path` (default `rho-lsp`) names the **language server**. In a
+  workspace checkout of the rho repository, the sibling
+  `packages/lsp/dist/src/server.js` is used instead, run with the extension
+  host's own Node.js — so repository development always exercises the local
+  build.
+- `rho.cli.path` (default `rho`) names the **CLI** the tasks and the status
+  bar use. Point it at a wrapper script if your `rho` needs an interpreter.
+
+Diagnostics about launch failures go to the `rho Language Server` output
+channel, and a missing binary surfaces once as an actionable message.
+
+## Known issues and limitations
+
+- The language server analyzes the open document plus what it imports from
+  disk. Problems inside an imported module surface on the import line that
+  pulled it in; find the exact position with `rho check --diagnostics json`.
+- Formatting is whole-document (like `rho fmt`). A comment the printer cannot
+  place cancels the format instead of moving or dropping it — split the
+  comment or move it above the construct.
+- Format on save runs through the same formatter; a document that cannot be
+  formatted is saved unchanged, and the Problems panel explains why.
+- `rho run`/`rho test` runs are task executions in the terminal — stdin goes
+  to the task terminal, like any other CLI task.
+
+## Development and tests
+
+From a checkout of the repository:
 
 ```
-pnpm --filter rho smoke     # or: RHO_VSCODE_SMOKE=1 node --test test/smoke.test.mjs
+pnpm install
+pnpm build
+pnpm --filter rho test     # headless suites
+pnpm --filter rho smoke    # the real-host smoke (see below)
 ```
 
-The smoke test skips itself with a reason when `@vscode/test-electron` is missing or the
-network is unavailable. `RHO_VSCODE_SKIP_DOWNLOAD=1` reuses the VS Code copy downloaded by
-an earlier run instead of going online (it skips when there is none).
+- `test/grammar.test.mjs` — manifest and TextMate grammar, checked against
+  the compiler's lexer and type checker.
+- `test/snippets.test.mjs` — every snippet expanded through the real
+  compiler: it must type-check and already be formatter-canonical.
+- `test/tasks.test.mjs` — task definitions and discovery over real layouts,
+  and the `$rho` matchers pinned against the real CLI's failing and passing
+  `build`/`test` output.
+- `test/toolchain.test.mjs` — the version probe against real processes
+  (healthy, missing, failing, hanging) and the status bar rendering.
+- `test/extension.test.mjs` — the client module against the real spawned
+  server with a stand-in VS Code API (handshake, diagnostics, hover,
+  definition, references, symbols, rename, format-on-save, restart).
+- `test/server.test.mjs` — `resolveServerCommand` against real layouts, plus
+  a raw LSP JSON-RPC conversation with the spawned `rho-lsp`.
+- `test/smoke.test.mjs` — a real VS Code (your installed one when present,
+  otherwise a downloaded stable build) running the full editing experience:
+  diagnostics, completions, hover, outline, references, definition,
+  format-on-save on disk, a `rho build` task mapping stderr onto Problems,
+  and the status bar version.
 
-## Try it from the repository
+The smoke test is opt-in (`pnpm --filter rho smoke`); it prefers
+`RHO_VSCODE_PATH` or the standard macOS VS Code location and only downloads
+when no local editor is found.
 
-1. `pnpm install && pnpm build`
-2. Open the repository in VS Code and press `F5` ("Run the rho extension"). A second
-   window opens with the extension loaded.
-3. Open a `.rho` file there, for example `examples/01-fibonacci.rho`.
+## License
 
-Inside the repository the extension runs the language server from its build output,
-`packages/lsp/dist/src/server.js`. Anywhere else it starts the command named by the
-`rho.lsp.path` setting (`rho-lsp` by default); `rho.lsp.enabled` turns the server off.
+MIT — see [LICENSE](LICENSE).

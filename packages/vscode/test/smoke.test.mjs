@@ -1,18 +1,24 @@
 /**
- * Real-host smoke test: launches a real VS Code (downloaded to the OS temp
- * dir, never into the repository) with the extension loaded from this
- * checkout, opens a broken `.rho` file, and asserts a diagnostic and
- * completion answers arrive. The inner checks live in `smoke-runner.cjs`.
+ * Real-host smoke test: launches a real VS Code — the machine's own when
+ * there is one (RHO_VSCODE_PATH or the standard macOS location), otherwise a
+ * stable download into the OS temp dir, never into the repository — with the
+ * extension loaded from this checkout. The inner checks live in
+ * `smoke-runner.cjs`: diagnostics and every editor-facing provider through
+ * the real commands, format-on-save rewriting the file on disk, the `rho`
+ * build task mapping the real CLI's stderr onto Problems through the
+ * `$rho` matcher, and the status bar naming the toolchain version.
  *
  * The run is opt-in so the regular `pnpm test` loop stays short:
  *
- *     pnpm --filter @play-rho/vscode smoke
+ *     pnpm --filter rho smoke
  *     RHO_VSCODE_SMOKE=1 node --test test/*.test.mjs
  *
  * It skips itself — with a reason — when not requested, when
- * `@vscode/test-electron` is missing, or when the network is unavailable.
- * `RHO_VSCODE_SKIP_DOWNLOAD=1` reuses the previously downloaded VS Code and
- * skips (rather than going online) when there is none.
+ * `@vscode/test-electron` is missing, or (download path) when the network is
+ * unavailable. `RHO_VSCODE_SKIP_DOWNLOAD=1` reuses the previously downloaded
+ * VS Code and skips (rather than going online) when there is none.
+ * `RHO_TASK_TRACE=<file>` points the scratch workspace's CLI wrapper at a
+ * trace file, for debugging task invocation from the terminal.
  */
 
 import { describe, it } from "node:test";
@@ -32,6 +38,16 @@ const EXECUTABLE_RECORD = join(CACHE_DIR, "executable-path.txt");
 
 const smokeRequested = ["1", "true"].includes(process.env.RHO_VSCODE_SMOKE ?? "");
 const skipDownload = process.env.RHO_VSCODE_SKIP_DOWNLOAD === "1";
+
+/**
+ * The machine's own VS Code, when there is one: exercising the extension in
+ * the editor the user actually runs needs no download. An explicit
+ * RHO_VSCODE_PATH wins, then the standard macOS location.
+ */
+function installedVsCode() {
+  const candidate = process.env.RHO_VSCODE_PATH ?? "/Applications/Visual Studio Code.app/Contents/MacOS/Code";
+  return existsSync(candidate) ? candidate : "";
+}
 
 /** A cached VS Code executable from an earlier successful run, if any. */
 function cachedExecutable() {
@@ -73,7 +89,7 @@ describe("real-host smoke (downloads and launches VS Code)", () => {
 
     let executablePath = "";
     if (skipDownload) {
-      executablePath = cachedExecutable();
+      executablePath = cachedExecutable() || installedVsCode();
       if (executablePath === "" || !existsSync(executablePath)) {
         t.skip(
           "skipped: RHO_VSCODE_SKIP_DOWNLOAD=1 but no cached VS Code exists. " +
@@ -81,6 +97,11 @@ describe("real-host smoke (downloads and launches VS Code)", () => {
         );
         return;
       }
+    } else if (installedVsCode() !== "") {
+      // The machine's own editor: no download, no network, and the closest
+      // thing to the environment the user sees.
+      mkdirSync(CACHE_DIR, { recursive: true });
+      executablePath = installedVsCode();
     } else {
       if (!(await networkReachable())) {
         t.skip("skipped: offline — update.code.visualstudio.com is unreachable, cannot download VS Code.");
@@ -104,10 +125,56 @@ describe("real-host smoke (downloads and launches VS Code)", () => {
       }
     }
 
-    // A scratch workspace outside the repository holding the broken program.
+    // A scratch workspace outside the repository holding the broken program,
+    // a messy file for format-on-save, a second broken file no editor ever
+    // opens (the task/problem-matcher target), and a settings file pointing
+    // rho.cli.path at a wrapper that runs the real CLI build from this
+    // checkout — the shape a `npm install -g @play-rho/cli` install takes.
     const workspace = mkdtempSync(join(tmpdir(), "rho-vscode-smoke-run-"));
     const brokenFile = join(workspace, "broken.rho");
+    const messyFile = join(workspace, "messy.rho");
+    const unopenedFile = join(workspace, "unopened.rho");
     writeFileSync(brokenFile, SMOKE_SOURCE, "utf8");
+    writeFileSync(messyFile, "fn main() -> i32 {\n  let total=1;\n    total+0\n}\n", "utf8");
+    writeFileSync(unopenedFile, SMOKE_SOURCE, "utf8");
+    const cliEntry = join(HERE, "..", "cli", "dist", "cli.js");
+    const cliWrapper = join(workspace, "rho-cli-wrapper.sh");
+    const trace = process.env.RHO_TASK_TRACE ?? "";
+    const traceLines = trace
+      ? [
+          `echo "=== invoked: $* PATH=$PATH" >> ${JSON.stringify(trace)}`,
+          `node ${JSON.stringify(cliEntry)} "$@" >> ${JSON.stringify(trace)} 2>&1`,
+          `echo "=== exit: $?" >> ${JSON.stringify(trace)}`,
+        ]
+      : [`exec node ${JSON.stringify(cliEntry)} "$@"`];
+    writeFileSync(cliWrapper, `#!/bin/sh\n${traceLines.join("\n")}\n`, { mode: 0o755 });
+    const settingsDir = join(workspace, ".vscode");
+    mkdirSync(settingsDir, { recursive: true });
+    writeFileSync(
+      join(settingsDir, "settings.json"),
+      JSON.stringify({ "rho.cli.path": cliWrapper }, null, 2),
+      "utf8",
+    );
+    writeFileSync(
+      join(settingsDir, "tasks.json"),
+      JSON.stringify(
+        {
+          version: "2.0.0",
+          tasks: [
+            {
+              label: "rho build unopened (tasks.json)",
+              type: "rho",
+              command: "build",
+              file: "unopened.rho",
+              problemMatcher: ["$rho", "$rho-test"],
+            },
+          ],
+        },
+        null,
+        2,
+      ),
+      "utf8",
+    );
 
     try {
       await testElectron.runTests({
@@ -117,12 +184,17 @@ describe("real-host smoke (downloads and launches VS Code)", () => {
         launchArgs: [
           workspace,
           "--disable-extensions",
+          "--log-tasks",
           // Keep the editor profile out of the repository: the library's own
           // defaults would drop `.vscode-test` into the working directory.
           `--extensions-dir=${join(CACHE_DIR, "extensions")}`,
           `--user-data-dir=${join(CACHE_DIR, "user-data")}`,
         ],
-        extensionTestsEnv: { RHO_SMOKE_FILE: brokenFile },
+        extensionTestsEnv: {
+          RHO_SMOKE_FILE: brokenFile,
+          RHO_SMOKE_MESSY: messyFile,
+          RHO_SMOKE_UNOPENED: unopenedFile,
+        },
       });
     } finally {
       rmSync(workspace, { recursive: true, force: true });
