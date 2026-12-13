@@ -465,3 +465,120 @@ describe("never-fired parser diagnostics", () => {
     assert.equal(hit.code, "E0100");
   });
 });
+
+describe("diagnostics from the inference and dispatch edges (2026 audit)", () => {
+  it("rejects a call whose callee value is not a function", () => {
+    expectDiag("fn main() -> i32 { let x = 5; x() }", {
+      message: "value of type 'i32' is not callable",
+      code: "E0200",
+    });
+  });
+
+  it("rejects a tuple comparison whose sides have different shapes", () => {
+    expectDiag("fn main() -> i32 { let _e = (1, 2) == (1, 2, 3); 0 }", {
+      message: "cannot compare values of type '(i32, i32)' and '(i32, i32, i32)' with '=='",
+      code: "E0200",
+    });
+  });
+
+  it("rejects a variant payload count mismatch in both directions", () => {
+    expectDiag("enum E { V(i32) }\nfn main() -> i32 { let _e = E::V(1, 2); 0 }", {
+      message: "variant 'E::V' expects 1 payload value(s), found 2",
+      code: "E0200",
+    });
+    expectDiag("enum E { V(i32) }\nfn main() -> i32 { let _e = E::V(); 0 }", {
+      message: "variant 'E::V' expects 1 payload value(s), found 0",
+      code: "E0200",
+    });
+  });
+
+  it("rejects calling a method of a dyn trait that the trait never declared", () => {
+    expectDiag(
+      "trait T { fn a(self) -> i32; }\nfn f(d: dyn T) -> i32 { d.b() }\nfn main() -> i32 { 0 }",
+      { message: "trait 'T' has no method 'b'", code: "E0200" },
+    );
+  });
+
+  it("rejects a dyn method call with the wrong argument count", () => {
+    expectDiag(
+      "trait T { fn a(self, x: i32) -> i32; }\nstruct S {}\nimpl T for S { fn a(self, x: i32) -> i32 { x } }\nfn f(d: dyn T) -> i32 { d.a(1, 2) }\nfn main() -> i32 { 0 }",
+      { message: "method 'T::a' expects 1 argument(s), found 2", code: "E0200" },
+    );
+  });
+
+  it("rejects array_pop on a non-array", () => {
+    expectDiag("fn main() -> i32 { array_pop(5) }", {
+      message: "array_pop expects Array[T], found 'i32'",
+      code: "E0200",
+    });
+  });
+
+  it("rejects an inherent method and a trait impl method of the same name", () => {
+    expectDiag(
+      "struct S {}\nimpl S { fn m(self) -> i32 { 1 } }\ntrait T { fn m(self) -> i32; }\nimpl T for S { fn m(self) -> i32 { 2 } }\nfn main() -> i32 { 0 }",
+      { message: "method 'm' is already defined on 'S'", code: "E0200" },
+    );
+    // The same message covers two trait impls colliding on one type.
+    expectDiag(
+      "trait T { fn m(self) -> i32; }\ntrait U { fn m(self) -> i32; }\nstruct S {}\nimpl T for S { fn m(self) -> i32 { 1 } }\nimpl U for S { fn m(self) -> i32 { 2 } }\nfn main() -> i32 { 0 }",
+      { message: "method 'm' is already defined on 'S'", code: "E0200" },
+    );
+  });
+
+  it("rejects a method without a self parameter at its call site", () => {
+    expectDiag(
+      "struct S {}\nimpl S { fn m() -> i32 { 1 } }\nfn main() -> i32 { S{}.m() }",
+      { message: "method 'm' must take 'self' as its first parameter", code: "E0200" },
+    );
+  });
+
+  it("rejects a non-function where a function type is declared, naming both types", () => {
+    expectDiag("fn g(f: (i32) -> i32) -> i32 { f(1) }\nfn main() -> i32 { g(5) }", {
+      message: "argument 1 of 'g': expected '(i32) -> i32', found 'i32'",
+      code: "E0200",
+    });
+  });
+
+  it("rejects a non-trait-object where a dyn type is declared, naming both types", () => {
+    expectDiag(
+      "trait T { fn a(self) -> i32; }\nstruct S {}\nimpl T for S { fn a(self) -> i32 { 1 } }\nfn f(d: dyn T) -> i32 { 0 }\nfn main() -> i32 { f(5) }",
+      { message: "argument 1 of 'f': expected 'dyn T', found 'i32'", code: "E0200" },
+    );
+  });
+
+  it("rejects a generic struct literal whose field contradicts the written type arguments", () => {
+    expectDiag('struct P[T] { v: T }\nfn main() -> i32 { let _p = P[i32] { v: "s" }; 0 }', {
+      message: "field 'v': expected 'i32', found 'string'",
+      code: "E0200",
+    });
+  });
+
+  it("rejects a bare return in a Result function", () => {
+    expectDiag("fn f() -> Result[i32, string] { return; }\nfn main() -> i32 { 0 }", {
+      message: "return in function 'f' must return a value of type 'Result[i32, string]'",
+      code: "E0200",
+    });
+  });
+
+  it("rejects a method value that would move a mutable capture into a shared cell", () => {
+    expectDiag(
+      "struct S { x: i32 }\nimpl S { fn get(self) -> i32 { self.x } }\nfn outer() -> i32 {\n  let mut s = S { x: 1 };\n  let f = fn() -> i32 { s.x };\n  let g = s.get;\n  g()\n}\nfn main() -> i32 { 0 }",
+      {
+        message:
+          "cannot move 's' into a method value: 's' is a mutable capture held in a shared cell",
+        code: "E0200",
+      },
+    );
+  });
+
+  it("recovers a struct literal of a generic struct whose type arguments fail to resolve", () => {
+    // `P[undefined]` fails instantiation; the fields are still checked for
+    // effect and the literal degrades to an error without a crash.
+    const result = check(
+      'struct P[T] { v: T }\nfn main() -> i32 { let _p = P[Nope] { v: 1 }; 0 }',
+    );
+    const hit = result.diagnostics.find((d) => d.message.includes("'Nope'"));
+    assert.ok(hit !== undefined, "expected a diagnostic naming the unresolved type argument");
+    assert.equal(hit.code, "E0200");
+  });
+});

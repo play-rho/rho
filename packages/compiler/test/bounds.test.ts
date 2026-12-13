@@ -1374,3 +1374,236 @@ describe("bounds: unchecked builtins", () => {
     void bytes;
   });
 });
+
+describe("bounds: refusal edges (shapes the pass must never prove)", () => {
+  /** Compile `body` as main and return whether its reads stayed checked. */
+  function readsStayChecked(body: string): boolean {
+    const result = compile(`fn main() -> i32 {\n${body}\n}`);
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    assert.ok(result.rcVerify?.ok, "RC balance must verify");
+    return allCalls(result.ir!).some((n) => n.includes("_unchecked")) === false;
+  }
+
+  const build =
+    "  let mut xs: Array[i32] = array_new();\n" +
+    "  let mut i = 0;\n" +
+    "  while i < 10 { xs.push(i); i += 1; }\n" +
+    "  let mut s = 0;\n" +
+    "  let mut j = 0;\n" +
+    "  while j < 10 {\n" +
+    "    s += xs.get(IDX);\n" +
+    "    j += 1;\n" +
+    "  }\n" +
+    "  s";
+
+  it("an index multiplied by a coefficient past the headroom keeps its check", () => {
+    // j * 1048576 overflows the form coefficient limit (1 << 20): the exact
+    // interval cannot be spelled, so the site refuses instead of guessing.
+    assert.equal(
+      readsStayChecked(build.replace("IDX", "j * 1048576")),
+      true,
+      "the scaled index must keep its bounds check",
+    );
+  });
+
+  it("a product of two non-constant operands keeps its check", () => {
+    // j * k with a non-constant k: a product of two unknowns is not affine,
+    // and the index stops being the bare counter anyway.
+    assert.equal(
+      readsStayChecked(
+        build.replace("IDX", "j * k").replace("let mut s = 0;", "let k = 3;\n  let mut s = 0;"),
+      ),
+      true,
+    );
+  });
+
+  it("a product of the counter and a length call keeps its check", () => {
+    assert.equal(
+      readsStayChecked(
+        build
+          .replace("IDX", "j * k")
+          .replace("let mut s = 0;", "let k = array_len(xs);\n  let mut s = 0;"),
+      ),
+      true,
+    );
+  });
+
+  it("a call through a fn-typed parameter inside the body keeps the checks", () => {
+    // The call survives to emit time as `callIndirect`: the hoist and elision
+    // scans refuse any loop whose body can transfer control to unknown code.
+    const result = compile(`fn apply(f: (i32) -> i32, x: i32) -> i32 { f(x) }
+fn id0(x: i32) -> i32 { x }
+fn main() -> i32 {
+  let mut xs: Array[i32] = array_new();
+  let mut i = 0;
+  while i < 10 { xs.push(i); i += 1; }
+  let mut s = 0;
+  let mut j = 0;
+  while j < 10 {
+    s += apply(id0, xs.get(j));
+    j += 1;
+  }
+  s
+}`);
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    assert.ok(!allCalls(result.ir!).some((n) => n.includes("_unchecked")));
+  });
+
+  it("allocating a struct inside the body keeps the checks", () => {
+    const result = compile(`struct P { x: i32, y: i32 }
+fn main() -> i32 {
+  let mut xs: Array[i32] = array_new();
+  let mut i = 0;
+  while i < 10 { xs.push(i); i += 1; }
+  let mut s = 0;
+  let mut j = 0;
+  while j < 10 {
+    let p = P { x: j, y: 1 };
+    s += xs.get(j) + p.x;
+    j += 1;
+  }
+  s
+}`);
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    assert.ok(!allCalls(result.ir!).some((n) => n.includes("_unchecked")));
+  });
+
+  it("string concatenation inside the body keeps the checks", () => {
+    const result = compile(`fn main() -> i32 {
+  let mut xs: Array[i32] = array_new();
+  let mut i = 0;
+  while i < 10 { xs.push(i); i += 1; }
+  let mut s = "x";
+  let mut j = 0;
+  while j < 10 {
+    s = "z" + s + "w";
+    let n = s.len();
+    s = "y" + s;
+    s += "\${xs.get(j)}\${n}";
+    j += 1;
+  }
+  s.len() + xs.get(0)
+}`);
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    assert.ok(!allCalls(result.ir!).some((n) => n.includes("_unchecked")));
+  });
+
+  it("allocating an enum payload (Option) inside the body keeps the checks", () => {
+    const result = compile(`fn main() -> i32 {
+  let mut xs: Array[i32] = array_new();
+  let mut i = 0;
+  while i < 10 { xs.push(i); i += 1; }
+  let mut s = 0;
+  let mut j = 0;
+  while j < 10 {
+    let o = if j > 2 { Some(j) } else { None };
+    s += match o { Some(v) => v, None => xs.get(j) };
+    j += 1;
+  }
+  s
+}`);
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    assert.ok(!allCalls(result.ir!).some((n) => n.includes("_unchecked")));
+  });
+
+  it("rebinding a root slot kills its own law, not the source's", () => {
+    // `ys = xs` inside the body makes the slot `ys` name a different object
+    // from that point on: ys's length law must die (the second loop's reads
+    // stay checked) while xs's law survives (the first loop's reads elide).
+    const result = compile(`fn main() -> i32 {
+  let mut xs: Array[i32] = array_new();
+  let mut i = 0;
+  while i < 10 { xs.push(i); i += 1; }
+  let mut ys: Array[i32] = array_new();
+  ys.push(1);
+  let mut s = 0;
+  let mut j = 0;
+  while j < 10 {
+    s += xs.get(j);
+    if j == 3 { ys = xs; }
+    j += 1;
+  }
+  let mut t = 0;
+  let mut k = 0;
+  while k < ys.len() {
+    t += ys.get(k);
+    k += 1;
+  }
+  s + t
+}`);
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    const names = allCalls(result.ir!);
+    assert.ok(names.includes("rho_array_get_unchecked_b"), "xs's proof survives the other slot's rebind");
+    assert.ok(names.includes("rho_array_get_b"), "ys's law dies at the rebind: the second loop keeps its checks");
+  });
+
+  it("a field store to a tracked root inside the body keeps the checks", () => {
+    const result = compile(`struct Hold { a: Array[i32], n: i32 }
+fn main() -> i32 {
+  let mut xs: Array[i32] = array_new();
+  let mut i = 0;
+  while i < 10 { xs.push(i); i += 1; }
+  let mut h = Hold { a: xs, n: 0 };
+  let mut s = 0;
+  let mut j = 0;
+  while j < 10 {
+    h.n = j;
+    s += h.a.get(j);
+    j += 1;
+  }
+  s
+}`);
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    assert.ok(!allCalls(result.ir!).some((n) => n.includes("_unchecked")));
+  });
+
+  it("a safe call on an untracked receiver refuses the whole loop", () => {
+    // ys never earns a build law (a push with no build loop), so ys.len()
+    // inside the tracked loop is a safe read of a foreign list: the interval
+    // analysis refuses the loop and every read in it keeps its check.
+    const result = compile(`fn main() -> i32 {
+  let mut xs: Array[i32] = array_new();
+  let mut i = 0;
+  while i < 10 { xs.push(i); i += 1; }
+  let mut ys: Array[i32] = array_new();
+  ys.push(1);
+  ys.push(2);
+  let mut s = 0;
+  let mut j = 0;
+  while j < 10 {
+    s += xs.get(j) + ys.len();
+    j += 1;
+  }
+  s
+}`);
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    const names = allCalls(result.ir!);
+    assert.ok(names.includes("rho_array_get_b"), "the read stays checked");
+    assert.ok(!names.some((n) => n.includes("_unchecked")));
+  });
+
+  it("the refusal shapes still compute the right values at run time", async () => {
+    // A refused loop must not just stay checked but stay correct: the
+    // fn-value call keeps the checks AND runs the reads for real.
+    const result = compile(`fn main() -> i32 {
+  let mut xs: Array[i32] = array_new();
+  let mut i = 0;
+  while i < 10 { xs.push(i); i += 1; }
+  let mut s = 0;
+  let mut j = 0;
+  while j < 10 {
+    let f = fn(x: i32) -> i32 { x + 1 };
+    s += f(xs.get(j));
+    j += 1;
+  }
+  s
+}`);
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    assert.ok(!allCalls(result.ir!).some((n) => n.includes("_unchecked")));
+    const instance = await instantiateRho(result.wasm!.slice(), () => {});
+    const value = (instance.exports["main"] as () => number)();
+    const live = (instance.exports["__rho_live_objects"] as () => number)();
+    assert.equal(value, 55);
+    assert.equal(live, 0);
+  });
+});

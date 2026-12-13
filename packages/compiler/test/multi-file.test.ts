@@ -673,3 +673,59 @@ describe("multi-file: cross-module rewriting of every construct family", () => {
     assert.equal(mainFn(), 3);
   });
 });
+
+describe("module-file rewrite edges (2026 audit)", () => {
+  it("rewrites dyn traits, for-in, casts, try, struct literals, block exprs and interpolation inside a module", async () => {
+    // Every construct here gains the module prefix during flattening when it
+    // names one of this module's own items; each one used to have a hole.
+    const { value, live } = await runProject(
+      `import "aux.rho";
+       fn main() -> i32 {
+         let mut xs: Array[i32] = array_new();
+         xs.push(3);
+         xs.push(4);
+         let t = aux::open(Result::Ok(5));
+         let unwrapped = match t { Result::Ok(v) => v, Result::Err(_) => 0 };
+         aux::sum(xs) + aux::floor(2.9) + unwrapped + aux::lit()
+       }`,
+      {
+        "aux.rho": `pub trait Hello { fn hi(self) -> i32; }
+struct Impl {}
+impl Hello for Impl { fn hi(self) -> i32 { 7 } }
+pub fn greet() -> i32 { let o: dyn Hello = Impl {}; o.hi() }
+pub fn sum(xs: Array[i32]) -> i32 {
+  let mut t = 0;
+  for x in xs { t += x; }
+  t
+}
+pub fn floor(f: f64) -> i32 { f as i32 }
+pub fn open(r: Result[i32, string]) -> Result[i32, string] { let v = r?; Result::Ok(v + 1) }
+pub struct Pt { x: i32, y: i32 }
+pub fn lit() -> i32 {
+  let p = Pt { x: 2, y: 3 };
+  let q = { p.x + p.y };
+  let s = "q=\${q}";
+  greet() + q + s.len()
+}`,
+      },
+    );
+    // 3+4, floor(2.9)=2, unwrap=6, lit = greet 7 + q 5 + "q=5".len() 3
+    assert.equal(value, (3 + 4) + 2 + 6 + (7 + 5 + 3));
+    assert.equal(live, 0);
+  });
+
+  it("rewrites a tuple literal naming a module function, like any value position", async () => {
+    const { value } = await runProject(
+      `import "aux.rho";
+       fn main() -> i32 {
+         let pair = (aux::five, aux::six);
+         pair.0() + pair.1()
+       }`,
+      {
+        "aux.rho": `pub fn five() -> i32 { 5 }
+pub fn six() -> i32 { 6 }`,
+      },
+    );
+    assert.equal(value, 11);
+  });
+});

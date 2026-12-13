@@ -386,3 +386,47 @@ describe("ABI version refusal (host.ts)", () => {
     );
   });
 });
+
+describe("generic-shape inference from fn and tuple parameter types (2026 audit)", () => {
+  it("binds T from a fn-typed parameter's parameter and result", async () => {
+    // `f: (T) -> T` with a concrete fn argument: the unification descends
+    // into the fn type's own params instead of refusing the shape. (The
+    // value argument is annotated: a bare `21` would bind T = i32 first and
+    // a genuine conflict would be right to refuse.)
+    const { value, liveObjects } = await runMain(`
+      fn call[T](f: (T) -> T, v: T) -> T { f(v) }
+      fn double(x: i64) -> i64 { x * 2 }
+      fn main() -> i64 {
+        let v: i64 = 21;
+        call(double, v)
+      }
+    `);
+    assert.equal(value, 42n);
+    assert.equal(liveObjects, 0);
+  });
+
+  it("binds T from a tuple-typed parameter's element", async () => {
+    const { value, liveObjects } = await runMain(`
+      fn second[T](p: (i32, T)) -> T { p.1 }
+      fn main() -> i32 {
+        let s = second((1, "xy"));
+        s.len()
+      }
+    `);
+    assert.equal(value, 2);
+    assert.equal(liveObjects, 0);
+  });
+
+  it("a bare None with no Option context defaults to Option[i32] and matches", async () => {
+    const { value, liveObjects } = await runMain(`
+      fn pick(o: Option[i32]) -> i32 {
+        match o { None => 7, Some(v) => v }
+      }
+      fn main() -> i32 {
+        pick(None) + pick(Some(5))
+      }
+    `);
+    assert.equal(value, 12);
+    assert.equal(liveObjects, 0);
+  });
+});

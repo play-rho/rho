@@ -14,7 +14,9 @@
  * garbage types, huge and out-of-range bigints, NaN and ±Infinity (and
  * their string spellings) aimed at the integer kinds, surrogate-laden
  * strings, view-like objects that only look like byte buffers, absurd
- * shadowed lengths, and truncated argument lists.
+ * shadowed lengths, truncated argument lists, char positions probed with
+ * surrogate code points and out-of-range scalars (2026 audit), and views
+ * over detached ArrayBuffers.
  *
  * Laws, per call:
  *   - Malformed input ALWAYS raises exactly a TypeError whose message names
@@ -92,6 +94,14 @@ const MODULE_SOURCE = [
   "  a",
   "}",
   "",
+  "pub fn echoChar(c: char) -> char {",
+  "  c",
+  "}",
+  "",
+  "pub fn mixChar(c: char, n: i32) -> i32 {",
+  "  c as i32 + n",
+  "}",
+  "",
   "pub fn mix(s: string, n: i32, b: Bytes, t: bool, d: f64, l: i64) -> i32 {",
   "  s.len() + n + b.len() + (if t { 1 } else { 0 }) + (d as i32) + (l as i32)",
   "}",
@@ -109,6 +119,8 @@ const EXPORTS = [
   { name: "echoStr", kinds: ["string"] },
   { name: "lenBytes", kinds: ["Bytes"] },
   { name: "copyBytes", kinds: ["Array[byte]"] },
+  { name: "echoChar", kinds: ["char"] },
+  { name: "mixChar", kinds: ["char", "i32"] },
   { name: "mix", kinds: ["string", "i32", "Bytes", "bool", "f64", "i64"] },
 ];
 
@@ -123,6 +135,7 @@ const PHRASE = {
   f32: "a number (NaN and ±Infinity pass through exactly)",
   f64: "a number (NaN and ±Infinity pass through exactly)",
   byte: "a byte (integer in [0, 255])",
+  char: "a char (a Unicode scalar value: an integer in [0, 1114111] outside the surrogate range)",
   bool: "a boolean",
   string: "a string",
   Bytes: "a Uint8Array",
@@ -142,6 +155,13 @@ function malformedOf(kind, value) {
         value >= 0 && value <= 255
         ? undefined
         : "type";
+    case "char":
+      // The glue's char law: a Unicode scalar value — in [0, 0x10ffff] and
+      // outside the surrogate range [0xd800, 0xdfff].
+      return typeof value === "number" && Number.isSafeInteger(value) &&
+        value >= 0 && value <= 0x10ffff && !(value >= 0xd800 && value <= 0xdfff)
+        ? undefined
+        : "type";
     case "i64":
       return typeof value === "bigint" &&
         value >= -9223372036854775808n && value <= 9223372036854775807n
@@ -156,7 +176,21 @@ function malformedOf(kind, value) {
       return typeof value === "string" ? undefined : "type";
     default: // Bytes, Array[byte]
       if (!(value instanceof Uint8Array)) return "type";
-      return value.length > MAX_BYTES ? "length" : undefined;
+      if (value.length > MAX_BYTES) return "length";
+      // A view over a detached ArrayBuffer: byteLength 0 and the buffer's
+      // slice throws — the glue refuses it by name before allocating.
+      if (value.byteLength === 0 && detachedOf(value)) return "detached";
+      return undefined;
+  }
+}
+
+/** The glue's own detachment probe: slicing a detached buffer throws. */
+function detachedOf(a) {
+  try {
+    a.buffer.slice(0, 0);
+    return false;
+  } catch {
+    return true;
   }
 }
 
@@ -175,6 +209,8 @@ const GARBAGE = {
   f64: [...JUNK, "1.5", "NaN", "Infinity", "-Infinity", 1n, 2n ** 64n],
   byte: [...JUNK, "128", "255", -1, 256, 1.5, 255.5, NaN, Infinity, -Infinity,
     0n, 2n ** 8n, 2 ** 31],
+  char: [...JUNK, "65", -1, 0xd800, 0xdfff, 0x10ffff + 1, -0x10ffff - 1, 1.5, 65.5,
+    NaN, Infinity, -Infinity, 0n, 65n, 2n ** 21n, 2 ** 31, 2 ** 53 + 1],
   bool: [undefined, null, 0, 1, -1, "true", "false", "", NaN, Infinity, {}, [], 1n, Symbol("fuzz")],
   string: [...JUNK, 42, -0, NaN, Infinity, 1n, 2n ** 64n],
   Bytes: [...JUNK, "bytes", 42, NaN, Infinity, 1n, new DataView(new ArrayBuffer(8)),
@@ -194,6 +230,7 @@ const VALID = {
   f32: [0, -0.0, 1.5, -2.25, NaN, Infinity, -Infinity, 5e-324],
   f64: [0, -0.0, 1.5, -2.25, NaN, Infinity, -Infinity, 5e-324],
   byte: [0, 1, 127, 200, 255],
+  char: [0, 1, 65, 0x10ffff, 0xd7ff, 0xe000, 0x1f389],
   bool: [true, false],
   string: ["", "rho", "héllo → 🎉", "\uD800", "\uDC00\uD800", "NaN", "Infinity", "x".repeat(64)],
   Bytes: [new Uint8Array([1, 2, 3]), new Uint8Array(0), new Uint8Array([255, 0, 128])],
@@ -205,6 +242,13 @@ const VALID = {
 // shape, refused up front before the module allocates anything.
 const SHADOWED = new Uint8Array(0);
 Object.defineProperty(SHADOWED, "length", { value: MAX_BYTES + 1 });
+
+/** A Uint8Array over a detached ArrayBuffer (its buffer transferred away). */
+function makeDetached() {
+  const view = new Uint8Array(8);
+  structuredClone(view.buffer, { transfer: [view.buffer] });
+  return view;
+}
 
 // ---------- seeded PRNG (the .probe/fuzz.mjs style) ----------
 function mulberry32(seed) {
@@ -270,6 +314,10 @@ describe("boundary fuzz: the glue's argument validation under seeded garbage", (
     assert.equal(m.wrapByte(255), 0, `${where}: wrapByte wraps 255 to 0`);
     assert.equal(m.notBool(true), false, `${where}: notBool`);
     assert.equal(m.echoStr("rho"), "rho", `${where}: echoStr round-trips`);
+    assert.equal(m.echoChar(65), 65, `${where}: echoChar round-trips the code point`);
+    assert.equal(m.echoChar(0x10ffff), 0x10ffff, `${where}: echoChar passes the top scalar`);
+    assert.equal(m.echoChar(0x1f389), 0x1f389, `${where}: echoChar passes an astral scalar`);
+    assert.equal(m.mixChar(0x41, 1), 66, `${where}: mixChar over char and i32`);
     assert.equal(m.echoStr(""), "", `${where}: echoStr of the empty string`);
     assert.equal(m.lenBytes(new Uint8Array([1, 2, 3])), 3, `${where}: lenBytes`);
     const out = m.copyBytes(new Uint8Array([9, 8]));
@@ -312,11 +360,13 @@ describe("boundary fuzz: the glue's argument validation under seeded garbage", (
       // glue spells, mirrored here so a wording drift fails loudly.
       const kind = exp.kinds[first];
       const phrase =
-        why === "length"
-          ? kind === "Array[byte]"
-            ? `${PHRASE[kind]} of at most 536870911 elements`
-            : `${PHRASE[kind]} of at most ${MAX_BYTES} bytes`
-          : PHRASE[kind];
+        why === "detached"
+          ? "a live Uint8Array (one over a detached ArrayBuffer is refused)"
+          : why === "length"
+            ? kind === "Array[byte]"
+              ? `${PHRASE[kind]} of at most 536870911 elements`
+              : `${PHRASE[kind]} of at most ${MAX_BYTES} bytes`
+            : PHRASE[kind];
       const want = `${exp.name}: parameter 'arg${first}' must be ${phrase}`;
       assert.ok(threw, `${exp.name}(${summary(args)}): malformed input must raise TypeError`);
       assert.ok(
@@ -397,6 +447,15 @@ describe("boundary fuzz: the glue's argument validation under seeded garbage", (
       const pos = exp.kinds.findIndex((k) => k === "Bytes" || k === "Array[byte]");
       const args = exp.kinds.map((k, i) => (i === pos ? SHADOWED : r.pick(VALID[k])));
       callLaw(exp, args, pos, "length");
+    }
+
+    // (5b) A Uint8Array over a detached ArrayBuffer: byteLength 0 but not
+    // the empty buffer the boundary must accept — refused by name.
+    if (r.chance(0.5)) {
+      const exp = r.pick(EXPORTS.filter((e) => e.kinds.includes("Bytes") || e.kinds.includes("Array[byte]")));
+      const pos = exp.kinds.findIndex((k) => k === "Bytes" || k === "Array[byte]");
+      const args = exp.kinds.map((k, i) => (i === pos ? makeDetached() : r.pick(VALID[k])));
+      callLaw(exp, args, pos, "detached");
     }
   }
 

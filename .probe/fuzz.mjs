@@ -10,7 +10,10 @@
 //           values (string/array by reference, struct by move, `let mut` as
 //           a shared cell), string `+`/`+=` build-up loops, numeric `as`
 //           casts (truncate/saturate/clamp/wrap laws), and `?` on Result
-//           chains
+//           chains, char literals/escapes/astral code points, `pub fn`
+//           exports over boundary types, tuple destructuring and tuple
+//           match arms, and interpolation edge shapes (a close brace, a
+//           char, a block expr, literal braces)
 //   expr    pure i32 expression programs with an exact JS oracle (finds
 //           miscompiles, not just crashes)
 //   mut     token-level mutations of examples/ + demo/ sources
@@ -31,6 +34,9 @@
 //   - formatter semantics: when a program actually ran, the formatted text
 //     is compiled and run too and must print the same stdout and return the
 //     same main() value (skips counted honestly in the summary)
+//   - formatter AST equality: for every parseable program, the formatted
+//     text re-parses to the same AST up to spans — the run-based oracle's
+//     skips never leave a structural change unobserved
 //
 // Usage: node .probe/fuzz.mjs [--seeds N] [--start S] [--mode MODE] [--quiet]
 // Any violation is written to .probe/fuzz-fail/ with the seed and mode, and
@@ -428,6 +434,9 @@ function genCaptureProgram(r) {
 /** String concatenation with + and += inside a loop (the amortized in-place law). */
 function genStringProgram(r) {
   let main = `fn main() -> i32 {\n  let mut x0 = 0;\n`;
+  // A char local declared up front: the interpolation shapes may embed it.
+  main += `  let ch = '${r.pick(["q", "A", "z", "\\n", "\\'", "\\t"])}';\n`;
+  main += `  x0 += ch as i32 % 7;\n`;
   main += `  let mut s = ${JSON.stringify(r.pick(["a", "", "seed"]))};\n`;
   const iters = r.int(3, 12);
   const piece = r.pick(["x", "y", "bc", "${i}"]);
@@ -439,11 +448,105 @@ function genStringProgram(r) {
   } else {
     main += `  x0 += s.len();\n`;
   }
+  // Interpolation edge shapes (2026 audit): an interpolation whose payload
+  // string ends in a close brace, a char payload, a block-expression
+  // payload, and a literal brace pair that must stay text.
+  if (r.chance(0.45)) {
+    const shape = r.int(0, 3);
+    if (shape === 0) {
+      main += `  let q = "` + "}" + `";\n`;
+      main += `  let t = "a\${q}b";\n  x0 += t.len();\n`;
+    } else if (shape === 1) {
+      main += `  let u = "c=\${ch}!";\n  x0 += u.len();\n`;
+    } else if (shape === 2) {
+      main += `  let u = "${'{'} ${r.int(1, 9)} ${'}'}";\n  x0 += u.len();\n`;
+    } else {
+      main += `  let braces = "text { not interp } more";\n  x0 += braces.len();\n`;
+    }
+  }
   if (r.chance(0.4)) {
     main += `  for c in s {\n    x0 += 1;\n  }\n`;
   }
   if (r.chance(0.3)) {
     main += `  let g = match s.char_at(0) {\n    Some(c) => c as i32 / 32,\n    None => 0,\n  };\n  x0 += g % 5;\n`;
+  }
+  main += `  return x0;\n}\n`;
+  return sprinkleComment(r, main);
+}
+
+/** Char literals and escapes: comparisons, arithmetic, escapes, astral planes. */
+function genCharProgram(r) {
+  let main = `fn main() -> i32 {\n  let mut x0 = 0;\n`;
+  const esc = r.pick(["q", "A", "z", "0", " ", "\\n", "\\'", "\\t", "\\\\", "\u{1D54F}", "\u{7f}"]);
+  main += `  let c = '${esc}';\n`;
+  // A second char local, for the interpolation shape below.
+  main += `  let ch = '${r.pick(["m", "K", "w"])}';\n`;
+  main += `  x0 += c as i32 % 64;\n`;
+  if (r.chance(0.6)) main += `  if c == '${esc}' {\n    x0 += 1;\n  }\n`;
+  if (r.chance(0.6)) main += `  if c ${r.pick(["<", "!="])} '${r.pick(["q", "A", "z", "\\n"])}' {\n    x0 += 2;\n  }\n`;
+  if (r.chance(0.5)) main += `  for c in "${r.pick(["ab", "x", "a\u{1D54F}b"])}" {\n    x0 += c as i32 / 32;\n  }\n`;
+  if (r.chance(0.4)) main += `  let t = "ch=\${ch}";\n  x0 += t.len();\n`;
+  main += `  return x0 % 4096;\n}\n`;
+  return sprinkleComment(r, main);
+}
+
+/** `pub fn` exports with boundary types, called from main like any item. */
+function genPubExportProgram(r) {
+  let s = "";
+  let main = `fn main() -> i32 {\n  let mut x0 = 0;\n`;
+  const shapes = r.shuffle(["i32", "string", "char", "bytes", "multi"]).slice(0, r.int(2, 5));
+  let tag = 0;
+  for (const shape of shapes) {
+    const t = tag++;
+    if (shape === "i32") {
+      const k = r.int(2, 9);
+      s += `pub fn double${t}(x: i32) -> i32 { x * ${k} }\n`;
+      main += `  x0 += double${t}(${r.int(1, 20)});\n`;
+    } else if (shape === "string") {
+      const suffix = r.pick(["!", "?", "..."]);
+      s += `pub fn decorate${t}(name: string) -> string { name + "${suffix}" }\n`;
+      main += `  x0 += decorate${t}("${r.pick(["a", "rho"])}").len();\n`;
+    } else if (shape === "char") {
+      s += `pub fn echo${t}(c: char) -> char { c }\n`;
+      main += `  x0 += echo${t}('${r.pick(["q", "A"])}') as i32 % 16;\n`;
+    } else if (shape === "bytes") {
+      s += `pub fn sum${t}(buf: Bytes) -> i32 {\n  let mut t = 0;\n  for b in buf {\n    t += b as i32;\n  }\n  t\n}\n`;
+      main += `  let b${t}: Bytes = bytes_new();\n  b${t}.push(${r.int(1, 60)});\n  b${t}.push(${r.int(1, 60)});\n  x0 += sum${t}(b${t});\n`;
+    } else {
+      s += `pub fn widen${t}(x: i32) -> i64 { x as i64 * 2 }\n`;
+      main += `  if widen${t}(${r.int(1, 20)}) > ${r.int(0, 9)} {\n    x0 += 1;\n  }\n`;
+    }
+  }
+  main += `  return x0;\n}\n`;
+  return sprinkleComment(r, s + main);
+}
+
+/** Tuples: nested destructuring, wildcards, and match arms over tuple scrutinees. */
+function genTupleProgram(r) {
+  let main = `fn main() -> i32 {\n  let mut x0 = 0;\n`;
+  const withStr = r.chance(0.5);
+  const inner = withStr ? `(${r.int(1, 9)}, "${r.pick(["a", "bcd"])}")` : `(${r.int(1, 9)}, ${r.int(1, 9)})`;
+  main += `  let t = (${r.int(0, 5)}, ${inner});\n`;
+  if (r.chance(0.6)) {
+    // Nested destructuring with every slot bound.
+    main += withStr
+      ? `  let (a, (b, c)) = t;\n  x0 += a + b + c.len();\n`
+      : `  let (a, (b, c)) = t;\n  x0 += a + b + c;\n`;
+  } else {
+    // A wildcard absorbs the nested slot.
+    main += `  let (a, _) = t;\n  x0 += a;\n`;
+  }
+  if (r.chance(0.5)) {
+    // match over a tuple scrutinee: a literal-headed arm, then bindings.
+    // `b` binds the inner tuple; its slots are read positionally.
+    const lit = r.int(0, 5);
+    main += withStr
+      ? `  let m = match t {\n    (${lit}, b) => b.1.len() + ${r.int(1, 4)},\n    (a, b) => a + b.1.len(),\n  };\n  x0 += m;\n`
+      : `  let m = match t {\n    (${lit}, b) => b.0 + ${r.int(1, 4)},\n    (a, b) => a + b.0,\n  };\n  x0 += m;\n`;
+  }
+  if (r.chance(0.4)) {
+    // Positional field reads on a fresh pair.
+    main += `  let pair = (${r.int(1, 9)}, ${r.int(1, 9)});\n  x0 += pair.0 * pair.1;\n`;
   }
   main += `  return x0;\n}\n`;
   return sprinkleComment(r, main);
@@ -502,15 +605,18 @@ function genQuestionProgram(r) {
 // surface. Weights are of the gen-mode slice only.
 function genProgram(r) {
   const roll = r.f();
-  if (roll < 0.3) return genClassicProgram(r);
-  if (roll < 0.4) return genMatchProgram(r);
-  if (roll < 0.5) return genGenericProgram(r);
-  if (roll < 0.6) return genWeakProgram(r);
-  if (roll < 0.7) return genBytesProgram(r);
-  if (roll < 0.8) return genCaptureProgram(r);
-  if (roll < 0.88) return genStringProgram(r);
-  if (roll < 0.94) return genCastProgram(r);
-  return genQuestionProgram(r);
+  if (roll < 0.25) return genClassicProgram(r);
+  if (roll < 0.33) return genMatchProgram(r);
+  if (roll < 0.41) return genGenericProgram(r);
+  if (roll < 0.49) return genWeakProgram(r);
+  if (roll < 0.57) return genBytesProgram(r);
+  if (roll < 0.65) return genCaptureProgram(r);
+  if (roll < 0.73) return genStringProgram(r);
+  if (roll < 0.79) return genCastProgram(r);
+  if (roll < 0.85) return genQuestionProgram(r);
+  if (roll < 0.90) return genCharProgram(r);
+  if (roll < 0.95) return genPubExportProgram(r);
+  return genTupleProgram(r);
 }
 
 // ---------- extern mode ----------
@@ -966,6 +1072,27 @@ function checkFormatter(src, label, seed, mode) {
   const count = (s) => (s.match(/\/\/[^\n]*|\/\*[\s\S]*?\*\//g) || []).length;
   if (count(src) !== count(res.text)) {
     fail(label, seed, mode, src, `comment count changed: ${count(src)} -> ${count(res.text)}`);
+  }
+  // Semantics, structurally: the formatted text must re-parse to the same
+  // AST, up to spans. This covers every parseable program — including the
+  // ones the run-based oracle below has to skip (no runnable main,
+  // worker-isolated mut runs). A canonical form keeps the comparison stable:
+  // spans drop, BigInt values type-tag so an i64 0 never equals an i32 0.
+  const canon = (node) => JSON.stringify(node, (k, v) => {
+    if (typeof v === "bigint") return "BIGINT:" + v.toString();
+    if (k === "span" || k.endsWith("Span")) return undefined;
+    return v;
+  });
+  const before = canon(parsed.module);
+  const after = canon(reparsed.module);
+  if (before !== after) {
+    // Find one concrete divergence to report instead of a wall of JSON.
+    let at = 0;
+    while (at < before.length && before[at] === after[at]) at++;
+    fail(
+      label, seed, mode, src,
+      `formatter changed the AST at byte ${at}: original ${before.slice(at, at + 80)} vs formatted ${after.slice(at, at + 80)}`,
+    );
   }
   fmtChecked++;
   return res;
