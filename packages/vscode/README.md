@@ -30,7 +30,9 @@ extension starts and talks to over stdio)
 - Quick fixes for the diagnostics that have a mechanical repair: the
   `f[T](x)` turbofish removal, a rename to a single close candidate, and an
   `import "file.rho";` insertion when exactly one sibling file exports the
-  name.
+  name — or, when the directory offers no exporter, one file under the
+  project dependency roots, spelled the way the build routes it
+  (`import "geom/vec.rho";`).
 - Hover: signatures for functions, fields, variants and built-ins.
 - Go to Definition — within a file, to imported modules, and into the files
   that declare a qualified item (`vec::Vec3`, `geom::Color::Red`).

@@ -29,7 +29,10 @@ leaves the text untouched.
 On top of that: semantic tokens (a small, honest legend driven by the real
 token stream and the analysis tables), quick fixes whose every edit is exact —
 the `f[T](x)` turbofish removal, a rename to a single close candidate, and an
-`import "file.rho";` insertion when exactly one sibling file exports the name —
+`import "file.rho";` insertion when exactly one sibling file exports the name
+(or, when the directory offers no exporter, one file under the document's
+project dependency roots, spelled the way the build routes it:
+`import "geom/vec.rho";`) —
 selection ranges along the AST spine, range formatting of the enclosing
 declaration (spliced only when proven byte-identical to a whole-document
 format), workspace symbols over the open projects, and

@@ -25,8 +25,8 @@ import {
   type ProjectModuleInfo,
   type Span,
 } from "@play-rho/compiler";
-import { readFileSync, readdirSync } from "node:fs";
-import { basename, dirname, join, resolve as resolvePath } from "node:path";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { basename, dirname, join, relative, resolve as resolvePath } from "node:path";
 import { dependencyScopesFor } from "./manifest.js";
 import {
   applyContentChanges,
@@ -1482,11 +1482,16 @@ export class LspServer {
   }
 
   /**
-   * The import insertion for an unknown name that exactly one sibling .rho
-   * file pub-exports: `import "file.rho";` after the existing imports (or at
-   * the top). Two sibling files exporting the same name — or a file the
-   * document already imports — refuse: an ambiguous or redundant import is
-   * not a mechanical fix.
+   * The import insertion for an unknown name that exactly one candidate file
+   * pub-exports. The candidates answer in the same order the build resolves
+   * imports: the open file's own directory first (its unchanged law — exactly
+   * one sibling exporter decides, two refuse as a guess), then, when the
+   * directory offers nothing, the dependency roots of the document's project
+   * in manifest order, spelled the way the build routes them (`geom/vec.rho`
+   * for a file under the `geom` dependency's root). Two dependency roots
+   * exporting the same name refuse — an ambiguous or redundant import is not
+   * a mechanical fix — and outside any rho.toml project the directory scan is
+   * the whole search, exactly as before.
    */
   private missingImportFix(
     doc: DocumentState,
@@ -1500,34 +1505,37 @@ export class LspServer {
     const token = findTokenAtOffset(doc.tokens, doc.text, start);
     if (token === undefined || token.kind !== "Ident" || token.text !== name) return null;
 
-    let dir: string;
+    const dir = dirname(filePath);
     try {
-      dir = dirname(filePath);
-      const self = basename(filePath);
       const alreadyImported = new Set(
         doc.module.items
           .filter((item): item is ImportDecl => item.kind === "ImportDecl")
           .map((item) => item.path),
       );
-      const exporters: string[] = [];
-      for (const entry of readdirSync(dir)) {
-        if (!entry.endsWith(".rho") || entry === self || alreadyImported.has(entry)) continue;
-        let source: string;
-        try {
-          source = readFileSync(join(dir, entry), "utf8");
-        } catch {
-          continue;
-        }
-        if (fileExportsName(source, name)) exporters.push(entry);
-        if (exporters.length > 1) break;
+
+      // The document's own directory answers first: exactly one sibling
+      // exporter wins outright (dependency roots are not even consulted), two
+      // refuse, none hands the question to the dependencies below.
+      const siblings = siblingExporters(dir, basename(filePath), alreadyImported, name);
+      if (siblings.length === 1) {
+        const file = siblings[0]!;
+        return {
+          title: `Import "${file}"`,
+          kind: "quickfix",
+          diagnostic,
+          edit: importInsertionEdit(doc, file),
+        };
       }
-      if (exporters.length !== 1) return null;
-      const file = exporters[0]!;
+      if (siblings.length > 1) return null;
+
+      const routed = dependencyExporters(filePath, dir, alreadyImported, name);
+      if (routed.length !== 1) return null;
+      const path = routed[0]!;
       return {
-        title: `Import "${file}"`,
+        title: `Import "${path}"`,
         kind: "quickfix",
         diagnostic,
-        edit: importInsertionEdit(doc, file),
+        edit: importInsertionEdit(doc, path),
       };
     } catch {
       return null;
@@ -1643,6 +1651,110 @@ function rangeIntersects(a: LspRange, b: LspRange): boolean {
   return (
     comparePositions(a.start, b.end) <= 0 && comparePositions(b.start, a.end) <= 0
   );
+}
+
+/**
+ * The document's own directory tier of the missing-import search: the .rho
+ * files directly in `dir` that pub-export `name`. Self is skipped, a file the
+ * document already imports is skipped (a redundant import is not a fix), and
+ * an unparseable sibling exports nothing. readdir order decides nothing — the
+ * caller's exactly-one law does.
+ */
+function siblingExporters(
+  dir: string,
+  self: string,
+  alreadyImported: Set<string>,
+  name: string,
+): string[] {
+  const exporters: string[] = [];
+  for (const entry of readdirSync(dir)) {
+    if (!entry.endsWith(".rho") || entry === self || alreadyImported.has(entry)) continue;
+    let source: string;
+    try {
+      source = readFileSync(join(dir, entry), "utf8");
+    } catch {
+      continue;
+    }
+    if (fileExportsName(source, name)) exporters.push(entry);
+    if (exporters.length > 1) break;
+  }
+  return exporters;
+}
+
+/**
+ * The dependency tier of the missing-import search: the dependency-routed
+ * import paths (`geom/vec.rho`) whose file pub-exports `name`, across the
+ * dependency roots of the project `filePath` belongs to, in manifest order.
+ * The scopes come from the same walk the diagnostics use
+ * (`dependencyScopesFor` — the server's twin of the CLI's dependency walk, so
+ * no manifest is parsed twice or differently); a file the document already
+ * imports by its routed path is skipped, a routed path that would also
+ * resolve as a local file is skipped (the build calls that import ambiguous),
+ * and the open document itself never suggests its own import. Candidates are
+ * collected with an early exit past one, because only "exactly one" can
+ * become a fix.
+ */
+function dependencyExporters(
+  filePath: string,
+  docDir: string,
+  alreadyImported: Set<string>,
+  name: string,
+): string[] {
+  const scopes = dependencyScopesFor(filePath);
+  // Outside any project, or a manifest beyond the reader's subset: no
+  // dependency candidates, the directory scan stays the whole search.
+  if (scopes === null || scopes.length === 0) return [];
+  const selfPath = resolvePath(filePath);
+  const found: string[] = [];
+  // The first scope is the document's own project, whose `[dependencies]`
+  // table routes its files' imports — exactly the routes the suggested text
+  // must take to resolve in the build.
+  for (const dep of scopes[0]!.dependencies) {
+    let stop = false;
+    walkRhoFiles(dep.root, (absolute) => {
+      if (stop) return;
+      const routed = `${dep.name}/${relative(dep.root, absolute).split("\\").join("/")}`;
+      if (alreadyImported.has(routed)) return;
+      if (resolvePath(absolute) === selfPath) return;
+      // A file answering under the same relative path in the document's own
+      // directory would make the suggested import ambiguous for the build.
+      if (existsSync(join(docDir, routed))) return;
+      let source: string;
+      try {
+        source = readFileSync(absolute, "utf8");
+      } catch {
+        return;
+      }
+      if (fileExportsName(source, name)) {
+        found.push(routed);
+        if (found.length > 1) stop = true;
+      }
+    });
+    if (stop) break;
+  }
+  return found;
+}
+
+/**
+ * Every .rho file under `dir`, depth-first in readdir order — vendored
+ * dependencies may nest their sources. A missing or unreadable directory
+ * contributes nothing (the build reports it); symlinked entries are left
+ * alone, so a symlink cycle cannot recurse.
+ */
+function walkRhoFiles(dir: string, onFile: (absolute: string) => void): void {
+  let entries;
+  try {
+    entries = readdirSync(dir, { withFileTypes: true });
+  } catch {
+    return;
+  }
+  for (const entry of entries) {
+    if (entry.isFile()) {
+      if (entry.name.endsWith(".rho")) onFile(join(dir, entry.name));
+    } else if (entry.isDirectory()) {
+      walkRhoFiles(join(dir, entry.name), onFile);
+    }
+  }
 }
 
 /** Whether `source` pub-declares `name` (a fn, struct, enum or trait). */

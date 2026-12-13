@@ -4,7 +4,7 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
-import type { PublishDiagnosticsParams } from "../src/handlers.js";
+import type { CodeAction, LspTextEdit, PublishDiagnosticsParams } from "../src/handlers.js";
 import { LspServer } from "../src/handlers.js";
 import {
   encodeMessage,
@@ -18,7 +18,10 @@ import {
  * table joins the import search, so diagnostics, hover and go-to-definition
  * cross the dependency boundary exactly as the build resolves them — a
  * definition inside vendor/ resolves, on the import line and on qualified
- * references alike.
+ * references alike. The missing-import suggestion obeys the same boundary:
+ * when the document's own directory offers no exporter, the dependency roots
+ * of the document's project answer in manifest order, spelled the way the
+ * build routes them ("geom/vec.rho").
  */
 
 interface Harness {
@@ -379,6 +382,263 @@ describe("LSP path dependencies", () => {
       assert.ok(
         published.diagnostics.some((d) => /cannot resolve import 'geom\/vec\.rho'/.test(d.message)),
         "the import is unresolved with its dependency missing",
+      );
+    } finally {
+      project.close();
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Missing-import suggestions through dependency roots
+// ---------------------------------------------------------------------------
+
+describe("missing-import suggestions through dependency roots", () => {
+  const DOT_SOURCE = [
+    "pub struct Vec2 { x: i32, y: i32 }",
+    "",
+    "pub fn dot(ax: i32, ay: i32, bx: i32, by: i32) -> i32 {",
+    "  return ax * bx + ay * by;",
+    "}",
+    "",
+  ].join("\n");
+
+  /** The dependency the missing name is written against, in the tests below. */
+  const MAIN_USES_DOT = ["fn main() -> i32 {", "  dot(3, 4, 5, 6)", "}", ""].join("\n");
+
+  /**
+   * A project mirroring examples/geometry's layout: rho.toml with
+   * `[dependencies] geom = "vendor/geom"`, the dependency file under
+   * vendor/geom, and the open document at src/main.rho. Tests vary main.rho's
+   * text (and anything else) with `put`.
+   */
+  function depSuggestionProject(): { dir: string; close: () => void } {
+    const dir = mkdtempSync(join(tmpdir(), "rho-lsp-import-dep-"));
+    put(
+      dir,
+      "rho.toml",
+      ['[package]', 'name = "app"', 'version = "0.1.0"', "", "[dependencies]", 'geom = "vendor/geom"'].join("\n") +
+        "\n",
+    );
+    put(dir, "vendor/geom/vec.rho", DOT_SOURCE);
+    return { dir, close: () => rmSync(dir, { recursive: true, force: true }) };
+  }
+
+  /** The code actions the client would ask for over `needle`'s line. */
+  function importActionsOver(h: Harness, uri: string, source: string, needle: string): CodeAction[] {
+    const line = source.split("\n").findIndex((text) => text.includes(needle));
+    assert.ok(line >= 0, `fixture must contain '${needle}'`);
+    const published = h.lastDiagnostics(uri);
+    assert.ok(published !== undefined, "the document was analyzed before the code action");
+    const lineDiagnostics = published.diagnostics.filter((d) => d.range.start.line === line);
+    assert.ok(
+      lineDiagnostics.some((d) => d.message.includes(`'${needle}'`)),
+      `the unknown-name diagnostic for '${needle}' fires on its line`,
+    );
+    return h.request("textDocument/codeAction", {
+      textDocument: { uri },
+      range: { start: { line, character: 0 }, end: { line, character: 200 } },
+      context: { diagnostics: lineDiagnostics },
+    }).result as CodeAction[];
+  }
+
+  /** One edit applied over the source. */
+  function applyEdit(source: string, edit: LspTextEdit): string {
+    const at = (p: { line: number; character: number }): number => {
+      let offset = 0;
+      for (let line = 0; line < p.line; line++) offset = source.indexOf("\n", offset) + 1;
+      return offset + p.character;
+    };
+    return source.slice(0, at(edit.range.start)) + edit.newText + source.slice(at(edit.range.end));
+  }
+
+  /** Open `main.rho` with `text` and return the harness plus its URI. */
+  function openMain(h: Harness, dir: string, text: string): string {
+    const uri = pathToFileURL(join(dir, "src", "main.rho")).href;
+    put(dir, "src/main.rho", `${text}\n`);
+    h.notify("textDocument/didOpen", {
+      textDocument: { uri, languageId: "rho", version: 1, text },
+    });
+    return uri;
+  }
+
+  it("offers the dependency-routed import when only the dependency pub-exports the name", () => {
+    const project = depSuggestionProject();
+    try {
+      const h = createHarness();
+      const uri = openMain(h, project.dir, MAIN_USES_DOT);
+
+      const actions = importActionsOver(h, uri, MAIN_USES_DOT, "dot");
+      const fix = actions.find((action) => action.title === 'Import "geom/vec.rho"');
+      assert.ok(fix !== undefined, JSON.stringify(actions.map((a) => a.title)));
+      assert.equal(fix.kind, "quickfix");
+      const edits = fix.edit!.changes[uri]!;
+      assert.equal(edits.length, 1);
+      const fixed = applyEdit(MAIN_USES_DOT, edits[0]!);
+      assert.equal(
+        fixed,
+        'import "geom/vec.rho";\nfn main() -> i32 {\n  dot(3, 4, 5, 6)\n}\n',
+        "the routed path is the suggested text, inserted at the top with no imports present",
+      );
+
+      // The routed text is not decorative: with the use spelled the way rho's
+      // imports resolve, the repaired document analyzes clean through the
+      // same manifest machinery the build resolves the dependency with.
+      const repaired = [
+        'import "geom/vec.rho";',
+        "",
+        "fn main() -> i32 {",
+        "  vec::dot(3, 4, 5, 6)",
+        "}",
+        "",
+      ].join("\n");
+      h.notify("textDocument/didChange", {
+        textDocument: { uri, version: 2 },
+        contentChanges: [{ text: repaired }],
+      });
+      const published = h.lastDiagnostics(uri);
+      assert.ok(published !== undefined);
+      assert.deepEqual(published.diagnostics, [], "the routed import resolves, no diagnostics remain");
+    } finally {
+      project.close();
+    }
+  });
+
+  it("inserts the routed import after the existing imports, nested dependency files included", () => {
+    const project = depSuggestionProject();
+    try {
+      put(project.dir, "vendor/geom/ops/norm.rho", "pub fn normalize(x: i32) -> i32 {\n  return x;\n}\n");
+      const main = [
+        'import "geom/vec.rho";',
+        "",
+        "fn main() -> i32 {",
+        "  normalize(8)",
+        "}",
+        "",
+      ].join("\n");
+      const h = createHarness();
+      const uri = openMain(h, project.dir, main);
+
+      const actions = importActionsOver(h, uri, main, "normalize");
+      const fix = actions.find((action) => action.title === 'Import "geom/ops/norm.rho"');
+      assert.ok(fix !== undefined, JSON.stringify(actions.map((a) => a.title)));
+      const spliced = applyEdit(main, fix.edit!.changes[uri]![0]!);
+      assert.match(
+        spliced,
+        /^import "geom\/vec\.rho";\nimport "geom\/ops\/norm\.rho";\n\nfn main/,
+        "inserted after the last existing import, like the sibling form",
+      );
+    } finally {
+      project.close();
+    }
+  });
+
+  it("two dependency roots exporting the name refuse the suggestion", () => {
+    const project = depSuggestionProject();
+    try {
+      put(project.dir, "vendor/math/ops.rho", "pub fn dot(ax: i32, ay: i32, bx: i32, by: i32) -> i32 {\n  return 1;\n}\n");
+      put(
+        project.dir,
+        "rho.toml",
+        [
+          "[package]",
+          'name = "app"',
+          'version = "0.1.0"',
+          "",
+          "[dependencies]",
+          'geom = "vendor/geom"',
+          'math = "vendor/math"',
+        ].join("\n") + "\n",
+      );
+      const h = createHarness();
+      const uri = openMain(h, project.dir, MAIN_USES_DOT);
+
+      const actions = importActionsOver(h, uri, MAIN_USES_DOT, "dot");
+      assert.deepEqual(
+        actions.filter((action) => action.title.startsWith("Import")),
+        [],
+        "two roots export it: the offer would be a guess",
+      );
+    } finally {
+      project.close();
+    }
+  });
+
+  it("a dependency file that does not pub-export the name offers nothing", () => {
+    const project = depSuggestionProject();
+    try {
+      put(project.dir, "vendor/geom/vec.rho", "fn dot(ax: i32, ay: i32, bx: i32, by: i32) -> i32 {\n  return 0;\n}\n");
+      const h = createHarness();
+      const uri = openMain(h, project.dir, MAIN_USES_DOT);
+
+      const actions = importActionsOver(h, uri, MAIN_USES_DOT, "dot");
+      assert.deepEqual(
+        actions.filter((action) => action.title.startsWith("Import")),
+        [],
+        "a private declaration is nobody's import",
+      );
+    } finally {
+      project.close();
+    }
+  });
+
+  it("without a rho.toml the suggestion stays directory-only", () => {
+    const project = depSuggestionProject();
+    try {
+      rmSync(join(project.dir, "rho.toml"));
+      const h = createHarness();
+      const uri = openMain(h, project.dir, MAIN_USES_DOT);
+
+      const actions = importActionsOver(h, uri, MAIN_USES_DOT, "dot");
+      assert.deepEqual(
+        actions.filter((action) => action.title.startsWith("Import")),
+        [],
+        "outside any project, the dependency file is unreachable and unsuggested",
+      );
+    } finally {
+      project.close();
+    }
+  });
+
+  it("the document's own directory answers before the dependency roots", () => {
+    const project = depSuggestionProject();
+    try {
+      put(project.dir, "src/util.rho", "pub fn dot(ax: i32, ay: i32, bx: i32, by: i32) -> i32 {\n  return 7;\n}\n");
+      const h = createHarness();
+      const uri = openMain(h, project.dir, MAIN_USES_DOT);
+
+      const actions = importActionsOver(h, uri, MAIN_USES_DOT, "dot");
+      const fix = actions.find((action) => action.title === 'Import "util.rho"');
+      assert.ok(fix !== undefined, JSON.stringify(actions.map((a) => a.title)));
+      assert.deepEqual(
+        actions.filter((action) => action.title === 'Import "geom/vec.rho"'),
+        [],
+        "the sibling answer stands; the dependency is not offered beside it",
+      );
+    } finally {
+      project.close();
+    }
+  });
+
+  it("a routed import the document already carries is not offered again", () => {
+    const project = depSuggestionProject();
+    try {
+      const main = [
+        'import "geom/vec.rho";',
+        "",
+        "fn main() -> i32 {",
+        "  dot(3, 4, 5, 6)",
+        "}",
+        "",
+      ].join("\n");
+      const h = createHarness();
+      const uri = openMain(h, project.dir, main);
+
+      const actions = importActionsOver(h, uri, main, "dot");
+      assert.deepEqual(
+        actions.filter((action) => action.title.startsWith("Import")),
+        [],
+        "an already-imported dependency file is never offered again",
       );
     } finally {
       project.close();
