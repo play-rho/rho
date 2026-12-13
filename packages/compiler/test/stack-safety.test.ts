@@ -211,6 +211,48 @@ describe("bounds elision: deep match trees", () => {
     assert.equal(countCalls(main.body, "rho_array_get_b"), 0, "no borrowed checked get left");
   });
 
+  it("the interval analysis elides a 20000-arm match inside a build-law loop", () => {
+    // The counting-loop proof demands a length-call bound; a plain-local
+    // bound bounces the loop to the interval analysis, which then has to
+    // walk the whole deep body itself — recognition (the induction law), the
+    // site scan, and the knowledge scan — all iterative like the outer walk.
+    // The receiver's length comes from the build loop (the build law), the
+    // bound is the same plain local, and the reads are bare-counter, so the
+    // rename fires in the interval path: 200 arms carry one.
+    const arms = 20000;
+    let src = `fn main() -> i32 {
+  let n = 100;
+  let mut a: Array[i32] = array_new();
+  let mut i2 = 0;
+  while i2 < n {
+    a.push(i2);
+    i2 += 1;
+  }
+  let mut t = 0;
+  let x = 0;
+  let mut i = 0;
+  while i < n {
+    t += match x {
+`;
+    for (let k = 0; k < arms; k++) {
+      src += `      ${k} => ${k % 100 === 0 ? "a.get(i)" : "t"},\n`;
+    }
+    src += `      _ => 0,
+    };
+    i += 1;
+  }
+  t
+}
+`;
+    const result = compile(src);
+    assert.equal(result.ok, true, result.diagnostics.map((d) => `${d.severity}: ${d.message}`).join("; "));
+    assert.ok(result.rcVerify?.ok, "RC balance must verify");
+    const main = result.ir!.funcs.find((f) => f.name === "main")!;
+    assert.equal(countCalls(main.body, "rho_array_get_unchecked_b"), 200, "every deep get elided via the interval path");
+    assert.equal(countCalls(main.body, "rho_array_get"), 0, "no checked get left");
+    assert.equal(countCalls(main.body, "rho_array_get_b"), 0, "no borrowed checked get left");
+  });
+
   it("a module whose 20000-arm match is dead code compiles, runs and leaks nothing", async () => {
     // A live 20k-arm function carries ~180k locals (9 per arm) — past every
     // engine's 50k per-function validation cap, so no amount of compiler-side

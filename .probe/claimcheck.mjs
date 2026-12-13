@@ -732,6 +732,34 @@ fn main() -> i32 {
   // writes every element correctly, leak-free.
   ["bounds/elided-loop-sum", 'fn main() -> i32 {\n  let mut a: Array[i32] = array_new();\n  let mut i = 0;\n  while i < 10 {\n    a.push(i);\n    i += 1;\n  }\n  let mut s = 0;\n  for j in 0..a.len() {\n    s += a.get(j);\n    a.set(j, s);\n  }\n  let mut t = 0;\n  for j in 0..a.len() {\n    t += a.get(j);\n  }\n  return t;\n}\n', "", 165],
 
+  // ---- interval analysis (plain-local bounds, build-law lengths) ----
+  // The fir-shaped loop: plain-local bounds (taps, total), the receiver
+  // lengths pinned by build loops, and the hot indexes `cs.get(k2)` and
+  // `xs.get(idx - k2)` over two nested inductions. The interval analysis
+  // renames both sites; the checksum must be exact and the loop leak-free.
+  // Values are dyadic f32s with small magnitudes, so f32 arithmetic is exact
+  // and the checksum is a fixed integer.
+  ["bounds/int-fir-elided", 'fn main() -> i64 {\n  let taps = 8;\n  let total = 40;\n  let mut xs: Array[f32] = array_new();\n  let mut i = 0;\n  while i < total {\n    xs.push(i as f32 * 0.25 - 2.0);\n    i += 1;\n  }\n  let mut cs: Array[f32] = array_new();\n  let mut k = 0;\n  while k < taps {\n    cs.push(k as f32 * 0.5 + 1.0);\n    k += 1;\n  }\n  let mut acc: f32 = 0.0;\n  let mut idx = taps - 1;\n  while idx < total {\n    let mut k2 = 0;\n    while k2 < taps {\n      acc = acc + cs.get(k2) * xs.get(idx - k2);\n      k2 += 1;\n    }\n    idx += 1;\n  }\n  (acc * 100.0) as f64 as i64\n}\n', "", 191400n],
+  // The checked twin: the same loop with the indexes made non-affine through
+  // an identity `| 0`, a shape the interval analysis refuses. No force-checks
+  // flag exists, so the twin source is the way to compare outputs — the two
+  // probes must return the identical checksum (the elision changed nothing).
+  ["bounds/int-fir-checked", 'fn main() -> i64 {\n  let taps = 8;\n  let total = 40;\n  let mut xs: Array[f32] = array_new();\n  let mut i = 0;\n  while i < total {\n    xs.push(i as f32 * 0.25 - 2.0);\n    i += 1;\n  }\n  let mut cs: Array[f32] = array_new();\n  let mut k = 0;\n  while k < taps {\n    cs.push(k as f32 * 0.5 + 1.0);\n    k += 1;\n  }\n  let mut acc: f32 = 0.0;\n  let mut idx = taps - 1;\n  while idx < total {\n    let mut k2 = 0;\n    while k2 < taps {\n      acc = acc + cs.get(k2 | 0) * xs.get((idx - k2) | 0);\n      k2 += 1;\n    }\n    idx += 1;\n  }\n  (acc * 100.0) as f64 as i64\n}\n', "", 191400n],
+  // The build law end to end: a build loop whose plain-local bound the pass
+  // names exactly, then a read loop over the same bound — renamed and
+  // leak-free.
+  ["bounds/int-build-read", 'fn main() -> i32 {\n  let n = 100;\n  let mut a: Array[i32] = array_new();\n  let mut i = 0;\n  while i < n {\n    a.push(i);\n    i += 1;\n  }\n  let mut s = 0;\n  let mut j = 0;\n  while j < n {\n    s += a.get(j);\n    j += 1;\n  }\n  return s;\n}\n', "", 4950],
+  // Adversarial, at the interval's edge: the step runs BEFORE the get, so the
+  // observed value is one past the body-entry law (entry 0..2, observed
+  // 1..3). A proof that ignored the step position would rename this loop and
+  // silently read out of bounds; the check must still fire with kind 1.
+  ["bounds/int-edge-step-before-site", 'fn main() -> i32 {\n  let n = 3;\n  let mut a: Array[i32] = array_new();\n  let mut i = 0;\n  while i < n {\n    a.push(i);\n    i += 1;\n  }\n  let mut s = 0;\n  let mut j = 0;\n  while j < n {\n    j += 1;\n    s += a.get(j);\n  }\n  return s;\n}\n', "TRAP-OOB", [3, 3]],
+  // Adversarial, at the interval's edge: the index j * 2 reaches exactly the
+  // length (j takes 0..4, so the last visit indexes 8 into 8 elements). The
+  // length-minus-index-high difference is 0 — below the required slack — so
+  // the site keeps its check and the trap fires with the record naming both.
+  ["bounds/int-edge-mul2", 'fn main() -> i32 {\n  let n = 8;\n  let mut a: Array[i32] = array_new();\n  let mut i = 0;\n  while i < n {\n    a.push(i);\n    i += 1;\n  }\n  let mut s = 0;\n  let mut j = 0;\n  while j < 5 {\n    s += a.get(j * 2);\n    j += 1;\n  }\n  return s;\n}\n', "TRAP-OOB", [8, 8]],
+
   // ---- std second batch: laws the new units are built on ----
   // The return-struct mutation pattern (deque/pqueue/bitset): a struct
   // field of Array aliases one backing array, so a helper that mutates via

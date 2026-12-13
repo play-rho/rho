@@ -196,7 +196,14 @@ describe("built website", () => {
     // and static-data auto-fit for the initial memory (a >64 KiB literal pool
     // instantiates at the default build; an explicit too-small initial-pages
     // gets the required page count in its diagnostic).
-    assert.ok(gzipKb("compiler.js") < 97, "compiler.js grew past its budget");
+    // 97 -> 99: the interval-based bounds-check elimination below the
+    // counting-loop proof — symbolic linear forms over write-once locals,
+    // induction recognition (including condition-computed bounds like
+    // `k < n - 1`), the build-law receiver lengths, and the on-demand
+    // knowledge scans. Kernels elide their affine hot sites (`cs.get(k2)`,
+    // `xs.get(idx - k2)`, luma's offset gets) that the bare-counter proof
+    // never touched.
+    assert.ok(gzipKb("compiler.js") < 100, "compiler.js grew past its budget");
   });
 });
 

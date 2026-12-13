@@ -49,6 +49,14 @@
  * inclusive ranges (`<= end` would hit the index equal to the length),
  * counters that do not step by +1, and length calls in another list than the
  * loop's own (their gap is not a straight scan).
+ *
+ * Those refusals are exactly where the second half of the pass picks up: the
+ * interval analysis below the counting-loop proof handles affine indexes over
+ * induction variables (`xs.get(idx - k2)` over two nested inductions,
+ * `buf.get(base + 1)` over an offset local), plain-local bounds, and receiver
+ * lengths known from a build loop instead of a snapshot. It runs only on
+ * loops the counting-loop proof rejected, so every shape above keeps the
+ * historical law — and the tests pinning it — untouched.
  */
 
 import { IrFunc, IrInstr, IrModule } from "./ir.js";
@@ -87,6 +95,14 @@ interface Frame {
   limit: number;
   /** The enclosing list's node; undefined at the function body's root. */
   parent: Frame | undefined;
+  /**
+   * The induction law this list's loop proved, when the list was spawned for
+   * a `while` and the recognition succeeded. Set by the main walk right after
+   * the node is created, so every deeper walk that chains through the node
+   * (including a nested loop's own interval analysis) can resolve the outer
+   * induction's interval at its sites.
+   */
+  loopInfo?: InductionInfo | undefined;
 }
 
 interface TraceCtx {
@@ -234,7 +250,13 @@ export function elideBoundsChecks(module: IrModule): void {
      * RangeError past ~6500 arms (bisected on the pre-fix build: 6500 arms
      * compiled, 6600 threw). There is no per-frame output to assemble —
      * the pass renames `call` instructions in place — so a frame carries only
-     * control state and the visibility chain, and a finished frame just pops.
+     * control state and the visibility chains, and a finished frame just pops.
+     *
+     * Receiver-length knowledge is NOT carried on frames: it is recomputed on
+     * demand at the loops that consume it (knowledgeAt below), by scanning
+     * the frame chain's prefixes once. Eager per-instruction updates would
+     * rescan every nested subtree at every nesting level of a lowered match —
+     * quadratic in the arm count that the iterative walk exists to survive.
      */
     interface WalkFrame {
       /** The instruction list this frame is walking. */
@@ -245,18 +267,60 @@ export function elideBoundsChecks(module: IrModule): void {
       map: Frame["map"];
       /** The visibility chain enclosing this list; undefined at the body. */
       chain: Frame | undefined;
+      /** All-visible trace head for this list (producers anywhere within it). */
+      traceTop: Frame;
+      /** The frame this one spawned from; undefined at the body. */
+      parentFrame: WalkFrame | undefined;
+      /** This frame's spawn position in the parent's list. */
+      spawnPos: number;
     }
+
+    /**
+     * The knowledge valid at `pos` of `fr`'s list: the state accumulated by
+     * every enclosing list's prefix up to this frame's spawn, then this
+     * list's own prefix up to `pos`. The scan recognizes build laws in the
+     * prefixes, so a later loop inherits the earlier loop's law exactly when
+     * nothing in between killed it.
+     */
+    const knowledgeAt = (fr: WalkFrame, pos: number): KnowledgeState => {
+      // The innermost region runs to `pos`; every enclosing region runs to
+      // the position where the region below it spawned.
+      const regions: { frame: WalkFrame; end: number }[] = [];
+      let frame: WalkFrame | undefined = fr;
+      let end = pos;
+      while (frame !== undefined) {
+        regions.push({ frame, end });
+        end = frame.spawnPos;
+        frame = frame.parentFrame;
+      }
+      const state: KnowledgeState = { lens: new Map(), mutated: new Set(), roots: new Set() };
+      for (let i = regions.length - 1; i >= 0; i--) {
+        const region = regions[i]!;
+        scanPrefix(region.frame.instrs, region.end, state, counts, region.frame.chain, region.frame.traceTop);
+      }
+      return state;
+    };
 
     /**
      * Walk the function body. Children spawn in the recursive form's order
      * (condition before body, then before else — pushed reversed, since the
      * stack is LIFO), each with one fresh chain node holding this list's map
      * limited to the spawn position, so producers after a nested block never
-     * flow into it. `analyzeLoop` runs at the `while` itself, before the
-     * loop's children descend, exactly as the recursive form did.
+     * flow into it. At each `while`: the counting-loop proof first (it keeps
+     * its historical law on the shapes it accepts), then — on a bounce — the
+     * interval analysis over the knowledge at the loop.
      */
+    const rootMap = buildMap(fn.body);
     const stack: WalkFrame[] = [
-      { instrs: fn.body, i: 0, map: buildMap(fn.body), chain: undefined },
+      {
+        instrs: fn.body,
+        i: 0,
+        map: rootMap,
+        chain: undefined,
+        traceTop: { map: rootMap, limit: Infinity, parent: undefined },
+        parentFrame: undefined,
+        spawnPos: -1,
+      },
     ];
     while (stack.length > 0) {
       const fr = stack[stack.length - 1]!;
@@ -269,34 +333,93 @@ export function elideBoundsChecks(module: IrModule): void {
       const instr = fr.instrs[pos]!;
       if (instr.k === "while") {
         const inner: Frame = { map: fr.map, limit: pos, parent: fr.chain };
-        analyzeLoop(instr, fr.instrs, pos, inner, counts, userFns);
+        const rec = recognizeInduction(instr, fr.instrs, pos, inner, counts);
+        inner.loopInfo = rec;
+        const completed = analyzeLoop(instr, fr.instrs, pos, inner, counts, userFns);
+        if (!completed && rec !== undefined) {
+          // The interval analysis over the knowledge at the loop. A build law
+          // this loop itself matches needs no establishing here: it only
+          // describes the length AFTER the loop, and a later loop's
+          // knowledgeAt re-derives it while scanning the prefix.
+          const knowledge = knowledgeAt(fr, pos);
+          analyzeLoopInterval(instr, rec, inner, counts, userFns, knowledge);
+        }
+        const bodyMap = buildMap(instr.body);
+        const condMap = buildMap(instr.condInstrs);
         stack.push(
-          { instrs: instr.body, i: 0, map: buildMap(instr.body), chain: inner },
-          { instrs: instr.condInstrs, i: 0, map: buildMap(instr.condInstrs), chain: inner },
+          {
+            instrs: instr.body,
+            i: 0,
+            map: bodyMap,
+            chain: inner,
+            traceTop: { map: bodyMap, limit: Infinity, parent: fr.traceTop },
+            parentFrame: fr,
+            spawnPos: pos,
+          },
+          {
+            instrs: instr.condInstrs,
+            i: 0,
+            map: condMap,
+            chain: inner,
+            traceTop: { map: condMap, limit: Infinity, parent: fr.traceTop },
+            parentFrame: fr,
+            spawnPos: pos,
+          },
         );
       } else if (instr.k === "if") {
         const inner: Frame = { map: fr.map, limit: pos, parent: fr.chain };
+        const thenMap = buildMap(instr.then);
+        const elseMap = buildMap(instr.else);
         stack.push(
-          { instrs: instr.else, i: 0, map: buildMap(instr.else), chain: inner },
-          { instrs: instr.then, i: 0, map: buildMap(instr.then), chain: inner },
+          {
+            instrs: instr.else,
+            i: 0,
+            map: elseMap,
+            chain: inner,
+            traceTop: { map: elseMap, limit: Infinity, parent: fr.traceTop },
+            parentFrame: fr,
+            spawnPos: pos,
+          },
+          {
+            instrs: instr.then,
+            i: 0,
+            map: thenMap,
+            chain: inner,
+            traceTop: { map: thenMap, limit: Infinity, parent: fr.traceTop },
+            parentFrame: fr,
+            spawnPos: pos,
+          },
         );
       } else if (instr.k === "blockScope") {
         // The inliner's region: straight-line for producer visibility (one
         // entry, both exits merge inside), so the body sees this list's
         // producers up to the region like an `if` branch does.
         const inner: Frame = { map: fr.map, limit: pos, parent: fr.chain };
-        stack.push({ instrs: instr.body, i: 0, map: buildMap(instr.body), chain: inner });
+        const bodyMap = buildMap(instr.body);
+        stack.push({
+          instrs: instr.body,
+          i: 0,
+          map: bodyMap,
+          chain: inner,
+          traceTop: { map: bodyMap, limit: Infinity, parent: fr.traceTop },
+          parentFrame: fr,
+          spawnPos: pos,
+        });
       }
     }
   }
 }
 
 /**
+/**
  * Match one `while` against the proven shape and, when everything holds,
  * rename its in-range element accesses to the `_unchecked` helpers.
  * `entryTop` is the visibility node of the list containing the loop: its map
  * is that list's writers, its limit the loop's position, its parent chain the
- * enclosing lists.
+ * enclosing lists. Returns true when the loop matched the shape and the
+ * rename phase ran (even when it renamed zero sites — the bare-counter law
+ * is then this loop's law, and the interval analysis must not add to it);
+ * false when the loop bounced, handing it to the interval analysis.
  */
 function analyzeLoop(
   loop: Extract<IrInstr, { k: "while" }>,
@@ -305,7 +428,7 @@ function analyzeLoop(
   entryTop: Frame,
   counts: number[],
   userFns: Set<string>,
-): void {
+): boolean {
   // -- condition shape: exactly `counter < end` over two fresh loads. --------
   const cond = loop.condInstrs;
   if (
@@ -318,7 +441,7 @@ function analyzeLoop(
     cond[2]!.lhs !== cond[0]!.dst ||
     cond[2]!.rhs !== cond[1]!.dst
   ) {
-    return;
+    return false;
   }
   const counter = cond[0]!.src;
   const endLocal = cond[1]!.src;
@@ -326,7 +449,7 @@ function analyzeLoop(
 
   // -- the counter starts at a non-negative i32 constant. --------------------
   const init = trace(counter, loopCtx, undefined, undefined).producer?.instr;
-  if (init?.k !== "const" || init.wasm !== "i32" || Number(init.value) < 0) return;
+  if (init?.k !== "const" || init.wasm !== "i32" || Number(init.value) < 0) return false;
 
   // -- the bound is a length call in the loop's own list, before the loop. ---
   const endTrace = trace(endLocal, { counts, top: entryTop }, undefined, undefined);
@@ -340,7 +463,7 @@ function analyzeLoop(
     // in an enclosing list has a foreign gap this pass does not scan.
     endProd!.frame !== entryTop
   ) {
-    return;
+    return false;
   }
   const x = trace(lenCall.args[0]!, { counts, top: entryTop }, undefined, undefined).node;
   let unsafe = false;
@@ -483,11 +606,11 @@ function analyzeLoop(
 
   // -- the gap: nothing between the length call and the loop may touch X. ----
   scan(entryList.slice(endProd!.pos + 1, whilePos), undefined, false);
-  if (unsafe) return;
+  if (unsafe) return false;
 
   // -- the body: pure computation, safe reads, +1 counter steps. -------------
   scan(loop.body, entryTop, true);
-  if (unsafe) return;
+  if (unsafe) return false;
 
   for (const { instr, top } of sites) {
     const ctx: TraceCtx = { counts, top };
@@ -495,5 +618,1132 @@ function analyzeLoop(
     if (!tracesTo(instr.args[1]!, counter, ctx)) continue;
     if (userFns.has(`${instr.func}_unchecked`)) continue;
     instr.func = `${instr.func}_unchecked`;
+  }
+  return true;
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// Interval-based bounds-check elimination.
+//
+// The counting loop above renames only sites whose index is the bare counter.
+// The kernels' hot indexes are arithmetic — `xs.get(idx - k2)` over two nested
+// induction variables, `buf.get(base + 1)` over an affine offset local — so
+// this section adds a sound interval analysis over loop-carried integer
+// state. It runs ONLY on loops the counting-loop proof rejected; the shapes
+// that proof accepts keep their historical law, and the tests pinning it,
+// untouched. Every gate below that cannot be made exact keeps the check: a
+// wrong proof is silent in-sandbox UB, so when in doubt, keep the check.
+//
+// Induction variables. A local x is an induction of `while cond { body }`
+// when cond is exactly `x < n` / `x <= n` / `n > x` / `n >= x` over two plain
+// loads, every write to x in the body is the single step `x += c` /
+// `x = x + c` with integer constant c >= 1, and that step write does not sit
+// inside a nested `while` of the body (an `if` nesting is fine: the step
+// still runs at most once per iteration). The derivation of x's body
+// interval, piece by piece:
+//
+//   1. The emitter lowers `while` to check-then-body (the condition block
+//      re-runs at the head of every iteration, and `continue` re-enters it),
+//      so every BODY ENTRY observes a value passing the condition: for
+//      integers, x <= n - 1 under strict `<`, and x <= n under `<=`. This
+//      holds independently of `break` / `continue` / `return` — those only
+//      end or re-check early, never skip the check.
+//   2. The value of x at a use site deeper in the body is the entry value
+//      plus c if the step may have executed before the site. The step cannot
+//      have run twice (one write, never inside a nested `while`), so the
+//      correction is 0 or 1 steps. "May have executed before" is decided by
+//      lexicographic instruction-path order, which is conservative: a step
+//      in a sibling branch of an enclosing `if` counts as "before".
+//   3. x never decreases (c >= 1, single init), so every body point observes
+//      x >= init_lo — regardless of skipped steps.
+//
+//   Body interval at a site with k = possibly-stepped-before (0 or 1):
+//     strict `<`:  [init_lo + k*c, (n - 1) + k*c]
+//     `<=`:        [init_lo + k*c,  n      + k*c]
+//   with init_lo and n symbolic linear forms (below), so symbolic bounds
+//   like `while idx < total` compose exactly.
+//
+//   Wrap safety. rho integer arithmetic wraps at the i32 boundaries and no
+//   proof may rely on values past them. The bound's runtime value b is an
+//   i32, so b <= 2^31 - 1; with c = 1 the post-step value is at most b and
+//   cannot wrap. With c >= 2 the post-step value can reach b - 1 + c, which
+//   wraps for a bound of unknown magnitude — such combinations are refused.
+//   Numeric bounds are gated to b + c <= 2^30, and every numeric endpoint
+//   that enters a proof (induction starts, steps, offset constants, fold
+//   results) is gated to |v| < 2^30, so nothing used in a rename comes near
+//   a wrap boundary.
+//
+// Symbolic forms. An interval endpoint is a linear form sum(coef * atom) + c
+// over ATOMS. An atom is a function-wide write-once local slot (or a
+// parameter) whose value this analysis does not interpret; one slot holds
+// one fixed runtime value, so two forms cancel an atom only when both name
+// the same slot — which is exactly when they denote the same number. Locals
+// written more than once (other than a recognized induction, whose values
+// the loop law describes) are never interpreted. Operators compose exactly:
+// add/sub by interval arithmetic (subtraction as [aLo - bHi, aHi - bLo]),
+// multiplication only by an integer constant factor; any other operator
+// (shifts, masks, division, floats, a nested call in the index) either
+// leaves an opaque atom behind or refuses. Every step is exact algebra over
+// exact values, so a computed interval endpoint EQUALS the runtime value it
+// names — the comparisons below need no rounding slack.
+//
+// Receiver lengths. A site renames only when the receiver's length is known
+// at the loop, by one of two laws. The interval proof is an addition to the
+// existing safety rules (no capturing, no mutating calls, receiver traced to
+// a local) — never a replacement:
+//
+//   Snapshot: a `rho_array_len` / `rho_bytes_len` call on the receiver. The
+//     call's result IS the length at that point, so the length equals the
+//     result slot's value exactly.
+//   Build loop: `let mut i = s; while i < n { ...; xs.push(v); i += 1 }`
+//     with strict `<`, step exactly +1, exactly one call in the body (the
+//     push), no break/continue/return, no nested control flow, and the
+//     receiver fresh from `array_new`/`bytes_new` and never length-changed
+//     since. Every iteration re-checks `i < n` and pushes exactly once, and
+//     the loop can only exit with i >= n, so it runs exactly max(0, n - s)
+//     iterations and the length afterwards equals n - s exactly (0 when
+//     n <= s, since the loop then never runs).
+//
+//   Both laws are dropped conservatively: a push/pop on the receiver, a call
+//   (or indirect call, capture, field store, concat piece) that receives it,
+//   or a rebinding of its local drops the knowledge; a `get`/`set`/`len` —
+//   which preserve the length — keeps it.
+//
+// Rename gate. For a site `recv.get(e)` with the receiver's length form L,
+// resolve e's interval [lo, hi] and rename only when
+//   - lo folds to a NUMERIC constant >= 0 (every kernel site's inductions
+//     start at constants, so this holds there; a symbolic lo could hide a
+//     negative index, and the build-law vacuity argument below also needs
+//     the numeric lo, so symbolic lows are refused), and
+//   - L - hi folds to a NUMERIC constant d >= 1 — with build-law knowledge
+//     of build start s, d >= s + 1: when the build bound B exceeds s this
+//     is the ordinary slack (length - 1 - index-high >= 0); when B <= s the
+//     build ran zero iterations, the true length is 0, and hi <= B - s - d
+//     < 0 while the numeric lo >= 0 forces the index >= 0 — the renamed code
+//     cannot execute, so the proof is vacuously safe, and both cases are
+//     covered by the single gate d >= s + 1 >= 1, and
+//   - the induction law's wrap-headroom gates hold.
+// On ANY uncertainty — an operand with unknown range, a non-affine index,
+// a nested call in the index, a receiver without a length law — the site
+// keeps its check.
+// ═══════════════════════════════════════════════════════════════════════════
+
+/** Coefficient and constant headroom for symbolic forms (see the section comment). */
+const FORM_COEF_LIMIT = 1 << 20;
+const FORM_CONST_LIMIT = 1 << 30;
+
+/** A symbolic linear form: sum(coef * atom) + const, over write-once local slots. */
+interface Form {
+  atoms: Map<number, number>;
+  const: number;
+}
+
+/** An interval with symbolic endpoints. All composition is exact algebra. */
+interface Interval {
+  lo: Form;
+  hi: Form;
+}
+
+function fConst(v: number): Form {
+  return { atoms: new Map(), const: v };
+}
+
+function fAtom(local: number): Form {
+  return { atoms: new Map([[local, 1]]), const: 0 };
+}
+
+function fIsConst(f: Form): boolean {
+  return f.atoms.size === 0;
+}
+
+function fAdd(a: Form, b: Form): Form {
+  const atoms = new Map(a.atoms);
+  for (const [k, v] of b.atoms) {
+    const nv = (atoms.get(k) ?? 0) + v;
+    if (nv === 0) {
+      atoms.delete(k);
+    } else {
+      atoms.set(k, nv);
+    }
+  }
+  return { atoms, const: a.const + b.const };
+}
+
+function fNeg(a: Form): Form {
+  const atoms = new Map<number, number>();
+  for (const [k, v] of a.atoms) atoms.set(k, -v);
+  return { atoms, const: -a.const };
+}
+
+function fSub(a: Form, b: Form): Form {
+  return fAdd(a, fNeg(b));
+}
+
+/** Scale a form by an integer constant, refusing coefficients past the headroom. */
+function fScale(a: Form, c: number): Form | undefined {
+  if (!Number.isInteger(c) || Math.abs(c) >= FORM_COEF_LIMIT) return undefined;
+  const atoms = new Map<number, number>();
+  for (const [k, v] of a.atoms) {
+    const nv = v * c;
+    if (nv === 0) continue;
+    if (Math.abs(nv) >= FORM_COEF_LIMIT) return undefined;
+    atoms.set(k, nv);
+  }
+  const prod = a.const * c;
+  if (Math.abs(prod) >= FORM_CONST_LIMIT) return undefined;
+  return { atoms, const: prod };
+}
+
+/** The interval's endpoints coincide (an exact value, not a range). */
+function fExact(a: Form, b: Form): boolean {
+  if (a.const !== b.const || a.atoms.size !== b.atoms.size) return false;
+  for (const [k, v] of a.atoms) if (b.atoms.get(k) !== v) return false;
+  return true;
+}
+
+function fBoundsOk(f: Form): boolean {
+  if (Math.abs(f.const) >= FORM_CONST_LIMIT) return false;
+  for (const v of f.atoms.values()) if (Math.abs(v) >= FORM_COEF_LIMIT) return false;
+  return true;
+}
+
+function fOffset(f: Form, off: number): Form {
+  if (off === 0) return f;
+  return { atoms: new Map(f.atoms), const: f.const + off };
+}
+
+function atomInterval(local: number): Interval {
+  const f = fAtom(local);
+  return { lo: f, hi: f };
+}
+
+/** The interval's endpoints are one numeric constant; returns its value. */
+function constOf(iv: Interval): number | undefined {
+  if (!fIsConst(iv.lo) || !fIsConst(iv.hi) || iv.lo.const !== iv.hi.const) return undefined;
+  return iv.lo.const;
+}
+
+/**
+ * One recognized induction. `entryLo` / `entryHi` are the interval's
+ * endpoints at BODY ENTRY (before the iteration's step), `stepPath` is the
+ * step write's instruction path rooted at the loop's body list, and
+ * `bodyNode` is the visibility node shared by the loop's condition and body
+ * lists — a deeper walk chains through it, and its `limit` is the first
+ * element of every path rooted at this loop.
+ */
+interface InductionInfo {
+  local: number;
+  step: number;
+  strict: boolean;
+  entryLo: Form;
+  entryHi: Form;
+  boundLo: Form;
+  boundHi: Form;
+  startForm: Form;
+  bodyNode: Frame;
+  stepPath: number[];
+}
+
+/**
+ * The use site's instruction path rooted at `node`'s list: the positions of
+ * every enclosing child instruction from that list down to the site. The
+ * chain nodes' limits ARE the spawn positions, so the path is read off the
+ * chain. Returns undefined when the chain does not pass through `node` —
+ * the use is not governed by that node's loop.
+ */
+function pathFromNode(top: Frame, localPos: number, node: Frame): number[] | undefined {
+  const parts: number[] = [localPos];
+  for (let f: Frame | undefined = top; f !== undefined; f = f.parent) {
+    if (f === node) return parts.reverse();
+    parts.push(f.limit);
+  }
+  return undefined;
+}
+
+/** Lexicographic path order: `a` before `b` means `a` may run before `b`. */
+function lexLess(a: number[], b: number[]): boolean {
+  const n = Math.min(a.length, b.length);
+  for (let i = 0; i < n; i++) {
+    if (a[i] !== b[i]) return a[i]! < b[i]!;
+  }
+  return a.length < b.length;
+}
+
+interface ResolveCtx {
+  counts: number[];
+  /** The real visibility chain at the use (spawn limits, not all-visible). */
+  top: Frame;
+  /**
+   * The producer-visibility chain at the use: the lists INSIDE the governing
+   * loop appear all-visible (their own producers feed the site), the lists
+   * outside it keep their real limits (producers before the loop only).
+   */
+  producers: Frame;
+  /** The site call's position within its own list (path anchoring). */
+  sitePos: number;
+}
+
+/**
+ * Producer of `local` through a visibility chain, or undefined when the
+ * chain cannot name one (a producer past a spawn limit, or none).
+ */
+function producerOf(local: number, top: Frame): IrInstr | undefined {
+  for (let f: Frame | undefined = top; f !== undefined; f = f.parent) {
+    const hit = f.map.get(local);
+    if (hit === undefined) continue;
+    if (hit.pos >= f.limit) return undefined;
+    return hit.instr;
+  }
+  return undefined;
+}
+
+/**
+ * Chase loadLocal/declareLocal edges to an i32 constant, without the
+ * write-count discipline (the operands chased here are compiler temporaries
+// in the same list, single-use by construction; a cycle cannot form in a
+ * write-once chain and the step bound stops anything else).
+ */
+function constOperand(local: number, map: Frame["map"], steps: number): number | undefined {
+  let node = local;
+  for (let s = 0; s <= steps; s++) {
+    const hit = map.get(node);
+    if (hit === undefined) return undefined;
+    const ins = hit.instr;
+    if (ins.k === "const" && ins.wasm === "i32") {
+      const v = Number(ins.value);
+      return Number.isInteger(v) ? v : undefined;
+    }
+    if (ins.k === "loadLocal") {
+      node = ins.src;
+    } else if (ins.k === "declareLocal" && ins.init !== undefined) {
+      node = ins.init;
+    } else {
+      return undefined;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Resolve `local`'s exact interval at the use site. The governing-induction
+ * check walks the chain innermost first — the innermost loop that declared
+ * this local an induction and that contains the site in its body describes
+ * the value the site observes. Anything this resolver cannot interpret
+ * exactly either becomes an opaque atom (harmless: forms over it never
+ * cancel unless they name the same slot, i.e. the same value) or refuses.
+ */
+function resolveLocal(local: number, ctx: ResolveCtx, depth: number): Interval | undefined {
+  if (depth > ctx.counts.length + 8) return undefined;
+  for (let f: Frame | undefined = ctx.top; f !== undefined; f = f.parent) {
+    const li = f.loopInfo;
+    if (li !== undefined && li.local === local) return inductionIntervalAt(li, ctx);
+  }
+  const written = ctx.counts[local] ?? 0;
+  if (written > 1) return undefined; // several writes, several values: never interpreted
+  const prod = producerOf(local, ctx.producers);
+  if (prod === undefined) {
+    // A parameter (or a value whose producer is invisible): an opaque atom.
+    return written === 0 ? atomInterval(local) : undefined;
+  }
+  switch (prod.k) {
+    case "const": {
+      if (prod.wasm !== "i32") return undefined;
+      const v = Number(prod.value);
+      if (!Number.isInteger(v)) return undefined;
+      const f = fConst(v);
+      return { lo: f, hi: f };
+    }
+    case "loadLocal":
+      return resolveLocal(prod.src, ctx, depth + 1);
+    case "declareLocal":
+      return prod.init !== undefined ? resolveLocal(prod.init, ctx, depth + 1) : undefined;
+    case "storeLocal":
+      return resolveLocal(prod.src, ctx, depth + 1);
+    case "binop": {
+      if (prod.wasm !== "i32") return atomInterval(local);
+      if (prod.op === "add" || prod.op === "sub") {
+        const a = resolveLocal(prod.lhs, ctx, depth + 1);
+        const b = resolveLocal(prod.rhs, ctx, depth + 1);
+        if (a === undefined || b === undefined) return undefined;
+        // Exact interval arithmetic: subtraction composes as [aLo - bHi, aHi - bLo].
+        return prod.op === "add"
+          ? { lo: fAdd(a.lo, b.lo), hi: fAdd(a.hi, b.hi) }
+          : { lo: fSub(a.lo, b.hi), hi: fSub(a.hi, b.lo) };
+      }
+      if (prod.op === "mul") {
+        const a = resolveLocal(prod.lhs, ctx, depth + 1);
+        const b = resolveLocal(prod.rhs, ctx, depth + 1);
+        if (a === undefined || b === undefined) return undefined;
+        const ca = constOf(a);
+        const cb = constOf(b);
+        // Multiplication by a constant factor is affine and exact; a product
+        // of two unknowns is not — the result stays an opaque atom.
+        let base: Interval;
+        let c: number;
+        if (ca !== undefined) {
+          base = b;
+          c = ca;
+        } else if (cb !== undefined) {
+          base = a;
+          c = cb;
+        } else {
+          return atomInterval(local);
+        }
+        const lo = fScale(base.lo, c);
+        const hi = fScale(base.hi, c);
+        if (lo === undefined || hi === undefined) return undefined;
+        return c >= 0 ? { lo, hi } : { lo: hi, hi: lo };
+      }
+      // Shifts, masks, division, comparisons: opaque results.
+      return atomInterval(local);
+    }
+    case "unop":
+    case "convert":
+    case "reinterpret":
+    case "convertInt":
+    case "enumTag":
+    case "loadField":
+    case "loadPayload":
+      return atomInterval(local);
+    case "call":
+      // A nested call in the index keeps its check — except the length call
+      // whose result the snapshot law names (its slot IS the length value).
+      if (
+        (prod.func === "rho_array_len" || prod.func === "rho_bytes_len") &&
+        prod.dst === local
+      ) {
+        return atomInterval(local);
+      }
+      return undefined;
+    default:
+      return undefined;
+  }
+}
+
+/**
+ * The induction's interval at a use site: the body-entry interval shifted by
+ * k steps, where k is 1 exactly when the step write may have executed before
+ * the site (lexicographic path order is the conservative "possibly before").
+ */
+function inductionIntervalAt(li: InductionInfo, ctx: ResolveCtx): Interval | undefined {
+  const usePath = pathFromNode(ctx.top, ctx.sitePos, li.bodyNode);
+  if (usePath === undefined) return undefined; // use outside the loop body: the law does not describe it
+  const off = lexLess(li.stepPath, usePath) ? li.step : 0;
+  return { lo: fOffset(li.entryLo, off), hi: fOffset(li.entryHi, off) };
+}
+
+/**
+ * Recognize the loop's induction, per the law in the section comment.
+ * Returns undefined when any clause fails — the loop then has no provable
+ * induction, and its sites (if any) keep their checks.
+ */
+function recognizeInduction(
+  loop: Extract<IrInstr, { k: "while" }>,
+  entryList: IrInstr[],
+  whilePos: number,
+  bodyNode: Frame,
+  counts: number[],
+): InductionInfo | undefined {
+  // -- condition shape: straight-line scalar code ending in one i32 --------
+  //    comparison; the induction side is a plain load of x, the bound side a
+  //    plain load or a value computed earlier in the same block
+  //    (`while k < n - 1` lowers exactly that way). The block re-runs at the
+  //    head of every iteration, so the compared bound is re-derived at every
+  //    check from the same write-once operands — resolving it (below) yields
+  //    one exact value per run, and the exactness clause keeps the law on
+  //    solid ground. Only loadLocal/const/binop with distinct destinations
+  //    may appear: anything else (a call, an allocation, a reused temp)
+  //    could carry a side effect or a second value this law never scans.
+  const cond = loop.condInstrs;
+  if (cond.length < 3) return undefined;
+  for (let pos = 0; pos < cond.length; pos++) {
+    const ins = cond[pos]!;
+    if (ins.k !== "loadLocal" && ins.k !== "const" && ins.k !== "binop") return undefined;
+    if (ins.k === "binop" && ins.wasm !== "i32") return undefined;
+    for (let prev = 0; prev < pos; prev++) {
+      if (writerOf(ins) !== undefined && writerOf(ins) === writerOf(cond[prev]!)) {
+        return undefined; // a reused destination: which value does the comparison see?
+      }
+    }
+  }
+  const cmp = cond[cond.length - 1]!;
+  if (cmp.k !== "binop") return undefined;
+  const op = cmp.op;
+  const strict = op === "lt" || op === "gt";
+  const inclusive = op === "le" || op === "ge";
+  if (!strict && !inclusive) return undefined;
+  // Each compared slot is written by some earlier instruction of the block
+  // (the emitter's condition temps are local to it; a slot with no producer
+  // here is not a condition this law describes).
+  const producerInCond = (slot: number): IrInstr | undefined => {
+    for (let pos = 0; pos < cond.length - 1; pos++) {
+      if (writerOf(cond[pos]!) === slot) return cond[pos]!;
+    }
+    return undefined;
+  };
+  // `x < n` names the induction on the left; the mirrored spellings
+  // `n > x` name it on the right. The induction's own operand must stay a
+  // plain load — the law describes x's value, not a function of it. Downward
+  // loops (`while i > 0`) land here with the constant as the candidate and
+  // fail the step clause below — negative steps are refused (derivation
+  // clause 3).
+  const indProd = producerInCond(op === "lt" || op === "le" ? cmp.lhs : cmp.rhs);
+  if (indProd?.k !== "loadLocal") return undefined;
+  const ind = indProd.src;
+  const bound = op === "lt" || op === "le" ? cmp.rhs : cmp.lhs;
+  if (producerInCond(bound) === undefined) return undefined;
+
+  // -- exactly one step write, not inside a nested `while`. ------------------
+  // Frames link to their spawner instead of copying path arrays (a lowered
+  // 20000-arm match nests one `if` per arm — per-instruction path copies
+  // would be quadratic); the step write's path is read off the parent links
+  // once, when the write is found.
+  interface RecFrame {
+    instrs: IrInstr[];
+    i: number;
+    map: Frame["map"];
+    traceTop: Frame;
+    parent: RecFrame | undefined;
+    pos: number;
+    whileDepth: number;
+  }
+  const pathOf = (fr: RecFrame, localPos: number): number[] => {
+    const parts: number[] = [localPos];
+    for (let f = fr.parent; f !== undefined; f = f.parent) parts.push(f.pos);
+    return parts.reverse();
+  };
+  const bodyMap = buildMap(loop.body);
+  let step: { instr: IrInstr; path: number[]; map: Frame["map"]; traceTop: Frame } | undefined;
+  let failed = false;
+  const recStack: RecFrame[] = [
+    { instrs: loop.body, i: 0, map: bodyMap, traceTop: { map: bodyMap, limit: Infinity, parent: bodyNode }, parent: undefined, pos: -1, whileDepth: 0 },
+  ];
+  while (recStack.length > 0 && !failed) {
+    const fr = recStack[recStack.length - 1]!;
+    if (fr.i >= fr.instrs.length) {
+      recStack.pop();
+      continue;
+    }
+    const pos = fr.i;
+    fr.i++;
+    const instr = fr.instrs[pos]!;
+    if (writerOf(instr) === ind) {
+      if (fr.whileDepth > 0 || step !== undefined) {
+        failed = true; // two writes, or one inside a nested while: not an induction
+      } else {
+        step = { instr, path: pathOf(fr, pos), map: fr.map, traceTop: fr.traceTop };
+      }
+    }
+    if (instr.k === "if") {
+      recStack.push(
+        { instrs: instr.else, i: 0, map: buildMap(instr.else), traceTop: { map: buildMap(instr.else), limit: Infinity, parent: fr.traceTop }, parent: fr, pos, whileDepth: fr.whileDepth },
+        { instrs: instr.then, i: 0, map: buildMap(instr.then), traceTop: { map: buildMap(instr.then), limit: Infinity, parent: fr.traceTop }, parent: fr, pos, whileDepth: fr.whileDepth },
+      );
+    } else if (instr.k === "while") {
+      recStack.push(
+        { instrs: instr.body, i: 0, map: buildMap(instr.body), traceTop: { map: buildMap(instr.body), limit: Infinity, parent: fr.traceTop }, parent: fr, pos, whileDepth: fr.whileDepth + 1 },
+        { instrs: instr.condInstrs, i: 0, map: buildMap(instr.condInstrs), traceTop: { map: buildMap(instr.condInstrs), limit: Infinity, parent: fr.traceTop }, parent: fr, pos, whileDepth: fr.whileDepth + 1 },
+      );
+    } else if (instr.k === "blockScope") {
+      recStack.push({ instrs: instr.body, i: 0, map: buildMap(instr.body), traceTop: { map: buildMap(instr.body), limit: Infinity, parent: fr.traceTop }, parent: fr, pos, whileDepth: fr.whileDepth });
+    }
+  }
+  if (failed || step === undefined) return undefined;
+
+  // -- the step is `x += c` / `x = x + c` with c >= 1. ------------------------
+  // (`x -= c` and `x = x - c` fall out as negative steps and are refused.)
+  const stepIns = step.instr;
+  if (stepIns.k !== "storeLocal") return undefined;
+  const bin = step.map.get(stepIns.src)?.instr;
+  if (bin?.k !== "binop" || (bin.op !== "add" && bin.op !== "sub") || bin.wasm !== "i32" || bin.mask === true) {
+    return undefined;
+  }
+  const stepCtx: TraceCtx = { counts, top: step.traceTop };
+  let c: number | undefined;
+  if (tracesTo(bin.lhs, ind, stepCtx)) {
+    c = constOperand(bin.rhs, step.map, counts.length);
+  } else if (bin.op === "add" && tracesTo(bin.rhs, ind, stepCtx)) {
+    c = constOperand(bin.lhs, step.map, counts.length);
+  }
+  if (c === undefined) return undefined;
+  const stepVal = bin.op === "add" ? c : -c;
+  if (stepVal < 1 || stepVal >= 1 << 30) return undefined;
+
+  // -- the init: the last write to the induction in the entry list. ----------
+  let initVal: number | undefined;
+  for (let pos = whilePos - 1; pos >= 0; pos--) {
+    const w = writerOf(entryList[pos]!);
+    if (w === ind) {
+      const ins = entryList[pos]!;
+      initVal = ins.k === "declareLocal" ? ins.init : ins.k === "storeLocal" ? ins.src : undefined;
+      break;
+    }
+  }
+  if (initVal === undefined) return undefined;
+  const start = resolveLocal(initVal, { counts, top: bodyNode, producers: bodyNode, sitePos: -1 }, 0);
+  if (start === undefined || !fExact(start.lo, start.hi) || !fBoundsOk(start.lo)) return undefined;
+
+  // -- the bound: exact interval with headroom. ------------------------------
+  // The producers chain adds the condition block itself: a computed bound's
+  // temps live there. The `top` chain stays the real one — the loop's own
+  // node still without its law (recognition is in flight, so the bound can
+  // never resolve through THIS loop's induction, only through an enclosing
+  // one, whose head path is exactly where the condition runs).
+  const condNode: Frame = { map: buildMap(cond), limit: Infinity, parent: bodyNode };
+  const boundIv = resolveLocal(bound, { counts, top: bodyNode, producers: condNode, sitePos: -1 }, 0);
+  if (boundIv === undefined || !fExact(boundIv.lo, boundIv.hi)) return undefined;
+  if (!fBoundsOk(boundIv.lo) || !fBoundsOk(boundIv.hi)) return undefined;
+  const symbolicBound = !fIsConst(boundIv.hi);
+  if (symbolicBound && stepVal !== 1) return undefined;
+  if (!symbolicBound) {
+    const b = boundIv.hi.const;
+    if (Math.abs(b) >= FORM_CONST_LIMIT || b + stepVal >= FORM_CONST_LIMIT) return undefined;
+  }
+
+  // -- the body interval (derivation clauses 1-3). ----------------------------
+  const entryHi = strict ? fSub(boundIv.hi, fConst(1)) : boundIv.hi;
+  return {
+    local: ind,
+    step: stepVal,
+    strict,
+    entryLo: start.lo,
+    entryHi,
+    boundLo: boundIv.lo,
+    boundHi: boundIv.hi,
+    startForm: start.lo,
+    bodyNode,
+    stepPath: step.path,
+  };
+}
+
+/** Runtime calls that change a collection's length. */
+const LENGTH_CHANGING: ReadonlySet<string> = new Set([
+  "rho_array_push",
+  "rho_array_push8",
+  "rho_array_push8f",
+  "rho_array_pop",
+  "rho_array_pop8",
+  "rho_array_pop8f",
+  "rho_bytes_push",
+  "rho_bytes_pop",
+]);
+
+/** Knowledge of one receiver's length, valid from its establishment point. */
+interface LengthKnowledge {
+  /** The length equals this form's value exactly. */
+  form: Form;
+  /** For build-law knowledge: the build loop's numeric start (undefined = snapshot). */
+  buildStart: number | undefined;
+}
+
+/** Receiver-length knowledge accumulated while walking one instruction list. */
+interface KnowledgeState {
+  /** Root local slot -> length knowledge. */
+  lens: Map<number, LengthKnowledge>;
+  /** Roots whose length changed since their allocation (build-law veto). */
+  mutated: Set<number>;
+  /** Every root slot ever seen (fresh `array_new`/`bytes_new` results). */
+  roots: Set<number>;
+}
+
+/**
+ * Does `local`'s value flow (through plain copies) from `target`? The alias
+ * chaser behind findRoot. The counting proof's `trace` follows only
+ * loadLocal/declareLocal edges because there the receiver is always the
+ * directly-declared local; here a receiver also travels through the argument
+ * plumbing the inliner leaves behind — `storeLocal` into the callee's
+ * parameter slot, then `loadLocal` back out (`touch(a)` inlines to exactly
+ * that) — so those edges are followed too. The write-count discipline is the
+ * same as `trace`'s: a local written more than once holds several values
+ * over the function and is never traced through; such an alias is cut off
+ * at the copy itself (applyEffect's store case). `dup` never appears on
+ * this pass's inputs: rc-insert, its only producer, runs after elision.
+ */
+function aliasTracesTo(local: number, target: number, ctx: TraceCtx): boolean {
+  let node = local;
+  for (let steps = 0; steps <= ctx.counts.length + 1; steps++) {
+    if (node === target) return true;
+    let producer: IrInstr | undefined;
+    for (let f = ctx.top; f !== undefined; f = f.parent) {
+      const hit = f.map.get(node);
+      if (hit === undefined) continue;
+      if (hit.pos >= f.limit) return false;
+      producer = hit.instr;
+      break;
+    }
+    if (producer === undefined || (ctx.counts[node] ?? 0) !== 1) return false;
+    if (producer.k === "loadLocal") node = producer.src;
+    else if (producer.k === "declareLocal" && producer.init !== undefined) node = producer.init;
+    else if (producer.k === "storeLocal") node = producer.src;
+    else return false;
+  }
+  return false;
+}
+
+/** Find the root slot `local`'s value flows from, through plain copies. */
+function findRoot(local: number, roots: Set<number>, ctx: TraceCtx): number | undefined {
+  // A write-once local traces to at most one origin, so the answer does not
+  // depend on the iteration order.
+  for (const root of roots) {
+    if (aliasTracesTo(local, root, ctx)) return root;
+  }
+  return undefined;
+}
+
+/**
+ * The pass renames elided sites to their `*_unchecked` twins as it walks;
+ * the twins are the same operations with the same length law, so every
+ * safety set below matches them by base name.
+ */
+function baseName(func: string): string {
+  return func.endsWith("_unchecked") ? func.slice(0, -"_unchecked".length) : func;
+}
+
+function killRoot(state: KnowledgeState, root: number): void {
+  state.lens.delete(root);
+  state.mutated.add(root);
+}
+
+/**
+ * One instruction's effect on the receiver-length knowledge. The rules
+ * mirror the counting loop's exclusiveness scan, generalized to a set of
+ * tracked receivers: length-preserving calls (get/set) keep the knowledge,
+ * length-changing calls and any call that could reach the receiver through
+ * an alias this pass does not track drop it, and rebinding a root's slot
+ * poisons both the knowledge and the root identity for good. `exempt` names
+ * the one push call of a build law being established, which is the law's own
+ * mutation, not an invalidating one.
+ */
+function applyEffect(
+  instr: IrInstr,
+  state: KnowledgeState,
+  ctx: TraceCtx,
+  exempt: { call: IrInstr; root: number } | undefined,
+): void {
+  switch (instr.k) {
+    case "call": {
+      if (exempt !== undefined && instr === exempt.call) return;
+      const func = baseName(instr.func);
+      if ((func === "rho_array_new" || func === "rho_bytes_new") && instr.dst !== undefined) {
+        state.roots.add(instr.dst);
+        return;
+      }
+      if (func === "rho_array_len" || func === "rho_bytes_len") {
+        const root = findRoot(instr.args[0]!, state.roots, ctx);
+        if (root !== undefined && instr.dst !== undefined) {
+          state.lens.set(root, { form: fAtom(instr.dst), buildStart: undefined });
+        }
+        return;
+      }
+      if (LENGTH_CHANGING.has(func)) {
+        const root = findRoot(instr.args[0]!, state.roots, ctx);
+        if (root !== undefined) killRoot(state, root);
+        return;
+      }
+      if (SAFE_CALLS.has(func)) return; // element reads/writes keep the length
+      // Any other call could reach a tracked receiver through an alias this
+      // pass does not track (a user function, a dispatched closure, a
+      // mutation behind a helper). Drop every receiver it takes.
+      for (const arg of instr.args) {
+        const root = findRoot(arg, state.roots, ctx);
+        if (root !== undefined) killRoot(state, root);
+      }
+      return;
+    }
+    case "callIndirect": {
+      for (const arg of [instr.callee, instr.slot, ...instr.args]) {
+        const root = findRoot(arg, state.roots, ctx);
+        if (root !== undefined) killRoot(state, root);
+      }
+      return;
+    }
+    case "allocClosure": {
+      for (const cap of instr.captures) {
+        const root = findRoot(cap.src, state.roots, ctx);
+        if (root !== undefined) killRoot(state, root);
+      }
+      return;
+    }
+    case "allocDyn": {
+      const root = findRoot(instr.payload, state.roots, ctx);
+      if (root !== undefined) killRoot(state, root);
+      return;
+    }
+    case "allocStruct": {
+      for (const field of instr.fields) {
+        const root = findRoot(field.src, state.roots, ctx);
+        if (root !== undefined) killRoot(state, root);
+      }
+      return;
+    }
+    case "allocEnum": {
+      for (const p of instr.payloads) {
+        const root = findRoot(p.src, state.roots, ctx);
+        if (root !== undefined) killRoot(state, root);
+      }
+      return;
+    }
+    case "concatN": {
+      for (const piece of instr.pieces) {
+        const root = findRoot(piece, state.roots, ctx);
+        if (root !== undefined) killRoot(state, root);
+      }
+      return;
+    }
+    case "storeField": {
+      const root = findRoot(instr.src, state.roots, ctx);
+      if (root !== undefined) killRoot(state, root);
+      return;
+    }
+    case "storeLocal":
+    case "declareLocal": {
+      const dst = instr.k === "storeLocal" ? instr.dst : instr.local;
+      // A rebound root slot holds a different object from here on: poison
+      // the knowledge AND the root identity (later accesses through the slot
+      // must never resolve to the old object's length).
+      if (state.roots.has(dst)) {
+        killRoot(state, dst);
+        state.roots.delete(dst);
+      } else if ((ctx.counts[dst] ?? 0) > 1) {
+        // A multi-write slot receiving an alias is a copy this pass cannot
+        // track (its value at any later point is whichever write ran last),
+        // and a later call through it could still reach the receiver — so
+        // the knowledge is dropped here, at the copy. The slot is not the
+        // root itself: the identity, and the build law's freshness veto with
+        // it, stay untouched.
+        const src = instr.k === "storeLocal" ? instr.src : instr.init;
+        if (src !== undefined) {
+          for (const root of state.roots) {
+            if (aliasTracesTo(src, root, ctx)) {
+              state.lens.delete(root);
+              break;
+            }
+          }
+        }
+      }
+      return;
+    }
+    default:
+      return;
+  }
+}
+
+/**
+ * Advance `state` across the prefix `instrs[0..end)` of one instruction
+ * list — the stretch of straight-line execution that ran before whatever
+ * the caller is about to do (analyze a loop, establish a build law). Every
+ * instruction's knowledge effect is applied, descending into the nested
+ * control flow of the prefix conservatively (both branches of an `if`, the
+ * condition and body of a nested `while` — whichever of them actually runs,
+ * the effect is a conservative over-approximation). A top-level `while` of
+ * the prefix that matches the build law establishes its receiver's length,
+ * which is exactly the fact a LATER loop consumes.
+ *
+ * `chainBase` is the scanned list's real visibility chain (for build-law
+ * recognition of the prefix's own loops), `traceTopBase` its all-visible
+ * producer chain. Prefix scans are the only work the knowledge machinery
+ * does — they run on demand, at the loops that consume knowledge, so a
+ * function whose loops never bounce the counting-loop proof pays nothing.
+ */
+function scanPrefix(
+  instrs: IrInstr[],
+  end: number,
+  state: KnowledgeState,
+  counts: number[],
+  chainBase: Frame | undefined,
+  traceTopBase: Frame,
+): void {
+  interface ScanFrame {
+    instrs: IrInstr[];
+    i: number;
+    end: number;
+    top: boolean; // top-level: build laws establish; nested: kills only
+    traceTop: Frame;
+    chain: Frame | undefined;
+  }
+  const stack: ScanFrame[] = [
+    { instrs, i: 0, end, top: true, traceTop: { map: buildMap(instrs), limit: Infinity, parent: traceTopBase }, chain: chainBase },
+  ];
+  while (stack.length > 0) {
+    const fr = stack[stack.length - 1]!;
+    if (fr.i >= fr.end) {
+      stack.pop();
+      continue;
+    }
+    const pos = fr.i;
+    fr.i++;
+    const instr = fr.instrs[pos]!;
+    if (fr.top && instr.k === "while") {
+      // A build loop of the scanned region: establish its law after scanning
+      // its own body (the establishment must survive the loop's own push).
+      const node: Frame = { map: fr.traceTop.map, limit: pos, parent: fr.chain };
+      const rec = recognizeInduction(instr, fr.instrs, pos, node, counts);
+      const build = rec === undefined ? undefined : tryEstablishBuild(instr, rec, counts, state, fr.traceTop);
+      applyEffect(instr, state, { counts, top: fr.traceTop }, undefined);
+      scanPrefixInto(instr.condInstrs, instr.condInstrs.length, state, counts, fr.traceTop, undefined);
+      scanPrefixInto(instr.body, instr.body.length, state, counts, fr.traceTop, build === undefined ? undefined : { call: build.exemptCall, root: build.root });
+      if (build !== undefined) {
+        state.lens.set(build.root, build.knowledge);
+        state.mutated.add(build.root);
+      }
+      continue;
+    }
+    applyEffect(instr, state, { counts, top: fr.traceTop }, undefined);
+    if (instr.k === "if") {
+      stack.push(
+        { instrs: instr.else, i: 0, end: instr.else.length, top: false, traceTop: { map: buildMap(instr.else), limit: Infinity, parent: fr.traceTop }, chain: undefined },
+        { instrs: instr.then, i: 0, end: instr.then.length, top: false, traceTop: { map: buildMap(instr.then), limit: Infinity, parent: fr.traceTop }, chain: undefined },
+      );
+    } else if (instr.k === "while") {
+      stack.push(
+        { instrs: instr.body, i: 0, end: instr.body.length, top: false, traceTop: { map: buildMap(instr.body), limit: Infinity, parent: fr.traceTop }, chain: undefined },
+        { instrs: instr.condInstrs, i: 0, end: instr.condInstrs.length, top: false, traceTop: { map: buildMap(instr.condInstrs), limit: Infinity, parent: fr.traceTop }, chain: undefined },
+      );
+    } else if (instr.k === "blockScope") {
+      stack.push({ instrs: instr.body, i: 0, end: instr.body.length, top: false, traceTop: { map: buildMap(instr.body), limit: Infinity, parent: fr.traceTop }, chain: undefined });
+    }
+  }
+}
+
+/** Descend a nested region for its kills only (no build establishment). */
+function scanPrefixInto(
+  instrs: IrInstr[],
+  end: number,
+  state: KnowledgeState,
+  counts: number[],
+  traceTopBase: Frame,
+  exempt: { call: IrInstr; root: number } | undefined,
+): void {
+  interface ScanFrame {
+    instrs: IrInstr[];
+    i: number;
+    end: number;
+    traceTop: Frame;
+  }
+  const stack: ScanFrame[] = [
+    { instrs, i: 0, end, traceTop: { map: buildMap(instrs), limit: Infinity, parent: traceTopBase } },
+  ];
+  while (stack.length > 0) {
+    const fr = stack[stack.length - 1]!;
+    if (fr.i >= fr.end) {
+      stack.pop();
+      continue;
+    }
+    const pos = fr.i;
+    fr.i++;
+    const instr = fr.instrs[pos]!;
+    applyEffect(instr, state, { counts, top: fr.traceTop }, exempt);
+    if (instr.k === "if") {
+      stack.push(
+        { instrs: instr.else, i: 0, end: instr.else.length, traceTop: { map: buildMap(instr.else), limit: Infinity, parent: fr.traceTop } },
+        { instrs: instr.then, i: 0, end: instr.then.length, traceTop: { map: buildMap(instr.then), limit: Infinity, parent: fr.traceTop } },
+      );
+    } else if (instr.k === "while") {
+      stack.push(
+        { instrs: instr.body, i: 0, end: instr.body.length, traceTop: { map: buildMap(instr.body), limit: Infinity, parent: fr.traceTop } },
+        { instrs: instr.condInstrs, i: 0, end: instr.condInstrs.length, traceTop: { map: buildMap(instr.condInstrs), limit: Infinity, parent: fr.traceTop } },
+      );
+    } else if (instr.k === "blockScope") {
+      stack.push({ instrs: instr.body, i: 0, end: instr.body.length, traceTop: { map: buildMap(instr.body), limit: Infinity, parent: fr.traceTop } });
+    }
+  }
+}
+
+/**
+ * Recognize the canonical build loop and, when everything holds, return the
+ * length knowledge it establishes for its receiver: the loop runs exactly
+ * max(0, n - s) iterations (each re-checks `i < n`, pushes exactly once, and
+ * the loop can only exit with i >= n; the strict `<`, step +1, single
+ * unconditional push, no break/continue/return and no nested control flow
+ * are exactly what makes that count exact), so the length afterwards equals
+ * n - s exactly. Requires the receiver fresh from array_new/bytes_new and
+ * never length-changed since (`mutated` veto), and the bound exact.
+ */
+function tryEstablishBuild(
+  loop: Extract<IrInstr, { k: "while" }>,
+  rec: InductionInfo,
+  counts: number[],
+  state: KnowledgeState,
+  baseTraceTop: Frame,
+): { root: number; knowledge: LengthKnowledge; exemptCall: IrInstr } | undefined {
+  if (rec.step !== 1 || !rec.strict) return undefined;
+  // Body shape: exactly one call — the push — and nothing that could skip it
+  // or nest around it. The walk stops descending the moment the shape breaks.
+  interface BuildFrame {
+    instrs: IrInstr[];
+    i: number;
+    traceTop: Frame;
+  }
+  let push: { instr: Extract<IrInstr, { k: "call" }>; traceTop: Frame } | undefined;
+  let extra = false;
+  const stack: BuildFrame[] = [
+    { instrs: loop.body, i: 0, traceTop: { map: buildMap(loop.body), limit: Infinity, parent: baseTraceTop } },
+  ];
+  while (stack.length > 0 && !extra) {
+    const fr = stack[stack.length - 1]!;
+    if (fr.i >= fr.instrs.length) {
+      stack.pop();
+      continue;
+    }
+    const pos = fr.i;
+    fr.i++;
+    const instr = fr.instrs[pos]!;
+    if (instr.k === "call") {
+      if (push !== undefined) {
+        extra = true;
+      } else {
+        push = { instr, traceTop: fr.traceTop };
+      }
+    } else if (
+      instr.k === "callIndirect" ||
+      instr.k === "allocClosure" ||
+      instr.k === "allocDyn" ||
+      instr.k === "allocStruct" ||
+      instr.k === "allocEnum" ||
+      instr.k === "concatN" ||
+      instr.k === "storeField" ||
+      instr.k === "brk" ||
+      instr.k === "continue" ||
+      instr.k === "return" ||
+      instr.k === "if" ||
+      instr.k === "while" ||
+      instr.k === "blockScope"
+    ) {
+      // Anything that could run other code, skip the push, or nest the
+      // push behind a condition breaks the one-push-per-iteration law.
+      extra = true;
+    }
+  }
+  if (extra || push === undefined || !LENGTH_CHANGING.has(push.instr.func)) return undefined;
+  // The push's receiver must trace to a root that is still allocation-fresh.
+  const root = findRoot(push.instr.args[0]!, state.roots, { counts, top: push.traceTop });
+  if (root === undefined || state.mutated.has(root))  return undefined;
+  // The bound must be an exact value, and the build start a numeric constant
+  // (the rename gate's slack s + 1 is numeric in s).
+  if (!fIsConst(rec.startForm) || Math.abs(rec.startForm.const) >= FORM_CONST_LIMIT) return undefined;
+  if (!fBoundsOk(rec.boundHi)) return undefined;
+  const s = rec.startForm.const;
+  const form = fSub(rec.boundHi, fConst(s));
+  if (!fBoundsOk(form)) return undefined;
+  return { root, knowledge: { form, buildStart: s }, exemptCall: push.instr };
+}
+
+/**
+ * The interval analysis itself: rename the loop body's element-access sites
+ * whose index intervals resolve inside the receiver's known length. Runs
+ * only on loops the counting-loop proof bounced. Everything here follows the
+ * derivation in the section comment; every gate that cannot be made exact
+ * keeps the check.
+ */
+function analyzeLoopInterval(
+  loop: Extract<IrInstr, { k: "while" }>,
+  rec: InductionInfo,
+  entryTop: Frame,
+  counts: number[],
+  userFns: Set<string>,
+  knowledge: KnowledgeState,
+): void {
+  if (knowledge.lens.size === 0) return; // no receiver length law anywhere: nothing to prove
+
+  // -- body walk: collect sites; reject the loop on anything the safety rules
+  //    refuse (mirroring the counting loop's exclusiveness scan, generalized
+  //    to the set of tracked receivers). Each frame carries two chains: the
+  //    real one (spawn limits — the induction registry and the site paths)
+  //    and an all-visible one for producer lookups within the loop, handing
+  //    over to the real chain at the loop entry (`parent: entryTop`), so
+  //    producers outside the loop keep their before-the-loop visibility.
+  interface IFrame {
+    instrs: IrInstr[];
+    i: number;
+    map: Frame["map"];
+    chain: Frame;
+    traceTop: Frame;
+  }
+  const tracked = new Set(knowledge.lens.keys());
+  const sites: { instr: Extract<IrInstr, { k: "call" }>; chain: Frame; traceTop: Frame; pos: number }[] = [];
+  let unsafe = false;
+  const bodyMap = buildMap(loop.body);
+  const stack: IFrame[] = [
+    { instrs: loop.body, i: 0, map: bodyMap, chain: entryTop, traceTop: { map: bodyMap, limit: Infinity, parent: entryTop } },
+  ];
+  drive: while (stack.length > 0) {
+    const fr = stack[stack.length - 1]!;
+    if (fr.i >= fr.instrs.length) {
+      stack.pop();
+      continue;
+    }
+    const pos = fr.i;
+    fr.i++;
+    const instr = fr.instrs[pos]!;
+    if (instr.k === "call") {
+      if (!SAFE_CALLS.has(baseName(instr.func)) || instr.args.length < 1) {
+        unsafe = true;
+        break drive;
+      }
+      const root = findRoot(instr.args[0]!, tracked, { counts, top: fr.traceTop });
+      if (root === undefined) {
+        unsafe = true; // a safe read whose receiver is not tracked: foreign list, refuse the loop
+        break drive;
+      }
+      if (ELIDABLE.has(instr.func) && instr.args.length >= 2) {
+        sites.push({ instr, chain: fr.chain, traceTop: fr.traceTop, pos });
+      }
+    } else if (
+      instr.k === "callIndirect" ||
+      instr.k === "allocClosure" ||
+      instr.k === "allocDyn" ||
+      instr.k === "allocStruct" ||
+      instr.k === "allocEnum" ||
+      instr.k === "concatN" ||
+      instr.k === "storeField"
+    ) {
+      unsafe = true;
+      break drive;
+    } else if (
+      (instr.k === "storeLocal" || instr.k === "declareLocal") &&
+      tracked.has(instr.k === "storeLocal" ? instr.dst : instr.local)
+    ) {
+      unsafe = true; // rebinding a tracked receiver inside the loop
+      break drive;
+    }
+    if (instr.k === "if") {
+      const child: Frame = { map: fr.map, limit: pos, parent: fr.chain };
+      stack.push(
+        { instrs: instr.else, i: 0, map: buildMap(instr.else), chain: child, traceTop: { map: buildMap(instr.else), limit: Infinity, parent: fr.traceTop } },
+        { instrs: instr.then, i: 0, map: buildMap(instr.then), chain: child, traceTop: { map: buildMap(instr.then), limit: Infinity, parent: fr.traceTop } },
+      );
+    } else if (instr.k === "while") {
+      const child: Frame = { map: fr.map, limit: pos, parent: fr.chain };
+      stack.push(
+        { instrs: instr.body, i: 0, map: buildMap(instr.body), chain: child, traceTop: { map: buildMap(instr.body), limit: Infinity, parent: fr.traceTop } },
+        { instrs: instr.condInstrs, i: 0, map: buildMap(instr.condInstrs), chain: child, traceTop: { map: buildMap(instr.condInstrs), limit: Infinity, parent: fr.traceTop } },
+      );
+    } else if (instr.k === "blockScope") {
+      const child: Frame = { map: fr.map, limit: pos, parent: fr.chain };
+      stack.push({ instrs: instr.body, i: 0, map: buildMap(instr.body), chain: child, traceTop: { map: buildMap(instr.body), limit: Infinity, parent: fr.traceTop } });
+    }
+  }
+  if (unsafe) return;
+
+  // -- rename gate, per site. -------------------------------------------------
+  for (const site of sites) {
+    if (site.instr.func.includes("_unchecked")) continue; // already renamed (a nested loop's own pass ran first)
+    const unchecked = `${site.instr.func}_unchecked`;
+    if (userFns.has(unchecked)) continue;
+    const root = findRoot(site.instr.args[0]!, tracked, { counts, top: site.traceTop });
+    if (root === undefined) continue;
+    const len = knowledge.lens.get(root);
+    if (len === undefined) continue;
+    const idx = resolveLocal(site.instr.args[1]!, { counts, top: site.chain, producers: site.traceTop, sitePos: site.pos }, 0);
+    if (idx === undefined) continue;
+    // Lower gate: the index is a numeric constant >= 0 (never negative).
+    if (!fIsConst(idx.lo) || idx.lo.const < 0 || Math.abs(idx.lo.const) >= FORM_CONST_LIMIT) continue;
+    // Upper gate: length - index-high folds to a positive numeric constant
+    // (with the build law's start slack — see the section comment).
+    const diff = fSub(len.form, idx.hi);
+    if (!fIsConst(diff)) continue;
+    const slack = Math.max(1, (len.buildStart ?? 0) + 1);
+    if (diff.const < slack || Math.abs(diff.const) >= FORM_CONST_LIMIT) continue;
+    site.instr.func = unchecked;
   }
 }

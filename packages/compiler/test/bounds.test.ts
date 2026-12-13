@@ -1,5 +1,8 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import path from "node:path";
 import {
   compile,
   instantiateRho,
@@ -580,6 +583,693 @@ describe("bounds: range-analysis elision", () => {
     );
     assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
     assert.ok(!allCalls(result.ir!).some((n) => n.includes("_unchecked")));
+  });
+});
+
+describe("bounds: interval analysis (proven shapes)", () => {
+  it("affine offsets over one induction elide (j - 1, k + 1)", () => {
+    const result = compile(
+      `fn main() -> i32 {
+        let n = 8;
+        let mut a: Array[i32] = array_new();
+        let mut i = 0;
+        while i < n {
+          a.push(i * 2);
+          i += 1;
+        }
+        let mut s = 0;
+        let mut j = 1;
+        while j < n {
+          s += a.get(j - 1);
+          j += 1;
+        }
+        let mut t = 0;
+        let mut k = 0;
+        while k < n - 1 {
+          t += a.get(k + 1);
+          k += 1;
+        }
+        s + t
+      }`,
+    );
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    const names = callsOf(result.ir!.funcs.find((fn) => fn.name === "main")!);
+    assert.ok(names.includes("rho_array_get_unchecked_b"), "offset gets elided");
+    assert.ok(!names.includes("rho_array_get_b") && !names.includes("rho_array_get"), "no checked get left");
+  });
+
+  it("a build loop's law carries to a later loop over the same bound", () => {
+    const result = compile(
+      `fn main() -> i32 {
+        let n = 8;
+        let mut a: Array[i32] = array_new();
+        let mut i = 0;
+        while i < n {
+          a.push(i * 2);
+          i += 1;
+        }
+        let mut s = 0;
+        let mut j = 0;
+        while j < n {
+          s += a.get(j);
+          j += 1;
+        }
+        s
+      }`,
+    );
+    assert.equal(result.ok, true);
+    const names = callsOf(result.ir!.funcs.find((fn) => fn.name === "main")!);
+    assert.ok(names.includes("rho_array_get_unchecked_b"), "the read loop elided via the build law");
+    assert.ok(!names.some((n) => n === "rho_array_get" || n === "rho_array_get_b"), "no checked get left");
+  });
+
+  it("a plain-local constant bound elides without any snapshot", () => {
+    // taps is a plain constant local: the fast path demands a length call and
+    // bounces; the interval analysis folds the bound and the build law pins
+    // the receiver's length to it.
+    const result = compile(
+      `fn main() -> i32 {
+        let taps = 4;
+        let mut cs: Array[i32] = array_new();
+        let mut k = 0;
+        while k < taps {
+          cs.push(k);
+          k += 1;
+        }
+        let mut s = 0;
+        let mut k2 = 0;
+        while k2 < taps {
+          s += cs.get(k2);
+          k2 += 1;
+        }
+        s
+      }`,
+    );
+    assert.equal(result.ok, true);
+    const names = callsOf(result.ir!.funcs.find((fn) => fn.name === "main")!);
+    assert.ok(names.includes("rho_array_get_unchecked_b"), "constant-bound loop elided");
+  });
+
+  it("two nested inductions compose (xs.get(idx - k2), the fir shape)", async () => {
+    // The real fir kernel shape scaled down: outer idx over total, inner k2
+    // over taps, xs built to total and cs to taps. Both inner sites elide.
+    const value = await runMain(
+      `fn main() -> i32 {
+        let taps = 3;
+        let total = 6;
+        let mut xs: Array[i32] = array_new();
+        let mut i = 0;
+        while i < total {
+          xs.push(i);
+          i += 1;
+        }
+        let mut cs: Array[i32] = array_new();
+        let mut k = 0;
+        while k < taps {
+          cs.push(k * 2);
+          k += 1;
+        }
+        let mut acc = 0;
+        let mut idx = taps - 1;
+        while idx < total {
+          let mut k2 = 0;
+          while k2 < taps {
+            acc += cs.get(k2) + xs.get(idx - k2);
+            k2 += 1;
+          }
+          idx += 1;
+        }
+        acc
+      }`,
+    );
+    // acc = sum over idx in {2..5} of sum over k2 in {0..2} of (2*k2 + (idx - k2))
+    //     = sum over idx of (3 + 3*idx) = 12 + 3*(2+3+4+5) = 54
+    assert.equal(value, 54);
+  });
+
+  it("an offset local composes (buf.get(base + c), the luma shape)", async () => {
+    const value = await runMain(
+      `fn main() -> i32 {
+        let pixels = 4;
+        let len = pixels * 4;
+        let mut buf: Array[i32] = array_new();
+        let mut i = 0;
+        while i < len {
+          buf.push(i);
+          i += 1;
+        }
+        let mut sum = 0;
+        let mut p = 0;
+        while p < pixels {
+          let base = p * 4;
+          let r = buf.get(base);
+          let g = buf.get(base + 1);
+          let b = buf.get(base + 2);
+          sum += r * 100 + g * 10 + b;
+          p += 1;
+        }
+        sum
+      }`,
+    );
+    // pixel p reads 4p, 4p+1, 4p+2: r*100 + g*10 + b = 444p + 12
+    assert.equal(value, 12 + 456 + 900 + 1344);
+  });
+
+  it("a step of 2 elides when the bound is numeric and the range stays inside", async () => {
+    // Entry values are 0, 2, 4 (all <= n - 1); the interval law covers
+    // non-unit steps over numeric bounds. a holds 0..5 (n = 6).
+    const value = await runMain(
+      `fn main() -> i32 {
+        let n = 6;
+        let mut a: Array[i32] = array_new();
+        let mut i = 0;
+        while i < n {
+          a.push(i);
+          i += 1;
+        }
+        let mut s = 0;
+        let mut j = 0;
+        while j < 5 {
+          s += a.get(j);
+          j += 2;
+        }
+        s
+      }`,
+    );
+    assert.equal(value, 0 + 2 + 4);
+  });
+});
+
+describe("bounds: interval analysis (uncertainty keeps the check)", () => {
+  it("a bound with no length tie keeps the checks (unbounded induction)", () => {
+    // The read loop's bound m is a second parameter: its value is not tied to
+    // the build law's n, so the difference does not fold and the site stays
+    // checked.
+    const result = compile(
+      `fn f(n: i32, m: i32) -> i32 {
+        let mut a: Array[i32] = array_new();
+        let mut i = 0;
+        while i < n {
+          a.push(i);
+          i += 1;
+        }
+        let mut s = 0;
+        let mut j = 0;
+        while j < m {
+          s += a.get(j);
+          j += 1;
+        }
+        s
+      }
+      fn main() -> i32 { f(0, 0) }`,
+    );
+    assert.equal(result.ok, true);
+    assert.ok(!allCalls(result.ir!).some((n) => n.includes("_unchecked")), "nothing elided");
+  });
+
+  it("an index multiplied by 2 keeps its check (diff does not fold to slack)", () => {
+    // j reaches 4 (entry values 0..4), so j * 2 reaches 8 = the length: the
+    // length-minus-index-high difference is exactly 0, below the required
+    // slack, and the site stays checked.
+    const result = compile(
+      `fn main() -> i32 {
+        let n = 8;
+        let mut a: Array[i32] = array_new();
+        let mut i = 0;
+        while i < n {
+          a.push(i);
+          i += 1;
+        }
+        let mut s = 0;
+        let mut j = 0;
+        while j < 5 {
+          s += a.get(j * 2);
+          j += 1;
+        }
+        s
+      }`,
+    );
+    assert.equal(result.ok, true);
+    assert.ok(!allCalls(result.ir!).some((n) => n.includes("_unchecked")), "the *2 index keeps its check");
+  });
+
+  it("a zero step is not an induction and keeps the checks", () => {
+    // `i += 0` makes no progress; the induction law refuses steps below 1,
+    // so nothing about i's range is provable. (The loop would not terminate;
+    // this pins the IR only.)
+    const result = compile(
+      `fn main() -> i32 {
+        let n = 8;
+        let mut a: Array[i32] = array_new();
+        let mut i = 0;
+        while i < n {
+          a.push(i);
+          i += 1;
+        }
+        let mut s = 0;
+        let mut j = 0;
+        while j < n {
+          s += a.get(j);
+          j += 0;
+        }
+        s
+      }`,
+    );
+    assert.equal(result.ok, true);
+    assert.ok(!allCalls(result.ir!).some((n) => n.includes("_unchecked")), "nothing elided");
+  });
+
+  it("a second write to the induction in the body keeps the checks", () => {
+    const result = compile(
+      `fn main() -> i32 {
+        let n = 8;
+        let mut a: Array[i32] = array_new();
+        let mut i = 0;
+        while i < n {
+          a.push(i);
+          i += 1;
+        }
+        let mut s = 0;
+        let mut j = 0;
+        while j < n {
+          s += a.get(j);
+          if s > 1000 {
+            j = 5;
+          }
+          j += 1;
+        }
+        s
+      }`,
+    );
+    assert.equal(result.ok, true);
+    assert.ok(!allCalls(result.ir!).some((n) => n.includes("_unchecked")), "nothing elided");
+  });
+
+  it("a downward loop (`<=` with step -1) keeps the checks", () => {
+    // The condition is inclusive and the step negative: the induction law
+    // refuses it wholesale (a shrinking counter's range claim would rest on
+    // the wrong monotonicity).
+    const result = compile(
+      `fn main() -> i32 {
+        let n = 8;
+        let mut a: Array[i32] = array_new();
+        let mut i = 0;
+        while i < n {
+          a.push(i);
+          i += 1;
+        }
+        let mut s = 0;
+        let mut j = 4;
+        while j <= 4 {
+          s += a.get(j);
+          j -= 1;
+        }
+        s
+      }`,
+    );
+    assert.equal(result.ok, true);
+    assert.ok(!allCalls(result.ir!).some((n) => n.includes("_unchecked")), "nothing elided");
+  });
+
+  it("a symbolic bound with a step of 2 keeps the checks (wrap headroom)", () => {
+    // With a step >= 2 the post-step value can reach bound - 1 + step, which
+    // wraps for a bound of unknown magnitude; the law refuses the
+    // combination outright (bounds.ts, wrap-safety clause).
+    const result = compile(
+      `fn f(n: i32) -> i32 {
+        let mut a: Array[i32] = array_new();
+        let mut i = 0;
+        while i < n {
+          a.push(i);
+          i += 1;
+        }
+        let mut s = 0;
+        let mut j = 0;
+        while j < n {
+          s += a.get(j);
+          j += 2;
+        }
+        s
+      }
+      fn main() -> i32 { f(0) }`,
+    );
+    assert.equal(result.ok, true);
+    assert.ok(!allCalls(result.ir!).some((n) => n.includes("_unchecked")), "nothing elided");
+  });
+
+  it("a start within 2^30 of the i32 boundary keeps the checks (overflow headroom)", () => {
+    // The arithmetic would be in range (j - base spans 0..5 over a 6-element
+    // array), but the induction starts at 2^30: every numeric endpoint that
+    // far from the wrap boundary is refused, check stays.
+    const result = compile(
+      `fn main() -> i32 {
+        let n = 6;
+        let mut a: Array[i32] = array_new();
+        let mut i = 0;
+        while i < n {
+          a.push(i);
+          i += 1;
+        }
+        let base = 1073741824;
+        let mut s = 0;
+        let mut j = base;
+        while j < base + 6 {
+          s += a.get(j - base);
+          j += 1;
+        }
+        s
+      }`,
+    );
+    assert.equal(result.ok, true);
+    assert.ok(!allCalls(result.ir!).some((n) => n.includes("_unchecked")), "nothing elided");
+  });
+
+  it("a push into the receiver inside the consuming loop keeps the checks", () => {
+    const result = compile(
+      `fn main() -> i32 {
+        let n = 8;
+        let mut a: Array[i32] = array_new();
+        let mut i = 0;
+        while i < n {
+          a.push(i);
+          i += 1;
+        }
+        let mut s = 0;
+        let mut j = 0;
+        while j < n {
+          a.push(j);
+          s += a.get(j);
+          j += 1;
+        }
+        s
+      }`,
+    );
+    assert.equal(result.ok, true);
+    assert.ok(!allCalls(result.ir!).some((n) => n.includes("_unchecked")), "nothing elided");
+  });
+
+  it("an alias parked in a multi-write local voids the build law at the copy", () => {
+    // `x = a` copies the receiver into a slot written more than once — a
+    // copy the alias tracer refuses to follow. A call through such a slot
+    // could still reach the array, so the law dies at the copy itself, not
+    // at the call: the read loop below keeps its checks.
+    const result = compile(
+      `fn chew(a: Array[i32]) -> i32 {
+        a.pop();
+        0
+      }
+      fn main() -> i32 {
+        let n = 8;
+        let mut a: Array[i32] = array_new();
+        let mut i = 0;
+        while i < n {
+          a.push(i);
+          i += 1;
+        }
+        let mut x = a;
+        x = a;
+        let gone = chew(x);
+        let mut s = 0;
+        let mut j = 0;
+        while j < n {
+          s += a.get(j);
+          j += 1;
+        }
+        s + gone
+      }`,
+    );
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    assert.ok(!allCalls(result.ir!).some((n) => n.includes("_unchecked")), "nothing elided");
+  });
+
+  it("a second build loop on the same array voids the first build's law", () => {
+    // The second build loop adds n more elements (the first loop's push made
+    // the array allocation-fresh, so the second build cannot claim the
+    // length equals its own bound).
+    const result = compile(
+      `fn main() -> i32 {
+        let n = 8;
+        let mut a: Array[i32] = array_new();
+        let mut i = 0;
+        while i < n {
+          a.push(i);
+          i += 1;
+        }
+        let mut i2 = 0;
+        while i2 < n {
+          a.push(i2);
+          i2 += 1;
+        }
+        let mut s = 0;
+        let mut j = 0;
+        while j < n {
+          s += a.get(j);
+          j += 1;
+        }
+        s
+      }`,
+    );
+    assert.equal(result.ok, true);
+    assert.ok(!allCalls(result.ir!).some((n) => n.includes("_unchecked")), "nothing elided");
+  });
+
+  it("a foreign call between the build and the read keeps the checks", () => {
+    // `touch(a)` receives the array between the build loop and the read
+    // loop: it could pop, push, or stash an alias, so the build law dies in
+    // the gap and the read loop keeps its checks. (main never runs; the
+    // pop would trap on the empty array.)
+    const result = compile(
+      `fn touch(a: Array[i32]) -> i32 {
+        a.pop();
+        0
+      }
+      fn main() -> i32 {
+        let n = 8;
+        let mut a: Array[i32] = array_new();
+        let mut i = 0;
+        while i < n {
+          a.push(i);
+          i += 1;
+        }
+        let gone = touch(a);
+        let mut s = 0;
+        let mut j = 0;
+        while j < n {
+          s += a.get(j);
+          j += 1;
+        }
+        s + gone
+      }`,
+    );
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    const main = result.ir!.funcs.find((fn) => fn.name === "main")!;
+    assert.ok(!callsOf(main).some((n) => n.includes("_unchecked")), "nothing elided in main");
+  });
+});
+
+describe("bounds: interval analysis (the traps must survive the proofs)", () => {
+  it("a site after the step keeps its check and traps at the interval edge", async () => {
+    // The step runs BEFORE the get: the observed value is one past the
+    // body-entry law (entry 0..2, observed 1..3), so a naive proof would
+    // rename and skip the trap at 3. The path-order rule counts the step,
+    // the gate refuses, and the checked helper must fire.
+    const rec = await trapRecord(
+      `fn main() -> i32 {
+        let n = 3;
+        let mut a: Array[i32] = array_new();
+        let mut i = 0;
+        while i < n {
+          a.push(i);
+          i += 1;
+        }
+        let mut s = 0;
+        let mut j = 0;
+        while j < n {
+          j += 1;
+          s += a.get(j);
+        }
+        s
+      }`,
+    );
+    assert.equal(rec.kind, TRAP_KIND_INDEX_OOB);
+    assert.equal(rec.index, 3);
+    assert.equal(rec.length, 3);
+  });
+
+  it("an inclusive bound keeps its check and traps at the last index", async () => {
+    // `j <= n - 1` observes values up to n - 1 = the length when the array
+    // holds n - 1 elements built with a build loop over a different bound...
+    // here: 3 elements, indices 0..3, the visit at 3 must trap.
+    const rec = await trapRecord(
+      `fn main() -> i32 {
+        let n = 3;
+        let mut a: Array[i32] = array_new();
+        let mut i = 0;
+        while i < n {
+          a.push(i);
+          i += 1;
+        }
+        let mut s = 0;
+        let mut j = 0;
+        while j <= n {
+          s += a.get(j);
+          j += 1;
+        }
+        s
+      }`,
+    );
+    assert.equal(rec.kind, TRAP_KIND_INDEX_OOB);
+    assert.equal(rec.index, 3);
+    assert.equal(rec.length, 3);
+  });
+
+  it("the *2 index whose range reaches the length traps (the check still fires)", async () => {
+    const rec = await trapRecord(
+      `fn main() -> i32 {
+        let n = 8;
+        let mut a: Array[i32] = array_new();
+        let mut i = 0;
+        while i < n {
+          a.push(i);
+          i += 1;
+        }
+        let mut s = 0;
+        let mut j = 0;
+        while j < 5 {
+          s += a.get(j * 2);
+          j += 1;
+        }
+        s
+      }`,
+    );
+    assert.equal(rec.kind, TRAP_KIND_INDEX_OOB);
+    assert.equal(rec.index, 8);
+    assert.equal(rec.length, 8);
+  });
+
+  it("a computed bound whose reach equals the length traps (the slack gate holds)", async () => {
+    // The bound `n - 1` is computed in the condition block and the array
+    // holds exactly that many elements, so `k + 1` reaches the length: the
+    // length-minus-index-high difference folds to 0 — below the required
+    // slack — and the recognized induction must not rename this site.
+    const rec = await trapRecord(
+      `fn main() -> i32 {
+        let n = 6;
+        let mut a: Array[i32] = array_new();
+        let mut i = 0;
+        while i < n - 1 {
+          a.push(i);
+          i += 1;
+        }
+        let mut s = 0;
+        let mut k = 0;
+        while k < n - 1 {
+          s += a.get(k + 1);
+          k += 1;
+        }
+        s
+      }`,
+    );
+    assert.equal(rec.kind, TRAP_KIND_INDEX_OOB);
+    assert.equal(rec.index, 5);
+    assert.equal(rec.length, 5);
+  });
+});
+
+describe("bounds: interval analysis (kernel payoff)", () => {
+  // lab/kernels sits four levels up from the compiled test file
+  // (packages/compiler/dist/test/ -> rho/lab/kernels/), the same walk
+  // parser.test.ts uses for examples/.
+  const kernelDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../../lab/kernels");
+  const readKernel = (name: string): string => readFileSync(path.join(kernelDir, `${name}.rho`), "utf8");
+
+  /** The lab's small-size golden checksums (the same numbers tools/lab.test.mjs pins). */
+  const baseline = JSON.parse(
+    readFileSync(path.resolve(kernelDir, "../results/baseline.json"), "utf8"),
+  ) as { kernels: Record<string, { checksums: { small: string } }> };
+
+  /**
+   * Rewrite a kernel's size functions to the small set, the exact three-line
+   * shape lab/common.mjs demands from the committed kernels.
+   */
+  function applySmall(source: string, sizes: Record<string, number>): string {
+    let out = source;
+    for (const [key, value] of Object.entries(sizes)) {
+      const pattern = new RegExp(`^fn ${key}\\(\\) -> i32 \\{\\n  \\d+\\n\\}$`, "m");
+      assert.match(out, pattern, `size function ${key} not found in the expected shape`);
+      out = out.replace(pattern, `fn ${key}() -> i32 {\n  ${value}\n}`);
+    }
+    return out;
+  }
+
+  /** Renamed call counts across a whole module, by renamed helper name. */
+  function renamedCounts(ir: NonNullable<ReturnType<typeof compile>["ir"]>): Map<string, number> {
+    const counts = new Map<string, number>();
+    for (const fn of ir.funcs) {
+      for (const name of callsOf(fn)) {
+        if (name.includes("_unchecked")) counts.set(name, (counts.get(name) ?? 0) + 1);
+      }
+    }
+    return counts;
+  }
+
+  async function checksumOf(source: string): Promise<string> {
+    const result = compile(source);
+    assert.equal(result.ok, true, result.diagnostics.map((d) => d.message).join("; "));
+    assert.ok(result.rcVerify?.ok, "RC balance must verify");
+    let text = "";
+    const instance = await instantiateRho(result.wasm!.slice(), (chunk, fd) => {
+      if (fd === 1) text += chunk;
+    });
+    // Run the kernel: `main` prints the checksum line; instantiateRho only
+    // instantiates, so without this call stdout stays empty and the golden
+    // comparison below would compare nothing.
+    (instance.exports["main"] as () => unknown)();
+    const live = (instance.exports["__rho_live_objects"] as () => number)();
+    assert.equal(live, 0, "the elided kernel must be leak-free");
+    const match = /^checksum (-?\d+)\n$/.exec(text);
+    const digits = match?.[1];
+    assert.ok(digits !== undefined, `kernel stdout was not 'checksum <integer>': ${JSON.stringify(text)}`);
+    return BigInt(digits).toString();
+  }
+
+  it("fir.rho: both hot sites elide (cs.get(k2), xs.get(idx - k2))", () => {
+    const result = compile(readKernel("fir"), { path: "fir.rho" });
+    assert.equal(result.ok, true, result.diagnostics.map((d) => d.message).join("; "));
+    const counts = renamedCounts(result.ir!);
+    const total = [...counts.values()].reduce((a, b) => a + b, 0);
+    console.log(`[interval payoff] fir.rho renamed sites: ${JSON.stringify([...counts])} (total ${total})`);
+    assert.equal(total, 2, "fir must rename exactly the two inner-loop gets");
+    assert.equal(counts.get("rho_array_get_unchecked_b"), 2, "both are f32 gets riding borrowed receivers");
+  });
+
+  it("luma.rho: the set and all three offset gets elide", () => {
+    const result = compile(readKernel("luma"), { path: "luma.rho" });
+    assert.equal(result.ok, true, result.diagnostics.map((d) => d.message).join("; "));
+    const counts = renamedCounts(result.ir!);
+    const total = [...counts.values()].reduce((a, b) => a + b, 0);
+    console.log(`[interval payoff] luma.rho renamed sites: ${JSON.stringify([...counts])} (total ${total})`);
+    assert.equal(total, 4, "luma must rename exactly buf.set(i2), buf.get(base), buf.get(base + 1), buf.get(base + 2)");
+    assert.equal(counts.get("rho_array_set_unchecked_b"), 1);
+    assert.equal(counts.get("rho_array_get_unchecked_b"), 3);
+  });
+
+  it("mandel.rho keeps every check (its hot loop is not a recognized shape)", () => {
+    // The escape loop's condition is compound (`iter < max_iter && ...`) —
+    // not the three-instruction induction shape — so nothing may rename.
+    const result = compile(readKernel("mandel"), { path: "mandel.rho" });
+    assert.equal(result.ok, true);
+    assert.equal(renamedCounts(result.ir!).size, 0, "mandel renames nothing");
+  });
+
+  it("the elided kernels still print the golden checksums on the small sizes", async () => {
+    // The small-size goldens from the committed lab baseline, executed
+    // through the renamed code paths (fir's f32 gets, luma's byte set and
+    // gets) — the same numbers tools/lab.test.mjs pins.
+    const firLine = await checksumOf(applySmall(readKernel("fir"), { samples: 65536 }));
+    assert.equal(firLine, baseline.kernels.fir!.checksums.small);
+    const lumaLine = await checksumOf(applySmall(readKernel("luma"), { width: 480, height: 270, frames: 2 }));
+    assert.equal(lumaLine, baseline.kernels.luma!.checksums.small);
   });
 });
 
