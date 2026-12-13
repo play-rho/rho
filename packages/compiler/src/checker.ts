@@ -1372,6 +1372,39 @@ class Checker {
   }
 
   /**
+   * The diagnostic for `Name[...]` where `Name` takes no type arguments. A
+   * known non-generic struct/enum keeps the expression-position wording
+   * ("struct 'S' is not generic and takes no type arguments"); a trait routes
+   * through `notATypeName` (its 'dyn' guidance is the fix); anything else is
+   * the plain unknown-type message, so a typo is never blamed on generics.
+   */
+  private notGenericOrUnknown(name: string, place: string): string {
+    const known = this.ctx.lookup(name);
+    if (known?.kind === "struct") {
+      return `struct '${name}' is not generic and takes no type arguments`;
+    }
+    if (known?.kind === "enum") {
+      return `enum '${name}' is not generic and takes no type arguments`;
+    }
+    return notATypeName(this.traits, name, place);
+  }
+
+  /**
+   * The diagnostic for `Name::Variant` where `Name` is no enum. When the name
+   * IS something the user declared, say what it is: "unknown enum 'id'" on a
+   * function reads like a resolver bug instead of a wrong `::` use.
+   */
+  private notAnEnumName(name: string): string {
+    if (this.lookupLocal(name) !== undefined) {
+      return `'${name}' is a variable, not an enum: '::' names an enum's variants, like 'Result::Ok'`;
+    }
+    if (this.functions.has(name)) {
+      return `'${name}' is a function, not an enum: '::' names an enum's variants, like 'Result::Ok'`;
+    }
+    return `unknown enum '${name}'`;
+  }
+
+  /**
    * Validate the name and type parameters of a generic declaration:
    * the name must not collide with another type (a generic whose name shadows
    * a built-in generic such as `Option` would hijack its syntax), and every
@@ -1441,10 +1474,10 @@ class Checker {
           );
         }
       } else if (arity === undefined) {
-        this.error(`unknown generic type '${te.name}'`, te.span);
+        this.error(this.notGenericOrUnknown(te.name, ` in ${where}`), te.span);
       } else if (te.typeArgs.length !== arity) {
         this.error(
-          `${te.name} expects ${arity} type argument(s), found ${te.typeArgs.length}`,
+          `type '${te.name}' expects ${arity} type argument(s), found ${te.typeArgs.length}`,
           te.span,
         );
       }
@@ -1622,7 +1655,7 @@ class Checker {
     if (typeExpr.typeArgs.length > 0) {
       if (typeExpr.name === "Option") {
         if (typeExpr.typeArgs.length !== 1) {
-          this.error(`Option expects 1 type argument, found ${typeExpr.typeArgs.length}`, typeExpr.span);
+          this.error(`type 'Option' expects 1 type argument(s), found ${typeExpr.typeArgs.length}`, typeExpr.span);
           return { kind: "error" };
         }
         const inner = this.resolveTypeExpr(typeExpr.typeArgs[0]!);
@@ -1631,7 +1664,7 @@ class Checker {
       }
       if (typeExpr.name === "Result") {
         if (typeExpr.typeArgs.length !== 2) {
-          this.error(`Result expects 2 type arguments, found ${typeExpr.typeArgs.length}`, typeExpr.span);
+          this.error(`type 'Result' expects 2 type argument(s), found ${typeExpr.typeArgs.length}`, typeExpr.span);
           return { kind: "error" };
         }
         const okT = this.resolveTypeExpr(typeExpr.typeArgs[0]!);
@@ -1641,7 +1674,7 @@ class Checker {
       }
       if (typeExpr.name === "weak") {
         if (typeExpr.typeArgs.length !== 1) {
-          this.error(`weak expects 1 type argument, found ${typeExpr.typeArgs.length}`, typeExpr.span);
+          this.error(`type 'weak' expects 1 type argument(s), found ${typeExpr.typeArgs.length}`, typeExpr.span);
           return { kind: "error" };
         }
         const inner = this.resolveTypeExpr(typeExpr.typeArgs[0]!);
@@ -1654,7 +1687,7 @@ class Checker {
       }
       if (typeExpr.name === "Array") {
         if (typeExpr.typeArgs.length !== 1) {
-          this.error(`Array expects 1 type argument, found ${typeExpr.typeArgs.length}`, typeExpr.span);
+          this.error(`type 'Array' expects 1 type argument(s), found ${typeExpr.typeArgs.length}`, typeExpr.span);
           return { kind: "error" };
         }
         const elem = this.resolveTypeExpr(typeExpr.typeArgs[0]!);
@@ -1663,7 +1696,7 @@ class Checker {
       }
       if (typeExpr.name === "Map") {
         if (typeExpr.typeArgs.length !== 2) {
-          this.error(`Map expects 2 type arguments, found ${typeExpr.typeArgs.length}`, typeExpr.span);
+          this.error(`type 'Map' expects 2 type argument(s), found ${typeExpr.typeArgs.length}`, typeExpr.span);
           return { kind: "error" };
         }
         const key = this.resolveTypeExpr(typeExpr.typeArgs[0]!);
@@ -1674,7 +1707,7 @@ class Checker {
       }
       if (typeExpr.name === "Set") {
         if (typeExpr.typeArgs.length !== 1) {
-          this.error(`Set expects 1 type argument, found ${typeExpr.typeArgs.length}`, typeExpr.span);
+          this.error(`type 'Set' expects 1 type argument(s), found ${typeExpr.typeArgs.length}`, typeExpr.span);
           return { kind: "error" };
         }
         const elem = this.resolveTypeExpr(typeExpr.typeArgs[0]!);
@@ -1696,10 +1729,7 @@ class Checker {
         if (args.some((a) => a.kind === "error")) return { kind: "error" };
         return this.instantiateUserType(genericDecl, args, typeExpr.span);
       }
-      this.error(
-        `unknown generic type '${typeExpr.name}'`,
-        typeExpr.span,
-      );
+      this.error(this.notGenericOrUnknown(typeExpr.name, ""), typeExpr.span);
       return { kind: "error" };
     }
     // A bare use of a user-generic type: usable only with explicit arguments.
@@ -3346,6 +3376,13 @@ class Checker {
       );
       return { kind: "error" };
     }
+    if (expr.name === "self") {
+      this.error(
+        "undefined variable 'self'; 'self' names the receiver inside an impl method",
+        expr.span,
+      );
+      return { kind: "error" };
+    }
     this.error(`undefined variable '${expr.name}'`, expr.span);
     return { kind: "error" };
   }
@@ -3587,7 +3624,7 @@ class Checker {
         );
         return undefined;
       }
-      this.error(`unknown enum '${enumName}'`, span);
+      this.error(this.notAnEnumName(enumName), span);
       return undefined;
     }
     const index = type.def.variants.findIndex((v) => v.name === variantName);
@@ -5678,7 +5715,7 @@ class Checker {
     for (const param of params) {
       this.declareLocal(param.name, param.type, false, param.nameSpan);
     }
-    const bodyType = this.checkBlock(expr.body, returnType);
+    const bodyType = this.checkBlock(expr.body, returnType, "function body");
     this.popScope();
     this.captureRecorders.pop();
     this.fnCtx = prevFnCtx;
@@ -5707,7 +5744,12 @@ class Checker {
     return fnType;
   }
 
-  private checkBlock(block: BlockExpr, expected: RhoType | undefined): RhoType {
+  /**
+   * Check a block against `expected`. `context` names the block's role in the
+   * type-mismatch diagnostic ("function body", "then branch", "loop body", or
+   * the plain "block value") so the message says whose expectation failed.
+   */
+  private checkBlock(block: BlockExpr, expected: RhoType | undefined, context = "block value"): RhoType {
     this.pushScope();
     let resultType: RhoType = this.ctx.unit;
 
@@ -5718,7 +5760,7 @@ class Checker {
     if (block.tail !== undefined) {
       resultType = this.checkExpr(block.tail, expected);
       if (expected !== undefined && resultType.kind !== "error") {
-        this.unify(resultType, expected, block.tail.span, "block value");
+        this.unify(resultType, expected, block.tail.span, context);
       }
     } else if (blockDiverges(block)) {
       resultType = expected ?? this.ctx.unit;
@@ -5738,7 +5780,7 @@ class Checker {
     let branchExpected = expected;
     if (expr.elseBranch === undefined) {
       // if without else evaluates to unit
-      const thenType = this.checkBlock(expr.thenBranch, this.ctx.unit);
+      const thenType = this.checkBlock(expr.thenBranch, this.ctx.unit, "then branch");
       if (thenType.kind !== "error" && !typesEqual(thenType, this.ctx.unit)) {
         this.warning(
           "value of 'if' expression without 'else' is discarded",
@@ -5748,12 +5790,12 @@ class Checker {
       return this.ctx.unit;
     }
 
-    const thenType = this.checkBlock(expr.thenBranch, branchExpected);
+    const thenType = this.checkBlock(expr.thenBranch, branchExpected, "then branch");
     let elseType: RhoType;
     if (expr.elseBranch.kind === "IfExpr") {
       elseType = this.checkIfExpr(expr.elseBranch, branchExpected);
     } else {
-      elseType = this.checkBlock(expr.elseBranch, branchExpected);
+      elseType = this.checkBlock(expr.elseBranch, branchExpected, "else branch");
     }
 
     if (thenType.kind === "error" || elseType.kind === "error") {
@@ -5889,7 +5931,7 @@ class Checker {
       if (missing.length > 0) {
         this.error(
           this.exhaustiveMessage(
-            `match is not exhaustive: missing variant(s) ${missing.map((m) => `'${m}'`).join(", ")}`,
+            `match is not exhaustive: missing variant(s) ${missing.map((m) => `'${m}'`).join(", ")}; add arms for them, or a catch-all '_ =>'`,
             infos,
           ),
           expr.span,
@@ -6383,7 +6425,7 @@ class Checker {
       } else {
         const named = this.ctx.lookup(pattern.enumName);
         if (named === undefined || named.kind !== "enum") {
-          this.error(`unknown enum '${pattern.enumName}'`, pattern.span);
+          this.error(this.notAnEnumName(pattern.enumName), pattern.span);
           return { kind: "wildcard" };
         }
         if (named.def !== targetDef) {
@@ -6547,6 +6589,20 @@ class Checker {
     });
   }
 
+  /**
+   * The diagnostic for a write to an immutable binding, with the mechanical
+   * next step. A `let` binding is made assignable by changing its own
+   * declaration; a parameter or a `for` variable is immutable by law, so the
+   * fix is a fresh `let mut` binding.
+   */
+  private immutableAssignHint(name: string, local: LocalVar, what = ""): string {
+    const base = `cannot assign to ${what}immutable variable '${name}'`;
+    if (local.letStmt !== undefined) {
+      return `${base}; change its declaration to 'let mut ${name}'`;
+    }
+    return `${base}; parameters and 'for' variables are immutable — introduce a 'let mut' binding`;
+  }
+
   private placeMutabilityError(target: AssignTarget): string | undefined {
     if (target.kind === "VarTarget") {
       const local = this.lookupLocal(target.name);
@@ -6570,7 +6626,7 @@ class Checker {
         return `cannot assign to captured variable '${target.name}'; captures are immutable`;
       }
       if (local.boxed) return undefined;
-      if (!local.mutable) return `cannot assign to immutable variable '${target.name}'`;
+      if (!local.mutable) return this.immutableAssignHint(target.name, local);
       return undefined;
     }
     // Index assignment is sugar over the `set` METHOD, which takes any
@@ -6612,7 +6668,7 @@ class Checker {
       }
       if (local.boxed) return undefined;
       if (!local.mutable) {
-        return `cannot assign to field of immutable variable '${(object as IdentExpr).name}'`;
+        return this.immutableAssignHint((object as IdentExpr).name, local, "field of ");
       }
       return undefined;
     }
@@ -6753,10 +6809,10 @@ class Checker {
     this.pushLoopLabel(stmt);
     if (this.fnCtx !== undefined) {
       this.fnCtx.loopDepth++;
-      this.checkBlock(stmt.body, this.ctx.unit);
+      this.checkBlock(stmt.body, this.ctx.unit, "loop body");
       this.fnCtx.loopDepth--;
     } else {
-      this.checkBlock(stmt.body, this.ctx.unit);
+      this.checkBlock(stmt.body, this.ctx.unit, "loop body");
     }
     this.popLoopLabel(stmt);
     this.loopScopes.pop();
@@ -6873,10 +6929,10 @@ class Checker {
     this.declareForBindings(stmt, varType);
     if (this.fnCtx !== undefined) {
       this.fnCtx.loopDepth++;
-      this.checkBlock(stmt.body, this.ctx.unit);
+      this.checkBlock(stmt.body, this.ctx.unit, "loop body");
       this.fnCtx.loopDepth--;
     } else {
-      this.checkBlock(stmt.body, this.ctx.unit);
+      this.checkBlock(stmt.body, this.ctx.unit, "loop body");
     }
     this.popLoopLabel(stmt);
     this.loopScopes.pop();
@@ -6993,7 +7049,7 @@ class Checker {
         if (local !== undefined) this.bareParamBoundsById.set(local.id, bounds);
       }
     }
-    const bodyType = this.checkBlock(decl.body, sig.returnType);
+    const bodyType = this.checkBlock(decl.body, sig.returnType, "function body");
 
     // A non-unit function must produce its result either via a tail expression
     // or via at least one return statement.

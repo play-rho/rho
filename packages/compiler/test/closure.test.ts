@@ -922,7 +922,7 @@ describe("closures: checker diagnostics", () => {
         f()
       }
       `,
-      "block value: expected 'i32', found 'bool'",
+      "function body: expected 'i32', found 'bool'",
     );
   });
 

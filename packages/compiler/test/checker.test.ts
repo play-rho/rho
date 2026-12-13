@@ -83,7 +83,7 @@ describe("type checker", () => {
     `;
     const res1 = check(nonExhaustive);
     assert.equal(res1.ok, false);
-    const hit = res1.diagnostics.find((d) => d.message === "match is not exhaustive: missing variant(s) 'Blue'");
+    const hit = res1.diagnostics.find((d) => d.message === "match is not exhaustive: missing variant(s) 'Blue'; add arms for them, or a catch-all '_ =>'");
     assert.ok(hit !== undefined, `exact non-exhaustive message: ${JSON.stringify(res1.diagnostics)}`);
     assert.equal(hit.code, "E0200", "unexpected code for the non-exhaustive message");
 
@@ -827,9 +827,9 @@ describe("return-type mismatch law", () => {
   it("rejects wrong return literals, missing returns, and wrong tails", () => {
     mustFail('fn f() -> i32 { return "s"; } fn main() -> i32 { f() }', "return value: expected 'i32', found 'string'");
     mustFail("fn f() -> i32 { } fn main() -> i32 { f() }", "function 'f' must return a value of type 'i32'");
-    mustFail("fn f() -> i32 { 1.5 } fn main() -> i32 { f() }", "block value: expected 'i32', found 'f64'");
+    mustFail("fn f() -> i32 { 1.5 } fn main() -> i32 { f() }", "function body: expected 'i32', found 'f64'");
     mustFail("fn f() -> unit { return 1; } fn main() -> i32 { f(); 0 }", "return value: expected 'unit', found 'i32'");
-    mustFail("fn f() -> i32 { () } fn main() -> i32 { f() }", "block value: expected 'i32', found 'unit'");
+    mustFail("fn f() -> i32 { () } fn main() -> i32 { f() }", "function body: expected 'i32', found 'unit'");
   });
 
   it("rejects an if without else used as a non-unit value", () => {
@@ -1024,27 +1024,27 @@ describe("checker: type-constructor arity messages are pinned", () => {
   it("the builtin generics name their exact arity", () => {
     expectCheckerError(
       "fn f(a: Option[i32, i32]) -> i32 { 0 } fn main() {}",
-      "Option expects 1 type argument, found 2",
+      "type 'Option' expects 1 type argument(s), found 2",
     );
     expectCheckerError(
       "fn f(a: Result[i32]) -> i32 { 0 } fn main() {}",
-      "Result expects 2 type arguments, found 1",
+      "type 'Result' expects 2 type argument(s), found 1",
     );
     expectCheckerError(
       "fn f(a: Array[i32, i32]) -> i32 { 0 } fn main() {}",
-      "Array expects 1 type argument, found 2",
+      "type 'Array' expects 1 type argument(s), found 2",
     );
     expectCheckerError(
       "fn f(a: Map[i32]) -> i32 { 0 } fn main() {}",
-      "Map expects 2 type arguments, found 1",
+      "type 'Map' expects 2 type argument(s), found 1",
     );
     expectCheckerError(
       "fn f(a: Set[i32, i32]) -> i32 { 0 } fn main() {}",
-      "Set expects 1 type argument, found 2",
+      "type 'Set' expects 1 type argument(s), found 2",
     );
     expectCheckerError(
       "fn f(a: weak[i32, i32]) -> i32 { 0 } fn main() {}",
-      "weak expects 1 type argument, found 2",
+      "type 'weak' expects 1 type argument(s), found 2",
     );
     expectCheckerError(
       "fn f(a: weak[i32]) -> i32 { 0 } fn main() {}",
@@ -1064,8 +1064,8 @@ describe("checker: type-constructor arity messages are pinned", () => {
     );
   });
 
-  it("an unknown generic type with arguments is named", () => {
-    expectCheckerError("fn f(x: Missing[i32]) -> i32 { 0 } fn main() {}", "unknown generic type 'Missing'");
+  it("an unknown name with type arguments is named as an unknown type", () => {
+    expectCheckerError("fn f(x: Missing[i32]) -> i32 { 0 } fn main() {}", "unknown type 'Missing'");
   });
 
   it("an unknown type in a generic declaration's scope names where", () => {
@@ -1165,7 +1165,7 @@ describe("checker: expression diagnostics are pinned", () => {
   it("a builtin generic inside a generic declaration names its arity", () => {
     expectCheckerError(
       "fn f[T](x: weak[i32, i32]) -> i32 { 0 } fn main() {}",
-      "weak expects 1 type argument(s), found 2",
+      "type 'weak' expects 1 type argument(s), found 2",
     );
   });
 
@@ -1375,7 +1375,7 @@ describe("checker: literal spellings rejected at the checker are pinned", () => 
     // is what the user sees.
     expectLiteralError(
       "fn main() -> i32 { let x = 0o17; return 0; }",
-      "unknown numeric literal suffix 'o17'",
+      "unknown numeric literal suffix 'o17'; numeric suffixes are i32, i64, f32, f64 and byte",
       "E0004",
     );
   });
@@ -1460,10 +1460,10 @@ describe("checker: duplicate and unknown declarations are named at their span", 
     );
   });
 
-  it("an unknown name inside a generic declaration is a 'generic type' error", () => {
+  it("an unknown name inside a generic declaration is an 'unknown type' error", () => {
     expectCheckerError(
       "struct P[T] { v: T }\nfn f[U](x: U) -> Nope[U] { return x; }\nfn main() -> i32 { 0 }",
-      "unknown generic type 'Nope'",
+      "unknown type 'Nope' in return type of function 'f'",
     );
   });
 });
@@ -1666,7 +1666,7 @@ describe("checker: diagnostic spans are pinned", () => {
   it("a non-exhaustive match spans the match expression", () => {
     expectSpan(
       `enum E { A, B }\nfn main() -> i32 {\n  let e = E::A;\n  match e {\n    E::A => 1,\n  }\n}`,
-      "match is not exhaustive: missing variant(s) 'B'",
+      "match is not exhaustive: missing variant(s) 'B'; add arms for them, or a catch-all '_ =>'",
       53,
       81,
     );

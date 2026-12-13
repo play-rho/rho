@@ -182,7 +182,7 @@ describe("rho CLI", () => {
       const out = join(dir, "out.wasm");
       const result = rho("build", file, "-o", out);
       assert.equal(result.status, 1);
-      assert.match(result.stderr, /error\[E0200\]: block value: expected 'i32', found 'string'/);
+      assert.match(result.stderr, /error\[E0200\]: function body: expected 'i32', found 'string'/);
       assert.equal(existsSync(out), false, "no module should be written");
     }));
 

@@ -504,7 +504,11 @@ export function tokenize(
         isFloat = true;
       } else if (suffix !== "i32" && suffix !== "i64" && suffix !== "byte") {
         pushDiag(
-          makeError(`unknown numeric literal suffix '${suffix}'`, makeSpan(suffixStart, pos), "E0004"),
+          makeError(
+            `unknown numeric literal suffix '${suffix}'; numeric suffixes are i32, i64, f32, f64 and byte`,
+            makeSpan(suffixStart, pos),
+            "E0004",
+          ),
         );
       }
     }

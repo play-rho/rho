@@ -98,7 +98,7 @@ describe("never-fired declaration diagnostics", () => {
     assert.equal(ok.ok, true, JSON.stringify(ok.diagnostics));
     // ...and the generic-arity check inside the same walk must fire.
     expectDiag("struct S[T] { f: Option[T, T] }\nfn main() -> i32 { 0 }", {
-      message: "Option expects 1 type argument(s), found 2",
+      message: "type 'Option' expects 1 type argument(s), found 2",
       code: "E0200",
     });
   });

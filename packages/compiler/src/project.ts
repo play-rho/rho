@@ -517,7 +517,20 @@ function loadOne(
       childDisplay = depDisplay!;
       resolved = depSource;
     } else {
-      errorAt(state.diagnostics, `cannot resolve import '${decl.path}'`, decl.span, "E0211");
+      // Nothing answered: name the lookup law so the next step is obvious.
+      // A dependency named by the path's first segment is worth mentioning by
+      // name — a missing file under a declared dependency root is a common
+      // manifest-shaped mistake.
+      const hint =
+        dep === undefined
+          ? "imports resolve against the importing file's directory"
+          : `imports resolve against the importing file's directory, then under dependency '${dep.name}' at '${dep.root}'`;
+      errorAt(
+        state.diagnostics,
+        `cannot resolve import '${decl.path}'; ${hint}`,
+        decl.span,
+        "E0211",
+      );
       continue;
     }
 
