@@ -1278,6 +1278,40 @@ fn main() -> i32 {
     { helper: "bigmix", expectHelperBody: true,
       withoutHelper:
         'fn main() -> i32 {\n  let mut total = 7;\n  for i in 0..6 {\n    let t = (total + i) * 31 + (i + 3);\n    let u = t ^ (t >> 4);\n    let v = u + 12345;\n    let w = v - (v / 97) * 97;\n    let z = w & 0x7FFF;\n    let q = z | (t << 3);\n    let r = q - (q / 251) * 251;\n    let s2 = r & 0xFFFF;\n    let p = s2 + (t / 7);\n    let m = p ^ (p >> 9);\n    let n = m + 424242;\n    total = n;\n  }\n  return total & 0xFFFF;\n}\n' }],
+
+  // ---- optimizer recognition: the perf claims stay structurally true ----
+  // The OPT sentinel compiles a program whose shape an optimizer must
+  // rewrite and a semantically identical twin whose shape it must refuse,
+  // then pins the structural difference: the body-count delta and the code
+  // section's byte gap. No timing — a red here means the recognizer stopped
+  // firing (silent perf rot) or fired wrongly (a miscompile).
+  //
+  // The bulk-fill rewrite: a fresh array + a counting push loop storing one
+  // constant becomes one fill_new call. The loop's bound must come from
+  // BEFORE the allocation (a parameter here — the recognition refuses any
+  // span write outside the counter's own init chain, so a `let n = 200`
+  // between the alloc and the loop refuses). The twin's pushed value is
+  // COMPUTED, which the recognition refuses — a memory.fill paints one
+  // byte, so only a uniform constant is expressible — so the twin keeps the
+  // push loop AND the now-unreachable push helper body, and its code section
+  // carries the whole loop the firing side lost.
+  ["opt/bulkfill-fires",
+    'fn fill(len: i32) -> Array[i32] {\n  let a: Array[i32] = array_new();\n  let mut i = 0;\n  while i < len {\n    a.push(0);\n    i += 1;\n  }\n  a\n}\nfn main() -> i32 {\n  let a = fill(200);\n  let mut sum = 0;\n  for i in 0..200 {\n    sum += a.get(i);\n  }\n  return sum;\n}\n',
+    "OPT",
+    { twin:
+        'fn fill(len: i32) -> Array[i32] {\n  let a: Array[i32] = array_new();\n  let mut i = 0;\n  while i < len {\n    a.push(i * 0);\n    i += 1;\n  }\n  a\n}\nfn main() -> i32 {\n  let a = fill(200);\n  let mut sum = 0;\n  for i in 0..200 {\n    sum += a.get(i);\n  }\n  return sum;\n}\n',
+      maxBodyDelta: -1, wantTwinBytesMore: 60 }],
+  // Induction-address strength reduction: the affine site (`a.get(i)`, hoist
+  // claimed, index m*i+R) reads one address register; the twin's index is
+  // data-dependent (`(i * 7) % 200` — the modulo leaves affine form), so its
+  // address chain stays and it carries the extra index computation besides.
+  // The array is all zeros either way, so the sums agree exactly.
+  ["opt/strength-fires",
+    'fn fill(len: i32) -> Array[i32] {\n  let a: Array[i32] = array_new();\n  let mut i = 0;\n  while i < len {\n    a.push(0);\n    i += 1;\n  }\n  a\n}\nfn main() -> i32 {\n  let a = fill(200);\n  let mut sum = 0;\n  for i in 0..200 {\n    sum += a.get(i);\n  }\n  return sum;\n}\n',
+    "OPT",
+    { twin:
+        'fn fill(len: i32) -> Array[i32] {\n  let a: Array[i32] = array_new();\n  let mut i = 0;\n  while i < len {\n    a.push(0);\n    i += 1;\n  }\n  a\n}\nfn main() -> i32 {\n  let a = fill(200);\n  let mut sum = 0;\n  for i in 0..200 {\n    sum += a.get((i * 7) % 200);\n  }\n  return sum;\n}\n',
+      wantBodiesDelta: 0, wantTwinBytesMore: 16 }],
 ];
 
 function typeEq(a, b) {
@@ -1307,6 +1341,30 @@ function bodyCount(wasm) {
     p += size;
   }
   return readU32(wasm, codePayload)[0];
+}
+
+/** Size of a module's code section payload in bytes (the bodies' weight). */
+function codeBytes(wasm) {
+  const readU32 = (b, p) => {
+    let r = 0, s = 0;
+    for (;;) {
+      const x = b[p++];
+      r |= (x & 0x7f) << s;
+      if ((x & 0x80) === 0) break;
+      s += 7;
+    }
+    return [r >>> 0, p];
+  };
+  let p = 8;
+  let codeSize = -1;
+  while (p < wasm.length) {
+    const id = wasm[p++];
+    const [size, after] = readU32(wasm, p);
+    p = after;
+    if (id === 10) codeSize = size;
+    p += size;
+  }
+  return codeSize;
 }
 
 let green = 0, red = 0, skip = 0;
@@ -1762,6 +1820,72 @@ for (const [name, src, wantOut, wantRet] of P) {
       green++;
       console.log("OK  " + name + " -> " + results[0] + ", bodies " + gotBodies +
         (wantRet.expectHelperBody === true ? " (call kept)" : " (helper gone)"));
+    } else {
+      red++; reds.push(name);
+      console.log("RED " + name + " — " + why.join("; "));
+    }
+    continue;
+  }
+  // OPT probes: an optimizer-recognition claim. `wantRet` is
+  // { twin, wantBodiesDelta? | maxBodyDelta?, wantTwinBytesMore? }: `twin`
+  // is a semantically identical program whose shape the optimizer must
+  // REFUSE, so the compiled pair differs exactly where the rewrite fired.
+  // The probe runs both sides (identical main() results, zero leaks), pins
+  // the body-count delta — exact (`wantBodiesDelta`) or an upper bound
+  // (`maxBodyDelta`: firing may retire now-unreachable push helpers, so the
+  // firing side can be MORE than one body smaller) — and, when
+  // wantTwinBytesMore is set, pins that the firing side's code section is at
+  // least that many bytes SMALLER than the refused twin's — the rewrite must
+  // remove real work, not just rename it. A red here means the recognizer
+  // stopped firing (silent perf rot the timing-free suites cannot see) or
+  // fired on the wrong shape (a miscompile the checksum catches).
+  if (wantOut === "OPT") {
+    const twin = compile(wantRet.twin);
+    if (!c.ok || !twin.ok) {
+      red++; reds.push(name);
+      console.log("RED " + name + " — compile failed: " +
+        (!c.ok ? c.diagnostics[0]?.message : twin.diagnostics[0]?.message));
+      continue;
+    }
+    let ok = true;
+    const why = [];
+    const results = [];
+    for (const [label, cc] of [["opt", c], ["twin", twin]]) {
+      let out = "";
+      const instance = await instantiateRho(cc.wasm.slice(), (t) => { out += t; });
+      const ret = instance.exports.main();
+      const live = instance.exports.__rho_live_objects();
+      if (live !== 0) { ok = false; why.push(label + " leaked " + live); }
+      if (out !== "") { ok = false; why.push(label + " printed " + JSON.stringify(out)); }
+      results.push(ret);
+    }
+    if (!typeEq(results[0], results[1])) {
+      ok = false;
+      why.push("checksum mismatch: opt main()=" + results[0] + ", twin main()=" + results[1]);
+    }
+    const delta = bodyCount(c.wasm) - bodyCount(twin.wasm);
+    if (wantRet.wantBodiesDelta !== undefined && delta !== wantRet.wantBodiesDelta) {
+      ok = false;
+      why.push("body delta " + delta + ", want exactly " + wantRet.wantBodiesDelta);
+    }
+    if (wantRet.maxBodyDelta !== undefined && delta > wantRet.maxBodyDelta) {
+      ok = false;
+      why.push("body delta " + delta + ", want <= " + wantRet.maxBodyDelta +
+        " (firing must not GROW the module's body set)");
+    }
+    if (wantRet.wantTwinBytesMore !== undefined) {
+      const gap = codeBytes(twin.wasm) - codeBytes(c.wasm);
+      if (gap < wantRet.wantTwinBytesMore) {
+        ok = false;
+        why.push("code bytes: twin only " + gap + " larger, want >= " + wantRet.wantTwinBytesMore +
+          " (the rewrite must remove real work)");
+      }
+    }
+    if (ok) {
+      green++;
+      console.log("OK  " + name + " -> " + results[0] + ", bodies " +
+        bodyCount(c.wasm) + "/" + bodyCount(twin.wasm) + ", bytes " +
+        codeBytes(c.wasm) + "/" + codeBytes(twin.wasm));
     } else {
       red++; reds.push(name);
       console.log("RED " + name + " — " + why.join("; "));
