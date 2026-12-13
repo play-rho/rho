@@ -878,4 +878,71 @@ describe("web glue: extern imports under the borrow/alloc law", () => {
       assert.ok(scalarText.includes("imports[module][field] = wrap !== undefined ? wrap(provided) : provided;"));
     });
   });
+
+  it("undefined from a rich-result host crosses as 0 too: the same kind-6 allocation failure", async () => {
+    await inScratch(async (dir) => {
+      buildWeb(dir, 'extern "env" fn boom() -> Bytes;\npub fn kick() -> i32 { boom().len() }\nfn main() -> i32 { 0 }\n', "undef");
+      const m = await loadGlue(dir, "undef", { imports: { env: { boom: () => undefined } } });
+      // The WRAP wrapper maps null AND undefined to 0, so the module sees the
+      // allocation-failure report and traps with the kind-6 record; the glue
+      // method lets that trap surface as the runtime error it is.
+      assert.throws(() => m.kick(), WebAssembly.RuntimeError);
+      assert.equal(m.liveObjects(), 0, "nothing was allocated, nothing stranded");
+    });
+  });
+
+  it("a rich extern under a dotted module name wraps and allocates through the same path", async () => {
+    await inScratch(async (dir) => {
+      // Regression guard for the dotted-name split: the wrapper is keyed by
+      // the full "module.field" pair, with the dots in the module kept intact.
+      buildWeb(dir, [
+        'extern "my.host" fn fetch(s: string) -> Bytes;',
+        "pub fn drive() -> i32 {",
+        "  let b = fetch(\"ab\");",
+        "  b.get(1) as i32",
+        "}",
+        "fn main() -> i32 { 0 }",
+        "",
+      ].join("\n"), "dotted");
+      const m = await loadGlue(dir, "dotted", {
+        imports: {
+          "my.host": {
+            fetch: (s) => {
+              assert.equal(s, "ab", "the string parameter decoded across the dotted module name");
+              return new Uint8Array([9, 8, 7]);
+            },
+          },
+        },
+      });
+      assert.equal(m.drive(), 8, "the allocated result's bytes read back in order");
+      assert.equal(m.liveObjects(), 0);
+    });
+  });
+
+  it("a user extern beside the WASI namespace keeps both: shim for the program, wrapper for the import", async () => {
+    await inScratch(async (dir) => {
+      // A printing program (its fd_write shim installs) that also imports a
+      // user extern declared under wasi_snapshot_preview1 itself: the shim
+      // covers exactly the declared program fields, the user extern wraps.
+      buildWeb(dir, [
+        'extern "wasi_snapshot_preview1" fn tick() -> i64;',
+        "pub fn two() -> i64 {",
+        "  println(\"on stdout\");",
+        "  tick() * 2",
+        "}",
+        "fn main() -> i32 { 0 }",
+        "",
+      ].join("\n"), "wasi");
+      let out = "";
+      const m = await loadGlue(dir, "wasi", {
+        write: (text) => {
+          out += text;
+        },
+        imports: { wasi_snapshot_preview1: { tick: () => 21n } },
+      });
+      assert.equal(m.two(), 42n);
+      assert.equal(out, "on stdout\n", "the fd_write shim still serves the program's printing");
+      assert.equal(m.liveObjects(), 0);
+    });
+  });
 });

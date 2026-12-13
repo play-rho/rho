@@ -93,6 +93,7 @@ fn main() -> i32 {
   ones.push(5);
   ones.push(5);
   println("ones=${sort::lowerBound(ones, 5, lt)}..${sort::upperBound(ones, 5, lt)}");
+  println("bs-ones=${showOpt(sort::binarySearch(ones, 5, lt))}");
 
   // dedupAdjacent with an equality closure; empty, single, all-equal.
   let eq = fn(a: i32, b: i32) -> bool {

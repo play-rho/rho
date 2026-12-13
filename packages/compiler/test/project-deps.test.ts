@@ -297,6 +297,88 @@ describe("project dependencies: resolution", () => {
     const { module } = locateDiagnostic(first, project.modules);
     assert.equal(module.path, "/proj/vendor/a/broken.rho");
   });
+
+  it("routes by whole first segment, never a prefix: geo and geom stay apart", async () => {
+    const main = 'import "geom/vec.rho";\nimport "geo/one.rho";\nfn main() -> i32 { return vec::sum() + one::n(); }';
+    const { value, live } = await runProject(
+      main,
+      {
+        "/proj/src/main.rho": main,
+        "/proj/vendor/geom/vec.rho": "pub fn sum() -> i32 { return 42; }",
+        "/proj/vendor/geo/one.rho": "pub fn n() -> i32 { return 1; }",
+      },
+      [
+        {
+          dir: "/proj",
+          dependencies: [
+            { name: "geo", root: "/proj/vendor/geo" },
+            { name: "geom", root: "/proj/vendor/geom" },
+          ],
+        },
+        { dir: "/proj/vendor/geo", dependencies: [] },
+        { dir: "/proj/vendor/geom", dependencies: [] },
+      ],
+    );
+    assert.equal(value, 43);
+    assert.equal(live, 0);
+  });
+
+  it("a first segment that merely extends a dependency's name resolves nothing", () => {
+    const main = 'import "geom2/vec.rho";\nfn main() -> i32 { return 0; }';
+    expectProjectError(
+      main,
+      { "/proj/src/main.rho": main, "/proj/vendor/geom/vec.rho": VEC_SOURCE },
+      GEOM_SCOPES,
+      "cannot resolve import 'geom2/vec.rho'",
+    );
+  });
+
+  it("a dependency root that makes the dep candidate the local candidate answers once, not ambiguously", () => {
+    // The dependency root IS the directory the local join lands in: both
+    // candidate paths name the same file, so the exactly-one law is satisfied
+    // by that one file and the ambiguity error must not fire.
+    const main = 'import "geom/util.rho";\nfn main() -> i32 { return util::pick(); }';
+    const map = {
+      "/proj/src/main.rho": main,
+      "/proj/src/geom/util.rho": "pub fn pick() -> i32 { return 7; }",
+    };
+    const project = compileProject(main, {
+      path: "/proj/src/main.rho",
+      resolve: files(map),
+      scopes: [
+        { dir: "/proj", dependencies: [{ name: "geom", root: "/proj/src/geom" }] },
+        { dir: "/proj/src/geom", dependencies: [] },
+      ],
+    });
+    assert.equal(project.result.ok, true, JSON.stringify(project.result.diagnostics));
+    assert.equal(project.modules[1]!.path, "/proj/src/geom/util.rho");
+  });
+
+  it("a dependency's file cannot import through the ROOT's dependency table", () => {
+    // Mirror of the root-side law: a's own table is the only table a's files
+    // route against, so the root's `geom` dependency is invisible from a/.
+    const main = 'import "a/lib.rho";\nfn main() -> i32 { return lib::f(); }';
+    expectProjectError(
+      main,
+      {
+        "/proj/src/main.rho": main,
+        "/proj/vendor/a/lib.rho": 'import "geom/vec.rho";\npub fn f() -> i32 { return vec::sum(); }',
+        "/proj/vendor/geom/vec.rho": VEC_SOURCE,
+      },
+      [
+        {
+          dir: "/proj",
+          dependencies: [
+            { name: "a", root: "/proj/vendor/a" },
+            { name: "geom", root: "/proj/vendor/geom" },
+          ],
+        },
+        { dir: "/proj/vendor/a", dependencies: [] },
+        { dir: "/proj/vendor/geom", dependencies: [] },
+      ],
+      "cannot resolve import 'geom/vec.rho'",
+    );
+  });
 });
 
 describe("project dependencies: tree-shaking across the boundary", () => {

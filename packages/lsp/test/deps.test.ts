@@ -294,4 +294,94 @@ describe("LSP path dependencies", () => {
       project.close();
     }
   });
+
+  it("go-to-definition crosses a transitive dependency into the dep-of-dep file", () => {
+    const project = depProject();
+    try {
+      // root -> geom -> b: the dependency's own manifest declares b, and the
+      // dependency file's own import reaches b/util.rho against ITS table.
+      put(
+        project.dir,
+        join("vendor", "geom", "rho.toml"),
+        ['[package]', 'name = "geom"', 'version = "0.1.0"', "", "[dependencies]", 'b = "vendor/b"'].join("\n"),
+      );
+      const utilPath = join(project.dir, "vendor", "geom", "vendor", "b", "util.rho");
+      put(project.dir, join("vendor", "geom", "vendor", "b", "util.rho"), "pub fn answer() -> i32 { return 99; }\n");
+      put(
+        project.dir,
+        join("vendor", "geom", "x.rho"),
+        ['import "b/util.rho";', "", "pub fn pick() -> i32 { return util::answer(); }", ""].join("\n"),
+      );
+      const main = ['import "geom/x.rho";', "", "fn main() -> i32 {", "  x::pick()", "}"].join("\n");
+      put(project.dir, "src/main.rho", `${main}\n`);
+      const mainUri = pathToFileURL(join(project.dir, "src", "main.rho")).href;
+
+      const h = createHarness();
+      h.notify("textDocument/didOpen", {
+        textDocument: { uri: mainUri, languageId: "rho", version: 1, text: main },
+      });
+      const published = h.lastDiagnostics(mainUri);
+      assert.ok(published !== undefined, "a transitive project produces diagnostics");
+      assert.deepEqual(published.diagnostics, [], "no false diagnostics across two hops");
+
+      const resp = h.request("textDocument/definition", {
+        textDocument: { uri: mainUri },
+        position: positionOf(main, "::pick", "x::pick"),
+      });
+      const loc = resp.result as { uri: string } | null;
+      assert.ok(loc !== null, "the transitive function resolves");
+      assert.equal(loc.uri, pathToFileURL(join(project.dir, "vendor", "geom", "x.rho")).href);
+      // And from inside the dependency (opened as its own document), its own
+      // import lands in b/ against the dependency's own table.
+      const xUri = pathToFileURL(join(project.dir, "vendor", "geom", "x.rho")).href;
+      const xSource = readFileSync(join(project.dir, "vendor", "geom", "x.rho"), "utf8");
+      h.notify("textDocument/didOpen", {
+        textDocument: { uri: xUri, languageId: "rho", version: 1, text: xSource },
+      });
+      const inner = h.request("textDocument/definition", {
+        textDocument: { uri: xUri },
+        position: positionOf(xSource, "::answer", "util::answer"),
+      });
+      const innerLoc = inner.result as { uri: string } | null;
+      assert.ok(innerLoc !== null, "the dep-of-dep function resolves from its importer");
+      assert.equal(innerLoc.uri, pathToFileURL(utilPath).href);
+    } finally {
+      project.close();
+    }
+  });
+
+  it("a dependency directory that does not exist drops out quietly, no crash, the import unresolved", () => {
+    const project = depProject();
+    try {
+      // The manifest names the dependency but the directory is absent: the
+      // build reports it; the server must keep analyzing without it.
+      put(
+        project.dir,
+        "rho.toml",
+        ['[package]', 'name = "app"', 'version = "0.1.0"', "", "[dependencies]", 'geom = "vendor/ghost"'].join("\n"),
+      );
+      const main = [
+        'import "geom/vec.rho";',
+        "",
+        "fn main() -> i32 {",
+        "  0",
+        "}",
+      ].join("\n");
+      put(project.dir, "src/main.rho", `${main}\n`);
+      const mainUri = pathToFileURL(join(project.dir, "src", "main.rho")).href;
+
+      const h = createHarness();
+      h.notify("textDocument/didOpen", {
+        textDocument: { uri: mainUri, languageId: "rho", version: 1, text: main },
+      });
+      const published = h.lastDiagnostics(mainUri);
+      assert.ok(published !== undefined);
+      assert.ok(
+        published.diagnostics.some((d) => /cannot resolve import 'geom\/vec\.rho'/.test(d.message)),
+        "the import is unresolved with its dependency missing",
+      );
+    } finally {
+      project.close();
+    }
+  });
 });

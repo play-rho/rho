@@ -407,4 +407,118 @@ describe("rho path dependencies", () => {
       assert.equal(named.status, 1);
       assert.match(named.stderr, /invalid dependency name '_geom' — use letters, digits, '\.', '_' or '-', starting with a letter or digit/);
     }));
+
+  // The transitive walk applies the same laws to a dependency's own table;
+  // every error below must name the DEPENDENCY's rho.toml, not the root's.
+  it("a transitive dependency whose own dependency path does not exist names that manifest", () =>
+    inScratch((dir) => {
+      put(
+        dir,
+        "rho.toml",
+        ['[package]', 'name = "app"', 'version = "0.1.0"', "", "[dependencies]", 'a = "vendor/a"', "", ""].join("\n"),
+      );
+      put(
+        dir,
+        "vendor/a/rho.toml",
+        ['[package]', 'name = "a"', 'version = "0.1.0"', "", "[dependencies]", 'b = "vendor/missing"', "", ""].join("\n"),
+      );
+      put(dir, "src/main.rho", "fn main() -> i32 { 0 }\n");
+      const run = rhoIn(dir, "run");
+      assert.equal(run.status, 1);
+      assert.equal(
+        run.stderr,
+        `error: ${join(realpathSync(dir), "vendor", "a", "rho.toml")}: dependency 'b' path 'vendor/missing' does not exist\n`,
+      );
+    }));
+
+  it("a transitive dependency path that is not a directory names that manifest", () =>
+    inScratch((dir) => {
+      put(
+        dir,
+        "rho.toml",
+        ['[package]', 'name = "app"', 'version = "0.1.0"', "", "[dependencies]", 'a = "vendor/a"', "", ""].join("\n"),
+      );
+      put(
+        dir,
+        "vendor/a/rho.toml",
+        ['[package]', 'name = "a"', 'version = "0.1.0"', "", "[dependencies]", 'b = "util.rho"', "", ""].join("\n"),
+      );
+      put(dir, "vendor/a/util.rho", "pub fn answer() -> i32 { return 1; }\n");
+      put(dir, "src/main.rho", "fn main() -> i32 { 0 }\n");
+      const run = rhoIn(dir, "run");
+      assert.equal(run.status, 1);
+      assert.match(
+        run.stderr,
+        new RegExp(
+          `vendor/a/rho\\.toml: dependency 'b' path 'util\\.rho' is not a directory`.replaceAll("/", "[/\\\\]"),
+        ),
+      );
+    }));
+
+  it("a dependency's manifest pointing at itself is the self-reference error, naming that manifest", () =>
+    inScratch((dir) => {
+      put(
+        dir,
+        "rho.toml",
+        ['[package]', 'name = "app"', 'version = "0.1.0"', "", "[dependencies]", 'a = "vendor/a"', "", ""].join("\n"),
+      );
+      put(
+        dir,
+        "vendor/a/rho.toml",
+        ['[package]', 'name = "a"', 'version = "0.1.0"', "", "[dependencies]", 'a = "."', "", ""].join("\n"),
+      );
+      put(dir, "src/main.rho", "fn main() -> i32 { 0 }\n");
+      const run = rhoIn(dir, "run");
+      assert.equal(run.status, 1);
+      assert.match(
+        run.stderr,
+        new RegExp(`vendor/a/rho\\.toml: dependency 'a' must not point at the project itself`.replaceAll("/", "[/\\\\]")),
+      );
+    }));
+
+  it("a dependency's manifest may not climb out with '..' either", () =>
+    inScratch((dir) => {
+      put(
+        dir,
+        "rho.toml",
+        ['[package]', 'name = "app"', 'version = "0.1.0"', "", "[dependencies]", 'a = "vendor/a"', "", ""].join("\n"),
+      );
+      put(
+        dir,
+        "vendor/a/rho.toml",
+        ['[package]', 'name = "a"', 'version = "0.1.0"', "", "[dependencies]", 'b = "../shared"', "", ""].join("\n"),
+      );
+      put(dir, "src/main.rho", "fn main() -> i32 { 0 }\n");
+      const run = rhoIn(dir, "run");
+      assert.equal(run.status, 1);
+      assert.match(run.stderr, /dependency 'b' '\.\.\/shared' must not climb out of the project with '\.\.'/);
+    }));
+
+  it("two names reaching one dependency directory keep one project and still run", () =>
+    inScratch((dir) => {
+      put(
+        dir,
+        "rho.toml",
+        [
+          "[package]",
+          'name = "app"',
+          'version = "0.1.0"',
+          "",
+          "[dependencies]",
+          'a = "vendor/shared"',
+          'b = "vendor/shared"',
+          "",
+          "",
+        ].join("\n"),
+      );
+      put(dir, "vendor/shared/lib.rho", "pub fn answer() -> i32 { return 7; }\n");
+      put(
+        dir,
+        "src/main.rho",
+        ['import "a/lib.rho";', "", "fn main() -> i32 {", "  println(lib::answer());", "  0", "}", ""].join("\n"),
+      );
+      const run = rhoIn(dir, "run");
+      assert.equal(run.status, 0, run.stderr);
+      assert.equal(run.stdout, "7\n");
+    }));
 });

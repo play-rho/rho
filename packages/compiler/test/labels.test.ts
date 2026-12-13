@@ -5,6 +5,7 @@ import {
   check,
   format,
   formatResult,
+  instantiateRho,
 } from "../src/index.js";
 
 // Labeled loops and the for-index convenience:
@@ -52,6 +53,24 @@ function expectMain(source: string, want: unknown): void {
       assert.equal(liveObjects, 0, "leaked objects");
     },
   );
+}
+
+/** Compile, run `main`, and return what it printed (stdout, exactly). */
+async function runMainPrints(source: string): Promise<string> {
+  const result = compile(source);
+  assert.equal(
+    result.ok,
+    true,
+    `compile failed: ${result.diagnostics.map((d) => d.message).join("; ")}`,
+  );
+  assert.ok(result.rcVerify?.ok, `RC verify failed: ${JSON.stringify(result.rcVerify)}`);
+  let printed = "";
+  const instance = await instantiateRho(result.wasm!.slice(), (text) => {
+    printed += text;
+  });
+  (instance.exports["main"] as () => void)();
+  assert.equal((instance.exports["__rho_live_objects"] as () => number)(), 0, "leaked objects");
+  return printed;
 }
 
 describe("labeled break", () => {
@@ -354,6 +373,27 @@ describe("for with index", () => {
       pair
     }
   `, 4);
+
+  expectMain(`
+    fn main() -> i32 {
+      // The index shadows an outer binding (and is shadowed by an inner
+      // for-index of its own) without touching either: the inner steps add
+      // 0*10+2 then +1 (acc = 3), and after the loops 'i' is the outer let.
+      let i = 100;
+      let a: Array[i32] = array_new();
+      a.push(1);
+      let b: Array[i32] = array_new();
+      b.push(2);
+      let mut acc = 0;
+      for i, v in a {
+        for i, v in b {
+          acc += i * 10 + v;
+        }
+        acc += 1;
+      }
+      acc * 100 + i
+    }
+  `, 400);
 });
 
 describe("labels: rejected shapes", () => {
@@ -378,6 +418,24 @@ describe("labels: rejected shapes", () => {
     mustFail("fn main() { while false { continue missing; } }", "'continue' label 'missing' names no enclosing loop");
   });
 
+  it("a label never names a variable: the jump namespaces are separate", () => {
+    // `outer` is a local in scope, but labels live in their own namespace:
+    // the jump sees no loop of that name, and the variable is untouched.
+    mustFail(
+      "fn main() -> i32 { let outer = 1; while false { break outer; } 0 }",
+      "'break' label 'outer' names no enclosing loop",
+    );
+  });
+
+  it("a label may share its name with a local, a function, or a spent sibling label", () => {
+    // Label names collide with nothing else; two sibling loops may even reuse
+    // the same label, because a label is spent with the loop it named.
+    const result = check(
+      "fn helper() -> i32 { 1 }\nfn main() -> i32 { let a = 1; a: while false { break a; } a: while false { break a; } helper: while false { break helper; } a + helper() }",
+    );
+    assert.equal(result.ok, true, result.diagnostics.map((d) => d.message).join("; "));
+  });
+
   it("labels never reach across a closure boundary", () => {
     mustFail(
       "fn main() -> i32 { let f = fn() -> i32 { break outer; }; outer: while false { f(); } 0 }",
@@ -397,6 +455,84 @@ describe("labels: rejected shapes", () => {
       "fn main() -> i32 { let mut n = 0; for i, v in 0..3 { n += i; } n }",
       "a range 'for' already binds its counter as the loop variable",
     );
+  });
+
+  it("writing the for-index binding or the element is the ordinary immutable-assignment error", () => {
+    mustFail(
+      "fn main() { let a: Array[i32] = array_new(); for i, v in a { i = 3; } }",
+      "cannot assign to immutable variable 'i'",
+    );
+    mustFail(
+      "fn main() { let a: Array[i32] = array_new(); for i, v in a { v = 3; } }",
+      "cannot assign to immutable variable 'v'",
+    );
+  });
+});
+
+describe("labels: ranges and match arms under a label", () => {
+  it("a labeled range-for runs, and continue outer still steps the counter", async () => {
+    // A stuck counter would spin forever; the exact value proves the third
+    // element was reached by the jump and the fourth ended the loop.
+    const run = await runMainPrints(`
+      fn main() -> i32 {
+        let mut sum = 0;
+        let mut rounds = 0;
+        outer: for i in 0..5 {
+          rounds += 1;
+          if i == 2 { continue outer; }
+          if i == 4 { break outer; }
+          sum += i;
+        }
+        println(sum * 10 + rounds);
+        0
+      }
+    `);
+    assert.equal(run, "45\n");
+  });
+
+  it("a labeled for-index loop keeps the index, the element and heap values straight across jumps", async () => {
+    const run = await runMainPrints(`
+      fn main() -> i32 {
+        let a: Array[i32] = array_new();
+        a.push(4);
+        a.push(5);
+        a.push(6);
+        let mut acc = 0;
+        outer: for i, v in a {
+          if i == 0 { continue outer; }
+          if i == 2 { acc = acc * 10 + v; break outer; }
+          acc += v;
+        }
+        let mut s = "ab";
+        s += "cd";
+        println(acc + s.len());
+        0
+      }
+    `);
+    // i=0 jumps; i=1 accumulates 5; i=2 shifts and breaks (56); the string
+    // built after the loop is intact (4): 60.
+    assert.equal(run, "60\n");
+  });
+
+  it("a labeled break fires from inside a match arm nested in loops", async () => {
+    const run = await runMainPrints(`
+      fn main() -> i32 {
+        let mut hit = 0;
+        outer: while true {
+          let m = map_new();
+          m.set(1, 11);
+          for k, kv in m {
+            match kv {
+              (key, val) => { hit = key * 100 + val; break outer; }
+            }
+          }
+          hit = -1;
+        }
+        println(hit);
+        0
+      }
+    `);
+    assert.equal(run, "111\n");
   });
 });
 

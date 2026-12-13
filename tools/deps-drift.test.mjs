@@ -119,6 +119,7 @@ const BAILS = [
   ["a key set twice", `${HEADER}[dependencies]\ngeom = "a"\ngeom = "b"\n`],
   ["an unterminated string", `${HEADER}[dependencies]\ngeom = "vendor/geom\n`],
   ["a junk line inside the table", `${HEADER}[dependencies]\ngeom "vendor/geom"\n`],
+  ["an array-of-tables header", `${HEADER}[[dependencies]]\ngeom = "vendor/geom"\n`],
 ];
 
 describe("dependencies table: CLI loader and LSP scanner agree", () => {
@@ -174,6 +175,19 @@ describe("dependencies table: CLI loader and LSP scanner agree", () => {
     const cli = cliRead(text);
     assert.equal(cli.ok, false, "the broken [package] value should fail the build");
     assert.deepEqual(lspPairs(text), [["geom", "vendor/geom"]]);
+  });
+
+  it("a dotted key spelling: the CLI refuses (no dotted keys) and the scanner yields an empty walkable table", () => {
+    // `dependencies.geom = …` outside a header is not in the CLI's TOML
+    // subset, so the build fails. The line scanner — which only reads lines
+    // under a `[dependencies]` header — never sees the pair: the project
+    // stays walkable with no dependencies, which is the safe side (nothing
+    // resolves, nothing is guessed).
+    const text = `${HEADER}dependencies.geom = "vendor/geom"\n`;
+    const cli = cliRead(text);
+    assert.equal(cli.ok, false, "the CLI subset has no dotted keys");
+    assert.match(cli.error ?? "", /expected '=' after key 'dependencies'/);
+    assert.deepEqual(lspPairs(text), []);
   });
 
   it("the walks agree on a transitive project: same scopes, same dependency names", () => {
