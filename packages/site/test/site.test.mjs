@@ -266,7 +266,12 @@ describe("built website", () => {
     // replacement), `into_bytes`, and the checked-arithmetic wave that rode the
     // same lane. Measured 103.46 KB at that wave's commit; the from_bytes fix
     // itself is size-neutral.
-    assert.ok(gzipKb("compiler.js") < 105, "compiler.js grew past its budget");
+    // 105 -> 106: Array[byte] is byte-packed (one byte per element, the same
+    // layout Bytes has): new `1`-suffixed runtime helpers, a disposal-walk
+    // branch, the packed boundary allocator and the store-through-byte-cast
+    // elision. Measured 105.12 KB at that change's commit; the kernels'
+    // memory growth drops 4x with it (luma 1368 -> 344 pages).
+    assert.ok(gzipKb("compiler.js") < 106, "compiler.js grew past its budget");
     // The docs pages' shared script: the card engine (compile + run worker +
     // i18n machinery) plus, as data, every example program (the gallery shows
     // all 26 and the guide embeds 24 of them) and the three pages' bilingual

@@ -31,9 +31,9 @@
  * View mode ([web.views] in the manifest, per export, per value): a
  * view-mode buffer result comes back as a real typed array over the result
  * object's payload region in module memory — no copy out, no release. The
- * shape is the payload's own law: a Bytes payload is byte-packed and views
- * as a `Uint8Array`; an Array[byte] payload sits at the generic array's
- * 4-byte element slots and views as a `Uint32Array`, one word per byte. The
+ * shape is the payload's own law: a Bytes payload and an Array[byte]
+ * payload are both byte-packed (one byte per element) and view as a
+ * `Uint8Array`. The
  * object stays host-owned until `module.release(view)` frees it (the view
  * law's `rho_abi_free`: never calling it leaks and the leak shows in
  * `liveObjects()`; a copy or an already-released view is refused). The view
@@ -325,11 +325,11 @@ function generateGlueDeclarations(
     const viewInfo = opts?.views?.get(method.name);
     // A view-mode result keeps its copy-mode type's identity (a typed array
     // over module memory) but spells the shape the payload's own law gives
-    // it: byte-packed Bytes is a Uint8Array, the array law's 4-byte element
-    // slots are a Uint32Array.
+    // it: byte-packed Bytes and byte-packed Array[byte] are both a
+    // Uint8Array (one byte per element).
     const result =
       viewInfo !== undefined && viewInfo.result && viewInfo.resultKind === "array-byte"
-        ? "Uint32Array"
+        ? "Uint8Array"
         : charInfo !== undefined && charInfo.result && method.result === "number"
           ? "string"
           : method.result;
@@ -363,7 +363,7 @@ function generateGlueDeclarations(
       "   *  already-released view is refused with a TypeError.",
       "   */",
     );
-    lines.push("  release(view: Uint8Array | Uint32Array): void;");
+    lines.push("  release(view: Uint8Array): void;");
   }
   lines.push("  /** Live heap objects — the module's exit-time leak counter. */");
   lines.push("  liveObjects(): number;");
@@ -385,12 +385,11 @@ function generateGlueDeclarations(
 /** The largest buffer the glue will ask the module to allocate, in bytes. */
 const MAX_BYTES = 2147483647;
 /**
- * The largest `Array[byte]` the glue will ask the module to allocate, in
- * ELEMENTS: the array law's 4-byte word slots keep the allocation under the
- * same i32 ceiling the byte kinds answer to (`4 * len` must stay within
- * MAX_BYTES).
+ * The largest `Array[byte]` the glue will ask the module to allocate: the
+ * array is byte-packed (one byte per element), so the allocation is `len`
+ * bytes under the same i32 ceiling the byte kinds answer to.
  */
-const MAX_ELEMS = 536870911;
+const MAX_ELEMS = MAX_BYTES;
 
 /**
  * Generate the glue text and its declarations for a compiled module.
@@ -466,8 +465,8 @@ export function generateGlue(
   emit("// - A view-mode buffer result ([web.views]) is not copied and not freed:");
   emit("//   it comes back as a real typed array over the result object's payload");
   emit("//   region in module memory — a Uint8Array for a Bytes result (byte-packed),");
-  emit("//   a Uint32Array for an Array[byte] result (the array law's 4-byte element");
-  emit("//   slots, one word per byte) — host-owned until release(view) frees it.");
+  emit("//   a Uint8Array for an Array[byte] result too (byte-packed, one byte per");
+  emit("//   element) — host-owned until release(view) frees it.");
   emit("//   Never calling release leaks (liveObjects() shows it), releasing a copy");
   emit("//   or twice is a TypeError. A view is valid until a call that may grow");
   emit("//   memory — a growth detaches every ArrayBuffer the old memory backed");
@@ -656,8 +655,8 @@ export function generateGlue(
     emit("  // never releasing leaks, and the leak shows in liveObjects().");
     emit("  const VIEWS = new Map();");
     emit("  const release = (view) => {");
-    emit("    if (!(view instanceof Uint8Array || view instanceof Uint32Array)) {");
-    emit(`      fail("release", "view", "a live view this module handed out (a Uint8Array or Uint32Array over module memory)");`);
+    emit("    if (!(view instanceof Uint8Array)) {");
+    emit(`      fail("release", "view", "a live view this module handed out (a Uint8Array over module memory)");`);
     emit("    }");
     emit("    const obj = VIEWS.get(view);");
     emit("    if (obj === undefined) {");
@@ -709,10 +708,10 @@ export function generateGlue(
     });
     // Allocate + fill (views refreshed: ALLOC may grow memory). A string
     // buffer's payload sits inline at ptr+20; a Bytes payload lives behind
-    // the data pointer at obj+20, byte-packed; an Array[byte] payload lives
-    // behind the same pointer at the array law's 4-byte element stride, one
-    // element slot per byte (the allocator zeroed the slots, so the host
-    // writes the byte and the module reads the word it sits in). A
+    // the data pointer at obj+20, byte-packed; an Array[byte] payload is
+    // byte-packed the same way — one byte per element behind the same
+    // pointer (the allocator zeroed the slots, so the host writes each
+    // byte into place). A
     // view-mode buffer parameter takes the same pathway — one copy in, then
     // the module owns it.
     for (const b of buffers) {
@@ -725,7 +724,7 @@ export function generateGlue(
       } else if (param.kind === "bytes") {
         emit(`    { const v = V(); v.bytes.set(${b.encoded}, v.view.getUint32(${b.ptr} + 20, true)); }`);
       } else {
-        emit(`    { const v = V(); const d = v.view.getUint32(${b.ptr} + 20, true); for (let i = 0; i < ${b.encoded}.length; i++) v.bytes[d + (i << 2)] = ${b.encoded}[i]; }`);
+        emit(`    { const v = V(); const d = v.view.getUint32(${b.ptr} + 20, true); v.bytes.set(${b.encoded}, d); }`);
       }
     }
     // Call with the boundary arguments: one pointer per rich value; a char
@@ -779,36 +778,24 @@ export function generateGlue(
         // object, no copy out, no release — release(view) frees it. A view
         // is valid until a call that may grow memory (a growth detaches it)
         // or until its release. The view's shape is the payload's own law:
-        // a Bytes payload is byte-packed (a Uint8Array over it), an
-        // Array[byte] payload sits at the array's 4-byte element stride —
-        // one Uint32Array word per byte element, the value the module
-        // wrote. Views are refreshed after the call, which may have grown
-        // memory, so every view is created over the buffer current at the
-        // call's end.
+        // a Bytes payload and an Array[byte] payload are both byte-packed
+        // (a Uint8Array over the region, one byte per element). Views are
+        // refreshed after the call, which may have grown memory, so every
+        // view is created over the buffer current at the call's end.
         emit("    const { view: rv } = V();");
         emit("    const len = rv.getUint32(r + 12, true);");
         emit("    const data = rv.getUint32(r + 20, true);");
-        if (exp.result!.kind === "bytes") {
-          emit("    const out = new Uint8Array(MEM.buffer, data, len);");
-        } else {
-          emit("    const out = new Uint32Array(MEM.buffer, data, len);");
-        }
+        emit("    const out = new Uint8Array(MEM.buffer, data, len);");
         emit("    VIEWS.set(out, r);");
         emit("    return out;");
       } else {
         // Copy mode: the payload is gathered out of the region the result
-        // object owns, then the object is released. A Bytes payload is
-        // byte-packed (one slice); an Array[byte] payload sits at the
-        // 4-byte element stride, so the gather takes every slot's low byte.
+        // object owns, then the object is released. A Bytes payload and an
+        // Array[byte] payload are both byte-packed — one contiguous slice.
         emit("    const { view: rv, bytes: rb } = V();");
         emit("    const len = rv.getUint32(r + 12, true);");
         emit("    const data = rv.getUint32(r + 20, true);");
-        if (exp.result!.kind === "bytes") {
-          emit("    const out = rb.slice(data, data + len);");
-        } else {
-          emit("    const out = new Uint8Array(len);");
-          emit("    for (let i = 0; i < len; i++) out[i] = rb[data + (i << 2)];");
-        }
+        emit("    const out = rb.slice(data, data + len);");
         emit("    FREE(r);");
         emit("    return out;");
       }

@@ -6,6 +6,35 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- `Array[byte]` is byte-packed: element i lives at data + i, one byte per
+  element — the same layout `Bytes` always had — instead of one byte riding a
+  4-byte word slot. Element access expands to `i32.load8_u`/`i32.store8` with
+  no index scaling; the runtime gains the width-suffixed `rho_array_new1`/
+  `push1`/`pop1` (+ `_b`) and the byte-element snapshot helpers
+  (`rho_set_elems1`, `rho_map_keys1`, `rho_map_values1`, + `_b`); byte arrays
+  carry their own disposal tag so their element buffers recycle at cap * 1
+  (the shared scalar-array tag stated cap * 4, a free-list class above the
+  block's true capacity — the one layout the walk's understate-only law could
+  not cover). A store through a byte array keeps the value's low eight bits,
+  so the planner elides a `(x & 255) as byte` feeding a byte-element store —
+  the store needs neither the mask nor the cast. The boundary ABI changes
+  with the layout: `rho_abi_alloc` kind 3 allocates `max(len, 4)` byte-packed
+  slots under the new `ARRAY_BYTE_TYPE_TAG` (rho ABI version 3), the web
+  glue's `Array[byte]` parameters fill contiguously and its `Array[byte]`
+  results and views come back as `Uint8Array` instead of `Uint32Array`, and
+  the per-kind length bound becomes the shared i32 byte ceiling. Kernel
+  effect: the luma fill/reduce loops drop the per-element scaling and the
+  mask, and byte-array memory growth falls 4x (luma 1368 -> 344 pages).
+- The loop-invariant hoist accepts loops containing bounds-elided (proven
+  in-range) stores. The elision renames a store to its `*_unchecked` twin;
+  the hoist used to read the same name as the user-facing `setUnchecked`
+  builtin (an unproven index, a possible header clobber) and rejected the
+  whole loop — it now distinguishes the elided sites by their `elided` flag
+  and hoists their receiver's data pointer like any checked store's, since a
+  proven in-bounds store writes element data and never a header.
+
 ### Added
 
 - Reliability contracts for long-running hosts (todo.md sections 1 and 8), as

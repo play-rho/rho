@@ -65,6 +65,17 @@ const BORROW_RECEIVER: ReadonlySet<string> = new Set([
   "rho_array_pop8",
   "rho_array_get8",
   "rho_array_set8",
+  // Byte-packed Array[byte] (`1`) variants; byte elements are scalars, so
+  // the same no-dup law as the word-slot arrays applies.
+  "rho_array_push1",
+  "rho_array_pop1",
+  "rho_array_get1",
+  "rho_array_set1",
+  // Byte-element snapshots build a byte-packed Array[byte]; the receiver law
+  // is the word variants'.
+  "rho_set_elems1",
+  "rho_map_keys1",
+  "rho_map_values1",
   "rho_map_set8",
   "rho_map_get8",
   "rho_map_has8",
@@ -94,6 +105,8 @@ const BORROW_RECEIVER: ReadonlySet<string> = new Set([
   "rho_array_set8_unchecked",
   "rho_array_get8f_unchecked",
   "rho_array_set8f_unchecked",
+  "rho_array_get1_unchecked",
+  "rho_array_set1_unchecked",
 ]);
 
 /**

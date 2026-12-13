@@ -31,8 +31,13 @@
  * purpose: the version is the host-side contract, and keeping the host free
  * of the emitter lets a page import the barrel without dragging the
  * compiler's runtime names in.
+ *
+ * 2 -> 3: Array[byte] is byte-packed — element i lives at data + i (the
+ * 4-byte element slots of v2 would have a host and a module disagreeing on
+ * every stride), and the byte arrays carry their own disposal tag so the
+ * element buffer recycles at cap * 1.
  */
-export const RHO_ABI_VERSION = 2;
+export const RHO_ABI_VERSION = 3;
 
 
 /**

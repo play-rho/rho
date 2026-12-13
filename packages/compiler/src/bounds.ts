@@ -66,9 +66,11 @@ const ELIDABLE: ReadonlySet<string> = new Set([
   "rho_array_get",
   "rho_array_get8",
   "rho_array_get8f",
+  "rho_array_get1",
   "rho_array_set",
   "rho_array_set8",
   "rho_array_set8f",
+  "rho_array_set1",
   "rho_bytes_get",
 ]);
 
@@ -618,6 +620,7 @@ function analyzeLoop(
     if (!tracesTo(instr.args[1]!, counter, ctx)) continue;
     if (userFns.has(`${instr.func}_unchecked`)) continue;
     instr.func = `${instr.func}_unchecked`;
+    instr.elided = true;
   }
   return true;
 }
@@ -1221,9 +1224,11 @@ const LENGTH_CHANGING: ReadonlySet<string> = new Set([
   "rho_array_push",
   "rho_array_push8",
   "rho_array_push8f",
+  "rho_array_push1",
   "rho_array_pop",
   "rho_array_pop8",
   "rho_array_pop8f",
+  "rho_array_pop1",
   "rho_bytes_push",
   "rho_bytes_pop",
 ]);
@@ -1324,7 +1329,9 @@ function applyEffect(
     case "call": {
       if (exempt !== undefined && instr === exempt.call) return;
       const func = baseName(instr.func);
-      if ((func === "rho_array_new" || func === "rho_bytes_new") && instr.dst !== undefined) {
+      // The width-suffixed array news (`8`/`8f`/`1`) allocate the same
+      // fresh-root shape; the suffix only changes the slot stride.
+      if ((func === "rho_array_new" || func.startsWith("rho_array_new") || func === "rho_bytes_new") && instr.dst !== undefined) {
         state.roots.add(instr.dst);
         return;
       }
@@ -1745,5 +1752,6 @@ function analyzeLoopInterval(
     const slack = Math.max(1, (len.buildStart ?? 0) + 1);
     if (diff.const < slack || Math.abs(diff.const) >= FORM_CONST_LIMIT) continue;
     site.instr.func = unchecked;
+    site.instr.elided = true;
   }
 }

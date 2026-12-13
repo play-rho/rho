@@ -1175,12 +1175,11 @@ fn main() -> i32 {
       },
       want: 0x1f600, endLive: 0 }],
 
-  // Array[byte] parameters and results follow the generic array law: 4-byte
-  // element slots, element i at data + 4*i, len/cap in ELEMENTS. A host
-  // fills a parameter by scattering its bytes into the slots (the allocator
-  // zeroed them), and reads a result by gathering every slot's low byte —
-  // a byte-packed fill would have the module read garbage and walk past a
-  // buffer sized for `len` bytes.
+  // Array[byte] parameters and results are byte-packed like every other
+  // byte kind: element i lives at data + i, len/cap in ELEMENTS. A host
+  // fills a parameter by writing its bytes contiguously behind the data
+  // pointer (the allocator zeroed the region), and reads a result by
+  // gathering the same contiguous region.
   ["boundary/arraybyte-elements",
     'pub fn invert(a: Array[byte]) -> Array[byte] {\n  let n = a.len();\n  let mut i = 0;\n  while i < n {\n    a.set(i, 255 - a.get(i));\n    i += 1;\n  }\n  a\n}\nfn main() -> i32 { 0 }\n',
     "BOUNDARY",
@@ -1411,18 +1410,14 @@ for (const [name, src, wantOut, wantRet] of P) {
         // it). kind is the section's own code: 1 string, 2 Bytes, 3
         // Array[byte]. A string's payload is inline at ptr+20; a Bytes
         // payload lives behind the data pointer at obj+20, byte-packed; an
-        // Array[byte] payload sits behind the same pointer at the generic
-        // array law's 4-byte element slots, so the fill scatters one byte
-        // per slot (the allocator zeroed them).
+        // Array[byte] payload is byte-packed the same way — one byte per
+        // element behind the same pointer (the allocator zeroed the
+        // region), so every kind fills with one contiguous set.
         pass: (bytes, kind) => {
           const ptr = ex.rho_abi_alloc(bytes.length, kind);
           const u8 = new Uint8Array(ex.memory.buffer);
           const at = kind === 1 ? ptr + 20 : new DataView(ex.memory.buffer).getUint32(ptr + 20, true);
-          if (kind === 3) {
-            for (let i = 0; i < bytes.length; i++) u8[at + (i << 2)] = bytes[i];
-          } else {
-            u8.set(bytes, at);
-          }
+          u8.set(bytes, at);
           return ptr;
         },
         passText: (text) => h.pass(encoder.encode(text), 1),
@@ -1442,17 +1437,13 @@ for (const [name, src, wantOut, wantRet] of P) {
           const data = dv.getUint32(ptr + 20, true);
           return { bytes: new Uint8Array(ex.memory.buffer).slice(data, data + len), len, free: () => ex.rho_abi_free(ptr) };
         },
-        // An Array[byte] result's payload: element i sits at data + 4*i, so
-        // the gather takes every slot's low byte — the reverse of `pass`'s
-        // scatter.
+        // An Array[byte] result's payload: byte-packed, element i sits at
+        // data + i — the same contiguous region a Bytes result owns.
         gatherBuffer: (ptr) => {
           const dv = new DataView(ex.memory.buffer);
-          const u8 = new Uint8Array(ex.memory.buffer);
           const len = dv.getUint32(ptr + 12, true);
           const data = dv.getUint32(ptr + 20, true);
-          const out = new Uint8Array(len);
-          for (let i = 0; i < len; i++) out[i] = u8[data + (i << 2)];
-          return out;
+          return new Uint8Array(ex.memory.buffer).slice(data, data + len);
         },
         // The zero-copy view of a buffer result: the payload region read
         // where it lies, nothing copied. The caller releases the object

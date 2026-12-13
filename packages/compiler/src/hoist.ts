@@ -65,9 +65,11 @@ const HEADER_NEUTRAL: ReadonlySet<string> = new Set(
     "rho_array_get",
     "rho_array_get8",
     "rho_array_get8f",
+    "rho_array_get1",
     "rho_array_set",
     "rho_array_set8",
     "rho_array_set8f",
+    "rho_array_set1",
     "rho_bytes_get",
     "rho_array_len",
     "rho_bytes_len",
@@ -106,12 +108,18 @@ function scanLoop(instrs: IrInstr[], scan: LoopScan, userFns: Set<string>): void
         // `setUnchecked` builtin lowers to the same name a bounds.ts rename
         // produces), and a wild store can clobber any header in memory — the
         // one element-access shape the header-neutrality argument cannot
-        // cover. Everything else in HEADER_NEUTRAL only reads or writes
-        // element data.
+        // cover. A bounds.ts-renamed set (`elided`) is different: its index
+        // is PROVEN in bounds, so the store lands on element data exactly
+        // like a checked set, and the loop qualifies. Everything else in
+        // HEADER_NEUTRAL only reads or writes element data.
         if (
           HEADER_NEUTRAL.has(instr.func) &&
           !userFns.has(instr.func) &&
-          !(instr.func.includes("_unchecked") && instr.func.includes("set")) &&
+          !(
+            instr.func.includes("_unchecked") &&
+            instr.func.includes("set") &&
+            instr.elided !== true
+          ) &&
           instr.args.length > 0
         ) {
           scan.sites.push({ instr, recv: instr.args[0]! });

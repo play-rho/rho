@@ -355,16 +355,17 @@ describe("boundary fuzz: the glue's argument validation under seeded garbage", (
     } else {
       // The length bound is the allocation the kind asks the module for:
       // bytes for a string or Bytes value, element slots for Array[byte]
-      // (the array law's 4-byte word slots keep 4*len inside the same i32
-      // ceiling the byte kinds answer to) — the same per-kind split the
-      // glue spells, mirrored here so a wording drift fails loudly.
+      // Array[byte] is byte-packed (one byte per element), so its length
+      // bound is the same i32 byte ceiling the byte kinds answer to — the
+      // same per-kind split the glue spells, mirrored here so a wording
+      // drift fails loudly.
       const kind = exp.kinds[first];
       const phrase =
         why === "detached"
           ? "a live Uint8Array (one over a detached ArrayBuffer is refused)"
           : why === "length"
             ? kind === "Array[byte]"
-              ? `${PHRASE[kind]} of at most 536870911 elements`
+              ? `${PHRASE[kind]} of at most ${MAX_BYTES} elements`
               : `${PHRASE[kind]} of at most ${MAX_BYTES} bytes`
             : PHRASE[kind];
       const want = `${exp.name}: parameter 'arg${first}' must be ${phrase}`;

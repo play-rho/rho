@@ -78,6 +78,7 @@ import {
   ARRAY_HEAP_TYPE_TAG,
   STRING_TYPE_TAG,
   ARRAY_TYPE_TAG,
+  ARRAY_BYTE_TYPE_TAG,
   ClosureDef,
   DynType,
   FieldLayout,
@@ -254,6 +255,10 @@ function isUnitType(type: RhoType): boolean {
  */
 function slotSuffix(type: RhoType | undefined): string {
   if (type === undefined) return "";
+  // Array[byte] is byte-packed: one byte of storage per element (the same
+  // layout Bytes uses), so its helpers carry the `1` suffix and the access
+  // expands to a byte load/store instead of a word slot holding one byte.
+  if (type.kind === "prim" && type.name === "byte") return "1";
   const wasm = wasmOf(type);
   return wasm === "i64" ? "8" : wasm === "f64" ? "8f" : "";
 }
@@ -2104,7 +2109,11 @@ class Lowerer {
       }
       snapArgs.push(
         this.emitConstI32(
-          isHeap(elemType) ? ARRAY_HEAP_TYPE_TAG : ARRAY_TYPE_TAG,
+          isHeap(elemType)
+            ? ARRAY_HEAP_TYPE_TAG
+            : isByteType(elemType)
+              ? ARRAY_BYTE_TYPE_TAG
+              : ARRAY_TYPE_TAG,
           "forSnapTag",
         ).index,
       );
@@ -3532,7 +3541,12 @@ class Lowerer {
       }
       case "array_new": {
         const elem = info.typeArgs?.[0];
-        const tag = this.emitConstI32(isHeapFlag(elem) ? ARRAY_HEAP_TYPE_TAG : ARRAY_TYPE_TAG, "arrTag");
+        // Array[byte] is byte-packed: its own tag tells the disposal walk the
+        // element buffer is cap bytes, not cap words.
+        const tag = this.emitConstI32(
+          isHeapFlag(elem) ? ARRAY_HEAP_TYPE_TAG : elem !== undefined && isByteType(elem) ? ARRAY_BYTE_TYPE_TAG : ARRAY_TYPE_TAG,
+          "arrTag",
+        );
         emitCall(`rho_array_new${slotSuffix(elem)}`, [tag.index]);
         return;
       }

@@ -369,6 +369,13 @@ export const MAP_VHEAP_TYPE_TAG = 6;
 export const MAP_KVHEAP_TYPE_TAG = 7;
 export const SET_TYPE_TAG = 8;
 export const SET_HEAP_TYPE_TAG = 9;
+/**
+ * Byte-packed scalar arrays (`Array[byte]`): the element buffer holds cap
+ * BYTES, one byte per element, so the disposal walk recycles it at cap * 1 —
+ * the shared scalar-array tag would state cap * 4, a class above the block's
+ * true capacity, which the free-list law forbids.
+ */
+export const ARRAY_BYTE_TYPE_TAG = 10;
 
 export function alignTo(offset: number, align: number): number {
   return Math.ceil(offset / align) * align;

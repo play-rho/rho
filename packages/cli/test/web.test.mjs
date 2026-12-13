@@ -478,7 +478,7 @@ describe("web glue: zero-copy view mode", () => {
       // place and returns the buffer, and the result view wraps the very
       // region the parameter filled — no second copy.
       const inverted = m.invert(new Uint8Array([0, 1, 250, 255, 127]));
-      assert.ok(inverted instanceof Uint32Array, "an Array[byte] payload sits in 4-byte element slots");
+      assert.ok(inverted instanceof Uint8Array, "an Array[byte] payload is byte-packed, one byte per element");
       assert.deepEqual([...inverted], [255, 254, 5, 0, 128], "the transformed bytes, read where they landed");
       // Result view: a Bytes payload is byte-packed, so the view is a
       // Uint8Array over the module's memory — and two views share the one
@@ -557,7 +557,7 @@ describe("web glue: zero-copy view mode", () => {
         assert.ok(err instanceof TypeError);
         assert.equal(
           err.message,
-          "release: parameter 'view' must be a live view this module handed out (a Uint8Array or Uint32Array over module memory)",
+          "release: parameter 'view' must be a live view this module handed out (a Uint8Array over module memory)",
         );
         return true;
       }, "not a typed array at all");
@@ -599,7 +599,7 @@ describe("web glue: zero-copy view mode", () => {
       m2.release(m2.ramp(1));
       assert.equal(m2.liveObjects(), 0);
       const dts2 = readFileSync(join(second, "out.d.ts"), "utf8");
-      assert.ok(dts2.includes("release(view: Uint8Array | Uint32Array): void;"));
+      assert.ok(dts2.includes("release(view: Uint8Array): void;"));
       assert.ok(dts2.includes("invert(arg0: Uint8Array): Uint8Array;"), "invert keeps the copy default");
     });
   });
@@ -608,14 +608,14 @@ describe("web glue: zero-copy view mode", () => {
     await inScratch(async (dir) => {
       buildWebProject(dir, VIEW_TOML, VIEW_SOURCE);
       const dts = readFileSync(join(dir, "out.d.ts"), "utf8");
-      assert.ok(dts.includes("invert(arg0: Uint8Array): Uint32Array;"), "Array[byte] slots view as Uint32Array");
+      assert.ok(dts.includes("invert(arg0: Uint8Array): Uint8Array;"), "Array[byte] views are byte-packed Uint8Arrays");
       assert.ok(dts.includes("ramp(arg0: number): Uint8Array;"), "Bytes views as Uint8Array");
       assert.ok(dts.includes("valid until a call that may grow memory"), "the lifetime law in the docs");
       const text = readFileSync(join(dir, "out.js"), "utf8");
-      assert.ok(text.includes("new Uint32Array(MEM.buffer, data, len)"), "the Array[byte] view shape");
+      assert.ok(text.includes("const out = new Uint8Array(MEM.buffer, data, len);"), "the Array[byte] view shape");
       assert.ok(text.includes("new Uint8Array(MEM.buffer, data, len)"), "the Bytes view shape");
       assert.ok(text.includes("b.byteLength !== bufLen"), "growth is detected by buffer identity AND byte length");
-      assert.ok(text.includes("> 536870911"), "the Array[byte] element bound rides the slot law");
+      assert.ok(text.includes(`> ${2147483647}`), "the Array[byte] element bound rides the byte-packed law");
     });
   });
 

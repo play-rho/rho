@@ -366,9 +366,9 @@ with a per-export configuration mapping it to a one-character string instead (a
 parameter must hold exactly one code point, astral included; a result outside the
 Unicode scalar range reads as U+FFFD, the same non-fatal law the string decode has).
 A `string`, `Bytes` or `Array[byte]` parameter enters the call module-owned (the host
-allocates it through the module's exported `rho_abi_alloc`, writes the bytes — into
-the array law's 4-byte element slots for an `Array[byte]` — and the module's own
-reference counting frees it), and as a result it leaves host-owned (the export returns
+allocates it through the module's exported `rho_abi_alloc`, writes the bytes —
+byte-packed for an `Array[byte]`, one byte per element behind the data pointer —
+and the module's own reference counting frees it), and as a result it leaves host-owned (the export returns
 the object's pointer; the host copies what it needs and releases it through the
 exported `rho_abi_free` — never freeing is a leak the leak counter shows). A module
 carries the two helpers only when an export needs them.
@@ -383,9 +383,9 @@ with strings decoded per the stated non-fatal law and buffers copied out before
 release. Buffers can also cross in a zero-copy view mode, per export and per value,
 configured in the manifest's `[web.views]` table: a view-mode buffer result is not
 copied out and not freed — it comes back as a real typed array over the result
-object's payload region in module memory (`Uint8Array` for a `Bytes` payload,
-`Uint32Array` for an `Array[byte]` payload, whose element slots hold one word per
-byte), and the host releases the object with the glue's `release(view)` — never
+object's payload region in module memory (a `Uint8Array` for a `Bytes` payload
+and for an `Array[byte]` payload alike — both are byte-packed, one byte per
+element), and the host releases the object with the glue's `release(view)` — never
 calling it leaks, and the leak shows in `liveObjects()`. A view is valid until a call
 that may grow memory: growing linear memory detaches every `ArrayBuffer` the old
 memory backed (its `byteLength` then reads 0), so any typed array over module memory

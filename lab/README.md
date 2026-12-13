@@ -100,23 +100,24 @@ the table. Time is recorded, never asserted; the only assertions in the
 regression test are the checksum goldens and the module size budgets
 (committed bytes × 1.25, rounded up).
 
-## Baseline (2026-12-12, Apple M4 Pro)
+## Baseline (2026-12-13, Apple M4 Pro)
 
 Best of 5 after 3 warm-ups; the timed unit includes input generation and the
 checksum. rho ÷ X is rho's time divided by the other implementation's.
 
 | Kernel | DEFAULT params | rho (V8) | Rust→wasm (V8) | JavaScript | rho ÷ Rust | rho ÷ JS | rho bytes |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| mandel | 1600×1000, ≤255 iterations | 246.3 ms | 267.7 ms | 266.4 ms | 0.92 | 0.92 | 3,605 |
-| fir | 2^21 samples, 32 taps | 104.4 ms | 21.6 ms | 130.2 ms | 4.84 | 0.80 | 6,366 |
-| luma | 1920×1080, 20 frames | 276.1 ms | 78.2 ms | 287.3 ms | 3.53 | 0.96 | 4,192 |
-| fnv | 1 MiB | 2.5 ms | 2.2 ms | 39.3 ms | 1.15 | 0.06 | 3,843 |
+| mandel | 1600×1000, ≤255 iterations | 202.9 ms | 195.7 ms | 196.4 ms | 1.04 | 1.03 | 3,916 |
+| fir | 2^21 samples, 32 taps | 52.9 ms | 21.3 ms | 102.4 ms | 2.49 | 0.52 | 4,665 |
+| luma | 1920×1080, 20 frames | 215.2 ms | 74.7 ms | 215.1 ms | 2.88 | 1.00 | 4,557 |
+| fnv | 1 MiB | 2.5 ms | 2.3 ms | 39.2 ms | 1.05 | 0.06 | 4,386 |
 
-rho through the wasmtime CLI (process start included): mandel 222.9 ms, fir
-100.4 ms, luma 258.9 ms, fnv 19.9 ms. Startup on V8 (compile / instantiate /
-first call): mandel 5.5 / 3.2 / 279.5 ms, fir 6.9 / 0.3 / 119.0 ms, luma
-3.1 / 0.3 / 353.3 ms, fnv 1.5 / 3.8 / 3.0 ms. Memory growth over one run:
-mandel 0 pages, fir 685, luma 1368, fnv 45.
+rho through the wasmtime CLI (process start included): mandel 215.0 ms, fir
+63.5 ms, luma 275.6 ms, fnv 14.7 ms. Startup on V8 (compile / instantiate /
+first call): mandel 2.0 / 0.1 / 206.0 ms, fir 3.5 / 0.2 / 55.6 ms, luma
+2.9 / 0.3 / 218.8 ms, fnv 1.2 / 0.1 / 3.1 ms. Memory growth over one run:
+mandel 0 pages, fir 685, luma 344 (byte-packed `Array[byte]`: one byte per
+element, down from 1368 when each byte rode a 4-byte word slot), fnv 45.
 
 Checksums (default / small), identical in rho, Rust and JavaScript:
 
@@ -130,6 +131,11 @@ Checksums (default / small), identical in rho, Rust and JavaScript:
 Reading the numbers honestly: these kernels generate their own inputs
 inside the timed unit, and the JavaScript FIR and luma carry per-operation
 `fround` plus checksum costs, so they are not directly comparable to the
-earlier scratch measurements quoted in `todo.md`. The FIR and luma numbers
-still show the element-access gap the roadmap targets: rho's per-element
-runtime calls are what keeps it 2.4× behind Rust on luma today.
+earlier scratch measurements quoted in `todo.md`. Element access is fully
+inlined and bounds-elided where the range analysis proves it, and
+`Array[byte]` storage is byte-packed; the remaining fir/luma gap to Rust
+(~2.5-2.9×) is the tight-loop shape itself — a serial dependency chain (the
+LCG state update in luma's fill, the f32 accumulator in fir's tap loop)
+plus per-access address arithmetic a strength-reducing compiler folds away,
+which rho does not do yet (todo.md section 4, induction variables and
+strength reduction).

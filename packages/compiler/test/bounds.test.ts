@@ -1250,8 +1250,8 @@ describe("bounds: interval analysis (kernel payoff)", () => {
     const total = [...counts.values()].reduce((a, b) => a + b, 0);
     console.log(`[interval payoff] luma.rho renamed sites: ${JSON.stringify([...counts])} (total ${total})`);
     assert.equal(total, 4, "luma must rename exactly buf.set(i2), buf.get(base), buf.get(base + 1), buf.get(base + 2)");
-    assert.equal(counts.get("rho_array_set_unchecked_b"), 1);
-    assert.equal(counts.get("rho_array_get_unchecked_b"), 3);
+    assert.equal(counts.get("rho_array_set1_unchecked_b"), 1);
+    assert.equal(counts.get("rho_array_get1_unchecked_b"), 3);
   });
 
   it("mandel.rho keeps every check (its hot loop is not a recognized shape)", () => {

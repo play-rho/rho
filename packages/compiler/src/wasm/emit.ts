@@ -172,6 +172,7 @@ import {
 import {
   ARRAY_HEAP_TYPE_TAG,
   ARRAY_TYPE_TAG,
+  ARRAY_BYTE_TYPE_TAG,
   BYTES_TYPE_TAG,
   HEADER_SIZE,
   MAP_KHEAP_TYPE_TAG,
@@ -886,8 +887,11 @@ function encodeLocals(localTypes: number[]): Uint8Array {
 // and hash-table buffers from the object's cap field. Array buffers whose
 // slot width the drop walk cannot know (wide scalar arrays carry no width
 // tag) are pushed understated at cap*4 — safe, because a block is only ever
-// placed in a class at or below its true capacity, never above. The initial
-// 8-byte Bytes buffer stays below the 16-byte minimum class and is abandoned.
+// placed in a class at or below its true capacity, never above. Byte-packed
+// arrays cannot share that tag (cap*4 would OVERstate cap*1, a class above
+// the block's true capacity), so they carry ARRAY_BYTE_TYPE_TAG and the walk
+// pushes their buffers at cap*1. The initial 8-byte Bytes buffer stays below
+// the 16-byte minimum class and is abandoned.
 //
 // `__rho_live_objects` stays the count of allocated-but-not-yet-recycled
 // blocks: `rho_alloc` increments it (bump or pop alike) and it is decremented
@@ -1549,6 +1553,16 @@ function emitRhoDropBody(module: IrModule): Uint8Array {
   w.byte(OP_I32_EQ);
   w.byte(OP_IF).byte(BLOCK_VOID);
   emitDropBufferPush(w, 10, 4, 4, 1, 5);
+  w.byte(OP_END);
+
+  // Byte-packed scalar arrays (10): the element buffer is cap BYTES — the
+  // shared scalar-array push would state cap * 4, a class above the block's
+  // true capacity, so they carry their own tag and recycle at cap * 1.
+  w.byte(OP_LOCAL_GET).u32(2);
+  w.byte(OP_I32_CONST).s32(ARRAY_BYTE_TYPE_TAG);
+  w.byte(OP_I32_EQ);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  emitDropBufferPush(w, 10, 1, 4, 1, 5);
   w.byte(OP_END);
 
   // Bytes (3): no children; recycle the byte buffer (cap bytes, a power of
@@ -4193,9 +4207,16 @@ function emitBuiltinObjSize(w: ByteWriter, ptrL: number, tagL: number, sizeL: nu
   w.byte(OP_I32_AND);
   w.byte(OP_LOCAL_SET).u32(sizeL);
   w.byte(OP_END);
-  // tag - 1 < 3 (unsigned): scalar array (1), heap array (2), bytes (3)
+  // tag - 1 < 3 (unsigned): scalar array (1), heap array (2), bytes (3);
+  // byte-packed arrays (10) share the 24-byte object shape.
   w.byte(OP_LOCAL_GET).u32(tagL).byte(OP_I32_CONST).s32(1).byte(OP_I32_SUB);
   w.byte(OP_I32_CONST).s32(3).byte(OP_I32_LT_U);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_I32_CONST).s32(24).byte(OP_LOCAL_SET).u32(sizeL);
+  w.byte(OP_END);
+  w.byte(OP_LOCAL_GET).u32(tagL);
+  w.byte(OP_I32_CONST).s32(ARRAY_BYTE_TYPE_TAG);
+  w.byte(OP_I32_EQ);
   w.byte(OP_IF).byte(BLOCK_VOID);
   w.byte(OP_I32_CONST).s32(24).byte(OP_LOCAL_SET).u32(sizeL);
   w.byte(OP_END);
@@ -4388,36 +4409,55 @@ function emitRhoStrLenBody(dropReceiver = true): Uint8Array {
 /**
  * Slot law for collection elements and map values: a slot holds one value at
  * its static width. Elements whose Wasm representation is i64 or f64 use
- * 8-byte slots (I64/F64_LOAD, I64/F64_STORE, align 3); everything else keeps
- * the 4-byte word slots. The runtime is monomorphized per width: the `8`-
- * suffixed helper variants carry i64 params/results and the `8f`-suffixed ones
- * f64 params/results, and the lowerer picks the variant from the static
- * element type at each call site. Helpers whose behavior depends only on the
- * slot byte width (map_new / map_has / map_remove and the `_v8` table-stride
- * marker) stay shared by both wide widths — their name keeps the plain `8`.
- * Both wide widths are scalars — no RC interaction — so the heap dup/drop
- * branches of the 4-byte bodies (dead for i64/f64 anyway, the lowerer passes
- * isHeap = 0) are simply omitted in the wide ones.
+ * 8-byte slots (I64/F64_LOAD, I64/F64_STORE, align 3); `byte` elements use
+ * byte-packed 1-byte slots (I32_LOAD8_U / I32_STORE8, the Bytes layout —
+ * Array[byte] carries its own type tag so the disposal walk recycles the
+ * element buffer at cap * 1); everything else keeps the 4-byte word slots.
+ * The runtime is monomorphized per width: the `8`-suffixed helper variants
+ * carry i64 params/results, the `8f`-suffixed ones f64 params/results and
+ * the `1`-suffixed ones the byte-packed array, and the lowerer picks the
+ * variant from the static element type at each call site. Helpers whose
+ * behavior depends only on the slot byte width (map_new / map_has /
+ * map_remove and the `_v8` table-stride marker) stay shared by both wide
+ * widths — their name keeps the plain `8`. Both wide widths are scalars —
+ * no RC interaction — so the heap dup/drop branches of the 4-byte bodies
+ * (dead for i64/f64 anyway, the lowerer passes isHeap = 0) are simply
+ * omitted in the wide ones; the byte ones are scalars too (their push/pop
+ * bodies share the word shapes at slot size 1).
  */
 interface SlotWidth {
   /** Byte width of one slot. */
-  size: 4 | 8;
-  /** The slot's Wasm value type ("i32" for word slots, "i64"/"f64" for wide ones). */
+  size: 1 | 4 | 8;
+  /** The slot's Wasm value type ("i32" for word and byte slots, "i64"/"f64" for wide ones). */
   wasm: WasmVal;
+  /** True for the byte-packed slot: loads/stores use the 8-bit forms. */
+  byte?: boolean;
 }
 
 const WORD_SLOT: SlotWidth = { size: 4, wasm: "i32" };
 const WIDE_SLOT: SlotWidth = { size: 8, wasm: "i64" };
 const F64_SLOT: SlotWidth = { size: 8, wasm: "f64" };
+/** Array[byte] storage: one byte per element (the Bytes layout), byte loads/stores. */
+const BYTE_SLOT: SlotWidth = { size: 1, wasm: "i32", byte: true };
 
 /** Load one slot value; the slot address is already on the stack. */
 function emitSlotLoad(w: ByteWriter, slot: SlotWidth): void {
+  if (slot.byte === true) {
+    w.byte(OP_I32_LOAD8_U).u32(0).u32(0);
+    return;
+  }
   const ld = loadOp(slot.wasm);
   w.byte(ld.op).u32(ld.align).u32(0);
 }
 
 /** Store one slot value; address and value are already on the stack. */
 function emitSlotStore(w: ByteWriter, slot: SlotWidth): void {
+  if (slot.byte === true) {
+    // The store keeps only the value's low byte — the same eight bits the
+    // byte masking law produces, so the stored element is the byte value.
+    w.byte(OP_I32_STORE8).u32(0).u32(0);
+    return;
+  }
   const st = storeOp(slot.wasm);
   w.byte(st.op).u32(st.align).u32(0);
 }
@@ -5674,7 +5714,7 @@ function clamp0To255(w: ByteWriter, dst: number): void {
 // ---------------------------------------------------------------------------
 
 /** Which slot layout the accessed collection uses (see the slot law above). */
-type AccessSlot = "word" | "i64" | "f64";
+type AccessSlot = "word" | "i64" | "f64" | "byte";
 
 type ElementAccessShape =
   | { kind: "get"; slot: AccessSlot }
@@ -5693,6 +5733,7 @@ const ELEMENT_ACCESS: ReadonlyMap<string, ElementAccessShape> = new Map(
       ["rho_array_get", "word"],
       ["rho_array_get8", "i64"],
       ["rho_array_get8f", "f64"],
+      ["rho_array_get1", "byte"],
     ] as [string, AccessSlot][]) {
       entries.push([base, { kind: "get", slot }], [`${base}_b`, { kind: "get", slot }]);
       entries.push([`${base}_unchecked`, { kind: "get", slot }], [`${base}_unchecked_b`, { kind: "get", slot }]);
@@ -5701,6 +5742,7 @@ const ELEMENT_ACCESS: ReadonlyMap<string, ElementAccessShape> = new Map(
       ["rho_array_set", "word"],
       ["rho_array_set8", "i64"],
       ["rho_array_set8f", "f64"],
+      ["rho_array_set1", "byte"],
     ] as [string, AccessSlot][]) {
       entries.push([base, { kind: "set", slot }], [`${base}_b`, { kind: "set", slot }]);
       entries.push([`${base}_unchecked`, { kind: "set", slot }], [`${base}_unchecked_b`, { kind: "set", slot }]);
@@ -5744,7 +5786,7 @@ interface InlineAccess {
 }
 
 /** Slot width per access-slot name; getBytes and len read no slot width. */
-const SLOT_OF: Record<AccessSlot, SlotWidth> = { word: WORD_SLOT, i64: WIDE_SLOT, f64: F64_SLOT };
+const SLOT_OF: Record<AccessSlot, SlotWidth> = { word: WORD_SLOT, i64: WIDE_SLOT, f64: F64_SLOT, byte: BYTE_SLOT };
 
 /**
  * Checked access helpers whose bodies can trap without knowing their call
@@ -5756,7 +5798,7 @@ const SLOT_OF: Record<AccessSlot, SlotWidth> = { word: WORD_SLOT, i64: WIDE_SLOT
  * runtime call to one cannot reach the emitter.
  */
 const TRAP_STAGE_FUNCS: ReadonlySet<string> = new Set(
-  ["rho_bytes_get", "rho_array_pop", "rho_array_pop8", "rho_array_pop8f"].flatMap((base) => [base, `${base}_b`]),
+  ["rho_bytes_get", "rho_array_pop", "rho_array_pop8", "rho_array_pop8f", "rho_array_pop1"].flatMap((base) => [base, `${base}_b`]),
 );
 
 /**
@@ -5986,6 +6028,21 @@ function planFunc(fn: IrFunc): FnPlan {
     }
   }
 
+  // Single-write locals -> their producer instruction: the store-through-
+  // byte-cast rule walks value chains with it. Only single-write locals map
+  // (a multi-write local's "producer" is ambiguous), and entries whose write
+  // count later proves different stay absent — the map is read after the
+  // full scan, so the counts are final.
+  const producerOf = new Map<number, IrInstr>();
+  for (const instrs of lists) {
+    for (const instr of instrs) {
+      const dst = producerDst(instr);
+      if (dst === undefined) continue;
+      if ((writes.get(dst) ?? 0) === 1) producerOf.set(dst, instr);
+      else producerOf.delete(dst);
+    }
+  }
+
   // Element-access decisions. The heap-flag arguments are always fresh
   // constants from the lowerer, so the flag value reads off the const scan;
   // anything else keeps the runtime call. A site the loop hoist annotated
@@ -6050,6 +6107,79 @@ function planFunc(fn: IrFunc): FnPlan {
         if (instr.hoistedLen !== undefined) inline.hoistedLen = instr.hoistedLen;
         if (instr.hoistedPtr !== undefined) inline.hoistedPtr = instr.hoistedPtr;
         plan.elementInline.set(instr, inline);
+      }
+    }
+  }
+
+  // Store-through-byte-cast: a `set1` value argument that is a single-use
+  // integer->byte cast temp loses the cast (the argument reads the cast's
+  // source directly), and if that source's own producer is the `& 255` mask
+  // the cast rode on, the mask goes too. Both elisions are exact because
+  // `i32.store8` keeps exactly the value's low eight bits — which is what
+  // both the byte masking law and the mask produce. (Float->byte casts are
+  // excluded: they saturate, and the saturating result's low byte is not the
+  // source's low byte.)
+  for (const instrs of lists) {
+    for (let ci = 1; ci < instrs.length; ci++) {
+      const call = instrs[ci]!;
+      if (call.k !== "call" || !call.func.startsWith("rho_array_set1")) continue;
+      const inline = plan.elementInline.get(call);
+      if (inline === undefined || call.args[2] === undefined) continue;
+      const value = call.args[2]!;
+      const vLocal = fn.locals[value]!;
+      if (vLocal.heap || !vLocal.isTemp || vLocal.wasm !== "i32") continue;
+      if ((reads.get(value) ?? 0) !== 1 || (writes.get(value) ?? 0) !== 1) continue;
+      const vProd = producerOf.get(value);
+      // The cast must be the immediately preceding instruction (its value
+      // feeds the store across nothing that could rewrite the source), and
+      // it must not be claimed by another rule.
+      if (vProd === undefined || instrs[ci - 1] !== vProd) continue;
+      if (plan.skipInstr.has(vProd) || plan.deferSet.has(vProd)) continue;
+      if (vProd.k !== "convert") continue;
+      if (
+        vProd.from.kind !== "prim" ||
+        (vProd.from.name !== "i32" && vProd.from.name !== "i64") ||
+        vProd.to.kind !== "prim" ||
+        vProd.to.name !== "byte"
+      ) {
+        continue;
+      }
+      if (wasmOf.has(vProd.src) === undefined || wasmOf.has(value) === undefined) continue;
+      // A propagated local must actually hold its value at the store: a
+      // producer the fold pass deferred has no `local.set` (the value rides
+      // the operand stack for that pair's consumer only), and neither side
+      // of a claimed producer is readable.
+      const holds = (local: number): boolean => {
+        const prod = producerOf.get(local);
+        return prod === undefined || (!plan.deferSet.has(prod) && !plan.skipInstr.has(prod));
+      };
+      if (!holds(vProd.src)) continue;
+      const srcLocal = fn.locals[vProd.src]!;
+      if (srcLocal.heap || fn.locals[vProd.src]!.wasm === "none") continue;
+      call.args[2] = vProd.src;
+      plan.skipInstr.add(vProd);
+      // The mask under the cast: `(x & 255) as byte` — the mask's low byte
+      // is the source's low byte, so the store needs neither.
+      if (srcLocal.isTemp && !srcLocal.heap && (reads.get(vProd.src) ?? 0) === 1 && (writes.get(vProd.src) ?? 0) === 1) {
+        const srcProd = producerOf.get(vProd.src);
+        if (
+          srcProd !== undefined &&
+          srcProd.k === "binop" &&
+          srcProd.op === "and" &&
+          srcProd.wasm === "i32" &&
+          !plan.skipInstr.has(srcProd) &&
+          !plan.deferSet.has(srcProd) &&
+          constValues.get(srcProd.lhs) === 255 !== (constValues.get(srcProd.rhs) === 255) &&
+          wasmOf.has(srcProd.lhs) !== undefined &&
+          wasmOf.has(srcProd.rhs) !== undefined
+        ) {
+          const other = constValues.get(srcProd.lhs) === 255 ? srcProd.rhs : srcProd.lhs;
+          const otherLocal = fn.locals[other]!;
+          if (!otherLocal.heap && otherLocal.wasm === "i32" && wasmOf.has(other) !== undefined && holds(other)) {
+            call.args[2] = other;
+            plan.skipInstr.add(srcProd);
+          }
+        }
       }
     }
   }
@@ -7190,7 +7320,8 @@ class FuncEmitter {
     };
     const addr = (): void => {
       if (!skipIdx) this.g(idx);
-      if (slot !== undefined) {
+      // Byte slots are one byte wide: the index IS the offset, no scaling.
+      if (slot !== undefined && slot.size !== 1) {
         w.byte(OP_I32_CONST).s32(slot.size);
         w.byte(OP_I32_MUL);
       }
@@ -7221,8 +7352,7 @@ class FuncEmitter {
         return;
       case "get": {
         addr();
-        const ld = loadOp(slot!.wasm);
-        w.byte(ld.op).u32(ld.align).u32(0);
+        emitSlotLoad(w, slot!);
         if (instr.resultConv === "bitsf32") {
           w.byte(OP_F32_REINTERPRET_I32);
         }
@@ -7251,8 +7381,7 @@ class FuncEmitter {
           // An f32 value riding a word slot: the same 4 bits, as i32.
           w.byte(OP_I32_REINTERPRET_F32);
         }
-        const st = storeOp(slot!.wasm);
-        w.byte(st.op).u32(st.align).u32(0);
+        emitSlotStore(w, slot!);
         this.zeroIfHeap(instr.args[2]!);
         tail();
         return;
@@ -7742,6 +7871,12 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     calls: string[];
     body: (indexOf: (name: string) => number) => Uint8Array;
   }[] = [
+    // Byte-packed Array[byte] (`1` suffix, one byte per element): the same
+    // bodies as the word-slot array at slot size 1 — new allocates cap bytes,
+    // push stores the value's low byte, pop loads it back.
+    { name: "rho_array_new1", params: [I], results: [I], calls: ["rho_alloc", "rho_raw_alloc"], body: () => emitRhoArrayNewBody(BYTE_SLOT) },
+    { name: "rho_array_push1", params: [I, I], results: [], calls: ["rho_drop", "rho_raw_alloc"], body: () => emitRhoArrayPushBody(BYTE_SLOT) },
+    { name: "rho_array_pop1", params: [I], results: [I], calls: ["rho_drop", "__rho_trap"], body: () => emitRhoArrayPopBody(BYTE_SLOT) },
     { name: "rho_array_new8", params: [I], results: [I], calls: ["rho_alloc", "rho_raw_alloc"], body: () => emitRhoArrayNewBody(WIDE_SLOT) },
     { name: "rho_array_push8", params: [I, J], results: [], calls: ["rho_drop", "rho_raw_alloc"], body: () => emitRhoArrayPushBody(WIDE_SLOT) },
     { name: "rho_array_pop8", params: [I], results: [J], calls: ["rho_drop", "__rho_trap"], body: () => emitRhoArrayPopBody(WIDE_SLOT) },
@@ -7771,6 +7906,31 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     // the 8-byte key field (16-byte slots); a wide map value lives at +16
     // (24-byte slots). Name suffixes: `8` = i64 entry, `8f` = f64 entry,
     // `_v8` = wide-value table.
+    // Byte-element snapshots (Set[byte] / Map[byte, V] keys / Map[K, byte]
+    // values): the table entry loads exactly like the word variants (scalar
+    // keys and narrow values ride the table's key field as words), but the
+    // fresh result array is byte-packed, so new1/push1 build it.
+    {
+      name: "rho_set_elems1",
+      params: [I, I, I],
+      results: [I],
+      calls: ["rho_array_new1", "rho_array_push1", "rho_dup", "rho_drop"],
+      body: (indexOf) => emitHashTableSnapshotBody(true, WORD_SLOT, false, indexOf("rho_array_new1"), indexOf("rho_array_push1")),
+    },
+    {
+      name: "rho_map_keys1",
+      params: [I, I, I],
+      results: [I],
+      calls: ["rho_array_new1", "rho_array_push1", "rho_dup", "rho_drop"],
+      body: (indexOf) => emitHashTableSnapshotBody(true, WORD_SLOT, false, indexOf("rho_array_new1"), indexOf("rho_array_push1")),
+    },
+    {
+      name: "rho_map_values1",
+      params: [I, I, I],
+      results: [I],
+      calls: ["rho_array_new1", "rho_array_push1", "rho_dup", "rho_drop"],
+      body: (indexOf) => emitHashTableSnapshotBody(false, WORD_SLOT, false, indexOf("rho_array_new1"), indexOf("rho_array_push1")),
+    },
     {
       name: "rho_set_elems8",
       params: [I, I, I],
@@ -7843,6 +8003,8 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     // borrowed call only when the receiver local provably stays owned across
     // the call, so the runtime must not drop it. Every one is included only
     // when the program actually reaches a borrowed call site.
+    { name: "rho_array_push1_b", params: [I, I], results: [], calls: ["rho_raw_alloc"], body: () => emitRhoArrayPushBody(BYTE_SLOT, false) },
+    { name: "rho_array_pop1_b", params: [I], results: [I], calls: ["__rho_trap"], body: () => emitRhoArrayPopBody(BYTE_SLOT, false) },
     { name: "rho_array_push8_b", params: [I, J], results: [], calls: ["rho_raw_alloc"], body: () => emitRhoArrayPushBody(WIDE_SLOT, false) },
     { name: "rho_array_pop8_b", params: [I], results: [J], calls: ["__rho_trap"], body: () => emitRhoArrayPopBody(WIDE_SLOT, false) },
     { name: "rho_array_push8f_b", params: [I, F], results: [], calls: ["rho_raw_alloc"], body: () => emitRhoArrayPushBody(F64_SLOT, false) },
@@ -7935,6 +8097,9 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     { name: "rho_set_len_b", params: [I], results: [I], calls: [], body: () => emitRhoCollectionLenBody(false) },
     { name: "rho_map_remove_b", params: [I, I, I, I, I, I], results: [I], calls: ["rho_hash", "rho_str_eq_borrow", "rho_bytes_eq_borrow"], body: () => emitRhoMapRemoveBody(false, false) },
     { name: "rho_set_remove_b", params: [I, I, I, I, I], results: [I], calls: ["rho_alloc", "rho_hash", "rho_str_eq_borrow", "rho_bytes_eq_borrow"], body: () => emitRhoSetRemoveBody(false) },
+    { name: "rho_set_elems1_b", params: [I, I, I], results: [I], calls: ["rho_array_new1", "rho_array_push1", "rho_dup"], body: (indexOf) => emitHashTableSnapshotBody(true, WORD_SLOT, false, indexOf("rho_array_new1"), indexOf("rho_array_push1"), false) },
+    { name: "rho_map_keys1_b", params: [I, I, I], results: [I], calls: ["rho_array_new1", "rho_array_push1", "rho_dup"], body: (indexOf) => emitHashTableSnapshotBody(true, WORD_SLOT, false, indexOf("rho_array_new1"), indexOf("rho_array_push1"), false) },
+    { name: "rho_map_values1_b", params: [I, I, I], results: [I], calls: ["rho_array_new1", "rho_array_push1", "rho_dup"], body: (indexOf) => emitHashTableSnapshotBody(false, WORD_SLOT, false, indexOf("rho_array_new1"), indexOf("rho_array_push1"), false) },
     { name: "rho_set_elems_b", params: [I, I, I], results: [I], calls: ["rho_array_new", "rho_array_push", "rho_dup"], body: () => emitHashTableSnapshotBody(true, WORD_SLOT, false, rt(FN_RHO_ARRAY_NEW), rt(FN_RHO_ARRAY_PUSH), false) },
     { name: "rho_map_keys_b", params: [I, I, I], results: [I], calls: ["rho_array_new", "rho_array_push", "rho_dup"], body: () => emitHashTableSnapshotBody(true, WORD_SLOT, false, rt(FN_RHO_ARRAY_NEW), rt(FN_RHO_ARRAY_PUSH), false) },
     { name: "rho_map_values_b", params: [I, I, I], results: [I], calls: ["rho_array_new", "rho_array_push", "rho_dup"], body: () => emitHashTableSnapshotBody(false, WORD_SLOT, false, rt(FN_RHO_ARRAY_NEW), rt(FN_RHO_ARRAY_PUSH), false) },

@@ -52,7 +52,7 @@
  */
 
 import { ByteWriter, encodeLocals, ValType } from "./encoder.js";
-import { ARRAY_TYPE_TAG, BYTES_TYPE_TAG, STRING_TYPE_TAG } from "../types.js";
+import { ARRAY_BYTE_TYPE_TAG, ARRAY_TYPE_TAG, BYTES_TYPE_TAG, STRING_TYPE_TAG } from "../types.js";
 
 // Wasm opcodes (spec bytes; the emitter keeps its own private copies).
 const OP_END = 0x0b;
@@ -93,15 +93,13 @@ const cst = (w: ByteWriter, n: number): void => void w.byte(OP_I32_CONST).s32(n)
  * result needs no conversion anywhere); kind 2 yields a fresh `Bytes`
  * object whose indirect data buffer is `max(len, 8)` zeroed bytes (the
  * shape `bytes_new` starts from), byte-packed the way every Bytes object
- * is; kind 3 yields a fresh `Array[byte]` object of the array law's own
- * shape — `max(len, 4)` ELEMENT slots of four bytes each (`rho_array_new`
- * starts at four slots), the length and capacity fields in elements, the
- * payload behind the data pointer at +20 with element i at data + 4*i —
- * because Array[byte] shares the generic array layout's 4-byte word slots,
- * and a host that packed bytes at a one-byte stride would have the module
- * read every fourth byte and walk past a buffer sized for `len` of them.
- * `rho_drop` recycles every shape without a special case: the sizes match
- * what the module's own allocations of the same kinds use.
+ * is; kind 3 yields a fresh `Array[byte]` object of the byte-packed array's
+ * own shape — `max(len, 4)` element slots of one byte each (`rho_array_new1`
+ * starts at four bytes), the length and capacity fields in elements, the
+ * payload behind the data pointer at +20 with element i at data + i, the
+ * same packing the module's own byte arrays use. `rho_drop` recycles every
+ * shape without a special case: the sizes match what the module's own
+ * allocations of the same kinds use.
  */
 export function emitRhoAbiAllocBody(indexOf: (name: string) => number): Uint8Array {
   // params: 0 = len, 1 = kind; locals: 2 = obj, 3 = data, 4 = cap bytes,
@@ -135,7 +133,7 @@ export function emitRhoAbiAllocBody(indexOf: (name: string) => number): Uint8Arr
   // tag = kind == ARRAY_BYTE ? ARRAY : BYTES; obj = rho_alloc(24, tag)
   // (select keeps the first arm when the condition holds.)
   cst(w, 24);
-  cst(w, ARRAY_TYPE_TAG);
+  cst(w, ARRAY_BYTE_TYPE_TAG);
   cst(w, BYTES_TYPE_TAG);
   get(w, 1);
   cst(w, KIND_ARRAY_BYTE);
@@ -164,16 +162,9 @@ export function emitRhoAbiAllocBody(indexOf: (name: string) => number): Uint8Arr
   w.byte(OP_I32_EQ);
   w.byte(OP_SELECT);
   set(w, 5);
-  // capBytes = kind == ARRAY_BYTE ? 4 * cap : cap — the array law's 4-byte
-  // word slots against Bytes' byte-packed law.
+  // capBytes = cap for both byte kinds: Array[byte] is byte-packed (one
+  // byte per element slot), Bytes is byte-packed by law.
   get(w, 5);
-  cst(w, 2);
-  w.byte(OP_I32_SHL);
-  get(w, 5);
-  get(w, 1);
-  cst(w, KIND_ARRAY_BYTE);
-  w.byte(OP_I32_EQ);
-  w.byte(OP_SELECT);
   set(w, 4);
   // data = rho_raw_alloc(capBytes)
   get(w, 4);

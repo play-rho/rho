@@ -318,7 +318,17 @@ export type IrInstr =
        * ignores them and keeps loading through the receiver.
        */
       hoistedLen?: number;
-      hoistedPtr?: number }
+      hoistedPtr?: number;
+      /**
+       * The site's bounds check was proven unnecessary and the call was
+       * renamed to its `*_unchecked` twin by the elision pass (bounds.ts).
+       * Unlike a user-written `setUnchecked` — the same runtime name with an
+       * UNPROVEN index — the elided site's index is proven in bounds, so its
+       * store writes element data and can never land on an object header.
+       * The loop hoist reads this flag to distinguish the two: elided sets
+       * are header-neutral, user `setUnchecked` calls reject the loop.
+       */
+      elided?: boolean }
   /**
    * Call a function value: `callee` is a local holding a closure object; the
    * table slot is read from env+12 into `slot` by the lowerer and pushed as
