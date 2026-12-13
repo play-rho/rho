@@ -305,9 +305,18 @@ describe("boundary fuzz: the glue's argument validation under seeded garbage", (
     if (first === undefined) {
       assert.equal(threw, false, `${exp.name}(${summary(args)}): valid input must not raise`);
     } else {
-      const phrase = why === "length"
-        ? `${PHRASE[exp.kinds[first]]} of at most ${MAX_BYTES} bytes`
-        : PHRASE[exp.kinds[first]];
+      // The length bound is the allocation the kind asks the module for:
+      // bytes for a string or Bytes value, element slots for Array[byte]
+      // (the array law's 4-byte word slots keep 4*len inside the same i32
+      // ceiling the byte kinds answer to) — the same per-kind split the
+      // glue spells, mirrored here so a wording drift fails loudly.
+      const kind = exp.kinds[first];
+      const phrase =
+        why === "length"
+          ? kind === "Array[byte]"
+            ? `${PHRASE[kind]} of at most 536870911 elements`
+            : `${PHRASE[kind]} of at most ${MAX_BYTES} bytes`
+          : PHRASE[kind];
       const want = `${exp.name}: parameter 'arg${first}' must be ${phrase}`;
       assert.ok(threw, `${exp.name}(${summary(args)}): malformed input must raise TypeError`);
       assert.ok(
