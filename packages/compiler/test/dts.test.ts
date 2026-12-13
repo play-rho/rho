@@ -13,7 +13,7 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
-import { RHO_ABI_VERSION, compile, compileProject, generateDeclarations } from "../src/index.js";
+import { RHO_ABI_VERSION, compile, compileProject, generateDeclarations, walkDeclarableMethods } from "../src/index.js";
 
 /** Compile `source`, failing loudly on anything but clean wasm bytes. */
 function compileOk(source: string, compilerVersion?: string): Uint8Array {
@@ -319,5 +319,42 @@ describe("dts: generateDeclarations", () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("dts: walkDeclarableMethods", () => {
+  it("keeps main off the walk by default — the raw flavor's plumbing law", () => {
+    const skipped: string[] = [];
+    const walked = walkDeclarableMethods(compileOk(SCALARS, "9.9.9-test"), skipped)!;
+    assert.deepEqual(skipped, []);
+    assert.deepEqual(
+      walked.methods.map((m) => m.name),
+      ["add", "widen", "halve", "narrow", "clampByte", "toggle", "mix", "mark"],
+      "the pub fns only: main (and every other plumbing name) is absent",
+    );
+  });
+
+  it("includeMain declares main with the rest, in the section's own order", () => {
+    // The ABI exports main before the pub fns, so an opting-in flavor
+    // declares it first; _start stays plumbing in either mode.
+    const skipped: string[] = [];
+    const walked = walkDeclarableMethods(compileOk(SCALARS, "9.9.9-test"), skipped, { includeMain: true })!;
+    assert.deepEqual(skipped, [], "main's own signature is always declarable");
+    assert.deepEqual(
+      walked.methods.map((m) => m.name),
+      ["main", "add", "widen", "halve", "narrow", "clampByte", "toggle", "mix", "mark"],
+    );
+    // The checker's law: main takes no parameters; its i32 status is number.
+    assert.deepEqual(walked.methods[0], { name: "main", params: [], result: "number" });
+  });
+
+  it("includeMain reads main's result straight from the section: bigint and void", () => {
+    const withStatus = walkDeclarableMethods(compileOk("fn main() -> i64 {\n  0 as i64\n}\n"), [], { includeMain: true })!;
+    assert.deepEqual(withStatus.methods, [{ name: "main", params: [], result: "bigint" }]);
+    const unit = walkDeclarableMethods(compileOk("fn main() {\n}\n"), [], { includeMain: true })!;
+    assert.deepEqual(unit.methods, [{ name: "main", params: [], result: "void" }]);
+    // A main-only module walks exactly one method; the rest of the surface
+    // (memory, the leak counter, _start) stays plumbing.
+    assert.deepEqual(unit.imports, []);
   });
 });

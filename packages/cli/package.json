@@ -23,6 +23,16 @@
   },
   "type": "module",
   "sideEffects": false,
+  "exports": {
+    "./glue": {
+      "types": "./dist/glue.d.ts",
+      "import": "./dist/glue.js"
+    },
+    "./manifest": {
+      "types": "./dist/manifest.d.ts",
+      "import": "./dist/manifest.js"
+    }
+  },
   "bin": {
     "rho": "./dist/cli.js"
   },

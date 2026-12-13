@@ -87,6 +87,36 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   bool cell converts between the JS boolean and its wasm i32 (strictly), and
   the glue's `.d.ts` spells the imports as a typed `RhoImports` interface
   with `| null` on rich results.
+- A declared npm surface for `@play-rho/cli` ahead of publication: the
+  package gains an `exports` map with two subpaths — `@play-rho/cli/glue`
+  (the `rho build --web` glue and its declarations generators:
+  `generateGlue`, `generateGlueDeclarations` with their option/result types)
+  and `@play-rho/cli/manifest` (the project loader: `loadManifest`,
+  `entryPath`, `loadDependencyScopes`, the manifest types and
+  `ManifestError`) — mirroring the compiler's `types`/`import` conditions.
+  The CLI itself stays a bin, not a library entry (the package root is
+  deliberately undeclared: importing it would run the command), and the
+  deep `dist/` paths keep working inside the monorepo, where tools import
+  them by relative path. The first external-style consumer — the vite
+  plugin, and the site build with it — moves off `@play-rho/cli/dist/glue.js`
+  onto the declared specifier.
+- The glue's import-side type spelling lives in one place:
+  `rhoValueTsType` (the compiler's boundary-to-TypeScript row) takes a
+  `"glue-import"` flavor that unions `| null` onto a rich result — the
+  allocation-failure report the glue's wrapper crosses as 0 — while
+  parameters (borrowed, never null) and scalars spell exactly as before.
+  The CLI's `generateGlueDeclarations` (now exported, with its options and
+  result types, so a host embedding the glue spells its import surface from
+  the same law) and the vite plugin's own `RhoImports` interface both route
+  through it.
+- `walkDeclarableMethods` gains an opt-in `{ includeMain: true }`: the
+  `rho_abi` section records the module's `main` entry (no parameters; the
+  checker restricts the result to `i32`, `i64` and unit), so a flavor whose
+  module object exposes `main` declares it from the section — in the
+  section's own order — instead of re-reading the ABI. The raw flavor's
+  default is unchanged: `main` stays off `generateDeclarations`' output and
+  off the walk unless the option is set. The vite plugin opts in and drops
+  its own ABI re-read.
 
 ### Changed
 

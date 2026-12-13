@@ -484,6 +484,22 @@ describe("abi: the boundary mapping tables", () => {
     assert.equal(rhoValueTsType(S("nonexistent")), undefined, "an unknown scalar has no row");
   });
 
+  it("the glue-import flavor unions | null onto rich results, and nothing else", () => {
+    // The glue's import side: a rich result may report allocation failure
+    // (the wrapper crosses null as 0), so its row carries the union.
+    assert.equal(rhoValueTsType({ kind: "string" }, "glue-import"), "string | null");
+    assert.equal(rhoValueTsType({ kind: "bytes" }, "glue-import"), "Uint8Array | null");
+    assert.equal(rhoValueTsType({ kind: "array-byte" }, "glue-import"), "Uint8Array | null");
+    // Parameters borrow, never null; scalars have no failure law. The
+    // flavor changes rich RESULTS only.
+    assert.equal(rhoValueTsType(S("i32"), "glue-import"), "number");
+    assert.equal(rhoValueTsType(S("i64"), "glue-import"), "bigint");
+    assert.equal(rhoValueTsType(S("bool"), "glue-import"), "boolean");
+    assert.equal(rhoValueTsType(S("char"), "glue-import"), "number");
+    // Outside the boundary table there is no row in either flavor.
+    assert.equal(rhoValueTsType(S("nonexistent"), "glue-import"), undefined);
+  });
+
   it("the classifier maps exactly the boundary set, and nothing else", () => {
     // Read the rich values back through a compiled module's own section:
     // what the emitter records IS the classifier's output.
