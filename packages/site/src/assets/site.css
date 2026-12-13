@@ -837,6 +837,58 @@ caption {
   white-space: normal;
 }
 
+/* ---------- 9b. The lab table: the committed measurement ---------- */
+
+/* The lab's committed numbers sit under the live benchmark as a quieter
+   subsection: static markup, so it renders without JavaScript too, and the
+   test suite pins every shown number to lab/results/baseline.json. */
+.lab-block {
+  margin-top: 48px;
+  padding-top: 36px;
+  border-top: 1px solid var(--border);
+}
+
+.lab-block h3 {
+  margin: 0 0 10px;
+  font-size: 1.35rem;
+  letter-spacing: -0.015em;
+}
+
+.lab-block > p {
+  margin: 0 0 18px;
+  max-width: 46em;
+  color: var(--muted);
+}
+
+.lab-table th[scope="row"] {
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 0.88rem;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+  white-space: nowrap;
+}
+
+.lab-table td.num {
+  font-size: 0.92rem;
+}
+
+/* The ratio column is the headline: rho's time over Rust's. */
+.lab-table td:last-child {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.lab-note {
+  margin: 14px 0 0;
+  font-size: 0.88rem;
+}
+
+.lab-note a {
+  font-weight: 600;
+}
+
 /* ---------- 10. Tooling ---------- */
 
 .tooling {

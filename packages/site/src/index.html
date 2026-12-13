@@ -355,6 +355,69 @@ fn main() -> i32 {
           </table>
         </div>
         <noscript><p class="muted" data-i18n-html="bench.noscript">The benchmarks need JavaScript. The same programs run with <code>node bench/run.mjs</code> in a checkout.</p></noscript>
+
+        <div class="lab-block" id="lab">
+          <h3 data-i18n="bench.lab.title">Real kernels, measured</h3>
+          <p data-i18n-html="bench.lab.lede">
+            The live benchmark above runs toy programs in this browser. This table is the
+            performance lab's committed measurement: four real kernels — a Mandelbrot sweep, a
+            32-tap FIR filter, a luma reduce, FNV-1a hashing — each written three times over the
+            same algorithm, the same inputs and the same exact checksum, on one quiet machine.
+            rho sits within a few percent of Rust on <code>mandel</code> and <code>fnv</code>,
+            matches JavaScript on <code>mandel</code> and <code>luma</code>, and beats it clearly
+            on <code>fir</code> and <code>fnv</code>; the fir and luma gap to Rust is the
+            serial-dependency cost the lab's notes state in full.
+          </p>
+          <div class="table-scroll">
+            <table class="lab-table">
+              <thead>
+                <tr>
+                  <th scope="col" data-i18n="bench.lab.th.kernel">Kernel</th>
+                  <th scope="col" class="num" data-i18n="bench.lab.th.rho">rho ms</th>
+                  <th scope="col" class="num" data-i18n="bench.lab.th.rust">Rust→wasm ms</th>
+                  <th scope="col" class="num" data-i18n="bench.lab.th.js">JavaScript ms</th>
+                  <th scope="col" class="num" data-i18n="bench.lab.th.ratio">rho ÷ Rust</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr data-lab="mandel">
+                  <th scope="row">mandel · 1600×1000, ≤255 iters</th>
+                  <td class="num">202.9</td>
+                  <td class="num">195.7</td>
+                  <td class="num">196.4</td>
+                  <td class="num">1.04</td>
+                </tr>
+                <tr data-lab="fir">
+                  <th scope="row">fir · 2^21 samples, 32 taps</th>
+                  <td class="num">52.9</td>
+                  <td class="num">21.3</td>
+                  <td class="num">102.4</td>
+                  <td class="num">2.49</td>
+                </tr>
+                <tr data-lab="luma">
+                  <th scope="row">luma · 1920×1080, 20 frames</th>
+                  <td class="num">215.2</td>
+                  <td class="num">74.7</td>
+                  <td class="num">215.1</td>
+                  <td class="num">2.88</td>
+                </tr>
+                <tr data-lab="fnv">
+                  <th scope="row">fnv · 1 MiB</th>
+                  <td class="num">2.5</td>
+                  <td class="num">2.3</td>
+                  <td class="num">39.2</td>
+                  <td class="num">1.05</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="lab-note muted" data-i18n-html="bench.lab.note">
+            Measured 2026-12-13 — 3 warm-up runs, then best of 5 wall-clock
+            (<code>performance.now</code>) per implementation; the timed unit includes input
+            generation and the checksum. Full method, machine and data: the repository's
+            <a href="https://github.com/play-rho/rho/tree/master/lab">lab/ directory ↗</a>.
+          </p>
+        </div>
       </div>
     </section>
 

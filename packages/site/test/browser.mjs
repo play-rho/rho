@@ -372,6 +372,19 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
         const { suffix, ...clip } = region;
         await page.screenshot(join(out, `${name}-${suffix}.png`), clip);
       }
+      if (path === "/" && width === 390) {
+        // The lab table at phone width: it must fit and scroll inside its
+        // own container, so a closer picture of the block is worth keeping.
+        const lab = await page.evaluate(
+          "(() => { const r = document.querySelector('#lab').getBoundingClientRect(); return { top: r.top + window.scrollY, height: r.height }; })()",
+        );
+        await page.screenshot(join(out, `${name}-lab.png`), {
+          x: 0,
+          y: lab.top,
+          width: 390,
+          height: Math.ceil(Math.min(lab.height + 16, 1600)),
+        });
+      }
       if (path === "/playground/") {
         // A second state of the same page: the caret on a name, so the
         // occurrence highlight shows next to the diagnostics squiggles.

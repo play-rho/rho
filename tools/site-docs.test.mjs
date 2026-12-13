@@ -256,6 +256,62 @@ describe("site docs: the pages only show code that is real", () => {
     assert.equal(dtsCard.code, generated.dts, "the shown .d.ts is not generated");
   });
 
+  it("the landing lab table matches the committed lab baseline, date and method included", () => {
+    const page = pages.get("index.html");
+    const baseline = JSON.parse(readFileSync(join(ROOT, "lab", "results", "baseline.json"), "utf8"));
+    const kernels = baseline.kernels;
+    assert.ok(kernels && Object.keys(kernels).length >= 4, "the baseline records the kernels");
+
+    // The page rounds each time to one decimal, half away from zero — the
+    // same convention the lab's own README prints. Fixed here so a re-measure
+    // makes this test (not a human) catch a stale table.
+    const ms = (value) => (Math.round(Number(value.toFixed(2)) * 10) / 10).toFixed(1);
+
+    const block = /<div class="lab-block" id="lab">([\s\S]*?)<\/div>\s*<\/div>\s*<\/section>/.exec(page);
+    assert.ok(block, "the landing page has the lab block");
+    // The block's own markup, whitespace-normalized, so the row law below is
+    // about structure, not about the source's indentation.
+    const blockHtml = block[1].replace(/\s+/g, " ");
+    const rows = [...blockHtml.matchAll(/<tr data-lab="([a-z0-9]+)"> <th scope="row">([^<]*)<\/th> <td class="num">([^<]*)<\/td> <td class="num">([^<]*)<\/td> <td class="num">([^<]*)<\/td> <td class="num">([^<]*)<\/td> <\/tr>/g)];
+    assert.deepEqual(
+      rows.map((row) => row[1]),
+      Object.keys(kernels),
+      "the table lists exactly the kernels the baseline records, in order",
+    );
+    for (const [, name, label, rho, rust, js, ratio] of rows) {
+      const kernel = kernels[name];
+      assert.ok(kernel, `the baseline has no kernel '${name}'`);
+      assert.equal(decodeEntities(rho).trim(), ms(kernel.rho_ms), `${name}: the rho ms column is stale`);
+      assert.equal(decodeEntities(rust).trim(), ms(kernel.rust_ms), `${name}: the Rust ms column is stale`);
+      assert.equal(decodeEntities(js).trim(), ms(kernel.js_ms), `${name}: the JavaScript ms column is stale`);
+      assert.equal(decodeEntities(ratio).trim(), String(kernel.ratio_rust), `${name}: the rho ÷ Rust column is stale`);
+      // The row's label names the kernel and carries a parameter sketch that
+      // draws its head figure from the baseline's own params text.
+      assert.ok(label.startsWith(`${name} ·`), `${name}: the row label does not name the kernel`);
+      const head = kernel.params.match(/\d+/)?.[0];
+      assert.ok(head !== undefined && label.includes(head), `${name}: the label's parameters ignore the baseline ('${kernel.params}')`);
+    }
+
+    // The date and one method line travel with the numbers, and the lab
+    // itself is one click away. The note's <code> wrapper around
+    // performance.now is markup, not part of the quoted words.
+    const note = /<p class="lab-note muted"[^>]*>([\s\S]*?)<\/p>/.exec(block[1])?.[1] ?? "";
+    const noteText = decodeEntities(plainCode(note))
+      .replace(/<\/?code>/g, "")
+      .replace(/\s+/g, " ");
+    assert.ok(noteText.includes(baseline.date), `the note must quote the measurement date (${baseline.date})`);
+    assert.match(
+      noteText,
+      /3 warm-up runs, then best of 5 wall-clock \(performance\.now\) per implementation/,
+      "the note must quote the baseline's timing method",
+    );
+    assert.match(
+      note,
+      /href="https:\/\/github\.com\/play-rho\/rho\/tree\/master\/lab"/,
+      "the note must link to the repository's lab/ directory",
+    );
+  });
+
   it("the std reference is generated from the units themselves, and the copy matches", () => {
     const page = pages.get("std/index.html");
     const units = readdirSync(STD).filter((name) => name.endsWith(".rho")).map((n) => n.slice(0, -4));
