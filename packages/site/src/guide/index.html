@@ -130,6 +130,13 @@ fn main() -> i32 {
             Recursion is ordinary; a function that ends in a call to itself compiles to a loop —
             the deep-recursion example sums one million numbers with no stack growth.
           </p>
+          <p data-i18n-html="guide.flow.body3">
+            <code>outer: while ...</code> labels a loop,
+            <code>break outer; / continue outer;</code> reach it from any depth — labels must be
+            unique among enclosing loops, never crossing closures.
+            <code>for i, v in items</code> binds position and element, the counter a fresh
+            immutable <code>i32</code> — collections only: a range is its own counter.
+          </p>
         </div>
         <div class="guide-cards">
           <figure class="code-card" data-example="06-loops.rho" data-badge>
@@ -146,6 +153,16 @@ fn main() -> i32 {
             <figcaption class="code-card-bar">
               <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
               <span class="name">08-for-and-patterns.rho</span>
+              <span class="card-expect" data-badge></span>
+              <button class="btn btn-small btn-run" type="button" data-i18n="pg.run">Run</button>
+            </figcaption>
+            <pre class="code"><code><!-- @code --></code></pre>
+            <div class="run-output" data-state="idle" data-i18n="card.idle">Compiles and runs in your browser.</div>
+          </figure>
+          <figure class="code-card" data-example="28-loop-labels.rho" data-badge>
+            <figcaption class="code-card-bar">
+              <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="name">28-loop-labels.rho</span>
               <span class="card-expect" data-badge></span>
               <button class="btn btn-small btn-run" type="button" data-i18n="pg.run">Run</button>
             </figcaption>
@@ -329,6 +346,11 @@ fn main() -> i32 {
             interpolation <code>"${expr}"</code> builds text without a builder API. Sets and maps
             are hash-based: iteration order is unspecified, and <code>for</code> (like
             <code>keys()</code> and <code>values()</code>) walks one snapshot taken at loop entry.
+          </p>
+          <p data-i18n-html="guide.collections.body2">
+            Arrays and Bytes index: <code>a[i]</code> reads, <code>a[i] = v</code> writes —
+            the same bounds check <code>.get(i) / .set(i, v)</code> carry, the same trap
+            record. Writes go to arrays only, no <code>mut</code> needed.
           </p>
         </div>
         <div class="guide-cards">

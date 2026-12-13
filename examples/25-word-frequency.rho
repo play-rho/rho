@@ -59,10 +59,10 @@ fn main() -> i32 {
     let mut slot = a.len();
     a.push(w);
     while slot > 0 {
-      let before = a.get(slot - 1);
+      let before = a[slot - 1];
       if before < w {
-        a.set(slot, before);
-        a.set(slot - 1, w);
+        a[slot] = before;
+        a[slot - 1] = w;
         slot -= 1;
       } else {
         slot = 0;
@@ -73,11 +73,11 @@ fn main() -> i32 {
   let mut printed = 0;
   let mut rank = 0;
   while rank < a.len() && printed < 3 {
-    let w = a.get(rank);
+    let w = a[rank];
     println("#${rank + 1} ${w.text} × ${w.count}");
     printed += 1;
     rank += 1;
   }
-  let top = a.get(0);
+  let top = a[0];
   return top.count - 3;
 }

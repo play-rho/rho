@@ -1,7 +1,8 @@
 // title: Bounds checks and the unchecked hatch
 // expect: 56
 
-// Every a.get(i) / a.set(i, v) / b.get(i) is bounds-checked: an index past
+// Every a[i] read and a[i] = v write is bounds-checked — the exact check
+// the .get(i) / .set(i, v) spellings carry too: an index past
 // the end, or negative, traps with a rho file, line and column (rho run
 // prints it from the trap record). Loops the compiler proves in range run
 // without the check — write them in the provable shapes first; only a loop
@@ -18,7 +19,7 @@ fn main() -> i32 {
   // This loop's index is the bare counter over 0..a.len(), so the
   // compiler drops the checks itself.
   for j in 0..a.len() {
-    a.set(j, a.get(j) * 2);
+    a[j] = a[j] * 2;
   }
   // The proven while spelling: the length is hoisted into a plain local
   // once, the counter steps by one — every check is elided, no hatch
@@ -27,7 +28,7 @@ fn main() -> i32 {
   let mut s = 0;
   let mut j = 0;
   while j < n {
-    s += a.get(j);
+    s += a[j];
     j += 1;
   }
   // The shape the prover refuses: the length is re-read on every
