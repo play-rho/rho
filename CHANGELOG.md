@@ -8,6 +8,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- `@play-rho/vite-plugin`: import `.rho` files directly in a vite app.
+  Every `.rho` import compiles during the build with the same project
+  resolution the CLI uses (multi-file programs and path dependencies
+  included), the wasm binary ships as a build asset, and the import resolves
+  to generated ES-module glue — the CLI's own `rho build --web` glue, with
+  WASI shims built for exactly the declared import subset and the
+  rich-extern wrappers — instantiated once at import time (nothing runs at
+  import), exporting one function per `pub fn` plus `main`, `liveObjects`
+  and `setWrite` (output lands on stdout/console, reroutable). Host
+  functions for `extern` declarations come from one module configured once
+  (`rhoPlugin({ externs: "./src/rho-env" })`, default export typed by the
+  generated `RhoImports` interface); a module declaring externs without the
+  configuration is a build error naming the pair. A `.d.ts` is written
+  beside each `.rho` source from the module's `rho_abi` section, so
+  `import { twice } from "./app.rho"` type-checks with no editor plugin.
+  Compile errors surface as vite errors with file, span and a caret
+  snippet. The interop page gained the app story (vite.config, the
+  externs host, the generated declarations, and a plain-Node
+  `instantiateRho` alternative), every snippet compiled and executed by the
+  site tests.
 - Indexing sugar: `a[i]` reads and `a[i] = v` writes over `Array` and
   `Bytes` — compound assignments included — lowering to exactly what
   `.get`/`.set` carry, with the whole index expression as the trap-record
