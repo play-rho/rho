@@ -1,11 +1,13 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { compile, instantiateRho } from "../packages/compiler/dist/src/index.js";
 import { generateGlue } from "../packages/cli/dist/glue.js";
+import { generateModuleDeclarations } from "../packages/vite-plugin/dist/index.js";
 import { listExamples } from "./examples.mjs";
 import { SHARED_COPY } from "../packages/site/src/assets/i18n.ts";
 import { LANDING_COPY } from "../packages/site/src/assets/landing-copy.ts";
@@ -57,7 +59,7 @@ function cardsOf(page) {
 }
 
 /** Compile one page snippet, run its main, and answer value + leak count. */
-async function runSnippet(source, needs) {
+async function runSnippet(source, needs, externs) {
   let compiled;
   if (needs.length > 0) {
     const files = new Map([["main.rho", source]]);
@@ -78,12 +80,41 @@ async function runSnippet(source, needs) {
       .map((d) => `${d.severity}: ${d.message}`)
       .join("\n")}\n---\n${source}`,
   );
-  const instance = await instantiateRho(compiled.wasm.slice());
+  // An externs-bearing snippet instantiates with the host functions its page
+  // itself ships (the rho-env module card), exactly as the plugin's glue
+  // would receive them.
+  const instance = await instantiateRho(
+    compiled.wasm.slice(),
+    undefined,
+    undefined,
+    externs === undefined ? undefined : { imports: externs },
+  );
   const value = instance.exports.main ? String(instance.exports.main()) : undefined;
   const live = instance.exports.__rho_live_objects
     ? instance.exports.__rho_live_objects()
     : undefined;
   return { value, live };
+}
+
+/**
+ * A page card that carries a JavaScript/TypeScript module snippet (its
+ * `data-name` is referenced by another card's `data-externs`): load its
+ * default export the way an app would — Node strips the types of the shown
+ * `.ts` snippet.
+ */
+const moduleSnippets = new Map();
+async function moduleSnippetOf(pagePath, cards, name) {
+  const key = `${pagePath}::${name}`;
+  if (!moduleSnippets.has(key)) {
+    const card = cards.find((c) => new RegExp(`data-name="${name}"`).test(c.head));
+    assert.ok(card, `no module snippet card named '${name}'`);
+    const dir = mkdtempSync(join(tmpdir(), "rho-site-module-"));
+    const file = join(dir, `${name}.ts`);
+    writeFileSync(file, card.code);
+    moduleSnippets.set(key, (await import(pathToFileURL(file).href)).default);
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
+  }
+  return moduleSnippets.get(key);
 }
 
 /** The pages and the copy layers each one's bundle registers. */
@@ -127,14 +158,17 @@ describe("site docs: the pages only show code that is real", () => {
   });
 
   for (const [path, page] of pages) {
-    for (const [index, card] of cardsOf(page).entries()) {
+    const cards = cardsOf(page);
+    for (const [index, card] of cards.entries()) {
       if (!/data-inline/.test(card.head)) continue;
       const name = /data-name="([^"]+)"/.exec(card.head)?.[1] ?? `inline card ${index}`;
       const needs = (/data-needs="([^"]+)"/.exec(card.head)?.[1] ?? "").split(/\s+/).filter(Boolean);
+      const externsName = /data-externs="([^"]+)"/.exec(card.head)?.[1];
       const expect = /data-expect="([^"]+)"/.exec(card.head)?.[1];
       it(`${path}: inline snippet '${name}' compiles, runs cleanly and returns its documented result`, async () => {
         assert.equal(card.code.includes("<span"), false, `${name}: the snippet was never highlighted`);
-        const { value, live } = await runSnippet(card.code, needs);
+        const externs = externsName === undefined ? undefined : await moduleSnippetOf(path, cards, externsName);
+        const { value, live } = await runSnippet(card.code, needs, externs);
         assert.equal(live, 0, `${name} left heap objects alive`);
         if (expect !== undefined) {
           assert.equal(value, expect, `${name} returns '${value}', the page documents '${expect}'`);
@@ -241,6 +275,96 @@ describe("site docs: the pages only show code that is real", () => {
       "lib.checksum(new Uint8Array([1, 2, 3])); // 6",
     ]) {
       assert.ok(usage.code.includes(line), `the usage card no longer shows: ${line}`);
+    }
+  });
+
+  it("the vite section shows the plugin story: install line, config, externs host, app calls", () => {
+    const page = pages.get("interop/index.html");
+    assert.match(page, /npm install -D @play-rho\/vite-plugin/, "the install line");
+
+    const cards = cardsOf(page);
+    const config = cards.find((card) => card.body.includes("vite.config.mjs"));
+    assert.ok(config, "the vite config card");
+    for (const line of [
+      'import { rhoPlugin } from "@play-rho/vite-plugin";',
+      'rhoPlugin({ externs: "./src/rho-env" })',
+    ]) {
+      assert.ok(config.code.includes(line), `the config card no longer shows: ${line}`);
+    }
+
+    const env = cards.find((card) => card.body.includes("src/rho-env.ts"));
+    assert.ok(env, "the externs host card");
+    for (const line of [
+      'import type { RhoImports } from "./app.rho";',
+      "const env: RhoImports = {",
+      "scale: (n) => n * 2,",
+      "tag: (name) => `<<${name}>>`,",
+    ]) {
+      assert.ok(env.code.includes(line), `the externs card no longer shows: ${line}`);
+    }
+
+    const app = cards.find((card) => card.body.includes("src/main.ts"));
+    assert.ok(app, "the app card");
+    for (const line of [
+      'import { greet, liveObjects, main, setWrite } from "./app.rho";',
+      "setWrite((text) => {",
+      'greet("vite");',
+      "const status = main();",
+    ]) {
+      assert.ok(app.code.includes(line), `the app card no longer shows: ${line}`);
+    }
+  });
+
+  it("the vite section's declarations card is what the plugin writes beside the section's module", () => {
+    const page = pages.get("interop/index.html");
+    const cards = cardsOf(page);
+    const appCard = cards.find((card) => /data-name="vite-app\.rho"/.test(card.head));
+    assert.ok(appCard, "the section's module card");
+    const compiled = compile(appCard.code);
+    assert.equal(compiled.ok, true, "the section's module compiles");
+    const generated = generateModuleDeclarations(compiled.wasm, { moduleName: "app" });
+    assert.ok(generated !== undefined, "the module carries a rho_abi section");
+    const dtsCard = cards.find((card) => card.body.includes("app.rho.d.ts — generated"));
+    assert.ok(dtsCard, "the generated declarations card");
+    assert.equal(dtsCard.code, generated, "the shown .d.ts is not what the plugin generates");
+    // The declared surface names the module's real API: the pub fns, main,
+    // the externs interface — the story the section tells.
+    for (const line of [
+      "export declare const twice: (arg0: number) => number;",
+      "export declare const greet: (arg0: string) => string;",
+      "export declare const main: () => number;",
+      '"scale"(arg0: number): number;',
+      '"tag"(arg0: string): string | null;',
+    ]) {
+      assert.ok(generated.includes(line), `the generated .d.ts must spell: ${line}`);
+    }
+  });
+
+  it("the vite section's no-bundler card runs against the real compiler runtime", () => {
+    const page = pages.get("interop/index.html");
+    const cards = cardsOf(page);
+    const appCard = cards.find((card) => /data-name="vite-app\.rho"/.test(card.head));
+    const nodeCard = cards.find((card) => card.body.includes("app.mjs — no bundler"));
+    assert.ok(nodeCard, "the no-bundler card");
+
+    // The module the card reads: compiled from the section's own source.
+    const compiled = compile(appCard.code);
+    assert.equal(compiled.ok, true, "the section's module compiles");
+    const dir = mkdtempSync(join(tmpdir(), "rho-site-nobundler-"));
+    try {
+      writeFileSync(join(dir, "app.wasm"), compiled.wasm);
+      // The shown specifier is what an installed app uses; the test points
+      // it at the workspace's compiler, same API, same runtime.
+      const code = nodeCard.code.replaceAll(
+        '"@play-rho/compiler"',
+        JSON.stringify(pathToFileURL(join(ROOT, "packages", "compiler", "dist", "src", "index.js")).href),
+      );
+      writeFileSync(join(dir, "app.mjs"), code);
+      const run = spawnSync(process.execPath, [join(dir, "app.mjs")], { encoding: "utf8", cwd: dir });
+      assert.equal(run.status, 0, `the no-bundler card failed: ${run.stderr}`);
+      assert.equal(run.stdout, "rho ready\nmain() → 24\n", "the card's documented output");
+    } finally {
+      rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
     }
   });
 

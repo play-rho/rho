@@ -239,6 +239,135 @@ lib.add(2 ** 31, 0);
       </div>
     </section>
 
+    <section class="section" id="vite">
+      <div class="wrap">
+        <div class="section-head">
+          <p class="eyebrow" data-i18n="vite.eyebrow">Your app</p>
+          <h2 data-i18n="vite.title">Use rho in your app</h2>
+          <p data-i18n-html="vite.lede">
+            Install <code>@play-rho/vite-plugin</code> and import a <code>.rho</code> file like any
+            other module: the build compiles it, instantiates it once, and hands you typed functions.
+            The plugin writes a <code>.d.ts</code> beside the source, so the import type-checks under
+            <code>strict</code> — editor included, no plugin.
+          </p>
+        </div>
+        <pre class="terminal"><span class="prompt">$</span> npm install -D @play-rho/vite-plugin
+<span class="out">added 1 package</span></pre>
+        <div class="glue-grid">
+          <figure class="code-card">
+            <figcaption class="code-card-bar">
+              <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="name">vite.config.mjs</span>
+            </figcaption>
+            <pre class="code"><code>import { defineConfig } from "vite";
+import { rhoPlugin } from "@play-rho/vite-plugin";
+
+export default defineConfig({
+  plugins: [rhoPlugin({ externs: "./src/rho-env" })],
+});</code></pre>
+            <figcaption class="usage-caption" data-i18n="vite.config.caption">One line of config: the plugin compiles every .rho import, and the externs host module supplies the boundary's other direction.</figcaption>
+          </figure>
+          <figure class="code-card" data-inline data-externs="vite-rho-env" data-expect="24" data-name="vite-app.rho">
+            <figcaption class="code-card-bar">
+              <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="name">src/app.rho</span>
+            </figcaption>
+            <pre class="code"><code><!-- @rho
+extern "env" fn scale(n: i32) -> i32;
+extern "env" fn tag(name: string) -> string;
+
+pub fn twice(n: i32) -> i32 {
+  scale(n) * 2
+}
+
+pub fn greet(name: string) -> string {
+  tag("rho:${name}")
+}
+
+fn main() -> i32 {
+  println("rho ready");
+  scale(12)
+}
+--></code></pre>
+            <figcaption class="usage-caption" data-i18n="vite.module.caption">The module: pub fns for JavaScript to call, externs for rho to call back through. main() returns 24.</figcaption>
+          </figure>
+        </div>
+        <div class="glue-grid">
+          <figure class="code-card" data-name="vite-rho-env">
+            <figcaption class="code-card-bar">
+              <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="name">src/rho-env.ts</span>
+            </figcaption>
+            <pre class="code"><code>// The host side of app.rho's externs, typed by the
+// interface the generated app.rho.d.ts spells.
+import type { RhoImports } from "./app.rho";
+
+const env: RhoImports = {
+  env: {
+    scale: (n) => n * 2,
+    tag: (name) => `&lt;&lt;${name}&gt;&gt;`,
+  },
+};
+export default env;</code></pre>
+            <figcaption class="usage-caption" data-i18n="vite.env.caption">The externs module: typed by the generated RhoImports interface — a wrong host function cannot compile.</figcaption>
+          </figure>
+          <figure class="code-card">
+            <figcaption class="code-card-bar">
+              <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="name">src/main.ts</span>
+            </figcaption>
+            <pre class="code"><code>// The app imports the module like any other file.
+import { greet, liveObjects, main, setWrite } from "./app.rho";
+
+// Program output lands on stdout by default; point it anywhere.
+let printed = "";
+setWrite((text) =&gt; {
+  printed += text;
+});
+
+greet("vite");        // "&lt;&lt;rho:vite&gt;&gt;" — rho called env.tag back
+const status = main(); // prints "rho ready", returns 24</code></pre>
+            <figcaption class="usage-caption" data-i18n="vite.app.caption">The app: import, register a writer, call the boundary both ways.</figcaption>
+          </figure>
+        </div>
+        <figure class="code-card">
+          <figcaption class="code-card-bar">
+            <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+            <span class="name">app.rho.d.ts — generated beside the source</span>
+          </figcaption>
+          <pre class="code"><code><!-- @vite-dts --></code></pre>
+          <figcaption class="usage-caption" data-i18n="vite.dts.caption">Written beside app.rho by every build that touches it — the import type-checks in the editor with no plugin.</figcaption>
+        </figure>
+        <figure class="code-card usage-card">
+          <figcaption class="code-card-bar">
+            <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+            <span class="name">app.mjs — no bundler</span>
+          </figcaption>
+          <pre class="code"><code>// Read the module, instantiate it, run it — the same
+// runtime the plugin's glue is built on. The externs
+// cross the same boundary, raw.
+import { readFile } from "node:fs/promises";
+import { instantiateRho } from "@play-rho/compiler";
+
+const wasm = await readFile("./app.wasm");
+const instance = await instantiateRho(wasm, (text) =&gt; process.stdout.write(text), undefined, {
+  imports: {
+    env: {
+      scale: (n) =&gt; n * 2,
+      tag: (name) =&gt; `&lt;&lt;${name}&gt;&gt;`,
+    },
+  },
+});
+
+const status = instance.exports.main();
+console.log(`main() → ${status}`);
+// rho ready
+// main() → 24</code></pre>
+          <figcaption class="usage-caption" data-i18n="vite.node.caption">No bundler: read the module and instantiate it — instantiateRho is the same runtime the glue is built on.</figcaption>
+        </figure>
+      </div>
+    </section>
+
     <section class="section" id="contract">
       <div class="wrap">
         <div class="section-head">

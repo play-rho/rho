@@ -35,6 +35,7 @@ import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
 import * as compiler from "@play-rho/compiler";
 import { generateGlue } from "@play-rho/cli/dist/glue.js";
+import { generateModuleDeclarations } from "@play-rho/vite-plugin";
 import { highlightToHtml } from "@play-rho/playground";
 import { listExamples } from "../../tools/examples.mjs";
 import { rhoExamplesPlugin } from "../../tools/esbuild-examples.mjs";
@@ -305,6 +306,30 @@ for (const [path, html] of pages) {
     "interop/index.html",
     pages.get("interop/index.html").replace("<!-- @build-output -->", output),
   );
+}
+
+// The interop page's vite section: the declarations card shows exactly what
+// @play-rho/vite-plugin writes beside the section's own module — compiled
+// here, the page shows real tool output or nothing.
+{
+  const source = inlineSources.get("vite-app.rho");
+  if (source === undefined) throw new Error("the interop page has no 'vite-app.rho' inline card");
+  const compiled = compiler.compile(source);
+  if (!compiled.ok) {
+    throw new Error(
+      `the vite section's module does not compile:\n${compiled.diagnostics
+        .map((d) => `${d.severity}: ${d.message}`)
+        .join("\n")}`,
+    );
+  }
+  const generated = generateModuleDeclarations(compiled.wasm, { moduleName: "app" });
+  if (generated === undefined) throw new Error("the vite section's module carries no rho_abi section");
+  let page = pages.get("interop/index.html");
+  if (!page.includes("<!-- @vite-dts -->")) {
+    throw new Error("the interop page has no <!-- @vite-dts --> marker");
+  }
+  const dts = generated.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+  pages.set("interop/index.html", page.replace("<!-- @vite-dts -->", dts));
 }
 
 // The std reference: one section per unit, generated from the unit sources.
