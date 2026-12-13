@@ -430,8 +430,10 @@ Works today:
   collection elements) boxes a heap value behind a per-(concrete type, trait) vtable;
   `Array[dyn Shape]` mixes impls and `s.area()` dispatches per element; a `dyn Shape`
   also satisfies a `T: Shape` bound; `Option[dyn Shape]` and `weak[dyn Shape]` work like
-  any heap value. No downcasting, no sub-trait upcasts (`dyn Sub` to `dyn Super`), and
-  no boxes over scalars
+  any heap value. No downcasting, no sub-trait upcasts (`dyn Sub` to `dyn Super`), no
+  boxes over scalars, and no `dyn` over a trait whose method signatures name `Self` —
+  including every operator trait; the compiler points at the `dyn` and suggests the
+  generic bound that does work
 - Your own generics: `struct Pair[T]`, `enum Tree[T]`, `fn id[T](x: T) -> T` — type
   arguments are always inferred from arguments and annotations, never written at call sites
 - Closures `fn(x: i32) -> i32 { ... }` and function types `(A, B) -> R` in parameter and
@@ -465,7 +467,14 @@ Works today:
   must be a string literal, because the host reads it from the module's string pool after
   the trap. Where a loop provably reads in range — the canonical `for i in 0..a.len() {
   ... a.get(i) ... a.set(i, v) ... }` shape, a `while` over a snapshotted length, and
-  `for x in a` bodies that cannot reach the sequence — the compiler drops the checks itself
+  `for x in a` bodies that cannot reach the sequence — the compiler drops the checks itself.
+  Loops the counting proof rejects get a second chance: an interval analysis over the
+  loop's integer state elides affine indexes — `xs.get(idx - k2)` over nested inductions,
+  `buf.get(base + 1)` over an offset local, plain-local bounds, and array lengths known
+  from the build loop that filled them (`while k < taps { cs.push(...); k += 1 }` pins
+  `cs.len()` to the bound exactly) — renaming a site only when its index interval folds
+  to `[numeric ≥ 0, length − numeric ≥ 1]` in exact algebra with wrap-headroom gates, and
+  refusing the whole loop on any capture, allocation, field store or user call
 - `getUnchecked`/`setUnchecked` on `Array[T]` (`getUnchecked` on `Bytes`) are the explicit
   escape hatch for hot loops the analysis cannot prove: same shapes as `get`/`set`, no
   check emitted, and out-of-range is undefined within the sandbox — it may read garbage,

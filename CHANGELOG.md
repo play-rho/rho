@@ -31,6 +31,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   2026-12-12); the elided fnv loop is within noise. The compiler bundle pays
   ~2 KB so every module is memory-safe at its own access sites, and
   `examples/26-bounds-and-unchecked.rho` shows both spellings.
+- Interval-based bounds-check elimination below the counting proof. Loops the
+  counting shape rejects — the kernels' hot indexes are arithmetic — now go
+  through a sound interval analysis over the loop's integer state: symbolic
+  linear forms over write-once locals, induction recognition (plain
+  conditions and condition-computed bounds like `k < n - 1`), receiver
+  lengths from snapshots or from the build loop that filled the array (a
+  push loop with step +1 and no breaks pins the length to `bound - start`
+  exactly), and a rename gate demanding exact algebra — index low ≥ 0 and
+  length − index high ≥ 1 folded to numeric constants, wrap-headroom gates
+  on every endpoint, and the whole loop refused on any capture, allocation,
+  field store or user call. fir renames its two hot sites (`cs.get(k2)`,
+  `xs.get(idx - k2)` over nested inductions), luma all four (the set and the
+  three offset gets); adversarial probes pin the edges — a step before the
+  site and an index whose reach equals the length keep their checks and
+  trap. The pass also hardened the counting proof's own aliasing: an
+  inlined call's receiver copy now reaches `findRoot` through `storeLocal`
+  edges, so a foreign call between build and read really kills the build
+  law (it silently elided before), and a multi-write local receiving an
+  alias drops the root's knowledge at the copy. The compiler bundle ledger
+  moves 97 → 100.
 - Every runtime failure carries a rho location. Three trap kinds complete the
   record: kind 3, integer division fault — every raw i32/i64 div/rem checks
   divisor 0 and, for division only, the MIN / -1 overflow, trapping with the
@@ -504,6 +524,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   literals were copied with a spread push, which throws past V8's argument
   limit; the copy is chunked at 4096 bytes, and a ~200 KB literal compiles and
   runs.
+- `dyn Trait` over a trait whose method signatures name `Self` — including
+  every operator trait — resolved past the documented object-safety rule
+  (`canBeTraitObject` was never called), and the signature's Self then failed
+  outside any impl as `unknown type 'Self'` pointing at the trait's
+  declaration. The guard now fires where `dyn` is written, naming the bound
+  that does work, and two fixtures that named their trait `Sub` (colliding
+  with the predefined operator trait) were renamed.
 - The bounds-check-elision pass walked recursively — the last recursive
   traversal after the rc and inline rewrites — and its loop analysis threw past
   ~6,500 match arms. It carries the WalkFrame pattern now (visibility chains
