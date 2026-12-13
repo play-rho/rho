@@ -1,0 +1,114 @@
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import * as api from "@play-rho/compiler";
+import { executeProgram, compileProgram } from "../src/core.js";
+
+/**
+ * Every checked runtime failure renders one exact line on the page: the
+ * trap record's kind, its operands, and — when the record carries a source
+ * offset — the `line:col` the site resolves to. These tests drive each
+ * trapping program through `executeProgram` (the same path the page's Run
+ * button uses) and pin the rendered messages word for word. The one message
+ * that is deliberately not rho's own — an engine trap the compiler did not
+ * instrument — is pinned by its shape, not its exact wording, because that
+ * wording belongs to the embedding engine.
+ */
+
+describe("executeProgram: trap records render the panel's messages", () => {
+  it("an out-of-bounds index names the index, the length and the site", async () => {
+    const source = `fn main() -> i32 {
+  let v: Array[i32] = array_new();
+  let x = v.get(3);
+  return x;
+}
+`;
+    const compiled = compileProgram(api, source);
+    assert.equal(compiled.ok, true, compiled.diagnostics.map((d) => d.message).join("; "));
+    const result = await executeProgram(compiled.wasm!, undefined, source);
+    assert.equal(result.ok, false);
+    // 3:11 is the `v.get(3)` access on line 3.
+    assert.equal(result.runtimeError, "index 3 out of bounds (length 0) at 3:11");
+  });
+
+  it("a call-depth overflow names the limit, the reached depth and the callee", async () => {
+    // A NON-tail recursion: a tail call becomes a loop and never grows deep.
+    const source = `fn deep(n: i64) -> i64 {
+  return 1 + deep(n + 1i64);
+}
+
+fn main() -> i64 {
+  return deep(0i64);
+}
+`;
+    const compiled = compileProgram(api, source);
+    assert.equal(compiled.ok, true, compiled.diagnostics.map((d) => d.message).join("; "));
+    const result = await executeProgram(compiled.wasm!, undefined, source);
+    assert.equal(result.ok, false);
+    assert.equal(result.runtimeError, "call depth overflow (limit 5000, depth 5001) at 1:4");
+  });
+
+  it("an assertion failure carries the assertion's message and its site", async () => {
+    const source = `fn main() -> i32 {
+  assert(false, "boom");
+  return 0;
+}
+`;
+    const compiled = compileProgram(api, source);
+    assert.equal(compiled.ok, true, compiled.diagnostics.map((d) => d.message).join("; "));
+    const result = await executeProgram(compiled.wasm!, undefined, source);
+    assert.equal(result.ok, false);
+    assert.equal(result.runtimeError, "assertion failed: boom at 2:3");
+  });
+
+  it("an out-of-memory failure names the refused size and no site, because allocation has none", async () => {
+    // Fixed memory keeps the failure inside the module: the bump allocator
+    // refuses, the record says kind 2, and the wasm trap unwinds.
+    const source = `fn main() -> i32 {
+  let mut keep: Array[i32] = array_new();
+  let mut i = 0;
+  while i < 400000 {
+    keep.push(i);
+    i += 1;
+  }
+  return keep.len();
+}
+`;
+    const compiled = api.compile(source, { build: { fixedMemory: true } });
+    assert.equal(compiled.ok, true, compiled.diagnostics.map((d) => d.message).join("; "));
+    const result = await executeProgram(compiled.wasm!, undefined, source);
+    assert.equal(result.ok, false);
+    assert.match(result.runtimeError ?? "", /^out of memory \(\d+ bytes\)$/);
+    assert.doesNotMatch(result.runtimeError ?? "", / at /, "an allocation has no source site to name");
+  });
+
+  it("stdin input is served line by line to read_line(), and then ends", async () => {
+    const source = `fn main() -> i32 {
+  let a = read_line();
+  let b = read_line();
+  let c = read_line();
+  return a.len() + b.len() + c.len();
+}
+`;
+    const compiled = compileProgram(api, source);
+    assert.equal(compiled.ok, true, compiled.diagnostics.map((d) => d.message).join("; "));
+    const result = await executeProgram(compiled.wasm!, new TextEncoder().encode("alpha\nbeta\n"), source);
+    assert.equal(result.ok, true);
+    // read_line() keeps the newline: "alpha\n" (5) + "beta\n" (4), then end
+    // of input leaves the third read empty.
+    assert.equal(result.value, "9");
+  });
+
+  it("an engine trap the compiler did not instrument shows the engine's own words", async () => {
+    // With the depth check off, the recursion ends as a real stack overflow:
+    // the record stays empty (kind 0), and the honest text is the engine's.
+    const compiled = api.compile(
+      `fn deep(n: i64) -> i64 { return 1 + deep(n + 1i64); } fn main() -> i64 { return deep(0i64); }`,
+      { build: { depthLimit: false } },
+    );
+    assert.equal(compiled.ok, true, compiled.diagnostics.map((d) => d.message).join("; "));
+    const result = await executeProgram(compiled.wasm!, undefined);
+    assert.equal(result.ok, false);
+    assert.match(result.runtimeError ?? "", /call stack/i);
+    assert.doesNotMatch(result.runtimeError ?? "", /at \d+:\d+/);
+  });
+});
