@@ -10,18 +10,22 @@
 import examples from "examples:playground";
 import {
   attachCodeMirrorEditor,
+  attachExportsPanel,
   autocompletion,
   compileProgram,
   compilerUrl,
   createLanguageService,
+  downloadWasm,
   keymap,
   lintGutter,
   loadCompiler,
   programFromUrl,
+  readWasmSections,
   rhoCompletionSource,
   rhoHoverTooltip,
   rhoOccurrences,
   setDiagnostics,
+  summarizeWasmSections,
   tokenSpansOf,
   urlWithProgram,
   withExecution,
@@ -33,6 +37,7 @@ import {
 } from "@play-rho/playground";
 import { attachLanguageUi, type LanguageUi } from "./lang-ui.js";
 import { attachOutlineUi, type OutlineUi } from "./outline.js";
+import { runExportInWorker } from "./export-runner.js";
 import { DEFAULT_LIMIT_MS, runInWorker } from "./runner.js";
 import { applyLang, exampleTitle, initLangSwitch, initialLang, onLangChange, t, tf } from "./i18n.js";
 
@@ -83,6 +88,8 @@ const downloadButton = byId<HTMLButtonElement>("download");
 const output = byId("output");
 const diagnosticsList = byId<HTMLElement>("diagnostics");
 const outlineBody = byId<HTMLElement>("outline");
+const exportsBody = byId<HTMLElement>("exports");
+const moduleBody = byId<HTMLElement>("module");
 const shareLink = byId<HTMLInputElement>("share-link");
 const copyButton = byId<HTMLButtonElement>("copy");
 const status = byId("status");
@@ -155,6 +162,8 @@ let shown = false;
 let latestRun = 0;
 let checkTimer: number | undefined;
 let lastWasm: Uint8Array | undefined;
+/** The source `lastWasm` was compiled from: an export trap's offset resolves against it. */
+let lastWasmSource: string | undefined;
 /** The latest run result and diagnostics, for re-rendering after a language switch. */
 let lastResult: RunResult | undefined;
 let lastDiagnostics: LocatedDiagnostic[] = [];
@@ -277,6 +286,62 @@ function renderStatus(): void {
   setDynamic(status, readyStatus);
 }
 
+// ---- The exports panel and the module size readout ----
+
+/** The exports panel's chrome, in the language the page currently shows. */
+function exportsStrings() {
+  return {
+    run: t("pg.run"),
+    running: t("pg.running"),
+    arg: t("pg.exports.arg"),
+    empty: t("pg.exports.empty"),
+  };
+}
+
+/**
+ * The exports panel: one row per `pub fn` the compiled module exports, with
+ * its `rho_abi` signature, an input per scalar parameter and a Run button.
+ * Calls go through the run worker — an export is visitor code, so the same
+ * time limit that guards `main` guards it — and each call instantiates a
+ * fresh module, so repeating a call with the same arguments gives the same
+ * answer whatever an earlier call or trap left behind.
+ */
+const exportsUi = attachExportsPanel(
+  exportsBody,
+  (call) => {
+    if (lastWasm === undefined) return Promise.resolve({ ok: false });
+    return runExportInWorker(lastWasm, call, DEFAULT_LIMIT_MS, lastWasmSource);
+  },
+  exportsStrings(),
+);
+exportsUi.setStrings(exportsStrings());
+
+/** The module panel: the compiled wasm's size, broken down by section. */
+function renderModule(): void {
+  if (lastWasm === undefined) {
+    moduleBody.classList.add("is-empty");
+    moduleBody.textContent = t("pg.module.idle");
+    moduleBody.setAttribute("data-i18n", "pg.module.idle");
+    return;
+  }
+  moduleBody.classList.remove("is-empty");
+  moduleBody.removeAttribute("data-i18n");
+  const sections = readWasmSections(lastWasm);
+  const parts: Node[] = [
+    el(
+      "div",
+      "module-total",
+      tf("pg.module.size", { bytes: kb(lastWasm.length), count: sections?.sections.length ?? 0 }),
+    ),
+  ];
+  for (const row of summarizeWasmSections(sections)) {
+    const line = el("div", "module-row", "");
+    line.append(el("span", "module-label", row.label), el("span", "module-bytes", kb(row.bytes)));
+    parts.push(line);
+  }
+  moduleBody.replaceChildren(...parts);
+}
+
 /**
  * Format the editor's program in place. The formatter refuses programs it
  * cannot reformat without moving a comment (and ones that do not parse):
@@ -349,15 +414,23 @@ async function run(): Promise<void> {
   const id = ++latestRun;
   setBusy(true);
   try {
-    const compiled = compileProgram(await compiler(), source);
+    const loadedApi = await compiler();
+    const compiled = compileProgram(loadedApi, source);
     const result = withExecution(
       compiled,
       compiled.ok ? await runInWorker(compiled.wasm, DEFAULT_LIMIT_MS, stdinBytes(), source) : undefined,
     );
     if (id !== latestRun) return;
     lastWasm = result.wasm;
+    // The wasm is the product of exactly this source: an export trap's
+    // record offset resolves against it, even if the visitor kept typing.
+    lastWasmSource = result.wasm !== undefined ? source : undefined;
     lastResult = result;
     downloadButton.disabled = lastWasm === undefined;
+    // The exports panel and the size readout read the same wasm: no extra
+    // compile, and both fall back to their placeholders on a failed compile.
+    exportsUi.setModule(result.wasm !== undefined ? loadedApi.readRhoAbi(result.wasm) : undefined);
+    renderModule();
     show(result);
     // The address bar is the share link, so it must carry what was just run.
     setShare(isPristineExample(source) ? undefined : source);
@@ -438,14 +511,7 @@ stdin.addEventListener("keydown", (event) => {
 
 downloadButton.addEventListener("click", () => {
   if (lastWasm === undefined) return;
-  const url = URL.createObjectURL(new Blob([new Uint8Array(lastWasm)], { type: "application/wasm" }));
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = "rho-program.wasm";
-  document.body.append(link);
-  link.click();
-  link.remove();
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  downloadWasm(lastWasm);
 });
 
 copyButton.addEventListener("click", async () => {
@@ -474,6 +540,8 @@ onLangChange(() => {
   }
   renderFileName();
   renderStatus();
+  exportsUi.setStrings(exportsStrings());
+  renderModule();
   if (lastResult !== undefined) show(lastResult);
   else showDiagnostics(lastDiagnostics);
   if (busyNow) setBusy(true);

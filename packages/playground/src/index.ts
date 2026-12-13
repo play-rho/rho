@@ -9,18 +9,53 @@
  */
 
 export { type CompilerApi, loadCompiler, compilerUrl } from "./api.js";
+/**
+ * The decoded `rho_abi` section the exports panel reads (via `readRhoAbi` on
+ * the compiler API): a page passes one to `ExportsPanel.setModule` without
+ * importing the compiler barrel's other names.
+ */
+export type { RhoAbi, RhoAbiExport } from "@play-rho/compiler";
 export {
   type RunResult,
   type ExecutionResult,
   type CompileOutcome,
   type LocatedDiagnostic,
+  type RhoExportSignature,
   locateDiagnostics,
   compileProgram,
   executeProgram,
+  callRhoExport,
   withExecution,
   runProgram,
   formatValue,
 } from "./core.js";
+export {
+  type ScalarValue,
+  type ScalarInputKind,
+  type ExportRow,
+  type ParsedArgument,
+  isCallableExport,
+  exportRows,
+  formatSignature,
+  scalarInputKind,
+  parseScalarArgument,
+} from "./scalars.js";
+export {
+  type WasmSection,
+  type WasmSections,
+  type SectionSummaryRow,
+  SECTION_NAMES,
+  readWasmSections,
+  summarizeWasmSections,
+} from "./sections.js";
+export { wasmBlob, downloadBlob, downloadWasm } from "./download.js";
+export {
+  attachExportsPanel,
+  type ExportsPanel,
+  type ExportsPanelStrings,
+  type ExportCall,
+  type ExportRunner,
+} from "./exports-panel.js";
 export { highlightToHtml, tokenSpansOf, escapeHtml, type TokenSpan } from "./highlight.js";
 export {
   encodeProgram,

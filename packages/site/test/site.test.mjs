@@ -116,7 +116,11 @@ describe("built website", () => {
     // data (the tour cards' sources and the playground dropdown), so these
     // budgets track the example set, not the compiler.
     const gzipKb = (file) => gzipSync(readFileSync(join(DIST, "assets", file))).length / 1024;
-    assert.ok(gzipKb("landing.js") < 21, "landing.js grew past its budget");
+    // 21 -> 22: the playground's exports panel and module size readout add
+    // their bilingual copy to the dictionary both pages bundle. The export-
+    // call machinery itself stays out of this bundle (export-runner.ts keeps
+    // it beside the panel that uses it).
+    assert.ok(gzipKb("landing.js") < 22, "landing.js grew past its budget");
     // 160: the playground carries CodeMirror 6 (state, view, commands,
     // language, autocomplete, lint — the editor is the product on this page),
     // the language services shared with the LSP (the pure analysis of
@@ -125,7 +129,12 @@ describe("built website", () => {
     // the bilingual copy and the showcased programs as data. The landing page
     // and the worker import @play-rho/playground/core instead and stay free
     // of the editor.
+    // The exports panel (abi rows, per-scalar inputs, run buttons), the wasm
+    // section reader behind the module size readout and the download helper
+    // joined it: 155 -> 158.
     assert.ok(gzipKb("playground.js") < 160, "playground.js grew past its budget");
+    // 1.7 -> 1.9: the worker answers export calls too — callRhoExport shares
+    // nearly its whole path with executeProgram (instantiate, trap decode).
     assert.ok(gzipKb("run-worker.js") < 2, "run-worker.js grew past its budget");
     // 82: the compiler carries the union of the width-monomorphized
     // collection runtime (word/wide slot variants, plus the rho_map_pairs
@@ -349,6 +358,84 @@ describe("website in a real browser", () => {
         await page.evaluate("document.querySelector('#output .value').textContent"),
         /main\(\) → 11/,
       );
+      assert.deepEqual(page.problems, []);
+    } finally {
+      await page.close();
+    }
+  });
+
+  it("playground: the exports panel calls pub fns, rejects bad input, and locates export traps", { skip }, async () => {
+    const page = await browser.open({ url: `${server.origin}/playground/` });
+    try {
+      await page.waitFor("document.querySelector('#output .value') !== null");
+      const program = [
+        "pub fn add(a: i32, b: i32) -> i32 {",
+        "  a + b",
+        "}",
+        "",
+        "pub fn divide(a: i32, b: i32) -> i32 {",
+        "  a / b",
+        "}",
+        "",
+        "fn main() -> i32 {",
+        "  0",
+        "}",
+        "",
+      ].join("\n");
+      await page.evaluate(`window.rhoPlayground.editor.setText(${JSON.stringify(program)})`);
+      await page.click("#run");
+      // One row per pub fn, with the exact signature the rho_abi section records.
+      await page.waitFor("document.querySelectorAll('#exports .export-row').length === 2");
+      const signatures = await page.evaluate(
+        "[...document.querySelectorAll('#exports .export-sig')].map((node) => node.textContent)",
+      );
+      assert.deepEqual(signatures, ["add(i32, i32) -> i32", "divide(i32, i32) -> i32"]);
+
+      // A bad integer refuses the call with the argument's own message.
+      const rowInput = (row, index) =>
+        `document.querySelectorAll('#exports .export-row')[${row}].querySelectorAll('.export-args input')[${index}]`;
+      await page.evaluate(`${rowInput(0, 0)}.value = '12x'; true`);
+      await page.evaluate("document.querySelectorAll('#exports .export-row button.export-run')[0].click()");
+      await page.waitFor("document.querySelector('#exports .export-result.is-error') !== null");
+      assert.match(
+        await page.evaluate("document.querySelector('#exports .export-result.is-error').textContent"),
+        /arg0: not an integer/,
+      );
+
+      // Valid arguments call the export and answer in JavaScript terms.
+      await page.evaluate(`${rowInput(0, 0)}.value = '6'; ${rowInput(0, 1)}.value = '7'; true`);
+      await page.evaluate("document.querySelectorAll('#exports .export-row button.export-run')[0].click()");
+      await page.waitFor("document.querySelector('#exports .export-value') !== null");
+      assert.equal(
+        await page.evaluate("document.querySelector('#exports .export-value').textContent"),
+        "→ 13",
+      );
+
+      // A trap in an export reads like a trap in the program: same words, same place.
+      await page.evaluate(`${rowInput(1, 0)}.value = '7'; ${rowInput(1, 1)}.value = '0'; true`);
+      await page.evaluate("document.querySelectorAll('#exports .export-row button.export-run')[1].click()");
+      await page.waitFor(
+        "[...document.querySelectorAll('#exports .export-result.is-error')].some((node) => node.textContent.includes('fault'))",
+      );
+      const trap = await page.evaluate(
+        "[...document.querySelectorAll('#exports .export-result.is-error')].map((node) => node.textContent).find((text) => text.includes('fault'))",
+      );
+      assert.match(trap ?? "", /integer division fault \(divisor 0\) at 6:3/);
+
+      // The module panel answers with the wasm's size, by section.
+      await page.waitFor("document.querySelector('#module .module-total') !== null");
+      const moduleRows = await page.evaluate(
+        "[...document.querySelectorAll('#module .module-label')].map((node) => node.textContent)",
+      );
+      for (const label of ["header", "type", "func", "memory", "export", "code", 'custom "rho_abi"']) {
+        assert.ok(moduleRows.includes(label), `the size breakdown must name ${label}`);
+      }
+      assert.match(
+        await page.evaluate("document.querySelector('#module .module-total').textContent"),
+        /in \d+ sections|共 \d+ 个段/,
+      );
+      // And the download button comes alive with the compiled module.
+      assert.equal(await page.evaluate("document.querySelector('#download').disabled"), false);
       assert.deepEqual(page.problems, []);
     } finally {
       await page.close();

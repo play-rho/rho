@@ -206,6 +206,77 @@ export async function executeProgram(
   }
 }
 
+/**
+ * The signature a host needs to call one export: the name, the parameters'
+ * rho boundary types in order, and the result's type when it has one (a unit
+ * result is absent). The panel rows carry exactly this, and the site's run
+ * worker echoes it back with a call.
+ */
+export interface RhoExportSignature {
+  name: string;
+  params: string[];
+  result?: string;
+}
+
+/**
+ * Call one of a module's exported `pub fn`s with scalar arguments, and
+ * report the result the way `executeProgram` reports a run: the value in
+ * JavaScript terms (`boolean` for a bool result — the wasm i32 0/1 is
+ * converted), what the call printed, and a trap decoded through the same
+ * trap-record machinery the program path uses, located against `source`.
+ *
+ * Every call instantiates a FRESH instance from the same module bytes. That
+ * is deliberate. The instance a program's run used is not reachable from a
+ * page (the site executes runs in a worker that is terminated right after;
+ * `executeProgram` never hands the instance out), and reuse after a trap
+ * would be unsound anyway: a trap unwinds the wasm stack without running the
+ * reference-counting cleanups, and the write-on-trap record is only cleared
+ * by `main`'s prologue, so a stale record could mislabel a later engine
+ * trap. Fresh instances give every Run a pristine heap and record, so the
+ * same arguments always produce the same answer.
+ *
+ * `args` must match `signature.params` in length and kind — panel input
+ * comes from `parseScalarArgument`, which guarantees it. A `bool` argument
+ * may arrive as a boolean (it rides the wasm i32 as 1/0).
+ */
+export async function callRhoExport(
+  wasm: Uint8Array,
+  signature: RhoExportSignature,
+  args: readonly unknown[],
+  source?: string,
+): Promise<ExecutionResult> {
+  const runStart = performance.now();
+  let printed = "";
+  let instance: WebAssembly.Instance | undefined;
+  try {
+    // A fresh copy is typed `Uint8Array<ArrayBuffer>`, the shape `instantiate` accepts.
+    instance = await instantiateRho(new Uint8Array(wasm), (text) => {
+      printed += text;
+    });
+    const fn = instance.exports[signature.name];
+    if (typeof fn !== "function") {
+      return { ok: false, runtimeError: `the module exports no function named '${signature.name}'` };
+    }
+    const callArgs = signature.params.map((type, i) =>
+      type === "bool" ? (args[i] ? 1 : 0) : args[i],
+    );
+    const raw = (fn as (...args: unknown[]) => unknown)(...callArgs);
+    const value = signature.result === "bool" ? Boolean(raw) : raw;
+    const live = instance.exports["__rho_live_objects"] as (() => number) | undefined;
+    return {
+      ok: true,
+      value: formatValue(value),
+      ...(printed !== "" ? { printed } : {}),
+      runMs: performance.now() - runStart,
+      ...(typeof live === "function" ? { liveObjects: live() } : {}),
+    };
+  } catch (error) {
+    const fallback = error instanceof Error ? error.message : String(error);
+    const what = instance === undefined ? fallback : describeTrap(instance, fallback, source);
+    return { ok: false, runtimeError: what };
+  }
+}
+
 /** Join a compile step with the result of running what it produced. */
 export function withExecution(
   compiled: CompileOutcome,

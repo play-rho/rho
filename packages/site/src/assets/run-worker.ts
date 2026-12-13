@@ -3,10 +3,13 @@
  * thread. The page that owns this worker may terminate it at any time, which
  * is how a program that never returns gets stopped without freezing the page.
  * `input`, when present, is the program's stdin: the page's textarea bytes,
- * served to the module as one chunk followed by end of input.
+ * served to the module as one chunk followed by end of input. `call`, when
+ * present, names an exported `pub fn` to invoke instead of `main`, with its
+ * scalar arguments — the exports panel's Run buttons come through here, so
+ * an export that never returns is stopped exactly like a program is.
  */
 
-import { executeProgram } from "@play-rho/playground/core";
+import { callRhoExport, executeProgram } from "@play-rho/playground/core";
 
 interface RunRequest {
   id: number;
@@ -15,6 +18,8 @@ interface RunRequest {
   /** The program text the wasm was compiled from: a trap's record offset
    * resolves against it so the reported failure names its line:col. */
   source?: string;
+  /** When present, call this export instead of running `main`. */
+  call?: { name: string; params: string[]; result?: string; args: unknown[] };
 }
 
 // Typed by hand: this file is bundled for a worker, while the project's
@@ -25,6 +30,10 @@ const scope = self as unknown as {
 };
 
 scope.onmessage = (event) => {
-  const { id, wasm, input, source } = event.data;
-  void executeProgram(wasm, input, source).then((result) => scope.postMessage({ id, result }));
+  const { id, wasm, input, source, call } = event.data;
+  const work =
+    call === undefined
+      ? executeProgram(wasm, input, source)
+      : callRhoExport(wasm, call, call.args, source);
+  void work.then((result) => scope.postMessage({ id, result }));
 };

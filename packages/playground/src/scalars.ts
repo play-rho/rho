@@ -1,0 +1,156 @@
+/**
+ * The JavaScript side of rho's export boundary: turning a module's `rho_abi`
+ * section into the rows a playground panel shows (one per `pub fn`, with its
+ * exact scalar signature), and turning an operator's text into the JS values
+ * the WebAssembly embedding accepts at that boundary (`number` for i32/f32/
+ * f64/byte, `bigint` for i64, `boolean` for bool — the same mapping
+ * `RHO_SCALAR_TS_TYPES` spells for declarations).
+ *
+ * Pure logic, no DOM: the panel component (`exports-panel.ts`) renders what
+ * this module decides, so both halves are testable on their own.
+ */
+
+import type { RhoAbi, RhoAbiExport } from "@play-rho/compiler";
+
+/** One argument or result at the export boundary, in JavaScript terms. */
+export type ScalarValue = number | bigint | boolean;
+
+/**
+ * The module's own surface — plumbing every compiled module exports, never
+ * API. Mirrors `generateDeclarations`' `INTERNAL_EXPORTS` in
+ * `@play-rho/compiler`: `main` runs through the page's Run button, not here.
+ * A plain array, not a `Set` at module scope, so importing this module has
+ * no side effects and bundlers can tree-shake it freely.
+ */
+const INTERNAL_EXPORT_NAMES = ["memory", "__rho_live_objects", "main", "_start"];
+
+/** True when an ABI entry is a `pub fn` a JavaScript caller can invoke. */
+export function isCallableExport(exp: RhoAbiExport): boolean {
+  return exp.kind === "fn" && !INTERNAL_EXPORT_NAMES.includes(exp.name);
+}
+
+/** One callable export a panel can offer: the ABI entry plus its display signature. */
+export interface ExportRow {
+  /** The wasm export's name (the rho function's name). */
+  name: string;
+  /** The exact signature the `rho_abi` section records: `add(i32, i32) -> i32`. */
+  signature: string;
+  /** The parameters' rho type names, in order. */
+  params: string[];
+  /** The result's rho type name; absent for a unit result. */
+  result?: string;
+}
+
+/** Text of one export's signature, the way rho writes it in diagnostics. */
+export function formatSignature(name: string, params: readonly string[], result?: string): string {
+  const head = `${name}(${params.join(", ")})`;
+  return result === undefined ? head : `${head} -> ${result}`;
+}
+
+/**
+ * The callable exports of a module, in the `rho_abi` section's order (the
+ * declaration order of the `pub fn`s). `undefined` for a module without a
+ * readable section, and an empty list for one that exports only plumbing.
+ */
+export function exportRows(abi: RhoAbi | undefined): ExportRow[] {
+  if (abi === undefined) return [];
+  return abi.exports
+    .filter(isCallableExport)
+    .map((exp) => ({
+      name: exp.name,
+      signature: formatSignature(exp.name, exp.params, exp.result),
+      params: exp.params,
+      ...(exp.result !== undefined ? { result: exp.result } : {}),
+    }));
+}
+
+/** How a parameter type asks to be edited, and what the wasm side expects. */
+export type ScalarInputKind = "integer" | "float" | "byte" | "boolean" | "unsupported";
+
+/** Classify one boundary type name for input rendering and validation. */
+export function scalarInputKind(type: string): ScalarInputKind {
+  switch (type) {
+    case "i32":
+    case "i64":
+      return "integer";
+    case "f32":
+    case "f64":
+      return "float";
+    case "byte":
+      return "byte";
+    case "bool":
+      return "boolean";
+    default:
+      // The checker refuses non-scalar signatures at the boundary today; a
+      // future one would arrive here only from an ABI a newer compiler wrote.
+      return "unsupported";
+  }
+}
+
+/** What reading an operator's text produced. */
+export type ParsedArgument =
+  | { ok: true; value: ScalarValue }
+  | { ok: false; message: string };
+
+const INTEGER_TEXT = /^[+-]?\d+$/;
+const FLOAT_TEXT = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
+const NAN_TEXT = /^[+-]?nan$/i;
+const INF_TEXT = /^[+-]?inf(?:inity)?$/i;
+
+const I32_MIN = -0x80000000;
+const I32_MAX = 0x7fffffff;
+const I64_MIN = -(2n ** 63n);
+const I64_MAX = 2n ** 63n - 1n;
+
+/**
+ * Read one argument the operator typed, for the boundary type `type`. Empty
+ * text, a wrong shape or an out-of-range integer all come back as `ok: false`
+ * with a short message a panel can show as is (the wording matches rho's
+ * diagnostics, which are English). NaN and the infinity spellings are legal
+ * float text: they are values, not mistakes.
+ */
+export function parseScalarArgument(type: string, text: string): ParsedArgument {
+  const input = text.trim();
+  switch (scalarInputKind(type)) {
+    case "integer": {
+      if (!INTEGER_TEXT.test(input)) return { ok: false, message: "not an integer" };
+      if (type === "i64") {
+        const value = BigInt(input);
+        if (value < I64_MIN || value > I64_MAX) {
+          return { ok: false, message: `out of i64 range (${I64_MIN} to ${I64_MAX})` };
+        }
+        return { ok: true, value };
+      }
+      const value = Number(input);
+      if (value < I32_MIN || value > I32_MAX) {
+        return { ok: false, message: `out of i32 range (${I32_MIN} to ${I32_MAX})` };
+      }
+      return { ok: true, value };
+    }
+    case "byte": {
+      if (!INTEGER_TEXT.test(input)) return { ok: false, message: "not an integer" };
+      const value = Number(input);
+      if (value < 0 || value > 255) {
+        return { ok: false, message: "out of byte range (0 to 255)" };
+      }
+      return { ok: true, value };
+    }
+    case "float": {
+      if (NAN_TEXT.test(input)) return { ok: true, value: Number.NaN };
+      if (INF_TEXT.test(input)) {
+        return { ok: true, value: input.startsWith("-") ? -Number.POSITIVE_INFINITY : Number.POSITIVE_INFINITY };
+      }
+      if (!FLOAT_TEXT.test(input)) {
+        return { ok: false, message: "not a number (NaN, inf and -inf are allowed)" };
+      }
+      return { ok: true, value: Number(input) };
+    }
+    case "boolean": {
+      if (/^true$/i.test(input)) return { ok: true, value: true };
+      if (/^false$/i.test(input)) return { ok: true, value: false };
+      return { ok: false, message: "not true or false" };
+    }
+    default:
+      return { ok: false, message: `'${type}' cannot cross the JavaScript boundary yet` };
+  }
+}

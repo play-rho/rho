@@ -10,6 +10,10 @@ What it provides:
 
 - **Program runner** — compile rho to WebAssembly in the page and execute it in
   a worker with a time limit; stdin and stdout flow over WASI preview1.
+- **Exports panel** — one row per exported `pub fn`, with the exact signature
+  the module's `rho_abi` section records, an input per scalar parameter and a
+  Run button that calls the export on a fresh instance; a wasm section reader
+  for the module's size breakdown and a `.wasm` download helper come with it.
 - **Syntax highlighter** — a tokenizer-driven highlighter for rho source.
 - **Code editor** — a textarea-based editor with the highlighter, an outline
   panel and the language services: type-aware completions, hover, diagnostics

@@ -4,6 +4,12 @@
  * terminated and the run is reported as stopped. The page stays responsive
  * the whole time. `input`, when given, is the whole of the program's stdin
  * (the textarea's bytes); the worker serves it as one chunk, then end of input.
+ *
+ * Calls of exported `pub fn`s ride the same worker with the same limit, from
+ * `export-runner.ts` — an export that never returns must not freeze the page
+ * any more than a `main` that never does. This module stays out of that
+ * path (the landing page imports only `runInWorker`, and its bundle carries
+ * no export-call machinery).
  */
 
 import { executeProgram, type ExecutionResult } from "@play-rho/playground/core";
@@ -11,15 +17,30 @@ import { executeProgram, type ExecutionResult } from "@play-rho/playground/core"
 const workerFile = "./run-worker.js";
 export const DEFAULT_LIMIT_MS = 5000;
 
-export function runInWorker(
+/** The request a run worker answers with one `ExecutionResult`. */
+export interface RunRequestMessage {
+  /** The program's stdin, served as one chunk followed by end of input. */
+  input?: Uint8Array | undefined;
+  /** The program text the wasm was compiled from; locates a trap's record. */
+  source?: string | undefined;
+}
+
+/**
+ * One worker round trip: post a request, take the result back, and stop the
+ * whole thing after `limitMs` with `timedOut`. `runInPlace` covers the pages
+ * without workers (and a worker script that fails to load) — each caller
+ * supplies its own, so this module never pulls the export-call machinery in.
+ * `M` lets the export runner extend the message with its call.
+ */
+export function viaWorker<M extends RunRequestMessage>(
   wasm: Uint8Array,
-  limitMs: number = DEFAULT_LIMIT_MS,
-  input?: Uint8Array,
-  source?: string,
+  limitMs: number,
+  message: M,
+  runInPlace: () => Promise<ExecutionResult>,
 ): Promise<ExecutionResult> {
   // Without workers (or on a protocol that refuses them) run in place.
   if (typeof Worker === "undefined") {
-    return executeProgram(wasm, input, source);
+    return runInPlace();
   }
 
   return new Promise((resolve) => {
@@ -27,7 +48,7 @@ export function runInWorker(
     try {
       worker = new Worker(new URL(workerFile, import.meta.url), { type: "module" });
     } catch {
-      resolve(executeProgram(wasm, input, source));
+      resolve(runInPlace());
       return;
     }
 
@@ -47,8 +68,17 @@ export function runInWorker(
     worker.onerror = (event) => {
       // The worker script itself failed to load: the page can still run here.
       event.preventDefault();
-      void executeProgram(wasm, input, source).then(finish);
+      void runInPlace().then(finish);
     };
-    worker.postMessage({ id: 0, wasm, input, source });
+    worker.postMessage({ id: 0, wasm, ...message });
   });
+}
+
+export function runInWorker(
+  wasm: Uint8Array,
+  limitMs: number = DEFAULT_LIMIT_MS,
+  input?: Uint8Array,
+  source?: string,
+): Promise<ExecutionResult> {
+  return viaWorker(wasm, limitMs, { input, source }, () => executeProgram(wasm, input, source));
 }

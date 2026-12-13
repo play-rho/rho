@@ -7,4 +7,7 @@
 
 export * from "./api.js";
 export * from "./core.js";
+export * from "./download.js";
+export * from "./scalars.js";
+export * from "./sections.js";
 export * from "./share.js";

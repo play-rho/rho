@@ -351,6 +351,38 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
         );
         await page.waitFor("document.querySelectorAll('.rho-occ').length === 3");
         await page.screenshot(join(out, `${name}-caret.png`));
+
+        // A third state: a compiling program with pub fn exports, so the
+        // exports panel and the module size readout show their working — one
+        // row per export with its inputs, and one result already called.
+        const exportsProgram = [
+          "pub fn add(a: i32, b: i32) -> i32 {",
+          "  a + b",
+          "}",
+          "",
+          "pub fn greet(n: i32) {",
+          '  println("hello ${n}");',
+          "}",
+          "",
+          "fn main() -> i32 {",
+          "  0",
+          "}",
+          "",
+        ].join("\n");
+        await page.evaluate(`window.rhoPlayground.editor.setText(${JSON.stringify(exportsProgram)})`);
+        await page.click("#run");
+        await page.waitFor("document.querySelectorAll('#exports .export-row').length === 2");
+        await page.evaluate(
+          "(() => { const inputs = document.querySelectorAll('#exports .export-row')[0].querySelectorAll('.export-args input'); inputs[0].value = '6'; inputs[1].value = '7'; return true; })()",
+        );
+        await page.evaluate(
+          "(() => { document.querySelectorAll('#exports .export-row button.export-run')[0].click(); return true; })()",
+        );
+        await page.waitFor("document.querySelector('#exports .export-value') !== null");
+        await page.waitFor("document.querySelector('#module .module-total') !== null");
+        // A full-page picture in this state, light or phone alike: at phone
+        // width the panel sits below the editor, so a viewport clip would miss it.
+        await page.screenshot(join(out, `${name}-exports.png`));
       }
       if (page.problems.length > 0) {
         console.log(`${name}: page problems:\n  ${page.problems.join("\n  ")}`);

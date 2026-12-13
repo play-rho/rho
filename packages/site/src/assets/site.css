@@ -1404,8 +1404,9 @@ footer a:hover {
 
 .pg-side {
   display: grid;
-  /* The result takes the room the outline, diagnostics and share link leave. */
-  grid-template-rows: auto minmax(0, 1fr) auto auto;
+  /* The result takes the room the other panels leave: outline and exports on
+     top, diagnostics, module and share below. */
+  grid-template-rows: auto auto minmax(0, 1fr) auto auto auto;
   gap: 16px;
   min-width: 0;
 }
@@ -1563,6 +1564,147 @@ footer a:hover {
   display: flex;
   gap: 8px;
   padding: 10px 12px;
+}
+
+/* The exports panel: one row per exported pub fn, with its signature from
+   the rho_abi section, an input per scalar parameter, and a Run button that
+   calls the export in the run worker. Like the outline, the panel scrolls
+   within a capped height when a program exports a lot. */
+
+.exports {
+  max-height: 300px;
+  padding: 8px 12px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  font-size: 0.85rem;
+}
+
+.exports.is-empty {
+  padding: 12px 14px;
+  color: var(--faint);
+  font-family: var(--sans);
+  font-size: 0.88rem;
+}
+
+.export-row {
+  padding: 9px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.export-row:last-child {
+  border-bottom: 0;
+  padding-bottom: 2px;
+}
+
+.export-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-family: var(--mono);
+  font-size: 0.78rem;
+  line-height: 1.5;
+}
+
+.export-name {
+  color: var(--tk-fn);
+  font-weight: 700;
+}
+
+.export-sig {
+  overflow: hidden;
+  color: var(--muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.export-args {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 7px;
+}
+
+.export-args input[type="text"] {
+  width: 92px;
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--code-bg);
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 0.8rem;
+}
+
+.export-args input[type="text"]:focus {
+  border-color: var(--accent);
+  outline: none;
+}
+
+.export-args input[type="checkbox"] {
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.export-args .export-run {
+  margin-left: auto;
+}
+
+.export-result {
+  margin-top: 6px;
+  font-family: var(--mono);
+  font-size: 0.8rem;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.export-result.is-error {
+  color: var(--err);
+}
+
+.export-result .export-printed {
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.export-result .export-value {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+/* The module panel: the compiled wasm's size and its breakdown by section. */
+
+.module-info {
+  padding: 10px 14px;
+  font-family: var(--mono);
+  font-size: 0.8rem;
+  line-height: 1.7;
+}
+
+.module-info.is-empty {
+  color: var(--faint);
+  font-family: var(--sans);
+  font-size: 0.88rem;
+}
+
+.module-total {
+  color: var(--text);
+  font-weight: 600;
+  margin-bottom: 2px;
+}
+
+.module-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.module-row .module-bytes {
+  flex: none;
+  color: var(--muted);
 }
 
 .pg-share input {

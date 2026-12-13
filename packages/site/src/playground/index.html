@@ -58,12 +58,20 @@
           </nav>
         </div>
         <div class="panel">
+          <span class="label" data-i18n="pg.panel.exports">Exports</span>
+          <div class="exports is-empty" id="exports" aria-live="polite" data-i18n="pg.exports.empty">This program exports no functions.</div>
+        </div>
+        <div class="panel">
           <span class="label" data-i18n="pg.panel.result">Result</span>
           <pre class="panel-body is-empty" id="output" aria-live="polite" data-i18n="pg.result.idle">Press Run to compile and execute.</pre>
         </div>
         <div class="panel">
           <span class="label" data-i18n="pg.panel.diagnostics">Diagnostics</span>
           <ul class="panel-body issue-list is-empty" id="diagnostics" data-i18n="pg.result.noDiagnostics">No diagnostics.</ul>
+        </div>
+        <div class="panel">
+          <span class="label" data-i18n="pg.panel.module">Module</span>
+          <div class="module-info is-empty" id="module" data-i18n="pg.module.idle">Run to measure the compiled module.</div>
         </div>
         <div class="panel">
           <span class="label" data-i18n="pg.panel.share">Share</span>

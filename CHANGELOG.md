@@ -8,6 +8,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- The playground calls exports. After a successful compile, the site's
+  playground lists every exported `pub fn` from the module's `rho_abi` section
+  — exact signature, one input per scalar parameter (text for i32/i64/f32/
+  f64/byte with integer and float validation, NaN and infinity spellings
+  included, a checkbox for bool) and a Run button that calls it in the run
+  worker under the same time limit as a program. Each call instantiates a
+  fresh module from the same bytes (the run instance lives in a worker that is
+  terminated after every run, and reuse after a trap would be unsound: traps
+  unwind without the reference-counting cleanups, and the write-on-trap record
+  is only cleared by `main`'s prologue), so repeating a call gives the same
+  answer. Results render in JavaScript terms — `bigint` for i64, `boolean` for
+  bool — and a trap prints the same located message the program path does. The
+  panel's decisions (rows, signatures, argument parsing) live in
+  `@play-rho/playground` (`scalars.ts`, `exports-panel.ts`, `callRhoExport`),
+  beside a wasm section reader (`sections.ts`) that breaks the module's size
+  down by section — shown in a new Module panel — and a `.wasm` download
+  helper (`download.ts`) the Download button now uses.
 - Bounds-checked element access with source locations. Every `array.get`,
   `array.set`, `bytes.get` and `array.pop` compares the index against the length
   unsigned (negative indices wrap and trap; `idx == len` traps) and branches to a
