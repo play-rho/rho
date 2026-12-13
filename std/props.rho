@@ -189,7 +189,9 @@ pub fn genString() -> Gen[string] {
     while i < n {
       let c = random::nextIntIn(st, 32i64, 255i64);
       st = c.0;
-      out = "${out}${c.1 as i32 as byte as char}";
+      // `+=` is the amortized in-place append; reassigning through
+      // interpolation of the whole previous string would be quadratic.
+      out += "${c.1 as i32 as byte as char}";
       i += 1;
     }
     (st, out)
@@ -216,7 +218,7 @@ fn text_sub(s: string, k: i32) -> string {
   let mut out = "";
   let mut i = 0;
   while i < k && i < cs.len() {
-    out = "${out}${cs.get(i)}";
+    out += "${cs.get(i)}";
     i += 1;
   }
   out

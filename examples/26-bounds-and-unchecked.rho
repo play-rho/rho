@@ -4,10 +4,10 @@
 // Every a.get(i) / a.set(i, v) / b.get(i) is bounds-checked: an index past
 // the end, or negative, traps with a rho file, line and column (rho run
 // prints it from the trap record). Loops the compiler proves in range run
-// without the check. getUnchecked/setUnchecked are the explicit escape
-// hatch for hot loops it cannot prove — like the one below, whose length
-// is re-read on every iteration: out of range they read garbage, corrupt
-// the heap, or trap, undefined inside the sandbox.
+// without the check — write them in the provable shapes first; only a loop
+// the prover rejects earns getUnchecked/setUnchecked, the explicit escape
+// hatch (out of range they read garbage, corrupt the heap, or trap,
+// undefined inside the sandbox).
 fn main() -> i32 {
   let mut a: Array[i32] = array_new();
   let mut i = 0;
@@ -20,11 +20,24 @@ fn main() -> i32 {
   for j in 0..a.len() {
     a.set(j, a.get(j) * 2);
   }
+  // The proven while spelling: the length is hoisted into a plain local
+  // once, the counter steps by one — every check is elided, no hatch
+  // needed.
+  let n = a.len();
   let mut s = 0;
   let mut j = 0;
-  while j < a.len() {
-    s += a.getUnchecked(j);
+  while j < n {
+    s += a.get(j);
     j += 1;
+  }
+  // The shape the prover refuses: the length is re-read on every
+  // iteration, so nothing pins it for the whole loop. THIS is where the
+  // explicit hatch is the honest spelling.
+  s = 0;
+  let mut k = 0;
+  while k < a.len() {
+    s += a.getUnchecked(k);
+    k += 1;
   }
   s
 }

@@ -872,13 +872,16 @@ pub fn latin1Encode(s: string) -> Result[Bytes, Latin1Err] {
 
 // Decode Latin-1 bytes: every byte 0x00..0xFF is a valid Latin-1 code
 // point, so this is total — the string with character k equal to byte k.
-// The exact inverse of `latin1Encode` on accepted input.
+// The exact inverse of `latin1Encode` on accepted input. The accumulation
+// is `out += ...`, the amortized in-place append: rebuilding the string
+// through interpolation of the previous value (`out = "${out}${c}"`)
+// would make the walk quadratic.
 pub fn latin1Decode(b: Bytes) -> string {
   let mut out = "";
   let mut i = 0;
   while i < b.len() {
     let c = b.get(i) as byte as char;
-    out = "${out}${c}";
+    out += "${c}";
     i += 1;
   }
   out

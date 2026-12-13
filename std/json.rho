@@ -437,45 +437,46 @@ fn parseString(b: Bytes, pos: i32) -> Result[Parsed, JErr] {
 }
 
 // Decode one escape sequence whose backslash is at `i`, appending its bytes
-// to `out`; returns the position just past the escape.
+// to `out`; returns the position just past the escape. The escape byte
+// dispatches through a match: one arm per legal escape (`"` `\` `/` and the
+// five short controls), the `\u` arm deferring to its own function.
 fn parseEscape(b: Bytes, i: i32, out: Bytes) -> Result[i32, JErr] {
-  let e = peek(b, i + 1);
-  if e == 0x22 {
-    out.push(0x22);
-    return Result::Ok(i + 2);
+  match peek(b, i + 1) {
+    0x22 => {
+      out.push(0x22);
+      Result::Ok(i + 2)
+    },
+    0x5C => {
+      out.push(0x5C);
+      Result::Ok(i + 2)
+    },
+    0x2F => {
+      out.push(0x2F);
+      Result::Ok(i + 2)
+    },
+    0x62 => {
+      out.push(0x08);
+      Result::Ok(i + 2)
+    },
+    0x66 => {
+      out.push(0x0C);
+      Result::Ok(i + 2)
+    },
+    0x6E => {
+      out.push(0x0A);
+      Result::Ok(i + 2)
+    },
+    0x72 => {
+      out.push(0x0D);
+      Result::Ok(i + 2)
+    },
+    0x74 => {
+      out.push(0x09);
+      Result::Ok(i + 2)
+    },
+    0x75 => parseUnicodeEscape(b, i, out),
+    _ => Result::Err(JErr { msg: "invalid escape sequence", pos: i }),
   }
-  if e == 0x5C {
-    out.push(0x5C);
-    return Result::Ok(i + 2);
-  }
-  if e == 0x2F {
-    out.push(0x2F);
-    return Result::Ok(i + 2);
-  }
-  if e == 0x62 {
-    out.push(0x08);
-    return Result::Ok(i + 2);
-  }
-  if e == 0x66 {
-    out.push(0x0C);
-    return Result::Ok(i + 2);
-  }
-  if e == 0x6E {
-    out.push(0x0A);
-    return Result::Ok(i + 2);
-  }
-  if e == 0x72 {
-    out.push(0x0D);
-    return Result::Ok(i + 2);
-  }
-  if e == 0x74 {
-    out.push(0x09);
-    return Result::Ok(i + 2);
-  }
-  if e == 0x75 {
-    return parseUnicodeEscape(b, i, out);
-  }
-  Result::Err(JErr { msg: "invalid escape sequence", pos: i })
 }
 
 // Decode \uXXXX at backslash `i`, combining surrogate pairs. Astral code
@@ -521,13 +522,29 @@ fn hex4(b: Bytes, i: i32) -> i32 {
   v
 }
 
-// Insert keeping members sorted by key bytes. An existing equal key keeps
-// its position and takes the new value (last value wins).
-fn insertMember(members: Array[Member], key: Bytes, val: Json) {
-  let mut idx = 0;
-  while idx < members.len() && bytesCompare(members.get(idx).key, key) < 0 {
-    idx += 1;
+// The first slot of the key-sorted `members` whose key does not order
+// before `key` — the slot an equal key already occupies, or the slot `key`
+// would insert at (binary search, O(log n) compares).
+fn keySlot(members: Array[Member], key: Bytes) -> i32 {
+  let mut lo = 0;
+  let mut hi = members.len();
+  while lo < hi {
+    let mid = lo + (hi - lo) / 2;
+    if bytesCompare(members.get(mid).key, key) < 0 {
+      lo = mid + 1;
+    } else {
+      hi = mid;
+    }
   }
+  lo
+}
+
+// Insert keeping members sorted by key bytes. An existing equal key keeps
+// its position and takes the new value (last value wins). The insertion
+// point is a binary search; the array shift itself stays O(n), which is
+// what an Array-backed member list costs per fresh key.
+fn insertMember(members: Array[Member], key: Bytes, val: Json) {
+  let idx = keySlot(members, key);
   if idx < members.len() && bytesEqual(members.get(idx).key, key) {
     members.set(idx, Member { key: key, val: val });
     return;
@@ -1880,9 +1897,9 @@ pub fn depth(v: Json) -> i32 {
 // Value access without pattern matching at the call site. Every getter is
 // total: a question the value cannot answer gets `None` (or 0 for the
 // count forms), never a trap. Objects are key-sorted, so `memberAt`
-// yields members in key order and `findMember` could binary-search; it
-// scans linearly, which the duplicate-key law (last value, first
-// position) makes equivalent.
+// yields members in key order and `findMember` binary-searches the keys
+// (O(log n) compares); parsing collapsed duplicate keys to one member
+// (last value, first position), so the slot it lands on is the only one.
 
 // Element count of `Json::Arr`, 0 for every other shape.
 pub fn arrLen(v: Json) -> i32 {
@@ -1936,13 +1953,9 @@ pub fn memberAt(v: Json, i: i32) -> Option[Member] {
 pub fn findMember(v: Json, key: Bytes) -> Option[Json] {
   match v {
     Json::Obj(members) => {
-      let mut i = 0;
-      while i < members.len() {
-        let m = members.get(i);
-        if bytesEqual(m.key, key) {
-          return Option::Some(m.val);
-        }
-        i += 1;
+      let idx = keySlot(members, key);
+      if idx < members.len() && bytesEqual(members.get(idx).key, key) {
+        return Option::Some(members.get(idx).val);
       }
       Option::None
     },

@@ -68,9 +68,17 @@ fn main() -> i32 {
   println("b12=${showB(base64::decode("Zm9-"))}");
   println("b13=${showB(base64::decode("Zm9_"))}");
   println("b14=${showB(base64::decode(" Zm9v"))}");
+  // The canonical-form law (RFC 4648 §3.5): the bits the padding covers
+  // must be zero, so "AB==" (B carries 1 in its four unused low bits) and
+  // "ABC=" (C carries 2 in its two unused low bits) are NOT decodable
+  // spellings of the bytes their data characters would produce; the same
+  // bytes' canonical spellings ("Zg==", "AB8=", "Zm8=") decode.
   println("b15=${showB(base64::decode("AB=="))}");
   println("b16=${showB(base64::decode("AB8="))}");
   println("b17=${showB(base64::decode("ABC="))}");
+  println("b18=${showB(base64::decode("Zg=="))}");
+  println("b19=${showB(base64::decode("Zh=="))}");
+  println("b20=${showB(base64::decode("Zm8="))}");
 
   // decodeToStr: ASCII ok, non-ASCII rejected at the byte index.
   println("s1=${showB(base64::decode("aGVsbG8="))}");

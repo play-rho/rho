@@ -224,23 +224,28 @@ pub fn decode(s: string) -> Result[Bytes, Base64Err] {
       out.push(v & 0xFF);
     } else {
       if nData == 3 {
-        let v = vals.get(0) << 18 | vals.get(1) << 12 | vals.get(2) << 6;
-        // The low 2 bits of the last data character are unused and must
-        // be zero (the canonical-form law).
-        if v & 0x03 != 0 {
+        // The low 2 bits of the last data character are UNUSED by this
+        // group (18 bits carried, 16 consumed by two bytes) and must be
+        // zero: the canonical-form law of RFC 4648 §3.5. The mask tests
+        // the character value itself — after the << 6 those bits have
+        // already moved out of reach.
+        if vals.get(2) & 0x03 != 0 {
           let err = Base64Err { msg: "non-canonical trailing bits", pos: base + 2 };
           return Result::Err(err);
         }
+        let v = vals.get(0) << 18 | vals.get(1) << 12 | vals.get(2) << 6;
         out.push(v >> 16 & 0xFF);
         out.push(v >> 8 & 0xFF);
       } else {
         if nData == 2 {
-          let v = vals.get(0) << 18 | vals.get(1) << 12;
-          // The low 4 bits of the last data character are unused.
-          if v & 0x0F != 0 {
+          // Same law, 12 bits carried / 8 consumed: the low 4 bits of the
+          // second data character must be zero ("AB==" carries 1 in them
+          // and is NOT the canonical spelling of the byte 0x00).
+          if vals.get(1) & 0x0F != 0 {
             let err = Base64Err { msg: "non-canonical trailing bits", pos: base + 1 };
             return Result::Err(err);
           }
+          let v = vals.get(0) << 18 | vals.get(1) << 12;
           out.push(v >> 16 & 0xFF);
         } else {
           // Unreachable under the padding law above (kept for totality).

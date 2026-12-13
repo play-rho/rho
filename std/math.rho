@@ -523,11 +523,13 @@ pub fn pow(x: f64, y: f64) -> f64 {
       }
       return 0.0;
     }
+    // y < 0: the quotient 1/(±0 * odd) — the sign follows the zero base
+    // (IEEE 754 pow(+0, negative odd) is +inf, pow(-0, negative odd) -inf).
     if odd {
       if xNegZero {
         return -1.0 / 0.0;
       }
-      return -1.0 / 0.0;
+      return 1.0 / 0.0;
     }
     return 1.0 / 0.0;
   }

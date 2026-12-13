@@ -190,95 +190,34 @@ pub fn parseI64In(s: string, radix: i32) -> Result[i64, ParseErr] {
 // these is a binary64 value, so the fast path's single multiply or divide
 // by the table entry incurs exactly one rounding step (Clinger's bound:
 // with |e10| <= 22 and mantissa < 2^53 the result is correctly rounded).
+// One match arm per power; callers keep k in 0..22, and the fallback arm
+// spells the same value the old if-chain fell through to, so a stray
+// argument changes nothing.
 fn pow10Fast(k: i32) -> f64 {
-  if k == 0 {
-    1.0
-  } else {
-    if k == 1 {
-      10.0
-    } else {
-      if k == 2 {
-        100.0
-      } else {
-        if k == 3 {
-          1000.0
-        } else {
-          if k == 4 {
-            10000.0
-          } else {
-            if k == 5 {
-              100000.0
-            } else {
-              if k == 6 {
-                1000000.0
-              } else {
-                if k == 7 {
-                  10000000.0
-                } else {
-                  if k == 8 {
-                    100000000.0
-                  } else {
-                    if k == 9 {
-                      1000000000.0
-                    } else {
-                      if k == 10 {
-                        10000000000.0
-                      } else {
-                        if k == 11 {
-                          100000000000.0
-                        } else {
-                          if k == 12 {
-                            1000000000000.0
-                          } else {
-                            if k == 13 {
-                              10000000000000.0
-                            } else {
-                              if k == 14 {
-                                100000000000000.0
-                              } else {
-                                if k == 15 {
-                                  1000000000000000.0
-                                } else {
-                                  if k == 16 {
-                                    10000000000000000.0
-                                  } else {
-                                    if k == 17 {
-                                      100000000000000000.0
-                                    } else {
-                                      if k == 18 {
-                                        1000000000000000000.0
-                                      } else {
-                                        if k == 19 {
-                                          10000000000000000000.0
-                                        } else {
-                                          if k == 20 {
-                                            100000000000000000000.0
-                                          } else {
-                                            if k == 21 {
-                                              1000000000000000000000.0
-                                            } else {
-                                              10000000000000000000000.0
-                                            }
-                                          }
-                                        }
-                                      }
-                                    }
-                                  }
-                                }
-                              }
-                            }
-                          }
-                        }
-                      }
-                    }
-                  }
-                }
-              }
-            }
-          }
-        }
-      }
-    }
+  match k {
+    0 => 1.0,
+    1 => 10.0,
+    2 => 100.0,
+    3 => 1000.0,
+    4 => 10000.0,
+    5 => 100000.0,
+    6 => 1000000.0,
+    7 => 10000000.0,
+    8 => 100000000.0,
+    9 => 1000000000.0,
+    10 => 10000000000.0,
+    11 => 100000000000.0,
+    12 => 1000000000000.0,
+    13 => 10000000000000.0,
+    14 => 100000000000000.0,
+    15 => 1000000000000000.0,
+    16 => 10000000000000000.0,
+    17 => 100000000000000000.0,
+    18 => 1000000000000000000.0,
+    19 => 10000000000000000000.0,
+    20 => 100000000000000000000.0,
+    21 => 1000000000000000000000.0,
+    _ => 10000000000000000000000.0,
   }
 }
 

@@ -1521,7 +1521,10 @@ describe("std/math", () => {
       "nan", "nan", "nan", "nan", // asin/acos past 1, atan2 NaN, NaN*s
       "-inf", "-inf", // ln(±0)
       "inf", "0", // exp overflow / underflow
-      "-inf", "-inf", "inf", "0", "-0", "0", // pow signed-zero laws incl. ±0 bases
+      "inf", "-inf", "inf", "0", "-0", "0", // pow signed-zero laws incl. ±0 bases
+      // pow(+0, -1) is +inf per IEEE 754 (sign follows the zero base:
+      // pow(-0, negative odd) is the -inf). The golden previously pinned
+      // -inf there, which was a bug in std/math's pow, fixed 2026-12-13.
       "inf", "-inf", // 2^1024, (-2)^1025
       "-1546132562196034000000000000000000000000000000000", // pow(-3, 101)
       "1", "1", "-1", // pow(±1, huge) / (-1)^odd
@@ -2425,9 +2428,19 @@ describe("std/base64 and std/hex", () => {
       "b12=err invalid character@3",
       "b13=err invalid character@3",
       "b14=err invalid base64 length@5",
-      "b15=ok 00",
+      // The canonical-form law (RFC 4648 §3.5): a padded group whose last
+      // data character carries nonzero unused bits is rejected. b15/b17
+      // previously pinned "ok" here — the module's own header documents
+      // "AB==" as a rejection, and the checks were dead code (they masked
+      // bits the shift had already moved out); fixed 2026-12-13, goldens
+      // moved accordingly. The JS reference below recomputes every b-line
+      // from the RFC rules.
+      "b15=err non-canonical trailing bits@1",
       "b16=ok 001f",
-      "b17=ok 0010",
+      "b17=err non-canonical trailing bits@2",
+      "b18=ok 66",
+      "b19=err non-canonical trailing bits@1",
+      "b20=ok 666f",
       "s1=ok 68656c6c6f",
       "s2=hello",
       "s3=aMOpbGxv",
@@ -2449,6 +2462,84 @@ describe("std/base64 and std/hex", () => {
       "drt=ok 666f6f626172",
       "",
     ]);
+    // The base64 b-cases, recomputed from the RFC 4648 rules by an
+    // independent JS decoder: alphabet values, the length law, the padding
+    // law, and the canonical-form law (unused padding bits must be zero).
+    // Every b-line pinned above must equal what this reference says.
+    const b64Val = (c) => {
+      if (c >= "A" && c <= "Z") return c.charCodeAt(0) - 65;
+      if (c >= "a" && c <= "z") return c.charCodeAt(0) - 71;
+      if (c >= "0" && c <= "9") return c.charCodeAt(0) + 4;
+      if (c === "+") return 62;
+      if (c === "/") return 63;
+      return -1;
+    };
+    const b64Ref = (s) => {
+      if (s.length % 4 !== 0) return "err invalid base64 length@" + [...s].length;
+      const out = [];
+      for (let g = 0; g < s.length; g += 4) {
+        const group = [...s.slice(g, g + 4)];
+        const last = g + 4 === s.length;
+        const padAt = group.findIndex((c) => c === "=");
+        if (padAt !== -1 && !(last && padAt >= 2)) {
+          return "err invalid character@" + (g + Math.max(padAt, 0));
+        }
+        const nData = padAt === -1 ? 4 : padAt;
+        const vals = [];
+        for (let k = 0; k < nData; k++) {
+          const d = b64Val(group[k]);
+          if (d < 0) return "err invalid character@" + (g + k);
+          vals.push(d);
+        }
+        if (padAt !== -1) {
+          for (let k = padAt; k < 4; k++) {
+            if (group[k] !== "=") return "err invalid character@" + (g + k);
+          }
+        }
+        // The canonical-form law: bits the padding covers must be zero.
+        if (last && nData === 3 && (vals[2] & 0x03) !== 0) {
+          return "err non-canonical trailing bits@" + (g + 2);
+        }
+        if (last && nData === 2 && (vals[1] & 0x0f) !== 0) {
+          return "err non-canonical trailing bits@" + (g + 1);
+        }
+        if (nData >= 2) out.push((vals[0] << 2) | (vals[1] >> 4));
+        if (nData >= 3) out.push(((vals[1] & 0x0f) << 4) | (vals[2] >> 2));
+        if (nData === 4) out.push(((vals[2] & 0x03) << 6) | vals[3]);
+      }
+      return "ok " + out.map((b) => b.toString(16).padStart(2, "0")).join("");
+    };
+    for (const [input, want] of [
+      ["Z", "err invalid base64 length@1"],
+      ["Zg", "err invalid base64 length@2"],
+      ["Zg=", "err invalid base64 length@3"],
+      ["Z===", "err invalid character@1"],
+      ["Zm9", "err invalid base64 length@3"],
+      ["Zm9h", "ok 666f61"],
+      ["Zm9hZg", "err invalid base64 length@6"],
+      ["Zg==Zg==", "err invalid character@2"],
+      ["Zm=9", "err invalid character@3"],
+      ["Z=99", "err invalid character@1"],
+      ["Zm9!", "err invalid character@3"],
+      ["Zm9-", "err invalid character@3"],
+      ["Zm9_", "err invalid character@3"],
+      [" Zm9v", "err invalid base64 length@5"],
+      ["AB==", "err non-canonical trailing bits@1"],
+      ["AB8=", "ok 001f"],
+      ["ABC=", "err non-canonical trailing bits@2"],
+      ["Zg==", "ok 66"],
+      ["Zh==", "err non-canonical trailing bits@1"],
+      ["Zm8=", "ok 666f"],
+    ]) {
+      assert.equal(b64Ref(input), want, `JS base64 reference disagrees on ${JSON.stringify(input)}`);
+    }
+    // Cross-check the b-lines the driver printed against the reference.
+    const bLines = out.split("\n").filter((l) => /^b\d+=/.test(l));
+    const bInputs = ["Z", "Zg", "Zg=", "Z===", "Zm9", "Zm9h", "Zm9hZg", "Zg==Zg==", "Zm=9", "Z=99", "Zm9!", "Zm9-", "Zm9_", " Zm9v", "AB==", "AB8=", "ABC=", "Zg==", "Zh==", "Zm8="];
+    assert.equal(bLines.length, bInputs.length, "one b-line per input");
+    for (let i = 0; i < bInputs.length; i++) {
+      assert.equal(bLines[i], `b${i + 1}=${b64Ref(bInputs[i])}`, `b-case ${i + 1} (${bInputs[i]})`);
+    }
   });
 
   it("encodes a seeded buffer grid exactly like Buffer.toString", async () => {
