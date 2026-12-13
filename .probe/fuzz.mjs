@@ -13,7 +13,16 @@
 //           chains, char literals/escapes/astral code points, `pub fn`
 //           exports over boundary types, tuple destructuring and tuple
 //           match arms, and interpolation edge shapes (a close brace, a
-//           char, a block expr, literal braces)
+//           char, a block expr, literal braces), and the bounds pass's
+//           provable loop shapes — condition-length reads
+//           (`while k < a.len()`, the body reading exactly that array and
+//           changing no length), descending walks (`let mut j = a.len() - 1;
+//           while j >= 0 { ...; j -= 1 }`), for-range over a length — in
+//           .get/.set and a[i]/a[i]=v sugar over Array[i32] and Bytes, each
+//           emitted with a JS mirror of the loop semantics, alongside the
+//           shapes that must be REFUSED (a push in a condition-length body,
+//           a rebound walked array, a skipped step) so the elision
+//           differential keeps both sides honest
 //   expr    pure i32 expression programs with an exact JS oracle (finds
 //           miscompiles, not just crashes)
 //   mut     token-level mutations of examples/ + demo/ sources
@@ -28,6 +37,11 @@
 //   - every diagnostic obeys the span law: 0 <= start <= end <= len
 //   - compiled programs: run twice, identical stdout and main() result,
 //     no leaked objects at exit, no OOM (bounded programs only)
+//   - bounds-shape gen programs carry two extra pins: main() must equal the
+//     generator's JS mirror of the loop semantics (i32 wrap included), and
+//     the compiled element accesses must show exactly the expected elision
+//     verdict — every site renamed to *_unchecked, none, or exactly the
+//     provable loops' sites in the mixed programs
 //   - formatter invariants on anything that parses: fmt output parses,
 //     fmt∘fmt is idempotent, no comment is ever lost, and when the printer
 //     cannot place a comment formatResult returns the source untouched
@@ -196,9 +210,11 @@ function genClassicProgram(r) {
 // accepts. Known limits respected: match arm bodies are value expressions
 // or blocks (never a bare `place op= ...`), a match covers every variant of
 // its own scrutinee (guards get a same-variant binding fallback), user
-// variant paths are always qualified, nested constructor patterns never
-// carry exhaustiveness on their own, and there is no index syntax (`a[i]`
-// parses as type arguments and is rejected).
+// variant paths are always qualified, and nested constructor patterns never
+// carry exhaustiveness on their own. Index syntax exists now (`a[i]` reads
+// like a.get(i), `a[i] = v` writes like a.set(i, v) — the bounds-shape
+// generators below use both spellings), but only Array[T] supports index
+// ASSIGNMENT, so no Bytes write is ever emitted.
 
 /** Drops a `// word` comment on a random inner line (the printer must keep it). */
 function sprinkleComment(r, s) {
@@ -601,22 +617,356 @@ function genQuestionProgram(r) {
   return sprinkleComment(r, s + main);
 }
 
+// ---------- bounds-shape generators ----------
+// The provable loop shapes of the bounds pass (packages/compiler/src/
+// bounds.ts): condition-length reads (`while k < a.len()`, the body reading
+// elements of exactly that array and provably changing no length),
+// descending walks (`let mut j = a.len() - 1; while j >= 0 { ...; j -= 1 }`),
+// and for-range over a length — over Array[i32] and Bytes, in both the
+// .get(k) spellings and the a[k] / a[k] = v index sugar. Every program is
+// emitted alongside a small JS mirror that applies the same operations to
+// plain JS arrays, so `expect` pins main()'s exact value (i32 wrap included),
+// and `elide` pins the pass's verdict: "all" when every loop in the program
+// is provable (every element access renamed to *_unchecked), "none" when the
+// one loop must be refused (every access keeps its check), "some" when the
+// program carries both a provable loop and a refused one. A broken proof or
+// a lost refusal fails the fuzz even when the values still agree.
+//
+// Terminating by construction: a provable body only reads (and, in
+// descending walks, writes in range), so no length changes under it; the
+// refusal shapes push into a DIFFERENT array, rebind the walked array to
+// another, or skip steps — never a push under the very length the condition
+// re-reads, which would not terminate.
+
+/** i32 arithmetic in the mirror: rho wraps, so every op ends in `| 0`. */
+const w32 = (v) => v | 0;
+
+/**
+ * Builds one array with unrolled literal pushes; the caller holds the
+ * returned `elems` as the mirror's exact contents. Bytes pushes > 255 ride
+ * the push mask, so the mirror stores `v & 255`. `digitVals` keeps the
+ * values in 0..9 for the `s = s * 10 + a[k]` fold shapes, whose magnitudes
+ * must stay far from the i32 wrap; other arrays mix non-negatives with the
+ * occasional negative. `n: 0` builds an empty array (both loop shapes must
+ * run vacuously over it).
+ */
+function boundsArrayBuild(r, emit, name, opts) {
+  const bytes = opts?.bytes === true;
+  const digitVals = opts?.digitVals === true;
+  const n = opts?.n ?? (r.chance(0.12) ? 0 : r.int(1, 7));
+  const elems = [];
+  emit(`let mut ${name}${bytes ? ": Bytes = bytes_new()" : ": Array[i32] = array_new()"};`);
+  for (let i = 0; i < n; i++) {
+    const v = bytes
+      ? (r.chance(0.85) ? r.int(0, 255) : r.int(256, 511)) // >255 rides the push mask
+      : digitVals
+        ? r.int(0, 9)
+        : r.chance(0.8) ? r.int(0, 200) : -r.int(1, 50);
+    elems.push(bytes ? v & 255 : v);
+    emit(`${name}.push(${v});`);
+  }
+  return { name, bytes, elems, n: elems.length };
+}
+
+/** The read spelling at one site: sugar or the method form, with Bytes widened. */
+function boundsRead(arr, counter, forceMethod) {
+  const base = forceMethod ? `${arr.name}.get(${counter})` : `${arr.name}[${counter}]`;
+  return arr.bytes ? `${base} as i32` : base;
+}
+
+/**
+ * One loop-body op list for a provable loop: each op carries `line` (emitted
+ * inside the loop, before the step) and `run` — its exact mirror step over
+ * the mirrored elements `e` at index `j`, updating `st.s` (the loop's
+ * checksum local). `digitFold` pins the whole body to the fold shape (the
+ * build values are then 0..9). Writes exist only for Array[i32] descending
+ * walks: index assignment is Array-only, and a condition-length body stays
+ * read-only by its shape's own contract. A length read in the body is
+ * allowed everywhere — it changes no length, so the proof keeps holding.
+ */
+function boundsBodyOps(r, arr, counter, s, withWrites, digitFold) {
+  const ops = [];
+  const read = (method) => boundsRead(arr, counter, method);
+  if (digitFold) {
+    ops.push({
+      line: `${s} = ${s} * 10 + ${read(r.chance(0.5))};`,
+      run: (e, j, st) => { st.s = w32(w32(Math.imul(st.s, 10)) + e[j]); },
+    });
+  } else if (withWrites && !arr.bytes && r.chance(0.35)) {
+    const bump = r.int(0, 5);
+    if (r.chance(0.5)) {
+      ops.push({
+        line: `${arr.name}[${counter}] = ${arr.name}[${counter}] * 2 + ${bump};`,
+        run: (e, j) => { e[j] = w32(Math.imul(e[j], 2) + bump); },
+      });
+    } else {
+      ops.push({
+        line: `${arr.name}[${counter}] += ${bump};`,
+        run: (e, j) => { e[j] = w32(e[j] + bump); },
+      });
+    }
+    ops.push({ line: `${s} += ${arr.name}[${counter}];`, run: (e, j, st) => { st.s = w32(st.s + e[j]); } });
+  } else {
+    switch (r.int(0, 4)) {
+      case 0:
+        ops.push({ line: `${s} += ${read(r.chance(0.5))};`, run: (e, j, st) => { st.s = w32(st.s + e[j]); } });
+        break;
+      case 1: {
+        const c = r.int(2, 5);
+        ops.push({
+          line: `${s} += ${read(r.chance(0.5))} * ${c};`,
+          run: (e, j, st) => { st.s = w32(st.s + Math.imul(e[j], c)); },
+        });
+        break;
+      }
+      case 2:
+        ops.push({
+          line: `${s} += ${read(r.chance(0.5))} + ${arr.name}.len();`,
+          run: (e, j, st) => { st.s = w32(w32(st.s + e[j]) + e.length); },
+        });
+        break;
+      case 3: {
+        const gate = r.int(0, 9);
+        ops.push({
+          line: `if ${read(r.chance(0.5))} > ${gate} {\n      ${s} += 1;\n    }`,
+          run: (e, j, st) => { if (e[j] > gate) st.s = w32(st.s + 1); },
+        });
+        break;
+      }
+      default: {
+        const off = r.int(0, 9);
+        ops.push({
+          line: `${s} += ${read(r.chance(0.5))} - ${off};`,
+          run: (e, j, st) => { st.s = w32(w32(st.s + e[j]) - off); },
+        });
+      }
+    }
+  }
+  return ops;
+}
+
+/** Folds the block's checksum local into x0, in the program and the mirror. */
+function boundsFoldX0(r, emit, s, sim, st) {
+  if (r.chance(0.5)) {
+    const c = r.int(2, 4);
+    emit(`x0 += ${s} * ${c};`);
+    sim.x0 = w32(sim.x0 + Math.imul(st.s, c));
+  } else {
+    emit(`x0 += ${s};`);
+    sim.x0 = w32(sim.x0 + st.s);
+  }
+}
+
+/**
+ * One provable block over one array: a condition-length read, a descending
+ * walk, or the for-range spelling. Emits the loop, advances the mirror
+ * exactly, and folds the block's checksum into `sim.x0`.
+ */
+function emitProvableBlock(r, emit, arr, t, sim, digitFold) {
+  const roll = r.f();
+  const kind = roll < 0.4 ? "condLen" : roll < 0.8 ? "descend" : "forRange";
+  const k = `k${t}`;
+  const j = `j${t}`;
+  const s = `s${t}`;
+
+  // for-range: the counting law's third spelling. Optionally an index-write
+  // before the read (Array only — example 26's shape); the mirror mutates
+  // the elements first, then sums, exactly as the loop does.
+  if (kind === "forRange") {
+    const writeBump = !arr.bytes && !digitFold && r.chance(0.4) ? r.int(0, 5) : undefined;
+    emit(`let mut ${s} = 0;`);
+    emit(`for ${k} in 0..${arr.name}.len() {`);
+    if (writeBump !== undefined) emit(`  ${arr.name}[${k}] = ${arr.name}[${k}] * 2 + ${writeBump};`);
+    emit(`  ${s} += ${arr.name}[${k}];`);
+    emit(`}`);
+    if (writeBump !== undefined) {
+      for (let i = 0; i < arr.elems.length; i++) arr.elems[i] = w32(Math.imul(arr.elems[i], 2) + writeBump);
+    }
+    boundsFoldX0(r, emit, s, sim, { s: arr.elems.reduce((acc, v) => w32(acc + v), 0) });
+    return;
+  }
+
+  let ops;
+  let visits; // the mirror's exact visit sequence: start, advance, end test
+  if (kind === "condLen") {
+    // Condition-length read: the length call sits in the condition itself —
+    // plain (`while k < a.len()`), computed (`k < a.len() - 1`), or mirrored
+    // (`a.len() > k`). The body reads exactly this array and changes no
+    // length, so the snapshot law holds.
+    const minusOne = r.chance(0.25);
+    const mirrored = !minusOne && r.chance(0.3);
+    const cond = minusOne
+      ? `${k} < ${arr.name}.len() - 1`
+      : mirrored
+        ? `${arr.name}.len() > ${k}`
+        : `${k} < ${arr.name}.len()`;
+    ops = boundsBodyOps(r, arr, k, s, false, digitFold);
+    emit(`let mut ${s} = 0;`);
+    emit(`let mut ${k} = 0;`);
+    emit(`while ${cond} {`);
+    for (const op of ops) emit(`  ${op.line}`);
+    emit(`  ${k} += 1;`);
+    emit(`}`);
+    visits = { from: 0, next: (i) => i + 1, done: (i) => i >= (minusOne ? arr.n - 1 : arr.n) };
+  } else {
+    // Descending walk: init from the length minus one (directly or via a
+    // snapshot local), a mirrored opening (`j >= lo` / `j > lo` / `lo <= j` /
+    // `lo < j`), the single -1 step (occasionally -2: entry values pass the
+    // check regardless of the step, so entry reads stay in range), reads and
+    // — Array only — in-range writes before the step.
+    const snapshot = r.chance(0.4);
+    if (snapshot) emit(`let n${t} = ${arr.name}.len();`);
+    const lo = r.int(0, 2);
+    const strict = r.chance(0.35);
+    const step = r.chance(0.75) ? 1 : 2;
+    const cond = r.chance(0.5)
+      ? `${j} ${strict ? ">" : ">="} ${lo}`
+      : `${lo} ${strict ? "<" : "<="} ${j}`;
+    ops = boundsBodyOps(r, arr, j, s, true, digitFold);
+    emit(`let mut ${s} = 0;`);
+    emit(`let mut ${j} = ${snapshot ? `n${t} - 1` : `${arr.name}.len() - 1`};`);
+    emit(`while ${cond} {`);
+    for (const op of ops) emit(`  ${op.line}`);
+    emit(`  ${j} -= ${step};`);
+    emit(`}`);
+    const floor = strict ? lo + 1 : lo;
+    visits = { from: arr.n - 1, next: (i) => i - step, done: (i) => i < floor };
+  }
+
+  // Mirror: replay the exact visit sequence through the ops, then fold s.
+  const st = { s: 0 };
+  for (let i = visits.from; !visits.done(i); i = visits.next(i)) {
+    for (const op of ops) op.run(arr.elems, i, st);
+  }
+  boundsFoldX0(r, emit, s, sim, st);
+}
+
+/**
+ * The provable-shape program: a build phase plus 1..2 provable blocks, each
+ * over its own array. Every element access in the program sits in a proven
+ * loop, so the whole module must rename (`elide: "all"`).
+ */
+function genBoundsProgram(r) {
+  let main = `fn main() -> i32 {\n  let mut x0 = 0;\n`;
+  const sim = { x0: 0 };
+  const emit = (line) => { main += `  ${line}\n`; };
+  const blocks = r.int(1, 2);
+  for (let t = 0; t < blocks; t++) {
+    const bytes = r.chance(0.25);
+    const digitFold = !bytes && r.chance(0.25);
+    const arr = boundsArrayBuild(r, emit, `a${t}`, { bytes, digitVals: digitFold });
+    emitProvableBlock(r, emit, arr, t, sim, digitFold);
+  }
+  main += `  return x0;\n}\n`;
+  return { src: sprinkleComment(r, main), expect: sim.x0, elide: "all" };
+}
+
+/**
+ * The refusal program: one loop that looks like the proven shapes but must
+ * bounce — a push into another array under a condition-length read, a
+ * rebinding of the walked array mid-body, or a skipped step under a
+ * condition length — optionally preceded by a provable loop over the same
+ * array (`elide: "some"`). The bounds pass must keep EVERY check in the
+ * refused loop while the program still runs and computes the mirror's value.
+ * The rebind variant never takes the provable prefix: the mid-body rebind
+ * puts a second write on the walked local, which would refuse the EARLIER
+ * loop's trace too (write counts are function-wide), and the verdict would
+ * quietly stop being "some".
+ */
+function genBoundsRefusalProgram(r) {
+  let main = `fn main() -> i32 {\n  let mut x0 = 0;\n`;
+  const sim = { x0: 0 };
+  const emit = (line) => { main += `  ${line}\n`; };
+  const variant = r.int(0, 2); // 0 push, 1 rebind, 2 step-skip
+  const mixed = variant !== 1 && r.chance(0.45);
+  const arr = boundsArrayBuild(r, emit, "a0", { n: r.int(1, 6) });
+  if (mixed) emitProvableBlock(r, emit, arr, 0, sim, false);
+  // Distinct local names for the refusal loop (t=5): sequential `let`
+  // declarations of the same name would be a scope error, not a shape.
+  const k = "k5";
+  const s = "s5";
+
+  if (variant === 0) {
+    // A push into ANOTHER array mid-body: the call is not a safe read on a
+    // tracked receiver, so the whole loop is refused — and still terminates,
+    // because the length the condition re-reads belongs to `a`, not `b`.
+    const b = boundsArrayBuild(r, emit, "b5", { n: 0 });
+    const pushVal = r.chance(0.5) ? k : String(r.int(0, 9));
+    emit(`let mut ${s} = 0;`);
+    emit(`let mut ${k} = 0;`);
+    emit(`while ${k} < a0.len() {`);
+    emit(`  ${s} += a0[${k}];`);
+    emit(`  ${b.name}.push(${pushVal});`);
+    emit(`  ${k} += 1;`);
+    emit(`}`);
+    const c = r.int(1, 3);
+    emit(`x0 += ${s} + ${b.name}.len() * ${c};`);
+    let sum = 0;
+    for (const v of arr.elems) sum = w32(sum + v);
+    sim.x0 = w32(sim.x0 + w32(sum + Math.imul(arr.n, c)));
+  } else if (variant === 1) {
+    // Rebinding the walked array mid-body: the condition keeps re-reading
+    // the CURRENT binding's length, so the loop still terminates and every
+    // read stays in range — but the local the proof would track is written
+    // twice, which refuses the loop.
+    const a2 = boundsArrayBuild(r, emit, "c5", { n: r.int(1, 5) });
+    emit(`let mut ${s} = 0;`);
+    emit(`let mut ${k} = 0;`);
+    emit(`while ${k} < a0.len() {`);
+    emit(`  ${s} += a0[${k}];`);
+    emit(`  a0 = ${a2.name};`);
+    emit(`  ${k} += 1;`);
+    emit(`}`);
+    emit(`x0 += ${s};`);
+    // Mirror: exactly the emitted semantics — read the current binding, then
+    // rebind, every iteration; the condition re-reads the current length.
+    let cur = arr.elems;
+    let sum = 0;
+    for (let i = 0; i < cur.length; i++) {
+      sum = w32(sum + cur[i]);
+      cur = a2.elems;
+    }
+    sim.x0 = w32(sim.x0 + sum);
+  } else {
+    // A step that skips: `k += 2` under a condition length. The bound is a
+    // length atom (symbolic), and a symbolic bound survives only a single
+    // ±1 step, so the loop keeps its checks even though every read is in
+    // range at runtime.
+    emit(`let mut ${s} = 0;`);
+    emit(`let mut ${k} = 0;`);
+    emit(`while ${k} < a0.len() {`);
+    emit(`  ${s} += a0[${k}];`);
+    emit(`  ${k} += 2;`);
+    emit(`}`);
+    emit(`x0 += ${s};`);
+    let sum = 0;
+    for (let i = 0; i < arr.elems.length; i += 2) sum = w32(sum + arr.elems[i]);
+    sim.x0 = w32(sim.x0 + sum);
+  }
+  main += `  return x0;\n}\n`;
+  return { src: sprinkleComment(r, main), expect: sim.x0, elide: mixed ? "some" : "none" };
+}
+
 // Weighted dispatch: the classic soup plus one focused shape per new
-// surface. Weights are of the gen-mode slice only.
+// surface. Weights are of the gen-mode slice only. The classic soup cedes
+// 5 points to the bounds shapes instead of growing the count, keeping the
+// default run's wall time flat.
 function genProgram(r) {
   const roll = r.f();
-  if (roll < 0.25) return genClassicProgram(r);
-  if (roll < 0.33) return genMatchProgram(r);
-  if (roll < 0.41) return genGenericProgram(r);
-  if (roll < 0.49) return genWeakProgram(r);
-  if (roll < 0.57) return genBytesProgram(r);
-  if (roll < 0.65) return genCaptureProgram(r);
-  if (roll < 0.73) return genStringProgram(r);
-  if (roll < 0.79) return genCastProgram(r);
-  if (roll < 0.85) return genQuestionProgram(r);
-  if (roll < 0.90) return genCharProgram(r);
-  if (roll < 0.95) return genPubExportProgram(r);
-  return genTupleProgram(r);
+  if (roll < 0.20) return { src: genClassicProgram(r) };
+  if (roll < 0.26) return genBoundsProgram(r);
+  if (roll < 0.30) return genBoundsRefusalProgram(r);
+  if (roll < 0.37) return { src: genMatchProgram(r) };
+  if (roll < 0.44) return { src: genGenericProgram(r) };
+  if (roll < 0.51) return { src: genWeakProgram(r) };
+  if (roll < 0.58) return { src: genBytesProgram(r) };
+  if (roll < 0.65) return { src: genCaptureProgram(r) };
+  if (roll < 0.72) return { src: genStringProgram(r) };
+  if (roll < 0.78) return { src: genCastProgram(r) };
+  if (roll < 0.84) return { src: genQuestionProgram(r) };
+  if (roll < 0.89) return { src: genCharProgram(r) };
+  if (roll < 0.94) return { src: genPubExportProgram(r) };
+  return { src: genTupleProgram(r) };
 }
 
 // ---------- extern mode ----------
@@ -1039,6 +1389,53 @@ async function runCompiled(wasm, label, seed, mode, src, hostImports) {
   return runs[0];
 }
 
+// ---------- bounds-elision oracle ----------
+/**
+ * Element-access call names (checked or *_unchecked) across the whole
+ * module — the same walk the bounds tests use to pin the pass's verdicts.
+ */
+function accessCallNames(ir) {
+  const out = [];
+  const walk = (instrs) => {
+    for (const instr of instrs) {
+      if (instr.k === "call") out.push(instr.func);
+      else if (instr.k === "if") {
+        walk(instr.then);
+        walk(instr.else);
+      } else if (instr.k === "while") {
+        walk(instr.condInstrs);
+        walk(instr.body);
+      } else if (instr.k === "blockScope") {
+        walk(instr.body);
+      }
+    }
+  };
+  for (const fn of ir.funcs) walk(fn.body);
+  return out.filter((n) => /rho_(array|bytes)_(get|set)/.test(n));
+}
+
+/**
+ * The elision differential for the bounds-shape gen programs: "all" pins
+ * every element access renamed to *_unchecked, "none" pins every access
+ * keeping its check, "some" pins both sides present in one program. The
+ * values can still agree when a proof breaks or a refusal leaks — this is
+ * what catches the silent side.
+ */
+function checkElision(ir, want, label, seed, mode, src) {
+  const names = accessCallNames(ir);
+  const renamed = names.filter((n) => n.includes("_unchecked")).length;
+  const checked = names.length - renamed;
+  if (names.length === 0) {
+    fail(label, seed, mode, src, "bounds-shape program has no element accesses (generator bug)");
+  } else if (want === "all" && renamed !== names.length) {
+    fail(label, seed, mode, src, `elision law broken: ${checked}/${names.length} access(es) kept their checks in an all-provable program`);
+  } else if (want === "none" && renamed !== 0) {
+    fail(label, seed, mode, src, `refusal law broken: ${renamed}/${names.length} access(es) elided in a refused loop`);
+  } else if (want === "some" && !(renamed > 0 && checked > 0)) {
+    fail(label, seed, mode, src, `mixed program lost one side of the differential: renamed=${renamed} checked=${checked}`);
+  }
+}
+
 // ---------- formatter oracle ----------
 let fmtChecked = 0;
 let fmtSemCompared = 0;
@@ -1149,7 +1546,7 @@ async function checkFormatterSemantics(res, src, label, seed, mode, origRun, hos
   fmtSemCompared++;
 }
 
-async function fuzzOne(r, seed, mode, src, label, hostImports) {
+async function fuzzOne(r, seed, mode, src, label, hostImports, meta) {
   let c;
   try {
     c = compile(src);
@@ -1163,6 +1560,11 @@ async function fuzzOne(r, seed, mode, src, label, hostImports) {
     return runCompiled(c.wasm, label, seed, mode, src);
   }
   if (c.ok) {
+    if (meta?.elide !== undefined) {
+      // The bounds-shape programs carry the verdict the bounds pass must
+      // produce; this runs before anything can observe only the values.
+      checkElision(c.ir, meta.elide, label, seed, mode, src);
+    }
     if (!/"fn main"|fn main/.test(src)) {
       // Nothing to run; the formatter contract still covers anything parseable.
       try {
@@ -1179,6 +1581,18 @@ async function fuzzOne(r, seed, mode, src, label, hostImports) {
       fail(label, seed, mode, src, `formatter threw: ${e.stack || e}`);
     }
     const orig = await runCompiled(c.wasm, label, seed, mode, src, hostImports);
+    if (meta?.expect !== undefined) {
+      // The generator's JS mirror of the loop semantics: main() must equal
+      // it exactly (i32 wrap included), elided accesses included.
+      if (orig === null) {
+        fail(label, seed, mode, src, "bounds-shape program produced no run to mirror-check");
+      } else {
+        mirrorChecked++;
+        if (BigInt(orig.ret) !== BigInt(meta.expect)) {
+          fail(label, seed, mode, src, `miscompile: main()=${orig.ret}, mirror=${meta.expect}`);
+        }
+      }
+    }
     if (mode === "mut") {
       // mut runs are worker-isolated (the timeout harness owns the call);
       // the formatted rerun does not happen there.
@@ -1206,6 +1620,7 @@ let failures = 0;
 let ranOk = 0;
 let rejected = 0;
 let processed = 0;
+let mirrorChecked = 0;
 function fail(label, seed, mode, src, why) {
   failures++;
   mkdirSync(failDir, { recursive: true });
@@ -1290,7 +1705,8 @@ async function fuzzSeed(r, seed, mode, label) {
     const res = checkFormatter(src, `expr@${seed}`, seed, "expr");
     await checkFormatterSemantics(res, src, `expr@${seed}`, seed, "expr", { out, ret }, undefined);
   } else if (mode === "gen") {
-    await fuzzOne(r, seed, "gen", genProgram(r), label);
+    const g = genProgram(r);
+    await fuzzOne(r, seed, "gen", g.src, label, undefined, g);
   } else if (mode === "mut") {
     const base = r.pick(sources);
     let src = base;
@@ -1333,6 +1749,6 @@ const trapSummary = trappedTotal === 0
   ? ""
   : `, ${trappedTotal} trapped runs abandoned (${Object.entries(runTrapped).map(([k, v]) => `${trapNames[k] ?? "?"}=${v}`).join(" ")})`;
 console.log(failures === 0
-  ? `FUZZ OK — ${processed} seeds, ${ranOk} programs executed, ${rejected} cleanly rejected, ${runExceeded} non-terminating runs abandoned${trapSummary}, ${fmtSummary}, ${((Date.now() - t0) / 1000) | 0}s`
+  ? `FUZZ OK — ${processed} seeds, ${ranOk} programs executed, ${rejected} cleanly rejected, ${mirrorChecked} mirror-checked, ${runExceeded} non-terminating runs abandoned${trapSummary}, ${fmtSummary}, ${((Date.now() - t0) / 1000) | 0}s`
   : `FUZZ FAILED — ${failures} failure(s); see ${failDir}`);
 process.exit(failures === 0 ? 0 : 1);

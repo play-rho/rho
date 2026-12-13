@@ -1,5 +1,5 @@
 // title: Bounds checks and the unchecked hatch
-// expect: 84
+// expect: 140
 
 // Every a[i] read and a[i] = v write is bounds-checked — the exact check
 // the .get(i) / .set(i, v) spellings carry too: an index past
@@ -58,6 +58,14 @@ fn main() -> i32 {
   while k2 < a.len() {
     s += a.get(k2) + b.getUnchecked(k2);
     k2 += 1;
+  }
+  // The mirrored walk proves the same fact downwards: the counter starts
+  // at len - 1 and steps by -1, so every body point observes an index in
+  // range, and the checks go here too.
+  let mut d = a.len() - 1;
+  while d >= 0 {
+    s += a[d];
+    d -= 1;
   }
   s
 }
