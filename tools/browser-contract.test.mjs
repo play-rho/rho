@@ -34,17 +34,30 @@
  * decimal strings, so NaN, -0.0 and the subnormals survive the bridge
  * bit-exactly. The page carries no dependencies: this tests the ENGINE
  * contract, not the site bundle (the site's own budget and page tests
- * live in packages/site/test).
+ * live in packages/site/test). The Safari leg runs the same op plans
+ * through a synchronous twin of that runner, registered as
+ * window.runContract on a page carried by a data: URL (with a loopback
+ * HTTP server as the fallback) and reached over WebDriver through
+ * tools/safari-driver.mjs.
  *
- * Scope note, honestly: todo.md names Chrome, Firefox and Safari. This
- * harness drives Chrome or Chromium only, through the same DevTools
- * driver the site tests use; the Firefox and Safari legs are out of scope
- * here and pinned by nothing in this file. Everything skips cleanly, with
- * a clear message, when the machine has no Chrome or Chromium.
+ * Scope note, honestly: todo.md names Chrome, Firefox and Safari. Chrome
+ * (or Chromium) is driven by the first suite below, through the same
+ * DevTools driver the site tests use. Safari is pinned by the opt-in
+ * Safari suite at the bottom: set RHO_SAFARI=1 (and optionally
+ * RHO_SAFARI_PORT) to drive the system Safari through safaridriver —
+ * Safari has no headless mode, so that suite is skipped by default
+ * because running it opens real Safari windows, and it also needs the
+ * machine's one-time "Allow remote automation" permission
+ * (`safaridriver --enable`). Firefox remains unpinned, and this file does
+ * not pretend otherwise: it is not installed on the development machines,
+ * and the harness's driver structure accepts another driver for it when
+ * one is available. Every suite skips cleanly, with a clear message, when
+ * its engine is not available.
  */
 
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
+import { createServer } from "node:http";
 import {
   compile,
   instantiateRho,
@@ -52,6 +65,7 @@ import {
   TRAP_RECORD_ADDR,
 } from "../packages/compiler/dist/src/index.js";
 import { findBrowser, launchBrowser } from "../packages/site/test/browser.mjs";
+import { launchSafari } from "./safari-driver.mjs";
 
 /** Compile through the real pipeline and hand back the exact wasm bytes. */
 function compileOk(source) {
@@ -536,6 +550,57 @@ const STATUS_OPS = [
   { op: "call", inst: 0, fn: "main", args: [], res: "i32", key: "shimMain" },
 ];
 
+// --- The compiled modules and the shared assertion helpers ------------------
+//
+// Compiled once, in Node, through the real pipeline; the same bytes go to
+// Chrome and Safari below (and, for the trap-record comparison, to a Node
+// instance). callPlan and assertCallRows are engine-independent: both legs
+// must assert exactly the same things about exactly the same reports.
+
+const intsWasm = compileOk(INTS_SOURCE);
+const floatsWasm = compileOk(FLOATS_SOURCE);
+const smallWasm = compileOk(SMALL_SOURCE);
+const trapWasm = compileOk(TRAP_SOURCE);
+const instancesWasm = compileOk(INSTANCES_SOURCE);
+const quietWasm = compileOk(QUIET_SOURCE);
+const allocWasm = compileOk(ALLOC_SOURCE);
+const libWasm = compileOk(LIB_SOURCE);
+const statusWasm = compileOk(STATUS_SOURCE);
+
+const callPlan = (rows) => [
+  { op: "inst", mod: 0, imports: {} },
+  ...rows.map((row) => ({ op: "call", inst: 0, fn: row.fn, args: row.args, res: row.res })),
+];
+
+/** Every planned clean call: exact mirror value, zero live objects. */
+function assertCallRows(rows, report, label) {
+  const inst = report[0];
+  assert.equal(inst.op, "inst", `${label}: instantiation must come first`);
+  assert.deepEqual(inst.imports, [], `${label}: the library build declares no imports`);
+  for (const row of rows) {
+    assert.ok(
+      inst.exports.includes(`function:${row.fn}`),
+      `${label}: ${row.fn} must be exported (got ${inst.exports.join(", ")})`,
+    );
+  }
+  const calls = report.filter((e) => e.op === "call");
+  assert.equal(calls.length, rows.length, `${label}: every planned call ran`);
+  rows.forEach((row, k) => {
+    const entry = calls[k];
+    const args = row.args.map(([, v]) => String(v)).join(", ");
+    const at = `${label}: ${row.fn}(${args})`;
+    assert.equal(entry.fn, row.fn, `call order must follow the plan (entry ${k})`);
+    assert.equal(entry.trap, false, `${at} must not trap: ${entry.message ?? ""}`);
+    const got = decodeResult(entry.result);
+    if (row.float) {
+      assert.ok(numEq(got, row.expect), `${at} = ${got}, want ${row.expect}`);
+    } else {
+      assert.strictEqual(got, row.expect, at);
+    }
+    assert.equal(entry.live, 0, `${at} must balance to zero live objects`);
+  });
+}
+
 // ===========================================================================
 // The tests
 // ===========================================================================
@@ -558,18 +623,6 @@ describe("browser contract: module surface in Chrome", () => {
     await browser?.close();
   });
 
-  // Compiled once, in Node, through the real pipeline; the same bytes go
-  // to Chrome and (for the trap-record comparison) to a Node instance.
-  const intsWasm = compileOk(INTS_SOURCE);
-  const floatsWasm = compileOk(FLOATS_SOURCE);
-  const smallWasm = compileOk(SMALL_SOURCE);
-  const trapWasm = compileOk(TRAP_SOURCE);
-  const instancesWasm = compileOk(INSTANCES_SOURCE);
-  const quietWasm = compileOk(QUIET_SOURCE);
-  const allocWasm = compileOk(ALLOC_SOURCE);
-  const libWasm = compileOk(LIB_SOURCE);
-  const statusWasm = compileOk(STATUS_SOURCE);
-
   /** Open a fresh about:blank page and run one op plan inside it. */
   async function runOps(wasms, ops) {
     const page = await browser.open({ url: "about:blank" });
@@ -582,40 +635,6 @@ describe("browser contract: module surface in Chrome", () => {
       await page.close();
       throw e;
     }
-  }
-
-  const callPlan = (rows) => [
-    { op: "inst", mod: 0, imports: {} },
-    ...rows.map((row) => ({ op: "call", inst: 0, fn: row.fn, args: row.args, res: row.res })),
-  ];
-
-  /** Every planned clean call: exact mirror value, zero live objects. */
-  function assertCallRows(rows, report, label) {
-    const inst = report[0];
-    assert.equal(inst.op, "inst", `${label}: instantiation must come first`);
-    assert.deepEqual(inst.imports, [], `${label}: the library build declares no imports`);
-    for (const row of rows) {
-      assert.ok(
-        inst.exports.includes(`function:${row.fn}`),
-        `${label}: ${row.fn} must be exported (got ${inst.exports.join(", ")})`,
-      );
-    }
-    const calls = report.filter((e) => e.op === "call");
-    assert.equal(calls.length, rows.length, `${label}: every planned call ran`);
-    rows.forEach((row, k) => {
-      const entry = calls[k];
-      const args = row.args.map(([, v]) => String(v)).join(", ");
-      const at = `${label}: ${row.fn}(${args})`;
-      assert.equal(entry.fn, row.fn, `call order must follow the plan (entry ${k})`);
-      assert.equal(entry.trap, false, `${at} must not trap: ${entry.message ?? ""}`);
-      const got = decodeResult(entry.result);
-      if (row.float) {
-        assert.ok(numEq(got, row.expect), `${at} = ${got}, want ${row.expect}`);
-      } else {
-        assert.strictEqual(got, row.expect, at);
-      }
-      assert.equal(entry.live, 0, `${at} must balance to zero live objects`);
-    });
   }
 
   it("every boundary i32/i64 export call returns the exact JS-mirror value", { skip }, async () => {
@@ -867,3 +886,449 @@ describe("browser contract: module surface in Chrome", () => {
     }
   });
 });
+
+// ===========================================================================
+// The Safari leg (opt-in)
+// ===========================================================================
+//
+// The same four contracts, the same op plans and the same assertions, run
+// in the system Safari's engine through safaridriver (tools/safari-driver.mjs
+// speaks the plain-HTTP WebDriver protocol). The page mechanics differ from
+// the Chrome leg, which can DevTools-evaluate into about:blank: here the
+// runner travels into the page itself — a data: URL first, with a loopback
+// HTTP server as the fallback if Safari refuses the top-level data:
+// navigation — registered as window.runContract, and each contract is one
+// execute/sync call. Safari has no headless mode, so driving this leg
+// opens real Safari windows: it is skipped unless RHO_SAFARI=1.
+
+/**
+ * A synchronous twin of the Chrome leg's RUNNER above: identical op
+ * semantics and identical tagged-value transport (i64 as decimal strings,
+ * floats as IEEE-754 bit-pattern decimal strings, unit as ["unit", null]),
+ * but `new WebAssembly.Module` + `new WebAssembly.Instance` instead of the
+ * promise-returning `WebAssembly.instantiate`. The same engine steps —
+ * sync construction is the composition the async API wraps — with no
+ * promise, so the WebDriver execute/sync bridge never depends on how
+ * safaridriver settles promises.
+ */
+const SAFARI_RUNNER = `(function runContract(modulesB64, ops) {
+  const bytesList = modulesB64.map((b64) => {
+    const bin = atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return bytes;
+  });
+
+  const instances = [];
+  const report = [];
+  const dv64 = new DataView(new ArrayBuffer(8));
+  const dv32 = new DataView(new ArrayBuffer(4));
+
+  const argValue = ([t, v]) => {
+    if (t === "i32" || t === "byte" || t === "bool") return v;
+    if (t === "i64") return BigInt(v);
+    if (t === "f64") { dv64.setBigUint64(0, BigInt(v)); return dv64.getFloat64(0); }
+    if (t === "f32") { dv32.setUint32(0, Number(BigInt(v))); return dv32.getFloat32(0); }
+    throw new Error("unknown arg tag " + t);
+  };
+
+  const resultValue = (v, t) => {
+    if (t === "unit") return ["unit", v === undefined ? null : String(v)];
+    if (t === "i64") return ["i64", v.toString()];
+    if (t === "f64") { dv64.setFloat64(0, v); return ["f64", dv64.getBigUint64(0).toString()]; }
+    if (t === "f32") { dv32.setFloat32(0, v); return ["f32", dv32.getUint32(0).toString()]; }
+    return [t, v];
+  };
+
+  // The trap record layout at TRAP_RECORD_ADDR: little-endian words kind,
+  // index, length, offset (see the compiler's ir.ts).
+  const trapRecord = (instance) => {
+    const view = new DataView(instance.exports.memory.buffer);
+    return {
+      kind: view.getUint32(${TRAP_RECORD_ADDR}, true),
+      index: view.getInt32(${TRAP_RECORD_ADDR + 4}, true),
+      length: view.getInt32(${TRAP_RECORD_ADDR + 8}, true),
+      offset: view.getInt32(${TRAP_RECORD_ADDR + 12}, true),
+    };
+  };
+
+  const importsFor = (op) =>
+    op.imports === "procExitShim"
+      ? {
+          wasi_snapshot_preview1: {
+            proc_exit: () => {
+              throw new Error("proc_exit should not run for a plain main() call");
+            },
+          },
+        }
+      : op.imports ?? {};
+
+  for (const op of ops) {
+    const key = op.key;
+    if (op.op === "inst") {
+      const module = new WebAssembly.Module(bytesList[op.mod ?? 0]);
+      const instance = new WebAssembly.Instance(module, importsFor(op));
+      instances.push(instance);
+      report.push({
+        op: "inst",
+        key,
+        imports: WebAssembly.Module.imports(module),
+        exports: WebAssembly.Module.exports(module).map((e) => e.kind + ":" + e.name),
+      });
+    } else if (op.op === "instExpectFail") {
+      try {
+        const module = new WebAssembly.Module(bytesList[op.mod ?? 0]);
+        new WebAssembly.Instance(module, importsFor(op));
+        report.push({ op: "instExpectFail", key, failed: false });
+      } catch (e) {
+        report.push({
+          op: "instExpectFail",
+          key,
+          failed: true,
+          isTypeError: e instanceof TypeError,
+          isWasmLinkError: e instanceof WebAssembly.LinkError,
+          name: e.constructor.name,
+          message: String(e.message),
+        });
+      }
+    } else if (op.op === "call") {
+      const instance = instances[op.inst];
+      const f = instance.exports[op.fn];
+      if (typeof f !== "function") throw new Error(op.fn + " is not a function export");
+      const entry = { op: "call", key, fn: op.fn };
+      try {
+        entry.result = resultValue(f(...(op.args ?? []).map(argValue)), op.res);
+        entry.trap = false;
+      } catch (e) {
+        entry.trap = true;
+        entry.isWasmRuntimeError = e instanceof WebAssembly.RuntimeError;
+        entry.name = e.constructor.name;
+        entry.message = String(e.message);
+      }
+      entry.live = instance.exports.__rho_live_objects();
+      report.push(entry);
+    } else if (op.op === "record") {
+      report.push({ op: "record", key, record: trapRecord(instances[op.inst]) });
+    } else if (op.op === "live") {
+      report.push({ op: "live", key, live: instances[op.inst].exports.__rho_live_objects() });
+    } else if (op.op === "bytes") {
+      report.push({ op: "bytes", key, bytes: instances[op.inst].exports.memory.buffer.byteLength });
+    } else if (op.op === "grow") {
+      report.push({ op: "grow", key, grown: instances[op.inst].exports.memory.grow(op.pages) });
+    } else {
+      throw new Error("unknown op " + op.op);
+    }
+  }
+  return report;
+})`;
+
+// The runner page. window.__rhoProblems stands in for the DevTools problem
+// feed the Chrome leg reads: console output has no WebDriver equivalent,
+// but uncaught page errors still land here.
+const SAFARI_PAGE_HTML = `<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>rho module-surface contract runner</title></head>
+<body>
+<script>
+"use strict";
+window.__rhoProblems = [];
+window.addEventListener("error", function (e) {
+  window.__rhoProblems.push(String(e.message));
+});
+window.runContract = ${SAFARI_RUNNER};
+</script>
+</body>
+</html>`;
+
+const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const messageOf = (e) => (e instanceof Error ? e.message : String(e));
+
+describe("browser contract: module surface in Safari (opt-in)", () => {
+  const enabled = process.env.RHO_SAFARI === "1";
+  const portEnv = process.env.RHO_SAFARI_PORT;
+  const port = portEnv === undefined ? 4445 : Number(portEnv);
+  const skip = enabled
+    ? false
+    : "opt-in because Safari has no headless mode and this opens real Safari windows: set RHO_SAFARI=1 to run it (RHO_SAFARI_PORT picks the safaridriver port, default 4445; the machine needs `safaridriver --enable` once)";
+  if (enabled && !Number.isInteger(port)) {
+    throw new Error(`RHO_SAFARI_PORT must be an integer, got ${JSON.stringify(portEnv)}`);
+  }
+
+  let safari;
+  let server;
+  let transport;
+
+  /** Navigate to a runner page and wait (bounded) for window.runContract. */
+  async function loadRunnerPage(url) {
+    await safari.navigate(url);
+    // WebDriver navigation reports once the load settles; the short poll
+    // only covers an engine that reports completion early.
+    const deadline = Date.now() + 5000;
+    for (;;) {
+      const ready = await safari.executeScript(
+        "return document.readyState === 'complete' && typeof window.runContract === 'function'",
+      );
+      if (ready === true) return;
+      if (Date.now() >= deadline) {
+        throw new Error(`the runner page at ${url} never exposed window.runContract`);
+      }
+      await delay(100);
+    }
+  }
+
+  before(async () => {
+    if (!enabled) return;
+    safari = await launchSafari({ port });
+    // data: first — no server machinery; fall back to a loopback HTTP
+    // server (ephemeral port) if Safari refuses the top-level data:
+    // navigation. Whichever transport actually loaded the runner is what
+    // the passing run pins here.
+    try {
+      await loadRunnerPage(
+        `data:text/html;base64,${Buffer.from(SAFARI_PAGE_HTML).toString("base64")}`,
+      );
+      transport = "data:";
+    } catch (dataError) {
+      server = createServer((_request, response) => {
+        response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+        response.end(SAFARI_PAGE_HTML);
+      });
+      await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+      const httpUrl = `http://127.0.0.1:${server.address().port}/`;
+      try {
+        await loadRunnerPage(httpUrl);
+        transport = "http";
+      } catch (httpError) {
+        throw new Error(
+          `the runner page loaded under neither transport — data: (${messageOf(dataError)}), http (${messageOf(httpError)})`,
+        );
+      }
+    }
+  });
+
+  after(async () => {
+    await safari?.close();
+    if (server !== undefined) await new Promise((resolve) => server.close(resolve));
+  });
+
+  /** One execute/sync call: run one op plan in Safari's engine. */
+  async function runContractOps(wasms, ops) {
+    return safari.executeScript("return window.runContract(arguments[0], arguments[1])", [
+      wasms.map((w) => b64(w)),
+      ops,
+    ]);
+  }
+
+  /** The page's uncaught-error collector (the stand-in for page.problems). */
+  const safariProblems = () => safari.executeScript("return window.__rhoProblems");
+
+  it("every boundary i32/i64 export call returns the exact JS-mirror value", { skip }, async (t) => {
+    // Record which transport pinned the contract (data: or the HTTP
+    // fallback): it is decided once, in before(), for the whole suite.
+    t.diagnostic(`runner page transport: ${transport}`);
+    const report = await runContractOps([intsWasm], callPlan(INT_ROWS));
+    assertCallRows(INT_ROWS, report, "ints");
+    assert.deepEqual(await safariProblems(), []);
+  });
+
+  it(
+    "every boundary f32/f64 export call returns the value-exact result (NaN, signed zero, subnormals, f32 max)",
+    { skip },
+    async () => {
+      const report = await runContractOps([floatsWasm], callPlan(FLOAT_ROWS));
+      assertCallRows(FLOAT_ROWS, report, "floats");
+      assert.deepEqual(await safariProblems(), []);
+    },
+  );
+
+  it("every boundary byte/bool export call and the unit result mirror the JS ABI", { skip }, async () => {
+    const report = await runContractOps([smallWasm], callPlan(SMALL_ROWS));
+    assertCallRows(SMALL_ROWS, report, "byte/bool/unit");
+    assert.deepEqual(await safariProblems(), []);
+  });
+
+  it(
+    "an out-of-bounds export call throws exactly a WebAssembly.RuntimeError and leaves the same kind-1 record Node reads",
+    { skip },
+    async () => {
+      // The Node leg first, for the SAME bytes and the SAME calls: the
+      // engine V8 in Node, with the compiler's own host glue. Identical to
+      // the Chrome leg's test; only the transport below differs.
+      const nodeInstance = await instantiateRho(trapWasm.slice());
+      const nodeRows = TRAP_ARGS.map((arg) => {
+        let trapped = false;
+        try {
+          nodeInstance.exports.raw(arg);
+        } catch (e) {
+          trapped = e instanceof WebAssembly.RuntimeError;
+        }
+        return {
+          trapped,
+          record: nodeTrapRecord(nodeInstance),
+          live: nodeInstance.exports.__rho_live_objects(),
+        };
+      });
+
+      // Call + record read interleaved, then one clean call after the traps.
+      const ops = [{ op: "inst", mod: 0 }];
+      for (const arg of TRAP_ARGS) {
+        ops.push({ op: "call", inst: 0, fn: "raw", args: [i32(arg)], res: "i32" });
+        ops.push({ op: "record", inst: 0 });
+      }
+      ops.push({ op: "call", inst: 0, fn: "elem", args: [i32(7)], res: "i32" });
+
+      const report = await runContractOps([trapWasm], ops);
+      assert.deepEqual(report[0].imports, [], "the trap module declares no imports");
+      const calls = report.filter((e) => e.op === "call");
+      const records = report.filter((e) => e.op === "record");
+      assert.equal(records.length, TRAP_ARGS.length, "one record read per trap");
+      TRAP_ARGS.forEach((arg, k) => {
+        const call = calls[k];
+        assert.equal(call.fn, "raw", "call order must follow the plan");
+        assert.equal(call.trap, true, `raw(${arg}) must trap in Safari`);
+        assert.equal(
+          call.isWasmRuntimeError,
+          true,
+          `raw(${arg}) must be exactly a WebAssembly.RuntimeError, got ${call.name}`,
+        );
+        assert.equal(call.name, "RuntimeError", `raw(${arg}) error constructor name`);
+        const record = records[k].record;
+        const node = nodeRows[k];
+        assert.ok(node.trapped, `the Node leg must trap for raw(${arg}) too`);
+        assert.equal(record.kind, TRAP_KIND_INDEX_OOB, `kind after raw(${arg})`);
+        assert.equal(record.index, arg | 0, `index after raw(${arg})`);
+        assert.equal(record.length, 2, `length after raw(${arg})`);
+        assert.ok(record.offset > 0, "the record carries the access's source offset");
+        assert.deepEqual(
+          record,
+          node.record,
+          `the Safari record must equal the Node record for raw(${arg})`,
+        );
+        assert.equal(
+          call.live,
+          node.live,
+          `the Safari leak count must equal Node's after raw(${arg})`,
+        );
+      });
+      assert.equal(calls[0].live, 1, "live after the first trap");
+      assert.equal(calls[1].live, 2, "live after the second trap");
+      const clean = calls[TRAP_ARGS.length];
+      assert.equal(clean.trap, false, "elem(7) must not trap after the traps");
+      assert.equal(decodeResult(clean.result), 40, "elem(7) after traps");
+      assert.equal(
+        clean.live,
+        nodeRows[TRAP_ARGS.length - 1].live,
+        "a clean call after traps does not move the live count",
+      );
+      assert.deepEqual(await safariProblems(), []);
+    },
+  );
+
+  it("two instances of one module in one page keep independent heaps and leak counters", { skip }, async () => {
+    const report = await runContractOps([instancesWasm], TWO_INSTANCE_OPS);
+    const at = (key) => {
+      const entry = report.find((e) => e.key === key);
+      assert.ok(entry, `missing report entry ${key}`);
+      return entry;
+    };
+    assert.deepEqual(at("instA").imports, [], "the library build declares no imports");
+    assert.deepEqual(at("instB").imports, [], "so does the second instance");
+    assert.equal(at("bytesA0").bytes, PAGE_BYTES, "a starts at 1 page");
+    assert.equal(at("bytesB0").bytes, PAGE_BYTES, "b starts at 1 page");
+    assert.equal(decodeResult(at("incA0").result), 42, "a computes before any growth");
+    assert.equal(decodeResult(at("incB0").result), 42, "b computes before any growth");
+
+    assert.equal(decodeResult(at("sumToA").result), 20000100000n, "a's checksum of 1..200000");
+    assert.ok(at("bytesA1").bytes > PAGE_BYTES, "a's heap should have grown past one page");
+    assert.equal(at("bytesB1").bytes, PAGE_BYTES, "b's heap must not move while a grows");
+    assert.equal(decodeResult(at("sumToB").result), 6n, "b computes on its own heap");
+
+    for (const key of ["trapA1", "trapA2", "trapB1"]) {
+      const entry = at(key);
+      assert.equal(entry.trap, true, `${key} must trap`);
+      assert.equal(entry.isWasmRuntimeError, true, `${key} must be a WebAssembly.RuntimeError`);
+    }
+    assert.equal(at("trapA1").live, 1, "a's first stranded array");
+    assert.equal(at("trapA2").live, 2, "a's second stranded array");
+    assert.equal(at("trapB1").live, 1, "b's stranded array, separate counter");
+    assert.equal(at("recordA").record.kind, TRAP_KIND_INDEX_OOB, "a's record kind");
+    assert.equal(at("recordA").record.index, 9, "a's record index");
+    assert.equal(at("recordA").record.length, 2, "a's record length");
+    assert.equal(at("recordB").record.index, -1, "b's record is its own, not a's");
+
+    assert.equal(at("growB").grown, 1, "b grew from one page");
+    assert.equal(at("bytesB2").bytes, 2 * PAGE_BYTES, "b now owns two pages");
+    assert.equal(at("bytesA2").bytes, at("bytesA1").bytes, "a's heap is untouched by b's growth");
+    assert.equal(decodeResult(at("incA1").result), 42, "a still computes next to the grown b");
+    assert.equal(decodeResult(at("incB1").result), 42, "b still computes on its bigger heap");
+    assert.deepEqual(await safariProblems(), []);
+  });
+
+  it("a module without I/O loads with the empty import object", { skip }, async () => {
+    const report = await runContractOps([quietWasm, allocWasm, libWasm], EMPTY_IMPORT_OPS);
+    const at = (key) => {
+      const entry = report.find((e) => e.key === key);
+      assert.ok(entry, `missing report entry ${key}`);
+      return entry;
+    };
+    assert.deepEqual(at("quietInst").imports, [], "a quiet unit-main module declares no imports");
+    assert.deepEqual(
+      at("quietInst").exports,
+      ["memory:memory", "function:__rho_live_objects", "function:main", "function:_start"],
+      "the quiet program's export surface",
+    );
+    assert.equal(decodeResult(at("quietMain").result), undefined, "unit main");
+    assert.equal(at("quietMain").live, 0, "quiet main leaves nothing behind");
+    assert.deepEqual(
+      at("allocInst").imports,
+      [],
+      "an allocating-but-quiet module still imports nothing",
+    );
+    assert.equal(decodeResult(at("allocMain").result), undefined, "unit main, allocating shape");
+    assert.equal(at("allocMain").live, 0, "the arrays main built are dropped by the time it returns");
+    assert.deepEqual(at("libInst").imports, [], "the library build declares no imports");
+    assert.deepEqual(
+      at("libInst").exports,
+      ["memory:memory", "function:__rho_live_objects", "function:add"],
+      "the library's export surface",
+    );
+    assert.equal(decodeResult(at("libAdd").result), 5, "add(2, 3) in the page");
+    assert.equal(at("libAdd").live, 0, "the add call balances to zero live objects");
+    assert.deepEqual(await safariProblems(), []);
+  });
+
+  it("a status-returning main rejects the empty import object and runs under a one-function host", { skip }, async () => {
+    const report = await runContractOps([statusWasm], STATUS_OPS);
+    const at = (key) => {
+      const entry = report.find((e) => e.key === key);
+      assert.ok(entry, `missing report entry ${key}`);
+      return entry;
+    };
+    // `fn main() -> i32` carries a `_start` wrapper that needs proc_exit,
+    // so `{}` must be rejected with a TypeError, not a LinkError: the
+    // namespace object itself is missing (a TypeError per the JS API
+    // spec's Get step), while a present-but-mismatched import would be a
+    // LinkError. The Chrome leg additionally pins V8's exact message
+    // wording; the wording is engine-private, so this leg pins only the
+    // class and the fact that the failure names the missing namespace.
+    const rejected = at("rejectEmpty");
+    assert.equal(rejected.failed, true, "the empty import object must be rejected");
+    assert.equal(rejected.isTypeError, true, "a missing import is rejected with a TypeError");
+    assert.equal(rejected.isWasmLinkError, false, "not a LinkError: the import is missing, not mismatched");
+    assert.match(
+      rejected.message,
+      /wasi_snapshot_preview1/,
+      `the error must name the missing namespace: ${rejected.message}`,
+    );
+    // The minimal host — a proc_exit shim and nothing else — suffices.
+    assert.deepEqual(
+      at("shimInst").imports,
+      [{ module: "wasi_snapshot_preview1", name: "proc_exit", kind: "function" }],
+      "the module declares exactly that one import",
+    );
+    assert.equal(decodeResult(at("shimMain").result), 7, "main() computes under the minimal host");
+    assert.equal(at("shimMain").live, 0, "and balances to zero live objects");
+    assert.deepEqual(await safariProblems(), []);
+  });
+});
+
