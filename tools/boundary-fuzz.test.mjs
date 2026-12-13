@@ -303,6 +303,189 @@ try {
   rmSync(buildDir, { recursive: true, force: true });
 }
 
+// ---------------------------------------------------------------------------
+// The import side of the boundary (the extern wrappers): a rich parameter
+// arrives DECODED for the host, a rich result is allocated through the
+// module's own rho_abi_alloc by the wrapper, and a wrong-shaped host return
+// raises TypeError naming the import — never a module trap, and the module
+// stays clean. Null is deliberately absent from every garbage pool: null is
+// the boundary's ALLOCATION-FAILURE report (the call traps with the kind-6
+// record by law), so the fuzzer must never feed it — the null law is pinned
+// by a dedicated test in packages/cli/test/web.test.mjs.
+// ---------------------------------------------------------------------------
+
+const IMPORT_MODULE_SOURCE = [
+  'extern "env" fn shout(s: string) -> i32;',
+  'extern "env" fn fetch(b: Bytes) -> Bytes;',
+  'extern "env" fn rows() -> Array[byte];',
+  'extern "env" fn flip(t: bool) -> bool;',
+  'extern "env" fn note(n: i32);',
+  "pub fn drive(s: string, b: Bytes, t: bool, n: i32) -> i32 {",
+  "  let f = fetch(b);",
+  "  let mut total = shout(s) + f.len() + rows().len() + n + (if flip(t) { 1 } else { 0 });",
+  "  total",
+  "}",
+  "fn main() -> i32 { 0 }",
+  "",
+].join("\n");
+
+// The build for the import fuzz: same one-build-at-top-level shape as the
+// export fuzz above.
+// The per-call override the host fns answer with (null/undefined = honest).
+const importOverride = { fetch: null, rows: null, flip: undefined };
+let importGlue = null;
+let importBytes = null;
+
+const importDir = mkdtempSync(join(tmpdir(), "rho-import-fuzz-"));
+let im;
+try {
+  const rhoFile = join(importDir, "impmod.rho");
+  writeFileSync(rhoFile, IMPORT_MODULE_SOURCE);
+  const build = spawnSync(
+    process.execPath,
+    [CLI, "build", rhoFile, "-o", join(importDir, "impmod.wasm"), "--web"],
+    { encoding: "utf8" },
+  );
+  assert.equal(build.status, 0, `import fuzz build failed: ${build.stderr}`);
+  const glue = await import(pathToFileURL(join(importDir, "impmod.js")));
+  // The host functions mirror honest behavior (shout answers rho's s.len()
+  // — the UTF-8 byte length; flip mirrors its argument) unless the fuzz's
+  // per-call override says otherwise: a poisoned value for the result-law
+  // seeds, or a fixed result for the round-trip pins.
+  im = await glue.load(readFileSync(join(importDir, "impmod.wasm")), {
+    imports: {
+      env: {
+        shout: (s) => new TextEncoder().encode(s).length,
+        fetch: () => (importOverride.fetch !== null ? importOverride.fetch : new Uint8Array(0)),
+        rows: () => (importOverride.rows !== null ? importOverride.rows : new Uint8Array(0)),
+        flip: (t) => (importOverride.flip !== undefined ? importOverride.flip : t),
+        note: () => {},
+      },
+    },
+  });
+  // A poisoned host return raises TypeError OUT of the module's own call —
+  // the same unwind a trap takes — so the objects that call already
+  // allocated stay stranded on that instance forever. The poison law is
+  // therefore driven on FRESH instances (one per seed, discarded after),
+  // and this `im` stays pristine for the canonical and round-trip pins.
+  importGlue = glue;
+  const wasmBytes = readFileSync(join(importDir, "impmod.wasm"));
+  importBytes = () => wasmBytes;
+} finally {
+  rmSync(importDir, { recursive: true, force: true });
+}
+
+
+// Garbage for a rich result: never null/undefined (the failure law), never a
+// valid shape — every entry must raise the wrapper's TypeError.
+const RESULT_GARBAGE = [42, -0, NaN, Infinity, "str", {}, [], () => 1, Symbol("fuzz"), 7n, true, false,
+  new DataView(new ArrayBuffer(8)), new ArrayBuffer(8), new Int8Array(4), new BigUint64Array(2)];
+// null/undefined absent: the allocation-failure report, never garbage
+const BOOL_GARBAGE = [0, 1, -1, "true", NaN, {}, []];
+const VALID_RESULT_POOLS = {
+  string: ["", "rho", "héllo → 🎉"],
+  Uint8Array: [new Uint8Array(0), new Uint8Array([1, 2, 3]), new Uint8Array([255, 0, 128])],
+};
+
+/** A fresh instance over the same bytes, sharing the override host fns. */
+async function freshImport() {
+  return importGlue.load(importBytes(), {
+    imports: {
+      env: {
+        shout: (s) => new TextEncoder().encode(s).length,
+        fetch: () => (importOverride.fetch !== null ? importOverride.fetch : new Uint8Array(0)),
+        rows: () => (importOverride.rows !== null ? importOverride.rows : new Uint8Array(0)),
+        flip: (t) => (importOverride.flip !== undefined ? importOverride.flip : t),
+        note: () => {},
+      },
+    },
+  });
+}
+
+describe("boundary fuzz: the extern wrappers' host-return validation under seeded garbage", () => {
+  /** The canonical result, re-pinned before and after the fuzz. */
+  function assertImportCanonical(where) {
+    importOverride.fetch = null;
+    importOverride.rows = null;
+    importOverride.flip = undefined;
+    // shout("ab")=2 + fetch.len()=0 + rows.len()=0 + n=0 + flip(true) 1 = 3.
+    assert.equal(im.drive("ab", new Uint8Array([9]), true, 0), 3, `${where}: drive`);
+    assert.equal(im.liveObjects(), 0, `${where}: canonical import calls leave nothing live`);
+  }
+
+  it(`seeds 1..200: a wrong-shaped host return raises TypeError naming the import`, async () => {
+    assertImportCanonical("before");
+    let calls = 0;
+    const t0 = Date.now();
+    for (let seed = 1; seed <= 200; seed++) {
+      const r = new R(seed);
+      // (1) One poisoned result position per seed, on a FRESH instance: the
+      // raising call strands what it allocated (the trap unwind law), so
+      // the instance is discarded after the law is pinned.
+      const poisoned = r.int(0, 2);
+      if (poisoned === 0) {
+        importOverride.fetch = r.pick(RESULT_GARBAGE);
+      } else if (poisoned === 1) {
+        importOverride.rows = r.pick(RESULT_GARBAGE);
+      } else {
+        importOverride.flip = r.pick(BOOL_GARBAGE);
+      }
+      calls++;
+      const fresh = await freshImport();
+      let threw = false;
+      let outcome;
+      try {
+        fresh.drive("s", new Uint8Array([1]), true, r.int(-1000, 1000));
+      } catch (e) {
+        threw = true;
+        outcome = e;
+      }
+      const name = poisoned === 0 ? "env.fetch" : poisoned === 1 ? "env.rows" : "env.flip";
+      assert.ok(threw, `seed ${seed}: a poisoned ${name} must raise`);
+      assert.ok(outcome instanceof TypeError, `seed ${seed}: expected TypeError, got ${outcome?.constructor?.name}: ${outcome?.message}`);
+      assert.ok(!(outcome instanceof WebAssembly.RuntimeError), `seed ${seed}: a wasm trap escaped the wrapper`);
+      assert.ok(outcome.message.startsWith(`${name}: the result must be`), `seed ${seed}: message names the import: ${outcome.message}`);
+      importOverride.fetch = null;
+      importOverride.rows = null;
+      importOverride.flip = undefined;
+      // (2) The wrapper decoded the string parameter before the host ran:
+      // the recovery call (on the pristine instance) reads the exact text.
+      calls++;
+      const decodeProbe = "héllo";
+      const n = r.int(0, 9);
+      assert.equal(im.drive(decodeProbe, new Uint8Array(0), true, n), 6 + 0 + 0 + n + 1, `seed ${seed}: recovery call`);
+      assert.equal(im.liveObjects(), 0, `seed ${seed}: recovery leaves nothing live`);
+      if ((seed & 0x3f) === 0 && Date.now() - t0 > BUDGET_MS) break;
+    }
+    assertImportCanonical("after");
+    const seconds = ((Date.now() - t0) / 1000).toFixed(1);
+    console.log(`IMPORT FUZZ OK — 200 seeds, ${calls} extern-wrapper calls, ${seconds}s`);
+  });
+
+  it("valid rich results of every shape round-trip through the wrapper", () => {
+    assertImportCanonical("valid before");
+    for (const fetch of VALID_RESULT_POOLS.Uint8Array) {
+      for (const rows of VALID_RESULT_POOLS.Uint8Array) {
+        importOverride.fetch = fetch;
+        importOverride.rows = rows;
+        importOverride.flip = undefined; // flip mirrors its argument
+        const want =
+          new TextEncoder().encode("ab").length + fetch.length + rows.length + 3 + 1;
+        assert.equal(im.drive("ab", new Uint8Array(0), true, 3), want, `fetch=${fetch.length} rows=${rows.length}`);
+        assert.equal(im.liveObjects(), 0);
+      }
+    }
+    // flip mirroring: a false argument adds 0, and the module still reads
+    // the fetched bytes the wrapper allocated.
+    importOverride.fetch = new Uint8Array([1, 2]);
+    importOverride.rows = new Uint8Array([7]);
+    assert.equal(im.drive("ab", new Uint8Array(0), false, 5), 2 + 2 + 1 + 5 + 0);
+    assert.equal(im.liveObjects(), 0);
+    importOverride.fetch = null;
+    importOverride.rows = null;
+  });
+});
+
 describe("boundary fuzz: the glue's argument validation under seeded garbage", () => {
   /** The canonical results, pinned before and re-pinned after the fuzz. */
   function assertCanonical(where) {

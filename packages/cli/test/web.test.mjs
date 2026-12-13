@@ -699,3 +699,183 @@ describe("web glue: zero-copy view mode", () => {
     });
   });
 });
+
+// ===========================================================================
+// The import side of the boundary (extern declarations): a rich parameter
+// arrives DECODED (a JS string, or a live Uint8Array view over module memory
+// the host borrows for the call only), a rich result may be a plain JS
+// string / Uint8Array that the glue allocates through the module's own
+// rho_abi_alloc — or null, which crosses as 0 and traps the call with the
+// kind-6 record. Anything else a host returns raises TypeError naming the
+// import. See wasm/abiwrappers.ts for the ownership law.
+// ===========================================================================
+
+const EXTERN_SOURCE = [
+  'extern "env" fn shout(s: string) -> i32;',
+  'extern "env" fn fetch(b: Bytes) -> Bytes;',
+  'extern "env" fn flip(t: bool) -> bool;',
+  "pub fn drive(s: string) -> string {",
+  "  let n = shout(s);",
+  "  let got = fetch(bytes_new());",
+  "  if !flip(n == s.len()) { return \"\"; }",
+  "  // Copy the fetched payload into a fresh Bytes so the result view the",
+  "  // host sees is this module's own object, then hand it back as a string",
+  "  // result shape the glue decodes.",
+  "  let mut out = \"\";",
+  "  let mut i = 0;",
+  "  while i < got.len() {",
+  "    out = out + \"${(got.get(i) as byte) as char}\";",
+  "    i += 1;",
+  "  }",
+  "  out",
+  "}",
+  "fn main() -> i32 { 0 }",
+  "",
+].join("\n");
+
+describe("web glue: extern imports under the borrow/alloc law", () => {
+  it("decodes rich parameters for the host and allocates rich results through the module", async () => {
+    await inScratch(async (dir) => {
+      buildWeb(dir, EXTERN_SOURCE, "ext");
+      const seen = { text: null, bytes: null, flag: null };
+      const m = await loadGlue(dir, "ext", {
+        imports: {
+          env: {
+            shout: (s) => {
+              seen.text = s;
+              return new TextEncoder().encode(s).length; // rho's s.len() is the byte length
+            },
+            fetch: (b) => {
+              seen.bytes = b;
+              return new Uint8Array([114, 104, 111]); // "rho"
+            },
+            flip: (t) => {
+              seen.flag = t;
+              return t;
+            },
+          },
+        },
+      });
+      const out = m.drive("héllo");
+      // The string parameter arrives decoded; multi-byte text intact.
+      assert.equal(seen.text, "héllo");
+      // The buffer parameter arrives as a live Uint8Array view (empty here —
+      // bytes_new() — but a real view over module memory, not a copy).
+      assert.ok(seen.bytes instanceof Uint8Array, "the host sees a byte view");
+      assert.equal(seen.bytes.byteLength, 0);
+      // The bool cell crosses as a boolean, not the wasm i32.
+      assert.equal(seen.flag, true);
+      // The fetched result crossed as an allocated object; the module read
+      // its bytes and returned them as a string result the glue decoded.
+      assert.equal(out, "rho");
+      assert.equal(m.liveObjects(), 0, "clean calls leave nothing live");
+    });
+  });
+
+  it("a host returning a wrong shape raises TypeError naming the import, never trapping", async () => {
+    await inScratch(async (dir) => {
+      buildWeb(dir, EXTERN_SOURCE, "ext2");
+      const m = await loadGlue(dir, "ext2", {
+        imports: {
+          env: {
+            shout: (s) => s.length,
+            fetch: () => 42, // neither a Uint8Array nor null
+            flip: (t) => t,
+          },
+        },
+      });
+      assert.throws(() => m.drive("x"), (err) => {
+        assert.ok(err instanceof TypeError, `expected TypeError, got ${err?.constructor?.name}: ${err?.message}`);
+        assert.equal(err.message, "env.fetch: the result must be a Uint8Array (or null to report allocation failure)");
+        return true;
+      });
+      // The module survived; a clean call still answers.
+      const m2 = await loadGlue(dir, "ext2", {
+        imports: {
+          env: {
+            shout: (s) => s.length,
+            fetch: () => new Uint8Array([1, 2]),
+            flip: (t) => t,
+          },
+        },
+      });
+      assert.equal(m2.drive("hi").length >= 0, true);
+      assert.equal(m2.liveObjects(), 0);
+    });
+  });
+
+  it("a host returning null reports allocation failure: the call traps with the kind-6 record", async () => {
+    await inScratch(async (dir) => {
+      buildWeb(dir, 'extern "env" fn boom() -> Bytes;\nfn main() { boom(); }\n', "fail");
+      // Drive the raw instance: the glue load() would hide the trap behind a
+      // rejected promise only if main ran; instead call the export directly.
+      const glue = await import(pathToFileURL(join(dir, "fail.js")));
+      const { instance } = await WebAssembly.instantiate(
+        readFileSync(join(dir, "fail.wasm")),
+        { env: { boom: () => null } },
+      );
+      assert.throws(() => instance.exports.main(), WebAssembly.RuntimeError);
+      const view = new DataView(instance.exports.memory.buffer);
+      assert.equal(view.getUint32(3840, true), 6, "trap kind 6: extern result allocation failed");
+      assert.equal(instance.exports.__rho_live_objects(), 0, "nothing was allocated, nothing stranded");
+      void glue;
+    });
+  });
+
+  it("the generated .d.ts spells RhoImports with the null failure union and quoted keys", async () => {
+    await inScratch(async (dir) => {
+      buildWeb(dir, EXTERN_SOURCE, "typed2");
+      const text = readFileSync(join(dir, "typed2.d.ts"), "utf8");
+      assert.ok(text.includes("export interface RhoImports {"), "the import interface exists");
+      assert.ok(text.includes('  "env": {'), "keyed by the module name");
+      assert.ok(text.includes('    "shout"(arg0: string): number;'), "string param, scalar result");
+      assert.ok(text.includes('    "fetch"(arg0: Uint8Array): Uint8Array | null;'), "buffer both ways, null = failure");
+      assert.ok(text.includes('    "flip"(arg0: boolean): boolean;'), "bool cells are JS booleans");
+      assert.ok(text.includes("  imports?: RhoImports;"), "LoadOptions typing");
+      assert.ok(!text.includes("imports?: WebAssembly.Imports;"), "the raw escape hatch is gone when externs exist");
+      // The borrow and alloc laws ride the interface's doc comment.
+      assert.ok(text.includes("BORROWED for the call only"), "the borrow law");
+      assert.ok(text.includes("rho_abi_alloc"), "the alloc law");
+    });
+  });
+
+  it("an Array[byte] result allocates with the array law; glue copy-out reads it", async () => {
+    await inScratch(async (dir) => {
+      buildWeb(dir, [
+        'extern "env" fn rows() -> Array[byte];',
+        "pub fn total() -> i32 {",
+        "  let a = rows();",
+        "  a.push(40);",
+        "  let mut t = 0;",
+        "  let mut i = 0;",
+        "  while i < a.len() {",
+        "    t += a.get(i) as i32;",
+        "    i += 1;",
+        "  }",
+        "  t",
+        "}",
+        "fn main() -> i32 { 0 }",
+        "",
+      ].join("\n"), "arr");
+      const m = await loadGlue(dir, "arr", {
+        imports: { env: { rows: () => new Uint8Array([1, 2, 3]) } },
+      });
+      // rows() is byte-packed [1,2,3]; the module appends 40 and sums: 46.
+      assert.equal(m.total(), 46);
+      assert.equal(m.liveObjects(), 0);
+    });
+  });
+
+  it("an extern-only module still carries rho_abi_alloc and the glue binds ALLOC", async () => {
+    await inScratch(async (dir) => {
+      buildWeb(dir, 'extern "env" fn boom() -> Bytes;\npub fn kick() -> i32 { boom().len() }\nfn main() -> i32 { 0 }\n', "alloc");
+      const glueText = readFileSync(join(dir, "alloc.js"), "utf8");
+      assert.ok(glueText.includes("const ALLOC = M.rho_abi_alloc;"), "the allocator binding exists for import wrappers");
+      // An all-scalar extern module carries neither the wrappers nor ALLOC.
+      buildWeb(dir, 'extern "env" fn f(x: i32) -> i32;\nfn main() -> i32 { f(1) }\n', "scalar");
+      const scalarText = readFileSync(join(dir, "scalar.js"), "utf8");
+      assert.ok(!scalarText.includes("const ALLOC"), "scalar externs pass through unwrapped");
+      assert.ok(scalarText.includes("imports[module][field] = wrap !== undefined ? wrap(provided) : provided;"));
+    });
+  });
+});

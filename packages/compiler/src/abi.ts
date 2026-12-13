@@ -5,17 +5,22 @@
  * reads back as the scalar `"i32"`, a string parameter as the rich
  * `"string"`, not the pair of wasm i32s it rides).
  *
- * The layout this implements (version 2, as the emitter writes it in
+ * The layout this implements (version 4, as the emitter writes it in
  * wasm/emit.ts and `tools/reliability.test.mjs` parses it by hand): a u32
  * format version, the compiler version string (u32 byte length + bytes),
  * then a u32 export count and, per export, the name, an export-kind byte
  * (0 fn, 2 memory), a u32 parameter count with one value per parameter, and
- * a has-result byte with the result value when it is set. A VALUE encodes
- * as one kind byte — 0 scalar (the rho prim name follows as a string),
- * 1 string, 2 bytes, 3 array-byte. Version 1 recorded bare scalar names;
- * version 2 extends the value encoding to the rich boundary kinds (strings
- * and byte buffers cross as pointer/length pairs), and a reader that only
- * implements 1 refuses a 2 section loudly rather than guessing.
+ * a has-result byte with the result value when it is set; then a u32 import
+ * count and, per import, the module name, the field name, the parameter
+ * values and the optional result — the boundary signatures of the module's
+ * reachable `extern` declarations, so a binding generator types the host
+ * functions the module expects. A VALUE encodes as one kind byte — 0 scalar
+ * (the rho prim name follows as a string), 1 string, 2 bytes, 3 array-byte.
+ * Version 1 recorded bare scalar names; version 2 extended the value
+ * encoding to the rich boundary kinds; version 4 added the import table
+ * (3 was the byte-packed Array[byte] law, no layout change). A reader that
+ * only implements an earlier version refuses a later section loudly rather
+ * than guessing.
  *
  * The section walk mirrors `readRhoAbiVersion`'s (which stays a version-only
  * fast path for `instantiateRho`), but every read is bounds-checked and the
@@ -68,6 +73,24 @@ export interface RhoAbiExport {
   result?: RhoAbiValueType;
 }
 
+/**
+ * One import the `rho_abi` section records: a reachable `extern` declaration
+ * with its boundary signature — the mirror image of `RhoAbiExport`'s fn shape,
+ * keyed by the (module, field) pair the wasm import section carries. The
+ * compiler's own plumbing imports (the WASI shims, the `rho.oom` hook) are
+ * never recorded: they are the runtime's, not the source program's surface.
+ */
+export interface RhoAbiImport {
+  /** The wasm import's module name, as the `extern` declaration wrote it. */
+  module: string;
+  /** The wasm import's field name (an imported module's is qualified). */
+  name: string;
+  /** The parameters' boundary values, in order. */
+  params: RhoAbiValueType[];
+  /** The result's boundary value; absent for a unit result. */
+  result?: RhoAbiValueType;
+}
+
 /** What a module's `rho_abi` section says, decoded. */
 export interface RhoAbi {
   /** The section's format version (`RHO_ABI_VERSION` for anything this reads). */
@@ -76,6 +99,12 @@ export interface RhoAbi {
   compilerVersion: string;
   /** One entry per export, in the export section's order. */
   exports: RhoAbiExport[];
+  /**
+   * One entry per reachable `extern` declaration, in declaration order
+   * (version 4's import table; always present in what this reader returns,
+   * empty for a module that declares no extern).
+   */
+  imports: RhoAbiImport[];
 }
 
 /**
@@ -129,10 +158,13 @@ export function rhoValueTsType(value: RhoAbiValueType): string | undefined {
  * results; `Bytes` and `Array[byte]` (whose object layout matches `Bytes`:
  * 24-byte object, len at +12, cap at +16, indirect data pointer at +20 — see
  * ir.ts) cross the same way. Structs, wider arrays, maps and sets stay
- * outside: no mapping layer exists for them yet. A `char` needs no section
+ * outside: no mapping layer exists for them yet. This ONE table is the whole
+ * boundary value set — the checker's export and extern signature rules, the
+ * emitter's rich-boundary detection and the section writer all read it, so
+ * the two crossing surfaces can never drift apart. A `char` needs no section
  * format change — it rides the existing scalar encoding (kind byte plus prim
- * name), so the version stays 2 and a reader that predates `char` skips such
- * an export rather than misreading it.
+ * name), and a reader that predates `char` skips such an export rather than
+ * misreading it.
  */
 export function boundaryAbiValue(type: RhoType): RhoAbiValueType | undefined {
   if (type.kind === "prim") {
@@ -231,7 +263,7 @@ export function readRhoAbi(wasm: Uint8Array): RhoAbi | undefined {
   /** Decode the `rho_abi` payload spanning [p, end); `p` is the closure's cursor. */
   function parsePayload(end: number): RhoAbi {
     const version = readU32();
-    // The layout below is version 2's; a different version is not guessed at.
+    // The layout below is version 4's; a different version is not guessed at.
     if (version !== RHO_ABI_VERSION) throw new AbiOverrun();
     const compilerVersion = readName();
     const count = readU32();
@@ -253,9 +285,29 @@ export function readRhoAbi(wasm: Uint8Array): RhoAbi | undefined {
         ...(result !== undefined ? { result } : {}),
       });
     }
-    // The emitter ends the payload at the last export; trailing bytes mean
+    // Version 4's import table: the boundary signatures of the module's
+    // reachable `extern` declarations, keyed by the (module, field) pair.
+    const importCount = readU32();
+    const imports: RhoAbiImport[] = [];
+    for (let k = 0; k < importCount; k++) {
+      const impModule = readName();
+      const impName = readName();
+      const paramCount = readU32();
+      const params: RhoAbiValueType[] = [];
+      for (let i = 0; i < paramCount; i++) params.push(readValue());
+      const hasResult = readByte();
+      if (hasResult !== 0 && hasResult !== 1) throw new AbiOverrun();
+      const result = hasResult === 1 ? readValue() : undefined;
+      imports.push({
+        module: impModule,
+        name: impName,
+        params,
+        ...(result !== undefined ? { result } : {}),
+      });
+    }
+    // The emitter ends the payload at the last import; trailing bytes mean
     // the section is not the one this reader implements.
     if (p !== end) throw new AbiOverrun();
-    return { version, compilerVersion, exports };
+    return { version, compilerVersion, exports, imports };
   }
 }

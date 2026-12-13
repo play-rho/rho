@@ -931,12 +931,16 @@ function parseNameSection(payload) {
   return sub;
 }
 
-// The `rho_abi` payload (version 2): u32 format version, compiler version
+// The `rho_abi` payload (version 4): u32 format version, compiler version
 // string, then per export: name, export-kind byte, params (u32 count + one
-// VALUE each) and a has-result byte with the result VALUE when present. A
-// VALUE is one kind byte — 0 scalar (the rho prim name follows), 1 string,
-// 2 bytes, 3 array-byte — so a byte param reads back "byte" and a string
-// param reads back { kind: "string" }, not the wasm (ptr, len) pair they ride.
+// VALUE each) and a has-result byte with the result VALUE when present —
+// then (version 4's import table) a u32 import count and, per import, the
+// module name, the field name, the parameter VALUEs and the optional result
+// VALUE: the boundary signatures of the module's reachable `extern`
+// declarations. A VALUE is one kind byte — 0 scalar (the rho prim name
+// follows), 1 string, 2 bytes, 3 array-byte — so a byte param reads back
+// "byte" and a string param reads back { kind: "string" }, not the wasm
+// (ptr, len) pair they ride.
 const VALUE_KINDS = { 0: "scalar", 1: "string", 2: "bytes", 3: "array-byte" };
 function parseRhoAbi(payload) {
   const b = payload;
@@ -965,18 +969,27 @@ function parseRhoAbi(payload) {
     if (kind === "scalar") return { kind, name: str() };
     return { kind };
   };
-  const abi = { version: u32(), compilerVersion: str(), exports: [] };
-  const count = u32();
-  for (let k = 0; k < count; k++) {
-    const name = str();
-    const kind = b[cur.p++];
+  const sig = () => {
     const params = [];
     const paramCount = u32();
     for (let p = 0; p < paramCount; p++) params.push(value());
     const hasResult = b[cur.p++];
-    abi.exports.push({ name, kind, params, result: hasResult ? value() : undefined });
+    return { params, result: hasResult ? value() : undefined };
+  };
+  const abi = { version: u32(), compilerVersion: str(), exports: [], imports: [] };
+  const count = u32();
+  for (let k = 0; k < count; k++) {
+    const name = str();
+    const kind = b[cur.p++];
+    abi.exports.push({ name, kind, ...sig() });
   }
-  assert.equal(cur.p, b.length, "the payload ends at the last export");
+  const importCount = u32();
+  for (let k = 0; k < importCount; k++) {
+    const impModule = str();
+    const impName = str();
+    abi.imports.push({ module: impModule, name: impName, ...sig() });
+  }
+  assert.equal(cur.p, b.length, "the payload ends at the last import");
   return abi;
 }
 

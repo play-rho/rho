@@ -4138,22 +4138,32 @@ describe("LSP extern declarations", () => {
     assert.match(hit.detail ?? "", /extern "env" fn now_ms\(\) -> f64/);
   });
 
-  it("publishes the checker's boundary diagnostics for a non-scalar extern parameter", () => {
+  it("publishes the checker's boundary diagnostics for a non-boundary extern parameter", () => {
     const h = createHarness();
-    const bad = 'extern "env" fn f(s: string);\nfn main() { f("x"); }';
+    // A rich extern parameter is INSIDE the boundary set now (the shared
+    // table); a map is past it, for every surface the same way.
+    const bad = 'extern "env" fn f(m: Map[string, i32]);\nfn main() { 0; }';
     h.notify("textDocument/didOpen", {
       textDocument: { uri: SAMPLE_URI, languageId: "rho", version: 1, text: bad },
     });
     const published = h.lastDiagnostics(SAMPLE_URI);
     assert.ok(published !== undefined);
     const hit = published.diagnostics.find((d) =>
-      d.message.startsWith("extern 'f' takes a 'string' parameter ('s')"),
+      d.message.startsWith("extern 'f' takes a 'Map[string, i32]' parameter ('m')"),
     );
     assert.ok(hit !== undefined, JSON.stringify(published.diagnostics.map((d) => d.message)));
     assert.equal(hit.severity, DiagnosticSeverity.Error);
-    // The diagnostic spans the offending parameter name `s`.
+    // The diagnostic spans the offending parameter name `m`.
     assert.equal(hit.range.start.line, 0);
     assert.equal(hit.range.start.character, 18);
     assert.equal(hit.range.end.character, 19);
+    // A rich extern compiles clean, hover included.
+    const rich = 'extern "env" fn g(s: string) -> Bytes;\nfn main() { 0; }';
+    h.notify("textDocument/didOpen", {
+      textDocument: { uri: SAMPLE_URI, languageId: "rho", version: 2, text: rich },
+    });
+    const clean = h.lastDiagnostics(SAMPLE_URI);
+    assert.ok(clean !== undefined);
+    assert.deepEqual(clean.diagnostics, []);
   });
 });

@@ -277,7 +277,14 @@ describe("built website", () => {
     // features with their parser, checker, formatter and diagnostics.
     // Measured 105.1 KB before and 108.5 KB after that commit (an esbuild
     // metafile scan found no duplication; the weight is the lowering).
-    assert.ok(gzipKb("compiler.js") < 109, "compiler.js grew past its budget");
+    // 109 -> 111: the rich extern boundary — the rho_abi section gains the
+    // import table (version 4: reader and writer), extern call sites carry
+    // the borrowArgs mark and the zero-check for rich results (trap kind 6),
+    // and the raw d.ts spells the RhoImports interface. Measured 109.55 KB
+    // at that change's commit (the import-table encoder/decoder and the
+    // call-site check are the weight; the glue-side wrappers are CLI-only
+    // and not in this bundle).
+    assert.ok(gzipKb("compiler.js") < 111, "compiler.js grew past its budget");
     // The docs pages' shared script: the card engine (compile + run worker +
     // i18n machinery) plus, as data, every example program (the gallery shows
     // all 26 and the guide embeds 24 of them) and the three pages' bilingual

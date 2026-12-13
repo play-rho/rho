@@ -57,7 +57,23 @@
  * object; a program's WASI shims (`proc_exit`, `fd_write`, `fd_read`) and the
  * `rho.oom` hook are built exactly when the module declares them (the CLI
  * enumerates the import section at build time and embeds the list); anything
- * else is an `extern` the host supplies through `options.imports`.
+ * else is an `extern` the host supplies through `options.imports` — and an
+ * extern whose signature carries rich values is WRAPPED, not passed through:
+ * the host implements the natural JS shape the .d.ts spells (a string comes
+ * in decoded, a buffer parameter comes in as a live `Uint8Array` view over
+ * module memory — the module owns the object, the host borrows it for the
+ * call only and must not retain it; the same detach-on-grow law every view
+ * over module memory lives by applies), and a rich result may be a plain JS
+ * string or `Uint8Array`, which the wrapper allocates through the module's
+ * own `rho_abi_alloc` and fills (byte-packed through the data pointer at
+ * obj+20 for the buffer kinds, inline at ptr+20 for a string) before the
+ * pointer crosses — or `null`/`undefined`, which the wrapper passes as 0,
+ * the boundary's allocation-failure report (the call traps with the kind-6
+ * record; see wasm/abiwrappers.ts). Anything else a host returns raises a
+ * `TypeError` naming the import — validation on the JAVASCRIPT side of the
+ * boundary, the same layer the exports are validated on. Scalar externs pass
+ * through unwrapped: a `bool` crossing is converted between the JS boolean
+ * and its wasm i32 by the wrapper, everything else by value.
  *
  * The text is a pure function of the module bytes, the enumerated import
  * list and the per-export configuration: same module, same config, same
@@ -66,7 +82,16 @@
  * browser-usable, so a server could generate the same glue.
  */
 
-import { ABI_VALUE_KIND_CODES, readRhoAbi, walkDeclarableMethods, type RhoAbi, type RhoAbiExport, type RhoAbiValueType } from "@play-rho/compiler";
+import {
+  ABI_VALUE_KIND_CODES,
+  readRhoAbi,
+  rhoValueTsType,
+  walkDeclarableMethods,
+  type RhoAbi,
+  type RhoAbiExport,
+  type RhoAbiImport,
+  type RhoAbiValueType,
+} from "@play-rho/compiler";
 
 /** One declared import of the module, as `WebAssembly.Module.imports` reports it. */
 export interface ModuleImport {
@@ -167,6 +192,21 @@ function isBufferKind(value: RhoAbiValueType | undefined): boolean {
 /** True when the boundary value is a char. */
 function isChar(value: RhoAbiValueType | undefined): boolean {
   return value !== undefined && value.kind === "scalar" && value.name === "char";
+}
+
+/**
+ * True when an import needs the glue's wrapper: a rich value anywhere
+ * (decoded parameters in, allocated results out through the module's own
+ * rho_abi_alloc) or a bool cell (the JS boolean <-> wasm i32 conversion the
+ * declarations spell). An extern with neither passes through untouched.
+ */
+function needsImportWrapper(imp: RhoAbiImport): boolean {
+  const hasBool = (v: RhoAbiValueType | undefined): boolean =>
+    v !== undefined && v.kind === "scalar" && v.name === "bool";
+  return (
+    imp.params.some((p) => p.kind !== "scalar" || hasBool(p)) ||
+    (imp.result !== undefined && (imp.result.kind !== "scalar" || hasBool(imp.result)))
+  );
 }
 
 /** The view-mode values one export takes, resolved and validated. */
@@ -368,15 +408,76 @@ function generateGlueDeclarations(
   lines.push("  /** Live heap objects — the module's exit-time leak counter. */");
   lines.push("  liveObjects(): number;");
   lines.push("}");
-  lines.push("");
-  lines.push("export interface LoadOptions {");
-  lines.push("  /** Receives the program's fd 1/fd 2 text, one call per write. */");
-  lines.push("  write?: (text: string, fd: number) => void;");
-  lines.push("  /** Serves stdin bytes for read_line(); null ends the input. */");
-  lines.push("  read?: () => Uint8Array | null;");
-  lines.push("  /** Extra host imports for `extern` declarations, keyed module.field. */");
-  lines.push("  imports?: WebAssembly.Imports;");
-  lines.push("}");
+
+  // The import surface, keyed by the module names the import section
+  // carries. A rich value crosses in the GLUE's natural spelling: a string
+  // parameter arrives decoded, a buffer parameter as a live Uint8Array view
+  // (the borrow law in the doc), and a rich result is the JS value the glue
+  // allocates through the module's own rho_abi_alloc — with `null` spelled
+  // as the allocation-failure report. Scalars spell exactly as the exports
+  // do (a `char` is its code point number; the [web.chars] mapping is an
+  // export configuration and does not apply here).
+  if (walked.imports.length > 0) {
+    lines.push("");
+    lines.push("/**");
+    lines.push(" * The host functions this module imports (its `extern` declarations), keyed");
+    lines.push(" * by the module names the import section carries — pass them through");
+    lines.push(" * `load`'s `options.imports`.");
+    lines.push(" *");
+    lines.push(" * A rich parameter (string / Uint8Array) is BORROWED for the call only:");
+    lines.push(" * the module owns the object and releases it itself, the buffer view reads");
+    lines.push(" * module memory directly, and neither survives past the call (a growth");
+    lines.push(" * detaches every view over module memory). A rich result may be a plain");
+    lines.push(" * JS string / Uint8Array — the glue allocates it through the module's own");
+    lines.push(" * rho_abi_alloc and the module owns the object from the call on — or");
+    lines.push(" * `null` to report allocation failure, which traps the call (kind-6");
+    lines.push(" * record). Anything else raises TypeError naming the import before");
+    lines.push(" * anything crosses.");
+    lines.push(" */");
+    lines.push("export interface RhoImports {");
+    const byModule = new Map<string, RhoAbiImport[]>();
+    for (const imp of walked.imports) {
+      const group = byModule.get(imp.module);
+      if (group === undefined) byModule.set(imp.module, [imp]);
+      else group.push(imp);
+    }
+    for (const [mod, group] of byModule) {
+      lines.push(`  ${JSON.stringify(mod)}: {`);
+      for (const imp of group) {
+        const params = imp.params.map((t, i) => `arg${i}: ${rhoValueTsType(t) ?? "number"}`).join(", ");
+        // `null` spells the allocation-failure report — a rich result's 0
+        // crossing (see the wrapper); a scalar result has no such law.
+        const result =
+          imp.result === undefined
+            ? "void"
+            : imp.result.kind !== "scalar"
+              ? `${rhoValueTsType(imp.result) ?? "number"} | null`
+              : rhoValueTsType(imp.result) ?? "number";
+        lines.push(`    ${JSON.stringify(imp.name)}(${params}): ${result};`);
+      }
+      lines.push("  };");
+    }
+    lines.push("}");
+    lines.push("");
+    lines.push("export interface LoadOptions {");
+    lines.push("  /** Receives the program's fd 1/fd 2 text, one call per write. */");
+    lines.push("  write?: (text: string, fd: number) => void;");
+    lines.push("  /** Serves stdin bytes for read_line(); null ends the input. */");
+    lines.push("  read?: () => Uint8Array | null;");
+    lines.push("  /** The host functions this module imports (see RhoImports). */");
+    lines.push("  imports?: RhoImports;");
+    lines.push("}");
+  } else {
+    lines.push("");
+    lines.push("export interface LoadOptions {");
+    lines.push("  /** Receives the program's fd 1/fd 2 text, one call per write. */");
+    lines.push("  write?: (text: string, fd: number) => void;");
+    lines.push("  /** Serves stdin bytes for read_line(); null ends the input. */");
+    lines.push("  read?: () => Uint8Array | null;");
+    lines.push("  /** Extra host imports for `extern` declarations, keyed module.field. */");
+    lines.push("  imports?: WebAssembly.Imports;");
+    lines.push("}");
+  }
   lines.push("");
   lines.push("export declare function load(source: BufferSource, options?: LoadOptions): Promise<RhoModule>;");
   return { text: lines.map((line) => `${line}\n`).join(""), exports: walked.methods.length };
@@ -435,6 +536,13 @@ export function generateGlue(
     });
   }
 
+  // The extern surface, keyed the way the generated import loop looks it up:
+  // a rich one gets a WRAPPER installed between the host's function and the
+  // module (decode rich parameters out, allocate+fill rich results through
+  // the module's own rho_abi_alloc), a scalar one passes through untouched.
+  const importByKey = new Map<string, RhoAbiImport>();
+  for (const imp of abi.imports) importByKey.set(`${imp.module}.${imp.name}`, imp);
+
   const lines: string[] = [];
   const emit = (line = ""): void => void lines.push(line);
 
@@ -485,26 +593,116 @@ export function generateGlue(
   emit("//   TypeError naming the parameter and never traps the module. A module");
   emit("//   that traps MID-call may retain its parameter buffers (its RC pass dies");
   emit("//   with the call); clean calls leave nothing behind.");
+  emit("// - IMPORTS (extern declarations) read the same law backwards: a rich");
+  emit("//   parameter arrives decoded — a JS string, or a Uint8Array view over");
+  emit("//   module memory the module owns and the host borrows for the call only");
+  emit("//   (never retain it past the call; a growth detaches every view over");
+  emit("//   module memory, so a host callback that calls back into the module");
+  emit("//   invalidates the views it was handed). A rich result may be a JS");
+  emit("//   string / Uint8Array — the glue allocates it through the module's own");
+  emit("//   rho_abi_alloc and the module owns the object from the call on — or");
+  emit("//   null/undefined, which crosses as 0 and reports allocation failure");
+  emit("//   (the call traps with the kind-6 record; that is the one way null");
+  emit("//   reaches a rich result). Anything else raises TypeError naming the");
+  emit("//   import before anything crosses. A bool crossing converts between the");
+  emit("//   JS boolean and its wasm i32; every other scalar passes through.");
   emit("");
 
-  // The declared imports, grouped by module name.
+  // The declared imports, as (module, field) pairs — never a joined string,
+  // because a module name may itself carry dots and the split would land in
+  // the wrong place.
   const importPairs = imports.map((imp) => [imp.module, imp.name] as const);
-  emit(`const IMPORTS = ${JSON.stringify(importPairs.map((p) => `${p[0]}.${p[1]}`))};`);
+  emit(`const IMPORTS = ${JSON.stringify(importPairs.map((p) => [p[0], p[1]]))};`);
   emit("");
 
   emit("export async function load(source, options = {}) {");
   emit("  const write = options.write ?? (() => {});");
   emit("  const read = options.read ?? (() => null);");
+  // The rich-import wrappers, keyed "module.field". A rich extern is
+  // WRAPPED, not passed through: the wrapper decodes rich parameters on the
+  // way out (a string per the non-fatal decode law, a buffer as a live
+  // Uint8Array view over module memory — the borrow law says the host may
+  // read it for the call only), converts the bool cells, calls the host
+  // function, and — for a rich result — validates the returned JS value,
+  // allocates through the module's own rho_abi_alloc, fills the payload,
+  // and hands the module the pointer it owns from there; null/undefined
+  // crosses as 0, the allocation-failure report that traps with the kind-6
+  // record. The wrappers reference V/ALLOC/ENC/DEC, declared further down
+  // the same function: fine, because nothing here RUNS until a method call
+  // re-enters the module. Scalars cross unwrapped except the bool cells.
+  if (importByKey.size > 0) {
+    emit("  const WRAP = {");
+    for (const imp of abi.imports) {
+      if (!needsImportWrapper(imp)) continue;
+      const key = JSON.stringify(`${imp.module}.${imp.name}`);
+      const args = imp.params.map((_, i) => `arg${i}`).join(", ");
+      emit(`    ${key}: (provided) => (${args}) => {`);
+      const callArgs: string[] = [];
+      imp.params.forEach((param, i) => {
+        const arg = `arg${i}`;
+        if (param.kind === "scalar") {
+          callArgs.push(param.name === "bool" ? `(${arg} !== 0)` : arg);
+          return;
+        }
+        if (param.kind === "string") {
+          emit(`      const { view: pv${i}, bytes: pb${i} } = V();`);
+          emit(`      const t${i} = DEC.decode(pb${i}.subarray(${arg} + 20, ${arg} + 20 + pv${i}.getUint32(${arg} + 12, true)));`);
+          callArgs.push(`t${i}`);
+          return;
+        }
+        // Bytes / Array[byte]: len at +12, byte-packed payload behind the
+        // data pointer at +20 — one subarray, a view over module memory.
+        emit(`      const { view: pv${i}, bytes: pb${i} } = V();`);
+        emit(`      const d${i} = pv${i}.getUint32(${arg} + 20, true);`);
+        emit(`      const t${i} = pb${i}.subarray(d${i}, d${i} + pv${i}.getUint32(${arg} + 12, true));`);
+        callArgs.push(`t${i}`);
+      });
+      const call = `provided(${callArgs.join(", ")})`;
+      const result = imp.result;
+      if (result === undefined) {
+        emit(`      ${call};`);
+      } else if (result.kind === "scalar" && result.name === "bool") {
+        emit(`      const r = ${call};`);
+        emit(`      if (typeof r !== "boolean") throw new TypeError(${JSON.stringify(`${imp.module}.${imp.name}: the result must be a boolean`)});`);
+        emit("      return r ? 1 : 0;");
+      } else if (result.kind === "scalar") {
+        emit(`      return ${call};`);
+      } else {
+        emit(`      const r = ${call};`);
+        emit("      if (r === null || r === undefined) return 0;");
+        if (result.kind === "string") {
+          emit(`      if (typeof r !== "string") throw new TypeError(${JSON.stringify(`${imp.module}.${imp.name}: the result must be a string (or null to report allocation failure)`)});`);
+          emit("      const e = ENC.encode(r);");
+          emit(`      if (e.length > ${MAX_BYTES}) throw new TypeError(${JSON.stringify(`${imp.module}.${imp.name}: the result must be a string of at most ${MAX_BYTES} bytes`)});`);
+          emit(`      const p = ALLOC(e.length, ${ABI_VALUE_KIND_CODES.string});`);
+          emit("      V().bytes.set(e, p + 20);");
+          emit("      return p;");
+        } else {
+          emit(`      if (!(r instanceof Uint8Array)) throw new TypeError(${JSON.stringify(`${imp.module}.${imp.name}: the result must be a Uint8Array (or null to report allocation failure)`)});`);
+          const isByteElem = result.kind === "array-byte";
+          const bound = isByteElem ? MAX_ELEMS : MAX_BYTES;
+          const unit = isByteElem ? "elements" : "bytes";
+          emit(`      if (r.length > ${bound}) throw new TypeError(${JSON.stringify(`${imp.module}.${imp.name}: the result must be a Uint8Array of at most ${bound} ${unit}`)});`);
+          emit(`      if (r.byteLength === 0 && detached(r)) throw new TypeError(${JSON.stringify(`${imp.module}.${imp.name}: the result must be a live Uint8Array (one over a detached ArrayBuffer is refused)`)});`);
+          emit(`      const p = ALLOC(r.length, ${ABI_VALUE_KIND_CODES[result.kind as "bytes" | "array-byte"]});`);
+          emit("      { const v = V(); v.bytes.set(r, v.view.getUint32(p + 20, true)); }");
+          emit("      return p;");
+        }
+      }
+      emit("    },");
+    }
+    emit("  };");
+  }
   emit("  const external = options.imports;");
   emit("  const imports = {};");
-  emit("  for (const pair of IMPORTS) {");
-  emit("    const dot = pair.indexOf(\".\");");
-  emit("    const module = pair.slice(0, dot);");
-  emit("    const field = pair.slice(dot + 1);");
-  emit("    if (module === \"wasi_snapshot_preview1\") {");
+  emit("  for (const [module, field] of IMPORTS) {");
+  emit("    if (module === \"wasi_snapshot_preview1\" && (field === \"fd_write\" || field === \"fd_read\" || field === \"proc_exit\")) {");
   emit("      imports[module] = imports[module] ?? {};");
 
-  // WASI shims, exactly the declared subset. The fd_write/fd_read bodies
+  // WASI shims, exactly the declared subset. proc_exit is matched here only
+  // so the else branch never demands it from options.imports — the shim
+  // itself is installed after the loop (its throw is the run's end). The
+  // fd_write/fd_read bodies
   // mirror the compiler's own host shims (iovec walk, streaming decode across
   // iovecs, short-read remainder), so a program behaves identically under
   // both hosts. The view caches re-wrap on a changed buffer identity OR byte
@@ -582,7 +780,8 @@ export function generateGlue(
   emit(`        throw new TypeError(\`load: this module imports "\${module}.\${field}" — supply it via options.imports\`);`);
   emit("      }");
   emit("      imports[module] = imports[module] ?? {};");
-  emit("      imports[module][field] = provided;");
+  emit("      const wrap = WRAP[module + \".\" + field];");
+  emit("      imports[module][field] = wrap !== undefined ? wrap(provided) : provided;");
   emit("    }");
   emit("  }");
   emit("");
@@ -610,9 +809,13 @@ export function generateGlue(
   emit("    return { view, bytes };");
   emit("  };");
 
-  const hasBuffers = abi.exports.some(
-    (e) => e.kind === "fn" && (e.params.some((p) => p.kind !== "scalar") || (e.result !== undefined && e.result.kind !== "scalar")),
+  const hasRichImports = abi.imports.some(
+    (imp) => imp.params.some((p) => p.kind !== "scalar") || (imp.result !== undefined && imp.result.kind !== "scalar"),
   );
+  const hasBuffers =
+    abi.exports.some(
+      (e) => e.kind === "fn" && (e.params.some((p) => p.kind !== "scalar") || (e.result !== undefined && e.result.kind !== "scalar")),
+    ) || hasRichImports;
   const hasCharStrings = charStrings.size > 0;
   // The view registry and release() exist only when some export hands out a
   // view result — pay for what the boundary uses.

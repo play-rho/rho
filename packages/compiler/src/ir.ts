@@ -568,6 +568,18 @@ export const TRAP_KIND_DEPTH = 4;
  */
 export const TRAP_KIND_ASSERT = 5;
 /**
+ * Extern result allocation failure: an `extern` whose result is a rich value
+ * (string, Bytes, Array[byte] — see wasm/abiwrappers.ts) came back 0, the
+ * one value no heap object can occupy. The host could not allocate the
+ * result through the module's `rho_abi_alloc` (or chose to report failure
+ * with a nullish return under the generated glue). The record carries no
+ * operands: `index` and `length` stay 0, `offset` names the extern call
+ * site, and `msgPtr`/`msgLen` stay 0. The zero-check lives at every call
+ * site of such an extern — an i32 result of 0 is an ordinary value and
+ * never checked.
+ */
+export const TRAP_KIND_EXTERN = 6;
+/**
  * Base address of the source-name region (see the layout table above): a u32
  * byte count at TRAP_SOURCE_NAME, then that many UTF-8 bytes of the entry
  * source path. Capacity is TRAP_SOURCE_NAME_CAPACITY bytes; longer paths are

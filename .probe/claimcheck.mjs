@@ -1079,10 +1079,29 @@ fn main() -> i32 {
   // one, the dead one is absent, and a JS `other.host` module never materializes.
   ["extern/only-reachable-imports", 'extern "env" fn used() -> i32;\nextern "other.host" fn dead() -> i32;\nfn main() {\n  used();\n}\n',
     "EXTERN-RUN", { env: { used: () => 42 }, expectImports: ["env.used"], want: undefined }],
-  // Negative: a signature outside the boundary scalar set is rejected with
-  // the E0202 diagnostic — strings cross with the interop layer, not here.
-  ["extern/string-param-reject", 'extern "env" fn shout(s: string);\nfn main() {\n  0;\n}\n',
+  // Negative: a signature past the boundary set is rejected with the E0202
+  // diagnostic (the rich kinds cross now — the same set the exports take —
+  // but a map has no row in the boundary table on either surface).
+  ["extern/map-param-reject", 'extern "env" fn shout(m: Map[string, i32]);\nfn main() {\n  0;\n}\n',
     "COMPILE-REJECT", 0],
+  // The rich extern boundary (see wasm/abiwrappers.ts): a rich parameter is
+  // a BORROW — the host reads the pointer the module passes (one i32, length
+  // in the header at +12), the module keeps ownership and releases the
+  // object itself. EXTERN-RICH probes: `host(box)` returns the env object,
+  // whose functions read the instance exports through `box.ex`.
+  ["extern/rich-string-borrow", 'extern "env" fn shout(s: string) -> i32;\nfn main() -> i32 {\n  let s = "héllo!";\n  let n = shout(s);\n  if s != "héllo!" { return -1; }\n  n + s.len()\n}\n',
+    "EXTERN-RICH", { host: (box) => ({ shout: (p) => { const { memory } = box.ex; const v = new DataView(memory.buffer); const len = v.getUint32(p + 12, true); return len; } }), want: 14 }],
+  ["extern/rich-bytes-result-alloc", 'extern "env" fn fetch(b: Bytes) -> Bytes;\nfn main() -> i32 {\n  let got = fetch(bytes_new());\n  let mut t = 0;\n  let mut i = 0;\n  while i < got.len() { t += got.get(i) as i32; i += 1; }\n  t\n}\n',
+    "EXTERN-RICH", { host: (box) => ({ fetch: () => { const { rho_abi_alloc, memory } = box.ex; const p = rho_abi_alloc(3, 2); new Uint8Array(memory.buffer).set([9, 8, 7], new DataView(memory.buffer).getUint32(p + 20, true)); return p; } }), want: 24 }],
+  ["extern/rich-string-result-alloc", 'extern "env" fn greet() -> string;\nfn main() -> i32 {\n  let s = greet() + "!";\n  if s != "rho!" { return -1; }\n  s.len()\n}\n',
+    "EXTERN-RICH", { host: (box) => ({ greet: () => { const { rho_abi_alloc, memory } = box.ex; const p = rho_abi_alloc(3, 1); new Uint8Array(memory.buffer).set([114, 104, 111], p + 20); return p; } }), want: 4 }],
+  // The failure law: a host that returns 0 for a rich result traps the call
+  // with the kind-6 record naming the call site.
+  ["extern/rich-zero-result-trap", 'extern "env" fn boom() -> Bytes;\nfn main() {\n  let b = boom();\n  println(b.len());\n}\n',
+    "EXTERN-RICH-TRAP", { host: () => ({ boom: () => 0 }), kind: 6 }],
+  // A rich extern used nowhere pulls in neither an import nor the helpers.
+  ["extern/rich-dead-no-helpers", 'extern "env" fn ghost(s: string) -> Bytes;\nfn main() {\n  7;\n}\n',
+    "EXTERN-RUN", { env: {}, expectImports: [], want: undefined }],
 
   // ---- rich boundary: strings and byte buffers cross as (ptr, len) ----
   // The probes drive the generated glue's exact protocol by hand through the
@@ -1380,6 +1399,72 @@ for (const [name, src, wantOut, wantRet] of P) {
       } else {
         green++;
         console.log("OK  " + name + " -> " + ret + (pairs.length > 0 ? ", imports " + pairs.join(", ") : ", no imports"));
+      }
+    } catch (e) {
+      red++; reds.push(name);
+      console.log("RED " + name + " — runtime: " + String(e).slice(0, 100));
+    }
+    continue;
+  }
+  // EXTERN-RICH: the rich extern boundary. `host(box)` builds the env
+  // object; the box's `ex` (assigned between instantiation and the first
+  // main call) gives the host its rho_abi_alloc and memory views, exactly
+  // the protocol wasm/abiwrappers.ts spells: parameters borrowed (module
+  // keeps ownership), results allocated through the module's own allocator.
+  if (wantOut === "EXTERN-RICH") {
+    if (!c.ok) {
+      red++; reds.push(name);
+      console.log("RED " + name + " — compile: " + (c.diagnostics[0] ? c.diagnostics[0].message.slice(0, 90) : "?"));
+      continue;
+    }
+    try {
+      const box = { ex: null };
+      const env = wantRet.host(box);
+      const instance = await instantiateRho(c.wasm.slice(), () => {}, () => null, { imports: { env } });
+      box.ex = instance.exports;
+      const ret = instance.exports.main();
+      const live = instance.exports.__rho_live_objects();
+      const why = [];
+      if (ret !== wantRet.want) why.push("main()=" + ret + ", want " + wantRet.want);
+      if (live !== 0) why.push("leaked " + live + " objects");
+      if (why.length > 0) {
+        red++; reds.push(name);
+        console.log("RED " + name + " — " + why.join("; "));
+      } else {
+        green++;
+        console.log("OK  " + name + " -> " + ret);
+      }
+    } catch (e) {
+      red++; reds.push(name);
+      console.log("RED " + name + " — runtime: " + String(e).slice(0, 100));
+    }
+    continue;
+  }
+  // EXTERN-RICH-TRAP: the host returns 0 for a rich result; the call site's
+  // zero-check must trap with the given trap-record kind (6) and leave the
+  // record readable in the exported memory.
+  if (wantOut === "EXTERN-RICH-TRAP") {
+    if (!c.ok) {
+      red++; reds.push(name);
+      console.log("RED " + name + " — compile: " + (c.diagnostics[0] ? c.diagnostics[0].message.slice(0, 90) : "?"));
+      continue;
+    }
+    try {
+      const instance = await instantiateRho(c.wasm.slice(), () => {}, () => null, { imports: { env: wantRet.host({ ex: null }) } });
+      let trapped = false;
+      try {
+        instance.exports.main();
+      } catch {
+        trapped = true;
+      }
+      const kind = new DataView(instance.exports.memory.buffer).getUint32(TRAP_RECORD_ADDR, true);
+      const live = instance.exports.__rho_live_objects();
+      if (!trapped || kind !== wantRet.kind || live !== 0) {
+        red++; reds.push(name);
+        console.log("RED " + name + " — trapped=" + trapped + " kind=" + kind + " live=" + live);
+      } else {
+        green++;
+        console.log("OK  " + name + " -> trap kind " + kind + ", clean heap");
       }
     } catch (e) {
       red++; reds.push(name);

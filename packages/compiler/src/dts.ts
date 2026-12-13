@@ -5,12 +5,18 @@
  * `f64` and `byte` are `number`, `i64` is exact as `bigint`, `bool` is
  * `boolean`, a unit result is `void` — and the rich row via
  * `rhoValueTsType`: `string` is `string`, `Bytes` and `Array[byte]` are
- * `Uint8Array`). This is what `rho build --dts` writes for direct
+ * `Uint8Array`), plus — version 4's import table — one `RhoImports`
+ * interface naming the host functions the module's reachable `extern`
+ * declarations expect, keyed by the (module, field) pair the import section
+ * carries. This is what `rho build --dts` writes for direct
  * `WebAssembly.Instance` hosts; a rich value crosses as the
  * `rho_abi_alloc`/`rho_abi_free` pointer/length protocol (see
- * wasm/abiwrappers.ts), which the raw declarations surface faithfully.
- * (The ES-module glue's own flavor — one async `load()` — is generated
- * CLI-side, where the glue text itself lives.)
+ * wasm/abiwrappers.ts), which the raw declarations surface faithfully: on
+ * the import side a rich value is one `number` — the object pointer, its
+ * length in the header at +12 — a parameter borrowed for the call only, a
+ * result allocated through the module's own `rho_abi_alloc` with 0 as the
+ * failure report. (The ES-module glue's own flavor — one async `load()` —
+ * is generated CLI-side, where the glue text itself lives.)
  *
  * The module's own surface — `memory`, the `__rho_live_objects` leak
  * counter, the `main` entry and its `_start` wrapper, and the compiler's
@@ -23,7 +29,7 @@
  * Zero Node-only dependencies for browser compatibility.
  */
 
-import { readRhoAbi, rhoValueTsType } from "./abi.js";
+import { readRhoAbi, RHO_SCALAR_TS_TYPES, rhoValueTsType, type RhoAbiValueType } from "./abi.js";
 
 /** Options for `generateDeclarations` — all optional. */
 export interface DeclarationOptions {
@@ -41,6 +47,8 @@ export interface DeclarationResult {
   text: string;
   /** How many `export declare function` lines `text` carries. */
   exports: number;
+  /** How many import fields the `RhoImports` interface declares (0 = none emitted). */
+  imports: number;
   /**
    * The exports dropped for cause, in section order: a name that is not a
    * TypeScript identifier, a name another already-declared export took, or a
@@ -89,16 +97,54 @@ interface DeclaredMethod {
 }
 
 /**
+ * One declared import: the (module, field) pair the wasm import section
+ * carries and the RAW boundary values — each flavor maps them itself, since
+ * the raw flavor types a rich value as `number` (the object pointer a direct
+ * host implements the protocol for) while the glue flavor spells the natural
+ * JS row with `| null` on rich results.
+ */
+interface DeclaredImport {
+  module: string;
+  name: string;
+  params: RhoAbiValueType[];
+  result?: RhoAbiValueType;
+}
+
+/**
+ * The law comment the `RhoImports` interface carries: the pointer protocol a
+ * direct host implements, in five lines.
+ */
+const RHO_IMPORTS_DOC = [
+  "/**",
+  " * The host functions this module imports (its `extern` declarations), keyed",
+  " * by the (module, field) names the wasm import section carries — provide one",
+  " * object per module name under `WebAssembly.instantiate`'s imports.",
+  " *",
+  " * A rich value (string, Bytes, Array[byte]) crosses as one i32: the heap",
+  " * object's POINTER, its payload length in the object header at +12. A rich",
+  " * parameter is BORROWED for the call only — the module owns the object and",
+  " * releases it itself, so never retain the pointer (or the bytes it names)",
+  " * past the call. A rich result must be a pointer this module's exported",
+  " * `rho_abi_alloc(len, kind)` returned after the host filled the payload —",
+  " * returning 0 reports allocation failure and traps the call (kind-6 record;",
+  " * the module never UTF-8-validates a host-produced string result, so bytes",
+  " * that are not well-formed UTF-8 read back as U+FFFD per sequence).",
+  " */",
+].join("\n");
+
+/**
  * Walk the section's exports into declarable methods: the `pub fn` exports
  * in order, each either fully mapped or reported in `skipped`. The plumbing
  * names never appear here; a name that cannot be declared (not an
  * identifier, reserved, taken) or a signature outside the boundary table is
- * skipped, never approximated.
+ * skipped, never approximated. The import walk (version 4's table) rides
+ * along: one entry per reachable `extern`, the pointer spelling for rich
+ * values, skipped — as `module.field` — when a type is outside the table.
  */
 function declarableMethods(
   wasm: Uint8Array,
   skipped: string[],
-): { methods: DeclaredMethod[]; compilerVersion: string; version: number } | undefined {
+): { methods: DeclaredMethod[]; imports: DeclaredImport[]; compilerVersion: string; version: number } | undefined {
   const abi = readRhoAbi(wasm);
   if (abi === undefined) return undefined;
 
@@ -121,7 +167,29 @@ function declarableMethods(
     taken.add(exp.name);
     methods.push({ name: exp.name, params: paramTypes as string[], result: resultType });
   }
-  return { methods, compilerVersion: abi.compilerVersion, version: abi.version };
+
+  // The imports: the raw boundary values, one entry per reachable extern.
+  // A value outside the boundary table (only a hand-built module can carry
+  // one — the checker rejects the rest) skips the entry, spelled module.field
+  // in `skipped`.
+  const imports: DeclaredImport[] = [];
+  const inBoundary = (value: RhoAbiValueType): boolean => {
+    if (value.kind === "scalar") return RHO_SCALAR_TS_TYPES[value.name ?? ""] !== undefined;
+    return true;
+  };
+  for (const imp of abi.imports) {
+    if (imp.params.some((p) => !inBoundary(p)) || (imp.result !== undefined && !inBoundary(imp.result))) {
+      skipped.push(`${imp.module}.${imp.name}`);
+      continue;
+    }
+    imports.push({
+      module: imp.module,
+      name: imp.name,
+      params: imp.params,
+      ...(imp.result !== undefined ? { result: imp.result } : {}),
+    });
+  }
+  return { methods, imports, compilerVersion: abi.compilerVersion, version: abi.version };
 }
 
 /**
@@ -132,7 +200,8 @@ function declarableMethods(
  * records types, not parameter names, so parameters are spelled positionally
  * (`arg0`, `arg1`, ...). An export whose name or signature cannot be
  * declared is skipped and reported in `skipped`; `exports` counts only what
- * the text declares.
+ * the text declares. A module whose externs survive the walk additionally
+ * carries the `RhoImports` interface (version 4's import table).
  */
 export function generateDeclarations(
   wasm: Uint8Array,
@@ -155,9 +224,46 @@ export function generateDeclarations(
     return `export declare function ${method.name}(${params}): ${method.result};`;
   });
 
-  if (declared.length > 0) lines.push("");
-  const text = [...lines, ...declared].map((line) => `${line}\n`).join("");
-  return { text, exports: declared.length, skipped };
+  if (declared.length > 0) {
+    lines.push("");
+    lines.push(...declared);
+  }
+
+  // The import surface, grouped per module name in section order. Quoted
+  // keys throughout: an imported file's externs carry qualified field names
+  // (`math::scale`) that are properties, not identifiers. Every extern name
+  // is a rho identifier, so no string literal needs escaping. The pointer
+  // law's spelling: scalars via the table, a rich value always `number`.
+  let importCount = 0;
+  if (walked.imports.length > 0) {
+    const importSpelling = (value: RhoAbiValueType): string => {
+      if (value.kind === "scalar") return RHO_SCALAR_TS_TYPES[value.name ?? ""] ?? "number";
+      return "number";
+    };
+    const byModule = new Map<string, DeclaredImport[]>();
+    for (const imp of walked.imports) {
+      const group = byModule.get(imp.module);
+      if (group === undefined) byModule.set(imp.module, [imp]);
+      else group.push(imp);
+    }
+    if (declared.length === 0) lines.push("");
+    lines.push(RHO_IMPORTS_DOC);
+    lines.push("export interface RhoImports {");
+    for (const [mod, group] of byModule) {
+      lines.push(`  ${JSON.stringify(mod)}: {`);
+      for (const imp of group) {
+        const params = imp.params.map((t, i) => `arg${i}: ${importSpelling(t)}`).join(", ");
+        const result = imp.result === undefined ? "void" : importSpelling(imp.result);
+        lines.push(`    ${JSON.stringify(imp.name)}(${params}): ${result};`);
+      }
+      lines.push("  };");
+    }
+    lines.push("}");
+    importCount = walked.imports.length;
+  }
+
+  const text = lines.map((line) => `${line}\n`).join("");
+  return { text, exports: declared.length, imports: importCount, skipped };
 }
 
 /** The method walk shared with the CLI's glue-flavored declarations. */

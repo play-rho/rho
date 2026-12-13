@@ -111,14 +111,19 @@ describe("export restrictions (E0201)", () => {
     );
   });
 
-  it("keeps extern signatures scalar-only (the rich kinds arrive later there)", () => {
-    const source = 'extern "env" fn send(s: string) -> i32;\nfn main() -> i32 { 0 }';
+  it("keeps extern signatures inside the SAME boundary set the exports use (E0202)", () => {
+    // The rich kinds cross now (the borrow/alloc law in wasm/abiwrappers.ts);
+    // anything past the shared boundary set still names the offending
+    // parameter with the extern's own wording.
+    const ok = check('extern "env" fn send(s: string) -> i32;\nfn main() -> i32 { 0 }');
+    assert.equal(ok.ok, true, JSON.stringify(ok.diagnostics));
+    const source = "extern \"env\" fn send(m: Map[string, i32]);\nfn main() -> i32 { 0 }";
     const result = check(source);
     const hit = result.diagnostics.find((d) => d.code === "E0202");
-    assert.ok(hit !== undefined, "a string extern parameter must still be E0202");
+    assert.ok(hit !== undefined, "a Map extern parameter must still be E0202");
     assert.equal(
       hit.message,
-      "extern 'send' takes a 'string' parameter ('s') — extern parameters support i32, i64, f32, f64, byte and bool",
+      "extern 'send' takes a 'Map[string, i32]' parameter ('m') — extern parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes and Array[byte] so far",
     );
   });
 

@@ -782,8 +782,11 @@ class RcInserter {
    *    loop-carried: the second iteration would read a moved-out slot;
    *  - the scan ahead must find exactly one consuming argument position for
    *    the temp within the window, with nothing else touching either local;
-   *  - calls the two-operand borrow owns (`BORROW_ARGS`) are left to it: the
-   *    borrowed twin reads without consuming and never needs the move.
+ *  - calls the two-operand borrow owns (`BORROW_ARGS`) are left to it: the
+ *    borrowed twin reads without consuming and never needs the move. The
+ *    same veto covers every `borrowArgs` call — an extern's host borrows
+ *    its rich parameters, so the argument keeps its own reference and the
+ *    move (which hands ownership over) would strand it unowned.
    *
    * On success the call ahead is rewritten in place (it has not been walked
    * yet — the same contract as the borrowed-receiver rewrite), the slot is
@@ -835,6 +838,7 @@ class RcInserter {
         }
         if (occurrences > 1) return false; // `f(t, t)` would double-consume
         if (instr.borrowRecv === true && pos === 0) return false; // read-only receiver
+        if (instr.borrowArgs === true) return false; // a fully borrowed call (an extern's host borrows its rich parameters) reads without consuming — the source keeps its own reference and its frame-end drop
         if (BORROW_ARGS.has(instr.func)) return false; // the two-operand borrow owns it
         if (instr.argConv?.[pos] !== undefined) return false; // operand-encoding rewrite
         instrs[i] = { ...instr, args: instr.args.map((arg, idx) => (idx === pos ? src : arg)) };

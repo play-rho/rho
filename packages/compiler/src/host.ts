@@ -36,8 +36,16 @@
  * 4-byte element slots of v2 would have a host and a module disagreeing on
  * every stride), and the byte arrays carry their own disposal tag so the
  * element buffer recycles at cap * 1.
+ *
+ * 3 -> 4: the section records the module's IMPORT surface too — one entry
+ * per reachable `extern` declaration (module name, field name, the same
+ * VALUE encoding per parameter and result) after the export table, so a
+ * binding generator can type the host functions a module expects. Rich
+ * extern values ride the same kinds and the same pointer/ownership law the
+ * rich exports do (parameters borrowed, results allocated through the
+ * module's own `rho_abi_alloc` — see wasm/abiwrappers.ts).
  */
-export const RHO_ABI_VERSION = 3;
+export const RHO_ABI_VERSION = 4;
 
 
 /**

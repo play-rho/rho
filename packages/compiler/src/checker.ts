@@ -636,17 +636,6 @@ function notATypeName(traits: Map<string, TraitDecl>, name: string, place: strin
 }
 
 /**
- * The scalar types an `extern` signature may carry this milestone: the
- * wasm-native values a host hands over the boundary as raw numbers, with no
- * mapping layer. Unit is allowed as a result, not as a parameter. Externs
- * stay scalar-only while the rich boundary (strings and byte buffers) rolls
- * out to the exported side first: an extern's host function would have to
- * produce and release module-owned heap objects on every call, which is a
- * second ownership surface the export side does not need.
- */
-const BOUNDARY_PARAM_NAMES: ReadonlySet<string> = new Set(["i32", "i64", "f32", "f64", "byte", "bool"]);
-
-/**
  * Type-shaped names, for the explicit-type-argument hint on a rejected index:
  * every primitive type's spelling, plus any capitalized identifier (rho
  * declares types capitalized, so a variable named like that is rare enough
@@ -667,15 +656,6 @@ const PRIMITIVE_TYPE_SPELLINGS: ReadonlySet<string> = new Set([
 function looksLikeTypeName(name: string): boolean {
   return PRIMITIVE_TYPE_SPELLINGS.has(name) || /^[A-Z]/.test(name);
 }
-const BOUNDARY_RESULT_NAMES: ReadonlySet<string> = new Set([
-  "i32",
-  "i64",
-  "f32",
-  "f64",
-  "byte",
-  "bool",
-  "unit",
-]);
 
 /** Names the compiled module itself exports; a user function cannot shadow them. */
 const RESERVED_EXPORT_NAMES: ReadonlySet<string> = new Set(["memory", "__rho_live_objects", "_start"]);
@@ -759,12 +739,22 @@ function exportSignatureDiagnostics(
 
 /**
  * The checks every extern declaration must pass before its call sites compile
- * to a wasm import: the signature stays inside the same boundary scalar set
- * the exports use — a call crosses the boundary as raw wasm numbers, so a
- * string or a struct has no mapping to travel by. Each diagnostic names the
- * offending parameter (unlike the export wording, which names only the type):
- * an extern's params come from a signature the author wrote, and the fix is
- * per parameter.
+ * to a wasm import: the signature stays inside the SAME boundary value set
+ * the exports use (`boundaryAbiValue` — scalars plus `string`, `Bytes` and
+ * `Array[byte]`), plus `unit` as a result. A rich value crosses as ONE wasm
+ * i32 — the heap object's pointer, its length in the header at +12 — so the
+ * import keeps the flat scalar shape an import section spells; the ownership
+ * law is the export side's read backwards: a rich parameter is a BORROW (the
+ * module owns the object, releases it through its own reference counting
+ * after the call, and the host must not retain the pointer past the call),
+ * and a rich result is a pointer the host allocated through the module's
+ * exported `rho_abi_alloc` (0 reports allocation failure and the call site
+ * traps — see wasm/abiwrappers.ts, wasm/emit.ts). Anything richer (a struct,
+ * a tuple, `Result`, a wider array, a closure/fn-typed parameter) stays
+ * rejected: `boundaryAbiValue` answers undefined for it and there is no
+ * mapping layer to travel by. Each diagnostic names the offending parameter
+ * (unlike the export wording, which names only the type): an extern's params
+ * come from a signature the author wrote, and the fix is per parameter.
  */
 function externSignatureDiagnostics(
   checker: Checker,
@@ -775,12 +765,12 @@ function externSignatureDiagnostics(
 ): void {
   for (const param of params) {
     if (param.type.kind === "error") continue;
-    const ok = param.type.kind === "prim" && BOUNDARY_PARAM_NAMES.has(param.type.name);
+    const ok = boundaryAbiValue(param.type) !== undefined;
     if (!ok) {
       checker.error(
         externRestriction(
           name,
-          `takes a '${typeName(param.type)}' parameter ('${param.name}') — extern parameters support i32, i64, f32, f64, byte and bool`,
+          `takes a '${typeName(param.type)}' parameter ('${param.name}') — extern parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes and Array[byte] so far`,
         ),
         param.nameSpan,
         "E0202",
@@ -788,12 +778,17 @@ function externSignatureDiagnostics(
     }
   }
   if (returnType.kind !== "error") {
-    const ok = returnType.kind === "prim" && BOUNDARY_RESULT_NAMES.has(returnType.name);
+    // A result may be any boundary value, or unit (nothing comes back — the
+    // section simply omits it, which `boundaryAbiValue` does not cover).
+    const ok =
+      returnType.kind === "prim" && returnType.name === "unit"
+        ? true
+        : boundaryAbiValue(returnType) !== undefined;
     if (!ok) {
       checker.error(
         externRestriction(
           name,
-          `returns '${typeName(returnType)}' — extern results support i32, i64, f32, f64, byte, bool and unit`,
+          `returns '${typeName(returnType)}' — extern results support i32, i64, f32, f64, byte, bool, char, unit, string, Bytes and Array[byte] so far`,
         ),
         returnSpan,
         "E0202",

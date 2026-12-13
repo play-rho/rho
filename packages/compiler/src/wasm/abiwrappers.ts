@@ -40,6 +40,32 @@
  *   `__rho_live_objects`); a host that frees twice corrupts the heap the
  *   same way a double `drop` in rho would.
  *
+ * The same law read BACKWARDS governs an `extern` whose signature carries
+ * rich values (the import side of this boundary): a rich PARAMETER of an
+ * extern is an object the CALLING rho code owns — the module passes the
+ * pointer as the argument (still one i32, length in the header at +12) and
+ * keeps ownership: the host BORROWS the bytes for the duration of the call
+ * only and must not retain the pointer past it, and the caller's ordinary
+ * RC machinery releases the object as usual — no wrapper, no alloc, no
+ * release on the extern path at all. A rich RESULT of an extern is a
+ * pointer the HOST allocated first by calling the module's exported
+ * `rho_abi_alloc` (which is why a module whose reachable externs carry rich
+ * values exports the same alloc/free pair a rich-exporting module does —
+ * scalar-only modules still carry neither): the returned object enters the
+ * module owned at strong RC 1, and the caller's ordinary RC machinery
+ * releases it like anything else. The module TRUSTS the length field the
+ * allocator wrote — the same law its own strings live by — and does NOT
+ * UTF-8-validate a host-produced string result on this path (mirroring the
+ * export side, where the JAVASCRIPT glue validates; a host that hands
+ * garbage bytes gets garbage text, U+FFFD-per-invalid-sequence when it
+ * comes back out through a validating glue). Zero is the failure report: no
+ * heap object can live at 0 (the low memory is the runtime's static data),
+ * so a host that could not allocate — or, under the generated glue, chose
+ * to return null — returns 0, the call site's zero-check fills the trap
+ * record with kind 6 (TRAP_KIND_EXTERN, ir.ts) naming the call site's
+ * source offset, and the call traps. No new object-model state, no
+ * reserved pointer: 0 is simply unreachable for a real allocation.
+ *
  * Allocation failure reports through the build's ordinary OOM mechanism
  * (the kind-2 trap record plus `unreachable`, or the imported `rho.oom` hook
  * in hook builds) — never silently. The length field is authoritative from

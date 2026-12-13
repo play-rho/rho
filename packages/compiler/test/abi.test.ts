@@ -10,6 +10,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
   compile,
+  compileProject,
   RHO_ABI_VERSION,
   ABI_VALUE_KIND_CODES,
   RHO_SCALAR_TS_TYPES,
@@ -79,11 +80,12 @@ function valueBytes(value: RhoAbiValueType): number[] {
   return out;
 }
 
-/** A version-2 `rho_abi` payload's bytes, from parts the tests spell out. */
+/** A version-4 `rho_abi` payload's bytes, from parts the tests spell out. */
 function abiPayload(parts: {
   version?: number;
   compilerVersion?: string;
   exports: { name: string; kind: number; params: RhoAbiValueType[]; result?: RhoAbiValueType }[];
+  imports?: { module: string; name: string; params: RhoAbiValueType[]; result?: RhoAbiValueType }[];
 }): number[] {
   const out: number[] = [];
   const name = (text: string): void => {
@@ -98,16 +100,27 @@ function abiPayload(parts: {
       if (value === 0) break;
     }
   };
+  const sig = (params: RhoAbiValueType[], result?: RhoAbiValueType): void => {
+    u32(params.length);
+    for (const p of params) out.push(...valueBytes(p));
+    out.push(result !== undefined ? 1 : 0);
+    if (result !== undefined) out.push(...valueBytes(result));
+  };
   u32(parts.version ?? RHO_ABI_VERSION);
   name(parts.compilerVersion ?? "");
   u32(parts.exports.length);
   for (const exp of parts.exports) {
     name(exp.name);
     out.push(exp.kind);
-    u32(exp.params.length);
-    for (const p of exp.params) out.push(...valueBytes(p));
-    out.push(exp.result !== undefined ? 1 : 0);
-    if (exp.result !== undefined) out.push(...valueBytes(exp.result));
+    sig(exp.params, exp.result);
+  }
+  // Version 4's import table; the hand-built sections default to none.
+  const imps = parts.imports ?? [];
+  u32(imps.length);
+  for (const imp of imps) {
+    name(imp.module);
+    name(imp.name);
+    sig(imp.params, imp.result);
   }
   return out;
 }
@@ -299,7 +312,59 @@ describe("abi: absent and synthetic sections", () => {
           result: { kind: "array-byte" },
         },
       ],
+      imports: [],
     });
+  });
+
+  it("parses version 4's import table: one entry per extern, keyed by the pair", () => {
+    const wasm = module(customSection("rho_abi", abiPayload({
+      exports: [{ name: "memory", kind: KIND_MEMORY, params: [] }],
+      imports: [
+        { module: "env", name: "probe", params: [S("i32"), { kind: "string" }], result: { kind: "bytes" } },
+        { module: "env", name: "note", params: [{ kind: "array-byte" }] },
+      ],
+    })));
+    assert.deepEqual(readRhoAbi(wasm)!.imports, [
+      { module: "env", name: "probe", params: [S("i32"), { kind: "string" }], result: { kind: "bytes" } },
+      { module: "env", name: "note", params: [{ kind: "array-byte" }] },
+    ]);
+    // The emitter records the REAL module's externs the same way: rich kinds
+    // read back by kind, a module-qualified field by its pair.
+    const project = compileProject(
+      [
+        'import "m.rho";',
+        'extern "env" fn grab(b: Bytes) -> string;',
+        "fn main() -> i32 {",
+        "  m::noop();",
+        '  if grab(bytes_new()) != "" { return 1; }',
+        "  0",
+        "}",
+        "",
+      ].join("\n"),
+      {
+        resolve: (path) =>
+          path === "m.rho"
+            ? 'extern "env" fn drop_one(a: Array[byte]);\nfn noop() { drop_one(array_new()); }\n'
+            : null,
+      },
+    );
+    assert.equal(project.result.ok, true, JSON.stringify(project.result.diagnostics));
+    const compiled = readRhoAbi(project.result.wasm!)!;
+    assert.deepEqual(compiled.imports, [
+      { module: "env", name: "grab", params: [{ kind: "bytes" }], result: { kind: "string" } },
+      { module: "env", name: "m::drop_one", params: [{ kind: "array-byte" }] },
+    ]);
+  });
+
+  it("returns undefined for every truncation of the import table", () => {
+    const full = abiPayload({
+      exports: [],
+      imports: [{ module: "env", name: "f", params: [S("i32")], result: S("i64") }],
+    });
+    for (let cut = 0; cut < full.length; cut++) {
+      const wasm = module(customSection("rho_abi", full.slice(0, cut)));
+      assert.equal(readRhoAbi(wasm), undefined, `import-table payload truncated to ${cut} bytes`);
+    }
   });
 
   it("steps over other custom sections and still finds rho_abi", () => {

@@ -58,6 +58,7 @@ import {
   FloatClassOp,
 } from "./checker.js";
 import type { Span } from "./span.js";
+import { boundaryAbiValue } from "./abi.js";
 
 /** The exact smallest-normal constants for the is_normal builtin: comparison
  * against these pins the IEEE category (see FLOAT_CLASS_OPS in checker.ts). */
@@ -4925,10 +4926,37 @@ class Lowerer {
       this.evalExpr(expr.args[i]!, undefined);
     }
 
-    if (dst !== undefined) {
-      this.emit({ k: "call", dst: dst.index, func: sig.name, args });
+    // An extern call only READS its heap arguments: the host borrows the
+    // objects for the duration of the call, and the module's own reference
+    // counting releases them afterwards — so the RC pass must keep the
+    // argument slots' ownership exactly as it found it (`borrowArgs`, the
+    // same law the borrowed string/bytes runtime twins carry). The call
+    // site's span rides along for the cold path where a rich result came
+    // back 0: the trap record names this offset (see wasm/emit.ts). A rich
+    // result in a discarded position still gets a throwaway temp — the
+    // host-allocated object needs an owner so the RC pass releases it, and
+    // the call site's zero-check needs a slot to test (the closure path
+    // does the same for the same reason).
+    const isExtern = sig.extern !== undefined;
+    const target =
+      isExtern && dst === undefined && richExternResult(sig.returnType)
+        ? this.newTemp(sig.returnType, "externDiscard")
+        : dst;
+    if (target !== undefined && target.wasm !== "none") {
+      this.emit({
+        k: "call",
+        dst: target.index,
+        func: sig.name,
+        args,
+        ...(isExtern ? { borrowArgs: true, span: expr.span } : {}),
+      });
     } else {
-      this.emit({ k: "call", func: sig.name, args });
+      this.emit({
+        k: "call",
+        func: sig.name,
+        args,
+        ...(isExtern ? { borrowArgs: true, span: expr.span } : {}),
+      });
     }
   }
 
@@ -5648,11 +5676,26 @@ interface MatchValue {
 }
 
 /**
+ * Whether a type is a rich boundary value (string, Bytes, Array[byte]) — the
+ * extern result kinds whose pointer enters the module owned (strong RC 1, the
+ * allocator's) and whose 0 return means allocation failure. The shared table
+ * is `boundaryAbiValue` (abi.ts); this wrapper narrows it to the rich row.
+ */
+function richExternResult(type: RhoType): boolean {
+  const value = boundaryAbiValue(type);
+  return value !== undefined && value.kind !== "scalar";
+}
+
+/**
  * The IR stub for an extern declaration: the declared signature with no body,
  * carrying the wasm import pair. The emitter turns reachable stubs into
  * import entries and binds their call sites by name; the IR passes see an
- * empty body over scalar params (the checker restricted the signature) and
- * have nothing to transform.
+ * empty body and have nothing to transform. The stub's params carry
+ * `heap: false` even for the rich kinds: a heap flag would make the balance
+ * verifier demand a release no body ever performs, and the stub names no
+ * frame — the borrow law for a rich parameter lives at the CALL SITES (rc.ts
+ * keeps their argument slots' ownership because the lowerer marks the call
+ * `borrowArgs`), not in a callee that does not exist.
  */
 function externStub(sig: FnSignature): IrFunc {
   const params: IrLocal[] = sig.params.map((param, index) => ({
@@ -5660,8 +5703,6 @@ function externStub(sig: FnSignature): IrFunc {
     name: param.name,
     type: param.type,
     wasm: wasmOf(param.type),
-    // Boundary scalars only: an extern never passes a heap value (the
-    // checker's signature restriction is what keeps this honest).
     heap: false,
     isParam: true,
     isTemp: false,

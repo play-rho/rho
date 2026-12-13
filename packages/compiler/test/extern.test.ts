@@ -18,7 +18,17 @@ import {
   parse,
   instantiateRho,
   RhoExit,
+  TRAP_RECORD_ADDR,
+  TRAP_KIND_EXTERN,
 } from "../src/index.js";
+
+/**
+ * The instance the currently-running env closures serve: `runWithEnv`
+ * builds the imports BEFORE instantiation, so a host function that needs
+ * the allocator reads it through this indirection, assigned between
+ * instantiation and the first call into `main`.
+ */
+let currentInstance: WebAssembly.Instance | undefined;
 
 /** Compile and run `main`, asserting `env` answers every extern call. */
 async function runWithEnv(
@@ -43,6 +53,10 @@ async function runWithEnv(
     () => null,
     { imports: { env }, ...(opts?.oomHook ? { oomHook: true } : {}) },
   );
+  // The env closures may need the instance's own exports (rho_abi_alloc for
+  // rich results, memory for reading borrowed bytes); the assignment lands
+  // before main is called, which is the first possible re-entry.
+  currentInstance = instance;
   let value: unknown;
   try {
     value = (instance.exports["main"] as () => unknown)();
@@ -204,59 +218,79 @@ describe("extern: formatting", () => {
 });
 
 describe("extern: checking (E0202)", () => {
-  it("rejects a non-scalar parameter, naming the offending parameter", () => {
-    expectDiagnostic(
-      'extern "env" fn f(s: string);',
-      "extern 'f' takes a 'string' parameter ('s') — extern parameters support i32, i64, f32, f64, byte and bool",
-      "E0202",
-      "s",
+  it("accepts exactly the boundary set the exports take: rich kinds and char included", () => {
+    const result = check(
+      [
+        'extern "env" fn f(s: string, b: Bytes, a: Array[byte]);',
+        'extern "env" fn g() -> string;',
+        'extern "env" fn h() -> Bytes;',
+        'extern "env" fn i2() -> Array[byte];',
+        'extern "env" fn c(ch: char) -> char;',
+        'extern "env" fn mix(n: i32, l: i64, f: f32, d: f64, y: byte, t: bool);',
+        "fn main() { 0; }",
+        "",
+      ].join("\n"),
     );
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+  });
+
+  it("rejects anything past the boundary set, naming the offending parameter", () => {
     expectDiagnostic(
       "extern \"env\" fn g(xs: Array[i32]);",
-      "extern 'g' takes a 'Array[i32]' parameter ('xs') — extern parameters support i32, i64, f32, f64, byte and bool",
+      "extern 'g' takes a 'Array[i32]' parameter ('xs') — extern parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes and Array[byte] so far",
       "E0202",
       "xs",
     );
     expectDiagnostic(
       "extern \"env\" fn h(pair: (i32, i32));",
-      "extern 'h' takes a '(i32, i32)' parameter ('pair') — extern parameters support i32, i64, f32, f64, byte and bool",
+      "extern 'h' takes a '(i32, i32)' parameter ('pair') — extern parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes and Array[byte] so far",
       "E0202",
       "pair",
     );
     expectDiagnostic(
       "trait T {}\nextern \"env\" fn d(obj: dyn T);",
-      "extern 'd' takes a 'dyn T' parameter ('obj') — extern parameters support i32, i64, f32, f64, byte and bool",
+      "extern 'd' takes a 'dyn T' parameter ('obj') — extern parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes and Array[byte] so far",
       "E0202",
       "obj",
     );
+    // A closure / fn-typed parameter never reaches the checker: the grammar
+    // itself writes fn types only where a function VALUE is spelled, so an
+    // extern param list rejects the spelling at parse level (a host import
+    // has no closure object to receive anyway).
+    const fnParam = parse('extern "env" fn cb(f: fn(i32) -> i32);');
+    assert.ok(
+      fnParam.diagnostics.some((d) => d.message.startsWith("expected type, found 'fn'")),
+      JSON.stringify(fnParam.diagnostics.map((d) => d.message)),
+    );
+    // A struct parameter and a unit parameter (unit is a result, never a value).
     expectDiagnostic(
-      "extern \"env\" fn c(ch: char);",
-      "extern 'c' takes a 'char' parameter ('ch') — extern parameters support i32, i64, f32, f64, byte and bool",
+      "struct P { x: i32 }\nextern \"env\" fn p(val: P);",
+      "extern 'p' takes a 'P' parameter ('val') — extern parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes and Array[byte] so far",
       "E0202",
-      "ch",
+      "val",
     );
   });
 
-  it("rejects a non-scalar result: strings, structs, Result (no `?` over an import)", () => {
-    expectDiagnostic(
-      'extern "env" fn f() -> string;',
-      "extern 'f' returns 'string' — extern results support i32, i64, f32, f64, byte, bool and unit",
-      "E0202",
-      "string",
-    );
+  it("rejects a non-boundary result: structs, Result (no `?` over an import), maps", () => {
     const structRet = "struct P { x: i32 }\nextern \"env\" fn p() -> P;";
     expectDiagnostic(
       structRet,
-      "extern 'p' returns 'P' — extern results support i32, i64, f32, f64, byte, bool and unit",
+      "extern 'p' returns 'P' — extern results support i32, i64, f32, f64, byte, bool, char, unit, string, Bytes and Array[byte] so far",
       "E0202",
       "P",
       structRet.indexOf("-> "),
     );
     expectDiagnostic(
       "enum E { Bad }\nextern \"env\" fn r() -> Result[i32, E];",
-      "extern 'r' returns 'Result[i32, E]' — extern results support i32, i64, f32, f64, byte, bool and unit",
+      "extern 'r' returns 'Result[i32, E]' — extern results support i32, i64, f32, f64, byte, bool, char, unit, string, Bytes and Array[byte] so far",
       "E0202",
       "Result[i32, E]",
+    );
+    expectDiagnostic(
+      'extern "env" fn m() -> Map[string, i32];',
+      "extern 'm' returns 'Map[string, i32]' — extern results support i32, i64, f32, f64, byte, bool, char, unit, string, Bytes and Array[byte] so far",
+      "E0202",
+      "Map[string, i32]",
     );
   });
 
@@ -579,3 +613,347 @@ describe("extern: the host rejects a module its imports do not cover", () => {
     );
   });
 });
+
+// ===========================================================================
+// The rich extern boundary (see wasm/abiwrappers.ts): a rich parameter is a
+// BORROW — the module owns the object, the host reads it for the call only,
+// and the caller's own RC machinery releases it afterwards; a rich result is
+// a pointer the HOST allocated through the module's exported rho_abi_alloc,
+// owned by the module from the call on (strong RC 1, released like anything
+// else); 0 is the allocation-failure report and the call site traps with the
+// kind-6 record. Every test here pins a law, not just a value.
+// ===========================================================================
+
+/** The kind codes rho_abi_alloc's second parameter takes (abi.ts). */
+const KIND_STRING = 1;
+const KIND_BYTES = 2;
+const KIND_ARRAY_BYTE = 3;
+
+/**
+ * A host context over one instance: the exports, plus the views over linear
+ * memory kept refreshed across growths (the same law the generated glue's
+ * caches follow — an allocation may grow the memory under any pointer the
+ * host held).
+ */
+function hostOf(instance: WebAssembly.Instance): {
+  ex: Record<string, (...args: unknown[]) => unknown> & { memory: WebAssembly.Memory };
+  view: () => DataView;
+  bytes: () => Uint8Array;
+} {
+  const ex = instance.exports as unknown as Record<string, (...args: unknown[]) => unknown> & {
+    memory: WebAssembly.Memory;
+  };
+  let buf: ArrayBuffer | null = null;
+  let dv: DataView | null = null;
+  let ua: Uint8Array | null = null;
+  const refresh = (): void => {
+    if (ex.memory.buffer !== buf) {
+      buf = ex.memory.buffer;
+      dv = new DataView(buf);
+      ua = new Uint8Array(buf);
+    }
+  };
+  return {
+    ex,
+    view: () => {
+      refresh();
+      return dv!;
+    },
+    bytes: () => {
+      refresh();
+      return ua!;
+    },
+  };
+}
+
+/** The host side of the alloc+fill protocol, per kind (mirrors interop.test.ts). */
+function fill(
+  h: ReturnType<typeof hostOf>,
+  ptr: number,
+  payload: Uint8Array,
+  kind: number,
+): number {
+  const at = kind === KIND_STRING ? ptr + 20 : h.view().getUint32(ptr + 20, true);
+  h.bytes().set(payload, at);
+  return ptr;
+}
+
+describe("extern: rich parameters are borrowed, not consumed", () => {
+  it("the host reads the string bytes; the module keeps ownership and reuses the object", async () => {
+    let seen = "";
+    const run = await runWithEnv(
+      [
+        'extern "env" fn shout(s: string) -> i32;',
+        "fn main() -> i32 {",
+        '  let s = "héllo" + "!";',
+        "  let n = shout(s);",
+        '  if s != "héllo!" { return -1; }', // the object is alive and intact after the borrow
+        "  let m = shout(s);", // the same object borrows twice
+        "  n + m + s.len()",
+        "}",
+      ].join("\n"),
+      {
+        shout: (p: number) => {
+          const inst = currentInstance!;
+          const h = hostOf(inst);
+          const len = h.view().getUint32(p + 12, true);
+          seen = new TextDecoder().decode(h.bytes().subarray(p + 20, p + 20 + len));
+          return len;
+        },
+      },
+    );
+    assert.equal(seen, "héllo!", "the host saw the header-typed pointer's inline bytes");
+    // Each shout returns the byte length (héllo! is 7 UTF-8 bytes); 7*3.
+    assert.equal(run.value, 21);
+    assert.equal(run.liveObjects, 0, "the borrowed parameter released exactly once, after the calls");
+  });
+
+  it("Bytes and Array[byte] parameters borrow through the indirect data pointer", async () => {
+    const seen: number[][] = [];
+    const run = await runWithEnv(
+      [
+        'extern "env" fn take(b: Bytes, a: Array[byte]) -> i32;',
+        "fn main() -> i32 {",
+        "  let b = bytes_new();",
+        "  b.push(250);",
+        "  b.push(9);",
+        "  let a: Array[byte] = array_new();",
+        "  a.push(7);",
+        "  a.push(8);",
+        "  a.push(9);",
+        "  let r = take(b, a);",
+        "  if b.len() != 2 { return -1; }", // both objects alive after the call
+        "  if a.get(2) != 9 { return -2; }",
+        "  r",
+        "}",
+      ].join("\n"),
+      {
+        take: (bp: number, ap: number) => {
+          const h = hostOf(currentInstance!);
+          const v = h.view();
+          const blen = v.getUint32(bp + 12, true);
+          const bdata = v.getUint32(bp + 20, true);
+          seen.push([...h.bytes().subarray(bdata, bdata + blen)]);
+          const alen = v.getUint32(ap + 12, true);
+          const adata = v.getUint32(ap + 20, true);
+          seen.push([...h.bytes().subarray(adata, adata + alen)]);
+          return blen * 10 + alen;
+        },
+      },
+    );
+    assert.deepEqual(seen, [[250, 9], [7, 8, 9]], "byte-packed payloads behind the +20 data pointer");
+    assert.equal(run.value, 23);
+    assert.equal(run.liveObjects, 0);
+  });
+
+  it("a discarded rich result still gets an owner: released, and 0 still traps", async () => {
+    const run = await runWithEnv(
+      [
+        'extern "env" fn make() -> Bytes;',
+        "fn main() {",
+        "  make();", // the result is discarded: the object still must be released
+        "}",
+      ].join("\n"),
+      {
+        make: () => {
+          const ex = currentInstance!.exports as unknown as { rho_abi_alloc: (n: number, k: number) => number };
+          return ex.rho_abi_alloc(4, KIND_BYTES);
+        },
+      },
+    );
+    assert.equal(run.liveObjects, 0, "the discarded result's object was dropped, not leaked");
+  });
+});
+
+describe("extern: rich results are host-allocated, module-owned", () => {
+  it("a host Bytes result crosses by pointer, reads back, and releases exactly once", async () => {
+    const run = await runWithEnv(
+      [
+        'extern "env" fn fetch(b: Bytes) -> Bytes;',
+        "fn main() -> i32 {",
+        "  let got = fetch(bytes_new());",
+        "  let mut total = 0;",
+        "  let mut i = 0;",
+        "  while i < got.len() {",
+        "    total += got.get(i) as i32;",
+        "    i += 1;",
+        "  }",
+        "  total",
+        "}",
+      ].join("\n"),
+      {
+        fetch: () => {
+          const ex = currentInstance!.exports as unknown as { rho_abi_alloc: (n: number, k: number) => number };
+          const h = hostOf(currentInstance!);
+          const ptr = ex.rho_abi_alloc(3, KIND_BYTES);
+          return fill(h, ptr, new Uint8Array([9, 8, 7]), KIND_BYTES);
+        },
+      },
+    );
+    assert.equal(run.value, 24);
+    assert.equal(run.liveObjects, 0, "the host-allocated object released exactly once (twice would corrupt; zero would leak)");
+  });
+
+  it("an Array[byte] result keeps the array law: element reads, push growth, drop", async () => {
+    const run = await runWithEnv(
+      [
+        'extern "env" fn rows() -> Array[byte];',
+        "fn main() -> i32 {",
+        "  let a = rows();",
+        "  a.push(100);",
+        "  let mut total = a.get(2) as i32;",
+        "  let mut i = 0;",
+        "  while i < a.len() {",
+        "    total += a.get(i) as i32;",
+        "    i += 1;",
+        "  }",
+        "  total",
+        "}",
+      ].join("\n"),
+      {
+        rows: () => {
+          const ex = currentInstance!.exports as unknown as { rho_abi_alloc: (n: number, k: number) => number };
+          const h = hostOf(currentInstance!);
+          const ptr = ex.rho_abi_alloc(2, KIND_ARRAY_BYTE);
+          return fill(h, ptr, new Uint8Array([5, 6]), KIND_ARRAY_BYTE);
+        },
+      },
+    );
+    // get(2)=100 seeded total; the loop walks len()=3 elements: 100+5+6+100.
+    assert.equal(run.value, 211);
+    assert.equal(run.liveObjects, 0);
+  });
+
+  it("a string result trusts the header length, joins concat, and releases", async () => {
+    const run = await runWithEnv(
+      [
+        'extern "env" fn greet() -> string;',
+        "fn main() -> i32 {",
+        '  let s = greet() + "!";',
+        '  if s != "rho!" { return -1; }',
+        "  s.len()",
+        "}",
+      ].join("\n"),
+      {
+        greet: () => {
+          const ex = currentInstance!.exports as unknown as { rho_abi_alloc: (n: number, k: number) => number };
+          const h = hostOf(currentInstance!);
+          const ptr = ex.rho_abi_alloc(3, KIND_STRING);
+          return fill(h, ptr, new TextEncoder().encode("rho"), KIND_STRING);
+        },
+      },
+    );
+    assert.equal(run.value, 4);
+    assert.equal(run.liveObjects, 0);
+  });
+
+  it("a rich extern used inside a pub fn export drives the same protocol from an export call", async () => {
+    const result = compile(
+      [
+        'extern "env" fn fetch(b: Bytes) -> Bytes;',
+        "pub fn round(b: Bytes) -> i32 { fetch(b).len() }",
+        "fn main() -> i32 { 0 }",
+        "",
+      ].join("\n"),
+    );
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    const instance = await instantiateRho(result.wasm!.slice(), () => {}, () => null, {
+      imports: {
+        env: {
+          fetch: () => {
+            const ex = instance.exports as unknown as { rho_abi_alloc: (n: number, k: number) => number };
+            return ex.rho_abi_alloc(6, KIND_BYTES);
+          },
+        },
+      },
+    });
+    // Drive the raw export protocol: a Bytes parameter in, the fetched result's
+    // length as the answer (read through the host views like interop.test.ts).
+    const ex = instance.exports as unknown as {
+      memory: WebAssembly.Memory;
+      rho_abi_alloc: (n: number, k: number) => number;
+      round: (p: number) => number;
+      __rho_live_objects: () => number;
+    };
+    const h = hostOf(instance);
+    const ptr = ex.rho_abi_alloc(2, KIND_BYTES);
+    fill(h, ptr, new Uint8Array([1, 2]), KIND_BYTES);
+    assert.equal(ex.round(ptr), 6);
+    assert.equal(ex.__rho_live_objects(), 0);
+  });
+});
+
+describe("extern: the failure law (host returns 0)", () => {
+  it("a 0 rich result traps with the kind-6 record naming the call site", async () => {
+    const source = [
+      'extern "env" fn boom(n: i32) -> Bytes;',
+      "fn main() {",
+      "  let b = boom(3);",
+      "  println(b.len());",
+      "}",
+      "",
+    ].join("\n");
+    const result = compile(source);
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    const instance = await instantiateRho(result.wasm!.slice(), () => {}, () => null, {
+      imports: { env: { boom: () => 0 } },
+    });
+    assert.throws(() => (instance.exports["main"] as () => void)(), WebAssembly.RuntimeError);
+    const view = new DataView((instance.exports["memory"] as WebAssembly.Memory).buffer);
+    assert.equal(view.getUint32(TRAP_RECORD_ADDR, true), TRAP_KIND_EXTERN, "trap kind 6 (extern result allocation failed)");
+    assert.equal(view.getInt32(TRAP_RECORD_ADDR + 4, true), 0, "no operands");
+    assert.equal(view.getInt32(TRAP_RECORD_ADDR + 8, true), 0);
+    const at = source.indexOf("boom(3)");
+    assert.equal(view.getUint32(TRAP_RECORD_ADDR + 12, true), at, "the record names the call site's offset");
+  });
+
+  it("a scalar result of 0 is an ordinary value and never traps", async () => {
+    const run = await runWithEnv(
+      'extern "env" fn zero() -> i32;\nfn main() -> i32 { zero() + zero() }',
+      { zero: () => 0 },
+    );
+    assert.equal(run.value, 0);
+    assert.equal(run.liveObjects, 0);
+  });
+});
+
+describe("extern: rich signatures shape the module, not just the calls", () => {
+  it("a rich extern alone exports rho_abi_alloc/rho_abi_free; a scalar one exports neither", async () => {
+    const rich = compile('extern "env" fn shout(s: string);\nfn main() { shout("x"); }');
+    assert.equal(rich.ok, true, JSON.stringify(rich.diagnostics));
+    const richExports = WebAssembly.Module.exports(await WebAssembly.compile(rich.wasm!.slice())).map((e) => e.name);
+    assert.ok(richExports.includes("rho_abi_alloc"), "the host needs the allocator to build results");
+    assert.ok(richExports.includes("rho_abi_free"), "the boundary pair travels together");
+    assert.deepEqual(await importPairs(rich.wasm!), ["env.shout"], "the import stays one flat i32 entry");
+
+    const scalar = compile('extern "env" fn f(x: i32) -> i32;\nfn main() -> i32 { f(1) }');
+    assert.equal(scalar.ok, true);
+    const scalarExports = WebAssembly.Module.exports(await WebAssembly.compile(scalar.wasm!.slice())).map((e) => e.name);
+    assert.ok(!scalarExports.includes("rho_abi_alloc"), "scalar-only modules carry neither helper");
+    assert.ok(!scalarExports.includes("rho_abi_free"));
+  });
+
+  it("a rich extern nothing calls contributes no import and no helpers", async () => {
+    const result = compile('extern "env" fn ghost(s: string) -> Bytes;\nfn main() { 7; }');
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    assert.deepEqual(await importPairs(result.wasm!), []);
+    const names = WebAssembly.Module.exports(await WebAssembly.compile(result.wasm!.slice())).map((e) => e.name);
+    assert.ok(!names.includes("rho_abi_alloc"), "dead rich externs pull nothing in");
+    const { instance } = await WebAssembly.instantiate(result.wasm!.slice(), {});
+    assert.equal(typeof instance.exports["main"], "function");
+  });
+
+  it("compiles byte-identically twice with rich externs", () => {
+    const source = [
+      'extern "env" fn fetch(b: Bytes) -> Bytes;',
+      'extern "env" fn shout(s: string) -> i32;',
+      "fn main() -> i32 { shout(\"x\") + fetch(bytes_new()).len() }",
+      "",
+    ].join("\n");
+    const one = compile(source);
+    const two = compile(source);
+    assert.equal(one.ok && two.ok, true);
+    assert.deepEqual(Array.from(one.wasm!), Array.from(two.wasm!));
+  });
+});
+

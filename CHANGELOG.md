@@ -6,6 +6,41 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- `extern` declarations now take the rich boundary set the exports take:
+  `string`, `Bytes` and `Array[byte]` cross an import as ONE wasm i32 — the
+  heap object's pointer, its length in the object header at +12. A rich
+  parameter is a BORROW: the calling rho code keeps ownership, the host reads
+  the bytes for the call only, and the module's own reference counting
+  releases the object afterwards (no wrapper, no alloc, no release on the
+  extern path). A rich result is a pointer the host allocated by calling the
+  module's exported `rho_abi_alloc(len, kind)` first — the module takes it
+  owned at strong RC 1 and releases it like anything else — so a module whose
+  reachable externs carry rich values exports the same alloc/free pair a
+  rich-exporting module does. Zero is the allocation-failure report: the call
+  site checks a rich result for 0 and traps with a new kind-6 trap record
+  naming the call site's source offset (a scalar 0 result is an ordinary
+  value, never checked; the record lives in ir.ts as `TRAP_KIND_EXTERN`).
+  The signature rules collapse onto the one shared boundary table
+  (`boundaryAbiValue`): exports and externs accept exactly the same set
+  (scalars plus the rich kinds), so the two surfaces cannot drift; anything
+  past it (structs, tuples, `Result`, wider arrays) stays rejected, and
+  closure/fn-typed parameters are unspellable in a param list at parse level.
+  The `rho_abi` section records the import surface too — one entry per
+  reachable extern keyed by the (module, field) pair under the same
+  value-kind encoding the exports use — bumping the ABI version to 4. The
+  raw `.d.ts` gains a `RhoImports` interface under the pointer law (a rich
+  value is `number`); the web glue WRAPS rich externs instead of passing
+  them through: a rich parameter arrives decoded (a JS string, or a live
+  `Uint8Array` view over module memory borrowed for the call only), a rich
+  result may be a JS string/`Uint8Array` the wrapper allocates through the
+  module's own allocator — or null, which crosses as 0 and traps with the
+  kind-6 record — and anything else raises `TypeError` naming the import; a
+  bool cell converts between the JS boolean and its wasm i32 (strictly), and
+  the glue's `.d.ts` spells the imports as a typed `RhoImports` interface
+  with `| null` on rich results.
+
 ### Changed
 
 - `Array[byte]` is byte-packed: element i lives at data + i, one byte per

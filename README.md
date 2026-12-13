@@ -366,16 +366,28 @@ The declarations alone compile — and, as the block above shows, the import sec
 carries what a call reaches, so this module instantiates with an empty import object.
 The law:
 
-- The signature stays inside the boundary scalar set — `i32`, `i64`, `f32`, `f64`,
-  `byte` and `bool` as parameters, those plus `unit` as a result — because an extern's
-  values cross the boundary as raw wasm numbers, with no mapping layer and no reference
-  counting. Exported functions may additionally take `string`, `Bytes` and
-  `Array[byte]`, whose objects cross under the alloc/free ownership contract above;
-  an extern cannot, because a host-supplied function would have to produce and release
-  module-owned objects on every call — its own ownership surface, not landed yet. Both
-  surfaces reject anything richer (a struct, `Result`), naming the offending parameter.
-  Type parameters are rejected too: calls monomorphize per call site, and a host
-  import has no per-instantiation function.
+- The signature takes exactly the same boundary value set the exports take — `i32`,
+  `i64`, `f32`, `f64`, `byte`, `bool`, `char` plus the rich `string`, `Bytes` and
+  `Array[byte]`, with `unit` allowed as a result — because a rich value crosses as ONE
+  wasm i32: the heap object's pointer, its payload length in the object header at +12
+  (the same encoding the exports use; see the ownership contract above). A rich
+  parameter is a BORROW: the module owns the object, the host reads the bytes for the
+  duration of the call only, and the module's own reference counting releases the
+  object afterwards. A rich result is a pointer the host allocated first by calling
+  the module's exported `rho_abi_alloc(len, kind)` and filled (inline at ptr+20 for a
+  string, byte-packed behind the data pointer at +20 for the buffer kinds); the module
+  takes ownership at strong RC 1 and releases it like anything else — which is why a
+  module whose reachable externs carry rich values exports the same alloc/free pair a
+  rich-exporting module does (scalar-only modules still carry neither). The module
+  trusts the length field and does not UTF-8-validate a host-produced string on this
+  path; a host that hands garbage bytes gets garbage text (U+FFFD per invalid sequence
+  when it comes back out through a validating glue). Zero is the failure report: no
+  heap object can live at address 0, so a host that could not allocate returns 0 and
+  the call site traps with a kind-6 trap record naming the call (a scalar result of 0
+  is an ordinary value and never checked). Both surfaces reject anything richer (a
+  struct, a tuple, `Result`, a wider array), naming the offending parameter. Type
+  parameters are rejected too: calls monomorphize per call site, and a host import has
+  no per-instantiation function.
 - The host supplies each function at instantiation under the declared names — the
   compiler's `instantiateRho` takes them through its `imports` option (`env.now_ms` and
   `env.random_get` for the block above); `rho run` provides no extern imports yet, so a
@@ -384,8 +396,8 @@ The law:
   prefix (`math::scale`), so two files can declare the same extern without colliding.
 - An extern is an import, never an export: `pub extern` is a parse error. One import
   entry is emitted per extern the code can actually reach, in declaration order; an
-  extern nothing calls contributes none, which keeps the import section to what the
-  module's behavior justifies.
+  extern nothing calls contributes none — no import, and no alloc/free helpers — which
+  keeps the import section to what the module's behavior justifies.
 
 The module's export surface travels in the binary too: every module carries a `rho_abi`
 custom section with the ABI version, the compiler version, and each export's boundary
@@ -396,14 +408,31 @@ extension replaced by `.d.ts` — one `export declare function` per exported `pu
 each exactly typed by the boundary mapping: `i32`, `f32`, `f64`, `byte` and `char`
 are `number` (a `char` is its code point), `i64` is `bigint`, `bool` is `boolean`, a
 unit result is `void`, `string` is
-`string`, and `Bytes`/`Array[byte]` are `Uint8Array`. The output compiles under
-`strict` and contains no `any`. Nothing else is declared yet, deliberately: `memory`,
-the leak counter, the boundary's alloc/free helpers, `main` and the `_start` wrapper
-are the module's own plumbing, not its library API, and signatures beyond these —
-structs, collections of non-bytes, `Option`/`Result` — are rejected at the boundary.
-`rho package` ships the declarations in the archive when `dts = true`.
+`string`, and `Bytes`/`Array[byte]` are `Uint8Array` — plus, when the module declares
+externs, a `RhoImports` interface naming the host functions the import section
+carries, keyed by module: a rich value spells `number` there (the pointer law a
+direct host implements itself: parameters borrowed for the call only, results
+allocated through the module's own `rho_abi_alloc`, 0 reporting allocation failure).
+The output compiles under `strict` and contains no `any`. Nothing else is declared
+yet, deliberately: `memory`, the leak counter, the boundary's alloc/free helpers,
+`main` and the `_start` wrapper are the module's own plumbing, not its library API,
+and signatures beyond these — structs, collections of non-bytes, `Option`/`Result` —
+are rejected at the boundary. `rho package` ships the declarations in the archive
+when `dts = true`.
 
-Exported functions accept `char` and the rich kinds where externs stay scalar: a
+The glue wraps the import side too: a rich extern parameter arrives decoded — a JS
+`string`, or a live `Uint8Array` view over module memory the host borrows for the
+call only (the module owns the object; never retain the view past the call, and a
+growth detaches it) — and a rich extern result may be a plain JS `string` or
+`Uint8Array`, which the wrapper allocates through the module's own `rho_abi_alloc`,
+or `null`, which crosses as 0 and traps the call with the kind-6 record. Anything
+else raises a `TypeError` naming the import — validation on the JAVASCRIPT side of
+the boundary, the layer every export argument is validated on; a `bool` crossing
+converts between the JS boolean and its wasm i32, and the generated `.d.ts` types
+the imports through a `RhoImports` interface (a rich result spelling `| null`, the
+failure law).
+
+Exported functions take `char` and the rich kinds exactly as externs do: a
 `char` rides the wasm i32 its code point occupies and maps to that number by default,
 with a per-export configuration mapping it to a one-character string instead (a
 parameter must hold exactly one code point, astral included; a result outside the
@@ -580,10 +609,10 @@ Works today:
   language server
 - Host functions declared in rho: `extern "env" fn now_ms() -> f64;` imports a function
   the host supplies at instantiation, and its calls compile like any call — through
-  generics, as function values, inside `pub fn` exports and around `?`. Signatures stay
-  inside the boundary scalar set (see the law above — exported functions go beyond it
-  with the heap-backed kinds; externs cannot, their ownership surface is not landed),
-  the emitted module
+  generics, as function values, inside `pub fn` exports and around `?`. Signatures take
+  the same boundary set the exports take (scalars plus `string`, `Bytes` and
+  `Array[byte]` under the borrow/alloc law of the boundary contract above; a rich
+  result coming back 0 traps with the kind-6 record), the emitted module
   carries one import per reachable extern (declaration order; an uncalled one emits
   none), and the language server's hover, completions and outline list externs like the
   functions they are

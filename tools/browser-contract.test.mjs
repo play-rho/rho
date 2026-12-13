@@ -66,6 +66,7 @@ import {
 } from "../packages/compiler/dist/src/index.js";
 import { findBrowser, launchBrowser } from "../packages/site/test/browser.mjs";
 import { launchSafari } from "./safari-driver.mjs";
+import { generateGlue } from "../packages/cli/dist/glue.js";
 
 /** Compile through the real pipeline and hand back the exact wasm bytes. */
 function compileOk(source) {
@@ -1042,6 +1043,98 @@ window.runContract = ${SAFARI_RUNNER};
 
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const messageOf = (e) => (e instanceof Error ? e.message : String(e));
+
+// The generated web glue (the ES module `rho build --web` writes) driven in
+// the page itself: the glue text ships as a blob module, the host functions
+// are page-side, and one rich-extern round trip pins the borrow/alloc law in
+// a second engine — string parameter decoded for the host, Bytes result
+// allocated through the module's own rho_abi_alloc by the wrapper, byte for
+// byte back out, nothing live. The glue is browser-usable by construction
+// (zero Node-only APIs); this is the check of that claim.
+const GLUE_RUNNER = `
+  async (glueText, wasmB64) => {
+    const bytes = Uint8Array.from(atob(wasmB64), (c) => c.charCodeAt(0));
+    const url = URL.createObjectURL(new Blob([glueText], { type: "text/javascript" }));
+    try {
+      const mod = await import(url);
+      const seen = { text: null };
+      const m = await mod.load(bytes, {
+        imports: {
+          env: {
+            shout: (s) => {
+              seen.text = s;
+              return new TextEncoder().encode(s).length;
+            },
+            fetch: () => new Uint8Array([114, 104, 111]),
+            flip: (t) => t,
+          },
+        },
+      });
+      const out = m.drive("h\u00e9llo");
+      return { out, seen: seen.text, live: m.liveObjects() };
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  }
+`;
+
+describe("browser contract: the generated web glue with rich externs in Chrome", () => {
+  const executable = findBrowser();
+  const skip =
+    executable === undefined ? "no Chrome or Chromium found (set RHO_BROWSER)" : false;
+  let browser;
+
+  before(async () => {
+    if (executable === undefined) return;
+    browser = await launchBrowser(executable);
+  });
+
+  after(async () => {
+    await browser?.close();
+  });
+
+  it("a rich extern round-trips through the glue: decoded param in, allocated result out, clean heap", { skip }, async () => {
+    const source = [
+      'extern "env" fn shout(s: string) -> i32;',
+      'extern "env" fn fetch(b: Bytes) -> Bytes;',
+      'extern "env" fn flip(t: bool) -> bool;',
+      "pub fn drive(s: string) -> string {",
+      "  let n = shout(s);",
+      "  let got = fetch(bytes_new());",
+      "  if !flip(n == s.len()) { return \"\"; }",
+      "  let mut out = \"\";",
+      "  let mut i = 0;",
+      "  while i < got.len() {",
+      '    out = out + "${(got.get(i) as byte) as char}";',
+      "    i += 1;",
+      "  }",
+      "  out",
+      "}",
+      "fn main() -> i32 { 0 }",
+      "",
+    ].join("\n");
+    const compiled = compileOk(source);
+    const imports = WebAssembly.Module.imports(await WebAssembly.compile(compiled.slice())).map((imp) => ({
+      module: imp.module,
+      name: imp.name,
+      kind: imp.kind,
+    }));
+    const generated = generateGlue(compiled, imports);
+    assert.ok(generated !== undefined, "the glue generates");
+    const page = await browser.open({ url: "about:blank" });
+    try {
+      const report = await page.evaluate(
+        `(${GLUE_RUNNER})(${JSON.stringify(generated.js)}, ${JSON.stringify(b64(compiled))})`,
+      );
+      assert.equal(report.out, "rho", "the fetched payload crossed back as the string result");
+      assert.equal(report.seen, "h\u00e9llo", "the string parameter arrived decoded, multi-byte intact");
+      assert.equal(report.live, 0, "the borrowed parameter and the allocated result balanced");
+      assert.deepEqual(page.problems, []);
+    } finally {
+      await page.close();
+    }
+  });
+});
 
 describe("browser contract: module surface in Safari (opt-in)", () => {
   const enabled = process.env.RHO_SAFARI === "1";

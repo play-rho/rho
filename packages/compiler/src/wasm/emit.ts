@@ -48,7 +48,8 @@
  *   called extern loads with an empty import object.
  * - Custom sections: the standard `name` section (module and function names
  *   for profilers) and rho's `rho_abi` section (ABI version, compiler
- *   version, export signatures)
+ *   version, export signatures, and the import signatures of the reachable
+ *   `extern` declarations)
  *
  * Zero Node-only dependencies for browser compatibility.
  */
@@ -162,6 +163,7 @@ import {
   TRAP_KIND_ASSERT,
   TRAP_KIND_DEPTH,
   TRAP_KIND_DIV_FAULT,
+  TRAP_KIND_EXTERN,
   TRAP_KIND_INDEX_OOB,
   TRAP_KIND_NONE,
   TRAP_KIND_OOM,
@@ -7115,7 +7117,36 @@ class FuncEmitter {
               // reinterprets to f32 before it lands in the f32-typed temp.
               w.byte(OP_F32_REINTERPRET_I32);
             }
-            this.endDst(instr, dst);
+            if (this.isRichExternResult(instr.func)) {
+              // A rich extern result enters the module OWNED (the host
+              // allocated it through rho_abi_alloc at strong RC 1 — see
+              // wasm/abiwrappers.ts), and 0 is the one value no object can
+              // occupy: the host's allocation-failure report. Store the
+              // pointer (a tee when the planner folded this set into a
+              // consuming push — the stack keeps the value either way),
+              // re-read it, and branch to the cold path on zero; the cold
+              // path fills the trap record with kind 6 and the call site's
+              // own offset (the lowerer carried the span). A scalar result
+              // of 0 is an ordinary value and never checked.
+              if (this.plan.deferSet.has(instr)) {
+                w.byte(OP_LOCAL_TEE).u32(dst);
+              } else {
+                w.byte(OP_LOCAL_SET).u32(dst);
+              }
+              w.byte(OP_LOCAL_GET).u32(dst);
+              w.byte(OP_I32_EQZ);
+              w.byte(OP_IF).byte(BLOCK_VOID);
+              w.byte(OP_I32_CONST).s32(TRAP_KIND_EXTERN);
+              w.byte(OP_I32_CONST).s32(0);
+              w.byte(OP_I32_CONST).s32(0);
+              w.byte(OP_I32_CONST).s32(instr.span?.start ?? 0);
+              w.byte(OP_I32_CONST).s32(0);
+              w.byte(OP_I32_CONST).s32(0);
+              w.byte(OP_CALL).u32(rt(FN_RHO_TRAP));
+              w.byte(OP_END);
+            } else {
+              this.endDst(instr, dst);
+            }
           }
         } else {
           // If callee returned a value that caller ignored, drop it from stack.
@@ -7393,6 +7424,23 @@ class FuncEmitter {
     if (this.runtimeWithResult?.has(name)) return true;
     const fn = this.allFuncs?.get(name);
     return fn !== undefined && fn.wasmRet !== "none";
+  }
+
+  /**
+   * Whether `name` is an extern declaration whose result is a rich boundary
+   * value (string, Bytes, Array[byte]): the call sites of such an import
+   * check the returned pointer for 0 — the host's allocation-failure report
+   * (TRAP_KIND_EXTERN, ir.ts) — and every other extern result crosses
+   * unchecked, because a scalar 0 is an ordinary value. The lowerer gives
+   * even a discarded rich result a throwaway slot, so the zero-check's tee
+   * always has its local.
+   */
+  private isRichExternResult(name: string): boolean {
+    const fn = this.allFuncs?.get(name);
+    if (fn === undefined || fn.extern === undefined) return false;
+    const value =
+      fn.retType.kind === "prim" && fn.retType.name === "unit" ? undefined : boundaryAbiValue(fn.retType);
+    return value !== undefined && value.kind !== "scalar";
   }
 
   allFuncs: Map<string, IrFunc> | undefined;
@@ -8347,15 +8395,25 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   }
   // The rich boundary (strings and byte buffers crossing as heap pointers
   // with the length in the object header at +12 — see wasm/abiwrappers.ts):
-  // an export whose signature carries a rich value needs the host-side
-  // `rho_abi_alloc(len, kind)` allocator exported (and `rho_drop` under its
-  // boundary name `rho_abi_free` for the release side). Every rich value is
-  // one wasm i32 — the object pointer — so the export always IS the
-  // function itself: no adapters stand between the host and the module, for
-  // parameters or for results. The helpers call the runtime directly —
-  // hand-emitted bodies, not IR, so the walks above cannot see them. Seeds
-  // pull `rho_alloc`/`rho_raw_alloc` in through RUNTIME_DEPS.
+  // an export or a REACHABLE extern whose signature carries a rich value
+  // needs the host-side `rho_abi_alloc(len, kind)` allocator exported (and
+  // `rho_drop` under its boundary name `rho_abi_free` for the release side).
+  // For the exports every rich value is one wasm i32 — the object pointer —
+  // so the export always IS the function itself: no adapters stand between
+  // the host and the module. For the externs the same pointer law holds: a
+  // rich parameter is a borrow of an object the module owns, and a rich
+  // RESULT is a pointer the HOST allocated through `rho_abi_alloc` — which
+  // is exactly why a rich extern forces the helpers out: the host has
+  // nothing to allocate through without them. The helpers call the runtime
+  // directly — hand-emitted bodies, not IR, so the walks above cannot see
+  // them. Seeds pull `rho_alloc`/`rho_raw_alloc` in through RUNTIME_DEPS.
   let hasRichBoundary = false;
+  let hasRichExternResult = false;
+  const richResultOf = (fn: IrFunc): boolean => {
+    const value =
+      fn.retType.kind === "prim" && fn.retType.name === "unit" ? undefined : boundaryAbiValue(fn.retType);
+    return value !== undefined && value.kind !== "scalar";
+  };
   for (const fn of keptFuncs) {
     if (fn.exported !== true || fn.name === "main") continue;
     if (
@@ -8363,14 +8421,24 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
         const value = boundaryAbiValue(p.type);
         return value !== undefined && value.kind !== "scalar";
       }) ||
-      (() => {
-        const value =
-          fn.retType.kind === "prim" && fn.retType.name === "unit" ? undefined : boundaryAbiValue(fn.retType);
-        return value !== undefined && value.kind !== "scalar";
-      })()
+      richResultOf(fn)
     ) {
       hasRichBoundary = true;
       break;
+    }
+  }
+  for (const fn of keptExterns) {
+    if (
+      fn.params.some((p) => {
+        const value = boundaryAbiValue(p.type);
+        return value !== undefined && value.kind !== "scalar";
+      })
+    ) {
+      hasRichBoundary = true;
+    }
+    if (richResultOf(fn)) {
+      hasRichBoundary = true;
+      hasRichExternResult = true;
     }
   }
   if (hasRichBoundary) {
@@ -8378,6 +8446,14 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     // The free side is the runtime's own disposal walk, exported under its
     // boundary name — no second body to include.
     called.add("rho_drop");
+  }
+  if (hasRichExternResult) {
+    // Every call site of a rich-result extern checks the returned pointer
+    // for 0 (allocation failure — TRAP_KIND_EXTERN) and traps through
+    // `__rho_trap`; the hand-emitted checks are not IR, so the helper is
+    // seeded here. An uncalled rich extern keeps neither the helper nor the
+    // import (keptExterns is the reachable set).
+    called.add("__rho_trap");
   }
   for (let grew = true; grew; ) {
     grew = false;
@@ -9007,7 +9083,10 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
 
   // Custom section `rho_abi` — rho's own metadata block, the glue's first
   // read after instantiation: format version (RHO_ABI_VERSION), compiler
-  // version, then every export with its boundary signature. A mismatched
+  // version, then every export with its boundary signature, then (version 4)
+  // every reachable `extern` declaration with its boundary signature keyed
+  // by the (module, field) pair the import section carries — a binding
+  // generator types the host functions from the module alone. A mismatched
   // glue and module fail loudly here instead of corrupting memory.
   const abiPayload = new ByteWriter();
   const abiValue = (value: RhoAbiValueType): void => {
@@ -9023,6 +9102,22 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     for (const p of exp.sig?.params ?? []) abiValue(p);
     abiPayload.byte(exp.sig?.result !== undefined ? 1 : 0);
     if (exp.sig?.result !== undefined) abiValue(exp.sig.result);
+  }
+  // The import table: the reachable externs in declaration order — exactly
+  // the entries the import section carries (the compiler's WASI/oom shims
+  // are the runtime's plumbing, never recorded). Every extern passed the
+  // checker's boundary set, so the classifier never misses here; a rich
+  // value reads back by its kind, spelling the same borrow/alloc contract
+  // the exports' rich rows do (wasm/abiwrappers.ts).
+  abiPayload.u32(keptExterns.length);
+  for (const fn of keptExterns) {
+    const ext = fn.extern!;
+    abiPayload.name(ext.module).name(ext.name);
+    abiPayload.u32(fn.params.length);
+    for (const p of fn.params) abiValue(boundaryAbiValue(p.type)!);
+    const result = fn.wasmRet === "none" ? undefined : boundaryAbiValue(fn.retType)!;
+    abiPayload.byte(result !== undefined ? 1 : 0);
+    if (result !== undefined) abiValue(result);
   }
   const abiSection = new ByteWriter();
   abiSection.name("rho_abi").raw(abiPayload.bytes);
