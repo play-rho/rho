@@ -24,6 +24,8 @@ import {
   ForStmt,
   IdentExpr,
   IfExpr,
+  IndexExpr,
+  IndexTarget,
   InterpStringExpr,
   MatchArm,
   MatchExpr,
@@ -35,6 +37,8 @@ import {
   UnaryExpr,
   IntLitExpr,
   WhileStmt,
+  BreakStmt,
+  ContinueStmt,
   LetStmt,
   ReturnStmt,
 } from "./ast.js";
@@ -321,6 +325,35 @@ interface LoopCtx {
   /** forRange inclusive: the end bound, for the "last iteration" guard. */
   end?: IrLocal | undefined;
   inclusive?: boolean | undefined;
+  /** The loop's AST statement, when it is a `while`/`for` body being lowered. */
+  node?: WhileStmt | ForStmt | undefined;
+}
+
+/**
+ * One labeled jump (`break label;` / `continue label;`) found in a subtree:
+ * `target` is the loop statement the checker resolved the label to, and
+ * `plain` records that the target is the innermost loop at the site — such a
+ * jump needs no flag, a single branch does the whole job.
+ */
+interface LabeledJumpSite {
+  stmt: BreakStmt | ContinueStmt;
+  isContinue: boolean;
+  target: WhileStmt | ForStmt;
+  plain: boolean;
+}
+
+/**
+ * Flags for one labeled loop: one i32 local per jump kind any inner jump uses.
+ * A labeled jump that crosses at least one loop boundary sets its flag and
+ * branches out of the innermost loop; every enclosing loop then propagates the
+ * flag with a body-end `if flag { break }` until the target loop consumes it
+ * (`if flag { flag = 0; break }` / `... continue }`). Regions between the site
+ * and the target guard their remaining statements with the same flags, so
+ * nothing runs on a path a labeled jump abandoned.
+ */
+interface LabelFlags {
+  brk?: IrLocal | undefined;
+  cont?: IrLocal | undefined;
 }
 
 /**
@@ -463,6 +496,14 @@ class Lowerer {
    * per-function state.
    */
   private readonly devirtFacts = new Map<number, string>();
+  /**
+   * Labeled loops whose bodies are currently being lowered, by label name:
+   * the flag locals their inner labeled jumps set and the body-end machinery
+   * consumes. Entries exist exactly while the target loop's body lowers, so
+   * every flag reference in between resolves; entries are per function
+   * (cleared with the rest of the per-function state).
+   */
+  private readonly labelFlags = new Map<string, LabelFlags>();
   /**
    * Local index -> hoisted closure body name for values allocated by an
    * `allocClosure` emitted in this frame (closure sites, method values,
@@ -647,6 +688,7 @@ class Lowerer {
     this.currentSig = sig;
     this.currentEnvLocal = undefined;
     this.devirtFacts.clear();
+    this.labelFlags.clear();
     this.closureProvenance.clear();
 
     const params: IrLocal[] = [];
@@ -1046,6 +1088,7 @@ class Lowerer {
       declSpan: pending.expr.span,
     };
     this.devirtFacts.clear();
+    this.labelFlags.clear();
     this.closureProvenance.clear();
 
     // The env parameter is an owned heap reference: the RC pass releases it
@@ -1238,35 +1281,358 @@ class Lowerer {
   /** Function body: the tail expression (if any) is returned. */
   private lowerFnBody(block: BlockExpr): void {
     this.pushScope();
-    for (const stmt of block.stmts) {
-      this.lowerStmt(stmt);
-    }
     const ret = this.currentSig!.returnType;
-    if (block.tail !== undefined) {
+    const lowerTail = (t: Expr): void => {
       if (isUnitType(ret)) {
-        this.evalExpr(block.tail, undefined);
+        this.evalExpr(t, undefined);
       } else {
-        const temp = this.evalToTemp(block.tail, "fnTail", true);
+        const temp = this.evalToTemp(t, "fnTail", true);
         if (temp !== undefined) {
           this.emit({ k: "return", src: temp.index });
         } else {
           this.emit({ k: "return" });
         }
       }
-    }
+    };
+    this.lowerStmtList(block.stmts, block.tail, lowerTail);
     this.popScope();
   }
 
   /** Statement-position block: the tail expression is evaluated and discarded. */
   private lowerStmtBlock(block: BlockExpr): void {
     this.pushScope();
-    for (const stmt of block.stmts) {
-      this.lowerStmt(stmt);
-    }
-    if (block.tail !== undefined) {
-      this.evalExpr(block.tail, undefined);
-    }
+    this.lowerStmtList(block.stmts, block.tail, (t) => this.evalExpr(t, undefined));
     this.popScope();
+  }
+
+  /**
+   * Lower a statement list with the labeled-jump guards. The region's owner is
+   * the innermost loop on the lowering stack (undefined at function level).
+   * After a statement that may execute a labeled jump escaping past this
+   * region, the remaining statements and the region's tail run inside an `if`
+   * that checks the escape flags: a flagged jump only branches out of the
+   * innermost loop, so every level between the site and the target must skip
+   * its leftover iteration code on the way up.
+   */
+  private lowerStmtList(
+    stmts: Stmt[],
+    tail: Expr | undefined,
+    lowerTail: (t: Expr) => void,
+  ): void {
+    const ownerLoop = this.loopStack[this.loopStack.length - 1]?.node;
+    let i = 0;
+    for (; i < stmts.length; i++) {
+      const stmt = stmts[i]!;
+      this.lowerStmt(stmt);
+      const escapes = this.escapeFlagsOf(stmt, ownerLoop);
+      if (escapes.length === 0) continue;
+      if (i + 1 < stmts.length || tail !== undefined) {
+        this.emitEscapeGuard(escapes, () => {
+          for (i++; i < stmts.length; i++) {
+            this.lowerStmt(stmts[i]!);
+          }
+          if (tail !== undefined) lowerTail(tail);
+        });
+      }
+      return;
+    }
+    if (tail !== undefined) lowerTail(tail);
+  }
+
+  // ------------------------------------------------------------------
+  // Labeled loops: flag locals, escape scans, guards and body-end exits
+  // ------------------------------------------------------------------
+
+  /**
+   * The escape flags a single statement may leave set when it completes: the
+   * flag of every labeled jump inside it whose target loop encloses this
+   * region. Jumps whose target lies inside the statement are consumed at that
+   * inner loop's own body end and do not concern this region; plain jumps
+   * (target is the site's innermost loop) branch exactly and set no flag.
+   */
+  private escapeFlagsOf(stmt: Stmt, ownerLoop: WhileStmt | ForStmt | undefined): IrLocal[] {
+    const scan = this.scanLabeledJumps([stmt], undefined, ownerLoop);
+    const flags = new Set<IrLocal>();
+    for (const site of scan.sites) {
+      if (site.plain) continue;
+      if (scan.loopsSeen.has(site.target)) continue;
+      const label = site.target.label;
+      if (label === undefined) continue;
+      const entry = this.labelFlags.get(label);
+      const flag = site.isContinue ? entry?.cont : entry?.brk;
+      if (flag !== undefined) flags.add(flag);
+    }
+    return [...flags];
+  }
+
+  /**
+   * Collect every labeled jump in a statement list. `loopsSeen` records the
+   * loop statements the walk descended into, so a caller can tell whether a
+   * jump's target lies inside the scanned subtree (its flag is consumed there)
+   * or above it (the flag escapes the subtree). The walk stops at closure
+   * bodies — labels never reach across a closure boundary, the checker
+   * already rejects those — and skips loop conditions and for-iterables,
+   * where the checker rejects every jump form.
+   */
+  private scanLabeledJumps(
+    stmts: Stmt[],
+    tail: Expr | undefined,
+    ownerLoop: WhileStmt | ForStmt | undefined,
+  ): { sites: LabeledJumpSite[]; loopsSeen: Set<WhileStmt | ForStmt> } {
+    const sites: LabeledJumpSite[] = [];
+    const loopsSeen = new Set<WhileStmt | ForStmt>();
+    const chain: (WhileStmt | ForStmt)[] = [];
+
+    const visitExpr = (expr: Expr): void => {
+      switch (expr.kind) {
+        case "BlockExpr":
+          this.scanBlockInto(expr, visitStmt, visitExpr);
+          break;
+        case "IfExpr":
+          visitExpr(expr.cond);
+          this.scanBlockInto(expr.thenBranch, visitStmt, visitExpr);
+          if (expr.elseBranch !== undefined) {
+            if (expr.elseBranch.kind === "IfExpr") {
+              visitExpr(expr.elseBranch);
+            } else {
+              this.scanBlockInto(expr.elseBranch, visitStmt, visitExpr);
+            }
+          }
+          break;
+        case "MatchExpr":
+          visitExpr(expr.scrutinee);
+          for (const arm of expr.arms) {
+            if (arm.guard !== undefined) visitExpr(arm.guard);
+            visitExpr(arm.body);
+          }
+          break;
+        case "ClosureExpr":
+          break; // another function: its labels are checked separately
+        case "CallExpr":
+          visitExpr(expr.callee);
+          for (const arg of expr.args) visitExpr(arg);
+          break;
+        case "UnaryExpr":
+          visitExpr(expr.operand);
+          break;
+        case "BinaryExpr":
+          visitExpr(expr.left);
+          visitExpr(expr.right);
+          break;
+        case "FieldExpr":
+          visitExpr(expr.object);
+          break;
+        case "IndexExpr":
+          visitExpr(expr.object);
+          visitExpr(expr.index);
+          break;
+        case "TryExpr":
+          visitExpr(expr.expr);
+          break;
+        case "CastExpr":
+          visitExpr(expr.expr);
+          break;
+        case "StructLitExpr":
+          for (const field of expr.fields) visitExpr(field.value);
+          break;
+        case "TupleExpr":
+          for (const elem of expr.elems) visitExpr(elem);
+          break;
+        case "InterpStringExpr":
+          for (const part of expr.parts) {
+            if (part.kind === "expr") visitExpr(part.expr);
+          }
+          break;
+        default:
+          break;
+      }
+    };
+
+    const visitStmt = (stmt: Stmt): void => {
+      switch (stmt.kind) {
+        case "WhileStmt":
+        case "ForStmt": {
+          loopsSeen.add(stmt);
+          chain.push(stmt);
+          this.scanBlockInto(stmt.body, visitStmt, visitExpr);
+          chain.pop();
+          break;
+        }
+        case "BreakStmt":
+        case "ContinueStmt": {
+          if (stmt.label === undefined) break;
+          const target = this.check.labelTargets.get(stmt);
+          if (target === undefined) break; // checker reported; lower best-effort
+          const innermost = chain.length > 0 ? chain[chain.length - 1]! : ownerLoop;
+          sites.push({
+            stmt,
+            isContinue: stmt.kind === "ContinueStmt",
+            target,
+            plain: target === innermost,
+          });
+          break;
+        }
+        case "LetStmt":
+          visitExpr(stmt.init);
+          break;
+        case "AssignStmt":
+          if (stmt.target.kind !== "VarTarget") visitExpr(stmt.target.object);
+          if (stmt.target.kind === "IndexTarget") visitExpr(stmt.target.index);
+          visitExpr(stmt.value);
+          break;
+        case "ExprStmt":
+          visitExpr(stmt.expr);
+          break;
+        case "ReturnStmt":
+          if (stmt.value !== undefined) visitExpr(stmt.value);
+          break;
+      }
+    };
+
+    for (const stmt of stmts) visitStmt(stmt);
+    if (tail !== undefined) visitExpr(tail);
+    return { sites, loopsSeen };
+  }
+
+  private scanBlockInto(
+    block: BlockExpr,
+    visitStmt: (s: Stmt) => void,
+    visitExpr: (e: Expr) => void,
+  ): void {
+    for (const stmt of block.stmts) visitStmt(stmt);
+    if (block.tail !== undefined) visitExpr(block.tail);
+  }
+
+  /**
+   * Allocate the flag locals a labeled loop's inner jumps set, registered for
+   * the body's lowering and removed afterwards. Called with the loop-level
+   * scan of its body, so only kinds actually used get a local.
+   */
+  private registerLabelFlags(stmt: WhileStmt | ForStmt, sites: LabeledJumpSite[]): void {
+    if (stmt.label === undefined) return;
+    let entry = this.labelFlags.get(stmt.label);
+    for (const site of sites) {
+      if (site.target !== stmt) continue;
+      if (entry === undefined) {
+        entry = {};
+        this.labelFlags.set(stmt.label, entry);
+      }
+      if (site.isContinue) {
+        if (entry.cont === undefined) entry.cont = this.newTemp(BOOL_TYPE, `contFlag.${stmt.label}`);
+      } else {
+        if (entry.brk === undefined) entry.brk = this.newTemp(BOOL_TYPE, `brkFlag.${stmt.label}`);
+      }
+    }
+  }
+
+  private unregisterLabelFlags(stmt: WhileStmt | ForStmt): void {
+    if (stmt.label !== undefined) this.labelFlags.delete(stmt.label);
+  }
+
+  /** Store 1 into an escape flag: a labeled jump is in flight. */
+  private emitFlagSet(flag: IrLocal): void {
+    const one = this.newTemp(BOOL_TYPE, "flagSet");
+    this.emit({ k: "const", dst: one.index, wasm: "i32", value: 1 });
+    this.emit({ k: "storeLocal", dst: flag.index, src: one.index, wasm: "i32" });
+  }
+
+  /** Store 0 into an escape flag: the target loop consumed the jump. */
+  private emitFlagClear(flag: IrLocal): void {
+    const zero = this.newTemp(BOOL_TYPE, "flagClr");
+    this.emit({ k: "const", dst: zero.index, wasm: "i32", value: 0 });
+    this.emit({ k: "storeLocal", dst: flag.index, src: zero.index, wasm: "i32" });
+  }
+
+  /** `if flag != 0 { body }` — one escape-flag test. */
+  private emitIfFlagSet(flag: IrLocal, body: () => void): void {
+    const isSet = this.newTemp(BOOL_TYPE, "jumpFlag");
+    const zero = this.newTemp(BOOL_TYPE, "jumpZero");
+    this.emit({ k: "const", dst: zero.index, wasm: "i32", value: 0 });
+    this.emit({
+      k: "binop",
+      dst: isSet.index,
+      op: "ne",
+      wasm: "i32",
+      lhs: flag.index,
+      rhs: zero.index,
+    });
+    const list: IrInstr[] = [];
+    this.intoList(list, body);
+    this.emit({ k: "if", cond: isSet.index, then: list, else: [] });
+  }
+
+  /**
+   * Emit a nested `if` chain whose innermost else holds `rest`: every
+   * in-flight escape flag skips the region's remaining code, so a labeled
+   * jump's abandoned iteration never runs the statements after its site.
+   */
+  private emitEscapeGuard(flags: IrLocal[], rest: () => void): void {
+    if (flags.length === 0) {
+      rest();
+      return;
+    }
+    const flag = flags[0]!;
+    const isSet = this.newTemp(BOOL_TYPE, "escFlag");
+    const zero = this.newTemp(BOOL_TYPE, "escZero");
+    this.emit({ k: "const", dst: zero.index, wasm: "i32", value: 0 });
+    this.emit({
+      k: "binop",
+      dst: isSet.index,
+      op: "ne",
+      wasm: "i32",
+      lhs: flag.index,
+      rhs: zero.index,
+    });
+    const restList: IrInstr[] = [];
+    this.intoList(restList, () => this.emitEscapeGuard(flags.slice(1), rest));
+    this.emit({ k: "if", cond: isSet.index, then: [], else: restList });
+  }
+
+  /**
+   * The body-end machinery of a loop whose body may complete with a
+   * labeled-jump flag set. Flags targeting loops above this one propagate
+   * (`if flag { break }` — the target consumes them further up, so they stay
+   * set); this loop's own flags are consumed: cleared, then the branch —
+   * `break` exits, `continue` re-runs this loop (a desugared `for` steps its
+   * counter or index first, exactly like a plain `continue`).
+   */
+  private emitLoopJumpExits(
+    stmt: WhileStmt | ForStmt,
+    ctx: LoopCtx,
+    sites: LabeledJumpSite[],
+  ): void {
+    const handled = new Set<string>();
+    for (const site of sites) {
+      if (site.plain || site.target === stmt) continue;
+      const label = site.target.label;
+      if (label === undefined) continue;
+      const key = `${label}\u0000${site.isContinue ? "c" : "b"}`;
+      if (handled.has(key)) continue;
+      handled.add(key);
+      const entry = this.labelFlags.get(label);
+      const flag = site.isContinue ? entry?.cont : entry?.brk;
+      if (flag === undefined) continue;
+      this.emitIfFlagSet(flag, () => {
+        this.emit({ k: "brk" });
+      });
+    }
+    if (stmt.label === undefined) return;
+    const entry = this.labelFlags.get(stmt.label);
+    if (entry?.brk !== undefined) {
+      const flag = entry.brk;
+      this.emitIfFlagSet(flag, () => {
+        this.emitFlagClear(flag);
+        this.emit({ k: "brk" });
+      });
+    }
+    if (entry?.cont !== undefined) {
+      const flag = entry.cont;
+      this.emitIfFlagSet(flag, () => {
+        this.emitFlagClear(flag);
+        if (ctx.kind !== "while") this.emitForStep(ctx);
+        this.emit({ k: "continue" });
+      });
+    }
   }
 
   // ------------------------------------------------------------------
@@ -1291,23 +1657,64 @@ class Lowerer {
         this.lowerReturn(stmt);
         break;
       case "BreakStmt":
-        this.emit({ k: "brk" });
+        this.lowerBreak(stmt);
         break;
-      case "ContinueStmt": {
-        // A `continue` in a desugared for loop must advance the counter or
-        // index before jumping back to the loop head, or the loop would spin
-        // on the same iteration forever.
-        const ctx = this.loopStack[this.loopStack.length - 1];
-        if (ctx !== undefined && ctx.kind !== "while") {
-          this.emitForStep(ctx);
-        }
-        this.emit({ k: "continue" });
+      case "ContinueStmt":
+        this.lowerContinue(stmt);
         break;
-      }
       case "ExprStmt": {
         this.evalToTemp(stmt.expr, "stmt");
         break;
       }
+    }
+  }
+
+  /**
+   * `break` / `break label`. A plain break — or one whose target is the
+   * innermost loop — is a single branch out of the loop, exactly as before.
+   * A labeled break crossing at least one loop boundary sets its target's
+   * flag first: the branch itself only exits the innermost loop, and the
+   * enclosing body-end checks and region guards carry the exit the rest of
+   * the way up.
+   */
+  private lowerBreak(stmt: BreakStmt): void {
+    if (stmt.label !== undefined) {
+      const target = this.check.labelTargets.get(stmt);
+      const ctx = this.loopStack[this.loopStack.length - 1];
+      if (target !== undefined && ctx?.node !== undefined && ctx.node !== target) {
+        const flags = this.labelFlags.get(stmt.label);
+        if (flags?.brk !== undefined) this.emitFlagSet(flags.brk);
+      }
+    }
+    this.emit({ k: "brk" });
+  }
+
+  /**
+   * `continue` / `continue label`. A plain continue steps the desugared for's
+   * counter or index, then branches to the loop head. A labeled continue
+   * targeting an outer loop sets that loop's continue flag and breaks out of
+   * the innermost loop; the target's body-end consumption clears the flag,
+   * steps the target loop (if it is a desugared for), and branches to its
+   * condition — the exact semantics of jumping straight to that loop's head.
+   */
+  private lowerContinue(stmt: ContinueStmt): void {
+    const ctx = this.loopStack[this.loopStack.length - 1];
+    let plain = true;
+    if (stmt.label !== undefined) {
+      const target = this.check.labelTargets.get(stmt);
+      if (target !== undefined && ctx?.node !== undefined && ctx.node !== target) {
+        plain = false;
+        const flags = this.labelFlags.get(stmt.label);
+        if (flags?.cont !== undefined) this.emitFlagSet(flags.cont);
+      }
+    }
+    if (plain) {
+      if (ctx !== undefined && ctx.kind !== "while") {
+        this.emitForStep(ctx);
+      }
+      this.emit({ k: "continue" });
+    } else {
+      this.emit({ k: "brk" });
     }
   }
 
@@ -1466,6 +1873,9 @@ class Lowerer {
       }
       return { kind: "local", local: entry };
     }
+    // Index targets resolve in lowerIndexAssign (lowerAssign routes them there
+    // before this point); reaching this line with one is unreachable.
+    if (target.kind === "IndexTarget") return undefined;
     const objType = this.typeOf(target.object);
     if (objType.kind !== "struct") return undefined;
     const field = objType.def.fields.find((f) => f.name === target.field);
@@ -1476,6 +1886,10 @@ class Lowerer {
   }
 
   private lowerAssign(stmt: AssignStmt): void {
+    if (stmt.target.kind === "IndexTarget") {
+      this.lowerIndexAssign(stmt, stmt.target);
+      return;
+    }
     const resolved = this.resolveTarget(stmt.target);
     if (resolved === undefined) {
       // Invalid target (compile already failed); evaluate for completeness.
@@ -1800,13 +2214,22 @@ class Lowerer {
       this.evalExpr(stmt.cond, condTemp);
     });
 
+    const ctx: LoopCtx = { kind: "while", node: stmt };
+    // One scan drives the whole labeled-jump machinery: the flags this loop's
+    // own label needs, the escapes its body leaves set, and its body-end
+    // propagation checks.
+    const jumpSites = this.scanLabeledJumps(stmt.body.stmts, stmt.body.tail, stmt).sites;
+    this.registerLabelFlags(stmt, jumpSites);
+
     const bodyInstrs: IrInstr[] = [];
     this.intoList(bodyInstrs, () => {
-      this.loopStack.push({ kind: "while" });
+      this.loopStack.push(ctx);
       this.lowerStmtBlock(stmt.body);
       this.loopStack.pop();
+      this.emitLoopJumpExits(stmt, ctx, jumpSites);
     });
 
+    this.unregisterLabelFlags(stmt);
     this.emit({ k: "while", condInstrs, cond: condTemp.index, body: bodyInstrs });
   }
 
@@ -1988,6 +2411,15 @@ class Lowerer {
       // The body re-runs every iteration: assignments inside it are
       // loop-carried, so devirtualization facts die before the body lowers.
       this.killFactsAssignedIn(stmt.body);
+      const ctx: LoopCtx = {
+        kind: "forRange",
+        cursor,
+        end: endTemp,
+        inclusive: iterable.inclusive,
+        node: stmt,
+      };
+      const jumpSites = this.scanLabeledJumps(stmt.body.stmts, stmt.body.tail, stmt).sites;
+      this.registerLabelFlags(stmt, jumpSites);
       this.intoList(bodyInstrs, () => {
         // Bind the loop variable from the counter, like `let v = ctr;`.
         const loopVar = this.makeLocal(varType, stmt.name, false, false);
@@ -1997,14 +2429,16 @@ class Lowerer {
 
         this.pushScope();
         this.declareInScope(stmt.name, loopVar);
-        this.loopStack.push({ kind: "forRange", cursor, end: endTemp, inclusive: iterable.inclusive });
+        this.loopStack.push(ctx);
         this.lowerStmtBlock(stmt.body);
         this.loopStack.pop();
         this.popScope();
 
-        this.emitForStep({ kind: "forRange", cursor, end: endTemp, inclusive: iterable.inclusive });
+        this.emitLoopJumpExits(stmt, ctx, jumpSites);
+        this.emitForStep(ctx);
       });
 
+      this.unregisterLabelFlags(stmt);
       this.emit({ k: "while", condInstrs, cond: condTemp.index, body: bodyInstrs });
       return;
     }
@@ -2165,6 +2599,9 @@ class Lowerer {
     // The body re-runs every iteration: assignments inside it are
     // loop-carried, so devirtualization facts die before the body lowers.
     this.killFactsAssignedIn(stmt.body);
+    const ctx: LoopCtx = { kind: "forArray", cursor, node: stmt };
+    const jumpSites = this.scanLabeledJumps(stmt.body.stmts, stmt.body.tail, stmt).sites;
+    this.registerLabelFlags(stmt, jumpSites);
     this.intoList(bodyInstrs, () => {
       const loopVar = this.makeLocal(elemType, stmt.name, false, false);
       if (seqTemp !== undefined) {
@@ -2217,14 +2654,26 @@ class Lowerer {
       } else {
         this.declareInScope(stmt.name, loopVar);
       }
-      this.loopStack.push({ kind: "forArray", cursor });
+      // `for i, v in items`: the iteration index rides the same cursor the
+      // element reads use, so the binding is a per-iteration copy of it —
+      // exactly the loop variable's own discipline, for an immutable i32.
+      if (stmt.indexName !== undefined) {
+        const indexLocal = this.makeLocal(I32_TYPE, stmt.indexName, false, false);
+        const indexVal = this.newTemp(I32_TYPE, "forIndexVal");
+        this.emit({ k: "loadLocal", dst: indexVal.index, src: cursor.index, wasm: "i32" });
+        this.emit({ k: "declareLocal", local: indexLocal.index, init: indexVal.index });
+        this.declareInScope(stmt.indexName, indexLocal);
+      }
+      this.loopStack.push(ctx);
       this.lowerStmtBlock(stmt.body);
       this.loopStack.pop();
       this.popScope();
 
-      this.emitForStep({ kind: "forArray", cursor });
+      this.emitLoopJumpExits(stmt, ctx, jumpSites);
+      this.emitForStep(ctx);
     });
 
+    this.unregisterLabelFlags(stmt);
     this.emit({ k: "while", condInstrs, cond: condTemp.index, body: bodyInstrs });
   }
 
@@ -2510,6 +2959,10 @@ class Lowerer {
         });
         return;
       }
+
+      case "IndexExpr":
+        this.lowerIndexExpr(expr, dst);
+        return;
 
       case "TryExpr":
         this.lowerTry(expr, dst);
@@ -4108,6 +4561,178 @@ class Lowerer {
     }
   }
 
+  /**
+   * `a[i]`: the exact builtin read the checker resolved the site to —
+   * `array_get` for Array[T] (with the element's heap flag, like `a.get(i)`)
+   * or `bytes_get` for Bytes. The whole `a[i]` expression's span rides the
+   * call, so a failing bounds check reports the indexing site's file:line:col
+   * exactly as the equivalent `.get` call reports its own span.
+   */
+  private lowerIndexExpr(expr: IndexExpr, dst: IrLocal | undefined): void {
+    const info = this.check.indexSites.get(expr);
+    const obj = this.evalToTemp(expr.object, "idxRecv");
+    const idx = this.evalToTemp(expr.index, "idxArg");
+    if (info === undefined || obj === undefined || idx === undefined) return;
+    const args = [obj.index, idx.index];
+    const call = (
+      func: string,
+      extra: number[],
+      argConv?: (IrArgConv | undefined)[],
+      resultConv?: IrArgConv,
+    ): void => {
+      const instr: IrInstr =
+        dst !== undefined && dst.wasm !== "none"
+          ? { k: "call", dst: dst.index, func, args: [...args, ...extra] }
+          : { k: "call", func, args: [...args, ...extra] };
+      if (argConv !== undefined && argConv.some((c) => c !== undefined)) {
+        (instr as Extract<IrInstr, { k: "call" }>).argConv = argConv;
+      }
+      if (resultConv !== undefined) {
+        (instr as Extract<IrInstr, { k: "call" }>).resultConv = resultConv;
+      }
+      (instr as Extract<IrInstr, { k: "call" }>).span = expr.span;
+      this.emit(instr);
+    };
+    if (info.kind === "array_get") {
+      const elem = info.typeArgs?.[0] ?? ({ kind: "error" } as RhoType);
+      const heapFlag = this.emitConstI32(isHeap(elem) ? 1 : 0, "elemHeap").index;
+      call(`rho_array_get${slotSuffix(elem)}`, [heapFlag], undefined, this.f32ResultConv(elem));
+      return;
+    }
+    if (info.kind === "bytes_get") {
+      call("rho_bytes_get", []);
+      return;
+    }
+    // Unresolved site (checker already reported): nothing to emit.
+  }
+
+  /**
+   * `a[i] = v` / `a[i] op= v`: the element-write sugar over `Array.set`. For
+   * `=`, exactly `a.set(i, v)` — receiver, index, value and the element's heap
+   * flag in one call, with the target's span riding the call as the trap site
+   * (the bounds check reports the whole place, as `a.set(i, v)` reports its
+   * own call span). A compound form reads the current element (a
+   * bounds-checked get with the same trap span), applies the operator —
+   * string `+=` through the concat helper, an operator-trait impl through its
+   * method, `/` and `%` by a constant through the shared reduction — and
+   * writes the result back with one more `set`.
+   */
+  private lowerIndexAssign(stmt: AssignStmt, target: IndexTarget): void {
+    const objType = this.typeOf(target.object);
+    if (objType.kind !== "array") {
+      // Checker rejected; evaluate for effect.
+      this.evalExpr(target.object, undefined);
+      this.evalExpr(target.index, undefined);
+      this.evalExpr(stmt.value, undefined);
+      return;
+    }
+    const elem = objType.elem;
+    const obj = this.evalToTemp(target.object, "idxRecv");
+    const idx = this.evalToTemp(target.index, "idxArg");
+    if (obj === undefined || idx === undefined) return;
+    const heapFlag = this.emitConstI32(isHeap(elem) ? 1 : 0, "elemHeap");
+    const trapSpan = target.span;
+
+    if (stmt.op === "=") {
+      const value = this.evalToTemp(stmt.value, "idxVal");
+      if (value === undefined) return;
+      this.emit({
+        k: "call",
+        func: `rho_array_set${slotSuffix(elem)}`,
+        args: [obj.index, idx.index, value.index, heapFlag.index],
+        argConv: [undefined, undefined, this.f32ArgConv(elem)],
+        span: trapSpan,
+      });
+      return;
+    }
+
+    // Compound assignment: cur = a[i] (bounds-checked read), then compute.
+    const elemWasm = wasmOf(elem);
+    if (elemWasm === "none") {
+      this.evalExpr(stmt.value, undefined);
+      return;
+    }
+    const cur = this.newTemp(elem, "idxCur");
+    this.emit({
+      k: "call",
+      dst: cur.index,
+      func: `rho_array_get${slotSuffix(elem)}`,
+      args: [obj.index, idx.index, heapFlag.index],
+      // The read borrows the receiver instead of consuming it: the same
+      // receiver temp is consumed afterwards by the write-back call below,
+      // so the read must not take (and the RC pass must not elide) ownership
+      // of the one reference both calls share.
+      borrowRecv: true,
+      resultConv: this.f32ResultConv(elem),
+      span: trapSpan,
+    });
+
+    // Overloaded operator-trait compound assignment on a user struct/enum.
+    if (elem.kind === "struct" || elem.kind === "enum") {
+      const method = this.check.compoundAssignCalls.get(stmt);
+      const rhs = this.evalToTemp(stmt.value, "rhs");
+      if (method !== undefined && rhs !== undefined) {
+        const result = this.newTemp(elem, "assignOp");
+        this.emit({ k: "call", dst: result.index, func: method, args: [cur.index, rhs.index] });
+        this.emit({
+          k: "call",
+          func: `rho_array_set${slotSuffix(elem)}`,
+          args: [obj.index, idx.index, result.index, heapFlag.index],
+          span: trapSpan,
+        });
+      }
+      return;
+    }
+
+    const irOp = irOpForCompoundAssign(stmt.op, elem);
+    if (irOp === undefined) return;
+    if (irOp === "div" || irOp === "rem") {
+      const d = this.constDivisorValue(stmt.value, elem);
+      if (d !== undefined) {
+        const result = this.emitDivRemByConst(cur, d, irOp === "rem", elem);
+        this.emit({
+          k: "call",
+          func: `rho_array_set${slotSuffix(elem)}`,
+          args: [obj.index, idx.index, result.index, heapFlag.index],
+          argConv: [undefined, undefined, this.f32ArgConv(elem)],
+          span: trapSpan,
+        });
+        return;
+      }
+    }
+    const rhs = this.evalToTemp(stmt.value, "rhs");
+    if (rhs === undefined) return;
+    let rhsOperand = rhs;
+    if (stmt.op === "<<=" || stmt.op === ">>=") {
+      rhsOperand = this.convertShiftCount(rhs, elem);
+    }
+    const result = this.newTemp(elem, "assignOp");
+    if (isStringType(elem) && stmt.op === "+=") {
+      // The element was read as a fresh reference, so the helper builds a new
+      // string; the set call overwrites the slot's old value, which the
+      // runtime releases.
+      this.emit({ k: "call", dst: result.index, func: "rho_str_concat", args: [cur.index, rhs.index] });
+    } else {
+      this.emit({
+        k: "binop",
+        dst: result.index,
+        op: irOp,
+        wasm: elemWasm as WasmVal,
+        lhs: cur.index,
+        rhs: rhsOperand.index,
+        // Byte masking law: a compound assignment on a byte element masks.
+        ...(isByteType(elem) ? { mask: true } : {}),
+      });
+    }
+    this.emit({
+      k: "call",
+      func: `rho_array_set${slotSuffix(elem)}`,
+      args: [obj.index, idx.index, result.index, heapFlag.index],
+      argConv: [undefined, undefined, this.f32ArgConv(elem)],
+      span: trapSpan,
+    });
+  }
+
   private lowerCall(expr: CallExpr, dst: IrLocal | undefined): void {
     // Built-in function or method call
     const builtin = this.check.builtinCalls.get(expr);
@@ -4381,12 +5006,8 @@ class Lowerer {
   /** Block in value position: tail expression goes into `dst`. */
   private lowerValueBlock(block: BlockExpr, dst: IrLocal | undefined): void {
     this.pushScope();
-    for (const stmt of block.stmts) {
-      this.lowerStmt(stmt);
-    }
-    if (block.tail !== undefined) {
-      this.evalExpr(block.tail, dst);
-    } else if (dst !== undefined) {
+    this.lowerStmtList(block.stmts, block.tail, (t) => this.evalExpr(t, dst));
+    if (block.tail === undefined && dst !== undefined) {
       // Unit-valued block in value position (or one the checker typed as the
       // expected type while every statement diverged): write a default so the
       // destination slot is always initialized. The zero must match the
@@ -4431,12 +5052,8 @@ class Lowerer {
   /** Lower a then-branch block, writing its value into `dst`. */
   private lowerBranchBlock(block: BlockExpr, dst: IrLocal | undefined): void {
     this.pushScope();
-    for (const stmt of block.stmts) {
-      this.lowerStmt(stmt);
-    }
-    if (block.tail !== undefined) {
-      this.evalExpr(block.tail, dst);
-    } else if (dst !== undefined) {
+    this.lowerStmtList(block.stmts, block.tail, (t) => this.evalExpr(t, dst));
+    if (block.tail === undefined && dst !== undefined) {
       // Zero of the destination slot's own type (see lowerValueBlock).
       this.emit({ k: "const", dst: dst.index, wasm: dst.wasm === "none" ? "i32" : dst.wasm, value: 0 });
     }

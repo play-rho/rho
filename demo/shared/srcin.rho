@@ -1,0 +1,159 @@
+// srcin — stdin reading and source-text bookkeeping shared by the tools
+// under demo/ that are written in rho (rholex, csvjson, initool).
+//
+// The tools all read the same way: read_line to end of input with blank
+// lines preserved, then one byte image built from those lines (LF after
+// every line) that the std parsers (csv::parse, ini::parse) scan, plus
+// the per-line strings and character snapshots the printers slice
+// lexemes and ranges out of. Nothing here owns an escaping rule or a
+// document writer — output goes through the std units' own serializers
+// (json::serialize, csv::writeJson, ini::writeJson, ini::writeIni),
+// whose bytes are what the tools' fixtures pin.
+//
+// Printing is the callers' business; when a tool needs a document as a
+// string it converts the serializer's Bytes with string::from_bytes.
+
+// How many consecutive empty read_line() results the reader tolerates
+// while deciding whether the empties were blank lines or end of input.
+// rho's read_line protocol returns "" for a blank line AND for end
+// of input, so the two are indistinguishable at the moment of the call;
+// a non-empty line later proves the empties were blank lines, while at
+// true end of input every further call returns "" forever. The bound is
+// what lets the loop terminate: an input whose mid-file blank-line run
+// exceeds this length truncates there (no real source does).
+fn blankRunMax() -> i32 {
+  64
+}
+
+// Read stdin to end of input as lines, blank lines preserved as "".
+//
+// The look-ahead: "" is ambiguous (blank line or end of input), so the
+// reader does not act on it at once — it counts the empty results and
+// keeps reading. A non-empty line flushes the count as that many blank
+// lines before itself; at true end of input the empties never stop, the
+// count climbs to blankRunMax() and the read ends. Trailing blank lines
+// are therefore dropped (they carry no tokens or records), and a
+// mid-input blank run longer than blankRunMax() would truncate there.
+pub fn readAllLines() -> Array[string] {
+  let lines: Array[string] = array_new();
+  let mut blanks = 0;
+  while blanks < blankRunMax() {
+    let line = read_line();
+    if line == "" {
+      blanks += 1;
+    } else {
+      let mut k = 0;
+      while k < blanks {
+        lines.push("");
+        k += 1;
+      }
+      blanks = 0;
+      lines.push(line);
+    }
+  }
+  lines
+}
+
+// Bytes a char occupies in UTF-8: 1..4.
+pub fn utf8Len(c: char) -> i32 {
+  let cp = c as i32;
+  if cp < 0x80 {
+    1
+  } else {
+    if cp < 0x800 {
+      2
+    } else {
+      if cp < 0x10000 {
+        3
+      } else {
+        4
+      }
+    }
+  }
+}
+
+// UTF-8 encode one scalar into `out`.
+pub fn utf8PushChar(out: Bytes, c: char) {
+  let cp = c as i32;
+  if cp < 0x80 {
+    out.push(cp);
+  } else {
+    if cp < 0x800 {
+      out.push(0xC0 | cp >> 6);
+      out.push(0x80 | cp & 0x3F);
+    } else {
+      if cp < 0x10000 {
+        out.push(0xE0 | cp >> 12);
+        out.push(0x80 | cp >> 6 & 0x3F);
+        out.push(0x80 | cp & 0x3F);
+      } else {
+        out.push(0xF0 | cp >> 18);
+        out.push(0x80 | cp >> 12 & 0x3F);
+        out.push(0x80 | cp >> 6 & 0x3F);
+        out.push(0x80 | cp & 0x3F);
+      }
+    }
+  }
+}
+
+// The whole input: the byte image the std parsers scan, and the lines
+// it was built from so lexemes and ranges can be printed back out as
+// strings. lineChars holds each line's characters as a snapshot array
+// taken once at build time — per-character printing indexes it at O(1).
+pub struct SrcText {
+  src: Bytes,
+  lines: Array[string],
+  lineChars: Array[Array[char]],
+  lineBytes: Array[i32],
+  lineStarts: Array[i32],
+}
+
+// Build the SrcText from the lines read_line produced: the byte image
+// with LF after every line, plus the per-line byte lengths and offsets
+// the printers slice ranges with. A source whose last line has no
+// newline gains one, which no token or record depends on.
+pub fn buildSrc(lines: Array[string]) -> SrcText {
+  let src = bytes_new();
+  let lcs: Array[Array[char]] = array_new();
+  let lbs: Array[i32] = array_new();
+  let lss: Array[i32] = array_new();
+  for line in lines {
+    lss.push(src.len());
+    let chars = line.chars();
+    lcs.push(chars);
+    let mut i = 0;
+    let mut n = 0;
+    while i < chars.len() {
+      let w = utf8Len(chars.get(i));
+      utf8PushChar(src, chars.get(i));
+      n += w;
+      i += 1;
+    }
+    src.push(0x0A);
+    lbs.push(n);
+  }
+  SrcText { src: src, lines: lines, lineChars: lcs, lineBytes: lbs, lineStarts: lss }
+}
+
+// The encoding mark a BOM'd input starts with, and the length to skip.
+// A real EF BB BF prefix is the mark when the caller built the bytes
+// directly; through read_line the runtime's UTF-8 decoder renders the
+// mark — and any leading U+FFFD — as replacement characters, and the
+// chars() snapshots taken for printing re-decode those bytes through
+// the same decoder gap (reported upstream: lead byte EF with a
+// continuation >= A0 is wrongly rejected, which covers U+FEFF and all
+// of U+F000..U+FFFF), so the count in a tool's byte image varies with
+// the path taken. Any run of complete U+FFFD encodings at the head is
+// treated as the mark and skipped whole. (A source that genuinely
+// begins with replacement characters is indistinguishable; no real one
+// does, and the cost of guessing is those characters.)
+pub fn bomSkip(src: Bytes) -> i32 {
+  let mut pos = 0;
+  if src.len() >= 3 && src.get(0) == 0xEF && src.get(1) == 0xBB && src.get(2) == 0xBF {
+    pos = 3;
+  }
+  while pos + 3 <= src.len() && src.get(pos) == 0xEF && src.get(pos + 1) == 0xBF && src.get(pos + 2) == 0xBD {
+    pos += 3;
+  }
+  pos
+}

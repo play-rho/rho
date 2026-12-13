@@ -265,7 +265,7 @@ export type AssignOp =
   | "<<="
   | ">>=";
 
-export type AssignTarget = VarTarget | FieldTarget;
+export type AssignTarget = VarTarget | FieldTarget | IndexTarget;
 
 export interface VarTarget {
   kind: "VarTarget";
@@ -281,6 +281,19 @@ export interface FieldTarget {
   span: Span;
 }
 
+/**
+ * An index-assignment target: `a[i] = v` (and the compound forms `a[i] += v`).
+ * Sugar over the receiver's element write — for `Array[T]` it is exactly
+ * `a.set(i, v)` with the same bounds check and trap span; other types do not
+ * support index assignment and are rejected by the checker.
+ */
+export interface IndexTarget {
+  kind: "IndexTarget";
+  object: Expr;
+  index: Expr;
+  span: Span;
+}
+
 export interface AssignStmt {
   kind: "AssignStmt";
   target: AssignTarget;
@@ -291,6 +304,14 @@ export interface AssignStmt {
 
 export interface WhileStmt {
   kind: "WhileStmt";
+  /**
+   * A loop label written before the keyword: `outer: while cond { ... }`.
+   * `break outer;` / `continue outer;` inside the body (however deeply nested
+   * in inner loops) target this loop. Labels must be unique among the loops
+   * enclosing any point; the checker enforces that.
+   */
+  label?: string;
+  labelSpan?: Span;
   cond: Expr;
   body: BlockExpr;
   span: Span;
@@ -306,6 +327,9 @@ export type ForIterable =
 
 export interface ForStmt {
   kind: "ForStmt";
+  /** A loop label, exactly as on `while`: `outer: for x in items { ... }`. */
+  label?: string;
+  labelSpan?: Span;
   /** The loop variable; immutable inside `body`. */
   name: string;
   nameSpan: Span;
@@ -314,6 +338,15 @@ export interface ForStmt {
    * When present, `name`/`nameSpan` are unused placeholders.
    */
   destructure?: DestructurePattern;
+  /**
+   * The element's index bound alongside it: `for i, v in items { ... }` (and
+   * `for i, (k, v) in pairs { ... }` combined with destructuring). Only the
+   * collection form accepts it — a range loop's variable already is the
+   * counter — and the index is an immutable i32, 0-based, stepping with the
+   * iteration exactly like the loop variable.
+   */
+  indexName?: string;
+  indexNameSpan?: Span;
   iterable: ForIterable;
   body: BlockExpr;
   span: Span;
@@ -327,11 +360,24 @@ export interface ReturnStmt {
 
 export interface BreakStmt {
   kind: "BreakStmt";
+  /**
+   * The loop label this break exits, written as `break outer;`. When absent
+   * the break applies to the innermost enclosing loop. The label must name an
+   * enclosing loop of the same function (closures start a fresh label scope).
+   */
+  label?: string;
+  labelSpan?: Span;
   span: Span;
 }
 
 export interface ContinueStmt {
   kind: "ContinueStmt";
+  /**
+   * The loop label this continue re-runs, written as `continue outer;`. When
+   * absent the continue applies to the innermost enclosing loop.
+   */
+  label?: string;
+  labelSpan?: Span;
   span: Span;
 }
 
@@ -380,6 +426,7 @@ export type Expr =
   | BinaryExpr
   | CallExpr
   | FieldExpr
+  | IndexExpr
   | TryExpr
   | CastExpr
   | StructLitExpr
@@ -478,6 +525,19 @@ export interface FieldExpr {
   object: Expr;
   field: string;
   fieldSpan: Span;
+  span: Span;
+}
+
+/**
+ * An indexed read: `a[i]`. Sugar over the receiver's element read — for
+ * `Array[T]` it is exactly `a.get(i)` and for `Bytes` exactly `b.get(i)`
+ * (same bounds check, same trap span); the checker rejects indexing on any
+ * other type.
+ */
+export interface IndexExpr {
+  kind: "IndexExpr";
+  object: Expr;
+  index: Expr;
   span: Span;
 }
 

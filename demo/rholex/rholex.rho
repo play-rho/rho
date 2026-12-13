@@ -34,19 +34,19 @@
 //   the read_line contract: a stripped trailing newline cannot be told
 //   from an added one, and no token depends on it.
 //
-// WHY THE OUTPUT WRITER LOOKS LIKE THIS
-// rho 0.1 cannot turn Bytes back into a string, and this tool holds the
-// source once as Bytes (for the byte-wise scanner) and once as the
-// strings read_line produced (for printing). The JSON escaping therefore
-// runs on the character stream through ../shared/jsonout.rho, with the
-// same law json.rho's serializer follows; the tests hold the output to
-// the real JSON parsers (json::parse in the rho fixtures, JSON.parse in
-// the Node harness) so the two implementations cannot drift. Diagnostics
-// quote source bytes only through the ASCII-visible form: bytes outside
-// printable ASCII appear as \u{XX} escapes, because a rho string cannot
-// be built from arbitrary code points either.
+// HOW THE OUTPUT IS WRITTEN
+// Each token's JSON line is built with std/json: the lexeme's bytes are
+// sliced from the source image into a Json::Str, the object is assembled
+// with the four keys in sorted order, and json::serialize applies the
+// escape law — so this tool owns no escaping rule of its own, and the
+// tests hold the output to the real JSON parsers (json::parse in the rho
+// fixtures, JSON.parse in the Node harness). Diagnostics quote source
+// bytes only through the ASCII-visible form: bytes outside printable
+// ASCII appear as \u{XX} escapes.
 
-import "../shared/jsonout.rho";
+import "../../std/json.rho";
+
+import "../shared/srcin.rho";
 
 // --------------------------------------------------------------- tokens --
 
@@ -167,11 +167,6 @@ fn diagLimit() -> i32 {
   20
 }
 
-// The chunk width for escaped output, mirroring jsonout.
-fn chunkW() -> i32 {
-  32
-}
-
 // ------------------------------------------------------------ primitives --
 
 fn peek(b: Bytes, i: i32) -> i32 {
@@ -238,12 +233,23 @@ fn visibleRange(src: Bytes, start: i32, end: i32) -> string {
       } else {
         let hi = b >> 4 & 0xF;
         let lo = b & 0xF;
-        out = out + "\\u{" + "${jsonout::hexDigit(hi)}" + "${jsonout::hexDigit(lo)}" + "}";
+        out = out + "\\u{" + "${hexDigit(hi)}" + "${hexDigit(lo)}" + "}";
       }
     }
     i += 1;
   }
   out
+}
+
+// One hex digit, lowercase, for a value 0..15 (diagnostic spellings).
+fn hexDigit(v: i32) -> char {
+  if v < 10 {
+    let b = (0x30 + v) as byte;
+    b as char
+  } else {
+    let b = (0x61 + v - 10) as byte;
+    b as char
+  }
 }
 
 // Move the cursor from its current offset to `to`, counting the lines
@@ -271,7 +277,7 @@ fn wordAt(src: Bytes, start: i32, end: i32, w: string) -> bool {
   }
   let mut off = start;
   for c in w {
-    let l = jsonout::utf8Len(c);
+    let l = srcin::utf8Len(c);
     if off + l > end {
       return false;
     }
@@ -281,7 +287,7 @@ fn wordAt(src: Bytes, start: i32, end: i32, w: string) -> bool {
       }
     } else {
       let enc = bytes_new();
-      jsonout::jsonPushChar(enc, c);
+      srcin::utf8PushChar(enc, c);
       let mut k = 0;
       while k < enc.len() {
         if peek(src, off + k) != enc.get(k) {
@@ -1223,7 +1229,7 @@ pub fn kindName(k: Kind) -> string {
 // strings. A testing/consumer convenience: fixtures assert on it, and
 // its cost is linear in the lexeme length (fine for the short lexemes
 // fixtures carry; the streaming printer never builds strings).
-pub fn lexemeStr(t: jsonout::SrcText, tok: Tok) -> string {
+pub fn lexemeStr(t: srcin::SrcText, tok: Tok) -> string {
   let mut out = "";
   let mut line = tok.line - 1;
   if line >= t.lines.len() {
@@ -1244,7 +1250,7 @@ pub fn lexemeStr(t: jsonout::SrcText, tok: Tok) -> string {
     let mut off = ls;
     while ci < chars.len() {
       let c = chars.get(ci);
-      let w = jsonout::utf8Len(c);
+      let w = srcin::utf8Len(c);
       if off + w > a && off < b {
         out = out + "${c}";
       }
@@ -1262,16 +1268,31 @@ pub fn lexemeStr(t: jsonout::SrcText, tok: Tok) -> string {
   out
 }
 
-// Print one token's JSON object, keys in the order json.rho serializes
-// them (col, kind, lexeme, line — already alphabetical), and return the
-// advanced printer cursor. The lexeme text is escaped by the shared
-// jsonout range printer; line breaks inside a lexeme print as the
-// two-character \n escape, which is what JSON requires of them.
-fn printToken(t: jsonout::SrcText, tok: Tok, ps: jsonout::PrintState) -> jsonout::PrintState {
-  print("{\"col\":${tok.col},\"kind\":\"${kindName(tok.kind)}\",\"lexeme\":\"");
-  let out = jsonout::printEscapedRange(t, tok.start, tok.end, ps);
-  print("\",\"line\":${tok.line}}\n");
-  out
+// Print one token's JSON object with std/json: the lexeme's bytes are
+// sliced from the source image, the four members go in sorted key order
+// (col, kind, lexeme, line — the canonical order the serializer writes),
+// and json::serialize applies the escape law, line breaks inside a lexeme
+// included (the two-character \n escape is what JSON requires of them).
+fn printToken(t: srcin::SrcText, tok: Tok) {
+  let lex = bytes_new();
+  let mut i = tok.start;
+  while i < tok.end {
+    lex.push(t.src.get(i));
+    i += 1;
+  }
+  let members: Array[json::Member] = array_new();
+  members.push(json::Member { key: "col".into_bytes(), val: json::Json::Int(tok.col as i64) });
+  members.push(json::Member { key: "kind".into_bytes(), val: json::Json::Str(kindName(tok.kind).into_bytes()) });
+  members.push(json::Member { key: "lexeme".into_bytes(), val: json::Json::Str(lex) });
+  members.push(json::Member { key: "line".into_bytes(), val: json::Json::Int(tok.line as i64) });
+  // The serializer's bytes are valid UTF-8, so from_bytes cannot fail.
+  match string::from_bytes(json::serialize(json::Json::Obj(members))) {
+    Option::Some(line) => {
+      print(line);
+      print("\n");
+    },
+    Option::None => {},
+  }
 }
 
 // -------------------------------------------------------------- driving --
@@ -1279,7 +1300,7 @@ fn printToken(t: jsonout::SrcText, tok: Tok, ps: jsonout::PrintState) -> jsonout
 // Tokenize the whole input, printing one JSON line per token. Returns
 // the number of diagnostics (tokens still scan; see the recovery law in
 // the header). Diagnostics also go to stderr, capped at diagLimit().
-pub fn lexAll(t: jsonout::SrcText) -> i32 {
+pub fn lexAll(t: srcin::SrcText) -> i32 {
   let mut c = Cursor { pos: 0, line: 1, lineStart: 0 };
   // A UTF-8 BOM at the very start is an encoding mark, not source:
   // skip it like the compiler's lexer does. Through read_line the
@@ -1287,16 +1308,15 @@ pub fn lexAll(t: jsonout::SrcText) -> i32 {
   // characters (a known decoder gap, reported upstream), so the
   // mangled form is a mark too. Either way the bytes count toward
   // line 1's columns.
-  let bom = jsonout::bomSkip(t.src);
+  let bom = srcin::bomSkip(t.src);
   if bom > 0 {
     c = advance(t.src, c, bom);
   }
   let mut errs = 0;
   let mut reported = 0;
-  let mut ps = jsonout::PrintState { line: 0, charIdx: 0, byteOff: 0 };
   while true {
     let s = nextToken(t.src, c);
-    ps = printToken(t, s.tok, ps);
+    printToken(t, s.tok);
     if s.msg != "" {
       errs += 1;
       if reported < diagLimit() {

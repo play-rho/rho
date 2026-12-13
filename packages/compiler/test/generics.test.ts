@@ -401,13 +401,13 @@ describe("user-defined generics: functions and inference", () => {
     );
   });
 
-  it("rejects explicit turbofish type arguments at call sites", () => {
+  it("a bracketed generic call is indexing now, and still rejected with a rewrite hint", () => {
     expectError(
       `
       fn id[T](x: T) -> T { return x; }
       fn main() -> i32 { return id[i32](5); }
       `,
-      "explicit type arguments are not supported",
+      "if 'i32' is meant as an explicit type argument: rho has none — type arguments are inferred from the call arguments, so write 'id(...)' rather than 'id[i32](...)'",
     );
   });
 

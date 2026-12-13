@@ -56,7 +56,7 @@
 // has none). NaN results follow IEEE 754: ln(-x) is NaN, sqrt(-x) is NaN,
 // asin/acos of |x| > 1 are NaN, log(0) is -inf, 0^negative is +inf
 // (with the signed-zero laws of the IEEE pow special-cases table).
-// version: 1.0.0
+// version: 1.1.0
 
 // ------------------------------------------------------- bit plumbing --
 
@@ -1092,4 +1092,298 @@ pub fn atan2(y: f64, x: f64) -> f64 {
     return 3.14159265358979311600 - (z - 1.22464679914735320717e-16);
   }
   return z - 1.22464679914735320717e-16 - 3.14159265358979311600;
+}
+
+// ------------------------------------------------- hyperbolic family --
+
+// e^x - 1, to double accuracy where exp(x) - 1 would cancel: for |x| below
+// 0.35 the Taylor sum x + x^2/2! + ... + x^13/13! is evaluated by Horner
+// (the truncation there is below 10^-18 of the answer), and for larger
+// arguments exp itself is exact enough that the subtraction costs only the
+// last bit or two. Signed zero law: expm1(±0) = ±0; expm1(-inf) = -1.
+pub fn expm1(x: f64) -> f64 {
+  if x.is_nan() {
+    return x;
+  }
+  if x == 0.0 {
+    return x;
+  }
+  if x.is_infinite() {
+    if x > 0.0 {
+      return x;
+    }
+    return -1.0;
+  }
+  let ax = if x < 0.0 {
+    -x
+  } else {
+    x
+  };
+  if ax < 0.35 {
+    // x * (1 + x/2! + x^2/3! + ... + x^12/13!), innermost term first.
+    let mut acc = x / 6227020800.0;
+    acc = x * (1.0 / 479001600.0 + acc);
+    acc = x * (1.0 / 39916800.0 + acc);
+    acc = x * (1.0 / 3628800.0 + acc);
+    acc = x * (1.0 / 362880.0 + acc);
+    acc = x * (1.0 / 40320.0 + acc);
+    acc = x * (1.0 / 5040.0 + acc);
+    acc = x * (1.0 / 720.0 + acc);
+    acc = x * (1.0 / 120.0 + acc);
+    acc = x * (1.0 / 24.0 + acc);
+    acc = x * (1.0 / 6.0 + acc);
+    acc = x * (1.0 / 2.0 + acc);
+    return x * (1.0 + acc);
+  }
+  exp(x) - 1.0
+}
+
+// Hyperbolic sine. For |x| past 22 the e^-x term is below one ulp of the
+// answer, so sinh(|x|) = e^|x| / 2, computed through the half exponent
+// (0.5*x is an exact halving, so no bits of the argument are lost and the
+// result overflows only when the true sinh does). Signed zero and infinity
+// pass through with their sign.
+pub fn sinh(x: f64) -> f64 {
+  if x.is_nan() {
+    return x;
+  }
+  if x == 0.0 {
+    return x;
+  }
+  if x.is_infinite() {
+    return x;
+  }
+  // sinh is odd: compute on |x| and put the sign back. The combination
+  // 0.5*t + 0.5*t/(t+1) (t = expm1(|x|), the exact identity
+  // sinh = ((t+1) - 1/(t+1))/2) must never see a negative t: there t sits
+  // in (-1, 0) and t/(t+1) divides by e^|x| - 1, amplifying expm1's last
+  // bit into hundreds of ulps of the answer.
+  let ax = if x < 0.0 {
+    -x
+  } else {
+    x
+  };
+  let mag = if ax > 22.0 {
+    // e^-x is below one ulp of the answer here: sinh(|x|) = e^|x| / 2,
+    // through the half exponent (0.5*x is an exact halving, so no bits of
+    // the argument are lost and the result overflows only when the true
+    // sinh does).
+    let t = exp(0.5 * ax);
+    0.5 * t * t
+  } else {
+    let t = expm1(ax);
+    0.5 * t + 0.5 * t / (t + 1.0)
+  };
+  if x < 0.0 {
+    return -mag;
+  }
+  mag
+}
+
+// Hyperbolic cosine, always positive: 1 at ±0, +inf at ±inf. Inside the
+// finite range the answer is 0.5*e^x + 0.5/e^x (the host's own shape, so
+// with a bit-exact exp the two agree bit for bit); past it the half
+// exponent computes e^x / 2 without losing argument bits or overflowing
+// early.
+pub fn cosh(x: f64) -> f64 {
+  if x.is_nan() {
+    return x;
+  }
+  if x == 0.0 {
+    return 1.0;
+  }
+  if x.is_infinite() {
+    if x < 0.0 {
+      return -x;
+    }
+    return x;
+  }
+  let ax = if x < 0.0 {
+    -x
+  } else {
+    x
+  };
+  if ax <= 709.0 {
+    let t = exp(ax);
+    return 0.5 * t + 0.5 / t;
+  }
+  let t = exp(0.5 * ax);
+  0.5 * t * t
+}
+
+// Hyperbolic tangent: ±0 at ±0, ±1 at ±inf and past 22 (1 - tanh(22) is
+// below half an ulp of 1); otherwise t/(t+2) with t = expm1(2x), the
+// (e^2x - 1)/(e^2x + 1) quotient written so the small-argument accuracy
+// rides entirely on expm1.
+pub fn tanh(x: f64) -> f64 {
+  if x.is_nan() {
+    return x;
+  }
+  if x == 0.0 {
+    return x;
+  }
+  if x.is_infinite() {
+    if x > 0.0 {
+      return 1.0;
+    }
+    return -1.0;
+  }
+  let ax = if x < 0.0 {
+    -x
+  } else {
+    x
+  };
+  if ax >= 22.0 {
+    if x < 0.0 {
+      return -1.0;
+    }
+    return 1.0;
+  }
+  let t = expm1(2.0 * x);
+  t / (t + 2.0)
+}
+
+// ------------------------------------------------------- float remainder --
+
+// The IEEE remainder x - n*y with n = trunc(x/y): |result| < |y|, the sign
+// of the result is the sign of x, and the result is EXACT — computed
+// entirely on integer significands, with no rounding anywhere. Specials,
+// following IEEE 754 fmod: NaN operands, an infinite x, or a zero y answer
+// NaN; a finite x over an infinite y answers x; a zero x answers ±0.
+//
+// The reduction works on (significand, scale) pairs: x = mx*2^ex, y =
+// my*2^ey, exactly as the bit patterns say. When ex >= ey the loop doubles
+// the remainder significand once per exponent step and subtracts my while
+// it fits (r stays below 2*my, so three subtractions always suffice), which
+// lands on (mx*2^(ex-ey)) mod my — the true remainder's significand at
+// y's scale. When ex < ey, x is smaller than y unless the significands say
+// otherwise; in that one case an integer mod at the common scale finishes
+// the job. Every double is a multiple of 2^-1074, so the result is always
+// exactly representable.
+pub fn fmod(x: f64, y: f64) -> f64 {
+  if x.is_nan() || y.is_nan() || x.is_infinite() || y == 0.0 {
+    // Quiet NaN. A float division cannot trap, and 0/0 is the canonical
+    // quiet-NaN spelling the runtime itself produces.
+    return 0.0 / 0.0;
+  }
+  if y.is_infinite() {
+    return x;
+  }
+  if x == 0.0 {
+    return x;
+  }
+
+  // Significand and scale of each operand. hiBits is built for normals
+  // (its exponent field is garbage below 2^-1022), so a subnormal is
+  // detected by magnitude and its significand read off directly: the value
+  // divided by 2^-1074 is an exact integer there.
+  let axAbs = absF(x);
+  let ayAbs = absF(y);
+  let smallestNormal = 2.2250738585072014e-308;
+  let mut mx: i64 = 0;
+  let mut my: i64 = 0;
+  let mut ex: i32 = 0;
+  let mut ey: i32 = 0;
+  if axAbs < smallestNormal {
+    mx = (axAbs / pow2(-1074)) as i64;
+    ex = -1074;
+  } else {
+    let hx = hiBits(x);
+    let lx = loBits(x);
+    mx = (hx & 0xFFFFF) as i64 << 32 | (lx & 0xFFFFFFFF) as i64 & 0xFFFFFFFF | 4503599627370496;
+    ex = (hx >> 20 & 0x7FF) - 1075;
+  }
+  if ayAbs < smallestNormal {
+    my = (ayAbs / pow2(-1074)) as i64;
+    ey = -1074;
+  } else {
+    let hy = hiBits(y);
+    let ly = loBits(y);
+    my = (hy & 0xFFFFF) as i64 << 32 | (ly & 0xFFFFFFFF) as i64 & 0xFFFFFFFF | 4503599627370496;
+    ey = (hy >> 20 & 0x7FF) - 1075;
+  }
+
+  let mut r: i64 = 0;
+  let mut scale: i32 = 0;
+  if ex >= ey {
+    // Reduce mx*2^(ex-ey) modulo my. The integer mod starts the remainder
+    // below my (and covers ex == ey outright), then one doubling per
+    // exponent step with at most one subtraction each keeps it exact and
+    // cheap for any width of y, subnormal included.
+    r = mx % my;
+    let mut d = ex - ey;
+    while d > 0 {
+      r = r + r;
+      if r >= my {
+        r = r - my;
+      }
+      d -= 1;
+    }
+    scale = ey;
+  } else {
+    // x's exponent is below y's: x < y unless mx reaches my*2^(ey-ex).
+    let s = ey - ex;
+    if s > 54 {
+      return x;
+    }
+    // my*2^s may overflow i64 for large s; anything past 2^62 is certainly
+    // above mx, and mx itself is below 2^53, so saturate the comparison.
+    let top = mx >> s;
+    if my > top {
+      return x;
+    }
+    // Same scale: one integer mod finishes it.
+    r = mx % (my << s);
+    if r == 0 {
+      return zeroLike(x);
+    }
+    scale = ex;
+  }
+  if r == 0 {
+    return zeroLike(x);
+  }
+
+  // Assemble r*2^scale with x's sign: normalize the significand, then lay
+  // the biased exponent and fraction back over the bit pattern.
+  let t = msbOf(r);
+  let eBiased = t + scale + 1023;
+  let neg = x < 0.0 || isNegZero(x);
+  if eBiased >= 1 {
+    let frac = r << 52 - t & 4503599627370495;
+    let hi = eBiased << 20 | (frac >> 32) as i32;
+    let lo = (frac & 0xFFFFFFFF) as i32;
+    return withSign(hi, lo, neg);
+  }
+  // Subnormal remainder: the value is k * 2^-1074 exactly.
+  let k = r << scale + 1074;
+  let hi = (k >> 32) as i32;
+  let lo = (k & 0xFFFFFFFF) as i32;
+  withSign(hi, lo, neg)
+}
+
+// Zero with the sign of x (the fmod law "return 0*x").
+fn zeroLike(x: f64) -> f64 {
+  if x < 0.0 || isNegZero(x) {
+    return -0.0;
+  }
+  0.0
+}
+
+// Position of the highest set bit of v (v in [1, 2^54)).
+fn msbOf(v: i64) -> i32 {
+  let mut t = 0;
+  let mut v2 = v;
+  while v2 > 1 {
+    v2 = v2 >> 1;
+    t += 1;
+  }
+  t
+}
+
+// Sign-bit applied to an exponent/fraction pair (non-negative pattern in).
+fn withSign(hi: i32, lo: i32, neg: bool) -> f64 {
+  if neg {
+    return fromBits(hi | -2147483648, lo);
+  }
+  fromBits(hi, lo)
 }

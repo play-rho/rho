@@ -665,10 +665,12 @@ describe("parser: diagnostic messages are pinned", () => {
     expectMessage("fn main() { let x: = 1; }", "expected type, found '='");
   });
 
-  it("explicit type arguments on a call are rejected with a rewrite hint", () => {
+  it("a bracketed call with a type-argument list is rejected with a rewrite hint", () => {
+    // `[T, U]` after an expression parses as indexing (single index only), so
+    // a comma inside the brackets is always a leftover type-argument list.
     expectMessage(
-      "fn id[T](x: T) -> T { x } fn main() { id[i32](5); }",
-      "explicit type arguments are not supported here; type arguments are inferred from the call arguments, so write 'id(x)' rather than 'id[i32](x)'",
+      "fn id[T](x: T) -> T { x } fn main() { id[i32, i64](5); }",
+      "expected ']' after the index; if these are meant as explicit type arguments: rho has none — type arguments are inferred from the call arguments, so call the function without '[...]'",
     );
   });
 });

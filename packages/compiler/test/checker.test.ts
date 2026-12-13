@@ -973,10 +973,10 @@ describe("checker: builtin call signatures are pinned", () => {
     const argWord = arity === 1 ? "argument" : "arguments";
     const found = arity === 0 ? 1 : arity - 1;
     const decl =
-      name.startsWith("array") ? "let a = array_new[i32]();"
+      name.startsWith("array") ? "let a = array_new();"
         : name.startsWith("bytes") ? "let b = bytes_new();"
-          : name.startsWith("map") ? "let m = map_new[i32, i32]();"
-            : name.startsWith("set") ? "let s = set_new[i32]();"
+          : name.startsWith("map") ? "let m = map_new();"
+            : name.startsWith("set") ? "let s = set_new();"
               : "";
     it(`${name} reports its signature when called with the wrong number of arguments`, () => {
       expectCheckerError(
@@ -1232,7 +1232,7 @@ describe("checker: expression diagnostics are pinned", () => {
       "method 'S::set' expects 1 argument(s), found 2",
     );
     expectCheckerError(
-      "fn main() {\nlet a = array_new[i32]();\nlet f = a.len;\n}",
+      "fn main() {\nlet a = array_new();\nlet f = a.len;\n}",
       "method values are not supported for built-in methods: 'len' must be called, not referenced; wrap it in a closure if you need a function value",
     );
   });

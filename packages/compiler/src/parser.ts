@@ -1019,6 +1019,31 @@ class Parser {
         stmts.push(this.parseLetStmt());
         continue;
       }
+      // A loop label in front of the keyword: `outer: while ...` or
+      // `outer: for ...`. The label is a plain identifier plus `:` — rho has
+      // no lifetime quotes, so no sigil is needed and `break outer;` names it.
+      if (this.at("Ident") && this.peek(1).kind === "Colon") {
+        const afterColon = this.peek(2).kind;
+        if (afterColon === "While" || afterColon === "For") {
+          const labelTok = this.advance();
+          this.advance(); // ':'
+          const label = { name: labelTok.text, nameSpan: labelTok.span };
+          stmts.push(
+            afterColon === "While" ? this.parseWhileStmt(label) : this.parseForStmt(label),
+          );
+          continue;
+        }
+        // `x:` followed by anything else is not a label; report the label rule
+        // rather than a bare unexpected-token error.
+        this.error(
+          "a label must be followed by 'while' or 'for'; labels name loops for 'break' and 'continue'",
+          this.peek(1).span,
+        );
+        // Recover by dropping the `ident :` pair and continuing.
+        this.advance();
+        this.advance();
+        continue;
+      }
       if (this.at("While")) {
         stmts.push(this.parseWhileStmt());
         continue;
@@ -1160,7 +1185,8 @@ class Parser {
     };
   }
 
-  private exprToAssignTarget(expr: Expr): AssignTarget | undefined {    if (expr.kind === "IdentExpr") {
+  private exprToAssignTarget(expr: Expr): AssignTarget | undefined {
+    if (expr.kind === "IdentExpr") {
       return { kind: "VarTarget", name: expr.name, span: expr.span };
     }
     if (expr.kind === "FieldExpr") {
@@ -1171,6 +1197,9 @@ class Parser {
         fieldSpan: expr.fieldSpan,
         span: expr.span,
       };
+    }
+    if (expr.kind === "IndexExpr") {
+      return { kind: "IndexTarget", object: expr.object, index: expr.index, span: expr.span };
     }
     this.error("invalid assignment target", expr.span);
     return undefined;
@@ -1257,32 +1286,62 @@ class Parser {
     return { kind: "DestructurePattern", elems, span };
   }
 
-  private parseWhileStmt(): WhileStmt {
+  private parseWhileStmt(label?: { name: string; nameSpan: Span }): WhileStmt {
     const start = this.advance().span;
     const cond = this.parseExpr(false);
     const body = this.parseBlockExpr();
-    return {
+    const stmt: WhileStmt = {
       kind: "WhileStmt",
       cond,
       body,
       span: mergeSpans(start, body.span),
     };
+    if (label !== undefined) {
+      stmt.label = label.name;
+      stmt.labelSpan = label.nameSpan;
+    }
+    return stmt;
   }
 
   /**
-   * `for NAME in ITERABLE { BODY }`. ITERABLE is either a range (`a..b`
-   * exclusive or `a..=b` inclusive, allowed only here in the header) or an
-   * expression evaluating to an Array[T]. Ranges are not general expressions,
-   * so they never appear in the AST below a ForStmt header.
+   * `for NAME in ITERABLE { BODY }` — or with the element's index bound
+   * alongside it, `for I, NAME in ITERABLE { BODY }` (collection iterables
+   * only; the checker rejects the index form on ranges). ITERABLE is either a
+   * range (`a..b` exclusive or `a..=b` inclusive, allowed only here in the
+   * header) or an expression evaluating to an Array[T], Set[T], Map[K, V],
+   * string or Bytes. Ranges are not general expressions, so they never appear
+   * in the AST below a ForStmt header.
    */
-  private parseForStmt(): ForStmt {
+  private parseForStmt(label?: { name: string; nameSpan: Span }): ForStmt {
     const start = this.advance().span; // 'for'
-    // Tuple destructuring of the loop variable: `for (k, v) in m { ... }`.
+    // The element binds as a single name (`for v in ...`), a destructured
+    // pair (`for (k, v) in m { ... }`), or — with the element's index bound
+    // before it — `for i, v in items` and `for i, (k, v) in pairs`. In the
+    // index form the FIRST name is the index (an immutable i32 the checker
+    // rejects on ranges); the name after the comma is the element.
     let destructure: DestructurePattern | undefined;
+    let nameTok: Token | undefined;
+    let indexName: string | undefined;
+    let indexNameSpan: Span | undefined;
     if (this.at("LParen")) {
       destructure = this.parseDestructureNames();
+    } else if (this.at("Ident")) {
+      const first = this.advance();
+      if (this.at("Comma")) {
+        const comma = this.advance();
+        indexName = first.text;
+        indexNameSpan = first.span;
+        if (this.at("LParen")) {
+          destructure = this.parseDestructureNames();
+        } else {
+          nameTok = this.expect("Ident", "element name after ', i' in the for header");
+        }
+      } else {
+        nameTok = first;
+      }
+    } else {
+      nameTok = this.expect("Ident", "loop variable name");
     }
-    const nameTok = destructure !== undefined ? undefined : this.expect("Ident", "loop variable name");
     const name = nameTok?.text ?? "_";
     const nameSpan = nameTok?.span ?? this.peek().span;
 
@@ -1322,6 +1381,14 @@ class Parser {
       span: mergeSpans(start, body.span),
     };
     if (destructure !== undefined) stmt.destructure = destructure;
+    if (indexName !== undefined && indexNameSpan !== undefined) {
+      stmt.indexName = indexName;
+      stmt.indexNameSpan = indexNameSpan;
+    }
+    if (label !== undefined) {
+      stmt.label = label.name;
+      stmt.labelSpan = label.nameSpan;
+    }
     return stmt;
   }
 
@@ -1345,14 +1412,42 @@ class Parser {
 
   private parseBreakStmt(): BreakStmt {
     const start = this.advance().span;
+    // `break` alone exits the innermost loop; `break outer;` exits the loop
+    // labeled `outer` (an identifier, not an expression — rho has no
+    // `break value` form).
+    let label: string | undefined;
+    let labelSpan: Span | undefined;
+    if (this.at("Ident")) {
+      const labelTok = this.advance();
+      label = labelTok.text;
+      labelSpan = labelTok.span;
+    }
     const semi = this.expect("Semi", "';' after break");
-    return { kind: "BreakStmt", span: mergeSpans(start, semi?.span ?? start) };
+    const stmt: BreakStmt = { kind: "BreakStmt", span: mergeSpans(start, semi?.span ?? start) };
+    if (label !== undefined && labelSpan !== undefined) {
+      stmt.label = label;
+      stmt.labelSpan = labelSpan;
+    }
+    return stmt;
   }
 
   private parseContinueStmt(): ContinueStmt {
     const start = this.advance().span;
+    // Same shape as break: an optional loop label, then the semicolon.
+    let label: string | undefined;
+    let labelSpan: Span | undefined;
+    if (this.at("Ident")) {
+      const labelTok = this.advance();
+      label = labelTok.text;
+      labelSpan = labelTok.span;
+    }
     const semi = this.expect("Semi", "';' after continue");
-    return { kind: "ContinueStmt", span: mergeSpans(start, semi?.span ?? start) };
+    const stmt: ContinueStmt = { kind: "ContinueStmt", span: mergeSpans(start, semi?.span ?? start) };
+    if (label !== undefined && labelSpan !== undefined) {
+      stmt.label = label;
+      stmt.labelSpan = labelSpan;
+    }
+    return stmt;
   }
 
   private parseExpr(allowStructLit: boolean, minPrec = 1): Expr {
@@ -1441,20 +1536,43 @@ class Parser {
     // charged against the nesting budget too.
     let steps = 0;
     while (true) {
-      // rho has no array indexing; a '[' after an expression can only be an
-      // attempt at explicit type arguments ("turbofish"), which this release
-      // does not support: type arguments are inferred at call sites.
+      // Indexing: `a[i]` — sugar over the receiver's `get` element read
+      // (checker and lowering own that mapping). This postfix binds like the
+      // other postfix forms, so `a[i][j]`, `a[i].field` and `m.get(k)[0]`
+      // all chain.
       if (this.at("LBracket")) {
-        this.error(
-          "explicit type arguments are not supported here; type arguments are inferred from the call arguments, so write 'id(x)' rather than 'id[i32](x)'",
-          this.peek().span,
-        );
         this.advance();
-        let depth = 1;
-        while (depth > 0 && !this.atEof()) {
-          const kind = this.advance().kind;
-          if (kind === "LBracket") depth++;
-          if (kind === "RBracket") depth--;
+        const index = this.parseExpr(true);
+        // A comma inside the brackets is one thing only: a leftover explicit
+        // type-argument list (`map_new[i32, i32](k, v)`). Indexing takes a
+        // single index, so say what to write instead and skip the rest.
+        if (this.at("Comma")) {
+          this.error(
+            "expected ']' after the index; if these are meant as explicit type arguments: rho has none — type arguments are inferred from the call arguments, so call the function without '[...]'",
+            this.peek().span,
+          );
+          let depth = 1;
+          while (depth > 0 && !this.atEof()) {
+            const kind = this.advance().kind;
+            if (kind === "LBracket") depth++;
+            if (kind === "RBracket") depth--;
+          }
+          expr = { kind: "ErrorExpr", span: this.prev().span };
+          continue;
+        }
+        const rBracket = this.expect("RBracket", "']' after the index");
+        expr = {
+          kind: "IndexExpr",
+          object: expr,
+          index,
+          span: mergeSpans(expr.span, rBracket?.span ?? this.prev().span),
+        };
+        steps++;
+        this.depth++;
+        if (this.depth > Parser.MAX_NESTING_DEPTH) {
+          this.reportDepthOverflow(expr.span);
+          this.synchronizeDepthOverflow();
+          break;
         }
         continue;
       }

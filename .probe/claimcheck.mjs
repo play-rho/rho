@@ -988,9 +988,13 @@ fn main() -> i32 {
   // driver sums 22 boundary flags — 1 = every call answered the documented
   // Option (None on i32/i64 MAX+1, MIN-1, MIN*-1, MIN/-1 and the zero
   // divisors; Some of the exact result everywhere else, including
-  // MIN % -1 == Some(0)) — so the only green values are all-ones.
-  ["checked/i32-edges", "PROJECT checked", "i32=1111111111,1111 i64=11111111\n", 0],
-  ["checked/i64-some", "PROJECT checked", "i32=1111111111,1111 i64=11111111\n", 0],
+  // MIN % -1 == Some(0)) — so the only green values are all-ones. The
+  // wrap= line pins the wrapping ops to the two wrap points plus the
+  // exact wrap-back results (MIN, MAX, MIN*-1 == MIN, and the 64-bit
+  // pairs hold), and sat= pins every saturating op to the documented
+  // edge (true = clamped/satisfied as documented).
+  ["checked/i32-edges", "PROJECT checked", "i32=1111111111,1111 i64=11111111\nwrap=-2147483648,2147483647,-2,true,true,true,true\nsat=true,true,true,true,true,true,true,true,true\n", 0],
+  ["checked/i64-some", "PROJECT checked", "i32=1111111111,1111 i64=11111111\nwrap=-2147483648,2147483647,-2,true,true,true,true\nsat=true,true,true,true,true,true,true,true,true\n", 0],
     ["fmath/f32-subnormal-bits", 'fn main() -> i32 {\n  let sub = f32_from_bits(1i32);\n  if sub.toBits() != 1 {\n    return 1;\n  }\n  if f32_from_bits(2147483647i32).toBits() != 2147483647 {\n    return 2;\n  }\n  if 7.5f32.min(2.5f32).toBits() != 1075838976 {\n    return 3;\n  }\n  0\n}\n', "", 0],
 
   // ---- division/remainder by a constant: bit-identical to the runtime div ----

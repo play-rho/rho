@@ -388,6 +388,9 @@ function formatPattern(ctx: FormatContext, pat: Pattern): string {
 
 function formatAssignTarget(ctx: FormatContext, target: AssignTarget, level: number): string {
   if (target.kind === "VarTarget") return target.name;
+  if (target.kind === "IndexTarget") {
+    return `${formatExpr(ctx, target.object, level)}[${formatExpr(ctx, target.index, level)}]`;
+  }
   return `${formatExpr(ctx, target.object, level)}.${target.field}`;
 }
 
@@ -478,6 +481,15 @@ function formatExpr(ctx: FormatContext, expr: Expr, level: number, parentPrec = 
           : formatExpr(ctx, expr.object, level);
       return `${obj}.${expr.field}`;
     }
+    case "IndexExpr": {
+      // Indexing is postfix like field access: only operands that re-parse
+      // differently without parentheses need them (`(a + b)[0]`, `(-x)[0]`).
+      const obj =
+        expr.object.kind === "BinaryExpr" || expr.object.kind === "UnaryExpr"
+          ? `(${formatExpr(ctx, expr.object, level)})`
+          : formatExpr(ctx, expr.object, level);
+      return `${obj}[${formatExpr(ctx, expr.index, level)}]`;
+    }
     case "TryExpr": {
       const inner =
         expr.expr.kind === "BinaryExpr" || expr.expr.kind === "UnaryExpr"
@@ -548,27 +560,28 @@ function formatStmt(ctx: FormatContext, stmt: Stmt, level: number): string {
     case "AssignStmt":
       return `${formatAssignTarget(ctx, stmt.target, level)} ${stmt.op} ${formatExpr(ctx, stmt.value, level)};`;
     case "WhileStmt":
-      return `while ${formatExpr(ctx, stmt.cond, level)} ${formatBlock(ctx, stmt.body, level)}`;
+      return `${stmt.label !== undefined ? `${stmt.label}: ` : ""}while ${formatExpr(ctx, stmt.cond, level)} ${formatBlock(ctx, stmt.body, level)}`;
     case "ForStmt": {
       const iterable = stmt.iterable;
       const varText =
         stmt.destructure !== undefined
           ? formatDestructurePattern(stmt.destructure)
           : stmt.name;
+      const indexText = stmt.indexName !== undefined ? `${stmt.indexName}, ` : "";
       const header =
         iterable.kind === "range"
           ? `for ${varText} in ${formatExpr(ctx, iterable.start, level)}${iterable.inclusive ? "..=" : ".."}${formatExpr(ctx, iterable.end, level)}`
-          : `for ${varText} in ${formatExpr(ctx, iterable.expr, level)}`;
-      return `${header} ${formatBlock(ctx, stmt.body, level)}`;
+          : `for ${indexText}${varText} in ${formatExpr(ctx, iterable.expr, level)}`;
+      return `${stmt.label !== undefined ? `${stmt.label}: ` : ""}${header} ${formatBlock(ctx, stmt.body, level)}`;
     }
     case "ReturnStmt":
       return stmt.value !== undefined
         ? `return ${formatExpr(ctx, stmt.value, level)};`
         : "return;";
     case "BreakStmt":
-      return "break;";
+      return stmt.label !== undefined ? `break ${stmt.label};` : "break;";
     case "ContinueStmt":
-      return "continue;";
+      return stmt.label !== undefined ? `continue ${stmt.label};` : "continue;";
     case "ExprStmt": {
       const e = formatExpr(ctx, stmt.expr, level);
       const isBlockLike =

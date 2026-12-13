@@ -25,6 +25,13 @@ fn tagsOf(a: Array[Rec]) -> string {
   out
 }
 
+fn showOpt(v: Option[i32]) -> string {
+  match v {
+    Some(n) => "${n}",
+    None => "none",
+  }
+}
+
 fn line(label: string, v: string) {
   println(label + "=" + v);
 }
@@ -73,6 +80,14 @@ fn main() -> i32 {
   println("lb25=${sort::lowerBound(sorted, 25, lt)} ub20miss=${sort::upperBound(sorted, 25, lt)}");
   println("lb5=${sort::lowerBound(sorted, 5, lt)} ub35=${sort::upperBound(sorted, 35, lt)}");
   println("lb-empty=${sort::lowerBound(array_new(), 1, lt)} ub-empty=${sort::upperBound(array_new(), 1, lt)}");
+
+  // binarySearch: the first index of an equal element; a miss (a value
+  // between elements, below all, above all) and the empty array answer none.
+  println("bs20=${showOpt(sort::binarySearch(sorted, 20, lt))}");
+  println("bs25=${showOpt(sort::binarySearch(sorted, 25, lt))}");
+  println("bs5=${showOpt(sort::binarySearch(sorted, 5, lt))}");
+  println("bs35=${showOpt(sort::binarySearch(sorted, 35, lt))}");
+  println("bs-empty=${showOpt(sort::binarySearch(array_new(), 1, lt))}");
   let mut ones: Array[i32] = array_new();
   ones.push(5);
   ones.push(5);

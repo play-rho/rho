@@ -59,5 +59,46 @@ fn main() -> i32 {
   println(math::log2(1.0));
   println(math::sin(0.0));
   println(math::cos(0.0));
+  // Hyperbolic specials: signed zeros, the identity anchors, overflow and
+  // the saturation cliff.
+  println(math::sinh(-0.0));
+  println(math::tanh(-0.0));
+  println(math::cosh(-0.0));
+  println(math::sinh(0.0));
+  println(math::tanh(0.0));
+  println(math::tanh(-1.0));
+  println(math::tanh(-22.0));
+  println(math::tanh(-30.0));
+  println(math::sinh(710.0));
+  println(math::cosh(709.9));
+  println(math::sinh(711.0));
+  println(math::cosh(711.0));
+  println(math::tanh(-1e308));
+  // expm1 specials: signed zero, the -inf cliff, and a value exp(1.0)-1
+  // gets wrong in the last bit.
+  println(math::expm1(-0.0));
+  println(math::expm1(0.0));
+  println(math::expm1(-1e308));
+  println(math::expm1(0.5));
+  // fmod: the IEEE special table.
+  println(math::fmod(0.0 / 0.0, 3.0));
+  println(math::fmod(5.0, 0.0 / 0.0));
+  println(math::fmod(1.0 / 0.0, 3.0));
+  println(math::fmod(5.0, 0.0));
+  println(math::fmod(5.0, -0.0));
+  println(math::fmod(5.0, 1.0 / 0.0));
+  println(math::fmod(-5.0, 1.0 / 0.0));
+  println(math::fmod(-0.0, 3.0));
+  println(math::fmod(5.0, 5.0));
+  println(math::fmod(-5.0, 5.0));
+  println(math::fmod(5.0, -5.0));
+  // fmod: exact integer remainders and the subnormal edge.
+  println(math::fmod(10.5, 3.0));
+  println(math::fmod(-10.5, 3.0));
+  println(math::fmod(10.0, 3.0));
+  println(math::fmod(100000000000.5, 3.5));
+  println(math::fmod(1e308, 3.0));
+  println(math::fmod(1.0, 2.0));
+  println(math::fmod(7.0, 7.5));
   0
 }

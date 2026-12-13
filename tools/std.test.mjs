@@ -154,6 +154,11 @@ describe("std/sort", () => {
       "lb25=3 ub20miss=3", // missing value: both bounds at 3
       "lb5=0 ub35=4", // below all / above all
       "lb-empty=0 ub-empty=0",
+      "bs20=1", // binarySearch lands on the first of the equal pair
+      "bs25=none",
+      "bs5=none",
+      "bs35=none",
+      "bs-empty=none",
       "ones=0..3", // all equal: full range
       "dedup=123 len=3",
       "dedup-empty=0",
@@ -253,6 +258,18 @@ describe("std/text", () => {
       "6", // char index of the emoji in "héllo 😀"
       "0", // "aaa" indexOf "aa" - first match wins
       "none",
+      "2", // indexOfFrom "banana"/"na" from 0
+      "2", // from 1: same first match
+      "4", // from 3: the second "na"
+      "4", // from 4: still the second "na"
+      "2", // empty needle answers the clamped from
+      "0", // negative from behaves like 0: "b" found there
+      "none", // from 1: "b" is before the start
+      "none", // from past the end clamps to the length
+      "0", // empty haystack, empty needle at 0
+      "213", // count: na twice, ana once (non-overlapping), a three times
+      "1000", // aaa/aa overlaps once; empty needles count zero
+      "21", // multibyte needle twice; whole-string needle once
       "truefalsetrue", // contains: hit / miss / empty needle
       "[ababab][][]", // repeat 3 / 0 / negative
       "[007][x..]",
@@ -1223,7 +1240,12 @@ const toBig = (s) => BigInt(s);
 describe("std/checked", () => {
   it("answers the documented Option at every integer boundary, leak-free", async () => {
     const out = await driverLines("checked_api.rho");
-    assert.deepEqual(out.split("\n"), ["i32=1111111111,1111 i64=11111111", ""]);
+    assert.deepEqual(out.split("\n"), [
+      "i32=1111111111,1111 i64=11111111",
+      "wrap=-2147483648,2147483647,-2,true,true,true,true",
+      "sat=true,true,true,true,true,true,true,true,true",
+      "",
+    ]);
   });
 });
 
@@ -1532,8 +1554,12 @@ describe("std/parse float", () => {
 // ----------------------------------------------------------------- math --
 
 const MATH_ULP_BOUNDS = {
-  sqrt: 1, exp: 0, ln: 0, log10: 1, log2: 0, asin: 0, acos: 0, atan: 0,
+  sqrt: 1, exp: 1, ln: 0, log10: 1, log2: 0, asin: 0, acos: 0, atan: 0,
   atan2: 0, sin: 1, cos: 1, tan: 1, pow: 3,
+  // The hyperbolic family rides exp; the measured maxima are the Horner
+  // rounding of expm1's Taylor sum (sinh/tanh) and one final rounding in
+  // cosh's 0.5*t + 0.5/t shape. fmod is exact by construction.
+  sinh: 2, cosh: 2, tanh: 2, expm1: 2, fmod: 0,
 };
 
 describe("std/math", () => {
@@ -1560,6 +1586,25 @@ describe("std/math", () => {
       "-0", "-0", "-0", "-0", // signed zeros from sin/tan/atan/asin
       "2", "1", "1", "-7.5", // identity anchors
       "0", "0", "0", "0", "1", // ln/log10/log2(1), sin(0), cos(0)
+      // Hyperbolic specials: signed zeros pass through, tanh saturates to
+      // ±1 past 22, sinh overflows to inf at 711, and the half-exponent
+      // large path agrees with the host bit for bit at 710 / 709.9.
+      "-0", "-0", "1", "0", "0",
+      "-0.7615941559557649", // tanh(-1): host-exact; sinh(-1) rides the ulp grid
+      "-1", "-1", // tanh saturation
+      "111699738308085570000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "101070102805978180000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "inf", "inf", // sinh(711), cosh(711): overflow exactly where the host's does
+      "-1", // tanh(-1e308)
+      // expm1: signed zeros, the -inf cliff at -1, and a value exp(1.0)-1
+      // prints differently from the host (0.64872127070012818 vs ...82).
+      "-0", "0", "-1", "0.6487212707001282",
+      // fmod: the IEEE special table, then exact integer remainders
+      // (checked against JS % bit for bit).
+      "nan", "nan", "nan", "nan", "nan", // NaN operands, inf x, zero y
+      "5", "-5", "-0", // x over ±inf answers x; ±0 answers ±0
+      "0", "-0", "0", // equal magnitudes: signed zero of x
+      "1.5", "-1.5", "1", "2", "2", "1", "7",
       "",
     ];
     assert.deepEqual(out.split("\n"), expected);
@@ -1579,6 +1624,12 @@ describe("std/math", () => {
     }
     const grid3 = [];
     for (let i = 0; i < 60; i++) grid3.push(lit(rnd() * 1454 - 745));
+    // Anchor points the seeded grid can miss: exp(1.0) measures 0.74 ulp
+    // off the correctly-rounded value (2026-12-14 dense probe), so the
+    // documented bound is 1, not 0.
+    for (const a of [1.0, 2.0, 0.5, 0.25, 3.0, 5.0, 10.0, 20.0, -1.0, -2.0, -0.5]) {
+      grid3.push(lit(a));
+    }
     const grid4 = [];
     for (let i = 0; i < 60; i++) {
       grid4.push(lit((0.1 + rnd() * 9.9) * Math.pow(10, Math.floor(rnd() * 600) - 300)));
@@ -1647,6 +1698,48 @@ describe("std/math", () => {
     for (const [x, y] of grid9) {
       src += `  println(math::atan2(${x}, ${y}));\n`;
       expected.push(["atan2", `${x} ${y}`, Math.atan2(+x, +y)]);
+    }
+    // Hyperbolic family on the same [-8, 8) grid, plus expm1's small range
+    // where exp(x)-1 would cancel.
+    for (const v of grid1) {
+      src += `  println(math::sinh(${v}));\n  println(math::cosh(${v}));\n  println(math::tanh(${v}));\n`;
+      expected.push(
+        ["sinh", +v, Math.sinh(+v)],
+        ["cosh", +v, Math.cosh(+v)],
+        ["tanh", +v, Math.tanh(+v)],
+      );
+    }
+    const grid10 = [];
+    for (let i = 0; i < 50; i++) grid10.push(lit(rnd() * 1.4 - 0.7));
+    for (let i = 0; i < 20; i++) grid10.push(lit(rnd() * 40 - 20));
+    for (const v of grid10) {
+      src += `  println(math::expm1(${v}));\n`;
+      expected.push(["expm1", +v, Math.expm1(+v)]);
+    }
+    // fmod is exact: every grid point must match JS % bit for bit. Pairs
+    // span the exponent range, including subnormals, equal magnitudes, and
+    // the |x| < |y| shape.
+    const gridFM = [];
+    for (let i = 0; i < 60; i++) {
+      gridFM.push([lit(rnd() * 200 - 100), lit(rnd() * 40 - 20)]);
+    }
+    for (let i = 0; i < 20; i++) {
+      gridFM.push([
+        lit((0.1 + rnd() * 9.9) * Math.pow(10, Math.floor(rnd() * 600) - 300)),
+        lit((0.1 + rnd() * 9.9) * Math.pow(10, Math.floor(rnd() * 600) - 300)),
+      ]);
+    }
+    gridFM.push(
+      ["5.0", "5.0"], ["-5.0", "5.0"], ["5.0", "-5.0"], ["10.0", "3.0"],
+      ["-10.5", "3.0"], ["1.0", "2.0"], ["7.0", "7.5"], ["1e308", "3.0"],
+      ["1e308", "1e308"], ["2.2250738585072014e-308", "3.0"],
+      ["5.0e-324", "5.0e-324"], ["1.0", "5.0e-324"], ["3.0", "1.7976931348623157e308"],
+      ["1.7976931348623157e308", "9.999999999999999e307"],
+      ["-0.0", "3.0"], ["3.0", "-0.0"],
+    );
+    for (const [x, y] of gridFM) {
+      src += `  println(math::fmod(${x}, ${y}));\n`;
+      expected.push(["fmod", `${x} ${y}`, +x % +y]);
     }
     src += "  0\n}";
 

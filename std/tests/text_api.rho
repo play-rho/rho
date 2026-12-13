@@ -111,6 +111,19 @@ fn main() -> i32 {
   println(showOpt(text::indexOf("héllo 😀", "😀")));
   println(showOpt(text::indexOf("aaa", "aa")));
   println(showOpt(text::indexOf("", "a")));
+  // indexOfFrom: scanning resumes at the clamp; misses stay None.
+  println(showOpt(text::indexOfFrom("banana", "na", 0)));
+  println(showOpt(text::indexOfFrom("banana", "na", 1)));
+  println(showOpt(text::indexOfFrom("banana", "na", 3)));
+  println(showOpt(text::indexOfFrom("banana", "na", 4)));
+  println(showOpt(text::indexOfFrom("banana", "", 2)));
+  println(showOpt(text::indexOfFrom("banana", "b", -9)));
+  println(showOpt(text::indexOfFrom("banana", "b", 1)));
+  println(showOpt(text::indexOfFrom("banana", "b", 99)));
+  println(showOpt(text::indexOfFrom("", "", 0)));
+  println("${text::count("banana", "na")}${text::count("banana", "ana")}${text::count("banana", "a")}");
+  println("${text::count("aaa", "aa")}${text::count("abc", "")}${text::count("", "a")}${text::count("", "")}");
+  println("${text::count("héllo héllo", "héllo")}${text::count("banana", "banana")}");
   println("${text::contains("hello", "ell")}${text::contains("hello", "z")}${text::contains("", "")}");
 
   // repeat: zero, negative, three.

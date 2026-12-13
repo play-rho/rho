@@ -779,7 +779,7 @@ playground imports the same module, so the browser editor and the server cannot 
 
 ### The standard library
 
-`std/` is 23 units of production rho — ~12,800 lines, every public
+`std/` is 25 units of production rho — ~14,000 lines, every public
 function tested through the real compiler by a driver in `std/tests/`
 whose exact stdout `tools/std.test.mjs` asserts, against values
 recomputed independently in JavaScript (BigInt for i64, bit views for
@@ -790,11 +790,11 @@ ends its header with a `// version:` line and a determinism statement.
 | Unit | Lines | What it is |
 | --- | --- | --- |
 | `inflate` | ~1,050 | DEFLATE decompression (RFC 1951: stored, fixed and dynamic Huffman, LZ77) with zlib (RFC 1950, Adler-32) and gzip (RFC 1952, CRC-32 + ISIZE) wrappers, strict positioned errors; stored-block compressors for round trips || `json` | ~2,000 | The JSON tree, exact number law, canonical serializer, structural equality, positioned errors |
-| `math` | ~1,100 | exp/ln/log/pow/sin/cos/tan/asin/acos/atan/atan2/sqrt in pure rho (fdlibm-family algorithms), validated against the host libm with stated ulp bounds |
+| `math` | ~1,390 | exp/ln/log/pow/sin/cos/tan/asin/acos/atan/atan2/sqrt, the hyperbolic family (expm1/sinh/cosh/tanh), and an exact-significand fmod in pure rho (fdlibm-family algorithms), validated against the host libm with stated ulp bounds |
 | `parse` | ~970 | `parseI32`/`parseI64` (radix-aware) and `parseF64` — bit-exact decimal-to-double |
 | `ini` | ~850 | INI parser and writers, last-value-wins, round-trip fixed point |
 | `csv` | ~590 | RFC 4180-shaped parser over byte ranges, strict positioned errors |
-| `text` | ~880 | substring/split/join/trim/replace/search, case mapping, code-point compare and reverse, full RFC 3629 UTF-8 validation, an incremental UTF-8 feed for stream-shaped inputs, and UTF-16/Latin-1 conversion (lone surrogates and out-of-range code points are errors at their index, never corruption) |
+| `text` | ~950 | substring/split/join/trim/replace/search (indexOf and indexOfFrom, occurrence counting), case mapping, code-point compare and reverse, full RFC 3629 UTF-8 validation, an incremental UTF-8 feed for stream-shaped inputs, and UTF-16/Latin-1 conversion (lone surrogates and out-of-range code points are errors at their index, never corruption) |
 | `bigint` | ~440 | exact 30-bit-limb decimal arithmetic (what json and fmt share) |
 | `hash` | ~560 | FNV-1a 32/64, CRC-32, CRC-64 (ECMA-182), Adler-32, XXH64, SipHash-2-4 — canonical digests on published vectors |
 | `fmt` | ~400 | width/precision/alignment/sign/radix formatting; fixed-point f64 bit-identical to `toFixed` |
@@ -804,13 +804,15 @@ ends its header with a `// version:` line and a determinism statement.
 | `base64` | ~280 | RFC 4648 encode/decode with strict errors |
 | `deque` | ~250 | ring-buffer double-ended queue |
 | `random` | ~240 | xoshiro256** seeded by splitmix64, exact 53-bit floats, unbiased bounded integers |
-| `sort` | ~210 | stable bottom-up merge sort, binary search bounds, dedup |
+| `sort` | ~300 | stable bottom-up merge sort, binary search (an index or None) and its bounds, dedup, reverse/fill/retain/concat/slice/copy |
 | `pqueue` | ~150 | binary heap over a caller ordering |
 | `omap` | ~230 | ordered map: key-sorted arrays over a caller ordering, O(log n) lookups |
 | `hex` | ~140 | hex encode/decode |
+| `checked` | ~250 | Option-returning checked arithmetic plus the wrapping and saturating forms for i32/i64, laws pinned at every documented boundary |
 | `time` | ~560 | `Duration` with checked and saturating arithmetic, civil date/time conversion exact across leap years, strict RFC 3339 formatting and parsing |
 | `props` | ~420 | seeded property-based testing: generators with shrinking (integers toward 0, arrays shorter), a `check` runner reporting the shrunk minimal case |
 | `wav` | ~340 | strict PCM WAVE read and canonical write, 8/16/24/32-bit, 1..8 channels, exact both ways |
+| `test` | ~290 | a suite runner with per-type equality assertions, ULP-based float approximation, and an exit code for CI |
 
 An unused unit contributes nothing: dead-code elimination runs per
 function from the program's roots, and the std suite pins it (a

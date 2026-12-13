@@ -11,11 +11,11 @@
 
 import "rholex.rho";
 
-import "../shared/jsonout.rho";
+import "../shared/srcin.rho";
 
 fn main() -> i32 {
-  let lines = jsonout::readAllLines();
-  let t = jsonout::buildSrc(lines);
+  let lines = srcin::readAllLines();
+  let t = srcin::buildSrc(lines);
   let errs = rholex::lexAll(t);
   if errs > 0 {
     1

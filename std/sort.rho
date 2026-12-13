@@ -21,7 +21,7 @@
 // - Empty inputs and out-of-range indices never trap: empty in, empty out;
 //   binary searches on empty input return 0; `fill`, `retain` and `slice`
 //   clamp, `copyOf` and `concat` copy what is there.
-// version: 1.1.0
+// version: 1.2.0
 
 // Sort `a` into a NEW array, ordered by `less`, with the classic stable
 // bottom-up merge sort. Stability law: on ties (`!less(right, left)`) the
@@ -131,6 +131,22 @@ pub fn upperBound[T](a: Array[T], v: T, less: (T, T) -> bool) -> i32 {
     }
   }
   lo
+}
+
+// An index in the SORTED array `a` (sorted by `less`) whose element equals
+// `v` — equality is the ordering's own law: neither `less(e, v)` nor
+// `less(v, e)`. When `v` occurs, the FIRST such index comes back (the same
+// position lowerBound answers), so `binarySearch` composes with `upperBound`
+// for a run of equals. `Option::None` when `v` does not occur (including the
+// empty array). O(log n) comparisons, exact.
+pub fn binarySearch[T](a: Array[T], v: T, less: (T, T) -> bool) -> Option[i32] {
+  let lo = lowerBound(a, v, less);
+  if lo < a.len() {
+    if !less(a.get(lo), v) && !less(v, a.get(lo)) {
+      return Option::Some(lo);
+    }
+  }
+  Option::None
 }
 
 // Remove CONSECUTIVE duplicates into a NEW array: an element is kept exactly

@@ -24,7 +24,7 @@ import "../../std/csv.rho";
 
 import "../../std/json.rho";
 
-import "../shared/jsonout.rho";
+import "../shared/srcin.rho";
 
 // Run one CSV source and print the result, errors and all.
 fn runCase(label: string, src: Bytes) {
@@ -49,7 +49,7 @@ fn main() -> i32 {
   // One line of source text, newlines written as \n escapes; buildSrc
   // adds the final newline itself, so the literal does not end in one.
   linesA.push("id,note,extra\n1,\"has, comma\",\n2,\"has \"\"quotes\"\" and\nnewline\",x");
-  let tA = jsonout::buildSrc(linesA);
+  let tA = srcin::buildSrc(linesA);
   let ra = csv::parse(tA.src);
   let mut planA = csv::CsvPlan { segs: array_new(), fieldOff: array_new(), rowField: array_new() };
   let mut gotA = false;
@@ -64,21 +64,28 @@ fn main() -> i32 {
   }
   println("A parses: ${gotA}");
   if gotA {
-    jsonout::printCsv(tA, planA);
+    // The std writer's bytes are the document; the header pins them.
+    match string::from_bytes(csv::writeJson(tA.src, planA)) {
+      Option::Some(doc) => {
+        // The writer's bytes end in their own newline; print adds none.
+        print(doc);
+      },
+      Option::None => {},
+    }
   }
 
   // B. Error shapes, each with its position.
-  runCase("ragged", jsonout::bytesOf("a,b\n1\n"));
-  runCase("unterminated", jsonout::bytesOf("a,b\n\"open, 9\n"));
-  runCase("text after quote", jsonout::bytesOf("a,b\n\"x\"y\n"));
-  runCase("quote in unquoted", jsonout::bytesOf("a,b\nx\"y\n"));
+  runCase("ragged", "a,b\n1\n".into_bytes());
+  runCase("unterminated", "a,b\n\"open, 9\n".into_bytes());
+  runCase("text after quote", "a,b\n\"x\"y\n".into_bytes());
+  runCase("quote in unquoted", "a,b\nx\"y\n".into_bytes());
 
   // C. Shape laws: trailing comma is an empty field, a blank line is a
   // one-empty-field record, trailing newline adds nothing, empty
   // input is empty.
-  runCase("trailing comma", jsonout::bytesOf("a,b\n1,\n"));
-  runCase("blank line record", jsonout::bytesOf("a\n\n1\n"));
-  runCase("no trailing newline", jsonout::bytesOf("a,b\n1,2"));
+  runCase("trailing comma", "a,b\n1,\n".into_bytes());
+  runCase("blank line record", "a\n\n1\n".into_bytes());
+  runCase("no trailing newline", "a,b\n1,2".into_bytes());
 
   // D. The BOM as it arrives over read_line: mangled to three U+FFFD
   // characters by the runtime decoder (EF BF BD x3), skipped by the
@@ -93,7 +100,7 @@ fn main() -> i32 {
   d.push(0xEF);
   d.push(0xBF);
   d.push(0xBD);
-  let ab = jsonout::bytesOf("a,b\n1,2\n");
+  let ab = "a,b\n1,2\n".into_bytes();
   let mut i = 0;
   while i < ab.len() {
     d.push(ab.get(i));
@@ -104,7 +111,7 @@ fn main() -> i32 {
   e.push(0xEF);
   e.push(0xBB);
   e.push(0xBF);
-  let ab2 = jsonout::bytesOf("a,b\n");
+  let ab2 = "a,b\n".into_bytes();
   let mut j = 0;
   while j < ab2.len() {
     e.push(ab2.get(j));
@@ -116,11 +123,11 @@ fn main() -> i32 {
   // document the printer writes for a two-field header re-parses and
   // round-trips byte-exactly.
   let doc = "{\"header\":[\"a\",\"b\"],\"rows\":[[\"1\",\"2\"]]}";
-  let rt = json::parse(jsonout::bytesOf(doc));
+  let rt = json::parse(doc.into_bytes());
   let mut rtOk = false;
   match rt {
     Result::Ok(v) => {
-      rtOk = json::bytesEqual(json::serialize(v), jsonout::bytesOf(doc));
+      rtOk = json::bytesEqual(json::serialize(v), doc.into_bytes());
     },
     Result::Err(_) => {},
   }

@@ -195,7 +195,7 @@ describe("rholex programs", () => {
       join("rholex", "main.rho"),
       join("rholex", "rholex.rho"),
       join("rholex", "rholex.test.rho"),
-      join("shared", "jsonout.rho"),
+      join("shared", "srcin.rho"),
     ]) {
       const source = readFileSync(join(demoDir, file), "utf8");
       assert.equal(format(source), source, `${file} is not formatter-clean`);

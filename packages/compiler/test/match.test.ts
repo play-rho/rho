@@ -2118,7 +2118,7 @@ describe("match: pattern diagnostic messages are pinned", () => {
       "match guard must be a bool expression, found 'i32'",
     );
     expectPatternError(
-      "fn main() { match array_new[i32]() { _ => () } }",
+      "fn main() { match array_new() { _ => () } }",
       "match scrutinee must be an enum, a struct or a matchable primitive type, found 'Array[i32]'",
     );
   });

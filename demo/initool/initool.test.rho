@@ -29,7 +29,7 @@ import "../../std/ini.rho";
 
 import "../../std/json.rho";
 
-import "../shared/jsonout.rho";
+import "../shared/srcin.rho";
 
 // Parse one INI source and print the JSON document, errors and all.
 fn jsonCase(label: string, src: Bytes) {
@@ -67,7 +67,7 @@ fn main() -> i32 {
   // trimmed spaces, comments.
   let linesA: Array[string] = array_new();
   linesA.push("# config\nname = rho\nport = 8080\n\n[server]\nhost = example.com\npaths = \"C:\\\\Program Files\\rho;C:\\bin\"\nmulti = \"line1\\nline2\"\nplain = 'no \\n escapes'\n");
-  let tA = jsonout::buildSrc(linesA);
+  let tA = srcin::buildSrc(linesA);
   let ra = ini::parse(tA.src);
   let mut planA = ini::IniPlan { segs: array_new(), valStart: array_new(), valEnd: array_new(), keyStart: array_new(), keyEnd: array_new(), secNameStart: array_new(), secNameEnd: array_new(), secItems: array_new() };
   let mut gotA = false;
@@ -82,22 +82,29 @@ fn main() -> i32 {
   }
   println("A parses: ${gotA}");
   if gotA {
-    jsonout::printIniJson(tA, planA);
+    // The std writer's bytes are the document; the header pins them.
+    match string::from_bytes(ini::writeJson(tA.src, planA)) {
+      Option::Some(doc) => {
+        // The writer's bytes end in their own newline; print adds none.
+        print(doc);
+      },
+      Option::None => {},
+    }
   }
 
   // B. Errors, each with its position.
-  jsonCase("no equals", jsonout::bytesOf("just a line\n"));
-  jsonCase("empty key", jsonout::bytesOf("= value\n"));
-  jsonCase("empty section", jsonout::bytesOf("[]\n"));
-  jsonCase("text after section", jsonout::bytesOf("[a] oops\n"));
-  jsonCase("unterminated quote", jsonout::bytesOf("k = \"open\n"));
-  jsonCase("text after value", jsonout::bytesOf("k = \"v\" oops\n"));
+  jsonCase("no equals", "just a line\n".into_bytes());
+  jsonCase("empty key", "= value\n".into_bytes());
+  jsonCase("empty section", "[]\n".into_bytes());
+  jsonCase("text after section", "[a] oops\n".into_bytes());
+  jsonCase("unterminated quote", "k = \"open\n".into_bytes());
+  jsonCase("text after value", "k = \"v\" oops\n".into_bytes());
 
   // C. Duplicate keys keep the first position and the last value; a
   // reopened section merges into its first position.
   let linesC: Array[string] = array_new();
   linesC.push("k = one\n[a]\nx = 1\n[b]\ny = 2\n[a]\nk = two\nx = 3\n");
-  let tC = jsonout::buildSrc(linesC);
+  let tC = srcin::buildSrc(linesC);
   let rc = ini::parse(tC.src);
   let mut planC = ini::IniPlan { segs: array_new(), valStart: array_new(), valEnd: array_new(), keyStart: array_new(), keyEnd: array_new(), secNameStart: array_new(), secNameEnd: array_new(), secItems: array_new() };
   let mut gotC = false;
@@ -112,18 +119,30 @@ fn main() -> i32 {
   }
   println("C parses: ${gotC}");
   if gotC {
-    jsonout::printIniJson(tC, planC);
-    jsonout::printIniNorm(tC, planC);
+    match string::from_bytes(ini::writeJson(tC.src, planC)) {
+      Option::Some(doc) => {
+        // The writer's bytes end in their own newline; print adds none.
+        print(doc);
+      },
+      Option::None => {},
+    }
+    match string::from_bytes(ini::writeIni(tC.src, planC)) {
+      Option::Some(doc) => {
+        // The writer's bytes end in their own newline; print adds none.
+        print(doc);
+      },
+      Option::None => {},
+    }
   }
 
   // D. The output format, checked against the real JSON library: the
   // document shape reparses and round-trips byte-exactly.
   let doc = "{\"\":{\"k\":\"v\"},\"s\":{\"n\":\"1\"}}";
-  let rt = json::parse(jsonout::bytesOf(doc));
+  let rt = json::parse(doc.into_bytes());
   let mut rtOk = false;
   match rt {
     Result::Ok(v) => {
-      rtOk = json::bytesEqual(json::serialize(v), jsonout::bytesOf(doc));
+      rtOk = json::bytesEqual(json::serialize(v), doc.into_bytes());
     },
     Result::Err(_) => {},
   }

@@ -11,16 +11,24 @@
 
 import "../../std/ini.rho";
 
-import "../shared/jsonout.rho";
+import "../shared/srcin.rho";
 
 fn main() -> i32 {
-  let lines = jsonout::readAllLines();
-  let t = jsonout::buildSrc(lines);
+  let lines = srcin::readAllLines();
+  let t = srcin::buildSrc(lines);
   let r = ini::parse(t.src);
   let mut exit = 0;
   match r {
     Result::Ok(plan) => {
-      jsonout::printIniJson(t, plan);
+      // The std writer emits the same bytes the cursor printer used to;
+      // the fixtures pin them. from_bytes cannot fail on the writer's
+      // own output (valid UTF-8 by construction).
+      match string::from_bytes(ini::writeJson(t.src, plan)) {
+        Option::Some(doc) => {
+          print(doc);
+        },
+        Option::None => {},
+      }
     },
     Result::Err(e) => {
       eprintln("initool: ${e.line}:${e.col}: ${e.msg}");

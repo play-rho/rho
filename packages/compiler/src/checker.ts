@@ -34,6 +34,8 @@ import {
   IfExpr,
   ImplDecl,
   IdentPat,
+  IndexExpr,
+  IndexTarget,
   IntLitExpr,
   InterpStringExpr,
   LetStmt,
@@ -306,6 +308,12 @@ export interface CheckResult {
   methodCalls: Map<CallExpr, string>;
   /** Resolved builtin call info. */
   builtinCalls: Map<CallExpr, BuiltinCallInfo>;
+  /** Indexed reads `a[i]` resolved to their element-read shape, keyed by node. */
+  indexSites: Map<IndexExpr, BuiltinCallInfo>;
+  /** Labeled `break`/`continue` resolved to their target loop statement. */
+  labelTargets: Map<BreakStmt | ContinueStmt, WhileStmt | ForStmt>;
+  /** The declared index binding of a `for i, v in items` header, when written. */
+  forIndexNames: Map<ForStmt, string>;
   /** Resolved `?` try expression info. */
   tryInfos: Map<TryExpr, TryInfo>;
   /**
@@ -441,6 +449,13 @@ interface LocalVar {
 interface FnContext {
   sig: FnSignature;
   loopDepth: number;
+  /**
+   * The labeled loops enclosing the current point, outermost first, each with
+   * its label name and statement node. A `break`/`continue` with a label
+   * resolves to the nearest entry with that name; closures start a fresh
+   * (empty) stack, so a label never reaches across a closure boundary.
+   */
+  labels: { name: string; node: WhileStmt | ForStmt }[];
 }
 
 /**
@@ -630,6 +645,28 @@ function notATypeName(traits: Map<string, TraitDecl>, name: string, place: strin
  * second ownership surface the export side does not need.
  */
 const BOUNDARY_PARAM_NAMES: ReadonlySet<string> = new Set(["i32", "i64", "f32", "f64", "byte", "bool"]);
+
+/**
+ * Type-shaped names, for the explicit-type-argument hint on a rejected index:
+ * every primitive type's spelling, plus any capitalized identifier (rho
+ * declares types capitalized, so a variable named like that is rare enough
+ * that the hint beats the confusion it prevents).
+ */
+const PRIMITIVE_TYPE_SPELLINGS: ReadonlySet<string> = new Set([
+  "i32",
+  "i64",
+  "f32",
+  "f64",
+  "byte",
+  "bool",
+  "char",
+  "string",
+  "unit",
+]);
+
+function looksLikeTypeName(name: string): boolean {
+  return PRIMITIVE_TYPE_SPELLINGS.has(name) || /^[A-Z]/.test(name);
+}
 const BOUNDARY_RESULT_NAMES: ReadonlySet<string> = new Set([
   "i32",
   "i64",
@@ -918,6 +955,19 @@ class Checker {
   readonly patternInfo = new Map<Pattern, PatternInfo>();
   readonly methodCalls = new Map<CallExpr, string>();
   readonly builtinCalls = new Map<CallExpr, BuiltinCallInfo>();
+  /**
+   * Indexed reads `a[i]` resolved to their builtin element-read shape (the
+   * same info a `a.get(i)` call would carry). Keyed by the IndexExpr node.
+   */
+  readonly indexSites = new Map<IndexExpr, BuiltinCallInfo>();
+  /**
+   * `break label` / `continue label` resolved to the labeled loop statement
+   * they target, so the lowerer can place its flags and consumption checks
+   * without re-resolving names.
+   */
+  readonly labelTargets = new Map<BreakStmt | ContinueStmt, WhileStmt | ForStmt>();
+  /** Declared i32 index binding of a `for i, v in items` header. */
+  readonly forIndexNames = new Map<ForStmt, string>();
   readonly tryInfos = new Map<TryExpr, TryInfo>();
   readonly genericCalls = new Map<CallExpr, string>();
   readonly closureSites = new Map<ClosureExpr, ClosureInfo>();
@@ -3232,6 +3282,9 @@ class Checker {
       case "FieldExpr":
         return this.checkFieldExpr(expr);
 
+      case "IndexExpr":
+        return this.checkIndexExpr(expr);
+
       case "TryExpr":
         return this.checkTryExpr(expr);
 
@@ -4143,6 +4196,64 @@ class Checker {
       payloadTypes: [variant === "Ok" ? okType : errType],
     });
     return resType;
+  }
+
+  /**
+   * An indexed read `a[i]`: exact sugar over the receiver's element read.
+   * `Array[T]` reads `a.get(i)` (bounds-checked, element type T) and `Bytes`
+   * reads `b.get(i)` (bounds-checked, byte as i32) — identical shape, identical
+   * diagnostics and identical out-of-bounds trap span, because the lowering
+   * reuses the very same builtin call. Any other receiver is rejected with the
+   * accessor to write instead.
+   */
+  private checkIndexExpr(expr: IndexExpr): RhoType {
+    const objectType = this.checkExpr(expr.object, undefined);
+    if (objectType.kind === "error") {
+      this.checkExpr(expr.index, undefined);
+      this.maybeTypeArgsHint(expr);
+      return objectType;
+    }
+    if (objectType.kind === "array") {
+      const it = this.checkExpr(expr.index, this.ctx.i32);
+      this.unify(it, this.ctx.i32, expr.index.span, "Array index");
+      this.indexSites.set(expr, { kind: "array_get", isMethod: true, typeArgs: [objectType.elem] });
+      return objectType.elem;
+    }
+    if (objectType.kind === "bytes") {
+      const it = this.checkExpr(expr.index, this.ctx.i32);
+      this.unify(it, this.ctx.i32, expr.index.span, "Bytes index");
+      this.indexSites.set(expr, { kind: "bytes_get", isMethod: true });
+      return this.ctx.i32;
+    }
+    const hint =
+      objectType.kind === "map"
+        ? "use m.get(k), which answers Option[V]"
+        : objectType.kind === "set"
+          ? "sets have no positions; use s.has(v)"
+          : objectType.kind === "prim" && objectType.name === "string"
+            ? "use for..in to walk characters or s.char_at(i) for one"
+            : "only Array[T] and Bytes values can be indexed";
+    this.error(`cannot index a value of type '${typeName(objectType)}'; ${hint}`, expr.object.span);
+    this.checkExpr(expr.index, undefined);
+    this.maybeTypeArgsHint(expr);
+    return { kind: "error" };
+  }
+
+  /**
+   * Before indexing existed, `f[T](x)` was the one shape `[...]` after an
+   * expression could have: explicit type arguments on a call, which rho does
+   * not support. A bare `f[i32](x)` now parses as honest indexing (and fails
+   * to type-check), but the repair is unchanged, so when the index expression
+   * names something type-shaped, say so — the old rewrite hint, kept honest.
+   */
+  private maybeTypeArgsHint(expr: IndexExpr): void {
+    const index = expr.index;
+    if (index.kind !== "IdentExpr" || !looksLikeTypeName(index.name)) return;
+    const callee = expr.object.kind === "IdentExpr" ? expr.object.name : "the call";
+    this.error(
+      `if '${index.name}' is meant as an explicit type argument: rho has none — type arguments are inferred from the call arguments, so write '${callee}(...)' rather than '${callee}[${index.name}](...)'`,
+      index.span,
+    );
   }
 
   private checkMethodCallExpr(
@@ -5534,7 +5645,7 @@ class Checker {
     };
 
     const prevFnCtx = this.fnCtx;
-    this.fnCtx = { sig: closureSig, loopDepth: 0 };
+    this.fnCtx = { sig: closureSig, loopDepth: 0, labels: [] };
     const recorder: CaptureRecorder = { baseDepth: this.scope.length, captures: [], has: new Set() };
     this.captureRecorders.push(recorder);
     this.pushScope();
@@ -6436,7 +6547,17 @@ class Checker {
       if (!local.mutable) return `cannot assign to immutable variable '${target.name}'`;
       return undefined;
     }
-    // Field assignment: walk down to the root place
+    // Index assignment is sugar over the `set` METHOD, which takes any
+    // receiver: `a[0] = v` needs no `let mut` and accepts temporaries, exactly
+    // like `a.set(0, v)` — the object itself is mutated through its shared
+    // reference, no variable cell is written. The mutability law below is the
+    // FIELD law, and it stays field-only (`a[i].f = v` is a rejected
+    // temporary, same as `a.get(i).f = v`).
+    if (target.kind === "IndexTarget") return undefined;
+
+    // Field assignment: walk down to the root variable whose mutability
+    // decides whether the write is allowed at all; a root that is not a plain
+    // variable is a temporary and can never be assigned through.
     let object: Expr = target.object;
     while (true) {
       if (object.kind === "FieldExpr") {
@@ -6495,6 +6616,43 @@ class Checker {
       return this.ctx.unit;
     }
 
+    // Index assignment `a[i] = v` / `a[i] op= v`: the element-write sugar over
+    // `a.set(i, v)` on an Array. Bytes, Map, Set, string and every other type
+    // is rejected (Bytes has no element write today; a Map write is `set`).
+    if (stmt.target.kind === "IndexTarget") {
+      const objectType = this.checkExpr(stmt.target.object, undefined);
+      if (objectType.kind === "error") {
+        this.checkExpr(stmt.value, undefined);
+        return this.ctx.unit;
+      }
+      if (objectType.kind !== "array") {
+        const hint =
+          objectType.kind === "map"
+            ? "use m.set(k, v) to write a map entry"
+            : objectType.kind === "bytes"
+              ? "Bytes has no element write; rebuild the buffer with push"
+              : "only Array[T] values support index assignment";
+        this.error(
+          `cannot assign into a value of type '${typeName(objectType)}' by index; ${hint}`,
+          stmt.target.object.span,
+        );
+        this.checkExpr(stmt.value, undefined);
+        return this.ctx.unit;
+      }
+      const it = this.checkExpr(stmt.target.index, this.ctx.i32);
+      this.unify(it, this.ctx.i32, stmt.target.index.span, "Array index");
+      if (stmt.op === "=") {
+        const valueType = this.checkExpr(stmt.value, objectType.elem);
+        this.unify(valueType, objectType.elem, stmt.value.span, "assigning to an array element");
+        return this.ctx.unit;
+      }
+      // Compound assignment: same operand rule as the binary operator.
+      const shift = stmt.op === "<<=" || stmt.op === ">>=";
+      const valueType = this.checkExpr(stmt.value, shift ? undefined : objectType.elem);
+      this.checkCompoundAssign(stmt, stmt.op, objectType.elem, valueType, stmt.value.span);
+      return this.ctx.unit;
+    }
+
     // Field assignment
     const fieldTarget = stmt.target;
     const objectType = this.checkExpr(fieldTarget.object, undefined);
@@ -6549,6 +6707,7 @@ class Checker {
     // any closure site in the body runs (see `loopScopes`).
     this.loopScopes.push(this.scope.length);
     this.pushScope();
+    this.pushLoopLabel(stmt);
     if (this.fnCtx !== undefined) {
       this.fnCtx.loopDepth++;
       this.checkBlock(stmt.body, this.ctx.unit);
@@ -6556,9 +6715,44 @@ class Checker {
     } else {
       this.checkBlock(stmt.body, this.ctx.unit);
     }
+    this.popLoopLabel(stmt);
     this.loopScopes.pop();
     this.popScope();
     return this.ctx.unit;
+  }
+
+  /**
+   * Register a loop's label in the enclosing function's label stack, so
+   * `break`/`continue` inside the body (however deeply nested in inner loops)
+   * can resolve it. A label must be unique among the loops currently
+   * enclosing: reusing an enclosing loop's name would make `break name`
+   * ambiguous to readers, so it is rejected instead of silently shadowed.
+   */
+  private pushLoopLabel(stmt: WhileStmt | ForStmt): void {
+    if (this.fnCtx === undefined || stmt.label === undefined) return;
+    if (this.fnCtx.labels.some((l) => l.name === stmt.label)) {
+      this.error(
+        `label '${stmt.label}' is already used by an enclosing loop; label names must be unique down the nesting`,
+        stmt.labelSpan ?? stmt.span,
+      );
+    }
+    this.fnCtx.labels.push({ name: stmt.label, node: stmt });
+  }
+
+  private popLoopLabel(stmt: WhileStmt | ForStmt): void {
+    if (this.fnCtx === undefined || stmt.label === undefined) return;
+    this.fnCtx.labels.pop();
+  }
+
+  /** Nearest enclosing loop with the given label, or undefined. */
+  private resolveLoopLabel(
+    name: string,
+  ): { name: string; node: WhileStmt | ForStmt } | undefined {
+    if (this.fnCtx === undefined) return undefined;
+    for (let i = this.fnCtx.labels.length - 1; i >= 0; i--) {
+      if (this.fnCtx.labels[i]!.name === name) return this.fnCtx.labels[i];
+    }
+    return undefined;
   }
 
   /**
@@ -6632,6 +6826,7 @@ class Checker {
     // move-capture of a binding declared outside this depth is rejected.
     this.loopScopes.push(this.scope.length);
     this.pushScope();
+    this.pushLoopLabel(stmt);
     this.declareForBindings(stmt, varType);
     if (this.fnCtx !== undefined) {
       this.fnCtx.loopDepth++;
@@ -6640,13 +6835,29 @@ class Checker {
     } else {
       this.checkBlock(stmt.body, this.ctx.unit);
     }
+    this.popLoopLabel(stmt);
     this.loopScopes.pop();
     this.popScope();
     return this.ctx.unit;
   }
 
-  /** Declare the loop variable(s) of a `for`: a single name, or a destructured (k, v) pair. */
+  /**
+   * Declare the loop variable(s) of a `for`: a single name, a destructured
+   * (k, v) pair, and optionally the element's index binding (`for i, v in
+   * items`), which is an immutable i32 over collection iterables only.
+   */
   private declareForBindings(stmt: ForStmt, varType: RhoType): void {
+    if (stmt.indexName !== undefined) {
+      if (stmt.iterable.kind === "range") {
+        this.error(
+          "a range 'for' already binds its counter as the loop variable; drop the ', i' index binding",
+          stmt.indexNameSpan ?? stmt.span,
+        );
+      } else {
+        this.declareLocal(stmt.indexName, this.ctx.i32, false, stmt.indexNameSpan ?? stmt.span);
+        this.forIndexNames.set(stmt, stmt.indexName);
+      }
+    }
     if (stmt.destructure === undefined) {
       this.declareLocal(stmt.name, varType, false, stmt.nameSpan);
       return;
@@ -6681,6 +6892,18 @@ class Checker {
   }
 
   private checkBreakStmt(stmt: BreakStmt): RhoType {
+    if (stmt.label !== undefined) {
+      const target = this.resolveLoopLabel(stmt.label);
+      if (target === undefined) {
+        this.error(
+          `'break' label '${stmt.label}' names no enclosing loop; write the label before a 'while' or 'for' as 'label: while ...' to target it`,
+          stmt.labelSpan ?? stmt.span,
+        );
+      } else {
+        this.labelTargets.set(stmt, target.node);
+      }
+      return this.ctx.unit;
+    }
     if (this.fnCtx === undefined || this.fnCtx.loopDepth === 0) {
       this.error("'break' outside of a loop", stmt.span);
     }
@@ -6688,6 +6911,18 @@ class Checker {
   }
 
   private checkContinueStmt(stmt: ContinueStmt): RhoType {
+    if (stmt.label !== undefined) {
+      const target = this.resolveLoopLabel(stmt.label);
+      if (target === undefined) {
+        this.error(
+          `'continue' label '${stmt.label}' names no enclosing loop; write the label before a 'while' or 'for' as 'label: while ...' to target it`,
+          stmt.labelSpan ?? stmt.span,
+        );
+      } else {
+        this.labelTargets.set(stmt, target.node);
+      }
+      return this.ctx.unit;
+    }
     if (this.fnCtx === undefined || this.fnCtx.loopDepth === 0) {
       this.error("'continue' outside of a loop", stmt.span);
     }
@@ -6701,7 +6936,7 @@ class Checker {
   checkFnBody(decl: FnDecl, sig: FnSignature): void {
     const prevModule = this.currentModule;
     this.currentModule = moduleOfName(sig.name);
-    this.fnCtx = { sig, loopDepth: 0 };
+    this.fnCtx = { sig, loopDepth: 0, labels: [] };
     this.bareParamBoundsById = new Map();
     this.pushScope();
     for (const param of sig.params) {
@@ -7496,6 +7731,9 @@ export function checkModule(
     patternInfo: checker.patternInfo,
     methodCalls: checker.methodCalls,
     builtinCalls: checker.builtinCalls,
+    indexSites: checker.indexSites,
+    labelTargets: checker.labelTargets,
+    forIndexNames: checker.forIndexNames,
     tryInfos: checker.tryInfos,
     genericCalls: checker.genericCalls,
     closureSites: checker.closureSites,

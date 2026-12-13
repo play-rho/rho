@@ -61,15 +61,30 @@
 
 import "rholex.rho";
 import "../../std/json.rho";
-import "../shared/jsonout.rho";
+import "../shared/srcin.rho";
+import "../../std/text.rho";
+
+// The JSON-escaped body of `s` (no quotes), per the std serializer's own
+// law: serialize a one-string document and cut the two quote characters
+// off. The quotes are cut by character position (substring counts
+// characters, not bytes), so an escaped body holding a multi-byte
+// character keeps its closing quote out. The fixture reads the escape
+// back through string::from_bytes, which cannot fail on the
+// serializer's output.
+fn jsonEscapeStr(s: string) -> string {
+  match string::from_bytes(json::serialize(json::Json::Str(s.into_bytes()))) {
+    Option::Some(full) => text::substring(full, 1, full.chars().len() - 1),
+    Option::None => "",
+  }
+}
 
 // One compact token line for the fixture output: KIND@line:col[lexeme]
 // with the lexeme escaped so multi-line lexemes stay on one line and
 // empty lexemes stay visible; a token's diagnostic, when it has one,
 // follows on its own line.
-fn showStep(t: jsonout::SrcText, s: rholex::Step) {
+fn showStep(t: srcin::SrcText, s: rholex::Step) {
   let text = rholex::lexemeStr(t, s.tok);
-  println("${rholex::kindName(s.tok.kind)}@${s.tok.line}:${s.tok.col}[${jsonout::jsonEscapeStr(text)}]");
+  println("${rholex::kindName(s.tok.kind)}@${s.tok.line}:${s.tok.col}[${jsonEscapeStr(text)}]");
   if s.msg != "" {
     println("err: ${s.msg}");
   }
@@ -77,7 +92,7 @@ fn showStep(t: jsonout::SrcText, s: rholex::Step) {
 
 // Walk a source, printing every token up to Eof.
 fn dumpAll(lines: Array[string]) {
-  let t = jsonout::buildSrc(lines);
+  let t = srcin::buildSrc(lines);
   let mut c = rholex::Cursor { pos: 0, line: 1, lineStart: 0 };
   while true {
     let s = rholex::nextToken(t.src, c);
@@ -127,12 +142,12 @@ fn main() -> i32 {
   // F. The escaper against the real JSON library: escaping is valid
   // JSON and parses back to the original string.
   let nasty = "quote:\" back:\\ newline:\n tab:\t ctrl:\x01 unicode:\xE9";
-  let esc = jsonout::jsonEscapeStr(nasty);
-  let r = json::parse(jsonout::bytesOf("\"" + esc + "\""));
+  let esc = jsonEscapeStr(nasty);
+  let r = json::parse(("\"" + esc + "\"").into_bytes());
   let mut escOk = false;
   match r {
     Result::Ok(v) => {
-      let want: json::Json = json::Json::Str(jsonout::bytesOf(nasty));
+      let want: json::Json = json::Json::Str(nasty.into_bytes());
       escOk = json::equal(v, want);
     }
     Result::Err(_) => {},
@@ -143,17 +158,17 @@ fn main() -> i32 {
   // one-token source `n`, reparsed by json::parse and re-serialized
   // byte-exactly (keys come out in the canonical sorted order the
   // printer writes).
-  let t = jsonout::buildSrc(oneLine("n"));
+  let t = srcin::buildSrc(oneLine("n"));
   let c = rholex::Cursor { pos: 0, line: 1, lineStart: 0 };
   let s = rholex::nextToken(t.src, c);
   let text = rholex::lexemeStr(t, s.tok);
-  let l1 = "{\"col\":${s.tok.col},\"kind\":\"${rholex::kindName(s.tok.kind)}\",\"lexeme\":\"${jsonout::jsonEscapeStr(text)}\",\"line\":${s.tok.line}}";
-  let rt = json::parse(jsonout::bytesOf(l1));
+  let l1 = "{\"col\":${s.tok.col},\"kind\":\"${rholex::kindName(s.tok.kind)}\",\"lexeme\":\"${jsonEscapeStr(text)}\",\"line\":${s.tok.line}}";
+  let rt = json::parse(l1.into_bytes());
   let mut rtOk = false;
   match rt {
     Result::Ok(v) => {
       let back = json::serialize(v);
-      rtOk = json::bytesEqual(back, jsonout::bytesOf(l1));
+      rtOk = json::bytesEqual(back, l1.into_bytes());
     }
     Result::Err(_) => {},
   }

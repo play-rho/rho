@@ -28,7 +28,7 @@
 // Byte arithmetic stays as-is (silent wrap): these are the demanding-code
 // forms for the wide integers.
 //
-// version: 1.0.0
+// version: 1.1.0
 
 fn add(a: i32, b: i32) -> Option[i32] {
   let t = a + b;
@@ -129,5 +129,124 @@ fn rem64(a: i64, b: i64) -> Option[i64] {
     Option::None
   } else {
     Option::Some(a % b)
+  }
+}
+
+// ---- wrapping forms -------------------------------------------------------
+//
+// The language's own `+`/`-`/`*` already wrap (two's complement, the wasm
+// instruction set's answer), so the wrapping forms are that operator spelled
+// for callers who want the name on the arithmetic: the result is the
+// mathematical result reduced into the width, never an Option. The laws are
+// the same at every width; the i64 forms exist so a wrapping call site reads
+// the same at either width.
+
+fn wrappingAdd(a: i32, b: i32) -> i32 {
+  a + b
+}
+
+fn wrappingSub(a: i32, b: i32) -> i32 {
+  a - b
+}
+
+fn wrappingMul(a: i32, b: i32) -> i32 {
+  a * b
+}
+
+fn wrappingAdd64(a: i64, b: i64) -> i64 {
+  a + b
+}
+
+fn wrappingSub64(a: i64, b: i64) -> i64 {
+  a - b
+}
+
+fn wrappingMul64(a: i64, b: i64) -> i64 {
+  a * b
+}
+
+// ---- saturating forms -----------------------------------------------------
+//
+// Overflow clamps to the nearest edge of the width's range instead of
+// wrapping. Only same-sign operands can overflow an add (the shared sign
+// picks the edge), only opposite-sign operands a sub, and a product's edge
+// follows the sign of the product itself. In-range operands answer the
+// mathematical result, exactly like the checked forms.
+
+fn saturatingAdd(a: i32, b: i32) -> i32 {
+  match add(a, b) {
+    Some(v) => v,
+    None => {
+      if a > 0 {
+        2147483647
+      } else {
+        -2147483647 - 1
+      }
+    },
+  }
+}
+
+fn saturatingSub(a: i32, b: i32) -> i32 {
+  match sub(a, b) {
+    Some(v) => v,
+    None => {
+      if a > 0 {
+        2147483647
+      } else {
+        -2147483647 - 1
+      }
+    },
+  }
+}
+
+fn saturatingMul(a: i32, b: i32) -> i32 {
+  match mul(a, b) {
+    Some(v) => v,
+    None => {
+      if a < 0 == b < 0 {
+        2147483647
+      } else {
+        -2147483647 - 1
+      }
+    },
+  }
+}
+
+fn saturatingAdd64(a: i64, b: i64) -> i64 {
+  match add64(a, b) {
+    Some(v) => v,
+    None => {
+      if a > 0i64 {
+        9223372036854775807i64
+      } else {
+        -9223372036854775807i64 - 1
+      }
+    },
+  }
+}
+
+fn saturatingSub64(a: i64, b: i64) -> i64 {
+  match sub64(a, b) {
+    Some(v) => v,
+    None => {
+      if a > 0i64 {
+        9223372036854775807i64
+      } else {
+        -9223372036854775807i64 - 1
+      }
+    },
+  }
+}
+
+fn saturatingMul64(a: i64, b: i64) -> i64 {
+  match mul64(a, b) {
+    Some(v) => v,
+    None => {
+      if a < 0i64 == b < 0i64 {
+        9223372036854775807i64
+      } else {
+        -9223372036854775807i64 - 1
+      }
+    },
   }
 }
