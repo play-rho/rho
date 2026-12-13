@@ -171,6 +171,33 @@ describe("dts: generateDeclarations", () => {
     assert.ok(generated.text.includes('    "f"(arg0: number): number;'));
   });
 
+  it("groups externs under quoted module keys, dots included, and maps char like a scalar", () => {
+    const project = compileProject(
+      [
+        'extern "my.host" fn note(ch: char);',
+        'extern "my.host" fn question() -> char;',
+        'import "m.rho";',
+        "fn main() -> i32 {",
+        "  note(question());",
+        "  m::noop(question());",
+        "  0",
+        "}",
+        "",
+      ].join("\n"),
+      { resolve: (path: string) => (path === "m.rho" ? 'extern "env" fn noop(c: char) -> char;\nfn noop2(c: char) -> char { noop(c) }\n' : null) },
+    );
+    assert.equal(project.result.ok, true, JSON.stringify(project.result.diagnostics));
+    const generated = generateDeclarations(project.result.wasm!)!;
+    assert.equal(generated.imports, 3);
+    // The dotted module name is one quoted group key, never split; the char
+    // row rides the scalar table (the default code-point mapping), and a
+    // unit result is void.
+    assert.ok(generated.text.includes('  "my.host": {'), "the dotted module key stays whole");
+    assert.ok(generated.text.includes('    "note"(arg0: number): void;'), "char param as number, unit as void");
+    assert.ok(generated.text.includes('    "question"(): number;'), "char result as number");
+    assert.ok(generated.text.includes('    "m::noop"(arg0: number): number;'), "qualified field under its own module key");
+  });
+
   it("returns undefined for a module without a readable rho_abi section", () => {
     // A hand-trimmed wasm: header only, no sections at all.
     assert.equal(generateDeclarations(new Uint8Array([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00])), undefined);

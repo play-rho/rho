@@ -160,6 +160,7 @@ describe("std/sort", () => {
       "bs35=none",
       "bs-empty=none",
       "ones=0..3", // all equal: full range
+      "bs-ones=0", // all equal: the search lands on the first element
       "dedup=123 len=3",
       "dedup-empty=0",
       "dedup-single=7",
@@ -1244,6 +1245,9 @@ describe("std/checked", () => {
       "i32=1111111111,1111 i64=11111111",
       "wrap=-2147483648,2147483647,-2,true,true,true,true",
       "sat=true,true,true,true,true,true,true,true,true",
+      "sat-mid=3,-3,-12,3,-3,-12", // in-range saturating answers stay mathematical
+      "sat-low=-2147483648,2147483647,9223372036854775807", // the floor/ceiling clamp directions
+      "wrap-mid=5,-2147483648,true,true", // in-range identity; MIN*-1 stays MIN; MIN+MIN wraps to 0
       "",
     ]);
   });
@@ -1605,6 +1609,9 @@ describe("std/math", () => {
       "5", "-5", "-0", // x over ±inf answers x; ±0 answers ±0
       "0", "-0", "0", // equal magnitudes: signed zero of x
       "1.5", "-1.5", "1", "2", "2", "1", "7",
+      // fmod: |x| < |y| passes through signed; the result's sign follows the
+      // dividend regardless of the divisor's sign; 1e308 wraps to a small +2.
+      "2", "-2", "0", "-0", "2", "-2", "2",
       "",
     ];
     assert.deepEqual(out.split("\n"), expected);

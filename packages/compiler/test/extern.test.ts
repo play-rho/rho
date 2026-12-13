@@ -881,6 +881,106 @@ describe("extern: rich results are host-allocated, module-owned", () => {
     assert.equal(ex.round(ptr), 6);
     assert.equal(ex.__rho_live_objects(), 0);
   });
+
+  it("two rich results alive at once keep distinct objects through interleaved calls", async () => {
+    // The one shared boundary-value table must give every call site its own
+    // slot: two results fetched into locals stay both readable afterwards,
+    // and both release exactly once.
+    const run = await runWithEnv(
+      [
+        'extern "env" fn fetch(tag: i32) -> Bytes;',
+        'extern "env" fn take(b: Bytes) -> i32;',
+        "fn main() -> i32 {",
+        "  let a = fetch(1);",
+        "  let b = fetch(2);",
+        "  let mut total = take(a) + take(b);", // interleave: both alive across the second call
+        "  total += a.get(0) as i32 + b.get(0) as i32;",
+        "  total",
+        "}",
+      ].join("\n"),
+      {
+        fetch: (tag: number) => {
+          const ex = currentInstance!.exports as unknown as { rho_abi_alloc: (n: number, k: number) => number };
+          const h = hostOf(currentInstance!);
+          const ptr = ex.rho_abi_alloc(1, KIND_BYTES);
+          return fill(h, ptr, new Uint8Array([tag]), KIND_BYTES);
+        },
+        take: (p: number) => {
+          const h = hostOf(currentInstance!);
+          const data = h.view().getUint32(p + 20, true);
+          return h.bytes()[data]!; // the first element: each object kept its own payload
+        },
+      },
+    );
+    // Each take reads back the element it stored (1 then 2), and the two
+    // element reads through the locals repeat them: 1+2+1+2.
+    assert.equal(run.value, 6);
+    assert.equal(run.liveObjects, 0, "both results released exactly once");
+  });
+
+  it("a rich result flows straight into a rich parameter: ownership moves through the call", async () => {
+    let saw = "";
+    const run = await runWithEnv(
+      [
+        'extern "env" fn make() -> Bytes;',
+        'extern "env" fn shout(b: Bytes) -> i32;',
+        "fn main() -> i32 {",
+        "  shout(make())", // no local ever holds the result
+        "}",
+      ].join("\n"),
+      {
+        make: () => {
+          const ex = currentInstance!.exports as unknown as { rho_abi_alloc: (n: number, k: number) => number };
+          const h = hostOf(currentInstance!);
+          const ptr = ex.rho_abi_alloc(3, KIND_BYTES);
+          return fill(h, ptr, new Uint8Array([7, 8, 9]), KIND_BYTES);
+        },
+        shout: (p: number) => {
+          const h = hostOf(currentInstance!);
+          const len = h.view().getUint32(p + 12, true);
+          const data = h.view().getUint32(p + 20, true);
+          saw = [...h.bytes().subarray(data, data + len)].join(",");
+          return len;
+        },
+      },
+    );
+    assert.equal(saw, "7,8,9", "the borrowed parameter still carries the result's bytes");
+    assert.equal(run.value, 3);
+    assert.equal(run.liveObjects, 0, "the moved-through object released exactly once");
+  });
+
+  it("empty rich results cross and behave: an empty string, an empty Bytes, a grown Array[byte]", async () => {
+    const run = await runWithEnv(
+      [
+        'extern "env" fn s() -> string;',
+        'extern "env" fn b() -> Bytes;',
+        'extern "env" fn a() -> Array[byte];',
+        "fn main() -> i32 {",
+        '  if s() != "" { return -1; }',
+        "  if b().len() != 0 { return -2; }",
+        "  let arr = a();",
+        "  arr.push(200);",
+        "  arr.get(0) as i32",
+        "}",
+      ].join("\n"),
+      {
+        s: () => {
+          const ex = currentInstance!.exports as unknown as { rho_abi_alloc: (n: number, k: number) => number };
+          return ex.rho_abi_alloc(0, KIND_STRING);
+        },
+        b: () => {
+          const ex = currentInstance!.exports as unknown as { rho_abi_alloc: (n: number, k: number) => number };
+          return ex.rho_abi_alloc(0, KIND_BYTES);
+        },
+        a: () => {
+          const ex = currentInstance!.exports as unknown as { rho_abi_alloc: (n: number, k: number) => number };
+          return ex.rho_abi_alloc(0, KIND_ARRAY_BYTE);
+        },
+      },
+    );
+    assert.equal(run.value, 200);
+    assert.equal(run.liveObjects, 0);
+  });
 });
 
 describe("extern: the failure law (host returns 0)", () => {
@@ -914,6 +1014,28 @@ describe("extern: the failure law (host returns 0)", () => {
     );
     assert.equal(run.value, 0);
     assert.equal(run.liveObjects, 0);
+  });
+
+  it("a 0 rich result traps even when the value is discarded", async () => {
+    // The null check happens before any ownership question: discarding the
+    // result must not swallow the allocation-failure report.
+    const source = [
+      'extern "env" fn boom() -> Bytes;',
+      "fn main() {",
+      "  boom();",
+      "}",
+      "",
+    ].join("\n");
+    const result = compile(source);
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    const instance = await instantiateRho(result.wasm!.slice(), () => {}, () => null, {
+      imports: { env: { boom: () => 0 } },
+    });
+    assert.throws(() => (instance.exports["main"] as () => void)(), WebAssembly.RuntimeError);
+    const view = new DataView((instance.exports["memory"] as WebAssembly.Memory).buffer);
+    assert.equal(view.getUint32(TRAP_RECORD_ADDR, true), TRAP_KIND_EXTERN);
+    const at = source.indexOf("boom();");
+    assert.equal(view.getUint32(TRAP_RECORD_ADDR + 12, true), at, "the discarded call site's offset");
   });
 });
 

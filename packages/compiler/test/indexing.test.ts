@@ -330,6 +330,40 @@ describe("indexing: rejected shapes", () => {
       "if 'i32' is meant as an explicit type argument: rho has none",
     );
   });
+
+  it("only Array and Bytes are indexable: scalars, tuples and structs are named", () => {
+    mustFail(
+      "fn main() { let x = 5; let _ = x[0]; }",
+      "cannot index a value of type 'i32'; only Array[T] and Bytes values can be indexed",
+    );
+    mustFail(
+      "fn main() { let t = (1, 2); let _ = t[0]; }",
+      "cannot index a value of type '(i32, i32)'; only Array[T] and Bytes values can be indexed",
+    );
+    mustFail(
+      "struct P { x: i32 } fn main() { let p = P { x: 1 }; let _ = p[0]; }",
+      "cannot index a value of type 'P'; only Array[T] and Bytes values can be indexed",
+    );
+  });
+
+  it("a wrong-width index is rejected on reads and writes, Array and Bytes alike", () => {
+    mustFail(
+      "fn main() { let a: Array[i32] = array_new(); let _ = a[0i64]; }",
+      "Array index: expected 'i32', found 'i64'",
+    );
+    mustFail(
+      "fn main() { let a: Array[i32] = array_new(); let _ = a[true]; }",
+      "Array index: expected 'i32', found 'bool'",
+    );
+    mustFail(
+      "fn main() { let mut a: Array[i32] = array_new(); a[0i64] = 1; }",
+      "Array index: expected 'i32', found 'i64'",
+    );
+    mustFail(
+      "fn main() { let b = bytes_new(); let _ = b[0i64]; }",
+      "Bytes index: expected 'i32', found 'i64'",
+    );
+  });
 });
 
 describe("indexing: formatter", () => {

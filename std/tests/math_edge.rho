@@ -100,5 +100,16 @@ fn main() -> i32 {
   println(math::fmod(1e308, 3.0));
   println(math::fmod(1.0, 2.0));
   println(math::fmod(7.0, 7.5));
+  // fmod: the magnitude smaller than the divisor passes through (signed),
+  // a zero dividend keeps its sign, the negative divisor leaves the result's
+  // sign (the dividend's) alone, and the huge dividend wraps to a small
+  // signed remainder.
+  println(math::fmod(2.0, 7.5));
+  println(math::fmod(-2.0, 7.5));
+  println(math::fmod(0.0, 3.0));
+  println(math::fmod(-0.0, -3.0));
+  println(math::fmod(5.0, -3.0));
+  println(math::fmod(-5.0, -3.0));
+  println(math::fmod(1e308, -3.0));
   0
 }
