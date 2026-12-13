@@ -148,6 +148,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- The type checker's messages speak in the user's terms, audited across 28
+  representative mistakes: block diagnostics name their context
+  (`else branch: expected 'i32', found 'string'`, `function body: …`,
+  `loop body: …`), immutable assignments state the concrete rewrite
+  (`change its declaration to 'let mut x'`; parameters and `for` variables
+  get their own sentence), non-exhaustive matches carry the `'_ =>;` hint
+  the struct and bool matches already had, unknown generic types stop
+  drifting from the expression-position wording, the seven type-arity
+  templates collapse onto one, `Name::Variant` on a non-enum explains the
+  `::` law instead of reading like a resolver bug, and the numeric-suffix
+  and import-resolution failures gained their next-step hints. Message
+  codes, spans and severities are untouched; a new diagnostics-quality
+  suite pins the audited corpus.
 - Two optimizer passes join the backend. Induction-address strength
   reduction (strength.ts): in a counting loop whose element-access sites the
   hoist pass claimed, a site's index must resolve to the affine form
