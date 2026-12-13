@@ -23,6 +23,16 @@ fn showOpt(v: Option[i32]) -> string {
   }
 }
 
+// "1"/"0" spelling of a bool, so the ASCII predicate tables print one
+// compact digit per case; tools/std.test.mjs pins the digits.
+fn flag01(v: bool) -> string {
+  if v {
+    "1"
+  } else {
+    "0"
+  }
+}
+
 // "1"/"0" spelling of isValidUtf8, so the whole validation table prints one
 // compact line per crafted buffer. One helper per sequence width keeps every
 // case's bytes explicit; tools/std.test.mjs holds the mirrored byte list.
@@ -63,6 +73,21 @@ fn appendCase() -> string {
   let w1 = text::utf8Push(b, 0x61);
   let w2 = text::utf8Push(b, 0xE9);
   "w=${w1}+${w2} ${showBytes(b)} ok=${utf8Flag(b)}"
+}
+
+// utf8Width against utf8Push: the query's answer beside the width the
+// encoder returned for the same code point — "same=1" is the no-drift
+// verdict the harness pins at every boundary.
+fn widthCase(cp: i32) -> string {
+  let b = bytes_new();
+  let enc = text::utf8Push(b, cp);
+  let w = text::utf8Width(cp);
+  let same = if w == enc {
+    1
+  } else {
+    0
+  };
+  "cp=${cp} w=${w} enc=${enc} same=${same}"
 }
 
 fn f1(a: i32) -> string {
@@ -207,6 +232,15 @@ fn main() -> i32 {
   println("[${text::reverse("😀🙂")}]");
   println("[${text::reverse("�x")}]");
 
+  // isAsciiDigit / isAsciiHex / isAsciiWhitespace: the i32 predicates the
+  // token grammars share (std/json, the rho lexer). Each line walks the
+  // accepted set and the characters either side of every range; the
+  // whitespace line is the FOUR layout characters — note \v (0x0B) and
+  // \f (0x0C) answer 0, the documented difference from the trim family.
+  println("dg=${flag01(text::isAsciiDigit(0x30))}${flag01(text::isAsciiDigit(0x39))}${flag01(text::isAsciiDigit(0x3A))}${flag01(text::isAsciiDigit(0x2F))}${flag01(text::isAsciiDigit(0x61))}${flag01(text::isAsciiDigit(-1))}");
+  println("hx=${flag01(text::isAsciiHex(0x30))}${flag01(text::isAsciiHex(0x39))}${flag01(text::isAsciiHex(0x41))}${flag01(text::isAsciiHex(0x46))}${flag01(text::isAsciiHex(0x61))}${flag01(text::isAsciiHex(0x66))}${flag01(text::isAsciiHex(0x40))}${flag01(text::isAsciiHex(0x47))}${flag01(text::isAsciiHex(0x60))}${flag01(text::isAsciiHex(0x67))}${flag01(text::isAsciiHex(-1))}");
+  println("ws=${flag01(text::isAsciiWhitespace(0x20))}${flag01(text::isAsciiWhitespace(0x09))}${flag01(text::isAsciiWhitespace(0x0A))}${flag01(text::isAsciiWhitespace(0x0D))}${flag01(text::isAsciiWhitespace(0x0B))}${flag01(text::isAsciiWhitespace(0x0C))}${flag01(text::isAsciiWhitespace(0x61))}${flag01(text::isAsciiWhitespace(0xE9))}${flag01(text::isAsciiWhitespace(-1))}");
+
   // isValidUtf8: the RFC 3629 boundary table — every valid boundary
   // encoding, every overlong form, both surrogate spellings, above
   // U+10FFFF, invalid leads, truncated tails, bare continuations, and
@@ -232,6 +266,20 @@ fn main() -> i32 {
   println(pushCase(0x10FFFF)); // the last code point
   // utf8Push APPENDS: two pushes onto one buffer keep both encodings.
   println(appendCase());
+
+  // utf8Width: the width query alone, one line per boundary of the same
+  // table — "same=1" when the answer equals utf8Push's width for the
+  // same code point, the no-drift law the harness pins here.
+  println(widthCase(0)); // U+0000: the first one-byte code point
+  println(widthCase(0x7F)); // the 1/2-byte boundary, below it
+  println(widthCase(0x80)); // U+0080: first 2-byte encoding
+  println(widthCase(0x7FF)); // the 2/3-byte boundary, below it
+  println(widthCase(0x800)); // U+0800: first 3-byte encoding
+  println(widthCase(0xFFFF)); // the 3/4-byte boundary, below it
+  println(widthCase(0x10000)); // first 4-byte encoding
+  println(widthCase(0x10FFFF)); // the last code point
+  println(widthCase(-1)); // negative: rides the 1-byte branch
+  println(widthCase(0x110000)); // past U+10FFFF: still the 4-byte shape
 
   // The valid boundary cases.
   println(utf8Flag(bytes_new())); // empty buffer

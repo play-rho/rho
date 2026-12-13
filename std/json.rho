@@ -51,6 +51,10 @@
 // objects).
 // version: 1.0.0
 
+import "bytesio.rho";
+
+import "text.rho";
+
 // ---------------------------------------------------------------- values --
 
 pub enum Json {
@@ -92,22 +96,13 @@ pub fn errPos(e: JErr) -> i32 {
 
 // ------------------------------------------------------------ primitives --
 
-fn peek(b: Bytes, i: i32) -> i32 {
-  if i < b.len() {
-    b[i]
-  } else {
-    -1
-  }
-}
-
-fn isDigit(c: i32) -> bool {
-  c >= 0x30 && c <= 0x39
-}
-
-fn isHex(c: i32) -> bool {
-  isDigit(c) || c >= 0x41 && c <= 0x46 || c >= 0x61 && c <= 0x66
-}
-
+// The one-byte look-ahead is std/bytesio::peek (byte at i, -1 out of
+// range); the digit tests are std/text's i32 predicates. hexVal stays
+// local ON PURPOSE: its contract differs from std/hex::digitVal — every
+// caller has already passed an isAsciiHex check, so hexVal has no
+// not-a-digit answer (a non-digit would fall into the last arm and
+// compute garbage) — and importing the strict helper would either lie
+// about that precondition or duplicate the check.
 fn hexVal(c: i32) -> i32 {
   if c >= 0x30 && c <= 0x39 {
     c - 0x30
@@ -122,10 +117,10 @@ fn hexVal(c: i32) -> i32 {
 
 fn skipWs(b: Bytes, pos: i32) -> i32 {
   let mut p = pos;
-  let mut c = peek(b, p);
-  while c == 0x20 || c == 0x09 || c == 0x0A || c == 0x0D {
+  let mut c = bytesio::peek(b, p);
+  while text::isAsciiWhitespace(c) {
     p += 1;
-    c = peek(b, p);
+    c = bytesio::peek(b, p);
   }
   p
 }
@@ -246,12 +241,12 @@ struct Keyed {
 
 fn parseKeyColon(b: Bytes, pos: i32) -> Result[Keyed, JErr] {
   let start = skipWs(b, pos);
-  if peek(b, start) != 0x22 {
+  if bytesio::peek(b, start) != 0x22 {
     return Result::Err(JErr { msg: "expected object key string", pos: start });
   }
   let p = parseString(b, start)?;
   let i = skipWs(b, p.pos);
-  if peek(b, i) != 0x3A {
+  if bytesio::peek(b, i) != 0x3A {
     return Result::Err(JErr { msg: "expected ':' after object key", pos: i });
   }
   Result::Ok(Keyed { key: strOf(p.val), pos: skipWs(b, i + 1) })
@@ -273,11 +268,11 @@ fn parseValue(b: Bytes, pos: i32) -> Result[Parsed, JErr] {
   while running {
     if wantValue {
       i = skipWs(b, i);
-      let c = peek(b, i);
+      let c = bytesio::peek(b, i);
       if c == 0x5B {
         stack.push(newFrame(false));
         i = skipWs(b, i + 1);
-        if peek(b, i) == 0x5D {
+        if bytesio::peek(b, i) == 0x5D {
           let f = stack.pop();
           v = Json::Arr(f.arr);
           i += 1;
@@ -287,7 +282,7 @@ fn parseValue(b: Bytes, pos: i32) -> Result[Parsed, JErr] {
         if c == 0x7B {
           stack.push(newFrame(true));
           i = skipWs(b, i + 1);
-          let c2 = peek(b, i);
+          let c2 = bytesio::peek(b, i);
           if c2 == 0x7D {
             let f = stack.pop();
             v = Json::Obj(f.mem);
@@ -320,7 +315,7 @@ fn parseValue(b: Bytes, pos: i32) -> Result[Parsed, JErr] {
           v = p.val;
           i = p.pos;
           wantValue = false;
-        } else if c == 0x2D || isDigit(c) {
+        } else if c == 0x2D || text::isAsciiDigit(c) {
           let p = parseNumber(b, i)?;
           v = p.val;
           i = p.pos;
@@ -342,7 +337,7 @@ fn parseValue(b: Bytes, pos: i32) -> Result[Parsed, JErr] {
           return Result::Ok(Parsed { val: v, pos: i });
         }
         i = skipWs(b, i);
-        let c = peek(b, i);
+        let c = bytesio::peek(b, i);
         let mut f = stack.pop();
         if f.isObj {
           insertMember(f.mem, f.key, v);
@@ -391,7 +386,7 @@ fn parseValue(b: Bytes, pos: i32) -> Result[Parsed, JErr] {
 
 // Match a four-character literal word ("true", "null").
 fn parseLit(b: Bytes, pos: i32, a: char, c: char, d: char, e: char, v: Json) -> Result[Parsed, JErr] {
-  let ok = peek(b, pos) == a as i32 && peek(b, pos + 1) == c as i32 && peek(b, pos + 2) == d as i32 && peek(b, pos + 3) == e as i32;
+  let ok = bytesio::peek(b, pos) == a as i32 && bytesio::peek(b, pos + 1) == c as i32 && bytesio::peek(b, pos + 2) == d as i32 && bytesio::peek(b, pos + 3) == e as i32;
   if ok {
     Result::Ok(Parsed { val: v, pos: pos + 4 })
   } else {
@@ -401,7 +396,7 @@ fn parseLit(b: Bytes, pos: i32, a: char, c: char, d: char, e: char, v: Json) -> 
 
 // Match the five-character literal "false".
 fn parseLit5(b: Bytes, pos: i32, a: char, c: char, d: char, e: char, f: char, v: Json) -> Result[Parsed, JErr] {
-  let ok = peek(b, pos) == a as i32 && peek(b, pos + 1) == c as i32 && peek(b, pos + 2) == d as i32 && peek(b, pos + 3) == e as i32 && peek(b, pos + 4) == f as i32;
+  let ok = bytesio::peek(b, pos) == a as i32 && bytesio::peek(b, pos + 1) == c as i32 && bytesio::peek(b, pos + 2) == d as i32 && bytesio::peek(b, pos + 3) == e as i32 && bytesio::peek(b, pos + 4) == f as i32;
   if ok {
     Result::Ok(Parsed { val: v, pos: pos + 5 })
   } else {
@@ -417,7 +412,7 @@ fn parseLit5(b: Bytes, pos: i32, a: char, c: char, d: char, e: char, f: char, v:
 fn parseString(b: Bytes, pos: i32) -> Result[Parsed, JErr] {
   let mut out = bytes_new();
   let mut i = pos + 1;
-  let mut c = peek(b, i);
+  let mut c = bytesio::peek(b, i);
   while c != 0x22 && c != -1 {
     if c < 0x20 {
       return Result::Err(JErr { msg: "unescaped control character in string", pos: i });
@@ -428,7 +423,7 @@ fn parseString(b: Bytes, pos: i32) -> Result[Parsed, JErr] {
       out.push(c);
       i += 1;
     }
-    c = peek(b, i);
+    c = bytesio::peek(b, i);
   }
   if c == -1 {
     return Result::Err(JErr { msg: "unterminated string", pos: i });
@@ -441,7 +436,7 @@ fn parseString(b: Bytes, pos: i32) -> Result[Parsed, JErr] {
 // dispatches through a match: one arm per legal escape (`"` `\` `/` and the
 // five short controls), the `\u` arm deferring to its own function.
 fn parseEscape(b: Bytes, i: i32, out: Bytes) -> Result[i32, JErr] {
-  match peek(b, i + 1) {
+  match bytesio::peek(b, i + 1) {
     0x22 => {
       out.push(0x22);
       Result::Ok(i + 2)
@@ -488,7 +483,7 @@ fn parseUnicodeEscape(b: Bytes, i: i32, out: Bytes) -> Result[i32, JErr] {
     return Result::Err(JErr { msg: "bad \\u escape", pos: i + 2 });
   }
   if cp >= 0xD800 && cp <= 0xDBFF {
-    let isPair = peek(b, i + 6) == 0x5C && peek(b, i + 7) == 0x75;
+    let isPair = bytesio::peek(b, i + 6) == 0x5C && bytesio::peek(b, i + 7) == 0x75;
     if !isPair {
       return Result::Err(JErr { msg: "high surrogate not followed by low surrogate", pos: i });
     }
@@ -512,8 +507,8 @@ fn hex4(b: Bytes, i: i32) -> i32 {
   let mut v = 0;
   let mut k = 0;
   while k < 4 {
-    let c = peek(b, i + k);
-    if !isHex(c) {
+    let c = bytesio::peek(b, i + k);
+    if !text::isAsciiHex(c) {
       return -1;
     }
     v = v * 16 + hexVal(c);
@@ -566,42 +561,42 @@ fn insertMember(members: Array[Member], key: Bytes, val: Json) {
 fn parseNumber(b: Bytes, pos: i32) -> Result[Parsed, JErr] {
   let start = pos;
   let mut i = pos;
-  let neg = peek(b, i) == 0x2D;
+  let neg = bytesio::peek(b, i) == 0x2D;
   if neg {
     i += 1;
   }
-  let c0 = peek(b, i);
-  if !isDigit(c0) {
+  let c0 = bytesio::peek(b, i);
+  if !text::isAsciiDigit(c0) {
     return Result::Err(JErr { msg: "expected a digit in number", pos: i });
   }
   if c0 == 0x30 {
-    let n1 = peek(b, i + 1);
-    if isDigit(n1) {
+    let n1 = bytesio::peek(b, i + 1);
+    if text::isAsciiDigit(n1) {
       return Result::Err(JErr { msg: "leading zero in number", pos: i + 1 });
     }
     i += 1;
   } else {
-    while isDigit(peek(b, i)) {
+    while text::isAsciiDigit(bytesio::peek(b, i)) {
       i += 1;
     }
   }
   let mut isFloat = false;
-  if peek(b, i) == 0x2E {
+  if bytesio::peek(b, i) == 0x2E {
     isFloat = true;
     i += 1;
-    if !isDigit(peek(b, i)) {
+    if !text::isAsciiDigit(bytesio::peek(b, i)) {
       return Result::Err(JErr { msg: "expected a digit after '.'", pos: i });
     }
-    while isDigit(peek(b, i)) {
+    while text::isAsciiDigit(bytesio::peek(b, i)) {
       i += 1;
     }
   }
-  let ec = peek(b, i);
+  let ec = bytesio::peek(b, i);
   let mut expVal: i64 = 0;
   if ec == 0x65 || ec == 0x45 {
     isFloat = true;
     i += 1;
-    let sc = peek(b, i);
+    let sc = bytesio::peek(b, i);
     let mut eneg = false;
     if sc == 0x2B {
       i += 1;
@@ -611,12 +606,12 @@ fn parseNumber(b: Bytes, pos: i32) -> Result[Parsed, JErr] {
         i += 1;
       }
     }
-    if !isDigit(peek(b, i)) {
+    if !text::isAsciiDigit(bytesio::peek(b, i)) {
       return Result::Err(JErr { msg: "expected a digit in exponent", pos: i });
     }
     let mut e: i64 = 0;
-    while isDigit(peek(b, i)) {
-      e = e * 10 + (peek(b, i) - 0x30) as i64;
+    while text::isAsciiDigit(bytesio::peek(b, i)) {
+      e = e * 10 + (bytesio::peek(b, i) - 0x30) as i64;
       if e > 1000000 {
         e = 1000000; // saturate: beyond every exponent this format keeps
       }
@@ -656,7 +651,7 @@ fn parseIntExact(b: Bytes, start: i32, end: i32, neg: bool) -> Result[i64, unit]
     j += 1;
   }
   while j < end {
-    let d = (peek(b, j) - 0x30) as i64;
+    let d = (bytesio::peek(b, j) - 0x30) as i64;
     if n < -922337203685477580i64 {
       return Result::Err(());
     }
@@ -688,7 +683,7 @@ fn numberFloat(b: Bytes, start: i32, end: i32, neg: bool, expVal: i64) -> f64 {
   let mut fracCount = 0;
   let mut inFrac = false;
   while j < end {
-    let c = peek(b, j);
+    let c = bytesio::peek(b, j);
     if c == 0x2E {
       inFrac = true;
     } else {

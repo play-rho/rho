@@ -44,6 +44,10 @@
 // bytes only through the ASCII-visible form: bytes outside printable
 // ASCII appear as \u{XX} escapes.
 
+import "../../std/bytesio.rho";
+
+import "../../std/hex.rho";
+
 import "../../std/json.rho";
 
 import "../../std/text.rho";
@@ -171,32 +175,17 @@ fn diagLimit() -> i32 {
 
 // ------------------------------------------------------------ primitives --
 
-fn peek(b: Bytes, i: i32) -> i32 {
-  if i < b.len() {
-    b.get(i)
-  } else {
-    -1
-  }
-}
-
-fn isDigit(c: i32) -> bool {
-  c >= 0x30 && c <= 0x39
-}
-
-fn isHex(c: i32) -> bool {
-  isDigit(c) || c >= 0x41 && c <= 0x46 || c >= 0x61 && c <= 0x66
-}
+// The one-byte look-ahead is std/bytesio::peek (byte at i, -1 out of
+// range, EOF spelled -1 exactly the way the frame machine below tests
+// it); the digit/hex/whitespace tests are std/text's i32 predicates —
+// the same four layout characters the compiler's lexer skips.
 
 fn isIdentStart(c: i32) -> bool {
   c >= 0x41 && c <= 0x5A || c >= 0x61 && c <= 0x7A || c == 0x5F
 }
 
 fn isIdentContinue(c: i32) -> bool {
-  isIdentStart(c) || isDigit(c)
-}
-
-fn isWhitespace(c: i32) -> bool {
-  c == 0x20 || c == 0x09 || c == 0x0A || c == 0x0D
+  isIdentStart(c) || text::isAsciiDigit(c)
 }
 
 // A UTF-8 continuation byte.
@@ -220,12 +209,13 @@ fn noteMsg(m: string, msg: string) -> string {
 }
 
 // Source bytes as a printable diagnostic fragment: printable ASCII as
-// itself, everything else as \u{XX} escapes, two hex digits per byte.
+// itself, everything else as \u{XX} escapes, two hex digits per byte
+// (std/hex::digitChar, lower case — the diagnostic spelling).
 fn visibleRange(src: Bytes, start: i32, end: i32) -> string {
   let mut out = "";
   let mut i = start;
   while i < end {
-    let b = peek(src, i);
+    let b = bytesio::peek(src, i);
     if b >= 0x20 && b <= 0x7E {
       let cb = b as byte;
       out = out + "${cb as char}";
@@ -235,23 +225,12 @@ fn visibleRange(src: Bytes, start: i32, end: i32) -> string {
       } else {
         let hi = b >> 4 & 0xF;
         let lo = b & 0xF;
-        out = out + "\\u{" + "${hexDigit(hi)}" + "${hexDigit(lo)}" + "}";
+        out = out + "\\u{" + "${hex::digitChar(hi, false) as byte as char}" + "${hex::digitChar(lo, false) as byte as char}" + "}";
       }
     }
     i += 1;
   }
   out
-}
-
-// One hex digit, lowercase, for a value 0..15 (diagnostic spellings).
-fn hexDigit(v: i32) -> char {
-  if v < 10 {
-    let b = (0x30 + v) as byte;
-    b as char
-  } else {
-    let b = (0x61 + v - 10) as byte;
-    b as char
-  }
 }
 
 // Move the cursor from its current offset to `to`, counting the lines
@@ -261,7 +240,7 @@ fn advance(src: Bytes, c: Cursor, to: i32) -> Cursor {
   let mut lineStart = c.lineStart;
   let mut i = c.pos;
   while i < to {
-    if peek(src, i) == 0x0A {
+    if bytesio::peek(src, i) == 0x0A {
       line += 1;
       lineStart = i + 1;
     }
@@ -279,12 +258,12 @@ fn wordAt(src: Bytes, start: i32, end: i32, w: string) -> bool {
   }
   let mut off = start;
   for c in w {
-    let l = srcin::utf8Len(c);
+    let l = text::utf8Width(c as i32);
     if off + l > end {
       return false;
     }
     if l == 1 {
-      if peek(src, off) != c as i32 {
+      if bytesio::peek(src, off) != c as i32 {
         return false;
       }
     } else {
@@ -292,7 +271,7 @@ fn wordAt(src: Bytes, start: i32, end: i32, w: string) -> bool {
       text::utf8Push(enc, c as i32);
       let mut k = 0;
       while k < enc.len() {
-        if peek(src, off + k) != enc.get(k) {
+        if bytesio::peek(src, off + k) != enc.get(k) {
           return false;
         }
         k += 1;
@@ -309,7 +288,7 @@ fn wordAt(src: Bytes, start: i32, end: i32, w: string) -> bool {
 // identifiers fall through to Kind::Ident.
 fn keywordKind(src: Bytes, start: i32, end: i32) -> Kind {
   let len = end - start;
-  let c = peek(src, start);
+  let c = bytesio::peek(src, start);
   if c == 0x61 {
     // a: as
     if len == 2 && wordAt(src, start, end, "as") {
@@ -452,7 +431,7 @@ fn numericSuffixAt(src: Bytes, pos: i32) -> i32 {
 
 // Does the word `w` start at `pos` and end as a whole word?
 fn suffixLen(src: Bytes, pos: i32, w: string) -> i32 {
-  if wordAt(src, pos, pos + w.len(), w) && !isIdentContinue(peek(src, pos + w.len())) {
+  if wordAt(src, pos, pos + w.len(), w) && !isIdentContinue(bytesio::peek(src, pos + w.len())) {
     w.len()
   } else {
     0
@@ -466,16 +445,16 @@ fn scanNumber(src: Bytes, start: i32) -> Raw {
   let mut pos = start;
   let mut isFloat = false;
   let mut msg = "";
-  let c0 = peek(src, start);
-  let c1 = peek(src, start + 1);
-  let c2 = peek(src, start + 2);
-  if c0 == 0x30 && (c1 == 0x78 || c1 == 0x58) && (isHex(c2) || c2 == 0x5F) {
+  let c0 = bytesio::peek(src, start);
+  let c1 = bytesio::peek(src, start + 1);
+  let c2 = bytesio::peek(src, start + 2);
+  if c0 == 0x30 && (c1 == 0x78 || c1 == 0x58) && (text::isAsciiHex(c2) || c2 == 0x5F) {
     // Hexadecimal: 0x... with maximal munch at suffix boundaries.
     pos = start + 2;
     let mut hexDigits = 0;
     while true {
-      let c = peek(src, pos);
-      if c != 0x5F && !isHex(c) {
+      let c = bytesio::peek(src, pos);
+      if c != 0x5F && !text::isAsciiHex(c) {
         break;
       }
       if hexDigits > 0 && c != 0x5F && numericSuffixAt(src, pos) > 0 {
@@ -490,13 +469,13 @@ fn scanNumber(src: Bytes, start: i32) -> Raw {
       msg = "expected hexadecimal digits after '0x'";
     }
   } else {
-    if c0 == 0x30 && (c1 == 0x62 || c1 == 0x42) && (isDigit(c2) || c2 == 0x5F) {
+    if c0 == 0x30 && (c1 == 0x62 || c1 == 0x42) && (text::isAsciiDigit(c2) || c2 == 0x5F) {
       // Binary: 0b...; a decimal digit after the run is swallowed and
       // reported rather than leaving two juxtaposed literals.
       pos = start + 2;
       let mut binDigits = 0;
       while true {
-        let c = peek(src, pos);
+        let c = bytesio::peek(src, pos);
         if c != 0x30 && c != 0x31 && c != 0x5F {
           break;
         }
@@ -508,8 +487,8 @@ fn scanNumber(src: Bytes, start: i32) -> Raw {
       if binDigits == 0 {
         msg = "expected binary digits after '0b'";
       } else {
-        if isDigit(peek(src, pos)) {
-          while isDigit(peek(src, pos)) || peek(src, pos) == 0x5F {
+        if text::isAsciiDigit(bytesio::peek(src, pos)) {
+          while text::isAsciiDigit(bytesio::peek(src, pos)) || bytesio::peek(src, pos) == 0x5F {
             pos += 1;
           }
           msg = "invalid digit '" + visibleRange(src, pos - 1, pos) + "' in binary literal";
@@ -517,25 +496,25 @@ fn scanNumber(src: Bytes, start: i32) -> Raw {
       }
     } else {
       // Decimal integer or float.
-      while isDigit(peek(src, pos)) || peek(src, pos) == 0x5F {
+      while text::isAsciiDigit(bytesio::peek(src, pos)) || bytesio::peek(src, pos) == 0x5F {
         pos += 1;
       }
-      if peek(src, pos) == 0x2E && isDigit(peek(src, pos + 1)) {
+      if bytesio::peek(src, pos) == 0x2E && text::isAsciiDigit(bytesio::peek(src, pos + 1)) {
         isFloat = true;
         pos += 1;
-        while isDigit(peek(src, pos)) || peek(src, pos) == 0x5F {
+        while text::isAsciiDigit(bytesio::peek(src, pos)) || bytesio::peek(src, pos) == 0x5F {
           pos += 1;
         }
       }
-      if peek(src, pos) == 0x65 || peek(src, pos) == 0x45 {
+      if bytesio::peek(src, pos) == 0x65 || bytesio::peek(src, pos) == 0x45 {
         isFloat = true;
         pos += 1;
-        if peek(src, pos) == 0x2B || peek(src, pos) == 0x2D {
+        if bytesio::peek(src, pos) == 0x2B || bytesio::peek(src, pos) == 0x2D {
           pos += 1;
         }
         let mut expDigits = 0;
-        while isDigit(peek(src, pos)) || peek(src, pos) == 0x5F {
-          if peek(src, pos) != 0x5F {
+        while text::isAsciiDigit(bytesio::peek(src, pos)) || bytesio::peek(src, pos) == 0x5F {
+          if bytesio::peek(src, pos) != 0x5F {
             expDigits += 1;
           }
           pos += 1;
@@ -548,9 +527,9 @@ fn scanNumber(src: Bytes, start: i32) -> Raw {
   }
 
   // Optional numeric suffix, always one identifier run.
-  if isIdentStart(peek(src, pos)) {
+  if isIdentStart(bytesio::peek(src, pos)) {
     let suffixStart = pos;
-    while isIdentContinue(peek(src, pos)) {
+    while isIdentContinue(bytesio::peek(src, pos)) {
       pos += 1;
     }
     let sl = pos - suffixStart;
@@ -634,7 +613,7 @@ fn scanDelimited(src: Bytes, start: i32, kind: Kind) -> Raw {
   depths.push(1);
   while frames.len() > 0 {
     let top = frames.get(frames.len() - 1);
-    let c = peek(src, pos);
+    let c = bytesio::peek(src, pos);
     if top == frameString() {
       if c < 0 {
         msg = noteMsg(unterminatedMsg(kind), msg);
@@ -657,19 +636,19 @@ fn scanDelimited(src: Bytes, start: i32, kind: Kind) -> Raw {
               array_pop(depths);
             }
           } else {
-            if c == 0x24 && peek(src, pos + 1) == 0x7B {
+            if c == 0x24 && bytesio::peek(src, pos + 1) == 0x7B {
               // `${` opens an interpolation body.
               frames.push(frameInterp());
               depths.push(1);
               pos += 2;
             } else {
               if c == 0x5C {
-                let e = peek(src, pos + 1);
+                let e = bytesio::peek(src, pos + 1);
                 if e < 0 {
                   pos += 1;
                 } else {
                   if e == 0x78 {
-                    if isHex(peek(src, pos + 2)) && isHex(peek(src, pos + 3)) {
+                    if text::isAsciiHex(bytesio::peek(src, pos + 2)) && text::isAsciiHex(bytesio::peek(src, pos + 3)) {
                       pos += 4;
                     } else {
                       msg = noteMsg("invalid hex escape sequence in string literal", msg);
@@ -725,12 +704,12 @@ fn scanDelimited(src: Bytes, start: i32, kind: Kind) -> Raw {
                   depths.push(0);
                   pos += 1;
                 } else {
-                  if c == 0x2F && peek(src, pos + 1) == 0x2F {
+                  if c == 0x2F && bytesio::peek(src, pos + 1) == 0x2F {
                     frames.push(frameLine());
                     depths.push(0);
                     pos += 2;
                   } else {
-                    if c == 0x2F && peek(src, pos + 1) == 0x2A {
+                    if c == 0x2F && bytesio::peek(src, pos + 1) == 0x2A {
                       frames.push(frameBlock());
                       depths.push(1);
                       pos += 2;
@@ -758,9 +737,9 @@ fn scanDelimited(src: Bytes, start: i32, kind: Kind) -> Raw {
               pos += 1;
             } else {
               if c == 0x5C {
-                let e = peek(src, pos + 1);
+                let e = bytesio::peek(src, pos + 1);
                 if e == 0x78 {
-                  if isHex(peek(src, pos + 2)) && isHex(peek(src, pos + 3)) {
+                  if text::isAsciiHex(bytesio::peek(src, pos + 2)) && text::isAsciiHex(bytesio::peek(src, pos + 3)) {
                     pos += 4;
                   } else {
                     msg = noteMsg("invalid hex escape sequence in character literal", msg);
@@ -781,7 +760,7 @@ fn scanDelimited(src: Bytes, start: i32, kind: Kind) -> Raw {
               } else {
                 // One scalar: its lead byte plus continuation bytes.
                 pos += 1;
-                while isCont(peek(src, pos)) {
+                while isCont(bytesio::peek(src, pos)) {
                   pos += 1;
                 }
               }
@@ -805,12 +784,12 @@ fn scanDelimited(src: Bytes, start: i32, kind: Kind) -> Raw {
                 array_pop(depths);
               }
             } else {
-              if c == 0x2F && peek(src, pos + 1) == 0x2A {
+              if c == 0x2F && bytesio::peek(src, pos + 1) == 0x2A {
                 let d = depths.get(depths.len() - 1);
                 depths.set(depths.len() - 1, d + 1);
                 pos += 2;
               } else {
-                if c == 0x2A && peek(src, pos + 1) == 0x2F {
+                if c == 0x2A && bytesio::peek(src, pos + 1) == 0x2F {
                   let d = depths.get(depths.len() - 1);
                   if d == 1 {
                     array_pop(frames);
@@ -840,12 +819,12 @@ fn scanChar(src: Bytes, start: i32) -> Raw {
   let mut pos = start + 1;
   let mut msg = "";
   let mut terminated = false;
-  let c = peek(src, pos);
+  let c = bytesio::peek(src, pos);
   if c == 0x5C {
     pos += 1;
-    let e = peek(src, pos);
+    let e = bytesio::peek(src, pos);
     if e == 0x78 {
-      if isHex(peek(src, pos + 1)) && isHex(peek(src, pos + 2)) {
+      if text::isAsciiHex(bytesio::peek(src, pos + 1)) && text::isAsciiHex(bytesio::peek(src, pos + 2)) {
         pos += 3;
       } else {
         msg = "invalid hex escape sequence in character literal";
@@ -866,28 +845,28 @@ fn scanChar(src: Bytes, start: i32) -> Raw {
   } else {
     if c >= 0 && c != 0x27 && c != 0x0A {
       pos += 1;
-      while isCont(peek(src, pos)) {
+      while isCont(bytesio::peek(src, pos)) {
         pos += 1;
       }
     }
   }
 
-  if peek(src, pos) == 0x27 {
+  if bytesio::peek(src, pos) == 0x27 {
     pos += 1;
     terminated = true;
   } else {
     // Recovery: consume until a closing quote or the end of the line.
-    while peek(src, pos) >= 0 && peek(src, pos) != 0x27 && peek(src, pos) != 0x0A {
-      if peek(src, pos) == 0x5C {
+    while bytesio::peek(src, pos) >= 0 && bytesio::peek(src, pos) != 0x27 && bytesio::peek(src, pos) != 0x0A {
+      if bytesio::peek(src, pos) == 0x5C {
         pos += 2;
       } else {
         pos += 1;
-        while isCont(peek(src, pos)) {
+        while isCont(bytesio::peek(src, pos)) {
           pos += 1;
         }
       }
     }
-    if peek(src, pos) == 0x27 {
+    if bytesio::peek(src, pos) == 0x27 {
       pos += 1;
       msg = noteMsg("character literal may only contain a single character", msg);
       terminated = true;
@@ -907,7 +886,7 @@ fn scanChar(src: Bytes, start: i32) -> Raw {
 // Words: an identifier run classified as keyword or identifier.
 fn scanWord(src: Bytes, start: i32) -> Raw {
   let mut pos = start + 1;
-  while isIdentContinue(peek(src, pos)) {
+  while isIdentContinue(bytesio::peek(src, pos)) {
     pos += 1;
   }
   Raw { kind: keywordKind(src, start, pos), end: pos, msg: "" }
@@ -918,13 +897,13 @@ fn scanWord(src: Bytes, start: i32) -> Raw {
 // blank lines and multi-line tokens.
 pub fn nextToken(src: Bytes, cur: Cursor) -> Step {
   let mut c = cur;
-  while isWhitespace(peek(src, c.pos)) {
+  while text::isAsciiWhitespace(bytesio::peek(src, c.pos)) {
     c = advance(src, c, c.pos + 1);
   }
   let start = c.pos;
   let tline = c.line;
   let tcol = c.pos - c.lineStart + 1;
-  let ch = peek(src, start);
+  let ch = bytesio::peek(src, start);
 
   // End of input: the Eof token carries no bytes.
   if ch < 0 {
@@ -937,7 +916,7 @@ pub fn nextToken(src: Bytes, cur: Cursor) -> Step {
   if isIdentStart(ch) {
     raw = scanWord(src, start);
   } else {
-    if isDigit(ch) {
+    if text::isAsciiDigit(ch) {
       raw = scanNumber(src, start);
     } else {
       if ch == 0x22 {
@@ -975,9 +954,9 @@ pub fn nextToken(src: Bytes, cur: Cursor) -> Step {
 // The operator table for first bytes not handled above: maximal munch,
 // longest form first where forms share a prefix.
 fn scanOpTable(src: Bytes, start: i32) -> Raw {
-  let c = peek(src, start);
-  let n = peek(src, start + 1);
-  let n2 = peek(src, start + 2);
+  let c = bytesio::peek(src, start);
+  let n = bytesio::peek(src, start + 1);
+  let n2 = bytesio::peek(src, start + 2);
   if c == 0x2F {
     // / and the two comment openers: // to end of line, /* nesting.
     if n == 0x2F {
@@ -1252,7 +1231,7 @@ pub fn lexemeStr(t: srcin::SrcText, tok: Tok) -> string {
     let mut off = ls;
     while ci < chars.len() {
       let c = chars.get(ci);
-      let w = srcin::utf8Len(c);
+      let w = text::utf8Width(c as i32);
       if off + w > a && off < b {
         out = out + "${c}";
       }
@@ -1310,7 +1289,7 @@ pub fn lexAll(t: srcin::SrcText) -> i32 {
   // characters (a known decoder gap, reported upstream), so the
   // mangled form is a mark too. Either way the bytes count toward
   // line 1's columns.
-  let bom = srcin::bomSkip(t.src);
+  let bom = bytesio::bomSkip(t.src);
   if bom > 0 {
     c = advance(t.src, c, bom);
   }
