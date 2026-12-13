@@ -7,7 +7,8 @@
   "dependencies": {
     "@play-rho/cli": "workspace:*",
     "@play-rho/compiler": "workspace:*",
-    "@play-rho/playground": "workspace:*"
+    "@play-rho/playground": "workspace:*",
+    "@play-rho/vite-plugin": "workspace:*"
   },
   "scripts": {
     "build": "node build.mjs",

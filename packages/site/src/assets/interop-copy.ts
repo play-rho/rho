@@ -74,6 +74,22 @@ export const INTEROP_COPY: Copy = {
     "contract.views.body":
       "A view-mode result is a real typed array over module memory: no copy, and no release until the host calls <code>release(view)</code> — never calling it leaks, and the leak shows in <code>liveObjects()</code>. A view dies with the next call that may grow memory: growing detaches every buffer the old memory backed.",
     "contract.readme": "Safety, stated precisely — in the README ↗",
+
+    "vite.eyebrow": "Your app",
+    "vite.title": "Use rho in your app",
+    "vite.lede":
+      "Install <code>@play-rho/vite-plugin</code> and import a <code>.rho</code> file like any other module: the build compiles it, instantiates it once, and hands you typed functions. The plugin writes a <code>.d.ts</code> beside the source, so the import type-checks under <code>strict</code> — editor included, no plugin.",
+    "vite.config.caption":
+      "One line of config: the plugin compiles every <code>.rho</code> import, and the externs host module supplies the boundary's other direction.",
+    "vite.module.caption":
+      "The module: <code>pub fn</code>s for JavaScript to call, <code>extern</code>s for rho to call back through. <code>main()</code> returns 24.",
+    "vite.env.caption":
+      "The externs module: typed by the generated <code>RhoImports</code> interface — a wrong host function cannot compile.",
+    "vite.app.caption": "The app: import, register a writer, call the boundary both ways.",
+    "vite.dts.caption":
+      "Written beside <code>app.rho</code> by every build that touches it — the import type-checks in the editor with no plugin.",
+    "vite.node.caption":
+      "No bundler: read the module and instantiate it — <code>instantiateRho</code> is the same runtime the glue is built on.",
   },
 
   zh: {
@@ -140,5 +156,21 @@ export const INTEROP_COPY: Copy = {
     "contract.views.body":
       "视图模式的结果是模块内存上的真实类型化数组：不复制，宿主调用 <code>release(view)</code> 之前也不会释放——不调用就是泄漏，<code>liveObjects()</code> 会显示出来。任何可能增长内存的调用都会让视图失效：增长会让旧内存背后的所有缓冲区脱离。",
     "contract.readme": "安全性，逐条精确陈述——见 README ↗",
+
+    "vite.eyebrow": "你的应用",
+    "vite.title": "在你的应用中使用 rho",
+    "vite.lede":
+      "安装 <code>@play-rho/vite-plugin</code>，像导入其他模块一样导入 <code>.rho</code> 文件：构建时编译、实例化一次，拿到的是带类型的函数。插件会在源码旁写出 <code>.d.ts</code>，让这个 import 在 <code>strict</code> 下通过类型检查——编辑器里也一样，无需插件。",
+    "vite.config.caption":
+      "一行配置：插件编译每个 <code>.rho</code> import，externs 宿主模块供给边界的另一个方向。",
+    "vite.module.caption":
+      "模块本体：供 JavaScript 调用的 <code>pub fn</code>，和 rho 回调 JavaScript 的 <code>extern</code>。<code>main()</code> 返回 24。",
+    "vite.env.caption":
+      "externs 宿主模块：类型来自生成的 <code>RhoImports</code> 接口——写错的宿主函数无法通过编译。",
+    "vite.app.caption": "应用侧：import，注册输出函数，双向调用边界。",
+    "vite.dts.caption":
+      "每次构建都会写到 <code>app.rho</code> 旁边——编辑器里这个 import 无需插件即可通过类型检查。",
+    "vite.node.caption":
+      "没有打包器：读入模块、直接实例化——<code>instantiateRho</code> 正是胶水代码所依托的同一运行时。",
   },
 };

@@ -69,6 +69,7 @@ describe("release metadata", () => {
   it("non-publishable packages are marked private", () => {
     assert.equal(manifest("vscode").private, true, "packages/vscode: private");
     assert.equal(manifest("site").private, true, "packages/site: private");
+    assert.equal(manifest("vite-plugin").private, true, "packages/vite-plugin: private");
   });
 
   it("each publishable package's LICENSE is a copy of the root LICENSE", () => {

@@ -1,0 +1,29 @@
+import { greet, liveObjects, main, setWrite, total, twice } from "./app.rho";
+
+// Program output lands on stdout (stderr for fd 2) by default; point it at
+// a buffer so this app can pin it. Nothing has run yet — instantiation is
+// silent — so registering before the first main() call is enough.
+let printed = "";
+setWrite((text) => {
+  printed += text;
+});
+
+// JavaScript calls rho's pub fns: the wasm exports, with every argument
+// validated on the JavaScript side of the boundary.
+const doubled = twice(21); // scale(21) = 42 in the JS host, doubled again: 84
+const hello = greet("vite"); // rho calls back into JS (env.tag): "<<rho:vite>>"
+const summed = total(10n); // an i64 export crosses exactly, as a bigint
+
+// Running the program: it prints and returns its status. A second run
+// would return the same value — the module keeps no global state a clean
+// call disturbs.
+const status = main();
+
+export const results = {
+  doubled,
+  hello,
+  summed,
+  status,
+  printed,
+  leaks: liveObjects(),
+};

@@ -1,0 +1,35 @@
+import "lib.rho";
+
+// The boundary back into JavaScript: two host functions the app's JS side
+// supplies through rhoPlugin({ externs }). A reachable extern becomes one
+// entry of the module's rho_abi import table, which is where the generated
+// .d.ts's RhoImports interface comes from.
+extern "env" fn scale(n: i32) -> i32;
+extern "env" fn tag(name: string) -> string;
+
+// JS calls these: each pub fn is one wasm export, validated and spelled by
+// the generated glue.
+pub fn twice(n: i32) -> i32 {
+  scale(n) * 2
+}
+
+pub fn greet(name: string) -> string {
+  tag(lib::decorate(name))
+}
+
+pub fn total(n: i64) -> i64 {
+  let mut sum: i64 = 0;
+  let mut k: i64 = 1;
+  while k <= n {
+    sum += k;
+    k += 1;
+  }
+  sum
+}
+
+// Importing the module does not run the program; the app calls main() to
+// run it and reads the status it returns.
+fn main() -> i32 {
+  println("rho ready");
+  scale(lib::answer())
+}

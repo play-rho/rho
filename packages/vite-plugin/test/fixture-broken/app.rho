@@ -1,0 +1,9 @@
+// broken.rho — a type error on a known line, for the negative test.
+pub fn shout(n: i32) -> i32 {
+  let x: i32 = "three";
+  n
+}
+
+fn main() -> i32 {
+  0
+}
