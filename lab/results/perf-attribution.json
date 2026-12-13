@@ -1,0 +1,208 @@
+{
+  "date": "2026-12-14",
+  "machine": {
+    "node": "v24.1.0 (V8 13.6.233.10-node.16)",
+    "cpu": "Apple M4 Pro (darwin arm64 25.2.0)",
+    "rustc": "rustc 1.92.0",
+    "wasmtime": "wasmtime 40.0.0 (checksum cross-checks only)",
+    "load_at_measurement": "< 1.5",
+    "clock_note": "Cycles quoted at an assumed 4.4 GHz P-core clock; the reg-fed serial f32 add chain measuring 0.466 ns/add is consistent with ~2-cycle dependent FADD latency at that clock. All conclusions rest on the ns numbers, which are direct measurements."
+  },
+  "method": {
+    "timing": "3 warm-ups, best of 5 wall-clock (performance.now), same as lab/run.mjs; timed unit is the whole main()/export call including input generation and checksum",
+    "disassembly": "wasm2wat --enable-all over the rho modules (compiled by @play-rho/compiler at this commit) and lab/rust built cargo --release --offline --target wasm32-unknown-unknown (the same build lab/run.mjs uses)",
+    "probes": "probes/perf-attribution.mjs rebuilds every number below from probes/perf-attribution/*.rho plus probes/perf-attribution/rust-probe (a std-only crate with the same loop shapes); probe checksums are verified against the lab goldens where the mutation must be semantics-preserving",
+    "slope_technique": "per-tap costs come from timing the tap loop at taps=8 vs taps=32 (fill sizes differ by 24 samples, negligible); fill costs are the intercept of that line"
+  },
+  "headline": {
+    "fir_rho_ms": 45.7,
+    "fir_rust_ms": 19.4,
+    "fir_ratio": 2.36,
+    "luma_rho_ms": 176.0,
+    "luma_rust_ms": 67.3,
+    "luma_ratio": 2.62,
+    "simd_is_not_the_gap": true,
+    "serial_chain_is_not_firs_gap": true,
+    "luma_gap_is_the_fill_loop": true
+  },
+  "fir": {
+    "loop_shape": {
+      "source": "acc = acc + cs.get(k2) * xs.get(idx - k2), k2 ascending, xs walked backward",
+      "rho_ops_per_tap": 36,
+      "rho_op_mix": "22 local.get/local.set copies, 4 loop-control ops (lt_s, eqz, br_if, br) evaluated EVERY tap, 3 i32 adds (counter + two walking pointers +4/-4), 2 i32.load, 2 f32.reinterpret, 2 f32 ops (mul, add), 1 const; 0 bounds-check ops (the interval elision pass removed them all)",
+      "rust_ops_per_tap_equivalent": 22,
+      "rust_op_mix": "LLVM unrolls 2x (44 ops per 2 taps): 15 bounds-compare ops per 2 taps kept in-loop (7.5/tap), 5 loop control, 1.5 pointer adds, 2 f32.load, 1 f32.mul, 1 f32.add per tap",
+      "calls_in_hot_loop": "zero on both sides (rho's fill loop calls rho_array_push_b per element; the tap loop calls nothing)",
+      "wat_evidence": "rho fir tap loop: lab disassembly of fir.rho.wasm func $fir_checksum inner loop @4; rust: func $fir_checksum loop @8 (2 taps per iteration, 2 bounds compares hoisted to a shared pair)"
+    },
+    "measured": {
+      "rho_tap_slope_ns_per_tap": 0.569,
+      "rust_tap_slope_ns_per_tap": 0.267,
+      "rho_tap_loop_ms": 38.3,
+      "rust_tap_loop_ms": 16.6,
+      "rho_fill_intercept_ms": 7.4,
+      "rust_fill_intercept_ms": 2.7,
+      "chain_reg_fed_ns_per_add": { "rust": 0.466, "rho": 0.504, "note": "pure dependent f32 add chain, operand loop-carried; both compilers land on the same ~2-cycle dependent-FADD floor" },
+      "chain_load_fed_ns_per_add": { "rust": 0.103, "rho": 0.188, "note": "same chain but each add's operand comes from an L1 load; the M4 executes such chains at ~0.45 cycles/add, so the serial chain is NOT the binding constraint for a load-fed loop like fir's tap loop" },
+      "per_tap_in_cycles": { "rho": 2.5, "rust": 1.18, "assumed_clock_ghz": 4.4 }
+    },
+    "attribution": [
+      {
+        "rank": 1,
+        "cost": "tap-loop body overhead: no unroll, loop condition recomputed every tap, counter + two pointer increments per tap, 22 copy ops per tap",
+        "share_of_gap": "83% (~21.7 of ~26.3 ms)",
+        "evidence": "rho 0.569 vs rust 0.267 ns/tap over 67.1M taps; rho's load-fed chain floor is 0.188 ns/add, so ~0.38 ns/tap of rho's 0.569 is removable overhead, matching rust's overhead (0.267 - 0.103) plus its unroll advantage",
+        "needs_simd": false
+      },
+      {
+        "rank": 2,
+        "cost": "fill loop calls rho_array_push_b per sample: 3 header loads + capacity compare + call + store + length store per element (~16 cycles/call)",
+        "share_of_gap": "17% (~4.7 ms)",
+        "evidence": "fill intercepts: rho 7.4 ms vs rust 2.7 ms (rust inlines Vec::push's capacity check); the tap loop cannot start until the fill finishes",
+        "needs_simd": false
+      },
+      {
+        "rank": 3,
+        "cost": "serial f32 accumulator dependency chain",
+        "share_of_gap": "not a differentiator on this hardware",
+        "evidence": "the chain is fed by an L1 load + multiply every tap, and the measured load-fed chain floor is 0.103-0.188 ns/add (~0.45-0.83 cyc); rust's whole tap loop runs at 1.18 cyc/tap, below the 2-cycle register-fed FADD latency, proving the loop is overhead-bound, not chain-bound",
+        "needs_simd": false,
+        "note": "this refines the README/todo attribution: 'serial dependency chain' is the right story for mandel (f64 chain, genuinely latency-bound, rho at parity because both compilers pay the same latency) but not for fir"
+      }
+    ],
+    "no_simd_ceiling": {
+      "statement": "with rust-shaped tap-loop code (2x unroll, amortized condition, coalesced temporaries, inlined push fast-path), fir lands at 19-28 ms: -40% to -55%",
+      "components": [
+        "tap loop 0.569 -> ~0.27 ns/tap: -19 to -21 ms",
+        "fill loop push inlined/bulk-shaped: -4.5 ms"
+      ],
+      "plain_code_vs_compiler": "NOT reachable from rho source: the manual 2x unroll experiment REGRESSED 16.5% because the emitter materializes every intermediate into a fresh local (51 ops/tap, 53 copies per 2 taps after unrolling). The win needs IR-level temp-local coalescing first, then unrolling; source-level unrolling alone is counterproductive."
+    },
+    "simd_note": "as-built rust has zero v128 (wasm32-unknown-unknown defaults simd128 off); rebuilding rust with +simd128 changes fir by +1% (noise): LLVM cannot vectorize the serial FP chain without fast-math and does not restructure across outputs. rho's emitter emits no v128 anywhere (verified by grep over packages/compiler/src and the emitted modules). SIMD is neither the cause of the gap nor a near-term lever for fir."
+  },
+  "luma": {
+    "loop_shape": {
+      "fill_source": "state = state * 1664525 + 1013904223; buf.set(i2, (state >> 16 & 255)), one byte per iteration",
+      "rho_fill_ops_per_byte": 35,
+      "rho_fill_op_mix": "serial i32 imul + add EVERY byte (the LCG state update), shr+and, i32.store8, counter + pointer increments, 14 local.gets / 7 local.sets",
+      "rust_fill_ops_per_byte": 13,
+      "rust_fill_shape": "LLVM unrolls 4x AND rewrites the recurrence: s1 = a*s0+c, s2 = a2*s0+c(a+1), s3 = a3*s0+c(a2+a+1), s4 = a4*s0+c(a3+a2+a+1) with precomputed constants - only ONE of the 4 imuls per group is serial; ~52 wasm ops per 4 bytes",
+      "reduce_source": "sum += ((r*299 + g*587 + b*114) / 1000) as i64 over 3 byte loads",
+      "rho_reduce_ops_per_pixel": 80,
+      "rho_reduce_shape": "3 load8_u, magic-constant division (i64 mul 274877907, shr 38, shr 6 + sign fixup - rho has no divide opcode so it lowered to exact magic constants), 0 bounds checks (elided), 3 walking pointers",
+      "rust_reduce_ops_per_pixel": 49,
+      "rust_reduce_shape": "hardware i32.div_u + 3 bounds compares kept by LLVM + 3 load8_u; 1x unrolled"
+    },
+    "measured": {
+      "rho_fill_probe_ms": 149.9,
+      "rho_fill_ns_per_byte_estimate": "0.85-0.90 (fill probe minus alloc/bulk-fill; 165.9M bytes over 20 frames)",
+      "rust_fill_ms": 39.9,
+      "rust_fill_ns_per_byte": 0.241,
+      "rho_reduce_estimate_ms": "7-9 (reduce-only probe 36.9 ms minus one push-fill ~29.6 ms)",
+      "rho_reduce_ns_per_pixel_estimate": "0.35-0.43",
+      "rust_reduce_ms": 23.2,
+      "rust_reduce_ns_per_pixel": 0.559,
+      "note": "rho's REDUCE loop is 1.4-1.6x FASTER than rust's: the magic-constant division plus full bounds elision beats the hardware udiv plus LLVM's kept bounds checks"
+    },
+    "attribution": [
+      {
+        "rank": 1,
+        "cost": "fill loop executes one serial i32 multiply per byte: 165.9M dependent imuls at ~3-3.8 cycles each",
+        "share_of_gap": "~92-97% (~100 of ~109 ms)",
+        "evidence": "rho fill ~0.85-0.90 ns/byte vs rust 0.241; the only structural difference is the recurrence rewrite + 4x unroll; the source-level experiment below confirms the mechanism",
+        "needs_simd": false
+      },
+      {
+        "rank": 2,
+        "cost": "fill-loop body overhead remains even after chain-breaking (rho emits ~90 ops per 4-byte group vs rust's 52)",
+        "share_of_gap": "the residual after experiment 3 (-34%)",
+        "evidence": "luma-lcg4 (recurrence rewritten in rho source, checksum identical) reaches 116.2 ms: fill drops to ~0.60 ns/byte but rust is still at 0.241 because rho's per-op materialization cost remains",
+        "needs_simd": false
+      },
+      {
+        "rank": 3,
+        "cost": "reduce loop: no gap to reclaim - rho is already faster than rust here",
+        "share_of_gap": "negative (rho gains ~14-16 ms back)",
+        "evidence": "rho ~0.35-0.43 vs rust 0.559 ns/pixel",
+        "needs_simd": false
+      }
+    ],
+    "no_simd_ceiling": {
+      "statement": "loop-carried integer recurrence rewriting under unroll (the a^2/a^3/a^4 transform LLVM applies, exact for wrapping i32) is worth -34% measured at source level; with the emitter's copy overhead also folded, fill approaches rust's 0.24 ns/byte and luma lands at ~55-70 ms: -60% to -68%, i.e. parity or better",
+      "plain_code_vs_compiler": "exact integer reassociation of wrapping recurrences - a scalar IR pass, no SIMD, no semantics risk (verified: the source-level version reproduces the golden checksum bit-exactly)"
+    },
+    "simd_note": "with +simd128 LLVM auto-vectorizes only luma's reduce loop (24 v128 ops, 4-pixel i32x4 weighted sums) and luma improves 66.6 -> 64.3 ms (-3.5%); the fill loop - the actual cost center - does not vectorize because the LCG is a serial recurrence (LLVM breaks it with scalar arithmetic instead). SIMD would not have found the fill-loop win."
+  },
+  "experiments": [
+    {
+      "name": "fir taps reordered (cs descending, xs forward)",
+      "result": "45.67 vs 45.71 ms (-0.1%, noise); checksum differs as expected (float op order changed)",
+      "conclusion": "memory access direction through L1 is irrelevant on this hardware; do not pursue"
+    },
+    {
+      "name": "fir tap loop manually unrolled 2x in rho source",
+      "result": "53.27 vs 45.71 ms (+16.5% SLOWER); checksum identical (bit-exact op order preserved)",
+      "conclusion": "source-level unrolling amplifies the emitter's per-temp materialization (36 -> 51 ops/tap); unrolling must come after IR-level temp-local coalescing, not before"
+    },
+    {
+      "name": "luma fill LCG advanced 4 steps per iteration in rho source (a^2/a^3/a^4 constants)",
+      "result": "116.20 vs 176.00 ms (-34.0%); checksum identical (byte sequence bit-exact)",
+      "conclusion": "the dominant luma cost is confirmed as the serial LCG recurrence; a scalar recurrence-rewrite pass is the highest-value next optimization"
+    },
+    {
+      "name": "inliner depth/budget on fir",
+      "result": "not applicable, verified two ways",
+      "conclusion": "fir's tap loop contains zero call sites in the emitted wasm, and the fill loop's callee (rho_array_push_b) is emitted by the compiler itself (emit.ts), not inlinable rho source; ProjectOptions exposes no inliner knob. The inliner cannot affect fir's hot path."
+    },
+    {
+      "name": "rust reference rebuilt with -C target-feature=+simd128",
+      "result": "fir 18.95 -> 19.13 ms (+1%, noise); luma 66.6 -> 64.3 ms (-3.5%); mandel/fnv unchanged; all goldens still bit-exact",
+      "conclusion": "even when SIMD is available to LLVM, auto-vectorization moves these kernels ~0-3.5%: the costs are serial recurrences and loop-body overhead, neither of which auto-SIMD touches"
+    }
+  ],
+  "simd": {
+    "rho_emitter_support": "none: zero v128/f32x4/i8x16 opcodes in packages/compiler/src and in every emitted module; SIMD is legal wasm but unimplemented in the emitter (owner decision, per AGENTS.md scope)",
+    "rust_reference_as_built": "zero v128: wasm32-unknown-unknown defaults to simd128 off; the measured 2.36x/2.62x gaps therefore contain no SIMD contribution",
+    "rust_with_simd128": "only luma's reduce loop vectorizes (24 v128 ops); measured effect: fir +1% (noise), luma -3.5%",
+    "verdict": "SIMD is not the gap, and adding it to the emitter would not close the fir/luma gaps; the wins are scalar (recurrence rewriting, temp-local coalescing, push inlining). Deprioritize SIMD for 0.1.x kernels."
+  },
+  "recommended_next": [
+    {
+      "priority": 1,
+      "optimization": "loop-carried integer recurrence rewriting under unroll (LCG chain breaking) as an IR pass",
+      "target": "luma fill (and any a*x+b wrapping recurrence loop)",
+      "expected_value": "-34% on luma measured from source shape alone; -60% to -68% if paired with temp-local coalescing; luma reaches ~1.0-1.3x rust",
+      "risk": "exact for wrapping i32 arithmetic; golden checksum verified bit-exact at source level",
+      "needs_simd": false
+    },
+    {
+      "priority": 2,
+      "optimization": "IR-level temp-local coalescing (fold the emitter's get/set temp chains), then 2x tap-loop unroll with amortized condition",
+      "target": "fir tap loop",
+      "expected_value": "rho 0.569 -> ~0.27-0.35 ns/tap => fir -40% to -55% (19-28 ms)",
+      "risk": "pure register-level optimization; unroll BEFORE coalescing regresses (measured)",
+      "needs_simd": false
+    },
+    {
+      "priority": 3,
+      "optimization": "inline rho_array_push_b's fast path (capacity check + store + length update) into push loops, or specialize fill loops that push",
+      "target": "fir fill (2.1M calls), any Array[f32]/Array[i32] build loop",
+      "expected_value": "~-4.5 ms on fir (~-10%)",
+      "risk": "low; growth path stays in the callee",
+      "needs_simd": false
+    },
+    {
+      "priority": 4,
+      "optimization": "SIMD (v128) support in the emitter",
+      "target": "none of the current kernels benefit measurably",
+      "expected_value": "~0-3.5% measured on the rust reference",
+      "risk": "large emitter work for no measured kernel gain; defer until a kernel with vectorizable independent work exists",
+      "needs_simd": true
+    }
+  ],
+  "cross_check_notes": {
+    "mandel_fnv": "mandel 1.03x and fnv 1.23x are consistent with this attribution: both are genuinely serial-chain-bound (f64 iteration chain, hash chain), where rho and rust pay the same latency floor and instruction-count differences hide; fir's chain is load-fed (fast on M4) and luma's fill chain is breakable by exact integer reassociation, which is why instruction overhead shows up only there",
+    "v8_semantics": "V8 executes every probe bit-identically to wasmtime 40.0.0 (checksums compared), including the serial FP chains; Liftoff and TurboFan timings are identical on the chain probes, so no V8 transform is involved",
+    "bounds_checks": "rho's emitted fir/luma inner loops contain zero bounds checks (the interval elision pass landed); LLVM still keeps 7.5 ops/tap of compares in fir and 12 ops/pixel in luma - this is a rho advantage already banked"
+  }
+}

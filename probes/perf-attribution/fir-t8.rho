@@ -1,0 +1,70 @@
+// Lab kernel: 32-tap FIR filter, f32.
+//
+// Samples and coefficients are exact f32 values from the shared 32-bit LCG
+// (small integers times a power of two), so the filtered outputs depend only
+// on the op order: acc = acc + coeff * sample, one f32 multiply and one f32
+// add per tap, innermost tap index ascending. Rust and JavaScript (via
+// Math.fround) run the identical sequence, so the outputs are bit-identical.
+//
+// The checksum sums the raw f32 bit patterns of the outputs, read as u32:
+// each output goes through the `f32::toBits()` intrinsic (a wasm
+// `i32.reinterpret_f32`, no arithmetic), and the i32 reading is widened to
+// u32 in the i64 accumulator. The checksum assumes finite inputs (true
+// here: every |value| <= 1, so |acc| <= 32).
+//
+// `lab/run.mjs` times the DEFAULT size below; `tools/lab.test.mjs` rewrites
+// it to the small size and checks the golden checksum — keep the exact
+// three-line shape of the size function.
+
+fn samples() -> i32 {
+  2097152
+}
+
+fn fir_checksum(n_samples: i32) -> i64 {
+  let taps = 8;
+  let total = n_samples + taps - 1;
+  let one: f32 = 1.0;
+  let sample_scale: f32 = one / 8388608.0;
+  let coeff_scale: f32 = one / 524288.0;
+  let mut xs: Array[f32] = array_new();
+  let mut state: i32 = 123456789;
+  let mut i = 0;
+  while i < total {
+    state = state * 1664525 + 1013904223;
+    let u = state >> 8 & 16777215;
+    xs.push(u as f32 * sample_scale - one);
+    i += 1;
+  }
+  let mut cs: Array[f32] = array_new();
+  let mut cstate: i32 = 987654321;
+  let mut k = 0;
+  while k < taps {
+    cstate = cstate * 1664525 + 1013904223;
+    let n = cstate >> 12 & 1048575;
+    cs.push((n - 524288) as f32 * coeff_scale);
+    k += 1;
+  }
+  let mut sum: i64 = 0;
+  let mut idx = taps - 1;
+  while idx < total {
+    let mut acc: f32 = 0.0;
+    let mut k2 = 0;
+    while k2 < taps {
+      acc = acc + cs.get(k2) * xs.get(idx - k2);
+      k2 += 1;
+    }
+    let bits = acc.toBits();
+    let mut b64: i64 = bits as i64;
+    if bits < 0 {
+      b64 += 4294967296;
+    }
+    sum += b64;
+    idx += 1;
+  }
+  sum
+}
+
+fn main() -> i32 {
+  println("checksum ${fir_checksum(samples())}");
+  0
+}

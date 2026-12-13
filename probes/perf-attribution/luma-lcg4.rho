@@ -1,0 +1,69 @@
+// Scratch probe: luma with the fill loop's LCG recurrence advanced 4 steps per
+// iteration (a^2/a^3/a^4 constants, same byte sequence; checksum must equal
+// the lab luma kernel).
+fn width() -> i32 {
+  1920
+}
+
+fn height() -> i32 {
+  1080
+}
+
+fn frames() -> i32 {
+  20
+}
+
+fn luma_checksum(width: i32, height: i32, frames: i32) -> i64 {
+  let pixels = width * height;
+  let len = pixels * 4;
+  let mut buf: Array[byte] = array_new();
+  let mut i = 0;
+  while i < len {
+    buf.push(0);
+    i += 1;
+  }
+  let a = 1664525;
+  let c = 1013904223;
+  let a2 = a * a;
+  let a3 = a2 * a;
+  let a4 = a3 * a;
+  let ca1 = c;
+  let ca2 = c * (a + 1);
+  let ca3 = c * (a2 + a + 1);
+  let ca4 = c * (a3 + a2 + a + 1);
+  let mut sum: i64 = 0;
+  let mut f = 0;
+  while f < frames {
+    let mut state: i32 = 123456789 + f * 40503;
+    let mut i2 = 0;
+    while i2 < len {
+      let s0 = state;
+      let s1 = s0 * a + ca1;
+      let s2 = s0 * a2 + ca2;
+      let s3 = s0 * a3 + ca3;
+      let s4 = s0 * a4 + ca4;
+      buf.set(i2, (s1 >> 16 & 255) as byte);
+      buf.set(i2 + 1, (s2 >> 16 & 255) as byte);
+      buf.set(i2 + 2, (s3 >> 16 & 255) as byte);
+      buf.set(i2 + 3, (s4 >> 16 & 255) as byte);
+      state = s4;
+      i2 += 4;
+    }
+    let mut p = 0;
+    while p < pixels {
+      let base = p * 4;
+      let r = buf.get(base) as i32;
+      let g = buf.get(base + 1) as i32;
+      let b = buf.get(base + 2) as i32;
+      sum += ((r * 299 + g * 587 + b * 114) / 1000) as i64;
+      p += 1;
+    }
+    f += 1;
+  }
+  sum
+}
+
+fn main() -> i32 {
+  println("checksum ${luma_checksum(width(), height(), frames())}");
+  0
+}

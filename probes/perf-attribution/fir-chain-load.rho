@@ -1,0 +1,40 @@
+// Scratch probe: serial f32 add chain with one invariant f32 load per add.
+fn outputs() -> i32 {
+  2097152
+}
+
+fn probe(n: i32) -> i64 {
+  let taps = 32;
+  let mut cs: Array[f32] = array_new();
+  let mut cstate: i32 = 987654321;
+  let mut k = 0;
+  while k < taps {
+    cstate = cstate * 1664525 + 1013904223;
+    let m = cstate >> 12 & 1048575;
+    cs.push((m - 524288) as f32 * 0.0000019073486328125);
+    k += 1;
+  }
+  let mut sum: i64 = 0;
+  let mut i = 0;
+  while i < n {
+    let mut acc: f32 = 0.0;
+    let mut k2 = 0;
+    while k2 < taps {
+      acc = acc + cs.get(k2);
+      k2 += 1;
+    }
+    let bits = acc.toBits();
+    let mut b64: i64 = bits as i64;
+    if bits < 0 {
+      b64 += 4294967296;
+    }
+    sum += b64;
+    i += 1;
+  }
+  sum
+}
+
+fn main() -> i32 {
+  println("checksum ${probe(outputs())}");
+  0
+}

@@ -1,0 +1,42 @@
+// Scratch probe: luma fill loop only (LCG byte fill, frames iterations).
+fn width() -> i32 {
+  1920
+}
+
+fn height() -> i32 {
+  1080
+}
+
+fn frames() -> i32 {
+  20
+}
+
+fn probe(width: i32, height: i32, frames: i32) -> i64 {
+  let pixels = width * height;
+  let len = pixels * 4;
+  let mut buf: Array[byte] = array_new();
+  let mut i = 0;
+  while i < len {
+    buf.push(0);
+    i += 1;
+  }
+  let mut sum: i64 = 0;
+  let mut f = 0;
+  while f < frames {
+    let mut state: i32 = 123456789 + f * 40503;
+    let mut i2 = 0;
+    while i2 < len {
+      state = state * 1664525 + 1013904223;
+      buf.set(i2, (state >> 16 & 255) as byte);
+      i2 += 1;
+    }
+    sum += buf.get(len - 1) as i64;
+    f += 1;
+  }
+  sum
+}
+
+fn main() -> i32 {
+  println("checksum ${probe(width(), height(), frames())}");
+  0
+}
