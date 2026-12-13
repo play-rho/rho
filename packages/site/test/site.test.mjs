@@ -271,7 +271,13 @@ describe("built website", () => {
     // branch, the packed boundary allocator and the store-through-byte-cast
     // elision. Measured 105.12 KB at that change's commit; the kernels'
     // memory growth drops 4x with it (luma 1368 -> 344 pages).
-    assert.ok(gzipKb("compiler.js") < 106, "compiler.js grew past its budget");
+    // 106 -> 109: the indexing sugar a[i] / a[i] = v (with the compound
+    // forms and the turbofish hint), labeled break/continue lowered with
+    // flag locals and region guards, and for-with-index — three language
+    // features with their parser, checker, formatter and diagnostics.
+    // Measured 105.1 KB before and 108.5 KB after that commit (an esbuild
+    // metafile scan found no duplication; the weight is the lowering).
+    assert.ok(gzipKb("compiler.js") < 109, "compiler.js grew past its budget");
     // The docs pages' shared script: the card engine (compile + run worker +
     // i18n machinery) plus, as data, every example program (the gallery shows
     // all 26 and the guide embeds 24 of them) and the three pages' bilingual
