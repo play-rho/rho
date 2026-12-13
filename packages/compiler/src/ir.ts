@@ -305,7 +305,20 @@ export type IrInstr =
        * the lowerer built without an expression (snapshot loops' internals,
        * RC-inserted rewrites carry it through untouched).
        */
-      span?: Span }
+      span?: Span;
+      /**
+       * Loop-invariant access operands (set by `hoistInvariantAccess`): IR
+       * locals holding the receiver's length (+12) and data pointer (+20),
+       * loaded once before the enclosing loop by two plain `loadField`
+       * instructions the pass splices in. The pass only annotates loops whose
+       * body provably executes no header-mutating instruction, so the hoisted
+       * words equal what a per-access load would read on every iteration —
+       * traps (which read the length for the record) report the same value.
+       * Only the emitter consumes these; a site without an inlinable shape
+       * ignores them and keeps loading through the receiver.
+       */
+      hoistedLen?: number;
+      hoistedPtr?: number }
   /**
    * Call a function value: `callee` is a local holding a closure object; the
    * table slot is read from env+12 into `slot` by the lowerer and pushed as

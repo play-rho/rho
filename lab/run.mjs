@@ -22,7 +22,15 @@
  * prints nothing. Time is recorded, never asserted.
  *
  * Usage: pnpm build && node lab/run.mjs
+ *
+ * `--out <path>` records the same measurements under a different results file
+ * and leaves both the committed baseline and the prebuilt Rust module alone:
+ * an optimization lane measures itself against the baseline without churning
+ * them (path is relative to `lab/`, e.g. `--out results/lane-perf.json`).
  */
+
+const outArg = process.argv.indexOf("--out");
+const OUT_OVERRIDE = outArg !== -1 ? process.argv[outArg + 1] : undefined;
 
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -44,7 +52,11 @@ import {
 const LAB_DIR = fileURLToPath(new URL("./", import.meta.url));
 const RUST_WASM = `${LAB_DIR}rust/target/wasm32-unknown-unknown/release/lab_kernels.wasm`;
 const PREBUILT_WASM = `${LAB_DIR}rust/prebuilt/lab-kernels.wasm`;
-const RESULTS_JSON = `${LAB_DIR}results/baseline.json`;
+const RESULTS_JSON = OUT_OVERRIDE ? `${LAB_DIR}${OUT_OVERRIDE}` : `${LAB_DIR}results/baseline.json`;
+// A lane run writes its own results file only: the prebuilt module is a
+// committed artifact the regression test runs, so it is not touched unless
+// the baseline itself is being re-measured.
+const WRITE_PREBUILT = OUT_OVERRIDE === undefined;
 
 const WARMUPS = 3;
 const TIMED_RUNS = 5;
@@ -156,8 +168,10 @@ async function main() {
     throw new Error(`cargo build failed: ${build.stderr?.trim() || build.error?.message}`);
   }
   const rustBytes = readFileSync(RUST_WASM);
-  mkdirSync(`${LAB_DIR}rust/prebuilt`, { recursive: true });
-  writeFileSync(PREBUILT_WASM, rustBytes);
+  if (WRITE_PREBUILT) {
+    mkdirSync(`${LAB_DIR}rust/prebuilt`, { recursive: true });
+    writeFileSync(PREBUILT_WASM, rustBytes);
+  }
   const { instance: rust } = await WebAssembly.instantiate(rustBytes, {});
   const rustCall = {
     mandel: (p) => () => rust.exports.mandel_checksum(p.width, p.height, p.max_iter),

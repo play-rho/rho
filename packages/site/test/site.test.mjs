@@ -218,7 +218,11 @@ describe("built website", () => {
     // shapes), and the declarations walker's rich mapping. Strings, Bytes
     // and Array[byte] cross the boundary; `rho build --web` turns the
     // section into typed ES-module glue.
-    assert.ok(gzipKb("compiler.js") < 101, "compiler.js grew past its budget");
+    // 101 -> 102: the loop-invariant access hoist (hoist.ts) — the
+    // by-exhaustiveness loop scan, the header-read splicing and the site
+    // annotations that cut two dependent loads per element access out of
+    // every provably-unchanged loop (fir 1.5-1.7x, luma 1.15-1.19x A/B).
+    assert.ok(gzipKb("compiler.js") < 102, "compiler.js grew past its budget");
   });
 });
 

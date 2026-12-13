@@ -9,6 +9,7 @@ import { lowerModule } from "./lower.js";
 import { eliminateTailRecursion } from "./tailrec.js";
 import { inlineFunctions } from "./inline.js";
 import { elideBoundsChecks } from "./bounds.js";
+import { hoistInvariantAccess } from "./hoist.js";
 import { insertRc, verifyRcBalance, RcVerifyResult } from "./rc.js";
 import { emitWasm, EmitOptions } from "./wasm/emit.js";
 import { Diagnostic, makeError, makeSpan } from "./span.js";
@@ -125,6 +126,10 @@ function compileChecked(
   // element access when picking borrowed variants.
   elideBoundsChecks(ir);
   insertRc(ir);
+  // The loop hoist reads `borrowRecv`, so it sits after rc-insert and before
+  // the balance verifier, which re-checks the module including the hoists'
+  // two plain non-heap field loads per receiver.
+  hoistInvariantAccess(ir);
   const rcVerify = forcedRcVerify ?? verifyRcBalance(ir);
 
   if (!rcVerify.ok) {
@@ -280,6 +285,7 @@ export type {
   MethodValueInfo,
 } from "./checker.js";
 export { elideBoundsChecks } from "./bounds.js";
+export { hoistInvariantAccess } from "./hoist.js";
 export {
   STRING_POOL_BASE,
   TRAP_RECORD_ADDR,

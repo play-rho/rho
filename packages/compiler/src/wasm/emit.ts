@@ -3886,17 +3886,32 @@ function emitRhoTrapBody(): Uint8Array {
  * is either the call site's span start passed as a constant (`offset`) or the
  * value the caller staged in the g_trap_offset global (`"staged"` — the
  * shared runtime helpers cannot know their call site).
+ *
+ * `lenL` names a local already holding the length (the loop-invariant hoist
+ * in hoist.ts): both the compare and the trap record read it instead of
+ * re-loading +12 from the receiver. The hoist only fires where the length
+ * provably cannot change across the loop, so every value the check produces
+ * — including the trap record's length word — is the one the header load
+ * would have read.
  */
-function emitBoundsCheck(w: ByteWriter, idxL: number, recvL: number, offset: number | "staged"): void {
+function emitBoundsCheck(w: ByteWriter, idxL: number, recvL: number, offset: number | "staged", lenL?: number): void {
+  // The length operand: a hoisted loop-invariant local when the site has
+  // one, otherwise the +12 header load through the receiver.
+  const len = (): void => {
+    if (lenL !== undefined) {
+      w.byte(OP_LOCAL_GET).u32(lenL);
+    } else {
+      w.byte(OP_LOCAL_GET).u32(recvL);
+      w.byte(OP_I32_LOAD).u32(2).u32(12);
+    }
+  };
   w.byte(OP_LOCAL_GET).u32(idxL);
-  w.byte(OP_LOCAL_GET).u32(recvL);
-  w.byte(OP_I32_LOAD).u32(2).u32(12);
+  len();
   w.byte(OP_I32_GE_U);
   w.byte(OP_IF).byte(BLOCK_VOID);
   w.byte(OP_I32_CONST).s32(TRAP_KIND_INDEX_OOB);
   w.byte(OP_LOCAL_GET).u32(idxL);
-  w.byte(OP_LOCAL_GET).u32(recvL);
-  w.byte(OP_I32_LOAD).u32(2).u32(12);
+  len();
   if (offset === "staged") {
     w.byte(OP_GLOBAL_GET).u32(GLOBAL_TRAP_OFFSET);
   } else {
@@ -5108,6 +5123,16 @@ interface InlineAccess {
    * every checked site, whose expansion carries the compare-and-trap prologue.
    */
   checked: boolean;
+  /**
+   * Loop-invariant operands (hoist.ts): IR locals holding the receiver's
+   * length and data pointer, loaded once before the enclosing loop. When
+   * set, the expansion reads them instead of the receiver's header words —
+   * the compare and the trap record against the hoisted length, the address
+   * arithmetic from the hoisted pointer. Undefined when the enclosing loop
+   * did not qualify for the hoist (or the site has no hoistable receiver).
+   */
+  hoistedLen?: number;
+  hoistedPtr?: number;
 }
 
 /** Slot width per access-slot name; getBytes and len read no slot width. */
@@ -5148,6 +5173,12 @@ interface FnPlan {
   skipGet: Map<IrInstr, { producer: IrInstr; local: number; second: boolean }[]>;
   /** Producer instructions whose trailing `local.set` is folded away. */
   deferSet: Set<IrInstr>;
+  /**
+   * i32->byte `convert` sites whose operand is provably already masked to
+   * eight bits (`(x & 255) as byte`): the cast's own mask would be the
+   * second `x & 255` in a row, which is the identity, so it is not emitted.
+   */
+  maskFold: Set<IrInstr>;
 }
 
 /** IR instructions that produce a value into `dst` and end with `local.set dst`. */
@@ -5237,7 +5268,13 @@ function isSaturatedByteCast(instr: IrInstr): boolean {
  * read exactly once, by the very next instruction, to fold).
  */
 function planFunc(fn: IrFunc): FnPlan {
-  const plan: FnPlan = { elementInline: new Map(), skipInstr: new Set(), skipGet: new Map(), deferSet: new Set() };
+  const plan: FnPlan = {
+    elementInline: new Map(),
+    skipInstr: new Set(),
+    skipGet: new Map(),
+    deferSet: new Set(),
+    maskFold: new Set(),
+  };
   const reads = new Map<number, number>();
   // IR local -> wasm slot (the same assignment FuncEmitter makes); a pair is
   // only sound when the consumer's emission really runs, which needs every
@@ -5352,7 +5389,10 @@ function planFunc(fn: IrFunc): FnPlan {
 
   // Element-access decisions. The heap-flag arguments are always fresh
   // constants from the lowerer, so the flag value reads off the const scan;
-  // anything else keeps the runtime call.
+  // anything else keeps the runtime call. A site the loop hoist annotated
+  // carries its hoisted operand locals on the decision unchanged: they only
+  // reroute where the expansion reads the header words, never whether it
+  // expands.
   const flagOf = (irLocal: number): number | undefined => constValues.get(irLocal);
   const accessOf = (instr: Extract<IrInstr, { k: "call" }>): InlineAccess | undefined => {
     const shape = ELEMENT_ACCESS.get(instr.func);
@@ -5407,7 +5447,41 @@ function planFunc(fn: IrFunc): FnPlan {
     for (const instr of instrs) {
       if (instr.k !== "call") continue;
       const inline = accessOf(instr);
-      if (inline !== undefined) plan.elementInline.set(instr, inline);
+      if (inline !== undefined) {
+        if (instr.hoistedLen !== undefined) inline.hoistedLen = instr.hoistedLen;
+        if (instr.hoistedPtr !== undefined) inline.hoistedPtr = instr.hoistedPtr;
+        plan.elementInline.set(instr, inline);
+      }
+    }
+  }
+
+  // Redundant byte-mask pairs: `(x & 255) as byte` lowers to two identical
+  // `i32.and 255` sequences back to back — the explicit mask, then the cast's
+  // own mask (the byte masking law applies where every byte-valued result is
+  // produced). When the `& 255` temp feeds exactly one adjacent i32->byte
+  // cast, the second mask is the identity and the planner drops it. The value
+  // is bit-identical by construction: `and` is pure and (x & 255) & 255 is
+  // x & 255.
+  for (const instrs of lists) {
+    for (let i = 0; i + 1 < instrs.length; i++) {
+      const producer = instrs[i]!;
+      if (producer.k !== "binop" || producer.op !== "and" || producer.wasm !== "i32") continue;
+      const temp = producer.dst;
+      const local = fn.locals[temp];
+      if (local === undefined || local.heap || !local.isTemp || local.wasm !== "i32") continue;
+      if ((reads.get(temp) ?? 0) !== 1) continue;
+      if (constValues.get(producer.lhs) !== 255 && constValues.get(producer.rhs) !== 255) continue;
+      const consumer = instrs[i + 1]!;
+      if (
+        consumer.k === "convert" &&
+        consumer.src === temp &&
+        consumer.from.kind === "prim" &&
+        consumer.from.name === "i32" &&
+        consumer.to.kind === "prim" &&
+        consumer.to.name === "byte"
+      ) {
+        plan.maskFold.add(consumer);
+      }
     }
   }
 
@@ -6085,8 +6159,12 @@ class FuncEmitter {
             } else if (to === "f64") {
               w.byte(OP_F64_CONVERT_I32_S); // f64.convert_i32_s
             } else if (to === "byte") {
-              w.byte(OP_I32_CONST).s32(255);
-              w.byte(OP_I32_AND); // mask to the low 8 bits
+              // The low 8 bits are already exact when the operand is a plain
+              // `x & 255` (plan.maskFold): the second mask is the identity.
+              if (!this.plan.maskFold.has(instr)) {
+                w.byte(OP_I32_CONST).s32(255);
+                w.byte(OP_I32_AND); // mask to the low 8 bits
+              }
             }
             break;
           case "i64":
@@ -6479,12 +6557,18 @@ class FuncEmitter {
     };
     const recv = this.wIdx(instr.args[0]!) ?? fail("receiver");
     const idx = shape.kind === "len" ? 0 : this.wIdx(instr.args[1]!) ?? fail("index");
+    // Hoisted loop-invariant operands when the enclosing loop qualified: the
+    // length local feeds the check (and the trap record), the pointer local
+    // replaces the per-access header load in the address. Falling back to
+    // the receiver-header reads is semantically identical, only slower.
+    const lenL = inline.hoistedLen !== undefined ? this.wIdx(inline.hoistedLen) : undefined;
+    const ptrL = inline.hoistedPtr !== undefined ? this.wIdx(inline.hoistedPtr) : undefined;
     if (inline.checked) {
       // The bounds check runs before anything else the site does: the cold
       // path reports the index, the length, and this site's source offset
       // (span start in the source the compiler was given; 0 when the lowerer
       // had no span) through __rho_trap, then traps.
-      emitBoundsCheck(w, idx, recv, instr.span?.start ?? 0);
+      emitBoundsCheck(w, idx, recv, instr.span?.start ?? 0, lenL);
     }
     const dst = instr.dst === undefined ? undefined : this.wIdx(instr.dst) ?? fail("result");
     const owned = instr.borrowRecv !== true;
@@ -6506,14 +6590,22 @@ class FuncEmitter {
         w.byte(OP_I32_CONST).s32(slot.size);
         w.byte(OP_I32_MUL);
       }
-      this.g(recv);
-      w.byte(OP_I32_LOAD).u32(2).u32(20);
+      if (ptrL !== undefined) {
+        this.g(ptrL);
+      } else {
+        this.g(recv);
+        w.byte(OP_I32_LOAD).u32(2).u32(20);
+      }
       w.byte(OP_I32_ADD);
     };
     switch (shape.kind) {
       case "len":
-        this.g(recv);
-        w.byte(OP_I32_LOAD).u32(2).u32(12);
+        if (lenL !== undefined) {
+          this.g(lenL);
+        } else {
+          this.g(recv);
+          w.byte(OP_I32_LOAD).u32(2).u32(12);
+        }
         deferOrSet();
         tail();
         return;

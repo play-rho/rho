@@ -89,6 +89,10 @@ pnpm build && node lab/run.mjs     # re-measure everything, rewrite baseline.jso
 node --test tools/lab.test.mjs     # regression: small goldens + size budgets
 ```
 
+An optimization lane measures itself without churning the committed artifacts:
+`node lab/run.mjs --out results/lane-perf.json` writes its own results file and
+leaves `baseline.json` and `rust/prebuilt/` alone.
+
 `run.mjs` rebuilds the Rust crate offline, re-measures all four kernels in
 all implementations, asserts the three checksums agree before recording
 anything, rewrites `results/baseline.json` and `rust/prebuilt/`, and prints
