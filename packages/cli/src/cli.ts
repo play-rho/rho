@@ -1322,8 +1322,14 @@ async function runCommand(): Promise<void> {
       } catch (err) {
         // A reader that walked away (`rho run x.rho | head`) closes the pipe
         // under the program: its output is dropped from then on and the run
-        // itself finishes with its own status, instead of crashing on EPIPE.
-        if ((err as NodeJS.ErrnoException | null)?.code !== "EPIPE") throw err;
+        // itself finishes with its own status, instead of crashing. The pipe
+        // reports its death as EPIPE (the reader closed with data in flight)
+        // or ENOTCONN (the descriptor detached fully before this write —
+        // observed on macOS when the reader is gone before the first write
+        // of a burst lands); both mean "nobody is listening", and any other
+        // error — a bad descriptor, a full disk — still surfaces.
+        const code = (err as NodeJS.ErrnoException | null)?.code;
+        if (code !== "EPIPE" && code !== "ENOTCONN") throw err;
         if (fd === 2) {
           stderrOpen = false;
         } else {
