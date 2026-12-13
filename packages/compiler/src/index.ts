@@ -254,7 +254,7 @@ export type { WasiWrite, WasiRead, HostImports } from "./host.js";
 export { readRhoAbi, RHO_SCALAR_TS_TYPES, RHO_RICH_TS_TYPES, rhoValueTsType, boundaryAbiValue, ABI_VALUE_KIND_CODES } from "./abi.js";
 export type { RhoAbi, RhoAbiExport, RhoAbiImport, RhoAbiValueType, RhoAbiValueKind } from "./abi.js";
 export { generateDeclarations, walkDeclarableMethods } from "./dts.js";
-export type { DeclarationResult, DeclarationOptions, DeclaredMethodShape } from "./dts.js";
+export type { DeclarationResult, DeclarationOptions, DeclarationWalkOptions, DeclaredMethodShape } from "./dts.js";
 export {
   emitMinimalModule,
   encodeU32,

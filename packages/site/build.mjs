@@ -34,7 +34,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
 import * as compiler from "@play-rho/compiler";
-import { generateGlue } from "@play-rho/cli/dist/glue.js";
+import { generateGlue } from "@play-rho/cli/glue";
 import { generateModuleDeclarations } from "@play-rho/vite-plugin";
 import { highlightToHtml } from "@play-rho/playground";
 import { listExamples } from "../../tools/examples.mjs";

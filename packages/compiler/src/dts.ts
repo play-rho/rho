@@ -21,7 +21,11 @@
  * The module's own surface — `memory`, the `__rho_live_objects` leak
  * counter, the `main` entry and its `_start` wrapper, and the compiler's
  * boundary helpers `rho_abi_alloc`/`rho_abi_free` — is plumbing, not
- * library API, and is never declared.
+ * library API, and is never declared. The one escape hatch is the walk's
+ * `includeMain` option (see `walkDeclarableMethods`): a host that exposes
+ * `main` as a callable of its own flavor — the ES-module glue's flavor does,
+ * `rho run` does not — opts in and the ABI's own `main` entry is declared
+ * with the rest, exactly as the section records it.
  *
  * The text is a pure function of the module bytes: same module, same bytes.
  * It compiles under `strict` and contains no `any`.
@@ -76,7 +80,12 @@ const TS_RESERVED = new Set([
 /** Generated code stays ASCII: this, plus not being reserved, makes a name declarable. */
 const TS_IDENTIFIER = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
 
-/** The `rho_abi` export names that are the module's own plumbing, never API. */
+/**
+ * The `rho_abi` export names that are the module's own plumbing, never API —
+ * `main` excepted when the walk opts in (see `DeclarationWalkOptions`): the
+ * ABI records its signature, so a flavor that exposes `main` declares it like
+ * any other export.
+ */
 const INTERNAL_EXPORTS = new Set([
   "memory",
   "__rho_live_objects",
@@ -85,6 +94,23 @@ const INTERNAL_EXPORTS = new Set([
   "rho_abi_alloc",
   "rho_abi_free",
 ]);
+
+/** Options of `walkDeclarableMethods` — all optional. */
+export interface DeclarationWalkOptions {
+  /**
+   * Declare the module's `main` entry with the rest of its surface (default
+   * false). The raw flavor keeps `main` off the declarations — a program's
+   * entry is plumbing for `_start` — but the ABI section records main's
+   * signature (no parameters; the checker restricts the result to `i32`,
+   * `i64` and unit, read back as `number`, `bigint` and `void`), so a flavor
+   * whose module object exposes `main` — the ES-module glue's — declares it
+   * from the section instead of re-reading the ABI. The declaration lands in
+   * the section's own order (`main` exports before the `pub fn`s), and the
+   * ordinary laws hold: a `main` outside the boundary table would be skipped
+   * and reported like any other export, not approximated.
+   */
+  includeMain?: boolean;
+}
 
 /**
  * One declared export: the JS name and the parameter/result type texts, all
@@ -135,7 +161,9 @@ const RHO_IMPORTS_DOC = [
 /**
  * Walk the section's exports into declarable methods: the `pub fn` exports
  * in order, each either fully mapped or reported in `skipped`. The plumbing
- * names never appear here; a name that cannot be declared (not an
+ * names never appear here — `main` included, unless `opts.includeMain` opts
+ * it in (the ABI records its signature, so an opting-in flavor declares it
+ * like any other export); a name that cannot be declared (not an
  * identifier, reserved, taken) or a signature outside the boundary table is
  * skipped, never approximated. The import walk (version 4's table) rides
  * along: one entry per reachable `extern`, the pointer spelling for rich
@@ -144,6 +172,7 @@ const RHO_IMPORTS_DOC = [
 function declarableMethods(
   wasm: Uint8Array,
   skipped: string[],
+  opts?: DeclarationWalkOptions,
 ): { methods: DeclaredMethod[]; imports: DeclaredImport[]; compilerVersion: string; version: number } | undefined {
   const abi = readRhoAbi(wasm);
   if (abi === undefined) return undefined;
@@ -151,7 +180,8 @@ function declarableMethods(
   const methods: DeclaredMethod[] = [];
   const taken = new Set<string>();
   for (const exp of abi.exports) {
-    if (exp.kind !== "fn" || INTERNAL_EXPORTS.has(exp.name)) continue;
+    if (exp.kind !== "fn") continue;
+    if (INTERNAL_EXPORTS.has(exp.name) && !(opts?.includeMain === true && exp.name === "main")) continue;
     if (!TS_IDENTIFIER.test(exp.name) || TS_RESERVED.has(exp.name) || taken.has(exp.name)) {
       skipped.push(exp.name);
       continue;
@@ -266,6 +296,13 @@ export function generateDeclarations(
   return { text, exports: declared.length, imports: importCount, skipped };
 }
 
-/** The method walk shared with the CLI's glue-flavored declarations. */
+/**
+ * The method walk shared with the CLI's glue-flavored declarations: the
+ * section's exports as fully mapped method signatures (the plumbing names
+ * absent, `main` included when `opts.includeMain` opts it in) plus the raw
+ * import table, with everything undeclarable reported in `skipped`. The raw
+ * flavor's `generateDeclarations` and the CLI's glue both build on it, so
+ * the skip laws cannot drift between the flavors.
+ */
 export { declarableMethods as walkDeclarableMethods };
 export type { DeclaredMethod as DeclaredMethodShape };

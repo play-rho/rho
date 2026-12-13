@@ -144,10 +144,24 @@ export const RHO_RICH_TS_TYPES: Readonly<Record<Exclude<RhoAbiValueKind, "scalar
   "array-byte": "Uint8Array",
 };
 
-/** The TypeScript type a boundary value spells with in a declaration. */
-export function rhoValueTsType(value: RhoAbiValueType): string | undefined {
-  if (value.kind === "scalar") return RHO_SCALAR_TS_TYPES[value.name ?? ""];
-  return RHO_RICH_TS_TYPES[value.kind];
+/**
+ * The TypeScript type a boundary value spells with in a declaration, or
+ * undefined when the value is outside the boundary table. With the
+ * `"glue-import"` flavor — the generated ES-module glue's IMPORT side — a
+ * rich result additionally spells `| null`: the host may answer
+ * `null`/`undefined` to report allocation failure (the glue's wrapper crosses
+ * it as 0 and the call traps with the kind-6 record), and the declarations
+ * must name that one legal null. Parameters never take the union: a rich
+ * parameter is borrowed for the call only, never null — so the flavor only
+ * changes results, and scalars spell exactly as the plain flavor does (a
+ * rich scalar's own `| null` law does not exist).
+ */
+export function rhoValueTsType(value: RhoAbiValueType, flavor?: "glue-import"): string | undefined {
+  const base =
+    value.kind === "scalar" ? RHO_SCALAR_TS_TYPES[value.name ?? ""] : RHO_RICH_TS_TYPES[value.kind];
+  if (base === undefined) return undefined;
+  if (flavor === "glue-import" && value.kind !== "scalar") return `${base} | null`;
+  return base;
 }
 
 /**

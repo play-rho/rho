@@ -209,8 +209,13 @@ function needsImportWrapper(imp: RhoAbiImport): boolean {
   );
 }
 
-/** The view-mode values one export takes, resolved and validated. */
-interface ResolvedViews {
+/**
+ * The view-mode values one export takes, resolved and validated against the
+ * module's own signature (see `GlueViewSpec`): exactly the row the glue's
+ * declarations and its view machinery both read, so the generated `.d.ts`
+ * cannot name a view the JS does not hand out.
+ */
+export interface GlueResolvedViews {
   /** Parameter positions in view mode (validated buffer parameters). */
   params: number[];
   /** True when the export's buffer result takes the mode. */
@@ -231,11 +236,11 @@ function resolveBoundaryConfig(
   declaredNames: Set<string>,
   views: GlueViewSpec | undefined,
   chars: GlueCharSpec | undefined,
-): Map<string, ResolvedViews> {
+): Map<string, GlueResolvedViews> {
   const byName = new Map<string, RhoAbiExport>();
   for (const exp of abi.exports) byName.set(exp.name, exp);
 
-  const resolved = new Map<string, ResolvedViews>();
+  const resolved = new Map<string, GlueResolvedViews>();
   if (views !== undefined) {
     for (const [name, spec] of Object.entries(views)) {
       const exp = byName.get(name);
@@ -325,29 +330,64 @@ function resolveBoundaryConfig(
   return resolved;
 }
 
-/** What the glue's own declaration generation produced. */
-interface GlueDts {
+/** What `generateGlueDeclarations` produced for one module. */
+export interface GlueDeclarationResult {
+  /** The full `.d.ts` text for the glue's surface, newline-terminated. */
   text: string;
+  /** How many module methods the `RhoModule` interface declares. */
   exports: number;
+}
+
+/** Options of `generateGlueDeclarations` — all optional. */
+export interface GlueDeclarationOptions {
+  /**
+   * The module's name (the manifest's `module-name`, say), named in a header
+   * line of the generated text when given. Cosmetic only; the declarations
+   * are the same either way.
+   */
+  moduleName?: string;
+  /**
+   * The per-export char mapping ([web.chars]): for each export mapped to
+   * strings, the char positions it maps — `params` lists the parameter
+   * positions, `result` says the result maps too. A mapped position spells
+   * `string` instead of the code-point `number`. `generateGlue` builds this
+   * from the manifest's `[web.chars]` table; a caller outside the CLI passes
+   * its own resolved configuration in the same shape.
+   */
+  charStrings?: Map<string, { params: number[]; result: boolean }>;
+  /**
+   * The resolved view-mode values per export (see `GlueResolvedViews`): an
+   * export with a view-mode result carries the lifetime law in its doc
+   * comment, and a view-mode `Array[byte]` result spells `Uint8Array` (the
+   * byte-packed shape law). `generateGlue` builds this from the manifest's
+   * `[web.views]` table, validated against the module's own signatures.
+   */
+  views?: Map<string, GlueResolvedViews>;
 }
 
 /**
  * The glue-flavored declarations: an async `load()` resolving to a
  * `RhoModule` object with one method per export plus a `liveObjects()` leak
  * counter and — when any export crosses a buffer result as a view — a
- * `release(view)` for the objects those views wrap. The walk and skip rules
- * are the compiler's raw flavor's (see `walkDeclarableMethods`, called by the
- * caller so its skip list can gate the glue's own method surface); the shape
- * is the glue's, which is why this text is generated beside the glue rather
- * than in the compiler. The per-export configuration is applied on top of
- * the boundary table's spellings: a char position with the string mapping
- * spells `string`, a view-mode method carries the lifetime law in its doc
- * comment.
+ * `release(view)` for the objects those views wrap, and the `RhoImports`
+ * interface for the module's externs with the import-side spelling the glue
+ * enforces (a rich result carries `| null`, the allocation-failure report —
+ * one law, `rhoValueTsType`'s `"glue-import"` flavor). The walk and skip
+ * rules are the compiler's raw flavor's (see `walkDeclarableMethods`, called
+ * by the caller so its skip list can gate the glue's own method surface);
+ * the shape is the glue's, which is why this text is generated beside the
+ * glue rather than in the compiler. The per-export configuration is applied
+ * on top of the boundary table's spellings: a char position with the string
+ * mapping spells `string`, a view-mode method carries the lifetime law in
+ * its doc comment.
+ *
+ * Exported so a host embedding the glue — `@play-rho/vite-plugin` does —
+ * spells its import surface from the same law instead of re-reading the ABI.
  */
-function generateGlueDeclarations(
+export function generateGlueDeclarations(
   walked: NonNullable<ReturnType<typeof walkDeclarableMethods>>,
-  opts?: { moduleName?: string; charStrings?: Map<string, { params: number[]; result: boolean }>; views?: Map<string, ResolvedViews> },
-): GlueDts {
+  opts?: GlueDeclarationOptions,
+): GlueDeclarationResult {
   const who = walked.compilerVersion !== "" ? `rho ${walked.compilerVersion}` : "rho";
   const lines = [
     `// Generated by ${who} from the module's rho_abi section — do not edit.`,
@@ -445,14 +485,11 @@ function generateGlueDeclarations(
       lines.push(`  ${JSON.stringify(mod)}: {`);
       for (const imp of group) {
         const params = imp.params.map((t, i) => `arg${i}: ${rhoValueTsType(t) ?? "number"}`).join(", ");
-        // `null` spells the allocation-failure report — a rich result's 0
-        // crossing (see the wrapper); a scalar result has no such law.
-        const result =
-          imp.result === undefined
-            ? "void"
-            : imp.result.kind !== "scalar"
-              ? `${rhoValueTsType(imp.result) ?? "number"} | null`
-              : rhoValueTsType(imp.result) ?? "number";
+        // The import-side spelling is one law, `rhoValueTsType`'s
+        // `"glue-import"` flavor: a rich result spells `| null` — the
+        // allocation-failure report the wrapper's 0 crossing carries — and
+        // a scalar result spells exactly as the exports do.
+        const result = imp.result === undefined ? "void" : (rhoValueTsType(imp.result, "glue-import") ?? "number");
         lines.push(`    ${JSON.stringify(imp.name)}(${params}): ${result};`);
       }
       lines.push("  };");
