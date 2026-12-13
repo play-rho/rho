@@ -24,17 +24,17 @@
         "js_default": "99989452",
         "js_small": "1562711"
       },
-      "rho_ms": 202.9,
-      "rust_ms": 195.66,
-      "js_ms": 196.35,
-      "wasmtime_ms": 214.97,
-      "ratio_rust": 1.04,
-      "ratio_js": 1.03,
-      "bytes": 3916,
+      "rho_ms": 179.44,
+      "rust_ms": 174.08,
+      "js_ms": 172.52,
+      "wasmtime_ms": 189.69,
+      "ratio_rust": 1.03,
+      "ratio_js": 1.04,
+      "bytes": 3917,
       "startup": {
-        "compile_ms": 2.02,
-        "instantiate_ms": 0.13,
-        "first_call_ms": 205.95
+        "compile_ms": 2.25,
+        "instantiate_ms": 0.71,
+        "first_call_ms": 180.58
       },
       "memory_growth_pages": 0
     },
@@ -51,17 +51,17 @@
         "js_default": "4483884111405158",
         "js_small": "140155835816922"
       },
-      "rho_ms": 52.93,
-      "rust_ms": 21.26,
-      "js_ms": 102.35,
-      "wasmtime_ms": 63.49,
-      "ratio_rust": 2.49,
-      "ratio_js": 0.52,
-      "bytes": 4665,
+      "rho_ms": 48.94,
+      "rust_ms": 20.53,
+      "js_ms": 90.17,
+      "wasmtime_ms": 57.46,
+      "ratio_rust": 2.38,
+      "ratio_js": 0.54,
+      "bytes": 4695,
       "startup": {
-        "compile_ms": 3.45,
-        "instantiate_ms": 0.16,
-        "first_call_ms": 55.6
+        "compile_ms": 3.33,
+        "instantiate_ms": 0.15,
+        "first_call_ms": 50.59
       },
       "memory_growth_pages": 685
     },
@@ -78,19 +78,19 @@
         "js_default": "5266964821",
         "js_small": "32895964"
       },
-      "rho_ms": 215.23,
-      "rust_ms": 74.65,
-      "js_ms": 215.07,
-      "wasmtime_ms": 275.6,
-      "ratio_rust": 2.88,
-      "ratio_js": 1,
-      "bytes": 4557,
+      "rho_ms": 178.27,
+      "rust_ms": 71.96,
+      "js_ms": 192.55,
+      "wasmtime_ms": 187.67,
+      "ratio_rust": 2.48,
+      "ratio_js": 0.93,
+      "bytes": 4391,
       "startup": {
-        "compile_ms": 2.92,
-        "instantiate_ms": 0.31,
-        "first_call_ms": 218.81
+        "compile_ms": 1.99,
+        "instantiate_ms": 0.24,
+        "first_call_ms": 179.87
       },
-      "memory_growth_pages": 344
+      "memory_growth_pages": 129
     },
     "fnv": {
       "description": "FNV-1a 64 over a pseudo-random byte buffer",
@@ -105,17 +105,17 @@
         "js_default": "4282374358021653509",
         "js_small": "4579857950290183545"
       },
-      "rho_ms": 2.45,
-      "rust_ms": 2.34,
-      "js_ms": 39.22,
-      "wasmtime_ms": 14.67,
-      "ratio_rust": 1.05,
-      "ratio_js": 0.06,
-      "bytes": 4386,
+      "rho_ms": 2.36,
+      "rust_ms": 1.92,
+      "js_ms": 36.2,
+      "wasmtime_ms": 11.97,
+      "ratio_rust": 1.23,
+      "ratio_js": 0.07,
+      "bytes": 4387,
       "startup": {
-        "compile_ms": 1.17,
-        "instantiate_ms": 0.13,
-        "first_call_ms": 3.05
+        "compile_ms": 0.95,
+        "instantiate_ms": 0.11,
+        "first_call_ms": 2.3
       },
       "memory_growth_pages": 45
     }
