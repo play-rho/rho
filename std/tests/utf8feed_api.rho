@@ -21,7 +21,7 @@ fn showFed(f: text::Utf8Fed) -> string {
     if i > 0 {
       out += ",";
     }
-    out += "${f.cps.get(i)}";
+    out += "${f.cps[i]}";
     i += 1;
   }
   match f.err {
@@ -48,11 +48,11 @@ fn decodeChunks(chunks: Array[Bytes]) -> string {
   let mut err = "";
   let mut c = 0;
   while c < chunks.len() {
-    let fed = text::utf8FeedPush(f, chunks.get(c));
+    let fed = text::utf8FeedPush(f, chunks[c]);
     f = fed.feed;
     let mut i = 0;
     while i < fed.cps.len() {
-      acc.push(fed.cps.get(i));
+      acc.push(fed.cps[i]);
       i += 1;
     }
     match fed.err {
@@ -69,7 +69,7 @@ fn decodeChunks(chunks: Array[Bytes]) -> string {
     if j > 0 {
       out += ".";
     }
-    out += "${acc.get(j)}";
+    out += "${acc[j]}";
     j += 1;
   }
   if err != "" {
@@ -97,8 +97,8 @@ fn splitInto(b: Bytes, pattern: Array[i32]) -> Array[Bytes] {
   while p < pattern.len() && at < b.len() {
     let mut chunk = bytes_new();
     let mut k = 0;
-    while k < pattern.get(p) && at < b.len() {
-      chunk.push(b.get(at));
+    while k < pattern[p] && at < b.len() {
+      chunk.push(b[at]);
       at += 1;
       k += 1;
     }
@@ -108,7 +108,7 @@ fn splitInto(b: Bytes, pattern: Array[i32]) -> Array[Bytes] {
   if at < b.len() {
     let mut rest = bytes_new();
     while at < b.len() {
-      rest.push(b.get(at));
+      rest.push(b[at]);
       at += 1;
     }
     out.push(rest);
@@ -120,7 +120,7 @@ fn of(args: Array[i32]) -> Bytes {
   let b = bytes_new();
   let mut i = 0;
   while i < args.len() {
-    b.push(args.get(i));
+    b.push(args[i]);
     i += 1;
   }
   b
@@ -438,7 +438,7 @@ fn mkLatin() -> string {
   let mut out = "";
   let mut i = 0;
   while i < fed.cps.len() {
-    out += "${fed.cps.get(i) as byte as char}";
+    out += "${fed.cps[i] as byte as char}";
     i += 1;
   }
   if out == "héllo" {

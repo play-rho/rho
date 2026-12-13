@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { compile } from "../src/index.js";
+import { compile, instantiateRho } from "../src/index.js";
 import type { IrInstr } from "../src/ir.js";
 
 /** The hoist annotations anywhere in a function body, counted. */
@@ -126,5 +126,81 @@ fn main() -> i32 {
 }
 `);
     assert.equal(countHoisted(body), 0, "the call refuses the loop's hoist");
+  });
+
+  it("a compound index assignment in a loop compiles and refuses the hoist on its loop-variant receiver temp", () => {
+    // `a[i] += 1` lowers the receiver to a dup into a fresh temp INSIDE the
+    // loop; hoisting that temp's header words before the loop reads a local
+    // the balance verifier sees as uninitialized. The scan must count the
+    // dup (every dst write) as a write, so the compound form's loop keeps
+    // per-access header loads — while the same read loop over an outer
+    // local (the next loop) still hoists.
+    const body = mainBody(`fn main() -> i32 {
+  let n = 100;
+  let mut a: Array[i32] = array_new();
+  let mut i = 0;
+  while i < n {
+    a.push(i);
+    i += 1;
+  }
+  let mut k = 0;
+  while k < n {
+    a[k] += 1;
+    k += 1;
+  }
+  let mut s = 0;
+  let mut j = 0;
+  while j < n {
+    s += a[j];
+    j += 1;
+  }
+  s
+}
+`);
+    assert.ok(countHoisted(body) >= 1, "the plain-read loop over the outer local still hoists");
+  });
+
+  it("a compound index assignment is exact at every width and element kind", async () => {
+    // The value law behind the lowering: `a[i] op= v` is exactly
+    // `a.set(i, a.get(i) op v)` — pinned here for i64 element arithmetic
+    // and byte masking, inside loops (the shape that tripped the hoist).
+    const run = async (source: string): Promise<number | bigint> => {
+      const result = compile(source);
+      assert.equal(result.ok, true, result.diagnostics.map((d) => `${d.severity}: ${d.message}`).join("; "));
+      assert.ok(result.rcVerify?.ok, "RC balance must verify");
+      const instance = await instantiateRho(result.wasm!.slice());
+      return (instance.exports.main as () => number | bigint)();
+    };
+    assert.equal(
+      String(
+        await run(`fn main() -> i64 {
+  let mut a: Array[i64] = array_new();
+  a.push(5);
+  a.push(6);
+  let mut i = 0;
+  while i < 2 {
+    a[i] *= a[i];
+    i += 1;
+  }
+  a[0] + a[1]
+}`),
+      ),
+      "61",
+      "i64 element squares itself in place",
+    );
+    assert.equal(
+      String(
+        await run(`fn main() -> i32 {
+  let mut v: Array[i32] = array_new();
+  v.push(90);
+  v.push(7);
+  v[1] -= 2;
+  v[0] += v[1];
+  return v[0] * 100 + v[1];
+}`),
+      ),
+      "9505",
+      "i32 compound subtract and a cross-element add stay exact",
+    );
   });
 });

@@ -89,8 +89,8 @@ pub fn from[T](items: Array[T]) -> Deque[T] {
   }
   let mut j = 0;
   while j < n {
-    let v: Option[T] = Option::Some(items.get(j));
-    buf.set(j, v);
+    let v: Option[T] = Option::Some(items[j]);
+    buf[j] = v;
     j += 1;
   }
   Deque { buf: buf, head: 0, len: n }
@@ -117,7 +117,7 @@ pub fn toFrontArray[T](d: Deque[T]) -> Array[T] {
   let out: Array[T] = array_new();
   let mut i = 0;
   while i < d.len {
-    match d.buf.get((d.head + i) % d.buf.len()) {
+    match d.buf[(d.head + i) % d.buf.len()] {
       Option::Some(v) => {
         out.push(v);
       },
@@ -134,7 +134,7 @@ pub fn pushFront[T](d: Deque[T], v: T) -> Deque[T] {
   let grown = growIfFull(d);
   let cap = grown.buf.len();
   let head = (grown.head + cap - 1) % cap;
-  grown.buf.set(head, Option::Some(v));
+  grown.buf[head] = Option::Some(v);
   Deque { buf: grown.buf, head: head, len: grown.len + 1 }
 }
 
@@ -143,7 +143,7 @@ pub fn pushBack[T](d: Deque[T], v: T) -> Deque[T] {
   let grown = growIfFull(d);
   let cap = grown.buf.len();
   let slot = (grown.head + grown.len) % cap;
-  grown.buf.set(slot, Option::Some(v));
+  grown.buf[slot] = Option::Some(v);
   Deque { buf: grown.buf, head: grown.head, len: grown.len + 1 }
 }
 
@@ -158,9 +158,9 @@ pub fn popFront[T](d: Deque[T]) -> Pop[T] {
   }
   let cap = d.buf.len();
   let slot = d.head % cap;
-  match d.buf.get(slot) {
+  match d.buf[slot] {
     Option::Some(v) => {
-      d.buf.set(slot, Option::None);
+      d.buf[slot] = Option::None;
       let nd = Deque { buf: d.buf, head: (slot + 1) % cap, len: d.len - 1 };
       let out = Pop { d: nd, v: Option::Some(v) };
       out
@@ -184,9 +184,9 @@ pub fn popBack[T](d: Deque[T]) -> Pop[T] {
   }
   let cap = d.buf.len();
   let slot = (d.head + d.len - 1) % cap;
-  match d.buf.get(slot) {
+  match d.buf[slot] {
     Option::Some(v) => {
-      d.buf.set(slot, Option::None);
+      d.buf[slot] = Option::None;
       let nd = Deque { buf: d.buf, head: d.head, len: d.len - 1 };
       let out = Pop { d: nd, v: Option::Some(v) };
       out
@@ -206,7 +206,7 @@ pub fn front[T](d: Deque[T]) -> Option[T] {
     return none;
   }
   let slot = d.head % d.buf.len();
-  match d.buf.get(slot) {
+  match d.buf[slot] {
     Option::Some(v) => Option::Some(v),
     Option::None => none,
   }
@@ -219,7 +219,7 @@ pub fn back[T](d: Deque[T]) -> Option[T] {
     return none;
   }
   let slot = (d.head + d.len - 1) % d.buf.len();
-  match d.buf.get(slot) {
+  match d.buf[slot] {
     Option::Some(v) => Option::Some(v),
     Option::None => none,
   }
@@ -241,10 +241,10 @@ fn growIfFull[T](d: Deque[T]) -> Deque[T] {
   }
   let mut i2 = 0;
   while i2 < d.len {
-    match d.buf.get((d.head + i2) % cap) {
+    match d.buf[(d.head + i2) % cap] {
       Option::Some(v) => {
         let sv: Option[T] = Option::Some(v);
-        buf.set(i2, sv);
+        buf[i2] = sv;
       },
       Option::None => {},
     }

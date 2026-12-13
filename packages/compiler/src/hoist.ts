@@ -102,6 +102,16 @@ function scanLoop(instrs: IrInstr[], scan: LoopScan, userFns: Set<string>): void
   const stack = [...instrs];
   while (stack.length > 0 && scan.clean) {
     const instr = stack.pop()!;
+    // Every instruction that defines a destination writes that local inside
+    // the loop. `storeLocal`/`declareLocal` name the statement-level writes,
+    // but the compound index form's receiver temp (`a[i] += v` lowers the
+    // receiver to a `dup` into a fresh temp inside the loop) and every other
+    // expression temp also come alive here — a receiver written by ANY
+    // instruction of the loop is loop-variant and must not have its header
+    // words read before the loop.
+    if ("dst" in instr && typeof instr.dst === "number") {
+      scan.written.add(instr.dst);
+    }
     switch (instr.k) {
       case "call":
         // An unchecked set carries an unproven index (the user-facing

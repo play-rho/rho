@@ -51,7 +51,7 @@ impl Eq for Bitset {
     }
     let mut i = 0;
     while i < self.words.len() {
-      if self.words.get(i) != other.words.get(i) {
+      if self.words[i] != other.words[i] {
         return false;
       }
       i += 1;
@@ -79,7 +79,7 @@ pub fn count(s: Bitset) -> i32 {
   let mut total = 0;
   let mut i = 0;
   while i < s.words.len() {
-    total += popcount(s.words.get(i));
+    total += popcount(s.words[i]);
     i += 1;
   }
   total
@@ -99,7 +99,7 @@ pub fn test(s: Bitset, i: i32) -> bool {
   if w >= s.words.len() {
     return false;
   }
-  s.words.get(w) & 1i64 << i % 64 != 0
+  s.words[w] & 1i64 << i % 64 != 0
 }
 
 // Set bit `i`; grows the span to cover it when needed. A negative `i` is
@@ -110,7 +110,7 @@ pub fn set(s: Bitset, i: i32) -> Bitset {
   }
   let w = i / 64;
   growTo(s, w);
-  s.words.set(w, s.words.get(w) | 1i64 << i % 64);
+  s.words[w] |= 1i64 << i % 64;
   s
 }
 
@@ -124,7 +124,7 @@ pub fn clear(s: Bitset, i: i32) -> Bitset {
     return s;
   }
   let bit = 1i64 << i % 64;
-  s.words.set(w, s.words.get(w) & (bit ^ -1i64));
+  s.words[w] &= bit ^ -1i64;
   trim(s);
   s
 }
@@ -137,7 +137,7 @@ pub fn flip(s: Bitset, i: i32) -> Bitset {
   }
   let w = i / 64;
   growTo(s, w);
-  s.words.set(w, s.words.get(w) ^ 1i64 << i % 64);
+  s.words[w] ^= 1i64 << i % 64;
   s
 }
 
@@ -155,7 +155,7 @@ pub fn setRange(s: Bitset, lo: i32, hi: i32) -> Bitset {
   }
   growTo(s, (hi - 1) / 64);
   while a < hi {
-    s.words.set(a / 64, s.words.get(a / 64) | 1i64 << a % 64);
+    s.words[a / 64] |= 1i64 << a % 64;
     a += 1;
   }
   s
@@ -177,7 +177,7 @@ pub fn clearRange(s: Bitset, lo: i32, hi: i32) -> Bitset {
   };
   while a < b {
     let bit = 1i64 << a % 64;
-    s.words.set(a / 64, s.words.get(a / 64) & (bit ^ -1i64));
+    s.words[a / 64] &= bit ^ -1i64;
     a += 1;
   }
   trim(s);
@@ -195,12 +195,12 @@ pub fn union(a: Bitset, b: Bitset) -> Bitset {
   let mut i = 0;
   while i < n {
     let av: i64 = if i < a.words.len() {
-      a.words.get(i)
+      a.words[i]
     } else {
       0
     };
     let bv: i64 = if i < b.words.len() {
-      b.words.get(i)
+      b.words[i]
     } else {
       0
     };
@@ -222,7 +222,7 @@ pub fn intersection(a: Bitset, b: Bitset) -> Bitset {
   let mut words: Array[i64] = array_new();
   let mut i = 0;
   while i < n {
-    words.push(a.words.get(i) & b.words.get(i));
+    words.push(a.words[i] & b.words[i]);
     i += 1;
   }
   let out = Bitset { words: words };
@@ -236,11 +236,11 @@ pub fn difference(a: Bitset, b: Bitset) -> Bitset {
   let mut i = 0;
   while i < a.words.len() {
     let bv: i64 = if i < b.words.len() {
-      b.words.get(i)
+      b.words[i]
     } else {
       0
     };
-    words.push(a.words.get(i) & (bv ^ -1i64));
+    words.push(a.words[i] & (bv ^ -1i64));
     i += 1;
   }
   let out = Bitset { words: words };
@@ -254,7 +254,7 @@ pub fn complement(a: Bitset) -> Bitset {
   let mut words: Array[i64] = array_new();
   let mut i = 0;
   while i < a.words.len() {
-    words.push(a.words.get(i) ^ -1i64);
+    words.push(a.words[i] ^ -1i64);
     i += 1;
   }
   let out = Bitset { words: words };
@@ -268,7 +268,7 @@ pub fn bits(s: Bitset) -> Array[i32] {
   let out: Array[i32] = array_new();
   let mut w = 0;
   while w < s.words.len() {
-    let word = s.words.get(w);
+    let word = s.words[w];
     if word != 0 {
       let mut bit = 0;
       while bit < 64 {
@@ -294,7 +294,7 @@ fn growTo(s: Bitset, w: i32) {
 
 // Drop trailing all-zero words (keeps the equality law true).
 fn trim(s: Bitset) {
-  while s.words.len() > 0 && s.words.get(s.words.len() - 1) == 0 {
+  while s.words.len() > 0 && s.words[s.words.len() - 1] == 0 {
     s.words.pop();
   }
 }

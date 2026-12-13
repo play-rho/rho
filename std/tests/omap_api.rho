@@ -32,7 +32,7 @@ fn showKeys(m: omap::Omap[i32, string]) -> string {
     if i > 0 {
       out += ",";
     }
-    out += "${ks.get(i)}";
+    out += "${ks[i]}";
     i += 1;
   }
   out
@@ -46,7 +46,7 @@ fn showValues(m: omap::Omap[i32, string]) -> string {
     if i > 0 {
       out += ",";
     }
-    out += vs.get(i);
+    out += vs[i];
     i += 1;
   }
   out
@@ -147,7 +147,7 @@ fn main() -> i32 {
     if i > 0 {
       acc += " ";
     }
-    acc += "${pairs.get(i).0}:${pairs.get(i).1}";
+    acc += "${pairs[i].0}:${pairs[i].1}";
     i += 1;
   }
   println("str ${acc}");
@@ -167,7 +167,7 @@ fn main() -> i32 {
     if j > 0 {
       acc2 += ",";
     }
-    acc2 += "${bp.get(j).0}=${bp.get(j).1}";
+    acc2 += "${bp[j].0}=${bp[j].1}";
     j += 1;
   }
   println("i64 ${acc2} min=${showI64Pair(omap::omapMin(b5))}");

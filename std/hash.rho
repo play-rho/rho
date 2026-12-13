@@ -141,7 +141,7 @@ fn stringBytes(s: string) -> Bytes {
   let cs = s.chars();
   let mut i = 0;
   while i < cs.len() {
-    utf8Push(out, cs.get(i) as i32);
+    utf8Push(out, cs[i] as i32);
     i += 1;
   }
   out
@@ -166,7 +166,7 @@ pub fn fnv1a32(s: string) -> i32 {
   let mut hash = fnv32Basis();
   let mut i = 0;
   while i < b.len() {
-    hash = (hash ^ b.get(i)) * fnv32Prime();
+    hash = (hash ^ b[i]) * fnv32Prime();
     i += 1;
   }
   hash
@@ -177,7 +177,7 @@ pub fn fnv1a32Bytes(b: Bytes) -> i32 {
   let mut hash = fnv32Basis();
   let mut i = 0;
   while i < b.len() {
-    hash = (hash ^ b.get(i)) * fnv32Prime();
+    hash = (hash ^ b[i]) * fnv32Prime();
     i += 1;
   }
   hash
@@ -202,7 +202,7 @@ pub fn fnv1a64(s: string) -> i64 {
   let mut hash = fnv64Basis();
   let mut i = 0;
   while i < b.len() {
-    hash = (hash ^ b.get(i) as i64) * fnv64Prime();
+    hash = (hash ^ b[i] as i64) * fnv64Prime();
     i += 1;
   }
   hash
@@ -213,7 +213,7 @@ pub fn fnv1a64Bytes(b: Bytes) -> i64 {
   let mut hash = fnv64Basis();
   let mut i = 0;
   while i < b.len() {
-    hash = (hash ^ b.get(i) as i64) * fnv64Prime();
+    hash = (hash ^ b[i] as i64) * fnv64Prime();
     i += 1;
   }
   hash
@@ -267,7 +267,7 @@ pub fn crc32(s: string) -> i32 {
   while i < b.len() {
     // (crc >> 8) & 0x00FFFFFF is the logical shift right by 8 (mask clears
     // the sign-extended top byte).
-    crc = table.get((crc ^ b.get(i)) & 0xFF) ^ crc >> 8 & 0x00FFFFFF;
+    crc = table[(crc ^ b[i]) & 0xFF] ^ crc >> 8 & 0x00FFFFFF;
     i += 1;
   }
   crc ^ 0xFFFFFFFF
@@ -279,7 +279,7 @@ pub fn crc32Bytes(b: Bytes) -> i32 {
   let mut crc = 0xFFFFFFFF;
   let mut i = 0;
   while i < b.len() {
-    crc = table.get((crc ^ b.get(i)) & 0xFF) ^ crc >> 8 & 0x00FFFFFF;
+    crc = table[(crc ^ b[i]) & 0xFF] ^ crc >> 8 & 0x00FFFFFF;
     i += 1;
   }
   crc ^ 0xFFFFFFFF
@@ -307,7 +307,7 @@ pub fn adler32(b: Bytes) -> i32 {
     }
     let end = i + batch;
     while i < end {
-      a = a + b.get(i) as i64;
+      a = a + b[i] as i64;
       bSum = bSum + a;
       i += 1;
     }
@@ -367,7 +367,7 @@ fn xxhLane64(b: Bytes, i: i32) -> i64 {
   let mut k = 8;
   while k > 0 {
     k -= 1;
-    v = v << 8 | b.get(i + k) as i64;
+    v = v << 8 | b[i + k] as i64;
   }
   v
 }
@@ -378,7 +378,7 @@ fn xxhLane32(b: Bytes, i: i32) -> i64 {
   let mut k = 4;
   while k > 0 {
     k -= 1;
-    v = v << 8 | b.get(i + k) as i64;
+    v = v << 8 | b[i + k] as i64;
   }
   v
 }
@@ -431,7 +431,7 @@ pub fn xxh64Seed(b: Bytes, seed: i64) -> i64 {
     i += 4;
   }
   while i < len {
-    h = h ^ b.get(i) as i64 * xxhP5();
+    h = h ^ b[i] as i64 * xxhP5();
     h = xxhRotl(h, 11) * xxhP1();
     i += 1;
   }
@@ -503,8 +503,8 @@ pub fn crc64(b: Bytes) -> i64 {
   let mut crc = -1i64;
   let mut i = 0;
   while i < b.len() {
-    let idx = crc >> 56 & 0xFF ^ b.get(i) as i64;
-    crc = table.get(idx as i32) ^ crc << 8;
+    let idx = crc >> 56 & 0xFF ^ b[i] as i64;
+    crc = table[idx as i32] ^ crc << 8;
     i += 1;
   }
   crc ^ -1
@@ -544,16 +544,16 @@ fn sipC3() -> i64 {
 //   v2 += v1; v1 = rotl(v1, 17) ^ v2; v2 = rotl(v2, 32);
 // Every store happens only after all its right-hand reads, in spec order.
 fn sipRound(v: Array[i64]) {
-  v.set(0, v.get(0) + v.get(1));
-  v.set(1, xxhRotl(v.get(1), 13) ^ v.get(0));
-  v.set(0, xxhRotl(v.get(0), 32));
-  v.set(2, v.get(2) + v.get(3));
-  v.set(3, xxhRotl(v.get(3), 16) ^ v.get(2));
-  v.set(0, v.get(0) + v.get(3));
-  v.set(3, xxhRotl(v.get(3), 21) ^ v.get(0));
-  v.set(2, v.get(2) + v.get(1));
-  v.set(1, xxhRotl(v.get(1), 17) ^ v.get(2));
-  v.set(2, xxhRotl(v.get(2), 32));
+  v[0] += v[1];
+  v[1] = xxhRotl(v[1], 13) ^ v[0];
+  v[0] = xxhRotl(v[0], 32);
+  v[2] += v[3];
+  v[3] = xxhRotl(v[3], 16) ^ v[2];
+  v[0] += v[3];
+  v[3] = xxhRotl(v[3], 21) ^ v[0];
+  v[2] += v[1];
+  v[1] = xxhRotl(v[1], 17) ^ v[2];
+  v[2] = xxhRotl(v[2], 32);
 }
 
 // Plain SipHash-2-4 of the raw bytes of `b` under the 128-bit key split
@@ -574,29 +574,29 @@ pub fn siphash24(b: Bytes, k0: i64, k1: i64) -> i64 {
   let mut i = 0;
   while i + 8 <= len {
     let m = xxhLane64(b, i);
-    v.set(3, v.get(3) ^ m);
+    v[3] ^= m;
     sipRound(v);
     sipRound(v);
-    v.set(0, v.get(0) ^ m);
+    v[0] ^= m;
     i += 8;
   }
   let mut last = (len & 0xFF) as i64 << 56;
   let mut shift = 0;
   while i < len {
-    last = last | b.get(i) as i64 << shift;
+    last = last | b[i] as i64 << shift;
     shift += 8;
     i += 1;
   }
-  v.set(3, v.get(3) ^ last);
+  v[3] ^= last;
   sipRound(v);
   sipRound(v);
-  v.set(0, v.get(0) ^ last);
-  v.set(2, v.get(2) ^ 0xFF);
+  v[0] ^= last;
+  v[2] ^= 0xFF;
   sipRound(v);
   sipRound(v);
   sipRound(v);
   sipRound(v);
-  v.get(0) ^ v.get(1) ^ v.get(2) ^ v.get(3)
+  v[0] ^ v[1] ^ v[2] ^ v[3]
 }
 
 // SipHash-2-4 over the UTF-8 bytes of `s`, the string entry point.

@@ -121,7 +121,7 @@ pub fn encode(b: Bytes) -> string {
   let n = b.len();
   let mut i = 0;
   while i + 3 <= n {
-    let v = b.get(i) << 16 | b.get(i + 1) << 8 | b.get(i + 2);
+    let v = b[i] << 16 | b[i + 1] << 8 | b[i + 2];
     out += "${alphabet(v >> 18 & 0x3F)}";
     out += "${alphabet(v >> 12 & 0x3F)}";
     out += "${alphabet(v >> 6 & 0x3F)}";
@@ -130,13 +130,13 @@ pub fn encode(b: Bytes) -> string {
   }
   let rest = n - i;
   if rest == 1 {
-    let v = b.get(i) << 16;
+    let v = b[i] << 16;
     out += "${alphabet(v >> 18 & 0x3F)}";
     out += "${alphabet(v >> 12 & 0x3F)}";
     out += "==";
   } else {
     if rest == 2 {
-      let v = b.get(i) << 16 | b.get(i + 1) << 8;
+      let v = b[i] << 16 | b[i + 1] << 8;
       out += "${alphabet(v >> 18 & 0x3F)}";
       out += "${alphabet(v >> 12 & 0x3F)}";
       out += "${alphabet(v >> 6 & 0x3F)}";
@@ -152,7 +152,7 @@ pub fn encodeStr(s: string) -> string {
   let cs = s.chars();
   let mut i = 0;
   while i < cs.len() {
-    utf8Push(b, cs.get(i) as i32);
+    utf8Push(b, cs[i] as i32);
     i += 1;
   }
   encode(b)
@@ -180,7 +180,7 @@ pub fn decode(s: string) -> Result[Bytes, Base64Err] {
     let mut padAt = 4;
     let mut k = 0;
     while k < 4 {
-      let c = cs.get(base + k);
+      let c = cs[base + k];
       if c == '=' {
         padAt = k;
         break;
@@ -209,7 +209,7 @@ pub fn decode(s: string) -> Result[Bytes, Base64Err] {
       }
       let mut k2 = padAt;
       while k2 < 4 {
-        if cs.get(base + k2) != '=' {
+        if cs[base + k2] != '=' {
           let err = Base64Err { msg: "invalid character", pos: base + k2 };
           return Result::Err(err);
         }
@@ -218,7 +218,7 @@ pub fn decode(s: string) -> Result[Bytes, Base64Err] {
     }
     // Reassemble bytes from however many data characters survived.
     if nData == 4 {
-      let v = vals.get(0) << 18 | vals.get(1) << 12 | vals.get(2) << 6 | vals.get(3);
+      let v = vals[0] << 18 | vals[1] << 12 | vals[2] << 6 | vals[3];
       out.push(v >> 16 & 0xFF);
       out.push(v >> 8 & 0xFF);
       out.push(v & 0xFF);
@@ -229,11 +229,11 @@ pub fn decode(s: string) -> Result[Bytes, Base64Err] {
         // zero: the canonical-form law of RFC 4648 §3.5. The mask tests
         // the character value itself — after the << 6 those bits have
         // already moved out of reach.
-        if vals.get(2) & 0x03 != 0 {
+        if vals[2] & 0x03 != 0 {
           let err = Base64Err { msg: "non-canonical trailing bits", pos: base + 2 };
           return Result::Err(err);
         }
-        let v = vals.get(0) << 18 | vals.get(1) << 12 | vals.get(2) << 6;
+        let v = vals[0] << 18 | vals[1] << 12 | vals[2] << 6;
         out.push(v >> 16 & 0xFF);
         out.push(v >> 8 & 0xFF);
       } else {
@@ -241,11 +241,11 @@ pub fn decode(s: string) -> Result[Bytes, Base64Err] {
           // Same law, 12 bits carried / 8 consumed: the low 4 bits of the
           // second data character must be zero ("AB==" carries 1 in them
           // and is NOT the canonical spelling of the byte 0x00).
-          if vals.get(1) & 0x0F != 0 {
+          if vals[1] & 0x0F != 0 {
             let err = Base64Err { msg: "non-canonical trailing bits", pos: base + 1 };
             return Result::Err(err);
           }
-          let v = vals.get(0) << 18 | vals.get(1) << 12;
+          let v = vals[0] << 18 | vals[1] << 12;
           out.push(v >> 16 & 0xFF);
         } else {
           // Unreachable under the padding law above (kept for totality).
@@ -268,7 +268,7 @@ pub fn decodeToStr(s: string) -> Result[string, Base64Err] {
       let mut out = "";
       let mut i = 0;
       while i < b.len() {
-        let byte = b.get(i);
+        let byte = b[i];
         if byte >= 0x80 {
           let err = Base64Err { msg: "non-ascii content", pos: i };
           return Result::Err(err);

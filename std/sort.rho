@@ -34,7 +34,7 @@ pub fn sortBy[T](a: Array[T], less: (T, T) -> bool) -> Array[T] {
   let out: Array[T] = array_new();
   let mut i = 0;
   while i < n {
-    out.push(a.get(i));
+    out.push(a[i]);
     i += 1;
   }
   if n < 2 {
@@ -48,7 +48,7 @@ pub fn sortBy[T](a: Array[T], less: (T, T) -> bool) -> Array[T] {
     let src: Array[T] = array_new();
     let mut k = 0;
     while k < n {
-      src.push(out.get(k));
+      src.push(out[k]);
       k += 1;
     }
     let mut lo = 0;
@@ -69,22 +69,22 @@ pub fn sortBy[T](a: Array[T], less: (T, T) -> bool) -> Array[T] {
       while l < mid && r < hi {
         // Strictly-less test on the RIGHT element: on ties the LEFT run's
         // element wins, which is the whole stability law.
-        if less(src.get(r), src.get(l)) {
-          out.set(w, src.get(r));
+        if less(src[r], src[l]) {
+          out[w] = src[r];
           r += 1;
         } else {
-          out.set(w, src.get(l));
+          out[w] = src[l];
           l += 1;
         }
         w += 1;
       }
       while l < mid {
-        out.set(w, src.get(l));
+        out[w] = src[l];
         l += 1;
         w += 1;
       }
       while r < hi {
-        out.set(w, src.get(r));
+        out[w] = src[r];
         r += 1;
         w += 1;
       }
@@ -105,7 +105,7 @@ pub fn lowerBound[T](a: Array[T], v: T, less: (T, T) -> bool) -> i32 {
   let mut hi = n;
   while lo < hi {
     let mid = lo + (hi - lo) / 2;
-    if less(a.get(mid), v) {
+    if less(a[mid], v) {
       lo = mid + 1;
     } else {
       hi = mid;
@@ -124,7 +124,7 @@ pub fn upperBound[T](a: Array[T], v: T, less: (T, T) -> bool) -> i32 {
   let mut hi = n;
   while lo < hi {
     let mid = lo + (hi - lo) / 2;
-    if less(v, a.get(mid)) {
+    if less(v, a[mid]) {
       hi = mid;
     } else {
       lo = mid + 1;
@@ -142,7 +142,7 @@ pub fn upperBound[T](a: Array[T], v: T, less: (T, T) -> bool) -> i32 {
 pub fn binarySearch[T](a: Array[T], v: T, less: (T, T) -> bool) -> Option[i32] {
   let lo = lowerBound(a, v, less);
   if lo < a.len() {
-    if !less(a.get(lo), v) && !less(v, a.get(lo)) {
+    if !less(a[lo], v) && !less(v, a[lo]) {
       return Option::Some(lo);
     }
   }
@@ -162,10 +162,10 @@ pub fn dedupAdjacent[T](a: Array[T], eq: (T, T) -> bool) -> Array[T] {
   let n = a.len();
   let mut i = 0;
   while i < n {
-    let v = a.get(i);
+    let v = a[i];
     let mut dup = false;
     if out.len() > 0 {
-      dup = eq(out.get(out.len() - 1), v);
+      dup = eq(out[out.len() - 1], v);
     }
     if !dup {
       out.push(v);
@@ -181,7 +181,7 @@ pub fn reverse[T](a: Array[T]) -> Array[T] {
   let mut i = a.len();
   while i > 0 {
     i -= 1;
-    out.push(a.get(i));
+    out.push(a[i]);
   }
   out
 }
@@ -204,7 +204,7 @@ pub fn fill[T](a: Array[T], v: T, start: i32, end: i32) -> i32 {
   };
   let mut written = 0;
   while lo < hi {
-    a.set(lo, v);
+    a[lo] = v;
     written += 1;
     lo += 1;
   }
@@ -225,9 +225,9 @@ pub fn retain[T](a: Array[T], keep: (T) -> bool) -> i32 {
   let mut w = 0;
   let mut i = 0;
   while i < n {
-    let v = a.get(i);
+    let v = a[i];
     if keep(v) {
-      a.set(w, v);
+      a[w] = v;
       w += 1;
     }
     i += 1;
@@ -244,12 +244,12 @@ pub fn concat[T](a: Array[T], b: Array[T]) -> Array[T] {
   let out: Array[T] = array_new();
   let mut i = 0;
   while i < a.len() {
-    out.push(a.get(i));
+    out.push(a[i]);
     i += 1;
   }
   let mut j = 0;
   while j < b.len() {
-    out.push(b.get(j));
+    out.push(b[j]);
     j += 1;
   }
   out
@@ -279,7 +279,7 @@ pub fn slice[T](a: Array[T], start: i32, end: i32) -> Array[T] {
     lo
   };
   while i < hi {
-    out.push(a.get(i));
+    out.push(a[i]);
     i += 1;
   }
   out
@@ -293,7 +293,7 @@ pub fn copyOf[T](a: Array[T]) -> Array[T] {
   let out: Array[T] = array_new();
   let mut i = 0;
   while i < a.len() {
-    out.push(a.get(i));
+    out.push(a[i]);
     i += 1;
   }
   out

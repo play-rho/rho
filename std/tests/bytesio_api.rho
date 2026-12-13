@@ -36,7 +36,7 @@ fn showB(r: Result[(Bytes, i32), bytesio::BIOErr]) -> string {
       let mut out = "ok";
       let mut i = 0;
       while i < b.len() {
-        out += " ${b.get(i)}";
+        out += " ${b[i]}";
         i += 1;
       }
       out += "@${next}";
@@ -141,7 +141,7 @@ fn main() -> i32 {
   let mut acc = "";
   let mut i = 0;
   while i < w.len() {
-    acc += "${w.get(i)} ";
+    acc += "${w[i]} ";
     i += 1;
   }
   println("wbytes=${acc}");
@@ -159,13 +159,13 @@ fn main() -> i32 {
   let mut acc2 = "dst=";
   let mut j = 0;
   while j < dst.len() {
-    acc2 += "${dst.get(j)}";
+    acc2 += "${dst[j]}";
     j += 1;
   }
   let mut acc3 = " src=";
   let mut k = 0;
   while k < src.len() {
-    acc3 += "${src.get(k)}";
+    acc3 += "${src[k]}";
     k += 1;
   }
   println("wb${acc2}${acc3}");
@@ -194,7 +194,7 @@ fn decodeBlob(blob: Bytes) -> Result[string, bytesio::BIOErr] {
   let mut s = "${n}:";
   let mut i = 0;
   while i < part.len() {
-    s += "${part.get(i) as byte as char}";
+    s += "${part[i] as byte as char}";
     i += 1;
   }
   let (tail, _) = bytesio::readU16LE(blob, pos)?;

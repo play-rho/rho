@@ -66,11 +66,11 @@ pub struct WavErr {
 
 // Little-endian scalar reads; the caller bounds-checks first.
 fn u16At(b: Bytes, i: i32) -> i32 {
-  b.get(i) | b.get(i + 1) << 8
+  b[i] | b[i + 1] << 8
 }
 
 fn u32At(b: Bytes, i: i32) -> i32 {
-  b.get(i) | b.get(i + 1) << 8 | b.get(i + 2) << 16 | b.get(i + 3) << 24
+  b[i] | b[i + 1] << 8 | b[i + 2] << 16 | b[i + 3] << 24
 }
 
 fn fourCc(b: Bytes, i: i32, s: string) -> bool {
@@ -78,7 +78,7 @@ fn fourCc(b: Bytes, i: i32, s: string) -> bool {
     return false;
   }
   let cs = s.chars();
-  b.get(i) == cs.get(0) as i32 && b.get(i + 1) == cs.get(1) as i32 && b.get(i + 2) == cs.get(2) as i32 && b.get(i + 3) == cs.get(3) as i32
+  b[i] == cs[0] as i32 && b[i + 1] == cs[1] as i32 && b[i + 2] == cs[2] as i32 && b[i + 3] == cs[3] as i32
 }
 
 fn fail(msg: string, pos: i32) -> Result[WavData, WavErr] {
@@ -118,13 +118,13 @@ fn decodeSamples(b: Bytes, pos: i32, size: i32, bits: i32) -> Array[i32] {
     let at = pos + i * step;
     if bits == 8 {
       // unsigned byte, centered at 128, full scale left-aligned
-      out.push(b.get(at) - 128 << 24);
+      out.push(b[at] - 128 << 24);
     } else {
       if bits == 16 {
         out.push(u16At(b, at) << 16);
       } else {
         if bits == 24 {
-          let v = b.get(at) | b.get(at + 1) << 8 | b.get(at + 2) << 16;
+          let v = b[at] | b[at + 1] << 8 | b[at + 2] << 16;
           // sign-extend the 24-bit value, then left-align
           let signed = if v & 0x800000 != 0 {
             v | -16777216
@@ -329,7 +329,7 @@ pub fn write(sampleRate: i32, channels: i32, bits: i32, samples: Array[i32]) -> 
   out.push(dataSize >> 24 & 0xFF);
   let mut i = 0;
   while i < samples.len() {
-    pushSample(out, samples.get(i), bits);
+    pushSample(out, samples[i], bits);
     i += 1;
   }
   if pad == 1 {

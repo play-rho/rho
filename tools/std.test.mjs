@@ -308,6 +308,23 @@ describe("std/text", () => {
       "[c😀ba]",
       "[🙂😀]",
       "[x\uFFFD]",
+      // utf8Push: per code point — the width returned, the bytes appended
+      // (decimal), and the isValidUtf8 round-trip verdict ("ok=1": the
+      // encoder's output passes the same module's decoder). This block
+      // sits BEFORE the validation table, whose flag lines the harness
+      // reads as the driver's last 30 lines.
+      "cp=65 w=1 [65] ok=1", // 'A': one byte
+      "cp=127 w=1 [127] ok=1", // the 1/2-byte boundary, below it
+      "cp=128 w=2 [194 128] ok=1", // U+0080: first 2-byte encoding
+      "cp=2047 w=2 [223 191] ok=1", // the 2/3-byte boundary, below it
+      "cp=2048 w=3 [224 160 128] ok=1", // U+0800: first 3-byte encoding
+      "cp=233 w=2 [195 169] ok=1", // 'é'
+      "cp=8364 w=3 [226 130 172] ok=1", // '€'
+      "cp=65535 w=3 [239 191 191] ok=1", // the 3/4-byte boundary, below it
+      "cp=65536 w=4 [240 144 128 128] ok=1", // first 4-byte encoding
+      "cp=128512 w=4 [240 159 152 128] ok=1", // the emoji
+      "cp=1114111 w=4 [244 143 191 191] ok=1", // U+10FFFF, the last code point
+      "w=1+2 [97 195 169] ok=1", // two pushes onto one buffer append
       // isValidUtf8: "1"/"0" per crafted buffer, cross-checked below
       // against the WHATWG fatal UTF-8 decoder.
       "1", // empty buffer

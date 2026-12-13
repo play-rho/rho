@@ -398,7 +398,7 @@ fn digit(c: i32) -> i32 {
 fn charAt(s: string, i: i32) -> i32 {
   let cs = s.chars();
   if i < cs.len() {
-    cs.get(i) as i32
+    cs[i] as i32
   } else {
     -1
   }
@@ -414,7 +414,7 @@ fn numAt(s: string, i: i32, n: i32) -> i64 {
   let mut v: i64 = 0;
   let mut k = 0;
   while k < n {
-    let d = digit(cs.get(i + k) as i32);
+    let d = digit(cs[i + k] as i32);
     if d < 0 {
       return -1;
     }

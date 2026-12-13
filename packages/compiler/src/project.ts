@@ -731,6 +731,13 @@ function rewriteStmt(stmt: Stmt, ctx: RewriteContext, shadowed: Set<string>): vo
     }
     case "AssignStmt": {
       if (stmt.target.kind === "FieldTarget") rewriteExpr(stmt.target.object, ctx, shadowed);
+      // An index write `obj[i] = v` (or the compound `obj[i] += v`): the
+      // indexed expression and the index are expression positions exactly
+      // like the field target's object, with the same rewrite law.
+      if (stmt.target.kind === "IndexTarget") {
+        rewriteExpr(stmt.target.object, ctx, shadowed);
+        rewriteExpr(stmt.target.index, ctx, shadowed);
+      }
       rewriteExpr(stmt.value, ctx, shadowed);
       return;
     }
@@ -747,6 +754,11 @@ function rewriteStmt(stmt: Stmt, ctx: RewriteContext, shadowed: Set<string>): vo
       }
       const inner = new Set(shadowed);
       inner.add(stmt.name);
+      // `for i, v in items` binds the index alongside the element: the
+      // index name shadows this module's top-level fns inside the body the
+      // same way the element name does, or a body reference to it is
+      // rewritten to a mangled fn the loop binding hides.
+      if (stmt.indexName !== undefined) inner.add(stmt.indexName);
       rewriteBlock(stmt.body, ctx, inner);
       return;
     }
@@ -791,6 +803,17 @@ function rewriteExpr(expr: Expr, ctx: RewriteContext, shadowed: Set<string>): vo
     case "CallExpr":
       rewriteExpr(expr.callee, ctx, shadowed);
       for (const arg of expr.args) rewriteExpr(arg, ctx, shadowed);
+      return;
+    case "IndexExpr":
+      // An index read `obj[i]` (the sugar's node): both the indexed
+      // expression and the index itself are ordinary expression positions —
+      // `lib::make()[0]` indexes an imported module's call result and
+      // `xs[lib::pick(i)]` carries a qualified path inside the brackets —
+      // so both sides must ride the same walk as every other expression,
+      // or the checker sees the unrewritten `lib::make` path and reports
+      // "unknown enum 'lib'".
+      rewriteExpr(expr.object, ctx, shadowed);
+      rewriteExpr(expr.index, ctx, shadowed);
       return;
     case "FieldExpr":
       rewriteExpr(expr.object, ctx, shadowed);

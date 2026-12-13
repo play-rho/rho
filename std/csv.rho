@@ -85,10 +85,10 @@ fn fail(msg: string, line: i32, col: i32) -> Result[CsvPlan, CsvErr] {
 // guessing is those characters.)
 fn bomSkip(src: Bytes) -> i32 {
   let mut pos = 0;
-  if src.len() >= 3 && src.get(0) == 0xEF && src.get(1) == 0xBB && src.get(2) == 0xBF {
+  if src.len() >= 3 && src[0] == 0xEF && src[1] == 0xBB && src[2] == 0xBF {
     pos = 3;
   }
-  while pos + 3 <= src.len() && src.get(pos) == 0xEF && src.get(pos + 1) == 0xBF && src.get(pos + 2) == 0xBD {
+  while pos + 3 <= src.len() && src[pos] == 0xEF && src[pos + 1] == 0xBF && src[pos + 2] == 0xBD {
     pos += 3;
   }
   pos
@@ -134,10 +134,10 @@ pub fn parse(src: Bytes) -> Result[CsvPlan, CsvErr] {
   let mut errCol = 0;
 
   while pos < src.len() && err == "" {
-    let c = src.get(pos);
+    let c = src[pos];
     if inQuotes {
       if c == 0x22 {
-        if pos + 1 < src.len() && src.get(pos + 1) == 0x22 {
+        if pos + 1 < src.len() && src[pos + 1] == 0x22 {
           // "" is one literal quote: close the segment so far, mark
           // the quote, reopen after it.
           if pos > fieldStart {
@@ -322,7 +322,7 @@ pub fn fieldCount(p: CsvPlan, r: i32) -> i32 {
   if r < 0 || r + 1 >= p.rowField.len() {
     return 0;
   }
-  p.rowField.get(r + 1) - p.rowField.get(r)
+  p.rowField[r + 1] - p.rowField[r]
 }
 
 // The bytes of one field, unescaped: `""` inside a quoted field becomes
@@ -333,23 +333,23 @@ pub fn fieldBytes(src: Bytes, p: CsvPlan, r: i32, f: i32) -> Bytes {
   if r < 0 || r + 1 >= p.rowField.len() {
     return out;
   }
-  let first = p.rowField.get(r);
+  let first = p.rowField[r];
   let idx = first + f;
   if idx < 0 || idx >= p.fieldOff.len() - 1 {
     return out;
   }
-  let from = p.fieldOff.get(idx);
-  let to = p.fieldOff.get(idx + 1);
+  let from = p.fieldOff[idx];
+  let to = p.fieldOff[idx + 1];
   let mut i = from;
   while i < to {
-    let s = p.segs.get(i);
-    let e = p.segs.get(i + 1);
+    let s = p.segs[i];
+    let e = p.segs[i + 1];
     if s < 0 {
       out.push(0x22);
     } else {
       let mut b = s;
       while b < e {
-        out.push(src.get(b));
+        out.push(src[b]);
         b += 1;
       }
     }
@@ -422,7 +422,7 @@ fn hexDigit(v: i32) -> i32 {
 fn pushEscapedRange(src: Bytes, a: i32, b: i32, out: Bytes) {
   let mut i = a;
   while i < b {
-    pushEscapedByte(out, src.get(i));
+    pushEscapedByte(out, src[i]);
     i += 1;
   }
 }
@@ -430,12 +430,12 @@ fn pushEscapedRange(src: Bytes, a: i32, b: i32, out: Bytes) {
 // One field as JSON string content: walk its entry list in segs — byte
 // ranges escape through pushEscapedRange, (-1, -1) is one literal quote.
 fn pushField(src: Bytes, p: CsvPlan, f: i32, out: Bytes) {
-  let from = p.fieldOff.get(f);
-  let to = p.fieldOff.get(f + 1);
+  let from = p.fieldOff[f];
+  let to = p.fieldOff[f + 1];
   let mut i = from;
   while i < to {
-    let s = p.segs.get(i);
-    let e = p.segs.get(i + 1);
+    let s = p.segs[i];
+    let e = p.segs[i + 1];
     if s < 0 {
       pushStr(out, "\\\"");
     } else {
@@ -448,8 +448,8 @@ fn pushField(src: Bytes, p: CsvPlan, f: i32, out: Bytes) {
 // One record as [f0,f1,...].
 fn pushRecord(src: Bytes, p: CsvPlan, r: i32, out: Bytes) {
   out.push(0x5B);
-  let first = p.rowField.get(r);
-  let last = p.rowField.get(r + 1);
+  let first = p.rowField[r];
+  let last = p.rowField[r + 1];
   let mut f = first;
   while f < last {
     if f > first {
@@ -493,19 +493,19 @@ pub fn writeJson(src: Bytes, p: CsvPlan) -> Bytes {
 // bytes is a quote, a comma, LF or CR — the bytes that would otherwise
 // be read as structure. Spaces are data and never force quoting.
 fn fieldNeedsQuotes(src: Bytes, p: CsvPlan, f: i32) -> bool {
-  let from = p.fieldOff.get(f);
-  let to = p.fieldOff.get(f + 1);
+  let from = p.fieldOff[f];
+  let to = p.fieldOff[f + 1];
   let mut i = from;
   while i < to {
-    let s = p.segs.get(i);
+    let s = p.segs[i];
     if s < 0 {
       // A literal quote from "" unescaping.
       return true;
     }
-    let e = p.segs.get(i + 1);
+    let e = p.segs[i + 1];
     let mut b = s;
     while b < e {
-      let c = src.get(b);
+      let c = src[b];
       if c == 0x22 || c == 0x2C || c == 0x0A || c == 0x0D {
         return true;
       }
@@ -520,16 +520,16 @@ fn fieldNeedsQuotes(src: Bytes, p: CsvPlan, f: i32) -> bool {
 // not. Empty fields emit nothing either way.
 fn pushCsvField(src: Bytes, p: CsvPlan, f: i32, out: Bytes) {
   if !fieldNeedsQuotes(src, p, f) {
-    let from = p.fieldOff.get(f);
-    let to = p.fieldOff.get(f + 1);
+    let from = p.fieldOff[f];
+    let to = p.fieldOff[f + 1];
     let mut i = from;
     while i < to {
-      let s = p.segs.get(i);
+      let s = p.segs[i];
       if s >= 0 {
-        let e = p.segs.get(i + 1);
+        let e = p.segs[i + 1];
         let mut b = s;
         while b < e {
-          out.push(src.get(b));
+          out.push(src[b]);
           b += 1;
         }
       }
@@ -538,22 +538,22 @@ fn pushCsvField(src: Bytes, p: CsvPlan, f: i32, out: Bytes) {
     return;
   }
   out.push(0x22);
-  let from = p.fieldOff.get(f);
-  let to = p.fieldOff.get(f + 1);
+  let from = p.fieldOff[f];
+  let to = p.fieldOff[f + 1];
   let mut i = from;
   while i < to {
-    let s = p.segs.get(i);
-    let e = p.segs.get(i + 1);
+    let s = p.segs[i];
+    let e = p.segs[i + 1];
     if s < 0 {
       // "" in the source was one quote; on output it doubles again.
       pushStr(out, "\"\"");
     } else {
       let mut b = s;
       while b < e {
-        if src.get(b) == 0x22 {
+        if src[b] == 0x22 {
           pushStr(out, "\"\"");
         } else {
-          out.push(src.get(b));
+          out.push(src[b]);
         }
         b += 1;
       }
@@ -572,8 +572,8 @@ pub fn writeCsv(src: Bytes, p: CsvPlan) -> Bytes {
   let records = recordCount(p);
   let mut r = 0;
   while r < records {
-    let first = p.rowField.get(r);
-    let last = p.rowField.get(r + 1);
+    let first = p.rowField[r];
+    let last = p.rowField[r + 1];
     let mut f = first;
     while f < last {
       if f > first {

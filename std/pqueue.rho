@@ -70,7 +70,7 @@ pub fn peek[T](h: Heap[T]) -> Option[T] {
   if h.a.len() == 0 {
     return none;
   }
-  let some: Option[T] = Option::Some(h.a.get(0));
+  let some: Option[T] = Option::Some(h.a[0]);
   some
 }
 
@@ -92,9 +92,9 @@ pub fn pop[T](h: Heap[T]) -> Popped[T] {
     let out = Popped { h: h, v: none };
     return out;
   }
-  let top = h.a.get(0);
-  let last = h.a.get(n - 1);
-  h.a.set(0, last);
+  let top = h.a[0];
+  let last = h.a[n - 1];
+  h.a[0] = last;
   h.a.pop();
   siftDown(h, 0);
   let some: Option[T] = Option::Some(top);
@@ -104,16 +104,16 @@ pub fn pop[T](h: Heap[T]) -> Popped[T] {
 
 // Swap slot i with its parent while it orders strictly before the parent.
 // Parent index (i-1)/2 is >= 0 for every i >= 1, and i starts at the last
-// slot, so every get/set here is in range.
+// slot, so every element access here is in range.
 fn siftUp[T](h: Heap[T], i: i32) {
   let mut cur = i;
   while cur > 0 {
     let parent = (cur - 1) / 2;
-    if h.less(h.a.get(cur), h.a.get(parent)) {
-      let a = h.a.get(cur);
-      let b = h.a.get(parent);
-      h.a.set(cur, b);
-      h.a.set(parent, a);
+    if h.less(h.a[cur], h.a[parent]) {
+      let a = h.a[cur];
+      let b = h.a[parent];
+      h.a[cur] = b;
+      h.a[parent] = a;
       cur = parent;
     } else {
       return;
@@ -137,15 +137,15 @@ fn siftDown[T](h: Heap[T], i: i32) {
     let mut small = left;
     let right = left + 1;
     if right < n {
-      if h.less(h.a.get(right), h.a.get(left)) {
+      if h.less(h.a[right], h.a[left]) {
         small = right;
       }
     }
-    if h.less(h.a.get(small), h.a.get(cur)) {
-      let a = h.a.get(cur);
-      let b = h.a.get(small);
-      h.a.set(cur, b);
-      h.a.set(small, a);
+    if h.less(h.a[small], h.a[cur]) {
+      let a = h.a[cur];
+      let b = h.a[small];
+      h.a[cur] = b;
+      h.a[small] = a;
       cur = small;
     } else {
       return;

@@ -10,7 +10,7 @@ fn showArr(a: Array[string]) -> string {
     if i > 0 {
       out += ",";
     }
-    out += a.get(i);
+    out += a[i];
     i += 1;
   }
   out + "]"
@@ -32,6 +32,37 @@ fn utf8Flag(b: Bytes) -> string {
   } else {
     "0"
   }
+}
+
+// The bytes of `b` as decimals separated by spaces — utf8Push's appended
+// bytes, mirrored explicitly in tools/std.test.mjs.
+fn showBytes(b: Bytes) -> string {
+  let mut out = "[";
+  let mut i = 0;
+  while i < b.len() {
+    if i > 0 {
+      out += " ";
+    }
+    out += "${b[i]}";
+    i += 1;
+  }
+  out + "]"
+}
+
+// Push one code point into a fresh buffer and report the width utf8Push
+// returned, the bytes it appended and the round-trip verdict.
+fn pushCase(cp: i32) -> string {
+  let b = bytes_new();
+  let w = text::utf8Push(b, cp);
+  "cp=${cp} w=${w} ${showBytes(b)} ok=${utf8Flag(b)}"
+}
+
+// Two pushes onto ONE buffer: utf8Push appends, it never replaces.
+fn appendCase() -> string {
+  let b = bytes_new();
+  let w1 = text::utf8Push(b, 0x61);
+  let w2 = text::utf8Push(b, 0xE9);
+  "w=${w1}+${w2} ${showBytes(b)} ok=${utf8Flag(b)}"
 }
 
 fn f1(a: i32) -> string {
@@ -180,7 +211,27 @@ fn main() -> i32 {
   // encoding, every overlong form, both surrogate spellings, above
   // U+10FFFF, invalid leads, truncated tails, bare continuations, and
   // multibyte content in the interior. tools/std.test.mjs cross-checks
-  // every line against the WHATWG fatal UTF-8 decoder.
+  // every line against the WHATWG fatal UTF-8 decoder. (This block stays
+  // the driver's LAST output: the harness reads its flags as the final
+  // 30 lines before the trailing empty line.)
+
+  // utf8Push first: one line per code point — the width it returned, the
+  // bytes it appended (decimal), and "ok=1" when the buffer passes the
+  // same module's isValidUtf8 (the encoder/decoder round-trip law). The
+  // width table: 1 below U+0080, 2 below U+0800, 3 below U+10000, 4 above.
+  println(pushCase(0x41)); // 'A': one byte
+  println(pushCase(0x7F)); // the 1/2-byte boundary, below it
+  println(pushCase(0x80)); // U+0080: first 2-byte encoding
+  println(pushCase(0x7FF)); // the 2/3-byte boundary, below it
+  println(pushCase(0x800)); // U+0800: first 3-byte encoding
+  println(pushCase(0xE9)); // 'é': plain 2-byte row
+  println(pushCase(0x20AC)); // '€': plain 3-byte row
+  println(pushCase(0xFFFF)); // the 3/4-byte boundary, below it
+  println(pushCase(0x10000)); // first 4-byte encoding
+  println(pushCase(0x1F600)); // the emoji: plain 4-byte row
+  println(pushCase(0x10FFFF)); // the last code point
+  // utf8Push APPENDS: two pushes onto one buffer keep both encodings.
+  println(appendCase());
 
   // The valid boundary cases.
   println(utf8Flag(bytes_new())); // empty buffer

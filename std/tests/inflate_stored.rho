@@ -37,7 +37,7 @@ fn bytesEq(a: Bytes, b: Bytes) -> bool {
   }
   let mut i = 0;
   while i < a.len() {
-    if a.get(i) != b.get(i) {
+    if a[i] != b[i] {
       return false;
     }
     i += 1;
