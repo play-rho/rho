@@ -3282,8 +3282,9 @@ describe("LSP completion: receiver methods", () => {
     assert.equal(setItems[0]!.detail, "fn add(value: bool) -> unit");
 
     const bytesItems = completionsAt(h, positionOf(METHODS_SOURCE, "push", "b."));
-    assert.deepEqual(bytesItems.map((item) => item.label), ["push", "get", "len"]);
+    assert.deepEqual(bytesItems.map((item) => item.label), ["push", "get", "set", "len"]);
     assert.equal(bytesItems[0]!.detail, "fn push(value: i32) -> unit");
+    assert.equal(bytesItems[2]!.detail, "fn set(index: i32, value: i32) -> unit");
   });
 
   it("completes enum variants after '::' and impl methods on an enum receiver", () => {

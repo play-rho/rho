@@ -72,6 +72,7 @@ const ELIDABLE: ReadonlySet<string> = new Set([
   "rho_array_set8f",
   "rho_array_set1",
   "rho_bytes_get",
+  "rho_bytes_set",
 ]);
 
 /** Builtin reads that never change a collection's length: access plus len. */

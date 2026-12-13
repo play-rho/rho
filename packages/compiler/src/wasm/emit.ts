@@ -522,6 +522,15 @@ const FN_RHO_ARRAY_FILL_NEW = 41;
 const FN_RHO_ARRAY_FILL_NEW8 = 42;
 const FN_RHO_ARRAY_FILL_NEW1 = 43;
 const FN_RHO_BYTES_FILL_NEW = 44;
+/**
+ * Bytes element write (`set` builtin and the `b[i] = v` sugar, plus the
+ * range-analysis-elided sites): bounds-checked `i32.store8` of the value's
+ * low byte at data + index, then the receiver's release. Like the checked
+ * get, most sites expand in place (the ELEMENT_ACCESS table) and the runtime
+ * body catches the shapes the expander refuses.
+ */
+const FN_RHO_BYTES_SET = 45;
+const FN_RHO_BYTES_SET_UNCHECKED = 46;
 
 /**
  * Imported functions come first in the function index space: up to the four
@@ -4873,6 +4882,27 @@ function emitRhoBytesGetBody(dropReceiver = true, checked = true): Uint8Array {
   return w.bytes;
 }
 
+/**
+ * Emit `rho_bytes_set(b: i32, i: i32, v: i32)`: the element write behind the
+ * `set` builtin and the `b[i] = v` sugar. The bounds check and the trap law
+ * are the get's own (kind-1 record, the caller stages the site offset), the
+ * store keeps exactly the value's low eight bits — `i32.store8`, the same
+ * law `rho_bytes_push` writes with — and the receiver's release closes the
+ * body (the `_b` twins keep it, like every borrowed helper).
+ */
+function emitRhoBytesSetBody(dropReceiver = true, checked = true): Uint8Array {
+  const w = new ByteWriter();
+  if (checked) {
+    emitBoundsCheck(w, 1, 0, "staged");
+  }
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(20).byte(OP_LOCAL_GET).u32(1).byte(OP_I32_ADD).byte(OP_LOCAL_GET).u32(2).byte(OP_I32_STORE8).u32(0).u32(0);
+  if (dropReceiver) {
+    w.byte(OP_LOCAL_GET).u32(0).byte(OP_CALL).u32(rt(FN_RHO_DROP));
+  }
+  w.byte(OP_END);
+  return w.bytes;
+}
+
 // ---------------------------------------------------------------------------
 // Hash-table runtime (Maps and Sets): open addressing with linear probing.
 //
@@ -5468,9 +5498,16 @@ function emitRhoMapSetBody(valueSlot: SlotWidth, dropReceiver = true): Uint8Arra
   emitHtLoadHeader(w, L);
   emitHtProbe(w, L, 1, 2, 4, vWide);
 
-  // Found: overwrite the value; the old value dies (heap — an 8-byte value is
-  // always scalar, so the wide body omits this branch), then the incoming key
-  // (heap — the table keeps the key it already holds), then the receiver.
+  // Found — the in-place update law: an existing key's entry is OVERWRITTEN,
+  // never removed and reinserted. The slot keeps its control word, its key
+  // and therefore its position in the table's slot order; only the value
+  // word changes. The RC chain is exact: the replaced value dies once and
+  // only once (narrow heap values — an 8-byte value is always scalar, so the
+  // wide body omits this branch), the incoming key dies (the table keeps the
+  // key it already holds, so a Bytes key mutated after insertion stays
+  // reachable under its old content), and then the receiver. A value taken
+  // out before the update (a snapshot pair, a get's Some) holds its own
+  // reference and outlives the swap untouched.
   w.byte(OP_LOCAL_GET).u32(L.found).byte(OP_IF).byte(BLOCK_VOID);
   if (!vWide) {
     w.byte(OP_LOCAL_GET).u32(6).byte(OP_IF).byte(BLOCK_VOID);
@@ -5781,6 +5818,7 @@ type ElementAccessShape =
   | { kind: "get"; slot: AccessSlot }
   | { kind: "getBytes" }
   | { kind: "set"; slot: AccessSlot }
+  | { kind: "setBytes" }
   | { kind: "len" };
 
 const ELEMENT_ACCESS: ReadonlyMap<string, ElementAccessShape> = new Map(
@@ -5808,10 +5846,14 @@ const ELEMENT_ACCESS: ReadonlyMap<string, ElementAccessShape> = new Map(
       entries.push([base, { kind: "set", slot }], [`${base}_b`, { kind: "set", slot }]);
       entries.push([`${base}_unchecked`, { kind: "set", slot }], [`${base}_unchecked_b`, { kind: "set", slot }]);
     }
-    for (const base of ["rho_bytes_get", "rho_bytes_len", "rho_array_len", "rho_map_len", "rho_set_len"]) {
-      const shape: ElementAccessShape = base.endsWith("get") ? { kind: "getBytes" } : { kind: "len" };
+    for (const base of ["rho_bytes_get", "rho_bytes_set", "rho_bytes_len", "rho_array_len", "rho_map_len", "rho_set_len"]) {
+      const shape: ElementAccessShape = base.endsWith("get")
+        ? { kind: "getBytes" }
+        : base.endsWith("set")
+          ? { kind: "setBytes" }
+          : { kind: "len" };
       entries.push([base, shape], [`${base}_b`, shape]);
-      if (base.endsWith("get")) {
+      if (base.endsWith("get") || base.endsWith("set")) {
         entries.push([`${base}_unchecked`, shape], [`${base}_unchecked_b`, shape]);
       }
     }
@@ -5867,7 +5909,7 @@ const SLOT_OF: Record<AccessSlot, SlotWidth> = { word: WORD_SLOT, i64: WIDE_SLOT
  * runtime call to one cannot reach the emitter.
  */
 const TRAP_STAGE_FUNCS: ReadonlySet<string> = new Set(
-  ["rho_bytes_get", "rho_array_pop", "rho_array_pop8", "rho_array_pop8f", "rho_array_pop1"].flatMap((base) => [base, `${base}_b`]),
+  ["rho_bytes_get", "rho_bytes_set", "rho_array_pop", "rho_array_pop8", "rho_array_pop8f", "rho_array_pop1"].flatMap((base) => [base, `${base}_b`]),
 );
 
 /**
@@ -5930,7 +5972,11 @@ function consumerFirstRead(instr: IrInstr, elementInline: Map<IrInstr, InlineAcc
       return instr.op === "not" || instr.wasm === "f32" || instr.wasm === "f64" ? instr.src : undefined;
     case "call": {
       const inline = elementInline.get(instr);
-      if (inline !== undefined && (inline.shape.kind === "get" || inline.shape.kind === "set") && instr.args.length >= 2) {
+      if (
+        inline !== undefined &&
+        (inline.shape.kind === "get" || inline.shape.kind === "set" || inline.shape.kind === "setBytes") &&
+        instr.args.length >= 2
+      ) {
         return instr.args[1];
       }
       return instr.args.length > 0 ? instr.args[0] : undefined;
@@ -6144,6 +6190,8 @@ function planFunc(fn: IrFunc): FnPlan {
         return clean(1) ? { shape, flag: undefined, dup: false, drop: owned, checked: false } : undefined;
       case "getBytes":
         return clean(2) ? { shape, flag: undefined, dup: false, drop: owned, checked } : undefined;
+      case "setBytes":
+        return clean(3) ? { shape, flag: undefined, dup: false, drop: owned, checked } : undefined;
       case "get": {
         if (shape.slot !== "word") {
           return clean(3) ? { shape, flag: undefined, dup: false, drop: owned, checked } : undefined;
@@ -7467,6 +7515,16 @@ class FuncEmitter {
         deferOrSet();
         tail();
         return;
+      case "setBytes": {
+        // Byte slots are one byte wide and the value is an i32: `i32.store8`
+        // keeps exactly its low eight bits, which is the whole write law.
+        const value = this.wIdx(instr.args[2]!) ?? fail("value");
+        addr();
+        this.g(value);
+        w.byte(OP_I32_STORE8).u32(0).u32(0);
+        tail();
+        return;
+      }
       case "get": {
         addr();
         emitSlotLoad(w, slot!);
@@ -7605,6 +7663,8 @@ const RUNTIME_DEPS: number[][] = [
   [0, 5],
   [0, 5],
   [0, 5],
+  /* 45 rho_bytes_set */ [2, 38], // the receiver's release + the bounds trap
+  /* 46 rho_bytes_set_unchecked */ [2],
 ];
 
 /** Does the module dispose weak-typed slots anywhere (struct fields, enum
@@ -7913,6 +7973,13 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     ["__rho_array_fill_new8", [I, I, I], [I], true],
     ["__rho_array_fill_new1", [I, I, I], [I], true],
     ["__rho_bytes_fill_new", [I, I], [I], true],
+    // Checked / unchecked Bytes element write (`set` builtin, `b[i] = v`
+    // sugar, and the range analysis's renamed sites). Ordinals appended after
+    // the original 0..44 block so the existing ones never move. Like the
+    // checked get, most sites expand in place and no module carries the
+    // bodies; they exist for a shape the expander might refuse.
+    ["rho_bytes_set", [I, I, I], [], false],
+    ["rho_bytes_set_unchecked", [I, I, I], [], false],
   ];
 
   // Helpers for text. Each is included only when the program calls it. They
@@ -8224,15 +8291,19 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   }[] = [
     { name: "rho_array_push_b", params: [I, I], results: [], calls: ["rho_raw_alloc"], body: () => emitRhoArrayPushBody(WORD_SLOT, false) },
     { name: "rho_array_pop_b", params: [I], results: [I], calls: ["__rho_trap"], body: () => emitRhoArrayPopBody(WORD_SLOT, false) },
-    // (No borrowed get/set/len twins: element access and length always
-    // expand in place, whatever the receiver's ownership.)
+    // (No borrowed Array get/set/len twins: Array element access and length
+    // always expand in place, whatever the receiver's ownership. The Bytes
+    // get/set twins live further down, next to their owned bodies: a Bytes
+    // access whose shape the inliner refuses stays a real call.)
     // String length's borrowed twin: the owned body loads the byte count at
     // +12 and drops the receiver, exactly the collection-len law.
     { name: "rho_str_len_b", params: [I], results: [I], calls: [], body: () => emitRhoStrLenBody(false) },
     { name: "rho_bytes_push_b", params: [I, I], results: [], calls: ["rho_raw_alloc"], body: () => emitRhoBytesPushBody(false) },
     { name: "rho_bytes_get_b", params: [I, I], results: [I], calls: ["__rho_trap"], body: () => emitRhoBytesGetBody(false) },
+    { name: "rho_bytes_set_b", params: [I, I, I], results: [], calls: ["__rho_trap"], body: () => emitRhoBytesSetBody(false) },
     // Unchecked borrowed twins: no check, no trap path.
     { name: "rho_bytes_get_unchecked_b", params: [I, I], results: [I], calls: [], body: () => emitRhoBytesGetBody(false, false) },
+    { name: "rho_bytes_set_unchecked_b", params: [I, I, I], results: [], calls: [], body: () => emitRhoBytesSetBody(false, false) },
     { name: "rho_bytes_len_b", params: [I], results: [I], calls: [], body: () => emitRhoCollectionLenBody(false) },
     { name: "rho_map_set_b", params: [I, I, I, I, I, I, I], results: [], calls: ["rho_drop", "rho_hash", "rho_raw_alloc", "rho_str_eq_borrow", "rho_bytes_eq_borrow"], body: () => emitRhoMapSetBody(WORD_SLOT, false) },
     { name: "rho_map_get_b", params: [I, I, I, I, I, I, I, I], results: [I], calls: ["rho_alloc", "rho_dup", "rho_hash", "rho_str_eq_borrow", "rho_bytes_eq_borrow"], body: () => emitRhoMapGetBody(WORD_SLOT, false) },
@@ -8618,6 +8689,8 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     () => emitRhoFillNewBody(8, true, 4), // __rho_array_fill_new8 (i64/f64 slots)
     () => emitRhoFillNewBody(1, true, 4), // __rho_array_fill_new1 (byte slots)
     () => emitRhoFillNewBody(1, false, 8), // __rho_bytes_fill_new (Bytes: cap starts 8)
+    () => emitRhoBytesSetBody(),
+    () => emitRhoBytesSetBody(true, false),
   ];
   if (fixedBodyEmitters.length !== runtimeDefs.length) {
     throw new Error("internal: fixed runtime body list and signature list disagree");

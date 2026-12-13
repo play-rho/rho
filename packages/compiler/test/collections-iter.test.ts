@@ -674,6 +674,191 @@ describe("collections: for over Map[K, V]", () => {
   });
 });
 
+describe("collections: map entry updates in place", () => {
+  // The law (documented at emitRhoMapSetBody): `set` on an existing key
+  // overwrites the value slot of the entry the probe found — it never
+  // removes and reinserts. Two observable consequences, both pinned here:
+  // the entry keeps its place in the table's slot order across value-only
+  // updates, and the replaced heap value is released exactly once (a leak
+  // would end the program with live objects; a double release would corrupt
+  // the snapshot below).
+
+  it("value-only updates leave the snapshot order unchanged", async () => {
+    await runMain(
+      `
+      fn main() -> i32 {
+        let m: Map[i32, i32] = map_new();
+        m.set(7, 1);
+        m.set(3, 2);
+        m.set(11, 3);
+        m.set(5, 4);
+        let mut before = 0;
+        for k in m.keys() {
+          before = before * 31 + k;
+        }
+        // Update every entry's value; nothing else changes.
+        m.set(11, 30);
+        m.set(7, 10);
+        m.set(5, 40);
+        m.set(3, 20);
+        let mut after = 0;
+        for k in m.keys() {
+          after = after * 31 + k;
+        }
+        // The key order is exactly the pre-update order, and the values read
+        // back updated (10 + 20 + 30 + 40 = 100).
+        if before != after {
+          return 1;
+        }
+        let mut sum = 0;
+        for v in m.values() {
+          sum += v;
+        }
+        if sum != 100 {
+          return 2;
+        }
+        0
+      }
+    `,
+      0,
+    );
+  });
+
+  it("a pair snapshot taken before an update keeps the OLD value readable, and nothing dangles", async () => {
+    await runMain(
+      `
+      fn main() -> i32 {
+        let m: Map[string, string] = map_new();
+        m.set("k", "before");
+        // The snapshot's pairs own their own references to key and value.
+        let snap: Array[(string, string)] = array_new();
+        for kv in m {
+          snap.push(kv);
+        }
+        // Overwrite the entry twice; each update must release the replaced
+        // value exactly once and leave the pair's own reference alone.
+        m.set("k", "middle");
+        m.set("k", "after");
+        let mut live = "";
+        for kv in snap {
+          live = kv.1;
+        }
+        // The pair still answers the value it captured; the map answers the
+        // newest one.
+        if live != "before" {
+          return 1;
+        }
+        let present = match m.get("k") {
+          Some(v) => v,
+          None => "",
+        };
+        if present != "after" {
+          return 2;
+        }
+        0
+      }
+    `,
+      0,
+    );
+  });
+
+  it("with tombstones in the table, updates still preserve every entry's slot order", async () => {
+    // The adversarial shape for an insert-by-reinsert implementation: after
+    // removals the table carries tombstones, and a removed-then-reinserted
+    // entry can land in an EARLIER tombstone of its probe chain — moving it
+    // in the snapshot order. An in-place update cannot move anything, so the
+    // key order over the 24 surviving entries (3 removed, values rewritten)
+    // is identical before and after.
+    await runMain(
+      `
+      fn main() -> i32 {
+        let m: Map[i32, i32] = map_new();
+        let mut i = 0;
+        while i < 27 {
+          m.set(i, i * 2);
+          i += 1;
+        }
+        m.remove(4);
+        m.remove(13);
+        m.remove(22);
+        let mut before = 0;
+        for k in m.keys() {
+          before = before * 31 + k;
+        }
+        let mut j = 0;
+        while j < 27 {
+          let cur = match m.get(j) {
+            Some(v) => v,
+            None => 0 - 1,
+          };
+          if cur >= 0 {
+            m.set(j, cur + 1000);
+          }
+          j += 1;
+        }
+        let mut after = 0;
+        for k in m.keys() {
+          after = after * 31 + k;
+        }
+        if before != after {
+          return 1;
+        }
+        // 24 survivors: each value was 2*k and became 2*k + 1000, so the sum
+        // is 2 * sum(0..26 minus 4,13,22) + 24 * 1000 = 624 + 24000.
+        let mut sum = 0;
+        for v in m.values() {
+          sum += v;
+        }
+        if sum != 24624 {
+          return 2;
+        }
+        0
+      }
+    `,
+      0,
+    );
+  });
+
+  it("1000 overwrites of one key end at zero live objects, string and wide values alike", async () => {
+    await runMain(
+      `
+      fn main() -> i32 {
+        let m: Map[string, string] = map_new();
+        m.set("k", "first");
+        let mut i = 0;
+        while i < 1000 {
+          m.set("k", "v" + "x");
+          i += 1;
+        }
+        let w: Map[i32, i64] = map_new();
+        w.set(1, 5i64);
+        let mut j = 0;
+        while j < 1000 {
+          w.set(1, j as i64);
+          j += 1;
+        }
+        let last = match m.get("k") {
+          Some(v) => v,
+          None => "",
+        };
+        if last != "vx" {
+          return 1;
+        }
+        let wide = match w.get(1) {
+          Some(v) => v,
+          None => 0i64,
+        };
+        if wide != 999i64 {
+          return 2;
+        }
+        0
+      }
+    `,
+      0,
+    );
+  });
+});
+
 describe("collections: iteration rejections", () => {
   it("rejects destructuring a Map loop into the wrong arity", () => {
     reject(

@@ -53,7 +53,7 @@ export const GUIDE_COPY: Copy = {
     "guide.collections.body":
       "<code>Array[T]</code>, <code>Map[K, V]</code>, <code>Set[T]</code> and <code>Bytes</code> are built in and reference-counted like every other value. <code>Map.get</code> returns an <code>Option</code>, because a key can be missing; interpolation <code>\"${expr}\"</code> builds text without a builder API. Sets and maps are hash-based: iteration order is unspecified, and <code>for</code> (like <code>keys()</code> and <code>values()</code>) walks one snapshot taken at loop entry.",
     "guide.collections.body2":
-      "Arrays and Bytes index: <code>a[i]</code> reads, <code>a[i] = v</code> writes — the same bounds check <code>.get(i) / .set(i, v)</code> carry, the same trap record. Writes go to arrays only, no <code>mut</code> needed.",
+      "Arrays and Bytes index: <code>a[i]</code> reads, <code>a[i] = v</code> writes — the same bounds check <code>.get(i) / .set(i, v)</code> carry, the same trap record. A Bytes write stores the value's low 8 bits, so compound forms wrap at the byte edge. No <code>mut</code> needed.",
 
     "guide.errors.title": "Errors are values",
     "guide.errors.body":
@@ -128,7 +128,7 @@ export const GUIDE_COPY: Copy = {
     "guide.collections.body":
       "<code>Array[T]</code>、<code>Map[K, V]</code>、<code>Set[T]</code> 和 <code>Bytes</code> 都是内建类型，与其它值一样按引用计数管理。<code>Map.get</code> 返回 <code>Option</code>，因为键可能不存在；插值 <code>\"${expr}\"</code> 让拼接文本不必借助 builder API。Set 和 Map 都是哈希实现：迭代顺序不指定，<code>for</code>（与 <code>keys()</code>、<code>values()</code> 一样）走的是循环入口那一刻拍下的一份快照。",
     "guide.collections.body2":
-      "数组和 Bytes 用下标读写：<code>a[i]</code> 读，<code>a[i] = v</code> 写——和 <code>.get(i) / .set(i, v)</code> 同一次边界检查与陷阱记录。只有数组能写，且无需 <code>mut</code>。",
+      "数组和 Bytes 用下标读写：<code>a[i]</code> 读，<code>a[i] = v</code> 写——和 <code>.get(i) / .set(i, v)</code> 同一次边界检查与陷阱记录。Bytes 写入存值的低 8 位，复合写按字节边界回绕。无需 <code>mut</code>。",
 
     "guide.errors.title": "错误也是值",
     "guide.errors.body":

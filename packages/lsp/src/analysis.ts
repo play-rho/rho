@@ -494,6 +494,12 @@ export const RHO_BUILTIN_FUNCTIONS: readonly BuiltinFunctionInfo[] = [
     documentation: "Return the byte of a buffer at `index` as an i32.",
   },
   {
+    name: "bytes_set",
+    detail: "fn bytes_set(b: Bytes, index: i32, value: i32) -> unit",
+    documentation:
+      "Overwrite the byte at `index` with `value`'s low 8 bits (bounds-checked; b.set does the same).",
+  },
+  {
     name: "bytes_len",
     detail: "fn bytes_len(b: Bytes) -> i32",
     documentation: "Return the number of bytes in a buffer.",
@@ -2864,6 +2870,7 @@ const ARRAY_METHODS: readonly BuiltinMethodSpec[] = [
 const BYTES_METHODS: readonly BuiltinMethodSpec[] = [
   { name: "push", signature: "fn push(value: i32) -> unit", builtin: "bytes_push" },
   { name: "get", signature: "fn get(index: i32) -> i32", builtin: "bytes_get" },
+  { name: "set", signature: "fn set(index: i32, value: i32) -> unit", builtin: "bytes_set" },
   { name: "len", signature: "fn len() -> i32", builtin: "bytes_len" },
 ];
 

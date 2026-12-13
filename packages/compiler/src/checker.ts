@@ -134,6 +134,7 @@ export interface BuiltinCallInfo {
     | "bytes_push"
     | "bytes_get"
     | "bytes_get_unchecked"
+    | "bytes_set"
     | "bytes_len"
     | "map_new"
     | "map_set"
@@ -4332,6 +4333,19 @@ class Checker {
         this.builtinCalls.set(expr, { kind: "bytes_get_unchecked", isMethod: true });
         return this.ctx.i32;
       }
+      if (methodName === "set" && expr.args.length === 2) {
+        // The write law is push's own: an i32 stores its low eight bits, a
+        // `byte` rides as the already-masked word, anything else is reported
+        // against i32.
+        const it = this.checkExpr(expr.args[0]!, this.ctx.i32);
+        this.unify(it, this.ctx.i32, expr.args[0]!.span, "Bytes.set index");
+        const vt = this.checkExpr(expr.args[1]!, this.ctx.i32);
+        if (!typesEqual(vt, this.ctx.i32) && !typesEqual(vt, this.ctx.byte)) {
+          this.unify(vt, this.ctx.i32, expr.args[1]!.span, "Bytes.set value");
+        }
+        this.builtinCalls.set(expr, { kind: "bytes_set", isMethod: true });
+        return this.ctx.unit;
+      }
       if (methodName === "len" && expr.args.length === 0) {
         this.builtinCalls.set(expr, { kind: "bytes_len", isMethod: true });
         return this.ctx.i32;
@@ -4827,6 +4841,23 @@ class Checker {
         this.unify(it, this.ctx.i32, expr.args[1]!.span, "bytes_get index");
         this.builtinCalls.set(expr, { kind: "bytes_get", isMethod: false });
         return this.ctx.i32;
+      }
+      case "bytes_set": {
+        if (expr.args.length !== 3) {
+          this.error(`bytes_set expects 3 arguments, found ${expr.args.length}`, expr.span);
+          return { kind: "error" };
+        }
+        const bt = this.checkExpr(expr.args[0]!, this.ctx.bytes);
+        this.unify(bt, this.ctx.bytes, expr.args[0]!.span, "bytes_set receiver");
+        const it = this.checkExpr(expr.args[1]!, this.ctx.i32);
+        this.unify(it, this.ctx.i32, expr.args[1]!.span, "bytes_set index");
+        // push's value law: i32 stores its low eight bits, byte rides masked.
+        const vt = this.checkExpr(expr.args[2]!, this.ctx.i32);
+        if (!typesEqual(vt, this.ctx.i32) && !typesEqual(vt, this.ctx.byte)) {
+          this.unify(vt, this.ctx.i32, expr.args[2]!.span, "bytes_set value");
+        }
+        this.builtinCalls.set(expr, { kind: "bytes_set", isMethod: false });
+        return this.ctx.unit;
       }
       case "bytes_len": {
         if (expr.args.length !== 1) {
@@ -6612,21 +6643,38 @@ class Checker {
     }
 
     // Index assignment `a[i] = v` / `a[i] op= v`: the element-write sugar over
-    // `a.set(i, v)` on an Array. Bytes, Map, Set, string and every other type
-    // is rejected (Bytes has no element write today; a Map write is `set`).
+    // `a.set(i, v)` on an Array and over `b.set(i, v)` on Bytes (the Bytes
+    // element is the i32 the read yields; the write takes i32 or `byte`, with
+    // the store keeping the value's low eight bits, push's own law). Map,
+    // Set, string and every other type is rejected (a Map write is `set`).
     if (stmt.target.kind === "IndexTarget") {
       const objectType = this.checkExpr(stmt.target.object, undefined);
       if (objectType.kind === "error") {
         this.checkExpr(stmt.value, undefined);
         return this.ctx.unit;
       }
+      if (objectType.kind === "bytes") {
+        const it = this.checkExpr(stmt.target.index, this.ctx.i32);
+        this.unify(it, this.ctx.i32, stmt.target.index.span, "Bytes index");
+        if (stmt.op === "=") {
+          const vt = this.checkExpr(stmt.value, this.ctx.i32);
+          if (!typesEqual(vt, this.ctx.i32) && !typesEqual(vt, this.ctx.byte)) {
+            this.unify(vt, this.ctx.i32, stmt.value.span, "assigning to a Bytes element");
+          }
+          return this.ctx.unit;
+        }
+        // Compound assignment: the element reads as i32 and writes back as
+        // i32, so the operator rule is the plain i32 one.
+        const shift = stmt.op === "<<=" || stmt.op === ">>=";
+        const valueType = this.checkExpr(stmt.value, shift ? undefined : this.ctx.i32);
+        this.checkCompoundAssign(stmt, stmt.op, this.ctx.i32, valueType, stmt.value.span);
+        return this.ctx.unit;
+      }
       if (objectType.kind !== "array") {
         const hint =
           objectType.kind === "map"
             ? "use m.set(k, v) to write a map entry"
-            : objectType.kind === "bytes"
-              ? "Bytes has no element write; rebuild the buffer with push"
-              : "only Array[T] values support index assignment";
+            : "only Array[T] and Bytes values support index assignment";
         this.error(
           `cannot assign into a value of type '${typeName(objectType)}' by index; ${hint}`,
           stmt.target.object.span,

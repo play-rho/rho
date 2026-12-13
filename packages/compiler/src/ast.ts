@@ -284,8 +284,9 @@ export interface FieldTarget {
 /**
  * An index-assignment target: `a[i] = v` (and the compound forms `a[i] += v`).
  * Sugar over the receiver's element write — for `Array[T]` it is exactly
- * `a.set(i, v)` with the same bounds check and trap span; other types do not
- * support index assignment and are rejected by the checker.
+ * `a.set(i, v)` and for `Bytes` exactly `b.set(i, v)`, with the same bounds
+ * check and trap span; other types do not support index assignment and are
+ * rejected by the checker.
  */
 export interface IndexTarget {
   kind: "IndexTarget";

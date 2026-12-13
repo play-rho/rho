@@ -289,6 +289,14 @@ fn main() -> i32 {
   ["str/from-bytes-lossy", 'fn main() -> i32 {\n  let mut c080 = bytes_new();\n  c080.push(0xc0);\n  c080.push(0x80);\n  let mut eda080 = bytes_new();\n  eda080.push(0xed);\n  eda080.push(0xa0);\n  eda080.push(0x80);\n  let mut trunc = bytes_new();\n  trunc.push(0xf0);\n  trunc.push(0x9f);\n  trunc.push(0x98);\n  let a = string::from_bytes_lossy(c080).len();\n  let b = string::from_bytes_lossy(eda080).len();\n  let c = string::from_bytes_lossy(trunc).len();\n  return a * 100 + b * 10 + c;\n}\n', "", 693],
   ["str/into-bytes-roundtrip", 'fn main() -> i32 {\n  let s = "héllo 😀";\n  let b = s.into_bytes();\n  if b.len() != 11 {\n    return 1;\n  }\n  match string::from_bytes(b) {\n    Some(t) => {\n      if t == s {\n        return 7;\n      }\n      return 2;\n    }\n    None => {\n      return 3;\n    }\n  }\n}\n', "", 7],
   ["bytes/map-key-content-eq", 'fn main() -> i32 {\n  let mut m: Map[Bytes, i32] = map_new();\n  let mut k1 = bytes_new();\n  k1.push(104);\n  let mut k2 = bytes_new();\n  k2.push(104);\n  m.set(k1, 5);\n  m.set(k2, 7);\n  let mut probe = bytes_new();\n  probe.push(104);\n  match m.get(probe) {\n    Some(v) => {\n      return m.len() * 10 + v;\n    }\n    None => {\n      return 0;\n    }\n  }\n}\n', "", 17],
+  // Bytes index write: `b[i] = v` overwrites one byte in place (the store
+  // keeps the value's low eight bits, push's law), the 0/255 edges read back
+  // exactly, and the buffer ends leak-free.
+  ["bytes/index-write-edges", 'fn main() -> i32 {\n  let mut b = bytes_new();\n  b.push(0);\n  b.push(255);\n  b[0] = 255;\n  b[1] = 0;\n  b.set(0, 0);\n  bytes_set(b, 1, 255);\n  return b[0] + b[1];\n}\n', "", 255],
+  // The compound form reads the byte as i32, applies the operator and stores
+  // the low eight bits: 250 + 8 wraps to 2 inside a loop (the shape the hoist
+  // guards), and the loop ends at zero live objects.
+  ["bytes/index-compound-loop", 'fn main() -> i32 {\n  let mut b = bytes_new();\n  b.push(250);\n  b.push(10);\n  let mut i = 0;\n  while i < 2 {\n    b[i] += 8;\n    i += 1;\n  }\n  return b[0] * 100 + b[1];\n}\n', "", 218],
 
   // ---- closures & function values ----
   // Method value: `h.op` is a closure over a by-value copy of the receiver.
@@ -440,6 +448,13 @@ fn main() -> i32 {
   ["iter/set", 'fn main() -> i32 {\n  let s: Set[i32] = set_new();\n  s.add(3);\n  s.add(1);\n  s.add(4);\n  s.add(1);\n  let mut sum = 0;\n  for x in s {\n    sum += x;\n  }\n  return sum;\n}\n', "", 8],
   ["iter/bytes", 'fn main() -> i32 {\n  let b = bytes_new();\n  b.push(10);\n  b.push(20);\n  b.push(30);\n  b.push(255);\n  b.push(300);\n  let mut sum: i32 = 0;\n  for v in b {\n    sum += v as i32;\n  }\n  return sum;\n}\n', "", 359],
   ["iter/map-keys", 'fn main() -> i32 {\n  let m: Map[i32, i32] = map_new();\n  m.set(4, 40);\n  m.set(2, 20);\n  m.set(9, 90);\n  m.set(4, 41);\n  let mut sum = 0;\n  for k in m.keys() {\n    sum += k;\n  }\n  for v in m.values() {\n    sum += v;\n  }\n  return sum;\n}\n', "", 166],
+  // The in-place update law: set on an existing key overwrites the entry's
+  // value slot and keeps its position in the table's slot order (no remove +
+  // reinsert), the replaced heap value is released exactly once, and a pair
+  // taken out before the update keeps the OLD value readable. A leak would
+  // end this probe with live objects; a double release would corrupt the
+  // snapshot pair.
+  ["map/set-updates-in-place", 'fn main() -> i32 {\n  let m: Map[string, string] = map_new();\n  m.set("a", "one");\n  m.set("b", "two");\n  m.set("c", "three");\n  m.remove("b");\n  let mut before = 0;\n  for k in m.keys() {\n    before = before * 31 + k.len();\n  }\n  let mut snap: Array[(string, string)] = array_new();\n  for kv in m {\n    snap.push(kv);\n  }\n  m.set("a", "ONE");\n  m.set("c", "THREE");\n  m.set("a", "uno");\n  let mut after = 0;\n  for k in m.keys() {\n    after = after * 31 + k.len();\n  }\n  if before != after {\n    return 1;\n  }\n  let mut gotA = "";\n  let mut gotC = "";\n  for kv in snap {\n    if kv.0 == "a" {\n      gotA = kv.1;\n    }\n    if kv.0 == "c" {\n      gotC = kv.1;\n    }\n  }\n  if gotA != "one" {\n    return 2;\n  }\n  if gotC != "three" {\n    return 3;\n  }\n  let mut sum = 0;\n  for v in m.values() {\n    sum += v.len();\n  }\n  if sum != 8 {\n    return 4;\n  }\n  return 0;\n}\n', "", 0],
   ["iter/set-string-no-leak", 'fn main() -> i32 {\n  let s: Set[string] = set_new();\n  s.add("alpha");\n  s.add("beta");\n  s.add("alpha");\n  let mut n = 0;\n  for t in s {\n    n += t.len();\n  }\n  return n;\n}\n', "", 9],
   ["iter/map-keys-no-leak", 'fn main() -> i32 {\n  let m: Map[string, i32] = map_new();\n  m.set("a", 5);\n  m.set("bb", 7);\n  m.set("ccc", 9);\n  let mut sum = 0;\n  for k in m.keys() {\n    sum += k.len();\n  }\n  return sum;\n}\n', "", 6],
 
@@ -922,6 +937,12 @@ fn main() -> i32 {
   // The canonical loop elides its checks (range analysis) and still reads and
   // writes every element correctly, leak-free.
   ["bounds/elided-loop-sum", 'fn main() -> i32 {\n  let mut a: Array[i32] = array_new();\n  let mut i = 0;\n  while i < 10 {\n    a.push(i);\n    i += 1;\n  }\n  let mut s = 0;\n  for j in 0..a.len() {\n    s += a.get(j);\n    a.set(j, s);\n  }\n  let mut t = 0;\n  for j in 0..a.len() {\n    t += a.get(j);\n  }\n  return t;\n}\n', "", 165],
+  // The Bytes element write checks like every other access: the record names
+  // the whole `b[i]` write site's index against the length.
+  ["bounds/bytes-write-oob-record", 'fn main() -> i32 {\n  let mut b = bytes_new();\n  b.push(1);\n  b[1] = 2;\n  return b[0];\n}\n', "TRAP-OOB", [1, 1]],
+  // A negative Bytes write index wraps unsigned under the check and reports
+  // the value the program computed.
+  ["bounds/bytes-write-negative-record", 'fn main() -> i32 {\n  let mut b = bytes_new();\n  b.push(1);\n  let i = 0 - 3;\n  b[i] = 9;\n  return b[0];\n}\n', "TRAP-OOB", [-3, 1]],
 
   // ---- interval analysis (plain-local bounds, build-law lengths) ----
   // The fir-shaped loop: plain-local bounds (taps, total), the receiver

@@ -118,7 +118,9 @@ conversions are explicit with `as` (see the cast table in section 3).
   reachable only under its old content.
 - `Set[T]`: the same hash table under the same key restriction, with `add`, `has`,
   `remove` and `len`. A `for` loop iterates its live elements.
-- `Bytes`: a growable byte buffer (`push`, `get`, `len`). A `for` loop yields its bytes.
+- `Bytes`: a growable byte buffer (`push`, `get`, `set`, `len`). A `for` loop yields its
+  bytes; `set` (and the `b[i] = v` sugar) overwrites one byte in place, storing the
+  value's low eight bits — the same store `push` writes with.
 
 ### Indexing sugar
 
@@ -127,14 +129,19 @@ forms included (`a[i] += 1` reads, computes and writes back). Each spelling lowe
 the exact builtin the equivalent `.get(i)` / `.set(i, v)` call carries, bounds-checked
 the same way, with the whole `a[i]` expression — not the call — as the reported trap
 site. Reads work on `Array[T]` (yielding the element) and on `Bytes` (yielding an `i32`
-in 0..255); writes only on `Array[T]` — and like `set`, an index write needs no `mut` on
-the binding holding the array: the array object itself is what mutates. Maps, sets and
-strings take no index: the diagnostics name their
+in 0..255); writes on both — a `Bytes` write stores the value's low eight bits, so a
+compound form wraps at the byte edge exactly as `push` does. Like `set`, an index write
+needs no `mut` on the binding holding the collection: the array or buffer object itself
+is what mutates. Maps, sets and strings take no index: the diagnostics name their
 accessors instead (`m.get(k)` / `m.set(k, v)`, `s.has(v)`, and for strings `for..in` or
 `s.char_at(i)`), and indexing any other type is rejected outright.
 
 Iterating a hash table visits its entries in slot order, i.e. hash-table order: that
-order is unspecified and may change between releases.
+order is unspecified and may change between releases. A `set` on a key the table
+already holds updates that entry in place — the entry keeps its slot, so its position
+in this order survives value-only updates — and releases the replaced value exactly
+once; a key or value taken out beforehand (a snapshot pair) holds its own reference
+and is untouched.
 
 ## 3. Statements, expressions and patterns
 

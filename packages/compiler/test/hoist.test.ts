@@ -202,5 +202,27 @@ fn main() -> i32 {
       "9505",
       "i32 compound subtract and a cross-element add stay exact",
     );
+    // The Bytes flavor: `b[i] op= v` is exactly `b.set(i, b.get(i) op v)` —
+    // the read answers i32, the store keeps the low eight bits, and the
+    // receiver is borrowed for the read and consumed by the write-back, so
+    // the loop-carried shape that tripped the array hoist must stay exact
+    // (and leak-free) here too: 250 + 8 stores 2, 10 + 8 stores 18.
+    assert.equal(
+      String(
+        await run(`fn main() -> i32 {
+  let mut b = bytes_new();
+  b.push(250);
+  b.push(10);
+  let mut i = 0;
+  while i < 2 {
+    b[i] += 8;
+    i += 1;
+  }
+  b[0] * 100 + b[1]
+}`),
+      ),
+      "218",
+      "Bytes compound add wraps at the byte edge in a loop",
+    );
   });
 });
