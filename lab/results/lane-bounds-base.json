@@ -1,0 +1,123 @@
+{
+  "date": "2026-12-13",
+  "machine": {
+    "node": "v24.1.0",
+    "v8": "13.6.233.10-node.16",
+    "cpu": "Apple M4 Pro",
+    "os": "darwin arm64 25.2.0",
+    "rustc": "rustc 1.92.0 (ded5c06cf 2025-12-08)",
+    "cargo": "cargo 1.92.0 (344c4567c 2025-10-21)",
+    "wasmtime": "wasmtime 40.0.0 (0807b003e 2025-12-22)"
+  },
+  "method": "3 warm-up runs, then best of 5 wall-clock (performance.now) per implementation; the timed unit is deterministic input generation + kernel + exact checksum (rho prints the checksum line inside the timed main, js/rust return it to the host). rho modules are compiled by @play-rho/compiler and run in Node via WebAssembly.instantiate with rho's WASI host shim; startup (compile, instantiate, first call) is recorded separately. wasmtime numbers are CLI process spawns (one warm-up, best of 3) and include process start and engine compile. Rust is built with cargo --release --offline for wasm32-unknown-unknown and instantiated with empty imports on V8. memory_growth_pages is the linear-memory growth in 64 KiB pages observed over one default rho run.",
+  "kernels": {
+    "mandel": {
+      "description": "Mandelbrot escape counts, f64",
+      "params": "1600x1000 grid, up to 255 iterations per pixel",
+      "small_params": "200x125 grid, up to 255 iterations per pixel",
+      "checksum_definition": "sum of escape iteration counts (exact integer)",
+      "checksums": {
+        "default": "99989452",
+        "small": "1562711",
+        "rust_default": "99989452",
+        "rust_small": "1562711",
+        "js_default": "99989452",
+        "js_small": "1562711"
+      },
+      "rho_ms": 184.97,
+      "rust_ms": 180.58,
+      "js_ms": 181.66,
+      "wasmtime_ms": 198.28,
+      "ratio_rust": 1.02,
+      "ratio_js": 1.02,
+      "bytes": 3917,
+      "startup": {
+        "compile_ms": 2.27,
+        "instantiate_ms": 0.66,
+        "first_call_ms": 191.82
+      },
+      "memory_growth_pages": 0
+    },
+    "fir": {
+      "description": "32-tap FIR filter, f32",
+      "params": "2^21 f32 samples, 32 fixed taps",
+      "small_params": "2^16 f32 samples, 32 fixed taps",
+      "checksum_definition": "sum of the raw f32 bit patterns of the outputs (bit-exact)",
+      "checksums": {
+        "default": "4483884111405158",
+        "small": "140155835816922",
+        "rust_default": "4483884111405158",
+        "rust_small": "140155835816922",
+        "js_default": "4483884111405158",
+        "js_small": "140155835816922"
+      },
+      "rho_ms": 50.43,
+      "rust_ms": 20.95,
+      "js_ms": 98.57,
+      "wasmtime_ms": 58.99,
+      "ratio_rust": 2.41,
+      "ratio_js": 0.51,
+      "bytes": 4695,
+      "startup": {
+        "compile_ms": 3.58,
+        "instantiate_ms": 0.18,
+        "first_call_ms": 52.11
+      },
+      "memory_growth_pages": 685
+    },
+    "luma": {
+      "description": "luma reduce over RGBA8, integer weights",
+      "params": "1920x1080, 20 frames",
+      "small_params": "480x270, 2 frames",
+      "checksum_definition": "sum of luma bytes (exact integer)",
+      "checksums": {
+        "default": "5266964821",
+        "small": "32895964",
+        "rust_default": "5266964821",
+        "rust_small": "32895964",
+        "js_default": "5266964821",
+        "js_small": "32895964"
+      },
+      "rho_ms": 190.15,
+      "rust_ms": 73.22,
+      "js_ms": 204.27,
+      "wasmtime_ms": 200.61,
+      "ratio_rust": 2.6,
+      "ratio_js": 0.93,
+      "bytes": 4391,
+      "startup": {
+        "compile_ms": 1.78,
+        "instantiate_ms": 0.27,
+        "first_call_ms": 192.08
+      },
+      "memory_growth_pages": 129
+    },
+    "fnv": {
+      "description": "FNV-1a 64 over a pseudo-random byte buffer",
+      "params": "1 MiB of pseudo-random bytes",
+      "small_params": "64 KiB of pseudo-random bytes",
+      "checksum_definition": "the FNV-1a 64 digest (exact integer, printed as the signed i64 reading)",
+      "checksums": {
+        "default": "4282374358021653509",
+        "small": "4579857950290183545",
+        "rust_default": "4282374358021653509",
+        "rust_small": "4579857950290183545",
+        "js_default": "4282374358021653509",
+        "js_small": "4579857950290183545"
+      },
+      "rho_ms": 2.45,
+      "rust_ms": 2.08,
+      "js_ms": 38.34,
+      "wasmtime_ms": 12.71,
+      "ratio_rust": 1.18,
+      "ratio_js": 0.06,
+      "bytes": 4387,
+      "startup": {
+        "compile_ms": 0.95,
+        "instantiate_ms": 0.13,
+        "first_call_ms": 2.49
+      },
+      "memory_growth_pages": 45
+    }
+  }
+}

@@ -1067,6 +1067,416 @@ describe("bounds: interval analysis (uncertainty keeps the check)", () => {
   });
 });
 
+describe("bounds: interval analysis (condition length reads)", () => {
+  // The condition-snapshot law: `while k < a.len()` reads the length inside
+  // the loop's own condition block, so the result slot holds the length as
+  // of THIS iteration's check. The law is sound because the interval body
+  // walk refuses every loop whose body could change any length; every test
+  // below that mutates the length (directly or through an alias) must keep
+  // its checks.
+
+  /** The main function's element-access call names, renamed or not. */
+  function accessNames(ir: NonNullable<ReturnType<typeof compile>["ir"]>): string[] {
+    return allCalls(ir).filter((n) => /rho_(array|bytes)_(get|set)/.test(n));
+  }
+
+  it("a length read in the condition elides (while k < a.len())", async () => {
+    const value = await runMain(
+      `fn main() -> i32 {
+        let mut a: Array[i32] = array_new();
+        let mut i = 0;
+        while i < 4 { a.push(i * 10); i += 1; }
+        let mut s = 0;
+        let mut k = 0;
+        while k < a.len() { s += a.get(k); k += 1; }
+        s
+      }`,
+    );
+    assert.equal(value, 0 + 10 + 20 + 30);
+  });
+
+  it("the same shape elides structurally (no checked access left)", () => {
+    const result = compile(
+      `fn main() -> i32 {
+        let mut a: Array[i32] = array_new();
+        let mut i = 0;
+        while i < 4 { a.push(i); i += 1; }
+        let mut s = 0;
+        let mut k = 0;
+        while k < a.len() { s += a.get(k); k += 1; }
+        s
+      }`,
+    );
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    const names = accessNames(result.ir!);
+    assert.ok(names.length >= 1, "the loop has its get");
+    assert.ok(
+      names.every((n) => n.includes("_unchecked")),
+      "every access elided, got " + JSON.stringify(names),
+    );
+  });
+
+  it("the condition read elides on a parameter receiver", () => {
+    // The common shape: the array arrives as a parameter, so no build law
+    // or prefix snapshot can exist — the condition's own read is the only
+    // length observation, and the law needs nothing else.
+    const result = compile(
+      `fn sum(xs: Array[i32]) -> i32 {
+        let mut s = 0;
+        let mut k = 0;
+        while k < xs.len() { s += xs.get(k); k += 1; }
+        s
+      }
+      fn main() -> i32 {
+        let mut a: Array[i32] = array_new();
+        let mut i = 0;
+        while i < 4 { a.push(i); i += 1; }
+        sum(a)
+      }`,
+    );
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    const sum = result.ir!.funcs.find((fn) => fn.name === "sum")!;
+    assert.ok(callsOf(sum).includes("rho_array_get_unchecked_b"), "the parameter loop elided");
+    assert.ok(!callsOf(sum).includes("rho_array_get_b"), "no checked get left");
+  });
+
+  it("a computed condition length (k < a.len() - 1) elides", () => {
+    const result = compile(
+      `fn main() -> i32 {
+        let mut a: Array[i32] = array_new();
+        let mut i = 0;
+        while i < 4 { a.push(i); i += 1; }
+        let mut s = 0;
+        let mut k = 0;
+        while k < a.len() - 1 { s += a.get(k); k += 1; }
+        s
+      }`,
+    );
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    assert.ok(accessNames(result.ir!).every((n) => n.includes("_unchecked")));
+  });
+
+  it("a condition length read over Bytes elides", () => {
+    const result = compile(
+      `fn main() -> i32 {
+        let mut b: Bytes = bytes_new();
+        let mut i = 0;
+        while i < 4 { b.push(i); i += 1; }
+        let mut s = 0;
+        let mut k = 0;
+        while k < b.len() { s += b.get(k) as i32; k += 1; }
+        s
+      }`,
+    );
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    assert.ok(accessNames(result.ir!).every((n) => n.includes("_unchecked")));
+  });
+
+  it("a push inside a condition-length loop keeps the checks", () => {
+    // The length the condition reads would change between the check and
+    // the use (the push grows the array mid-body), so the whole loop is
+    // refused.
+    const result = compile(
+      `fn main() -> i32 {
+        let mut a: Array[i32] = array_new();
+        let mut i = 0;
+        while i < 4 { a.push(i); i += 1; }
+        let mut s = 0;
+        let mut k = 0;
+        while k < a.len() {
+          a.push(k);
+          s += a.get(k);
+          k += 1;
+        }
+        s
+      }`,
+    );
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    assert.ok(accessNames(result.ir!).every((n) => !n.includes("_unchecked")), "checks stay");
+  });
+
+  it("an alias pushed between the check and the use keeps the checks", () => {
+    // `b` is the same object as `a`: the push reaches the condition's
+    // receiver through the alias, so the snapshot is not stable.
+    const result = compile(
+      `fn main() -> i32 {
+        let mut a: Array[i32] = array_new();
+        let mut i = 0;
+        while i < 4 { a.push(i); i += 1; }
+        let b = a;
+        let mut s = 0;
+        let mut k = 0;
+        while k < a.len() {
+          b.push(0);
+          s += a.get(k);
+          k += 1;
+        }
+        s
+      }`,
+    );
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    assert.ok(accessNames(result.ir!).every((n) => !n.includes("_unchecked")), "checks stay");
+  });
+
+  it("rebinding the receiver inside a condition-length loop keeps the checks", () => {
+    // The condition would re-read the length of whichever object the slot
+    // names after the rebind — a proof this pass does not attempt (the
+    // slot's identity is pinned at recognition; the body walk refuses any
+    // rebinding of a tracked receiver).
+    const result = compile(
+      `fn main() -> i32 {
+        let mut a: Array[i32] = array_new();
+        let mut i = 0;
+        while i < 4 { a.push(i); i += 1; }
+        let mut other: Array[i32] = array_new();
+        other.push(0);
+        let mut s = 0;
+        let mut k = 0;
+        while k < a.len() {
+          if k == 2 { a = other; }
+          s += a.get(k);
+          k += 1;
+        }
+        s
+      }`,
+    );
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    assert.ok(accessNames(result.ir!).every((n) => !n.includes("_unchecked")), "checks stay");
+  });
+
+  it("a foreign safe read inside a condition-length loop refuses the loop", () => {
+    const result = compile(
+      `fn main() -> i32 {
+        let mut a: Array[i32] = array_new();
+        let mut i = 0;
+        while i < 4 { a.push(i); i += 1; }
+        let mut b: Array[i32] = array_new();
+        b.push(7);
+        b.push(8);
+        let mut s = 0;
+        let mut k = 0;
+        while k < a.len() {
+          s += b.get(k);
+          k += 1;
+        }
+        s
+      }`,
+    );
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    assert.ok(accessNames(result.ir!).every((n) => !n.includes("_unchecked")), "checks stay");
+  });
+
+  it("a zip conjunction keeps the checks (the min law is not proven)", () => {
+    // `i < a.len() && i < b.len()` lowers to an `if` inside the condition
+    // block: not a shape this pass's condition law scans, and the min bound
+    // it implies needs relational reasoning the exact-fold gate cannot
+    // express. Deliberately refused — the proof would need a min form and
+    // an inequality gate, not a fold.
+    const result = compile(
+      `fn main() -> i32 {
+        let mut a: Array[i32] = array_new();
+        let mut b: Array[i32] = array_new();
+        let mut i = 0;
+        while i < 4 { a.push(i); b.push(i); i += 1; }
+        let mut s = 0;
+        let mut k = 0;
+        while k < a.len() && k < b.len() { s += a.get(k) + b.get(k); k += 1; }
+        s
+      }`,
+    );
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    assert.ok(accessNames(result.ir!).every((n) => !n.includes("_unchecked")), "checks stay");
+  });
+});
+
+describe("bounds: interval analysis (descending walks)", () => {
+  // The mirrored induction: `j >= 0` / `j > lo` with every body write the
+  // single step `j -= c` (c >= 1). Every body entry observed the condition
+  // true (j >= lo, or j >= lo + 1 strict), j never increases, so the body
+  // interval at a pre-step site is [lo, init] — with init = len - 1 the
+  // init form cancels the length snapshot atom exactly. Sites past the
+  // step dip below lo (the last iteration reaches lo - c) and must keep
+  // their checks; symbolic low bounds are refused like symbolic lows
+  // everywhere.
+
+  function accessNames(ir: NonNullable<ReturnType<typeof compile>["ir"]>): string[] {
+    return allCalls(ir).filter((n) => /rho_(array|bytes)_(get|set)/.test(n));
+  }
+
+  it("a reversed walk (j from len - 1 down to 0) elides", () => {
+    const result = compile(
+      `fn main() -> i32 {
+        let mut a: Array[i32] = array_new();
+        let mut i = 0;
+        while i < 4 { a.push(i * 3); i += 1; }
+        let mut s = 0;
+        let mut j = a.len() - 1;
+        while j >= 0 { s += a.get(j); j -= 1; }
+        s
+      }`,
+    );
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    assert.ok(accessNames(result.ir!).every((n) => n.includes("_unchecked")), "elided");
+  });
+
+  it("a reversed walk computes the right sum at runtime", async () => {
+    const value = await runMain(
+      `fn main() -> i32 {
+        let mut a: Array[i32] = array_new();
+        let mut i = 0;
+        while i < 5 { a.push(i + 1); i += 1; }
+        let mut s = 0;
+        let mut j = a.len() - 1;
+        while j >= 0 { s = s * 10 + a.get(j); j -= 1; }
+        s
+      }`,
+    );
+    // j = 4..0: digits 5,4,3,2,1
+    assert.equal(value, 54321);
+  });
+
+  it("the mirrored spelling (0 <= j) elides", () => {
+    const result = compile(
+      `fn main() -> i32 {
+        let mut a: Array[i32] = array_new();
+        let mut i = 0;
+        while i < 4 { a.push(i); i += 1; }
+        let mut s = 0;
+        let mut j = a.len() - 1;
+        while 0 <= j { s += a.get(j); j -= 1; }
+        s
+      }`,
+    );
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    assert.ok(accessNames(result.ir!).every((n) => n.includes("_unchecked")), "elided");
+  });
+
+  it("a strict descending bound (j > 0) elides its reads", () => {
+    const result = compile(
+      `fn main() -> i32 {
+        let mut a: Array[i32] = array_new();
+        let mut i = 0;
+        while i < 4 { a.push(i); i += 1; }
+        let mut s = 0;
+        let mut j = a.len() - 1;
+        while j > 0 { s += a.get(j); j -= 1; }
+        s
+      }`,
+    );
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    assert.ok(accessNames(result.ir!).every((n) => n.includes("_unchecked")), "elided");
+  });
+
+  it("a descending step of 2 elides its entry reads", async () => {
+    // Entry values pass `j >= 0`, so the reads are in range regardless of
+    // the step; the elided loop must agree with the checked one exactly.
+    const value = await runMain(
+      `fn main() -> i32 {
+        let mut a: Array[i32] = array_new();
+        let mut i = 0;
+        while i < 7 { a.push(i * i); i += 1; }
+        let mut s = 0;
+        let mut j = a.len() - 1;
+        while j >= 0 { s += a.get(j); j -= 2; }
+        s
+      }`,
+    );
+    // j = 6, 4, 2, 0: 36 + 16 + 4 + 0
+    assert.equal(value, 56);
+  });
+
+  it("a snapshot-initialized reversed walk (n = a.len()) elides", () => {
+    const result = compile(
+      `fn main() -> i32 {
+        let mut a: Array[i32] = array_new();
+        let mut i = 0;
+        while i < 4 { a.push(i); i += 1; }
+        let n = a.len();
+        let mut s = 0;
+        let mut j = n - 1;
+        while j >= 0 { s += a.get(j); j -= 1; }
+        s
+      }`,
+    );
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    assert.ok(accessNames(result.ir!).every((n) => n.includes("_unchecked")), "elided");
+  });
+
+  it("a use after the descending step keeps its check", () => {
+    // The last iteration's post-step value is -1: the interval's low
+    // endpoint dips below the condition bound, so the proof must fail.
+    const result = compile(
+      `fn main() -> i32 {
+        let mut a: Array[i32] = array_new();
+        let mut i = 0;
+        while i < 4 { a.push(i); i += 1; }
+        let mut s = 0;
+        let mut j = a.len() - 1;
+        while j >= 0 {
+          s += a.get(j);
+          j -= 1;
+          s += a.get(j);
+        }
+        s
+      }`,
+    );
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    const names = accessNames(result.ir!);
+    assert.ok(names.some((n) => !n.includes("_unchecked")), "the post-step get keeps its check");
+  });
+
+  it("a descending walk with a symbolic bound keeps its checks", () => {
+    // `j >= b.len()` — the low endpoint is another array's length atom:
+    // symbolic lows are refused (they could hide a negative runtime value).
+    const result = compile(
+      `fn main() -> i32 {
+        let mut a: Array[i32] = array_new();
+        let mut b: Array[i32] = array_new();
+        let mut i = 0;
+        while i < 4 { a.push(i); b.push(i); i += 1; }
+        let mut s = 0;
+        let mut j = a.len() - 1;
+        while j >= b.len() { s += a.get(j); j -= 1; }
+        s
+      }`,
+    );
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    assert.ok(accessNames(result.ir!).every((n) => !n.includes("_unchecked")), "checks stay");
+  });
+
+  it("a descending init within the wrap headroom keeps its checks", () => {
+    // init = i32 max: the form headroom gate refuses any endpoint at or
+    // past 2^30, so nothing this law renames can come near a wrap.
+    const result = compile(
+      `fn main() -> i32 {
+        let mut a: Array[i32] = array_new();
+        a.push(1);
+        let mut s = 0;
+        let mut j = 2147483647;
+        while j >= 0 { s += a.get(j); j -= 1; }
+        s
+      }`,
+    );
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    assert.ok(accessNames(result.ir!).every((n) => !n.includes("_unchecked")), "checks stay");
+  });
+
+  it("a reversed walk over an empty array runs vacuously", async () => {
+    // len = 0 makes the init -1: the condition fails at once, the body
+    // never runs, and the elided code must not touch memory.
+    const value = await runMain(
+      `fn main() -> i32 {
+        let mut a: Array[i32] = array_new();
+        let mut s = 0;
+        let mut j = a.len() - 1;
+        while j >= 0 { s += a.get(j); j -= 1; }
+        s
+      }`,
+    );
+    assert.equal(value, 0);
+  });
+});
+
 describe("bounds: interval analysis (the traps must survive the proofs)", () => {
   it("a site after the step keeps its check and traps at the interval edge", async () => {
     // The step runs BEFORE the get: the observed value is one past the
@@ -1173,6 +1583,75 @@ describe("bounds: interval analysis (the traps must survive the proofs)", () => 
     assert.equal(rec.kind, TRAP_KIND_INDEX_OOB);
     assert.equal(rec.index, 5);
     assert.equal(rec.length, 5);
+  });
+
+  it("an inclusive condition length read keeps its check and traps at the length", async () => {
+    // `k <= a.len()` admits the index equal to the length: the fold gives
+    // difference 0, below the required slack, so the check must stay —
+    // and fire, because the loop really does run one iteration too many.
+    const rec = await trapRecord(
+      `fn main() -> i32 {
+        let mut a: Array[i32] = array_new();
+        let mut i = 0;
+        while i < 4 { a.push(i); i += 1; }
+        let mut s = 0;
+        let mut k = 0;
+        while k <= a.len() { s += a.get(k); k += 1; }
+        s
+      }`,
+    );
+    assert.equal(rec.kind, TRAP_KIND_INDEX_OOB);
+    assert.equal(rec.index, 4);
+    assert.equal(rec.length, 4);
+  });
+
+  it("a post-step site in a zip loop keeps its check and traps", async () => {
+    // The zip conjunction is refused wholesale (see the proven-shapes
+    // block), so every read here stays checked — and the post-step use
+    // really does run one past the end.
+    const rec = await trapRecord(
+      `fn main() -> i32 {
+        let mut a: Array[i32] = array_new();
+        let mut b: Array[i32] = array_new();
+        let mut i = 0;
+        while i < 4 { a.push(i); b.push(i); i += 1; }
+        let mut s = 0;
+        let mut k = 0;
+        while k < a.len() && k < b.len() {
+          s += a.get(k);
+          k += 1;
+          s += a.get(k);
+        }
+        s
+      }`,
+    );
+    assert.equal(rec.kind, TRAP_KIND_INDEX_OOB);
+    assert.equal(rec.index, 4);
+    assert.equal(rec.length, 4);
+  });
+
+  it("a post-step site in a descending walk keeps its check and traps at -1", async () => {
+    // The last iteration steps to -1 and the post-step use reads it: the
+    // descending law must refuse sites below its low bound, and the check
+    // must fire (a negative index wraps to a huge unsigned one).
+    const rec = await trapRecord(
+      `fn main() -> i32 {
+        let mut a: Array[i32] = array_new();
+        let mut i = 0;
+        while i < 4 { a.push(i); i += 1; }
+        let mut s = 0;
+        let mut j = a.len() - 1;
+        while j >= 0 {
+          s += a.get(j);
+          j -= 1;
+          s += a.get(j);
+        }
+        s
+      }`,
+    );
+    assert.equal(rec.kind, TRAP_KIND_INDEX_OOB);
+    assert.equal(rec.index, -1);
+    assert.equal(rec.length, 4);
   });
 });
 
@@ -1509,7 +1988,42 @@ fn main() -> i32 {
   it("rebinding a root slot kills its own law, not the source's", () => {
     // `ys = xs` inside the body makes the slot `ys` name a different object
     // from that point on: ys's length law must die (the second loop's reads
-    // stay checked) while xs's law survives (the first loop's reads elide).
+    // stay checked — its bound is a plain local, so no new law can rescue
+    // it) while xs's law survives (the first loop's reads elide).
+    const result = compile(`fn main() -> i32 {
+  let mut xs: Array[i32] = array_new();
+  let mut i = 0;
+  while i < 10 { xs.push(i); i += 1; }
+  let mut ys: Array[i32] = array_new();
+  ys.push(1);
+  let mut s = 0;
+  let mut j = 0;
+  while j < 10 {
+    s += xs.get(j);
+    if j == 3 { ys = xs; }
+    j += 1;
+  }
+  let mut t = 0;
+  let mut k = 0;
+  while k < 10 {
+    t += ys.get(k);
+    k += 1;
+  }
+  s + t
+}`);
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    const names = allCalls(result.ir!);
+    assert.ok(names.includes("rho_array_get_unchecked_b"), "xs's proof survives the other slot's rebind");
+    assert.ok(names.includes("rho_array_get_b"), "ys's law dies at the rebind: the second loop keeps its checks");
+  });
+
+  it("a rebind before a length-in-condition loop does not break that loop", () => {
+    // The same rebind, but the second loop's condition reads the length
+    // fresh (`while k < ys.len()`): the condition-snapshot law re-reads the
+    // CURRENT object's length at every check and the body provably cannot
+    // change it, so the stale prefix law is irrelevant and the reads elide.
+    // (This is exactly the shape the previous test's second loop used to
+    // keep checked, before the condition snapshot existed.)
     const result = compile(`fn main() -> i32 {
   let mut xs: Array[i32] = array_new();
   let mut i = 0;
@@ -1533,8 +2047,9 @@ fn main() -> i32 {
 }`);
     assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
     const names = allCalls(result.ir!);
-    assert.ok(names.includes("rho_array_get_unchecked_b"), "xs's proof survives the other slot's rebind");
-    assert.ok(names.includes("rho_array_get_b"), "ys's law dies at the rebind: the second loop keeps its checks");
+    assert.ok(names.includes("rho_array_get_unchecked_b"), "xs's proof survives");
+    const gets = names.filter((n) => n === "rho_array_get" || n === "rho_array_get_b" || n === "rho_array_get_unchecked_b");
+    assert.equal(gets.length, gets.filter((n) => n.includes("_unchecked")).length, "every get elided: the cond snapshot re-reads the rebound slot's length");
   });
 
   it("a field store to a tracked root inside the body keeps the checks", () => {

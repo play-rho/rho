@@ -586,7 +586,10 @@ Works today:
   in debug builds) and `unreachable(msg)` trap as `assertion failed: <msg>` — the message
   must be a string literal, because the host reads it from the module's string pool after
   the trap. Where a loop provably reads in range — the canonical `for i in 0..a.len() {
-  ... a.get(i) ... a.set(i, v) ... }` shape, a `while` over a snapshotted length, and
+  ... a.get(i) ... a.set(i, v) ... }` shape, a `while` over a snapshotted length, a
+  length read in the condition itself (`while k < a.len()`: the check re-reads the
+  current length every iteration and the body provably cannot change it), a reversed
+  walk (`j = a.len() - 1; while j >= 0 { ... a.get(j); j -= 1 }`), and
   `for x in a` bodies that cannot reach the sequence — the compiler drops the checks itself.
   Loops the counting proof rejects get a second chance: an interval analysis over the
   loop's integer state elides affine indexes — `xs.get(idx - k2)` over nested inductions,

@@ -1,5 +1,5 @@
 // title: Bounds checks and the unchecked hatch
-// expect: 56
+// expect: 84
 
 // Every a.get(i) / a.set(i, v) / b.get(i) is bounds-checked: an index past
 // the end, or negative, traps with a rho file, line and column (rho run
@@ -30,14 +30,33 @@ fn main() -> i32 {
     s += a.get(j);
     j += 1;
   }
-  // The shape the prover refuses: the length is re-read on every
-  // iteration, so nothing pins it for the whole loop. THIS is where the
-  // explicit hatch is the honest spelling.
+  // The length re-read in the condition (`while k < a.len()`) is proven
+  // too: the check re-reads the current length every iteration and the
+  // body provably cannot change it. That proof covers only the array the
+  // condition names: `b.get(k)` below stays checked, because nothing in
+  // this loop's bound says anything about b's length.
+  let mut b: Array[i32] = array_new();
+  let mut m = 0;
+  while m < 8 {
+    b.push(m);
+    m += 1;
+  }
   s = 0;
   let mut k = 0;
   while k < a.len() {
-    s += a.getUnchecked(k);
+    s += a.get(k) + b.get(k);
     k += 1;
+  }
+  // The shape the prover refuses — and here the honest spelling of that
+  // refusal is the hatch: the loop's bound pins `a`'s length, but `b` is
+  // read WITHOUT any bound of its own, so reading b past its end cannot be
+  // ruled out. THIS is where getUnchecked is the author's explicit
+  // guarantee (b holds at least a.len() items).
+  s = 0;
+  let mut k2 = 0;
+  while k2 < a.len() {
+    s += a.get(k2) + b.getUnchecked(k2);
+    k2 += 1;
   }
   s
 }
