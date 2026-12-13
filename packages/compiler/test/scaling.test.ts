@@ -12,9 +12,12 @@ import { performance } from "node:perf_hooks";
  * smoke alarm, not a benchmark. Every shape must also stay far under a flat
  * 5-second ceiling, catching constant-factor blowups regardless of ratios.
  *
- * Each measurement is the median of three alternating runs, and sizes are
- * timed against their own baseline from the same process, so JIT warmup,
- * test-runner parallelism, and machine load mostly cancel.
+ * Each shape is timed `ROUNDS` times, alternating sizes so one load spike
+ * hits both, and the comparison uses the MINIMUM of each set: background
+ * load only ever inflates a wall-clock reading, never deflates it below the
+ * true cost, so the min of a few runs is the load-robust estimator (a median
+ * still folds a spike that lands on the deciding round — this failed once
+ * that way on a concurrently loaded machine).
  */
 
 const ABSOLUTE_CEILING_MS = 5_000;
@@ -166,13 +169,17 @@ function assertScalingCadence(name: string, make: (n: number) => string, base: n
   // Warm up JIT and module caches once per size before timing anything.
   medianCompileMs(small, 1);
   medianCompileMs(large, 1);
-  let smallMs = 0;
-  let largeMs = 0;
+  const smallTimes: number[] = [];
+  const largeTimes: number[] = [];
   for (let i = 0; i < ROUNDS; i++) {
     // Alternate so a load spike hits both sizes, not just one.
-    smallMs = medianCompileMs(small, 1);
-    largeMs = medianCompileMs(large, 1);
+    smallTimes.push(medianCompileMs(small, 1));
+    largeTimes.push(medianCompileMs(large, 1));
   }
+  // The min of each set: load inflates readings, never deflates them, so
+  // the fastest observed run is the closest to the true cost.
+  const smallMs = Math.min(...smallTimes);
+  const largeMs = Math.min(...largeTimes);
   assert.ok(largeMs < ABSOLUTE_CEILING_MS, `${name}: compile took ${largeMs.toFixed(0)}ms, over the ${ABSOLUTE_CEILING_MS}ms ceiling`);
   const limit = RATIO_LIMIT * smallMs + RATIO_SLACK_MS;
   assert.ok(
