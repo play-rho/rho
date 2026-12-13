@@ -99,6 +99,41 @@ describe("exportRows", () => {
     assert.deepEqual(exportRows(api.readRhoAbi(compileOk("fn main() -> i32 {\n  0\n}\n"))), []);
   });
 
+  it("renders the rich boundary kinds with their rho spellings", () => {
+    // The v2 section records string/Bytes/Array[byte] as kind bytes with no
+    // prim name; the rows show the type's rho spelling, and the panel's
+    // scalar inputs classify them as unsupported (the glue is the caller
+    // that handles them).
+    const rows = exportRows(
+      api.readRhoAbi(
+        compileOk(`pub fn echo(s: string) -> string {
+  s
+}
+pub fn sizes(b: Bytes) -> i32 {
+  b.len() as i32
+}
+pub fn flip(xs: Array[byte]) -> Array[byte] {
+  xs
+}
+fn main() -> i32 {
+  0
+}
+`),
+      ),
+    );
+    assert.deepEqual(
+      rows.map((row) => row.signature),
+      ["echo(string) -> string", "sizes(Bytes) -> i32", "flip(Array[byte]) -> Array[byte]"],
+    );
+    assert.deepEqual(rows[2]!.params, ["Array[byte]"]);
+    assert.equal(rows[2]!.result, "Array[byte]");
+    for (const row of rows) {
+      for (const param of row.params) {
+        assert.equal(scalarInputKind(param), "unsupported", `${row.name}(${param})`);
+      }
+    }
+  });
+
   it("formats a signature without and with a result", () => {
     assert.equal(formatSignature("mark", []), "mark()");
     assert.equal(formatSignature("add", ["i32", "i32"], "i32"), "add(i32, i32) -> i32");

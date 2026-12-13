@@ -876,6 +876,83 @@ fn main() -> i32 {
   ["extern/string-param-reject", 'extern "env" fn shout(s: string);\nfn main() {\n  0;\n}\n',
     "COMPILE-REJECT", 0],
 
+  // ---- rich boundary: strings and byte buffers cross as (ptr, len) ----
+  // The probes drive the generated glue's exact protocol by hand through the
+  // real pipeline: allocate with rho_abi_alloc, fill at ptr+20, pass (ptr,
+  // len), copy the result out, release with rho_abi_free. Leak checks pin
+  // the ownership law: a parameter buffer is the module's from the call on
+  // (no host free, live back to 0), a result is the host's until freed
+  // (live 1 before, 0 after; skipping the free leaves the leak in place).
+  ["boundary/string-echo", 'pub fn echo(s: string) -> string { s }\nfn main() -> i32 { 0 }\n',
+    "BOUNDARY",
+    { run: async ({ passText, ex, readText, expect, live }) => {
+        const r = ex.echo(passText("héllo → 🎉"));
+        expect(live(), 1, "the result is live before its free");
+        const out = readText(r);
+        expect(out.text, "héllo → 🎉", "echo round trip");
+        out.free();
+        expect(live(), 0, "param released by the module, result released by the host");
+        return out.text;
+      },
+      want: "héllo → 🎉", endLive: 0 }],
+  ["boundary/string-empty", 'pub fn echo(s: string) -> string { s }\nfn main() -> i32 { 0 }\n',
+    "BOUNDARY",
+    { run: ({ passText, ex, readText, expect }) => {
+        const out = readText(ex.echo(passText("")));
+        expect(out.text, "", "empty string round trip");
+        out.free();
+        return out.text;
+      },
+      want: "", endLive: 0 }],
+  ["boundary/string-consumed-by-module", 'pub fn len(s: string) -> i32 { s.len() }\nfn main() -> i32 { 0 }\n',
+    "BOUNDARY",
+    { run: ({ passText, ex, expect, live }) => {
+        const n = ex.len(passText("abc"));
+        expect(n, 3, "s.len() byte count");
+        expect(live(), 0, "the buffer is the module's from the call on: no host free, nothing leaked");
+        return n;
+      },
+      want: 3, endLive: 0 }],
+  ["boundary/string-result-host-owned", 'pub fn shout(s: string) -> string { s + "!" }\nfn main() -> i32 { 0 }\n',
+    "BOUNDARY",
+    { run: ({ passText, ex, expect, live }) => {
+        // The result object is the host's until freed: live 1 before any
+        // release, still 1 after a second call, 2 with both leaks held.
+        ex.shout(passText("hey"));
+        expect(live(), 1, "a freed-later result is live before its free");
+        ex.shout(passText("hey"));
+        expect(live(), 2, "a second unreleased result adds its own leak");
+        return "held";
+      },
+      want: "held", endLive: 2 }],
+  ["boundary/bytes-roundtrip", 'pub fn take(b: Bytes) -> i32 { b.len() }\npub fn make() -> Bytes { let b = bytes_new(); b.push(1); b.push(2); b.push(255); b }\nfn main() -> i32 { 0 }\n',
+    "BOUNDARY",
+    { run: ({ pass, ex, copyBuffer, expect }) => {
+        expect(ex.take(pass(new Uint8Array([1, 2, 3, 4, 250, 255]), 2)), 6, "Bytes param byte count");
+        const out = copyBuffer(ex.make());
+        expect([...out.bytes], [1, 2, 255], "Bytes result copied out before the release");
+        out.free();
+        return [...out.bytes];
+      },
+      want: [1, 2, 255], endLive: 0 }],
+  ["boundary/arraybyte-param", 'pub fn count(a: Array[byte]) -> i32 { a.len() }\nfn main() -> i32 { 0 }\n',
+    "BOUNDARY",
+    { run: ({ pass, ex, expect }) => {
+        const n = ex.count(pass(new Uint8Array([9, 8, 7]), 3));
+        expect(n, 3, "Array[byte] param byte count");
+        return n;
+      },
+      want: 3, endLive: 0 }],
+  ["boundary/buffer-frees-cleanly", 'pub fn take(b: Bytes) -> i32 { b.len() }\nfn main() -> i32 { 0 }\n',
+    "BOUNDARY",
+    { run: ({ pass, ex, expect, live }) => {
+        const n = ex.take(pass(new Uint8Array(1024 * 1024).fill(7), 2));
+        expect(n, 1048576, "a 1 MiB parameter crosses");
+        expect(live(), 0, "the module released the host buffer and its own copy");
+        return n;
+      },
+      want: 1048576, endLive: 0 }],
+
   // ---- user-function inlining ----
   // The INLINE sentinel compiles TWO sources (a helper-call variant and a
   // hand-written twin), runs both, and asserts: identical main() results,
@@ -1002,6 +1079,83 @@ for (const [name, src, wantOut, wantRet] of P) {
     } catch (e) {
       red++; reds.push(name);
       console.log("RED " + name + " — runtime: " + String(e).slice(0, 100));
+    }
+    continue;
+  }
+  // BOUNDARY: the probe drives the rich boundary's raw protocol through the
+  // real pipeline — the host allocates a parameter buffer with
+  // `rho_abi_alloc`, writes at ptr+20, passes (ptr, len), copies a (ptr,
+  // len) result out, releases it with `rho_abi_free` — and pins the
+  // ownership law with the leak counter. `run(h)` performs the calls; its
+  // return value must equal `want` (a string compares directly, an array
+  // compares element-wise), and the final `__rho_live_objects()` must equal
+  // `endLive` (default 0: leak-free). Any surprise inside run() throws, and
+  // the runner reports the message as a red.
+  if (wantOut === "BOUNDARY") {
+    if (!c.ok) {
+      red++; reds.push(name);
+      console.log("RED " + name + " — compile: " + (c.diagnostics[0] ? c.diagnostics[0].message.slice(0, 90) : "?"));
+      continue;
+    }
+    try {
+      const instance = await instantiateRho(c.wasm.slice());
+      const ex = instance.exports;
+      const encoder = new TextEncoder();
+      const decoder = new TextDecoder();
+      const h = {
+        ex,
+        // A rich value is the object pointer; the length sits in the object
+        // header at +12 (rho_abi_alloc(len, kind) wrote it, the callee reads
+        // it). kind is the section's own code: 1 string, 2 Bytes, 3
+        // Array[byte]. A string's payload is inline at ptr+20; a buffer
+        // kind's payload lives behind the data pointer at obj+20.
+        pass: (bytes, kind) => {
+          const ptr = ex.rho_abi_alloc(bytes.length, kind);
+          const at = kind === 1 ? ptr + 20 : new DataView(ex.memory.buffer).getUint32(ptr + 20, true);
+          new Uint8Array(ex.memory.buffer).set(bytes, at);
+          return ptr;
+        },
+        passText: (text) => h.pass(encoder.encode(text), 1),
+        // A rich result is the object's pointer; the length sits in the
+        // object header at +12 (a string's bytes inline at +20, a Bytes
+        // object's data pointer at +20).
+        readText: (ptr) => {
+          const dv = new DataView(ex.memory.buffer);
+          const len = dv.getUint32(ptr + 12, true);
+          return decoder.decode(new Uint8Array(ex.memory.buffer).subarray(ptr + 20, ptr + 20 + len)).length > 0 || len === 0
+            ? { text: decoder.decode(new Uint8Array(ex.memory.buffer).subarray(ptr + 20, ptr + 20 + len)), len, free: () => ex.rho_abi_free(ptr, len) }
+            : { text: "", len, free: () => ex.rho_abi_free(ptr, len) };
+        },
+        copyBuffer: (ptr) => {
+          const dv = new DataView(ex.memory.buffer);
+          const len = dv.getUint32(ptr + 12, true);
+          const data = dv.getUint32(ptr + 20, true);
+          return { bytes: new Uint8Array(ex.memory.buffer).slice(data, data + len), len, free: () => ex.rho_abi_free(ptr) };
+        },
+        free: (ptr) => ex.rho_abi_free(ptr),
+        live: () => ex.__rho_live_objects(),
+        expect: (got, want, what) => {
+          if (JSON.stringify(got) !== JSON.stringify(want)) throw new Error(`${what}: ${JSON.stringify(got)}, want ${JSON.stringify(want)}`);
+        },
+      };
+      const got = await wantRet.run(h);
+      const why = [];
+      if (wantRet.want !== undefined && JSON.stringify(got) !== JSON.stringify(wantRet.want)) {
+        why.push(`result ${JSON.stringify(got)}, want ${JSON.stringify(wantRet.want)}`);
+      }
+      const endLive = wantRet.endLive ?? 0;
+      if (h.live() !== endLive) why.push(`end live ${h.live()}, want ${endLive}`);
+      if (why.length > 0) {
+        red++; reds.push(name);
+        console.log("RED " + name + " — " + why.join("; "));
+      } else {
+        green++;
+        console.log("OK  " + name + " -> " + (typeof got === "string" ? JSON.stringify(got) : Array.isArray(got) ? "buffer[" + got.length + "]" : String(got)) +
+          (endLive === 0 ? ", leak-free" : `, end live ${endLive} (the leak the contract warns about)`));
+      }
+    } catch (e) {
+      red++; reds.push(name);
+      console.log("RED " + name + " — runtime: " + String(e).slice(0, 140));
     }
     continue;
   }

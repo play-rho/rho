@@ -5,14 +5,16 @@
  * These five export restrictions are the boundary that keeps a compiled
  * module callable: a user export must not collide with the names the module
  * itself exports (`memory`, `_start`, `__rho_live_objects`), must stay inside
- * the boundary scalar set on both sides of the signature, and must not be
- * generic — an export has no call site to monomorphize at. A refactor that
- * silently drops any of these checks would otherwise leave CI green while a
- * module ships an export no host can call.
+ * the boundary value set on both sides of the signature — the scalars plus
+ * the rich kinds (`string`, `Bytes`, `Array[byte]`) that cross as
+ * pointer/length pairs — and must not be generic — an export has no call
+ * site to monomorphize at. A refactor that silently drops any of these
+ * checks would otherwise leave CI green while a module ships an export no
+ * host can call.
  */
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { check } from "../src/index.js";
+import { check, compile } from "../src/index.js";
 
 /** Assert `source` produces exactly `message` with code E0201, spanning [start, end). */
 function expectExportError(source: string, message: string, start: number, end: number): void {
@@ -49,27 +51,76 @@ describe("export restrictions (E0201)", () => {
     );
   });
 
-  it("rejects a non-scalar parameter, spanning the parameter name", () => {
-    expectExportError(
-      'pub fn f(s: string) -> i32 { 0 }',
-      "exported function 'f' takes a 'string' parameter — exported parameters support i32, i64, f32, f64, byte and bool so far",
-      9,
-      10,
+  it("accepts every rich boundary parameter and result (the interop layer compiles it)", () => {
+    // The rich kinds cross as (ptr, len) pairs over the rho_abi_alloc/
+    // rho_abi_free contract; the accepting behavior replaces the old
+    // rejections (a string export used to be E0201) and is exercised
+    // end-to-end by the interop suite (interop.test.ts).
+    const result = compile(
+      [
+        'pub fn echo(s: string) -> string { s }',
+        "pub fn take(b: Bytes) -> i32 { b.len() }",
+        "pub fn give() -> Bytes { bytes_new() }",
+        "pub fn count(a: Array[byte]) -> i32 { a.len() }",
+        "fn main() -> i32 { 0 }",
+        "",
+      ].join("\n"),
     );
+    assert.equal(result.ok, true, `rich exports must compile: ${JSON.stringify(result.diagnostics)}`);
+  });
+
+  it("rejects a parameter outside the boundary value set, spanning the parameter name", () => {
+    // `string` is IN the set now; the struct, the wider array and the map
+    // are not (no mapping layer exists for them).
     expectExportError(
       "pub fn g(xs: Array[i32]) -> i32 { 0 }",
-      "exported function 'g' takes a 'Array[i32]' parameter — exported parameters support i32, i64, f32, f64, byte and bool so far",
+      "exported function 'g' takes a 'Array[i32]' parameter — exported parameters support i32, i64, f32, f64, byte, bool, string, Bytes and Array[byte] so far",
+      9,
+      11,
+    );
+    expectExportError(
+      "struct S { x: i32 }\npub fn h(s: S) -> i32 { 0 }",
+      "exported function 'h' takes a 'S' parameter — exported parameters support i32, i64, f32, f64, byte, bool, string, Bytes and Array[byte] so far",
+      29,
+      30,
+    );
+    expectExportError(
+      "pub fn m(m0: Map[string, i32]) -> i32 { 0 }",
+      "exported function 'm' takes a 'Map[string, i32]' parameter — exported parameters support i32, i64, f32, f64, byte, bool, string, Bytes and Array[byte] so far",
+      9,
+      11,
+    );
+    expectExportError(
+      "pub fn c(c0: char) -> i32 { 0 }",
+      "exported function 'c' takes a 'char' parameter — exported parameters support i32, i64, f32, f64, byte, bool, string, Bytes and Array[byte] so far",
       9,
       11,
     );
   });
 
-  it("rejects a non-scalar result, spanning the function name", () => {
+  it("rejects a result outside the boundary value set, spanning the function name", () => {
     expectExportError(
-      'pub fn f() -> string { "" }',
-      "exported function 'f' returns 'string' — exported results support i32, i64, f32, f64, byte, bool and unit so far",
+      "pub fn g() -> Array[i32] { array_new() }",
+      "exported function 'g' returns 'Array[i32]' — exported results support i32, i64, f32, f64, byte, bool, unit, string, Bytes and Array[byte] so far",
       7,
       8,
+    );
+    expectExportError(
+      "struct S { x: i32 }\npub fn h() -> S { S { x: 0 } }",
+      "exported function 'h' returns 'S' — exported results support i32, i64, f32, f64, byte, bool, unit, string, Bytes and Array[byte] so far",
+      27,
+      28,
+    );
+  });
+
+  it("keeps extern signatures scalar-only (the rich kinds arrive later there)", () => {
+    const source = 'extern "env" fn send(s: string) -> i32;\nfn main() -> i32 { 0 }';
+    const result = check(source);
+    const hit = result.diagnostics.find((d) => d.code === "E0202");
+    assert.ok(hit !== undefined, "a string extern parameter must still be E0202");
+    assert.equal(
+      hit.message,
+      "extern 'send' takes a 'string' parameter ('s') — extern parameters support i32, i64, f32, f64, byte and bool",
     );
   });
 

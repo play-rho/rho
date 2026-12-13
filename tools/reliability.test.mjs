@@ -867,10 +867,13 @@ function parseNameSection(payload) {
   return sub;
 }
 
-// The `rho_abi` payload: u32 format version, compiler version string,
-// then per export: name, kind byte, params (u32 count + names), a
-// has-result byte and the result name when present. Type names are rho's
-// own spellings (a byte param reads back as "byte", not the wasm i32).
+// The `rho_abi` payload (version 2): u32 format version, compiler version
+// string, then per export: name, export-kind byte, params (u32 count + one
+// VALUE each) and a has-result byte with the result VALUE when present. A
+// VALUE is one kind byte — 0 scalar (the rho prim name follows), 1 string,
+// 2 bytes, 3 array-byte — so a byte param reads back "byte" and a string
+// param reads back { kind: "string" }, not the wasm (ptr, len) pair they ride.
+const VALUE_KINDS = { 0: "scalar", 1: "string", 2: "bytes", 3: "array-byte" };
 function parseRhoAbi(payload) {
   const b = payload;
   const decoder = new TextDecoder();
@@ -891,6 +894,13 @@ function parseRhoAbi(payload) {
     cur.p += len;
     return s;
   };
+  const value = () => {
+    const kindByte = b[cur.p++];
+    const kind = VALUE_KINDS[kindByte];
+    assert.ok(kind !== undefined, `unknown value kind byte ${kindByte}`);
+    if (kind === "scalar") return { kind, name: str() };
+    return { kind };
+  };
   const abi = { version: u32(), compilerVersion: str(), exports: [] };
   const count = u32();
   for (let k = 0; k < count; k++) {
@@ -898,10 +908,11 @@ function parseRhoAbi(payload) {
     const kind = b[cur.p++];
     const params = [];
     const paramCount = u32();
-    for (let p = 0; p < paramCount; p++) params.push(str());
+    for (let p = 0; p < paramCount; p++) params.push(value());
     const hasResult = b[cur.p++];
-    abi.exports.push({ name, kind, params, result: hasResult ? str() : undefined });
+    abi.exports.push({ name, kind, params, result: hasResult ? value() : undefined });
   }
+  assert.equal(cur.p, b.length, "the payload ends at the last export");
   return abi;
 }
 
@@ -969,21 +980,22 @@ describe("reliability: module metadata", () => {
     assert.equal(abi.compilerVersion, "9.9.9-test", "compiler version string");
     const byName = new Map(abi.exports.map((e) => [e.name, e]));
     // Every compiled module exports its memory and the live-object counter.
+    const S = (name) => ({ kind: "scalar", name });
     assert.equal(byName.get("memory").kind, 0x02, "memory export kind");
     assert.deepEqual(byName.get("memory").params, []);
     assert.equal(byName.get("memory").result, undefined);
     assert.deepEqual(byName.get("__rho_live_objects").params, []);
-    assert.equal(byName.get("__rho_live_objects").result, "i32");
+    assert.deepEqual(byName.get("__rho_live_objects").result, S("i32"));
     // main and _start.
     assert.deepEqual(byName.get("main").params, []);
-    assert.equal(byName.get("main").result, "i32");
+    assert.deepEqual(byName.get("main").result, S("i32"));
     assert.deepEqual(byName.get("_start").params, []);
     assert.equal(byName.get("_start").result, undefined, "_start has no result");
     // The pub fns, with rho's own type spellings and the unit case.
-    assert.deepEqual(byName.get("scale").params, ["i32", "i32"]);
-    assert.equal(byName.get("scale").result, "i32");
-    assert.deepEqual(byName.get("ping").params, ["i64"]);
-    assert.equal(byName.get("ping").result, "i64");
+    assert.deepEqual(byName.get("scale").params, [S("i32"), S("i32")]);
+    assert.deepEqual(byName.get("scale").result, S("i32"));
+    assert.deepEqual(byName.get("ping").params, [S("i64")]);
+    assert.deepEqual(byName.get("ping").result, S("i64"));
     assert.deepEqual(byName.get("mark").params, []);
     assert.equal(byName.get("mark").result, undefined, "unit result is absent");
     // The recorded list names exactly the module's export surface.

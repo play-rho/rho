@@ -149,6 +149,8 @@ export interface EmitOptions {
 // edge out of host.ts drags runtime names into every page that only wanted
 // the host shims.
 import { RHO_ABI_VERSION } from "../host.js";
+import { ABI_VALUE_KIND_CODES, boundaryAbiValue, RhoAbiValueType } from "../abi.js";
+import { emitRhoAbiAllocBody } from "./abiwrappers.js";
 
 import {
   InterpPieceKind,
@@ -498,6 +500,14 @@ const FN_RHO_TRAP = 41;
 const FN_RHO_ARRAY_GET_UNCHECKED = 42;
 const FN_RHO_ARRAY_SET_UNCHECKED = 43;
 const FN_RHO_BYTES_GET_UNCHECKED = 44;
+/**
+ * The rich boundary's host-side allocator (see abiwrappers.ts): it hands the
+ * host a string-shaped buffer for a parameter. Included only when an export
+ * actually carries a rich value — a scalar-only module carries neither it
+ * nor a `rho_abi_free` export (which is the runtime's own `rho_drop` under
+ * its boundary name — no separate body).
+ */
+const FN_RHO_ABI_ALLOC = 45;
 
 /**
  * Imported functions come first in the function index space: up to the four
@@ -523,7 +533,7 @@ function fidx(ord: number): number {
  * and the emitter's validation pass (a scan of every included body) fails
  * first when a body still references an excluded helper.
  */
-let rtMap = new Int32Array(45).fill(-1); // one entry per `runtimeDefs` entry
+let rtMap = new Int32Array(46).fill(-1); // one entry per `runtimeDefs` entry
 
 function rt(ord: number): number {
   const idx = rtMap[ord];
@@ -6636,6 +6646,7 @@ const RUNTIME_DEPS: number[][] = [
   /* 42 rho_array_get_unchecked */ [2, 1],
   /* 43 rho_array_set_unchecked */ [2],
   /* 44 rho_bytes_get_unchecked */ [2],
+  /* 45 rho_abi_alloc */ [0, 5], // the ordinary allocator + the raw buffers
 ];
 
 /** Does the module dispose weak-typed slots anywhere (struct fields, enum
@@ -6928,6 +6939,11 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     ["rho_array_get_unchecked", [I, I, I], [I], true],
     ["rho_array_set_unchecked", [I, I, I, I], [], false],
     ["rho_bytes_get_unchecked", [I, I], [I], true],
+    // The rich boundary's host-side allocator (see wasm/abiwrappers.ts):
+    // (len, kind) -> ptr, included only when an export's signature carries
+    // a string or a byte buffer. The matching `rho_abi_free` export is the
+    // included `rho_drop` itself, under its boundary name — no second body.
+    ["rho_abi_alloc", [I, I], [I], true],
   ];
 
   // Helpers for text. Each is included only when the program calls it. They
@@ -7467,6 +7483,40 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     called.add("rho_alloc");
     called.add("rho_drop");
   }
+  // The rich boundary (strings and byte buffers crossing as heap pointers
+  // with the length in the object header at +12 — see wasm/abiwrappers.ts):
+  // an export whose signature carries a rich value needs the host-side
+  // `rho_abi_alloc(len, kind)` allocator exported (and `rho_drop` under its
+  // boundary name `rho_abi_free` for the release side). Every rich value is
+  // one wasm i32 — the object pointer — so the export always IS the
+  // function itself: no adapters stand between the host and the module, for
+  // parameters or for results. The helpers call the runtime directly —
+  // hand-emitted bodies, not IR, so the walks above cannot see them. Seeds
+  // pull `rho_alloc`/`rho_raw_alloc` in through RUNTIME_DEPS.
+  let hasRichBoundary = false;
+  for (const fn of keptFuncs) {
+    if (fn.exported !== true || fn.name === "main") continue;
+    if (
+      fn.params.some((p) => {
+        const value = boundaryAbiValue(p.type);
+        return value !== undefined && value.kind !== "scalar";
+      }) ||
+      (() => {
+        const value =
+          fn.retType.kind === "prim" && fn.retType.name === "unit" ? undefined : boundaryAbiValue(fn.retType);
+        return value !== undefined && value.kind !== "scalar";
+      })()
+    ) {
+      hasRichBoundary = true;
+      break;
+    }
+  }
+  if (hasRichBoundary) {
+    called.add("rho_abi_alloc");
+    // The free side is the runtime's own disposal walk, exported under its
+    // boundary name — no second body to include.
+    called.add("rho_drop");
+  }
   for (let grew = true; grew; ) {
     grew = false;
     for (const helper of [...wideDefs, ...borrowDefs, ...textHelpers]) {
@@ -7532,6 +7582,7 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     () => emitRhoArrayGetBody(WORD_SLOT, true, false),
     () => emitRhoArraySetBody(WORD_SLOT, true, false),
     () => emitRhoBytesGetBody(true, false),
+    () => emitRhoAbiAllocBody((name) => funcIndices.get(name)!),
   ];
   if (fixedBodyEmitters.length !== runtimeDefs.length) {
     throw new Error("internal: fixed runtime body list and signature list disagree");
@@ -7879,24 +7930,65 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   // Export section: memory, __rho_live_objects (always included, see the
   // seeding of `called`), main plus its `_start` command wrapper (when main
   // is defined), and every `pub fn` export under its own name. Each entry
-  // carries the signature the `rho_abi` section records; a library build —
-  // no main — exports only its `pub fns` here, with no `_start` and no WASI
-  // imports anywhere in the module.
+  // carries the boundary signature the `rho_abi` section records; a library
+  // build — no main — exports only its `pub fns` here, with no `_start` and
+  // no WASI imports anywhere in the module. A rich export points at its
+  // adapter function, not at the wrapped body.
   const liveObjectsIdx = funcIndices.get("__rho_live_objects")!;
-  /** An export's scalar signature, recorded in the `rho_abi` section. */
-  type ExportSig = { params: string[]; result?: string };
+  /** An export's boundary signature, recorded in the `rho_abi` section. */
+  type ExportSig = { params: RhoAbiValueType[]; result?: RhoAbiValueType };
   const exports: { name: string; kind: ExportKind; index: number; sig?: ExportSig }[] = [
-    { name: "memory", kind: ExportKind.Memory, index: 0 },
-    { name: "__rho_live_objects", kind: ExportKind.Func, index: liveObjectsIdx, sig: { params: [], result: "i32" } },
+    {
+      name: "memory",
+      kind: ExportKind.Memory,
+      index: 0,
+    },
+    {
+      name: "__rho_live_objects",
+      kind: ExportKind.Func,
+      index: liveObjectsIdx,
+      sig: { params: [], result: { kind: "scalar", name: "i32" } },
+    },
   ];
+  // The rich boundary's host-side pair, exported only when some export needs
+  // them: `rho_abi_alloc` hands the host a parameter buffer, `rho_abi_free`
+  // — the runtime's own `rho_drop`, exported under its boundary name —
+  // releases a host-owned result (the ownership contract lives in
+  // wasm/abiwrappers.ts). The section records them like any export, so the
+  // generated glue and declarations know they exist (and never declare
+  // them). `rho_abi_alloc` pulls `rho_alloc` in through RUNTIME_DEPS;
+  // `hasRichBoundary` seeded `rho_drop` for the free side.
+  if (hasRichBoundary) {
+    exports.push({
+      name: "rho_abi_alloc",
+      kind: ExportKind.Func,
+      index: funcIndices.get("rho_abi_alloc")!,
+      sig: {
+        params: [{ kind: "scalar", name: "i32" }, { kind: "scalar", name: "i32" }],
+        result: { kind: "scalar", name: "i32" },
+      },
+    });
+    exports.push({
+      name: "rho_abi_free",
+      kind: ExportKind.Func,
+      index: funcIndices.get("rho_drop")!,
+      sig: { params: [{ kind: "scalar", name: "i32" }] },
+    });
+  }
   const mainIdx = funcIndices.get("main");
   if (mainIdx !== undefined) {
     const mainIr = allFuncs.get("main")!;
+    // main is checker-restricted to i32, i64 and unit results, so its
+    // boundary value is always a scalar (and unit leaves the result off).
+    const mainResult =
+      mainIr.retType.kind === "prim" && mainIr.retType.name !== "unit"
+        ? boundaryAbiValue(mainIr.retType)
+        : undefined;
     exports.push({
       name: "main",
       kind: ExportKind.Func,
       index: mainIdx,
-      sig: { params: [], result: typeName(mainIr.retType) },
+      sig: { params: [], ...(mainResult !== undefined ? { result: mainResult } : {}) },
     });
     exports.push({ name: "_start", kind: ExportKind.Func, index: fidx(startOrd), sig: { params: [] } });
   }
@@ -7906,10 +7998,14 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     if (idx === undefined) {
       throw new Error(`internal: exported function '${fn.name}' was dropped by the reachability walk`);
     }
-    // The ABI records the rho types as written (a `byte` or `bool` value
-    // rides a wasm i32 but reads back by its own name).
-    const sig: ExportSig = { params: fn.params.map((p) => typeName(p.type)) };
-    if (fn.wasmRet !== "none") sig.result = typeName(fn.retType);
+    // The ABI records the boundary values as written (a `byte` or `bool`
+    // value rides a wasm i32 but reads back by its own name; a string or a
+    // byte buffer reads back by its kind — every export passed the checker's
+    // boundary set, so the classifier never misses here).
+    const sig: ExportSig = {
+      params: fn.params.map((p) => boundaryAbiValue(p.type)!),
+    };
+    if (fn.wasmRet !== "none") sig.result = boundaryAbiValue(fn.retType)!;
     exports.push({ name: fn.name, kind: ExportKind.Func, index: idx, sig });
   }
   const exportPayload = new ByteWriter();
@@ -7932,7 +8028,6 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   if (mainFunc !== undefined) {
     bodies.push(emitStartBody(funcIndices.get("main")!, mainFunc.wasmRet));
   }
-
   const codePayload = new ByteWriter();
   codePayload.u32(bodies.length);
   for (const body of bodies) {
@@ -8032,18 +8127,22 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
 
   // Custom section `rho_abi` — rho's own metadata block, the glue's first
   // read after instantiation: format version (RHO_ABI_VERSION), compiler
-  // version, then every export with its scalar signature. A mismatched glue
-  // and module fail loudly here instead of corrupting memory.
+  // version, then every export with its boundary signature. A mismatched
+  // glue and module fail loudly here instead of corrupting memory.
   const abiPayload = new ByteWriter();
+  const abiValue = (value: RhoAbiValueType): void => {
+    abiPayload.byte(ABI_VALUE_KIND_CODES[value.kind]);
+    if (value.kind === "scalar") abiPayload.name(value.name ?? "");
+  };
   abiPayload.u32(RHO_ABI_VERSION);
   abiPayload.name(opts?.compilerVersion ?? "");
   abiPayload.u32(exports.length);
   for (const exp of exports) {
     abiPayload.name(exp.name).byte(exp.kind);
     abiPayload.u32(exp.sig?.params.length ?? 0);
-    for (const p of exp.sig?.params ?? []) abiPayload.name(p);
+    for (const p of exp.sig?.params ?? []) abiValue(p);
     abiPayload.byte(exp.sig?.result !== undefined ? 1 : 0);
-    if (exp.sig?.result !== undefined) abiPayload.name(exp.sig.result);
+    if (exp.sig?.result !== undefined) abiValue(exp.sig.result);
   }
   const abiSection = new ByteWriter();
   abiSection.name("rho_abi").raw(abiPayload.bytes);

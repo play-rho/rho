@@ -89,6 +89,7 @@ import {
   typeName,
   typesEqual,
 } from "./types.js";
+import { boundaryAbiValue } from "./abi.js";
 
 export interface TryInfo {
   resultType: EnumType;
@@ -610,13 +611,13 @@ function notATypeName(traits: Map<string, TraitDecl>, name: string, place: strin
 }
 
 /**
- * The scalar types a signature may carry across the wasm boundary this
- * milestone: the wasm-native values a host can hand over the boundary with no
- * mapping layer. Unit is allowed as a result (an export or a call may return
- * nothing), not as a parameter. Strings, arrays, structs and the rest arrive
- * with the interop layer; until then the checker rejects a `pub fn` export or
- * an `extern` declaration whose signature leaves this set, naming the
- * offending type. Both surfaces validate against these same sets.
+ * The scalar types an `extern` signature may carry this milestone: the
+ * wasm-native values a host hands over the boundary as raw numbers, with no
+ * mapping layer. Unit is allowed as a result, not as a parameter. Externs
+ * stay scalar-only while the rich boundary (strings and byte buffers) rolls
+ * out to the exported side first: an extern's host function would have to
+ * produce and release module-owned heap objects on every call, which is a
+ * second ownership surface the export side does not need.
  */
 const BOUNDARY_PARAM_NAMES: ReadonlySet<string> = new Set(["i32", "i64", "f32", "f64", "byte", "bool"]);
 const BOUNDARY_RESULT_NAMES: ReadonlySet<string> = new Set([
@@ -653,10 +654,13 @@ function externRestriction(name: string, what: string): string {
 
 /**
  * The checks every root-module `pub fn` must pass before it becomes a wasm
- * export: the signature stays inside the boundary scalar set and the name
- * does not collide with the module's own exports. Only the type errors and
- * the name collision are reported here; the caller has already rejected the
- * generic form.
+ * export: the signature stays inside the boundary value set (scalars plus,
+ * this milestone, `string`, `Bytes` and `Array[byte]`, which cross as
+ * pointer/length pairs over the `rho_abi_alloc`/`rho_abi_free` ownership
+ * contract — see `boundaryAbiValue` and wasm/emit.ts) and the name does not
+ * collide with the module's own exports. Only the type errors and the name
+ * collision are reported here; the caller has already rejected the generic
+ * form.
  */
 function exportSignatureDiagnostics(
   checker: Checker,
@@ -674,12 +678,12 @@ function exportSignatureDiagnostics(
   }
   for (const param of params) {
     if (param.type.kind === "error") continue;
-    const ok = param.type.kind === "prim" && BOUNDARY_PARAM_NAMES.has(param.type.name);
+    const ok = boundaryAbiValue(param.type) !== undefined;
     if (!ok) {
       checker.error(
         exportRestriction(
           name,
-          `takes a '${typeName(param.type)}' parameter — exported parameters support i32, i64, f32, f64, byte and bool so far`,
+          `takes a '${typeName(param.type)}' parameter — exported parameters support i32, i64, f32, f64, byte, bool, string, Bytes and Array[byte] so far`,
         ),
         param.nameSpan,
         "E0201",
@@ -687,12 +691,17 @@ function exportSignatureDiagnostics(
     }
   }
   if (returnType.kind !== "error") {
-    const ok = returnType.kind === "prim" && BOUNDARY_RESULT_NAMES.has(returnType.name);
+    // A result may be any boundary value, or unit (nothing comes back — the
+    // section simply omits it, which `boundaryAbiValue` does not cover).
+    const ok =
+      returnType.kind === "prim" && returnType.name === "unit"
+        ? true
+        : boundaryAbiValue(returnType) !== undefined;
     if (!ok) {
       checker.error(
         exportRestriction(
           name,
-          `returns '${typeName(returnType)}' — exported results support i32, i64, f32, f64, byte, bool and unit so far`,
+          `returns '${typeName(returnType)}' — exported results support i32, i64, f32, f64, byte, bool, unit, string, Bytes and Array[byte] so far`,
         ),
         nameSpan,
         "E0201",

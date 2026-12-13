@@ -50,6 +50,7 @@ import {
   WasiRead,
 } from "@play-rho/compiler";
 import { wasiByteImports } from "./wasi.js";
+import { generateGlue, type ModuleImport } from "./glue.js";
 import {
   buildArtifactPath,
   entryPath,
@@ -68,7 +69,7 @@ function printHelp(): void {
   console.log(`rho ${VERSION} — WebAssembly-first programming language`);
   console.log("");
   console.log("Usage:");
-  console.log("  rho build [<file.rho>] [-o out.wasm] [--dts] [--diagnostics json]");
+  console.log("  rho build [<file.rho>] [-o out.wasm] [--dts] [--web] [--diagnostics json]");
   console.log("                                             Compile to WebAssembly binary");
   console.log("  rho check <file.rho> [--diagnostics json]  Type-check without emitting Wasm");
   console.log("  rho run [<file.rho>] [--wasmtime]          Compile and run main()");
@@ -96,6 +97,9 @@ function printHelp(): void {
   );
   console.log(
     "Declarations: rho build --dts (or dts = true in [build]) writes TypeScript declarations beside the module, at the output path with its extension replaced by .d.ts, one typed export declare function per exported pub fn; rho package ships them when dts = true.",
+  );
+  console.log(
+    "Web glue: rho build --web writes, beside the module, an ES-module JS glue (out.js) and its declarations (out.d.ts): an async load(source, options?) returning one validated method per export — strings as JS strings, Bytes and Array[byte] as Uint8Array, wrong calls raising TypeError before anything crosses. A module with no imports instantiates from an empty import object; a program gets WASI shims. --web supersedes --dts for the .d.ts path.",
   );
   console.log("");
   console.log(
@@ -351,6 +355,63 @@ function resolveBuildOptions(
 function declarationsPath(output: string): string {
   const ext = extname(output);
   return ext !== "" ? output.slice(0, output.length - ext.length) + ".d.ts" : output + ".d.ts";
+}
+
+/**
+ * The glue path for a built module: the module's output path with its
+ * extension replaced by `.js` (`out.wasm` becomes `out.js`); a path with no
+ * extension gains one.
+ */
+function gluePath(output: string): string {
+  const ext = extname(output);
+  return ext !== "" ? output.slice(0, output.length - ext.length) + ".js" : output + ".js";
+}
+
+/**
+ * The `--web` tail of `rho build`: write an ES-module JS glue beside the
+ * module (see `gluePath`) plus the glue's TypeScript declarations (see
+ * `declarationsPath`). The glue instantiates the module with exactly the
+ * imports it declares — an empty import object for a library module, WASI
+ * shims for a program — and exposes one validated method per export, so a
+ * wrong call raises TypeError instead of trapping. A module without a
+ * readable `rho_abi` section writes nothing and says so. `moduleName` (the
+ * manifest's `module-name`) only names the generated headers.
+ */
+function writeWebGlue(wasm: Uint8Array, output: string, moduleName?: string): void {
+  let declaredImports: ModuleImport[];
+  try {
+    // A copy, so the bytes back a plain ArrayBuffer (the DOM BufferSource
+    // type rejects a SharedArrayBuffer view, which the compile result only
+    // names in its widest form).
+    declaredImports = WebAssembly.Module.imports(new WebAssembly.Module(wasm.slice())) as ModuleImport[];
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    console.error(`error: failed to inspect the module's imports: ${msg}`);
+    process.exit(1);
+  }
+  const generated = generateGlue(wasm, declaredImports, moduleName !== undefined ? { moduleName } : undefined);
+  if (generated === undefined) {
+    console.log(
+      `note: ${displayPath(gluePath(output))} not written — the module carries no rho_abi section (or one this compiler cannot read)`,
+    );
+    return;
+  }
+  const jsPath = gluePath(output);
+  const dtsPath = declarationsPath(output);
+  try {
+    writeFileSync(jsPath, generated.js, "utf8");
+    writeFileSync(dtsPath, generated.dts, "utf8");
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    console.error(`error: failed to write the glue: ${msg}`);
+    process.exit(1);
+  }
+  const plural = generated.exports === 1 ? "" : "s";
+  console.log(`wrote ${displayPath(jsPath)} (glue, ${generated.exports} export${plural})`);
+  console.log(`wrote ${displayPath(dtsPath)} (glue declarations)`);
+  if (generated.skipped.length > 0) {
+    console.log(`note: skipped ${generated.skipped.join(", ")}`);
+  }
 }
 
 /**
@@ -1116,8 +1177,8 @@ async function runCommand(): Promise<void> {
     const { input, flags, values } = parseArgs(
       "build",
       args.slice(1),
-      ["-o", "--diagnostics", "--dts", ...BUILD_FLAG_FLAGS, ...BUILD_VALUE_FLAGS],
-      "accepted flags: -o <out.wasm>, --diagnostics json, --dts, --initial-pages <N>, --max-pages <N>, --fixed-memory, --oom-hook",
+      ["-o", "--diagnostics", "--dts", "--web", ...BUILD_FLAG_FLAGS, ...BUILD_VALUE_FLAGS],
+      "accepted flags: -o <out.wasm>, --diagnostics json, --dts, --web, --initial-pages <N>, --max-pages <N>, --fixed-memory, --oom-hook",
       ["-o", "--diagnostics", ...BUILD_VALUE_FLAGS],
       false,
       true,
@@ -1167,7 +1228,14 @@ async function runCommand(): Promise<void> {
       process.exit(1);
     }
     console.log(`wrote ${displayPath(output)} (${wasm.length} bytes)`);
-    if (wantDts) writeBuildDeclarations(wasm, output, buildOpts.moduleName);
+    if (flags.has("--web")) {
+      // The web glue's declarations describe the glue's own load() surface;
+      // the raw module declarations would not match the .js file beside it,
+      // so --web supersedes --dts for the .d.ts path.
+      writeWebGlue(wasm, output, buildOpts.moduleName);
+    } else if (wantDts) {
+      writeBuildDeclarations(wasm, output, buildOpts.moduleName);
+    }
     process.exit(0);
   }
 

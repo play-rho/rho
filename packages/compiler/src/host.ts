@@ -23,12 +23,16 @@
  * The `rho_abi` custom section's format version — the constant an ABI
  * consumer checks first, so a mismatched glue and module fail loudly instead
  * of corrupting memory. Bump when the section's layout or the export
- * signature alphabet changes. This lives in the host module on purpose: the
- * version is the host-side contract, and keeping the host free of the
- * emitter lets a page import the barrel without dragging the compiler's
- * runtime names in.
+ * signature alphabet changes. Version 2 records boundary value KINDS (one
+ * kind byte per parameter/result: scalar, string, bytes, array-byte) instead
+ * of version 1's bare scalar names, so generated glue and declarations can
+ * be derived from the module alone for the rich boundary (strings and byte
+ * buffers crossing as pointer/length pairs). This lives in the host module on
+ * purpose: the version is the host-side contract, and keeping the host free
+ * of the emitter lets a page import the barrel without dragging the
+ * compiler's runtime names in.
  */
-export const RHO_ABI_VERSION = 1;
+export const RHO_ABI_VERSION = 2;
 
 
 /**

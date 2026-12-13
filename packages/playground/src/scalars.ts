@@ -10,7 +10,7 @@
  * this module decides, so both halves are testable on their own.
  */
 
-import type { RhoAbi, RhoAbiExport } from "@play-rho/compiler";
+import type { RhoAbi, RhoAbiExport, RhoAbiValueType } from "@play-rho/compiler";
 
 /** One argument or result at the export boundary, in JavaScript terms. */
 export type ScalarValue = number | bigint | boolean;
@@ -18,11 +18,13 @@ export type ScalarValue = number | bigint | boolean;
 /**
  * The module's own surface — plumbing every compiled module exports, never
  * API. Mirrors `generateDeclarations`' `INTERNAL_EXPORTS` in
- * `@play-rho/compiler`: `main` runs through the page's Run button, not here.
+ * `@play-rho/compiler`: `main` runs through the page's Run button, not here,
+ * and the v2 boundary's alloc/free helpers serve the glue's string and
+ * buffer parameters and results, not a panel row.
  * A plain array, not a `Set` at module scope, so importing this module has
  * no side effects and bundlers can tree-shake it freely.
  */
-const INTERNAL_EXPORT_NAMES = ["memory", "__rho_live_objects", "main", "_start"];
+const INTERNAL_EXPORT_NAMES = ["memory", "__rho_live_objects", "main", "_start", "rho_abi_alloc", "rho_abi_free"];
 
 /** True when an ABI entry is a `pub fn` a JavaScript caller can invoke. */
 export function isCallableExport(exp: RhoAbiExport): boolean {
@@ -48,6 +50,14 @@ export function formatSignature(name: string, params: readonly string[], result?
 }
 
 /**
+ * The rho spelling of one boundary value, as the `rho_abi` section records
+ * it: a scalar shows its prim name, the rich kinds their type spellings.
+ */
+export function boundaryValueName(value: RhoAbiValueType): string {
+  return value.kind === "scalar" ? (value.name ?? "?") : value.kind === "bytes" ? "Bytes" : value.kind === "array-byte" ? "Array[byte]" : "string";
+}
+
+/**
  * The callable exports of a module, in the `rho_abi` section's order (the
  * declaration order of the `pub fn`s). `undefined` for a module without a
  * readable section, and an empty list for one that exports only plumbing.
@@ -56,12 +66,16 @@ export function exportRows(abi: RhoAbi | undefined): ExportRow[] {
   if (abi === undefined) return [];
   return abi.exports
     .filter(isCallableExport)
-    .map((exp) => ({
-      name: exp.name,
-      signature: formatSignature(exp.name, exp.params, exp.result),
-      params: exp.params,
-      ...(exp.result !== undefined ? { result: exp.result } : {}),
-    }));
+    .map((exp) => {
+      const params = exp.params.map(boundaryValueName);
+      const result = exp.result !== undefined ? boundaryValueName(exp.result) : undefined;
+      return {
+        name: exp.name,
+        signature: formatSignature(exp.name, params, result),
+        params,
+        ...(result !== undefined ? { result } : {}),
+      };
+    });
 }
 
 /** How a parameter type asks to be edited, and what the wasm side expects. */

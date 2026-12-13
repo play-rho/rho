@@ -1,0 +1,161 @@
+/**
+ * The compiler-side surface of the rich boundary (abi.ts): strings and byte
+ * buffers cross as heap object POINTERS with the length in the object
+ * header at +12 — the one offset every boundary shape shares (a string
+ * keeps its bytes inline at +20; a Bytes/Array[byte] object keeps len at
+ * +12 and an indirect data pointer at +20, which the reader follows). The
+ * host-facing surface is one allocator, exported under a fixed name:
+ *
+ *   rho_abi_alloc(len: i32, kind: i32) -> ptr
+ *
+ * `kind` is the `rho_abi` section's own value-kind code (1 string, 2 Bytes,
+ * 3 Array[byte]): code 1 yields the string-shaped object every rho string
+ * uses (payload inline at +20, strong RC 1, len/cap = len); codes 2 and 3
+ * yield a fresh object of that collection's exact shape (24 bytes, len at
+ * +12, cap at +16, an indirect data buffer at +20 sized `max(len, 8)` and
+ * zeroed by the allocator), so the module receives a READY object of the
+ * kind its signature names — no adapter stands between the host and the
+ * export, for parameters or for results, and every rich value is one i32:
+ * the pointer. The host writes the payload after allocating: at ptr+20 for
+ * a string, through the data pointer at +20 for a buffer kind. The release
+ * side is the runtime's own `rho_drop`, exported under the boundary name
+ * `rho_abi_free(ptr)` (wasm exports one function under many names).
+ *
+ * Ownership law (mirrors the IR's RC discipline, see ir.ts):
+ *
+ * - A PARAMETER object is the host's allocation but the module's from the
+ *   call on: it enters with strong RC 1 like any heap object, and the
+ *   callee's ordinary RC machinery releases it — no host-side free exists
+ *   for a parameter.
+ * - A RESULT object leaves the call with its strong RC handed to the host —
+ *   nothing on the module side releases it. The host copies what it needs
+ *   and calls `rho_abi_free(ptr)` exactly once; the release rides the
+ *   ordinary disposal walk, so an immortal (static-pool) string result
+ *   frees as a no-op and a `Bytes` result releases its indirect buffer with
+ *   the object. A host that never frees leaks (the leak shows in
+ *   `__rho_live_objects`); a host that frees twice corrupts the heap the
+ *   same way a double `drop` in rho would.
+ *
+ * Allocation failure reports through the build's ordinary OOM mechanism
+ * (the kind-2 trap record plus `unreachable`, or the imported `rho.oom` hook
+ * in hook builds) — never silently. The length field is authoritative from
+ * allocation: the module reads ptr+12 and trusts it, the same law its own
+ * strings live by. An unknown kind byte falls into the buffer path with a
+ * garbage tag — only a module/host that disagree about the ABI can produce
+ * one, and the section's version check refuses that pair before it loads.
+ *
+ * Zero Node-only dependencies for browser compatibility.
+ */
+
+import { ByteWriter, encodeLocals, ValType } from "./encoder.js";
+import { ARRAY_TYPE_TAG, BYTES_TYPE_TAG, STRING_TYPE_TAG } from "../types.js";
+
+// Wasm opcodes (spec bytes; the emitter keeps its own private copies).
+const OP_END = 0x0b;
+const OP_IF = 0x04;
+const OP_ELSE = 0x05;
+const OP_CALL = 0x10;
+const OP_LOCAL_GET = 0x20;
+const OP_LOCAL_SET = 0x21;
+const OP_I32_STORE = 0x36;
+const OP_I32_CONST = 0x41;
+const OP_I32_ADD = 0x6a;
+const OP_I32_EQ = 0x46;
+const OP_I32_GE_U = 0x4f;
+const OP_SELECT = 0x1b;
+
+/** Heap object layout offsets for strings and Bytes/Array objects (ir.ts). */
+const LEN_OFFSET = 12;
+const CAP_OFFSET = 16;
+const STR_DATA_OFFSET = 20;
+
+/** The `rho_abi` value-kind codes the allocator's `kind` parameter takes. */
+const KIND_STRING = 1;
+const KIND_BYTES = 2;
+const KIND_ARRAY_BYTE = 3;
+
+// Tiny emitters for the moves the body spells most.
+const get = (w: ByteWriter, i: number): void => void w.byte(OP_LOCAL_GET).u32(i);
+const set = (w: ByteWriter, i: number): void => void w.byte(OP_LOCAL_SET).u32(i);
+const cst = (w: ByteWriter, n: number): void => void w.byte(OP_I32_CONST).s32(n);
+
+/**
+ * Emit `rho_abi_alloc(len: i32, kind: i32) -> i32`: allocate a heap object
+ * of the requested boundary kind holding `len` payload bytes, with strong
+ * RC 1 and the length/capacity fields filled — the authoritative length
+ * from here on — and return the object pointer. Kind 1 yields the
+ * string-shaped object every rho string uses (so a `string` parameter or
+ * result needs no conversion anywhere); kinds 2 and 3 yield a fresh
+ * Bytes/Array[byte] object whose indirect data buffer (`max(len, 8)` bytes,
+ * the shape rho's own constructors start from, zeroed by the allocator) the
+ * caller fills through the pointer at +20. `rho_drop` recycles every shape
+ * without a special case: the sizes match what the module's own allocations
+ * of the same kinds use.
+ */
+export function emitRhoAbiAllocBody(indexOf: (name: string) => number): Uint8Array {
+  // params: 0 = len, 1 = kind; locals: 2 = obj, 3 = data, 4 = cap
+  const w = new ByteWriter();
+  w.raw(encodeLocals([ValType.I32, ValType.I32, ValType.I32]));
+
+  // if kind == KIND_STRING: the string path — the same shape and size class
+  // every heap string has (rho_alloc(20 + len, tag 0), len/cap = len).
+  // Otherwise the buffer path (kinds 2 and 3): a fresh collection object of
+  // the exact shape the boundary kind's own constructor builds.
+  // tag = kind == ARRAY_BYTE ? ARRAY : BYTES; obj = rho_alloc(24, tag)
+  get(w, 1);
+  cst(w, KIND_STRING);
+  w.byte(OP_I32_EQ);
+  w.byte(OP_IF).byte(0x40);
+  cst(w, STR_DATA_OFFSET);
+  get(w, 0);
+  w.byte(OP_I32_ADD);
+  cst(w, STRING_TYPE_TAG);
+  w.byte(OP_CALL).u32(indexOf("rho_alloc"));
+  set(w, 2);
+  // *(obj + LEN) = len; *(obj + CAP) = len.
+  get(w, 2);
+  get(w, 0);
+  w.byte(OP_I32_STORE).u32(2).u32(LEN_OFFSET);
+  get(w, 2);
+  get(w, 0);
+  w.byte(OP_I32_STORE).u32(2).u32(CAP_OFFSET);
+  w.byte(OP_ELSE);
+  // tag = kind == ARRAY_BYTE ? ARRAY : BYTES; obj = rho_alloc(24, tag)
+  // (select keeps the first arm when the condition holds.)
+  cst(w, 24);
+  cst(w, ARRAY_TYPE_TAG);
+  cst(w, BYTES_TYPE_TAG);
+  get(w, 1);
+  cst(w, KIND_ARRAY_BYTE);
+  w.byte(OP_I32_EQ);
+  w.byte(OP_SELECT);
+  w.byte(OP_CALL).u32(indexOf("rho_alloc"));
+  set(w, 2);
+  // cap = len >= 8 ? len : 8 — never smaller than the shape rho's own
+  // constructors start with (their first growth doubles from there).
+  get(w, 0);
+  cst(w, 8);
+  get(w, 0);
+  cst(w, 8);
+  w.byte(OP_I32_GE_U);
+  w.byte(OP_SELECT);
+  set(w, 4);
+  // data = rho_raw_alloc(cap)
+  get(w, 4);
+  w.byte(OP_CALL).u32(indexOf("rho_raw_alloc"));
+  set(w, 3);
+  // *(obj + LEN) = len; *(obj + CAP) = cap; *(obj + STR_DATA) = data.
+  get(w, 2);
+  get(w, 0);
+  w.byte(OP_I32_STORE).u32(2).u32(LEN_OFFSET);
+  get(w, 2);
+  get(w, 4);
+  w.byte(OP_I32_STORE).u32(2).u32(CAP_OFFSET);
+  get(w, 2);
+  get(w, 3);
+  w.byte(OP_I32_STORE).u32(2).u32(STR_DATA_OFFSET);
+  w.byte(OP_END);
+  get(w, 2);
+  w.byte(OP_END);
+  return w.bytes;
+}

@@ -234,10 +234,10 @@ export { emitWasm } from "./wasm/emit.js";
 export type { EmitOptions } from "./wasm/emit.js";
 export { instantiateRho, wasiImports, RhoExit, RhoOOM, RhoAbiMismatch, readRhoAbiVersion, RHO_ABI_VERSION } from "./host.js";
 export type { WasiWrite, WasiRead, HostImports } from "./host.js";
-export { readRhoAbi, RHO_SCALAR_TS_TYPES } from "./abi.js";
-export type { RhoAbi, RhoAbiExport } from "./abi.js";
-export { generateDeclarations } from "./dts.js";
-export type { DeclarationResult, DeclarationOptions } from "./dts.js";
+export { readRhoAbi, RHO_SCALAR_TS_TYPES, RHO_RICH_TS_TYPES, rhoValueTsType, boundaryAbiValue, ABI_VALUE_KIND_CODES } from "./abi.js";
+export type { RhoAbi, RhoAbiExport, RhoAbiValueType, RhoAbiValueKind } from "./abi.js";
+export { generateDeclarations, walkDeclarableMethods } from "./dts.js";
+export type { DeclarationResult, DeclarationOptions, DeclaredMethodShape } from "./dts.js";
 export {
   emitMinimalModule,
   encodeU32,

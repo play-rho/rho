@@ -1,19 +1,25 @@
 /**
  * The `rho_abi` section reader: the exact exports of a real compiled module
- * (kinds, rho's own type spellings, the absent unit result, the ABI order),
- * the empty-then-synthetic shapes the compiler never writes — absent
- * sections, truncated payloads, unknown versions, several custom sections —
- * and the reader's determinism.
+ * (kinds, rho's boundary values — scalars by prim name, rich kinds by their
+ * byte — the absent unit result, the ABI order), the empty-then-synthetic
+ * shapes the compiler never writes — absent sections, truncated payloads,
+ * unknown versions, unknown value kinds, several custom sections — and the
+ * reader's determinism.
  */
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
   compile,
   RHO_ABI_VERSION,
+  ABI_VALUE_KIND_CODES,
   RHO_SCALAR_TS_TYPES,
+  RHO_RICH_TS_TYPES,
+  rhoValueTsType,
+  boundaryAbiValue,
   readRhoAbi,
   readRhoAbiVersion,
 } from "../src/index.js";
+import type { RhoAbiValueType } from "../src/index.js";
 
 /** Compile `source`, failing loudly on anything but clean wasm bytes. */
 function compileOk(source: string, compilerVersion?: string): Uint8Array {
@@ -62,11 +68,22 @@ function module(...sections: number[][]): Uint8Array {
   return new Uint8Array([...HEADER, ...sections.flat()]);
 }
 
-/** A version-1 `rho_abi` payload's bytes, from parts the tests spell out. */
+/** One boundary value's payload bytes, as version 2 encodes it. */
+function valueBytes(value: RhoAbiValueType): number[] {
+  const out: number[] = [ABI_VALUE_KIND_CODES[value.kind]];
+  if (value.kind === "scalar") {
+    const name = value.name ?? "";
+    out.push(name.length);
+    for (let i = 0; i < name.length; i++) out.push(name.charCodeAt(i));
+  }
+  return out;
+}
+
+/** A version-2 `rho_abi` payload's bytes, from parts the tests spell out. */
 function abiPayload(parts: {
   version?: number;
   compilerVersion?: string;
-  exports: { name: string; kind: number; params: string[]; result?: string }[];
+  exports: { name: string; kind: number; params: RhoAbiValueType[]; result?: RhoAbiValueType }[];
 }): number[] {
   const out: number[] = [];
   const name = (text: string): void => {
@@ -81,26 +98,28 @@ function abiPayload(parts: {
       if (value === 0) break;
     }
   };
-  u32(parts.version ?? 1);
+  u32(parts.version ?? RHO_ABI_VERSION);
   name(parts.compilerVersion ?? "");
   u32(parts.exports.length);
   for (const exp of parts.exports) {
     name(exp.name);
     out.push(exp.kind);
     u32(exp.params.length);
-    for (const p of exp.params) name(p);
+    for (const p of exp.params) out.push(...valueBytes(p));
     out.push(exp.result !== undefined ? 1 : 0);
-    if (exp.result !== undefined) name(exp.result);
+    if (exp.result !== undefined) out.push(...valueBytes(exp.result));
   }
   return out;
 }
 
 const KIND_FN = 0x00;
 const KIND_MEMORY = 0x02;
+const S = (name: string): RhoAbiValueType => ({ kind: "scalar", name });
 
 describe("abi: readRhoAbi over a real module", () => {
-  // Every boundary scalar on both sides of a signature, plus the unit case;
-  // `main` pins the module's own surface among the exports.
+  // Every boundary value on both sides of a signature — scalars, the rich
+  // kinds, and the unit case; `main` pins the module's own surface among the
+  // exports, and the rich exports pin the host-side pair the emitter adds.
   const source = [
     "pub fn add(a: i32, b: i32) -> i32 {",
     "  a + b",
@@ -133,6 +152,14 @@ describe("abi: readRhoAbi over a real module", () => {
     "pub fn mark() {",
     "}",
     "",
+    "pub fn echo(s: string) -> string { s }",
+    "",
+    "pub fn take(b: Bytes) -> i32 { b.len() }",
+    "",
+    "pub fn give() -> Bytes { bytes_new() }",
+    "",
+    "pub fn count(a: Array[byte]) -> i32 { a.len() }",
+    "",
     "fn main() -> i32 {",
     "  0",
     "}",
@@ -147,13 +174,16 @@ describe("abi: readRhoAbi over a real module", () => {
   });
 
   it("records the exports in section order, with the module's own surface first", () => {
-    // memory, the leak counter, main and its _start wrapper, then the pub
-    // fns in declaration order — the exact export-section order.
+    // memory, the leak counter, the host-side pair (rich exports exist),
+    // main and its _start wrapper, then the pub fns in declaration order —
+    // the exact export-section order.
     assert.deepEqual(
       abi.exports.map((e) => e.name),
       [
         "memory",
         "__rho_live_objects",
+        "rho_abi_alloc",
+        "rho_abi_free",
         "main",
         "_start",
         "add",
@@ -164,6 +194,10 @@ describe("abi: readRhoAbi over a real module", () => {
         "toggle",
         "mix",
         "mark",
+        "echo",
+        "take",
+        "give",
+        "count",
       ],
     );
   });
@@ -177,30 +211,45 @@ describe("abi: readRhoAbi over a real module", () => {
     // The leak counter's signature (internal, but the ABI records it).
     assert.equal(byName.get("__rho_live_objects")!.kind, "fn");
     assert.deepEqual(byName.get("__rho_live_objects")!.params, []);
-    assert.equal(byName.get("__rho_live_objects")!.result, "i32");
+    assert.deepEqual(byName.get("__rho_live_objects")!.result, S("i32"));
+    // The host-side pair, scalar-shaped like any export: the allocator takes
+    // (len, kind) — kind is the section's own value-kind code — and the
+    // release is a single pointer (it is rho_drop under its boundary name).
+    assert.deepEqual(byName.get("rho_abi_alloc")!.params, [S("i32"), S("i32")]);
+    assert.deepEqual(byName.get("rho_abi_alloc")!.result, S("i32"));
+    assert.deepEqual(byName.get("rho_abi_free")!.params, [S("i32")]);
+    assert.equal(byName.get("rho_abi_free")!.result, undefined);
     // The pub fns, in rho's spellings — a byte reads back "byte", an i64 "i64".
-    assert.deepEqual(byName.get("add")!.params, ["i32", "i32"]);
-    assert.equal(byName.get("add")!.result, "i32");
-    assert.deepEqual(byName.get("widen")!.params, ["i32"]);
-    assert.equal(byName.get("widen")!.result, "i64");
-    assert.deepEqual(byName.get("halve")!.params, ["f64"]);
-    assert.equal(byName.get("narrow")!.result, "f32");
-    assert.deepEqual(byName.get("clampByte")!.params, ["byte"]);
-    assert.equal(byName.get("clampByte")!.result, "byte");
-    assert.deepEqual(byName.get("toggle")!.params, ["bool"]);
-    assert.equal(byName.get("toggle")!.result, "bool");
-    assert.deepEqual(byName.get("mix")!.params, ["i32", "i64", "f32", "f64", "byte", "bool"]);
-    assert.equal(byName.get("mix")!.result, "f64");
+    assert.deepEqual(byName.get("add")!.params, [S("i32"), S("i32")]);
+    assert.deepEqual(byName.get("add")!.result, S("i32"));
+    assert.deepEqual(byName.get("widen")!.params, [S("i32")]);
+    assert.deepEqual(byName.get("widen")!.result, S("i64"));
+    assert.deepEqual(byName.get("halve")!.params, [S("f64")]);
+    assert.deepEqual(byName.get("narrow")!.result, S("f32"));
+    assert.deepEqual(byName.get("clampByte")!.params, [S("byte")]);
+    assert.deepEqual(byName.get("clampByte")!.result, S("byte"));
+    assert.deepEqual(byName.get("toggle")!.params, [S("bool")]);
+    assert.deepEqual(byName.get("toggle")!.result, S("bool"));
+    assert.deepEqual(byName.get("mix")!.params, [S("i32"), S("i64"), S("f32"), S("f64"), S("byte"), S("bool")]);
+    assert.deepEqual(byName.get("mix")!.result, S("f64"));
+    // The rich kinds read back by their kind byte, not the wasm pairs they ride.
+    assert.deepEqual(byName.get("echo")!.params, [{ kind: "string" }]);
+    assert.deepEqual(byName.get("echo")!.result, { kind: "string" });
+    assert.deepEqual(byName.get("take")!.params, [{ kind: "bytes" }]);
+    assert.deepEqual(byName.get("give")!.result, { kind: "bytes" });
+    assert.deepEqual(byName.get("count")!.params, [{ kind: "array-byte" }]);
   });
 
-  it("leaves a unit result absent rather than recording the name", () => {
+  it("leaves a unit result absent rather than recording the kind", () => {
     const mark = abi.exports.find((e) => e.name === "mark")!;
     assert.deepEqual(mark.params, []);
     assert.equal(mark.result, undefined);
     assert.ok(!("result" in mark), "the result key must be absent, not undefined-valued");
-    // The same law for _start's signature.
+    // The same law for _start's and rho_abi_free's signatures.
     const start = abi.exports.find((e) => e.name === "_start")!;
     assert.ok(!("result" in start));
+    const free = abi.exports.find((e) => e.name === "rho_abi_free")!;
+    assert.ok(!("result" in free));
   });
 
   it("parses identically from byte-identical compilations", () => {
@@ -208,6 +257,14 @@ describe("abi: readRhoAbi over a real module", () => {
     const second = compileOk(source, "9.9.9-test");
     assert.deepEqual([...first], [...second], "the module compiles byte-identically");
     assert.deepEqual(readRhoAbi(first), readRhoAbi(second));
+  });
+
+  it("a scalar-only module carries neither host-side helper", () => {
+    const abi = readRhoAbi(compileOk("pub fn add(a: i32, b: i32) -> i32 {\n  a + b\n}\n"))!;
+    assert.ok(
+      abi.exports.every((e) => e.name !== "rho_abi_alloc" && e.name !== "rho_abi_free"),
+      "no rich export, no host-side pair in the export surface",
+    );
   });
 });
 
@@ -223,17 +280,24 @@ describe("abi: absent and synthetic sections", () => {
       compilerVersion: "7.7.7",
       exports: [
         { name: "memory", kind: KIND_MEMORY, params: [] },
-        { name: "one", kind: KIND_FN, params: ["i32"], result: "i64" },
-        { name: "two", kind: KIND_FN, params: [], result: "bool" },
+        { name: "one", kind: KIND_FN, params: [S("i32")], result: S("i64") },
+        { name: "two", kind: KIND_FN, params: [], result: S("bool") },
+        { name: "rich", kind: KIND_FN, params: [{ kind: "string" }, { kind: "bytes" }], result: { kind: "array-byte" } },
       ],
     })));
     assert.deepEqual(readRhoAbi(wasm), {
-      version: 1,
+      version: RHO_ABI_VERSION,
       compilerVersion: "7.7.7",
       exports: [
         { name: "memory", kind: "memory", params: [] },
-        { name: "one", kind: "fn", params: ["i32"], result: "i64" },
-        { name: "two", kind: "fn", params: [], result: "bool" },
+        { name: "one", kind: "fn", params: [S("i32")], result: S("i64") },
+        { name: "two", kind: "fn", params: [], result: S("bool") },
+        {
+          name: "rich",
+          kind: "fn",
+          params: [{ kind: "string" }, { kind: "bytes" }],
+          result: { kind: "array-byte" },
+        },
       ],
     });
   });
@@ -261,7 +325,7 @@ describe("abi: absent and synthetic sections", () => {
       compilerVersion: "1.2.3",
       exports: [
         { name: "memory", kind: KIND_MEMORY, params: [] },
-        { name: "f", kind: KIND_FN, params: ["i32", "i64"], result: "f64" },
+        { name: "f", kind: KIND_FN, params: [S("i32"), { kind: "string" }], result: S("f64") },
       ],
     });
     // Every proper prefix of the payload, byte by byte, is unreadable.
@@ -291,16 +355,26 @@ describe("abi: absent and synthetic sections", () => {
     assert.equal(readRhoAbiVersion(wasm), RHO_ABI_VERSION + 1);
   });
 
-  it("returns undefined for unknown kind bytes and bad has-result bytes", () => {
+  it("returns undefined for unknown kind bytes, value kinds and bad has-result bytes", () => {
     const badKind = module(customSection("rho_abi", abiPayload({
       exports: [{ name: "f", kind: 0x03, params: [] }],
     })));
     assert.equal(readRhoAbi(badKind), undefined);
-    // has-result set with no result name behind it: the payload runs out
-    // (version 1, empty compiler version, one export named f, kind fn, zero
-    // params, has-result 1, then nothing — hand-spelled for the gap).
+    // An unknown value kind (4 is past the rich alphabet): the payload is
+    // not the layout this reader implements.
+    const handSpelledValue = module(customSection("rho_abi", [
+      RHO_ABI_VERSION & 0x7f, // version (single byte under 128)
+      0, // compiler version: empty
+      1, // export count
+      1, ..."f".split("").map((c) => c.charCodeAt(0)), // the name
+      KIND_FN, // export kind
+      1, // parameter count
+      4, // value kind 4: unknown
+    ]));
+    assert.equal(readRhoAbi(handSpelledValue), undefined);
+    // has-result set with no result value behind it: the payload runs out.
     const handSpelled = module(customSection("rho_abi", [
-      1, // version
+      RHO_ABI_VERSION & 0x7f, // version
       0, // compiler version: empty
       1, // export count
       1, ..."f".split("").map((c) => c.charCodeAt(0)), // the name
@@ -318,8 +392,8 @@ describe("abi: absent and synthetic sections", () => {
   });
 });
 
-describe("abi: the scalar mapping table", () => {
-  it("pins the boundary row exactly", () => {
+describe("abi: the boundary mapping tables", () => {
+  it("pins the scalar row exactly", () => {
     assert.deepEqual(RHO_SCALAR_TS_TYPES, {
       i32: "number",
       f32: "number",
@@ -329,5 +403,33 @@ describe("abi: the scalar mapping table", () => {
       bool: "boolean",
       unit: "void",
     });
+  });
+
+  it("pins the rich row exactly", () => {
+    assert.deepEqual(RHO_RICH_TS_TYPES, {
+      string: "string",
+      bytes: "Uint8Array",
+      "array-byte": "Uint8Array",
+    });
+    assert.equal(rhoValueTsType({ kind: "string" }), "string");
+    assert.equal(rhoValueTsType({ kind: "bytes" }), "Uint8Array");
+    assert.equal(rhoValueTsType({ kind: "array-byte" }), "Uint8Array");
+    assert.equal(rhoValueTsType(S("i64")), "bigint");
+    assert.equal(rhoValueTsType(S("nonexistent")), undefined, "an unknown scalar has no row");
+  });
+
+  it("the classifier maps exactly the boundary set, and nothing else", () => {
+    // Read the rich values back through a compiled module's own section:
+    // what the emitter records IS the classifier's output.
+    const abi = readRhoAbi(compileOk([
+      'pub fn probe(s: string, b: Bytes, a: Array[byte]) -> string { s }',
+      "fn main() -> i32 { 0 }",
+      "",
+    ].join("\n")))!;
+    assert.deepEqual(abi.exports.find((e) => e.name === "probe")!.params, [
+      { kind: "string" },
+      { kind: "bytes" },
+      { kind: "array-byte" },
+    ]);
   });
 });

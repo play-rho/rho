@@ -212,7 +212,13 @@ describe("built website", () => {
     // knowledge scans. Kernels elide their affine hot sites (`cs.get(k2)`,
     // `xs.get(idx - k2)`, luma's offset gets) that the bare-counter proof
     // never touched.
-    assert.ok(gzipKb("compiler.js") < 100, "compiler.js grew past its budget");
+    // 99 -> 101: the rich boundary — `rho_abi` section v2 (one kind byte
+    // per value), the boundary value classifier in the checker, the
+    // `rho_abi_alloc`/`rho_abi_free` helpers (alloc emits per-kind object
+    // shapes), and the declarations walker's rich mapping. Strings, Bytes
+    // and Array[byte] cross the boundary; `rho build --web` turns the
+    // section into typed ES-module glue.
+    assert.ok(gzipKb("compiler.js") < 101, "compiler.js grew past its budget");
   });
 });
 

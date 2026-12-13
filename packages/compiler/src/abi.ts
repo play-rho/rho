@@ -1,15 +1,21 @@
 /**
  * The `rho_abi` custom section's reader: the metadata block every compiled
  * module carries — the format version, the compiler version, and one entry
- * per export with its scalar signature in rho's own spellings (a `byte`
- * parameter reads back as "byte", not the wasm i32 it rides).
+ * per export with its boundary signature in rho's own terms (an i32 parameter
+ * reads back as the scalar `"i32"`, a string parameter as the rich
+ * `"string"`, not the pair of wasm i32s it rides).
  *
- * The layout this implements (version 1, as the emitter writes it in
+ * The layout this implements (version 2, as the emitter writes it in
  * wasm/emit.ts and `tools/reliability.test.mjs` parses it by hand): a u32
  * format version, the compiler version string (u32 byte length + bytes),
- * then a u32 export count and, per export, the name, a kind byte (0 fn,
- * 2 memory), the parameter type names (u32 count + that many strings), a
- * has-result byte, and the result type name when it is set.
+ * then a u32 export count and, per export, the name, an export-kind byte
+ * (0 fn, 2 memory), a u32 parameter count with one value per parameter, and
+ * a has-result byte with the result value when it is set. A VALUE encodes
+ * as one kind byte — 0 scalar (the rho prim name follows as a string),
+ * 1 string, 2 bytes, 3 array-byte. Version 1 recorded bare scalar names;
+ * version 2 extends the value encoding to the rich boundary kinds (strings
+ * and byte buffers cross as pointer/length pairs), and a reader that only
+ * implements 1 refuses a 2 section loudly rather than guessing.
  *
  * The section walk mirrors `readRhoAbiVersion`'s (which stays a version-only
  * fast path for `instantiateRho`), but every read is bounds-checked and the
@@ -23,17 +29,43 @@
  */
 
 import { RHO_ABI_VERSION } from "./host.js";
+import type { RhoType } from "./types.js";
 
-/** One export the `rho_abi` section records, with its scalar signature. */
+/**
+ * The boundary value kinds the `rho_abi` section records, with the one-byte
+ * codes the payload spells them in. `scalar` is a wasm-native value whose rho
+ * prim name rides the payload; `string`, `bytes` and `array-byte` are the
+ * heap-backed kinds that cross the boundary as a pointer/length pair with the
+ * `rho_abi_alloc`/`rho_abi_free` ownership contract (see wasm/emit.ts).
+ */
+export const ABI_VALUE_KIND_CODES = {
+  scalar: 0,
+  string: 1,
+  bytes: 2,
+  "array-byte": 3,
+} as const;
+
+/** One boundary value kind, by its section spelling. */
+export type RhoAbiValueKind = keyof typeof ABI_VALUE_KIND_CODES;
+
+/** One value in an export's boundary signature, as the section records it. */
+export interface RhoAbiValueType {
+  /** The value kind: a scalar, a string, a Bytes buffer or an Array[byte]. */
+  kind: RhoAbiValueKind;
+  /** For `kind: "scalar"`, the rho prim name (`"i32"`, `"byte"`, ...). */
+  name?: string;
+}
+
+/** One export the `rho_abi` section records, with its boundary signature. */
 export interface RhoAbiExport {
   /** The wasm export's name. */
   name: string;
   /** `"fn"` for functions, `"memory"` for the module's linear memory. */
   kind: "fn" | "memory";
-  /** The parameters' rho type names, in order (`"i32"`, `"byte"`, ...). */
-  params: string[];
-  /** The result's rho type name; absent for a unit result. */
-  result?: string;
+  /** The parameters' boundary values, in order. */
+  params: RhoAbiValueType[];
+  /** The result's boundary value; absent for a unit result. */
+  result?: RhoAbiValueType;
 }
 
 /** What a module's `rho_abi` section says, decoded. */
@@ -48,12 +80,14 @@ export interface RhoAbi {
 
 /**
  * The boundary scalar row of the value-mapping table (todo.md §2.1): a rho
- * boundary type name → the TypeScript type a generated declaration spells it
- * with. `i32`, `f32`, `f64` and `byte` are numbers, `i64` is exact as
+ * boundary scalar name → the TypeScript type a generated declaration spells
+ * it with. `i32`, `f32`, `f64` and `byte` are numbers, `i64` is exact as
  * `bigint`, `bool` is `boolean`, and the unit type — which never appears as
  * a recorded result, the section simply omits it — maps to `void` where a
- * declaration needs a return type. Anything else (`string`, a struct, an
- * array, ...) is outside the boundary set and has no row yet.
+ * declaration needs a return type. The rich kinds (`string`, `bytes`,
+ * `array-byte`) have their own row in `RHO_RICH_TS_TYPES`; anything else (a
+ * struct, a wider array, a map, ...) is outside the boundary set and has no
+ * row.
  */
 export const RHO_SCALAR_TS_TYPES: Readonly<Record<string, string>> = {
   i32: "number",
@@ -65,14 +99,62 @@ export const RHO_SCALAR_TS_TYPES: Readonly<Record<string, string>> = {
   unit: "void",
 };
 
+/**
+ * The rich kinds' TypeScript row: a `string` boundary value is a JS string
+ * (UTF-8 at the boundary, decoded leniently — see the generated glue's
+ * header), and both buffer kinds are byte views. The glue copies results out
+ * of linear memory before releasing them, so a plain `Uint8Array` (never a
+ * memory-backed view) is the honest type.
+ */
+export const RHO_RICH_TS_TYPES: Readonly<Record<Exclude<RhoAbiValueKind, "scalar">, string>> = {
+  string: "string",
+  bytes: "Uint8Array",
+  "array-byte": "Uint8Array",
+};
+
+/** The TypeScript type a boundary value spells with in a declaration. */
+export function rhoValueTsType(value: RhoAbiValueType): string | undefined {
+  if (value.kind === "scalar") return RHO_SCALAR_TS_TYPES[value.name ?? ""];
+  return RHO_RICH_TS_TYPES[value.kind];
+}
+
+/**
+ * The boundary value a rho type maps to when it may cross the wasm boundary
+ * of this milestone, or undefined when it may not. Scalars and `string` cross
+ * as parameters and results; `Bytes` and `Array[byte]` (whose object layout
+ * matches `Bytes`: 24-byte object, len at +12, cap at +16, indirect data
+ * pointer at +20 — see ir.ts) cross the same way. Structs, wider arrays, maps
+ * and sets stay outside: no mapping layer exists for them yet.
+ */
+export function boundaryAbiValue(type: RhoType): RhoAbiValueType | undefined {
+  if (type.kind === "prim") {
+    if (RHO_SCALAR_TS_TYPES[type.name] !== undefined && type.name !== "unit") {
+      return { kind: "scalar", name: type.name };
+    }
+    if (type.name === "string") return { kind: "string" };
+    return undefined;
+  }
+  if (type.kind === "bytes") return { kind: "bytes" };
+  if (type.kind === "array" && type.elem.kind === "prim" && type.elem.name === "byte") {
+    return { kind: "array-byte" };
+  }
+  return undefined;
+}
+
 /** Export kind bytes, as the wasm export section spells them. */
 const KIND_FN = 0x00;
 const KIND_MEMORY = 0x02;
 
+/** The value-kind codes back to their names, indexed by the byte itself. */
+const KIND_BY_CODE: (RhoAbiValueKind | undefined)[] = [];
+for (const [kind, code] of Object.entries(ABI_VALUE_KIND_CODES) as [RhoAbiValueKind, number][]) {
+  KIND_BY_CODE[code] = kind;
+}
+
 /**
  * Decode a compiled module's `rho_abi` section, or return undefined when
- * there is nothing readable: no such custom section, any overrun or bad
- * byte in one (truncated payload, an unknown kind, trailing bytes after the
+ * there is nothing readable: no such custom section, any overrun or bad byte
+ * in one (truncated payload, an unknown kind, trailing bytes after the
  * last export), or a format version other than `RHO_ABI_VERSION`, whose
  * layout would be guessed at. Custom sections other than `rho_abi` are
  * stepped over; where several name themselves `rho_abi`, the first decides.
@@ -107,6 +189,14 @@ export function readRhoAbi(wasm: Uint8Array): RhoAbi | undefined {
     return text;
   };
 
+  /** Decode one boundary value: a kind byte, plus the scalar's name. */
+  const readValue = (): RhoAbiValueType => {
+    const kind = KIND_BY_CODE[readByte()];
+    if (kind === undefined) throw new AbiOverrun();
+    if (kind !== "scalar") return { kind };
+    return { kind, name: readName() };
+  };
+
   try {
     while (p < wasm.length) {
       const id = readByte();
@@ -133,7 +223,7 @@ export function readRhoAbi(wasm: Uint8Array): RhoAbi | undefined {
   /** Decode the `rho_abi` payload spanning [p, end); `p` is the closure's cursor. */
   function parsePayload(end: number): RhoAbi {
     const version = readU32();
-    // The layout below is version 1's; a different version is not guessed at.
+    // The layout below is version 2's; a different version is not guessed at.
     if (version !== RHO_ABI_VERSION) throw new AbiOverrun();
     const compilerVersion = readName();
     const count = readU32();
@@ -143,11 +233,11 @@ export function readRhoAbi(wasm: Uint8Array): RhoAbi | undefined {
       const kindByte = readByte();
       if (kindByte !== KIND_FN && kindByte !== KIND_MEMORY) throw new AbiOverrun();
       const paramCount = readU32();
-      const params: string[] = [];
-      for (let i = 0; i < paramCount; i++) params.push(readName());
+      const params: RhoAbiValueType[] = [];
+      for (let i = 0; i < paramCount; i++) params.push(readValue());
       const hasResult = readByte();
       if (hasResult !== 0 && hasResult !== 1) throw new AbiOverrun();
-      const result = hasResult === 1 ? readName() : undefined;
+      const result = hasResult === 1 ? readValue() : undefined;
       exports.push({
         name,
         kind: kindByte === KIND_MEMORY ? "memory" : "fn",

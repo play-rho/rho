@@ -418,6 +418,52 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- Strings and byte buffers cross the export boundary, and the ABI section
+  says so in one format version. `pub fn` exports now accept `string`,
+  `Bytes` and `Array[byte]` parameters and results next to the scalars (the
+  checker's E0201 message names the wider set; structs, wider arrays, maps
+  and `char` stay outside, and `extern` declarations keep their scalar-only
+  rule). Every rich value is one wasm i32 — the heap object's pointer — with
+  its length in the object header at +12, the offset all three shapes share;
+  the export always is the function itself, no adapter in between. The host
+  builds a parameter with the newly exported `rho_abi_alloc(len, kind)`
+  (kind is the section's own value-kind code: the allocator yields the
+  string-shaped object every rho string uses, or a fresh Bytes/Array[byte]
+  object of the exact shape the signature names), writes the payload, and
+  hands ownership over — the module's own RC machinery releases a parameter,
+  no host free exists for one. A result leaves the call host-owned; the host
+  copies what it needs and releases it with the also-exported
+  `rho_abi_free(ptr)` — the runtime's own `rho_drop` under its boundary
+  name: a Bytes object's indirect buffer goes back with the object, a
+  static-pool string frees as a no-op; never calling it leaks, and the leak
+  shows in `__rho_live_objects`. `rho_abi_alloc`'s failure is the build's
+  ordinary OOM report. The `rho_abi` custom section moves to version 2 —
+  one kind byte per parameter/result (0 scalar with its prim name, 1
+  string, 2 bytes, 3 array-byte) instead of version 1's bare names — and a
+  module and a host that disagree about the version still refuse to load
+  loudly. The two helpers export only when an export needs them, so a
+  scalar-only module carries neither.
+- `rho build --web` writes a JS glue beside the module. An ES module with one
+  async `load(source, options?)` resolving to an object with one method per
+  export (plus a `liveObjects()` leak counter) and a matching `.d.ts`
+  (`string` for strings, `Uint8Array` for both buffer kinds — results are
+  copied out before release, never memory-backed views). The glue enforces
+  the boundary before anything crosses — every parameter validated with a
+  `TypeError` naming the function and parameter (a wrong call can never trap
+  the module), buffer lengths bounded before allocation — refreshes its
+  cached memory views after every step that may grow, encodes strings with
+  `TextEncoder` and decodes non-fatally (invalid UTF-8 reads as U+FFFD), and
+  instantiates with exactly the imports the module declares: none at all for
+  a library, WASI `fd_write`/`fd_read`/`proc_exit` shims for a program
+  (short-read remainder and iovec-boundary decode laws identical to the
+  compiler's own host), `rho.oom` in hook builds, and any `extern` pair
+  through `options.imports`. `--web` supersedes `--dts` for the `.d.ts`
+  path, because the declarations describe the glue's surface, not the raw
+  module's. The claimcheck suite gains seven boundary probes (string echo,
+  empty and 1 MiB strings, module-side parameter release, the by-design
+  result leak, a Bytes round trip, an Array[byte] param and a 1 MiB buffer
+  that frees cleanly); every one compiles, runs and ends leak-checked
+  through the real pipeline.
 - TypeScript declarations generate from the module's `rho_abi` section. The
   section has recorded every export's scalar signature since the callable
   module surface landed; a decoder (`readRhoAbi`) and a generator

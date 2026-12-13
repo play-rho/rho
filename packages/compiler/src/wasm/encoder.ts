@@ -221,6 +221,24 @@ export function encodeSection(id: SectionId, payload: ArrayLike<number>): Uint8A
 }
 
 /**
+ * The locals declaration a function body starts with: runs of equal types
+ * collapsed the way the section spells them (count + type byte per run).
+ * Shared by the emitter and the boundary-adapter bodies (wasm/abiwrappers.ts).
+ */
+export function encodeLocals(localTypes: number[]): Uint8Array {
+  const writer = new ByteWriter();
+  const runs: { count: number; type: number }[] = [];
+  for (const type of localTypes) {
+    const last = runs[runs.length - 1];
+    if (last !== undefined && last.type === type) last.count += 1;
+    else runs.push({ count: 1, type });
+  }
+  writer.u32(runs.length);
+  for (const run of runs) writer.u32(run.count).byte(run.type);
+  return writer.bytes;
+}
+
+/**
  * Emits a minimal valid Wasm module exporting `main() -> i32` returning `exitCode`.
  * Retained as a smoke-test scaffold for the binary encoder.
  */
