@@ -383,6 +383,27 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
         // A full-page picture in this state, light or phone alike: at phone
         // width the panel sits below the editor, so a viewport clip would miss it.
         await page.screenshot(join(out, `${name}-exports.png`));
+
+        // A fourth state: a project of two tabs — main imports the second
+        // file — compiled and run together, with the result and the tab
+        // strip showing their working.
+        const helperTab = "pub fn triple(n: i32) -> i32 {\n  n * 3\n}\n";
+        const importerTab =
+          'import "vec.rho";\n\nfn main() -> i32 {\n  let n = vec::triple(14);\n  println("from the helper tab: ${n}");\n  n\n}\n';
+        await page.evaluate(
+          `(() => {
+            const project = window.rhoPlayground.project;
+            project.addFile("vec.rho");
+            project.write("vec.rho", ${JSON.stringify(helperTab)});
+            project.switchTo("main.rho");
+            window.rhoPlayground.editor.setText(${JSON.stringify(importerTab)});
+            return true;
+          })()`,
+        );
+        await page.click("#run");
+        await page.waitFor("document.querySelectorAll('.pg-tab-switch').length === 2");
+        await page.waitFor("document.querySelector('#output .value') !== null");
+        await page.screenshot(join(out, `${name}-multifile.png`));
       }
       if (page.problems.length > 0) {
         console.log(`${name}: page problems:\n  ${page.problems.join("\n  ")}`);

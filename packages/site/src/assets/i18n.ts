@@ -258,6 +258,12 @@ export const STRINGS: Record<Lang, Readonly<Record<string, string>>> = {
     "pg.rename.aria": "Rename symbol",
     "pg.rename.name.aria": "New name",
     "pg.rename.nothing": "Nothing to rename at the caret.",
+    "pg.tabs.aria": "Project files",
+    "pg.tabs.add.title": "Add a file to the project",
+    "pg.tabs.add.invalid": "Name it like vec.rho — the stem is the module name.",
+    "pg.tabs.add.exists": "That name is already open.",
+    "pg.tabs.main.title": "The root file: its main() runs. Click to move the root.",
+    "pg.tabs.close.title": "Remove this file",
     "pg.hint":
       "A program exports <code>main</code>; its return value is the result. Diagnostics update as you type, and nothing runs until you press Run. <kbd>Ctrl</kbd>+<kbd>Enter</kbd> (<kbd>⌘</kbd>+<kbd>Enter</kbd> on macOS) runs the program, typing offers completions automatically, and resting the mouse on a name shows its type. <kbd>F2</kbd> renames the symbol at the caret — every use of it, shadowing included — and <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd> formats the program. The Outline panel lists the program's declarations — clicking one places the caret there, and the entry holding the caret stays highlighted.",
     "pg.noscript": "The playground needs JavaScript: the compiler runs in your browser.",
@@ -437,8 +443,14 @@ export const STRINGS: Record<Lang, Readonly<Record<string, string>>> = {
     "pg.rename.aria": "重命名符号",
     "pg.rename.name.aria": "新名称",
     "pg.rename.nothing": "光标处没有可重命名的符号。",
+    "pg.tabs.aria": "项目文件",
+    "pg.tabs.add.title": "向项目添加一个文件",
+    "pg.tabs.add.invalid": "请像 vec.rho 这样命名——主干就是模块名。",
+    "pg.tabs.add.exists": "这个名字已经打开了。",
+    "pg.tabs.main.title": "根文件：main() 在这里运行。点击移动根。",
+    "pg.tabs.close.title": "移除这个文件",
     "pg.hint":
-      "程序导出 <code>main</code>，其返回值就是结果。诊断信息随输入即时更新；按下 Run 之前什么都不会运行。<kbd>Ctrl</kbd>+<kbd>Enter</kbd>（macOS 上是 <kbd>⌘</kbd>+<kbd>Enter</kbd>）运行程序，输入时自动弹出补全，鼠标停在名字上可以看到它的类型。<kbd>F2</kbd> 重命名光标处的符号——所有使用处一起改，遮蔽也不会放过；<kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd> 格式化程序。大纲面板列出程序里的声明——点一下就把光标移过去，光标所在的那一项会保持高亮。",
+      "程序导出 <code>main</code>，其返回值就是结果。诊断信息随输入即时更新；按下 Run 之前什么都不会运行。<kbd>Ctrl</kbd>+<kbd>Enter</kbd>（macOS 上是 <kbd>⌘</kbd>+<kbd>Enter</kbd>）运行程序，输入时自动弹出补全，鼠标停在名字上可以看到它的类型。<kbd>F2</kbd> 重命名光标处的符号——所有使用处一起改，遮蔽也不会放过；<kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd> 格式化程序。大纲面板列出程序里的声明——点一下就把光标移过去，光标所在的那一项会保持高亮。多个文件可以共享一个项目：添加一个标签页，<code>import \"name.rho\";</code> 引入它，Run 会把它们编译到一起——标记为 <em>main</em> 的文件拥有 <code>main()</code>。",
     "pg.noscript": "Playground 需要 JavaScript：编译器就运行在你的浏览器里。",
   },
 };

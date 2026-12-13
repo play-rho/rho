@@ -6,7 +6,7 @@ import { PassThrough } from "node:stream";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { VERSION, formatResult } from "@play-rho/compiler";
+import { VERSION, checkProject, formatResult } from "@play-rho/compiler";
 import {
   CompletionItemKind,
   DiagnosticSeverity,
@@ -2326,7 +2326,7 @@ describe("LSP rename", () => {
     assert.equal(onString.result, null);
   });
 
-  it("answers null for an unknown document and for module-qualified names", () => {
+  it("answers null for an unknown document and for a module segment", () => {
     const h = createHarness();
 
     // No didOpen yet.
@@ -2345,8 +2345,9 @@ describe("LSP rename", () => {
       [],
     );
 
-    // A module-qualified use resolves in the imported file, which this
-    // single-document rename cannot edit — null, not a half-renamed document.
+    // The module segment of a qualified use names a file stem, not a symbol:
+    // null, not a file rename pretending to be one. The item segment next to
+    // it renames across the project (covered in the cross-file suite below).
     const dir = mkdtempSync(join(tmpdir(), "rho-lsp-rename-"));
     try {
       writeFileSync(
@@ -2367,12 +2368,12 @@ describe("LSP rename", () => {
       h.notify("textDocument/didOpen", {
         textDocument: { uri, languageId: "rho", version: 1, text: `${main}\n` },
       });
-      const qualified = h.request("textDocument/rename", {
+      const moduleSegment = h.request("textDocument/rename", {
         textDocument: { uri },
-        position: { line: 3, character: 16 },
+        position: { line: 3, character: 11 },
         newName: "build",
       });
-      assert.equal(qualified.result, null);
+      assert.equal(moduleSegment.result, null);
 
       // Same-file rename still works next to the import: the local `n` of
       // `let n = ...` with its use in the tail.
@@ -2451,6 +2452,466 @@ describe("LSP references", () => {
       { line: 11, character: 3 },
       { line: 29, character: 2 },
     ]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Cross-file rename & references over the merged project tables
+// ---------------------------------------------------------------------------
+
+// vec.rho declares every renamable top-level kind, uses them inside its own
+// file (the area impl calls `make` unqualified), and carries a local that
+// shadows `make` — rename and references must leave that local alone.
+const CROSS_VEC = [
+  "struct Vec3 {",                                  //  0
+  "  a: i32,",                                      //  1
+  "  b: i32,",                                      //  2
+  "}",                                              //  3
+  "",                                               //  4
+  "enum Color {",                                   //  5
+  "  Red,",                                         //  6
+  "  Green(i32),",                                  //  7
+  "}",                                              //  8
+  "",                                               //  9
+  "trait Shape {",                                  // 10
+  "  fn area(self) -> i32;",                        // 11
+  "}",                                              // 12
+  "",                                               // 13
+  "fn make(x: i32, y: i32) -> i32 {",               // 14
+  "  return x + y;",                                // 15
+  "}",                                              // 16
+  "",                                               // 17
+  "fn pick[T](flag: bool, a: T, b: T) -> T {",      // 18
+  "  let chosen = if flag { a } else { b };",       // 19
+  "  chosen",                                       // 20
+  "}",                                              // 21
+  "",                                               // 22
+  "impl Shape for Vec3 {",                          // 23
+  "  fn area(self) -> i32 {",                       // 24
+  "    self.a + make(self.a, self.b)",              // 25
+  "  }",                                            // 26
+  "}",                                              // 27
+  "",                                               // 28
+  "fn confuse() -> i32 {",                          // 29
+  "  let make = 7;",                                // 30
+  "  make + pick(true, 1, 2)",                      // 31
+  "}",                                              // 32
+].join("\n");
+
+const CROSS_MAIN_LINES = [
+  'import "vec.rho";',                                              //  0
+  "",                                                               //  1
+  "fn main() -> i32 {",                                             //  2
+  "  let n = vec::make(20, 22);",                                   //  3
+  "  let v: vec::Vec3 = vec::Vec3 { a: 1, b: 2 };",                 //  4
+  "  let s: dyn vec::Shape = vec::Vec3 { a: 3, b: 4 };",            //  5
+  "  let e = vec::Color::Red;",                                     //  6
+  "  let m = match e {",                                            //  7
+  "    vec::Color::Red => 1,",                                      //  8
+  "    vec::Color::Green(k) => k,",                                 //  9
+  "  };",                                                           // 10
+  "  let bigger = vec::pick(true, n, m);",                          // 11
+  "  n + v.a + s.area() + m + bigger",                              // 12
+  "}",                                                              // 13
+];
+
+describe("LSP cross-file rename and references", () => {
+  /** A scratch project with vec.rho and the given main.rho, plus both URIs. */
+  function withCrossProject(
+    options?: { extraFiles?: Record<string, string>; mainLines?: string[] },
+  ): {
+    dir: string;
+    main: string;
+    vecUri: string;
+    uri: string;
+  } {
+    const dir = mkdtempSync(join(tmpdir(), "rho-lsp-cross-"));
+    writeFileSync(join(dir, "vec.rho"), CROSS_VEC);
+    for (const [name, text] of Object.entries(options?.extraFiles ?? {})) {
+      writeFileSync(join(dir, name), text);
+    }
+    const main = (options?.mainLines ?? CROSS_MAIN_LINES).join("\n");
+    writeFileSync(join(dir, "main.rho"), `${main}\n`);
+    return {
+      dir,
+      main,
+      vecUri: pathToFileURL(join(dir, "vec.rho")).href,
+      uri: pathToFileURL(join(dir, "main.rho")).href,
+    };
+  }
+
+  function openMain(h: TestHarness, uri: string, main: string): void {
+    h.notify("textDocument/didOpen", {
+      textDocument: { uri, languageId: "rho", version: 1, text: `${main}\n` },
+    });
+  }
+
+  /** The single documentChanges entry for `uri`, with its file's edits. */
+  function entryFor(
+    edit: WorkspaceEdit,
+    uri: string,
+  ): { textDocument: { uri: string; version?: number }; edits: LspTextEdit[] } {
+    const hit = edit.documentChanges.find((c) => c.textDocument.uri === uri);
+    assert.ok(hit !== undefined, `expected a documentChanges entry for ${uri}`);
+    return hit;
+  }
+
+  it("opens the fixture clean", () => {
+    const h = createHarness();
+    const { dir, uri, main } = withCrossProject();
+    try {
+      openMain(h, uri, main);
+      assert.deepEqual(h.lastDiagnostics(uri)?.diagnostics, []);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("renames a function from its qualified use site across both files, and the renamed project compiles", () => {
+    const h = createHarness();
+    const { dir, uri, vecUri, main } = withCrossProject();
+    try {
+      openMain(h, uri, main);
+
+      const resp = h.request("textDocument/rename", {
+        textDocument: { uri },
+        position: positionOf(main, "make(20, 22)", "let n = "),
+        newName: "build",
+      });
+      assert.equal(resp.error, undefined);
+      const edit = resp.result as WorkspaceEdit | null;
+      assert.ok(edit !== null);
+      assert.equal(edit.documentChanges.length, 2);
+
+      // The open document: the one qualified use site, with its version.
+      const mainEntry = entryFor(edit, uri);
+      assert.equal(mainEntry.textDocument.version, 1);
+      assert.equal(mainEntry.edits.length, 1);
+      assert.equal(mainEntry.edits[0]!.newText, "build");
+
+      // The declaring file: the declaration, the impl's unqualified call,
+      // and no version (the file is not open).
+      const vecEntry = entryFor(edit, vecUri);
+      assert.equal(vecEntry.textDocument.version, undefined);
+      assert.equal(vecEntry.edits.length, 2);
+
+      const renamedMain = applyEdits(main, mainEntry.edits);
+      const renamedVec = applyEdits(CROSS_VEC, vecEntry.edits);
+      assert.match(renamedMain, /vec::build\(20, 22\)/);
+      assert.match(renamedVec, /fn build\(x: i32, y: i32\) -> i32/);
+      assert.match(renamedVec, /self\.a \+ build\(self\.a, self\.b\)/);
+      // The shadowing local of the same name keeps its name.
+      assert.match(renamedVec, /let make = 7;/);
+      assert.match(renamedVec, /make \+ pick\(true, 1, 2\)/);
+
+      // The renamed project is a legal project: it type-checks clean.
+      const recheck = checkProject(renamedMain, {
+        path: "main.rho",
+        resolve: (path) => (path === "vec.rho" ? renamedVec : null),
+      });
+      assert.deepEqual(
+        recheck.diagnostics.filter((d) => d.severity === "error"),
+        [],
+        JSON.stringify(recheck.diagnostics),
+      );
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("renames a struct from its type annotation and its literal together", () => {
+    const h = createHarness();
+    const { dir, uri, vecUri, main } = withCrossProject();
+    try {
+      openMain(h, uri, main);
+
+      const resp = h.request("textDocument/rename", {
+        textDocument: { uri },
+        position: positionOf(main, "Vec3 =", "let v: vec::"),
+        newName: "Point",
+      });
+      const edit = resp.result as WorkspaceEdit | null;
+      assert.ok(edit !== null);
+
+      const renamedMain = applyEdits(main, entryFor(edit, uri).edits);
+      assert.match(renamedMain, /let v: vec::Point = vec::Point \{ a: 1, b: 2 \};/);
+      assert.match(renamedMain, /let s: dyn vec::Shape = vec::Point \{ a: 3, b: 4 \};/, "the other literal follows");
+
+      const renamedVec = applyEdits(CROSS_VEC, entryFor(edit, vecUri).edits);
+      assert.match(renamedVec, /struct Point \{/);
+      assert.match(renamedVec, /impl Shape for Point \{/);
+
+      const recheck = checkProject(renamedMain, {
+        path: "main.rho",
+        resolve: (path) => (path === "vec.rho" ? renamedVec : null),
+      });
+      assert.deepEqual(
+        recheck.diagnostics.filter((d) => d.severity === "error"),
+        [],
+        JSON.stringify(recheck.diagnostics),
+      );
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("renames an enum from a pattern qualifier and every variant use follows", () => {
+    const h = createHarness();
+    const { dir, uri, vecUri, main } = withCrossProject();
+    try {
+      openMain(h, uri, main);
+
+      // From the `Color` segment of the match arm's `vec::Color::Red`.
+      const resp = h.request("textDocument/rename", {
+        textDocument: { uri },
+        position: positionOf(main, "Color::Red => 1,", "    "),
+        newName: "Hue",
+      });
+      const edit = resp.result as WorkspaceEdit | null;
+      assert.ok(edit !== null);
+
+      const renamedMain = applyEdits(main, entryFor(edit, uri).edits);
+      assert.match(renamedMain, /let e = vec::Hue::Red;/);
+      assert.match(renamedMain, /    vec::Hue::Red => 1,/);
+      assert.match(renamedMain, /    vec::Hue::Green\(k\) => k,/);
+      assert.match(renamedMain, /let v: vec::Vec3 =/, "the struct keeps its name");
+
+      const renamedVec = applyEdits(CROSS_VEC, entryFor(edit, vecUri).edits);
+      assert.match(renamedVec, /enum Hue \{/);
+      assert.match(renamedVec, /  Red,/, "the variants keep their names");
+
+      const recheck = checkProject(renamedMain, {
+        path: "main.rho",
+        resolve: (path) => (path === "vec.rho" ? renamedVec : null),
+      });
+      assert.deepEqual(
+        recheck.diagnostics.filter((d) => d.severity === "error"),
+        [],
+        JSON.stringify(recheck.diagnostics),
+      );
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("renames a variant from its qualified value, in values and patterns alike", () => {
+    const h = createHarness();
+    const { dir, uri, vecUri, main } = withCrossProject();
+    try {
+      openMain(h, uri, main);
+
+      const resp = h.request("textDocument/rename", {
+        textDocument: { uri },
+        position: positionOf(main, "Red;", "let e = vec::Color::"),
+        newName: "Crimson",
+      });
+      const edit = resp.result as WorkspaceEdit | null;
+      assert.ok(edit !== null);
+
+      const renamedMain = applyEdits(main, entryFor(edit, uri).edits);
+      assert.match(renamedMain, /let e = vec::Color::Crimson;/);
+      assert.match(renamedMain, /    vec::Color::Crimson => 1,/);
+      assert.match(renamedMain, /    vec::Color::Green\(k\) => k,/, "the sibling variant stays");
+
+      const renamedVec = applyEdits(CROSS_VEC, entryFor(edit, vecUri).edits);
+      assert.match(renamedVec, /  Crimson,/);
+      assert.match(renamedVec, /  Green\(i32\),/, "the sibling variant stays");
+
+      const recheck = checkProject(renamedMain, {
+        path: "main.rho",
+        resolve: (path) => (path === "vec.rho" ? renamedVec : null),
+      });
+      assert.deepEqual(
+        recheck.diagnostics.filter((d) => d.severity === "error"),
+        [],
+        JSON.stringify(recheck.diagnostics),
+      );
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("renames a trait from a dyn use, and the impl header follows", () => {
+    const h = createHarness();
+    const { dir, uri, vecUri, main } = withCrossProject();
+    try {
+      openMain(h, uri, main);
+
+      const resp = h.request("textDocument/rename", {
+        textDocument: { uri },
+        position: positionOf(main, "Shape =", "let s: dyn vec::"),
+        newName: "Figured",
+      });
+      const edit = resp.result as WorkspaceEdit | null;
+      assert.ok(edit !== null);
+
+      const renamedMain = applyEdits(main, entryFor(edit, uri).edits);
+      assert.match(renamedMain, /let s: dyn vec::Figured = /);
+      assert.match(renamedMain, /s\.area\(\)/, "the method call keeps its name");
+
+      const renamedVec = applyEdits(CROSS_VEC, entryFor(edit, vecUri).edits);
+      assert.match(renamedVec, /trait Figured \{/);
+      assert.match(renamedVec, /impl Figured for Vec3 \{/);
+      assert.match(renamedVec, /fn area\(self\) -> i32 {/, "the method keeps its name");
+
+      const recheck = checkProject(renamedMain, {
+        path: "main.rho",
+        resolve: (path) => (path === "vec.rho" ? renamedVec : null),
+      });
+      assert.deepEqual(
+        recheck.diagnostics.filter((d) => d.severity === "error"),
+        [],
+        JSON.stringify(recheck.diagnostics),
+      );
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("references list every site in both files, honoring includeDeclaration", () => {
+    const h = createHarness();
+    const { dir, uri, vecUri, main } = withCrossProject();
+    try {
+      openMain(h, uri, main);
+
+      const refsAt = (includeDeclaration: boolean): LspLocation[] =>
+        h.request("textDocument/references", {
+          textDocument: { uri },
+          position: positionOf(main, "make(20, 22)", "let n = "),
+          context: { includeDeclaration },
+        }).result as LspLocation[];
+
+      // File order (the open document first), then source order: the use in
+      // main, then vec's declaration and the impl's unqualified call. The
+      // shadowing local is not a reference.
+      const all = refsAt(true);
+      assert.equal(all.length, 3);
+      assert.equal(all[0]!.uri, uri);
+      assert.equal(all[1]!.uri, vecUri);
+      assert.equal(all[2]!.uri, vecUri);
+      const vecRefs = all.slice(1);
+      assert.deepEqual(
+        vecRefs.map((loc) => [loc.range.start.line, loc.range.start.character]),
+        [
+          [14, positionOf(CROSS_VEC, "make", "fn ").character],
+          [25, positionOf(CROSS_VEC, "make(", "self.a + ").character],
+        ],
+      );
+
+      // Without the declaration: the two uses only.
+      const uses = refsAt(false);
+      assert.equal(uses.length, 2);
+      assert.equal(uses[0]!.uri, uri);
+      assert.equal(uses[1]!.uri, vecUri);
+
+      // References resolve the same way for a generic: its declaration, the
+      // internal call inside vec's `confuse`, and the qualified use here.
+      const pickRefs = h.request("textDocument/references", {
+        textDocument: { uri },
+        position: positionOf(main, "pick(true, n, m)", "let bigger = "),
+        context: { includeDeclaration: true },
+      }).result as LspLocation[];
+      assert.equal(pickRefs.length, 3);
+      assert.deepEqual(
+        pickRefs.map((loc) => [loc.uri === uri, loc.range.start.line]),
+        [
+          [true, 11],
+          [false, 18],
+          [false, 31],
+        ],
+      );
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("prepareRename on a qualified use offers the occurrence with the declaration's name", () => {
+    const h = createHarness();
+    const { dir, uri, main } = withCrossProject();
+    try {
+      openMain(h, uri, main);
+
+      const resp = h.request("textDocument/prepareRename", {
+        textDocument: { uri },
+        position: positionOf(main, "make(20, 22)", "let n = "),
+      }).result as PrepareRenameResult | null;
+      assert.ok(resp !== null);
+      assert.equal(resp.placeholder, "make");
+      // The occurrence in the open document, not the declaration in vec.rho:
+      // only these coordinates are visible to the client.
+      const makeStart = positionOf(main, "make(20, 22)", "let n = ");
+      assert.deepEqual(resp.range, {
+        start: { line: makeStart.line, character: makeStart.character },
+        end: { line: makeStart.line, character: makeStart.character + "make".length },
+      });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("another module's same-named function never joins the rename", () => {
+    const h = createHarness();
+    const UTIL = [
+      "fn make(x: i32) -> i32 {",
+      "  return x;",
+      "}",
+    ].join("\n");
+    // This vec.rho imports util and uses both `make`s side by side: its own
+    // unqualified and util's qualified.
+    const VEC_WITH_UTIL = [
+      'import "util.rho";',
+      "",
+      "fn make(x: i32, y: i32) -> i32 {",
+      "  return x + y;",
+      "}",
+      "",
+      "fn useBoth() -> i32 {",
+      "  make(1, 2) + util::make(3)",
+      "}",
+    ].join("\n");
+    // A main that only exercises `make`, so the slim vec.rho serves it.
+    const SMALL_MAIN = [
+      'import "vec.rho";',
+      "",
+      "fn main() -> i32 {",
+      "  let n = vec::make(20, 22);",
+      "  n",
+      "}",
+    ];
+    const { dir, uri, vecUri, main } = withCrossProject({
+      extraFiles: { "util.rho": UTIL, "vec.rho": VEC_WITH_UTIL },
+      mainLines: SMALL_MAIN,
+    });
+    const utilUri = pathToFileURL(join(dir, "util.rho")).href;
+    try {
+      openMain(h, uri, main);
+      assert.deepEqual(h.lastDiagnostics(uri)?.diagnostics, []);
+
+      const resp = h.request("textDocument/rename", {
+        textDocument: { uri },
+        position: positionOf(main, "make(20, 22)", "let n = "),
+        newName: "build",
+      });
+      const edit = resp.result as WorkspaceEdit | null;
+      assert.ok(edit !== null);
+      // Exactly two files: the open document and vec.rho — never util.rho.
+      assert.deepEqual(
+        edit.documentChanges.map((c) => c.textDocument.uri),
+        [uri, vecUri],
+      );
+      // vec.rho: its declaration plus the unqualified own call in useBoth —
+      // the `make` segment of `util::make(3)` keeps its name.
+      const vecEdits = applyEdits(VEC_WITH_UTIL, entryFor(edit, vecUri).edits);
+      assert.equal(entryFor(edit, vecUri).edits.length, 2);
+      assert.match(vecEdits, /fn build\(x: i32, y: i32\) -> i32/);
+      assert.match(vecEdits, /build\(1, 2\) \+ util::make\(3\)/);
+      assert.equal(
+        edit.documentChanges.some((c) => c.textDocument.uri === utilUri),
+        false,
+      );
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 

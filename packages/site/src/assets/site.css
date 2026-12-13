@@ -999,9 +999,109 @@ footer a:hover {
 
 .pg-col {
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-rows: auto auto minmax(0, 1fr);
   gap: 8px;
   min-width: 0;
+}
+
+/* The project's file tabs: one strip of small chips between the label and
+   the editor. The chip marked `main` is the program's root file. */
+.pg-tabs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.pg-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--panel);
+  padding: 2px 4px 2px 2px;
+  font-family: var(--mono);
+  font-size: 0.85rem;
+  max-width: 100%;
+}
+
+.pg-tab.is-active {
+  border-color: var(--border-strong);
+  background: var(--panel-soft);
+}
+
+.pg-tab-switch {
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  padding: 3px 6px;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pg-tab.is-active .pg-tab-switch {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.pg-tab-main {
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: none;
+  color: var(--faint);
+  font: inherit;
+  font-size: 0.68rem;
+  line-height: 1.4;
+  padding: 1px 8px;
+  cursor: pointer;
+}
+
+.pg-tab.is-active .pg-tab-main {
+  border-color: var(--border-strong);
+}
+
+.pg-tab-main.is-main {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+
+.pg-tab-close,
+.pg-tab-add {
+  border: 0;
+  background: none;
+  color: var(--faint);
+  font: inherit;
+  font-size: 1rem;
+  line-height: 1;
+  padding: 3px 7px;
+  cursor: pointer;
+}
+
+.pg-tab-close:hover,
+.pg-tab-add:hover {
+  color: var(--text);
+}
+
+.pg-tab-new {
+  max-width: 160px;
+  padding: 4px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--panel);
+  color: var(--text);
+  font: inherit;
+  font-family: var(--mono);
+  font-size: 0.85rem;
+}
+
+.pg-tab-note {
+  color: var(--err);
+  font-size: 0.8rem;
 }
 
 .pg-col > .label,

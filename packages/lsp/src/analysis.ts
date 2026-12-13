@@ -1,7 +1,8 @@
 /**
  * Pure language analysis for rho: diagnostics, lexical scopes, hover,
  * completion, document symbols, highlights, rename and references over a
- * single source text.
+ * single source text — plus, when the server attaches the merged project
+ * tables, rename and references that reach into the imported modules' files.
  *
  * This module is the Node-free half of the language server. It never touches
  * `fs`/`path`/`child_process`, and the compiler is passed in rather than
@@ -43,6 +44,7 @@ type StructField = Compiler.StructField;
 type Token = Compiler.Token;
 type TraitDecl = Compiler.TraitDecl;
 type TypeExpr = Compiler.TypeExpr;
+type TypeParamBound = Compiler.TypeParamBound;
 type VariantPat = Compiler.VariantPat;
 
 /**
@@ -1631,6 +1633,26 @@ function findContextInBlock(
 }
 
 /**
+ * The trait name a type-parameter bound names at `offset`, if any: bounds are
+ * plain identifier lists in the grammar (`fn f[T: Draw + Clone]`), so they
+ * are scanned by span, not through `findContextInTypeExpr`.
+ */
+function findContextInBounds(
+  bounds: TypeParamBound[] | undefined,
+  offset: number,
+): AstContext | undefined {
+  if (bounds === undefined) return undefined;
+  for (const bound of bounds) {
+    for (const trait of bound.traits) {
+      if (spanContainsInclusive(trait.nameSpan, offset)) {
+        return { kind: "type", name: trait.name, span: trait.nameSpan };
+      }
+    }
+  }
+  return undefined;
+}
+
+/**
  * What the AST node at `offset` is: a declaration name, a type position, a
  * field access, a struct literal field, a (possibly qualified) path or a
  * variant pattern. The hover and go-to-definition queries dispatch on it.
@@ -1643,6 +1665,8 @@ export function findAstContext(module: Module, offset: number): AstContext | und
         if (spanContainsInclusive(item.nameSpan, offset)) {
           return { kind: "fnDecl", decl: item };
         }
+        const inBounds = findContextInBounds(item.typeParamBounds, offset);
+        if (inBounds !== undefined) return inBounds;
         for (const param of item.params) {
           const inType = findContextInTypeExpr(param.type, offset);
           if (inType !== undefined) return inType;
@@ -1656,6 +1680,8 @@ export function findAstContext(module: Module, offset: number): AstContext | und
         if (spanContainsInclusive(item.nameSpan, offset)) {
           return { kind: "structDecl", decl: item };
         }
+        const structBounds = findContextInBounds(item.typeParamBounds, offset);
+        if (structBounds !== undefined) return structBounds;
         for (const field of item.fields) {
           if (spanContainsInclusive(field.nameSpan, offset)) {
             return { kind: "structFieldDecl", structDecl: item, field };
@@ -1668,6 +1694,8 @@ export function findAstContext(module: Module, offset: number): AstContext | und
         if (spanContainsInclusive(item.nameSpan, offset)) {
           return { kind: "enumDecl", decl: item };
         }
+        const enumBounds = findContextInBounds(item.typeParamBounds, offset);
+        if (enumBounds !== undefined) return enumBounds;
         for (const variant of item.variants) {
           if (spanContainsInclusive(variant.nameSpan, offset)) {
             return { kind: "enumVariantDecl", enumDecl: item, variant };
@@ -1680,6 +1708,14 @@ export function findAstContext(module: Module, offset: number): AstContext | und
           }
         }
         return undefined;
+      case "ImplDecl":
+        // The impl header: the trait it implements and the type it is for.
+        // Method bodies stay uncontexted here (the item-level walk never
+        // descended into impls before), so nothing else changes for them.
+        if (item.traitNameSpan !== undefined && spanContainsInclusive(item.traitNameSpan, offset)) {
+          return { kind: "type", name: item.traitName ?? "<error>", span: item.traitNameSpan };
+        }
+        return findContextInTypeExpr(item.targetType, offset);
       default:
         break;
     }
@@ -2135,6 +2171,16 @@ function hoverForQualifiedItem(
     }
     const variants = def.variants.map((v) => v.name).join(", ");
     return { contents: rhoMarkdown(`(enum) ${qualified} { ${variants} }`), range };
+  }
+
+  // A trait has no entry in the constructor tables: `dyn vec::Shape` answers
+  // from the imported module's own (shifted) AST, mangled name included.
+  if (variantName === undefined) {
+    const module = importedModule(doc, moduleName);
+    const trait = module !== undefined ? findTraitDecl(module.ast, qualified) : undefined;
+    if (trait !== undefined) {
+      return { contents: rhoMarkdown(`(trait) ${formatTraitDecl(trait)}`), range };
+    }
   }
   return null;
 }
@@ -3624,12 +3670,31 @@ export type RenameTargetKind =
  * the document is the declaration's name span: two occurrences belong to the
  * same symbol exactly when their resolutions name the same span, which is
  * what makes the queries shadowing-aware.
+ *
+ * A symbol declared in an imported module carries the project fields: the
+ * merged top-level name the project's tables key it under (`vec::make` — for
+ * a variant, its enum's merged name plus `variantName`), and the declaring
+ * module's index into `doc.project.modules`. Its `nameSpan` then addresses
+ * the declaring file's own text, not `doc.text`; `siteSpan` stays the
+ * occurrence inside the analyzed document the query started from.
  */
 export interface RenameTarget {
   kind: RenameTargetKind;
   name: string;
-  /** The declaration's name span, half-open offsets into `doc.text`. */
+  /**
+   * In-document coordinates: the declaration's name span for a symbol of the
+   * analyzed document, otherwise the declaring file's span of the imported
+   * declaration.
+   */
   nameSpan: Span;
+  /** The occurrence in the analyzed document the resolution started from. */
+  siteSpan?: Span;
+  /** The merged top-level name (`vec::make`) when declared in an imported module. */
+  qualifiedName?: string;
+  /** The variant's own name when the target is a variant of `qualifiedName`. */
+  variantName?: string;
+  /** The declaring module's index in `doc.project.modules` (imported targets only). */
+  moduleIndex?: number;
 }
 
 /**
@@ -3651,14 +3716,71 @@ function isProjectModuleName(doc: AnalysisDoc, name: string): boolean {
 }
 
 /**
+ * The declaration of an imported item (`vec::make`, `vec::Vec3`,
+ * `vec::Color::Red`) in its own module's file, as a rename target. The
+ * project rewrite mangles each module's top-level names into `module::item`,
+ * so one scan of the module's span-shifted AST finds the declaration a
+ * qualified reference names — the variant included. Returns null when the
+ * module does not declare the item; the module segment itself is never
+ * renamable (it names a file stem, and renaming it is a file rename).
+ */
+function importedItemTarget(
+  doc: AnalysisDoc,
+  moduleName: string,
+  itemName: string,
+  variantName?: string,
+): RenameTarget | null {
+  const project = doc.project;
+  if (project === undefined) return null;
+  const module = importedModule(doc, moduleName);
+  if (module === undefined) return null;
+  const moduleIndex = project.modules.indexOf(module);
+  // The module's AST spans are composite-source coordinates; a target's
+  // declaration span addresses the declaring file's own text.
+  const toLocal = (span: Span): Span => ({
+    start: span.start - module.base,
+    end: span.end - module.base,
+  });
+  const qualified = `${moduleName}::${itemName}`;
+  for (const item of module.ast.items) {
+    if (variantName === undefined) {
+      if (item.kind === "FnDecl" || item.kind === "ExternDecl") {
+        if (item.name === qualified) {
+          return { kind: "fn", name: itemName, nameSpan: toLocal(item.nameSpan), qualifiedName: qualified, moduleIndex };
+        }
+      } else if (item.kind === "StructDecl" || item.kind === "EnumDecl" || item.kind === "TraitDecl") {
+        if (item.name === qualified) {
+          const kind: RenameTargetKind =
+            item.kind === "StructDecl" ? "struct" : item.kind === "EnumDecl" ? "enum" : "trait";
+          return { kind, name: itemName, nameSpan: toLocal(item.nameSpan), qualifiedName: qualified, moduleIndex };
+        }
+      }
+    } else if (item.kind === "EnumDecl" && item.name === qualified) {
+      const variant = item.variants.find((v) => v.name === variantName);
+      if (variant === undefined) return null;
+      return {
+        kind: "variant",
+        name: variantName,
+        nameSpan: toLocal(variant.nameSpan),
+        qualifiedName: qualified,
+        variantName,
+        moduleIndex,
+      };
+    }
+  }
+  return null;
+}
+
+/**
  * What the identifier at a context position is, mirroring
  * `definitionFromContext` in the server: declaration names resolve to
- * themselves, type positions to the struct or enum they name, paths to the
- * enum or variant they qualify. Field positions are refused outright: a
+ * themselves, type positions to the struct, enum or trait they name, paths to
+ * the enum or variant they qualify. Field positions are refused outright: a
  * rename there would silently hit an unrelated local of the same name, which
  * hover tolerates but rename must not. Module-qualified segments resolve in
- * the imported file, which a single-document rename cannot edit, so they are
- * not renamable here either.
+ * the imported file through the project tables, so a rename that starts on a
+ * `vec::make` use site renames the declaration and every use across the
+ * project's files.
  */
 function targetFromContext(doc: AnalysisDoc, ctx: AstContext, word: string): TargetLookup {
   switch (ctx.kind) {
@@ -3678,7 +3800,14 @@ function targetFromContext(doc: AnalysisDoc, ctx: AstContext, word: string): Tar
       // walk would misread them.
       return null;
     case "type": {
-      if (ctx.name.includes("::")) return null;
+      // Qualified (`vec::Vec3`, `dyn vec::Shape`): the item resolves in the
+      // imported module; the module segment names a file stem, not a symbol.
+      if (ctx.name.includes("::")) {
+        const parts = ctx.name.split("::");
+        if (parts.length !== 2) return null;
+        if (word === parts[0]) return null;
+        return importedItemTarget(doc, parts[0]!, parts[1]!, undefined);
+      }
       const structDecl = findStructDecl(doc.module, word);
       if (structDecl !== undefined) {
         return { kind: "struct", name: structDecl.name, nameSpan: structDecl.nameSpan };
@@ -3687,12 +3816,23 @@ function targetFromContext(doc: AnalysisDoc, ctx: AstContext, word: string): Tar
       if (enumDecl !== undefined) {
         return { kind: "enum", name: enumDecl.name, nameSpan: enumDecl.nameSpan };
       }
+      // A bound (`fn f[T: Draw]`) and a `dyn Trait` type name a trait like
+      // any type position names a type.
+      const ctxTraitDecl = findTraitDecl(doc.module, word);
+      if (ctxTraitDecl !== undefined) {
+        return { kind: "trait", name: ctxTraitDecl.name, nameSpan: ctxTraitDecl.nameSpan };
+      }
       // A type position is never a variable: primitives and unknown names
       // stop here instead of falling through to the lexical scope.
       return null;
     }
     case "structLitName": {
-      if (ctx.structName.includes("::")) return null;
+      if (ctx.structName.includes("::")) {
+        const parts = ctx.structName.split("::");
+        if (parts.length !== 2) return null;
+        if (word === parts[0]) return null;
+        return importedItemTarget(doc, parts[0]!, parts[1]!, undefined);
+      }
       const structDecl = findStructDecl(doc.module, ctx.structName);
       return structDecl !== undefined
         ? { kind: "struct", name: structDecl.name, nameSpan: structDecl.nameSpan }
@@ -3701,15 +3841,26 @@ function targetFromContext(doc: AnalysisDoc, ctx: AstContext, word: string): Tar
     case "path": {
       const seg0 = ctx.expr.segments[0];
       const seg1 = ctx.expr.segments[1];
-      // Module-qualified (`vec::make`, `vec::Color::Red`): the declaration
-      // lives in the imported file, outside a single-document rename.
+      // Module-qualified (`vec::make`, `vec::Color::Red`): the item and the
+      // variant resolve in the imported module; the module segment is a file
+      // stem and stays where it is.
       if (
         seg0 !== undefined &&
         ctx.expr.segments.length >= 2 &&
         ctx.expr.segments.length <= 3 &&
         importedModule(doc, seg0) !== undefined
       ) {
-        return null;
+        if (word === seg0) return null;
+        if (ctx.expr.segments.length === 3) {
+          if (word === seg1) {
+            return importedItemTarget(doc, seg0, seg1!, undefined);
+          }
+          if (word === ctx.expr.segments[2]) {
+            return importedItemTarget(doc, seg0, seg1!, ctx.expr.segments[2]!);
+          }
+          return null;
+        }
+        return importedItemTarget(doc, seg0, seg1!);
       }
       // A module loaded in the project but not imported here (the
       // "not imported" diagnostic case): equally out of reach.
@@ -3736,10 +3887,21 @@ function targetFromContext(doc: AnalysisDoc, ctx: AstContext, word: string): Tar
       return ctx.expr.segments.length >= 2 ? null : undefined;
     }
     case "variantPat": {
-      // Qualified pattern (`vec::Color::Red`): the declaration is in the
-      // imported file, outside a single-document rename.
+      // Qualified pattern (`vec::Color::Red`): the enum and the variant
+      // resolve in the imported module.
       const enumName = ctx.pat.enumName;
-      if (enumName !== undefined && enumName.includes("::")) return null;
+      if (enumName !== undefined && enumName.includes("::")) {
+        const parts = enumName.split("::");
+        if (parts.length !== 2) return null;
+        if (word === parts[0]) return null;
+        if (word === parts[1]) {
+          return importedItemTarget(doc, parts[0]!, parts[1]!, undefined);
+        }
+        if (word === ctx.pat.variantName) {
+          return importedItemTarget(doc, parts[0]!, parts[1]!, ctx.pat.variantName);
+        }
+        return null;
+      }
       if (enumName !== undefined && word === enumName) {
         const enumDecl = findEnumDecl(doc.module, enumName);
         if (enumDecl !== undefined) {
@@ -3820,14 +3982,20 @@ function resolveIdent(doc: AnalysisDoc, offset: number, word: string): RenameTar
 
 /**
  * What the position renames, or null when it is not on a renamable symbol
- * (whitespace, a string literal, a keyword, a field, a builtin, a
- * module-qualified segment). Pure: reads the analysis tables only.
+ * (whitespace, a string literal, a keyword, a field, a builtin, a module
+ * segment). Pure: reads the analysis tables only.
  */
 export function resolveRenameTargetAt(doc: AnalysisDoc, position: LspPosition): RenameTarget | null {
   const offset = positionToOffset(doc.text, position);
   const token = findTokenAtOffset(doc.tokens, doc.text, offset);
   if (token === undefined || token.kind !== "Ident") return null;
-  return resolveIdent(doc, token.span.start, token.text);
+  const target = resolveIdent(doc, token.span.start, token.text);
+  if (target !== null) {
+    // The occurrence in the analyzed document the query started from; for an
+    // in-document declaration it is the declaration span itself.
+    target.siteSpan = token.span;
+  }
+  return target;
 }
 
 /**
@@ -3855,6 +4023,237 @@ export function collectReferences(
     found.push(token.span);
   }
   return found;
+}
+
+/** One occurrence of a project-wide symbol, in its own file's coordinates. */
+export interface ProjectReference {
+  /** The file's index in `doc.project.modules` (0 is the analyzed document). */
+  moduleIndex: number;
+  /** The occurrence's span in that module file's own coordinates. */
+  span: Span;
+  /** True for the declaration itself, false for a use. */
+  isDeclaration: boolean;
+}
+
+/** Whether a merged AST declaration node kind can declare a target of `kind`. */
+function declKindMatches(nodeKind: string, kind: RenameTargetKind): boolean {
+  if (kind === "fn") return nodeKind === "FnDecl" || nodeKind === "ExternDecl";
+  if (kind === "struct") return nodeKind === "StructDecl";
+  if (kind === "enum") return nodeKind === "EnumDecl";
+  if (kind === "trait") return nodeKind === "TraitDecl";
+  return false;
+}
+
+/**
+ * Every occurrence of `target` across the project's files, in file order
+ * (the analyzed document first, then the imported modules in load order) and
+ * source order within a file, with per-file coordinates. A symbol of the
+ * analyzed document — a local, or a root-file declaration — is collected
+ * there alone: the module law keeps root items unqualified, so no other file
+ * can name them. A symbol declared in an imported module is collected
+ * through the merged per-module ASTs, where the rewrite has already made
+ * every use carry the mangled name — the declaring file's plain spellings
+ * and the importing files' `module::name` spellings alike — so identity is
+ * exact: no same-name guessing, and a local that shadows a module item never
+ * counts (the rewrite leaves shadowed uses unmangled). Occurrences are
+ * user-triggered queries, so tokenizing each file once here is comfortably
+ * cheap.
+ */
+export function collectProjectReferences(
+  tokenize: AnalysisCompiler["tokenize"],
+  doc: AnalysisDoc,
+  target: RenameTarget,
+  includeDeclaration: boolean,
+): ProjectReference[] {
+  const docRefs = collectReferences(doc, target, includeDeclaration).map((span) => ({
+    moduleIndex: 0,
+    span,
+    isDeclaration: sameSpan(span, target.nameSpan),
+  }));
+  const project = doc.project;
+  if (target.qualifiedName === undefined || project === undefined) {
+    return docRefs;
+  }
+
+  const qualified = target.qualifiedName;
+  const { variantName } = target;
+  const out: ProjectReference[] = [];
+  for (let moduleIndex = 0; moduleIndex < project.modules.length; moduleIndex++) {
+    const module = project.modules[moduleIndex]!;
+    const perFile: ProjectReference[] = [];
+    // Node spans are composite-source coordinates; the file's own text and
+    // tokens are per-file, so every span moves back by the module's base.
+    const toLocal = (span: Span): Span => ({
+      start: span.start - module.base,
+      end: span.end - module.base,
+    });
+    const tokens = tokenize(module.source).tokens;
+    // The Ident token of the written segment inside a node span. Node spans
+    // can cover more than the name (type arguments after a NamedType, the
+    // payload of a variant pattern, the `dyn` keyword), so the token text
+    // decides where the editable name is.
+    const identIn = (span: Span, name: string): Span | undefined => {
+      const lo = span.start - module.base;
+      const hi = span.end - module.base;
+      for (const tok of tokens) {
+        if (
+          tok.kind === "Ident" &&
+          tok.text === name &&
+          tok.span.start >= lo &&
+          tok.span.end <= hi
+        ) {
+          return tok.span;
+        }
+      }
+      return undefined;
+    };
+    const push = (span: Span | undefined, isDeclaration: boolean): void => {
+      if (span !== undefined) perFile.push({ moduleIndex, span, isDeclaration });
+    };
+
+    // Structural walk over the module's merged (mangled) AST. Declaration
+    // nodes match by mangled name; every use form the rewrite produces
+    // (mangled IdentExpr, qualified NamedType and struct literals, collapsed
+    // variant paths, qualified variant patterns, `dyn` and impl trait names,
+    // mangled bounds) matches the same way.
+    const visit = (value: unknown): void => {
+      if (Array.isArray(value)) {
+        for (const item of value) visit(item);
+        return;
+      }
+      if (value === null || typeof value !== "object") return;
+      const node = value as Record<string, unknown>;
+      if (typeof node.kind !== "string") {
+        // Plain data (bound lists, variant entries) holds no occurrences on
+        // its own; keep walking so nothing under it is missed.
+        for (const child of Object.values(node)) visit(child);
+        return;
+      }
+      switch (node.kind) {
+        case "FnDecl":
+        case "ExternDecl":
+        case "StructDecl":
+        case "EnumDecl":
+        case "TraitDecl": {
+          const decl = node as unknown as FnDecl;
+          if (target.kind === "trait" && decl.typeParamBounds !== undefined) {
+            for (const bound of decl.typeParamBounds) {
+              for (const trait of bound.traits) {
+                if (trait.name === qualified) {
+                  push(identIn(trait.nameSpan, target.name), false);
+                }
+              }
+            }
+          }
+          if (variantName === undefined) {
+            if (declKindMatches(node.kind, target.kind) && decl.name === qualified) {
+              const isDecl = moduleIndex === target.moduleIndex;
+              if (!isDecl || includeDeclaration) {
+                push(toLocal(decl.nameSpan), isDecl);
+              }
+            }
+          } else if (node.kind === "EnumDecl" && decl.name === qualified) {
+            const variant = (node as unknown as EnumDecl).variants.find(
+              (v) => v.name === variantName,
+            );
+            if (variant !== undefined) {
+              const isDecl = moduleIndex === target.moduleIndex;
+              if (!isDecl || includeDeclaration) {
+                push(toLocal(variant.nameSpan), isDecl);
+              }
+            }
+          }
+          break;
+        }
+        case "IdentExpr": {
+          const expr = node as unknown as { name: string; span: Span };
+          if (target.kind === "fn" && variantName === undefined && expr.name === qualified) {
+            push(identIn(expr.span, target.name), false);
+          }
+          break;
+        }
+        case "NamedType": {
+          const named = node as unknown as { name: string; span: Span };
+          if (
+            variantName === undefined &&
+            (target.kind === "struct" || target.kind === "enum") &&
+            named.name === qualified
+          ) {
+            push(identIn(named.span, target.name), false);
+          }
+          break;
+        }
+        case "StructLitExpr": {
+          const lit = node as unknown as { name: string; nameSpan: Span };
+          if (target.kind === "struct" && variantName === undefined && lit.name === qualified) {
+            push(identIn(lit.nameSpan, target.name), false);
+          }
+          break;
+        }
+        case "PathExpr": {
+          // `vec::Color::Red` as a value collapses to segments
+          // [`vec::Color`, `Red`]: the first segment carries the enum.
+          const path = node as unknown as { segments: string[]; span: Span };
+          if (path.segments.length === 2 && path.segments[0] === qualified) {
+            if (target.kind === "enum" && variantName === undefined) {
+              push(identIn(path.span, target.name), false);
+            } else if (
+              target.kind === "variant" &&
+              variantName !== undefined &&
+              path.segments[1] === variantName
+            ) {
+              push(identIn(path.span, variantName), false);
+            }
+          }
+          break;
+        }
+        case "VariantPat": {
+          const pat = node as unknown as VariantPat;
+          if (pat.enumName === qualified) {
+            if (target.kind === "enum" && variantName === undefined) {
+              push(identIn(pat.span, target.name), false);
+            } else if (
+              target.kind === "variant" &&
+              variantName !== undefined &&
+              pat.variantName === variantName
+            ) {
+              push(identIn(pat.span, variantName), false);
+            }
+          }
+          break;
+        }
+        case "DynTypeExpr":
+        case "ImplDecl": {
+          // `dyn vec::Shape` keeps its qualified trait name; an impl header
+          // in any file names the mangled trait the same way.
+          const traitName =
+            node.kind === "DynTypeExpr"
+              ? (node as unknown as { name: string; span: Span }).name
+              : (node as unknown as { traitName?: string }).traitName;
+          const traitSpan =
+            node.kind === "DynTypeExpr"
+              ? (node as unknown as { span: Span }).span
+              : (node as unknown as { traitNameSpan?: Span }).traitNameSpan;
+          if (
+            target.kind === "trait" &&
+            variantName === undefined &&
+            traitName === qualified &&
+            traitSpan !== undefined
+          ) {
+            push(identIn(traitSpan, target.name), false);
+          }
+          break;
+        }
+        default:
+          break;
+      }
+      for (const child of Object.values(node)) visit(child);
+    };
+    visit(module.ast.items);
+    perFile.sort((a, b) => a.span.start - b.span.start);
+    out.push(...perFile);
+  }
+  return out;
 }
 
 /**

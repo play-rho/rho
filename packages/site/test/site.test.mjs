@@ -132,7 +132,13 @@ describe("built website", () => {
     // The exports panel (abi rows, per-scalar inputs, run buttons), the wasm
     // section reader behind the module size readout and the download helper
     // joined it: 155 -> 158.
-    assert.ok(gzipKb("playground.js") < 160, "playground.js grew past its budget");
+    // 160 -> 162: the multi-file project — a tab strip of files over one
+    // editor (add-file input, main badge, per-tab close), Run and the
+    // keystroke check going through the compiler's project API so imports
+    // resolve across the tabs the way the CLI resolves a project, per-tab
+    // diagnostics with an imported module's problem surfaced on the root's
+    // import line, and the bilingual copy for the strip.
+    assert.ok(gzipKb("playground.js") < 162, "playground.js grew past its budget");
     // 1.7 -> 1.9: the worker answers export calls too — callRhoExport shares
     // nearly its whole path with executeProgram (instantiate, trap decode).
     assert.ok(gzipKb("run-worker.js") < 2, "run-worker.js grew past its budget");
@@ -451,6 +457,137 @@ describe("website in a real browser", () => {
       );
       // And the download button comes alive with the compiled module.
       assert.equal(await page.evaluate("document.querySelector('#download').disabled"), false);
+      assert.deepEqual(page.problems, []);
+    } finally {
+      await page.close();
+    }
+  });
+
+  it("playground: a second tab joins the project, its import resolves, and the program runs", { skip }, async () => {
+    const page = await browser.open({ url: `${server.origin}/playground/` });
+    try {
+      await page.waitFor("document.querySelector('#output .value') !== null");
+      await page.waitFor("!document.querySelector('#rename').disabled");
+      const vecSource = "pub fn triple(n: i32) -> i32 {\n  n * 3\n}\n";
+      const mainSource = 'import "vec.rho";\n\nfn main() -> i32 {\n  vec::triple(14)\n}\n';
+      const state = await page.evaluate(
+        `(() => {
+          const project = window.rhoPlayground.project;
+          project.addFile("vec.rho");
+          project.write("vec.rho", ${JSON.stringify(vecSource)});
+          window.rhoPlayground.editor.setText(${JSON.stringify(mainSource)});
+          return { files: project.files(), main: project.main(), active: project.active() };
+        })()`,
+      );
+      assert.deepEqual(state.files, ["main.rho", "vec.rho"]);
+      assert.equal(state.main, "main.rho");
+
+      // Two tabs render; the root file carries the main badge, main is active.
+      const tabs = await page.evaluate(
+        "[...document.querySelectorAll('.pg-tab')].map((tab) => ({ name: tab.querySelector('.pg-tab-switch').textContent, isMain: tab.querySelector('.pg-tab-main').classList.contains('is-main'), isActive: tab.classList.contains('is-active') }))",
+      );
+      assert.deepEqual(tabs, [
+        { name: "main.rho", isMain: true, isActive: true },
+        { name: "vec.rho", isMain: false, isActive: false },
+      ]);
+
+      // Run compiles BOTH files: the import across tabs resolves and main
+      // returns, quietly.
+      await page.click("#run");
+      await page.waitFor("document.querySelector('#output .value').textContent.includes('42')");
+      assert.match(
+        await page.evaluate("document.querySelector('#output .value').textContent"),
+        /main\(\) → 42/,
+      );
+      assert.match(
+        await page.evaluate("document.querySelector('#diagnostics').textContent"),
+        /No diagnostics/,
+      );
+
+      // A problem inside the imported file shows at its own lines on its own
+      // tab, and on main's import line when main is the tab being read —
+      // named after the module's file, like the language server's view.
+      const brokenVec = 'pub fn triple(n: i32) -> i32 {\n  let bad: i32 = "three";\n  n * 3\n}\n';
+      await page.evaluate(`window.rhoPlayground.project.write('vec.rho', ${JSON.stringify(brokenVec)})`);
+      await page.evaluate("window.rhoPlayground.project.switchTo('vec.rho')");
+      await page.waitFor("document.querySelectorAll('#diagnostics button').length === 1");
+      assert.match(
+        await page.evaluate("document.querySelector('#diagnostics button').textContent"),
+        /2:\d+\s*error:.*expected 'i32', found 'string'/,
+      );
+      await page.evaluate("window.rhoPlayground.project.switchTo('main.rho')");
+      await page.waitFor(
+        "document.querySelector('#diagnostics').textContent.includes('vec.rho:')",
+      );
+      assert.match(
+        await page.evaluate("document.querySelector('#diagnostics button').textContent"),
+        /^1:1\s*error:\s*vec\.rho: .*expected 'i32', found 'string'/,
+      );
+
+      // Fixing the tab makes the whole project compile again: the debounced
+      // check clears the view first, then Run re-compiles.
+      await page.evaluate(`window.rhoPlayground.project.write('vec.rho', ${JSON.stringify(vecSource)})`);
+      await page.waitFor(
+        "document.querySelector('#diagnostics').textContent.includes('No diagnostics')",
+      );
+      await page.click("#run");
+      await page.waitFor("document.querySelector('#output .value').textContent.includes('42')");
+      assert.match(
+        await page.evaluate("document.querySelector('#diagnostics').textContent"),
+        /No diagnostics/,
+      );
+
+      // The + control names a file inline; a bad name is refused with its
+      // reason, a good name creates the tab.
+      await page.click(".pg-tab-add");
+      await page.waitFor("document.querySelector('.pg-tab-new') !== null");
+      await page.type(".pg-tab-new", "9bad.rho");
+      await page.evaluate(
+        "(() => { document.querySelector('.pg-tab-new').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); return true; })()",
+      );
+      await page.waitFor(
+        "document.querySelector('#status').textContent.includes('stem is the module name')",
+      );
+      await page.click(".pg-tab-add");
+      await page.waitFor("document.querySelector('.pg-tab-new') !== null");
+      await page.type(".pg-tab-new", "util.rho");
+      await page.evaluate(
+        "(() => { document.querySelector('.pg-tab-new').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); return true; })()",
+      );
+      await page.waitFor("document.querySelectorAll('.pg-tab-switch').length === 3");
+
+      // The main badge moves the root: vec.rho becomes the program's root,
+      // and main.rho takes the badge back.
+      await page.evaluate(
+        "(() => { [...document.querySelectorAll('.pg-tab')].find((tab) => tab.querySelector('.pg-tab-switch').textContent === 'vec.rho').querySelector('.pg-tab-main').click(); return true; })()",
+      );
+      assert.equal(await page.evaluate("window.rhoPlayground.project.main()"), "vec.rho");
+      await page.evaluate(
+        "(() => { [...document.querySelectorAll('.pg-tab')].find((tab) => tab.querySelector('.pg-tab-switch').textContent === 'main.rho').querySelector('.pg-tab-main').click(); return true; })()",
+      );
+      assert.equal(await page.evaluate("window.rhoPlayground.project.main()"), "main.rho");
+
+      // A tab's × removes the file (never the root).
+      await page.evaluate(
+        "(() => { [...document.querySelectorAll('.pg-tab-close')].at(-1).click(); return true; })()",
+      );
+      await page.waitFor("document.querySelectorAll('.pg-tab-switch').length === 2");
+      assert.deepEqual(await page.evaluate("window.rhoPlayground.project.files()"), [
+        "main.rho",
+        "vec.rho",
+      ]);
+
+      // Switching tabs swaps the editor's text; each tab keeps its own.
+      await page.evaluate("window.rhoPlayground.project.switchTo('vec.rho')");
+      assert.equal(
+        await page.evaluate("window.rhoPlayground.editor.getText()"),
+        vecSource,
+      );
+      await page.evaluate("window.rhoPlayground.project.switchTo('main.rho')");
+      assert.equal(
+        await page.evaluate("window.rhoPlayground.editor.getText()"),
+        mainSource,
+      );
       assert.deepEqual(page.problems, []);
     } finally {
       await page.close();

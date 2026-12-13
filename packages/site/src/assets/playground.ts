@@ -12,10 +12,13 @@ import {
   attachCodeMirrorEditor,
   attachExportsPanel,
   autocompletion,
+  checkProjectProgram,
   compileProgram,
   compilerUrl,
+  compileProjectProgram,
   createLanguageService,
   downloadWasm,
+  invalidFileNameReason,
   keymap,
   lintGutter,
   loadCompiler,
@@ -30,9 +33,11 @@ import {
   urlWithProgram,
   withExecution,
   type CompilerApi,
+  type CompileOutcome,
   type Editor,
   type LanguageService,
   type LocatedDiagnostic,
+  type ProjectCheckOutcome,
   type RunResult,
 } from "@play-rho/playground";
 import { attachLanguageUi, type LanguageUi } from "./lang-ui.js";
@@ -95,6 +100,164 @@ const copyButton = byId<HTMLButtonElement>("copy");
 const status = byId("status");
 
 const editor: Editor = attachCodeMirrorEditor(editorBox, { ariaLabel: t("pg.file.source") });
+
+// ---- The project's files (the tab strip) ----
+
+const tabsBox = byId("file-tabs");
+/** The root file a project starts with; every example lives here. */
+const MAIN_FILE = "main.rho";
+
+/**
+ * The small multi-file project behind the tabs: file name → source, the root
+ * file whose `main` runs, and the tab the editor currently shows. A single
+ * file — the playground's whole history — is the project with one entry, so
+ * the single-file paths stay exactly what they were; a second tab turns
+ * Run's compile into a project compile (`compileProjectProgram`), whose
+ * imports resolve across the tabs the same way the CLI resolves a project.
+ */
+const files = new Map<string, string>();
+let mainFile = MAIN_FILE;
+let activeFile = MAIN_FILE;
+/** True while the + control has turned into the inline new-file input. */
+let addingFile = false;
+
+/** The editor's text is the active file's text: keep the map in step. */
+function syncActiveFile(): void {
+  files.set(activeFile, editor.getText());
+}
+
+/** The root file's current source: what Run compiles and the share link carries. */
+function mainSource(): string {
+  return files.get(mainFile) ?? editor.getText();
+}
+
+/** True when the editor still shows an example exactly as shipped. */
+function isPristineExample(): boolean {
+  return currentFile !== undefined && programs.get(currentFile) === mainSource();
+}
+
+/** Replace the whole project with one file: what an example (or a shared program) loads. */
+function resetProject(source: string): void {
+  files.clear();
+  files.set(MAIN_FILE, source);
+  mainFile = MAIN_FILE;
+  activeFile = MAIN_FILE;
+  editor.setText(source);
+  renderTabs();
+}
+
+/** Show `name`'s source in the editor; the old text is already in the map. */
+function switchToFile(name: string): void {
+  if (!files.has(name) || name === activeFile) return;
+  syncActiveFile();
+  activeFile = name;
+  editor.setText(files.get(name) ?? "");
+  renderTabs();
+  renderFileName();
+  renderDiagnosticsForActiveFile();
+  editor.focus();
+}
+
+/**
+ * Add `name` to the project with an empty source. Returns undefined when it
+ * was created, or the page's reason for refusing it — the same answer the +
+ * control shows in the status line.
+ */
+function createFile(name: string): string | undefined {
+  if (invalidFileNameReason(name) !== undefined) return t("pg.tabs.add.invalid");
+  if (files.has(name)) return t("pg.tabs.add.exists");
+  files.set(name, "");
+  return undefined;
+}
+
+/** Drop a non-root file; its source goes with it. */
+function removeFile(name: string): void {
+  if (name === mainFile || !files.has(name)) return;
+  files.delete(name);
+  if (activeFile === name) {
+    activeFile = mainFile;
+    editor.setText(files.get(mainFile) ?? "");
+    renderFileName();
+  }
+  renderTabs();
+  renderDiagnosticsForActiveFile();
+}
+
+/** Make `name` the program's root file: its `main` is the one that runs. */
+function setMainFile(name: string): void {
+  if (!files.has(name) || name === mainFile) return;
+  mainFile = name;
+  renderTabs();
+  checkSoon();
+}
+
+/** The strip of tabs, plus the + control (the inline name input while adding). */
+function renderTabs(): void {
+  // Tab names are validated identifier stems (createFile), so interpolating
+  // them into this markup is safe; every control is a real button, and the
+  // strip's one click listener routes by the button's class.
+  const rows: string[] = [];
+  for (const name of files.keys()) {
+    rows.push(
+      `<span class="pg-tab${name === activeFile ? " is-active" : ""}">` +
+        `<button class="pg-tab-switch" type="button" data-file="${name}">${name}</button>` +
+        `<button class="pg-tab-main${name === mainFile ? " is-main" : ""}" type="button" data-file="${name}" title="${t("pg.tabs.main.title")}">main</button>` +
+        (name === mainFile ? "" : `<button class="pg-tab-close" type="button" data-file="${name}" title="${t("pg.tabs.close.title")}: ${name}">×</button>`) +
+        "</span>",
+    );
+  }
+  rows.push(
+    addingFile
+      ? `<span class="pg-tab"><input class="pg-tab-new" placeholder="name.rho" aria-label="${t("pg.tabs.add.title")}" spellcheck="false"></span>`
+      : `<button class="pg-tab-add" type="button" title="${t("pg.tabs.add.title")}">+</button>`,
+  );
+  tabsBox.innerHTML = rows.join("");
+  const input = tabsBox.querySelector<HTMLInputElement>(".pg-tab-new");
+  if (input !== null) {
+    input.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") {
+        addingFile = false;
+        renderTabs();
+        return;
+      }
+      if (event.key !== "Enter") return;
+      event.preventDefault();
+      const typed = input.value.trim();
+      addingFile = false;
+      if (typed !== "") {
+        const reason = createFile(typed);
+        if (reason === undefined) switchToFile(typed);
+        else flashStatus(reason);
+      }
+      renderTabs();
+      checkSoon();
+    });
+    window.setTimeout(() => input.focus(), 0);
+  }
+}
+
+// One listener routes every tab strip click: switch tabs, move the root,
+// remove a file, add one.
+tabsBox.addEventListener("click", (event) => {
+  const target = event.target as HTMLElement;
+  if (target.closest(".pg-tab-add") !== null) {
+    addingFile = true;
+    renderTabs();
+    return;
+  }
+  const main = target.closest(".pg-tab-main");
+  if (main !== null) {
+    setMainFile(main.getAttribute("data-file") ?? "");
+    return;
+  }
+  const close = target.closest(".pg-tab-close");
+  if (close !== null) {
+    removeFile(close.getAttribute("data-file") ?? "");
+    return;
+  }
+  const switcher = target.closest(".pg-tab-switch");
+  if (switcher !== null) switchToFile(switcher.getAttribute("data-file") ?? "");
+});
 
 /**
  * Program input (stdin): the bytes a program's read_line() calls receive,
@@ -167,6 +330,14 @@ let lastWasmSource: string | undefined;
 /** The latest run result and diagnostics, for re-rendering after a language switch. */
 let lastResult: RunResult | undefined;
 let lastDiagnostics: LocatedDiagnostic[] = [];
+/**
+ * The latest project check, once the project has more than one file: the
+ * per-file diagnostic views (each file its own coordinates; the root sees an
+ * imported problem on the import line that pulled it in) that decide what
+ * each tab shows. Undefined on the single-file paths, which keep the plain
+ * diagnostics.
+ */
+let lastProject: ProjectCheckOutcome | undefined;
 
 /** The compiler, loaded once. A failed load is retried on the next call. */
 function compiler(): Promise<CompilerApi> {
@@ -179,13 +350,9 @@ function compiler(): Promise<CompilerApi> {
   return loading;
 }
 
-/** True when the editor still shows an example exactly as shipped. */
-function isPristineExample(source: string): boolean {
-  return currentFile !== undefined && programs.get(currentFile) === source;
-}
-
-/** The label above the editor, from the source the editor currently holds. */
+/** The label above the editor, from the file the editor currently holds. */
 function fileNameLabel(): string {
+  if (activeFile !== mainFile) return activeFile;
   if (currentFile !== undefined) return currentFile;
   if (!shown) return t("pg.file.source");
   return select.value === "shared" ? t("pg.file.shared") : t("pg.file.edited");
@@ -258,6 +425,25 @@ function showDiagnostics(diagnostics: readonly LocatedDiagnostic[]): void {
   // The outline reads the same analysis the diagnostics came from: the
   // service caches by source, so this never runs a second pass.
   outlineUi?.update(editor.getText());
+}
+
+/** The diagnostics of a project check for the tab the editor shows. */
+function viewOf(outcome: ProjectCheckOutcome): readonly LocatedDiagnostic[] {
+  return activeFile === mainFile ? outcome.main : (outcome.modules.get(activeFile) ?? []);
+}
+
+/**
+ * The diagnostics of the tab the editor shows, from the latest check: a
+ * tab's own view, or — when the project is a single file — the plain
+ * diagnostics. A tab switch re-renders from here instead of re-checking.
+ */
+function renderDiagnosticsForActiveFile(): void {
+  showDiagnostics(lastProject ? viewOf(lastProject) : lastDiagnostics);
+}
+
+/** The share link carries the root file: nothing while it is a pristine example. */
+function setShareFromMain(): void {
+  setShare(isPristineExample() ? undefined : mainSource());
 }
 
 function setBusy(busy: boolean): void {
@@ -370,7 +556,7 @@ function formatProgram(): void {
   // the share link refresh exactly like typing does.
 }
 
-function show(result: RunResult): void {
+function show(result: RunResult, diagnostics: readonly LocatedDiagnostic[]): void {
   output.classList.remove("is-empty", "is-error");
   setDynamic(output, "");
   if (result.ok) {
@@ -403,37 +589,54 @@ function show(result: RunResult): void {
   } else {
     output.classList.add("is-error");
     output.textContent =
-      result.diagnostics.length === 0 ? t("pg.result.noCompile") : t("pg.result.seeDiagnostics");
+      diagnostics.length === 0 ? t("pg.result.noCompile") : t("pg.result.seeDiagnostics");
   }
-  showDiagnostics(result.diagnostics);
+  showDiagnostics(diagnostics);
 }
 
-/** Compile the editor's program here and run it in a worker. */
+/** Compile the active project and run it in a worker. */
 async function run(): Promise<void> {
-  const source = editor.getText();
+  syncActiveFile();
   const id = ++latestRun;
   setBusy(true);
   try {
     const loadedApi = await compiler();
-    const compiled = compileProgram(loadedApi, source);
+    const source = editor.getText();
+    let compiled: CompileOutcome;
+    let view: readonly LocatedDiagnostic[];
+    // The text a trap's record offsets resolve against: the single file's
+    // own text, or the project's composite (the root file first, so its
+    // line numbers stay its own).
+    let trapSource: string | undefined = source;
+    if (files.size > 1) {
+      const project = compileProjectProgram(loadedApi, { files, main: mainFile });
+      lastProject = project;
+      compiled = project.outcome;
+      view = viewOf(project);
+      trapSource = project.composite;
+    } else {
+      lastProject = undefined;
+      compiled = compileProgram(loadedApi, source);
+      view = compiled.diagnostics;
+    }
     const result = withExecution(
       compiled,
-      compiled.ok ? await runInWorker(compiled.wasm, DEFAULT_LIMIT_MS, stdinBytes(), source) : undefined,
+      compiled.ok ? await runInWorker(compiled.wasm, DEFAULT_LIMIT_MS, stdinBytes(), trapSource) : undefined,
     );
     if (id !== latestRun) return;
     lastWasm = result.wasm;
-    // The wasm is the product of exactly this source: an export trap's
-    // record offset resolves against it, even if the visitor kept typing.
-    lastWasmSource = result.wasm !== undefined ? source : undefined;
+    // The wasm is the product of exactly these sources: an export trap's
+    // record offset resolves against them, even if the visitor kept typing.
+    lastWasmSource = result.wasm !== undefined ? trapSource : undefined;
     lastResult = result;
     downloadButton.disabled = lastWasm === undefined;
     // The exports panel and the size readout read the same wasm: no extra
     // compile, and both fall back to their placeholders on a failed compile.
     exportsUi.setModule(result.wasm !== undefined ? loadedApi.readRhoAbi(result.wasm) : undefined);
     renderModule();
-    show(result);
-    // The address bar is the share link, so it must carry what was just run.
-    setShare(isPristineExample(source) ? undefined : source);
+    show(result, view);
+    // The address bar is the share link, so it must carry the root file.
+    setShareFromMain();
   } catch (error) {
     if (id !== latestRun) return;
     output.classList.add("is-error");
@@ -447,7 +650,8 @@ async function run(): Promise<void> {
 function showExample(file: string): Promise<void> {
   const example = examples.find((candidate) => candidate.file === file);
   if (example === undefined) return Promise.resolve();
-  editor.setText(example.program);
+  // An example is a whole project of one file: any extra tabs go with it.
+  resetProject(example.program);
   currentFile = example.file;
   shown = true;
   renderFileName();
@@ -455,14 +659,23 @@ function showExample(file: string): Promise<void> {
   return run();
 }
 
-/** Type-check without running: safe to do on every keystroke. */
+/** Type-check the active project without running: safe on every keystroke. */
 function check(): void {
-  if (service === undefined) return;
+  if (service === undefined || api === undefined) return;
+  syncActiveFile();
   const source = editor.getText();
-  const diagnostics = service.diagnostics(source);
+  let diagnostics: readonly LocatedDiagnostic[];
+  if (files.size > 1) {
+    const project = checkProjectProgram(api, { files, main: mainFile });
+    lastProject = project;
+    diagnostics = viewOf(project);
+  } else {
+    lastProject = undefined;
+    diagnostics = service.diagnostics(source);
+  }
   if (source !== editor.getText()) return; // the visitor kept typing
   showDiagnostics(diagnostics);
-  setShare(isPristineExample(source) ? undefined : source);
+  setShareFromMain();
 }
 
 function checkSoon(): void {
@@ -486,6 +699,7 @@ formatButton.addEventListener("click", formatProgram);
 renameButton.addEventListener("click", () => langUi?.startRename());
 
 editor.onDocChange(() => {
+  files.set(activeFile, editor.getText());
   markEdited();
   checkSoon();
 });
@@ -540,9 +754,10 @@ onLangChange(() => {
   }
   renderFileName();
   renderStatus();
+  renderTabs();
   exportsUi.setStrings(exportsStrings());
   renderModule();
-  if (lastResult !== undefined) show(lastResult);
+  if (lastResult !== undefined) show(lastResult, lastDiagnostics);
   else showDiagnostics(lastDiagnostics);
   if (busyNow) setBusy(true);
 });
@@ -610,7 +825,7 @@ if (shared !== undefined) {
   option.value = "shared";
   select.append(option);
   select.value = "shared";
-  editor.setText(shared);
+  resetProject(shared);
   currentFile = undefined;
   shown = true;
   renderFileName();
@@ -624,7 +839,8 @@ if (shared !== undefined) {
  * A handle for the site's browser tests (and for the curious): the editor
  * facade, so a test can drive the page the way a visitor's keyboard would —
  * `type` inserts text as a real typing transaction, which is what triggers
- * the completion popup on its own.
+ * the completion popup on its own — and the project facade, which drives the
+ * tabs the way the + control and the tab clicks do.
  */
 const rhoPlayground = {
   editor: {
@@ -638,6 +854,28 @@ const rhoPlayground = {
     closeCompletions: () => editor.closeCompletions(),
     /** Viewport point of a document offset, for driving the mouse in tests. */
     coordsAt: (pos: number) => editor.coordsAtPos(pos),
+  },
+  project: {
+    /** The file names behind the tabs, in tab order. */
+    files: (): string[] => [...files.keys()],
+    active: (): string => activeFile,
+    main: (): string => mainFile,
+    switchTo: (name: string): void => switchToFile(name),
+    /** Create a tab; returns the refusal reason when the name is unusable. */
+    addFile: (name: string): string | undefined => createFile(name),
+    removeFile: (name: string): void => removeFile(name),
+    setMain: (name: string): void => setMainFile(name),
+    /** Set a file's source, whether or not its tab is the one showing. */
+    write: (name: string, source: string): boolean => {
+      if (!files.has(name)) return false;
+      files.set(name, source);
+      if (activeFile === name) editor.setText(source);
+      else {
+        renderTabs();
+        checkSoon();
+      }
+      return true;
+    },
   },
 };
 (window as unknown as { rhoPlayground: typeof rhoPlayground }).rhoPlayground = rhoPlayground;

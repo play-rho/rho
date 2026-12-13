@@ -1,0 +1,208 @@
+/**
+ * A small multi-file project for the playground: several `.rho` files, one of
+ * them the program's root, with `import "name.rho";` declarations resolved
+ * across the files exactly the way the CLI resolves a project — through the
+ * compiler package's project API, with a resolver callback over the file map.
+ * Everything here is pure data and compiler calls: no Node APIs, no DOM, so
+ * the module runs unchanged in a browser page, a worker and Node's test
+ * runner.
+ *
+ * Diagnostics come back per file, in that file's own coordinates, plus a
+ * root-file view where a problem inside an imported module is remapped onto
+ * the import line that pulled it in (the same view the language server
+ * publishes) — a tab shows the visitor what is wrong where it is wrong.
+ */
+
+import type { CompilerApi } from "./api.js";
+import {
+  executeProgram,
+  locateDiagnostics,
+  withExecution,
+  type CompileOutcome,
+  type LocatedDiagnostic,
+  type RunResult,
+} from "./core.js";
+import type { Diagnostic, ProjectModuleInfo, ProjectOptions } from "@play-rho/compiler";
+
+/** One multi-file playground project: tab name → source, and the root. */
+export interface PlaygroundProject {
+  /** Every open file by its tab name (`"main.rho"`); includes `main`. */
+  files: ReadonlyMap<string, string>;
+  /** The program's root file — the one whose `main` runs. One of `files`. */
+  main: string;
+}
+
+/**
+ * The compiler's import resolver over a project's file map. The law is the
+ * CLI's: an import path as written (`"vec.rho"`) resolves to the file of
+ * that name, and the module's name is the file's stem (`vec`), which is why
+ * a tab must be a flat `<stem>.rho` with a usable identifier stem.
+ */
+export function projectResolver(
+  files: ReadonlyMap<string, string>,
+): NonNullable<ProjectOptions["resolve"]> {
+  return (path: string) => files.get(path) ?? null;
+}
+
+/**
+ * The reason `name` cannot be a tab, or undefined when it can. A stem that
+ * is a keyword or `Option`/`Result` passes here and is caught later by the
+ * compiler's project driver, which refuses the stem with its own diagnostic.
+ */
+export function invalidFileNameReason(name: string): string | undefined {
+  if (!name.endsWith(".rho")) return `'${name}' must name a .rho file`;
+  const stem = name.slice(0, -".rho".length);
+  if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(stem)) {
+    return `'${stem}' is not a usable module name: the file's stem must be an identifier`;
+  }
+  return undefined;
+}
+
+/** Diagnostics of one project check, split into per-file views. */
+export interface ProjectCheckOutcome {
+  ok: boolean;
+  /**
+   * The root file's view: its own diagnostics, plus every imported module's
+   * problems remapped onto the import line that pulled the module in, named
+   * after the module's file.
+   */
+  main: LocatedDiagnostic[];
+  /** Each imported file's own diagnostics, in its own coordinates, by tab name. */
+  modules: ReadonlyMap<string, LocatedDiagnostic[]>;
+  /** The loaded modules in load order; index 0 is the root file. */
+  infos: readonly ProjectModuleInfo[];
+}
+
+/** Split one project's diagnostics into the root view and the per-file views. */
+function splitProjectDiagnostics(
+  api: CompilerApi,
+  mainFile: string,
+  mainSource: string,
+  diagnostics: readonly Diagnostic[],
+  infos: ProjectModuleInfo[],
+): { main: LocatedDiagnostic[]; modules: Map<string, LocatedDiagnostic[]> } {
+  const main: LocatedDiagnostic[] = [];
+  const modules = new Map<string, LocatedDiagnostic[]>();
+  // Every loaded import owns a view, empty or not: a tab shows its own quiet
+  // state instead of nothing.
+  for (const info of infos) {
+    if (info.path !== mainFile) modules.set(info.path, []);
+  }
+  for (const diagnostic of diagnostics) {
+    const { module: owner, local } = api.locateDiagnostic(diagnostic, infos);
+    if (owner.path === mainFile) {
+      // The root's local coordinates are the text's own: shown as is.
+      main.push(...locateDiagnostics(api, mainSource, [diagnostic]));
+      continue;
+    }
+    const view = modules.get(owner.path) ?? [];
+    view.push(...locateDiagnostics(api, owner.source, [local]));
+    modules.set(owner.path, view);
+    // Someone else's problem: surface it in the root view on the import
+    // line that pulled the module in, named after the module's file — the
+    // language server's shape.
+    if (owner.rootImportSpan !== undefined) {
+      const remapped: Diagnostic = {
+        severity: diagnostic.severity,
+        message: `${owner.path}: ${diagnostic.message}`,
+        start: owner.rootImportSpan.start,
+        end: owner.rootImportSpan.end,
+      };
+      if (diagnostic.code !== undefined) remapped.code = diagnostic.code;
+      main.push(...locateDiagnostics(api, mainSource, [remapped]));
+    }
+  }
+  return { main, modules };
+}
+
+/** Type-check the whole project without compiling. */
+export function checkProjectProgram(
+  api: CompilerApi,
+  project: PlaygroundProject,
+): ProjectCheckOutcome {
+  const mainSource = project.files.get(project.main) ?? "";
+  const checked = api.checkProject(mainSource, {
+    path: project.main,
+    resolve: projectResolver(project.files),
+  });
+  const { main, modules } = splitProjectDiagnostics(
+    api,
+    project.main,
+    mainSource,
+    checked.diagnostics,
+    checked.modules,
+  );
+  return {
+    ok: !checked.diagnostics.some((d) => d.severity === "error"),
+    main,
+    modules,
+    infos: checked.modules,
+  };
+}
+
+/** One whole-project compile joined with its per-file diagnostic views. */
+export interface ProjectCompileOutcome extends ProjectCheckOutcome {
+  /** The merged program's compile result; `wasm` covers every file. */
+  outcome: CompileOutcome;
+  /**
+   * The whole project as one source (the root, then each imported file
+   * after a newline). A compiled module's trap record addresses this text,
+   * whose first file is the root: a trap in the root names its real
+   * `line:col`, and one in an import names the line inside the composite.
+   */
+  composite: string;
+}
+
+/** Compile the whole project into one module (the wasm the Run button runs). */
+export function compileProjectProgram(
+  api: CompilerApi,
+  project: PlaygroundProject,
+): ProjectCompileOutcome {
+  const mainSource = project.files.get(project.main) ?? "";
+  const compileStart = performance.now();
+  const compiled = api.compileProject(mainSource, {
+    path: project.main,
+    resolve: projectResolver(project.files),
+  });
+  const compileMs = performance.now() - compileStart;
+  const result = compiled.result;
+  const { main, modules } = splitProjectDiagnostics(
+    api,
+    project.main,
+    mainSource,
+    result.diagnostics,
+    compiled.modules,
+  );
+  const outcome: CompileOutcome =
+    result.ok && result.wasm !== undefined
+      ? { ok: true, wasm: result.wasm, diagnostics: main, compileMs }
+      : { ok: false, diagnostics: main, compileMs };
+  return {
+    ok: outcome.ok,
+    main,
+    modules,
+    infos: compiled.modules,
+    outcome,
+    composite: compiled.composite,
+  };
+}
+
+/** Compile the whole project and, if it compiles, run its `main` once. */
+export async function runProjectProgram(
+  api: CompilerApi,
+  project: PlaygroundProject,
+  input?: Uint8Array,
+): Promise<RunResult> {
+  const compiled = compileProjectProgram(api, project);
+  if (!compiled.outcome.ok) {
+    return {
+      ok: false,
+      diagnostics: compiled.outcome.diagnostics,
+      compileMs: compiled.outcome.compileMs,
+    };
+  }
+  return withExecution(
+    compiled.outcome,
+    await executeProgram(compiled.outcome.wasm, input, compiled.composite),
+  );
+}

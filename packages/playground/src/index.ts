@@ -41,6 +41,16 @@ export {
   parseScalarArgument,
 } from "./scalars.js";
 export {
+  type PlaygroundProject,
+  type ProjectCheckOutcome,
+  type ProjectCompileOutcome,
+  projectResolver,
+  invalidFileNameReason,
+  checkProjectProgram,
+  compileProjectProgram,
+  runProjectProgram,
+} from "./project.js";
+export {
   type WasmSection,
   type WasmSections,
   type SectionSummaryRow,

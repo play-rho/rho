@@ -25,7 +25,7 @@ import { readFileSync } from "node:fs";
 import { dirname, resolve as resolvePath } from "node:path";
 import {
   applyContentChanges,
-  collectReferences,
+  collectProjectReferences,
   collectVisibleLocals,
   completionsAt,
   createAnalysisDoc,
@@ -39,6 +39,7 @@ import {
   findFnDecl,
   findStructDecl,
   findTokenAtOffset,
+  findTraitDecl,
   hoverAt,
   positionToOffset,
   resolveRenameTargetAt,
@@ -214,10 +215,15 @@ interface DocumentFormattingParams {
   textDocument: TextDocumentIdentifier;
 }
 
-/** A rename result: all edits of one document, sorted by position. */
+/**
+ * A rename result: one entry per touched file, edits sorted by position. The
+ * analyzed document's entry carries its version; a file that only exists on
+ * disk (an imported module the rename reaches) has none, and the client
+ * applies its edits without a version check.
+ */
 export interface WorkspaceEdit {
   documentChanges: Array<{
-    textDocument: { uri: string; version: number };
+    textDocument: { uri: string; version?: number };
     edits: LspTextEdit[];
   }>;
 }
@@ -714,6 +720,12 @@ export class LspServer {
       }
     }
 
+    // A trait declaration's own name goes to itself, like any declaration.
+    const traitDecl = findTraitDecl(doc.module, word);
+    if (traitDecl !== undefined) {
+      return { uri: doc.uri, range: spanToRange(doc.text, traitDecl.nameSpan) };
+    }
+
     return null;
   }
 
@@ -724,10 +736,10 @@ export class LspServer {
   ): LspLocation | null {
     switch (ctx.kind) {
       case "type": {
-        // A qualified type (`vec::Vec3`): the module segment opens the
-        // imported file, the item lands on its declaration there. A
-        // qualified name never falls back to same-file lookup, so a local
-        // type of the same name cannot shadow the import.
+        // A qualified type (`vec::Vec3`, `dyn vec::Shape`): the module
+        // segment opens the imported file, the item lands on its declaration
+        // there. A qualified name never falls back to same-file lookup, so a
+        // local type of the same name cannot shadow the import.
         if (ctx.name.includes("::")) {
           const parts = ctx.name.split("::");
           if (parts.length !== 2) return null;
@@ -743,6 +755,12 @@ export class LspServer {
         const enumDecl = findEnumDecl(doc.module, word);
         if (enumDecl !== undefined) {
           return { uri: doc.uri, range: spanToRange(doc.text, enumDecl.nameSpan) };
+        }
+        // A type-parameter bound (`fn f[T: Draw]`) and a `dyn Trait` type
+        // name a trait in type position.
+        const traitDecl = findTraitDecl(doc.module, word);
+        if (traitDecl !== undefined) {
+          return { uri: doc.uri, range: spanToRange(doc.text, traitDecl.nameSpan) };
         }
         return null;
       }
@@ -911,12 +929,13 @@ export class LspServer {
   }
 
   /**
-   * The declaration of an imported item (`vec::Vec3`, `vec::make`) inside the
-   * target module's own file. The project rewrite mangles each module's
-   * top-level names into `module::item`, and `module.ast` shares those
-   * span-shifted nodes with the merged module, so one scan finds the
-   * function, struct or enum a qualified reference names — the generic
-   * declaration included, for a use site that instantiated it.
+   * The declaration of an imported item (`vec::Vec3`, `vec::make`,
+   * `vec::Shape`) inside the target module's own file. The project rewrite
+   * mangles each module's top-level names into `module::item`, and
+   * `module.ast` shares those span-shifted nodes with the merged module, so
+   * one scan finds the function, struct, enum or trait a qualified reference
+   * names — the generic declaration included, for a use site that
+   * instantiated it.
    */
   private locationForImportedItem(
     doc: DocumentState,
@@ -928,7 +947,10 @@ export class LspServer {
     const qualified = `${moduleName}::${itemName}`;
     for (const item of module.ast.items) {
       if (
-        (item.kind === "FnDecl" || item.kind === "StructDecl" || item.kind === "EnumDecl") &&
+        (item.kind === "FnDecl" ||
+          item.kind === "StructDecl" ||
+          item.kind === "EnumDecl" ||
+          item.kind === "TraitDecl") &&
         item.name === qualified
       ) {
         return this.locationInModule(module, item.nameSpan);
@@ -1026,7 +1048,10 @@ export class LspServer {
 
   /**
    * Whether the position is on a renamable symbol, and where its name is.
-   * Null means the client should not even offer a rename box there.
+   * Null means the client should not even offer a rename box there. For a
+   * symbol declared in an imported module, the range is the occurrence in
+   * the open document (the only coordinates the client can show); the
+   * placeholder is the declaration's own name.
    */
   private onPrepareRename(
     params: PrepareRenameParams | undefined,
@@ -1038,20 +1063,29 @@ export class LspServer {
     if (doc === undefined) return null;
     const target = resolveRenameTargetAt(doc, params.position);
     if (target === null) return null;
+    // A symbol of this document shows its declaration span (the client
+    // pre-fills the same range from any occurrence); a symbol declared in an
+    // imported module can only show the occurrence under the cursor, since
+    // its declaration span addresses another file.
+    const range =
+      target.qualifiedName !== undefined && target.siteSpan !== undefined
+        ? target.siteSpan
+        : target.nameSpan;
     return {
-      range: spanToRange(doc.text, target.nameSpan),
+      range: spanToRange(doc.text, range),
       placeholder: target.name,
     };
   }
 
   /**
-   * The rename of the symbol at the position, covering every same-symbol
-   * occurrence of the open document. Returns null when the position is not
-   * renamable, and the reason as a plain message when the new name itself is
-   * unusable (the request case turns that into INVALID_PARAMS). Rename is
-   * single-document by design: the analysis here has no project-wide symbol
-   * index, so module-qualified names (`vec::make`) are reported as not
-   * renamable rather than half-renamed.
+   * The rename of the symbol at the position, across the project's files:
+   * renaming a function, struct, enum, variant or trait of an imported
+   * module edits its declaration, the uses inside the declaring file, and
+   * every qualified use in the files that import it (a symbol of the open
+   * document renames exactly this document, since no other file can name
+   * root items). Returns null when the position is not renamable, and the
+   * reason as a plain message when the new name itself is unusable (the
+   * request case turns that into INVALID_PARAMS).
    */
   private onRename(params: RenameParams | undefined): WorkspaceEdit | string | null {
     if (
@@ -1067,16 +1101,33 @@ export class LspServer {
     if (invalid !== undefined) return invalid;
     const target = resolveRenameTargetAt(doc, params.position);
     if (target === null) return null;
-    const edits = collectReferences(doc, target, true).map((span) => ({
-      range: spanToRange(doc.text, span),
-      newText: params.newName,
-    }));
-    return { documentChanges: [{ textDocument: { uri: doc.uri, version: doc.version }, edits }] };
+    const editsByModule = new Map<number, LspTextEdit[]>();
+    for (const ref of collectProjectReferences(tokenize, doc, target, true)) {
+      const module = doc.project?.modules[ref.moduleIndex];
+      if (module === undefined) continue;
+      const edits = editsByModule.get(ref.moduleIndex) ?? [];
+      edits.push({
+        range: spanToRange(module.source, ref.span),
+        newText: params.newName,
+      });
+      editsByModule.set(ref.moduleIndex, edits);
+    }
+    const documentChanges = [...editsByModule.entries()]
+      .sort((a, b) => a[0] - b[0])
+      .map(([moduleIndex, edits]) => {
+        const module = doc.project!.modules[moduleIndex]!;
+        return moduleIndex === 0
+          ? { textDocument: { uri: doc.uri, version: doc.version }, edits }
+          : { textDocument: { uri: filePathToUri(module.path) }, edits };
+      });
+    return { documentChanges };
   }
 
   /**
-   * Every reference to the symbol at the position, in source order. The
-   * declaration itself is only included when the client asks for it.
+   * Every reference to the symbol at the position across the project's
+   * files, each in its own file's coordinates, in file order then source
+   * order. The declaration itself is only included when the client asks for
+   * it.
    */
   private onReferences(params: ReferenceParams | undefined): LspLocation[] {
     if (params?.textDocument === undefined || params.position === undefined) {
@@ -1087,10 +1138,18 @@ export class LspServer {
     const target = resolveRenameTargetAt(doc, params.position);
     if (target === null) return [];
     const includeDeclaration = params.context?.includeDeclaration ?? true;
-    return collectReferences(doc, target, includeDeclaration).map((span) => ({
-      uri: doc.uri,
-      range: spanToRange(doc.text, span),
-    }));
+    return collectProjectReferences(tokenize, doc, target, includeDeclaration).map(
+      (ref) => {
+        const module = doc.project?.modules[ref.moduleIndex];
+        return {
+          uri: ref.moduleIndex === 0 || module === undefined ? doc.uri : filePathToUri(module.path),
+          range: spanToRange(
+            ref.moduleIndex === 0 || module === undefined ? doc.text : module.source,
+            ref.span,
+          ),
+        };
+      },
+    );
   }
 
   /**
