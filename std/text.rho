@@ -48,7 +48,16 @@
 // code point onto a `Bytes`, 1..4 bytes by the width table above, the
 // width returned so a caller walking byte offsets per character counts
 // as it appends. The bytes are exactly the ones `.chars()` carries for
-// the same code point.
+// the same code point. `utf8Width` is the same table as a pure query:
+// the width utf8Push answers is utf8Width's answer for the same code
+// point, and the drivers pin the two side by side so they cannot drift.
+//
+// ASCII predicates (isAsciiDigit / isAsciiHex / isAsciiWhitespace): the
+// i32 character tests the token grammars share (std/json, the rho lexer
+// itself). Their whitespace law is the FOUR layout characters — space,
+// \t, \n, \r — the set RFC 8259 and the language's own lexer skip
+// between tokens; it is deliberately NOT the trim family's six-character
+// rule above (\v and \f are ordinary bytes to those grammars).
 //
 // Incremental decoding (utf8FeedNew / utf8FeedPush / utf8FeedFinish): a
 // byte-at-a-time RFC 3629 state machine for input that arrives in pieces (a
@@ -94,12 +103,42 @@
 // - No function ever traps. Empty inputs, empty separators and out-of-range
 //   indices each have a documented result below.
 // - Every function returns a NEW string; strings are immutable in rho.
-// version: 1.2.0
+// version: 1.3.0
 
 // The six ASCII whitespace characters, as a character test.
 fn isAsciiWs(c: char) -> bool {
   let v = c as i32;
   v == 0x20 || v >= 0x09 && v <= 0x0D
+}
+
+// Is `c` (as a character code) an ASCII digit, 0x30..=0x39? The i32
+// spelling of the test every token grammar shares: number literals in
+// std/json and in the rho lexer itself. Every other code point — the
+// characters either side of the range (`/`, `:`), non-ASCII, negatives —
+// answers false.
+pub fn isAsciiDigit(c: i32) -> bool {
+  c >= 0x30 && c <= 0x39
+}
+
+// Is `c` an ASCII hex digit — 0-9, A-F (0x41..=0x46) or a-f (0x61..=0x66),
+// either case? The escape-sequence test std/json's \\uXXXX reader and the
+// language's \\x... literals share. The gap characters (`@` at 0x40, `G`
+// at 0x47, `` ` `` at 0x60, `g` at 0x67) answer false; the value of an
+// accepted digit is std/hex::digitVal's business.
+pub fn isAsciiHex(c: i32) -> bool {
+  isAsciiDigit(c) || c >= 0x41 && c <= 0x46 || c >= 0x61 && c <= 0x66
+}
+
+// Is `c` one of the FOUR layout whitespace characters — space (0x20),
+// \t (0x09), \n (0x0A), \r (0x0D)? This is the set token grammars skip
+// BETWEEN tokens: RFC 8259's JSON whitespace and the rho language's own
+// lexer (packages/compiler lexer.ts, mirrored by demo/rholex). It is NOT
+// the trim family's whitespace: trim strips six characters (this rule's
+// four plus \v and \f), because \v and \f are ordinary — invalid — bytes
+// inside a JSON document and ordinary characters to the lexer. The two
+// laws coexist on purpose; do not unify them.
+pub fn isAsciiWhitespace(c: i32) -> bool {
+  c == 0x20 || c == 0x09 || c == 0x0A || c == 0x0D
 }
 
 // Does the char array `hay` contain the char array `pat` starting exactly at
@@ -545,15 +584,44 @@ fn utf8SeqLen(first: i32) -> i32 {
   0
 }
 
+// The width of one code point's UTF-8 encoding, WITHOUT encoding it:
+// 1 below U+0080, 2 below U+0800, 3 below U+10000, 4 above. The query
+// half of utf8Push's encoding law — the same thresholds, so
+// utf8Width(cp) always equals what utf8Push returns for the same cp —
+// for callers that only MEASURE (rholex walks byte offsets per character
+// without building the bytes). Defined for every i32: a negative cp
+// rides the first branch (the one low byte utf8Push would push), and a
+// cp above U+10FFFF is not a scalar value at all — utf8Push would emit
+// bytes no RFC 3629 decoder accepts — but the width answer is still the
+// 4-byte shape's. The drivers pin utf8Width against utf8Push at every
+// boundary so the two cannot drift.
+pub fn utf8Width(cp: i32) -> i32 {
+  if cp < 0x80 {
+    1
+  } else {
+    if cp < 0x800 {
+      2
+    } else {
+      if cp < 0x10000 {
+        3
+      } else {
+        4
+      }
+    }
+  }
+}
+
 // UTF-8 encode one code point onto `out`, returning the number of bytes
 // written (the encoding's width: 1 for U+0000..U+007F, 2 up to U+07FF,
-// 3 up to U+FFFF, 4 above — the same shapes utf8SeqLen decodes). This is
-// the encoder half of the module's UTF-8 law: the bytes appended here are
-// exactly what `s.chars()` carries for a character with that code point,
-// so `utf8Push` output passes `isValidUtf8`, and the width it returns is
+// 3 up to U+FFFF, 4 above — the same shapes utf8SeqLen decodes, the same
+// table utf8Width answers as a pure query). This is the encoder half of
+// the module's UTF-8 law: the bytes appended here are exactly what
+// `s.chars()` carries for a character with that code point, so
+// `utf8Push` output passes `isValidUtf8`, and the width it returns is
 // the byte length a char contributes (what a caller walking byte offsets
-// per character needs — push and count in one call). `out` is appended
-// to in place (Bytes.push's shared-buffer mutation), like the writers of
+// per character needs — push and count in one call, or utf8Width alone
+// when there is nothing to push). `out` is appended to in place
+// (Bytes.push's shared-buffer mutation), like the writers of
 // std/bytesio.
 pub fn utf8Push(out: Bytes, cp: i32) -> i32 {
   if cp < 0x80 {

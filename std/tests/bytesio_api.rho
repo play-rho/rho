@@ -62,6 +62,31 @@ fn showPos(r: Result[i32, bytesio::BIOErr]) -> string {
   }
 }
 
+// The first `n` of six spelled bytes as a fresh buffer (0 builds the
+// empty one), so the bomSkip table can name every partial mark.
+fn mk(n: i32, b0: i32, b1: i32, b2: i32, b3: i32, b4: i32, b5: i32) -> Bytes {
+  let out = bytes_new();
+  if n > 0 {
+    out.push(b0);
+  }
+  if n > 1 {
+    out.push(b1);
+  }
+  if n > 2 {
+    out.push(b2);
+  }
+  if n > 3 {
+    out.push(b3);
+  }
+  if n > 4 {
+    out.push(b4);
+  }
+  if n > 5 {
+    out.push(b5);
+  }
+  out
+}
+
 fn main() -> i32 {
   // A 6-byte fixture: 01 80 FF 34 12 AB.
   let mut b = bytes_new();
@@ -79,6 +104,26 @@ fn main() -> i32 {
   println("seek-1=${showPos(bytesio::seek(b, 0, 0 - 1))} seek7=${showPos(bytesio::seek(b, 2, 7))}");
   println("skip2=${showPos(bytesio::skip(b, 1, 2))} skip-1=${showPos(bytesio::skip(b, 0, 0 - 1))}");
   println("skipbig=${showPos(bytesio::skip(b, 4, 3))}");
+
+  // peek: the byte at i, -1 past the end, -1 for a negative index (the
+  // published law never traps), -1 on the empty buffer.
+  println("pk=${bytesio::peek(b, 0)} ${bytesio::peek(b, 3)} ${bytesio::peek(b, 5)}");
+  println("pkend=${bytesio::peek(b, 6)} ${bytesio::peek(b, 99)} ${bytesio::peek(b, 0 - 1)}");
+  println("pkempty=${bytesio::peek(bytes_new(), 0)}");
+
+  // bomSkip: the real mark, the replacement-character run read_line
+  // leaves of it, both in sequence, and every partial tail (the answer
+  // is the offset the parser starts at).
+  println("bs=${bytesio::bomSkip(bytes_new())}"); // empty: 0
+  println("bs=${bytesio::bomSkip(mk(1, 0xEF, 0, 0, 0, 0, 0))}"); // lone lead: 0
+  println("bs=${bytesio::bomSkip(mk(3, 0xEF, 0xBB, 0x00, 0, 0, 0))}"); // EF BB, wrong tail: 0
+  println("bs=${bytesio::bomSkip(mk(3, 0xEF, 0xBB, 0xBF, 0, 0, 0))}"); // the BOM: 3
+  println("bs=${bytesio::bomSkip(mk(4, 0xEF, 0xBB, 0xBF, 0x61, 0, 0))}"); // BOM + text: 3
+  println("bs=${bytesio::bomSkip(mk(3, 0xEF, 0xBF, 0xBD, 0, 0, 0))}"); // one U+FFFD: 3
+  println("bs=${bytesio::bomSkip(mk(6, 0xEF, 0xBF, 0xBD, 0xEF, 0xBF, 0xBD))}"); // U+FFFD twice: 6
+  println("bs=${bytesio::bomSkip(mk(6, 0xEF, 0xBB, 0xBF, 0xEF, 0xBF, 0xBD))}"); // BOM then U+FFFD: 6
+  println("bs=${bytesio::bomSkip(mk(5, 0xEF, 0xBF, 0xBD, 0xEF, 0xBF, 0))}"); // run + partial tail: 3
+  println("bs=${bytesio::bomSkip(mk(5, 0xBF, 0xBD, 0xEF, 0xBF, 0xBD, 0))}"); // mid-mark head: 0
 
   // U8 / I8 over 0x00, 0x7F, 0x80, 0xFF.
   let mut one = bytes_new();

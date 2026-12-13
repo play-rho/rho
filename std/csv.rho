@@ -53,6 +53,10 @@
 // input traps, and every run is leak-free.
 // version: 1.0.0
 
+import "bytesio.rho";
+
+import "hex.rho";
+
 // One parse failure: message plus the 1-based line and byte column of
 // the byte that caused it.
 pub struct CsvErr {
@@ -75,25 +79,6 @@ fn fail(msg: string, line: i32, col: i32) -> Result[CsvPlan, CsvErr] {
 
 // ------------------------------------------------------------- helpers --
 
-// The encoding mark a BOM'd input starts with, and the length to skip.
-// A real EF BB BF prefix is the mark when the caller built the bytes
-// directly; through read_line the runtime's UTF-8 decoder renders the
-// mark — and any leading U+FFFD — as replacement characters, so any run
-// of complete U+FFFD encodings at the head is treated as the mark and
-// skipped whole. (A source that genuinely begins with replacement
-// characters is indistinguishable; no real one does, and the cost of
-// guessing is those characters.)
-fn bomSkip(src: Bytes) -> i32 {
-  let mut pos = 0;
-  if src.len() >= 3 && src[0] == 0xEF && src[1] == 0xBB && src[2] == 0xBF {
-    pos = 3;
-  }
-  while pos + 3 <= src.len() && src[pos] == 0xEF && src[pos + 1] == 0xBF && src[pos + 2] == 0xBD {
-    pos += 3;
-  }
-  pos
-}
-
 // Push the index entry of the field that just closed: its segments
 // (if any) are already in segs for a quoted field; an unquoted field
 // leaves one range [fieldStart, pos) here when it has content.
@@ -115,7 +100,7 @@ pub fn parse(src: Bytes) -> Result[CsvPlan, CsvErr] {
   let rowField: Array[i32] = array_new();
   rowField.push(0);
 
-  let mut pos = bomSkip(src);
+  let mut pos = bytesio::bomSkip(src);
   let mut line = 1;
   let mut lineStart = 0;
   let mut fieldStart = pos;
@@ -395,8 +380,8 @@ fn pushEscapedByte(out: Bytes, c: i32) {
               } else {
                 if c < 0x20 {
                   pushStr(out, "\\u00");
-                  out.push(hexDigit(c >> 4 & 0xF));
-                  out.push(hexDigit(c & 0xF));
+                  out.push(hex::digitChar(c >> 4 & 0xF, false));
+                  out.push(hex::digitChar(c & 0xF, false));
                 } else {
                   out.push(c);
                 }
@@ -406,15 +391,6 @@ fn pushEscapedByte(out: Bytes, c: i32) {
         }
       }
     }
-  }
-}
-
-// One lowercase hex digit for a value 0..15, as a byte.
-fn hexDigit(v: i32) -> i32 {
-  if v < 10 {
-    0x30 + v
-  } else {
-    0x61 + v - 10
   }
 }
 

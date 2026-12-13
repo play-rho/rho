@@ -58,26 +58,6 @@ pub fn readAllLines() -> Array[string] {
   lines
 }
 
-// Bytes a char occupies in UTF-8: 1..4. The width half of std/text's
-// utf8Push law; kept here as a pure query for callers that only measure
-// (rholex walks byte offsets without encoding).
-pub fn utf8Len(c: char) -> i32 {
-  let cp = c as i32;
-  if cp < 0x80 {
-    1
-  } else {
-    if cp < 0x800 {
-      2
-    } else {
-      if cp < 0x10000 {
-        3
-      } else {
-        4
-      }
-    }
-  }
-}
-
 // The whole input: the byte image the std parsers scan, and the lines
 // it was built from so lexemes and ranges can be printed back out as
 // strings. lineChars holds each line's characters as a snapshot array
@@ -115,27 +95,4 @@ pub fn buildSrc(lines: Array[string]) -> SrcText {
     lbs.push(n);
   }
   SrcText { src: src, lines: lines, lineChars: lcs, lineBytes: lbs, lineStarts: lss }
-}
-
-// The encoding mark a BOM'd input starts with, and the length to skip.
-// A real EF BB BF prefix is the mark when the caller built the bytes
-// directly; through read_line the runtime's UTF-8 decoder renders the
-// mark — and any leading U+FFFD — as replacement characters, and the
-// chars() snapshots taken for printing re-decode those bytes through
-// the same decoder gap (reported upstream: lead byte EF with a
-// continuation >= A0 is wrongly rejected, which covers U+FEFF and all
-// of U+F000..U+FFFF), so the count in a tool's byte image varies with
-// the path taken. Any run of complete U+FFFD encodings at the head is
-// treated as the mark and skipped whole. (A source that genuinely
-// begins with replacement characters is indistinguishable; no real one
-// does, and the cost of guessing is those characters.)
-pub fn bomSkip(src: Bytes) -> i32 {
-  let mut pos = 0;
-  if src.len() >= 3 && src.get(0) == 0xEF && src.get(1) == 0xBB && src.get(2) == 0xBF {
-    pos = 3;
-  }
-  while pos + 3 <= src.len() && src.get(pos) == 0xEF && src.get(pos + 1) == 0xBF && src.get(pos + 2) == 0xBD {
-    pos += 3;
-  }
-  pos
 }

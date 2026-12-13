@@ -308,6 +308,14 @@ describe("std/text", () => {
       "[c😀ba]",
       "[🙂😀]",
       "[x\uFFFD]",
+      // isAsciiDigit / isAsciiHex / isAsciiWhitespace: accepted sets and
+      // the boundary characters either side ("dg" = digit, "hx" = hex,
+      // "ws" = whitespace, one 1/0 digit per case). \v (0x0B) and \f
+      // (0x0C) answer 0: the predicates carry the FOUR layout characters
+      // the token grammars skip, not the trim family's six.
+      "dg=110000",
+      "hx=11111100000",
+      "ws=111100000",
       // utf8Push: per code point — the width returned, the bytes appended
       // (decimal), and the isValidUtf8 round-trip verdict ("ok=1": the
       // encoder's output passes the same module's decoder). This block
@@ -325,6 +333,19 @@ describe("std/text", () => {
       "cp=128512 w=4 [240 159 152 128] ok=1", // the emoji
       "cp=1114111 w=4 [244 143 191 191] ok=1", // U+10FFFF, the last code point
       "w=1+2 [97 195 169] ok=1", // two pushes onto one buffer append
+      // utf8Width: the same table as a pure query, pinned against the
+      // encoder's own width at every boundary ("same=1"), negatives and
+      // past-U+10FFFF included.
+      "cp=0 w=1 enc=1 same=1", // U+0000: the first one-byte code point
+      "cp=127 w=1 enc=1 same=1", // the 1/2-byte boundary, below it
+      "cp=128 w=2 enc=2 same=1", // U+0080: first 2-byte encoding
+      "cp=2047 w=2 enc=2 same=1", // the 2/3-byte boundary, below it
+      "cp=2048 w=3 enc=3 same=1", // U+0800: first 3-byte encoding
+      "cp=65535 w=3 enc=3 same=1", // the 3/4-byte boundary, below it
+      "cp=65536 w=4 enc=4 same=1", // first 4-byte encoding
+      "cp=1114111 w=4 enc=4 same=1", // the last code point
+      "cp=-1 w=1 enc=1 same=1", // negative: rides the 1-byte branch
+      "cp=1114112 w=4 enc=4 same=1", // past U+10FFFF: still the 4-byte shape
       // isValidUtf8: "1"/"0" per crafted buffer, cross-checked below
       // against the WHATWG fatal UTF-8 decoder.
       "1", // empty buffer
@@ -865,11 +886,15 @@ describe("std/hash", () => {
       path: join(root, "main.rho"),
       resolve: () => null,
     });
+    // Resolve relative to the importing file, the loader's own law: hash
+    // imports std/hex for the digit helpers, so the resolver has to land
+    // sibling imports on their real files.
+    const readStd = (p, from) => readFileSync(join(dirname(from), p), "utf8");
     const unused = compileProject(
       'import "std/hash.rho";\n\nfn main() -> i32 {\n  0\n}\n',
       {
         path: join(root, "main.rho"),
-        resolve: () => readFileSync(join(root, "std", "hash.rho"), "utf8"),
+        resolve: readStd,
       },
     );
     assert.equal(helloOnly.result.ok, true);
@@ -877,13 +902,14 @@ describe("std/hash", () => {
     const base = helloOnly.result.wasm.length;
     const withImport = unused.result.wasm.length;
     // The import machinery costs a few bytes; every hash function, the CRC
-    // table builder and the UTF-8 encoder are all unreachable and dropped.
+    // table builders and the UTF-8 encoder are all unreachable and dropped,
+    // and the hex unit hash imports comes in as its import stub alone.
     assert.ok(withImport - base < 200, `unused import grew wasm by ${withImport - base}`);
     const used = compileProject(
       'import "std/hash.rho";\n\nfn main() -> i32 {\n  hash::crc32("123456789")\n}\n',
       {
         path: join(root, "main.rho"),
-        resolve: () => readFileSync(join(root, "std", "hash.rho"), "utf8"),
+        resolve: readStd,
       },
     );
     assert.ok(used.result.wasm.length - base > 3000, "calling crc32 must pull the table machinery in");
@@ -1894,6 +1920,24 @@ describe("std/bytesio", () => {
       "seek-1=err seek out of range@0 seek7=err seek out of range@2",
       "skip2=ok 3 skip-1=err negative skip@0",
       "skipbig=err exhausted@4",
+      // peek: the byte at i; -1 past the end, for a negative index (the
+      // published law never traps, unlike an unchecked b[i]) and on the
+      // empty buffer.
+      "pk=1 52 171",
+      "pkend=-1 -1 -1",
+      "pkempty=-1",
+      // bomSkip: the mark, the replacement run read_line leaves of it,
+      // both, and every partial tail — one "bs=<offset>" per case.
+      "bs=0", // empty
+      "bs=0", // lone EF lead
+      "bs=0", // EF BB, wrong tail byte
+      "bs=3", // the BOM
+      "bs=3", // BOM + text
+      "bs=3", // one U+FFFD encoding
+      "bs=6", // two U+FFFD encodings
+      "bs=6", // BOM then U+FFFD
+      "bs=3", // run followed by a partial encoding
+      "bs=0", // a mid-mark head (BF BD ...) is no mark at all
       "u8a=ok 0@1 u8b=ok 255@4",
       "u8end=err exhausted@4 u8neg=err exhausted@-1",
       "i8a=ok 127@2 i8b=ok -128@3 i8c=ok -1@4",
@@ -2850,6 +2894,18 @@ describe("std/base64 and std/hex", () => {
       "d8=ok ",
       "d9=err odd length@3",
       "drt=ok 666f6f626172",
+      // The published digit helpers. digitVal: the accepted set, then the
+      // characters either side of every range (all -1), then control /
+      // non-ASCII / negative (all -1). digitChar: decimal ASCII codes for
+      // the sixteen digits in both cases, the digitVal round trip, and
+      // the out-of-range arithmetic (16 -> 'g', -1 -> '/', 10 upper 'A').
+      "dv=0 9 10 15 10 15",
+      "dvx=-1 -1 -1 -1 -1 -1",
+      "dvx2=-1 -1 -1",
+      "dclow=48 49 50 51 52 53 54 55 56 57 97 98 99 100 101 102 ",
+      "dcup=48 49 50 51 52 53 54 55 56 57 65 66 67 68 69 70 ",
+      "dcrt=true",
+      "dcx=103 47 65",
       "",
     ]);
     // The base64 b-cases, recomputed from the RFC 4648 rules by an

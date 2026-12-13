@@ -43,11 +43,17 @@
 // the import flattener rewrites tuple elements like any other expression).
 // The older spelling rule that bound such values to locals first is gone.
 //
+// SOURCE HELPERS. `bomSkip` and `peek` are the two byte queries the
+// document parsers and token scanners share: where a source's leading
+// encoding mark ends, and what byte sits at an offset. They live beside
+// the cursor not as reads of it — neither touches a `pos` the caller
+// carries — but as the -1/offset discipline those callers speak.
+//
 // Deterministic behavior: every function is a pure function of its input
 // (the writer functions' purity excludes the documented in-place mutation of
 // `buf` itself), the same input always yields the same Result, and no input
 // traps.
-// version: 1.0.0
+// version: 1.1.0
 
 // ------------------------------------------------------------- errors --
 
@@ -387,5 +393,44 @@ pub fn writeBytes(buf: Bytes, src: Bytes) {
   while i < src.len() {
     buf.push(src[i]);
     i += 1;
+  }
+}
+
+// ------------------------------------------------------- source helpers --
+
+// The byte offset where a source's leading encoding mark ends. A real
+// UTF-8 BOM (EF BB BF) at the very start is skipped; so is any run of
+// complete U+FFFD encodings (EF BF BD) at the head, because through
+// read_line the runtime's UTF-8 decoder renders the mark — and any
+// leading U+FFFD — as replacement characters: which bytes a BOM'd input
+// starts with depends on the path that produced it, and the replacement
+// run is the only spelling of "a mark was here" both paths share. (A
+// source that genuinely begins with replacement characters is
+// indistinguishable; no real one does, and the cost of guessing is those
+// characters.) std/csv and std/ini start scanning at the returned offset,
+// reporting positions from the DOCUMENT start regardless. The empty
+// buffer answers 0; nothing ever traps.
+pub fn bomSkip(src: Bytes) -> i32 {
+  let mut pos = 0;
+  if src.len() >= 3 && src[0] == 0xEF && src[1] == 0xBB && src[2] == 0xBF {
+    pos = 3;
+  }
+  while pos + 3 <= src.len() && src[pos] == 0xEF && src[pos + 1] == 0xBF && src[pos + 2] == 0xBD {
+    pos += 3;
+  }
+  pos
+}
+
+// The byte at `i`, or -1 when `i` is out of range — at or past the end,
+// or negative. The cursorless one-byte look-ahead the token scanners
+// want (std/json's walks, a lexer's peek): no Result to unpack, EOF
+// spelled -1. A negative index answers -1 rather than raising the trap
+// an unchecked `b[i]` would (the bounds check is unsigned), so this
+// holds the module's no-trap law for every i32.
+pub fn peek(b: Bytes, i: i32) -> i32 {
+  if i >= 0 && i < b.len() {
+    b[i]
+  } else {
+    -1
   }
 }

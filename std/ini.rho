@@ -63,6 +63,10 @@
 // input traps, and every run is leak-free.
 // version: 1.0.0
 
+import "bytesio.rho";
+
+import "hex.rho";
+
 // One parse failure: message plus the 1-based line and byte column of
 // the byte that caused it.
 pub struct IniErr {
@@ -91,21 +95,6 @@ fn fail(msg: string, line: i32, col: i32) -> Result[IniPlan, IniErr] {
 
 fn isSpaceOrTab(c: i32) -> bool {
   c == 0x20 || c == 0x09
-}
-
-// The encoding mark a BOM'd input starts with, and the length to skip.
-// Same law as std/csv: a real EF BB BF prefix is skipped, and so is any
-// run of complete U+FFFD encodings at the head (what read_line produces
-// from the mark). See std/csv's bomSkip comment for the full story.
-fn bomSkip(src: Bytes) -> i32 {
-  let mut pos = 0;
-  if src.len() >= 3 && src[0] == 0xEF && src[1] == 0xBB && src[2] == 0xBF {
-    pos = 3;
-  }
-  while pos + 3 <= src.len() && src[pos] == 0xEF && src[pos + 1] == 0xBF && src[pos + 2] == 0xBD {
-    pos += 3;
-  }
-  pos
 }
 
 // Trim spaces and tabs off both ends of the range [a, b).
@@ -171,7 +160,7 @@ fn findKey(p: IniPlan, src: Bytes, sec: i32, a: i32, b: i32) -> i32 {
 pub fn parse(src: Bytes) -> Result[IniPlan, IniErr] {
   let mut plan = IniPlan { segs: array_new(), valStart: array_new(), valEnd: array_new(), keyStart: array_new(), keyEnd: array_new(), secNameStart: array_new(), secNameEnd: array_new(), secItems: array_new() };
 
-  let mut pos = bomSkip(src);
+  let mut pos = bytesio::bomSkip(src);
   let mut line = 1;
   // The section items file into: -1 while only "" exists and no
   // top-level key has opened it, else the section's index.
@@ -555,15 +544,6 @@ fn pushStr(out: Bytes, s: string) {
   }
 }
 
-// One lowercase hex digit for a value 0..15, as a byte.
-fn hexDigit(v: i32) -> i32 {
-  if v < 10 {
-    0x30 + v
-  } else {
-    0x61 + v - 10
-  }
-}
-
 // Escape one source byte the way std/json's serializer escapes a
 // character (same law as std/csv's pushEscapedByte).
 fn pushEscapedByte(out: Bytes, c: i32) {
@@ -590,8 +570,8 @@ fn pushEscapedByte(out: Bytes, c: i32) {
               } else {
                 if c < 0x20 {
                   pushStr(out, "\\u00");
-                  out.push(hexDigit(c >> 4 & 0xF));
-                  out.push(hexDigit(c & 0xF));
+                  out.push(hex::digitChar(c >> 4 & 0xF, false));
+                  out.push(hex::digitChar(c & 0xF, false));
                 } else {
                   out.push(c);
                 }

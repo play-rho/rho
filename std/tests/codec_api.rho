@@ -111,5 +111,29 @@ fn main() -> i32 {
   println("d8=${showH(hex::decode(""))}");
   println("d9=${showH(hex::decode(" 00"))}");
   println("drt=${showH(hex::decode(hex::encode(b, true)))}");
+
+  // --- the published digit helpers: digitVal over the accepted set and
+  // the characters either side of every range (all -1), digitChar in both
+  // cases for all sixteen digits, the out-of-range arithmetic, and the
+  // value/character round trip.
+  println("dv=${hex::digitVal(0x30)} ${hex::digitVal(0x39)} ${hex::digitVal(0x41)} ${hex::digitVal(0x46)} ${hex::digitVal(0x61)} ${hex::digitVal(0x66)}");
+  println("dvx=${hex::digitVal(0x2F)} ${hex::digitVal(0x3A)} ${hex::digitVal(0x40)} ${hex::digitVal(0x47)} ${hex::digitVal(0x60)} ${hex::digitVal(0x67)}");
+  println("dvx2=${hex::digitVal(0)} ${hex::digitVal(0xFF)} ${hex::digitVal(-1)}");
+  let mut dclow = "";
+  let mut dcup = "";
+  let mut d = 0;
+  let mut rt = true;
+  while d < 16 {
+    dclow += "${hex::digitChar(d, false)} ";
+    dcup += "${hex::digitChar(d, true)} ";
+    if hex::digitVal(hex::digitChar(d, false)) != d || hex::digitVal(hex::digitChar(d, true)) != d {
+      rt = false;
+    }
+    d += 1;
+  }
+  println("dclow=${dclow}");
+  println("dcup=${dcup}");
+  println("dcrt=${rt}");
+  println("dcx=${hex::digitChar(16, false)} ${hex::digitChar(-1, false)} ${hex::digitChar(10, true)}");
   0
 }

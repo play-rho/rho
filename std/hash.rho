@@ -74,25 +74,19 @@
 // empty input, 0x74F839C593DC67FD for the one-byte input.
 // version: 1.0.0
 
-// ------------------------------------------------------------- helpers --
+import "hex.rho";
 
-// One hex digit (0..15) as its ASCII character.
-fn hexDigit(d: i32) -> char {
-  if d < 10 {
-    (d + 0x30) as byte as char
-  } else {
-    (d + 0x57) as byte as char
-  }
-}
+// ------------------------------------------------------------- helpers --
 
 // `v` as unsigned 32-bit hexadecimal, 8 lower-case digits, most significant
 // first (e.g. u32Hex(0xE40C292C) is "e40c292c"). The canonical spelling of
-// a digest value; rho's decimal printing is signed and would not do.
+// a digest value; rho's decimal printing is signed and would not do. The
+// digits are std/hex::digitChar's lower case.
 pub fn u32Hex(v: i32) -> string {
   let mut out = "";
   let mut k = 28;
   while k >= 0 {
-    out += "${hexDigit((v >> k) & 0xF)}";
+    out += "${hex::digitChar((v >> k) & 0xF, false) as byte as char}";
     k -= 4;
   }
   out
@@ -104,7 +98,7 @@ pub fn u64Hex(v: i64) -> string {
   let mut out = "";
   let mut k = 60;
   while k >= 0 {
-    out += "${hexDigit((v >> k & 0xF) as i32)}";
+    out += "${hex::digitChar((v >> k & 0xF) as i32, false) as byte as char}";
     k -= 4;
   }
   out
