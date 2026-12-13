@@ -1,5 +1,6 @@
 // std/fmt test driver: the Spec laws — integer radix/padding/signs, the
-// f64 tie and sign laws pinned against Node's toFixed spellings, string
+// f64 tie and sign laws pinned against Node's toFixed spellings, the
+// exponent form pinned against Node's toExponential spellings, string
 // truncation/alignment, nan/inf handling, and the 1e21 divergence. JS
 // asserts every line; the seeded grids in the harness carry the exactness
 // sweeps.
@@ -122,5 +123,70 @@ fn main() -> i32 {
   println("[${fmt::str("hi", t)}]");
   t.zero = true;
   println("[${fmt::str("ab", t)}]");
+
+  // f64Exp: the toExponential law — ties away from zero both signs, the
+  // carry at the top, the smallest subnormal, the zeros unsigned, the
+  // exponent spelling (always a sign, never padded).
+  let mut e = fmt::spec();
+  println(fmt::f64Exp(1.0625, e));
+  e.prec = 3;
+  println(fmt::f64Exp(1.0625, e));
+  println(fmt::f64Exp(0 - 1.0625, e));
+  println(fmt::f64Exp(9.99, e));
+  e.prec = 2;
+  println(fmt::f64Exp(0.125, e));
+  println(fmt::f64Exp(1.5e-320, e));
+  println(fmt::f64Exp(0.3, e));
+  e.prec = 1;
+  println(fmt::f64Exp(9.99, e));
+  println(fmt::f64Exp(0.009, e));
+  e.prec = 0;
+  println(fmt::f64Exp(9.95, e));
+  println(fmt::f64Exp(2.5, e));
+  println(fmt::f64Exp(0 - 2.5, e));
+  println(fmt::f64Exp(5e-324, e));
+  println(fmt::f64Exp(1e100, e));
+  println(fmt::f64Exp(1e21, e));
+  println(fmt::f64Exp(0.0, e));
+  println(fmt::f64Exp(0 - 0.0, e));
+  e.prec = 2;
+  println(fmt::f64Exp(0.0, e));
+  println(fmt::f64Exp(0 - 1e-7, e));
+  println(fmt::f64Exp(0.0 / 0.0, e));
+  println(fmt::f64Exp(1.0 / 0.0, e));
+  println(fmt::f64Exp(-1.0 / 0.0, e));
+  e.prec = 40;
+  println(fmt::f64Exp(0.5, e));
+  e.prec = 27;
+  println(fmt::f64Exp(3.141592653589793, e));
+
+  // f64Exp: width, zero padding after the sign, plus, upper E, and the
+  // nan/inf padding law (spaces only, like the fixed form).
+  let mut ew = fmt::spec();
+  ew.prec = 2;
+  ew.width = 12;
+  println("[${fmt::f64Exp(1.5, ew)}]");
+  ew.zero = true;
+  println("[${fmt::f64Exp(1.5, ew)}]");
+  println("[${fmt::f64Exp(0 - 1.5, ew)}]");
+  ew.plus = true;
+  println("[${fmt::f64Exp(1.5, ew)}]");
+  ew.left = true;
+  println("[${fmt::f64Exp(1.5, ew)}]");
+  ew.left = false;
+  ew.zero = false;
+  ew.plus = false;
+  ew.upper = true;
+  println(fmt::f64Exp(1.5, ew));
+  println(fmt::f64Exp(1e21, ew));
+  ew.upper = false;
+  ew.width = 8;
+  println("[${fmt::f64Exp(1.0 / 0.0, ew)}]");
+  ew.zero = true;
+  println("[${fmt::f64Exp(0.0 / 0.0, ew)}]");
+  ew.width = 0;
+  ew.zero = false;
+  ew.prec = 6;
+  println(fmt::f64Exp(6.02e23, ew));
   0
 }

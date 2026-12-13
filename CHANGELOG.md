@@ -564,6 +564,62 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   real-time/threads/SIMD, reliability, platform libraries, toolchain,
   developer experience, release gates), each with automated exit criteria, the
   measured 2026-12-12 baseline, and the owner's decision list.
+- `std/test` joins the library as the recording test suite for rho programs:
+  a `Suite` value threaded through the checks (random.rho's state-passing
+  style), each check appending its failure line to the suite's shared array
+  and answering the advanced value, so one program run counts every failure
+  instead of trapping at the first — the deliberate counterpart to the
+  language's `assert` (which stops the program with a located trap and a
+  literal message; the header states which tool fits which job). Every check
+  kind's failure message is pinned character-for-character by its driver
+  ("label: want 5, got 4", the quoted strings, the bytes' lengths, the ulp
+  count in "(off by N ulp)" exactly when both doubles are computable — never
+  beside a NaN), `eqF64` spells the IEEE equality law (`==` plus both-NaN, so
+  +0.0/-0.0 pass and infinities answer only themselves), and `ulpDiff64` /
+  `approxF64` give the sign-magnitude ulp metric the numeric tests have been
+  computing by hand in JS: bits through the language's `toBits()`, distance
+  |magA - magB| within a sign and magA + magB across it (+0/-0 are 0 apart,
+  -min-subnormal/+min-subnormal is 2), saturating at the i64 maximum for the
+  -max/+max corner, NaN in `None` out, with `absTol` as the documented
+  near-zero escape (a NaN tolerance disables only the escape). The suite ends
+  in `exitCode(s)` so `main`'s result is the process exit status, and the
+  seeded grid mirrors both float functions against independent JS DataView
+  references over IEEE corners (zeros, subnormals, the extremes, NaN payloads,
+  random bit patterns).
+- `std/fmt` gains the exponent float form: `f64Exp` prints `d.ddde±X` with
+  `prec` digits after the point, bit-for-bit Node's
+  `Number.prototype.toExponential` across the whole double range — the same
+  one-rounding bignum construction as the fixed form, generalized to the
+  value's own scale. The decimal exponent g (10^g <= |x| < 10^(g+1)) is
+  computed EXACTLY, by bignum comparisons against powers of ten (the float
+  estimate only bounds the correction walk), and the digits are
+  round(|x| / 10^g * 10^p) with the fixed form's away-from-zero ties, so
+  1.0625 at prec 3 is "1.063e+0" and -1.0625 "-1.063e+0"; a rounding carry at
+  the top moves the exponent up and drops the last digit (9.95 at prec 0 is
+  "1e+1"); the exponent spells Node's way (`e`, or `E` when `upper` per the
+  radix-16 convention, always a sign, never padded: "1e+5", "1.00e+21",
+  "5e-324"); the sign law is the fixed form's (negative keeps "-", -0.0 is
+  unsigned, `plus` adds "+" only where no "-" went); zeros print "0.00e+0"
+  shaped; nan/inf stay bare. `fixedDigits` refactored into the shared
+  `decompose` + `roundScaledDigits` core so both forms round through one
+  exactness path (the q < 0 direction reaches bigint's division side: d exact
+  divisions by 5 and the single comparison 2M >= (2Q + 1) * 5^d — no double
+  rounding anywhere). The seeded grid (300+ values across every magnitude
+  class plus exact dyadic ties at the cut digit and the hand-picked hard
+  laws) compares every line against `toExponential` — zero disagreements —
+  and the driver pins the padding/plus/upper spellings against the shared
+  width law.
+- `std/sort` gains the two collection workhorses section 6 names that the
+  unit lacked. `retain(a, keep)` compacts in place (the second documented
+  mutating function beside `fill`): kept elements slide to the front in
+  input order — retention is stable, exactly like `sortBy` — the array
+  truncates to the new length, the count comes back, and a copied array
+  value shares the compaction (the documented collection-aliasing law).
+  `concat(a, b)` appends into a NEW array, both inputs untouched, and
+  `slice(a, start, end)` copies a clamped sub-range under the same bounds
+  law `text::substring` spells for character indices. The driver pins the
+  stability proof, the aliasing view, the empty laws, and the untouched
+  inputs; the unit version bumps to 1.1.0 (fmt joins it).
 
 ### Changed
 

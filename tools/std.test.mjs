@@ -167,6 +167,22 @@ describe("std/sort", () => {
       "fill-clamp=3 v=777",
       "fill-inverted=0 v=777",
       "copy=777 copylen=3", // the copy is independent; filling it left f alone
+      "retain=5 v=17737 len=5", // 1 7 7 3 7 kept in input order, in place
+      "retain-alias=2 alias-len=2", // the copied value shares the compaction
+      "retain-empty=0",
+      "retain-none=0 len=0", // nothing survives; the array truncates to empty
+      "retain-all=4 len=4", // everything survives; the array is unchanged
+      "retain-stable=2 tags=02", // surviving records keep their input order
+      "concat=123 a=2 b=1", // a NEW array; neither input is touched
+      "concat-empty=0",
+      "concat-left=1",
+      "concat-right=3",
+      "slice=2020 len=2", // sorted[1..3) = 20 20
+      "slice-clamp=4", // [-5, 99) clamps to the whole array
+      "slice-past=0", // start at len: empty
+      "slice-inverted=0", // empty range
+      "slice-point=0", // start == end: empty
+      "slice-src-len=4", // the source was never touched
       "",
     ]);
   });
@@ -2289,6 +2305,42 @@ describe("std/fmt", () => {
       "[    hé]",
       "[    hi]",
       "[    ab]",
+      // f64Exp: Node toExponential spellings (ties away from zero, the
+      // carry, the subnormal, unsigned zeros, always-signed exponents).
+      "1.062500e+0",
+      "1.063e+0",
+      "-1.063e+0",
+      "9.990e+0",
+      "1.25e-1",
+      "1.50e-320",
+      "3.00e-1",
+      "1.0e+1",
+      "9.0e-3",
+      "1e+1",
+      "3e+0",
+      "-3e+0",
+      "5e-324",
+      "1e+100",
+      "1e+21",
+      "0e+0",
+      "0e+0",
+      "0.00e+0",
+      "-1.00e-7",
+      "nan",
+      "inf",
+      "-inf",
+      "5.000000000000000000000000000e-1",
+      "3.141592653589793115997963469e+0",
+      "[     1.50e+0]",
+      "[000001.50e+0]",
+      "[-00001.50e+0]",
+      "[+00001.50e+0]",
+      "[+1.50e+0    ]",
+      "     1.50E+0",
+      "    1.00E+21",
+      "[     inf]",
+      "[     nan]",
+      "6.020000e+23",
       "",
     ]);
   });
@@ -2403,6 +2455,220 @@ describe("std/fmt", () => {
       }
     }
     assert.equal(bad, 0, `${bad} of ${grid.length} fixed-format cases disagree with toFixed`);
+  });
+
+  it("matches Node toExponential bit-for-bit on a seeded grid across the whole double range", async () => {
+    const rnd = makeRandom(20261219);
+    const lit = (x) => x.toPrecision(17).replace("e+", "e");
+    const cases = [];
+    // Magnitude classes mirror the exponent form's interesting scale: the
+    // deep-subnormal end, the small decades, around 1, the large decades,
+    // subnormal integers, exact integers (ties at prec <= 15), the huge end.
+    const mag = () => {
+      const c = rnd();
+      if (c < 0.1) return 10 ** (-324 + rnd() * 40);
+      if (c < 0.3) return 10 ** (-300 + rnd() * 250);
+      if (c < 0.55) return 10 ** (-2 + rnd() * 5);
+      if (c < 0.75) return 10 ** (3 + rnd() * 250);
+      if (c < 0.85) return 5e-324 * (1 + Math.floor(rnd() * 1e6));
+      if (c < 0.95) return Math.floor(rnd() * 1e15);
+      return 10 ** (20 + rnd() * 288);
+    };
+    for (let i = 0; i < 300; i++) {
+      const x = (rnd() < 0.3 ? -1 : 1) * mag();
+      if (!Number.isFinite(x) || x === 0) continue;
+      cases.push([x, Math.floor(rnd() * 28)]);
+    }
+    // Exact dyadic ties at the cut digit, both signs: x * 10^P landing on
+    // an exact half is where the away-from-zero law of the exponent form
+    // is visible at all (1.0625 -> 1.063e+0, -1.0625 -> -1.063e+0).
+    let ties = 0;
+    for (let attempt = 0; attempt < 4000 && ties < 40; attempt++) {
+      const K = 1 + Math.floor(rnd() * 30);
+      const j = 1 + Math.floor(rnd() * 4096);
+      const P = Math.floor(rnd() * 8);
+      const num = BigInt(j) * 10n ** BigInt(P) * 2n;
+      const den = 1n << BigInt(K);
+      if (num % den === 0n && ((num / den) & 1n) === 1n) {
+        const x = j / 2 ** K;
+        if (Number.isFinite(x) && x !== 0) {
+          cases.push([x, P]);
+          if (rnd() < 0.5) cases.push([-x, P]);
+          ties++;
+        }
+      }
+    }
+    // The hand-picked hard laws: ties, the carry at the top, the carry at
+    // prec 0, the smallest subnormal, the unsigned zero, pi at prec 27.
+    for (const [x, p] of [
+      [1.0625, 3], [-1.0625, 3], [9.99, 1], [9.95, 0], [0.009, 1],
+      [5e-324, 0], [5e-324, 3], [0.0, 2], [0.3, 20], [1.1, 17],
+      [Math.PI, 27], [1.7976931348623157e308, 17], [2.2250738585072014e-308, 17],
+      [9.999999999999999e22, 1], [1e23, 0],
+    ]) {
+      cases.push([x, p]);
+    }
+    assert.ok(ties >= 25, `expected plenty of exponent-form ties, got ${ties}`);
+
+    let src = 'import "../fmt.rho";\n\nfn main() -> i32 {\n';
+    const expected = [];
+    for (const [x, p] of cases) {
+      src += `  let mut s = fmt::spec();\n  s.prec = ${p};\n  println(fmt::f64Exp(${lit(x)}, s));\n`;
+      expected.push(x.toExponential(p));
+    }
+    src += "  0\n}\n";
+    const out = await runDriver(src, join(testsDir, "fmt_f64exp_grid_gen.rho"));
+    const lines = out.split("\n").filter((s) => s !== "");
+    assert.equal(lines.length, expected.length, "one line per case");
+    let bad = 0;
+    for (let i = 0; i < expected.length; i++) {
+      if (lines[i] !== expected[i]) {
+        if (bad < 8) console.log(`  fmt exp grid: case ${i} (${cases[i][0]}, prec ${cases[i][1]}) rho=${lines[i]} js=${expected[i]}`);
+        bad++;
+      }
+    }
+    assert.equal(bad, 0, `${bad} of ${cases.length} exponent-format cases disagree with toExponential`);
+  });
+});
+
+// ----------------------------------------------------------- std/test --
+
+// The IEEE bits of a double as a signed BigInt (the DataView spelling of
+// the language's toBits()).
+const F64VIEW = new DataView(new ArrayBuffer(8));
+function jsBits(x) {
+  F64VIEW.setFloat64(0, x, true);
+  return F64VIEW.getBigInt64(0, true);
+}
+
+// The JS mirror of test::ulpDiff64's sign-magnitude law: |magA - magB|
+// for equal signs, magA + magB across the boundary, NaN -> null, the
+// cross-sign sum saturating at the i64 maximum.
+function jsUlpDiff(a, b) {
+  if (a !== a || b !== b) return null;
+  const ba = jsBits(a);
+  const bb = jsBits(b);
+  const magA = ba & 0x7fffffffffffffffn;
+  const magB = bb & 0x7fffffffffffffffn;
+  if ((ba < 0n) !== (bb < 0n)) {
+    const sum = magA + magB;
+    return sum > 9223372036854775807n ? 9223372036854775807n : sum;
+  }
+  return magA > magB ? magA - magB : magB - magA;
+}
+
+// The JS mirror of test::approxF64's law. `maxUlps` stays a BigInt so the
+// threshold comparison is exact at the i64 extremes.
+function jsApprox(a, b, maxUlps, absTol) {
+  if (a !== a || b !== b) return false;
+  if (a === b) return true;
+  if (!Number.isFinite(a) || !Number.isFinite(b)) return false;
+  if (Math.abs(a - b) <= absTol) return true;
+  const d = jsUlpDiff(a, b);
+  return d !== null && d <= maxUlps;
+}
+
+describe("std/test", () => {
+  it("records the exact failure messages, the ulp laws and the verdicts", async () => {
+    const out = await driverLines("test_api.rho");
+    assert.deepEqual(out.split("\n"), [
+      "fresh failed=false checked=0 exit=0 report=[]",
+      "ok-so-far failed=false checked=6",
+      // The failure messages, character for character.
+      "i32 bad: want 5, got 4",
+      "i64 bad: want -9223372036854775808, got 1",
+      "cond bad: want true, got false",
+      "bool bad: want true, got false",
+      'str bad: want "ab", got "cd"',
+      "bytes bad: want 2 bytes, got 3 bytes",
+      "f64 bad: want 2.5, got 2.75",
+      "inf split: want inf, got -inf",
+      "bad exit=1 checked=8",
+      // ulpDiff64: adjacent, decade, zeros, cross-sign subnormal, +-1,
+      // +-max (saturated), cross-sign 1 vs min-subnormal, NaN, equal max.
+      "some=1",
+      "some=4503599627370496",
+      "some=0",
+      "some=2",
+      "some=9214364837600034816",
+      "some=9223372036854775807",
+      "some=4607182418800017409",
+      "none",
+      "some=0",
+      // approxF64: window, maxUlps=0, decade miss, absTol escape, no
+      // escape, NaN absTol disables only the escape, inf pairs, NaN
+      // refusal, the zeros.
+      "true",
+      "false",
+      "false",
+      "true",
+      "false",
+      "true",
+      "false",
+      "false",
+      "false",
+      "true",
+      // approx's message law: ulp suffix when computable, none with NaN.
+      "norm: want 1, got 1.0000001 (off by 450359963 ulp)",
+      "nan msg: want 1, got nan",
+      "final failed=true checked=10 exit=1",
+      "",
+    ]);
+  });
+
+  it("mirrors ulpDiff64 and approxF64 on a seeded grid of IEEE corners", async () => {
+    const rnd = makeRandom(20261220);
+    const vals = [0.0, -0.0, 5e-324, -5e-324, 1.0, -1.0, 2.0, 0.5,
+      1.0000000000000002, 1.7976931348623157e308, -1.7976931348623157e308,
+      2.2250738585072014e-308, -2.2250738585072014e-308, 1e300, -1e-300,
+      Number.NaN, 1.0 / 0.0, -1.0 / 0.0];
+    for (let i = 0; i < 130; i++) {
+      // Random doubles from bit patterns (every IEEE corner reachable).
+      const bits = (BigInt(Math.floor(rnd() * 2 ** 31) - 2 ** 30) << 32n)
+        | BigInt(Math.floor(rnd() * 2 ** 32) >>> 0);
+      F64VIEW.setBigUint64(0, BigInt.asUintN(64, bits), true);
+      vals.push(F64VIEW.getFloat64(0, true));
+      vals.push(-F64VIEW.getFloat64(0, true));
+    }
+    const pairs = [];
+    for (let i = 0; i < 170; i++) {
+      const a = vals[Math.floor(rnd() * vals.length)];
+      const b = vals[Math.floor(rnd() * vals.length)];
+      const maxUlps = [0n, 1n, 4n, 100n, 4503599627370496n, 9223372036854775807n][Math.floor(rnd() * 6)];
+      const absTol = [0.0, 5e-324, 1e-12, 1.0, Number.NaN][Math.floor(rnd() * 5)];
+      pairs.push([a, b, maxUlps, absTol]);
+    }
+    let src = 'import "../test.rho";\n\nfn ulpLine(a: f64, b: f64) -> string {\n  match test::ulpDiff64(a, b) {\n    Option::Some(d) => "d=${d}",\n    Option::None => "d=none",\n  }\n}\n\nfn boolLine(v: bool) -> string {\n  if v {\n    "true"\n  } else {\n    "false"\n  }\n}\n\nfn main() -> i32 {\n';
+    const expected = [];
+    // A rho float literal for any double the grid can hold, spelling the
+    // IEEE specials the way rho spells them.
+    const al = (x) => {
+      if (x !== x) return "0.0 / 0.0";
+      if (x === 1.0 / 0.0) return "1.0 / 0.0";
+      if (x === -1.0 / 0.0) return "-1.0 / 0.0";
+      if (Object.is(x, -0)) return "-0.0";
+      return `${x}`;
+    };
+    for (const [a, b, maxUlps, absTol] of pairs) {
+      const tolLit = Number.isNaN(absTol) ? "0.0 / 0.0" : al(absTol);
+      src += `  println(ulpLine(${al(a)}, ${al(b)}));\n`;
+      src += `  println(boolLine(test::approxF64(${al(a)}, ${al(b)}, ${maxUlps}i64, ${tolLit})));\n`;
+      const d = jsUlpDiff(a, b);
+      expected.push(d === null ? "d=none" : `d=${d}`);
+      expected.push(jsApprox(a, b, maxUlps, absTol) ? "true" : "false");
+    }
+    src += "  0\n}\n";
+    const out = await runDriver(src, join(testsDir, "test_grid_gen.rho"));
+    const lines = out.split("\n").filter((s) => s !== "");
+    assert.equal(lines.length, expected.length, "two lines per pair");
+    let bad = 0;
+    for (let i = 0; i < expected.length; i++) {
+      if (lines[i] !== expected[i]) {
+        if (bad < 6) console.log(`  test grid: pair ${Math.floor(i / 2)} line ${i % 2} rho=${lines[i]} js=${expected[i]}`);
+        bad++;
+      }
+    }
+    assert.equal(bad, 0, `${bad} of ${lines.length} grid lines disagree with the JS mirrors`);
   });
 });
 

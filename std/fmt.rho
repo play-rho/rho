@@ -57,9 +57,38 @@
 //   - toFixed switches to exponential spelling at |x| >= 1e21; THIS module
 //     does not: it prints every digit of the fixed form ("1000...000.00"
 //     for 1e21), which is the honest fixed-point reading of the spec. The
-//     grid therefore compares against toFixed only below 1e21.
+//     grid therefore compares against toFixed only below 1e21. (Programs
+//     that want the exponential spelling call f64Exp below.)
 // The validated precision domain is 0..=27 digits (5^27 still fits the
 // exact multiply chain comfortably); larger `prec` is clamped to 27.
+//
+// THE F64 EXPONENT LAW (f64Exp). The exponential form `d.ddde±X` with
+// exactly `prec` digits after the point — p+1 significant digits —
+// bit-for-bit JavaScript's Number.prototype.toExponential(p), measured and
+// pinned on the whole double range:
+//   - The digits are round(|x| / 10^g * 10^p), where g is the decimal
+//     exponent 10^g <= |x| < 10^(g+1) (g in -324..308 for a finite
+//     nonzero double). The rounding runs over the exact m * 2^e
+//     decomposition through the same 30-bit-limb bignum as the fixed form
+//     — one rounding, at the final digit, no double rounding anywhere;
+//     ties round AWAY FROM ZERO, both signs (1.0625 at prec 3 is
+//     "1.063e+0", -1.0625 is "-1.063e+0" — Node's measured law).
+//   - A carry at the top moves the exponent up and drops the last digit:
+//     9.95 at prec 0 is "1e+1", 9.99 at prec 1 is "1.0e+1".
+//   - The exponent spelling is Node's: `e` (or `E` when `upper` — JS has
+//     no upper form; the flag follows fmt's radix-16 convention), ALWAYS a
+//     sign, no zero padding of the exponent digits: "1e+5", "1.00e+21",
+//     "5e-324".
+//   - Signs follow the fixed form's law: a negative input keeps "-",
+//     -0.0 is not negative and prints unsigned ("0e+0" — Node prints
+//     (-0).toExponential(0) the same way), `plus` adds "+" exactly when no
+//     "-" was added.
+//   - Zero (either sign) prints digit 0, the point, prec zeros, exponent
+//     +0: "0.00e+0". NaN and the infinities print "nan"/"inf"/"-inf" bare
+//     (Node's toExponential throws on all three; this module never traps).
+//   - Width, alignment, `plus` and `zero` apply through the same padding
+//     law as the fixed form (zeros after the sign).
+//   - The validated precision domain is the same 0..=27, clamped.
 //
 // STRINGS. fmt::str applies width and alignment; a positive `prec`
 // TRUNCATES from the left edge to that many CHARACTERS (multibyte safe:
@@ -68,7 +97,7 @@
 //
 // Deterministic behavior: every function is a pure function of (value,
 // spec); no function traps; the same input always yields the same string.
-// version: 1.0.0
+// version: 1.1.0
 
 // The exact 30-bit-limb bignum engine lives in std/bigint (a general
 // unit: other callers can use it without paying for the formatter).
@@ -223,6 +252,80 @@ pub fn f64(v: f64, s: Spec) -> string {
   pad(out, s, true)
 }
 
+// The exponential form of `v` with `s.prec` digits after the point,
+// bit-for-bit Node's Number.prototype.toExponential across the whole
+// double range (the module header has the complete law: the exactly
+// computed decimal exponent g, the away-from-zero ties, the carry at the
+// top, the exponent spelling, the sign rules).
+pub fn f64Exp(v: f64, s: Spec) -> string {
+  let p = clampPrec(s.prec);
+  if v != v {
+    return pad("nan", s, false);
+  }
+  if v == 1.0 / 0.0 {
+    return pad("inf", s, false);
+  }
+  if v == -1.0 / 0.0 {
+    return pad("-inf", s, false);
+  }
+  let neg = v < 0.0;
+  let ax = if neg {
+    0.0 - v
+  } else {
+    v
+  };
+  let mut g = 0;
+  let mut digits = "0";
+  if ax > 0.0 {
+    let de = decompose(ax);
+    g = decimalExp(de.0, de.1);
+    digits = roundScaledDigits(de.0, de.1, p - g);
+    if digits.len() == p + 2 {
+      // The rounding carried into a new top digit: the exponent moves up
+      // one and the extra last digit falls off (9.95 at prec 0 -> "1e+1").
+      g += 1;
+      digits = slice(digits, 0, p + 1);
+    }
+  }
+  let mut out = "";
+  if neg {
+    out += "-";
+  } else {
+    if s.plus {
+      out += "+";
+    }
+  }
+  out += slice(digits, 0, 1);
+  if p > 0 {
+    out += ".";
+    // Every nonzero value carries exactly p+1 digits; zero ("0") pads the
+    // fraction with zeros into the same shape.
+    let have = digits.len();
+    let mut i = 1;
+    while i < p + 1 {
+      if i < have {
+        out += slice(digits, i, i + 1);
+      } else {
+        out += "0";
+      }
+      i += 1;
+    }
+  }
+  if s.upper {
+    out += "E";
+  } else {
+    out += "e";
+  }
+  if g < 0 {
+    out += "-";
+    g = 0 - g;
+  } else {
+    out += "+";
+  }
+  out += digitsRadix(g as i64, 10, false);
+  pad(out, s, true)
+}
+
 // Clamp the spec precision into the validated 0..=27 domain.
 fn clampPrec(prec: i32) -> i32 {
   if prec < 0 {
@@ -241,10 +344,17 @@ fn fixedDigits(ax: f64, p: i32) -> string {
   if ax == 0.0 {
     return "0";
   }
-  // Exact decomposition |x| = m * 2^e2 with m an exact i64 (0 < m < 2^53):
-  // the binary exponent comes from a binary search against exactly
-  // constructed powers of two (rho has no f64 bit access), then the
-  // mantissa falls out as one exact power-of-two division.
+  let de = decompose(ax);
+  roundScaledDigits(de.0, de.1, p)
+}
+
+// The exact decomposition |x| = m * 2^e2 of a POSITIVE finite nonzero
+// double: m an exact i64 (0 < m < 2^53), e2 the power-of-two exponent. The
+// binary exponent comes from a binary search against exactly constructed
+// powers of two (rho has no f64 bit access), then the mantissa falls out
+// as one exact power-of-two division; subnormals (e < -1022) decompose
+// against 2^-1074 directly.
+fn decompose(ax: f64) -> (i64, i32) {
   let e = ilogbAbs(ax);
   let mut m: i64 = 0;
   let mut e2 = 0;
@@ -257,23 +367,135 @@ fn fixedDigits(ax: f64, p: i32) -> string {
     m = scaled as i64;
     e2 = -1074;
   }
-  // N = m * 5^p * 2^(e2+p), rounded to an integer, ties away from zero.
-  let n = bigint::fromI64(m);
-  bigint::mulPow5(n, p);
-  let t = e2 + p;
+  let de = (m, e2);
+  de
+}
+
+// The exact decimal digits of round(m * 5^q * 2^(e2 + q)) — one rounding,
+// at the final digit, ties away from zero — as a plain digit string with
+// no sign and no leading zeros. With q = p this is the fixed form's N =
+// round(|x| * 10^p); with q = p - g it is the exponent form's N =
+// round(|x| / 10^g * 10^p). Both spellings are the same construction, so
+// both forms share this one exactness core.
+//
+// q >= 0 multiplies out (m * 5^q is exact), then shifts: left when
+// e2 + q >= 0, and when e2 + q < 0 a right shift whose remainder is
+// compared against 2^(k-1) for the half decision. q < 0 needs a division
+// by 5^-q, which bigint does not carry as one primitive — d successive
+// exact divisions by 5 build the quotient, and the round-up decision is
+// the single comparison 2M >= (2*Q + 1) * 5^d, algebraically the same as
+// 2 * remainder >= 5^d. For e2 + q < 0 the whole rounding fits i64: N >= 1
+// (the caller only reaches q < 0 when the scaled value is at least 10^p)
+// bounds the denominator at 2m < 2^54, so no bignum is needed there.
+fn roundScaledDigits(m: i64, e2: i32, q: i32) -> string {
+  let t = e2 + q;
+  if q >= 0 {
+    let n = bigint::fromI64(m);
+    bigint::mulPow5(n, q);
+    if t >= 0 {
+      let shifted = bigint::shl(n, t);
+      return bigint::toDecimalString(shifted);
+    }
+    let k = 0 - t;
+    let qr = bigint::shrRem(n, k);
+    let quo = qr.0;
+    let r = qr.1;
+    let half = bigint::pow2(k - 1);
+    if bigint::compare(r, half) >= 0 {
+      bigint::addOne(quo);
+    }
+    return bigint::toDecimalString(quo);
+  }
+  let d = 0 - q;
   if t >= 0 {
-    let shifted = bigint::shl(n, t);
-    return bigint::toDecimalString(shifted);
+    let big = bigint::shl(bigint::fromI64(m), t);
+    // Snapshot 2*M before dividing: divmodSmall overwrites its argument in
+    // place, and the round-up decision below needs the pre-division value.
+    let twice = bigint::shl(big, 1);
+    let mut quo = big;
+    let mut left = d;
+    while left > 0 {
+      let qr = bigint::divmodSmall(quo, 5);
+      quo = qr.0;
+      left -= 1;
+    }
+    // Round up iff 2*M >= (2*Q + 1) * 5^d, i.e. the discarded remainder is
+    // at least half the divisor (ties go up: away from zero, all positive).
+    let rhs = bigint::shl(quo, 1);
+    bigint::addOne(rhs);
+    bigint::mulPow5(rhs, d);
+    if bigint::compare(twice, rhs) >= 0 {
+      bigint::addOne(quo);
+    }
+    return bigint::toDecimalString(quo);
   }
-  let k = -t;
-  let qr = bigint::shrRem(n, k);
-  let q = qr.0;
-  let r = qr.1;
-  let half = bigint::pow2(k - 1);
-  if bigint::compare(r, half) >= 0 {
-    bigint::addOne(q);
+  // t < 0: denominator 5^d * 2^-t fits i64 (bounded by 2m, since the value
+  // rounds to at least 1), so this branch is plain i64 arithmetic.
+  let s = 0 - t;
+  let mut den: i64 = 1;
+  let mut left = d;
+  while left > 0 {
+    den = den * 5;
+    left -= 1;
   }
-  bigint::toDecimalString(q)
+  den = den << s;
+  let quo = m / den;
+  let r = m - quo * den;
+  let mut n = quo;
+  if r * 2 >= den {
+    n += 1;
+  }
+  bigint::toDecimalString(bigint::fromI64(n))
+}
+
+// The decimal exponent g of a positive finite nonzero ax — the unique g
+// with 10^g <= ax < 10^(g+1) — computed EXACTLY: the estimate from the
+// binary exponent is only a starting guess, and each correction step is an
+// exact bignum comparison against a power of ten (gePow10), so the answer
+// is defined by the comparisons, never by the float estimate.
+fn decimalExp(m: i64, e2: i32) -> i32 {
+  // floor(log10(ax)) >= floor(e * log10(2)) - 1 with e = e2 + 52; the
+  // 30103/100000 spelling of log10(2) errs by under 6e-12 per unit of e
+  // (|e| <= 1074), far inside the correction loop's reach. Integer
+  // division truncates toward zero, which for negative e OVERestimates —
+  // the -1 biases the start down so the up-loop does the work.
+  let e = e2 + 52;
+  let mut g = e * 30103 / 100000 - 1;
+  while gePow10(m, e2, g + 1) {
+    g += 1;
+  }
+  while !gePow10(m, e2, g) {
+    g -= 1;
+  }
+  g
+}
+
+// Is m * 2^e2 >= 10^g? Exact in every branch: multiply both sides by the
+// powers that make each comparison whole-integer, then compare bignums.
+// g >= 0 folds 10^g = 5^g * 2^g into m * 5^g * 2^(e2 - g) >= 5^(2g);
+// g < 0 multiplies through by 5^-g * 2^-g, leaving m * 5^-g * 2^(e2-g) >= 1
+// (trivially true when e2 - g >= 0, a comparison against an exact power of
+// two otherwise).
+fn gePow10(m: i64, e2: i32, g: i32) -> bool {
+  if g >= 0 {
+    let lhs = bigint::fromI64(m);
+    bigint::mulPow5(lhs, g);
+    let rhs = bigint::fromI64(1);
+    bigint::mulPow5(rhs, 2 * g);
+    if e2 >= g {
+      return bigint::compare(bigint::shl(lhs, e2 - g), rhs) >= 0;
+    }
+    return bigint::compare(lhs, bigint::shl(rhs, g - e2)) >= 0;
+  }
+  let h = 0 - g;
+  let lhs = bigint::fromI64(m);
+  bigint::mulPow5(lhs, h);
+  let s = e2 + h;
+  if s >= 0 {
+    return true;
+  }
+  let rhs = bigint::shl(bigint::fromI64(1), 0 - s);
+  bigint::compare(lhs, rhs) >= 0
 }
 
 // An exact power of two, -1074 <= k <= 1024: every factor below is a

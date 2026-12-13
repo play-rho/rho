@@ -12,12 +12,16 @@
 //
 // Deterministic behavior (stated once, holds for every function):
 // - Every function that returns an array returns a NEW array; the input is
-//   never mutated. `fill` is the one exception and is documented in place.
+//   never mutated. The TWO exceptions mutate in place and are documented as
+//   such at their definitions: `fill` overwrites a range, `retain` compacts
+//   (both return the count of touched slots; both count on rho's shared-
+//   storage collection aliasing — a copied array value sees the change).
 // - `less` must be a strict weak ordering; passing something else makes the
 //   ordering guarantees meaningless but never traps.
 // - Empty inputs and out-of-range indices never trap: empty in, empty out;
-//   binary searches on empty input return 0; `fill` and `copyOf` clamp.
-// version: 1.0.0
+//   binary searches on empty input return 0; `fill`, `retain` and `slice`
+//   clamp, `copyOf` and `concat` copy what is there.
+// version: 1.1.0
 
 // Sort `a` into a NEW array, ordered by `less`, with the classic stable
 // bottom-up merge sort. Stability law: on ties (`!less(right, left)`) the
@@ -166,10 +170,10 @@ pub fn reverse[T](a: Array[T]) -> Array[T] {
   out
 }
 
-// Overwrite every slot of `a` with `v`, in place (the one mutating function
-// in this module; documented as such). Returns the number of slots written
-// so the call doubles as a length check. Indices outside 0..len(a) in the
-// range [start, end) are clamped; an empty or inverted range writes nothing.
+// Overwrite every slot of `a` with `v`, in place (one of the two mutating
+// functions in this module; documented as such). Returns the number of slots
+// written so the call doubles as a length check. Indices outside 0..len(a) in
+// the range [start, end) are clamped; an empty or inverted range writes nothing.
 pub fn fill[T](a: Array[T], v: T, start: i32, end: i32) -> i32 {
   let n = a.len();
   let mut lo = if start < 0 {
@@ -189,6 +193,80 @@ pub fn fill[T](a: Array[T], v: T, start: i32, end: i32) -> i32 {
     lo += 1;
   }
   written
+}
+
+// Keep only the elements for which `keep` answers true, IN PLACE (the other
+// mutating function; the compaction shape of the classic erase-remove idiom).
+// The kept elements slide to the front in their input order — retention is
+// STABLE, exactly like sortBy — the array is truncated to the new length, and
+// the count of kept elements comes back so the call doubles as a length check.
+// A copy of the array value taken before the call shares the storage and sees
+// the compaction (the documented collection-aliasing law fill already has).
+// An empty array compacts to empty; `keep` is called exactly len(a) times,
+// in index order.
+pub fn retain[T](a: Array[T], keep: (T) -> bool) -> i32 {
+  let n = a.len();
+  let mut w = 0;
+  let mut i = 0;
+  while i < n {
+    let v = a.get(i);
+    if keep(v) {
+      a.set(w, v);
+      w += 1;
+    }
+    i += 1;
+  }
+  while a.len() > w {
+    a.pop();
+  }
+  w
+}
+
+// The elements of `a` followed by the elements of `b`, as a NEW array
+// (neither argument is touched). concat(empty, empty) is empty. Exact.
+pub fn concat[T](a: Array[T], b: Array[T]) -> Array[T] {
+  let out: Array[T] = array_new();
+  let mut i = 0;
+  while i < a.len() {
+    out.push(a.get(i));
+    i += 1;
+  }
+  let mut j = 0;
+  while j < b.len() {
+    out.push(b.get(j));
+    j += 1;
+  }
+  out
+}
+
+// Elements of `a` from index `start` (inclusive) to `end` (exclusive), as a
+// NEW array — the same clamping law text::substring spells for character
+// indices. Both bounds are clamped into 0..len(a), a start at or past the
+// end (or an inverted range) yields the empty array, and the input is never
+// touched.
+pub fn slice[T](a: Array[T], start: i32, end: i32) -> Array[T] {
+  let n = a.len();
+  let lo = if start < 0 {
+    0
+  } else {
+    start
+  };
+  let hi = if end > n {
+    n
+  } else {
+    end
+  };
+  let out: Array[T] = array_new();
+  let mut i = if lo > n {
+    n
+  } else {
+    lo
+  };
+  while i < hi {
+    out.push(a.get(i));
+    i += 1;
+  }
+  out
 }
 
 // Shallow copy of `a` into a NEW array with the same elements in the same
