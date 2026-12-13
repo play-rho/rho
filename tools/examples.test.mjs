@@ -1,11 +1,33 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { compile, format, instantiateRho } from "../packages/compiler/dist/src/index.js";
-import { listExamples } from "./examples.mjs";
+import {
+  compile,
+  compileProject,
+  format,
+  instantiateRho,
+} from "../packages/compiler/dist/src/index.js";
+import {
+  entryPath,
+  loadDependencyScopes,
+  loadManifest,
+} from "../packages/cli/dist/manifest.js";
+import { listExamples, parseExample } from "./examples.mjs";
 
 const playground = listExamples(fileURLToPath(new URL("../examples/", import.meta.url)));
 const bench = listExamples(fileURLToPath(new URL("../examples/bench/", import.meta.url)));
+
+async function instantiate(wasm) {
+  const stdout = { text: "" };
+  const instance = await instantiateRho(wasm.slice(), (chunk, fd) => {
+    if (fd === 1) stdout.text += chunk;
+  });
+  const result = instance.exports.main();
+  const live = instance.exports.__rho_live_objects();
+  return { result, live, stdout: stdout.text };
+}
 
 async function run(text) {
   const compiled = compile(text);
@@ -15,13 +37,7 @@ async function run(text) {
     `compile failed:\n${compiled.diagnostics.map((d) => `${d.severity}: ${d.message}`).join("\n")}`,
   );
   assert.equal(compiled.rcVerify?.ok, true, "RC balance verification failed");
-  const stdout = { text: "" };
-  const instance = await instantiateRho(compiled.wasm.slice(), (chunk, fd) => {
-    if (fd === 1) stdout.text += chunk;
-  });
-  const result = instance.exports.main();
-  const live = instance.exports.__rho_live_objects();
-  return { result, live, stdout: stdout.text, wasmBytes: compiled.wasm.length };
+  return { ...(await instantiate(compiled.wasm)), wasmBytes: compiled.wasm.length };
 }
 
 describe("showcased examples (examples/)", () => {
@@ -47,5 +63,135 @@ describe("showcased examples (examples/)", () => {
         assert.equal(stdout, example.expectPrint.join("\n") + "\n");
       });
     }
+  }
+});
+
+/**
+ * The example projects: directories under `examples/` holding a
+ * `rho.toml` manifest. A project is a multi-file program — an entry
+ * file, local modules and possibly path dependencies — exactly the
+ * shape `rho run` builds inside such a directory.
+ */
+function listProjects(examplesDir) {
+  return readdirSync(examplesDir, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => join(examplesDir, entry.name, "rho.toml"))
+    .filter((manifestPath) => statSync(manifestPath, { throwIfNoEntry: false })?.isFile() === true)
+    .sort()
+    .map((manifestPath) => loadProject(manifestPath));
+}
+
+/**
+ * One project, loaded and validated the way the CLI loads it: the
+ * manifest parsed, its dependency graph walked (a dependency may carry
+ * its own rho.toml; the walk errors on a bad one), the entry checked
+ * to exist. The scope shape here is the compiler's `ProjectScope`,
+ * which is what `compileProject` routes `name/…` imports with.
+ */
+function loadProject(manifestPath) {
+  const dir = dirname(manifestPath);
+  const display = (p) => p.split(sep).join("/");
+  const manifest = loadManifest(manifestPath);
+  const entry = entryPath(manifest);
+  return {
+    name: manifest.name,
+    dir,
+    entry,
+    /** The entry for display: relative to the project's directory. */
+    entryLabel: relative(dir, entry).split(sep).join("/"),
+    scopes: loadDependencyScopes(manifest).map((scope) => ({
+      dir: display(scope.dir),
+      dependencies: scope.dependencies.map((dep) => ({ name: dep.name, root: display(dep.root) })),
+    })),
+  };
+}
+
+/**
+ * The disk resolver the CLI compiles with: an import path as written,
+ * resolved against the importing file's directory; null when unread.
+ */
+function diskResolver() {
+  return (path, importingFile) => {
+    const baseDir = dirname(resolve(importingFile === "<root>" ? process.cwd() : importingFile));
+    try {
+      return readFileSync(resolve(baseDir, path), "utf8");
+    } catch {
+      return null;
+    }
+  };
+}
+
+/** Every `.rho` file under `root`, recursively, sorted. */
+function rhoFiles(root) {
+  const found = [];
+  const walk = (dir) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      if (entry.name.startsWith(".") || entry.name === "target") continue;
+      const full = join(dir, entry.name);
+      if (entry.isDirectory()) walk(full);
+      else if (entry.name.endsWith(".rho")) found.push(full);
+    }
+  };
+  walk(root);
+  return found.sort();
+}
+
+describe("showcased example projects (examples/*/rho.toml)", () => {
+  const projects = listProjects(fileURLToPath(new URL("../examples/", import.meta.url)));
+
+  it("has at least one multi-file example project to show", () => {
+    assert.ok(projects.length >= 1, "expected at least one examples/* project with a rho.toml");
+  });
+
+  for (const project of projects) {
+    const label = `${project.name} (${project.entryLabel} and its imports)`;
+
+    it(`${label}: builds through the manifest, returns the documented value, leaks nothing`, async () => {
+      const source = readFileSync(project.entry, "utf8");
+      const compiled = compileProject(source, {
+        path: project.entry,
+        resolve: diskResolver(),
+        scopes: project.scopes,
+      });
+      assert.equal(
+        compiled.result.ok,
+        true,
+        `compile failed:\n${compiled.result.diagnostics
+          .map((d) => `${d.severity}: ${d.message}`)
+          .join("\n")}`,
+      );
+      assert.equal(compiled.result.rcVerify?.ok, true, "RC balance verification failed");
+      const { result, live } = await instantiate(compiled.result.wasm);
+      assert.equal(live, 0, "__rho_live_objects() must be 0 after main() returns");
+      // The documented value lives in the entry file's header, read with
+      // the same parser the single-file examples use.
+      const example = parseExample(project.entry, source);
+      assert.equal(String(result), example.expect);
+    });
+
+    it(`${label}: is formatter-clean in every source file`, () => {
+      for (const file of rhoFiles(project.dir)) {
+        const text = readFileSync(file, "utf8");
+        assert.equal(
+          format(text),
+          text,
+          `${file}: showcased projects must be in canonical format`,
+        );
+      }
+    });
+
+    it(`${label}: prints exactly the // expect-print: lines of its entry file`, async () => {
+      const source = readFileSync(project.entry, "utf8");
+      const example = parseExample(project.entry, source);
+      if (example.expectPrint === undefined) return;
+      const compiled = compileProject(source, {
+        path: project.entry,
+        resolve: diskResolver(),
+        scopes: project.scopes,
+      });
+      assert.equal(compiled.result.ok, true, "compile failed");
+      const { stdout } = await instantiate(compiled.result.wasm);
+      assert.equal(stdout, example.expectPrint.join("\n") + "\n");
+    });
   }
 });

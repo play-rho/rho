@@ -1,0 +1,29 @@
+// title: Geometry project
+// expect: 32
+// expect-print: square: twice the area 32
+// expect-print: translated first point: (1, 1)
+
+// A whole rho project: this entry file is the root, src/path.rho is a
+// local module, and vendor/geom is a dependency package with a
+// manifest of its own (`rho run` inside this directory builds all of
+// it through rho.toml's [dependencies] table).
+
+import "geom/vec.rho";
+
+import "path.rho";
+
+fn main() -> i32 {
+  let square: Array[vec::Vec2] = array_new();
+  square.push(vec::Vec2 { x: 0, y: 0 });
+  square.push(vec::Vec2 { x: 4, y: 0 });
+  square.push(vec::Vec2 { x: 4, y: 4 });
+  square.push(vec::Vec2 { x: 0, y: 4 });
+
+  println("square: twice the area ${path::twice_area(square)}");
+
+  path::translate(square, vec::Vec2 { x: 1, y: 1 });
+  let first = square[0];
+  println("translated first point: (${first.x}, ${first.y})");
+  // A translation preserves area, so this is 32 again.
+  path::twice_area(square)
+}

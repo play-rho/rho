@@ -38,6 +38,9 @@ const EXAMPLE_TITLES: Readonly<Record<string, Readonly<Record<Lang, string>>>> =
   "24-stderr.rho": { en: "Writing to standard error", zh: "写入标准错误" },
   "25-word-frequency.rho": { en: "Word frequency — traits, maps and tuples together", zh: "词频统计：trait、Map 与元组" },
   "26-bounds-and-unchecked.rho": { en: "Bounds checks and the unchecked hatch", zh: "边界检查与 unchecked 逃生门" },
+  "27-indexing.rho": { en: "Indexing sugar", zh: "索引语法糖" },
+  "28-loop-labels.rho": { en: "Labeled loops", zh: "带标签的循环" },
+  "29-for-with-index.rho": { en: "For with index", zh: "for 与下标" },
 };
 
 /** The title of one example, in `lang`; falls back to the file's own title. */

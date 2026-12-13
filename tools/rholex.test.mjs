@@ -123,9 +123,7 @@ async function compileTool() {
 
 /** Every .rho source in the repo, fixtures included. */
 function corpusFiles() {
-  const files = readdirSync(join(rootDir, "examples"))
-    .filter((f) => f.endsWith(".rho"))
-    .map((f) => join(rootDir, "examples", f));
+  const files = [];
   const walk = (dir) => {
     for (const name of readdirSync(dir)) {
       const p = join(dir, name);
@@ -136,6 +134,7 @@ function corpusFiles() {
       }
     }
   };
+  walk(join(rootDir, "examples"));
   walk(demoDir);
   return files.sort();
 }

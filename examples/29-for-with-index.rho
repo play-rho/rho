@@ -1,0 +1,25 @@
+// title: For with index
+// expect: 16
+
+fn main() -> i32 {
+  let words: Array[string] = array_new();
+  words.push("rho");
+  words.push("to");
+  words.push("wasm");
+  // `for i, v in xs` binds the position (an immutable i32) alongside
+  // the element — collection iterables only, not ranges.
+  let mut chars = 0;
+  for i, w in words {
+    chars += i + w.len();
+  }
+  // The index binds alongside a destructured pair too; a Map's visit
+  // order is its own, but the sum does not care.
+  let prices: Map[string, i32] = map_new();
+  prices.set("a", 1);
+  prices.set("b", 2);
+  let mut pairs = 0;
+  for i, (k, v) in prices {
+    pairs += i * k.len() + v;
+  }
+  chars + pairs
+}

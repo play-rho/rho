@@ -1,0 +1,30 @@
+// vec — a two-dimensional vector library.
+//
+// This file is the whole source of the `geom` package: the app's
+// manifest maps the dependency name `geom` to the directory holding
+// this rho.toml, so an import written "geom/vec.rho" loads this file
+// under the module name `vec`. Everything public is reached qualified
+// from outside (`vec::Vec2`, `vec::dot`); nothing is re-exported
+// through importers.
+
+pub struct Vec2 {
+  x: i32,
+  y: i32,
+}
+
+impl Add for Vec2 {
+  fn add(self, other: Vec2) -> Vec2 {
+    Vec2 { x: self.x + other.x, y: self.y + other.y }
+  }
+}
+
+// The dot product; `dot(p, p)` is the squared length.
+pub fn dot(a: Vec2, b: Vec2) -> i32 {
+  a.x * b.x + a.y * b.y
+}
+
+// The z component of the 3-D cross product, the signed area of the
+// parallelogram the two vectors span.
+pub fn cross(a: Vec2, b: Vec2) -> i32 {
+  a.x * b.y - a.y * b.x
+}

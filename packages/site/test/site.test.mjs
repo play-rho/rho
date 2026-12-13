@@ -153,7 +153,10 @@ describe("built website", () => {
     // carrying the playground's strings and the example-title map, so it
     // measured ~20.4 KB even after the interop teaser and the docs links —
     // the pinned 22 stays as the ceiling, not the norm.
-    assert.ok(gzipKb("landing.js") < 22, "landing.js grew past its budget");
+    // 22 -> 23: the example payload grew by three programs (indexing sugar,
+    // loop labels, for-with-index) — the budgets track the example set, not
+    // the compiler.
+    assert.ok(gzipKb("landing.js") < 23, "landing.js grew past its budget");
     // 160: the playground carries CodeMirror 6 (state, view, commands,
     // language, autocomplete, lint — the editor is the product on this page),
     // the language services shared with the LSP (the pure analysis of
@@ -287,7 +290,7 @@ describe("built website", () => {
     assert.ok(gzipKb("compiler.js") < 111, "compiler.js grew past its budget");
     // The docs pages' shared script: the card engine (compile + run worker +
     // i18n machinery) plus, as data, every example program (the gallery shows
-    // all 26 and the guide embeds 24 of them) and the three pages' bilingual
+    // them all and the guide embeds a selection) and the three pages' bilingual
     // copy layers. Measured 26.5 KB gzip; the example payload is the bulk, and
     // it is the same data the playground's dropdown has always carried. The
     // three reference pages share one asset on purpose, like site.css.
@@ -345,7 +348,7 @@ describe("website in a real browser", () => {
     }
   });
 
-  it("examples page: all 26 examples run and match their // expect: results", { skip }, async () => {
+  it("examples page: every example runs and matches its // expect: result", { skip }, async () => {
     const page = await browser.open({ url: `${server.origin}/examples/?selftest=1` });
     try {
       const report = await page.selftest(120000);

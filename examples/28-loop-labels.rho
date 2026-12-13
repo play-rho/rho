@@ -1,0 +1,31 @@
+// title: Labeled loops
+// expect: 37
+
+fn main() -> i32 {
+  let a: Array[i32] = array_new();
+  let b: Array[i32] = array_new();
+  for n in 1..6 {
+    a.push(n * 3);
+    b.push(n * 5);
+  }
+  // A label before `while` or `for` names the loop, so `break` and
+  // `continue` can target an outer loop instead of the innermost one.
+  let mut hit = -1;
+  outer: for i in 0..a.len() {
+    for j in 0..b.len() {
+      if a[i] == b[j] {
+        hit = a[i];
+        break outer; // leave BOTH loops at the first match
+      }
+    }
+  }
+  // `continue` takes a label the same way: skip the whole candidate.
+  let mut picked = 0;
+  rows: for i in 0..4 {
+    if i % 2 == 1 {
+      continue rows;
+    }
+    picked += i * 10 + i;
+  }
+  hit + picked
+}

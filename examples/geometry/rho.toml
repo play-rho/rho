@@ -1,0 +1,10 @@
+[package]
+name = "geometry"
+version = "0.1.0"
+
+# The `geom` library lives inside this project under vendor/geom and
+# carries its own rho.toml. An import whose first path segment names a
+# dependency ("geom/vec.rho") resolves the rest of the path under the
+# dependency's root.
+[dependencies]
+geom = "vendor/geom"
