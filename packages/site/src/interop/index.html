@@ -1,0 +1,307 @@
+<!doctype html>
+<html lang="en" data-page="interop">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>rho interop — a library surface JavaScript can call</title>
+  <meta name="description" content="pub fn makes a rho module a library: typed exports in a rho_abi section, and rho build --web generates typed ES-module glue plus .d.ts beside the wasm." data-i18n-attr="content:interop.meta">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230c1016'/%3E%3Ctext x='32' y='47' font-size='44' text-anchor='middle' fill='%2340d6c4' font-family='Georgia,serif'%3Eρ%3C/text%3E%3C/svg%3E">
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem("rho.lang");
+        var lang = saved === "zh" || saved === "en"
+          ? saved
+          : (navigator.language || "").toLowerCase().indexOf("zh") === 0 ? "zh" : "en";
+        var root = document.documentElement;
+        root.dataset.lang = lang;
+        root.lang = lang === "zh" ? "zh-CN" : "en";
+      } catch (error) { /* storage unavailable: the page default (English) stays. */ }
+    })();
+  </script>
+  <link rel="stylesheet" href="../assets/site.css">
+  <script type="module" src="../assets/interop.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="wrap">
+      <a class="brand" href="../"><span class="glyph">ρ</span>rho<span class="tag">0.1</span></a>
+      <nav aria-label="Sections" data-i18n-attr="aria-label:nav.sections">
+        <a href="../guide/" data-i18n="nav.guide">Guide</a>
+        <a href="./" aria-current="page" data-i18n="nav.interop">Interop</a>
+        <a href="../examples/" class="optional" data-i18n="nav.examples">Examples</a>
+        <a href="../std/" class="optional" data-i18n="nav.std">Std</a>
+        <a href="../playground/" data-i18n="nav.playground">Playground</a>
+        <a href="https://github.com/play-rho/rho" class="optional" data-i18n="nav.github">GitHub&nbsp;↗</a>
+      </nav>
+      <div class="lang-switch" role="group" aria-label="Language" data-i18n-attr="aria-label:lang.switch.aria">
+        <button type="button" class="lang-btn" data-lang-choice="en" aria-pressed="true">EN</button>
+        <button type="button" class="lang-btn" data-lang-choice="zh" aria-pressed="false">中文</button>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <section class="page-head">
+      <div class="wrap">
+        <p class="eyebrow" data-i18n="interop.eyebrow">JavaScript interop</p>
+        <h1 data-i18n-html="interop.head">Compile a library. <em>Call it from JavaScript.</em></h1>
+        <p class="lede" data-i18n-html="interop.lede">
+          Every top-level <code>pub fn</code> becomes a wasm export whose signature travels in the
+          module's <code>rho_abi</code> section. A host reads the section and calls the function —
+          scalars cross directly, strings and buffers cross through the module's own allocation
+          helpers. <code>rho build --web</code> generates the glue and the TypeScript declarations
+          for you.
+        </p>
+        <div class="actions">
+          <a class="btn btn-primary" href="#demo" data-i18n="interop.guide.cta">How the mapping works ↓</a>
+          <a class="btn" href="../playground/" data-i18n="nav.playground">Playground</a>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="boundary">
+      <div class="wrap">
+        <div class="section-head">
+          <p class="eyebrow" data-i18n="boundary.eyebrow">The boundary</p>
+          <h2 data-i18n="boundary.title">What crosses, and as what</h2>
+          <p data-i18n-html="boundary.lede">
+            The boundary is typed on both sides. Each row is pinned by round-trip tests, and the
+            generated glue validates every argument against it before the call. Anything richer — a
+            struct, an enum, <code>Option</code>/<code>Result</code>, a collection of non-bytes — is
+            rejected at the build, naming the offending parameter.
+          </p>
+        </div>
+        <div class="table-scroll">
+          <table class="boundary-table">
+            <thead>
+              <tr>
+                <th scope="col" data-i18n="boundary.th.rho">rho</th>
+                <th scope="col" data-i18n="boundary.th.js">JavaScript</th>
+                <th scope="col" data-i18n="boundary.th.note">Notes</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row"><code>i32</code> <code>f32</code> <code>f64</code> <code>byte</code></th>
+                <td><code>number</code></td>
+                <td data-i18n-html="boundary.note.scalar">Range-checked before the call; a wrong argument is a <code>TypeError</code>, never a trap.</td>
+              </tr>
+              <tr>
+                <th scope="row"><code>i64</code></th>
+                <td><code>bigint</code></td>
+                <td data-i18n-html="boundary.note.i64">Exact in both directions: no <code>Number</code> rounding.</td>
+              </tr>
+              <tr>
+                <th scope="row"><code>bool</code></th>
+                <td><code>boolean</code></td>
+                <td></td>
+              </tr>
+              <tr>
+                <th scope="row"><code>char</code></th>
+                <td><code>number</code></td>
+                <td data-i18n-html="boundary.note.char">Rides a wasm i32 as its Unicode scalar value. A per-export configuration maps it to a one-character string instead.</td>
+              </tr>
+              <tr>
+                <th scope="row"><code>string</code></th>
+                <td><code>string</code></td>
+                <td data-i18n-html="boundary.note.string">UTF-8 both ways, encoded and decoded by the glue; invalid bytes decode to U+FFFD rather than throwing.</td>
+              </tr>
+              <tr>
+                <th scope="row"><code>Bytes</code> <code>Array[byte]</code></th>
+                <td><code>Uint8Array</code></td>
+                <td data-i18n-html="boundary.note.bytes">Copied out by default; a per-export view mode hands back a real typed array over module memory instead. An <code>Array[byte]</code> view is a <code>Uint32Array</code> — the array law's 4-byte element slots.</td>
+              </tr>
+              <tr>
+                <th scope="row"><code>unit</code> <span class="muted">(result)</span></th>
+                <td><code>void</code></td>
+                <td data-i18n-html="boundary.note.unit">A unit result is <code>void</code>.</td>
+              </tr>
+              <tr>
+                <th scope="row"><code>struct</code> <code>enum</code> <code>Option</code> <code>Result</code></th>
+                <td>—</td>
+                <td data-i18n-html="boundary.note.reject">Rejected at the boundary, naming the parameter — signatures beyond the table are not approximated.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="demo">
+      <div class="wrap">
+        <div class="section-head">
+          <p class="eyebrow" data-i18n="demo.eyebrow">Live</p>
+          <h2 data-i18n="demo.title">Edit a library, call it from this page</h2>
+          <p data-i18n-html="demo.lede">
+            This is the real pipeline: the module compiles in your browser, the export list reads its
+            <code>rho_abi</code> section, and every call instantiates a fresh module in a worker — the
+            instance contract the playground's panel follows too.
+          </p>
+        </div>
+        <div class="demo-grid">
+          <div class="demo-editor">
+            <span class="label" data-i18n="demo.source.label">library.rho — edit and recompile</span>
+            <textarea id="demo-source" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="library.rho — edit and recompile" data-i18n-attr="aria-label:demo.source.label">// library.rho — three functions a JavaScript host can call.
+// Every pub fn below becomes a wasm export; its signature travels
+// in the module's rho_abi section.
+
+pub fn add(a: i32, b: i32) -> i32 {
+  a + b
+}
+
+pub fn fib(n: i64) -> i64 {
+  if n &lt;= 1 {
+    n
+  } else {
+    fib(n - 1) + fib(n - 2)
+  }
+}
+
+pub fn shout(name: string) -> string {
+  "Hello, ${name}!"
+}
+
+pub fn checksum(data: Bytes) -> i32 {
+  let mut sum: i32 = 0;
+  for b in data {
+    sum += b as i32;
+  }
+  sum
+}
+
+fn main() -> i32 {
+  0
+}
+</textarea>
+            <div class="demo-tools">
+              <button class="btn btn-primary" id="demo-run" type="button" data-i18n="demo.compile">Compile</button>
+              <span class="demo-status" id="demo-status" aria-live="polite" data-i18n="demo.idle">Compile the module to see its exports.</span>
+            </div>
+            <p class="demo-note muted" data-i18n="demo.bytes.hint">typed as text, crossing as its UTF-8 bytes</p>
+          </div>
+          <div class="panel">
+            <span class="label" data-i18n="pg.panel.exports">Exports</span>
+            <div class="exports" id="demo-exports" aria-live="polite" data-i18n="demo.empty">No exports: compile a module whose top-level pub fns can cross the boundary.</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="build">
+      <div class="wrap">
+        <div class="section-head">
+          <p class="eyebrow" data-i18n="build.eyebrow">The CLI flow</p>
+          <h2 data-i18n="build.title">rho build --web</h2>
+          <p data-i18n="build.lede">
+            One command writes the module, the glue, and the declarations beside it. The two files
+            below are what the command generates for the demo module above — the build compiled that
+            module to produce them, and the test suite checks them against a fresh compile.
+          </p>
+        </div>
+        <pre class="terminal"><span class="prompt">$</span> rho build library.rho --web
+<span class="out"><!-- @build-output --></span></pre>
+        <div class="glue-grid">
+          <figure class="code-card">
+            <figcaption class="code-card-bar">
+              <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="name">library.d.ts</span>
+            </figcaption>
+            <pre class="code"><code><!-- @glue-dts --></code></pre>
+          </figure>
+          <figure class="code-card">
+            <figcaption class="code-card-bar">
+              <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="name">library.js — excerpt</span>
+            </figcaption>
+            <pre class="code"><code><!-- @glue-js:add,shout,checksum --></code></pre>
+          </figure>
+        </div>
+        <figure class="code-card usage-card">
+          <figcaption class="code-card-bar">
+            <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+            <span class="name">app.mjs</span>
+          </figcaption>
+          <pre class="code"><code>import { readFile } from "node:fs/promises";
+import { load } from "./library.js";
+
+const lib = await load(await readFile("./library.wasm"));
+
+lib.add(6, 7);                        // 13
+lib.fib(30n);                         // 832040n — a bigint, exact
+lib.shout("rho");                     // "Hello, rho!"
+lib.checksum(new Uint8Array([1, 2, 3])); // 6
+
+lib.add(2 ** 31, 0);
+// TypeError: add: parameter 'arg0' must be an i32 (integer in [-2147483648, 2147483647])</code></pre>
+          <figcaption class="usage-caption" data-i18n="build.usage.caption">The visitor's side of the same module: three calls, one refused before it could trap.</figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section class="section" id="contract">
+      <div class="wrap">
+        <div class="section-head">
+          <p class="eyebrow" data-i18n="contract.eyebrow">The contract</p>
+          <h2 data-i18n="contract.title">What a host can rely on</h2>
+          <p data-i18n-html="contract.lede">
+            Each claim is pinned by tests that fail if it stops holding. The full statements, with
+            their test names, live in the README's safety section.
+          </p>
+        </div>
+        <div class="features">
+          <article class="feature">
+            <h3 data-i18n="contract.validate.title">The boundary validates before it crosses</h3>
+            <p data-i18n-html="contract.validate.body">
+              The glue checks every argument in JavaScript — type, range, length — and a wrong call
+              raises a <code>TypeError</code> naming the parameter, never a trap. A rejected call
+              leaves the module untouched.
+            </p>
+          </article>
+          <article class="feature">
+            <h3 data-i18n="contract.traps.title">Traps carry locations</h3>
+            <p data-i18n-html="contract.traps.body">
+              A call that traps escapes as a <code>WebAssembly.RuntimeError</code> with the trap
+              record filled — kind, operands, and the failing site's <code>line:col</code>. All four
+              trap classes are pinned in the reliability tests.
+            </p>
+          </article>
+          <article class="feature">
+            <h3 data-i18n="contract.instance.title">Fresh instances for a clean slate</h3>
+            <p data-i18n-html="contract.instance.body">
+              A trapped call unwinds without the reference-counting cleanups, so its objects stay
+              stranded: the instance is reusable for clean calls but never pristine. A host that
+              needs a clean slate instantiates fresh — as this page's demo and the playground both
+              do. Two instances of one module keep independent heaps.
+            </p>
+          </article>
+          <article class="feature">
+            <h3 data-i18n="contract.views.title">Zero-copy views, stated honestly</h3>
+            <p data-i18n-html="contract.views.body">
+              A view-mode result is a real typed array over module memory: no copy, and no release
+              until the host calls <code>release(view)</code> — never calling it leaks, and the leak
+              shows in <code>liveObjects()</code>. A view dies with the next call that may grow
+              memory: growing detaches every buffer the old memory backed.
+            </p>
+          </article>
+        </div>
+        <p class="muted contract-read">
+          <a href="https://github.com/play-rho/rho/blob/master/README.md#safety-stated-precisely" data-i18n="contract.readme">Safety, stated precisely — in the README ↗</a>
+        </p>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="wrap">
+      <span data-i18n="footer.license">rho · MIT License</span>
+      <nav aria-label="Project links" data-i18n-attr="aria-label:footer.links">
+        <a href="https://github.com/play-rho/rho">GitHub</a>
+        <a href="https://github.com/play-rho/rho/blob/master/README.md" data-i18n="footer.readme">README</a>
+        <a href="https://github.com/play-rho/rho/blob/master/CHANGELOG.md" data-i18n="footer.changelog">Changelog</a>
+        <a href="https://github.com/play-rho/rho/blob/master/spec/overview.md" data-i18n="footer.overview">Language overview</a>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>

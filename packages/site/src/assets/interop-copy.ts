@@ -1,0 +1,144 @@
+/**
+ * The interop page's own copy (English + Simplified Chinese): the typed
+ * JavaScript boundary — the mapping table, the live demo, the
+ * `rho build --web` flow and the instance contract. The boundary table's
+ * cells and the generated code excerpts are code, and stay as is.
+ */
+
+import type { Copy } from "./i18n.js";
+
+export const INTEROP_COPY: Copy = {
+  en: {
+    "interop.title": "rho interop — a library surface JavaScript can call",
+    "interop.meta":
+      "pub fn makes a rho module a library: typed exports in a rho_abi section, and rho build --web generates typed ES-module glue plus .d.ts beside the wasm.",
+
+    "interop.eyebrow": "JavaScript interop",
+    "interop.head":
+      "Compile a library. <em>Call it from JavaScript.</em>",
+    "interop.lede":
+      "Every top-level <code>pub fn</code> becomes a wasm export whose signature travels in the module's <code>rho_abi</code> section. A host reads the section and calls the function — scalars cross directly, strings and buffers cross through the module's own allocation helpers. <code>rho build --web</code> generates the glue and the TypeScript declarations for you.",
+    "interop.guide.cta": "How the mapping works ↓",
+
+    "boundary.eyebrow": "The boundary",
+    "boundary.title": "What crosses, and as what",
+    "boundary.lede":
+      "The boundary is typed on both sides. Each row is pinned by round-trip tests, and the generated glue validates every argument against it before the call. Anything richer — a struct, an enum, <code>Option</code>/<code>Result</code>, a collection of non-bytes — is rejected at the build, naming the offending parameter.",
+    "boundary.th.rho": "rho",
+    "boundary.th.js": "JavaScript",
+    "boundary.th.note": "Notes",
+    "boundary.note.scalar": "Range-checked before the call; a wrong argument is a <code>TypeError</code>, never a trap.",
+    "boundary.note.i64": "Exact in both directions: no <code>Number</code> rounding.",
+    "boundary.note.char": "Rides a wasm i32 as its Unicode scalar value. A per-export configuration maps it to a one-character string instead.",
+    "boundary.note.string": "UTF-8 both ways, encoded and decoded by the glue; invalid bytes decode to U+FFFD rather than throwing.",
+    "boundary.note.bytes": "Copied out by default; a per-export view mode hands back a real typed array over module memory instead. An <code>Array[byte]</code> view is a <code>Uint32Array</code> — the array law's 4-byte element slots.",
+    "boundary.note.unit": "A unit result is <code>void</code>.",
+    "boundary.note.reject": "Rejected at the boundary, naming the parameter — signatures beyond the table are not approximated.",
+
+    "demo.eyebrow": "Live",
+    "demo.title": "Edit a library, call it from this page",
+    "demo.lede":
+      "This is the real pipeline: the module compiles in your browser, the export list reads its <code>rho_abi</code> section, and every call instantiates a fresh module in a worker — the instance contract the playground's panel follows too.",
+    "demo.source.label": "library.rho — edit and recompile",
+    "demo.compile": "Compile",
+    "demo.idle": "Compile the module to see its exports.",
+    "demo.empty": "No exports: compile a module whose top-level pub fns can cross the boundary.",
+    "demo.ready": "{count} exports · {bytes} wasm · every call runs on a fresh instance",
+    "demo.arg": "{type} value",
+    "demo.bytes.hint": "typed as text, crossing as its UTF-8 bytes",
+
+    "build.eyebrow": "The CLI flow",
+    "build.title": "rho build --web",
+    "build.lede":
+      "One command writes the module, the glue, and the declarations beside it. The two files below are what the command generates for the demo module above — the build compiled that module to produce them, and the test suite checks them against a fresh compile.",
+    "build.files.wasm": "the module — standard wasm, imports only what its shape needs",
+    "build.files.js": "the glue — one validated method per export, exactly typed",
+    "build.files.dts": "the declarations — compiles under <code>strict</code>, no <code>any</code>",
+    "build.usage.caption":
+      "The visitor's side of the same module: three calls, one refused before it could trap.",
+
+    "contract.eyebrow": "The contract",
+    "contract.title": "What a host can rely on",
+    "contract.lede":
+      "Each claim is pinned by tests that fail if it stops holding. The full statements, with their test names, live in the README's safety section.",
+    "contract.validate.title": "The boundary validates before it crosses",
+    "contract.validate.body":
+      "The glue checks every argument in JavaScript — type, range, length — and a wrong call raises a <code>TypeError</code> naming the parameter, never a trap. A rejected call leaves the module untouched.",
+    "contract.traps.title": "Traps carry locations",
+    "contract.traps.body":
+      "A call that traps escapes as a <code>WebAssembly.RuntimeError</code> with the trap record filled — kind, operands, and the failing site's <code>line:col</code>. All four trap classes are pinned in the reliability tests.",
+    "contract.instance.title": "Fresh instances for a clean slate",
+    "contract.instance.body":
+      "A trapped call unwinds without the reference-counting cleanups, so its objects stay stranded: the instance is reusable for clean calls but never pristine. A host that needs a clean slate instantiates fresh — as this page's demo and the playground both do. Two instances of one module keep independent heaps.",
+    "contract.views.title": "Zero-copy views, stated honestly",
+    "contract.views.body":
+      "A view-mode result is a real typed array over module memory: no copy, and no release until the host calls <code>release(view)</code> — never calling it leaks, and the leak shows in <code>liveObjects()</code>. A view dies with the next call that may grow memory: growing detaches every buffer the old memory backed.",
+    "contract.readme": "Safety, stated precisely — in the README ↗",
+  },
+
+  zh: {
+    "interop.title": "rho 互通 — JavaScript 可调用的库接口",
+    "interop.meta":
+      "pub fn 让 rho 模块成为库：类型化导出随 rho_abi 段记录，rho build --web 会在 wasm 旁生成类型化的 ES 模块胶水代码与 .d.ts。",
+
+    "interop.eyebrow": "JavaScript 互通",
+    "interop.head": "编译一个库。<em>用 JavaScript 调用它。</em>",
+    "interop.lede":
+      "每个顶层 <code>pub fn</code> 都成为 wasm 导出，其签名随模块的 <code>rho_abi</code> 段一起保存。宿主读取这一段就能调用函数——标量直接通过，字符串和缓冲区经由模块自带的分配辅助函数过边界。<code>rho build --web</code> 会替你生成胶水代码和 TypeScript 声明。",
+    "interop.guide.cta": "映射规则在下面 ↓",
+
+    "boundary.eyebrow": "边界",
+    "boundary.title": "什么能过边界，以什么形态",
+    "boundary.lede":
+      "边界在两侧都是类型化的。每一行映射都有往返测试钉住，生成的胶水会在调用前按这张表校验每个参数。更复杂的东西——struct、enum、<code>Option</code>/<code>Result</code>、非 byte 的集合——会在构建时被拒绝，并指名出问题的参数。",
+    "boundary.th.rho": "rho",
+    "boundary.th.js": "JavaScript",
+    "boundary.th.note": "说明",
+    "boundary.note.scalar": "调用前先做范围检查；错误的参数得到 <code>TypeError</code>，而不是模块陷阱。",
+    "boundary.note.i64": "两个方向都精确：没有 <code>Number</code> 的舍入。",
+    "boundary.note.char": "以 Unicode 标量值搭乘一个 wasm i32。按导出配置也可以映射为单字符字符串。",
+    "boundary.note.string": "两个方向都是 UTF-8，由胶水负责编码和解码；非法字节解码为 U+FFFD，而不是抛异常。",
+    "boundary.note.bytes": "默认复制出来；按导出配置的视图模式则直接返回模块内存上的真实类型化数组。<code>Array[byte]</code> 的视图是 <code>Uint32Array</code>——数组法则的 4 字节元素槽。",
+    "boundary.note.unit": "unit 结果就是 <code>void</code>。",
+    "boundary.note.reject": "在边界处拒绝，并指名参数——超出这张表的签名不会被近似处理。",
+
+    "demo.eyebrow": "现场演示",
+    "demo.title": "编辑一个库，就在本页调用它",
+    "demo.lede":
+      "这里是真实的流水线：模块在你的浏览器里编译，导出列表读取它的 <code>rho_abi</code> 段，而每次调用都在 worker 里实例化一个全新模块——与 playground 面板遵循的实例契约相同。",
+    "demo.source.label": "library.rho — 编辑后重新编译",
+    "demo.compile": "编译",
+    "demo.idle": "编译模块后查看它的导出。",
+    "demo.empty": "没有导出：编译一个顶层 pub fn 能过边界的模块。",
+    "demo.ready": "{count} 个导出 · {bytes} wasm · 每次调用都在全新实例上运行",
+    "demo.arg": "{type} 参数值",
+    "demo.bytes.hint": "输入的是文本，以它的 UTF-8 字节过边界",
+
+    "build.eyebrow": "命令行流程",
+    "build.title": "rho build --web",
+    "build.lede":
+      "一条命令把模块、胶水和声明一并写到旁边。下面两个文件就是这条命令为上方演示模块生成的产物——构建时真的编译了那个模块，测试套件也会对照一次全新的编译来检查它们。",
+    "build.files.wasm": "模块本体——标准 wasm，只导入它的形态需要的部分",
+    "build.files.js": "胶水代码——每个导出一个经过校验的方法，类型精确",
+    "build.files.dts": "类型声明——在 <code>strict</code> 下通过编译，没有 <code>any</code>",
+    "build.usage.caption": "同一个模块的访客侧：三次调用，一次在造成陷阱之前就被拒绝。",
+
+    "contract.eyebrow": "契约",
+    "contract.title": "宿主可以依赖什么",
+    "contract.lede":
+      "每一条声明都有测试钉住，一旦不再成立测试就会失败。完整的表述及对应测试名在 README 的安全性一节。",
+    "contract.validate.title": "边界在校验之后才放行",
+    "contract.validate.body":
+      "胶水在 JavaScript 里检查每个参数——类型、范围、长度——错误的调用抛出指名参数的 <code>TypeError</code>，绝不会变成模块陷阱。被拒绝的调用不触碰模块。",
+    "contract.traps.title": "陷阱带有位置",
+    "contract.traps.body":
+      "陷入陷阱的调用以 <code>WebAssembly.RuntimeError</code> 逃出，陷阱记录填写完整——类别、操作数，以及出错位置的 <code>line:col</code>。全部四类陷阱都在可靠性测试中钉死。",
+    "contract.instance.title": "干净的状态来自全新实例",
+    "contract.instance.body":
+      "陷入陷阱的调用展开时不会执行引用计数清理，它建出的对象因此滞留：实例上干净的调用仍能继续，但堆不再是全然纯净的。需要干净状态的宿主就实例化新的——本页的演示和 playground 都是这么做的。同一模块的两个实例拥有相互独立的堆。",
+    "contract.views.title": "零拷贝视图，如实陈述",
+    "contract.views.body":
+      "视图模式的结果是模块内存上的真实类型化数组：不复制，宿主调用 <code>release(view)</code> 之前也不会释放——不调用就是泄漏，<code>liveObjects()</code> 会显示出来。任何可能增长内存的调用都会让视图失效：增长会让旧内存背后的所有缓冲区脱离。",
+    "contract.readme": "安全性，逐条精确陈述——见 README ↗",
+  },
+};

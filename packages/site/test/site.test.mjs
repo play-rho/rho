@@ -7,9 +7,16 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { listExamples } from "../../../tools/examples.mjs";
 import { findBrowser, launchBrowser } from "./browser.mjs";
 import { startStaticServer } from "../serve.mjs";
-// The copy dictionary, imported straight from its TypeScript source (Node
-// strips the types): it is the single source of truth for both languages.
-import { STRINGS } from "../src/assets/i18n.ts";
+// The copy layers, imported straight from their TypeScript sources (Node
+// strips the types): each page's bundle registers the shared layer plus its
+// own, and the tests check exactly that union.
+import { SHARED_COPY } from "../src/assets/i18n.ts";
+import { LANDING_COPY } from "../src/assets/landing-copy.ts";
+import { PG_COPY } from "../src/assets/pg-copy.ts";
+import { INTEROP_COPY } from "../src/assets/interop-copy.ts";
+import { GUIDE_COPY } from "../src/assets/guide-copy.ts";
+import { EXAMPLES_COPY } from "../src/assets/examples-copy.ts";
+import { STD_COPY } from "../src/assets/std-copy.ts";
 
 const SITE = fileURLToPath(new URL("../", import.meta.url));
 const DIST = join(SITE, "dist");
@@ -23,6 +30,17 @@ const examples = new Map(
   ]),
 );
 
+/** Every built page and the copy layers its script registers. */
+const PAGES = [
+  { path: "index.html", layers: [SHARED_COPY, LANDING_COPY] },
+  { path: "playground/index.html", layers: [SHARED_COPY, PG_COPY] },
+  { path: "guide/index.html", layers: [SHARED_COPY, GUIDE_COPY] },
+  { path: "interop/index.html", layers: [SHARED_COPY, INTEROP_COPY] },
+  { path: "examples/index.html", layers: [SHARED_COPY, EXAMPLES_COPY] },
+  { path: "std/index.html", layers: [SHARED_COPY, STD_COPY] },
+];
+const pagePaths = PAGES.map((page) => page.path);
+
 /** The text of a highlighted code block, with its tags and entities removed. */
 function plainCode(html) {
   return html
@@ -33,9 +51,9 @@ function plainCode(html) {
 }
 
 describe("built website", () => {
-  it("has both pages and only references that resolve, all of them relative", () => {
+  it("has every page and only references that resolve, all of them relative", () => {
     assert.ok(existsSync(join(DIST, ".nojekyll")), "GitHub Pages must not run Jekyll over the site");
-    for (const page of ["index.html", "playground/index.html"]) {
+    for (const page of pagePaths) {
       const html = readFileSync(join(DIST, page), "utf8");
       const references = [...html.matchAll(/\b(?:src|href)="([^"]+)"/g)].map((m) => m[1]);
       assert.ok(references.length > 0, `${page} references nothing`);
@@ -52,7 +70,7 @@ describe("built website", () => {
 
   it("shows the example programs verbatim, and only programs that exist", () => {
     const html = readFileSync(join(DIST, "index.html"), "utf8");
-    const cards = [...html.matchAll(/data-example="([^"]+)">[\s\S]*?<pre class="code"><code>([\s\S]*?)<\/code><\/pre>/g)];
+    const cards = [...html.matchAll(/data-example="([^"]+)"[^>]*>[\s\S]*?<pre class="code"><code>([\s\S]*?)<\/code><\/pre>/g)];
     assert.equal(cards.length, 5, "the hero card and the four tour stops");
     for (const [, file, code] of cards) {
       assert.ok(examples.has(file), `the page shows '${file}', which is not in examples/`);
@@ -64,7 +82,7 @@ describe("built website", () => {
   });
 
   it("carries no work-log or status-diary sections", () => {
-    for (const page of ["index.html", "playground/index.html"]) {
+    for (const page of pagePaths) {
       const html = readFileSync(join(DIST, page), "utf8");
       for (const banned of [
         "Honest status",
@@ -79,26 +97,37 @@ describe("built website", () => {
     }
   });
 
-  it("renders every data-i18n key from the copy dictionary, in both languages", () => {
-    const en = Object.keys(STRINGS.en).sort();
-    const zh = Object.keys(STRINGS.zh).sort();
-    assert.deepEqual(zh, en, "the two languages must carry exactly the same keys");
-    for (const [lang, strings] of [
-      ["en", STRINGS.en],
-      ["zh", STRINGS.zh],
-    ]) {
-      for (const [key, value] of Object.entries(strings)) {
-        assert.ok(value.trim().length > 0, `${lang}.${key} must not be empty`);
+  it("renders every data-i18n key from the page's copy layers, in both languages", () => {
+    // Parity and non-emptiness inside each layer, and no shadowing across
+    // layers (a colliding key would silently replace its predecessor).
+    for (const layer of [SHARED_COPY, LANDING_COPY, PG_COPY, INTEROP_COPY, GUIDE_COPY, EXAMPLES_COPY, STD_COPY]) {
+      assert.deepEqual(
+        Object.keys(layer.zh).sort(),
+        Object.keys(layer.en).sort(),
+        "a copy layer's languages carry different keys",
+      );
+      for (const lang of ["en", "zh"]) {
+        for (const [key, value] of Object.entries(layer[lang])) {
+          assert.ok(value.trim().length > 0, `${lang} '${key}' is empty`);
+        }
       }
     }
-    for (const page of ["index.html", "playground/index.html"]) {
-      const html = readFileSync(join(DIST, page), "utf8");
+    const owners = new Map();
+    for (const layer of [SHARED_COPY, LANDING_COPY, PG_COPY, INTEROP_COPY, GUIDE_COPY, EXAMPLES_COPY, STD_COPY]) {
+      for (const key of Object.keys(layer.en)) {
+        assert.ok(!owners.has(key), `key '${key}' is declared by two layers`);
+        owners.set(key, layer);
+      }
+    }
+    for (const { path, layers } of PAGES) {
+      const html = readFileSync(join(DIST, path), "utf8");
+      const merged = Object.assign({}, ...layers.map((layer) => layer.en));
       for (const [, attribute] of html.matchAll(/data-i18n(?:-html|-attr)?="([^"]+)"/g)) {
         const keys = attribute.includes(":")
           ? attribute.split(";").map((pair) => pair.slice(pair.indexOf(":") + 1))
           : [attribute];
         for (const key of keys) {
-          assert.ok(key in STRINGS.en, `${page}: key '${key}' is missing from the copy`);
+          assert.ok(key in merged, `${path}: key '${key}' is missing from the page's copy`);
         }
       }
     }
@@ -119,7 +148,11 @@ describe("built website", () => {
     // 21 -> 22: the playground's exports panel and module size readout add
     // their bilingual copy to the dictionary both pages bundle. The export-
     // call machinery itself stays out of this bundle (export-runner.ts keeps
-    // it beside the panel that uses it).
+    // it beside the panel that uses it). Later the copy split into per-page
+    // layers (landing-copy.ts, pg-copy.ts): the landing bundle stopped
+    // carrying the playground's strings and the example-title map, so it
+    // measured ~20.4 KB even after the interop teaser and the docs links —
+    // the pinned 22 stays as the ceiling, not the norm.
     assert.ok(gzipKb("landing.js") < 22, "landing.js grew past its budget");
     // 160: the playground carries CodeMirror 6 (state, view, commands,
     // language, autocomplete, lint — the editor is the product on this page),
@@ -234,6 +267,22 @@ describe("built website", () => {
     // same lane. Measured 103.46 KB at that wave's commit; the from_bytes fix
     // itself is size-neutral.
     assert.ok(gzipKb("compiler.js") < 105, "compiler.js grew past its budget");
+    // The docs pages' shared script: the card engine (compile + run worker +
+    // i18n machinery) plus, as data, every example program (the gallery shows
+    // all 26 and the guide embeds 24 of them) and the three pages' bilingual
+    // copy layers. Measured 26.5 KB gzip; the example payload is the bulk, and
+    // it is the same data the playground's dropdown has always carried. The
+    // three reference pages share one asset on purpose, like site.css.
+    assert.ok(gzipKb("docs.js") < 28, "docs.js grew past its budget");
+    // The interop page's script: i18n machinery, the demo's compile step and
+    // its boundary table rows (validation word-for-word with the generated
+    // glue), and the worker round trip. Measured 9.6 KB gzip.
+    assert.ok(gzipKb("interop.js") < 11, "interop.js grew past its budget");
+    // The interop worker: one boundary call per message — instantiate fresh,
+    // cross the parameters per their rho_abi kind, read and release the
+    // result, decode a trap. Its instantiateRho and trap decode are the same
+    // shape run-worker carries. Measured 2.0 KB gzip.
+    assert.ok(gzipKb("interop-worker.js") < 2.5, "interop-worker.js grew past its budget");
   });
 });
 
@@ -256,17 +305,254 @@ describe("website in a real browser", () => {
 
   const expected = (file) => examples.get(file).expect;
 
+  /** The documented result a card badge shows: `→ N` from the `// expect:` header. */
+  const badgeExpect = (badge) => badge.replace(/^→ /, "");
+
+  it("guide page: every card compiles and runs in the browser and returns its documented result", { skip }, async () => {
+    const page = await browser.open({ url: `${server.origin}/guide/?selftest=1` });
+    try {
+      const report = await page.selftest(120000);
+      assert.equal(report.cards.length, 25, "every guide card runs");
+      for (const card of report.cards) {
+        assert.equal(card.state, "done", `${card.name}: ${card.output}`);
+        const want = badgeExpect(card.expect);
+        assert.ok(
+          card.output.includes(`main() → ${want}`),
+          `${card.name}: expected main() → ${want}, got ${card.output}`,
+        );
+      }
+      assert.deepEqual(page.problems, []);
+    } finally {
+      await page.close();
+    }
+  });
+
+  it("examples page: all 26 examples run and match their // expect: results", { skip }, async () => {
+    const page = await browser.open({ url: `${server.origin}/examples/?selftest=1` });
+    try {
+      const report = await page.selftest(120000);
+      assert.equal(report.cards.length, playgroundExamples.length, "every example is on the page");
+      for (const card of report.cards) {
+        assert.equal(card.state, "done", `${card.name}: ${card.output}`);
+        assert.ok(
+          examples.has(card.name),
+          `the gallery shows '${card.name}', which is not in examples/`,
+        );
+        const want = badgeExpect(card.expect);
+        assert.equal(want, expected(card.name), `${card.name}: badge disagrees with the example header`);
+        assert.ok(
+          card.output.includes(`main() → ${want}`),
+          `${card.name}: expected main() → ${want}, got ${card.output}`,
+        );
+      }
+      // The gallery headings carry the example titles, localized by the switch.
+      const titles = await page.evaluate(
+        "[...document.querySelectorAll('[data-example-title]')].map((node) => [node.dataset.exampleTitle, node.textContent])",
+      );
+      assert.equal(titles.length, playgroundExamples.length);
+      assert.ok(titles.some(([, text]) => text === "Fibonacci"), "the English titles are shown");
+      await page.click(".lang-btn[data-lang-choice='zh']");
+      await page.waitFor("document.documentElement.lang === 'zh-CN'");
+      const zhTitles = await page.evaluate(
+        "[...document.querySelectorAll('[data-example-title]')].map((node) => node.textContent)",
+      );
+      assert.ok(zhTitles.includes("斐波那契"), "the Chinese titles replace the English ones");
+      await page.click(".lang-btn[data-lang-choice='en']");
+      await page.waitFor("document.documentElement.lang === 'en'");
+      assert.deepEqual(page.problems, []);
+    } finally {
+      await page.close();
+    }
+  });
+
+  it("std page: the four flagship cards compile against the real units and return their results", { skip }, async () => {
+    const page = await browser.open({ url: `${server.origin}/std/?selftest=1` });
+    try {
+      const report = await page.selftest(120000);
+      assert.equal(report.cards.length, 4, "one runnable card per flagship unit");
+      for (const card of report.cards) {
+        assert.equal(card.state, "done", `${card.name}: ${card.output}`);
+        const want = badgeExpect(card.expect);
+        assert.ok(
+          card.output.includes(`main() → ${want}`),
+          `${card.name}: expected main() → ${want}, got ${card.output}`,
+        );
+      }
+      // The reference: one section per unit, TOC links included, and the
+      // language switch swaps the unit taglines.
+      const units = await page.evaluate(
+        "[...document.querySelectorAll('section.std-unit')].map((section) => section.id)",
+      );
+      assert.equal(units.length, 25, "one section per std unit");
+      const toc = await page.evaluate(
+        "[...document.querySelectorAll('.std-toc a')].map((a) => a.getAttribute('href'))",
+      );
+      assert.deepEqual(toc, units.map((id) => `#${id}`));
+      await page.click(".lang-btn[data-lang-choice='zh']");
+      await page.waitFor("document.documentElement.lang === 'zh-CN'");
+      const zhTagline = await page.evaluate(
+        "document.querySelector('[data-std-unit=\"json\"]').textContent",
+      );
+      assert.match(zhTagline, /JSON 解析器/, "the Chinese tagline replaces the generated English one");
+      await page.click(".lang-btn[data-lang-choice='en']");
+      await page.waitFor("document.documentElement.lang === 'en'");
+      assert.deepEqual(page.problems, []);
+    } finally {
+      await page.close();
+    }
+  });
+
+  it("interop page: the demo compiles, rows come from rho_abi, calls answer in JavaScript terms", { skip }, async () => {
+    const page = await browser.open({ url: `${server.origin}/interop/` });
+    try {
+      await page.waitFor("document.documentElement.dataset.i18nReady === 'true'");
+      await page.click("#demo-run");
+      // One row per pub fn the module's rho_abi section records, plumbing excluded.
+      await page.waitFor("document.querySelectorAll('#demo-exports .export-row').length === 4");
+      const signatures = await page.evaluate(
+        "[...document.querySelectorAll('#demo-exports .export-sig')].map((node) => node.textContent)",
+      );
+      assert.deepEqual(signatures, [
+        "add(i32, i32) -> i32",
+        "fib(i64) -> i64",
+        "shout(string) -> string",
+        "checksum(Bytes) -> i32",
+      ]);
+
+      // A wrong integer refuses the call before anything crosses, in the
+      // generated glue's own words.
+      const rowInput = (row, index) =>
+        `document.querySelectorAll('#demo-exports .export-row')[${row}].querySelectorAll('.export-args input')[${index}]`;
+      await page.evaluate(`${rowInput(0, 0)}.value = '2 ** 31'; true`);
+      await page.evaluate("document.querySelectorAll('#demo-exports .export-row button.export-run')[0].click()");
+      await page.waitFor("document.querySelector('#demo-exports .export-result.is-error') !== null");
+      assert.match(
+        await page.evaluate("document.querySelector('#demo-exports .export-result.is-error').textContent"),
+        /arg0: not an integer/,
+      );
+
+      // Valid scalars answer in JavaScript terms, expression included.
+      await page.evaluate(`${rowInput(0, 0)}.value = '6'; ${rowInput(0, 1)}.value = '7'; true`);
+      await page.evaluate("document.querySelectorAll('#demo-exports .export-row button.export-run')[0].click()");
+      await page.waitFor("document.querySelector('#demo-exports .export-value') !== null");
+      assert.match(
+        await page.evaluate("document.querySelector('#demo-exports .export-expr').textContent"),
+        /lib\.add\(6, 7\)/,
+      );
+      assert.equal(
+        await page.evaluate("document.querySelector('#demo-exports .export-value').textContent"),
+        " → 13",
+      );
+
+      // i64 answers as a bigint; strings cross both ways; Bytes ride UTF-8.
+      await page.evaluate(`${rowInput(1, 0)}.value = '30'; true`);
+      await page.evaluate("document.querySelectorAll('#demo-exports .export-row button.export-run')[1].click()");
+      await page.waitFor("document.querySelectorAll('#demo-exports .export-value').length === 2");
+      assert.match(
+        await page.evaluate("[...document.querySelectorAll('#demo-exports .export-expr')][1].textContent"),
+        /lib\.fib\(30n\)/,
+      );
+      assert.equal(
+        await page.evaluate("[...document.querySelectorAll('#demo-exports .export-value')][1].textContent"),
+        " → 832040n",
+      );
+      await page.evaluate(`${rowInput(2, 0)}.value = 'interop'; true`);
+      await page.evaluate("document.querySelectorAll('#demo-exports .export-row button.export-run')[2].click()");
+      await page.waitFor("document.querySelectorAll('#demo-exports .export-value').length === 3");
+      assert.equal(
+        await page.evaluate("[...document.querySelectorAll('#demo-exports .export-value')][2].textContent"),
+        ' → "Hello, interop!"',
+      );
+      await page.evaluate(`${rowInput(3, 0)}.value = 'rho'; true`);
+      await page.evaluate("document.querySelectorAll('#demo-exports .export-row button.export-run')[3].click()");
+      await page.waitFor("document.querySelectorAll('#demo-exports .export-value').length === 4");
+      assert.equal(
+        await page.evaluate("[...document.querySelectorAll('#demo-exports .export-value')][3].textContent"),
+        " → 329",
+      );
+
+      // The language switch relabels the demo chrome.
+      await page.click(".lang-btn[data-lang-choice='zh']");
+      await page.waitFor("document.documentElement.lang === 'zh-CN'");
+      assert.match(await page.evaluate("document.querySelector('#demo-run').textContent"), /编译/);
+      await page.click(".lang-btn[data-lang-choice='en']");
+      await page.waitFor("document.documentElement.lang === 'en'");
+      assert.deepEqual(page.problems, []);
+    } finally {
+      await page.close();
+    }
+  });
+
+  it("interop page: an edited module recompiles, and a trapping export carries its location", { skip }, async () => {
+    const page = await browser.open({ url: `${server.origin}/interop/` });
+    try {
+      await page.waitFor("document.documentElement.dataset.i18nReady === 'true'");
+      // The visitor edits the module: a compile error surfaces with its line.
+      await page.evaluate(
+        `(() => {
+          const area = document.querySelector('#demo-source');
+          area.value = 'pub fn broken( {\\n  0\\n}\\n\\nfn main() -> i32 {\\n  0\\n}\\n';
+          return true;
+        })()`,
+      );
+      await page.click("#demo-run");
+      await page.waitFor("document.querySelector('#demo-status').textContent.includes('error')");
+      assert.match(
+        await page.evaluate("document.querySelector('#demo-status').textContent"),
+        /1:1[4-5]\s*error:|1:\d+\s*error:/,
+      );
+      assert.equal(
+        await page.evaluate("document.querySelectorAll('#demo-exports .export-row').length"),
+        0,
+        "a module that does not compile offers no rows",
+      );
+
+      // A trapping export reads like a trapping program: same words, same place.
+      await page.evaluate(
+        `(() => {
+          document.querySelector('#demo-source').value = [
+            'pub fn divide(a: i32, b: i32) -> i32 {',
+            '  a / b',
+            '}',
+            '',
+            'fn main() -> i32 {',
+            '  0',
+            '}',
+            '',
+          ].join('\\n');
+          return true;
+        })()`,
+      );
+      await page.click("#demo-run");
+      await page.waitFor("document.querySelectorAll('#demo-exports .export-row').length === 1");
+      await page.evaluate(
+        "(() => { const inputs = document.querySelectorAll('#demo-exports .export-row')[0].querySelectorAll('.export-args input'); inputs[0].value = '7'; inputs[1].value = '0'; return true; })()",
+      );
+      await page.evaluate(
+        "(() => { document.querySelectorAll('#demo-exports .export-row button.export-run')[0].click(); return true; })()",
+      );
+      await page.waitFor("document.querySelector('#demo-exports .export-result.is-error') !== null");
+      assert.match(
+        await page.evaluate("document.querySelector('#demo-exports .export-result.is-error').textContent"),
+        /integer division fault \(divisor 0\) at 2:3/,
+      );
+      assert.deepEqual(page.problems, []);
+    } finally {
+      await page.close();
+    }
+  });
+
   it("landing page: every code card and benchmark runs and returns the documented value", { skip }, async () => {
     const page = await browser.open({ url: `${server.origin}/?selftest=1` });
     try {
       const report = await page.selftest();
-      assert.equal(report.cards.length, 5);
+      assert.equal(report.cards.length, 6, "the hero card, four tour stops, and the interop teaser");
       for (const card of report.cards) {
         assert.equal(card.state, "done", `${card.file}: ${card.output}`);
-        assert.ok(
-          card.output.startsWith(`main() → ${expected(card.file)}`),
-          `${card.file}: ${card.output}`,
-        );
+        // Example cards document their result in the example header; the
+        // teaser module's main returns 0.
+        const want = examples.has(card.file) ? expected(card.file) : "0";
+        assert.ok(card.output.startsWith(`main() → ${want}`), `${card.file}: ${card.output}`);
       }
       assert.equal(report.benchmarks.length, 3);
       for (const row of report.benchmarks) {
@@ -1135,7 +1421,7 @@ describe("website in a real browser", () => {
   });
 
   it("pages look right at phone width: nothing sticks out sideways", { skip }, async () => {
-    for (const path of ["/", "/playground/"]) {
+    for (const path of ["/", "/playground/", "/guide/", "/interop/", "/examples/", "/std/"]) {
       const page = await browser.open({ url: `${server.origin}${path}`, width: 390, height: 844 });
       try {
         await page.waitFor("document.readyState === 'complete'");

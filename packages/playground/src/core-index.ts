@@ -11,3 +11,13 @@ export * from "./download.js";
 export * from "./scalars.js";
 export * from "./sections.js";
 export * from "./share.js";
+export {
+  checkProjectProgram,
+  compileProjectProgram,
+  projectResolver,
+  runProjectProgram,
+  invalidFileNameReason,
+  type PlaygroundProject,
+  type ProjectCheckOutcome,
+  type ProjectCompileOutcome,
+} from "./project.js";

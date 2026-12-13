@@ -32,9 +32,10 @@
       <nav aria-label="Sections" data-i18n-attr="aria-label:nav.sections">
         <a href="#language" data-i18n="nav.language">Language</a>
         <a href="#tour" data-i18n="nav.tour">Tour</a>
-        <a href="#numbers" data-i18n="nav.numbers">Benchmarks</a>
-        <a href="#tooling" class="optional" data-i18n="nav.tooling">Tooling</a>
-        <a href="#install" class="optional" data-i18n="nav.install">Install</a>
+        <a href="#numbers" class="optional" data-i18n="nav.numbers">Benchmarks</a>
+        <a href="./guide/" class="optional" data-i18n="nav.guide">Guide</a>
+        <a href="./interop/" class="optional" data-i18n="nav.interop">Interop</a>
+        <a href="./std/" class="optional" data-i18n="nav.std">Std</a>
         <a href="./playground/" data-i18n="nav.playground">Playground</a>
         <a href="https://github.com/play-rho/rho" class="optional" data-i18n="nav.github">GitHub&nbsp;↗</a>
       </nav>
@@ -244,6 +245,60 @@
       </div>
     </section>
 
+    <section class="section" id="interop">
+      <div class="wrap">
+        <div class="section-head">
+          <p class="eyebrow" data-i18n="teaser.eyebrow">JavaScript interop</p>
+          <h2 data-i18n="teaser.title">A library surface a host can call</h2>
+          <p data-i18n-html="teaser.lede">
+            A top-level <code>pub fn</code> becomes a wasm export, and its signature travels in the
+            module's <code>rho_abi</code> section — so the host sees the true surface even without
+            the sources. <code>rho build --web</code> turns that section into typed ES-module glue
+            and TypeScript declarations beside the module. This pair is real: the declarations are
+            what the build generates for the module on the left.
+          </p>
+        </div>
+        <div class="teaser-grid">
+          <figure class="code-card" data-inline data-expect="0" data-name="library.rho">
+            <figcaption class="code-card-bar">
+              <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="name">library.rho</span>
+              <button class="btn btn-small btn-run" type="button" data-i18n="pg.run">Run</button>
+            </figcaption>
+            <pre class="code"><code><!-- @rho
+// A module a JavaScript host can call.
+pub fn fib(n: i64) -> i64 {
+  if n <= 1 {
+    n
+  } else {
+    fib(n - 1) + fib(n - 2)
+  }
+}
+
+pub fn shout(name: string) -> string {
+  "Hello, ${name}!"
+}
+
+fn main() -> i32 {
+  0
+}
+--></code></pre>
+            <div class="run-output" data-state="idle" data-i18n="card.idle">Compiles and runs in your browser.</div>
+          </figure>
+          <figure class="code-card">
+            <figcaption class="code-card-bar">
+              <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="name">library.d.ts — generated</span>
+            </figcaption>
+            <pre class="code"><code><!-- @teaser-dts --></code></pre>
+          </figure>
+        </div>
+        <p class="teaser-more">
+          <a href="./interop/" data-i18n="teaser.link">The typed boundary, live — edit a module and call it from JavaScript →</a>
+        </p>
+      </div>
+    </section>
+
     <section class="section" id="numbers">
       <div class="wrap">
         <div class="section-head">
@@ -341,6 +396,15 @@
             <p data-i18n-html="tooling.pg.body">
               Edit, run and share programs in the browser. The highlighting comes from the
               compiler's own lexer, and a share link carries the whole program in the URL.
+            </p>
+          </article>
+          <article class="tool">
+            <h3 data-i18n-html="tooling.std.title">The standard library</h3>
+            <p data-i18n-html="tooling.std.body">
+              Twenty-five units of production rho — <code>json</code>, <code>csv</code>,
+              <code>math</code>, <code>sort</code>, <code>text</code> and more — every function
+              tested through the real compiler. A unit joins the module only when a program imports
+              it. The <a href="./std/">reference page</a> is generated from the sources.
             </p>
           </article>
         </div>

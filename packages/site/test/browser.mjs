@@ -307,6 +307,18 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     ["playground-light", "/playground/", 1280, 900, "light", undefined],
     ["playground-dark", "/playground/", 1280, 900, "dark", undefined],
     ["playground-phone", "/playground/", 390, 844, "light", undefined],
+    ["guide-light", "/guide/", 1280, 900, "light", top],
+    ["guide-dark", "/guide/", 1280, 900, "dark", top],
+    ["guide-phone", "/guide/", 390, 844, "light", phoneTop],
+    ["interop-light", "/interop/", 1280, 900, "light", undefined],
+    ["interop-dark", "/interop/", 1280, 900, "dark", undefined],
+    ["interop-phone", "/interop/", 390, 844, "light", phoneTop],
+    ["examples-light", "/examples/", 1280, 900, "light", top],
+    ["examples-dark", "/examples/", 1280, 900, "dark", top],
+    ["examples-phone", "/examples/", 390, 844, "light", phoneTop],
+    ["std-light", "/std/", 1280, 900, "light", undefined],
+    ["std-dark", "/std/", 1280, 900, "dark", undefined],
+    ["std-phone", "/std/", 390, 844, "light", phoneTop],
   ];
   try {
     for (const [name, path, width, height, colorScheme, region] of shots) {
@@ -316,8 +328,28 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
           "document.querySelectorAll('.btn-run, #run-benchmarks').forEach((button) => button.click())",
         );
         await page.waitFor(
-          "document.querySelectorAll('.run-output[data-state=\"done\"]').length === 5 && document.querySelector('td.pending') === null",
+          "document.querySelectorAll('.run-output[data-state=\"done\"]').length === 6 && document.querySelector('td.pending') === null",
         );
+      } else if (path === "/guide/" || path === "/examples/" || path === "/std/") {
+        // Run the first few cards so the pictures show working code, not idle strips.
+        await page.evaluate(
+          "[...document.querySelectorAll('.btn-run')].slice(0, 4).forEach((button) => button.click())",
+        );
+        await page.waitFor(
+          "document.querySelectorAll('.run-output[data-state=\"done\"]').length >= Math.min(4, document.querySelectorAll('.btn-run').length)",
+          120000,
+        );
+      } else if (path === "/interop/") {
+        // Compile the demo and make one call, so the exports panel shows its working.
+        await page.click("#demo-run");
+        await page.waitFor("document.querySelectorAll('#demo-exports .export-row').length === 4");
+        await page.evaluate(
+          "(() => { const inputs = document.querySelectorAll('#demo-exports .export-row')[0].querySelectorAll('.export-args input'); inputs[0].value = '6'; inputs[1].value = '7'; return true; })()",
+        );
+        await page.evaluate(
+          "(() => { document.querySelectorAll('#demo-exports .export-row button.export-run')[0].click(); return true; })()",
+        );
+        await page.waitFor("document.querySelector('#demo-exports .export-value') !== null");
       } else {
         // Put the editor into a state that shows the language services: a
         // program with a type error (squiggly underline) and the member

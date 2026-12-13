@@ -1,0 +1,151 @@
+/**
+ * The guide page's own copy (English + Simplified Chinese). The section
+ * prose teaches the language; the example cards it embeds are real files
+ * from `examples/`, whose titles come from `example-titles.ts`.
+ */
+
+import type { Copy } from "./i18n.js";
+
+export const GUIDE_COPY: Copy = {
+  en: {
+    "guide.title": "rho — the language guide",
+    "guide.meta":
+      "The rho language guide: types, control flow, pattern matching, traits and generics, closures, collections, errors and the memory model — every example runnable in your browser.",
+    "guide.eyebrow": "The guide",
+    "guide.head": "The language, <em>one runnable step</em> at a time",
+    "guide.lede":
+      "Thirteen short sections take the language apart, and every card on this page compiles and runs right here — most are the repository's own example files, the rest are pinned by the same test suite. Press Run wherever curiosity strikes.",
+    "guide.spec": "The full language overview ↗",
+
+    "guide.vars.title": "Variables and types",
+    "guide.vars.body":
+      "<code>let</code> binds a name once; <code>let mut</code> allows assignment, compound forms included. A type is spelled, inferred, or written on the collection: <code>Array[i32]</code>, <code>Map[string, i32]</code>. Nothing converts on its own — <code>as</code> is the only door between numeric kinds, and two types that do not match are a compile error, not a surprise at run time.",
+    "guide.vars.body2":
+      "The primitives are <code>i32</code>, <code>i64</code>, <code>f32</code>, <code>f64</code>, <code>byte</code> (masked to 8 bits), <code>bool</code>, <code>char</code> (a Unicode scalar value) and <code>string</code>. Literals may carry digit separators (<code>8_000_000_000</code>) and are range-checked against their type.",
+
+    "guide.flow.title": "Control flow",
+    "guide.flow.body":
+      "<code>if</code> is an expression — the branch taken is the value of the whole <code>if</code> — and blocks are expressions too, so a function's last expression is its return value. <code>while</code> loops carry <code>break</code> and <code>continue</code>; <code>for x in a..b</code> walks an exclusive range and <code>a..=b</code> an inclusive one, and <code>for</code> also walks arrays, sets, bytes and a Map's <code>(key, value)</code> pairs.",
+    "guide.flow.body2":
+      "Recursion is ordinary; a function that ends in a call to itself compiles to a loop — the deep-recursion example sums one million numbers with no stack growth.",
+
+    "guide.patterns.title": "Pattern matching",
+    "guide.patterns.body":
+      "<code>match</code> takes a value apart: enum variants, struct shapes, tuple positions, ranges, literals and or-patterns, each arm possibly guarded by <code>if</code>. Matching is exhaustive — a missing case is a compile error — and every arm produces the same type. Bindings fall out of the patterns: a struct pattern names the fields it wants and <code>..</code> absorbs the rest.",
+
+    "guide.traits.title": "Structs, traits and dyn",
+    "guide.traits.body":
+      "A <code>struct</code> is a product of named fields; an <code>enum</code> a sum of variants that carry data. A <code>trait</code> lists the methods a type must provide and an <code>impl</code> provides them. Where any implementing value will do, the parameter is typed <code>dyn Trait</code> and the call dispatches through a vtable — a trait's bare name is not a type.",
+    "guide.traits.body2":
+      "Operators are traits too: <code>impl Add for Vec2</code> gives your type <code>+</code>, <code>impl Eq</code> gives it <code>==</code>. Primitives keep their built-in operators, so only your own types can be overloaded.",
+
+    "guide.generics.title": "Generics and bounds",
+    "guide.generics.body":
+      "Functions and types take type parameters — <code>struct Pair[T]</code>, <code>fn swap[T](pair: Pair[T]) -> Pair[T]</code> — and bounds like <code>T: Shape</code> put contracts on them: a call whose type lacks the bound's impl does not compile. A generic function is checked once and compiled per use; a self-recursive one still compiles, monomorphized.",
+
+    "guide.closures.title": "Closures and function values",
+    "guide.closures.body":
+      "A function's name is a value, a parameter can be typed <code>(i32, i32) -> i32</code>, and <code>fn(x: i32) -> i32 { ... }</code> is a closure expression — passed, returned, stored. A captured <code>let mut</code> becomes one shared heap cell: writes through the closure are visible outside it, and the other way around.",
+
+    "guide.collections.title": "Collections",
+    "guide.collections.body":
+      "<code>Array[T]</code>, <code>Map[K, V]</code>, <code>Set[T]</code> and <code>Bytes</code> are built in and reference-counted like every other value. <code>Map.get</code> returns an <code>Option</code>, because a key can be missing; interpolation <code>\"${expr}\"</code> builds text without a builder API. Sets and maps are hash-based: iteration order is unspecified, and <code>for</code> (like <code>keys()</code> and <code>values()</code>) walks one snapshot taken at loop entry.",
+
+    "guide.errors.title": "Errors are values",
+    "guide.errors.body":
+      "Absence is <code>Option[T]</code>, failure is <code>Result[T, E]</code>, and <code>?</code> hands an error straight back to the caller, so the happy path stays flat. A <code>match</code> at the top decides what a failure means. Nothing is nullable: an optional value is an <code>Option</code>, and forgetting a case does not compile.",
+
+    "guide.strings.title": "Strings and printing",
+    "guide.strings.body":
+      "<code>string</code> is an opaque UTF-8 value: it compares, concatenates and interpolates — <code>\"${n} boxes\"</code> — but indexes by nothing. Character-at-a-time work goes through <code>for c in s</code>, <code>s.chars()</code> or <code>s.char_at(i)</code>, which answers an <code>Option[char]</code> the same way a <code>Map.get</code> does. <code>println</code> and <code>print</code> write stdout; <code>eprintln</code> writes stderr.",
+
+    "guide.bytes.title": "Casts and bytes",
+    "guide.bytes.body":
+      "<code>as</code> moves between numeric kinds, and the language's byte law is spelled out: <code>byte</code> arithmetic is masked to the low 8 bits, and a cast says which way its bits move — nothing reinterprets silently. <code>Bytes</code> is the built-in byte string, and <code>for b in bytes</code> walks it byte by byte.",
+
+    "guide.memory.title": "Memory without a collector",
+    "guide.memory.body":
+      "Objects are reference-counted and freed the moment their last owner goes away — no tracing, no pauses. <code>weak[T]</code> observes without keeping alive: when the last strong reference drops, the object dies right there and <code>upgrade()</code> sees <code>None</code>. A finished program owns zero live objects, which every card on this site asserts when it runs.",
+    "guide.memory.body2":
+      "Access is checked: every index is compared against the length before it touches memory, and a loop the compiler proves in range loses its checks on its own. <code>getUnchecked</code> is the explicit escape hatch, and the bounds example shows both worlds.",
+
+    "guide.io.title": "In and out",
+    "guide.io.body":
+      "<code>println</code>/<code>print</code> write stdout, <code>eprintln</code> writes stderr, and <code>read_line()</code> serves stdin line by line — the playground's input box and <code>rho run</code>'s piped stdin feed the same calls. A program that reads with no input attached simply sees end of input.",
+
+    "guide.together.title": "Putting it together",
+    "guide.together.body":
+      "The capstone reads text, counts words in a <code>Map</code>, and ranks them with traits and tuples — a small but complete program, and a good one to copy when starting your own. The playground carries every example on this page, plus the input box, formatting, renaming and multi-file projects.",
+  },
+
+  zh: {
+    "guide.title": "rho — 语言指南",
+    "guide.meta":
+      "rho 语言指南：类型、控制流、模式匹配、trait 与泛型、闭包、集合、错误处理与内存模型——每个示例都能在浏览器里运行。",
+    "guide.eyebrow": "语言指南",
+    "guide.head": "这门语言，<em>每一步都能运行</em>",
+    "guide.lede":
+      "十三个小节把语言逐层拆开，本页每张卡片都能当场编译并运行——它们大多是仓库自带的示例文件，其余的也由同一套测试钉住。哪里好奇，就按哪里的 Run。",
+    "guide.spec": "阅读完整的语言总览 ↗",
+
+    "guide.vars.title": "变量与类型",
+    "guide.vars.body":
+      "<code>let</code> 绑定一个名字就不再变；<code>let mut</code> 才允许赋值，复合赋值也算在内。类型要么写明，要么推断，要么写在集合上：<code>Array[i32]</code>、<code>Map[string, i32]</code>。任何东西都不会自动转换——<code>as</code> 是数值类型之间唯一的门，两个类型对不上就是编译错误，而不是运行时的意外。",
+    "guide.vars.body2":
+      "基本类型有 <code>i32</code>、<code>i64</code>、<code>f32</code>、<code>f64</code>、<code>byte</code>（掩码到 8 位）、<code>bool</code>、<code>char</code>（一个 Unicode 标量值）和 <code>string</code>。字面量可以带数字分隔符（<code>8_000_000_000</code>），并且会按自身类型做范围检查。",
+
+    "guide.flow.title": "控制流",
+    "guide.flow.body":
+      "<code>if</code> 是表达式——走哪个分支，整个 <code>if</code> 的值就是哪个分支的值——代码块也是表达式，所以函数最后一个表达式就是返回值。<code>while</code> 循环带 <code>break</code> 和 <code>continue</code>；<code>for x in a..b</code> 走左闭右开区间，<code>a..=b</code> 走闭区间，<code>for</code> 还能走数组、集合、字节串，以及 Map 的 <code>(键, 值)</code> 对。",
+    "guide.flow.body2":
+      "递归很平常；以调用自己结尾的函数会编译成循环——尾递归那个示例求一百万个数的和，栈纹丝不动。",
+
+    "guide.patterns.title": "模式匹配",
+    "guide.patterns.body":
+      "<code>match</code> 把值一层层拆开：enum 变体、struct 形状、元组位置、范围、字面量、或模式，每个分支还能带 <code>if</code> 守卫。匹配是穷尽的——漏掉一种情况就是编译错误——而且每个分支都产出同一类型。绑定从模式里自然流出：struct 模式写明它要的字段，<code>..</code> 收走剩下的。",
+
+    "guide.traits.title": "结构体、trait 与 dyn",
+    "guide.traits.body":
+      "<code>struct</code> 是具名字段的乘积，<code>enum</code> 是携带数据的变体之和。<code>trait</code> 列出一个类型必须提供的方法，<code>impl</code> 负责提供。只要“任何实现了它的值”都行，参数就写成 <code>dyn Trait</code>，调用经 vtable 派发——trait 的名字本身不能当类型用。",
+    "guide.traits.body2":
+      "运算符也是 trait：<code>impl Add for Vec2</code> 给你的类型加上 <code>+</code>，<code>impl Eq</code> 给它 <code>==</code>。基本类型保留内建运算符，所以只有你自己的类型可以重载。",
+
+    "guide.generics.title": "泛型与约束",
+    "guide.generics.body":
+      "函数和类型都能带类型参数——<code>struct Pair[T]</code>、<code>fn swap[T](pair: Pair[T]) -> Pair[T]</code>——而 <code>T: Shape</code> 这样的约束把契约写在参数上：调用方的类型缺少约束要求的 impl，就编译不过。泛型函数只检查一次、按用途分别编译；自递归的泛型函数也能编译，按单态化展开。",
+
+    "guide.closures.title": "闭包与函数值",
+    "guide.closures.body":
+      "函数的名字就是值，参数可以写成 <code>(i32, i32) -> i32</code>，而 <code>fn(x: i32) -> i32 { ... }</code> 是闭包表达式——可以传、可以返回、可以存起来。捕获的 <code>let mut</code> 变成同一个共享堆格子：闭包里写的，外面看得见；外面写的，闭包里也看得见。",
+
+    "guide.collections.title": "集合",
+    "guide.collections.body":
+      "<code>Array[T]</code>、<code>Map[K, V]</code>、<code>Set[T]</code> 和 <code>Bytes</code> 都是内建类型，与其它值一样按引用计数管理。<code>Map.get</code> 返回 <code>Option</code>，因为键可能不存在；插值 <code>\"${expr}\"</code> 让拼接文本不必借助 builder API。Set 和 Map 都是哈希实现：迭代顺序不指定，<code>for</code>（与 <code>keys()</code>、<code>values()</code> 一样）走的是循环入口那一刻拍下的一份快照。",
+
+    "guide.errors.title": "错误也是值",
+    "guide.errors.body":
+      "缺失用 <code>Option[T]</code> 表达，失败用 <code>Result[T, E]</code> 表达，<code>?</code> 把错误原样交还调用方，主流程因此保持平坦。失败意味着什么，由顶层的 <code>match</code> 决定。没有可空这一说：可选的值就是 <code>Option</code>，漏掉一种情况程序就编译不过。",
+
+    "guide.strings.title": "字符串与打印",
+    "guide.strings.body":
+      "<code>string</code> 是不透明的 UTF-8 值：能比较、拼接、插值——<code>\"${n} boxes\"</code>——但不能按下标访问。逐字符的处理走 <code>for c in s</code>、<code>s.chars()</code> 或 <code>s.char_at(i)</code>，后者像 <code>Map.get</code> 一样回答 <code>Option[char]</code>。<code>println</code> 和 <code>print</code> 写 stdout，<code>eprintln</code> 写 stderr。",
+
+    "guide.bytes.title": "类型转换与字节",
+    "guide.bytes.body":
+      "<code>as</code> 在数值类型之间搬运，语言的 byte 法则写得明明白白：<code>byte</code> 运算掩码到低 8 位，每次转换都说明位往哪边移——没有任何静默的重新解释。<code>Bytes</code> 是内建的字节串，<code>for b in bytes</code> 一个字节一个字节地走。",
+
+    "guide.memory.title": "没有回收器的内存管理",
+    "guide.memory.body":
+      "对象按引用计数管理，最后一个所有者离开的那一刻立即释放——没有追踪，没有停顿。<code>weak[T]</code> 能观察而不延长寿命：最后一个强引用放下时，对象就地销毁，<code>upgrade()</code> 看到的便是 <code>None</code>。运行结束的程序不留任何存活对象——本站每张卡片运行时都会验证这一点。",
+    "guide.memory.body2":
+      "访问是受检查的：每个索引在触碰内存之前都与长度比较，而编译器能证明在范围内的循环会自行去掉这些检查。<code>getUnchecked</code> 是显式的逃生门，边界检查那个示例把两个世界都演了一遍。",
+
+    "guide.io.title": "输入与输出",
+    "guide.io.body":
+      "<code>println</code>/<code>print</code> 写 stdout，<code>eprintln</code> 写 stderr，<code>read_line()</code> 一行一行地供 stdin——playground 的输入框和 <code>rho run</code> 的管道输入喂给的是同一批调用。没有输入可读的程序，读到的自然就是输入结束。",
+
+    "guide.together.title": "合在一起",
+    "guide.together.body":
+      "压轴的示例读入文本，用 <code>Map</code> 统计词频，再用 trait 和元组排出名次——程序不大，但五脏俱全，自己动笔时从这里抄起最合适。playground 收录了本页的全部示例，还有输入框、格式化、重命名和多文件项目。",
+  },
+};

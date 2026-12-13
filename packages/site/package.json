@@ -3,8 +3,9 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "The rho website: the landing page and the playground, published to GitHub Pages.",
+  "description": "The rho website: the landing page, the playground and the docs pages, published to GitHub Pages.",
   "dependencies": {
+    "@play-rho/cli": "workspace:*",
     "@play-rho/compiler": "workspace:*",
     "@play-rho/playground": "workspace:*"
   },

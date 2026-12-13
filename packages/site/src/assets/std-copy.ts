@@ -1,0 +1,132 @@
+/**
+ * The standard-library page's own copy (English + Simplified Chinese). The
+ * units' signatures and per-function summaries are generated from
+ * `std/*.rho` at build time and stay English (they sit beside signatures,
+ * like code documentation); the page chrome and the per-unit taglines are
+ * bilingual — `std.unit.<name>` must match the tagline the build parses
+ * out of the unit's header, which the site tests pin.
+ */
+
+import type { Copy } from "./i18n.js";
+
+export const STD_COPY: Copy = {
+  en: {
+    "std.title": "rho — the standard library",
+    "std.meta":
+      "The rho standard library: 25 units of production rho under std/, from json and csv to math, sort, text and hash — included only when a program uses them.",
+    "std.eyebrow": "The standard library",
+    "std.head": "The standard library, <em>in rho itself</em>",
+    "std.lede":
+      "Twenty-five units of production rho under <code>std/</code> — parsing, codecs, numbers, text, containers, testing — every one written in rho and compiled through the same pipeline your programs take. The reference below is generated from the units' own sources; nothing on this page is maintained by hand.",
+    "std.try.cta": "Run a few units ↓",
+    "std.source": "std/ on GitHub ↗",
+
+    "std.try.eyebrow": "Try them",
+    "std.try.title": "Four units, running here",
+    "std.try.lede":
+      "The cards compile against the real unit sources — the same files the reference below is generated from — exactly the way <code>rho</code> resolves an <code>import \"json.rho\";</code> on disk.",
+    "std.try.json":
+      "A JSON parser, serializer and structural equality, with positioned errors and the number law JavaScript's own <code>JSON.parse</code> follows. Documents are <code>Bytes</code>, members stay key-sorted, and <code>serialize</code> is canonical: <code>serialize(parse(text))</code> reparses to an equal value.",
+    "std.try.sort":
+      "A stable merge sort over a caller-supplied <code>less</code> function, plus the ordered-array helpers: binary search bounds, dedup, slices, retain, concat.",
+    "std.try.text":
+      "String helpers over the language's opaque UTF-8 values: trim, split, join, replace, case mapping, padding, comparisons, and a validating UTF-8 decoder with an incremental feed.",
+    "std.try.math":
+      "Floating-point functions written in rho with no wasm intrinsics — faithful ports of the classic fdlibm algorithms, validated against the host libm by seeded grid tests.",
+
+    "std.reference.eyebrow": "The reference",
+    "std.reference.title": "One section per unit",
+    "std.reference.lede":
+      "Every exported function with its exact signature, generated from the unit sources at build time. A unit joins the compiled module only when a program imports it — unused units contribute nothing, which is why the kernel examples stay a few kilobytes.",
+
+    "std.nofns": "This unit exports no functions to a host; its functions serve other units.",
+
+    "std.unit.base64": "RFC 4648 base64 encoding and decoding, written in rho.",
+    "std.unit.bigint":
+      "arbitrary-precision non-negative integers as 30-bit limbs, written in rho. This is the engine std/fmt's exact fixed-point float rounding runs on (and the same shape std/parse's float parser carries).",
+    "std.unit.bits": "bit-level readers and writers over `Bytes`, written in rho.",
+    "std.unit.bitset": "a set of non-negative i32 bit indices over i64 words, written in rho.",
+    "std.unit.bytesio": "little- and big-endian binary readers and writers over `Bytes`, written in rho.",
+    "std.unit.checked":
+      "Option-returning integer arithmetic for i32 and i64, the \"explicit overflow forms\" of the language plan, next to the language's silent wrap.",
+    "std.unit.csv": "an RFC 4180-shaped CSV parser and writers, written in rho.",
+    "std.unit.deque": "double-ended queue as a ring buffer over an Array, written in rho.",
+    "std.unit.fmt": "the formatting facility: width, precision, alignment, sign control, radix and zero padding, written in rho.",
+    "std.unit.hash": "FNV-1a (32/64 bit), CRC-32, Adler-32 and XXH64, written in rho.",
+    "std.unit.hex": "hexadecimal encoding and decoding for `Bytes`, written in rho.",
+    "std.unit.inflate": "DEFLATE decompression with the zlib (RFC 1950) and gzip (RFC 1952) wrappers, plus stored-block compression, written in rho.",
+    "std.unit.ini": "an INI parser and writers (JSON document, normalized INI), written in rho. The engine demo/initool pinned, promoted unchanged.",
+    "std.unit.json": "a JSON parser, serializer and structural equality, written in rho.",
+    "std.unit.math": "floating-point functions, written in rho with NO wasm intrinsics: only f64 +, -, *, /, comparisons, and the integer/float casts.",
+    "std.unit.omap": "an ordered map: a key-to-value table kept in key order, written in rho on top of std/sort's binary searches.",
+    "std.unit.parse": "string to number conversions, written in rho.",
+    "std.unit.pqueue": "a binary min-heap priority queue over an Array, written in rho.",
+    "std.unit.props": "property-based testing support, written in rho on top of the seeded generators of std/random.",
+    "std.unit.random": "seeded pseudo-random number generators, written in rho.",
+    "std.unit.sort": "stable merge sort and ordered-array helpers, written in rho.",
+    "std.unit.test": "a recording test suite for rho programs, written in rho.",
+    "std.unit.text": "string helpers, written in rho on top of the language's built-in string access (`len`, `chars`, `char_at`, `chars_count`).",
+    "std.unit.time": "durations, civil wall-clock date/time conversion and RFC 3339 formatting and parsing, written in rho with no host clock.",
+    "std.unit.wav": "PCM WAVE (RIFF) reading and writing, written in rho.",
+  },
+
+  zh: {
+    "std.title": "rho — 标准库",
+    "std.meta":
+      "rho 标准库：std/ 之下 25 个用 rho 写成的生产级单元，从 json、csv 到 math、sort、text、hash——只被用到时才会进入模块。",
+    "std.eyebrow": "标准库",
+    "std.head": "标准库，<em>用 rho 自己写成</em>",
+    "std.lede":
+      "<code>std/</code> 之下有 25 个生产级的 rho 单元——解析、编解码、数值、文本、容器、测试——每一个都用 rho 写成，并经过和你的程序完全相同的编译流水线。下方的参考直接由各单元的源码生成；这一页没有任何手工维护的内容。",
+    "std.try.cta": "先运行几个单元 ↓",
+    "std.source": "GitHub 上的 std/ ↗",
+
+    "std.try.eyebrow": "试一试",
+    "std.try.title": "四个单元，就在这里运行",
+    "std.try.lede":
+      "这些卡片对着真实的单元源码编译——与下方参考所用的文件完全相同，解析 <code>import \"json.rho\";</code> 的方式也和磁盘上的 <code>rho</code> 一模一样。",
+    "std.try.json":
+      "JSON 解析器、序列化器与结构化相等判断，错误带位置，数字法则与 JavaScript 自己的 <code>JSON.parse</code> 一致。文档是 <code>Bytes</code>，成员按键排序，<code>serialize</code> 是规范化的：<code>serialize(parse(text))</code> 会重新解析出相等的值。",
+    "std.try.sort":
+      "稳定的归并排序，比较函数由调用方提供；另有有序数组的一系列帮手：二分查找边界、去重、切片、retain、concat。",
+    "std.try.text":
+      "架在语言不透明 UTF-8 值之上的字符串帮手：trim、split、join、replace、大小写、补位、比较，还有一个带增量输入的校验型 UTF-8 解码器。",
+    "std.try.math":
+      "完全不依赖 wasm 内建指令、用 rho 写成的浮点函数——对经典 fdlibm 算法的忠实移植，由种子网格测试对着宿主 libm 验证。",
+
+    "std.reference.eyebrow": "参考",
+    "std.reference.title": "每个单元一节",
+    "std.reference.lede":
+      "每个导出函数与它的精确签名，构建时直接从单元源码生成。只有被程序 import 的单元才会进入编译产物——没被用到的单元分文不占，内核示例因此只有几 KB。",
+
+    "std.nofns": "这个单元没有可被宿主调用的导出；它的函数服务于其它单元。",
+
+    "std.unit.base64": "RFC 4648 base64 编码与解码，用 rho 写成。",
+    "std.unit.bigint":
+      "以 30 位肢体（limb）表示的任意精度非负整数，用 rho 写成。std/fmt 精确的定点浮点舍入就跑在这台引擎上（std/parse 的浮点解析器也用同一形状）。",
+    "std.unit.bits": "架在 `Bytes` 之上的位级读取器与写入器，用 rho 写成。",
+    "std.unit.bitset": "以 i64 字词存放非负 i32 位索引的集合，用 rho 写成。",
+    "std.unit.bytesio": "架在 `Bytes` 上的小端/大端二进制读取器与写入器，用 rho 写成。",
+    "std.unit.checked":
+      "为 i32 与 i64 提供 Option 返回的整数算术——语言计划中的“显式溢出形式”，与语言的静默回绕并肩。",
+    "std.unit.csv": "RFC 4180 形状的 CSV 解析器与写出器，用 rho 写成。",
+    "std.unit.deque": "以 Array 上的环形缓冲实现的双端队列，用 rho 写成。",
+    "std.unit.fmt": "格式化设施：宽度、精度、对齐、符号控制、进制与补零，用 rho 写成。",
+    "std.unit.hash": "FNV-1a（32/64 位）、CRC-32、Adler-32 与 XXH64，用 rho 写成。",
+    "std.unit.hex": "面向 `Bytes` 的十六进制编码与解码，用 rho 写成。",
+    "std.unit.inflate": "DEFLATE 解压，带 zlib（RFC 1950）与 gzip（RFC 1952）包装，外加存储块压缩，用 rho 写成。",
+    "std.unit.ini": "INI 解析器与多种写出器（JSON 文档、规范化 INI），用 rho 写成。引擎由 demo/initool 钉住后原样晋升。",
+    "std.unit.json": "JSON 解析器、序列化器与结构化相等判断，用 rho 写成。",
+    "std.unit.math": "浮点函数，用 rho 写成、不含任何 wasm 内建指令：只有 f64 的加减乘除、比较，以及整数/浮点转换。",
+    "std.unit.omap": "有序 Map：按键序维护的键值表，架在 std/sort 的二分查找上，用 rho 写成。",
+    "std.unit.parse": "字符串到数字的转换，用 rho 写成。",
+    "std.unit.pqueue": "以 Array 实现的二叉最小堆优先队列，用 rho 写成。",
+    "std.unit.props": "属性测试（property-based testing）支持，架在 std/random 的种子生成器之上，用 rho 写成。",
+    "std.unit.random": "带种子的伪随机数生成器，用 rho 写成。",
+    "std.unit.sort": "稳定的归并排序与有序数组帮手，用 rho 写成。",
+    "std.unit.test": "面向 rho 程序的记录式测试套件，用 rho 写成。",
+    "std.unit.text": "字符串帮手，架在语言内建的字符串访问（`len`、`chars`、`char_at`、`chars_count`）之上，用 rho 写成。",
+    "std.unit.time": "时长、民用挂钟日期时间转换与 RFC 3339 格式化解析，用 rho 写成、不依赖任何宿主时钟。",
+    "std.unit.wav": "PCM WAVE（RIFF）的读取与写出，用 rho 写成。",
+  },
+};

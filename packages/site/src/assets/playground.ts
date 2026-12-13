@@ -42,9 +42,11 @@ import {
 } from "@play-rho/playground";
 import { attachLanguageUi, type LanguageUi } from "./lang-ui.js";
 import { attachOutlineUi, type OutlineUi } from "./outline.js";
+import { exampleTitle } from "./example-titles.js";
 import { runExportInWorker } from "./export-runner.js";
 import { DEFAULT_LIMIT_MS, runInWorker } from "./runner.js";
-import { applyLang, exampleTitle, initLangSwitch, initialLang, onLangChange, t, tf } from "./i18n.js";
+import { PG_COPY } from "./pg-copy.js";
+import { applyLang, initLangSwitch, initialLang, onLangChange, registerCopy, t, tf } from "./i18n.js";
 
 /** How long after the last keystroke the program is checked. */
 const CHECK_DELAY_MS = 250;
@@ -763,6 +765,7 @@ onLangChange(() => {
 });
 
 const loadStart = performance.now();
+registerCopy(PG_COPY);
 applyLang(initialLang());
 document.title = t("pg.title");
 initLangSwitch();

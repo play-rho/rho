@@ -1,0 +1,473 @@
+<!doctype html>
+<html lang="en" data-page="examples">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>rho — the examples</title>
+  <meta name="description" content="Every rho example program, runnable in your browser: the real files from the repository, compiled and executed by the test suite." data-i18n-attr="content:examples.meta">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230c1016'/%3E%3Ctext x='32' y='47' font-size='44' text-anchor='middle' fill='%2340d6c4' font-family='Georgia,serif'%3Eρ%3C/text%3E%3C/svg%3E">
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem("rho.lang");
+        var lang = saved === "zh" || saved === "en"
+          ? saved
+          : (navigator.language || "").toLowerCase().indexOf("zh") === 0 ? "zh" : "en";
+        var root = document.documentElement;
+        root.dataset.lang = lang;
+        root.lang = lang === "zh" ? "zh-CN" : "en";
+      } catch (error) { /* storage unavailable: the page default (English) stays. */ }
+    })();
+  </script>
+  <link rel="stylesheet" href="../assets/site.css">
+  <script type="module" src="../assets/docs.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="wrap">
+      <a class="brand" href="../"><span class="glyph">ρ</span>rho<span class="tag">0.1</span></a>
+      <nav aria-label="Sections" data-i18n-attr="aria-label:nav.sections">
+        <a href="./" data-i18n="nav.guide">Guide</a>
+        <a href="../interop/" class="optional" data-i18n="nav.interop">Interop</a>
+        <a href="./" aria-current="page" data-i18n="nav.examples">Examples</a>
+        <a href="../std/" class="optional" data-i18n="nav.std">Std</a>
+        <a href="../playground/" data-i18n="nav.playground">Playground</a>
+        <a href="https://github.com/play-rho/rho" class="optional" data-i18n="nav.github">GitHub&nbsp;↗</a>
+      </nav>
+      <div class="lang-switch" role="group" aria-label="Language" data-i18n-attr="aria-label:lang.switch.aria">
+        <button type="button" class="lang-btn" data-lang-choice="en" aria-pressed="true">EN</button>
+        <button type="button" class="lang-btn" data-lang-choice="zh" aria-pressed="false">中文</button>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <section class="page-head">
+      <div class="wrap">
+        <p class="eyebrow" data-i18n="examples.eyebrow">The examples</p>
+        <h1 data-i18n-html="examples.head">The examples, <em>all runnable</em></h1>
+        <p class="lede" data-i18n-html="examples.lede">LEDE-PAGE</p>
+        <div class="actions">
+          <a class="btn btn-primary" href="../playground/" data-i18n="nav.playground">Playground</a>
+          <a class="btn" href="../guide/" data-i18n="nav.guide">Guide</a>
+        </div>
+      </div>
+    </section>
+
+    <div class="wrap">
+      <section class="examples-group" id="basics">
+        <h2 data-i18n="examples.group.basics">GROUP-basics</h2>
+        <p data-i18n="examples.group.basics.lede">LEDE-basics</p>
+        <div class="examples-grid">
+        <div class="example-entry">
+          <h3 data-example-title="01-fibonacci.rho">Fibonacci</h3>
+          <figure class="code-card" data-example="01-fibonacci.rho" data-badge>
+            <figcaption class="code-card-bar">
+              <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="name">01-fibonacci.rho</span>
+              <span class="card-expect" data-badge></span>
+              <button class="btn btn-small btn-run" type="button" data-i18n="pg.run">Run</button>
+            </figcaption>
+            <pre class="code"><code><!-- @code --></code></pre>
+            <div class="run-output" data-state="idle" data-i18n="card.idle">Compiles and runs in your browser.</div>
+          </figure>
+        </div>
+        <div class="example-entry">
+          <h3 data-example-title="06-loops.rho">Loops</h3>
+          <figure class="code-card" data-example="06-loops.rho" data-badge>
+            <figcaption class="code-card-bar">
+              <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="name">06-loops.rho</span>
+              <span class="card-expect" data-badge></span>
+              <button class="btn btn-small btn-run" type="button" data-i18n="pg.run">Run</button>
+            </figcaption>
+            <pre class="code"><code><!-- @code --></code></pre>
+            <div class="run-output" data-state="idle" data-i18n="card.idle">Compiles and runs in your browser.</div>
+          </figure>
+        </div>
+        <div class="example-entry">
+          <h3 data-example-title="07-numbers.rho">Numbers, characters and strings</h3>
+          <figure class="code-card" data-example="07-numbers.rho" data-badge>
+            <figcaption class="code-card-bar">
+              <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="name">07-numbers.rho</span>
+              <span class="card-expect" data-badge></span>
+              <button class="btn btn-small btn-run" type="button" data-i18n="pg.run">Run</button>
+            </figcaption>
+            <pre class="code"><code><!-- @code --></code></pre>
+            <div class="run-output" data-state="idle" data-i18n="card.idle">Compiles and runs in your browser.</div>
+          </figure>
+        </div>
+        <div class="example-entry">
+          <h3 data-example-title="11-printing.rho">Printing and string interpolation</h3>
+          <figure class="code-card" data-example="11-printing.rho" data-badge>
+            <figcaption class="code-card-bar">
+              <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="name">11-printing.rho</span>
+              <span class="card-expect" data-badge></span>
+              <button class="btn btn-small btn-run" type="button" data-i18n="pg.run">Run</button>
+            </figcaption>
+            <pre class="code"><code><!-- @code --></code></pre>
+            <div class="run-output" data-state="idle" data-i18n="card.idle">Compiles and runs in your browser.</div>
+          </figure>
+        </div>
+        </div>
+      </section>
+
+      <section class="examples-group" id="functions">
+        <h2 data-i18n="examples.group.functions">GROUP-functions</h2>
+        <p data-i18n="examples.group.functions.lede">LEDE-functions</p>
+        <div class="examples-grid">
+        <div class="example-entry">
+          <h3 data-example-title="09-closures.rho">Closures and function values</h3>
+          <figure class="code-card" data-example="09-closures.rho" data-badge>
+            <figcaption class="code-card-bar">
+              <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="name">09-closures.rho</span>
+              <span class="card-expect" data-badge></span>
+              <button class="btn btn-small btn-run" type="button" data-i18n="pg.run">Run</button>
+            </figcaption>
+            <pre class="code"><code><!-- @code --></code></pre>
+            <div class="run-output" data-state="idle" data-i18n="card.idle">Compiles and runs in your browser.</div>
+          </figure>
+        </div>
+        <div class="example-entry">
+          <h3 data-example-title="15-shared-captures.rho">Shared captures and method values</h3>
+          <figure class="code-card" data-example="15-shared-captures.rho" data-badge>
+            <figcaption class="code-card-bar">
+              <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="name">15-shared-captures.rho</span>
+              <span class="card-expect" data-badge></span>
+              <button class="btn btn-small btn-run" type="button" data-i18n="pg.run">Run</button>
+            </figcaption>
+            <pre class="code"><code><!-- @code --></code></pre>
+            <div class="run-output" data-state="idle" data-i18n="card.idle">Compiles and runs in your browser.</div>
+          </figure>
+        </div>
+        <div class="example-entry">
+          <h3 data-example-title="19-tail-recursion.rho">Deep tail recursion</h3>
+          <figure class="code-card" data-example="19-tail-recursion.rho" data-badge>
+            <figcaption class="code-card-bar">
+              <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="name">19-tail-recursion.rho</span>
+              <span class="card-expect" data-badge></span>
+              <button class="btn btn-small btn-run" type="button" data-i18n="pg.run">Run</button>
+            </figcaption>
+            <pre class="code"><code><!-- @code --></code></pre>
+            <div class="run-output" data-state="idle" data-i18n="card.idle">Compiles and runs in your browser.</div>
+          </figure>
+        </div>
+        </div>
+      </section>
+
+      <section class="examples-group" id="types">
+        <h2 data-i18n="examples.group.types">GROUP-types</h2>
+        <p data-i18n="examples.group.types.lede">LEDE-types</p>
+        <div class="examples-grid">
+        <div class="example-entry">
+          <h3 data-example-title="02-structs-and-traits.rho">Structs and traits</h3>
+          <figure class="code-card" data-example="02-structs-and-traits.rho" data-badge>
+            <figcaption class="code-card-bar">
+              <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="name">02-structs-and-traits.rho</span>
+              <span class="card-expect" data-badge></span>
+              <button class="btn btn-small btn-run" type="button" data-i18n="pg.run">Run</button>
+            </figcaption>
+            <pre class="code"><code><!-- @code --></code></pre>
+            <div class="run-output" data-state="idle" data-i18n="card.idle">Compiles and runs in your browser.</div>
+          </figure>
+        </div>
+        <div class="example-entry">
+          <h3 data-example-title="10-generics.rho">Generics</h3>
+          <figure class="code-card" data-example="10-generics.rho" data-badge>
+            <figcaption class="code-card-bar">
+              <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="name">10-generics.rho</span>
+              <span class="card-expect" data-badge></span>
+              <button class="btn btn-small btn-run" type="button" data-i18n="pg.run">Run</button>
+            </figcaption>
+            <pre class="code"><code><!-- @code --></code></pre>
+            <div class="run-output" data-state="idle" data-i18n="card.idle">Compiles and runs in your browser.</div>
+          </figure>
+        </div>
+        <div class="example-entry">
+          <h3 data-example-title="13-trait-bounds.rho">Trait bounds on generics</h3>
+          <figure class="code-card" data-example="13-trait-bounds.rho" data-badge>
+            <figcaption class="code-card-bar">
+              <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="name">13-trait-bounds.rho</span>
+              <span class="card-expect" data-badge></span>
+              <button class="btn btn-small btn-run" type="button" data-i18n="pg.run">Run</button>
+            </figcaption>
+            <pre class="code"><code><!-- @code --></code></pre>
+            <div class="run-output" data-state="idle" data-i18n="card.idle">Compiles and runs in your browser.</div>
+          </figure>
+        </div>
+        <div class="example-entry">
+          <h3 data-example-title="21-dynamic-dispatch.rho">Dynamic dispatch with dyn Trait</h3>
+          <figure class="code-card" data-example="21-dynamic-dispatch.rho" data-badge>
+            <figcaption class="code-card-bar">
+              <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="name">21-dynamic-dispatch.rho</span>
+              <span class="card-expect" data-badge></span>
+              <button class="btn btn-small btn-run" type="button" data-i18n="pg.run">Run</button>
+            </figcaption>
+            <pre class="code"><code><!-- @code --></code></pre>
+            <div class="run-output" data-state="idle" data-i18n="card.idle">Compiles and runs in your browser.</div>
+          </figure>
+        </div>
+        <div class="example-entry">
+          <h3 data-example-title="22-tuples-and-operators.rho">Tuples and operators</h3>
+          <figure class="code-card" data-example="22-tuples-and-operators.rho" data-badge>
+            <figcaption class="code-card-bar">
+              <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="name">22-tuples-and-operators.rho</span>
+              <span class="card-expect" data-badge></span>
+              <button class="btn btn-small btn-run" type="button" data-i18n="pg.run">Run</button>
+            </figcaption>
+            <pre class="code"><code><!-- @code --></code></pre>
+            <div class="run-output" data-state="idle" data-i18n="card.idle">Compiles and runs in your browser.</div>
+          </figure>
+        </div>
+        </div>
+      </section>
+
+      <section class="examples-group" id="patterns">
+        <h2 data-i18n="examples.group.patterns">GROUP-patterns</h2>
+        <p data-i18n="examples.group.patterns.lede">LEDE-patterns</p>
+        <div class="examples-grid">
+        <div class="example-entry">
+          <h3 data-example-title="08-for-and-patterns.rho">For loops and match patterns</h3>
+          <figure class="code-card" data-example="08-for-and-patterns.rho" data-badge>
+            <figcaption class="code-card-bar">
+              <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="name">08-for-and-patterns.rho</span>
+              <span class="card-expect" data-badge></span>
+              <button class="btn btn-small btn-run" type="button" data-i18n="pg.run">Run</button>
+            </figcaption>
+            <pre class="code"><code><!-- @code --></code></pre>
+            <div class="run-output" data-state="idle" data-i18n="card.idle">Compiles and runs in your browser.</div>
+          </figure>
+        </div>
+        <div class="example-entry">
+          <h3 data-example-title="14-match-guards.rho">Match guards, or and range patterns</h3>
+          <figure class="code-card" data-example="14-match-guards.rho" data-badge>
+            <figcaption class="code-card-bar">
+              <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="name">14-match-guards.rho</span>
+              <span class="card-expect" data-badge></span>
+              <button class="btn btn-small btn-run" type="button" data-i18n="pg.run">Run</button>
+            </figcaption>
+            <pre class="code"><code><!-- @code --></code></pre>
+            <div class="run-output" data-state="idle" data-i18n="card.idle">Compiles and runs in your browser.</div>
+          </figure>
+        </div>
+        <div class="example-entry">
+          <h3 data-example-title="16-struct-patterns.rho">Struct patterns</h3>
+          <figure class="code-card" data-example="16-struct-patterns.rho" data-badge>
+            <figcaption class="code-card-bar">
+              <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="name">16-struct-patterns.rho</span>
+              <span class="card-expect" data-badge></span>
+              <button class="btn btn-small btn-run" type="button" data-i18n="pg.run">Run</button>
+            </figcaption>
+            <pre class="code"><code><!-- @code --></code></pre>
+            <div class="run-output" data-state="idle" data-i18n="card.idle">Compiles and runs in your browser.</div>
+          </figure>
+        </div>
+        <div class="example-entry">
+          <h3 data-example-title="23-patterns-strings.rho">Matching strings and character ranges</h3>
+          <figure class="code-card" data-example="23-patterns-strings.rho" data-badge>
+            <figcaption class="code-card-bar">
+              <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="name">23-patterns-strings.rho</span>
+              <span class="card-expect" data-badge></span>
+              <button class="btn btn-small btn-run" type="button" data-i18n="pg.run">Run</button>
+            </figcaption>
+            <pre class="code"><code><!-- @code --></code></pre>
+            <div class="run-output" data-state="idle" data-i18n="card.idle">Compiles and runs in your browser.</div>
+          </figure>
+        </div>
+        </div>
+      </section>
+
+      <section class="examples-group" id="collections">
+        <h2 data-i18n="examples.group.collections">GROUP-collections</h2>
+        <p data-i18n="examples.group.collections.lede">LEDE-collections</p>
+        <div class="examples-grid">
+        <div class="example-entry">
+          <h3 data-example-title="04-collections.rho">Collections</h3>
+          <figure class="code-card" data-example="04-collections.rho" data-badge>
+            <figcaption class="code-card-bar">
+              <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="name">04-collections.rho</span>
+              <span class="card-expect" data-badge></span>
+              <button class="btn btn-small btn-run" type="button" data-i18n="pg.run">Run</button>
+            </figcaption>
+            <pre class="code"><code><!-- @code --></code></pre>
+            <div class="run-output" data-state="idle" data-i18n="card.idle">Compiles and runs in your browser.</div>
+          </figure>
+        </div>
+        <div class="example-entry">
+          <h3 data-example-title="17-sets-bytes-maps.rho">Sets, bytes and map snapshots</h3>
+          <figure class="code-card" data-example="17-sets-bytes-maps.rho" data-badge>
+            <figcaption class="code-card-bar">
+              <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="name">17-sets-bytes-maps.rho</span>
+              <span class="card-expect" data-badge></span>
+              <button class="btn btn-small btn-run" type="button" data-i18n="pg.run">Run</button>
+            </figcaption>
+            <pre class="code"><code><!-- @code --></code></pre>
+            <div class="run-output" data-state="idle" data-i18n="card.idle">Compiles and runs in your browser.</div>
+          </figure>
+        </div>
+        </div>
+      </section>
+
+      <section class="examples-group" id="text">
+        <h2 data-i18n="examples.group.text">GROUP-text</h2>
+        <p data-i18n="examples.group.text.lede">LEDE-text</p>
+        <div class="examples-grid">
+        <div class="example-entry">
+          <h3 data-example-title="12-casts-and-bytes.rho">Casts and the byte law</h3>
+          <figure class="code-card" data-example="12-casts-and-bytes.rho" data-badge>
+            <figcaption class="code-card-bar">
+              <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="name">12-casts-and-bytes.rho</span>
+              <span class="card-expect" data-badge></span>
+              <button class="btn btn-small btn-run" type="button" data-i18n="pg.run">Run</button>
+            </figcaption>
+            <pre class="code"><code><!-- @code --></code></pre>
+            <div class="run-output" data-state="idle" data-i18n="card.idle">Compiles and runs in your browser.</div>
+          </figure>
+        </div>
+        <div class="example-entry">
+          <h3 data-example-title="20-strings.rho">Strings, character by character</h3>
+          <figure class="code-card" data-example="20-strings.rho" data-badge>
+            <figcaption class="code-card-bar">
+              <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="name">20-strings.rho</span>
+              <span class="card-expect" data-badge></span>
+              <button class="btn btn-small btn-run" type="button" data-i18n="pg.run">Run</button>
+            </figcaption>
+            <pre class="code"><code><!-- @code --></code></pre>
+            <div class="run-output" data-state="idle" data-i18n="card.idle">Compiles and runs in your browser.</div>
+          </figure>
+        </div>
+        </div>
+      </section>
+
+      <section class="examples-group" id="errors">
+        <h2 data-i18n="examples.group.errors">GROUP-errors</h2>
+        <p data-i18n="examples.group.errors.lede">LEDE-errors</p>
+        <div class="examples-grid">
+        <div class="example-entry">
+          <h3 data-example-title="03-result.rho">Result and the ? operator</h3>
+          <figure class="code-card" data-example="03-result.rho" data-badge>
+            <figcaption class="code-card-bar">
+              <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="name">03-result.rho</span>
+              <span class="card-expect" data-badge></span>
+              <button class="btn btn-small btn-run" type="button" data-i18n="pg.run">Run</button>
+            </figcaption>
+            <pre class="code"><code><!-- @code --></code></pre>
+            <div class="run-output" data-state="idle" data-i18n="card.idle">Compiles and runs in your browser.</div>
+          </figure>
+        </div>
+        <div class="example-entry">
+          <h3 data-example-title="18-read-line.rho">Reading standard input</h3>
+          <figure class="code-card" data-example="18-read-line.rho" data-badge>
+            <figcaption class="code-card-bar">
+              <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="name">18-read-line.rho</span>
+              <span class="card-expect" data-badge></span>
+              <button class="btn btn-small btn-run" type="button" data-i18n="pg.run">Run</button>
+            </figcaption>
+            <pre class="code"><code><!-- @code --></code></pre>
+            <div class="run-output" data-state="idle" data-i18n="card.idle">Compiles and runs in your browser.</div>
+          </figure>
+        </div>
+        <div class="example-entry">
+          <h3 data-example-title="24-stderr.rho">Writing to standard error</h3>
+          <figure class="code-card" data-example="24-stderr.rho" data-badge>
+            <figcaption class="code-card-bar">
+              <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="name">24-stderr.rho</span>
+              <span class="card-expect" data-badge></span>
+              <button class="btn btn-small btn-run" type="button" data-i18n="pg.run">Run</button>
+            </figcaption>
+            <pre class="code"><code><!-- @code --></code></pre>
+            <div class="run-output" data-state="idle" data-i18n="card.idle">Compiles and runs in your browser.</div>
+          </figure>
+        </div>
+        </div>
+      </section>
+
+      <section class="examples-group" id="memory">
+        <h2 data-i18n="examples.group.memory">GROUP-memory</h2>
+        <p data-i18n="examples.group.memory.lede">LEDE-memory</p>
+        <div class="examples-grid">
+        <div class="example-entry">
+          <h3 data-example-title="05-weak.rho">Deterministic lifetimes with weak[T]</h3>
+          <figure class="code-card" data-example="05-weak.rho" data-badge>
+            <figcaption class="code-card-bar">
+              <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="name">05-weak.rho</span>
+              <span class="card-expect" data-badge></span>
+              <button class="btn btn-small btn-run" type="button" data-i18n="pg.run">Run</button>
+            </figcaption>
+            <pre class="code"><code><!-- @code --></code></pre>
+            <div class="run-output" data-state="idle" data-i18n="card.idle">Compiles and runs in your browser.</div>
+          </figure>
+        </div>
+        <div class="example-entry">
+          <h3 data-example-title="26-bounds-and-unchecked.rho">Bounds checks and the unchecked hatch</h3>
+          <figure class="code-card" data-example="26-bounds-and-unchecked.rho" data-badge>
+            <figcaption class="code-card-bar">
+              <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="name">26-bounds-and-unchecked.rho</span>
+              <span class="card-expect" data-badge></span>
+              <button class="btn btn-small btn-run" type="button" data-i18n="pg.run">Run</button>
+            </figcaption>
+            <pre class="code"><code><!-- @code --></code></pre>
+            <div class="run-output" data-state="idle" data-i18n="card.idle">Compiles and runs in your browser.</div>
+          </figure>
+        </div>
+        </div>
+      </section>
+
+      <section class="examples-group" id="capstone">
+        <h2 data-i18n="examples.group.capstone">GROUP-capstone</h2>
+        <p data-i18n="examples.group.capstone.lede">LEDE-capstone</p>
+        <div class="examples-grid">
+        <div class="example-entry">
+          <h3 data-example-title="25-word-frequency.rho">Word frequency — traits, maps and tuples together</h3>
+          <figure class="code-card" data-example="25-word-frequency.rho" data-badge>
+            <figcaption class="code-card-bar">
+              <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="name">25-word-frequency.rho</span>
+              <span class="card-expect" data-badge></span>
+              <button class="btn btn-small btn-run" type="button" data-i18n="pg.run">Run</button>
+            </figcaption>
+            <pre class="code"><code><!-- @code --></code></pre>
+            <div class="run-output" data-state="idle" data-i18n="card.idle">Compiles and runs in your browser.</div>
+          </figure>
+        </div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <footer>
+    <div class="wrap">
+      <span data-i18n="footer.license">rho · MIT License</span>
+      <nav aria-label="Project links" data-i18n-attr="aria-label:footer.links">
+        <a href="https://github.com/play-rho/rho">GitHub</a>
+        <a href="https://github.com/play-rho/rho/blob/master/README.md" data-i18n="footer.readme">README</a>
+        <a href="https://github.com/play-rho/rho/blob/master/CHANGELOG.md" data-i18n="footer.changelog">Changelog</a>
+        <a href="https://github.com/play-rho/rho/blob/master/spec/overview.md" data-i18n="footer.overview">Language overview</a>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>

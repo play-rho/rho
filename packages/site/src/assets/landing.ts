@@ -15,7 +15,8 @@ import {
   type RunResult,
 } from "@play-rho/playground/core";
 import { DEFAULT_LIMIT_MS, runInWorker } from "./runner.js";
-import { applyLang, initLangSwitch, initialLang, onLangChange, t, tf } from "./i18n.js";
+import { LANDING_COPY } from "./landing-copy.js";
+import { applyLang, initLangSwitch, initialLang, onLangChange, registerCopy, t, tf } from "./i18n.js";
 
 const programs = new Map<string, string>();
 for (const example of [...examples, ...benchmarks]) {
@@ -127,11 +128,21 @@ function showRun(output: HTMLElement, result: RunResult): void {
 /** The latest result of each card, so a language switch can re-render them. */
 const cardResults = new Map<HTMLElement, RunResult>();
 
-async function runCard(card: HTMLElement): Promise<void> {
+/**
+ * The program a card runs: a referenced example file's source, or — for a
+ * `data-inline` card — the card's own code text, which the build highlighted
+ * in place, so reading it back yields exactly the source that is shown.
+ */
+function cardProgram(card: HTMLElement): string | undefined {
   const file = card.dataset["example"];
+  if (file !== undefined) return programs.get(file);
+  return card.querySelector<HTMLElement>(".code code")?.textContent ?? undefined;
+}
+
+async function runCard(card: HTMLElement): Promise<void> {
   const output = card.querySelector<HTMLElement>(".run-output");
   const button = card.querySelector<HTMLButtonElement>(".btn-run");
-  const program = file === undefined ? undefined : programs.get(file);
+  const program = cardProgram(card);
   if (output === null || button === null || program === undefined) return;
 
   button.disabled = true;
@@ -206,10 +217,11 @@ async function runBenchmarks(): Promise<void> {
   }
 }
 
-for (const card of document.querySelectorAll<HTMLElement>("[data-example]")) {
+for (const card of document.querySelectorAll<HTMLElement>("[data-example], [data-inline]")) {
   card.querySelector(".btn-run")?.addEventListener("click", () => void runCard(card));
 }
 byId("run-benchmarks").addEventListener("click", () => void runBenchmarks());
+registerCopy(LANDING_COPY);
 applyLang(initialLang());
 document.title = t("landing.title");
 initLangSwitch();
@@ -244,11 +256,11 @@ if (connection?.saveData !== true && "requestIdleCallback" in window) {
  */
 async function selftest(): Promise<void> {
   const cards: Array<Record<string, string>> = [];
-  for (const card of document.querySelectorAll<HTMLElement>("[data-example]")) {
+  for (const card of document.querySelectorAll<HTMLElement>("[data-example], [data-inline]")) {
     await runCard(card);
     const output = card.querySelector<HTMLElement>(".run-output");
     cards.push({
-      file: card.dataset["example"] ?? "",
+      file: card.dataset["example"] ?? card.dataset["name"] ?? "",
       state: output?.dataset["state"] ?? "",
       output: output?.textContent ?? "",
     });

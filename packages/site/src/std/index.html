@@ -1,0 +1,277 @@
+<!doctype html>
+<html lang="en" data-page="std">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>rho — the standard library</title>
+  <meta name="description" content="The rho standard library: 25 units of production rho under std/, from json and csv to math, sort, text and hash — included only when a program uses them." data-i18n-attr="content:std.meta">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230c1016'/%3E%3Ctext x='32' y='47' font-size='44' text-anchor='middle' fill='%2340d6c4' font-family='Georgia,serif'%3Eρ%3C/text%3E%3C/svg%3E">
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem("rho.lang");
+        var lang = saved === "zh" || saved === "en"
+          ? saved
+          : (navigator.language || "").toLowerCase().indexOf("zh") === 0 ? "zh" : "en";
+        var root = document.documentElement;
+        root.dataset.lang = lang;
+        root.lang = lang === "zh" ? "zh-CN" : "en";
+      } catch (error) { /* storage unavailable: the page default (English) stays. */ }
+    })();
+  </script>
+  <link rel="stylesheet" href="../assets/site.css">
+  <script type="module" src="../assets/docs.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="wrap">
+      <a class="brand" href="../"><span class="glyph">ρ</span>rho<span class="tag">0.1</span></a>
+      <nav aria-label="Sections" data-i18n-attr="aria-label:nav.sections">
+        <a href="./" data-i18n="nav.guide">Guide</a>
+        <a href="../interop/" class="optional" data-i18n="nav.interop">Interop</a>
+        <a href="../examples/" data-i18n="nav.examples">Examples</a>
+        <a href="../std/" class="optional" aria-current="page" data-i18n="nav.std">Std</a>
+        <a href="../playground/" data-i18n="nav.playground">Playground</a>
+        <a href="https://github.com/play-rho/rho" class="optional" data-i18n="nav.github">GitHub&nbsp;↗</a>
+      </nav>
+      <div class="lang-switch" role="group" aria-label="Language" data-i18n-attr="aria-label:lang.switch.aria">
+        <button type="button" class="lang-btn" data-lang-choice="en" aria-pressed="true">EN</button>
+        <button type="button" class="lang-btn" data-lang-choice="zh" aria-pressed="false">中文</button>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <section class="page-head">
+      <div class="wrap">
+        <p class="eyebrow" data-i18n="std.eyebrow">The standard library</p>
+        <h1 data-i18n-html="std.head">The standard library, <em>in rho itself</em></h1>
+        <p class="lede" data-i18n-html="std.lede">
+          Twenty-five units of production rho under <code>std/</code> — parsing, codecs, numbers,
+          text, containers, testing — every one written in rho and compiled through the same
+          pipeline your programs take. The reference below is generated from the units' own
+          sources; nothing on this page is maintained by hand.
+        </p>
+        <div class="actions">
+          <a class="btn btn-primary" href="#try" data-i18n="std.try.cta">Run a few units ↓</a>
+          <a class="btn" href="https://github.com/play-rho/rho/tree/master/std" data-i18n="std.source">std/ on GitHub ↗</a>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="try">
+      <div class="wrap">
+        <div class="section-head">
+          <p class="eyebrow" data-i18n="std.try.eyebrow">Try them</p>
+          <h2 data-i18n="std.try.title">Four units, running here</h2>
+          <p data-i18n-html="std.try.lede">
+            The cards compile against the real unit sources — the same files the reference below is
+            generated from — exactly the way <code>rho</code> resolves an
+            <code>import "json.rho";</code> on disk.
+          </p>
+        </div>
+
+        <div class="guide-stop std-card-stop">
+          <div>
+            <h3>json</h3>
+            <p data-i18n-html="std.try.json">
+              A JSON parser, serializer and structural equality, with positioned errors and the
+              number law JavaScript's own <code>JSON.parse</code> follows. Documents are
+              <code>Bytes</code>, members stay key-sorted, and <code>serialize</code> is canonical:
+              <code>serialize(parse(text))</code> reparses to an equal value.
+            </p>
+          </div>
+          <div class="guide-cards">
+            <figure class="code-card" data-inline data-expect="242" data-name="json.rho demo" data-needs="json.rho">
+              <figcaption class="code-card-bar">
+                <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+                <span class="name">import "json.rho";</span>
+                <span class="card-expect" data-badge></span>
+                <button class="btn btn-small btn-run" type="button" data-i18n="pg.run">Run</button>
+              </figcaption>
+              <pre class="code"><code><!-- @rho
+import "json.rho";
+
+fn theAnswer(doc: json::Json) -> i32 {
+  match json::findMember(doc, "answer".into_bytes()) {
+    Some(v) => match json::asInt(v) {
+      Some(n) => n as i32,
+      None => 0,
+    },
+    None => 0,
+  }
+}
+
+fn main() -> i32 {
+  match json::parse("{\"answer\": 42, \"pi\": 3.14}".into_bytes()) {
+    Result::Err(_) => 0,
+    Result::Ok(doc) => theAnswer(doc) + json::memberCount(doc) * 100,
+  }
+}
+--></code></pre>
+              <div class="run-output" data-state="idle" data-i18n="card.idle">Compiles and runs in your browser.</div>
+            </figure>
+          </div>
+        </div>
+
+        <div class="guide-stop std-card-stop">
+          <div>
+            <h3>sort</h3>
+            <p data-i18n-html="std.try.sort">
+              A stable merge sort over a caller-supplied <code>less</code> function, plus the
+              ordered-array helpers: binary search bounds, dedup, slices, retain, concat.
+            </p>
+          </div>
+          <div class="guide-cards">
+            <figure class="code-card" data-inline data-expect="204" data-name="sort.rho demo" data-needs="sort.rho">
+              <figcaption class="code-card-bar">
+                <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+                <span class="name">import "sort.rho";</span>
+                <span class="card-expect" data-badge></span>
+                <button class="btn btn-small btn-run" type="button" data-i18n="pg.run">Run</button>
+              </figcaption>
+              <pre class="code"><code><!-- @rho
+import "sort.rho";
+
+fn byLen(a: string, b: string) -> bool {
+  str_len(a) < str_len(b)
+}
+
+fn main() -> i32 {
+  let words: Array[string] = array_new();
+  words.push("pear");
+  words.push("fig");
+  words.push("banana");
+  words.push("kiwi");
+  sort::sortBy(words, byLen);
+  // stable: the two 4-letter words keep their order
+  let score = if words.get(0) == "fig" { 10 } else { 0 };
+  let found = sort::lowerBound(words, "kiwi", byLen);
+  score + found * 100 + words.len()
+}
+--></code></pre>
+              <div class="run-output" data-state="idle" data-i18n="card.idle">Compiles and runs in your browser.</div>
+            </figure>
+          </div>
+        </div>
+
+        <div class="guide-stop std-card-stop">
+          <div>
+            <h3>text</h3>
+            <p data-i18n-html="std.try.text">
+              String helpers over the language's opaque UTF-8 values: trim, split, join, replace,
+              case mapping, padding, comparisons, and a validating UTF-8 decoder with an incremental
+              feed.
+            </p>
+          </div>
+          <div class="guide-cards">
+            <figure class="code-card" data-inline data-expect="34" data-name="text.rho demo" data-needs="text.rho">
+              <figcaption class="code-card-bar">
+                <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+                <span class="name">import "text.rho";</span>
+                <span class="card-expect" data-badge></span>
+                <button class="btn btn-small btn-run" type="button" data-i18n="pg.run">Run</button>
+              </figcaption>
+              <pre class="code"><code><!-- @rho
+import "text.rho";
+
+fn main() -> i32 {
+  let messy = "  Hello, rho. Hello, wasm.  ";
+  let line = text::trim(messy);
+  let parts = text::split(line, ", ");
+  let rejoined = text::join(parts, " & ");
+  let upper = text::toUpper(rejoined);
+  let hits = match text::indexOf(upper, "RHO") {
+    Some(at) => at,
+    None => 0 - 1,
+  };
+  str_len(upper) + hits
+}
+--></code></pre>
+              <div class="run-output" data-state="idle" data-i18n="card.idle">Compiles and runs in your browser.</div>
+            </figure>
+          </div>
+        </div>
+
+        <div class="guide-stop std-card-stop">
+          <div>
+            <h3>math</h3>
+            <p data-i18n-html="std.try.math">
+              Floating-point functions written in rho with no wasm intrinsics — faithful ports of
+              the classic fdlibm algorithms, validated against the host libm by seeded grid tests.
+            </p>
+          </div>
+          <div class="guide-cards">
+            <figure class="code-card" data-inline data-expect="1111" data-name="math.rho demo" data-needs="math.rho">
+              <figcaption class="code-card-bar">
+                <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+                <span class="name">import "math.rho";</span>
+                <span class="card-expect" data-badge></span>
+                <button class="btn btn-small btn-run" type="button" data-i18n="pg.run">Run</button>
+              </figcaption>
+              <pre class="code"><code><!-- @rho
+import "math.rho";
+
+fn near(a: f64, b: f64) -> bool {
+  let d = a - b;
+  if d < 0.0 {
+    -d
+  } else {
+    d
+  } < 1e-9
+}
+
+fn main() -> i32 {
+  let mut score = 0;
+  if near(math::sqrt(2.0), 1.4142135623730951) {
+    score += 1;
+  }
+  if near(math::pow(2.0, 10.0), 1024.0) {
+    score += 10;
+  }
+  if near(math::exp(1.0), 2.718281828459045) {
+    score += 100;
+  }
+  if near(math::sin(0.0), 0.0) {
+    score += 1000;
+  }
+  score
+}
+--></code></pre>
+              <div class="run-output" data-state="idle" data-i18n="card.idle">Compiles and runs in your browser.</div>
+            </figure>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="reference">
+      <div class="wrap">
+        <div class="section-head">
+          <p class="eyebrow" data-i18n="std.reference.eyebrow">The reference</p>
+          <h2 data-i18n="std.reference.title">One section per unit</h2>
+          <p data-i18n-html="std.reference.lede">
+            Every exported function with its exact signature, generated from the unit sources at
+            build time. A unit joins the compiled module only when a program imports it — unused
+            units contribute nothing, which is why the kernel examples stay a few kilobytes.
+          </p>
+        </div>
+        <div class="std-toc" id="std-toc"><!-- @std-toc --></div>
+        <div id="std-units"><!-- @std-units --></div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="wrap">
+      <span data-i18n="footer.license">rho · MIT License</span>
+      <nav aria-label="Project links" data-i18n-attr="aria-label:footer.links">
+        <a href="https://github.com/play-rho/rho">GitHub</a>
+        <a href="https://github.com/play-rho/rho/blob/master/README.md" data-i18n="footer.readme">README</a>
+        <a href="https://github.com/play-rho/rho/blob/master/CHANGELOG.md" data-i18n="footer.changelog">Changelog</a>
+        <a href="https://github.com/play-rho/rho/blob/master/spec/overview.md" data-i18n="footer.overview">Language overview</a>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>

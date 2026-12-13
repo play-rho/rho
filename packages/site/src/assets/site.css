@@ -1829,13 +1829,358 @@ footer a:hover {
   font-size: 0.9rem;
 }
 
-/* ---------- 17. Responsive ---------- */
+/* The landing page's interop teaser: rho beside its generated declarations. */
+.teaser-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.teaser-more {
+  margin: 18px 0 0;
+  font-weight: 600;
+}
+
+/* ---------- 17. Docs pages: head, demo, glue, std reference, gallery ---------- */
+
+/* The page head every docs page opens with: a quieter hero. */
+.page-head {
+  position: relative;
+  padding: 72px 0 64px;
+  overflow: hidden;
+  border-bottom: 1px solid var(--border);
+}
+
+.page-head::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(900px 420px at 12% -16%, var(--bg-glow), transparent 64%);
+  pointer-events: none;
+}
+
+.page-head .wrap {
+  position: relative;
+  z-index: 1;
+  max-width: 860px;
+}
+
+.page-head h1 {
+  margin: 0 0 18px;
+  font-size: clamp(1.9rem, 3.6vw, 2.7rem);
+  line-height: 1.12;
+  letter-spacing: -0.025em;
+}
+
+.page-head h1 em {
+  font-style: normal;
+  color: var(--accent);
+}
+
+.page-head .lede {
+  margin: 0 0 26px;
+  max-width: 42em;
+  font-size: 1.08rem;
+  color: var(--muted);
+}
+
+.page-head .actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+}
+
+/* The documented-result badge in a card bar: what main() must return. */
+.card-expect {
+  flex: none;
+  padding: 2px 9px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--panel-soft);
+  color: var(--accent);
+  font-family: var(--mono);
+  font-size: 0.76rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.run-output .printed {
+  flex-basis: 100%;
+  color: var(--muted);
+  font-size: 0.84rem;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+/* The interop demo: the editable module and its exports panel side by side. */
+.demo-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.demo-editor {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.demo-editor > .label,
+.demo-editor .label {
+  color: var(--faint);
+  font-size: 0.74rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.demo-editor textarea {
+  width: 100%;
+  min-height: 430px;
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--code-bg);
+  color: var(--code-text);
+  box-shadow: var(--shadow-md);
+  font-family: var(--mono);
+  font-size: 13.6px;
+  line-height: 1.68;
+  tab-size: 2;
+  resize: vertical;
+  outline: none;
+}
+
+.demo-editor textarea:focus {
+  border-color: var(--accent);
+}
+
+.demo-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.demo-status {
+  flex: 1;
+  min-width: 0;
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 0.82rem;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.demo-status.is-error {
+  color: var(--err);
+}
+
+.demo-note {
+  margin: 0;
+  font-size: 0.84rem;
+}
+
+.demo-grid .exports {
+  max-height: 480px;
+}
+
+/* The generated glue beside the generated declarations. */
+.glue-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+  gap: 16px;
+  align-items: start;
+  margin-top: 18px;
+}
+
+.usage-card {
+  margin-top: 16px;
+}
+
+.usage-caption {
+  padding: 10px 20px 12px;
+  border-top: 1px solid var(--border);
+  background: color-mix(in srgb, var(--panel) 55%, transparent);
+  color: var(--muted);
+  font-size: 0.88rem;
+}
+
+.contract-read {
+  margin: 22px 0 0;
+  font-size: 0.95rem;
+}
+
+/* The boundary table names its parameter kinds inline. */
+.boundary-table td {
+  white-space: normal;
+}
+
+.boundary-table th[scope="row"] {
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 0.88rem;
+  letter-spacing: 0;
+  text-transform: none;
+  white-space: normal;
+}
+
+/* The guide: each stop teaches with prose beside a runnable card. */
+.guide-stop {
+  display: grid;
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+  gap: 36px;
+  align-items: start;
+  padding: 30px 0;
+}
+
+.guide-stop + .guide-stop {
+  border-top: 1px solid var(--border);
+}
+
+.guide-stop > div:first-child {
+  padding-top: 8px;
+}
+
+.guide-stop h2 {
+  margin: 0 0 10px;
+  font-size: 1.4rem;
+  letter-spacing: -0.015em;
+}
+
+.guide-stop p {
+  margin: 0 0 10px;
+  color: var(--muted);
+}
+
+.guide-stop .code-card {
+  margin: 0;
+}
+
+/* The examples gallery: themed groups of cards. */
+.examples-group {
+  padding: 26px 0;
+}
+
+.examples-group + .examples-group {
+  border-top: 1px solid var(--border);
+}
+
+.examples-group h2 {
+  margin: 0 0 6px;
+  font-size: 1.35rem;
+  letter-spacing: -0.015em;
+}
+
+.examples-group > p {
+  margin: 0 0 16px;
+  color: var(--muted);
+}
+
+.examples-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  align-items: start;
+}
+
+/* The std reference: one section per unit. */
+.std-unit {
+  padding: 26px 0;
+}
+
+.std-unit + .std-unit {
+  border-top: 1px solid var(--border);
+}
+
+.std-unit h3 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 14px;
+  margin: 0 0 8px;
+  font-size: 1.2rem;
+  letter-spacing: -0.01em;
+}
+
+.std-unit .std-name {
+  font-family: var(--mono);
+  color: var(--accent);
+}
+
+.std-unit .std-path {
+  color: var(--faint);
+  font-family: var(--mono);
+  font-size: 0.8rem;
+  font-weight: 400;
+}
+
+.std-unit .std-source {
+  margin-left: auto;
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.std-unit .std-desc {
+  margin: 0 0 12px;
+  max-width: 46em;
+  color: var(--muted);
+  font-size: 0.95rem;
+}
+
+.std-table td {
+  white-space: normal;
+  vertical-align: top;
+}
+
+.std-table td:first-child code {
+  white-space: nowrap;
+}
+
+.std-table .std-doc {
+  color: var(--muted);
+  font-size: 0.88rem;
+}
+
+.std-toc {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 18px;
+}
+
+.std-toc a {
+  padding: 4px 12px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--panel);
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 0.8rem;
+}
+
+.std-toc a:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+  text-decoration: none;
+}
+
+/* ---------- 18. Responsive ---------- */
 
 @media (max-width: 980px) {
   .hero .wrap,
   .tour-stop,
   .get-started,
-  .pg-main {
+  .pg-main,
+  .demo-grid,
+  .glue-grid,
+  .guide-stop,
+  .examples-grid,
+  .teaser-grid {
     grid-template-columns: minmax(0, 1fr);
   }
 
@@ -1913,5 +2258,27 @@ footer a:hover {
 
   .pg-main {
     padding-top: 14px;
+  }
+
+  .page-head {
+    padding: 44px 0 44px;
+  }
+
+  .guide-stop {
+    gap: 16px;
+    padding: 22px 0;
+  }
+
+  .guide-stop > div:first-child {
+    padding-top: 0;
+  }
+
+  .demo-grid {
+    gap: 12px;
+  }
+
+  .demo-editor textarea {
+    min-height: 300px;
+    font-size: 12.5px;
   }
 }

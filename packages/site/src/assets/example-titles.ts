@@ -1,0 +1,49 @@
+/**
+ * The example dropdown's and the examples gallery's titles, by file, in both
+ * languages. The `// title:` header of each example (English) is the
+ * fallback, so a newly added example shows up untranslated rather than
+ * missing; this map only needs entries for the ones worth translating. Keys
+ * are example file names, so the list stays honest with `examples/`.
+ *
+ * Lives apart from the copy dictionaries because only the pages that name
+ * examples (the playground, the examples gallery) should bundle it.
+ */
+
+import { currentLang, type Copy, type Lang } from "./i18n.js";
+
+const EXAMPLE_TITLES: Readonly<Record<string, Readonly<Record<Lang, string>>>> = {
+  "01-fibonacci.rho": { en: "Fibonacci", zh: "斐波那契" },
+  "02-structs-and-traits.rho": { en: "Structs and traits", zh: "结构体与 trait" },
+  "03-result.rho": { en: "Result and the ? operator", zh: "Result 与 ? 运算符" },
+  "04-collections.rho": { en: "Collections", zh: "集合" },
+  "05-weak.rho": { en: "Deterministic lifetimes with weak[T]", zh: "weak[T] 与确定的生命周期" },
+  "06-loops.rho": { en: "Loops", zh: "循环" },
+  "07-numbers.rho": { en: "Numbers, characters and strings", zh: "数字、字符与字符串" },
+  "08-for-and-patterns.rho": { en: "For loops and match patterns", zh: "for 循环与 match 模式" },
+  "09-closures.rho": { en: "Closures and function values", zh: "闭包与函数值" },
+  "10-generics.rho": { en: "Generics", zh: "泛型" },
+  "11-printing.rho": { en: "Printing and string interpolation", zh: "打印与字符串插值" },
+  "12-casts-and-bytes.rho": { en: "Casts and the byte law", zh: "类型转换与 byte 法则" },
+  "13-trait-bounds.rho": { en: "Trait bounds on generics", zh: "泛型上的 trait 约束" },
+  "14-match-guards.rho": { en: "Match guards, or and range patterns", zh: "match 守卫、或模式与范围模式" },
+  "15-shared-captures.rho": { en: "Shared captures and method values", zh: "共享捕获与方法值" },
+  "16-struct-patterns.rho": { en: "Struct patterns", zh: "结构体模式" },
+  "17-sets-bytes-maps.rho": { en: "Sets, bytes and map snapshots", zh: "集合、字节与 Map 快照" },
+  "18-read-line.rho": { en: "Reading standard input", zh: "读取标准输入" },
+  "19-tail-recursion.rho": { en: "Deep tail recursion", zh: "深层尾递归" },
+  "20-strings.rho": { en: "Strings, character by character", zh: "逐个字符处理字符串" },
+  "21-dynamic-dispatch.rho": { en: "Dynamic dispatch with dyn Trait", zh: "dyn Trait 动态派发" },
+  "22-tuples-and-operators.rho": { en: "Tuples, operators and for-over-Map", zh: "元组、运算符与 for 遍历 Map" },
+  "23-patterns-strings.rho": { en: "Matching strings and character ranges", zh: "匹配字符串与字符范围" },
+  "24-stderr.rho": { en: "Writing to standard error", zh: "写入标准错误" },
+  "25-word-frequency.rho": { en: "Word frequency — traits, maps and tuples together", zh: "词频统计：trait、Map 与元组" },
+  "26-bounds-and-unchecked.rho": { en: "Bounds checks and the unchecked hatch", zh: "边界检查与 unchecked 逃生门" },
+};
+
+/** The title of one example, in `lang`; falls back to the file's own title. */
+export function exampleTitle(file: string, original: string, lang: Lang = currentLang()): string {
+  return EXAMPLE_TITLES[file]?.[lang] ?? original;
+}
+
+/** Type re-export so page modules can name the copy shape without two imports. */
+export type { Copy };
