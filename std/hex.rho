@@ -91,7 +91,7 @@ pub fn encode(b: Bytes, upper: bool) -> string {
   let mut out = "";
   let mut i = 0;
   while i < b.len() {
-    let byte = b.get(i);
+    let byte = b[i];
     out += "${digitChar(byte >> 4 & 0xF, upper)}";
     out += "${digitChar(byte & 0xF, upper)}";
     i += 1;
@@ -105,7 +105,7 @@ pub fn encodeStr(s: string, upper: bool) -> string {
   let cs = s.chars();
   let mut i = 0;
   while i < cs.len() {
-    utf8Push(b, cs.get(i) as i32);
+    utf8Push(b, cs[i] as i32);
     i += 1;
   }
   encode(b, upper)
@@ -126,12 +126,12 @@ pub fn decode(s: string) -> Result[Bytes, HexErr] {
   let out: Bytes = bytes_new();
   let mut i = 0;
   while i < n {
-    let hi = digitVal(cs.get(i));
+    let hi = digitVal(cs[i]);
     if hi < 0 {
       let err = HexErr { msg: "invalid hex digit", pos: i };
       return Result::Err(err);
     }
-    let lo = digitVal(cs.get(i + 1));
+    let lo = digitVal(cs[i + 1]);
     if lo < 0 {
       let err = HexErr { msg: "invalid hex digit", pos: i + 1 };
       return Result::Err(err);

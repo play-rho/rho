@@ -115,7 +115,7 @@ fn loadLE(b: Bytes, pos: i32, n: i32) -> i64 {
   let mut i = n;
   while i > 0 {
     i -= 1;
-    v = v << 8 | b.get(pos + i) as i64;
+    v = v << 8 | b[pos + i] as i64;
   }
   v
 }
@@ -124,7 +124,7 @@ fn loadBE(b: Bytes, pos: i32, n: i32) -> i64 {
   let mut v: i64 = 0;
   let mut i = 0;
   while i < n {
-    v = v << 8 | b.get(pos + i) as i64;
+    v = v << 8 | b[pos + i] as i64;
     i += 1;
   }
   v
@@ -137,7 +137,7 @@ pub fn readU8(b: Bytes, pos: i32) -> Result[(i32, i32), BIOErr] {
   if !fits(b, pos, 1) {
     return Result::Err(fail("exhausted", pos));
   }
-  Result::Ok((b.get(pos), pos + 1))
+  Result::Ok((b[pos], pos + 1))
 }
 
 // One byte sign-extended to i32: 0x80 reads as -128.
@@ -273,7 +273,7 @@ pub fn readBytes(b: Bytes, pos: i32, n: i32) -> Result[(Bytes, i32), BIOErr] {
   let out: Bytes = bytes_new();
   let mut i = 0;
   while i < n {
-    out.push(b.get(pos + i));
+    out.push(b[pos + i]);
     i += 1;
   }
   Result::Ok((out, pos + n))
@@ -385,7 +385,7 @@ pub fn writeI64BE(buf: Bytes, v: i64) {
 pub fn writeBytes(buf: Bytes, src: Bytes) {
   let mut i = 0;
   while i < src.len() {
-    buf.push(src.get(i));
+    buf.push(src[i]);
     i += 1;
   }
 }

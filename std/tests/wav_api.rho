@@ -35,7 +35,7 @@ fn bytesEq(a: Bytes, b: Bytes) -> bool {
   }
   let mut i = 0;
   while i < a.len() {
-    if a.get(i) != b.get(i) {
+    if a[i] != b[i] {
       return false;
     }
     i += 1;
@@ -49,7 +49,7 @@ fn samplesEq(a: Array[i32], b: Array[i32]) -> bool {
   }
   let mut i = 0;
   while i < a.len() {
-    if a.get(i) != b.get(i) {
+    if a[i] != b[i] {
       return false;
     }
     i += 1;
@@ -65,7 +65,7 @@ fn withByte(data: Bytes, at: i32, v: i32) -> Bytes {
     if i == at {
       out.push(v & 0xFF);
     } else {
-      out.push(data.get(i));
+      out.push(data[i]);
     }
     i += 1;
   }
@@ -77,7 +77,7 @@ fn skipN(data: Bytes, n: i32) -> Bytes {
   let out = bytes_new();
   let mut i = n;
   while i < data.len() {
-    out.push(data.get(i));
+    out.push(data[i]);
     i += 1;
   }
   out
@@ -88,7 +88,7 @@ fn ascii(s: string) -> Bytes {
   let cs = s.chars();
   let mut i = 0;
   while i < cs.len() {
-    out.push(cs.get(i) as i32);
+    out.push(cs[i] as i32);
     i += 1;
   }
   out
@@ -105,12 +105,12 @@ fn concat(a: Bytes, b: Bytes) -> Bytes {
   let out = bytes_new();
   let mut i = 0;
   while i < a.len() {
-    out.push(a.get(i));
+    out.push(a[i]);
     i += 1;
   }
   let mut j = 0;
   while j < b.len() {
-    out.push(b.get(j));
+    out.push(b[j]);
     j += 1;
   }
   out
@@ -162,7 +162,7 @@ fn main() -> i32 {
         if i > 0 {
           head += ",";
         }
-        head += "${d.samples.get(i)}";
+        head += "${d.samples[i]}";
         i += 1;
       }
       println(head);
@@ -170,7 +170,7 @@ fn main() -> i32 {
       let mut sum: i64 = 0;
       let mut j = 0;
       while j < d.samples.len() {
-        sum += d.samples.get(j) as i64;
+        sum += d.samples[j] as i64;
         j += 1;
       }
       println("sum=${sum}");

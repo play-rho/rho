@@ -46,6 +46,8 @@
 
 import "../../std/json.rho";
 
+import "../../std/text.rho";
+
 import "../shared/srcin.rho";
 
 // --------------------------------------------------------------- tokens --
@@ -287,7 +289,7 @@ fn wordAt(src: Bytes, start: i32, end: i32, w: string) -> bool {
       }
     } else {
       let enc = bytes_new();
-      srcin::utf8PushChar(enc, c);
+      text::utf8Push(enc, c as i32);
       let mut k = 0;
       while k < enc.len() {
         if peek(src, off + k) != enc.get(k) {

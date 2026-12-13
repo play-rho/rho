@@ -107,7 +107,7 @@ pub fn report(s: Suite) -> string {
     if i > 0 {
       out += "\n";
     }
-    out += s.fails.get(i);
+    out += s.fails[i];
     i += 1;
   }
   out
@@ -185,7 +185,7 @@ fn bytesEq(a: Bytes, b: Bytes) -> bool {
   }
   let mut i = 0;
   while i < n {
-    if a.get(i) != b.get(i) {
+    if a[i] != b[i] {
       return false;
     }
     i += 1;

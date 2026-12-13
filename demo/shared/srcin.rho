@@ -8,10 +8,14 @@
 // lexemes and ranges out of. Nothing here owns an escaping rule or a
 // document writer — output goes through the std units' own serializers
 // (json::serialize, csv::writeJson, ini::writeJson, ini::writeIni),
-// whose bytes are what the tools' fixtures pin.
+// whose bytes are what the tools' fixtures pin. The byte image itself is
+// built with std/text's UTF-8 encoder (text::utf8Push), whose width
+// return counts each line's bytes in the same walk.
 //
 // Printing is the callers' business; when a tool needs a document as a
 // string it converts the serializer's Bytes with string::from_bytes.
+
+import "../../std/text.rho";
 
 // How many consecutive empty read_line() results the reader tolerates
 // while deciding whether the empties were blank lines or end of input.
@@ -54,7 +58,9 @@ pub fn readAllLines() -> Array[string] {
   lines
 }
 
-// Bytes a char occupies in UTF-8: 1..4.
+// Bytes a char occupies in UTF-8: 1..4. The width half of std/text's
+// utf8Push law; kept here as a pure query for callers that only measure
+// (rholex walks byte offsets without encoding).
 pub fn utf8Len(c: char) -> i32 {
   let cp = c as i32;
   if cp < 0x80 {
@@ -67,30 +73,6 @@ pub fn utf8Len(c: char) -> i32 {
         3
       } else {
         4
-      }
-    }
-  }
-}
-
-// UTF-8 encode one scalar into `out`.
-pub fn utf8PushChar(out: Bytes, c: char) {
-  let cp = c as i32;
-  if cp < 0x80 {
-    out.push(cp);
-  } else {
-    if cp < 0x800 {
-      out.push(0xC0 | cp >> 6);
-      out.push(0x80 | cp & 0x3F);
-    } else {
-      if cp < 0x10000 {
-        out.push(0xE0 | cp >> 12);
-        out.push(0x80 | cp >> 6 & 0x3F);
-        out.push(0x80 | cp & 0x3F);
-      } else {
-        out.push(0xF0 | cp >> 18);
-        out.push(0x80 | cp >> 12 & 0x3F);
-        out.push(0x80 | cp >> 6 & 0x3F);
-        out.push(0x80 | cp & 0x3F);
       }
     }
   }
@@ -124,9 +106,9 @@ pub fn buildSrc(lines: Array[string]) -> SrcText {
     let mut i = 0;
     let mut n = 0;
     while i < chars.len() {
-      let w = utf8Len(chars.get(i));
-      utf8PushChar(src, chars.get(i));
-      n += w;
+      // Push and count in one call: the width utf8Push returns is the
+      // byte length this line accumulates.
+      n += text::utf8Push(src, chars[i] as i32);
       i += 1;
     }
     src.push(0x0A);

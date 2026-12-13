@@ -103,12 +103,12 @@ fn parseIntIn(s: string, radix: i32, maxNeg: i64, minNeg: i64) -> Result[i64, Pa
   }
   let mut i = 0;
   let mut negative = false;
-  if cs.get(0) == '+' || cs.get(0) == '-' {
-    negative = cs.get(0) == '-';
+  if cs[0] == '+' || cs[0] == '-' {
+    negative = cs[0] == '-';
     i = 1;
   }
-  if radix == 16 && i + 1 < cs.len() && cs.get(i) == '0' {
-    let c1 = cs.get(i + 1);
+  if radix == 16 && i + 1 < cs.len() && cs[i] == '0' {
+    let c1 = cs[i + 1];
     if c1 == 'x' || c1 == 'X' {
       i += 2;
     }
@@ -134,7 +134,7 @@ fn accumNegFrom(cs: Array[char], from: i32, radix: i32) -> Result[i64, ParseErr]
   let mut i = from;
   let mut digits = 0;
   while i < cs.len() {
-    let d = digitVal(cs.get(i), radix);
+    let d = digitVal(cs[i], radix);
     if d < 0 {
       return failI("invalid digit", i);
     }
@@ -232,7 +232,7 @@ fn limbMask() -> i64 {
 }
 
 fn bigTrim(a: Array[i64]) {
-  while a.len() > 0 && a.get(a.len() - 1) == 0 {
+  while a.len() > 0 && a[a.len() - 1] == 0 {
     a.pop();
   }
 }
@@ -246,7 +246,7 @@ fn bigBitLen(a: Array[i64]) -> i32 {
   if a.len() == 0 {
     return 0;
   }
-  let mut v = a.get(a.len() - 1);
+  let mut v = a[a.len() - 1];
   let mut bits = 0;
   while v > 0 {
     v = v >> 1;
@@ -266,8 +266,8 @@ fn bigCmp(a: Array[i64], b: Array[i64]) -> i32 {
   let mut i = a.len();
   while i > 0 {
     i -= 1;
-    let x = a.get(i);
-    let y = b.get(i);
+    let x = a[i];
+    let y = b[i];
     if x < y {
       return -1;
     }
@@ -283,8 +283,8 @@ fn bigMulSmallAdd(a: Array[i64], mul: i64, add: i64) {
   let mut carry = add;
   let mut i = 0;
   while i < a.len() {
-    let cur = a.get(i) * mul + carry;
-    a.set(i, cur & limbMask());
+    let cur = a[i] * mul + carry;
+    a[i] = cur & limbMask();
     carry = cur >> 30;
     i += 1;
   }
@@ -334,7 +334,7 @@ fn bigShl(a: Array[i64], k: i32) -> Array[i64] {
   let mut carry: i64 = 0;
   let mut j = 0;
   while j < a.len() {
-    let cur = a.get(j) << bitShift | carry;
+    let cur = a[j] << bitShift | carry;
     out.push(cur & limbMask());
     carry = cur >> 30;
     j += 1;
@@ -353,7 +353,7 @@ fn bigShrSticky(a: Array[i64], k: i32) -> (Array[i64], bool) {
     let copy: Array[i64] = array_new();
     let mut i = 0;
     while i < a.len() {
-      copy.push(a.get(i));
+      copy.push(a[i]);
       i += 1;
     }
     return (copy, false);
@@ -365,13 +365,13 @@ fn bigShrSticky(a: Array[i64], k: i32) -> (Array[i64], bool) {
   // plus the low `bitShift` bits of limb `limbShift`.
   let mut i = 0;
   while i < limbShift && i < a.len() {
-    if a.get(i) != 0 {
+    if a[i] != 0 {
       sticky = true;
     }
     i += 1;
   }
   if !sticky && bitShift > 0 && limbShift < a.len() {
-    if a.get(limbShift) & (1i64 << bitShift) - 1 != 0 {
+    if a[limbShift] & (1i64 << bitShift) - 1 != 0 {
       sticky = true;
     }
   }
@@ -383,9 +383,9 @@ fn bigShrSticky(a: Array[i64], k: i32) -> (Array[i64], bool) {
   while j < a.len() {
     // Every output limb is a full 30-bit limb of the shifted value: high
     // bits of limb j shifted down, low bits borrowed from limb j+1.
-    let mut cur = a.get(j) >> bitShift;
+    let mut cur = a[j] >> bitShift;
     if j + 1 < a.len() && bitShift > 0 {
-      cur = cur | a.get(j + 1) << 30 - bitShift;
+      cur = cur | a[j + 1] << 30 - bitShift;
     }
     out.push(cur & limbMask());
     j += 1;
@@ -400,18 +400,18 @@ fn bigSubInPlace(a: Array[i64], b: Array[i64]) {
   let mut i = 0;
   while i < a.len() {
     let sub: i64 = if i < b.len() {
-      b.get(i)
+      b[i]
     } else {
       0
     };
-    let mut cur = a.get(i) - sub - borrow;
+    let mut cur = a[i] - sub - borrow;
     if cur < 0 {
       cur = cur + (limbMask() + 1);
       borrow = 1;
     } else {
       borrow = 0;
     }
-    a.set(i, cur & limbMask());
+    a[i] = cur & limbMask();
     i += 1;
   }
   bigTrim(a);
@@ -446,7 +446,7 @@ fn bigBitAt(a: Array[i64], k: i32) -> i64 {
   if limb >= a.len() {
     return 0;
   }
-  let shifted = a.get(limb) >> k - limb * 30;
+  let shifted = a[limb] >> k - limb * 30;
   shifted & 1
 }
 
@@ -455,8 +455,8 @@ fn bigShl1With(a: Array[i64], bit: i64) -> Array[i64] {
   let mut carry = bit;
   let mut i = 0;
   while i < a.len() {
-    let cur = a.get(i) << 1 | carry;
-    a.set(i, cur & limbMask());
+    let cur = a[i] << 1 | carry;
+    a[i] = cur & limbMask();
     carry = cur >> 30;
     i += 1;
   }
@@ -472,7 +472,7 @@ fn bigSetBit(a: Array[i64], k: i32) {
   while a.len() <= limb {
     a.push(0);
   }
-  a.set(limb, a.get(limb) | 1i64 << k - limb * 30);
+  a[limb] |= 1i64 << k - limb * 30;
 }
 
 // The bignum holding the decimal digits `ds` (most significant first),
@@ -481,7 +481,7 @@ fn bigFromDigits(ds: Array[i64]) -> Array[i64] {
   let a: Array[i64] = array_new();
   let mut i = 0;
   while i < ds.len() {
-    bigMulSmallAdd(a, 10, ds.get(i));
+    bigMulSmallAdd(a, 10, ds[i]);
     i += 1;
   }
   a
@@ -508,20 +508,20 @@ fn scanNumber(s: string) -> Result[Scanned, ParseErr] {
   }
   let mut i = 0;
   let mut neg = false;
-  if cs.get(0) == '+' || cs.get(0) == '-' {
-    neg = cs.get(0) == '-';
+  if cs[0] == '+' || cs[0] == '-' {
+    neg = cs[0] == '-';
     i = 1;
   }
   let intStart = i;
-  while i < n && digitVal(cs.get(i), 10) >= 0 {
+  while i < n && digitVal(cs[i], 10) >= 0 {
     i += 1;
   }
   let intLen = i - intStart;
   let mut fracLen = 0;
-  if i < n && cs.get(i) == '.' {
+  if i < n && cs[i] == '.' {
     let fracStart = i + 1;
     let mut j = fracStart;
-    while j < n && digitVal(cs.get(j), 10) >= 0 {
+    while j < n && digitVal(cs[j], 10) >= 0 {
       j += 1;
     }
     fracLen = j - fracStart;
@@ -531,15 +531,15 @@ fn scanNumber(s: string) -> Result[Scanned, ParseErr] {
     return failScanned("no digits", i);
   }
   let mut exp10: i64 = 0;
-  if i < n && (cs.get(i) == 'e' || cs.get(i) == 'E') {
+  if i < n && (cs[i] == 'e' || cs[i] == 'E') {
     i += 1;
     let mut expNeg = false;
-    if i < n && (cs.get(i) == '+' || cs.get(i) == '-') {
-      expNeg = cs.get(i) == '-';
+    if i < n && (cs[i] == '+' || cs[i] == '-') {
+      expNeg = cs[i] == '-';
       i += 1;
     }
     let expStart = i;
-    while i < n && digitVal(cs.get(i), 10) >= 0 {
+    while i < n && digitVal(cs[i], 10) >= 0 {
       i += 1;
     }
     if i == expStart {
@@ -555,7 +555,7 @@ fn scanNumber(s: string) -> Result[Scanned, ParseErr] {
         huge = true;
       }
       if !huge {
-        exp10 = exp10 * 10 + digitVal(cs.get(k), 10) as i64;
+        exp10 = exp10 * 10 + digitVal(cs[k], 10) as i64;
       }
       k += 1;
     }
@@ -574,12 +574,12 @@ fn scanNumber(s: string) -> Result[Scanned, ParseErr] {
   let digits: Array[i64] = array_new();
   let mut k = intStart;
   while k < intStart + intLen {
-    digits.push(digitVal(cs.get(k), 10) as i64);
+    digits.push(digitVal(cs[k], 10) as i64);
     k += 1;
   }
   let mut k2 = intStart + intLen + 1;
   while k2 < intStart + intLen + 1 + fracLen {
-    digits.push(digitVal(cs.get(k2), 10) as i64);
+    digits.push(digitVal(cs[k2], 10) as i64);
     k2 += 1;
   }
   Result::Ok(Scanned { neg: neg, digits: digits, exp10: exp10 - fracLen as i64 })
@@ -607,13 +607,13 @@ pub fn parseF64(s: string) -> Result[f64, ParseErr] {
   let neg = sc.neg;
   // Strip leading zeros.
   let mut start = 0;
-  while start < sc.digits.len() && sc.digits.get(start) == 0 {
+  while start < sc.digits.len() && sc.digits[start] == 0 {
     start += 1;
   }
   // Strip trailing zeros (each one shifts the exponent, not the value).
   let mut end = sc.digits.len();
   let mut exp10 = sc.exp10;
-  while end > start && sc.digits.get(end - 1) == 0 {
+  while end > start && sc.digits[end - 1] == 0 {
     end -= 1;
     exp10 += 1;
   }
@@ -637,7 +637,7 @@ pub fn parseF64(s: string) -> Result[f64, ParseErr] {
   let mut sticky = false;
   let mut k = start + keep;
   while k < end {
-    if sc.digits.get(k) != 0 {
+    if sc.digits[k] != 0 {
       sticky = true;
     }
     k += 1;
@@ -645,7 +645,7 @@ pub fn parseF64(s: string) -> Result[f64, ParseErr] {
   let digs: Array[i64] = array_new();
   let mut k2 = start;
   while k2 < start + keep {
-    digs.push(sc.digits.get(k2));
+    digs.push(sc.digits[k2]);
     k2 += 1;
   }
   // Decimal exponent of the leading digit decides overflow/underflow
@@ -675,7 +675,7 @@ pub fn parseF64(s: string) -> Result[f64, ParseErr] {
     let mut m: i64 = 0;
     let mut i = 0;
     while i < keep {
-      m = m * 10 + digs.get(i);
+      m = m * 10 + digs[i];
       i += 1;
     }
     if m < 9007199254740992 {
@@ -836,11 +836,11 @@ fn bigShrRemainder(v: Array[i64], s: i32) -> Array[i64] {
   let out: Array[i64] = array_new();
   let mut i = 0;
   while i < limbShift && i < v.len() {
-    out.push(v.get(i));
+    out.push(v[i]);
     i += 1;
   }
   if bitShift > 0 && limbShift < v.len() {
-    out.push(v.get(limbShift) & (1i64 << bitShift) - 1);
+    out.push(v[limbShift] & (1i64 << bitShift) - 1);
   }
   bigTrim(out);
   out
@@ -852,7 +852,7 @@ fn toI64Small(a: Array[i64]) -> i64 {
   let mut i = a.len();
   while i > 0 {
     i -= 1;
-    out = out << 30 | a.get(i);
+    out = out << 30 | a[i];
   }
   out
 }
@@ -898,8 +898,8 @@ fn bigAddOne(q: Array[i64]) {
   let mut i = 0;
   let mut carry: i64 = 1;
   while i < q.len() && carry > 0 {
-    let cur = q.get(i) + carry;
-    q.set(i, cur & limbMask());
+    let cur = q[i] + carry;
+    q[i] = cur & limbMask();
     carry = cur >> 30;
     i += 1;
   }

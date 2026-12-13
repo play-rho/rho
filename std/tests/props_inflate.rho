@@ -15,7 +15,7 @@ fn bytesEq(a: Bytes, b: Bytes) -> bool {
   }
   let mut i = 0;
   while i < a.len() {
-    if a.get(i) != b.get(i) {
+    if a[i] != b[i] {
       return false;
     }
     i += 1;
@@ -66,7 +66,7 @@ fn main() -> i32 {
   }, props::genBytes(), 50, 7);
   match r4.shrunk {
     Option::Some(b) => {
-      println("shrink pass=${r4.pass} min=${b.len()} first=${b.get(0)}");
+      println("shrink pass=${r4.pass} min=${b.len()} first=${b[0]}");
     },
     Option::None => {
       println("shrink none");
@@ -106,7 +106,7 @@ fn main() -> i32 {
           let mut same = true;
           let mut i = 0;
           while i < cps.len() {
-            if cps.get(i) != cs.get(i) as i32 {
+            if cps[i] != cs[i] as i32 {
               same = false;
             }
             i += 1;
@@ -125,7 +125,7 @@ fn main() -> i32 {
     let mut acc: i64 = 0;
     let mut i = 0;
     while i < v.len() {
-      acc += v.get(i) as i64;
+      acc += v[i] as i64;
       i += 1;
     }
     v.len() <= 100 && acc <= 214748364700i64

@@ -94,7 +94,7 @@ pub fn errPos(e: JErr) -> i32 {
 
 fn peek(b: Bytes, i: i32) -> i32 {
   if i < b.len() {
-    b.get(i)
+    b[i]
   } else {
     -1
   }
@@ -166,8 +166,8 @@ pub fn bytesCompare(a: Bytes, b: Bytes) -> i32 {
   };
   let mut i = 0;
   while i < n {
-    let x = a.get(i);
-    let y = b.get(i);
+    let x = a[i];
+    let y = b[i];
     if x < y {
       return -1;
     }
@@ -191,7 +191,7 @@ pub fn bytesEqual(a: Bytes, b: Bytes) -> bool {
   }
   let mut i = 0;
   while i < a.len() {
-    if a.get(i) != b.get(i) {
+    if a[i] != b[i] {
       return false;
     }
     i += 1;
@@ -530,7 +530,7 @@ fn keySlot(members: Array[Member], key: Bytes) -> i32 {
   let mut hi = members.len();
   while lo < hi {
     let mid = lo + (hi - lo) / 2;
-    if bytesCompare(members.get(mid).key, key) < 0 {
+    if bytesCompare(members[mid].key, key) < 0 {
       lo = mid + 1;
     } else {
       hi = mid;
@@ -545,17 +545,17 @@ fn keySlot(members: Array[Member], key: Bytes) -> i32 {
 // what an Array-backed member list costs per fresh key.
 fn insertMember(members: Array[Member], key: Bytes, val: Json) {
   let idx = keySlot(members, key);
-  if idx < members.len() && bytesEqual(members.get(idx).key, key) {
-    members.set(idx, Member { key: key, val: val });
+  if idx < members.len() && bytesEqual(members[idx].key, key) {
+    members[idx] = Member { key: key, val: val };
     return;
   }
   members.push(Member { key: key, val: val });
   let mut j = members.len() - 1;
   while j > idx {
-    members.set(j, members.get(j - 1));
+    members[j] = members[j - 1];
     j -= 1;
   }
-  members.set(idx, Member { key: key, val: val });
+  members[idx] = Member { key: key, val: val };
 }
 
 // -------------------------------------------------------------- numbers --
@@ -714,7 +714,7 @@ fn numberFloat(b: Bytes, start: i32, end: i32, neg: bool, expVal: i64) -> f64 {
 fn exactDecimalToDouble(d: Array[byte], e10: i32, neg: bool) -> f64 {
   // Strip leading zeros.
   let mut s = 0;
-  while s < d.len() && d.get(s) as i32 == 0 {
+  while s < d.len() && d[s] as i32 == 0 {
     s += 1;
   }
   if s == d.len() {
@@ -728,7 +728,7 @@ fn exactDecimalToDouble(d: Array[byte], e10: i32, neg: bool) -> f64 {
   // Strip trailing zeros, folding them into the exponent.
   let mut e = d.len();
   let mut exp = e10;
-  while e > s && d.get(e - 1) as i32 == 0 {
+  while e > s && d[e - 1] as i32 == 0 {
     e -= 1;
     exp += 1;
   }
@@ -739,7 +739,7 @@ fn exactDecimalToDouble(d: Array[byte], e10: i32, neg: bool) -> f64 {
   let mut dd: Array[byte] = array_new();
   let mut idx = s;
   while idx < e {
-    dd.push(d.get(idx));
+    dd.push(d[idx]);
     idx += 1;
   }
 
@@ -774,7 +774,7 @@ fn digitsToI64(dd: Array[byte]) -> i64 {
   let mut n: i64 = 0;
   let mut i = 0;
   while i < dd.len() {
-    n = n * 10 + dd.get(i) as i64;
+    n = n * 10 + dd[i] as i64;
     i += 1;
   }
   if n >= 9007199254740992i64 {
@@ -955,7 +955,7 @@ fn bigOne() -> Array[i64] {
 
 fn bigTrim(a: Array[i64]) {
   let mut n = a.len();
-  while n > 0 && a.get(n - 1) == 0 {
+  while n > 0 && a[n - 1] == 0 {
     n -= 1;
   }
   while a.len() > n {
@@ -968,7 +968,7 @@ fn bigIsZero(a: Array[i64]) -> bool {
 }
 
 fn bigIsOdd(a: Array[i64]) -> bool {
-  a.len() > 0 && a.get(0) % 2 == 1
+  a.len() > 0 && a[0] % 2 == 1
 }
 
 // Multiply by a small scalar (<= 10^9) and add a small value.
@@ -977,7 +977,7 @@ fn bigMulSmallAdd(a: Array[i64], mul: i64, add: i64) -> Array[i64] {
   let mut carry = add;
   let mut i = 0;
   while i < a.len() {
-    let acc = a.get(i) * mul + carry;
+    let acc = a[i] * mul + carry;
     out.push(acc & limbMask());
     carry = acc >> limbBits();
     i += 1;
@@ -998,7 +998,7 @@ fn bigFromDigits(dd: Array[byte]) -> Array[i64] {
     let mut v: i64 = 0;
     let mut cnt = 0;
     while i < dd.len() && cnt < 9 {
-      v = v * 10 + dd.get(i) as i64;
+      v = v * 10 + dd[i] as i64;
       i += 1;
       cnt += 1;
     }
@@ -1033,30 +1033,30 @@ fn bigToI64(a: Array[i64]) -> i64 {
     return 0;
   }
   if a.len() == 1 {
-    return a.get(0);
+    return a[0];
   }
-  a.get(0) | a.get(1) << limbBits()
+  a[0] | a[1] << limbBits()
 }
 
 fn bigCompare(a: Array[i64], b: Array[i64]) -> i32 {
   let mut i = a.len();
   while i > b.len() {
-    if a.get(i - 1) != 0 {
+    if a[i - 1] != 0 {
       return 1;
     }
     i -= 1;
   }
   let mut j = b.len();
   while j > a.len() {
-    if b.get(j - 1) != 0 {
+    if b[j - 1] != 0 {
       return -1;
     }
     j -= 1;
   }
   let mut k = a.len();
   while k > 0 {
-    let x = a.get(k - 1);
-    let y = b.get(k - 1);
+    let x = a[k - 1];
+    let y = b[k - 1];
     if x > y {
       return 1;
     }
@@ -1083,20 +1083,20 @@ fn bigMul(a: Array[i64], b: Array[i64]) -> Array[i64] {
   }
   let mut i = 0;
   while i < a.len() {
-    let av = a.get(i);
+    let av = a[i];
     if av != 0 {
       let mut carry: i64 = 0;
       let mut j = 0;
       while j < b.len() {
-        let acc = out.get(i + j) + av * b.get(j) + carry;
-        out.set(i + j, acc & limbMask());
+        let acc = out[i + j] + av * b[j] + carry;
+        out[i + j] = acc & limbMask();
         carry = acc >> limbBits();
         j += 1;
       }
       let mut slot = i + b.len();
       while carry > 0 {
-        let acc = out.get(slot) + carry;
-        out.set(slot, acc & limbMask());
+        let acc = out[slot] + carry;
+        out[slot] = acc & limbMask();
         carry = acc >> limbBits();
         slot += 1;
       }
@@ -1129,7 +1129,7 @@ fn bigBitLen(a: Array[i64]) -> i32 {
   if n == 0 {
     return 0;
   }
-  let top = a.get(n - 1);
+  let top = a[n - 1];
   let mut bits = 0;
   let mut v = top;
   while v > 0 {
@@ -1158,10 +1158,10 @@ fn bigShiftLeft(a: Array[i64], n: i32) -> Array[i64] {
     let mut lo: i64 = 0;
     let mut hi: i64 = 0;
     if loIdx >= 0 && loIdx < alen {
-      lo = a.get(loIdx);
+      lo = a[loIdx];
     }
     if bits > 0 && loIdx >= 1 && loIdx - 1 < alen {
-      hi = a.get(loIdx - 1);
+      hi = a[loIdx - 1];
     }
     let combined = if bits > 0 {
       lo << bits | hi >> limbBits() - bits
@@ -1186,12 +1186,12 @@ fn bigAdd(a: Array[i64], b: Array[i64]) -> Array[i64] {
   };
   while i < n {
     let av: i64 = if i < a.len() {
-      a.get(i)
+      a[i]
     } else {
       0
     };
     let bv: i64 = if i < b.len() {
-      b.get(i)
+      b[i]
     } else {
       0
     };
@@ -1215,11 +1215,11 @@ fn bigSub(a: Array[i64], b: Array[i64]) -> Array[i64] {
   let mut i = 0;
   while i < a.len() {
     let bv: i64 = if i < b.len() {
-      b.get(i)
+      b[i]
     } else {
       0
     };
-    let acc = a.get(i) - bv - borrow;
+    let acc = a[i] - bv - borrow;
     if acc < 0 {
       out.push(acc + (1 << limbBits()));
       borrow = 1;
@@ -1247,13 +1247,13 @@ fn bigDivmod(a: Array[i64], b: Array[i64]) -> DivMod {
   let mut k = bits - 1;
   while k >= 0 {
     let limb = k / limbBits();
-    let bit = a.get(limb) >> k % limbBits() & 1;
+    let bit = a[limb] >> k % limbBits() & 1;
     r = bigShiftLeft(r, 1);
     if bit == 1 {
       if r.len() == 0 {
         r.push(1);
       } else {
-        r.set(0, r.get(0) | 1);
+        r[0] |= 1;
       }
     }
     if bigCompare(r, b) >= 0 {
@@ -1314,13 +1314,13 @@ fn bigToDecimal(a: Array[i64]) -> Array[byte] {
   }
   // Drop the highest limb's padding zeros, then reverse.
   let mut n = digits.len();
-  while n > 1 && digits.get(n - 1) as i32 == 0 {
+  while n > 1 && digits[n - 1] as i32 == 0 {
     n -= 1;
   }
   let out: Array[byte] = array_new();
   let mut i = n;
   while i > 0 {
-    out.push(digits.get(i - 1));
+    out.push(digits[i - 1]);
     i -= 1;
   }
   out
@@ -1338,7 +1338,7 @@ fn bigDivmodSmall(a: Array[i64], d: i64) -> DivModSmall {
   let mut i = a.len();
   while i > 0 {
     // rem < 10^9, limb < 2^30: the accumulator fits i64.
-    let acc = rem << limbBits() | a.get(i - 1);
+    let acc = rem << limbBits() | a[i - 1];
     q.push(acc / d);
     rem = acc % d;
     i -= 1;
@@ -1347,9 +1347,9 @@ fn bigDivmodSmall(a: Array[i64], d: i64) -> DivModSmall {
   let mut lo = 0;
   let mut hi = q.len() - 1;
   while lo < hi {
-    let tmp = q.get(lo);
-    q.set(lo, q.get(hi));
-    q.set(hi, tmp);
+    let tmp = q[lo];
+    q[lo] = q[hi];
+    q[hi] = tmp;
     lo += 1;
     hi -= 1;
   }
@@ -1396,7 +1396,7 @@ fn writeJson(v: Json, out: Bytes) {
           if f.idx > 0 {
             pushChar(out, ',');
           }
-          child = items.get(f.idx);
+          child = items[f.idx];
           f.idx += 1;
           stack.push(f);
           writeTask(child, out, stack);
@@ -1412,7 +1412,7 @@ fn writeJson(v: Json, out: Bytes) {
           if f.idx > 0 {
             pushChar(out, ',');
           }
-          let m = members.get(f.idx);
+          let m = members[f.idx];
           writeString(m.key, out);
           pushChar(out, ':');
           child = m.val;
@@ -1500,7 +1500,7 @@ fn writeInt(n: i64, out: Bytes) {
   }
   let mut i = rev.len();
   while i > 0 {
-    pushChar(out, (rev.get(i - 1) as i32 + 0x30) as byte as char);
+    pushChar(out, (rev[i - 1] as i32 + 0x30) as byte as char);
     i -= 1;
   }
 }
@@ -1615,7 +1615,7 @@ fn writeDecimal(d: Array[byte], e10: i32, out: Bytes) {
     // Point inside the digits: 1.5, 12.345, ...
     let mut i = 0;
     while i < d.len() {
-      pushChar(out, (d.get(i) as i32 + 0x30) as byte as char);
+      pushChar(out, (d[i] as i32 + 0x30) as byte as char);
       i += 1;
       if i == intCount {
         pushChar(out, '.');
@@ -1637,7 +1637,7 @@ fn writeDecimal(d: Array[byte], e10: i32, out: Bytes) {
 fn pushDigitRun(d: Array[byte], out: Bytes) {
   let mut i = 0;
   while i < d.len() {
-    pushChar(out, (d.get(i) as i32 + 0x30) as byte as char);
+    pushChar(out, (d[i] as i32 + 0x30) as byte as char);
     i += 1;
   }
 }
@@ -1646,7 +1646,7 @@ fn writeString(s: Bytes, out: Bytes) {
   pushChar(out, '"');
   let mut i = 0;
   while i < s.len() {
-    let c = s.get(i);
+    let c = s[i];
     if c == 0x22 {
       pushChar(out, '\\');
       pushChar(out, '"');
@@ -1814,7 +1814,7 @@ pub fn equal(a: Json, b: Json) -> bool {
             } else {
               let mut i = 0;
               while i < items.len() {
-                work.push(EqTask { x: items.get(i), y: other.get(i) });
+                work.push(EqTask { x: items[i], y: other[i] });
                 i += 1;
               }
             }
@@ -1833,8 +1833,8 @@ pub fn equal(a: Json, b: Json) -> bool {
               // Both member lists are sorted by key bytes: positional.
               let mut i = 0;
               while i < members.len() {
-                let m = members.get(i);
-                let o = other.get(i);
+                let m = members[i];
+                let o = other[i];
                 if !bytesEqual(m.key, o.key) {
                   ok = false;
                 } else {
@@ -1875,14 +1875,14 @@ pub fn depth(v: Json) -> i32 {
       Json::Arr(items) => {
         let mut i = 0;
         while i < items.len() {
-          work.push(DepthTask { v: items.get(i), d: t.d + 1 });
+          work.push(DepthTask { v: items[i], d: t.d + 1 });
           i += 1;
         }
       },
       Json::Obj(members) => {
         let mut i = 0;
         while i < members.len() {
-          work.push(DepthTask { v: members.get(i).val, d: t.d + 1 });
+          work.push(DepthTask { v: members[i].val, d: t.d + 1 });
           i += 1;
         }
       },
@@ -1923,7 +1923,7 @@ pub fn at(v: Json, i: i32) -> Option[Json] {
   match v {
     Json::Arr(items) => {
       if i >= 0 && i < items.len() {
-        Option::Some(items.get(i))
+        Option::Some(items[i])
       } else {
         Option::None
       }
@@ -1938,7 +1938,7 @@ pub fn memberAt(v: Json, i: i32) -> Option[Member] {
   match v {
     Json::Obj(members) => {
       if i >= 0 && i < members.len() {
-        Option::Some(members.get(i))
+        Option::Some(members[i])
       } else {
         Option::None
       }
@@ -1954,8 +1954,8 @@ pub fn findMember(v: Json, key: Bytes) -> Option[Json] {
   match v {
     Json::Obj(members) => {
       let idx = keySlot(members, key);
-      if idx < members.len() && bytesEqual(members.get(idx).key, key) {
-        return Option::Some(members.get(idx).val);
+      if idx < members.len() && bytesEqual(members[idx].key, key) {
+        return Option::Some(members[idx].val);
       }
       Option::None
     },

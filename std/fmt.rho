@@ -179,7 +179,7 @@ fn digitsRadix(v: i64, radix: i32, upper: bool) -> string {
   let mut i = parts.len();
   while i > 0 {
     i -= 1;
-    out += parts.get(i);
+    out += parts[i];
   }
   out
 }
@@ -553,7 +553,7 @@ fn truncate(s: string, keep: i32) -> string {
   let mut out = "";
   let mut i = 0;
   while i < keep {
-    out += "${cs.get(i)}";
+    out += "${cs[i]}";
     i += 1;
   }
   out
@@ -566,7 +566,7 @@ fn slice(s: string, from: i32, to: i32) -> string {
   let mut out = "";
   let mut i = from;
   while i < to {
-    out += "${cs.get(i)}";
+    out += "${cs[i]}";
     i += 1;
   }
   out
@@ -597,7 +597,7 @@ fn pad(body: string, s: Spec, allowZero: bool) -> string {
     let cs = body.chars();
     let mut signEnd = 0;
     if cs.len() > 0 {
-      let c = cs.get(0);
+      let c = cs[0];
       if c == '-' || c == '+' {
         signEnd = 1;
       }

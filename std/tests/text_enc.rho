@@ -15,7 +15,7 @@ fn show16(r: Result[Array[i32], text::Utf16Err]) -> string {
         if i > 0 {
           out += ",";
         }
-        out += "${cps.get(i)}";
+        out += "${cps[i]}";
         i += 1;
       }
       out
@@ -46,7 +46,7 @@ fn cpsOf(s: string) -> Array[i32] {
   let cs = s.chars();
   let mut i = 0;
   while i < cs.len() {
-    out.push(cs.get(i) as i32);
+    out.push(cs[i] as i32);
     i += 1;
   }
   out
@@ -58,7 +58,7 @@ fn arraysEq(a: Array[i32], b: Array[i32]) -> bool {
   }
   let mut i = 0;
   while i < a.len() {
-    if a.get(i) != b.get(i) {
+    if a[i] != b[i] {
       return false;
     }
     i += 1;
@@ -74,7 +74,7 @@ fn unitsJoined(s: string) -> string {
     if i > 0 {
       out += ",";
     }
-    out += "${us.get(i)}";
+    out += "${us[i]}";
     i += 1;
   }
   out
@@ -186,7 +186,7 @@ fn bytesEq(a: Bytes, b: Bytes) -> bool {
   }
   let mut i = 0;
   while i < a.len() {
-    if a.get(i) != b.get(i) {
+    if a[i] != b[i] {
       return false;
     }
     i += 1;

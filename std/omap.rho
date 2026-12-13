@@ -83,7 +83,7 @@ fn omapHas[K, V](m: Omap[K, V], idx: i32, k: K) -> bool {
   if idx >= n {
     return false;
   }
-  !m.less(m.ks.get(idx), k) && !m.less(k, m.ks.get(idx))
+  !m.less(m.ks[idx], k) && !m.less(k, m.ks[idx])
 }
 
 // Insert or replace: `m` with `k` mapped to `v`. A fresh key takes the slot
@@ -93,7 +93,7 @@ fn omapHas[K, V](m: Omap[K, V], idx: i32, k: K) -> bool {
 pub fn omapInsert[K, V](m: Omap[K, V], k: K, v: V) -> Omap[K, V] {
   let idx = sort::lowerBound(m.ks, k, m.less);
   if omapHas(m, idx, k) {
-    m.vs.set(idx, v);
+    m.vs[idx] = v;
     return Omap { ks: m.ks, vs: m.vs, less: m.less };
   }
   let n = m.ks.len();
@@ -101,15 +101,15 @@ pub fn omapInsert[K, V](m: Omap[K, V], k: K, v: V) -> Omap[K, V] {
   let vs: Array[V] = array_new();
   let mut i = 0;
   while i < idx {
-    ks.push(m.ks.get(i));
-    vs.push(m.vs.get(i));
+    ks.push(m.ks[i]);
+    vs.push(m.vs[i]);
     i += 1;
   }
   ks.push(k);
   vs.push(v);
   while i < n {
-    ks.push(m.ks.get(i));
-    vs.push(m.vs.get(i));
+    ks.push(m.ks[i]);
+    vs.push(m.vs[i]);
     i += 1;
   }
   Omap { ks: ks, vs: vs, less: m.less }
@@ -122,7 +122,7 @@ pub fn omapGet[K, V](m: Omap[K, V], k: K) -> Option[V] {
   if !omapHas(m, idx, k) {
     return none;
   }
-  let some: Option[V] = Option::Some(m.vs.get(idx));
+  let some: Option[V] = Option::Some(m.vs[idx]);
   some
 }
 
@@ -140,8 +140,8 @@ pub fn omapRemove[K, V](m: Omap[K, V], k: K) -> Omap[K, V] {
   let mut i = 0;
   while i < n {
     if i != idx {
-      ks.push(m.ks.get(i));
-      vs.push(m.vs.get(i));
+      ks.push(m.ks[i]);
+      vs.push(m.vs[i]);
     }
     i += 1;
   }
@@ -155,7 +155,7 @@ pub fn omapKeys[K, V](m: Omap[K, V]) -> Array[K] {
   let n = m.ks.len();
   let mut i = 0;
   while i < n {
-    out.push(m.ks.get(i));
+    out.push(m.ks[i]);
     i += 1;
   }
   out
@@ -168,7 +168,7 @@ pub fn omapValues[K, V](m: Omap[K, V]) -> Array[V] {
   let n = m.ks.len();
   let mut i = 0;
   while i < n {
-    out.push(m.vs.get(i));
+    out.push(m.vs[i]);
     i += 1;
   }
   out
@@ -180,7 +180,7 @@ pub fn omapPairs[K, V](m: Omap[K, V]) -> Array[(K, V)] {
   let n = m.ks.len();
   let mut i = 0;
   while i < n {
-    out.push((m.ks.get(i), m.vs.get(i)));
+    out.push((m.ks[i], m.vs[i]));
     i += 1;
   }
   out
@@ -207,7 +207,7 @@ pub fn omapMin[K, V](m: Omap[K, V]) -> Option[(K, V)] {
   if m.ks.len() == 0 {
     return none;
   }
-  let some: Option[(K, V)] = Option::Some((m.ks.get(0), m.vs.get(0)));
+  let some: Option[(K, V)] = Option::Some((m.ks[0], m.vs[0]));
   some
 }
 
@@ -219,6 +219,6 @@ pub fn omapMax[K, V](m: Omap[K, V]) -> Option[(K, V)] {
   if n == 0 {
     return none;
   }
-  let some: Option[(K, V)] = Option::Some((m.ks.get(n - 1), m.vs.get(n - 1)));
+  let some: Option[(K, V)] = Option::Some((m.ks[n - 1], m.vs[n - 1]));
   some
 }

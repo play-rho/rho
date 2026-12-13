@@ -218,7 +218,7 @@ fn text_sub(s: string, k: i32) -> string {
   let mut out = "";
   let mut i = 0;
   while i < k && i < cs.len() {
-    out += "${cs.get(i)}";
+    out += "${cs[i]}";
     i += 1;
   }
   out
@@ -259,7 +259,7 @@ pub fn genArray[T](elemDraw: (random::Xo, i32) -> (random::Xo, T)) -> Gen[Array[
       let mut e2: Array[T] = array_new();
       let mut i = 0;
       while i < v.len() / 2 {
-        e2.push(v.get(i));
+        e2.push(v[i]);
         i += 1;
       }
       out.push(e2);
@@ -301,14 +301,14 @@ pub fn genBytes() -> Gen[Bytes] {
         let mut half = bytes_new();
         let mut i = 0;
         while i < n / 2 {
-          half.push(v.get(i));
+          half.push(v[i]);
           i += 1;
         }
         out.push(half);
         let mut shorter = bytes_new();
         let mut j = 0;
         while j < n - 1 {
-          shorter.push(v.get(j));
+          shorter.push(v[j]);
           j += 1;
         }
         out.push(shorter);
@@ -334,12 +334,12 @@ pub fn genPair[A, B](drawA: (random::Xo, i32) -> (random::Xo, A), shrinkA: (A) -
     let sb = shrinkB(v.1);
     let mut i = 0;
     while i < sa.len() {
-      out.push((sa.get(i), v.1));
+      out.push((sa[i], v.1));
       i += 1;
     }
     let mut j = 0;
     while j < sb.len() {
-      out.push((v.0, sb.get(j)));
+      out.push((v.0, sb[j]));
       j += 1;
     }
     out
@@ -380,7 +380,7 @@ fn shrinkTo[T](prop: (T) -> bool, g: Gen[T], v: T) -> T {
     let cands = g.shrink(cur);
     let mut i = 0;
     while i < cands.len() && !moving {
-      let c = cands.get(i);
+      let c = cands[i];
       if !prop(c) {
         cur = c;
         moving = true;

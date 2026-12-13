@@ -65,7 +65,7 @@ pub fn fromDecimalString(s: string) -> Option[Array[i64]] {
   let a: Array[i64] = array_new();
   let mut i = 0;
   while i < n {
-    let c = cs.get(i) as i32;
+    let c = cs[i] as i32;
     if c < 0x30 || c > 0x39 {
       return None;
     }
@@ -95,9 +95,9 @@ pub fn toDecimalString(a: Array[i64]) -> string {
   while i > 0 {
     i -= 1;
     if i == chunks.len() - 1 {
-      out += "${chunks.get(i)}";
+      out += "${chunks[i]}";
     } else {
-      out += pad9(chunks.get(i));
+      out += pad9(chunks[i]);
     }
   }
   out
@@ -111,21 +111,21 @@ pub fn toI64(a: Array[i64]) -> Option[i64] {
     return Some(0);
   }
   if n == 1 {
-    return Some(a.get(0));
+    return Some(a[0]);
   }
   if n == 2 {
-    return Some(a.get(1) << 30 | a.get(0));
+    return Some(a[1] << 30 | a[0]);
   }
   if n > 3 {
     return None;
   }
   // Three limbs hold up to 90 bits; the value fits i64 exactly when the
   // top limb (bits 60..89) stays below 2^3.
-  let top = a.get(2);
+  let top = a[2];
   if top > 7 {
     return None;
   }
-  Some(top << 60 | a.get(1) << 30 | a.get(0))
+  Some(top << 60 | a[1] << 30 | a[0])
 }
 
 // ------------------------------------------------------------- algebra --
@@ -148,9 +148,9 @@ pub fn add(a: Array[i64], b: Array[i64]) -> Array[i64] {
   while i < long.len() {
     let mut other: i64 = 0;
     if i < short.len() {
-      other = short.get(i);
+      other = short[i];
     }
-    let cur = long.get(i) + other + carry;
+    let cur = long[i] + other + carry;
     out.push(cur & 0x3FFFFFFF);
     carry = cur >> 30;
     i += 1;
@@ -174,9 +174,9 @@ pub fn sub(a: Array[i64], b: Array[i64]) -> Array[i64] {
   while i < a.len() {
     let mut other: i64 = 0;
     if i < b.len() {
-      other = b.get(i);
+      other = b[i];
     }
-    let diff = a.get(i) - other - borrow;
+    let diff = a[i] - other - borrow;
     if diff < 0 {
       out.push(diff + (1i64 << 30));
       borrow = 1;
@@ -209,8 +209,8 @@ pub fn mul(a: Array[i64], b: Array[i64]) -> Array[i64] {
     let mut carry: i64 = 0;
     let mut k = 0;
     while k < b.len() {
-      let cur = out.get(i + k) + a.get(i) * b.get(k) + carry;
-      out.set(i + k, cur & 0x3FFFFFFF);
+      let cur = out[i + k] + a[i] * b[k] + carry;
+      out[i + k] = cur & 0x3FFFFFFF;
       carry = cur >> 30;
       k += 1;
     }
@@ -218,13 +218,13 @@ pub fn mul(a: Array[i64], b: Array[i64]) -> Array[i64] {
     // to; it can ripple (each slot takes a single bit of carry at most,
     // so the ripple ends immediately).
     let mut idx = i + b.len();
-    let mut sum = out.get(idx) + carry;
-    out.set(idx, sum & 0x3FFFFFFF);
+    let mut sum = out[idx] + carry;
+    out[idx] = sum & 0x3FFFFFFF;
     carry = sum >> 30;
     while carry > 0 {
       idx += 1;
-      sum = out.get(idx) + carry;
-      out.set(idx, sum & 0x3FFFFFFF);
+      sum = out[idx] + carry;
+      out[idx] = sum & 0x3FFFFFFF;
       carry = sum >> 30;
     }
     i += 1;
@@ -245,8 +245,8 @@ pub fn compare(a: Array[i64], b: Array[i64]) -> i32 {
   let mut i = a.len();
   while i > 0 {
     i -= 1;
-    let x = a.get(i);
-    let y = b.get(i);
+    let x = a[i];
+    let y = b[i];
     if x < y {
       return -1;
     }
@@ -282,7 +282,7 @@ pub fn shl(a: Array[i64], k: i32) -> Array[i64] {
   let mut carry: i64 = 0;
   let mut j = 0;
   while j < a.len() {
-    let cur = a.get(j) << bitShift | carry;
+    let cur = a[j] << bitShift | carry;
     out.push(cur & 0x3FFFFFFF);
     carry = cur >> 30;
     j += 1;
@@ -312,11 +312,11 @@ pub fn shrRem(a: Array[i64], k: i32) -> (Array[i64], Array[i64]) {
   let rem: Array[i64] = array_new();
   let mut i = 0;
   while i < limbShift && i < a.len() {
-    rem.push(a.get(i));
+    rem.push(a[i]);
     i += 1;
   }
   if bitShift > 0 && limbShift < a.len() {
-    rem.push(a.get(limbShift) & (1i64 << bitShift) - 1i64);
+    rem.push(a[limbShift] & (1i64 << bitShift) - 1i64);
   }
   trim(rem);
   let out: Array[i64] = array_new();
@@ -326,9 +326,9 @@ pub fn shrRem(a: Array[i64], k: i32) -> (Array[i64], Array[i64]) {
   }
   let mut j = limbShift;
   while j < a.len() {
-    let mut cur = a.get(j) >> bitShift;
+    let mut cur = a[j] >> bitShift;
     if j + 1 < a.len() && bitShift > 0 {
-      cur = cur | a.get(j + 1) << 30 - bitShift;
+      cur = cur | a[j + 1] << 30 - bitShift;
     }
     out.push(cur & 0x3FFFFFFF);
     j += 1;
@@ -373,10 +373,10 @@ pub fn divmodSmall(a: Array[i64], d: i64) -> (Array[i64], i64) {
   let mut i = a.len();
   while i > 0 {
     i -= 1;
-    let cur = rem << 30 | a.get(i);
+    let cur = rem << 30 | a[i];
     let q = cur / d;
     rem = cur % d;
-    a.set(i, q);
+    a[i] = q;
   }
   trim(a);
   let outPair = (a, rem);
@@ -407,8 +407,8 @@ fn mulSmallAddInPlace(a: Array[i64], m: i64, d: i64) {
   let mut carry = d;
   let mut i = 0;
   while i < a.len() {
-    let cur = a.get(i) * m + carry;
-    a.set(i, cur & 0x3FFFFFFF);
+    let cur = a[i] * m + carry;
+    a[i] = cur & 0x3FFFFFFF;
     carry = cur >> 30;
     i += 1;
   }
@@ -422,7 +422,7 @@ fn mulSmallAddInPlace(a: Array[i64], m: i64, d: i64) {
 
 // Drop trailing zero limbs (the zero magnitude is the empty array).
 fn trim(a: Array[i64]) {
-  while a.len() > 0 && a.get(a.len() - 1) == 0 {
+  while a.len() > 0 && a[a.len() - 1] == 0 {
     a.pop();
   }
 }

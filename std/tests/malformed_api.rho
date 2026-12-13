@@ -18,7 +18,7 @@ fn show(b: Bytes) -> string {
   let mut out = "";
   let mut i = 0;
   while i < b.len() {
-    let c = b.get(i);
+    let c = b[i];
     if c >= 0x20 && c < 0x7F {
       out = out + "${c as byte as char}";
     } else {
@@ -75,7 +75,7 @@ fn hx(s: string) -> Bytes {
   let cs = s.chars();
   let mut i = 0;
   while i + 1 < s.len() {
-    b.push(hxv(cs.get(i) as i32) << 4 | hxv(cs.get(i + 1) as i32));
+    b.push(hxv(cs[i] as i32) << 4 | hxv(cs[i + 1] as i32));
     i += 2;
   }
   b
@@ -85,12 +85,12 @@ fn cat(a: Bytes, b: Bytes) -> Bytes {
   let out = bytes_new();
   let mut i = 0;
   while i < a.len() {
-    out.push(a.get(i));
+    out.push(a[i]);
     i += 1;
   }
   i = 0;
   while i < b.len() {
-    out.push(b.get(i));
+    out.push(b[i]);
     i += 1;
   }
   out
@@ -171,7 +171,7 @@ fn patch(b: Bytes, i: i32, v: i32) -> Bytes {
     if k == i {
       out.push(v);
     } else {
-      out.push(b.get(k));
+      out.push(b[k]);
     }
     k += 1;
   }
@@ -193,7 +193,7 @@ fn cutFrom(b: Bytes, n: i32) -> Bytes {
   let out = bytes_new();
   let mut k = 0;
   while k < n {
-    out.push(b.get(k));
+    out.push(b[k]);
     k += 1;
   }
   out

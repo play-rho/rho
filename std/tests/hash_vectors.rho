@@ -15,7 +15,7 @@ fn bytesOf(s: string) -> Bytes {
   let cs = s.chars();
   let mut i = 0;
   while i < cs.len() {
-    let c = cs.get(i) as i32;
+    let c = cs[i] as i32;
     if c < 0x80 {
       out.push(c);
     } else {

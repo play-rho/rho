@@ -67,9 +67,9 @@ fn main() -> i32 {
 
   // Ascending iteration over a sparse set (0, 63, 64, 1000000).
   let arr = bitset::bits(sp);
-  println("iterLen=${arr.len()} first=${arr.get(0)} last=${arr.get(arr.len() - 1)}");
+  println("iterLen=${arr.len()} first=${arr[0]} last=${arr[arr.len() - 1]}");
   let arr2 = bitset::bits(a);
-  println("iterA=${arr2.get(0)},${arr2.get(1)},${arr2.get(2)} len=${arr2.len()}");
+  println("iterA=${arr2[0]},${arr2[1]},${arr2[2]} len=${arr2.len()}");
   println("iterEmpty=${bitset::bits(bitset::new()).len()}");
   0
 }

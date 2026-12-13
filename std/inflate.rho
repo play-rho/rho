@@ -97,7 +97,7 @@ fn fill(r: BitR, n: i32) -> BitR {
     if rr.pos >= rr.b.len() {
       rr.bad = true;
     } else {
-      rr.acc = rr.acc | rr.b.get(rr.pos) as i64 << rr.cnt;
+      rr.acc = rr.acc | rr.b[rr.pos] as i64 << rr.cnt;
       rr.pos += 1;
       rr.cnt += 8;
     }
@@ -134,7 +134,7 @@ fn byteAlign(r: BitR) -> BitR {
 
 // --------------------------------------------------------------- huffman --
 
-// A canonical Huffman table: `count.get(len)` codes of each length 1..15
+// A canonical Huffman table: `count[len]` codes of each length 1..15
 // (entry 0 unused) and `symbol` the symbols sorted by (length, symbol).
 struct Huff {
   count: Array[i32],
@@ -161,9 +161,9 @@ fn buildHuff(lengths: Array[i32], n: i32, isCodeTable: bool, overMsg: string, in
   let mut total = 0;
   let mut i = 0;
   while i < n {
-    let l = lengths.get(i);
+    let l = lengths[i];
     if l > 0 {
-      count.set(l, count.get(l) + 1);
+      count[l] += 1;
       total += 1;
     }
     i += 1;
@@ -175,17 +175,17 @@ fn buildHuff(lengths: Array[i32], n: i32, isCodeTable: bool, overMsg: string, in
   let mut len = 1;
   while len <= 15 {
     left = left << 1;
-    left = left - count.get(len);
+    left = left - count[len];
     if left < 0 {
       return Result::Err(InflateErr { msg: overMsg, pos: pos });
     }
-    if count.get(len) > 0 {
+    if count[len] > 0 {
       maxLen = len;
     }
     len += 1;
   }
   if left > 0 {
-    let singleEscape = !isCodeTable && maxLen == 1 && count.get(1) == 1 && total == 1;
+    let singleEscape = !isCodeTable && maxLen == 1 && count[1] == 1 && total == 1;
     if !singleEscape {
       return Result::Err(InflateErr { msg: incompleteMsg, pos: pos });
     }
@@ -197,10 +197,10 @@ fn buildHuff(lengths: Array[i32], n: i32, isCodeTable: bool, overMsg: string, in
     offs.push(0);
     k += 1;
   }
-  offs.set(1, 0);
+  offs[1] = 0;
   len = 1;
   while len < 15 {
-    offs.set(len + 1, offs.get(len) + count.get(len));
+    offs[len + 1] = offs[len] + count[len];
     len += 1;
   }
   // Symbols in (length, symbol) order.
@@ -212,10 +212,10 @@ fn buildHuff(lengths: Array[i32], n: i32, isCodeTable: bool, overMsg: string, in
   }
   i = 0;
   while i < n {
-    let l = lengths.get(i);
+    let l = lengths[i];
     if l > 0 {
-      symbol.set(offs.get(l), i);
-      offs.set(l, offs.get(l) + 1);
+      symbol[offs[l]] = i;
+      offs[l] += 1;
     }
     i += 1;
   }
@@ -464,9 +464,9 @@ fn doCodes(r0: BitR, out: Bytes, lit: Huff, dist: Huff) -> Result[BitR, InflateE
       r.acc = r.acc >> 1;
       r.cnt = r.cnt - 1;
       code = code << 1 | bit;
-      let count = lit.count.get(len);
+      let count = lit.count[len];
       if code - first < count {
-        sym = lit.symbol.get(index + code - first);
+        sym = lit.symbol[index + code - first];
       } else {
         index += count;
         first = first + count << 1;
@@ -490,13 +490,13 @@ fn doCodes(r0: BitR, out: Bytes, lit: Huff, dist: Huff) -> Result[BitR, InflateE
             } else {
               // Match: length, then distance, then the byte copy.
               let li = sym - 257;
-              let eb = le.get(li);
+              let eb = le[li];
               let ext = take(r, eb);
               r = ext.1;
               if r.bad {
                 err = "unexpected end of input";
               } else {
-                let ml = lb.get(li) + ext.0;
+                let ml = lb[li] + ext.0;
                 // Decode one distance symbol, bit by bit.
                 let mut dsym = -1;
                 let mut dcode = 0;
@@ -514,9 +514,9 @@ fn doCodes(r0: BitR, out: Bytes, lit: Huff, dist: Huff) -> Result[BitR, InflateE
                   r.acc = r.acc >> 1;
                   r.cnt = r.cnt - 1;
                   dcode = dcode << 1 | bit;
-                  let count = dist.count.get(dlen);
+                  let count = dist.count[dlen];
                   if dcode - dfirst < count {
-                    dsym = dist.symbol.get(dindex + dcode - dfirst);
+                    dsym = dist.symbol[dindex + dcode - dfirst];
                   } else {
                     dindex += count;
                     dfirst = dfirst + count << 1;
@@ -532,20 +532,20 @@ fn doCodes(r0: BitR, out: Bytes, lit: Huff, dist: Huff) -> Result[BitR, InflateE
                     if dsym > 29 {
                       err = "invalid distance code";
                     } else {
-                      let deb = de.get(dsym);
+                      let deb = de[dsym];
                       let dext = take(r, deb);
                       r = dext.1;
                       if r.bad {
                         err = "unexpected end of input";
                       } else {
-                        let d = db.get(dsym) + dext.0;
+                        let d = db[dsym] + dext.0;
                         if d > out.len() {
                           err = "distance too far back";
                         } else {
                           let start = out.len() - d;
                           let mut k = 0;
                           while k < ml {
-                            out.push(out.get(start + k));
+                            out.push(out[start + k]);
                             k += 1;
                           }
                         }
@@ -573,8 +573,8 @@ fn doStored(r0: BitR, out: Bytes) -> Result[BitR, InflateErr] {
   if r.pos + 4 > r.b.len() {
     return Result::Err(InflateErr { msg: "unexpected end of input", pos: r.pos });
   }
-  let ln = r.b.get(r.pos) | r.b.get(r.pos + 1) << 8;
-  let nl = r.b.get(r.pos + 2) | r.b.get(r.pos + 3) << 8;
+  let ln = r.b[r.pos] | r.b[r.pos + 1] << 8;
+  let nl = r.b[r.pos + 2] | r.b[r.pos + 3] << 8;
   r.pos += 4;
   if ln ^ 0xFFFF != nl {
     return Result::Err(InflateErr { msg: "invalid stored block lengths", pos: r.pos });
@@ -584,7 +584,7 @@ fn doStored(r0: BitR, out: Bytes) -> Result[BitR, InflateErr] {
   }
   let mut i = 0;
   while i < ln {
-    out.push(r.b.get(r.pos + i));
+    out.push(r.b[r.pos + i]);
     i += 1;
   }
   r.pos += ln;
@@ -627,7 +627,7 @@ fn doDynamic(r0: BitR, out: Bytes) -> Result[BitR, InflateErr] {
   while i < hclen {
     let lv = take(r, 3);
     r = lv.1;
-    clens.set(order.get(i), lv.0);
+    clens[order[i]] = lv.0;
     i += 1;
   }
   if r.bad {
@@ -660,7 +660,7 @@ fn doDynamic(r0: BitR, out: Bytes) -> Result[BitR, InflateErr] {
               if r.bad {
                 err = "unexpected end of input";
               } else {
-                let prev = lengths.get(lengths.len() - 1);
+                let prev = lengths[lengths.len() - 1];
                 let mut k = 0;
                 while k < 3 + rp.0 {
                   lengths.push(prev);
@@ -711,9 +711,9 @@ fn doDynamic(r0: BitR, out: Bytes) -> Result[BitR, InflateErr] {
   let mut j = 0;
   while j < n {
     if j < hlit {
-      litLens.push(lengths.get(j));
+      litLens.push(lengths[j]);
     } else {
-      distLens.push(lengths.get(j));
+      distLens.push(lengths[j]);
     }
     j += 1;
   }
@@ -743,9 +743,9 @@ fn decodeSym(h: Huff, r0: BitR) -> (i32, BitR) {
     r.acc = r.acc >> 1;
     r.cnt = r.cnt - 1;
     code = code << 1 | bit;
-    let count = h.count.get(len);
+    let count = h.count[len];
     if code - first < count {
-      return (h.symbol.get(index + code - first), r);
+      return (h.symbol[index + code - first], r);
     }
     index += count;
     first = first + count << 1;
@@ -831,8 +831,8 @@ pub fn inflateZlib(data: Bytes) -> Result[Bytes, InflateErr] {
   if data.len() < 2 {
     return Result::Err(InflateErr { msg: "truncated zlib header", pos: data.len() });
   }
-  let cmf = data.get(0);
-  let flg = data.get(1);
+  let cmf = data[0];
+  let flg = data[1];
   if cmf & 0x0F != 8 {
     return Result::Err(InflateErr { msg: "bad compression method", pos: 0 });
   }
@@ -850,7 +850,7 @@ pub fn inflateZlib(data: Bytes) -> Result[Bytes, InflateErr] {
   if end + 4 > data.len() {
     return Result::Err(InflateErr { msg: "unexpected end of input", pos: data.len() });
   }
-  let want = data.get(end) << 24 | data.get(end + 1) << 16 | data.get(end + 2) << 8 | data.get(end + 3);
+  let want = data[end] << 24 | data[end + 1] << 16 | data[end + 2] << 8 | data[end + 3];
   if hash::adler32(out) != want {
     return Result::Err(InflateErr { msg: "bad adler-32 checksum", pos: end });
   }
@@ -866,7 +866,7 @@ pub fn inflateZlib(data: Bytes) -> Result[Bytes, InflateErr] {
 // past the zero byte.
 fn skipZeroField(data: Bytes, pos: i32, what: string) -> Result[i32, InflateErr] {
   let mut p = pos;
-  while p < data.len() && data.get(p) != 0 {
+  while p < data.len() && data[p] != 0 {
     p += 1;
   }
   if p >= data.len() {
@@ -881,13 +881,13 @@ pub fn inflateGzip(data: Bytes) -> Result[Bytes, InflateErr] {
   if data.len() < 10 {
     return Result::Err(InflateErr { msg: "truncated gzip header", pos: data.len() });
   }
-  if data.get(0) != 0x1F || data.get(1) != 0x8B {
+  if data[0] != 0x1F || data[1] != 0x8B {
     return Result::Err(InflateErr { msg: "bad gzip magic", pos: 0 });
   }
-  if data.get(2) != 8 {
+  if data[2] != 8 {
     return Result::Err(InflateErr { msg: "bad compression method", pos: 2 });
   }
-  let flg = data.get(3);
+  let flg = data[3];
   if flg & 0xE0 != 0 {
     return Result::Err(InflateErr { msg: "unknown header flags", pos: 3 });
   }
@@ -898,7 +898,7 @@ pub fn inflateGzip(data: Bytes) -> Result[Bytes, InflateErr] {
     if pos + 2 > data.len() {
       return Result::Err(InflateErr { msg: "truncated gzip header", pos: data.len() });
     }
-    let xlen = data.get(pos) | data.get(pos + 1) << 8;
+    let xlen = data[pos] | data[pos + 1] << 8;
     pos += 2 + xlen;
     if pos > data.len() {
       return Result::Err(InflateErr { msg: "truncated gzip header", pos: data.len() });
@@ -916,12 +916,12 @@ pub fn inflateGzip(data: Bytes) -> Result[Bytes, InflateErr] {
     if pos + 2 > data.len() {
       return Result::Err(InflateErr { msg: "truncated gzip header", pos: data.len() });
     }
-    let want = data.get(pos) | data.get(pos + 1) << 8;
+    let want = data[pos] | data[pos + 1] << 8;
     // CRC-32 of everything before the field itself, folded to 16 bits.
     let mut hb = bytes_new();
     let mut hi = 0;
     while hi < pos {
-      hb.push(data.get(hi));
+      hb.push(data[hi]);
       hi += 1;
     }
     let got = hash::crc32Bytes(hb) & 0xFFFF;
@@ -935,11 +935,11 @@ pub fn inflateGzip(data: Bytes) -> Result[Bytes, InflateErr] {
   if end + 8 > data.len() {
     return Result::Err(InflateErr { msg: "unexpected end of input", pos: data.len() });
   }
-  let crc = data.get(end) | data.get(end + 1) << 8 | data.get(end + 2) << 16 | data.get(end + 3) << 24;
+  let crc = data[end] | data[end + 1] << 8 | data[end + 2] << 16 | data[end + 3] << 24;
   if hash::crc32Bytes(out) != crc {
     return Result::Err(InflateErr { msg: "bad crc-32 checksum", pos: end });
   }
-  let isize = data.get(end + 4) | data.get(end + 5) << 8 | data.get(end + 6) << 16 | data.get(end + 7) << 24;
+  let isize = data[end + 4] | data[end + 5] << 8 | data[end + 6] << 16 | data[end + 7] << 24;
   if out.len() as i64 & 0xFFFFFFFFi64 != isize as i64 & 0xFFFFFFFFi64 {
     return Result::Err(InflateErr { msg: "bad isize", pos: end + 4 });
   }
@@ -960,7 +960,7 @@ pub fn zlibCompressStored(data: Bytes) -> Bytes {
   let body = deflateStoreRaw(data);
   let mut i = 0;
   while i < body.len() {
-    out.push(body.get(i));
+    out.push(body[i]);
     i += 1;
   }
   let a = hash::adler32(data);
@@ -989,7 +989,7 @@ pub fn gzipCompressStored(data: Bytes) -> Bytes {
   let body = deflateStoreRaw(data);
   let mut i = 0;
   while i < body.len() {
-    out.push(body.get(i));
+    out.push(body[i]);
     i += 1;
   }
   let c = hash::crc32Bytes(data);
@@ -1039,7 +1039,7 @@ pub fn deflateStoreRaw(data: Bytes) -> Bytes {
     out.push(nl >> 8 & 0xFF);
     let mut i = 0;
     while i < chunk {
-      out.push(data.get(off + i));
+      out.push(data[off + i]);
       i += 1;
     }
     off += chunk;

@@ -641,6 +641,65 @@ describe("multi-file: cross-module rewriting of every construct family", () => {
     assert.equal(value, 6);
   });
 
+  it("indexing sugar rewrites across modules: indexed call result, path in the index, path in an index write", async () => {
+    const { value } = await runProject(
+      `
+      import "lib.rho";
+      fn main() -> i32 {
+        // The indexed expression is an imported module's call result.
+        let first = lib::make()[0];
+        // The path sits inside the brackets.
+        let xs: Array[i32] = array_new();
+        xs.push(10);
+        xs.push(20);
+        let picked = xs[lib::pick(1)];
+        // The same two positions on an index WRITE (and its compound form).
+        xs[lib::pick(0)] = 30;
+        xs[1] += lib::pick(2);
+        return first + picked + xs[0] + xs[1];
+      }
+      `,
+      {
+        "lib.rho": `
+        fn make() -> Array[i32] {
+          let out: Array[i32] = array_new();
+          out.push(7);
+          return out;
+        }
+        fn pick(i: i32) -> i32 { return i; }
+        `,
+      },
+    );
+    // 7 + 20 + 30 + (20 + 2) = 79.
+    assert.equal(value, 79);
+  });
+
+  it("a for loop's index binding shadows this module's fns inside its body", async () => {
+    const { value } = await runProject(
+      'import "lib.rho";\nfn main() -> i32 { return lib::sum(); }\n',
+      {
+        // Inside sum's body the `for i, v in ...` loop binds `i`; the bare
+        // `i` references below must read the loop index, NOT the module's
+        // own top-level fn `i`, or the merge renames them under the binding.
+        "lib.rho": `
+        fn i() -> i32 { return 1000; }
+        fn sum() -> i32 {
+          let xs: Array[i32] = array_new();
+          xs.push(3);
+          xs.push(4);
+          let mut acc = 0;
+          for i, v in xs {
+            acc += v * i;
+          }
+          return acc;
+        }
+        `,
+      },
+    );
+    // 3*0 + 4*1 = 4 (a wrong rewrite would answer 3004 or fail to compile).
+    assert.equal(value, 4);
+  });
+
   it("a module-qualified variant pattern from a module this file did not import is an error", () => {
     expectProjectError(
       'import "mid.rho";\nimport "leaf.rho";\nfn main() -> i32 { return mid::go(); }\n',
