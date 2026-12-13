@@ -309,8 +309,11 @@ describe("built website", () => {
     // (bounds-checked identity to .get/.set, arrays-only writes, no mut
     // needed) and a control-flow paragraph for loop labels and for-with-index
     // — plus the embedded 28-loop-labels.rho card, which costs nothing here
-    // (every example already rides as data).
-    assert.ok(gzipKb("docs.js") < 28, "docs.js grew past its budget");
+    // (every example already rides as data). 28 -> 29: 26-bounds-and-unchecked
+    // now teaches the proven condition-length and descending-walk shapes and
+    // moves the hatch demo to the honest case (an unrelated-length read),
+    // which outgrew the 9 bytes of margin the guide change had left.
+    assert.ok(gzipKb("docs.js") < 29, "docs.js grew past its budget");
     // The interop page's script: i18n machinery, the demo's compile step and
     // its boundary table rows (validation word-for-word with the generated
     // glue), and the worker round trip. Measured 9.6 KB gzip; 9.6 -> 10.5:

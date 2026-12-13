@@ -688,6 +688,15 @@ export interface VariantPat {
   enumName?: string;
   variantName: string;
   fields: Pattern[];
+  /**
+   * The qualified pattern was written with a paren list. `Opt::None` and
+   * `Opt::None()` parse to the same empty `fields` — the checker treats the
+   * two as the same zero-payload match — but the formatter prints the shape
+   * that was written, so the flag carries the spelling. (The unqualified
+   * pattern never sets it: `Some` there parses as an IdentPat, a different
+   * node, and only the parenthesized spelling produces a VariantPat.)
+   */
+  hasParens?: boolean;
   span: Span;
 }
 

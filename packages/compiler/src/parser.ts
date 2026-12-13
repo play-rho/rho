@@ -2263,7 +2263,9 @@ class Parser {
         const enumName = segments.join("::");
         const fields: Pattern[] = [];
         let endSpan = variantTok?.span ?? this.prev().span;
+        let hasParens = false;
         if (this.eat("LParen")) {
+          hasParens = true;
           while (!this.at("RParen") && !this.atEof() && !this.at("RBrace")) {
             fields.push(this.parsePattern());
             if (!this.eat("Comma")) break;
@@ -2276,11 +2278,19 @@ class Parser {
           enumName,
           variantName,
           fields,
+          // The bare qualified spelling and the empty-paren spelling parse to
+          // the same fields list; the flag carries the difference so the
+          // formatter prints back the shape that was written instead of
+          // churning `Opt::None` into `Opt::None()` (or vice versa).
+          hasParens,
           span: mergeSpans(tok.span, endSpan),
         };
       }
 
-      // Unqualified variant pattern with payload: Some(x)
+      // Unqualified variant pattern with payload: Some(x). The branch only
+      // runs when the paren list is present — the bare `Some` parses as an
+      // IdentPat — so hasParens is unconditionally true here and the empty
+      // `Some()` prints its parens back.
       if (this.eat("LParen")) {
         const fields: Pattern[] = [];
         while (!this.at("RParen") && !this.atEof() && !this.at("RBrace")) {
@@ -2292,6 +2302,7 @@ class Parser {
           kind: "VariantPat",
           variantName: tok.text,
           fields,
+          hasParens: true,
           span: mergeSpans(tok.span, rparen?.span ?? this.prev().span),
         };
       }

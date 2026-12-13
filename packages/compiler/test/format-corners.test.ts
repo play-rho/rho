@@ -22,6 +22,30 @@ function assertWellFormatted(source: string, expected: string): void {
 }
 
 describe("formatter: printer corners", () => {
+  it("keeps the explicit empty-payload variant spelling it was given", () => {
+    // `Some()` (empty paren list) and `Some` (bare) are different AST nodes —
+    // the paren spelling parses as a VariantPat with no fields, the bare name
+    // as an IdentPat the checker resolves to the variant — and the qualified
+    // bare-vs-parens pair is carried by the pattern's hasParens flag. The
+    // formatter prints the shape that was written: dropping the parens
+    // changed the AST on re-parse, which the semantics oracle rightly
+    // flagged (fuzz mutation seed 1945).
+    assertWellFormatted(
+      "enum Opt {\n  Some(),\n  None\n}\nfn f(o: Opt) -> i32 {\n  match o {\n    Some() => 1,\n    Opt::None => 0\n  }\n}\n",
+      "enum Opt {\n  Some(),\n  None,\n}\n\nfn f(o: Opt) -> i32 {\n  match o {\n    Some() => 1,\n    Opt::None => 0,\n  }\n}\n",
+    );
+    assertWellFormatted(
+      "enum Opt {\n  Some,\n  None\n}\nfn f(o: Opt) -> i32 {\n  match o {\n    Opt::Some => 1,\n    Opt::None => 0\n  }\n}\n",
+      "enum Opt {\n  Some,\n  None,\n}\n\nfn f(o: Opt) -> i32 {\n  match o {\n    Opt::Some => 1,\n    Opt::None => 0,\n  }\n}\n",
+    );
+    // The qualified empty-paren spelling keeps its parens; the bare one
+    // gains none.
+    assertWellFormatted(
+      "enum Opt {\n  Some(),\n  None\n}\nfn f(o: Opt) -> i32 {\n  match o {\n    Opt::Some() => 1,\n    Opt::None => 0\n  }\n}\n",
+      "enum Opt {\n  Some(),\n  None,\n}\n\nfn f(o: Opt) -> i32 {\n  match o {\n    Opt::Some() => 1,\n    Opt::None => 0,\n  }\n}\n",
+    );
+  });
+
   it("formats a field-assignment target as `object.field = value`", () => {
     assertWellFormatted(
       "struct P { x: i32 }\nfn main() -> i32 {\n  let mut p = P { x: 1 };\n  p.x=2;\n  p.x\n}\n",

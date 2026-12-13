@@ -350,9 +350,13 @@ function formatPattern(ctx: FormatContext, pat: Pattern): string {
       return formatExpr(ctx, pat.value, 0);
     case "VariantPat": {
       const prefix = pat.enumName !== undefined ? `${pat.enumName}::` : "";
-      if (pat.fields.length > 0) {
+      if (pat.fields.length > 0 || pat.hasParens === true) {
         return `${prefix}${pat.variantName}(${pat.fields.map((p) => formatPattern(ctx, p)).join(", ")})`;
       }
+      // No fields and no paren list: the bare qualified spelling. (The
+      // unqualified variant pattern only exists parenthesized — the bare
+      // `Some` parses as an IdentPat — so an empty list here always carries
+      // hasParens and the `()` above already printed it.)
       return `${prefix}${pat.variantName}`;
     }
     case "StructPat": {
@@ -630,9 +634,15 @@ function formatEnumDecl(ctx: FormatContext, e: EnumDecl): string {
   const variants: Printable[] = e.variants.map((v) => ({
     span: v.span,
     print: () =>
+      // payload: [] is the explicit `Name()` spelling; undefined is the bare
+      // name. The checker treats the two as the same zero-payload variant,
+      // but the ASTs differ, so the declaration prints the spelling it was
+      // given (the same law as VariantPat's empty fields above).
       v.payload !== undefined && v.payload.length > 0
         ? `${v.name}(${v.payload.map(formatTypeExpr).join(", ")}),`
-        : `${v.name},`,
+        : v.payload !== undefined
+          ? `${v.name}(),`
+          : `${v.name},`,
   }));
   return printBraced(
     ctx,
