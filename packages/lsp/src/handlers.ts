@@ -18,13 +18,15 @@ import {
   formatResult,
   locateDiagnostic,
   parse,
+  scanComments,
   tokenize,
   type Diagnostic,
+  type ImportDecl,
   type ProjectModuleInfo,
   type Span,
 } from "@play-rho/compiler";
-import { readFileSync } from "node:fs";
-import { dirname, resolve as resolvePath } from "node:path";
+import { readFileSync, readdirSync } from "node:fs";
+import { basename, dirname, join, resolve as resolvePath } from "node:path";
 import { dependencyScopesFor } from "./manifest.js";
 import {
   applyContentChanges,
@@ -44,24 +46,36 @@ import {
   findTokenAtOffset,
   findTraitDecl,
   hoverAt,
+  importInsertionEdit,
   positionToOffset,
+  quickFixesFor,
   resolveRenameTargetAt,
+  semanticTokensOf,
+  selectionRangesAt,
   spanContains,
   spanToRange,
   validateRenameName,
+  workspaceSymbolsOf,
+  comparePositions,
+  SEMANTIC_TOKEN_MODIFIERS,
+  SEMANTIC_TOKEN_TYPES,
   type AstContext,
   type AnalysisDoc,
   type CompletionItem,
   type DocumentHighlight,
   type DocumentSymbol,
   type Hover,
+  type LspDiagnostic,
   type LspLocation,
   type LspPosition,
   type LspRange,
   type LspTextEdit,
   type ProjectTables,
   type PublishDiagnosticsParams,
+  type QuickFix,
   type RenameTarget,
+  type SelectionRangeEntry,
+  type WorkspaceSymbolEntry,
 } from "./analysis.js";
 import {
   JSON_RPC_ERROR_CODES,
@@ -84,8 +98,16 @@ export {
   documentHighlightsAt,
   documentSymbolsOf,
   hoverAt,
+  importInsertionEdit,
   positionToOffset,
+  quickFixesFor,
+  semanticTokensOf,
+  selectionRangesAt,
   spanToRange,
+  symbolQueryMatches,
+  workspaceSymbolsOf,
+  SEMANTIC_TOKEN_MODIFIERS,
+  SEMANTIC_TOKEN_TYPES,
 } from "./analysis.js";
 export type {
   AnalysisCompiler,
@@ -104,7 +126,11 @@ export type {
   MarkupContent,
   ProjectTables,
   PublishDiagnosticsParams,
+  QuickFix,
   RenameTarget,
+  SelectionRangeEntry,
+  SemanticTokenSpan,
+  WorkspaceSymbolEntry,
 } from "./analysis.js";
 export {
   CompletionItemKind,
@@ -148,6 +174,19 @@ export interface InitializeResult {
     };
     referencesProvider: true;
     documentFormattingProvider: true;
+    documentRangeFormattingProvider: true;
+    codeActionProvider: {
+      codeActionKinds: string[];
+    };
+    semanticTokensProvider: {
+      legend: {
+        tokenTypes: readonly string[];
+        tokenModifiers: readonly string[];
+      };
+      full: true;
+    };
+    selectionRangeProvider: true;
+    workspaceSymbolProvider: true;
   };
   serverInfo: {
     name: string;
@@ -216,6 +255,59 @@ interface ReferenceParams extends TextDocumentPositionParams {
 
 interface DocumentFormattingParams {
   textDocument: TextDocumentIdentifier;
+}
+
+interface DocumentRangeFormattingParams {
+  textDocument: TextDocumentIdentifier;
+  range: LspRange;
+}
+
+interface SemanticTokensParams {
+  textDocument: TextDocumentIdentifier;
+}
+
+/** The encoded semantic tokens: deltas per LSP, five numbers per token. */
+export interface SemanticTokens {
+  data: number[];
+}
+
+interface CodeActionContext {
+  diagnostics?: LspDiagnostic[];
+}
+
+interface CodeActionParams {
+  textDocument: TextDocumentIdentifier;
+  range: LspRange;
+  context?: CodeActionContext;
+}
+
+/** A quick fix the client can apply: a title, an edit, the diagnostic it fixes. */
+export interface CodeAction {
+  title: string;
+  kind: "quickfix";
+  diagnostics: LspDiagnostic[];
+  edit: { changes: { [uri: string]: LspTextEdit[] } };
+}
+
+interface SelectionRangeParams {
+  textDocument: TextDocumentIdentifier;
+  positions: LspPosition[];
+}
+
+/** `workspace/symbol`'s flat result: one declaration with its location. */
+export interface WorkspaceSymbolInfo {
+  name: string;
+  kind: number;
+  location: LspLocation;
+  containerName?: string;
+}
+
+interface WorkspaceSymbolParams {
+  query: string;
+}
+
+interface DidChangeWatchedFilesParams {
+  changes?: Array<{ uri?: string; type?: number }>;
 }
 
 /**
@@ -429,6 +521,44 @@ export class LspServer {
               request.params as DocumentFormattingParams,
             ),
           };
+        case "textDocument/rangeFormatting":
+          return {
+            jsonrpc: "2.0",
+            id: request.id,
+            result: this.onRangeFormatting(
+              request.params as DocumentRangeFormattingParams,
+            ),
+          };
+        case "textDocument/semanticTokens/full":
+          return {
+            jsonrpc: "2.0",
+            id: request.id,
+            result: this.onSemanticTokens(
+              request.params as SemanticTokensParams,
+            ),
+          };
+        case "textDocument/codeAction":
+          return {
+            jsonrpc: "2.0",
+            id: request.id,
+            result: this.onCodeAction(request.params as CodeActionParams),
+          };
+        case "textDocument/selectionRange":
+          return {
+            jsonrpc: "2.0",
+            id: request.id,
+            result: this.onSelectionRange(
+              request.params as SelectionRangeParams,
+            ),
+          };
+        case "workspace/symbol":
+          return {
+            jsonrpc: "2.0",
+            id: request.id,
+            result: this.onWorkspaceSymbol(
+              request.params as WorkspaceSymbolParams,
+            ),
+          };
         default:
           return {
             jsonrpc: "2.0",
@@ -483,6 +613,11 @@ export class LspServer {
         case "textDocument/didClose":
           this.onDidClose(notification.params as DidCloseTextDocumentParams);
           return;
+        case "workspace/didChangeWatchedFiles":
+          this.onDidChangeWatchedFiles(
+            notification.params as DidChangeWatchedFilesParams,
+          );
+          return;
         default:
           // Ignore unknown notifications (e.g. $/cancelRequest, $/setTrace) per LSP spec.
           return;
@@ -516,6 +651,19 @@ export class LspServer {
         },
         referencesProvider: true,
         documentFormattingProvider: true,
+        documentRangeFormattingProvider: true,
+        codeActionProvider: {
+          codeActionKinds: ["quickfix"],
+        },
+        semanticTokensProvider: {
+          legend: {
+            tokenTypes: SEMANTIC_TOKEN_TYPES,
+            tokenModifiers: SEMANTIC_TOKEN_MODIFIERS,
+          },
+          full: true,
+        },
+        selectionRangeProvider: true,
+        workspaceSymbolProvider: true,
       },
       serverInfo: {
         name: "@play-rho/lsp",
@@ -586,7 +734,7 @@ export class LspServer {
     const state: DocumentState = {
       uri,
       version,
-      ...createAnalysisDoc({ tokenize, check, parse }, text),
+      ...createAnalysisDoc({ tokenize, check, parse, scanComments }, text),
     };
     if (project !== undefined) state.project = project;
     if (published.length === 0 && project === undefined) {
@@ -1188,4 +1336,333 @@ export class LspServer {
       },
     ];
   }
+
+  /**
+   * The enclosing top-level declaration's lines reformatted, or null when the
+   * position is outside any declaration or the splice cannot be proven exact.
+   * The proof: formatting the declaration's slice must, applied to the whole
+   * document, yield exactly what formatting the whole document yields — the
+   * same output the whole-document formatter would produce, reached without
+   * touching any other line. A comment that would have to move, or a slice the
+   * formatter cannot stand behind, refuses (null), like whole-document
+   * formatting does.
+   */
+  private onRangeFormatting(params: DocumentRangeFormattingParams | undefined): LspTextEdit[] | null {
+    if (params?.textDocument === undefined || params.range === undefined) return null;
+    const doc = this.documents.get(params.textDocument.uri);
+    if (doc === undefined) return null;
+    const rangeStart = positionToOffset(doc.text, params.range.start);
+    const rangeEnd = positionToOffset(doc.text, params.range.end);
+
+    // The enclosing top-level declarations: from the first one the range
+    // starts in to the last one it reaches.
+    const enclosing = doc.module.items.filter(
+      (item) => item.span.start <= rangeEnd && rangeStart < item.span.end,
+    );
+    if (enclosing.length === 0) return null;
+    const first = enclosing[0]!;
+    const last = enclosing[enclosing.length - 1]!;
+
+    // Extend to whole lines: the slice must start and end on line boundaries.
+    const lineStart = doc.text.lastIndexOf("\n", first.span.start - 1) + 1;
+    let lineEnd = doc.text.indexOf("\n", last.span.end);
+    if (lineEnd === -1) lineEnd = doc.text.length;
+
+    const whole = formatResult(doc.text);
+    if (whole.diagnostics.length > 0 || whole.unplacedComments > 0) {
+      return null;
+    }
+    const slice = doc.text.slice(lineStart, lineEnd);
+    const sliceFormat = formatResult(slice);
+    if (sliceFormat.diagnostics.length > 0 || sliceFormat.unplacedComments > 0) {
+      return null;
+    }
+    // A mid-file slice ends without its newline; the printer always writes
+    // one, so it comes back off before the splice. The equality check below
+    // is the law: any mismatch refuses.
+    let formatted = sliceFormat.text;
+    if (lineEnd < doc.text.length && formatted.endsWith("\n")) {
+      formatted = formatted.slice(0, -1);
+    }
+    const spliced = doc.text.slice(0, lineStart) + formatted + doc.text.slice(lineEnd);
+    if (spliced !== whole.text) {
+      return null;
+    }
+    if (formatted === slice) {
+      return [];
+    }
+    return [
+      {
+        range: spanToRange(doc.text, { start: lineStart, end: lineEnd }),
+        newText: formatted,
+      },
+    ];
+  }
+
+  /**
+   * The document's semantic tokens, LSP delta-encoded: keywords, literals,
+   * operators and comments from the exact lexer spans, identifiers classified
+   * against the analysis tables. The requested document only — an imported
+   * module's highlighting comes with its own open document.
+   */
+  private onSemanticTokens(params: SemanticTokensParams | undefined): SemanticTokens | null {
+    if (params?.textDocument === undefined) return null;
+    const doc = this.documents.get(params.textDocument.uri);
+    if (doc === undefined) return null;
+    const spans = semanticTokensOf(doc);
+    const data: number[] = [];
+    let previousLine = 0;
+    let previousStart = 0;
+    for (const token of spans) {
+      const deltaLine = token.line - previousLine;
+      const deltaStart = deltaLine === 0 ? token.character - previousStart : token.character;
+      data.push(deltaLine, deltaStart, token.length, token.typeIndex, token.modifierBits);
+      previousLine = token.line;
+      previousStart = token.character;
+    }
+    return { data };
+  }
+
+  /**
+   * The quick fixes whose diagnostics the requested range covers: the
+   * mechanical edits of `quickFixesFor` (turbofish removal, the single-close
+   * rename suggestion) plus — for a document on disk — the missing-import
+   * insertion when exactly one sibling file pub-exports the unknown name.
+   * Every action carries a real edit over an exact span; unknown shapes carry
+   * none.
+   */
+  private onCodeAction(params: CodeActionParams | undefined): CodeAction[] {
+    if (params?.textDocument === undefined || params.range === undefined) return [];
+    const doc = this.documents.get(params.textDocument.uri);
+    if (doc === undefined) return [];
+
+    // The client echoes the published diagnostics; the document's own
+    // analysis is authoritative either way (clients that send an empty
+    // context still get fixes). One entry per distinct diagnostic, only those
+    // intersecting the requested range.
+    const collected: LspDiagnostic[] = [];
+    const seen = new Set<string>();
+    const consider = (diagnostic: LspDiagnostic): void => {
+      const key = `${diagnostic.range.start.line}:${diagnostic.range.start.character}:${diagnostic.message}`;
+      if (seen.has(key)) return;
+      if (!rangeIntersects(diagnostic.range, params!.range)) return;
+      seen.add(key);
+      collected.push(diagnostic);
+    };
+    for (const diagnostic of params.context?.diagnostics ?? []) consider(diagnostic);
+    for (const diagnostic of doc.diagnostics) {
+      consider(diagnosticToLsp(doc.text, diagnostic));
+    }
+
+    const actions: CodeAction[] = [];
+    for (const fix of quickFixesFor(doc, collected)) {
+      actions.push({
+        title: fix.title,
+        kind: fix.kind,
+        diagnostics: [fix.diagnostic],
+        edit: { changes: { [params.textDocument.uri]: [fix.edit] } },
+      });
+    }
+
+    const filePath = uriToFilePath(params.textDocument.uri);
+    if (filePath !== null) {
+      for (const diagnostic of collected) {
+        const fix = this.missingImportFix(doc, filePath, diagnostic);
+        if (fix !== null) {
+          actions.push({
+            title: fix.title,
+            kind: fix.kind,
+            diagnostics: [fix.diagnostic],
+            edit: { changes: { [params.textDocument.uri]: [fix.edit] } },
+          });
+        }
+      }
+    }
+    return actions;
+  }
+
+  /**
+   * The import insertion for an unknown name that exactly one sibling .rho
+   * file pub-exports: `import "file.rho";` after the existing imports (or at
+   * the top). Two sibling files exporting the same name — or a file the
+   * document already imports — refuse: an ambiguous or redundant import is
+   * not a mechanical fix.
+   */
+  private missingImportFix(
+    doc: DocumentState,
+    filePath: string,
+    diagnostic: LspDiagnostic,
+  ): QuickFix | null {
+    const match = /^undefined (?:variable|function) '([^']+)'$/.exec(diagnostic.message);
+    if (match === null) return null;
+    const name = match[1]!;
+    const start = positionToOffset(doc.text, diagnostic.range.start);
+    const token = findTokenAtOffset(doc.tokens, doc.text, start);
+    if (token === undefined || token.kind !== "Ident" || token.text !== name) return null;
+
+    let dir: string;
+    try {
+      dir = dirname(filePath);
+      const self = basename(filePath);
+      const alreadyImported = new Set(
+        doc.module.items
+          .filter((item): item is ImportDecl => item.kind === "ImportDecl")
+          .map((item) => item.path),
+      );
+      const exporters: string[] = [];
+      for (const entry of readdirSync(dir)) {
+        if (!entry.endsWith(".rho") || entry === self || alreadyImported.has(entry)) continue;
+        let source: string;
+        try {
+          source = readFileSync(join(dir, entry), "utf8");
+        } catch {
+          continue;
+        }
+        if (fileExportsName(source, name)) exporters.push(entry);
+        if (exporters.length > 1) break;
+      }
+      if (exporters.length !== 1) return null;
+      const file = exporters[0]!;
+      return {
+        title: `Import "${file}"`,
+        kind: "quickfix",
+        diagnostic,
+        edit: importInsertionEdit(doc, file),
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * One selection range per position: the token under it, then every
+   * enclosing AST node, up to the whole document.
+   */
+  private onSelectionRange(params: SelectionRangeParams | undefined): SelectionRangeEntry[] {
+    if (params?.textDocument === undefined || params.positions === undefined) return [];
+    const doc = this.documents.get(params.textDocument.uri);
+    if (doc === undefined) return [];
+    return selectionRangesAt(doc, params.positions);
+  }
+
+  /**
+   * Every declaration across the open documents' projects — the analyzed
+   * documents and their imported modules' files — whose name matches the
+   * query by fuzzy subsequence. Each symbol lands in its own file's
+   * coordinates; a module reachable from two open documents is listed once.
+   */
+  private onWorkspaceSymbol(params: WorkspaceSymbolParams | undefined): WorkspaceSymbolInfo[] {
+    const query = typeof params?.query === "string" ? params.query : "";
+    const results: WorkspaceSymbolInfo[] = [];
+    const listed = new Set<string>();
+    for (const doc of this.documents.values()) {
+      for (const entry of workspaceSymbolsOf(doc, query)) {
+        const key = `${entry.moduleIndex}:${entry.span.start}:${entry.span.end}:${entry.name}`;
+        if (listed.has(key)) continue;
+        listed.add(key);
+        const uri =
+          entry.moduleIndex === 0
+            ? doc.uri
+            : filePathToUri(doc.project!.modules[entry.moduleIndex]!.path);
+        const source =
+          entry.moduleIndex === 0
+            ? doc.text
+            : doc.project!.modules[entry.moduleIndex]!.source;
+        results.push({
+          name: entry.name,
+          kind: entry.kind,
+          location: { uri, range: spanToRange(source, entry.span) },
+          ...(entry.containerName !== undefined ? { containerName: entry.containerName } : {}),
+        });
+      }
+    }
+    return results;
+  }
+
+  /**
+   * A file changed on disk: every open document whose imports transitively
+   * include it re-analyzes and republishes its diagnostics — editing an
+   * imported-but-closed file must reach the open importer's problem list. The
+   * changed file's own open document (if any) is skipped: its editor buffer
+   * owns its diagnostics through the ordinary sync.
+   */
+  private onDidChangeWatchedFiles(params: DidChangeWatchedFilesParams | undefined): void {
+    if (params?.changes === undefined || !Array.isArray(params.changes)) return;
+    const changed = new Set<string>();
+    for (const change of params.changes) {
+      if (change === undefined || typeof change.uri !== "string") continue;
+      const path = uriToFilePath(change.uri);
+      if (path !== null) changed.add(resolvePath(path));
+    }
+    if (changed.size === 0) return;
+    for (const doc of this.documents.values()) {
+      const docPath = uriToFilePath(doc.uri);
+      if (docPath === null) continue;
+      if (changed.has(resolvePath(docPath))) continue;
+      if (doc.project === undefined) continue;
+      const imports = this.transitiveImportPaths(doc.project);
+      let touches = false;
+      for (const path of changed) {
+        if (imports.has(path)) {
+          touches = true;
+          break;
+        }
+      }
+      if (touches) this.analyzeAndPublish(doc.uri, doc.version, doc.text);
+    }
+  }
+
+  /** The absolute paths of every module the document's imports reach. */
+  private transitiveImportPaths(project: ProjectTables): Set<string> {
+    const paths = new Set<string>();
+    const root = project.modules[0];
+    if (root === undefined) return paths;
+    const byName = new Map(project.modules.map((module) => [module.name, module]));
+    const queue: string[] = [];
+    for (const imported of root.imports) {
+      if (imported.module !== undefined) queue.push(imported.module);
+    }
+    const visited = new Set<string>();
+    while (queue.length > 0) {
+      const name = queue.pop()!;
+      if (visited.has(name)) continue;
+      visited.add(name);
+      const module = byName.get(name);
+      if (module === undefined) continue;
+      paths.add(resolvePath(module.path));
+      for (const imported of module.imports) {
+        if (imported.module !== undefined) queue.push(imported.module);
+      }
+    }
+    return paths;
+  }
+}
+
+/** Whether two LSP ranges overlap at all. */
+function rangeIntersects(a: LspRange, b: LspRange): boolean {
+  return (
+    comparePositions(a.start, b.end) <= 0 && comparePositions(b.start, a.end) <= 0
+  );
+}
+
+/** Whether `source` pub-declares `name` (a fn, struct, enum or trait). */
+function fileExportsName(source: string, name: string): boolean {
+  try {
+    const module = parse(source).module;
+    for (const item of module.items) {
+      if (
+        (item.kind === "FnDecl" ||
+          item.kind === "StructDecl" ||
+          item.kind === "EnumDecl" ||
+          item.kind === "TraitDecl") &&
+        item.isPub &&
+        item.name === name
+      ) {
+        return true;
+      }
+    }
+  } catch {
+    // An unparseable sibling exports nothing.
+  }
+  return false;
 }

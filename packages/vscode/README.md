@@ -24,6 +24,13 @@ typed language that compiles to plain WebAssembly.
 extension starts and talks to over stdio)
 
 - Live diagnostics as you type, with the exact message the compiler prints.
+- Semantic highlighting from the language server's real parser: keywords,
+  types, functions, methods, fields, variables (mutable ones marked), if they
+  resolve — an unresolved name stays uncolored rather than miscolored.
+- Quick fixes for the diagnostics that have a mechanical repair: the
+  `f[T](x)` turbofish removal, a rename to a single close candidate, and an
+  `import "file.rho";` insertion when exactly one sibling file exports the
+  name.
 - Hover: signatures for functions, fields, variants and built-ins.
 - Go to Definition — within a file, to imported modules, and into the files
   that declare a qualified item (`vec::Vec3`, `geom::Color::Red`).
@@ -34,10 +41,18 @@ extension starts and talks to over stdio)
   imported items; traits are offered where a `dyn Trait` type is expected.
 - Outline (symbol view) for functions, structs with their fields, enums with
   their variants, traits and impl blocks.
+- Workspace symbol search (`#` in the quick open) over every open project's
+  files, matching by fuzzy subsequence.
+- Expand Selection grows along the AST — token, expression, statement,
+  declaration, file.
 - Formatting (Shift+Alt+F) through the canonical formatter. The formatter
   never loses a comment: when a comment would have to move, formatting
-  refuses and the document is left alone.
+  refuses and the document is left alone. Selection formatting (Format a
+  Range) formats the enclosing declaration, spliced only when proven
+  byte-identical to a whole-document format.
 - Format on save is on by default for rho documents (see `rho.format.onSave`).
+- Editing an imported-but-closed `.rho` file on disk republishes every open
+  importer's diagnostics (the extension watches `**/*.rho`).
 
 **Building and testing**
 

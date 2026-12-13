@@ -26,6 +26,16 @@ trait names — document symbols, document highlights, references, rename (with
 follows the same contract as `rho fmt`: a comment the formatter cannot place
 leaves the text untouched.
 
+On top of that: semantic tokens (a small, honest legend driven by the real
+token stream and the analysis tables), quick fixes whose every edit is exact —
+the `f[T](x)` turbofish removal, a rename to a single close candidate, and an
+`import "file.rho";` insertion when exactly one sibling file exports the name —
+selection ranges along the AST spine, range formatting of the enclosing
+declaration (spliced only when proven byte-identical to a whole-document
+format), workspace symbols over the open projects, and
+`workspace/didChangeWatchedFiles`: editing an imported-but-closed file
+republishes every open importer's diagnostics.
+
 ## Library use
 
 The server entry (`@play-rho/lsp`) speaks JSON-RPC over stdio and has no

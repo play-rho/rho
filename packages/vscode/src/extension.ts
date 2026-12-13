@@ -82,6 +82,37 @@ interface LspPrepareRenameResult {
   placeholder?: string;
 }
 
+interface LspSemanticTokens {
+  data?: number[];
+}
+
+interface LspCodeAction {
+  title: string;
+  kind?: string;
+  diagnostics?: LspDiagnostic[];
+  edit?: LspWorkspaceEdit;
+}
+
+interface LspSelectionRange {
+  range: LspRange;
+  parent?: LspSelectionRange;
+}
+
+interface LspWorkspaceSymbol {
+  name: string;
+  kind?: number;
+  containerName?: string;
+  location: LspLocation;
+}
+
+interface LspWorkspaceSymbolParams {
+  query: string;
+}
+
+interface DidChangeWatchedFilesParams {
+  changes: Array<{ uri: string; type: number }>;
+}
+
 interface LspDocumentHighlight {
   range: LspRange;
   kind?: number;
@@ -221,7 +252,8 @@ function formatHoverContents(
 /**
  * The client capabilities the extension declares at initialize. Exported so
  * a test can pin what the server is told (rename with prepare support,
- * document highlights and formatting among them) without a running editor.
+ * semantic tokens, code actions, range formatting, selection ranges, workspace
+ * symbols and file watchers among them) without a running editor.
  */
 export function clientCapabilities(): Record<string, unknown> {
   return {
@@ -245,10 +277,60 @@ export function clientCapabilities(): Record<string, unknown> {
         prepareSupport: true,
       },
       formatting: {},
+      rangeFormatting: {},
+      codeAction: {
+        codeActionLiteralSupport: {
+          codeActionKind: {
+            valueSet: ["quickfix"],
+          },
+        },
+      },
+      semanticTokens: {
+        tokenTypes: SEMANTIC_TOKEN_TYPES,
+        tokenModifiers: SEMANTIC_TOKEN_MODIFIERS,
+        formats: ["full"],
+        requests: {
+          full: true,
+        },
+      },
+      selectionRange: {},
       publishDiagnostics: {},
+    },
+    workspace: {
+      symbol: {},
+      didChangeWatchedFiles: {
+        relativePatternSupport: false,
+      },
     },
   };
 }
+
+/**
+ * The semantic token legend the extension understands, in the order the
+ * server numbers them. The types and modifiers mirror the server's exactly —
+ * the wire data is bare indices into this legend.
+ */
+const SEMANTIC_TOKEN_TYPES = [
+  "namespace",
+  "type",
+  "struct",
+  "enum",
+  "interface",
+  "enumMember",
+  "function",
+  "method",
+  "property",
+  "variable",
+  "parameter",
+  "typeParameter",
+  "keyword",
+  "comment",
+  "string",
+  "number",
+  "operator",
+];
+
+const SEMANTIC_TOKEN_MODIFIERS = ["declaration", "modification"];
 
 /**
  * Lightweight stdio JSON-RPC 2.0 client for `@play-rho/lsp` (`rho-lsp`).
@@ -426,6 +508,42 @@ class RhoLspClient implements vscode.Disposable {
       vscode.languages.registerDocumentFormattingEditProvider(selector, {
         provideDocumentFormattingEdits: (doc) => this.provideDocumentFormattingEdits(doc),
       }),
+      vscode.languages.registerDocumentRangeFormattingEditProvider(selector, {
+        provideDocumentRangeFormattingEdits: (doc, range) =>
+          this.provideDocumentRangeFormattingEdits(doc, range),
+      }),
+      // Semantic highlighting from the real parser: the server's legend is
+      // this module's constant (both are pinned by tests), the wire data is
+      // delta-encoded indices into it.
+      vscode.languages.registerDocumentSemanticTokensProvider(
+        selector,
+        {
+          provideDocumentSemanticTokens: (doc) => this.provideDocumentSemanticTokens(doc),
+        },
+        new vscode.SemanticTokensLegend(SEMANTIC_TOKEN_TYPES, SEMANTIC_TOKEN_MODIFIERS),
+      ),
+      vscode.languages.registerCodeActionsProvider(selector, {
+        provideCodeActions: (doc, range, context) => this.provideCodeActions(doc, range, context),
+      }),
+      vscode.languages.registerSelectionRangeProvider(selector, {
+        provideSelectionRanges: (doc, positions) =>
+          this.provideSelectionRanges(doc, [...positions]),
+      }),
+      // Workspace symbols take no document selector: the query spans every
+      // open project.
+      vscode.languages.registerWorkspaceSymbolProvider({
+        provideWorkspaceSymbols: (query) => this.provideWorkspaceSymbols(query),
+      }),
+    );
+    // A file changed on disk behind the editor's back (an imported-but-closed
+    // module): the server re-analyzes every open document that imports it and
+    // republishes its diagnostics.
+    const watcher = vscode.workspace.createFileSystemWatcher("**/*.rho");
+    this.subscriptions.push(
+      watcher,
+      watcher.onDidChange((uri) => this.notifyWatchedFile(uri, 2)),
+      watcher.onDidCreate((uri) => this.notifyWatchedFile(uri, 1)),
+      watcher.onDidDelete((uri) => this.notifyWatchedFile(uri, 3)),
       // Format-on-save: the save participant runs the same server formatter
       // the Format Document command uses and feeds its edits back to the
       // save. The formatter refuses (returns nothing) when a comment would
@@ -782,6 +900,201 @@ class RhoLspClient implements vscode.Disposable {
     } catch {
       return undefined;
     }
+  }
+
+  /**
+   * The whole-document replacement the server proposes for the range's
+   * enclosing declaration, or undefined when formatting is refused (the range
+   * is outside any declaration, or the splice cannot be proven exact).
+   */
+  private async provideDocumentRangeFormattingEdits(
+    doc: vscode.TextDocument,
+    range: vscode.Range,
+  ): Promise<vscode.TextEdit[] | undefined> {
+    if (!this.initialized) return undefined;
+    try {
+      const result = (await this.sendRequest("textDocument/rangeFormatting", {
+        textDocument: { uri: doc.uri.toString() },
+        range: {
+          start: { line: range.start.line, character: range.start.character },
+          end: { line: range.end.line, character: range.end.character },
+        },
+        options: { tabSize: 2, insertSpaces: true },
+      })) as LspTextEdit[] | null;
+
+      if (result === null || result === undefined) {
+        return undefined;
+      }
+      return result.map((editItem) =>
+        vscode.TextEdit.replace(toVscodeRange(editItem.range), editItem.newText),
+      );
+    } catch {
+      return undefined;
+    }
+  }
+
+  /**
+   * The document's semantic tokens, passed through delta-encoded: the wire
+   * data is exactly what the server sent, indices into this module's legend.
+   */
+  private async provideDocumentSemanticTokens(
+    doc: vscode.TextDocument,
+  ): Promise<vscode.SemanticTokens | undefined> {
+    if (!this.initialized) return undefined;
+    try {
+      const result = (await this.sendRequest("textDocument/semanticTokens/full", {
+        textDocument: { uri: doc.uri.toString() },
+      })) as LspSemanticTokens | null;
+
+      if (result === null || result === undefined || result.data === undefined) {
+        return undefined;
+      }
+      return new vscode.SemanticTokens(new Uint32Array(result.data));
+    } catch {
+      return undefined;
+    }
+  }
+
+  /**
+   * The server's quick fixes for the diagnostics the range covers: the
+   * turbofish removal, the single-close rename suggestion, the unambiguous
+   * missing import. Each becomes a VS Code action with a real WorkspaceEdit;
+   * diagnostics that match no mechanical fix stay fixless.
+   */
+  private async provideCodeActions(
+    doc: vscode.TextDocument,
+    range: vscode.Range,
+    context: { readonly diagnostics: readonly vscode.Diagnostic[] },
+  ): Promise<vscode.CodeAction[] | undefined> {
+    if (!this.initialized) return undefined;
+    try {
+      const result = (await this.sendRequest("textDocument/codeAction", {
+        textDocument: { uri: doc.uri.toString() },
+        range: {
+          start: { line: range.start.line, character: range.start.character },
+          end: { line: range.end.line, character: range.end.character },
+        },
+        context: {
+          diagnostics: context.diagnostics.map((diagnostic) => ({
+            range: {
+              start: {
+                line: diagnostic.range.start.line,
+                character: diagnostic.range.start.character,
+              },
+              end: {
+                line: diagnostic.range.end.line,
+                character: diagnostic.range.end.character,
+              },
+            },
+            message: diagnostic.message,
+          })),
+        },
+      })) as LspCodeAction[] | null;
+
+      if (result === null || result === undefined) {
+        return undefined;
+      }
+      return result.map((entry) => {
+        const action = new vscode.CodeAction(
+          entry.title,
+          vscode.CodeActionKind.QuickFix,
+        );
+        if (entry.diagnostics !== undefined) {
+          action.diagnostics = entry.diagnostics.map(
+            (diagnostic) =>
+              new vscode.Diagnostic(
+                toVscodeRange(diagnostic.range),
+                diagnostic.message,
+                toVscodeSeverity(diagnostic.severity),
+              ),
+          );
+        }
+        const edit = new vscode.WorkspaceEdit();
+        for (const [uri, edits] of Object.entries(entry.edit?.changes ?? {})) {
+          const target = vscode.Uri.parse(uri);
+          for (const editItem of edits) {
+            edit.replace(target, toVscodeRange(editItem.range), editItem.newText);
+          }
+        }
+        action.edit = edit;
+        return action;
+      });
+    } catch {
+      return undefined;
+    }
+  }
+
+  /**
+   * One selection range per position: the token under the caret, then every
+   * enclosing AST node, out to the whole document — the chain Shift+Alt+Arrow
+   * grows along.
+   */
+  private async provideSelectionRanges(
+    doc: vscode.TextDocument,
+    positions: vscode.Position[],
+  ): Promise<vscode.SelectionRange[] | undefined> {
+    if (!this.initialized) return undefined;
+    try {
+      const result = (await this.sendRequest("textDocument/selectionRange", {
+        textDocument: { uri: doc.uri.toString() },
+        positions: positions.map((position) => ({
+          line: position.line,
+          character: position.character,
+        })),
+      })) as LspSelectionRange[] | null;
+
+      if (result === null || result === undefined) {
+        return undefined;
+      }
+      const toVscode = (entry: LspSelectionRange): vscode.SelectionRange =>
+        new vscode.SelectionRange(
+          toVscodeRange(entry.range),
+          entry.parent !== undefined ? toVscode(entry.parent) : undefined,
+        );
+      return result.map(toVscode);
+    } catch {
+      return undefined;
+    }
+  }
+
+  /**
+   * Every declaration across the open documents' projects matching the query
+   * by fuzzy subsequence, each in its own file's coordinates.
+   */
+  private async provideWorkspaceSymbols(
+    query: string,
+  ): Promise<vscode.SymbolInformation[] | undefined> {
+    if (!this.initialized) return undefined;
+    try {
+      const params: LspWorkspaceSymbolParams = { query };
+      const result = (await this.sendRequest("workspace/symbol", params)) as
+        | LspWorkspaceSymbol[]
+        | null;
+
+      if (result === null || result === undefined) {
+        return undefined;
+      }
+      return result.map(
+        (symbol) =>
+          new vscode.SymbolInformation(
+            symbol.name,
+            toVscodeSymbolKind(symbol.kind),
+            symbol.containerName ?? "",
+            new vscode.Location(vscode.Uri.parse(symbol.location.uri), toVscodeRange(symbol.location.range)),
+          ),
+      );
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** Forward one watcher event as the workspace notification. */
+  private notifyWatchedFile(uri: vscode.Uri, type: number): void {
+    if (!this.initialized) return;
+    const params: DidChangeWatchedFilesParams = {
+      changes: [{ uri: uri.toString(), type }],
+    };
+    this.sendNotification("workspace/didChangeWatchedFiles", params);
   }
 
   /**
