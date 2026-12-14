@@ -46,6 +46,7 @@ import {
   findTokenAtOffset,
   findTraitDecl,
   hoverAt,
+  implementMissingMethodsFix,
   importInsertionEdit,
   positionToOffset,
   quickFixesFor,
@@ -98,6 +99,7 @@ export {
   documentHighlightsAt,
   documentSymbolsOf,
   hoverAt,
+  implementMissingMethodsFix,
   importInsertionEdit,
   positionToOffset,
   quickFixesFor,
@@ -285,7 +287,8 @@ interface CodeActionParams {
 export interface CodeAction {
   title: string;
   kind: "quickfix";
-  diagnostics: LspDiagnostic[];
+  /** The diagnostics the action repairs, when it repairs diagnostics at all. */
+  diagnostics?: LspDiagnostic[];
   edit: { changes: { [uri: string]: LspTextEdit[] } };
 }
 
@@ -1428,8 +1431,10 @@ export class LspServer {
    * mechanical edits of `quickFixesFor` (turbofish removal, the single-close
    * rename suggestion) plus — for a document on disk — the missing-import
    * insertion when exactly one sibling file pub-exports the unknown name.
-   * Every action carries a real edit over an exact span; unknown shapes carry
-   * none.
+   * On top of those, a range over a trait impl with unimplemented methods
+   * gets "implement the N missing methods", which has no diagnostic to
+   * attach to. Every action carries a real edit over an exact span; unknown
+   * shapes carry none.
    */
   private onCodeAction(params: CodeActionParams | undefined): CodeAction[] {
     if (params?.textDocument === undefined || params.range === undefined) return [];
@@ -1455,25 +1460,41 @@ export class LspServer {
     }
 
     const actions: CodeAction[] = [];
-    for (const fix of quickFixesFor(doc, collected)) {
+    const fix = implementMissingMethodsFix(doc, params.range);
+    if (fix !== null) {
       actions.push({
-        title: fix.title,
-        kind: fix.kind,
-        diagnostics: [fix.diagnostic],
+        title: `Implement the ${fix.methods.length} missing ${fix.traitName} method${fix.methods.length === 1 ? "" : "s"}`,
+        kind: "quickfix",
         edit: { changes: { [params.textDocument.uri]: [fix.edit] } },
+      });
+    }
+    for (const quick of quickFixesFor(doc, collected)) {
+      actions.push({
+        title: quick.title,
+        kind: quick.kind,
+        diagnostics: [quick.diagnostic],
+        edit: {
+          changes: {
+            [params.textDocument.uri]: [quick.edit, ...(quick.extraEdits ?? [])],
+          },
+        },
       });
     }
 
     const filePath = uriToFilePath(params.textDocument.uri);
     if (filePath !== null) {
       for (const diagnostic of collected) {
-        const fix = this.missingImportFix(doc, filePath, diagnostic);
-        if (fix !== null) {
+        const importFix = this.missingImportFix(doc, filePath, diagnostic);
+        if (importFix !== null) {
           actions.push({
-            title: fix.title,
-            kind: fix.kind,
-            diagnostics: [fix.diagnostic],
-            edit: { changes: { [params.textDocument.uri]: [fix.edit] } },
+            title: importFix.title,
+            kind: importFix.kind,
+            diagnostics: [importFix.diagnostic],
+            edit: {
+              changes: {
+                [params.textDocument.uri]: [importFix.edit, ...(importFix.extraEdits ?? [])],
+              },
+            },
           });
         }
       }
@@ -1524,6 +1545,7 @@ export class LspServer {
           kind: "quickfix",
           diagnostic,
           edit: importInsertionEdit(doc, file),
+          extraEdits: [qualifyUseEdit(doc, token.span, file)],
         };
       }
       if (siblings.length > 1) return null;
@@ -1536,6 +1558,7 @@ export class LspServer {
         kind: "quickfix",
         diagnostic,
         edit: importInsertionEdit(doc, path),
+        extraEdits: [qualifyUseEdit(doc, token.span, path)],
       };
     } catch {
       return null;
@@ -1651,6 +1674,19 @@ function rangeIntersects(a: LspRange, b: LspRange): boolean {
   return (
     comparePositions(a.start, b.end) <= 0 && comparePositions(b.start, a.end) <= 0
   );
+}
+
+/**
+ * The use-site half of the missing-import fix: the unknown name spelled the
+ * way rho's imports resolve it — through its module (`triple(n)` becomes
+ * `helper::triple(n)`, the module being the imported file's stem). Without
+ * this the inserted import alone leaves the name unreachable and the program
+ * still broken.
+ */
+function qualifyUseEdit(doc: DocumentState, span: Span, importPath: string): LspTextEdit {
+  const stem = importPath.slice(Math.max(importPath.lastIndexOf("/"), importPath.lastIndexOf("\\")) + 1);
+  const module = stem.endsWith(".rho") ? stem.slice(0, -".rho".length) : stem;
+  return { range: spanToRange(doc.text, span), newText: `${module}::${doc.text.slice(span.start, span.end)}` };
 }
 
 /**

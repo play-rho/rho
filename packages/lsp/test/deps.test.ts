@@ -442,14 +442,18 @@ describe("missing-import suggestions through dependency roots", () => {
     }).result as CodeAction[];
   }
 
-  /** One edit applied over the source. */
-  function applyEdit(source: string, edit: LspTextEdit): string {
+  /** Every edit of a fix applied over the source (spliced from the end). */
+  function applyEdits(source: string, edits: LspTextEdit[]): string {
     const at = (p: { line: number; character: number }): number => {
       let offset = 0;
       for (let line = 0; line < p.line; line++) offset = source.indexOf("\n", offset) + 1;
       return offset + p.character;
     };
-    return source.slice(0, at(edit.range.start)) + edit.newText + source.slice(at(edit.range.end));
+    let result = source;
+    for (const edit of [...edits].sort((a, b) => at(b.range.start) - at(a.range.start))) {
+      result = result.slice(0, at(edit.range.start)) + edit.newText + result.slice(at(edit.range.end));
+    }
+    return result;
   }
 
   /** Open `main.rho` with `text` and return the harness plus its URI. */
@@ -473,28 +477,22 @@ describe("missing-import suggestions through dependency roots", () => {
       assert.ok(fix !== undefined, JSON.stringify(actions.map((a) => a.title)));
       assert.equal(fix.kind, "quickfix");
       const edits = fix.edit!.changes[uri]!;
-      assert.equal(edits.length, 1);
-      const fixed = applyEdit(MAIN_USES_DOT, edits[0]!);
+      // Two edits: the import line, and the use spelled the way rho's imports
+      // resolve it (`vec::dot`) — the import alone leaves the name
+      // unreachable, so the fix qualifies the call site too.
+      assert.equal(edits.length, 2);
+      const fixed = applyEdits(MAIN_USES_DOT, edits);
       assert.equal(
         fixed,
-        'import "geom/vec.rho";\nfn main() -> i32 {\n  dot(3, 4, 5, 6)\n}\n',
-        "the routed path is the suggested text, inserted at the top with no imports present",
+        'import "geom/vec.rho";\nfn main() -> i32 {\n  vec::dot(3, 4, 5, 6)\n}\n',
+        "the routed import is inserted at the top and the use is qualified",
       );
 
-      // The routed text is not decorative: with the use spelled the way rho's
-      // imports resolve, the repaired document analyzes clean through the
-      // same manifest machinery the build resolves the dependency with.
-      const repaired = [
-        'import "geom/vec.rho";',
-        "",
-        "fn main() -> i32 {",
-        "  vec::dot(3, 4, 5, 6)",
-        "}",
-        "",
-      ].join("\n");
+      // The repaired document analyzes clean through the same manifest
+      // machinery the build resolves the dependency with.
       h.notify("textDocument/didChange", {
         textDocument: { uri, version: 2 },
-        contentChanges: [{ text: repaired }],
+        contentChanges: [{ text: fixed }],
       });
       const published = h.lastDiagnostics(uri);
       assert.ok(published !== undefined);
@@ -522,7 +520,7 @@ describe("missing-import suggestions through dependency roots", () => {
       const actions = importActionsOver(h, uri, main, "normalize");
       const fix = actions.find((action) => action.title === 'Import "geom/ops/norm.rho"');
       assert.ok(fix !== undefined, JSON.stringify(actions.map((a) => a.title)));
-      const spliced = applyEdit(main, fix.edit!.changes[uri]![0]!);
+      const spliced = applyEdits(main, fix.edit!.changes[uri]!);
       assert.match(
         spliced,
         /^import "geom\/vec\.rho";\nimport "geom\/ops\/norm\.rho";\n\nfn main/,

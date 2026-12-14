@@ -3970,12 +3970,10 @@ describe("LSP completion by position", () => {
       "dyn",
       ...DYN_TRAITS,
     ]);
-    // The same answer while the name is being typed.
-    assert.deepEqual(labelsAt("fn test(p: Pay|) -> i32 {\n  0\n}"), [
-      ...TYPES,
-      "dyn",
-      ...DYN_TRAITS,
-    ]);
+    // While the name is being typed the prefix filters the list: only what
+    // starts with the typed word stays — the trait via its own name.
+    assert.deepEqual(labelsAt("fn test(p: Pay|) -> i32 {\n  0\n}"), ["dyn Payable"]);
+    assert.deepEqual(labelsAt("fn test(p: Or|) -> i32 {\n  0\n}"), ["Order"]);
   });
 
   it("matches a dyn Trait item by the trait's name and inserts both words", () => {
@@ -3995,20 +3993,24 @@ describe("LSP completion by position", () => {
       assert.ok(!labels.includes("fn"), `a type position offers no keyword but dyn: ${labels.join(" ")}`);
       assert.ok(!labels.includes("println"), `a type position offers no function: ${labels.join(" ")}`);
     };
-    typePosition(labelsAt("fn main() -> i32 {\n  let order: Pay| = Order { id: 1 };\n  0\n}"));
-    typePosition(labelsAt("fn test() -> Pay| {\n  0\n}"));
-    typePosition(labelsAt("fn main() {\n  let p: Pair[i32, Pay|] = Pair { first: 1 };\n  0\n}"));
-    typePosition(labelsAt("fn main() {\n  let o: Option[Pay|] = Option::None;\n  0\n}"));
+    typePosition(labelsAt("fn main() -> i32 {\n  let order: | = Order { id: 1 };\n  0\n}"));
+    typePosition(labelsAt("fn test() -> | {\n  0\n}"));
+    typePosition(labelsAt("fn main() {\n  let p: Pair[i32, |] = Pair { first: 1 };\n  0\n}"));
+    typePosition(labelsAt("fn main() {\n  let o: Option[|] = Option::None;\n  0\n}"));
     // Inside type arguments `dyn` is still followed by a trait's bare name.
-    assert.deepEqual(labelsAt("fn main() {\n  let o: Option[dyn Pay|] = Option::None;\n  0\n}"), [
+    assert.deepEqual(labelsAt("fn main() {\n  let o: Option[dyn |] = Option::None;\n  0\n}"), [
       "Payable",
       "Draw",
     ]);
-    typePosition(labelsAt("struct Box {\n  inner: Pay|,\n}\n"));
+    // And a prefix typed there filters the traits like everywhere else.
+    assert.deepEqual(labelsAt("fn main() {\n  let o: Option[dyn Pay|] = Option::None;\n  0\n}"), [
+      "Payable",
+    ]);
+    typePosition(labelsAt("struct Box {\n  inner: |,\n}\n"));
     // Brackets after a type are its arguments, also where a value follows them.
-    typePosition(labelsAt("fn main() {\n  let p = Pair[Pay|] { first: 1 };\n  0\n}"));
+    typePosition(labelsAt("fn main() {\n  let p = Pair[|] { first: 1 };\n  0\n}"));
     // Brackets after anything else are an index.
-    const index = labelsAt("fn main() {\n  let a = array_new();\n  let x = a[Pay|];\n  0\n}");
+    const index = labelsAt("fn main() {\n  let a = array_new();\n  let x = a[|];\n  0\n}");
     assert.ok(index.includes("fn"), "an index is a value position");
     assert.ok(!index.includes("Payable") && !index.includes("dyn Payable"));
   });
@@ -4018,11 +4020,11 @@ describe("LSP completion by position", () => {
       assert.ok(labels.includes("Order"), `a type position offers the types: ${labels.join(" ")}`);
       assert.ok(!labels.includes("fn"), `a type position offers no keyword but dyn: ${labels.join(" ")}`);
     };
-    typePosition(labelsAt("fn main() {\n  let f: (i32, Pay|) -> i32 = fn(x: i32, y: i32) -> i32 { x };\n  0\n}"));
-    typePosition(labelsAt("fn main() {\n  let f = fn(x: Pay|) -> i32 { x };\n  0\n}"));
-    typePosition(labelsAt("fn main() {\n  let t: (i32, Pay|) = (1, \"a\");\n  0\n}"));
-    typePosition(labelsAt("fn main() {\n  let (a, b): Pay| = (1, 2);\n  a\n}"));
-    const payload = itemsAt("enum Color {\n  Red,\n  Rgb(i32, Pay|),\n}\n").map((item) => item.label);
+    typePosition(labelsAt("fn main() {\n  let f: (i32, |) -> i32 = fn(x: i32, y: i32) -> i32 { x };\n  0\n}"));
+    typePosition(labelsAt("fn main() {\n  let f = fn(x: |) -> i32 { x };\n  0\n}"));
+    typePosition(labelsAt("fn main() {\n  let t: (i32, |) = (1, \"a\");\n  0\n}"));
+    typePosition(labelsAt("fn main() {\n  let (a, b): | = (1, 2);\n  a\n}"));
+    const payload = itemsAt("enum Color {\n  Red,\n  Rgb(i32, |),\n}\n").map((item) => item.label);
     assert.ok(payload.includes("Color"));
     assert.ok(!payload.includes("fn"));
   });
@@ -4049,16 +4051,20 @@ describe("LSP completion by position", () => {
       assert.ok(!labels.includes("dyn Payable"), `a value position offers no type: ${labels.join(" ")}`);
     };
     valuePosition("fn main() -> i32 {\n  |\n  0\n}");
-    valuePosition("fn main() -> i32 {\n  let x = Pay|;\n  x\n}");
-    valuePosition("fn test(a: i32, b: i32) -> i32 {\n  a\n}\nfn main() -> i32 {\n  test(1, Pay|)\n}");
+    valuePosition("fn main() -> i32 {\n  let x = |;\n  x\n}");
+    valuePosition("fn test(a: i32, b: i32) -> i32 {\n  a\n}\nfn main() -> i32 {\n  test(1, |)\n}");
     valuePosition("fn test(a: i32, |) -> i32 {\n  a\n}");
     // A struct literal's field value and a struct pattern's binding, not its field's type.
-    valuePosition("fn main() -> i32 {\n  let o = Order {\n    id: Pay|,\n  };\n  o.id\n}");
-    valuePosition("fn main() -> i32 {\n  let Order { id: Pay| } = o;\n  0\n}");
+    valuePosition("fn main() -> i32 {\n  let o = Order {\n    id: |,\n  };\n  o.id\n}");
+    valuePosition("fn main() -> i32 {\n  let Order { id: | } = o;\n  0\n}");
     // A tuple expression is not a tuple type.
-    valuePosition("fn main() {\n  let t = (1, Pay|);\n  0\n}");
-    valuePosition("fn main() -> i32 {\n  let a = 1 + Pay|;\n  a\n}");
-    valuePosition("fn main() -> i32 {\n  for x in Pay| {\n  }\n  0\n}");
+    valuePosition("fn main() {\n  let t = (1, |);\n  0\n}");
+    valuePosition("fn main() -> i32 {\n  let a = 1 + |;\n  a\n}");
+    valuePosition("fn main() -> i32 {\n  for x in | {\n  }\n  0\n}");
+    // A prefix typed in a value position filters out everything it does not
+    // match — the trait's name included, so a misspelled name offers nothing.
+    assert.deepEqual(labelsAt("fn main() -> i32 {\n  let x = Pay|;\n  x\n}"), []);
+    assert.deepEqual(labelsAt("fn main() -> i32 {\n  let x = wh|;\n  x\n}"), ["while"]);
   });
 
   it("offers a cast only the types a cast can name", () => {
@@ -4099,11 +4105,11 @@ describe("LSP completion by position", () => {
       assert.ok(labels.includes("Order"), `a type position offers the types: ${labels.join(" ")}`);
       assert.ok(!labels.includes("fn"), `a type position offers no keyword but dyn: ${labels.join(" ")}`);
     };
-    typePosition(labelsAt("fn test(p: /* } */ Pay|) -> i32 {\n  0\n}"));
+    typePosition(labelsAt("fn test(p: /* } */ |) -> i32 {\n  0\n}"));
     typePosition(
-      labelsAt("fn main() -> i32 {\n  let s = \"}{([\";\n  let c = '}';\n  // {\n  /* { /* */ */\n  let o: Pay| = Order { id: 1 };\n  0\n}"),
+      labelsAt("fn main() -> i32 {\n  let s = \"}{([\";\n  let c = '}';\n  // {\n  /* { /* */ */\n  let o: | = Order { id: 1 };\n  0\n}"),
     );
-    typePosition(labelsAt("fn main() {\n  let v: vector::Pay| = 0;\n  0\n}"));
+    typePosition(labelsAt("fn main() {\n  let v: vector::| = 0;\n  0\n}"));
   });
 });
 
@@ -4184,5 +4190,218 @@ describe("LSP extern declarations", () => {
     const clean = h.lastDiagnostics(SAMPLE_URI);
     assert.ok(clean !== undefined);
     assert.deepEqual(clean.diagnostics, []);
+  });
+});
+
+
+describe("LSP completion relevance", () => {
+  /** One local, one fn, one struct with fields, one enum, and a used enum variant. */
+  const SOURCE = [
+    "struct Order {",
+    "  id: i32,",
+    "}",
+    "",
+    "enum Color {",
+    "  Red,",
+    "}",
+    "",
+    "fn maintain(n: i32) -> i32 {",
+    "  n",
+    "}",
+    "",
+    "fn main() -> i32 {",
+    "  let magnitude = 2;",
+    "  let c = Color::Red;",
+    "  magn",
+    "}",
+    "",
+  ].join("\n");
+  const URI = "file:///workspace/relevance.rho";
+
+  const h = createHarness();
+  h.notify("textDocument/didOpen", {
+    textDocument: { uri: URI, languageId: "rho", version: 1, text: SOURCE },
+  });
+
+  /** The completions with the caret right after the first `marker` occurrence. */
+  const itemsAfter = (marker: string): CompletionItem[] => {
+    const offset = SOURCE.indexOf(marker) + marker.length;
+    assert.ok(offset > marker.length, `fixture must contain '${marker}'`);
+    const lines = SOURCE.slice(0, offset).split("\n");
+    return h.request("textDocument/completion", {
+      textDocument: { uri: URI },
+      position: { line: lines.length - 1, character: lines[lines.length - 1]!.length },
+    }).result as CompletionItem[];
+  };
+
+  it("typing `magn` offers the local and nothing that fails to match", () => {
+    const items = itemsAfter("  magn");
+    assert.deepEqual(
+      items.map((item) => item.label),
+      ["magnitude"],
+    );
+    assert.equal(items[0]!.kind, CompletionItemKind.Variable);
+    assert.equal(items[0]!.detail, "i32");
+    // The complaint this orders away: a builtin collection type must not
+    // appear for a prefix it does not match.
+    assert.ok(!items.some((item) => item.label === "Array"));
+  });
+
+  it("ranks locals above declarations above std above keywords above builtin types", () => {
+    const items = itemsAfter("  let magnitude = 2;");
+    const ranks = items.map((item) => Number((item.sortText ?? "?")[0]));
+    assert.ok(ranks.length > 10, `the empty prefix keeps everything: ${ranks.length}`);
+    assert.ok(ranks.includes(1) && ranks.includes(2) && ranks.includes(3) && ranks.includes(4) && ranks.includes(5));
+    // The rank is monotone: the list never dips back into a lower rank.
+    for (let i = 1; i < ranks.length; i++) {
+      assert.ok(ranks[i]! >= ranks[i - 1]!, `rank dips at ${i}: ${ranks.join("")}`);
+    }
+    assert.equal(items[ranks.length - 1]!.label, "weak", "a builtin type sits at the very end");
+  });
+
+  it("matching is a case-insensitive prefix, and `ma` never offers Array", () => {
+    const items = itemsAfter("  ma");
+    const labels = items.map((item) => item.label);
+    assert.ok(labels.includes("magnitude"), "the local matching `ma`");
+    assert.ok(labels.includes("maintain"), "the fn matching `ma`");
+    assert.ok(labels.indexOf("magnitude") < labels.indexOf("maintain"), "the local ranks above the fn");
+    assert.ok(labels.includes("map_new"), "std helpers matching `ma`");
+    assert.ok(labels.includes("Map"), "Map matches `ma`");
+    assert.ok(!labels.includes("Array"), "Array must not appear for `ma`");
+    // The builtin type sorts last among the `ma` matches.
+    assert.equal(labels[labels.length - 1]!, "Map");
+  });
+
+  it("a prefix that matches nothing offers nothing", () => {
+    const ZZ = SOURCE.replace("  magn\n}", "  magn\n  zz\n}");
+    const h2 = createHarness();
+    h2.notify("textDocument/didOpen", {
+      textDocument: { uri: "file:///workspace/relevance-zz.rho", languageId: "rho", version: 1, text: ZZ },
+    });
+    const items = h2.request("textDocument/completion", {
+      textDocument: { uri: "file:///workspace/relevance-zz.rho" },
+      position: positionOf(ZZ, "\n}", "  zz"),
+    }).result as CompletionItem[];
+    assert.deepEqual(items, []);
+  });
+
+  it("brace-bearing keywords complete as whole forms, the rest stay bare", () => {
+    const items = itemsAfter("  let magnitude = 2;");
+    const byLabel = new Map(items.map((item) => [item.label, item]));
+    const fn = byLabel.get("fn")!;
+    assert.equal(fn.kind, CompletionItemKind.Keyword);
+    assert.equal(fn.insertTextFormat, 2);
+    assert.equal(fn.insertText, "fn $1() {\n  $0\n}");
+    assert.equal(byLabel.get("impl")!.insertText, "impl $1 for $2 {\n  $0\n}");
+    assert.equal(byLabel.get("while")!.insertText, "while $1 {\n  $0\n}");
+    assert.equal(byLabel.get("if")!.insertText, "if $1 {\n  $0\n}");
+    assert.equal(byLabel.get("for")!.insertText, "for $1 in $2 {\n  $0\n}");
+    assert.equal(byLabel.get("struct")!.insertText, "struct $1 {\n  $0\n}");
+    // No braces to forget: these stay plain keywords.
+    assert.equal(byLabel.get("let")!.insertTextFormat, undefined);
+    assert.equal(byLabel.get("return")!.insertText, undefined);
+    assert.equal(byLabel.get("true")!.insertText, undefined);
+  });
+
+  it("a struct or enum completed in a value position expands into its constructor", () => {
+    const items = itemsAfter("  let magnitude = 2;");
+    const order = items.find((item) => item.label === "Order")!;
+    assert.equal(order.kind, CompletionItemKind.Struct);
+    assert.equal(order.insertTextFormat, 2);
+    assert.equal(order.insertText, "Order { id: $1 }$0");
+    const color = items.find((item) => item.label === "Color")!;
+    assert.equal(color.insertTextFormat, 2);
+    assert.equal(color.insertText, "Color::$0");
+  });
+
+  it("variant completions after `::` filter to the typed prefix", () => {
+    const offset = SOURCE.indexOf("Color::Red") + "Color::R".length;
+    const lines = SOURCE.slice(0, offset).split("\n");
+    const variants = h.request("textDocument/completion", {
+      textDocument: { uri: URI },
+      position: { line: lines.length - 1, character: lines[lines.length - 1]!.length },
+    }).result as CompletionItem[];
+    assert.deepEqual(variants.map((item) => item.label), ["Red"]);
+  });
+});
+
+describe("LSP impl-body completions", () => {
+  const SOURCE = [
+    "trait Draw {",
+    "  fn area(self) -> i32;",
+    "  fn name(self) -> string;",
+    "  fn draw(self) -> i32;",
+    "}",
+    "",
+    "struct Point {",
+    "  x: i32,",
+    "}",
+    "",
+    "impl Draw for Point {",
+    "  fn draw(self) -> i32 {",
+    "    self.x",
+    "  }",
+    "}",
+    "",
+  ].join("\n");
+  const URI = "file:///workspace/impl-body.rho";
+
+  const h = createHarness();
+  h.notify("textDocument/didOpen", {
+    textDocument: { uri: URI, languageId: "rho", version: 1, text: SOURCE },
+  });
+
+  /** The completions with the caret right after the first `marker` occurrence. */
+  const itemsAfter = (marker: string): CompletionItem[] => {
+    const offset = SOURCE.indexOf(marker) + marker.length;
+    const lines = SOURCE.slice(0, offset).split("\n");
+    return h.request("textDocument/completion", {
+      textDocument: { uri: URI },
+      position: { line: lines.length - 1, character: lines[lines.length - 1]!.length },
+    }).result as CompletionItem[];
+  };
+
+  it("the trait's missing methods come first, as whole-stub snippets", () => {
+    // The caret right after the impl body's `{`.
+    const items = itemsAfter("impl Draw for Point {");
+    assert.deepEqual(items.slice(0, 2).map((item) => item.label), ["area", "name"]);
+    const area = items[0]!;
+    assert.equal(area.kind, CompletionItemKind.Method);
+    assert.equal(area.detail, "fn area(self) -> i32", "the signature is the trait's own");
+    assert.equal(area.insertTextFormat, 2);
+    // The template starts on its own line: the position that offers it is
+    // most often right after the impl body's `{`.
+    assert.equal(area.insertText, "\nfn area(self) -> i32 {\n  $0\n}");
+    assert.equal(items[1]!.detail, "fn name(self) -> string");
+    // Already-implemented trait methods are not re-offered as stubs.
+    assert.ok(!items.slice(0, 2).some((item) => item.label === "draw"));
+  });
+
+  it("inside a method body the missing-method offers stand down", () => {
+    // The caret right after the method body's `{`: a method's own interior,
+    // not the impl body's top level.
+    const items = itemsAfter("fn draw(self) -> i32 {");
+    assert.ok(items[0]!.kind !== CompletionItemKind.Method, `no stub offers inside a method: ${items[0]!.label}`);
+    assert.ok(!items.some((item) => item.insertTextFormat === 2 && item.insertText?.includes("fn area")));
+  });
+
+  it("a plain impl and a builtin operator trait offer no method stubs", () => {
+    for (const header of ["impl P {", "impl Add for P {"]) {
+      const plain = ["struct P {\n  x: i32,\n}\n\n" + header + "\n"];
+      const source = plain.join("");
+      const h2 = createHarness();
+      const uri = `file:///workspace/impl-${header.includes("Add") ? "operator" : "plain"}.rho`;
+      h2.notify("textDocument/didOpen", {
+        textDocument: { uri, languageId: "rho", version: 1, text: source },
+      });
+      const items = h2.request("textDocument/completion", {
+        textDocument: { uri },
+        position: { line: 4, character: 0 },
+      }).result as CompletionItem[];
+      assert.ok(
+        !items.some((item) => item.kind === CompletionItemKind.Method),
+        `${header} offers no method stubs: ${items.filter((i) => i.kind === CompletionItemKind.Method).map((i) => i.label)}`,
+      );
+    }
   });
 });

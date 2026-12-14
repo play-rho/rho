@@ -127,16 +127,37 @@ describe("real-host smoke (downloads and launches VS Code)", () => {
 
     // A scratch workspace outside the repository holding the broken program,
     // a messy file for format-on-save, a second broken file no editor ever
-    // opens (the task/problem-matcher target), and a settings file pointing
+    // opens (the task/problem-matcher target), a fixable program whose quick
+    // fixes (turbofish removal, missing import) the smoke applies for real,
+    // the sibling file that export fix imports, and a settings file pointing
     // rho.cli.path at a wrapper that runs the real CLI build from this
     // checkout — the shape a `npm install -g @play-rho/cli` install takes.
     const workspace = mkdtempSync(join(tmpdir(), "rho-vscode-smoke-run-"));
     const brokenFile = join(workspace, "broken.rho");
     const messyFile = join(workspace, "messy.rho");
     const unopenedFile = join(workspace, "unopened.rho");
+    const fixableFile = join(workspace, "fixable.rho");
+    const helperFile = join(workspace, "helper.rho");
     writeFileSync(brokenFile, SMOKE_SOURCE, "utf8");
     writeFileSync(messyFile, "fn main() -> i32 {\n  let total=1;\n    total+0\n}\n", "utf8");
     writeFileSync(unopenedFile, SMOKE_SOURCE, "utf8");
+    writeFileSync(
+      fixableFile,
+      [
+        "fn id[T](x: T) -> T {",
+        "  x",
+        "}",
+        "",
+        "fn main() -> i32 {",
+        "  let n = id[i32](5);",
+        "  let t = triple(n);",
+        "  t",
+        "}",
+        "",
+      ].join("\n"),
+      "utf8",
+    );
+    writeFileSync(helperFile, "pub fn triple(n: i32) -> i32 {\n  n * 3\n}\n", "utf8");
     const cliEntry = join(HERE, "..", "cli", "dist", "cli.js");
     const cliWrapper = join(workspace, "rho-cli-wrapper.sh");
     const trace = process.env.RHO_TASK_TRACE ?? "";
@@ -194,6 +215,8 @@ describe("real-host smoke (downloads and launches VS Code)", () => {
           RHO_SMOKE_FILE: brokenFile,
           RHO_SMOKE_MESSY: messyFile,
           RHO_SMOKE_UNOPENED: unopenedFile,
+          RHO_SMOKE_FIXABLE: fixableFile,
+          RHO_SMOKE_HELPER: helperFile,
         },
       });
     } finally {

@@ -55,7 +55,7 @@ describe("createLanguageService completions", () => {
   });
 
   it("offers builtin types, and in-file declarations with their kinds", () => {
-    const items = service.completions(SAMPLE, 20, 3); // inside `fn main() ...`
+    const items = service.completions(SAMPLE, 21, 2); // inside `fn main()`'s body, nothing typed yet
     const i32 = items.find((item) => item.label === "i32");
     assert.equal(i32?.kind, "type");
     const add = items.find((item) => item.label === "add");
@@ -233,8 +233,10 @@ describe("createLanguageService completions", () => {
     assert.ok(empty.some((item) => item.label === "println"));
 
     const source = "fn main() -> i32 {\n  0\n}\n";
-    const pastEnd = service.completions(source, 2, 500); // column past the line
-    assert.ok(pastEnd.some((item) => item.label === "while"));
+    // A column past the line clamps to the line's end: the caret lands right
+    // after the typed `0`, whose prefix matches nothing.
+    const pastEnd = service.completions(source, 2, 500);
+    assert.deepEqual(pastEnd, []);
     const pastSource = service.completions(source, 99, 3); // line past the file
     assert.ok(pastSource.some((item) => item.label === "fn"));
   });
@@ -246,7 +248,9 @@ describe("createLanguageService completions", () => {
       "let let let",
       "fn main() -> i32 { (((((((((((((( 1 ))))))))))))))",
     ]) {
-      const items = service.completions(source, 1, source.length + 5);
+      // Nothing typed yet at the caret: the general completions answer for
+      // every broken source, keywords included.
+      const items = service.completions(source, 1, 1);
       assert.ok(Array.isArray(items));
       assert.ok(items.some((item) => item.label === "match"));
     }
@@ -795,7 +799,9 @@ describe("createLanguageService receiver methods", () => {
   });
 
   it("offers no method completions when the receiver's type is unknown", () => {
-    const items = service.completions("fn main() -> i32 {\n  let x = nope.\n  0\n}\n", 2, 15);
+    // The caret right after the dot: `nope.` resolves to no receiver, so the
+    // general completions answer — no fields, no methods.
+    const items = service.completions("fn main() -> i32 {\n  let x = nope.\n  0\n}\n", 2, 16);
     assert.ok(items.some((item) => item.kind === "keyword"));
     assert.ok(!items.some((item) => item.kind === "method"));
     assert.ok(!items.some((item) => item.kind === "field"));

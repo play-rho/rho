@@ -56,7 +56,11 @@ interface LspCompletionItem {
   detail?: string;
   documentation?: string | LspMarkupContent;
   insertText?: string;
+  /** 1 (or absent) is plain text, 2 is an LSP snippet with `$n` tab stops. */
+  insertTextFormat?: 1 | 2;
   filterText?: string;
+  /** The server's relevance rank (locals above … above builtin types). */
+  sortText?: string;
 }
 
 interface LspCompletionList {
@@ -743,10 +747,19 @@ class RhoLspClient implements vscode.Disposable {
           item.detail = entry.detail;
         }
         if (entry.insertText !== undefined) {
-          item.insertText = entry.insertText;
+          // The whole-form keyword templates and the trait-method stubs are
+          // snippets: as SnippetString, VS Code walks their tab stops with
+          // Tab. Plain insert text stays plain.
+          item.insertText =
+            entry.insertTextFormat === 2
+              ? new vscode.SnippetString(entry.insertText)
+              : entry.insertText;
         }
         if (entry.filterText !== undefined) {
           item.filterText = entry.filterText;
+        }
+        if (entry.sortText !== undefined) {
+          item.sortText = entry.sortText;
         }
         if (entry.documentation !== undefined) {
           item.documentation =

@@ -202,6 +202,12 @@ function fakeVscode() {
     MarkdownString,
     Hover,
     CompletionItem,
+    /** The snippet carrier the extension wraps template insert texts in. */
+    SnippetString: class SnippetString {
+      constructor(value) {
+        this.value = value;
+      }
+    },
     WorkspaceEdit,
     TextEdit,
     DocumentHighlight,
@@ -807,6 +813,16 @@ describe("VS Code extension against the real language server", () => {
     assert.equal(keyword.kind, fake.vscode.CompletionItemKind.Keyword);
     const builtin = items.find((item) => item.label === "read_line");
     assert.equal(builtin.kind, fake.vscode.CompletionItemKind.Function);
+    // The brace-bearing keywords arrive as snippets: picking `fn` leaves a
+    // whole form, not a bare keyword.
+    assert.ok(keyword.insertText instanceof fake.vscode.SnippetString, "fn completes as a snippet");
+    assert.equal(keyword.insertText.value, "fn $1() {\n  $0\n}");
+    // And the server's relevance ranks ride along as sortText: a builtin
+    // function sorts before a builtin type, the type last.
+    assert.ok(
+      items.find((item) => item.label === "read_line").sortText < items.find((item) => item.label === "i32").sortText,
+      "std functions rank above builtin types",
+    );
   });
 
   it("offers a trait where a type is written as a dyn Trait item carrying its text to insert and to match", async () => {
@@ -844,10 +860,13 @@ describe("VS Code extension against the real language server", () => {
     assert.equal(item.insertText, "dyn Payable");
     assert.equal(item.filterText, "Payable");
 
-    // Only types belong there: no bare trait name, no function, no keyword but dyn.
+    // Only types belong there, and the typed prefix filters the list: no
+    // bare trait name, no function, no keyword — nothing that fails to match
+    // `Pay` comes back at all.
     assert.equal(labels.includes("Payable"), false);
     assert.equal(labels.includes("charge"), false);
-    assert.deepEqual(labels.filter((label) => ["fn", "let", "dyn"].includes(label)), ["dyn"]);
+    assert.deepEqual(labels.filter((label) => ["fn", "let", "dyn"].includes(label)), []);
+    assert.deepEqual(labels, ["dyn Payable"]);
   });
 
   it("ignores documents in other languages", async () => {
@@ -996,6 +1015,47 @@ describe("VS Code extension against the real language server", () => {
     const fixed = applyEdits(fixSource, edits);
     assert.ok(fixed.includes("id(5)"), `the bracket group must go: ${JSON.stringify(fixed)}`);
     assert.ok(!fixed.includes("[i32]"), `the whole group must go: ${JSON.stringify(fixed)}`);
+  });
+
+  it("offers to implement a trait impl's missing methods and the edit compiles", async () => {
+    const implUri = "file:///workspace/examples/impl-missing.rho";
+    const implSource = [
+      "trait Draw {",
+      "  fn area(self) -> i32;",
+      "  fn name(self) -> string;",
+      "  fn draw(self) -> i32;",
+      "}",
+      "",
+      "struct Point {",
+      "  x: i32,",
+      "}",
+      "",
+      "impl Draw for Point {",
+      "  fn draw(self) -> i32 {",
+      "    self.x",
+      "  }",
+      "}",
+      "",
+    ].join("\n");
+    fake.events.open.emit(document(implUri, implSource));
+    await waitFor(() => fake.diagnostics.has(implUri), "the impl document's diagnostics");
+
+    // The caret on the impl's line: the action answers with no diagnostic
+    // attached, the way the lightbulb asks for it.
+    const actions = await fake.providers.codeActions[0].provideCodeActions(
+      document(implUri, implSource),
+      new fake.vscode.Range(10, 0, 10, 18),
+      { diagnostics: [] },
+      {},
+    );
+    const implement = actions.find((action) => action.title.includes("Implement the 2 missing Draw methods"));
+    assert.ok(implement !== undefined, `expected the impl action, got ${actions.map((a) => a.title)}`);
+    const edits = [];
+    for (const list of collectChanges(implement.edit).values()) edits.push(...list);
+    const fixed = applyEdits(implSource, edits);
+    assert.ok(fixed.includes("fn area(self) -> i32 {"), "the area stub");
+    assert.ok(fixed.indexOf("fn area") < fixed.indexOf("fn name"), "trait order");
+    assert.ok(fixed.indexOf("fn name") < fixed.indexOf("fn draw"), "ahead of the existing method");
   });
 
   /** Every edits list of a WorkspaceEdit, paired with its target uri. */
