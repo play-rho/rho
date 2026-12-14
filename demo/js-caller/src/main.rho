@@ -1,0 +1,36 @@
+// title: js-caller — the rho library the JS caller loads
+// expect: 0
+// expect-print: area(r = 1) = 3.142
+// expect-print: column(42, 6) = |    42|
+//
+// The demo's entry module. Its pub fns are the wasm exports the JS caller
+// in ../caller.mjs calls; its main runs the report a `rho run` shows. The
+// two units are imported by relative path, the formatting rules come from
+// the toolchain's std — the same first-class std import every host routes.
+// Build the caller's side with ../build.mjs; the story is in ../README.md.
+
+import "std/fmt";
+
+import "geom.rho";
+
+import "format.rho";
+
+fn main() -> i32 {
+  println("area(r = 1) = ${format::fixed(geom::circleArea(1.0), 3)}");
+  println("column(42, 6) = |${format::column(42, 6)}|");
+  0
+}
+
+pub fn distance(ax: f64, ay: f64, bx: f64, by: f64) -> f64 {
+  geom::hypot(bx - ax, by - ay)
+}
+
+pub fn areaReport(r: f64, digits: i32) -> string {
+  format::fixed(geom::circleArea(r), digits)
+}
+
+pub fn pad(text: string, width: i32) -> string {
+  let mut s = fmt::spec();
+  s.width = width;
+  fmt::str(text, s)
+}

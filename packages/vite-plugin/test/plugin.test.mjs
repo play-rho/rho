@@ -27,6 +27,7 @@ import { compileProject } from "@play-rho/compiler";
 
 const PACKAGE = fileURLToPath(new URL("../", import.meta.url));
 const FIXTURE = fileURLToPath(new URL("./fixture", import.meta.url));
+const STD_FIXTURE = fileURLToPath(new URL("./fixture-std", import.meta.url));
 const BROKEN = fileURLToPath(new URL("./fixture-broken", import.meta.url));
 const TSC = join(PACKAGE, "node_modules", "typescript", "bin", "tsc");
 
@@ -47,6 +48,30 @@ async function buildFixture(extraPluginOptions) {
         // A web app's html entry consumes the app code, so vite lets rollup
         // drop an unused entry's exports; this test consumes them like a
         // host would, so the signature stays.
+        preserveEntrySignatures: "strict",
+      },
+    },
+  });
+  return outDir;
+}
+
+/**
+ * Build an app into a fresh temp dir, its entry and plugin options given.
+ * The generic shape the fixture-specific builders share.
+ */
+async function buildApp(root, input, pluginOptions) {
+  const outDir = mkdtempSync(join(tmpdir(), "rho-vite-app-"));
+  await build({
+    root,
+    logLevel: "silent",
+    plugins: [rhoPlugin(pluginOptions)],
+    build: {
+      outDir,
+      emptyOutDir: true,
+      target: "es2022",
+      rollupOptions: {
+        input,
+        output: { entryFileNames: "[name].js" },
         preserveEntrySignatures: "strict",
       },
     },
@@ -297,6 +322,106 @@ describe("@play-rho/vite-plugin", () => {
       for (const entry of readdirSync(tmpdir())) {
         if (entry.startsWith("rho-vite-partial-out-")) rmSync(join(tmpdir(), entry), { recursive: true, force: true, maxRetries: 5 });
       }
+    }
+  });
+});
+
+describe("@play-rho/vite-plugin: the builtin std dependency", () => {
+  it("a project importing std/json compiles through the plugin and runs", async () => {
+    // Default options: the std root comes from @play-rho/cli/std's own
+    // resolution — the directory the CLI ships beside its dist, the same
+    // builtin dependency `rho run` registers. No plugin wiring is needed.
+    const outDir = await buildApp(STD_FIXTURE, join(STD_FIXTURE, "index.ts"), {});
+    const mod = await import(pathToFileURL(join(outDir, "index.js")).href);
+    assert.deepEqual(mod.results, {
+      printed: "176\n[72686f]\n", // 3 + 14 + 159, and lib.rho hexing "rho" through std/hex
+      status: 0,
+      leaks: 0,
+    });
+    // The imported module got its own declarations, compiled standalone
+    // with the same builtin (its own `import "std/hex";` had to resolve).
+    const libDts = readFileSync(join(STD_FIXTURE, "lib.rho.d.ts"), "utf8");
+    assert.ok(
+      libDts.includes("export declare const tagged: (arg0: string) => string;"),
+      "lib.rho.d.ts declares tagged",
+    );
+  });
+
+  it("the dev server serves the std-importing app the same way", async () => {
+    const server = await createServer({
+      root: STD_FIXTURE,
+      logLevel: "silent",
+      plugins: [rhoPlugin()],
+      server: { middlewareMode: true, hmr: false },
+    });
+    try {
+      const mod = await server.ssrLoadModule("/index.ts");
+      assert.equal(mod.results.printed, "176\n[72686f]\n");
+      assert.equal(mod.results.leaks, 0);
+    } finally {
+      await server.close();
+    }
+  });
+
+  it("stdRoot: null turns the builtin off — a std import no longer resolves", async () => {
+    await assert.rejects(
+      buildApp(STD_FIXTURE, join(STD_FIXTURE, "index.ts"), { stdRoot: null }),
+      (error) => {
+        const message = error instanceof Error ? error.message : String(error);
+        assert.match(message, /std\/json/, `the unresolved std import is named:\n${message}`);
+        return true;
+      },
+    );
+  });
+
+  it("stdRoot points the builtin at another std root", async () => {
+    // A minimal vendored std: one unit, no siblings, routed by the same
+    // first-segment law — `import "std/answer";` resolves to
+    // <stdRoot>/answer.rho, whatever directory holds it.
+    const stdRoot = mkdtempSync(join(tmpdir(), "rho-vite-vendor-std-"));
+    try {
+      writeFileSync(
+        join(stdRoot, "answer.rho"),
+        "// The vendored std's one unit.\npub fn answer() -> i32 {\n  42\n}\n",
+      );
+      const dir = mkdtempSync(join(tmpdir(), "rho-vite-vendor-app-"));
+      try {
+        writeFileSync(
+          join(dir, "app.rho"),
+          [
+            'import "std/answer";',
+            "",
+            "fn main() -> i32 {",
+            "  println(answer::answer());",
+            "  0",
+            "}",
+            "",
+          ].join("\n"),
+        );
+        writeFileSync(
+          join(dir, "index.ts"),
+          [
+            'import { main, setWrite } from "./app.rho";',
+            "",
+            'let printed = "";',
+            "setWrite((text) => {",
+            "  printed += text;",
+            "});",
+            "",
+            "const status = main();",
+            "",
+            "export const results = { printed, status };",
+            "",
+          ].join("\n"),
+        );
+        const outDir = await buildApp(dir, join(dir, "index.ts"), { stdRoot });
+        const mod = await import(pathToFileURL(join(outDir, "index.js")).href);
+        assert.deepEqual(mod.results, { printed: "42\n", status: 0 });
+      } finally {
+        rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
+      }
+    } finally {
+      rmSync(stdRoot, { recursive: true, force: true, maxRetries: 5 });
     }
   });
 });

@@ -444,10 +444,19 @@ The law:
   no per-instantiation function.
 - The host supplies each function at instantiation under the declared names — the
   compiler's `instantiateRho` takes them through its `imports` option (`env.now_ms` and
-  `env.random_get` for the block above); `rho run` provides no extern imports yet, so a
-  program that needs them is instantiated by an embedder. Inside an imported file an
-  extern is used qualified like any function, and its import field carries the module
-  prefix (`math::scale`), so two files can declare the same extern without colliding.
+  `env.random_get` for the block above). `rho run --extern env=./shim.mjs` provides them
+  from an ES module: its default export, when an object, is the namespace's function
+  table, otherwise its named exports are, and the functions are RAW wasm imports (i32/
+  f32/f64 as JS numbers, i64 as `BigInt`; a rich `string`/`Bytes` extern crosses as the
+  heap pointer, so the shim implements the borrow/alloc law below itself). The namespace
+  spelled alone is `env`; `wasi_snapshot_preview1` and `rho` are `rho run`'s own and
+  refuse the flag; a wanted function no shim exports is a clean error naming every pair
+  the module wanted. `--extern` runs on the in-process engine only — `--wasmtime` cannot
+  link host functions. Inside an imported file an extern is used qualified like any
+  function, and its import field carries the module prefix (`math::scale`), so two files
+  can declare the same extern without colliding; `--extern` binds such an extern by its
+  plain name (the qualification is rho-internal), with an export spelled as the exact
+  field winning.
 - An extern is an import, never an export: `pub extern` is a parse error. One import
   entry is emitted per extern the code can actually reach, in declaration order; an
   extern nothing calls contributes none — no import, and no alloc/free helpers — which
@@ -800,6 +809,18 @@ crash report — wasm function names, no `file:line:column` — because the fail
 in the module's memory, which wasmtime does not expose after a trap; the located `error:`
 messages are the Node.js engine's.
 
+A program whose extern declarations reach the host runs too: `rho run <file> --extern
+env=./shim.mjs` loads the ES module at the path and provides its functions under the
+named namespace — the default when none is spelled, `wasi_snapshot_preview1` and `rho`
+being `rho run`'s own namespaces and refusing the flag. Each export matching an extern's
+name becomes the raw wasm import (numbers for i32/f32/f64, `BigInt` for i64 both ways; a
+rich value crosses as the heap pointer, per the interop section's direct-host law), a
+default export that is an object is the whole table, and a function the module wants but
+no shim exports ends the run with one `error:` line listing every missing pair. The flag
+repeats per namespace and composes with the build flags; with `--wasmtime` it is refused
+— the external engine runs the module as a plain WASI command and cannot link host
+functions.
+
 The rest of the tool serves the same loop: `rho build` writes the module, `rho check`
 type-checks without emitting one, `rho fmt` formats in place (`--check` verifies and
 writes nothing; the formatter never drops a comment — a comment it cannot place leaves
@@ -851,7 +872,7 @@ node packages/cli/dist/cli.js check examples/03-result.rho
 | --- | --- |
 | `rho build [<file.rho>] [-o <out.wasm>] [--dts] [--web]` | Compile to a WebAssembly binary; `--dts` also writes TypeScript declarations beside it; `--web` writes those plus an ES-module glue that validates every call |
 | `rho check [<file.rho>]` | Type-check without emitting a module |
-| `rho run [<file.rho>] [--wasmtime]` | Compile and run `main()` |
+| `rho run [<file.rho>] [--wasmtime] [--extern ns=shim.mjs]` | Compile and run `main()`, with host functions for its externs |
 | `rho test [paths...] [--list] [--wasmtime]` | Run `*.test.rho` files and check their headers |
 | `rho fmt [paths...] [--check]` | Format `*.rho` files in place, or check that they are formatted |
 | `rho doc [<file.rho>] [--builtins] [--out <file>]` | Print the API reference as markdown; `--builtins` documents the builtin surface instead |

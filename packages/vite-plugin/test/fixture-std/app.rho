@@ -1,0 +1,32 @@
+import "std/json";
+import "lib.rho";
+
+// The program body runs under main(): it parses a JSON document through the
+// std dependency every host registers — vite included, via this plugin —
+// sums its numbers and prints the total.
+fn main() -> i32 {
+  match json::parse("[3, 14, 159]".into_bytes()) {
+    Result::Ok(v) => {
+      let mut total = 0;
+      let mut i = 0;
+      while i < json::arrLen(v) {
+        let item = match json::at(v, i) {
+          Some(x) => x,
+          None => json::Json::Null,
+        };
+        let n = match json::asInt(item) {
+          Some(n) => n,
+          None => 0i64,
+        };
+        total += n as i32;
+        i += 1;
+      }
+      println(total);
+      println(lib::tagged("rho"));
+    },
+    Result::Err(_) => {
+      println("parse failed");
+    },
+  }
+  0
+}

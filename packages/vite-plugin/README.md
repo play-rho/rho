@@ -43,6 +43,15 @@ Options (all optional):
   naming the pair.
 - `dts` — write the generated `.d.ts` beside each source (default `true`).
   Files are written only when their text changes.
+- `stdRoot` — the directory the builtin `std` dependency routes
+  `import "std/json";` into. The default (no option) is the std directory
+  `@play-rho/cli` ships beside its dist output, resolved through
+  `@play-rho/cli/std` — this plugin already depends on `@play-rho/cli` (the
+  glue generator lives there), so first-class std imports need no extra
+  dependency and no wiring. A path points the builtin at your own std root
+  (vendored or generated: `std/json` resolves to `<path>/json.rho` by the
+  same first-segment law the CLI applies), and `null` turns the builtin off,
+  leaving a std import to resolve — or fail — like any other relative import.
 
 ## The boundary
 
@@ -56,9 +65,11 @@ naming the parameter, never a trap. Scalars cross as numbers/`bigint`/`boolean`
 
 Multi-file projects work like the CLI's: `import "lib.rho";` resolves against
 the importing file's directory, the modules are flattened and checked together,
-and every imported file joins the watch graph. Each imported module also gets
-its own `.d.ts`, compiled standalone (the project's wasm exports only the
-root's `pub fn`s).
+and every imported file joins the watch graph. First-class std imports work
+too — `import "std/json";` compiles exactly as it does under `rho run`, into
+the builtin `std` dependency (see `stdRoot` above) — and each imported module
+also gets its own `.d.ts`, compiled standalone with the same builtin (the
+project's wasm exports only the root's `pub fn`s).
 
 ## Notes
 

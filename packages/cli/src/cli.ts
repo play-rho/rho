@@ -24,6 +24,7 @@ import {
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { dirname, extname, join, relative, resolve, sep } from "node:path";
+import { pathToFileURL } from "node:url";
 import {
   checkProject,
   compileProject,
@@ -78,7 +79,7 @@ function printHelp(): void {
   console.log("  rho build [<file.rho>] [-o out.wasm] [--dts] [--web] [--diagnostics json]");
   console.log("                                             Compile to WebAssembly binary");
   console.log("  rho check [<file.rho>] [--diagnostics json]  Type-check without emitting Wasm");
-  console.log("  rho run [<file.rho>] [--wasmtime]          Compile and run main()");
+  console.log("  rho run [<file.rho>] [--wasmtime] [--extern ns=shim.mjs]  Compile and run main()");
   console.log("  rho test [paths...] [--list] [--wasmtime]  Run *.test.rho files");
   console.log("  rho fmt [paths...] [--check]               Format *.rho files in place");
   console.log("  rho doc [<file.rho>] [--builtins] [--out f]  Emit the API reference as markdown");
@@ -89,6 +90,9 @@ function printHelp(): void {
   console.log("");
   console.log(
     "rho run: stdin is streamed to the program as read_line() pulls it, so a producer may keep the pipe open; from a terminal, press Ctrl-D to end interactive input.",
+  );
+  console.log(
+    "rho run --extern [<namespace>=]<module.mjs>: provides the host functions a program's extern declarations import. The ES module is imported by its path (against the working directory); its default export, when an object, is the namespace's function table, otherwise its named exports are. An extern is provided by the export named after it — an extern declared in an imported file binds the plain name too (its file:: qualification is rho-internal); an export spelled with the exact wasm field wins. Functions are raw wasm imports: i32/f32/f64 arguments arrive as JS numbers, i64 as BigInt, and the return crosses back the same way — a rich string/Bytes extern crosses as the heap pointer, so a shim implements the boundary's borrow/alloc law itself. Repeat the flag per namespace; a namespace spelled alone is 'env' (the common default), 'wasi_snapshot_preview1' and 'rho' are rho run's own and refuse the flag, and a wanted function no shim exports is a clean error naming every pair the module wanted. --extern applies to the in-process engine only; --wasmtime cannot link host functions.",
   );
   console.log(
     "--diagnostics json (rho build, rho check): on failure the diagnostics come out on stdout as a JSON array (file, line, col, severity, code, message) and the exit status is nonzero; on success the usual output is printed.",
@@ -614,6 +618,12 @@ interface ParsedArgs {
   flags: Set<string>;
   /** The values of flags that take one (`-o`). */
   values: Map<string, string>;
+  /**
+   * Every value of each repeatable value flag, in order (`--extern ns=file`,
+   * given once per namespace). Flags not in the command's repeatable list
+   * never appear here.
+   */
+  multiValues: Map<string, string[]>;
 }
 
 /**
@@ -624,7 +634,8 @@ interface ParsedArgs {
  * command's flags. Anything else is a hard error naming what the command
  * accepts — never silently ignored, which is how
  * `rho build x.rho --out y.wasm` once wrote out.wasm. `valueFlags` are the
- * flags that must be followed by a value.
+ * flags that must be followed by a value; a flag in `multiValueFlags` may be
+ * repeated, each occurrence contributing one value to `multiValues` in order.
  */
 function parseArgs(
   cmd: string,
@@ -634,10 +645,12 @@ function parseArgs(
   valueFlags: string[] = [],
   multipleInputs = false,
   allowNoInput = false,
+  multiValueFlags: string[] = [],
 ): ParsedArgs {
   const positional: string[] = [];
   const flags = new Set<string>();
   const values = new Map<string, string>();
+  const multiValues = new Map<string, string[]>();
   for (let i = 0; i < args.length; i++) {
     const arg = args[i]!;
     if (arg.startsWith("-")) {
@@ -652,7 +665,13 @@ function parseArgs(
           console.error(`error: flag '${arg}' needs a value (${hint})`);
           process.exit(1);
         }
-        values.set(arg, value);
+        if (multiValueFlags.includes(arg)) {
+          const list = multiValues.get(arg);
+          if (list === undefined) multiValues.set(arg, [value]);
+          else list.push(value);
+        } else {
+          values.set(arg, value);
+        }
       } else {
         flags.add(arg);
       }
@@ -668,7 +687,7 @@ function parseArgs(
     console.error(`error: unexpected argument '${positional[1]}'`);
     process.exit(1);
   }
-  return { input: positional[0] ?? "", inputs: positional, flags, values };
+  return { input: positional[0] ?? "", inputs: positional, flags, values, multiValues };
 }
 
 /** How many stdin bytes each `fd_read` refill asks the kernel for. */
@@ -893,13 +912,28 @@ async function runMainText(
  * can emit bytes that are not text; its `read_line()` input comes from
  * `read`, pulled lazily. `oomHook` binds the `rho.oom` import for a module
  * built with `oom: "hook"`, so an allocation failure surfaces as `RhoOOM`.
+ * `externs` carries the `--extern` shim functions, one group per wasm import
+ * namespace, merged beside the host's own namespaces — see `externShims`.
  */
 async function runMainBytes(
   wasm: Uint8Array<ArrayBuffer>,
   write: (bytes: Uint8Array, fd: number) => void,
   read: WasiRead,
   oomHook: boolean,
+  externs?: WebAssembly.Imports,
 ): Promise<MainRun> {
+  // The extern groups bind BEFORE instantiating, so a missing extern is
+  // reported by the CLI's own message instead of the engine's loader text:
+  // one line naming exactly the `namespace.name` pairs the module wanted and
+  // the run did not have.
+  const externGroups = externs === undefined ? undefined : externGroupsFor(wasm, externs);
+  if (externGroups !== undefined && externGroups.missing.length > 0) {
+    return {
+      ok: false,
+      kind: "imports",
+      reason: externShortfallMessage(externGroups.missing, true),
+    };
+  }
   let printed = false;
   const host = wasiByteImports(
     (bytes, fd) => {
@@ -911,7 +945,10 @@ async function runMainBytes(
   );
   let instance: WebAssembly.Instance;
   try {
-    const bound = await WebAssembly.instantiate(wasm, host.imports);
+    const bound = await WebAssembly.instantiate(wasm, {
+      ...externGroups?.groups,
+      ...host.imports,
+    });
     instance = bound.instance;
   } catch (err) {
     const needs = missingExternImports(err, wasm);
@@ -924,11 +961,13 @@ async function runMainBytes(
 
 /**
  * The message for an instantiation failure that is a missing import — the
- * shape an `extern`-declaring module produces under `rho run`, which provides
- * no host functions — or undefined when `err` is something else. The names
- * come from the module's own import section, minus the namespaces the CLI's
- * host supplies (`wasi_snapshot_preview1`, and `rho` when the hook is bound),
- * so the message names exactly what an embedder's import object must carry.
+ * shape an `extern`-declaring module produces under a host that supplies no
+ * functions for it (`rho test`'s text engine; `rho run` pre-checks its own
+ * instantiation in `externShortfall` and only reaches this as a fall-back) —
+ * or undefined when `err` is something else. The names come from the
+ * module's own import section, minus the namespaces the CLI's host supplies
+ * (`wasi_snapshot_preview1`, and `rho` when the hook is bound), so the
+ * message names exactly what an embedder's import object must carry.
  */
 function missingExternImports(err: unknown, wasm: Uint8Array<ArrayBuffer>): string | undefined {
   const text = err instanceof Error ? err.message : String(err);
@@ -945,6 +984,156 @@ function missingExternImports(err: unknown, wasm: Uint8Array<ArrayBuffer>): stri
     .map((imp) => `${imp.module}.${imp.name}`);
   if (needs.length === 0) return undefined;
   return `needs host imports (${needs.join(", ")}) — 'rho run' provides none; instantiate the module with an import object that supplies them`;
+}
+
+/** The namespaces `rho run` itself provides; `--extern` cannot name them. */
+const HOST_PROVIDED_NAMESPACES = new Set(["wasi_snapshot_preview1", "rho"]);
+
+/** One parsed `--extern` value: a wasm import namespace and a module path. */
+interface ExternSpec {
+  /** The wasm import namespace the shim's functions are provided under. */
+  namespace: string;
+  /** The ES-module path exactly as given (resolved against the cwd). */
+  path: string;
+}
+
+/**
+ * Parse one `--extern` value: `[<namespace>=]<path-to-module.mjs>`. The
+ * namespace before the first `=`; without one it is `env`, the conventional
+ * namespace rho's extern declarations use. An empty namespace, an empty
+ * path, a reserved host namespace (`wasi_snapshot_preview1` — the WASI
+ * shims; `rho` — the oom hook), or the same namespace named twice across the
+ * command's specs is a clean exit-1 error: the mapping law stays one shim
+ * module per namespace.
+ */
+function parseExternSpecs(values: string[]): ExternSpec[] {
+  const specs: ExternSpec[] = [];
+  const seen = new Map<string, string>();
+  for (const value of values) {
+    const eq = value.indexOf("=");
+    const namespace = eq < 0 ? "env" : value.slice(0, eq);
+    const path = eq < 0 ? value : value.slice(eq + 1);
+    if (namespace.length === 0 || path.length === 0) {
+      console.error(`error: --extern: expected [<namespace>=]<module.mjs>, found '${value}'`);
+      process.exit(1);
+    }
+    if (HOST_PROVIDED_NAMESPACES.has(namespace)) {
+      console.error(
+        `error: --extern: '${namespace}' is provided by rho run itself (${namespace === "rho" ? "the oom-hook namespace" : "the WASI shims"}); externs cannot override it`,
+      );
+      process.exit(1);
+    }
+    const previous = seen.get(namespace);
+    if (previous !== undefined) {
+      console.error(`error: --extern: namespace '${namespace}' is provided twice ('${previous}' and '${path}')`);
+      process.exit(1);
+    }
+    seen.set(namespace, path);
+    specs.push({ namespace, path });
+  }
+  return specs;
+}
+
+/**
+ * Load the `--extern` shim modules and shape them as raw per-namespace
+ * function tables. Each spec's ES module is imported by its path resolved
+ * against the working directory; when its default export is an object (the
+ * shape a `.mjs` hosting a whole table in one binding uses), that object is
+ * the namespace's table, otherwise the module's named exports ARE the table.
+ * Only callable entries enter the table. Binding to the module's declared
+ * imports — including the `file::name` field spelling an extern declared in
+ * an imported file carries — is `externGroupsFor`'s law below.
+ */
+async function externShims(specs: ExternSpec[]): Promise<WebAssembly.Imports> {
+  const groups: WebAssembly.Imports = {};
+  for (const spec of specs) {
+    const url = pathToFileURL(resolve(spec.path)).href;
+    let mod: Record<string, unknown>;
+    try {
+      mod = await import(url);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      console.error(`error: --extern: failed to load '${spec.path}': ${msg}`);
+      process.exit(1);
+    }
+    const table: Record<string, unknown> =
+      mod.default !== null && typeof mod.default === "object"
+        ? (mod.default as Record<string, unknown>)
+        : mod;
+    const group: Record<string, (...args: unknown[]) => unknown> = {};
+    for (const [name, value] of Object.entries(table)) {
+      if (typeof value === "function") group[name] = value as (...args: unknown[]) => unknown;
+    }
+    groups[spec.namespace] = group;
+  }
+  return groups;
+}
+
+/**
+ * Bind the loaded `--extern` tables to the module's declared imports. THE
+ * MAPPING LAW, pinned: an extern is provided by the shim export named after
+ * it; an extern declared in an IMPORTED file reaches the shim under its own
+ * name too — the `file::` qualification is rho-internal (it keeps two files'
+ * same-named externs from colliding in the wasm import section) and is
+ * stripped for the lookup, so `env.lib::scale` binds the shim's `scale`. An
+ * export spelled with the exact wasm field (`export { scale as "lib::scale"
+ * }`) wins over the plain name, giving a shim a way to tell two files'
+ * externs apart.
+ *
+ * Returns the import object's extern groups, keyed by the wasm import
+ * section's own `module`/`name` pairs, plus every `namespace.name` pair no
+ * table provided — the caller reports those as one clean `error:` line, so
+ * an incomplete shim is never an engine LinkError.
+ */
+function externGroupsFor(
+  wasm: Uint8Array<ArrayBuffer>,
+  externs: WebAssembly.Imports,
+): { groups: WebAssembly.Imports; missing: string[] } {
+  const bound: WebAssembly.Imports = {};
+  const missing: string[] = [];
+  let mod: WebAssembly.Module;
+  try {
+    mod = new WebAssembly.Module(wasm);
+  } catch {
+    return { groups: bound, missing }; // let instantiate report an unreadable module
+  }
+  for (const imp of WebAssembly.Module.imports(mod)) {
+    if (imp.kind !== "function" || HOST_PROVIDED_NAMESPACES.has(imp.module)) continue;
+    const group = externs[imp.module] as Record<string, unknown> | undefined;
+    if (group === undefined) {
+      missing.push(`${imp.module}.${imp.name}`);
+      continue;
+    }
+    const fn =
+      typeof group[imp.name] === "function"
+        ? group[imp.name]
+        : imp.name.includes("::")
+          ? group[imp.name.slice(imp.name.lastIndexOf("::") + 2)]
+          : undefined;
+    if (typeof fn !== "function") {
+      missing.push(`${imp.module}.${imp.name}`);
+      continue;
+    }
+    let ns = bound[imp.module] as Record<string, unknown> | undefined;
+    if (ns === undefined) ns = bound[imp.module] = {};
+    ns[imp.name] = fn;
+  }
+  return { groups: bound, missing };
+}
+
+/**
+ * Why the module cannot instantiate yet, as one message: every
+ * `namespace.name` function import the module declares that neither the
+ * host's own namespaces (`wasi_snapshot_preview1`, `rho`) nor a loaded
+ * `--extern` group provides. Undefined when everything wanted is at hand.
+ * Without `--extern`, the message is the long-standing one: `rho run`
+ * provides none, and the embedder's import-object spelling names it.
+ */
+function externShortfallMessage(missing: string[], externed: boolean): string {
+  if (!externed) {
+    return `needs host imports (${missing.join(", ")}) — 'rho run' provides none; instantiate the module with an import object that supplies them`;
+  }
+  return `needs host imports (${missing.join(", ")}) — the --extern modules do not provide them; each namespace module must export a function per wanted name`;
 }
 
 /**
@@ -1452,16 +1641,24 @@ async function runCommand(): Promise<void> {
   }
 
   if (cmd === "run") {
-    const { input, flags, values } = parseArgs(
+    const { input, flags, values, multiValues } = parseArgs(
       "run",
       args.slice(1),
-      ["--wasmtime", ...BUILD_FLAG_FLAGS, ...BUILD_VALUE_FLAGS],
-      "accepted flags: --wasmtime, --initial-pages <N>, --max-pages <N>, --fixed-memory, --oom-hook",
-      [...BUILD_VALUE_FLAGS],
+      ["--wasmtime", "--extern", ...BUILD_FLAG_FLAGS, ...BUILD_VALUE_FLAGS],
+      "accepted flags: --wasmtime, --extern [<namespace>=]<module.mjs>, --initial-pages <N>, --max-pages <N>, --fixed-memory, --oom-hook",
+      [...BUILD_VALUE_FLAGS, "--extern"],
       false,
       true,
+      ["--extern"],
     );
     const useWasmtime = flags.has("--wasmtime");
+    const externSpecs = parseExternSpecs(multiValues.get("--extern") ?? []);
+    if (useWasmtime && externSpecs.length > 0) {
+      console.error(
+        "error: --extern applies to the in-process engine only — --wasmtime runs the module as a plain WASI command and cannot link host functions",
+      );
+      process.exit(1);
+    }
     const overrides = buildFlagOverrides(flags, values);
     // Single-file mode compiles the named file; project mode builds the
     // manifest's entry into target/<name>/<name>.wasm and runs that module.
@@ -1555,7 +1752,11 @@ async function runCommand(): Promise<void> {
         }
       }
     };
-    const run = await runMainBytes(wasm.slice(), writeRaw, stdinSource(), buildOpts.oom === "hook");
+    // The extern shims load only once the module is in hand (a load error is
+    // this command's own clean exit-1 line) — the same instant the flags are
+    // complete, so a bad flag or a bad build never leaves a shim half-loaded.
+    const externs = externSpecs.length > 0 ? await externShims(externSpecs) : undefined;
+    const run = await runMainBytes(wasm.slice(), writeRaw, stdinSource(), buildOpts.oom === "hook", externs);
     if (!run.ok) {
       if (run.kind === "trap" && run.trap !== undefined) {
         // A checked runtime failure — an out-of-bounds access, or an out of

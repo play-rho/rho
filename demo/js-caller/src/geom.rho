@@ -1,0 +1,17 @@
+// geom — the distance and area rules, on std/math.
+//
+// A library unit: its pub fns are used qualified by the importing file
+// (geom::hypot), and none of them crosses the wasm boundary on its own —
+// only the entry module's pub fns become exports.
+
+import "std/math";
+
+// The length of the segment (dx, dy).
+pub fn hypot(dx: f64, dy: f64) -> f64 {
+  math::sqrt(dx * dx + dy * dy)
+}
+
+// The area of a circle of radius r (pi to full double precision).
+pub fn circleArea(r: f64) -> f64 {
+  3.141592653589793 * r * r
+}

@@ -8,7 +8,10 @@ program here through the real toolchain (`tools/demo.test.mjs`,
 `tools/csvjson.test.mjs`, `tools/initool.test.mjs`,
 `tools/rholex.test.mjs`), checks their `// expect:` /
 `// expect-print:` headers, fuzzes std/json's number law bit-for-bit
-against Node over 235 cases, and times the parse microbench.
+against Node over 235 cases, and times the parse microbench. The one
+entry that is not a stdin→stdout tool is `demo/js-caller` — the interop
+demo, a rho library a JavaScript caller loads and calls through the
+`rho build --web --dts` glue, verified by `tools/jscaller.test.mjs`.
 
 Every command below needs only the `rho` command on your `PATH` —
 `npm install -g @play-rho/cli` installs it (or prefix any command with
@@ -21,6 +24,7 @@ root.
 | `demo/csvjson/main.rho` | CSV on stdin → one JSON document on stdout | `std/csv.rho` (parser + writer) |
 | `demo/initool/main.rho` | INI on stdin → JSON; `wmain.rho` is the INI→INI writer | `std/ini.rho` (parser + both writers) |
 | `demo/rholex/main.rho` | rho source on stdin → one token per line | `demo/rholex/rholex.rho`, token lines serialized by `std/json.rho` |
+| `demo/js-caller/` | a rho library called from JavaScript: build once, then `caller.mjs` calls the wasm exports | `rho build --web --dts` glue, on `std/fmt` + `std/math` |
 | `demo/bench-json.rho` | measurement: builds a ~55 KB document, parses + serializes + depths it 10× | `std/json.rho` |
 | `demo/bench-build.rho` | build-only baseline for subtracting from the bench | `std/json.rho` |
 

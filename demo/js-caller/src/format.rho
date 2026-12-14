@@ -1,0 +1,20 @@
+// format — the text shapes the demo's reports go through, on std/fmt.
+//
+// A library unit like geom: called qualified (format::fixed), never
+// exported directly.
+
+import "std/fmt";
+
+// v with exactly `digits` digits after the decimal point.
+pub fn fixed(v: f64, digits: i32) -> string {
+  let mut s = fmt::spec();
+  s.prec = digits;
+  fmt::f64(v, s)
+}
+
+// v in a `width`-character column, space-padded.
+pub fn column(v: i32, width: i32) -> string {
+  let mut s = fmt::spec();
+  s.width = width;
+  fmt::i32(v, s)
+}

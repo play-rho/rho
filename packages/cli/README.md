@@ -17,6 +17,7 @@ rho build program.rho -o program.wasm   # compile to a WebAssembly binary
 rho check program.rho                   # type-check without emitting a module
 rho run program.rho                     # compile and run main()
 rho run program.rho --wasmtime          # run through an external wasmtime
+rho run program.rho --extern env=shim.mjs  # supply the externs' host functions
 rho test                                # run every *.test.rho under the cwd
 rho fmt src/                            # format *.rho files in place
 rho doc program.rho                     # emit the pub API reference as markdown
@@ -25,7 +26,18 @@ rho doc program.rho                     # emit the pub API reference as markdown
 `rho run` executes the compiled module with the WebAssembly engine built into
 Node.js and exits with the status `main()` returned, truncated to 0..255. With
 [wasmtime](https://wasmtime.dev/) on your `PATH`, `--wasmtime` runs the same
-module there as a WASI command instead. `rho test` runs `*.test.rho` files and
+module there as a WASI command instead. `--extern [<namespace>=]<module.mjs>`
+gives a program's `extern` declarations their host functions: the ES module is
+imported by the path (against the working directory), its default export —
+when an object — is the namespace's function table and otherwise its named
+exports are, and the functions are raw wasm imports (i32/f32/f64 as JS
+numbers, i64 as `BigInt`; a rich `string`/`Bytes` extern crosses as the heap
+pointer, so the shim implements the boundary's borrow/alloc law itself). The
+namespace spelled alone is `env`; `wasi_snapshot_preview1` and `rho` are the
+run's own namespaces and refuse the flag; a wanted function no shim exports is
+a clean error naming every missing pair; `--extern` repeats per namespace and
+is refused together with `--wasmtime`, which cannot link host functions.
+`rho test` runs `*.test.rho` files and
 checks their `// expect:` and `// expect-print:` headers; `rho fmt --check`
 verifies files are formatted and writes nothing. The formatter never drops a
 comment: a file whose comment it cannot place is left untouched.

@@ -35,6 +35,13 @@
  * section reader the CLI's declarations use, spelled for this module shape.
  * Gitignore `*.rho.d.ts` in the app.
  *
+ * First-class std imports work exactly as under the CLI: `import
+ * "std/json";` routes into the toolchain's std directory, which rides with
+ * @play-rho/cli (this plugin's own dependency — the glue generator lives
+ * there too), as the builtin `std` dependency every host registers. The
+ * `stdRoot` option points the builtin elsewhere (a vendored std) or turns it
+ * off (`null`) — see its doc comment.
+ *
  * Host functions for `extern` declarations come from one module configured
  * once: `rhoPlugin({ externs: "./src/rho-env" })` — its default export is
  * the externs object keyed by the wasm import section's module names, typed
@@ -68,6 +75,8 @@ import {
 import type { Diagnostic, ProjectModuleInfo, RhoAbiValueType } from "@play-rho/compiler";
 import { generateGlue } from "@play-rho/cli/glue";
 import type { ModuleImport } from "@play-rho/cli/glue";
+import { builtinStdRoot, withBuiltinStd } from "@play-rho/cli/std";
+import type { ProjectScope } from "@play-rho/compiler";
 import type { Plugin, ResolvedConfig } from "vite";
 
 /** One import of a compiled module as the wasm import section names it. */
@@ -89,6 +98,25 @@ export interface RhoPluginOptions {
    * stay quiet.
    */
   dts?: boolean;
+  /**
+   * The directory the builtin `std` dependency resolves `import "std/…";`
+   * into, in three spellings:
+   *
+   * - undefined (the default): the std directory @play-rho/cli ships beside
+   *   its dist output (`@play-rho/cli/std`'s own resolution). This plugin
+   *   already depends on @play-rho/cli — the `rho build --web` glue
+   *   generator lives there — so first-class std imports cost no extra
+   *   dependency; when that package carries no std directory, no builtin is
+   *   registered, exactly like a CLI install without one.
+   * - a path: your own std root — a vendored or generated std. `std/json`
+   *   resolves to `<path>/json.rho` (extension-less too), the same
+   *   first-segment routing law the CLI applies.
+   * - `null`: no builtin. `import "std/…";` then only resolves when the
+   *   project wires its own dependency — and through this plugin a project
+   *   has no rho.toml table, so a std import is an unresolved-import
+   *   compile error.
+   */
+  stdRoot?: string | null;
 }
 
 /** A `.rho` module failed to compile; `message` carries file + line:col. */
@@ -103,6 +131,16 @@ export class RhoCompileError extends Error {
 function displayPath(file: string, root: string): string {
   const rel = path.relative(root, file);
   return rel === "" ? file : (rel.split(path.sep).join("/") || file);
+}
+
+/**
+ * The display spelling a scope directory or std root rides in: forward
+ * slashes, no trailing separator — the compiler's display-path separator,
+ * the same shape the CLI's scopes use.
+ */
+function displayDir(dir: string): string {
+  const slashed = dir.split(path.sep).join("/");
+  return slashed.length > 1 && slashed.endsWith("/") ? slashed.slice(0, -1) : slashed;
 }
 
 /**
@@ -331,6 +369,25 @@ function epilogueJs(sourceExpr: string, optionsExpr: string, methods: string[]):
 export function rhoPlugin(options: RhoPluginOptions = {}): Plugin {
   let root = process.cwd();
   let isBuild = false;
+  // The std root the builtin dependency routes into, resolved once from the
+  // option (see its doc comment for the three spellings).
+  const stdRoot =
+    options.stdRoot === undefined
+      ? builtinStdRoot()
+      : options.stdRoot === null
+        ? null
+        : displayDir(options.stdRoot);
+
+  /**
+   * The dependency scopes one compile runs with: a root scope over the
+   * entry file's directory — the plugin has no rho.toml in play — plus the
+   * builtin `std` dependency every host registers (`withBuiltinStd` keeps
+   * the CLI's law: an existing `std` entry would win, and a host without a
+   * std root registers nothing).
+   */
+  function projectScopes(file: string): ProjectScope[] {
+    return withBuiltinStd([{ dir: displayDir(path.dirname(file)), dependencies: [] }], stdRoot);
+  }
 
   /** Write (or refresh) the `.d.ts` beside one .rho source. */
   function writeDts(file: string, moduleName: string, wasm: Uint8Array): void {
@@ -369,8 +426,9 @@ export function rhoPlugin(options: RhoPluginOptions = {}): Plugin {
       const moduleName = path.basename(file, ".rho");
 
       // The project driver: `import "lib.rho";` resolves against the
-      // importing file's directory, exactly as the CLI resolves it. Every
-      // imported file joins the watch graph; the flattening (qualify,
+      // importing file's directory, exactly as the CLI resolves it, and
+      // `import "std/json";` routes into the builtin std dependency's root.
+      // Every imported file joins the watch graph; the flattening (qualify,
       // merge, check together) is the compiler's own.
       const watched: string[] = [];
       const project = compileProject(source, {
@@ -388,6 +446,7 @@ export function rhoPlugin(options: RhoPluginOptions = {}): Plugin {
         onPath(importingFile, imported) {
           watched.push(path.resolve(path.dirname(importingFile), imported));
         },
+        scopes: projectScopes(file),
       });
       if (!project.result.ok || project.result.wasm === undefined) {
         throw new RhoCompileError(
@@ -445,6 +504,9 @@ export function rhoPlugin(options: RhoPluginOptions = {}): Plugin {
                   return null;
                 }
               },
+              // An imported unit importing std itself gets the same
+              // builtin for its own standalone declarations.
+              scopes: projectScopes(importedFile),
             });
             if (standalone.result.ok && standalone.result.wasm !== undefined) {
               writeDts(importedFile, path.basename(importedFile, ".rho"), standalone.result.wasm);

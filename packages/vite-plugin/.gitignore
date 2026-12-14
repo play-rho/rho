@@ -1,2 +1,3 @@
 # Generated beside the fixture's .rho sources by the plugin under test.
 test/fixture/*.rho.d.ts
+test/fixture-std/*.rho.d.ts
