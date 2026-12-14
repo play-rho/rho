@@ -643,3 +643,31 @@ describe("missing-import suggestions through dependency roots", () => {
     }
   });
 });
+
+describe("LSP builtin std dependency", () => {
+  it("resolves a std import with no false diagnostics, like the build does", () => {
+    const dir = mkdtempSync(join(tmpdir(), "rho-lsp-std-"));
+    try {
+      const main = [
+        'import "std/fmt";',
+        "",
+        "fn main() -> i32 {",
+        '  println(fmt::str("hello", fmt::spec()));',
+        "  0",
+        "}",
+      ].join("\n");
+      const mainPath = put(dir, "src/main.rho", `${main}\n`);
+      const mainUri = pathToFileURL(mainPath).href;
+
+      const h = createHarness();
+      h.notify("textDocument/didOpen", {
+        textDocument: { uri: mainUri, languageId: "rho", version: 1, text: main },
+      });
+      const published = h.lastDiagnostics(mainUri);
+      assert.ok(published !== undefined);
+      assert.deepEqual(published.diagnostics, [], JSON.stringify(published.diagnostics));
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

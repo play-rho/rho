@@ -115,7 +115,25 @@ describe("rho projects", () => {
       assert.match(readFileSync(join(dir, "hello", ".gitignore"), "utf8"), /\/target/);
 
       const main = readFileSync(join(dir, "hello", "src", "main.rho"), "utf8");
-      assert.equal(main, 'fn main() -> i32 {\n  println("hello, world");\n  0\n}\n');
+      assert.equal(
+        main,
+        [
+          "// The toolchain's std is a builtin dependency: `import \"std/fmt\";` pulls",
+          '// a unit in (the ".rho" spelling works too), and its items are used',
+          "// qualified. A relative import stays yours: it resolves against this",
+          "// file's directory.",
+          'import "std/fmt";',
+          "",
+          "fn main() -> i32 {",
+          '  // The default Spec pads numbers; prec 0 lets a string through whole.',
+          "  let mut spec = fmt::spec();",
+          "  spec.prec = 0;",
+          '  println(fmt::str("hello, world", spec));',
+          "  0",
+          "}",
+          "",
+        ].join("\n"),
+      );
 
       const projectDir = join(dir, "hello");
       const run = rhoIn(projectDir, "run");

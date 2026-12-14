@@ -265,8 +265,9 @@ fn main() -> i32 {
 Every fenced program in this file is compiled and run by the test suite, straight from
 this file, checked against its `<!-- result: -->` and `<!-- prints: -->` annotations.
 
-A program can also span several files. An `import` names a `.rho` file relative to the
-importing file's directory, and the file's stem becomes the module's name:
+A program can also span several files. An `import` resolves against the importing
+file's directory — `import "vector.rho";` and the extension-less `import "vector";`
+name the same file — and the file's stem becomes the module's name:
 
 ```text
 // main.rho
@@ -336,8 +337,10 @@ The law:
   dependency may carry its own `rho.toml` with its own `[dependencies]` — transitive
   path dependencies — and each project's table routes only its own files' imports.
 - The importing file's directory answers **first**; the named dependency's root
-  answers second. An import **both** could answer is a compile error naming both
-  candidates: an import must resolve to exactly one file. A bare `import "vec.rho";`
+  answers second; at each location the exact path answers first, then the path with
+  `.rho` appended, so `import "geom/vec";` and `import "geom/vec.rho";` name the same
+  file. An import **more than one** candidate could answer is a compile error naming
+  them all: an import must resolve to exactly one file. A bare `import "vec.rho";`
   never reaches into a dependency.
 - Every dependency stays **strictly inside its declaring project** (no absolute paths,
   no `..`, not the project itself), so the dependency graph cannot cycle; the
@@ -352,6 +355,57 @@ The law:
 - This is **path dependencies only**: there is no registry, no git resolution and no
   lockfile, and no version keys to pin — versioned dependencies are future work
   (todo.md section 10).
+
+### The standard library is a builtin dependency
+
+The toolchain's std library rides with it. Every host — the CLI, the language server,
+the website — registers the std directory it ships under the dependency name `std`, so
+a std unit is one extension-less import away and its items are used qualified like any
+module's:
+
+```rho
+import "std/json";
+
+fn main() -> i32 {
+  let parsed = json::parse("[2, 40, 800]".into_bytes());
+  let v = match parsed {
+    Ok(v) => v,
+    Err(_) => json::Json::Null,
+  };
+  let mut total = 0;
+  let mut i = 0;
+  while i < json::arrLen(v) {
+    let item = match json::at(v, i) {
+      Some(item) => item,
+      None => json::Json::Null,
+    };
+    let n = match json::asInt(item) {
+      Some(n) => n,
+      None => 0i64,
+    };
+    total += n as i32;
+    i += 1;
+  }
+  total
+}
+```
+
+<!-- result: 842 -->
+
+The law:
+
+- `std/json` names the `json` unit of the std directory the installed toolchain ships;
+  the `.rho` spelling (`import "std/json.rho";`) names the same file, and the file's
+  stem (`json`) is the module name as always.
+- A project that declares its own `[dependencies] std = ...` overrides the builtin:
+  an explicit manifest entry wins, so a project can pin or vendor its std.
+- Relative imports stay yours: they resolve against the importing file's directory,
+  which is your project's code. The std units' own imports are relative too
+  (`std/json.rho` imports its siblings by bare name) — the units are siblings of one
+  toolchain version, never a cross-version mix.
+- Nothing about `std` is special inside the compiler: the routing is the same
+  first-segment law as any dependency, and a host that registers nothing sees no std
+  route.
 
 A module can also reach past the language and import what its host provides. An
 `extern` declaration names a host function with a typed signature; the declaration has
@@ -614,15 +668,16 @@ Works today:
 - Shortest round-trip float formatting with no exponent: `1.0` prints as `1`, `3.5` as
   `3.5`, and huge floats spell out every digit
 - A command line, a formatter, a language server and a browser playground
-- Multi-file programs: `import "vector.rho";` with qualified access (`vector::Item`,
-  `vector::fn(...)`), resolved relative to the importing file by the CLI and the
-  language server. Path dependencies in a project: a `[dependencies]` table in
-  `rho.toml` maps a name to a directory inside the project, `import "geom/vec.rho";`
-  routes on that first segment (the importing file's directory answers first, the
-  dependency second, and an import both could answer is an error naming both), a
-  dependency may carry its own `rho.toml` with its own table (transitive, acyclic by
-  construction), and `rho package` ships the used dependency sources so the archive
-  rebuilds
+- Multi-file programs: `import "vector.rho";` (or the extension-less `import "vector";`)
+  with qualified access (`vector::Item`, `vector::fn(...)`), resolved relative to the
+  importing file by the CLI and the language server. The std library is a builtin
+  dependency: `import "std/json";` resolves the unit the installed toolchain ships. Path
+  dependencies in a project: a `[dependencies]` table in `rho.toml` maps a name to a
+  directory inside the project, `import "geom/vec.rho";` routes on that first segment
+  (the importing file's directory answers first, the dependency second, and an import
+  more than one candidate could answer is an error naming them all), a dependency may
+  carry its own `rho.toml` with its own table (transitive, acyclic by construction), and
+  `rho package` ships the used dependency sources so the archive rebuilds
 - Host functions declared in rho: `extern "env" fn now_ms() -> f64;` imports a function
   the host supplies at instantiation, and its calls compile like any call — through
   generics, as function values, inside `pub fn` exports and around `?`. Signatures take

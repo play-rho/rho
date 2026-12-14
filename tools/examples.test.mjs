@@ -32,29 +32,34 @@ async function instantiate(wasm) {
 }
 
 /**
- * The resolver an example compiles with. An import resolves against the
- * importing file's directory first — the CLI's own law, which also serves
- * the std units importing each other by bare name — and a path nothing on
- * disk answers then comes from the repo's `std/`, where an example's
- * `import "../std/…"` and the unit's siblings live. The website resolves
- * the very same paths against the units its build copies beside the pages.
+ * The disk resolver the CLI compiles with: an import path as written,
+ * resolved against the importing file's directory — which also serves the
+ * std units importing each other by bare name, since a dep-routed unit's
+ * display path sits under the std root. The website resolves the very same
+ * paths against the units its build copies beside the pages.
  */
 function resolveExampleImport(path, importingFile) {
-  const bases = [dirname(resolve(importingFile)), STD_DIR];
-  for (const base of bases) {
-    try {
-      return readFileSync(resolve(base, path), "utf8");
-    } catch {
-      // not under this base; try the next one
-    }
+  try {
+    return readFileSync(resolve(dirname(resolve(importingFile)), path), "utf8");
+  } catch {
+    return null;
   }
-  return null;
+}
+
+/**
+ * The builtin `std` dependency every host registers: the harness plays the
+ * CLI here, pointing `std` at the repo's `std/` directory, so an example's
+ * `import "std/fmt";` routes there exactly as it does under `rho run`.
+ */
+function builtinStdScopes(projectDir) {
+  return [{ dir: projectDir, dependencies: [{ name: "std", root: STD_DIR }] }];
 }
 
 async function run(text, file) {
   const compiled = compile(text, {
     path: join(EXAMPLES_DIR, file),
     resolve: resolveExampleImport,
+    scopes: builtinStdScopes(EXAMPLES_DIR),
   });
   assert.equal(
     compiled.ok,
@@ -118,16 +123,22 @@ function loadProject(manifestPath) {
   const display = (p) => p.split(sep).join("/");
   const manifest = loadManifest(manifestPath);
   const entry = entryPath(manifest);
+  const scopes = loadDependencyScopes(manifest).map((scope) => ({
+    dir: display(scope.dir),
+    dependencies: scope.dependencies.map((dep) => ({ name: dep.name, root: display(dep.root) })),
+  }));
+  // The builtin `std` dependency, exactly as the CLI registers it: on the
+  // root scope's table, unless the manifest declares a `std` of its own.
+  if (!scopes[0].dependencies.some((dep) => dep.name === "std")) {
+    scopes[0].dependencies.push({ name: "std", root: STD_DIR });
+  }
   return {
     name: manifest.name,
     dir,
     entry,
     /** The entry for display: relative to the project's directory. */
     entryLabel: relative(dir, entry).split(sep).join("/"),
-    scopes: loadDependencyScopes(manifest).map((scope) => ({
-      dir: display(scope.dir),
-      dependencies: scope.dependencies.map((dep) => ({ name: dep.name, root: display(dep.root) })),
-    })),
+    scopes,
   };
 }
 

@@ -49,9 +49,12 @@ describe("release metadata", () => {
       assert.ok(manifest_.exports || manifest_.bin, `packages/${pkg}: exports or bin`);
       // The library packages build their tests into dist/test as well; only
       // dist/src ships. The CLI and the vite plugin build src only, so their
-      // whole dist ships.
+      // whole dist ships — and the CLI carries the std units its builtin
+      // `std` dependency resolves to.
       const expectedDist = ["cli", "vite-plugin"].includes(pkg)
-        ? ["dist", "README.md", "LICENSE"]
+        ? pkg === "cli"
+          ? ["dist", "std", "README.md", "LICENSE"]
+          : ["dist", "README.md", "LICENSE"]
         : ["dist/src", "README.md", "LICENSE"];
       assert.deepEqual(manifest_.files, expectedDist, `packages/${pkg}: files whitelist`);
       assert.ok(manifest_.scripts.prepublishOnly, `packages/${pkg}: prepublishOnly`);

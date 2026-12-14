@@ -1,6 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { compile, instantiateRho } from "../packages/compiler/dist/src/index.js";
 import { listExamples } from "./examples.mjs";
@@ -37,8 +38,39 @@ function proseOnly() {
     .replace(/`[^`\n]*`/g, "");
 }
 
+/**
+ * The builtin `std` dependency every host registers: a README block that says
+ * `import "std/json";` compiles exactly as it does under `rho run`, with the
+ * repo's `std/` directory as the dependency root.
+ */
+const REPO_ROOT = fileURLToPath(new URL("..", import.meta.url));
+const STD_DIR = fileURLToPath(new URL("../std/", import.meta.url));
+
+/**
+ * The README blocks are in-memory: the root file ("<root>") has no directory
+ * on disk, so a relative import has nothing to answer against. Only the std
+ * dependency's rooted candidates and a std unit's own relative sibling
+ * imports resolve — both straight out of the std directory.
+ */
+function readmeResolve(path, importingFile) {
+  const target = path.startsWith(STD_DIR)
+    ? path
+    : importingFile.startsWith(STD_DIR)
+      ? resolve(STD_DIR, path)
+      : null;
+  if (target === null) return null;
+  try {
+    return readFileSync(target, "utf8");
+  } catch {
+    return null;
+  }
+}
+
 async function run(code) {
-  const compiled = compile(code);
+  const compiled = compile(code, {
+    resolve: readmeResolve,
+    scopes: [{ dir: REPO_ROOT, dependencies: [{ name: "std", root: STD_DIR }] }],
+  });
   assert.equal(
     compiled.ok,
     true,

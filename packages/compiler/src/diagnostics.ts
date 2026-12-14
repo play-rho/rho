@@ -197,22 +197,26 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     phase: "project driver",
     family: "import paths & module names",
     summary:
-      "import path and module-name errors: empty, absolute, non-`.rho`, reserved or duplicate module names, imports in non-root files, a main in an imported file",
+      "import path and module-name errors: empty, absolute, a stem that is no usable identifier, reserved or duplicate module names, imports in non-root files, a main in an imported file",
     example: "main is only valid in the program's root file",
   },
   {
     code: "E0211",
     phase: "project driver",
     family: "unresolved imports",
-    summary: "an import cannot be resolved to a file",
-    example: "cannot resolve import 'math/util'; imports resolve against the importing file's directory",
+    summary:
+      "an import cannot be resolved to a file: the candidate law (exact path, then path + .rho, against the importing file's directory, then the named dependency's root) answered nothing",
+    example:
+      "cannot resolve import 'std/jso'; tried 'std/jso', 'std/jso.rho': imports resolve against the importing file's directory, then under dependency 'std' at '/toolchain/std'",
   },
   {
     code: "E0212",
     phase: "project driver",
     family: "ambiguous imports",
-    summary: "an import resolves to both a local file and a dependency's file",
-    example: "import 'util' is ambiguous: it resolves to both 'util.rho' and 'deps/math/util.rho'; an import must resolve to exactly one file",
+    summary:
+      "an import resolves to more than one candidate file: several of the candidate law's locations or spellings answered",
+    example:
+      "import 'util' is ambiguous: it resolves to 'util.rho', 'deps/math/util.rho'; an import must resolve to exactly one file",
   },
   {
     code: "E0900",

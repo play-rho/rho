@@ -35,6 +35,10 @@
     "./doc": {
       "types": "./dist/doc.d.ts",
       "import": "./dist/doc.js"
+    },
+    "./std": {
+      "types": "./dist/std.d.ts",
+      "import": "./dist/std.js"
     }
   },
   "bin": {
@@ -42,6 +46,7 @@
   },
   "files": [
     "dist",
+    "std",
     "README.md",
     "LICENSE"
   ],
@@ -49,10 +54,10 @@
     "@play-rho/compiler": "workspace:^"
   },
   "scripts": {
-    "build": "tsc -b",
+    "build": "tsc -b && node scripts/copy-std.mjs",
     "typecheck": "tsc --noEmit",
     "test": "node --test test/*.test.mjs",
     "prepublishOnly": "pnpm build && pnpm test",
-    "clean": "rm -rf dist tsconfig.tsbuildinfo"
+    "clean": "rm -rf dist std tsconfig.tsbuildinfo"
   }
 }
