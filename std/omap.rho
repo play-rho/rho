@@ -62,15 +62,15 @@ pub struct Omap[K, V] {
   less: (K, K) -> bool,
 }
 
-// An empty map ordered by `less`. `sample` is the value-type witness and is
-// never stored (module header has the law).
+/// An empty map ordered by `less`. `sample` is the value-type witness and is
+/// never stored (module header has the law).
 pub fn omapNew[K, V](sample: V, less: (K, K) -> bool) -> Omap[K, V] {
   let ks: Array[K] = array_new();
   let vs: Array[V] = array_new();
   Omap { ks: ks, vs: vs, less: less }
 }
 
-// Number of entries.
+/// Number of entries.
 pub fn omapLen[K, V](m: Omap[K, V]) -> i32 {
   m.ks.len()
 }
@@ -86,10 +86,10 @@ fn omapHas[K, V](m: Omap[K, V], idx: i32, k: K) -> bool {
   !m.less(m.ks[idx], k) && !m.less(k, m.ks[idx])
 }
 
-// Insert or replace: `m` with `k` mapped to `v`. A fresh key takes the slot
-// its ordering gives it (O(log n) search, O(n) copy); an equivalent key
-// replaces the value IN PLACE at its existing position (module header has
-// the storage law). Returns the map to keep using.
+/// Insert or replace: `m` with `k` mapped to `v`. A fresh key takes the slot
+/// its ordering gives it (O(log n) search, O(n) copy); an equivalent key
+/// replaces the value IN PLACE at its existing position (module header has
+/// the storage law). Returns the map to keep using.
 pub fn omapInsert[K, V](m: Omap[K, V], k: K, v: V) -> Omap[K, V] {
   let idx = sort::lowerBound(m.ks, k, m.less);
   if omapHas(m, idx, k) {
@@ -115,7 +115,7 @@ pub fn omapInsert[K, V](m: Omap[K, V], k: K, v: V) -> Omap[K, V] {
   Omap { ks: ks, vs: vs, less: m.less }
 }
 
-// The value `k` maps to, None when absent.
+/// The value `k` maps to, None when absent.
 pub fn omapGet[K, V](m: Omap[K, V], k: K) -> Option[V] {
   let none: Option[V] = Option::None;
   let idx = sort::lowerBound(m.ks, k, m.less);
@@ -126,9 +126,9 @@ pub fn omapGet[K, V](m: Omap[K, V], k: K) -> Option[V] {
   some
 }
 
-// Remove `k`: the map without its entry, or the map unchanged when `k` is
-// absent (documented no-op, never a trap). The remaining entries keep their
-// relative order, so the result is still sorted.
+/// Remove `k`: the map without its entry, or the map unchanged when `k` is
+/// absent (documented no-op, never a trap). The remaining entries keep their
+/// relative order, so the result is still sorted.
 pub fn omapRemove[K, V](m: Omap[K, V], k: K) -> Omap[K, V] {
   let idx = sort::lowerBound(m.ks, k, m.less);
   if !omapHas(m, idx, k) {
@@ -148,8 +148,8 @@ pub fn omapRemove[K, V](m: Omap[K, V], k: K) -> Omap[K, V] {
   Omap { ks: ks, vs: vs, less: m.less }
 }
 
-// The keys in key order, as a NEW array (a snapshot; the map's storage is
-// never aliased into it).
+/// The keys in key order, as a NEW array (a snapshot; the map's storage is
+/// never aliased into it).
 pub fn omapKeys[K, V](m: Omap[K, V]) -> Array[K] {
   let out: Array[K] = array_new();
   let n = m.ks.len();
@@ -161,8 +161,8 @@ pub fn omapKeys[K, V](m: Omap[K, V]) -> Array[K] {
   out
 }
 
-// The values in KEY order, as a NEW array — value i belongs to key i of
-// omapKeys.
+/// The values in KEY order, as a NEW array — value i belongs to key i of
+/// omapKeys.
 pub fn omapValues[K, V](m: Omap[K, V]) -> Array[V] {
   let out: Array[V] = array_new();
   let n = m.ks.len();
@@ -174,7 +174,7 @@ pub fn omapValues[K, V](m: Omap[K, V]) -> Array[V] {
   out
 }
 
-// The entries as (key, value) pairs in key order, as a NEW array.
+/// The entries as (key, value) pairs in key order, as a NEW array.
 pub fn omapPairs[K, V](m: Omap[K, V]) -> Array[(K, V)] {
   let out: Array[(K, V)] = array_new();
   let n = m.ks.len();
@@ -186,22 +186,22 @@ pub fn omapPairs[K, V](m: Omap[K, V]) -> Array[(K, V)] {
   out
 }
 
-// First slot whose key does NOT order strictly before `k` — the key's own
-// slot when present, otherwise where `k` would insert (std/sort's
-// lowerBound law, O(log n) comparisons; 0 on an empty map). For a map the
-// keys are unique, so this always equals omapUpperBound.
+/// First slot whose key does NOT order strictly before `k` — the key's own
+/// slot when present, otherwise where `k` would insert (std/sort's
+/// lowerBound law, O(log n) comparisons; 0 on an empty map). For a map the
+/// keys are unique, so this always equals omapUpperBound.
 pub fn omapLowerBound[K, V](m: Omap[K, V], k: K) -> i32 {
   sort::lowerBound(m.ks, k, m.less)
 }
 
-// First slot whose key orders strictly after `k` — for a map's unique keys
-// the same slot omapLowerBound gives (std/sort's upperBound law).
+/// First slot whose key orders strictly after `k` — for a map's unique keys
+/// the same slot omapLowerBound gives (std/sort's upperBound law).
 pub fn omapUpperBound[K, V](m: Omap[K, V], k: K) -> i32 {
   sort::upperBound(m.ks, k, m.less)
 }
 
-// The (key, value) entry with the least key, None on an empty map — slot 0,
-// the front of the sorted arrays.
+/// The (key, value) entry with the least key, None on an empty map — slot 0,
+/// the front of the sorted arrays.
 pub fn omapMin[K, V](m: Omap[K, V]) -> Option[(K, V)] {
   let none: Option[(K, V)] = Option::None;
   if m.ks.len() == 0 {
@@ -211,8 +211,8 @@ pub fn omapMin[K, V](m: Omap[K, V]) -> Option[(K, V)] {
   some
 }
 
-// The (key, value) entry with the greatest key, None on an empty map — the
-// last slot of the sorted arrays.
+/// The (key, value) entry with the greatest key, None on an empty map — the
+/// last slot of the sorted arrays.
 pub fn omapMax[K, V](m: Omap[K, V]) -> Option[(K, V)] {
   let none: Option[(K, V)] = Option::None;
   let n = m.ks.len();

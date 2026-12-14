@@ -60,21 +60,21 @@ impl Eq for Bitset {
   }
 }
 
-// The empty set.
+/// The empty set.
 pub fn new() -> Bitset {
   let words: Array[i64] = array_new();
   Bitset { words: words }
 }
 
-// Number of words currently allocated (0 for the empty set); one word per
-// 64 indices.
+/// Number of words currently allocated (0 for the empty set); one word per
+/// 64 indices.
 pub fn allocatedWords(s: Bitset) -> i32 {
   s.words.len()
 }
 
-// Number of set bits (population count), SWAR per word — the classic
-// count-bits-in-2-and-4-fields transformation, exact for every i64 word.
-// O(words).
+/// Number of set bits (population count), SWAR per word — the classic
+/// count-bits-in-2-and-4-fields transformation, exact for every i64 word.
+/// O(words).
 pub fn count(s: Bitset) -> i32 {
   let mut total = 0;
   let mut i = 0;
@@ -85,12 +85,12 @@ pub fn count(s: Bitset) -> i32 {
   total
 }
 
-// True when the set holds no bits. O(1).
+/// True when the set holds no bits. O(1).
 pub fn isEmpty(s: Bitset) -> bool {
   s.words.len() == 0
 }
 
-// Is bit `i` set? False for a negative index or one beyond the span.
+/// Is bit `i` set? False for a negative index or one beyond the span.
 pub fn test(s: Bitset, i: i32) -> bool {
   if i < 0 {
     return false;
@@ -102,8 +102,8 @@ pub fn test(s: Bitset, i: i32) -> bool {
   s.words[w] & 1i64 << i % 64 != 0
 }
 
-// Set bit `i`; grows the span to cover it when needed. A negative `i` is
-// ignored.
+/// Set bit `i`; grows the span to cover it when needed. A negative `i` is
+/// ignored.
 pub fn set(s: Bitset, i: i32) -> Bitset {
   if i < 0 {
     return s;
@@ -114,7 +114,7 @@ pub fn set(s: Bitset, i: i32) -> Bitset {
   s
 }
 
-// Clear bit `i` (no-op when negative or beyond the span) and trim.
+/// Clear bit `i` (no-op when negative or beyond the span) and trim.
 pub fn clear(s: Bitset, i: i32) -> Bitset {
   if i < 0 {
     return s;
@@ -129,8 +129,8 @@ pub fn clear(s: Bitset, i: i32) -> Bitset {
   s
 }
 
-// Flip bit `i` (a negative `i` is ignored; flipping past the span sets it,
-// since absent bits are zero).
+/// Flip bit `i` (a negative `i` is ignored; flipping past the span sets it,
+/// since absent bits are zero).
 pub fn flip(s: Bitset, i: i32) -> Bitset {
   if i < 0 {
     return s;
@@ -141,9 +141,9 @@ pub fn flip(s: Bitset, i: i32) -> Bitset {
   s
 }
 
-// Set every bit in [lo, hi) (range ends exclusive, like sort::fill). An
-// empty or inverted range does nothing; a negative `lo` starts at 0; `hi`
-// above the span grows the set to cover it.
+/// Set every bit in [lo, hi) (range ends exclusive, like sort::fill). An
+/// empty or inverted range does nothing; a negative `lo` starts at 0; `hi`
+/// above the span grows the set to cover it.
 pub fn setRange(s: Bitset, lo: i32, hi: i32) -> Bitset {
   let mut a = if lo < 0 {
     0
@@ -161,8 +161,8 @@ pub fn setRange(s: Bitset, lo: i32, hi: i32) -> Bitset {
   s
 }
 
-// Clear every bit in [lo, hi) within the allocated span (the range is
-// clamped to it; bits beyond the span are already clear) and trim.
+/// Clear every bit in [lo, hi) within the allocated span (the range is
+/// clamped to it; bits beyond the span are already clear) and trim.
 pub fn clearRange(s: Bitset, lo: i32, hi: i32) -> Bitset {
   let mut a = if lo < 0 {
     0
@@ -184,7 +184,7 @@ pub fn clearRange(s: Bitset, lo: i32, hi: i32) -> Bitset {
   s
 }
 
-// a | b as a NEW set.
+/// a | b as a NEW set.
 pub fn union(a: Bitset, b: Bitset) -> Bitset {
   let n = if a.words.len() > b.words.len() {
     a.words.len()
@@ -212,7 +212,7 @@ pub fn union(a: Bitset, b: Bitset) -> Bitset {
   out
 }
 
-// a & b as a NEW set (the shorter span bounds it).
+/// a & b as a NEW set (the shorter span bounds it).
 pub fn intersection(a: Bitset, b: Bitset) -> Bitset {
   let n = if a.words.len() < b.words.len() {
     a.words.len()
@@ -230,7 +230,7 @@ pub fn intersection(a: Bitset, b: Bitset) -> Bitset {
   out
 }
 
-// a & ~b as a NEW set: bits in `a` that are not in `b`.
+/// a & ~b as a NEW set: bits in `a` that are not in `b`.
 pub fn difference(a: Bitset, b: Bitset) -> Bitset {
   let mut words: Array[i64] = array_new();
   let mut i = 0;
@@ -248,8 +248,8 @@ pub fn difference(a: Bitset, b: Bitset) -> Bitset {
   out
 }
 
-// ~a over the allocated span [0, words * 64), trimmed — the universe law
-// in the module header.
+/// ~a over the allocated span [0, words * 64), trimmed — the universe law
+/// in the module header.
 pub fn complement(a: Bitset) -> Bitset {
   let mut words: Array[i64] = array_new();
   let mut i = 0;
@@ -262,8 +262,8 @@ pub fn complement(a: Bitset) -> Bitset {
   out
 }
 
-// The set indices in ASCENDING order, as a NEW array — the iteration story
-// of this module.
+/// The set indices in ASCENDING order, as a NEW array — the iteration story
+/// of this module.
 pub fn bits(s: Bitset) -> Array[i32] {
   let out: Array[i32] = array_new();
   let mut w = 0;

@@ -48,23 +48,23 @@ pub struct Popped[T] {
   v: Option[T],
 }
 
-// An empty heap ordered by `less`.
+/// An empty heap ordered by `less`.
 pub fn new[T](less: (T, T) -> bool) -> Heap[T] {
   let a: Array[T] = array_new();
   Heap { a: a, less: less }
 }
 
-// Number of elements.
+/// Number of elements.
 pub fn len[T](h: Heap[T]) -> i32 {
   h.a.len()
 }
 
-// True when there are no elements (pop would yield None).
+/// True when there are no elements (pop would yield None).
 pub fn isEmpty[T](h: Heap[T]) -> bool {
   h.a.len() == 0
 }
 
-// The minimum element without removing it; None when empty.
+/// The minimum element without removing it; None when empty.
 pub fn peek[T](h: Heap[T]) -> Option[T] {
   let none: Option[T] = Option::None;
   if h.a.len() == 0 {
@@ -74,7 +74,7 @@ pub fn peek[T](h: Heap[T]) -> Option[T] {
   some
 }
 
-// Add `v`, restoring the heap property by sifting it up. O(log n).
+/// Add `v`, restoring the heap property by sifting it up. O(log n).
 pub fn push[T](h: Heap[T], v: T) -> Heap[T] {
   h.a.push(v);
   let i = h.a.len() - 1;
@@ -82,9 +82,9 @@ pub fn push[T](h: Heap[T], v: T) -> Heap[T] {
   Heap { a: h.a, less: h.less }
 }
 
-// Remove and return the minimum: `popped.h` is the heap without it and
-// `popped.v` is the element. O(log n). Equal keys pop in an unspecified
-// order (see the module header).
+/// Remove and return the minimum: `popped.h` is the heap without it and
+/// `popped.v` is the element. O(log n). Equal keys pop in an unspecified
+/// order (see the module header).
 pub fn pop[T](h: Heap[T]) -> Popped[T] {
   let none: Option[T] = Option::None;
   let n = h.a.len();

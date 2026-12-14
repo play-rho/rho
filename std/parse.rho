@@ -155,9 +155,9 @@ fn accumNegFrom(cs: Array[char], from: i32, radix: i32) -> Result[i64, ParseErr]
   Result::Ok(result)
 }
 
-// Parse `s` as a 32-bit signed integer, radix 10. The whole string must be
-// the literal (see the whitespace law): "-2147483648" parses, " -1" and
-// "12x" and "" are errors carrying the stopping position.
+/// Parse `s` as a 32-bit signed integer, radix 10. The whole string must be
+/// the literal (see the whitespace law): "-2147483648" parses, " -1" and
+/// "12x" and "" are errors carrying the stopping position.
 pub fn parseI32(s: string) -> Result[i32, ParseErr] {
   match parseIntIn(s, 10, -2147483647i64, -2147483648) {
     Result::Ok(v) => Result::Ok(v as i32),
@@ -165,8 +165,8 @@ pub fn parseI32(s: string) -> Result[i32, ParseErr] {
   }
 }
 
-// Parse `s` as a 32-bit signed integer in radix 10 or 16 (16 may carry a
-// leading "0x"/"0X"): parseI32In("-80000000", 16) is the most negative i32.
+/// Parse `s` as a 32-bit signed integer in radix 10 or 16 (16 may carry a
+/// leading "0x"/"0X"): parseI32In("-80000000", 16) is the most negative i32.
 pub fn parseI32In(s: string, radix: i32) -> Result[i32, ParseErr] {
   match parseIntIn(s, radix, -2147483647i64, -2147483648) {
     Result::Ok(v) => Result::Ok(v as i32),
@@ -174,12 +174,12 @@ pub fn parseI32In(s: string, radix: i32) -> Result[i32, ParseErr] {
   }
 }
 
-// Parse `s` as a 64-bit signed integer, radix 10, full i64 range.
+/// Parse `s` as a 64-bit signed integer, radix 10, full i64 range.
 pub fn parseI64(s: string) -> Result[i64, ParseErr] {
   parseIntIn(s, 10, -9223372036854775807i64, -9223372036854775807i64 - 1)
 }
 
-// Parse `s` as a 64-bit signed integer in radix 10 or 16.
+/// Parse `s` as a 64-bit signed integer in radix 10 or 16.
 pub fn parseI64In(s: string, radix: i32) -> Result[i64, ParseErr] {
   parseIntIn(s, radix, -9223372036854775807i64, -9223372036854775807i64 - 1)
 }
@@ -601,7 +601,7 @@ fn pow2(k: i32) -> f64 {
   out
 }
 
-// The one-stop float conversion: correctly rounded, ties to even.
+/// The one-stop float conversion: correctly rounded, ties to even.
 pub fn parseF64(s: string) -> Result[f64, ParseErr] {
   let sc = scanNumber(s)?;
   let neg = sc.neg;

@@ -83,13 +83,15 @@ struct Parsed {
   pos: i32,
 }
 
-// Parser helpers all return `Parsed`: the value (or a placeholder when the
-// value was already consumed, as with object members) plus the position
-// just past it. One shared result type keeps the recursive frame slim.
+/// Parser helpers all return `Parsed`: the value (or a placeholder when the
+/// value was already consumed, as with object members) plus the position
+/// just past it. One shared result type keeps the recursive frame slim.
 pub fn errMsg(e: JErr) -> string {
   e.msg
 }
 
+/// The BYTE offset into the source where the parse failed, alongside
+/// errMsg's tag.
 pub fn errPos(e: JErr) -> i32 {
   e.pos
 }
@@ -152,7 +154,7 @@ fn utf8Encode(out: Bytes, cp: i32) {
   }
 }
 
-// Byte-wise lexicographic compare; -1, 0 or 1.
+/// Byte-wise lexicographic compare; -1, 0 or 1.
 pub fn bytesCompare(a: Bytes, b: Bytes) -> i32 {
   let n = if a.len() < b.len() {
     a.len()
@@ -180,6 +182,7 @@ pub fn bytesCompare(a: Bytes, b: Bytes) -> i32 {
   0
 }
 
+/// Byte-for-byte equality of two buffers.
 pub fn bytesEqual(a: Bytes, b: Bytes) -> bool {
   if a.len() != b.len() {
     return false;
@@ -196,7 +199,7 @@ pub fn bytesEqual(a: Bytes, b: Bytes) -> bool {
 
 // ---------------------------------------------------------------- parser --
 
-// Parse a complete JSON document: one value plus optional whitespace.
+/// Parse a complete JSON document: one value plus optional whitespace.
 pub fn parse(text: Bytes) -> Result[Json, JErr] {
   let start = skipWs(text, 0);
   let p = parseValue(text, start)?;
@@ -1354,6 +1357,8 @@ fn bigDivmodSmall(a: Array[i64], d: i64) -> DivModSmall {
 
 // ----------------------------------------------------------- serializer --
 
+/// The canonical serialization: members in key-sorted order, minimal
+/// number spelling, so `serialize(parse(text))` reparses to an equal value.
 pub fn serialize(v: Json) -> Bytes {
   let out = bytes_new();
   writeJson(v, out);
@@ -1728,6 +1733,9 @@ struct EqTask {
 // ran out of stack near 600 levels). Int and Float compare numerically
 // (x == n as f64), which the round-trip law needs when an integral float
 // serializes without a decimal point.
+/// Structural equality, driven by an explicit worklist so document depth
+/// cannot overflow the call stack. Int and Float compare numerically,
+/// which the round-trip law needs.
 pub fn equal(a: Json, b: Json) -> bool {
   let mut work: Array[EqTask] = array_new();
   work.push(EqTask { x: a, y: b });
@@ -1855,8 +1863,8 @@ struct DepthTask {
   d: i32,
 }
 
-// Nesting depth: arrays and objects count; scalars are leaves. Worklist
-// driven, like the parser and equality, so depth is not stack-bound.
+/// Nesting depth: arrays and objects count; scalars are leaves. Worklist
+/// driven, like the parser and equality, so depth is not stack-bound.
 pub fn depth(v: Json) -> i32 {
   let mut work: Array[DepthTask] = array_new();
   work.push(DepthTask { v: v, d: 1 });
@@ -1896,7 +1904,7 @@ pub fn depth(v: Json) -> i32 {
 // (O(log n) compares); parsing collapsed duplicate keys to one member
 // (last value, first position), so the slot it lands on is the only one.
 
-// Element count of `Json::Arr`, 0 for every other shape.
+/// Element count of `Json::Arr`, 0 for every other shape.
 pub fn arrLen(v: Json) -> i32 {
   match v {
     Json::Arr(items) => items.len(),
@@ -1904,7 +1912,7 @@ pub fn arrLen(v: Json) -> i32 {
   }
 }
 
-// Member count of `Json::Obj`, 0 for every other shape.
+/// Member count of `Json::Obj`, 0 for every other shape.
 pub fn memberCount(v: Json) -> i32 {
   match v {
     Json::Obj(members) => members.len(),
@@ -1912,8 +1920,8 @@ pub fn memberCount(v: Json) -> i32 {
   }
 }
 
-// The element of `Json::Arr` at `i`, None when v is not an array or i is
-// out of range.
+/// The element of `Json::Arr` at `i`, None when v is not an array or i is
+/// out of range.
 pub fn at(v: Json, i: i32) -> Option[Json] {
   match v {
     Json::Arr(items) => {
@@ -1927,8 +1935,8 @@ pub fn at(v: Json, i: i32) -> Option[Json] {
   }
 }
 
-// The member of `Json::Obj` at position `i` (key order), None when v is
-// not an object or i is out of range.
+/// The member of `Json::Obj` at position `i` (key order), None when v is
+/// not an object or i is out of range.
 pub fn memberAt(v: Json, i: i32) -> Option[Member] {
   match v {
     Json::Obj(members) => {
@@ -1942,9 +1950,9 @@ pub fn memberAt(v: Json, i: i32) -> Option[Member] {
   }
 }
 
-// The value stored under `key` in `Json::Obj`, None when v is not an
-// object or the key is absent. Duplicate keys cannot be observed: parsing
-// collapsed them to one member.
+/// The value stored under `key` in `Json::Obj`, None when v is not an
+/// object or the key is absent. Duplicate keys cannot be observed: parsing
+/// collapsed them to one member.
 pub fn findMember(v: Json, key: Bytes) -> Option[Json] {
   match v {
     Json::Obj(members) => {
@@ -1958,8 +1966,8 @@ pub fn findMember(v: Json, key: Bytes) -> Option[Json] {
   }
 }
 
-// Is v the Null variant? (String interpolation cannot embed an enum,
-// so the driver tests ask this instead of printing the value.)
+/// Is v the Null variant? (String interpolation cannot embed an enum,
+/// so the driver tests ask this instead of printing the value.)
 pub fn isNull(v: Json) -> bool {
   match v {
     Json::Null => true,
@@ -1967,7 +1975,7 @@ pub fn isNull(v: Json) -> bool {
   }
 }
 
-// The payload of `Json::Bool`, None for every other variant.
+/// The payload of `Json::Bool`, None for every other variant.
 pub fn asBool(v: Json) -> Option[bool] {
   match v {
     Json::Bool(x) => Option::Some(x),
@@ -1975,7 +1983,7 @@ pub fn asBool(v: Json) -> Option[bool] {
   }
 }
 
-// The payload of `Json::Int`, None for every other variant.
+/// The payload of `Json::Int`, None for every other variant.
 pub fn asInt(v: Json) -> Option[i64] {
   match v {
     Json::Int(n) => Option::Some(n),
@@ -1983,7 +1991,7 @@ pub fn asInt(v: Json) -> Option[i64] {
   }
 }
 
-// The payload of `Json::Float`, None for every other variant.
+/// The payload of `Json::Float`, None for every other variant.
 pub fn asFloat(v: Json) -> Option[f64] {
   match v {
     Json::Float(x) => Option::Some(x),
@@ -1991,7 +1999,7 @@ pub fn asFloat(v: Json) -> Option[f64] {
   }
 }
 
-// The bytes of `Json::Str`, None for every other variant.
+/// The bytes of `Json::Str`, None for every other variant.
 pub fn asStr(v: Json) -> Option[Bytes] {
   match v {
     Json::Str(s) => Option::Some(s),

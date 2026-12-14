@@ -118,22 +118,22 @@ pub struct Spec {
   upper: bool,
 }
 
-// The default spec: width 0 (no padding), precision 6, right alignment,
-// space padding, no '+', radix 10, lower-case hex.
+/// The default spec: width 0 (no padding), precision 6, right alignment,
+/// space padding, no '+', radix 10, lower-case hex.
 pub fn spec() -> Spec {
   Spec { width: 0, prec: 6, left: false, zero: false, plus: false, radix: 10, upper: false }
 }
 
 // -------------------------------------------------------- integers --
 
-// `v` as a signed radix-2/8/10/16 string honoring every Spec field (see
-// the signedness law in the module header). A radix outside {2, 8, 10,
-// 16} behaves as 10.
+/// `v` as a signed radix-2/8/10/16 string honoring every Spec field (see
+/// the signedness law in the module header). A radix outside {2, 8, 10,
+/// 16} behaves as 10.
 pub fn i32(v: i32, s: Spec) -> string {
   i64(v as i64, s)
 }
 
-// The i64 twin of i32; the workhorse the other integer form delegates to.
+/// The i64 twin of i32; the workhorse the other integer form delegates to.
 pub fn i64(v: i64, s: Spec) -> string {
   let radix = if s.radix == 2 || s.radix == 8 || s.radix == 16 {
     s.radix
@@ -200,10 +200,10 @@ fn digitStr(d: i32, upper: bool) -> string {
 
 // ----------------------------------------------------------- floats --
 
-// The fixed-point form of `v` with `s.prec` digits after the point,
-// bit-for-bit Node's toFixed inside the validated domain (the module
-// header has the complete law: rounding, ties, signs, nan/inf spellings,
-// the 1e21 divergence).
+/// The fixed-point form of `v` with `s.prec` digits after the point,
+/// bit-for-bit Node's toFixed inside the validated domain (the module
+/// header has the complete law: rounding, ties, signs, nan/inf spellings,
+/// the 1e21 divergence).
 pub fn f64(v: f64, s: Spec) -> string {
   let p = clampPrec(s.prec);
   if v != v {
@@ -257,6 +257,9 @@ pub fn f64(v: f64, s: Spec) -> string {
 // double range (the module header has the complete law: the exactly
 // computed decimal exponent g, the away-from-zero ties, the carry at the
 // top, the exponent spelling, the sign rules).
+/// The exponential form of `v` with `s.prec` digits after the point,
+/// bit-for-bit Node's Number.prototype.toExponential across the whole
+/// double range (see the module header for the complete law).
 pub fn f64Exp(v: f64, s: Spec) -> string {
   let p = clampPrec(s.prec);
   if v != v {
@@ -532,8 +535,8 @@ fn ilogbAbs(ax: f64) -> i32 {
 
 // ----------------------------------------------------------- strings --
 
-// `v` honoring width, alignment, and truncation to `prec` characters
-// (positive `prec` only; see the module header).
+/// `v` honoring width, alignment, and truncation to `prec` characters
+/// (positive `prec` only; see the module header).
 pub fn str(v: string, s: Spec) -> string {
   let mut body = v;
   if s.prec > 0 {

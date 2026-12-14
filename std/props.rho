@@ -58,7 +58,7 @@ pub struct Report[T] {
 
 // ---------------------------------------------------------------- scalars --
 
-// Uniform over every u32 bit pattern (0..2^32-1, held as i32).
+/// Uniform over every u32 bit pattern (0..2^32-1, held as i32).
 pub fn genU32() -> Gen[i32] {
   Gen { draw: fn(state: random::Xo, size: i32) -> (random::Xo, i32) {
     let p = random::nextXo(state);
@@ -74,7 +74,7 @@ pub fn genU32() -> Gen[i32] {
   } }
 }
 
-// Uniform over the full i32 range; shrinks toward 0.
+/// Uniform over the full i32 range; shrinks toward 0.
 pub fn genI32() -> Gen[i32] {
   Gen { draw: fn(state: random::Xo, size: i32) -> (random::Xo, i32) {
     let p = random::nextXo(state);
@@ -97,7 +97,7 @@ pub fn genI32() -> Gen[i32] {
   } }
 }
 
-// Uniform over the full i64 range; shrinks toward 0.
+/// Uniform over the full i64 range; shrinks toward 0.
 pub fn genI64() -> Gen[i64] {
   Gen { draw: fn(state: random::Xo, size: i32) -> (random::Xo, i64) {
     random::nextXo(state)
@@ -119,8 +119,8 @@ pub fn genI64() -> Gen[i64] {
   } }
 }
 
-// A bounded, always-finite f64 in [-1e6, 1e6]: 53 random bits scaled, so
-// no NaN and no infinity unless the caller asks (it cannot come up here).
+/// A bounded, always-finite f64 in [-1e6, 1e6]: 53 random bits scaled, so
+/// no NaN and no infinity unless the caller asks (it cannot come up here).
 pub fn genF64() -> Gen[f64] {
   Gen { draw: fn(state: random::Xo, size: i32) -> (random::Xo, f64) {
     let p = random::nextF64(state);
@@ -137,7 +137,7 @@ pub fn genF64() -> Gen[f64] {
   } }
 }
 
-// True and false, one bit each; shrinks to false.
+/// True and false, one bit each; shrinks to false.
 pub fn genBool() -> Gen[bool] {
   Gen { draw: fn(state: random::Xo, size: i32) -> (random::Xo, bool) {
     let p = random::nextXo(state);
@@ -151,8 +151,8 @@ pub fn genBool() -> Gen[bool] {
   } }
 }
 
-// A printable, CONSTRUCTIBLE character (U+0020..U+00FF — the string-limit
-// law in the module header); shrinks toward 'a', then space.
+/// A printable, CONSTRUCTIBLE character (U+0020..U+00FF — the string-limit
+/// law in the module header); shrinks toward 'a', then space.
 pub fn genChar() -> Gen[char] {
   Gen { draw: fn(state: random::Xo, size: i32) -> (random::Xo, char) {
     let p = random::nextIntIn(state, 32i64, 255i64);
@@ -172,8 +172,8 @@ pub fn genChar() -> Gen[char] {
 
 // ---------------------------------------------------------------- strings --
 
-// A string of 0..size printable characters; shrinks toward "a", then "",
-// then the first half.
+/// A string of 0..size printable characters; shrinks toward "a", then "",
+/// then the first half.
 pub fn genString() -> Gen[string] {
   Gen { draw: fn(state: random::Xo, size: i32) -> (random::Xo, string) {
     let cap = if size < 1 {
@@ -232,6 +232,9 @@ fn text_sub(s: string, k: i32) -> string {
 // element's draw closure directly: a closure capture is a reference-count
 // bump, so any number of closures share it (the capture discipline the
 // compiler documents).
+/// An array of 0..size elements drawn with `elemDraw`; shrinks toward
+/// empty, then the first half. Element shrinks are not applied
+/// recursively, so the whole-array shrink stays bounded.
 pub fn genArray[T](elemDraw: (random::Xo, i32) -> (random::Xo, T)) -> Gen[Array[T]] {
   Gen { draw: fn(state: random::Xo, size: i32) -> (random::Xo, Array[T]) {
     let cap = if size < 1 {
@@ -270,9 +273,9 @@ pub fn genArray[T](elemDraw: (random::Xo, i32) -> (random::Xo, T)) -> Gen[Array[
 
 // ------------------------------------------------------------------ bytes --
 
-// A Bytes buffer of 0..size bytes (0..255 each); shrinks toward empty,
-// then the first half, then one byte shorter — the shape the inflate
-// round-trip property needs to reach minimal failing buffers.
+/// A Bytes buffer of 0..size bytes (0..255 each); shrinks toward empty,
+/// then the first half, then one byte shorter — the shape the inflate
+/// round-trip property needs to reach minimal failing buffers.
 pub fn genBytes() -> Gen[Bytes] {
   Gen { draw: fn(state: random::Xo, size: i32) -> (random::Xo, Bytes) {
     let cap = if size < 1 {
@@ -320,9 +323,9 @@ pub fn genBytes() -> Gen[Bytes] {
 
 // ----------------------------------------------------------------- tuples --
 
-// A fixed-length pair: both sides drawn with the sides' draw closures;
-// shrinks apply the sides' shrink closures to each component. Closure
-// captures, so any number of closures can share them.
+/// A fixed-length pair: both sides drawn with the sides' draw closures;
+/// shrinks apply the sides' shrink closures to each component. Closure
+/// captures, so any number of closures can share them.
 pub fn genPair[A, B](drawA: (random::Xo, i32) -> (random::Xo, A), shrinkA: (A) -> Array[A], drawB: (random::Xo, i32) -> (random::Xo, B), shrinkB: (B) -> Array[B]) -> Gen[(A, B)] {
   Gen { draw: fn(state: random::Xo, size: i32) -> (random::Xo, (A, B)) {
     let pa = drawA(state, size);
@@ -392,9 +395,9 @@ fn shrinkTo[T](prop: (T) -> bool, g: Gen[T], v: T) -> T {
   cur
 }
 
-// Run the property: `iterations` seeded draws, each checked; on the first
-// failure, shrink. Same seed, same run, same report — exactly
-// reproducible.
+/// Run the property: `iterations` seeded draws, each checked; on the first
+/// failure, shrink. Same seed, same run, same report — exactly
+/// reproducible.
 pub fn check[T](prop: (T) -> bool, g: Gen[T], iterations: i32, seed: i64) -> Report[T] {
   let mut st = random::xoshiro256new(seed);
   let mut i = 0;

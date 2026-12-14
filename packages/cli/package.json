@@ -31,6 +31,10 @@
     "./manifest": {
       "types": "./dist/manifest.d.ts",
       "import": "./dist/manifest.js"
+    },
+    "./doc": {
+      "types": "./dist/doc.d.ts",
+      "import": "./dist/doc.js"
     }
   },
   "bin": {

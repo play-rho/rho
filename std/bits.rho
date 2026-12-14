@@ -59,22 +59,22 @@ pub struct BitW {
   msb: bool,
 }
 
-// An MSB-first writer with an empty output and no pending bits.
+/// An MSB-first writer with an empty output and no pending bits.
 pub fn writerMSB() -> BitW {
   BitW { out: bytes_new(), acc: 0, n: 0, msb: true }
 }
 
-// An LSB-first writer, same shape.
+/// An LSB-first writer, same shape.
 pub fn writerLSB() -> BitW {
   BitW { out: bytes_new(), acc: 0, n: 0, msb: false }
 }
 
-// Total bits written so far, pending bits included: 8 * len(out) + n.
+/// Total bits written so far, pending bits included: 8 * len(out) + n.
 pub fn bitTell(w: BitW) -> i32 {
   8 * w.out.len() + w.n
 }
 
-// Bits written but not yet flushed into whole bytes (0..8).
+/// Bits written but not yet flushed into whole bytes (0..8).
 pub fn spillBits(w: BitW) -> i32 {
   w.n
 }
@@ -84,6 +84,9 @@ pub fn spillBits(w: BitW) -> i32 {
 // low side pads; LSB-first: they are the LOW bits and the high side pads).
 // Flushing mid-stream would misalign every later put — this is the LAST
 // step; it returns the buffer and the writer should be dropped.
+/// The output so far, with the pending partial byte emitted and zero-padded
+/// on the pad side (MSB- or LSB-first). The LAST step: flushing mid-stream
+/// would misalign every later put, so the writer is dropped afterwards.
 pub fn flushBits(w: BitW) -> Bytes {
   if w.n > 0 {
     let mut byte = w.acc & 0xFFi64;
@@ -104,24 +107,24 @@ fn mask64(k: i32) -> i64 {
   }
 }
 
-// Put `n` low bits of `v`, MSB-first: bit n-1 of the masked value is the
-// first bit written. n in 0..=32. Returns the new writer.
+/// Put `n` low bits of `v`, MSB-first: bit n-1 of the masked value is the
+/// first bit written. n in 0..=32. Returns the new writer.
 pub fn putBitsMSB(w: BitW, v: i32, n: i32) -> BitW {
   put64MSB(w, v as i64, n)
 }
 
-// Put `n` low bits of `v`, LSB-first: bit 0 of the masked value is the
-// first bit written. n in 0..=32.
+/// Put `n` low bits of `v`, LSB-first: bit 0 of the masked value is the
+/// first bit written. n in 0..=32.
 pub fn putBitsLSB(w: BitW, v: i32, n: i32) -> BitW {
   put64LSB(w, v as i64, n)
 }
 
-// Put `n` low bits of `v`, MSB-first, n in 0..=64.
+/// Put `n` low bits of `v`, MSB-first, n in 0..=64.
 pub fn putBits64MSB(w: BitW, v: i64, n: i32) -> BitW {
   put64MSB(w, v, n)
 }
 
-// Put `n` low bits of `v`, LSB-first, n in 0..=64.
+/// Put `n` low bits of `v`, LSB-first, n in 0..=64.
 pub fn putBits64LSB(w: BitW, v: i64, n: i32) -> BitW {
   put64LSB(w, v, n)
 }
@@ -213,8 +216,8 @@ fn put64LSB(w: BitW, v: i64, n: i32) -> BitW {
 
 // ------------------------------------------------------------- reader --
 
-// Bits still readable from `bitPos`: 8 * len - bitPos, clamped at zero.
-// Bit positions past the end (or negative) read as nothing left.
+/// Bits still readable from `bitPos`: 8 * len - bitPos, clamped at zero.
+/// Bit positions past the end (or negative) read as nothing left.
 pub fn bitRemaining(b: Bytes, bitPos: i32) -> i32 {
   let total = 8 * b.len();
   let left = total - bitPos;
@@ -225,8 +228,8 @@ pub fn bitRemaining(b: Bytes, bitPos: i32) -> i32 {
   }
 }
 
-// The next byte-aligned bit position at or after `bitPos` — the alignment
-// skip both orders share (a byte boundary is a byte boundary).
+/// The next byte-aligned bit position at or after `bitPos` — the alignment
+/// skip both orders share (a byte boundary is a byte boundary).
 pub fn bitsAlign(bitPos: i32) -> i32 {
   if bitPos <= 0 {
     0
@@ -240,10 +243,10 @@ pub fn bitsAlign(bitPos: i32) -> i32 {
   }
 }
 
-// Read `n` bits MSB-first (n in 0..=32): the first bit read becomes bit 31
-// of the window, so the returned i32 holds the bits as a big-endian field
-// value (two's complement when n = 32). Advances the cursor to
-// bitPos + n on success; fails without touching it otherwise.
+/// Read `n` bits MSB-first (n in 0..=32): the first bit read becomes bit 31
+/// of the window, so the returned i32 holds the bits as a big-endian field
+/// value (two's complement when n = 32). Advances the cursor to
+/// bitPos + n on success; fails without touching it otherwise.
 pub fn readBitsMSB(b: Bytes, bitPos: i32, n: i32) -> Result[(i32, i32), bytesio::BIOErr] {
   if n < 0 || n > 32 {
     let err = bytesio::BIOErr { msg: "bit width out of range", pos: bitPos };
@@ -259,8 +262,8 @@ pub fn readBitsMSB(b: Bytes, bitPos: i32, n: i32) -> Result[(i32, i32), bytesio:
   }
 }
 
-// Read `n` bits LSB-first (n in 0..=32): the first bit read is bit 0 of the
-// value, so the returned i32 holds the bits as a little-endian field value.
+/// Read `n` bits LSB-first (n in 0..=32): the first bit read is bit 0 of the
+/// value, so the returned i32 holds the bits as a little-endian field value.
 pub fn readBitsLSB(b: Bytes, bitPos: i32, n: i32) -> Result[(i32, i32), bytesio::BIOErr] {
   if n < 0 || n > 32 {
     let err = bytesio::BIOErr { msg: "bit width out of range", pos: bitPos };
@@ -276,12 +279,12 @@ pub fn readBitsLSB(b: Bytes, bitPos: i32, n: i32) -> Result[(i32, i32), bytesio:
   }
 }
 
-// Read `n` bits MSB-first as i64 (n in 0..=64).
+/// Read `n` bits MSB-first as i64 (n in 0..=64).
 pub fn readBits64MSB(b: Bytes, bitPos: i32, n: i32) -> Result[(i64, i32), bytesio::BIOErr] {
   read64MSB(b, bitPos, n)
 }
 
-// Read `n` bits LSB-first as i64 (n in 0..=64).
+/// Read `n` bits LSB-first as i64 (n in 0..=64).
 pub fn readBits64LSB(b: Bytes, bitPos: i32, n: i32) -> Result[(i64, i32), bytesio::BIOErr] {
   read64LSB(b, bitPos, n)
 }

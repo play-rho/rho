@@ -817,7 +817,7 @@ fn inflateInto(r0: BitR, out: Bytes) -> Result[i32, InflateErr] {
   Result::Ok(aligned.pos)
 }
 
-// Raw DEFLATE (RFC 1951), no wrapper, no check values.
+/// Raw DEFLATE (RFC 1951), no wrapper, no check values.
 pub fn inflateRaw(data: Bytes) -> Result[Bytes, InflateErr] {
   let out = bytes_new();
   inflateInto(atStart(data, 0), out)?;
@@ -826,7 +826,7 @@ pub fn inflateRaw(data: Bytes) -> Result[Bytes, InflateErr] {
 
 // ----------------------------------------------------------------- zlib --
 
-// zlib (RFC 1950): the two-byte header, raw deflate, big-endian Adler-32.
+/// zlib (RFC 1950): the two-byte header, raw deflate, big-endian Adler-32.
 pub fn inflateZlib(data: Bytes) -> Result[Bytes, InflateErr] {
   if data.len() < 2 {
     return Result::Err(InflateErr { msg: "truncated zlib header", pos: data.len() });
@@ -875,8 +875,8 @@ fn skipZeroField(data: Bytes, pos: i32, what: string) -> Result[i32, InflateErr]
   Result::Ok(p + 1)
 }
 
-// gzip (RFC 1952): the header with its optional fields (FEXTRA, FNAME,
-// FCOMMENT, FHCRC), raw deflate, little-endian CRC-32 and ISIZE.
+/// gzip (RFC 1952): the header with its optional fields (FEXTRA, FNAME,
+/// FCOMMENT, FHCRC), raw deflate, little-endian CRC-32 and ISIZE.
 pub fn inflateGzip(data: Bytes) -> Result[Bytes, InflateErr] {
   if data.len() < 10 {
     return Result::Err(InflateErr { msg: "truncated gzip header", pos: data.len() });
@@ -951,7 +951,7 @@ pub fn inflateGzip(data: Bytes) -> Result[Bytes, InflateErr] {
 
 // ------------------------------------------------- stored-block writing --
 
-// Wrap the stored-block deflate body of `data` in the zlib format.
+/// Wrap the stored-block deflate body of `data` in the zlib format.
 pub fn zlibCompressStored(data: Bytes) -> Bytes {
   let out = bytes_new();
   // CM = 8, CINFO = 7; FLG = 0x01 makes (CMF*256 + FLG) % 31 == 0.
@@ -971,9 +971,9 @@ pub fn zlibCompressStored(data: Bytes) -> Bytes {
   out
 }
 
-// Wrap the stored-block deflate body of `data` in the gzip format. MTIME is
-// zero and OS is 255 ("unknown"): the output is a pure function of the
-// input, with no host clock involved.
+/// Wrap the stored-block deflate body of `data` in the gzip format. MTIME is
+/// zero and OS is 255 ("unknown"): the output is a pure function of the
+/// input, with no host clock involved.
 pub fn gzipCompressStored(data: Bytes) -> Bytes {
   let out = bytes_new();
   out.push(0x1F);
@@ -1005,8 +1005,8 @@ pub fn gzipCompressStored(data: Bytes) -> Bytes {
   out
 }
 
-// Raw DEFLATE where every block is STORED: 65535-byte chunks, the last one
-// carrying BFINAL. Bit-exact inverse of `inflateRaw` for every input.
+/// Raw DEFLATE where every block is STORED: 65535-byte chunks, the last one
+/// carrying BFINAL. Bit-exact inverse of `inflateRaw` for every input.
 pub fn deflateStoreRaw(data: Bytes) -> Bytes {
   let out = bytes_new();
   let n = data.len();

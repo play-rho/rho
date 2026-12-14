@@ -211,10 +211,10 @@ fn twoProduct(a: f64, b: f64) -> (f64, f64) {
   out
 }
 
-// sqrt(x) with IEEE special cases. Newton's iteration is run to a fixed
-// point (each pass halves the relative error; a fixed point is within one
-// ulp), then ONE Markstein correction with the exact residual r*r - x
-// (from twoProduct) divided by 2r yields the correctly rounded result.
+/// sqrt(x) with IEEE special cases. Newton's iteration is run to a fixed
+/// point (each pass halves the relative error; a fixed point is within one
+/// ulp), then ONE Markstein correction with the exact residual r*r - x
+/// (from twoProduct) divided by 2r yields the correctly rounded result.
 pub fn sqrt(x: f64) -> f64 {
   if x != x {
     return x;
@@ -267,9 +267,9 @@ pub fn sqrt(x: f64) -> f64 {
 
 // ----------------------------------------------------------------- exp --
 
-// exp(x), the msun e_exp.c algorithm value-for-value.
-// Overflow at x > 709.78... gives +inf, underflow at x < -745.13 gives 0
-// (with the subnormal gradual range in between), exp(+/-inf) = +inf / 0.
+/// exp(x), the msun e_exp.c algorithm value-for-value.
+/// Overflow at x > 709.78... gives +inf, underflow at x < -745.13 gives 0
+/// (with the subnormal gradual range in between), exp(+/-inf) = +inf / 0.
 pub fn exp(x: f64) -> f64 {
   let mut v = x;
   if v != v {
@@ -377,7 +377,7 @@ fn logReduce(x: f64) -> (i32, f64) {
   out
 }
 
-// ln(x): natural log. ln(0) = -inf, ln(-x) = NaN, ln(inf) = inf.
+/// ln(x): natural log. ln(0) = -inf, ln(-x) = NaN, ln(inf) = inf.
 pub fn ln(x: f64) -> f64 {
   if x != x {
     return x;
@@ -444,10 +444,10 @@ pub fn ln(x: f64) -> f64 {
   return dk * 6.93147180369123816490e-1 - (s * (f - bigR) - dk * 1.90821492927058770002e-10 - f);
 }
 
-// log2(x): log base 2. Same specials as ln. The msun e_log2.c hi/lo split
-// was corrupted in the reference copy this module was written against, so
-// the assembly here is the straightforward correct one: k plus log1p(f)
-// scaled by 1/ln2, each product one rounding.
+/// log2(x): log base 2. Same specials as ln. The msun e_log2.c hi/lo split
+/// was corrupted in the reference copy this module was written against, so
+/// the assembly here is the straightforward correct one: k plus log1p(f)
+/// scaled by 1/ln2, each product one rounding.
 pub fn log2(x: f64) -> f64 {
   if x != x {
     return x;
@@ -469,10 +469,10 @@ pub fn log2(x: f64) -> f64 {
   return y + r * 1.44269504088896338700;
 }
 
-// log10(x): log base 10. Same specials as ln. As with log2, the sum is
-// assembled from the correctly-rounded pieces: k*log10(2) in hi/lo parts
-// (the two-constant split of log10(2)) plus log1p(f)*1/ln(10) in hi/lo
-// parts, summed coarse-to-fine.
+/// log10(x): log base 10. Same specials as ln. As with log2, the sum is
+/// assembled from the correctly-rounded pieces: k*log10(2) in hi/lo parts
+/// (the two-constant split of log10(2)) plus log1p(f)*1/ln(10) in hi/lo
+/// parts, summed coarse-to-fine.
 pub fn log10(x: f64) -> f64 {
   if x != x {
     return x;
@@ -506,6 +506,9 @@ pub fn log10(x: f64) -> f64 {
 // exponents go through exact binary exponentiation; everything else
 // through exp(y * ln x) — the composite path carries a few ulp of
 // rounding, unlike the host libm's pow.
+/// x^y with the IEEE 754 special-case laws (zeros, ones, negatives, the
+/// infinity table). Integer exponents go through exact binary
+/// exponentiation; the composite path carries a few ulp of rounding.
 pub fn pow(x: f64, y: f64) -> f64 {
   if x != x || y != y {
     return 0.0 / 0.0;
@@ -715,8 +718,8 @@ fn reduce(x: f64) -> (i32, f64, f64) {
 
 // ----------------------------------------------------------------- sin --
 
-// sin(x): verified bit-comparable with the host libm on [-32pi, 32pi]
-// (see module header). sin(inf) = NaN, sin(NaN) = NaN, sin(-0) = -0.
+/// sin(x): verified bit-comparable with the host libm on [-32pi, 32pi]
+/// (see module header). sin(inf) = NaN, sin(NaN) = NaN, sin(-0) = -0.
 pub fn sin(x: f64) -> f64 {
   let ax = absF(x);
   if ax <= 7.85398483276367076478e-1 {
@@ -746,7 +749,7 @@ pub fn sin(x: f64) -> f64 {
 
 // ----------------------------------------------------------------- cos --
 
-// cos(x): same validated domain as sin.
+/// cos(x): same validated domain as sin.
 pub fn cos(x: f64) -> f64 {
   let ax = absF(x);
   if ax <= 7.85398483276367076478e-1 {
@@ -776,7 +779,7 @@ pub fn cos(x: f64) -> f64 {
 
 // ----------------------------------------------------------------- tan --
 
-// tan(x): same validated domain as sin. tan(0) = 0 with sign.
+/// tan(x): same validated domain as sin. tan(0) = 0 with sign.
 pub fn tan(x: f64) -> f64 {
   let ax = absF(x);
   if ax <= 7.85398483276367076478e-1 {
@@ -798,8 +801,8 @@ pub fn tan(x: f64) -> f64 {
 
 // ---------------------------------------------------------------- atan --
 
-// atan(x): the msun s_atan.c reduction into four atanhi/atanlo segments.
-// atan(±0) = ±0, atan(±inf) = ±pi/2, NaN propagates.
+/// atan(x): the msun s_atan.c reduction into four atanhi/atanlo segments.
+/// atan(±0) = ±0, atan(±inf) = ±pi/2, NaN propagates.
 pub fn atan(x: f64) -> f64 {
   let ax = absF(x);
   if x != x {
@@ -888,7 +891,7 @@ fn atanPoly(v: f64, id: i32) -> f64 {
 
 // --------------------------------------------------------------- asin --
 
-// asin(x): |x| > 1 is NaN, asin(±1) = ±pi/2, asin(±0) = ±0.
+/// asin(x): |x| > 1 is NaN, asin(±1) = ±pi/2, asin(±0) = ±0.
 pub fn asin(x: f64) -> f64 {
   let ax = absF(x);
   if x != x {
@@ -945,7 +948,7 @@ fn asinQS(t: f64) -> f64 {
 
 // ---------------------------------------------------------------- acos --
 
-// acos(x): |x| > 1 is NaN, acos(1) = 0, acos(-1) = pi, acos(0) = pi/2.
+/// acos(x): |x| > 1 is NaN, acos(1) = 0, acos(-1) = pi, acos(0) = pi/2.
 pub fn acos(x: f64) -> f64 {
   let ax = absF(x);
   if x != x {
@@ -994,9 +997,9 @@ pub fn acos(x: f64) -> f64 {
 
 // --------------------------------------------------------------- atan2 --
 
-// atan2(y, x): the angle of (x, y), all four quadrants, with the full
-// IEEE zero/infinity table. atan2(±0, -0) = ±pi, atan2(±0, +0) = ±0,
-// either argument infinite picks the quadrant constants.
+/// atan2(y, x): the angle of (x, y), all four quadrants, with the full
+/// IEEE zero/infinity table. atan2(±0, -0) = ±pi, atan2(±0, +0) = ±0,
+/// either argument infinite picks the quadrant constants.
 pub fn atan2(y: f64, x: f64) -> f64 {
   if x != x || y != y {
     return 0.0 / 0.0;
@@ -1101,6 +1104,9 @@ pub fn atan2(y: f64, x: f64) -> f64 {
 // (the truncation there is below 10^-18 of the answer), and for larger
 // arguments exp itself is exact enough that the subtraction costs only the
 // last bit or two. Signed zero law: expm1(±0) = ±0; expm1(-inf) = -1.
+/// e^x - 1, to double accuracy where exp(x) - 1 would cancel: a Horner
+/// Taylor sum for |x| < 0.35, exp itself above it. expm1(+/-0) = +/-0,
+/// expm1(-inf) = -1.
 pub fn expm1(x: f64) -> f64 {
   if x.is_nan() {
     return x;
@@ -1143,6 +1149,9 @@ pub fn expm1(x: f64) -> f64 {
 // (0.5*x is an exact halving, so no bits of the argument are lost and the
 // result overflows only when the true sinh does). Signed zero and infinity
 // pass through with their sign.
+/// Hyperbolic sine, through the half exponent (0.5*x is an exact halving,
+/// so the result overflows only when the true sinh does). Signed zero and
+/// infinity pass through with their sign.
 pub fn sinh(x: f64) -> f64 {
   if x.is_nan() {
     return x;
@@ -1185,6 +1194,9 @@ pub fn sinh(x: f64) -> f64 {
 // with a bit-exact exp the two agree bit for bit); past it the half
 // exponent computes e^x / 2 without losing argument bits or overflowing
 // early.
+/// Hyperbolic cosine, always positive: 1 at +/-0, +inf at +/-inf, and
+/// 0.5*e^x + 0.5/e^x in the finite range (bit-for-bit the host's own
+/// shape when exp is bit-exact).
 pub fn cosh(x: f64) -> f64 {
   if x.is_nan() {
     return x;
@@ -1211,10 +1223,10 @@ pub fn cosh(x: f64) -> f64 {
   0.5 * t * t
 }
 
-// Hyperbolic tangent: ±0 at ±0, ±1 at ±inf and past 22 (1 - tanh(22) is
-// below half an ulp of 1); otherwise t/(t+2) with t = expm1(2x), the
-// (e^2x - 1)/(e^2x + 1) quotient written so the small-argument accuracy
-// rides entirely on expm1.
+/// Hyperbolic tangent: ±0 at ±0, ±1 at ±inf and past 22 (1 - tanh(22) is
+/// below half an ulp of 1); otherwise t/(t+2) with t = expm1(2x), the
+/// (e^2x - 1)/(e^2x + 1) quotient written so the small-argument accuracy
+/// rides entirely on expm1.
 pub fn tanh(x: f64) -> f64 {
   if x.is_nan() {
     return x;
@@ -1260,6 +1272,9 @@ pub fn tanh(x: f64) -> f64 {
 // otherwise; in that one case an integer mod at the common scale finishes
 // the job. Every double is a multiple of 2^-1074, so the result is always
 // exactly representable.
+/// The IEEE remainder x - n*y with n = trunc(x/y): |result| < |y|, the
+/// result's sign is x's sign, and the result is EXACT — computed on
+/// integer significands, no rounding anywhere. Specials per IEEE 754.
 pub fn fmod(x: f64, y: f64) -> f64 {
   if x.is_nan() || y.is_nan() || x.is_infinite() || y == 0.0 {
     // Quiet NaN. A float division cannot trap, and 0/0 is the canonical

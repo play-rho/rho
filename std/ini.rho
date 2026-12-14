@@ -157,6 +157,10 @@ fn findKey(p: IniPlan, src: Bytes, sec: i32, a: i32, b: i32) -> i32 {
 
 // ------------------------------------------------------------- parsing --
 
+/// Parse the source into an `IniPlan`: `[section]` headers, `key = value`
+/// items, whole-line `;`/`#` comments, keys before any header under the ""
+/// section. `Result::Err(IniErr)` carries the message and the 1-based line
+/// and byte column of the offending byte; nothing traps.
 pub fn parse(src: Bytes) -> Result[IniPlan, IniErr] {
   let mut plan = IniPlan { segs: array_new(), valStart: array_new(), valEnd: array_new(), keyStart: array_new(), keyEnd: array_new(), secNameStart: array_new(), secNameEnd: array_new(), secItems: array_new() };
 
@@ -452,13 +456,13 @@ pub fn parse(src: Bytes) -> Result[IniPlan, IniErr] {
 
 // -------------------------------------------------------------- access --
 
-// The number of sections, the "" section included. Zero for an empty
-// document.
+/// The number of sections, the "" section included. Zero for an empty
+/// document.
 pub fn sectionCount(p: IniPlan) -> i32 {
   p.secNameStart.len()
 }
 
-// The number of keys of section `s`, 0 when s is out of range.
+/// The number of keys of section `s`, 0 when s is out of range.
 pub fn keyCount(p: IniPlan, s: i32) -> i32 {
   if s < 0 || s >= p.secItems.len() {
     return 0;
@@ -492,8 +496,8 @@ fn pushSegs(src: Bytes, p: IniPlan, from: i32, to: i32, out: Bytes) {
   }
 }
 
-// The name of section `s`, empty when the section is the top-level ""
-// one or s is out of range.
+/// The name of section `s`, empty when the section is the top-level ""
+/// one or s is out of range.
 pub fn sectionNameBytes(src: Bytes, p: IniPlan, s: i32) -> Bytes {
   let out = bytes_new();
   if s < 0 || s >= p.secNameStart.len() {
@@ -503,8 +507,8 @@ pub fn sectionNameBytes(src: Bytes, p: IniPlan, s: i32) -> Bytes {
   out
 }
 
-// The key bytes of the k-th item of section `s`, in document order
-// (first position for a duplicated key). Empty when out of range.
+/// The key bytes of the k-th item of section `s`, in document order
+/// (first position for a duplicated key). Empty when out of range.
 pub fn keyBytes(src: Bytes, p: IniPlan, s: i32, k: i32) -> Bytes {
   let out = bytes_new();
   if s < 0 || s >= p.secItems.len() {
@@ -519,8 +523,8 @@ pub fn keyBytes(src: Bytes, p: IniPlan, s: i32, k: i32) -> Bytes {
   out
 }
 
-// The value bytes of the k-th item of section `s`, unescaped. Empty when
-// out of range.
+/// The value bytes of the k-th item of section `s`, unescaped. Empty when
+/// out of range.
 pub fn valueBytes(src: Bytes, p: IniPlan, s: i32, k: i32) -> Bytes {
   let out = bytes_new();
   if s < 0 || s >= p.secItems.len() {
@@ -633,6 +637,9 @@ fn pushValueJson(src: Bytes, p: IniPlan, i: i32, out: Bytes) {
 // precede other sections), one line ending in a newline. An empty
 // document is {}\n. The output reparses with std/json::parse to the same
 // sections.
+/// The JSON document the initool tool prints: section name to object of key
+/// to value, sections in first-seen order, one line ending in a newline;
+/// an empty document is {}.\n. Reparses with std/json::parse to the same sections.
 pub fn writeJson(src: Bytes, p: IniPlan) -> Bytes {
   let out = bytes_new();
   let sections = p.secNameStart.len();
@@ -799,6 +806,10 @@ fn pushValueIni(src: Bytes, p: IniPlan, i: i32, out: Bytes) {
 // otherwise; each line ends with LF, and an empty document writes zero
 // bytes. The writer is a round-trip fixed point: parsing its output
 // yields the same document, and writing that parse is byte-identical.
+/// The normalized INI form: the "" items first, then every section header
+/// and its items, sections in first-seen order, values raw when provably
+/// safe and quoted otherwise. A round-trip fixed point; an empty document
+/// writes zero bytes.
 pub fn writeIni(src: Bytes, p: IniPlan) -> Bytes {
   let out = bytes_new();
   let sections = p.secNameStart.len();

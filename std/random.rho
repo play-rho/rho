@@ -93,6 +93,9 @@ fn xoM2() -> i64 {
 // sequence means advancing the counter by the gamma (see the seeding law
 // in the module header); this function is the value at one counter. The
 // right shifts are the logical kind (masked), per the module header.
+/// The splitmix64 OUTPUT for the counter value `state`: one gamma step
+/// plus the xor-multiply passes. Logical (masked) right shifts, per the
+/// module header's seeding law.
 pub fn splitmix64(state: i64) -> i64 {
   let mut z = state + xoGamma();
   z = z ^ z >> 30 & (1i64 << 34) - 1i64;
@@ -137,16 +140,16 @@ fn xoAbsorb(s: Xo) -> Xo {
   }
 }
 
-// A fresh generator seeded from `seed` through the splitmix64 chain (the
-// seeding law in the module header). Every seed — 0 included — is a
-// usable full-quality state.
+/// A fresh generator seeded from `seed` through the splitmix64 chain (the
+/// seeding law in the module header). Every seed — 0 included — is a
+/// usable full-quality state.
 pub fn xoshiro256new(seed: i64) -> Xo {
   xoAbsorb(xoChain(seed))
 }
 
-// One xoshiro256** step: the advanced state plus the output
-// `rotl(s1 * 5, 7) * 9`. An all-zero input is absorbed first (the
-// all-zero law), so the generator can never lock.
+/// One xoshiro256** step: the advanced state plus the output
+/// `rotl(s1 * 5, 7) * 9`. An all-zero input is absorbed first (the
+/// all-zero law), so the generator can never lock.
 pub fn nextXo(state: Xo) -> (Xo, i64) {
   let cur = xoAbsorb(state);
   let out = cur.s1 * 5;
@@ -161,10 +164,10 @@ pub fn nextXo(state: Xo) -> (Xo, i64) {
   pair
 }
 
-// A uniform double in [0, 1): the top 53 bits of the raw output times
-// 2^-53. Both steps are exact (an integer below 2^53 scaled by a power of
-// two), so the value is EXACTLY the documented construction — a JS or Rust
-// reference computing (bits >> 11) * 2^-53 reproduces it bit-for-bit.
+/// A uniform double in [0, 1): the top 53 bits of the raw output times
+/// 2^-53. Both steps are exact (an integer below 2^53 scaled by a power of
+/// two), so the value is EXACTLY the documented construction — a JS or Rust
+/// reference computing (bits >> 11) * 2^-53 reproduces it bit-for-bit.
 pub fn nextF64(state: Xo) -> (Xo, f64) {
   let p = nextXo(state);
   let bits = p.1 >> 11 & 0x1FFFFFFFFFFFFF;
@@ -214,6 +217,9 @@ fn xoThreshold(r: i64) -> i64 {
 // word is huge (negative as signed) or at least the threshold). Empty or
 // inverted ranges (lo > hi) return `lo` with the state unchanged — the
 // documented exit, never a trap.
+/// A uniform value in [lo, hi], both bounds included, unbiased by
+/// Lemire's rejection method. An empty or inverted range returns `lo`
+/// with the state unchanged — never a trap.
 pub fn nextIntIn(state: Xo, lo: i64, hi: i64) -> (Xo, i64) {
   if lo > hi {
     let out = (state, lo);

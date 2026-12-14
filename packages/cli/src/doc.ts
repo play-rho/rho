@@ -1,0 +1,525 @@
+/**
+ * `rho doc`: the API reference generator.
+ *
+ * Two documents, both deterministic (declaration order everywhere, no
+ * timestamps, no environment-dependent output):
+ *
+ * - A module's own pub surface: `pub fn` signatures, `pub struct`/`enum`
+ *   shapes, `pub trait` method sets, and the impl blocks — parsed from the
+ *   source, not recovered from a compiled artifact, so a file documents the
+ *   same surface a reader of it sees. Non-pub items are not listed: the pub
+ *   surface is the API.
+ * - The language's builtin surface (`--builtins`): rendered from the
+ *   compiler's `builtins-doc` tables — the same tables the LSP's completion
+ *   and hover data come from — never from a hand copy.
+ *
+ * Doc comments: a declaration's description is its doc-comment run — a
+ * contiguous block of `///` comment lines whose last line sits directly above
+ * the declaration (only the line's indentation may sit between). A `///` run
+ * ends at a blank line, at any other comment (`//`, a `////` rule, a block
+ * comment), or at any code; a run that does not end on the line immediately
+ * above a declaration attaches to nothing. Each line's text is the source
+ * slice with the leading `///` stripped and one following space removed; the
+ * lines keep their order. Extraction is span arithmetic only (each comment's
+ * `end` is the offset of its newline, as the lexer reports it), so the
+ * compiler needs no changes to support it.
+ */
+
+import {
+  parse,
+  tokenize,
+  type CommentToken,
+  type Diagnostic,
+  type ImplDecl,
+  type Module,
+  type Param,
+  type TypeExpr,
+  type TypeParamBound,
+} from "@play-rho/compiler";
+import {
+  RHO_BUILTIN_FUNCTIONS,
+  RHO_BUILTIN_METHODS,
+  RHO_BUILTIN_TYPES,
+} from "@play-rho/compiler/builtins-doc";
+import { type FnDecl } from "@play-rho/compiler";
+import { type ResolvedBuiltinMethod } from "@play-rho/compiler/builtins-doc";
+
+// ---------------------------------------------------------------------------
+// The doc-comment convention
+// ---------------------------------------------------------------------------
+
+/**
+ * True for a doc-comment line: exactly three slashes open it (a `////` rule
+ * is a plain comment, not documentation). The line's text is everything after
+ * the slashes, with one leading space removed.
+ */
+function isDocComment(comment: CommentToken): boolean {
+  return comment.text.startsWith("///") && comment.text.charAt(3) !== "/";
+}
+
+/** A doc-comment line's text: the source slice minus `///` and one space. */
+function docCommentText(comment: CommentToken): string {
+  return comment.text.slice(3).replace(/^ /, "");
+}
+
+/**
+ * True when only whitespace and exactly one line break sit between two
+ * offsets — the shape of "the next line" in this source. The lexer ends each
+ * line comment's span at its newline, so the gap between a comment and the
+ * declaration under it is the newline plus the declaration's indentation.
+ */
+function isNextLine(source: string, from: number, to: number): boolean {
+  return /^[ \t\r]*\n[ \t\r]*$/.test(source.slice(from, to));
+}
+
+/**
+ * The doc-comment run attached to the declaration starting at `start`, or
+ * undefined. The run is the contiguous `///` lines ending on the line
+ * directly above `start`; walking backwards, a non-doc comment, a blank line
+ * or any code ends it.
+ */
+function attachedDocComment(source: string, comments: CommentToken[], start: number): string | undefined {
+  // The last comment that ends before the declaration; comments arrive in
+  // source order, so a reverse scan lands on it first.
+  let i = comments.length - 1;
+  while (i >= 0 && comments[i]!.end > start) i--;
+  const last = comments[i];
+  if (last === undefined || !isDocComment(last) || !isNextLine(source, last.end, start)) {
+    return undefined;
+  }
+  const lines = [docCommentText(last)];
+  for (i--; i >= 0; i--) {
+    const comment = comments[i]!;
+    if (!isDocComment(comment) || !isNextLine(source, comment.end, comments[i + 1]!.start)) {
+      break;
+    }
+    lines.unshift(docCommentText(comment));
+  }
+  return lines.join("\n");
+}
+
+// ---------------------------------------------------------------------------
+// Signature printing (the same spellings the formatter prints)
+// ---------------------------------------------------------------------------
+
+/** One type expression, exactly as it was written. */
+function typeText(t: TypeExpr): string {
+  switch (t.kind) {
+    case "UnitType":
+      return "()";
+    case "NamedType":
+      return t.typeArgs.length > 0
+        ? `${t.name}[${t.typeArgs.map(typeText).join(", ")}]`
+        : t.name;
+    case "FnTypeExpr":
+      // The parameter parentheses are part of the syntax: `(i32) -> i32`
+      // keeps them; an empty list prints `()`.
+      return `(${t.params.map(typeText).join(", ")}) -> ${typeText(t.ret)}`;
+    case "DynTypeExpr":
+      return `dyn ${t.name}`;
+    case "TupleTypeExpr":
+      return `(${t.elems.map(typeText).join(", ")})`;
+    case "ErrorType":
+      return "_";
+  }
+}
+
+/** A parameter list, `self` spelled bare: `b: Bytes, upper: bool`. */
+function paramsText(params: Param[]): string {
+  return params.map((p) => (p.isSelf ? "self" : `${p.name}: ${typeText(p.type)}`)).join(", ");
+}
+
+/**
+ * The `[T, U: Draw + Hashable]` type parameter list of a declaration, keeping
+ * every written bound.
+ */
+function typeParamsText(typeParams: string[] | undefined, bounds?: TypeParamBound[]): string {
+  if (!typeParams || typeParams.length === 0) return "";
+  const byParam = new Map<string, TypeParamBound>();
+  for (const b of bounds ?? []) byParam.set(b.param, b);
+  const printed = typeParams.map((p) => {
+    const bound = byParam.get(p);
+    return bound === undefined ? p : `${p}: ${bound.traits.map((t) => t.name).join(" + ")}`;
+  });
+  return `[${printed.join(", ")}]`;
+}
+
+/** A function's signature line: `pub fn encode(b: Bytes, upper: bool) -> string`. */
+export function fnSignature(fn: FnDecl): string {
+  const head = fn.isPub ? "pub fn" : "fn";
+  const name = `${fn.name}${typeParamsText(fn.typeParams, fn.typeParamBounds)}`;
+  const ret = fn.returnType !== undefined ? ` -> ${typeText(fn.returnType)}` : "";
+  return `${head} ${name}(${paramsText(fn.params)})${ret}`;
+}
+
+/** A trait method's signature line, spelled like a fn without a body. */
+function traitMethodSignature(method: { name: string; params: Param[]; returnType?: TypeExpr }): string {
+  const ret = method.returnType !== undefined ? ` -> ${typeText(method.returnType)}` : "";
+  return `fn ${method.name}(${paramsText(method.params)})${ret}`;
+}
+
+// ---------------------------------------------------------------------------
+// The module document
+// ---------------------------------------------------------------------------
+
+/** One documented item of the module's pub surface. `doc` is the `///` run. */
+export interface ApiFnDoc {
+  kind: "fn";
+  name: string;
+  /** The full signature line, `pub` included. */
+  signature: string;
+  doc?: string;
+}
+
+export interface ApiStructDoc {
+  kind: "struct";
+  name: string;
+  signature: string;
+  /** The fields, in declaration order. */
+  fields: { name: string; type: string }[];
+  doc?: string;
+}
+
+export interface ApiEnumDoc {
+  kind: "enum";
+  name: string;
+  signature: string;
+  /** The variants, in declaration order, each with its payload types. */
+  variants: { name: string; payload: string[] }[];
+  doc?: string;
+}
+
+export interface ApiTraitDoc {
+  kind: "trait";
+  name: string;
+  signature: string;
+  /** The required methods, in declaration order, with their signatures. */
+  methods: { name: string; signature: string }[];
+  doc?: string;
+}
+
+export interface ApiImplDoc {
+  kind: "impl";
+  /** The impl heading as written: `impl Eq for Bitset`. */
+  name: string;
+  /** The implemented trait's name, when the impl is a trait impl. */
+  traitName?: string;
+  /** The target type, as written. */
+  typeName: string;
+  methods: { name: string; signature: string }[];
+  doc?: string;
+}
+
+export type ApiItemDoc = ApiFnDoc | ApiStructDoc | ApiEnumDoc | ApiTraitDoc | ApiImplDoc;
+
+/** One module's API reference: its pub surface, in declaration order. */
+export interface ApiModuleDoc {
+  /** The module title: the file stem, or the name the caller passed. */
+  name: string;
+  /** The source path as given, when one was. */
+  path?: string;
+  /** Parse diagnostics; `rho doc` refuses to document a file that has any. */
+  diagnostics: Diagnostic[];
+  /** The pub fns, in declaration order. */
+  functions: ApiFnDoc[];
+  structs: ApiStructDoc[];
+  enums: ApiEnumDoc[];
+  traits: ApiTraitDoc[];
+  /** Every impl block, in declaration order (impls have no visibility). */
+  impls: ApiImplDoc[];
+}
+
+export interface GenerateApiDocOptions {
+  /** The module title; defaults to the path's file stem, else `module`. */
+  name?: string;
+  /** The source path as written, carried into the document. */
+  path?: string;
+}
+
+/**
+ * Parse one module's source and collect its pub API: the pub fns, structs,
+ * enums and traits, every impl block, and each item's `///` doc-comment run
+ * (see the convention at the top of this file). Parsing is error-recovering,
+ * so the document always comes back; the caller decides what its
+ * `diagnostics` mean (`rho doc` refuses to print a document for a file that
+ * carries any).
+ */
+export function generateApiDoc(source: string, opts: GenerateApiDocOptions = {}): ApiModuleDoc {
+  // Comments are not tokens: collect them through the lexer's onComment hook
+  // (span comparisons only), then parse the same source for the AST. The two
+  // passes see identical spans because both lex the identical text.
+  const comments: CommentToken[] = [];
+  tokenize(source, (comment) => comments.push(comment));
+  const parsed: { module: Module; diagnostics: Diagnostic[] } = parse(source);
+
+  const doc = (start: number): string | undefined => attachedDocComment(source, comments, start);
+
+  const functions: ApiFnDoc[] = [];
+  const structs: ApiStructDoc[] = [];
+  const enums: ApiEnumDoc[] = [];
+  const traits: ApiTraitDoc[] = [];
+  const impls: ApiImplDoc[] = [];
+  for (const item of parsed.module.items) {
+    switch (item.kind) {
+      case "FnDecl": {
+        if (!item.isPub) break;
+        functions.push(withDoc({ kind: "fn", name: item.name, signature: fnSignature(item) }, doc(item.span.start)));
+        break;
+      }
+      case "StructDecl": {
+        if (!item.isPub) break;
+        structs.push(
+          withDoc(
+            {
+              kind: "struct",
+              name: item.name,
+              signature: `pub struct ${item.name}${typeParamsText(item.typeParams, item.typeParamBounds)}`,
+              fields: item.fields.map((f) => ({ name: f.name, type: typeText(f.type) })),
+            },
+            doc(item.span.start),
+          ),
+        );
+        break;
+      }
+      case "EnumDecl": {
+        if (!item.isPub) break;
+        enums.push(
+          withDoc(
+            {
+              kind: "enum",
+              name: item.name,
+              signature: `pub enum ${item.name}${typeParamsText(item.typeParams, item.typeParamBounds)}`,
+              variants: item.variants.map((v) => ({
+                name: v.name,
+                payload: (v.payload ?? []).map(typeText),
+              })),
+            },
+            doc(item.span.start),
+          ),
+        );
+        break;
+      }
+      case "TraitDecl": {
+        if (!item.isPub) break;
+        traits.push(
+          withDoc(
+            {
+              kind: "trait",
+              name: item.name,
+              signature: `pub trait ${item.name}`,
+              methods: item.methods.map((m) => ({
+                name: m.name,
+                signature: traitMethodSignature(m),
+              })),
+            },
+            doc(item.span.start),
+          ),
+        );
+        break;
+      }
+      case "ImplDecl": {
+        impls.push(withDoc(implDoc(item), doc(item.span.start)));
+        break;
+      }
+      default:
+        break; // imports and externs are not the documented surface
+    }
+  }
+
+  const stem = opts.name ?? (opts.path !== undefined ? stemOf(opts.path) : "module");
+  return {
+    name: stem,
+    ...(opts.path !== undefined ? { path: opts.path } : {}),
+    diagnostics: parsed.diagnostics,
+    functions,
+    structs,
+    enums,
+    traits,
+    impls,
+  };
+}
+
+/** Attach an optional `doc` field without tripping `exactOptionalPropertyTypes`. */
+function withDoc<T extends object>(item: T, docText: string | undefined): T & { doc?: string } {
+  return docText === undefined ? { ...item } : { ...item, doc: docText };
+}
+
+/** One impl block's document entry, heading spelled as the source wrote it. */
+function implDoc(item: ImplDecl): ApiImplDoc {
+  const target = typeText(item.targetType);
+  const name = item.traitName !== undefined ? `impl ${item.traitName} for ${target}` : `impl ${target}`;
+  return {
+    kind: "impl",
+    name,
+    ...(item.traitName !== undefined ? { traitName: item.traitName } : {}),
+    typeName: target,
+    methods: item.methods.map((m) => ({ name: m.name, signature: fnSignature(m) })),
+  };
+}
+
+/** A path's file stem without directories (`std/hex.rho` -> `hex`). */
+export function stemOf(path: string): string {
+  const base = path.split(/[\\/]/).pop() ?? path;
+  const dot = base.lastIndexOf(".");
+  return dot > 0 ? base.slice(0, dot) : base;
+}
+
+// ---------------------------------------------------------------------------
+// The builtins document
+// ---------------------------------------------------------------------------
+
+/** One documented builtin function, from the compiler's function table. */
+export interface ApiBuiltinFunctionDoc {
+  name: string;
+  /** The signature as the compiler's table spells it (`fn print(value) -> unit`). */
+  signature: string;
+  doc: string;
+}
+
+/** One documented builtin type, with its method surface when it has one. */
+export interface ApiBuiltinTypeDoc {
+  name: string;
+  /** The table's category: a primitive (`i32`, `string`) or a builtin generic (`Array`). */
+  category: "primitive" | "builtin";
+  doc: string;
+  /** The methods, in the compiler table's order; empty for method-less types. */
+  methods: { name: string; signature: string; doc: string }[];
+}
+
+/** The language's builtin surface, read straight from the compiler's tables. */
+export interface ApiBuiltinsDoc {
+  functions: ApiBuiltinFunctionDoc[];
+  types: ApiBuiltinTypeDoc[];
+}
+
+/**
+ * The `--builtins` document: every builtin function and every builtin type,
+ * with the method surface the checker resolves for it (`Option` and
+ * `Result` carry none: they are the builtin enums used through `match` and
+ * the try operator). The single source of truth is the compiler's
+ * `builtins-doc` module — the same tables the LSP serves to editors — so
+ * this document and editor tooling cannot drift apart.
+ */
+export function generateBuiltinsDoc(): ApiBuiltinsDoc {
+  return {
+    functions: RHO_BUILTIN_FUNCTIONS.map((fn) => ({
+      name: fn.name,
+      signature: fn.detail,
+      doc: fn.documentation,
+    })),
+    types: RHO_BUILTIN_TYPES.map((type) => {
+      // A type's methods live under the spelled receiver (`Array[T]`); match
+      // the table entry on the base name before the bracket.
+      const surface = RHO_BUILTIN_METHODS.find((entry) => {
+        const bracket = entry.type.indexOf("[");
+        return (bracket === -1 ? entry.type : entry.type.slice(0, bracket)) === type.name;
+      });
+      return {
+        name: type.name,
+        category: type.category,
+        doc: type.documentation,
+        methods: (surface?.methods ?? []).map((method: ResolvedBuiltinMethod) => ({
+          name: method.name,
+          signature: method.signature,
+          doc: method.documentation,
+        })),
+      };
+    }),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Markdown rendering
+// ---------------------------------------------------------------------------
+
+/**
+ * Render a module document as markdown: one `##` section per item kind
+ * (only the non-empty ones), one `###` heading per item with its signature
+ * in a fenced rho block and its doc-comment run as the body paragraph.
+ * Declaration order everywhere; byte-identical output for identical input.
+ */
+export function renderApiMarkdown(module: ApiModuleDoc): string {
+  const out: string[] = [`# ${module.name}`, ""];
+  const item = (heading: string, signature: string, docText: string | undefined, body: string[] = []) => {
+    out.push(`### \`${heading}\``, "", "```rho", signature, "```", "");
+    if (docText !== undefined) out.push(docText, "");
+    if (body.length > 0) out.push(...body, "");
+  };
+  if (module.functions.length > 0) {
+    out.push("## Functions", "");
+    for (const fn of module.functions) item(fn.name, fn.signature, fn.doc);
+  }
+  if (module.structs.length > 0) {
+    out.push("## Structs", "");
+    for (const s of module.structs) {
+      item(
+        s.name,
+        s.signature,
+        s.doc,
+        s.fields.map((f) => `- \`${f.name}: ${f.type}\``),
+      );
+    }
+  }
+  if (module.enums.length > 0) {
+    out.push("## Enums", "");
+    for (const e of module.enums) {
+      item(
+        e.name,
+        e.signature,
+        e.doc,
+        e.variants.map((v) => (v.payload.length > 0 ? `- \`${v.name}(${v.payload.join(", ")})\`` : `- \`${v.name}\``)),
+      );
+    }
+  }
+  if (module.traits.length > 0) {
+    out.push("## Traits", "");
+    for (const t of module.traits) {
+      item(
+        t.name,
+        t.signature,
+        t.doc,
+        t.methods.map((m) => `- \`${m.signature}\``),
+      );
+    }
+  }
+  if (module.impls.length > 0) {
+    out.push("## Implementations", "");
+    for (const entry of module.impls) {
+      item(
+        entry.name,
+        entry.name,
+        entry.doc,
+        entry.methods.map((m) => `- \`${m.signature}\``),
+      );
+    }
+  }
+  return out.join("\n").replace(/\n{3,}/g, "\n\n").trimEnd() + "\n";
+}
+
+/**
+ * Render the builtins document as markdown: the functions first, then every
+ * type with its method surface under it, in the compiler tables' order.
+ */
+export function renderBuiltinsMarkdown(builtins: ApiBuiltinsDoc): string {
+  const out: string[] = [
+    "# rho builtins",
+    "",
+    "The language's builtin surface: the functions the checker resolves without a",
+    "declaration, the builtin types, and each type's methods — rendered from the",
+    "compiler's own tables.",
+    "",
+    "## Functions",
+    "",
+  ];
+  for (const fn of builtins.functions) {
+    out.push(`### \`${fn.name}\``, "", "```rho", fn.signature, "```", "", fn.doc, "");
+  }
+  out.push("## Types", "");
+  for (const type of builtins.types) {
+    out.push(`### \`${type.name}\``, "", type.doc, "");
+    for (const method of type.methods) {
+      out.push(`#### \`${method.name}\``, "", "```rho", method.signature, "```", "", method.doc, "");
+    }
+  }
+  return out.join("\n").replace(/\n{3,}/g, "\n\n").trimEnd() + "\n";
+}

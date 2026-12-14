@@ -19,6 +19,7 @@ import { EXAMPLES_COPY } from "../src/assets/examples-copy.ts";
 import { STD_COPY } from "../src/assets/std-copy.ts";
 import { SPEC_COPY } from "../src/assets/spec-copy.ts";
 import { CHANGELOG_COPY } from "../src/assets/changelog-copy.ts";
+import { API_COPY } from "../src/assets/api-copy.ts";
 
 const SITE = fileURLToPath(new URL("../", import.meta.url));
 const DIST = join(SITE, "dist");
@@ -41,6 +42,7 @@ const PAGES = [
   { path: "interop/index.html", layers: [SHARED_COPY, INTEROP_COPY] },
   { path: "examples/index.html", layers: [SHARED_COPY, EXAMPLES_COPY] },
   { path: "std/index.html", layers: [SHARED_COPY, STD_COPY] },
+  { path: "api/index.html", layers: [SHARED_COPY, API_COPY] },
   { path: "changelog/index.html", layers: [SHARED_COPY, CHANGELOG_COPY] },
 ];
 const pagePaths = PAGES.map((page) => page.path);
@@ -114,7 +116,7 @@ describe("built website", () => {
   it("renders every data-i18n key from the page's copy layers, in both languages", () => {
     // Parity and non-emptiness inside each layer, and no shadowing across
     // layers (a colliding key would silently replace its predecessor).
-    for (const layer of [SHARED_COPY, LANDING_COPY, PG_COPY, INTEROP_COPY, GUIDE_COPY, EXAMPLES_COPY, STD_COPY, SPEC_COPY, CHANGELOG_COPY]) {
+    for (const layer of [SHARED_COPY, LANDING_COPY, PG_COPY, INTEROP_COPY, GUIDE_COPY, EXAMPLES_COPY, STD_COPY, SPEC_COPY, CHANGELOG_COPY, API_COPY]) {
       assert.deepEqual(
         Object.keys(layer.zh).sort(),
         Object.keys(layer.en).sort(),
@@ -127,7 +129,7 @@ describe("built website", () => {
       }
     }
     const owners = new Map();
-    for (const layer of [SHARED_COPY, LANDING_COPY, PG_COPY, INTEROP_COPY, GUIDE_COPY, EXAMPLES_COPY, STD_COPY, SPEC_COPY, CHANGELOG_COPY]) {
+    for (const layer of [SHARED_COPY, LANDING_COPY, PG_COPY, INTEROP_COPY, GUIDE_COPY, EXAMPLES_COPY, STD_COPY, SPEC_COPY, CHANGELOG_COPY, API_COPY]) {
       for (const key of Object.keys(layer.en)) {
         assert.ok(!owners.has(key), `key '${key}' is declared by two layers`);
         owners.set(key, layer);
@@ -193,11 +195,12 @@ describe("built website", () => {
       "nav.interop",
       "nav.examples",
       "nav.std",
+      "nav.api",
       "nav.changelog",
       "nav.playground",
       "nav.github",
     ];
-    const ours = new Set(["guide", "spec", "examples", "std", "changelog", "interop"]);
+    const ours = new Set(["guide", "spec", "examples", "std", "api", "changelog", "interop"]);
     for (const { path } of PAGES) {
       const html = readFileSync(join(DIST, path), "utf8");
       const topbar = /<header class="topbar">([\s\S]*?)<\/header>/.exec(html);
@@ -218,6 +221,63 @@ describe("built website", () => {
       const current = [...topbar[1].matchAll(/aria-current="page"/g)].length;
       assert.ok(current <= 1, `${path} marks ${current} nav entries as current`);
     }
+  });
+
+  it("the api page exists, is in every doc nav, and is generated from the real sources", () => {
+    const html = readFileSync(join(DIST, "api/index.html"), "utf8");
+    // Every doc page (the playground is a full-app page with no doc nav)
+    // links the api page right after std.
+    for (const { path } of PAGES) {
+      if (path.startsWith("playground")) continue;
+      const page = readFileSync(join(DIST, path), "utf8");
+      const topbar = /<header class="topbar">([\s\S]*?)<\/header>/.exec(page);
+      assert.ok(topbar !== null, `${path} has no topbar`);
+      const keys = [...topbar[1].matchAll(/data-i18n="(nav\.[a-z.]+)"/g)].map((m) => m[1]);
+      assert.ok(keys.includes("nav.api"), `${path} does not link the api page`);
+      const stdAt = keys.indexOf("nav.std");
+      const apiAt = keys.indexOf("nav.api");
+      assert.ok(stdAt !== -1 && apiAt === stdAt + 1, `${path}: the api entry must follow std`);
+    }
+    // One section per std unit plus the builtins section, and a toc chip each.
+    const units = [
+      "base64", "bigint", "bits", "bitset", "bytesio", "checked", "csv", "deque",
+      "fmt", "hash", "hex", "inflate", "ini", "json", "math", "omap", "parse",
+      "pqueue", "props", "random", "sort", "test", "text", "time", "wav",
+    ];
+    assert.equal(
+      [...html.matchAll(/<section class="std-unit" id="u-([a-z0-9]+)">/g)].map((m) => m[1]).sort().join(","),
+      [...units, "builtins"].sort().join(","),
+      "the api page must carry exactly one section per std unit plus builtins",
+    );
+    // No misses: every pub fn the real sources declare appears with its
+    // signature on the page — the generated page can only contain what the
+    // units actually export.
+    let fnCount = 0;
+    for (const unit of units) {
+      const source = readFileSync(join(SITE, "..", "..", "std", `${unit}.rho`), "utf8");
+      for (const [, name] of source.matchAll(/^pub fn ([A-Za-z_][A-Za-z0-9_]*)(?=\()/gm)) {
+        fnCount += 1;
+        assert.ok(
+          html.includes(`pub fn ${name}(`),
+          `the api page misses std/${unit}.rho's pub fn ${name}`,
+        );
+      }
+    }
+    assert.ok(fnCount > 200, `implausibly few pub fns walked (${fnCount})`);
+    // The builtin surface: the functions and method signatures come from the
+    // compiler's tables.
+    assert.ok(html.includes('id="u-builtins"'), "the api page has no builtins section");
+    assert.ok(html.includes("fn print(value) -&gt; unit"), "the builtins section misses print");
+    assert.ok(html.includes("fn sqrt() -&gt; f64"), "the builtins section misses f64 sqrt");
+    // Pinned doc comments render as the item's description.
+    assert.ok(
+      html.includes("two digits per byte, most significant nibble first"),
+      "the api page does not render std/hex encode's doc comment",
+    );
+    assert.ok(
+      html.includes("Stability law: on ties the left half's element goes"),
+      "the api page does not render std/sort sortBy's doc comment",
+    );
   });
 
   it("ships the compiler once, as its own lazily loaded script", async () => {
@@ -415,6 +475,11 @@ describe("built website", () => {
     // bodies are static HTML (the spec ported from spec/overview.md, the
     // changelog rendered from CHANGELOG.md by the build), so no example
     // payload grew — the delta is the two copy dictionaries.
+    // The api page joined the bundle the same way: its copy layer
+    // (api-copy.ts, seven keys both languages) measured 29.69 -> 30.16 KB
+    // gzip — the page's reference body is static HTML generated at build
+    // time by rho doc, so only the chrome rides the script. The pinned 31
+    // still holds.
     assert.ok(gzipKb("docs.js") < 31, "docs.js grew past its budget");
     // The interop page's script: i18n machinery, the demo's compile step and
     // its boundary table rows (validation word-for-word with the generated

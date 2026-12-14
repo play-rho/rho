@@ -314,3 +314,4 @@ export {
 } from "./ir.js";
 export { DEFAULT_DEPTH_LIMIT } from "./wasm/emit.js";
 export type { IrModule, IrFunc, IrInstr, IrLocal } from "./ir.js";
+// builtins-doc.ts is deliberately NOT re-exported into this barrel: the barrel rides every browser bundle of the compiler, and the builtin doc tables are pure data — consumers (lsp analysis, `rho doc`, the api page) import the zero-dependency subpath `@play-rho/compiler/builtins-doc` directly.
