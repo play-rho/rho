@@ -55,6 +55,7 @@ import {
   identifierPrefixAt,
   implementMissingMethodsFix,
   importInsertionEdit,
+  interpIdentSpanAt,
   positionToOffset,
   projectDeclNameSpan,
   quickFixesFor,
@@ -993,7 +994,13 @@ export class LspServer {
     const token = findTokenAtOffset(doc.tokens, doc.text, offset);
     if (token === undefined || token.kind === "Eof") return null;
 
-    const word = token.text;
+    // An identifier use inside an interpolation `${...}` part has no token of
+    // its own (the whole literal lexes as one StringLit); the part's AST names
+    // it, and definition resolves it exactly like the same use outside a
+    // string — the context and scope walks descend into the parts.
+    const interp =
+      token.kind === "Ident" ? undefined : interpIdentSpanAt(doc.module, doc.text, offset);
+    const word = interp !== undefined ? doc.text.slice(interp.start, interp.end) : token.text;
 
     // On an `import "vec.rho";` declaration (the keyword or the path
     // string): the imported file itself. An import that did not resolve

@@ -1024,6 +1024,18 @@ function collectLocalsInExpr(
         collectLocalsInExpr(field.value, offset, analysis, locals);
       }
       return;
+    case "InterpStringExpr":
+      // Bindings an interpolation's `${...}` part introduces (a match arm's
+      // pattern, a closure's parameters) are visible inside that part only;
+      // follow the one part holding the offset.
+      for (const part of expr.parts) {
+        if (part.kind !== "expr") continue;
+        if (spanContainsInclusive(part.expr.span, offset)) {
+          collectLocalsInExpr(part.expr, offset, analysis, locals);
+          return;
+        }
+      }
+      return;
     case "TupleExpr":
       for (const elem of expr.elems) {
         collectLocalsInExpr(elem, offset, analysis, locals);
@@ -1302,6 +1314,12 @@ function deferredAssignmentSeen(fn: FnDecl, name: string, before: number): boole
         return expr.fields.some((field) => seen(field.value));
       case "TupleExpr":
         return expr.elems.some((elem) => seen(elem));
+      case "InterpStringExpr":
+        // A block interpolated whole can carry the assignment (`"${ { x = 1;
+        // x } }"`); a plain part cannot, and scanning it is exact.
+        return expr.parts.some(
+          (part) => part.kind === "expr" && seen(part.expr),
+        );
       // A closure body's assignments run when the closure runs; they never
       // initialize for code outside it.
       case "ClosureExpr":
@@ -1503,6 +1521,16 @@ function findContextInExpr(expr: Expr, offset: number): AstContext | undefined {
         findContextInExpr(expr.left, offset) ??
         findContextInExpr(expr.right, offset)
       );
+    case "InterpStringExpr":
+      // A `${...}` part's sub-expression is a full expression the checker
+      // type-checks; the context walk descends into it so a use inside an
+      // interpolation resolves exactly like the same text outside a string.
+      for (const part of expr.parts) {
+        if (part.kind !== "expr") continue;
+        const inPart = findContextInExpr(part.expr, offset);
+        if (inPart !== undefined) return inPart;
+      }
+      return undefined;
     case "BlockExpr":
       return findContextInBlock(expr, offset);
     case "IfExpr":
@@ -1732,8 +1760,13 @@ export function hoverAt(doc: AnalysisDoc, position: LspPosition): Hover | null {
   const token = findTokenAtOffset(doc.tokens, doc.text, offset);
   if (token === undefined || token.kind === "Eof") return null;
 
-  const word = token.text;
-  const range = spanToRange(doc.text, token.span);
+  // An identifier use inside an interpolation `${...}` part has no token of
+  // its own (the whole literal lexes as one StringLit); the part's AST names
+  // it, and hover shows exactly what the same use outside a string shows.
+  const interp =
+    token.kind === "Ident" ? undefined : interpIdentSpanAt(doc.module, doc.text, offset);
+  const word = interp !== undefined ? doc.text.slice(interp.start, interp.end) : token.text;
+  const range = spanToRange(doc.text, interp ?? token.span);
   const ctx = findAstContext(doc.module, offset);
 
   if (ctx !== undefined) {
@@ -1760,9 +1793,9 @@ export function hoverAt(doc: AnalysisDoc, position: LspPosition): Hover | null {
       // the syntactic hedge below keeps a sound statement.
       if (local.deferred === true) {
         // The flow records at each occurrence's own start offset; the hovered
-        // token's start is the canonical position even when the cursor sits
-        // mid-identifier.
-        const state = doc.analysis?.flow.stateAt(token.span.start);
+        // occurrence's start is the canonical position even when the cursor
+        // sits mid-identifier or inside an interpolation.
+        const state = doc.analysis?.flow.stateAt((interp ?? token.span).start);
         const note =
           state === true
             ? "deferred initialization — assigned here: the checker's flow proves the initializing assignment ran on every path reaching this position"
@@ -4472,19 +4505,525 @@ function resolveIdent(doc: AnalysisDoc, offset: number, word: string): RenameTar
 }
 
 /**
+ * The sub-spans of a `PathExpr`'s segments (`vec::make` -> [`vec`, `make`]),
+ * recovered by scanning the path's own span: the AST keeps the segment texts
+ * but only the whole span, and the scan is exact because the span holds just
+ * the path's own tokens (`::` separators and any whitespace between them).
+ * Shorter than the full list when the scan cannot place a segment — the
+ * callers drop what was not found rather than guess.
+ */
+function pathSegmentSpans(expr: PathExpr, text: string): Span[] {
+  const spans: Span[] = [];
+  let cursor = expr.span.start;
+  for (let i = 0; i < expr.segments.length; i++) {
+    const seg = expr.segments[i]!;
+    const at = text.indexOf(seg, cursor);
+    if (at < 0) break;
+    const end = at + seg.length;
+    spans.push({ start: at, end });
+    cursor = end;
+    if (i + 1 < expr.segments.length) {
+      const sep = text.indexOf("::", end);
+      if (sep < 0) break;
+      cursor = sep + 2;
+    }
+  }
+  return spans;
+}
+
+/**
+ * The identifier spans a rename or an occurrence query can act on inside one
+ * interpolation `${...}` part's sub-expression: plain `IdentExpr` uses, path
+ * segments, struct-literal names, pattern bindings and closure parameters.
+ * The lexer folds a whole interpolated string into one StringLit token (the
+ * parser lexes each part's text on its own), so the token stream never has
+ * these; the AST carries every part with absolute spans, and this walk
+ * recovers the identifier spans from it. Field names after a dot are not
+ * collected: a field resolves by type, not by scope, and is never renamable.
+ */
+function collectIdentSpansInExpr(expr: Expr, text: string, out: Span[]): void {
+  switch (expr.kind) {
+    case "IdentExpr":
+      out.push(expr.span);
+      return;
+    case "PathExpr":
+      out.push(...pathSegmentSpans(expr, text));
+      return;
+    case "UnaryExpr":
+      collectIdentSpansInExpr(expr.operand, text, out);
+      return;
+    case "BinaryExpr":
+      collectIdentSpansInExpr(expr.left, text, out);
+      collectIdentSpansInExpr(expr.right, text, out);
+      return;
+    case "CallExpr":
+      collectIdentSpansInExpr(expr.callee, text, out);
+      for (const arg of expr.args) collectIdentSpansInExpr(arg, text, out);
+      return;
+    case "FieldExpr":
+      collectIdentSpansInExpr(expr.object, text, out);
+      return;
+    case "IndexExpr":
+      collectIdentSpansInExpr(expr.object, text, out);
+      collectIdentSpansInExpr(expr.index, text, out);
+      return;
+    case "TryExpr":
+    case "CastExpr":
+      collectIdentSpansInExpr(expr.expr, text, out);
+      return;
+    case "InterpStringExpr":
+      // A string interpolated inside a part: same treatment, recursively.
+      for (const part of expr.parts) {
+        if (part.kind === "expr") collectIdentSpansInExpr(part.expr, text, out);
+      }
+      return;
+    case "StructLitExpr":
+      out.push(expr.nameSpan);
+      for (const field of expr.fields) collectIdentSpansInExpr(field.value, text, out);
+      return;
+    case "TupleExpr":
+      for (const elem of expr.elems) collectIdentSpansInExpr(elem, text, out);
+      return;
+    case "ArrayLitExpr":
+    case "SetLitExpr":
+      for (const elem of expr.elems) collectIdentSpansInExpr(elem, text, out);
+      return;
+    case "MapLitExpr":
+      for (const entry of expr.entries) {
+        collectIdentSpansInExpr(entry.key, text, out);
+        collectIdentSpansInExpr(entry.value, text, out);
+      }
+      return;
+    case "BlockExpr":
+      collectIdentSpansInBlock(expr, text, out);
+      return;
+    case "IfExpr":
+      collectIdentSpansInExpr(expr.cond, text, out);
+      collectIdentSpansInBlock(expr.thenBranch, text, out);
+      if (expr.elseBranch !== undefined) {
+        if (expr.elseBranch.kind === "IfExpr") collectIdentSpansInExpr(expr.elseBranch, text, out);
+        else collectIdentSpansInBlock(expr.elseBranch, text, out);
+      }
+      return;
+    case "MatchExpr":
+      collectIdentSpansInExpr(expr.scrutinee, text, out);
+      for (const arm of expr.arms) {
+        collectIdentSpansInPattern(arm.pattern, out);
+        if (arm.guard !== undefined) collectIdentSpansInExpr(arm.guard, text, out);
+        collectIdentSpansInExpr(arm.body, text, out);
+      }
+      return;
+    case "ClosureExpr":
+      for (const param of expr.params) out.push(param.nameSpan);
+      collectIdentSpansInBlock(expr.body, text, out);
+      return;
+    default:
+      return;
+  }
+}
+
+/** Pattern bindings an interpolation part introduces, declaration spans only. */
+function collectIdentSpansInPattern(pattern: Pattern, out: Span[]): void {
+  switch (pattern.kind) {
+    case "IdentPat":
+      // An IdentPat's span is the name itself: a single-token pattern.
+      out.push(pattern.span);
+      return;
+    case "VariantPat":
+      for (const field of pattern.fields) collectIdentSpansInPattern(field, out);
+      return;
+    case "StructPat":
+      for (const field of pattern.fields) collectIdentSpansInPattern(field.pattern, out);
+      return;
+    case "OrPat":
+      for (const alt of pattern.alts) collectIdentSpansInPattern(alt, out);
+      return;
+    default:
+      return;
+  }
+}
+
+function collectIdentSpansInBlock(block: BlockExpr, text: string, out: Span[]): void {
+  for (const stmt of block.stmts) collectIdentSpansInStmt(stmt, text, out);
+  if (block.tail !== undefined) collectIdentSpansInExpr(block.tail, text, out);
+}
+
+function collectIdentSpansInStmt(stmt: Stmt, text: string, out: Span[]): void {
+  switch (stmt.kind) {
+    case "LetStmt":
+      collectIdentSpansInExpr(stmt.init, text, out);
+      return;
+    case "AssignStmt":
+      if (stmt.target.kind === "FieldTarget") {
+        collectIdentSpansInExpr(stmt.target.object, text, out);
+      }
+      collectIdentSpansInExpr(stmt.value, text, out);
+      return;
+    case "WhileStmt":
+      collectIdentSpansInExpr(stmt.cond, text, out);
+      collectIdentSpansInBlock(stmt.body, text, out);
+      return;
+    case "ForStmt": {
+      const iterable =
+        stmt.iterable.kind === "range"
+          ? [stmt.iterable.start, stmt.iterable.end]
+          : [stmt.iterable.expr];
+      for (const part of iterable) collectIdentSpansInExpr(part, text, out);
+      collectIdentSpansInBlock(stmt.body, text, out);
+      return;
+    }
+    case "ReturnStmt":
+      if (stmt.value !== undefined) collectIdentSpansInExpr(stmt.value, text, out);
+      return;
+    case "ExprStmt":
+      collectIdentSpansInExpr(stmt.expr, text, out);
+      return;
+    default:
+      return;
+  }
+}
+
+/**
+ * Every identifier span inside an interpolation `${...}` part in the module,
+ * in source order — the occurrence candidates the token stream cannot offer
+ * (see `collectIdentSpansInExpr`). Function and impl-method bodies are the
+ * only item shapes that hold expressions.
+ */
+function collectInterpIdentSpans(module: Module, text: string): Span[] {
+  const out: Span[] = [];
+  const walkBlock = (block: BlockExpr): void => {
+    for (const stmt of block.stmts) walkStmt(stmt);
+    if (block.tail !== undefined) walkExpr(block.tail);
+  };
+  const walkExpr = (expr: Expr): void => {
+    if (expr.kind === "InterpStringExpr") {
+      for (const part of expr.parts) {
+        if (part.kind === "expr") collectIdentSpansInExpr(part.expr, text, out);
+      }
+      return;
+    }
+    // Any other expression shape can hold an interpolated string one level
+    // down; mirror collectKindsInExpr's descent to reach it.
+    collectIdentSpansInExprShallow(expr, text, walkExpr, walkBlock);
+  };
+  const walkStmt = (stmt: Stmt): void => {
+    switch (stmt.kind) {
+      case "LetStmt":
+        walkExpr(stmt.init);
+        return;
+      case "AssignStmt":
+        if (stmt.target.kind === "FieldTarget") walkExpr(stmt.target.object);
+        walkExpr(stmt.value);
+        return;
+      case "WhileStmt":
+        walkExpr(stmt.cond);
+        walkBlock(stmt.body);
+        return;
+      case "ForStmt": {
+        const iterable =
+          stmt.iterable.kind === "range"
+            ? [stmt.iterable.start, stmt.iterable.end]
+            : [stmt.iterable.expr];
+        for (const part of iterable) walkExpr(part);
+        walkBlock(stmt.body);
+        return;
+      }
+      case "ReturnStmt":
+        if (stmt.value !== undefined) walkExpr(stmt.value);
+        return;
+      case "ExprStmt":
+        walkExpr(stmt.expr);
+        return;
+      default:
+        return;
+    }
+  };
+  for (const item of module.items) {
+    if (item.kind === "FnDecl") walkBlock(item.body);
+    else if (item.kind === "ImplDecl") {
+      for (const method of item.methods) walkBlock(method.body);
+    }
+  }
+  out.sort((a, b) => a.start - b.start);
+  return out;
+}
+
+/**
+ * One level of the descent `collectInterpIdentSpans` uses to reach nested
+ * interpolated strings: every expression shape that can hold a child
+ * expression, recursing through the caller's walkers. Identifier spans
+ * themselves are never collected here — outside a part the token stream
+ * already has them, and collecting them twice would duplicate edits.
+ */
+function collectIdentSpansInExprShallow(
+  expr: Expr,
+  text: string,
+  walkExpr: (expr: Expr) => void,
+  walkBlock: (block: BlockExpr) => void,
+): void {
+  switch (expr.kind) {
+    case "UnaryExpr":
+      walkExpr(expr.operand);
+      return;
+    case "BinaryExpr":
+      walkExpr(expr.left);
+      walkExpr(expr.right);
+      return;
+    case "CallExpr":
+      walkExpr(expr.callee);
+      for (const arg of expr.args) walkExpr(arg);
+      return;
+    case "FieldExpr":
+      walkExpr(expr.object);
+      return;
+    case "IndexExpr":
+      walkExpr(expr.object);
+      walkExpr(expr.index);
+      return;
+    case "TryExpr":
+    case "CastExpr":
+      walkExpr(expr.expr);
+      return;
+    case "StructLitExpr":
+      for (const field of expr.fields) walkExpr(field.value);
+      return;
+    case "TupleExpr":
+      for (const elem of expr.elems) walkExpr(elem);
+      return;
+    case "ArrayLitExpr":
+    case "SetLitExpr":
+      for (const elem of expr.elems) walkExpr(elem);
+      return;
+    case "MapLitExpr":
+      for (const entry of expr.entries) {
+        walkExpr(entry.key);
+        walkExpr(entry.value);
+      }
+      return;
+    case "IfExpr":
+      walkExpr(expr.cond);
+      walkBlock(expr.thenBranch);
+      if (expr.elseBranch !== undefined) {
+        if (expr.elseBranch.kind === "IfExpr") walkExpr(expr.elseBranch);
+        else walkBlock(expr.elseBranch);
+      }
+      return;
+    case "MatchExpr":
+      walkExpr(expr.scrutinee);
+      for (const arm of expr.arms) {
+        if (arm.guard !== undefined) walkExpr(arm.guard);
+        walkExpr(arm.body);
+      }
+      return;
+    case "ClosureExpr":
+      walkBlock(expr.body);
+      return;
+    default:
+      return;
+  }
+}
+
+/**
+ * The identifier span an interpolation part's sub-expression carries at
+ * `offset` — a plain use, a path segment, a struct-literal name — or
+ * undefined (literal text between parts, a field name after a dot,
+ * punctuation). This is the caret-side twin of `collectIdentSpansInExpr`: the
+ * whole literal lexes as one StringLit token, so hover, highlight, rename and
+ * definition use this to act on an interpolation use like on any other.
+ */
+export function interpIdentSpanAt(module: Module, text: string, offset: number): Span | undefined {
+  const identAt = (expr: Expr): Span | undefined => {
+    if (!spanContainsInclusive(expr.span, offset)) return undefined;
+    switch (expr.kind) {
+      case "IdentExpr":
+        return identSpanAtOffset(expr.span, text, offset);
+      case "PathExpr":
+        for (const seg of pathSegmentSpans(expr, text)) {
+          const found = identSpanAtOffset(seg, text, offset);
+          if (found !== undefined) return found;
+        }
+        return undefined;
+      case "FieldExpr":
+        if (spanContainsInclusive(expr.fieldSpan, offset)) return undefined;
+        return identAt(expr.object);
+      case "StructLitExpr":
+        if (spanContainsInclusive(expr.nameSpan, offset)) {
+          return identSpanAtOffset(expr.nameSpan, text, offset);
+        }
+        for (const field of expr.fields) {
+          if (spanContainsInclusive(field.nameSpan, offset)) return undefined;
+          const inValue = identAt(field.value);
+          if (inValue !== undefined) return inValue;
+        }
+        return undefined;
+      case "UnaryExpr":
+        return identAt(expr.operand);
+      case "BinaryExpr":
+        return identAt(expr.left) ?? identAt(expr.right);
+      case "CallExpr": {
+        const inCallee = identAt(expr.callee);
+        if (inCallee !== undefined) return inCallee;
+        for (const arg of expr.args) {
+          const inArg = identAt(arg);
+          if (inArg !== undefined) return inArg;
+        }
+        return undefined;
+      }
+      case "IndexExpr":
+        return identAt(expr.object) ?? identAt(expr.index);
+      case "TryExpr":
+      case "CastExpr":
+        return identAt(expr.expr);
+      case "InterpStringExpr":
+        for (const part of expr.parts) {
+          if (part.kind !== "expr") continue;
+          const inPart = identAt(part.expr);
+          if (inPart !== undefined) return inPart;
+        }
+        return undefined;
+      case "BlockExpr":
+        for (const stmt of expr.stmts) {
+          const inStmt = identInStmt(stmt);
+          if (inStmt !== undefined) return inStmt;
+        }
+        return expr.tail !== undefined ? identAt(expr.tail) : undefined;
+      case "IfExpr": {
+        const inCond = identAt(expr.cond);
+        if (inCond !== undefined) return inCond;
+        const inThen = identInBlock(expr.thenBranch);
+        if (inThen !== undefined) return inThen;
+        if (expr.elseBranch !== undefined) {
+          return expr.elseBranch.kind === "IfExpr"
+            ? identAt(expr.elseBranch)
+            : identInBlock(expr.elseBranch);
+        }
+        return undefined;
+      }
+      case "MatchExpr": {
+        const inScrutinee = identAt(expr.scrutinee);
+        if (inScrutinee !== undefined) return inScrutinee;
+        for (const arm of expr.arms) {
+          if (!spanContainsInclusive(arm.span, offset)) continue;
+          if (arm.guard !== undefined) {
+            const inGuard = identAt(arm.guard);
+            if (inGuard !== undefined) return inGuard;
+          }
+          return identAt(arm.body);
+        }
+        return undefined;
+      }
+      case "ClosureExpr": {
+        for (const param of expr.params) {
+          if (spanContainsInclusive(param.nameSpan, offset)) {
+            return identSpanAtOffset(param.nameSpan, text, offset);
+          }
+        }
+        return identInBlock(expr.body);
+      }
+      default:
+        return undefined;
+      }
+  };
+  const identInStmt = (stmt: Stmt): Span | undefined => {
+    if (!spanContainsInclusive(stmt.span, offset)) return undefined;
+    switch (stmt.kind) {
+      case "LetStmt":
+        return identAt(stmt.init);
+      case "AssignStmt":
+        if (stmt.target.kind === "FieldTarget") {
+          const inObj = identAt(stmt.target.object);
+          if (inObj !== undefined) return inObj;
+        }
+        return identAt(stmt.value);
+      case "WhileStmt":
+        return identAt(stmt.cond) ?? identInBlock(stmt.body);
+      case "ForStmt": {
+        const iterable =
+          stmt.iterable.kind === "range"
+            ? [stmt.iterable.start, stmt.iterable.end]
+            : [stmt.iterable.expr];
+        for (const part of iterable) {
+          const inPart = identAt(part);
+          if (inPart !== undefined) return inPart;
+        }
+        return identInBlock(stmt.body);
+      }
+      case "ReturnStmt":
+        return stmt.value !== undefined ? identAt(stmt.value) : undefined;
+      case "ExprStmt":
+        return identAt(stmt.expr);
+      default:
+        return undefined;
+    }
+  };
+  const identInBlock = (block: BlockExpr): Span | undefined => {
+    if (!spanContainsInclusive(block.span, offset)) return undefined;
+    for (const stmt of block.stmts) {
+      const inStmt = identInStmt(stmt);
+      if (inStmt !== undefined) return inStmt;
+    }
+    return block.tail !== undefined ? identAt(block.tail) : undefined;
+  };
+  for (const item of module.items) {
+    if (item.kind === "FnDecl") {
+      const inBody = identInBlock(item.body);
+      if (inBody !== undefined) return inBody;
+    } else if (item.kind === "ImplDecl") {
+      for (const method of item.methods) {
+        const inBody = identInBlock(method.body);
+        if (inBody !== undefined) return inBody;
+      }
+    }
+  }
+  return undefined;
+}
+
+/**
+ * `span` when `offset` sits inside it the way `findTokenAtOffset` places a
+ * token: strictly inside, or on the end boundary when nothing can start
+ * there — the next character is whitespace, the part's closing `}` or the
+ * end of the text, so no punctuation (`p.`'s dot, a call's paren, a struct
+ * literal's brace) owns the caret. The punctuation check is what keeps the
+ * boundary from naming the identifier a separator follows: outside a string
+ * the dot token would win over the identifier's tail, and this mirrors that.
+ */
+function identSpanAtOffset(span: Span, text: string, offset: number): Span | undefined {
+  if (spanContains(span, offset)) return span;
+  if (span.end !== offset) return undefined;
+  const nextCh = offset < text.length ? text.charCodeAt(offset) : 0;
+  if (isIdentCharCode(nextCh)) return undefined;
+  // Whitespace, `}` or the end of the text: nothing starts here.
+  return nextCh === 0 || nextCh === 32 || nextCh === 9 || nextCh === 10 || nextCh === 125
+    ? span
+    : undefined;
+}
+
+/**
  * What the position renames, or null when it is not on a renamable symbol
- * (whitespace, a string literal, a keyword, a field, a builtin, a module
- * segment). Pure: reads the analysis tables only.
+ * (whitespace, a string literal outside an interpolation, a keyword, a
+ * field, a builtin, a module segment). Pure: reads the analysis tables only.
  */
 export function resolveRenameTargetAt(doc: AnalysisDoc, position: LspPosition): RenameTarget | null {
   const offset = positionToOffset(doc.text, position);
   const token = findTokenAtOffset(doc.tokens, doc.text, offset);
-  if (token === undefined || token.kind !== "Ident") return null;
-  const target = resolveIdent(doc, token.span.start, token.text);
+  if (token !== undefined && token.kind === "Ident") {
+    const target = resolveIdent(doc, token.span.start, token.text);
+    if (target !== null) {
+      // The occurrence in the analyzed document the query started from; for an
+      // in-document declaration it is the declaration span itself.
+      target.siteSpan = token.span;
+    }
+    return target;
+  }
+  // Inside an interpolated string the token stream has no identifier: the
+  // whole literal is one StringLit. A `${...}` part's sub-expression can
+  // still carry an identifier use at the offset; resolve it exactly like a
+  // token use (the context and scope walks descend into parts).
+  const interp = interpIdentSpanAt(doc.module, doc.text, offset);
+  if (interp === undefined) return null;
+  const target = resolveIdent(doc, interp.start, doc.text.slice(interp.start, interp.end));
   if (target !== null) {
-    // The occurrence in the analyzed document the query started from; for an
-    // in-document declaration it is the declaration span itself.
-    target.siteSpan = token.span;
+    target.siteSpan = interp;
   }
   return target;
 }
@@ -4494,9 +5033,12 @@ export function resolveRenameTargetAt(doc: AnalysisDoc, position: LspPosition): 
  * included only when `includeDeclaration`. Each identifier token whose text
  * matches is resolved exactly like the cursor position would be, so an inner
  * binding of the same name is never counted for the shadowed outer one.
+ * Occurrences inside interpolation `${...}` parts join the same resolution:
+ * the token stream has none of them (a whole interpolated string lexes as one
+ * StringLit), so the AST's part expressions supply their identifier spans.
  * Occurrences are returned in source order. Rename and references are
  * user-triggered requests (not per-keystroke), so resolving each of the —
- * typically few — matching tokens against the shared analysis tables is
+ * typically few — matching candidates against the shared analysis tables is
  * comfortably fast.
  */
 export function collectReferences(
@@ -4505,14 +5047,21 @@ export function collectReferences(
   includeDeclaration: boolean,
 ): Span[] {
   const found: Span[] = [];
+  const consider = (span: Span): void => {
+    if (doc.text.slice(span.start, span.end) !== target.name) return;
+    const resolved = resolveIdent(doc, span.start, target.name);
+    if (resolved === null || !sameSpan(resolved.nameSpan, target.nameSpan)) return;
+    const isDeclaration = sameSpan(span, target.nameSpan);
+    if (isDeclaration && !includeDeclaration) return;
+    found.push(span);
+  };
   for (const token of doc.tokens) {
-    if (token.kind !== "Ident" || token.text !== target.name) continue;
-    const resolved = resolveIdent(doc, token.span.start, token.text);
-    if (resolved === null || !sameSpan(resolved.nameSpan, target.nameSpan)) continue;
-    const isDeclaration = sameSpan(token.span, target.nameSpan);
-    if (isDeclaration && !includeDeclaration) continue;
-    found.push(token.span);
+    if (token.kind === "Ident") consider(token.span);
   }
+  for (const span of collectInterpIdentSpans(doc.module, doc.text)) {
+    consider(span);
+  }
+  found.sort((a, b) => a.start - b.start);
   return found;
 }
 

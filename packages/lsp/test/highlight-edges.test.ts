@@ -17,10 +17,14 @@ import {
  * highlight set with the protocol kinds this server numbers (Text 0, Read 1,
  * Write 2 — mapped here to named kinds via DocumentHighlightKind).
  *
- * One known bug is pinned as a skipped repro at the bottom: a binding used
- * inside an interpolation's `${...}` part is absent from both the highlight
- * set and rename's edits, so a rename produces a program that no longer
- * compiles.
+ * The bottom suite covers the occurrence shapes a whole interpolated string
+ * hides from the token stream: a `${...}` part's identifier uses have no
+ * tokens of their own (the literal lexes as one StringLit), so highlight,
+ * rename, definition and hover must reach them through the part's AST. A
+ * rename's result is re-checked by opening the renamed text as a new
+ * document — the real checker must accept it. rho has no multi-line strings
+ * (the lexer ends a literal at the first newline), so an interpolation can
+ * never span lines and there is no such edge to pin.
  */
 
 const URI = "file:///workspace/highlight-edges.rho";
@@ -218,21 +222,84 @@ describe("LSP documentHighlight across rich expressions", () => {
   });
 });
 
-// KNOWN BUG (found by this lane, repro pinned for the fixing lane — unskip
-// when fixed): a binding read inside an interpolation's `${...}` part is
-// absent from the occurrence index. documentHighlight misses the read, and
-// rename leaves the old name inside the string, so the renamed program no
-// longer compiles (`undefined variable 'x'` through the real checker).
-//
-//   let z = "v=${x}";   <- this read of x is invisible to highlight+rename
-//
-// Actual today: highlight returns 5 of 6 occurrences; rename emits 5 edits;
-// `check(renamed)` fails with "undefined variable 'x'".
-// Expected: the interpolation read appears as "x:R" in the highlight set
-// between the struct-literal read and the compound target, rename emits 6
-// edits, and the renamed program still compiles.
-describe.skip("KNOWN BUG: interpolation reads drop out of the occurrence index", () => {
-  it("a read inside ${...} highlights and renames with the rest", () => {
+// Interpolation occurrences were once invisible to the occurrence index
+// (found by the coverage lane, pinned here as a skipped repro and since
+// fixed): a whole interpolated string lexes as one StringLit token, so the
+// token-driven walk never saw the identifier uses a `${...}` part carries —
+// documentHighlight missed the read, rename left the old name inside the
+// string, and the renamed program failed `rho check` with
+// `undefined variable 'x'`. These tests pin the fixed behavior across
+// highlight, rename (the renamed text re-checked by the real checker as a
+// fresh document), definition and hover, from the declaration's caret and
+// from the interpolation's own.
+describe("occurrences across interpolation parts", () => {
+  /** A rename response's single file's edits, in response order. */
+  interface RenameEdit {
+    range: {
+      start: { line: number; character: number };
+      end: { line: number; character: number };
+    };
+    newText: string;
+  }
+
+  /** The edits of the rename at `needle`'s caret (`skip` characters in). */
+  function renameAt(
+    h: Harness,
+    source: string,
+    needle: string,
+    skip: number,
+    newName: string,
+  ): RenameEdit[] {
+    const offset = source.indexOf(needle) + skip;
+    const lines = source.slice(0, offset).split("\n");
+    const resp = h.request("textDocument/rename", {
+      textDocument: { uri: URI },
+      position: { line: lines.length - 1, character: lines[lines.length - 1]!.length },
+      newName,
+    });
+    const edit = resp.result as { documentChanges: Array<{ edits: RenameEdit[] }> } | null;
+    assert.ok(edit !== null, `rename must answer at '${needle}'`);
+    return edit.documentChanges[0]!.edits;
+  }
+
+  /** Apply a rename's edits to `source`, the way an editor would. */
+  function applyRename(source: string, edits: RenameEdit[]): string {
+    let renamed = source;
+    const sorted = [...edits].sort(
+      (a, b) =>
+        positionToOffset(source, b.range.start) - positionToOffset(source, a.range.start),
+    );
+    for (const e of sorted) {
+      const s = positionToOffset(source, e.range.start);
+      const end = positionToOffset(source, e.range.end);
+      renamed = renamed.slice(0, s) + e.newText + renamed.slice(end);
+    }
+    return renamed;
+  }
+
+  let checkedFiles = 0;
+  /**
+   * The diagnostics of `source` through the real checker, as a fresh
+   * document: a rename's result must compile on its own, so the renamed text
+   * is opened under its own URI and its published diagnostics inspected.
+   */
+  function checkAsNewDocument(h: Harness, source: string): LspDiagnostic[] {
+    checkedFiles++;
+    const uri = `file:///workspace/highlight-edges-renamed-${checkedFiles}.rho`;
+    h.notify("textDocument/didOpen", {
+      textDocument: { uri, languageId: "rho", version: 1, text: source },
+    });
+    return h.lastDiagnostics(uri)!.diagnostics;
+  }
+
+  /** The caret position of `needle`'s first character (`skip` characters in). */
+  function caretAt(source: string, needle: string, skip: number): { line: number; character: number } {
+    const offset = source.indexOf(needle) + skip;
+    const lines = source.slice(0, offset).split("\n");
+    return { line: lines.length - 1, character: lines[lines.length - 1]!.length };
+  }
+
+  it("a read inside ${...} highlights and renames with the rest, and the renamed program compiles", () => {
     const h = createHarness();
     const source = [
       "struct P {",
@@ -249,36 +316,146 @@ describe.skip("KNOWN BUG: interpolation reads drop out of the occurrence index",
     ].join("\n");
     const diags = open(h, source);
     assert.deepEqual(diags, [], "the fixture compiles");
+    // The declaration, both operand reads, the struct literal's field value,
+    // the interpolation read (between the other reads and the compound
+    // target, in source order) and the compound target.
     assert.deepEqual(highlightsAt(h, source, "let mut x", "let mut ".length), [
       "x:W",
       "x:R",
       "x:R",
-      "x:R", // the interpolation read — MISSING today
+      "x:R",
+      "x:R", // the interpolation read
       "x:W",
     ]);
-    const offset = source.indexOf("let mut x") + "let mut ".length;
-    const lines = source.slice(0, offset).split("\n");
-    const resp = h.request("textDocument/rename", {
-      textDocument: { uri: URI },
-      position: { line: lines.length - 1, character: lines[lines.length - 1]!.length },
-      newName: "xx",
-    });
-    const edit = resp.result as { documentChanges: Array<{ edits: Array<{ range: { start: { line: number; character: number }; end: { line: number; character: number } }; newText: string }> }> } | null;
-    assert.ok(edit !== null);
-    const edits = edit.documentChanges[0]!.edits;
+    const edits = renameAt(h, source, "let mut x", "let mut ".length, "xx");
     assert.equal(edits.length, 6, "every occurrence renames, the interpolation's included");
-    let renamed = source;
-    const sorted = [...edits].sort(
-      (a, b) =>
-        positionToOffset(source, b.range.start) - positionToOffset(source, a.range.start),
-    );
-    for (const e of sorted) {
-      const s = positionToOffset(source, e.range.start);
-      const end = positionToOffset(source, e.range.end);
-      renamed = renamed.slice(0, s) + e.newText + renamed.slice(end);
-    }
-    // The renamed program must still be a program: the interpolation reads
-    // the new name, so `check` on the renamed text stays clean.
+    const renamed = applyRename(source, edits);
     assert.ok(!renamed.includes("${x}"), "the interpolation reads the new name");
+    assert.ok(renamed.includes('"v=${xx}"'), "the interpolation's edit lands inside the string");
+    assert.deepEqual(
+      checkAsNewDocument(h, renamed),
+      [],
+      "the renamed program still type-checks",
+    );
+  });
+
+  it("both reads of a multi-part interpolation join the set, from the declaration and from inside the string", () => {
+    const h = createHarness();
+    const source = [
+      "fn main() -> i32 {",
+      "  let mut x = 1;",
+      '  let s = "used ${x} twice ${x}!";',
+      "  x += s.len();",
+      "  x",
+      "}",
+    ].join("\n");
+    const diags = open(h, source);
+    assert.deepEqual(diags, [], "the fixture compiles");
+    // Literal text before, between and after the two parts; each part's read
+    // joins the set in source order, between the write and the compound
+    // write, with the tail's read last.
+    const expected = ["x:W", "x:R", "x:R", "x:W", "x:R"];
+    assert.deepEqual(highlightsAt(h, source, "let mut x", "let mut ".length), expected);
+    // The caret on either part's own read: the same set comes back.
+    assert.deepEqual(highlightsAt(h, source, "used ${x}", "used ${".length), expected);
+    assert.deepEqual(highlightsAt(h, source, "twice ${x}", "twice ${".length), expected);
+  });
+
+  it("renaming across a member access moves the interpolation's receiver, not the field, and the result compiles", () => {
+    const h = createHarness();
+    const source = [
+      "struct P {",
+      "  name: string,",
+      "}",
+      "fn main() -> i32 {",
+      '  let p = P { name: "rho" };',
+      '  let s = "hi ${p.name}!";',
+      "  s.len() + p.name.len()",
+      "}",
+    ].join("\n");
+    const diags = open(h, source);
+    assert.deepEqual(diags, [], "the fixture compiles");
+    // The receiver `p` highlights from its declaration: the write, the
+    // interpolation's read and the method call's read — never the field.
+    assert.deepEqual(highlightsAt(h, source, "let p", "let ".length), [
+      "p:W",
+      "p:R",
+      "p:R",
+    ]);
+    const edits = renameAt(h, source, "let p", "let ".length, "q");
+    assert.equal(edits.length, 3, "declaration, interpolation receiver and call receiver");
+    const renamed = applyRename(source, edits);
+    assert.ok(renamed.includes('"hi ${q.name}!"'), "the receiver moved inside the string");
+    assert.ok(renamed.includes("name:"), "the field name stays untouched");
+    assert.deepEqual(checkAsNewDocument(h, renamed), [], "the renamed program type-checks");
+    // The field name inside the interpolation is not renamable, exactly like
+    // a field access outside a string; neither is the caret on the dot —
+    // the separator owns it, not the receiver whose tail it touches.
+    const resp = h.request("textDocument/prepareRename", {
+      textDocument: { uri: URI },
+      position: caretAt(source, "${p.name}", "${p.".length),
+    });
+    assert.equal(resp.result, null, "a field name inside an interpolation is not renamable");
+    const dot = h.request("textDocument/prepareRename", {
+      textDocument: { uri: URI },
+      position: caretAt(source, "${p.name}", "${p".length),
+    });
+    assert.equal(dot.result, null, "the dot between receiver and field renames nothing");
+  });
+
+  it("definition and hover from an interpolation read reach the binding", () => {
+    const h = createHarness();
+    const source = [
+      "fn main() -> i32 {",
+      "  let mut x = 1;",
+      '  let s = "x is ${x}";',
+      "  s.len() + x",
+      "}",
+    ].join("\n");
+    const diags = open(h, source);
+    assert.deepEqual(diags, [], "the fixture compiles");
+    const read = caretAt(source, "${x}", "${".length);
+    const readOffset = positionToOffset(source, read);
+    const hover = h.request("textDocument/hover", {
+      textDocument: { uri: URI },
+      position: read,
+    }).result as { contents: { value: string }; range: { start: { line: number; character: number } } } | null;
+    assert.ok(hover !== null, "the interpolation read hovers");
+    assert.ok(hover.contents.value.includes("let mut x: i32"), "hover shows the binding");
+    // The hover range marks the string's `x`, not the whole literal.
+    assert.deepEqual(
+      positionToOffset(source, hover.range.start),
+      readOffset,
+      "the hover range marks the string's `x`",
+    );
+    const def = h.request("textDocument/definition", {
+      textDocument: { uri: URI },
+      position: read,
+    }).result as { uri: string; range: { start: { line: number; character: number } } } | null;
+    assert.ok(def !== null, "the interpolation read has a definition");
+    assert.deepEqual(def.range, {
+      start: { line: 1, character: 10 },
+      end: { line: 1, character: 11 },
+    }, "definition lands on the declaration's name");
+  });
+
+  it("a string interpolated inside a part keeps its own uses in the set", () => {
+    const h = createHarness();
+    const source = [
+      "fn main() -> i32 {",
+      "  let x = 1;",
+      '  let s = "a${"inner ${x}"}b";',
+      "  s.len() + x",
+      "}",
+    ].join("\n");
+    const diags = open(h, source);
+    assert.deepEqual(diags, [], "the fixture compiles");
+    // The nested string's read joins the declaration's set.
+    assert.deepEqual(highlightsAt(h, source, "let x", "let ".length), ["x:W", "x:R", "x:R"]);
+    const edits = renameAt(h, source, "let x", "let ".length, "y");
+    assert.equal(edits.length, 3, "the nested interpolation's use renames too");
+    const renamed = applyRename(source, edits);
+    assert.ok(renamed.includes('"a${"inner ${y}"}b"'), "the innermost use moved");
+    assert.deepEqual(checkAsNewDocument(h, renamed), [], "the renamed program type-checks");
   });
 });

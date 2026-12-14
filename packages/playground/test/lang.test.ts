@@ -591,6 +591,38 @@ describe("createLanguageService rename", () => {
     assert.deepEqual(loopRename.edits.map((edit) => loop.slice(edit.start, edit.end)), ["i", "i"]);
   });
 
+  it("moves an interpolation's use with the rest, and the renamed program stays clean", () => {
+    // A whole interpolated string lexes as one token, so the string's `${...}`
+    // use only joins the rename through the part's AST (shared with the LSP).
+    const program = [
+      "fn main() -> i32 {",
+      "  let mut x = 1;",
+      '  let s = "x is ${x}!";',
+      "  x += s.len();",
+      "  x",
+      "}",
+      "",
+    ].join("\n");
+    const result = service.rename(program, 2, 11, "count"); // the `x` of `let mut x`
+    assert.ok(result !== undefined && "edits" in result);
+    assert.deepEqual(
+      result.edits.map((edit) => program.slice(edit.start, edit.end)),
+      ["x", "x", "x", "x"],
+      "declaration, the string's read, the compound write and the tail",
+    );
+    let renamed = program;
+    for (const edit of [...result.edits].reverse()) {
+      renamed = renamed.slice(0, edit.start) + edit.text + renamed.slice(edit.end);
+    }
+    assert.match(renamed, /"x is \$\{count\}!"/, "the interpolation reads the new name");
+    assert.deepEqual(service.diagnostics(renamed), [], "the renamed program type-checks");
+    // The caret on the interpolation's own read sees the same set.
+    const lineStart = program.split("\n").slice(0, 2).join("\n").length + 1;
+    const readCol = program.indexOf("${x}") + 2 - lineStart + 1;
+    const highlights = service.documentHighlights(program, 3, readCol);
+    assert.equal(highlights.length, 4, "the string's read highlights the whole set");
+  });
+
   it("rejects an unusable new name with the reason, keeping the document alone", () => {
     for (const newName of ["", "9x", "a-b", "fn", "match"]) {
       const result = service.rename(SHADOW_PROGRAM, 2, 7, newName);
