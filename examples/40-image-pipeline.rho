@@ -9,9 +9,9 @@
 // and prove the pixels survived, then run the classic two steps of an
 // analysis front end — a bilinear downscale and a BT.601 gray conversion —
 // and checksum the result the way a test fixture would pin it.
-import "../std/hash.rho";
+import "std/hash";
 
-import "../std/image.rho";
+import "std/image";
 
 fn main() -> i32 {
   // The source: a horizontal gradient with a 4x4 checker overlay, so both

@@ -8,6 +8,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- First-class std imports, and extension-less imports generally. The
+  toolchain's standard library is an ordinary dependency named `std`: every
+  host (the CLI, the language server, the playground, the site) registers a
+  builtin dependency `std` whose root is the std directory the installed
+  package ships, so `import "std/json";` resolves there the same way
+  `geom/vec.rho` routes into a manifest dependency — and an explicit
+  `[dependencies] std = …` in the project's own rho.toml still overrides it
+  with a vendored copy. Imports are extension-less now: candidates are the
+  importing file's directory, then the named dependency's root, and at each
+  location the exact path first, then the path with `.rho` appended —
+  `import "std/json";` and `import "std/json.rho";` name the same file, and
+  an import several candidates answer is E0212 naming every answer while
+  E0211 names what the candidate law tried. The compiler itself has no
+  std-specific code: routing is the same first-segment law as any
+  dependency. The CLI ships the std units beside its dist output (the pack
+  test installs both real tarballs into an isolated prefix and runs an
+  installed `import "std/json";` program with no repo on the path), the LSP
+  reuses the CLI's helper so editor and build resolve identically, and the
+  examples, the README block and the `rho init` scaffold use the new
+  spelling.
 - Collection literals: `[a, b, ...]` builds an `Array[T]`, `{k: v, ...}` a
   `Map[K, V]`, and `{a, b, ...}` a `Set[T]`, in every expression position
   (arguments, returns, right-hand sides, `if` conditions — a leading `[`
