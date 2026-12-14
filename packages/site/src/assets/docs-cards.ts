@@ -1,7 +1,7 @@
 /**
  * The docs pages' engine: the language switch plus every runnable code card.
  *
- * A card is a `<figure class="code-card">` in one of three shapes:
+ * A card is a `<figure class="code-card">` in one of four shapes:
  * - `data-example="01-fibonacci.rho"` — a real file from `examples/`, whose
  *   highlighted source the build placed in the card (and which the build
  *   refuses to show unless the file exists);
@@ -10,8 +10,12 @@
  * - either of those plus `data-needs="json.rho ..."` — the snippet imports
  *   one or more std units, whose real sources the build copied next to the
  *   page assets; the card compiles as a project over them.
+ * - `data-project` — a multi-file card: several `<pre class="code"
+ *   data-file="main.rho">` panes, each the highlighted source of one file
+ *   of the project; the card compiles them together with `main.rho` as the
+ *   root, the way the CLI compiles a directory.
  *
- * In both shapes the card's own DOM carries the whole program: reading the
+ * In every shape the card's own DOM carries the whole program: reading the
  * code element's `.textContent` back yields exactly the shown source, so
  * this script never needs a second copy of the examples as data.
  *
@@ -75,6 +79,32 @@ async function runWithStd(source: string, needs: string[]): Promise<RunResult> {
     if (!response.ok) throw new Error(`the std unit '${unit}' did not load (${response.status})`);
     files.set(unit, await response.text());
   }
+  const project = compileProjectProgram(await compiler(), { files, main: "main.rho" });
+  const compiled = project.outcome;
+  return withExecution(
+    compiled,
+    compiled.ok ? await runInWorker(compiled.wasm, DEFAULT_LIMIT_MS, undefined, project.composite) : undefined,
+  );
+}
+
+/**
+ * The files of a `data-project` card: each pane's `data-file` name paired
+ * with the code element's text — exactly the sources the card shows.
+ */
+function cardProjectFiles(card: HTMLElement): Map<string, string> | undefined {
+  const panes = [...card.querySelectorAll<HTMLPreElement>("pre.code[data-file]")];
+  if (panes.length === 0) return undefined;
+  const files = new Map<string, string>();
+  for (const pane of panes) {
+    const name = pane.dataset["file"] ?? "";
+    const code = pane.querySelector("code");
+    if (name !== "" && code !== null) files.set(name, code.textContent ?? "");
+  }
+  return files;
+}
+
+/** Compile a multi-file card as one project, `main.rho` the root. */
+async function runProject(files: Map<string, string>): Promise<RunResult> {
   const project = compileProjectProgram(await compiler(), { files, main: "main.rho" });
   const compiled = project.outcome;
   return withExecution(
@@ -178,15 +208,23 @@ const cardResults = new Map<HTMLElement, RunResult>();
 async function runCard(card: HTMLElement): Promise<RunResult | undefined> {
   const output = card.querySelector<HTMLElement>(".run-output");
   const button = card.querySelector<HTMLButtonElement>(".btn-run");
-  const program = cardProgram(card);
-  if (output === null || button === null || program === undefined) return undefined;
+  if (output === null || button === null) return undefined;
 
   button.disabled = true;
   setDynamic(output, t("card.compiling"));
   output.dataset.state = "running";
   try {
-    const needs = (card.dataset["needs"] ?? "").split(/\s+/).filter((unit) => unit !== "");
-    const result = needs.length > 0 ? await runWithStd(program, needs) : await run(program);
+    const projectFiles =
+      card.dataset["project"] !== undefined ? cardProjectFiles(card) : undefined;
+    let result: RunResult;
+    if (projectFiles !== undefined) {
+      result = await runProject(projectFiles);
+    } else {
+      const program = cardProgram(card);
+      if (program === undefined) return undefined;
+      const needs = (card.dataset["needs"] ?? "").split(/\s+/).filter((unit) => unit !== "");
+      result = needs.length > 0 ? await runWithStd(program, needs) : await run(program);
+    }
     cardResults.set(card, result);
     showRun(output, result);
     return result;
@@ -210,7 +248,7 @@ export function initDocsPage(copy: Copy, titleKey: string): void {
   document.title = t(titleKey);
   initLangSwitch();
 
-  for (const card of document.querySelectorAll<HTMLElement>("[data-example], [data-inline]")) {
+  for (const card of document.querySelectorAll<HTMLElement>("[data-example], [data-inline], [data-project]")) {
     card.querySelector(".btn-run")?.addEventListener("click", () => void runCard(card));
   }
 
@@ -273,7 +311,7 @@ interface CardReport {
  */
 export async function selftestCards(): Promise<void> {
   const cards: CardReport[] = [];
-  for (const card of document.querySelectorAll<HTMLElement>("[data-example], [data-inline]")) {
+  for (const card of document.querySelectorAll<HTMLElement>("[data-example], [data-inline], [data-project]")) {
     await runCard(card);
     const output = card.querySelector<HTMLElement>(".run-output");
     cards.push({

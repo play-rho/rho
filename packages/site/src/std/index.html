@@ -16,17 +16,20 @@
         var root = document.documentElement;
         root.dataset.lang = lang;
         root.lang = lang === "zh" ? "zh-CN" : "en";
+        var theme = localStorage.getItem("rho.theme");
+        if (theme === "light" || theme === "dark") root.dataset.theme = theme;
       } catch (error) { /* storage unavailable: the page default (English) stays. */ }
     })();
   </script>
   <link rel="stylesheet" href="../assets/site.css">
   <script type="module" src="../assets/docs.js"></script>
+  <script type="module" src="../assets/chrome.js"></script>
 </head>
 <body>
   <header class="topbar">
     <div class="wrap">
       <a class="brand" href="../"><span class="glyph">ρ</span>rho<span class="tag">0.1</span></a>
-      <nav aria-label="Sections" data-i18n-attr="aria-label:nav.sections">
+      <nav id="site-nav" aria-label="Sections" data-i18n-attr="aria-label:nav.sections">
         <a href="../guide/" data-i18n="nav.guide">Guide</a>
         <a href="../spec/" data-i18n="nav.spec">Spec</a>
         <a href="../interop/" class="optional" data-i18n="nav.interop">Interop</a>
@@ -37,10 +40,20 @@
         <a href="../playground/" data-i18n="nav.playground">Playground</a>
         <a href="https://github.com/play-rho/rho" class="optional" data-i18n="nav.github">GitHub&nbsp;↗</a>
       </nav>
+      <button class="icon-btn" id="search-open" type="button" aria-label="Search" aria-keyshortcuts="Control+K Meta+K">
+        <svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><circle cx="9" cy="9" r="5.5" fill="none" stroke="currentColor" stroke-width="1.8"/><line x1="13" y1="13" x2="17" y2="17" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+      </button>
+      <button class="icon-btn theme-btn" id="theme-toggle" type="button" aria-label="Switch to the light theme" aria-pressed="false">
+        <svg class="icon icon-sun" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="3.4" fill="none" stroke="currentColor" stroke-width="1.7"/><g stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><line x1="10" y1="1.6" x2="10" y2="3.6"/><line x1="10" y1="16.4" x2="10" y2="18.4"/><line x1="1.6" y1="10" x2="3.6" y2="10"/><line x1="16.4" y1="10" x2="18.4" y2="10"/><line x1="4" y1="4" x2="5.4" y2="5.4"/><line x1="14.6" y1="14.6" x2="16" y2="16"/><line x1="4" y1="16" x2="5.4" y2="14.6"/><line x1="14.6" y1="5.4" x2="16" y2="4"/></g></svg>
+        <svg class="icon icon-moon" viewBox="0 0 20 20" aria-hidden="true"><path d="M16.7 12.6 A6.8 6.8 0 1 1 7.4 3.3 A5.4 5.4 0 0 0 16.7 12.6 Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>
+      </button>
       <div class="lang-switch" role="group" aria-label="Language" data-i18n-attr="aria-label:lang.switch.aria">
         <button type="button" class="lang-btn" data-lang-choice="en" aria-pressed="true">EN</button>
         <button type="button" class="lang-btn" data-lang-choice="zh" aria-pressed="false">中文</button>
       </div>
+      <button class="icon-btn nav-toggle" id="nav-toggle" type="button" aria-expanded="false" aria-controls="site-nav" aria-label="Menu">
+        <svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><g stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><line x1="3" y1="5.5" x2="17" y2="5.5"/><line x1="3" y1="10" x2="17" y2="10"/><line x1="3" y1="14.5" x2="17" y2="14.5"/></g></svg>
+      </button>
     </div>
   </header>
 

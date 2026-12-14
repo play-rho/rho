@@ -1,10 +1,13 @@
 # @play-rho/site
 
-The rho website: a static build of six pages — the landing page
+The rho website: a static build of nine pages — the landing page
 (`index.html`), the playground (`playground/index.html`), the language guide
-(`guide/index.html`), the JavaScript interop page (`interop/index.html`), the
-examples gallery (`examples/index.html`) and the standard-library reference
-(`std/index.html`) — published to GitHub Pages under the `/rho/` sub-path.
+(`guide/index.html`), the language overview (`spec/index.html`), the
+JavaScript interop page (`interop/index.html`), the examples gallery
+(`examples/index.html`), the standard-library reference (`std/index.html`),
+the generated API reference (`api/index.html`) and the release notes
+(`changelog/index.html`) — published to GitHub Pages under the `/rho/`
+sub-path.
 
 ## Build and preview
 
@@ -25,6 +28,9 @@ pages into `dist/`. The rho code shown anywhere comes from the real sources:
 - cards carrying `data-inline` hold their source in an HTML comment, which
   the build highlights in place and (where the card documents a result, in
   `data-expect`) the test suite compiles and runs;
+- cards carrying `data-project` hold several `<pre class="code"
+  data-file="…">` panes — a multi-file program the page compiles as one
+  project with `main.rho` as the root, the way the CLI compiles a directory;
 - the std reference is generated from `std/*.rho` itself — taglines,
   signatures and per-function summaries — and the units a runnable card
   imports are copied beside the assets so the browser resolves the imports
@@ -82,12 +88,39 @@ means no duplicated page files, no redirect logic, and the language toggle
 cannot ever produce a broken link. The cost is that the copy is applied by
 JavaScript; without JS visitors see the English default, which matches the
 previous site's behavior. The layers are checked for key parity, against
-collisions, and for completeness against the built pages by the test suite.
+collisions, and for completeness against the built pages by the test suite —
+and the suite also pins every shipped English fallback to its dictionary
+value, so a placeholder or a stale paraphrase fails the build instead of
+shipping.
+
+## The shared chrome (theme, mobile nav, search)
+
+`assets/chrome.js` is a small standalone script on every page, importing
+nothing from the page bundles:
+
+- **Theme.** Dark is the default; without an explicit choice the page
+  follows the OS preference through the stylesheet's media query. The
+  topbar's toggle pins a scheme onto `<html data-theme>` (read before first
+  paint by the inline head script, so there is no flash) and persists it in
+  `localStorage` (`rho.theme`); the button's icon, `aria-pressed` and label
+  follow the scheme on display.
+- **Mobile nav.** Under 980px the nav folds into a disclosure: a menu button
+  opens the full nav — same links, same order — as a drawer of rows under
+  the bar. Escape or choosing a link closes it; focus returns to the button.
+- **Site search.** A magnifier button or `Ctrl`/`⌘`+`K` opens a dialog over
+  `search-index.json` — one entry per page and per section, read back out of
+  the built pages by `build.mjs` (title, root-relative URL with anchor, page
+  label, a prose snippet). Matching is case-insensitive substring; the
+  dialog is keyboard navigable (arrows, Enter, Escape) and its labels are
+  bilingual, following `<html data-lang>` like the rest of the chrome.
 
 ## Content
 
 No page has a status/work-log section by design: copy describes what rho is,
-not what it lacks. The landing page's "language" section is six feature
+not what it lacks. The one exception is deliberate: the spec page's "7 ·
+Roadmap" section is the port of `spec/overview.md`'s own version plan (a
+two-bullet statement of what 0.1 closed and what 0.2 aims at), pinned to its
+source by the test suite. The landing page's "language" section is six feature
 groups with short, durable copy; the "Install" section keeps the
 build-from-source steps. The std reference's per-unit taglines and the
 example titles are localized in their copy layers; the std units' per-function

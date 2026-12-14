@@ -14,7 +14,7 @@ export const GUIDE_COPY: Copy = {
     "guide.eyebrow": "The guide",
     "guide.head": "The language, <em>one runnable step</em> at a time",
     "guide.lede":
-      "Thirteen short sections take the language apart, and every card on this page compiles and runs right here — most are the repository's own example files, the rest are pinned by the same test suite. Press Run wherever curiosity strikes.",
+      "Seventeen short sections take the language apart, and every card on this page compiles and runs right here — most are the repository's own example files, the rest are pinned by the same test suite. Press Run wherever curiosity strikes.",
     "guide.spec": "The full language overview →",
 
     "guide.vars.title": "Variables and types",
@@ -35,11 +35,21 @@ export const GUIDE_COPY: Copy = {
     "guide.patterns.body":
       "<code>match</code> takes a value apart: enum variants, struct shapes, tuple positions, ranges, literals and or-patterns, each arm possibly guarded by <code>if</code>. Matching is exhaustive — a missing case is a compile error — and every arm produces the same type. Bindings fall out of the patterns: a struct pattern names the fields it wants and <code>..</code> absorbs the rest.",
 
+    "guide.enums.title": "Enums",
+    "guide.enums.body":
+      "An <code>enum</code> is a sum of variants, and a variant carries zero, one or several payloads — <code>enum Shape { Circle(i32), Rect(i32, i32), Empty }</code>. Constructors are spelled through the enum's name (<code>Shape::Circle(2)</code>), enums can be generic (<code>enum Tree[T]</code>) and recursive, and <code>match</code> must cover every variant — a missing case is a compile error.",
+    "guide.enums.body2":
+      "Two enums come predefined: <code>Option[T]</code> (<code>Some</code>/<code>None</code>) and <code>Result[T, E]</code> (<code>Ok</code>/<code>Err</code>) — and <code>?</code> on a <code>Result</code> hands the error straight back to the caller.",
+
     "guide.traits.title": "Structs, traits and dyn",
     "guide.traits.body":
       "A <code>struct</code> is a product of named fields; an <code>enum</code> a sum of variants that carry data. A <code>trait</code> lists the methods a type must provide and an <code>impl</code> provides them. Where any implementing value will do, the parameter is typed <code>dyn Trait</code> and the call dispatches through a vtable — a trait's bare name is not a type.",
     "guide.traits.body2":
       "Operators are traits too: <code>impl Add for Vec2</code> gives your type <code>+</code>, <code>impl Eq</code> gives it <code>==</code>. Primitives keep their built-in operators, so only your own types can be overloaded.",
+
+    "guide.tuples.title": "Tuples",
+    "guide.tuples.body":
+      "A tuple <code>(T1, T2, ...)</code> is an anonymous fixed-size product of at least two elements: the type is written <code>(i32, string)</code> in any type position, elements are positional (<code>t.0</code>, <code>t.1</code>, nested chains like <code>t.1.0</code>), and the same shapes <code>match</code> uses take them apart — <code>let (n, label) = point;</code>. They are immutable: a new tuple replaces the old one whole. Underneath a tuple is an anonymous struct — same layout, same reference counting.",
 
     "guide.generics.title": "Generics and bounds",
     "guide.generics.body":
@@ -77,6 +87,16 @@ export const GUIDE_COPY: Copy = {
     "guide.io.body":
       "<code>println</code>/<code>print</code> write stdout, <code>eprintln</code> writes stderr, and <code>read_line()</code> serves stdin line by line — the playground's input box and <code>rho run</code>'s piped stdin feed the same calls. A program that reads with no input attached simply sees end of input.",
 
+    "guide.modules.title": "Several files, one program",
+    "guide.modules.body":
+      "<code>import \"geometry.rho\";</code> pulls in another file; the path resolves relative to the importing file, and the file's stem becomes the module's name. Every imported item is used qualified — <code>geometry::triangle(6, 4)</code>, <code>geometry::Point</code> — and nothing is re-exported: each file imports exactly what it uses. Cycles are compile errors naming the chain. Only the root file owns <code>main</code>; a library module without one stays valid. <code>rho run</code> and <code>rho build</code> resolve imports from disk, and the playground edits a program across several tabs.",
+
+    "guide.testing.title": "Tests",
+    "guide.testing.body":
+      "A file named <code>*.test.rho</code> is a test program, and its header lines are machine-checkable: an optional <code>// title:</code>, an optional <code>// expect:</code> stating what <code>main()</code> must return — the process exit status — and repeated <code>// expect-print:</code> lines for the whole stdout. <code>rho test</code> discovers those files under the current directory; a compile error or a trap is a failed test rather than a crashed runner, and the exit status is 0 only when every test passed.",
+    "guide.testing.body2":
+      "For suites that must continue past a failure and report every one, <code>std/test.rho</code> threads a recording <code>Suite</code> through its checks: a check never stops the run, and the exit code answers whether anything failed.",
+
     "guide.together.title": "Putting it together",
     "guide.together.body":
       "The capstone reads text, counts words in a <code>Map</code>, and ranks them with traits and tuples — a small but complete program, and a good one to copy when starting your own. The playground carries every example on this page, plus the input box, formatting, renaming and multi-file projects.",
@@ -89,7 +109,7 @@ export const GUIDE_COPY: Copy = {
     "guide.eyebrow": "语言指南",
     "guide.head": "这门语言，<em>每一步都能运行</em>",
     "guide.lede":
-      "十三个小节把语言逐层拆开，本页每张卡片都能当场编译并运行——它们大多是仓库自带的示例文件，其余的也由同一套测试钉住。哪里好奇，就按哪里的 Run。",
+      "十七个小节把语言逐层拆开，本页每张卡片都能当场编译并运行——它们大多是仓库自带的示例文件，其余的也由同一套测试钉住。哪里好奇，就按哪里的 Run。",
     "guide.spec": "阅读完整的语言总览 →",
 
     "guide.vars.title": "变量与类型",
@@ -110,11 +130,21 @@ export const GUIDE_COPY: Copy = {
     "guide.patterns.body":
       "<code>match</code> 把值一层层拆开：enum 变体、struct 形状、元组位置、范围、字面量、或模式，每个分支还能带 <code>if</code> 守卫。匹配是穷尽的——漏掉一种情况就是编译错误——而且每个分支都产出同一类型。绑定从模式里自然流出：struct 模式写明它要的字段，<code>..</code> 收走剩下的。",
 
+    "guide.enums.title": "枚举（enum）",
+    "guide.enums.body":
+      "<code>enum</code> 是变体之和，每个变体可以带零个、一个或多个载荷——<code>enum Shape { Circle(i32), Rect(i32, i32), Empty }</code>。构造子经由 enum 的名字书写（<code>Shape::Circle(2)</code>），enum 可以带类型参数（<code>enum Tree[T]</code>）也可以递归，而 <code>match</code> 必须覆盖每个变体——漏掉一种情况就是编译错误。",
+    "guide.enums.body2":
+      "语言预定义了两个 enum：<code>Option[T]</code>（<code>Some</code>/<code>None</code>）与 <code>Result[T, E]</code>（<code>Ok</code>/<code>Err</code>）——<code>Result</code> 上的 <code>?</code> 会把错误原样交还调用方。",
+
     "guide.traits.title": "结构体、trait 与 dyn",
     "guide.traits.body":
       "<code>struct</code> 是具名字段的乘积，<code>enum</code> 是携带数据的变体之和。<code>trait</code> 列出一个类型必须提供的方法，<code>impl</code> 负责提供。只要“任何实现了它的值”都行，参数就写成 <code>dyn Trait</code>，调用经 vtable 派发——trait 的名字本身不能当类型用。",
     "guide.traits.body2":
       "运算符也是 trait：<code>impl Add for Vec2</code> 给你的类型加上 <code>+</code>，<code>impl Eq</code> 给它 <code>==</code>。基本类型保留内建运算符，所以只有你自己的类型可以重载。",
+
+    "guide.tuples.title": "元组",
+    "guide.tuples.body":
+      "元组 <code>(T1, T2, ...)</code> 是匿名的定长乘积，至少两个元素：类型在任意类型位置写成 <code>(i32, string)</code>，元素按位置访问（<code>t.0</code>、<code>t.1</code>，连写如 <code>t.1.0</code> 也行），<code>match</code> 用的那些形状同样能拆开它——<code>let (n, label) = point;</code>。元组不可变：新元组整个替换旧元组。底层上元组就是一个匿名 struct——同样的布局、同样的引用计数。",
 
     "guide.generics.title": "泛型与约束",
     "guide.generics.body":
@@ -151,6 +181,16 @@ export const GUIDE_COPY: Copy = {
     "guide.io.title": "输入与输出",
     "guide.io.body":
       "<code>println</code>/<code>print</code> 写 stdout，<code>eprintln</code> 写 stderr，<code>read_line()</code> 一行一行地供 stdin——playground 的输入框和 <code>rho run</code> 的管道输入喂给的是同一批调用。没有输入可读的程序，读到的自然就是输入结束。",
+
+    "guide.modules.title": "多个文件，一个程序",
+    "guide.modules.body":
+      "<code>import \"geometry.rho\";</code> 把另一个文件拉进来；路径相对引用它的文件解析，文件名的词干就是模块名。所有导入项都经限定名使用——<code>geometry::triangle(6, 4)</code>、<code>geometry::Point</code>——而且什么都不再导出：每个文件只 import 自己用到的东西。循环导入是编译错误，并指出整条链。只有根文件拥有 <code>main</code>；没有 main 的库模块依然合法。<code>rho run</code> 和 <code>rho build</code> 从磁盘解析导入，playground 则用多个标签页编辑一个程序。",
+
+    "guide.testing.title": "测试",
+    "guide.testing.body":
+      "名为 <code>*.test.rho</code> 的文件是测试程序，它的头部行是机器可查的：可选的 <code>// title:</code>，可选的 <code>// expect:</code> 写明 <code>main()</code> 必须返回的值——也就是进程退出状态——以及一条条 <code>// expect-print:</code> 写出完整的 stdout。<code>rho test</code> 会在当前目录下发现这些文件；编译错误或陷阱是“测试失败”，而不是测试器崩溃，退出状态只有全部通过才是 0。",
+    "guide.testing.body2":
+      "要让测试套件在失败之后继续跑完并报告每一处，<code>std/test.rho</code> 让一个会记录的 <code>Suite</code> 在检查之间传递：单条检查从不停下运行，退出码回答是否有任何失败。",
 
     "guide.together.title": "合在一起",
     "guide.together.body":

@@ -16,17 +16,20 @@
         var root = document.documentElement;
         root.dataset.lang = lang;
         root.lang = lang === "zh" ? "zh-CN" : "en";
+        var theme = localStorage.getItem("rho.theme");
+        if (theme === "light" || theme === "dark") root.dataset.theme = theme;
       } catch (error) { /* storage unavailable: the page default (English) stays. */ }
     })();
   </script>
   <link rel="stylesheet" href="../assets/site.css">
   <script type="module" src="../assets/docs.js"></script>
+  <script type="module" src="../assets/chrome.js"></script>
 </head>
 <body>
   <header class="topbar">
     <div class="wrap">
       <a class="brand" href="../"><span class="glyph">ρ</span>rho<span class="tag">0.1</span></a>
-      <nav aria-label="Sections" data-i18n-attr="aria-label:nav.sections">
+      <nav id="site-nav" aria-label="Sections" data-i18n-attr="aria-label:nav.sections">
         <a href="../guide/" data-i18n="nav.guide">Guide</a>
         <a href="../spec/" data-i18n="nav.spec">Spec</a>
         <a href="../interop/" class="optional" data-i18n="nav.interop">Interop</a>
@@ -37,10 +40,20 @@
         <a href="../playground/" data-i18n="nav.playground">Playground</a>
         <a href="https://github.com/play-rho/rho" class="optional" data-i18n="nav.github">GitHub&nbsp;↗</a>
       </nav>
+      <button class="icon-btn" id="search-open" type="button" aria-label="Search" aria-keyshortcuts="Control+K Meta+K">
+        <svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><circle cx="9" cy="9" r="5.5" fill="none" stroke="currentColor" stroke-width="1.8"/><line x1="13" y1="13" x2="17" y2="17" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+      </button>
+      <button class="icon-btn theme-btn" id="theme-toggle" type="button" aria-label="Switch to the light theme" aria-pressed="false">
+        <svg class="icon icon-sun" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="3.4" fill="none" stroke="currentColor" stroke-width="1.7"/><g stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><line x1="10" y1="1.6" x2="10" y2="3.6"/><line x1="10" y1="16.4" x2="10" y2="18.4"/><line x1="1.6" y1="10" x2="3.6" y2="10"/><line x1="16.4" y1="10" x2="18.4" y2="10"/><line x1="4" y1="4" x2="5.4" y2="5.4"/><line x1="14.6" y1="14.6" x2="16" y2="16"/><line x1="4" y1="16" x2="5.4" y2="14.6"/><line x1="14.6" y1="5.4" x2="16" y2="4"/></g></svg>
+        <svg class="icon icon-moon" viewBox="0 0 20 20" aria-hidden="true"><path d="M16.7 12.6 A6.8 6.8 0 1 1 7.4 3.3 A5.4 5.4 0 0 0 16.7 12.6 Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>
+      </button>
       <div class="lang-switch" role="group" aria-label="Language" data-i18n-attr="aria-label:lang.switch.aria">
         <button type="button" class="lang-btn" data-lang-choice="en" aria-pressed="true">EN</button>
         <button type="button" class="lang-btn" data-lang-choice="zh" aria-pressed="false">中文</button>
       </div>
+      <button class="icon-btn nav-toggle" id="nav-toggle" type="button" aria-expanded="false" aria-controls="site-nav" aria-label="Menu">
+        <svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><g stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><line x1="3" y1="5.5" x2="17" y2="5.5"/><line x1="3" y1="10" x2="17" y2="10"/><line x1="3" y1="14.5" x2="17" y2="14.5"/></g></svg>
+      </button>
     </div>
   </header>
 
@@ -49,7 +62,7 @@
       <div class="wrap">
         <p class="eyebrow" data-i18n="examples.eyebrow">The examples</p>
         <h1 data-i18n-html="examples.head">The examples, <em>all runnable</em></h1>
-        <p class="lede" data-i18n-html="examples.lede">LEDE-PAGE</p>
+        <p class="lede" data-i18n-html="examples.lede">Every file in the repository's examples/ directory, on one page. The badge on each card is what its main() must return — the test suite checks it, and so does this browser when you press Run.</p>
         <div class="actions">
           <a class="btn btn-primary" href="../playground/" data-i18n="nav.playground">Playground</a>
           <a class="btn" href="../guide/" data-i18n="nav.guide">Guide</a>
@@ -59,8 +72,8 @@
 
     <div class="wrap">
       <section class="examples-group" id="basics">
-        <h2 data-i18n="examples.group.basics">GROUP-basics</h2>
-        <p data-i18n="examples.group.basics.lede">LEDE-basics</p>
+        <h2 data-i18n="examples.group.basics">First steps</h2>
+        <p data-i18n="examples.group.basics.lede">A function, a loop, the primitive types, and what printing looks like — the shortest tour of the language's daily vocabulary.</p>
         <div class="examples-grid">
         <div class="example-entry">
           <h3 data-example-title="01-fibonacci.rho">Fibonacci</h3>
@@ -127,9 +140,6 @@
             <div class="run-output" data-state="idle" data-i18n="card.idle">Compiles and runs in your browser.</div>
           </figure>
         </div>
-        </div>
-      </section>
-
         <div class="example-entry">
           <h3 data-example-title="31-deferred-init.rho">Deferred initialization</h3>
           <figure class="code-card" data-example="31-deferred-init.rho" data-badge>
@@ -143,9 +153,12 @@
             <div class="run-output" data-state="idle" data-i18n="card.idle">Compiles and runs in your browser.</div>
           </figure>
         </div>
+        </div>
+      </section>
+
       <section class="examples-group" id="functions">
-        <h2 data-i18n="examples.group.functions">GROUP-functions</h2>
-        <p data-i18n="examples.group.functions.lede">LEDE-functions</p>
+        <h2 data-i18n="examples.group.functions">Functions and closures</h2>
+        <p data-i18n="examples.group.functions.lede">Functions are values, closures capture, and a tail call becomes a loop: the shapes that keep a rho program flat.</p>
         <div class="examples-grid">
         <div class="example-entry">
           <h3 data-example-title="09-closures.rho">Closures and function values</h3>
@@ -190,8 +203,8 @@
       </section>
 
       <section class="examples-group" id="types">
-        <h2 data-i18n="examples.group.types">GROUP-types</h2>
-        <p data-i18n="examples.group.types.lede">LEDE-types</p>
+        <h2 data-i18n="examples.group.types">Structs, enums and traits</h2>
+        <p data-i18n="examples.group.types.lede">Your own types, the methods they provide, the operators they overload, and the dyn objects that dispatch through a vtable.</p>
         <div class="examples-grid">
         <div class="example-entry">
           <h3 data-example-title="02-structs-and-traits.rho">Structs and traits</h3>
@@ -262,8 +275,8 @@
       </section>
 
       <section class="examples-group" id="patterns">
-        <h2 data-i18n="examples.group.patterns">GROUP-patterns</h2>
-        <p data-i18n="examples.group.patterns.lede">LEDE-patterns</p>
+        <h2 data-i18n="examples.group.patterns">Pattern matching</h2>
+        <p data-i18n="examples.group.patterns.lede">match as the one construct that takes values apart — guards, or-patterns, ranges, struct shapes, even the characters of a string.</p>
         <div class="examples-grid">
         <div class="example-entry">
           <h3 data-example-title="08-for-and-patterns.rho">For loops and match patterns</h3>
@@ -321,8 +334,8 @@
       </section>
 
       <section class="examples-group" id="collections">
-        <h2 data-i18n="examples.group.collections">GROUP-collections</h2>
-        <p data-i18n="examples.group.collections.lede">LEDE-collections</p>
+        <h2 data-i18n="examples.group.collections">Collections</h2>
+        <p data-i18n="examples.group.collections.lede">Arrays, maps and sets with their memory managed like every other value — snapshots, Options and all.</p>
         <div class="examples-grid">
         <div class="example-entry">
           <h3 data-example-title="04-collections.rho">Collections</h3>
@@ -376,9 +389,6 @@
             <div class="run-output" data-state="idle" data-i18n="card.idle">Compiles and runs in your browser.</div>
           </figure>
         </div>
-        </div>
-      </section>
-
         <div class="example-entry">
           <h3 data-example-title="30-collection-literals.rho">Collection literals</h3>
           <figure class="code-card" data-example="30-collection-literals.rho" data-badge>
@@ -405,9 +415,12 @@
             <div class="run-output" data-state="idle" data-i18n="card.idle">Compiles and runs in your browser.</div>
           </figure>
         </div>
+        </div>
+      </section>
+
       <section class="examples-group" id="text">
-        <h2 data-i18n="examples.group.text">GROUP-text</h2>
-        <p data-i18n="examples.group.text.lede">LEDE-text</p>
+        <h2 data-i18n="examples.group.text">Strings and bytes</h2>
+        <p data-i18n="examples.group.text.lede">Text and byte strings, the casts between numeric kinds, and the byte law that keeps 8-bit arithmetic honest.</p>
         <div class="examples-grid">
         <div class="example-entry">
           <h3 data-example-title="12-casts-and-bytes.rho">Casts and the byte law</h3>
@@ -439,8 +452,8 @@
       </section>
 
       <section class="examples-group" id="errors">
-        <h2 data-i18n="examples.group.errors">GROUP-errors</h2>
-        <p data-i18n="examples.group.errors.lede">LEDE-errors</p>
+        <h2 data-i18n="examples.group.errors">Errors and IO</h2>
+        <p data-i18n="examples.group.errors.lede">Failure as a value with Result and ?, plus the two standard streams and stdin — what a program says and what it hears.</p>
         <div class="examples-grid">
         <div class="example-entry">
           <h3 data-example-title="03-result.rho">Result and the ? operator</h3>
@@ -485,8 +498,8 @@
       </section>
 
       <section class="examples-group" id="memory">
-        <h2 data-i18n="examples.group.memory">GROUP-memory</h2>
-        <p data-i18n="examples.group.memory.lede">LEDE-memory</p>
+        <h2 data-i18n="examples.group.memory">Memory</h2>
+        <p data-i18n="examples.group.memory.lede">Deterministic lifetimes with weak[T], and the bounds story: checks everywhere, elided where the compiler can prove them.</p>
         <div class="examples-grid">
         <div class="example-entry">
           <h3 data-example-title="05-weak.rho">Deterministic lifetimes with weak[T]</h3>
@@ -518,8 +531,8 @@
       </section>
 
       <section class="examples-group" id="stdlib">
-        <h2 data-i18n="examples.group.stdlib">GROUP-stdlib</h2>
-        <p data-i18n="examples.group.stdlib.lede">LEDE-stdlib</p>
+        <h2 data-i18n="examples.group.stdlib">The standard library</h2>
+        <p data-i18n="examples.group.stdlib.lede">Real jobs through std's units: a checksummed payload, a pendulum table, a build runner's retry line, a wave file sounded and decoded. The imports name the units, and each card compiles as a project over the real sources.</p>
         <div class="examples-grid">
         <div class="example-entry">
           <h3 data-example-title="33-transport-checksum.rho">Transport checksum — base64 and CRC-32 together</h3>
@@ -564,8 +577,8 @@
       </section>
 
       <section class="examples-group" id="capstone">
-        <h2 data-i18n="examples.group.capstone">GROUP-capstone</h2>
-        <p data-i18n="examples.group.capstone.lede">LEDE-capstone</p>
+        <h2 data-i18n="examples.group.capstone">The capstone</h2>
+        <p data-i18n="examples.group.capstone.lede">One small program using traits, maps and tuples together — the one to copy when starting your own.</p>
         <div class="examples-grid">
         <div class="example-entry">
           <h3 data-example-title="25-word-frequency.rho">Word frequency — traits, maps and tuples together</h3>

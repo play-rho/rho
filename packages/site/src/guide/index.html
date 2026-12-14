@@ -16,17 +16,20 @@
         var root = document.documentElement;
         root.dataset.lang = lang;
         root.lang = lang === "zh" ? "zh-CN" : "en";
+        var theme = localStorage.getItem("rho.theme");
+        if (theme === "light" || theme === "dark") root.dataset.theme = theme;
       } catch (error) { /* storage unavailable: the page default (English) stays. */ }
     })();
   </script>
   <link rel="stylesheet" href="../assets/site.css">
   <script type="module" src="../assets/docs.js"></script>
+  <script type="module" src="../assets/chrome.js"></script>
 </head>
 <body>
   <header class="topbar">
     <div class="wrap">
       <a class="brand" href="../"><span class="glyph">ρ</span>rho<span class="tag">0.1</span></a>
-      <nav aria-label="Sections" data-i18n-attr="aria-label:nav.sections">
+      <nav id="site-nav" aria-label="Sections" data-i18n-attr="aria-label:nav.sections">
         <a href="./" aria-current="page" data-i18n="nav.guide">Guide</a>
         <a href="../spec/" data-i18n="nav.spec">Spec</a>
         <a href="../interop/" class="optional" data-i18n="nav.interop">Interop</a>
@@ -37,10 +40,20 @@
         <a href="../playground/" data-i18n="nav.playground">Playground</a>
         <a href="https://github.com/play-rho/rho" class="optional" data-i18n="nav.github">GitHub&nbsp;↗</a>
       </nav>
+      <button class="icon-btn" id="search-open" type="button" aria-label="Search" aria-keyshortcuts="Control+K Meta+K">
+        <svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><circle cx="9" cy="9" r="5.5" fill="none" stroke="currentColor" stroke-width="1.8"/><line x1="13" y1="13" x2="17" y2="17" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+      </button>
+      <button class="icon-btn theme-btn" id="theme-toggle" type="button" aria-label="Switch to the light theme" aria-pressed="false">
+        <svg class="icon icon-sun" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="3.4" fill="none" stroke="currentColor" stroke-width="1.7"/><g stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><line x1="10" y1="1.6" x2="10" y2="3.6"/><line x1="10" y1="16.4" x2="10" y2="18.4"/><line x1="1.6" y1="10" x2="3.6" y2="10"/><line x1="16.4" y1="10" x2="18.4" y2="10"/><line x1="4" y1="4" x2="5.4" y2="5.4"/><line x1="14.6" y1="14.6" x2="16" y2="16"/><line x1="4" y1="16" x2="5.4" y2="14.6"/><line x1="14.6" y1="5.4" x2="16" y2="4"/></g></svg>
+        <svg class="icon icon-moon" viewBox="0 0 20 20" aria-hidden="true"><path d="M16.7 12.6 A6.8 6.8 0 1 1 7.4 3.3 A5.4 5.4 0 0 0 16.7 12.6 Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>
+      </button>
       <div class="lang-switch" role="group" aria-label="Language" data-i18n-attr="aria-label:lang.switch.aria">
         <button type="button" class="lang-btn" data-lang-choice="en" aria-pressed="true">EN</button>
         <button type="button" class="lang-btn" data-lang-choice="zh" aria-pressed="false">中文</button>
       </div>
+      <button class="icon-btn nav-toggle" id="nav-toggle" type="button" aria-expanded="false" aria-controls="site-nav" aria-label="Menu">
+        <svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><g stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><line x1="3" y1="5.5" x2="17" y2="5.5"/><line x1="3" y1="10" x2="17" y2="10"/><line x1="3" y1="14.5" x2="17" y2="14.5"/></g></svg>
+      </button>
     </div>
   </header>
 
@@ -50,7 +63,7 @@
         <p class="eyebrow" data-i18n="guide.eyebrow">The guide</p>
         <h1 data-i18n-html="guide.head">The language, <em>one runnable step</em> at a time</h1>
         <p class="lede" data-i18n-html="guide.lede">
-          Thirteen short sections take the language apart, and every card on this page compiles and
+          Seventeen short sections take the language apart, and every card on this page compiles and
           runs right here — most are the repository's own example files, the rest are pinned by the
           same test suite. Press Run wherever curiosity strikes.
         </p>
@@ -230,6 +243,67 @@ fn main() -> i32 {
         </div>
       </section>
 
+      <section class="guide-stop" id="enums">
+        <div>
+          <h2 data-i18n="guide.enums.title">Enums</h2>
+          <p data-i18n-html="guide.enums.body">
+            An <code>enum</code> is a sum of variants, and a variant carries zero, one or several
+            payloads — <code>enum Shape { Circle(i32), Rect(i32, i32), Empty }</code>. Constructors
+            are spelled through the enum's name (<code>Shape::Circle(2)</code>), enums can be
+            generic (<code>enum Tree[T]</code>) and recursive, and <code>match</code> must cover
+            every variant — a missing case is a compile error.
+          </p>
+          <p data-i18n-html="guide.enums.body2">
+            Two enums come predefined: <code>Option[T]</code> (<code>Some</code>/<code>None</code>)
+            and <code>Result[T, E]</code> (<code>Ok</code>/<code>Err</code>) — and
+            <code>?</code> on a <code>Result</code> hands the error straight back to the caller.
+          </p>
+        </div>
+        <div class="guide-cards">
+          <figure class="code-card" data-inline data-expect="247" data-name="enums.rho">
+            <figcaption class="code-card-bar">
+              <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="name">enums.rho</span>
+              <span class="card-expect" data-badge></span>
+              <button class="btn btn-small btn-run" type="button" data-i18n="pg.run">Run</button>
+            </figcaption>
+            <pre class="code"><code><!-- @rho
+// A variant carries zero, one or several payloads; constructors
+// are spelled through the enum's name.
+enum Shape {
+  Circle(i32),
+  Rect(i32, i32),
+  Empty,
+}
+
+// match must cover every variant: a missing case does not compile.
+fn area(s: Shape) -> i32 {
+  match s {
+    Shape::Circle(r) => 3 * r * r,
+    Shape::Rect(w, h) => w * h,
+    Shape::Empty => 0,
+  }
+}
+
+fn main() -> i32 {
+  let total = area(Shape::Circle(2)) + area(Shape::Rect(3, 4)) + area(Shape::Empty);
+
+  // Option and Result are the two enums the language predefines;
+  // `?` on a Result hands the error back to the caller.
+  let maybe: Option[i32] = Option::Some(7);
+  let mut seven = 0;
+  match maybe {
+    Option::Some(v) => { seven = v; }
+    Option::None => { seven = 0; }
+  }
+  total * 10 + seven
+}
+--></code></pre>
+            <div class="run-output" data-state="idle" data-i18n="card.idle">Compiles and runs in your browser.</div>
+          </figure>
+        </div>
+      </section>
+
       <section class="guide-stop" id="traits">
         <div>
           <h2 data-i18n="guide.traits.title">Structs, traits and dyn</h2>
@@ -261,6 +335,33 @@ fn main() -> i32 {
             <figcaption class="code-card-bar">
               <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
               <span class="name">21-dynamic-dispatch.rho</span>
+              <span class="card-expect" data-badge></span>
+              <button class="btn btn-small btn-run" type="button" data-i18n="pg.run">Run</button>
+            </figcaption>
+            <pre class="code"><code><!-- @code --></code></pre>
+            <div class="run-output" data-state="idle" data-i18n="card.idle">Compiles and runs in your browser.</div>
+          </figure>
+        </div>
+      </section>
+
+      <section class="guide-stop" id="tuples">
+        <div>
+          <h2 data-i18n="guide.tuples.title">Tuples</h2>
+          <p data-i18n-html="guide.tuples.body">
+            A tuple <code>(T1, T2, ...)</code> is an anonymous fixed-size product of at least two
+            elements: the type is written <code>(i32, string)</code> in any type position, elements
+            are positional (<code>t.0</code>, <code>t.1</code>, nested chains like
+            <code>t.1.0</code>), and the same shapes <code>match</code> uses take them apart —
+            <code>let (n, label) = point;</code>. They are immutable: a new tuple replaces the old
+            one whole. Underneath a tuple is an anonymous struct — same layout, same reference
+            counting.
+          </p>
+        </div>
+        <div class="guide-cards">
+          <figure class="code-card" data-example="22-tuples-and-operators.rho" data-badge>
+            <figcaption class="code-card-bar">
+              <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="name">22-tuples-and-operators.rho</span>
               <span class="card-expect" data-badge></span>
               <button class="btn btn-small btn-run" type="button" data-i18n="pg.run">Run</button>
             </figcaption>
@@ -353,7 +454,8 @@ fn main() -> i32 {
           <p data-i18n-html="guide.collections.body2">
             Arrays and Bytes index: <code>a[i]</code> reads, <code>a[i] = v</code> writes —
             the same bounds check <code>.get(i) / .set(i, v)</code> carry, the same trap
-            record. Writes go to arrays only, no <code>mut</code> needed.
+            record. A Bytes write stores the value's low 8 bits, so compound forms wrap at
+            the byte edge. No <code>mut</code> needed.
           </p>
         </div>
         <div class="guide-cards">
@@ -534,6 +636,111 @@ fn main() -> i32 {
               <button class="btn btn-small btn-run" type="button" data-i18n="pg.run">Run</button>
             </figcaption>
             <pre class="code"><code><!-- @code --></code></pre>
+            <div class="run-output" data-state="idle" data-i18n="card.idle">Compiles and runs in your browser.</div>
+          </figure>
+        </div>
+      </section>
+
+      <section class="guide-stop" id="modules">
+        <div>
+          <h2 data-i18n="guide.modules.title">Several files, one program</h2>
+          <p data-i18n-html="guide.modules.body">
+            <code>import "geometry.rho";</code> pulls in another file; the path resolves relative
+            to the importing file, and the file's stem becomes the module's name. Every imported
+            item is used qualified — <code>geometry::triangle(6, 4)</code>,
+            <code>geometry::Point</code> — and nothing is re-exported: each file imports exactly
+            what it uses. Cycles are compile errors naming the chain. Only the root file owns
+            <code>main</code>; a library module without one stays valid. <code>rho run</code> and
+            <code>rho build</code> resolve imports from disk, and the playground edits a program
+            across several tabs.
+          </p>
+        </div>
+        <div class="guide-cards">
+          <figure class="code-card" data-project data-expect="12" data-name="modules.rho">
+            <figcaption class="code-card-bar">
+              <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="name">main.rho + geometry.rho</span>
+              <span class="card-expect" data-badge></span>
+              <button class="btn btn-small btn-run" type="button" data-i18n="pg.run">Run</button>
+            </figcaption>
+            <div class="project-panes">
+              <pre class="code" data-file="main.rho"><code><!-- @rho
+// One file pulls in another: the stem is the module's name, and
+// every imported item is used through it — geometry::triangle.
+// Nothing re-exports: each file imports what it uses, and a
+// cycle would be a compile error naming the chain.
+import "geometry.rho";
+
+fn main() -> i32 {
+  geometry::triangle(6, 4)
+}
+--></code></pre>
+              <pre class="code" data-file="geometry.rho"><code><!-- @rho
+// A library module: no main here — only the root file owns one.
+pub fn triangle(base: i32, height: i32) -> i32 {
+  base * height / 2
+}
+--></code></pre>
+            </div>
+            <div class="run-output" data-state="idle" data-i18n="card.idle">Compiles and runs in your browser.</div>
+          </figure>
+        </div>
+      </section>
+
+      <section class="guide-stop" id="testing">
+        <div>
+          <h2 data-i18n="guide.testing.title">Tests</h2>
+          <p data-i18n-html="guide.testing.body">
+            A file named <code>*.test.rho</code> is a test program, and its header lines are
+            machine-checkable: an optional <code>// title:</code>, an optional
+            <code>// expect:</code> stating what <code>main()</code> must return — the process
+            exit status — and repeated <code>// expect-print:</code> lines for the whole stdout.
+            <code>rho test</code> discovers those files under the current directory; a compile
+            error or a trap is a failed test rather than a crashed runner, and the exit status is
+            0 only when every test passed.
+          </p>
+          <p data-i18n-html="guide.testing.body2">
+            For suites that must continue past a failure and report every one,
+            <code>std/test.rho</code> threads a recording <code>Suite</code> through its checks:
+            a check never stops the run, and the exit code answers whether anything failed.
+          </p>
+        </div>
+        <div class="guide-cards">
+          <figure class="code-card" data-inline data-needs="test.rho" data-expect="0" data-name="digit.test.rho">
+            <figcaption class="code-card-bar">
+              <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="name">digit.test.rho</span>
+              <span class="card-expect" data-badge></span>
+              <button class="btn btn-small btn-run" type="button" data-i18n="pg.run">Run</button>
+            </figcaption>
+            <pre class="code"><code><!-- @rho
+// title: digit parsing
+// expect: 0
+// expect-print: 3 checks, all passed
+//
+// A *.test.rho file is a test program: `rho test` reads these
+// header lines, runs main, and requires the exit status and the
+// printed lines it declares.
+
+import "test.rho";
+
+fn digit(c: char) -> i32 {
+  let n = c as i32 - '0' as i32;
+  if n < 0 || n > 9 { 0 } else { n }
+}
+
+fn main() -> i32 {
+  let s = test::suiteNew();
+  let s = test::eqI32(s, "'0' is 0", digit('0'), 0);
+  let s = test::eqI32(s, "'9' is 9", digit('9'), 9);
+  let s = test::eqI32(s, "'z' clamps to 0", digit('z'), 0);
+  if test::failed(s) {
+    println(test::report(s));
+  }
+  println("${test::checked(s)} checks, all passed");
+  test::exitCode(s)
+}
+--></code></pre>
             <div class="run-output" data-state="idle" data-i18n="card.idle">Compiles and runs in your browser.</div>
           </figure>
         </div>
