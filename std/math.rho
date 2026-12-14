@@ -259,8 +259,7 @@ pub fn sqrt(x: f64) -> f64 {
   if r > 1.3999999999999999e-146 {
     let sq = twoProduct(r, r);
     let resid = sq.0 - x + sq.1;
-    let out = r - resid / (2.0 * r);
-    return out;
+    return r - resid / (2.0 * r);
   }
   r
 }
@@ -697,11 +696,10 @@ fn tanKernel(x0: f64, y0: f64, iy: i32) -> f64 {
 fn reduce(x: f64) -> (i32, f64, f64) {
   let ax = absF(x);
   if ax <= 7.85398483276367076478e-1 {
-    let out = (0, x, 0.0);
-    return out;
+    return (0, x, 0.0);
   }
   let y = x * 0.6366197723675814;
-  let mut nf = 0.0;
+  let nf: f64;
   if x >= 0.0 {
     nf = floorF(y + 0.5);
   } else {
@@ -823,8 +821,8 @@ pub fn atan(x: f64) -> f64 {
     return atanPoly(x, -1);
   }
   // Reduce into one of the four segments (on |x|, like msun).
-  let mut id = 0;
-  let mut v = ax;
+  let id: i32;
+  let v: f64;
   if ax < 1.1875 {
     if ax < 0.6875 {
       id = 0;
@@ -918,7 +916,7 @@ pub fn asin(x: f64) -> f64 {
   let p = t * asinPS(t);
   let q = 1.0 + t * asinQS(t);
   let s = sqrt(t);
-  let mut bigT = 0.0;
+  let bigT: f64;
   if ax >= 9.74999904632568359375e-1 {
     let ww = p / q;
     bigT = 1.57079632679489655800 - (2.0 * (s + s * ww) - 6.12323399573676603587e-17);
@@ -1070,7 +1068,7 @@ pub fn atan2(y: f64, x: f64) -> f64 {
   let iy = hiBits(absF(y));
   let ix = hiBits(absF(x));
   let k = iy - ix >> 20;
-  let mut z = 0.0;
+  let z: f64;
   if k > 60 {
     // |y|/|x| > 2^60: the answer is pi/2 to within one rounding, so the
     // quadrant folds away (msun folds m with &= 1 here).
@@ -1295,10 +1293,10 @@ pub fn fmod(x: f64, y: f64) -> f64 {
   let axAbs = absF(x);
   let ayAbs = absF(y);
   let smallestNormal = 2.2250738585072014e-308;
-  let mut mx: i64 = 0;
-  let mut my: i64 = 0;
-  let mut ex: i32 = 0;
-  let mut ey: i32 = 0;
+  let mx: i64;
+  let my: i64;
+  let ex: i32;
+  let ey: i32;
   if axAbs < smallestNormal {
     mx = (axAbs / pow2(-1074)) as i64;
     ex = -1074;
@@ -1319,7 +1317,7 @@ pub fn fmod(x: f64, y: f64) -> f64 {
   }
 
   let mut r: i64 = 0;
-  let mut scale: i32 = 0;
+  let scale: i32;
   if ex >= ey {
     // Reduce mx*2^(ex-ey) modulo my. The integer mod starts the remainder
     // below my (and covers ex == ey outright), then one doubling per

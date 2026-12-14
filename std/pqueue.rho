@@ -66,12 +66,10 @@ pub fn isEmpty[T](h: Heap[T]) -> bool {
 
 /// The minimum element without removing it; None when empty.
 pub fn peek[T](h: Heap[T]) -> Option[T] {
-  let none: Option[T] = Option::None;
   if h.a.len() == 0 {
-    return none;
+    return Option::None;
   }
-  let some: Option[T] = Option::Some(h.a[0]);
-  some
+  Option::Some(h.a[0])
 }
 
 /// Add `v`, restoring the heap property by sifting it up. O(log n).

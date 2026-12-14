@@ -707,6 +707,58 @@ describe("strings: string <-> bytes conversions", () => {
     );
   });
 
+  // The qualified spelling the builtins doc prints compiles and agrees with
+  // the method form byte for byte (same str_into_bytes builtin underneath).
+  it("string::into_bytes is the qualified spelling of the method form", async () => {
+    await runMain(
+      `
+      fn main() -> i32 {
+        let qualified = string::into_bytes("hi");
+        let s = "hi";
+        let method = s.into_bytes();
+        if qualified.len() != method.len() {
+          return 1;
+        }
+        let mut i = 0;
+        while i < qualified.len() {
+          if qualified.get(i) != method.get(i) {
+            return 2;
+          }
+          i += 1;
+        }
+        if string::into_bytes("").len() != 0 {
+          return 3;
+        }
+        return qualified.len();
+      }`,
+      2,
+    );
+  });
+
+  it("rejects string::into_bytes with wrong arity or a bytes argument", () => {
+    reject(
+      `fn main() -> i32 {
+        match string::into_bytes() {
+          Some(_) => {
+            return 1;
+          }
+          None => {
+            return 0;
+          }
+        }
+      }`,
+      "string::into_bytes expects 1 argument",
+    );
+    reject(
+      `fn main() -> i32 {
+        let mut b = bytes_new();
+        b.push(65);
+        return string::into_bytes(b).len();
+      }`,
+      "string::into_bytes string",
+    );
+  });
+
   it("rejects string::from_bytes on a string argument and from_bytes with wrong arity", () => {
     reject(
       `fn main() -> i32 {

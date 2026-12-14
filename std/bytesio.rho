@@ -112,11 +112,11 @@ pub fn skip(b: Bytes, pos: i32, n: i32) -> Result[i32, BIOErr] {
   Result::Ok(pos + n)
 }
 
-// The bytes at `pos` assembled into an i64, `n` wide (n <= 8): `loadLE`
-// takes the low byte first, `loadBE` the high byte first. Both are pure
-// shift-and-or assembly, so the i64 already holds the two's-complement
-// reading of the bytes. Callers validate `pos` and `n` first.
-fn loadLE(b: Bytes, pos: i32, n: i32) -> i64 {
+/// The bytes at `pos` assembled into an i64, `n` wide (n <= 8): `loadLE`
+/// takes the low byte first, `loadBE` the high byte first. Both are pure
+/// shift-and-or assembly, so the i64 already holds the two's-complement
+/// reading of the bytes. Callers validate `pos` and `n` first.
+pub fn loadLE(b: Bytes, pos: i32, n: i32) -> i64 {
   let mut v: i64 = 0;
   let mut i = n;
   while i > 0 {
@@ -126,7 +126,7 @@ fn loadLE(b: Bytes, pos: i32, n: i32) -> i64 {
   v
 }
 
-fn loadBE(b: Bytes, pos: i32, n: i32) -> i64 {
+pub fn loadBE(b: Bytes, pos: i32, n: i32) -> i64 {
   let mut v: i64 = 0;
   let mut i = 0;
   while i < n {
@@ -148,17 +148,13 @@ pub fn readU8(b: Bytes, pos: i32) -> Result[(i32, i32), BIOErr] {
 
 /// One byte sign-extended to i32: 0x80 reads as -128.
 pub fn readI8(b: Bytes, pos: i32) -> Result[(i32, i32), BIOErr] {
-  match readU8(b, pos) {
-    Result::Ok((v, next)) => {
-      let sv = if v >= 0x80 {
-        v - 0x100
-      } else {
-        v
-      };
-      Result::Ok((sv, next))
-    },
-    Result::Err(e) => Result::Err(e),
-  }
+  let (v, next) = readU8(b, pos)?;
+  let sv = if v >= 0x80 {
+    v - 0x100
+  } else {
+    v
+  };
+  Result::Ok((sv, next))
 }
 
 /// Two bytes little-endian, 0..65535.
@@ -180,32 +176,24 @@ pub fn readU16BE(b: Bytes, pos: i32) -> Result[(i32, i32), BIOErr] {
 
 /// Two bytes little-endian, sign-extended: 0xFF 0xFF is -1, not 65535.
 pub fn readI16LE(b: Bytes, pos: i32) -> Result[(i32, i32), BIOErr] {
-  match readU16LE(b, pos) {
-    Result::Ok((v, next)) => {
-      let sv = if v >= 0x8000 {
-        v - 0x10000
-      } else {
-        v
-      };
-      Result::Ok((sv, next))
-    },
-    Result::Err(e) => Result::Err(e),
-  }
+  let (v, next) = readU16LE(b, pos)?;
+  let sv = if v >= 0x8000 {
+    v - 0x10000
+  } else {
+    v
+  };
+  Result::Ok((sv, next))
 }
 
 /// Two bytes big-endian, sign-extended.
 pub fn readI16BE(b: Bytes, pos: i32) -> Result[(i32, i32), BIOErr] {
-  match readU16BE(b, pos) {
-    Result::Ok((v, next)) => {
-      let sv = if v >= 0x8000 {
-        v - 0x10000
-      } else {
-        v
-      };
-      Result::Ok((sv, next))
-    },
-    Result::Err(e) => Result::Err(e),
-  }
+  let (v, next) = readU16BE(b, pos)?;
+  let sv = if v >= 0x8000 {
+    v - 0x10000
+  } else {
+    v
+  };
+  Result::Ok((sv, next))
 }
 
 /// Four bytes little-endian as the two's-complement i32 the bits spell.

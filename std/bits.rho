@@ -249,34 +249,20 @@ pub fn bitsAlign(bitPos: i32) -> i32 {
 /// bitPos + n on success; fails without touching it otherwise.
 pub fn readBitsMSB(b: Bytes, bitPos: i32, n: i32) -> Result[(i32, i32), bytesio::BIOErr] {
   if n < 0 || n > 32 {
-    let err = bytesio::BIOErr { msg: "bit width out of range", pos: bitPos };
-    return Result::Err(err);
+    return Result::Err(bytesio::BIOErr { msg: "bit width out of range", pos: bitPos });
   }
-  let r = read64MSB(b, bitPos, n);
-  match r {
-    Result::Ok((v, next)) => {
-      let out = (v as i32, next);
-      Result::Ok(out)
-    },
-    Result::Err(e) => Result::Err(e),
-  }
+  let (v, next) = read64MSB(b, bitPos, n)?;
+  Result::Ok((v as i32, next))
 }
 
 /// Read `n` bits LSB-first (n in 0..=32): the first bit read is bit 0 of the
 /// value, so the returned i32 holds the bits as a little-endian field value.
 pub fn readBitsLSB(b: Bytes, bitPos: i32, n: i32) -> Result[(i32, i32), bytesio::BIOErr] {
   if n < 0 || n > 32 {
-    let err = bytesio::BIOErr { msg: "bit width out of range", pos: bitPos };
-    return Result::Err(err);
+    return Result::Err(bytesio::BIOErr { msg: "bit width out of range", pos: bitPos });
   }
-  let r = read64LSB(b, bitPos, n);
-  match r {
-    Result::Ok((v, next)) => {
-      let out = (v as i32, next);
-      Result::Ok(out)
-    },
-    Result::Err(e) => Result::Err(e),
-  }
+  let (v, next) = read64LSB(b, bitPos, n)?;
+  Result::Ok((v as i32, next))
 }
 
 /// Read `n` bits MSB-first as i64 (n in 0..=64).
@@ -309,20 +295,9 @@ fn checkRange(b: Bytes, bitPos: i32, n: i32, max: i32) -> Result[i32, bytesio::B
 fn read64MSB(b: Bytes, bitPos: i32, n: i32) -> Result[(i64, i32), bytesio::BIOErr] {
   let _ = checkRange(b, bitPos, n, 64)?;
   if n > 39 {
-    let hiR = read64MSB(b, bitPos, n - 32);
-    match hiR {
-      Result::Ok((hi, mid)) => {
-        let loR = read64MSB(b, mid, 32);
-        match loR {
-          Result::Ok((lo, next)) => {
-            let out = hi << 32 | lo;
-            Result::Ok((out, next))
-          },
-          Result::Err(e) => Result::Err(e),
-        }
-      },
-      Result::Err(e) => Result::Err(e),
-    }
+    let (hi, mid) = read64MSB(b, bitPos, n - 32)?;
+    let (lo, next) = read64MSB(b, mid, 32)?;
+    Result::Ok((hi << 32 | lo, next))
   } else {
     let off = bitPos & 7;
     let first = bitPos >> 3;
@@ -334,7 +309,7 @@ fn read64MSB(b: Bytes, bitPos: i32, n: i32) -> Result[(i64, i32), bytesio::BIOEr
     } else {
       need
     };
-    let v = loadBE(b, first, count);
+    let v = bytesio::loadBE(b, first, count);
     let shifted = v >> count * 8 - off - n & mask64(n);
     Result::Ok((shifted, bitPos + n))
   }
@@ -345,20 +320,9 @@ fn read64MSB(b: Bytes, bitPos: i32, n: i32) -> Result[(i64, i32), bytesio::BIOEr
 fn read64LSB(b: Bytes, bitPos: i32, n: i32) -> Result[(i64, i32), bytesio::BIOErr] {
   let _ = checkRange(b, bitPos, n, 64)?;
   if n > 39 {
-    let loR = read64LSB(b, bitPos, 32);
-    match loR {
-      Result::Ok((lo, mid)) => {
-        let hiR = read64LSB(b, mid, n - 32);
-        match hiR {
-          Result::Ok((hi, next)) => {
-            let out = lo | hi << 32;
-            Result::Ok((out, next))
-          },
-          Result::Err(e) => Result::Err(e),
-        }
-      },
-      Result::Err(e) => Result::Err(e),
-    }
+    let (lo, mid) = read64LSB(b, bitPos, 32)?;
+    let (hi, next) = read64LSB(b, mid, n - 32)?;
+    Result::Ok((lo | hi << 32, next))
   } else {
     let off = bitPos & 7;
     let first = bitPos >> 3;
@@ -368,31 +332,8 @@ fn read64LSB(b: Bytes, bitPos: i32, n: i32) -> Result[(i64, i32), bytesio::BIOEr
     } else {
       need
     };
-    let v = loadLE(b, first, count);
+    let v = bytesio::loadLE(b, first, count);
     let shifted = v >> off & mask64(n);
     Result::Ok((shifted, bitPos + n))
   }
-}
-
-// The bytes at `pos` assembled into an i64, `n` wide (n <= 8): `loadLE`
-// takes the low byte first, `loadBE` the high byte first. Callers keep
-// pos..pos+n inside the buffer.
-fn loadLE(b: Bytes, pos: i32, n: i32) -> i64 {
-  let mut v: i64 = 0;
-  let mut i = n;
-  while i > 0 {
-    i -= 1;
-    v = v << 8 | b[pos + i] as i64;
-  }
-  v
-}
-
-fn loadBE(b: Bytes, pos: i32, n: i32) -> i64 {
-  let mut v: i64 = 0;
-  let mut i = 0;
-  while i < n {
-    v = v << 8 | b[pos + i] as i64;
-    i += 1;
-  }
-  v
 }

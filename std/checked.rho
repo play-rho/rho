@@ -5,6 +5,10 @@
 // function here answers Some of the mathematical result when it fits the
 // width, None when it does not.
 //
+// The i64 forms are NAMES, not overloads: rho's overload resolution would
+// make every literal call site ambiguous (an unsuffixed literal fits both
+// widths), so a checked-arithmetic module wants the width spelled at the
+// call site.
 // LAW (pinned at the exact boundaries by std/tests/checked_api.rho, which
 // compiles this module through the real pipeline and leak-checks every run;
 // the laws match Rust's checked_* family and the wasm instruction set):
@@ -30,7 +34,7 @@
 //
 // version: 1.1.0
 
-fn add(a: i32, b: i32) -> Option[i32] {
+pub fn add(a: i32, b: i32) -> Option[i32] {
   let t = a + b;
   let ovf = (a ^ t) & (b ^ t) < 0;
   if ovf {
@@ -40,7 +44,7 @@ fn add(a: i32, b: i32) -> Option[i32] {
   }
 }
 
-fn sub(a: i32, b: i32) -> Option[i32] {
+pub fn sub(a: i32, b: i32) -> Option[i32] {
   let t = a - b;
   let ovf = (a ^ b) & (a ^ t) < 0;
   if ovf {
@@ -50,7 +54,7 @@ fn sub(a: i32, b: i32) -> Option[i32] {
   }
 }
 
-fn mul(a: i32, b: i32) -> Option[i32] {
+pub fn mul(a: i32, b: i32) -> Option[i32] {
   let p = a as i64 * b as i64;
   if p < -2147483648i64 || p > 2147483647i64 {
     Option::None
@@ -59,7 +63,7 @@ fn mul(a: i32, b: i32) -> Option[i32] {
   }
 }
 
-fn div(a: i32, b: i32) -> Option[i32] {
+pub fn div(a: i32, b: i32) -> Option[i32] {
   if b == 0 || a == -2147483647 - 1 && b == -1 {
     Option::None
   } else {
@@ -67,7 +71,7 @@ fn div(a: i32, b: i32) -> Option[i32] {
   }
 }
 
-fn rem(a: i32, b: i32) -> Option[i32] {
+pub fn rem(a: i32, b: i32) -> Option[i32] {
   if b == 0 {
     Option::None
   } else {
@@ -75,7 +79,7 @@ fn rem(a: i32, b: i32) -> Option[i32] {
   }
 }
 
-fn add64(a: i64, b: i64) -> Option[i64] {
+pub fn add64(a: i64, b: i64) -> Option[i64] {
   let t = a + b;
   let ovf = (a ^ t) & (b ^ t) < 0i64;
   if ovf {
@@ -85,7 +89,7 @@ fn add64(a: i64, b: i64) -> Option[i64] {
   }
 }
 
-fn sub64(a: i64, b: i64) -> Option[i64] {
+pub fn sub64(a: i64, b: i64) -> Option[i64] {
   let t = a - b;
   let ovf = (a ^ b) & (a ^ t) < 0i64;
   if ovf {
@@ -95,7 +99,7 @@ fn sub64(a: i64, b: i64) -> Option[i64] {
   }
 }
 
-fn mul64(a: i64, b: i64) -> Option[i64] {
+pub fn mul64(a: i64, b: i64) -> Option[i64] {
   let t = a * b;
   if b == 0i64 {
     Option::Some(t)
@@ -116,7 +120,7 @@ fn mul64(a: i64, b: i64) -> Option[i64] {
   }
 }
 
-fn div64(a: i64, b: i64) -> Option[i64] {
+pub fn div64(a: i64, b: i64) -> Option[i64] {
   if b == 0i64 || a == -9223372036854775807i64 - 1 && b == -1i64 {
     Option::None
   } else {
@@ -124,7 +128,7 @@ fn div64(a: i64, b: i64) -> Option[i64] {
   }
 }
 
-fn rem64(a: i64, b: i64) -> Option[i64] {
+pub fn rem64(a: i64, b: i64) -> Option[i64] {
   if b == 0i64 {
     Option::None
   } else {
@@ -141,27 +145,27 @@ fn rem64(a: i64, b: i64) -> Option[i64] {
 // the same at every width; the i64 forms exist so a wrapping call site reads
 // the same at either width.
 
-fn wrappingAdd(a: i32, b: i32) -> i32 {
+pub fn wrappingAdd(a: i32, b: i32) -> i32 {
   a + b
 }
 
-fn wrappingSub(a: i32, b: i32) -> i32 {
+pub fn wrappingSub(a: i32, b: i32) -> i32 {
   a - b
 }
 
-fn wrappingMul(a: i32, b: i32) -> i32 {
+pub fn wrappingMul(a: i32, b: i32) -> i32 {
   a * b
 }
 
-fn wrappingAdd64(a: i64, b: i64) -> i64 {
+pub fn wrappingAdd64(a: i64, b: i64) -> i64 {
   a + b
 }
 
-fn wrappingSub64(a: i64, b: i64) -> i64 {
+pub fn wrappingSub64(a: i64, b: i64) -> i64 {
   a - b
 }
 
-fn wrappingMul64(a: i64, b: i64) -> i64 {
+pub fn wrappingMul64(a: i64, b: i64) -> i64 {
   a * b
 }
 
@@ -173,7 +177,7 @@ fn wrappingMul64(a: i64, b: i64) -> i64 {
 // follows the sign of the product itself. In-range operands answer the
 // mathematical result, exactly like the checked forms.
 
-fn saturatingAdd(a: i32, b: i32) -> i32 {
+pub fn saturatingAdd(a: i32, b: i32) -> i32 {
   match add(a, b) {
     Some(v) => v,
     None => {
@@ -186,7 +190,7 @@ fn saturatingAdd(a: i32, b: i32) -> i32 {
   }
 }
 
-fn saturatingSub(a: i32, b: i32) -> i32 {
+pub fn saturatingSub(a: i32, b: i32) -> i32 {
   match sub(a, b) {
     Some(v) => v,
     None => {
@@ -199,7 +203,7 @@ fn saturatingSub(a: i32, b: i32) -> i32 {
   }
 }
 
-fn saturatingMul(a: i32, b: i32) -> i32 {
+pub fn saturatingMul(a: i32, b: i32) -> i32 {
   match mul(a, b) {
     Some(v) => v,
     None => {
@@ -212,7 +216,7 @@ fn saturatingMul(a: i32, b: i32) -> i32 {
   }
 }
 
-fn saturatingAdd64(a: i64, b: i64) -> i64 {
+pub fn saturatingAdd64(a: i64, b: i64) -> i64 {
   match add64(a, b) {
     Some(v) => v,
     None => {
@@ -225,7 +229,7 @@ fn saturatingAdd64(a: i64, b: i64) -> i64 {
   }
 }
 
-fn saturatingSub64(a: i64, b: i64) -> i64 {
+pub fn saturatingSub64(a: i64, b: i64) -> i64 {
   match sub64(a, b) {
     Some(v) => v,
     None => {
@@ -238,7 +242,7 @@ fn saturatingSub64(a: i64, b: i64) -> i64 {
   }
 }
 
-fn saturatingMul64(a: i64, b: i64) -> i64 {
+pub fn saturatingMul64(a: i64, b: i64) -> i64 {
   match mul64(a, b) {
     Some(v) => v,
     None => {

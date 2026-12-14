@@ -217,11 +217,6 @@ pub fn divModBy(d: Duration, unit: i64) -> (i64, Duration) {
   (total, mk(d.seconds - total * unit, d.nanos))
 }
 
-/// The whole seconds (sub-second part dropped).
-pub fn wholeSeconds(d: Duration) -> i64 {
-  d.seconds
-}
-
 /// Is the duration negative (strictly before zero)?
 pub fn isNegative(d: Duration) -> bool {
   d.seconds < 0 || d.seconds == 0 && d.nanos > 0
@@ -230,20 +225,17 @@ pub fn isNegative(d: Duration) -> bool {
 /// Addition; None exactly when the result leaves the i64 second range.
 pub fn addChecked(a: Duration, b: Duration) -> Option[Duration] {
   if b.seconds > 0 && a.seconds > 9223372036854775807i64 - b.seconds {
-    let none: Option[Duration] = Option::None;
-    return none;
+    return Option::None;
   }
   if b.seconds < 0 && a.seconds < -9223372036854775807i64 - 1i64 - b.seconds {
-    let none: Option[Duration] = Option::None;
-    return none;
+    return Option::None;
   }
   let mut s = a.seconds + b.seconds;
   let mut nanos = a.nanos + b.nanos;
   if nanos >= 1000000000 {
     nanos -= 1000000000;
     if s == 9223372036854775807i64 {
-      let none: Option[Duration] = Option::None;
-      return none;
+      return Option::None;
     }
     s += 1;
   }
@@ -254,20 +246,17 @@ pub fn addChecked(a: Duration, b: Duration) -> Option[Duration] {
 /// Subtraction, same checked law.
 pub fn subChecked(a: Duration, b: Duration) -> Option[Duration] {
   if b.seconds < 0 && a.seconds > 9223372036854775807i64 + b.seconds {
-    let none: Option[Duration] = Option::None;
-    return none;
+    return Option::None;
   }
   if b.seconds > 0 && a.seconds < -9223372036854775807i64 - 1i64 + b.seconds {
-    let none: Option[Duration] = Option::None;
-    return none;
+    return Option::None;
   }
   let mut s = a.seconds - b.seconds;
   let mut nanos = a.nanos - b.nanos;
   if nanos < 0 {
     nanos += 1000000000;
     if s == -9223372036854775807i64 - 1i64 {
-      let none: Option[Duration] = Option::None;
-      return none;
+      return Option::None;
     }
     s -= 1;
   }
@@ -299,8 +288,7 @@ pub fn mulChecked(d: Duration, k: i64) -> Option[Duration] {
     k
   };
   if magK > 1000000000 {
-    let none: Option[Duration] = Option::None;
-    return none;
+    return Option::None;
   }
   let magS = if d.seconds < 0 {
     -d.seconds
@@ -308,20 +296,17 @@ pub fn mulChecked(d: Duration, k: i64) -> Option[Duration] {
     d.seconds
   };
   if magS > 9223372036i64 {
-    let none: Option[Duration] = Option::None;
-    return none;
+    return Option::None;
   }
   let secK = d.seconds * k;
   let ns = d.nanos as i64 * k;
   let carry = divFloor(ns, 1000000000);
   let rest = (ns - carry * 1000000000) as i32;
   if carry > 0 && secK > 9223372036854775807i64 - carry {
-    let none: Option[Duration] = Option::None;
-    return none;
+    return Option::None;
   }
   if carry < 0 && secK < -9223372036854775807i64 - 1i64 - carry {
-    let none: Option[Duration] = Option::None;
-    return none;
+    return Option::None;
   }
   let some: Option[Duration] = Option::Some(mk(secK + carry, rest));
   some

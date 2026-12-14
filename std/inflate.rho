@@ -811,11 +811,11 @@ pub fn inflateGzip(data: Bytes) -> Result[Bytes, InflateErr] {
 
 /// Wrap the stored-block deflate body of `data` in the zlib format.
 pub fn zlibCompressStored(data: Bytes) -> Bytes {
-  let out = Bytes.new();
+  let body = deflateStoreRaw(data);
+  let out: Bytes = Bytes.new(body.len() + 6);
   // CM = 8, CINFO = 7; FLG = 0x01 makes (CMF*256 + FLG) % 31 == 0.
   out.push(0x78);
   out.push(0x01);
-  let body = deflateStoreRaw(data);
   let mut i = 0;
   while i < body.len() {
     out.push(body[i]);
@@ -833,7 +833,8 @@ pub fn zlibCompressStored(data: Bytes) -> Bytes {
 /// zero and OS is 255 ("unknown"): the output is a pure function of the
 /// input, with no host clock involved.
 pub fn gzipCompressStored(data: Bytes) -> Bytes {
-  let out = Bytes.new();
+  let body = deflateStoreRaw(data);
+  let out: Bytes = Bytes.new(body.len() + 18);
   out.push(0x1F);
   out.push(0x8B);
   out.push(8);
@@ -844,7 +845,6 @@ pub fn gzipCompressStored(data: Bytes) -> Bytes {
   out.push(0);
   out.push(0);
   out.push(0xFF);
-  let body = deflateStoreRaw(data);
   let mut i = 0;
   while i < body.len() {
     out.push(body[i]);
@@ -866,8 +866,8 @@ pub fn gzipCompressStored(data: Bytes) -> Bytes {
 /// Raw DEFLATE where every block is STORED: 65535-byte chunks, the last one
 /// carrying BFINAL. Bit-exact inverse of `inflateRaw` for every input.
 pub fn deflateStoreRaw(data: Bytes) -> Bytes {
-  let out = Bytes.new();
   let n = data.len();
+  let out: Bytes = Bytes.new(n + 5 * ((n + 65534) / 65535 + 1));
   if n == 0 {
     out.push(0x01);
     out.push(0x00);

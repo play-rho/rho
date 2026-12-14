@@ -4403,19 +4403,24 @@ class Checker {
       // The string <-> bytes conversions live under the `string` namespace:
       // `string::from_bytes(b)` validates UTF-8 into Option[string],
       // `string::from_bytes_lossy(b)` decodes with one U+FFFD per maximal
-      // ill-formed subsequence. A function the program defines under the same
-      // path (a module literally named `string`) wins, like every bare
-      // builtin gives user code precedence.
+      // ill-formed subsequence, and `string::into_bytes(s)` moves the text's
+      // UTF-8 bytes into a fresh buffer (the same move the `s.into_bytes()`
+      // method spelling performs; the builtins doc prints this qualified
+      // form). A function the program defines under the same path (a module
+      // literally named `string`) wins, like every bare builtin gives user
+      // code precedence.
       if (
         enumName === "string" &&
-        (variantName === "from_bytes" || variantName === "from_bytes_lossy") &&
+        (variantName === "from_bytes" || variantName === "from_bytes_lossy" || variantName === "into_bytes") &&
         !this.functions.has(`${enumName}::${variantName}`)
       ) {
-        const builtin = this.tryCheckBuiltinFn(
-          expr,
-          variantName === "from_bytes" ? "str_from_bytes" : "str_from_bytes_lossy",
-          expected,
-        );
+        const builtinName =
+          variantName === "from_bytes"
+            ? "str_from_bytes"
+            : variantName === "from_bytes_lossy"
+              ? "str_from_bytes_lossy"
+              : "str_into_bytes";
+        const builtin = this.tryCheckBuiltinFn(expr, builtinName, expected);
         if (builtin !== undefined) return builtin;
       }
       const info = this.resolveEnumCtor(enumName, variantName, expr.callee.span, expected);
@@ -5867,6 +5872,21 @@ class Checker {
         }
         this.builtinCalls.set(expr, { kind: "str_from_bytes", isMethod: false });
         return this.ctx.string;
+      }
+      // string::into_bytes(s): the qualified spelling of the s.into_bytes()
+      // method — the string's UTF-8 bytes move into a fresh exact-length
+      // Bytes buffer and the string is consumed. Same one-argument shape as
+      // the method form's lowering (the receiver rides in as the argument);
+      // user precedence was checked at the call site.
+      case "str_into_bytes": {
+        if (expr.args.length !== 1) {
+          this.error(`string::into_bytes expects 1 argument, found ${expr.args.length}`, expr.span);
+          return { kind: "error" };
+        }
+        const st = this.checkExpr(expr.args[0]!, this.ctx.string);
+        this.unify(st, this.ctx.string, expr.args[0]!.span, "string::into_bytes string");
+        this.builtinCalls.set(expr, { kind: "str_into_bytes", isMethod: false });
+        return this.ctx.bytes;
       }
       // Bit reinterpretation constructors for the f32/f64 toBits() methods:
       // the i64/i32 argument's bits come back as the float of the same width,

@@ -359,8 +359,8 @@ fn fixedDigits(ax: f64, p: i32) -> string {
 // against 2^-1074 directly.
 fn decompose(ax: f64) -> (i64, i32) {
   let e = ilogbAbs(ax);
-  let mut m: i64 = 0;
-  let mut e2 = 0;
+  let m: i64;
+  let e2: i32;
   if e >= -1022 {
     let scaled = ax / pow2(e - 52);
     m = scaled as i64;

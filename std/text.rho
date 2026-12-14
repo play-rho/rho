@@ -900,9 +900,7 @@ pub fn utf8FeedPush(feed: Utf8Feed, b: Bytes) -> Utf8Fed {
           let err = Utf8Err { msg: msg, pos: pos };
           pos += 1;
           utf8PendClear(pend);
-          let some: Option[Utf8Err] = Option::Some(err);
-          let out = Utf8Fed { feed: Utf8Feed { pend: pend, start: start, pos: pos }, cps: cps, err: some };
-          return out;
+          return Utf8Fed { feed: Utf8Feed { pend: pend, start: start, pos: pos }, cps: cps, err: Option::Some(err) };
         }
         start = pos;
         pend.push(x);
@@ -936,9 +934,7 @@ pub fn utf8FeedPush(feed: Utf8Feed, b: Bytes) -> Utf8Fed {
         let err = Utf8Err { msg: msg, pos: start };
         pos += 1;
         utf8PendClear(pend);
-        let some: Option[Utf8Err] = Option::Some(err);
-        let out = Utf8Fed { feed: Utf8Feed { pend: pend, start: start, pos: pos }, cps: cps, err: some };
-        return out;
+        return Utf8Fed { feed: Utf8Feed { pend: pend, start: start, pos: pos }, cps: cps, err: Option::Some(err) };
       }
     }
   }
