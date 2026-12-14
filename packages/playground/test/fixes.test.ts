@@ -71,6 +71,36 @@ describe("createLanguageService quickFixes", () => {
     );
   });
 
+  it("the import fix keeps a collection literal argument intact through the rewrite", () => {
+    // The qualified-use edit must not disturb the argument list: a map
+    // literal inside the call survives the `vec::` prefix rewrite verbatim,
+    // and the repaired project compiles (the literal's own typing rides the
+    // imported fn's parameter).
+    const source = 'fn main() -> i32 {\n  let total = weigh({"a": 1, "b": 2});\n  total\n}\n';
+    const diagnostics = service.diagnostics(source);
+    const unknown = diagnostics.find((d) => d.message.includes("undefined function 'weigh'"))!;
+    assert.ok(unknown !== undefined);
+    const siblings: SiblingSource[] = [
+      { path: "vec.rho", source: "pub fn weigh(m: Map[string, i32]) -> i32 {\n  m.len()\n}\n" },
+    ];
+    const fixes = service.quickFixes(source, unknown.start, unknown.end, siblings);
+    const fix = fixes.find((candidate) => candidate.title === 'Import "vec.rho"')!;
+    assert.ok(fix !== undefined, JSON.stringify(fixes.map((f) => f.title)));
+    let fixed = source;
+    for (const { start, end, text } of [...fix.edits].sort((a, b) => b.start - a.start)) {
+      fixed = fixed.slice(0, start) + text + fixed.slice(end);
+    }
+    assert.equal(
+      fixed,
+      'import "vec.rho";\nfn main() -> i32 {\n  let total = vec::weigh({"a": 1, "b": 2});\n  total\n}\n',
+    );
+    const outcome = checkProjectProgram(api, {
+      files: new Map([["main.rho", fixed], ["vec.rho", siblings[0]!.source]]),
+      main: "main.rho",
+    });
+    assert.deepEqual(outcome.main.map((d) => d.message), [], "the repaired program compiles");
+  });
+
   it("two sibling exporters refuse the import fix, a guess is not mechanical", () => {
     const source = "fn main() -> i32 {\n  triple(3)\n}\n";
     const unknown = service.diagnostics(source).find((d) => d.message.includes("undefined function 'triple'"))!;

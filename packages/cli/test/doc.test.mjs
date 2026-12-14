@@ -316,6 +316,119 @@ describe("rho doc: a project", () => {
   });
 });
 
+describe("rho doc: doc-comment placement edges", () => {
+  it("a /// run attached to nothing renders nowhere and never leaks onto another item", async () => {
+    await inScratch(async (dir) => {
+      const file = join(dir, "orphans.rho");
+      writeFileSync(
+        file,
+        [
+          "/// An orphan above an extern: externs are not the documented surface.",
+          'extern "env" fn host_read(n: i32) -> i32;',
+          "",
+          "/// An orphan above a private fn: the fn is not the API either.",
+          "fn helper(x: i32) -> i32 {",
+          "  x",
+          "}",
+          "",
+          "/// Directly attached: the blank line above ended both orphan runs.",
+          "pub fn found() -> i32 {",
+          "  1",
+          "}",
+          "",
+          "/// A trailing orphan at end of file, attached to nothing after it.",
+        ].join("\n"),
+      );
+      const run = rho("doc", file);
+      assert.equal(run.status, 0, run.stderr);
+      const out = run.stdout;
+      for (const orphan of [
+        "An orphan above an extern",
+        "An orphan above a private fn",
+        "A trailing orphan at end of file",
+      ]) {
+        assert.ok(!out.includes(orphan), `the orphan '${orphan}' must not render: ${out}`);
+      }
+      assert.ok(out.includes("Directly attached"), "the attached run renders");
+      // The extern itself is not the documented surface.
+      assert.ok(!out.includes("host_read"), out);
+      // And the next item after an orphan inherits nothing.
+      assert.ok(!out.includes("An orphan above a private fn.\nDirectly"), out);
+    });
+  });
+
+  it("the run-ending convention holds before structs, enums and traits", async () => {
+    await inScratch(async (dir) => {
+      const file = join(dir, "shapes.rho");
+      writeFileSync(
+        file,
+        [
+          "/// A run a blank line detaches from the struct.",
+          "",
+          "/// Attached to the struct.",
+          "pub struct P {",
+          "  x: i32,",
+          "}",
+          "",
+          "/// A run a plain comment hides from the enum.",
+          "// internal",
+          "pub enum C {",
+          "  A,",
+          "}",
+          "",
+          "/// Attached to the trait.",
+          "pub trait T {",
+          "  fn m(self) -> i32;",
+          "}",
+          "",
+        ].join("\n"),
+      );
+      const run = rho("doc", file);
+      assert.equal(run.status, 0, run.stderr);
+      const out = run.stdout;
+      assert.ok(out.includes("Attached to the struct."), out);
+      assert.ok(!out.includes("A run a blank line detaches"), "a blank line ends the run");
+      assert.ok(!out.includes("A run a plain comment hides"), "a plain comment ends the run");
+      assert.ok(out.includes("Attached to the trait."), out);
+    });
+  });
+
+  it("an empty unit documents just the heading", async () => {
+    await inScratch(async (dir) => {
+      const file = join(dir, "empty.rho");
+      writeFileSync(file, "fn main() -> i32 {\n  0\n}\n");
+      const run = rho("doc", file);
+      assert.equal(run.status, 0, run.stderr);
+      assert.equal(run.stdout, "# empty\n");
+    });
+  });
+
+  it("non-ASCII doc text renders verbatim, byte-stable across runs", async () => {
+    await inScratch(async (dir) => {
+      const file = join(dir, "unicode.rho");
+      writeFileSync(
+        file,
+        [
+          "/// Héllo wörld — 😀 naive façade: über alles.",
+          "/// 第二行：中文说明。",
+          "pub fn greet(name: string) -> string {",
+          '  ""',
+          "}",
+          "",
+        ].join("\n"),
+      );
+      const run = rho("doc", file);
+      assert.equal(run.status, 0, run.stderr);
+      assert.ok(
+        run.stdout.includes("Héllo wörld — 😀 naive façade: über alles.\n第二行：中文说明。"),
+        `verbatim unicode expected, got: ${run.stdout}`,
+      );
+      const again = rho("doc", file);
+      assert.equal(again.stdout, run.stdout, "two runs must be byte-identical");
+    });
+  });
+});
+
 describe("rho doc --builtins", () => {
   it("renders the compiler's tables completely, on both sides", () => {
     const run = rho("doc", "--builtins");
