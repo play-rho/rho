@@ -484,9 +484,13 @@ function writeWebGlue(wasm: Uint8Array, output: string, moduleName?: string, web
  * The `--dts` tail of `rho build`: generate the module's TypeScript
  * declarations from its `rho_abi` section and write them next to it (see
  * `declarationsPath`). A module without a readable section, or without a
- * single function to declare, writes nothing and says so — a note, not an
- * error: the module itself built fine. `moduleName` (the manifest's
- * `module-name`) only names the generated header.
+ * single function to declare on either side of the boundary — no `pub fn`
+ * exports AND no extern imports the section records — writes nothing and
+ * says so — a note, not an error: the module itself built fine. A module
+ * that only IMPORTS (externs, no pub fns) still gets its file: the
+ * declarations' `RhoImports` interface types the host functions it expects,
+ * which is the export-side story read backwards. `moduleName` (the
+ * manifest's `module-name`) only names the generated header.
  */
 function writeBuildDeclarations(wasm: Uint8Array, output: string, moduleName?: string): void {
   const dtsPath = declarationsPath(output);
@@ -500,7 +504,7 @@ function writeBuildDeclarations(wasm: Uint8Array, output: string, moduleName?: s
     );
     return;
   }
-  if (generated.exports === 0) {
+  if (generated.exports === 0 && generated.imports === 0) {
     console.log(
       `note: ${displayPath(dtsPath)} not written — the module exports no functions to declare`,
     );
@@ -514,7 +518,13 @@ function writeBuildDeclarations(wasm: Uint8Array, output: string, moduleName?: s
     process.exit(1);
   }
   const plural = generated.exports === 1 ? "" : "s";
-  console.log(`wrote ${displayPath(dtsPath)} (${generated.exports} declaration${plural})`);
+  // An imports-only module declares no functions — what it writes is the
+  // RhoImports interface, so the summary names that instead of a count of 0.
+  const summary =
+    generated.exports > 0
+      ? `${generated.exports} declaration${plural}`
+      : "the module's RhoImports interface";
+  console.log(`wrote ${displayPath(dtsPath)} (${summary})`);
   if (generated.skipped.length > 0) {
     console.log(`note: skipped ${generated.skipped.join(", ")}`);
   }
@@ -1814,13 +1824,15 @@ async function runCommand(): Promise<void> {
     ];
     // dts = true: the declarations travel with the module, generated fresh
     // from the module just compiled — never a stale file from target/.
-    // A module with nothing to declare contributes no entry.
+    // A module with nothing to declare on either side of the boundary (no
+    // pub fn exports, no recorded extern imports) contributes no entry; a
+    // module that only imports still ships its RhoImports interface.
     if (manifest.build.dts === true) {
       const generated = generateDeclarations(
         wasm,
         buildOpts.moduleName !== undefined ? { moduleName: buildOpts.moduleName } : undefined,
       );
-      if (generated !== undefined && generated.exports > 0) {
+      if (generated !== undefined && (generated.exports > 0 || generated.imports > 0)) {
         entries.push({
           name: `${manifest.name}.d.ts`,
           data: new Uint8Array(Buffer.from(generated.text, "utf8")),

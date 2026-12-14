@@ -239,6 +239,61 @@ lib.add(2 ** 31, 0);
       </div>
     </section>
 
+    <section class="section" id="native">
+      <div class="wrap">
+        <div class="section-head">
+          <p class="eyebrow" data-i18n="native.eyebrow">The same module</p>
+          <h2 data-i18n="native.title">Run it natively</h2>
+          <p data-i18n-html="native.lede">
+            Nothing about <code>library.wasm</code> is browser-specific. Its import section names only
+            WASI preview1 calls — <code>proc_exit</code>, plus <code>fd_write</code>/<code>fd_read</code>
+            when the program prints or reads — so the same bytes run under a plain WASI engine, and its
+            exports answer any host that can hand wasm a memory. <code>rho package</code> ships the
+            module with its sources and declarations; the archive rebuilds. The one exception: an
+            opt-in <code>oom = "hook"</code> build imports a non-standard <code>rho.oom</code> and
+            runs only in-process.
+          </p>
+        </div>
+        <pre class="terminal"><span class="prompt">$</span> wasmtime run library.wasm
+<span class="prompt">$</span> echo $?
+<span class="out">0</span></pre>
+        <p class="muted contract-read" data-i18n="native.cli.caption">
+          Plain wasmtime is the contract: a default-built module imports only standard WASI, so no
+          linker flags — and the exit status is <code>main()</code>'s return.
+          <code>rho run library.rho --wasmtime</code> runs the same path. An extern-bearing module is
+          the exception: wasmtime refuses it — its host functions ride the import object everywhere
+          else.
+        </p>
+        <figure class="code-card usage-card">
+          <figcaption class="code-card-bar">
+            <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+            <span class="name">app.mjs — no glue, no compiler runtime</span>
+          </figcaption>
+          <pre class="code"><code>import { readFile } from "node:fs/promises";
+
+// The whole host surface: the one WASI call the module's import
+// section names. A program that printed would also import fd_write;
+// one that read stdin would also import fd_read.
+const wasi = {
+  wasi_snapshot_preview1: {
+    proc_exit(code) {
+      throw new Error(`rho exit status ${code}`);
+    },
+  },
+};
+
+const { instance } = await WebAssembly.instantiate(
+  await readFile("./library.wasm"),
+  wasi,
+);
+
+instance.exports.add(6, 7);  // 13
+instance.exports.fib(30n);   // 832040n — a bigint, exact</code></pre>
+          <figcaption class="usage-caption" data-i18n="native.node.caption">No rho code in the host: the import object supplies the one call the import section names, and the scalar exports answer. Strings and buffers cross through rho_abi_alloc/rho_abi_free — the glue above implements it. node's WASI is the drop-in host for the program path; a module with externs runs the same way once its host functions ride the import object.</figcaption>
+        </figure>
+      </div>
+    </section>
+
     <section class="section" id="vite">
       <div class="wrap">
         <div class="section-head">

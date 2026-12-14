@@ -327,7 +327,10 @@ describe("built website", () => {
     // glue), and the worker round trip. Measured 9.6 KB gzip; 9.6 -> 10.5:
     // the vite section's bilingual copy joined the page's dictionary (the
     // section's code is static HTML and generated files — no script weight).
-    assert.ok(gzipKb("interop.js") < 11, "interop.js grew past its budget");
+    // 10.5 -> 11.6: the native-consumption section's bilingual copy (the
+    // "same module, run natively" card — five keys, both languages; the
+    // section's commands and code are static HTML, no script weight).
+    assert.ok(gzipKb("interop.js") < 12, "interop.js grew past its budget");
     // The interop worker: one boundary call per message — instantiate fresh,
     // cross the parameters per their rho_abi kind, read and release the
     // result, decode a trap. Its instantiateRho and trap decode are the same
