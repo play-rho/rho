@@ -926,13 +926,12 @@ describe("website in a real browser", () => {
       const releases = await page.evaluate(
         "[...document.querySelectorAll('.release')].map((r) => [r.id, r.querySelector('.release-version').textContent, (r.querySelector('.release-date') ?? {textContent: ''}).textContent])",
       );
-      assert.equal(releases.length, 3, "Unreleased plus the published releases");
+      assert.equal(releases.length, 2, "Unreleased plus the published release");
       assert.deepEqual(
         releases,
         [
           ["unreleased", "Unreleased", ""],
           ["v0.1.0-2026-12-11", "0.1.0", "2026-12-11"],
-          ["v0.1.0-2026-12-10", "0.1.0", "2026-12-10"],
         ],
         "the releases render with their versions and dates",
       );
@@ -951,12 +950,6 @@ describe("website in a real browser", () => {
       assert.deepEqual(kinds, [
         "Added",
         "Changed",
-        "Added",
-        "Changed",
-        "Fixed",
-        "Added",
-        "Changed",
-        "Fixed",
         "Added",
         "Changed",
         "Fixed",
