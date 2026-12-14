@@ -54,6 +54,8 @@ export const SHARED_COPY: Copy = {
     // (en and zh) for the new spec and changelog pages.
     "nav.spec": "Spec",
     "nav.changelog": "Changelog",
+    // DOC lane: the API reference page joins the shared nav after std.
+    "nav.api": "API",
 
     "lang.switch.aria": "Language",
 
@@ -90,6 +92,8 @@ export const SHARED_COPY: Copy = {
     // SITEDOCS lane: appended as one contiguous block, matching the en keys above.
     "nav.spec": "语言规范",
     "nav.changelog": "更新日志",
+    // DOC lane: the API reference page joins the shared nav after std.
+    "nav.api": "API",
 
     "lang.switch.aria": "语言",
 

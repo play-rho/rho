@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
- * CLI entry point for rho (`rho build`, `rho check`, `rho run`, `rho test`,
- * `rho fmt`, `rho init`/`rho new`, `rho package`).
+ * CLI entry point for rho (`rho build`, `rho check`, `rho doc`, `rho run`,
+ * `rho test`, `rho fmt`, `rho init`/`rho new`, `rho package`).
  *
  * Commands that take a rho file work standalone; `rho build`, `rho run` and
  * `rho test` with no file argument, and `rho package` always, work on the
@@ -51,6 +51,7 @@ import {
   WasiRead,
 } from "@play-rho/compiler";
 import { wasiByteImports } from "./wasi.js";
+import { generateApiDoc, generateBuiltinsDoc, renderApiMarkdown, renderBuiltinsMarkdown, stemOf } from "./doc.js";
 import { generateGlue, GlueConfigError, type ModuleImport } from "./glue.js";
 import {
   buildArtifactPath,
@@ -79,6 +80,7 @@ function printHelp(): void {
   console.log("  rho run [<file.rho>] [--wasmtime]          Compile and run main()");
   console.log("  rho test [paths...] [--list] [--wasmtime]  Run *.test.rho files");
   console.log("  rho fmt [paths...] [--check]               Format *.rho files in place");
+  console.log("  rho doc [<file.rho>] [--builtins] [--out f]  Emit the API reference as markdown");
   console.log("  rho init [<dir>] [--force]                 Scaffold a hello-world project");
   console.log("  rho new [<dir>] [--force]                  Alias for rho init");
   console.log("  rho package                                Zip the project for distribution");
@@ -95,6 +97,9 @@ function printHelp(): void {
   );
   console.log(
     "rho fmt: with no paths, every *.rho under the current directory is formatted; --check verifies files are formatted and writes nothing; a directory argument is searched the way rho test searches one.",
+  );
+  console.log(
+    "rho doc: emits the module's public API as markdown on stdout, or to --out <file>: pub fns with signatures, structs with fields, enums with variants, traits with methods, impl blocks, each described by the /// doc-comment lines directly above it (a blank line or any other comment ends a run; non-pub items are not listed). --builtins documents the builtin types, their methods and the builtin functions instead, rendered from the compiler's own tables — no file argument. An argument names one file to document (library files document fine while still root-incompatible: the source must parse, but it is not type-checked or linked); with no argument the enclosing project's entry module is documented.",
   );
   console.log(
     "Build options (rho build, rho run, rho test, rho package): --initial-pages N, --max-pages N, --fixed-memory, --oom-hook and --depth-limit N override the rho.toml [build] section (oom, initial-pages, max-pages, fixed-memory, depth-limit, module-name, dts), which shapes the module\'s linear memory, how out of memory reports, and the call-depth check (default 5000; 0 disables it). An oom = \"hook\" module runs only in-process: --wasmtime cannot provide the hook.",
@@ -1280,6 +1285,70 @@ async function runCommand(): Promise<void> {
       process.exit(1);
     }
     console.log(`${checkPath}: ok`);
+    process.exit(0);
+  }
+
+  if (cmd === "doc") {
+    const { input, flags, values } = parseArgs(
+      "doc",
+      args.slice(1),
+      ["--builtins", "--out"],
+      "accepted flags: --builtins, --out <file>",
+      ["--out"],
+      false,
+      true,
+    );
+    const out = values.get("--out");
+    let markdown: string;
+    if (flags.has("--builtins")) {
+      // The builtin surface comes from the compiler's tables; a file argument
+      // has nothing to say to it.
+      if (input !== "") {
+        console.error("error: 'rho doc --builtins' documents the builtin surface and takes no file");
+        process.exit(1);
+      }
+      markdown = renderBuiltinsMarkdown(generateBuiltinsDoc());
+    } else {
+      // The documented module: the file as given, or the enclosing project's
+      // entry module. The gate is a clean parse, not a type check: a doc
+      // reference describes a file's declared surface, and a library file is
+      // documented exactly as it stands — even while it is root-incompatible
+      // (std units carry `pub struct` and rich results, which only a root
+      // module's export boundary would reject).
+      let source: string;
+      let docPath: string;
+      let name: string;
+      if (input === "") {
+        const manifest = enclosingManifest(cmd);
+        docPath = displayPath(withManifestErrors(() => entryPath(manifest)));
+        name = manifest.name;
+        source = readSource(docPath);
+      } else {
+        docPath = input;
+        name = stemOf(input);
+        source = readSource(input);
+      }
+      const module = generateApiDoc(source, { path: docPath, name });
+      if (module.diagnostics.length > 0) {
+        printDiagnostics(source, module.diagnostics, docPath);
+        process.exit(1);
+      }
+      markdown = renderApiMarkdown(module);
+    }
+    if (out !== undefined) {
+      try {
+        mkdirSync(dirname(out), { recursive: true });
+        writeFileSync(out, markdown, "utf8");
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        console.error(`error: failed to write '${displayPath(out)}': ${msg}`);
+        process.exit(1);
+      }
+      console.log(`wrote ${displayPath(out)} (${Buffer.byteLength(markdown, "utf8")} bytes)`);
+    } else {
+      // Byte-exact stdout: the markdown is the payload, already newline-ended.
+      process.stdout.write(markdown);
+    }
     process.exit(0);
   }
 

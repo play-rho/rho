@@ -116,6 +116,9 @@ fn isAsciiWs(c: char) -> bool {
 // std/json and in the rho lexer itself. Every other code point — the
 // characters either side of the range (`/`, `:`), non-ASCII, negatives —
 // answers false.
+/// Is `c` (as a character code) an ASCII digit, 0x30..=0x39? The i32
+/// spelling of the test every token grammar shares; every other code
+/// point answers false.
 pub fn isAsciiDigit(c: i32) -> bool {
   c >= 0x30 && c <= 0x39
 }
@@ -125,6 +128,9 @@ pub fn isAsciiDigit(c: i32) -> bool {
 // language's \\x... literals share. The gap characters (`@` at 0x40, `G`
 // at 0x47, `` ` `` at 0x60, `g` at 0x67) answer false; the value of an
 // accepted digit is std/hex::digitVal's business.
+/// Is `c` an ASCII hex digit — 0-9, A-F or a-f, either case? The
+/// escape-sequence test std/json's \uXXXX reader and \x literals share;
+/// the accepted digit's VALUE is std/hex::digitVal's business.
 pub fn isAsciiHex(c: i32) -> bool {
   isAsciiDigit(c) || c >= 0x41 && c <= 0x46 || c >= 0x61 && c <= 0x66
 }
@@ -137,6 +143,9 @@ pub fn isAsciiHex(c: i32) -> bool {
 // four plus \v and \f), because \v and \f are ordinary — invalid — bytes
 // inside a JSON document and ordinary characters to the lexer. The two
 // laws coexist on purpose; do not unify them.
+/// Is `c` one of the FOUR layout whitespace characters — space, \t, \n,
+/// \r? The set token grammars skip between tokens (RFC 8259, the rho
+/// lexer). NOT the trim family's set: trim also strips \v and \f.
 pub fn isAsciiWhitespace(c: i32) -> bool {
   c == 0x20 || c == 0x09 || c == 0x0A || c == 0x0D
 }
@@ -159,9 +168,9 @@ fn matchesAt(hay: Array[char], at: i32, pat: Array[char], pn: i32) -> bool {
   true
 }
 
-// Characters of `s` from char index `start` (inclusive) to `end` (exclusive),
-// as a NEW string. Both bounds are clamped into 0..chars_count(s); a start
-// at or past the end yields the empty string.
+/// Characters of `s` from char index `start` (inclusive) to `end` (exclusive),
+/// as a NEW string. Both bounds are clamped into 0..chars_count(s); a start
+/// at or past the end yields the empty string.
 pub fn substring(s: string, start: i32, end: i32) -> string {
   let cs = s.chars();
   let n = cs.len();
@@ -194,6 +203,9 @@ pub fn substring(s: string, start: i32, end: i32) -> string {
 // splitting the empty string yields one piece: the empty string. An EMPTY
 // separator returns a one-piece array holding `s` unchanged (this module
 // refuses to guess a per-character split for the caller). Never traps.
+/// Split `s` on every occurrence of `sep`, empty pieces included:
+/// "a,,b" gives ["a", "", "b"]. An EMPTY separator yields [s] — this
+/// module refuses to guess a per-character split. Never traps.
 pub fn split(s: string, sep: string) -> Array[string] {
   let out: Array[string] = array_new();
   let cs = s.chars();
@@ -220,9 +232,9 @@ pub fn split(s: string, sep: string) -> Array[string] {
   out
 }
 
-// Concatenate `parts`, inserting `sep` between consecutive elements. The
-// separator is never inserted for fewer than two parts, so joining an empty
-// array gives "" and joining a one-element array gives that element back.
+/// Concatenate `parts`, inserting `sep` between consecutive elements. The
+/// separator is never inserted for fewer than two parts, so joining an empty
+/// array gives "" and joining a one-element array gives that element back.
 pub fn join(parts: Array[string], sep: string) -> string {
   let mut out = "";
   let n = parts.len();
@@ -237,8 +249,8 @@ pub fn join(parts: Array[string], sep: string) -> string {
   out
 }
 
-// `s` without its leading ASCII whitespace characters (see the module's
-// whitespace rule).
+/// `s` without its leading ASCII whitespace characters (see the module's
+/// whitespace rule).
 pub fn trimStart(s: string) -> string {
   let cs = s.chars();
   let n = cs.len();
@@ -249,7 +261,7 @@ pub fn trimStart(s: string) -> string {
   substring(s, i, n)
 }
 
-// `s` without its trailing ASCII whitespace characters.
+/// `s` without its trailing ASCII whitespace characters.
 pub fn trimEnd(s: string) -> string {
   let cs = s.chars();
   let mut end = cs.len();
@@ -259,14 +271,14 @@ pub fn trimEnd(s: string) -> string {
   substring(s, 0, end)
 }
 
-// `s` with leading and trailing ASCII whitespace removed.
+/// `s` with leading and trailing ASCII whitespace removed.
 pub fn trim(s: string) -> string {
   trimEnd(trimStart(s))
 }
 
-// Every occurrence of `from` in `s` replaced with `to`, scanning left to
-// right without re-examining replaced text (a `to` containing `from` never
-// recurses). An EMPTY `from` returns `s` unchanged. Exact, deterministic.
+/// Every occurrence of `from` in `s` replaced with `to`, scanning left to
+/// right without re-examining replaced text (a `to` containing `from` never
+/// recurses). An EMPTY `from` returns `s` unchanged. Exact, deterministic.
 pub fn replaceAll(s: string, from: string, to: string) -> string {
   let cs = s.chars();
   let cf = from.chars();
@@ -289,8 +301,8 @@ pub fn replaceAll(s: string, from: string, to: string) -> string {
   out
 }
 
-// Does `s` begin with `prefix`? An empty prefix is a prefix of everything.
-// Character-wise exact comparison.
+/// Does `s` begin with `prefix`? An empty prefix is a prefix of everything.
+/// Character-wise exact comparison.
 pub fn startsWith(s: string, prefix: string) -> bool {
   let cs = s.chars();
   let cp = prefix.chars();
@@ -305,7 +317,7 @@ pub fn startsWith(s: string, prefix: string) -> bool {
   true
 }
 
-// Does `s` end with `suffix`? An empty suffix is a suffix of everything.
+/// Does `s` end with `suffix`? An empty suffix is a suffix of everything.
 pub fn endsWith(s: string, suffix: string) -> bool {
   let cs = s.chars();
   let cf = suffix.chars();
@@ -324,10 +336,10 @@ pub fn endsWith(s: string, suffix: string) -> bool {
   true
 }
 
-// First position where `needle` occurs in `s`, as a character index, or
-// None when it does not occur. Naive O(n*m) scan — plenty for the text
-// sizes rho programs handle; no skip tables, no failure function. An empty
-// needle occurs at position 0 of every string (including the empty one).
+/// First position where `needle` occurs in `s`, as a character index, or
+/// None when it does not occur. Naive O(n*m) scan — plenty for the text
+/// sizes rho programs handle; no skip tables, no failure function. An empty
+/// needle occurs at position 0 of every string (including the empty one).
 pub fn indexOf(s: string, needle: string) -> Option[i32] {
   let cs = s.chars();
   let cn = needle.chars();
@@ -353,6 +365,9 @@ pub fn indexOf(s: string, needle: string) -> Option[i32] {
 // every position 0..chars_count(s) — the same law `indexOf` states as "at
 // position 0 of every string" — so it answers the clamped `from`. Same
 // naive O(n*m) scan as `indexOf`.
+/// First position at or after `from` (a character index, clamped into
+/// 0..chars_count(s)) where `needle` occurs, or None. An empty needle
+/// occurs at every position and answers the clamped `from`.
 pub fn indexOfFrom(s: string, needle: string, from: i32) -> Option[i32] {
   let cs = s.chars();
   let cn = needle.chars();
@@ -383,6 +398,8 @@ pub fn indexOfFrom(s: string, needle: string, from: i32) -> Option[i32] {
 // zero occurrences (there is nothing to step over), so the count of a
 // non-empty needle in an empty string is zero too. Same naive scan family
 // as `indexOf`.
+/// How many times `needle` occurs in `s`, counting NON-OVERLAPPING runs
+/// left to right ("aaa" holds one "aa"). An empty needle counts zero.
 pub fn count(s: string, needle: string) -> i32 {
   let cs = s.chars();
   let cn = needle.chars();
@@ -404,7 +421,7 @@ pub fn count(s: string, needle: string) -> i32 {
   total
 }
 
-// Does `s` contain `needle` anywhere? Same naive scan as `indexOf`.
+/// Does `s` contain `needle` anywhere? Same naive scan as `indexOf`.
 pub fn contains(s: string, needle: string) -> bool {
   match indexOf(s, needle) {
     Option::Some(_) => true,
@@ -412,8 +429,8 @@ pub fn contains(s: string, needle: string) -> bool {
   }
 }
 
-// `s` concatenated with itself `count` times. A count of zero or less gives
-// the empty string. O(count * len) bytes, exact.
+/// `s` concatenated with itself `count` times. A count of zero or less gives
+/// the empty string. O(count * len) bytes, exact.
 pub fn repeat(s: string, count: i32) -> string {
   let mut out = "";
   let mut i = 0;
@@ -424,10 +441,10 @@ pub fn repeat(s: string, count: i32) -> string {
   out
 }
 
-// `s` padded on the LEFT with `pad` until it is `width` characters long.
-// A string already at least `width` characters long is returned unchanged;
-// `width` of zero or less never pads. The result length in characters is
-// max(width, chars_count(s)).
+/// `s` padded on the LEFT with `pad` until it is `width` characters long.
+/// A string already at least `width` characters long is returned unchanged;
+/// `width` of zero or less never pads. The result length in characters is
+/// max(width, chars_count(s)).
 pub fn padStart(s: string, width: i32, pad: char) -> string {
   let n = s.chars_count();
   let mut out = "";
@@ -444,7 +461,7 @@ pub fn padStart(s: string, width: i32, pad: char) -> string {
   out
 }
 
-// `s` padded on the RIGHT with `pad`; same law as `padStart` mirrored.
+/// `s` padded on the RIGHT with `pad`; same law as `padStart` mirrored.
 pub fn padEnd(s: string, width: i32, pad: char) -> string {
   let n = s.chars_count();
   let mut out = s;
@@ -467,6 +484,8 @@ pub fn padEnd(s: string, width: i32, pad: char) -> string {
 // (Option[i32] here, Option[Utf8Err] in the feed section), and a bare
 // `Some`/`None` arm defaults the enum's parameter module-wide, which
 // mis-types the other instantiation.
+/// The Unicode scalar value of the character at char index `i`, or None
+/// when `i` is out of range — the code-point view of char_at.
 pub fn codePointAt(s: string, i: i32) -> Option[i32] {
   match s.char_at(i) {
     Option::Some(c) => Option::Some(c as i32),
@@ -474,9 +493,9 @@ pub fn codePointAt(s: string, i: i32) -> Option[i32] {
   }
 }
 
-// ASCII-only upper case: a-z map to their upper case letters, every other
-// character (accented letters, CJK, emoji, the whole non-ASCII range) is
-// returned untouched. Full Unicode case mapping is out of scope.
+/// ASCII-only upper case: a-z map to their upper case letters, every other
+/// character (accented letters, CJK, emoji, the whole non-ASCII range) is
+/// returned untouched. Full Unicode case mapping is out of scope.
 pub fn toUpper(s: string) -> string {
   let cs = s.chars();
   let mut out = "";
@@ -495,8 +514,8 @@ pub fn toUpper(s: string) -> string {
   out
 }
 
-// ASCII-only lower case: A-Z map to their lower case letters, everything
-// else passes through untouched.
+/// ASCII-only lower case: A-Z map to their lower case letters, everything
+/// else passes through untouched.
 pub fn toLower(s: string) -> string {
   let cs = s.chars();
   let mut out = "";
@@ -515,10 +534,10 @@ pub fn toLower(s: string) -> string {
   out
 }
 
-// Three-way comparison of `a` and `b`: -1 when a sorts before b, 0 when the
-// strings are equal, 1 when a sorts after b (the `Cmp` sign discipline).
-// The order is code-point order — byte order for well-formed UTF-8; the
-// module header's ordering rule has the full law and the JS `<` caveat.
+/// Three-way comparison of `a` and `b`: -1 when a sorts before b, 0 when the
+/// strings are equal, 1 when a sorts after b (the `Cmp` sign discipline).
+/// The order is code-point order — byte order for well-formed UTF-8; the
+/// module header's ordering rule has the full law and the JS `<` caveat.
 pub fn compare(a: string, b: string) -> i32 {
   let ca = a.chars();
   let cb = b.chars();
@@ -547,10 +566,10 @@ pub fn compare(a: string, b: string) -> i32 {
   0
 }
 
-// `s` with its characters in last-to-first order. CODE POINTS are
-// reversed, never bytes, so multibyte characters survive whole and the
-// result is well-formed text again (see the module header's reversal
-// rule; combining sequences are out of scope). reverse("") is "".
+/// `s` with its characters in last-to-first order. CODE POINTS are
+/// reversed, never bytes, so multibyte characters survive whole and the
+/// result is well-formed text again (see the module header's reversal
+/// rule; combining sequences are out of scope). reverse("") is "".
 pub fn reverse(s: string) -> string {
   let cs = s.chars();
   let n = cs.len();
@@ -595,6 +614,9 @@ fn utf8SeqLen(first: i32) -> i32 {
 // bytes no RFC 3629 decoder accepts — but the width answer is still the
 // 4-byte shape's. The drivers pin utf8Width against utf8Push at every
 // boundary so the two cannot drift.
+/// The width of one code point's UTF-8 encoding, WITHOUT encoding it:
+/// 1 below U+0080, 2 below U+0800, 3 below U+10000, 4 above. Same
+/// thresholds as utf8Push, so the two always agree.
 pub fn utf8Width(cp: i32) -> i32 {
   if cp < 0x80 {
     1
@@ -623,6 +645,8 @@ pub fn utf8Width(cp: i32) -> i32 {
 // when there is nothing to push). `out` is appended to in place
 // (Bytes.push's shared-buffer mutation), like the writers of
 // std/bytesio.
+/// UTF-8 encode one code point onto `out`, returning the bytes written
+/// (1 to 4, the encoding's width — the shapes utf8SeqLen decodes).
 pub fn utf8Push(out: Bytes, cp: i32) -> i32 {
   if cp < 0x80 {
     out.push(cp);
@@ -656,6 +680,9 @@ pub fn utf8Push(out: Bytes, cp: i32) -> i32 {
 // buffer is valid. Pure byte inspection, no decoding — this is the test
 // the language's own decoder runs implicitly, exposed for callers that
 // handle bytes from the outside world.
+/// Is `b` exactly one well-formed UTF-8 byte sequence? The full RFC 3629
+/// grammar: overlong forms, surrogate spellings, above-U+10FFFF, bare
+/// continuations and truncated tails all fail; the empty buffer is valid.
 pub fn isValidUtf8(b: Bytes) -> bool {
   let n = b.len();
   let mut i = 0;
@@ -754,7 +781,7 @@ pub struct Utf8Fed {
   err: Option[Utf8Err],
 }
 
-// A fresh feed: nothing pending, nothing consumed.
+/// A fresh feed: nothing pending, nothing consumed.
 pub fn utf8FeedNew() -> Utf8Feed {
   let pend: Array[i32] = array_new();
   Utf8Feed { pend: pend, start: 0, pos: 0 }
@@ -840,6 +867,10 @@ fn utf8PendClear(pend: Array[i32]) {
 // error at the offending sequence's first byte, the offending byte counts
 // as consumed, and the bytes of this push after it are not fed). Pushing an
 // empty `b` is legal and re-runs nothing.
+/// Feed `b` to the state machine: complete code points land in `cps`; the
+/// first violation stops the push with an error at the offending
+/// sequence's first byte (that byte counts as consumed, later bytes of
+/// this push are not fed). An empty `b` is legal and re-runs nothing.
 pub fn utf8FeedPush(feed: Utf8Feed, b: Bytes) -> Utf8Fed {
   let cps: Array[i32] = array_new();
   let mut pos = feed.pos;
@@ -915,10 +946,10 @@ pub fn utf8FeedPush(feed: Utf8Feed, b: Bytes) -> Utf8Fed {
   Utf8Fed { feed: Utf8Feed { pend: pend, start: start, pos: pos }, cps: cps, err: none }
 }
 
-// End of stream: Ok (no error, no code points) when nothing is pending, the
-// "truncated sequence" error at the pending sequence's first byte
-// otherwise. The feed is not changed — finishing twice gives the same
-// answer, and a feed that never received anything finishes clean.
+/// End of stream: Ok (no error, no code points) when nothing is pending, the
+/// "truncated sequence" error at the pending sequence's first byte
+/// otherwise. The feed is not changed — finishing twice gives the same
+/// answer, and a feed that never received anything finishes clean.
 pub fn utf8FeedFinish(feed: Utf8Feed) -> Utf8Fed {
   let cps: Array[i32] = array_new();
   if feed.pend.len() > 0 {
@@ -956,10 +987,10 @@ pub struct Latin1Err {
   pos: i32,
 }
 
-// The UTF-16 code units of `s`: one unit per BMP code point (U+0000..U+FFFF),
-// a high/low surrogate pair per astral code point (U+10000..U+10FFFF). The
-// units are in the code-point order of the string; `utf16Units(s).len()`
-// is exactly the number of UTF-16 code units the string occupies.
+/// The UTF-16 code units of `s`: one unit per BMP code point (U+0000..U+FFFF),
+/// a high/low surrogate pair per astral code point (U+10000..U+10FFFF). The
+/// units are in the code-point order of the string; `utf16Units(s).len()`
+/// is exactly the number of UTF-16 code units the string occupies.
 pub fn utf16Units(s: string) -> Array[i32] {
   let out: Array[i32] = array_new();
   let cs = s.chars();
@@ -985,6 +1016,10 @@ pub fn utf16Units(s: string) -> Array[i32] {
 // points come back as `Array[i32]` (the string limit: values above U+00FF
 // cannot become a rho string here); a caller whose text is Latin-1 can
 // rebuild a string with `"${cp as byte as char}"`, as `latin1Decode` does.
+/// Strict UTF-16 decode: every high surrogate must be followed by a low
+/// one and every low must follow a high — anything else is the error
+/// "lone surrogate" at the offending unit's index, never silent
+/// corruption. Code points return as Array[i32].
 pub fn utf16ToCodePoints(units: Array[i32]) -> Result[Array[i32], Utf16Err] {
   let out: Array[i32] = array_new();
   let mut i = 0;
@@ -1011,18 +1046,18 @@ pub fn utf16ToCodePoints(units: Array[i32]) -> Result[Array[i32], Utf16Err] {
   Result::Ok(out)
 }
 
-// Convenience: the code points `s` decodes from its own UTF-16 form —
-// `utf16ToCodePoints(utf16Units(s))` — which is `s` itself for every
-// well-formed string (the round-trip law). Rarely needed directly; the
-// pair above is the real interface.
+/// Convenience: the code points `s` decodes from its own UTF-16 form —
+/// `utf16ToCodePoints(utf16Units(s))` — which is `s` itself for every
+/// well-formed string (the round-trip law). Rarely needed directly; the
+/// pair above is the real interface.
 pub fn utf16Self(s: string) -> Result[Array[i32], Utf16Err] {
   utf16ToCodePoints(utf16Units(s))
 }
 
-// Encode `s` as Latin-1 (ISO-8859-1): one byte per code point. A code
-// point above U+00FF is the error "code point above U+00FF" at its
-// CHARACTER index — the stated rule is rejection, never silent corruption
-// (there is no Windows-1252 fallback and no replacement byte).
+/// Encode `s` as Latin-1 (ISO-8859-1): one byte per code point. A code
+/// point above U+00FF is the error "code point above U+00FF" at its
+/// CHARACTER index — the stated rule is rejection, never silent corruption
+/// (there is no Windows-1252 fallback and no replacement byte).
 pub fn latin1Encode(s: string) -> Result[Bytes, Latin1Err] {
   let out = bytes_new();
   let cs = s.chars();
@@ -1044,6 +1079,9 @@ pub fn latin1Encode(s: string) -> Result[Bytes, Latin1Err] {
 // is `out += ...`, the amortized in-place append: rebuilding the string
 // through interpolation of the previous value (`out = "${out}${c}"`)
 // would make the walk quadratic.
+/// Decode Latin-1 bytes: every byte 0x00..0xFF is a valid code point, so
+/// this is total — the string whose character k equals byte k. The exact
+/// inverse of latin1Encode on accepted input.
 pub fn latin1Decode(b: Bytes) -> string {
   let mut out = "";
   let mut i = 0;

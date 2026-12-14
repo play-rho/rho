@@ -92,6 +92,9 @@ fn closeUnquotedField(segs: Array[i32], fieldOff: Array[i32], fieldStart: i32, p
 
 // ------------------------------------------------------------- parsing --
 
+/// Parse the source into a `CsvPlan`: RFC 4180 records, quoted fields with
+/// doubled-quote escapes, `\r\n` or `\n` rows. `Result::Err(CsvErr)` carries
+/// the message and the 1-based line and byte column of the offending byte.
 pub fn parse(src: Bytes) -> Result[CsvPlan, CsvErr] {
   let segs: Array[i32] = array_new();
   let fieldOff: Array[i32] = array_new();
@@ -293,7 +296,7 @@ pub fn parse(src: Bytes) -> Result[CsvPlan, CsvErr] {
 
 // -------------------------------------------------------------- access --
 
-// The number of records, header included. Zero for an empty document.
+/// The number of records, header included. Zero for an empty document.
 pub fn recordCount(p: CsvPlan) -> i32 {
   if p.rowField.len() > 0 {
     p.rowField.len() - 1
@@ -302,7 +305,7 @@ pub fn recordCount(p: CsvPlan) -> i32 {
   }
 }
 
-// The number of fields of record `r`, 0 when r is out of range.
+/// The number of fields of record `r`, 0 when r is out of range.
 pub fn fieldCount(p: CsvPlan, r: i32) -> i32 {
   if r < 0 || r + 1 >= p.rowField.len() {
     return 0;
@@ -310,9 +313,9 @@ pub fn fieldCount(p: CsvPlan, r: i32) -> i32 {
   p.rowField[r + 1] - p.rowField[r]
 }
 
-// The bytes of one field, unescaped: `""` inside a quoted field becomes
-// one quote byte. Empty when the record, the field, or the field content
-// does not exist.
+/// The bytes of one field, unescaped: `""` inside a quoted field becomes
+/// one quote byte. Empty when the record, the field, or the field content
+/// does not exist.
 pub fn fieldBytes(src: Bytes, p: CsvPlan, r: i32, f: i32) -> Bytes {
   let out = bytes_new();
   if r < 0 || r + 1 >= p.rowField.len() {
@@ -439,10 +442,10 @@ fn pushRecord(src: Bytes, p: CsvPlan, r: i32, out: Bytes) {
   out.push(0x5D);
 }
 
-// The JSON document the csvjson tool prints: the first record as
-// "header", every following record as a row of "rows", one line, ending
-// in a newline. An empty document is {"header":[],"rows":[]}\n. The
-// output reparses with std/json::parse to the same records.
+/// The JSON document the csvjson tool prints: the first record as
+/// "header", every following record as a row of "rows", one line, ending
+/// in a newline. An empty document is {"header":[],"rows":[]}\n. The
+/// output reparses with std/json::parse to the same records.
 pub fn writeJson(src: Bytes, p: CsvPlan) -> Bytes {
   let out = bytes_new();
   let records = recordCount(p);
@@ -539,10 +542,10 @@ fn pushCsvField(src: Bytes, p: CsvPlan, f: i32, out: Bytes) {
   out.push(0x22);
 }
 
-// The RFC 4180 text of the document: records in order, fields
-// comma-separated, every record ended with LF (which parse treats as "no
-// extra record"). An empty document writes zero bytes. The output
-// reparses to the same records: parse(writeCsv(src, p)) == p in content.
+/// The RFC 4180 text of the document: records in order, fields
+/// comma-separated, every record ended with LF (which parse treats as "no
+/// extra record"). An empty document writes zero bytes. The output
+/// reparses to the same records: parse(writeCsv(src, p)) == p in content.
 pub fn writeCsv(src: Bytes, p: CsvPlan) -> Bytes {
   let out = bytes_new();
   let records = recordCount(p);

@@ -60,6 +60,9 @@ pub struct Pop[T] {
 // a type parameter that appears in no parameter type, and there are no type
 // arguments at call sites, so the element type rides in on a value —
 // `deque::new(0)` is a `Deque[i32]`, `deque::new("")` a `Deque[string]`.
+/// An empty deque with room for four elements before the first doubling.
+/// `sample` is only the element-type witness and is never stored: the type
+/// parameter rides in on a value (`deque::new(0)` is a `Deque[i32]`).
 pub fn new[T](sample: T) -> Deque[T] {
   let buf: Array[Option[T]] = array_new();
   let none: Option[T] = Option::None;
@@ -71,8 +74,8 @@ pub fn new[T](sample: T) -> Deque[T] {
   Deque { buf: buf, head: 0, len: 0 }
 }
 
-// A deque holding the elements of `items`, front to back (items[0] ends up
-// at the front). The input array is copied, never aliased.
+/// A deque holding the elements of `items`, front to back (items[0] ends up
+/// at the front). The input array is copied, never aliased.
 pub fn from[T](items: Array[T]) -> Deque[T] {
   let n = items.len();
   let cap = if n > 4 {
@@ -96,23 +99,23 @@ pub fn from[T](items: Array[T]) -> Deque[T] {
   Deque { buf: buf, head: 0, len: n }
 }
 
-// Number of elements.
+/// Number of elements.
 pub fn len[T](d: Deque[T]) -> i32 {
   d.len
 }
 
-// True when there are no elements (front/back/pop would yield None).
+/// True when there are no elements (front/back/pop would yield None).
 pub fn isEmpty[T](d: Deque[T]) -> bool {
   d.len == 0
 }
 
-// Current slot capacity (powers of two from 4). Exposed for tests and for
-// callers measuring amortization; not part of the abstract value.
+/// Current slot capacity (powers of two from 4). Exposed for tests and for
+/// callers measuring amortization; not part of the abstract value.
 pub fn capacity[T](d: Deque[T]) -> i32 {
   d.buf.len()
 }
 
-// The elements, front to back, as a NEW array.
+/// The elements, front to back, as a NEW array.
 pub fn toFrontArray[T](d: Deque[T]) -> Array[T] {
   let out: Array[T] = array_new();
   let mut i = 0;
@@ -128,8 +131,8 @@ pub fn toFrontArray[T](d: Deque[T]) -> Array[T] {
   out
 }
 
-// Push `v` on the FRONT (the front walks backwards through the ring;
-// crossing below index 0 wraps to the top slot). Amortized O(1).
+/// Push `v` on the FRONT (the front walks backwards through the ring;
+/// crossing below index 0 wraps to the top slot). Amortized O(1).
 pub fn pushFront[T](d: Deque[T], v: T) -> Deque[T] {
   let grown = growIfFull(d);
   let cap = grown.buf.len();
@@ -138,7 +141,7 @@ pub fn pushFront[T](d: Deque[T], v: T) -> Deque[T] {
   Deque { buf: grown.buf, head: head, len: grown.len + 1 }
 }
 
-// Push `v` on the BACK. Amortized O(1).
+/// Push `v` on the BACK. Amortized O(1).
 pub fn pushBack[T](d: Deque[T], v: T) -> Deque[T] {
   let grown = growIfFull(d);
   let cap = grown.buf.len();
@@ -147,9 +150,9 @@ pub fn pushBack[T](d: Deque[T], v: T) -> Deque[T] {
   Deque { buf: grown.buf, head: grown.head, len: grown.len + 1 }
 }
 
-// Remove and return the front element: `pop.d` is the deque without it and
-// `pop.v` is the element (`Option::None` when the deque was empty, in which
-// case `pop.d` is the same deque back).
+/// Remove and return the front element: `pop.d` is the deque without it and
+/// `pop.v` is the element (`Option::None` when the deque was empty, in which
+/// case `pop.d` is the same deque back).
 pub fn popFront[T](d: Deque[T]) -> Pop[T] {
   if d.len == 0 {
     let none: Option[T] = Option::None;
@@ -175,7 +178,7 @@ pub fn popFront[T](d: Deque[T]) -> Pop[T] {
   }
 }
 
-// Remove and return the back element, same shape as popFront.
+/// Remove and return the back element, same shape as popFront.
 pub fn popBack[T](d: Deque[T]) -> Pop[T] {
   if d.len == 0 {
     let none: Option[T] = Option::None;
@@ -199,7 +202,7 @@ pub fn popBack[T](d: Deque[T]) -> Pop[T] {
   }
 }
 
-// The front element without popping; None when empty.
+/// The front element without popping; None when empty.
 pub fn front[T](d: Deque[T]) -> Option[T] {
   let none: Option[T] = Option::None;
   if d.len == 0 {
@@ -212,7 +215,7 @@ pub fn front[T](d: Deque[T]) -> Option[T] {
   }
 }
 
-// The back element without popping; None when empty.
+/// The back element without popping; None when empty.
 pub fn back[T](d: Deque[T]) -> Option[T] {
   let none: Option[T] = Option::None;
   if d.len == 0 {

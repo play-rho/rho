@@ -81,24 +81,24 @@ pub struct Suite {
   checks: i32,
 }
 
-// An empty suite: nothing checked, nothing failed.
+/// An empty suite: nothing checked, nothing failed.
 pub fn suiteNew() -> Suite {
   let fails: Array[string] = array_new();
   Suite { fails: fails, checks: 0 }
 }
 
-// Has any check failed so far?
+/// Has any check failed so far?
 pub fn failed(s: Suite) -> bool {
   s.fails.len() > 0
 }
 
-// How many checks ran so far, passed or failed.
+/// How many checks ran so far, passed or failed.
 pub fn checked(s: Suite) -> i32 {
   s.checks
 }
 
-// Every failure line, joined with newlines; the empty string when nothing
-// failed (so `if report(s) != ""` and `failed(s)` answer together).
+/// Every failure line, joined with newlines; the empty string when nothing
+/// failed (so `if report(s) != ""` and `failed(s)` answer together).
 pub fn report(s: Suite) -> string {
   let mut out = "";
   let n = s.fails.len();
@@ -113,7 +113,7 @@ pub fn report(s: Suite) -> string {
   out
 }
 
-// The exit status for main: 0 when every check passed, 1 when any failed.
+/// The exit status for main: 0 when every check passed, 1 when any failed.
 pub fn exitCode(s: Suite) -> i32 {
   if s.fails.len() > 0 {
     1
@@ -143,36 +143,36 @@ fn decide(s: Suite, ok: bool, msg: string) -> Suite {
   }
 }
 
-// `cond` held. Failure line: "label: want true, got false".
+/// `cond` held. Failure line: "label: want true, got false".
 pub fn isTrue(s: Suite, label: string, cond: bool) -> Suite {
   decide(s, cond, "${label}: want true, got false")
 }
 
-// `got` equals `want` exactly. Failure line: "label: want true, got false".
+/// `got` equals `want` exactly. Failure line: "label: want true, got false".
 pub fn eqBool(s: Suite, label: string, want: bool, got: bool) -> Suite {
   decide(s, want == got, "${label}: want ${want}, got ${got}")
 }
 
-// `got` equals `want` exactly. Failure line: "label: want 3, got 4".
+/// `got` equals `want` exactly. Failure line: "label: want 3, got 4".
 pub fn eqI32(s: Suite, label: string, want: i32, got: i32) -> Suite {
   decide(s, want == got, "${label}: want ${want}, got ${got}")
 }
 
-// The i64 twin of eqI32 (the same message law).
+/// The i64 twin of eqI32 (the same message law).
 pub fn eqI64(s: Suite, label: string, want: i64, got: i64) -> Suite {
   decide(s, want == got, "${label}: want ${want}, got ${got}")
 }
 
-// `got` spells exactly `want`. Failure line with both strings quoted:
-// "label: want \"ab\", got \"cd\"".
+/// `got` spells exactly `want`. Failure line with both strings quoted:
+/// "label: want \"ab\", got \"cd\"".
 pub fn eqStr(s: Suite, label: string, want: string, got: string) -> Suite {
   decide(s, want == got, "${label}: want \"${want}\", got \"${got}\"")
 }
 
-// `got` holds exactly the bytes of `want`. The failure line carries the two
-// LENGTHS ("label: want 2 bytes, got 3 bytes") — lengths are the useful
-// first word about a byte mismatch, and byte-exact goldens belong in a
-// driver that prints the payload itself.
+/// `got` holds exactly the bytes of `want`. The failure line carries the two
+/// LENGTHS ("label: want 2 bytes, got 3 bytes") — lengths are the useful
+/// first word about a byte mismatch, and byte-exact goldens belong in a
+/// driver that prints the payload itself.
 pub fn eqBytes(s: Suite, label: string, want: Bytes, got: Bytes) -> Suite {
   decide(s, bytesEq(want, got), "${label}: want ${want.len()} bytes, got ${got.len()} bytes")
 }
@@ -200,16 +200,16 @@ fn f64Eq(a: f64, b: f64) -> bool {
   a == b || a != a && b != b
 }
 
-// `got` equals `want` under the f64 law above. Failure line:
-// "label: want 2.5, got 2.75" (rho's ordinary shortest float spellings,
-// "nan" and "inf" included — every message deterministic).
+/// `got` equals `want` under the f64 law above. Failure line:
+/// "label: want 2.5, got 2.75" (rho's ordinary shortest float spellings,
+/// "nan" and "inf" included — every message deterministic).
 pub fn eqF64(s: Suite, label: string, want: f64, got: f64) -> Suite {
   decide(s, f64Eq(want, got), "${label}: want ${want}, got ${got}")
 }
 
-// The sign-magnitude ulp distance of the module header, or None when either
-// operand is NaN. Saturates at the i64 maximum for the cross-sign pairs
-// whose magnitudes sum past 2^63 - 1.
+/// The sign-magnitude ulp distance of the module header, or None when either
+/// operand is NaN. Saturates at the i64 maximum for the cross-sign pairs
+/// whose magnitudes sum past 2^63 - 1.
 pub fn ulpDiff64(a: f64, b: f64) -> Option[i64] {
   if a != a || b != b {
     let none: Option[i64] = Option::None;
@@ -244,8 +244,8 @@ pub fn ulpDiff64(a: f64, b: f64) -> Option[i64] {
   some
 }
 
-// The approximate-equality law of the module header: NaN never passes, `==`
-// passes, the absTol escape passes, and otherwise the ulp distance decides.
+/// The approximate-equality law of the module header: NaN never passes, `==`
+/// passes, the absTol escape passes, and otherwise the ulp distance decides.
 pub fn approxF64(a: f64, b: f64, maxUlps: i64, absTol: f64) -> bool {
   if a != a || b != b {
     return false;
@@ -271,10 +271,10 @@ pub fn approxF64(a: f64, b: f64, maxUlps: i64, absTol: f64) -> bool {
   }
 }
 
-// The suite check over approxF64's law. Failure line:
-// "label: want 1, got 1.0000001 (off by 17 ulp)" — the ulp count appears
-// exactly when both values are non-NaN (the only case it is computable);
-// the NaN case records eqF64's plain message instead.
+/// The suite check over approxF64's law. Failure line:
+/// "label: want 1, got 1.0000001 (off by 17 ulp)" — the ulp count appears
+/// exactly when both values are non-NaN (the only case it is computable);
+/// the NaN case records eqF64's plain message instead.
 pub fn approx(s: Suite, label: string, want: f64, got: f64, maxUlps: i64, absTol: f64) -> Suite {
   let ok = approxF64(want, got, maxUlps, absTol);
   if ok {

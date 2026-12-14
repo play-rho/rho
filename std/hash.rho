@@ -78,10 +78,10 @@ import "hex.rho";
 
 // ------------------------------------------------------------- helpers --
 
-// `v` as unsigned 32-bit hexadecimal, 8 lower-case digits, most significant
-// first (e.g. u32Hex(0xE40C292C) is "e40c292c"). The canonical spelling of
-// a digest value; rho's decimal printing is signed and would not do. The
-// digits are std/hex::digitChar's lower case.
+/// `v` as unsigned 32-bit hexadecimal, 8 lower-case digits, most significant
+/// first (e.g. u32Hex(0xE40C292C) is "e40c292c"). The canonical spelling of
+/// a digest value; rho's decimal printing is signed and would not do. The
+/// digits are std/hex::digitChar's lower case.
 pub fn u32Hex(v: i32) -> string {
   let mut out = "";
   let mut k = 28;
@@ -92,8 +92,8 @@ pub fn u32Hex(v: i32) -> string {
   out
 }
 
-// `v` as unsigned 64-bit hexadecimal, 16 lower-case digits, most
-// significant first.
+/// `v` as unsigned 64-bit hexadecimal, 16 lower-case digits, most
+/// significant first.
 pub fn u64Hex(v: i64) -> string {
   let mut out = "";
   let mut k = 60;
@@ -153,8 +153,8 @@ fn fnv32Prime() -> i32 {
   16777619
 }
 
-// FNV-1a 32 over the UTF-8 bytes of `s`. The wrap-around multiplier is
-// i32 multiplication, which wasm defines as wrapping modulo 2^32.
+/// FNV-1a 32 over the UTF-8 bytes of `s`. The wrap-around multiplier is
+/// i32 multiplication, which wasm defines as wrapping modulo 2^32.
 pub fn fnv1a32(s: string) -> i32 {
   let b = stringBytes(s);
   let mut hash = fnv32Basis();
@@ -166,7 +166,7 @@ pub fn fnv1a32(s: string) -> i32 {
   hash
 }
 
-// FNV-1a 32 over the raw bytes of `b`.
+/// FNV-1a 32 over the raw bytes of `b`.
 pub fn fnv1a32Bytes(b: Bytes) -> i32 {
   let mut hash = fnv32Basis();
   let mut i = 0;
@@ -189,8 +189,8 @@ fn fnv64Prime() -> i64 {
   1099511628211i64
 }
 
-// FNV-1a 64 over the UTF-8 bytes of `s`; i64 multiplication wraps modulo
-// 2^64, the unsigned semantics of the specification.
+/// FNV-1a 64 over the UTF-8 bytes of `s`; i64 multiplication wraps modulo
+/// 2^64, the unsigned semantics of the specification.
 pub fn fnv1a64(s: string) -> i64 {
   let b = stringBytes(s);
   let mut hash = fnv64Basis();
@@ -202,7 +202,7 @@ pub fn fnv1a64(s: string) -> i64 {
   hash
 }
 
-// FNV-1a 64 over the raw bytes of `b`.
+/// FNV-1a 64 over the raw bytes of `b`.
 pub fn fnv1a64Bytes(b: Bytes) -> i64 {
   let mut hash = fnv64Basis();
   let mut i = 0;
@@ -250,9 +250,9 @@ fn crcTable() -> Array[i32] {
   table
 }
 
-// CRC-32 (IEEE, reflected, init 0xFFFFFFFF, final XOR 0xFFFFFFFF) over the
-// UTF-8 bytes of `s`. The canonical check value: CRC-32 of "123456789" is
-// 0xCBF43926.
+/// CRC-32 (IEEE, reflected, init 0xFFFFFFFF, final XOR 0xFFFFFFFF) over the
+/// UTF-8 bytes of `s`. The canonical check value: CRC-32 of "123456789" is
+/// 0xCBF43926.
 pub fn crc32(s: string) -> i32 {
   let table = crcTable();
   let b = stringBytes(s);
@@ -267,7 +267,7 @@ pub fn crc32(s: string) -> i32 {
   crc ^ 0xFFFFFFFF
 }
 
-// CRC-32 over the raw bytes of `b`.
+/// CRC-32 over the raw bytes of `b`.
 pub fn crc32Bytes(b: Bytes) -> i32 {
   let table = crcTable();
   let mut crc = 0xFFFFFFFF;
@@ -288,6 +288,9 @@ pub fn crc32Bytes(b: Bytes) -> i32 {
 // can overflow before its scheduled reduction. The canonical vector:
 // adler32 of ASCII "123456789" is 0x091E01DE. The result is the unsigned
 // 32-bit value in an i32, the same spelling crc32 returns.
+/// Adler-32 (the zlib checksum) over the raw bytes of `b`, NMAX-batched as
+/// the spec prescribes. Canonical vector: "123456789" -> 0x091E01DE, the
+/// unsigned 32-bit value in an i32.
 pub fn adler32(b: Bytes) -> i32 {
   let mut a: i64 = 1;
   let mut bSum: i64 = 0;
@@ -377,9 +380,9 @@ fn xxhLane32(b: Bytes, i: i32) -> i64 {
   v
 }
 
-// The canonical XXH64 of the raw bytes of `b` with `seed`, to the bit
-// (module header has the stripe law). Empty input with seed 0 is
-// 0xEF46DB3751D8E999, the published vector.
+/// The canonical XXH64 of the raw bytes of `b` with `seed`, to the bit
+/// (module header has the stripe law). Empty input with seed 0 is
+/// 0xEF46DB3751D8E999, the published vector.
 pub fn xxh64Seed(b: Bytes, seed: i64) -> i64 {
   let len = b.len();
   let mut h: i64 = 0;
@@ -441,13 +444,13 @@ pub fn xxh64Seed(b: Bytes, seed: i64) -> i64 {
   h
 }
 
-// XXH64 with the canonical seed 0.
+/// XXH64 with the canonical seed 0.
 pub fn xxh64(b: Bytes) -> i64 {
   xxh64Seed(b, 0)
 }
 
-// XXH64 with seed 0 over the UTF-8 bytes of `s`, the string entry point
-// that mirrors fnv1a64/crc32.
+/// XXH64 with seed 0 over the UTF-8 bytes of `s`, the string entry point
+/// that mirrors fnv1a64/crc32.
 pub fn xxh64Str(s: string) -> i64 {
   xxh64Seed(stringBytes(s), 0)
 }
@@ -492,6 +495,8 @@ fn crc64Table() -> Array[i64] {
 // Each byte indexes the table by the register's top byte XORed with the
 // byte, and the register shifts up one byte. "123456789" gives
 // 0x62EC59E3F1A4F00A.
+/// CRC-64/ECMA-182, MSB-first, init ~0, final XOR ~0, table-driven, over
+/// the raw bytes of `b`. "123456789" -> 0x62EC59E3F1A4F00A.
 pub fn crc64(b: Bytes) -> i64 {
   let table = crc64Table();
   let mut crc = -1i64;
@@ -504,7 +509,7 @@ pub fn crc64(b: Bytes) -> i64 {
   crc ^ -1
 }
 
-// CRC-64 over the UTF-8 bytes of `s`, the string entry point.
+/// CRC-64 over the UTF-8 bytes of `s`, the string entry point.
 pub fn crc64Str(s: string) -> i64 {
   crc64(stringBytes(s))
 }
@@ -558,6 +563,9 @@ fn sipRound(v: Array[i64]) {
 // lane packs the byte count into its top byte above any remaining 0..7
 // bytes; 0xFF goes into v2 before the 4 finalization rounds. Empty input
 // under that key is 0x726FDB47DD0E0E31, the published vector.
+/// Plain SipHash-2-4 of the raw bytes of `b` under the 128-bit key split
+/// into the two LITTLE-ENDIAN words (k0, k1). "123456789" vectors and the
+/// empty-input vector pin the spelling.
 pub fn siphash24(b: Bytes, k0: i64, k1: i64) -> i64 {
   let v: Array[i64] = array_new();
   v.push(k0 ^ sipC0());
@@ -593,7 +601,7 @@ pub fn siphash24(b: Bytes, k0: i64, k1: i64) -> i64 {
   v[0] ^ v[1] ^ v[2] ^ v[3]
 }
 
-// SipHash-2-4 over the UTF-8 bytes of `s`, the string entry point.
+/// SipHash-2-4 over the UTF-8 bytes of `s`, the string entry point.
 pub fn siphash24Str(s: string, k0: i64, k1: i64) -> i64 {
   siphash24(stringBytes(s), k0, k1)
 }

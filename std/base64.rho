@@ -115,7 +115,7 @@ fn utf8Push(out: Bytes, cp: i32) {
 
 // ------------------------------------------------------------- encode --
 
-// `b` in RFC 4648 base64, standard alphabet, with padding.
+/// `b` in RFC 4648 base64, standard alphabet, with padding.
 pub fn encode(b: Bytes) -> string {
   let mut out = "";
   let n = b.len();
@@ -146,7 +146,7 @@ pub fn encode(b: Bytes) -> string {
   out
 }
 
-// The base64 of the UTF-8 bytes of `s` — the string flavor of encode.
+/// The base64 of the UTF-8 bytes of `s` — the string flavor of encode.
 pub fn encodeStr(s: string) -> string {
   let b: Bytes = bytes_new();
   let cs = s.chars();
@@ -160,8 +160,8 @@ pub fn encodeStr(s: string) -> string {
 
 // ------------------------------------------------------------- decode --
 
-// Strictly decode `s` into a NEW `Bytes` (every rejection is in the
-// module header).
+/// Strictly decode `s` into a NEW `Bytes` (every rejection is in the
+/// module header).
 pub fn decode(s: string) -> Result[Bytes, Base64Err] {
   let cs = s.chars();
   let n = cs.len();
@@ -259,8 +259,8 @@ pub fn decode(s: string) -> Result[Bytes, Base64Err] {
   Result::Ok(out)
 }
 
-// Decode `s` and read the bytes as ASCII text — see the module header for
-// the non-ASCII rejection law.
+/// Decode `s` and read the bytes as ASCII text — see the module header for
+/// the non-ASCII rejection law.
 pub fn decodeToStr(s: string) -> Result[string, Base64Err] {
   let r = decode(s);
   match r {

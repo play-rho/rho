@@ -40,8 +40,8 @@
 
 // ---------------------------------------------- construction and output --
 
-// The magnitude of `v` as a fresh bignum. A negative `v` yields the zero
-// magnitude (magnitudes only — see the module header).
+/// The magnitude of `v` as a fresh bignum. A negative `v` yields the zero
+/// magnitude (magnitudes only — see the module header).
 pub fn fromI64(v: i64) -> Array[i64] {
   let a: Array[i64] = array_new();
   let mut rest = v;
@@ -52,10 +52,10 @@ pub fn fromI64(v: i64) -> Array[i64] {
   a
 }
 
-// The magnitude whose decimal spelling is `s` (ASCII digits only, the
-// usual law: no sign, no spaces, no separators, no empty string). Any
-// other character — including '+' and '-' — yields None; leading zeros
-// are fine and change nothing ("007" is 7).
+/// The magnitude whose decimal spelling is `s` (ASCII digits only, the
+/// usual law: no sign, no spaces, no separators, no empty string). Any
+/// other character — including '+' and '-' — yields None; leading zeros
+/// are fine and change nothing ("007" is 7).
 pub fn fromDecimalString(s: string) -> Option[Array[i64]] {
   let cs = s.chars();
   let n = cs.len();
@@ -76,9 +76,9 @@ pub fn fromDecimalString(s: string) -> Option[Array[i64]] {
   Some(a)
 }
 
-// The value as a decimal digit string, most significant first, no leading
-// zeros ("0" for the zero magnitude). Repeated division by 10^9, one
-// limb-pass per chunk.
+/// The value as a decimal digit string, most significant first, no leading
+/// zeros ("0" for the zero magnitude). Repeated division by 10^9, one
+/// limb-pass per chunk.
 pub fn toDecimalString(a: Array[i64]) -> string {
   if a.len() == 0 {
     return "0";
@@ -103,8 +103,8 @@ pub fn toDecimalString(a: Array[i64]) -> string {
   out
 }
 
-// The value as an i64 when it fits (non-negative i64 range, i.e. at most
-// 2^63 - 1), None when it does not — the exact out-of-range law.
+/// The value as an i64 when it fits (non-negative i64 range, i.e. at most
+/// 2^63 - 1), None when it does not — the exact out-of-range law.
 pub fn toI64(a: Array[i64]) -> Option[i64] {
   let n = a.len();
   if n == 0 {
@@ -130,7 +130,7 @@ pub fn toI64(a: Array[i64]) -> Option[i64] {
 
 // ------------------------------------------------------------- algebra --
 
-// a + b as a NEW bignum.
+/// a + b as a NEW bignum.
 pub fn add(a: Array[i64], b: Array[i64]) -> Array[i64] {
   let long = if a.len() >= b.len() {
     a
@@ -162,8 +162,8 @@ pub fn add(a: Array[i64], b: Array[i64]) -> Array[i64] {
   out
 }
 
-// a - b as a NEW bignum. When a < b the result is the ZERO magnitude
-// (magnitudes cannot be negative — the module header has the law).
+/// a - b as a NEW bignum. When a < b the result is the ZERO magnitude
+/// (magnitudes cannot be negative — the module header has the law).
 pub fn sub(a: Array[i64], b: Array[i64]) -> Array[i64] {
   if compare(a, b) < 0 {
     return array_new();
@@ -190,9 +190,9 @@ pub fn sub(a: Array[i64], b: Array[i64]) -> Array[i64] {
   out
 }
 
-// a * b as a NEW bignum, schoolbook over 30-bit limbs: every product of
-// two limbs plus carry stays under 2^62, so no intermediate ever
-// overflows i64.
+/// a * b as a NEW bignum, schoolbook over 30-bit limbs: every product of
+/// two limbs plus carry stays under 2^62, so no intermediate ever
+/// overflows i64.
 pub fn mul(a: Array[i64], b: Array[i64]) -> Array[i64] {
   if a.len() == 0 || b.len() == 0 {
     return array_new();
@@ -233,8 +233,8 @@ pub fn mul(a: Array[i64], b: Array[i64]) -> Array[i64] {
   out
 }
 
-// Three-way compare: -1 when a < b, 0 when equal, 1 when a > b (the `Cmp`
-// sign discipline). Longer length wins first, then limbs from the top.
+/// Three-way compare: -1 when a < b, 0 when equal, 1 when a > b (the `Cmp`
+/// sign discipline). Longer length wins first, then limbs from the top.
 pub fn compare(a: Array[i64], b: Array[i64]) -> i32 {
   if a.len() != b.len() {
     if a.len() < b.len() {
@@ -259,8 +259,8 @@ pub fn compare(a: Array[i64], b: Array[i64]) -> i32 {
 
 // ------------------------------------------------------- shifts, pow2 --
 
-// a << k as a NEW bignum (k >= 0; a negative k is the documented no-op
-// returning a copy — shifts never trap).
+/// a << k as a NEW bignum (k >= 0; a negative k is the documented no-op
+/// returning a copy — shifts never trap).
 pub fn shl(a: Array[i64], k: i32) -> Array[i64] {
   let limbShift = if k > 0 {
     k / 30
@@ -294,9 +294,9 @@ pub fn shl(a: Array[i64], k: i32) -> Array[i64] {
   out
 }
 
-// (a >> k, the shifted-out low bits as their own magnitude) as two NEW
-// bignums (k >= 0; a negative k is the documented no-op returning
-// (copy of a, zero)).
+/// (a >> k, the shifted-out low bits as their own magnitude) as two NEW
+/// bignums (k >= 0; a negative k is the documented no-op returning
+/// (copy of a, zero)).
 pub fn shrRem(a: Array[i64], k: i32) -> (Array[i64], Array[i64]) {
   let limbShift = if k > 0 {
     k / 30
@@ -338,9 +338,9 @@ pub fn shrRem(a: Array[i64], k: i32) -> (Array[i64], Array[i64]) {
   outPair
 }
 
-// 2^k as a NEW bignum (k >= 0; a negative k is the documented zero —
-// there is no 2^-k in magnitudes). `left` whole zero limbs then the top
-// limb 2^(left mod 30), the top limb always present.
+/// 2^k as a NEW bignum (k >= 0; a negative k is the documented zero —
+/// there is no 2^-k in magnitudes). `left` whole zero limbs then the top
+/// limb 2^(left mod 30), the top limb always present.
 pub fn pow2(k: i32) -> Array[i64] {
   if k < 0 {
     return array_new();
@@ -363,6 +363,9 @@ pub fn pow2(k: i32) -> Array[i64] {
 // DOMAIN (including d <= 0) the documented result is (zero, 0), never a
 // trap. The quotient overwrites `a` from the top down; the quotient has
 // at most the input's limb count.
+/// Divide `a` by the small divisor `d` in place: the (quotient, remainder)
+/// pair with 0 <= remainder < d. For `d` outside 1..=2^33 (including d <= 0)
+/// the documented answer is (zero, 0), never a trap.
 pub fn divmodSmall(a: Array[i64], d: i64) -> (Array[i64], i64) {
   if d <= 0 || d > 8589934592 {
     let zero: Array[i64] = array_new();
@@ -383,14 +386,14 @@ pub fn divmodSmall(a: Array[i64], d: i64) -> (Array[i64], i64) {
   outPair
 }
 
-// q += 1 in place (small carry).
+/// q += 1 in place (small carry).
 pub fn addOne(q: Array[i64]) {
   mulSmallAddInPlace(q, 1, 1)
 }
 
-// a *= 5^p in place (p >= 0): p multiplications by the tiny constant 5,
-// each exact. std/fmt's fixed-point rounding runs this to build 5^27
-// chains.
+/// a *= 5^p in place (p >= 0): p multiplications by the tiny constant 5,
+/// each exact. std/fmt's fixed-point rounding runs this to build 5^27
+/// chains.
 pub fn mulPow5(a: Array[i64], p: i32) {
   let mut left = p;
   while left > 0 {

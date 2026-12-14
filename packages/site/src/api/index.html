@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en" data-page="api">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>rho — the API reference</title>
+  <meta name="description" content="The rho standard library's API reference, generated at build time by rho doc from the units' own sources: every pub fn with its signature and doc comment, plus the builtin types' methods and functions." data-i18n-attr="content:api.meta">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230c1016'/%3E%3Ctext x='32' y='47' font-size='44' text-anchor='middle' fill='%2340d6c4' font-family='Georgia,serif'%3Eρ%3C/text%3E%3C/svg%3E">
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem("rho.lang");
+        var lang = saved === "zh" || saved === "en"
+          ? saved
+          : (navigator.language || "").toLowerCase().indexOf("zh") === 0 ? "zh" : "en";
+        var root = document.documentElement;
+        root.dataset.lang = lang;
+        root.lang = lang === "zh" ? "zh-CN" : "en";
+      } catch (error) { /* storage unavailable: the page default (English) stays. */ }
+    })();
+  </script>
+  <link rel="stylesheet" href="../assets/site.css">
+  <script type="module" src="../assets/docs.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="wrap">
+      <a class="brand" href="../"><span class="glyph">ρ</span>rho<span class="tag">0.1</span></a>
+      <nav aria-label="Sections" data-i18n-attr="aria-label:nav.sections">
+        <a href="../guide/" data-i18n="nav.guide">Guide</a>
+        <a href="../spec/" data-i18n="nav.spec">Spec</a>
+        <a href="../interop/" class="optional" data-i18n="nav.interop">Interop</a>
+        <a href="../examples/" class="optional" data-i18n="nav.examples">Examples</a>
+        <a href="../std/" class="optional" data-i18n="nav.std">Std</a>
+        <a href="./" class="optional" aria-current="page" data-i18n="nav.api">API</a>
+        <a href="../changelog/" class="optional" data-i18n="nav.changelog">Changelog</a>
+        <a href="../playground/" data-i18n="nav.playground">Playground</a>
+        <a href="https://github.com/play-rho/rho" class="optional" data-i18n="nav.github">GitHub&nbsp;↗</a>
+      </nav>
+      <div class="lang-switch" role="group" aria-label="Language" data-i18n-attr="aria-label:lang.switch.aria">
+        <button type="button" class="lang-btn" data-lang-choice="en" aria-pressed="true">EN</button>
+        <button type="button" class="lang-btn" data-lang-choice="zh" aria-pressed="false">中文</button>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <section class="page-head">
+      <div class="wrap">
+        <p class="eyebrow" data-i18n="api.eyebrow">The API reference</p>
+        <h1 data-i18n-html="api.head">Every pub function, <em>with its law</em></h1>
+        <p class="lede" data-i18n="api.lede">
+          The standard library's complete API reference, generated at build time by
+          <code>rho doc</code> from the units' own <code>///</code> doc comments — every
+          <code>pub fn</code> with its exact signature and description, and the builtin types'
+          methods straight from the compiler's tables. Nothing here is maintained by hand.
+        </p>
+        <p class="page-note" data-i18n="api.note">
+          The signatures and descriptions follow the sources' English doc comments; the language
+          switch translates the surrounding page.
+        </p>
+      </div>
+    </section>
+
+    <div class="wrap">
+      <nav class="std-toc api-toc" aria-label="Reference sections" data-i18n-attr="aria-label:api.toc.aria">
+        <!-- @api-toc -->
+      </nav>
+      <div id="api-body">
+        <!-- @api-builtins -->
+        <!-- @api-units -->
+      </div>
+    </div>
+  </main>
+
+  <footer>
+    <div class="wrap">
+      <span data-i18n="footer.license">rho · MIT License</span>
+      <nav aria-label="Project links" data-i18n-attr="aria-label:footer.links">
+        <a href="https://github.com/play-rho/rho">GitHub</a>
+        <a href="../changelog/" data-i18n="footer.changelog">Changelog</a>
+        <a href="../spec/" data-i18n="footer.overview">Language overview</a>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>

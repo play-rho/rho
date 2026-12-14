@@ -1,0 +1,312 @@
+/**
+ * Black-box tests of `rho doc`: the API reference the CLI emits as markdown.
+ * Each run starts the built CLI as a new process, exactly the way a user
+ * does. The laws pinned here: the pub surface only (non-pub items are never
+ * listed), signatures spelled exactly, `///` doc-comment runs rendered as
+ * the item's description under the stated convention (contiguous lines
+ * ending directly above the declaration; a blank line, a plain `//` comment
+ * or a `////` rule ends a run), project mode documents the manifest's entry
+ * module only, `--builtins` renders from the compiler's tables (complete on
+ * both sides), and two runs over the same input are byte-identical.
+ */
+
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { RHO_BUILTIN_FUNCTIONS, RHO_BUILTIN_METHODS, RHO_BUILTIN_TYPES } from "@play-rho/compiler/builtins-doc";
+
+const CLI = fileURLToPath(new URL("../dist/cli.js", import.meta.url));
+
+/** Run the CLI and return its exit status and output. */
+function rho(...args) {
+  const proc = spawnSync(process.execPath, [CLI, ...args], { encoding: "utf8" });
+  if (proc.error) throw proc.error;
+  return { status: proc.status, stdout: proc.stdout ?? "", stderr: proc.stderr ?? "" };
+}
+
+/** Run the CLI from inside `dir`, so manifest discovery sees that tree. */
+function rhoIn(dir, ...args) {
+  const proc = spawnSync(process.execPath, [CLI, ...args], { encoding: "utf8", cwd: dir });
+  if (proc.error) throw proc.error;
+  return { status: proc.status, stdout: proc.stdout ?? "", stderr: proc.stderr ?? "" };
+}
+
+/** Run `body` with a scratch directory, removed afterwards. */
+async function inScratch(body) {
+  const dir = mkdtempSync(join(tmpdir(), "rho-doc-"));
+  try {
+    return await body(dir);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+const DOC_EXAMPLE = [
+  "/// Encode `b` as lower-case (\"00ff\") or upper-case hex,",
+  "/// two digits per byte.",
+  "pub fn encode(b: Bytes, upper: bool) -> string {",
+  "  \"\"",
+  "}",
+  "",
+  "pub struct Pair {",
+  "  a: i32,",
+  "  b: i32,",
+  "}",
+  "",
+  "/// A color: named or RGB.",
+  "pub enum Color {",
+  "  Named(string),",
+  "  Rgb(i32, i32, i32),",
+  "}",
+  "",
+  "pub trait Eq {",
+  "  fn eq(self, other: Self) -> bool;",
+  "}",
+  "",
+  "impl Eq for Pair {",
+  "  fn eq(self, other: Pair) -> bool {",
+  "    self.a == other.a && self.b == other.b",
+  "  }",
+  "}",
+  "",
+  "fn helper() -> i32 {",
+  "  1",
+  "}",
+  "",
+  "fn main() -> i32 {",
+  "  0",
+  "}",
+  "",
+].join("\n");
+
+describe("rho doc: a single file", () => {
+  it("documents the pub surface, with the /// run as the description", async () => {
+    await inScratch(async (dir) => {
+      const file = join(dir, "hexy.rho");
+      writeFileSync(file, DOC_EXAMPLE);
+      const run = rho("doc", file);
+      assert.equal(run.status, 0, run.stderr);
+      const out = run.stdout;
+      // The module title is the file stem.
+      assert.ok(out.startsWith("# hexy\n"), `expected the stem heading, got:\n${out.slice(0, 80)}`);
+      // The fn, with its exact signature and both doc lines.
+      assert.ok(out.includes("```rho\npub fn encode(b: Bytes, upper: bool) -> string\n```"), out);
+      assert.ok(out.includes('Encode `b` as lower-case ("00ff") or upper-case hex,\ntwo digits per byte.'), out);
+      // Structs with fields, enums with variants, traits with methods.
+      assert.ok(out.includes("pub struct Pair"), out);
+      assert.ok(out.includes("- `a: i32`"), out);
+      assert.ok(out.includes("pub enum Color"), out);
+      assert.ok(out.includes("- `Named(string)`"), out);
+      assert.ok(out.includes("- `Rgb(i32, i32, i32)`"), out);
+      assert.ok(out.includes("pub trait Eq"), out);
+      assert.ok(out.includes("- `fn eq(self, other: Self) -> bool`"), out);
+      // Impls: heading as written, methods listed.
+      assert.ok(out.includes("### `impl Eq for Pair`"), out);
+      // Non-pub items are not the API: the helper and main are absent.
+      assert.ok(!out.includes("helper"), out);
+      assert.ok(!out.includes("fn main("), out);
+      // Determinism: a second run is byte-identical.
+      const again = rho("doc", file);
+      assert.equal(again.status, 0);
+      assert.equal(again.stdout, out, "two runs over one file must be byte-identical");
+    });
+  });
+
+  it("omits descriptions when a declaration carries no /// run", async () => {
+    await inScratch(async (dir) => {
+      const file = join(dir, "bare.rho");
+      writeFileSync(file, "pub fn one(x: i32) -> i32 {\n  x\n}\n");
+      const run = rho("doc", file);
+      assert.equal(run.status, 0, run.stderr);
+      // The whole document is pinned: the signature block is the item,
+      // with no description paragraph anywhere.
+      assert.equal(
+        run.stdout,
+        [
+          "# bare",
+          "",
+          "## Functions",
+          "",
+          "### `one`",
+          "",
+          "```rho",
+          "pub fn one(x: i32) -> i32",
+          "```",
+          "",
+        ].join("\n"),
+      );
+    });
+  });
+
+  it("follows the doc-comment convention: what breaks a run", async () => {
+    await inScratch(async (dir) => {
+      const file = join(dir, "gaps.rho");
+      writeFileSync(
+        file,
+        [
+          "/// A run a blank line detaches: not this fn's description.",
+          "",
+          "/// Attached directly: the blank line above ended the other run.",
+          "pub fn a() -> i32 {",
+          "  1",
+          "}",
+          "",
+          "/// A run a plain comment hides.",
+          "// internal note",
+          "pub fn b() -> i32 {",
+          "  2",
+          "}",
+          "",
+          "/// A run a rule comment hides.",
+          "//// rule",
+          "pub fn c() -> i32 {",
+          "  3",
+          "}",
+          "",
+          "/// First line of the run.",
+          "/// Second line, same run.",
+          "pub fn d() -> i32 {",
+          "  4",
+          "}",
+          "",
+        ].join("\n"),
+      );
+      const run = rho("doc", file);
+      assert.equal(run.status, 0, run.stderr);
+      const out = run.stdout;
+      assert.ok(out.includes("Attached directly"), "the directly attached run must render");
+      assert.ok(!out.includes("a run a blank line detaches"), "a blank line ends a run");
+      assert.ok(!out.includes("a run a plain comment hides"), "a plain // comment ends a run");
+      assert.ok(!out.includes("a run a rule comment hides"), "a //// rule is not a doc line");
+      assert.ok(out.includes("First line of the run.\nSecond line, same run."), out);
+    });
+  });
+
+  it("refuses a file that does not parse, the way rho check reports it", async () => {
+    await inScratch(async (dir) => {
+      const file = join(dir, "broken.rho");
+      writeFileSync(file, "pub fn )( {\n");
+      const run = rho("doc", file);
+      assert.equal(run.status, 1);
+      assert.match(run.stderr, /error/);
+      assert.equal(run.stdout, "");
+    });
+  });
+
+  it("--out writes the file and reports it; stdout stays clean", async () => {
+    await inScratch(async (dir) => {
+      const file = join(dir, "one.rho");
+      writeFileSync(file, "/// The number one.\npub fn one() -> i32 {\n  1\n}\n");
+      const outPath = join(dir, "sub", "one.md");
+      const run = rho("doc", file, "--out", outPath);
+      assert.equal(run.status, 0, run.stderr);
+      assert.equal(run.stdout, `wrote ${outPath} (${readFileSync(outPath, "utf8").length} bytes)\n`);
+      const written = readFileSync(outPath, "utf8");
+      assert.ok(written.includes("The number one."), written);
+      // Determinism across --out runs too.
+      const again = rho("doc", file, "--out", outPath);
+      assert.equal(again.status, 0);
+      assert.equal(readFileSync(outPath, "utf8"), written);
+    });
+  });
+});
+
+describe("rho doc: a project", () => {
+  it("documents the manifest's entry module only, titled with the project name", async () => {
+    await inScratch(async (dir) => {
+      const project = join(dir, "app");
+      mkdirSync(join(project, "src"), { recursive: true });
+      writeFileSync(
+        join(project, "rho.toml"),
+        ['[package]', 'name = "app"', 'version = "0.1.0"', ""].join("\n"),
+      );
+      writeFileSync(
+        join(project, "src", "main.rho"),
+        [
+          'import "lib.rho";',
+          "",
+          "/// The entry's own export.",
+          "pub fn main_value() -> i32 {",
+          "  lib_double(2)",
+          "}",
+          "",
+          "fn main() -> i32 {",
+          "  0",
+          "}",
+          "",
+        ].join("\n"),
+      );
+      writeFileSync(
+        join(project, "src", "lib.rho"),
+        [
+          "/// A library unit's export: part of the project's source, not of",
+          "/// the root module's documented surface.",
+          "pub fn lib_double(x: i32) -> i32 {",
+          "  x * 2",
+          "}",
+          "",
+        ].join("\n"),
+      );
+      const run = rhoIn(project, "doc");
+      assert.equal(run.status, 0, run.stderr);
+      const out = run.stdout;
+      assert.ok(out.startsWith("# app\n"), out.slice(0, 40));
+      assert.ok(out.includes("pub fn main_value() -> i32"), out);
+      assert.ok(out.includes("The entry's own export."), out);
+      assert.ok(!out.includes("lib_double(x: i32) -> i32"), "an imported module's pub fns are not the root's API");
+      assert.ok(!out.includes("part of the project's source"), out);
+    });
+  });
+});
+
+describe("rho doc --builtins", () => {
+  it("renders the compiler's tables completely, on both sides", () => {
+    const run = rho("doc", "--builtins");
+    assert.equal(run.status, 0, run.stderr);
+    const out = run.stdout;
+    // Every builtin function: name, signature, documentation.
+    for (const fn of RHO_BUILTIN_FUNCTIONS) {
+      assert.ok(out.includes(`### \`${fn.name}\``), `missing function ${fn.name}`);
+      assert.ok(out.includes(fn.detail), `missing signature of ${fn.name}: ${fn.detail}`);
+      assert.ok(out.includes(fn.documentation), `missing documentation of ${fn.name}`);
+    }
+    // Every builtin type's documentation; method groups per spelled receiver.
+    for (const type of RHO_BUILTIN_TYPES) {
+      assert.ok(out.includes(type.documentation), `missing type documentation of ${type.name}`);
+    }
+    for (const surface of RHO_BUILTIN_METHODS) {
+      // Each surface renders under its type's heading — the table's plain
+      // name (`Array`), not the spelled receiver (`Array[T]`) — with every
+      // method carrying signature and documentation.
+      const base = surface.type.indexOf("[") === -1 ? surface.type : surface.type.slice(0, surface.type.indexOf("["));
+      assert.ok(out.includes(`### \`${base}\``), `missing type section for ${base}`);
+      for (const method of surface.methods) {
+        assert.ok(out.includes(`#### \`${method.name}\``), `missing ${surface.type} method ${method.name}`);
+        assert.ok(out.includes(method.signature), `missing signature of ${surface.type}.${method.name}`);
+        assert.ok(out.includes(method.documentation), `missing documentation of ${surface.type}.${method.name}`);
+      }
+    }
+    // Option and Result carry no methods: their whole story is the type
+    // entries (the builtin enums used through match), so no method group
+    // may claim them.
+    assert.ok(!out.includes("Option methods"), out);
+    assert.ok(!out.includes("Result methods"), out);
+    // Determinism.
+    const again = rho("doc", "--builtins");
+    assert.equal(again.stdout, out, "two --builtins runs must be byte-identical");
+  });
+
+  it("refuses a file argument next to --builtins", async () => {
+    await inScratch(async (dir) => {
+      const file = join(dir, "x.rho");
+      writeFileSync(file, "fn main() -> i32 {\n  0\n}\n");
+      const run = rho("doc", file, "--builtins");
+      assert.equal(run.status, 1);
+      assert.match(run.stderr, /--builtins/);
+    });
+  });
+});

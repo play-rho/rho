@@ -80,12 +80,12 @@ pub struct Civil {
 
 // ------------------------------------------------------------ calendar --
 
-// The 4-100-400 leap rule.
+/// The 4-100-400 leap rule.
 pub fn isLeapYear(year: i32) -> bool {
   year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)
 }
 
-// Days in a month; 0 for a month number outside 1..12.
+/// Days in a month; 0 for a month number outside 1..12.
 pub fn daysInMonth(year: i32, month: i32) -> i32 {
   if month == 2 {
     if isLeapYear(year) {
@@ -116,8 +116,8 @@ fn divFloor(a: i64, b: i64) -> i64 {
   }
 }
 
-// Days since 1970-01-01 -> civil Y/M/D (days-from-civil inverse,
-// Hinnant's era algorithm).
+/// Days since 1970-01-01 -> civil Y/M/D (days-from-civil inverse,
+/// Hinnant's era algorithm).
 pub fn civilFromDays(z0: i64) -> (i32, i32, i32) {
   let z = z0 + 719468i64;
   let era = divFloor(z, 146097);
@@ -140,7 +140,7 @@ pub fn civilFromDays(z0: i64) -> (i32, i32, i32) {
   (yy as i32, m as i32, d as i32)
 }
 
-// Civil Y/M/D -> days since 1970-01-01.
+/// Civil Y/M/D -> days since 1970-01-01.
 pub fn daysFromCivil(y0: i32, m: i32, d: i32) -> i64 {
   let y = y0 as i64 - if m <= 2 {
     1i64
@@ -159,23 +159,23 @@ pub fn daysFromCivil(y0: i32, m: i32, d: i32) -> i64 {
   era * 146097i64 + doe - 719468i64
 }
 
-// Seconds since the epoch -> (days since the epoch, seconds into the day).
-// Floor semantics: instants before the epoch belong to the previous day.
+/// Seconds since the epoch -> (days since the epoch, seconds into the day).
+/// Floor semantics: instants before the epoch belong to the previous day.
 pub fn dayAndWall(seconds: i64) -> (i64, i32) {
   let days = divFloor(seconds, 86400i64);
   (days, (seconds - days * 86400i64) as i32)
 }
 
-// The UTC wall-clock view of a Unix instant.
+/// The UTC wall-clock view of a Unix instant.
 pub fn civilUtc(seconds: i64) -> Civil {
   let parts = dayAndWall(seconds);
   let ymd = civilFromDays(parts.0);
   Civil { year: ymd.0, month: ymd.1, day: ymd.2, hour: parts.1 / 3600, minute: parts.1 / 60 % 60, second: parts.1 % 60 }
 }
 
-// Seconds since the epoch of a civil Y/M/D H/M/S view (unchecked: month
-// and day ranges are the caller's business; `parseRfc3339` is the checked
-// path).
+/// Seconds since the epoch of a civil Y/M/D H/M/S view (unchecked: month
+/// and day ranges are the caller's business; `parseRfc3339` is the checked
+/// path).
 pub fn fromCivil(c: Civil) -> i64 {
   daysFromCivil(c.year, c.month, c.day) * 86400i64 + c.hour as i64 * 3600i64 + c.minute as i64 * 60i64 + c.second as i64
 }
@@ -186,29 +186,29 @@ fn mk(seconds: i64, nanos: i32) -> Duration {
   Duration { seconds: seconds, nanos: nanos }
 }
 
-// The zero duration.
+/// The zero duration.
 pub fn zero() -> Duration {
   mk(0, 0)
 }
 
-// From whole seconds.
+/// From whole seconds.
 pub fn ofSeconds(s: i64) -> Duration {
   mk(s, 0)
 }
 
-// From milliseconds, split canonically.
+/// From milliseconds, split canonically.
 pub fn ofMillis(ms: i64) -> Duration {
   let s = divFloor(ms, 1000i64);
   mk(s, (ms - s * 1000i64) as i32 * 1000000)
 }
 
-// From a count of whole days.
+/// From a count of whole days.
 pub fn ofDays(d: i64) -> Duration {
   mk(d * 86400i64, 0)
 }
 
-// Whole pieces of size `unit` plus the remainder, floor semantics. Unit 0
-// gives (0, d), never a trap.
+/// Whole pieces of size `unit` plus the remainder, floor semantics. Unit 0
+/// gives (0, d), never a trap.
 pub fn divModBy(d: Duration, unit: i64) -> (i64, Duration) {
   if unit == 0 {
     return (0, d);
@@ -217,17 +217,17 @@ pub fn divModBy(d: Duration, unit: i64) -> (i64, Duration) {
   (total, mk(d.seconds - total * unit, d.nanos))
 }
 
-// The whole seconds (sub-second part dropped).
+/// The whole seconds (sub-second part dropped).
 pub fn wholeSeconds(d: Duration) -> i64 {
   d.seconds
 }
 
-// Is the duration negative (strictly before zero)?
+/// Is the duration negative (strictly before zero)?
 pub fn isNegative(d: Duration) -> bool {
   d.seconds < 0 || d.seconds == 0 && d.nanos > 0
 }
 
-// Addition; None exactly when the result leaves the i64 second range.
+/// Addition; None exactly when the result leaves the i64 second range.
 pub fn addChecked(a: Duration, b: Duration) -> Option[Duration] {
   if b.seconds > 0 && a.seconds > 9223372036854775807i64 - b.seconds {
     let none: Option[Duration] = Option::None;
@@ -251,7 +251,7 @@ pub fn addChecked(a: Duration, b: Duration) -> Option[Duration] {
   some
 }
 
-// Subtraction, same checked law.
+/// Subtraction, same checked law.
 pub fn subChecked(a: Duration, b: Duration) -> Option[Duration] {
   if b.seconds < 0 && a.seconds > 9223372036854775807i64 + b.seconds {
     let none: Option[Duration] = Option::None;
@@ -275,7 +275,7 @@ pub fn subChecked(a: Duration, b: Duration) -> Option[Duration] {
   some
 }
 
-// Saturating addition: pinned at the i64 second bounds instead of None.
+/// Saturating addition: pinned at the i64 second bounds instead of None.
 pub fn addSat(a: Duration, b: Duration) -> Duration {
   match addChecked(a, b) {
     Option::Some(d) => d,
@@ -290,8 +290,8 @@ pub fn addSat(a: Duration, b: Duration) -> Duration {
   }
 }
 
-// Multiply by a whole scalar; None when |k| > 1e9 (the documented bound)
-// or the product leaves the i64 range.
+/// Multiply by a whole scalar; None when |k| > 1e9 (the documented bound)
+/// or the product leaves the i64 range.
 pub fn mulChecked(d: Duration, k: i64) -> Option[Duration] {
   let magK = if k < 0 {
     -k
@@ -345,8 +345,8 @@ fn fracMillis(millis: i32) -> string {
   ".${millis / 100}${millis / 10 % 10}${millis % 10}"
 }
 
-// The UTC RFC 3339 form of `seconds`, with the millisecond fraction only
-// when it is nonzero.
+/// The UTC RFC 3339 form of `seconds`, with the millisecond fraction only
+/// when it is nonzero.
 pub fn formatRfc3339(seconds: i64, millis: i32) -> string {
   let base = stampBody(civilUtc(seconds));
   if millis != 0 {
@@ -361,6 +361,10 @@ pub fn formatRfc3339(seconds: i64, millis: i32) -> string {
 // own reading, so parse(format(t, off)) == t with the same offset. The
 // offset must be a whole number of minutes within -24h..24h; anything
 // else is the empty string.
+/// The RFC 3339 form with an explicit offset: local = instant + offset,
+/// the RFC's own reading, so parse(format(t, off)) == t with the same
+/// offset. The offset must be whole minutes within -24h..24h; else the
+/// empty string.
 pub fn formatRfc3339Offset(seconds: i64, millis: i32, offsetSeconds: i32) -> string {
   if offsetSeconds % 60 != 0 || offsetSeconds <= -86400 || offsetSeconds >= 86400 {
     return "";
@@ -428,8 +432,8 @@ fn bad(msg: string, pos: i32) -> Result[(i64, i32), TimeErr] {
   Result::Err(TimeErr { msg: msg, pos: pos })
 }
 
-// Strict RFC 3339 parse. The result is the absolute instant (the offset,
-// if any, already subtracted) plus the millisecond fraction 0..999.
+/// Strict RFC 3339 parse. The result is the absolute instant (the offset,
+/// if any, already subtracted) plus the millisecond fraction 0..999.
 pub fn parseRfc3339(s: string) -> Result[(i64, i32), TimeErr] {
   let n = s.chars().len();
   if numAt(s, 0, 4) < 0 {

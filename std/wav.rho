@@ -54,7 +54,7 @@ pub struct WavData {
   samples: Array[i32],
 }
 
-// Frames are sample groups: frames(d) = samples.len() / channels.
+/// Frames are sample groups: frames(d) = samples.len() / channels.
 pub fn frameCount(d: WavData) -> i32 {
   d.samples.len() / d.channels
 }
@@ -142,8 +142,8 @@ fn decodeSamples(b: Bytes, pos: i32, size: i32, bits: i32) -> Array[i32] {
   out
 }
 
-// Parse a PCM WAVE file: strict on every header field, samples out as
-// i32-normalized interleaved values.
+/// Parse a PCM WAVE file: strict on every header field, samples out as
+/// i32-normalized interleaved values.
 pub fn read(data: Bytes) -> Result[WavData, WavErr] {
   if data.len() < 12 || !fourCc(data, 0, "RIFF") {
     return fail("not a riff file", 0);
@@ -269,10 +269,10 @@ fn pushSample(out: Bytes, v: i32, bits: i32) {
   }
 }
 
-// Write one canonical PCM WAVE file: `samples` are interleaved
-// i32-normalized values at `bits` wide (8, 16, 24 or 32) with `channels`
-// interleaved channels at `sampleRate` Hz. Pure: the same arguments always
-// give the same bytes.
+/// Write one canonical PCM WAVE file: `samples` are interleaved
+/// i32-normalized values at `bits` wide (8, 16, 24 or 32) with `channels`
+/// interleaved channels at `sampleRate` Hz. Pure: the same arguments always
+/// give the same bytes.
 pub fn write(sampleRate: i32, channels: i32, bits: i32, samples: Array[i32]) -> Bytes {
   let out = bytes_new();
   let step = bytesPerSample(bits);

@@ -1,8 +1,8 @@
 # @play-rho/cli
 
 The `rho` command for [rho](https://github.com/play-rho/rho), a small
-WebAssembly-first programming language: build, check, run, test and format rho
-programs, and manage manifest-based rho projects.
+WebAssembly-first programming language: build, check, run, test, format and
+document rho programs, and manage manifest-based rho projects.
 
 ## Install
 
@@ -19,6 +19,7 @@ rho run program.rho                     # compile and run main()
 rho run program.rho --wasmtime          # run through an external wasmtime
 rho test                                # run every *.test.rho under the cwd
 rho fmt src/                            # format *.rho files in place
+rho doc program.rho                     # emit the pub API reference as markdown
 ```
 
 `rho run` executes the compiled module with the WebAssembly engine built into
@@ -28,6 +29,15 @@ module there as a WASI command instead. `rho test` runs `*.test.rho` files and
 checks their `// expect:` and `// expect-print:` headers; `rho fmt --check`
 verifies files are formatted and writes nothing. The formatter never drops a
 comment: a file whose comment it cannot place is left untouched.
+
+`rho doc` writes the module's public API — pub fns with signatures, structs,
+enums, traits and impl blocks — as markdown on stdout (or to `--out <file>`),
+deterministically in declaration order. A declaration described by contiguous
+`///` comment lines directly above it shows those lines as its description;
+a blank line or any other comment ends the run, and non-pub items are not
+listed. `rho doc --builtins` documents the builtin types, their methods and
+the builtin functions from the compiler's own tables. Inside a project with
+no file argument, the manifest's entry module is documented.
 
 ## Projects
 
