@@ -30,6 +30,9 @@ import {
   EnumDecl,
   FloatLitExpr,
   ForStmt,
+  ArrayLitExpr,
+  MapLitExpr,
+  SetLitExpr,
   IdentExpr,
   IfExpr,
   ImplDecl,
@@ -131,6 +134,7 @@ export interface BuiltinCallInfo {
     | "array_set_unchecked"
     | "array_len"
     | "bytes_new"
+    | "bytes_new_cap"
     | "bytes_push"
     | "bytes_get"
     | "bytes_get_unchecked"
@@ -444,6 +448,13 @@ interface LocalVar {
    * are never boxed.
    */
   boxed: boolean;
+  /**
+   * Deferred initialization: declared by `let x: T;` without an initializer.
+   * The first plain assignment initializes it; every read before that is a
+   * compile error (see `assignedFlow`). Parameters and destructured bindings
+   * are never deferred.
+   */
+  deferred: boolean;
   /** The `let` statement that declared this binding; undefined for parameters. */
   letStmt?: LetStmt | undefined;
 }
@@ -1077,6 +1088,15 @@ class Checker {
    * second iteration would find the variable already moved out).
    */
   private loopScopes: number[] = [];
+  /**
+   * Binding ids definitely assigned on the current control-flow path — the
+   * definite-assignment state for deferred bindings (`let x: T;`). Branches
+   * snapshot and join it (see checkBlock / checkIfExpr / checkMatchExpr /
+   * checkWhileStmt / checkForStmt); a loop body's assignments never survive
+   * past the loop, and a diverging branch contributes vacuous truth to a
+   * join. Function and closure bodies start from a fresh set.
+   */
+  private assignedFlow = new Set<number>();
   /** Set once a diagnostic was dropped because the list hit MAX_DIAGNOSTICS; read by checkModule to append the truncation note. */
   truncated = false;
 
@@ -1104,7 +1124,14 @@ class Checker {
     this.scope.pop();
   }
 
-  private declareLocal(name: string, type: RhoType, mutable: boolean, span: Span, letStmt?: LetStmt): void {
+  private declareLocal(
+    name: string,
+    type: RhoType,
+    mutable: boolean,
+    span: Span,
+    letStmt?: LetStmt,
+    deferred = false,
+  ): void {
     this.scope[this.scope.length - 1]!.set(name, {
       type,
       mutable,
@@ -1113,6 +1140,7 @@ class Checker {
       id: this.nextBindingId++,
       moved: false,
       boxed: false,
+      deferred,
       letStmt,
     });
   }
@@ -1155,6 +1183,18 @@ class Checker {
    *   it never consumes the original and never errors on reuse.
    */
   private noteLocalUse(binding: LocalVar, name: string, span: Span): void {
+    // Definite assignment: a deferred binding read before its initializing
+    // assignment is an error on EVERY path shape the flow state knows about
+    // (straight-line, branch joins, loops — see checkBlock and the branch
+    // checkers). The message names the rule, not the machinery: reads of an
+    // unassigned binding are what this is for.
+    if (binding.deferred && !this.assignedFlow.has(binding.id)) {
+      this.error(
+        `cannot use '${name}': it is not assigned yet — a 'let ${name}: ...' binding starts unassigned and reads only after its first assignment`,
+        span,
+      );
+      return;
+    }
     const active = this.captureRecorders.filter((r) => r.baseDepth > binding.scopeIndex);
     if (active.length === 0) {
       if (binding.moved) {
@@ -3324,6 +3364,15 @@ class Checker {
       case "TupleExpr":
         return this.checkTupleExpr(expr, expected);
 
+      case "ArrayLitExpr":
+        return this.checkArrayLitExpr(expr, expected);
+
+      case "MapLitExpr":
+        return this.checkMapLitExpr(expr, expected);
+
+      case "SetLitExpr":
+        return this.checkSetLitExpr(expr, expected);
+
       case "BlockExpr":
         return this.checkBlock(expr, expected);
 
@@ -4293,8 +4342,29 @@ class Checker {
   private checkMethodCallExpr(
     expr: CallExpr,
     callee: FieldExpr,
-    _expected: RhoType | undefined,
+    expected: RhoType | undefined,
   ): RhoType {
+    // Constructor sugar on the builtin collection type names: `Array.new()`,
+    // `Map.new()`, `Set.new()`, `Bytes.new()`. It resolves to the same
+    // zero-arg builtins the bare spellings (`array_new()`, `map_new()`, ...)
+    // name; the bare names stay valid. A local binding shadowing the type
+    // name keeps its meaning — the sugar applies only when the receiver
+    // names no variable (parameters first, like every identifier). User
+    // declarations cannot shadow these names (typeNameTaken rejects them),
+    // so no user-type guard is needed. rho has no explicit call-site type
+    // arguments (the `callee[K, V](...)` spelling is an indexing error by
+    // design), so the element/key/value types come from the context's
+    // expected type, with the same i32 defaults the bare builtins fall back
+    // to.
+    if (
+      callee.object.kind === "IdentExpr" &&
+      callee.field === "new" &&
+      this.lookupLocal((callee.object as IdentExpr).name) === undefined
+    ) {
+      const sugar = this.tryCheckConstructorSugar(expr, (callee.object as IdentExpr).name, expected);
+      if (sugar !== undefined) return sugar;
+    }
+
     const recvType = this.checkExpr(callee.object, undefined);
     if (recvType.kind === "error") {
       for (const a of expr.args) this.checkExpr(a, undefined);
@@ -4740,6 +4810,73 @@ class Checker {
       returnType,
     });
     return returnType;
+  }
+
+  /**
+   * The `Type.new()` constructor sugar on the four builtin collection type
+   * names. Returns the checked type and registers the lowering exactly as
+   * the bare builtin spelling does, or undefined when the receiver is not a
+   * builtin type name (the ordinary method-call path reports it).
+   */
+  private tryCheckConstructorSugar(
+    expr: CallExpr,
+    typeName: string,
+    expected: RhoType | undefined,
+  ): RhoType | undefined {
+    switch (typeName) {
+      case "Array": {
+        if (expr.args.length !== 0) {
+          this.error(`Array.new expects 0 arguments, found ${expr.args.length}`, expr.span);
+          for (const a of expr.args) this.checkExpr(a, undefined);
+          return { kind: "error" };
+        }
+        const elem = expected !== undefined && expected.kind === "array" ? expected.elem : this.ctx.i32;
+        this.builtinCalls.set(expr, { kind: "array_new", isMethod: false, typeArgs: [elem] });
+        return { kind: "array", elem };
+      }
+      case "Map": {
+        if (expr.args.length !== 0) {
+          this.error(`Map.new expects 0 arguments, found ${expr.args.length}`, expr.span);
+          for (const a of expr.args) this.checkExpr(a, undefined);
+          return { kind: "error" };
+        }
+        const key = expected !== undefined && expected.kind === "map" ? expected.key : this.ctx.i32;
+        const val = expected !== undefined && expected.kind === "map" ? expected.val : this.ctx.i32;
+        this.builtinCalls.set(expr, { kind: "map_new", isMethod: false, typeArgs: [key, val] });
+        return { kind: "map", key, val };
+      }
+      case "Set": {
+        if (expr.args.length !== 0) {
+          this.error(`Set.new expects 0 arguments, found ${expr.args.length}`, expr.span);
+          for (const a of expr.args) this.checkExpr(a, undefined);
+          return { kind: "error" };
+        }
+        const elem = expected !== undefined && expected.kind === "set" ? expected.elem : this.ctx.i32;
+        this.builtinCalls.set(expr, { kind: "set_new", isMethod: false, typeArgs: [elem] });
+        return { kind: "set", elem };
+      }
+      case "Bytes": {
+        // The zero-arg form is the bare bytes_new(); the one-arg form
+        // preallocates capacity for `n` appends before the next growth (the
+        // runtime clamps small and negative values to the same 8-byte
+        // starter buffer the plain form allocates).
+        if (expr.args.length === 0) {
+          this.builtinCalls.set(expr, { kind: "bytes_new", isMethod: false });
+          return this.ctx.bytes;
+        }
+        if (expr.args.length === 1) {
+          const nt = this.checkExpr(expr.args[0]!, this.ctx.i32);
+          this.unify(nt, this.ctx.i32, expr.args[0]!.span, "Bytes.new capacity");
+          this.builtinCalls.set(expr, { kind: "bytes_new_cap", isMethod: false });
+          return this.ctx.bytes;
+        }
+        this.error(`Bytes.new expects 0 or 1 argument, found ${expr.args.length}`, expr.span);
+        for (const a of expr.args) this.checkExpr(a, undefined);
+        return { kind: "error" };
+      }
+      default:
+        return undefined;
+    }
   }
 
   private tryCheckBuiltinFn(
@@ -5539,6 +5676,108 @@ class Checker {
     return this.ctx.tupleType(elemTypes);
   }
 
+  /**
+   * An array literal `[a, b, ...]`. The element type comes from the expected
+   * type when one is written (`let a: Array[i32] = [1, 2];`, an argument, a
+   * return position), and otherwise from the FIRST element; every remaining
+   * element unifies against it. There is no heterogeneous fallback — mixed
+   * element types are reported against the second mismatching element, and
+   * an empty literal with no expectation rides the same default as
+   * `array_new()` (Array[i32]) so the two spellings stay interchangeable.
+   */
+  private checkArrayLitExpr(expr: ArrayLitExpr, expected: RhoType | undefined): RhoType {
+    const expectedElem =
+      expected !== undefined && expected.kind === "array" ? expected.elem : undefined;
+    if (expr.elems.length === 0) {
+      return { kind: "array", elem: expectedElem ?? this.ctx.i32 };
+    }
+    // First element decides the element type when no expectation is written;
+    // with one, every element checks directly against it.
+    const firstType = this.checkExpr(expr.elems[0]!, expectedElem);
+    if (firstType.kind === "error") {
+      for (let i = 1; i < expr.elems.length; i++) this.checkExpr(expr.elems[i]!, undefined);
+      return { kind: "error" };
+    }
+    for (let i = 1; i < expr.elems.length; i++) {
+      const t = this.checkExpr(expr.elems[i]!, firstType);
+      if (t.kind !== "error") {
+        this.unify(t, firstType, expr.elems[i]!.span, "array literal element");
+      }
+    }
+    return { kind: "array", elem: firstType };
+  }
+
+  /**
+   * A map literal `{k: v, ...}`. Key and value types follow the same rule as
+   * the array literal's element type: the expectation's `Map[K, V]` when one
+   * is written, otherwise the FIRST entry's key and value types; every other
+   * entry unifies against those. The empty `{}` with no expectation rides
+   * the same default as `map_new()` (Map[i32, i32]). Entries insert in
+   * written order, so a repeated key leaves the last write in the map —
+   * exactly what the equivalent `set` calls produce.
+   */
+  private checkMapLitExpr(expr: MapLitExpr, expected: RhoType | undefined): RhoType {
+    const expectedKey =
+      expected !== undefined && expected.kind === "map" ? expected.key : undefined;
+    const expectedVal =
+      expected !== undefined && expected.kind === "map" ? expected.val : undefined;
+    if (expr.entries.length === 0) {
+      return { kind: "map", key: expectedKey ?? this.ctx.i32, val: expectedVal ?? this.ctx.i32 };
+    }
+    let keyType: RhoType | undefined = expectedKey;
+    let valType: RhoType | undefined = expectedVal;
+    for (const entry of expr.entries) {
+      const kt = this.checkExpr(entry.key, keyType);
+      if (kt.kind === "error") continue;
+      if (keyType === undefined) {
+        // The first key decides. Hashable keys only: a heap object other than
+        // a string or Bytes cannot ride the hash table, and unify reports it.
+        keyType = kt;
+      } else {
+        this.unify(kt, keyType, entry.key.span, "map literal key");
+      }
+      const vt = this.checkExpr(entry.value, valType);
+      if (vt.kind === "error") continue;
+      if (valType === undefined) {
+        valType = vt;
+      } else {
+        this.unify(vt, valType, entry.value.span, "map literal value");
+      }
+    }
+    return {
+      kind: "map",
+      key: keyType ?? this.ctx.i32,
+      val: valType ?? this.ctx.i32,
+    };
+  }
+
+  /**
+   * A set literal `{a, b, ...}`. The element type follows the array rule:
+   * the expectation's element type when one is written, otherwise the first
+   * element's, with every other element unified against it. `{}` is the
+   * EMPTY MAP, not a set — the empty set is `Set.new()` (same default
+   * element type as `set_new()`, Set[i32], when no expectation is written).
+   */
+  private checkSetLitExpr(expr: SetLitExpr, expected: RhoType | undefined): RhoType {
+    const expectedElem =
+      expected !== undefined && expected.kind === "set" ? expected.elem : undefined;
+    if (expr.elems.length === 0) {
+      return { kind: "set", elem: expectedElem ?? this.ctx.i32 };
+    }
+    const firstType = this.checkExpr(expr.elems[0]!, expectedElem);
+    if (firstType.kind === "error") {
+      for (let i = 1; i < expr.elems.length; i++) this.checkExpr(expr.elems[i]!, undefined);
+      return { kind: "error" };
+    }
+    for (let i = 1; i < expr.elems.length; i++) {
+      const t = this.checkExpr(expr.elems[i]!, firstType);
+      if (t.kind !== "error") {
+        this.unify(t, firstType, expr.elems[i]!.span, "set literal element");
+      }
+    }
+    return { kind: "set", elem: firstType };
+  }
+
   private checkStructLitExpr(expr: StructLitExpr, expected: RhoType | undefined): RhoType {
     let structType: StructType | undefined;
     /** Field values whose type the inference pass already recorded. */
@@ -5731,10 +5970,18 @@ class Checker {
     const recorder: CaptureRecorder = { baseDepth: this.scope.length, captures: [], has: new Set() };
     this.captureRecorders.push(recorder);
     this.pushScope();
+    // The closure body checks against the CREATION point's flow state: a
+    // capture of a not-yet-assigned deferred binding is exactly the read
+    // noteLocalUse rejects (a closure copies values at creation, so an
+    // unassigned slot captured here would copy null). The body's own
+    // assignments land in a fresh flow set, restored afterwards.
+    const outerFlow = this.assignedFlow;
+    this.assignedFlow = new Set(outerFlow);
     for (const param of params) {
       this.declareLocal(param.name, param.type, false, param.nameSpan);
     }
     const bodyType = this.checkBlock(expr.body, returnType, "function body");
+    this.assignedFlow = outerFlow;
     this.popScope();
     this.captureRecorders.pop();
     this.fnCtx = prevFnCtx;
@@ -5768,16 +6015,56 @@ class Checker {
    * type-mismatch diagnostic ("function body", "then branch", "loop body", or
    * the plain "block value") so the message says whose expectation failed.
    */
+  /**
+   * Whether the statement just checked always transfers control (return,
+   * break, continue, or an expression statement whose value provably does —
+   * see exprDiverges). Everything after it in the block is unreachable.
+   */
+  private stmtDiverges(stmt: Stmt): boolean {
+    if (
+      stmt.kind === "ReturnStmt" ||
+      stmt.kind === "BreakStmt" ||
+      stmt.kind === "ContinueStmt"
+    ) {
+      return true;
+    }
+    return stmt.kind === "ExprStmt" && exprDiverges(stmt.expr);
+  }
+
   private checkBlock(block: BlockExpr, expected: RhoType | undefined, context = "block value"): RhoType {
     this.pushScope();
     let resultType: RhoType = this.ctx.unit;
 
+    let dead = false;
+    // The unreachable suffix checks against a COPY of the flow at the point
+    // control left: its reads see exactly what the live path saw (no
+    // spurious unassigned errors), and its assignments land in the copy,
+    // never in the live state a branch join reads.
+    let deadFlow: Set<number> | undefined;
     for (const stmt of block.stmts) {
+      if (dead) {
+        if (deadFlow === undefined) deadFlow = new Set(this.assignedFlow);
+        const live = this.assignedFlow;
+        this.assignedFlow = deadFlow;
+        this.checkStmt(stmt);
+        deadFlow = this.assignedFlow;
+        this.assignedFlow = live;
+        continue;
+      }
       this.checkStmt(stmt);
+      if (this.stmtDiverges(stmt)) dead = true;
     }
 
     if (block.tail !== undefined) {
-      resultType = this.checkExpr(block.tail, expected);
+      if (dead) {
+        if (deadFlow === undefined) deadFlow = new Set(this.assignedFlow);
+        const live = this.assignedFlow;
+        this.assignedFlow = deadFlow;
+        resultType = this.checkExpr(block.tail, expected);
+        this.assignedFlow = live;
+      } else {
+        resultType = this.checkExpr(block.tail, expected);
+      }
       if (expected !== undefined && resultType.kind !== "error") {
         this.unify(resultType, expected, block.tail.span, context);
       }
@@ -5799,6 +6086,7 @@ class Checker {
     let branchExpected = expected;
     if (expr.elseBranch === undefined) {
       // if without else evaluates to unit
+      const flowBefore = new Set(this.assignedFlow);
       const thenType = this.checkBlock(expr.thenBranch, this.ctx.unit, "then branch");
       if (thenType.kind !== "error" && !typesEqual(thenType, this.ctx.unit)) {
         this.warning(
@@ -5806,16 +6094,32 @@ class Checker {
           expr.thenBranch.span,
         );
       }
+      // Definite assignment: only the condition-false path leaves this
+      // construct, and it never ran the branch — the branch's assignments
+      // stay inside it.
+      this.assignedFlow = flowBefore;
       return this.ctx.unit;
     }
 
+    // Definite assignment: the join of an if/else keeps a binding only when
+    // BOTH non-diverging paths assigned it; a branch that always transfers
+    // control (return/break/continue) contributes vacuous truth — control
+    // never reaches the join from it.
+    const flowBefore = new Set(this.assignedFlow);
     const thenType = this.checkBlock(expr.thenBranch, branchExpected, "then branch");
+    const thenDiv = blockDiverges(expr.thenBranch);
+    const thenFlow = this.assignedFlow;
+    this.assignedFlow = flowBefore;
     let elseType: RhoType;
     if (expr.elseBranch.kind === "IfExpr") {
       elseType = this.checkIfExpr(expr.elseBranch, branchExpected);
     } else {
       elseType = this.checkBlock(expr.elseBranch, branchExpected, "else branch");
     }
+    // The chain's own divergence uses the same static rule the dead-code
+    // logic and the lowerer use (exprDiverges handles the else-if chain).
+    const elseDiv = exprDiverges(expr.elseBranch);
+    this.joinAssignedFlow(thenFlow, thenDiv, elseDiv);
 
     if (thenType.kind === "error" || elseType.kind === "error") {
       return thenType.kind === "error" ? thenType : elseType;
@@ -5828,6 +6132,31 @@ class Checker {
       expr.span,
     );
     return { kind: "error" };
+  }
+
+  /**
+   * Write the if/else branch join into `assignedFlow`. `elseFlow` is the
+   * state the else side just left in `assignedFlow`; a diverging side
+   * contributes vacuous truth (only the other path reaches the join), and
+   * when neither diverges the join is the intersection.
+   */
+  private joinAssignedFlow(thenFlow: Set<number>, thenDiv: boolean, elseDiv: boolean): void {
+    const elseFlow = this.assignedFlow;
+    if (thenDiv) {
+      this.assignedFlow = elseFlow;
+      return;
+    }
+    if (elseDiv) {
+      this.assignedFlow = thenFlow;
+      return;
+    }
+    const merged = new Set<number>();
+    const [small, large] =
+      thenFlow.size <= elseFlow.size ? [thenFlow, elseFlow] : [elseFlow, thenFlow];
+    for (const id of small) {
+      if (large.has(id)) merged.add(id);
+    }
+    this.assignedFlow = merged;
   }
 
   private checkMatchExpr(expr: MatchExpr, expected: RhoType | undefined): RhoType {
@@ -5853,6 +6182,17 @@ class Checker {
     let resultType: RhoType | undefined;
     let sawError = false;
 
+    // Definite assignment across arms: each arm starts from the pre-match
+    // state, and the match's exit state is the intersection of the
+    // non-diverging arms' states. A guarded arm never counts as diverging
+    // (its guard may be false and control falls through), so its
+    // assignments contribute exactly what they produce — an unassigned read
+    // on the guard-false path is caught because the arm's own flow starts
+    // clean. Fall-through between arms is approximated the same
+    // conservative way: an arm never inherits a previous arm's assignments.
+    const matchFlowBefore = new Set(this.assignedFlow);
+    let armJoinFlow: Set<number> | undefined;
+
     for (const arm of expr.arms) {
       const resolved = this.resolvePattern(arm.pattern, scrutineeType, false);
       this.patternInfo.set(arm.pattern, resolved);
@@ -5861,6 +6201,7 @@ class Checker {
       infos.push(arm.guard !== undefined ? { kind: "guarded", inner: resolved } : resolved);
 
       this.pushScope();
+      this.assignedFlow = new Set(matchFlowBefore);
       this.declarePatternBindings(resolved, arm.pattern.span);
       if (arm.guard !== undefined) {
         const guardType = this.checkExpr(arm.guard, this.ctx.bool);
@@ -5876,6 +6217,18 @@ class Checker {
       const armType = this.checkExpr(arm.body, expected);
       this.popScope();
 
+      if (arm.guard === undefined && exprDiverges(arm.body)) {
+        // Control never reaches the match's exit from this arm: it
+        // contributes nothing to the join.
+      } else if (armJoinFlow === undefined) {
+        armJoinFlow = new Set(this.assignedFlow);
+      } else {
+        for (const id of [...armJoinFlow]) {
+          if (!this.assignedFlow.has(id)) armJoinFlow.delete(id);
+        }
+      }
+      this.assignedFlow = matchFlowBefore;
+
       if (armType.kind === "error") {
         sawError = true;
         continue;
@@ -5890,6 +6243,7 @@ class Checker {
         sawError = true;
       }
     }
+    this.assignedFlow = armJoinFlow ?? matchFlowBefore;
 
     // Unreachable arms: any unguarded arm whose values are all taken by the
     // unguarded arms before it. A guarded arm is never reported unreachable
@@ -6528,6 +6882,17 @@ class Checker {
       return this.checkDestructuringLet(stmt, stmt.destructure);
     }
     const annotated = stmt.type !== undefined ? this.resolveTypeExpr(stmt.type) : undefined;
+
+    // Deferred initialization (`let x: T;`): the binding starts unassigned.
+    // The parser guarantees an annotation (it reports one when missing), and
+    // the `init` field's unit placeholder never reaches this path.
+    if (stmt.deferred === true) {
+      const bindingType = annotated ?? { kind: "error" as const };
+      this.localTypes.set(stmt, bindingType);
+      this.declareLocal(stmt.name, bindingType, stmt.isMut, stmt.nameSpan, stmt, true);
+      return this.ctx.unit;
+    }
+
     const initType = this.checkExpr(stmt.init, annotated);
     const bindingType = annotated ?? initType;
     if (annotated !== undefined) {
@@ -6622,10 +6987,22 @@ class Checker {
     return `${base}; parameters and 'for' variables are immutable — introduce a 'let mut' binding`;
   }
 
-  private placeMutabilityError(target: AssignTarget): string | undefined {
+  private placeMutabilityError(target: AssignTarget, isPlainAssign = true): string | undefined {
     if (target.kind === "VarTarget") {
       const local = this.lookupLocal(target.name);
       if (local === undefined) return `undefined variable '${target.name}'`;
+      // The initializing assignment of a deferred binding is allowed even on
+      // a non-`mut` binding — exactly once: after this assignment the
+      // ordinary immutable-variable law resumes (a second plain assignment
+      // reaches the immutable error below). A compound assignment reads
+      // first, so it is not an initialization and never lands here.
+      if (
+        isPlainAssign &&
+        local.deferred &&
+        !this.assignedFlow.has(local.id)
+      ) {
+        return undefined;
+      }
       if (local.moved) {
         return `cannot assign to '${target.name}': it was moved into a closure`;
       }
@@ -6670,6 +7047,12 @@ class Checker {
     if (object.kind === "IdentExpr") {
       const local = this.lookupLocal((object as IdentExpr).name);
       if (local === undefined) return `undefined variable '${(object as IdentExpr).name}'`;
+      // A field write through a deferred binding READS the binding to reach
+      // the field: before the initializing assignment it is the use error,
+      // not the mutability one.
+      if (local.deferred && !this.assignedFlow.has(local.id)) {
+        return `cannot use '${(object as IdentExpr).name}': it is not assigned yet — a 'let ${(object as IdentExpr).name}: ...' binding starts unassigned and reads only after its first assignment`;
+      }
       if (local.moved) {
         return `cannot assign to a field of '${(object as IdentExpr).name}': it was moved into a closure`;
       }
@@ -6695,7 +7078,29 @@ class Checker {
   }
 
   private checkAssignStmt(stmt: AssignStmt): RhoType {
-    const err = this.placeMutabilityError(stmt.target);
+    // A compound assignment READS the current value: on an unassigned
+    // deferred binding that is a use before the first assignment — checked
+    // before the mutability law, whose immutable message would point at the
+    // wrong rule.
+    if (stmt.target.kind === "VarTarget") {
+      const local = this.lookupLocal(stmt.target.name);
+      if (
+        local !== undefined &&
+        stmt.op !== "=" &&
+        local.deferred &&
+        !this.assignedFlow.has(local.id)
+      ) {
+        this.error(
+          `cannot ${stmt.op} '${stmt.target.name}': it is not assigned yet — a compound assignment reads the binding, and a 'let ${stmt.target.name}: ...' binding reads only after its first plain assignment`,
+          stmt.target.span,
+        );
+        const shiftDead = stmt.op === "<<=" || stmt.op === ">>=";
+        this.checkExpr(stmt.value, shiftDead ? undefined : local.type);
+        return this.ctx.unit;
+      }
+    }
+
+    const err = this.placeMutabilityError(stmt.target, stmt.op === "=");
     if (err !== undefined) {
       this.error(err, stmt.target.span);
       this.checkExpr(stmt.value, undefined);
@@ -6707,6 +7112,10 @@ class Checker {
       if (stmt.op === "=") {
         const valueType = this.checkExpr(stmt.value, local.type);
         this.unify(valueType, local.type, stmt.value.span, `assigning to '${stmt.target.name}'`);
+        // The initializing assignment of a deferred binding: from here on the
+        // binding reads on this path. (placeMutabilityError allowed exactly
+        // this first write on a non-`mut` binding.)
+        this.assignedFlow.add(local.id);
         return this.ctx.unit;
       }
       // Compound assignment: the value type follows the binary operator's rule,
@@ -6826,6 +7235,10 @@ class Checker {
     this.loopScopes.push(this.scope.length);
     this.pushScope();
     this.pushLoopLabel(stmt);
+    // Definite assignment: the body runs zero or more times, so an
+    // initialization inside it is never definite at the loop's exit — the
+    // pre-loop flow state is what survives (conservative by design).
+    const flowBefore = new Set(this.assignedFlow);
     if (this.fnCtx !== undefined) {
       this.fnCtx.loopDepth++;
       this.checkBlock(stmt.body, this.ctx.unit, "loop body");
@@ -6833,6 +7246,7 @@ class Checker {
     } else {
       this.checkBlock(stmt.body, this.ctx.unit, "loop body");
     }
+    this.assignedFlow = flowBefore;
     this.popLoopLabel(stmt);
     this.loopScopes.pop();
     this.popScope();
@@ -6946,6 +7360,9 @@ class Checker {
     this.pushScope();
     this.pushLoopLabel(stmt);
     this.declareForBindings(stmt, varType);
+    // Definite assignment: same law as the while loop — assignments inside
+    // the body never count as definite at the loop's exit.
+    const flowBefore = new Set(this.assignedFlow);
     if (this.fnCtx !== undefined) {
       this.fnCtx.loopDepth++;
       this.checkBlock(stmt.body, this.ctx.unit, "loop body");
@@ -6953,6 +7370,7 @@ class Checker {
     } else {
       this.checkBlock(stmt.body, this.ctx.unit, "loop body");
     }
+    this.assignedFlow = flowBefore;
     this.popLoopLabel(stmt);
     this.loopScopes.pop();
     this.popScope();
@@ -7056,6 +7474,10 @@ class Checker {
     this.currentModule = moduleOfName(sig.name);
     this.fnCtx = { sig, loopDepth: 0, labels: [] };
     this.bareParamBoundsById = new Map();
+    // Parameters count as assigned; a function body starts from an empty
+    // flow set (deferred bindings are per-function).
+    const outerFlow = this.assignedFlow;
+    this.assignedFlow = new Set();
     this.pushScope();
     for (const param of sig.params) {
       this.declareLocal(param.name, param.type, false, param.nameSpan);
@@ -7085,6 +7507,7 @@ class Checker {
     }
 
     this.popScope();
+    this.assignedFlow = outerFlow;
     this.fnCtx = undefined;
     this.currentModule = prevModule;
   }

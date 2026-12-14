@@ -531,6 +531,8 @@ const FN_RHO_BYTES_FILL_NEW = 44;
  */
 const FN_RHO_BYTES_SET = 45;
 const FN_RHO_BYTES_SET_UNCHECKED = 46;
+/** `Bytes.new(n)` — the preallocating constructor (checker kind bytes_new_cap). */
+const FN_RHO_BYTES_NEW_CAP = 47;
 
 /**
  * Imported functions come first in the function index space: up to the four
@@ -556,7 +558,7 @@ function fidx(ord: number): number {
  * and the emitter's validation pass (a scan of every included body) fails
  * first when a body still references an excluded helper.
  */
-let rtMap = new Int32Array(50).fill(-1); // one entry per `runtimeDefs` entry
+let rtMap = new Int32Array(60).fill(-1); // one entry per `runtimeDefs` entry
 
 function rt(ord: number): number {
   const idx = rtMap[ord];
@@ -4814,6 +4816,40 @@ function emitRhoBytesNewBody(): Uint8Array {
   return w.bytes;
 }
 
+/**
+ * Emit `rho_bytes_new_cap(n: i32) -> i32`: the `Bytes.new(n)` constructor —
+ * the plain form's 24-byte object with len 0, but the data buffer sized for
+ * the requested capacity. The clamp keeps every downstream invariant the
+ * plain form owns: n below the 8-byte starter (including negative counts —
+ * the checker only pins i32, not sign) lands on the same cap-8 object the
+ * plain form allocates, so the doubled growth and the free-list law
+ * ("buffers under 16 bytes are abandoned on growth") hold unchanged, and
+ * `push` needs no new guard. Capacity is never observable from rho code —
+ * only through the amortized `+=`/push growth, which respects it by
+ * construction (the next growth doubles the requested cap).
+ */
+function emitRhoBytesNewCapBody(): Uint8Array {
+  // param: 0 = n; locals: 1 = obj, 2 = cap
+  const w = new ByteWriter();
+  w.raw(encodeLocals([ValType.I32, ValType.I32]));
+  w.byte(OP_I32_CONST).s32(24).byte(OP_I32_CONST).s32(BYTES_TYPE_TAG).byte(OP_CALL).u32(rt(FN_RHO_ALLOC)).byte(OP_LOCAL_SET).u32(1);
+  // cap = n < 8 ? 8 : n — an i32-result if (block type 0x7f) leaves the
+  // picked value on the stack for the store that follows.
+  w.byte(OP_LOCAL_GET).u32(0);
+  w.byte(OP_I32_CONST).s32(8);
+  w.byte(OP_I32_GE_S);
+  w.byte(OP_IF).byte(0x7f);
+  w.byte(OP_LOCAL_GET).u32(0);
+  w.byte(OP_ELSE);
+  w.byte(OP_I32_CONST).s32(8);
+  w.byte(OP_END);
+  w.byte(OP_LOCAL_SET).u32(2);
+  w.byte(OP_LOCAL_GET).u32(1).byte(OP_LOCAL_GET).u32(2).byte(OP_I32_STORE).u32(2).u32(16);
+  w.byte(OP_LOCAL_GET).u32(1).byte(OP_LOCAL_GET).u32(2).byte(OP_CALL).u32(rt(FN_RHO_RAW_ALLOC)).byte(OP_I32_STORE).u32(2).u32(20);
+  w.byte(OP_LOCAL_GET).u32(1).byte(OP_END);
+  return w.bytes;
+}
+
 /** Emit `rho_bytes_push(b: i32, v: i32)`. */
 function emitRhoBytesPushBody(dropReceiver = true): Uint8Array {
   // params: 0 = b, 1 = v; locals: 2 = len, 3 = cap, 4 = data, 5 = newCap, 6 = newData, 7 = i
@@ -7665,6 +7701,7 @@ const RUNTIME_DEPS: number[][] = [
   [0, 5],
   /* 45 rho_bytes_set */ [2, 38], // the receiver's release + the bounds trap
   /* 46 rho_bytes_set_unchecked */ [2],
+  /* 47 rho_bytes_new_cap */ [0, 5],
 ];
 
 /** Does the module dispose weak-typed slots anywhere (struct fields, enum
@@ -7980,6 +8017,11 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     // bodies; they exist for a shape the expander might refuse.
     ["rho_bytes_set", [I, I, I], [], false],
     ["rho_bytes_set_unchecked", [I, I, I], [], false],
+    // Bytes.new(n): the preallocating constructor. Same 24-byte object law
+    // as rho_bytes_new with the capacity clamped to at least the starter
+    // buffer's 8 bytes, so every growth/free-list invariant (the doubled
+    // growth, the abandoned sub-16 buffers) stays exactly the plain form's.
+    ["rho_bytes_new_cap", [I], [I], true],
   ];
 
   // Helpers for text. Each is included only when the program calls it. They
@@ -8691,6 +8733,7 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     () => emitRhoFillNewBody(1, false, 8), // __rho_bytes_fill_new (Bytes: cap starts 8)
     () => emitRhoBytesSetBody(),
     () => emitRhoBytesSetBody(true, false),
+    emitRhoBytesNewCapBody,
   ];
   if (fixedBodyEmitters.length !== runtimeDefs.length) {
     throw new Error("internal: fixed runtime body list and signature list disagree");

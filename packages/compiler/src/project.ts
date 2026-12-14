@@ -891,6 +891,19 @@ function rewriteExpr(expr: Expr, ctx: RewriteContext, shadowed: Set<string>): vo
       // "undefined function" for the flattened module.
       for (const element of expr.elems) rewriteExpr(element, ctx, shadowed);
       return;
+    case "ArrayLitExpr":
+    case "SetLitExpr":
+      // Collection literal elements are ordinary expression positions too —
+      // same law as the tuple case above.
+      for (const element of expr.elems) rewriteExpr(element, ctx, shadowed);
+      return;
+    case "MapLitExpr":
+      // Both sides of every entry are ordinary expression positions.
+      for (const entry of expr.entries) {
+        rewriteExpr(entry.key, ctx, shadowed);
+        rewriteExpr(entry.value, ctx, shadowed);
+      }
+      return;
     default:
       return; // literals and ErrorExpr bind nothing
   }

@@ -1300,6 +1300,91 @@ fn main() -> i32 {
       withoutHelper:
         'fn main() -> i32 {\n  let mut total = 7;\n  for i in 0..6 {\n    let t = (total + i) * 31 + (i + 3);\n    let u = t ^ (t >> 4);\n    let v = u + 12345;\n    let w = v - (v / 97) * 97;\n    let z = w & 0x7FFF;\n    let q = z | (t << 3);\n    let r = q - (q / 251) * 251;\n    let s2 = r & 0xFFFF;\n    let p = s2 + (t / 7);\n    let m = p ^ (p >> 9);\n    let n = m + 424242;\n    total = n;\n  }\n  return total & 0xFFFF;\n}\n' }],
 
+  // ---- collection literals, Type.new() sugar, deferred init ----
+  // The lowering law: a literal lowers to exactly the `*_new` + insert
+  // sequence the builtin calls spell, so the two spellings must behave
+  // identically — the map one near-byte-identically (CODE-EQ; the residual
+  // diff is the spans the staged records carry, never the insert logic).
+  ["lit/map-literal-eq-builtin",
+    'fn main() -> i32 {\n  let m: Map[string, i32] = {"a": 1, "b": 2};\n  return m.len();\n}\n',
+    "CODE-EQ",
+    { twin: 'fn main() -> i32 {\n  let m: Map[string, i32] = map_new();\n  m.set("a", 1);\n  m.set("b", 2);\n  return m.len();\n}\n',
+      maxDiffBytes: 120 }],
+  ["lit/array-literal-push-law",
+    'fn main() -> i32 {\n  let a: Array[i32] = [3, 1, 2];\n  let mut lo = a[0];\n  if a[1] < lo { lo = a[1]; }\n  if a[2] < lo { lo = a[2]; }\n  return a.len() * 10 + lo;\n}\n',
+    "", 31],
+  ["lit/nested-and-inferred",
+    'fn main() -> i32 {\n  let grid: Array[Array[i32]] = [[1, 2], [3, 4]];\n  let pairs = {"one": 1, "two": 2};\n  let tags = {"x", "y"};\n  return grid[1][1] * 100 + pairs.len() * 10 + tags.len();\n}\n',
+    "", 422],
+  ["lit/empty-map-and-one-elem-set",
+    'fn main() -> i32 {\n  let m: Map[string, i32] = {};\n  let s: Set[i32] = {7,};\n  return m.len() * 10 + s.len();\n}\n',
+    "", 1],
+  ["lit/set-dedup-and-mutation",
+    'fn main() -> i32 {\n  let s: Set[string] = {"a", "bb", "a"};\n  s.add("ccc");\n  s.remove("a");\n  let mut n = 0;\n  for e in s {\n    n += e.len();\n  }\n  return n;\n}\n',
+    "", 5],
+  // Statement-leading `{` keeps the block: a scoped binding with a tail,
+  // exactly the reading the grammar had before the literals existed.
+  ["lit/statement-brace-stays-block",
+    'fn main() -> i32 {\n  let outer = 5;\n  {\n    let outer = 1;\n    outer\n  }\n  return outer + 1;\n}\n',
+    "", 6],
+  ["lit/map-loop-leak-clean",
+    'fn main() -> i32 {\n  let mut n = 0;\n  while n < 300 {\n    let m: Map[i32, Array[i32]] = {1: [1, 2], 2: [3]};\n    n += m.len();\n  }\n  return n;\n}\n',
+    "", 300],
+  ["sugar/map-new-inferred",
+    'fn main() -> i32 {\n  let m: Map[string, i32] = Map.new();\n  m.set("k", 41);\n  match m.get("k") {\n    Some(v) => { return v; }\n    None => { return 0; }\n  }\n}\n',
+    "", 41],
+  ["sugar/all-four-zero-arg",
+    'fn main() -> i32 {\n  let a: Array[i32] = Array.new();\n  let m: Map[string, i32] = Map.new();\n  let s: Set[string] = Set.new();\n  let b: Bytes = Bytes.new();\n  a.push(2);\n  m.set("m", 3);\n  s.add("s");\n  b.push(4);\n  return a.len() + m.len() + s.len() + b.len();\n}\n',
+    "", 4],
+  ["bytes/new-cap-reserves",
+    'fn main() -> i32 {\n  let b: Bytes = Bytes.new(4096);\n  let mut i = 0;\n  while i < 4096 {\n    b.push(65);\n    i += 1;\n  }\n  return b.len() - 4096;\n}\n',
+    "", 0],
+  // The capacity claim made observable: preallocating 200k appends costs
+  // materially fewer memory pages than growing from the 8-byte starter
+  // (doubling reallocates ~15 times and briefly holds old + new buffers;
+  // the preallocated form touches one buffer). A red here means the
+  // reservation stopped being honored by the growth path.
+  ["bytes/new-cap-page-claim",
+    'fn main() -> i32 {\n  let b: Bytes = bytes_new();\n  let mut i = 0;\n  while i < 200000 {\n    b.push(65);\n    i += 1;\n  }\n  return b.len();\n}\n',
+    "PAGES",
+    { preallocated: 'fn main() -> i32 {\n  let b: Bytes = Bytes.new(200000);\n  let mut i = 0;\n  while i < 200000 {\n    b.push(65);\n    i += 1;\n  }\n  return b.len();\n}\n',
+      minPageDelta: 4 }],
+  // Deferred initialization: reads before the initializing assignment are
+  // compile errors on every path shape (DIAG probes pin the pointed
+  // message); the sound paths compile, run and leak nothing.
+  ["defer/use-before-assign",
+    'fn main() -> i32 {\n  let x: i32;\n  return x;\n}\n',
+    "DIAG",
+    { message: "not assigned yet" }],
+  ["defer/if-join-unassigned",
+    'fn main() -> i32 {\n  let x: i32;\n  if 1 < 2 {\n    x = 1;\n  }\n  return x;\n}\n',
+    "DIAG",
+    { message: "not assigned yet" }],
+  ["defer/while-body-never-counts",
+    'fn main() -> i32 {\n  let x: i32;\n  while 1 < 2 {\n    x = 1;\n  }\n  return x;\n}\n',
+    "DIAG",
+    { message: "not assigned yet" }],
+  ["defer/double-init-immutable",
+    'fn main() -> i32 {\n  let x: i32;\n  x = 1;\n  x = 2;\n  return x;\n}\n',
+    "DIAG",
+    { message: "immutable variable 'x'" }],
+  ["defer/compound-is-a-read",
+    'fn main() -> i32 {\n  let x: i32;\n  x += 1;\n  return x;\n}\n',
+    "DIAG",
+    { message: "not assigned yet" }],
+  ["defer/branch-both-assigned-runs",
+    'fn main() -> i32 {\n  let x: i32;\n  if 1 < 2 {\n    x = 10;\n  } else {\n    x = 20;\n  }\n  return x;\n}\n',
+    "", 10],
+  ["defer/early-return-path-runs",
+    'fn main() -> i32 {\n  let x: i32;\n  if 2 > 1 {\n    return 9;\n  }\n  x = 3;\n  return x;\n}\n',
+    "", 9],
+  ["defer/heap-aggregates-leak-clean",
+    'fn main() -> i32 {\n  let mut n = 0;\n  while n < 200 {\n    let a: Array[i32];\n    a = [1, 2, 3];\n    let m: Map[string, i32];\n    m = {"x": n};\n    let b: Bytes;\n    b = Bytes.new(16);\n    n += a.len() + m.len() + b.len();\n  }\n  return n;\n}\n',
+    "", 200],
+  ["defer/one-assignment-non-mut",
+    'fn main() -> i32 {\n  let x: i32;\n  x = 41;\n  return x + 1;\n}\n',
+    "", 42],
+
   // ---- optimizer recognition: the perf claims stay structurally true ----
   // The OPT sentinel compiles a program whose shape an optimizer must
   // rewrite and a semantically identical twin whose shape it must refuse,
@@ -1953,6 +2038,104 @@ for (const [name, src, wantOut, wantRet] of P) {
     } catch (e) {
       red++; reds.push(name);
       console.log("RED " + name + " — runtime: " + String(e).slice(0, 100));
+    }
+    continue;
+  }
+  // DIAG: the claim is a COMPILE ERROR. The program must be rejected with
+  // one diagnostic carrying the pinned message fragment — a red here means
+  // the rule stopped being enforced (or its wording drifted).
+  if (wantOut === "DIAG") {
+    if (c.ok) {
+      red++; reds.push(name);
+      console.log("RED " + name + " — compiled, expected rejection with '" + wantRet.message + "'");
+      continue;
+    }
+    const hit = c.diagnostics.some((d) => d.message.includes(wantRet.message));
+    if (!hit) {
+      red++; reds.push(name);
+      console.log("RED " + name + " — diagnostics " + JSON.stringify(c.diagnostics.map((d) => d.message)) + ", want fragment '" + wantRet.message + "'");
+    } else {
+      green++;
+      console.log("OK  " + name + " -> rejected: " + wantRet.message);
+    }
+    continue;
+  }
+  // CODE-EQ: the claim is structural near-identity between a literal and the
+  // builtin-call sequence it lowers to. Both programs must compile, run to
+  // the same result, end leak-free, produce byte-equal module LENGTHS, and
+  // differ in at most maxDiffBytes (the staged spans/trap offsets; the
+  // insert logic must be byte-identical for the claim to hold).
+  if (wantOut === "CODE-EQ") {
+    if (!c.ok) {
+      red++; reds.push(name);
+      console.log("RED " + name + " — compile: " + (c.diagnostics[0] ? c.diagnostics[0].message.slice(0, 90) : "?"));
+      continue;
+    }
+    const t = compile(wantRet.twin);
+    if (!t.ok) {
+      red++; reds.push(name);
+      console.log("RED " + name + " — twin compile: " + (t.diagnostics[0] ? t.diagnostics[0].message.slice(0, 90) : "?"));
+      continue;
+    }
+    let diff = 0;
+    if (c.wasm.length === t.wasm.length) {
+      for (let i = 0; i < c.wasm.length; i++) if (c.wasm[i] !== t.wasm[i]) diff++;
+    } else {
+      diff = Infinity;
+    }
+    let aout = "", bout = "";
+    const ia = await instantiateRho(c.wasm.slice(), (s) => { aout += s; });
+    const ib = await instantiateRho(t.wasm.slice(), (s) => { bout += s; });
+    const ra = ia.exports.main();
+    const rb = ib.exports.main();
+    const la = ia.exports.__rho_live_objects();
+    const lb = ib.exports.__rho_live_objects();
+    if (diff > wantRet.maxDiffBytes) {
+      red++; reds.push(name);
+      console.log("RED " + name + " — " + (diff === Infinity ? "lengths differ" : diff + " bytes differ") + " (max " + wantRet.maxDiffBytes + ")");
+    } else if (!typeEq(ra, rb) || la !== 0 || lb !== 0) {
+      red++; reds.push(name);
+      console.log("RED " + name + " — run " + ra + "/" + rb + " live " + la + "/" + lb);
+    } else {
+      green++;
+      console.log("OK  " + name + " -> byte-equal lengths, " + diff + " differing bytes, both leak-free");
+    }
+    continue;
+  }
+  // PAGES: the capacity claim. Both programs run to the same length; the
+  // preallocated one must end at least minPageDelta fewer 64 KiB pages than
+  // the growing one, and both stay leak-free.
+  if (wantOut === "PAGES") {
+    if (!c.ok || true) {
+      // compiled below — the plain form was already compiled above as `c`
+    }
+    const t = compile(wantRet.preallocated);
+    if (!c.ok || !t.ok) {
+      red++; reds.push(name);
+      console.log("RED " + name + " — compile failed");
+      continue;
+    }
+    const pages = (inst) => inst.exports.memory.buffer.byteLength / 65536;
+    let aout = "", bout = "";
+    const ia = await instantiateRho(c.wasm.slice(), (s) => { aout += s; });
+    const ib = await instantiateRho(t.wasm.slice(), (s) => { bout += s; });
+    const ra = ia.exports.main();
+    const rb = ib.exports.main();
+    const la = ia.exports.__rho_live_objects();
+    const lb = ib.exports.__rho_live_objects();
+    const delta = pages(ia) - pages(ib);
+    if (!typeEq(ra, rb)) {
+      red++; reds.push(name);
+      console.log("RED " + name + " — runs differ: " + ra + " vs " + rb);
+    } else if (la !== 0 || lb !== 0) {
+      red++; reds.push(name);
+      console.log("RED " + name + " — leaked " + la + "/" + lb + " objects");
+    } else if (delta < wantRet.minPageDelta) {
+      red++; reds.push(name);
+      console.log("RED " + name + " — page delta " + delta + " < " + wantRet.minPageDelta + " (reservation not honored)");
+    } else {
+      green++;
+      console.log("OK  " + name + " -> pages " + pages(ia) + " plain vs " + pages(ib) + " preallocated (delta " + delta + ")");
     }
     continue;
   }
