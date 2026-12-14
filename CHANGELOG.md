@@ -447,6 +447,28 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- `rho run --extern [<namespace>=]<module.mjs>` provides the host functions a
+  program's extern declarations import, so an `extern "env" fn now() -> f64;`
+  program runs from the CLI for the first time. The shim ES module's default
+  export, when an object, is the namespace's function table, otherwise its
+  named exports are; an extern declared in an imported file binds the shim's
+  plain name (its `file::` qualification is rho-internal) and an export
+  spelled with the exact wasm field wins. Functions cross as raw wasm
+  imports — i64 as `BigInt`, rich `string`/`Bytes` as the heap pointer under
+  the shim's own borrow/alloc law — a wanted function no shim exports is one
+  clean error naming every missing pair (checked before instantiate), the
+  host's own namespaces refuse the flag, and `--wasmtime` cannot link host
+  functions. `rho test` keeps its no-imports text engine.
+- The vite plugin registers the builtin `std` dependency for project
+  compiles and the standalone declarations path, so a vite app's
+  `import "std/json";` resolves like the CLI's. Its `stdRoot` option picks
+  the shipped directory (default), a vendored root, or `null` to switch the
+  builtin off. The plugin reuses `@play-rho/cli/std` — no new dependency.
+- `demo/js-caller` is the as-if-installed JavaScript story: three rho
+  modules plus `std/fmt`, `rho build --web --dts`, and a `@ts-check` caller
+  that imports the generated glue and resolves the generated declarations
+  (a deliberately mis-typed call fails `tsc`). Wired into the test harness.
+
 - The formatter breaks lines at a print width of 100 columns: the argument
   lists of calls and `fn` declarations (one argument per line, trailing
   commas, the closer back at the header's own indentation), collection and
