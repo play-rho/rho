@@ -309,8 +309,45 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   renaming from any member of a set — or from any call site — moves the
   whole set (previously, renaming from a later member touched only that
   declaration).
+- std's checked-arithmetic module is a documented API: all 22 functions of
+  `std/checked.rho` are `pub`, so `rho doc std/checked.rho` lists the
+  wrapping/saturating/checked families the module always contained (the
+  page used to print the heading alone), and the generated site reference
+  carries them.
 
 ### Changed
+
+- Known-size `Bytes` builders preallocate. `inflate`'s stored-block writers
+  size their output exactly (`deflateStoreRaw` computes `n + 5 * blocks`
+  before the loop; `zlibCompressStored` and `gzipCompressStored` hoist the
+  body and size header + checksum), `wav::write` sizes `44 + data + pad`,
+  and the three UTF-8 encoders (`hash`, `hex`, `base64`) reserve the
+  character count as a lower bound. Output bytes are unchanged everywhere;
+  what moves is peak memory — an 8 MiB stored block no longer walks the
+  doubling chain while its source stays live (473 pages ≈ 29.5 MiB of
+  transient realloc copies avoided at that scale, pinned by a memory-pages
+  probe).
+- Unused std imports drag only the dependency's retained string literals,
+  not its code — the tree-shaking law holds (no unreachable function
+  survives in the module), but `import "hash.rho";` with no call now keeps
+  hash's pull on `text`'s literal pool, roughly +0.3 KB per unused import
+  of the three modules that gained a `text::utf8Push` dependency. The DCE
+  size bounds in the std test re-measured accordingly.
+- The dogfood pass: `std` now speaks the idioms it ships. Ten
+  `Result::Err(e) => Result::Err(e)` arms flatten to `?` (the 18-line
+  `read64MSB` split becomes two lines), deferred initialization replaces
+  dummy-plus-`mut` in `fmt::decompose` and `math`'s reduce/fmod/atan/asin/
+  atan2 paths, nineteen `let temp = …; return temp;` ceremonies return
+  directly, json's `parseLit`/`parseLit5` collapse into the arity overload
+  the feature was built for, the three private `utf8Push` copies call
+  `text::utf8Push`, and `bits` calls `bytesio`'s now-public `loadLE`/`loadBE`
+  instead of repeating them. Six `pub` functions with zero consumers since
+  birth are gone (`ini`'s `sectionCount`/`keyCount`/`sectionNameBytes`,
+  `props`' `genU32`/`genI64`, `time`'s `wholeSeconds`). Every rewrite was
+  output-identical against its unedited twin, and the flagship demo teaches
+  the current language: `rholex` lost its last 35 pre-sugar spellings,
+  `json.test.rho` its 40 (78 sites across the demo tree), and the
+  done-flag dances break directly from their match arms.
 
 - The builtin constructor specs (`Array.new()`, `Map.new()`, `Set.new()`,
   `Bytes.new()` / `Bytes.new(n)`) live in `builtins-doc.ts` beside the
@@ -1183,6 +1220,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- The builtins reference printed a spelling that did not compile:
+  `string::into_bytes(s)` was documented as a qualified call while the
+  checker's qualified-call fallback covered only `from_bytes` and
+  `from_bytes_lossy` (the method form `"hi".into_bytes()` always worked).
+  The fallback now covers `into_bytes` too — qualified and method spellings
+  compile to the same builtin, pinned equal by a test.
 - Four complexity and stack-safety fixes from the performance survey, each with
   a test that is red on the pre-fix compiler. Struct-literal field matching was
   O(F^2) — every written field ran a linear find over the definition; a
