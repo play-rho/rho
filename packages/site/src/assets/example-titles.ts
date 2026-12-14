@@ -44,6 +44,9 @@ const EXAMPLE_TITLES: Readonly<Record<string, Readonly<Record<Lang, string>>>> =
   "30-collection-literals.rho": { en: "Collection literals", zh: "集合字面量" },
   "31-deferred-init.rho": { en: "Deferred initialization", zh: "延迟初始化" },
   "32-constructor-sugar.rho": { en: "Constructor sugar", zh: "构造器语法糖" },
+  "33-transport-checksum.rho": { en: "Transport checksum — base64 and CRC-32 together", zh: "传输校验和：base64 与 CRC-32" },
+  "34-pendulum-table.rho": { en: "A pendulum notebook — math and fmt together", zh: "单摆笔记：math 与 fmt" },
+  "36-sine-tone.rho": { en: "A sine tone as a WAV file — wav and bytesio together", zh: "正弦波 WAV：wav 与 bytesio" },
 };
 
 /** The title of one example, in `lang`; falls back to the file's own title. */

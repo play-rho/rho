@@ -6,17 +6,20 @@
  *   highlighted source the build placed in the card (and which the build
  *   refuses to show unless the file exists);
  * - `data-inline` — the card's own code text, highlighted in place by the
- *   build, so reading `.textContent` back yields exactly the shown source;
+ *   build;
  * - either of those plus `data-needs="json.rho ..."` — the snippet imports
  *   one or more std units, whose real sources the build copied next to the
  *   page assets; the card compiles as a project over them.
+ *
+ * In both shapes the card's own DOM carries the whole program: reading the
+ * code element's `.textContent` back yields exactly the shown source, so
+ * this script never needs a second copy of the examples as data.
  *
  * The compiler is not in this script; it loads on first use from
  * `compiler.js`, exactly like the landing page. A `?selftest` query runs
  * every card without a click and leaves a report on `<html>`.
  */
 
-import examples from "examples:playground";
 import {
   compileProjectProgram,
   compileProgram,
@@ -41,9 +44,6 @@ import {
 
 /** Where the build copies the std units a card's imports need. */
 const STD_BASE = new URL("./std/", import.meta.url);
-
-const programs = new Map<string, string>();
-for (const example of examples) programs.set(example.file, example.program);
 
 let loading: Promise<CompilerApi> | undefined;
 
@@ -163,10 +163,12 @@ function showRun(output: HTMLElement, result: RunResult): void {
   }
 }
 
-/** The program a card runs: an example file's source, or the card's own text. */
+/**
+ * The program a card runs: the code element's text, which is the example
+ * file's source (the build placed it there) or the inline card's own code,
+ * highlighted in place — either way exactly the source that is shown.
+ */
 function cardProgram(card: HTMLElement): string | undefined {
-  const file = card.dataset["example"];
-  if (file !== undefined) return programs.get(file);
   return card.querySelector<HTMLElement>(".code code")?.textContent ?? undefined;
 }
 
@@ -213,13 +215,13 @@ export function initDocsPage(copy: Copy, titleKey: string): void {
   }
 
   // The examples gallery's headings carry the file's own English title in
-  // the HTML; the switch swaps in the localized one (and back).
+  // the HTML (the build wrote it from the example's `// title:` header);
+  // the switch swaps in the localized one (and back).
   const titleNodes = [...document.querySelectorAll<HTMLElement>("[data-example-title]")];
   const renderTitles = (lang: Parameters<typeof exampleTitle>[2]): void => {
     for (const node of titleNodes) {
       const file = node.dataset["exampleTitle"] ?? "";
-      const example = examples.find((candidate) => candidate.file === file);
-      if (example !== undefined) node.textContent = exampleTitle(file, example.title, lang);
+      node.textContent = exampleTitle(file, node.textContent ?? "", lang);
     }
   };
   renderTitles(initialLang());

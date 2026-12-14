@@ -5,7 +5,7 @@
  */
 
 import benchmarks from "examples:bench";
-import examples from "examples:playground";
+import examples from "examples:landing";
 import {
   compileProgram,
   compilerUrl,

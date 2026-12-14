@@ -16,7 +16,9 @@ import {
 } from "../packages/cli/dist/manifest.js";
 import { listExamples, parseExample } from "./examples.mjs";
 
-const playground = listExamples(fileURLToPath(new URL("../examples/", import.meta.url)));
+const EXAMPLES_DIR = fileURLToPath(new URL("../examples/", import.meta.url));
+const STD_DIR = fileURLToPath(new URL("../std/", import.meta.url));
+const playground = listExamples(EXAMPLES_DIR);
 const bench = listExamples(fileURLToPath(new URL("../examples/bench/", import.meta.url)));
 
 async function instantiate(wasm) {
@@ -29,8 +31,31 @@ async function instantiate(wasm) {
   return { result, live, stdout: stdout.text };
 }
 
-async function run(text) {
-  const compiled = compile(text);
+/**
+ * The resolver an example compiles with. An import resolves against the
+ * importing file's directory first — the CLI's own law, which also serves
+ * the std units importing each other by bare name — and a path nothing on
+ * disk answers then comes from the repo's `std/`, where an example's
+ * `import "../std/…"` and the unit's siblings live. The website resolves
+ * the very same paths against the units its build copies beside the pages.
+ */
+function resolveExampleImport(path, importingFile) {
+  const bases = [dirname(resolve(importingFile)), STD_DIR];
+  for (const base of bases) {
+    try {
+      return readFileSync(resolve(base, path), "utf8");
+    } catch {
+      // not under this base; try the next one
+    }
+  }
+  return null;
+}
+
+async function run(text, file) {
+  const compiled = compile(text, {
+    path: join(EXAMPLES_DIR, file),
+    resolve: resolveExampleImport,
+  });
   assert.equal(
     compiled.ok,
     true,
@@ -48,7 +73,7 @@ describe("showcased examples (examples/)", () => {
 
   for (const example of [...playground, ...bench]) {
     it(`${example.file}: compiles, returns the documented value, leaks nothing, is formatter-clean`, async () => {
-      const { result, live } = await run(example.text);
+      const { result, live } = await run(example.text, example.file);
       assert.equal(String(result), example.expect);
       assert.equal(live, 0, "__rho_live_objects() must be 0 after main() returns");
       assert.equal(
@@ -59,7 +84,7 @@ describe("showcased examples (examples/)", () => {
     });
     if (example.expectPrint !== undefined) {
       it(`${example.file}: prints exactly the lines in its // expect-print: header`, async () => {
-        const { stdout } = await run(example.text);
+        const { stdout } = await run(example.text, example.file);
         assert.equal(stdout, example.expectPrint.join("\n") + "\n");
       });
     }

@@ -48,6 +48,10 @@ export const EXAMPLES_COPY: Copy = {
     "examples.group.memory.lede":
       "Deterministic lifetimes with weak[T], and the bounds story: checks everywhere, elided where the compiler can prove them.",
 
+    "examples.group.stdlib": "The standard library",
+    "examples.group.stdlib.lede":
+      "Real jobs through std's units: a checksummed payload, a pendulum table, a build runner's retry line, a wave file sounded and decoded. The imports name the units, and each card compiles as a project over the real sources.",
+
     "examples.group.capstone": "The capstone",
     "examples.group.capstone.lede":
       "One small program using traits, maps and tuples together — the one to copy when starting your own.",
@@ -93,6 +97,10 @@ export const EXAMPLES_COPY: Copy = {
     "examples.group.memory": "内存",
     "examples.group.memory.lede":
       "weak[T] 带来的确定生命周期，还有边界检查的完整故事：处处检查，能证明的地方自动省去。",
+
+    "examples.group.stdlib": "标准库",
+    "examples.group.stdlib.lede":
+      "用 std 的单元做真实的事：带校验和的传输、单摆笔记、构建器的重试队列、被发声又解码的 WAV 文件。import 写出单元名，每张卡片都作为工程对着真实源码编译。",
 
     "examples.group.capstone": "压轴之作",
     "examples.group.capstone.lede":
