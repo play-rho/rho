@@ -1,0 +1,10 @@
+fn main() -> i32 {
+  let a: Array[string] = array_new();
+  let mut i = 0;
+  while i < 100 {
+    let s = "xy";
+    a.push(s);
+    i += 1;
+  }
+  return a.len();
+}

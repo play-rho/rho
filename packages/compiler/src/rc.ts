@@ -21,6 +21,7 @@
 import { IrFunc, IrInstr, IrModule } from "./ir.js";
 import { EnumDef, StructType, typeName } from "./types.js";
 import { Span } from "./span.js";
+import { walkInstrs } from "./irwalk.js";
 
 /**
  * Runtime calls whose receiver is only read, never stored anywhere. When
@@ -123,10 +124,11 @@ const BORROW_SCAN_LIMIT = 64;
  * Two-heap-operand runtime calls that only READ both operands, mapped to their
  * borrowed twins. `a == b` on strings lowers to two operand temps (dups of the
  * source locals) feeding `rho_str_eq`, whose body drops both copies — four RC
- * operations per comparison. When rc-insert can prove both operand temps were
- * dup'd off locals that keep their own references across the call, it drops
- * the dup pair and calls the borrowed twin the hash tables already use, which
- * reads the operands without dropping them. The owned names must keep their
+ * operations per comparison. When rc-insert can prove an operand temp holds no
+ * reference the callee must release — a dup of a kept local, or an owned temp
+ * whose single reference a post-call drop releases instead — the call moves to
+ * the borrowed twin the hash tables already use, which reads the operands
+ * without dropping them (see `tryBorrowArgs`). The owned names must keep their
  * fixed-runtime entries and the borrowed twins must exist in
  * packages/compiler/src/wasm/emit.ts (`runtimeDefs`); unlike the single-arg
  * set these borrowed names are not `_b`-suffixed, so the mapping is explicit.
@@ -300,70 +302,13 @@ function isScalarPiece(instr: Extract<IrInstr, { k: "concatN" }>, i: number): bo
   return kind !== undefined && kind !== "str";
 }
 
-/** Whether the instruction mentions `local` in any operand position. */
+/**
+ * Whether the instruction mentions `local` in any operand position. The
+ * per-kind mention list is `instrLocalMentions`'s exactly; this is its
+ * membership test.
+ */
 function instrMentions(instr: IrInstr, local: number): boolean {
-  switch (instr.k) {
-    case "const":
-    case "loadStaticString":
-    case "convertInt":
-      return instr.dst === local;
-    case "concatN":
-      return instr.dst === local || instr.pieces.includes(local);
-    case "allocStruct":
-      return instr.dst === local || instr.fields.some((f) => f.src === local);
-    case "allocEnum":
-      return instr.dst === local || instr.payloads.some((p) => p.src === local);
-    case "allocClosure":
-      return instr.dst === local || instr.captures.some((c) => c.src === local);
-    case "allocDyn":
-      return instr.dst === local || instr.payload === local;
-    case "binop":
-      return instr.dst === local || instr.lhs === local || instr.rhs === local;
-    case "unop":
-    case "convert":
-    case "reinterpret":
-      return instr.dst === local || instr.src === local;
-    case "enumTag":
-      return instr.dst === local || instr.local === local;
-    case "loadField":
-    case "loadPayload":
-      return instr.dst === local || instr.local === local;
-    case "storeField":
-      return instr.local === local || instr.src === local;
-    case "loadLocal":
-      return instr.dst === local || instr.src === local;
-    case "dup":
-      return instr.dst === local || instr.src === local;
-    case "dupReg":
-      return instr.reg === local;
-    case "drop":
-      return instr.local === local;
-    case "dropField":
-      return instr.local === local;
-    case "storeLocal":
-      return instr.dst === local || instr.src === local;
-    case "declareLocal":
-      return instr.local === local || instr.init === local;
-    case "call":
-      return (
-        instr.dst === local ||
-        instr.args.includes(local)
-      );
-    case "callIndirect":
-      return instr.dst === local || instr.callee === local || instr.args.includes(local);
-    case "if":
-      return instr.cond === local;
-    case "while":
-      return instr.cond === local;
-    case "return":
-      return instr.src === local;
-    case "brk":
-    case "continue":
-    case "unreachable":
-    case "blockScope":
-    case "leaveBlock":
-      return false;
-  }
+  return instrLocalMentions(instr).includes(local);
 }
 
 /**
@@ -390,28 +335,15 @@ function instrBorrowsOnly(instr: IrInstr, local: number): boolean {
 }
 
 /**
- * Every instruction in the tree, in pre-order. Used to count local mentions
- * before the walk so the pass knows when a temp's last reference has passed.
- * Walks with an explicit stack: lowered match arms nest one `if` per arm, so
- * the tree's depth grows with the arm count and a recursive walk would
- * overflow the compiler stack on very large matches.
+ * Every instruction in the tree, in walk order. Used to count local mentions
+ * before the walk so the pass knows when a temp's last reference has passed
+ * (the order only changes which mentions retire first, never the totals).
  */
 function collectInstrs(list: IrInstr[]): IrInstr[] {
   const out: IrInstr[] = [];
-  const stack: IrInstr[][] = [list];
-  while (stack.length > 0) {
-    const instrs = stack.pop()!;
-    for (const instr of instrs) {
-      out.push(instr);
-      if (instr.k === "if") {
-        stack.push(instr.else, instr.then);
-      } else if (instr.k === "while") {
-        stack.push(instr.body, instr.condInstrs);
-      } else if (instr.k === "blockScope") {
-        stack.push(instr.body);
-      }
-    }
-  }
+  walkInstrs(list, (instr) => {
+    out.push(instr);
+  });
   return out;
 }
 
@@ -892,9 +824,15 @@ class RcInserter {
    * whose slot the dead-temp rule releases right after its last read), and
    * nothing between each dup and the call reads its temp or consumes or
    * writes its source. An operand that is a call result or static-string temp
-   * has no dup at all — the owned call already consumes it exactly once, so
-   * the rewrite stays all-or-nothing across the argument list. Conservatism
-   * only leaves a dup+drop pair behind; it can never mis-borrow.
+   * has no dup at all — the owned call consumes it exactly once, so it rides
+   * the borrowed twin instead, with ONE explicit post-call `drop` replacing
+   * the one the owned twin's body performed (net zero for that operand, and
+   * what makes a MIXED call sound: the borrowed twin releases nothing, so
+   * every operand whose reference stays owned must be dropped by the caller).
+   * The rewrite fires when at least one operand improves (a dup goes away);
+   * an all-owned operand list would only move drops around, so the owned
+   * path stays. Conservatism only leaves RC traffic behind; it can never
+   * mis-borrow.
    *
    * The scan runs over `out`, the transformed instructions emitted so far in
    * this list: the operand dups and the call share one straight stretch of
@@ -905,23 +843,36 @@ class RcInserter {
     instr: Extract<IrInstr, { k: "call" }>,
     out: IrInstr[],
     state: Map<number, SlotState>,
-  ): Extract<IrInstr, { k: "call" }> | undefined {
+  ): { call: Extract<IrInstr, { k: "call" }>; postDrops: IrInstr[] } | undefined {
     const borrowedName = BORROW_ARGS.get(instr.func)!;
     if (instr.argConv?.some((conv) => conv !== undefined) || instr.resultConv !== undefined) {
       return undefined; // operand encoding rewrites would not survive the swap
     }
     let cut = out.length;
     const dups: { index: number; temp: number; src: number }[] = [];
+    const ownedTemps: number[] = [];
     // Per heap argument, last to first, so each validation window is the
-    // stretch between this operand's dup and the previously found one.
+    // stretch between this operand's origin and the previously found one.
     for (let a = instr.args.length - 1; a >= 0; a--) {
       const temp = instr.args[a]!;
       if (!this.isHeapSlot(temp)) continue; // scalars ride along unmarked
       let found = -1;
+      let produced = false;
       for (let j = cut - 1; j >= 0; j--) {
         const cand = out[j]!;
         if (cand.k === "dup" && cand.dst === temp) {
           found = j;
+          break;
+        }
+        // An owned temp's producer: a call result, a literal, or an
+        // allocation — exactly one strong reference the owned twin's drop
+        // would release, and a post-call drop can release instead.
+        if (
+          (cand.k === "call" || cand.k === "loadStaticString" || cand.k === "concatN") &&
+          cand.dst === temp
+        ) {
+          found = j;
+          produced = true;
           break;
         }
         if (cand.k === "if" || cand.k === "while" || cand.k === "blockScope") {
@@ -930,6 +881,13 @@ class RcInserter {
         if (instrMentions(cand, temp)) return undefined;
       }
       if (found === -1) return undefined;
+      if (produced) {
+        // The window between the producer and the call was already vetted by
+        // the scan above (any mention of the temp would have bailed).
+        ownedTemps.push(temp);
+        cut = found;
+        continue;
+      }
       const dup = out[found] as Extract<IrInstr, { k: "dup" }>;
       const src = dup.src;
       if (this.fn.locals[src]?.isTemp === true) return undefined;
@@ -948,14 +906,20 @@ class RcInserter {
       cut = found;
     }
     if (dups.length === 0) return undefined;
-    // Rewrite: swap every heap operand for its source, remove the dup pair,
-    // and retire each removed dup's temp from the slot bookkeeping (it no
-    // longer exists in the emitted list, so its frame-end drop must vanish).
+    // Two owned operands sharing one temp (`f(t, t)`) would drop it twice.
+    if (new Set(ownedTemps).size !== ownedTemps.length) return undefined;
+    // Rewrite: swap every dup'd operand for its source and remove the dup,
+    // keep the owned operands as arguments, and retire each removed dup's
+    // temp from the slot bookkeeping (it no longer exists in the emitted
+    // list, so its frame-end drop must vanish).
     const dupIndices = new Set(dups.map((d) => d.index));
     const srcByTemp = new Map(dups.map((d) => [d.temp, d.src] as const));
     const newArgs = instr.args.map((arg) => srcByTemp.get(arg) ?? arg);
     for (const d of dups) {
       state.set(d.temp, "consumed");
+    }
+    for (const t of ownedTemps) {
+      state.set(t, "consumed");
     }
     for (let j = out.length - 1; j >= 0; j--) {
       if (dupIndices.has(j)) out.splice(j, 1);
@@ -965,7 +929,8 @@ class RcInserter {
     for (const d of dups) {
       this.budgetMention(d.src);
     }
-    return { ...instr, func: borrowedName, args: newArgs, borrowArgs: true };
+    const postDrops: IrInstr[] = ownedTemps.map((t) => ({ k: "drop", local: t }) as IrInstr);
+    return { call: { ...instr, func: borrowedName, args: newArgs, borrowArgs: true }, postDrops };
   }
 
   processFn(): IrInstr[] {
@@ -1265,12 +1230,19 @@ class RcInserter {
 
         case "call": {
           // Two-operand borrow: `dup a; dup b; call rho_str_eq` becomes one
-          // `rho_str_eq_borrow` on the source locals when both operand temps
-          // were dup'd off locals that keep their own references across the
-          // call (see `tryBorrowArgs`).
+          // `rho_str_eq_borrow` on the source locals when at least one operand
+          // temp was dup'd off a local that keeps its own reference across the
+          // call; owned operand temps ride along with an explicit post-call
+          // drop replacing the one the owned twin's body performed (see
+          // `tryBorrowArgs`).
           let callInstr = instr;
+          let postDrops: IrInstr[] = [];
           if (callInstr.borrowRecv !== true && BORROW_ARGS.has(callInstr.func)) {
-            callInstr = this.tryBorrowArgs(callInstr, out, state) ?? callInstr;
+            const rewritten = this.tryBorrowArgs(callInstr, out, state);
+            if (rewritten !== undefined) {
+              callInstr = rewritten.call;
+              postDrops = rewritten.postDrops;
+            }
           }
           // A borrowed receiver (or fully borrowed arguments) is only read:
           // the slots' ownership states are left exactly as they were (the
@@ -1284,6 +1256,7 @@ class RcInserter {
             this.initSlot(callInstr.dst, out, state, "owned");
           }
           out.push(callInstr);
+          out.push(...postDrops);
           break;
         }
 
