@@ -1441,6 +1441,21 @@ fn main() -> i32 {
     'fn churn(n: i32) -> i32 {\n  let mut m: Map[i32, i32] = map_new();\n  let mut a: Array[i32] = array_new();\n  let mut base = "reentry-churn";\n  let mut i = 0;\n  while i < n {\n    m.set(i & 255, i);\n    a.push(i);\n    let t = base + "x";\n    i += 1;\n  }\n  let mut sum = 0;\n  let mut j = 0;\n  while j < n {\n    sum += a.get(j);\n    j += 1;\n  }\n  sum + m.len() + a.len()\n}\nfn main() -> i32 {\n  churn(20000) + churn(20000)\n}\n',
     "TWICE",
     { }],
+  // The string capacity word's law (MEM2): an all-scalar interpolation's
+  // capacity word must equal its length exactly — the ASCII flag rides bit 31
+  // alone, so the drop walk's size recovery (align8(20 + cap)) classifies the
+  // block into its birth class. A stray low bit (the bug this pins read cap =
+  // len + 1 for even totals) states one class above the block's true capacity
+  // under the fine classes, and the free list then hands the undersized block
+  // to a bigger request: the reuse zero range spills into the next block,
+  // whose recycled header or free-list link is clobbered — a leak on run 1
+  // and a wild pointer on re-entry. The law walk below reads the free-list
+  // head table (see ir.ts) and asserts no listed block's class size reaches
+  // into a later listed block.
+  ["mem/string-cap-word-law",
+    'fn frame(n: i32) -> string {\n  "[" + "${n}" + "]"\n}\nfn churn(n: i32) -> i32 {\n  let mut s = "churn";\n  let mut a: Array[string] = array_new();\n  let mut i = 0;\n  while i < n {\n    s += "${i}";\n    s += "-";\n    a.push("${i}${i}");\n    let mut c = "x";\n    let cs = s.chars();\n    c += "${cs[0]}";\n    i += 1;\n  }\n  let mut t = 0;\n  let mut j = 0;\n  while j < a.len() {\n    t += a.get(j).len();\n    j += 1;\n  }\n  t + s.len() + frame(n).len()\n}\nfn main() -> i32 {\n  let line = "${1}${3}${0}${0}";\n  let sum = churn(2000);\n  line.len() * 1000000 + sum\n}\n',
+    "TWICE-LAW",
+    { }],
   // Deferred initialization: reads before the initializing assignment are
   // compile errors on every path shape (DIAG probes pin the pointed
   // message); the sound paths compile, run and leak nothing.
@@ -2426,6 +2441,65 @@ for (const [name, src, wantOut, wantRet] of P) {
     } else {
       green++;
       console.log("OK  " + name + " -> re-entry clean: " + r1 + "/" + r2 + ", leak-free twice, pages flat at " + pages1 / 65536);
+    }
+    continue;
+  }
+  // TWICE-LAW: the mem/reentry-reuse checks plus the free-list capacity law,
+  // walked white-box after each run: every listed block's class size must end
+  // at or before the next listed block (a block is never listed at a class
+  // above its true capacity — see the allocator law in wasm/emit.ts).
+  if (wantOut === "TWICE-LAW") {
+    if (!c.ok) {
+      red++; reds.push(name);
+      console.log("RED " + name + " — compile: " + (c.diagnostics[0] ? c.diagnostics[0].message.slice(0, 90) : "?"));
+      continue;
+    }
+    const classSize = (cl) =>
+      cl < 6 ? 16 + cl * 8 : cl < 11 ? 64 + (cl - 6) * 16 : cl < 14 ? 160 + (cl - 11) * 32 : 1 << (cl - 6);
+    const lawWalk = (inst) => {
+      const dv = new DataView(inst.exports.memory.buffer);
+      const listed = [];
+      for (let cl = 0; cl < 32; cl++) {
+        let p = dv.getUint32(3712 + cl * 4, true); // FREE_HEADS (ir.ts)
+        let guard = 0;
+        while (p !== 0 && guard++ < 100000) {
+          if (p % 8 !== 0) throw new Error(`class ${cl}: link ${p} not 8-aligned`);
+          listed.push({ p, cl });
+          p = dv.getUint32(p, true); // the link rides the block's first word
+        }
+      }
+      listed.sort((a, b) => a.p - b.p);
+      for (let k = 0; k + 1 < listed.length; k++) {
+        const end = listed[k].p + classSize(listed[k].cl);
+        if (end > listed[k + 1].p) {
+          throw new Error(`block ${listed[k].p} listed at class ${listed[k].cl} ` +
+            `(${classSize(listed[k].cl)} B) reaches into block ${listed[k + 1].p}`);
+        }
+      }
+      return listed.length;
+    };
+    let out = "";
+    const inst = await instantiateRho(c.wasm.slice(), (chunk) => { out += chunk; });
+    const pagesBefore = inst.exports.memory.buffer.byteLength;
+    let r1, r2, live1, live2, pages1, pages2, lawErr = null, listed1 = 0, listed2 = 0;
+    try {
+      r1 = inst.exports.main();
+      live1 = inst.exports.__rho_live_objects();
+      pages1 = inst.exports.memory.buffer.byteLength;
+      listed1 = lawWalk(inst);
+      r2 = inst.exports.main();
+      live2 = inst.exports.__rho_live_objects();
+      pages2 = inst.exports.memory.buffer.byteLength;
+      listed2 = lawWalk(inst);
+    } catch (e) {
+      lawErr = e;
+    }
+    if (lawErr !== null || r1 !== r2 || live1 !== 0 || live2 !== 0 || pages2 > pages1) {
+      red++; reds.push(name);
+      console.log("RED " + name + " — " + (lawErr ? lawErr.message : "runs " + r1 + "/" + r2 + ", live " + live1 + "/" + live2 + ", pages " + pages1 / 65536 + "->" + pages2 / 65536));
+    } else {
+      green++;
+      console.log("OK  " + name + " -> re-entry clean (" + r1 + "/" + r2 + "), capacity law holds on " + listed1 + "/" + listed2 + " listed blocks");
     }
     continue;
   }

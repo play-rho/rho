@@ -1,0 +1,58 @@
+{
+  "live-str21-100k": {
+    "pages": 112,
+    "bytes": 7340032,
+    "live": 0,
+    "ret": 42,
+    "wasm": 4221
+  },
+  "live-str46-100k": {
+    "pages": 166,
+    "bytes": 10878976,
+    "live": 0,
+    "ret": 92,
+    "wasm": 4249
+  },
+  "live-str109-100k": {
+    "pages": 361,
+    "bytes": 23658496,
+    "live": 0,
+    "ret": 218,
+    "wasm": 4311
+  },
+  "live-arr-empty-50k": {
+    "pages": 69,
+    "bytes": 4521984,
+    "live": 0,
+    "ret": 0,
+    "wasm": 3536
+  },
+  "live-map-empty-50k": {
+    "pages": 158,
+    "bytes": 10354688,
+    "live": 0,
+    "ret": 0,
+    "wasm": 3603
+  },
+  "live-struct3-50k": {
+    "pages": 50,
+    "bytes": 3276800,
+    "live": 0,
+    "ret": 49999,
+    "wasm": 3575
+  },
+  "churn-mixed-200k": {
+    "pages": 0,
+    "bytes": 0,
+    "live": 0,
+    "ret": 16400000,
+    "wasm": 3633
+  },
+  "soak-strings-200k": {
+    "pages": 0,
+    "bytes": 0,
+    "live": 0,
+    "ret": 2379380,
+    "wasm": 3997
+  }
+}
