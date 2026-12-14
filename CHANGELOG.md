@@ -268,6 +268,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   same builtin insert sequence (`sugar/set-literal-eq-add-chain` joins
   the pins), with the only wasm deltas being the deliberate
   preallocations' reserved capacity and the literals' staging glue.
+- The editor speaks the collection syntax: completing after a builtin
+  collection type's dot offers the `.new()` constructors (with the
+  shadowing law honored — a local named `Map` shadows the sugar), Bytes
+  shows its two arities, and completing the type names in value position
+  expands into `Type.new()`; the map-literal and set-literal templates
+  sit beside the type names with their laws in the details. Literal
+  diagnostics keep their spans through the language server (the key
+  error underlines the key, the value error the value), and a deferred
+  binding's hover says when no initializing assignment precedes the
+  position. The grammar's constructor rule is pinned, the real-VS Code
+  smoke completes `Map.` and runs the result, and the playground popup
+  shares all of it.
 
 ### Changed
 
