@@ -1457,6 +1457,60 @@ fn main() -> i32 {
     { twin:
         'fn fill(len: i32) -> Array[i32] {\n  let a: Array[i32] = array_new();\n  let mut i = 0;\n  while i < len {\n    a.push(0);\n    i += 1;\n  }\n  a\n}\nfn main() -> i32 {\n  let a = fill(200);\n  let mut sum = 0;\n  for i in 0..200 {\n    sum += a.get((i * 7) % 200);\n  }\n  return sum;\n}\n',
       wantBodiesDelta: 0, wantTwinBytesMore: 16 }],
+  // The for spellings are recognized: `for v in a` const-initializes its
+  // cursor temp and `for i in a..b` copies the start temp in — spellings the
+  // counting proof always chased but the interval law and the strength pass
+  // used to refuse. The firing side elides AND strength-reduces the implicit
+  // element read; the twin's computed index refuses both, keeping the check
+  // and the index arithmetic (measured gap 64 bytes; pinned at 40).
+  ["opt/forin-recognized",
+    'fn fill(len: i32) -> Array[i32] {\n  let a: Array[i32] = array_new();\n  let mut i = 0;\n  while i < len {\n    a.push(0);\n    i += 1;\n  }\n  a\n}\nfn main() -> i32 {\n  let a = fill(200);\n  let mut sum = 0;\n  for v in a {\n    sum += v;\n  }\n  return sum;\n}\n',
+    "OPT",
+    { twin:
+        'fn fill(len: i32) -> Array[i32] {\n  let a: Array[i32] = array_new();\n  let mut i = 0;\n  while i < len {\n    a.push(0);\n    i += 1;\n  }\n  a\n}\nfn main() -> i32 {\n  let a = fill(200);\n  let mut sum = 0;\n  let mut k = 0;\n  while k < 200 {\n    sum += a.get((k * 7) % 200);\n    k += 1;\n  }\n  return sum;\n}\n',
+      wantBodiesDelta: 0, wantTwinBytesMore: 40 }],
+  // The const-bound range loop: `for i in 0..200` elides through the build
+  // law + interval recognition of the copy-init cursor. No byte pin here on
+  // purpose: the elided check and the strength register's prologue nearly
+  // cancel (measured gap 3 bytes either way), so the claim this probe pins
+  // is structural — same body count, the twin's `| 0` spelling refusing —
+  // with the rename itself pinned by the bounds suite.
+  ["opt/for-range-recognized",
+    'fn fill(len: i32) -> Array[i32] {\n  let a: Array[i32] = array_new();\n  let mut i = 0;\n  while i < len {\n    a.push(0);\n    i += 1;\n  }\n  a\n}\nfn main() -> i32 {\n  let a = fill(200);\n  let mut sum = 0;\n  for i in 0..200 {\n    sum += a.get(i);\n  }\n  return sum;\n}\n',
+    "OPT",
+    { twin:
+        'fn fill(len: i32) -> Array[i32] {\n  let a: Array[i32] = array_new();\n  let mut i = 0;\n  while i < len {\n    a.push(0);\n    i += 1;\n  }\n  a\n}\nfn main() -> i32 {\n  let a = fill(200);\n  let mut sum = 0;\n  for i in 0..200 {\n    sum += a.get(i | 0);\n  }\n  return sum;\n}\n',
+      wantBodiesDelta: 0 }],
+  // The zip conjunction: `k < a.len() && k < b.len()` lowers to a
+  // short-circuit `if` in the condition block, and the min law it implies —
+  // every body entry observed both comparisons true, either receiver's own
+  // length bounds its sites — renames the pre-step bare-counter sites on
+  // both receivers. The twin's `| 0` index refuses, keeping both checks
+  // (measured gap 60 bytes; pinned at 40). The POST-step refusal twin is the
+  // trap probe in the bounds suite, which must still trap.
+  ["opt/zip-fires",
+    'fn fill(len: i32) -> Array[i32] {\n  let a: Array[i32] = array_new();\n  let mut i = 0;\n  while i < len {\n    a.push(0);\n    i += 1;\n  }\n  a\n}\nfn main() -> i32 {\n  let a = fill(200);\n  let b = fill(200);\n  let mut sum = 0;\n  let mut k = 0;\n  while k < a.len() && k < b.len() {\n    sum += a.get(k) + b.get(k);\n    k += 1;\n  }\n  return sum;\n}\n',
+    "OPT",
+    { twin:
+        'fn fill(len: i32) -> Array[i32] {\n  let a: Array[i32] = array_new();\n  let mut i = 0;\n  while i < len {\n    a.push(0);\n    i += 1;\n  }\n  a\n}\nfn main() -> i32 {\n  let a = fill(200);\n  let b = fill(200);\n  let mut sum = 0;\n  let mut k = 0;\n  while k < a.len() && k < b.len() {\n    sum += a.get(k | 0) + b.get(k | 0);\n    k += 1;\n  }\n  return sum;\n}\n',
+      wantBodiesDelta: 0, wantTwinBytesMore: 40 }],
+  // The LCG recurrence rewrite: `state = state * 1664525 + 1013904223` plus
+  // one byte-element store in a counting loop becomes a 4x group advanced by
+  // the exact a^k/c^k i32-ring constants plus a verbatim tail — the
+  // attribution lab's first-ranked lever (luma -34% measured at source
+  // level). This probe pins the CORRECTNESS half: both sides must produce
+  // the identical checksum with zero leaks. No byte pin on purpose — the
+  // rewrite is a RUNTIME shape and deliberately duplicates the store segment
+  // (the firing side is ~500 bytes larger here); the structural fingerprint
+  // (4 group stores + 1 tail store) is pinned by lcgunroll.test.ts, and the
+  // twin — the multiplier read through a call — is the shape the constants
+  // derivation refuses.
+  ["opt/lcg-fires",
+    'fn fill(len: i32) -> i64 {\n  let mut buf: Array[byte] = array_new();\n  let mut i = 0;\n  while i < len {\n    buf.push(0);\n    i += 1;\n  }\n  let mut state: i32 = 123456789;\n  let mut i2 = 0;\n  while i2 < len {\n    state = state * 1664525 + 1013904223;\n    buf.set(i2, (state >> 16 & 255) as byte);\n    i2 += 1;\n  }\n  let mut s: i64 = 0;\n  let mut j = 0;\n  while j < len {\n    s += buf.get(j) as i64;\n    j += 1;\n  }\n  return s + state as i64;\n}\nfn main() -> i32 {\n  let x = fill(100);\n  if x == 0i64 {\n    return 1;\n  }\n  return 0;\n}\n',
+    "OPT",
+    { twin:
+        'fn fill(len: i32) -> i64 {\n  let mut buf: Array[byte] = array_new();\n  let mut i = 0;\n  while i < len {\n    buf.push(0);\n    i += 1;\n  }\n  let mut state: i32 = 123456789;\n  let mut i2 = 0;\n  while i2 < len {\n    state = state * mult() + 1013904223;\n    buf.set(i2, (state >> 16 & 255) as byte);\n    i2 += 1;\n  }\n  let mut s: i64 = 0;\n  let mut j = 0;\n  while j < len {\n    s += buf.get(j) as i64;\n    j += 1;\n  }\n  return s + state as i64;\n}\nfn mult() -> i32 {\n  return 1664525;\n}\nfn main() -> i32 {\n  let x = fill(100);\n  if x == 0i64 {\n    return 1;\n  }\n  return 0;\n}\n',
+      wantBodiesDelta: 0 }],
 ];
 
 function typeEq(a, b) {

@@ -450,16 +450,21 @@ function reduceFunc(fn: IrFunc): void {
 
     // Exactly one write to the induction in the body, never inside a nested
     // `while`; its containing list and position are recorded for the splice.
-    // Driven by an explicit stack (the rc.ts WalkFrame pattern): lowered
-    // match arms nest one `if` per arm and the recursive form throws
-    // RangeError past ~6500 of them.
+    // The whole body must be scanned even after the write is found — a
+    // `continue` path duplicates the step (the lowerer re-emits it under the
+    // jump's guard `if`), and a second write would advance the induction
+    // without the register, desynchronizing the lockstep. The scan refuses
+    // (the counting-loop proof may accept those duplicates; the register
+    // cannot step twice). Driven by an explicit stack (the rc.ts WalkFrame
+    // pattern): lowered match arms nest one `if` per arm and the recursive
+    // form throws RangeError past ~6500 of them.
     let stepList: IrInstr[] | undefined;
     let stepPos = -1;
     let failed = false;
     const stepStack: { instrs: IrInstr[]; whileDepth: number }[] = [
       { instrs: loop.body, whileDepth: 0 },
     ];
-    while (stepStack.length > 0 && !failed && stepList === undefined) {
+    while (stepStack.length > 0 && !failed) {
       const fr = stepStack.pop()!;
       for (let p = 0; p < fr.instrs.length; p++) {
         const instr = fr.instrs[p]!;
@@ -541,6 +546,7 @@ function reduceFunc(fn: IrFunc): void {
     // snapshotted them earlier — a flat write to one of them in the same span
     // would desynchronize the two, so it refuses too.
     let initVal = -1;
+    let initConst: number | undefined = undefined;
     let initPos = -1;
     const loopPos = list.indexOf(loop);
     for (let p = loopPos - 1; p >= 0; p--) {
@@ -548,13 +554,28 @@ function reduceFunc(fn: IrFunc): void {
       if (writerOf(ins) !== ind) continue;
       if (ins.k === "declareLocal") initVal = ins.init ?? -1;
       else if (ins.k === "storeLocal") initVal = ins.src;
+      else if (ins.k === "loadLocal") initVal = ins.src;
+      else if (ins.k === "const" && ins.wasm === "i32") initConst = Number(ins.value);
       initPos = p;
       break;
     }
-    if (initVal < 0 || initVal === ind || counts[initVal] !== 1) return;
-    const initTy = fn.locals[initVal];
-    if (initTy === undefined || initTy.heap || initTy.wasm !== "i32") return;
-    const initForm = resolve(initVal, ind, 0);
+    // The start's spellings, per the bounds pass's init law: a value local
+    // (declare/store/copy), or the lowerer's direct spellings for `for` —
+    // `const 0` straight into the cursor (`for v in coll`) and the start
+    // temp's copy (`for i in a..b`). A constant start has no atoms, so the
+    // loop-invariance demands below hold vacuously and no prologue term
+    // reads anything; the copy spelling resolves through the value local's
+    // write-once chain exactly like the declare spelling.
+    let initForm: Form | undefined;
+    if (initConst !== undefined) {
+      if (!Number.isInteger(initConst)) return;
+      initForm = { atoms: new Map(), c: initConst };
+    } else {
+      if (initVal < 0 || initVal === ind || counts[initVal] !== 1) return;
+      const initTy = fn.locals[initVal];
+      if (initTy === undefined || initTy.heap || initTy.wasm !== "i32") return;
+      initForm = resolve(initVal, ind, 0);
+    }
     if (initForm === undefined || initForm.atoms.has(ind)) return;
     // Domination span: from the start value's own creation (the write-once
     // copy the induction snapped up — earlier than the induction's declare
@@ -576,12 +597,16 @@ function reduceFunc(fn: IrFunc): void {
 
     // -- sites. ----------------------------------------------------------------
     const sites: Extract<IrInstr, { k: "call" }>[] = [];
-    walkInstrs(loop.condInstrs, (instr) => {
+    /** Every instruction list nested inside this loop (its own two included). */
+    const innerLists = new Set<IrInstr[]>();
+    walkInstrs(loop.condInstrs, (instr, list) => {
+      innerLists.add(list);
       if (instr.k === "call" && instr.hoistedPtr !== undefined && instr.addrLocal === undefined) {
         sites.push(instr);
       }
     });
-    walkInstrs(loop.body, (instr) => {
+    walkInstrs(loop.body, (instr, list) => {
+      innerLists.add(list);
       if (instr.k === "call" && instr.hoistedPtr !== undefined && instr.addrLocal === undefined) {
         sites.push(instr);
       }
@@ -598,6 +623,17 @@ function reduceFunc(fn: IrFunc): void {
       if (stride === undefined || site.args.length < 2) continue;
       const ptrL = site.hoistedPtr!;
       if (fn.locals[ptrL]?.wasm !== "i32") continue;
+      // The register inherits the pointer word's freshness from the hoist's
+      // own proof — and the hoist claimed this site for whichever loop placed
+      // the header loads, which can be an INNER loop (an inner scan claims
+      // first, and an inner pass whose index is independent of the inner
+      // induction — m = 0 — leaves the site un-annotated for this walk). When
+      // that loadField sits inside THIS loop, the prologue's read would run
+      // before the word exists and the word is re-derived every iteration, so
+      // this loop must refuse the site; the hoist's per-access header load
+      // stays.
+      const ptrProd = producers.get(ptrL);
+      if (ptrProd === undefined || innerLists.has(ptrProd.list)) continue;
       const form = resolve(site.args[1]!, ind, 0);
       if (form === undefined) continue;
       const m = form.atoms.get(ind) ?? 0;

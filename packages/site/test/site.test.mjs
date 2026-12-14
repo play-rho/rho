@@ -460,6 +460,20 @@ describe("built website", () => {
     // pages, fir 2.49 -> 2.44x, mandel/fnv parity held with bit-exact
     // goldens. The weight is the two recognizers plus four fill_new helper
     // bodies.
+    // 121 -> 123: the perf lane's three levers, measured 122.4 KB gzip with
+    // all of them landed (baseline 119.82). The weight is the LCG recurrence
+    // rewrite (lcgunroll.ts, ~1.7 KB: the recognizer plus the grouped-loop
+    // builder — the perf-attribution lab's first-ranked lever, luma -34%
+    // measured at source level with bit-exact goldens), the zip min-law
+    // bounds rule (~0.8 KB after factoring the condition whitelist and the
+    // step-write scan the two recognizers share), and the for-loop counter
+    // spellings in the two init laws plus two soundness guards strength.ts
+    // was missing (~0.1 KB; the guards fix a register-lockstep hole a
+    // continue path could desynchronize and an inner-claimed hoist word the
+    // outer loop could read too early). Claimcheck pins each recognizer
+    // structurally (opt/zip-fires, opt/forin-recognized, opt/for-range-
+    // recognized, opt/lcg-fires) and lcgunroll.test.ts pins the rewrite
+    // exactness against an i32-ring model.
     // 118 -> 121: function overloads — the overload sets and their pointed
     // rejections (generic mix, extern mix, method not overloadable, identical
     // signatures, the pub/ABI boundary), the per-arity then exact-type call
@@ -486,7 +500,7 @@ describe("built website", () => {
     // cost is the acceptance logic itself, not the helpers. The Bytes
     // unchecked spellings (`b.setUnchecked`, accepting a runtime body that
     // already existed) added 0.04: 115.14 measured.
-    assert.ok(gzipKb("compiler.js") < 121, "compiler.js grew past its budget");
+    assert.ok(gzipKb("compiler.js") < 123, "compiler.js grew past its budget");
     // The docs pages' shared script: the card engine (compile + run worker +
     // i18n machinery) plus, as data, every example program (the gallery shows
     // them all and the guide embeds a selection) and the docs pages' bilingual
