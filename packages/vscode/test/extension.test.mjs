@@ -122,6 +122,33 @@ function fakeVscode() {
       Object.assign(this, { name, kind, containerName, location });
     }
   }
+  class SignatureHelp {
+    constructor() {
+      this.signatures = [];
+      this.activeSignature = 0;
+    }
+  }
+  class SignatureInformation {
+    constructor(label) {
+      this.label = label;
+    }
+  }
+  class ParameterInformation {
+    constructor(label) {
+      this.label = label;
+    }
+  }
+  class DocumentLink {
+    constructor(range, target) {
+      Object.assign(this, target === undefined ? { range } : { range, target });
+    }
+  }
+  class FoldingRange {
+    constructor(start, end) {
+      this.start = start;
+      this.end = end;
+    }
+  }
   class WorkspaceEdit {
     constructor() {
       this.replacements = [];
@@ -154,6 +181,9 @@ function fakeVscode() {
   const providers = {
     hover: [],
     completion: [],
+    signatureHelp: [],
+    documentLinks: [],
+    foldingRanges: [],
     definition: [],
     documentHighlight: [],
     rename: [],
@@ -191,6 +221,9 @@ function fakeVscode() {
     "cli.path": "rho-missing-on-purpose",
     "format.onSave": true,
     "statusBar.enabled": true,
+    // A debounce long enough to observe (didChange coalescing) but short
+    // enough not to slow the other tests down.
+    "changeDebounceMs": 150,
   };
 
   const vscode = {
@@ -218,6 +251,11 @@ function fakeVscode() {
     CodeActionKind: { QuickFix: "quickfix" },
     SelectionRange,
     SymbolInformation,
+    SignatureHelp,
+    SignatureInformation,
+    ParameterInformation,
+    DocumentLink,
+    FoldingRange,
     DiagnosticSeverity: { Error: 0, Warning: 1, Information: 2, Hint: 3 },
     DocumentHighlightKind: { Text: 0, Read: 1, Write: 2 },
     SymbolKind: Object.fromEntries(
@@ -306,6 +344,19 @@ function fakeVscode() {
       registerCompletionItemProvider: (_selector, provider, ...triggers) => {
         providers.completion.push(provider);
         providers.completionTriggers = triggers;
+        return disposable();
+      },
+      registerSignatureHelpProvider: (_selector, provider, ...triggers) => {
+        providers.signatureHelp.push(provider);
+        providers.signatureHelpTriggers = triggers;
+        return disposable();
+      },
+      registerDocumentLinkProvider: (_selector, provider) => {
+        providers.documentLinks.push(provider);
+        return disposable();
+      },
+      registerFoldingRangeProvider: (_selector, provider) => {
+        providers.foldingRanges.push(provider);
         return disposable();
       },
       registerDefinitionProvider: (_selector, provider) => {
@@ -424,6 +475,10 @@ describe("VS Code extension against the real language server", () => {
     const api = extension.activate(context);
     await waitFor(() => initialized() === 1, "the initialize handshake");
     assert.equal(fake.providers.hover.length, 1);
+    assert.equal(fake.providers.signatureHelp.length, 1, "signature help is registered");
+    assert.deepEqual(fake.providers.signatureHelpTriggers, ["(", ","]);
+    assert.equal(fake.providers.documentLinks.length, 1, "document links are registered");
+    assert.equal(fake.providers.foldingRanges.length, 1, "folding ranges are registered");
     assert.equal(fake.providers.definition.length, 1);
     assert.equal(fake.providers.completion.length, 1);
     assert.equal(fake.providers.documentHighlight.length, 1);
@@ -528,6 +583,18 @@ describe("VS Code extension against the real language server", () => {
   it("advertises rename preparation, highlights, symbols and formatting in the client capabilities", () => {
     const capabilities = extension.clientCapabilities();
     assert.equal(capabilities.textDocument.rename.prepareSupport, true);
+    assert.equal(
+      capabilities.textDocument.completion?.completionItem?.snippetSupport,
+      true,
+      "the whole-form keyword templates ride as snippets",
+    );
+    assert.ok(capabilities.textDocument.signatureHelp, "signature help must be declared");
+    assert.ok(
+      capabilities.textDocument.signatureHelp?.parameterInformation?.labelOffsetSupport,
+      "parameter labels arrive as label-string offsets",
+    );
+    assert.ok(capabilities.textDocument.documentLink, "document links must be declared");
+    assert.ok(capabilities.textDocument.foldingRange, "folding ranges must be declared");
     assert.ok("formatting" in capabilities.textDocument, "formatting must be declared");
     assert.ok("rangeFormatting" in capabilities.textDocument, "rangeFormatting must be declared");
     assert.ok("references" in capabilities.textDocument, "references must be declared");
@@ -1331,5 +1398,199 @@ describe("VS Code extension against the real language server", () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  it("answers signature help with every overload and the active parameter", async () => {
+    const sigUri = "file:///workspace/examples/sig.rho";
+    const sigSource = [
+      "fn mix(a: i32) -> i32 {",
+      "  a",
+      "}",
+      "",
+      "fn mix(a: i32, b: i32, c: i32) -> i32 {",
+      "  a + b + c",
+      "}",
+      "",
+      "fn main() -> i32 {",
+      "  mix(1, 2, 3)",
+      "}",
+      "",
+    ].join("\n");
+    fake.events.open.emit(document(sigUri, sigSource));
+    await waitFor(() => fake.diagnostics.has(sigUri), "the signature document's diagnostics");
+
+    const provider = fake.providers.signatureHelp[0];
+    const caret = sigSource.indexOf("mix(1, 2, 3") + "mix(1, 2, 3".length;
+    const line = sigSource.slice(0, caret).split("\n").length - 1;
+    const character = caret - (sigSource.lastIndexOf("\n", caret - 1) + 1);
+    const help = await provider.provideSignatureHelp(
+      document(sigUri, sigSource),
+      new fake.vscode.Position(line, character),
+      {},
+    );
+    assert.ok(help !== undefined);
+    assert.deepEqual(
+      help.signatures.map((s) => s.label),
+      ["fn mix(a: i32) -> i32", "fn mix(a: i32, b: i32, c: i32) -> i32"],
+    );
+    assert.equal(help.activeSignature, 1, "the arity the argument count fits");
+    assert.equal(help.activeParameter, 2, "the caret sits in the third argument");
+    const slot = help.signatures[1].parameters[2].label;
+    assert.ok(Array.isArray(slot), "parameter labels ride as label-string offsets");
+    assert.equal(help.signatures[1].label.slice(slot[0], slot[1]), "c: i32");
+
+    // Off a call: undefined keeps the editor quiet.
+    const nothing = await provider.provideSignatureHelp(
+      document(sigUri, sigSource),
+      new fake.vscode.Position(0, 1),
+      {},
+    );
+    assert.equal(nothing, undefined);
+  });
+
+  it("links the import paths that resolve on disk", async () => {
+    const { mkdtempSync, writeFileSync, rmSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    const { pathToFileURL } = await import("node:url");
+    const dir = mkdtempSync(join(tmpdir(), "rho-vscode-links-"));
+    try {
+      const vecPath = join(dir, "vec.rho");
+      writeFileSync(vecPath, "pub fn make(x: i32) -> i32 {\n  x\n}\n");
+      const mainPath = join(dir, "main.rho");
+      const mainSource = 'import "vec.rho";\nimport "ghost.rho";\n\nfn main() -> i32 {\n  vec::make(1)\n}\n';
+      writeFileSync(mainPath, mainSource);
+      const uri = pathToFileURL(mainPath).href;
+      fake.events.open.emit(document(uri, mainSource));
+      await waitFor(() => fake.diagnostics.has(uri), "the links document's diagnostics");
+
+      const links = await fake.providers.documentLinks[0].provideDocumentLinks(
+        document(uri, mainSource),
+        {},
+      );
+      assert.ok(Array.isArray(links));
+      assert.equal(links.length, 1, "the unresolved import gets no link");
+      assert.equal(links[0].target.toString(), pathToFileURL(vecPath).href);
+      assert.deepEqual(
+        [
+          links[0].range.start.line,
+          links[0].range.start.character,
+          links[0].range.end.character,
+        ],
+        [0, 7, 16],
+        "the link covers the path string",
+      );
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("folds every multi-line declaration body", async () => {
+    const foldUri = "file:///workspace/examples/fold.rho";
+    const foldSource = [
+      "struct Order {",
+      "  id: i32,",
+      "}",
+      "",
+      "fn main() -> i32 {",
+      "  let o = Order { id: 1 };",
+      "  o.id",
+      "}",
+      "",
+      "fn tiny() -> i32 { 0 }",
+      "",
+    ].join("\n");
+    fake.events.open.emit(document(foldUri, foldSource));
+    await waitFor(() => fake.diagnostics.has(foldUri), "the folding document's diagnostics");
+
+    const ranges = await fake.providers.foldingRanges[0].provideFoldingRanges(
+      document(foldUri, foldSource),
+      {},
+    );
+    assert.ok(Array.isArray(ranges));
+    const spans = ranges.map((range) => [range.start, range.end]);
+    assert.ok(spans.some(([a, b]) => a === 0 && b === 2), `the struct folds: ${JSON.stringify(spans)}`);
+    assert.ok(spans.some(([a, b]) => a === 4 && b === 7), "the function body folds");
+    assert.ok(
+      spans.every(([a, b]) => a !== b),
+      "a one-line declaration has nothing to fold",
+    );
+  });
+
+  it("debounces didChange: a keystroke burst publishes once, after the window", async () => {
+    const burstUri = "file:///workspace/examples/burst.rho";
+    const healthy = "fn main() -> i32 {\n  1\n}\n";
+    const broken = 'fn main() -> i32 {\n  let x: i32 = "no";\n  x\n}\n';
+    fake.events.open.emit(document(burstUri, healthy, "rho", 1));
+    await waitFor(() => fake.diagnostics.has(burstUri), "the burst document's diagnostics");
+    assert.equal((fake.diagnostics.get(burstUri) ?? []).length, 0);
+
+    // The broken text lands at t=0; the fix lands 20ms later, inside the
+    // 150ms window: the coalescer sends only the fix, so the broken state's
+    // diagnostics never appear.
+    fake.events.change.emit({ document: document(burstUri, broken, "rho", 2) });
+    await delay(20);
+    fake.events.change.emit({ document: document(burstUri, healthy, "rho", 3) });
+    await delay(60);
+    assert.equal(
+      (fake.diagnostics.get(burstUri) ?? []).length,
+      0,
+      "no publish inside the window",
+    );
+    await waitFor(() => fake.diagnostics.has(burstUri), "the post-window publish");
+    assert.equal(
+      (fake.diagnostics.get(burstUri) ?? []).length,
+      0,
+      "the coalesced publish is the fix, not the broken snapshot",
+    );
+
+    // A request flushes what is pending: the answer cannot be stale.
+    fake.events.change.emit({ document: document(burstUri, broken, "rho", 4) });
+    await delay(10);
+    const hover = await fake.providers.hover[0].provideHover(
+      document(burstUri, broken),
+      new fake.vscode.Position(0, 4),
+      {},
+    );
+    assert.ok(hover !== undefined, "the flushed state answers the request");
+    await waitFor(
+      () => (fake.diagnostics.get(burstUri) ?? []).length > 0,
+      "the flushed change publishes",
+    );
+  });
+  it("coalesces didChange per key: the last payload scheduled in the window wins", async () => {
+    const { ChangeScheduler } = extension;
+    const sent = [];
+    const scheduler = new ChangeScheduler(40, (entries) => sent.push(...entries));
+    scheduler.schedule("a.rho", { v: 1 });
+    await delay(10);
+    scheduler.schedule("a.rho", { v: 2 });
+    scheduler.schedule("b.rho", { v: 1 });
+    assert.equal(scheduler.size, 2, "one pending payload per key");
+    await delay(80);
+    assert.deepEqual(sent, [
+      { key: "a.rho", value: { v: 2 } },
+      { key: "b.rho", value: { v: 1 } },
+    ]);
+    scheduler.dispose();
+  });
+
+  it("flushNow sends everything pending immediately; cancel drops quietly", async () => {
+    const { ChangeScheduler } = extension;
+    const sent = [];
+    const scheduler = new ChangeScheduler(5000, (entries) => sent.push(...entries));
+    scheduler.schedule("a.rho", { v: 1 });
+    scheduler.schedule("b.rho", { v: 2 });
+    scheduler.flushNow();
+    assert.deepEqual(
+      sent.map((entry) => entry.key),
+      ["a.rho", "b.rho"],
+    );
+    assert.equal(scheduler.size, 0);
+    scheduler.schedule("c.rho", { v: 3 });
+    scheduler.cancel("c.rho");
+    scheduler.flushNow();
+    assert.equal(sent.length, 2, "a cancelled payload never sends");
+    scheduler.dispose();
   });
 });

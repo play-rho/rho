@@ -82,6 +82,7 @@ export {
   rhoCompletionSource,
   rhoHoverTooltip,
   rhoOccurrences,
+  rhoSignatureHelp,
 } from "./cm-lang.js";
 /**
  * The CodeMirror pieces a page needs beyond the editor itself: the
@@ -99,9 +100,12 @@ export {
   type ServiceCompletionKind,
   type ServiceHighlight,
   type ServiceHover,
+  type ServiceProjectRename,
   type ServiceRename,
   type ServiceRenameError,
   type ServiceRenameTarget,
+  type ServiceSignature,
+  type ServiceSignatureHelp,
   type ServiceSymbol,
   type ServiceSymbolKind,
   type ServiceTextEdit,

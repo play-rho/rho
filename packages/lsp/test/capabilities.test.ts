@@ -189,6 +189,11 @@ describe("semantic tokens", () => {
     assert.deepEqual(result.capabilities.documentRangeFormattingProvider, true);
     assert.deepEqual(result.capabilities.workspaceSymbolProvider, true);
     assert.deepEqual(result.capabilities.codeActionProvider, { codeActionKinds: ["quickfix"] });
+    assert.deepEqual(result.capabilities.signatureHelpProvider, {
+      triggerCharacters: ["(", ","],
+    });
+    assert.deepEqual(result.capabilities.documentLinkProvider, true);
+    assert.deepEqual(result.capabilities.foldingRangeProvider, true);
   });
 
   it("classifies keywords, literals, operators and comments from the lexer spans", () => {

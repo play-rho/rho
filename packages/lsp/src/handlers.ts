@@ -25,9 +25,10 @@ import {
   type ProjectModuleInfo,
   type Span,
 } from "@play-rho/compiler";
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { basename, dirname, join, relative, resolve as resolvePath } from "node:path";
 import { dependencyScopesFor } from "./manifest.js";
+import { signatureHelpAtWithMethods } from "./signature.js";
 import {
   applyContentChanges,
   collectProjectReferences,
@@ -45,16 +46,24 @@ import {
   findStructDecl,
   findTokenAtOffset,
   findTraitDecl,
+  foldingRangesOf,
+  formatEnumDecl,
+  formatFnSignature,
+  formatStructDecl,
+  formatTraitDecl,
   hoverAt,
+  identifierPrefixAt,
   implementMissingMethodsFix,
   importInsertionEdit,
   positionToOffset,
+  projectDeclNameSpan,
   quickFixesFor,
   resolveRenameTargetAt,
   semanticTokensOf,
   selectionRangesAt,
   spanContains,
   spanToRange,
+  symbolQueryMatches,
   validateRenameName,
   workspaceSymbolsOf,
   comparePositions,
@@ -62,9 +71,11 @@ import {
   SEMANTIC_TOKEN_TYPES,
   type AstContext,
   type AnalysisDoc,
+  type AutoImportCandidate,
   type CompletionItem,
   type DocumentHighlight,
   type DocumentSymbol,
+  type FoldingRange,
   type Hover,
   type LspDiagnostic,
   type LspLocation,
@@ -76,6 +87,8 @@ import {
   type QuickFix,
   type RenameTarget,
   type SelectionRangeEntry,
+  type SignatureHelp,
+  SymbolKind,
   type WorkspaceSymbolEntry,
 } from "./analysis.js";
 import {
@@ -98,7 +111,9 @@ export {
   diagnosticToLsp,
   documentHighlightsAt,
   documentSymbolsOf,
+  foldingRangesOf,
   hoverAt,
+  identifierPrefixAt,
   implementMissingMethodsFix,
   importInsertionEdit,
   positionToOffset,
@@ -111,14 +126,17 @@ export {
   SEMANTIC_TOKEN_MODIFIERS,
   SEMANTIC_TOKEN_TYPES,
 } from "./analysis.js";
+export { signatureHelpAtWithMethods } from "./signature.js";
 export type {
   AnalysisCompiler,
   AnalysisDoc,
+  AutoImportCandidate,
   BuiltinFunctionInfo,
   BuiltinTypeInfo,
   CompletionItem,
   DocumentHighlight,
   DocumentSymbol,
+  FoldingRange,
   Hover,
   LspDiagnostic,
   LspLocation,
@@ -133,6 +151,8 @@ export type {
   ResolvedBuiltinConstructor,
   SelectionRangeEntry,
   SemanticTokenSpan,
+  SignatureHelp,
+  SignatureInformation,
   WorkspaceSymbolEntry,
 } from "./analysis.js";
 export {
@@ -191,6 +211,11 @@ export interface InitializeResult {
     };
     selectionRangeProvider: true;
     workspaceSymbolProvider: true;
+    signatureHelpProvider: {
+      triggerCharacters: string[];
+    };
+    documentLinkProvider: true;
+    foldingRangeProvider: true;
   };
   serverInfo: {
     name: string;
@@ -315,6 +340,22 @@ interface DidChangeWatchedFilesParams {
   changes?: Array<{ uri?: string; type?: number }>;
 }
 
+/** `textDocument/documentLink`'s result: one link per import path. */
+export interface DocumentLink {
+  range: LspRange;
+  /** The resolved `file:` URI, absent when the import does not resolve. */
+  target?: string;
+  tooltip?: string;
+}
+
+interface DocumentLinkParams {
+  textDocument: TextDocumentIdentifier;
+}
+
+interface FoldingRangeParams {
+  textDocument: TextDocumentIdentifier;
+}
+
 /**
  * A rename result: one entry per touched file, edits sorted by position. The
  * analyzed document's entry carries its version; a file that only exists on
@@ -407,6 +448,8 @@ export interface LspServerOptions {
 
 export class LspServer {
   private readonly documents = new Map<string, DocumentState>();
+  /** Per-document analysis claim counter; see `analyzeAndPublish`. */
+  private readonly analysisGenerations = new Map<string, number>();
   private readonly sendNotification: (method: string, params?: unknown) => void;
   private readonly onExit: ((exitCode: number) => void) | undefined;
   private shutdownRequested = false;
@@ -564,6 +607,30 @@ export class LspServer {
               request.params as WorkspaceSymbolParams,
             ),
           };
+        case "textDocument/signatureHelp":
+          return {
+            jsonrpc: "2.0",
+            id: request.id,
+            result: this.onSignatureHelp(
+              request.params as TextDocumentPositionParams,
+            ),
+          };
+        case "textDocument/documentLink":
+          return {
+            jsonrpc: "2.0",
+            id: request.id,
+            result: this.onDocumentLink(
+              request.params as DocumentLinkParams,
+            ),
+          };
+        case "textDocument/foldingRange":
+          return {
+            jsonrpc: "2.0",
+            id: request.id,
+            result: this.onFoldingRange(
+              request.params as FoldingRangeParams,
+            ),
+          };
         default:
           return {
             jsonrpc: "2.0",
@@ -669,6 +736,11 @@ export class LspServer {
         },
         selectionRangeProvider: true,
         workspaceSymbolProvider: true,
+        signatureHelpProvider: {
+          triggerCharacters: ["(", ","],
+        },
+        documentLinkProvider: true,
+        foldingRangeProvider: true,
       },
       serverInfo: {
         name: "@play-rho/lsp",
@@ -682,6 +754,14 @@ export class LspServer {
   // -------------------------------------------------------------------------
 
   private analyzeAndPublish(uri: string, version: number, text: string): void {
+    // The stale-generation guard: every analysis claim bumps the document's
+    // generation, and the publish at the end only leaves the server when its
+    // claim is still the newest one. The analysis runs synchronously today,
+    // so a superseded publish cannot arise yet — the guard is the server's
+    // standing defense against a future deferred/async analysis publishing
+    // an older snapshot over a newer one.
+    const generation = (this.analysisGenerations.get(uri) ?? 0) + 1;
+    this.analysisGenerations.set(uri, generation);
     let published: Diagnostic[];
     const filePath = uriToFilePath(uri);
 
@@ -748,6 +828,10 @@ export class LspServer {
     }
 
     this.documents.set(uri, state);
+    // A superseded claim never publishes: the document state above is always
+    // the newest analysis, and the diagnostics below would only drag an
+    // older snapshot's view of it to the client.
+    if (this.analysisGenerations.get(uri) !== generation) return;
     const params: PublishDiagnosticsParams = {
       uri,
       diagnostics: published.map((d) => diagnosticToLsp(text, d)),
@@ -804,6 +888,92 @@ export class LspServer {
     const doc = this.documents.get(params.textDocument.uri);
     if (doc === undefined) return null;
     return hoverAt(doc, params.position);
+  }
+
+  // -------------------------------------------------------------------------
+  // Signature Help
+  // -------------------------------------------------------------------------
+
+  /**
+   * Every overload of the call whose argument list the caret sits in, with
+   * the active parameter and — where the argument count decides it — the
+   * active overload. Null off a call (no open paren under any nesting, an
+   * unresolvable callee), like hover at a non-symbol.
+   */
+  private onSignatureHelp(
+    params: TextDocumentPositionParams | undefined,
+  ): SignatureHelp | null {
+    if (params?.textDocument === undefined || params.position === undefined) {
+      return null;
+    }
+    const doc = this.documents.get(params.textDocument.uri);
+    if (doc === undefined) return null;
+    return signatureHelpAtWithMethods(doc, params.position);
+  }
+
+  // -------------------------------------------------------------------------
+  // Document Links
+  // -------------------------------------------------------------------------
+
+  /**
+   * One link per import declaration, over the path string, targeting the
+   * imported file when it resolves: beside the document first, then routed
+   * through the project's dependency roots the way the build resolves the
+   * path. An unresolved import keeps its diagnostic and gets no link.
+   */
+  private onDocumentLink(params: DocumentLinkParams | undefined): DocumentLink[] {
+    if (params?.textDocument === undefined) return [];
+    const doc = this.documents.get(params.textDocument.uri);
+    if (doc === undefined) return [];
+    const filePath = uriToFilePath(params.textDocument.uri);
+    if (filePath === null) return [];
+    const links: DocumentLink[] = [];
+    for (const item of doc.module.items) {
+      if (item.kind !== "ImportDecl") continue;
+      const literal = doc.tokens.find(
+        (token) =>
+          token.kind === "StringLit" &&
+          token.span.start >= item.span.start &&
+          token.span.end <= item.span.end,
+      );
+      if (literal === undefined) continue;
+      const target = this.importTargetUri(filePath, item.path);
+      if (target === undefined) continue;
+      links.push({
+        range: spanToRange(doc.text, literal.span),
+        target,
+        tooltip: item.path,
+      });
+    }
+    return links;
+  }
+
+  /** The `file:` URI an import path resolves to, or undefined when it does not. */
+  private importTargetUri(filePath: string, importPath: string): string | undefined {
+    const local = resolvePath(dirname(filePath), importPath);
+    if (existsSync(local)) return filePathToUri(local);
+    const scopes = dependencyScopesFor(filePath);
+    if (scopes !== null) {
+      for (const dep of scopes[0]?.dependencies ?? []) {
+        const prefix = `${dep.name}/`;
+        if (!importPath.startsWith(prefix)) continue;
+        const routed = resolvePath(dep.root, importPath.slice(prefix.length));
+        if (existsSync(routed)) return filePathToUri(routed);
+      }
+    }
+    return undefined;
+  }
+
+  // -------------------------------------------------------------------------
+  // Folding Ranges
+  // -------------------------------------------------------------------------
+
+  /** The document's collapsible declaration bodies, by line spans. */
+  private onFoldingRange(params: FoldingRangeParams | undefined): FoldingRange[] {
+    if (params?.textDocument === undefined) return [];
+    const doc = this.documents.get(params.textDocument.uri);
+    if (doc === undefined) return [];
+    return foldingRangesOf(doc);
   }
 
   // -------------------------------------------------------------------------
@@ -1170,7 +1340,87 @@ export class LspServer {
     if (doc === undefined) {
       return defaultStaticCompletions();
     }
+    // Auto-imports: the project files' pub exports under the typed prefix,
+    // offered when nothing in scope already answers to it (the analysis
+    // drops shadowed candidates itself). Only real files: an untitled buffer
+    // has no directory to search.
+    const filePath = uriToFilePath(params.textDocument.uri);
+    if (filePath !== null) {
+      const offset = positionToOffset(doc.text, params.position);
+      const { prefix } = identifierPrefixAt(doc.text, offset);
+      const candidates = prefix.length >= 2 ? this.autoImportCandidates(doc, filePath, prefix) : [];
+      return completionsAt(doc, params.position, candidates);
+    }
     return completionsAt(doc, params.position);
+  }
+
+  /**
+   * The project-file pub exports matching `prefix` that the document does not
+   * already import, as completion candidates: the sibling tier first, then
+   * the dependency roots in manifest order. Both tiers read through the
+   * parsed-export cache (`cachedFileExports`), so typing never re-parses a
+   * file that has not changed on disk.
+   */
+  private autoImportCandidates(
+    doc: DocumentState,
+    filePath: string,
+    prefix: string,
+  ): AutoImportCandidate[] {
+    try {
+      const alreadyImported = new Set(
+        doc.module.items
+          .filter((item): item is ImportDecl => item.kind === "ImportDecl")
+          .map((item) => item.path),
+      );
+      const lowerPrefix = prefix.toLowerCase();
+      const candidates: AutoImportCandidate[] = [];
+      const seenPaths = new Set<string>();
+      const consider = (absolutePath: string, importPath: string, parsed: ParsedFile): void => {
+        if (seenPaths.has(absolutePath)) return;
+        seenPaths.add(absolutePath);
+        for (const entry of parsed.exports) {
+          if (!entry.name.toLowerCase().startsWith(lowerPrefix)) continue;
+          candidates.push({
+            name: entry.name,
+            importPath,
+            module: importStem(importPath),
+            kind: entry.kind,
+            ...(entry.detail !== undefined ? { detail: entry.detail } : {}),
+          });
+        }
+      };
+
+      const dir = dirname(filePath);
+      const self = basename(filePath);
+      for (const entry of listRhoFiles(dir)) {
+        if (entry === self || alreadyImported.has(entry)) continue;
+        const absolute = join(dir, entry);
+        const cached = cachedFileExports(absolute);
+        if (cached === undefined) continue;
+        consider(absolute, entry, cached);
+      }
+
+      const scopes = dependencyScopesFor(filePath);
+      if (scopes !== null && scopes.length > 0) {
+        const selfPath = resolvePath(filePath);
+        for (const dep of scopes[0]!.dependencies) {
+          walkRhoFiles(dep.root, (absolute) => {
+            const routed = `${dep.name}/${relative(dep.root, absolute).split("\\").join("/")}`;
+            if (alreadyImported.has(routed)) return;
+            if (resolvePath(absolute) === selfPath) return;
+            // A routed path that would also resolve as a local file is the
+            // build's ambiguous case; the quick fix refuses it and so does
+            // the completion.
+            if (existsSync(join(dir, routed))) return;
+            const cached = cachedFileExports(absolute);
+            if (cached !== undefined) consider(absolute, routed, cached);
+          });
+        }
+      }
+      return candidates;
+    } catch {
+      return [];
+    }
   }
 
   // -------------------------------------------------------------------------
@@ -1243,14 +1493,14 @@ export class LspServer {
   }
 
   /**
-   * The rename of the symbol at the position, across the project's files:
-   * renaming a function, struct, enum, variant or trait of an imported
-   * module edits its declaration, the uses inside the declaring file, and
-   * every qualified use in the files that import it (a symbol of the open
-   * document renames exactly this document, since no other file can name
-   * root items). Returns null when the position is not renamable, and the
-   * reason as a plain message when the new name itself is unusable (the
-   * request case turns that into INVALID_PARAMS).
+   * The rename of the symbol at the position, across the project's files —
+   * the import closure of the open document AND its reverse importers (the
+   * files that import the open document): renaming a pub symbol of the open
+   * file edits its declaration, the uses inside the open file, every
+   * qualified use in the files it imports, and every `stem::name` use in the
+   * files that import it. Returns null when the position is not renamable,
+   * and the reason as a plain message when the new name itself is unusable
+   * (the request case turns that into INVALID_PARAMS).
    */
   private onRename(params: RenameParams | undefined): WorkspaceEdit | string | null {
     if (
@@ -1266,33 +1516,53 @@ export class LspServer {
     if (invalid !== undefined) return invalid;
     const target = resolveRenameTargetAt(doc, params.position);
     if (target === null) return null;
-    const editsByModule = new Map<number, LspTextEdit[]>();
+
+    // Per-URI edit groups; the open document carries its version so a stale
+    // client edit is refused, disk files go versionless.
+    const grouped = new Map<string, { version: number | undefined; edits: LspTextEdit[] }>();
+    const seen = new Set<string>();
+    const addEdit = (uri: string, version: number | undefined, edit: LspTextEdit): void => {
+      const key = `${uri}:${edit.range.start.line}:${edit.range.start.character}`;
+      if (seen.has(key)) return;
+      seen.add(key);
+      const group = grouped.get(uri) ?? { version, edits: [] };
+      group.edits.push(edit);
+      grouped.set(uri, group);
+    };
+
     for (const ref of collectProjectReferences(tokenize, doc, target, true)) {
       const module = doc.project?.modules[ref.moduleIndex];
       if (module === undefined) continue;
-      const edits = editsByModule.get(ref.moduleIndex) ?? [];
-      edits.push({
-        range: spanToRange(module.source, ref.span),
+      addEdit(
+        ref.moduleIndex === 0 ? doc.uri : filePathToUri(module.path),
+        ref.moduleIndex === 0 ? doc.version : undefined,
+        { range: spanToRange(module.source, ref.span), newText: params.newName },
+      );
+    }
+    for (const ref of this.reverseProjectReferences(doc, target, true)) {
+      addEdit(ref.uri, ref.uri === doc.uri ? doc.version : undefined, {
+        range: ref.range,
         newText: params.newName,
       });
-      editsByModule.set(ref.moduleIndex, edits);
     }
-    const documentChanges = [...editsByModule.entries()]
-      .sort((a, b) => a[0] - b[0])
-      .map(([moduleIndex, edits]) => {
-        const module = doc.project!.modules[moduleIndex]!;
-        return moduleIndex === 0
-          ? { textDocument: { uri: doc.uri, version: doc.version }, edits }
-          : { textDocument: { uri: filePathToUri(module.path) }, edits };
-      });
+
+    // The open document first, then the others in first-touched order; each
+    // file's edits in ascending position order.
+    const documentChanges = [...grouped.entries()]
+      .sort((a, b) => (a[0] === doc.uri ? -1 : b[0] === doc.uri ? 1 : 0))
+      .map(([uri, group]) => ({
+        textDocument: { uri, ...(group.version !== undefined ? { version: group.version } : {}) },
+        edits: group.edits.sort(compareEdits),
+      }));
     return { documentChanges };
   }
 
   /**
    * Every reference to the symbol at the position across the project's
-   * files, each in its own file's coordinates, in file order then source
-   * order. The declaration itself is only included when the client asks for
-   * it.
+   * files — its imports and its reverse importers — each in its own file's
+   * coordinates, in file order then source order, deduplicated where the
+   * import and reverse walks meet. The declaration itself is only included
+   * when the client asks for it.
    */
   private onReferences(params: ReferenceParams | undefined): LspLocation[] {
     if (params?.textDocument === undefined || params.position === undefined) {
@@ -1303,18 +1573,111 @@ export class LspServer {
     const target = resolveRenameTargetAt(doc, params.position);
     if (target === null) return [];
     const includeDeclaration = params.context?.includeDeclaration ?? true;
-    return collectProjectReferences(tokenize, doc, target, includeDeclaration).map(
-      (ref) => {
-        const module = doc.project?.modules[ref.moduleIndex];
-        return {
-          uri: ref.moduleIndex === 0 || module === undefined ? doc.uri : filePathToUri(module.path),
-          range: spanToRange(
-            ref.moduleIndex === 0 || module === undefined ? doc.text : module.source,
-            ref.span,
-          ),
-        };
-      },
-    );
+    const seen = new Set<string>();
+    const locations: LspLocation[] = [];
+    const consider = (uri: string, range: LspRange): void => {
+      const key = `${uri}:${range.start.line}:${range.start.character}:${range.end.line}:${range.end.character}`;
+      if (seen.has(key)) return;
+      seen.add(key);
+      locations.push({ uri, range });
+    };
+    for (const ref of collectProjectReferences(tokenize, doc, target, includeDeclaration)) {
+      const module = doc.project?.modules[ref.moduleIndex];
+      consider(
+        ref.moduleIndex === 0 || module === undefined ? doc.uri : filePathToUri(module.path),
+        spanToRange(
+          ref.moduleIndex === 0 || module === undefined ? doc.text : module.source,
+          ref.span,
+        ),
+      );
+    }
+    for (const ref of this.reverseProjectReferences(doc, target, includeDeclaration)) {
+      consider(ref.uri, ref.range);
+    }
+    return locations;
+  }
+
+  /**
+   * The references the open document's own project cannot see: the pub
+   * symbol renamed in files that IMPORT the open document. Each importer is
+   * checked as a project root of its own (the compiler's resolution law:
+   * imports resolve relative to the importer), and the merged tables there
+   * key the open document's items `stem::name` — the same mangled-AST walk
+   * the forward direction uses, aimed the other way. Positions already in
+   * the forward answer are skipped by the callers' deduplication.
+   */
+  private reverseProjectReferences(
+    doc: DocumentState,
+    target: RenameTarget,
+    includeDeclaration: boolean,
+  ): Array<{ uri: string; range: LspRange }> {
+    if (target.kind === "local") return [];
+    const filePath = uriToFilePath(doc.uri);
+    if (filePath === null) return [];
+    const selfPath = resolvePath(filePath);
+    const stem = importStem(basename(filePath));
+    const out: Array<{ uri: string; range: LspRange }> = [];
+    for (const candidatePath of reverseImporterCandidates(filePath, stem)) {
+      let source: string;
+      try {
+        source = readFileSync(candidatePath, "utf8");
+      } catch {
+        continue;
+      }
+      let checked;
+      try {
+        const scopes = dependencyScopesFor(candidatePath);
+        checked = checkProject(source, {
+          path: candidatePath,
+          resolve: diskResolverFor(),
+          ...(scopes !== null && scopes.length > 0 ? { scopes } : {}),
+        });
+      } catch {
+        continue;
+      }
+      // The open document must actually be one of the importer's modules —
+      // a file that merely mentions the stem is not an importer.
+      const moduleIndex = checked.modules.findIndex(
+        (module) => resolvePath(module.path) === selfPath,
+      );
+      if (moduleIndex === -1) continue;
+      const moduleName = checked.modules[moduleIndex]!.name;
+      const qualified = `${moduleName}::${target.name}`;
+      // The declaration's own span, in the merged (composite) coordinates
+      // the importer's project tables address it by.
+      const nameSpan = projectDeclNameSpan(checked.modules, moduleIndex, qualified, target.variantName);
+      if (nameSpan === undefined) continue;
+      const candDoc: AnalysisDoc = {
+        text: source,
+        tokens: tokenize(source).tokens,
+        comments: [],
+        module: checked.check.module,
+        analysis: checked.check,
+        diagnostics: checked.diagnostics,
+        project: {
+          modules: checked.modules,
+          functions: checked.check.functions,
+          overloads: checked.check.overloads,
+          ctx: checked.check.ctx,
+        },
+      };
+      const candTarget: RenameTarget = {
+        kind: target.kind,
+        name: target.name,
+        nameSpan,
+        qualifiedName: qualified,
+        ...(target.variantName !== undefined ? { variantName: target.variantName } : {}),
+        moduleIndex,
+      };
+      for (const ref of collectProjectReferences(tokenize, candDoc, candTarget, includeDeclaration)) {
+        const module = candDoc.project!.modules[ref.moduleIndex]!;
+        const uri =
+          resolvePath(module.path) === selfPath ? doc.uri : filePathToUri(module.path);
+        const sourceText = resolvePath(module.path) === selfPath ? doc.text : module.source;
+        out.push({ uri, range: spanToRange(sourceText, ref.span) });
+      }
+    }
+    return out;
   }
 
   /**
@@ -1582,8 +1945,11 @@ export class LspServer {
   /**
    * Every declaration across the open documents' projects — the analyzed
    * documents and their imported modules' files — whose name matches the
-   * query by fuzzy subsequence. Each symbol lands in its own file's
-   * coordinates; a module reachable from two open documents is listed once.
+   * query by fuzzy subsequence, plus the top-level declarations of the
+   * projects' other files on disk (the reverse-import index's file set).
+   * Each symbol lands in its own file's coordinates; a file two open
+   * documents share, and a disk file an open document's project already
+   * loads, is listed once.
    */
   private onWorkspaceSymbol(params: WorkspaceSymbolParams | undefined): WorkspaceSymbolInfo[] {
     const query = typeof params?.query === "string" ? params.query : "";
@@ -1607,6 +1973,39 @@ export class LspServer {
           kind: entry.kind,
           location: { uri, range: spanToRange(source, entry.span) },
           ...(entry.containerName !== undefined ? { containerName: entry.containerName } : {}),
+        });
+      }
+    }
+    // The disk half: files in the open projects that no open document loads.
+    // Sorted URIs keep the answer stable across calls.
+    const diskFiles = new Set<string>();
+    for (const doc of this.documents.values()) {
+      const filePath = uriToFilePath(doc.uri);
+      if (filePath === null) continue;
+      const covered = new Set<string>([resolvePath(filePath)]);
+      if (doc.project !== undefined) {
+        for (const path of this.transitiveImportPaths(doc.project)) covered.add(path);
+      }
+      for (const file of projectIndexFiles(filePath)) {
+        if (!covered.has(file)) diskFiles.add(file);
+      }
+    }
+    for (const file of [...diskFiles].sort()) {
+      const parsed = cachedFileExports(file);
+      if (parsed === undefined) continue;
+      const uri = filePathToUri(file);
+      for (const symbol of parsed.symbols) {
+        if (!symbolQueryMatches(query, symbol.name)) continue;
+        const key = `disk:${file}:${symbol.span.start}:${symbol.span.end}:${symbol.name}`;
+        if (listed.has(key)) continue;
+        listed.add(key);
+        results.push({
+          name: symbol.name,
+          kind: symbol.kind,
+          location: {
+            uri,
+            range: spanToRange(parsed.source, { start: symbol.span.start, end: symbol.span.end }),
+          },
         });
       }
     }
@@ -1677,6 +2076,13 @@ function rangeIntersects(a: LspRange, b: LspRange): boolean {
   return (
     comparePositions(a.start, b.end) <= 0 && comparePositions(b.start, a.end) <= 0
   );
+}
+
+/** Document order for text edits: by start position, then end. */
+function compareEdits(a: LspTextEdit, b: LspTextEdit): number {
+  const start = comparePositions(a.range.start, b.range.start);
+  if (start !== 0) return start;
+  return comparePositions(a.range.end, b.range.end);
 }
 
 /**
@@ -1794,6 +2200,182 @@ function walkRhoFiles(dir: string, onFile: (absolute: string) => void): void {
       walkRhoFiles(join(dir, entry.name), onFile);
     }
   }
+}
+
+/** The .rho files directly in `dir`, in readdir order (an unreadable dir yields none). */
+function listRhoFiles(dir: string): string[] {
+  try {
+    return readdirSync(dir).filter((entry) => entry.endsWith(".rho"));
+  } catch {
+    return [];
+  }
+}
+
+/** One parsed pub export of a project file, as completions name it. */
+interface ExportEntry {
+  name: string;
+  kind: "fn" | "struct" | "enum" | "trait";
+  detail?: string;
+}
+
+/** One top-level declaration of a project file, as workspace symbols name it. */
+interface SymbolEntry {
+  name: string;
+  kind: number;
+  /** The declaration name's span in the file's own coordinates. */
+  span: { start: number; end: number };
+}
+
+/**
+ * The parsed surface of one project file: its pub exports (completions'
+ * auto-imports) and every top-level declaration (workspace symbols), from
+ * one parse. An unparseable file exports nothing and declares nothing.
+ */
+interface ParsedFile {
+  source: string;
+  exports: ExportEntry[];
+  symbols: SymbolEntry[];
+}
+
+const symbolKindOfDecl = (kind: string): number =>
+  kind === "fn" ? SymbolKind.Function : kind === "struct" ? SymbolKind.Struct : kind === "enum" ? SymbolKind.Enum : SymbolKind.Interface;
+
+function parseFileSurface(source: string): ParsedFile {
+  const parsed: ParsedFile = { source, exports: [], symbols: [] };
+  let module;
+  try {
+    module = parse(source).module;
+  } catch {
+    return parsed;
+  }
+  for (const item of module.items) {
+    if (
+      item.kind !== "FnDecl" &&
+      item.kind !== "StructDecl" &&
+      item.kind !== "EnumDecl" &&
+      item.kind !== "TraitDecl"
+    ) {
+      continue;
+    }
+    const kind: ExportEntry["kind"] =
+      item.kind === "FnDecl"
+        ? "fn"
+        : item.kind === "StructDecl"
+          ? "struct"
+          : item.kind === "EnumDecl"
+            ? "enum"
+            : "trait";
+    parsed.symbols.push({ name: item.name, kind: symbolKindOfDecl(kind), span: item.nameSpan });
+    if (!item.isPub || item.name === "<error>") continue;
+    const sig =
+      item.kind === "FnDecl"
+        ? formatFnSignature(item)
+        : item.kind === "StructDecl"
+          ? formatStructDecl(item)
+          : item.kind === "EnumDecl"
+            ? formatEnumDecl(item)
+            : formatTraitDecl(item);
+    parsed.exports.push({
+      name: item.name,
+      kind,
+      ...(sig !== undefined ? { detail: sig } : {}),
+    });
+  }
+  return parsed;
+}
+
+/**
+ * The parsed surface of one project file, cached by its mtime: completion
+ * requests arrive per keystroke, and a file that has not changed on disk
+ * must not be re-parsed each time. An unreadable file answers undefined.
+ */
+function cachedFileExports(absolutePath: string): ParsedFile | undefined {
+  let mtimeMs: number;
+  try {
+    mtimeMs = statSync(absolutePath).mtimeMs;
+  } catch {
+    parsedFileCache.delete(absolutePath);
+    return undefined;
+  }
+  const cached = parsedFileCache.get(absolutePath);
+  if (cached !== undefined && cached.mtimeMs === mtimeMs) return cached.parsed;
+  let parsed: ParsedFile | undefined;
+  try {
+    parsed = parseFileSurface(readFileSync(absolutePath, "utf8"));
+  } catch {
+    parsedFileCache.delete(absolutePath);
+    return undefined;
+  }
+  parsedFileCache.set(absolutePath, { mtimeMs, parsed });
+  if (parsedFileCache.size > 256) {
+    // Bound the cache: drop the oldest entries when a big project blew past it.
+    const oldest = parsedFileCache.keys().next();
+    if (!oldest.done) parsedFileCache.delete(oldest.value);
+  }
+  return parsed;
+}
+
+const parsedFileCache = new Map<string, { mtimeMs: number; parsed: ParsedFile }>();
+
+/**
+ * The .rho files that could import the file at `filePath` and so name its
+ * pub items through it: the same directory's files, plus — when the file
+ * belongs to a project — the rest of that project's tree. Candidates are
+ * pre-filtered to files that mention the file's stem at all: a real
+ * importer must carry its import line. The definitive test (does the
+ * candidate's project actually load this file?) is the caller's project
+ * check.
+ */
+function reverseImporterCandidates(filePath: string, stem: string): string[] {
+  const dir = dirname(filePath);
+  const seen = new Set<string>([resolvePath(filePath)]);
+  const candidates: string[] = [];
+  const consider = (absolute: string): void => {
+    const resolved = resolvePath(absolute);
+    if (seen.has(resolved)) return;
+    seen.add(resolved);
+    let source: string;
+    try {
+      source = readFileSync(resolved, "utf8");
+    } catch {
+      return;
+    }
+    if (source.includes(stem)) candidates.push(resolved);
+  };
+  for (const entry of listRhoFiles(dir)) {
+    consider(join(dir, entry));
+  }
+  const scopes = dependencyScopesFor(filePath);
+  if (scopes !== null && scopes.length > 0) {
+    walkRhoFiles(scopes[0]!.dir, consider);
+  }
+  return candidates;
+}
+
+/**
+ * The .rho file set of the project `filePath` belongs to: the document's own
+ * directory and, when a manifest scopes it, the whole project tree under the
+ * first scope's root. Resolved absolute paths, the document itself included
+ * (the caller filters what it has already covered).
+ */
+function projectIndexFiles(filePath: string): string[] {
+  const seen = new Set<string>();
+  const files: string[] = [];
+  const consider = (absolute: string): void => {
+    const resolved = resolvePath(absolute);
+    if (seen.has(resolved)) return;
+    seen.add(resolved);
+    files.push(resolved);
+  };
+  const dir = dirname(filePath);
+  for (const entry of listRhoFiles(dir)) {
+    consider(join(dir, entry));
+  }
+  const scopes = dependencyScopesFor(filePath);
+  if (scopes !== null && scopes.length > 0) {
+    walkRhoFiles(scopes[0]!.dir, consider);
+  }
+  return files;
 }
 
 /** Whether `source` pub-declares `name` (a fn, struct, enum or trait). */
