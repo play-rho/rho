@@ -90,6 +90,15 @@ export const INTEROP_COPY: Copy = {
       "Written beside <code>app.rho</code> by every build that touches it — the import type-checks in the editor with no plugin.",
     "vite.node.caption":
       "No bundler: read the module and instantiate it — <code>instantiateRho</code> is the same runtime the glue is built on.",
+
+    "native.eyebrow": "The same module",
+    "native.title": "Run it natively",
+    "native.lede":
+      "Nothing about <code>library.wasm</code> is browser-specific. Its import section names only WASI preview1 calls — <code>proc_exit</code>, plus <code>fd_write</code>/<code>fd_read</code> when the program prints or reads — so the same bytes run under a plain WASI engine, and its exports answer any host that can hand wasm a memory. <code>rho package</code> ships the module with its sources and declarations; the archive rebuilds. The one exception: an opt-in <code>oom = \"hook\"</code> build imports a non-standard <code>rho.oom</code> and runs only in-process.",
+    "native.cli.caption":
+      "Plain wasmtime is the contract: a default-built module imports only standard WASI, so no linker flags — and the exit status is <code>main()</code>'s return. <code>rho run library.rho --wasmtime</code> runs the same path. An extern-bearing module is the exception: wasmtime refuses it — its host functions ride the import object everywhere else.",
+    "native.node.caption":
+      "No rho code in the host: the import object supplies the one call the import section names, and the scalar exports answer. Strings and buffers cross through <code>rho_abi_alloc</code>/<code>rho_abi_free</code> — the glue above implements it. node's WASI is the drop-in host for the program path; a module with externs runs the same way once its host functions ride the import object.",
   },
 
   zh: {
@@ -172,5 +181,14 @@ export const INTEROP_COPY: Copy = {
       "每次构建都会写到 <code>app.rho</code> 旁边——编辑器里这个 import 无需插件即可通过类型检查。",
     "vite.node.caption":
       "没有打包器：读入模块、直接实例化——<code>instantiateRho</code> 正是胶水代码所依托的同一运行时。",
+
+    "native.eyebrow": "同一个模块",
+    "native.title": "原生环境照样运行",
+    "native.lede":
+      "<code>library.wasm</code> 没有任何浏览器专属的东西。它的导入段只登记 WASI preview1 调用——<code>proc_exit</code>，程序打印或读输入时再加上 <code>fd_write</code>/<code>fd_read</code>——所以同一份字节在纯 WASI 引擎下照样运行，它的导出也接受任何能递给 wasm 一块内存的宿主调用。<code>rho package</code> 会把模块连同源码和类型声明一起打包；压缩包解开就是一个能重新构建的项目。唯一的例外：可选的 <code>oom = \"hook\"</code> 构建导入非标准的 <code>rho.oom</code>，只能在进程内运行。",
+    "native.cli.caption":
+      "纯 wasmtime 是契约：默认构建的模块只导入标准 WASI，不需要任何链接器旗标——进程退出码就是 <code>main()</code> 的返回值。<code>rho run library.rho --wasmtime</code> 走的就是同一条路。带 extern 的模块是例外：wasmtime 会拒绝它——在其他宿主里，它的宿主函数随导入对象一起提供。",
+    "native.node.caption":
+      "宿主里没有 rho 代码：导入对象供给导入段登记的那一个调用，标量导出直接作答。字符串和缓冲区经由 <code>rho_abi_alloc</code>/<code>rho_abi_free</code> 过边界——上面的胶水代码替你实现了它。node 的 WASI 是程序路径的现成宿主；带 extern 的模块把宿主函数并入导入对象后，也一样运行。",
   },
 };

@@ -1,0 +1,46 @@
+// units — the WASI probe's multi-file project (a root file, one path
+// dependency), consumed end to end by .probe/wasi-interop.mjs: the probe
+// builds it with the real CLI and runs the artifact under wasmtime, under
+// node:wasi, and through a minimal-shim host that calls the pub exports
+// below directly.
+//
+// The pub fns mirror the interop page's demo module one for one, so the
+// page's browser story and this native story are the same API seen from
+// both sides of the boundary.
+
+import "math/ops.rho";
+
+pub fn add(a: i32, b: i32) -> i32 {
+  a + b
+}
+
+pub fn fib(n: i64) -> i64 {
+  if n <= 1 {
+    n
+  } else {
+    fib(n - 1) + fib(n - 2)
+  }
+}
+
+pub fn shout(name: string) -> string {
+  "Hello, ${name}!"
+}
+
+pub fn checksum(data: Bytes) -> i32 {
+  let mut sum: i32 = 0;
+  for b in data {
+    sum += b as i32;
+  }
+  sum
+}
+
+// The dependency's helper is reachable from a host only through the root's
+// own exported wrapper — ops::twice itself becomes no wasm export.
+pub fn twice_via_ops(n: i32) -> i32 {
+  ops::twice(n)
+}
+
+fn main() -> i32 {
+  println("units ready: ${ops::twice(21)}");
+  7
+}

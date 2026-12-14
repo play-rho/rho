@@ -1,0 +1,14 @@
+// math — integer helpers the units app reaches across its path dependency.
+//
+// This file is the whole source of the `math` package: the app's manifest
+// maps the dependency name `math` to the directory holding this rho.toml,
+// so an import written "math/ops.rho" loads this file under the module
+// name `ops`. A `pub fn` here is part of THIS package's source-level API —
+// but pub marks wasm exports from the ROOT file only, so a host of the
+// compiled `units` module reaches `twice` solely through the root's own
+// exported wrapper. That is the module law the WASI story rests on: the
+// root file is the module's public surface.
+
+pub fn twice(n: i32) -> i32 {
+  n * 2
+}

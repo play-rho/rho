@@ -730,3 +730,144 @@ the fix is not obvious from the span.
   publish to npm.
 - **0.2: compile rho with rho.** Once the language stops moving, the compiler is rewritten
   in rho and compiles itself to WebAssembly.
+
+## 7. Modules and WASI
+
+A compiled rho module is one standard WebAssembly module with linear memory. It
+interacts with the world through exactly two channels: the WASI preview1 calls
+its own shape requires, and the `pub fn` exports (with their typed boundary) a
+host calls. Nothing else crosses: no rho-specific import is required to load or
+run a default-built module, and a host that understands wasm plus the handful of
+WASI calls the import section names understands the whole module.
+
+### From project to module
+
+Inside a project — the manifest, the root file, the imported files and the path
+dependencies (§4) — the compiler flattens every reachable file into one module.
+The root file is the module's public surface:
+
+- A root `main` becomes two exports: `main` itself, and `_start`, a
+  WASI-command wrapper that calls `main` and relays a status-returning `main`'s
+  result through `proc_exit`, truncated to the low byte — the exit status a
+  POSIX process would carry. A `main -> unit` returns without calling
+  `proc_exit`, which an engine reads as success.
+- Every **root-file** `pub fn` becomes an export under its own name, its
+  signature restricted to the boundary value set (scalars, plus `string`,
+  `Bytes` and `Array[byte]`, which cross as pointer and length through the
+  module's exported `rho_abi_alloc`/`rho_abi_free`; anything richer is rejected
+  at the build, naming the parameter). A `pub fn` in an imported file or a
+  dependency stays internal: import it and reach it through the root's own
+  exported API. `pub` marks exports from the root file only — the file a host
+  compiled for is the file whose API a host sees.
+- Every module exports `memory` and the leak counter `__rho_live_objects`
+  (`() -> i32`): a host's exit-time leak check is one call.
+- Custom sections: a standard `name` section (module and function names, for
+  engines' crash reports) and rho's `rho_abi` section — format version 4 —
+  carrying the compiler version, every export's boundary signature, and the
+  import surface (one entry per reachable `extern`). The section is what the
+  generated declarations and glue are derived from, and what lets a host reject
+  a mismatched module (`RhoAbiMismatch`) instead of misreading its memory.
+
+A library build — no `main` anywhere — exports its `pub fns` and those helpers
+and nothing else: no `_start`, and no WASI imports at all, so it instantiates
+from the empty import object.
+
+### What a module imports
+
+The import section names only what the module's shape actually needs, all of it
+`wasi_snapshot_preview1` unless the source declares otherwise:
+
+| import | when |
+|---|---|
+| `proc_exit` | `main` returns a status (`-> i32` or `-> i64`); the `_start` wrapper relays it |
+| `fd_write` | the program prints (`print`/`println`/`eprint`/`eprintln`) |
+| `fd_read` | the program reads (`read_line()`) |
+| `rho.oom` | **only** a module built with `oom = "hook"` — a non-standard, opt-in import |
+| `(module, field)` per `extern` | the source declared `extern "env" fn ...;` — never WASI |
+
+The default out-of-memory report needs no import: the module fills its trap
+record and traps, the way any other runtime failure reports. `oom = "hook"` is
+the opt-in that trades that trap for a catchable host throw — and because it is
+not a WASI call, a hook-built module runs only in-process: `rho run --wasmtime`
+refuses it by name, and plain wasmtime cannot load it. The hook-built module
+imports `rho.oom` and nothing else in the `rho` namespace; a default-built
+module imports nothing there, so no host ever needs a `rho` import object
+unless it asked for the hook.
+
+An `extern` declaration is not WASI: it rides the import section under the
+(module, field) pair the source wrote (`extern "env" fn scale(...)` imports
+`env.scale`), and the host supplies the function. A module with externs is
+therefore not a plain WASI command — `wasmtime run module.wasm` refuses it
+(`unknown import`) — and the same module still runs everywhere with no special
+machinery: any host that merges `{env: {scale: ...}}` into its import object
+(node:wasi, a browser shim, a custom embedder) gets the callback round trip.
+
+### The browser recipe
+
+A browser host does not polyfill WASI. It supplies the used surface — the shim
+in `@play-rho/compiler` (`instantiateRho` / `wasiImports`), about a hundred
+lines: `fd_write` decodes the iovec bytes and hands text to a callback,
+`fd_read` serves bytes from a read source (an end-of-input source is
+`() => null`), `proc_exit` throws `RhoExit` carrying the status, and externs
+come through an `imports` option keyed as the section names them. The whole
+preview1 namespace is never constructed; a module that neither reads nor prints
+loads with a two-call shim and nothing more. The site's pages run this shim
+inside a worker with a time limit — `runner.ts` for program runs, the interop
+page's worker for one export call per message — so visitor code cannot freeze
+the page, and the playground's export calls ride the same worker.
+`rho build --web` generates a typed ES-module glue (`load()` plus one validated
+method per export) built on the same shim, with the WASI shims embedded exactly
+when the module's import section names them. The browser consumes glue, shim,
+or raw `WebAssembly.instantiate` — all three are the same contract.
+
+### The native recipe
+
+The same artifact runs natively three ways (`.probe/wasi-interop.mjs` proves
+all three end to end, through the real CLI):
+
+- **Plain wasmtime** — `wasmtime run module.wasm`, no linker flags: a
+  default-built module imports only standard WASI, so this is the contract, not
+  a special case. The process exit status is `main()`'s return; stdout and
+  stderr are the program's own. A runtime failure shows wasmtime's crash report
+  (names from the `name` section, no rho source position — the trap record
+  lives in memory wasmtime does not expose afterwards); the located `error:`
+  lines are the in-process engine's. `rho run --wasmtime` runs the identical
+  path whenever wasmtime is on `PATH`.
+- **Plain node:wasi** — `new WASI({ version: "preview1" })`, instantiate with
+  `getImportObject()`, call `_start`. No rho code anywhere in the consumer.
+  With `returnOnExit: true`, `start()` returns the exit status instead of
+  ending the Node process.
+- **A minimal-shim host** — the browser shim's pattern, cut down to the calls
+  the import section names (about fifty lines for `fd_write` + `proc_exit`):
+  instantiate and call individual `pub fn` exports directly. Scalars cross as
+  wasm values (`i64` as BigInt, `bool` as 0/1); a `string`/`Bytes`/
+  `Array[byte]` parameter is allocated with `rho_abi_alloc(len, kind)`, its
+  payload written inline at ptr+20 (strings) or behind the header's data
+  pointer (buffers); a rich result comes back as the object's pointer, its
+  length in the header at +12, copied out and released with `rho_abi_free`. A
+  clean call leaves `__rho_live_objects() === 0`; a trapped call strands its
+  objects, so a host wanting a clean slate instantiates fresh — §4's abort law
+  is the same law here.
+
+### Library-author guidance
+
+1. **Design the pub API in the root file.** Only root `pub fns` become exports;
+   keep every signature inside the boundary table (the checker names the
+   offending parameter otherwise). A dependency's `pub fn` is source-level API
+   only — expose it through a root wrapper if a host must call it.
+2. **`rho build --dts`** (or `dts = true` in `[build]`) writes the TypeScript
+   declarations beside the module: one `export declare function` per pub fn —
+   `number`/`bigint`/`boolean`/`string`/`Uint8Array`, exactly as the boundary
+   maps — and a `RhoImports` interface typing the externs a host must supply.
+   The declarations are a pure function of the module bytes (no `any`, compiles
+   under `strict`); a module with neither exports nor externs writes none.
+3. **Ship with `rho package`.** The archive carries the compiled module, the
+   manifest, the declarations (when `dts = true`) and exactly the sources that
+   produced the module — used dependency sources at their project-relative
+   paths, each reached dependency's manifest beside them — so it unpacks into a
+   project that rebuilds, byte-identically.
+4. **TypeScript consumers get typed glue.** `rho build --web` writes an
+   ES-module `load()` whose methods validate every argument before anything
+   crosses; the vite plugin covers the import-a-`.rho`-file flow. A consumer
+   that prefers no generated code reads the same contract from the `.d.ts` and
+   calls the exports raw.
