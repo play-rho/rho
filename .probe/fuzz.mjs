@@ -629,6 +629,9 @@ function genCollectionLiteralProgram(r) {
   }
   // A map literal over one legal key type; a small key space forces
   // duplicate keys, and the mirror is last-wins with the first-seen slot.
+  // The mirror keys by the EMITTED literal, not the raw draw: bool folds
+  // k to its parity, so draws 0, 2 and 4 are one key (`true`) in rho and
+  // must be one key in the mirror too, or the len term overcounts.
   const keyType = r.pick(["string", "i32", "i64", "bool", "byte", "char"]);
   const keyLit = (k) => {
     switch (keyType) {
@@ -642,7 +645,7 @@ function genCollectionLiteralProgram(r) {
   };
   const entries = Array.from({ length: r.int(1, 4) }, () => [r.int(0, 4), r.int(1, 99)]);
   const seen = new Map();
-  for (const [k, v] of entries) seen.set(k, v);
+  for (const [k, v] of entries) seen.set(keyLit(k), v);
   main += `  let m: Map[${keyType}, i32] = {${entries.map(([k, v]) => `${keyLit(k)}: ${v}`).join(", ")}};\n  x0 += m.len() * 10;\n`;
   x0 += seen.size * 10;
   const [lk, lv] = entries[entries.length - 1];
