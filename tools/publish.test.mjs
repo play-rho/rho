@@ -1,0 +1,198 @@
+/**
+ * Release gate: the public packages must pack into tarballs an end user can
+ * install and use. Each public package is packed for real (`pnpm pack`, local
+ * and fast — it substitutes the `workspace:^` internal ranges with published
+ * semver, the thing `pnpm publish` ships) and the tarball is audited:
+ *
+ * - only shipping files ride along: dist output, the manifest, README,
+ *   LICENSE — no TypeScript sources, no test files, no build junk;
+ * - the packed manifest is valid npm metadata with no `workspace:` left in
+ *   any dependency range;
+ * - every `exports` condition and every `bin` entry exists inside the
+ *   tarball, and each bin starts with a node shebang;
+ * - README.md and LICENSE ride along.
+ *
+ * The private list is pinned too: the website stays out of the registry, and
+ * the VS Code extension is a VSIX, not an npm package — neither may drift
+ * onto the public list by accident.
+ */
+
+import { describe, it, before, after } from "node:test";
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const ROOT = fileURLToPath(new URL("..", import.meta.url));
+
+/** directories under packages/, in the order `pnpm publish` releases them. */
+const PUBLIC = ["compiler", "cli", "lsp", "playground", "vite-plugin"];
+
+/** packages that must never ship to the npm registry. */
+const PRIVATE = ["site", "vscode"];
+
+/** compiler version from its source — every package's version must match. */
+function compilerVersion() {
+  const source = readFileSync(`${ROOT}packages/compiler/src/index.ts`, "utf8");
+  const match = /^export const VERSION = "(.+?)";$/m.exec(source);
+  assert.ok(match, "packages/compiler/src/index.ts must export VERSION");
+  return match[1];
+}
+
+function manifestOf(pkg) {
+  return JSON.parse(readFileSync(`${ROOT}packages/${pkg}/package.json`, "utf8"));
+}
+
+describe("publish gate", () => {
+  const version = compilerVersion();
+
+  it("the public list is exactly the five shipping packages", () => {
+    assert.deepEqual(
+      PUBLIC.slice().sort(),
+      ["cli", "compiler", "lsp", "playground", "vite-plugin"],
+    );
+    for (const pkg of PUBLIC) {
+      const m = manifestOf(pkg);
+      assert.ok(!m.private, `packages/${pkg}: must not be private`);
+      assert.ok(m.name.startsWith("@play-rho/"), `packages/${pkg}: scoped name`);
+      assert.equal(m.version, version, `packages/${pkg}: version`);
+    }
+  });
+
+  it("the website and the VS Code extension stay out of the registry", () => {
+    for (const pkg of PRIVATE) {
+      assert.equal(manifestOf(pkg).private, true, `packages/${pkg}: private`);
+      assert.ok(!PUBLIC.includes(pkg), `packages/${pkg}: not on the public list`);
+    }
+    // The workspace root is a dev harness, never a registry package.
+    assert.equal(
+      JSON.parse(readFileSync(`${ROOT}package.json`, "utf8")).private,
+      true,
+      "root package.json: private",
+    );
+    // The extension ships as a VSIX under the plain name "rho"; packing it as
+    // an npm package is nobody's intention, so it stays off the list.
+    assert.equal(manifestOf("vscode").name, "rho", "packages/vscode: name");
+  });
+
+  for (const pkg of PUBLIC) {
+    describe(`tarball: @play-rho/${pkg}`, () => {
+      /** The OS-temp scratch dir this package packs into; removed after. */
+      let work;
+      /** Tarball path, member list, and the parsed packed package.json. */
+      let tarball;
+      let files;
+      let packageJson;
+
+      before(() => {
+        work = mkdtempSync(join(tmpdir(), `rho-pack-${pkg}-`));
+        const cwd = join(ROOT, "packages", pkg);
+        const beforeFiles = new Set(readdirSync(work));
+        const packed = spawnSync("pnpm", ["pack", "--pack-destination", work], {
+          cwd,
+          encoding: "utf8",
+        });
+        assert.equal(
+          packed.status, 0,
+          `pnpm pack failed for packages/${pkg}:\n${packed.stderr || packed.stdout}`,
+        );
+        const created = readdirSync(work).filter((f) => !beforeFiles.has(f));
+        assert.equal(
+          created.length, 1,
+          `packages/${pkg}: expected one new tarball, got ${created.join(", ")}`,
+        );
+        tarball = join(work, created[0]);
+        const list = spawnSync("tar", ["-tzf", tarball], { encoding: "utf8" });
+        assert.equal(list.status, 0, `tar -tzf failed for ${created[0]}`);
+        files = list.stdout.trim().split("\n").filter((f) => f.length > 0);
+        packageJson = JSON.parse(extractMember("package/package.json"));
+      });
+
+      after(() => {
+        if (work) rmSync(work, { recursive: true, force: true });
+      });
+
+      /** Extract one member into the scratch dir and return its text. */
+      function extractMember(member) {
+        const run = spawnSync("tar", ["-xzf", tarball, "-C", work, member], {
+          encoding: "utf8",
+        });
+        assert.equal(run.status, 0, `tar -xzf ${member} failed: ${run.stderr}`);
+        return readFileSync(join(work, member), "utf8");
+      }
+
+      it("packs cleanly with only shipping files inside", () => {
+        assert.ok(files.includes("package/package.json"), "package.json rides along");
+        assert.ok(files.includes("package/README.md"), "README.md rides along");
+        assert.ok(files.includes("package/LICENSE"), "LICENSE rides along");
+        // The library packages build their tests into dist/test as well, so
+        // they ship dist/src; the CLI and the vite plugin build src only.
+        const distRoot = pkg === "cli" || pkg === "vite-plugin" ? "package/dist/" : "package/dist/src/";
+        for (const file of files) {
+          if (["package/package.json", "package/README.md", "package/LICENSE"].includes(file)) continue;
+          assert.ok(file.startsWith(distRoot), `unexpected file outside ${distRoot}: ${file}`);
+          assert.match(
+            file,
+            /(\.js|\.d\.ts|\.js\.map|\.d\.ts\.map)$/,
+            `unexpected file kind in the tarball: ${file}`,
+          );
+          assert.ok(
+            !/(^|\/)(test|tests)(\/|$)/.test(file),
+            `test file shipped in the tarball: ${file}`,
+          );
+          assert.ok(
+            !file.includes("node_modules") && !file.includes("/target/"),
+            `build junk shipped in the tarball: ${file}`,
+          );
+        }
+        // Real code ships, not just the manifest's three fixed files.
+        assert.ok(
+          files.some((f) => f.endsWith(".js")),
+          "no compiled JS in the tarball — was the package built?",
+        );
+      });
+
+      it("packs published semver: no workspace: protocol survives", () => {
+        const raw = extractMember("package/package.json");
+        assert.ok(!raw.includes("workspace:"), "a workspace: range survived packing");
+        for (const table of ["dependencies", "peerDependencies", "optionalDependencies"]) {
+          for (const [name, range] of Object.entries(packageJson[table] ?? {})) {
+            assert.match(range, /^[\^~]?\d+\.\d+\.\d+/, `${name}: ${range}`);
+          }
+        }
+        assert.equal(packageJson.version, version, "version");
+        assert.equal(packageJson.license, "MIT", "license");
+        assert.ok(packageJson.description, "description");
+        assert.ok(packageJson.repository?.url?.includes("github.com/play-rho/rho"), "repository");
+        assert.deepEqual(packageJson.engines, { node: ">=24" }, "engines");
+        assert.equal(packageJson.sideEffects, false, "sideEffects");
+        assert.ok(packageJson.exports || packageJson.bin, "exports or bin");
+      });
+
+      it("every exports condition and bin entry exists in the tarball", () => {
+        const present = new Set(files);
+        for (const [entry, conditions] of Object.entries(packageJson.exports ?? {})) {
+          assert.ok(Object.keys(conditions).length > 0, `exports["${entry}"]: no conditions`);
+          for (const [condition, target] of Object.entries(conditions)) {
+            const path = `package/${target.replace(/^\.\//, "")}`;
+            assert.ok(
+              present.has(path),
+              `exports["${entry}"].${condition} -> ${target} is missing from the tarball`,
+            );
+          }
+        }
+        for (const [bin, target] of Object.entries(packageJson.bin ?? {})) {
+          const path = `package/${target.replace(/^\.\//, "")}`;
+          assert.ok(present.has(path), `bin["${bin}"] -> ${target} is missing from the tarball`);
+          const script = extractMember(path);
+          assert.ok(
+            script.startsWith("#!/usr/bin/env node"),
+            `bin["${bin}"] must start with a node shebang`,
+          );
+        }
+      });
+    });
+  }
+});

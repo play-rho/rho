@@ -799,6 +799,7 @@ node packages/cli/dist/cli.js check examples/03-result.rho
 | `rho run [<file.rho>] [--wasmtime]` | Compile and run `main()` |
 | `rho test [paths...] [--list] [--wasmtime]` | Run `*.test.rho` files and check their headers |
 | `rho fmt [paths...] [--check]` | Format `*.rho` files in place, or check that they are formatted |
+| `rho doc [<file.rho>] [--builtins] [--out <file>]` | Print the API reference as markdown; `--builtins` documents the builtin surface instead |
 | `rho init [<dir>] [--force]` | Scaffold a hello-world project (`rho new` is an alias) |
 | `rho package` | Zip the project's module, sources and manifest for distribution |
 
@@ -971,6 +972,7 @@ commands.
 | `@play-rho/cli` | `packages/cli` | The `rho` command | Tested, each test starting the real command |
 | `@play-rho/lsp` | `packages/lsp` | The language server, plus the Node-free analysis the playground shares | Tested |
 | `@play-rho/playground` | `packages/playground` | Runner, highlighter, editor, share links and the language services (completions, hover, outline) for the playground | Tested |
+| `@play-rho/vite-plugin` | `packages/vite-plugin` | Import `.rho` files directly in a vite app: compiled at build time, emitted as a wasm asset, typed by a generated `.d.ts` | Tested |
 | `rho` | `packages/vscode` | VS Code extension: syntax highlighting and a language-server client | Headless tests against the real language server plus a real-host smoke test (`pnpm --filter rho smoke`); not on the Marketplace |
 | `@play-rho/site` | `packages/site` | The website: landing page and playground | Tested in headless Chrome |
 
@@ -995,6 +997,7 @@ packages/compiler  The compiler
 packages/cli       The rho command
 packages/lsp       The language server
 packages/playground  Playground building blocks
+packages/vite-plugin  vite plugin: compile `.rho` imports at build time
 packages/vscode    VS Code extension
 packages/site      Website (landing page and playground), published to GitHub Pages
 bench/             Benchmark runner

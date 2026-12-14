@@ -21,7 +21,7 @@ function compilerVersion() {
   return match[1];
 }
 
-const PACKAGES = ["compiler", "cli", "lsp", "playground", "vscode", "site"];
+const PACKAGES = ["compiler", "cli", "lsp", "playground", "vite-plugin", "vscode", "site"];
 
 function manifest(pkg) {
   return JSON.parse(readFileSync(`${ROOT}packages/${pkg}/package.json`, "utf8"));
@@ -37,7 +37,7 @@ describe("release metadata", () => {
   });
 
   it("publishable packages carry the metadata npm needs", () => {
-    for (const pkg of ["compiler", "cli", "lsp", "playground"]) {
+    for (const pkg of ["compiler", "cli", "lsp", "playground", "vite-plugin"]) {
       const manifest_ = manifest(pkg);
       assert.ok(manifest_.description, `packages/${pkg}: description`);
       assert.equal(manifest_.license, "MIT", `packages/${pkg}: license`);
@@ -48,15 +48,18 @@ describe("release metadata", () => {
       assert.equal(manifest_.sideEffects, false, `packages/${pkg}: sideEffects`);
       assert.ok(manifest_.exports || manifest_.bin, `packages/${pkg}: exports or bin`);
       // The library packages build their tests into dist/test as well; only
-      // dist/src ships. The CLI builds src only, so its whole dist ships.
-      const expectedDist = pkg === "cli" ? ["dist", "README.md", "LICENSE"] : ["dist/src", "README.md", "LICENSE"];
+      // dist/src ships. The CLI and the vite plugin build src only, so their
+      // whole dist ships.
+      const expectedDist = ["cli", "vite-plugin"].includes(pkg)
+        ? ["dist", "README.md", "LICENSE"]
+        : ["dist/src", "README.md", "LICENSE"];
       assert.deepEqual(manifest_.files, expectedDist, `packages/${pkg}: files whitelist`);
       assert.ok(manifest_.scripts.prepublishOnly, `packages/${pkg}: prepublishOnly`);
     }
   });
 
   it("internal dependencies use the workspace:^ protocol", () => {
-    for (const pkg of ["cli", "lsp", "playground"]) {
+    for (const pkg of ["cli", "lsp", "playground", "vite-plugin"]) {
       const deps = manifest(pkg).dependencies ?? {};
       for (const [name, range] of Object.entries(deps)) {
         if (name.startsWith("@play-rho/")) {
@@ -69,19 +72,19 @@ describe("release metadata", () => {
   it("non-publishable packages are marked private", () => {
     assert.equal(manifest("vscode").private, true, "packages/vscode: private");
     assert.equal(manifest("site").private, true, "packages/site: private");
-    assert.equal(manifest("vite-plugin").private, true, "packages/vite-plugin: private");
+    assert.equal(manifest("vscode").name, "rho", "packages/vscode: the extension is a VSIX, not an npm package");
   });
 
   it("each publishable package's LICENSE is a copy of the root LICENSE", () => {
     const root = readFileSync(`${ROOT}LICENSE`, "utf8");
     // packages/site is owned by the website lane and carries no LICENSE copy.
-    for (const pkg of ["compiler", "cli", "lsp", "playground", "vscode"]) {
+    for (const pkg of ["compiler", "cli", "lsp", "playground", "vite-plugin", "vscode"]) {
       assert.equal(readFileSync(`${ROOT}packages/${pkg}/LICENSE`, "utf8"), root, `packages/${pkg}`);
     }
   });
 
   it("each publishable package has a README", () => {
-    for (const pkg of ["compiler", "cli", "lsp", "playground"]) {
+    for (const pkg of ["compiler", "cli", "lsp", "playground", "vite-plugin"]) {
       const readme = readFileSync(`${ROOT}packages/${pkg}/README.md`, "utf8");
       assert.ok(readme.startsWith(`# @play-rho/${pkg === "cli" ? "cli" : pkg}`), `packages/${pkg}`);
     }

@@ -438,6 +438,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   whole loop — it now distinguishes the elided sites by their `elided` flag
   and hoists their receiver's data pointer like any checked store's, since a
   proven in-bounds store writes element data and never a header.
+- `@play-rho/vite-plugin` becomes publishable: the `private` flag is gone,
+  the duplicate `@play-rho/cli` dependency (listed in both `dependencies`
+  and `devDependencies`) now rides only in `dependencies`, and the package
+  gains the `prepublishOnly` gate the other public packages carry. A new
+  release gate (`tools/publish.test.mjs`) packs all five public packages
+  and audits the tarballs: only dist output, README and LICENSE ride along,
+  `workspace:^` ranges come out substituted, every `exports`/`bin` target
+  exists inside the archive, each bin keeps its node shebang, and the
+  website and the VS Code extension stay pinned private.
 
 ### Added
 
