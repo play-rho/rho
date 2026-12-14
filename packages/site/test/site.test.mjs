@@ -440,7 +440,12 @@ describe("built website", () => {
     // AST (the occurrence walk, the caret identification and the context and
     // scope descents), fixing renames that used to leave the old name inside
     // the string.
-    assert.ok(gzipKb("playground.js") < 172, "playground.js grew past its budget");
+    // 172 -> 176 (measured 175.65 over the 171.58 before): four std-library
+    // examples joined the payload — the print queue (pqueue+deque+text),
+    // seeded darts (random+fmt), the club leaderboard (sort+omap+fmt) and
+    // the weather table (csv+json+parse) — the dropdown is the one consumer
+    // of the whole set, and the budgets track the example set.
+    assert.ok(gzipKb("playground.js") < 176, "playground.js grew past its budget");
     // 1.7 -> 1.9: the worker answers export calls too — callRhoExport shares
     // nearly its whole path with executeProgram (instantiate, trap decode).
     assert.ok(gzipKb("run-worker.js") < 2, "run-worker.js grew past its budget");

@@ -1,0 +1,28 @@
+// title: Lottery odds — exact big-integer combinatorics
+// expect: 13983816
+// expect-print: pick 6 of 49  : 13983816 ways, 1 in 13983816
+// expect-print: pick 5 of 90  : 43949268 ways, 1 in 43949268
+// expect-print: pick 33 of 67 : 14226520737620288370 ways - past any machine word
+
+// A lottery odds card. The counts are binomial coefficients, and the
+// honest arithmetic needs the big ones: a 6/49 ticket fits an i64, but
+// the odd-shaped draws past 2^64 do not, so the card computes every
+// count the same way — exactly, over std/bigint's magnitudes — through
+// the local comb module.
+import "../../../std/bigint.rho";
+
+import "comb.rho";
+
+fn main() -> i32 {
+  println("pick 6 of 49  : ${comb::text(49, 6)} ways, 1 in ${comb::text(49, 6)}");
+  println("pick 5 of 90  : ${comb::text(90, 5)} ways, 1 in ${comb::text(90, 5)}");
+  println("pick 33 of 67 : ${comb::text(67, 33)} ways - past any machine word");
+
+  // The headline count fits today, and the unit says so itself: toI64
+  // answers Some only while the value is in range.
+  let classic = comb::binom(49, 6);
+  match bigint::toI64(classic) {
+    Option::Some(exact) => exact as i32,
+    Option::None => 0 - 1,
+  }
+}

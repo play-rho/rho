@@ -1,0 +1,8 @@
+[package]
+name = "odds"
+version = "0.1.0"
+
+# A two-module program: src/comb.rho is the local library (exact binomial
+# coefficients over std/bigint's magnitudes) and src/main.rho is the odds
+# card that prints from it. `rho run` inside this directory builds both
+# through this manifest, the way any multi-file project lays out.

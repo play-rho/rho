@@ -1,0 +1,81 @@
+// title: Seeded darts — a Monte Carlo estimate that repeats forever
+// expect: 78379
+// expect-print: seed   : 1
+// expect-print: darts     in-crop  pi
+// expect-print: 100            77  3.0800
+// expect-print: 1000          784  3.1360
+// expect-print: 10000        7869  3.1476
+// expect-print: 100000      78456  3.1382
+// expect-print: replay : the seed replays, 77 of 100 again
+
+import "../std/random.rho";
+
+import "../std/fmt.rho";
+
+// The estimate at one sample size: `n` uniform darts on the unit square,
+// counting the ones inside the quarter circle. The stream is std/random's
+// xoshiro256** seeded through splitmix64 — every value of the run follows
+// from the seed alone, so the same seed on any host, next year included,
+// lands the same darts and prints the same table.
+fn run(seedState: random::Xo, n: i32) -> (random::Xo, i32) {
+  let mut state = seedState;
+  let mut inside = 0;
+  let mut i = 0;
+  while i < n {
+    let px = random::nextF64(state);
+    state = px.0;
+    let py = random::nextF64(state);
+    state = py.0;
+    let x = px.1;
+    let y = py.1;
+    if x * x + y * y <= 1.0 {
+      inside += 1;
+    }
+    i += 1;
+  }
+  (state, inside)
+}
+
+fn main() -> i32 {
+  let seed = 1i64;
+  let mut state = random::xoshiro256new(seed);
+
+  // Columns: the sample count right-aligned, the hits, the estimate.
+  let mut nCol = fmt::spec();
+  nCol.width = 8;
+  nCol.left = true;
+  let mut hitCol = fmt::spec();
+  hitCol.width = 8;
+  let mut piCol = fmt::spec();
+  piCol.prec = 4;
+
+  println("seed   : ${seed}");
+  println("darts     in-crop  pi");
+
+  // The sample sizes climb by tens: the estimate firms up as sqrt(n).
+  let steps: Array[i32] = [100, 1000, 10000, 100000];
+  let mut first = 0;
+  let mut last = 0;
+  for n in steps {
+    let step = run(state, n);
+    state = step.0;
+    let inside = step.1;
+    let pi = 4.0 * inside as f64 / n as f64;
+    if n == 100 {
+      first = inside;
+    }
+    last = inside;
+    println("${fmt::i32(n, nCol)} ${fmt::i32(inside, hitCol)}  ${fmt::f64(pi, piCol)}");
+  }
+
+  // The law this unit exists for: a fresh generator from the same seed
+  // replays the same first hundred darts, exactly.
+  let replay = run(random::xoshiro256new(seed), 100);
+  println("replay : the seed replays, ${replay.1} of 100 again");
+
+  // The two runs agree, or the law is broken.
+  if replay.1 != first {
+    return 0 - 1;
+  }
+  last - first
+}

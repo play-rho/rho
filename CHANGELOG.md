@@ -329,6 +329,30 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   tour cards' sources, and docs pages read each card's program from its
   own DOM: landing.js drops 23.75 → 13.79 KB gzip, docs.js 31.46 → 20.63,
   playground.js stays under its pin while now carrying the whole set.
+- The standard-library showcase grows to honest coverage: four more
+  single-file programs and the first std-importing multi-file project, each
+  one small real task. The print queue files arrivals in a deque (a late
+  job cuts the line) and serves them through pqueue's heap, the ordering
+  closure encoding the FIFO tie-break the heap does not promise; seeded
+  darts throw 100 to 100,000 uniform darts and estimate pi through
+  random's xoshiro256\*\* stream, then replays the same seed to prove the
+  table repeats forever; the club leaderboard keeps running totals in an
+  omap keyed by member number and one stable sortBy later prints the top
+  four, ties kept in roster order (the printed tie line shows the law);
+  the weather table reads an RFC 4180 CSV (a quoted station name with a
+  comma in it), converts the Fahrenheit readings, and emits one JSON
+  document through csv, json and parse together; and examples/odds is a
+  whole rho project — rho.toml, a comb module, an entry card — whose
+  lottery odds compute C(67, 33), a coefficient past any machine word,
+  exactly over std/bigint's magnitudes. The audit's dead-showcasing list
+  shrinks from 19 units to 7 (bits, bitset, checked, inflate, props, test,
+  time). The examples page's standard-library group carries the four new
+  cards (data-needs still pinned to the transitive import closure by the
+  build-time check), the playground dropdown opens all of them, and the
+  bilingual copy and titles follow. playground.js 171.58 → 175.65 KB gzip
+  for the four programs — the pin moves 172 → 176, the one examples-page
+  budget that did; docs.js (23.08) and landing.js (13.81) stay under
+  theirs.
 - The allocator's small-object footprint drops: size classes below 256 B
   step by 8 and 16 bytes instead of only powers of two (32 classes total),
   so a 21-character string lands in a 24-byte block instead of a 64-byte

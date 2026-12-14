@@ -1,0 +1,124 @@
+// title: The print queue — pqueue and deque together
+// expect: 37
+// expect-print: queued : backup  prio 3
+// expect-print: queued : render  prio 7
+// expect-print: queued : index   prio 3
+// expect-print: queued : payroll prio 9
+// expect-print: queued : report  prio 5
+// expect-print: late   : hotfix cuts ahead of archive
+// expect-print: queued : hotfix  prio 8
+// expect-print: queued : archive prio 2
+// expect-print: run 1 of 7 : payroll prio 9
+// expect-print: run 2 of 7 : hotfix  prio 8
+// expect-print: run 3 of 7 : render  prio 7
+// expect-print: run 4 of 7 : report  prio 5
+// expect-print: run 5 of 7 : backup  prio 3
+// expect-print: run 6 of 7 : index   prio 3
+// expect-print: run 7 of 7 : archive prio 2
+
+// A one-worker job runner: requests arrive in a deque (the arrival line,
+// served in arrival order), get filed into the priority queue, and the
+// drain runs them highest priority first. The heap does not promise
+// anything about ties, so the ordering closure encodes the tie-breaker
+// itself: equal priorities come out in arrival order.
+import "../std/pqueue.rho";
+
+import "../std/deque.rho";
+
+import "../std/text.rho";
+
+struct Job {
+  seq: i32,
+  prio: i32,
+  name: string,
+}
+
+// Strictly-before for the heap: bigger priority first; on equal priority
+// the earlier arrival (smaller seq) first.
+fn before(a: Job, b: Job) -> bool {
+  if a.prio != b.prio {
+    return a.prio > b.prio;
+  }
+  a.seq < b.seq
+}
+
+// The runner's two halves share one shape: the deque value travels with
+// the heap it fed, because rho's struct fields are immutable and both
+// containers return their updated value alongside the result.
+struct Filed {
+  line: deque::Deque[Job],
+  q: pqueue::Heap[Job],
+}
+
+fn label(name: string) -> string {
+  text::padEnd(name, 8, ' ')
+}
+
+// File every arrival into the heap, logging each as it lands.
+fn fileAll(line: deque::Deque[Job], q: pqueue::Heap[Job]) -> Filed {
+  let mut cur = line;
+  let mut h = q;
+  while !deque::isEmpty(cur) {
+    let step = deque::popFront(cur);
+    cur = step.d;
+    match step.v {
+      Some(j) => {
+        h = pqueue::push(h, j);
+        println("queued : ${label(j.name)}prio ${j.prio}");
+      },
+      None => {},
+    }
+  }
+  Filed { line: cur, q: h }
+}
+
+fn main() -> i32 {
+  // Five requests arrive, in arrival order.
+  let mut line = deque::new(Job { seq: 0, prio: 0, name: "" });
+  let arrivals: Array[Job] = [Job { seq: 0, prio: 3, name: "backup" }, Job { seq: 1, prio: 7, name: "render" }, Job { seq: 2, prio: 3, name: "index" }, Job { seq: 3, prio: 9, name: "payroll" }, Job { seq: 4, prio: 5, name: "report" }];
+  for j in arrivals {
+    line = deque::pushBack(line, j);
+  }
+
+  let mut q = pqueue::new(before);
+  let filed = fileAll(line, q);
+  line = filed.line;
+  q = filed.q;
+
+  // Two requests arrive late. "archive" joins the back of the line —
+  // and then "hotfix" walks in and cuts to the front. The deque serves
+  // the front, so hotfix is filed first; the heap still decides the run
+  // order by priority, not arrival.
+  let lateTail = Job { seq: 5, prio: 2, name: "archive" };
+  let lateHead = Job { seq: 6, prio: 8, name: "hotfix" };
+  line = deque::pushBack(line, lateTail);
+  line = deque::pushFront(line, lateHead);
+  match deque::front(line) {
+    Some(head) => match deque::back(line) {
+      Some(tail) => println("late   : ${head.name} cuts ahead of ${tail.name}"),
+      None => {},
+    },
+    None => {},
+  }
+
+  let filed2 = fileAll(line, q);
+  q = filed2.q;
+
+  // The drain: pop until the heap is empty, log the run order.
+  let total = pqueue::len(q);
+  let mut done = 0;
+  let mut prioSum = 0;
+  while !pqueue::isEmpty(q) {
+    let step = pqueue::pop(q);
+    q = step.h;
+    match step.v {
+      Some(j) => {
+        done += 1;
+        prioSum += j.prio;
+        println("run ${done} of ${total} : ${label(j.name)}prio ${j.prio}");
+      },
+      None => {},
+    }
+  }
+  prioSum
+}

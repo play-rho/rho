@@ -1,0 +1,99 @@
+// title: Weather table — CSV in, JSON out
+// expect: 150
+// expect-print: rows  : 3 records, 2 stations
+// expect-print: json  : [{"time":"0900","station":"alpha","temp_c":20.3},{"time":"0905","station":"beta, east","temp_c":25.1},{"time":"0910","station":"alpha","temp_c":17.8}]
+
+// The data-plumbing job the std was built for: a small CSV table comes in
+// (one station name carrying a comma, quoted the RFC 4180 way), the
+// Fahrenheit readings convert to Celsius, and a JSON array of objects
+// goes out. The CSV unit reads the bytes, the JSON unit writes them, and
+// the parse unit bridges the number fields. Every failure on the way is
+// a ? away from the one error line main prints.
+import "../std/csv.rho";
+
+import "../std/json.rho";
+
+import "../std/parse.rho";
+
+// One decimal place, round half up (the readings are positive).
+fn round1(x: f64) -> f64 {
+  let scaled = (x * 10.0 + 0.5) as i32;
+  scaled as f64 / 10.0
+}
+
+// Bytes to text, as a Result so ? can carry the failure onward.
+fn bytesText(b: Bytes) -> Result[string, string] {
+  match string::from_bytes(b) {
+    Option::Some(t) => Result::Ok(t),
+    Option::None => Result::Err("the bytes are not utf-8"),
+  }
+}
+
+// Record `r` becomes one JSON object: time and station pass through as
+// the CSV field's own bytes (a JSON string value IS bytes), the
+// temperature converts.
+fn rowJson(src: Bytes, plan: csv::CsvPlan, r: i32, stations: Set[string]) -> Result[json::Json, string] {
+  let timeB = csv::fieldBytes(src, plan, r, 0);
+  let stationB = csv::fieldBytes(src, plan, r, 1);
+  let tempB = csv::fieldBytes(src, plan, r, 2);
+
+  // Only the number needs a string, for the parser.
+  let temp = bytesText(tempB)?;
+  let parsed: Result[f64, string] = match parse::parseF64(temp) {
+    Result::Ok(v) => Result::Ok(v),
+    Result::Err(e) => Result::Err("'${temp}' at ${e.pos}: ${e.msg}"),
+  };
+  let celsius = round1((parsed? - 32.0) * 5.0 / 9.0);
+  let members: Array[json::Member] = [json::Member { key: "time".into_bytes(), val: json::Json::Str(timeB) }, json::Member { key: "station".into_bytes(), val: json::Json::Str(stationB) }, json::Member { key: "temp_c".into_bytes(), val: json::Json::Float(celsius) }];
+  match string::from_bytes(stationB) {
+    Option::Some(name) => {
+      stations.add(name);
+    },
+    Option::None => {},
+  }
+  Result::Ok(json::Json::Obj(members))
+}
+
+// The whole pipeline: CSV plan, per-record conversion, JSON document.
+// The Ok value carries the document, the record count (header excluded)
+// and the number of distinct stations.
+fn toDoc(src: Bytes) -> Result[(string, i32, i32), string] {
+  let plan: Result[csv::CsvPlan, string] = match csv::parse(src) {
+    Result::Ok(p) => Result::Ok(p),
+    Result::Err(e) => Result::Err("line ${e.line}, col ${e.col}: ${e.msg}"),
+  };
+  let p = plan?;
+
+  let records = csv::recordCount(p);
+  let stations: Set[string] = Set.new();
+  let mut rows: Array[json::Json] = Array.new();
+  let mut r = 1;
+  while r < records {
+    let row = rowJson(src, p, r, stations)?;
+    rows.push(row);
+    r += 1;
+  }
+
+  let doc = json::serialize(json::Json::Arr(rows));
+  let text = bytesText(doc)?;
+  Result::Ok((text, records - 1, stations.len()))
+}
+
+fn main() -> i32 {
+  // The wire: three readings, the middle station's name quoted because
+  // it carries a comma. What a plain split-on-comma would mangle, the
+  // CSV unit's plan reads exactly.
+  let table = "time,station,temp_f\n0900,alpha,68.5\n0905,\"beta, east\",77.2\n0910,alpha,64.1";
+  let src = table.into_bytes();
+  match toDoc(src) {
+    Result::Ok(out) => {
+      println("rows  : ${out.1} records, ${out.2} stations");
+      println("json  : ${out.0}");
+      out.0.len()
+    },
+    Result::Err(msg) => {
+      println("rejected : ${msg}");
+      0 - 1
+    },
+  }
+}

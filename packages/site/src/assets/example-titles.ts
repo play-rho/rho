@@ -46,7 +46,11 @@ const EXAMPLE_TITLES: Readonly<Record<string, Readonly<Record<Lang, string>>>> =
   "32-constructor-sugar.rho": { en: "Constructor sugar", zh: "构造器语法糖" },
   "33-transport-checksum.rho": { en: "Transport checksum — base64 and CRC-32 together", zh: "传输校验和：base64 与 CRC-32" },
   "34-pendulum-table.rho": { en: "A pendulum notebook — math and fmt together", zh: "单摆笔记：math 与 fmt" },
+  "35-print-queue.rho": { en: "The print queue — pqueue and deque together", zh: "打印队列：pqueue 与 deque" },
   "36-sine-tone.rho": { en: "A sine tone as a WAV file — wav and bytesio together", zh: "正弦波 WAV：wav 与 bytesio" },
+  "37-seeded-darts.rho": { en: "Seeded darts — a Monte Carlo estimate that repeats forever", zh: "带种子的飞镖：永远可复现的蒙特卡洛" },
+  "38-leaderboard.rho": { en: "The club leaderboard — stable sort over an ordered map", zh: "俱乐部排行榜：有序 Map 上的稳定排序" },
+  "39-csv-to-json.rho": { en: "Weather table — CSV in, JSON out", zh: "气象读数：CSV 进，JSON 出" },
 };
 
 /** The title of one example, in `lang`; falls back to the file's own title. */

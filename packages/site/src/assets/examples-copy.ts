@@ -50,7 +50,7 @@ export const EXAMPLES_COPY: Copy = {
 
     "examples.group.stdlib": "The standard library",
     "examples.group.stdlib.lede":
-      "Real jobs through std's units: a checksummed payload, a pendulum table, a build runner's retry line, a wave file sounded and decoded. The imports name the units, and each card compiles as a project over the real sources.",
+      "Real jobs through std's units: a checksummed payload, a pendulum table, a print queue served by priority, seeded darts estimating pi, a club leaderboard, weather readings from CSV to JSON, a wave file sounded and decoded. The imports name the units, and each card compiles as a project over the real sources.",
 
     "examples.group.capstone": "The capstone",
     "examples.group.capstone.lede":
@@ -100,7 +100,7 @@ export const EXAMPLES_COPY: Copy = {
 
     "examples.group.stdlib": "标准库",
     "examples.group.stdlib.lede":
-      "用 std 的单元做真实的事：带校验和的传输、单摆笔记、构建器的重试队列、被发声又解码的 WAV 文件。import 写出单元名，每张卡片都作为工程对着真实源码编译。",
+      "用 std 的单元做真实的事：带校验和的传输、单摆笔记、按优先级服务的打印队列、估计 π 的带种子飞镖、俱乐部排行榜、从 CSV 到 JSON 的气象读数、被发声又解码的 WAV 文件。import 写出单元名，每张卡片都作为工程对着真实源码编译。",
 
     "examples.group.capstone": "压轴之作",
     "examples.group.capstone.lede":
