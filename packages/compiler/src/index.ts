@@ -10,6 +10,7 @@ import { eliminateTailRecursion } from "./tailrec.js";
 import { inlineFunctions } from "./inline.js";
 import { elideBoundsChecks } from "./bounds.js";
 import { rewriteBulkFills } from "./bulkfill.js";
+import { unrollLcgRecurrences } from "./lcgunroll.js";
 import { hoistInvariantAccess } from "./hoist.js";
 import { reduceInductionAddresses } from "./strength.js";
 import { insertRc, verifyRcBalance, RcVerifyResult } from "./rc.js";
@@ -134,6 +135,7 @@ function compileChecked(
   // for rc-insert to see, so it sits between the two for the same reason.
   elideBoundsChecks(ir);
   rewriteBulkFills(ir);
+  unrollLcgRecurrences(ir);
   insertRc(ir);
   // The loop hoist reads `borrowRecv`, so it sits after rc-insert and before
   // the balance verifier, which re-checks the module including the hoists'

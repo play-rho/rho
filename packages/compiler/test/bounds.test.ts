@@ -1288,12 +1288,13 @@ describe("bounds: interval analysis (condition length reads)", () => {
     assert.ok(accessNames(result.ir!).every((n) => !n.includes("_unchecked")), "checks stay");
   });
 
-  it("a zip conjunction keeps the checks (the min law is not proven)", () => {
-    // `i < a.len() && i < b.len()` lowers to an `if` inside the condition
-    // block: not a shape this pass's condition law scans, and the min bound
-    // it implies needs relational reasoning the exact-fold gate cannot
-    // express. Deliberately refused — the proof would need a min form and
-    // an inequality gate, not a fold.
+  it("a zip conjunction proves both receivers in range (the min law)", () => {
+    // `k < a.len() && k < b.len()` lowers to a short-circuit `if` inside the
+    // condition block. Every body entry observed BOTH comparisons true, so
+    // k <= min(La, Lb) - 1, and each conjunct's own length is >= that min —
+    // the structural min law. Pre-step sites with the bare-counter index on
+    // either receiver rename; everything else keeps its checks (the trap
+    // twin in the traps block pins the post-step refusal).
     const result = compile(
       `fn main() -> i32 {
         let mut a: Array[i32] = array_new();
@@ -1303,6 +1304,81 @@ describe("bounds: interval analysis (condition length reads)", () => {
         let mut s = 0;
         let mut k = 0;
         while k < a.len() && k < b.len() { s += a.get(k) + b.get(k); k += 1; }
+        s
+      }`,
+    );
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    assert.ok(accessNames(result.ir!).every((n) => n.includes("_unchecked")), `elided: ${accessNames(result.ir!).join(",")}`);
+    assert.equal(accessNames(result.ir!).length, 2, "both conjuncts' sites rename");
+  });
+
+  it("a zip conjunction computes exactly", async () => {
+    const value = await runMain(
+      `fn main() -> i32 {
+        let mut a: Array[i32] = array_new();
+        let mut b: Array[i32] = array_new();
+        let mut i = 0;
+        while i < 4 { a.push(i * 10); b.push(i + 1); i += 1; }
+        let mut s = 0;
+        let mut k = 0;
+        while k < a.len() && k < b.len() { s += a.get(k) + b.get(k); k += 1; }
+        s
+      }`,
+    );
+    assert.equal(value, (0 + 1) + (10 + 2) + (20 + 3) + (30 + 4));
+  });
+
+  it("a zip conjunct that is not a length snapshot keeps the checks", () => {
+    // The min law is structural: each bound must be a length snapshot of a
+    // tracked receiver, because the rename leans on "either receiver's own
+    // length is >= the min". A constant conjunct would need a relational
+    // fold the gate does not have — refused.
+    const result = compile(
+      `fn main() -> i32 {
+        let mut a: Array[i32] = array_new();
+        let mut i = 0;
+        while i < 4 { a.push(i); i += 1; }
+        let mut s = 0;
+        let mut k = 0;
+        while k < a.len() && k < 100 { s += a.get(k); k += 1; }
+        s
+      }`,
+    );
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    assert.ok(accessNames(result.ir!).every((n) => !n.includes("_unchecked")), "checks stay");
+  });
+
+  it("a zip body that mutates a receiver keeps the checks", () => {
+    // The body walk refuses every loop whose body could change any length:
+    // the condition snapshots must hold at every body site.
+    const result = compile(
+      `fn main() -> i32 {
+        let mut a: Array[i32] = array_new();
+        let mut b: Array[i32] = array_new();
+        let mut i = 0;
+        while i < 4 { a.push(i); b.push(i); i += 1; }
+        let mut s = 0;
+        let mut k = 0;
+        while k < a.len() && k < b.len() { s += a.get(k); b.push(k); k += 1; }
+        s
+      }`,
+    );
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    assert.ok(accessNames(result.ir!).every((n) => !n.includes("_unchecked")), "checks stay");
+  });
+
+  it("an inclusive zip conjunct keeps the checks", () => {
+    // `k <= b.len()` admits k = min > Lr - 1: the structural step of the min
+    // law does not cover it, so the whole shape refuses.
+    const result = compile(
+      `fn main() -> i32 {
+        let mut a: Array[i32] = array_new();
+        let mut b: Array[i32] = array_new();
+        let mut i = 0;
+        while i < 4 { a.push(i); b.push(i); i += 1; }
+        let mut s = 0;
+        let mut k = 0;
+        while k < a.len() && k <= b.len() { s += a.get(k) + b.get(k); k += 1; }
         s
       }`,
     );
@@ -1628,9 +1704,10 @@ describe("bounds: interval analysis (the traps must survive the proofs)", () => 
   });
 
   it("a post-step site in a zip loop keeps its check and traps", async () => {
-    // The zip conjunction is refused wholesale (see the proven-shapes
-    // block), so every read here stays checked — and the post-step use
-    // really does run one past the end.
+    // The zip law renames only PRE-STEP sites (see the min-law test in the
+    // condition-length block); this loop's second read sits after the step,
+    // where k can reach min(La, Lb) = the length — the gate refuses it and
+    // the check fires one past the end.
     const rec = await trapRecord(
       `fn main() -> i32 {
         let mut a: Array[i32] = array_new();
@@ -1674,6 +1751,128 @@ describe("bounds: interval analysis (the traps must survive the proofs)", () => 
     assert.equal(rec.kind, TRAP_KIND_INDEX_OOB);
     assert.equal(rec.index, -1);
     assert.equal(rec.length, 4);
+  });
+});
+
+describe("bounds: for-loop counter spellings", () => {
+  // The lowerer spells a `for` loop's counter two ways the counting proof's
+  // init law always chased but the interval law refused: `for v in coll`
+  // const-initializes the cursor temp directly and `for i in a..b` copies
+  // the start temp in (`loadLocal cursor <- start`). Both resolve exactly —
+  // the written constant itself, or the write-once copy chain — so the
+  // interval law recognizes them, with every refusal gate unchanged: a
+  // bound past the build law's length keeps its check and traps, and a
+  // variable start keeps the check (its low endpoint is not numeric).
+
+  function accessNames(ir: NonNullable<ReturnType<typeof compile>["ir"]>): string[] {
+    return allCalls(ir).filter((n) => /rho_(array|bytes)_(get|set)/.test(n));
+  }
+
+  it("a for-range loop over a const bound elides against a build-law length", () => {
+    const result = compile(
+      `fn main() -> i32 {
+        let mut a: Array[i32] = array_new();
+        let mut i = 0;
+        while i < 6 { a.push(i * 10); i += 1; }
+        let mut s = 0;
+        for j in 0..6 {
+          s += a.get(j);
+          a.set(j, s);
+        }
+        s
+      }`,
+    );
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    assert.ok(accessNames(result.ir!).every((n) => n.includes("_unchecked")), "elided");
+  });
+
+  it("the same loop computes exactly", async () => {
+    const value = await runMain(
+      `fn main() -> i32 {
+        let mut a: Array[i32] = array_new();
+        let mut i = 0;
+        while i < 4 { a.push(i * 10); i += 1; }
+        let mut s = 0;
+        for j in 0..4 {
+          s += a.get(j);
+          a.set(j, s);
+        }
+        s
+      }`,
+    );
+    assert.equal(value, 0 + 10 + 20 + 30);
+  });
+
+  it("a for-in loop elides its reads and writes", () => {
+    const result = compile(
+      `fn main() -> i32 {
+        let mut b: Bytes = bytes_new();
+        let mut i = 0;
+        while i < 8 { b.push(i * 3); i += 1; }
+        let mut k = 0;
+        while k < 8 { b.set(k, b.get(k)); k += 1; }
+        let mut s = 0;
+        for v in b { s += v as i32; }
+        s
+      }`,
+    );
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    assert.ok(accessNames(result.ir!).every((n) => n.includes("_unchecked")), `elided: ${accessNames(result.ir!).join(",")}`);
+  });
+
+  it("a for-in loop over bytes computes exactly", async () => {
+    const value = await runMain(
+      `fn main() -> i32 {
+        let mut b: Bytes = bytes_new();
+        let mut i = 0;
+        while i < 4 { b.push(i + 1); i += 1; }
+        let mut s = 0;
+        for v in b { s += v as i32; }
+        s
+      }`,
+    );
+    assert.equal(value, 1 + 2 + 3 + 4);
+  });
+
+  it("a for-range bound past the build law's length keeps the check and traps", async () => {
+    // The build ran 4 elements; the loop walks 0..6. Interval [0, 5] against
+    // length 4: the gate refuses, the check fires at the first out-of-range
+    // index, and the record names both.
+    const rec = await trapRecord(
+      `fn main() -> i32 {
+        let mut a: Array[i32] = array_new();
+        let mut i = 0;
+        while i < 4 { a.push(i); i += 1; }
+        let mut s = 0;
+        for j in 0..6 { s += a.get(j); }
+        s
+      }`,
+    );
+    assert.equal(rec.kind, TRAP_KIND_INDEX_OOB);
+    assert.equal(rec.index, 4);
+    assert.equal(rec.length, 4);
+  });
+
+  it("a runtime start keeps the check (its low endpoint does not fold numeric)", () => {
+    // A start that resolves exactly to a constant (direct or through an
+    // inlined argument) elides; one whose low endpoint stays symbolic — here
+    // the length minus a constant through a parameter — the rename gate
+    // refuses, and the check stays.
+    const result = compile(
+      `fn sum_from(a: Array[i32], lo: i32) -> i32 {
+        let mut s = 0;
+        for j in lo..a.len() { s += a.get(j); }
+        s
+      }
+      fn main() -> i32 {
+        let mut a: Array[i32] = array_new();
+        let mut i = 0;
+        while i < 8 { a.push(i); i += 1; }
+        sum_from(a, a.len() - 3)
+      }`,
+    );
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    assert.ok(accessNames(result.ir!).every((n) => !n.includes("_unchecked")), "checks stay");
   });
 });
 
@@ -1750,8 +1949,13 @@ describe("bounds: interval analysis (kernel payoff)", () => {
     const counts = renamedCounts(result.ir!);
     const total = [...counts.values()].reduce((a, b) => a + b, 0);
     console.log(`[interval payoff] luma.rho renamed sites: ${JSON.stringify([...counts])} (total ${total})`);
-    assert.equal(total, 4, "luma must rename exactly buf.set(i2), buf.get(base), buf.get(base + 1), buf.get(base + 2)");
-    assert.equal(counts.get("rho_array_set1_unchecked_b"), 1);
+    // The fill loop's set renames once for the ORIGINAL loop, and the LCG
+    // recurrence rewrite (lcgunroll.ts) then clones that renamed site four
+    // times into the group and once into the tail — five renamed stores —
+    // plus the reduce loop's three offset gets. Every clone observes k
+    // values inside the original proof's interval, so the rename holds.
+    assert.equal(total, 8, "luma renames the fill set (group x4 + tail) and the three reduce gets");
+    assert.equal(counts.get("rho_array_set1_unchecked_b"), 5);
     assert.equal(counts.get("rho_array_get1_unchecked_b"), 3);
   });
 
