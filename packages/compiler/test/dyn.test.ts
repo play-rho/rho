@@ -607,23 +607,57 @@ describe("a trait's bare name is not a type", () => {
     `;
     expectError(
       `${join} fn main() -> i32 { let m = Money { cents: 1 } as dyn Join; return 0; }`,
-      "'dyn Join' has no trait-object form: a method signature names 'Self'; bound a type parameter with '[T: Join]' instead",
+      "'dyn Join' has no trait-object form: a method signature names 'Self', which only the implementing type resolves; bound a type parameter with '[T: Join]' instead — 'dyn' is for traits whose signatures stay concrete",
     );
     expectError(
       `${join} fn take(j: dyn Join) -> i32 { return 0; }`,
-      "'dyn Join' has no trait-object form: a method signature names 'Self'; bound a type parameter with '[T: Join]' instead",
+      "'dyn Join' has no trait-object form: a method signature names 'Self', which only the implementing type resolves; bound a type parameter with '[T: Join]' instead — 'dyn' is for traits whose signatures stay concrete",
     );
     expectError(
       `${join} fn main() -> i32 { let x: dyn Join = unreachable("x"); return 0; }`,
-      "'dyn Join' has no trait-object form: a method signature names 'Self'; bound a type parameter with '[T: Join]' instead",
+      "'dyn Join' has no trait-object form: a method signature names 'Self', which only the implementing type resolves; bound a type parameter with '[T: Join]' instead — 'dyn' is for traits whose signatures stay concrete",
     );
   });
 
   it("refuses dyn over the operator traits the same way", () => {
     expectError(
       `fn main() -> i32 { let x = 1 as dyn Add; return x.add(2); }`,
-      "'dyn Add' has no trait-object form: a method signature names 'Self'; bound a type parameter with '[T: Add]' instead",
+      "the operator traits declare their methods over 'Self', which only the implementing type resolves; bound a type parameter with '[T: Add]' instead — 'dyn' is for traits whose signatures stay concrete",
     );
+  });
+
+  it("never reports 'unknown type Self' for a dyn over a Self-naming trait", () => {
+    // The old misleading message — the Self resolving at the trait's
+    // declaration instead of the dyn use site — is gone for good: every
+    // rejected shape reports AT the dyn spelling, and none mentions an
+    // unknown Self anywhere.
+    const join = `
+      struct Money { cents: i32 }
+      trait Join {
+        fn join(self, other: Self) -> Self;
+      }
+    `;
+    const shapes = [
+      `${join} fn main() -> i32 { let m = Money { cents: 1 } as dyn Join; return 0; }`,
+      `${join} fn take(j: dyn Join) -> i32 { return 0; }`,
+      `${join} fn main() -> i32 { let x: dyn Join = unreachable("x"); return 0; }`,
+      `fn main() -> i32 { let x = 1 as dyn Add; return 0; }`,
+      `${join} fn main() -> i32 { let x: Array[dyn Join] = Array.new(); return 0; }`,
+    ];
+    for (const shape of shapes) {
+      const res = check(shape);
+      assert.equal(res.ok, false, `expected a compile error: ${shape}`);
+      for (const d of res.diagnostics) {
+        assert.ok(
+          !d.message.includes("unknown type 'Self'"),
+          `the old misleading message leaked: [${d.code}] ${d.message}`,
+        );
+      }
+      assert.ok(
+        res.diagnostics.some((d) => d.message.includes("has no trait-object form")),
+        `expected the pointed dyn diagnostic: ${JSON.stringify(res.diagnostics)}`,
+      );
+    }
   });
 
   it("a Self-naming trait still works as a bound next to the refused dyn", async () => {

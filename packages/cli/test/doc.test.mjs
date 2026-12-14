@@ -197,6 +197,59 @@ describe("rho doc: a single file", () => {
     });
   });
 
+  it("an internal overload set never appears; a pub overload is rejected first", async () => {
+    await inScratch(async (dir) => {
+      // An internal set is not the API: the doc lists the pub fn only, and
+      // the output is byte-identical to the same file without the set (same
+      // stem, so the heading matches too).
+      mkdirSync(join(dir, "with-set"));
+      mkdirSync(join(dir, "plain"));
+      const withSet = join(dir, "with-set", "enc.rho");
+      writeFileSync(
+        withSet,
+        [
+          "/// Public surface.",
+          "pub fn enc(v: i32) -> i32 {",
+          "  inner(v)",
+          "}",
+          "",
+          "fn inner(v: i32) -> i32 {",
+          "  v + 1",
+          "}",
+          "",
+          "fn inner(v: string) -> i32 {",
+          "  str_len(v) as i32",
+          "}",
+          "",
+        ].join("\n"),
+      );
+      const withSetOut = rho("doc", withSet);
+      assert.equal(withSetOut.status, 0, withSetOut.stderr);
+      const plain = join(dir, "plain", "enc.rho");
+      writeFileSync(
+        plain,
+        ["/// Public surface.", "pub fn enc(v: i32) -> i32 {", "  v + 1", "}"].join("\n"),
+      );
+      const plainOut = rho("doc", plain);
+      assert.equal(plainOut.status, 0, plainOut.stderr);
+      assert.equal(withSetOut.stdout, plainOut.stdout, "an internal overload set is invisible to rho doc");
+      assert.ok(withSetOut.stdout.includes("pub fn enc(v: i32) -> i32"), withSetOut.stdout);
+      assert.ok(!withSetOut.stdout.includes("inner"), withSetOut.stdout);
+
+      // A pub member of a set is a compile error before any tool runs: the
+      // pub rejection fires with the ABI boundary named.
+      const pubSet = join(dir, "pub-set.rho");
+      writeFileSync(
+        pubSet,
+        ["pub fn f(a: i32) -> i32 {", "  a", "}", "", "pub fn f(a: string) -> i32 {", "  1", "}"].join("\n"),
+      );
+      const pubSetOut = rho("doc", pubSet);
+      assert.equal(pubSetOut.status, 1);
+      assert.match(pubSetOut.stderr, /cannot join an overload set/);
+      assert.equal(pubSetOut.stdout, "");
+    });
+  });
+
   it("--out writes the file and reports it; stdout stays clean", async () => {
     await inScratch(async (dir) => {
       const file = join(dir, "one.rho");

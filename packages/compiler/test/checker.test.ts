@@ -1096,7 +1096,10 @@ describe("checker: expression diagnostics are pinned", () => {
   });
 
   it("duplicate definitions are named", () => {
-    expectCheckerError("fn f() {} fn f() {} fn main() {}", "function 'f' is already defined");
+    expectCheckerError(
+      "fn f() {} fn f() {} fn main() {}",
+      "function 'f' is already defined with the same parameter types () -> unit; an overload must differ in arity or parameter types",
+    );
     expectCheckerError("fn rho_main() {} fn main() {}", "function name 'rho_main' is reserved");
     expectCheckerError("struct T {} enum T { A } fn main() {}", "type 'T' is already defined");
     expectCheckerError("trait T {} trait T {} fn main() {}", "trait 'T' is already defined");
@@ -1427,7 +1430,7 @@ describe("checker: duplicate and unknown declarations are named at their span", 
     );
     expectCheckerError(
       "fn f() -> i32 { 1 }\nfn f() -> i32 { 2 }\nfn main() -> i32 { 0 }",
-      "function 'f' is already defined",
+      "function 'f' is already defined with the same parameter types () -> i32; an overload must differ in arity or parameter types",
     );
     expectCheckerError(
       "fn f(a: i32, a: i32) -> i32 { a } fn main() -> i32 { f(1, 2) }",
@@ -1452,7 +1455,7 @@ describe("checker: duplicate and unknown declarations are named at their span", 
     );
     expectCheckerError(
       "trait T { fn m(self) -> i32; }\nstruct S { x: i32 }\nimpl T for S { fn m(self) -> i32 { 1 } }\nimpl T for S { fn m(self) -> i32 { 2 } }\nfn main() -> i32 { 0 }",
-      "method 'm' is already defined on 'S'",
+      "method 'm' is already defined on 'S'; impl methods are not overloadable — a call dispatches on the receiver's type, so a method name is unique per type",
     );
     expectCheckerError(
       "trait T { fn m(self) -> i32; }\nstruct S {}\nimpl T for S { fn m(self, a: i32, a: i32) -> i32 { 1 } }\nfn main() -> i32 { 0 }",
@@ -1656,7 +1659,12 @@ describe("checker: diagnostic spans are pinned", () => {
   });
 
   it("a duplicate function spans the second name", () => {
-    expectSpan(`fn f() -> i32 { 1 }\nfn f() -> i32 { 2 }`, "function 'f' is already defined", 23, 24);
+    expectSpan(
+      `fn f() -> i32 { 1 }\nfn f() -> i32 { 2 }`,
+      "function 'f' is already defined with the same parameter types () -> i32; an overload must differ in arity or parameter types",
+      23,
+      24,
+    );
   });
 
   it("a missing method spans the method name", () => {

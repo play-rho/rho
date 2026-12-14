@@ -27,6 +27,7 @@
 
 import {
   parse,
+  pubOverloadMessage,
   tokenize,
   type CommentToken,
   type Diagnostic,
@@ -259,10 +260,27 @@ export function generateApiDoc(source: string, opts: GenerateApiDocOptions = {})
   const enums: ApiEnumDoc[] = [];
   const traits: ApiTraitDoc[] = [];
   const impls: ApiImplDoc[] = [];
+  // The pub surface is the export surface: one name per export. `rho doc`
+  // renders from the AST without running the checker, so the same pub-overload
+  // boundary the checker enforces at collection time is enforced here — the
+  // file refuses to document under the checker's own message (the caller
+  // refuses to print when diagnostics are present).
+  const pubFnNames = new Map<string, number>();
+  const overloadDiagnostics: Diagnostic[] = [];
   for (const item of parsed.module.items) {
     switch (item.kind) {
       case "FnDecl": {
         if (!item.isPub) break;
+        if (pubFnNames.has(item.name)) {
+          overloadDiagnostics.push({
+            severity: "error",
+            message: pubOverloadMessage(item.name),
+            start: item.nameSpan.start,
+            end: item.nameSpan.end,
+            code: "E0201",
+          });
+        }
+        pubFnNames.set(item.name, item.nameSpan.start);
         functions.push(withDoc({ kind: "fn", name: item.name, signature: fnSignature(item) }, doc(item.span.start)));
         break;
       }
@@ -330,7 +348,7 @@ export function generateApiDoc(source: string, opts: GenerateApiDocOptions = {})
   return {
     name: stem,
     ...(opts.path !== undefined ? { path: opts.path } : {}),
-    diagnostics: parsed.diagnostics,
+    diagnostics: [...parsed.diagnostics, ...overloadDiagnostics],
     functions,
     structs,
     enums,

@@ -114,7 +114,8 @@ describe("never-fired declaration diagnostics", () => {
 
   it("rejects a duplicate function name and reserved rho_ names", () => {
     expectDiag("fn f() -> i32 { 1 }\nfn f() -> i32 { 2 }\nfn main() -> i32 { 0 }", {
-      message: "function 'f' is already defined",
+      message:
+        "function 'f' is already defined with the same parameter types () -> i32; an overload must differ in arity or parameter types",
       code: "E0200",
     });
     expectDiag("fn rho_x() -> i32 { 1 }\nfn main() -> i32 { 0 }", {
@@ -239,7 +240,8 @@ describe("never-fired expression diagnostics", () => {
     expectDiag(
       "trait A { fn f(self) -> i32 }\ntrait B { fn f(self) -> i32 }\nstruct S { x: i32 }\nimpl A for S { fn f(self) -> i32 { self.x } }\nimpl B for S { fn f(self) -> i32 { self.x } }\nfn main() -> i32 { 0 }",
       {
-        message: "method 'f' is already defined on 'S'",
+        message:
+          "method 'f' is already defined on 'S'; impl methods are not overloadable — a call dispatches on the receiver's type, so a method name is unique per type",
         code: "E0200",
       },
     );
@@ -516,12 +518,20 @@ describe("diagnostics from the inference and dispatch edges (2026 audit)", () =>
   it("rejects an inherent method and a trait impl method of the same name", () => {
     expectDiag(
       "struct S {}\nimpl S { fn m(self) -> i32 { 1 } }\ntrait T { fn m(self) -> i32; }\nimpl T for S { fn m(self) -> i32 { 2 } }\nfn main() -> i32 { 0 }",
-      { message: "method 'm' is already defined on 'S'", code: "E0200" },
+      {
+        message:
+          "method 'm' is already defined on 'S'; impl methods are not overloadable — a call dispatches on the receiver's type, so a method name is unique per type",
+        code: "E0200",
+      },
     );
     // The same message covers two trait impls colliding on one type.
     expectDiag(
       "trait T { fn m(self) -> i32; }\ntrait U { fn m(self) -> i32; }\nstruct S {}\nimpl T for S { fn m(self) -> i32 { 1 } }\nimpl U for S { fn m(self) -> i32 { 2 } }\nfn main() -> i32 { 0 }",
-      { message: "method 'm' is already defined on 'S'", code: "E0200" },
+      {
+        message:
+          "method 'm' is already defined on 'S'; impl methods are not overloadable — a call dispatches on the receiver's type, so a method name is unique per type",
+        code: "E0200",
+      },
     );
   });
 

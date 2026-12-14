@@ -315,7 +315,7 @@ describe("extern: checking (E0202)", () => {
     const fnExtern = 'fn probe() -> i32 { 1 }\nextern "env" fn probe();';
     expectDiagnostic(
       fnExtern,
-      "function 'probe' is already defined",
+      "extern 'probe' cannot join an overload set: an extern imports a single fixed host function, so same-named functions cannot overload it",
       "E0200",
       "probe",
       fnExtern.indexOf("probe") + 1,

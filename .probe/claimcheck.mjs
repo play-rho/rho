@@ -1330,6 +1330,45 @@ fn main() -> i32 {
   ["lit/map-loop-leak-clean",
     'fn main() -> i32 {\n  let mut n = 0;\n  while n < 300 {\n    let m: Map[i32, Array[i32]] = {1: [1, 2], 2: [3]};\n    n += m.len();\n  }\n  return n;\n}\n',
     "", 300],
+  // ---- function overloads ----
+  // Two candidates, two call sites: each call lands on the member whose exact
+  // parameter types match (the i32 member and the string member return
+  // unmistakably different values), and the whole run stays leak-free.
+  ["ovl/two-members-dispatch",
+    'fn f(a: i32) -> i32 { a + 100 }\nfn f(a: string) -> i32 { str_len(a) as i32 + 200 }\nfn main() -> i32 {\n  let mut n = 0;\n  while n < 50 {\n    n += 1;\n  }\n  return f(1) + f("zz") + n;\n}\n',
+    "", 353],
+  // Arity decides first: three members over one name, all three called.
+  ["ovl/arity-dispatch",
+    'fn g(a: i32) -> i32 { 1 }\nfn g(a: i32, b: i32) -> i32 { 2 }\nfn g(a: i32, b: i32, c: i32) -> i32 { 3 }\nfn main() -> i32 {\n  return g(0) * 100 + g(0, 0) * 10 + g(0, 0, 0);\n}\n',
+    "", 123],
+  // A type-less literal re-infers per candidate: [4, 5] can only ride the
+  // Array[i32] member, so the string member is not a match and the call
+  // dispatches there.
+  ["ovl/literal-per-candidate",
+    'fn h(a: Array[i32]) -> i32 { 10 }\nfn h(a: string) -> i32 { 20 }\nfn main() -> i32 {\n  return h([4, 5]) + h("x");\n}\n',
+    "", 30],
+  // The winner's element type drives the literal: [3000000000, 1] spells
+  // outside the i32 exact range, and only the Array[i64] member can take it,
+  // so the pushed values are the unwrapped i64 spellings (a broken adaptation
+  // would wrap the first element and change the sum).
+  ["ovl/literal-adapts-element-type",
+    'fn w(a: Array[i64]) -> i64 {\n  let mut s: i64 = 0;\n  for v in a { s += v; }\n  return s;\n}\nfn w(a: string) -> i64 { 0 }\nfn main() -> i64 {\n  return w([3000000000, 1]);\n}\n',
+    "", 3000000001n],
+  // A deferred-init binding as an overload argument: the annotation decides
+  // the member before the first assignment exists.
+  ["ovl/deferred-init-arg",
+    'fn pick(a: i32) -> i32 { a + 1 }\nfn pick(a: i64) -> i32 { a as i32 + 2 }\nfn main() -> i32 {\n  let x: i64;\n  x = 10;\n  return pick(x);\n}\n',
+    "", 12],
+  // Bare None rides the Option member, not the string member.
+  ["ovl/none-per-candidate",
+    'fn k(o: Option[i64]) -> i32 { 1 }\nfn k(s: string) -> i32 { 2 }\nfn main() -> i32 {\n  return k(None) + k("a");\n}\n',
+    "", 3],
+  // Heap-typed members in a churn loop: the set's string and array members
+  // take part in 3000 builds+calls and the program still ends with zero live
+  // objects (resolution is a checker feature; the RC paths see one callee).
+  ["ovl/heap-members-churn-clean",
+    'fn pack(v: string) -> Array[string] {\n  let a: Array[string] = [v];\n  return a;\n}\nfn pack(v: i32) -> Array[string] {\n  let a: Array[string] = ["n", "${v}"];\n  return a;\n}\nfn main() -> i32 {\n  let mut n = 0;\n  while n < 3000 {\n    let s = pack("x");\n    let t = pack(n);\n    n += s.len() + t.len();\n  }\n  return n;\n}\n',
+    "", 3000],
   ["sugar/map-new-inferred",
     'fn main() -> i32 {\n  let m: Map[string, i32] = Map.new();\n  m.set("k", 41);\n  match m.get("k") {\n    Some(v) => { return v; }\n    None => { return 0; }\n  }\n}\n',
     "", 41],

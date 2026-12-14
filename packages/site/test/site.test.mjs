@@ -304,7 +304,9 @@ describe("built website", () => {
     // loop labels, for-with-index) — the budgets track the example set, not
     // the compiler.
     // 23 -> 24: the example payload grew by three programs again (collection
-    // literals, deferred init, constructor sugar). Measured 23.53 KB.
+    // literals, deferred init, constructor sugar). Measured 23.53 KB; the
+    // overloads teaching in 02-structs-and-traits measured 23.60 on the
+    // merged base and 23.85 with it, still under the pin.
     assert.ok(gzipKb("landing.js") < 24, "landing.js grew past its budget");
     // 160: the playground carries CodeMirror 6 (state, view, commands,
     // language, autocomplete, lint — the editor is the product on this page),
@@ -333,7 +335,9 @@ describe("built website", () => {
     // 162.1 -> 163.31: the shared analysis now re-exports the builtin surface
     // from the compiler's builtins-doc module (rho doc and the API page read
     // the same tables), so the pure-data tables ride the playground bundle
-    // too — the one-table-for-everything law's honest cost.
+    // too — the one-table-for-everything law's honest cost. The overloads
+    // teaching in 02-structs-and-traits (the receipt set) adds ~0.24 more,
+    // measured 163.55 with it; 163 -> 164 covers the pair.
     assert.ok(gzipKb("playground.js") < 164, "playground.js grew past its budget");
     // 1.7 -> 1.9: the worker answers export calls too — callRhoExport shares
     // nearly its whole path with executeProgram (instantiate, trap decode).
@@ -456,6 +460,15 @@ describe("built website", () => {
     // pages, fir 2.49 -> 2.44x, mandel/fnv parity held with bit-exact
     // goldens. The weight is the two recognizers plus four fill_new helper
     // bodies.
+    // 118 -> 121: function overloads — the overload sets and their pointed
+    // rejections (generic mix, extern mix, method not overloadable, identical
+    // signatures, the pub/ABI boundary), the per-arity then exact-type call
+    // resolution with per-candidate literal re-inference and its type
+    // fix-ups, the `$`-mangled member names, and the pub-overload message
+    // `rho doc` shares with the checker. Measured 119.82 KB gzip with the
+    // whole feature (baseline 118.00); the weight is the acceptance
+    // classifier and the diagnostics, not emission — compiled modules only
+    // ever carry the member bodies their call sites resolve to.
     // 116 -> 119: the collection literals and their companions — the
     // Array/Map/Set literal kinds end to end (parser scan + kinds, checker
     // inference, the `*_new` + insert lowerings, printer), the deferred
@@ -473,7 +486,7 @@ describe("built website", () => {
     // cost is the acceptance logic itself, not the helpers. The Bytes
     // unchecked spellings (`b.setUnchecked`, accepting a runtime body that
     // already existed) added 0.04: 115.14 measured.
-    assert.ok(gzipKb("compiler.js") < 119, "compiler.js grew past its budget");
+    assert.ok(gzipKb("compiler.js") < 121, "compiler.js grew past its budget");
     // The docs pages' shared script: the card engine (compile + run worker +
     // i18n machinery) plus, as data, every example program (the gallery shows
     // them all and the guide embeds a selection) and the docs pages' bilingual
@@ -503,7 +516,10 @@ describe("built website", () => {
     // time by rho doc, so only the chrome rides the script. The gallery's
     // three collection-syntax examples (30-32: literals, deferred init,
     // constructor sugar) ride as data like every example before them —
-    // measured 31.33 KB with all of it in, so 31 -> 32.
+    // measured 31.33 KB with all of it in — and the overloads teaching in
+    // 02-structs-and-traits (the receipt set) adds ~0.23 more (31.56
+    // measured); 31 -> 32 covers the pair. The bodies stay static HTML,
+    // the example data is the whole delta.
     assert.ok(gzipKb("docs.js") < 32, "docs.js grew past its budget");
     // The interop page's script: i18n machinery, the demo's compile step and
     // its boundary table rows (validation word-for-word with the generated
