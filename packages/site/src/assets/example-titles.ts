@@ -51,6 +51,7 @@ const EXAMPLE_TITLES: Readonly<Record<string, Readonly<Record<Lang, string>>>> =
   "37-seeded-darts.rho": { en: "Seeded darts — a Monte Carlo estimate that repeats forever", zh: "带种子的飞镖：永远可复现的蒙特卡洛" },
   "38-leaderboard.rho": { en: "The club leaderboard — stable sort over an ordered map", zh: "俱乐部排行榜：有序 Map 上的稳定排序" },
   "39-csv-to-json.rho": { en: "Weather table — CSV in, JSON out", zh: "气象读数：CSV 进，JSON 出" },
+  "40-image-pipeline.rho": { en: "Image pipeline — PNG encode, decode, resize, gray", zh: "图像流水线：PNG 编码、解码、缩放、灰度" },
 };
 
 /** The title of one example, in `lang`; falls back to the file's own title. */

@@ -61,7 +61,7 @@ const STD = join(REPO, "std");
 /** The std units, in the order the std and api pages section them. */
 const STD_UNITS = [
   "base64", "bigint", "bits", "bitset", "bytesio", "checked", "csv", "deque",
-  "fmt", "hash", "hex", "inflate", "ini", "json", "math", "omap", "parse",
+  "fmt", "hash", "hex", "image", "inflate", "ini", "json", "math", "omap", "parse",
   "pqueue", "props", "random", "sort", "test", "text", "time", "wav",
 ];
 
