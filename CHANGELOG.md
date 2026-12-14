@@ -1377,6 +1377,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- Rename, highlight, hover and definition now see identifier reads inside
+  string interpolations: `"${x}"` folds into one lexer token, and the
+  language server's occurrence walks never descended into the literal's
+  parsed parts — renaming a binding used in an interpolation left the old
+  name inside the string and the renamed program failed to compile. The
+  parts now join the occurrence index (references, highlight and rename),
+  the caret-side resolver reads them for hover and definition, and the
+  boundary rule keeps a caret on the member-access dot from renaming the
+  receiver. Nested interpolations and member access inside parts are
+  covered; the pinned repro from the coverage sweep is un-skipped and
+  green.
 - The builtins reference printed a spelling that did not compile:
   `string::into_bytes(s)` was documented as a qualified call while the
   checker's qualified-call fallback covered only `from_bytes` and
