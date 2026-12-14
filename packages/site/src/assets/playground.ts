@@ -308,7 +308,7 @@ function stdinBytes(): Uint8Array | undefined {
 const programs = new Map<string, string>();
 for (const example of examples) {
   programs.set(example.file, example.program);
-  const option = el("option", "", exampleTitle(example.file, example.title));
+  const option = el("option", "", exampleTitle(example.file, example.title ?? example.file));
   option.value = example.file;
   select.append(option);
 }
@@ -664,6 +664,33 @@ async function run(): Promise<void> {
   }
 }
 
+/** Where the build copies the std units an example's imports name. */
+const STD_BASE = new URL("./std/", import.meta.url);
+
+/** The import paths a rho source declares, in order. */
+function importsOf(source: string): string[] {
+  return [...source.matchAll(/^\s*import\s+"([^"]+)";\s*$/gm)].map(
+    (match) => match[1] ?? "",
+  );
+}
+
+/**
+ * Fetch one std unit — and, recursively, the siblings its own imports
+ * name — into the project's file map. The keys are the import paths as
+ * written, exactly what the compiler's resolver asks for: an example's
+ * `import "../std/wav.rho"` and the unit's own import of a sibling both
+ * answer from the map.
+ */
+async function fetchStdUnit(unit: string, into: Map<string, string>): Promise<void> {
+  const response = await fetch(new URL(unit, STD_BASE));
+  if (!response.ok) throw new Error(`the std unit '${unit}' did not load (${response.status})`);
+  const source = await response.text();
+  into.set(unit, source);
+  for (const path of importsOf(source)) {
+    if (!into.has(path)) await fetchStdUnit(path, into);
+  }
+}
+
 /** Show an example and run it. Resolves when that run is over. */
 function showExample(file: string): Promise<void> {
   const example = examples.find((candidate) => candidate.file === file);
@@ -674,7 +701,22 @@ function showExample(file: string): Promise<void> {
   shown = true;
   renderFileName();
   setShare(undefined);
-  return run();
+  // An example that imports std opens as a project: the units join the
+  // map as extra tabs, and Run and the keystroke check go through the
+  // project path, the same compile the gallery's cards make.
+  const imports = importsOf(example.program);
+  if (imports.length === 0) return run();
+  return (async () => {
+    try {
+      for (const path of imports) {
+        if (!files.has(path)) await fetchStdUnit(path, files);
+      }
+      renderTabs();
+    } catch (error) {
+      flashStatus(problem(error));
+    }
+    return run();
+  })();
 }
 
 /** Type-check the active project without running: safe on every keystroke. */
@@ -768,7 +810,7 @@ onLangChange(() => {
   for (const option of [...select.options]) {
     const file = option.value;
     const example = examples.find((candidate) => candidate.file === file);
-    if (example !== undefined) option.textContent = exampleTitle(file, example.title);
+    if (example !== undefined) option.textContent = exampleTitle(file, example.title ?? example.file);
   }
   renderFileName();
   renderStatus();

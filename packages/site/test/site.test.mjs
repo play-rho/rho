@@ -307,6 +307,9 @@ describe("built website", () => {
     // literals, deferred init, constructor sugar). Measured 23.53 KB; the
     // overloads teaching in 02-structs-and-traits measured 23.60 on the
     // merged base and 23.85 with it, still under the pin.
+    // 24 (measured 13.8): the landing now carries only the sources its own
+    // cards name (examples:landing) instead of the whole example set —
+    // the payloads track each page's example set from here on.
     assert.ok(gzipKb("landing.js") < 24, "landing.js grew past its budget");
     // 160: the playground carries CodeMirror 6 (state, view, commands,
     // language, autocomplete, lint — the editor is the product on this page),
@@ -342,6 +345,11 @@ describe("built website", () => {
     // templates, and the deferred-initialization hover's assignment scan —
     // 163 -> 166 is a ceiling, not the norm (zlib shifts a fraction of a
     // KB across builds).
+    // 166 (measured 165.7): the first std-library examples joined the
+    // payload (base64+hash, fmt+math, wav+bytesio), and the records slimmed
+    // to {file, program} — the title rides only for an example the titles
+    // map does not translate, and the whole file text stays in the test
+    // suite. The dropdown is the one consumer of the whole set.
     assert.ok(gzipKb("playground.js") < 166, "playground.js grew past its budget");
     // 1.7 -> 1.9: the worker answers export calls too — callRhoExport shares
     // nearly its whole path with executeProgram (instantiate, trap decode).
@@ -538,6 +546,11 @@ describe("built website", () => {
     // 02-structs-and-traits (the receipt set) adds ~0.23 more (31.56
     // measured); 31 -> 32 covers the pair. The bodies stay static HTML,
     // the example data is the whole delta.
+    // 32 (measured 20.6): the docs pages stopped carrying the examples as
+    // data at all — every card's program is embedded in the card's own DOM
+    // by the build, and the script reads it back from there. A std-library
+    // card's units ride as data-needs assets the build copies beside the
+    // pages instead.
     assert.ok(gzipKb("docs.js") < 32, "docs.js grew past its budget");
     // The interop page's script: i18n machinery, the demo's compile step and
     // its boundary table rows (validation word-for-word with the generated

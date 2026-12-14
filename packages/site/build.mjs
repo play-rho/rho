@@ -39,7 +39,7 @@
 
 import { build } from "esbuild";
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
 import * as compiler from "@play-rho/compiler";
@@ -365,6 +365,59 @@ const pages = new Map([
 const inlineSources = new Map();
 for (const [path, html] of pages) {
   pages.set(path, decorate(html, inlineSources));
+}
+
+/** The import paths a rho source declares, in order. */
+function importsOf(source) {
+  return [...source.matchAll(/^\s*import\s+"([^"]+)";\s*$/gm)].map((match) => match[1]);
+}
+
+/**
+ * Hold every `data-example` card honest about its std needs. The card's
+ * `data-needs` lists the units under the import paths as written — those
+ * are the keys the in-page project resolver asks for — and must cover the
+ * whole import closure: what the example imports, plus what each named
+ * unit imports of its own siblings. A card that shows a std-importing
+ * example without the units would ship a Run button that cannot compile;
+ * a stale unit would ride the pages' payload for nothing.
+ */
+function checkStdCards(html, pageLabel) {
+  for (const match of html.matchAll(/<figure class="code-card[^"]*"([^>]*)>/g)) {
+    const attrs = match[1];
+    const file = attrs.match(/data-example="([^"]+)"/)?.[1];
+    if (file === undefined) continue;
+    const needs = (attrs.match(/data-needs="([^"]+)"/)?.[1] ?? "")
+      .split(/\s+/)
+      .filter((unit) => unit !== "");
+    const required = new Set();
+    const queue = [{ path: file, dir: "examples" }];
+    while (queue.length > 0) {
+      const { path, dir } = queue.shift();
+      const source = readFileSync(join(REPO, dir, path), "utf8");
+      const nextDir = dirname(join(dir, path));
+      for (const imported of importsOf(source)) {
+        if (required.has(imported)) continue;
+        required.add(imported);
+        queue.push({ path: imported, dir: nextDir });
+      }
+    }
+    const missing = [...required].filter((unit) => !needs.includes(unit));
+    if (missing.length > 0) {
+      throw new Error(
+        `the card for '${file}' on ${pageLabel} must need the units its imports reach: ${missing.join(" ")}`,
+      );
+    }
+    const stale = needs.filter((unit) => !required.has(unit));
+    if (stale.length > 0) {
+      throw new Error(
+        `the card for '${file}' on ${pageLabel} needs units no import reaches: ${stale.join(" ")}`,
+      );
+    }
+  }
+}
+
+for (const [path, html] of pages) {
+  checkStdCards(html, path);
 }
 
 // The landing page's teaser: the declarations card shows what `rho build
