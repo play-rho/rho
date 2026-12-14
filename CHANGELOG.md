@@ -635,6 +635,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- `std/image` — PNG and PPM images in pure rho. `decodePng` reads bit depth 8
+  in gray, gray+alpha, RGB, RGBA and palette, de-filters all five PNG filter
+  types (the Paeth tie order included), verifies every chunk's CRC-32 and
+  inflates the concatenated IDATs through `std/inflate`; `encodePng` writes
+  the mirror image with stored-block zlib (no compressor in the standard
+  library yet, so the files are larger but fully valid) and the checksums of
+  `std/hash`; `readPpm`/`writePpm` interoperate with classic tooling. The
+  pixel ops — `toGray`, `resizeBilinear`, `crop`, `flipH`, `flipV`,
+  `convolve3x3` (edge-clamped, kernel length checked) — allocate fresh and
+  never mutate their argument. Every `ImageErr` variant names the failure and
+  carries the byte offset it was found at. The std test drives real
+  dynamic-Huffman PNGs whose expected bytes an independent JavaScript decoder
+  recomputes, pins the encoder byte-for-byte with a JS twin, and walks 19
+  error paths; three claimcheck probes pin decode law, ops law and
+  leak-freedom. The image pipeline example joins the gallery.
 - Path dependencies. A rho.toml `[dependencies]` table maps a name to a bare
   relative path inside the project (`geom = "vendor/geom"`), and an import
   names the dependency explicitly as its first path segment
