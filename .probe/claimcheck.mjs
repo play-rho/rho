@@ -1408,6 +1408,15 @@ fn main() -> i32 {
     "PAGES",
     { preallocated: 'fn main() -> i32 {\n  let b: Bytes = Bytes.new(200000);\n  let mut i = 0;\n  while i < 200000 {\n    b.push(65);\n    i += 1;\n  }\n  return b.len();\n}\n',
       minPageDelta: 4 }],
+  // The re-entry reuse claim: a host may call main() again after it returned,
+  // and the second run must reuse the first run's retired blocks — same
+  // result, leak-free after each call, and NOT ONE PAGE more memory after the
+  // second call (the free-list law: churn recycles instead of bumping). A red
+  // here means cross-run reuse corrupted the heap or stopped recycling.
+  ["mem/reentry-reuse",
+    'fn churn(n: i32) -> i32 {\n  let mut m: Map[i32, i32] = map_new();\n  let mut a: Array[i32] = array_new();\n  let mut base = "reentry-churn";\n  let mut i = 0;\n  while i < n {\n    m.set(i & 255, i);\n    a.push(i);\n    let t = base + "x";\n    i += 1;\n  }\n  let mut sum = 0;\n  let mut j = 0;\n  while j < n {\n    sum += a.get(j);\n    j += 1;\n  }\n  sum + m.len() + a.len()\n}\nfn main() -> i32 {\n  churn(20000) + churn(20000)\n}\n',
+    "TWICE",
+    { }],
   // Deferred initialization: reads before the initializing assignment are
   // compile errors on every path shape (DIAG probes pin the pointed
   // message); the sound paths compile, run and leak nothing.
@@ -2212,6 +2221,35 @@ for (const [name, src, wantOut, wantRet] of P) {
     } else {
       green++;
       console.log("OK  " + name + " -> byte-equal lengths, " + diff + " differing bytes, both leak-free");
+    }
+    continue;
+  }
+  // TWICE: the re-entry reuse claim. main() runs twice on the same instance;
+  // both runs return the same value, both end leak-free, and the second call
+  // must not grow linear memory by even one page (the second run recycles the
+  // first run's retired blocks instead of bumping fresh ones).
+  if (wantOut === "TWICE") {
+    if (!c.ok) {
+      red++; reds.push(name);
+      console.log("RED " + name + " — compile: " + (c.diagnostics[0] ? c.diagnostics[0].message.slice(0, 90) : "?"));
+      continue;
+    }
+    let out = "";
+    const inst = await instantiateRho(c.wasm.slice(), (chunk) => { out += chunk; });
+    const pagesBefore = inst.exports.memory.buffer.byteLength;
+    const r1 = inst.exports.main();
+    const live1 = inst.exports.__rho_live_objects();
+    const pages1 = inst.exports.memory.buffer.byteLength;
+    const r2 = inst.exports.main();
+    const live2 = inst.exports.__rho_live_objects();
+    const pages2 = inst.exports.memory.buffer.byteLength;
+    if (r1 !== r2 || live1 !== 0 || live2 !== 0 || pages2 > pages1) {
+      red++; reds.push(name);
+      console.log("RED " + name + " — runs " + r1 + "/" + r2 + ", live " + live1 + "/" + live2 +
+        ", pages " + pages1 / 65536 + "->" + pages2 / 65536 + (out ? ", out " + JSON.stringify(out) : ""));
+    } else {
+      green++;
+      console.log("OK  " + name + " -> re-entry clean: " + r1 + "/" + r2 + ", leak-free twice, pages flat at " + pages1 / 65536);
     }
     continue;
   }
