@@ -137,15 +137,11 @@ fn main() -> i32 {
 import "sort.rho";
 
 fn byLen(a: string, b: string) -> bool {
-  str_len(a) < str_len(b)
+  a.len() < b.len()
 }
 
 fn main() -> i32 {
-  let words: Array[string] = array_new();
-  words.push("pear");
-  words.push("fig");
-  words.push("banana");
-  words.push("kiwi");
+  let words: Array[string] = ["pear", "fig", "banana", "kiwi"];
   sort::sortBy(words, byLen);
   // stable: the two 4-letter words keep their order
   let score = if words.get(0) == "fig" { 10 } else { 0 };

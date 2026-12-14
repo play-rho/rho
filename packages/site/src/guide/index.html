@@ -98,7 +98,7 @@ fn main() -> i32 {
   let flag: bool = true;
   total += count;
   if flag && scale > 1.0 {
-    total += str_len(label);
+    total += label.len();
   }
   total + initial as i32      // `as` is the only conversion
 }

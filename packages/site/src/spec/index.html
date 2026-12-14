@@ -900,9 +900,10 @@ fn total(shapes: Array[dyn Shape]) -> f64 {
 }
 
 fn main() -> i32 {
-  let shapes: Array[dyn Shape] = array_new();
-  shapes.push(Circle { r: 1.0 } as dyn Shape);
-  shapes.push(Square { side: 2.0 } as dyn Shape);
+  let shapes: Array[dyn Shape] = [
+    Circle { r: 1.0 } as dyn Shape,
+    Square { side: 2.0 } as dyn Shape,
+  ];
   total(shapes) as i32
 }
 --></code></pre>

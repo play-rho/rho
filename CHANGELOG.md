@@ -253,6 +253,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   instead. The `dyn` diagnostic for a Self-using or operator trait now
   names the boundary and the `[T: Add]` alternative instead of a
   misleading `unknown type 'Self'`.
+- The showcase surfaces now teach the new spellings: every std unit, std
+  test driver, example and demo program builds its fixed tables with
+  collection literals (`[a, b]`, `{k: v}`, `{a, b,}`) and constructs with
+  the `Array.new()` / `Map.new()` / `Set.new()` / `Bytes.new()` sugar
+  (360 call sites; the bare spellings remain valid everywhere they still
+  fit, as in loop-driven growth). Known-size buffers preallocate through
+  `Bytes.new(n)` (std/bytesio `readBytes`, std/hex and std/base64
+  decoders, the deep-nesting fixtures); inflate's five DEFLATE constant
+  tables and two json bignum guards (`return []`) became literals. The
+  migration is byte-law-abiding: the 360 renames compile to
+  byte-identical modules (pinned by the new `sugar/rename-byte-identical`
+  probe at zero differing bytes), and every literal rewrite keeps the
+  same builtin insert sequence (`sugar/set-literal-eq-add-chain` joins
+  the pins), with the only wasm deltas being the deliberate
+  preallocations' reserved capacity and the literals' staging glue.
 
 ### Changed
 
