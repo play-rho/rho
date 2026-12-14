@@ -1551,6 +1551,69 @@ fn main() -> i32 {
     'fn f(a: string) -> i32 {\n  str_len(a)\n}\nfn f(a: Array[i32]) -> i32 {\n  a.len()\n}\nfn main() -> i32 {\n  let mut total = 0;\n  let mut i = 0;\n  while i < 500 {\n    let s = "iter " + "x";\n    total += f(s);\n    let arr: Array[i32] = [i, i + 1];\n    total += f(arr);\n    i += 1;\n  }\n  return total;\n}\n',
     "", 4000],
 
+  // ---- COV2 lane additions: the ambiguity and label boundaries as pins ----
+  // Overload ambiguity: an unsuffixed literal that fits two same-arity
+  // numeric candidates refuses (the pointed fix is an explicit type), and an
+  // empty `[]` between two array-typed members refuses the same way — the
+  // literal re-inference law's two named consequences.
+  ["cov2/overload/unsuffixed-literal-ambiguous",
+    'fn f(a: i32) -> i32 {\n  1\n}\nfn f(a: i64) -> i32 {\n  2\n}\nfn main() -> i32 {\n  f(1)\n}\n',
+    "DIAG",
+    { message: "call to 'f' is ambiguous between 'f(i32) -> i32' and 'f(i64) -> i32'" }],
+  ["cov2/overload/empty-literal-ambiguous",
+    'fn f(a: Array[i32]) -> i32 {\n  1\n}\nfn f(a: Array[i64]) -> i32 {\n  2\n}\nfn main() -> i32 {\n  f([])\n}\n',
+    "DIAG",
+    { message: "call to 'f' is ambiguous between 'f(Array[i32]) -> i32' and 'f(Array[i64]) -> i32'" }],
+  // Same arity AND same parameter types is a redefinition, not an overload —
+  // the return type cannot distinguish members.
+  ["cov2/overload/same-params-redefinition",
+    'fn f(a: i32) -> i32 {\n  1\n}\nfn f(a: i32) -> i32 {\n  2\n}\nfn main() -> i32 {\n  f(1)\n}\n',
+    "DIAG",
+    { message: "already defined with the same parameter types (i32) -> i32" }],
+  // Deferred init: a closure captures at CREATION, so capturing the binding
+  // before its assignment is the same use error as a plain read.
+  ["cov2/defer/closure-capture-unassigned",
+    'fn main() -> i32 {\n  let x: i32;\n  let f = fn() -> i32 {\n    x\n  };\n  x = 1;\n  return f();\n}\n',
+    "DIAG",
+    { message: "not assigned yet" }],
+  // Loop labels: an unresolved label names the enclosing-loop rule with the
+  // `label: while` spelling, a same-named loop nested inside another refuses
+  // (uniqueness down the nesting), and the sibling-reuse law the uniqueness
+  // rule implies stays legal and runs.
+  ["cov2/label/break-unresolved",
+    'fn main() -> i32 {\n  for i in 0..2 {\n    break nowhere;\n  }\n  0\n}\n',
+    "DIAG",
+    { message: "'break' label 'nowhere' names no enclosing loop" }],
+  ["cov2/label/continue-unresolved",
+    'fn main() -> i32 {\n  for i in 0..2 {\n    continue ghost;\n  }\n  0\n}\n',
+    "DIAG",
+    { message: "'continue' label 'ghost' names no enclosing loop" }],
+  ["cov2/label/duplicate-nested",
+    'fn main() -> i32 {\n  a: for i in 0..2 {\n    a: for j in 0..2 {\n      break a;\n    }\n  }\n  0\n}\n',
+    "DIAG",
+    { message: "label 'a' is already used by an enclosing loop" }],
+  ["cov2/label/sibling-names-reuse-runs",
+    'fn main() -> i32 {\n  let mut dup = 0;\n  twin: for i in 0..2 {\n    dup += i + 1;\n  }\n  twin: for j in 0..3 {\n    dup += j + 1;\n  }\n  return dup;\n}\n',
+    "", 9],
+  // Collection literal type mismatches: each element slot names its row —
+  // the array element, the map key, the map value, the set element.
+  ["cov2/lit/array-element-mismatch",
+    'fn main() -> i32 {\n  let a: Array[i32] = [1, "x"];\n  0\n}\n',
+    "DIAG",
+    { message: "array literal element: expected 'i32', found 'string'" }],
+  ["cov2/lit/map-key-mismatch",
+    'fn main() -> i32 {\n  let m: Map[string, i32] = { 1: 2 };\n  0\n}\n',
+    "DIAG",
+    { message: "map literal key: expected 'string', found 'i32'" }],
+  ["cov2/lit/map-value-mismatch",
+    'fn main() -> i32 {\n  let m: Map[string, i32] = { "k": "v" };\n  0\n}\n',
+    "DIAG",
+    { message: "map literal value: expected 'i32', found 'string'" }],
+  ["cov2/lit/set-element-mismatch",
+    'fn main() -> i32 {\n  let s: Set[i32] = { 1, "x" };\n  0\n}\n',
+    "DIAG",
+    { message: "set literal element: expected 'i32', found 'string'" }],
+
   // Bytes.new(n) clamps: the counts below the 8-byte starter (0, negative,
   // 1, 7) behave exactly like the plain form — one shared checksum, one len.
   ["cov/bytes/new-clamp-edges",

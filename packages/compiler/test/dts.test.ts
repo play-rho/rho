@@ -288,6 +288,129 @@ describe("dts: generateDeclarations", () => {
     assert.deepEqual(first.skipped, second.skipped);
   });
 
+  it("spells the rich rows for real pub exports: string, Bytes, Array[byte], i64", () => {
+    // The synthetic-section test above pins one rich kind; this pins the
+    // REAL compiler output for every rich row a pub fn can carry: string
+    // stays string, Bytes and Array[byte] surface as Uint8Array (the JS
+    // flavor), and i64 maps through bigint — never number.
+    const generated = generateDeclarations(compileOk([
+      "pub fn greet(name: string) -> string {",
+      "  name",
+      "}",
+      "",
+      "pub fn round(b: Bytes) -> Bytes {",
+      "  b",
+      "}",
+      "",
+      "pub fn rows(a: Array[byte]) -> Array[byte] {",
+      "  a",
+      "}",
+      "",
+      "pub fn wide(v: i64) -> i64 {",
+      "  v",
+      "}",
+      "",
+      "fn main() -> i32 {",
+      "  0",
+      "}",
+      "",
+    ].join("\n")))!;
+    assert.equal(generated.exports, 4);
+    assert.deepEqual(generated.skipped, []);
+    assert.ok(generated.text.includes("export declare function greet(arg0: string): string;"));
+    assert.ok(generated.text.includes("export declare function round(arg0: Uint8Array): Uint8Array;"));
+    assert.ok(generated.text.includes("export declare function rows(arg0: Uint8Array): Uint8Array;"));
+    assert.ok(generated.text.includes("export declare function wide(arg0: bigint): bigint;"));
+    assert.ok(!generated.text.includes("RhoImports"), "no externs, no import interface");
+  });
+
+  it("a library module with externs but no main declares both sides, exports first", () => {
+    const project = compileProject([
+      'extern "env" fn ping(n: i64) -> i64;',
+      "pub fn use_ping(v: i64) -> i64 {",
+      "  ping(v)",
+      "}",
+      "",
+    ].join("\n"), {
+      resolve: () => null,
+    });
+    assert.equal(project.result.ok, true, JSON.stringify(project.result.diagnostics));
+    const generated = generateDeclarations(project.result.wasm!)!;
+    assert.equal(generated.exports, 1);
+    assert.equal(generated.imports, 1);
+    // Exports first, the import interface after; the i64 row rides bigint
+    // on BOTH sides of the boundary.
+    const exportAt = generated.text.indexOf("export declare function use_ping(arg0: bigint): bigint;");
+    const interfaceAt = generated.text.indexOf("export interface RhoImports {");
+    assert.ok(exportAt !== -1 && interfaceAt !== -1, "both sides present");
+    assert.ok(exportAt < interfaceAt, "the export declarations come before the import interface");
+    assert.ok(generated.text.includes('    "ping"(arg0: bigint): bigint;'));
+    // A library module has no main to declare; _start stays plumbing.
+    assert.ok(!generated.text.includes("function main"), "no main in a library module");
+  });
+
+  it("a consumer's type errors under tsc --strict name the row mismatches (the mapping is load-bearing)", () => {
+    // The positive tsc test proves the file compiles; this proves the
+    // generated rows actually constrain a consumer: a bigint into a number
+    // parameter and a number into a bigint parameter must both be errors,
+    // i.e. i64/bigint and i32/number are distinct, enforced rows.
+    let tscJs: string;
+    try {
+      tscJs = createRequire(import.meta.url).resolve("typescript");
+    } catch {
+      return; // typescript not installed: the pinned-text tests above still hold
+    }
+    const tscBin = join(dirname(tscJs), "..", "bin", "tsc");
+    assert.ok(existsSync(tscBin), "typescript's bin/tsc should exist next to its lib");
+    const dir = mkdtempSync(join(tmpdir(), "rho-dts-neg-"));
+    try {
+      const decl = join(dir, "module.d.ts");
+      writeFileSync(decl, generateDeclarations(compileOk(SCALARS, "9.9.9-test"))!.text);
+      const bad = join(dir, "bad.ts");
+      writeFileSync(bad, [
+        'import { add, mix } from "./module.js";',
+        "// Each call crosses one row wrongly; tsc must report each.",
+        "add(1n, 2);",
+        "mix(1, 2, 3.0, 4.0, 5, true);",
+      ].join("\n"));
+      const run = spawnSync(process.execPath, [tscBin, "--noEmit", "--strict", "--target", "es2020", "--lib", "es2020", bad], {
+        encoding: "utf8",
+        cwd: dir,
+      });
+      assert.notEqual(run.status, 0, "the mismatching consumer must fail tsc");
+      const output = `${run.stdout}${run.stderr}`;
+      assert.match(
+        output,
+        /\(3,\d+\): error TS2345: Argument of type 'bigint' is not assignable to parameter of type 'number'/,
+        "bigint into the i32 row is an error",
+      );
+      assert.match(
+        output,
+        /\(4,\d+\): error TS2345: Argument of type 'number' is not assignable to parameter of type 'bigint'/,
+        "number into the i64 row is an error",
+      );
+      // And the well-typed consumer passes, proving the failure above is the
+      // rows' doing and not the declaration file's.
+      const good = join(dir, "good.ts");
+      writeFileSync(good, [
+        'import { add, mix } from "./module.js";',
+        "add(1, 2);",
+        "mix(1, 2n, 3.0, 4.0, 5, true);",
+      ].join("\n"));
+      const okRun = spawnSync(process.execPath, [tscBin, "--noEmit", "--strict", "--target", "es2020", "--lib", "es2020", good], {
+        encoding: "utf8",
+        cwd: dir,
+      });
+      assert.equal(
+        okRun.status,
+        0,
+        `the well-typed consumer must pass tsc:\n${okRun.stdout}${okRun.stderr}`,
+      );
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("the generated text compiles under tsc --strict with no diagnostics", () => {
     // Located from this compiled test file; skipped (loudly) where the
     // workspace's typescript is not installed.

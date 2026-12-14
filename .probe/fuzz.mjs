@@ -17,7 +17,14 @@
 //           (`[a, b]`, `{k: v}`, `{a, b,}` with dedup and the one-element
 //           trailing comma, `[]` under an annotation, the Type.new() sugar
 //           with a Bytes.new(n) count, statement-leading brace blocks and
-//           block-with-tail), and the bounds pass's
+//           block-with-tail), deferred initialization (`let x: T;` — the
+//           join, loop-body and returning-branch assignment shapes the
+//           definite-assignment rules accept, heap-typed null slots and a
+//           post-assignment closure capture), loop labels (break/continue
+//           on a named outer loop from any depth, sibling loops sharing a
+//           name), function overload sets (arity, exact-type, cast-steered
+//           and literal-re-inference resolution, each call pinned to the
+//           member it must resolve to), and the bounds pass's
 //           provable loop shapes — condition-length reads
 //           (`while k < a.len()`, the body reading exactly that array and
 //           changing no length), descending walks (`let mut j = a.len() - 1;
@@ -1048,27 +1055,186 @@ function genBoundsRefusalProgram(r) {
   return { src: sprinkleComment(r, main), expect: sim.x0, elide: mixed ? "some" : "none" };
 }
 
+/**
+ * Deferred initialization (`let x: T;`): the declare-then-assign shapes the
+ * definite-assignment rules accept — straight line, both join branches
+ * assigning, `let mut` reassigned, an assignment inside a loop body read
+ * there, a branch that always returns contributing nothing to the join,
+ * heap-typed bindings (string/Array) null between declare and assign, and a
+ * closure capturing the binding after its assignment. Every read sits on a
+ * provably-assigned path, so the program compiles; the JS mirror pins main()
+ * exactly.
+ */
+function genDeferredInitProgram(r) {
+  let main = `fn main() -> i32 {\n  let mut x0 = 0;\n`;
+  let x0 = 0;
+  // Straight line: declare, assign exactly once, read.
+  const a = r.int(1, 50);
+  main += `  let d1: i32;\n  d1 = ${a};\n  x0 += d1;\n`;
+  x0 += a;
+  // Both join branches assign, so the binding is definite after the if.
+  const b = r.int(1, 9);
+  const c = r.int(1, 9);
+  main += `  let d2: i32;\n  if ${b} > ${c} {\n    d2 = ${b};\n  } else {\n    d2 = ${c};\n  }\n  x0 += d2 * 2;\n`;
+  x0 += Math.max(b, c) * 2;
+  // A `let mut` deferred binding takes any number of assignments.
+  const v1 = r.int(1, 20);
+  const v2 = r.int(1, 20);
+  main += `  let mut d3: i32;\n  d3 = ${v1};\n  x0 += d3;\n  d3 = ${v2};\n  x0 += d3;\n`;
+  x0 += v1 + v2;
+  // A loop-body assignment is never definite at the loop's exit, so the
+  // only reads sit inside the body, after the assignment.
+  const n = r.int(0, 4);
+  main += `  let d4: i32;\n  let mut k = 0;\n  while k < ${n} {\n    d4 = k * 2;\n    x0 += d4;\n    k += 1;\n  }\n`;
+  for (let kk = 0; kk < n; kk++) x0 += kk * 2;
+  // A branch that always returns contributes nothing to the join: the
+  // guard literal can never fire, so the else's assignment is the value.
+  const v5 = r.int(1, 9);
+  main += `  let d5: i32;\n  if ${r.int(1, 9)} > 1000 {\n    return 9;\n  } else {\n    d5 = ${v5};\n  }\n  x0 += d5;\n`;
+  x0 += v5;
+  // Heap-typed deferrals: the binding holds null between declare and
+  // assign, exercising the never-assigned release path at scope exit.
+  const str = r.pick(["a", "bb", "ccc"]);
+  main += `  let s1: string;\n  s1 = "${str}";\n  x0 += s1.len();\n`;
+  x0 += str.length;
+  const push = r.int(0, 9);
+  main += `  let arr: Array[i32];\n  arr = array_new();\n  arr.push(${push});\n  x0 += arr.len() * 10 + arr[0];\n`;
+  x0 += 10 + push;
+  // A closure capturing the binding AFTER its assignment copies a value;
+  // capturing before it would be the refused shape (never emitted here).
+  const dcv = r.int(1, 9);
+  main += `  let d7: i32;\n  d7 = ${dcv};\n  let h = fn(p: i32) -> i32 {\n    return p + d7;\n  };\n  x0 += h(1);\n`;
+  x0 += dcv + 1;
+  main += `  return x0;\n}\n`;
+  return { src: sprinkleComment(r, main), expect: x0 };
+}
+
+/**
+ * Loop labels: `name:` before `while`/`for`, with `break name;` leaving the
+ * labeled loop from any nesting depth, `continue name;` restarting it,
+ * and two sibling loops sharing one label name (legal; a same-named loop
+ * nested inside another is the refused shape, never emitted here). Every
+ * loop is range- or counter-bounded, so termination is by construction;
+ * the JS mirror folds the same control flow and pins main() exactly.
+ */
+function genLabeledLoopProgram(r) {
+  let main = `fn main() -> i32 {\n  let mut x0 = 0;\n`;
+  let x0 = 0;
+  // break outer from a doubly nested for, at a data-dependent point.
+  const n = r.int(2, 5);
+  const m = r.int(2, 5);
+  const target = r.int(0, n * m - 1);
+  main += `  let mut hit = -1;\n  outer: for i in 0..${n} {\n    for j in 0..${m} {\n      if i * ${m} + j == ${target} {\n        hit = i * 10 + j;\n        break outer;\n      }\n    }\n  }\n  x0 += hit;\n`;
+  x0 += Math.floor(target / m) * 10 + (target % m);
+  // continue outer skips the rest of the labeled iteration.
+  const skipMod = r.pick([2, 3]);
+  let sum = 0;
+  for (let i = 0; i < 5; i++) {
+    if (i % skipMod === 1) continue;
+    sum += i * 10 + i;
+  }
+  main += `  let mut sum = 0;\n  rows: for i in 0..5 {\n    if i % ${skipMod} == 1 {\n      continue rows;\n    }\n    sum += i * 10 + i;\n  }\n  x0 += sum;\n`;
+  x0 += sum;
+  // A labeled while: continue on the label skips the step-guarded body,
+  // break on the label leaves early; the mirror folds the same loop.
+  const lim = r.int(6, 12);
+  let w = 0;
+  let acc = 0;
+  while (w < lim) {
+    w += 1;
+    if (w % 3 === 0) continue;
+    acc += w;
+    if (acc > 40) break;
+  }
+  main += `  let mut w2 = 0;\n  let mut acc = 0;\n  top: while w2 < ${lim} {\n    w2 += 1;\n    if w2 % 3 == 0 {\n      continue top;\n    }\n    acc += w2;\n    if acc > 40 {\n      break top;\n    }\n  }\n  x0 += acc * 100 + w2;\n`;
+  x0 += acc * 100 + w;
+  // Two sibling loops sharing a label name.
+  const s1 = r.int(1, 4);
+  const s2 = r.int(1, 4);
+  const dupSum = (s1 * (s1 + 1)) / 2 + (s2 * (s2 + 1)) / 2;
+  main += `  let mut dup = 0;\n  twin: for i in 0..${s1} {\n    dup += i + 1;\n  }\n  twin: for j in 0..${s2} {\n    dup += j + 1;\n  }\n  x0 += dup;\n`;
+  x0 += dupSum;
+  main += `  return x0;\n}\n`;
+  return { src: sprinkleComment(r, main), expect: x0 };
+}
+
+/**
+ * Function overload sets: two `fn`s of one name resolved at compile time.
+ * Arity picks a member and the literal re-infers under the lone candidate;
+ * exact parameter types pick between i32 and string; a cast steers to the
+ * i64 member while an array literal re-infers under Array[i32]; suffixed
+ * byte/i64 literals separate a same-arity numeric set (an unsuffixed one
+ * would be the ambiguous refusal, never emitted here). Every member returns
+ * a distinct value band, so main()'s mirror pins WHICH member each call
+ * resolved to, not just that something ran.
+ */
+function genOverloadProgram(r) {
+  let s = "";
+  let main = `fn main() -> i32 {\n  let mut x0 = 0;\n`;
+  let x0 = 0;
+  // Arity picks the member; the unsuffixed literal re-infers per candidate
+  // and only the lone arity-matching one accepts it.
+  const g1 = r.int(10, 19);
+  const g2 = r.int(20, 29);
+  s += `fn g(a: i32) -> i32 {\n  ${g1}\n}\nfn g(a: i32, b: i32) -> i32 {\n  ${g2}\n}\n`;
+  const p1 = r.int(0, 99);
+  const p2 = r.int(0, 99);
+  main += `  x0 += g(${p1}) + g(${p1}, ${p2});\n`;
+  x0 += g1 + g2;
+  // Exact parameter types: the integer re-infers to i32 only, the string
+  // literal matches the string member exactly.
+  const f1 = r.int(30, 39);
+  const f2 = r.int(40, 49);
+  const word = r.pick(["a", "bcd", "xy"]);
+  s += `fn f(a: i32) -> i32 {\n  ${f1}\n}\nfn f(a: string) -> i32 {\n  ${f2}\n}\n`;
+  main += `  x0 += f(${r.int(1, 99)}) + f("${word}");\n`;
+  x0 += f1 + f2;
+  // A cast steers to the i64 member; an array literal re-infers under the
+  // Array[i32] candidate; a second cast call re-proves the i64 pick.
+  const h1 = r.int(50, 59);
+  const h2 = r.int(60, 69);
+  const elems = [r.int(0, 9), r.int(0, 9)];
+  s += `fn h(a: i64) -> i32 {\n  ${h1}\n}\nfn h(a: Array[i32]) -> i32 {\n  ${h2}\n}\n`;
+  main += `  x0 += h(${r.int(1, 9)}i64) + h([${elems.join(", ")}]) + h(1 as i64);\n`;
+  x0 += h1 + h2 + h1;
+  // Same arity, byte vs i64: the suffixes pick; unsuffixed would be the
+  // ambiguity refusal (not emitted — the claimcheck DIAG probes own it).
+  const k1 = r.int(70, 79);
+  const k2 = r.int(80, 89);
+  const bv = r.int(0, 255);
+  const lv = r.int(1, 9);
+  s += `fn k(a: byte) -> i32 {\n  ${k1}\n}\nfn k(a: i64) -> i32 {\n  ${k2}\n}\n`;
+  main += `  x0 += k(${bv}byte) + k(${lv}i64);\n`;
+  x0 += k1 + k2;
+  main += `  return x0;\n}\n`;
+  return { src: sprinkleComment(r, s + main), expect: x0 };
+}
+
 // Weighted dispatch: the classic soup plus one focused shape per new
 // surface. Weights are of the gen-mode slice only. The classic soup cedes
 // 5 points to the bounds shapes instead of growing the count, keeping the
-// default run's wall time flat.
+// default run's wall time flat; the deferred-init / label / overload
+// generators cede a further 3 from the mid-weight focused shapes.
 function genProgram(r) {
   const roll = r.f();
-  if (roll < 0.15) return { src: genClassicProgram(r) };
-  if (roll < 0.20) return genCollectionLiteralProgram(r);
-  if (roll < 0.26) return genBoundsProgram(r);
-  if (roll < 0.30) return genBoundsRefusalProgram(r);
-  if (roll < 0.37) return { src: genMatchProgram(r) };
-  if (roll < 0.44) return { src: genGenericProgram(r) };
-  if (roll < 0.51) return { src: genWeakProgram(r) };
-  if (roll < 0.58) return { src: genBytesProgram(r) };
-  if (roll < 0.65) return { src: genCaptureProgram(r) };
-  if (roll < 0.72) return { src: genStringProgram(r) };
-  if (roll < 0.78) return { src: genCastProgram(r) };
-  if (roll < 0.84) return { src: genQuestionProgram(r) };
-  if (roll < 0.89) return { src: genCharProgram(r) };
-  if (roll < 0.94) return { src: genPubExportProgram(r) };
-  return { src: genTupleProgram(r) };
+  if (roll < 0.13) return { src: genClassicProgram(r) };
+  if (roll < 0.17) return genCollectionLiteralProgram(r);
+  if (roll < 0.22) return genBoundsProgram(r);
+  if (roll < 0.26) return genBoundsRefusalProgram(r);
+  if (roll < 0.32) return { src: genMatchProgram(r) };
+  if (roll < 0.38) return { src: genGenericProgram(r) };
+  if (roll < 0.44) return { src: genWeakProgram(r) };
+  if (roll < 0.50) return { src: genBytesProgram(r) };
+  if (roll < 0.56) return { src: genCaptureProgram(r) };
+  if (roll < 0.62) return { src: genStringProgram(r) };
+  if (roll < 0.67) return { src: genCastProgram(r) };
+  if (roll < 0.72) return { src: genQuestionProgram(r) };
+  if (roll < 0.77) return { src: genCharProgram(r) };
+  if (roll < 0.81) return { src: genPubExportProgram(r) };
+  if (roll < 0.85) return { src: genTupleProgram(r) };
+  if (roll < 0.89) return genDeferredInitProgram(r);
+  if (roll < 0.94) return genLabeledLoopProgram(r);
+  return genOverloadProgram(r);
 }
 
 // ---------- extern mode ----------
@@ -1303,6 +1469,9 @@ function genMulti(r) {
     let f = "";
     if (i > 0) f += `import "${names[i - 1]}.rho";\n`;
     f += `fn v${i}() -> i32 {\n  return ${r.int(1, 20)}${i > 0 ? ` + ${names[i - 1]}::v${i - 1}()` : ""};\n}\n`;
+    // An occasional comment gives the formatter oracle real material here:
+    // the never-lose-a-comment law applies to every file of a project.
+    f = sprinkleComment(r, f);
     files.push([names[i] + ".rho", f]);
   }
   // main calls every module's fn, so it imports every module directly:
@@ -1313,7 +1482,7 @@ function genMulti(r) {
     mainImports += `import "${names[i]}.rho";\n`;
     mainCalls += `  let _ = ${names[i]}::v${i}();\n`;
   }
-  files.push(["main.rho", `${mainImports}fn main() -> i32 {\n${mainCalls}  return 0;\n}\n`]);
+  files.push(["main.rho", sprinkleComment(r, `${mainImports}fn main() -> i32 {\n${mainCalls}  return 0;\n}\n`)]);
   return files;
 }
 
@@ -1828,10 +1997,46 @@ async function fuzzSeed(r, seed, mode, label) {
       });
       const res = pc.result;
       if (res.ok) {
-        await runCompiled(res.wasm, label, seed, "multi", files.map((f) => f[0]).join(", "));
-        // The formatted rerun would need the whole project, not one file.
-        fmtSemSkipped++;
-        fmtSkip.multiFile++;
+        const orig = await runCompiled(res.wasm, label, seed, "multi", files.map((f) => f[0]).join(", "));
+        // The whole project goes through the formatter: every file must
+        // satisfy the structural contract, and when formatting changed any
+        // file, the reformatted project must compile and behave identically.
+        let changed = false;
+        const fmtTable = new Map();
+        for (const [name, src] of files) {
+          const fres = checkFormatter(src, label, seed, "multi");
+          if (fres === null) {
+            fmtTable.set(name, src);
+            continue;
+          }
+          if (fres.text !== src) changed = true;
+          fmtTable.set(name, fres.text);
+        }
+        if (orig === null) {
+          fmtSemSkipped++;
+          fmtSkip.noRunnableMain++;
+        } else if (!changed) {
+          fmtSemSkipped++;
+          fmtSkip.unchanged++;
+        } else {
+          const fpc = compileProject(fmtTable.get("main.rho"), {
+            path: "main.rho",
+            resolve: (p) => fmtTable.get(p.replace(/^\.\//, "")) ?? null,
+          });
+          spanLaw(fpc.result.diagnostics, files.map((f) => f[1]).join("\n---\n"), label, seed, "multi");
+          if (!fpc.result.ok) {
+            fail(label, seed, "multi", files.map((f) => f[1]).join("\n---\n"), `formatted project no longer compiles: ${fpc.result.diagnostics[0]?.message}`);
+          } else {
+            const frun = await runCompiled(fpc.result.wasm, label, seed, "multi", files.map((f) => f[0]).join(", "));
+            if (frun === null) {
+              fail(label, seed, "multi", files.map((f) => f[1]).join("\n---\n"), "formatted project exits where the original did not");
+            } else {
+              if (frun.out !== orig.out) fail(label, seed, "multi", files.map((f) => f[1]).join("\n---\n"), `formatter changed behavior (multi): stdout ${JSON.stringify(orig.out)} -> ${JSON.stringify(frun.out)}`);
+              if (!typeEq(frun.ret, orig.ret)) fail(label, seed, "multi", files.map((f) => f[1]).join("\n---\n"), `formatter changed behavior (multi): main() ${orig.ret} -> ${frun.ret}`);
+              fmtSemCompared++;
+            }
+          }
+        }
       } else {
         spanLaw(res.diagnostics, files.map((f) => f.join("\n")).join("\n---\n"), label, seed, "multi");
       }
