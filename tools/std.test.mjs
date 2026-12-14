@@ -1962,7 +1962,16 @@ describe("std/bytesio", () => {
       "rbexh=err exhausted@4",
       "wbytes=44 254 254 255 255 254 254 255 255 255 255 255 255 254 254 255 255 255 255 255 255 255 255 255 255 255 255 255 255 254 ",
       "wback=ok -2@22 ok -2@30",
-      "wbdst=198 src=987",
+      // extendFrom: dst=[1] extended from src=[9,8] then from an empty
+      // buffer; src was overwritten at 0 and pushed to afterwards, which
+      // dst never felt (the copy law). The empty-dst extend copies the
+      // mutated src; both-empty appends nothing; the aliased b+b extend
+      // doubles the buffer (the length is read once, so the appended copy
+      // is the ORIGINAL contents).
+      "ef dst=198 src=587",
+      "efempty-dst=587",
+      "efboth-empty=0",
+      "efalias=7878",
       "chain=3:ABC:300",
       "",
     ]);
@@ -3771,7 +3780,12 @@ describe("std second batch: unused imports stay out of the binary", () => {
     ["bigint", "bigint::fromI64(5).len()", 400, 1000],
     ["omap", "omap::omapLen(omap::omapNew(\"\", fn(a: i32, b: i32) -> bool {\n  a < b\n}))", 400, 1000],
     ["text", "text::compare(\"a\", \"b\")", 400, 1000],
-    ["inflate", "match inflate::inflateRaw(bytes_new()) {\n    Result::Ok(b) => b.len(),\n    Result::Err(_) => 0,\n  }", 2000, 3000],
+    // The bound moved 2000 -> 2400 when inflate grew its bytesio import
+    // edge (extendFrom): an unused inflate import now drags bytesio's
+    // retained BIOErr message literals through the edge too (measured
+    // 1852 -> 1996). No bytesio CODE is retained — calling pulls the unit
+    // in, and the unused bytesio row below stays at its own bound.
+    ["inflate", "match inflate::inflateRaw(bytes_new()) {\n    Result::Ok(b) => b.len(),\n    Result::Err(_) => 0,\n  }", 2400, 3000],
   ];
   const helloOnly = compileProject("fn main() -> i32 {\n  0\n}\n", {
     path: join(root, "main.rho"),
