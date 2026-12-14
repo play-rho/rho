@@ -381,6 +381,43 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   fixture suite pins the streams bit-exactly). Callers that know the final
   size still reserve it first (`Bytes.new(dst.len() + src.len())`), the
   known-size-builder law the wrappers already follow.
+- Diagnostic codes re-numbered into a documented, gap-free family scheme
+  (messages byte-identical — only codes moved). Codes were already grouped by
+  phase into blocks (lexer `E0001`-`E0009`, parser `E0100`, checker/driver
+  `E02xx`, emit `E0900`, warnings `W02xx`), but every checker error spoke with
+  one `E0200` voice, leaving `E0203`-`E0209` an unexplained hole. The checker's
+  lump is now split into family codes, each raise site carrying exactly one:
+  `E0203` deferred init / use-before-assign, `E0204` match patterns and
+  exhaustiveness, `E0205` calls / overloads / builtin argument errors,
+  `E0206` traits / impls / `dyn` / method resolution, `E0207` generics /
+  inference / instantiation limits, `E0208` closures / captures, `E0209`
+  checker-level module/path rules. Kept as they were: the lexer codes,
+  `E0008` (the phase-wide truncation note), `E0100`, `E0200` itself (now the
+  documented fallback voice for general type/binding errors and anything a
+  site does not place in a family), the export/extern boundary pair
+  `E0201`/`E0202`, the project driver's `E0210`-`E0212`, the emit tripwire
+  `E0900`, and the warning voice `W0200`. Old-to-new, by what a diagnostic
+  says: "not assigned yet" `E0200`→`E0203`; match/pattern/variant-in-pattern/
+  destructuring errors `E0200`→`E0204`; "not callable" / "undefined function" /
+  "expects N arguments" / "no overload" / builtin-signature and enum-constructor
+  call errors `E0200`→`E0205`; trait/impl/method/dyn and operator-overload-impl
+  errors `E0200`→`E0206`; "cannot infer" / type-argument and type-parameter
+  errors / instantiation runaway `E0200`→`E0207`; "moved into a closure" /
+  method-value capture errors `E0200`→`E0208`; unsupported imports and
+  malformed `A::B::C` paths `E0200`→`E0209`. Everything else keeps `E0200`.
+  The policy — phase blocks, one code per family, contiguous allocation,
+  numbers never reused or skipped — is now spelled out in the spec's
+  Diagnostics section (mirrored on the website), and the whole set is pinned by
+  a new drift census (`packages/compiler/test/diagnostics-codes.test.ts`)
+  that walks the compiled diagnostic surface and fails if it, the exported
+  table and either spec page ever disagree. The table itself is now data:
+  the new `@play-rho/compiler/diagnostics` subpath exports one row per
+  allocated code (phase, family, summary, example message) alongside the
+  `builtins-doc` tables. Downstream surfaces pick the codes up: the
+  playground's problems list badges each diagnostic with its muted family
+  code (`LocatedDiagnostic` now carries `code`), and the LSP's published
+  diagnostics keep carrying codes end-to-end (pinned by a new lsp test).
+
 - Known-size `Bytes` builders preallocate. `inflate`'s stored-block writers
   size their output exactly (`deflateStoreRaw` computes `n + 5 * blocks`
   before the loop; `zlibCompressStored` and `gzipCompressStored` hoist the

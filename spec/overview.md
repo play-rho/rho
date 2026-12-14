@@ -849,26 +849,62 @@ transformed bodies like any lowered loop.
 ### Diagnostics
 
 Every diagnostic carries a stable code, a source span, a severity (`error` or
-`warning`) and a plain-English message. Codes are grouped by phase, not per site —
-each phase speaks with one voice, and a message is pinned by at least one test:
+`warning`) and a plain-English message. Codes are grouped by phase into blocks, and
+inside a block each family of errors holds exactly one code — the compiler's own
+table (`@play-rho/compiler/diagnostics`) is the single source of truth for the set,
+and a census test fails the build the moment the compiled diagnostic surface, this
+table and the two spec pages disagree. The allocation policy:
 
-| codes | phase | meaning |
-|---|---|---|
-| `E0001`–`E0007`, `E0009` | lexer | unterminated block comment, string or char literal; malformed numeric literal, escape sequence or digit run; unexpected character |
-| `E0008` | all phases | truncation note appended when a phase stops reporting (see below) |
-| `E0100` | parser | syntax errors — `expected X, found Y`, misplaced tokens, nesting overflow |
-| `E0200` | type checker | type mismatches, undefined names, move/capture violations, pattern and exhaustiveness errors, generic-instantiation runaway, duplicate definitions |
-| `E0210` | project driver | import path and module-name errors (empty, absolute, non-`.rho`, reserved or duplicate module names, imports in non-root files) |
-| `E0211` | project driver | cannot resolve an import to a file |
-| `E0212` | project driver | an import is ambiguous: it resolves to both a local file and a dependency's file |
-| `E0900` | emit | internal: the RC balance verifier disagreed with the inserted counts — a compiler bug, never caused by user input |
-| `W0200` | type checker | warnings: field-less structs, discarded `if` values, unreachable match arms |
+- Codes are grouped by phase into blocks: `E0001`–`E0009` lexing, `E0100` parsing,
+  `E02xx` type checking and the project driver, `E0900` emission, `W02xx` checker
+  warnings.
+- Inside a block each family holds one code, allocated contiguously: the next new
+  family takes the next unallocated number in its block, and numbers are never
+  reused or skipped, so a block stays gap-free: the checker block is fully
+  allocated through `E0212`, and the next checker family takes the next number
+  after the highest allocated one.
+- `E0200` is the checker's fallback voice: the general type/binding errors, and
+  anything a raise site does not place in a family. Every other checker family owns
+  its code outright, and every raise site carries exactly one family code (or the
+  fallback).
+- `E0008` is phase-wide, not a family: it is the truncation note any phase appends
+  when it stops reporting. Warnings speak with one voice, `W0200`, and a message is
+  pinned by at least one test.
+
+| code | phase | family | covers |
+|---|---|---|---|
+| `E0001` | lexer | comment scanning | unterminated block comment |
+| `E0002` | lexer | radix literals | malformed hex/binary literal: missing digits or an invalid digit run |
+| `E0003` | lexer | float literals | an exponent with no digits |
+| `E0004` | lexer | literal suffixes | unknown numeric literal suffix |
+| `E0005` | lexer | string escapes | malformed escape sequence in a string literal |
+| `E0006` | lexer | string literals | unterminated string literal |
+| `E0007` | lexer | character literals | bad escape, empty, multi-character or unterminated char literal |
+| `E0008` | all phases | report limit | truncation note appended when a phase stops reporting (see below) |
+| `E0009` | lexer | unknown characters | a character that starts no token |
+| `E0100` | parser | syntax | every syntax error — `expected X, found Y`, misplaced tokens, nesting overflow |
+| `E0200` | type checker | types & bindings (fallback) | general type errors: mismatches, undefined names, casts, operators, comparisons, assignments, returns, loop labels, literal ranges, duplicate definitions — and the fallback for anything unmatched |
+| `E0201` | type checker | export boundary | a `pub fn` export violates the export contract |
+| `E0202` | type checker | extern boundary | an `extern` declaration violates the host ABI boundary |
+| `E0203` | type checker | deferred init | use of a deferred binding before its initializing assignment |
+| `E0204` | type checker | match & patterns | match scrutinee/guard/arm errors, non-exhaustive matches, unreachable or malformed patterns, destructuring |
+| `E0205` | type checker | calls & overloads | call errors: not-callable values, undefined functions, argument counts and types, overload resolution, builtin and enum-constructor calls |
+| `E0206` | type checker | traits, impls & methods | trait declarations and bounds, impl conformance, `dyn` trait objects, method resolution, operator-overload impls |
+| `E0207` | type checker | generics & inference | type parameters and type arguments, inference failures, runaway/limit-bounded generic instantiation |
+| `E0208` | type checker | closures & captures | closure rules: capture/move violations into closures and method values, closure return and parameter errors |
+| `E0209` | type checker | modules & paths | checker-level module rules: unsupported imports, malformed `A::B::C` paths |
+| `E0210` | project driver | import paths & module names | empty, absolute, non-`.rho`, reserved or duplicate module names, imports in non-root files, a `main` in an imported file |
+| `E0211` | project driver | unresolved imports | an import cannot be resolved to a file |
+| `E0212` | project driver | ambiguous imports | an import resolves to both a local file and a dependency's file |
+| `E0900` | emit | RC balance tripwire | internal: the RC balance verifier disagreed with the inserted counts — a compiler bug, never caused by user input |
+| `W0200` | type checker | warnings (fallback) | warnings: field-less structs, discarded `if` values, unreachable match arms |
 
 A phase stops reporting after 100 diagnostics and appends one `E0008` note ("too many
 diagnostics; stopped reporting after 100"), so pathological input produces a bounded
 report and a bounded run. Messages follow one style: sentence case, identifiers and
 types in single quotes, `expected X, found Y` for syntax, and a repair hint wherever
-the fix is not obvious from the span.
+the fix is not obvious from the span. Message wording never changes a code's family,
+and renumbering keeps messages byte-identical — the pins assert both.
 
 ## 6. Roadmap
 

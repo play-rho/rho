@@ -72,21 +72,21 @@ describe("never-fired declaration diagnostics", () => {
   it("rejects a type parameter that shadows a known type name", () => {
     expectDiag("struct P[i32] {}\nfn main() -> i32 { 0 }", {
       message: "type parameter 'i32' shadows a known type name; choose another name",
-      code: "E0200",
+      code: "E0207",
     });
   });
 
   it("rejects duplicate type parameters", () => {
     expectDiag("struct P[T, T] {}\nfn main() -> i32 { 0 }", {
       message: "duplicate type parameter 'T'",
-      code: "E0200",
+      code: "E0207",
     });
   });
 
   it("rejects an unknown trait in a dyn field type, naming the field", () => {
     expectDiag("struct S[T] { f: dyn Nope }\nfn main() -> i32 { 0 }", {
       message: "unknown trait 'Nope' in 'dyn Nope' in field 'f' of struct 'S'",
-      code: "E0200",
+      code: "E0206",
       start: 17,
       end: 25,
     });
@@ -99,7 +99,7 @@ describe("never-fired declaration diagnostics", () => {
     // ...and the generic-arity check inside the same walk must fire.
     expectDiag("struct S[T] { f: Option[T, T] }\nfn main() -> i32 { 0 }", {
       message: "type 'Option' expects 1 type argument(s), found 2",
-      code: "E0200",
+      code: "E0207",
     });
   });
 
@@ -116,7 +116,7 @@ describe("never-fired declaration diagnostics", () => {
     expectDiag("fn f() -> i32 { 1 }\nfn f() -> i32 { 2 }\nfn main() -> i32 { 0 }", {
       message:
         "function 'f' is already defined with the same parameter types () -> i32; an overload must differ in arity or parameter types",
-      code: "E0200",
+      code: "E0205",
     });
     expectDiag("fn rho_x() -> i32 { 1 }\nfn main() -> i32 { 0 }", {
       message: "function name 'rho_x' is reserved",
@@ -136,7 +136,7 @@ describe("never-fired declaration diagnostics", () => {
   it("rejects an impl of an unknown trait, spanned on the trait name", () => {
     expectDiag("struct S { x: i32 }\nimpl Nope for S {}\nfn main() -> i32 { 0 }", {
       message: "unknown trait 'Nope'",
-      code: "E0200",
+      code: "E0206",
       start: 25,
       end: 29,
     });
@@ -149,7 +149,7 @@ describe("never-fired declaration diagnostics", () => {
     const result = check("struct A[T] { x: A[A[T]] }\nfn main() -> i32 { let a = A[i32] { x: 1 }; 0 }");
     const hit = result.diagnostics.find((d) => d.message.startsWith("generic instantiation depth limit"));
     assert.ok(hit !== undefined, JSON.stringify(result.diagnostics.map((d) => d.message)));
-    assert.equal(hit.code, "E0200");
+    assert.equal(hit.code, "E0207");
     assert.ok(
       hit.message.startsWith("generic instantiation depth limit (64) exceeded while instantiating 'A["),
       hit.message.slice(0, 120),
@@ -161,7 +161,7 @@ describe("never-fired declaration diagnostics", () => {
     const result = check("fn f[T](x: T) -> i32 { f((x, x)) }\nfn main() -> i32 { f(1) }");
     const hit = result.diagnostics.find((d) => d.message.startsWith("generic instantiation is runaway"));
     assert.ok(hit !== undefined, JSON.stringify(result.diagnostics.map((d) => d.message)));
-    assert.equal(hit.code, "E0200");
+    assert.equal(hit.code, "E0207");
     assert.equal(
       hit.message,
       "generic instantiation is runaway: the instance name of 'f' exceeds 4096 characters, so a generic type or function recurses without converging",
@@ -175,7 +175,7 @@ describe("never-fired expression diagnostics", () => {
       "trait T { fn m(self) -> i32 }\nstruct S { x: i32 }\nfn main() -> i32 { let s = S { x: 1 }; let d = s as dyn T; d.m() }",
       {
         message: "cannot cast 'S' to 'dyn T': 'S' does not implement 'T'",
-        code: "E0200",
+        code: "E0206",
         start: 97,
         end: 107,
       },
@@ -187,7 +187,7 @@ describe("never-fired expression diagnostics", () => {
       "trait T { fn m(self) -> i32 }\nfn main() -> i32 { let d = 5 as dyn T; d.m() }",
       {
         message: "cannot cast 'i32' to 'dyn T': only a value whose type implements 'T' can become a trait object",
-        code: "E0200",
+        code: "E0206",
       },
     );
   });
@@ -200,7 +200,7 @@ describe("never-fired expression diagnostics", () => {
       {
         message:
           "method 'f' of the impl 'A for S' does not match the trait's parameter types; the trait object's vtable would forward the wrong types",
-        code: "E0200",
+        code: "E0206",
         start: 159,
         end: 169,
       },
@@ -221,7 +221,7 @@ describe("never-fired expression diagnostics", () => {
       "trait Greeter { fn greet(self, who: string) -> i32 }\nstruct S { x: i32 }\nimpl Greeter for S { fn greet(self, who: string) -> i32 { self.x } }\nfn main() -> i32 { let s = S { x: 1 }; let d = s as dyn Greeter; d.greet() }",
       {
         message: "method 'Greeter::greet' expects 1 argument(s), found 0",
-        code: "E0200",
+        code: "E0206",
       },
     );
   });
@@ -231,7 +231,7 @@ describe("never-fired expression diagnostics", () => {
       "trait A { fn f(self) -> i32 }\ntrait B { fn g(self) -> i32 }\nstruct S { x: i32 }\nimpl A for S { fn f(self) -> i32 { self.x } }\nimpl B for S { fn g(self) -> i32 { self.x } }\nfn main() -> i32 { let s = S { x: 1 }; let d = s as dyn A; d.g() }",
       {
         message: "trait 'A' has no method 'g'",
-        code: "E0200",
+        code: "E0206",
       },
     );
   });
@@ -242,7 +242,7 @@ describe("never-fired expression diagnostics", () => {
       {
         message:
           "method 'f' is already defined on 'S'; impl methods are not overloadable — a call dispatches on the receiver's type, so a method name is unique per type",
-        code: "E0200",
+        code: "E0206",
       },
     );
   });
@@ -252,7 +252,7 @@ describe("never-fired expression diagnostics", () => {
       "enum E { A(i32), B }\nfn f(e: E) -> i32 { match e { A => 1, B => 2 } }\nfn main() -> i32 { 0 }",
       {
         message: "variant 'E::A' has a payload; use 'A(binding)'",
-        code: "E0200",
+        code: "E0204",
       },
     );
   });
@@ -262,7 +262,7 @@ describe("never-fired expression diagnostics", () => {
       "enum C { R }\nenum E { A }\nfn f(c: C) -> i32 { match c { E::A => 1, C::R => 2 } }\nfn main() -> i32 { 0 }",
       {
         message: "pattern refers to enum 'E' but scrutinee is 'C'",
-        code: "E0200",
+        code: "E0204",
       },
     );
   });
@@ -272,7 +272,7 @@ describe("never-fired expression diagnostics", () => {
       "enum E { A }\nfn f(e: E) -> i32 { match e { E::A => 1, E::B => 2 } }\nfn main() -> i32 { 0 }",
       {
         message: "enum 'E' has no variant 'B'",
-        code: "E0200",
+        code: "E0204",
         start: 54,
         end: 58,
       },
@@ -302,11 +302,11 @@ describe("never-fired builtin free-call diagnostics", () => {
   it("array builtins: arity, receiver and argument types", () => {
     expectDiag("fn main() -> i32 { let a: Array[i32] = array_new(); array_pop(a, a) }", {
       message: "array_pop expects 1 argument, found 2",
-      code: "E0200",
+      code: "E0205",
     });
     expectDiag("fn main() -> i32 { let a: Array[i32] = array_new(); array_set(a, 0) }", {
       message: "array_set expects 3 arguments, found 2",
-      code: "E0200",
+      code: "E0205",
     });
     expectDiag('fn main() -> i32 { let mut a: Array[i32] = array_new(); a.push(1); array_set(a, "s", 1); 0 }', {
       message: "array_set index: expected 'i32', found 'string'",
@@ -318,18 +318,18 @@ describe("never-fired builtin free-call diagnostics", () => {
     });
     expectDiag("fn main() -> i32 { array_len(5) }", {
       message: "array_len expects Array[T], found 'i32'",
-      code: "E0200",
+      code: "E0205",
     });
   });
 
   it("map builtins: arity, receiver and key types", () => {
     expectDiag("fn main() -> i32 { let m: Map[i32, i32] = map_new(); map_has(m) }", {
       message: "map_has expects 2 arguments, found 1",
-      code: "E0200",
+      code: "E0205",
     });
     expectDiag("fn main() -> i32 { map_has(5, 1) }", {
       message: "map_has expects Map[K, V], found 'i32'",
-      code: "E0200",
+      code: "E0205",
     });
     expectDiag('fn main() -> i32 { let m: Map[i32, i32] = map_new(); map_has(m, "s") }', {
       message: "map_has key: expected 'i32', found 'string'",
@@ -344,7 +344,7 @@ describe("never-fired builtin free-call diagnostics", () => {
   it("set builtins: arity, receiver and value types", () => {
     expectDiag("fn main() -> i32 { let s: Set[i32] = set_new(); set_has(s) }", {
       message: "set_has expects 2 arguments, found 1",
-      code: "E0200",
+      code: "E0205",
     });
     expectDiag('fn main() -> i32 { let s: Set[i32] = set_new(); set_has(s, "x") }', {
       message: "set_has value: expected 'i32', found 'string'",
@@ -352,24 +352,24 @@ describe("never-fired builtin free-call diagnostics", () => {
     });
     expectDiag('fn main() -> i32 { set_remove("s", 1) }', {
       message: "set_remove expects Set[T], found 'string'",
-      code: "E0200",
+      code: "E0205",
     });
   });
 
   it("string-scan builtins: arity errors, spanned on the whole call", () => {
     expectDiag('fn main() -> i32 { str_chars("ab", 1) }', {
       message: "str_chars expects 1 argument, found 2",
-      code: "E0200",
+      code: "E0205",
       start: 19,
       end: 37,
     });
     expectDiag('fn main() -> i32 { str_char_at("ab") }', {
       message: "str_char_at expects 2 arguments, found 1",
-      code: "E0200",
+      code: "E0205",
     });
     expectDiag('fn main() -> i32 { str_chars_count("ab", 1) }', {
       message: "str_chars_count expects 1 argument, found 2",
-      code: "E0200",
+      code: "E0205",
     });
   });
 });
@@ -388,7 +388,7 @@ describe("never-fired parser diagnostics", () => {
   it("parses a multi-segment dyn name and fails in the checker with the joined name", () => {
     expectDiag("fn f(d: dyn A::B) -> i32 { 0 }\nfn main() -> i32 { 0 }", {
       message: "unknown trait 'A::B' in 'dyn A::B'",
-      code: "E0200",
+      code: "E0206",
       start: 8,
       end: 16,
     });
@@ -472,7 +472,7 @@ describe("diagnostics from the inference and dispatch edges (2026 audit)", () =>
   it("rejects a call whose callee value is not a function", () => {
     expectDiag("fn main() -> i32 { let x = 5; x() }", {
       message: "value of type 'i32' is not callable",
-      code: "E0200",
+      code: "E0205",
     });
   });
 
@@ -486,32 +486,32 @@ describe("diagnostics from the inference and dispatch edges (2026 audit)", () =>
   it("rejects a variant payload count mismatch in both directions", () => {
     expectDiag("enum E { V(i32) }\nfn main() -> i32 { let _e = E::V(1, 2); 0 }", {
       message: "variant 'E::V' expects 1 payload value(s), found 2",
-      code: "E0200",
+      code: "E0205",
     });
     expectDiag("enum E { V(i32) }\nfn main() -> i32 { let _e = E::V(); 0 }", {
       message: "variant 'E::V' expects 1 payload value(s), found 0",
-      code: "E0200",
+      code: "E0205",
     });
   });
 
   it("rejects calling a method of a dyn trait that the trait never declared", () => {
     expectDiag(
       "trait T { fn a(self) -> i32; }\nfn f(d: dyn T) -> i32 { d.b() }\nfn main() -> i32 { 0 }",
-      { message: "trait 'T' has no method 'b'", code: "E0200" },
+      { message: "trait 'T' has no method 'b'", code: "E0206" },
     );
   });
 
   it("rejects a dyn method call with the wrong argument count", () => {
     expectDiag(
       "trait T { fn a(self, x: i32) -> i32; }\nstruct S {}\nimpl T for S { fn a(self, x: i32) -> i32 { x } }\nfn f(d: dyn T) -> i32 { d.a(1, 2) }\nfn main() -> i32 { 0 }",
-      { message: "method 'T::a' expects 1 argument(s), found 2", code: "E0200" },
+      { message: "method 'T::a' expects 1 argument(s), found 2", code: "E0206" },
     );
   });
 
   it("rejects array_pop on a non-array", () => {
     expectDiag("fn main() -> i32 { array_pop(5) }", {
       message: "array_pop expects Array[T], found 'i32'",
-      code: "E0200",
+      code: "E0205",
     });
   });
 
@@ -521,7 +521,7 @@ describe("diagnostics from the inference and dispatch edges (2026 audit)", () =>
       {
         message:
           "method 'm' is already defined on 'S'; impl methods are not overloadable — a call dispatches on the receiver's type, so a method name is unique per type",
-        code: "E0200",
+        code: "E0206",
       },
     );
     // The same message covers two trait impls colliding on one type.
@@ -530,7 +530,7 @@ describe("diagnostics from the inference and dispatch edges (2026 audit)", () =>
       {
         message:
           "method 'm' is already defined on 'S'; impl methods are not overloadable — a call dispatches on the receiver's type, so a method name is unique per type",
-        code: "E0200",
+        code: "E0206",
       },
     );
   });
@@ -538,7 +538,7 @@ describe("diagnostics from the inference and dispatch edges (2026 audit)", () =>
   it("rejects a method without a self parameter at its call site", () => {
     expectDiag(
       "struct S {}\nimpl S { fn m() -> i32 { 1 } }\nfn main() -> i32 { S{}.m() }",
-      { message: "method 'm' must take 'self' as its first parameter", code: "E0200" },
+      { message: "method 'm' must take 'self' as its first parameter", code: "E0206" },
     );
   });
 
@@ -576,7 +576,7 @@ describe("diagnostics from the inference and dispatch edges (2026 audit)", () =>
       {
         message:
           "cannot move 's' into a method value: 's' is a mutable capture held in a shared cell",
-        code: "E0200",
+        code: "E0208",
       },
     );
   });

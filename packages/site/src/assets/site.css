@@ -1604,6 +1604,15 @@ footer a:hover {
   color: var(--muted);
 }
 
+.issue-list .dcode {
+  flex: none;
+  padding-top: 2px;
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 0.85em;
+  opacity: 0.9;
+}
+
 .issue-list .is-warning {
   color: var(--ok);
 }

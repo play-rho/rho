@@ -1353,6 +1353,7 @@ class Checker {
         this.error(
           `cannot use '${name}': it is not assigned yet — a 'let ${name}: ...' binding starts unassigned and reads only after its first assignment`,
           span,
+          "E0203",
         );
         return;
       }
@@ -1363,6 +1364,7 @@ class Checker {
         this.error(
           `cannot use '${name}': it was moved into a closure and is no longer usable here`,
           span,
+          "E0208",
         );
       }
       return;
@@ -1388,6 +1390,7 @@ class Checker {
       this.error(
         `cannot use '${name}': it was moved into a closure and is no longer usable here`,
         span,
+        "E0208",
       );
       return;
     }
@@ -1407,6 +1410,7 @@ class Checker {
         this.error(
           `cannot move '${name}' into a closure inside a loop; '${name}' is declared outside the loop body and would be read again after being moved`,
           span,
+          "E0208",
         );
       }
     }
@@ -1475,7 +1479,7 @@ class Checker {
     for (const item of module.items) {
       if (item.kind !== "TraitDecl") continue;
       if (this.traits.has(item.name)) {
-        this.error(`trait '${item.name}' is already defined`, item.nameSpan);
+        this.error(`trait '${item.name}' is already defined`, item.nameSpan, "E0206");
         continue;
       }
       for (const method of item.methods) {
@@ -1483,6 +1487,7 @@ class Checker {
           this.error(
             `trait method '${method.name}' must take 'self' as its first parameter`,
             method.nameSpan,
+            "E0206",
           );
         }
       }
@@ -1555,6 +1560,7 @@ class Checker {
         this.error(
           "import declarations are not supported yet: a program is a single file",
           item.span,
+          "E0209",
         );
       }
     }
@@ -1622,13 +1628,14 @@ class Checker {
     const seen = new Set<string>();
     for (const param of typeParams) {
       if (seen.has(param)) {
-        this.error(`duplicate type parameter '${param}'`, nameSpan);
+        this.error(`duplicate type parameter '${param}'`, nameSpan, "E0207");
         return false;
       }
       if (Checker.RESERVED_TYPE_NAMES.has(param)) {
         this.error(
           `type parameter '${param}' shadows a known type name; choose another name`,
           nameSpan,
+          "E0207",
         );
         return false;
       }
@@ -1646,7 +1653,7 @@ class Checker {
   private validateTypeExprInScope(te: TypeExpr, params: string[], where: string): void {
     if (te.kind === "DynTypeExpr") {
       if (!this.traits.has(te.name)) {
-        this.error(`unknown trait '${te.name}' in 'dyn ${te.name}' in ${where}`, te.span);
+        this.error(`unknown trait '${te.name}' in 'dyn ${te.name}' in ${where}`, te.span, "E0206");
       }
       return;
     }
@@ -1658,7 +1665,7 @@ class Checker {
     if (te.name === "Self" && this.currentSelfType !== undefined) return;
     if (params.includes(te.name)) {
       if (te.typeArgs.length > 0) {
-        this.error(`type parameter '${te.name}' cannot take type arguments`, te.span);
+        this.error(`type parameter '${te.name}' cannot take type arguments`, te.span, "E0207");
       }
       return;
     }
@@ -1674,6 +1681,7 @@ class Checker {
           this.error(
             `type '${te.name}' expects ${decl.typeParams!.length} type argument(s), found ${te.typeArgs.length}`,
             te.span,
+            "E0207",
           );
         }
       } else if (arity === undefined) {
@@ -1682,6 +1690,7 @@ class Checker {
         this.error(
           `type '${te.name}' expects ${arity} type argument(s), found ${te.typeArgs.length}`,
           te.span,
+          "E0207",
         );
       }
       for (const arg of te.typeArgs) {
@@ -1710,6 +1719,7 @@ class Checker {
         this.error(
           `type parameter '${param}' does not appear in any ${what} type of '${name}', so it cannot be inferred; it must appear in at least one ${what} type`,
           nameSpan,
+          "E0207",
         );
       }
     }
@@ -1725,13 +1735,14 @@ class Checker {
       const seen = new Set<string>();
       for (const trait of bound.traits) {
         if (!this.traits.has(trait.name)) {
-          this.error(`unknown trait '${trait.name}' in the bound of type parameter '${bound.param}' of '${declName}'`, trait.nameSpan);
+          this.error(`unknown trait '${trait.name}' in the bound of type parameter '${bound.param}' of '${declName}'`, trait.nameSpan, "E0206");
           continue;
         }
         if (seen.has(trait.name)) {
           this.error(
             `duplicate trait '${trait.name}' in the bound of type parameter '${bound.param}' of '${declName}'`,
             trait.nameSpan,
+            "E0206",
           );
           continue;
         }
@@ -1782,6 +1793,7 @@ class Checker {
           this.error(
             `'${typeName(concrete)}' does not implement '${trait.name}' (bound of parameter '${bound.param}' in '${declName}')`,
             span,
+            "E0206",
           );
         }
       }
@@ -1858,7 +1870,7 @@ class Checker {
     if (typeExpr.typeArgs.length > 0) {
       if (typeExpr.name === "Option") {
         if (typeExpr.typeArgs.length !== 1) {
-          this.error(`type 'Option' expects 1 type argument(s), found ${typeExpr.typeArgs.length}`, typeExpr.span);
+          this.error(`type 'Option' expects 1 type argument(s), found ${typeExpr.typeArgs.length}`, typeExpr.span, "E0207");
           return { kind: "error" };
         }
         const inner = this.resolveTypeExpr(typeExpr.typeArgs[0]!);
@@ -1867,7 +1879,7 @@ class Checker {
       }
       if (typeExpr.name === "Result") {
         if (typeExpr.typeArgs.length !== 2) {
-          this.error(`type 'Result' expects 2 type argument(s), found ${typeExpr.typeArgs.length}`, typeExpr.span);
+          this.error(`type 'Result' expects 2 type argument(s), found ${typeExpr.typeArgs.length}`, typeExpr.span, "E0207");
           return { kind: "error" };
         }
         const okT = this.resolveTypeExpr(typeExpr.typeArgs[0]!);
@@ -1877,20 +1889,20 @@ class Checker {
       }
       if (typeExpr.name === "weak") {
         if (typeExpr.typeArgs.length !== 1) {
-          this.error(`type 'weak' expects 1 type argument(s), found ${typeExpr.typeArgs.length}`, typeExpr.span);
+          this.error(`type 'weak' expects 1 type argument(s), found ${typeExpr.typeArgs.length}`, typeExpr.span, "E0207");
           return { kind: "error" };
         }
         const inner = this.resolveTypeExpr(typeExpr.typeArgs[0]!);
         if (inner.kind === "error") return inner;
         if (!isHeap(inner)) {
-          this.error(`weak[T] requires a heap-allocated type, found '${typeName(inner)}'`, typeExpr.span);
+          this.error(`weak[T] requires a heap-allocated type, found '${typeName(inner)}'`, typeExpr.span, "E0207");
           return { kind: "error" };
         }
         return { kind: "weak", inner };
       }
       if (typeExpr.name === "Array") {
         if (typeExpr.typeArgs.length !== 1) {
-          this.error(`type 'Array' expects 1 type argument(s), found ${typeExpr.typeArgs.length}`, typeExpr.span);
+          this.error(`type 'Array' expects 1 type argument(s), found ${typeExpr.typeArgs.length}`, typeExpr.span, "E0207");
           return { kind: "error" };
         }
         const elem = this.resolveTypeExpr(typeExpr.typeArgs[0]!);
@@ -1899,7 +1911,7 @@ class Checker {
       }
       if (typeExpr.name === "Map") {
         if (typeExpr.typeArgs.length !== 2) {
-          this.error(`type 'Map' expects 2 type argument(s), found ${typeExpr.typeArgs.length}`, typeExpr.span);
+          this.error(`type 'Map' expects 2 type argument(s), found ${typeExpr.typeArgs.length}`, typeExpr.span, "E0207");
           return { kind: "error" };
         }
         const key = this.resolveTypeExpr(typeExpr.typeArgs[0]!);
@@ -1910,7 +1922,7 @@ class Checker {
       }
       if (typeExpr.name === "Set") {
         if (typeExpr.typeArgs.length !== 1) {
-          this.error(`type 'Set' expects 1 type argument(s), found ${typeExpr.typeArgs.length}`, typeExpr.span);
+          this.error(`type 'Set' expects 1 type argument(s), found ${typeExpr.typeArgs.length}`, typeExpr.span, "E0207");
           return { kind: "error" };
         }
         const elem = this.resolveTypeExpr(typeExpr.typeArgs[0]!);
@@ -1925,6 +1937,7 @@ class Checker {
           this.error(
             `type '${genericDecl.name}' expects ${genericDecl.typeParams!.length} type argument(s), found ${typeExpr.typeArgs.length}`,
             typeExpr.span,
+            "E0207",
           );
           return { kind: "error" };
         }
@@ -1941,6 +1954,7 @@ class Checker {
       this.error(
         `generic type '${genericDecl.name}' requires type arguments; write '${genericDecl.name}[${genericDecl.typeParams!.join(", ")}]' with concrete types`,
         typeExpr.span,
+        "E0207",
       );
       return { kind: "error" };
     }
@@ -1964,7 +1978,7 @@ class Checker {
   private resolveDynType(typeExpr: DynTypeExpr): RhoType {
     const traitDecl = this.traits.get(typeExpr.name);
     if (traitDecl === undefined) {
-      this.error(`unknown trait '${typeExpr.name}' in 'dyn ${typeExpr.name}'`, typeExpr.span);
+      this.error(`unknown trait '${typeExpr.name}' in 'dyn ${typeExpr.name}'`, typeExpr.span, "E0206");
       return { kind: "error" };
     }
     if (!canBeTraitObject(traitDecl)) {
@@ -1974,6 +1988,7 @@ class Checker {
       this.error(
         `'dyn ${typeExpr.name}' has no trait-object form: ${why}; bound a type parameter with '[T: ${typeExpr.name}]' instead — 'dyn' is for traits whose signatures stay concrete`,
         typeExpr.span,
+        "E0206",
       );
       return { kind: "error" };
     }
@@ -2007,6 +2022,7 @@ class Checker {
     this.error(
       `${what} must be a primitive type like i32 or string; '${typeName(t)}' cannot be hashed`,
       span,
+      "E0207",
     );
     return false;
   }
@@ -2140,6 +2156,7 @@ class Checker {
       this.error(
         `generic instantiation is runaway: the type name '${key.slice(0, 80)}...' exceeds ${Checker.MAX_MANGLED_NAME_LENGTH} characters, so a generic type or function recurses without converging`,
         span,
+        "E0207",
       );
       return { kind: "error" };
     }
@@ -2151,6 +2168,7 @@ class Checker {
       this.error(
         `generic instantiation depth limit (${Checker.MAX_INSTANTIATION_DEPTH}) exceeded while instantiating '${key}'; a generic type or function recurses without converging`,
         span,
+        "E0207",
       );
       return { kind: "error" };
     }
@@ -2273,6 +2291,7 @@ class Checker {
         this.error(
         `method '${methodName}' is already defined on '${key}'; impl methods are not overloadable — a call dispatches on the receiver's type, so a method name is unique per type`,
         method.nameSpan,
+        "E0206",
       );
       }
       return existing; // already materialized for this instance
@@ -2372,6 +2391,7 @@ class Checker {
         this.error(
         `method '${methodName}' is already defined on '${key}'; impl methods are not overloadable — a call dispatches on the receiver's type, so a method name is unique per type`,
         method.nameSpan,
+        "E0206",
       );
       }
       return existing; // already materialized for this instance
@@ -2419,6 +2439,7 @@ class Checker {
       this.error(
         `method '${methodName}' of the generic impl '${traitName} for ${base}[${genericDecl.typeParams!.join(", ")}]' returns '${typeName(sig.returnType)}', but trait '${traitName}' expects '${typeName(reqRet)}'`,
         span,
+        "E0206",
       );
     }
 
@@ -2450,6 +2471,7 @@ class Checker {
       this.error(
         `generic instantiation is runaway: the instance name of '${decl.name}' exceeds ${Checker.MAX_MANGLED_NAME_LENGTH} characters, so a generic type or function recurses without converging`,
         decl.nameSpan,
+        "E0207",
       );
       // Reuse (or fabricate) an instance so checking can continue without it.
       const fallback = this.functions.get(`${decl.name}__<runaway>`);
@@ -2519,6 +2541,7 @@ class Checker {
         this.error(
           `generic instantiation depth limit (${Checker.MAX_INSTANTIATION_DEPTH}) exceeded while instantiating '${instance.mangled}'; a generic type or function recurses without converging`,
           instance.decl.nameSpan,
+          "E0207",
         );
         continue;
       }
@@ -2556,6 +2579,7 @@ class Checker {
       this.error(
         `function '${decl.name}' expects ${decl.params.length} argument(s), found ${expr.args.length}`,
         expr.span,
+        "E0205",
       );
     }
 
@@ -2586,7 +2610,7 @@ class Checker {
         // Declaration rules make this unreachable today (every parameter must
         // appear in a parameter type); kept as the spec'd diagnostic and a
         // recovery default.
-        this.error(`cannot infer type parameter '${name}'; add a type annotation`, expr.span);
+        this.error(`cannot infer type parameter '${name}'; add a type annotation`, expr.span, "E0207");
         bindings.set(name, this.ctx.i32);
       }
     }
@@ -2675,6 +2699,7 @@ class Checker {
         this.error(
           `type parameter '${te.name}' cannot be both '${typeName(bound)}' and '${typeName(actual)}'`,
           span,
+          "E0207",
         );
       }
       return;
@@ -2686,7 +2711,7 @@ class Checker {
     }
 
     const mismatch = (): void => {
-      this.error(`${what}: expected '${te.name}[...]', found '${typeName(actual)}'`, span);
+      this.error(`${what}: expected '${te.name}[...]', found '${typeName(actual)}'`, span, "E0207");
     };
 
     // Structural descent for the built-in generic shapes.
@@ -2731,6 +2756,7 @@ class Checker {
         this.error(
           `${what}: expected an instantiation of '${te.name}', found '${typeName(actual)}'`,
           span,
+          "E0207",
         );
         return;
       }
@@ -2789,6 +2815,7 @@ class Checker {
       this.error(
         `extern '${decl.name}' cannot join an overload set: an extern imports a single fixed host function, so same-named functions cannot overload it`,
         decl.nameSpan,
+        "E0205",
       );
       return;
     }
@@ -2877,6 +2904,7 @@ class Checker {
           this.error(
             `cannot overload a generic function: '${decl.name}' takes type parameters and monomorphizes per call site, so its name must stay unique`,
             decl.nameSpan,
+            "E0205",
           );
           continue;
         }
@@ -2915,6 +2943,7 @@ class Checker {
               this.error(
                 `type parameter '${tp}' does not appear in any parameter type of function '${decl.name}', so it cannot be inferred; it must appear in at least one parameter type`,
                 decl.nameSpan,
+                "E0207",
               );
             }
           }
@@ -2936,6 +2965,7 @@ class Checker {
         this.error(
           `cannot overload a generic function: '${decl.name}' takes type parameters and monomorphizes per call site, so its name must stay unique`,
           decl.nameSpan,
+          "E0205",
         );
         continue;
       }
@@ -2944,6 +2974,7 @@ class Checker {
           this.error(
             `function '${decl.name}' cannot overload 'extern ${decl.name}': an extern imports a single fixed host function and cannot join an overload set`,
             decl.nameSpan,
+            "E0205",
           );
           continue;
         }
@@ -2981,6 +3012,7 @@ class Checker {
               .map((p) => typeName(p.type))
               .join(", ")}) -> ${typeName(returnType)}; an overload must differ in arity or parameter types`,
             decl.nameSpan,
+            "E0205",
           );
           continue;
         }
@@ -3093,6 +3125,7 @@ class Checker {
           this.error(
           `method '${methodName}' is already defined on '${base}'; impl methods are not overloadable — a call dispatches on the receiver's type, so a method name is unique per type`,
           nameSpan,
+          "E0206",
         );
           return;
         }
@@ -3153,6 +3186,7 @@ class Checker {
         this.error(
           `method '${method.name}' must take 'self' as its first parameter`,
           method.nameSpan,
+          "E0206",
         );
       }
     }
@@ -3160,7 +3194,7 @@ class Checker {
     if (decl.traitName !== undefined) {
       const traitDecl = this.traits.get(decl.traitName);
       if (traitDecl === undefined) {
-        this.error(`unknown trait '${decl.traitName}'`, decl.traitNameSpan ?? decl.span);
+        this.error(`unknown trait '${decl.traitName}'`, decl.traitNameSpan ?? decl.span, "E0206");
         return;
       }
       // Completeness against the trait is checked on the template: method
@@ -3173,6 +3207,7 @@ class Checker {
           this.error(
             `missing method '${req.name}' in impl '${traitDecl.name}' for '${baseName}[${params.join(", ")}]'`,
             decl.span,
+            "E0206",
           );
           continue;
         }
@@ -3180,6 +3215,7 @@ class Checker {
           this.error(
             `method '${req.name}' has ${impl.params.length} parameter(s), but trait '${traitDecl.name}' expects ${req.params.length}`,
             impl.nameSpan,
+            "E0206",
           );
         }
       }
@@ -3198,6 +3234,7 @@ class Checker {
           this.error(
             `impl blocks for generic type '${baseName}' must be parameterized by its type parameters; write 'impl ${baseName}[${params.join(", ")}]'`,
             arg.span,
+            "E0206",
           );
           ok = false;
         }
@@ -3206,6 +3243,7 @@ class Checker {
       this.error(
         `impl blocks for generic type '${baseName}' must be parameterized by its type parameters; write 'impl ${baseName}[${params.join(", ")}]'`,
         targetTe.span,
+        "E0206",
       );
     }
     if (!ok) return;
@@ -3216,10 +3254,11 @@ class Checker {
         this.error(
           `methods of a generic impl cannot declare their own type parameters`,
           method.nameSpan,
+          "E0207",
         );
       }
       if (seen.has(method.name)) {
-        this.error(`duplicate method '${method.name}' in impl of '${baseName}'`, method.nameSpan);
+        this.error(`duplicate method '${method.name}' in impl of '${baseName}'`, method.nameSpan, "E0206");
       }
       seen.add(method.name);
     }
@@ -3238,7 +3277,7 @@ class Checker {
     if (decl.traitName !== undefined) {
       traitDecl = this.traits.get(decl.traitName);
       if (traitDecl === undefined) {
-        this.error(`unknown trait '${decl.traitName}'`, decl.traitNameSpan ?? decl.span);
+        this.error(`unknown trait '${decl.traitName}'`, decl.traitNameSpan ?? decl.span, "E0206");
       }
     }
 
@@ -3256,6 +3295,7 @@ class Checker {
       this.error(
         `cannot impl '${traitDecl.name}' for '${tName}': primitives keep their built-in operators`,
         decl.traitNameSpan ?? decl.span,
+        "E0206",
       );
       return;
     }
@@ -3275,6 +3315,7 @@ class Checker {
         this.error(
           `method '${method.name}' must take 'self' as its first parameter`,
           method.nameSpan,
+          "E0206",
         );
         continue;
       }
@@ -3283,6 +3324,7 @@ class Checker {
         this.error(
           `method '${method.name}' is already defined on '${tName}'; impl methods are not overloadable — a call dispatches on the receiver's type, so a method name is unique per type`,
           method.nameSpan,
+          "E0206",
         );
         continue;
       }
@@ -3334,6 +3376,7 @@ class Checker {
           this.error(
             `missing method '${req.name}' in impl '${traitDecl.name}' for '${tName}'`,
             decl.span,
+            "E0206",
           );
           continue;
         }
@@ -3343,6 +3386,7 @@ class Checker {
             this.error(
               `method '${req.name}' has ${implSig.params.length} parameter(s), but trait '${traitDecl.name}' expects ${req.params.length}`,
               implSig.nameSpan,
+              "E0206",
             );
           }
           const reqRet = req.returnType ? this.resolveTypeExpr(req.returnType) : this.ctx.unit;
@@ -3350,6 +3394,7 @@ class Checker {
             this.error(
               `method '${req.name}' returns '${typeName(implSig.returnType)}', but trait '${traitDecl.name}' expects '${typeName(reqRet)}'`,
               implSig.nameSpan,
+              "E0206",
             );
           }
         }
@@ -3491,6 +3536,7 @@ class Checker {
       this.error(
         `cannot use '${typeName(type)}' as '${typeName(expected)}': '${typeName(type)}' does not implement '${expected.traitName}'`,
         expr.span,
+        "E0206",
       );
       return { kind: "error" };
     }
@@ -3539,6 +3585,7 @@ class Checker {
         this.error(
           `method '${req.name}' of the impl '${traitName} for ${typeName(concreteType)}' does not match the trait's parameter types; the trait object's vtable would forward the wrong types`,
           span,
+          "E0206",
         );
         return undefined;
       }
@@ -3575,6 +3622,7 @@ class Checker {
       this.error(
         `'${typeName(concreteType)}' has no method '${req.name}' for the '${traitName}' vtable`,
         span,
+        "E0206",
       );
       return undefined;
     }
@@ -3582,6 +3630,7 @@ class Checker {
       this.error(
         `method '${req.name}' on '${typeName(concreteType)}' belongs to trait '${sig.traitName}', not '${traitName}'`,
         span,
+        "E0206",
       );
       return undefined;
     }
@@ -3704,6 +3753,7 @@ class Checker {
             .map((m) => overloadSigSpelling(set.name, m.sig))
             .join(", ")}); a bare function name cannot pick one — call '${expr.name}' with arguments so a member resolves`,
           expr.span,
+          "E0205",
         );
         return { kind: "error" };
       }
@@ -3720,6 +3770,7 @@ class Checker {
       this.error(
         `function '${expr.name}' must be called; its type arguments are inferred at the call site`,
         expr.span,
+        "E0207",
       );
       return { kind: "error" };
     }
@@ -3753,6 +3804,7 @@ class Checker {
           this.error(
             `variant '${info.def.name}::${info.def.variants[info.variantIndex]!.name}' has a payload; call it like a function`,
             expr.span,
+            "E0205",
           );
         }
         return { kind: "enum", def: info.def };
@@ -3762,6 +3814,7 @@ class Checker {
     this.error(
       `path '${expr.segments.join("::")}' has too many segments; at most module::Type::Variant is supported`,
       expr.span,
+      "E0209",
     );
     return { kind: "error" };
   }
@@ -3924,6 +3977,7 @@ class Checker {
       this.error(
         `cannot cast '${typeName(fromType)}' to '${typeName(targetType)}': only a value whose type implements '${targetType.traitName}' can become a trait object`,
         expr.span,
+        "E0206",
       );
       return { kind: "error" };
     }
@@ -3931,6 +3985,7 @@ class Checker {
       this.error(
         `cannot cast '${typeName(fromType)}' to '${typeName(targetType)}': '${typeName(fromType)}' does not implement '${targetType.traitName}'`,
         expr.span,
+        "E0206",
       );
       return { kind: "error" };
     }
@@ -3968,6 +4023,7 @@ class Checker {
         this.error(
           `cannot infer the type arguments of generic enum '${enumName}' for '${enumName}::${variantName}'; add a type annotation mentioning '${enumName}[...]'`,
           span,
+          "E0207",
         );
         return undefined;
       }
@@ -4101,6 +4157,7 @@ class Checker {
         this.error(
           `type '${tName}' has no impl of '${dispatch.trait}'; 'x ${op} y' needs one`,
           stmt.span,
+          "E0206",
         );
         return;
       }
@@ -4170,6 +4227,7 @@ class Checker {
       this.error(
         `operator '${op}' is not defined for '${tName}'; write 'impl ${dispatch.trait} for ${tName}'`,
         expr.span,
+        "E0206",
       );
       this.checkExpr(expr.right, undefined);
       return { kind: "error" };
@@ -4201,6 +4259,7 @@ class Checker {
           this.error(
             `cannot negate '${tName}'; write 'impl Neg for ${tName}' to use unary '-'`,
             expr.span,
+            "E0206",
           );
           return { kind: "error" };
         }
@@ -4440,6 +4499,7 @@ class Checker {
         this.error(
           `value of type '${typeName(calleeType)}' is not callable`,
           expr.callee.span,
+          "E0205",
         );
       }
       for (const arg of expr.args) this.checkExpr(arg, undefined);
@@ -4463,12 +4523,13 @@ class Checker {
           this.error(
             `value of type '${typeName(local.type)}' is not callable`,
             expr.callee.span,
+            "E0205",
           );
         } else {
-          this.error(`undefined function '${name}'`, expr.callee.span);
+          this.error(`undefined function '${name}'`, expr.callee.span, "E0205");
         }
       } else {
-        this.error("only calls to named functions, methods, or function values are supported", expr.callee.span);
+        this.error("only calls to named functions, methods, or function values are supported", expr.callee.span, "E0205");
       }
       for (const arg of expr.args) this.checkExpr(arg, undefined);
       return { kind: "error" };
@@ -4478,6 +4539,7 @@ class Checker {
       this.error(
         `function '${name}' expects ${sig.params.length} argument(s), found ${expr.args.length}`,
         expr.span,
+        "E0205",
       );
     }
     const count = Math.min(expr.args.length, sig.params.length);
@@ -4521,6 +4583,7 @@ class Checker {
       this.error(
         `no overload of '${set.name}' takes ${expr.args.length} argument(s); declared as ${declared}`,
         expr.span,
+        "E0205",
       );
       for (const arg of expr.args) this.checkExpr(arg, undefined);
       return { kind: "error" };
@@ -4549,6 +4612,7 @@ class Checker {
           .map(typeName)
           .join(", ")}); declared as ${declared}`,
         expr.span,
+        "E0205",
       );
       return { kind: "error" };
     }
@@ -4557,6 +4621,7 @@ class Checker {
       this.error(
         `call to '${set.name}' is ambiguous between ${spellings}; give one argument an explicit type (a suffix, an annotation or a cast) so a single member matches`,
         expr.span,
+        "E0205",
       );
       return { kind: "error" };
     }
@@ -4763,6 +4828,7 @@ class Checker {
       this.error(
         `function of type '${typeName(fnType)}' expects ${fnType.params.length} argument(s), found ${expr.args.length}`,
         expr.span,
+        "E0205",
       );
     }
     const count = Math.min(expr.args.length, fnType.params.length);
@@ -4780,7 +4846,7 @@ class Checker {
 
   private checkBuiltinOptionSome(expr: CallExpr, expected: RhoType | undefined): RhoType {
     if (expr.args.length !== 1) {
-      this.error(`Option::Some expects 1 argument, found ${expr.args.length}`, expr.span);
+      this.error(`Option::Some expects 1 argument, found ${expr.args.length}`, expr.span, "E0205");
       for (const a of expr.args) this.checkExpr(a, undefined);
       return { kind: "error" };
     }
@@ -4805,7 +4871,7 @@ class Checker {
     expected: RhoType | undefined,
   ): RhoType {
     if (expr.args.length !== 1) {
-      this.error(`Result::${variant} expects 1 argument, found ${expr.args.length}`, expr.span);
+      this.error(`Result::${variant} expects 1 argument, found ${expr.args.length}`, expr.span, "E0205");
       for (const a of expr.args) this.checkExpr(a, undefined);
       return { kind: "error" };
     }
@@ -4903,6 +4969,7 @@ class Checker {
     this.error(
       `if '${index.name}' is meant as an explicit type argument: rho has none — type arguments are inferred from the call arguments, so write '${callee}(...)' rather than '${callee}[${index.name}](...)'`,
       index.span,
+      "E0207",
     );
   }
 
@@ -5166,6 +5233,7 @@ class Checker {
           this.error(
             `float method '${methodName}' expects 0 argument(s), found ${expr.args.length}`,
             expr.span,
+            "E0206",
           );
           for (const a of expr.args) this.checkExpr(a, undefined);
           return { kind: "error" };
@@ -5180,6 +5248,7 @@ class Checker {
           this.error(
             `float method '${methodName}' expects ${binary ? 1 : 0} argument(s), found ${expr.args.length}`,
             expr.span,
+            "E0206",
           );
           for (const a of expr.args) this.checkExpr(a, undefined);
           return { kind: "error" };
@@ -5209,6 +5278,7 @@ class Checker {
           this.error(
             `checked method '${methodName}' expects 1 argument(s), found ${expr.args.length}`,
             expr.span,
+            "E0206",
           );
           for (const a of expr.args) this.checkExpr(a, undefined);
           return { kind: "error" };
@@ -5259,7 +5329,7 @@ class Checker {
           return this.checkFnValueCall(expr, field.type);
         }
       }
-      this.error(`type '${tName}' has no method '${methodName}'`, callee.fieldSpan);
+      this.error(`type '${tName}' has no method '${methodName}'`, callee.fieldSpan, "E0206");
       for (const a of expr.args) this.checkExpr(a, undefined);
       return { kind: "error" };
     }
@@ -5279,11 +5349,13 @@ class Checker {
             this.error(
               `type parameter '${bounds.typeParam}' has no bound requiring '${methodName}'; add ': ${sig.traitName}'`,
               callee.fieldSpan,
+              "E0206",
             );
           } else {
             this.error(
               `type parameter '${bounds.typeParam}' has no bound providing '${methodName}'; a method on a type parameter must come from one of its trait bounds`,
               callee.fieldSpan,
+              "E0206",
             );
           }
           for (const a of expr.args) this.checkExpr(a, undefined);
@@ -5303,6 +5375,7 @@ class Checker {
           ? `method '${tName}::${methodName}' must take 'self' (its declaration carries no parameters)`
           : `method '${tName}::${methodName}' expects ${expectedArgCount} argument(s), found ${expr.args.length}`,
         expr.span,
+        "E0206",
       );
     }
     const count = Math.min(expr.args.length, expectedArgCount);
@@ -5332,7 +5405,7 @@ class Checker {
   private checkDynMethodCall(expr: CallExpr, callee: FieldExpr, recvType: DynType): RhoType {
     const traitDecl = this.traits.get(recvType.traitName);
     if (traitDecl === undefined) {
-      this.error(`unknown trait '${recvType.traitName}'`, callee.fieldSpan);
+      this.error(`unknown trait '${recvType.traitName}'`, callee.fieldSpan, "E0206");
       for (const a of expr.args) this.checkExpr(a, undefined);
       return { kind: "error" };
     }
@@ -5342,6 +5415,7 @@ class Checker {
       this.error(
         `trait '${recvType.traitName}' has no method '${callee.field}'`,
         callee.fieldSpan,
+        "E0206",
       );
       for (const a of expr.args) this.checkExpr(a, undefined);
       return { kind: "error" };
@@ -5356,6 +5430,7 @@ class Checker {
           ? `method '${recvType.traitName}::${req.name}' must take 'self' (its declaration carries no parameters)`
           : `method '${recvType.traitName}::${req.name}' expects ${expectedArgCount} argument(s), found ${expr.args.length}`,
         expr.span,
+        "E0206",
       );
     }
     const paramTypes: RhoType[] = [];
@@ -5393,7 +5468,7 @@ class Checker {
     switch (typeName) {
       case "Array": {
         if (expr.args.length !== 0) {
-          this.error(`Array.new expects 0 arguments, found ${expr.args.length}`, expr.span);
+          this.error(`Array.new expects 0 arguments, found ${expr.args.length}`, expr.span, "E0205");
           for (const a of expr.args) this.checkExpr(a, undefined);
           return { kind: "error" };
         }
@@ -5403,7 +5478,7 @@ class Checker {
       }
       case "Map": {
         if (expr.args.length !== 0) {
-          this.error(`Map.new expects 0 arguments, found ${expr.args.length}`, expr.span);
+          this.error(`Map.new expects 0 arguments, found ${expr.args.length}`, expr.span, "E0205");
           for (const a of expr.args) this.checkExpr(a, undefined);
           return { kind: "error" };
         }
@@ -5414,7 +5489,7 @@ class Checker {
       }
       case "Set": {
         if (expr.args.length !== 0) {
-          this.error(`Set.new expects 0 arguments, found ${expr.args.length}`, expr.span);
+          this.error(`Set.new expects 0 arguments, found ${expr.args.length}`, expr.span, "E0205");
           for (const a of expr.args) this.checkExpr(a, undefined);
           return { kind: "error" };
         }
@@ -5437,7 +5512,7 @@ class Checker {
           this.builtinCalls.set(expr, { kind: "bytes_new_cap", isMethod: false });
           return this.ctx.bytes;
         }
-        this.error(`Bytes.new expects 0 or 1 argument, found ${expr.args.length}`, expr.span);
+        this.error(`Bytes.new expects 0 or 1 argument, found ${expr.args.length}`, expr.span, "E0205");
         for (const a of expr.args) this.checkExpr(a, undefined);
         return { kind: "error" };
       }
@@ -5454,13 +5529,13 @@ class Checker {
     switch (name) {
       case "weak_new": {
         if (expr.args.length !== 1) {
-          this.error(`weak_new expects 1 argument, found ${expr.args.length}`, expr.span);
+          this.error(`weak_new expects 1 argument, found ${expr.args.length}`, expr.span, "E0205");
           return { kind: "error" };
         }
         const argType = this.checkExpr(expr.args[0]!, undefined);
         if (argType.kind === "error") return argType;
         if (!isHeap(argType)) {
-          this.error(`weak_new requires a heap-allocated value, found '${typeName(argType)}'`, expr.args[0]!.span);
+          this.error(`weak_new requires a heap-allocated value, found '${typeName(argType)}'`, expr.args[0]!.span, "E0205");
           return { kind: "error" };
         }
         this.builtinCalls.set(expr, { kind: "weak_new", isMethod: false, typeArgs: [argType] });
@@ -5468,13 +5543,13 @@ class Checker {
       }
       case "weak_upgrade": {
         if (expr.args.length !== 1) {
-          this.error(`weak_upgrade expects 1 argument, found ${expr.args.length}`, expr.span);
+          this.error(`weak_upgrade expects 1 argument, found ${expr.args.length}`, expr.span, "E0205");
           return { kind: "error" };
         }
         const argType = this.checkExpr(expr.args[0]!, undefined);
         if (argType.kind === "error") return argType;
         if (argType.kind !== "weak") {
-          this.error(`weak_upgrade requires a weak[T] value, found '${typeName(argType)}'`, expr.args[0]!.span);
+          this.error(`weak_upgrade requires a weak[T] value, found '${typeName(argType)}'`, expr.args[0]!.span, "E0205");
           return { kind: "error" };
         }
         const optType = this.ctx.getOrCreateOption(argType.inner);
@@ -5488,7 +5563,7 @@ class Checker {
       }
       case "array_new": {
         if (expr.args.length !== 0) {
-          this.error(`array_new expects 0 arguments, found ${expr.args.length}`, expr.span);
+          this.error(`array_new expects 0 arguments, found ${expr.args.length}`, expr.span, "E0205");
           return { kind: "error" };
         }
         const elem = expected !== undefined && expected.kind === "array" ? expected.elem : this.ctx.i32;
@@ -5497,12 +5572,12 @@ class Checker {
       }
       case "array_push": {
         if (expr.args.length !== 2) {
-          this.error(`array_push expects 2 arguments, found ${expr.args.length}`, expr.span);
+          this.error(`array_push expects 2 arguments, found ${expr.args.length}`, expr.span, "E0205");
           return { kind: "error" };
         }
         const at = this.checkExpr(expr.args[0]!, undefined);
         if (at.kind !== "array") {
-          this.error(`array_push expects Array[T], found '${typeName(at)}'`, expr.args[0]!.span);
+          this.error(`array_push expects Array[T], found '${typeName(at)}'`, expr.args[0]!.span, "E0205");
           return { kind: "error" };
         }
         const vt = this.checkExpr(expr.args[1]!, at.elem);
@@ -5512,12 +5587,12 @@ class Checker {
       }
       case "array_pop": {
         if (expr.args.length !== 1) {
-          this.error(`array_pop expects 1 argument, found ${expr.args.length}`, expr.span);
+          this.error(`array_pop expects 1 argument, found ${expr.args.length}`, expr.span, "E0205");
           return { kind: "error" };
         }
         const at = this.checkExpr(expr.args[0]!, undefined);
         if (at.kind !== "array") {
-          this.error(`array_pop expects Array[T], found '${typeName(at)}'`, expr.args[0]!.span);
+          this.error(`array_pop expects Array[T], found '${typeName(at)}'`, expr.args[0]!.span, "E0205");
           return { kind: "error" };
         }
         this.builtinCalls.set(expr, { kind: "array_pop", isMethod: false, typeArgs: [at.elem] });
@@ -5525,12 +5600,12 @@ class Checker {
       }
       case "array_get": {
         if (expr.args.length !== 2) {
-          this.error(`array_get expects 2 arguments, found ${expr.args.length}`, expr.span);
+          this.error(`array_get expects 2 arguments, found ${expr.args.length}`, expr.span, "E0205");
           return { kind: "error" };
         }
         const at = this.checkExpr(expr.args[0]!, undefined);
         if (at.kind !== "array") {
-          this.error(`array_get expects Array[T], found '${typeName(at)}'`, expr.args[0]!.span);
+          this.error(`array_get expects Array[T], found '${typeName(at)}'`, expr.args[0]!.span, "E0205");
           return { kind: "error" };
         }
         const it = this.checkExpr(expr.args[1]!, this.ctx.i32);
@@ -5540,12 +5615,12 @@ class Checker {
       }
       case "array_set": {
         if (expr.args.length !== 3) {
-          this.error(`array_set expects 3 arguments, found ${expr.args.length}`, expr.span);
+          this.error(`array_set expects 3 arguments, found ${expr.args.length}`, expr.span, "E0205");
           return { kind: "error" };
         }
         const at = this.checkExpr(expr.args[0]!, undefined);
         if (at.kind !== "array") {
-          this.error(`array_set expects Array[T], found '${typeName(at)}'`, expr.args[0]!.span);
+          this.error(`array_set expects Array[T], found '${typeName(at)}'`, expr.args[0]!.span, "E0205");
           return { kind: "error" };
         }
         const it = this.checkExpr(expr.args[1]!, this.ctx.i32);
@@ -5557,12 +5632,12 @@ class Checker {
       }
       case "array_len": {
         if (expr.args.length !== 1) {
-          this.error(`array_len expects 1 argument, found ${expr.args.length}`, expr.span);
+          this.error(`array_len expects 1 argument, found ${expr.args.length}`, expr.span, "E0205");
           return { kind: "error" };
         }
         const at = this.checkExpr(expr.args[0]!, undefined);
         if (at.kind !== "array") {
-          this.error(`array_len expects Array[T], found '${typeName(at)}'`, expr.args[0]!.span);
+          this.error(`array_len expects Array[T], found '${typeName(at)}'`, expr.args[0]!.span, "E0205");
           return { kind: "error" };
         }
         this.builtinCalls.set(expr, { kind: "array_len", isMethod: false, typeArgs: [at.elem] });
@@ -5570,7 +5645,7 @@ class Checker {
       }
       case "bytes_new": {
         if (expr.args.length !== 0) {
-          this.error(`bytes_new expects 0 arguments, found ${expr.args.length}`, expr.span);
+          this.error(`bytes_new expects 0 arguments, found ${expr.args.length}`, expr.span, "E0205");
           return { kind: "error" };
         }
         this.builtinCalls.set(expr, { kind: "bytes_new", isMethod: false });
@@ -5578,7 +5653,7 @@ class Checker {
       }
       case "bytes_push": {
         if (expr.args.length !== 2) {
-          this.error(`bytes_push expects 2 arguments, found ${expr.args.length}`, expr.span);
+          this.error(`bytes_push expects 2 arguments, found ${expr.args.length}`, expr.span, "E0205");
           return { kind: "error" };
         }
         const bt = this.checkExpr(expr.args[0]!, this.ctx.bytes);
@@ -5592,7 +5667,7 @@ class Checker {
       }
       case "bytes_get": {
         if (expr.args.length !== 2) {
-          this.error(`bytes_get expects 2 arguments, found ${expr.args.length}`, expr.span);
+          this.error(`bytes_get expects 2 arguments, found ${expr.args.length}`, expr.span, "E0205");
           return { kind: "error" };
         }
         const bt = this.checkExpr(expr.args[0]!, this.ctx.bytes);
@@ -5604,7 +5679,7 @@ class Checker {
       }
       case "bytes_set": {
         if (expr.args.length !== 3) {
-          this.error(`bytes_set expects 3 arguments, found ${expr.args.length}`, expr.span);
+          this.error(`bytes_set expects 3 arguments, found ${expr.args.length}`, expr.span, "E0205");
           return { kind: "error" };
         }
         const bt = this.checkExpr(expr.args[0]!, this.ctx.bytes);
@@ -5621,7 +5696,7 @@ class Checker {
       }
       case "bytes_len": {
         if (expr.args.length !== 1) {
-          this.error(`bytes_len expects 1 argument, found ${expr.args.length}`, expr.span);
+          this.error(`bytes_len expects 1 argument, found ${expr.args.length}`, expr.span, "E0205");
           return { kind: "error" };
         }
         const bt = this.checkExpr(expr.args[0]!, this.ctx.bytes);
@@ -5631,7 +5706,7 @@ class Checker {
       }
       case "map_new": {
         if (expr.args.length !== 0) {
-          this.error(`map_new expects 0 arguments, found ${expr.args.length}`, expr.span);
+          this.error(`map_new expects 0 arguments, found ${expr.args.length}`, expr.span, "E0205");
           return { kind: "error" };
         }
         const key = expected !== undefined && expected.kind === "map" ? expected.key : this.ctx.i32;
@@ -5641,12 +5716,12 @@ class Checker {
       }
       case "map_set": {
         if (expr.args.length !== 3) {
-          this.error(`map_set expects 3 arguments, found ${expr.args.length}`, expr.span);
+          this.error(`map_set expects 3 arguments, found ${expr.args.length}`, expr.span, "E0205");
           return { kind: "error" };
         }
         const mt = this.checkExpr(expr.args[0]!, undefined);
         if (mt.kind !== "map") {
-          this.error(`map_set expects Map[K, V], found '${typeName(mt)}'`, expr.args[0]!.span);
+          this.error(`map_set expects Map[K, V], found '${typeName(mt)}'`, expr.args[0]!.span, "E0205");
           return { kind: "error" };
         }
         const kt = this.checkExpr(expr.args[1]!, mt.key);
@@ -5658,12 +5733,12 @@ class Checker {
       }
       case "map_get": {
         if (expr.args.length !== 2) {
-          this.error(`map_get expects 2 arguments, found ${expr.args.length}`, expr.span);
+          this.error(`map_get expects 2 arguments, found ${expr.args.length}`, expr.span, "E0205");
           return { kind: "error" };
         }
         const mt = this.checkExpr(expr.args[0]!, undefined);
         if (mt.kind !== "map") {
-          this.error(`map_get expects Map[K, V], found '${typeName(mt)}'`, expr.args[0]!.span);
+          this.error(`map_get expects Map[K, V], found '${typeName(mt)}'`, expr.args[0]!.span, "E0205");
           return { kind: "error" };
         }
         const kt = this.checkExpr(expr.args[1]!, mt.key);
@@ -5679,12 +5754,12 @@ class Checker {
       }
       case "map_has": {
         if (expr.args.length !== 2) {
-          this.error(`map_has expects 2 arguments, found ${expr.args.length}`, expr.span);
+          this.error(`map_has expects 2 arguments, found ${expr.args.length}`, expr.span, "E0205");
           return { kind: "error" };
         }
         const mt = this.checkExpr(expr.args[0]!, undefined);
         if (mt.kind !== "map") {
-          this.error(`map_has expects Map[K, V], found '${typeName(mt)}'`, expr.args[0]!.span);
+          this.error(`map_has expects Map[K, V], found '${typeName(mt)}'`, expr.args[0]!.span, "E0205");
           return { kind: "error" };
         }
         const kt = this.checkExpr(expr.args[1]!, mt.key);
@@ -5694,12 +5769,12 @@ class Checker {
       }
       case "map_len": {
         if (expr.args.length !== 1) {
-          this.error(`map_len expects 1 argument, found ${expr.args.length}`, expr.span);
+          this.error(`map_len expects 1 argument, found ${expr.args.length}`, expr.span, "E0205");
           return { kind: "error" };
         }
         const mt = this.checkExpr(expr.args[0]!, undefined);
         if (mt.kind !== "map") {
-          this.error(`map_len expects Map[K, V], found '${typeName(mt)}'`, expr.args[0]!.span);
+          this.error(`map_len expects Map[K, V], found '${typeName(mt)}'`, expr.args[0]!.span, "E0205");
           return { kind: "error" };
         }
         this.builtinCalls.set(expr, { kind: "map_len", isMethod: false, typeArgs: [mt.key, mt.val] });
@@ -5707,12 +5782,12 @@ class Checker {
       }
       case "map_remove": {
         if (expr.args.length !== 2) {
-          this.error(`map_remove expects 2 arguments, found ${expr.args.length}`, expr.span);
+          this.error(`map_remove expects 2 arguments, found ${expr.args.length}`, expr.span, "E0205");
           return { kind: "error" };
         }
         const mt = this.checkExpr(expr.args[0]!, undefined);
         if (mt.kind !== "map") {
-          this.error(`map_remove expects Map[K, V], found '${typeName(mt)}'`, expr.args[0]!.span);
+          this.error(`map_remove expects Map[K, V], found '${typeName(mt)}'`, expr.args[0]!.span, "E0205");
           return { kind: "error" };
         }
         const kt = this.checkExpr(expr.args[1]!, mt.key);
@@ -5722,7 +5797,7 @@ class Checker {
       }
       case "set_new": {
         if (expr.args.length !== 0) {
-          this.error(`set_new expects 0 arguments, found ${expr.args.length}`, expr.span);
+          this.error(`set_new expects 0 arguments, found ${expr.args.length}`, expr.span, "E0205");
           return { kind: "error" };
         }
         const elem = expected !== undefined && expected.kind === "set" ? expected.elem : this.ctx.i32;
@@ -5731,12 +5806,12 @@ class Checker {
       }
       case "set_add": {
         if (expr.args.length !== 2) {
-          this.error(`set_add expects 2 arguments, found ${expr.args.length}`, expr.span);
+          this.error(`set_add expects 2 arguments, found ${expr.args.length}`, expr.span, "E0205");
           return { kind: "error" };
         }
         const st = this.checkExpr(expr.args[0]!, undefined);
         if (st.kind !== "set") {
-          this.error(`set_add expects Set[T], found '${typeName(st)}'`, expr.args[0]!.span);
+          this.error(`set_add expects Set[T], found '${typeName(st)}'`, expr.args[0]!.span, "E0205");
           return { kind: "error" };
         }
         const vt = this.checkExpr(expr.args[1]!, st.elem);
@@ -5746,12 +5821,12 @@ class Checker {
       }
       case "set_has": {
         if (expr.args.length !== 2) {
-          this.error(`set_has expects 2 arguments, found ${expr.args.length}`, expr.span);
+          this.error(`set_has expects 2 arguments, found ${expr.args.length}`, expr.span, "E0205");
           return { kind: "error" };
         }
         const st = this.checkExpr(expr.args[0]!, undefined);
         if (st.kind !== "set") {
-          this.error(`set_has expects Set[T], found '${typeName(st)}'`, expr.args[0]!.span);
+          this.error(`set_has expects Set[T], found '${typeName(st)}'`, expr.args[0]!.span, "E0205");
           return { kind: "error" };
         }
         const vt = this.checkExpr(expr.args[1]!, st.elem);
@@ -5761,12 +5836,12 @@ class Checker {
       }
       case "set_len": {
         if (expr.args.length !== 1) {
-          this.error(`set_len expects 1 argument, found ${expr.args.length}`, expr.span);
+          this.error(`set_len expects 1 argument, found ${expr.args.length}`, expr.span, "E0205");
           return { kind: "error" };
         }
         const st = this.checkExpr(expr.args[0]!, undefined);
         if (st.kind !== "set") {
-          this.error(`set_len expects Set[T], found '${typeName(st)}'`, expr.args[0]!.span);
+          this.error(`set_len expects Set[T], found '${typeName(st)}'`, expr.args[0]!.span, "E0205");
           return { kind: "error" };
         }
         this.builtinCalls.set(expr, { kind: "set_len", isMethod: false, typeArgs: [st.elem] });
@@ -5774,12 +5849,12 @@ class Checker {
       }
       case "set_remove": {
         if (expr.args.length !== 2) {
-          this.error(`set_remove expects 2 arguments, found ${expr.args.length}`, expr.span);
+          this.error(`set_remove expects 2 arguments, found ${expr.args.length}`, expr.span, "E0205");
           return { kind: "error" };
         }
         const st = this.checkExpr(expr.args[0]!, undefined);
         if (st.kind !== "set") {
-          this.error(`set_remove expects Set[T], found '${typeName(st)}'`, expr.args[0]!.span);
+          this.error(`set_remove expects Set[T], found '${typeName(st)}'`, expr.args[0]!.span, "E0205");
           return { kind: "error" };
         }
         const vt = this.checkExpr(expr.args[1]!, st.elem);
@@ -5793,12 +5868,12 @@ class Checker {
         // entries in slot order (hash-table order, deliberately unspecified).
         const wantKeys = name === "map_keys";
         if (expr.args.length !== 1) {
-          this.error(`${name} expects 1 argument, found ${expr.args.length}`, expr.span);
+          this.error(`${name} expects 1 argument, found ${expr.args.length}`, expr.span, "E0205");
           return { kind: "error" };
         }
         const mt = this.checkExpr(expr.args[0]!, undefined);
         if (mt.kind !== "map") {
-          this.error(`${name} expects Map[K, V], found '${typeName(mt)}'`, expr.args[0]!.span);
+          this.error(`${name} expects Map[K, V], found '${typeName(mt)}'`, expr.args[0]!.span, "E0205");
           return { kind: "error" };
         }
         this.builtinCalls.set(expr, { kind: wantKeys ? "map_keys" : "map_values", isMethod: false, typeArgs: [mt.key, mt.val] });
@@ -5806,7 +5881,7 @@ class Checker {
       }
       case "str_len": {
         if (expr.args.length !== 1) {
-          this.error(`str_len expects 1 argument, found ${expr.args.length}`, expr.span);
+          this.error(`str_len expects 1 argument, found ${expr.args.length}`, expr.span, "E0205");
           return { kind: "error" };
         }
         const st = this.checkExpr(expr.args[0]!, this.ctx.string);
@@ -5816,7 +5891,7 @@ class Checker {
       }
       case "str_chars": {
         if (expr.args.length !== 1) {
-          this.error(`str_chars expects 1 argument, found ${expr.args.length}`, expr.span);
+          this.error(`str_chars expects 1 argument, found ${expr.args.length}`, expr.span, "E0205");
           return { kind: "error" };
         }
         const st = this.checkExpr(expr.args[0]!, this.ctx.string);
@@ -5826,7 +5901,7 @@ class Checker {
       }
       case "str_char_at": {
         if (expr.args.length !== 2) {
-          this.error(`str_char_at expects 2 arguments, found ${expr.args.length}`, expr.span);
+          this.error(`str_char_at expects 2 arguments, found ${expr.args.length}`, expr.span, "E0205");
           return { kind: "error" };
         }
         const st = this.checkExpr(expr.args[0]!, this.ctx.string);
@@ -5839,7 +5914,7 @@ class Checker {
       }
       case "str_chars_count": {
         if (expr.args.length !== 1) {
-          this.error(`str_chars_count expects 1 argument, found ${expr.args.length}`, expr.span);
+          this.error(`str_chars_count expects 1 argument, found ${expr.args.length}`, expr.span, "E0205");
           return { kind: "error" };
         }
         const st = this.checkExpr(expr.args[0]!, this.ctx.string);
@@ -5860,7 +5935,7 @@ class Checker {
       case "str_from_bytes":
       case "str_from_bytes_lossy": {
         if (expr.args.length !== 1) {
-          this.error(`${name === "str_from_bytes" ? "string::from_bytes" : "string::from_bytes_lossy"} expects 1 argument, found ${expr.args.length}`, expr.span);
+          this.error(`${name === "str_from_bytes" ? "string::from_bytes" : "string::from_bytes_lossy"} expects 1 argument, found ${expr.args.length}`, expr.span, "E0205");
           return { kind: "error" };
         }
         const bt = this.checkExpr(expr.args[0]!, this.ctx.bytes);
@@ -5880,7 +5955,7 @@ class Checker {
       // user precedence was checked at the call site.
       case "str_into_bytes": {
         if (expr.args.length !== 1) {
-          this.error(`string::into_bytes expects 1 argument, found ${expr.args.length}`, expr.span);
+          this.error(`string::into_bytes expects 1 argument, found ${expr.args.length}`, expr.span, "E0205");
           return { kind: "error" };
         }
         const st = this.checkExpr(expr.args[0]!, this.ctx.string);
@@ -5900,7 +5975,7 @@ class Checker {
         const intType = toF64 ? this.ctx.i64 : this.ctx.i32;
         const floatType = toF64 ? this.ctx.f64 : this.ctx.f32;
         if (expr.args.length !== 1) {
-          this.error(`${name} expects 1 argument, found ${expr.args.length}`, expr.span);
+          this.error(`${name} expects 1 argument, found ${expr.args.length}`, expr.span, "E0205");
           return { kind: "error" };
         }
         const bt = this.checkExpr(expr.args[0]!, intType);
@@ -5915,7 +5990,7 @@ class Checker {
         // A function of the same name in the program takes precedence.
         if (this.functions.has(name)) return undefined;
         if (expr.args.length > 1) {
-          this.error(`${name} takes at most 1 argument, found ${expr.args.length}`, expr.span);
+          this.error(`${name} takes at most 1 argument, found ${expr.args.length}`, expr.span, "E0205");
           for (const arg of expr.args) this.checkExpr(arg, undefined);
           return { kind: "error" };
         }
@@ -5928,6 +6003,7 @@ class Checker {
             this.error(
               `cannot write a value of type '${typeName(argType)}' with '${name}'; only numbers, bool, char and string can be written`,
               expr.args[0]!.span,
+              "E0205",
             );
           }
         }
@@ -5940,7 +6016,7 @@ class Checker {
         // A function of the same name in the program takes precedence.
         if (this.functions.has(name)) return undefined;
         if (expr.args.length !== 0) {
-          this.error(`read_line expects 0 arguments, found ${expr.args.length}`, expr.span);
+          this.error(`read_line expects 0 arguments, found ${expr.args.length}`, expr.span, "E0205");
           for (const arg of expr.args) this.checkExpr(arg, undefined);
           return { kind: "error" };
         }
@@ -5964,7 +6040,7 @@ class Checker {
         const isUnreachable = name === "unreachable";
         const wantArgs = isUnreachable ? 1 : 2;
         if (expr.args.length !== wantArgs) {
-          this.error(`${name} expects ${wantArgs} argument${wantArgs === 1 ? "" : "s"}, found ${expr.args.length}`, expr.span);
+          this.error(`${name} expects ${wantArgs} argument${wantArgs === 1 ? "" : "s"}, found ${expr.args.length}`, expr.span, "E0205");
           for (const arg of expr.args) this.checkExpr(arg, undefined);
           return { kind: "error" };
         }
@@ -5982,6 +6058,7 @@ class Checker {
           this.error(
             `${name} messages must be string literals — the host reads them from the module's string pool after the trap, so a computed message has nowhere to live on the trap path`,
             msgArg.span,
+            "E0205",
           );
           return { kind: "error" };
         }
@@ -6033,6 +6110,7 @@ class Checker {
         this.error(
           `variant '${chosen.def.variants[chosen.variantIndex]!.name}' is ambiguous between ${names}; add a type annotation to pick the instantiation`,
           expr.span,
+          "E0205",
         );
         for (const arg of expr.args) this.checkExpr(arg, undefined);
         return { kind: "error" };
@@ -6056,6 +6134,7 @@ class Checker {
         this.error(
           `variant '${info.def.name}::${variant.name}' takes no payload`,
           expr.span,
+          "E0205",
         );
         for (const arg of expr.args) this.checkExpr(arg, undefined);
       }
@@ -6064,6 +6143,7 @@ class Checker {
         this.error(
           `variant '${info.def.name}::${variant.name}' expects ${payloads.length} payload value(s), found ${expr.args.length}`,
           expr.span,
+          "E0205",
         );
       }
       const count = Math.min(expr.args.length, payloads.length);
@@ -6119,6 +6199,7 @@ class Checker {
         this.error(
           `method values are not supported for built-in methods: '${expr.field}' must be called, not referenced; wrap it in a closure if you need a function value`,
           expr.fieldSpan,
+          "E0206",
         );
         return { kind: "error" };
       }
@@ -6191,6 +6272,7 @@ class Checker {
         this.error(
           `cannot move '${name}' into a method value: '${name}' is a mutable capture held in a shared cell`,
           object.span,
+          "E0208",
         );
       }
       return;
@@ -6200,6 +6282,7 @@ class Checker {
       this.error(
         `cannot use '${name}': it was moved into a closure and is no longer usable here`,
         object.span,
+        "E0208",
       );
       return;
     }
@@ -6209,6 +6292,7 @@ class Checker {
         this.error(
           `cannot move '${name}' into a method value: '${name}' is a mutable capture held in a shared cell`,
           object.span,
+          "E0208",
         );
         return;
       }
@@ -6222,6 +6306,7 @@ class Checker {
         this.error(
           `cannot move '${name}' into a method value inside a loop; '${name}' is declared outside the loop body and would be read again after being moved`,
           object.span,
+          "E0208",
         );
       }
     }
@@ -6372,6 +6457,7 @@ class Checker {
         this.error(
           `struct '${expr.name}' is not generic and takes no type arguments`,
           expr.nameSpan,
+          "E0207",
         );
         for (const field of expr.fields) this.checkExpr(field.value, undefined);
         return { kind: "error" };
@@ -6380,6 +6466,7 @@ class Checker {
         this.error(
           `type '${genericDecl.name}' expects ${genericDecl.typeParams!.length} type argument(s), found ${expr.typeArgs.length}`,
           expr.nameSpan,
+          "E0207",
         );
         for (const field of expr.fields) this.checkExpr(field.value, undefined);
         return { kind: "error" };
@@ -6446,6 +6533,7 @@ class Checker {
             this.error(
               `cannot infer the type arguments of generic struct '${expr.name}' from its fields; add a type annotation such as 'let p: ${expr.name}[${params}]' or write '${expr.name}[${params}] { ... }'`,
               expr.nameSpan,
+              "E0207",
             );
           }
           const instantiated = this.instantiateUserType(
@@ -6523,7 +6611,7 @@ class Checker {
     const params: FnSignature["params"] = [];
     for (const param of expr.params) {
       if (seenParams.has(param.name)) {
-        this.error(`duplicate parameter name '${param.name}' in closure`, param.nameSpan);
+        this.error(`duplicate parameter name '${param.name}' in closure`, param.nameSpan, "E0208");
         continue;
       }
       seenParams.add(param.name);
@@ -6582,6 +6670,7 @@ class Checker {
       this.error(
         `closure must return a value of type '${typeName(returnType)}'`,
         expr.body.span,
+        "E0208",
       );
     }
 
@@ -6755,6 +6844,7 @@ class Checker {
       this.error(
         `match scrutinee must be an enum, a struct or a matchable primitive type, found '${typeName(scrutineeType)}'`,
         expr.scrutinee.span,
+        "E0204",
       );
       for (const arm of expr.arms) this.checkArmLoosely(arm, expected);
       return expected ?? { kind: "error" };
@@ -6792,6 +6882,7 @@ class Checker {
           this.error(
             `match guard must be a bool expression, found '${typeName(guardType)}'`,
             arm.guard.span,
+            "E0204",
           );
           sawError = true;
         }
@@ -6821,6 +6912,7 @@ class Checker {
         this.error(
           `match arm types disagree: expected '${typeName(resultType)}', found '${typeName(armType)}'`,
           arm.body.span,
+          "E0204",
         );
         sawError = true;
       }
@@ -6890,6 +6982,7 @@ class Checker {
             infos,
           ),
           expr.span,
+          "E0204",
         );
         sawError = true;
       }
@@ -6902,6 +6995,7 @@ class Checker {
             infos,
           ),
           expr.span,
+          "E0204",
         );
         sawError = true;
       }
@@ -6915,6 +7009,7 @@ class Checker {
             infos,
           ),
           expr.span,
+          "E0204",
         );
         sawError = true;
       }
@@ -6926,6 +7021,7 @@ class Checker {
             infos,
           ),
           expr.span,
+          "E0204",
         );
         sawError = true;
       }
@@ -7025,11 +7121,13 @@ class Checker {
           this.error(
             `or-pattern alternatives must bind the same names: '${name}' is not bound by alternative ${i + 1}`,
             pattern.alts[i]!.span,
+            "E0204",
           );
         } else if (!typesEqual(type, other.get(name)!)) {
           this.error(
             `or-pattern binds '${name}' with type '${typeName(type)}' in alternative 1, but '${typeName(other.get(name)!)}' in alternative ${i + 1}`,
             pattern.alts[i]!.span,
+            "E0204",
           );
         }
       }
@@ -7038,6 +7136,7 @@ class Checker {
           this.error(
             `or-pattern alternatives must bind the same names: '${name}' is only bound by alternative ${i + 1}`,
             pattern.alts[i]!.span,
+            "E0204",
           );
         }
       }
@@ -7052,6 +7151,7 @@ class Checker {
       this.error(
         `struct pattern '${pattern.name}' requires a struct scrutinee, found '${typeName(expected)}'`,
         pattern.span,
+        "E0204",
       );
       return { kind: "wildcard" };
     }
@@ -7059,12 +7159,13 @@ class Checker {
     if (pattern.name !== def.name && pattern.name !== def.genericBase) {
       const named = this.ctx.lookup(pattern.name);
       if (named === undefined || named.kind !== "struct") {
-        this.error(`unknown struct '${pattern.name}'`, pattern.span);
+        this.error(`unknown struct '${pattern.name}'`, pattern.span, "E0204");
         return { kind: "wildcard" };
       }
       this.error(
         `pattern refers to struct '${pattern.name}' but scrutinee is '${def.name}'`,
         pattern.span,
+        "E0204",
       );
     }
 
@@ -7074,6 +7175,7 @@ class Checker {
         this.error(
           `duplicate field '${field.name}' in struct pattern '${def.name}'`,
           field.nameSpan,
+          "E0204",
         );
       }
       written.set(field.name, field);
@@ -7088,6 +7190,7 @@ class Checker {
       this.error(
         `struct '${def.name}' has no field(s) ${unknown.map((n) => `'${n}'`).join(", ")}`,
         pattern.span,
+        "E0204",
       );
     }
     const missing = def.fields.filter((f) => !written.has(f.name)).map((f) => `'${f.name}'`);
@@ -7095,6 +7198,7 @@ class Checker {
       this.error(
         `struct pattern is missing field(s) ${missing.join(", ")} of '${def.name}' (list every field, or absorb the rest with '..')`,
         pattern.span,
+        "E0204",
       );
     }
 
@@ -7124,6 +7228,7 @@ class Checker {
       this.error(
         `tuple pattern requires a tuple scrutinee, found '${typeName(expected)}'`,
         pattern.span,
+        "E0204",
       );
       return { kind: "wildcard" };
     }
@@ -7132,6 +7237,7 @@ class Checker {
       this.error(
         `tuple pattern has ${pattern.elems.length} element(s), but tuple '${typeName(expected)}' has ${def.fields.length}`,
         pattern.span,
+        "E0204",
       );
     }
     const fields: PatternInfo[] = [];
@@ -7151,7 +7257,7 @@ class Checker {
     if (expected.kind === "error") return { kind: "wildcard" };
 
     const rejected = (why: string): PatternInfo => {
-      this.error(why, pattern.span);
+      this.error(why, pattern.span, "E0204");
       return { kind: "range", type: expected, lo: 0, hi: 0, inclusive: true, key: "<error>" };
     };
 
@@ -7210,6 +7316,7 @@ class Checker {
             ? `integer literal ${lit.raw} is out of range for byte (0..255)`
             : `integer literal ${lit.raw} is out of range for i32`,
           lit.span,
+          "E0204",
         );
       }
     }
@@ -7230,7 +7337,7 @@ class Checker {
     if (expected.kind === "error") return { kind: "wildcard" };
 
     const invalid = (why: string): PatternInfo => {
-      this.error(why, pattern.span);
+      this.error(why, pattern.span, "E0204");
       return { kind: "lit", type: expected, lit, key: "<error>" };
     };
 
@@ -7244,10 +7351,10 @@ class Checker {
       case "IntLitExpr": {
         if (expected.name === "i32" || expected.name === "i64" || expected.name === "byte") {
           if (expected.name === "i32" && (lit.value < -2147483648n || lit.value > 4294967295n)) {
-            this.error(`integer literal ${lit.raw} is out of range for i32`, lit.span);
+            this.error(`integer literal ${lit.raw} is out of range for i32`, lit.span, "E0204");
           }
           if (expected.name === "byte" && (lit.value < 0n || lit.value > 255n)) {
-            this.error(`integer literal ${lit.raw} is out of range for byte (0..255)`, lit.span);
+            this.error(`integer literal ${lit.raw} is out of range for byte (0..255)`, lit.span, "E0204");
           }
           return { kind: "lit", type: expected, lit, key: `${expected.name}:${lit.value}` };
         }
@@ -7265,6 +7372,7 @@ class Checker {
           this.error(
             `float literal ${lit.raw} has suffix '${lit.suffix}' but the scrutinee is '${expected.name}'`,
             lit.span,
+            "E0204",
           );
         }
         // Float literal patterns never satisfy exhaustiveness: NaN matches no
@@ -7310,6 +7418,7 @@ class Checker {
           this.error(
             `variant '${def.name}::${variant.name}' has a payload; use '${variant.name}(binding)'`,
             pattern.span,
+            "E0204",
           );
           return withLegacyBinding({
             kind: "variant",
@@ -7330,12 +7439,14 @@ class Checker {
           this.error(
             `variant '${variant.name}' belongs to enum '${match.def.name}', not '${def.name}'`,
             pattern.span,
+            "E0204",
           );
         }
         if (variant.payloads.length > 0) {
           this.error(
             `variant '${match.def.name}::${variant.name}' has a payload; use '${variant.name}(binding)'`,
             pattern.span,
+            "E0204",
           );
           return withLegacyBinding({
             kind: "variant",
@@ -7353,6 +7464,7 @@ class Checker {
       this.error(
         `unknown variant '${pattern.name}' in pattern; use 'Enum::Variant', 'Variant(binding)', or '_'`,
         pattern.span,
+        "E0204",
       );
       return { kind: "wildcard" };
     }
@@ -7369,6 +7481,7 @@ class Checker {
         this.error(
           `variant pattern '${name}' requires an enum scrutinee, found '${typeName(expected)}'`,
           pattern.span,
+          "E0204",
         );
       }
       return { kind: "wildcard" };
@@ -7380,13 +7493,14 @@ class Checker {
       } else {
         const named = this.ctx.lookup(pattern.enumName);
         if (named === undefined || named.kind !== "enum") {
-          this.error(this.notAnEnumName(pattern.enumName), pattern.span);
+          this.error(this.notAnEnumName(pattern.enumName), pattern.span, "E0204");
           return { kind: "wildcard" };
         }
         if (named.def !== targetDef) {
           this.error(
             `pattern refers to enum '${pattern.enumName}' but scrutinee is '${targetDef.name}'`,
             pattern.span,
+            "E0204",
           );
         }
         targetDef = named.def;
@@ -7397,6 +7511,7 @@ class Checker {
       this.error(
         `enum '${targetDef.name}' has no variant '${pattern.variantName}'`,
         pattern.span,
+        "E0204",
       );
       return { kind: "wildcard" };
     }
@@ -7408,6 +7523,7 @@ class Checker {
         this.error(
           `variant '${targetDef.name}::${variant.name}' has no payload`,
           pattern.span,
+          "E0204",
         );
       }
       return { kind: "variant", def: targetDef, variantIndex: index, fields: [] };
@@ -7417,6 +7533,7 @@ class Checker {
       this.error(
         `variant '${targetDef.name}::${variant.name}' expects ${payloads.length} pattern(s), found ${pattern.fields.length}`,
         pattern.span,
+        "E0204",
       );
     }
     const fields: PatternInfo[] = [];
@@ -7503,6 +7620,7 @@ class Checker {
         this.error(
           `destructuring requires a tuple value, found '${typeName(tupleT)}'`,
           stmt.init.span,
+          "E0204",
         );
       }
       tupleT = { kind: "error" };
@@ -7512,6 +7630,7 @@ class Checker {
       this.error(
         `pattern binds ${pat.elems.length} name(s), but '${typeName(tupleT)}' has ${def.fields.length} field(s)`,
         pat.span,
+        "E0204",
       );
     }
     this.localTypes.set(stmt, tupleT);
@@ -7541,6 +7660,7 @@ class Checker {
           this.error(
             `pattern binds ${elem.pattern.elems.length} name(s), but '${typeName(slotType)}' has ${sub.fields.length} field(s)`,
             elem.span,
+            "E0204",
           );
         }
         this.declareDestructureElems(elem.pattern.elems, sub);
@@ -7550,6 +7670,7 @@ class Checker {
         this.error(
           `cannot destructure '${typeName(slotType)}'; only tuples nest in a destructuring pattern`,
           elem.span,
+          "E0204",
         );
       }
     });
@@ -7678,6 +7799,7 @@ class Checker {
         this.error(
           `cannot ${stmt.op} '${stmt.target.name}': it is not assigned yet — a compound assignment reads the binding, and a 'let ${stmt.target.name}: ...' binding reads only after its first plain assignment`,
           stmt.target.span,
+          "E0203",
         );
         const shiftDead = stmt.op === "<<=" || stmt.op === ">>=";
         this.checkExpr(stmt.value, shiftDead ? undefined : local.type);
@@ -7996,6 +8118,7 @@ class Checker {
       this.error(
         `pattern binds ${pat.elems.length} name(s), but the loop variable '${typeName(varType)}' has ${def.fields.length} field(s)`,
         pat.span,
+        "E0204",
       );
     }
     if (def !== undefined) {

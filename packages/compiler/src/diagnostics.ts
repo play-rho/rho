@@ -1,0 +1,232 @@
+/**
+ * The compiler's diagnostic codes as data: one row per allocated code, with
+ * the phase block it belongs to, the family it names, and what the family
+ * covers. This module is the single source of truth for that surface. It is
+ * pure data with zero imports (Node-free, browser-safe), so every consumer
+ * can import it cheaply:
+ *
+ * - the drift census (`packages/compiler/test/diagnostics-codes.test.ts`)
+ *   walks the compiled diagnostic surface and asserts the codes the compiler
+ *   can emit match this table exactly, and that the spec pages document it;
+ * - `rho doc`, the website and the playground read the same rows instead of
+ *   a hand copy, so documentation and tooling agree by construction.
+ *
+ * Allocation policy (mirrored in `spec/overview.md` under "Diagnostics"):
+ *
+ * - Codes are grouped by phase into blocks: `E0001`-`E0009` lexing, `E0100`
+ *   parsing, `E02xx` type checking and the project driver, `E0900` emission,
+ *   `W02xx` checker warnings.
+ * - Inside a block, each family holds exactly one code. The next new family
+ *   takes the next unallocated number in its block; numbers are never
+ *   reused and never skipped, so a block stays gap-free.
+ * - `E0200` is the checker's fallback voice: general type, binding and
+ *   statement errors, and anything a raise site does not place in a family.
+ *   Every other checker family owns its code outright, and every raise site
+ *   carries exactly one family code (or the fallback).
+ * - `E0008` is phase-wide: it is the truncation note any phase appends when
+ *   it stops reporting at `MAX_DIAGNOSTICS`, so it belongs to no family.
+ * - Warning codes keep the same shape with a `W` prefix; `W0200` is the
+ *   checker's warning voice. Warning families, if they ever proliferate,
+ *   take the next unallocated number in the warning block under the same
+ *   rules.
+ */
+
+/** One allocated diagnostic code and the family it names. */
+export interface DiagnosticCodeInfo {
+  code: string;
+  /** The phase block the code belongs to. */
+  phase: string;
+  /** Short family name (one code per family inside a block). */
+  family: string;
+  /** What the family covers, phrased for the docs table. */
+  summary: string;
+  /** A representative message from the family, for the docs table. */
+  example: string;
+}
+
+export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
+  {
+    code: "E0001",
+    phase: "lexer",
+    family: "comment scanning",
+    summary: "unterminated block comment",
+    example: "unterminated block comment",
+  },
+  {
+    code: "E0002",
+    phase: "lexer",
+    family: "radix literals",
+    summary: "malformed hex/binary literal: missing digits or an invalid digit run",
+    example: "expected hexadecimal digits after '0x'",
+  },
+  {
+    code: "E0003",
+    phase: "lexer",
+    family: "float literals",
+    summary: "an exponent with no digits",
+    example: "expected exponent digits in float literal",
+  },
+  {
+    code: "E0004",
+    phase: "lexer",
+    family: "literal suffixes",
+    summary: "unknown numeric literal suffix",
+    example: "unknown numeric literal suffix 'u32'; numeric suffixes are i32, i64, f32, f64 and byte",
+  },
+  {
+    code: "E0005",
+    phase: "lexer",
+    family: "string escapes",
+    summary: "malformed escape sequence in a string literal",
+    example: "invalid hex escape sequence in string literal",
+  },
+  {
+    code: "E0006",
+    phase: "lexer",
+    family: "string literals",
+    summary: "unterminated string literal",
+    example: "unterminated string literal",
+  },
+  {
+    code: "E0007",
+    phase: "lexer",
+    family: "character literals",
+    summary: "malformed char literal: bad escape, empty, multi-character or unterminated",
+    example: "character literal may only contain a single character",
+  },
+  {
+    code: "E0008",
+    phase: "all phases",
+    family: "report limit",
+    summary:
+      "truncation note appended when a phase stops reporting at 100 diagnostics (phase-wide, not a family)",
+    example: "too many diagnostics; stopped reporting after 100",
+  },
+  {
+    code: "E0009",
+    phase: "lexer",
+    family: "unknown characters",
+    summary: "a character that starts no token",
+    example: "unexpected character '#'",
+  },
+  {
+    code: "E0100",
+    phase: "parser",
+    family: "syntax",
+    summary: "every syntax error: expected/found, misplaced tokens, nesting overflow",
+    example: "expected ';', found 'let'",
+  },
+  {
+    code: "E0200",
+    phase: "type checker",
+    family: "types & bindings (fallback)",
+    summary:
+      "general type errors: mismatches, undefined names, casts, operators, comparisons, assignments, returns, loop labels, literal ranges, duplicate definitions — and the fallback for anything unmatched",
+    example: "initializing 'x': expected 'i32', found 'string'",
+  },
+  {
+    code: "E0201",
+    phase: "type checker",
+    family: "export boundary",
+    summary: "a `pub fn` export violates the export contract",
+    example: "exported function 'f' takes a 'Map[i32, i32]' parameter — exported parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes and Array[byte] so far",
+  },
+  {
+    code: "E0202",
+    phase: "type checker",
+    family: "extern boundary",
+    summary: "an `extern` declaration violates the host ABI boundary",
+    example: "extern 'f' takes a 'string[]' parameter — extern parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes and Array[byte] so far",
+  },
+  {
+    code: "E0203",
+    phase: "type checker",
+    family: "deferred init",
+    summary: "use of a deferred binding before its initializing assignment",
+    example: "cannot use 'x': it is not assigned yet — a 'let x: ...' binding starts unassigned and reads only after its first assignment",
+  },
+  {
+    code: "E0204",
+    phase: "type checker",
+    family: "match & patterns",
+    summary:
+      "match scrutinee/guard/arm errors, non-exhaustive matches, unreachable or malformed patterns, destructuring",
+    example: "match is not exhaustive: missing variant(s) 'None'; add arms for them, or a catch-all '_ =>'",
+  },
+  {
+    code: "E0205",
+    phase: "type checker",
+    family: "calls & overloads",
+    summary:
+      "call errors: not-callable values, undefined functions, argument counts and types, overload resolution, builtin and enum-constructor calls",
+    example: "no overload of 'min' takes 3 argument(s); declared as min(i32, i32) -> i32",
+  },
+  {
+    code: "E0206",
+    phase: "type checker",
+    family: "traits, impls & methods",
+    summary:
+      "trait declarations and bounds, impl conformance, dyn trait objects, method resolution, operator-overload impls",
+    example: "missing method 'area' in impl 'Shape' for 'Circle'",
+  },
+  {
+    code: "E0207",
+    phase: "type checker",
+    family: "generics & inference",
+    summary:
+      "type parameters and type arguments, inference failures, runaway/limit-bounded generic instantiation",
+    example: "cannot infer type parameter 'T'; add a type annotation",
+  },
+  {
+    code: "E0208",
+    phase: "type checker",
+    family: "closures & captures",
+    summary:
+      "closure rules: capture/move violations into closures and method values, closure return and parameter errors",
+    example: "cannot move 'xs' into a closure inside a loop; 'xs' is declared outside the loop body and would be read again after being moved",
+  },
+  {
+    code: "E0209",
+    phase: "type checker",
+    family: "modules & paths",
+    summary: "checker-level module rules: unsupported imports, malformed `A::B::C` paths",
+    example: "path 'a::b::c::d' has too many segments; at most module::Type::Variant is supported",
+  },
+  {
+    code: "E0210",
+    phase: "project driver",
+    family: "import paths & module names",
+    summary:
+      "import path and module-name errors: empty, absolute, non-`.rho`, reserved or duplicate module names, imports in non-root files, a main in an imported file",
+    example: "main is only valid in the program's root file",
+  },
+  {
+    code: "E0211",
+    phase: "project driver",
+    family: "unresolved imports",
+    summary: "an import cannot be resolved to a file",
+    example: "cannot resolve import 'math/util'; imports resolve against the importing file's directory",
+  },
+  {
+    code: "E0212",
+    phase: "project driver",
+    family: "ambiguous imports",
+    summary: "an import resolves to both a local file and a dependency's file",
+    example: "import 'util' is ambiguous: it resolves to both 'util.rho' and 'deps/math/util.rho'; an import must resolve to exactly one file",
+  },
+  {
+    code: "E0900",
+    phase: "emit",
+    family: "RC balance tripwire",
+    summary:
+      "internal: the RC balance verifier disagreed with the inserted counts — a compiler bug, never caused by user input",
+    example: "internal RC balance error in 'f': slot 3 is consumed after its last use",
+  },
+  {
+    code: "W0200",
+    phase: "type checker",
+    family: "warnings (fallback)",
+    summary: "checker warnings: field-less structs, discarded `if` values, unreachable match arms",
+    example: "unreachable match arm",
+  },
+];

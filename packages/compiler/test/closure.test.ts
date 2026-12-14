@@ -26,18 +26,19 @@ function expectError(source: string, text: string, label = ""): void {
 }
 
 /**
- * Compile failure reporting `message` exactly, with the checker's E0200 code
- * (the same pin shape as checker.test.ts's expectCheckerError). Used by the
- * use-after-move family, whose wording the census pins.
+ * Compile failure reporting `message` exactly, with `code` (default: the
+ * checker's general E0200 voice; the same pin shape as checker.test.ts's
+ * expectCheckerError). Used by the use-after-move family, whose wording the
+ * census pins.
  */
-function expectExactError(source: string, message: string): void {
+function expectExactError(source: string, message: string, code = "E0200"): void {
   const result = check(source);
   const hit = result.diagnostics.find((d) => d.message === message);
   assert.ok(
     hit !== undefined,
     `expected '${message}' in: ${JSON.stringify(result.diagnostics.map((d) => d.message))}`,
   );
-  assert.equal(hit.code, "E0200", `unexpected code for '${message}'`);
+  assert.equal(hit.code, code, `unexpected code for '${message}'`);
 }
 
 describe("closures: basics", () => {
@@ -327,7 +328,7 @@ describe("closures: method values", () => {
         c.n
       }
       `,
-      "cannot use 'c': it was moved into a closure and is no longer usable here",
+      "cannot use 'c': it was moved into a closure and is no longer usable here", "E0208",
     );
   });
 
@@ -343,7 +344,7 @@ describe("closures: method values", () => {
         s.len()
       }
       `,
-      "cannot use 's': it was moved into a closure and is no longer usable here",
+      "cannot use 's': it was moved into a closure and is no longer usable here", "E0208",
     );
   });
 
@@ -379,7 +380,7 @@ describe("closures: method values", () => {
         f() + g()
       }
       `,
-      "cannot use 'c': it was moved into a closure and is no longer usable here",
+      "cannot use 'c': it was moved into a closure and is no longer usable here", "E0208",
     );
   });
 
@@ -709,7 +710,7 @@ describe("closures: checker diagnostics", () => {
         p.y
       }
       `,
-      "cannot use 'p': it was moved into a closure and is no longer usable here",
+      "cannot use 'p': it was moved into a closure and is no longer usable here", "E0208",
     );
   });
 
@@ -724,7 +725,7 @@ describe("closures: checker diagnostics", () => {
         f() + g()
       }
       `,
-      "cannot use 'p': it was moved into a closure and is no longer usable here",
+      "cannot use 'p': it was moved into a closure and is no longer usable here", "E0208",
     );
   });
 
