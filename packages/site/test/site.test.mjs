@@ -433,7 +433,14 @@ describe("built website", () => {
     // trimmed from the page first and still did not fit: the must-land
     // editor features cost ~4 KB gzip against a 0.3 KB headroom, so the
     // ceiling moves the minimum measurable step, as 163 -> 166 did.
-    assert.ok(gzipKb("playground.js") < 171, "playground.js grew past its budget");
+    // 171 -> 172 (measured 171.29 over the 169.78 before): the shared
+    // analysis now reaches the identifier uses inside interpolation `${...}`
+    // parts — a whole interpolated string lexes as one token, so highlight,
+    // rename, references, definition and hover recover them from the part's
+    // AST (the occurrence walk, the caret identification and the context and
+    // scope descents), fixing renames that used to leave the old name inside
+    // the string.
+    assert.ok(gzipKb("playground.js") < 172, "playground.js grew past its budget");
     // 1.7 -> 1.9: the worker answers export calls too — callRhoExport shares
     // nearly its whole path with executeProgram (instantiate, trap decode).
     assert.ok(gzipKb("run-worker.js") < 2, "run-worker.js grew past its budget");
