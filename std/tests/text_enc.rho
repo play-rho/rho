@@ -42,7 +42,7 @@ fn showL1(r: Result[Bytes, text::Latin1Err]) -> string {
 
 // The code points of `s` (char index order).
 fn cpsOf(s: string) -> Array[i32] {
-  let out: Array[i32] = array_new();
+  let out: Array[i32] = Array.new();
   let cs = s.chars();
   let mut i = 0;
   while i < cs.len() {
@@ -91,32 +91,22 @@ fn main() -> i32 {
   println("rt=${rt16("Aé中😀z")}");
   println("rtEmoji=${rt16("😀🙂")}");
   // Hand-built surrogate pairs decode to the astral scalar.
-  let mut pair: Array[i32] = array_new();
-  pair.push(0xD83D);
-  pair.push(0xDE00);
+  let mut pair: Array[i32] = [0xD83D, 0xDE00];
   println(show16(text::utf16ToCodePoints(pair)));
   // The strict lone-surrogate rejections, at the offending unit's index.
-  let mut loneHigh: Array[i32] = array_new();
+  let mut loneHigh: Array[i32] = Array.new();
   loneHigh.push(0xD800);
   println(show16(text::utf16ToCodePoints(loneHigh)));
-  let mut highThenAscii: Array[i32] = array_new();
-  highThenAscii.push(0xD800);
-  highThenAscii.push(0x41);
+  let mut highThenAscii: Array[i32] = [0xD800, 0x41];
   println(show16(text::utf16ToCodePoints(highThenAscii)));
-  let mut highThenHigh: Array[i32] = array_new();
-  highThenHigh.push(0xD800);
-  highThenHigh.push(0xD801);
+  let mut highThenHigh: Array[i32] = [0xD800, 0xD801];
   println(show16(text::utf16ToCodePoints(highThenHigh)));
-  let mut asciiThenLow: Array[i32] = array_new();
-  asciiThenLow.push(0x41);
-  asciiThenLow.push(0xDC00);
+  let mut asciiThenLow: Array[i32] = [0x41, 0xDC00];
   println(show16(text::utf16ToCodePoints(asciiThenLow)));
-  let mut loneLow: Array[i32] = array_new();
+  let mut loneLow: Array[i32] = Array.new();
   loneLow.push(0xDC00);
   println(show16(text::utf16ToCodePoints(loneLow)));
-  let mut trailHigh: Array[i32] = array_new();
-  trailHigh.push(0x41);
-  trailHigh.push(0xD800);
+  let mut trailHigh: Array[i32] = [0x41, 0xD800];
   println(show16(text::utf16ToCodePoints(trailHigh)));
   // utf16Self: a well-formed string is its own UTF-16 round trip.
   println("self=${self16("héllo 😀 中")}");
@@ -131,7 +121,7 @@ fn main() -> i32 {
   println(showL1(text::latin1Encode("中")));
   println(showL1(text::latin1Encode("a😀b")));
   // Decode is total and exact: bytes rebuild the string.
-  let mut raw = bytes_new();
+  let mut raw = Bytes.new();
   raw.push(0x68);
   raw.push(0xE9);
   raw.push(0x6C);
@@ -140,7 +130,7 @@ fn main() -> i32 {
   println("dec=${text::latin1Decode(raw) == "héllo"}");
   // The encode/decode round trip on accepted input, boundary chars in.
   println("l1=${l1rt("héllo Àÿ 12")}");
-  let mut all = bytes_new();
+  let mut all = Bytes.new();
   let mut v = 0;
   while v < 256 {
     all.push(v);

@@ -10,7 +10,7 @@
 // hatch (out of range they read garbage, corrupt the heap, or trap,
 // undefined inside the sandbox).
 fn main() -> i32 {
-  let mut a: Array[i32] = array_new();
+  let mut a: Array[i32] = Array.new();
   let mut i = 0;
   while i < 8 {
     a.push(i);
@@ -36,7 +36,7 @@ fn main() -> i32 {
   // body provably cannot change it. That proof covers only the array the
   // condition names: `b.get(k)` below stays checked, because nothing in
   // this loop's bound says anything about b's length.
-  let mut b: Array[i32] = array_new();
+  let mut b: Array[i32] = Array.new();
   let mut m = 0;
   while m < 8 {
     b.push(m);

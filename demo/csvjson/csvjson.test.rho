@@ -45,13 +45,13 @@ fn main() -> i32 {
   // A. The document: quoted commas, escaped quotes, an embedded
   // newline, and empty fields. Built as lines so the printer's SrcText
   // is the same text the parser saw.
-  let linesA: Array[string] = array_new();
+  let linesA: Array[string] = Array.new();
   // One line of source text, newlines written as \n escapes; buildSrc
   // adds the final newline itself, so the literal does not end in one.
   linesA.push("id,note,extra\n1,\"has, comma\",\n2,\"has \"\"quotes\"\" and\nnewline\",x");
   let tA = srcin::buildSrc(linesA);
   let ra = csv::parse(tA.src);
-  let mut planA = csv::CsvPlan { segs: array_new(), fieldOff: array_new(), rowField: array_new() };
+  let mut planA = csv::CsvPlan { segs: Array.new(), fieldOff: Array.new(), rowField: Array.new() };
   let mut gotA = false;
   match ra {
     Result::Ok(p) => {
@@ -90,7 +90,7 @@ fn main() -> i32 {
   // D. The BOM as it arrives over read_line: mangled to three U+FFFD
   // characters by the runtime decoder (EF BF BD x3), skipped by the
   // parser; the raw EF BB BF prefix is accepted too.
-  let d = bytes_new();
+  let d = Bytes.new();
   d.push(0xEF);
   d.push(0xBF);
   d.push(0xBD);
@@ -107,7 +107,7 @@ fn main() -> i32 {
     i += 1;
   }
   runCase("mangled bom", d);
-  let e = bytes_new();
+  let e = Bytes.new();
   e.push(0xEF);
   e.push(0xBB);
   e.push(0xBF);

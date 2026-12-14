@@ -276,7 +276,7 @@ pub fn readBytes(b: Bytes, pos: i32, n: i32) -> Result[(Bytes, i32), BIOErr] {
   if !fits(b, pos, n) {
     return Result::Err(fail("exhausted", pos));
   }
-  let out: Bytes = bytes_new();
+  let out: Bytes = Bytes.new(n);
   let mut i = 0;
   while i < n {
     out.push(b[pos + i]);

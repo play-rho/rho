@@ -116,7 +116,7 @@ fn buildDoc(b: Bytes) {
 }
 
 fn main() -> i32 {
-  let doc = bytes_new();
+  let doc = Bytes.new();
   buildDoc(doc);
   let size = doc.len();
   let mut checksum = 0;

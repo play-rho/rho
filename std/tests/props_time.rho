@@ -25,7 +25,7 @@ fn stampDraw(state: random::Xo, size: i32) -> (random::Xo, i64) {
 }
 
 fn stampShrink(v: i64) -> Array[i64] {
-  let out: Array[i64] = array_new();
+  let out: Array[i64] = Array.new();
   if v != 0 {
     out.push(0);
     out.push(v / 2);
@@ -40,7 +40,7 @@ fn millisDraw(state: random::Xo, size: i32) -> (random::Xo, i32) {
 }
 
 fn millisShrink(v: i32) -> Array[i32] {
-  let out: Array[i32] = array_new();
+  let out: Array[i32] = Array.new();
   if v != 0 {
     out.push(0);
     out.push(v / 2);

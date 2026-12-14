@@ -26,9 +26,7 @@ fn main() -> i32 {
   }
 
   // `for` also walks an Array[T]; the loop variable is immutable.
-  let words: Array[string] = array_new();
-  words.push("ab");
-  words.push("cdef");
+  let words: Array[string] = ["ab", "cdef"];
   for w in words {
     total += w.len();
   }

@@ -62,7 +62,7 @@ impl Eq for Bitset {
 
 /// The empty set.
 pub fn new() -> Bitset {
-  let words: Array[i64] = array_new();
+  let words: Array[i64] = Array.new();
   Bitset { words: words }
 }
 
@@ -191,7 +191,7 @@ pub fn union(a: Bitset, b: Bitset) -> Bitset {
   } else {
     b.words.len()
   };
-  let mut words: Array[i64] = array_new();
+  let mut words: Array[i64] = Array.new();
   let mut i = 0;
   while i < n {
     let av: i64 = if i < a.words.len() {
@@ -219,7 +219,7 @@ pub fn intersection(a: Bitset, b: Bitset) -> Bitset {
   } else {
     b.words.len()
   };
-  let mut words: Array[i64] = array_new();
+  let mut words: Array[i64] = Array.new();
   let mut i = 0;
   while i < n {
     words.push(a.words[i] & b.words[i]);
@@ -232,7 +232,7 @@ pub fn intersection(a: Bitset, b: Bitset) -> Bitset {
 
 /// a & ~b as a NEW set: bits in `a` that are not in `b`.
 pub fn difference(a: Bitset, b: Bitset) -> Bitset {
-  let mut words: Array[i64] = array_new();
+  let mut words: Array[i64] = Array.new();
   let mut i = 0;
   while i < a.words.len() {
     let bv: i64 = if i < b.words.len() {
@@ -251,7 +251,7 @@ pub fn difference(a: Bitset, b: Bitset) -> Bitset {
 /// ~a over the allocated span [0, words * 64), trimmed — the universe law
 /// in the module header.
 pub fn complement(a: Bitset) -> Bitset {
-  let mut words: Array[i64] = array_new();
+  let mut words: Array[i64] = Array.new();
   let mut i = 0;
   while i < a.words.len() {
     words.push(a.words[i] ^ -1i64);
@@ -265,7 +265,7 @@ pub fn complement(a: Bitset) -> Bitset {
 /// The set indices in ASCENDING order, as a NEW array — the iteration story
 /// of this module.
 pub fn bits(s: Bitset) -> Array[i32] {
-  let out: Array[i32] = array_new();
+  let out: Array[i32] = Array.new();
   let mut w = 0;
   while w < s.words.len() {
     let word = s.words[w];

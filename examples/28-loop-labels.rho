@@ -2,8 +2,8 @@
 // expect: 37
 
 fn main() -> i32 {
-  let a: Array[i32] = array_new();
-  let b: Array[i32] = array_new();
+  let a: Array[i32] = Array.new();
+  let b: Array[i32] = Array.new();
   for n in 1..6 {
     a.push(n * 3);
     b.push(n * 5);

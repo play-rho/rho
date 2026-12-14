@@ -96,11 +96,11 @@ fn closeUnquotedField(segs: Array[i32], fieldOff: Array[i32], fieldStart: i32, p
 /// doubled-quote escapes, `\r\n` or `\n` rows. `Result::Err(CsvErr)` carries
 /// the message and the 1-based line and byte column of the offending byte.
 pub fn parse(src: Bytes) -> Result[CsvPlan, CsvErr] {
-  let segs: Array[i32] = array_new();
-  let fieldOff: Array[i32] = array_new();
+  let segs: Array[i32] = Array.new();
+  let fieldOff: Array[i32] = Array.new();
   // rowField[0] is 0: the header record starts at field 0 whether or
   // not there is one; every record close appends the next start.
-  let rowField: Array[i32] = array_new();
+  let rowField: Array[i32] = Array.new();
   rowField.push(0);
 
   let mut pos = bytesio::bomSkip(src);
@@ -317,7 +317,7 @@ pub fn fieldCount(p: CsvPlan, r: i32) -> i32 {
 /// one quote byte. Empty when the record, the field, or the field content
 /// does not exist.
 pub fn fieldBytes(src: Bytes, p: CsvPlan, r: i32, f: i32) -> Bytes {
-  let out = bytes_new();
+  let out = Bytes.new();
   if r < 0 || r + 1 >= p.rowField.len() {
     return out;
   }
@@ -447,7 +447,7 @@ fn pushRecord(src: Bytes, p: CsvPlan, r: i32, out: Bytes) {
 /// in a newline. An empty document is {"header":[],"rows":[]}\n. The
 /// output reparses with std/json::parse to the same records.
 pub fn writeJson(src: Bytes, p: CsvPlan) -> Bytes {
-  let out = bytes_new();
+  let out = Bytes.new();
   let records = recordCount(p);
   if records == 0 {
     pushStr(out, "{\"header\":[],\"rows\":[]}\n");
@@ -547,7 +547,7 @@ fn pushCsvField(src: Bytes, p: CsvPlan, f: i32, out: Bytes) {
 /// extra record"). An empty document writes zero bytes. The output
 /// reparses to the same records: parse(writeCsv(src, p)) == p in content.
 pub fn writeCsv(src: Bytes, p: CsvPlan) -> Bytes {
-  let out = bytes_new();
+  let out = Bytes.new();
   let records = recordCount(p);
   let mut r = 0;
   while r < records {

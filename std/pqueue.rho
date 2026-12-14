@@ -50,7 +50,7 @@ pub struct Popped[T] {
 
 /// An empty heap ordered by `less`.
 pub fn new[T](less: (T, T) -> bool) -> Heap[T] {
-  let a: Array[T] = array_new();
+  let a: Array[T] = Array.new();
   Heap { a: a, less: less }
 }
 

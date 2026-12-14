@@ -77,7 +77,7 @@ fn main() -> i32 {
   // Frequency tally over [0, 5], 2000 draws from a fixed seed: the JS
   // side asserts the exact counts (determinism) and checks they are
   // within tolerance of uniform.
-  let mut tally: Array[i32] = array_new();
+  let mut tally: Array[i32] = Array.new();
   let mut t6 = 0;
   while t6 < 6 {
     tally.push(0);

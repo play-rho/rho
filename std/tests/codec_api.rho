@@ -34,7 +34,7 @@ fn showH(r: Result[Bytes, hex::HexErr]) -> string {
 
 fn main() -> i32 {
   // --- RFC 4648 test vectors ---
-  let mut b = bytes_new();
+  let mut b = Bytes.new();
   println("e0=[${base64::encode(b)}]");
   b.push(0x66);
   println("e1=${base64::encode(b)}");
@@ -100,7 +100,7 @@ fn main() -> i32 {
   println("h2=${hex::encode(b, true)}");
   println("h3=${hex::encodeStr("AB", false)}");
   println("h4=${hex::encodeStr("héllo", false)}");
-  println("h5=${hex::encode(bytes_new(), true)}");
+  println("h5=${hex::encode(Bytes.new(), true)}");
   println("d1=${showH(hex::decode("00ff10"))}");
   println("d2=${showH(hex::decode("00FF10"))}");
   println("d3=${showH(hex::decode("00fF10"))}");

@@ -178,15 +178,9 @@ fn main() -> i32 {
 }
 
 fn oneLine(s: string) -> Array[string] {
-  let lines: Array[string] = array_new();
-  lines.push(s);
-  lines
+  [s]
 }
 
 fn threeLines(a: string, b: string, c: string) -> Array[string] {
-  let lines: Array[string] = array_new();
-  lines.push(a);
-  lines.push(b);
-  lines.push(c);
-  lines
+  [a, b, c]
 }

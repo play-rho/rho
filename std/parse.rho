@@ -296,7 +296,7 @@ fn bigMulSmallAdd(a: Array[i64], mul: i64, add: i64) {
 
 // A fresh bignum holding `v` (v >= 0).
 fn bigFrom(v: i64) -> Array[i64] {
-  let a: Array[i64] = array_new();
+  let a: Array[i64] = Array.new();
   if v > 0 {
     let mut rest = v;
     while rest > 0 {
@@ -311,7 +311,7 @@ fn bigFrom(v: i64) -> Array[i64] {
 // top limb 2^(left mod 30) — the top limb is always present, even when the
 // shift count is an exact multiple of 30.
 fn bigPow2(k: i32) -> Array[i64] {
-  let a: Array[i64] = array_new();
+  let a: Array[i64] = Array.new();
   let mut left = k;
   while left >= 30 {
     a.push(0);
@@ -325,7 +325,7 @@ fn bigPow2(k: i32) -> Array[i64] {
 fn bigShl(a: Array[i64], k: i32) -> Array[i64] {
   let limbShift = k / 30;
   let bitShift = k - limbShift * 30;
-  let out: Array[i64] = array_new();
+  let out: Array[i64] = Array.new();
   let mut i = 0;
   while i < limbShift {
     out.push(0);
@@ -350,7 +350,7 @@ fn bigShl(a: Array[i64], k: i32) -> Array[i64] {
 // (the caller's sticky bit). k >= 0; shifting zero stays zero.
 fn bigShrSticky(a: Array[i64], k: i32) -> (Array[i64], bool) {
   if k == 0 {
-    let copy: Array[i64] = array_new();
+    let copy: Array[i64] = Array.new();
     let mut i = 0;
     while i < a.len() {
       copy.push(a[i]);
@@ -375,7 +375,7 @@ fn bigShrSticky(a: Array[i64], k: i32) -> (Array[i64], bool) {
       sticky = true;
     }
   }
-  let out: Array[i64] = array_new();
+  let out: Array[i64] = Array.new();
   if limbShift >= a.len() {
     return (out, sticky);
   }
@@ -422,8 +422,8 @@ fn bigSubInPlace(a: Array[i64], b: Array[i64]) {
 // the remainder. Divisor must be nonzero.
 fn bigDivmod(dividend: Array[i64], divisor: Array[i64]) -> (Array[i64], Array[i64]) {
   let total = bigBitLen(dividend);
-  let quo: Array[i64] = array_new();
-  let mut rem: Array[i64] = array_new();
+  let quo: Array[i64] = Array.new();
+  let mut rem: Array[i64] = Array.new();
   let mut bit = total;
   while bit > 0 {
     bit -= 1;
@@ -478,7 +478,7 @@ fn bigSetBit(a: Array[i64], k: i32) {
 // The bignum holding the decimal digits `ds` (most significant first),
 // values 0..9.
 fn bigFromDigits(ds: Array[i64]) -> Array[i64] {
-  let a: Array[i64] = array_new();
+  let a: Array[i64] = Array.new();
   let mut i = 0;
   while i < ds.len() {
     bigMulSmallAdd(a, 10, ds[i]);
@@ -571,7 +571,7 @@ fn scanNumber(s: string) -> Result[Scanned, ParseErr] {
   }
   // Concatenate integer and fraction digits; the fraction length moves the
   // exponent (value = digits * 10^(exp10 - fracLen)).
-  let digits: Array[i64] = array_new();
+  let digits: Array[i64] = Array.new();
   let mut k = intStart;
   while k < intStart + intLen {
     digits.push(digitVal(cs[k], 10) as i64);
@@ -642,7 +642,7 @@ pub fn parseF64(s: string) -> Result[f64, ParseErr] {
     }
     k += 1;
   }
-  let digs: Array[i64] = array_new();
+  let digs: Array[i64] = Array.new();
   let mut k2 = start;
   while k2 < start + keep {
     digs.push(sc.digits[k2]);
@@ -828,12 +828,12 @@ fn roundRight(v: Array[i64], s: i32, sticky: bool) -> i64 {
 // v mod 2^s as a bignum (the shifted-out bits).
 fn bigShrRemainder(v: Array[i64], s: i32) -> Array[i64] {
   if s <= 0 {
-    let zero: Array[i64] = array_new();
+    let zero: Array[i64] = Array.new();
     return zero;
   }
   let limbShift = s / 30;
   let bitShift = s - limbShift * 30;
-  let out: Array[i64] = array_new();
+  let out: Array[i64] = Array.new();
   let mut i = 0;
   while i < limbShift && i < v.len() {
     out.push(v[i]);

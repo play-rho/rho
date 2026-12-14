@@ -110,7 +110,7 @@ fn bytesPerSample(bits: i32) -> i32 {
 // Decode the interleaved samples in `data[pos, pos + size)` at `bits`
 // wide, i32-normalized (the module header's law).
 fn decodeSamples(b: Bytes, pos: i32, size: i32, bits: i32) -> Array[i32] {
-  let out: Array[i32] = array_new();
+  let out: Array[i32] = Array.new();
   let step = bytesPerSample(bits);
   let n = size / step;
   let mut i = 0;
@@ -274,7 +274,7 @@ fn pushSample(out: Bytes, v: i32, bits: i32) {
 /// interleaved channels at `sampleRate` Hz. Pure: the same arguments always
 /// give the same bytes.
 pub fn write(sampleRate: i32, channels: i32, bits: i32, samples: Array[i32]) -> Bytes {
-  let out = bytes_new();
+  let out = Bytes.new();
   let step = bytesPerSample(bits);
   let dataSize = samples.len() * step;
   let pad = dataSize & 1;

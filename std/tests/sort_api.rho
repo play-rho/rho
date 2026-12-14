@@ -38,48 +38,35 @@ fn line(label: string, v: string) {
 
 fn main() -> i32 {
   // Stability: four records, keys 2 1 2 1, tags 0 1 2 3 -> order 1 3 0 2.
-  let mut xs: Array[Rec] = array_new();
-  xs.push(Rec { key: 2, tag: 0 });
-  xs.push(Rec { key: 1, tag: 1 });
-  xs.push(Rec { key: 2, tag: 2 });
-  xs.push(Rec { key: 1, tag: 3 });
+  let mut xs: Array[Rec] = [Rec { key: 2, tag: 0 }, Rec { key: 1, tag: 1 }, Rec { key: 2, tag: 2 }, Rec { key: 1, tag: 3 }];
   line("stable", tagsOf(sort::sortBy(xs, lessKey)));
 
   // Empty and single.
-  let empty: Array[Rec] = array_new();
+  let empty: Array[Rec] = Array.new();
   line("empty", tagsOf(sort::sortBy(empty, lessKey)));
-  let mut single: Array[Rec] = array_new();
-  single.push(Rec { key: 5, tag: 9 });
+  let single: Array[Rec] = [Rec { key: 5, tag: 9 }];
   line("single", tagsOf(sort::sortBy(single, lessKey)));
   line("sorted-len", "${sort::sortBy(xs, lessKey).len()}");
 
   // Descending integers: exact ordering, empty and single included.
-  let mut ns: Array[i32] = array_new();
-  ns.push(3);
-  ns.push(1);
-  ns.push(2);
+  let mut ns: Array[i32] = [3, 1, 2];
   let d = sort::sortBy(ns, lessDesc);
   println("desc=${d[0]}${d[1]}${d[2]}");
-  let de = sort::sortBy(array_new(), lessDesc);
+  let de = sort::sortBy(Array.new(), lessDesc);
   println("desc-empty=${de.len()}");
-  let mut one: Array[i32] = array_new();
-  one.push(7);
+  let one: Array[i32] = [7];
   let d1 = sort::sortBy(one, lessDesc);
   println("desc-single=${d1[0]}");
 
   // lowerBound / upperBound on a sorted array 10 20 20 30.
-  let mut sorted: Array[i32] = array_new();
-  sorted.push(10);
-  sorted.push(20);
-  sorted.push(20);
-  sorted.push(30);
+  let mut sorted: Array[i32] = [10, 20, 20, 30];
   let lt = fn(a: i32, b: i32) -> bool {
     a < b
   };
   println("lb20=${sort::lowerBound(sorted, 20, lt)} ub20=${sort::upperBound(sorted, 20, lt)}");
   println("lb25=${sort::lowerBound(sorted, 25, lt)} ub20miss=${sort::upperBound(sorted, 25, lt)}");
   println("lb5=${sort::lowerBound(sorted, 5, lt)} ub35=${sort::upperBound(sorted, 35, lt)}");
-  println("lb-empty=${sort::lowerBound(array_new(), 1, lt)} ub-empty=${sort::upperBound(array_new(), 1, lt)}");
+  println("lb-empty=${sort::lowerBound(Array.new(), 1, lt)} ub-empty=${sort::upperBound(Array.new(), 1, lt)}");
 
   // binarySearch: the first index of an equal element; a miss (a value
   // between elements, below all, above all) and the empty array answer none.
@@ -87,11 +74,8 @@ fn main() -> i32 {
   println("bs25=${showOpt(sort::binarySearch(sorted, 25, lt))}");
   println("bs5=${showOpt(sort::binarySearch(sorted, 5, lt))}");
   println("bs35=${showOpt(sort::binarySearch(sorted, 35, lt))}");
-  println("bs-empty=${showOpt(sort::binarySearch(array_new(), 1, lt))}");
-  let mut ones: Array[i32] = array_new();
-  ones.push(5);
-  ones.push(5);
-  ones.push(5);
+  println("bs-empty=${showOpt(sort::binarySearch(Array.new(), 1, lt))}");
+  let mut ones: Array[i32] = [5, 5, 5];
   println("ones=${sort::lowerBound(ones, 5, lt)}..${sort::upperBound(ones, 5, lt)}");
   println("bs-ones=${showOpt(sort::binarySearch(ones, 5, lt))}");
 
@@ -99,16 +83,10 @@ fn main() -> i32 {
   let eq = fn(a: i32, b: i32) -> bool {
     a == b
   };
-  let mut dups: Array[i32] = array_new();
-  dups.push(1);
-  dups.push(1);
-  dups.push(2);
-  dups.push(2);
-  dups.push(2);
-  dups.push(3);
+  let mut dups: Array[i32] = [1, 1, 2, 2, 2, 3];
   let dd = sort::dedupAdjacent(dups, eq);
   println("dedup=${dd[0]}${dd[1]}${dd[2]} len=${dd.len()}");
-  println("dedup-empty=${sort::dedupAdjacent(array_new(), eq).len()}");
+  println("dedup-empty=${sort::dedupAdjacent(Array.new(), eq).len()}");
   println("dedup-single=${sort::dedupAdjacent(one, eq)[0]}");
   let ddd = sort::dedupAdjacent(ones, eq);
   println("dedup-all=${ddd[0]} len=${ddd.len()}");
@@ -118,13 +96,10 @@ fn main() -> i32 {
   println("rev=${r[0]}${r[1]}${r[2]}");
   let r1 = sort::reverse(one);
   println("rev-single=${r1[0]}");
-  println("rev-empty=${sort::reverse(array_new()).len()}");
+  println("rev-empty=${sort::reverse(Array.new()).len()}");
 
   // fill: full, partial, clamped, inverted -> 0 writes.
-  let mut f: Array[i32] = array_new();
-  f.push(0);
-  f.push(0);
-  f.push(0);
+  let mut f: Array[i32] = [0, 0, 0];
   println("fill-all=${sort::fill(f, 9, 0, 3)} v=${f[0]}${f[1]}${f[2]}");
   println("fill-part=${sort::fill(f, 5, 1, 2)} v=${f[0]}${f[1]}${f[2]}");
   println("fill-clamp=${sort::fill(f, 7, -3, 99)} v=${f[0]}${f[1]}${f[2]}");
@@ -140,22 +115,12 @@ fn main() -> i32 {
   let keepOdd = fn(v: i32) -> bool {
     v % 2 != 0
   };
-  let mut r1: Array[i32] = array_new();
-  r1.push(1);
-  r1.push(7);
-  r1.push(2);
-  r1.push(7);
-  r1.push(3);
-  r1.push(7);
-  r1.push(4);
+  let mut r1: Array[i32] = [1, 7, 2, 7, 3, 7, 4];
   println("retain=${sort::retain(r1, keepOdd)} v=${r1[0]}${r1[1]}${r1[2]}${r1[3]}${r1[4]} len=${r1.len()}");
-  let mut al: Array[i32] = array_new();
-  al.push(9);
-  al.push(8);
-  al.push(7);
+  let mut al: Array[i32] = [9, 8, 7];
   let alias = al;
   println("retain-alias=${sort::retain(al, keepOdd)} alias-len=${alias.len()}");
-  println("retain-empty=${sort::retain(array_new(), keepOdd)}");
+  println("retain-empty=${sort::retain(Array.new(), keepOdd)}");
   let keepEven = fn(v: i32) -> bool {
     v % 2 == 0
   };
@@ -163,7 +128,7 @@ fn main() -> i32 {
   println("retain-all=${sort::retain(sorted, keepEven)} len=${sorted.len()}");
 
   // Retention is stable: surviving records keep their input order.
-  let mut rs: Array[Rec] = array_new();
+  let mut rs: Array[Rec] = Array.new();
   rs.push(Rec { key: 2, tag: 0 });
   rs.push(Rec { key: 1, tag: 1 });
   rs.push(Rec { key: 2, tag: 2 });
@@ -174,16 +139,14 @@ fn main() -> i32 {
   println("retain-stable=${sort::retain(rs, keepEvenKey)} tags=${tagsOf(rs)}");
 
   // concat: a NEW array, both inputs untouched; empty on both sides.
-  let mut ca: Array[i32] = array_new();
-  ca.push(1);
-  ca.push(2);
-  let mut cb: Array[i32] = array_new();
+  let mut ca: Array[i32] = [1, 2];
+  let mut cb: Array[i32] = Array.new();
   cb.push(3);
   let cc = sort::concat(ca, cb);
   println("concat=${cc[0]}${cc[1]}${cc[2]} a=${ca.len()} b=${cb.len()}");
-  println("concat-empty=${sort::concat(array_new(), array_new()).len()}");
-  println("concat-left=${sort::concat(ca, array_new())[0]}");
-  println("concat-right=${sort::concat(array_new(), cb)[0]}");
+  println("concat-empty=${sort::concat(Array.new(), Array.new()).len()}");
+  println("concat-left=${sort::concat(ca, Array.new())[0]}");
+  println("concat-right=${sort::concat(Array.new(), cb)[0]}");
 
   // slice: substring's clamping law over array indices; the source is
   // never touched.

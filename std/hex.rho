@@ -120,7 +120,7 @@ pub fn encode(b: Bytes, upper: bool) -> string {
 
 /// The hex of the UTF-8 bytes of `s` — the string flavor of encode.
 pub fn encodeStr(s: string, upper: bool) -> string {
-  let b: Bytes = bytes_new();
+  let b: Bytes = Bytes.new();
   let cs = s.chars();
   let mut i = 0;
   while i < cs.len() {
@@ -142,7 +142,7 @@ pub fn decode(s: string) -> Result[Bytes, HexErr] {
     let err = HexErr { msg: "odd length", pos: n };
     return Result::Err(err);
   }
-  let out: Bytes = bytes_new();
+  let out: Bytes = Bytes.new(n / 2);
   let mut i = 0;
   while i < n {
     let hi = digitVal(cs[i] as i32);

@@ -45,7 +45,7 @@ fn hexDigit(v: i32) -> string {
 // Build document bytes from a source string (each char pushed as its
 // scalar value; the fixtures are ASCII or arrive via \u escapes).
 fn doc(s: string) -> Bytes {
-  let b = bytes_new();
+  let b = Bytes.new();
   for c in s {
     b.push(c as i32);
   }
@@ -155,7 +155,7 @@ fn main() -> i32 {
   println("e13=${canon("  ")}");
 
   // --- equality ---
-  let mut a = bytes_new();
+  let mut a = Bytes.new();
   a.push(0x61);
   match json::parse(doc("[1,0.5,\"x\"]")) {
     Result::Ok(v) => {
@@ -295,7 +295,7 @@ fn main() -> i32 {
   println("s2=${show(json::serialize(json::Json::Bool(false)))}");
   println("s3=${show(json::serialize(json::Json::Int(-9223372036854775807i64 - 1)))}");
   println("s4=${show(json::serialize(json::Json::Float(-0.0)))}");
-  let mut kb = bytes_new();
+  let mut kb = Bytes.new();
   kb.push(0x62);
   match json::parse(doc("{\"b\":1,\"a\":2}")) {
     Result::Ok(v) => {
@@ -321,7 +321,7 @@ fn main() -> i32 {
   // explicit stacks; this pins the law at a depth a call-stack walker could
   // not survive. Built as Bytes, parsed, depth-read, serialized back to the
   // exact input bytes, re-parsed and structurally equated.
-  let deep = bytes_new();
+  let deep = Bytes.new(20001);
   let mut i = 0;
   while i < 10000 {
     deep.push(0x5b);

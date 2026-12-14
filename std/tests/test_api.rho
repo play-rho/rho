@@ -35,7 +35,7 @@ fn main() -> i32 {
   let s = test::isTrue(s, "true ok", 1 < 2);
   let s = test::eqBool(s, "bool ok", true, true);
   let s = test::eqStr(s, "str ok", "ab", "ab");
-  let mut w = bytes_new();
+  let mut w = Bytes.new();
   w.push(1);
   w.push(2);
   let s = test::eqBytes(s, "bytes ok", w, w);
@@ -55,7 +55,7 @@ fn main() -> i32 {
   let f = test::isTrue(f, "cond bad", 2 < 1);
   let f = test::eqBool(f, "bool bad", true, false);
   let f = test::eqStr(f, "str bad", "ab", "cd");
-  let mut g = bytes_new();
+  let mut g = Bytes.new();
   g.push(1);
   g.push(2);
   g.push(3);

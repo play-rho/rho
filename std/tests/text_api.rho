@@ -62,14 +62,14 @@ fn showBytes(b: Bytes) -> string {
 // Push one code point into a fresh buffer and report the width utf8Push
 // returned, the bytes it appended and the round-trip verdict.
 fn pushCase(cp: i32) -> string {
-  let b = bytes_new();
+  let b = Bytes.new();
   let w = text::utf8Push(b, cp);
   "cp=${cp} w=${w} ${showBytes(b)} ok=${utf8Flag(b)}"
 }
 
 // Two pushes onto ONE buffer: utf8Push appends, it never replaces.
 fn appendCase() -> string {
-  let b = bytes_new();
+  let b = Bytes.new();
   let w1 = text::utf8Push(b, 0x61);
   let w2 = text::utf8Push(b, 0xE9);
   "w=${w1}+${w2} ${showBytes(b)} ok=${utf8Flag(b)}"
@@ -79,7 +79,7 @@ fn appendCase() -> string {
 // encoder returned for the same code point — "same=1" is the no-drift
 // verdict the harness pins at every boundary.
 fn widthCase(cp: i32) -> string {
-  let b = bytes_new();
+  let b = Bytes.new();
   let enc = text::utf8Push(b, cp);
   let w = text::utf8Width(cp);
   let same = if w == enc {
@@ -91,20 +91,20 @@ fn widthCase(cp: i32) -> string {
 }
 
 fn f1(a: i32) -> string {
-  let b = bytes_new();
+  let b = Bytes.new();
   b.push(a);
   utf8Flag(b)
 }
 
 fn f2(a: i32, c: i32) -> string {
-  let b = bytes_new();
+  let b = Bytes.new();
   b.push(a);
   b.push(c);
   utf8Flag(b)
 }
 
 fn f3(a: i32, c: i32, d: i32) -> string {
-  let b = bytes_new();
+  let b = Bytes.new();
   b.push(a);
   b.push(c);
   b.push(d);
@@ -112,7 +112,7 @@ fn f3(a: i32, c: i32, d: i32) -> string {
 }
 
 fn f4(a: i32, c: i32, d: i32, e: i32) -> string {
-  let b = bytes_new();
+  let b = Bytes.new();
   b.push(a);
   b.push(c);
   b.push(d);
@@ -132,12 +132,9 @@ fn main() -> i32 {
   println(showArr(text::split("aØbØb", "Ø")));
 
   // join: empty array, single element, several.
-  let mut parts: Array[string] = array_new();
-  parts.push("a");
-  parts.push("b");
-  println("${text::join(parts, "-")}|${text::join(array_new(), "-")}");
-  let mut onePart: Array[string] = array_new();
-  onePart.push("solo");
+  let mut parts: Array[string] = ["a", "b"];
+  println("${text::join(parts, "-")}|${text::join(Array.new(), "-")}");
+  let onePart: Array[string] = ["solo"];
   println(text::join(onePart, "-"));
 
   // trim family: all six ASCII whitespace kinds, only-whitespace input,
@@ -282,7 +279,7 @@ fn main() -> i32 {
   println(widthCase(0x110000)); // past U+10FFFF: still the 4-byte shape
 
   // The valid boundary cases.
-  println(utf8Flag(bytes_new())); // empty buffer
+  println(utf8Flag(Bytes.new())); // empty buffer
   println(f1(0x7F)); // the top 1-byte code point
   println(f2(0xC2, 0x80)); // U+0080: first 2-byte encoding
   println(f2(0xDF, 0xBF)); // U+07FF: last 2-byte encoding

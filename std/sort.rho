@@ -34,7 +34,7 @@
 /// so equal elements keep their relative input order.
 pub fn sortBy[T](a: Array[T], less: (T, T) -> bool) -> Array[T] {
   let n = a.len();
-  let out: Array[T] = array_new();
+  let out: Array[T] = Array.new();
   let mut i = 0;
   while i < n {
     out.push(a[i]);
@@ -48,7 +48,7 @@ pub fn sortBy[T](a: Array[T], less: (T, T) -> bool) -> Array[T] {
     // Snapshot the current picture into `src`, then merge each adjacent run
     // pair from `src` back into `out`. Every merge reads its input only, so
     // the pass is stable.
-    let src: Array[T] = array_new();
+    let src: Array[T] = Array.new();
     let mut k = 0;
     while k < n {
       src.push(out[k]);
@@ -167,7 +167,7 @@ pub fn binarySearch[T](a: Array[T], v: T, less: (T, T) -> bool) -> Option[i32] {
 /// exactly when it is the first of its run, kept elements in input order.
 /// Equality is the caller's `eq`, defined per call site.
 pub fn dedupAdjacent[T](a: Array[T], eq: (T, T) -> bool) -> Array[T] {
-  let out: Array[T] = array_new();
+  let out: Array[T] = Array.new();
   let n = a.len();
   let mut i = 0;
   while i < n {
@@ -186,7 +186,7 @@ pub fn dedupAdjacent[T](a: Array[T], eq: (T, T) -> bool) -> Array[T] {
 
 /// Elements of `a` in reverse order, as a NEW array. Exact.
 pub fn reverse[T](a: Array[T]) -> Array[T] {
-  let out: Array[T] = array_new();
+  let out: Array[T] = Array.new();
   let mut i = a.len();
   while i > 0 {
     i -= 1;
@@ -254,7 +254,7 @@ pub fn retain[T](a: Array[T], keep: (T) -> bool) -> i32 {
 /// The elements of `a` followed by the elements of `b`, as a NEW array
 /// (neither argument is touched). concat(empty, empty) is empty. Exact.
 pub fn concat[T](a: Array[T], b: Array[T]) -> Array[T] {
-  let out: Array[T] = array_new();
+  let out: Array[T] = Array.new();
   let mut i = 0;
   while i < a.len() {
     out.push(a[i]);
@@ -288,7 +288,7 @@ pub fn slice[T](a: Array[T], start: i32, end: i32) -> Array[T] {
   } else {
     end
   };
-  let out: Array[T] = array_new();
+  let out: Array[T] = Array.new();
   let mut i = if lo > n {
     n
   } else {
@@ -306,7 +306,7 @@ pub fn slice[T](a: Array[T], start: i32, end: i32) -> Array[T] {
 /// values) the new array holds its own references to the same values, like
 /// any rho value copy. Exact.
 pub fn copyOf[T](a: Array[T]) -> Array[T] {
-  let out: Array[T] = array_new();
+  let out: Array[T] = Array.new();
   let mut i = 0;
   while i < a.len() {
     out.push(a[i]);

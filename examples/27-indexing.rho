@@ -2,7 +2,7 @@
 // expect: 82
 
 fn main() -> i32 {
-  let xs: Array[i32] = array_new();
+  let xs: Array[i32] = Array.new();
   for n in 0..5 {
     xs.push(n * n);
   }
@@ -15,7 +15,7 @@ fn main() -> i32 {
     total += xs[n];
   }
   // Bytes index to an i32, one 0..255 value per element.
-  let header: Bytes = bytes_new();
+  let header: Bytes = Bytes.new();
   header.push(7);
   header.push(30);
   total + header[0] + header[1]

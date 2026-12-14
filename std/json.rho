@@ -223,14 +223,14 @@ struct Frame {
 }
 
 fn newFrame(isObj: bool) -> Frame {
-  Frame { isObj: isObj, arr: array_new(), mem: array_new(), key: bytes_new() }
+  Frame { isObj: isObj, arr: Array.new(), mem: Array.new(), key: Bytes.new() }
 }
 
 // The key bytes of a parsed `Json::Str` (parseString's payload shape).
 fn strOf(v: Json) -> Bytes {
   match v {
     Json::Str(s) => s,
-    _ => bytes_new(),
+    _ => Bytes.new(),
   }
 }
 
@@ -261,7 +261,7 @@ fn parseKeyColon(b: Bytes, pos: i32) -> Result[Keyed, JErr] {
 // not by the wasm call stack (a recursive-descent shape overflowed near
 // 400 levels; this one parses 5000-deep documents).
 fn parseValue(b: Bytes, pos: i32) -> Result[Parsed, JErr] {
-  let mut stack: Array[Frame] = array_new();
+  let mut stack: Array[Frame] = Array.new();
   let mut i = skipWs(b, pos);
   let mut v: Json = Json::Null;
   // wantValue: the next token must start a value; otherwise v holds a
@@ -413,7 +413,7 @@ fn parseLit5(b: Bytes, pos: i32, a: char, c: char, d: char, e: char, f: char, v:
 // law). Raw bytes >= 0x20 pass through unvalidated: the document is
 // expected to be valid UTF-8 already.
 fn parseString(b: Bytes, pos: i32) -> Result[Parsed, JErr] {
-  let mut out = bytes_new();
+  let mut out = Bytes.new();
   let mut i = pos + 1;
   let mut c = bytesio::peek(b, i);
   while c != 0x22 && c != -1 {
@@ -678,7 +678,7 @@ fn parseIntExact(b: Bytes, start: i32, end: i32, neg: bool) -> Result[i64, unit]
 // Every number that is not an exact i64 goes through here.
 fn numberFloat(b: Bytes, start: i32, end: i32, neg: bool, expVal: i64) -> f64 {
   // Collect significant digits and the decimal exponent of their scale.
-  let mut d: Array[byte] = array_new();
+  let mut d: Array[byte] = Array.new();
   let mut j = start;
   if neg {
     j += 1;
@@ -734,7 +734,7 @@ fn exactDecimalToDouble(d: Array[byte], e10: i32, neg: bool) -> f64 {
   if e - s > 800 {
     e = s + 800;
   }
-  let mut dd: Array[byte] = array_new();
+  let mut dd: Array[byte] = Array.new();
   let mut idx = s;
   while idx < e {
     dd.push(d[idx]);
@@ -946,7 +946,7 @@ fn limbMask() -> i64 {
 }
 
 fn bigOne() -> Array[i64] {
-  let a: Array[i64] = array_new();
+  let a: Array[i64] = Array.new();
   a.push(1);
   a
 }
@@ -971,7 +971,7 @@ fn bigIsOdd(a: Array[i64]) -> bool {
 
 // Multiply by a small scalar (<= 10^9) and add a small value.
 fn bigMulSmallAdd(a: Array[i64], mul: i64, add: i64) -> Array[i64] {
-  let out: Array[i64] = array_new();
+  let out: Array[i64] = Array.new();
   let mut carry = add;
   let mut i = 0;
   while i < a.len() {
@@ -989,7 +989,7 @@ fn bigMulSmallAdd(a: Array[i64], mul: i64, add: i64) -> Array[i64] {
 }
 
 fn bigFromDigits(dd: Array[byte]) -> Array[i64] {
-  let mut n: Array[i64] = array_new();
+  let mut n: Array[i64] = Array.new();
   let mut i = 0;
   while i < dd.len() {
     // Up to 9 digits per step: 10^9 < 2^30.
@@ -1016,7 +1016,7 @@ fn pow10i(cnt: i32) -> i64 {
 }
 
 fn bigFromI64(v: i64) -> Array[i64] {
-  let out: Array[i64] = array_new();
+  let out: Array[i64] = Array.new();
   let mut x = v;
   while x > 0 {
     out.push(x & limbMask());
@@ -1069,10 +1069,9 @@ fn bigCompare(a: Array[i64], b: Array[i64]) -> i32 {
 // Schoolbook multiply.
 fn bigMul(a: Array[i64], b: Array[i64]) -> Array[i64] {
   if bigIsZero(a) || bigIsZero(b) {
-    let empty: Array[i64] = array_new();
-    return empty;
+    return [];
   }
-  let out: Array[i64] = array_new();
+  let out: Array[i64] = Array.new();
   let total = a.len() + b.len();
   let mut k = 0;
   while k < total {
@@ -1140,15 +1139,14 @@ fn bigBitLen(a: Array[i64]) -> i32 {
 // Shift left by n >= 0 bits.
 fn bigShiftLeft(a: Array[i64], n: i32) -> Array[i64] {
   if bigIsZero(a) {
-    let empty: Array[i64] = array_new();
-    return empty;
+    return [];
   }
   if n == 0 {
     return a;
   }
   let limbs = n / limbBits();
   let bits = n % limbBits();
-  let out: Array[i64] = array_new();
+  let out: Array[i64] = Array.new();
   let alen = a.len();
   let mut i = 0;
   while i < alen + limbs + 1 {
@@ -1174,7 +1172,7 @@ fn bigShiftLeft(a: Array[i64], n: i32) -> Array[i64] {
 }
 
 fn bigAdd(a: Array[i64], b: Array[i64]) -> Array[i64] {
-  let out: Array[i64] = array_new();
+  let out: Array[i64] = Array.new();
   let mut carry: i64 = 0;
   let mut i = 0;
   let n = if a.len() > b.len() {
@@ -1208,7 +1206,7 @@ fn bigAdd(a: Array[i64], b: Array[i64]) -> Array[i64] {
 
 // a - b; requires a >= b.
 fn bigSub(a: Array[i64], b: Array[i64]) -> Array[i64] {
-  let out: Array[i64] = array_new();
+  let out: Array[i64] = Array.new();
   let mut borrow: i64 = 0;
   let mut i = 0;
   while i < a.len() {
@@ -1239,8 +1237,8 @@ struct DivMod {
 // floor(a / b) as a bignum quotient plus the remainder. Binary long
 // division over a's bits.
 fn bigDivmod(a: Array[i64], b: Array[i64]) -> DivMod {
-  let mut q: Array[i64] = array_new();
-  let mut r: Array[i64] = array_new(); // zero
+  let mut q: Array[i64] = Array.new();
+  let mut r: Array[i64] = Array.new(); // zero
   let bits = bigBitLen(a);
   let mut k = bits - 1;
   while k >= 0 {
@@ -1293,7 +1291,7 @@ fn roundRatio(a: Array[i64], b: Array[i64], t: i32) -> Array[i64] {
 
 // Decimal digits of a non-negative bignum, most significant first.
 fn bigToDecimal(a: Array[i64]) -> Array[byte] {
-  let mut digits: Array[byte] = array_new(); // least significant first
+  let mut digits: Array[byte] = Array.new(); // least significant first
   let mut cur = a;
   while !bigIsZero(cur) {
     let dm = bigDivmodSmall(cur, 1000000000);
@@ -1315,7 +1313,7 @@ fn bigToDecimal(a: Array[i64]) -> Array[byte] {
   while n > 1 && digits[n - 1] as i32 == 0 {
     n -= 1;
   }
-  let out: Array[byte] = array_new();
+  let out: Array[byte] = Array.new();
   let mut i = n;
   while i > 0 {
     out.push(digits[i - 1]);
@@ -1331,7 +1329,7 @@ struct DivModSmall {
 
 // Divide by a small scalar (<= 10^9), limb by limb from the top.
 fn bigDivmodSmall(a: Array[i64], d: i64) -> DivModSmall {
-  let q: Array[i64] = array_new();
+  let q: Array[i64] = Array.new();
   let mut rem: i64 = 0;
   let mut i = a.len();
   while i > 0 {
@@ -1360,7 +1358,7 @@ fn bigDivmodSmall(a: Array[i64], d: i64) -> DivModSmall {
 /// The canonical serialization: members in key-sorted order, minimal
 /// number spelling, so `serialize(parse(text))` reparses to an equal value.
 pub fn serialize(v: Json) -> Bytes {
-  let out = bytes_new();
+  let out = Bytes.new();
   writeJson(v, out);
   out
 }
@@ -1380,7 +1378,7 @@ struct WFrame {
 // explicit stack of containers, so document depth cannot overflow the
 // wasm call stack.
 fn writeJson(v: Json, out: Bytes) {
-  let mut stack: Array[WFrame] = array_new();
+  let mut stack: Array[WFrame] = Array.new();
   stack.push(WFrame { v: v, idx: 0 });
   let mut child: Json = Json::Null;
   while stack.len() > 0 {
@@ -1493,7 +1491,7 @@ fn writeInt(n: i64, out: Bytes) {
   } else {
     -n
   };
-  let mut rev: Array[byte] = array_new();
+  let mut rev: Array[byte] = Array.new();
   while m != 0 {
     rev.push((-(m % 10)) as byte);
     m = m / 10;
@@ -1545,7 +1543,7 @@ fn writeFloat(x: f64, out: Bytes) {
   let m = y as i64; // exact: y is an integer below 2^53
   // Shortest decimal (no exponent notation) that parses back to ax.
   let mut p = 0;
-  let mut d: Array[byte] = array_new();
+  let mut d: Array[byte] = Array.new();
   let mut e10: i32 = 0;
   let mut found = false;
   while !found && p <= 400 {
@@ -1582,7 +1580,7 @@ struct DecimalForm {
 // factors of ten folded away.
 fn stripDecimal(nBig: Array[i64], p: i32) -> DecimalForm {
   if bigIsZero(nBig) {
-    let z: Array[byte] = array_new();
+    let z: Array[byte] = Array.new();
     z.push(0);
     return DecimalForm { digits: z, e10: 0 };
   }
@@ -1737,7 +1735,7 @@ struct EqTask {
 /// cannot overflow the call stack. Int and Float compare numerically,
 /// which the round-trip law needs.
 pub fn equal(a: Json, b: Json) -> bool {
-  let mut work: Array[EqTask] = array_new();
+  let mut work: Array[EqTask] = Array.new();
   work.push(EqTask { x: a, y: b });
   let mut ok = true;
   while ok && work.len() > 0 {
@@ -1866,7 +1864,7 @@ struct DepthTask {
 /// Nesting depth: arrays and objects count; scalars are leaves. Worklist
 /// driven, like the parser and equality, so depth is not stack-bound.
 pub fn depth(v: Json) -> i32 {
-  let mut work: Array[DepthTask] = array_new();
+  let mut work: Array[DepthTask] = Array.new();
   work.push(DepthTask { v: v, d: 1 });
   let mut best = 1;
   while work.len() > 0 {
