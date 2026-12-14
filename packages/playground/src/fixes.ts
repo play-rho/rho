@@ -124,16 +124,29 @@ export function applyQuickFix(editor: Editor, fix: ServiceQuickFix): void {
 }
 
 /**
+ * The toggle button's label. A page may hand its own wording through
+ * `strings`; the default is the compact count form the strip shows —
+ * `Fix · 2` — so the fix count is on the button whatever the caller does.
+ */
+export function fixToggleLabel(
+  count: number,
+  strings?: { toggle: (count: number) => string },
+): string {
+  return strings !== undefined ? strings.toggle(count) : `Fix · ${count}`;
+}
+
+/**
  * The fixes strip under one diagnostic: a toggle button naming how many
  * fixes exist, expanding into one button per fix that applies it to the
  * editor. Applying a fix removes the strip — the page's diagnostics re-render
- * from the editor change that follows.
+ * from the editor change that follows. The buttons come in `fixes` order —
+ * `quickFixesOf` puts the implement-the-missing-methods action first.
  */
 export function attachFixStrip(
   host: HTMLElement,
   editor: Editor,
   fixes: readonly ServiceQuickFix[],
-  strings: { toggle: (count: number) => string },
+  strings?: { toggle: (count: number) => string },
 ): void {
   if (fixes.length === 0) return;
   const box = document.createElement("div");
@@ -141,7 +154,7 @@ export function attachFixStrip(
   const toggle = document.createElement("button");
   toggle.type = "button";
   toggle.className = "rho-fixes-toggle";
-  toggle.textContent = strings.toggle(fixes.length);
+  toggle.textContent = fixToggleLabel(fixes.length, strings);
   toggle.setAttribute("aria-expanded", "false");
   box.append(toggle);
   toggle.addEventListener("click", () => {

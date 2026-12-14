@@ -1122,6 +1122,57 @@ describe("code actions: implement the missing trait methods", () => {
     assert.ok(areaAt < nameAt && nameAt < drawAt, "trait order, ahead of the existing method");
   });
 
+  it("the implement fix sorts first when the range also covers other fixable diagnostics", () => {
+    const h = createHarness();
+    // One impl missing `area`, and a turbofish call inside the body the
+    // range spans too: two independent quick fixes answer one request, and
+    // the client shows them in the order the server lists them.
+    const source = [
+      "trait Draw {",
+      "  fn area(self) -> i32;",
+      "}",
+      "",
+      "struct Point {",
+      "  x: i32,",
+      "}",
+      "",
+      "impl Draw for Point {",
+      "  fn draw(self) -> i32 {",
+      "    id[i32](self.x)",
+      "  }",
+      "}",
+      "",
+      "fn id[T](v: T) -> T {",
+      "  v",
+      "}",
+      "",
+    ].join("\n");
+    const uri = "file:///workspace/impl-mixed.rho";
+    h.open(uri, source);
+    const actions = h.request("textDocument/codeAction", {
+      textDocument: { uri },
+      range: { start: { line: 8, character: 0 }, end: { line: 12, character: 2 } },
+      context: { diagnostics: [] },
+    }) as CodeAction[];
+    assert.ok(actions.length >= 2, JSON.stringify(actions.map((a) => a.title)));
+    assert.ok(
+      actions[0]!.title.startsWith("Implement the 1 missing Draw method"),
+      `the implement fix is first: ${JSON.stringify(actions.map((a) => a.title))}`,
+    );
+    assert.equal(actions[0]!.kind, "quickfix");
+    // The other fixable diagnostic is still answered, behind the impl fix.
+    assert.ok(
+      actions.slice(1).some((action) => action.title.startsWith("Remove explicit type arguments")),
+      JSON.stringify(actions.map((a) => a.title)),
+    );
+    // The listed order is applied-safe: every edit applies to the source.
+    for (const action of actions) {
+      for (const edit of action.edit.changes[uri] ?? []) {
+        applyEditAt(source, edit);
+      }
+    }
+  });
+
   it("the inserted stubs are already in the formatter's shape and compile", async () => {
     const { formatResult, check } = await import("@play-rho/compiler");
     const h = createHarness();

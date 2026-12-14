@@ -197,6 +197,63 @@ describe("signature help", () => {
     assert.equal(help.activeParameter, 1);
   });
 
+  it("the completion hands off to signature help for an overloaded callee", () => {
+    const h = createHarness();
+    const uri = "file:///workspace/sig-handoff.rho";
+    // The call is not written yet: the typed prefix is all the completion
+    // sees, and the item's detail shows one member of the overload set.
+    const draft = [
+      "fn mix(a: i32) -> i32 {",
+      "  a",
+      "}",
+      "",
+      "fn mix(a: i32, b: i32, c: i32) -> i32 {",
+      "  a + b + c",
+      "}",
+      "",
+      "fn main() -> i32 {",
+      "  let one = mi",
+      "}",
+      "",
+    ].join("\n");
+    h.open(uri, draft);
+    const typedAt = draft.indexOf("let one = mi") + "let one = mi".length;
+    const caret = offsetPosition(draft, typedAt);
+    const items = h.request("textDocument/completion", {
+      textDocument: { uri },
+      position: caret,
+    }) as CompletionItem[];
+    const mix = items.find((item) => item.label === "mix");
+    assert.ok(mix !== undefined, JSON.stringify(items.map((item) => item.label)));
+    assert.match(mix.detail ?? "", /fn mix\(a: i32\)/, "the detail shows the callee's signature");
+
+    // The editor inserts the picked name and the user opens the argument
+    // list: signature help answers for the same callee, the overloads all
+    // listed and the active one picked by the argument count.
+    const picked = draft.replace("  let one = mi", "  let one = mix(");
+    h.change(uri, 2, picked);
+    const callAt = picked.indexOf("mix(", picked.indexOf("let one"));
+    const help = h.request("textDocument/signatureHelp", {
+      textDocument: { uri },
+      position: offsetPosition(picked, callAt + "mix(".length),
+    }) as SignatureHelp;
+    assert.equal(help.signatures.length, 2, "both overloads follow the picked completion");
+    assert.equal(help.activeSignature, 0, "no argument yet: the smallest arity is active");
+    assert.equal(help.activeParameter, 0);
+
+    // One argument in: the arity that fits two arguments (only the
+    // three-parameter overload passes them) is the active signature.
+    const filled = picked.replace("let one = mix(", "let one = mix(1, ");
+    h.change(uri, 3, filled);
+    const helpFilled = h.request("textDocument/signatureHelp", {
+      textDocument: { uri },
+      position: offsetPosition(filled, filled.indexOf("mix(1, ", filled.indexOf("let one")) + "mix(1, ".length),
+    }) as SignatureHelp;
+    assert.equal(helpFilled.signatures.length, 2);
+    assert.equal(helpFilled.activeSignature, 1);
+    assert.equal(helpFilled.activeParameter, 1);
+  });
+
   it("resolves a qualified callee through the project tables", () => {
     const dir = mkdtempSync(join(tmpdir(), "rho-lsp-sig-"));
     try {

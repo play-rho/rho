@@ -64,7 +64,12 @@ function toCmSnippetTemplate(lspSnippet: string, indent: string): string {
     .replaceAll("\n", `\n${indent}`);
 }
 
-function toCmCompletion(item: ServiceCompletion): Completion {
+/**
+ * One service completion as the popup shows it. Exported for the ranking
+ * tests: it is a pure factory, and the boost it attaches is the law the
+ * popup orders by.
+ */
+export function toCmCompletion(item: ServiceCompletion): Completion {
   // CodeMirror matches what is typed against `label` and inserts it, so an
   // item picked by one word and spelling another (`dyn Payable`, picked by
   // typing `Payable`) carries the typed word as its label, shows the other
@@ -73,6 +78,14 @@ function toCmCompletion(item: ServiceCompletion): Completion {
   if (item.filterText !== undefined) completion.displayLabel = item.label;
   if (item.kind !== undefined) completion.type = CM_TYPE[item.kind];
   if (item.detail !== undefined) completion.detail = item.detail;
+  // The context tier rides `boost`, which the popup adds to its own fuzzy
+  // score: one rank step is worth 2000 points, the last tier (builtin
+  // types) riding at zero. The analysis pre-filters the list to prefix
+  // matches, so the matcher's own spread is a few hundred points — the
+  // tier dominates its scoring while the matcher still decides inside one
+  // (`pu` lifts `push` over `pop`), and no builtin type or call ever rises
+  // above an in-scope local whatever the typed prefix scores.
+  if (item.rank !== undefined) completion.boost = (5 - item.rank) * 2000;
   if (item.snippet !== undefined) {
     // A snippet template expands into a whole form with tab stops (the
     // whole-form keywords, the trait-method stubs, the struct literal). The

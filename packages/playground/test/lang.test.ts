@@ -67,6 +67,60 @@ describe("createLanguageService completions", () => {
     assert.equal(color?.kind, "enum");
   });
 
+  it("completions carry the context rank the popup orders by, types last", () => {
+    // The complaint this pins: a local typed prefix must never be answered
+    // with `Array` and the builtin calls above it. The rank rides each item
+    // so the popup's sections keep the law whatever its matcher scores.
+    const source = "fn main() -> i32 {\n  let arr = Array.new();\n  let n = ar\n}\n";
+    const items = service.completions(source, 3, 13); // caret right after `ar`
+    const local = items.find((item) => item.label === "arr");
+    assert.ok(local !== undefined, JSON.stringify(items.map((item) => item.label)));
+    assert.equal(local.rank, 1, "an in-scope local is the locals tier");
+    const anyType = items.find((item) => item.label === "Array");
+    assert.ok(anyType !== undefined, "the prefix matches the type too");
+    assert.equal(anyType.rank, 5, "the builtin type is the last tier");
+    assert.ok(
+      items.every((item) => item.rank === undefined || item.rank >= local.rank!),
+      "nothing ranks above the in-scope local",
+    );
+    // The whole list is tier-monotone: the popup's section sort reproduces
+    // the list's own order.
+    const ranks = items.map((item) => item.rank ?? -1);
+    for (let i = 1; i < ranks.length; i++) {
+      assert.ok(ranks[i]! >= ranks[i - 1]!, `rank dips at ${i}: ${ranks.join(",")}`);
+    }
+    // The member list a `.` answers for has one receiver and no tiers.
+    const dotItems = service.completions("fn main() -> i32 {\n  let a: Array[i32] = array_new();\n  a.\n}\n", 3, 5);
+    assert.ok(dotItems.length > 0);
+    assert.ok(dotItems.every((item) => item.rank === undefined), "member lists carry no rank");
+  });
+
+  it("a local shadows a sibling's auto-import: one suggestion, not two", () => {
+    // The auto-import offer is "not in scope" by definition — the seen-set
+    // drops it when a local of the same name is visible at the caret.
+    const source = "fn main() -> i32 {\n  let make = 1;\n  let n = ma\n}\n";
+    const items = service.completions(source, 3, 13, [
+      { path: "vec.rho", source: "pub fn make(x: i32) -> i32 {\n  x\n}\n" },
+    ]);
+    const makes = items.filter((item) => item.label === "make");
+    assert.equal(makes.length, 1, JSON.stringify(items.map((item) => item.label)));
+    assert.equal(makes[0]!.kind, "variable", "the local is the one that answers");
+    assert.equal(makes[0]!.additionalEdits, undefined, "no import line rides on a local");
+    assert.equal(makes[0]!.rank, 1);
+  });
+
+  it("a builtin call shadows a sibling's auto-import of the same name", () => {
+    const source = "fn main() -> i32 {\n  let n = map\n}\n";
+    const items = service.completions(source, 2, 14, [
+      { path: "m.rho", source: "pub fn map_get(m: Map[i32, i32], k: i32) -> i32 {\n  0\n}\n" },
+    ]);
+    const gets = items.filter((item) => item.label === "map_get");
+    assert.equal(gets.length, 1);
+    assert.equal(gets[0]!.apply, undefined, "the builtin's own name inserts — no qualified spelling");
+    assert.equal(gets[0]!.additionalEdits, undefined);
+    assert.equal(gets[0]!.rank, 3, "the std tier");
+  });
+
   it("offers a trait where a type is written as a dyn Trait item that inserts both words", () => {
     const source = [
       "trait Draw {",
@@ -179,6 +233,51 @@ describe("createLanguageService completions", () => {
     );
     assert.equal(items[2]?.kind, "method");
     assert.equal(items[2]?.detail, "fn swap() -> Pair[i32]");
+  });
+
+  it("method completions after a dot carry the call as a snippet", () => {
+    // Picking a method writes the whole call shape, tab stops named after
+    // the signature's own parameters, the final cursor after the paren —
+    // picking `push` no longer leaves the parens to type.
+    const source = [
+      "struct Counter {",
+      "  n: i32,",
+      "}",
+      "",
+      "impl Counter {",
+      "  fn bump(self) -> i32 {",
+      "    self.n + 1",
+      "  }",
+      "  fn add(self, by: i32) -> i32 {",
+      "    self.n + by",
+      "  }",
+      "}",
+      "",
+      "fn main() -> i32 {",
+      "  let c = Counter { n: 1 };",
+      "  let d = c.bump();",
+      "  let a: Array[i32] = array_new();",
+      "  a.push(1);",
+      "  0",
+      "}",
+      "",
+    ].join("\n");
+    const counterItems = service.completions(source, 16, 13); // caret after `c.`
+    const bump = counterItems.find((item) => item.label === "bump")!;
+    assert.equal(bump.kind, "method");
+    assert.equal(bump.snippet, "bump()$0", "the zero-argument call is whole");
+    const add = counterItems.find((item) => item.label === "add")!;
+    assert.equal(add.snippet, "add(${1:by})$0", "the parameter name names the tab stop");
+
+    const arrayItems = service.completions(source, 18, 5); // caret after `a.`
+    const push = arrayItems.find((item) => item.label === "push")!;
+    assert.equal(push.snippet, "push(${1:value})$0");
+    const len = arrayItems.find((item) => item.label === "len")!;
+    assert.equal(len.snippet, "len()$0");
+    // The fields are not calls: they keep the plain label.
+    const field = counterItems.find((item) => item.label === "n")!;
+    assert.equal(field.snippet, undefined);
+    assert.equal(field.kind, "field");
   });
 
   it("offers the f32/f64 math methods after a dot on a float receiver", () => {
