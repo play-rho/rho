@@ -329,6 +329,43 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   tour cards' sources, and docs pages read each card's program from its
   own DOM: landing.js drops 23.75 → 13.79 KB gzip, docs.js 31.46 → 20.63,
   playground.js stays under its pin while now carrying the whole set.
+- Signature help: typing inside a call's argument list (after `(` or `,`)
+  shows the callee's signatures with the active parameter highlighted, in
+  the language server, the VS Code extension and the playground (a caret
+  tooltip over the same hover rendering). Overloads list one entry per
+  member with the arity-fitting one first; module-qualified callees
+  (`bytesio::loadLE(`) and method calls resolve too, with the receiver
+  hidden from the parameter slots so they line up with the written
+  arguments; strings, comments and nesting inside the argument list do not
+  confuse the active-parameter count. The method-call layer lives
+  server-side only, so the browser bundle carries the compact analysis
+  core without the reflective AST walk.
+- Auto-import completions: an identifier that is not in scope but is pub in
+  another project file (siblings or manifest dependency roots) completes
+  with its qualified spelling, the `import "x.rho";` line riding along as
+  an additional text edit — accepting the completion inserts the import in
+  the same action, deduplicated against files already imported and against
+  every in-scope name. A new rank tier puts these below locals and file
+  declarations but above keywords. The playground offers the same over its
+  sibling tabs, applying the import edit in the popup's transaction.
+- The editor stops re-analyzing on every keystroke: the VS Code client
+  coalesces changes per file under a debounce (`rho.lsp.changeDebounceMs`,
+  default 200, flushed before any request), and the server drops a
+  superseded analysis instead of publishing it. Incremental text sync was
+  measured against this and refused — the debounce already collapses
+  bursts, and the document is re-analyzed whole regardless.
+- Rename and references now cross the project: a reverse-import index (the
+  same disk walk and manifest scopes the missing-import fix uses) finds the
+  files that import the open one, so renaming an exported item updates its
+  importers through one workspace edit, references lists the reverse sites,
+  and workspace symbol search covers indexed files no editor has open. The
+  playground applies the other tabs' edits alongside the active one. Code
+  actions and rename share one workspace-edit application path on the
+  client, which now also accepts `documentChanges`.
+- `import "x.rho"` lines are document links (clickable in VS Code, manifest
+  dependency paths resolved), and the server reports folding ranges for
+  function, struct and impl bodies. The client declares snippet support
+  truthfully instead of relying on the server's guess.
 
 ### Changed
 
