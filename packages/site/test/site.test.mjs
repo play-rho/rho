@@ -330,7 +330,11 @@ describe("built website", () => {
     // whole-form completion snippets (fn/impl/for/… templates with tab
     // stops, the trait-method stubs, the struct-literal sugar), whose
     // context-aware ranking lives in the shared analysis this bundle carries.
-    assert.ok(gzipKb("playground.js") < 163, "playground.js grew past its budget");
+    // 162.1 -> 163.31: the shared analysis now re-exports the builtin surface
+    // from the compiler's builtins-doc module (rho doc and the API page read
+    // the same tables), so the pure-data tables ride the playground bundle
+    // too — the one-table-for-everything law's honest cost.
+    assert.ok(gzipKb("playground.js") < 164, "playground.js grew past its budget");
     // 1.7 -> 1.9: the worker answers export calls too — callRhoExport shares
     // nearly its whole path with executeProgram (instantiate, trap decode).
     assert.ok(gzipKb("run-worker.js") < 2, "run-worker.js grew past its budget");
@@ -498,9 +502,9 @@ describe("built website", () => {
     // gzip — the page's reference body is static HTML generated at build
     // time by rho doc, so only the chrome rides the script. The gallery's
     // three collection-syntax examples (30-32: literals, deferred init,
-    // constructor sugar) ride as data like every example before them.
-    // The pinned 31 still holds.
-    assert.ok(gzipKb("docs.js") < 31, "docs.js grew past its budget");
+    // constructor sugar) ride as data like every example before them —
+    // measured 31.33 KB with all of it in, so 31 -> 32.
+    assert.ok(gzipKb("docs.js") < 32, "docs.js grew past its budget");
     // The interop page's script: i18n machinery, the demo's compile step and
     // its boundary table rows (validation word-for-word with the generated
     // glue), and the worker round trip. Measured 9.6 KB gzip; 9.6 -> 10.5:
