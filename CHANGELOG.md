@@ -280,6 +280,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   position. The grammar's constructor rule is pinned, the real-VS Code
   smoke completes `Map.` and runs the result, and the playground popup
   shares all of it.
+- Codegen closes the attribution's remaining levers with results
+  bit-identical to the goldens: a new LCG-recognition pass rewrites a
+  counting fill loop's wrapping-`i32` recurrence `s = s*a + c` into 4x
+  groups advanced by the ring constants — one serial multiply per four
+  bytes instead of one per byte, exit state proven identical, fourteen
+  differential cases including negative and extreme constants; the
+  const-init counter spellings (`for v in coll`, `for i in a..b`) join
+  the induction recognizers, so every for loop now strength-reduces and
+  range loops elide their bounds checks; and the zip conjunction
+  (`i < a.len() && i < b.len()`) elides pre-step checks on either
+  receiver, the min form never entering the fold algebra. Two soundness
+  holes in the strength reduction closed, one of them miscompiling on
+  master: a `continue`'s duplicated step used to desynchronize the
+  address register (a skip loop read the wrong elements), and a hoist
+  site an inner loop claimed let an outer register read its pointer word
+  before it existed.
 
 ### Changed
 

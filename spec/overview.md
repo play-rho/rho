@@ -198,6 +198,14 @@ in this order survives value-only updates — and releases the replaced value ex
 once; a key or value taken out beforehand (a snapshot pair) holds its own reference
 and is untouched.
 
+Loops the range analysis proves — counting loops, `for` loops over ranges and
+collections, and zip conjunctions (`i < a.len() && i < b.len()`) — run with bounds
+checks elided and addresses strength-reduced; fill loops whose integer recurrence
+the compiler recognizes (`s = s*a + c` over wrapping `i32` constants) run with the
+serial chain broken into groups advanced by the ring constants — every result
+bit-identical to the reference, and a shape the analysis cannot prove keeps its
+checks.
+
 ## 3. Statements, expressions and patterns
 
 - Declarations: `let`, `let mut`, and assignment with `=`, `+=`, `-=`, `*=`, `/=`, `%=`,
