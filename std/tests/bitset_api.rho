@@ -34,7 +34,9 @@ fn main() -> i32 {
   println("range words=${bitset::allocatedWords(r)} count=${bitset::count(r)} t59=${bitset::test(r, 59)} t60=${bitset::test(r, 60)} t69=${bitset::test(r, 69)}");
   // clearRange across the same boundary, then clamp beyond the span.
   let cr = bitset::clearRange(r, 60, 65);
-  println("clearRange count=${bitset::count(cr)} t60=${bitset::test(cr, 60)} t65=${bitset::test(cr, 65)}");
+  println(
+    "clearRange count=${bitset::count(cr)} t60=${bitset::test(cr, 60)} t65=${bitset::test(cr, 65)}",
+  );
   let cr2 = bitset::clearRange(cr, 0, 1000000);
   println("clearBig isEmpty=${bitset::isEmpty(cr2)} words=${bitset::allocatedWords(cr2)}");
   // Inverted and empty ranges do nothing.
@@ -63,7 +65,9 @@ fn main() -> i32 {
   let c1 = bitset::set(bitset::set(bitset::new(), 5), 70);
   let c2 = bitset::set(bitset::set(bitset::new(), 70), 5);
   let c3 = bitset::set(bitset::set(bitset::new(), 5), 71);
-  println("eq=${c1 == c2} ne=${c1 != c2} ne3=${c1 != c3} eqEmpty=${bitset::new() == bitset::new()}");
+  println(
+    "eq=${c1 == c2} ne=${c1 != c2} ne3=${c1 != c3} eqEmpty=${bitset::new() == bitset::new()}",
+  );
 
   // Ascending iteration over a sparse set (0, 63, 64, 1000000).
   let arr = bitset::bits(sp);

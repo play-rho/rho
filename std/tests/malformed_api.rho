@@ -180,7 +180,11 @@ fn patch(b: Bytes, i: i32, v: i32) -> Bytes {
 
 // Copy of `b` with the little-endian u32 at `i` replaced by `v`.
 fn patch4(b: Bytes, i: i32, v: i32) -> Bytes {
-  patch(patch(patch(patch(b, i, v & 0xFF), i + 1, v >> 8 & 0xFF), i + 2, v >> 16 & 0xFF), i + 3, v >> 24 & 0x7F)
+  patch(
+    patch(patch(patch(b, i, v & 0xFF), i + 1, v >> 8 & 0xFF), i + 2, v >> 16 & 0xFF),
+    i + 3,
+    v >> 24 & 0x7F,
+  )
 }
 
 // Copy of `b` with the little-endian u16 at `i` replaced by `v`.
@@ -263,8 +267,12 @@ fn main() -> i32 {
   println("w17=${wrep(cat(w, doc("x")))}");
   // Hand-built: stereo 8-bit whose declared data size (3) is not a whole
   // number of frames (2 channels, 1 byte each) — truncated sample data.
-  println("w18=${wrep(hx("524946462700000057415645666d74201000000001000200" + "401f0000803e0000020008006461746103000000010280"))}");
+  println(
+    "w18=${wrep(hx("524946462700000057415645666d74201000000001000200" + "401f0000803e0000020008006461746103000000010280"))}",
+  );
   // Hand-built: a well-formed header with no data chunk at all.
-  println("w19=${wrep(hx("524946461c00000057415645666d74201000000001000100" + "401f0000401f000001000800"))}");
+  println(
+    "w19=${wrep(hx("524946461c00000057415645666d74201000000001000100" + "401f0000401f000001000800"))}",
+  );
   0
 }

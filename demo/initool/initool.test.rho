@@ -69,7 +69,16 @@ fn main() -> i32 {
   linesA.push("# config\nname = rho\nport = 8080\n\n[server]\nhost = example.com\npaths = \"C:\\\\Program Files\\rho;C:\\bin\"\nmulti = \"line1\\nline2\"\nplain = 'no \\n escapes'\n");
   let tA = srcin::buildSrc(linesA);
   let ra = ini::parse(tA.src);
-  let mut planA = ini::IniPlan { segs: Array.new(), valStart: Array.new(), valEnd: Array.new(), keyStart: Array.new(), keyEnd: Array.new(), secNameStart: Array.new(), secNameEnd: Array.new(), secItems: Array.new() };
+  let mut planA = ini::IniPlan {
+    segs: Array.new(),
+    valStart: Array.new(),
+    valEnd: Array.new(),
+    keyStart: Array.new(),
+    keyEnd: Array.new(),
+    secNameStart: Array.new(),
+    secNameEnd: Array.new(),
+    secItems: Array.new(),
+  };
   let mut gotA = false;
   match ra {
     Result::Ok(p) => {
@@ -106,7 +115,16 @@ fn main() -> i32 {
   linesC.push("k = one\n[a]\nx = 1\n[b]\ny = 2\n[a]\nk = two\nx = 3\n");
   let tC = srcin::buildSrc(linesC);
   let rc = ini::parse(tC.src);
-  let mut planC = ini::IniPlan { segs: Array.new(), valStart: Array.new(), valEnd: Array.new(), keyStart: Array.new(), keyEnd: Array.new(), secNameStart: Array.new(), secNameEnd: Array.new(), secItems: Array.new() };
+  let mut planC = ini::IniPlan {
+    segs: Array.new(),
+    valStart: Array.new(),
+    valEnd: Array.new(),
+    keyStart: Array.new(),
+    keyEnd: Array.new(),
+    secNameStart: Array.new(),
+    secNameEnd: Array.new(),
+    secItems: Array.new(),
+  };
   let mut gotC = false;
   match rc {
     Result::Ok(p) => {

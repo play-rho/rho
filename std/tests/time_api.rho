@@ -78,7 +78,9 @@ fn main() -> i32 {
   let a = time::Duration { seconds: 2, nanos: 500000000 };
   let b = time::Duration { seconds: 2, nanos: 600000000 };
   println("add=${showAdd(time::addChecked(a, b))}");
-  println("addMax=${showAdd(time::addChecked(time::ofSeconds(9223372036854775807), time::ofSeconds(1)))}");
+  println(
+    "addMax=${showAdd(time::addChecked(time::ofSeconds(9223372036854775807), time::ofSeconds(1)))}",
+  );
   println("addMin=${showAdd(time::addChecked(time::ofSeconds(-9223372036854775807 - 1), time::ofSeconds(-1)))}");
   // Checked subtraction: the borrow, then overflow.
   let c = time::Duration { seconds: 5, nanos: 100000000 };
@@ -86,11 +88,15 @@ fn main() -> i32 {
   println("sub=${showAdd(time::subChecked(c, d))}");
   println("subMax=${showAdd(time::subChecked(time::ofSeconds(-9223372036854775807 - 1), time::ofSeconds(1)))}");
   // Saturating addition at both ends.
-  println("satPos=${showDur(time::addSat(time::ofSeconds(9223372036854775807), time::ofSeconds(10)))}");
+  println(
+    "satPos=${showDur(time::addSat(time::ofSeconds(9223372036854775807), time::ofSeconds(10)))}",
+  );
   println("satNeg=${showDur(time::addSat(time::ofSeconds(-9223372036854775807 - 1), time::ofSeconds(-10)))}");
   // Checked multiplication: exact, sub-second carry, the bound.
   println("mul=${showAdd(time::mulChecked(time::ofSeconds(2), 3))}");
-  println("mulFrac=${showAdd(time::mulChecked(time::Duration { seconds: 0, nanos: 500000000 }, 4))}");
+  println(
+    "mulFrac=${showAdd(time::mulChecked(time::Duration { seconds: 0, nanos: 500000000 }, 4))}",
+  );
   println("mulNeg=${showAdd(time::mulChecked(time::ofSeconds(2), -3))}");
   println("mulBound=${showAdd(time::mulChecked(time::ofSeconds(5), 1000000001))}");
   println("neg=${time::isNegative(time::ofSeconds(-1))}${time::isNegative(time::Duration { seconds: 0, nanos: 1 })}${time::isNegative(time::zero())}");

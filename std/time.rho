@@ -170,14 +170,23 @@ pub fn dayAndWall(seconds: i64) -> (i64, i32) {
 pub fn civilUtc(seconds: i64) -> Civil {
   let parts = dayAndWall(seconds);
   let ymd = civilFromDays(parts.0);
-  Civil { year: ymd.0, month: ymd.1, day: ymd.2, hour: parts.1 / 3600, minute: parts.1 / 60 % 60, second: parts.1 % 60 }
+  Civil {
+    year: ymd.0,
+    month: ymd.1,
+    day: ymd.2,
+    hour: parts.1 / 3600,
+    minute: parts.1 / 60 % 60,
+    second: parts.1 % 60,
+  }
 }
 
 /// Seconds since the epoch of a civil Y/M/D H/M/S view (unchecked: month
 /// and day ranges are the caller's business; `parseRfc3339` is the checked
 /// path).
 pub fn fromCivil(c: Civil) -> i64 {
-  daysFromCivil(c.year, c.month, c.day) * 86400i64 + c.hour as i64 * 3600i64 + c.minute as i64 * 60i64 + c.second as i64
+  daysFromCivil(c.year, c.month, c.day) * 86400i64 + c.hour as i64 * 3600i64 +
+    c.minute as i64 * 60i64 +
+    c.second as i64
 }
 
 // ------------------------------------------------------------ duration --
@@ -323,7 +332,11 @@ fn fourDigits(v: i32) -> string {
 }
 
 fn stampBody(c: Civil) -> string {
-  fourDigits(c.year) + "-" + twoDigits(c.month) + "-" + twoDigits(c.day) + "T" + twoDigits(c.hour) + ":" + twoDigits(c.minute) + ":" + twoDigits(c.second)
+  fourDigits(c.year) + "-" + twoDigits(c.month) + "-" + twoDigits(c.day) + "T" + twoDigits(c.hour) +
+    ":" +
+    twoDigits(c.minute) +
+    ":" +
+    twoDigits(c.second)
 }
 
 fn fracMillis(millis: i32) -> string {
@@ -540,6 +553,7 @@ pub fn parseRfc3339(s: string) -> Result[(i64, i32), TimeErr] {
   if i != n {
     return bad("trailing characters", i);
   }
-  let local = daysFromCivil(year, month, day) * 86400 + hour as i64 * 3600 + minute as i64 * 60 + second as i64;
+  let local = daysFromCivil(year, month, day) * 86400 + hour as i64 * 3600 + minute as i64 * 60 +
+    second as i64;
   Result::Ok((local - offset, millis))
 }

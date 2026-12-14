@@ -78,7 +78,8 @@ fn fourCc(b: Bytes, i: i32, s: string) -> bool {
     return false;
   }
   let cs = s.chars();
-  b[i] == cs[0] as i32 && b[i + 1] == cs[1] as i32 && b[i + 2] == cs[2] as i32 && b[i + 3] == cs[3] as i32
+  b[i] == cs[0] as i32 && b[i + 1] == cs[1] as i32 && b[i + 2] == cs[2] as i32 &&
+    b[i + 3] == cs[3] as i32
 }
 
 fn fail(msg: string, pos: i32) -> Result[WavData, WavErr] {
@@ -240,7 +241,14 @@ pub fn read(data: Bytes) -> Result[WavData, WavErr] {
   if end != data.len() {
     return fail("trailing data after the riff file", end);
   }
-  Result::Ok(WavData { channels: channels, sampleRate: rate, bits: bits, samples: decodeSamples(data, dataPos, dataSize, bits) })
+  Result::Ok(
+    WavData {
+      channels: channels,
+      sampleRate: rate,
+      bits: bits,
+      samples: decodeSamples(data, dataPos, dataSize, bits),
+    },
+  )
 }
 
 // Encode one sample (i32-normalized) at `bits` wide, little-endian, taking

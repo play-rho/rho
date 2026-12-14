@@ -37,7 +37,9 @@ fn show(v: Option[i32]) -> string {
 fn main() -> i32 {
   // Empty laws.
   let e = pqueue::new(lessAsc);
-  println("empty len=${pqueue::len(e)} isEmpty=${pqueue::isEmpty(e)} peek=${show(pqueue::peek(e))}");
+  println(
+    "empty len=${pqueue::len(e)} isEmpty=${pqueue::isEmpty(e)} peek=${show(pqueue::peek(e))}",
+  );
   let pe = pqueue::pop(e);
   println("popEmpty v=${show(pe.v)} len=${pqueue::len(pe.h)}");
 
@@ -48,7 +50,13 @@ fn main() -> i32 {
   println("popSingle v=${show(po.v)} isEmpty=${pqueue::isEmpty(po.h)}");
 
   // Ascending pops of a fixed multiset with duplicates.
-  let h = pqueue::push(pqueue::push(pqueue::push(pqueue::push(pqueue::push(pqueue::push(pqueue::new(lessAsc), 5), 3), 8), 3), 1), 9);
+  let h = pqueue::push(
+    pqueue::push(
+      pqueue::push(pqueue::push(pqueue::push(pqueue::push(pqueue::new(lessAsc), 5), 3), 8), 3),
+      1,
+    ),
+    9,
+  );
   println("filled len=${pqueue::len(h)} peek=${show(pqueue::peek(h))}");
   let a1 = pqueue::pop(h);
   let a2 = pqueue::pop(a1.h);
@@ -56,11 +64,16 @@ fn main() -> i32 {
   let a4 = pqueue::pop(a3.h);
   let a5 = pqueue::pop(a4.h);
   let a6 = pqueue::pop(a5.h);
-  println("asc=${show(a1.v)},${show(a2.v)},${show(a3.v)},${show(a4.v)},${show(a5.v)},${show(a6.v)}");
+  println(
+    "asc=${show(a1.v)},${show(a2.v)},${show(a3.v)},${show(a4.v)},${show(a5.v)},${show(a6.v)}",
+  );
   println("drained isEmpty=${pqueue::isEmpty(a6.h)} len=${pqueue::len(a6.h)} peek=${show(pqueue::peek(a6.h))}");
 
   // Descending comparator: the same multiset pops largest first.
-  let hd = pqueue::push(pqueue::push(pqueue::push(pqueue::push(pqueue::new(lessDesc), 5), 3), 8), 1);
+  let hd = pqueue::push(
+    pqueue::push(pqueue::push(pqueue::push(pqueue::new(lessDesc), 5), 3), 8),
+    1,
+  );
   let d1 = pqueue::pop(hd);
   let d2 = pqueue::pop(d1.h);
   let d3 = pqueue::pop(d2.h);
@@ -93,7 +106,16 @@ fn main() -> i32 {
   // Records with duplicate keys: the pop KEYS must be multiset-correct;
   // the tag order among equal keys is deliberately not asserted (the
   // stability law of the module: unspecified).
-  let hr = pqueue::push(pqueue::push(pqueue::push(pqueue::push(pqueue::new(lessRec), Rec { key: 2, tag: 0 }), Rec { key: 1, tag: 1 }), Rec { key: 2, tag: 2 }), Rec { key: 1, tag: 3 });
+  let hr = pqueue::push(
+    pqueue::push(
+      pqueue::push(
+        pqueue::push(pqueue::new(lessRec), Rec { key: 2, tag: 0 }),
+        Rec { key: 1, tag: 1 },
+      ),
+      Rec { key: 2, tag: 2 },
+    ),
+    Rec { key: 1, tag: 3 },
+  );
   let r1 = pqueue::pop(hr);
   let r2 = pqueue::pop(r1.h);
   let r3 = pqueue::pop(r2.h);

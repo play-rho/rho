@@ -180,7 +180,9 @@ fn main() -> i32 {
       match wav::read(back) {
         Result::Ok(d2) => {
           println("samples=${samplesEq(d2.samples, d.samples)}");
-          println("wtw2=${bytesEq(wav::write(d2.sampleRate, d2.channels, d2.bits, d2.samples), back)}");
+          println(
+            "wtw2=${bytesEq(wav::write(d2.sampleRate, d2.channels, d2.bits, d2.samples), back)}",
+          );
         },
         Result::Err(e) => {
           println("re-read err ${e.msg}");
@@ -249,13 +251,25 @@ fn main() -> i32 {
   let bigRiff = concat(concat(ascii("RIFF"), le32(2147483647)), skipN(fx, 8));
   println(showW(wav::read(bigRiff)));
   // data before fmt
-  let badOrder = concat(concat(ascii("RIFF"), le32(40)), concat(ascii("WAVE"), concat(concat(ascii("data"), le32(4)), concat(le32(0), concat(ascii("fmt "), fmtBody())))));
+  let badOrder = concat(
+    concat(ascii("RIFF"), le32(40)),
+    concat(
+      ascii("WAVE"),
+      concat(concat(ascii("data"), le32(4)), concat(le32(0), concat(ascii("fmt "), fmtBody()))),
+    ),
+  );
   println(showW(wav::read(badOrder)));
   // missing fmt
-  let noFmt = concat(concat(ascii("RIFF"), le32(16)), concat(ascii("WAVE"), concat(concat(ascii("data"), le32(4)), le32(0))));
+  let noFmt = concat(
+    concat(ascii("RIFF"), le32(16)),
+    concat(ascii("WAVE"), concat(concat(ascii("data"), le32(4)), le32(0))),
+  );
   println(showW(wav::read(noFmt)));
   // missing data
-  let fmtOnly = concat(concat(ascii("RIFF"), le32(28)), concat(ascii("WAVE"), concat(ascii("fmt "), fmtBody())));
+  let fmtOnly = concat(
+    concat(ascii("RIFF"), le32(28)),
+    concat(ascii("WAVE"), concat(ascii("fmt "), fmtBody())),
+  );
   println(showW(wav::read(fmtOnly)));
   // bad block align: 1 instead of 4
   println(showW(wav::read(withByte(fx, 32, 1))));

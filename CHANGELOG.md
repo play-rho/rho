@@ -427,6 +427,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- The formatter breaks lines at a print width of 100 columns: the argument
+  lists of calls and `fn` declarations (one argument per line, trailing
+  commas, the closer back at the header's own indentation), collection and
+  struct literals (one element or field per line), and the top-level
+  operators of a binary chain, which stay at the end of their line — the
+  shape pressing Enter after `&&`, `->` or `=` asks of the editors, and the
+  playground's Enter and the extension's indentation rules now follow (an
+  operator ending indents the next line; a closing bracket or `else` takes
+  the unit back). The `?` of a try operator and the `while`/`if`/`match`
+  headers measure the line they share with their block's opening brace. A
+  line whose overflow no break point can shorten — a long string literal, a
+  long import path — keeps its one-line form, and a comment the printer
+  cannot place still leaves the whole file untouched. `std/`, the demos and
+  the examples were re-formatted to the new width; every program compiles
+  and runs exactly as before, and the example headers are byte-identical.
+  compiler.js grows 125.51 -> 126.21 KB gzip with the wrapping (the budget
+  comment in the site's suite records why 126 could not hold).
+
 - The instance contract is written down and pinned by probes: an instance
   is reusable after a trap inside an exported call, but never pristine —
   each trap strands exactly one object (the call's parameter copy), the

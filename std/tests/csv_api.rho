@@ -185,7 +185,9 @@ fn main() -> i32 {
   match csv::parse(srcA) {
     Result::Ok(p) => {
       println("c1=${csv::recordCount(p)}");
-      println("c2=${csv::fieldCount(p, 0)} f1=${csv::fieldCount(p, 1)} f2=${csv::fieldCount(p, 2)}");
+      println(
+        "c2=${csv::fieldCount(p, 0)} f1=${csv::fieldCount(p, 1)} f2=${csv::fieldCount(p, 2)}",
+      );
       println("c3=${show(csv::fieldBytes(srcA, p, 0, 0))}");
       println("c4=${show(csv::fieldBytes(srcA, p, 1, 1))}");
       println("c5=${show(csv::fieldBytes(srcA, p, 2, 1))}");

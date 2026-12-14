@@ -154,8 +154,12 @@ fn main() -> i32 {
   println(text::replaceAll("héllo", "l", "L"));
 
   // startsWith / endsWith incl. empty needles and too-long needles.
-  println("${text::startsWith("rho", "rho")}${text::startsWith("rho", "r")}${text::startsWith("rho", "rhos")}${text::startsWith("rho", "")}");
-  println("${text::endsWith("rho", "ho")}${text::endsWith("rho", "")}${text::endsWith("rho", "rho1")}${text::endsWith("", "")}");
+  println(
+    "${text::startsWith("rho", "rho")}${text::startsWith("rho", "r")}${text::startsWith("rho", "rhos")}${text::startsWith("rho", "")}",
+  );
+  println(
+    "${text::endsWith("rho", "ho")}${text::endsWith("rho", "")}${text::endsWith("rho", "rho1")}${text::endsWith("", "")}",
+  );
 
   // indexOf: empty needle at 0, missing, first match, multibyte indices.
   println(showOpt(text::indexOf("hello world", "world")));
@@ -174,10 +178,16 @@ fn main() -> i32 {
   println(showOpt(text::indexOfFrom("banana", "b", 1)));
   println(showOpt(text::indexOfFrom("banana", "b", 99)));
   println(showOpt(text::indexOfFrom("", "", 0)));
-  println("${text::count("banana", "na")}${text::count("banana", "ana")}${text::count("banana", "a")}");
-  println("${text::count("aaa", "aa")}${text::count("abc", "")}${text::count("", "a")}${text::count("", "")}");
+  println(
+    "${text::count("banana", "na")}${text::count("banana", "ana")}${text::count("banana", "a")}",
+  );
+  println(
+    "${text::count("aaa", "aa")}${text::count("abc", "")}${text::count("", "a")}${text::count("", "")}",
+  );
   println("${text::count("héllo héllo", "héllo")}${text::count("banana", "banana")}");
-  println("${text::contains("hello", "ell")}${text::contains("hello", "z")}${text::contains("", "")}");
+  println(
+    "${text::contains("hello", "ell")}${text::contains("hello", "z")}${text::contains("", "")}",
+  );
 
   // repeat: zero, negative, three.
   println("[${text::repeat("ab", 3)}][${text::repeat("x", 0)}][${text::repeat("x", -2)}]");

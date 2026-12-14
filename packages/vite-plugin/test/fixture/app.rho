@@ -5,6 +5,7 @@ import "lib.rho";
 // entry of the module's rho_abi import table, which is where the generated
 // .d.ts's RhoImports interface comes from.
 extern "env" fn scale(n: i32) -> i32;
+
 extern "env" fn tag(name: string) -> string;
 
 // JS calls these: each pub fn is one wasm export, validated and spelled by

@@ -77,20 +77,36 @@ fn main() -> i32 {
   println(bigint::compare(bigOf("18446744073709551616"), bigOf("18446744073709551615")));
   println(bigint::compare(bigOf("0"), bigOf("0")));
   println(bigint::compare(bigOf("0"), bigOf("1")));
-  println(bigint::compare(bigOf("170141183460469231731687303715884105728"), bigOf("170141183460469231731687303715884105727")));
+  println(
+    bigint::compare(
+      bigOf("170141183460469231731687303715884105728"),
+      bigOf("170141183460469231731687303715884105727"),
+    ),
+  );
 
   // add: carry past 2^64, the all-nines carry, doubling 2^128 - 1.
   println(bigint::toDecimalString(bigint::add(bigOf("18446744073709551615"), bigOf("1"))));
   println(bigint::toDecimalString(bigint::add(bigOf("0"), bigOf("0"))));
   println(bigint::toDecimalString(bigint::add(bigOf("99999999999999999999"), bigOf("1"))));
-  println(bigint::toDecimalString(bigint::add(bigOf("340282366920938463463374607431768211455"), bigOf("340282366920938463463374607431768211455"))));
+  println(
+    bigint::toDecimalString(
+      bigint::add(
+        bigOf("340282366920938463463374607431768211455"),
+        bigOf("340282366920938463463374607431768211455"),
+      ),
+    ),
+  );
 
   // sub: exact across the boundary, to zero, the below-zero law, and a
   // long one-digit-apart pair.
   println(bigint::toDecimalString(bigint::sub(bigOf("18446744073709551616"), bigOf("1"))));
   println(bigint::toDecimalString(bigint::sub(bigOf("5"), bigOf("5"))));
   println(bigint::toDecimalString(bigint::sub(bigOf("5"), bigOf("6"))));
-  println(bigint::toDecimalString(bigint::sub(bigOf("100000000000000000000000000"), bigOf("99999999999999999999999999"))));
+  println(
+    bigint::toDecimalString(
+      bigint::sub(bigOf("100000000000000000000000000"), bigOf("99999999999999999999999999")),
+    ),
+  );
 
   // mul: powers of two, the zero law, and the fmt 5^27 chain (built with
   // mulPow5, read back through toI64 since 5^27 fits i64).

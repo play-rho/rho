@@ -39,7 +39,14 @@ fn nameOf(roster: Array[Row], id: i32) -> string {
 fn main() -> i32 {
   // The roster, in the order members joined: ids arrive out of order,
   // the map files them by key.
-  let roster: Array[Row] = [Row { id: 7, name: "Mara", pts: 0 }, Row { id: 2, name: "Jules", pts: 0 }, Row { id: 11, name: "Tess", pts: 0 }, Row { id: 5, name: "Ansel", pts: 0 }, Row { id: 3, name: "Petr", pts: 0 }, Row { id: 9, name: "Lena", pts: 0 }];
+  let roster: Array[Row] = [
+    Row { id: 7, name: "Mara", pts: 0 },
+    Row { id: 2, name: "Jules", pts: 0 },
+    Row { id: 11, name: "Tess", pts: 0 },
+    Row { id: 5, name: "Ansel", pts: 0 },
+    Row { id: 3, name: "Petr", pts: 0 },
+    Row { id: 9, name: "Lena", pts: 0 },
+  ];
   let byKey = fn(a: i32, b: i32) -> bool {
     a < b
   };
@@ -49,7 +56,26 @@ fn main() -> i32 {
   }
 
   // Three rounds of results, in the order they were reported.
-  let results: Array[(i32, i32)] = [(2, 10), (7, 8), (5, 6), (11, 12), (3, 4), (9, 9), (7, 10), (11, 6), (2, 8), (9, 7), (5, 9), (3, 8), (11, 9), (5, 10), (7, 7), (3, 9), (9, 5), (2, 6)];
+  let results: Array[(i32, i32)] = [
+    (2, 10),
+    (7, 8),
+    (5, 6),
+    (11, 12),
+    (3, 4),
+    (9, 9),
+    (7, 10),
+    (11, 6),
+    (2, 8),
+    (9, 7),
+    (5, 9),
+    (3, 8),
+    (11, 9),
+    (5, 10),
+    (7, 7),
+    (3, 9),
+    (9, 5),
+    (2, 6),
+  ];
   for rp in results {
     match omap::omapGet(totals, rp.0) {
       Option::Some(cur) => {

@@ -32,7 +32,12 @@ fn bytesText(b: Bytes) -> Result[string, string] {
 // Record `r` becomes one JSON object: time and station pass through as
 // the CSV field's own bytes (a JSON string value IS bytes), the
 // temperature converts.
-fn rowJson(src: Bytes, plan: csv::CsvPlan, r: i32, stations: Set[string]) -> Result[json::Json, string] {
+fn rowJson(
+  src: Bytes,
+  plan: csv::CsvPlan,
+  r: i32,
+  stations: Set[string],
+) -> Result[json::Json, string] {
   let timeB = csv::fieldBytes(src, plan, r, 0);
   let stationB = csv::fieldBytes(src, plan, r, 1);
   let tempB = csv::fieldBytes(src, plan, r, 2);
@@ -44,7 +49,11 @@ fn rowJson(src: Bytes, plan: csv::CsvPlan, r: i32, stations: Set[string]) -> Res
     Result::Err(e) => Result::Err("'${temp}' at ${e.pos}: ${e.msg}"),
   };
   let celsius = round1((parsed? - 32.0) * 5.0 / 9.0);
-  let members: Array[json::Member] = [json::Member { key: "time".into_bytes(), val: json::Json::Str(timeB) }, json::Member { key: "station".into_bytes(), val: json::Json::Str(stationB) }, json::Member { key: "temp_c".into_bytes(), val: json::Json::Float(celsius) }];
+  let members: Array[json::Member] = [
+    json::Member { key: "time".into_bytes(), val: json::Json::Str(timeB) },
+    json::Member { key: "station".into_bytes(), val: json::Json::Str(stationB) },
+    json::Member { key: "temp_c".into_bytes(), val: json::Json::Float(celsius) },
+  ];
   match string::from_bytes(stationB) {
     Option::Some(name) => {
       stations.add(name);

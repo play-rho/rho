@@ -134,6 +134,8 @@ fn main() -> i32 {
   println("dclow=${dclow}");
   println("dcup=${dcup}");
   println("dcrt=${rt}");
-  println("dcx=${hex::digitChar(16, false)} ${hex::digitChar(-1, false)} ${hex::digitChar(10, true)}");
+  println(
+    "dcx=${hex::digitChar(16, false)} ${hex::digitChar(-1, false)} ${hex::digitChar(10, true)}",
+  );
   0
 }

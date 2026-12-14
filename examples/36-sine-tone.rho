@@ -51,7 +51,9 @@ fn main() -> i32 {
 
   let data = wav::write(rate, 1, 16, samples);
   println("wrote ${data.len()} bytes for ${frames} frames");
-  println("header : rate=${header32(data, 24)} channels=${header16(data, 22)} bits=${header16(data, 34)}");
+  println(
+    "header : rate=${header32(data, 24)} channels=${header16(data, 22)} bits=${header16(data, 34)}",
+  );
 
   match wav::read(data) {
     Result::Ok(d) => {

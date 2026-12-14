@@ -154,7 +154,9 @@ fn main() -> i32 {
   bytesio::writeU16LE(two, 0x8000);
   bytesio::writeU16BE(two, 0xBEEF);
   println("u16le=${showI(bytesio::readU16LE(two, 0))} u16le8=${showI(bytesio::readU16LE(two, 2))}");
-  println("u16be4=${showI(bytesio::readU16BE(two, 4))} u16be1=${showI(bytesio::readU16BE(two, 1))}");
+  println(
+    "u16be4=${showI(bytesio::readU16BE(two, 4))} u16be1=${showI(bytesio::readU16BE(two, 1))}",
+  );
   println("u16short=${showI(bytesio::readU16LE(two, 5))}");
   println("i16le=${showI(bytesio::readI16LE(two, 2))} i16be=${showI(bytesio::readI16BE(two, 4))}");
 
@@ -163,10 +165,14 @@ fn main() -> i32 {
   bytesio::writeU32LE(four, 0 - 2147483648);
   bytesio::writeU32BE(four, 2147483647);
   bytesio::writeU32LE(four, 0xDEADBEEF);
-  println("u32le=${showI(bytesio::readU32LE(four, 0))} u32be=${showI(bytesio::readU32BE(four, 4))}");
+  println(
+    "u32le=${showI(bytesio::readU32LE(four, 0))} u32be=${showI(bytesio::readU32BE(four, 4))}",
+  );
   println("u32le8=${showI(bytesio::readU32LE(four, 8))}");
   println("u32short=${showI(bytesio::readU32BE(four, 9))}");
-  println("i32le=${showI(bytesio::readI32LE(four, 0))} i32be=${showI(bytesio::readI32BE(four, 4))}");
+  println(
+    "i32le=${showI(bytesio::readI32LE(four, 0))} i32be=${showI(bytesio::readI32BE(four, 4))}",
+  );
 
   // U64 / I64: the extremes and a mid value, both orders.
   let mut eight = Bytes.new();
@@ -174,10 +180,14 @@ fn main() -> i32 {
   bytesio::writeU64LE(eight, minI64);
   bytesio::writeU64BE(eight, 9223372036854775807i64);
   bytesio::writeU64LE(eight, 0x0123456789ABCDEFi64);
-  println("u64le=${showL(bytesio::readU64LE(eight, 0))} u64be=${showL(bytesio::readU64BE(eight, 8))}");
+  println(
+    "u64le=${showL(bytesio::readU64LE(eight, 0))} u64be=${showL(bytesio::readU64BE(eight, 8))}",
+  );
   println("u64le16=${showL(bytesio::readU64LE(eight, 16))}");
   println("u64short=${showL(bytesio::readU64BE(eight, 17))}");
-  println("i64le=${showL(bytesio::readI64LE(eight, 0))} i64be=${showL(bytesio::readI64BE(eight, 8))}");
+  println(
+    "i64le=${showL(bytesio::readI64LE(eight, 0))} i64be=${showL(bytesio::readI64BE(eight, 8))}",
+  );
 
   // readBytes: zero, one, several, negative, exhausted.
   println("rb0=${showB(bytesio::readBytes(b, 2, 0))}");

@@ -75,7 +75,13 @@ fn fileAll(line: deque::Deque[Job], q: pqueue::Heap[Job]) -> Filed {
 fn main() -> i32 {
   // Five requests arrive, in arrival order.
   let mut line = deque::new(Job { seq: 0, prio: 0, name: "" });
-  let arrivals: Array[Job] = [Job { seq: 0, prio: 3, name: "backup" }, Job { seq: 1, prio: 7, name: "render" }, Job { seq: 2, prio: 3, name: "index" }, Job { seq: 3, prio: 9, name: "payroll" }, Job { seq: 4, prio: 5, name: "report" }];
+  let arrivals: Array[Job] = [
+    Job { seq: 0, prio: 3, name: "backup" },
+    Job { seq: 1, prio: 7, name: "render" },
+    Job { seq: 2, prio: 3, name: "index" },
+    Job { seq: 3, prio: 9, name: "payroll" },
+    Job { seq: 4, prio: 5, name: "report" },
+  ];
   for j in arrivals {
     line = deque::pushBack(line, j);
   }

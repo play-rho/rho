@@ -751,3 +751,471 @@ describe("format: declarations and expression shapes not exercised elsewhere", (
     assertWellFormatted(trySrc, "fn f(r: Result[i32, string]) -> i32 {\n  return r?;\n}\n");
   });
 });
+
+describe("formatter: print width", () => {
+  it("breaks a call's argument list when the line runs past 100 columns", () => {
+    assertWellFormatted(
+      `fn main() -> i32 {
+  let total = computeGrandTotal_____________(firstOperandValue_____________, secondOperandValue____________, 7);
+  total
+}
+`,
+      `fn main() -> i32 {
+  let total = computeGrandTotal_____________(
+    firstOperandValue_____________,
+    secondOperandValue____________,
+    7,
+  );
+  total
+}
+`,
+    );
+  });
+
+  it("breaks nested argument lists one indent level deeper", () => {
+    assertWellFormatted(
+      `fn main() -> i32 {
+  let q = outerWrapper____________(middleWrapper___________(innerCall_______________(valueOne________________, valueTwo________________), anotherArg_____), 3);
+  q
+}
+`,
+      `fn main() -> i32 {
+  let q = outerWrapper____________(
+    middleWrapper___________(
+      innerCall_______________(valueOne________________, valueTwo________________),
+      anotherArg_____,
+    ),
+    3,
+  );
+  q
+}
+`,
+    );
+  });
+
+  it("breaks collection literals one element per line, trailing commas included", () => {
+    assertWellFormatted(
+      `fn main() -> i32 {
+  let a = [firstElementHere______________, secondElementHere_____________, thirdElementHere_________, 4];
+  let m = { alphaKeyName__________________: someValueHere____________, betaKeyName______________: 2 };
+  let t = (firstTupleElementHere________________________, secondTupleElementHere_______________________, 3);
+  a
+}
+`,
+      `fn main() -> i32 {
+  let a = [
+    firstElementHere______________,
+    secondElementHere_____________,
+    thirdElementHere_________,
+    4,
+  ];
+  let m = {
+    alphaKeyName__________________: someValueHere____________,
+    betaKeyName______________: 2,
+  };
+  let t = (
+    firstTupleElementHere________________________,
+    secondTupleElementHere_______________________,
+    3,
+  );
+  a
+}
+`,
+    );
+  });
+
+  it("keeps a wrapped set a set: one element per line, trailing comma kept", () => {
+    // The trailing comma is what keeps the braces re-parsing as a set
+    // literal rather than a block with a tail, including the one-element
+    // form the flat printer spells `{ x, }`.
+    assertWellFormatted(
+      `fn main() -> i32 {
+  let s = { oneElementWithARatherLongNameHere______________________, secondElementX_________________ };
+  s
+}
+`,
+      `fn main() -> i32 {
+  let s = {
+    oneElementWithARatherLongNameHere______________________,
+    secondElementX_________________,
+  };
+  s
+}
+`,
+    );
+    assertWellFormatted(
+      `fn main() -> i32 {
+  let s = { oneElementWithARatherLongNameThatPushesTheLinePastTheWidth___________________________, };
+  s
+}
+`,
+      `fn main() -> i32 {
+  let s = {
+    oneElementWithARatherLongNameThatPushesTheLinePastTheWidth___________________________,
+  };
+  s
+}
+`,
+    );
+  });
+
+  it("breaks a struct literal's fields like a struct declaration's", () => {
+    assertWellFormatted(
+      `fn main() -> i32 {
+  let p = PointX______________ { xCoordinateValue_________: oneValueHere_____________, yCoordinateValue_________: 2 };
+  p
+}
+`,
+      `fn main() -> i32 {
+  let p = PointX______________ {
+    xCoordinateValue_________: oneValueHere_____________,
+    yCoordinateValue_________: 2,
+  };
+  p
+}
+`,
+    );
+  });
+
+  it("breaks a binary chain at its top-level operators, operators at line end", () => {
+    // The left spine stays on the first line while it fits; every break
+    // happens at the chain's own precedence, operator at line end.
+    assertWellFormatted(
+      `fn main() -> i32 {
+  let ok = theFirstConditionHere_________ && theSecondConditionHere________ && theThirdCondition________ && 1 == 1;
+  ok
+}
+`,
+      `fn main() -> i32 {
+  let ok = theFirstConditionHere_________ && theSecondConditionHere________ &&
+    theThirdCondition________ &&
+    1 == 1;
+  ok
+}
+`,
+    );
+    // Mixed precedences break only at the root: the tighter `*` chain stays
+    // on the line it started.
+    assertWellFormatted(
+      `fn main() -> i32 {
+  let v = someValueA_____ * someValueB_____ + someLongValueC___________ + anotherLongValueD________ + lastValueE_____;
+  v
+}
+`,
+      `fn main() -> i32 {
+  let v = someValueA_____ * someValueB_____ + someLongValueC___________ +
+    anotherLongValueD________ +
+    lastValueE_____;
+  v
+}
+`,
+    );
+    // An operand that needs its parens keeps them across the break.
+    assertWellFormatted(
+      `fn main() -> i32 {
+  let ok = aLongConditionX__________ && (anotherLongConditionY_________ && yetAnotherLongCondZ___________);
+  ok
+}
+`,
+      `fn main() -> i32 {
+  let ok = aLongConditionX__________ &&
+    (anotherLongConditionY_________ && yetAnotherLongCondZ___________);
+  ok
+}
+`,
+    );
+  });
+
+  it("keeps a line whose overflow is only a huge string literal", () => {
+    // No break point shortens a giant encoded payload, so the line keeps
+    // the author's one-line form instead of re-staircasing around it.
+    const src = `fn main() -> i32 {
+  let p = show(dec64("eAEBIE7fsQ3D6DLhqlO98c____________________________________________________________________________________________________________"));
+  p
+}
+`;
+    const result = formatResult(src);
+    assert.equal(result.changed, false, "the huge-literal line stays as it is");
+    assert.equal(result.unplacedComments, 0);
+    assert.equal(format(result.text), result.text, "formatting must be idempotent");
+    assert.deepEqual(astShape(result.text), astShape(src), "formatting must not change the AST");
+  });
+
+  it("keeps a long import line it cannot break", () => {
+    assertWellFormatted(
+      `import "a/very/long/path/to/some/module_________________________________________________________________________________________.rho";
+
+fn main() -> i32 {
+  0
+}
+`,
+      `import "a/very/long/path/to/some/module_________________________________________________________________________________________.rho";
+
+fn main() -> i32 {
+  0
+}
+`,
+    );
+  });
+
+  it("wraps a fn declaration's parameter list with the closer back at the header", () => {
+    assertWellFormatted(
+      `pub fn genPair_____[A, B](drawA_______: (random::Xo, i32) -> (random::Xo, A), shrinkA_____: (A) -> Array[A]) -> (random::Xo, (A, B)) {
+  0
+}
+`,
+      `pub fn genPair_____[A, B](
+  drawA_______: (random::Xo, i32) -> (random::Xo, A),
+  shrinkA_____: (A) -> Array[A],
+) -> (random::Xo, (A, B)) {
+  0
+}
+`,
+    );
+  });
+
+  it("wraps an impl method's parameter list at its own indentation", () => {
+    assertWellFormatted(
+      `struct Large {
+  a: i32,
+}
+
+impl Large {
+  fn combine(self, one_argument_with_a_long_name_x: Large, two_argument_long_y: Large, three: Large) -> Large {
+    one
+  }
+}
+`,
+      `struct Large {
+  a: i32,
+}
+
+impl Large {
+  fn combine(
+    self,
+    one_argument_with_a_long_name_x: Large,
+    two_argument_long_y: Large,
+    three: Large,
+  ) -> Large {
+    one
+  }
+}
+`,
+    );
+  });
+
+  it("wraps while and else-if conditions, operators at line end", () => {
+    assertWellFormatted(
+      `fn main() -> i32 {
+  while someLongConditionExpressionX____________ && anotherLongConditionY___________________ && 1 == 1 {
+    break;
+  }
+  0
+}
+`,
+      `fn main() -> i32 {
+  while someLongConditionExpressionX____________ && anotherLongConditionY___________________ &&
+    1 == 1 {
+    break;
+  }
+  0
+}
+`,
+    );
+    // The `} else if ` line's overflow is measured on its own, wherever the
+    // first condition sat.
+    assertWellFormatted(
+      `fn main() -> i32 {
+  if a {
+    1
+  } else if someLongConditionExpressionX_________________ && anotherLongCondY________________________ {
+    2
+  }
+  0
+}
+`,
+      `fn main() -> i32 {
+  if a {
+    1
+  } else if someLongConditionExpressionX_________________ &&
+    anotherLongCondY________________________ {
+    2
+  }
+  0
+}
+`,
+    );
+  });
+
+  it("wraps a try operator's call and keeps the ? on the closer", () => {
+    assertWellFormatted(
+      `fn f(r: Result[i32, string]) -> i32 {
+  let v = unwrapOrComplainLoudly________(withArgumentsHere_____________, andMoreArguments_________)?;
+  v
+}
+`,
+      `fn f(r: Result[i32, string]) -> i32 {
+  let v = unwrapOrComplainLoudly________(
+    withArgumentsHere_____________,
+    andMoreArguments_________,
+  )?;
+  v
+}
+`,
+    );
+  });
+
+  it("wraps a match scrutinee", () => {
+    assertWellFormatted(
+      `fn main() -> i32 {
+  match someLongScrutineeExpressionX______________________(argumentHereX___________________________) {
+    0 => 1,
+    _ => 0,
+  }
+}
+`,
+      `fn main() -> i32 {
+  match someLongScrutineeExpressionX______________________(
+    argumentHereX___________________________,
+  ) {
+    0 => 1,
+    _ => 0,
+  }
+}
+`,
+    );
+  });
+
+  it("keeps a line of exactly 100 columns and breaks one of 101", () => {
+    const atWidth = `fn main() -> i32 {
+  let ok = a____________________________________ && b____________________________________ && c_____;
+  ok
+}
+`;
+    const result = formatResult(atWidth);
+    assert.equal(result.changed, false, "a line of exactly 100 columns is in formatted form");
+    const pastWidth = `fn main() -> i32 {
+  let ok = a____________________________________ && b____________________________________ && c______;
+  ok
+}
+`;
+    assertWellFormatted(
+      pastWidth,
+      `fn main() -> i32 {
+  let ok = a____________________________________ && b____________________________________ &&
+    c______;
+  ok
+}
+`,
+    );
+  });
+
+  it("keeps comments around a wrapped statement", () => {
+    // A comment above the statement stays above it; a trailing comment
+    // rides the wrapped form's last line.
+    assertWellFormatted(
+      `fn main() -> i32 {
+  // the sum of the parts, computed with care
+  let total = firstPartOfTheSumX____________ + secondPartOfTheSum____________ + thirdPartX____________________ + 1;
+  total
+}
+`,
+      `fn main() -> i32 {
+  // the sum of the parts, computed with care
+  let total = firstPartOfTheSumX____________ + secondPartOfTheSum____________ +
+    thirdPartX____________________ +
+    1;
+  total
+}
+`,
+    );
+    assertWellFormatted(
+      `fn main() -> i32 {
+  let total = firstPartOfTheSumX____________ + secondPartOfTheSum____________ + thirdPartX____________________ + 1; // the sum
+  total
+}
+`,
+      `fn main() -> i32 {
+  let total = firstPartOfTheSumX____________ + secondPartOfTheSum____________ +
+    thirdPartX____________________ +
+    1; // the sum
+  total
+}
+`,
+    );
+  });
+
+  it("leaves the source untouched when a comment sits inside a wrapped argument list", () => {
+    assertLeftUntouched(
+      `fn main() -> i32 {
+  let total = computeGrandTotal_____________(firstArgumentX________________ /* mid */, secondArgumentX_______________, 3);
+  total
+}
+`,
+    );
+  });
+
+  it("wraps one statement without touching its neighbours", () => {
+    assertWellFormatted(
+      `fn main() -> i32 {
+  let small = 1 + 2;
+  let total = computeGrandTotal_____________(firstOperandValue_____________, secondOperandValue____________, 7);
+  let also = 3 + 4;
+  total
+}
+`,
+      `fn main() -> i32 {
+  let small = 1 + 2;
+  let total = computeGrandTotal_____________(
+    firstOperandValue_____________,
+    secondOperandValue____________,
+    7,
+  );
+  let also = 3 + 4;
+  total
+}
+`,
+    );
+  });
+
+  it("formats a wrapped kernel-shaped program that still compiles and runs to the same value", async () => {
+    // The lab kernels' shapes: Horner chains over long polynomial
+    // coefficients and call argument lists past the width.
+    const src = `// horner
+fn mixChannels(red: i32, green: i32, blue: i32, weight: i32) -> i32 {
+  (red * weight + green * 2 + blue) / (weight + 3)
+}
+fn kernel(x: i32) -> i32 {
+  let c0_coef_of_the_polynomial = 137;
+  let c1_coef_of_the_polynomial = 206;
+  let c2_coef_of_the_polynomial = 499;
+  let red_component_here__________ = 211;
+  let green_component_here________ = 43;
+  let acc = c0_coef_of_the_polynomial + x * (c1_coef_of_the_polynomial + x * (c2_coef_of_the_polynomial + x * 3));
+  let mixed = mixTheChannelsCarefully____________(red_component_here__________, green_component_here________, 5);
+  acc + mixed
+}
+fn mixTheChannelsCarefully____________(red_component_here__________: i32, green_component_here________: i32, weight: i32) -> i32 {
+  mixChannels(red_component_here__________, green_component_here________, 9, weight)
+}
+fn main() -> i32 {
+  kernel(3)
+}
+`;
+    const out = format(src);
+    const run = async (text: string) => {
+      const compiled = compile(text);
+      assert.equal(compiled.ok, true, JSON.stringify(compiled.diagnostics));
+      const { instance } = await WebAssembly.instantiate(compiled.wasm!.slice(), IMPORTS);
+      const main = instance.exports["main"] as () => number;
+      const live = instance.exports["__rho_live_objects"] as () => number;
+      return { value: main(), live: live() };
+    };
+    const fromSrc = await run(src);
+    const fromOut = await run(out);
+    assert.equal(fromOut.value, fromSrc.value);
+    assert.equal(fromOut.live, fromSrc.live);
+    assert.equal(fromOut.value, 5470);
+    assert.equal(fromOut.live, 0);
+  });
+});

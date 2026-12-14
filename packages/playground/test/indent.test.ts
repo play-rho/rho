@@ -173,3 +173,66 @@ describe("indentColumn", () => {
     );
   });
 });
+
+describe("indentColumn: operator continuations and else", () => {
+  it("goes one unit further in after a line that ends with an operator", () => {
+    assert.equal(afterEnter("fn main() {\n  let ok = a &&|"), 2 * UNIT);
+    assert.equal(afterEnter("fn main() {\n  let x =|"), 2 * UNIT);
+    assert.equal(afterEnter("fn main() {\n  let x ==|"), 2 * UNIT);
+    assert.equal(afterEnter("fn main() {\n  let x !=|"), 2 * UNIT);
+    // A trailing comma separates siblings of one list, so the bracket that
+    // opened it drives the next line's level, not the comma.
+    assert.equal(afterEnter("fn main() {\n  let total = f(\n    a,|"), 2 * UNIT);
+    // `||` carries no cursor marker (the harness marks the cursor with a
+    // pipe), so it is exercised through the re-indent walk below.
+  });
+
+  it("wraps a chain flat, the shape the formatter's wrapping produces", () => {
+    // Enter after the first operator starts the continuation; the next
+    // operator line is already at that level, so no second unit stacks.
+    assert.equal(afterEnter("fn main() {\n  let ok = a &&\n    b &&|"), 2 * UNIT);
+    // The chain's last line carries no operator, so the statement after it
+    // is back at the level the chain hangs from.
+    assert.equal(afterEnter("fn main() {\n  let ok = a &&\n    b;|"), UNIT);
+    assert.equal(afterEnter("fn main() {\n  let total = f(\n    a,\n  );|"), UNIT);
+  });
+
+  it("does not count an operator inside a string or a comment", () => {
+    assert.equal(afterEnter('fn main() {\n  let s = "a && b";|'), UNIT);
+    assert.equal(afterEnter("fn main() {\n  let s = '&&';|"), UNIT);
+    assert.equal(afterEnter("fn main() {\n  let x = 1; // a && b|"), UNIT);
+    assert.equal(afterEnter("fn main() {\n  let s = \"ends|"), UNIT);
+  });
+
+  it("lines an else up with the line that opened the block it follows", () => {
+    assert.equal(ofLine("fn main() {\n  if x {\n    y();\n  }\n  else|"), UNIT);
+    assert.equal(ofLine("fn main() {\n  if x {\n    y();\n  } else if z {\n    y();\n  }\n  else|"), UNIT);
+    assert.equal(ofLine("else|"), 0);
+    // `elsewhere` is an identifier, not the keyword.
+    assert.equal(ofLine("fn main() {\n  if x {\n    y();\n  }\n  elsewhere|"), UNIT);
+  });
+
+  it("re-indents a wrapped call, a wrapped chain and a || chain line by line", () => {
+    // The flat wrap the formatter produces survives a full re-indent, and a
+    // hand-staircased chain normalizes to it.
+    assert.deepEqual(
+      reindent([
+        "fn main() {",
+        "let ok = a &&",
+        "b &&",
+        "c;",
+        "let total = f(",
+        "a,",
+        ");",
+        "}",
+        "",
+      ]),
+      [0, UNIT, 2 * UNIT, 2 * UNIT, UNIT, 2 * UNIT, UNIT, 0, 0],
+    );
+    assert.deepEqual(
+      reindent(["fn main() {", "    let ok = a &&", "        b &&", "        c;"]),
+      [0, UNIT, 2 * UNIT, 2 * UNIT],
+    );
+    assert.deepEqual(reindent(["fn main() {", "let ok = a ||", "b;"]), [0, UNIT, 2 * UNIT]);
+  });
+});

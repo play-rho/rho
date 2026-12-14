@@ -195,7 +195,8 @@ fn isCont(c: i32) -> bool {
 
 // The escape set both string and character literals accept.
 fn isSimpleEsc(c: i32) -> bool {
-  c == 0x6E || c == 0x72 || c == 0x74 || c == 0x5C || c == 0x22 || c == 0x27 || c == 0x30 || c == 0x24
+  c == 0x6E || c == 0x72 || c == 0x74 || c == 0x5C || c == 0x22 || c == 0x27 || c == 0x30 ||
+    c == 0x24
 }
 
 // Keep the first diagnostic of a token; later ones in the same token are
@@ -225,7 +226,9 @@ fn visibleRange(src: Bytes, start: i32, end: i32) -> string {
       } else {
         let hi = b >> 4 & 0xF;
         let lo = b & 0xF;
-        out = out + "\\u{" + "${hex::digitChar(hi, false) as byte as char}" + "${hex::digitChar(lo, false) as byte as char}" + "}";
+        out = out + "\\u{" + "${hex::digitChar(hi, false) as byte as char}" +
+          "${hex::digitChar(lo, false) as byte as char}" +
+          "}";
       }
     }
     i += 1;
@@ -533,13 +536,19 @@ fn scanNumber(src: Bytes, start: i32) -> Raw {
       pos += 1;
     }
     let sl = pos - suffixStart;
-    let isF = sl == 3 && (wordAt(src, suffixStart, pos, "f32") || wordAt(src, suffixStart, pos, "f64"));
+    let isF = sl == 3 &&
+      (wordAt(src, suffixStart, pos, "f32") || wordAt(src, suffixStart, pos, "f64"));
     if isF {
       isFloat = true;
     } else {
-      let ok = sl == 3 && (wordAt(src, suffixStart, pos, "i32") || wordAt(src, suffixStart, pos, "i64")) || sl == 4 && wordAt(src, suffixStart, pos, "byte");
+      let ok = sl == 3 &&
+        (wordAt(src, suffixStart, pos, "i32") || wordAt(src, suffixStart, pos, "i64")) ||
+        sl == 4 && wordAt(src, suffixStart, pos, "byte");
       if !ok {
-        msg = noteMsg("unknown numeric literal suffix '" + visibleRange(src, suffixStart, pos) + "'", msg);
+        msg = noteMsg(
+          "unknown numeric literal suffix '" + visibleRange(src, suffixStart, pos) + "'",
+          msg,
+        );
       }
     }
   }
@@ -648,7 +657,8 @@ fn scanDelimited(src: Bytes, start: i32, kind: Kind) -> Raw {
                   pos += 1;
                 } else {
                   if e == 0x78 {
-                    if text::isAsciiHex(bytesio::peek(src, pos + 2)) && text::isAsciiHex(bytesio::peek(src, pos + 3)) {
+                    if text::isAsciiHex(bytesio::peek(src, pos + 2)) &&
+                      text::isAsciiHex(bytesio::peek(src, pos + 3)) {
                       pos += 4;
                     } else {
                       msg = noteMsg("invalid hex escape sequence in string literal", msg);
@@ -658,7 +668,10 @@ fn scanDelimited(src: Bytes, start: i32, kind: Kind) -> Raw {
                     if isSimpleEsc(e) {
                       pos += 2;
                     } else {
-                      msg = noteMsg("unknown escape sequence '" + visibleRange(src, pos + 1, pos + 2) + "'", msg);
+                      msg = noteMsg(
+                        "unknown escape sequence '" + visibleRange(src, pos + 1, pos + 2) + "'",
+                        msg,
+                      );
                       pos += 2;
                     }
                   }
@@ -739,7 +752,8 @@ fn scanDelimited(src: Bytes, start: i32, kind: Kind) -> Raw {
               if c == 0x5C {
                 let e = bytesio::peek(src, pos + 1);
                 if e == 0x78 {
-                  if text::isAsciiHex(bytesio::peek(src, pos + 2)) && text::isAsciiHex(bytesio::peek(src, pos + 3)) {
+                  if text::isAsciiHex(bytesio::peek(src, pos + 2)) &&
+                    text::isAsciiHex(bytesio::peek(src, pos + 3)) {
                     pos += 4;
                   } else {
                     msg = noteMsg("invalid hex escape sequence in character literal", msg);
@@ -752,7 +766,10 @@ fn scanDelimited(src: Bytes, start: i32, kind: Kind) -> Raw {
                     if e < 0 {
                       pos += 1;
                     } else {
-                      msg = noteMsg("unknown escape sequence '" + visibleRange(src, pos + 1, pos + 2) + "'", msg);
+                      msg = noteMsg(
+                        "unknown escape sequence '" + visibleRange(src, pos + 1, pos + 2) + "'",
+                        msg,
+                      );
                       pos += 2;
                     }
                   }
@@ -824,7 +841,8 @@ fn scanChar(src: Bytes, start: i32) -> Raw {
     pos += 1;
     let e = bytesio::peek(src, pos);
     if e == 0x78 {
-      if text::isAsciiHex(bytesio::peek(src, pos + 1)) && text::isAsciiHex(bytesio::peek(src, pos + 2)) {
+      if text::isAsciiHex(bytesio::peek(src, pos + 1)) &&
+        text::isAsciiHex(bytesio::peek(src, pos + 2)) {
         pos += 3;
       } else {
         msg = "invalid hex escape sequence in character literal";
@@ -856,7 +874,8 @@ fn scanChar(src: Bytes, start: i32) -> Raw {
     terminated = true;
   } else {
     // Recovery: consume until a closing quote or the end of the line.
-    while bytesio::peek(src, pos) >= 0 && bytesio::peek(src, pos) != 0x27 && bytesio::peek(src, pos) != 0x0A {
+    while bytesio::peek(src, pos) >= 0 && bytesio::peek(src, pos) != 0x27 &&
+      bytesio::peek(src, pos) != 0x0A {
       if bytesio::peek(src, pos) == 0x5C {
         pos += 2;
       } else {
@@ -907,7 +926,11 @@ pub fn nextToken(src: Bytes, cur: Cursor) -> Step {
 
   // End of input: the Eof token carries no bytes.
   if ch < 0 {
-    return Step { tok: Tok { kind: Kind::Eof, start: start, end: start, line: tline, col: tcol }, cur: c, msg: "" };
+    return Step {
+      tok: Tok { kind: Kind::Eof, start: start, end: start, line: tline, col: tcol },
+      cur: c,
+      msg: "",
+    };
   }
 
   // One scan per first byte; the dummy Raw is replaced below (a `let`
@@ -944,11 +967,19 @@ pub fn nextToken(src: Bytes, cur: Cursor) -> Step {
   }
   let mut withErrors = raw;
   if isErrKind && raw.end == start {
-    withErrors = Raw { kind: Kind::Error, end: start + 1, msg: "unexpected character '" + visibleRange(src, start, start + 1) + "'" };
+    withErrors = Raw {
+      kind: Kind::Error,
+      end: start + 1,
+      msg: "unexpected character '" + visibleRange(src, start, start + 1) + "'",
+    };
   }
 
   let c2 = advance(src, c, withErrors.end);
-  Step { tok: Tok { kind: withErrors.kind, start: start, end: withErrors.end, line: tline, col: tcol }, cur: c2, msg: withErrors.msg }
+  Step {
+    tok: Tok { kind: withErrors.kind, start: start, end: withErrors.end, line: tline, col: tcol },
+    cur: c2,
+    msg: withErrors.msg,
+  }
 }
 
 // The operator table for first bytes not handled above: maximal munch,
@@ -1263,7 +1294,12 @@ fn printToken(t: srcin::SrcText, tok: Tok) {
   }
   let members: Array[json::Member] = Array.new();
   members.push(json::Member { key: "col".into_bytes(), val: json::Json::Int(tok.col as i64) });
-  members.push(json::Member { key: "kind".into_bytes(), val: json::Json::Str(kindName(tok.kind).into_bytes()) });
+  members.push(
+    json::Member {
+      key: "kind".into_bytes(),
+      val: json::Json::Str(kindName(tok.kind).into_bytes()),
+    },
+  );
   members.push(json::Member { key: "lexeme".into_bytes(), val: json::Json::Str(lex) });
   members.push(json::Member { key: "line".into_bytes(), val: json::Json::Int(tok.line as i64) });
   // The serializer's bytes are valid UTF-8, so from_bytes cannot fail.

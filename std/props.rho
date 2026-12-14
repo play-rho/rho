@@ -288,7 +288,12 @@ pub fn genBytes() -> Gen[Bytes] {
 /// A fixed-length pair: both sides drawn with the sides' draw closures;
 /// shrinks apply the sides' shrink closures to each component. Closure
 /// captures, so any number of closures can share them.
-pub fn genPair[A, B](drawA: (random::Xo, i32) -> (random::Xo, A), shrinkA: (A) -> Array[A], drawB: (random::Xo, i32) -> (random::Xo, B), shrinkB: (B) -> Array[B]) -> Gen[(A, B)] {
+pub fn genPair[A, B](
+  drawA: (random::Xo, i32) -> (random::Xo, A),
+  shrinkA: (A) -> Array[A],
+  drawB: (random::Xo, i32) -> (random::Xo, B),
+  shrinkB: (B) -> Array[B],
+) -> Gen[(A, B)] {
   Gen { draw: fn(state: random::Xo, size: i32) -> (random::Xo, (A, B)) {
     let pa = drawA(state, size);
     let pb = drawB(pa.0, size);
@@ -370,7 +375,12 @@ pub fn check[T](prop: (T) -> bool, g: Gen[T], iterations: i32, seed: i64) -> Rep
     let drawn = g.draw(st, size);
     st = drawn.0;
     let v = drawn.1;
-    report = Report { pass: report.pass, attempts: report.attempts + 1, failure: report.failure, shrunk: report.shrunk };
+    report = Report {
+      pass: report.pass,
+      attempts: report.attempts + 1,
+      failure: report.failure,
+      shrunk: report.shrunk,
+    };
     if !prop(v) {
       let minimal = shrinkTo(prop, g, v);
       let someF: Option[T] = Option::Some(v);

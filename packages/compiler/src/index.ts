@@ -249,7 +249,7 @@ export {
 export type { Token, TokenKind, LexResult, CommentToken, InterpPiece } from "./lexer.js";
 export { parse } from "./parser.js";
 export type { ParseResult };
-export { format, formatResult } from "./format.js";
+export { format, formatResult, FORMAT_WIDTH } from "./format.js";
 export type { FormatResult } from "./format.js";
 export { checkModule, AssignmentFlow, pubOverloadMessage } from "./checker.js";
 export type { CheckResult, EnumCtorInfo, PatternInfo } from "./checker.js";

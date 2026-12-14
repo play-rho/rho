@@ -3,12 +3,16 @@
  * leaves on the new line, where a closing bracket typed at the start of a
  * line belongs, and what re-indenting a line asks for.
  *
- * The rule follows brackets only, which is all the layout needs. A line goes
- * one unit further in than the code line above it when that line leaves a
- * bracket open, and a line that starts with a closing bracket lines up with
- * the line holding the bracket it closes. Indentation is always relative to
- * what is already in the document, so a block indented by hand stays put.
- * Brackets inside strings, character literals, line comments and rho's
+ * A line goes one unit further in than the code line above it when that
+ * line leaves the expression unfinished: a bracket still open, or one of
+ * rho's continuation endings — `&&`, `||`, `->`, `|>`, `=` (which covers
+ * the comparison spellings) or `,`. That is the hand-written twin of the
+ * formatter's wrapping, which also breaks after an operator. A line that
+ * starts with a closing bracket lines up with the line holding the bracket
+ * it closes, and a line that starts with `else` lines up with the line
+ * holding the brace it follows. Indentation is always relative to what is
+ * already in the document, so a block indented by hand stays put. Brackets
+ * and operators inside strings, character literals, line comments and rho's
  * nested block comments never count.
  */
 
@@ -84,17 +88,23 @@ function charEnd(text: string, open: number): number {
   return close !== -1 && close - open <= 12 ? close + 1 : open + 1;
 }
 
-/** What the scanner carries from one line to the next: whether it is inside a block comment, and how deep. */
+/** What the scanner carries from one line to the next: whether it is inside a block comment, and how deep, plus the bracket event the text last showed (an `else` line follows the close of its block). */
 interface ScanState {
   commentDepth: number;
+  lastClosedOpener: number;
+  lastEvent: "open" | "close";
 }
 
 /**
  * Bring `stack` up to date with `text`: one entry per bracket left open, the
  * indentation of the line that opened it. A closer pops whatever is on top;
- * one with nothing to close (a stray `}`) is ignored.
+ * one with nothing to close (a stray `}`) is ignored. Returns the index of
+ * the last character that holds code on this line — a string or character
+ * literal counts as one, its closing quote — or -1 when the line holds
+ * nothing but a comment.
  */
-function scan(text: string, indent: number, stack: number[], state: ScanState): void {
+function scan(text: string, indent: number, stack: number[], state: ScanState): number {
+  let lastSig = -1;
   for (let i = 0; i < text.length; i++) {
     const ch = text.charCodeAt(i);
     const next = i + 1 < text.length ? text.charCodeAt(i + 1) : 0;
@@ -108,7 +118,7 @@ function scan(text: string, indent: number, stack: number[], state: ScanState): 
       }
       continue;
     }
-    if (ch === SLASH && next === SLASH) return;
+    if (ch === SLASH && next === SLASH) return lastSig;
     if (ch === SLASH && next === STAR) {
       state.commentDepth = 1;
       i++;
@@ -116,15 +126,48 @@ function scan(text: string, indent: number, stack: number[], state: ScanState): 
     }
     if (ch === QUOTE) {
       i = stringEnd(text, i) - 1;
+      lastSig = i;
       continue;
     }
     if (ch === APOS) {
       i = charEnd(text, i) - 1;
+      lastSig = i;
       continue;
     }
-    if (isOpen(ch)) stack.push(indent);
-    else if (isClose(ch) && stack.length > 0) stack.pop();
+    if (isOpen(ch)) {
+      stack.push(indent);
+      lastSig = i;
+      state.lastEvent = "open";
+    } else if (isClose(ch) && stack.length > 0) {
+      state.lastClosedOpener = stack.pop()!;
+      lastSig = i;
+      state.lastEvent = "close";
+    } else if (ch !== 32 && ch !== 9) {
+      lastSig = i;
+    }
   }
+  return lastSig;
+}
+
+/**
+ * True when the code part of a line, ending at `lastSig`, continues an
+ * expression past the line: a `&&`, `||`, `->`, `|>` or `=` at line end
+ * (`=` covers `==`, `!=`, `<=` and `>=`). A trailing `,` is deliberately
+ * not here: it separates siblings of one list, and the bracket stack
+ * already keeps those at one level — an operator hands the expression on
+ * to the line below. Operators inside a string or character literal never
+ * reach here: `lastSig` is that literal's closing quote.
+ */
+function endsWithContinuation(text: string, lastSig: number): boolean {
+  if (lastSig < 0) return false;
+  const last = text.charCodeAt(lastSig);
+  const prev = lastSig > 0 ? text.charCodeAt(lastSig - 1) : 0;
+  return (
+    last === 61 /* = */ ||
+    (last === 38 /* & */ && prev === 38) ||
+    (last === 124 /* | */ && prev === 124) ||
+    (last === 62 /* > */ && (prev === 45 /* - */ || prev === 124 /* | */))
+  );
 }
 
 /**
@@ -137,17 +180,31 @@ export function indentColumn(input: IndentInput): number {
   const { above, aboveIndented, before, after, unit, tabSize } = input;
   // One entry per bracket the text so far leaves open: the indentation of the line that opened it.
   const stack: number[] = [];
-  const state: ScanState = { commentDepth: 0 };
-  // The last line that holds code, and whether it ends with a bracket still open.
+  const state: ScanState = { commentDepth: 0, lastClosedOpener: 0, lastEvent: "open" };
+  // The last line that holds code, and how it leaves the expression: an
+  // open bracket, an operator continuation, or finished. `prevOpensOp`
+  // carries the line before, so a chain of continuations (`a &&\n  b &&`)
+  // is recognized as one already-established level instead of stacking a
+  // unit per line — the flat shape the formatter's wrapping produces.
   let codeIndent = 0;
-  let codeOpens = false;
+  let opensBracket = false;
+  let opensOp = false;
+  let prevOpensOp = false;
   let hasCode = false;
+  // The indentation of the line a wrapped chain hangs from: the statement
+  // line that ends with the first operator. The chain's last operand returns
+  // the next line to it.
+  let chainBase: number | undefined = undefined;
 
   const take = (text: string, indent: number): void => {
     const depth = stack.length;
-    scan(text, indent, stack, state);
+    const lastSig = scan(text, indent, stack, state);
+    prevOpensOp = opensOp;
     codeIndent = indent;
-    codeOpens = stack.length > depth;
+    opensBracket = stack.length > depth;
+    opensOp = !opensBracket && endsWithContinuation(text, lastSig);
+    if (opensOp && !prevOpensOp) chainBase = indent;
+    else if (opensBracket) chainBase = undefined;
     hasCode = true;
   };
 
@@ -163,5 +220,31 @@ export function indentColumn(input: IndentInput): number {
   if (content !== "" && isClose(content.charCodeAt(0)) && stack.length > 0) {
     return stack[stack.length - 1]!;
   }
-  return hasCode ? codeIndent + (codeOpens ? unit : 0) : 0;
+  // A line that starts with `else` lines up with the line that opened the
+  // block whose `}` it follows — the scan remembers that opener.
+  if (
+    content.startsWith("else") &&
+    !isIdentChar(content.charCodeAt(4)) &&
+    state.lastEvent === "close"
+  ) {
+    return state.lastClosedOpener;
+  }
+  // The line after a wrapped chain's last operand returns to the level the
+  // chain hangs from: the last line ended the chain (no operator, no open
+  // bracket) and the one before it continued it.
+  if (chainBase !== undefined && hasCode && !opensBracket && !opensOp && prevOpensOp) {
+    return chainBase;
+  }
+  const deeper = opensBracket || (opensOp && !prevOpensOp);
+  return hasCode ? codeIndent + (deeper ? unit : 0) : 0;
+}
+
+/** True when a code point can continue the identifier `else` starts. */
+function isIdentChar(ch: number): boolean {
+  return (
+    (ch >= 97 && ch <= 122) /* a-z */ ||
+    (ch >= 65 && ch <= 90) /* A-Z */ ||
+    (ch >= 48 && ch <= 57) /* 0-9 */ ||
+    ch === 95 /* _ */
+  );
 }

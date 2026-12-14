@@ -623,7 +623,24 @@ describe("built website", () => {
     // structurally (opt/tap-unroll-fires: the firing side must duplicate the
     // body, +147 bytes measured) and the strength/bounds suite pins the
     // per-copy registers and renames the unroll creates.
-    assert.ok(gzipKb("compiler.js") < 126, "compiler.js grew past its budget");
+    // 126 -> 127: the formatter's print-width wrapping (100 columns) —
+    // `fmtW` measures each statement value's flat header line and breaks
+    // call argument lists, collection and struct literals, top-level binary
+    // chains and the try operator across lines when it runs past the width.
+    // The 126 floor was already spent before this lane: PERF-5's codegen
+    // levers above landed at 125.47 and the tree has since drifted —
+    // measured 125.92 at this writing — leaving 0.08 KB of headroom. The
+    // formatter core alone (statement-value measuring, the call/collection/
+    // chain break points) costs 0.50 — six times that — and the whole
+    // feature lands at 126.63 (+0.71): the bulk is that width-aware
+    // wrapper, the rest is the huge-literal guard that keeps an
+    // unbreakable line (a giant encoded payload, a long import path) as it
+    // is, the wrapped parameter lists of `fn` declarations, and the
+    // if/while/match header and try-operator breaks. Staying under 126
+    // would have meant shipping without the guard, so the ceiling follows
+    // the file's usual per-feature step. The floor check is the
+    // pre-existing `formatResult` re-parse, so no new runtime helper ships.
+    assert.ok(gzipKb("compiler.js") < 127, "compiler.js grew past its budget");
     // The docs pages' shared script: the card engine (compile + run worker +
     // i18n machinery) plus, as data, every example program (the gallery shows
     // them all and the guide embeds a selection) and the docs pages' bilingual

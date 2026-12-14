@@ -82,7 +82,13 @@ fn fail(msg: string, line: i32, col: i32) -> Result[CsvPlan, CsvErr] {
 // Push the index entry of the field that just closed: its segments
 // (if any) are already in segs for a quoted field; an unquoted field
 // leaves one range [fieldStart, pos) here when it has content.
-fn closeUnquotedField(segs: Array[i32], fieldOff: Array[i32], fieldStart: i32, pos: i32, fieldOffStart: i32) {
+fn closeUnquotedField(
+  segs: Array[i32],
+  fieldOff: Array[i32],
+  fieldStart: i32,
+  pos: i32,
+  fieldOffStart: i32,
+) {
   if pos > fieldStart {
     segs.push(fieldStart);
     segs.push(pos);

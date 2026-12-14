@@ -9,6 +9,16 @@
  * header) makes the whole source come back unchanged, reported through
  * `formatResult`.
  *
+ * Lines longer than the print width (100 columns) break at the argument
+ * lists of calls and declaration headers, at collection and struct
+ * literals, and at the top-level operators of binary chains, whose
+ * operators stay at the end of their line. Children of a broken form come
+ * out one indent unit deeper with the trailing commas every other
+ * multi-line container uses. A line whose overflow no break point can
+ * shorten — a long string literal, a long import path, a bare identifier —
+ * keeps its one-line form. Everything is still comment-gated: a comment the
+ * printer cannot place leaves the source untouched.
+ *
  * Zero Node-only dependencies for browser compatibility.
  */
 
@@ -119,6 +129,28 @@ function escapeChar(cp: number): string {
 
 function ind(level: number): string {
   return "  ".repeat(level);
+}
+
+/** `ind` for an absolute column: the width-aware wrappers reason in columns. */
+function pad(cols: number): string {
+  return " ".repeat(cols);
+}
+
+/** The column a logical line may not run past; `rho fmt` and the editors share it. */
+export const FORMAT_WIDTH = 100;
+
+/**
+ * True when the flat text holds a string or character literal longer than
+ * the best placement a wrap could give it: alone on a continuation line one
+ * indent unit deeper. Such a literal no break point can shorten, so the
+ * line keeps its one-line form. Re-staircasing a giant encoded payload buys
+ * nothing.
+ */
+function hasHugeLiteral(text: string, level: number): boolean {
+  const limit = FORMAT_WIDTH - 2 * level - 2;
+  const lit = /"(\\.|[^"\\\n])*"|'(\\.|[^'\\\n])*'/g;
+  for (const m of text.matchAll(lit)) if (m[0].length > limit) return true;
+  return false;
 }
 
 function makeContext(source: string): FormatContext {
@@ -318,10 +350,28 @@ function formatTypeExpr(t: TypeExpr): string {
   }
 }
 
+/** One parameter of a declaration or closure header, without separators. */
+function paramText(p: Param): string {
+  return p.isSelf ? "self" : `${p.name}: ${formatTypeExpr(p.type)}`;
+}
+
 function formatParams(params: Param[]): string {
-  return params
-    .map((p) => (p.isSelf ? "self" : `${p.name}: ${formatTypeExpr(p.type)}`))
-    .join(", ");
+  return params.map(paramText).join(", ");
+}
+
+/**
+ * A declaration header whose parameter list does not fit the line: one
+ * parameter per line one indent unit deeper, each with the trailing comma
+ * the printer's other multi-line containers use, the closer back at the
+ * header's own indentation and `tail` (` -> R { ...`, ` -> R;`, ...) riding
+ * on its line.
+ */
+function wrapParams(head: string, params: Param[], tail: string, level: number): string {
+  return [
+    `${head}(`,
+    ...params.map((p) => `${pad(2 * level + 2)}${paramText(p)},`),
+    `${pad(2 * level)})${tail}`,
+  ].join("\n");
 }
 
 /**
@@ -406,17 +456,28 @@ function formatBlock(ctx: FormatContext, block: BlockExpr, level: number): strin
   if (block.tail !== undefined) {
     units.push({
       span: block.tail.span,
-      print: (innerLevel: number) => formatExpr(ctx, block.tail!, innerLevel),
+      print: (innerLevel: number) => fmtW(ctx, block.tail!, innerLevel, 2 * innerLevel),
     });
   }
   return printBraced(ctx, "", units, block.span.start, block.span.end, level, "preserve");
 }
 
-function formatIf(ctx: FormatContext, expr: IfExpr, level: number): string {
-  let out = `if ${formatExpr(ctx, expr.cond, level)} ${formatBlock(ctx, expr.thenBranch, level)}`;
+function formatIf(ctx: FormatContext, expr: IfExpr, level: number, at?: number): string {
+  // With a position the condition gets the width treatment; without one the
+  // expression sits mid-line in a context with no break points, so it keeps
+  // its flat form. An `else if` always has a position of its own: the
+  // closing brace of the previous branch prints at `ind(level)`.
+  const cond =
+    at !== undefined
+      ? fmtW(ctx, expr.cond, level, at + 3, 0, 2)
+      : formatExpr(ctx, expr.cond, level);
+  let out = `if ${cond} ${formatBlock(ctx, expr.thenBranch, level)}`;
   if (expr.elseBranch !== undefined) {
     if (expr.elseBranch.kind === "IfExpr") {
-      out += ` else ${formatIf(ctx, expr.elseBranch, level)}`;
+      // An `else if` always has a position of its own: the previous
+      // branch's closing brace prints at `ind(level)`, so `} else if `
+      // precedes the condition on that line whatever the outer context is.
+      out += ` else ${formatIf(ctx, expr.elseBranch, level, 2 * level + 7)}`;
     } else {
       out += ` else ${formatBlock(ctx, expr.elseBranch, level)}`;
     }
@@ -424,8 +485,12 @@ function formatIf(ctx: FormatContext, expr: IfExpr, level: number): string {
   return out;
 }
 
-function formatMatch(ctx: FormatContext, expr: MatchExpr, level: number): string {
-  const header = `match ${formatExpr(ctx, expr.scrutinee, level)} `;
+function formatMatch(ctx: FormatContext, expr: MatchExpr, level: number, at?: number): string {
+  const scrutinee =
+    at !== undefined
+      ? fmtW(ctx, expr.scrutinee, level, at + 6, 0, 2)
+      : formatExpr(ctx, expr.scrutinee, level);
+  const header = `match ${scrutinee} `;
   const arms: Printable[] = expr.arms.map((arm) => ({
     span: arm.span,
     print: (innerLevel: number) => {
@@ -556,6 +621,117 @@ function formatExpr(ctx: FormatContext, expr: Expr, level: number, parentPrec = 
   }
 }
 
+/**
+ * Print `expr` for a line the expression starts at column `col`, breaking it
+ * across lines when the header would run past the print width. Break points,
+ * in priority order: call argument lists, collection and struct literals,
+ * top-level binary chains (operators stay at line end), the try operator,
+ * and the headers of `if`/`match` expressions. Children of a broken form
+ * print one indent unit deeper; `parentPrec` keeps the flat printer's
+ * parenthesization. A form with no usable break point — a long string
+ * literal, an import path, a bare identifier — keeps its one-line form, so
+ * its line may still run long. `after` counts the columns that follow the
+ * form on its header line (`;`, `,`, the ` {` of a block-bodied header), so
+ * the whole logical line is measured.
+ *
+ * Measuring prints the form once flat, which consumes the comments its
+ * blocks place; a broken form re-prints the same units, so the comment
+ * cursor is rewound first. `formatResult`'s re-parse is the safety net that
+ * keeps every comment either way.
+ */
+function fmtW(
+  ctx: FormatContext,
+  expr: Expr,
+  level: number,
+  col: number,
+  parentPrec = 0,
+  after = 0,
+): string {
+  const mark = ctx.next;
+  const flat = formatExpr(ctx, expr, level, parentPrec);
+  // The header line of the form plus whatever follows it on the line (`;`,
+  // `,`, the ` {` of a block-bodied header) must stay inside the width.
+  const nl = flat.indexOf("\n");
+  if (col + (nl === -1 ? flat.length : nl) + after <= FORMAT_WIDTH || hasHugeLiteral(flat, level)) {
+    return flat;
+  }
+  ctx.next = mark;
+  const deep = 2 * level + 2;
+  // One child of a broken form per line, one indent unit deeper, with the
+  // trailing comma the printer's other multi-line containers use.
+  const item = (e: Expr): string => `${pad(deep)}${fmtW(ctx, e, level + 1, deep, 0, 1)},`;
+  const closed = (open: string, items: string[], close: string): string =>
+    [open, ...items, `${pad(deep - 2)}${close}`].join("\n");
+  let out: string;
+  switch (expr.kind) {
+    case "CallExpr":
+      out = closed(`${formatExpr(ctx, expr.callee, level)}(`, expr.args.map(item), ")");
+      break;
+    case "ArrayLitExpr":
+    case "SetLitExpr":
+    case "TupleExpr": {
+      // A set keeps its trailing comma per element: the comma is what keeps
+      // a wrapped one-element form re-parsing as a set, not a block.
+      const open = expr.kind === "TupleExpr" ? "(" : expr.kind === "SetLitExpr" ? "{" : "[";
+      out = closed(open, expr.elems.map(item), open === "(" ? ")" : open === "{" ? "}" : "]");
+      break;
+    }
+    case "MapLitExpr":
+      out = closed(
+        "{",
+        expr.entries.map((entry) => {
+          const key = formatExpr(ctx, entry.key, level + 1);
+          return `${pad(deep)}${key}: ${fmtW(ctx, entry.value, level + 1, deep + key.length + 2, 0, 1)},`;
+        }),
+        "}",
+      );
+      break;
+    case "StructLitExpr": {
+      const tyArgs =
+        expr.typeArgs !== undefined && expr.typeArgs.length > 0
+          ? `[${expr.typeArgs.map(formatTypeExpr).join(", ")}]`
+          : "";
+      out = closed(
+        `${expr.name}${tyArgs} {`,
+        expr.fields.map(
+          (f) =>
+            `${pad(deep)}${f.name}: ${fmtW(ctx, f.value, level + 1, deep + f.name.length + 2, 0, 1)},`,
+        ),
+        "}",
+      );
+      break;
+    }
+    case "BinaryExpr": {
+      // Break at the root operator, operator at line end; the left side
+      // recurses with the same rule, so a whole chain of one precedence
+      // breaks at every operator. `after` carries the columns that follow
+      // an operand on its line (` op` mid-chain, the statement suffix at
+      // the end), and the right operand keeps the flat printer's stricter
+      // paren context, so a re-parse stays the same expression.
+      const rootPrec = PRECEDENCE[expr.op];
+      const left = fmtW(ctx, expr.left, level, col, rootPrec, expr.op.length + 1);
+      const right = fmtW(ctx, expr.right, level + 1, deep, rootPrec + 1, after);
+      const chained = `${left} ${expr.op}\n${pad(deep)}${right}`;
+      out = rootPrec < parentPrec ? `(${chained})` : chained;
+      break;
+    }
+    case "TryExpr":
+      // The `?` rides the wrapped form's last line; it costs one column on
+      // the header, which the inner form's check accounts for.
+      out = `${fmtW(ctx, expr.expr, level, col, 0, after + 1)}?`;
+      break;
+    case "IfExpr":
+      out = formatIf(ctx, expr, level, col);
+      break;
+    case "MatchExpr":
+      out = formatMatch(ctx, expr, level, col);
+      break;
+    default:
+      out = flat;
+  }
+  return out;
+}
+
 /** Print a destructuring element: a name, a wildcard, or a nested pattern. */
 function formatDestructureElem(elem: DestructureElem): string {
   if (elem.kind === "name") {
@@ -568,7 +744,19 @@ function formatDestructurePattern(pat: DestructurePattern): string {
   return `(${pat.elems.map(formatDestructureElem).join(", ")})`;
 }
 
+/** Columns the `;` of a statement adds to its value's header line: none for a
+ * block-bodied value, whose `;` rides the block's last line. */
+function semiAfter(expr: Expr): number {
+  return expr.kind === "IfExpr" || expr.kind === "MatchExpr" ||
+      expr.kind === "BlockExpr" || expr.kind === "ClosureExpr"
+    ? 0
+    : 1;
+}
+
 function formatStmt(ctx: FormatContext, stmt: Stmt, level: number): string {
+  // Value positions get the width treatment: `base` is the statement's own
+  // column and every prefix before the value is accounted for in `col`.
+  const base = 2 * level;
   switch (stmt.kind) {
     case "LetStmt": {
       const mut = stmt.isMut ? "mut " : "";
@@ -579,15 +767,20 @@ function formatStmt(ctx: FormatContext, stmt: Stmt, level: number): string {
       if (stmt.deferred === true) {
         return `let ${mut}${stmt.name}${ty};`;
       }
-      if (stmt.destructure !== undefined) {
-        return `let ${formatDestructurePattern(stmt.destructure)}${ty} = ${formatExpr(ctx, stmt.init, level)};`;
-      }
-      return `let ${mut}${stmt.name}${ty} = ${formatExpr(ctx, stmt.init, level)};`;
+      const name =
+        stmt.destructure !== undefined ? formatDestructurePattern(stmt.destructure) : `${mut}${stmt.name}`;
+      const head = `let ${name}${ty} = `;
+      return `${head}${fmtW(ctx, stmt.init, level, base + head.length, 0, semiAfter(stmt.init))};`;
     }
-    case "AssignStmt":
-      return `${formatAssignTarget(ctx, stmt.target, level)} ${stmt.op} ${formatExpr(ctx, stmt.value, level)};`;
-    case "WhileStmt":
-      return `${stmt.label !== undefined ? `${stmt.label}: ` : ""}while ${formatExpr(ctx, stmt.cond, level)} ${formatBlock(ctx, stmt.body, level)}`;
+    case "AssignStmt": {
+      const head = `${formatAssignTarget(ctx, stmt.target, level)} ${stmt.op} `;
+      return `${head}${fmtW(ctx, stmt.value, level, base + head.length, 0, semiAfter(stmt.value))};`;
+    }
+    case "WhileStmt": {
+      const head = `${stmt.label !== undefined ? `${stmt.label}: ` : ""}while `;
+      // The body's ` {` closes the header line, whatever the condition does.
+      return `${head}${fmtW(ctx, stmt.cond, level, base + head.length, 0, 2)} ${formatBlock(ctx, stmt.body, level)}`;
+    }
     case "ForStmt": {
       const iterable = stmt.iterable;
       const varText =
@@ -595,27 +788,29 @@ function formatStmt(ctx: FormatContext, stmt: Stmt, level: number): string {
           ? formatDestructurePattern(stmt.destructure)
           : stmt.name;
       const indexText = stmt.indexName !== undefined ? `${stmt.indexName}, ` : "";
+      // A range header has no break point (`a..b` is unbreakable); only an
+      // iterable expression gets the width treatment.
       const header =
         iterable.kind === "range"
           ? `for ${varText} in ${formatExpr(ctx, iterable.start, level)}${iterable.inclusive ? "..=" : ".."}${formatExpr(ctx, iterable.end, level)}`
-          : `for ${indexText}${varText} in ${formatExpr(ctx, iterable.expr, level)}`;
+          : `for ${indexText}${varText} in ${fmtW(ctx, iterable.expr, level, base + 8 + indexText.length + varText.length, 0, 2)}`;
       return `${stmt.label !== undefined ? `${stmt.label}: ` : ""}${header} ${formatBlock(ctx, stmt.body, level)}`;
     }
     case "ReturnStmt":
       return stmt.value !== undefined
-        ? `return ${formatExpr(ctx, stmt.value, level)};`
+        ? `return ${fmtW(ctx, stmt.value, level, base + 7, 0, semiAfter(stmt.value))};`
         : "return;";
     case "BreakStmt":
       return stmt.label !== undefined ? `break ${stmt.label};` : "break;";
     case "ContinueStmt":
       return stmt.label !== undefined ? `continue ${stmt.label};` : "continue;";
     case "ExprStmt": {
-      const e = formatExpr(ctx, stmt.expr, level);
       const isBlockLike =
         stmt.expr.kind === "IfExpr" ||
         stmt.expr.kind === "MatchExpr" ||
         stmt.expr.kind === "BlockExpr" ||
         stmt.expr.kind === "ClosureExpr";
+      const e = fmtW(ctx, stmt.expr, level, base, 0, isBlockLike ? 0 : 1);
       return isBlockLike && !stmt.hasSemi ? e : `${e};`;
     }
   }
@@ -626,7 +821,16 @@ function fnText(ctx: FormatContext, fn: FnDecl, level: number): string {
   const pub = fn.isPub ? "pub " : "";
   const tp = formatTypeParams(fn.typeParams, fn.typeParamBounds);
   const ret = fn.returnType !== undefined ? ` -> ${formatTypeExpr(fn.returnType)}` : "";
-  return `${pub}fn ${fn.name}${tp}(${formatParams(fn.params)})${ret} ${formatBlock(ctx, fn.body, level)}`;
+  const head = `${pub}fn ${fn.name}${tp}`;
+  const params = formatParams(fn.params);
+  // The header line decides between the one-line and the wrapped parameter
+  // list; the block below it is printed either way and only once. The two
+  // columns added are the ` {` (or `{}`) that closes the header line.
+  const tail = `${ret} ${formatBlock(ctx, fn.body, level)}`;
+  if (2 * level + head.length + 1 + params.length + ret.length + 2 <= FORMAT_WIDTH) {
+    return `${head}(${params})${tail}`;
+  }
+  return wrapParams(head, fn.params, tail, level);
 }
 
 function formatFnDecl(ctx: FormatContext, fn: FnDecl): string {
@@ -723,9 +927,8 @@ function formatExternDecl(ex: ExternDecl): string {
   // Type parameters print when present: only a checker-rejected extern can
   // carry them, and formatting never rewrites a declaration's tokens.
   const tp = formatTypeParams(ex.typeParams, ex.typeParamBounds);
-  const params = ex.params.map((p) => `${p.name}: ${formatTypeExpr(p.type)}`).join(", ");
   const ret = ex.returnType !== undefined ? ` -> ${formatTypeExpr(ex.returnType)}` : "";
-  return `extern "${ex.module}" fn ${ex.name}${tp}(${params})${ret};`;
+  return `extern "${ex.module}" fn ${ex.name}${tp}(${formatParams(ex.params)})${ret};`;
 }
 
 function formatItem(ctx: FormatContext, item: Item): string {

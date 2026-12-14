@@ -26,6 +26,7 @@ fn glyph_class(c: char) -> i32 {
 
 fn main() -> i32 {
   let kw = classify_token("fn") * 100 + classify_token("let") + classify_token("whitespace");
-  let ch = glyph_class('q') * 1000 + glyph_class('R') * 100 + glyph_class('7') * 10 + glyph_class(' ');
+  let ch = glyph_class('q') * 1000 + glyph_class('R') * 100 + glyph_class('7') * 10 +
+    glyph_class(' ');
   kw + ch
 }

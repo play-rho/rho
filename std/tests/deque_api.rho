@@ -66,13 +66,18 @@ fn main() -> i32 {
   // The front wraps below index 0.
   let q1 = deque::popBack(deque::popBack(d5).d);
   let q2 = deque::pushFront(deque::pushFront(q1.d, 7), 8);
-  println("wrapFront len=${deque::len(q2)} front=${optI(deque::front(q2))} back=${optI(deque::back(q2))}");
+  println(
+    "wrapFront len=${deque::len(q2)} front=${optI(deque::front(q2))} back=${optI(deque::back(q2))}",
+  );
   let sq = deque::toFrontArray(q2);
   println("seq2=${sq[0]}${sq[1]}${sq[2]}${sq[3]}");
 
   // Growth doubling: the 5th push grows cap 4 -> 8 and re-lays-out.
   let g = deque::new(0);
-  let g5 = deque::pushBack(deque::pushBack(deque::pushBack(deque::pushBack(deque::pushBack(g, 10), 20), 30), 40), 50);
+  let g5 = deque::pushBack(
+    deque::pushBack(deque::pushBack(deque::pushBack(deque::pushBack(g, 10), 20), 30), 40),
+    50,
+  );
   println("grown cap=${deque::capacity(g5)} len=${deque::len(g5)} front=${optI(deque::front(g5))} back=${optI(deque::back(g5))}");
   let sg = deque::toFrontArray(g5);
   println("grown seq=${sg[0]},${sg[1]},${sg[2]},${sg[3]},${sg[4]}");
@@ -94,6 +99,8 @@ fn main() -> i32 {
   let a1 = deque::pushBack(alias, 1);
   let view = a1;
   let a2 = deque::pushBack(a1, 2);
-  println("alias viewLen=${deque::len(view)} a2Len=${deque::len(a2)} viewBack=${optI(deque::back(view))}");
+  println(
+    "alias viewLen=${deque::len(view)} a2Len=${deque::len(a2)} viewBack=${optI(deque::back(view))}",
+  );
   0
 }

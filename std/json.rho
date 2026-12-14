@@ -388,8 +388,18 @@ fn parseValue(b: Bytes, pos: i32) -> Result[Parsed, JErr] {
 }
 
 // Match a four-character literal word ("true", "null").
-fn parseLit(b: Bytes, pos: i32, a: char, c: char, d: char, e: char, v: Json) -> Result[Parsed, JErr] {
-  let ok = bytesio::peek(b, pos) == a as i32 && bytesio::peek(b, pos + 1) == c as i32 && bytesio::peek(b, pos + 2) == d as i32 && bytesio::peek(b, pos + 3) == e as i32;
+fn parseLit(
+  b: Bytes,
+  pos: i32,
+  a: char,
+  c: char,
+  d: char,
+  e: char,
+  v: Json,
+) -> Result[Parsed, JErr] {
+  let ok = bytesio::peek(b, pos) == a as i32 && bytesio::peek(b, pos + 1) == c as i32 &&
+    bytesio::peek(b, pos + 2) == d as i32 &&
+    bytesio::peek(b, pos + 3) == e as i32;
   if ok {
     Result::Ok(Parsed { val: v, pos: pos + 4 })
   } else {
@@ -399,8 +409,20 @@ fn parseLit(b: Bytes, pos: i32, a: char, c: char, d: char, e: char, v: Json) -> 
 
 // Match the five-character literal "false" — the same name, one argument
 // longer: arity picks the member.
-fn parseLit(b: Bytes, pos: i32, a: char, c: char, d: char, e: char, f: char, v: Json) -> Result[Parsed, JErr] {
-  let ok = bytesio::peek(b, pos) == a as i32 && bytesio::peek(b, pos + 1) == c as i32 && bytesio::peek(b, pos + 2) == d as i32 && bytesio::peek(b, pos + 3) == e as i32 && bytesio::peek(b, pos + 4) == f as i32;
+fn parseLit(
+  b: Bytes,
+  pos: i32,
+  a: char,
+  c: char,
+  d: char,
+  e: char,
+  f: char,
+  v: Json,
+) -> Result[Parsed, JErr] {
+  let ok = bytesio::peek(b, pos) == a as i32 && bytesio::peek(b, pos + 1) == c as i32 &&
+    bytesio::peek(b, pos + 2) == d as i32 &&
+    bytesio::peek(b, pos + 3) == e as i32 &&
+    bytesio::peek(b, pos + 4) == f as i32;
   if ok {
     Result::Ok(Parsed { val: v, pos: pos + 5 })
   } else {

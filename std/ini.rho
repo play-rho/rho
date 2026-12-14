@@ -162,7 +162,16 @@ fn findKey(p: IniPlan, src: Bytes, sec: i32, a: i32, b: i32) -> i32 {
 /// section. `Result::Err(IniErr)` carries the message and the 1-based line
 /// and byte column of the offending byte; nothing traps.
 pub fn parse(src: Bytes) -> Result[IniPlan, IniErr] {
-  let mut plan = IniPlan { segs: Array.new(), valStart: Array.new(), valEnd: Array.new(), keyStart: Array.new(), keyEnd: Array.new(), secNameStart: Array.new(), secNameEnd: Array.new(), secItems: Array.new() };
+  let mut plan = IniPlan {
+    segs: Array.new(),
+    valStart: Array.new(),
+    valEnd: Array.new(),
+    keyStart: Array.new(),
+    keyEnd: Array.new(),
+    secNameStart: Array.new(),
+    secNameEnd: Array.new(),
+    secItems: Array.new(),
+  };
 
   let mut pos = bytesio::bomSkip(src);
   let mut line = 1;
