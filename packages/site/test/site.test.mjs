@@ -156,7 +156,9 @@ describe("built website", () => {
     // 22 -> 23: the example payload grew by three programs (indexing sugar,
     // loop labels, for-with-index) — the budgets track the example set, not
     // the compiler.
-    assert.ok(gzipKb("landing.js") < 23, "landing.js grew past its budget");
+    // 23 -> 24: the example payload grew by three programs again (collection
+    // literals, deferred init, constructor sugar). Measured 23.53 KB.
+    assert.ok(gzipKb("landing.js") < 24, "landing.js grew past its budget");
     // 160: the playground carries CodeMirror 6 (state, view, commands,
     // language, autocomplete, lint — the editor is the product on this page),
     // the language services shared with the LSP (the pure analysis of
@@ -296,6 +298,15 @@ describe("built website", () => {
     // pages, fir 2.49 -> 2.44x, mandel/fnv parity held with bit-exact
     // goldens. The weight is the two recognizers plus four fill_new helper
     // bodies.
+    // 116 -> 119: the collection literals and their companions — the
+    // Array/Map/Set literal kinds end to end (parser scan + kinds, checker
+    // inference, the `*_new` + insert lowerings, printer), the deferred
+    // initialization definite-assignment flow machinery (the branch-join
+    // state and its pointed diagnostics), the `Type.new()` constructor
+    // sugar on the builtin names, and the `Bytes.new(n)` runtime body.
+    // Measured 118.01 KB gzip with the whole set (baseline 115.48); the
+    // weight is the checker's flow join and the literal kinds' five-surface
+    // plumbing, the runtime helper is one small body.
     // 115 -> 116: the Bytes element write — `b[i] = v` and the compound
     // forms over Bytes land end to end (checker kind, lowering with the
     // compound borrow law, two runtime bodies at fixed ordinals 45/46, and
@@ -304,7 +315,7 @@ describe("built website", () => {
     // cost is the acceptance logic itself, not the helpers. The Bytes
     // unchecked spellings (`b.setUnchecked`, accepting a runtime body that
     // already existed) added 0.04: 115.14 measured.
-    assert.ok(gzipKb("compiler.js") < 116, "compiler.js grew past its budget");
+    assert.ok(gzipKb("compiler.js") < 119, "compiler.js grew past its budget");
     // The docs pages' shared script: the card engine (compile + run worker +
     // i18n machinery) plus, as data, every example program (the gallery shows
     // them all and the guide embeds a selection) and the three pages' bilingual
@@ -321,7 +332,10 @@ describe("built website", () => {
     // now teaches the proven condition-length and descending-walk shapes and
     // moves the hatch demo to the honest case (an unrelated-length read),
     // which outgrew the 9 bytes of margin the guide change had left.
-    assert.ok(gzipKb("docs.js") < 29, "docs.js grew past its budget");
+        // 29 -> 30: the example payload grew by three programs (collection
+    // literals, deferred init, constructor sugar), which ride as data the
+    // gallery and the guide both show. Measured 29.51 KB.
+    assert.ok(gzipKb("docs.js") < 30, "docs.js grew past its budget");
     // The interop page's script: i18n machinery, the demo's compile step and
     // its boundary table rows (validation word-for-word with the generated
     // glue), and the worker round trip. Measured 9.6 KB gzip; 9.6 -> 10.5:

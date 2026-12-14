@@ -126,6 +126,53 @@ conversions are explicit with `as` (see the cast table in section 3).
   bytes; `set` (and the `b[i] = v` sugar) overwrites one byte in place, storing the
   value's low eight bits — the same store `push` writes with.
 
+### Collection literals and constructor sugar
+
+- An array literal `[a, b, ...]` builds an `Array[T]`. The element type comes from the
+  context when one is written — a `let` annotation, a parameter, a return position — and
+  otherwise from the first element; every remaining element must have that same type
+  (there is no heterogeneous fallback, and a mismatching element is reported against
+  its own position). An empty `[]` with no expectation rides the same default
+  `array_new()` has (`Array[i32]`), so the two spellings stay interchangeable.
+- A map literal `{k: v, ...}` builds a `Map[K, V]` — the key type follows the same
+  rule (context first, first key otherwise, hashable keys only), the value type
+  likewise. Entries insert in written order through the same operation `m.set(k, v)`
+  performs, so a repeated key leaves the last write in the map. The empty `{}` is the
+  empty map: under an expectation it takes that `Map[K, V]`, without one it rides
+  `map_new()`'s default (`Map[i32, i32]`).
+- A set literal `{a, b, ...}` builds a `Set[T]` — element type by the array rule —
+  inserting through the same operation `s.add(v)` performs, so duplicates dedup the way
+  repeated adds would. A one-element set keeps a trailing comma, `{ x, }`: without it
+  the braces read as a block with a tail. The empty set has no literal — write
+  `Set.new()`.
+- Literals are expression forms everywhere an expression is allowed (arguments,
+  returns, right-hand sides, `if` conditions — a leading `[` cannot start any other
+  expression, so it is never ambiguous). A `{` that leads a STATEMENT keeps its block
+  meaning: statements, labels and a tail — a map or set literal rides through a `let`,
+  an argument or a return. A match arm body's braces stay a block for the same reason
+  (an empty arm `None => {}` is the long-standing "do nothing").
+- Lowering is exactly the builtin sequence: `[a, b]` is `array_new()` plus one `push`
+  per element in written order, `{k: v}` is `map_new()` plus one `set` per entry,
+  `{a, b}` is `set_new()` plus one `add` per element — same runtime calls, same
+  reference-counting discipline, same traps, so the two spellings are interchangeable
+  (the compiled insert logic is byte-identical; see the `lit/*` probes).
+- Constructor sugar: `Array.new()`, `Map.new()`, `Set.new()` and `Bytes.new()` are
+  static-call spellings on the builtin type names resolving to the same zero-arg
+  builtins the bare spellings (`array_new()`, `map_new()`, `set_new()`, `bytes_new()`)
+  name; both spellings remain valid and interchangeable. The element/key/value types
+  come from the context's expected type (`let m: Map[string, i32] = Map.new();`), with
+  the same `i32` defaults the bare builtins fall back to. rho has no explicit
+  call-site type arguments, so there is no turbofish form — annotate the binding, or
+  let a parameter or return position carry the types. The sugar applies only when the
+  receiver names no local variable: a binding shadowing a type name keeps its meaning.
+- `Bytes.new(n)` preallocates: a fresh buffer with length 0 whose data area is sized
+  for `n` bytes, so the next `n` appends never reallocate (the growth still doubles
+  the capacity, which now starts at `n`). Counts below the plain form's 8-byte
+  starter — including zero and negatives, the checker pins `i32` not sign — clamp to
+  that same starter, so the growth and free-list behavior stay exactly the plain
+  form's. The capacity itself is not observable from rho code; it shows in peak
+  memory (see the `bytes/new-cap-page-claim` probe).
+
 ### Indexing sugar
 
 Element access has an indexing spelling: `a[i]` reads and `a[i] = v` writes, compound
@@ -155,6 +202,22 @@ and is untouched.
 
 - Declarations: `let`, `let mut`, and assignment with `=`, `+=`, `-=`, `*=`, `/=`, `%=`,
   `&=`, `|=`, `^=`, `<<=` and `>>=`.
+- Deferred initialization: `let x: T;` declares a binding without a value — the type
+  annotation is required (there is nothing to infer from), and only a simple named
+  binding defers (a destructuring pattern is rejected with the one-binding rule named).
+  The first plain assignment `x = v;` initializes it: exactly one on a non-`mut`
+  binding (a second is the ordinary immutable-assignment error), any number on a
+  `let mut` one. Every read before that assignment is a compile error on ALL paths —
+  the standard conservative definite-assignment rules: an assignment in one `if` branch
+  leaves the binding unassigned at the join unless BOTH branches assign it (a branch
+  that always returns, breaks or continues contributes nothing to the join — control
+  never reaches it from there), an assignment inside a `while` or `for` body is never
+  definite at the loop's exit, and a compound assignment (`x += 1`) is a read, not an
+  initialization. Capturing the binding in a closure before its assignment is the same
+  use error (a closure copies values at creation). Because reads of an unassigned
+  binding never compile, a null slot never flows into a reference-counted path; the
+  scope-exit release handles the never-assigned case soundly (an unassigned slot holds
+  null, and dropping null is a no-op).
 - Redeclaring a name in the same scope shadows the earlier binding from that point on,
   and the new binding's initializer is still evaluated in the old scope: `let x = 1;
   let x = x + 1;` binds `2`, and a closure written in the initializer captures the

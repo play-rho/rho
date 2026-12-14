@@ -8,6 +8,51 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- Collection literals: `[a, b, ...]` builds an `Array[T]`, `{k: v, ...}` a
+  `Map[K, V]`, and `{a, b, ...}` a `Set[T]`, in every expression position
+  (arguments, returns, right-hand sides, `if` conditions — a leading `[`
+  cannot start any other expression, so it is never ambiguous). The element
+  type comes from the context when one is written, otherwise from the first
+  element; the rest must match it (no heterogeneous fallback). `{}` is the
+  empty map (under an expectation it takes that `Map[K, V]`); the empty set
+  is `Set.new()`, and a one-element set keeps its trailing comma (`{ x, }`)
+  so the braces cannot read as a block. A `{` that leads a statement keeps
+  its block meaning — statements, labels and a tail — and a match arm body's
+  braces stay a block too (`None => {}` is unchanged). Lowering is exactly
+  the builtin sequence (`array_new` + `push`, `map_new` + `set`,
+  `set_new` + `add`, one per written element in order), so the literals ride
+  the same reference-counting discipline as the calls they stand for — the
+  compiled insert logic is byte-identical to the equivalent builtin sequence,
+  and every literal shape ends its program at zero live objects.
+- Constructor sugar on the builtin collection type names: `Array.new()`,
+  `Map.new()`, `Set.new()` and `Bytes.new()` resolve to the same zero-arg
+  builtins the bare spellings name (`array_new()` and friends, which remain
+  valid). Element/key/value types come from the context's expected type, with
+  the same `i32` defaults the bare builtins fall back to — rho has no
+  call-site type arguments, so there is no turbofish form; annotate the
+  binding or let a parameter position carry the types. The sugar applies
+  only when the receiver names no local: a variable shadowing a type name
+  keeps its meaning.
+- Deferred initialization: `let x: T;` declares a binding without a value.
+  The first plain assignment initializes it — exactly one on a non-`mut`
+  binding (a second is the ordinary immutable error), any number on a
+  `let mut` one — and every read before it is a compile error under the
+  standard conservative definite-assignment rules: an assignment in one `if`
+  branch leaves the binding unassigned at the join unless both branches
+  assign it, a loop body's assignment never survives the loop, a compound
+  assignment is a read (not an initialization), and capturing the binding in
+  a closure before its assignment is the same use error. Unreadable-when-
+  unassigned means a null slot never flows into an RC path, and the
+  scope-exit release handles the never-assigned case soundly (dropping null
+  is a no-op). The annotation is required, and only a simple named binding
+  defers — a destructuring pattern is rejected with the rule named.
+- `Bytes.new(n)` preallocates: a fresh buffer with length 0 whose data area
+  is sized for `n` bytes, so the next `n` appends never reallocate (growth
+  still doubles, now from `n`). Counts below the plain form's 8-byte starter
+  — including zero and negatives — clamp to that starter, so the growth and
+  free-list behavior stay exactly `bytes_new()`'s. The reservation shows in
+  peak memory, not in any rho-visible surface (pinned by a memory-pages
+  probe).
 - Bytes element write: `b.set(i, v)` and the free `bytes_set(b, i, v)`
   (with the `b[i] = v` sugar and its compound forms) overwrite one byte of a
   buffer in place — bounds-checked like every access, with the whole `b[i]`

@@ -1,0 +1,28 @@
+// title: Constructor sugar
+// expect: 1114
+
+fn main() -> i32 {
+  // Array.new(), Map.new(), Set.new() and Bytes.new() are the same
+  // constructors the bare spellings name (array_new() and friends,
+  // which stay valid). The element/key/value types come from the
+  // binding's annotation.
+  let a: Array[i32] = Array.new();
+  let m: Map[string, i32] = Map.new();
+  let s: Set[string] = Set.new();
+
+  a.push(2);
+  m.set("m", 3);
+  s.add("s");
+
+  // Bytes.new(n) reserves room for n appends up front: the next n
+  // pushes never reallocate, while the plain form doubles its buffer
+  // from 8 bytes as it grows.
+  let b: Bytes = Bytes.new(4096);
+  let mut i = 0;
+  while i < 4096 {
+    b.push(72);
+    i += 1;
+  }
+
+  a.len() * 1000 + m.len() * 100 + s.len() * 10 + b.len() / 1000
+}

@@ -25,6 +25,9 @@
       "include": "#paths"
     },
     {
+      "include": "#constructors"
+    },
+    {
       "include": "#keywords"
     },
     {
@@ -345,6 +348,24 @@
         {
           "name": "punctuation.accessor.double-colon.rho",
           "match": "::"
+        }
+      ]
+    },
+    "constructors": {
+      "patterns": [
+        {
+          "match": "\\b(Array|Map|Set|Bytes)\\s*(\\.)\\s*(new)\\s*(?=\\()",
+          "captures": {
+            "1": {
+              "name": "support.type.builtin.rho"
+            },
+            "2": {
+              "name": "punctuation.accessor.dot.rho"
+            },
+            "3": {
+              "name": "entity.name.function.constructor.rho"
+            }
+          }
         }
       ]
     },

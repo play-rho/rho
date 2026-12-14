@@ -524,6 +524,23 @@ function formatExpr(ctx: FormatContext, expr: Expr, level: number, parentPrec = 
     }
     case "TupleExpr":
       return `(${expr.elems.map((e) => formatExpr(ctx, e, level)).join(", ")})`;
+    case "ArrayLitExpr":
+      // Printed on one line like every other non-block composite; a comment
+      // inside stays unplaced and the whole source comes back unchanged (the
+      // never-lose-a-comment law).
+      return `[${expr.elems.map((e) => formatExpr(ctx, e, level)).join(", ")}]`;
+    case "MapLitExpr":
+      if (expr.entries.length === 0) return "{}";
+      return `{ ${expr.entries.map((entry) => `${formatExpr(ctx, entry.key, level)}: ${formatExpr(ctx, entry.value, level)}`).join(", ")} }`;
+    case "SetLitExpr":
+      // A one-element set keeps its trailing comma: `{ x, }` is the only
+      // spelling that re-parses as a set — `{ x }` is a block with a tail.
+      // (An empty set literal cannot come out of the parser; `{}` is the
+      // empty map.)
+      if (expr.elems.length === 1) {
+        return `{ ${formatExpr(ctx, expr.elems[0]!, level)}, }`;
+      }
+      return `{ ${expr.elems.map((e) => formatExpr(ctx, e, level)).join(", ")} }`;
     case "BlockExpr":
       return formatBlock(ctx, expr, level);
     case "IfExpr":
@@ -556,6 +573,12 @@ function formatStmt(ctx: FormatContext, stmt: Stmt, level: number): string {
     case "LetStmt": {
       const mut = stmt.isMut ? "mut " : "";
       const ty = stmt.type !== undefined ? `: ${formatTypeExpr(stmt.type)}` : "";
+      // Deferred initialization has no initializer to print: `let x: T;`.
+      // The `init` field's placeholder (a zero-width unit literal) never
+      // reaches the printer.
+      if (stmt.deferred === true) {
+        return `let ${mut}${stmt.name}${ty};`;
+      }
       if (stmt.destructure !== undefined) {
         return `let ${formatDestructurePattern(stmt.destructure)}${ty} = ${formatExpr(ctx, stmt.init, level)};`;
       }

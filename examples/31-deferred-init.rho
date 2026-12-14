@@ -1,0 +1,29 @@
+// title: Deferred initialization
+// expect: 11
+
+fn main() -> i32 {
+  // `let x: T;` declares without a value; the first plain assignment
+  // initializes it. A read before that assignment is a compile error
+  // on every path, so no null value ever flows.
+  let greeting: Array[string];
+  let tone = 0;
+  if tone == 0 {
+    greeting = ["hello", "wasm"];
+  } else {
+    greeting = ["hi", "there"];
+  }
+  // Both branches assigned, so the join reads it safely.
+  let mut total = 0;
+  for w in greeting {
+    total += w.len();
+  }
+
+  // A loop body's assignment never counts as definite past the loop,
+  // so the initializing store happens here, after it.
+  let answer: i32;
+  answer = total + 2;
+
+  // A non-mut binding takes exactly one assignment (a second one is
+  // the ordinary immutable error); `let mut` takes as many as it likes.
+  answer
+}

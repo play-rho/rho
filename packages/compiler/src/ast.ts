@@ -231,7 +231,21 @@ export interface LetStmt {
    */
   destructure?: DestructurePattern;
   type?: TypeExpr;
+  /**
+   * The initializer expression. Meaningful only when `deferred` is unset:
+   * a deferred declaration `let x: T;` has no initializer, and the parser
+   * fills this field with a zero-width `UnitLitExpr` placeholder so every
+   * consumer can rely on `init` being present. Read `deferred` first.
+   */
   init: Expr;
+  /**
+   * Deferred initialization: `let x: T;` declares the binding without a
+   * value. The first plain assignment `x = v` initializes it — exactly one
+   * on a non-`mut` binding, any number on a `let mut` — and every read
+   * before that assignment is a compile error. Only simple named bindings
+   * defer; a destructuring pattern (or an annotation-less binding) cannot.
+   */
+  deferred?: boolean;
   span: Span;
 }
 
@@ -432,6 +446,9 @@ export type Expr =
   | CastExpr
   | StructLitExpr
   | TupleExpr
+  | ArrayLitExpr
+  | MapLitExpr
+  | SetLitExpr
   | BlockExpr
   | IfExpr
   | MatchExpr
@@ -581,6 +598,47 @@ export interface StructLitExpr {
  */
 export interface TupleExpr {
   kind: "TupleExpr";
+  elems: Expr[];
+  span: Span;
+}
+
+/**
+ * An array literal `[a, b, ...]`. The element type is inferred from the
+ * context when one is written (an annotation, a parameter, a return
+ * position), and otherwise from the first element; every other element must
+ * have that same type — there is no heterogeneous fallback.
+ */
+export interface ArrayLitExpr {
+  kind: "ArrayLitExpr";
+  elems: Expr[];
+  span: Span;
+}
+
+/** One `key: value` entry of a map literal. */
+export interface MapLitEntry {
+  key: Expr;
+  value: Expr;
+  span: Span;
+}
+
+/**
+ * A map literal `{k: v, ...}`: each entry builds the same insert the
+ * `Map.set` method performs, in written order (later entries overwrite
+ * earlier ones for a repeated key, exactly like an explicit `set`).
+ */
+export interface MapLitExpr {
+  kind: "MapLitExpr";
+  entries: MapLitEntry[];
+  span: Span;
+}
+
+/**
+ * A set literal `{a, b, ...}`: elements are added in written order through
+ * the same insert `Set.add` performs. The empty set has no literal — write
+ * `Set.new()`; `{}` is the empty map.
+ */
+export interface SetLitExpr {
+  kind: "SetLitExpr";
   elems: Expr[];
   span: Span;
 }

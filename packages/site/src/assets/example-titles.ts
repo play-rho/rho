@@ -41,6 +41,9 @@ const EXAMPLE_TITLES: Readonly<Record<string, Readonly<Record<Lang, string>>>> =
   "27-indexing.rho": { en: "Indexing sugar", zh: "索引语法糖" },
   "28-loop-labels.rho": { en: "Labeled loops", zh: "带标签的循环" },
   "29-for-with-index.rho": { en: "For with index", zh: "for 与下标" },
+  "30-collection-literals.rho": { en: "Collection literals", zh: "集合字面量" },
+  "31-deferred-init.rho": { en: "Deferred initialization", zh: "延迟初始化" },
+  "32-constructor-sugar.rho": { en: "Constructor sugar", zh: "构造器语法糖" },
 };
 
 /** The title of one example, in `lang`; falls back to the file's own title. */

@@ -22,6 +22,9 @@ import {
   FieldExpr,
   FnDecl,
   ForStmt,
+  ArrayLitExpr,
+  MapLitExpr,
+  SetLitExpr,
   IdentExpr,
   IfExpr,
   IndexExpr,
@@ -1439,6 +1442,16 @@ class Lowerer {
         case "TupleExpr":
           for (const elem of expr.elems) visitExpr(elem);
           break;
+        case "ArrayLitExpr":
+        case "SetLitExpr":
+          for (const elem of expr.elems) visitExpr(elem);
+          break;
+        case "MapLitExpr":
+          for (const entry of expr.entries) {
+            visitExpr(entry.key);
+            visitExpr(entry.value);
+          }
+          break;
         case "InterpStringExpr":
           for (const part of expr.parts) {
             if (part.kind === "expr") visitExpr(part.expr);
@@ -1732,6 +1745,20 @@ class Lowerer {
       return;
     }
 
+    // Deferred initialization (`let x: T;`): the slot declares without a
+    // value. A heap slot starts null, and the RC pass treats a valueless
+    // declare as "uninit" — no frame-end drop, no defensive drop on the
+    // first store — while `rho_drop(0)` is a runtime no-op, so the
+    // scope-exit paths stay sound on every partial path (see rc.ts's
+    // ownership-model header). The checker has already rejected every read
+    // before the initializing assignment.
+    if (stmt.deferred === true) {
+      const local = this.makeLocal(declared, stmt.name, false, false);
+      this.declareInScope(stmt.name, local);
+      this.emit({ k: "declareLocal", local: local.index });
+      return;
+    }
+
     const local = this.makeLocal(declared, stmt.name, false, false);
 
     // The initializer is evaluated before the name enters scope, so a shadowing
@@ -1838,7 +1865,10 @@ class Lowerer {
 
     // Same ordering as `lowerLet`: the initializer evaluates before the name
     // enters scope, so a shadowing redeclaration reads the value it shadows.
-    const init = this.evalToTemp(stmt.init, `init.${stmt.name}`);
+    // A deferred declaration has no initializer: the cell allocates with its
+    // field zeroed (null), and the checker's definite-assignment rule keeps
+    // every read and capture off that path until the initializing store.
+    const init = stmt.deferred === true ? undefined : this.evalToTemp(stmt.init, `init.${stmt.name}`);
     this.declareInScope(stmt.name, { cell: true, local: local.index, valueType, cellDef });
     const cell = this.newTemp(cellType, `cell.${stmt.name}`);
     const fields: IrFieldInit[] = [];
@@ -2344,6 +2374,16 @@ class Lowerer {
           break;
         case "TupleExpr":
           for (const elem of expr.elems) visitExpr(elem);
+          break;
+        case "ArrayLitExpr":
+        case "SetLitExpr":
+          for (const elem of expr.elems) visitExpr(elem);
+          break;
+        case "MapLitExpr":
+          for (const entry of expr.entries) {
+            visitExpr(entry.key);
+            visitExpr(entry.value);
+          }
           break;
         case "InterpStringExpr":
           for (const part of expr.parts) {
@@ -2979,6 +3019,18 @@ class Lowerer {
 
       case "TupleExpr":
         this.lowerTupleExpr(expr, dst);
+        return;
+
+      case "ArrayLitExpr":
+        this.lowerArrayLit(expr, dst);
+        return;
+
+      case "MapLitExpr":
+        this.lowerMapLit(expr, dst);
+        return;
+
+      case "SetLitExpr":
+        this.lowerSetLit(expr, dst);
         return;
 
       case "BlockExpr":
@@ -4089,6 +4141,15 @@ class Lowerer {
         emitCall("rho_bytes_new", []);
         return;
       }
+      case "bytes_new_cap": {
+        // Bytes.new(n): the preallocating constructor — len 0, capacity at
+        // least n (the runtime clamps to the same 8-byte starter the plain
+        // form uses, so the growth law and the free-list behavior are the
+        // plain form's own).
+        const args = evalArgs();
+        emitCall("rho_bytes_new_cap", [args[0]!.index]);
+        return;
+      }
       case "bytes_push": {
         const args = evalArgs();
         emitCall("rho_bytes_push", args.map((a) => a.index));
@@ -5129,6 +5190,194 @@ class Lowerer {
       size: def.size,
       fields,
     });
+  }
+
+  /**
+   * A runtime call the literal lowerings emit: the same shape the builtin
+   * switch's `emitCall` closure produces (conversions only when one is real,
+   * result reinterpretation for f32), factored out so the collection
+   * literals route through the identical call discipline — and the identical
+   * rc-insert shapes (a heap producer into `dst`, a dup'd receiver per
+   * insert that the borrowed-call rewrite folds into the `_b` variants).
+   */
+  private emitLiteralCall(
+    dst: IrLocal | undefined,
+    func: string,
+    args: number[],
+    argConv?: (IrArgConv | undefined)[],
+  ): void {
+    const call: IrInstr =
+      dst !== undefined && dst.wasm !== "none"
+        ? { k: "call", dst: dst.index, func, args }
+        : { k: "call", func, args };
+    if (argConv !== undefined && argConv.some((c) => c !== undefined)) {
+      (call as Extract<IrInstr, { k: "call" }>).argConv = argConv;
+    }
+    this.emit(call);
+  }
+
+  /**
+   * Hash-table key modes (same table as lowerBuiltinCall): 1 = string object,
+   * 2 = Bytes object, 0 = any other primitive riding its raw words.
+   */
+  private litKeyMode(t: RhoType | undefined): number {
+    if (t !== undefined && t.kind === "prim" && t.name === "string") return 1;
+    if (t !== undefined && t.kind === "bytes") return 2;
+    return 0;
+  }
+
+  /**
+   * Key arguments for the hash-table runtime, which takes every key as two
+   * i32 params (lo, hi) — the same split lowerBuiltinCall performs for i64
+   * (lo32/hi32), f32 (bits reinterpretation) and word-typed keys.
+   */
+  private litKeyArgs(
+    keyType: RhoType | undefined,
+    keyLocal: IrLocal,
+  ): { args: number[]; conv: (IrArgConv | undefined)[] } {
+    if (keyType !== undefined && keyType.kind === "prim" && keyType.name === "i64") {
+      return { args: [keyLocal.index, keyLocal.index], conv: ["lo32", "hi32"] };
+    }
+    if (keyType !== undefined && keyType.kind === "prim" && keyType.name === "f32") {
+      const zero = this.emitConstI32(0, "keyHi");
+      return { args: [keyLocal.index, zero.index], conv: ["f32bits", undefined] };
+    }
+    const zero = this.emitConstI32(0, "keyHi");
+    return { args: [keyLocal.index, zero.index], conv: [undefined, undefined] };
+  }
+
+  /**
+   * An array literal `[a, b, ...]`: `array_new` into `dst`, then one push per
+   * element in written order. Each push dup's the array (the receiver's
+   * ordinary read); rc-insert folds the dup+call into the borrowed `_b`
+   * variant, so the sequence costs exactly what the equivalent
+   * `array_new(); a.push(...)` statements cost. In a discarded position the
+   * container is skipped and the elements evaluate for effect (the same law
+   * lowerStructLit / lowerTupleExpr follow).
+   */
+  private lowerArrayLit(expr: ArrayLitExpr, dst: IrLocal | undefined): void {
+    const type = this.typeOf(expr);
+    const elem = type.kind === "array" ? type.elem : undefined;
+    if (dst === undefined) {
+      for (const e of expr.elems) this.evalExpr(e, undefined);
+      return;
+    }
+    const elemHeap = elem !== undefined && isHeap(elem);
+    const tag = this.emitConstI32(
+      elemHeap ? ARRAY_HEAP_TYPE_TAG : elem !== undefined && isByteType(elem) ? ARRAY_BYTE_TYPE_TAG : ARRAY_TYPE_TAG,
+      "arrTag",
+    );
+    this.emitLiteralCall(dst, `rho_array_new${slotSuffix(elem)}`, [tag.index]);
+    for (const e of expr.elems) {
+      // The receiver read rides the same loadLocal shape a method call's
+      // `a.push(v)` produces, so rc-insert's borrowed-call rewrite sees the
+      // identical pair (load feeding a collection builtin) and folds it into
+      // `rho_array_push_b` when the argument evaluation between the two is
+      // provably innocent; otherwise it degrades to the ordinary dup+owned
+      // call, which is equally correct.
+      const recv = this.newTemp(type, "lit.recv");
+      this.emit({ k: "loadLocal", dst: recv.index, src: dst.index, wasm: wasmOf(type) as WasmVal });
+      const value = this.evalToTemp(e, "lit.elem");
+      if (value === undefined) {
+        // A unit element cannot occur (the checker unifies against the
+        // element type); drop the receiver so the shape stays balanced.
+        this.emit({ k: "drop", local: recv.index });
+        continue;
+      }
+      this.emitLiteralCall(
+        undefined,
+        `rho_array_push${slotSuffix(elem)}`,
+        [recv.index, value.index],
+        [undefined, this.f32ArgConv(elem)],
+      );
+    }
+  }
+
+  /**
+   * A map literal `{k: v, ...}`: `map_new` into `dst`, then one `set` per
+   * entry in written order (later entries overwrite earlier ones for a
+   * repeated key, exactly like the explicit calls). The dup-per-insert keeps
+   * the receiver law identical to `m.set(k, v)`.
+   */
+  private lowerMapLit(expr: MapLitExpr, dst: IrLocal | undefined): void {
+    const type = this.typeOf(expr);
+    const key = type.kind === "map" ? type.key : undefined;
+    const val = type.kind === "map" ? type.val : undefined;
+    if (dst === undefined) {
+      for (const entry of expr.entries) {
+        this.evalExpr(entry.key, undefined);
+        this.evalExpr(entry.value, undefined);
+      }
+      return;
+    }
+    const kHeap = key !== undefined && isHeap(key);
+    const vHeap = val !== undefined && isHeap(val);
+    const tagVal =
+      kHeap && vHeap
+        ? MAP_KVHEAP_TYPE_TAG
+        : kHeap
+          ? MAP_KHEAP_TYPE_TAG
+          : vHeap
+            ? MAP_VHEAP_TYPE_TAG
+            : MAP_TYPE_TAG;
+    const tag = this.emitConstI32(tagVal, "mapTag");
+    this.emitLiteralCall(dst, `rho_map_new${wideSlotSuffix(val)}`, [tag.index]);
+    for (const entry of expr.entries) {
+      const recv = this.newTemp(type, "lit.recv");
+      this.emit({ k: "loadLocal", dst: recv.index, src: dst.index, wasm: wasmOf(type) as WasmVal });
+      const keyTemp = this.evalToTemp(entry.key, "lit.key");
+      const value = this.evalToTemp(entry.value, "lit.val");
+      if (keyTemp === undefined || value === undefined) continue; // error recovery
+      const keyArgs = this.litKeyArgs(key, keyTemp);
+      const kStr = this.emitConstI32(this.litKeyMode(key), "kStr");
+      const kHeapFlag = this.emitConstI32(kHeap ? 1 : 0, "kHeap");
+      const vHeapFlag = this.emitConstI32(vHeap ? 1 : 0, "vHeap");
+      this.emitLiteralCall(
+        undefined,
+        `rho_map_set${slotSuffix(val)}`,
+        [
+          recv.index,
+          ...keyArgs.args,
+          value.index,
+          kStr.index,
+          kHeapFlag.index,
+          vHeapFlag.index,
+        ],
+        [undefined, ...keyArgs.conv, this.f32ArgConv(val), undefined, undefined, undefined, undefined],
+      );
+    }
+  }
+
+  /**
+   * A set literal `{a, b, ...}`: `set_new` into `dst`, then one `add` per
+   * element in written order (repeats are the set's own no-op, same as the
+   * explicit calls). The dup-per-insert keeps the receiver law identical to
+   * `s.add(v)`.
+   */
+  private lowerSetLit(expr: SetLitExpr, dst: IrLocal | undefined): void {
+    const type = this.typeOf(expr);
+    const elem = type.kind === "set" ? type.elem : undefined;
+    if (dst === undefined) {
+      for (const e of expr.elems) this.evalExpr(e, undefined);
+      return;
+    }
+    const tag = this.emitConstI32(elem !== undefined && isHeap(elem) ? SET_HEAP_TYPE_TAG : SET_TYPE_TAG, "setTag");
+    this.emitLiteralCall(dst, "rho_set_new", [tag.index]);
+    for (const e of expr.elems) {
+      const recv = this.newTemp(type, "lit.recv");
+      this.emit({ k: "loadLocal", dst: recv.index, src: dst.index, wasm: wasmOf(type) as WasmVal });
+      const value = this.evalToTemp(e, "lit.elem");
+      if (value === undefined) continue; // error recovery
+      const keyArgs = this.litKeyArgs(elem, value);
+      const eStr = this.emitConstI32(this.litKeyMode(elem), "eStr");
+      const eHeap = this.emitConstI32(elem !== undefined && isHeap(elem) ? 1 : 0, "eHeap");
+      this.emitLiteralCall(
+        undefined,
+        "rho_set_add",
+        [recv.index, ...keyArgs.args, eStr.index, eHeap.index],
+        [undefined, ...keyArgs.conv, undefined, undefined],
+      );
+    }
   }
 
   /** Block in value position: tail expression goes into `dst`. */

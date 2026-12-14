@@ -25,6 +25,10 @@ import {
   ImportDecl,
   IntLitExpr,
   InterpPart,
+  ArrayLitExpr,
+  MapLitEntry,
+  MapLitExpr,
+  SetLitExpr,
   FloatLitExpr,
   Item,
   LetStmt,
@@ -129,6 +133,14 @@ const STMT_START_TOKENS: ReadonlySet<TokenKind> = new Set([
   "Break",
   "Continue",
 ]);
+
+/**
+ * Token budget for the `{`-vs-literal lookahead scan (looksLikeCollection-
+ * Literal): beyond this many tokens the braces read as a block. Ordinary
+ * collection literals and blocks decide within a handful of tokens; the
+ * budget only bounds the cost of pathological bodies.
+ */
+const COLLECTION_LIT_SCAN_LIMIT = 256;
 
 function isBlockLikeExpr(expr: Expr): boolean {
   return (
@@ -1070,8 +1082,12 @@ class Parser {
         continue;
       }
 
-      // Expression statement, assignment statement, or tail expression
-      const expr = this.parseExpr(true);
+      // Expression statement, assignment statement, or tail expression.
+      // Brace literals are off at statement start: a leading '{' keeps its
+      // block meaning (scoped statements, labels, a tail expression); a map
+      // or set literal must ride through a `let`, an argument, a return, or
+      // another nested position.
+      const expr = this.parseExpr(true, 1, false);
 
       // Check for assignment operator (=, +=, -=)
       const assignOp = ASSIGN_OPS[this.peek().kind];
@@ -1229,6 +1245,54 @@ class Parser {
     let type: TypeExpr | undefined;
     if (this.eat("Colon")) {
       type = this.parseTypeExpr();
+    }
+
+    // Deferred initialization: `let x: T;` — no initializer. The first plain
+    // assignment initializes the binding; see the checker's definite-
+    // assignment rules. A destructuring pattern cannot defer, and the type
+    // annotation is required (there is nothing to infer a type from).
+    if (this.at("Semi")) {
+      if (destructure !== undefined) {
+        this.error(
+          "a destructuring 'let' must have an initializer; deferred initialization binds a single name: write 'let x: T;' and assign it later",
+          destructure.span,
+        );
+        // Recover as an initialized let over an error expression so the rest
+        // of the block still checks.
+        const semiTok = this.advance();
+        const stmt: LetStmt = {
+          kind: "LetStmt",
+          isMut,
+          name,
+          nameSpan,
+          destructure,
+          init: { kind: "ErrorExpr", span: semiTok?.span ?? nameSpan },
+          span: mergeSpans(letTok.span, semiTok?.span ?? nameSpan),
+        };
+        if (type !== undefined) stmt.type = type;
+        return stmt;
+      }
+      if (type === undefined) {
+        this.error(
+          `a deferred 'let' needs a type annotation: write 'let ${name}: T;' — there is no initializer to infer the type from`,
+          nameSpan,
+        );
+        type = { kind: "ErrorType", span: nameSpan };
+      }
+      const semiTok = this.expect("Semi", "';' after let statement");
+      return {
+        kind: "LetStmt",
+        isMut,
+        name,
+        nameSpan,
+        type,
+        deferred: true,
+        // The required-`init` placeholder: a zero-width unit literal at the
+        // semicolon. Every consumer reads `deferred` first; the placeholder
+        // carries no value, type or effect.
+        init: { kind: "UnitLitExpr", span: semiTok?.span ?? nameSpan },
+        span: mergeSpans(letTok.span, semiTok?.span ?? this.prev().span),
+      };
     }
 
     this.expect("Eq", "'=' in let binding");
@@ -1450,12 +1514,12 @@ class Parser {
     return stmt;
   }
 
-  private parseExpr(allowStructLit: boolean, minPrec = 1): Expr {
+  private parseExpr(allowStructLit: boolean, minPrec = 1, allowBraceLit = allowStructLit): Expr {
     if (!this.enterNesting(this.peek().span)) {
       return { kind: "ErrorExpr", span: this.peek().span };
     }
     try {
-      let left = this.parsePrefixExpr(allowStructLit);
+      let left = this.parsePrefixExpr(allowStructLit, allowBraceLit);
 
       // Every fold grows the left operand's tree one level, so the chain is
       // charged against the nesting budget even though this loop is iterative
@@ -1475,7 +1539,7 @@ class Parser {
           this.synchronizeDepthOverflow();
           break;
         }
-        const right = this.parseExpr(allowStructLit, info.prec + 1);
+        const right = this.parseExpr(allowStructLit, info.prec + 1, allowBraceLit);
         left = {
           kind: "BinaryExpr",
           op: info.op,
@@ -1504,7 +1568,7 @@ class Parser {
     );
   }
 
-  private parsePrefixExpr(allowStructLit: boolean): Expr {
+  private parsePrefixExpr(allowStructLit: boolean, allowBraceLit: boolean): Expr {
     if (this.at("Minus") || this.at("Bang")) {
       // Unary operators chain by direct recursion (`- - - x`), so each level
       // is guarded like any other nesting construct.
@@ -1514,7 +1578,7 @@ class Parser {
       try {
         const opTok = this.advance();
         const op = opTok.kind === "Minus" ? "-" : "!";
-        const operand = this.parsePrefixExpr(allowStructLit);
+        const operand = this.parsePrefixExpr(allowStructLit, allowBraceLit);
         return {
           kind: "UnaryExpr",
           op,
@@ -1525,11 +1589,11 @@ class Parser {
         this.leaveNesting();
       }
     }
-    return this.parsePostfixExpr(allowStructLit);
+    return this.parsePostfixExpr(allowStructLit, allowBraceLit);
   }
 
-  private parsePostfixExpr(allowStructLit: boolean): Expr {
-    let expr = this.parsePrimaryExpr(allowStructLit);
+  private parsePostfixExpr(allowStructLit: boolean, allowBraceLit: boolean): Expr {
+    let expr = this.parsePrimaryExpr(allowStructLit, allowBraceLit);
 
     // Like binary folds, postfix steps (`f()`, `.x`, `?`, `as T`) deepen the
     // expression tree once per iteration without recursion, so they are
@@ -1770,7 +1834,7 @@ class Parser {
     return args;
   }
 
-  private parsePrimaryExpr(allowStructLit: boolean): Expr {
+  private parsePrimaryExpr(allowStructLit: boolean, allowBraceLit: boolean): Expr {
     const tok = this.peek();
 
     switch (tok.kind) {
@@ -1913,7 +1977,21 @@ class Parser {
         return inner;
       }
 
+      // An array literal `[a, b, ...]`. A LEADING '[' cannot start any other
+      // expression (indexing is postfix, type arguments ride types), so this
+      // form is unambiguous in every expression position — including the
+      // header contexts (`if`, `while`, `for`) where brace literals are off.
+      case "LBracket":
+        return this.parseArrayLitExpr();
+
       case "LBrace":
+        // A brace in expression position: a map/set literal when the contents
+        // read as elements (see looksLikeCollectionLiteral), and a block
+        // expression otherwise. Statement-leading braces keep the block: the
+        // statement loop reaches this handler with allowBraceLit=false.
+        if (allowBraceLit && this.looksLikeCollectionLiteral()) {
+          return this.parseCollectionLiteral();
+        }
         return this.parseBlockExpr();
 
       case "If":
@@ -1991,6 +2069,174 @@ class Parser {
       fields,
       span: mergeSpans(nameTok.span, rbrace?.span ?? this.prev().span),
     };
+  }
+
+  /** Parse an array literal `[a, b, ...]` — the `[` is already current. */
+  private parseArrayLitExpr(): Expr {
+    const start = this.advance().span; // '['
+    const elems: Expr[] = [];
+    while (!this.at("RBracket") && !this.atEof()) {
+      elems.push(this.parseExpr(true));
+      if (!this.eat("Comma")) break;
+    }
+    const rBracket = this.expect("RBracket", "']' after the array literal");
+    return {
+      kind: "ArrayLitExpr",
+      elems,
+      span: mergeSpans(start, rBracket?.span ?? this.prev().span),
+    };
+  }
+
+  /**
+   * Whether the current `{` opens a map or set literal rather than a block
+   * expression. One bounded token scan decides: the first depth-0 terminator
+   * inside the braces names the form —
+   *
+   * - `}` immediately: the empty map (the empty set is `Set.new()`).
+   * - `,` before any `:`: a set literal (`{a, b}`; a lone trailing comma
+   *   `{a,}` keeps one-element sets writable).
+   * - `:` before any `,`: a map literal (`{k: v, ...}`). The loop-label
+   *   spelling is exempt: `x: while ...` inside the braces is a labeled
+   *   statement, so a `:` whose previous token is an identifier and whose
+   *   next token is `while` or `for` keeps the block.
+   * - `;` or a statement keyword (`let`, `return`, `if`, `match`, a closure
+   *   `fn(`, ...): statements — a block expression.
+   * - a complete expression followed straight by `}` (no comma): a block
+   *   whose tail is that expression, exactly as before this feature.
+   *
+   * The scan tracks (), [], {} nesting so an element's own commas and braces
+   * (`{[1, 2], {3}}`) never read as top-level separators, and it bails to
+   * "block" past a token budget so pathological bodies stay cheap.
+   */
+  private looksLikeCollectionLiteral(): boolean {
+    if (!this.at("LBrace")) return false;
+    if (this.peek(1).kind === "RBrace") return true;
+    let depth = 0;
+    const limit = Math.min(this.pos + COLLECTION_LIT_SCAN_LIMIT, this.tokens.length);
+    for (let i = this.pos + 1; i < limit; i++) {
+      const kind = this.tokens[i]!.kind;
+      if (kind === "LParen" || kind === "LBracket" || kind === "LBrace") {
+        depth++;
+        continue;
+      }
+      if (kind === "RParen" || kind === "RBracket") {
+        if (depth > 0) depth--;
+        continue;
+      }
+      if (kind === "RBrace") {
+        if (depth > 0) {
+          depth--;
+          continue;
+        }
+        return false; // complete expression, no separator: block with a tail
+      }
+      if (depth > 0) continue;
+      if (kind === "Comma") return true;
+      if (kind === "Semi") return false;
+      if (kind === "Colon") {
+        const prev = this.tokens[i - 1]!.kind;
+        const next = this.tokens[i + 1]?.kind;
+        if (prev === "Ident" && (next === "While" || next === "For")) return false;
+        return true;
+      }
+      if (
+        kind === "Let" ||
+        kind === "Return" ||
+        kind === "Break" ||
+        kind === "Continue" ||
+        kind === "While" ||
+        kind === "For" ||
+        kind === "If" ||
+        kind === "Match" ||
+        (kind === "Fn" && this.tokens[i + 1]?.kind === "LParen")
+      ) {
+        return false;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * Parse a map literal `{k: v, ...}` or a set literal `{a, b, ...}` — the
+   * form was already decided by looksLikeCollectionLiteral. Entries parse
+   * like struct-literal fields (expression, `:`-or-comma separated), and a
+   * trailing comma is tolerated in both forms.
+   */
+  private parseCollectionLiteral(): Expr {
+    const start = this.advance().span; // '{'
+    if (this.at("RBrace")) {
+      const rbrace = this.advance();
+      const empty: MapLitExpr = {
+        kind: "MapLitExpr",
+        entries: [],
+        span: mergeSpans(start, rbrace.span),
+      };
+      return empty;
+    }
+    // The scan promised a `,` or `:` at depth 0 before any statement token;
+    // re-decide here from the first element so the error surfaces once.
+    const savePos = this.pos;
+    const saveDiags = this.diagnostics.length;
+    const first = this.parseExpr(true);
+    const kind = this.peek().kind;
+    if (kind === "Colon") {
+      // Map literal. (A struct-literal-like `x: v` after a bare expression is
+      // intentionally not recoverable here: map keys are expressions.)
+      const colon = this.advance();
+      const firstValue = this.parseExpr(true);
+      const entries: MapLitEntry[] = [
+        { key: first, value: firstValue, span: mergeSpans(first.span, firstValue.span) },
+      ];
+      while (this.eat("Comma")) {
+        if (this.at("RBrace")) break; // tolerate a trailing comma
+        const key = this.parseExpr(true);
+        this.expect("Colon", "':' after the key in a map literal");
+        const value = this.parseExpr(true);
+        entries.push({ key, value, span: mergeSpans(key.span, value.span) });
+      }
+      const rbrace = this.expect("RBrace", "'}' after the map literal");
+      return {
+        kind: "MapLitExpr",
+        entries,
+        span: mergeSpans(start, rbrace?.span ?? this.prev().span),
+      };
+    }
+    if (kind === "Comma" || kind === "RBrace") {
+      // Set literal: `{a, b, ...}`. `{a}` (single element, no comma) stays a
+      // block with a tail — the scan only promises a set when a comma came
+      // first, but `{a,}` and `{a}` share this parser once the first comma
+      // was seen; a bare `{a}` never reaches this method.
+      if (kind === "RBrace") {
+        // Unreachable from looksLikeCollectionLiteral (an empty scan says
+        // map); kept defensive so the element is not silently dropped.
+        this.pos = savePos;
+        this.diagnostics.length = saveDiags;
+        const rbrace2 = this.advance();
+        const empty: MapLitExpr = {
+          kind: "MapLitExpr",
+          entries: [],
+          span: mergeSpans(start, rbrace2.span),
+        };
+        return empty;
+      }
+      const elems: Expr[] = [first];
+      while (this.eat("Comma")) {
+        if (this.at("RBrace")) break; // tolerate a trailing comma
+        elems.push(this.parseExpr(true));
+      }
+      const rbrace = this.expect("RBrace", "'}' after the set literal");
+      return {
+        kind: "SetLitExpr",
+        elems,
+        span: mergeSpans(start, rbrace?.span ?? this.prev().span),
+      };
+    }
+    // The scan said literal but the first element is followed by something
+    // else (`{a b}`): rewind and let the block parser produce its usual
+    // diagnostics for the statement shape.
+    this.pos = savePos;
+    this.diagnostics.length = saveDiags;
+    return this.parseBlockExpr();
   }
 
   /**
