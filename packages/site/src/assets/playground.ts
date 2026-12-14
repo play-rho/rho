@@ -28,6 +28,7 @@ import {
   rhoCompletionSource,
   rhoHoverTooltip,
   rhoOccurrences,
+  rhoSignatureHelp,
   setDiagnostics,
   summarizeWasmSections,
   tokenSpansOf,
@@ -40,6 +41,7 @@ import {
   type LocatedDiagnostic,
   type ProjectCheckOutcome,
   type RunResult,
+  type ServiceTextEdit,
 } from "@play-rho/playground";
 import { attachLanguageUi, type LanguageUi } from "./lang-ui.js";
 import { attachOutlineUi, type OutlineUi } from "./outline.js";
@@ -410,9 +412,7 @@ function showDiagnostics(diagnostics: readonly LocatedDiagnostic[]): void {
     // The project's other tabs: where a missing import can come from. The
     // server walks its own disk; the playground's side of the search is the
     // sibling files of the active tab.
-    const siblings = [...files]
-      .filter(([name]) => name !== activeFile)
-      .map(([path, source]) => ({ path, source }));
+    const siblings = siblingTabs();
     for (const diagnostic of diagnostics) {
       const item = el("li", "", "");
       const jump = el("button", diagnostic.severity === "warning" ? "is-warning" : "", "");
@@ -753,6 +753,37 @@ function markEdited(): void {
 
 // ---- Wiring ----
 
+/**
+ * The project's other tabs, as the language services' sibling searches take
+ * them: the auto-import completions and the missing-import fixes both walk
+ * these.
+ */
+function siblingTabs(): Array<{ path: string; source: string }> {
+  return [...files]
+    .filter(([name]) => name !== activeFile)
+    .map(([path, source]) => ({ path, source }));
+}
+
+/** Other tabs' rename edits applied to their sources, back to front. */
+function applyFileEdits(
+  fileEdits: ReadonlyArray<{ file: string; edits: ReadonlyArray<ServiceTextEdit> }>,
+): void {
+  for (const entry of fileEdits) {
+    const current = files.get(entry.file);
+    if (current === undefined) continue;
+    let text = current;
+    const ordered = [...entry.edits].sort((a, b) => b.start - a.start);
+    for (const edit of ordered) {
+      const start = Math.max(0, Math.min(edit.start, text.length));
+      const end = Math.max(start, Math.min(edit.end, text.length));
+      text = text.slice(0, start) + edit.text + text.slice(end);
+    }
+    files.set(entry.file, text);
+  }
+  renderTabs();
+  checkSoon();
+}
+
 select.addEventListener("change", () => void showExample(select.value));
 runButton.addEventListener("click", () => void run());
 formatButton.addEventListener("click", formatProgram);
@@ -831,12 +862,20 @@ status.textContent = t("pg.status.loading");
 void compiler().then(
   (loaded) => {
     api = loaded;
-    service = createLanguageService(loaded);
-    langUi = attachLanguageUi(editorBox, editor, service);
+    const langService = createLanguageService(loaded);
+    service = langService;
+    langUi = attachLanguageUi(editorBox, editor, langService, {
+      rename: (source, line, col, newName) => {
+        const snapshot = new Map(files);
+        snapshot.set(activeFile, source);
+        return langService.renameProject(snapshot, activeFile, line, col, newName);
+      },
+      applyFileEdits,
+    });
     outlineUi = attachOutlineUi(outlineBody, editor, service);
     editor.addExtensions([
       autocompletion({
-        override: [rhoCompletionSource(service)],
+        override: [rhoCompletionSource(service, siblingTabs)],
         activateOnTyping: true,
         icons: true,
       }),
@@ -861,6 +900,7 @@ void compiler().then(
         },
       ]),
       rhoHoverTooltip(service),
+      rhoSignatureHelp(service),
       rhoOccurrences(service),
       lintGutter(),
     ]);

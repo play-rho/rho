@@ -61,6 +61,8 @@ interface LspCompletionItem {
   filterText?: string;
   /** The server's relevance rank (locals above … above builtin types). */
   sortText?: string;
+  /** Edits applied alongside the completion: the auto-imports' import line. */
+  additionalTextEdits?: LspTextEdit[];
 }
 
 interface LspCompletionList {
@@ -111,6 +113,29 @@ interface LspWorkspaceSymbol {
 
 interface LspWorkspaceSymbolParams {
   query: string;
+}
+
+interface LspSignatureInformation {
+  label: string;
+  parameters?: Array<{ label: string | [number, number] }>;
+  documentation?: string | LspMarkupContent;
+}
+
+interface LspSignatureHelp {
+  signatures: LspSignatureInformation[];
+  activeSignature?: number;
+  activeParameter?: number;
+}
+
+interface LspDocumentLink {
+  range: LspRange;
+  target?: string;
+  tooltip?: string;
+}
+
+interface LspFoldingRange {
+  startLine: number;
+  endLine: number;
 }
 
 interface DidChangeWatchedFilesParams {
@@ -254,6 +279,36 @@ function formatHoverContents(
 }
 
 /**
+ * The one place an LSP WorkspaceEdit becomes a VS Code one: both shapes the
+ * server may answer with — `changes` (URI → edits, the code actions' shape)
+ * and `documentChanges` (per-document entries, the rename shape, versioned
+ * for the open document) — land in a single `vscode.WorkspaceEdit`. Exported
+ * so a test can pin both shapes through the same path the providers use.
+ */
+export function toVscodeWorkspaceEdit(lspEdit: LspWorkspaceEdit | undefined): vscode.WorkspaceEdit | undefined {
+  if (lspEdit === undefined) {
+    return undefined;
+  }
+  const edit = new vscode.WorkspaceEdit();
+  const applied = new Set<string>();
+  for (const change of lspEdit.documentChanges ?? []) {
+    const uri = vscode.Uri.parse(change.textDocument.uri);
+    applied.add(change.textDocument.uri);
+    for (const editItem of change.edits) {
+      edit.replace(uri, toVscodeRange(editItem.range), editItem.newText);
+    }
+  }
+  for (const [uri, edits] of Object.entries(lspEdit.changes ?? {})) {
+    if (applied.has(uri)) continue;
+    const target = vscode.Uri.parse(uri);
+    for (const editItem of edits) {
+      edit.replace(target, toVscodeRange(editItem.range), editItem.newText);
+    }
+  }
+  return edit;
+}
+
+/**
  * The client capabilities the extension declares at initialize. Exported so
  * a test can pin what the server is told (rename with prepare support,
  * semantic tokens, code actions, range formatting, selection ranges, workspace
@@ -271,6 +326,10 @@ export function clientCapabilities(): Record<string, unknown> {
       completion: {
         completionItem: {
           documentationFormat: ["markdown", "plaintext"],
+          // The whole-form keyword templates and the trait-method stubs ride
+          // as LSP snippets; declaring support keeps the server free to send
+          // them.
+          snippetSupport: true,
         },
       },
       definition: {},
@@ -282,6 +341,17 @@ export function clientCapabilities(): Record<string, unknown> {
       },
       formatting: {},
       rangeFormatting: {},
+      signatureHelp: {
+        signatureInformation: {
+          documentationFormat: ["markdown", "plaintext"],
+        },
+        parameterInformation: {
+          labelOffsetSupport: true,
+        },
+        activeParameterSupport: true,
+      },
+      documentLink: {},
+      foldingRange: {},
       codeAction: {
         codeActionLiteralSupport: {
           codeActionKind: {
@@ -337,6 +407,70 @@ const SEMANTIC_TOKEN_TYPES = [
 const SEMANTIC_TOKEN_MODIFIERS = ["declaration", "modification"];
 
 /**
+ * How long after the last edit a `textDocument/didChange` leaves the client:
+ * a burst of keystrokes coalesces into one full-text notification after the
+ * quiet window, instead of one full-document re-analysis per keystroke on
+ * the server. Any request flushes what is pending first, so an answer is
+ * never computed from stale text.
+ */
+export const CHANGE_DEBOUNCE_MS_DEFAULT = 200;
+
+/**
+ * The didChange coalescer: one pending payload per key (a document URI),
+ * sent by a timer after the quiet window — or immediately by `flushNow`
+ * (requests, save, close) — later payloads for the same key replacing the
+ * scheduled one. Exported for the tests, which drive it without an editor.
+ */
+export class ChangeScheduler<T> {
+  private readonly pending = new Map<string, { value: T; timer: ReturnType<typeof setTimeout> }>();
+
+  constructor(
+    private readonly delayMs: number,
+    private readonly flush: (entries: Array<{ key: string; value: T }>) => void,
+  ) {}
+
+  /** Schedule (or replace) the pending payload for `key`. */
+  schedule(key: string, value: T): void {
+    this.cancel(key);
+    const timer = setTimeout(() => {
+      this.pending.delete(key);
+      this.flush([{ key, value }]);
+    }, this.delayMs);
+    this.pending.set(key, { value, timer });
+  }
+
+  /** Send everything pending now and clear the schedule. */
+  flushNow(): void {
+    if (this.pending.size === 0) return;
+    const entries: Array<{ key: string; value: T }> = [];
+    for (const [key, entry] of this.pending) {
+      clearTimeout(entry.timer);
+      entries.push({ key, value: entry.value });
+    }
+    this.pending.clear();
+    this.flush(entries);
+  }
+
+  /** Drop the pending payload for `key` without sending it. */
+  cancel(key: string): void {
+    const existing = this.pending.get(key);
+    if (existing === undefined) return;
+    clearTimeout(existing.timer);
+    this.pending.delete(key);
+  }
+
+  /** How many payloads are waiting. */
+  get size(): number {
+    return this.pending.size;
+  }
+
+  dispose(): void {
+    for (const entry of this.pending.values()) clearTimeout(entry.timer);
+    this.pending.clear();
+  }
+}
+
+/**
  * Lightweight stdio JSON-RPC 2.0 client for `@play-rho/lsp` (`rho-lsp`).
  * Uses only Node built-in modules and the VS Code API to keep packaging minimal.
  */
@@ -350,6 +484,8 @@ class RhoLspClient implements vscode.Disposable {
   private pending = new Map<number, PendingRequest>();
   private initialized = false;
   private disposed = false;
+  /** The debounced didChange scheduler; created in `start` with the configured delay. */
+  private changeScheduler: ChangeScheduler<vscode.TextDocument> | undefined;
   private readonly diagnostics: vscode.DiagnosticCollection;
   private readonly output: vscode.OutputChannel;
   private readonly extensionPath: string;
@@ -359,6 +495,14 @@ class RhoLspClient implements vscode.Disposable {
     this.extensionPath = extensionPath;
     this.output = output;
     this.diagnostics = vscode.languages.createDiagnosticCollection("rho");
+    this.changeScheduler = new ChangeScheduler(
+      vscode.workspace.getConfiguration("rho.lsp").get<number>("changeDebounceMs", CHANGE_DEBOUNCE_MS_DEFAULT),
+      (entries) => {
+        for (const entry of entries) {
+          this.sendDidChange(entry.value);
+        }
+      },
+    );
   }
 
   async start(): Promise<void> {
@@ -485,6 +629,20 @@ class RhoLspClient implements vscode.Disposable {
       vscode.languages.registerHoverProvider(selector, {
         provideHover: (doc, pos) => this.provideHover(doc, pos),
       }),
+      vscode.languages.registerSignatureHelpProvider(
+        selector,
+        {
+          provideSignatureHelp: (doc, pos) => this.provideSignatureHelp(doc, pos),
+        },
+        "(",
+        ",",
+      ),
+      vscode.languages.registerDocumentLinkProvider(selector, {
+        provideDocumentLinks: (doc) => this.provideDocumentLinks(doc),
+      }),
+      vscode.languages.registerFoldingRangeProvider(selector, {
+        provideFoldingRanges: (doc) => this.provideFoldingRanges(doc),
+      }),
       vscode.languages.registerCompletionItemProvider(
         selector,
         {
@@ -601,6 +759,7 @@ class RhoLspClient implements vscode.Disposable {
 
   dispose(): void {
     this.disposed = true;
+    this.changeScheduler?.dispose();
     void this.stop();
     this.diagnostics.dispose();
     for (const sub of this.subscriptions) {
@@ -611,6 +770,9 @@ class RhoLspClient implements vscode.Disposable {
 
   private didOpen(doc: vscode.TextDocument): void {
     if (!this.initialized) return;
+    // A fresh open is the document's truth; nothing scheduled for it may
+    // still fire after it.
+    this.changeScheduler?.cancel(doc.uri.toString());
     this.sendNotification("textDocument/didOpen", {
       textDocument: {
         uri: doc.uri.toString(),
@@ -621,8 +783,17 @@ class RhoLspClient implements vscode.Disposable {
     });
   }
 
+  /**
+   * An edit schedules its full text on the debounce window; a burst of
+   * keystrokes coalesces into the last one. Requests flush what is pending
+   * first (see `sendRequest`), so no answer is computed from stale text.
+   */
   private didChange(doc: vscode.TextDocument): void {
     if (!this.initialized) return;
+    this.changeScheduler?.schedule(doc.uri.toString(), doc);
+  }
+
+  private sendDidChange(doc: vscode.TextDocument): void {
     this.sendNotification("textDocument/didChange", {
       textDocument: {
         uri: doc.uri.toString(),
@@ -634,6 +805,7 @@ class RhoLspClient implements vscode.Disposable {
 
   private didSave(doc: vscode.TextDocument): void {
     if (!this.initialized) return;
+    this.changeScheduler?.cancel(doc.uri.toString());
     this.sendNotification("textDocument/didSave", {
       textDocument: {
         uri: doc.uri.toString(),
@@ -644,6 +816,7 @@ class RhoLspClient implements vscode.Disposable {
 
   private didClose(doc: vscode.TextDocument): void {
     this.diagnostics.delete(doc.uri);
+    this.changeScheduler?.cancel(doc.uri.toString());
     if (!this.initialized) return;
     this.sendNotification("textDocument/didClose", {
       textDocument: {
@@ -726,6 +899,98 @@ class RhoLspClient implements vscode.Disposable {
     }
   }
 
+  /**
+   * Every overload of the call whose argument list the caret sits in, with
+   * the active parameter and — where the argument count decides it — the
+   * active overload. Triggered by the editor on `(` and `,`.
+   */
+  private async provideSignatureHelp(
+    doc: vscode.TextDocument,
+    position: vscode.Position,
+  ): Promise<vscode.SignatureHelp | undefined> {
+    if (!this.initialized) return undefined;
+    try {
+      const result = (await this.sendRequest("textDocument/signatureHelp", {
+        textDocument: { uri: doc.uri.toString() },
+        position: { line: position.line, character: position.character },
+      })) as LspSignatureHelp | null;
+
+      if (result === null || result === undefined || result.signatures.length === 0) {
+        return undefined;
+      }
+      const help = new vscode.SignatureHelp();
+      help.signatures = result.signatures.map((signature) => {
+        const info = new vscode.SignatureInformation(signature.label);
+        if (signature.parameters !== undefined) {
+          info.parameters = signature.parameters.map((parameter) =>
+            new vscode.ParameterInformation(parameter.label),
+          );
+        }
+        if (signature.documentation !== undefined) {
+          info.documentation =
+            typeof signature.documentation === "string"
+              ? signature.documentation
+              : new vscode.MarkdownString(signature.documentation.value);
+        }
+        return info;
+      });
+      help.activeSignature = result.activeSignature ?? 0;
+      if (result.activeParameter !== undefined) {
+        help.activeParameter = result.activeParameter;
+      }
+      return help;
+    } catch {
+      return undefined;
+    }
+  }
+
+  /**
+   * One link per import declaration whose path resolves on disk: the editor
+   * Ctrl+Clicks through to the imported file's own buffer.
+   */
+  private async provideDocumentLinks(
+    doc: vscode.TextDocument,
+  ): Promise<vscode.DocumentLink[] | undefined> {
+    if (!this.initialized) return undefined;
+    try {
+      const result = (await this.sendRequest("textDocument/documentLink", {
+        textDocument: { uri: doc.uri.toString() },
+      })) as LspDocumentLink[] | null;
+
+      if (result === null || result === undefined || result.length === 0) {
+        return undefined;
+      }
+      return result.map(
+        (link) =>
+          new vscode.DocumentLink(
+            toVscodeRange(link.range),
+            link.target !== undefined ? vscode.Uri.parse(link.target) : undefined,
+          ),
+      );
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** The document's collapsible declaration bodies, by line spans. */
+  private async provideFoldingRanges(
+    doc: vscode.TextDocument,
+  ): Promise<vscode.FoldingRange[] | undefined> {
+    if (!this.initialized) return undefined;
+    try {
+      const result = (await this.sendRequest("textDocument/foldingRange", {
+        textDocument: { uri: doc.uri.toString() },
+      })) as LspFoldingRange[] | null;
+
+      if (result === null || result === undefined || result.length === 0) {
+        return undefined;
+      }
+      return result.map((range) => new vscode.FoldingRange(range.startLine, range.endLine));
+    } catch {
+      return undefined;
+    }
+  }
+
   private async provideCompletionItems(
     doc: vscode.TextDocument,
     position: vscode.Position,
@@ -766,6 +1031,13 @@ class RhoLspClient implements vscode.Disposable {
             typeof entry.documentation === "string"
               ? entry.documentation
               : new vscode.MarkdownString(entry.documentation.value);
+        }
+        if (entry.additionalTextEdits !== undefined && entry.additionalTextEdits.length > 0) {
+          // The auto-import completions: the import line the picked spelling
+          // needs goes in alongside the insertion itself.
+          item.additionalTextEdits = entry.additionalTextEdits.map((editItem) =>
+            vscode.TextEdit.replace(toVscodeRange(editItem.range), editItem.newText),
+          );
         }
         return item;
       });
@@ -870,20 +1142,7 @@ class RhoLspClient implements vscode.Disposable {
       if (result === null || result === undefined) {
         return undefined;
       }
-      const edit = new vscode.WorkspaceEdit();
-      for (const change of result.documentChanges ?? []) {
-        const uri = vscode.Uri.parse(change.textDocument.uri);
-        for (const editItem of change.edits) {
-          edit.replace(uri, toVscodeRange(editItem.range), editItem.newText);
-        }
-      }
-      for (const [uri, edits] of Object.entries(result.changes ?? {})) {
-        const target = vscode.Uri.parse(uri);
-        for (const editItem of edits) {
-          edit.replace(target, toVscodeRange(editItem.range), editItem.newText);
-        }
-      }
-      return edit;
+      return toVscodeWorkspaceEdit(result);
     } catch {
       return undefined;
     }
@@ -1022,14 +1281,10 @@ class RhoLspClient implements vscode.Disposable {
               ),
           );
         }
-        const edit = new vscode.WorkspaceEdit();
-        for (const [uri, edits] of Object.entries(entry.edit?.changes ?? {})) {
-          const target = vscode.Uri.parse(uri);
-          for (const editItem of edits) {
-            edit.replace(target, toVscodeRange(editItem.range), editItem.newText);
-          }
+        const edit = toVscodeWorkspaceEdit(entry.edit);
+        if (edit !== undefined) {
+          action.edit = edit;
         }
-        action.edit = edit;
         return action;
       });
     } catch {
@@ -1141,6 +1396,9 @@ class RhoLspClient implements vscode.Disposable {
     if (child === undefined || child.killed) {
       return Promise.reject(new Error("rho-lsp process is not running"));
     }
+    // The answer must reflect what the editor holds now: a pending debounced
+    // didChange goes out first.
+    this.changeScheduler?.flushNow();
     return this.sendRequestOn(child, method, params);
   }
 

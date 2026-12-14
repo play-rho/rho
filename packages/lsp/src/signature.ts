@@ -1,0 +1,146 @@
+/**
+ * The method-call layer of signature help — server side only.
+ *
+ * `analysis.js`'s `signatureHelpAt` answers plain and module-qualified
+ * callees; this module layers method calls (`text.split(`, `p.area(`) on
+ * top of it: the receiver's checker type resolved off the innermost call's
+ * AST, the builtin method tables for primitive and collection receivers,
+ * the impl blocks' methods for structs and enums (with `self` left out so
+ * the shown parameters line up with the call's arguments).
+ *
+ * It lives apart from `analysis.js` on purpose: the browser playground
+ * bundles that module, and this layer's reflective AST walk and method
+ * tables would ride along unused. The server imports both, so an editor's
+ * signature help covers every callee shape while the page keeps its bundle
+ * at the base.
+ */
+
+import {
+  baseTypeName,
+  builtinMethodsOfTypeName,
+  calleeBeforeParen,
+  enclosingCallArg,
+  formatTypeExpr,
+  positionToOffset,
+  signatureOf,
+  signatureHelpAt,
+  spanContainsInclusive,
+  paramsOfLabel,
+  type AnalysisDoc,
+  type LspPosition,
+  type SignatureHelp,
+  type SignatureInformation,
+} from "./analysis.js";
+import type { Expr, Module, Span } from "@play-rho/compiler";
+
+/**
+ * The receiver expression of the innermost method call whose `(` sits at
+ * `parenOffset`: a reflective walk (the analysis has no call-context query)
+ * that collects the CallExpr containing the offset, innermost first, and
+ * hands back the object of its `recv.name(...)` callee. Undefined for a
+ * plain or qualified call.
+ */
+function methodReceiverAt(module: Module, parenOffset: number): Expr | undefined {
+  let best: { span: Span; object: Expr } | undefined;
+  const visit = (value: unknown): void => {
+    if (Array.isArray(value)) {
+      for (const item of value) visit(item);
+      return;
+    }
+    if (value === null || typeof value !== "object") return;
+    const node = value as Record<string, unknown>;
+    if (typeof node.kind !== "string") {
+      for (const child of Object.values(node)) visit(child);
+      return;
+    }
+    if (node.kind === "CallExpr") {
+      const span = node.span as Span;
+      const callee = node.callee as { kind?: string; object?: Expr; field?: string };
+      if (
+        spanContainsInclusive(span, parenOffset) &&
+        callee?.kind === "FieldExpr" &&
+        callee.object !== undefined &&
+        (best === undefined || span.end - span.start <= best.span.end - best.span.start)
+      ) {
+        best = { span, object: callee.object };
+      }
+    }
+    for (const child of Object.values(node)) visit(child);
+  };
+  visit(module.items);
+  return best?.object;
+}
+
+/** The signature list of a method call callee (`text.split`, `p.area`). */
+function signaturesOfMethod(
+  doc: AnalysisDoc,
+  methodName: string,
+  parenOffset: number,
+): SignatureInformation[] {
+  const receiver = methodReceiverAt(doc.module, parenOffset);
+  if (receiver === undefined) return [];
+  const type = doc.analysis?.typeOf.get(receiver);
+  if (type === undefined) return [];
+  if (type.kind === "prim" || type.kind === "array" || type.kind === "map" || type.kind === "set" || type.kind === "bytes") {
+    const name =
+      type.kind === "prim"
+        ? type.name
+        : type.kind === "array"
+          ? "Array"
+          : type.kind === "map"
+            ? "Map"
+            : type.kind === "set"
+              ? "Set"
+              : "Bytes";
+    const methods = builtinMethodsOfTypeName(name);
+    const spec = methods?.find((candidate) => candidate.name === methodName);
+    if (spec === undefined) return [];
+    return [signatureOf(spec.signature, paramsOfLabel(spec.signature), spec.documentation)];
+  }
+  if (type.kind === "struct" || type.kind === "enum") {
+    // The impl blocks' method, `self` left out so the shown parameters line
+    // up with the call's arguments — the active parameter counts those.
+    const targetName = baseTypeName(type.def.name);
+    for (const item of doc.module.items) {
+      if (item.kind !== "ImplDecl") continue;
+      if (item.targetType.kind !== "NamedType" || baseTypeName(item.targetType.name) !== targetName) {
+        continue;
+      }
+      const method = item.methods.find((candidate) => candidate.name === methodName);
+      if (method === undefined) continue;
+      const selfFirst = method.params[0]?.name === "self" ? 1 : 0;
+      const params = method.params.slice(selfFirst);
+      let label = `fn ${methodName}(`;
+      const spans: Array<[number, number]> = [];
+      for (let i = 0; i < params.length; i++) {
+        if (i > 0) label += ", ";
+        const start = label.length;
+        label += `${params[i]!.name}: ${formatTypeExpr(params[i]!.type)}`;
+        spans.push([start, label.length]);
+      }
+      label += `) -> ${method.returnType !== undefined ? formatTypeExpr(method.returnType) : "unit"}`;
+      return [signatureOf(label, spans)];
+    }
+  }
+  return [];
+}
+
+/**
+ * The server's signature help: the analysis base — plain and qualified
+ * callees, overloads all listed — plus the method calls this module
+ * resolves. Null everywhere the base is null and the callee is not a
+ * method.
+ */
+export function signatureHelpAtWithMethods(doc: AnalysisDoc, position: LspPosition): SignatureHelp | null {
+  const base = signatureHelpAt(doc, position);
+  if (base !== null) return base;
+
+  const offset = positionToOffset(doc.text, position);
+  const call = enclosingCallArg(doc.text, offset);
+  if (call === undefined) return null;
+  const callee = calleeBeforeParen(doc.text, call.paren);
+  if (callee === "" || !callee.includes(".")) return null;
+  const signatures = signaturesOfMethod(doc, callee.slice(callee.lastIndexOf(".") + 1), call.paren);
+  if (signatures.length === 0) return null;
+  return { signatures, activeSignature: 0, activeParameter: 0 };
+}

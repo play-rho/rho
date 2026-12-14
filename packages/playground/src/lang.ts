@@ -16,21 +16,32 @@
 
 import {
   CompletionItemKind,
+  collectProjectReferences,
   collectReferences,
   completionsAt,
   createAnalysisDoc,
   documentHighlightsAt,
   documentSymbolsOf,
   DocumentHighlightKind,
+  formatEnumDecl,
+  formatFnSignature,
+  formatStructDecl,
+  formatTraitDecl,
   hoverAt,
+  identifierPrefixAt,
   positionToOffset,
+  projectDeclNameSpan,
   resolveRenameTargetAt,
+  signatureHelpAt,
   SymbolKind,
   validateRenameName,
   type AnalysisDoc,
+  type AutoImportCandidate,
   type CompletionItem,
   type DocumentSymbol,
   type Hover,
+  type RenameTarget,
+  type Span,
 } from "@play-rho/lsp/analysis";
 import type { CompilerApi } from "./api.js";
 import { locateDiagnostics, type LocatedDiagnostic } from "./core.js";
@@ -67,6 +78,11 @@ export interface ServiceCompletion {
   snippet?: string;
   /** The text the typed word is matched against, when it is not the label. */
   filterText?: string;
+  /**
+   * Edits applied alongside the picked completion: the auto-import items
+   * carry the `import "x.rho";` line insertion here, in source offsets.
+   */
+  additionalEdits?: ServiceTextEdit[];
 }
 
 export interface ServiceHover {
@@ -135,6 +151,33 @@ export interface ServiceRenameError {
   error: string;
 }
 
+/** A rename across the project's tabs: the active file's edits plus the rest. */
+export interface ServiceProjectRename {
+  /** Edits over the active file's source, ascending. */
+  edits: ServiceTextEdit[];
+  /** Edits over other tabs' sources, one entry per touched file. */
+  fileEdits: Array<{ file: string; edits: ServiceTextEdit[] }>;
+}
+
+/** One signature of a call, labeled with its parameters' spans. */
+export interface ServiceSignature {
+  /** The whole signature label (`fn add(a: i32, b: i32) -> i32`). */
+  label: string;
+  /** `[start, end)` offsets of each parameter inside the label, when known. */
+  params?: Array<{ start: number; end: number }>;
+  /** The callee's short description, when it has one (the builtins). */
+  documentation?: string;
+}
+
+/** The signatures of the call whose argument list the caret sits in. */
+export interface ServiceSignatureHelp {
+  signatures: ServiceSignature[];
+  /** The overload the argument count fits, when one does. */
+  activeSignature: number;
+  /** The 0-based argument slot the caret fills. */
+  activeParameter?: number;
+}
+
 export interface LanguageService {
   /**
    * The diagnostics of `source` with 1-based line and column numbers — the
@@ -155,8 +198,18 @@ export interface LanguageService {
    * after `impl`. In a value position a collection type completes as its
    * constructor (`Map.new()`), with the map and set literal templates beside
    * it; a deferred binding completes like any local, with its annotated type.
+   * `siblings`, when given, are the project's other tabs: a typed prefix
+   * that no in-scope name answers to offers their pub exports as
+   * auto-imports — the qualified spelling as the insert, the import line as
+   * an additional edit, ranked below the in-file names but above the
+   * keywords.
    */
-  completions(source: string, line: number, col: number): ServiceCompletion[];
+  completions(
+    source: string,
+    line: number,
+    col: number,
+    siblings?: ReadonlyArray<{ path: string; source: string }>,
+  ): ServiceCompletion[];
   /** The type or signature of the symbol at a 1-based line and column. */
   hover(source: string, line: number, col: number): ServiceHover | undefined;
   /** The top-level functions, structs, enums, traits and impl blocks of `source`. */
@@ -225,6 +278,30 @@ export interface LanguageService {
     end: number,
     siblings?: ReadonlyArray<{ path: string; source: string }>,
   ): ServiceQuickFix[];
+  /**
+   * The signatures of the call whose argument list the 1-based line and
+   * column sits in: every overload of the callee — plain, module-qualified
+   * (`vec::make`) or a method (`s.split`, an impl's method with `self` left
+   * out so the shown parameters line up with the call's arguments) — with
+   * the active parameter from the commas before the caret and the active
+   * overload where the argument count decides one. Undefined off a call.
+   */
+  signatureHelp(source: string, line: number, col: number): ServiceSignatureHelp | undefined;
+  /**
+   * The rename of the symbol at a 1-based line and column across the
+   * project's tabs: the active file's edits plus every other tab's
+   * `stem::name` uses of the renamed pub declaration. A local (or a
+   * non-pub declaration no other tab can name) renames the active file
+   * alone; the reason comes back as `{ error }` for an unusable name and
+   * undefined for a position that is not renamable.
+   */
+  renameProject(
+    files: ReadonlyMap<string, string>,
+    activeFile: string,
+    line: number,
+    col: number,
+    newName: string,
+  ): ServiceProjectRename | ServiceRenameError | undefined;
 }
 
 /**
@@ -307,7 +384,7 @@ function hoverText(contents: { kind: string; value: string }): string {
   return extra !== "" ? `${signature}\n${extra}` : signature;
 }
 
-function completionOf(item: CompletionItem): ServiceCompletion {
+function completionOf(item: CompletionItem, source: string): ServiceCompletion {
   const result: ServiceCompletion = { label: item.label };
   if (item.detail !== undefined) result.detail = item.detail;
   const kind = completionKindName(item.kind);
@@ -319,6 +396,15 @@ function completionOf(item: CompletionItem): ServiceCompletion {
     else result.apply = item.insertText;
   }
   if (item.filterText !== undefined) result.filterText = item.filterText;
+  if (item.additionalTextEdits !== undefined && item.additionalTextEdits.length > 0) {
+    // The auto-imports' import line, in the source offsets the editor
+    // applies alongside the picked insertion.
+    result.additionalEdits = item.additionalTextEdits.map((edit) => ({
+      start: positionToOffset(source, edit.range.start),
+      end: positionToOffset(source, edit.range.end),
+      text: edit.newText,
+    }));
+  }
   return result;
 }
 
@@ -358,12 +444,22 @@ export function createLanguageService(api: CompilerApi): LanguageService {
       return locateDiagnostics(api, source, docFor(source).diagnostics);
     },
 
-    completions(source, line, col) {
-      const items = completionsAt(docFor(source), {
-        line: line - 1,
-        character: col - 1,
-      });
-      return items.map(completionOf);
+    completions(source, line, col, siblings) {
+      const doc = docFor(source);
+      const offset = positionToOffset(source, { line: line - 1, character: col - 1 });
+      let candidates: AutoImportCandidate[] | undefined;
+      if (siblings !== undefined && siblings.length > 0) {
+        const { prefix } = identifierPrefixAt(source, offset);
+        if (prefix.length >= 2) {
+          candidates = siblingAutoImports(api, doc, prefix, siblings);
+        }
+      }
+      const items = completionsAt(
+        doc,
+        { line: line - 1, character: col - 1 },
+        candidates,
+      );
+      return items.map((item) => completionOf(item, source));
     },
 
     hover(source, line, col) {
@@ -462,5 +558,214 @@ export function createLanguageService(api: CompilerApi): LanguageService {
     quickFixes(source, start, end, siblings) {
       return quickFixesOf(api, docFor(source), start, end, siblings ?? []);
     },
+
+    signatureHelp(source, line, col) {
+      const help = signatureHelpAt(docFor(source), {
+        line: line - 1,
+        character: col - 1,
+      });
+      if (help === null) return undefined;
+      const signatures = help.signatures.map((signature) => {
+        const result: ServiceSignature = { label: signature.label };
+        if (signature.parameters !== undefined && signature.parameters.length > 0) {
+          result.params = signature.parameters.map((parameter) => ({
+            start: parameter.label[0],
+            end: parameter.label[1],
+          }));
+        }
+        const documentation = signature.documentation;
+        if (documentation !== undefined) {
+          const text = hoverText({ kind: documentation.kind, value: documentation.value });
+          if (text !== "") result.documentation = text;
+        }
+        return result;
+      });
+      const result: ServiceSignatureHelp = {
+        signatures,
+        activeSignature: help.activeSignature,
+      };
+      if (help.activeParameter !== undefined) {
+        result.activeParameter = help.activeParameter;
+      }
+      return result;
+    },
+
+    renameProject(files, activeFile, line, col, newName) {
+      const source = files.get(activeFile) ?? "";
+      const doc = docFor(source);
+      const invalid = validateRenameName(newName);
+      if (invalid !== undefined) return { error: invalid };
+      const target = resolveRenameTargetAt(doc, { line: line - 1, character: col - 1 });
+      if (target === null) return undefined;
+      const edits: ServiceTextEdit[] = collectReferences(doc, target, true).map((span) => ({
+        start: span.start,
+        end: span.end,
+        text: newName,
+      }));
+      // Only a pub top-level declaration can be named through an import:
+      // locals and private items rename the active file alone.
+      if (!isPubTopLevelDecl(doc, target)) {
+        return { edits, fileEdits: [] };
+      }
+      const activeStem = stemOf(activeFile);
+      if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(activeStem)) {
+        return { edits, fileEdits: [] };
+      }
+      const fileEdits: Array<{ file: string; edits: ServiceTextEdit[] }> = [];
+      for (const [name, other] of files) {
+        if (name === activeFile || !importsStem(api, other, activeStem)) continue;
+        let checked;
+        try {
+          checked = api.checkProject(other, {
+            path: name,
+            resolve: (path: string) => files.get(path) ?? null,
+          });
+        } catch {
+          continue;
+        }
+        const moduleIndex = checked.modules.findIndex((module) => module.path === activeFile);
+        if (moduleIndex === -1) continue;
+        const qualified = `${checked.modules[moduleIndex]!.name}::${target.name}`;
+        const nameSpan = projectDeclNameSpan(checked.modules, moduleIndex, qualified, target.variantName);
+        if (nameSpan === undefined) continue;
+        const candDoc: AnalysisDoc = {
+          text: other,
+          tokens: api.tokenize(other).tokens,
+          comments: [],
+          module: checked.check.module,
+          analysis: checked.check,
+          diagnostics: checked.diagnostics,
+          project: {
+            modules: checked.modules,
+            functions: checked.check.functions,
+            overloads: checked.check.overloads,
+            ctx: checked.check.ctx,
+          },
+        };
+        const candTarget: RenameTarget = {
+          kind: target.kind,
+          name: target.name,
+          nameSpan,
+          qualifiedName: qualified,
+          ...(target.variantName !== undefined ? { variantName: target.variantName } : {}),
+          moduleIndex,
+        };
+        const perFile = new Map<string, ServiceTextEdit[]>();
+        for (const ref of collectProjectReferences(api.tokenize, candDoc, candTarget, true)) {
+          const module = candDoc.project!.modules[ref.moduleIndex]!;
+          // The active tab's own occurrences are already in `edits` from the
+          // plain analysis; only the other tabs' occurrences land here.
+          if (module.path === activeFile || !files.has(module.path)) continue;
+          const list = perFile.get(module.path) ?? [];
+          list.push({ start: ref.span.start, end: ref.span.end, text: newName });
+          perFile.set(module.path, list);
+        }
+        for (const [file, list] of perFile) {
+          list.sort((a, b) => a.start - b.start);
+          fileEdits.push({ file, edits: list });
+        }
+      }
+      return { edits, fileEdits };
+    },
   };
+}
+
+/**
+ * The `fn`/`struct`/`enum`/`trait` signatures of one sibling's source, as
+ * detail text for the auto-import items. An unparseable sibling exports
+ * nothing, exactly like the quick-fix path.
+ */
+function siblingAutoImports(
+  api: CompilerApi,
+  doc: AnalysisDoc,
+  prefix: string,
+  siblings: ReadonlyArray<{ path: string; source: string }>,
+): AutoImportCandidate[] {
+  const lower = prefix.toLowerCase();
+  const alreadyImported = new Set(
+    doc.module.items
+      .filter((item) => item.kind === "ImportDecl")
+      .map((item) => (item as { path: string }).path),
+  );
+  const candidates: AutoImportCandidate[] = [];
+  for (const sibling of siblings) {
+    if (alreadyImported.has(sibling.path)) continue;
+    let module;
+    try {
+      module = api.parse(sibling.source).module;
+    } catch {
+      continue;
+    }
+    const stem = stemOf(sibling.path);
+    for (const item of module.items) {
+      if (
+        (item.kind !== "FnDecl" &&
+          item.kind !== "StructDecl" &&
+          item.kind !== "EnumDecl" &&
+          item.kind !== "TraitDecl") ||
+        !item.isPub ||
+        item.name === "<error>" ||
+        !item.name.toLowerCase().startsWith(lower)
+      ) {
+        continue;
+      }
+      const detail =
+        item.kind === "FnDecl"
+          ? formatFnSignature(item)
+          : item.kind === "StructDecl"
+            ? formatStructDecl(item)
+            : item.kind === "EnumDecl"
+              ? formatEnumDecl(item)
+              : formatTraitDecl(item);
+      candidates.push({
+        name: item.name,
+        importPath: sibling.path,
+        module: stem,
+        kind:
+          item.kind === "FnDecl"
+            ? "fn"
+            : item.kind === "StructDecl"
+              ? "struct"
+              : item.kind === "EnumDecl"
+                ? "enum"
+                : "trait",
+        detail,
+      });
+    }
+  }
+  return candidates;
+}
+
+/** Whether the document pub-declares the rename target at its top level. */
+function isPubTopLevelDecl(doc: AnalysisDoc, target: RenameTarget): boolean {
+  if (target.kind === "local") return false;
+  for (const item of doc.module.items) {
+    if (
+      (item.kind === "FnDecl" ||
+        item.kind === "StructDecl" ||
+        item.kind === "EnumDecl" ||
+        item.kind === "TraitDecl") &&
+      item.name === target.name &&
+      item.isPub
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** A tab name's module stem: `lib/vec.rho` names the module `vec`. */
+function stemOf(name: string): string {
+  const base = name.slice(Math.max(name.lastIndexOf("/"), name.lastIndexOf("\\") + 1));
+  return base.endsWith(".rho") ? base.slice(0, -".rho".length) : base;
+}
+
+/** Whether `source` has an import declaration whose module stem is `stem`. */
+function importsStem(api: CompilerApi, source: string, stem: string): boolean {
+  try {
+    const module = api.parse(source).module;
+    return module.items.some((item) => item.kind === "ImportDecl" && stemOf(item.path) === stem);
+  } catch {
+    return false;
+  }
 }

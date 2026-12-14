@@ -10,6 +10,7 @@
 import type {
   Editor,
   LanguageService,
+  ServiceProjectRename,
   ServiceRename,
   ServiceRenameError,
   ServiceTextEdit,
@@ -21,18 +22,38 @@ export interface LanguageUi {
   startRename(): void;
 }
 
+/**
+ * Hooks the page can pass to lift the rename out of the single editor: a
+ * `rename` that computes the whole project's rename (the active tab's edits
+ * plus the other tabs' `stem::name` uses), and an `applyFileEdits` that
+ * lands those other tabs' edits in the project.
+ */
+export interface LanguageUiHooks {
+  rename?: (
+    source: string,
+    line: number,
+    col: number,
+    newName: string,
+  ) => ServiceProjectRename | ServiceRenameError | undefined;
+  applyFileEdits?: (
+    fileEdits: ReadonlyArray<{ file: string; edits: ReadonlyArray<ServiceTextEdit> }>,
+  ) => void;
+}
+
 function clamp(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(value, max));
 }
 
 /**
  * Attach the rename box and the note to the editor's host element. All
- * listeners are attached here; the page only calls `startRename`.
+ * listeners are attached here; the page only calls `startRename`. `hooks`,
+ * when given, lift the rename across the project's tabs.
  */
 export function attachLanguageUi(
   editorBox: HTMLElement,
   editor: Editor,
   service: LanguageService,
+  hooks: LanguageUiHooks = {},
 ): LanguageUi {
   /** Content-space point of a document offset, relative to the editor box. */
   const pointOf = (pos: number): { x: number; y: number; top: number } => {
@@ -141,6 +162,27 @@ export function attachLanguageUi(
     const at = renameAt;
     const source = editor.getText();
     const newName = renameInput.value;
+    if (hooks.rename !== undefined) {
+      // The project path: the other tabs' edits land in the project before
+      // the editor's own transaction, so the check the edit triggers sees
+      // every file renamed.
+      let project: ServiceProjectRename | ServiceRenameError | undefined;
+      try {
+        project = hooks.rename(source, at.line, at.col, newName);
+      } catch (error) {
+        project = { error: error instanceof Error ? error.message : String(error) };
+      }
+      if (project === undefined || "error" in project) {
+        validateRenameInput();
+        return;
+      }
+      closeRename();
+      if (project.fileEdits.length > 0) {
+        hooks.applyFileEdits?.(project.fileEdits);
+      }
+      applyRenameEdits(source, project.edits, at);
+      return;
+    }
     let result: ServiceRename | ServiceRenameError | undefined;
     try {
       result = service.rename(source, at.line, at.col, newName);

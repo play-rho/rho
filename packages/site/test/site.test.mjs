@@ -350,7 +350,17 @@ describe("built website", () => {
     // to {file, program} — the title rides only for an example the titles
     // map does not translate, and the whole file text stays in the test
     // suite. The dropdown is the one consumer of the whole set.
-    assert.ok(gzipKb("playground.js") < 166, "playground.js grew past its budget");
+    // 166 -> 171 (measured 169.7): the language-server gaps joined the
+    // editor — signature help (the compact analysis core plus the caret
+    // tooltip on `(`/`,`; the method-call layer stays server-side), the
+    // auto-import completions over the project's other tabs (the qualified
+    // spelling plus the import line as an additional edit), and the
+    // cross-tab rename (`renameProject` with per-file edits through the
+    // lang-ui hooks). Go-to-definition and the clickable import paths were
+    // trimmed from the page first and still did not fit: the must-land
+    // editor features cost ~4 KB gzip against a 0.3 KB headroom, so the
+    // ceiling moves the minimum measurable step, as 163 -> 166 did.
+    assert.ok(gzipKb("playground.js") < 171, "playground.js grew past its budget");
     // 1.7 -> 1.9: the worker answers export calls too — callRhoExport shares
     // nearly its whole path with executeProgram (instantiate, trap decode).
     assert.ok(gzipKb("run-worker.js") < 2, "run-worker.js grew past its budget");

@@ -1,8 +1,9 @@
 /**
  * CodeMirror extensions built on the playground's language services: the
- * auto-triggered completion source, the hover tooltip and the soft highlight
- * of the caret symbol's occurrences. All of them read from `LanguageService`,
- * which caches one analysis pass per source text — the same pass the page's
+ * auto-triggered completion source, the hover tooltip, the signature help
+ * popup, the soft highlight of the caret symbol's occurrences and the
+ * go-to-definition jump. All of them read from `LanguageService`, which
+ * caches one analysis pass per source text — the same pass the page's
  * keystroke check runs — so none of these re-analyze on their own.
  */
 
@@ -17,8 +18,11 @@ import {
   Decoration,
   EditorView,
   hoverTooltip,
+  keymap,
+  showTooltip,
   ViewPlugin,
   type DecorationSet,
+  type Tooltip,
   type ViewUpdate,
 } from "@codemirror/view";
 import {
@@ -28,7 +32,7 @@ import {
   StateField,
   type Extension,
 } from "@codemirror/state";
-import type { LanguageService, ServiceCompletionKind } from "./lang.js";
+import type { LanguageService, ServiceCompletion, ServiceCompletionKind, ServiceTextEdit } from "./lang.js";
 
 /**
  * The service's completion kinds, as CodeMirror type names. The popup's icons
@@ -60,14 +64,7 @@ function toCmSnippetTemplate(lspSnippet: string, indent: string): string {
     .replaceAll("\n", `\n${indent}`);
 }
 
-function toCmCompletion(item: {
-  label: string;
-  detail?: string;
-  kind?: ServiceCompletionKind;
-  apply?: string;
-  snippet?: string;
-  filterText?: string;
-}): Completion {
+function toCmCompletion(item: ServiceCompletion): Completion {
   // CodeMirror matches what is typed against `label` and inserts it, so an
   // item picked by one word and spelling another (`dyn Payable`, picked by
   // typing `Payable`) carries the typed word as its label, shows the other
@@ -99,6 +96,23 @@ function toCmCompletion(item: {
         startsOwnLine && !freshLine ? `${/^\s*/.exec(before)![0] ?? ""}  ` : (/^\s*/.exec(before)![0] ?? "");
       snippet(toCmSnippetTemplate(template, indent))(view, completion, from, to);
     };
+  } else if (item.additionalEdits !== undefined && item.additionalEdits.length > 0) {
+    // The auto-import items: the picked spelling (`vec::make`) goes in the
+    // typed word's place, and the import line the spelling needs lands with
+    // it, in the same transaction (the insertion sits at the top of the
+    // document, so the edit order is already the document order).
+    const apply = item.apply ?? item.label;
+    completion.apply = (view, _completion, from, to) => {
+      view.dispatch({
+        changes: [
+          ...item.additionalEdits!
+            .filter((edit) => edit.start <= from)
+            .map((edit) => ({ from: edit.start, to: edit.end, insert: edit.text })),
+          { from, to, insert: apply },
+        ],
+        userEvent: "input.complete",
+      });
+    };
   } else if (item.apply !== undefined) {
     completion.apply = item.apply;
   }
@@ -113,11 +127,15 @@ function wordBefore(context: CompletionContext): { from: number; text: string } 
 /**
  * The completion source. The service answers for the position — including
  * member completions after `.` and enum variants after `::` — and CodeMirror
- * filters the result against the identifier being typed. The popup is
- * auto-triggered by typing (`autocompletion`'s default behavior); this source
- * only has to answer when asked.
+ * filters the result against the identifier being typed. `siblings`, when
+ * given, are the project's other tabs, whose pub exports join the list as
+ * auto-imports. The popup is auto-triggered by typing (`autocompletion`'s
+ * default behavior); this source only has to answer when asked.
  */
-export function rhoCompletionSource(service: LanguageService): CompletionSource {
+export function rhoCompletionSource(
+  service: LanguageService,
+  siblings?: () => ReadonlyArray<{ path: string; source: string }>,
+): CompletionSource {
   return (context: CompletionContext): CompletionResult | null => {
     const state = context.state;
     const doc = state.doc;
@@ -125,7 +143,7 @@ export function rhoCompletionSource(service: LanguageService): CompletionSource 
     const col = context.pos - line.from + 1;
     let items: ReturnType<LanguageService["completions"]>;
     try {
-      items = service.completions(doc.toString(), line.number, col);
+      items = service.completions(doc.toString(), line.number, col, siblings?.());
     } catch {
       return null;
     }
@@ -263,4 +281,118 @@ export function rhoOccurrences(service: LanguageService, delayMs = OCCURRENCE_DE
   );
 
   return [marksField, scheduler];
+}
+
+/**
+ * The signature help popup: on a typed `(` or `,` inside a call's argument
+ * list, a tooltip at the caret shows the callee's signatures — overloads
+ * one per line, the active one first with its active parameter emphasized —
+ * exactly the hints the editor shows beside a call the visitor is filling
+ * in. Any further edit or caret move closes it; typing another `,` or an
+ * opening paren re-opens it fresh.
+ */
+export function rhoSignatureHelp(service: LanguageService): Extension {
+  const SetTooltip = StateEffect.define<Tooltip | null>();
+
+  const tooltipField = StateField.define<Tooltip | null>({
+    create: () => null,
+    update(value, tr) {
+      for (const effect of tr.effects) {
+        if (effect.is(SetTooltip)) return effect.value;
+      }
+      // An edit or a caret move the trigger did not produce closes it.
+      if (tr.docChanged || tr.selection) return null;
+      return value;
+    },
+    provide: (field) => showTooltip.from(field),
+  });
+
+  const computeTooltip = (state: EditorState): Tooltip | null => {
+    const doc = state.doc;
+    const caret = state.selection.main.head;
+    const line = doc.lineAt(caret);
+    let help: ReturnType<LanguageService["signatureHelp"]>;
+    try {
+      help = service.signatureHelp(doc.toString(), line.number, caret - line.from + 1);
+    } catch {
+      return null;
+    }
+    if (help === undefined || help.signatures.length === 0) return null;
+    const active = Math.min(Math.max(help.activeSignature, 0), help.signatures.length - 1);
+    const ordered = [
+      help.signatures[active]!,
+      ...help.signatures.filter((_, index) => index !== active),
+    ];
+    return {
+      pos: caret,
+      above: true,
+      create: () => {
+        const dom = document.createElement("div");
+        dom.className = "rho-hover rho-signature";
+        ordered.forEach((signature, index) => {
+          const row = document.createElement("code");
+          row.className = index === 0 ? "rho-hover-sig rho-sig-active" : "rho-hover-sig";
+          const isActiveRow = index === 0;
+          const params = isActiveRow ? signature.params : undefined;
+          const activeParameter = isActiveRow ? help.activeParameter : undefined;
+          if (
+            params !== undefined &&
+            params.length > 0 &&
+            activeParameter !== undefined &&
+            activeParameter < params.length
+          ) {
+            const slot = params[activeParameter]!;
+            row.append(
+              document.createTextNode(signature.label.slice(0, slot.start)),
+              Object.assign(document.createElement("strong"), {
+                textContent: signature.label.slice(slot.start, slot.end),
+              }),
+              document.createTextNode(signature.label.slice(slot.end)),
+            );
+          } else {
+            row.textContent = signature.label;
+          }
+          dom.append(row);
+          const documentation = signature.documentation;
+          if (isActiveRow && documentation !== undefined && documentation !== "") {
+            const more = document.createElement("span");
+            more.className = "rho-hover-doc";
+            more.textContent = documentation;
+            dom.append(more);
+          }
+        });
+        return { dom };
+      },
+    };
+  };
+
+  const scheduler = ViewPlugin.fromClass(
+    class {
+      constructor(private readonly view: EditorView) {}
+
+      update(update: ViewUpdate) {
+        if (!update.docChanged) return;
+        // Only a typed trigger character opens the popup: the last typed
+        // chunk of any user-typing transaction ending in `(` or `,`.
+        let triggered = false;
+        for (const tr of update.transactions) {
+          if (!tr.docChanged) continue;
+          if (!tr.isUserEvent("input.type")) continue;
+          let typed = "";
+          tr.changes.iterChanges((_fromA, _toA, _fromB, _toB, inserted) => {
+            typed += inserted.toString();
+          });
+          const trimmed = typed.trimEnd();
+          if (trimmed.endsWith("(") || trimmed.endsWith(",")) triggered = true;
+        }
+        if (triggered) {
+          window.setTimeout(() => {
+            this.view.dispatch({ effects: SetTooltip.of(computeTooltip(this.view.state)) });
+          }, 0);
+        }
+      }
+    },
+  );
+
+  return [tooltipField, scheduler];
 }

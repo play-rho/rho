@@ -55,6 +55,9 @@ type TypeExpr = Compiler.TypeExpr;
 type TypeParamBound = Compiler.TypeParamBound;
 type VariantPat = Compiler.VariantPat;
 
+/** The compiler's half-open source offset pair, re-exported for the service APIs. */
+export type { Span };
+
 /**
  * The compiler functions the analysis needs at run time. Everything else in
  * this module works on the materialized AST and check tables only.
@@ -207,6 +210,12 @@ export interface CompletionItem {
   /** The text a client matches the typed word against, when it is not the label. */
   filterText?: string;
   /**
+   * Edits applied alongside the completion itself: the auto-import items
+   * carry the `import "x.rho";` line insertion here, so picking one leaves
+   * the program with the import it now needs.
+   */
+  additionalTextEdits?: LspTextEdit[];
+  /**
    * The relevance rank the client sorts by (LSP sorts on `sortText` when it
    * is present): the first character is the context rank — locals above
    * declarations above the standard library above keywords above builtin
@@ -214,6 +223,22 @@ export interface CompletionItem {
    * local that matches the same prefix.
    */
   sortText?: string;
+}
+
+/**
+ * One project-file item an auto-import completion can offer: a pub
+ * declaration of a sibling or dependency-root file that is not in scope.
+ * `importPath` is the import line's path exactly as the build resolves it
+ * (`vec.rho` beside the document, `geom/vec.rho` through a dependency
+ * root); `module` is the stem the import binds the file to.
+ */
+export interface AutoImportCandidate {
+  name: string;
+  importPath: string;
+  module: string;
+  kind: "fn" | "struct" | "enum" | "trait";
+  /** The item's signature, as the completion's detail (`fn make(x: i32) -> i32`). */
+  detail?: string;
 }
 
 export const SymbolKind = {
@@ -751,6 +776,19 @@ export function findIdentBeforeOffset(tokens: Token[], offset: number): Token | 
     }
   }
   return prev !== undefined && prev.kind === "Ident" ? prev : undefined;
+}
+
+/**
+ * The partial identifier typed at `offset` (the walk-back the completions
+ * do): `{ prefix, start }`, with `prefix` possibly empty. The auto-import
+ * search filters its project candidates with it.
+ */
+export function identifierPrefixAt(text: string, offset: number): { prefix: string; start: number } {
+  let start = offset;
+  while (start > 0 && isIdentCharCode(text.charCodeAt(start - 1))) {
+    start--;
+  }
+  return { prefix: text.slice(start, offset), start };
 }
 
 export function findFnDecl(module: Module, name: string): FnDecl | undefined {
@@ -2172,7 +2210,11 @@ function hoverForQualifiedItem(
  * synchronous: it reads the analysis tables of `doc`, never recompiles
  * anything.
  */
-export function completionsAt(doc: AnalysisDoc, position: LspPosition): CompletionItem[] {
+export function completionsAt(
+  doc: AnalysisDoc,
+  position: LspPosition,
+  autoImports?: readonly AutoImportCandidate[],
+): CompletionItem[] {
   const offset = positionToOffset(doc.text, position);
 
   // Walk back across any partial identifier prefix to inspect trigger characters.
@@ -2200,7 +2242,7 @@ export function completionsAt(doc: AnalysisDoc, position: LspPosition): Completi
     }
   }
 
-  return generalCompletions(doc, prefixStart, offset);
+  return generalCompletions(doc, prefixStart, offset, autoImports);
 }
 
 /**
@@ -2218,8 +2260,15 @@ const RANK_STD = 3;
 const RANK_KEYWORD = 4;
 const RANK_TYPE = 5;
 
-/** `sortText` = rank digit + name, so the client's sort keeps this order and alphabetizes within a rank. */
-function atRank(rank: number, item: CompletionItem): CompletionItem {
+/**
+ * `sortText` = rank digit + name, so the client's sort keeps this order and
+ * alphabetizes within a rank. `rank` may carry a suffix (`"3~"`): the
+ * auto-import items ride the standard-library rank with a `~` after the
+ * digit, and `~` sorts past every identifier character — so a project file's
+ * imports land below locals and in-file declarations, below the standard
+ * library, and still above the keywords.
+ */
+function atRank(rank: number | string, item: CompletionItem): CompletionItem {
   return {
     ...item,
     sortText: `${rank}${(item.filterText ?? item.label).toLowerCase()}`,
@@ -2232,13 +2281,21 @@ function atRank(rank: number, item: CompletionItem): CompletionItem {
  * (`nameContextAt`). A trait's bare name is never a type: a type position
  * offers it as a `dyn Trait` item that replaces the typed word with the whole
  * spelling, a trait position offers it bare, and a value position leaves it
- * out. When a prefix is typed, only the names matching it (case
+ * out. `autoImports` carries the project's pub exports that are not in scope;
+ * in a plain value position each becomes an item that inserts the qualified
+ * spelling and — through its additional text edit — the import line the
+ * spelling needs. When a prefix is typed, only the names matching it (case
  * insensitively, the way editors match) come back — in every position.
  */
-function generalCompletions(doc: AnalysisDoc, prefixStart: number, cursorOffset: number): CompletionItem[] {
+function generalCompletions(
+  doc: AnalysisDoc,
+  prefixStart: number,
+  cursorOffset: number,
+  autoImports?: readonly AutoImportCandidate[],
+): CompletionItem[] {
   const items: CompletionItem[] = [];
   const seen = new Set<string>();
-  const add = (item: CompletionItem, rank: number): void => {
+  const add = (item: CompletionItem, rank: number | string): void => {
     if (seen.has(item.label)) return;
     seen.add(item.label);
     items.push(atRank(rank, item));
@@ -2429,6 +2486,39 @@ function generalCompletions(doc: AnalysisDoc, prefixStart: number, cursorOffset:
       },
       RANK_STD,
     );
+  }
+
+  // 3b. The project's pub exports that are not in scope: each offers the
+  //     qualified spelling (`vec::make`) as its insert text and carries the
+  //     import line as an additional text edit. Items already offered in a
+  //     higher rank (a local, an in-file declaration, a builtin of the same
+  //     name) were added first, so `add`'s seen-set drops the shadowed
+  //     auto-import here — exactly the "not in scope" law the offer is.
+  if (autoImports !== undefined && autoImports.length > 0) {
+    for (const candidate of autoImports) {
+      const kind =
+        candidate.kind === "fn"
+          ? CompletionItemKind.Function
+          : candidate.kind === "struct"
+            ? CompletionItemKind.Struct
+            : candidate.kind === "enum"
+              ? CompletionItemKind.Enum
+              : CompletionItemKind.Interface;
+      add(
+        {
+          label: candidate.name,
+          kind,
+          detail:
+            candidate.detail !== undefined
+              ? `${candidate.importPath} — ${candidate.detail}`
+              : `${candidate.importPath} — ${candidate.module}::${candidate.name}`,
+          insertText: `${candidate.module}::${candidate.name}`,
+          filterText: candidate.name,
+          additionalTextEdits: [importInsertionEdit(doc, candidate.importPath)],
+        },
+        "3~",
+      );
+    }
   }
 
   // 4. rho keywords — the brace-bearing forms as whole-form snippets.
@@ -3153,7 +3243,7 @@ function implMethodCompletions(doc: AnalysisDoc, typeName: string): CompletionIt
 }
 
 /** The type name without its generic arguments (`Pair[i32]` -> `Pair`). */
-function baseTypeName(name: string): string {
+export function baseTypeName(name: string): string {
   const open = name.indexOf("[");
   return open === -1 ? name : name.slice(0, open);
 }
@@ -3357,6 +3447,447 @@ function colonColonCompletions(
     kind: CompletionItemKind.EnumMember,
     detail: formatVariantSignature(enumDecl.name, variant, enumDef),
   }));
+}
+
+// ---------------------------------------------------------------------------
+// Signature Help
+// ---------------------------------------------------------------------------
+
+/** One parameter of a signature, labeled by `[start, end)` offsets into the signature's label string. */
+export interface SignatureParameter {
+  label: [number, number];
+}
+
+/** One callable's signature as `textDocument/signatureHelp` shows it. */
+export interface SignatureInformation {
+  label: string;
+  parameters?: SignatureParameter[];
+  documentation?: MarkupContent;
+}
+
+/** LSP `SignatureHelp`: every overload of the call under the caret. */
+export interface SignatureHelp {
+  signatures: SignatureInformation[];
+  activeSignature: number;
+  activeParameter?: number;
+}
+
+/**
+ * A signature label built piecewise, so each parameter's `[start, end)` span
+ * inside the label string is exact for the client's parameter highlighting.
+ */
+interface LabeledSignature {
+  label: string;
+  params: Array<[number, number]>;
+}
+
+function labelFromCheckerSig(
+  plainName: string,
+  sig: Compiler.FnSignature,
+  isPub: boolean,
+): LabeledSignature {
+  let label = `${isPub ? "pub " : ""}fn ${plainName}(`;
+  const params: Array<[number, number]> = [];
+  for (let i = 0; i < sig.params.length; i++) {
+    if (i > 0) label += ", ";
+    const start = label.length;
+    label += `${sig.params[i]!.name}: ${formatRhoType(sig.params[i]!.type)}`;
+    params.push([start, label.length]);
+  }
+  label += `) -> ${formatRhoType(sig.returnType)}`;
+  return { label, params };
+}
+
+/** The AST half of `labelFromCheckerSig`, for programs the checker could not run on. */
+function labelFromAstParams(
+  spelling: string,
+  params: ReadonlyArray<{ name: string; type: TypeExpr }>,
+  returnType: TypeExpr | undefined,
+): LabeledSignature {
+  let label = spelling;
+  const spans: Array<[number, number]> = [];
+  for (let i = 0; i < params.length; i++) {
+    if (i > 0) label += ", ";
+    const start = label.length;
+    label += `${params[i]!.name}: ${formatTypeExpr(params[i]!.type)}`;
+    spans.push([start, label.length]);
+  }
+  label += `) -> ${returnType !== undefined ? formatTypeExpr(returnType) : "unit"}`;
+  return { label, params: spans };
+}
+
+/**
+ * Parameter spans read back out of a finished signature string (a builtin's
+ * `detail`): the first `(`..the matching `)` split on top-level commas.
+ * Undefined when the label does not spell a call shape.
+ */
+export function paramsOfLabel(label: string): Array<[number, number]> | undefined {
+  const open = label.indexOf("(");
+  if (open === -1) return undefined;
+  let depth = 0;
+  const spans: Array<[number, number]> = [];
+  let start = open + 1;
+  for (let i = open; i < label.length; i++) {
+    const ch = label[i];
+    if (ch === "(" || ch === "[" || ch === "{") depth++;
+    else if (ch === ")" || ch === "]" || ch === "}") {
+      depth--;
+      if (depth === 0) {
+        const text = label.slice(start, i).trim();
+        if (text !== "") spans.push([start, start + text.length]);
+        return spans;
+      }
+    } else if (ch === "," && depth === 1) {
+      const text = label.slice(start, i).trim();
+      if (text !== "") spans.push([start, start + text.length]);
+      start = i + 1;
+    }
+  }
+  return undefined;
+}
+
+/** Build a `SignatureInformation` from a label and optional spans/doc. */
+export function signatureOf(
+  label: string,
+  spans?: Array<[number, number]>,
+  documentation?: string,
+): SignatureInformation {
+  const info: SignatureInformation = { label };
+  if (spans !== undefined && spans.length > 0) {
+    info.parameters = spans.map((label_) => ({ label: label_ }));
+  }
+  if (documentation !== undefined) info.documentation = { kind: "markdown", value: documentation };
+  return info;
+}
+
+/** The signature list of a plain (unqualified) callee name. */
+function signaturesOfName(doc: AnalysisDoc, name: string): SignatureInformation[] {
+  const overloadSet = doc.analysis?.overloads.get(name);
+  if (overloadSet !== undefined && overloadSet.length > 0) {
+    const decl = findFnDecl(doc.module, name);
+    const isPub = decl?.isPub ?? false;
+    return overloadSet.map((sig) => {
+      const built = labelFromCheckerSig(name, { ...sig, name }, isPub);
+      return signatureOf(built.label, built.params);
+    });
+  }
+  const resolved = doc.analysis?.functions.get(name);
+  const decl = findFnDecl(doc.module, name);
+  if (decl !== undefined) {
+    const built =
+      resolved !== undefined
+        ? labelFromCheckerSig(name, { ...resolved, name }, decl.isPub)
+        : labelFromAstParams(`${decl.isPub ? "pub " : ""}fn ${name}(`, decl.params, decl.returnType);
+    return [signatureOf(built.label, built.params)];
+  }
+  const extern = findExternDecl(doc.module, name);
+  if (extern !== undefined) {
+    const sig = resolved !== undefined ? { ...resolved, name } : undefined;
+    const built = sig !== undefined
+      ? labelFromCheckerSig(name, sig, false)
+      : labelFromAstParams(`extern "${extern.module}" fn ${name}(`, extern.params, extern.returnType);
+    return [signatureOf(built.label, built.params)];
+  }
+  const builtin = builtinFunctionOf(name);
+  if (builtin !== undefined) {
+    return [signatureOf(builtin.detail, paramsOfLabel(builtin.detail), builtin.documentation)];
+  }
+  return [];
+}
+
+/** The signature list of a qualified callee (`vec::make`, `vec::Color::Red`). */
+function signaturesOfQualified(doc: AnalysisDoc, callee: string): SignatureInformation[] {
+  const parts = callee.split("::");
+  if (parts.length === 2) {
+    // An in-file enum's variant call (`Color::Rgb(1, 2)`): the payloads are
+    // the parameters.
+    const enumDecl = findEnumDecl(doc.module, parts[0]!);
+    const variant = enumDecl?.variants.find((v) => v.name === parts[1]);
+    if (enumDecl !== undefined && variant !== undefined) {
+      const def = resolveEnumDefByName(doc, enumDecl.name);
+      const layout = def?.variants.find((v) => v.name === variant.name);
+      let label = `${enumDecl.name}::${variant.name}(`;
+      const spans: Array<[number, number]> = [];
+      const appendPayload = (text: string): void => {
+        if (spans.length > 0) label += ", ";
+        const start = label.length;
+        label += text;
+        spans.push([start, label.length]);
+      };
+      if (layout !== undefined) {
+        const payloads = layout.payloads ?? (layout.payload !== undefined ? [layout.payload] : []);
+        for (const payload of payloads) appendPayload(formatRhoType(payload));
+      } else if (variant.payload !== undefined && variant.payload.length > 0) {
+        for (const payload of variant.payload) appendPayload(formatTypeExpr(payload));
+      }
+      return [signatureOf(`${label})`, spans)];
+    }
+  }
+  // A project module's item: the merged tables key it `mod::name`.
+  const overloads = doc.project?.overloads.get(callee);
+  if (overloads !== undefined && overloads.length > 0) {
+    const module = doc.project?.modules.find((m) => callee.startsWith(`${m.name}::`));
+    const plainName = parts[parts.length - 1]!;
+    const isPub = module?.ast.items.some(
+      (item) => item.kind === "FnDecl" && item.name === callee && item.isPub,
+    );
+    return overloads.map((sig) => {
+      const built = labelFromCheckerSig(plainName, { ...sig, name: plainName }, isPub ?? false);
+      return signatureOf(built.label, built.params);
+    });
+  }
+  const single = doc.project?.functions.get(callee);
+  if (single !== undefined) {
+    const module = doc.project?.modules.find((m) => callee.startsWith(`${m.name}::`));
+    const plainName = parts[parts.length - 1]!;
+    const isPub = module?.ast.items.some(
+      (item) => item.kind === "FnDecl" && item.name === callee && item.isPub,
+    );
+    const built = labelFromCheckerSig(plainName, { ...single, name: plainName }, isPub ?? false);
+    return [signatureOf(built.label, built.params)];
+  }
+  return [];
+}
+
+/** The builtin method table of a primitive receiver type name, if any. */
+export function builtinMethodsOfTypeName(name: string): readonly BuiltinMethodSpec[] | undefined {
+  switch (name) {
+    case "string":
+      return STRING_METHODS;
+    case "Array":
+      return ARRAY_METHODS;
+    case "Bytes":
+      return BYTES_METHODS;
+    case "Map":
+      return MAP_METHODS;
+    case "Set":
+      return SET_METHODS;
+    case "f64":
+      return F64_METHODS;
+    case "f32":
+      return F32_METHODS;
+    case "i64":
+      return I64_METHODS;
+    case "i32":
+      return I32_METHODS;
+    default:
+      return undefined;
+  }
+}
+
+/**
+ * The innermost unmatched call paren at or before the caret, with the
+ * 0-based index of the argument the caret sits in. A forward scan keeps the
+ * law exact: strings (escapes included), line comments and block comments
+ * never count, brackets nest, and only commas at the paren's own depth
+ * count as argument separators.
+ */
+export function enclosingCallArg(text: string, offset: number): { paren: number; argIndex: number } | undefined {
+  const stack: number[] = [];
+  const brackets: string[] = [];
+  let i = 0;
+  const end = Math.min(offset, text.length);
+  while (i < end) {
+    const ch = text[i]!;
+    const next = i + 1 < text.length ? text[i + 1]! : "";
+    if (ch === "/" && next === "/") {
+      const nl = text.indexOf("\n", i);
+      i = nl === -1 ? end : nl + 1;
+      continue;
+    }
+    if (ch === "/" && next === "*") {
+      const close = text.indexOf("*/", i + 2);
+      i = close === -1 ? end : close + 2;
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      i++;
+      while (i < end) {
+        const c = text[i]!;
+        if (c === "\\") {
+          i += 2;
+          continue;
+        }
+        i++;
+        if (c === ch) break;
+      }
+      continue;
+    }
+    if (ch === "(") stack.push(i);
+    else if (ch === ")") stack.pop();
+    else if (ch === "{" || ch === "[") brackets.push(ch);
+    else if (ch === "}" || ch === "]") brackets.pop();
+    i++;
+  }
+  const paren = stack[stack.length - 1];
+  if (paren === undefined) return undefined;
+  let argIndex = 0;
+  let depth = 0;
+  for (let j = paren + 1; j < end; j++) {
+    const c = text[j];
+    if (c === "(" || c === "[" || c === "{") depth++;
+    else if (c === ")" || c === "]" || c === "}") depth--;
+    else if (c === "," && depth === 0) argIndex++;
+  }
+  return { paren, argIndex };
+}
+
+/** The callee spelled before a call paren: identifiers, `::` and `.` segments, no whitespace gaps. */
+export function calleeBeforeParen(text: string, paren: number): string {
+  let end = paren;
+  while (end > 0 && (text[end - 1] === " " || text[end - 1] === "\t")) end--;
+  let start = end;
+  while (start > 0) {
+    const c = text[start - 1]!;
+    if (isIdentCharCode(c.charCodeAt(0)) || c === "." || c === ":") start--;
+    else break;
+  }
+  const callee = text.slice(start, end);
+  // A lone `.` or `::` prefix (mid-typing) names nothing yet.
+  return /^[A-Za-z_][A-Za-z0-9_]*(?:\.\w+|::\w+)*$/.test(callee) ? callee : "";
+}
+
+/**
+ * The signature help of the call whose argument list the caret sits in: the
+ * callee resolved plain or module-qualified — overloads all listed — with
+ * `activeParameter` from the commas before the caret and `activeSignature`
+ * set to the overload the argument count fits, when one does. Null
+ * everywhere else (no open paren, an unresolvable callee). Method calls
+ * (`text.split(`) resolve through `signatureHelpAtWithMethods` in the
+ * server's `./signature.js`, layered on top of this base.
+ */
+export function signatureHelpAt(doc: AnalysisDoc, position: LspPosition): SignatureHelp | null {
+  const offset = positionToOffset(doc.text, position);
+  const call = enclosingCallArg(doc.text, offset);
+  if (call === undefined) return null;
+  const argIndex = call.argIndex;
+  const callee = calleeBeforeParen(doc.text, call.paren);
+  if (callee === "") return null;
+
+  const signatures = callee.includes("::")
+    ? signaturesOfQualified(doc, callee)
+    : signaturesOfName(doc, callee);
+  if (signatures.length === 0) return null;
+
+  // The overload the caret's argument list fits, in order of preference: an
+  // exact arity match; failing that, the smallest overload that reaches the
+  // caret's argument slot (a caret right after a comma sits in the next
+  // slot, which only the longer overloads have); failing that, the largest
+  // — the call may simply over-fill its overload set, and the widest
+  // signature is the honest host for the capped parameter below.
+  const arityOf = (info: SignatureInformation): number => info.parameters?.length ?? 0;
+  const argCount = argIndex + 1;
+  let activeSignature = signatures.findIndex((info) => arityOf(info) === argCount);
+  if (activeSignature === -1) {
+    let widest = -1;
+    for (let i = 0; i < signatures.length; i++) {
+      const arity = arityOf(signatures[i]!);
+      if (arity > argIndex && (activeSignature === -1 || arity < arityOf(signatures[activeSignature]!))) {
+        activeSignature = i;
+      }
+      if (arity > widest) widest = arity;
+    }
+    if (activeSignature === -1) {
+      activeSignature = signatures.findIndex((info) => arityOf(info) === widest);
+    }
+  }
+  if (activeSignature === -1) activeSignature = 0;
+  const help: SignatureHelp = { signatures, activeSignature };
+  // The active parameter is capped at the chosen signature's last slot: a
+  // call that over-fills its arguments keeps the help honest about where the
+  // caret is without pointing past the parameter list.
+  const shown = signatures[activeSignature]!;
+  const parameterCount = shown.parameters?.length ?? 0;
+  if (parameterCount > 0) {
+    help.activeParameter = Math.min(argIndex, parameterCount - 1);
+  }
+  return help;
+}
+
+// ---------------------------------------------------------------------------
+// Folding Ranges
+// ---------------------------------------------------------------------------
+
+/** LSP `FoldingRange`: one collapsible region by line span. */
+export interface FoldingRange {
+  startLine: number;
+  endLine: number;
+}
+
+/** The line number (0-based) of an offset in `source`. */
+function lineAtOffset(source: string, offset: number): number {
+  let line = 0;
+  const clamped = Math.max(0, Math.min(offset, source.length));
+  for (let i = 0; i < clamped; i++) {
+    if (source.charCodeAt(i) === 10) line++;
+  }
+  return line;
+}
+
+/**
+ * The collapsible declaration bodies of the document: every function's body
+ * (an impl's methods included) folded over its braces, every struct, enum,
+ * trait and impl folded over its members — multi-line regions only, in
+ * source order. A one-line declaration has nothing to fold.
+ */
+export function foldingRangesOf(doc: AnalysisDoc): FoldingRange[] {
+  const text = doc.text;
+  const ranges: FoldingRange[] = [];
+  const push = (startOffset: number, endOffset: number): void => {
+    const startLine = lineAtOffset(text, startOffset);
+    const endLine = lineAtOffset(text, endOffset);
+    if (endLine > startLine) ranges.push({ startLine, endLine });
+  };
+
+  const visitFn = (fn: { body: BlockExpr }): void => {
+    push(fn.body.span.start, fn.body.span.end);
+  };
+
+  const visit = (value: unknown): void => {
+    if (Array.isArray(value)) {
+      for (const item of value) visit(item);
+      return;
+    }
+    if (value === null || typeof value !== "object") return;
+    const node = value as Record<string, unknown>;
+    switch (node.kind) {
+      case "FnDecl": {
+        const fn = node as unknown as FnDecl;
+        visitFn(fn);
+        return;
+      }
+      case "StructDecl": {
+        const decl = node as unknown as StructDecl;
+        if (decl.fields.length > 0) push(decl.span.start, decl.span.end);
+        return;
+      }
+      case "EnumDecl": {
+        const decl = node as unknown as EnumDecl;
+        if (decl.variants.length > 0) push(decl.span.start, decl.span.end);
+        return;
+      }
+      case "TraitDecl": {
+        const decl = node as unknown as TraitDecl;
+        // A trait's methods are signatures, not bodies: only the trait's own
+        // member region folds.
+        if (decl.methods.length > 0) push(decl.span.start, decl.span.end);
+        return;
+      }
+      case "ImplDecl": {
+        const decl = node as unknown as ImplDecl;
+        if (decl.methods.length > 0) push(decl.span.start, decl.span.end);
+        for (const method of decl.methods) visitFn(method);
+        return;
+      }
+      case "ExternDecl":
+        return;
+      default:
+        for (const child of Object.values(node)) visit(child);
+    }
+  };
+  visit(doc.module.items);
+  ranges.sort((a, b) => a.startLine - b.startLine || a.endLine - b.endLine);
+  return ranges;
 }
 
 /** Completions for a source the analysis could not attach context to. */
@@ -3993,6 +4524,43 @@ export interface ProjectReference {
   span: Span;
   /** True for the declaration itself, false for a use. */
   isDeclaration: boolean;
+}
+
+/**
+ * The declaration span of the merged top-level name `qualified`
+ * (`vec::make`) in module `moduleIndex`'s own merged AST — the nameSpan a
+ * rename target for that symbol carries in the merged coordinates
+ * `collectProjectReferences` maps back into per-file offsets. The variant
+ * form finds the variant's span instead of the enum's. Undefined when the
+ * module does not declare it.
+ */
+export function projectDeclNameSpan(
+  modules: readonly ProjectModuleInfo[],
+  moduleIndex: number,
+  qualified: string,
+  variantName?: string,
+): Span | undefined {
+  const module = modules[moduleIndex];
+  if (module === undefined) return undefined;
+  for (const item of module.ast.items) {
+    if (variantName !== undefined) {
+      if (item.kind !== "EnumDecl" || item.name !== qualified) continue;
+      const variant = item.variants.find((v) => v.name === variantName);
+      if (variant !== undefined) return variant.nameSpan;
+      continue;
+    }
+    if (
+      (item.kind === "FnDecl" ||
+        item.kind === "ExternDecl" ||
+        item.kind === "StructDecl" ||
+        item.kind === "EnumDecl" ||
+        item.kind === "TraitDecl") &&
+      item.name === qualified
+    ) {
+      return item.nameSpan;
+    }
+  }
+  return undefined;
 }
 
 /** Whether a merged AST declaration node kind can declare a target of `kind`. */
