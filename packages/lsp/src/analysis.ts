@@ -3218,6 +3218,7 @@ function builtinMethodCompletions(receiver: ReceiverInfo): CompletionItem[] {
       label: spec.name,
       kind: CompletionItemKind.Method,
       detail: substituteTypeNames(spec.signature, typeParamNames, typeArgs),
+      ...methodCallFields(spec.signature),
     };
     const documentation =
       spec.documentation ??
@@ -3227,6 +3228,31 @@ function builtinMethodCompletions(receiver: ReceiverInfo): CompletionItem[] {
     }
     return item;
   });
+}
+
+/**
+ * The insert fields a method's completion carries: the call shape as an LSP
+ * snippet, one named tab stop per parameter (`get(${1:index})$0`) and the
+ * final cursor after the closing paren — picking `push` writes the whole
+ * call, not just the name. The names come from the shown signature (`fn
+ * get(index: i32) -> T`), so a snippet the checker typed concrete arguments
+ * into (`fn set(key: string, value: i32)`) still reads like its own
+ * parameter list. Both callers spell the label `fn name(...)`; a signature
+ * without the paren pair inserts nothing.
+ */
+function methodCallFields(signature: string): Pick<CompletionItem, "insertText" | "insertTextFormat"> {
+  const open = signature.indexOf("(");
+  if (open === -1) return { insertTextFormat: 2, insertText: "" };
+  const stops = (paramsOfLabel(signature) ?? []).map((span, index) => {
+    // `${1:name}` — one tab stop per parameter, spelled from pieces so the
+    // template syntax never reads as the TypeScript interpolation around it.
+    const placeholder = signature.slice(span[0], span[1]).split(":")[0]!.trim();
+    return "${" + (index + 1) + ":" + placeholder + "}";
+  });
+  return {
+    insertTextFormat: 2,
+    insertText: `${signature.slice(3, open).trim()}(${stops.join(", ")})$0`,
+  };
 }
 
 /**
@@ -3265,10 +3291,12 @@ function implMethodCompletions(doc: AnalysisDoc, typeName: string): CompletionIt
         .map((p) => `${p.name}: ${formatTypeExpr(p.type)}`)
         .join(", ");
       const ret = method.returnType !== undefined ? formatTypeExpr(method.returnType) : "unit";
+      const detail = substituteTypeTexts(`fn ${method.name}(${params}) -> ${ret}`, paramNames, receiverArgs);
       items.push({
         label: method.name,
         kind: CompletionItemKind.Method,
-        detail: substituteTypeTexts(`fn ${method.name}(${params}) -> ${ret}`, paramNames, receiverArgs),
+        detail,
+        ...methodCallFields(detail),
       });
     }
   }

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import * as api from "@play-rho/compiler";
 import { createLanguageService } from "../src/lang.js";
 import { checkProjectProgram } from "../src/project.js";
-import { applyQuickFix, type SiblingSource } from "../src/fixes.js";
+import { applyQuickFix, fixToggleLabel, type SiblingSource } from "../src/fixes.js";
 
 /** A language service over the real compiler, like the site page builds one. */
 const service = createLanguageService(api);
@@ -148,6 +148,45 @@ describe("createLanguageService quickFixes", () => {
     assert.equal(api.formatResult(fixed).text, fixed, "formatter-clean");
     assert.deepEqual(api.check(fixed).diagnostics.map((d) => d.message), []);
   });
+
+  it("the implement-the-missing-methods action sorts first among the quick fixes", () => {
+    // One impl missing `area`, and a turbofish call inside the body: the
+    // strip's range covers both, and the button list shows the impl fix on
+    // top — it is the reason the caret is inside the impl at all.
+    const source = [
+      "trait Draw {",
+      "  fn area(self) -> i32;",
+      "}",
+      "",
+      "struct Point {",
+      "  x: i32,",
+      "}",
+      "",
+      "impl Draw for Point {",
+      "  fn draw(self) -> i32 {",
+      "    id[i32](self.x)",
+      "  }",
+      "}",
+      "",
+      "fn id[T](v: T) -> T {",
+      "  v",
+      "}",
+      "",
+    ].join("\n");
+    const implStart = source.indexOf("impl Draw for Point");
+    // The first column-0 closer after the header is the impl block's own.
+    const implClose = source.indexOf("\n}", implStart) + 1;
+    const fixes = service.quickFixes(source, implStart, implClose);
+    assert.ok(fixes.length >= 2, JSON.stringify(fixes.map((f) => f.title)));
+    assert.ok(
+      fixes[0]!.title.startsWith("Implement the 1 missing Draw method"),
+      `the implement fix is first: ${JSON.stringify(fixes.map((f) => f.title))}`,
+    );
+    assert.ok(
+      fixes.slice(1).some((fix) => fix.title.startsWith("Remove explicit type arguments")),
+      "the turbofish fix is still answered, behind the impl fix",
+    );
+  });
 });
 
 describe("service completions carry snippet templates", () => {
@@ -216,6 +255,17 @@ describe("service completions carry snippet templates", () => {
     // The template starts on its own line: the offering position is most
     // often right after the impl body's `{`.
     assert.equal(items[0]!.snippet, "\nfn area(self) -> i32 {\n  $0\n}");
+  });
+});
+
+describe("fixToggleLabel", () => {
+  it("the default toggle names the fix count on the button", () => {
+    assert.equal(fixToggleLabel(2), "Fix · 2");
+    assert.equal(fixToggleLabel(1), "Fix · 1");
+  });
+
+  it("a page's own wording overrides the default", () => {
+    assert.equal(fixToggleLabel(3, { toggle: (count) => `${count} quick fixes` }), "3 quick fixes");
   });
 });
 

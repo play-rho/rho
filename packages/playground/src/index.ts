@@ -114,6 +114,7 @@ export {
   quickFixesOf,
   applyQuickFix,
   attachFixStrip,
+  fixToggleLabel,
   type ServiceQuickFix,
   type SiblingSource,
 } from "./fixes.js";

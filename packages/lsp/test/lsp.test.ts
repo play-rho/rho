@@ -3341,6 +3341,44 @@ describe("LSP completion: receiver methods", () => {
     assert.equal(bytesItems[4]!.detail, "fn setUnchecked(index: i32, value: i32) -> unit");
   });
 
+  it("method completions carry call snippets: one named tab stop per parameter", () => {
+    const h = createHarness();
+    openMethods(h);
+
+    // A builtin Array method with one parameter; the tab stop carries the
+    // signature's own parameter name, the final cursor sits after the paren.
+    const arrayItems = completionsAt(h, positionOf(METHODS_SOURCE, "push", "a."));
+    const push = arrayItems.find((item) => item.label === "push")!;
+    assert.equal(push.insertTextFormat, 2);
+    assert.equal(push.insertText, "push(${1:value})$0");
+
+    // The two-parameter form splits the tab stops at the comma; the split
+    // ignores commas inside a parameter's own brackets, so a Map-typed
+    // parameter stays one tab stop.
+    const mapItems = completionsAt(h, positionOf(METHODS_SOURCE, "set", "map."));
+    const mapSet = mapItems.find((item) => item.label === "set")!;
+    assert.equal(mapSet.insertText, "set(${1:key}, ${2:value})$0");
+    const mapGet = mapItems.find((item) => item.label === "get")!;
+    assert.equal(mapGet.insertText, "get(${1:key})$0");
+
+    // The zero-parameter form inserts the whole call and leaves no tab stops.
+    const stringItems = completionsAt(h, positionOf(METHODS_SOURCE, "len", "let sl = s."));
+    const strLen = stringItems.find((item) => item.label === "len")!;
+    assert.equal(strLen.insertText, "len()$0");
+
+    // The impl blocks' methods snippet the same way, `self` left out.
+    const counterItems = completionsAt(h, positionOf(METHODS_SOURCE, "bump", "let d = c."));
+    const bump = counterItems.find((item) => item.label === "bump")!;
+    assert.equal(bump.insertText, "bump()$0");
+    const add = counterItems.find((item) => item.label === "add")!;
+    assert.equal(add.insertText, "add(${1:by})$0");
+
+    // The fields are not calls: they keep the plain label insert.
+    const field = counterItems.find((item) => item.label === "n")!;
+    assert.equal(field.insertText, undefined);
+    assert.equal(field.insertTextFormat, undefined);
+  });
+
   it("completes enum variants after '::' and impl methods on an enum receiver", () => {
     const h = createHarness();
     openMethods(h);

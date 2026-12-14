@@ -79,6 +79,17 @@ export interface ServiceCompletion {
   /** The text the typed word is matched against, when it is not the label. */
   filterText?: string;
   /**
+   * The context tier the analysis ranked the item into, lower sorts first:
+   * the impl's missing methods, then the locals in scope, the file's own
+   * declarations, the builtin calls, the auto-imports (half a step below the
+   * builtins — the `3~` tier spelled in the analysis' `sortText`), the
+   * keywords, and the builtin types last, so `Array` never outranks an
+   * in-scope local however the editor's own matcher scores the prefix.
+   * Undefined on the member lists a `.` answers for — that list has one
+   * receiver and no tiers.
+   */
+  rank?: number;
+  /**
    * Edits applied alongside the picked completion: the auto-import items
    * carry the `import "x.rho";` line insertion here, in source offsets.
    */
@@ -396,6 +407,17 @@ function completionOf(item: CompletionItem, source: string): ServiceCompletion {
     else result.apply = item.insertText;
   }
   if (item.filterText !== undefined) result.filterText = item.filterText;
+  // The context tier the analysis spells in `sortText` (rank digit + name),
+  // for the editor to order by: the auto-import tier rides the
+  // standard-library rank with a `~` — the suffix that sorts past every
+  // identifier character — so it is seen half a step below the builtins,
+  // above the keywords. The member lists a `.` answers for carry no
+  // `sortText` and so no tier.
+  const sortText = item.sortText;
+  const digit = Number(sortText?.[0]);
+  if (sortText && !Number.isNaN(digit)) {
+    result.rank = digit + (sortText.includes("~") ? 0.5 : 0);
+  }
   if (item.additionalTextEdits !== undefined && item.additionalTextEdits.length > 0) {
     // The auto-imports' import line, in the source offsets the editor
     // applies alongside the picked insertion.
