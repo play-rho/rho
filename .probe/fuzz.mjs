@@ -13,7 +13,11 @@
 //           chains, char literals/escapes/astral code points, `pub fn`
 //           exports over boundary types, tuple destructuring and tuple
 //           match arms, and interpolation edge shapes (a close brace, a
-//           char, a block expr, literal braces), and the bounds pass's
+//           char, a block expr, literal braces), collection literals
+//           (`[a, b]`, `{k: v}`, `{a, b,}` with dedup and the one-element
+//           trailing comma, `[]` under an annotation, the Type.new() sugar
+//           with a Bytes.new(n) count, statement-leading brace blocks and
+//           block-with-tail), and the bounds pass's
 //           provable loop shapes — condition-length reads
 //           (`while k < a.len()`, the body reading exactly that array and
 //           changing no length), descending walks (`let mut j = a.len() - 1;
@@ -589,6 +593,100 @@ function genCastProgram(r) {
   return sprinkleComment(r, main);
 }
 
+/**
+ * Collection literals and the Type.new() sugar: annotated and unannotated
+ * array literals (nested rows, [] under an annotation), map literals over
+ * one legal key type with last-wins duplicate keys, set literals with
+ * dedup and the one-element trailing comma, the four constructor spellings
+ * (Bytes.new with a runtime count), statement-leading brace blocks that
+ * must stay blocks, and a block-with-tail in expression position. Every
+ * row is homogeneous and every key hashable, so the program compiles; the
+ * JS mirror pins main() exactly.
+ */
+function genCollectionLiteralProgram(r) {
+  let main = `fn main() -> i32 {\n  let mut x0 = 0;\n`;
+  let x0 = 0;
+  // An array literal, annotated or not: the element sum is the mirror.
+  const elems = Array.from({ length: r.int(1, 4) }, () => r.int(0, 99));
+  if (r.chance(0.5)) {
+    main += `  let a: Array[i32] = [${elems.join(", ")}];\n`;
+  } else {
+    main += `  let a = [${elems.join(", ")}];\n`;
+  }
+  main += `  for v in a {\n    x0 += v;\n  }\n`;
+  x0 += elems.reduce((s, v) => s + v, 0);
+  // [] under an annotation: the empty array, appended to.
+  if (r.chance(0.5)) {
+    main += `  let empty: Array[string] = [];\n  empty.push("e");\n  x0 += empty.len();\n`;
+    x0 += 1;
+  }
+  // A nested array literal: cells plus one per row.
+  if (r.chance(0.5)) {
+    const rows = [Array.from({ length: r.int(1, 2) }, () => r.int(0, 9)),
+                  Array.from({ length: r.int(1, 2) }, () => r.int(0, 9))];
+    main += `  let grid: Array[Array[i32]] = [${rows.map((row) => `[${row.join(", ")}]`).join(", ")}];\n  for row in grid {\n    for cell in row {\n      x0 += cell;\n    }\n    x0 += 1;\n  }\n`;
+    for (const row of rows) x0 += row.reduce((s, v) => s + v, 0) + 1;
+  }
+  // A map literal over one legal key type; a small key space forces
+  // duplicate keys, and the mirror is last-wins with the first-seen slot.
+  const keyType = r.pick(["string", "i32", "i64", "bool", "byte", "char"]);
+  const keyLit = (k) => {
+    switch (keyType) {
+      case "string": return `"k${k}"`;
+      case "i32": return `${k}i32`;
+      case "i64": return `${k}i64`;
+      case "bool": return k % 2 === 0 ? "true" : "false";
+      case "byte": return `${k}byte`;
+      default: return `'${String.fromCharCode(97 + (k % 26))}'`;
+    }
+  };
+  const entries = Array.from({ length: r.int(1, 4) }, () => [r.int(0, 4), r.int(1, 99)]);
+  const seen = new Map();
+  for (const [k, v] of entries) seen.set(k, v);
+  main += `  let m: Map[${keyType}, i32] = {${entries.map(([k, v]) => `${keyLit(k)}: ${v}`).join(", ")}};\n  x0 += m.len() * 10;\n`;
+  x0 += seen.size * 10;
+  const [lk, lv] = entries[entries.length - 1];
+  main += `  match m.get(${keyLit(lk)}) {\n    Some(v) => { x0 += v; }\n    None => { x0 += 1000; }\n  }\n`;
+  x0 += lv;
+  // A set literal: a small element space forces dedup; the one-element
+  // spelling keeps its trailing comma.
+  const setElems = Array.from({ length: r.int(1, 4) }, () => r.int(0, 3));
+  const unique = [...new Set(setElems)];
+  const setText = unique.length === 1 ? `{ ${unique[0]}, }` : `{${setElems.join(", ")}}`;
+  main += `  let s: Set[i32] = ${setText};\n  x0 += s.len();\n`;
+  x0 += unique.length;
+  // The constructor sugar, Bytes.new with a runtime count included.
+  if (r.chance(0.6)) {
+    const mult = r.int(2, 9);
+    const push = r.int(0, 9);
+    main += `  let a2: Array[i32] = Array.new();\n  a2.push(${push});\n  x0 += a2.len() * ${mult} + a2[0];\n`;
+    x0 += mult + push;
+    const cap = r.int(0, 40);
+    const byteVal = r.int(0, 255);
+    main += `  let buf: Bytes = Bytes.new(${cap});\n  buf.push(${byteVal});\n  x0 += buf.len() + buf[0] % 7;\n`;
+    x0 += 1 + (byteVal % 7);
+    main += `  let s2: Set[string] = Set.new();\n  s2.add("z");\n  x0 += s2.len();\n`;
+    x0 += 1;
+    const ik = r.int(1, 9);
+    main += `  let m2: Map[i64, i32] = Map.new();\n  m2.set(${ik}i64, ${r.int(1, 9)});\n  x0 += m2.len();\n`;
+    x0 += 1;
+  }
+  // Statement-leading braces stay blocks: a scoped binding never leaks.
+  if (r.chance(0.6)) {
+    const scoped = r.int(0, 99);
+    main += `  {\n    let scoped = ${scoped};\n    x0 += scoped;\n  }\n`;
+    x0 += scoped;
+  }
+  // A block with a tail in expression position: the tail is the value.
+  if (r.chance(0.4)) {
+    const tail = r.int(0, 9);
+    main += `  let bt = { ${tail} };\n  x0 += bt;\n`;
+    x0 += tail;
+  }
+  main += `  if x0 > 1000000 {\n    return 1;\n  }\n  return x0;\n}\n`;
+  return { src: sprinkleComment(r, main), expect: x0 };
+}
+
 /** `?` on Result values inside a `-> Result[..]` chain, unwrapped by match in main. */
 function genQuestionProgram(r) {
   const stringErr = r.chance(0.4);
@@ -953,7 +1051,8 @@ function genBoundsRefusalProgram(r) {
 // default run's wall time flat.
 function genProgram(r) {
   const roll = r.f();
-  if (roll < 0.20) return { src: genClassicProgram(r) };
+  if (roll < 0.15) return { src: genClassicProgram(r) };
+  if (roll < 0.20) return genCollectionLiteralProgram(r);
   if (roll < 0.26) return genBoundsProgram(r);
   if (roll < 0.30) return genBoundsRefusalProgram(r);
   if (roll < 0.37) return { src: genMatchProgram(r) };
