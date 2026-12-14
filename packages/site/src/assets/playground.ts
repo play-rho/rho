@@ -11,6 +11,7 @@ import examples from "examples:playground";
 import {
   attachCodeMirrorEditor,
   attachExportsPanel,
+  attachFixStrip,
   autocompletion,
   checkProjectProgram,
   compileProgram,
@@ -406,6 +407,12 @@ function showDiagnostics(diagnostics: readonly LocatedDiagnostic[]): void {
     diagnosticsList.textContent = t("pg.result.noDiagnostics");
     diagnosticsList.setAttribute("data-i18n", "pg.result.noDiagnostics");
   } else {
+    // The project's other tabs: where a missing import can come from. The
+    // server walks its own disk; the playground's side of the search is the
+    // sibling files of the active tab.
+    const siblings = [...files]
+      .filter(([name]) => name !== activeFile)
+      .map(([path, source]) => ({ path, source }));
     for (const diagnostic of diagnostics) {
       const item = el("li", "", "");
       const jump = el("button", diagnostic.severity === "warning" ? "is-warning" : "", "");
@@ -421,6 +428,15 @@ function showDiagnostics(diagnostics: readonly LocatedDiagnostic[]): void {
       );
       jump.addEventListener("click", () => editor.revealRange(diagnostic.start, diagnostic.end));
       item.append(jump);
+      // The quick fixes the diagnostic carries: a strip under the entry that
+      // lists them and applies the chosen one to the editor — the
+      // playground's lightbulb.
+      if (service !== undefined) {
+        const fixes = service.quickFixes(editor.getText(), diagnostic.start, diagnostic.end, siblings);
+        attachFixStrip(item, editor, fixes, {
+          toggle: (count) => tf("pg.fix.available", { count, plural: count === 1 ? "" : "es" }),
+        });
+      }
       diagnosticsList.append(item);
     }
   }

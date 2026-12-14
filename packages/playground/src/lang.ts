@@ -34,6 +34,7 @@ import {
 } from "@play-rho/lsp/analysis";
 import type { CompilerApi } from "./api.js";
 import { locateDiagnostics, type LocatedDiagnostic } from "./core.js";
+import { quickFixesOf, type ServiceQuickFix } from "./fixes.js";
 
 /** What kind of item a completion offers, as a CSS- and UI-friendly name. */
 export type ServiceCompletionKind =
@@ -55,6 +56,13 @@ export interface ServiceCompletion {
   kind?: ServiceCompletionKind;
   /** The text that replaces the typed word when the item is picked, when it is not the label. */
   apply?: string;
+  /**
+   * An LSP snippet template (`$1` tab stops, `$0` the final cursor) that
+   * replaces the typed word when the item is picked: the whole-form keyword
+   * templates (`fn $1() {\n  $0\n}`), the trait-method stubs, the struct
+   * literal sugar. The editor expands it and walks the tab stops.
+   */
+  snippet?: string;
   /** The text the typed word is matched against, when it is not the label. */
   filterText?: string;
 }
@@ -198,6 +206,19 @@ export interface LanguageService {
    * does not parse — comes back untouched.
    */
   format(source: string): string | undefined;
+  /**
+   * The quick fixes whose diagnostics the `[start, end)` offsets cover: the
+   * turbofish removal, the close-name rename suggestion, the import of an
+   * unknown name when exactly one `siblings` file pub-exports it, and — over
+   * a trait impl with unimplemented methods — the action that inserts the
+   * missing stubs. The same fixes the language server serves as code actions.
+   */
+  quickFixes(
+    source: string,
+    start: number,
+    end: number,
+    siblings?: ReadonlyArray<{ path: string; source: string }>,
+  ): ServiceQuickFix[];
 }
 
 /**
@@ -278,7 +299,12 @@ function completionOf(item: CompletionItem): ServiceCompletion {
   if (item.detail !== undefined) result.detail = item.detail;
   const kind = completionKindName(item.kind);
   if (kind !== undefined) result.kind = kind;
-  if (item.insertText !== undefined) result.apply = item.insertText;
+  if (item.insertText !== undefined) {
+    // A snippet-format insert text is a template with tab stops, not a
+    // literal: it rides in `snippet` and the editor expands it.
+    if (item.insertTextFormat === 2) result.snippet = item.insertText;
+    else result.apply = item.insertText;
+  }
   if (item.filterText !== undefined) result.filterText = item.filterText;
   return result;
 }
@@ -418,6 +444,10 @@ export function createLanguageService(api: CompilerApi): LanguageService {
         return undefined;
       }
       return result.text;
+    },
+
+    quickFixes(source, start, end, siblings) {
+      return quickFixesOf(api, docFor(source), start, end, siblings ?? []);
     },
   };
 }

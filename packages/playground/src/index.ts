@@ -106,3 +106,10 @@ export {
   type ServiceSymbolKind,
   type ServiceTextEdit,
 } from "./lang.js";
+export {
+  quickFixesOf,
+  applyQuickFix,
+  attachFixStrip,
+  type ServiceQuickFix,
+  type SiblingSource,
+} from "./fixes.js";

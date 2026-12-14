@@ -13,7 +13,9 @@
  *   `vscode.languages.getDiagnostics` (source === "rho"; every later query
  *   waits for them first),
  * - the editor-facing providers are reachable through the commands the UI
- *   runs: completions, hover, outline symbols, references, go-to-definition,
+ *   runs: completions (with the whole-form keyword snippets), hover, outline
+ *   symbols, references, go-to-definition, quick fixes (the lightbulb's code
+ *   actions, applied for real until the program compiles),
  * - format-on-save rewrites a saved file on disk (the whole-document format
  *   path through the language server),
  * - the `rho` task type provides build tasks and running one maps the real
@@ -135,6 +137,64 @@ function run() {
     const definitionList = Array.isArray(definitions) ? definitions : [definitions];
     assert.equal(definitionList.length, 1);
     assert.equal(definitionList[0].range.start.line, 1, "the let binding");
+
+    // ---------------------------------------------------------------------
+    // Code actions (the lightbulb): a fixable program carries the turbofish
+    // removal and the missing-import insertion, completions carry the
+    // whole-form keyword snippets, and applying the fixes leaves a compiling
+    // program. The `type` command flakes on focus, so the document is fixed
+    // through applyEdit, the way the lightbulb menu applies a quick fix.
+    // ---------------------------------------------------------------------
+    const fixablePath = process.env.RHO_SMOKE_FIXABLE;
+    const helperPath = process.env.RHO_SMOKE_HELPER;
+    assert.ok(fixablePath, "RHO_SMOKE_FIXABLE is not set");
+    assert.ok(helperPath, "RHO_SMOKE_HELPER is not set");
+    const fixableUri = vscode.Uri.file(fixablePath);
+    const fixableDoc = await vscode.workspace.openTextDocument(fixableUri);
+    await vscode.window.showTextDocument(fixableDoc);
+    await until(
+      "the fixable program's rho diagnostics",
+      () => vscode.languages.getDiagnostics(fixableUri).some((d) => d.source === "rho"),
+    );
+
+    const wholeFile = new vscode.Range(new vscode.Position(0, 0), new vscode.Position(99, 0));
+    const requestActions = () =>
+      vscode.commands.executeCommand("vscode.executeCodeActionProvider", fixableUri, wholeFile);
+
+    // Completions carry the whole-form keyword snippets: picking `fn` leaves
+    // a template, not a bare keyword.
+    const suggestions = await vscode.commands.executeCommand(
+      "vscode.executeCompletionItemProvider",
+      fixableUri,
+      new vscode.Position(0, 0),
+    );
+    const suggestionItems = Array.isArray(suggestions) ? suggestions : (suggestions && suggestions.items) || [];
+    const fnItem = suggestionItems.find((item) => item.label === "fn");
+    assert.ok(fnItem, "the fn keyword is completable");
+    assert.ok(fnItem.insertText instanceof vscode.SnippetString, "fn completes as a snippet");
+    assert.match(fnItem.insertText.value, /\{\n\s+\$0\n\s*\}/, "the snippet template has a body line and cursor");
+
+    // Apply the quick fixes the way the lightbulb menu does — one edit at a
+    // time, re-asking between (the second fix's ranges are the new text's) —
+    // until the program compiles: no rho diagnostics remain. The edits land
+    // in the open document; the server's didChange drives the diagnostics.
+    const importFix = (await requestActions()).find((a) => a.title.includes('Import "helper.rho"'));
+    assert.ok(importFix, "the unknown helper fn gets the missing-import fix");
+    assert.ok(await vscode.workspace.applyEdit(importFix.edit), "the import fix applies");
+    await until("the import fix to settle", () => fixableDoc.getText().includes('import "helper.rho";'));
+
+    const turbofish = (await requestActions()).find((a) => a.title.includes("Remove explicit type arguments"));
+    assert.ok(turbofish, "the turbofish hint gets a quick fix");
+    assert.ok(await vscode.workspace.applyEdit(turbofish.edit), "the turbofish fix applies");
+
+    await until(
+      "the fixed program to compile clean",
+      () => vscode.languages.getDiagnostics(fixableUri).filter((d) => d.source === "rho").length === 0,
+    );
+    const fixedText = fixableDoc.getText();
+    assert.ok(fixedText.includes("id(5)"), "the turbofish group is gone, the call stays");
+    assert.ok(!fixedText.includes("id[i32]"), "no explicit type arguments remain");
+    assert.match(fixedText, /^import "helper\.rho";/, "the import line was inserted at the top");
 
     // ---------------------------------------------------------------------
     // Format-on-save: open a messy document, dirty it without typing (the

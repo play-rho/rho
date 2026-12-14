@@ -11,6 +11,7 @@ import {
   type CompletionContext,
   type CompletionResult,
   type CompletionSource,
+  snippet,
 } from "@codemirror/autocomplete";
 import {
   Decoration,
@@ -47,11 +48,22 @@ const CM_TYPE: Record<ServiceCompletionKind, string> = {
   trait: "interface",
 };
 
+/**
+ * The LSP snippet tab stops (`$1`, `$2`, `$0`) as CodeMirror spellings
+ * (`${1}`, …), which `snippet` parses into selectable fields.
+ */
+function toCmSnippetTemplate(lspSnippet: string, indent: string): string {
+  return lspSnippet
+    .replace(/(?<!\\)\$(\d+)/g, (_match, digits: string) => `\${${digits}}`)
+    .replaceAll("\n", `\n${indent}`);
+}
+
 function toCmCompletion(item: {
   label: string;
   detail?: string;
   kind?: ServiceCompletionKind;
   apply?: string;
+  snippet?: string;
   filterText?: string;
 }): Completion {
   // CodeMirror matches what is typed against `label` and inserts it, so an
@@ -62,7 +74,32 @@ function toCmCompletion(item: {
   if (item.filterText !== undefined) completion.displayLabel = item.label;
   if (item.kind !== undefined) completion.type = CM_TYPE[item.kind];
   if (item.detail !== undefined) completion.detail = item.detail;
-  if (item.apply !== undefined) completion.apply = item.apply;
+  if (item.snippet !== undefined) {
+    // A snippet template expands into a whole form with tab stops (the
+    // whole-form keywords, the trait-method stubs, the struct literal). The
+    // template's own indent is relative to the cursor's line, the way the
+    // language server means it — so a `fn` picked inside a nested block
+    // still leaves its closing brace on the block's own column. A template
+    // that starts on its own line (the trait-method stubs, offered right
+    // after the impl body's `{`) keeps that newline only when the caret's
+    // line already has content; on a fresh line it would only add a blank.
+    // And picked mid-line, its lines sit one step in from the caret's line —
+    // the stub belongs to the body the `{` opens, not to the header's own
+    // column.
+    completion.apply = (view, completion, from, to) => {
+      const lspSnippet = item.snippet!;
+      const line = view.state.doc.lineAt(from);
+      const before = line.text.slice(0, from - line.from);
+      const freshLine = before.trim() === "";
+      const startsOwnLine = lspSnippet.startsWith("\n");
+      const template = startsOwnLine && freshLine ? lspSnippet.slice(1) : lspSnippet;
+      const indent =
+        startsOwnLine && !freshLine ? `${/^\s*/.exec(before)![0] ?? ""}  ` : (/^\s*/.exec(before)![0] ?? "");
+      snippet(toCmSnippetTemplate(template, indent))(view, completion, from, to);
+    };
+  } else if (item.apply !== undefined) {
+    completion.apply = item.apply;
+  }
   return completion;
 }
 

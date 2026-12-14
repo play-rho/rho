@@ -418,7 +418,7 @@ describe("code actions", () => {
     const fix = actions.find((action) => action.title.includes("Remove explicit type arguments"));
     assert.ok(fix !== undefined, JSON.stringify(actions.map((a) => a.title)));
     assert.equal(fix.kind, "quickfix");
-    assert.equal(fix.diagnostics.length, 1);
+    assert.equal(fix.diagnostics?.length, 1);
     const edits = fix.edit.changes[TURBOFISH_URI]!;
     assert.equal(edits.length, 1);
     const fixed = applyEdits(TURBOFISH_SOURCE, edits);
@@ -524,10 +524,13 @@ describe("code actions", () => {
       let fix = actions.find((action) => action.title === 'Import "vec.rho"');
       assert.ok(fix !== undefined, JSON.stringify(actions.map((a) => a.title)));
       let edits = fix!.edit.changes[uri]!;
+      // Two edits: the import line, and the use qualified through the
+      // imported module — the import alone leaves the name unreachable.
+      assert.equal(edits.length, 2);
       assert.deepEqual(applyEdits(withoutImport, edits), [
         'import "vec.rho";',
         "fn main() -> i32 {",
-        "  make(1, 2)",
+        "  vec::make(1, 2)",
         "}",
         "",
       ].join("\n"));
@@ -545,6 +548,7 @@ describe("code actions", () => {
       edits = fix!.edit.changes[uri]!;
       const spliced = applyEdits(withImport, edits);
       assert.match(spliced, /^import "side\.rho";\nimport "vec\.rho";\n\nfn main/, "inserted after the last import");
+      assert.match(spliced, /vec::make\(1, 2\)/, "the use is qualified through the imported module");
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -1053,5 +1057,145 @@ describe("workspace symbols", () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("code actions: implement the missing trait methods", () => {
+  const applyEditAt = (source: string, edit: LspTextEdit): string => {
+    const at = (p: LspPosition): number => {
+      let offset = 0;
+      for (let line = 0; line < p.line; line++) offset = source.indexOf("\n", offset) + 1;
+      return offset + p.character;
+    };
+    const start = at(edit.range.start);
+    return source.slice(0, start) + edit.newText + source.slice(at(edit.range.end));
+  };
+
+  const IMPL_SOURCE = [
+    "trait Draw {",
+    "  fn area(self) -> i32;",
+    "  fn name(self) -> string;",
+    "  fn draw(self) -> i32;",
+    "}",
+    "",
+    "struct Point {",
+    "  x: i32,",
+    "}",
+    "",
+    "impl Draw for Point {",
+    "  fn draw(self) -> i32 {",
+    "    self.x",
+    "  }",
+    "}",
+    "",
+  ].join("\n");
+  const IMPL_URI = "file:///workspace/impl-missing.rho";
+
+  it("a range inside the impl offers to implement exactly the missing methods", () => {
+    const h = createHarness();
+    h.open(IMPL_URI, IMPL_SOURCE);
+    // The caret on the impl's own line: the action answers without any
+    // diagnostic to attach to — the impl body is the reason it is offered.
+    const actions = h.request("textDocument/codeAction", {
+      textDocument: { uri: IMPL_URI },
+      range: { start: { line: 10, character: 4 }, end: { line: 10, character: 4 } },
+      context: { diagnostics: [] },
+    }) as CodeAction[];
+    const implement = actions.find((action) => action.title.includes("Implement the 2 missing Draw methods"));
+    assert.ok(implement !== undefined, JSON.stringify(actions.map((a) => a.title)));
+    assert.equal(implement.kind, "quickfix");
+    const edits = implement.edit.changes[IMPL_URI]!;
+    assert.equal(edits.length, 1);
+
+    const fixed = applyEditAt(IMPL_SOURCE, edits[0]!);
+    assert.ok(fixed.includes("fn area(self) -> i32 {"), "the area stub");
+    assert.ok(fixed.includes('fn name(self) -> string {'), "the name stub");
+    // The stubs go to the TOP of the body, in trait order, ahead of `draw`.
+    const areaAt = fixed.indexOf("fn area");
+    const nameAt = fixed.indexOf("fn name");
+    const drawAt = fixed.indexOf("fn draw");
+    assert.ok(areaAt < nameAt && nameAt < drawAt, "trait order, ahead of the existing method");
+  });
+
+  it("the inserted stubs are already in the formatter's shape and compile", async () => {
+    const { formatResult, check } = await import("@play-rho/compiler");
+    const h = createHarness();
+    h.open(IMPL_URI, IMPL_SOURCE);
+    const actions = h.request("textDocument/codeAction", {
+      textDocument: { uri: IMPL_URI },
+      range: { start: { line: 10, character: 4 }, end: { line: 10, character: 4 } },
+      context: { diagnostics: [] },
+    }) as CodeAction[];
+    const implement = actions.find((action) => action.title.startsWith("Implement the 2 missing"))!;
+    const fixed = applyEditAt(IMPL_SOURCE, implement.edit.changes[IMPL_URI]![0]!);
+    const formatted = formatResult(fixed);
+    assert.equal(
+      formatted.text,
+      fixed,
+      `the stubs are formatter-clean (formatter would change to:\n${formatted.text})`,
+    );
+    const checked = check(fixed);
+    assert.deepEqual(
+      checked.diagnostics.map((d) => d.message),
+      [],
+      "the stub bodies compile: `0` for i32, an empty string for string",
+    );
+  });
+
+  it("an impl that misses nothing, a plain impl and an unknown trait offer nothing", () => {
+    const h = createHarness();
+    const complete = IMPL_SOURCE.replace(
+      "impl Draw for Point {\n  fn draw",
+      "impl Draw for Point {\n  fn area(self) -> i32 {\n    self.x\n  }\n  fn name(self) -> string {\n    \"\"\n  }\n  fn draw",
+    );
+    for (const [name, source] of [
+      ["complete", complete],
+      ["plain", "struct P {\n  x: i32,\n}\n\nimpl P {\n  fn get(self) -> i32 {\n    self.x\n  }\n}\n"],
+      ["operator", "struct P {\n  x: i32,\n}\n\nimpl Add for P {\n}\n"],
+    ] as const) {
+      const uri = `file:///workspace/impl-${name}.rho`;
+      h.open(uri, source);
+      const actions = h.request("textDocument/codeAction", {
+        textDocument: { uri },
+        range: { start: { line: 0, character: 0 }, end: { line: source.split("\n").length, character: 0 } },
+        context: { diagnostics: [] },
+      }) as CodeAction[];
+      assert.deepEqual(
+        actions.filter((action) => action.title.includes("Implement the")),
+        [],
+        `${name} has no missing-methods action`,
+      );
+    }
+  });
+
+  it("a unit-returning method stubs an empty body", async () => {
+    const { formatResult, check } = await import("@play-rho/compiler");
+    const h = createHarness();
+    const source = [
+      "trait Log {",
+      "  fn note(self, message: string);",
+      "}",
+      "",
+      "struct S {",
+      "  n: i32,",
+      "}",
+      "",
+      "impl Log for S {",
+      "}",
+      "",
+    ].join("\n");
+    const uri = "file:///workspace/impl-unit.rho";
+    h.open(uri, source);
+    const actions = h.request("textDocument/codeAction", {
+      textDocument: { uri },
+      range: { start: { line: 8, character: 4 }, end: { line: 8, character: 4 } },
+      context: { diagnostics: [] },
+    }) as CodeAction[];
+    const implement = actions.find((action) => action.title.startsWith("Implement the 1 missing"))!;
+    assert.ok(implement !== undefined);
+    const fixed = applyEditAt(source, implement.edit.changes[uri]![0]!);
+    assert.ok(fixed.includes("fn note(self, message: string) {}"), `the unit stub: ${fixed}`);
+    assert.equal(formatResult(fixed).text, fixed, "the unit stub is formatter-clean");
+    assert.deepEqual(check(fixed).diagnostics.map((d) => d.message), [], "the stub compiles");
   });
 });

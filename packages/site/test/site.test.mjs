@@ -174,7 +174,14 @@ describe("built website", () => {
     // resolve across the tabs the way the CLI resolves a project, per-tab
     // diagnostics with an imported module's problem surfaced on the root's
     // import line, and the bilingual copy for the strip.
-    assert.ok(gzipKb("playground.js") < 162, "playground.js grew past its budget");
+    // 162 -> 163: the quick-fix strip under each diagnostic (the LSP's
+    // mechanical fixes — turbofish removal, close-name rename, import with
+    // the use qualified through its module, the implement-the-missing-trait-
+    // methods action — as buttons that apply to the editor) and the
+    // whole-form completion snippets (fn/impl/for/… templates with tab
+    // stops, the trait-method stubs, the struct-literal sugar), whose
+    // context-aware ranking lives in the shared analysis this bundle carries.
+    assert.ok(gzipKb("playground.js") < 163, "playground.js grew past its budget");
     // 1.7 -> 1.9: the worker answers export calls too — callRhoExport shares
     // nearly its whole path with executeProgram (instantiate, trap decode).
     assert.ok(gzipKb("run-worker.js") < 2, "run-worker.js grew past its budget");
@@ -1056,6 +1063,145 @@ describe("website in a real browser", () => {
       await new Promise((resolve) => setTimeout(resolve, 200));
       await enter();
       assert.match(await text(), /fn charge\(p: dyn Payable\) -> i32/);
+      assert.deepEqual(page.problems, []);
+    } finally {
+      await page.close();
+    }
+  });
+
+  it("playground: a brace-bearing keyword completes as a whole form, and a trait impl's missing methods complete first", { skip }, async () => {
+    const page = await browser.open({ url: `${server.origin}/playground/` });
+    try {
+      await page.waitFor("document.querySelector('#output .value') !== null");
+      const text = () => page.evaluate("window.rhoPlayground.editor.getText()");
+      const enter = () =>
+        page.evaluate(
+          "(() => { const el = document.querySelector('.cm-content'); el.focus(); el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true })); return true; })()",
+        );
+      const type = (typed) =>
+        page.evaluate(`window.rhoPlayground.editor.type(${JSON.stringify(typed)})`);
+      const popupLabels = () =>
+        page.evaluate(
+          "[...document.querySelectorAll('.cm-tooltip-autocomplete .cm-completionLabel')].map((node) => node.textContent)",
+        );
+
+      // Completing `fn` inserts the whole form — parameter list, body on its
+      // own line, closing brace — with the cursor on the name, not a bare
+      // keyword.
+      await page.evaluate("window.rhoPlayground.editor.setText(''); window.rhoPlayground.editor.focus(); true");
+      await type("fn");
+      await page.waitFor("document.querySelectorAll('.cm-tooltip-autocomplete li').length > 0");
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      await enter();
+      assert.equal(await text(), "fn () {\n  \n}", "the fn template: empty name field, body line, closing brace");
+
+      // Inside `impl Trait for T { }`, the trait's not-yet-implemented
+      // methods lead the list and expand into whole stubs with the trait's
+      // own signature.
+      const program = [
+        "trait Payable {",
+        "  fn total(self) -> i32;",
+        "  fn name(self) -> string;",
+        "}",
+        "",
+        "struct Order {",
+        "  id: i32,",
+        "}",
+        "",
+        "impl Payable for Order {",
+        "  fn total(self) -> i32 {",
+        "    self.id",
+        "  }",
+        "}",
+        "",
+      ].join("\n");
+      await page.evaluate(`window.rhoPlayground.editor.setText(${JSON.stringify(program)})`);
+      await page.evaluate(
+        "(() => { const editor = window.rhoPlayground.editor; editor.setCaret(editor.getText().indexOf('impl Payable for Order {') + 'impl Payable for Order {'.length); editor.focus(); return true; })()",
+      );
+      // Typing filters the popup the way a visitor's keystrokes do: at the
+      // impl body's top level, `na` means the trait's missing method.
+      await type("na");
+      await page.waitFor("document.querySelectorAll('.cm-tooltip-autocomplete li').length > 0");
+      const offered = await popupLabels();
+      assert.equal(offered[0], "name", `the missing method leads the list: ${offered.join(", ")}`);
+      assert.ok(!offered.includes("total"), "the implemented trait method is not re-offered as a stub");
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      await enter();
+      assert.match(
+        await text(),
+        /impl Payable for Order \{\n  fn name\(self\) -> string \{\n    \n  \}\n/,
+        "the stub lands on its own line in the impl body, at the body's indent",
+      );
+      assert.deepEqual(page.problems, []);
+    } finally {
+      await page.close();
+    }
+  });
+
+  it("playground: a diagnostic carries its quick fixes, and applying one leaves the program compiling", { skip }, async () => {
+    const page = await browser.open({ url: `${server.origin}/playground/` });
+    try {
+      await page.waitFor("document.querySelector('#output .value') !== null");
+      // The turbofish: the one mechanical fix the checker's hint carries.
+      const program = [
+        "fn id[T](x: T) -> T {",
+        "  x",
+        "}",
+        "",
+        "fn main() -> i32 {",
+        "  id[i32](5)",
+        "}",
+        "",
+      ].join("\n");
+      await page.evaluate(`window.rhoPlayground.editor.setText(${JSON.stringify(program)})`);
+      await page.waitFor("document.querySelectorAll('.cm-lintRange-error').length >= 1");
+      await page.waitFor("document.querySelector('#diagnostics .rho-fixes-toggle') !== null");
+      assert.match(
+        await page.evaluate("document.querySelector('#diagnostics .rho-fixes-toggle').textContent"),
+        /quick fix/,
+      );
+      await page.click("#diagnostics .rho-fixes-toggle");
+      await page.waitFor("document.querySelector('#diagnostics .rho-fix-apply') !== null");
+      // Several fixes may share the diagnostic's line; the strip names each.
+      await page.evaluate(
+        "(() => { const fix = [...document.querySelectorAll('#diagnostics .rho-fix-apply')].find((button) => button.textContent.includes('Remove explicit type arguments')); if (fix === undefined) throw new Error('no turbofish fix offered'); fix.click(); return true; })()",
+      );
+      assert.match(await page.evaluate("window.rhoPlayground.editor.getText()"), /id\(5\)/);
+      await page.click("#run");
+      await page.waitFor("document.querySelector('#output .value').textContent.trim() === 'main() → 5'");
+      assert.deepEqual(page.problems, []);
+    } finally {
+      await page.close();
+    }
+  });
+
+  it("playground: a missing import gets the fix from a sibling tab, import and qualified use included", { skip }, async () => {
+    const page = await browser.open({ url: `${server.origin}/playground/` });
+    try {
+      await page.waitFor("document.querySelector('#output .value') !== null");
+      const vec = "pub fn triple(n: i32) -> i32 {\n  n * 3\n}\n";
+      await page.evaluate(`window.rhoPlayground.project.addFile('vec.rho')`);
+      await page.evaluate(`window.rhoPlayground.project.write('vec.rho', ${JSON.stringify(vec)})`);
+      await page.evaluate("window.rhoPlayground.project.switchTo('main.rho')");
+      const program = "fn main() -> i32 {\n  let n = triple(3);\n  n\n}\n";
+      await page.evaluate(`window.rhoPlayground.editor.setText(${JSON.stringify(program)})`);
+      await page.waitFor("document.querySelectorAll('.cm-lintRange-error').length >= 1");
+      await page.waitFor("document.querySelector('#diagnostics .rho-fixes-toggle') !== null");
+      await page.click("#diagnostics .rho-fixes-toggle");
+      await page.waitFor("document.querySelector('#diagnostics .rho-fix-apply') !== null");
+      assert.match(
+        await page.evaluate("document.querySelector('#diagnostics .rho-fix-apply').textContent"),
+        /Import "vec\.rho"/,
+      );
+      await page.click("#diagnostics .rho-fix-apply");
+      assert.match(
+        await page.evaluate("window.rhoPlayground.editor.getText()"),
+        /import "vec\.rho";\n[\s\S]*vec::triple\(3\)/,
+        "the import line and the use spelled through its module",
+      );
+      await page.click("#run");
+      await page.waitFor("document.querySelector('#output .value').textContent.trim() === 'main() → 9'");
       assert.deepEqual(page.problems, []);
     } finally {
       await page.close();

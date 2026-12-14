@@ -31,6 +31,7 @@ type Expr = Compiler.Expr;
 type ExternDecl = Compiler.ExternDecl;
 type FnDecl = Compiler.FnDecl;
 type FnSignature = Compiler.FnSignature;
+type ImplDecl = Compiler.ImplDecl;
 type LetStmt = Compiler.LetStmt;
 type Module = Compiler.Module;
 type PathExpr = Compiler.PathExpr;
@@ -44,6 +45,7 @@ type StructDef = Compiler.StructDef;
 type StructField = Compiler.StructField;
 type Token = Compiler.Token;
 type TraitDecl = Compiler.TraitDecl;
+type TraitMethodSig = Compiler.TraitMethodSig;
 type TypeExpr = Compiler.TypeExpr;
 type TypeParamBound = Compiler.TypeParamBound;
 type VariantPat = Compiler.VariantPat;
@@ -185,8 +187,22 @@ export interface CompletionItem {
   detail?: string;
   documentation?: string | MarkupContent;
   insertText?: string;
+  /**
+   * The format of `insertText`: 1 (or absent) is plain text, 2 is an LSP
+   * snippet — `$1`/`$2`… tab stops, `$0` the final cursor. The whole-form
+   * keyword templates and the trait-method stubs are snippets.
+   */
+  insertTextFormat?: 1 | 2;
   /** The text a client matches the typed word against, when it is not the label. */
   filterText?: string;
+  /**
+   * The relevance rank the client sorts by (LSP sorts on `sortText` when it
+   * is present): the first character is the context rank — locals above
+   * declarations above the standard library above keywords above builtin
+   * types — the rest is the name, so a list never puts `Array` above a
+   * local that matches the same prefix.
+   */
+  sortText?: string;
 }
 
 export const SymbolKind = {
@@ -250,6 +266,30 @@ export const RHO_KEYWORDS: readonly string[] = [
   "as",
   "dyn",
 ];
+
+/**
+ * The keywords a completion expands into a whole form (LSP snippet syntax:
+ * `$1`/`$2` tab stops, `$0` the final cursor), not a bare word. Every
+ * brace-bearing form carries its body on the next line at one indent step —
+ * picking `fn` never leaves a bare `fn` that the braces, the parameter list
+ * and the newline still have to be typed for. The 2-space indent matches the
+ * formatter, so a picked template is already in formatted shape. The
+ * remaining keywords (`let`, `return`, `break`, …) have no braces to forget
+ * and stay bare.
+ */
+const KEYWORD_SNIPPETS: Readonly<Record<string, string>> = {
+  fn: "fn $1() {\n  $0\n}",
+  struct: "struct $1 {\n  $0\n}",
+  enum: "enum $1 {\n  $0\n}",
+  trait: "trait $1 {\n  $0\n}",
+  impl: "impl $1 for $2 {\n  $0\n}",
+  for: "for $1 in $2 {\n  $0\n}",
+  while: "while $1 {\n  $0\n}",
+  if: "if $1 {\n  $0\n}",
+  else: "else {\n  $0\n}",
+  match: "match $1 {\n  $0\n}",
+  import: 'import "$1";$0',
+};
 
 export interface BuiltinTypeInfo {
   name: string;
@@ -2206,9 +2246,11 @@ function hoverForQualifiedItem(
  * when the characters before the word resolve to a typed receiver or an enum,
  * and otherwise only what the position can take — types where a type is
  * written, trait names where a bound or a `dyn` is written, and elsewhere
- * in-file declarations, in-scope locals, builtin types, builtin functions and
- * keywords, in that order. Pure and synchronous: it reads the analysis tables
- * of `doc`, never recompiles anything.
+ * in-scope locals, in-file declarations, the builtin functions, keywords and
+ * builtin types, ranked in that order of relevance. When a partial word is
+ * typed, only the names matching it come back — in any position. Pure and
+ * synchronous: it reads the analysis tables of `doc`, never recompiles
+ * anything.
  */
 export function completionsAt(doc: AnalysisDoc, position: LspPosition): CompletionItem[] {
   const offset = positionToOffset(doc.text, position);
@@ -2218,149 +2260,237 @@ export function completionsAt(doc: AnalysisDoc, position: LspPosition): Completi
   while (prefixStart > 0 && isIdentCharCode(doc.text.charCodeAt(prefixStart - 1))) {
     prefixStart--;
   }
+  const prefix = doc.text.slice(prefixStart, offset);
 
   // Trigger `.`: complete the receiver type's fields and methods, filtered to
   // the partial member name being typed (clients filter again their own way).
   if (prefixStart >= 1 && doc.text.charCodeAt(prefixStart - 1) === 46 /* '.' */) {
     const dotItems = dotCompletions(doc, prefixStart - 1, offset);
     if (dotItems !== undefined) {
-      return filterByPrefix(dotItems, doc.text.slice(prefixStart, offset));
+      return filterByPrefix(dotItems, prefix);
     }
   }
 
-  // Trigger `::`: complete variants when qualifier resolves to a known enum.
+  // Trigger `::`: complete variants when qualifier resolves to a known enum,
+  // filtered to the partial variant name like every other trigger.
   if (prefixStart >= 2 && doc.text.slice(prefixStart - 2, prefixStart) === "::") {
     const variantItems = colonColonCompletions(doc, prefixStart - 2);
     if (variantItems !== undefined) {
-      return variantItems;
+      return filterByPrefix(variantItems, prefix);
     }
   }
 
-  return generalCompletions(doc, prefixStart);
+  return generalCompletions(doc, prefixStart, offset);
 }
 
 /**
- * The completions for a name whose partial identifier starts at `offset`,
- * chosen by what that position asks for (`nameContextAt`). A trait's bare
- * name is never a type: a type position offers it as a `dyn Trait` item that
- * replaces the typed word with the whole spelling, a trait position offers it
- * bare, and a value position leaves it out.
+ * The context ranks a completion list is ordered — and `sortText`-marked —
+ * by: a trait impl's missing methods first (they are the reason the cursor
+ * is inside the body at all), then the identifiers in scope, then the file's
+ * own declarations, the standard library's functions, the keywords, and the
+ * builtin types last — `Array` must never outrank a local that matches the
+ * same prefix.
  */
-function generalCompletions(doc: AnalysisDoc, offset: number): CompletionItem[] {
+const RANK_MISSING_METHOD = 0;
+const RANK_LOCAL = 1;
+const RANK_DECL = 2;
+const RANK_STD = 3;
+const RANK_KEYWORD = 4;
+const RANK_TYPE = 5;
+
+/** `sortText` = rank digit + name, so the client's sort keeps this order and alphabetizes within a rank. */
+function atRank(rank: number, item: CompletionItem): CompletionItem {
+  return {
+    ...item,
+    sortText: `${rank}${(item.filterText ?? item.label).toLowerCase()}`,
+  };
+}
+
+/**
+ * The completions for a name whose partial identifier starts at `prefixStart`
+ * (the cursor at `cursorOffset`), chosen by what that position asks for
+ * (`nameContextAt`). A trait's bare name is never a type: a type position
+ * offers it as a `dyn Trait` item that replaces the typed word with the whole
+ * spelling, a trait position offers it bare, and a value position leaves it
+ * out. When a prefix is typed, only the names matching it (case
+ * insensitively, the way editors match) come back — in every position.
+ */
+function generalCompletions(doc: AnalysisDoc, prefixStart: number, cursorOffset: number): CompletionItem[] {
   const items: CompletionItem[] = [];
   const seen = new Set<string>();
-  const add = (item: CompletionItem): void => {
+  const add = (item: CompletionItem, rank: number): void => {
     if (seen.has(item.label)) return;
     seen.add(item.label);
-    items.push(item);
+    items.push(atRank(rank, item));
   };
   const declaredTypes = (): void => {
     for (const item of doc.module.items) {
       if (item.kind === "StructDecl" && item.name !== "<error>") {
-        add({ label: item.name, kind: CompletionItemKind.Struct, detail: `struct ${item.name}` });
+        add({ label: item.name, kind: CompletionItemKind.Struct, detail: `struct ${item.name}` }, RANK_DECL);
       } else if (item.kind === "EnumDecl" && item.name !== "<error>") {
-        add({ label: item.name, kind: CompletionItemKind.Enum, detail: `enum ${item.name}` });
+        add({ label: item.name, kind: CompletionItemKind.Enum, detail: `enum ${item.name}` }, RANK_DECL);
       }
     }
   };
 
+  const offset = prefixStart;
   const context = nameContextAt(doc, offset);
   switch (context) {
     case "trait": {
       for (const trait of declaredTraits(doc.module)) {
-        add({ label: trait.name, kind: CompletionItemKind.Interface, detail: formatTraitDecl(trait) });
+        add({ label: trait.name, kind: CompletionItemKind.Interface, detail: formatTraitDecl(trait) }, RANK_DECL);
       }
-      return items;
+      return filterByPrefix(items, doc.text.slice(prefixStart, cursorOffset));
     }
     case "cast":
     case "type": {
       for (const builtin of RHO_BUILTIN_TYPES) {
         // A cast names a numeric type, `byte` or `char`; nothing else is a target.
         if (context === "cast" && !CAST_TYPES.includes(builtin.name)) continue;
-        add({
-          label: builtin.name,
-          kind: CompletionItemKind.Class,
-          detail: builtin.detail,
-          documentation: builtin.documentation,
-        });
+        add(
+          {
+            label: builtin.name,
+            kind: CompletionItemKind.Class,
+            detail: builtin.detail,
+            documentation: builtin.documentation,
+          },
+          RANK_TYPE,
+        );
       }
       if (context === "type") {
         declaredTypes();
         for (const param of typeParamsInScope(doc, offset)) {
-          add({ label: param, kind: CompletionItemKind.TypeParameter, detail: "type parameter" });
+          add({ label: param, kind: CompletionItemKind.TypeParameter, detail: "type parameter" }, RANK_TYPE);
         }
       }
-      add({ label: "dyn", kind: CompletionItemKind.Keyword, detail: "keyword" });
+      add({ label: "dyn", kind: CompletionItemKind.Keyword, detail: "keyword" }, RANK_KEYWORD);
       for (const trait of declaredTraits(doc.module)) {
-        add({
-          label: `dyn ${trait.name}`,
-          kind: CompletionItemKind.Interface,
-          detail: formatTraitDecl(trait),
-          documentation:
-            "A trait is not a type on its own: `dyn Trait` is the type of a heap box " +
-            "holding a value that implements the trait.",
-          insertText: `dyn ${trait.name}`,
-          filterText: trait.name,
-        });
+        add(
+          {
+            label: `dyn ${trait.name}`,
+            kind: CompletionItemKind.Interface,
+            detail: formatTraitDecl(trait),
+            documentation:
+              "A trait is not a type on its own: `dyn Trait` is the type of a heap box " +
+              "holding a value that implements the trait.",
+            insertText: `dyn ${trait.name}`,
+            filterText: trait.name,
+          },
+          RANK_TYPE,
+        );
       }
-      return items;
+      return filterByPrefix(items, doc.text.slice(prefixStart, cursorOffset));
     }
     case "typeOrTrait": {
       declaredTypes();
       for (const trait of declaredTraits(doc.module)) {
-        add({ label: trait.name, kind: CompletionItemKind.Interface, detail: formatTraitDecl(trait) });
+        add({ label: trait.name, kind: CompletionItemKind.Interface, detail: formatTraitDecl(trait) }, RANK_DECL);
       }
-      return items;
+      return filterByPrefix(items, doc.text.slice(prefixStart, cursorOffset));
     }
     case "implTarget":
       // Only a declared struct or enum can be implemented for.
       declaredTypes();
-      return items;
+      return filterByPrefix(items, doc.text.slice(prefixStart, cursorOffset));
     default:
       break;
   }
 
-  // 1. In-file declared top-level symbols (fns, externs, structs, enums). A
+  // 0. Directly inside `impl Trait for T { }`: the trait's not-yet-
+  // implemented methods come first, each expanding into a whole stub with the
+  // trait's own signature.
+  const gap = implTraitGapAt(doc, offset);
+  if (gap !== undefined) {
+    for (const method of gap.missing) {
+      add(
+        {
+          label: method.name,
+          kind: CompletionItemKind.Method,
+          detail: traitMethodSignature(method),
+          insertTextFormat: 2,
+          insertText: traitMethodSnippet(method),
+        },
+        RANK_MISSING_METHOD,
+      );
+    }
+  }
+
+  // 1. Local bindings and parameters in scope at cursor.
+  const enclosingFn = findEnclosingFn(doc.module, offset);
+  if (enclosingFn !== undefined) {
+    const locals = collectVisibleLocals(enclosingFn, offset, doc.analysis);
+    for (const local of locals.values()) {
+      add(
+        {
+          label: local.name,
+          kind: CompletionItemKind.Variable,
+          detail: local.typeText,
+        },
+        RANK_LOCAL,
+      );
+    }
+  }
+
+  // 2. In-file declared top-level symbols (fns, externs, structs, enums). A
   // trait has no use as a bare name outside a bound, an impl header or after
-  // `dyn`, so it is not offered here.
+  // `dyn`, so it is not offered here. A struct or enum name in a value
+  // position is only useful as the start of its constructor, so it expands
+  // into one: `Order { id: $1 }`, `Color::$0`.
   for (const item of doc.module.items) {
     switch (item.kind) {
       case "FnDecl": {
         if (item.name === "<error>") break;
         const sig = doc.analysis?.functions.get(item.name);
-        add({
-          label: item.name,
-          kind: CompletionItemKind.Function,
-          detail: formatFnSignature(item, sig),
-        });
+        add(
+          {
+            label: item.name,
+            kind: CompletionItemKind.Function,
+            detail: formatFnSignature(item, sig),
+          },
+          RANK_DECL,
+        );
         break;
       }
       case "ExternDecl": {
         if (item.name === "<error>") break;
         const sig = doc.analysis?.functions.get(item.name);
-        add({
-          label: item.name,
-          kind: CompletionItemKind.Function,
-          detail: formatExternSignature(item, sig),
-        });
+        add(
+          {
+            label: item.name,
+            kind: CompletionItemKind.Function,
+            detail: formatExternSignature(item, sig),
+          },
+          RANK_DECL,
+        );
         break;
       }
       case "StructDecl": {
         if (item.name === "<error>") break;
-        add({
+        const item_: CompletionItem = {
           label: item.name,
           kind: CompletionItemKind.Struct,
           detail: `struct ${item.name}`,
-        });
+        };
+        const sugar = structLiteralSnippet(item);
+        if (sugar !== undefined) {
+          item_.insertTextFormat = 2;
+          item_.insertText = sugar;
+        }
+        add(item_, RANK_DECL);
         break;
       }
       case "EnumDecl": {
         if (item.name === "<error>") break;
-        add({
-          label: item.name,
-          kind: CompletionItemKind.Enum,
-          detail: `enum ${item.name}`,
-        });
+        add(
+          {
+            label: item.name,
+            kind: CompletionItemKind.Enum,
+            detail: `enum ${item.name}`,
+            insertTextFormat: 2,
+            insertText: `${item.name}::$0`,
+          },
+          RANK_DECL,
+        );
         break;
       }
       default:
@@ -2368,50 +2498,131 @@ function generalCompletions(doc: AnalysisDoc, offset: number): CompletionItem[] 
     }
   }
 
-  // 2. Local bindings and parameters in scope at cursor.
-  const enclosingFn = findEnclosingFn(doc.module, offset);
-  if (enclosingFn !== undefined) {
-    const locals = collectVisibleLocals(enclosingFn, offset, doc.analysis);
-    for (const local of locals.values()) {
-      add({
-        label: local.name,
-        kind: CompletionItemKind.Variable,
-        detail: local.typeText,
-      });
+  // 3. Built-in functions (print family, collections, stdin, weak refs,
+  //    f32/f64 bit casts) — the standard library a value position draws on.
+  for (const builtin of RHO_BUILTIN_FUNCTIONS) {
+    add(
+      {
+        label: builtin.name,
+        kind: CompletionItemKind.Function,
+        detail: builtin.detail,
+        documentation: builtin.documentation,
+      },
+      RANK_STD,
+    );
+  }
+
+  // 4. rho keywords — the brace-bearing forms as whole-form snippets.
+  for (const kw of RHO_KEYWORDS) {
+    const snippet = KEYWORD_SNIPPETS[kw];
+    add(
+      {
+        label: kw,
+        kind: CompletionItemKind.Keyword,
+        detail: "keyword",
+        ...(snippet !== undefined
+          ? { insertTextFormat: 2 as const, insertText: snippet }
+          : {}),
+      },
+      RANK_KEYWORD,
+    );
+  }
+
+  // 5. Primitive and builtin types, ranked last: `Array` is a type, not a
+  // value, so in an expression it loses to everything that can actually
+  // appear there.
+  for (const builtin of RHO_BUILTIN_TYPES) {
+    add(
+      {
+        label: builtin.name,
+        kind: CompletionItemKind.Class,
+        detail: builtin.detail,
+        documentation: builtin.documentation,
+      },
+      RANK_TYPE,
+    );
+  }
+
+  return filterByPrefix(items, doc.text.slice(prefixStart, cursorOffset));
+}
+
+/**
+ * The constructor sugar for a struct completed in a value position:
+ * `Order { id: $1, paid: $2 }$0` with one tab stop per field. Undefined for a
+ * generic struct (its arguments are not decidable here) and for a field-less
+ * one (nothing to fill).
+ */
+function structLiteralSnippet(decl: StructDecl): string | undefined {
+  if ((decl.typeParams?.length ?? 0) > 0 || decl.fields.length === 0) return undefined;
+  const fields = decl.fields
+    .map((field, i) => `${field.name}: $${i + 1}`)
+    .join(", ");
+  return `${decl.name} { ${fields} }$0`;
+}
+
+/**
+ * The trait an impl body's top level (not a method's inside) is missing
+ * methods of, with those methods: the position right after
+ * `impl Trait for T {` before any of the impl's own methods. Undefined
+ * outside an impl body, inside one of its methods, for a plain `impl Type`,
+ * and when the trait is not declared in this document or its project (the
+ * builtin operator traits among them — their method lists are the checker's,
+ * not the source's).
+ */
+function implTraitGapAt(
+  doc: AnalysisDoc,
+  offset: number,
+): { trait: TraitDecl; missing: TraitMethodSig[] } | undefined {
+  let impl: ImplDecl | undefined;
+  for (const item of doc.module.items) {
+    if (item.kind === "ImplDecl" && spanContainsInclusive(item.span, offset)) {
+      impl = item;
+      break;
     }
   }
-
-  // 3. Primitive and builtin types.
-  for (const builtin of RHO_BUILTIN_TYPES) {
-    add({
-      label: builtin.name,
-      kind: CompletionItemKind.Class,
-      detail: builtin.detail,
-      documentation: builtin.documentation,
-    });
+  if (impl === undefined || impl.traitName === undefined || impl.traitName === "<error>") {
+    return undefined;
   }
-
-  // 4. Built-in functions (print family, collections, stdin, weak refs,
-  //    f32/f64 bit casts).
-  for (const builtin of RHO_BUILTIN_FUNCTIONS) {
-    add({
-      label: builtin.name,
-      kind: CompletionItemKind.Function,
-      detail: builtin.detail,
-      documentation: builtin.documentation,
-    });
+  // The body's top level only: inside a method's span the missing-method
+  // offers would only be noise around the method's own locals.
+  for (const method of impl.methods) {
+    if (method.span.start < offset && offset <= method.span.end) return undefined;
   }
+  const trait = findTraitDeclAnywhere(doc, impl.traitName);
+  if (trait === undefined) return undefined;
+  const implemented = new Set(impl.methods.map((method) => method.name));
+  const missing = trait.methods.filter((method) => !implemented.has(method.name));
+  return { trait, missing };
+}
 
-  // 5. rho keywords.
-  for (const kw of RHO_KEYWORDS) {
-    add({
-      label: kw,
-      kind: CompletionItemKind.Keyword,
-      detail: "keyword",
-    });
+/** The trait called `name` in this document, or in a project module it imports. */
+function findTraitDeclAnywhere(doc: AnalysisDoc, name: string): TraitDecl | undefined {
+  const local = findTraitDecl(doc.module, name);
+  if (local !== undefined) return local;
+  for (const module of doc.project?.modules ?? []) {
+    for (const item of module.ast.items) {
+      if (item.kind === "TraitDecl" && item.name === name) return item;
+    }
   }
+  return undefined;
+}
 
-  return items;
+/** The `fn name(params) -> ret` line of a trait's method signature. */
+function traitMethodSignature(method: TraitMethodSig): string {
+  const params = method.params
+    .map((p) => (p.isSelf ? "self" : `${p.name}: ${formatTypeExpr(p.type)}`))
+    .join(", ");
+  const ret = method.returnType !== undefined ? ` -> ${formatTypeExpr(method.returnType)}` : "";
+  return `fn ${method.name}(${params})${ret}`;
+}
+
+/** The completion snippet a trait's missing method expands into: a whole stub. */
+function traitMethodSnippet(method: TraitMethodSig): string {
+  // The leading newline puts the stub on its own line, because the position
+  // that offers it is most often right after the impl body's `{`. The
+  // playground's editor drops it again when the caret already sits on a
+  // fresh line.
+  return `\n${traitMethodSignature(method)} {\n  $0\n}`;
 }
 
 /** The module's trait declarations, in source order. */
@@ -2693,10 +2904,17 @@ function nameContextAt(doc: AnalysisDoc, offset: number): NameContext {
   }
 }
 
-/** The items whose label starts with the partial word typed after a trigger. */
+/**
+ * The items whose name starts with the partial word typed: matched against
+ * `filterText` when one is set (a `dyn Trait` item is picked by the trait's
+ * name and spells both words), case insensitively — the way editors match a
+ * prefix — and dropped entirely when they do not match. An empty prefix
+ * keeps every item.
+ */
 function filterByPrefix(items: CompletionItem[], prefix: string): CompletionItem[] {
   if (prefix === "") return items;
-  return items.filter((item) => item.label.startsWith(prefix));
+  const typed = prefix.toLowerCase();
+  return items.filter((item) => (item.filterText ?? item.label).toLowerCase().startsWith(typed));
 }
 
 /**
@@ -5230,7 +5448,15 @@ export interface QuickFix {
   title: string;
   kind: "quickfix";
   diagnostic: LspDiagnostic;
+  /** The main edit: the removal, the rename, or the import line's insertion. */
   edit: LspTextEdit;
+  /**
+   * Additional edits of the same fix, over spans of the same document: the
+   * missing-import fix qualifies the unknown name's use site
+   * (`triple(n)` -> `helper::triple(n)`) beside inserting the import, since
+   * an import only makes a name reachable through its module.
+   */
+  extraEdits?: LspTextEdit[];
 }
 
 /** The marker the checker's targeted type-arguments hint carries. */
@@ -5396,4 +5622,111 @@ export function importInsertionEdit(doc: AnalysisDoc, path: string): LspTextEdit
   }
   const range = spanToRange(doc.text, { start: insertOffset, end: insertOffset });
   return { range, newText: `import "${path}";\n` };
+}
+
+/**
+ * What "implement the missing methods" inserts for a trait impl: the edit
+ * (every trait method the impl does not have yet, as a formatted stub at the
+ * TOP of the impl body) plus the names it covers. Null when the range is not
+ * over a trait impl with something missing — a plain `impl Type`, a trait
+ * this document does not declare, or an impl that already has every method.
+ *
+ * The stubs are written in the formatter's own shape (2-space indent, body on
+ * its own line), so a program that was formatted before the edit stays
+ * formatted after it. A stub's body is a placeholder value of the trait
+ * method's return type when one exists (`0` for the integers, `""` for
+ * `string`, …) — the program compiles right after the action — and an empty
+ * body otherwise, leaving the one expression the trait cannot guess to the
+ * author.
+ */
+export interface MissingMethodsFix {
+  /** The trait the impl realizes. */
+  traitName: string;
+  /** The trait methods the edit adds stubs for, in trait order. */
+  methods: string[];
+  /** The insertion: every stub, after the impl body's opening brace. */
+  edit: LspTextEdit;
+}
+
+export function implementMissingMethodsFix(doc: AnalysisDoc, range: LspRange): MissingMethodsFix | null {
+  const start = positionToOffset(doc.text, range.start);
+  const end = positionToOffset(doc.text, range.end);
+  let impl: ImplDecl | undefined;
+  for (const item of doc.module.items) {
+    if (item.kind === "ImplDecl" && item.span.start <= end && start <= item.span.end) {
+      impl = item;
+      break;
+    }
+  }
+  if (impl === undefined || impl.traitName === undefined || impl.traitName === "<error>") {
+    return null;
+  }
+  const trait = findTraitDeclAnywhere(doc, impl.traitName);
+  if (trait === undefined) return null;
+  const implemented = new Set(impl.methods.map((method) => method.name));
+  const missing = trait.methods.filter((method) => !implemented.has(method.name));
+  if (missing.length === 0) return null;
+
+  // The impl header's `{` — the first brace after `impl` (a header of names
+  // and types cannot hold one) — opens the body the stubs go to the top of.
+  const lbrace = doc.tokens.find(
+    (token) => token.kind === "LBrace" && token.span.start > impl!.span.start && token.span.end <= impl!.span.end,
+  );
+  if (lbrace === undefined) return null;
+
+  // One indent step deeper than the line the body opener sits on, the way the
+  // formatter would print the methods.
+  const lineStart = doc.text.lastIndexOf("\n", lbrace.span.start - 1) + 1;
+  const baseIndent = /^ */.exec(doc.text.slice(lineStart, lbrace.span.start))![0];
+  const indent = `${baseIndent}  `;
+  const stubs = missing.map((method) => {
+    const signature = traitMethodSignature(method);
+    const returnType = method.returnType !== undefined ? formatTypeExpr(method.returnType) : "unit";
+    const body = stubBodyExpression(returnType);
+    return body === undefined
+      ? `${indent}${signature} {}`
+      : `${indent}${signature} {\n${indent}  ${body}\n${indent}}`;
+  });
+  // The formatter's own spacing: methods in a body are separated by one
+  // blank line, so the stub block ends with one too — unless the body was
+  // empty (`{}`), where the body's own closer follows the last stub directly.
+  const afterBody = doc.text.slice(lbrace.span.end).search(/\S/);
+  const closesHere = afterBody >= 0 && doc.text[lbrace.span.end + afterBody] === "}";
+  const edit: LspTextEdit = {
+    range: spanToRange(doc.text, { start: lbrace.span.end, end: lbrace.span.end }),
+    newText: `\n${stubs.join("\n\n")}${closesHere ? "" : "\n"}`,
+  };
+  return {
+    traitName: trait.name,
+    methods: missing.map((method) => method.name),
+    edit,
+  };
+}
+
+/**
+ * A compiling placeholder for a stub body, by the trait method's declared
+ * return type. Undefined when the type has no literal the stub could honest
+ * borrow (a user struct, a collection, a type parameter) — the body stays
+ * empty and the checker points at it.
+ */
+function stubBodyExpression(returnType: string): string | undefined {
+  switch (returnType) {
+    case "i32":
+    case "i64":
+    case "byte":
+      return "0";
+    case "f32":
+    case "f64":
+      return "0.0";
+    case "bool":
+      return "false";
+    case "char":
+      return "'a'";
+    case "string":
+      return '""';
+    case "unit":
+      return undefined;
+    default:
+      return undefined;
+  }
 }

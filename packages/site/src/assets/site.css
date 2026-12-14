@@ -1608,6 +1608,65 @@ footer a:hover {
   color: var(--ok);
 }
 
+/* The quick-fix strip a diagnostic with known repairs carries: a toggle
+   naming how many fixes exist, expanding into one button per fix. Applying
+   one edits the program, and the list re-renders from the diagnostics that
+   follow. */
+.issue-list li {
+  flex-wrap: wrap;
+}
+
+.rho-fixes {
+  flex: 1 0 100%;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  padding: 0 6px 4px;
+}
+
+.rho-fixes-toggle {
+  padding: 2px 8px;
+  border: 1px solid var(--accent-soft);
+  border-radius: 6px;
+  background: var(--accent-softer);
+  color: var(--accent);
+  font: inherit;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+
+.rho-fixes-toggle:hover,
+.rho-fixes-toggle:focus-visible {
+  background: var(--accent-soft);
+  outline: none;
+}
+
+.rho-fixes-list {
+  flex: 1 0 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.rho-fix-apply {
+  padding: 3px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--panel-soft);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.82rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.rho-fix-apply:hover,
+.rho-fix-apply:focus-visible {
+  background: var(--panel-hover);
+  outline: none;
+}
+
 /* The document outline: the program's declarations beside the editor. The
    panel's body scrolls; at phone width the whole column stacks under the
    editor and the outline stays scrollable in place. */
