@@ -192,6 +192,19 @@ export function onLangChange(listener: (lang: Lang) => void): () => void {
 }
 
 /**
+ * The page's `<title>` key, registered by the page's engine mount. The
+ * React chrome (app/chrome/i18n.tsx) keeps `document.title` in step with
+ * the language through it.
+ */
+let pageTitleKey: string | undefined;
+export function registerPageTitle(key: string): void {
+  pageTitleKey = key;
+}
+export function registeredPageTitle(): string | undefined {
+  return pageTitleKey;
+}
+
+/**
  * Swap the whole page's copy for `lang`: the `data-i18n` elements (textContent),
  * the `data-i18n-html` elements (innerHTML, for copy that embeds <code> and
  * <kbd> markup), the `data-i18n-attr` attributes ("attr:key;attr2:key2"), and

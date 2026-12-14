@@ -14,7 +14,11 @@
 
 import { executeProgram, type ExecutionResult } from "@play-rho/playground/core";
 
-const workerFile = "./run-worker.js";
+// The worker file is referenced by URL so the bundler (vite, since the
+// React port) compiles it as its own worker chunk and the page resolves it
+// relative to this module's own script, at any deployment path. The whole
+// pattern must stay inline in the `new Worker` call: vite rewrites worker
+// references only for a literal `new URL(..., import.meta.url)` right there.
 export const DEFAULT_LIMIT_MS = 5000;
 
 /** The request a run worker answers with one `ExecutionResult`. */
@@ -46,7 +50,7 @@ export function viaWorker<M extends RunRequestMessage>(
   return new Promise((resolve) => {
     let worker: Worker;
     try {
-      worker = new Worker(new URL(workerFile, import.meta.url), { type: "module" });
+      worker = new Worker(new URL("./run-worker.ts", import.meta.url), { type: "module" });
     } catch {
       resolve(runInPlace());
       return;

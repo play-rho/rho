@@ -1,5 +1,5 @@
 /**
- * The docs pages' engine: the language switch plus every runnable code card.
+ * The docs pages' engine: every runnable code card.
  *
  * A card is a `<figure class="code-card">` in one of four shapes:
  * - `data-example="01-fibonacci.rho"` — a real file from `examples/`, whose
@@ -7,9 +7,9 @@
  *   refuses to show unless the file exists);
  * - `data-inline` — the card's own code text, highlighted in place by the
  *   build;
- * - either of those plus `data-needs="json.rho ..."` — the snippet imports
+ * - either of those plus `data-needs="std/json ..."` — the snippet imports
  *   one or more std units, whose real sources the build copied next to the
- *   page assets; the card compiles as a project over them.
+ *   page assets; the card compiles as a project over them;
  * - `data-project` — a multi-file card: several `<pre class="code"
  *   data-file="main.rho">` panes, each the highlighted source of one file
  *   of the project; the card compiles them together with `main.rho` as the
@@ -22,6 +22,11 @@
  * The compiler is not in this script; it loads on first use from
  * `compiler.js`, exactly like the landing page. A `?selftest` query runs
  * every card without a click and leaves a report on `<html>`.
+ *
+ * The page route's React component mounts this engine once the frame is on
+ * the page (app/page-frame.tsx); the i18n provider owns the language state
+ * and the document title, so this module only registers its copy layer,
+ * wires the cards, and re-renders its own dynamic results on a switch.
  */
 
 import {
@@ -35,32 +40,16 @@ import {
 } from "@play-rho/playground/core";
 import { DEFAULT_LIMIT_MS, runInWorker } from "./runner.js";
 import { exampleTitle } from "./example-titles.js";
+import { fetchStdUnit } from "./std-units.js";
 import type { Copy } from "./i18n.js";
 import {
-  applyLang,
-  initLangSwitch,
   initialLang,
   onLangChange,
   registerCopy,
+  registerPageTitle,
   t,
   tf,
 } from "./i18n.js";
-
-/** Where the build copies the std units a card's imports need. */
-const STD_BASE = new URL("./std/", import.meta.url);
-
-/**
- * The asset file an import path fetches, or null for a project-relative
- * one: a `std/<unit>` import (the toolchain's builtin dependency, with or
- * without the `.rho` extension) fetches `assets/std/<unit>.rho`; a bare
- * sibling import of a std unit fetches that name directly.
- */
-function stdAssetOf(path: string): string | null {
-  const routed = /^std\/(.+)$/.exec(path);
-  if (routed === null) return null;
-  const rest = routed[1]!;
-  return rest.endsWith(".rho") ? rest : `${rest}.rho`;
-}
 
 let loading: Promise<CompilerApi> | undefined;
 
@@ -84,14 +73,17 @@ async function run(source: string): Promise<RunResult> {
   );
 }
 
-/** Compile a snippet together with the std units its imports name. */
+/**
+ * Compile a snippet together with the std units its imports name. The
+ * units' sources load through the shared std-unit mapping (std-units.ts):
+ * `data-needs` is authored in the first-class `std/<name>` spelling, the
+ * shown source may carry any spelling the repo does, and the in-memory
+ * keys stay the paths as written.
+ */
 async function runWithStd(source: string, needs: string[]): Promise<RunResult> {
   const files = new Map<string, string>([["main.rho", source]]);
   for (const unit of needs) {
-    const asset = stdAssetOf(unit) ?? unit;
-    const response = await fetch(new URL(asset, STD_BASE));
-    if (!response.ok) throw new Error(`the std unit '${unit}' did not load (${response.status})`);
-    files.set(unit, await response.text());
+    await fetchStdUnit(unit, files);
   }
   const project = compileProjectProgram(await compiler(), { files, main: "main.rho" });
   const compiled = project.outcome;
@@ -252,15 +244,14 @@ async function runCard(card: HTMLElement): Promise<RunResult | undefined> {
 }
 
 /**
- * Boot a docs page: register its copy, apply the saved language, wire the
- * switch and every card's Run button, and warm the compiler once the page
- * is done. `titleKey` names the page's `<title>` string.
+ * Boot a docs page: register its copy, wire every card's Run button and the
+ * language-sensitive headings, and warm the compiler once the page is done.
+ * The React i18n provider owns the language state, `<html>` attributes and
+ * the document title (through `titleKey`); this mount only feeds it.
  */
-export function initDocsPage(copy: Copy, titleKey: string): void {
+export function mountDocsPage(copy: Copy, titleKey: string): void {
   registerCopy(copy);
-  applyLang(initialLang());
-  document.title = t(titleKey);
-  initLangSwitch();
+  registerPageTitle(titleKey);
 
   for (const card of document.querySelectorAll<HTMLElement>("[data-example], [data-inline], [data-project]")) {
     card.querySelector(".btn-run")?.addEventListener("click", () => void runCard(card));
@@ -291,7 +282,6 @@ export function initDocsPage(copy: Copy, titleKey: string): void {
   // A language switch re-renders the dynamic results; the idle strips and
   // the static copy swap through data-i18n on their own.
   onLangChange((lang) => {
-    document.title = t(titleKey);
     renderTitles(lang);
     renderUnits();
     for (const [card, result] of cardResults) {
@@ -306,6 +296,10 @@ export function initDocsPage(copy: Copy, titleKey: string): void {
     requestIdleCallback(() => {
       compiler().catch(() => undefined);
     });
+  }
+
+  if (new URLSearchParams(window.location.search).has("selftest")) {
+    void selftestCards();
   }
 }
 
@@ -323,7 +317,7 @@ interface CardReport {
  * see it. `expect` is the card's documented result (the `→ N` badge), so the
  * test can compare without re-deriving it.
  */
-export async function selftestCards(): Promise<void> {
+async function selftestCards(): Promise<void> {
   const cards: CardReport[] = [];
   for (const card of document.querySelectorAll<HTMLElement>("[data-example], [data-inline], [data-project]")) {
     await runCard(card);
@@ -336,8 +330,4 @@ export async function selftestCards(): Promise<void> {
     });
   }
   document.documentElement.dataset["selftest"] = JSON.stringify({ cards });
-}
-
-if (new URLSearchParams(window.location.search).has("selftest")) {
-  void selftestCards();
 }

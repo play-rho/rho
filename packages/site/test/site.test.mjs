@@ -1,6 +1,6 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { gzipSync } from "node:zlib";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -18,6 +18,7 @@ import { GUIDE_COPY } from "../src/assets/guide-copy.ts";
 import { EXAMPLES_COPY } from "../src/assets/examples-copy.ts";
 import { STD_COPY } from "../src/assets/std-copy.ts";
 import { SPEC_COPY } from "../src/assets/spec-copy.ts";
+import { STYLE_COPY } from "../src/assets/style-copy.ts";
 import { CHANGELOG_COPY } from "../src/assets/changelog-copy.ts";
 import { API_COPY } from "../src/assets/api-copy.ts";
 
@@ -33,12 +34,13 @@ const examples = new Map(
   ]),
 );
 
-/** Every built page and the copy layers its script registers. */
+/** Every built page and the copy layers its route renders with. */
 const PAGES = [
   { path: "index.html", layers: [SHARED_COPY, LANDING_COPY] },
   { path: "playground/index.html", layers: [SHARED_COPY, PG_COPY] },
   { path: "guide/index.html", layers: [SHARED_COPY, GUIDE_COPY] },
   { path: "spec/index.html", layers: [SHARED_COPY, SPEC_COPY] },
+  { path: "spec/style/index.html", layers: [SHARED_COPY, STYLE_COPY] },
   { path: "interop/index.html", layers: [SHARED_COPY, INTEROP_COPY] },
   { path: "examples/index.html", layers: [SHARED_COPY, EXAMPLES_COPY] },
   { path: "std/index.html", layers: [SHARED_COPY, STD_COPY] },
@@ -120,7 +122,7 @@ describe("built website", () => {
   it("renders every data-i18n key from the page's copy layers, in both languages", () => {
     // Parity and non-emptiness inside each layer, and no shadowing across
     // layers (a colliding key would silently replace its predecessor).
-    for (const layer of [SHARED_COPY, LANDING_COPY, PG_COPY, INTEROP_COPY, GUIDE_COPY, EXAMPLES_COPY, STD_COPY, SPEC_COPY, CHANGELOG_COPY, API_COPY]) {
+    for (const layer of [SHARED_COPY, LANDING_COPY, PG_COPY, INTEROP_COPY, GUIDE_COPY, EXAMPLES_COPY, STD_COPY, SPEC_COPY, STYLE_COPY, CHANGELOG_COPY, API_COPY]) {
       assert.deepEqual(
         Object.keys(layer.zh).sort(),
         Object.keys(layer.en).sort(),
@@ -133,7 +135,7 @@ describe("built website", () => {
       }
     }
     const owners = new Map();
-    for (const layer of [SHARED_COPY, LANDING_COPY, PG_COPY, INTEROP_COPY, GUIDE_COPY, EXAMPLES_COPY, STD_COPY, SPEC_COPY, CHANGELOG_COPY, API_COPY]) {
+    for (const layer of [SHARED_COPY, LANDING_COPY, PG_COPY, INTEROP_COPY, GUIDE_COPY, EXAMPLES_COPY, STD_COPY, SPEC_COPY, STYLE_COPY, CHANGELOG_COPY, API_COPY]) {
       for (const key of Object.keys(layer.en)) {
         assert.ok(!owners.has(key), `key '${key}' is declared by two layers`);
         owners.set(key, layer);
@@ -165,7 +167,10 @@ describe("built website", () => {
         .replaceAll("&lt;", "<")
         .replaceAll("&gt;", ">")
         .replaceAll("&quot;", '"')
+        // React (which prerenders the pages) escapes an apostrophe in an
+        // attribute as &#x27;; the old hand-written pages used &#39;.
         .replaceAll("&#39;", "'")
+        .replaceAll("&#x27;", "'")
         // A no-break space in the HTML is the dictionary's plain space,
         // wherever the shipped copy keeps a label from wrapping.
         .replaceAll("&nbsp;", " ")
@@ -254,8 +259,47 @@ describe("built website", () => {
     for (const sentinel of ["7 · Roadmap", "compile rho with rho"]) {
       assert.ok(spec.includes(sentinel), `the spec roadmap port drifted from the overview: '${sentinel}'`);
     }
+    // The spec page links the style guide page (its own companion route),
+    // and the style page renders the repository's spec/style.md — pinned
+    // from both sides like the overview port above.
+    assert.ok(spec.includes('href="./style/"'), "the spec page links the style guide page");
+    const style = readFileSync(join(DIST, "spec/style/index.html"), "utf8");
+    const styleGuide = readFileSync(join(SITE, "../../spec/style.md"), "utf8");
+    assert.ok(styleGuide.includes("## Naming"), "spec/style.md's naming section is the source of truth");
+    for (const sentinel of ["Acronyms do not shout", "Error members name the failure", "one argument per line when a call breaks"]) {
+      assert.ok(style.includes(sentinel), `the style page drifted from spec/style.md: '${sentinel}'`);
+    }
     const interop = readFileSync(join(DIST, "interop/index.html"), "utf8");
     assert.ok(interop.includes('href="../spec/#safety"'), "the interop contract points at the in-site safety section");
+  });
+
+  it("the interop page's plugin section is a real vite-plugin build of a multi-file project", () => {
+    // prepare.mjs runs the three-file project in interop-demo/ (app.rho
+    // imports geometry.rho imports util.rho) through @play-rho/vite-plugin
+    // with a real vite build, imports the emitted chunk in Node, and fills
+    // the page's markers with that run's real artifacts. The page can only
+    // show what the tool actually produced.
+    const interop = readFileSync(join(DIST, "interop/index.html"), "utf8");
+    const interopPlain = plainCode(interop);
+    for (const source of ["pub fn scaled(n: i32) -> i32", 'import "geometry.rho";', "pub fn triangle(base: i32, height: i32) -> i32"]) {
+      assert.ok(interopPlain.includes(source), `the plugin section misses the project's own source line: ${source}`);
+    }
+    // The generated declarations file, verbatim from the plugin.
+    assert.ok(
+      interop.includes("export declare const scaled: (arg0: number) =&gt; number;"),
+      "the plugin section does not carry the generated app.rho.d.ts",
+    );
+    assert.ok(
+      interop.includes("// Generated by @play-rho/vite-plugin"),
+      "the generated declarations miss the plugin's own header",
+    );
+    // The wasm byte count the plugin emitted, rendered in the build log.
+    const wasmMatch = /wrote app\.wasm \((\d[\d,]*|[\d.]+ (KB|B)) bytes\)/.exec(interop);
+    assert.ok(wasmMatch !== null, `the build log does not state the emitted wasm: ${interop.slice(0, 0)}`);
+    // The run's real numbers: scaled(3) → 6, main() → 12, empty heap.
+    assert.ok(interop.includes("scaled(3) → 6"), "the run does not show scaled(3) → 6");
+    assert.ok(interop.includes("main() → 12"), "the run does not show main() → 12");
+    assert.ok(interop.includes("0 objects alive after main() returns"), "the run does not show the empty heap");
   });
 
   it("the pages share one navigation: the same doc links, in the same order", () => {
@@ -314,7 +358,7 @@ describe("built website", () => {
     // One section per std unit plus the builtins section, and a toc chip each.
     const units = [
       "base64", "bigint", "bits", "bitset", "bytesio", "checked", "csv", "deque",
-      "fmt", "hash", "hex", "image", "inflate", "ini", "json", "math", "omap", "parse",
+      "fmt", "hash", "hex", "inflate", "ini", "json", "math", "omap", "parse",
       "pqueue", "props", "random", "sort", "test", "text", "time", "wav",
     ];
     assert.equal(
@@ -360,365 +404,102 @@ describe("built website", () => {
     const { VERSION } = await import("@play-rho/compiler");
     assert.equal(compiler.VERSION, VERSION);
 
-    // Page scripts must not carry the compiler: the landing page stays small
-    // until the visitor runs something. The showcased programs ride along as
-    // data (the tour cards' sources and the playground dropdown), so these
-    // budgets track the example set, not the compiler.
-    const gzipKb = (file) => gzipSync(readFileSync(join(DIST, "assets", file))).length / 1024;
-    // 21 -> 22: the playground's exports panel and module size readout add
-    // their bilingual copy to the dictionary both pages bundle. The export-
-    // call machinery itself stays out of this bundle (export-runner.ts keeps
-    // it beside the panel that uses it). Later the copy split into per-page
-    // layers (landing-copy.ts, pg-copy.ts): the landing bundle stopped
-    // carrying the playground's strings and the example-title map, so it
-    // measured ~20.4 KB even after the interop teaser and the docs links —
-    // the pinned 22 stays as the ceiling, not the norm.
-    // 22 -> 23: the example payload grew by three programs (indexing sugar,
-    // loop labels, for-with-index) — the budgets track the example set, not
-    // the compiler.
-    // 23 -> 24: the example payload grew by three programs again (collection
-    // literals, deferred init, constructor sugar). Measured 23.53 KB; the
-    // overloads teaching in 02-structs-and-traits measured 23.60 on the
-    // merged base and 23.85 with it, still under the pin.
-    // 24 (measured 13.8): the landing now carries only the sources its own
-    // cards name (examples:landing) instead of the whole example set —
-    // the payloads track each page's example set from here on.
-    assert.ok(gzipKb("landing.js") < 24, "landing.js grew past its budget");
-    // 160: the playground carries CodeMirror 6 (state, view, commands,
-    // language, autocomplete, lint — the editor is the product on this page),
-    // the language services shared with the LSP (the pure analysis of
-    // @play-rho/lsp/analysis, compiler-free by design), the completion popup,
-    // hover tooltip, squiggle and occurrence decorations, the F2 rename box,
-    // the bilingual copy and the showcased programs as data. The landing page
-    // and the worker import @play-rho/playground/core instead and stay free
-    // of the editor.
-    // The exports panel (abi rows, per-scalar inputs, run buttons), the wasm
-    // section reader behind the module size readout and the download helper
-    // joined it: 155 -> 158.
-    // 160 -> 162: the multi-file project — a tab strip of files over one
-    // editor (add-file input, main badge, per-tab close), Run and the
-    // keystroke check going through the compiler's project API so imports
-    // resolve across the tabs the way the CLI resolves a project, per-tab
-    // diagnostics with an imported module's problem surfaced on the root's
-    // import line, and the bilingual copy for the strip.
-    // 162 -> 163: the quick-fix strip under each diagnostic (the LSP's
-    // mechanical fixes — turbofish removal, close-name rename, import with
-    // the use qualified through its module, the implement-the-missing-trait-
-    // methods action — as buttons that apply to the editor) and the
-    // whole-form completion snippets (fn/impl/for/… templates with tab
-    // stops, the trait-method stubs, the struct-literal sugar), whose
-    // context-aware ranking lives in the shared analysis this bundle carries.
-    // 162.1 -> 163.31: the shared analysis now re-exports the builtin surface
-    // from the compiler's builtins-doc module (rho doc and the API page read
-    // the same tables), so the pure-data tables ride the playground bundle
-    // too — the one-table-for-everything law's honest cost. The overloads
-    // teaching in 02-structs-and-traits adds ~0.24 (163.55), and the editor
-    // side of the collection syntax adds ~1.4 more: the constructor-sugar
-    // table with its per-arity items and hover, the map/set literal
-    // templates, and the deferred-initialization hover's assignment scan —
-    // 163 -> 166 is a ceiling, not the norm (zlib shifts a fraction of a
-    // KB across builds).
-    // 166 (measured 165.7): the first std-library examples joined the
-    // payload (base64+hash, fmt+math, wav+bytesio), and the records slimmed
-    // to {file, program} — the title rides only for an example the titles
-    // map does not translate, and the whole file text stays in the test
-    // suite. The dropdown is the one consumer of the whole set.
-    // 166 -> 171 (measured 169.7): the language-server gaps joined the
-    // editor — signature help (the compact analysis core plus the caret
-    // tooltip on `(`/`,`; the method-call layer stays server-side), the
-    // auto-import completions over the project's other tabs (the qualified
-    // spelling plus the import line as an additional edit), and the
-    // cross-tab rename (`renameProject` with per-file edits through the
-    // lang-ui hooks). Go-to-definition and the clickable import paths were
-    // trimmed from the page first and still did not fit: the must-land
-    // editor features cost ~4 KB gzip against a 0.3 KB headroom, so the
-    // ceiling moves the minimum measurable step, as 163 -> 166 did.
-    // 171 -> 172 (measured 171.29 over the 169.78 before): the shared
-    // analysis now reaches the identifier uses inside interpolation `${...}`
-    // parts — a whole interpolated string lexes as one token, so highlight,
-    // rename, references, definition and hover recover them from the part's
-    // AST (the occurrence walk, the caret identification and the context and
-    // scope descents), fixing renames that used to leave the old name inside
-    // the string.
-    // 172 -> 176 (measured 175.65 over the 171.58 before): four std-library
-    // examples joined the payload — the print queue (pqueue+deque+text),
-    // seeded darts (random+fmt), the club leaderboard (sort+omap+fmt) and
-    // the weather table (csv+json+parse) — the dropdown is the one consumer
-    // of the whole set, and the budgets track the example set.
-    // 176 -> 177: two joins — the image pipeline (std/image: PNG
-    // encode/decode, resize, gray) as the fifth std-library example in the
-    // dropdown payload, and the editor-side completion work: the analysis'
-    // context tier now reaches CodeMirror as a boost (the Array-above-locals
-    // fix), method completions insert the whole call shape with tab stops,
-    // and the fixes strip names its count. Measured 176.12 with the latter
-    // alone; the example program rides on top.
-    assert.ok(gzipKb("playground.js") < 177, "playground.js grew past its budget");
-    // 1.7 -> 1.9: the worker answers export calls too — callRhoExport shares
-    // nearly its whole path with executeProgram (instantiate, trap decode).
-    assert.ok(gzipKb("run-worker.js") < 2, "run-worker.js grew past its budget");
-    // 82: the compiler carries the union of the width-monomorphized
-    // collection runtime (word/wide slot variants, plus the rho_map_pairs
-    // snapshot variants for `for (k, v) in m`) and the speed runtime
-    // (n-ary concat with scalar fast-path pieces, immortal literals,
-    // word-at-a-time hash), the demand-driven runtime-inclusion machinery
-    // (body scanner + inclusion graph) — which more than pays for itself by
-    // halving the emitted modules — the dyn Trait object machinery (parse/
-    // check of `dyn` types, vtable emission and dispatch thunks) and the
-    // tuple/operator-trait machinery (76 -> 81: dyn Trait, then tuples,
-    // operator traits and for-over-Map landed in the compiler). 81 -> 82:
-    // the checker's pointed diagnostic for a trait's name written where a
-    // type is expected, with the `Self` test that keeps it from suggesting a
-    // `dyn` the language does not have (the bundle had 127 bytes of room).
-    // 82 -> 84: element access is emitted in place at each call site instead
-    // of going through runtime helper bodies (todo §4), with a per-call-site
-    // plan that also drives the demand-driven inclusion set, plus the
-    // single-consumer local.set/local.get fold; emitted modules shrink in
-    // exchange (fir 3793 -> 3477 bytes, luma 3476 -> 3221, mandel 751 -> 539).
-    // 84 -> 86, landing 20 -> 21: bounds-checked element access — the
-    // compare-and-trap at every array/bytes/pop access, the trap-record
-    // writer and the source-name region, the unchecked builtins' plumbing,
-    // and the conservativeness-exclusion pass that elides checks for
-    // provably-in-bounds loops. The compiler pays ~2 KB so every module is
-    // memory-safe at its own access sites.
-    // 86 -> 88: a host can call the module — `pub fn` exports with checked
-    // signatures, the build-time EmitOptions (OOM trap record or hook,
-    // initial/maximum/fixed memory), the standard `name` section and rho's
-    // `rho_abi` section, and the unconditional `rho.oom` import retired (a
-    // default-built module now loads with an empty import object).
-    // 88 -> 90: floats become first-class — the thirteen single-instruction
-    // surface methods (sqrt/abs/floor/ceil/trunc/nearest/min/max/copysign
-    // over f64 and f32), the bit reinterpretation pair (toBits/from_bits),
-    // and division/modulo by a constant reduced to multiply-high + shift at
-    // compile time. Kernel modules shrink in exchange; the compiler pays for
-    // the checking, the Granlund-Montgomery magic search and the reinterpre-
-    // tation plumbing.
-    // 90 -> 92: the user-function inliner — singleton-SCC eligibility, body
-    // and growth budgets, per-call-site regions (blockScope/leaveBlock) whose
-    // scope frames make inlined callees die at exactly the lifetime the
-    // standalone call had (rc-insert's new "scope" frame kind), early-return
-    // carriers, and the pass's wiring between tail recursion and the bounds
-    // analysis. Multi-site callers trade bytes for frames; single-site
-    // callers and their dead helpers shrink.
-    // 92 -> 93: every runtime failure carries a rho location — kind 3
-    // (checked division and remainder: divisor 0 and the MIN / -1 overflow
-    // trap with the operands and the site's offset), kind 4 (the call-depth
-    // check, depthLimit option, g_frame_depth plumbing with export-entry
-    // resets), kind 5 (assert/debug_assert/unreachable with literal messages
-    // stored in the record's message pointer/length words), the 6-parameter
-    // trap writer, the CLI's kind messages, and the `_start` name-section
-    // entry.
-    // 93 -> 94: host functions declared in rho — the `extern "module" fn`
-    // surface (parse, checker registration with boundary-scalar signature
-    // checks shared with the exports, import stubs in IR, and emission of one
-    // import per REACHABLE extern — an uncalled extern contributes nothing, so
-    // tree-shaking keeps the import section honest). The host side pays too:
-    // instantiateRho accepts the extern import object.
-    // 94 -> 96: the remaining RC traffic reductions — borrowed `rho_str_len`
-    // (the `_b` twin plus its receiver-set entry), the two-operand borrow for
-    // `rho_str_eq` (the BORROW_ARGS rewrite scan, the `borrowArgs` IR flag and
-    // its verifier rule), and the gated last-use move into a consuming call
-    // (mention accounting, the `cond` frame kind, the weak-observability
-    // gate). Emitted modules shrink in exchange (a string build loop drops
-    // from 3 user RC sites to 0).
-    // 96 -> 97: the bounds walk's explicit-stack form (the pipeline's last
-    // recursive traversal; the measured arm ceiling moves ~6,500 -> ~830,000)
-    // and static-data auto-fit for the initial memory (a >64 KiB literal pool
-    // instantiates at the default build; an explicit too-small initial-pages
-    // gets the required page count in its diagnostic).
-    // 97 -> 99: the interval-based bounds-check elimination below the
-    // counting-loop proof — symbolic linear forms over write-once locals,
-    // induction recognition (including condition-computed bounds like
-    // `k < n - 1`), the build-law receiver lengths, and the on-demand
-    // knowledge scans. Kernels elide their affine hot sites (`cs.get(k2)`,
-    // `xs.get(idx - k2)`, luma's offset gets) that the bare-counter proof
-    // never touched.
-    // 99 -> 101: the rich boundary — `rho_abi` section v2 (one kind byte
-    // per value), the boundary value classifier in the checker, the
-    // `rho_abi_alloc`/`rho_abi_free` helpers (alloc emits per-kind object
-    // shapes), and the declarations walker's rich mapping. Strings, Bytes
-    // and Array[byte] cross the boundary; `rho build --web` turns the
-    // section into typed ES-module glue.
-    // 101 -> 102: the loop-invariant access hoist (hoist.ts) — the
-    // by-exhaustiveness loop scan, the header-read splicing and the site
-    // annotations that cut two dependent loads per element access out of
-    // every provably-unchanged loop (fir 1.5-1.7x, luma 1.15-1.19x A/B).
-    // 102 -> 105: the string <-> bytes boundary — the one UTF-8 decoder
-    // behind `string::from_bytes`/`from_bytes_lossy` (WHATWG maximal-subsequence
-    // replacement), `into_bytes`, and the checked-arithmetic wave that rode the
-    // same lane. Measured 103.46 KB at that wave's commit; the from_bytes fix
-    // itself is size-neutral.
-    // 105 -> 106: Array[byte] is byte-packed (one byte per element, the same
-    // layout Bytes has): new `1`-suffixed runtime helpers, a disposal-walk
-    // branch, the packed boundary allocator and the store-through-byte-cast
-    // elision. Measured 105.12 KB at that change's commit; the kernels'
-    // memory growth drops 4x with it (luma 1368 -> 344 pages).
-    // 106 -> 109: the indexing sugar a[i] / a[i] = v (with the compound
-    // forms and the turbofish hint), labeled break/continue lowered with
-    // flag locals and region guards, and for-with-index — three language
-    // features with their parser, checker, formatter and diagnostics.
-    // Measured 105.1 KB before and 108.5 KB after that commit (an esbuild
-    // metafile scan found no duplication; the weight is the lowering).
-    // 109 -> 111: the rich extern boundary — the rho_abi section gains the
-    // import table (version 4: reader and writer), extern call sites carry
-    // the borrowArgs mark and the zero-check for rich results (trap kind 6),
-    // and the raw d.ts spells the RhoImports interface. Measured 109.55 KB
-    // at that change's commit (the import-table encoder/decoder and the
-    // call-site check are the weight; the glue-side wrappers are CLI-only
-    // and not in this bundle).
-    // 111 -> 115: the strength-reduction and bulk-fill passes (strength.ts,
-    // bulkfill.ts and their emitter helpers). Measured 114.2 KB with both
-    // on; every configuration exceeds 111 (strength-only 112.7, bulkfill-
-    // only 111.7), so no partial landing ships under the old ceiling. The
-    // trade, measured in lab/results/lane-sr.json: luma runs 8% faster
-    // against Rust (2.88 -> 2.68x) and its memory growth falls 344 -> 129
-    // pages, fir 2.49 -> 2.44x, mandel/fnv parity held with bit-exact
-    // goldens. The weight is the two recognizers plus four fill_new helper
-    // bodies.
-    // 121 -> 123: the perf lane's three levers, measured 122.4 KB gzip with
-    // all of them landed (baseline 119.82). The weight is the LCG recurrence
-    // rewrite (lcgunroll.ts, ~1.7 KB: the recognizer plus the grouped-loop
-    // builder — the perf-attribution lab's first-ranked lever, luma -34%
-    // measured at source level with bit-exact goldens), the zip min-law
-    // bounds rule (~0.8 KB after factoring the condition whitelist and the
-    // step-write scan the two recognizers share), and the for-loop counter
-    // spellings in the two init laws plus two soundness guards strength.ts
-    // was missing (~0.1 KB; the guards fix a register-lockstep hole a
-    // continue path could desynchronize and an inner-claimed hoist word the
-    // outer loop could read too early). Claimcheck pins each recognizer
-    // structurally (opt/zip-fires, opt/forin-recognized, opt/for-range-
-    // recognized, opt/lcg-fires) and lcgunroll.test.ts pins the rewrite
-    // exactness against an i32-ring model.
-    // 118 -> 121: function overloads — the overload sets and their pointed
-    // rejections (generic mix, extern mix, method not overloadable, identical
-    // signatures, the pub/ABI boundary), the per-arity then exact-type call
-    // resolution with per-candidate literal re-inference and its type
-    // fix-ups, the `$`-mangled member names, and the pub-overload message
-    // `rho doc` shares with the checker. Measured 119.82 KB gzip with the
-    // whole feature (baseline 118.00); the weight is the acceptance
-    // classifier and the diagnostics, not emission — compiled modules only
-    // ever carry the member bodies their call sites resolve to.
-    // 116 -> 119: the collection literals and their companions — the
-    // Array/Map/Set literal kinds end to end (parser scan + kinds, checker
-    // inference, the `*_new` + insert lowerings, printer), the deferred
-    // initialization definite-assignment flow machinery (the branch-join
-    // state and its pointed diagnostics), the `Type.new()` constructor
-    // sugar on the builtin names, and the `Bytes.new(n)` runtime body.
-    // Measured 118.01 KB gzip with the whole set (baseline 115.48); the
-    // weight is the checker's flow join and the literal kinds' five-surface
-    // plumbing, the runtime helper is one small body.
-    // 115 -> 116: the Bytes element write — `b[i] = v` and the compound
-    // forms over Bytes land end to end (checker kind, lowering with the
-    // compound borrow law, two runtime bodies at fixed ordinals 45/46, and
-    // the elision/borrow/hoist/strength table wiring). Measured 115.10 KB
-    // with the feature; the inline-only variant measured 115.06, so the
-    // cost is the acceptance logic itself, not the helpers. The Bytes
-    // unchecked spellings (`b.setUnchecked`, accepting a runtime body that
-    // already existed) added 0.04: 115.14 measured.
-    // 123 -> 126: the PERF-5 lane's three codegen levers, measured 125.47 KB
-    // gzip with all of them landed (baseline 122.58 at 66c5d40a, itself up
-    // from the 122.4 the previous entry recorded). The weight is the
-    // counting-loop 2x unroll (unroll.ts, ~2.1 KB: the flat-body recognizer,
-    // the fresh-local clone, and the grouped-bound builder — the tap loop's
-    // condition amortizes over two taps, 36 -> 20.5 ops/tap on fir's inner
-    // loop with the golden checksum bit-exact), the temp-local coalescing
-    // pass (coalesce.ts, ~1.3 KB: the dominated-read rename plus the
-    // while-condition and chain folds it feeds into the emitter's cleanup
-    // plan), and the push fast-path expander (~0.5 KB in emit.ts: the
-    // capacity check + store + length bump inline, the grow path stays in
-    // the callee). The four passes' shared walk helpers moved to irwalk.ts
-    // so the bundle ships one copy. Claimcheck pins the new shape
-    // structurally (opt/tap-unroll-fires: the firing side must duplicate the
-    // body, +147 bytes measured) and the strength/bounds suite pins the
-    // per-copy registers and renames the unroll creates.
-    // 126 -> 127: the formatter's print-width wrapping (100 columns) —
-    // `fmtW` measures each statement value's flat header line and breaks
-    // call argument lists, collection and struct literals, top-level binary
-    // chains and the try operator across lines when it runs past the width.
-    // The 126 floor was already spent before this lane: PERF-5's codegen
-    // levers above landed at 125.47 and the tree has since drifted —
-    // measured 125.92 at this writing — leaving 0.08 KB of headroom. The
-    // formatter core alone (statement-value measuring, the call/collection/
-    // chain break points) costs 0.50 — six times that — and the whole
-    // feature lands at 126.63 (+0.71): the bulk is that width-aware
-    // wrapper, the rest is the huge-literal guard that keeps an
-    // unbreakable line (a giant encoded payload, a long import path) as it
-    // is, the wrapped parameter lists of `fn` declarations, and the
-    // if/while/match header and try-operator breaks. Staying under 126
-    // would have meant shipping without the guard, so the ceiling follows
-    // the file's usual per-feature step. The floor check is the
-    // pre-existing `formatResult` re-parse, so no new runtime helper ships.
-    assert.ok(gzipKb("compiler.js") < 127, "compiler.js grew past its budget");
-    // The docs pages' shared script: the card engine (compile + run worker +
-    // i18n machinery) plus, as data, every example program (the gallery shows
-    // them all and the guide embeds a selection) and the docs pages' bilingual
-    // copy layers. Measured 26.5 KB gzip; the example payload is the bulk, and
-    // it is the same data the playground's dropdown has always carried. The
-    // three reference pages share one asset on purpose, like site.css.
-    // Later measured 27.45 KB: the example payload grew by three programs
-    // (indexing sugar, loop labels, for-with-index). 27.45 -> 27.99: the guide
-    // teaches the new spellings — a collections paragraph for the index sugar
-    // (bounds-checked identity to .get/.set, arrays-only writes, no mut
-    // needed) and a control-flow paragraph for loop labels and for-with-index
-    // — plus the embedded 28-loop-labels.rho card, which costs nothing here
-    // (every example already rides as data). 28 -> 29: 26-bounds-and-unchecked
-    // now teaches the proven condition-length and descending-walk shapes and
-    // moves the hatch demo to the honest case (an unrelated-length read),
-    // which outgrew the 9 bytes of margin the guide change had left.
-    // 29 -> 31: the docs bundle now serves five pages — the spec and
-    // changelog pages joined guide/examples/std, and their bilingual copy
-    // layers (spec-copy.ts, changelog-copy.ts: head, lede and the
-    // English-body note, both languages) ride the same bundle. The pages'
-    // bodies are static HTML (the spec ported from spec/overview.md, the
-    // changelog rendered from CHANGELOG.md by the build), so no example
-    // payload grew — the delta is the two copy dictionaries.
-    // The api page joined the bundle the same way: its copy layer
-    // (api-copy.ts, seven keys both languages) measured 29.69 -> 30.16 KB
-    // gzip — the page's reference body is static HTML generated at build
-    // time by rho doc, so only the chrome rides the script. The gallery's
-    // three collection-syntax examples (30-32: literals, deferred init,
-    // constructor sugar) ride as data like every example before them —
-    // measured 31.33 KB with all of it in — and the overloads teaching in
-    // 02-structs-and-traits (the receipt set) adds ~0.23 more (31.56
-    // measured); 31 -> 32 covers the pair. The bodies stay static HTML,
-    // the example data is the whole delta.
-    // 32 (measured 20.6): the docs pages stopped carrying the examples as
-    // data at all — every card's program is embedded in the card's own DOM
-    // by the build, and the script reads it back from there. A std-library
-    // card's units ride as data-needs assets the build copies beside the
-    // pages instead.
-    // 20.6 -> 22.7: the guide gained four sections (enums, tuples, multi-
-    // file programs with the first data-project card, tests with the std
-    // test convention) — the delta is their bilingual copy plus the
-    // project-card compile path; the new cards' sources are static HTML,
-    // and the test card's std/test.rho rides as a data-needs asset, so the
-    // example payload did not grow. The 32 ceiling stands.
-    assert.ok(gzipKb("docs.js") < 32, "docs.js grew past its budget");
-    // The shared chrome: theme toggle, mobile nav disclosure, and the site
-    // search dialog (its index is a separate fetch). It is standalone by
-    // design — every page loads it, it imports nothing from the page
-    // bundles. Measured 2.3 KB gzip; 4 covers the dialog's remaining work.
-    assert.ok(gzipKb("chrome.js") < 4, "chrome.js grew past its budget");
+    // The React port's chunks. The compiler is its own esbuild bundle and
+    // stays out of every page script, exactly as before; everything else is
+    // vite's per-route chunks: one shared runtime (React, react-dom, the
+    // router and the site chrome) loaded by every page, and one chunk per
+    // route carrying that page's engine and its build-time data (the
+    // prerendered body rides the HTML itself, so the route chunks carry
+    // code and the pages' own payload, not the prose).
+    const assets = join(DIST, "assets");
+    const gzipKb = (prefix) => {
+      const file = readdirSync(assets).find((name) => name.startsWith(prefix) && name.endsWith(".js"));
+      assert.ok(file !== undefined, `no chunk for '${prefix}'`);
+      return gzipSync(readFileSync(join(assets, file))).length / 1024;
+    };
+
+    // -- The shared runtime, loaded by every page. --
+    // React 19 + react-dom + react-router's client runtime: the React
+    // port's honest fixed cost, ~69 KB gzip where the hand-rolled site
+    // shipped none. entry.client carries the hydration boot (RR's client)
+    // plus react-dom.
+    assert.ok(gzipKb("entry.client") < 74, "entry.client grew past its budget");
+    // react-router's dom-export components (the router, Links/Scripts/Meta,
+    // the hydration glue): the rest of the shared runtime.
+    assert.ok(gzipKb("components") < 44, "components grew past its budget");
+    // The site chrome: the search dialog (labels, index fetch, ranking) and
+    // the root route. The old chrome.js budget was 4 KB; the dialog moved
+    // here whole and the root adds the i18n provider.
+    assert.ok(gzipKb("search") < 5, "search grew past its budget");
+    assert.ok(gzipKb("root") < 2, "root grew past its budget");
+    // The build-time route manifest chunk (postprocessed: chunk-relative
+    // URLs plus a runtime fixer for the preload hints).
+    assert.ok(gzipKb("manifest") < 2, "manifest grew past its budget");
+
+    // -- The pages' engine chunks. --
+    // The landing: the card engine and the benchmarks table, no example
+    // payload (every card's program is read back from its own DOM; the
+    // three bench programs ride the page data). The old landing.js budget
+    // was 24 KB and carried the tour payload; the engine alone is 13.8.
+    assert.ok(gzipKb("landing") < 15, "landing grew past its budget");
+    // The docs engine (cards + std fetcher + titles), shared by six pages.
+    assert.ok(gzipKb("docs-cards") < 3, "docs-cards grew past its budget");
+    // The std-unit fetcher with the import-spelling mapping.
+    assert.ok(gzipKb("std-units") < 4, "std-units grew past its budget");
+    // @play-rho/playground's core (compile + run + boundary helpers),
+    // shared by the landing, docs cards and interop page.
+    assert.ok(gzipKb("core") < 6, "core grew past its budget");
+    // The interop page's boundary scalars parsing (playground/core's own
+    // split chunk).
+    assert.ok(gzipKb("scalars") < 1.5, "scalars grew past its budget");
+    // The worker bootstrap module (viaWorker + the time limit).
+    assert.ok(gzipKb("runner") < 1, "runner grew past its budget");
+
+    // -- The route chunks: one per page, engine + copy + page data. --
+    // The old docs.js (<32) carried every docs page's engine + all example
+    // programs as data; now each page carries only itself and reads its
+    // cards' programs from the prerendered DOM, so the guide/gallery land
+    // at ~24.5 (their copy dictionaries and engines) and the changelog's
+    // chunk is dominated by nothing (its body rides the HTML).
+    assert.ok(gzipKb("guide") < 27, "guide grew past its budget");
+    assert.ok(gzipKb("examples") < 27, "examples grew past its budget");
+    assert.ok(gzipKb("spec") < 29, "spec grew past its budget");
+    assert.ok(gzipKb("spec-style") < 5, "spec-style grew past its budget");
+    assert.ok(gzipKb("std") < 22, "std grew past its budget");
+    assert.ok(gzipKb("api") < 27, "api grew past its budget");
+    assert.ok(gzipKb("changelog") < 66, "changelog grew past its budget");
+    assert.ok(gzipKb("interop") < 17, "interop grew past its budget");
+    // The playground: CodeMirror 6, the language services shared with the
+    // LSP, the completion popup, hover, squiggles, rename, quick fixes, the
+    // multi-file tab strip, the exports panel and the module readout — the
+    // old playground.js budget (176) carried all of it plus the example
+    // payload; the payload now rides its own chunk below, so the editor
+    // chunk measures 155.2.
+    assert.ok(gzipKb("playground") < 160, "playground grew past its budget");
+    // The playground's example payload: every examples/*.rho as data for
+    // the dropdown (the one consumer of the whole set). The old bundle
+    // carried it inline; 16.5 matches the old payload share.
+    assert.ok(gzipKb("playground-examples") < 18, "playground-examples grew past its budget");
+
+    // -- The workers and the compiler, unchanged by the port. --
+    // The run worker: one compiled module per message (main and export
+    // calls), terminated at the page's time limit. Measured 1.9 KB gzip.
+    assert.ok(gzipKb("run-worker") < 2, "run-worker grew past its budget");
+    // The interop worker: one boundary call per message. Measured 2.1 KB.
+    assert.ok(gzipKb("interop-worker") < 2.5, "interop-worker grew past its budget");
+    // The compiler: one lazily loaded esbuild bundle, untouched by the
+    // port. Its budget history lives in the compiler package's own lanes;
+    // here it only asserts the site still ships it whole and separate.
+    assert.ok(gzipKb("compiler") < 127, "compiler.js grew past its budget");
     // The search index: one entry per page and per id'd section (title,
     // root-relative URL with anchor, page label, a prose snippet — code
-    // blocks excluded). It is the pages' own text read back at build time,
-    // so it scales with the docs, not with anything else. Measured 11.0 KB
-    // gzip over 111 entries; 14 covers a few more sections per page.
+    // blocks excluded), read back from the prerendered pages at build
+    // time. The style page adds its sections; 12.0 measured.
     const searchIndex = gzipSync(readFileSync(join(DIST, "search-index.json"))).length / 1024;
     assert.ok(searchIndex < 14, `search-index.json grew past its budget (${searchIndex.toFixed(2)})`);
-    // The interop page's script: i18n machinery, the demo's compile step and
-    // its boundary table rows (validation word-for-word with the generated
-    // glue), and the worker round trip. Measured 9.6 KB gzip; 9.6 -> 10.5:
-    // the vite section's bilingual copy joined the page's dictionary (the
-    // section's code is static HTML and generated files — no script weight).
-    // 10.5 -> 11.6: the native-consumption section's bilingual copy (the
-    // "same module, run natively" card — five keys, both languages; the
-    // section's commands and code are static HTML, no script weight).
-    assert.ok(gzipKb("interop.js") < 12, "interop.js grew past its budget");
-    // The interop worker: one boundary call per message — instantiate fresh,
-    // cross the parameters per their rho_abi kind, read and release the
-    // result, decode a trap. Its instantiateRho and trap decode are the same
-    // shape run-worker carries. Measured 2.0 KB gzip.
-    assert.ok(gzipKb("interop-worker.js") < 2.5, "interop-worker.js grew past its budget");
+    // The stylesheet: one file for every page, unchanged by the port.
+    const css = gzipSync(readFileSync(join(DIST, "assets", "site.css"))).length / 1024;
+    assert.ok(css < 13, `site.css grew past its budget (${css.toFixed(2)})`);
   });
 });
 
@@ -835,7 +616,7 @@ describe("website in a real browser", () => {
       const units = await page.evaluate(
         "[...document.querySelectorAll('section.std-unit')].map((section) => section.id)",
       );
-      assert.equal(units.length, 26, "one section per std unit");
+      assert.equal(units.length, 25, "one section per std unit");
       const toc = await page.evaluate(
         "[...document.querySelectorAll('.std-toc a')].map((a) => a.getAttribute('href'))",
       );
@@ -933,12 +714,13 @@ describe("website in a real browser", () => {
       const releases = await page.evaluate(
         "[...document.querySelectorAll('.release')].map((r) => [r.id, r.querySelector('.release-version').textContent, (r.querySelector('.release-date') ?? {textContent: ''}).textContent])",
       );
-      assert.equal(releases.length, 2, "Unreleased plus the published release");
+      assert.equal(releases.length, 3, "Unreleased plus the published releases");
       assert.deepEqual(
         releases,
         [
           ["unreleased", "Unreleased", ""],
           ["v0.1.0-2026-12-11", "0.1.0", "2026-12-11"],
+          ["v0.1.0-2026-12-10", "0.1.0", "2026-12-10"],
         ],
         "the releases render with their versions and dates",
       );
@@ -957,6 +739,12 @@ describe("website in a real browser", () => {
       assert.deepEqual(kinds, [
         "Added",
         "Changed",
+        "Added",
+        "Changed",
+        "Fixed",
+        "Added",
+        "Changed",
+        "Fixed",
         "Added",
         "Changed",
         "Fixed",
@@ -1177,7 +965,10 @@ describe("website in a real browser", () => {
   it("the site search opens, ranks sections, and lands on the page and anchor", { skip }, async () => {
     const page = await browser.open({ url: `${server.origin}/guide/` });
     try {
-      await page.waitFor("document.readyState === 'complete'");
+      // The Cmd+K listener attaches when the React chrome hydrates, so wait
+      // for the i18n provider's ready mark (the last chrome effect) rather
+      // than the load event alone.
+      await page.waitFor("document.documentElement.dataset.i18nReady === 'true'");
       // Cmd+K opens the dialog and puts the caret in the field.
       await page.evaluate(
         "(() => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', metaKey: true, bubbles: true, cancelable: true })); return true; })()",
@@ -1241,6 +1032,8 @@ describe("website in a real browser", () => {
         "(() => { const row = [...document.querySelectorAll('.search-result')].find((node) => node.dataset.url === 'api/#u-pqueue'); row.click(); return true; })()",
       );
       await page.waitFor("location.pathname.endsWith('/api/') && location.hash === '#u-pqueue'");
+      // A fresh page load: wait for its chrome to hydrate before driving it.
+      await page.waitFor("document.documentElement.dataset.i18nReady === 'true'");
       // Escape closes the dialog without navigating.
       await page.evaluate(
         "(() => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', metaKey: true, bubbles: true, cancelable: true })); return true; })()",

@@ -1,0 +1,223 @@
+#!/usr/bin/env node
+/**
+ * Finish the site after the React Router build: turn the router's output
+ * into the static tree GitHub Pages publishes, and hold it honest.
+ *
+ *   1. Move `dist/client/*` up to `dist/` (the router build nests the
+ *      client output; the server bundle it also emits was only for
+ *      prerendering and does not ship).
+ *   2. Rewrite asset references to each page's own relative depth. Vite's
+ *      `base: "./"` emits `./assets/…`, which is document-relative — right
+ *      for the landing page, wrong one directory deep. Every quoted
+ *      `"./assets/…"` in a prerendered page becomes `../assets/…` (or
+ *      `../../assets/…` under `spec/style/`); the manifest chunk's URLs
+ *      become chunk-relative so any module the client imports later
+ *      resolves next to the chunk that names it.
+ *   3. Bundle `assets/compiler.js` with esbuild — the one entry that stays
+ *      outside the router build, loaded on demand by every page.
+ *   4. Copy the std units the pages' cards import to `assets/std/`.
+ *   5. Write `search-index.json` from the final prerendered HTML — the
+ *      index can only contain what the pages actually ship.
+ *   6. Check every relative `src`/`href` in every page resolves to a file
+ *      the build produced, and write `.nojekyll` (GitHub Pages must serve
+ *      every file as is).
+ *   7. Report the gzip sizes the site tests budget.
+ */
+
+import { build } from "esbuild";
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { gzipSync } from "node:zlib";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const SITE = fileURLToPath(new URL("./", import.meta.url));
+const DIST = join(SITE, "dist");
+const CLIENT = join(DIST, "client");
+const SERVER = join(DIST, "server");
+const GENERATED = join(SITE, "app", "data", "generated");
+
+/* 1. Flatten the router's client output into dist/. */
+if (!existsSync(join(CLIENT, "index.html"))) {
+  throw new Error("the React Router build produced no dist/client/index.html");
+}
+for (const entry of readdirSync(CLIENT)) {
+  cpSync(join(CLIENT, entry), join(DIST, entry), { recursive: true });
+}
+rmSync(CLIENT, { recursive: true, force: true });
+rmSync(SERVER, { recursive: true, force: true });
+rmSync(join(DIST, "__spa-fallback.html"), { force: true });
+
+/* 2. Per-page-depth asset URLs. */
+// The pages process in the site's own order, not readdir's: the search
+// index ranks by entry order, and the pages' canonical order is the one
+// the nav teaches (landing, playground, guide, spec, spec/style, interop,
+// examples, std, api, changelog).
+const PAGE_ORDER = [
+  "index.html",
+  "playground/index.html",
+  "guide/index.html",
+  "spec/index.html",
+  "spec/style/index.html",
+  "interop/index.html",
+  "examples/index.html",
+  "std/index.html",
+  "api/index.html",
+  "changelog/index.html",
+];
+const pages = PAGE_ORDER.map((page) => join(DIST, page)).filter((page) => existsSync(page));
+for (const page of pages) {
+  const depth = page.slice(DIST.length + 1).split("/").length - 1;
+  let html = readFileSync(page, "utf8");
+  if (depth > 0) {
+    // Only quoted occurrences: script srcs, preload hrefs and the inline
+    // import statements the prerender wrote, all carrying the same prefix.
+    html = html.replaceAll('"./assets/', `"${"../".repeat(depth)}assets/`);
+  }
+  writeFileSync(page, html);
+}
+
+/* The manifest chunk's own URLs become chunk-relative, then absolute at
+   runtime: the client resolves route-module URLs against the chunk that
+   imports them (dynamic import resolves against the importing module), but
+   react-router also renders modulepreload hints from the same values, and
+   an href resolves against the document. A tiny fixer appended to the
+   chunk walks the manifest and absolutizes every "./…" value against the
+   chunk's own URL — which is wherever the site is deployed, `/rho/`
+   included — so both the imports and the hints land on the same files. */
+for (const entry of readdirSync(join(DIST, "assets"))) {
+  if (!entry.startsWith("manifest-") || !entry.endsWith(".js")) continue;
+  const file = join(DIST, "assets", entry);
+  const fixed = `${readFileSync(file, "utf8").replaceAll('"./assets/', '"./')}
+;(function () {
+  var base = new URL(".", import.meta.url).href;
+  var fix = function (value) {
+    return typeof value === "string" && value.startsWith("./") ? new URL(value, base).href : value;
+  };
+  var walk = function (node) {
+    if (typeof node === "string") return fix(node);
+    if (Array.isArray(node)) { for (var i = 0; i < node.length; i++) node[i] = walk(node[i]); return node; }
+    if (node && typeof node === "object") {
+      for (var key in node) node[key] = walk(node[key]);
+    }
+    return node;
+  };
+  walk(window.__reactRouterManifest);
+})();`;
+  writeFileSync(file, fixed);
+}
+
+/* 3. The one stylesheet every page shares, and the compiler bundle —
+      outside the router build exactly as before. */
+cpSync(join(SITE, "src", "assets", "site.css"), join(DIST, "assets", "site.css"));
+
+await build({
+  bundle: true,
+  format: "esm",
+  target: "es2022",
+  minify: true,
+  legalComments: "none",
+  entryPoints: [join(SITE, "src", "assets", "compiler.ts")],
+  outfile: join(DIST, "assets", "compiler.js"),
+});
+
+/* 4. The std units the pages' cards import. */
+const stdUnits = JSON.parse(readFileSync(join(GENERATED, "std-units.json"), "utf8")).units;
+if (stdUnits.length > 0) {
+  const STD = join(SITE, "..", "..", "std");
+  mkdirSync(join(DIST, "assets", "std"), { recursive: true });
+  for (const unit of stdUnits) {
+    cpSync(join(STD, `${unit}.rho`), join(DIST, "assets", "std", `${unit}.rho`));
+  }
+}
+
+/* 5. The search index, read back from the final pages. */
+{
+  const stripTags = (html) =>
+    html
+      .replace(/<script[\s\S]*?<\/script>/g, " ") // the router's hydration data is not prose
+      .replace(/<pre[\s\S]*?<\/pre>/g, " ") // code rides the page, not the snippet
+      .replace(/<[^>]+>/g, " ")
+      .replaceAll("&lt;", "<")
+      .replaceAll("&gt;", ">")
+      .replaceAll("&amp;", "&")
+      .replace(/\s+/g, " ")
+      .trim();
+  const PAGE_LABELS = new Map([
+    ["", "Home"],
+    ["playground", "Playground"],
+    ["guide", "Guide"],
+    ["spec", "Spec"],
+    ["spec/style", "Style"],
+    ["interop", "Interop"],
+    ["examples", "Examples"],
+    ["std", "Std"],
+    ["api", "API"],
+    ["changelog", "Changelog"],
+  ]);
+  const entries = [];
+  for (const page of pages) {
+    const html = readFileSync(page, "utf8");
+    const route = page
+      .slice(DIST.length + 1, -"/index.html".length)
+      .replaceAll("\\", "/");
+    const label = PAGE_LABELS.get(route) ?? route;
+    const url = `${route}/`;
+    const title = stripTags(/<title>([\s\S]*?)<\/title>/.exec(html)[1]).replace(/^rho — /, "");
+    const description = /<meta name="description" content="([^"]+)"/.exec(html)?.[1] ?? title;
+    entries.push({ t: title, u: url, p: label, x: stripTags(description).slice(0, 240) });
+    // One entry per id'd section: the heading is the title, the snippet the
+    // section's own prose. A nested section starts a new entry at its own
+    // heading, so a parent's body is measured only up to its first child.
+    const starts = [...html.matchAll(/<section\b[^>]*\bid="([^"]+)"[^>]*>/g)];
+    const mainEnd = html.indexOf("</main>");
+    for (const [at, match] of starts.entries()) {
+      const start = match.index;
+      const end = starts[at + 1]?.index ?? mainEnd;
+      const body = html.slice(start, end);
+      const heading = /<h[1-4][^>]*>([\s\S]*?)<\/h[1-4]>/.exec(body);
+      if (heading === undefined) continue;
+      const headingText = stripTags(heading[1]);
+      const text = stripTags(body.slice(heading.index + heading[0].length));
+      entries.push({
+        t: headingText,
+        u: `${url}#${match[1]}`,
+        p: label,
+        x: text.slice(0, 240),
+      });
+    }
+  }
+  writeFileSync(join(DIST, "search-index.json"), `${JSON.stringify(entries)}\n`);
+}
+
+/* 6. Every relative src/href must resolve; no absolute paths anywhere. */
+for (const page of pages) {
+  const html = readFileSync(page, "utf8");
+  for (const [, url] of html.matchAll(/\b(?:src|href)="([^"]+)"/g)) {
+    if (/^(?:[a-z][a-z0-9+.-]*:|#|\/\/)/i.test(url)) continue;
+    if (url.startsWith("/")) {
+      throw new Error(`${page}: '${url}' must be relative so the site works under any path`);
+    }
+    if (!existsSync(join(dirname(page), url.split(/[?#]/)[0]))) {
+      throw new Error(`${page} refers to '${url}', which the build did not produce`);
+    }
+  }
+}
+writeFileSync(join(DIST, ".nojekyll"), "");
+
+/* 7. The size report the budgets in test/site.test.mjs track. */
+const describe = (file) => {
+  const bytes = readFileSync(file);
+  const kb = (n) => `${(n / 1024).toFixed(1).padStart(6)} KB`;
+  return `${kb(bytes.length)}  (${kb(gzipSync(bytes).length)} gzip)`;
+};
+console.log("site built:");
+console.log(`  ${"pages".padEnd(26)} ${pages.length} prerendered + search-index.json`);
+for (const name of readdirSync(join(DIST, "assets")).sort()) {
+  if (name.endsWith(".js") || name.endsWith(".css")) {
+    console.log(`  assets/${name.padEnd(19)} ${describe(join(DIST, "assets", name))}`);
+  }
+}
+const searchIndex = readFileSync(join(DIST, "search-index.json"));
+console.log(
+  `  ${"search-index.json".padEnd(26)} ${(searchIndex.length / 1024).toFixed(1).padStart(6)} KB  (${(gzipSync(searchIndex).length / 1024).toFixed(1)} KB gzip)`,
+);

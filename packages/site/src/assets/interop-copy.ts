@@ -91,6 +91,15 @@ export const INTEROP_COPY: Copy = {
     "vite.node.caption":
       "No bundler: read the module and instantiate it — <code>instantiateRho</code> is the same runtime the glue is built on.",
 
+    "viteproj.eyebrow": "The plugin, for real",
+    "viteproj.title": "A multi-file project, built by the plugin",
+    "viteproj.lede":
+      "Everything above is one module. This section's project is three files — <code>app.rho</code> imports <code>geometry.rho</code>, which imports <code>util.rho</code> — and the site's own build ran them through <code>@play-rho/vite-plugin</code> with a real <code>vite build</code>: the wasm size below is the plugin's emitted asset, the declarations are the files the plugin wrote beside the sources, and the run's numbers are the output of the emitted module executing in Node.",
+    "viteproj.dts.caption":
+      "One declarations file per project file, written beside each <code>.rho</code> source — the app's imports type-check with no editor plugin.",
+    "viteproj.output.caption":
+      "The build imports the emitted chunk in Node: <code>scaled(3)</code> crosses the boundary, <code>main()</code> prints and returns its status, and the heap is empty afterwards.",
+
     "native.eyebrow": "The same module",
     "native.title": "Run it natively",
     "native.lede":
@@ -181,6 +190,15 @@ export const INTEROP_COPY: Copy = {
       "每次构建都会写到 <code>app.rho</code> 旁边——编辑器里这个 import 无需插件即可通过类型检查。",
     "vite.node.caption":
       "没有打包器：读入模块、直接实例化——<code>instantiateRho</code> 正是胶水代码所依托的同一运行时。",
+
+    "viteproj.eyebrow": "插件实测",
+    "viteproj.title": "一个多文件项目，由插件构建",
+    "viteproj.lede":
+      "上面展示的都是单模块。这一节的项目有三个文件——<code>app.rho</code> 导入 <code>geometry.rho</code>，后者再导入 <code>util.rho</code>——站点的构建用真实的 <code>vite build</code> 让它们跑过了 <code>@play-rho/vite-plugin</code>：下方的 wasm 大小来自插件发出的资源，声明文件是插件写在源码旁边的产物，运行的数字则是发出的模块在 Node 里执行的真实输出。",
+    "viteproj.dts.caption":
+      "项目里的每个文件都会在 <code>.rho</code> 源码旁得到一份声明文件——应用里的 import 无需编辑器插件即可通过类型检查。",
+    "viteproj.output.caption":
+      "构建在 Node 里导入发出的模块：<code>scaled(3)</code> 跨过边界，<code>main()</code> 打印并返回状态，之后堆上没有留下任何对象。",
 
     "native.eyebrow": "同一个模块",
     "native.title": "原生环境照样运行",

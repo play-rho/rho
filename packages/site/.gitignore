@@ -1,0 +1,10 @@
+# Build outputs and generated sources: everything here is produced by
+# `pnpm --filter @play-rho/site build` (or `react-router typegen`) and
+# regenerates from src/, app/ and the repository's own sources.
+dist/
+.react-router/
+app/data/generated/
+# The vite-plugin probe's artifacts, written beside interop-demo's sources
+# by every build that touches them (gitignore the pattern, the way an app
+# using @play-rho/vite-plugin does).
+**/*.rho.d.ts

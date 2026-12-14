@@ -1,0 +1,12 @@
+// app — the root module: imports geometry (which imports util), so the
+// project the vite plugin compiles here is genuinely multi-file.
+import "geometry.rho";
+
+pub fn scaled(n: i32) -> i32 {
+  geometry::triangle(n, 4)
+}
+
+fn main() -> i32 {
+  println("rho ready");
+  scaled(6)
+}

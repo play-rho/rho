@@ -1,63 +1,12 @@
-<!doctype html>
-<html lang="en" data-page="std">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>rho — the standard library</title>
-  <meta name="description" content="The rho standard library: 25 units of production rho under std/, from json and csv to math, sort, text and hash — included only when a program uses them." data-i18n-attr="content:std.meta">
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230c1016'/%3E%3Ctext x='32' y='47' font-size='44' text-anchor='middle' fill='%2340d6c4' font-family='Georgia,serif'%3Eρ%3C/text%3E%3C/svg%3E">
-  <script>
-    (function () {
-      try {
-        var saved = localStorage.getItem("rho.lang");
-        var lang = saved === "zh" || saved === "en"
-          ? saved
-          : (navigator.language || "").toLowerCase().indexOf("zh") === 0 ? "zh" : "en";
-        var root = document.documentElement;
-        root.dataset.lang = lang;
-        root.lang = lang === "zh" ? "zh-CN" : "en";
-        var theme = localStorage.getItem("rho.theme");
-        if (theme === "light" || theme === "dark") root.dataset.theme = theme;
-      } catch (error) { /* storage unavailable: the page default (English) stays. */ }
-    })();
-  </script>
-  <link rel="stylesheet" href="../assets/site.css">
-  <script type="module" src="../assets/docs.js"></script>
-  <script type="module" src="../assets/chrome.js"></script>
-</head>
-<body>
-  <header class="topbar">
-    <div class="wrap">
-      <a class="brand" href="../"><span class="glyph">ρ</span>rho<span class="tag">0.1</span></a>
-      <nav id="site-nav" aria-label="Sections" data-i18n-attr="aria-label:nav.sections">
-        <a href="../guide/" data-i18n="nav.guide">Guide</a>
-        <a href="../spec/" data-i18n="nav.spec">Spec</a>
-        <a href="../interop/" class="optional" data-i18n="nav.interop">Interop</a>
-        <a href="../examples/" data-i18n="nav.examples">Examples</a>
-        <a href="../std/" class="optional" aria-current="page" data-i18n="nav.std">Std</a>
-        <a href="../api/" class="optional" data-i18n="nav.api">API</a>
-        <a href="../changelog/" class="optional" data-i18n="nav.changelog">Changelog</a>
-        <a href="../playground/" data-i18n="nav.playground">Playground</a>
-        <a href="https://github.com/play-rho/rho" class="optional" data-i18n="nav.github">GitHub&nbsp;↗</a>
-      </nav>
-      <button class="icon-btn" id="search-open" type="button" aria-label="Search" aria-keyshortcuts="Control+K Meta+K">
-        <svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><circle cx="9" cy="9" r="5.5" fill="none" stroke="currentColor" stroke-width="1.8"/><line x1="13" y1="13" x2="17" y2="17" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
-      </button>
-      <button class="icon-btn theme-btn" id="theme-toggle" type="button" aria-label="Switch to the light theme" aria-pressed="false">
-        <svg class="icon icon-sun" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="3.4" fill="none" stroke="currentColor" stroke-width="1.7"/><g stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><line x1="10" y1="1.6" x2="10" y2="3.6"/><line x1="10" y1="16.4" x2="10" y2="18.4"/><line x1="1.6" y1="10" x2="3.6" y2="10"/><line x1="16.4" y1="10" x2="18.4" y2="10"/><line x1="4" y1="4" x2="5.4" y2="5.4"/><line x1="14.6" y1="14.6" x2="16" y2="16"/><line x1="4" y1="16" x2="5.4" y2="14.6"/><line x1="14.6" y1="5.4" x2="16" y2="4"/></g></svg>
-        <svg class="icon icon-moon" viewBox="0 0 20 20" aria-hidden="true"><path d="M16.7 12.6 A6.8 6.8 0 1 1 7.4 3.3 A5.4 5.4 0 0 0 16.7 12.6 Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>
-      </button>
-      <div class="lang-switch" role="group" aria-label="Language" data-i18n-attr="aria-label:lang.switch.aria">
-        <button type="button" class="lang-btn" data-lang-choice="en" aria-pressed="true">EN</button>
-        <button type="button" class="lang-btn" data-lang-choice="zh" aria-pressed="false">中文</button>
-      </div>
-      <button class="icon-btn nav-toggle" id="nav-toggle" type="button" aria-expanded="false" aria-controls="site-nav" aria-label="Menu">
-        <svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><g stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><line x1="3" y1="5.5" x2="17" y2="5.5"/><line x1="3" y1="10" x2="17" y2="10"/><line x1="3" y1="14.5" x2="17" y2="14.5"/></g></svg>
-      </button>
-    </div>
-  </header>
+<!--
+  the std page: the <main> content only — the page chrome (doctype,
+  head, topbar, footer) is rendered by the React app in app/; the build
+  (prepare.mjs) reads this fragment, decorates its code cards and hands it
+  to the page route. The English text ships with data-i18n attributes so
+  the language switch can translate it, exactly as before.
+-->
 
-  <main>
+<main>
     <section class="page-head">
       <div class="wrap">
         <p class="eyebrow" data-i18n="std.eyebrow">The standard library</p>
@@ -98,7 +47,7 @@
             </p>
           </div>
           <div class="guide-cards">
-            <figure class="code-card" data-inline data-expect="242" data-name="json.rho demo" data-needs="json.rho bytesio.rho text.rho">
+            <figure class="code-card" data-inline data-expect="242" data-name="json.rho demo" data-needs="std/json std/bytesio std/text">
               <figcaption class="code-card-bar">
                 <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
                 <span class="name">import "json.rho";</span>
@@ -139,7 +88,7 @@ fn main() -> i32 {
             </p>
           </div>
           <div class="guide-cards">
-            <figure class="code-card" data-inline data-expect="204" data-name="sort.rho demo" data-needs="sort.rho">
+            <figure class="code-card" data-inline data-expect="204" data-name="sort.rho demo" data-needs="std/sort">
               <figcaption class="code-card-bar">
                 <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
                 <span class="name">import "sort.rho";</span>
@@ -177,7 +126,7 @@ fn main() -> i32 {
             </p>
           </div>
           <div class="guide-cards">
-            <figure class="code-card" data-inline data-expect="34" data-name="text.rho demo" data-needs="text.rho">
+            <figure class="code-card" data-inline data-expect="34" data-name="text.rho demo" data-needs="std/text">
               <figcaption class="code-card-bar">
                 <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
                 <span class="name">import "text.rho";</span>
@@ -214,7 +163,7 @@ fn main() -> i32 {
             </p>
           </div>
           <div class="guide-cards">
-            <figure class="code-card" data-inline data-expect="1111" data-name="math.rho demo" data-needs="math.rho">
+            <figure class="code-card" data-inline data-expect="1111" data-name="math.rho demo" data-needs="std/math">
               <figcaption class="code-card-bar">
                 <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
                 <span class="name">import "math.rho";</span>
@@ -273,16 +222,3 @@ fn main() -> i32 {
       </div>
     </section>
   </main>
-
-  <footer>
-    <div class="wrap">
-      <span data-i18n="footer.license">rho · MIT License</span>
-      <nav aria-label="Project links" data-i18n-attr="aria-label:footer.links">
-        <a href="https://github.com/play-rho/rho">GitHub</a>
-        <a href="../changelog/" data-i18n="footer.changelog">Changelog</a>
-        <a href="../spec/" data-i18n="footer.overview">Language overview</a>
-      </nav>
-    </div>
-  </footer>
-</body>
-</html>

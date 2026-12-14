@@ -1,6 +1,7 @@
 /**
- * Page script of the interop page: the editable demo module, its compile
- * step, and the export calls a visitor makes from JavaScript terms.
+ * Engine of the interop page, mounted by the page's React route once the
+ * frame is on the page: the editable demo module, its compile step, and the
+ * export calls a visitor makes from JavaScript terms.
  *
  * The demo follows the page's own story: arguments are validated in
  * JavaScript before anything crosses (a wrong call raises a TypeError-shaped
@@ -21,7 +22,13 @@ import {
 } from "@play-rho/playground/core";
 import type { RhoAbi, RhoAbiValueType } from "@play-rho/compiler";
 import { INTEROP_COPY } from "./interop-copy.js";
-import { applyLang, initLangSwitch, initialLang, onLangChange, registerCopy, t, tf } from "./i18n.js";
+import {
+  onLangChange,
+  registerCopy,
+  registerPageTitle,
+  t,
+  tf,
+} from "./i18n.js";
 
 /** How long one export call may run before its worker is terminated. */
 const CALL_LIMIT_MS = 5000;
@@ -188,7 +195,7 @@ function callInWorker(wasm: Uint8Array, call: BoundaryCallMessage, source?: stri
   return new Promise((resolve) => {
     let worker: Worker;
     try {
-      worker = new Worker(new URL("./interop-worker.js", import.meta.url), { type: "module" });
+      worker = new Worker(new URL("./interop-worker.ts", import.meta.url), { type: "module" });
     } catch {
       resolve({ ok: false, runtimeError: "the boundary worker did not start" });
       return;
@@ -208,282 +215,280 @@ function callInWorker(wasm: Uint8Array, call: BoundaryCallMessage, source?: stri
   });
 }
 
-// ---- The demo ----
+/** Mount the demo onto the page's shells. */
+export function mountInterop(): void {
+  const source = byId<HTMLTextAreaElement>("demo-source");
+  const runButton = byId<HTMLButtonElement>("demo-run");
+  const statusLine = byId("demo-status");
+  const exportsBody = byId("demo-exports");
 
-const source = byId<HTMLTextAreaElement>("demo-source");
-const runButton = byId<HTMLButtonElement>("demo-run");
-const statusLine = byId("demo-status");
-const exportsBody = byId("demo-exports");
+  let api: CompilerApi | undefined;
+  let loading: Promise<CompilerApi> | undefined;
 
-let api: CompilerApi | undefined;
-let loading: Promise<CompilerApi> | undefined;
-
-/** The compiler, loaded once. A failed load is retried on the next call. */
-function compiler(): Promise<CompilerApi> {
-  if (loading === undefined) {
-    loading = loadCompiler(compilerUrl()).catch((error: unknown) => {
-      loading = undefined;
-      throw error;
-    });
-  }
-  return loading;
-}
-
-/** The compiled module and the source it came from, for the export rows. */
-let module_: { wasm: Uint8Array; sourceText: string; abi: RhoAbi } | undefined;
-/** The latest rows, so a language switch can re-render them in place. */
-const rowState: Array<{
-  name: string;
-  signature: string;
-  params: RhoAbiValueType[];
-  result?: RhoAbiValueType;
-}> = [];
-/** The latest call expression and reply per row, for re-rendering. */
-const rowReplies = new Map<number, { expr: string; reply: BoundaryReply }>();
-
-const compilerStart = performance.now();
-
-/** Read one input's text into the JavaScript value the boundary expects. */
-function parseInput(kind: RhoAbiValueType, text: string): { ok: true; value: unknown } | { ok: false; message: string } {
-  if (kind.kind === "scalar") {
-    const parsed = parseScalarArgument(kind.name ?? "", text);
-    return parsed.ok ? { ok: true, value: parsed.value } : { ok: false, message: parsed.message };
-  }
-  if (kind.kind === "string") return { ok: true, value: text };
-  // Bytes and Array[byte] inputs are text in the demo; the bytes are the
-  // text's UTF-8 encoding, exactly what the glue's TextEncoder step does.
-  return { ok: true, value: new TextEncoder().encode(text) };
-}
-
-/** The status line's ready text after a compile. */
-function readyStatus(abi: RhoAbi, wasmBytes: number): string {
-  const exports = abi.exports.filter((exp) => exp.kind === "fn").length;
-  const kb = wasmBytes < 1024 ? `${wasmBytes} B` : `${(wasmBytes / 1024).toFixed(1)} KB`;
-  return tf("interop.demo.ready", { count: String(exports), bytes: kb });
-}
-
-/** Build the row for one exported `pub fn`. */
-function buildRow(row: (typeof rowState)[number], index: number): HTMLElement {
-  const item = el("div", "export-row", "");
-
-  const head = el("div", "export-head", "");
-  head.append(el("span", "export-name", row.name), el("span", "export-sig", row.signature));
-  item.append(head);
-
-  const args = el("div", "export-args", "");
-  const inputs: HTMLInputElement[] = [];
-  for (const param of row.params) {
-    if (param.kind === "scalar" && param.name === "bool") {
-      const checkbox = document.createElement("input");
-      checkbox.type = "checkbox";
-      checkbox.setAttribute("aria-label", tf("interop.demo.arg", { type: valueName(param) }));
-      args.append(checkbox);
-      inputs.push(checkbox);
-    } else {
-      const input = document.createElement("input");
-      input.type = "text";
-      input.spellcheck = false;
-      input.autocapitalize = "off";
-      input.autocomplete = "off";
-      input.placeholder = param.kind === "string" ? "text" : param.kind === "scalar" ? (param.name ?? "?") : "UTF-8 text";
-      input.setAttribute("aria-label", tf("interop.demo.arg", { type: valueName(param) }));
-      input.addEventListener("input", () => hideOutcome());
-      args.append(input);
-      inputs.push(input);
+  /** The compiler, loaded once. A failed load is retried on the next call. */
+  function compiler(): Promise<CompilerApi> {
+    if (loading === undefined) {
+      loading = loadCompiler(compilerUrl()).catch((error: unknown) => {
+        loading = undefined;
+        throw error;
+      });
     }
+    return loading;
   }
-  item.append(args);
 
-  const outcome = el("div", "export-result", "");
-  outcome.setAttribute("aria-live", "polite");
-  outcome.hidden = true;
-  item.append(outcome);
+  /** The compiled module and the source it came from, for the export rows. */
+  let module_: { wasm: Uint8Array; sourceText: string; abi: RhoAbi } | undefined;
+  /** The latest rows, so a language switch can re-render them in place. */
+  const rowState: Array<{
+    name: string;
+    signature: string;
+    params: RhoAbiValueType[];
+    result?: RhoAbiValueType;
+  }> = [];
+  /** The latest call expression and reply per row, for re-rendering. */
+  const rowReplies = new Map<number, { expr: string; reply: BoundaryReply }>();
 
-  const button = el("button", "btn btn-small export-run", t("pg.run"));
-  button.type = "button";
-  button.setAttribute("aria-label", `${t("pg.run")} ${row.name}`);
-  args.append(button);
+  const compilerStart = performance.now();
 
-  const readArgs = (): { ok: true; values: unknown[] } | { ok: false; message: string } => {
-    const values: unknown[] = [];
-    for (let i = 0; i < row.params.length; i++) {
-      const param = row.params[i]!;
+  /** Read one input's text into the JavaScript value the boundary expects. */
+  function parseInput(kind: RhoAbiValueType, text: string): { ok: true; value: unknown } | { ok: false; message: string } {
+    if (kind.kind === "scalar") {
+      const parsed = parseScalarArgument(kind.name ?? "", text);
+      return parsed.ok ? { ok: true, value: parsed.value } : { ok: false, message: parsed.message };
+    }
+    if (kind.kind === "string") return { ok: true, value: text };
+    // Bytes and Array[byte] inputs are text in the demo; the bytes are the
+    // text's UTF-8 encoding, exactly what the glue's TextEncoder step does.
+    return { ok: true, value: new TextEncoder().encode(text) };
+  }
+
+  /** The status line's ready text after a compile. */
+  function readyStatus(abi: RhoAbi, wasmBytes: number): string {
+    const exports = abi.exports.filter((exp) => exp.kind === "fn").length;
+    const kb = wasmBytes < 1024 ? `${wasmBytes} B` : `${(wasmBytes / 1024).toFixed(1)} KB`;
+    return tf("interop.demo.ready", { count: String(exports), bytes: kb });
+  }
+
+  /** Build the row for one exported `pub fn`. */
+  function buildRow(row: (typeof rowState)[number], index: number): HTMLElement {
+    const item = el("div", "export-row", "");
+
+    const head = el("div", "export-head", "");
+    head.append(el("span", "export-name", row.name), el("span", "export-sig", row.signature));
+    item.append(head);
+
+    const args = el("div", "export-args", "");
+    const inputs: HTMLInputElement[] = [];
+    for (const param of row.params) {
       if (param.kind === "scalar" && param.name === "bool") {
-        values.push(inputs[i]!.checked);
-        continue;
+        const checkbox = document.createElement("input");
+        checkbox.type = "checkbox";
+        checkbox.setAttribute("aria-label", tf("interop.demo.arg", { type: valueName(param) }));
+        args.append(checkbox);
+        inputs.push(checkbox);
+      } else {
+        const input = document.createElement("input");
+        input.type = "text";
+        input.spellcheck = false;
+        input.autocapitalize = "off";
+        input.autocomplete = "off";
+        input.placeholder = param.kind === "string" ? "text" : param.kind === "scalar" ? (param.name ?? "?") : "UTF-8 text";
+        input.setAttribute("aria-label", tf("interop.demo.arg", { type: valueName(param) }));
+        input.addEventListener("input", () => hideOutcome());
+        args.append(input);
+        inputs.push(input);
       }
-      const parsed = parseInput(param, inputs[i]?.value ?? "");
-      if (!parsed.ok) return { ok: false, message: `arg${i}: ${parsed.message}` };
-      const why = validateArg(param, parsed.value);
-      if (why !== undefined) return { ok: false, message: `${row.name}: parameter 'arg${i}' must be ${why}` };
-      values.push(parsed.value);
     }
-    return { ok: true, values };
-  };
+    item.append(args);
 
-  const hideOutcome = (): void => {
+    const outcome = el("div", "export-result", "");
+    outcome.setAttribute("aria-live", "polite");
     outcome.hidden = true;
-  };
+    item.append(outcome);
 
-  const showOutcome = (expr: string, reply: BoundaryReply): void => {
-    rowReplies.set(index, { expr, reply });
-    outcome.hidden = false;
-    outcome.classList.toggle("is-error", reply.ok !== true);
-    if (reply.ok !== true) {
-      const text = reply.timedOut === true
-        ? tf("card.stopped", { seconds: CALL_LIMIT_MS / 1000 })
-        : (reply.runtimeError ?? t("card.noCompile"));
-      outcome.replaceChildren(`${expr} — ${text}`);
-      return;
-    }
-    const parts: Node[] = [];
-    if (reply.printed !== undefined && reply.printed !== "") {
-      parts.push(el("span", "export-printed", reply.printed.endsWith("\n") ? reply.printed : `${reply.printed}\n`));
-    }
-    parts.push(el("span", "export-expr", expr));
-    parts.push(el("span", "export-value", ` → ${jsRepr(reply.value)}`));
-    outcome.replaceChildren(...parts);
-  };
+    const button = el("button", "btn btn-small export-run", t("pg.run"));
+    button.type = "button";
+    button.setAttribute("aria-label", `${t("pg.run")} ${row.name}`);
+    args.append(button);
 
-  button.addEventListener("click", () => {
-    if (module_ === undefined) return;
-    const parsed = readArgs();
-    if (!parsed.ok) {
+    const readArgs = (): { ok: true; values: unknown[] } | { ok: false; message: string } => {
+      const values: unknown[] = [];
+      for (let i = 0; i < row.params.length; i++) {
+        const param = row.params[i]!;
+        if (param.kind === "scalar" && param.name === "bool") {
+          values.push(inputs[i]!.checked);
+          continue;
+        }
+        const parsed = parseInput(param, inputs[i]?.value ?? "");
+        if (!parsed.ok) return { ok: false, message: `arg${i}: ${parsed.message}` };
+        const why = validateArg(param, parsed.value);
+        if (why !== undefined) return { ok: false, message: `${row.name}: parameter 'arg${i}' must be ${why}` };
+        values.push(parsed.value);
+      }
+      return { ok: true, values };
+    };
+
+    const hideOutcome = (): void => {
+      outcome.hidden = true;
+    };
+
+    const showOutcome = (expr: string, reply: BoundaryReply): void => {
+      rowReplies.set(index, { expr, reply });
       outcome.hidden = false;
-      outcome.classList.add("is-error");
-      outcome.replaceChildren(parsed.message);
-      return;
-    }
-    const expr = jsExpr(row.name, parsed.values);
-    button.disabled = true;
-    button.textContent = t("pg.running");
-    hideOutcome();
-    void callInWorker(
-      module_.wasm,
-      {
-        name: row.name,
-        params: row.params.map((param) => ({ kind: param.kind, ...(param.name !== undefined ? { name: param.name } : {}) })),
-        ...(row.result !== undefined
-          ? { result: { kind: row.result.kind, ...(row.result.name !== undefined ? { name: row.result.name } : {}) } }
-          : {}),
-        args: parsed.values,
-      },
-      module_.sourceText,
-    ).then((reply) => {
-      button.disabled = false;
-      button.textContent = t("pg.run");
-      showOutcome(expr, reply);
+      outcome.classList.toggle("is-error", reply.ok !== true);
+      if (reply.ok !== true) {
+        const text = reply.timedOut === true
+          ? tf("card.stopped", { seconds: CALL_LIMIT_MS / 1000 })
+          : (reply.runtimeError ?? t("card.noCompile"));
+        outcome.replaceChildren(`${expr} — ${text}`);
+        return;
+      }
+      const parts: Node[] = [];
+      if (reply.printed !== undefined && reply.printed !== "") {
+        parts.push(el("span", "export-printed", reply.printed.endsWith("\n") ? reply.printed : `${reply.printed}\n`));
+      }
+      parts.push(el("span", "export-expr", expr));
+      parts.push(el("span", "export-value", ` → ${jsRepr(reply.value)}`));
+      outcome.replaceChildren(...parts);
+    };
+
+    button.addEventListener("click", () => {
+      if (module_ === undefined) return;
+      const parsed = readArgs();
+      if (!parsed.ok) {
+        outcome.hidden = false;
+        outcome.classList.add("is-error");
+        outcome.replaceChildren(parsed.message);
+        return;
+      }
+      const expr = jsExpr(row.name, parsed.values);
+      button.disabled = true;
+      button.textContent = t("pg.running");
+      hideOutcome();
+      void callInWorker(
+        module_.wasm,
+        {
+          name: row.name,
+          params: row.params.map((param) => ({ kind: param.kind, ...(param.name !== undefined ? { name: param.name } : {}) })),
+          ...(row.result !== undefined
+            ? { result: { kind: row.result.kind, ...(row.result.name !== undefined ? { name: row.result.name } : {}) } }
+            : {}),
+          args: parsed.values,
+        },
+        module_.sourceText,
+      ).then((reply) => {
+        button.disabled = false;
+        button.textContent = t("pg.run");
+        showOutcome(expr, reply);
+      });
     });
-  });
 
-  // A previous call's result re-renders after a language switch.
-  const previous = rowReplies.get(index);
-  if (previous !== undefined) showOutcome(previous.expr, previous.reply);
+    // A previous call's result re-renders after a language switch.
+    const previous = rowReplies.get(index);
+    if (previous !== undefined) showOutcome(previous.expr, previous.reply);
 
-  return item;
-}
-
-function renderRows(): void {
-  if (module_ === undefined) {
-    exportsBody.classList.add("is-empty");
-    setDynamic(exportsBody, t("interop.demo.empty"));
-    return;
+    return item;
   }
-  exportsBody.classList.remove("is-empty");
-  const items = rowState.map((row, index) => buildRow(row, index));
-  exportsBody.replaceChildren(...items);
-}
 
-async function compileDemo(): Promise<void> {
-  runButton.disabled = true;
-  setDynamic(statusLine, t("card.compiling"));
-  statusLine.classList.remove("is-error");
-  try {
-    const loaded = api ?? (await compiler());
-    api = loaded;
-    const text = source.value;
-    const compiled = compileProgram(loaded, text);
-    if (!compiled.ok) {
+  function renderRows(): void {
+    if (module_ === undefined) {
       exportsBody.classList.add("is-empty");
       setDynamic(exportsBody, t("interop.demo.empty"));
-      statusLine.classList.add("is-error");
-      const lines = compiled.diagnostics
-        .map((d) => `${d.line}:${d.col} ${d.severity === "warning" ? t("common.warning") : t("common.error")}: ${d.message}`)
-        .join("\n");
-      setDynamic(statusLine, lines === "" ? t("card.noCompile") : lines);
-      module_ = undefined;
+      return;
+    }
+    exportsBody.classList.remove("is-empty");
+    const items = rowState.map((row, index) => buildRow(row, index));
+    exportsBody.replaceChildren(...items);
+  }
+
+  async function compileDemo(): Promise<void> {
+    runButton.disabled = true;
+    setDynamic(statusLine, t("card.compiling"));
+    statusLine.classList.remove("is-error");
+    try {
+      const loaded = api ?? (await compiler());
+      api = loaded;
+      const text = source.value;
+      const compiled = compileProgram(loaded, text);
+      if (!compiled.ok) {
+        exportsBody.classList.add("is-empty");
+        setDynamic(exportsBody, t("interop.demo.empty"));
+        statusLine.classList.add("is-error");
+        const lines = compiled.diagnostics
+          .map((d) => `${d.line}:${d.col} ${d.severity === "warning" ? t("common.warning") : t("common.error")}: ${d.message}`)
+          .join("\n");
+        setDynamic(statusLine, lines === "" ? t("card.noCompile") : lines);
+        module_ = undefined;
+        rowState.length = 0;
+        rowReplies.clear();
+        renderRows();
+        return;
+      }
+      const abi = loaded.readRhoAbi(compiled.wasm);
+      if (abi === undefined) {
+        statusLine.classList.add("is-error");
+        setDynamic(statusLine, "the module carries no rho_abi section");
+        return;
+      }
+      module_ = { wasm: compiled.wasm, sourceText: text, abi };
       rowState.length = 0;
       rowReplies.clear();
+      // The same rule the playground's panel applies: the module's own surface
+      // (main, _start, the leak counter, the boundary helpers) is plumbing,
+      // never a row.
+      const callable = abi.exports.filter(isCallableExport);
+      for (const exp of callable) {
+        const params = exp.params.map(valueName);
+        const signature =
+          exp.result !== undefined
+            ? `${exp.name}(${params.join(", ")}) -> ${valueName(exp.result)}`
+            : `${exp.name}(${params.join(", ")})`;
+        rowState.push({ name: exp.name, signature, params: exp.params, ...(exp.result !== undefined ? { result: exp.result } : {}) });
+      }
       renderRows();
-      return;
-    }
-    const abi = loaded.readRhoAbi(compiled.wasm);
-    if (abi === undefined) {
+      statusLine.classList.remove("is-error");
+      setDynamic(statusLine, readyStatus(abi, compiled.wasm.length));
+    } catch (error) {
       statusLine.classList.add("is-error");
-      setDynamic(statusLine, "the module carries no rho_abi section");
-      return;
+      setDynamic(statusLine, tf("card.compilerError", { error: problem(error) }));
+    } finally {
+      runButton.disabled = false;
     }
-    module_ = { wasm: compiled.wasm, sourceText: text, abi };
-    rowState.length = 0;
-    rowReplies.clear();
-    // The same rule the playground's panel applies: the module's own surface
-    // (main, _start, the leak counter, the boundary helpers) is plumbing,
-    // never a row.
-    const callable = abi.exports.filter(isCallableExport);
-    for (const exp of callable) {
-      const params = exp.params.map(valueName);
-      const signature =
-        exp.result !== undefined
-          ? `${exp.name}(${params.join(", ")}) -> ${valueName(exp.result)}`
-          : `${exp.name}(${params.join(", ")})`;
-      rowState.push({ name: exp.name, signature, params: exp.params, ...(exp.result !== undefined ? { result: exp.result } : {}) });
-    }
-    renderRows();
-    statusLine.classList.remove("is-error");
-    setDynamic(statusLine, readyStatus(abi, compiled.wasm.length));
-  } catch (error) {
-    statusLine.classList.add("is-error");
-    setDynamic(statusLine, tf("card.compilerError", { error: problem(error) }));
-  } finally {
-    runButton.disabled = false;
   }
-}
 
-runButton.addEventListener("click", () => void compileDemo());
+  runButton.addEventListener("click", () => void compileDemo());
 
-registerCopy(INTEROP_COPY);
-applyLang(initialLang());
-document.title = t("interop.title");
-initLangSwitch();
+  registerCopy(INTEROP_COPY);
+  registerPageTitle("interop.title");
 
-onLangChange(() => {
-  document.title = t("interop.title");
-  renderRows();
-  if (module_ !== undefined) setDynamic(statusLine, readyStatus(module_.abi, module_.wasm.length));
-  else if (!statusLine.classList.contains("is-error")) setDynamic(statusLine, t("interop.demo.idle"));
-});
-
-// Fetch the compiler once the page itself is done, so the first Compile is instant.
-const connection = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection;
-if (connection?.saveData !== true && "requestIdleCallback" in window) {
-  requestIdleCallback(() => {
-    compiler().catch(() => undefined);
+  onLangChange(() => {
+    renderRows();
+    if (module_ !== undefined) setDynamic(statusLine, readyStatus(module_.abi, module_.wasm.length));
+    else if (!statusLine.classList.contains("is-error")) setDynamic(statusLine, t("interop.demo.idle"));
   });
-}
 
-/**
- * `?selftest` compiles the demo and leaves the export rows on the `<html>`
- * element; the site tests drive the calls from there, the way a click would.
- */
-async function selftest(): Promise<void> {
-  await compileDemo();
-  document.documentElement.dataset["selftest"] = JSON.stringify({
-    status: statusLine.textContent ?? "",
-    rows: rowState.map((row) => ({ name: row.name, sig: row.signature })),
-    compilerReadyInMs: Math.round(performance.now() - compilerStart),
-  });
-}
+  // Fetch the compiler once the page itself is done, so the first Compile is instant.
+  const connection = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection;
+  if (connection?.saveData !== true && "requestIdleCallback" in window) {
+    requestIdleCallback(() => {
+      compiler().catch(() => undefined);
+    });
+  }
 
-if (new URLSearchParams(window.location.search).has("selftest")) {
-  void selftest();
+  /**
+   * `?selftest` compiles the demo and leaves the export rows on the `<html>`
+   * element; the site tests drive the calls from there, the way a click would.
+   */
+  async function selftest(): Promise<void> {
+    await compileDemo();
+    document.documentElement.dataset["selftest"] = JSON.stringify({
+      status: statusLine.textContent ?? "",
+      rows: rowState.map((row) => ({ name: row.name, sig: row.signature })),
+      compilerReadyInMs: Math.round(performance.now() - compilerStart),
+    });
+  }
+
+  if (new URLSearchParams(window.location.search).has("selftest")) {
+    void selftest();
+  }
 }

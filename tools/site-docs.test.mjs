@@ -59,11 +59,32 @@ function cardsOf(page) {
 }
 
 /** Compile one page snippet, run its main, and answer value + leak count. */
+/**
+ * The std unit an import path names, under any spelling the pages or the
+ * repo may carry — the same law the site's own runtime fetcher implements
+ * (packages/site/src/assets/std-units.ts): the pages' `data-needs` are
+ * authored in the first-class `std/<name>` spelling, the shown sources may
+ * carry the historical `std/<name>.rho` / `../std/<name>.rho` / bare
+ * sibling spellings, and the in-memory key stays the path as written.
+ */
+function stdUnitName(imported) {
+  const std = /^(?:\.\.\/)?std\/([\w-]+?)(?:\.rho)?$/.exec(imported);
+  if (std !== null) return std[1];
+  const bare = /^([\w-]+?)(?:\.rho)?$/.exec(imported);
+  return bare === null ? undefined : bare[1];
+}
+
 async function runSnippet(source, needs, externs) {
   let compiled;
   if (needs.length > 0) {
     const files = new Map([["main.rho", source]]);
-    for (const unit of needs) files.set(unit, readFileSync(join(STD, unit), "utf8"));
+    for (const unit of needs) {
+      const name = stdUnitName(unit);
+      const sourceText = readFileSync(join(STD, `${name}.rho`), "utf8");
+      for (const key of [unit, `${name}.rho`, name, `std/${name}`, `std/${name}.rho`, `../std/${name}.rho`]) {
+        if (!files.has(key)) files.set(key, sourceText);
+      }
+    }
     const main = source;
     const checked = compile(main, {
       path: "main.rho",
@@ -479,9 +500,11 @@ describe("site docs: the pages only show code that is real", () => {
       ),
     );
     for (const unit of needs) {
-      const routed = /^std\/(.+)$/.exec(unit);
-      const file = routed === null ? unit : routed[1].endsWith(".rho") ? routed[1] : `${routed[1]}.rho`;
-      assert.ok(existsSync(join(DIST, "assets", "std", file)), `dist is missing the std unit '${unit}'`);
+      // `data-needs` is authored in the first-class `std/<name>` spelling;
+      // the shipped asset is `assets/std/<name>.rho`.
+      const name = stdUnitName(unit);
+      assert.ok(name !== undefined, `a data-needs entry is not a std unit: '${unit}'`);
+      assert.ok(existsSync(join(DIST, "assets", "std", `${name}.rho`)), `dist is missing the std unit '${unit}'`);
     }
   });
 

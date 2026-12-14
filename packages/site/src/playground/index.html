@@ -1,60 +1,12 @@
-<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>rho playground</title>
-  <meta name="description" content="Write, run and share rho programs in the browser. The compiler runs locally and the result executes in WebAssembly." data-i18n-attr="content:pg.meta">
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230c1016'/%3E%3Ctext x='32' y='47' font-size='44' text-anchor='middle' fill='%2340d6c4' font-family='Georgia,serif'%3Eρ%3C/text%3E%3C/svg%3E">
-  <script>
-    // The visitor's saved language, set before anything paints. Text swapping
-    // happens when the page module runs; this only avoids a flash in the
-    // language switch and in <html lang>.
-    (function () {
-      try {
-        var saved = localStorage.getItem("rho.lang");
-        var lang = saved === "zh" || saved === "en"
-          ? saved
-          : (navigator.language || "").toLowerCase().indexOf("zh") === 0 ? "zh" : "en";
-        var root = document.documentElement;
-        root.dataset.lang = lang;
-        root.lang = lang === "zh" ? "zh-CN" : "en";
-        var theme = localStorage.getItem("rho.theme");
-        if (theme === "light" || theme === "dark") root.dataset.theme = theme;
-      } catch (error) { /* storage unavailable: the page default (English) stays. */ }
-    })();
-  </script>
-  <link rel="stylesheet" href="../assets/site.css">
-  <script type="module" src="../assets/playground.js"></script>
-  <script type="module" src="../assets/chrome.js"></script>
-</head>
-<body>
-  <header class="topbar">
-    <div class="wrap pg-bar">
-      <a class="brand" href="../"><span class="glyph">ρ</span>rho</a>
-      <label class="visually-hidden" for="example" data-i18n="pg.example">Example program</label>
-      <select class="select" id="example" aria-label="Example program" data-i18n-attr="aria-label:pg.example"></select>
-      <span class="spacer"></span>
-      <button class="btn" id="format" type="button" disabled title="Format the program (Alt+Shift+F)" data-i18n="pg.format" data-i18n-attr="title:pg.format.title">Format</button>
-      <button class="btn" id="rename" type="button" disabled title="Rename the symbol at the caret (F2)" data-i18n="pg.rename" data-i18n-attr="title:pg.rename.title">Rename</button>
-      <button class="btn" id="download" type="button" disabled data-i18n="pg.download">Download .wasm</button>
-      <button class="btn btn-primary" id="run" type="button" data-i18n="pg.run">Run</button>
-      <p class="pg-status" id="status" aria-live="polite" data-i18n="pg.status.loading">Loading the compiler…</p>
-      <button class="icon-btn" id="search-open" type="button" aria-label="Search" aria-keyshortcuts="Control+K Meta+K">
-        <svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><circle cx="9" cy="9" r="5.5" fill="none" stroke="currentColor" stroke-width="1.8"/><line x1="13" y1="13" x2="17" y2="17" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
-      </button>
-      <button class="icon-btn theme-btn" id="theme-toggle" type="button" aria-label="Switch to the light theme" aria-pressed="false">
-        <svg class="icon icon-sun" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="3.4" fill="none" stroke="currentColor" stroke-width="1.7"/><g stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><line x1="10" y1="1.6" x2="10" y2="3.6"/><line x1="10" y1="16.4" x2="10" y2="18.4"/><line x1="1.6" y1="10" x2="3.6" y2="10"/><line x1="16.4" y1="10" x2="18.4" y2="10"/><line x1="4" y1="4" x2="5.4" y2="5.4"/><line x1="14.6" y1="14.6" x2="16" y2="16"/><line x1="4" y1="16" x2="5.4" y2="14.6"/><line x1="14.6" y1="5.4" x2="16" y2="4"/></g></svg>
-        <svg class="icon icon-moon" viewBox="0 0 20 20" aria-hidden="true"><path d="M16.7 12.6 A6.8 6.8 0 1 1 7.4 3.3 A5.4 5.4 0 0 0 16.7 12.6 Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>
-      </button>
-      <div class="lang-switch" role="group" aria-label="Language" data-i18n-attr="aria-label:lang.switch.aria">
-        <button type="button" class="lang-btn" data-lang-choice="en" aria-pressed="true">EN</button>
-        <button type="button" class="lang-btn" data-lang-choice="zh" aria-pressed="false">中文</button>
-      </div>
-    </div>
-  </header>
+<!--
+  the playground page: the <main> content only — the page chrome (doctype,
+  head, topbar, footer) is rendered by the React app in app/; the build
+  (prepare.mjs) reads this fragment, decorates its code cards and hands it
+  to the page route. The English text ships with data-i18n attributes so
+  the language switch can translate it, exactly as before.
+-->
 
-  <main class="wrap">
+<main class="wrap">
     <div class="pg-main">
       <div class="pg-col">
         <span class="label" id="file-name" data-i18n="pg.file.source">rho source</span>
@@ -104,5 +56,3 @@
     </p>
     <noscript><p class="pg-hint" data-i18n="pg.noscript">The playground needs JavaScript: the compiler runs in your browser.</p></noscript>
   </main>
-</body>
-</html>
