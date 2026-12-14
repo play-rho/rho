@@ -85,7 +85,7 @@ describe("type checker", () => {
     assert.equal(res1.ok, false);
     const hit = res1.diagnostics.find((d) => d.message === "match is not exhaustive: missing variant(s) 'Blue'; add arms for them, or a catch-all '_ =>'");
     assert.ok(hit !== undefined, `exact non-exhaustive message: ${JSON.stringify(res1.diagnostics)}`);
-    assert.equal(hit.code, "E0200", "unexpected code for the non-exhaustive message");
+    assert.equal(hit.code, "E0204", "unexpected code for the non-exhaustive message");
 
     const withWildcard = `
       enum Color { Red, Green, Blue }
@@ -927,15 +927,15 @@ describe("unqualified None survives Option/Result field types (regression)", () 
 // pinned by its exact message so none can drift or become dead code silently.
 // ---------------------------------------------------------------------------
 
-/** Compile a program and assert it reports `message` exactly, with code E0200. */
-function expectCheckerError(source: string, message: string): void {
+/** Compile a program and assert it reports `message` exactly, with `code` (default: the general E0200 voice). */
+function expectCheckerError(source: string, message: string, code = "E0200"): void {
   const result = check(source);
   const hit = result.diagnostics.find((d) => d.message === message);
   assert.ok(
     hit !== undefined,
     `expected '${message}' in: ${JSON.stringify(result.diagnostics.map((d) => d.message))}`,
   );
-  assert.equal(hit.code, "E0200", `unexpected code for '${message}'`);
+  assert.equal(hit.code, code, `unexpected code for '${message}'`);
 }
 
 describe("checker: builtin call signatures are pinned", () => {
@@ -982,6 +982,7 @@ describe("checker: builtin call signatures are pinned", () => {
       expectCheckerError(
         `fn main() {\n${decl}${snippet}\n}`,
         `${name} expects ${arity} ${argWord}, found ${found}`,
+        "E0205",
       );
     });
   }
@@ -1006,17 +1007,17 @@ describe("checker: builtin call signatures are pinned", () => {
   ];
   for (const [name, snippet, shape] of receivers) {
     it(`${name} reports the receiver type it needs`, () => {
-      expectCheckerError(`fn main() {\n${snippet}\n}`, `${name} expects ${shape}, found 'i32'`);
+      expectCheckerError(`fn main() {\n${snippet}\n}`, `${name} expects ${shape}, found 'i32'`, "E0205");
     });
   }
 
   it("print-family builtins take at most one argument", () => {
-    expectCheckerError("fn main() {\nprintln(1, 2);\n}", "println takes at most 1 argument, found 2");
+    expectCheckerError("fn main() {\nprintln(1, 2);\n}", "println takes at most 1 argument, found 2", "E0205");
   });
 
   it("weak_new and weak_upgrade require heap values and weak values", () => {
-    expectCheckerError("fn main() {\nlet w = weak_new(5);\n}", "weak_new requires a heap-allocated value, found 'i32'");
-    expectCheckerError("fn main() {\nlet w = weak_upgrade(5);\n}", "weak_upgrade requires a weak[T] value, found 'i32'");
+    expectCheckerError("fn main() {\nlet w = weak_new(5);\n}", "weak_new requires a heap-allocated value, found 'i32'", "E0205");
+    expectCheckerError("fn main() {\nlet w = weak_upgrade(5);\n}", "weak_upgrade requires a weak[T] value, found 'i32'", "E0205");
   });
 });
 
@@ -1024,43 +1025,43 @@ describe("checker: type-constructor arity messages are pinned", () => {
   it("the builtin generics name their exact arity", () => {
     expectCheckerError(
       "fn f(a: Option[i32, i32]) -> i32 { 0 } fn main() {}",
-      "type 'Option' expects 1 type argument(s), found 2",
+      "type 'Option' expects 1 type argument(s), found 2", "E0207",
     );
     expectCheckerError(
       "fn f(a: Result[i32]) -> i32 { 0 } fn main() {}",
-      "type 'Result' expects 2 type argument(s), found 1",
+      "type 'Result' expects 2 type argument(s), found 1", "E0207",
     );
     expectCheckerError(
       "fn f(a: Array[i32, i32]) -> i32 { 0 } fn main() {}",
-      "type 'Array' expects 1 type argument(s), found 2",
+      "type 'Array' expects 1 type argument(s), found 2", "E0207",
     );
     expectCheckerError(
       "fn f(a: Map[i32]) -> i32 { 0 } fn main() {}",
-      "type 'Map' expects 2 type argument(s), found 1",
+      "type 'Map' expects 2 type argument(s), found 1", "E0207",
     );
     expectCheckerError(
       "fn f(a: Set[i32, i32]) -> i32 { 0 } fn main() {}",
-      "type 'Set' expects 1 type argument(s), found 2",
+      "type 'Set' expects 1 type argument(s), found 2", "E0207",
     );
     expectCheckerError(
       "fn f(a: weak[i32, i32]) -> i32 { 0 } fn main() {}",
-      "type 'weak' expects 1 type argument(s), found 2",
+      "type 'weak' expects 1 type argument(s), found 2", "E0207",
     );
     expectCheckerError(
       "fn f(a: weak[i32]) -> i32 { 0 } fn main() {}",
-      "weak[T] requires a heap-allocated type, found 'i32'",
+      "weak[T] requires a heap-allocated type, found 'i32'", "E0207",
     );
   });
 
   it("enum variant constructors check their payloads", () => {
-    expectCheckerError("fn main() {\nlet x = Option::Some(1, 2);\n}", "Option::Some expects 1 argument, found 2");
-    expectCheckerError("fn main() {\nlet x = Result::Ok();\n}", "Result::Ok expects 1 argument, found 0");
+    expectCheckerError("fn main() {\nlet x = Option::Some(1, 2);\n}", "Option::Some expects 1 argument, found 2", "E0205");
+    expectCheckerError("fn main() {\nlet x = Result::Ok();\n}", "Result::Ok expects 1 argument, found 0", "E0205");
   });
 
   it("a user generic type names its parameter count", () => {
     expectCheckerError(
       "struct P[T] { x: T } fn f(p: P[i32, string]) -> i32 { 0 } fn main() {}",
-      "type 'P' expects 1 type argument(s), found 2",
+      "type 'P' expects 1 type argument(s), found 2", "E0207",
     );
   });
 
@@ -1098,11 +1099,11 @@ describe("checker: expression diagnostics are pinned", () => {
   it("duplicate definitions are named", () => {
     expectCheckerError(
       "fn f() {} fn f() {} fn main() {}",
-      "function 'f' is already defined with the same parameter types () -> unit; an overload must differ in arity or parameter types",
+      "function 'f' is already defined with the same parameter types () -> unit; an overload must differ in arity or parameter types", "E0205",
     );
     expectCheckerError("fn rho_main() {} fn main() {}", "function name 'rho_main' is reserved");
     expectCheckerError("struct T {} enum T { A } fn main() {}", "type 'T' is already defined");
-    expectCheckerError("trait T {} trait T {} fn main() {}", "trait 'T' is already defined");
+    expectCheckerError("trait T {} trait T {} fn main() {}", "trait 'T' is already defined", "E0206");
     expectCheckerError("struct S { x: i32, x: i32 } fn main() {}", "duplicate field 'x' in struct 'S'");
     expectCheckerError("enum E { A, A } fn main() {}", "duplicate variant 'A' in enum 'E'");
     expectCheckerError(
@@ -1114,7 +1115,7 @@ describe("checker: expression diagnostics are pinned", () => {
   it("a bare reference to a generic function must be a call", () => {
     expectCheckerError(
       "fn id[T](x: T) -> T { x } fn main() { let f = id; }",
-      "function 'id' must be called; its type arguments are inferred at the call site",
+      "function 'id' must be called; its type arguments are inferred at the call site", "E0207",
     );
   });
 
@@ -1147,35 +1148,35 @@ describe("checker: expression diagnostics are pinned", () => {
   it("a closure may not declare duplicate parameter names", () => {
     expectCheckerError(
       "fn main() {\nlet f = fn(a: i32, a: i32) -> i32 { a };\n}",
-      "duplicate parameter name 'a' in closure",
+      "duplicate parameter name 'a' in closure", "E0208",
     );
   });
 
   it("match arms must agree on their type", () => {
     expectCheckerError(
       'fn main() {\nlet m = match 1 { 1 => 5, _ => "s" };\n}',
-      "match arm types disagree: expected 'i32', found 'string'",
+      "match arm types disagree: expected 'i32', found 'string'", "E0204",
     );
   });
 
   it("a method on a bound parameter must come from one of its bounds", () => {
     expectCheckerError(
       "trait Draw { fn draw(self) -> i32; } struct S { n: i32 } impl Draw for S { fn draw(self) -> i32 { self.n } } impl S { fn get(self) -> i32 { self.n } } fn f[T: Draw](x: T) -> i32 { x.get() } fn main() { let s = S { n: 1 }; let r = f(s); }",
-      "type parameter 'T' has no bound providing 'get'; a method on a type parameter must come from one of its trait bounds",
+      "type parameter 'T' has no bound providing 'get'; a method on a type parameter must come from one of its trait bounds", "E0206",
     );
   });
 
   it("a builtin generic inside a generic declaration names its arity", () => {
     expectCheckerError(
       "fn f[T](x: weak[i32, i32]) -> i32 { 0 } fn main() {}",
-      "type 'weak' expects 1 type argument(s), found 2",
+      "type 'weak' expects 1 type argument(s), found 2", "E0207",
     );
   });
 
   it("a bare unqualified variant pattern names the enum it belongs to", () => {
     expectCheckerError(
       "enum E1 { W } enum E2 { V } fn main() { match E1::W { V => (), _ => () } }",
-      "variant 'V' belongs to enum 'E2', not 'E1'",
+      "variant 'V' belongs to enum 'E2', not 'E1'", "E0204",
     );
   });
 
@@ -1189,20 +1190,20 @@ describe("checker: expression diagnostics are pinned", () => {
   it("calls through deep module paths are rejected with the supported shapes", () => {
     expectCheckerError(
       "fn main() { let x = A::b::c(); }",
-      "only calls to named functions, methods, or function values are supported",
+      "only calls to named functions, methods, or function values are supported", "E0205",
     );
   });
 
   it("a bare unqualified variant of a generic enum is ambiguous", () => {
     expectCheckerError(
       "enum E[T] { One(T), Two } fn f(e: E[i32]) -> i32 { 0 } fn g(e: E[string]) -> i32 { 0 } fn main() { let x = One(5); }",
-      "variant 'One' is ambiguous between 'E[i32]', 'E[string]'; add a type annotation to pick the instantiation",
+      "variant 'One' is ambiguous between 'E[i32]', 'E[string]'; add a type annotation to pick the instantiation", "E0205",
     );
   });
 
   it("variant construction errors name the variant and the shape", () => {
-    expectCheckerError("enum E { Has(i32), U } fn main() { let x = E::Has; }", "variant 'E::Has' has a payload; call it like a function");
-    expectCheckerError("enum E { A, Has(i32) } fn main() { let x = E::A(5); }", "variant 'E::A' takes no payload");
+    expectCheckerError("enum E { Has(i32), U } fn main() { let x = E::Has; }", "variant 'E::Has' has a payload; call it like a function", "E0205");
+    expectCheckerError("enum E { A, Has(i32) } fn main() { let x = E::A(5); }", "variant 'E::A' takes no payload", "E0205");
     expectCheckerError("enum E { A } fn main() { let x = E::B; }", "enum 'E' has no variant 'B'");
     expectCheckerError("fn main() { let x = Missing::V; }", "unknown enum 'Missing'");
     expectCheckerError("enum E {} fn main() {}", "enum 'E' has no variants");
@@ -1210,10 +1211,10 @@ describe("checker: expression diagnostics are pinned", () => {
 
   it("struct construction and inference errors name the struct", () => {
     expectCheckerError("fn main() { let s = Missing { x: 1 }; }", "unknown struct 'Missing'");
-    expectCheckerError("struct S { x: i32 } fn main() { let s = S[i32] { x: 1 }; }", "struct 'S' is not generic and takes no type arguments");
+    expectCheckerError("struct S { x: i32 } fn main() { let s = S[i32] { x: 1 }; }", "struct 'S' is not generic and takes no type arguments", "E0207");
     expectCheckerError(
       "struct P[T] { x: i32 } fn main() { let p = P { x: 1 }; }",
-      "cannot infer the type arguments of generic struct 'P' from its fields; add a type annotation such as 'let p: P[T]' or write 'P[T] { ... }'",
+      "cannot infer the type arguments of generic struct 'P' from its fields; add a type annotation such as 'let p: P[T]' or write 'P[T] { ... }'", "E0207",
     );
   });
 
@@ -1222,32 +1223,32 @@ describe("checker: expression diagnostics are pinned", () => {
   });
 
   it("type parameters reject type arguments and unprovided methods", () => {
-    expectCheckerError("fn f[T](x: T[T]) -> i32 { 0 } fn main() {}", "type parameter 'T' cannot take type arguments");
+    expectCheckerError("fn f[T](x: T[T]) -> i32 { 0 } fn main() {}", "type parameter 'T' cannot take type arguments", "E0207");
     expectCheckerError(
       "trait Draw { fn draw(self) -> i32; } struct S { n: i32 } impl Draw for S { fn draw(self) -> i32 { self.n } } fn f[T](x: T) -> i32 { x.draw() } fn main() { let s = S { n: 1 }; let r = f(s); }",
-      "type parameter 'T' has no bound requiring 'draw'; add ': Draw'",
+      "type parameter 'T' has no bound requiring 'draw'; add ': Draw'", "E0206",
     );
   });
 
   it("method calls name the receiver and the expected signature", () => {
     expectCheckerError(
       "struct S { n: i32 } impl S { fn set(self, v: i32) -> i32 { v } } fn main() { let s = S { n: 1 }; let x = s.set(1, 2); }",
-      "method 'S::set' expects 1 argument(s), found 2",
+      "method 'S::set' expects 1 argument(s), found 2", "E0206",
     );
     expectCheckerError(
       "fn main() {\nlet a = array_new();\nlet f = a.len;\n}",
-      "method values are not supported for built-in methods: 'len' must be called, not referenced; wrap it in a closure if you need a function value",
+      "method values are not supported for built-in methods: 'len' must be called, not referenced; wrap it in a closure if you need a function value", "E0206",
     );
   });
 
   it("generic inference failures carry the argument position", () => {
     expectCheckerError(
       "fn first[T](xs: Array[T]) -> T { array_get(xs, 0) } fn main() { let x = first(5); }",
-      "argument 1 of 'first': expected 'Array[...]', found 'i32'",
+      "argument 1 of 'first': expected 'Array[...]', found 'i32'", "E0207",
     );
     expectCheckerError(
       "struct P[T] { x: T } struct Q { y: i32 } fn f[T](p: P[T]) -> T { p.x } fn main() { let q = Q { y: 1 }; let v = f(q); }",
-      "argument 1 of 'f': expected an instantiation of 'P', found 'Q'",
+      "argument 1 of 'f': expected an instantiation of 'P', found 'Q'", "E0207",
     );
   });
 
@@ -1269,45 +1270,45 @@ describe("checker: generic impl and runaway instantiation laws are pinned", () =
   it("generic impls and their methods follow the parameterization rules", () => {
     expectCheckerError(
       "trait Get { fn get(self) -> i32; } struct Box[T] { v: T } impl Box[T] { fn get[U](self) -> i32 { self.v } } fn main() { let b = Box[i32] { v: 1 }; let g = b.get(); }",
-      "methods of a generic impl cannot declare their own type parameters",
+      "methods of a generic impl cannot declare their own type parameters", "E0207",
     );
     expectCheckerError(
       "struct Box[T] { v: T } impl Box[i32] { fn get(self) -> i32 { self.v } } fn main() {}",
-      "impl blocks for generic type 'Box' must be parameterized by its type parameters; write 'impl Box[T]'",
+      "impl blocks for generic type 'Box' must be parameterized by its type parameters; write 'impl Box[T]'", "E0206",
     );
     expectCheckerError(
       "struct Box[T] { v: T } impl Box[i32, string] { fn get(self) -> i32 { 1 } } fn main() {}",
-      "impl blocks for generic type 'Box' must be parameterized by its type parameters; write 'impl Box[T]'",
+      "impl blocks for generic type 'Box' must be parameterized by its type parameters; write 'impl Box[T]'", "E0206",
     );
     expectCheckerError(
       "struct Box[T] { v: T } impl Box[T] { fn get(self) -> i32 { 1 } fn get(self) -> i32 { 2 } } fn main() {}",
-      "duplicate method 'get' in impl of 'Box'",
+      "duplicate method 'get' in impl of 'Box'", "E0206",
     );
     expectCheckerError(
       "trait Draw { fn draw(self) -> i32; } struct S {} impl Missing for S {} fn main() {}",
-      "unknown trait 'Missing'",
+      "unknown trait 'Missing'", "E0206",
     );
   });
 
   it("trait-conformance mismatches are named at the impl", () => {
     expectCheckerError(
       "trait T { fn m(self, a: i32) -> i32; } struct S {} impl T for S { fn m(self) -> i32 { 1 } } fn main() {}",
-      "method 'm' has 1 parameter(s), but trait 'T' expects 2",
+      "method 'm' has 1 parameter(s), but trait 'T' expects 2", "E0206",
     );
     expectCheckerError(
       "trait T { fn m(self) -> i32; } struct S {} impl T for S { fn m(self) -> string { return \"s\"; } } fn main() {}",
-      "method 'm' returns 'string', but trait 'T' expects 'i32'",
+      "method 'm' returns 'string', but trait 'T' expects 'i32'", "E0206",
     );
   });
 
   it("runaway generic instantiation is stopped by depth and name limits", () => {
     expectCheckerError(
       "struct P[T] { a: T, b: T } fn w[T](x: T) -> i32 { w(P { a: x, b: x }) } fn main() -> i32 { w(1) }",
-      `generic instantiation depth limit (64) exceeded while instantiating 'P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[i32]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]'; a generic type or function recurses without converging`,
+      `generic instantiation depth limit (64) exceeded while instantiating 'P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[P[i32]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]'; a generic type or function recurses without converging`, "E0207",
     );
     expectCheckerError(
       "struct P[A, B, C, D] { a: A, b: B, c: C, d: D } fn w[T](x: T) -> i32 { w(P { a: x, b: x, c: x, d: x }) } fn main() -> i32 { w(1) }",
-      "generic instantiation is runaway: the type name 'P[P[P[P[P[i32, i32, i32, i32], P[i32, i32, i32, i32], P[i32, i32, i32, i32], P[i...' exceeds 4096 characters, so a generic type or function recurses without converging",
+      "generic instantiation is runaway: the type name 'P[P[P[P[P[i32, i32, i32, i32], P[i32, i32, i32, i32], P[i32, i32, i32, i32], P[i...' exceeds 4096 characters, so a generic type or function recurses without converging", "E0207",
     );
   });
 
@@ -1346,7 +1347,7 @@ describe("checker: generic impl and runaway instantiation laws are pinned", () =
       hit !== undefined,
       `expected the fn-instance runaway diagnostic, got ${JSON.stringify(result.diagnostics.map((d) => d.message))}`,
     );
-    assert.equal(hit.code, "E0200");
+    assert.equal(hit.code, "E0207");
   });
 });
 
@@ -1354,7 +1355,7 @@ describe("checker: multi-segment value paths are bounded", () => {
   it("a value path longer than module::Type::Variant is rejected", () => {
     expectCheckerError(
       "enum E { A } fn main() { let v = E::A::B::C; }",
-      "path 'E::A::B::C' has too many segments; at most module::Type::Variant is supported",
+      "path 'E::A::B::C' has too many segments; at most module::Type::Variant is supported", "E0209",
     );
   });
 });
@@ -1430,7 +1431,7 @@ describe("checker: duplicate and unknown declarations are named at their span", 
     );
     expectCheckerError(
       "fn f() -> i32 { 1 }\nfn f() -> i32 { 2 }\nfn main() -> i32 { 0 }",
-      "function 'f' is already defined with the same parameter types () -> i32; an overload must differ in arity or parameter types",
+      "function 'f' is already defined with the same parameter types () -> i32; an overload must differ in arity or parameter types", "E0205",
     );
     expectCheckerError(
       "fn f(a: i32, a: i32) -> i32 { a } fn main() -> i32 { f(1, 2) }",
@@ -1451,11 +1452,11 @@ describe("checker: duplicate and unknown declarations are named at their span", 
   it("impl blocks name the unknown trait and duplicate methods", () => {
     expectCheckerError(
       "struct S { x: i32 }\nimpl Nope for S { fn m(self) -> i32 { 1 } }\nfn main() -> i32 { 0 }",
-      "unknown trait 'Nope'",
+      "unknown trait 'Nope'", "E0206",
     );
     expectCheckerError(
       "trait T { fn m(self) -> i32; }\nstruct S { x: i32 }\nimpl T for S { fn m(self) -> i32 { 1 } }\nimpl T for S { fn m(self) -> i32 { 2 } }\nfn main() -> i32 { 0 }",
-      "method 'm' is already defined on 'S'; impl methods are not overloadable — a call dispatches on the receiver's type, so a method name is unique per type",
+      "method 'm' is already defined on 'S'; impl methods are not overloadable — a call dispatches on the receiver's type, so a method name is unique per type", "E0206",
     );
     expectCheckerError(
       "trait T { fn m(self) -> i32; }\nstruct S {}\nimpl T for S { fn m(self, a: i32, a: i32) -> i32 { 1 } }\nfn main() -> i32 { 0 }",

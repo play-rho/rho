@@ -30,6 +30,22 @@ describe("runProgram", () => {
     assert.ok(diagnostic.message.includes("expected 'i32'"));
   });
 
+  it("carries the compiler's family code on each diagnostic", async () => {
+    // A checker family code (E0204: match patterns) and a parser code (E0100)
+    // both ride through to the display layer, so the problems list can badge
+    // them.
+    const match = await runProgram(
+      api,
+      "enum E { A, B }\nfn pick(e: E) -> i32 {\n  match e {\n    E::A => 1,\n  }\n}\nfn main() -> i32 {\n  pick()\n}\n",
+    );
+    assert.equal(match.ok, false);
+    const exhaustive = match.diagnostics.find((d) => d.message.includes("not exhaustive"));
+    assert.equal(exhaustive?.code, "E0204");
+    const parse = await runProgram(api, "fn main() -> i32 { let = 3; }\n");
+    assert.equal(parse.ok, false);
+    assert.equal(parse.diagnostics.some((d) => d.code === "E0100"), true);
+  });
+
   it("reports a WebAssembly trap as a runtime error", async () => {
     const result = await runProgram(api, "fn main() -> i32 {\n  let zero = 0;\n  7 / zero\n}\n");
     assert.equal(result.ok, false);

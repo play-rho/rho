@@ -1242,59 +1242,191 @@ geom = "vendor/geom"</code></pre>
           <h3 id="diagnostics">Diagnostics</h3>
           <p>
             Every diagnostic carries a stable code, a source span, a severity (<code>error</code>
-            or <code>warning</code>) and a plain-English message. Codes are grouped by phase, not
-            per site — each phase speaks with one voice, and a message is pinned by at least one
-            test:
+            or <code>warning</code>) and a plain-English message. Codes are grouped by phase into
+            blocks, and inside a block each family of errors holds exactly one code — the
+            compiler's own table (<code>@play-rho/compiler/diagnostics</code>) is the single
+            source of truth for the set, and a census test fails the build the moment the compiled
+            diagnostic surface, that table and the two spec pages disagree. The allocation policy:
           </p>
+          <ul class="spec-list">
+            <li>
+              Codes are grouped by phase into blocks: <code>E0001</code>–<code>E0009</code> lexing,
+              <code>E0100</code> parsing, <code>E02xx</code> type checking and the project driver,
+              <code>E0900</code> emission, <code>W02xx</code> checker warnings.
+            </li>
+            <li>
+              Inside a block each family holds one code, allocated contiguously: the next new
+              family takes the next unallocated number in its block, and numbers are never reused
+              or skipped, so a block stays gap-free. The checker block is fully allocated through
+              <code>E0212</code>, and the next checker family takes the next number after the
+              highest allocated one.
+            </li>
+            <li>
+              <code>E0200</code> is the checker's fallback voice: the general type/binding errors,
+              and anything a raise site does not place in a family. Every other checker family
+              owns its code outright, and every raise site carries exactly one family code (or the
+              fallback).
+            </li>
+            <li>
+              <code>E0008</code> is phase-wide, not a family: it is the truncation note any phase
+              appends when it stops reporting. Warnings speak with one voice,
+              <code>W0200</code>, and a message is pinned by at least one test.
+            </li>
+          </ul>
           <div class="table-scroll">
             <table class="spec-table">
               <thead>
-                <tr><th scope="col">Codes</th><th scope="col">Phase</th><th scope="col">Meaning</th></tr>
+                <tr><th scope="col">Code</th><th scope="col">Phase</th><th scope="col">Family</th><th scope="col">Covers</th></tr>
               </thead>
               <tbody>
                 <tr>
-                  <th scope="row"><code>E0001</code>–<code>E0007</code>, <code>E0009</code></th>
+                  <th scope="row"><code>E0001</code></th>
                   <td>lexer</td>
-                  <td>unterminated block comment, string or char literal; malformed numeric literal, escape sequence or digit run; unexpected character</td>
+                  <td>comment scanning</td>
+                  <td>unterminated block comment</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>E0002</code></th>
+                  <td>lexer</td>
+                  <td>radix literals</td>
+                  <td>malformed hex/binary literal: missing digits or an invalid digit run</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>E0003</code></th>
+                  <td>lexer</td>
+                  <td>float literals</td>
+                  <td>an exponent with no digits</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>E0004</code></th>
+                  <td>lexer</td>
+                  <td>literal suffixes</td>
+                  <td>unknown numeric literal suffix</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>E0005</code></th>
+                  <td>lexer</td>
+                  <td>string escapes</td>
+                  <td>malformed escape sequence in a string literal</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>E0006</code></th>
+                  <td>lexer</td>
+                  <td>string literals</td>
+                  <td>unterminated string literal</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>E0007</code></th>
+                  <td>lexer</td>
+                  <td>character literals</td>
+                  <td>bad escape, empty, multi-character or unterminated char literal</td>
                 </tr>
                 <tr>
                   <th scope="row"><code>E0008</code></th>
                   <td>all phases</td>
+                  <td>report limit</td>
                   <td>truncation note appended when a phase stops reporting (see below)</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>E0009</code></th>
+                  <td>lexer</td>
+                  <td>unknown characters</td>
+                  <td>a character that starts no token</td>
                 </tr>
                 <tr>
                   <th scope="row"><code>E0100</code></th>
                   <td>parser</td>
-                  <td>syntax errors — <code>expected X, found Y</code>, misplaced tokens, nesting overflow</td>
+                  <td>syntax</td>
+                  <td>every syntax error — <code>expected X, found Y</code>, misplaced tokens, nesting overflow</td>
                 </tr>
                 <tr>
                   <th scope="row"><code>E0200</code></th>
                   <td>type checker</td>
-                  <td>type mismatches, undefined names, move/capture violations, pattern and exhaustiveness errors, generic-instantiation runaway, duplicate definitions</td>
+                  <td>types &amp; bindings (fallback)</td>
+                  <td>general type errors: mismatches, undefined names, casts, operators, comparisons, assignments, returns, loop labels, literal ranges, duplicate definitions — and the fallback for anything unmatched</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>E0201</code></th>
+                  <td>type checker</td>
+                  <td>export boundary</td>
+                  <td>a <code>pub fn</code> export violates the export contract</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>E0202</code></th>
+                  <td>type checker</td>
+                  <td>extern boundary</td>
+                  <td>an <code>extern</code> declaration violates the host ABI boundary</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>E0203</code></th>
+                  <td>type checker</td>
+                  <td>deferred init</td>
+                  <td>use of a deferred binding before its initializing assignment</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>E0204</code></th>
+                  <td>type checker</td>
+                  <td>match &amp; patterns</td>
+                  <td>match scrutinee/guard/arm errors, non-exhaustive matches, unreachable or malformed patterns, destructuring</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>E0205</code></th>
+                  <td>type checker</td>
+                  <td>calls &amp; overloads</td>
+                  <td>call errors: not-callable values, undefined functions, argument counts and types, overload resolution, builtin and enum-constructor calls</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>E0206</code></th>
+                  <td>type checker</td>
+                  <td>traits, impls &amp; methods</td>
+                  <td>trait declarations and bounds, impl conformance, <code>dyn</code> trait objects, method resolution, operator-overload impls</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>E0207</code></th>
+                  <td>type checker</td>
+                  <td>generics &amp; inference</td>
+                  <td>type parameters and type arguments, inference failures, runaway/limit-bounded generic instantiation</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>E0208</code></th>
+                  <td>type checker</td>
+                  <td>closures &amp; captures</td>
+                  <td>closure rules: capture/move violations into closures and method values, closure return and parameter errors</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>E0209</code></th>
+                  <td>type checker</td>
+                  <td>modules &amp; paths</td>
+                  <td>checker-level module rules: unsupported imports, malformed <code>A::B::C</code> paths</td>
                 </tr>
                 <tr>
                   <th scope="row"><code>E0210</code></th>
                   <td>project driver</td>
-                  <td>import path and module-name errors (empty, absolute, non-<code>.rho</code>, reserved or duplicate module names, imports in non-root files)</td>
+                  <td>import paths &amp; module names</td>
+                  <td>empty, absolute, non-<code>.rho</code>, reserved or duplicate module names, imports in non-root files, a <code>main</code> in an imported file</td>
                 </tr>
                 <tr>
                   <th scope="row"><code>E0211</code></th>
                   <td>project driver</td>
-                  <td>cannot resolve an import to a file</td>
+                  <td>unresolved imports</td>
+                  <td>an import cannot be resolved to a file</td>
                 </tr>
                 <tr>
                   <th scope="row"><code>E0212</code></th>
                   <td>project driver</td>
-                  <td>an import is ambiguous: it resolves to both a local file and a dependency's file</td>
+                  <td>ambiguous imports</td>
+                  <td>an import resolves to both a local file and a dependency's file</td>
                 </tr>
                 <tr>
                   <th scope="row"><code>E0900</code></th>
                   <td>emit</td>
+                  <td>RC balance tripwire</td>
                   <td>internal: the RC balance verifier disagreed with the inserted counts — a compiler bug, never caused by user input</td>
                 </tr>
                 <tr>
                   <th scope="row"><code>W0200</code></th>
                   <td>type checker</td>
+                  <td>warnings (fallback)</td>
                   <td>warnings: field-less structs, discarded <code>if</code> values, unreachable match arms</td>
                 </tr>
               </tbody>
@@ -1305,7 +1437,8 @@ geom = "vendor/geom"</code></pre>
             ("too many diagnostics; stopped reporting after 100"), so pathological input produces a
             bounded report and a bounded run. Messages follow one style: sentence case, identifiers
             and types in single quotes, <code>expected X, found Y</code> for syntax, and a repair
-            hint wherever the fix is not obvious from the span.
+            hint wherever the fix is not obvious from the span. Message wording never changes a
+            code's family, and renumbering keeps messages byte-identical — the pins assert both.
           </p>
         </section>
 

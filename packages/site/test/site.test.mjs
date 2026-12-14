@@ -1304,9 +1304,11 @@ describe("website in a real browser", () => {
       await page.waitFor(
         "document.querySelector('#diagnostics').textContent.includes('vec.rho:')",
       );
+      // The entry leads with its muted family code chip (E0200: the general
+      // types & bindings voice) before the where span.
       assert.match(
         await page.evaluate("document.querySelector('#diagnostics button').textContent"),
-        /^1:1\s*error:\s*vec\.rho: .*expected 'i32', found 'string'/,
+        /^E02001:1\s*error:\s*vec\.rho: .*expected 'i32', found 'string'/,
       );
 
       // Fixing the tab makes the whole project compile again: the debounced

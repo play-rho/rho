@@ -16,6 +16,8 @@ import type { Diagnostic } from "@play-rho/compiler";
 export interface LocatedDiagnostic {
   severity: "error" | "warning";
   message: string;
+  /** The diagnostic's family code (E0204, W0200, ...), when the compiler assigned one. */
+  code?: string;
   line: number;
   col: number;
   endLine: number;
@@ -73,6 +75,7 @@ export function locateDiagnostics(
     return {
       severity: diagnostic.severity,
       message: diagnostic.message,
+      ...(diagnostic.code !== undefined ? { code: diagnostic.code } : {}),
       line: start.line,
       col: start.col,
       endLine: end.line,

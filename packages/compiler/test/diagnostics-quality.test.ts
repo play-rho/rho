@@ -57,25 +57,25 @@ describe("corpus: names and calls", () => {
   });
 
   it("calling a non-function names the type", () => {
-    expectExact("fn main() -> i32 { let x = 5; x() }", "value of type 'i32' is not callable", "E0200");
+    expectExact("fn main() -> i32 { let x = 5; x() }", "value of type 'i32' is not callable", "E0205");
   });
 
   it("wrong arity names the function and both counts", () => {
     expectExact(
       "fn add(a: i32, b: i32) -> i32 { a + b }\nfn main() -> i32 { add(1) }",
       "function 'add' expects 2 argument(s), found 1",
-      "E0200",
+      "E0205",
     );
   });
 
   it("an unknown function, type, struct, and method are each named with their kind", () => {
-    expectExact("fn main() -> i32 { fib(10) }", "undefined function 'fib'", "E0200");
+    expectExact("fn main() -> i32 { fib(10) }", "undefined function 'fib'", "E0205");
     expectExact("fn main() -> i32 { let x: Foo = 1; 0 }", "unknown type 'Foo'", "E0200");
     expectExact("fn main() -> i32 { let p = Point { x: 1 }; 0 }", "unknown struct 'Point'", "E0200");
     expectExact(
       "fn main() -> i32 { let a: Array[i32] = array_new(); a.smooth(); 0 }",
       "type 'Array[i32]' has no method 'smooth'",
-      "E0200",
+      "E0206",
     );
   });
 
@@ -130,7 +130,7 @@ describe("corpus: types and operators", () => {
     expectExact(
       "fn main() -> i32 { let (a, b) = 5; a }",
       "destructuring requires a tuple value, found 'i32'",
-      "E0200",
+      "E0204",
     );
   });
 
@@ -160,12 +160,12 @@ describe("corpus: types and operators", () => {
     expectExact(
       "fn f(a: Option[i32, i32]) -> i32 { 0 }\nfn main() -> i32 { 0 }",
       "type 'Option' expects 1 type argument(s), found 2",
-      "E0200",
+      "E0207",
     );
     expectExact(
       "fn f(a: Map[i32]) -> i32 { 0 }\nfn main() -> i32 { 0 }",
       "type 'Map' expects 2 type argument(s), found 1",
-      "E0200",
+      "E0207",
     );
   });
 
@@ -200,7 +200,7 @@ describe("corpus: assignment and control flow", () => {
     expectExact(
       "enum E { A, B }\nfn f(e: E) -> i32 { match e { A => 1 } }\nfn main() -> i32 { 0 }",
       "match is not exhaustive: missing variant(s) 'B'; add arms for them, or a catch-all '_ =>'",
-      "E0200",
+      "E0204",
     );
   });
 
@@ -269,7 +269,7 @@ describe("corpus: indexing, turbofish, casts and '?'", () => {
     expectExact(
       "enum E { V(i32) }\nfn main() -> i32 { let v = E::V; 0 }",
       "variant 'E::V' has a payload; call it like a function",
-      "E0200",
+      "E0205",
     );
   });
 
@@ -365,7 +365,7 @@ describe("corpus: multi-file imports", () => {
     expectExact(
       'extern "env" fn now() -> f64;\nfn main() -> i32 { now(1); 0 }',
       "function 'now' expects 0 argument(s), found 1",
-      "E0200",
+      "E0205",
     );
   });
 });

@@ -419,6 +419,7 @@ function showDiagnostics(diagnostics: readonly LocatedDiagnostic[]): void {
       jump.type = "button";
       jump.title = t("pg.diag.title");
       jump.append(
+        ...(diagnostic.code !== undefined ? [el("span", "dcode", diagnostic.code)] : []),
         el("span", "where", `${diagnostic.line}:${diagnostic.col}`),
         el(
           "span",

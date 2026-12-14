@@ -316,7 +316,7 @@ describe("extern: checking (E0202)", () => {
     expectDiagnostic(
       fnExtern,
       "extern 'probe' cannot join an overload set: an extern imports a single fixed host function, so same-named functions cannot overload it",
-      "E0200",
+      "E0205",
       "probe",
       fnExtern.indexOf("probe") + 1,
     );

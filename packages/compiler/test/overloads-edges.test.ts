@@ -113,7 +113,7 @@ describe("overload precedence: arity first, then exact types", () => {
       fn f(a: string) -> i32 { 2 }
       fn f(a: bool) -> i32 { 3 }
       fn main() -> i32 { f(1.5) }`,
-      "no overload of 'f' matches the argument types (f64); declared as 'f(i32) -> i32', 'f(string) -> i32', 'f(bool) -> i32'",
+      "no overload of 'f' matches the argument types (f64); declared as 'f(i32) -> i32', 'f(string) -> i32', 'f(bool) -> i32'", "E0205",
     );
   });
 
@@ -122,7 +122,7 @@ describe("overload precedence: arity first, then exact types", () => {
       `fn f(a: i32) -> i32 { 1 }
       fn f(a: string, b: string) -> i32 { 2 }
       fn main() -> i32 { f(1, 2, 3) }`,
-      "no overload of 'f' takes 3 argument(s); declared as 'f(i32) -> i32', 'f(string, string) -> i32'",
+      "no overload of 'f' takes 3 argument(s); declared as 'f(i32) -> i32', 'f(string, string) -> i32'", "E0205",
     );
   });
 
@@ -309,14 +309,14 @@ describe("overloads: boundary diagnostics keep their pointed shape", () => {
   it("the generic boundary fires whichever declaration comes second", () => {
     expectCheckerError(
       "fn j(a: i32) -> i32 { a }\nfn j[T](x: T) -> T { x }\nfn main() -> i32 { 0 }",
-      "cannot overload a generic function: 'j' takes type parameters and monomorphizes per call site, so its name must stay unique",
+      "cannot overload a generic function: 'j' takes type parameters and monomorphizes per call site, so its name must stay unique", "E0205",
     );
   });
 
   it("an extern boundary names the extern, not the fn", () => {
     expectCheckerError(
       'extern "env" fn probe(a: string) -> i32;\nfn probe(a: i32) -> i32 { a }\nfn main() -> i32 { 0 }',
-      "function 'probe' cannot overload 'extern probe': an extern imports a single fixed host function and cannot join an overload set",
+      "function 'probe' cannot overload 'extern probe': an extern imports a single fixed host function and cannot join an overload set", "E0205",
     );
   });
 
@@ -324,14 +324,14 @@ describe("overloads: boundary diagnostics keep their pointed shape", () => {
     // Only the parameter NAMES differ: the set reads them as identical.
     expectCheckerError(
       "fn f(value: i32) -> i32 { value }\nfn f(other: i32) -> i32 { other }\nfn main() -> i32 { 0 }",
-      "function 'f' is already defined with the same parameter types (i32) -> i32; an overload must differ in arity or parameter types",
+      "function 'f' is already defined with the same parameter types (i32) -> i32; an overload must differ in arity or parameter types", "E0205",
     );
   });
 
   it("an overloaded name stays a call target only — passing it bare is the pick error", () => {
     expectCheckerError(
       "fn f(a: i32) -> i32 { a }\nfn f(a: f64) -> i32 { 1 }\nfn main() -> i32 { let g = f; return 0; }",
-      "function 'f' is overloaded ('f(i32) -> i32', 'f(f64) -> i32'); a bare function name cannot pick one — call 'f' with arguments so a member resolves",
+      "function 'f' is overloaded ('f(i32) -> i32', 'f(f64) -> i32'); a bare function name cannot pick one — call 'f' with arguments so a member resolves", "E0205",
     );
   });
 });
