@@ -319,22 +319,38 @@ export function readRhoAbiVersion(wasm: Uint8Array): number | undefined {
  * `rho_abi` section names a format version this host does not understand is
  * refused up front with `RhoAbiMismatch` — a module and a host that disagree
  * about the ABI must fail loudly, never corrupt memory.
+ *
+ * `wasm` accepts `Uint8Array<ArrayBufferLike>` beside `BufferSource` — the
+ * HOST side carries the widening, not `CompileResult`. Under TS 5.7+ the
+ * typed-array types grew a buffer-type parameter whose default makes
+ * `CompileResult.wasm`'s `Uint8Array` mean `Uint8Array<ArrayBufferLike>`,
+ * while the DOM lib narrowed `BufferSource` to `ArrayBufferView<ArrayBuffer>`:
+ * the compiler cannot prove the emitted bytes sit on an `ArrayBuffer`, so the
+ * documented `instantiateRho(result.wasm)` flow failed strict mode and hosts
+ * needed a `new Uint8Array(wasm)` re-wrap that changes nothing at runtime.
+ * This parameter is the honest smaller fix (the type annotation is this
+ * package's contract; the emitter's return type stays as-is). The cast below
+ * adds no trust: every producer this API documents hands an ArrayBuffer-backed
+ * view, and a SharedArrayBuffer-backed one makes `WebAssembly.instantiate`
+ * throw its own TypeError before any module runs.
  */
 export async function instantiateRho(
-  wasm: BufferSource,
+  wasm: BufferSource | Uint8Array<ArrayBufferLike>,
   write: WasiWrite = () => {},
   read: WasiRead = () => null,
   opts?: { oomHook?: boolean } & HostImports,
 ): Promise<WebAssembly.Instance> {
-  const bytes = ArrayBuffer.isView(wasm)
-    ? new Uint8Array(wasm.buffer, wasm.byteOffset, wasm.byteLength)
+  // `bytes` must stay an ArrayBuffer-backed view for `WebAssembly.instantiate`
+  // (a `BufferSource`); see the widening note above for the one cast's reason.
+  const bytes: Uint8Array<ArrayBuffer> = ArrayBuffer.isView(wasm)
+    ? new Uint8Array(wasm.buffer as ArrayBuffer, wasm.byteOffset, wasm.byteLength)
     : new Uint8Array(wasm);
   const abi = readRhoAbiVersion(bytes);
   if (abi !== undefined && abi !== RHO_ABI_VERSION) {
     throw new RhoAbiMismatch(abi, RHO_ABI_VERSION);
   }
   const host = wasiImports(write, read, opts);
-  const { instance } = await WebAssembly.instantiate(wasm, host.imports);
+  const { instance } = await WebAssembly.instantiate(bytes, host.imports);
   host.attach(instance);
   return instance;
 }
