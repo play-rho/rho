@@ -10,11 +10,11 @@
  * `AnalysisCompiler` api, so a browser bundle that includes this module (the
  * playground imports it) pulls none of the compiler's passes along. The one
  * runtime import from `@play-rho/compiler` is the `builtins-doc` subpath —
- * the pure-data builtin tables (types, functions, method surfaces) shared
- * with `rho doc --builtins` and the website's API reference; that module has
- * zero imports of its own, so it adds data, not code. The LSP server passes
- * the real compiler module in; the playground passes the lazily loaded
- * `CompilerApi`.
+ * the pure-data builtin tables (types, functions, method surfaces, the
+ * `Type.new()` constructor sugar) shared with `rho doc --builtins` and the
+ * website's API reference; that module has zero imports of its own, so it
+ * adds data, not code. The LSP server passes the real compiler module in;
+ * the playground passes the lazily loaded `CompilerApi`.
  *
  * Positions are LSP 3.17 style: 0-based `line`/`character` pairs. Spans are
  * the compiler's half-open 0-based offsets. `spanToRange` and
@@ -65,6 +65,12 @@ export type AnalysisCompiler = Pick<typeof Compiler, "tokenize" | "check" | "par
 export interface ProjectTables {
   modules: Compiler.ProjectModuleInfo[];
   functions: Map<string, Compiler.FnSignature>;
+  /**
+   * The merged program's overload sets: set name -> every member's signature,
+   * in declaration order (see `CheckResult.overloads`). Qualified set names
+   * (`mod::f`) appear here just as they appear in `functions`.
+   */
+  overloads: Map<string, readonly Compiler.FnSignature[]>;
   ctx: Compiler.CheckResult["ctx"];
 }
 
@@ -296,22 +302,28 @@ const KEYWORD_SNIPPETS: Readonly<Record<string, string>> = {
   import: 'import "$1";$0',
 };
 
-// The builtin surface (types, functions, per-receiver method tables) lives in
-// the compiler's builtins-doc module — the one table the LSP's completions,
-// `rho doc --builtins` and the website's API reference all render from. The
-// module is pure data with zero imports of its own, so this runtime import
-// adds no compiler machinery to a browser bundle (see the file header).
+// The builtin surface (types, functions, per-receiver method tables, the
+// `Type.new()` constructor-sugar forms) lives in the compiler's builtins-doc
+// module — the one table the LSP's completions, `rho doc --builtins` and the
+// website's API reference all render from. The module is pure data with zero
+// imports of its own, so this runtime import adds no compiler machinery to a
+// browser bundle (see the file header).
 export {
   RHO_BUILTIN_TYPES,
   RHO_BUILTIN_FUNCTIONS,
   RHO_BUILTIN_METHODS,
+  RHO_BUILTIN_CONSTRUCTORS,
   builtinMethodsOf,
+  builtinConstructorsOf,
+  hasConstructorSugar,
 } from "@play-rho/compiler/builtins-doc";
 export type {
   BuiltinTypeInfo,
   BuiltinFunctionInfo,
   BuiltinMethodSpec,
   BuiltinTypeDoc,
+  BuiltinConstructorSpec,
+  ResolvedBuiltinConstructor,
   ResolvedBuiltinMethod,
 } from "@play-rho/compiler/builtins-doc";
 import {
@@ -326,9 +338,12 @@ import {
   MAP_METHODS,
   SET_METHODS,
   STRING_METHODS,
+  builtinConstructorsOf,
+  hasConstructorSugar,
   type BuiltinTypeInfo,
   type BuiltinFunctionInfo,
   type BuiltinMethodSpec,
+  type ResolvedBuiltinConstructor,
 } from "@play-rho/compiler/builtins-doc";
 
 /**
@@ -346,86 +361,28 @@ function builtinFunctionOf(name: string): BuiltinFunctionInfo | undefined {
 }
 
 /**
- * One `Type.new()` constructor-sugar form: the static-call spelling on the
- * four builtin collection type names that resolves to the same builtin the
- * bare spelling (`array_new()`, …) names. The bare spellings stay valid, so
- * they keep their usual completions; these ride beside them.
- *
- * This table is the lsp's own copy because the compiler's builtins-doc module
- * does not carry the sugar yet — a compiler-side follow-up should move it
- * there (with the checker's arity rules), the way the method tables did.
+ * The completion `detail` for a declared function name: when the name is an
+ * overload set, every member's signature, "; "-joined — the arities are what
+ * disambiguates a call, so the picker shows each. Otherwise the single
+ * signature. A later member's own signature carries the mangled internal
+ * name, so every line spells the set's plain name.
  */
-interface BuiltinConstructorSpec {
-  /** The type name the sugar is written on (`Map.new` — `Map`). */
-  type: string;
-  /** The bare builtin the sugar resolves to, for the shared documentation. */
-  builtin: string;
-  /** What the picker lists (`new()`, `new(capacity)` — the arity is visible). */
-  label: string;
-  /** The signature line hover and completions show: `Map.new() -> Map[K, V]`. */
-  detail: string;
-  /** The snippet inserted after the typed `Type.` — the `new(...)` part. */
-  snippet: string;
-}
-
-const BUILTIN_CONSTRUCTORS: readonly BuiltinConstructorSpec[] = [
-  {
-    type: "Array",
-    builtin: "array_new",
-    label: "new()",
-    detail: "Array.new() -> Array[T]",
-    snippet: "new()$0",
-  },
-  {
-    type: "Map",
-    builtin: "map_new",
-    label: "new()",
-    detail: "Map.new() -> Map[K, V]",
-    snippet: "new()$0",
-  },
-  {
-    type: "Set",
-    builtin: "set_new",
-    label: "new()",
-    detail: "Set.new() -> Set[T]",
-    snippet: "new()$0",
-  },
-  {
-    type: "Bytes",
-    builtin: "bytes_new",
-    label: "new()",
-    detail: "Bytes.new() -> Bytes",
-    snippet: "new()$0",
-  },
-  {
-    // The two arity forms are separate items so the picker ranks them by
-    // shape instead of hiding one behind a choice placeholder; both match a
-    // typed `new`, and the labels keep the arity visible before picking.
-    type: "Bytes",
-    builtin: "bytes_new",
-    label: "new(capacity)",
-    detail: "Bytes.new(capacity: i32) -> Bytes — preallocates room for capacity appends",
-    snippet: "new(${1:capacity})$0",
-  },
-];
-
-/** The constructor-sugar forms of the builtin type called `name`, in rank order. */
-function builtinConstructorsOf(name: string): BuiltinConstructorSpec[] {
-  return BUILTIN_CONSTRUCTORS.filter((spec) => spec.type === name);
-}
-
-/** Whether the builtin type called `name` carries constructor sugar at all. */
-function hasConstructorSugar(name: string): boolean {
-  return BUILTIN_CONSTRUCTORS.some((spec) => spec.type === name);
+function fnCompletionDetail(item: FnDecl, analysis: CheckResult | undefined): string {
+  const set = analysis?.overloads.get(item.name);
+  if (set !== undefined && set.length > 0) {
+    return set.map((sig) => formatFnSignature(item, { ...sig, name: item.name })).join("; ");
+  }
+  return formatFnSignature(item, analysis?.functions.get(item.name));
 }
 
 /**
  * The completion items for the constructor sugar after a typed `Type.`: one
  * item per arity, each expanding into the whole call after the dot (`new()`,
  * `new(${1:capacity})`). The documentation is the bare builtin's, prefixed
- * with the spelling that reaches it so the two stay the same by construction.
+ * with the spelling that reaches it — resolved in the builtins-doc table, so
+ * the two cannot drift.
  */
-function constructorCompletionItems(specs: readonly BuiltinConstructorSpec[]): CompletionItem[] {
+function constructorCompletionItems(specs: readonly ResolvedBuiltinConstructor[]): CompletionItem[] {
   return specs.map((spec) => {
     const item: CompletionItem = {
       label: spec.label,
@@ -433,11 +390,8 @@ function constructorCompletionItems(specs: readonly BuiltinConstructorSpec[]): C
       detail: spec.detail,
       insertTextFormat: 2,
       insertText: spec.snippet,
+      documentation: `Resolves to \`${spec.builtinDetail}\`: ${spec.documentation}`,
     };
-    const bare = builtinFunctionOf(spec.builtin);
-    if (bare !== undefined) {
-      item.documentation = `Resolves to \`${bare.detail}\`: ${bare.documentation}`;
-    }
     return item;
   });
 }
@@ -875,10 +829,9 @@ export interface LocalBinding {
   resolvedType?: RhoType;
   /**
    * Deferred initialization (`let x: T;`): the binding starts unassigned and
-   * its first plain assignment initializes it. Hover marks the state; the
-   * checker's per-position flow set is not part of `CheckResult`, so the
-   * analysis cannot say of an arbitrary position whether the assignment has
-   * already run — the diagnostics carry that exactly.
+   * its first plain assignment initializes it. Hover states the exact
+   * assigned-state at the hovered position through `CheckResult.flow`, with
+   * the syntactic hedge as fallback for positions the checker never walked.
    */
   deferred?: boolean;
 }
@@ -1713,6 +1666,25 @@ export function resolveEnumDefByName(
 // ---------------------------------------------------------------------------
 
 /**
+ * The signature lines a function name's hover shows: one line per overload
+ * member when the name is an overload set, else the single signature. A
+ * later member's own signature carries the mangled internal name, so every
+ * line spells the set's plain name (`decl` is any member's declaration — it
+ * supplies the `pub` prefix and the AST fallback spelling).
+ */
+export function fnHoverLines(
+  name: string,
+  decl: FnDecl,
+  analysis: CheckResult | undefined,
+): string {
+  const set = analysis?.overloads.get(name);
+  if (set !== undefined && set.length > 0) {
+    return set.map((sig) => formatFnSignature(decl, { ...sig, name })).join("\n");
+  }
+  return formatFnSignature(decl, analysis?.functions.get(name));
+}
+
+/**
  * The hover of the symbol at `position`, or null when the position is not on
  * a symbol (whitespace, a comment, an unknown name). Pure: works on the
  * analysis tables of `doc` only.
@@ -1743,15 +1715,26 @@ export function hoverAt(doc: AnalysisDoc, position: LspPosition): Hover | null {
           : local.kind === "for"
             ? `(loop variable) ${local.name}: ${local.typeText}`
             : `let ${local.isMut ? "mut " : ""}${local.name}: ${local.typeText}`;
-      // A deferred binding's state: "not yet assigned" is claimable only when
-      // no initializing assignment stands before the position (a read there
-      // is exactly the checker's use-before-assignment error); after one, the
-      // honest answer is the hedged one — the checker's flow set decides and
-      // is not exported to the analysis.
+      // A deferred binding's state: the checker's exported flow query answers
+      // exactly at the positions it walked (every read, the declaration, the
+      // initializing assignment's target). Where nothing was recorded — the
+      // checker failed early, or the position sits in a straddled construct —
+      // the syntactic hedge below keeps a sound statement.
       if (local.deferred === true) {
-        const note = deferredAssignmentSeen(enclosingFn, local.name, offset)
-          ? "deferred initialization — an `x = …` assignment stands earlier in the source; whether the binding is assigned here is the checker's flow question (branches, loops), and its diagnostics report every read it rejects"
-          : "deferred initialization — not yet assigned: the first `x = …` initializes it, and reads before that are compile errors";
+        // The flow records at each occurrence's own start offset; the hovered
+        // token's start is the canonical position even when the cursor sits
+        // mid-identifier.
+        const state = doc.analysis?.flow.stateAt(token.span.start);
+        const note =
+          state === true
+            ? "deferred initialization — assigned here: the checker's flow proves the initializing assignment ran on every path reaching this position"
+            : state === false
+              ? spanContainsInclusive(local.nameSpan, offset)
+                ? "deferred initialization — starts unassigned: the first `x = …` initializes it, and reads before that are compile errors"
+                : "deferred initialization — not assigned here: no path reaching this position carries the initializing assignment, so a read here is the checker's use-before-assignment error"
+              : deferredAssignmentSeen(enclosingFn, local.name, offset)
+                ? "deferred initialization — an `x = …` assignment stands earlier in the source; whether the binding is assigned here is the checker's flow question (branches, loops), and its diagnostics report every read it rejects"
+                : "deferred initialization — not yet assigned: the first `x = …` initializes it, and reads before that are compile errors";
         return { contents: rhoMarkdown(code, note), range };
       }
       return { contents: rhoMarkdown(code), range };
@@ -1761,8 +1744,7 @@ export function hoverAt(doc: AnalysisDoc, position: LspPosition): Hover | null {
   // Fallback to top-level declarations, enum variants, and primitive/builtin types.
   const fnDecl = findFnDecl(doc.module, word);
   if (fnDecl !== undefined) {
-    const sig = doc.analysis?.functions.get(fnDecl.name);
-    return { contents: rhoMarkdown(formatFnSignature(fnDecl, sig)), range };
+    return { contents: rhoMarkdown(fnHoverLines(fnDecl.name, fnDecl, doc.analysis)), range };
   }
 
   // An extern declaration hovers like the function it is: the signature plus
@@ -1861,8 +1843,7 @@ function hoverFromContext(
       return hoverForBuiltinType(word, range);
     }
     case "fnDecl": {
-      const sig = doc.analysis?.functions.get(ctx.decl.name);
-      return { contents: rhoMarkdown(formatFnSignature(ctx.decl, sig)), range };
+      return { contents: rhoMarkdown(fnHoverLines(ctx.decl.name, ctx.decl, doc.analysis)), range };
     }
     case "structDecl": {
       const def = resolveStructDefByName(doc, ctx.decl.name);
@@ -2128,11 +2109,15 @@ function hoverForQualifiedItem(
   if (variantName === undefined) {
     const sig = project.functions.get(qualified);
     if (sig !== undefined) {
-      const params = sig.params.map((p) => `${p.name}: ${formatRhoType(p.type)}`).join(", ");
-      return {
-        contents: rhoMarkdown(`(function) fn ${qualified}(${params}) -> ${formatRhoType(sig.returnType)}`),
-        range,
-      };
+      // An overload set lists every member, one line each, the qualified
+      // plain name spelled on every line (a later member's own signature
+      // carries the mangled internal name).
+      const set = project.overloads.get(qualified);
+      const lines =
+        set !== undefined && set.length > 0
+          ? set.map((member) => `(function) fn ${qualified}(${member.params.map((p) => `${p.name}: ${formatRhoType(p.type)}`).join(", ")}) -> ${formatRhoType(member.returnType)}`)
+          : [`(function) fn ${qualified}(${sig.params.map((p) => `${p.name}: ${formatRhoType(p.type)}`).join(", ")}) -> ${formatRhoType(sig.returnType)}`];
+      return { contents: rhoMarkdown(lines.join("\n")), range };
     }
   }
 
@@ -2375,12 +2360,11 @@ function generalCompletions(doc: AnalysisDoc, prefixStart: number, cursorOffset:
     switch (item.kind) {
       case "FnDecl": {
         if (item.name === "<error>") break;
-        const sig = doc.analysis?.functions.get(item.name);
         add(
           {
             label: item.name,
             kind: CompletionItemKind.Function,
-            detail: formatFnSignature(item, sig),
+            detail: fnCompletionDetail(item, doc.analysis),
           },
           RANK_DECL,
         );
@@ -3351,11 +3335,7 @@ function hoverForConstructorSugar(
   }
   const specs = builtinConstructorsOf(objectName);
   const lines = specs.map((spec) => spec.detail);
-  const bare = builtinFunctionOf(specs[0]!.builtin);
-  const note =
-    bare !== undefined
-      ? `Resolves to \`${bare.detail}\` — the same lowering the bare spelling performs.`
-      : undefined;
+  const note = `Resolves to \`${specs[0]!.builtinDetail}\` — the same lowering the bare spelling performs.`;
   return { contents: rhoMarkdown(lines.join("\n"), note), range };
 }
 
@@ -3758,8 +3738,14 @@ function importedItemTarget(
  */
 function targetFromContext(doc: AnalysisDoc, ctx: AstContext, word: string): TargetLookup {
   switch (ctx.kind) {
-    case "fnDecl":
-      return { kind: "fn", name: ctx.decl.name, nameSpan: ctx.decl.nameSpan };
+    case "fnDecl": {
+      // A name with overloads declares several FnDecls; every member's
+      // declaration — and every call site, which resolves through the same
+      // first-declaration lookup — must resolve to ONE target, so rename
+      // from any member renames the whole set.
+      const canonical = findFnDecl(doc.module, ctx.decl.name) ?? ctx.decl;
+      return { kind: "fn", name: canonical.name, nameSpan: canonical.nameSpan };
+    }
     case "structDecl":
       return { kind: "struct", name: ctx.decl.name, nameSpan: ctx.decl.nameSpan };
     case "enumDecl":

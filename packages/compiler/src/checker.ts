@@ -290,11 +290,56 @@ export interface DynMethodInfo {
   returnType: RhoType;
 }
 
+/**
+ * Definite-assignment answers for deferred bindings (`let x: T;`), recorded
+ * where the checker's flow actually decided them as it walked each body: at
+ * every read of a deferred binding, at its declaration, and at the target of
+ * its initializing assignment. The query is position-keyed and answers with
+ * booleans only — the checker's flow set itself never leaves this class.
+ *
+ * The law the answers follow: at any position the checker walked, the flow
+ * state is uniform across every path that reaches it (branch joins intersect
+ * the sides' sets, a loop body's assignments never survive the loop, a
+ * closure body starts from its creation point's state), so one boolean per
+ * position is lossless.
+ */
+export class AssignmentFlow {
+  /** Source offset -> the state `assignedFlow` held there. */
+  private readonly states = new Map<number, boolean>();
+
+  /** Checker-internal recording; not part of the query surface. */
+  record(offset: number, assigned: boolean): void {
+    this.states.set(offset, assigned);
+  }
+
+  /**
+   * The definite-assignment state at source `offset`: `true` when the
+   * deferred binding is definitely assigned there, `false` when no path to
+   * the position carries its initializing assignment (a read there is the
+   * checker's use-before-assignment error), and `undefined` when nothing was
+   * recorded at the offset — the checker never walked a deferred binding
+   * occurrence at that position.
+   */
+  stateAt(offset: number): boolean | undefined {
+    return this.states.get(offset);
+  }
+
+  /** The offsets with a recorded state, sorted (diagnostic/test surface). */
+  recordedOffsets(): number[] {
+    return [...this.states.keys()].sort((a, b) => a - b);
+  }
+}
+
 export interface CheckResult {
   ok: boolean;
   diagnostics: Diagnostic[];
   module: Module;
   ctx: TypeContext;
+  /**
+   * Definite-assignment answers for the program's deferred bindings
+   * (`let x: T;`), keyed by source offset — see `AssignmentFlow`.
+   */
+  flow: AssignmentFlow;
   /** Top-level function signatures (including mangled impl methods) in declaration order. */
   functions: Map<string, FnSignature>;
   fnOrder: string[];
@@ -367,6 +412,15 @@ export interface CheckResult {
    * later member must be routed to the mangled one.
    */
   overloadCalls: Map<CallExpr, string>;
+  /**
+   * The module's overload sets: set name -> every member's signature, in
+   * declaration order. The first member also occupies `functions` under the
+   * plain name (later members register under their mangled names), so this is
+   * the surface editor queries read to present the whole set — hover lists
+   * one signature per member, completions list the arities. A name with a
+   * single declaration has no entry.
+   */
+  overloads: Map<string, readonly FnSignature[]>;
 }
 
 export interface EnumCtorInfo {
@@ -1129,6 +1183,19 @@ class Checker {
    */
   private bareParamBoundsById = new Map<number, { typeParam: string; traits: string[] }>();
 
+  /**
+   * The overload sets as plain signature lists: set name -> every member's
+   * signature, in declaration order. `checkModule` copies this into
+   * `CheckResult.overloads` for the editor queries.
+   */
+  overloadSignatures(): Map<string, readonly FnSignature[]> {
+    const out = new Map<string, readonly FnSignature[]>();
+    for (const [name, set] of this.overloadSets) {
+      out.set(name, set.members.map((member) => member.sig));
+    }
+    return out;
+  }
+
   /** Names a type parameter may not take: primitives and built-in generics. */
   private static readonly RESERVED_TYPE_NAMES: ReadonlySet<string> = new Set([
     "i32", "i64", "f32", "f64", "bool", "byte", "char", "string", "unit",
@@ -1176,6 +1243,14 @@ class Checker {
    * join. Function and closure bodies start from a fresh set.
    */
   private assignedFlow = new Set<number>();
+  /**
+   * The flow states worth answering for later: every deferred binding's
+   * declaration, initializing-assignment target and read records its state
+   * here as it is decided, so editor queries (`CheckResult.flow`) can state
+   * the exact assigned-state at a position without re-running the flow or
+   * seeing the interior set.
+   */
+  readonly flow = new AssignmentFlow();
   /** Set once a diagnostic was dropped because the list hit MAX_DIAGNOSTICS; read by checkModule to append the truncation note. */
   truncated = false;
 
@@ -1222,6 +1297,9 @@ class Checker {
       deferred,
       letStmt,
     });
+    // A deferred declaration starts unassigned — the one state its
+    // declaration position can ever answer with.
+    if (deferred) this.flow.record(span.start, false);
   }
 
   private lookupLocal(name: string): LocalVar | undefined {
@@ -1267,12 +1345,17 @@ class Checker {
     // (straight-line, branch joins, loops — see checkBlock and the branch
     // checkers). The message names the rule, not the machinery: reads of an
     // unassigned binding are what this is for.
-    if (binding.deferred && !this.assignedFlow.has(binding.id)) {
-      this.error(
-        `cannot use '${name}': it is not assigned yet — a 'let ${name}: ...' binding starts unassigned and reads only after its first assignment`,
-        span,
-      );
-      return;
+    if (binding.deferred) {
+      const assigned = this.assignedFlow.has(binding.id);
+      // The read's exact state is answerable for later (hover).
+      this.flow.record(span.start, assigned);
+      if (!assigned) {
+        this.error(
+          `cannot use '${name}': it is not assigned yet — a 'let ${name}: ...' binding starts unassigned and reads only after its first assignment`,
+          span,
+        );
+        return;
+      }
     }
     const active = this.captureRecorders.filter((r) => r.baseDepth > binding.scopeIndex);
     if (active.length === 0) {
@@ -7569,6 +7652,9 @@ class Checker {
         local.deferred &&
         !this.assignedFlow.has(local.id)
       ) {
+        // The compound form reads the binding; the unassigned read records
+        // false like any other (hover states the error here too).
+        this.flow.record(stmt.target.span.start, false);
         this.error(
           `cannot ${stmt.op} '${stmt.target.name}': it is not assigned yet — a compound assignment reads the binding, and a 'let ${stmt.target.name}: ...' binding reads only after its first plain assignment`,
           stmt.target.span,
@@ -7593,12 +7679,19 @@ class Checker {
         this.unify(valueType, local.type, stmt.value.span, `assigning to '${stmt.target.name}'`);
         // The initializing assignment of a deferred binding: from here on the
         // binding reads on this path. (placeMutabilityError allowed exactly
-        // this first write on a non-`mut` binding.)
+        // this first write on a non-`mut` binding.) The target records
+        // assigned: this very statement is the initialization the later
+        // reads lean on.
+        if (local.deferred) this.flow.record(stmt.target.span.start, true);
         this.assignedFlow.add(local.id);
         return this.ctx.unit;
       }
       // Compound assignment: the value type follows the binary operator's rule,
-      // so a shift count may legitimately differ from the place type.
+      // so a shift count may legitimately differ from the place type. The
+      // target is a read of the binding, so a deferred one records its state.
+      if (local.deferred) {
+        this.flow.record(stmt.target.span.start, this.assignedFlow.has(local.id));
+      }
       const shift = stmt.op === "<<=" || stmt.op === ">>=";
       const valueType = this.checkExpr(stmt.value, shift ? undefined : local.type);
       this.checkCompoundAssign(stmt, stmt.op, local.type, valueType, stmt.value.span);
@@ -8736,12 +8829,15 @@ export function checkModule(
     checker.diagnostics.push(diagnosticLimitNote());
   }
 
+  const overloads = checker.overloadSignatures();
+
   return {
     ok: !checker.diagnostics.some((d) => d.severity === "error"),
     diagnostics: checker.diagnostics,
     module,
     ctx: checker.ctx,
     functions: checker.functions,
+    overloads,
     fnOrder: checker.fnOrder,
     fnDecls: checker.fnDecls,
     typeOf: checker.typeOf,
@@ -8766,5 +8862,6 @@ export function checkModule(
     operatorCalls: checker.operatorCalls,
     compoundAssignCalls: checker.compoundAssignCalls,
     overloadCalls: checker.overloadCalls,
+    flow: checker.flow,
   };
 }

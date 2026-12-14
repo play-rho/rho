@@ -8,8 +8,9 @@
  * data with zero imports (Node-free, browser-safe), so every consumer can
  * import it cheaply:
  *
- * - the LSP re-exports the tables and reads the method surfaces for
- *   completion and hover (`packages/lsp/src/analysis.ts`);
+ * - the LSP re-exports the tables and reads the method surfaces and the
+ *   constructor-sugar forms for completion and hover
+ *   (`packages/lsp/src/analysis.ts`);
  * - the playground's editor bundle pulls the same data through the LSP's
  *   analysis module;
  * - `rho doc --builtins` and the website's API reference page render from
@@ -17,9 +18,11 @@
  *   copy — so documentation and editor agree by construction.
  *
  * The tables must stay in step with the checker's builtin lists (the method
- * sets of `packages/compiler/src/checker.ts` — the float math/class ops, the
- * checked arithmetic ops, and the collection/string methods it resolves).
- * The lsp tests pin the completeness of both directions.
+ * sets and the `Type.new()` sugar arities of
+ * `packages/compiler/src/checker.ts` — the float math/class ops, the checked
+ * arithmetic ops, the collection/string methods it resolves, and the
+ * constructor sugar it lowers). The lsp tests pin the completeness of both
+ * directions.
  */
 
 /** A primitive or builtin type the checker resolves without a declaration. */
@@ -747,4 +750,132 @@ export const RHO_BUILTIN_METHODS: readonly BuiltinTypeDoc[] = [
  */
 export function builtinMethodsOf(type: string): BuiltinTypeDoc | undefined {
   return RHO_BUILTIN_METHODS.find((surface) => surface.type === type);
+}
+
+// -------------------------------------------------------------------------
+// The `Type.new()` constructor sugar
+// -------------------------------------------------------------------------
+
+/**
+ * One raw `Type.new()` constructor-sugar form: the static-call spelling on
+ * the builtin collection type names that resolves to the same builtin the
+ * bare spelling (`array_new()`, …) names. The bare spellings stay valid, so
+ * they keep their usual completions; these ride beside them.
+ */
+export interface BuiltinConstructorSpec {
+  /** The type name the sugar is written on (`Map.new` — `Map`). */
+  type: string;
+  /** The bare builtin the sugar resolves to, for the shared documentation. */
+  builtin: string;
+  /** What the picker lists (`new()`, `new(capacity)` — the arity is visible). */
+  label: string;
+  /** The signature line hover and completions show: `Map.new() -> Map[K, V]`. */
+  detail: string;
+  /** The snippet inserted after the typed `Type.` — the `new(...)` part. */
+  snippet: string;
+}
+
+/**
+ * One constructor-sugar form with its documentation resolved (the linked
+ * builtin's), ready for completion and hover.
+ */
+export interface ResolvedBuiltinConstructor {
+  type: string;
+  label: string;
+  detail: string;
+  snippet: string;
+  /** The linked bare builtin's signature line (`fn map_new[K, V]() -> Map[K, V]`). */
+  builtinDetail: string;
+  /** The linked bare builtin's documentation. */
+  documentation: string;
+}
+
+/**
+ * Every constructor-sugar form of the current language, in rank order (the
+ * zero-arity forms first, `Bytes`' two arity forms as separate items so a
+ * picker ranks them by shape). Kept in step with the checker's
+ * `tryCheckConstructorSugar` — the arities the table spells are exactly the
+ * ones the checker accepts; the lsp tests pin both directions against the
+ * real checker.
+ */
+const CONSTRUCTOR_SPECS: readonly BuiltinConstructorSpec[] = [
+  {
+    type: "Array",
+    builtin: "array_new",
+    label: "new()",
+    detail: "Array.new() -> Array[T]",
+    snippet: "new()$0",
+  },
+  {
+    type: "Map",
+    builtin: "map_new",
+    label: "new()",
+    detail: "Map.new() -> Map[K, V]",
+    snippet: "new()$0",
+  },
+  {
+    type: "Set",
+    builtin: "set_new",
+    label: "new()",
+    detail: "Set.new() -> Set[T]",
+    snippet: "new()$0",
+  },
+  {
+    type: "Bytes",
+    builtin: "bytes_new",
+    label: "new()",
+    detail: "Bytes.new() -> Bytes",
+    snippet: "new()$0",
+  },
+  {
+    // The two arity forms are separate items so the picker ranks them by
+    // shape instead of hiding one behind a choice placeholder; both match a
+    // typed `new`, and the labels keep the arity visible before picking.
+    type: "Bytes",
+    builtin: "bytes_new",
+    label: "new(capacity)",
+    detail: "Bytes.new(capacity: i32) -> Bytes — preallocates room for capacity appends",
+    snippet: "new(${1:capacity})$0",
+  },
+];
+
+/**
+ * The documentation of a constructor spec: the linked bare builtin's
+ * signature and text. Every spec must resolve — a spec whose `builtin` link
+ * is dead is a table bug, and this loud failure keeps the editor from
+ * shipping a bare signature.
+ */
+function resolveConstructorDocs(spec: BuiltinConstructorSpec): ResolvedBuiltinConstructor {
+  const bare = RHO_BUILTIN_FUNCTIONS.find((fn) => fn.name === spec.builtin);
+  if (bare === undefined) {
+    throw new Error(
+      `constructor sugar '${spec.type}.${spec.label}' links to '${spec.builtin}', which is not a RHO_BUILTIN_FUNCTIONS entry`,
+    );
+  }
+  return {
+    type: spec.type,
+    label: spec.label,
+    detail: spec.detail,
+    snippet: spec.snippet,
+    builtinDetail: bare.detail,
+    documentation: bare.documentation,
+  };
+}
+
+/**
+ * The constructor-sugar surface, each form's documentation resolved. A dead
+ * `builtin` link throws here, at import time, the way `resolveMethodDocs`
+ * does for the method tables.
+ */
+export const RHO_BUILTIN_CONSTRUCTORS: readonly ResolvedBuiltinConstructor[] =
+  CONSTRUCTOR_SPECS.map(resolveConstructorDocs);
+
+/** The constructor-sugar forms of the builtin type called `name`, in rank order. */
+export function builtinConstructorsOf(name: string): ResolvedBuiltinConstructor[] {
+  return RHO_BUILTIN_CONSTRUCTORS.filter((spec) => spec.type === name);
+}
+
+/** Whether the builtin type called `name` carries constructor sugar at all. */
+export function hasConstructorSugar(name: string): boolean {
+  return RHO_BUILTIN_CONSTRUCTORS.some((spec) => spec.type === name);
 }

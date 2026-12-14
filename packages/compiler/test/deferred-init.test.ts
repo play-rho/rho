@@ -447,3 +447,156 @@ describe("deferred init: formatter", () => {
     assert.equal(result.text, "fn main() -> i32 {\n  let mut n: i32;\n  n = 0;\n  n\n}\n");
   });
 });
+
+describe("deferred init: the exported flow query", () => {
+  // Locates the first occurrence of `needle` in `source` — the offset the
+  // flow query is asked at. The needle's leading whitespace is trimmed so a
+  // test can indent for readability and still land on the token itself.
+  const at = (source: string, needle: string): number => {
+    const index = source.indexOf(needle);
+    assert.ok(index >= 0, `needle '${needle}' must appear in the source`);
+    return index;
+  };
+
+  it("answers the declaration unassigned, the initializing target assigned, later reads assigned", () => {
+    const src = [
+      "fn main() -> i32 {",
+      "  let x: i32;",
+      "  x = 41;",
+      "  return x + 1;",
+      "}",
+    ].join("\n");
+    const result = check(src);
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    const flow = result.flow;
+    assert.equal(flow.stateAt(at(src, "x: i32;")), false, "the declaration's name starts unassigned");
+    assert.equal(flow.stateAt(at(src, "x = 41")), true, "the initializing target is assigned");
+    assert.equal(flow.stateAt(at(src, "x + 1")), true, "a read after the assignment is assigned");
+    assert.equal(flow.stateAt(at(src, "41")), undefined, "nothing is decided at a non-binding position");
+  });
+
+  it("a read before its assignment answers false and matches the error", () => {
+    const src = [
+      "fn main() -> i32 {",
+      "  let x: i32;",
+      "  return x;",
+      "}",
+    ].join("\n");
+    const result = check(src);
+    assert.equal(result.ok, false, "the early read is a compile error");
+    const read = at(src, "x;");
+    assert.equal(result.flow.stateAt(read), false);
+    const error = result.diagnostics.find((d) => d.message.includes("not assigned yet"));
+    assert.ok(error !== undefined);
+    assert.equal(error.start, read, "the false answer sits exactly on the rejected read");
+  });
+
+  it("a one-sided if-join answers false at the join, both-arms answers true", () => {
+    const oneSided = [
+      "fn main() -> i32 {",
+      "  let x: i32;",
+      "  if true { x = 5; }",
+      "  return x;",
+      "}",
+    ].join("\n");
+    const oneSidedResult = check(oneSided);
+    assert.equal(oneSidedResult.ok, false);
+    assert.equal(oneSidedResult.flow.stateAt(at(oneSided, "x;")), false, "unassigned at a one-sided join");
+    assert.equal(oneSidedResult.flow.stateAt(at(oneSided, "x = 5")), true, "assigned inside the arm");
+
+    const bothArms = [
+      "fn main() -> i32 {",
+      "  let x: i32;",
+      "  if true { x = 5; } else { x = 6; }",
+      "  return x;",
+      "}",
+    ].join("\n");
+    const bothResult = check(bothArms);
+    assert.equal(bothResult.ok, true, JSON.stringify(bothResult.diagnostics));
+    assert.equal(bothResult.flow.stateAt(at(bothArms, "x;")), true, "both arms assigned: the join is assigned");
+  });
+
+  it("a loop body's assignment never survives the loop, but reads inside the body after it are assigned", () => {
+    const src = [
+      "fn main() -> i32 {",
+      "  let x: i32;",
+      "  while false { x = 5; }",
+      "  return x;",
+      "}",
+    ].join("\n");
+    const result = check(src);
+    assert.equal(result.ok, false);
+    assert.equal(result.flow.stateAt(at(src, "x;")), false, "the loop exit stays unassigned");
+    assert.equal(result.flow.stateAt(at(src, "x = 5")), true, "the body's target is assigned");
+
+    const inBody = [
+      "fn main() -> i32 {",
+      "  let x: i32;",
+      "  while false { x = 5; return x; }",
+      "  return 0;",
+      "}",
+    ].join("\n");
+    const inBodyResult = check(inBody);
+    assert.equal(inBodyResult.ok, true, JSON.stringify(inBodyResult.diagnostics));
+    assert.equal(inBodyResult.flow.stateAt(at(inBody, "x; }")), true, "assigned after the assignment inside the body");
+  });
+
+  it("a closure's capture of an unassigned deferred binding answers false at the capture", () => {
+    const src = [
+      "fn main() -> i32 {",
+      "  let x: i32;",
+      "  let f = fn() -> i32 { x };",
+      "  return 0;",
+      "}",
+    ].join("\n");
+    const result = check(src);
+    assert.equal(result.ok, false, "capturing an unassigned deferred binding is an error");
+    const capture = at(src, "x };");
+    assert.equal(result.flow.stateAt(capture), false, "the closure-body read answers false");
+  });
+
+  it("an assigned deferred binding captured by a closure answers true", () => {
+    const src = [
+      "fn main() -> i32 {",
+      "  let x: i32;",
+      "  x = 7;",
+      "  let f = fn() -> i32 { x };",
+      "  return f();",
+      "}",
+    ].join("\n");
+    const result = check(src);
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    assert.equal(result.flow.stateAt(at(src, "x };")), true);
+  });
+
+  it("non-deferred bindings record nothing", () => {
+    const src = [
+      "fn main() -> i32 {",
+      "  let y = 3;",
+      "  return y;",
+      "}",
+    ].join("\n");
+    const result = check(src);
+    assert.equal(result.ok, true);
+    assert.equal(result.flow.stateAt(at(src, "let y")), undefined);
+    assert.equal(result.flow.stateAt(at(src, "return y;")), undefined);
+  });
+
+  it("recordedOffsets lists every decided position in source order", () => {
+    const src = [
+      "fn main() -> i32 {",
+      "  let x: i32;",
+      "  x = 41;",
+      "  return x + 1;",
+      "}",
+    ].join("\n");
+    const result = check(src);
+    const offsets = result.flow.recordedOffsets();
+    assert.ok(offsets.includes(at(src, "x: i32;")));
+    assert.ok(offsets.includes(at(src, "x = 41")));
+    assert.ok(offsets.includes(at(src, "x + 1")));
+    for (let i = 1; i < offsets.length; i++) {
+      assert.ok(offsets[i - 1]! < offsets[i]!, "recordedOffsets is sorted");
+    }
+  });
+});
