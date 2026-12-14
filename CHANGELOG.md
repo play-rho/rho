@@ -329,6 +329,40 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   tour cards' sources, and docs pages read each card's program from its
   own DOM: landing.js drops 23.75 → 13.79 KB gzip, docs.js 31.46 → 20.63,
   playground.js stays under its pin while now carrying the whole set.
+- The allocator's small-object footprint drops: size classes below 256 B
+  step by 8 and 16 bytes instead of only powers of two (32 classes total),
+  so a 21-character string lands in a 24-byte block instead of a 64-byte
+  one. Peak memory for the live-string surveys falls 29-34% (100k strings
+  of 21/46/109 characters: 158 → 112, 247 → 166, 544 → 361 pages); churn
+  and soak shapes stay flat. The class ladder is computed by two shared
+  cold-path runtime helpers (`__rho_class_index` for push sites,
+  `__rho_class_size` for bump allocations), keeping the per-module cost at
+  ~260 bytes. Landing this exposed and fixed a latent capacity-word bug:
+  `rho_str_concat_n`'s ASCII-flag accumulator was initialized to a bare 1,
+  so every all-scalar interpolation stored `total | 1` into the capacity
+  word — an even-length string claimed one capacity byte more than it
+  allocated. Power-of-two classes masked it (adjacent lengths shared a
+  class); the fine band resolves them, so the drop walk's size recovery
+  now needs the true flag. A claimcheck probe (`mem/string-cap-word-law`)
+  walks the free-list head table after re-entry and was verified RED on
+  the deliberately re-broken accumulator. `rho_array_push`'s byte-slot
+  push also states its capacity guard explicitly now, matching the other
+  byte paths.
+- The website grows up: the examples page ships its real English fallback
+  text (the pre-JS flash used to show placeholder tokens), and a new guard
+  test fails the build when any translatable element's inline fallback
+  drifts from its dictionary value — it caught nine real drifts on
+  landing. Three example cards that sat outside their groups moved home
+  (pinned by a browser assertion). The guide gains four sections — enums
+  (payloads, exhaustive match, `?`), tuples, several files compiling as
+  one program (a new two-pane project card kind), and the test-file
+  convention — each claim carried by a runnable card, bilingual like the
+  rest (13 → 17 sections, 26 → 30 cards). A standalone `chrome.js`
+  (2.35 KB gzip) adds the theme toggle (dark default, OS-follow, persisted
+  pre-paint), the mobile nav drawer (the links stopped being hidden under
+  980px — a menu button opens them, Escape closes), and site search:
+  `Ctrl/⌘+K` or the topbar button opens a dialog over a build-time index
+  (111 page sections with anchors), keyboard navigable, bilingual labels.
 - Signature help: typing inside a call's argument list (after `(` or `,`)
   shows the callee's signatures with the active parameter highlighted, in
   the language server, the VS Code extension and the playground (a caret
