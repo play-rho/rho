@@ -1939,8 +1939,12 @@ describe("bounds: interval analysis (kernel payoff)", () => {
     const counts = renamedCounts(result.ir!);
     const total = [...counts.values()].reduce((a, b) => a + b, 0);
     console.log(`[interval payoff] fir.rho renamed sites: ${JSON.stringify([...counts])} (total ${total})`);
-    assert.equal(total, 2, "fir must rename exactly the two inner-loop gets");
-    assert.equal(counts.get("rho_array_get_unchecked_b"), 2, "both are f32 gets riding borrowed receivers");
+    // The tap loop unrolls (unroll.ts): the two inner-loop gets rename once
+    // per group copy (2x) and once in the tail loop — six sites. Every clone
+    // observes k values inside the original proof's interval, so the rename
+    // holds.
+    assert.equal(total, 6, "fir renames the two inner-loop gets per group copy plus the tail's");
+    assert.equal(counts.get("rho_array_get_unchecked_b"), 6, "all are f32 gets riding borrowed receivers");
   });
 
   it("luma.rho: the set and all three offset gets elide", () => {
@@ -1954,9 +1958,11 @@ describe("bounds: interval analysis (kernel payoff)", () => {
     // times into the group and once into the tail — five renamed stores —
     // plus the reduce loop's three offset gets. Every clone observes k
     // values inside the original proof's interval, so the rename holds.
-    assert.equal(total, 8, "luma renames the fill set (group x4 + tail) and the three reduce gets");
+    // The reduce loop then unrolls (unroll.ts): its three offset gets rename
+    // per group copy (2x) and once in the tail — nine renamed gets.
+    assert.equal(total, 14, "luma renames the fill set (group x4 + tail) and the reduce gets (group x2 + tail)");
     assert.equal(counts.get("rho_array_set1_unchecked_b"), 5);
-    assert.equal(counts.get("rho_array_get1_unchecked_b"), 3);
+    assert.equal(counts.get("rho_array_get1_unchecked_b"), 9);
   });
 
   it("mandel.rho keeps every check (its hot loop is not a recognized shape)", () => {

@@ -512,7 +512,23 @@ describe("built website", () => {
     // cost is the acceptance logic itself, not the helpers. The Bytes
     // unchecked spellings (`b.setUnchecked`, accepting a runtime body that
     // already existed) added 0.04: 115.14 measured.
-    assert.ok(gzipKb("compiler.js") < 123, "compiler.js grew past its budget");
+    // 123 -> 126: the PERF-5 lane's three codegen levers, measured 125.47 KB
+    // gzip with all of them landed (baseline 122.58 at 66c5d40a, itself up
+    // from the 122.4 the previous entry recorded). The weight is the
+    // counting-loop 2x unroll (unroll.ts, ~2.1 KB: the flat-body recognizer,
+    // the fresh-local clone, and the grouped-bound builder — the tap loop's
+    // condition amortizes over two taps, 36 -> 20.5 ops/tap on fir's inner
+    // loop with the golden checksum bit-exact), the temp-local coalescing
+    // pass (coalesce.ts, ~1.3 KB: the dominated-read rename plus the
+    // while-condition and chain folds it feeds into the emitter's cleanup
+    // plan), and the push fast-path expander (~0.5 KB in emit.ts: the
+    // capacity check + store + length bump inline, the grow path stays in
+    // the callee). The four passes' shared walk helpers moved to irwalk.ts
+    // so the bundle ships one copy. Claimcheck pins the new shape
+    // structurally (opt/tap-unroll-fires: the firing side must duplicate the
+    // body, +147 bytes measured) and the strength/bounds suite pins the
+    // per-copy registers and renames the unroll creates.
+    assert.ok(gzipKb("compiler.js") < 126, "compiler.js grew past its budget");
     // The docs pages' shared script: the card engine (compile + run worker +
     // i18n machinery) plus, as data, every example program (the gallery shows
     // them all and the guide embeds a selection) and the docs pages' bilingual

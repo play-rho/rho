@@ -11,8 +11,10 @@ import { inlineFunctions } from "./inline.js";
 import { elideBoundsChecks } from "./bounds.js";
 import { rewriteBulkFills } from "./bulkfill.js";
 import { unrollLcgRecurrences } from "./lcgunroll.js";
+import { unrollCountingLoops } from "./unroll.js";
 import { hoistInvariantAccess } from "./hoist.js";
 import { reduceInductionAddresses } from "./strength.js";
+import { coalesceTempLocals } from "./coalesce.js";
 import { insertRc, verifyRcBalance, RcVerifyResult } from "./rc.js";
 import { emitWasm, EmitOptions } from "./wasm/emit.js";
 import { Diagnostic, makeError, makeSpan } from "./span.js";
@@ -136,6 +138,11 @@ function compileChecked(
   elideBoundsChecks(ir);
   rewriteBulkFills(ir);
   unrollLcgRecurrences(ir);
+  // The counting-loop 2x unroll sits before rc-insert (like the LCG rewrite):
+  // the two body copies are ordinary code to rc-insert, and the hoist,
+  // strength-reduction and coalescing passes annotate and fold each copy
+  // independently afterwards.
+  unrollCountingLoops(ir);
   insertRc(ir);
   // The loop hoist reads `borrowRecv`, so it sits after rc-insert and before
   // the balance verifier, which re-checks the module including the hoists'
@@ -144,6 +151,10 @@ function compileChecked(
   // i32 computation, so the same verifier re-check covers it.
   hoistInvariantAccess(ir);
   reduceInductionAddresses(ir);
+  // Temp-local coalescing folds the lowerer's write-once copy chains at the
+  // IR level (non-heap operands only, so no RC interaction); the balance
+  // verifier re-checks the module after it, like after every IR pass.
+  coalesceTempLocals(ir);
   const rcVerify = forcedRcVerify ?? verifyRcBalance(ir);
 
   if (!rcVerify.ok) {

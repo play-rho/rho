@@ -5855,7 +5855,8 @@ type ElementAccessShape =
   | { kind: "getBytes" }
   | { kind: "set"; slot: AccessSlot }
   | { kind: "setBytes" }
-  | { kind: "len" };
+  | { kind: "len" }
+  | { kind: "push"; slot: AccessSlot };
 
 const ELEMENT_ACCESS: ReadonlyMap<string, ElementAccessShape> = new Map(
   ((): [string, ElementAccessShape][] => {
@@ -5896,6 +5897,23 @@ const ELEMENT_ACCESS: ReadonlyMap<string, ElementAccessShape> = new Map(
     return entries;
   })(),
 );
+
+/**
+ * The push fast-path table, deliberately SEPARATE from ELEMENT_ACCESS: the
+ * loop hoist and the strength pass claim ELEMENT_ACCESS sites under a
+ * "no header-mutating instruction in the loop" proof, and a push mutates the
+ * length header by definition — a hoisted length would freeze the very word
+ * the push updates. Sites here expand through their own law only (see the
+ * "push" case in emitElementAccess): a borrowed receiver, two scalar args,
+ * and a fast path that performs the capacity check, the store and the length
+ * bump in place; the grow path stays in the callee.
+ */
+const PUSH_INLINE: ReadonlyMap<string, AccessSlot> = new Map([
+  ["rho_array_push_b", "word"],
+  ["rho_array_push1_b", "byte"],
+  ["rho_array_push8_b", "i64"],
+  ["rho_array_push8f_b", "f64"],
+]);
 
 /** What one inlined call site needs from the fixed runtime. */
 interface InlineAccess {
@@ -5967,6 +5985,13 @@ interface FnPlan {
    * second `x & 255` in a row, which is the identity, so it is not emitted.
    */
   maskFold: Set<IrInstr>;
+  /**
+   * `while` instructions whose condition producer folds into the branch: the
+   * producer (the last instruction of `condInstrs`, whose dst IS `cond`, with
+   * no other reader) skips its trailing `local.set` and the branch's
+   * `local.get cond` — the value rides the operand stack into the `i32.eqz`.
+   */
+  condFold: Set<IrInstr>;
 }
 
 /** IR instructions that produce a value into `dst` and end with `local.set dst`. */
@@ -6042,6 +6067,55 @@ function isCommutativeBinop(op: IrBinOp): boolean {
   return op === "add" || op === "mul" || op === "and" || op === "or" || op === "xor" || op === "eq" || op === "ne";
 }
 
+/**
+ * Whether this instruction reads `local` as an operand (the cleanup walk's
+ * consumer boundary: an instruction reading the producer's value ends the
+ * walk there). Heap-base operands are absent — a temp producer can never
+ * name one.
+ */
+function instrReadsLocal(instr: IrInstr, local: number): boolean {
+  switch (instr.k) {
+    case "loadLocal":
+    case "storeLocal":
+    case "unop":
+    case "convert":
+    case "reinterpret":
+    case "convertInt":
+      return instr.src === local;
+    case "binop":
+      return instr.lhs === local || instr.rhs === local;
+    case "enumTag":
+    case "loadField":
+    case "loadPayload":
+      return instr.local === local;
+    case "call":
+      return instr.args.includes(local);
+    case "callIndirect":
+      return instr.callee === local || instr.slot === local || instr.args.includes(local);
+    case "if":
+    case "while":
+      return instr.cond === local;
+    case "return":
+      return instr.src !== undefined && instr.src === local;
+    case "declareLocal":
+      return instr.init !== undefined && instr.init === local;
+    case "concatN":
+      return instr.pieces.includes(local);
+    case "allocStruct":
+      return instr.fields.some((f) => f.src === local);
+    case "allocEnum":
+      return instr.payloads.some((p) => p.src === local);
+    case "allocClosure":
+      return instr.captures.some((c) => c.src === local);
+    case "allocDyn":
+      return instr.payload === local;
+    case "storeField":
+      return instr.src === local;
+    default:
+      return false;
+  }
+}
+
 /** The float-to-byte casts: their clamp uses `dst` as scratch, no trailing set. */
 function isSaturatedByteCast(instr: IrInstr): boolean {
   return (
@@ -6066,6 +6140,7 @@ function planFunc(fn: IrFunc): FnPlan {
     skipGet: new Map(),
     deferSet: new Set(),
     maskFold: new Set(),
+    condFold: new Set(),
   };
   const reads = new Map<number, number>();
   // IR local -> wasm slot (the same assignment FuncEmitter makes); a pair is
@@ -6202,6 +6277,25 @@ function planFunc(fn: IrFunc): FnPlan {
   // expands.
   const flagOf = (irLocal: number): number | undefined => constValues.get(irLocal);
   const accessOf = (instr: Extract<IrInstr, { k: "call" }>): InlineAccess | undefined => {
+    // Push fast-path sites first (their own table and law — see PUSH_INLINE).
+    const pushSlot = PUSH_INLINE.get(instr.func);
+    if (pushSlot !== undefined) {
+      if (instr.borrowRecv !== true) return undefined;
+      if (instr.args.length !== 2) return undefined;
+      if (instr.resultConv !== undefined) return undefined;
+      if (instr.argConv !== undefined) {
+        for (let i = 0; i < instr.argConv.length; i++) {
+          const conv = instr.argConv[i];
+          if (conv === undefined) continue;
+          if (i !== 1 || conv !== "f32bits") return undefined;
+        }
+      }
+      // The value is consumed on both paths; a heap value's slot zeroing is
+      // the runtime call's job — scalar pushes only (the lab kernels' fills).
+      const vTy = fn.locals[instr.args[1]!];
+      if (vTy === undefined || vTy.heap || vTy.wasm === "none") return undefined;
+      return { shape: { kind: "push", slot: pushSlot }, flag: undefined, dup: false, drop: false, checked: false };
+    }
     const shape = ELEMENT_ACCESS.get(instr.func);
     if (shape === undefined) return undefined;
     const checked = !instr.func.includes("_unchecked");
@@ -6384,6 +6478,9 @@ function planFunc(fn: IrFunc): FnPlan {
   for (const instrs of lists) {
     for (let i = 0; i < instrs.length; i++) {
       const producer = instrs[i]!;
+      // A producer already claimed by an earlier chain's walk keeps its one
+      // pairing; re-walking it would double-book its slot.
+      if (plan.deferSet.has(producer)) continue;
       const dst = producerDst(producer);
       if (dst === undefined) continue;
       const local = fn.locals[dst]!;
@@ -6416,13 +6513,47 @@ function planFunc(fn: IrFunc): FnPlan {
       // A word-slot get whose dup branch re-reads dst keeps its set.
       const inline = plan.elementInline.get(producer);
       if (inline !== undefined && inline.shape.kind === "get" && inline.dup) continue;
-      // Walk forward over pure stack-neutral instructions to the reader.
+      // A CHAIN LINK: a producing instruction between the primary producer and
+      // the consumer that folds into the SAME consumer. Its value pushes onto
+      // the frame after the primary's (production order), so the consumer's
+      // operand pops see [primary, link1, ...] deepest-first. Only simple
+      // single-push producers qualify — no pending folds of their own (their
+      // frame position is already accounted here), no shapes whose expansion
+      // pushes more than the result.
+      const isLink = (mid: IrInstr): boolean => {
+        const ldst = producerDst(mid);
+        if (ldst === undefined) return false;
+        if (plan.deferSet.has(mid) || plan.skipInstr.has(mid)) return false;
+        const llocal = fn.locals[ldst];
+        if (llocal === undefined || llocal.heap || !llocal.isTemp || llocal.wasm === "none") return false;
+        if ((reads.get(ldst) ?? 0) !== 1 || (writes.get(ldst) ?? 0) !== 1) return false;
+        if (isSaturatedByteCast(mid)) return false;
+        if (mid.k === "binop" || mid.k === "unop" || mid.k === "convert" || mid.k === "reinterpret" || mid.k === "convertInt" || mid.k === "enumTag" || mid.k === "loadField" || mid.k === "loadPayload") {
+          return true;
+        }
+        if (mid.k === "call") {
+          const linl = plan.elementInline.get(mid);
+          if (linl === undefined || linl.shape.kind !== "get" || linl.checked || linl.dup) return false;
+          return !plan.skipGet.has(mid);
+        }
+        return false;
+      };
+      // Walk forward over pure stack-neutral instructions (and chain links)
+      // to the reader.
+      const links: IrInstr[] = [];
       let j = i + 1;
       for (; j < instrs.length && j <= i + 3; j++) {
         const mid = instrs[j]!;
         if (mid.k === "const" || mid.k === "loadLocal") {
           if (producerDst(mid) === dst) break;
           if (mid.k === "loadLocal" && (mid.src === dst || deferredLocals.has(mid.src))) break;
+          continue;
+        }
+        // An instruction that READS dst is the natural consumer: stop here
+        // (a link must not consume the value it was supposed to carry past).
+        if (instrReadsLocal(mid, dst)) break;
+        if (links.length === 0 && isLink(mid)) {
+          links.push(mid);
           continue;
         }
         break;
@@ -6434,8 +6565,15 @@ function planFunc(fn: IrFunc): FnPlan {
       // operand stack below the check while its local was never set, so the
       // check (and the address math) would read an unset slot. Checked access
       // sites never take folded operands; unchecked ones fold exactly as
-      // before.
-      if (plan.elementInline.get(consumer)?.checked === true) continue;
+      // before. A push site reads its receiver and value through its own
+      // branchy expansion many times — both operands must stay in their
+      // slots.
+      if (
+        plan.elementInline.get(consumer)?.checked === true ||
+        plan.elementInline.get(consumer)?.shape.kind === "push"
+      ) {
+        continue;
+      }
       // A strength-reduced unchecked site reads no index operand at all (its
       // address register replaced the arithmetic): a folded index producer's
       // value would sit unconsumed on the operand stack. Its index never folds.
@@ -6491,6 +6629,47 @@ function planFunc(fn: IrFunc): FnPlan {
         }
         pairs.push({ producer, local: dst, second });
       };
+      // Chain fold: the primary AND one link both feed this binop. The frame
+      // holds [primary, link] deepest-first, so the op pops the link's value
+      // in the rhs position and the primary's in the lhs position. Exact when
+      // that matches the IR operand order; otherwise a commutative op accepts
+      // the swap (bit-identical modulo NaN payload permutation, the same law
+      // the single-pair second fold uses). Anything else keeps today's
+      // spelling: the link's own `local.set` empties the frame before the
+      // consumer runs, so the primary cannot fold past it alone.
+      if (links.length === 1) {
+        const link = links[0]!;
+        if (
+          consumer.k === "binop" &&
+          consumerEmits(consumer.lhs) &&
+          consumerEmits(consumer.rhs)
+        ) {
+          const a = dst;
+          const b = producerDst(link)!;
+          const exact = a === consumer.lhs && b === consumer.rhs;
+          const swapped = a === consumer.rhs && b === consumer.lhs;
+          if (exact || (swapped && isCommutativeBinop(consumer.op))) {
+            plan.deferSet.add(producer);
+            plan.deferSet.add(link);
+            deferredLocals.add(a);
+            deferredLocals.add(b);
+            let pairs = plan.skipGet.get(consumer);
+            if (pairs === undefined) {
+              pairs = [];
+              plan.skipGet.set(consumer, pairs);
+            }
+            // `first` skips the lhs get, `second` the rhs get: in the swapped
+            // order the lhs slot holds the rhs value and the op is
+            // commutative, so only the slot BOOKKEEPING maps position-exact.
+            pairs.push({ producer, local: exact ? a : b, second: false });
+            pairs.push({ producer: link, local: exact ? b : a, second: true });
+            continue;
+          }
+        }
+        // The chain refused: no fold for the primary here (the link stands
+        // between it and the consumer as an emitting instruction).
+        continue;
+      }
       const first = consumerFirstRead(consumer, plan.elementInline);
       if (first === dst && consumerEmits(consumer.k === "call" ? consumer.args[0]! : dst)) {
         addPair(false);
@@ -6527,6 +6706,55 @@ function planFunc(fn: IrFunc): FnPlan {
           break;
         }
       }
+    }
+  }
+
+  // While-condition folds: a `while` whose condition local is produced by the
+  // LAST instruction of `condInstrs` (and read nowhere else) loses both the
+  // producer's trailing `local.set` and the branch's `local.get` — the value
+  // rides the operand stack into the `i32.eqz`. Every loop iteration
+  // re-emits `condInstrs`, so the frame shape is identical on the back edge.
+  for (const instrs of lists) {
+    for (const instr of instrs) {
+      if (instr.k !== "while") continue;
+      const loop = instr;
+      const condInstrs = loop.condInstrs;
+      if (condInstrs.length === 0) continue;
+      const producer = condInstrs[condInstrs.length - 1]!;
+      if (producerDst(producer) !== loop.cond) continue;
+      if ((writes.get(loop.cond) ?? 0) !== 1 || (reads.get(loop.cond) ?? 0) !== 1) continue;
+      if (isSaturatedByteCast(producer)) continue;
+      if (plan.deferSet.has(producer) || plan.skipInstr.has(producer)) continue;
+      // A word-slot get whose dup branch re-reads dst keeps its set.
+      const inline = plan.elementInline.get(producer);
+      if (inline !== undefined && inline.shape.kind === "get" && inline.dup) continue;
+      // The producer's case must run and push exactly its value.
+      let emits = true;
+      switch (producer.k) {
+        case "loadLocal":
+        case "unop":
+        case "convert":
+        case "reinterpret":
+        case "convertInt":
+          emits = wasmOf.has(producer.src);
+          break;
+        case "binop":
+          emits = wasmOf.has(producer.lhs) && wasmOf.has(producer.rhs);
+          break;
+        case "enumTag":
+        case "loadField":
+        case "loadPayload":
+          emits = wasmOf.has(producer.local);
+          break;
+        case "concatN":
+          emits = producer.pieces.every((p) => wasmOf.has(p));
+          break;
+        default:
+          emits = true;
+      }
+      if (!emits) continue;
+      plan.condFold.add(loop);
+      plan.deferSet.add(producer);
     }
   }
   return plan;
@@ -6735,7 +6963,10 @@ class FuncEmitter {
             stack.push({ kind: "endWhile" });
             stack.push({ kind: "brCont" });
             stack.push({ kind: "list", instrs: instr.body, i: 0 });
-            stack.push({ kind: "condTest", cond });
+            // The condition producer's fold: its value is already on the
+            // operand stack (its trailing local.set was planned away), so the
+            // test emits only the eqz.
+            stack.push({ kind: "condTest", cond: this.plan.condFold.has(instr) ? -1 : cond });
             stack.push({ kind: "list", instrs: instr.condInstrs, i: 0 });
             break;
           }
@@ -6767,7 +6998,9 @@ class FuncEmitter {
           this.w.byte(OP_END);
           break;
         case "condTest":
-          this.w.byte(OP_LOCAL_GET).u32(top.cond);
+          // cond -1: the condition producer folded — its value is on the
+          // operand stack already (see the while case).
+          if (top.cond >= 0) this.w.byte(OP_LOCAL_GET).u32(top.cond);
           this.w.byte(OP_I32_EQZ);
           this.w.byte(OP_BR_IF).u32(1); // break out of outer block
           break;
@@ -7478,7 +7711,10 @@ class FuncEmitter {
   private emitElementAccess(instr: Extract<IrInstr, { k: "call" }>, inline: InlineAccess): void {
     const w = this.w;
     const shape = inline.shape;
-    const slot = shape.kind === "get" || shape.kind === "set" ? SLOT_OF[shape.slot] : undefined;
+    const slot =
+      shape.kind === "get" || shape.kind === "set" || shape.kind === "push"
+        ? SLOT_OF[shape.slot]
+        : undefined;
     const fail = (what: string): never => {
       throw new Error(`internal: element-access call '${instr.func}' has no wasm ${what} local`);
     };
@@ -7595,6 +7831,57 @@ class FuncEmitter {
         emitSlotStore(w, slot!);
         this.zeroIfHeap(instr.args[2]!);
         tail();
+        return;
+      }
+      case "push": {
+        // The push fast path (see PUSH_INLINE): the capacity check, the store
+        // and the length bump happen here; only a FULL array pays the call
+        // (the callee keeps the whole grow path). The compare mirrors
+        // emitRhoArrayPushBody's `len >= cap` so the slow path fires exactly
+        // when the callee would have grown. Both branches load their own
+        // header words — a wasm `if` block starts with an EMPTY operand
+        // frame, so nothing can be parked across it (and the value must stay
+        // in its slot for either branch to read).
+        const value = this.wIdx(instr.args[1]!) ?? fail("value");
+        this.g(recv);
+        w.byte(OP_I32_LOAD).u32(2).u32(12);
+        this.g(recv);
+        w.byte(OP_I32_LOAD).u32(2).u32(16);
+        w.byte(OP_I32_GE_S);
+        w.byte(OP_IF).byte(BLOCK_VOID);
+        this.depth++;
+        this.g(recv);
+        this.g(value);
+        if (instr.argConv?.[1] === "f32bits") {
+          w.byte(OP_I32_REINTERPRET_F32);
+        }
+        w.byte(OP_CALL).u32(this.funcIndices.get(instr.func) ?? fail("callee"));
+        w.byte(OP_ELSE);
+        this.g(recv);
+        w.byte(OP_I32_LOAD).u32(2).u32(20);
+        this.g(recv);
+        w.byte(OP_I32_LOAD).u32(2).u32(12);
+        if (slot!.size !== 1) {
+          w.byte(OP_I32_CONST).s32(slot!.size);
+          w.byte(OP_I32_MUL);
+        }
+        w.byte(OP_I32_ADD);
+        this.g(value);
+        if (instr.argConv?.[1] === "f32bits") {
+          w.byte(OP_I32_REINTERPRET_F32);
+        }
+        emitSlotStore(w, slot!);
+        // The length bump: recv pushed twice — once for the load, once parked
+        // under it as the store's address operand (straight-line, no control
+        // flow between, so the parking validates).
+        this.g(recv);
+        this.g(recv);
+        w.byte(OP_I32_LOAD).u32(2).u32(12);
+        w.byte(OP_I32_CONST).s32(1);
+        w.byte(OP_I32_ADD);
+        w.byte(OP_I32_STORE).u32(2).u32(12);
+        w.byte(OP_END);
+        this.depth--;
         return;
       }
     }
@@ -7767,6 +8054,8 @@ function collectCalled(instrs: IrInstr[], called: Set<string>, elementInline?: M
           if (inline.drop) called.add("rho_drop");
           // A checked inlined site carries its own compare-and-trap path.
           if (inline.checked) called.add("__rho_trap");
+          // The push fast path keeps the runtime call for its grow path.
+          if (inline.shape.kind === "push") called.add(instr.func);
         } else {
           called.add(instr.func);
         }
