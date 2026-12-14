@@ -807,3 +807,83 @@ describe("createLanguageService receiver methods", () => {
     assert.ok(!items.some((item) => item.kind === "field"));
   });
 });
+
+describe("createLanguageService constructor sugar and literals", () => {
+  const service = createLanguageService(api);
+
+  it("offers the constructor sugar after a builtin collection type's dot", () => {
+    const source = "fn main() -> i32 {\n  let m: Map[string, i32] = Map.\n  0\n}";
+    const items = service.completions(source, 2, source.split("\n")[1]!.length + 1);
+    assert.deepEqual(items.map((item) => item.label), ["new()"]);
+    assert.equal(items[0]!.kind, "constructor");
+    assert.equal(items[0]!.detail, "Map.new() -> Map[K, V]");
+    assert.equal(items[0]!.snippet, "new()$0", "the receiver is typed; the snippet spells the rest");
+
+    const bytes = service.completions(
+      "fn main() -> i32 {\n  let b: Bytes = Bytes.\n  0\n}",
+      2,
+      "  let b: Bytes = Bytes.".length + 1,
+    );
+    assert.deepEqual(bytes.map((item) => item.label), ["new()", "new(capacity)"]);
+    assert.equal(bytes[1]!.snippet, "new(${1:capacity})$0");
+    assert.equal(bytes[1]!.detail, "Bytes.new(capacity: i32) -> Bytes — preallocates room for capacity appends");
+  });
+
+  it("a local binding shadowing the type name keeps its meaning", () => {
+    const source = "fn main() -> i32 {\n  let Map = 7;\n  Map.\n  0\n}";
+    const items = service.completions(source, 3, 7); // caret after the `Map.` of `Map.`
+    assert.ok(!items.some((item) => item.kind === "constructor"), "no sugar for a shadowed receiver");
+    assert.ok(items.some((item) => item.label === "checked_add"), "the i32 receiver's methods");
+  });
+
+  it("a collection type in a value position expands into its constructor, with the literal templates beside it", () => {
+    const items = service.completions("fn main() -> i32 {\n  let m = \n  0\n}", 2, 11);
+    const map = items.find((item) => item.label === "Map");
+    assert.equal(map?.snippet, "Map.new()$0");
+    const mapLiteral = items.find((item) => item.label === "map literal");
+    assert.ok(mapLiteral !== undefined, "the map literal template is offered");
+    assert.equal(mapLiteral.kind, "snippet");
+    assert.equal(mapLiteral.snippet, "{ $1: $2 }$0");
+    const setLiteral = items.find((item) => item.label === "set literal");
+    assert.equal(setLiteral?.snippet, "{ $1, }$0", "the trailing comma keeps one element a set");
+    // Templates sit below the keywords, at the type rank.
+    const labels = items.map((item) => item.label);
+    assert.ok(labels.indexOf("map literal") > labels.indexOf("match"));
+  });
+});
+
+describe("createLanguageService deferred initialization", () => {
+  const service = createLanguageService(api);
+
+  it("hover shows the type, and the unassigned state while no assignment precedes", () => {
+    const source = "fn main() -> i32 {\n  let x: Map[string, i32];\n  x\n}";
+    const decl = service.hover(source, 2, 7); // on the `x` of `let x:`
+    assert.equal(decl?.contents.split("\n")[0], "let x: Map[string, i32]");
+    assert.match(decl!.contents, /not yet assigned/);
+    const use = service.hover(source, 3, 3); // on the read of `x`
+    assert.match(use!.contents, /not yet assigned/);
+
+    const assigned = "fn main() -> i32 {\n  let x: Map[string, i32];\n  x = {};\n  x\n}";
+    const afterAssign = service.hover(assigned, 4, 3);
+    assert.equal(afterAssign?.contents.split("\n")[0], "let x: Map[string, i32]");
+    assert.match(afterAssign!.contents, /assignment stands earlier/, "hedged after an assignment");
+    assert.doesNotMatch(afterAssign!.contents, /not yet assigned/);
+  });
+
+  it("a deferred binding completes like any local, with its annotated type", () => {
+    const source = "fn main() -> i32 {\n  let x: Map[string, i32];\n  x\n}";
+    const items = service.completions(source, 3, 3);
+    const x = items.find((item) => item.label === "x");
+    assert.equal(x?.kind, "variable");
+    assert.equal(x?.detail, "Map[string, i32]");
+  });
+
+  it("the literal diagnostics reach the service with the entry parts' positions", () => {
+    const source = 'fn main() -> i32 {\n  let m: Map[string, i32] = { 1: "a", "b": 2 };\n  0\n}';
+    const diagnostics = service.diagnostics(source);
+    const keyError = diagnostics.find((d) => d.message.includes("map literal key"));
+    assert.ok(keyError !== undefined, `the key error publishes: ${diagnostics.map((d) => d.message).join(" | ")}`);
+    assert.equal(keyError.line, 2, "1-based: the literal's line");
+    assert.equal(source.slice(keyError.start, keyError.end), "1", "the error underlines the offending key");
+  });
+});

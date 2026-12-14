@@ -345,6 +345,103 @@ function builtinFunctionOf(name: string): BuiltinFunctionInfo | undefined {
   return RHO_BUILTIN_FUNCTIONS.find((info) => info.name === name);
 }
 
+/**
+ * One `Type.new()` constructor-sugar form: the static-call spelling on the
+ * four builtin collection type names that resolves to the same builtin the
+ * bare spelling (`array_new()`, …) names. The bare spellings stay valid, so
+ * they keep their usual completions; these ride beside them.
+ *
+ * This table is the lsp's own copy because the compiler's builtins-doc module
+ * does not carry the sugar yet — a compiler-side follow-up should move it
+ * there (with the checker's arity rules), the way the method tables did.
+ */
+interface BuiltinConstructorSpec {
+  /** The type name the sugar is written on (`Map.new` — `Map`). */
+  type: string;
+  /** The bare builtin the sugar resolves to, for the shared documentation. */
+  builtin: string;
+  /** What the picker lists (`new()`, `new(capacity)` — the arity is visible). */
+  label: string;
+  /** The signature line hover and completions show: `Map.new() -> Map[K, V]`. */
+  detail: string;
+  /** The snippet inserted after the typed `Type.` — the `new(...)` part. */
+  snippet: string;
+}
+
+const BUILTIN_CONSTRUCTORS: readonly BuiltinConstructorSpec[] = [
+  {
+    type: "Array",
+    builtin: "array_new",
+    label: "new()",
+    detail: "Array.new() -> Array[T]",
+    snippet: "new()$0",
+  },
+  {
+    type: "Map",
+    builtin: "map_new",
+    label: "new()",
+    detail: "Map.new() -> Map[K, V]",
+    snippet: "new()$0",
+  },
+  {
+    type: "Set",
+    builtin: "set_new",
+    label: "new()",
+    detail: "Set.new() -> Set[T]",
+    snippet: "new()$0",
+  },
+  {
+    type: "Bytes",
+    builtin: "bytes_new",
+    label: "new()",
+    detail: "Bytes.new() -> Bytes",
+    snippet: "new()$0",
+  },
+  {
+    // The two arity forms are separate items so the picker ranks them by
+    // shape instead of hiding one behind a choice placeholder; both match a
+    // typed `new`, and the labels keep the arity visible before picking.
+    type: "Bytes",
+    builtin: "bytes_new",
+    label: "new(capacity)",
+    detail: "Bytes.new(capacity: i32) -> Bytes — preallocates room for capacity appends",
+    snippet: "new(${1:capacity})$0",
+  },
+];
+
+/** The constructor-sugar forms of the builtin type called `name`, in rank order. */
+function builtinConstructorsOf(name: string): BuiltinConstructorSpec[] {
+  return BUILTIN_CONSTRUCTORS.filter((spec) => spec.type === name);
+}
+
+/** Whether the builtin type called `name` carries constructor sugar at all. */
+function hasConstructorSugar(name: string): boolean {
+  return BUILTIN_CONSTRUCTORS.some((spec) => spec.type === name);
+}
+
+/**
+ * The completion items for the constructor sugar after a typed `Type.`: one
+ * item per arity, each expanding into the whole call after the dot (`new()`,
+ * `new(${1:capacity})`). The documentation is the bare builtin's, prefixed
+ * with the spelling that reaches it so the two stay the same by construction.
+ */
+function constructorCompletionItems(specs: readonly BuiltinConstructorSpec[]): CompletionItem[] {
+  return specs.map((spec) => {
+    const item: CompletionItem = {
+      label: spec.label,
+      kind: CompletionItemKind.Constructor,
+      detail: spec.detail,
+      insertTextFormat: 2,
+      insertText: spec.snippet,
+    };
+    const bare = builtinFunctionOf(spec.builtin);
+    if (bare !== undefined) {
+      item.documentation = `Resolves to \`${bare.detail}\`: ${bare.documentation}`;
+    }
+    return item;
+  });
+}
+
 // ---------------------------------------------------------------------------
 // Coordinate & Span Conversion Helpers
 // ---------------------------------------------------------------------------
@@ -776,6 +873,14 @@ export interface LocalBinding {
   isMut: boolean;
   typeText: string;
   resolvedType?: RhoType;
+  /**
+   * Deferred initialization (`let x: T;`): the binding starts unassigned and
+   * its first plain assignment initializes it. Hover marks the state; the
+   * checker's per-position flow set is not part of `CheckResult`, so the
+   * analysis cannot say of an arbitrary position whether the assignment has
+   * already run — the diagnostics carry that exactly.
+   */
+  deferred?: boolean;
 }
 
 function collectPatternBindings(
@@ -965,7 +1070,10 @@ function makeLetBinding(
   analysis: CheckResult | undefined,
 ): LocalBinding {
   const checkedType =
-    analysis?.localTypes.get(stmt) ?? analysis?.typeOf.get(stmt.init);
+    analysis?.localTypes.get(stmt) ??
+    // A deferred declaration's `init` is the parser's zero-width placeholder
+    // and the checker never types it — only the annotation carries the type.
+    (stmt.deferred !== true ? analysis?.typeOf.get(stmt.init) : undefined);
   const typeText =
     checkedType !== undefined && checkedType.kind !== "error"
       ? formatRhoType(checkedType)
@@ -979,6 +1087,9 @@ function makeLetBinding(
     isMut: stmt.isMut,
     typeText,
   };
+  if (stmt.deferred === true) {
+    binding.deferred = true;
+  }
   if (checkedType !== undefined && checkedType.kind !== "error") {
     binding.resolvedType = checkedType;
   }
@@ -1155,6 +1266,104 @@ function collectLocalsInStmt(
     default:
       return;
   }
+}
+
+/**
+ * Whether an initializing assignment to `name` (`x = …`, plain `=` only — a
+ * compound form is a read, and a field or index write reads `x` to reach the
+ * place) stands anywhere before `before` in `fn`'s body. Assignments inside
+ * closure bodies are skipped: they run when the closure runs, not where the
+ * closure stands, and the checker's flow never lets them out. This is the
+ * analysis's one sound statement about a deferred binding's state: with no
+ * such assignment textually before the position, every read there is
+ * unassigned — exactly the checker's use-before-assignment error. The
+ * converse (an assignment seen) proves nothing about a given position —
+ * branch joins and loop exits decide — so callers stay hedged there.
+ */
+function deferredAssignmentSeen(fn: FnDecl, name: string, before: number): boolean {
+  const seen = (expr: Expr): boolean => {
+    switch (expr.kind) {
+      case "BlockExpr":
+        return seenInBlock(expr);
+      case "IfExpr":
+        return (
+          seen(expr.cond) ||
+          seenInBlock(expr.thenBranch) ||
+          (expr.elseBranch !== undefined && seen(expr.elseBranch))
+        );
+      case "MatchExpr":
+        return (
+          seen(expr.scrutinee) ||
+          expr.arms.some(
+            (arm) =>
+              seen(arm.body) || (arm.guard !== undefined && seen(arm.guard)),
+          )
+        );
+      case "UnaryExpr":
+        return seen(expr.operand);
+      case "BinaryExpr":
+        return seen(expr.left) || seen(expr.right);
+      case "CallExpr":
+        return seen(expr.callee) || expr.args.some((arg) => seen(arg));
+      case "FieldExpr":
+        return seen(expr.object);
+      case "StructLitExpr":
+        return expr.fields.some((field) => seen(field.value));
+      case "TupleExpr":
+        return expr.elems.some((elem) => seen(elem));
+      // A closure body's assignments run when the closure runs; they never
+      // initialize for code outside it.
+      case "ClosureExpr":
+        return false;
+      default:
+        return false;
+    }
+  };
+  const seenStmt = (stmt: Stmt): boolean => {
+    switch (stmt.kind) {
+      case "AssignStmt":
+        // Plain `=` to the name itself: a compound form is a read, and a
+        // field or index write reads `x` to reach the place.
+        return (
+          stmt.op === "=" &&
+          stmt.target.kind === "VarTarget" &&
+          stmt.target.name === name
+        );
+      case "WhileStmt":
+        return seen(stmt.cond) || seenInBlock(stmt.body);
+      case "ForStmt": {
+        const iterable =
+          stmt.iterable.kind === "range"
+            ? [stmt.iterable.start, stmt.iterable.end]
+            : [stmt.iterable.expr];
+        return iterable.some((part) => seen(part)) || seenInBlock(stmt.body);
+      }
+      case "ReturnStmt":
+        return stmt.value !== undefined && seen(stmt.value);
+      case "ExprStmt":
+        return seen(stmt.expr);
+      case "LetStmt":
+        // A nested block in an initializer can carry an assignment; the
+        // placeholder init of a deferred declaration cannot.
+        return stmt.deferred !== true && seen(stmt.init);
+      default:
+        return false;
+    }
+  };
+  const seenInBlock = (block: BlockExpr): boolean => {
+    for (const stmt of block.stmts) {
+      if (stmt.span.start > before) break; // entirely past the position
+      if (seenStmt(stmt)) return true;
+      if (stmt.span.end > before) break; // straddles it: later stmts follow it
+    }
+    // A completed block's tail can carry the assignment too (an `if` tail
+    // assigning in both arms is the checker's "assigned at the join"); a tail
+    // the position sits inside is scanned whole, which can only hedge.
+    return block.tail !== undefined && block.tail.span.start <= before
+      ? seen(block.tail)
+      : false;
+  };
+  return seenInBlock(fn.body);
 }
 
 /**
@@ -1534,6 +1743,17 @@ export function hoverAt(doc: AnalysisDoc, position: LspPosition): Hover | null {
           : local.kind === "for"
             ? `(loop variable) ${local.name}: ${local.typeText}`
             : `let ${local.isMut ? "mut " : ""}${local.name}: ${local.typeText}`;
+      // A deferred binding's state: "not yet assigned" is claimable only when
+      // no initializing assignment stands before the position (a read there
+      // is exactly the checker's use-before-assignment error); after one, the
+      // honest answer is the hedged one — the checker's flow set decides and
+      // is not exported to the analysis.
+      if (local.deferred === true) {
+        const note = deferredAssignmentSeen(enclosingFn, local.name, offset)
+          ? "deferred initialization — an `x = …` assignment stands earlier in the source; whether the binding is assigned here is the checker's flow question (branches, loops), and its diagnostics report every read it rejects"
+          : "deferred initialization — not yet assigned: the first `x = …` initializes it, and reads before that are compile errors";
+        return { contents: rhoMarkdown(code, note), range };
+      }
       return { contents: rhoMarkdown(code), range };
     }
   }
@@ -1687,6 +1907,19 @@ function hoverFromContext(
             range,
           };
         }
+      }
+      // The constructor sugar's `new` (`Map.new`): the checker short-circuits
+      // the call and never types the object expression, so the object's name
+      // is what decides — with the same local-shadow guard the completions use.
+      if (objType === undefined && ctx.object.kind === "IdentExpr") {
+        const sugarHover = hoverForConstructorSugar(
+          doc,
+          ctx.object.name,
+          ctx.field,
+          ctx.object.span.start,
+          range,
+        );
+        if (sugarHover !== null) return sugarHover;
       }
       const floatHover = hoverForFloatMethod(objType, ctx.field, range);
       if (floatHover !== null) return floatHover;
@@ -2232,17 +2465,55 @@ function generalCompletions(doc: AnalysisDoc, prefixStart: number, cursorOffset:
 
   // 5. Primitive and builtin types, ranked last: `Array` is a type, not a
   // value, so in an expression it loses to everything that can actually
-  // appear there.
+  // appear there. The two literal spellings that carry a law to teach ride
+  // beside them at the same rank — ahead of the types in insertion order, so
+  // a client that keeps the list's order (the playground's popup does) still
+  // ends it with a type.
+  add(
+    {
+      label: "map literal",
+      kind: CompletionItemKind.Snippet,
+      detail: "{ key: value, ... } — builds a Map[K, V]; the empty {} is the empty map",
+      documentation:
+        "Each entry inserts through the same operation `m.set(k, v)` performs, in written order. " +
+        "A bare `{}` is the empty MAP, not a set — the empty set has no literal, write `Set.new()`.",
+      insertTextFormat: 2,
+      insertText: "{ $1: $2 }$0",
+      filterText: "map",
+    },
+    RANK_TYPE,
+  );
+  add(
+    {
+      label: "set literal",
+      kind: CompletionItemKind.Snippet,
+      detail: "{ elem, ... } — builds a Set[T]; one element keeps the trailing comma: { x, }",
+      documentation:
+        "Elements insert through the same operation `s.add(v)` performs, so duplicates dedup. " +
+        "The trailing comma is what keeps a one-element set a set: without it the braces read as a block.",
+      insertTextFormat: 2,
+      insertText: "{ $1, }$0",
+      filterText: "set",
+    },
+    RANK_TYPE,
+  );
+  // A constructor-sugar type completed in a value position expands into its
+  // constructor (`Map.new()`), the way a struct expands into its literal —
+  // the type name alone is never a value.
   for (const builtin of RHO_BUILTIN_TYPES) {
-    add(
-      {
-        label: builtin.name,
-        kind: CompletionItemKind.Class,
-        detail: builtin.detail,
-        documentation: builtin.documentation,
-      },
-      RANK_TYPE,
-    );
+    const item: CompletionItem = {
+      label: builtin.name,
+      kind: CompletionItemKind.Class,
+      detail: builtin.detail,
+      documentation: hasConstructorSugar(builtin.name)
+        ? `${builtin.documentation}\n\nIn a value position this completes as \`${builtin.name}.new()\` — the constructor sugar. rho has no call-site type arguments: annotate the binding to pin the element types.`
+        : builtin.documentation,
+    };
+    if (hasConstructorSugar(builtin.name)) {
+      item.insertTextFormat = 2;
+      item.insertText = `${builtin.name}.new()$0`;
+    }
+    add(item, RANK_TYPE);
   }
 
   return filterByPrefix(items, doc.text.slice(prefixStart, cursorOffset));
@@ -2979,7 +3250,9 @@ function fieldCompletionsOf(doc: AnalysisDoc, structName: string): CompletionIte
  * receiver lists its fields and then its impl blocks' methods; an enum
  * receiver lists its impl blocks' methods; builtin collections and the
  * f64/f32 primitives list their methods with concrete type arguments where
- * the checker resolved them.
+ * the checker resolved them — and a receiver that names a builtin collection
+ * TYPE (`Map.`) offers the `Type.new()` constructor sugar, its arity forms
+ * ranked as separate items.
  */
 function dotCompletions(
   doc: AnalysisDoc,
@@ -2988,7 +3261,9 @@ function dotCompletions(
 ): CompletionItem[] | undefined {
   const receiver =
     receiverFromContext(doc, cursorOffset) ?? receiverFromLocal(doc, dotOffset);
-  if (receiver === undefined) return undefined;
+  if (receiver === undefined) {
+    return constructorCompletionsOnTypeName(doc, dotOffset);
+  }
   if (receiver.kind === "struct") {
     return [
       ...fieldCompletionsOf(doc, receiver.name),
@@ -3022,6 +3297,66 @@ function dotCompletions(
     return items;
   }
   return builtinMethodCompletions(receiver);
+}
+
+/**
+ * The constructor-sugar completions for a receiver that names a builtin
+ * collection type (`Map.` with the caret after the dot): the `Type.new()`
+ * forms, one item per arity. Undefined when the identifier before the dot is
+ * not a sugar-bearing type name — or when a local binding of the same name is
+ * visible there, because a local keeps its meaning (the checker's own shadow
+ * law: `let Map = ...; Map.` is that value's field access, not the sugar).
+ * Works on the tokens alone, so it answers mid-edit while the program does
+ * not parse — the same contract the local-receiver path has.
+ */
+function constructorCompletionsOnTypeName(
+  doc: AnalysisDoc,
+  dotOffset: number,
+): CompletionItem[] | undefined {
+  const receiverToken = findIdentBeforeOffset(doc.tokens, dotOffset);
+  if (receiverToken === undefined || !hasConstructorSugar(receiverToken.text)) {
+    return undefined;
+  }
+  const enclosingFn = findEnclosingFn(doc.module, dotOffset);
+  if (
+    enclosingFn !== undefined &&
+    collectVisibleLocals(enclosingFn, dotOffset, doc.analysis).has(receiverToken.text)
+  ) {
+    return undefined;
+  }
+  return constructorCompletionItems(builtinConstructorsOf(receiverToken.text));
+}
+
+/**
+ * The hover of the constructor sugar itself — the `new` of `Map.new()`: the
+ * full spelling with its signature and the bare builtin's documentation. Null
+ * when the word is not `new` after a sugar-bearing type name, or when a local
+ * binding shadows the type name (then `Map.new` is that value's own field
+ * access and says nothing here).
+ */
+function hoverForConstructorSugar(
+  doc: AnalysisDoc,
+  objectName: string,
+  word: string,
+  offset: number,
+  range: LspRange,
+): Hover | null {
+  if (word !== "new" || !hasConstructorSugar(objectName)) return null;
+  const enclosingFn = findEnclosingFn(doc.module, offset);
+  if (
+    enclosingFn !== undefined &&
+    collectVisibleLocals(enclosingFn, offset, doc.analysis).has(objectName)
+  ) {
+    return null;
+  }
+  const specs = builtinConstructorsOf(objectName);
+  const lines = specs.map((spec) => spec.detail);
+  const bare = builtinFunctionOf(specs[0]!.builtin);
+  const note =
+    bare !== undefined
+      ? `Resolves to \`${bare.detail}\` — the same lowering the bare spelling performs.`
+      : undefined;
+  return { contents: rhoMarkdown(lines.join("\n"), note), range };
 }
 
 function colonColonCompletions(

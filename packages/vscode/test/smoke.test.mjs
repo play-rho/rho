@@ -32,6 +32,14 @@ const HERE = fileURLToPath(new URL("../", import.meta.url));
 
 const SMOKE_SOURCE = 'fn main() -> i32 {\n  let x: i32 = "text";\n  x\n}\n';
 
+/**
+ * The constructor-sugar leg starts from a hole the editor fills: `Map.` is
+ * "typed" into the initializer (an applyEdit, the way the lightbulb applies
+ * edits — the `type` command flakes on focus), the completion provider offers
+ * the sugar's `new()` snippet, accepting it must leave a compiling program.
+ */
+const CONSTRUCTORS_SOURCE = 'fn main() -> i32 {\n  let m: Map[string, i32] = ;\n  0\n}\n';
+
 /** Where the downloaded VS Code and the scratch workspace live. */
 const CACHE_DIR = join(tmpdir(), "rho-vscode-smoke");
 const EXECUTABLE_RECORD = join(CACHE_DIR, "executable-path.txt");
@@ -138,9 +146,11 @@ describe("real-host smoke (downloads and launches VS Code)", () => {
     const unopenedFile = join(workspace, "unopened.rho");
     const fixableFile = join(workspace, "fixable.rho");
     const helperFile = join(workspace, "helper.rho");
+    const constructorsFile = join(workspace, "constructors.rho");
     writeFileSync(brokenFile, SMOKE_SOURCE, "utf8");
     writeFileSync(messyFile, "fn main() -> i32 {\n  let total=1;\n    total+0\n}\n", "utf8");
     writeFileSync(unopenedFile, SMOKE_SOURCE, "utf8");
+    writeFileSync(constructorsFile, CONSTRUCTORS_SOURCE, "utf8");
     writeFileSync(
       fixableFile,
       [
@@ -217,6 +227,7 @@ describe("real-host smoke (downloads and launches VS Code)", () => {
           RHO_SMOKE_UNOPENED: unopenedFile,
           RHO_SMOKE_FIXABLE: fixableFile,
           RHO_SMOKE_HELPER: helperFile,
+          RHO_SMOKE_CONSTRUCTORS: constructorsFile,
         },
       });
     } finally {

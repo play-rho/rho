@@ -39,6 +39,7 @@ const CM_TYPE: Record<ServiceCompletionKind, string> = {
   keyword: "keyword",
   function: "function",
   method: "method",
+  constructor: "method",
   variable: "variable",
   field: "property",
   struct: "class",
@@ -46,6 +47,7 @@ const CM_TYPE: Record<ServiceCompletionKind, string> = {
   enumMember: "constant",
   type: "type",
   trait: "interface",
+  snippet: "text",
 };
 
 /**

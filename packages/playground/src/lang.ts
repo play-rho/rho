@@ -41,13 +41,15 @@ export type ServiceCompletionKind =
   | "keyword"
   | "function"
   | "method"
+  | "constructor"
   | "variable"
   | "field"
   | "struct"
   | "enum"
   | "enumMember"
   | "type"
-  | "trait";
+  | "trait"
+  | "snippet";
 
 export interface ServiceCompletion {
   label: string;
@@ -144,11 +146,15 @@ export interface LanguageService {
    * identifiers in scope there, builtin types, builtin functions and the
    * language's keywords. After a `.` it offers the receiver type's fields and
    * methods — a struct's fields with its impl blocks' methods, an enum's impl
-   * methods, and the builtin methods of string/Array/Bytes/Map/Set and the
-   * f32/f64 math intrinsics — after `::` the variants of the enum. Where a
-   * type is written only types are offered, a trait among them as the
-   * `dyn Trait` item that inserts both words; a trait's bare name is offered
-   * only after `dyn`, in a bound and after `impl`.
+   * methods, the builtin methods of string/Array/Bytes/Map/Set and the
+   * f32/f64 math intrinsics, and the `Type.new()` constructor sugar when the
+   * receiver names a builtin collection type (`Map.` offers `new()`) — after
+   * `::` the variants of the enum. Where a type is written only types are
+   * offered, a trait among them as the `dyn Trait` item that inserts both
+   * words; a trait's bare name is offered only after `dyn`, in a bound and
+   * after `impl`. In a value position a collection type completes as its
+   * constructor (`Map.new()`), with the map and set literal templates beside
+   * it; a deferred binding completes like any local, with its annotated type.
    */
   completions(source: string, line: number, col: number): ServiceCompletion[];
   /** The type or signature of the symbol at a 1-based line and column. */
@@ -232,6 +238,13 @@ function completionKindName(kind: number | undefined): ServiceCompletionKind | u
       return "function";
     case CompletionItemKind.Method:
       return "method";
+    case CompletionItemKind.Constructor:
+      // The `Type.new()` sugar: a constructor's call shape, shown with the
+      // method icon the popup styles.
+      return "constructor";
+    case CompletionItemKind.Snippet:
+      // A literal template (`{ $1: $2 }`) or another whole-form insert.
+      return "snippet";
     case CompletionItemKind.Field:
       return "field";
     case CompletionItemKind.Variable:

@@ -336,9 +336,13 @@ describe("built website", () => {
     // from the compiler's builtins-doc module (rho doc and the API page read
     // the same tables), so the pure-data tables ride the playground bundle
     // too — the one-table-for-everything law's honest cost. The overloads
-    // teaching in 02-structs-and-traits (the receipt set) adds ~0.24 more,
-    // measured 163.55 with it; 163 -> 164 covers the pair.
-    assert.ok(gzipKb("playground.js") < 164, "playground.js grew past its budget");
+    // teaching in 02-structs-and-traits adds ~0.24 (163.55), and the editor
+    // side of the collection syntax adds ~1.4 more: the constructor-sugar
+    // table with its per-arity items and hover, the map/set literal
+    // templates, and the deferred-initialization hover's assignment scan —
+    // 163 -> 166 is a ceiling, not the norm (zlib shifts a fraction of a
+    // KB across builds).
+    assert.ok(gzipKb("playground.js") < 166, "playground.js grew past its budget");
     // 1.7 -> 1.9: the worker answers export calls too — callRhoExport shares
     // nearly its whole path with executeProgram (instantiate, trap decode).
     assert.ok(gzipKb("run-worker.js") < 2, "run-worker.js grew past its budget");
@@ -1525,6 +1529,53 @@ describe("website in a real browser", () => {
         /impl Payable for Order \{\n  fn name\(self\) -> string \{\n    \n  \}\n/,
         "the stub lands on its own line in the impl body, at the body's indent",
       );
+      assert.deepEqual(page.problems, []);
+    } finally {
+      await page.close();
+    }
+  });
+
+  it("playground: Map. completes the constructor sugar and the program runs", { skip }, async () => {
+    const page = await browser.open({ url: `${server.origin}/playground/` });
+    try {
+      await page.waitFor("document.querySelector('#output .value') !== null");
+      const text = () => page.evaluate("window.rhoPlayground.editor.getText()");
+      const enter = () =>
+        page.evaluate(
+          "(() => { const el = document.querySelector('.cm-content'); el.focus(); el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true })); return true; })()",
+        );
+      const type = (typed) =>
+        page.evaluate(`window.rhoPlayground.editor.type(${JSON.stringify(typed)})`);
+
+      // A hole in the initializer: `= ;` with the caret before the semicolon.
+      // Typing `Map.` there re-queries the popup after the dot, and the
+      // constructor sugar is what it offers — the new spelling, discoverable
+      // exactly where a visitor reaches for it.
+      const program = [
+        "fn main() -> i32 {",
+        "  let m: Map[string, i32] = ;",
+        '  m.set("k", 1);',
+        "  m.len()",
+        "}",
+        "",
+      ].join("\n");
+      await page.evaluate(`window.rhoPlayground.editor.setText(${JSON.stringify(program)})`);
+      await page.evaluate(
+        "(() => { const editor = window.rhoPlayground.editor; editor.setCaret(editor.getText().indexOf('= ;') + 2); editor.focus(); return true; })()",
+      );
+      await type("Map.");
+      await page.waitFor("document.querySelectorAll('.cm-tooltip-autocomplete li').length > 0");
+      const offered = await page.evaluate(
+        "[...document.querySelectorAll('.cm-tooltip-autocomplete .cm-completionLabel')].map((node) => node.textContent)",
+      );
+      assert.ok(offered.includes("new()"), `the sugar is offered after Map.: ${offered.join(" | ")}`);
+      // The popup ignores Enter briefly after opening (the visitor's pause).
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      await enter();
+      assert.match(await text(), /= Map\.new\(\);/, "the picked snippet completes the call");
+
+      await page.click("#run");
+      await page.waitFor("document.querySelector('#output .value').textContent.trim() === 'main() → 1'");
       assert.deepEqual(page.problems, []);
     } finally {
       await page.close();
