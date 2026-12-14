@@ -445,8 +445,13 @@ describe("built website", () => {
     // seeded darts (random+fmt), the club leaderboard (sort+omap+fmt) and
     // the weather table (csv+json+parse) — the dropdown is the one consumer
     // of the whole set, and the budgets track the example set.
-    // 176 -> 177: the image pipeline (std/image: PNG encode/decode, resize,
-    // gray) joined as the fifth std-library example.
+    // 176 -> 177: two joins — the image pipeline (std/image: PNG
+    // encode/decode, resize, gray) as the fifth std-library example in the
+    // dropdown payload, and the editor-side completion work: the analysis'
+    // context tier now reaches CodeMirror as a boost (the Array-above-locals
+    // fix), method completions insert the whole call shape with tab stops,
+    // and the fixes strip names its count. Measured 176.12 with the latter
+    // alone; the example program rides on top.
     assert.ok(gzipKb("playground.js") < 177, "playground.js grew past its budget");
     // 1.7 -> 1.9: the worker answers export calls too — callRhoExport shares
     // nearly its whole path with executeProgram (instantiate, trap decode).
