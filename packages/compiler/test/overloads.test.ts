@@ -356,6 +356,34 @@ describe("overload resolution", () => {
     assert.equal(formatted.text, source.join("\n") + "\n");
     assert.equal(formatResult(formatted.text).text, formatted.text);
   });
+
+  it("CheckResult.overloads carries every member's signature, in declaration order", () => {
+    // The editor surface reads this map (hover lists one signature per
+    // member, completions list the arities); the pin keeps the exported
+    // shape honest — member order, plain set name as the key, no entry for
+    // singly-declared names, and every member's params spelled out.
+    const result = check([
+      "fn f(a: i32) -> i32 { a }",
+      "fn f(a: i32, b: i32) -> i32 { a }",
+      "fn f(s: string) -> i32 { 0 }",
+      "fn g() -> i32 { 0 }",
+      "fn main() -> i32 { 0 }",
+    ].join("\n"));
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    const set = result.overloads.get("f");
+    assert.ok(set !== undefined, "the overload set is exported under its plain name");
+    assert.deepEqual(set.map((sig) => sig.params.length), [1, 2, 1], "declaration order");
+    assert.deepEqual(
+      set.map((sig) => sig.params.map((p) => p.type.kind === "prim" ? p.type.name : "<other>").join(",")),
+      ["i32", "i32,i32", "string"],
+    );
+    assert.equal(result.overloads.has("g"), false, "a singly-declared name has no entry");
+    assert.equal(result.overloads.has("main"), false);
+    // The plain name still carries the first member in `functions`; later
+    // members register under their mangled names.
+    assert.equal(result.functions.get("f")?.params.length, 1);
+    assert.ok(result.functions.has("f$string"), "the later member's mangled registration");
+  });
 });
 
 describe("overloads and the ABI tools", () => {

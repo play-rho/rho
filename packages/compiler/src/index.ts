@@ -240,7 +240,7 @@ export { parse } from "./parser.js";
 export type { ParseResult };
 export { format, formatResult } from "./format.js";
 export type { FormatResult } from "./format.js";
-export { checkModule, pubOverloadMessage } from "./checker.js";
+export { checkModule, AssignmentFlow, pubOverloadMessage } from "./checker.js";
 export type { CheckResult, EnumCtorInfo, PatternInfo } from "./checker.js";
 export { lowerModule } from "./lower.js";
 export { eliminateTailRecursion } from "./tailrec.js";

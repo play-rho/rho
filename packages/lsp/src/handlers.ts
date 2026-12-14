@@ -130,6 +130,7 @@ export type {
   PublishDiagnosticsParams,
   QuickFix,
   RenameTarget,
+  ResolvedBuiltinConstructor,
   SelectionRangeEntry,
   SemanticTokenSpan,
   WorkspaceSymbolEntry,
@@ -138,6 +139,7 @@ export {
   CompletionItemKind,
   DiagnosticSeverity,
   DocumentHighlightKind,
+  RHO_BUILTIN_CONSTRUCTORS,
   RHO_BUILTIN_FUNCTIONS,
   RHO_BUILTIN_TYPES,
   RHO_KEYWORDS,
@@ -721,6 +723,7 @@ export class LspServer {
         project = {
           modules: projectCheck.modules,
           functions: projectCheck.check.functions,
+          overloads: projectCheck.check.overloads,
           ctx: projectCheck.check.ctx,
         };
       } catch {

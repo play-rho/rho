@@ -13,6 +13,7 @@ import {
   DocumentHighlightKind,
   LspServer,
   MessageType,
+  RHO_BUILTIN_CONSTRUCTORS,
   RHO_BUILTIN_FUNCTIONS,
   RHO_BUILTIN_TYPES,
   RHO_KEYWORDS,
@@ -4525,29 +4526,44 @@ describe("LSP constructor sugar completions", () => {
     assert.match(hovers.contents.value, /map_new/);
   });
 
-  it("every form the table spells compiles through the real checker, arities included", () => {
-    // The lsp carries the sugar's table itself (builtins-doc does not hold it
-    // yet), so the pin against the checker lives here: the offered forms are
-    // exactly the ones that compile, and the arities the table omits are the
-    // ones the checker rejects.
+  it("every form the builtins-doc table spells compiles through the real checker, arities included", () => {
+    // The table lives in the compiler's builtins-doc module; this pin keeps
+    // it in step with the checker's constructor-sugar rules from both sides:
+    // every form the table spells compiles at exactly its arity, and one
+    // argument past each type's last spelled arity is rejected — so a spec
+    // added on either side without the other fails here.
+    const annotations: Record<string, string> = {
+      Array: "Array[i32]",
+      Map: "Map[string, i32]",
+      Set: "Set[i32]",
+      Bytes: "Bytes",
+    };
     const compiles = (annotation: string, call: string): boolean =>
       check(`fn main() -> i32 {\n  let v: ${annotation} = ${call};\n  0\n}`).diagnostics.length === 0;
-    for (const [annotation, call] of [
-      ["Array[i32]", "Array.new()"],
-      ["Map[string, i32]", "Map.new()"],
-      ["Set[i32]", "Set.new()"],
-      ["Bytes", "Bytes.new()"],
-      ["Bytes", "Bytes.new(16)"],
-    ] as const) {
-      assert.ok(compiles(annotation, call), `${call} under ${annotation} must compile`);
+    const arityOf = (label: string): number => {
+      const m = /^new\((.*)\)$/.exec(label);
+      assert.ok(m !== null, `constructor label '${label}' must have the shape new(...)`);
+      const inner = m[1] ?? "";
+      return inner === "" ? 0 : inner.split(",").length;
+    };
+    const maxArity = new Map<string, number>();
+    for (const spec of RHO_BUILTIN_CONSTRUCTORS) {
+      const annotation = annotations[spec.type];
+      assert.ok(annotation !== undefined, `no test annotation spelled for sugar type ${spec.type}`);
+      const arity = arityOf(spec.label);
+      const args = Array.from({ length: arity }, (_, i) => String(i + 1)).join(", ");
+      assert.ok(
+        compiles(annotation, `${spec.type}.new(${args})`),
+        `${spec.type}.new(${args}) (the table's ${spec.label}) must compile`,
+      );
+      maxArity.set(spec.type, Math.max(maxArity.get(spec.type) ?? 0, arity));
     }
-    for (const [annotation, call] of [
-      ["Array[i32]", "Array.new(1)"],
-      ["Map[string, i32]", "Map.new(1)"],
-      ["Set[i32]", "Set.new(1)"],
-      ["Bytes", "Bytes.new(1, 2)"],
-    ] as const) {
-      assert.ok(!compiles(annotation, call), `${call} must not compile`);
+    for (const [type, arity] of maxArity) {
+      const args = Array.from({ length: arity + 1 }, (_, i) => String(i + 1)).join(", ");
+      assert.ok(
+        !compiles(annotations[type]!, `${type}.new(${args})`),
+        `${type}.new(${args}) is past every arity the table spells and must not compile`,
+      );
     }
   });
 });
@@ -4565,7 +4581,10 @@ describe("LSP deferred initialization awareness", () => {
     // The cursor sits on the needle's last character (hovering whitespace
     // or a following punctuation answers null).
     const offset = source.indexOf(needle) + needle.length - 1;
-    const lines = source.slice(0, offset).split("\n");
+    return hoverAtChar(source, offset);
+  };
+  const hoverAtChar = (source: string, charOffset: number): Hover | null => {
+    const lines = source.slice(0, charOffset).split("\n");
     return h.request("textDocument/hover", {
       textDocument: { uri: URI },
       position: { line: lines.length - 1, character: lines[lines.length - 1]!.length },
@@ -4581,18 +4600,21 @@ describe("LSP deferred initialization awareness", () => {
       "}",
     ].join("\n");
     open(source);
-    // On the declaration's name and on the later use alike — the read is the
-    // checker's use-before-assignment error, so "not yet assigned" is exact.
-    for (const needle of ["let x", "\n  x"]) {
-      const hover = hoverAtOffset(source, needle);
-      assert.ok(hover !== null, `hover answers on ${JSON.stringify(needle)}`);
-      assert.match(hover.contents.value, /let x: Map\[string, i32\]/);
-      assert.match(hover.contents.value, /not yet assigned/);
-      assert.match(hover.contents.value, /reads before that are compile errors/);
-    }
+    // The declaration's name: the flow records the declaration unassigned.
+    const decl = hoverAtOffset(source, "let x");
+    assert.ok(decl !== null);
+    assert.match(decl.contents.value, /let x: Map\[string, i32\]/);
+    assert.match(decl.contents.value, /starts unassigned/);
+    // The later use is the checker's use-before-assignment error, and the
+    // hover states that exactly.
+    const use = hoverAtOffset(source, "\n  x");
+    assert.ok(use !== null);
+    assert.match(use.contents.value, /let x: Map\[string, i32\]/);
+    assert.match(use.contents.value, /not assigned here/);
+    assert.match(use.contents.value, /use-before-assignment error/);
   });
 
-  it("after an assignment the hover stays hedged — the checker's flow set is not exported", () => {
+  it("after the initializing assignment the hover states the assigned fact exactly", () => {
     const source = [
       "fn main() -> i32 {",
       "  let x: Map[string, i32];",
@@ -4603,10 +4625,17 @@ describe("LSP deferred initialization awareness", () => {
     open(source);
     const hover = hoverAtOffset(source, "\n  x");
     assert.match(hover!.contents.value, /let x: Map\[string, i32\]/);
-    assert.match(hover!.contents.value, /an `x = …` assignment stands earlier/);
-    assert.match(hover!.contents.value, /flow question/, "no assigned-here claim the analysis cannot prove");
-    // One branch assigning is the checker's unassigned-at-the-join case; the
-    // hedged wording is the honest one there too.
+    assert.match(hover!.contents.value, /assigned here/, "the flow query proves the assignment ran on every path");
+    assert.doesNotMatch(hover!.contents.value, /not assigned here/);
+    // Hovering the assignment's own target says the same: this statement is
+    // the initialization the later reads lean on. The cursor sits on the
+    // target name itself.
+    const target = hoverAtChar(source, source.indexOf("x = {}"));
+    assert.ok(target !== null);
+    assert.match(target!.contents.value, /assigned here/);
+  });
+
+  it("at a one-sided if-join the hover states the unassigned fact exactly — the error's own position", () => {
     const branched = [
       "fn main() -> i32 {",
       "  let x: Map[string, i32];",
@@ -4618,8 +4647,93 @@ describe("LSP deferred initialization awareness", () => {
     ].join("\n");
     open(branched);
     const branchHover = hoverAtOffset(branched, "\n  x");
-    assert.match(branchHover!.contents.value, /assignment stands earlier/);
-    assert.doesNotMatch(branchHover!.contents.value, /not yet assigned/);
+    assert.match(branchHover!.contents.value, /not assigned here/, "one branch assigning leaves the join unassigned");
+    assert.match(branchHover!.contents.value, /use-before-assignment error/);
+    // Inside the arm, after the assignment, the state flips to assigned.
+    const insideSource = [
+      "fn main() -> i32 {",
+      "  let x: Map[string, i32];",
+      "  if 1 < 2 {",
+      "    x = {};",
+      "    x",
+      "  }",
+      "  0",
+      "}",
+    ].join("\n");
+    open(insideSource);
+    const insideHover = hoverAtOffset(insideSource, "\n    x");
+    assert.match(insideHover!.contents.value, /assigned here/, "assigned on every path inside the arm after the assignment");
+    // Both arms assigning is the checker's assigned-at-the-join case.
+    const bothArms = [
+      "fn main() -> i32 {",
+      "  let x: Map[string, i32];",
+      "  if 1 < 2 {",
+      "    x = {};",
+      "  } else {",
+      "    x = {};",
+      "  }",
+      "  x",
+      "}",
+    ].join("\n");
+    open(bothArms);
+    const joinHover = hoverAtOffset(bothArms, "\n  x");
+    assert.match(joinHover!.contents.value, /assigned here/, "both arms assigning makes the join assigned");
+  });
+
+  it("a loop body's assignment never survives the loop — the hover says so at the exit read", () => {
+    const source = [
+      "fn main() -> i32 {",
+      "  let x: Map[string, i32];",
+      "  while 1 < 2 {",
+      "    x = {};",
+      "  }",
+      "  x",
+      "}",
+    ].join("\n");
+    open(source);
+    const exitHover = hoverAtOffset(source, "\n  x");
+    assert.match(exitHover!.contents.value, /not assigned here/, "the loop exit stays unassigned");
+    const bodySource = [
+      "fn main() -> i32 {",
+      "  let x: Map[string, i32];",
+      "  while 1 < 2 {",
+      "    x = {};",
+      "    x",
+      "  }",
+      "  0",
+      "}",
+    ].join("\n");
+    open(bodySource);
+    const bodyHover = hoverAtOffset(bodySource, "\n    x");
+    assert.match(bodyHover!.contents.value, /assigned here/, "assigned inside the body, after the assignment");
+  });
+
+  it("a closure's capture of an unassigned deferred binding hovers unassigned at the error position", () => {
+    const source = [
+      "fn main() -> i32 {",
+      "  let x: Map[string, i32];",
+      "  let f = fn() -> Map[string, i32] { x };",
+      "  return 0;",
+      "}",
+    ].join("\n");
+    open(source);
+    // The cursor sits on the `x` inside the closure body.
+    const captureHover = hoverAtChar(source, source.indexOf("{ x };") + 2);
+    assert.ok(captureHover !== null);
+    assert.match(captureHover.contents.value, /not assigned here/, "the capture is the checker's read, and it is unassigned");
+    // And the assigned counterpart captures happily.
+    const assigned = [
+      "fn main() -> i32 {",
+      "  let x: Map[string, i32];",
+      "  x = {};",
+      "  let f = fn() -> Map[string, i32] { x };",
+      "  return 0;",
+      "}",
+    ].join("\n");
+    open(assigned);
+    const assignedHover = hoverAtChar(assigned, assigned.indexOf("{ x };") + 2);
+    assert.ok(assignedHover !== null);
+    assert.match(assignedHover.contents.value, /assigned here/);
   });
 
   it("a deferred binding completes like any local, with its annotated type", () => {
@@ -4644,6 +4758,125 @@ describe("LSP deferred initialization awareness", () => {
     const unassigned = diagnostics.find((d) => d.message.includes("it is not assigned yet"));
     assert.ok(unassigned !== undefined, `the deferred-read error publishes: ${diagnostics.map((d) => d.message).join(" | ")}`);
     assert.equal(unassigned.range.start.line, 3, "the error sits on the read, not the declaration");
+  });
+});
+
+describe("LSP overload awareness", () => {
+  const URI = "file:///workspace/overloads.rho";
+  const h = createHarness();
+
+  const open = (source: string): void => {
+    h.notify("textDocument/didOpen", {
+      textDocument: { uri: URI, languageId: "rho", version: 1, text: source },
+    });
+  };
+  const hoverAt = (source: string, line: number, character: number): Hover | null =>
+    h.request("textDocument/hover", {
+      textDocument: { uri: URI },
+      position: { line, character },
+    }).result as Hover | null;
+
+  // A two-arity set and a three-member set: the shapes the editor must
+  // present whole — one signature per member, never just the first.
+  const TWO_ARITY = [
+    "fn scale(v: i32) -> i32 {",
+    "  v",
+    "}",
+    "fn scale(v: i32, k: i32) -> i32 {",
+    "  v * k",
+    "}",
+    "fn main() -> i32 {",
+    "  scale(3) + scale(3, 4)",
+    "}",
+  ].join("\n");
+
+  it("hover shows every overload of the name, one signature per line, in declaration order", () => {
+    open(TWO_ARITY);
+    // From a call site and from each member's own declaration alike.
+    for (const [line, character] of [
+      [7, 3], // the zero-arity call `scale(3)`
+      [7, 13], // the two-arg call `scale(3, 4)`
+      [0, 4], // the first member's declaration
+      [3, 4], // the second member's declaration
+    ] as const) {
+      const hover = hoverAt(TWO_ARITY, line, character);
+      assert.ok(hover !== null, `hover answers at ${line}:${character}`);
+      const value = hover.contents.value;
+      assert.match(value, /fn scale\(v: i32\) -> i32/, "the one-argument member's line");
+      assert.match(value, /fn scale\(v: i32, k: i32\) -> i32/, "the two-argument member's line");
+      assert.ok(
+        value.indexOf("fn scale(v: i32) -> i32") < value.indexOf("fn scale(v: i32, k: i32) -> i32"),
+        "declaration order",
+      );
+      assert.doesNotMatch(value, /\$/, "no mangled internal name leaks into a hover line");
+    }
+  });
+
+  it("a three-overload fn hovers with all three signatures", () => {
+    const source = [
+      "fn show(x: i32) -> i32 {",
+      "  x",
+      "}",
+      "fn show(x: i32, y: i32) -> i32 {",
+      "  x + y",
+      "}",
+      "fn show(s: string) -> i32 {",
+      "  str_len(s)",
+      "}",
+      "fn main() -> i32 {",
+      "  show(1) + show(2, 3) + show(\"a\")",
+      "}",
+    ].join("\n");
+    open(source);
+    const hover = hoverAt(source, 10, 3);
+    assert.ok(hover !== null);
+    const value = hover.contents.value;
+    assert.match(value, /fn show\(x: i32\) -> i32/);
+    assert.match(value, /fn show\(x: i32, y: i32\) -> i32/);
+    assert.match(value, /fn show\(s: string\) -> i32/);
+  });
+
+  it("rename from any member's declaration maps the whole set — every member and every call", () => {
+    open(TWO_ARITY);
+    for (const [line, character] of [
+      [0, 4], // the first member's declaration
+      [3, 4], // the second member's declaration — the set's later member
+      [7, 3], // a call site
+    ] as const) {
+      const resp = h.request("textDocument/rename", {
+        textDocument: { uri: URI },
+        position: { line, character },
+        newName: "resize",
+      });
+      assert.equal(resp.error, undefined);
+      const edit = resp.result as WorkspaceEdit | null;
+      assert.ok(edit !== null, `rename answers at ${line}:${character}`);
+      assert.equal(edit.documentChanges.length, 1);
+      const change = edit.documentChanges[0]!;
+      const edits = change.edits;
+      assert.equal(edits.length, 4, "two declarations and two calls rename together");
+      const renamed = applyEdits(TWO_ARITY, edits);
+      assert.equal(
+        renamed,
+        TWO_ARITY.replaceAll("scale", "resize"),
+        "every occurrence renames, from any starting member",
+      );
+    }
+  });
+
+  it("completion offers the set once, with every arity in the detail", () => {
+    open(TWO_ARITY);
+    const items = h.request("textDocument/completion", {
+      textDocument: { uri: URI },
+      position: { line: 7, character: 2 },
+    }).result as CompletionItem[];
+    const scales = items.filter((item) => item.label === "scale");
+    assert.equal(scales.length, 1, "one item per name, not one per member");
+    assert.equal(scales[0]!.kind, CompletionItemKind.Function);
+    const detail = scales[0]!.detail ?? "";
+    assert.match(detail, /fn scale\(v: i32\) -> i32/);
+    assert.match(detail, /fn scale\(v: i32, k: i32\) -> i32/);
+    assert.doesNotMatch(detail, /\$/, "no mangled internal name leaks into the picker");
   });
 });
 

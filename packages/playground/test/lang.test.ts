@@ -285,6 +285,28 @@ describe("createLanguageService hover", () => {
     assert.match(hover.contents, /stdout followed by a newline/);
   });
 
+  it("shows every overload of a name, one signature per line", () => {
+    const source = [
+      "fn scale(v: i32) -> i32 {",
+      "  v",
+      "}",
+      "fn scale(v: i32, k: i32) -> i32 {",
+      "  v * k",
+      "}",
+      "fn main() -> i32 {",
+      "  scale(3) + scale(3, 4)",
+      "}",
+    ].join("\n");
+    const hover = service.hover(source, 8, 3); // the first call of `scale`
+    assert.ok(hover !== undefined);
+    const lines = hover.contents.split("\n");
+    assert.deepEqual(
+      lines,
+      ["fn scale(v: i32) -> i32", "fn scale(v: i32, k: i32) -> i32"],
+      "one line per member, declaration order, the plain name on both",
+    );
+  });
+
   it("shows a float method and a from_bits builtin with their signatures", () => {
     const source = [
       "fn main() -> i32 {",
@@ -855,19 +877,19 @@ describe("createLanguageService constructor sugar and literals", () => {
 describe("createLanguageService deferred initialization", () => {
   const service = createLanguageService(api);
 
-  it("hover shows the type, and the unassigned state while no assignment precedes", () => {
+  it("hover states the exact assigned-state: unassigned at the declaration and the erroring read, assigned after the initializing assignment", () => {
     const source = "fn main() -> i32 {\n  let x: Map[string, i32];\n  x\n}";
     const decl = service.hover(source, 2, 7); // on the `x` of `let x:`
     assert.equal(decl?.contents.split("\n")[0], "let x: Map[string, i32]");
-    assert.match(decl!.contents, /not yet assigned/);
+    assert.match(decl!.contents, /starts unassigned/);
     const use = service.hover(source, 3, 3); // on the read of `x`
-    assert.match(use!.contents, /not yet assigned/);
+    assert.match(use!.contents, /not assigned here/, "the read is the checker's use-before-assignment error");
 
     const assigned = "fn main() -> i32 {\n  let x: Map[string, i32];\n  x = {};\n  x\n}";
     const afterAssign = service.hover(assigned, 4, 3);
     assert.equal(afterAssign?.contents.split("\n")[0], "let x: Map[string, i32]");
-    assert.match(afterAssign!.contents, /assignment stands earlier/, "hedged after an assignment");
-    assert.doesNotMatch(afterAssign!.contents, /not yet assigned/);
+    assert.match(afterAssign!.contents, /assigned here/, "the flow query proves the assignment ran on every path");
+    assert.doesNotMatch(afterAssign!.contents, /not assigned here/);
   });
 
   it("a deferred binding completes like any local, with its annotated type", () => {
