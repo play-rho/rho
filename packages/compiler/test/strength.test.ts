@@ -69,8 +69,15 @@ ${buildList(8)}
     assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
     const sites = siteInstrs(result.ir!);
     assert.ok(sites.every((s) => s.func.includes("_unchecked")), `elided: ${JSON.stringify(sites)}`);
-    assert.equal(sites.length, 1);
-    assert.ok(sites[0]!.addr, "the bare-counter site carries an address register");
+    // The counting loop unrolls (unroll.ts): the group's two body copies and
+    // the tail loop each carry the site. The group copies get their own
+    // address registers (the register delta follows the induction's +2 step);
+    // the tail's site is refused — its start is the group loop's exit write,
+    // which the domination law will not chase across — and runs at most once,
+    // so it keeps the plain arithmetic.
+    assert.equal(sites.length, 3);
+    assert.ok(sites[0]!.addr && sites[1]!.addr, "the group copies carry address registers");
+    assert.ok(!sites[2]!.addr, "the tail's site refuses the register (start behind the group loop)");
   });
 
   it("a for-in loop reduces its implicit element read (const-init cursor)", () => {
@@ -84,9 +91,13 @@ ${buildList(8)}
 }`);
     assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
     const sites = siteInstrs(result.ir!);
-    assert.equal(sites.length, 1);
-    assert.ok(sites[0]!.func.includes("_unchecked"), `elided: ${JSON.stringify(sites)}`);
-    assert.ok(sites[0]!.addr, "the for-in element read carries an address register");
+    // Unrolled like the manual counting loop: one site per group copy plus
+    // the tail's. The group copies register; the tail's start sits behind the
+    // group loop, so the domination law refuses it its register.
+    assert.equal(sites.length, 3);
+    assert.ok(sites.every((s) => s.func.includes("_unchecked")), `elided: ${JSON.stringify(sites)}`);
+    assert.ok(sites[0]!.addr && sites[1]!.addr, "the group copies carry address registers");
+    assert.ok(!sites[2]!.addr, "the tail's site keeps the plain arithmetic");
   });
 
   it("a for-range loop over a const bound reduces its site (copy-init cursor)", () => {

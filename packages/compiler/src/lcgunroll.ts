@@ -65,6 +65,7 @@
  */
 
 import { IrFunc, IrInstr, IrModule } from "./ir.js";
+import { writerOf, walkInstrs } from "./irwalk.js";
 
 /** Element-store base names the single call may have. */
 const STORE_BASES: ReadonlySet<string> = new Set([
@@ -75,49 +76,9 @@ const STORE_BASES: ReadonlySet<string> = new Set([
   "rho_bytes_set",
 ]);
 
-/** The local this instruction writes, when it writes one. */
-function writerOf(instr: IrInstr): number | undefined {
-  switch (instr.k) {
-    case "const":
-    case "loadStaticString":
-    case "loadLocal":
-    case "storeLocal":
-    case "dup":
-    case "binop":
-    case "unop":
-    case "convert":
-    case "reinterpret":
-    case "convertInt":
-    case "enumTag":
-    case "loadField":
-    case "loadPayload":
-    case "concatN":
-    case "allocStruct":
-    case "allocEnum":
-    case "allocClosure":
-    case "allocDyn":
-      return instr.dst;
-    case "declareLocal":
-      return instr.local;
-    case "call":
-      return instr.dst;
-    default:
-      return undefined;
-  }
-}
 
-function walkLists(instrs: IrInstr[], visit: (instr: IrInstr, list: IrInstr[]) => void): void {
-  const stack: IrInstr[][] = [instrs];
-  while (stack.length > 0) {
-    const list = stack.pop()!;
-    for (const instr of list) {
-      visit(instr, list);
-      if (instr.k === "if") stack.push(instr.then, instr.else);
-      else if (instr.k === "while") stack.push(instr.condInstrs, instr.body);
-      else if (instr.k === "blockScope") stack.push(instr.body);
-    }
-  }
-}
+
+
 
 /** The instruction kinds a pure scalar segment may contain. */
 function scalarKind(instr: IrInstr): boolean {
@@ -145,12 +106,12 @@ export function unrollLcgRecurrences(module: IrModule): void {
 
 function rewriteFunc(fn: IrFunc): void {
   const counts: number[] = [];
-  walkLists(fn.body, (instr) => {
+  walkInstrs(fn.body, (instr) => {
     const dst = writerOf(instr);
     if (dst !== undefined) counts[dst] = (counts[dst] ?? 0) + 1;
   });
   const producerOf = new Map<number, { instr: IrInstr; list: IrInstr[] }>();
-  walkLists(fn.body, (instr, list) => {
+  walkInstrs(fn.body, (instr, list) => {
     const dst = writerOf(instr);
     if (dst !== undefined && counts[dst] === 1) producerOf.set(dst, { instr, list });
   });
@@ -207,7 +168,7 @@ function rewriteFunc(fn: IrFunc): void {
   type Job = { list: IrInstr[]; at: number; rewrite: () => IrInstr[] };
   const jobs: Job[] = [];
 
-  walkLists(fn.body, (instr, list) => {
+  walkInstrs(fn.body, (instr, list) => {
     if (instr.k !== "while") return;
     const loop = instr;
 

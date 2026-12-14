@@ -1599,13 +1599,17 @@ fn main() -> i32 {
   // counting proof always chased but the interval law and the strength pass
   // used to refuse. The firing side elides AND strength-reduces the implicit
   // element read; the twin's computed index refuses both, keeping the check
-  // and the index arithmetic (measured gap 64 bytes; pinned at 40).
+  // and the index arithmetic. The twin's bound is a LOCAL so both sides
+  // unroll (unroll.ts refuses a const bound) and the byte gap isolates the
+  // elision+strength work instead of mixing in the unroll's duplication
+  // (measured gap 214 bytes with both unrolled; pinned at 150).
   ["opt/forin-recognized",
     'fn fill(len: i32) -> Array[i32] {\n  let a: Array[i32] = array_new();\n  let mut i = 0;\n  while i < len {\n    a.push(0);\n    i += 1;\n  }\n  a\n}\nfn main() -> i32 {\n  let a = fill(200);\n  let mut sum = 0;\n  for v in a {\n    sum += v;\n  }\n  return sum;\n}\n',
     "OPT",
     { twin:
-        'fn fill(len: i32) -> Array[i32] {\n  let a: Array[i32] = array_new();\n  let mut i = 0;\n  while i < len {\n    a.push(0);\n    i += 1;\n  }\n  a\n}\nfn main() -> i32 {\n  let a = fill(200);\n  let mut sum = 0;\n  let mut k = 0;\n  while k < 200 {\n    sum += a.get((k * 7) % 200);\n    k += 1;\n  }\n  return sum;\n}\n',
-      wantBodiesDelta: 0, wantTwinBytesMore: 40 }],
+        'fn fill(len: i32) -> Array[i32] {\n  let a: Array[i32] = array_new();\n  let mut i = 0;\n  while i < len {\n    a.push(0);\n    i += 1;\n  }\n  a\n}\nfn main() -> i32 {\n  let a = fill(200);\n  let mut sum = 0;\n  let n = 200;\n  let mut k = 0;\n  while k < n {\n    sum += a.get((k * 7) % 200);\n    k += 1;\n  }\n  return sum;\n}\n',
+      wantBodiesDelta: 0, wantTwinBytesMore: 150 }],
+
   // The const-bound range loop: `for i in 0..200` elides through the build
   // law + interval recognition of the copy-init cursor. No byte pin here on
   // purpose: the elided check and the strength register's prologue nearly
@@ -1648,6 +1652,42 @@ fn main() -> i32 {
     { twin:
         'fn fill(len: i32) -> i64 {\n  let mut buf: Array[byte] = array_new();\n  let mut i = 0;\n  while i < len {\n    buf.push(0);\n    i += 1;\n  }\n  let mut state: i32 = 123456789;\n  let mut i2 = 0;\n  while i2 < len {\n    state = state * mult() + 1013904223;\n    buf.set(i2, (state >> 16 & 255) as byte);\n    i2 += 1;\n  }\n  let mut s: i64 = 0;\n  let mut j = 0;\n  while j < len {\n    s += buf.get(j) as i64;\n    j += 1;\n  }\n  return s + state as i64;\n}\nfn mult() -> i32 {\n  return 1664525;\n}\nfn main() -> i32 {\n  let x = fill(100);\n  if x == 0i64 {\n    return 1;\n  }\n  return 0;\n}\n',
       wantBodiesDelta: 0 }],
+  // The counting-loop 2x unroll: a fir-shaped reduction loop (`s += x * y`
+  // over element gets in a counting loop) becomes a group loop with both body
+  // copies under one condition and one `k += 2`, plus the verbatim tail —
+  // the perf-attribution lab's second-ranked lever. This probe pins the
+  // SHAPE half: the firing side must actually duplicate the body (its code
+  // section is larger than the refused twin's — the unroll trades bytes for
+  // loop control), with no new function bodies (the growth is the loop body,
+  // not helpers), and both sides must produce the identical checksum with
+  // zero leaks (the copies preserve the exact op order, so f32 sums are
+  // bit-exact). The twin's never-taken `break` makes the body non-flat, which
+  // the shape law refuses; the coalescing and strength passes still fire on
+  // BOTH sides (they are orthogonal levers), so the gap here isolates the
+  // unroll. Measured gap 147 bytes; pinned at 100.
+  ["opt/tap-unroll-fires",
+    'fn sum(n: i32) -> i64 {\n  let a: Array[f32] = array_new();\n  let mut i = 0;\n  while i < n {\n    a.push(i as f32);\n    i += 1;\n  }\n  let mut s: f32 = 0.0;\n  let mut k = 0;\n  while k < n {\n    s = s + a.get(k) * a.get(n - 1 - k);\n    k += 1;\n  }\n  let bits = s.toBits();\n  let mut b: i64 = bits as i64;\n  if bits < 0 {\n    b += 4294967296;\n  }\n  b\n}\nfn main() -> i32 {\n  let x = sum(200);\n  if x == 0 {\n    return 1;\n  }\n  return 0;\n}\n',
+    "OPT",
+    { twin:
+        'fn sum(n: i32) -> i64 {\n  let a: Array[f32] = array_new();\n  let mut i = 0;\n  while i < n {\n    a.push(i as f32);\n    i += 1;\n  }\n  let mut s: f32 = 0.0;\n  let mut k = 0;\n  while k < n {\n    s = s + a.get(k) * a.get(n - 1 - k);\n    if k == 2147483647 {\n      break;\n    }\n    k += 1;\n  }\n  let bits = s.toBits();\n  let mut b: i64 = bits as i64;\n  if bits < 0 {\n    b += 4294967296;\n  }\n  b\n}\nfn main() -> i32 {\n  let x = sum(200);\n  if x == 0 {\n    return 1;\n  }\n  return 0;\n}\n',
+      wantBodiesDelta: 0, wantSelfBytesMore: 100 }],
+  // The push fast path: a scalar push loop's capacity check + store + length
+  // bump expand in place (the perf-attribution lab's third-ranked lever,
+  // ~-10% on fir); only a FULL array pays the runtime call, and the grow
+  // path stays in the callee. This probe pins the CORRECTNESS half: the
+  // firing side and the twin produce identical results with zero leaks, and
+  // neither side grows the module's body set (the expansion is in-place, no
+  // helper bodies move). No byte pin on purpose: the refused twin must push
+  // HEAP values (the expander's own gate — only scalar pushes expand), and a
+  // heap-valued twin drags in different runtime machinery, so any code-section
+  // gap mixes the type difference with the rewrite. The expansion's byte cost
+  // is measured in the lane note (fir: +96 bytes over its two push sites).
+  ["opt/push-inline-fires",
+    'fn fill(n: i32) -> i64 {\n  let a: Array[i32] = array_new();\n  let mut i = 0;\n  while i < n {\n    a.push(i * 3);\n    i += 1;\n  }\n  let mut s: i64 = 0;\n  let mut j = 0;\n  while j < n {\n    s += a.get(j) as i64;\n    j += 1;\n  }\n  s\n}\nfn main() -> i32 {\n  let x = fill(100);\n  if x == 0 {\n    return 1;\n  }\n  return 0;\n}\n',
+    "OPT",
+    { twin:
+        'fn fill(n: i32) -> i64 {\n  let a: Array[string] = array_new();\n  let mut i = 0;\n  while i < n {\n    a.push("x" + "y");\n    i += 1;\n  }\n  let mut s: i64 = 0;\n  let mut j = 0;\n  while j < n {\n    s += a.get(j).len() as i64;\n    j += 1;\n  }\n  s\n}\nfn main() -> i32 {\n  let x = fill(100);\n  if x == 0 {\n    return 1;\n  }\n  return 0;\n}\n',
+      maxBodyDelta: 0 }],
 ];
 
 function typeEq(a, b) {
@@ -2163,7 +2203,8 @@ for (const [name, src, wantOut, wantRet] of P) {
     continue;
   }
   // OPT probes: an optimizer-recognition claim. `wantRet` is
-  // { twin, wantBodiesDelta? | maxBodyDelta?, wantTwinBytesMore? }: `twin`
+  // { twin, wantBodiesDelta? | maxBodyDelta?, wantTwinBytesMore?,
+  //   wantSelfBytesMore? }: `twin`
   // is a semantically identical program whose shape the optimizer must
   // REFUSE, so the compiled pair differs exactly where the rewrite fired.
   // The probe runs both sides (identical main() results, zero leaks), pins
@@ -2215,6 +2256,19 @@ for (const [name, src, wantOut, wantRet] of P) {
         ok = false;
         why.push("code bytes: twin only " + gap + " larger, want >= " + wantRet.wantTwinBytesMore +
           " (the rewrite must remove real work)");
+      }
+    }
+    // A shape whose rewrite DUPLICATES work in place (the counting-loop 2x
+    // unroll): the firing side must be at least this many bytes LARGER than
+    // the refused twin — the rewrite must actually double the body, not just
+    // leave the loop alone. Paired with `wantBodiesDelta: 0` (no new function
+    // bodies) it pins the growth to the loop body itself.
+    if (wantRet.wantSelfBytesMore !== undefined) {
+      const gap = codeBytes(c.wasm) - codeBytes(twin.wasm);
+      if (gap < wantRet.wantSelfBytesMore) {
+        ok = false;
+        why.push("code bytes: firing side only " + gap + " larger, want >= " + wantRet.wantSelfBytesMore +
+          " (the unroll must actually duplicate the body)");
       }
     }
     if (ok) {

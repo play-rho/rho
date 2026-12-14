@@ -61,6 +61,7 @@
  */
 
 import { IrFunc, IrInstr, IrModule } from "./ir.js";
+import { writerOf, walkInstrs, collectWrites } from "./irwalk.js";
 
 /** Slot stride per element-access helper base name. */
 const STRIDE_OF: ReadonlyMap<string, number> = new Map([
@@ -84,58 +85,11 @@ function strideOf(func: string): number | undefined {
   return STRIDE_OF.get(base);
 }
 
-/** The local this instruction writes, when it writes one. */
-function writerOf(instr: IrInstr): number | undefined {
-  switch (instr.k) {
-    case "const":
-    case "loadStaticString":
-    case "loadLocal":
-    case "storeLocal":
-    case "dup":
-    case "binop":
-    case "unop":
-    case "convert":
-    case "reinterpret":
-    case "convertInt":
-    case "enumTag":
-    case "loadField":
-    case "loadPayload":
-    case "concatN":
-    case "allocStruct":
-    case "allocEnum":
-    case "allocClosure":
-    case "allocDyn":
-      return instr.dst;
-    case "declareLocal":
-      return instr.local;
-    case "call":
-      return instr.dst;
-    default:
-      return undefined;
-  }
-}
 
-/** Walk every instruction with its containing list, nested flow included. */
-function walkInstrs(instrs: IrInstr[], visit: (instr: IrInstr, list: IrInstr[]) => void): void {
-  const stack: IrInstr[][] = [instrs];
-  while (stack.length > 0) {
-    const list = stack.pop()!;
-    for (const instr of list) {
-      visit(instr, list);
-      if (instr.k === "if") stack.push(instr.then, instr.else);
-      else if (instr.k === "while") stack.push(instr.condInstrs, instr.body);
-      else if (instr.k === "blockScope") stack.push(instr.body);
-    }
-  }
-}
 
-/** Collect every local written anywhere inside the given instructions. */
-function collectWrites(instrs: IrInstr[], into: Set<number>): void {
-  walkInstrs(instrs, (instr) => {
-    const dst = writerOf(instr);
-    if (dst !== undefined) into.add(dst);
-  });
-}
+
+
+
 
 /**
  * A resolved linear form `sum(coef * atom) + c` over i32 locals. The
