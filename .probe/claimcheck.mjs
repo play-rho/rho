@@ -1780,11 +1780,201 @@ fn main() -> i32 {
     { twin:
         'fn fill(n: i32) -> i64 {\n  let a: Array[string] = array_new();\n  let mut i = 0;\n  while i < n {\n    a.push("x" + "y");\n    i += 1;\n  }\n  let mut s: i64 = 0;\n  let mut j = 0;\n  while j < n {\n    s += a.get(j).len() as i64;\n    j += 1;\n  }\n  s\n}\nfn main() -> i32 {\n  let x = fill(100);\n  if x == 0 {\n    return 1;\n  }\n  return 0;\n}\n',
       maxBodyDelta: 0 }],
+
+  // ---- instance contract: the host-side laws a compiled module obeys ----
+  // Re-entry through an EXPORTED pub fn (not main): the same rich call twice
+  // on one instance answers identically, ends leak-free each time, and never
+  // grows linear memory — the boundary protocol itself is re-entrant.
+  ["interop/instance-reentry-rich",
+    'pub fn shout(s: string) -> string { s + "!" }\npub fn weigh(b: Bytes) -> i32 { b.len() as i32 }\nfn main() -> i32 { 0 }\n',
+    "BOUNDARY",
+    { run: ({ ex, pass, passText, readText, expect, live }) => {
+        const pages0 = ex.memory.buffer.byteLength;
+        for (const round of [1, 2]) {
+          const out = readText(ex.shout(passText("héllo → rich")));
+          expect(out.text, "héllo → rich!", `shout round-trip on call ${round}`);
+          out.free();
+          expect(ex.weigh(pass(new Uint8Array([5, 6, 7, 250]), 2)), 4, `weigh on call ${round}`);
+          expect(live(), 0, `call ${round} ends leak-free (params released by the module, results by the host)`);
+        }
+        if (ex.memory.buffer.byteLength !== pages0) {
+          throw new Error(`pages grew across the two calls: ${pages0 / 65536} -> ${ex.memory.buffer.byteLength / 65536}`);
+        }
+        return "twice";
+      },
+      want: "twice", endLive: 0 }],
+  // The trap-then-reuse contract: a TRAP inside an exported call — here a
+  // bounds failure on a BAD ARGUMENT the host passed (index 999 into a
+  // 3-element Array[byte] parameter) — leaves the instance USABLE: the trap
+  // record names kind 1, a DIFFERENT export allocates and returns a fresh
+  // string, the trapping export answers again with a good argument, and the
+  // heap stays inside one page. What the probe also pins is the cost: each
+  // trapped call strands exactly its parameter copy (live +1 per trap), the
+  // leak the README's "reusable but never pristine" contract describes — a
+  // host that needs a clean slate instantiates fresh. A red here means the
+  // instance stopped answering or the leak grew per WORKING call — either is
+  // a finding, not a probe bug.
+  ["interop/trap-then-reuse-usable",
+    'pub fn pick(a: Array[byte], i: i32) -> i32 { a.get(i) as i32 }\npub fn fresh(n: i32) -> string { let mut s = "alive"; let mut i = 0; while i < n { s = s + "!"; i += 1; } s }\nfn main() -> i32 { 0 }\n',
+    "BOUNDARY",
+    { run: ({ ex, pass, readText, expect, free, live }) => {
+        const recordKind = () => new DataView(ex.memory.buffer).getUint32(TRAP_RECORD_ADDR, true);
+        const pages0 = ex.memory.buffer.byteLength;
+        let trapped = 0;
+        for (const bad of [999, 55]) {
+          try {
+            ex.pick(pass(new Uint8Array([1, 2, 3]), 3), bad);
+            throw new Error(`call with index ${bad} ran clean — expected a trap`);
+          } catch (e) {
+            if (String(e).includes("ran clean")) throw e;
+            trapped += 1;
+            expect(recordKind(), 1, `trap ${bad} writes the kind-1 (index out of bounds) record`);
+          }
+        }
+        expect(trapped, 2, "both bad calls trapped");
+        expect(live(), 2, "each trap strands exactly its parameter copy (the RC epilogue never ran)");
+        const out = readText(ex.fresh(2));
+        expect(out.text, "alive!!", "a different export allocates and answers after the traps");
+        out.free();
+        expect(ex.pick(pass(new Uint8Array([7, 8, 9]), 3), 0), 7, "the trapping export itself answers again");
+        expect(live(), 2, "working calls do not grow the stranded set");
+        expect(recordKind(), 1, "the record stays pending across clean exported calls (only main's prologue clears it)");
+        if (ex.memory.buffer.byteLength !== pages0) {
+          throw new Error(`pages grew after the traps: ${pages0 / 65536} -> ${ex.memory.buffer.byteLength / 65536}`);
+        }
+        return "usable";
+      },
+      want: "usable", endLive: 2 }],
+  // Two instances of one module, instantiated from the SAME bytes in one
+  // process: the literal-derived constant answers on both, each instance
+  // stamps its own buffer, an unreleased result leaks on ITS instance alone
+  // (the live counter is per-instance), and the linear memories are distinct
+  // objects — no shared mutable state anywhere.
+  ["interop/two-instances-independent",
+    'pub fn greet() -> string { "lit-base" + "!" }\npub fn stamp(a: Array[byte]) -> i32 { a.set(0, 77); a.get(0) as i32 + a.len() }\nfn main() -> i32 { 0 }\n',
+    "INSTANCES",
+    { run: (a, b) => {
+        const ga = a.readText(a.ex.greet());
+        const gb = b.readText(b.ex.greet());
+        a.expect(ga.text, "lit-base!", "instance A's literal-derived constant");
+        b.expect(gb.text, "lit-base!", "instance B's literal-derived constant");
+        ga.free();
+        gb.free();
+        a.expect(a.ex.stamp(a.pass(new Uint8Array([1, 2, 3]), 3)), 80, "A stamps its own buffer");
+        b.expect(b.ex.stamp(b.pass(new Uint8Array([5]), 1)), 78, "B stamps its own buffer, unaffected by A");
+        const held = a.ex.greet();
+        a.expect(a.live(), 1, "A's held result is live on A");
+        b.expect(b.live(), 0, "B's counter never sees A's leak");
+        a.free(held);
+        a.expect(a.live(), 0, "A releases its own leak");
+        a.expect(a.ex.memory !== b.ex.memory, true, "the instances do not share linear memory");
+        return "independent";
+      },
+      want: "independent" }],
+  // The empty-import-object claim, production form: a main-less library
+  // build (pub fns, default oom) imports NOTHING — WebAssembly.Module.imports()
+  // is exactly [] — so it instantiates through the PLAIN engine APIs with the
+  // empty import object (no instantiateRho, no WASI shim), exports its pub
+  // fns beside memory, the leak counter and the alloc/free pair, and the rich
+  // boundary obeys the leak law on the raw instance. This is the "runs on
+  // plain wasmtime / empty imports" surface the README pins.
+  ["interop/library-empty-imports",
+    'pub fn add(a: i32, b: i32) -> i32 { a + b }\npub fn shout(s: string) -> string { s + "!" }\n',
+    "EMPTY-IMPORTS",
+    { exports: ["__rho_live_objects", "add", "memory", "rho_abi_alloc", "rho_abi_free", "shout"],
+      run: ({ ex, passText, readText, expect, live }) => {
+        expect(ex.add(20, 22), 42, "a scalar call on the raw instance");
+        const out = readText(ex.shout(passText("wasm")));
+        expect(out.text, "wasm!", "a rich call on the raw instance");
+        out.free();
+        expect(live(), 0, "the raw instance's boundary obeys the leak law");
+        return "plain";
+      },
+      want: "plain" }],
+  // Memory config pins: the SAME module built three ways, read through the
+  // engine's own memory object. Default auto-fits to one page with NO
+  // maximum — the host may grow it, one page at a time. initialPages/maxPages
+  // declares [min, max]: the instance starts at min, grows within max, and a
+  // grow past max is refused (spec: returns -1; engines may throw) with the
+  // buffer byteLength untouched. fixedMemory pins max = min: every growth
+  // attempt is refused. main() answers identically on all three.
+  ["interop/memory-config",
+    'pub fn add(a: i32, b: i32) -> i32 { a + b }\nfn main() -> i32 { add(2, 3) }\n',
+    "MEMCFG",
+    { capped: { initialPages: 1, maxPages: 3 }, fixed: { fixedMemory: true }, want: 5 }],
 ];
 
 function typeEq(a, b) {
   if (typeof a === "bigint" || typeof b === "bigint") return BigInt(a) === BigInt(b);
   return a === b;
+}
+
+/** The rich-boundary helper set over one instance's exports: the protocol
+ * wasm/abiwrappers.ts spells (allocate with rho_abi_alloc, fill at ptr+20,
+ * read len at +12, release with rho_abi_free) plus the leak counter and the
+ * expect() asserter every surprise goes through. BOUNDARY drives one host;
+ * INSTANCES and EMPTY-IMPORTS hand their run() the same shape. */
+function boundaryHost(ex) {
+  const encoder = new TextEncoder();
+  const decoder = new TextDecoder();
+  const h = {
+    ex,
+    // A rich value is the object pointer; the length sits in the object
+    // header at +12 (rho_abi_alloc(len, kind) wrote it, the callee reads
+    // it). kind is the section's own code: 1 string, 2 Bytes, 3
+    // Array[byte]. A string's payload is inline at ptr+20; a Bytes
+    // payload lives behind the data pointer at obj+20, byte-packed; an
+    // Array[byte] payload is byte-packed the same way — one byte per
+    // element behind the same pointer (the allocator zeroed the
+    // region), so every kind fills with one contiguous set.
+    pass: (bytes, kind) => {
+      const ptr = ex.rho_abi_alloc(bytes.length, kind);
+      const u8 = new Uint8Array(ex.memory.buffer);
+      const at = kind === 1 ? ptr + 20 : new DataView(ex.memory.buffer).getUint32(ptr + 20, true);
+      u8.set(bytes, at);
+      return ptr;
+    },
+    passText: (text) => h.pass(encoder.encode(text), 1),
+    // A rich result is the object's pointer; the length sits in the
+    // object header at +12 (a string's bytes inline at +20, a buffer
+    // kind's data pointer at +20).
+    readText: (ptr) => {
+      const dv = new DataView(ex.memory.buffer);
+      const len = dv.getUint32(ptr + 12, true);
+      return decoder.decode(new Uint8Array(ex.memory.buffer).subarray(ptr + 20, ptr + 20 + len)).length > 0 || len === 0
+        ? { text: decoder.decode(new Uint8Array(ex.memory.buffer).subarray(ptr + 20, ptr + 20 + len)), len, free: () => ex.rho_abi_free(ptr, len) }
+        : { text: "", len, free: () => ex.rho_abi_free(ptr, len) };
+    },
+    copyBuffer: (ptr) => {
+      const dv = new DataView(ex.memory.buffer);
+      const len = dv.getUint32(ptr + 12, true);
+      const data = dv.getUint32(ptr + 20, true);
+      return { bytes: new Uint8Array(ex.memory.buffer).slice(data, data + len), len, free: () => ex.rho_abi_free(ptr) };
+    },
+    // An Array[byte] result's payload: byte-packed, element i sits at
+    // data + i — the same contiguous region a Bytes result owns.
+    gatherBuffer: (ptr) => {
+      const dv = new DataView(ex.memory.buffer);
+      const len = dv.getUint32(ptr + 12, true);
+      const data = dv.getUint32(ptr + 20, true);
+      return new Uint8Array(ex.memory.buffer).slice(data, data + len);
+    },
+    // The zero-copy view of a buffer result: the payload region read
+    // where it lies, nothing copied. The caller releases the object
+    // with `free` when done — the object stays host-owned until then.
+    viewBuffer: (ptr) => {
+      const dv = new DataView(ex.memory.buffer);
+      const len = dv.getUint32(ptr + 12, true);
+      const data = dv.getUint32(ptr + 20, true);
+      return { bytes: new Uint8Array(ex.memory.buffer).subarray(data, data + len), len, free: () => ex.rho_abi_free(ptr) };
+    },
+    free: (ptr) => ex.rho_abi_free(ptr),
+    live: () => ex.__rho_live_objects(),
+    expect: (got, want, what) => {
+      if (JSON.stringify(got) !== JSON.stringify(want)) throw new Error(`${what}: ${JSON.stringify(got)}, want ${JSON.stringify(want)}`);
+    },
+  };
+  return h;
 }
 
 /** Parse a module's code section and count its function bodies. */
@@ -2019,66 +2209,7 @@ for (const [name, src, wantOut, wantRet] of P) {
     }
     try {
       const instance = await instantiateRho(c.wasm.slice());
-      const ex = instance.exports;
-      const encoder = new TextEncoder();
-      const decoder = new TextDecoder();
-      const h = {
-        ex,
-        // A rich value is the object pointer; the length sits in the object
-        // header at +12 (rho_abi_alloc(len, kind) wrote it, the callee reads
-        // it). kind is the section's own code: 1 string, 2 Bytes, 3
-        // Array[byte]. A string's payload is inline at ptr+20; a Bytes
-        // payload lives behind the data pointer at obj+20, byte-packed; an
-        // Array[byte] payload is byte-packed the same way — one byte per
-        // element behind the same pointer (the allocator zeroed the
-        // region), so every kind fills with one contiguous set.
-        pass: (bytes, kind) => {
-          const ptr = ex.rho_abi_alloc(bytes.length, kind);
-          const u8 = new Uint8Array(ex.memory.buffer);
-          const at = kind === 1 ? ptr + 20 : new DataView(ex.memory.buffer).getUint32(ptr + 20, true);
-          u8.set(bytes, at);
-          return ptr;
-        },
-        passText: (text) => h.pass(encoder.encode(text), 1),
-        // A rich result is the object's pointer; the length sits in the
-        // object header at +12 (a string's bytes inline at +20, a buffer
-        // kind's data pointer at +20).
-        readText: (ptr) => {
-          const dv = new DataView(ex.memory.buffer);
-          const len = dv.getUint32(ptr + 12, true);
-          return decoder.decode(new Uint8Array(ex.memory.buffer).subarray(ptr + 20, ptr + 20 + len)).length > 0 || len === 0
-            ? { text: decoder.decode(new Uint8Array(ex.memory.buffer).subarray(ptr + 20, ptr + 20 + len)), len, free: () => ex.rho_abi_free(ptr, len) }
-            : { text: "", len, free: () => ex.rho_abi_free(ptr, len) };
-        },
-        copyBuffer: (ptr) => {
-          const dv = new DataView(ex.memory.buffer);
-          const len = dv.getUint32(ptr + 12, true);
-          const data = dv.getUint32(ptr + 20, true);
-          return { bytes: new Uint8Array(ex.memory.buffer).slice(data, data + len), len, free: () => ex.rho_abi_free(ptr) };
-        },
-        // An Array[byte] result's payload: byte-packed, element i sits at
-        // data + i — the same contiguous region a Bytes result owns.
-        gatherBuffer: (ptr) => {
-          const dv = new DataView(ex.memory.buffer);
-          const len = dv.getUint32(ptr + 12, true);
-          const data = dv.getUint32(ptr + 20, true);
-          return new Uint8Array(ex.memory.buffer).slice(data, data + len);
-        },
-        // The zero-copy view of a buffer result: the payload region read
-        // where it lies, nothing copied. The caller releases the object
-        // with `free` when done — the object stays host-owned until then.
-        viewBuffer: (ptr) => {
-          const dv = new DataView(ex.memory.buffer);
-          const len = dv.getUint32(ptr + 12, true);
-          const data = dv.getUint32(ptr + 20, true);
-          return { bytes: new Uint8Array(ex.memory.buffer).subarray(data, data + len), len, free: () => ex.rho_abi_free(ptr) };
-        },
-        free: (ptr) => ex.rho_abi_free(ptr),
-        live: () => ex.__rho_live_objects(),
-        expect: (got, want, what) => {
-          if (JSON.stringify(got) !== JSON.stringify(want)) throw new Error(`${what}: ${JSON.stringify(got)}, want ${JSON.stringify(want)}`);
-        },
-      };
+      const h = boundaryHost(instance.exports);
       const got = await wantRet.run(h);
       const why = [];
       if (wantRet.want !== undefined && JSON.stringify(got) !== JSON.stringify(wantRet.want)) {
@@ -2097,6 +2228,155 @@ for (const [name, src, wantOut, wantRet] of P) {
     } catch (e) {
       red++; reds.push(name);
       console.log("RED " + name + " — runtime: " + String(e).slice(0, 140));
+    }
+    continue;
+  }
+  // INSTANCES: the two-instances-of-one-module claim. Both instantiate from
+  // the SAME bytes; run(a, b) receives the full boundary helper set over each
+  // instance's exports and pins every independence law it checks (its own
+  // throws become the red). Each instance must end at its endLive (default 0).
+  if (wantOut === "INSTANCES") {
+    if (!c.ok) {
+      red++; reds.push(name);
+      console.log("RED " + name + " — compile: " + (c.diagnostics[0] ? c.diagnostics[0].message.slice(0, 90) : "?"));
+      continue;
+    }
+    try {
+      const a = boundaryHost((await instantiateRho(c.wasm.slice())).exports);
+      const b = boundaryHost((await instantiateRho(c.wasm.slice())).exports);
+      const got = await wantRet.run(a, b);
+      const why = [];
+      if (wantRet.want !== undefined && JSON.stringify(got) !== JSON.stringify(wantRet.want)) {
+        why.push(`result ${JSON.stringify(got)}, want ${JSON.stringify(wantRet.want)}`);
+      }
+      const endLiveA = wantRet.endLiveA ?? 0;
+      const endLiveB = wantRet.endLiveB ?? 0;
+      if (a.live() !== endLiveA) why.push(`A end live ${a.live()}, want ${endLiveA}`);
+      if (b.live() !== endLiveB) why.push(`B end live ${b.live()}, want ${endLiveB}`);
+      if (why.length > 0) {
+        red++; reds.push(name);
+        console.log("RED " + name + " — " + why.join("; "));
+      } else {
+        green++;
+        console.log("OK  " + name + " -> " + got + ", both instances leak-free, independent heaps");
+      }
+    } catch (e) {
+      red++; reds.push(name);
+      console.log("RED " + name + " — runtime: " + String(e).slice(0, 140));
+    }
+    continue;
+  }
+  // EMPTY-IMPORTS: the empty-import-object production claim. The module is
+  // compiled and instantiated through the PLAIN engine APIs — no
+  // instantiateRho, no WASI shim: WebAssembly.Module.imports() must be
+  // exactly [], `new WebAssembly.Instance(module, {})` must work, and run(h)
+  // drives the raw instance's exports through the same boundary helpers. A
+  // library build must not export main, and its export surface is pinned
+  // exactly (wantRet.exports, sorted).
+  if (wantOut === "EMPTY-IMPORTS") {
+    if (!c.ok) {
+      red++; reds.push(name);
+      console.log("RED " + name + " — compile: " + (c.diagnostics[0] ? c.diagnostics[0].message.slice(0, 90) : "?"));
+      continue;
+    }
+    try {
+      const module = await WebAssembly.compile(c.wasm);
+      const imports = WebAssembly.Module.imports(module);
+      const raw = new WebAssembly.Instance(module, {});
+      const h = boundaryHost(raw.exports);
+      const got = await wantRet.run(h);
+      const why = [];
+      if (imports.length !== 0) why.push("import section " + JSON.stringify(imports) + ", want []");
+      if (raw.exports.main !== undefined) why.push("a library build must not export main");
+      if (Array.isArray(wantRet.exports) &&
+          JSON.stringify(Object.keys(raw.exports).sort()) !== JSON.stringify([...wantRet.exports].sort())) {
+        why.push("exports " + JSON.stringify(Object.keys(raw.exports).sort()) + ", want " + JSON.stringify([...wantRet.exports].sort()));
+      }
+      const endLive = wantRet.endLive ?? 0;
+      if (h.live() !== endLive) why.push(`end live ${h.live()}, want ${endLive}`);
+      if (why.length > 0) {
+        red++; reds.push(name);
+        console.log("RED " + name + " — " + why.join("; "));
+      } else {
+        green++;
+        console.log("OK  " + name + " -> " + got + ", imports [], empty import object, exports " + Object.keys(raw.exports).sort().join(","));
+      }
+    } catch (e) {
+      red++; reds.push(name);
+      console.log("RED " + name + " — runtime: " + String(e).slice(0, 140));
+    }
+    continue;
+  }
+  // MEMCFG: memory config pins. The same source builds three ways (default
+  // auto-fit, wantRet.capped's initialPages/maxPages, wantRet.fixed's
+  // fixedMemory); every build answers main() identically and reports its
+  // declared limits through the engine's own memory object: the buffer's
+  // byteLength is the minimum, growth within the maximum succeeds (one page
+  // per successful grow), and a grow past the maximum is refused (spec: -1;
+  // engines may throw) without touching the buffer size. A default build has
+  // no maximum: the host may grow freely.
+  if (wantOut === "MEMCFG") {
+    const PAGE = 65536;
+    // The spec's grow failure signal is -1; an engine may also throw past a
+    // declared maximum (V8 does). Both count as refused.
+    const tryGrow = (mem, delta) => {
+      try {
+        return mem.grow(delta);
+      } catch {
+        return -1;
+      }
+    };
+    const builds = [
+      ["default", compile(src), undefined],
+      ["capped", compile(src, { build: wantRet.capped }), wantRet.capped],
+      ["fixed", compile(src, { build: wantRet.fixed }), wantRet.fixed],
+    ];
+    const why = [];
+    const seen = [];
+    for (const [label, cc, opts] of builds) {
+      if (!cc.ok) {
+        why.push(label + " compile: " + (cc.diagnostics[0] ? cc.diagnostics[0].message.slice(0, 90) : "?"));
+        continue;
+      }
+      const inst = await instantiateRho(cc.wasm.slice());
+      const mem = inst.exports.memory;
+      const startPages = mem.buffer.byteLength / PAGE;
+      seen.push(label + " " + startPages + "p");
+      if (!typeEq(inst.exports.main(), wantRet.want)) {
+        why.push(label + " main()=" + inst.exports.main() + ", want " + wantRet.want);
+        continue;
+      }
+      if (label === "default") {
+        if (startPages !== 1) why.push(label + " auto-fit starts at " + startPages + " pages, want 1");
+        if (tryGrow(mem, 1) === -1) why.push(label + " refused grow(1) with no maximum declared");
+        if (mem.buffer.byteLength !== (startPages + 1) * PAGE) {
+          why.push(label + " grow(1) did not add exactly one page: " + mem.buffer.byteLength / PAGE + "p");
+        }
+      } else if (label === "capped") {
+        if (startPages !== opts.initialPages) why.push(label + " starts at " + startPages + " pages, want " + opts.initialPages);
+        // Grow within the maximum, reach it exactly, then refuse past it.
+        if (tryGrow(mem, 1) === -1) why.push(label + " refused the first grow within maxPages");
+        if (tryGrow(mem, 1) === -1) why.push(label + " refused the grow that reaches maxPages exactly");
+        if (mem.buffer.byteLength !== opts.maxPages * PAGE) {
+          why.push(label + " sits at " + mem.buffer.byteLength / PAGE + " pages, want maxPages " + opts.maxPages);
+        }
+        if (tryGrow(mem, 1) !== -1) why.push(label + " grew past its declared maxPages");
+        if (mem.buffer.byteLength !== opts.maxPages * PAGE) {
+          why.push(label + "'s refused grow still changed the buffer: " + mem.buffer.byteLength / PAGE + "p");
+        }
+      } else {
+        if (tryGrow(mem, 1) !== -1) why.push(label + " allowed growth past its pinned maximum");
+        if (mem.buffer.byteLength !== startPages * PAGE) {
+          why.push(label + "'s refused grow still changed the buffer: " + mem.buffer.byteLength / PAGE + "p");
+        }
+      }
+    }
+    if (why.length > 0) {
+      red++; reds.push(name);
+      console.log("RED " + name + " — " + why.join("; "));
+    } else {
+      green++;
+      console.log("OK  " + name + " -> " + seen.join(", ") + " (default grows, capped clamps at maxPages, fixed frozen)");
     }
     continue;
   }
