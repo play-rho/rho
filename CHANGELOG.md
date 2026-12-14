@@ -296,8 +296,29 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   address register (a skip loop read the wrong elements), and a hoist
   site an inner loop claimed let an outer register read its pointer word
   before it existed.
+- The compiler exposes the two queries the editor needs to speak exactly:
+  `CheckResult.flow` answers the definite-assignment state at any recorded
+  position of a deferred binding (`let x: T;`) — its declaration, its
+  initializing assignment, its compound forms and every read — with plain
+  booleans (the checker's interior flow set never leaves the class), and
+  `CheckResult.overloads` carries each overload set's member signatures in
+  declaration order. The language server consumes both: hover on a deferred
+  binding states "assigned here" / "not assigned here … use-before-
+  assignment error" instead of hedging, hover on an overloaded name lists
+  one signature per member, completion details list the arities, and
+  renaming from any member of a set — or from any call site — moves the
+  whole set (previously, renaming from a later member touched only that
+  declaration).
 
 ### Changed
+
+- The builtin constructor specs (`Array.new()`, `Map.new()`, `Set.new()`,
+  `Bytes.new()` / `Bytes.new(n)`) live in `builtins-doc.ts` beside the
+  function and method tables they document, under the same laws: the data is
+  pure and import-safe, a spec naming a builtin that does not exist throws
+  at import, and a test compiles every spelled form at its arity through the
+  real checker — the language server's local copy is gone, so completion,
+  hover and the rendered API reference cannot drift apart.
 
 - `rho build --dts` and `rho package` (with `dts = true`) no longer skip an
   imports-only module: a module whose boundary is its externs used to write
