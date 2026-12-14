@@ -44,13 +44,10 @@ impl Paint for Square {
 }
 
 // One array element type covers every impl; each element boxes its value
-// behind a vtable. The explicit upcast on the first push and the implicit
+// behind a vtable. The explicit upcast on the first element and the implicit
 // one on the second build the same kind of box.
 fn setup() -> Array[dyn Area] {
-  let shapes: Array[dyn Area] = array_new();
-  array_push(shapes, Circle { radius: 2 } as dyn Area);
-  array_push(shapes, Square { side: 5 });
-  shapes
+  [Circle { radius: 2 } as dyn Area, Square { side: 5 }]
 }
 
 // A dyn value also satisfies a bounded generic: this instance keeps

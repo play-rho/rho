@@ -182,7 +182,7 @@ fn isStrBytes(v: json::Json, want: Bytes) -> bool {
 // ---- fixtures -----------------------------------------------------------
 
 fn fixture1() -> Bytes {
-  let b = bytes_new();
+  let b = Bytes.new();
   w(b, '[');
   w4(b, 'n', 'u', 'l', 'l');
   w(b, ',');
@@ -194,7 +194,7 @@ fn fixture1() -> Bytes {
 }
 
 fn check1(v: json::Json) -> bool {
-  let want = bytes_new();
+  let want = Bytes.new();
   wbyte(want, 0x5B); // [
   w4(want, 'n', 'u', 'l', 'l');
   w(want, ',');
@@ -206,7 +206,7 @@ fn check1(v: json::Json) -> bool {
 }
 
 fn fixture2() -> Bytes {
-  let b = bytes_new();
+  let b = Bytes.new();
   w(b, '[');
   w(b, '0');
   w(b, ',');
@@ -260,7 +260,7 @@ fn check2(v: json::Json) -> bool {
 }
 
 fn fixture3() -> Bytes {
-  let b = bytes_new();
+  let b = Bytes.new();
   w(b, '[');
   // 2^63: one past i64 max, and one past i64 min
   w(b, '9');
@@ -302,7 +302,7 @@ fn check3(v: json::Json) -> bool {
 }
 
 fn fixture4() -> Bytes {
-  let b = bytes_new();
+  let b = Bytes.new();
   w(b, '[');
   w3(b, '0', '.', '1');
   w(b, ',');
@@ -345,7 +345,7 @@ fn check4(v: json::Json) -> bool {
 }
 
 fn fixture5() -> Bytes {
-  let b = bytes_new();
+  let b = Bytes.new();
   w(b, '[');
   w3(b, '1', 'e', '2');
   w(b, ',');
@@ -397,7 +397,7 @@ fn check5(v: json::Json) -> bool {
 }
 
 fn fixture6() -> Bytes {
-  let b = bytes_new();
+  let b = Bytes.new();
   w(b, '[');
   w5(b, '1', 'e', '3', '0', '0');
   w(b, ',');
@@ -449,7 +449,7 @@ fn check6(v: json::Json) -> bool {
 }
 
 fn fixture7() -> Bytes {
-  let b = bytes_new();
+  let b = Bytes.new();
   w(b, '"');
   // a\"b\\c\/d\bf\f\n\r\te
   w(b, 'a');
@@ -474,7 +474,7 @@ fn fixture7() -> Bytes {
 }
 
 fn check7(v: json::Json) -> bool {
-  let want = bytes_new();
+  let want = Bytes.new();
   w(want, 'a');
   wbyte(want, 0x22); // "
   w(want, 'b');
@@ -498,7 +498,7 @@ fn check7(v: json::Json) -> bool {
   // Canonical form re-escapes the two quote-worthy bytes and \/ shrinks
   // to a plain slash (minimal escaping law).
   let canon = json::serialize(v);
-  let wantCanon = bytes_new();
+  let wantCanon = Bytes.new();
   w(wantCanon, '"');
   w(wantCanon, 'a');
   w2(wantCanon, '\\', '"');
@@ -522,7 +522,7 @@ fn check7(v: json::Json) -> bool {
 }
 
 fn fixture8() -> Bytes {
-  let b = bytes_new();
+  let b = Bytes.new();
   w(b, '[');
   // "\ud83d\ude00" (U+1F600) and "\ud834\udd1e" (U+1D11E)
   w(b, '"');
@@ -540,12 +540,12 @@ fn fixture8() -> Bytes {
 
 fn check8(v: json::Json) -> bool {
   let mut ok = true;
-  let emoji = bytes_new();
+  let emoji = Bytes.new();
   wbyte(emoji, 0xF0);
   wbyte(emoji, 0x9F);
   wbyte(emoji, 0x98);
   wbyte(emoji, 0x80);
-  let note = bytes_new();
+  let note = Bytes.new();
   wbyte(note, 0xF0);
   wbyte(note, 0x9D);
   wbyte(note, 0x84);
@@ -567,7 +567,7 @@ fn check8(v: json::Json) -> bool {
 }
 
 fn fixture9() -> Bytes {
-  let b = bytes_new();
+  let b = Bytes.new();
   w(b, '"');
   // Raw UTF-8 for 中 (U+4E2D) passes through unvalidated and unchanged.
   wbyte(b, 0xE4);
@@ -578,7 +578,7 @@ fn fixture9() -> Bytes {
 }
 
 fn check9(v: json::Json) -> bool {
-  let want = bytes_new();
+  let want = Bytes.new();
   wbyte(want, 0xE4);
   wbyte(want, 0xB8);
   wbyte(want, 0xAD);
@@ -586,7 +586,7 @@ fn check9(v: json::Json) -> bool {
 }
 
 fn fixture10() -> Bytes {
-  let b = bytes_new();
+  let b = Bytes.new();
   // " \t\r\n { \"a\" : [ 1 , 2 ] , \"b\" : { \"c\" : null } } "
   wbyte(b, 0x20);
   wbyte(b, 0x09);
@@ -639,9 +639,9 @@ fn check10(v: json::Json) -> bool {
       if members.len() != 2 {
         return false;
       }
-      let ka = bytes_new();
+      let ka = Bytes.new();
       w(ka, 'a');
-      let kb = bytes_new();
+      let kb = Bytes.new();
       w(kb, 'b');
       if !json::bytesEqual(members.get(0).key, ka) {
         return false;
@@ -680,7 +680,7 @@ fn check10(v: json::Json) -> bool {
 }
 
 fn fixture11() -> Bytes {
-  let b = bytes_new();
+  let b = Bytes.new();
   w(b, '{');
   w(b, '"');
   w(b, 'b');
@@ -719,7 +719,7 @@ fn fixture11() -> Bytes {
 fn check11(v: json::Json) -> bool {
   // Canonical order puts "a" before "b"; verify against the exact text.
   let canon = json::serialize(v);
-  let want = bytes_new();
+  let want = Bytes.new();
   w(want, '{');
   w(want, '"');
   w(want, 'a');
@@ -753,7 +753,7 @@ fn check11(v: json::Json) -> bool {
 }
 
 fn fixture12() -> Bytes {
-  let b = bytes_new();
+  let b = Bytes.new();
   w2(b, '[', '{');
   w2(b, '}', ',');
   w2(b, '[', ']');
@@ -778,7 +778,7 @@ fn check12(v: json::Json) -> bool {
 }
 
 fn fixture13() -> Bytes {
-  let b = bytes_new();
+  let b = Bytes.new();
   w(b, '{');
   w3(b, '"', 'a', '"');
   w(b, ':');
@@ -796,7 +796,7 @@ fn fixture13() -> Bytes {
 }
 
 fn fixture14() -> Bytes {
-  let b = bytes_new();
+  let b = Bytes.new();
   w(b, '{');
   w3(b, '"', 'z', 'z');
   w(b, '"');
@@ -819,7 +819,7 @@ fn fixture14() -> Bytes {
 
 // deep arrays: depth nested as [ [ [ ... ] ] ]
 fn deepArrays(depth: i32) -> Bytes {
-  let b = bytes_new();
+  let b = Bytes.new(depth * 2);
   let mut i = 0;
   while i < depth {
     w(b, '[');
@@ -835,7 +835,7 @@ fn deepArrays(depth: i32) -> Bytes {
 
 // deep mixed: ("[{k:" ... ")}]" nesting of arrays and objects
 fn deepMixed(half: i32) -> Bytes {
-  let b = bytes_new();
+  let b = Bytes.new();
   let mut i = 0;
   while i < half {
     w(b, '[');
@@ -1023,7 +1023,7 @@ fn main() -> i32 {
     fail += 1;
   }
 
-  let d01 = bytes_new();
+  let d01 = Bytes.new();
   w3(d01, '0', '.', '1');
   if parseInto(d01, check17) {
     println("ok 17 0.1 exact");
@@ -1042,7 +1042,7 @@ fn main() -> i32 {
     fail += 1;
   }
 
-  let nz = bytes_new();
+  let nz = Bytes.new();
   w3(nz, '-', '0', '.');
   w(nz, '0');
   if parseInto(nz, check19) {
@@ -1079,7 +1079,7 @@ fn main() -> i32 {
 fn check13(v: json::Json) -> bool {
   // {"a":1,"b":2,"a":3} -> first position, last value, sorted: {"a":3,"b":2}
   let canon = json::serialize(v);
-  let want = bytes_new();
+  let want = Bytes.new();
   w(want, '{');
   w3(want, '"', 'a', '"');
   w(want, ':');
@@ -1094,7 +1094,7 @@ fn check13(v: json::Json) -> bool {
 
 fn check14(v: json::Json) -> bool {
   let canon = json::serialize(v);
-  let want = bytes_new();
+  let want = Bytes.new();
   w(want, '{');
   w(want, '"');
   w(want, 'a');
@@ -1133,7 +1133,7 @@ fn check17(v: json::Json) -> bool {
 
 // The classic hard decimals plus both ends of the double range.
 fn hardDoubles() -> Bytes {
-  let b = bytes_new();
+  let b = Bytes.new();
   w(b, '[');
   w(b, '0');
   w(b, '.');
@@ -1259,7 +1259,7 @@ fn check19(v: json::Json) -> bool {
 
 // serialize(parse(serialize(v))) == serialize(v) across a varied doc.
 fn fixedPointOk() -> bool {
-  let doc = bytes_new();
+  let doc = Bytes.new();
   w(doc, '{');
   w3(doc, '"', 'k', '"');
   w(doc, ':');
@@ -1304,71 +1304,71 @@ fn errorsOk() -> bool {
   let mut ok = true;
 
   // empty input
-  if !expectError(bytes_new(), 0) {
+  if !expectError(Bytes.new(), 0) {
     ok = false;
   }
   // "{"
-  let d1 = bytes_new();
+  let d1 = Bytes.new();
   w(d1, '{');
   if !expectError(d1, 1) {
     ok = false;
   }
   // '{"a"'
-  let d2 = bytes_new();
+  let d2 = Bytes.new();
   w4(d2, '{', '"', 'a', '"');
   if !expectError(d2, 4) {
     ok = false;
   }
   // '{"a":}'
-  let d3 = bytes_new();
+  let d3 = Bytes.new();
   w6(d3, '{', '"', 'a', '"', ':', '}');
   if !expectError(d3, 5) {
     ok = false;
   }
   // '{"a":1' (unterminated object)
-  let d4 = bytes_new();
+  let d4 = Bytes.new();
   w6(d4, '{', '"', 'a', '"', ':', '1');
   if !expectError(d4, 6) {
     ok = false;
   }
   // '[1,'
-  let d5 = bytes_new();
+  let d5 = Bytes.new();
   w3(d5, '[', '1', ',');
   if !expectError(d5, 3) {
     ok = false;
   }
   // '[1,]' (trailing comma)
-  let d6 = bytes_new();
+  let d6 = Bytes.new();
   w4(d6, '[', '1', ',', ']');
   if !expectError(d6, 3) {
     ok = false;
   }
   // '[1 2]'
-  let d7 = bytes_new();
+  let d7 = Bytes.new();
   w5(d7, '[', '1', ' ', '2', ']');
   if !expectError(d7, 3) {
     ok = false;
   }
   // 'tru'
-  let d8 = bytes_new();
+  let d8 = Bytes.new();
   w3(d8, 't', 'r', 'u');
   if !expectError(d8, 0) {
     ok = false;
   }
   // '"abc' (unterminated string)
-  let d9 = bytes_new();
+  let d9 = Bytes.new();
   w5(d9, '"', 'a', 'b', 'c', 'x');
   if !expectError(d9, 5) {
     ok = false;
   }
   // '"\q"' invalid escape
-  let d10 = bytes_new();
+  let d10 = Bytes.new();
   w4(d10, '"', '\\', 'q', '"');
   if !expectError(d10, 1) {
     ok = false;
   }
   // '"\u12"' short \u escape
-  let d11 = bytes_new();
+  let d11 = Bytes.new();
   w(d11, '"');
   w2(d11, '\\', 'u');
   w2(d11, '1', '2');
@@ -1377,7 +1377,7 @@ fn errorsOk() -> bool {
     ok = false;
   }
   // lone high surrogate "\ud800"
-  let d12 = bytes_new();
+  let d12 = Bytes.new();
   w(d12, '"');
   w6(d12, '\\', 'u', 'd', '8', '0', '0');
   w(d12, '"');
@@ -1385,7 +1385,7 @@ fn errorsOk() -> bool {
     ok = false;
   }
   // lone low surrogate "\udc00"
-  let d13 = bytes_new();
+  let d13 = Bytes.new();
   w(d13, '"');
   w6(d13, '\\', 'u', 'd', 'c', '0', '0');
   w(d13, '"');
@@ -1393,25 +1393,25 @@ fn errorsOk() -> bool {
     ok = false;
   }
   // '[01]' leading zero
-  let d14 = bytes_new();
+  let d14 = Bytes.new();
   w4(d14, '[', '0', '1', ']');
   if !expectError(d14, 2) {
     ok = false;
   }
   // '[-]'
-  let d15 = bytes_new();
+  let d15 = Bytes.new();
   w3(d15, '[', '-', ']');
   if !expectError(d15, 2) {
     ok = false;
   }
   // '1.5.2' trailing characters
-  let d16 = bytes_new();
+  let d16 = Bytes.new();
   w5(d16, '1', '.', '5', '.', '2');
   if !expectError(d16, 3) {
     ok = false;
   }
   // '[1] x' trailing
-  let d17 = bytes_new();
+  let d17 = Bytes.new();
   w(d17, '[');
   w(d17, '1');
   w(d17, ']');
@@ -1421,7 +1421,7 @@ fn errorsOk() -> bool {
     ok = false;
   }
   // raw control byte inside a string
-  let d18 = bytes_new();
+  let d18 = Bytes.new();
   w(d18, '"');
   wbyte(d18, 0x09);
   w(d18, '"');
@@ -1429,13 +1429,13 @@ fn errorsOk() -> bool {
     ok = false;
   }
   // 'nan'
-  let d19 = bytes_new();
+  let d19 = Bytes.new();
   w3(d19, 'n', 'a', 'n');
   if !expectError(d19, 0) {
     ok = false;
   }
   // '1e' exponent without digits
-  let d20 = bytes_new();
+  let d20 = Bytes.new();
   w2(d20, '1', 'e');
   if !expectError(d20, 2) {
     ok = false;

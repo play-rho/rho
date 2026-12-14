@@ -29,9 +29,7 @@ fn main() -> i32 {
 
   // `for` over a Map hands you (key, value) pairs from one snapshot taken
   // at loop entry, so the body may mutate the map safely.
-  let prices: Map[string, i32] = map_new();
-  prices.set("rho", 4);
-  prices.set("wasm", 9);
+  let prices: Map[string, i32] = { "rho": 4, "wasm": 9 };
   let mut total = 0;
   for (name, price) in prices {
     total += price * name.len();

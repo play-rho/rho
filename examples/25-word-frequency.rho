@@ -24,7 +24,7 @@ impl Cmp for Word {
 
 fn main() -> i32 {
   let text = "the quick brown fox jumps over the lazy dog the end the fox";
-  let counts: Map[string, i32] = map_new();
+  let counts: Map[string, i32] = Map.new();
 
   // Words are built one character at a time: strings are immutable, and
   // `cur += c` is the amortized in-place append, so the walk stays linear.
@@ -49,12 +49,12 @@ fn main() -> i32 {
     }
   }
 
-  let words: Array[Word] = array_new();
+  let words: Array[Word] = Array.new();
   for (word, count) in counts {
     words.push(Word { text: word, count: count });
   }
 
-  let a: Array[Word] = array_new();
+  let a: Array[Word] = Array.new();
   for w in words {
     let mut slot = a.len();
     a.push(w);

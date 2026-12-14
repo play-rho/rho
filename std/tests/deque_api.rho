@@ -78,10 +78,7 @@ fn main() -> i32 {
   println("grown seq=${sg[0]},${sg[1]},${sg[2]},${sg[3]},${sg[4]}");
 
   // from(): order, independence from the input array, popping to empty.
-  let mut items: Array[i32] = array_new();
-  items.push(7);
-  items.push(8);
-  items.push(9);
+  let mut items: Array[i32] = [7, 8, 9];
   let f = deque::from(items);
   items.push(99);
   let pf = deque::popFront(f);

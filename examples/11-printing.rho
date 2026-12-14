@@ -13,10 +13,7 @@ fn main() -> i32 {
   let lang = "rho";
   println("${lang} ${1.5} ${true} ${'A'} ${255byte} ${8_192i64}");
 
-  let names: Array[string] = array_new();
-  names.push("rho");
-  names.push("wasm");
-  names.push("rocks");
+  let names: Array[string] = ["rho", "wasm", "rocks"];
   println("[${names[0]}, ${names[1]}, ${names[2]}]");
 
   let rings = 3;

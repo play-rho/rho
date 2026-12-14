@@ -25,7 +25,7 @@ fn dec64(s: string) -> Bytes {
   match base64::decode(s) {
     Result::Ok(b) => b,
     Result::Err(_) => {
-      bytes_new()
+      Bytes.new()
     },
   }
 }
@@ -58,7 +58,7 @@ fn main() -> i32 {
   println(show(inflate::inflateGzip(dec64("H4sIAAAAAAAEE+3YvZLaMBiF4X6vQukTZmVZkje5gZSZSW5AYAHeBRuM+b36CEiXck93TscgWZ/ted08r9/Nn3U2+2O3+DDzcTj3ZjlczPtxuzuY4ZRHM5XlTbpdTTusZuZXKvu2VzMvm87dtDbL7pTL0i33ZtPtj8NYrl0dZubncDanfOn61eb67/g2LSdzy/MxHR4Dvpjfu3XXX8ywNPPN/eD9MY3T7WtZbVf5PuY0nGePG3yMKUPLeWXuLY3t84zn0WXEf/dq0ip1vUl9+/w1M+UG+2xe7+PuD7XtLrn9NuXLZHbpuhlS++Px/2I49lN58G36yAeTyzu4Pq9su8PU9YvJnNfdJj/27sbhkM2YdzlN5aFpXuWLpevGqpvypX/yE3yp6Lqp1A2gG0fXjVM3gG5qum5qdQPoxtN149UNoJtA101QN4BuIl03Ud0AumnoumnUDaCbN7pu3tQNoBv7SheOlRjfjf+z8mcJyVhmDCmHD42t1BhSDh8bW7kxpBw+OLaSY0g5fHRsZceQcvjw2EqPIeXw8bGVH0PK4QNkK0GGlMNHyFaGjCin4jPkSoYMKYfPkCsZMqQcPkOuZMiQcvgMuZIhQ8rhM+RKhgwph8+QKxkypBw+Q65kyJBy+Ay5kiFDyuEz5EqGDCmHz5ArGTKiHMdnyE6GDCmHz5CdDBlSDp8hOxkypBw+Q3YyZEg5fIbsZMiQcvgM2cmQIeXwGbKTIUPK4TNkJ0OGlMNnyE6GDCmHz5CdDBlRTs1nyLUMGVIOnyHXMmRIOXyGXMuQIeXwGXItQ4aUw2fItQwZUg6fIdcyZEg5fIZcy5Ah5fAZci1DhpTDZ8i1DBlSDp8h1zJkRDmez5C9DBlSDp8hexkypBw+Q/YyZEg5fIbsZciQcvgM2cuQIeXwGbKXIUPK4TNkL0OGlMNnyF6GDCmHz5C9DBlSDp8hexkyopzAZ8hBhgwph8+QgwwZUg6fIQcZMqQcPkMOMmRIOXyGHGTIkHL4DDnIkCHl8BlykCFDyuEz5CBDhpTDZ8hBhgwph8+QgwwZUU7kM+QoQ4aUw2fIUYYMKYfPkKMMGVIOnyFHGTKkHD5DjjJkSDl8hhxlyJBy+Aw5ypAh5fAZcpQhQ8rhM+QoQ4aUw2fIUYaMKKfhM+RGhgwph8+QGxkypBw+Q25kyJBy+Ay5kSFDyuEz5EaGDCmHz5AbGTKkHD5DbmTIkHL4DLmRIQPK+Qu402Cd28MAAA=="))));
   // the stored compressor: a deterministic 70,001-byte LCG payload,
   // bit-exact through every wrapper (zlib, gzip and raw)
-  let mut p = bytes_new();
+  let mut p = Bytes.new();
   let mut seed = 123456789;
   let mut i = 0;
   while i < 70001 {

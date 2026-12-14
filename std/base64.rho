@@ -148,7 +148,7 @@ pub fn encode(b: Bytes) -> string {
 
 /// The base64 of the UTF-8 bytes of `s` — the string flavor of encode.
 pub fn encodeStr(s: string) -> string {
-  let b: Bytes = bytes_new();
+  let b: Bytes = Bytes.new();
   let cs = s.chars();
   let mut i = 0;
   while i < cs.len() {
@@ -169,14 +169,15 @@ pub fn decode(s: string) -> Result[Bytes, Base64Err] {
     let err = Base64Err { msg: "invalid base64 length", pos: n };
     return Result::Err(err);
   }
-  let out: Bytes = bytes_new();
   let groups = n / 4;
+  // Room for every group fully decoded; padding only shortens the output.
+  let out: Bytes = Bytes.new(groups * 3);
   let mut g = 0;
   while g < groups {
     let base = g * 4;
     let last = g == groups - 1;
     // Data characters up to the padding of the final group.
-    let mut vals: Array[i32] = array_new();
+    let mut vals: Array[i32] = Array.new();
     let mut padAt = 4;
     let mut k = 0;
     while k < 4 {

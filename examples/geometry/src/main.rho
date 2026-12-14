@@ -13,11 +13,7 @@ import "geom/vec.rho";
 import "path.rho";
 
 fn main() -> i32 {
-  let square: Array[vec::Vec2] = array_new();
-  square.push(vec::Vec2 { x: 0, y: 0 });
-  square.push(vec::Vec2 { x: 4, y: 0 });
-  square.push(vec::Vec2 { x: 4, y: 4 });
-  square.push(vec::Vec2 { x: 0, y: 4 });
+  let square: Array[vec::Vec2] = [vec::Vec2 { x: 0, y: 0 }, vec::Vec2 { x: 4, y: 0 }, vec::Vec2 { x: 4, y: 4 }, vec::Vec2 { x: 0, y: 4 }];
 
   println("square: twice the area ${path::twice_area(square)}");
 

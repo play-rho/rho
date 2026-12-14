@@ -207,7 +207,7 @@ pub fn substring(s: string, start: i32, end: i32) -> string {
 /// "a,,b" gives ["a", "", "b"]. An EMPTY separator yields [s] — this
 /// module refuses to guess a per-character split. Never traps.
 pub fn split(s: string, sep: string) -> Array[string] {
-  let out: Array[string] = array_new();
+  let out: Array[string] = Array.new();
   let cs = s.chars();
   let cp = sep.chars();
   let pn = cp.len();
@@ -783,7 +783,7 @@ pub struct Utf8Fed {
 
 /// A fresh feed: nothing pending, nothing consumed.
 pub fn utf8FeedNew() -> Utf8Feed {
-  let pend: Array[i32] = array_new();
+  let pend: Array[i32] = Array.new();
   Utf8Feed { pend: pend, start: 0, pos: 0 }
 }
 
@@ -872,7 +872,7 @@ fn utf8PendClear(pend: Array[i32]) {
 /// sequence's first byte (that byte counts as consumed, later bytes of
 /// this push are not fed). An empty `b` is legal and re-runs nothing.
 pub fn utf8FeedPush(feed: Utf8Feed, b: Bytes) -> Utf8Fed {
-  let cps: Array[i32] = array_new();
+  let cps: Array[i32] = Array.new();
   let mut pos = feed.pos;
   let mut start = feed.start;
   let pend = feed.pend;
@@ -951,7 +951,7 @@ pub fn utf8FeedPush(feed: Utf8Feed, b: Bytes) -> Utf8Fed {
 /// otherwise. The feed is not changed — finishing twice gives the same
 /// answer, and a feed that never received anything finishes clean.
 pub fn utf8FeedFinish(feed: Utf8Feed) -> Utf8Fed {
-  let cps: Array[i32] = array_new();
+  let cps: Array[i32] = Array.new();
   if feed.pend.len() > 0 {
     let err = Utf8Err { msg: "truncated sequence", pos: feed.start };
     let some: Option[Utf8Err] = Option::Some(err);
@@ -992,7 +992,7 @@ pub struct Latin1Err {
 /// units are in the code-point order of the string; `utf16Units(s).len()`
 /// is exactly the number of UTF-16 code units the string occupies.
 pub fn utf16Units(s: string) -> Array[i32] {
-  let out: Array[i32] = array_new();
+  let out: Array[i32] = Array.new();
   let cs = s.chars();
   let mut i = 0;
   while i < cs.len() {
@@ -1021,7 +1021,7 @@ pub fn utf16Units(s: string) -> Array[i32] {
 /// "lone surrogate" at the offending unit's index, never silent
 /// corruption. Code points return as Array[i32].
 pub fn utf16ToCodePoints(units: Array[i32]) -> Result[Array[i32], Utf16Err] {
-  let out: Array[i32] = array_new();
+  let out: Array[i32] = Array.new();
   let mut i = 0;
   while i < units.len() {
     let u = units[i];
@@ -1059,7 +1059,7 @@ pub fn utf16Self(s: string) -> Result[Array[i32], Utf16Err] {
 /// CHARACTER index — the stated rule is rejection, never silent corruption
 /// (there is no Windows-1252 fallback and no replacement byte).
 pub fn latin1Encode(s: string) -> Result[Bytes, Latin1Err] {
-  let out = bytes_new();
+  let out = Bytes.new();
   let cs = s.chars();
   let mut i = 0;
   while i < cs.len() {

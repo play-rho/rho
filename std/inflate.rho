@@ -142,7 +142,7 @@ struct Huff {
 }
 
 fn emptyCount() -> Array[i32] {
-  let a: Array[i32] = array_new();
+  let a: Array[i32] = Array.new();
   let mut i = 0;
   while i < 16 {
     a.push(0);
@@ -191,7 +191,7 @@ fn buildHuff(lengths: Array[i32], n: i32, isCodeTable: bool, overMsg: string, in
     }
   }
   // First code offset per length.
-  let mut offs: Array[i32] = array_new();
+  let mut offs: Array[i32] = Array.new();
   let mut k = 0;
   while k < 16 {
     offs.push(0);
@@ -204,7 +204,7 @@ fn buildHuff(lengths: Array[i32], n: i32, isCodeTable: bool, overMsg: string, in
     len += 1;
   }
   // Symbols in (length, symbol) order.
-  let mut symbol: Array[i32] = array_new();
+  let mut symbol: Array[i32] = Array.new();
   let mut j = 0;
   while j < total {
     symbol.push(0);
@@ -225,7 +225,7 @@ fn buildHuff(lengths: Array[i32], n: i32, isCodeTable: bool, overMsg: string, in
 // The fixed literal/length table (RFC 1951 3.2.6): 0..143 are 8 bits,
 // 144..255 are 9, 256..279 are 7, 280..287 are 8.
 fn fixedLit() -> Huff {
-  let mut lengths: Array[i32] = array_new();
+  let mut lengths: Array[i32] = Array.new();
   let mut s = 0;
   while s < 144 {
     lengths.push(8);
@@ -246,14 +246,14 @@ fn fixedLit() -> Huff {
   let built = buildHuff(lengths, 288, false, "", "", 0);
   match built {
     Result::Ok(h) => h,
-    Result::Err(_) => Huff { count: emptyCount(), symbol: array_new() },
+    Result::Err(_) => Huff { count: emptyCount(), symbol: Array.new() },
   }
 }
 
 // The fixed distance table: 32 codes of 5 bits (codes 30 and 31 never
 // occur in valid data and decode to the "invalid distance code" error).
 fn fixedDist() -> Huff {
-  let mut lengths: Array[i32] = array_new();
+  let mut lengths: Array[i32] = Array.new();
   let mut s = 0;
   while s < 32 {
     lengths.push(5);
@@ -262,174 +262,32 @@ fn fixedDist() -> Huff {
   let built = buildHuff(lengths, 32, false, "", "", 0);
   match built {
     Result::Ok(h) => h,
-    Result::Err(_) => Huff { count: emptyCount(), symbol: array_new() },
+    Result::Err(_) => Huff { count: emptyCount(), symbol: Array.new() },
   }
 }
 
 // ------------------------------------------------------- length/distance --
 
 fn lenBase() -> Array[i32] {
-  let a: Array[i32] = array_new();
-  a.push(3);
-  a.push(4);
-  a.push(5);
-  a.push(6);
-  a.push(7);
-  a.push(8);
-  a.push(9);
-  a.push(10);
-  a.push(11);
-  a.push(13);
-  a.push(15);
-  a.push(17);
-  a.push(19);
-  a.push(23);
-  a.push(27);
-  a.push(31);
-  a.push(35);
-  a.push(43);
-  a.push(51);
-  a.push(59);
-  a.push(67);
-  a.push(83);
-  a.push(99);
-  a.push(115);
-  a.push(131);
-  a.push(163);
-  a.push(195);
-  a.push(227);
-  a.push(258);
-  a
+  [3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258]
 }
 
 fn lenExtra() -> Array[i32] {
-  let a: Array[i32] = array_new();
-  a.push(0);
-  a.push(0);
-  a.push(0);
-  a.push(0);
-  a.push(0);
-  a.push(0);
-  a.push(0);
-  a.push(0);
-  a.push(1);
-  a.push(1);
-  a.push(1);
-  a.push(1);
-  a.push(2);
-  a.push(2);
-  a.push(2);
-  a.push(2);
-  a.push(3);
-  a.push(3);
-  a.push(3);
-  a.push(3);
-  a.push(4);
-  a.push(4);
-  a.push(4);
-  a.push(4);
-  a.push(5);
-  a.push(5);
-  a.push(5);
-  a.push(5);
-  a.push(0);
-  a
+  [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0]
 }
 
 fn distBase() -> Array[i32] {
-  let a: Array[i32] = array_new();
-  a.push(1);
-  a.push(2);
-  a.push(3);
-  a.push(4);
-  a.push(5);
-  a.push(7);
-  a.push(9);
-  a.push(13);
-  a.push(17);
-  a.push(25);
-  a.push(33);
-  a.push(49);
-  a.push(65);
-  a.push(97);
-  a.push(129);
-  a.push(193);
-  a.push(257);
-  a.push(385);
-  a.push(513);
-  a.push(769);
-  a.push(1025);
-  a.push(1537);
-  a.push(2049);
-  a.push(3073);
-  a.push(4097);
-  a.push(6145);
-  a.push(8193);
-  a.push(12289);
-  a.push(16385);
-  a.push(24577);
-  a
+  [1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577]
 }
 
 fn distExtra() -> Array[i32] {
-  let a: Array[i32] = array_new();
-  a.push(0);
-  a.push(0);
-  a.push(0);
-  a.push(0);
-  a.push(1);
-  a.push(1);
-  a.push(2);
-  a.push(2);
-  a.push(3);
-  a.push(3);
-  a.push(4);
-  a.push(4);
-  a.push(5);
-  a.push(5);
-  a.push(6);
-  a.push(6);
-  a.push(7);
-  a.push(7);
-  a.push(8);
-  a.push(8);
-  a.push(9);
-  a.push(9);
-  a.push(10);
-  a.push(10);
-  a.push(11);
-  a.push(11);
-  a.push(12);
-  a.push(12);
-  a.push(13);
-  a.push(13);
-  a
+  [0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13]
 }
 
 // The order in which the dynamic header sends the code-length code's own
 // lengths (RFC 1951 3.2.7).
 fn clcOrder() -> Array[i32] {
-  let a: Array[i32] = array_new();
-  a.push(16);
-  a.push(17);
-  a.push(18);
-  a.push(0);
-  a.push(8);
-  a.push(7);
-  a.push(9);
-  a.push(6);
-  a.push(10);
-  a.push(5);
-  a.push(11);
-  a.push(4);
-  a.push(12);
-  a.push(3);
-  a.push(13);
-  a.push(2);
-  a.push(14);
-  a.push(1);
-  a.push(15);
-  a
+  [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15]
 }
 
 // ------------------------------------------------------------- block core --
@@ -617,7 +475,7 @@ fn doDynamic(r0: BitR, out: Bytes) -> Result[BitR, InflateErr] {
   }
   // The code-length code's own lengths, in the fixed transmission order.
   let order = clcOrder();
-  let mut clens: Array[i32] = array_new();
+  let mut clens: Array[i32] = Array.new();
   let mut i = 0;
   while i < 19 {
     clens.push(0);
@@ -636,7 +494,7 @@ fn doDynamic(r0: BitR, out: Bytes) -> Result[BitR, InflateErr] {
   let clc = buildHuff(clens, 19, true, "over-subscribed code lengths", "incomplete code lengths", r.pos)?;
   // Decode hlit + hdist code lengths, with the three repeat codes.
   let n = hlit + hdist;
-  let mut lengths: Array[i32] = array_new();
+  let mut lengths: Array[i32] = Array.new();
   let mut err = "";
   while lengths.len() < n && err == "" {
     let sp = decodeSym(clc, r);
@@ -706,8 +564,8 @@ fn doDynamic(r0: BitR, out: Bytes) -> Result[BitR, InflateErr] {
     return Result::Err(InflateErr { msg: err, pos: r.pos });
   }
   // Split into the literal/length and distance tables and build them.
-  let mut litLens: Array[i32] = array_new();
-  let mut distLens: Array[i32] = array_new();
+  let mut litLens: Array[i32] = Array.new();
+  let mut distLens: Array[i32] = Array.new();
   let mut j = 0;
   while j < n {
     if j < hlit {
@@ -819,7 +677,7 @@ fn inflateInto(r0: BitR, out: Bytes) -> Result[i32, InflateErr] {
 
 /// Raw DEFLATE (RFC 1951), no wrapper, no check values.
 pub fn inflateRaw(data: Bytes) -> Result[Bytes, InflateErr] {
-  let out = bytes_new();
+  let out = Bytes.new();
   inflateInto(atStart(data, 0), out)?;
   Result::Ok(out)
 }
@@ -845,7 +703,7 @@ pub fn inflateZlib(data: Bytes) -> Result[Bytes, InflateErr] {
   if flg & 0x20 != 0 {
     return Result::Err(InflateErr { msg: "preset dictionary not supported", pos: 1 });
   }
-  let out = bytes_new();
+  let out = Bytes.new();
   let end = inflateInto(atStart(data, 2), out)?;
   if end + 4 > data.len() {
     return Result::Err(InflateErr { msg: "unexpected end of input", pos: data.len() });
@@ -918,7 +776,7 @@ pub fn inflateGzip(data: Bytes) -> Result[Bytes, InflateErr] {
     }
     let want = data[pos] | data[pos + 1] << 8;
     // CRC-32 of everything before the field itself, folded to 16 bits.
-    let mut hb = bytes_new();
+    let mut hb = Bytes.new();
     let mut hi = 0;
     while hi < pos {
       hb.push(data[hi]);
@@ -930,7 +788,7 @@ pub fn inflateGzip(data: Bytes) -> Result[Bytes, InflateErr] {
     }
     pos += 2;
   }
-  let out = bytes_new();
+  let out = Bytes.new();
   let end = inflateInto(atStart(data, pos), out)?;
   if end + 8 > data.len() {
     return Result::Err(InflateErr { msg: "unexpected end of input", pos: data.len() });
@@ -953,7 +811,7 @@ pub fn inflateGzip(data: Bytes) -> Result[Bytes, InflateErr] {
 
 /// Wrap the stored-block deflate body of `data` in the zlib format.
 pub fn zlibCompressStored(data: Bytes) -> Bytes {
-  let out = bytes_new();
+  let out = Bytes.new();
   // CM = 8, CINFO = 7; FLG = 0x01 makes (CMF*256 + FLG) % 31 == 0.
   out.push(0x78);
   out.push(0x01);
@@ -975,7 +833,7 @@ pub fn zlibCompressStored(data: Bytes) -> Bytes {
 /// zero and OS is 255 ("unknown"): the output is a pure function of the
 /// input, with no host clock involved.
 pub fn gzipCompressStored(data: Bytes) -> Bytes {
-  let out = bytes_new();
+  let out = Bytes.new();
   out.push(0x1F);
   out.push(0x8B);
   out.push(8);
@@ -1008,7 +866,7 @@ pub fn gzipCompressStored(data: Bytes) -> Bytes {
 /// Raw DEFLATE where every block is STORED: 65535-byte chunks, the last one
 /// carrying BFINAL. Bit-exact inverse of `inflateRaw` for every input.
 pub fn deflateStoreRaw(data: Bytes) -> Bytes {
-  let out = bytes_new();
+  let out = Bytes.new();
   let n = data.len();
   if n == 0 {
     out.push(0x01);

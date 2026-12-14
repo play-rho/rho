@@ -43,7 +43,7 @@
 /// The magnitude of `v` as a fresh bignum. A negative `v` yields the zero
 /// magnitude (magnitudes only — see the module header).
 pub fn fromI64(v: i64) -> Array[i64] {
-  let a: Array[i64] = array_new();
+  let a: Array[i64] = Array.new();
   let mut rest = v;
   while rest > 0 {
     a.push(rest & 0x3FFFFFFF);
@@ -62,7 +62,7 @@ pub fn fromDecimalString(s: string) -> Option[Array[i64]] {
   if n == 0 {
     return None;
   }
-  let a: Array[i64] = array_new();
+  let a: Array[i64] = Array.new();
   let mut i = 0;
   while i < n {
     let c = cs[i] as i32;
@@ -84,7 +84,7 @@ pub fn toDecimalString(a: Array[i64]) -> string {
     return "0";
   }
   let mut work = shl(a, 0);
-  let mut chunks: Array[i32] = array_new();
+  let mut chunks: Array[i32] = Array.new();
   while work.len() > 0 {
     let dm = divmodSmall(work, 1000000000);
     work = dm.0;
@@ -142,7 +142,7 @@ pub fn add(a: Array[i64], b: Array[i64]) -> Array[i64] {
   } else {
     a
   };
-  let out: Array[i64] = array_new();
+  let out: Array[i64] = Array.new();
   let mut carry: i64 = 0;
   let mut i = 0;
   while i < long.len() {
@@ -166,9 +166,9 @@ pub fn add(a: Array[i64], b: Array[i64]) -> Array[i64] {
 /// (magnitudes cannot be negative — the module header has the law).
 pub fn sub(a: Array[i64], b: Array[i64]) -> Array[i64] {
   if compare(a, b) < 0 {
-    return array_new();
+    return Array.new();
   }
-  let out: Array[i64] = array_new();
+  let out: Array[i64] = Array.new();
   let mut borrow: i64 = 0;
   let mut i = 0;
   while i < a.len() {
@@ -195,9 +195,9 @@ pub fn sub(a: Array[i64], b: Array[i64]) -> Array[i64] {
 /// overflows i64.
 pub fn mul(a: Array[i64], b: Array[i64]) -> Array[i64] {
   if a.len() == 0 || b.len() == 0 {
-    return array_new();
+    return Array.new();
   }
-  let out: Array[i64] = array_new();
+  let out: Array[i64] = Array.new();
   let total = a.len() + b.len();
   let mut z = 0;
   while z < total {
@@ -273,7 +273,7 @@ pub fn shl(a: Array[i64], k: i32) -> Array[i64] {
   } else {
     0
   };
-  let out: Array[i64] = array_new();
+  let out: Array[i64] = Array.new();
   let mut i = 0;
   while i < limbShift {
     out.push(0);
@@ -309,7 +309,7 @@ pub fn shrRem(a: Array[i64], k: i32) -> (Array[i64], Array[i64]) {
   } else {
     0
   };
-  let rem: Array[i64] = array_new();
+  let rem: Array[i64] = Array.new();
   let mut i = 0;
   while i < limbShift && i < a.len() {
     rem.push(a[i]);
@@ -319,7 +319,7 @@ pub fn shrRem(a: Array[i64], k: i32) -> (Array[i64], Array[i64]) {
     rem.push(a[limbShift] & (1i64 << bitShift) - 1i64);
   }
   trim(rem);
-  let out: Array[i64] = array_new();
+  let out: Array[i64] = Array.new();
   if limbShift >= a.len() {
     let outPair = (out, rem);
     return outPair;
@@ -343,9 +343,9 @@ pub fn shrRem(a: Array[i64], k: i32) -> (Array[i64], Array[i64]) {
 /// limb 2^(left mod 30), the top limb always present.
 pub fn pow2(k: i32) -> Array[i64] {
   if k < 0 {
-    return array_new();
+    return Array.new();
   }
-  let a: Array[i64] = array_new();
+  let a: Array[i64] = Array.new();
   let mut left = k;
   while left >= 30 {
     a.push(0);
@@ -368,7 +368,7 @@ pub fn pow2(k: i32) -> Array[i64] {
 /// the documented answer is (zero, 0), never a trap.
 pub fn divmodSmall(a: Array[i64], d: i64) -> (Array[i64], i64) {
   if d <= 0 || d > 8589934592 {
-    let zero: Array[i64] = array_new();
+    let zero: Array[i64] = Array.new();
     let outPair = (zero, 0i64);
     return outPair;
   }

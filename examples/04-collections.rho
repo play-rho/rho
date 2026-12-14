@@ -2,13 +2,9 @@
 // expect: 142
 
 fn main() -> i32 {
-  let scores: Map[string, i32] = map_new();
-  scores.set("rho", 42);
-  scores.set("wasm", 100);
+  let scores: Map[string, i32] = { "rho": 42, "wasm": 100 };
 
-  let names: Array[string] = array_new();
-  names.push("rho");
-  names.push("wasm");
+  let names: Array[string] = ["rho", "wasm"];
 
   // `for` walks the Array; `match` unwraps the Option a Map lookup returns.
   let mut total = 0;

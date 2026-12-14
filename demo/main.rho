@@ -21,7 +21,7 @@ fn main() -> i32 {
 // The showcase: parse, canonicalize and re-parse a document, then check
 // deep nesting and error reporting.
 fn runDemo() -> i32 {
-  let doc = bytes_new();
+  let doc = Bytes.new();
   docJson(doc);
   let parsed = json::parse(doc);
   let mut v: json::Json = json::Json::Null;
@@ -56,7 +56,7 @@ fn runDemo() -> i32 {
     return 1;
   }
   // 600-deep nesting survives parsing, serialization and re-parsing.
-  let deep = bytes_new();
+  let deep = Bytes.new(1200);
   let mut i = 0;
   while i < 600 {
     pushChar(deep, '[');
@@ -96,7 +96,7 @@ fn runDemo() -> i32 {
     return 1;
   }
   // Malformed input reports a position instead of trapping.
-  let bad = bytes_new();
+  let bad = Bytes.new();
   pushChar(bad, '{');
   pushChar(bad, '"');
   pushChar(bad, 'a');

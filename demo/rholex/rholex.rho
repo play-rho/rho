@@ -267,7 +267,7 @@ fn wordAt(src: Bytes, start: i32, end: i32, w: string) -> bool {
         return false;
       }
     } else {
-      let enc = bytes_new();
+      let enc = Bytes.new();
       text::utf8Push(enc, c as i32);
       let mut k = 0;
       while k < enc.len() {
@@ -605,8 +605,8 @@ fn unterminatedMsg(kind: Kind) -> string {
 // what ends the loop — rho has no labeled break, and the clear IS the
 // stop signal.
 fn scanDelimited(src: Bytes, start: i32, kind: Kind) -> Raw {
-  let frames: Array[i32] = array_new();
-  let depths: Array[i32] = array_new();
+  let frames: Array[i32] = Array.new();
+  let depths: Array[i32] = Array.new();
   let mut msg = "";
   let mut pos = start + 1;
   frames.push(outerFrame(kind));
@@ -1255,13 +1255,13 @@ pub fn lexemeStr(t: srcin::SrcText, tok: Tok) -> string {
 // and json::serialize applies the escape law, line breaks inside a lexeme
 // included (the two-character \n escape is what JSON requires of them).
 fn printToken(t: srcin::SrcText, tok: Tok) {
-  let lex = bytes_new();
+  let lex = Bytes.new();
   let mut i = tok.start;
   while i < tok.end {
     lex.push(t.src.get(i));
     i += 1;
   }
-  let members: Array[json::Member] = array_new();
+  let members: Array[json::Member] = Array.new();
   members.push(json::Member { key: "col".into_bytes(), val: json::Json::Int(tok.col as i64) });
   members.push(json::Member { key: "kind".into_bytes(), val: json::Json::Str(kindName(tok.kind).into_bytes()) });
   members.push(json::Member { key: "lexeme".into_bytes(), val: json::Json::Str(lex) });

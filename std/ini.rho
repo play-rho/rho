@@ -162,7 +162,7 @@ fn findKey(p: IniPlan, src: Bytes, sec: i32, a: i32, b: i32) -> i32 {
 /// section. `Result::Err(IniErr)` carries the message and the 1-based line
 /// and byte column of the offending byte; nothing traps.
 pub fn parse(src: Bytes) -> Result[IniPlan, IniErr] {
-  let mut plan = IniPlan { segs: array_new(), valStart: array_new(), valEnd: array_new(), keyStart: array_new(), keyEnd: array_new(), secNameStart: array_new(), secNameEnd: array_new(), secItems: array_new() };
+  let mut plan = IniPlan { segs: Array.new(), valStart: Array.new(), valEnd: Array.new(), keyStart: Array.new(), keyEnd: Array.new(), secNameStart: Array.new(), secNameEnd: Array.new(), secItems: Array.new() };
 
   let mut pos = bytesio::bomSkip(src);
   let mut line = 1;
@@ -231,7 +231,7 @@ pub fn parse(src: Bytes) -> Result[IniPlan, IniErr] {
                 } else {
                   plan.secNameStart.push(na);
                   plan.secNameEnd.push(nb);
-                  let items: Array[i32] = array_new();
+                  let items: Array[i32] = Array.new();
                   plan.secItems.push(items);
                   curSection = plan.secNameStart.len() - 1;
                 }
@@ -405,7 +405,7 @@ pub fn parse(src: Bytes) -> Result[IniPlan, IniErr] {
                 if curSection < 0 {
                   plan.secNameStart.push(lineStart);
                   plan.secNameEnd.push(lineStart);
-                  let items: Array[i32] = array_new();
+                  let items: Array[i32] = Array.new();
                   plan.secItems.push(items);
                   curSection = 0;
                 }
@@ -499,7 +499,7 @@ fn pushSegs(src: Bytes, p: IniPlan, from: i32, to: i32, out: Bytes) {
 /// The name of section `s`, empty when the section is the top-level ""
 /// one or s is out of range.
 pub fn sectionNameBytes(src: Bytes, p: IniPlan, s: i32) -> Bytes {
-  let out = bytes_new();
+  let out = Bytes.new();
   if s < 0 || s >= p.secNameStart.len() {
     return out;
   }
@@ -510,7 +510,7 @@ pub fn sectionNameBytes(src: Bytes, p: IniPlan, s: i32) -> Bytes {
 /// The key bytes of the k-th item of section `s`, in document order
 /// (first position for a duplicated key). Empty when out of range.
 pub fn keyBytes(src: Bytes, p: IniPlan, s: i32, k: i32) -> Bytes {
-  let out = bytes_new();
+  let out = Bytes.new();
   if s < 0 || s >= p.secItems.len() {
     return out;
   }
@@ -526,7 +526,7 @@ pub fn keyBytes(src: Bytes, p: IniPlan, s: i32, k: i32) -> Bytes {
 /// The value bytes of the k-th item of section `s`, unescaped. Empty when
 /// out of range.
 pub fn valueBytes(src: Bytes, p: IniPlan, s: i32, k: i32) -> Bytes {
-  let out = bytes_new();
+  let out = Bytes.new();
   if s < 0 || s >= p.secItems.len() {
     return out;
   }
@@ -641,7 +641,7 @@ fn pushValueJson(src: Bytes, p: IniPlan, i: i32, out: Bytes) {
 /// to value, sections in first-seen order, one line ending in a newline;
 /// an empty document is {}.\n. Reparses with std/json::parse to the same sections.
 pub fn writeJson(src: Bytes, p: IniPlan) -> Bytes {
-  let out = bytes_new();
+  let out = Bytes.new();
   let sections = p.secNameStart.len();
   if sections == 0 {
     pushStr(out, "{}\n");
@@ -811,7 +811,7 @@ fn pushValueIni(src: Bytes, p: IniPlan, i: i32, out: Bytes) {
 /// safe and quoted otherwise. A round-trip fixed point; an empty document
 /// writes zero bytes.
 pub fn writeIni(src: Bytes, p: IniPlan) -> Bytes {
-  let out = bytes_new();
+  let out = Bytes.new();
   let sections = p.secNameStart.len();
   let mut s = 0;
   while s < sections {

@@ -65,8 +65,8 @@ pub struct Omap[K, V] {
 /// An empty map ordered by `less`. `sample` is the value-type witness and is
 /// never stored (module header has the law).
 pub fn omapNew[K, V](sample: V, less: (K, K) -> bool) -> Omap[K, V] {
-  let ks: Array[K] = array_new();
-  let vs: Array[V] = array_new();
+  let ks: Array[K] = Array.new();
+  let vs: Array[V] = Array.new();
   Omap { ks: ks, vs: vs, less: less }
 }
 
@@ -97,8 +97,8 @@ pub fn omapInsert[K, V](m: Omap[K, V], k: K, v: V) -> Omap[K, V] {
     return Omap { ks: m.ks, vs: m.vs, less: m.less };
   }
   let n = m.ks.len();
-  let ks: Array[K] = array_new();
-  let vs: Array[V] = array_new();
+  let ks: Array[K] = Array.new();
+  let vs: Array[V] = Array.new();
   let mut i = 0;
   while i < idx {
     ks.push(m.ks[i]);
@@ -135,8 +135,8 @@ pub fn omapRemove[K, V](m: Omap[K, V], k: K) -> Omap[K, V] {
     return m;
   }
   let n = m.ks.len();
-  let ks: Array[K] = array_new();
-  let vs: Array[V] = array_new();
+  let ks: Array[K] = Array.new();
+  let vs: Array[V] = Array.new();
   let mut i = 0;
   while i < n {
     if i != idx {
@@ -151,7 +151,7 @@ pub fn omapRemove[K, V](m: Omap[K, V], k: K) -> Omap[K, V] {
 /// The keys in key order, as a NEW array (a snapshot; the map's storage is
 /// never aliased into it).
 pub fn omapKeys[K, V](m: Omap[K, V]) -> Array[K] {
-  let out: Array[K] = array_new();
+  let out: Array[K] = Array.new();
   let n = m.ks.len();
   let mut i = 0;
   while i < n {
@@ -164,7 +164,7 @@ pub fn omapKeys[K, V](m: Omap[K, V]) -> Array[K] {
 /// The values in KEY order, as a NEW array — value i belongs to key i of
 /// omapKeys.
 pub fn omapValues[K, V](m: Omap[K, V]) -> Array[V] {
-  let out: Array[V] = array_new();
+  let out: Array[V] = Array.new();
   let n = m.ks.len();
   let mut i = 0;
   while i < n {
@@ -176,7 +176,7 @@ pub fn omapValues[K, V](m: Omap[K, V]) -> Array[V] {
 
 /// The entries as (key, value) pairs in key order, as a NEW array.
 pub fn omapPairs[K, V](m: Omap[K, V]) -> Array[(K, V)] {
-  let out: Array[(K, V)] = array_new();
+  let out: Array[(K, V)] = Array.new();
   let n = m.ks.len();
   let mut i = 0;
   while i < n {

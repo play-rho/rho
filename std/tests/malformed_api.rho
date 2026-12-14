@@ -50,7 +50,7 @@ fn hexDigit(v: i32) -> string {
 // Build document bytes from a source string (ASCII fixtures plus \xNN
 // spellings cover everything the driver needs).
 fn doc(s: string) -> Bytes {
-  let b = bytes_new();
+  let b = Bytes.new();
   for c in s {
     b.push(c as i32);
   }
@@ -71,7 +71,7 @@ fn hxv(c: i32) -> i32 {
 
 // Binary fixture from a hex string (used for the hand-built WAV files).
 fn hx(s: string) -> Bytes {
-  let b = bytes_new();
+  let b = Bytes.new();
   let cs = s.chars();
   let mut i = 0;
   while i + 1 < s.len() {
@@ -82,7 +82,7 @@ fn hx(s: string) -> Bytes {
 }
 
 fn cat(a: Bytes, b: Bytes) -> Bytes {
-  let out = bytes_new();
+  let out = Bytes.new();
   let mut i = 0;
   while i < a.len() {
     out.push(a[i]);
@@ -165,7 +165,7 @@ fn wrep(b: Bytes) -> string {
 
 // Copy of `b` with byte `i` replaced by `v` (one corruption at a time).
 fn patch(b: Bytes, i: i32, v: i32) -> Bytes {
-  let out = bytes_new();
+  let out = Bytes.new();
   let mut k = 0;
   while k < b.len() {
     if k == i {
@@ -190,7 +190,7 @@ fn patch2(b: Bytes, i: i32, v: i32) -> Bytes {
 
 // The bytes of `b` past index `n` (a truncated file).
 fn cutFrom(b: Bytes, n: i32) -> Bytes {
-  let out = bytes_new();
+  let out = Bytes.new();
   let mut k = 0;
   while k < n {
     out.push(b[k]);
@@ -201,9 +201,7 @@ fn cutFrom(b: Bytes, n: i32) -> Bytes {
 
 // A canonical 8-bit mono file: RIFF/fmt(16)/data(2 bytes: 2 samples).
 fn baseWav() -> Bytes {
-  let samples = array_new();
-  samples.push(100);
-  samples.push(-100);
+  let samples = [100, -100];
   wav::write(8000, 1, 8, samples)
 }
 
@@ -220,7 +218,7 @@ fn main() -> i32 {
   println("j9=${jrep(doc("1e400"))}");
   println("j10=${jrep(doc("nul"))}");
   println("j11=${jrep(doc(nest(600)))}");
-  println("j12=${jrep(bytes_new())}");
+  println("j12=${jrep(Bytes.new())}");
 
   // --- csv: BOM, raw CRLF (a lone \r is data), strictness, counts -------
   println("c1=${crep(cat(hx("efbbbf"), doc("a,b\n1,2\n")))}");
@@ -228,7 +226,7 @@ fn main() -> i32 {
   println("c3=${crep(doc("a\"b\n"))}");
   println("c4=${crep(doc("a,b\n1\n"))}");
   println("c5=${crep(doc("a,\"b\n"))}");
-  println("c6=${crep(bytes_new())}");
+  println("c6=${crep(Bytes.new())}");
   println("c7=${crep(doc("a,\n"))}");
   println("c8=${crep(doc("a\n\n1\n"))}");
   println("c9=${crep(doc("x," + repeat("y", 3000) + "\n"))}");
@@ -247,7 +245,7 @@ fn main() -> i32 {
   let w = baseWav();
   println("wlen=${w.len()}");
   println("w1=${wrep(w)}");
-  println("w2=${wrep(bytes_new())}");
+  println("w2=${wrep(Bytes.new())}");
   println("w3=${wrep(cutFrom(w, 8))}");
   println("w4=${wrep(patch(w, 0, 0x58))}");
   println("w5=${wrep(patch(w, 8, 0x58))}");

@@ -26,7 +26,7 @@ fn dec64(s: string) -> Bytes {
   match base64::decode(s) {
     Result::Ok(b) => b,
     Result::Err(_) => {
-      bytes_new()
+      Bytes.new()
     },
   }
 }

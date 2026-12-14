@@ -1378,6 +1378,26 @@ fn main() -> i32 {
   ["bytes/new-cap-reserves",
     'fn main() -> i32 {\n  let b: Bytes = Bytes.new(4096);\n  let mut i = 0;\n  while i < 4096 {\n    b.push(65);\n    i += 1;\n  }\n  return b.len() - 4096;\n}\n',
     "", 0],
+  // The std migration's byte law: the `Type.new()` sugar and the bare
+  // `*_new()` spellings it names compile to EXACTLY the same module — same
+  // length, not one differing byte (both spellings are 11/9/9/10 chars, so
+  // even the embedded source offsets stay put; maxDiffBytes 0 pins that).
+  // A red here means the sugar stopped being a pure rename in the lowerer,
+  // which would break every byte-identical pin the std migration made.
+  ["sugar/rename-byte-identical",
+    'fn main() -> i32 {\n  let a: Array[i32] = Array.new();\n  let m: Map[string, i32] = Map.new();\n  let s: Set[string] = Set.new();\n  let b: Bytes = Bytes.new();\n  a.push(2);\n  m.set("m", 3);\n  s.add("s");\n  b.push(4);\n  return a.len() + m.len() + s.len() + b.len();\n}\n',
+    "CODE-EQ",
+    { twin: 'fn main() -> i32 {\n  let a: Array[i32] = array_new();\n  let m: Map[string, i32] = map_new();\n  let s: Set[string] = set_new();\n  let b: Bytes = bytes_new();\n  a.push(2);\n  m.set("m", 3);\n  s.add("s");\n  b.push(4);\n  return a.len() + m.len() + s.len() + b.len();\n}\n',
+      maxDiffBytes: 0 }],
+  // The set-literal twin of lit/map-literal-eq-builtin, on the shape the
+  // showcase migration used (a fixed add-chain becoming one literal): same
+  // length, insert call sequence identical, residual bytes are the staging
+  // glue the literal front-end shares with the map literal.
+  ["sugar/set-literal-eq-add-chain",
+    'fn main() -> i32 {\n  let seen: Set[string] = { "wasm", "rho", "wasm" };\n  return seen.len();\n}\n',
+    "CODE-EQ",
+    { twin: 'fn main() -> i32 {\n  let seen: Set[string] = Set.new();\n  seen.add("wasm");\n  seen.add("rho");\n  seen.add("wasm");\n  return seen.len();\n}\n',
+      maxDiffBytes: 120 }],
   // The capacity claim made observable: preallocating 200k appends costs
   // materially fewer memory pages than growing from the 8-byte starter
   // (doubling reallocates ~15 times and briefly holds old + new buffers;

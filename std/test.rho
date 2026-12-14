@@ -83,7 +83,7 @@ pub struct Suite {
 
 /// An empty suite: nothing checked, nothing failed.
 pub fn suiteNew() -> Suite {
-  let fails: Array[string] = array_new();
+  let fails: Array[string] = Array.new();
   Suite { fails: fails, checks: 0 }
 }
 

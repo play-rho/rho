@@ -39,7 +39,7 @@ fn blankRunMax() -> i32 {
 // are therefore dropped (they carry no tokens or records), and a
 // mid-input blank run longer than blankRunMax() would truncate there.
 pub fn readAllLines() -> Array[string] {
-  let lines: Array[string] = array_new();
+  let lines: Array[string] = Array.new();
   let mut blanks = 0;
   while blanks < blankRunMax() {
     let line = read_line();
@@ -75,10 +75,10 @@ pub struct SrcText {
 // the printers slice ranges with. A source whose last line has no
 // newline gains one, which no token or record depends on.
 pub fn buildSrc(lines: Array[string]) -> SrcText {
-  let src = bytes_new();
-  let lcs: Array[Array[char]] = array_new();
-  let lbs: Array[i32] = array_new();
-  let lss: Array[i32] = array_new();
+  let src = Bytes.new();
+  let lcs: Array[Array[char]] = Array.new();
+  let lbs: Array[i32] = Array.new();
+  let lss: Array[i32] = Array.new();
   for line in lines {
     lss.push(src.len());
     let chars = line.chars();

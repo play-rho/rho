@@ -13,7 +13,7 @@ import "../json.rho";
 // Build document bytes from a source string (scalars pushed as values;
 // fixtures are ASCII except where a case needs UTF-8).
 fn doc(s: string) -> Bytes {
-  let b = bytes_new();
+  let b = Bytes.new();
   for c in s {
     b.push(c as i32);
   }
@@ -23,7 +23,7 @@ fn doc(s: string) -> Bytes {
 // Build document bytes from a source string, UTF-8 encoding every
 // scalar, so multi-byte fixtures reach the parser the way bytes do.
 fn docUtf8(s: string) -> Bytes {
-  let b = bytes_new();
+  let b = Bytes.new();
   for c in s {
     let cp = c as i32;
     if cp < 0x80 {
@@ -145,7 +145,7 @@ fn main() -> i32 {
   println("p9=${verdict(doc("  spaced  ,x\n"))}"); // whitespace is data
   println("p10=${verdict(doc("a;\"semi;colon\"\n"))}"); // semicolons are data
   // BOM: the raw mark and the mangled mark read_line produces.
-  let mut rawBom = bytes_new();
+  let mut rawBom = Bytes.new();
   rawBom.push(0xEF);
   rawBom.push(0xBB);
   rawBom.push(0xBF);
@@ -156,7 +156,7 @@ fn main() -> i32 {
     i += 1;
   }
   println("p11=${verdict(rawBom)}");
-  let mut mBom = bytes_new();
+  let mut mBom = Bytes.new();
   let mut k = 0;
   while k < 3 {
     mBom.push(0xEF);

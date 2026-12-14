@@ -36,7 +36,7 @@ fn show64(r: Result[(i64, i32), bytesio::BIOErr]) -> string {
 
 fn main() -> i32 {
   // A fixed 8-byte fixture: 0F BB 90 12 34 56 78 9A.
-  let mut b = bytes_new();
+  let mut b = Bytes.new();
   b.push(0x0F);
   b.push(0xBB);
   b.push(0x90);

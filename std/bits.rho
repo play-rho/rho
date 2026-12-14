@@ -61,12 +61,12 @@ pub struct BitW {
 
 /// An MSB-first writer with an empty output and no pending bits.
 pub fn writerMSB() -> BitW {
-  BitW { out: bytes_new(), acc: 0, n: 0, msb: true }
+  BitW { out: Bytes.new(), acc: 0, n: 0, msb: true }
 }
 
 /// An LSB-first writer, same shape.
 pub fn writerLSB() -> BitW {
-  BitW { out: bytes_new(), acc: 0, n: 0, msb: false }
+  BitW { out: Bytes.new(), acc: 0, n: 0, msb: false }
 }
 
 /// Total bits written so far, pending bits included: 8 * len(out) + n.

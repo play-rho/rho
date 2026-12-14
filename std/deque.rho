@@ -64,7 +64,7 @@ pub struct Pop[T] {
 /// `sample` is only the element-type witness and is never stored: the type
 /// parameter rides in on a value (`deque::new(0)` is a `Deque[i32]`).
 pub fn new[T](sample: T) -> Deque[T] {
-  let buf: Array[Option[T]] = array_new();
+  let buf: Array[Option[T]] = Array.new();
   let none: Option[T] = Option::None;
   let mut i = 0;
   while i < 4 {
@@ -83,7 +83,7 @@ pub fn from[T](items: Array[T]) -> Deque[T] {
   } else {
     4
   };
-  let buf: Array[Option[T]] = array_new();
+  let buf: Array[Option[T]] = Array.new();
   let none: Option[T] = Option::None;
   let mut i = 0;
   while i < cap {
@@ -117,7 +117,7 @@ pub fn capacity[T](d: Deque[T]) -> i32 {
 
 /// The elements, front to back, as a NEW array.
 pub fn toFrontArray[T](d: Deque[T]) -> Array[T] {
-  let out: Array[T] = array_new();
+  let out: Array[T] = Array.new();
   let mut i = 0;
   while i < d.len {
     match d.buf[(d.head + i) % d.buf.len()] {
@@ -235,7 +235,7 @@ fn growIfFull[T](d: Deque[T]) -> Deque[T] {
   if d.len < cap {
     return d;
   }
-  let mut buf: Array[Option[T]] = array_new();
+  let mut buf: Array[Option[T]] = Array.new();
   let none: Option[T] = Option::None;
   let mut i = 0;
   while i < 2 * cap {

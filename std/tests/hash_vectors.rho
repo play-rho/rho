@@ -11,7 +11,7 @@ import "../hash.rho";
 // The UTF-8 bytes of `s`, one code point at a time (the same encoding the
 // string entry points run internally).
 fn bytesOf(s: string) -> Bytes {
-  let out: Bytes = bytes_new();
+  let out: Bytes = Bytes.new();
   let cs = s.chars();
   let mut i = 0;
   while i < cs.len() {
@@ -63,7 +63,7 @@ fn main() -> i32 {
   // Bytes entry points agree with the string entry points on the same
   // bytes: "héllo 😀" is h, c3 a9, l, l, o, space, then f0 9f 98 80 for
   // the emoji. Build those bytes by hand.
-  let mut raw: Bytes = bytes_new();
+  let mut raw: Bytes = Bytes.new();
   raw.push(0x68);
   raw.push(0xC3);
   raw.push(0xA9);
@@ -82,8 +82,8 @@ fn main() -> i32 {
   println(hash::u32Hex(hash::fnv1a32Bytes(raw)));
 
   // Empty Bytes input: FNV stays at the offset basis, CRC folds to 0.
-  println(hash::u64Hex(hash::fnv1a64Bytes(bytes_new())));
-  println(hash::u32Hex(hash::crc32Bytes(bytes_new())));
+  println(hash::u64Hex(hash::fnv1a64Bytes(Bytes.new())));
+  println(hash::u32Hex(hash::crc32Bytes(Bytes.new())));
 
   // Hex helpers: unsigned spelling of the largest values.
   println(hash::u32Hex(-1));
@@ -93,7 +93,7 @@ fn main() -> i32 {
   // Adler-32: the zlib check value and the canonical small vectors, over
   // the same bytes through the single Bytes entry point.
   println(hash::u32Hex(hash::adler32(bytesOf("123456789"))));
-  println(hash::u32Hex(hash::adler32(bytes_new())));
+  println(hash::u32Hex(hash::adler32(Bytes.new())));
   println(hash::u32Hex(hash::adler32(bytesOf("a"))));
   println(hash::u32Hex(hash::adler32(bytesOf("Wikipedia"))));
   println(hash::u32Hex(hash::adler32(raw)));
@@ -129,7 +129,7 @@ fn main() -> i32 {
   let sk1 = 0x0f0e0d0c0b0a0908i64;
   let mut sn = 0;
   while sn <= 14 {
-    let mut sb = bytes_new();
+    let mut sb = Bytes.new();
     let mut si = 0;
     while si < sn {
       sb.push(si);

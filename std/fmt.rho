@@ -160,7 +160,7 @@ pub fn i64(v: i64, s: Spec) -> string {
 // most negative i64 never needs negating.
 fn digitsRadix(v: i64, radix: i32, upper: bool) -> string {
   let r = radix as i64;
-  let mut parts: Array[string] = array_new();
+  let mut parts: Array[string] = Array.new();
   let mut x = v;
   if x == 0 {
     return "0";
