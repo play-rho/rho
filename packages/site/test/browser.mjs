@@ -464,6 +464,53 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       await page.close();
       console.log(`${name}: ${join(out, `${name}.png`)}`);
     }
+
+    // The shared chrome's own states, for the visual check: the theme
+    // toggle's light (pinned, not the OS's), the phone nav drawer, and the
+    // site search dialog with results.
+    const chromeShots = [
+      ["chrome-theme-light", "/", 1280, 900, "dark", async (page) => {
+        await page.click("#theme-toggle");
+        await page.waitFor("document.documentElement.dataset.theme === 'light'");
+      }],
+      ["chrome-nav-drawer", "/guide/", 390, 844, "light", async (page) => {
+        await page.click("#nav-toggle");
+        await page.waitFor("document.querySelector('#nav-toggle').getAttribute('aria-expanded') === 'true'");
+      }],
+      ["chrome-search", "/", 1280, 900, "dark", async (page) => {
+        await page.evaluate(
+          "(() => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', metaKey: true, bubbles: true, cancelable: true })); return true; })()",
+        );
+        await page.waitFor("document.querySelector('.search-dialog')?.open === true");
+      }],
+      ["chrome-search-results", "/guide/", 1280, 900, "dark", async (page) => {
+        await page.evaluate(
+          "(() => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', metaKey: true, bubbles: true, cancelable: true })); return true; })()",
+        );
+        await page.waitFor("document.querySelector('.search-dialog')?.open === true");
+        await page.type(".search-input", "tuples");
+        await page.waitFor("document.querySelectorAll('.search-result').length > 0");
+      }],
+    ];
+    for (const [name, path, width, height, colorScheme, prepare] of chromeShots) {
+      const page = await browser.open({ url: `${server.origin}${path}`, width, height, colorScheme });
+      try {
+        await page.waitFor("document.readyState === 'complete'");
+        await prepare(page);
+        await page.screenshot(join(out, `${name}.png`), {
+          x: 0,
+          y: 0,
+          width,
+          height,
+        });
+        if (page.problems.length > 0) {
+          console.log(`${name}: page problems:\n  ${page.problems.join("\n  ")}`);
+        }
+        console.log(`${name}: ${join(out, `${name}.png`)}`);
+      } finally {
+        await page.close();
+      }
+    }
   } finally {
     await browser.close();
     await server.close();

@@ -90,12 +90,17 @@ describe("built website", () => {
   it("carries no work-log or status-diary sections", () => {
     for (const page of pagePaths) {
       const html = readFileSync(join(DIST, page), "utf8");
-      // The changelog page is the one page whose body is, by definition, the
+      // The policy this test expresses: a page may not read like a diary of
+      // what got finished recently or of what does not exist yet. The
+      // changelog page is the one page whose body is, by definition, the
       // repository's release notes: CHANGELOG.md entries legitimately quote
-      // older site sections ("Honest status") and use the word "roadmap" in
-      // their historical prose. The ban is about a marketing page reading
-      // like a diary, not about the changelog existing; every other page
-      // stays under it in full.
+      // older site sections ("Honest status") and past-status wording in
+      // their historical prose; every other page stays under the ban in full.
+      // The spec page's "7 · Roadmap" section is NOT a violation: it is the
+      // port of spec/overview.md's own "## 6. Roadmap" — a two-bullet version
+      // plan (0.1 closed its gaps, 0.2 self-hosts) — and the port is pinned
+      // in the markdown-sources test below, like the safety section's. The
+      // word itself is therefore not banned; the diary shapes are.
       const banned =
         page === "changelog/index.html"
           ? []
@@ -103,7 +108,6 @@ describe("built website", () => {
               "Honest status",
               "Works today",
               "Does not exist yet",
-              "roadmap",
               "not on npm",
               "not on the Marketplace",
             ];
@@ -149,6 +153,67 @@ describe("built website", () => {
     }
   });
 
+  it("ships every translatable element's English fallback equal to its dictionary value", () => {
+    // The HTML is the no-JS and pre-JS state of every page: what ships as the
+    // element's text (data-i18n / data-i18n-html) or attribute (the pairs of
+    // data-i18n-attr) must BE the copy layer's English value — never a
+    // placeholder, a stale paraphrase, or an empty shell. Whitespace is the
+    // one allowed difference (source lines wrap; dictionary strings do not).
+    const normalize = (text) => text.replace(/\s+/g, " ").trim();
+    const unescape = (text) =>
+      text
+        .replaceAll("&lt;", "<")
+        .replaceAll("&gt;", ">")
+        .replaceAll("&quot;", '"')
+        .replaceAll("&#39;", "'")
+        // A no-break space in the HTML is the dictionary's plain space,
+        // wherever the shipped copy keeps a label from wrapping.
+        .replaceAll("&nbsp;", " ")
+        .replaceAll("&amp;", "&");
+    for (const { path, layers } of PAGES) {
+      const html = readFileSync(join(DIST, path), "utf8");
+      const merged = Object.assign({}, ...layers.map((layer) => layer.en));
+      // Text elements: data-i18n (textContent) and data-i18n-html (innerHTML).
+      // A nested element of the same tag would defeat the non-greedy close;
+      // the pages don't have one, and the guard refuses to guess.
+      for (const [, tag, head, key, inner] of html.matchAll(
+        /<([a-z0-9]+)((?:"[^"]*"|[^>"])*\bdata-i18n(?:-html)?="([^"]+)"(?:"[^"]*"|[^>"])*)>([\s\S]*?)<\/\1>/g,
+      )) {
+        if (inner.includes(`<${tag}`)) {
+          throw new Error(`${path}: the guard cannot read a nested <${tag}> under a data-i18n key`);
+        }
+        assert.ok(key in merged, `${path}: key '${key}' is missing from the page's copy`);
+        assert.equal(
+          unescape(normalize(inner)),
+          normalize(merged[key]),
+          `${path}: the shipped fallback for '${key}' drifted from the dictionary's English`,
+        );
+      }
+      // Attribute pairs: "attr:key;attr2:key2", compared per attribute.
+      for (const [, tag, list] of html.matchAll(
+        /(<[a-z0-9]+\s(?:"[^"]*"|[^>"])*\bdata-i18n-attr="([^"]+)"(?:"[^"]*"|[^>"])*)(?:\/?)>/g,
+      )) {
+        const attributeValues = new Map(
+          [...tag.matchAll(/\s([a-zA-Z][\w:-]*)="([^"]*)"/g)].map((m) => [m[1], m[2]]),
+        );
+        for (const pair of list.split(";")) {
+          const separator = pair.indexOf(":");
+          if (separator <= 0) continue;
+          const attribute = pair.slice(0, separator).trim();
+          const key = pair.slice(separator + 1).trim();
+          assert.ok(key in merged, `${path}: key '${key}' is missing from the page's copy`);
+          const shipped = attributeValues.get(attribute);
+          assert.ok(shipped !== undefined, `${path}: '${attribute}' is not on the element carrying '${key}'`);
+          assert.equal(
+            unescape(normalize(shipped)),
+            normalize(merged[key]),
+            `${path}: the shipped ${attribute} for '${key}' drifted from the dictionary's English`,
+          );
+        }
+      }
+    }
+  });
+
   it("links the in-site pages, never the markdown sources", () => {
     for (const page of pagePaths) {
       const html = readFileSync(join(DIST, page), "utf8");
@@ -181,6 +246,14 @@ describe("built website", () => {
       assert.ok(spec.includes(sentinel), `the spec safety section drifted from the README: '${sentinel}'`);
     }
     assert.ok(spec.includes('id="safety"'), "the spec safety section anchor exists");
+    // The spec page's version-plan section is the overview.md's own Roadmap
+    // (the source document carries it; the page ports it) — pinned from both
+    // sides so a drift in either fails loudly.
+    const overview = readFileSync(join(SITE, "../../spec/overview.md"), "utf8");
+    assert.ok(overview.includes("## 6. Roadmap"), "the overview's roadmap section is the source of truth");
+    for (const sentinel of ["7 · Roadmap", "compile rho with rho"]) {
+      assert.ok(spec.includes(sentinel), `the spec roadmap port drifted from the overview: '${sentinel}'`);
+    }
     const interop = readFileSync(join(DIST, "interop/index.html"), "utf8");
     assert.ok(interop.includes('href="../spec/#safety"'), "the interop contract points at the in-site safety section");
   });
@@ -577,7 +650,25 @@ describe("built website", () => {
     // by the build, and the script reads it back from there. A std-library
     // card's units ride as data-needs assets the build copies beside the
     // pages instead.
+    // 20.6 -> 22.7: the guide gained four sections (enums, tuples, multi-
+    // file programs with the first data-project card, tests with the std
+    // test convention) — the delta is their bilingual copy plus the
+    // project-card compile path; the new cards' sources are static HTML,
+    // and the test card's std/test.rho rides as a data-needs asset, so the
+    // example payload did not grow. The 32 ceiling stands.
     assert.ok(gzipKb("docs.js") < 32, "docs.js grew past its budget");
+    // The shared chrome: theme toggle, mobile nav disclosure, and the site
+    // search dialog (its index is a separate fetch). It is standalone by
+    // design — every page loads it, it imports nothing from the page
+    // bundles. Measured 2.3 KB gzip; 4 covers the dialog's remaining work.
+    assert.ok(gzipKb("chrome.js") < 4, "chrome.js grew past its budget");
+    // The search index: one entry per page and per id'd section (title,
+    // root-relative URL with anchor, page label, a prose snippet — code
+    // blocks excluded). It is the pages' own text read back at build time,
+    // so it scales with the docs, not with anything else. Measured 11.0 KB
+    // gzip over 111 entries; 14 covers a few more sections per page.
+    const searchIndex = gzipSync(readFileSync(join(DIST, "search-index.json"))).length / 1024;
+    assert.ok(searchIndex < 14, `search-index.json grew past its budget (${searchIndex.toFixed(2)})`);
     // The interop page's script: i18n machinery, the demo's compile step and
     // its boundary table rows (validation word-for-word with the generated
     // glue), and the worker round trip. Measured 9.6 KB gzip; 9.6 -> 10.5:
@@ -624,7 +715,13 @@ describe("website in a real browser", () => {
       // 25 -> 26: the flow section embeds 28-loop-labels.rho, the runnable
       // label demo its new body3 paragraph teaches (the card costs no bundle
       // weight: every example already rides in docs.js as data).
-      assert.equal(report.cards.length, 26, "every guide card runs");
+      // 26 -> 30: four sections joined — enums (an inline card: payloads,
+      // match, Option/Result and ?), tuples (22-tuples-and-operators.rho),
+      // several-files-one-program (the first data-project card: main.rho +
+      // geometry.rho compile as one project, like the CLI compiles a
+      // directory), and tests (a *.test.rho card running std/test.rho's
+      // Suite through data-needs).
+      assert.equal(report.cards.length, 30, "every guide card runs");
       for (const card of report.cards) {
         assert.equal(card.state, "done", `${card.name}: ${card.output}`);
         const want = badgeExpect(card.expect);
@@ -663,6 +760,13 @@ describe("website in a real browser", () => {
       );
       assert.equal(titles.length, playgroundExamples.length);
       assert.ok(titles.some(([, text]) => text === "Fibonacci"), "the English titles are shown");
+      // Every card sits inside a themed group section's grid: a card that
+      // escapes its section (it has happened) renders as a stray block
+      // between groups and loses its grid place.
+      const stray = await page.evaluate(
+        "[...document.querySelectorAll('.example-entry')].filter((entry) => entry.closest('section.examples-group') === null || entry.closest('.examples-grid') === null).map((entry) => entry.querySelector('[data-example]')?.dataset.example)",
+      );
+      assert.deepEqual(stray, [], "every example card lives in a group section's grid");
       await page.click(".lang-btn[data-lang-choice='zh']");
       await page.waitFor("document.documentElement.lang === 'zh-CN'");
       const zhTitles = await page.evaluate(
@@ -908,6 +1012,221 @@ describe("website in a real browser", () => {
           await page.close();
         }
       }
+    }
+  });
+
+  it("the theme toggle cycles the scheme, persists, and starts from the OS preference", { skip }, async () => {
+    const page = await browser.open({ url: `${server.origin}/guide/`, colorScheme: "dark" });
+    try {
+      await page.waitFor("document.readyState === 'complete'");
+      // Dark is the default; with no explicit choice the page follows the OS,
+      // and the button reflects the scheme on display.
+      assert.equal(
+        await page.evaluate("document.documentElement.dataset.theme ?? ''"),
+        "",
+        "without a saved choice the page follows the OS (dark here, so no pin)",
+      );
+      assert.equal(
+        await page.evaluate("getComputedStyle(document.body).color"),
+        "rgb(233, 238, 245)",
+        "dark is showing (--text dark)",
+      );
+      assert.equal(
+        await page.evaluate("document.querySelector('#theme-toggle').getAttribute('aria-pressed')"),
+        "true",
+      );
+      assert.equal(
+        await page.evaluate("document.querySelector('#theme-toggle').getAttribute('aria-label')"),
+        "Switch to the light theme",
+      );
+
+      // One click pins light: the tokens swap, the choice persists, the
+      // button flips its pressed state and its label.
+      await page.click("#theme-toggle");
+      await page.waitFor("document.documentElement.dataset.theme === 'light'");
+      assert.equal(
+        await page.evaluate("getComputedStyle(document.body).color"),
+        "rgb(23, 34, 46)",
+        "light is showing (--text light)",
+      );
+      assert.equal(
+        await page.evaluate("document.querySelector('#theme-toggle').getAttribute('aria-pressed')"),
+        "false",
+      );
+      assert.equal(
+        await page.evaluate("document.querySelector('#theme-toggle').getAttribute('aria-label')"),
+        "Switch to the dark theme",
+      );
+      assert.equal(await page.evaluate("localStorage.getItem('rho.theme')"), "light");
+
+      // Another page starts from the saved choice, pinned before paint by
+      // the inline head script — even against the OS preference.
+      const second = await browser.open({ url: `${server.origin}/spec/`, colorScheme: "dark" });
+      try {
+        assert.equal(await second.evaluate("document.documentElement.dataset.theme"), "light");
+        assert.equal(await second.evaluate("getComputedStyle(document.body).color"), "rgb(23, 34, 46)");
+      } finally {
+        await second.close();
+      }
+
+      // Clicking again pins dark, and the explicit dark survives a reload
+      // against the OS's light preference.
+      await page.click("#theme-toggle");
+      await page.waitFor("document.documentElement.dataset.theme === 'dark'");
+      assert.equal(await page.evaluate("localStorage.getItem('rho.theme')"), "dark");
+      const reloaded = await browser.open({ url: `${server.origin}/guide/`, colorScheme: "light" });
+      try {
+        assert.equal(await reloaded.evaluate("document.documentElement.dataset.theme"), "dark");
+        assert.equal(await reloaded.evaluate("getComputedStyle(document.body).color"), "rgb(233, 238, 245)");
+      } finally {
+        await reloaded.close();
+      }
+      assert.deepEqual(page.problems, []);
+    } finally {
+      // The pages of this suite share one browser profile: lift the pin so
+      // every other page follows the OS preference again.
+      await page.evaluate("try { localStorage.removeItem('rho.theme'); } catch {}").catch(() => undefined);
+      await page.close();
+    }
+  });
+
+  it("at phone width the nav folds into a drawer the menu button opens", { skip }, async () => {
+    const page = await browser.open({ url: `${server.origin}/guide/`, width: 390, height: 844 });
+    try {
+      await page.waitFor("document.readyState === 'complete'");
+      // Closed by default: the disclosure reports so, and no nav link takes
+      // space or is reachable.
+      assert.equal(
+        await page.evaluate("document.querySelector('#nav-toggle').getAttribute('aria-expanded')"),
+        "false",
+      );
+      assert.equal(
+        await page.evaluate("document.querySelector('#site-nav a').getBoundingClientRect().width"),
+        0,
+        "a closed drawer's links take no space",
+      );
+      // Open it: every link the wide nav carries — the optional ones
+      // included — becomes a visible row, in the same order.
+      await page.click("#nav-toggle");
+      await page.waitFor("document.querySelector('#nav-toggle').getAttribute('aria-expanded') === 'true'");
+      const links = await page.evaluate(
+        "[...document.querySelectorAll('#site-nav a')].map((a) => [a.textContent.trim(), a.getBoundingClientRect().height > 0])",
+      );
+      assert.equal(links.length, 9, "the drawer carries the full nav");
+      assert.ok(
+        links.every(([, visible]) => visible),
+        `every nav link is a visible row: ${JSON.stringify(links)}`,
+      );
+      assert.equal(
+        await page.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth"),
+        0,
+        "the open drawer must not overflow the viewport",
+      );
+      // Escape closes it and hands focus back to the button.
+      await page.evaluate(
+        "(() => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); return true; })()",
+      );
+      await page.waitFor("document.querySelector('#nav-toggle').getAttribute('aria-expanded') === 'false'");
+      assert.equal(
+        await page.evaluate("document.activeElement === document.querySelector('#nav-toggle')"),
+        true,
+        "escape returns focus to the menu button",
+      );
+      // Choosing a link closes the drawer (navigation is prevented here).
+      await page.click("#nav-toggle");
+      await page.waitFor("document.querySelector('#nav-toggle').getAttribute('aria-expanded') === 'true'");
+      await page.evaluate(
+        "(() => { const a = document.querySelector('#site-nav a'); a.addEventListener('click', (event) => event.preventDefault(), { once: true }); a.click(); return true; })()",
+      );
+      await page.waitFor("document.querySelector('#nav-toggle').getAttribute('aria-expanded') === 'false'");
+      assert.deepEqual(page.problems, []);
+    } finally {
+      await page.close();
+    }
+  });
+
+  it("the site search opens, ranks sections, and lands on the page and anchor", { skip }, async () => {
+    const page = await browser.open({ url: `${server.origin}/guide/` });
+    try {
+      await page.waitFor("document.readyState === 'complete'");
+      // Cmd+K opens the dialog and puts the caret in the field.
+      await page.evaluate(
+        "(() => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', metaKey: true, bubbles: true, cancelable: true })); return true; })()",
+      );
+      await page.waitFor("document.querySelector('.search-dialog')?.open === true");
+      assert.equal(
+        await page.evaluate("document.activeElement === document.querySelector('.search-input')"),
+        true,
+        "the query field takes focus",
+      );
+      // A query names the right section first, with its page labeled.
+      await page.type(".search-input", "tuples");
+      await page.waitFor("document.querySelectorAll('.search-result').length > 0");
+      const top = await page.evaluate(
+        "(() => { const row = document.querySelector('.search-result.is-active'); return [row.querySelector('.search-title').textContent, row.querySelector('.search-page').textContent, row.dataset.url]; })()",
+      );
+      assert.equal(top[0], "Tuples", `the Tuples section leads: ${JSON.stringify(top)}`);
+      assert.equal(top[1], "Guide");
+      assert.equal(top[2], "guide/#tuples");
+      // ArrowDown moves the selection (the query also matches the capstone
+      // section's prose) and ArrowUp brings it back; Enter navigates to the
+      // selected row's anchor.
+      await page.evaluate(
+        "(() => { document.querySelector('.search-input').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true })); return true; })()",
+      );
+      assert.equal(
+        await page.evaluate(
+          "[...document.querySelectorAll('.search-result')].findIndex((row) => row.classList.contains('is-active'))",
+        ),
+        1,
+        "arrow-down moves the selection",
+      );
+      await page.evaluate(
+        "(() => { document.querySelector('.search-input').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true, cancelable: true })); return true; })()",
+      );
+      assert.equal(
+        await page.evaluate(
+          "[...document.querySelectorAll('.search-result')].findIndex((row) => row.classList.contains('is-active'))",
+        ),
+        0,
+        "arrow-up moves the selection back",
+      );
+      await page.evaluate(
+        "(() => { document.querySelector('.search-input').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); return true; })()",
+      );
+      await page.waitFor("location.pathname.endsWith('/guide/') && location.hash === '#tuples'");
+      assert.equal(await page.evaluate("document.querySelector('.search-dialog')?.open ?? false"), false, "the dialog closed behind the navigation");
+
+      // From the same dialog, a query answered by another page lands there:
+      // the std test convention lives on the guide's Tests card and the api
+      // page's test unit, so search for a std-only name and take the api hit.
+      await page.evaluate(
+        "(() => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', metaKey: true, bubbles: true, cancelable: true })); return true; })()",
+      );
+      await page.waitFor("document.querySelector('.search-dialog')?.open === true");
+      await page.type(".search-input", "pqueue");
+      await page.waitFor(
+        "[...document.querySelectorAll('.search-result')].some((row) => row.dataset.url === 'api/#u-pqueue')",
+      );
+      await page.evaluate(
+        "(() => { const row = [...document.querySelectorAll('.search-result')].find((node) => node.dataset.url === 'api/#u-pqueue'); row.click(); return true; })()",
+      );
+      await page.waitFor("location.pathname.endsWith('/api/') && location.hash === '#u-pqueue'");
+      // Escape closes the dialog without navigating.
+      await page.evaluate(
+        "(() => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', metaKey: true, bubbles: true, cancelable: true })); return true; })()",
+      );
+      await page.waitFor("document.querySelector('.search-dialog')?.open === true");
+      await page.evaluate(
+        "(() => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); return true; })()",
+      );
+      await page.waitFor("document.querySelector('.search-dialog')?.open === false");
+      // The topbar's search button opens the same dialog.
+      await page.click("#search-open");
+      await page.waitFor("document.querySelector('.search-dialog')?.open === true");
+      assert.deepEqual(page.problems, []);
+    } finally {
+      await page.close();
     }
   });
 

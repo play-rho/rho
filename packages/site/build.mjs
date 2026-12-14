@@ -18,8 +18,10 @@
  *   dist/assets/interop.js        page script of the interop page
  *   dist/assets/interop-worker.js boundary calls off the interop page's thread
  *   dist/assets/run-worker.js     runs a compiled program off the page thread
+ *   dist/assets/chrome.js         the shared chrome: theme toggle, mobile nav, search
  *   dist/assets/compiler.js       the compiler, loaded on demand by every page
  *   dist/assets/std/<unit>.rho    the std units a runnable card imports
+ *   dist/search-index.json        the site search's entries, read back from the pages
  *
  * Every URL in the output is relative, so the site works from any directory:
  * a local preview, GitHub Pages' `/rho/` sub-path, or a domain root.
@@ -344,6 +346,7 @@ await build({
     join(SRC, "assets", "interop.ts"),
     join(SRC, "assets", "interop-worker.ts"),
     join(SRC, "assets", "run-worker.ts"),
+    join(SRC, "assets", "chrome.ts"),
   ],
   outdir: join(DIST, "assets"),
 });
@@ -751,6 +754,63 @@ function stdUnitsHtml(unitTaglines) {
     );
   }
   return sections.join("\n");
+}
+
+// The site search index: one entry per page and one per id'd section, read
+// back out of the final decorated HTML — the index can only contain what the
+// pages actually ship. The client (assets/chrome.ts) fetches this file when
+// the visitor first opens the search dialog; the text is the pages' English
+// body, and the dialog's own labels are bilingual.
+{
+  const stripTags = (html) =>
+    html
+      .replace(/<pre[\s\S]*?<\/pre>/g, " ") // code rides the page, not the snippet
+      .replace(/<[^>]+>/g, " ")
+      .replaceAll("&lt;", "<")
+      .replaceAll("&gt;", ">")
+      .replaceAll("&amp;", "&")
+      .replace(/\s+/g, " ")
+      .trim();
+  const PAGE_LABELS = new Map([
+    ["index.html", "Home"],
+    ["playground/index.html", "Playground"],
+    ["guide/index.html", "Guide"],
+    ["spec/index.html", "Spec"],
+    ["interop/index.html", "Interop"],
+    ["examples/index.html", "Examples"],
+    ["std/index.html", "Std"],
+    ["api/index.html", "API"],
+    ["changelog/index.html", "Changelog"],
+  ]);
+  const entries = [];
+  for (const [path, html] of pages) {
+    const label = PAGE_LABELS.get(path) ?? path;
+    const url = path.replace(/index\.html$/, "");
+    const title = stripTags(/<title>([\s\S]*?)<\/title>/.exec(html)[1]).replace(/^rho — /, "");
+    const description = /<meta name="description" content="([^"]+)"/.exec(html)?.[1] ?? title;
+    entries.push({ t: title, u: url, p: label, x: stripTags(description).slice(0, 240) });
+    // One entry per id'd section: the heading is the title, the snippet the
+    // section's own prose. A nested section starts a new entry at its own
+    // heading, so a parent's body is measured only up to its first child.
+    const starts = [...html.matchAll(/<section\b[^>]*\bid="([^"]+)"[^>]*>/g)];
+    const mainEnd = html.indexOf("</main>");
+    for (const [at, match] of starts.entries()) {
+      const start = match.index;
+      const end = starts[at + 1]?.index ?? mainEnd;
+      const body = html.slice(start, end);
+      const heading = /<h[1-4][^>]*>([\s\S]*?)<\/h[1-4]>/.exec(body);
+      if (heading === undefined) continue;
+      const headingText = stripTags(heading[1]);
+      const text = stripTags(body.slice(heading.index + heading[0].length));
+      entries.push({
+        t: headingText,
+        u: `${url}#${match[1]}`,
+        p: label,
+        x: text.slice(0, 240),
+      });
+    }
+  }
+  writeFileSync(join(DIST, "search-index.json"), `${JSON.stringify(entries)}\n`);
 }
 
 cpSync(join(SRC, "assets", "site.css"), join(DIST, "assets", "site.css"));
