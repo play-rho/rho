@@ -5069,7 +5069,13 @@ class Lowerer {
       for (const arg of expr.args) this.evalExpr(arg, undefined);
       return;
     }
-    const sig = this.check.functions.get((expr.callee as IdentExpr).name);
+    // An overload-set call resolves to one member: the checker recorded the
+    // winner's mangled name. Without it, the callee's plain name would name
+    // the set's first member for every call.
+    const resolvedOverload = this.check.overloadCalls.get(expr);
+    const sig = this.check.functions.get(
+      resolvedOverload ?? (expr.callee as IdentExpr).name,
+    );
     if (sig === undefined) {
       for (const arg of expr.args) this.evalExpr(arg, undefined);
       return;

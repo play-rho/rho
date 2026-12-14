@@ -476,6 +476,67 @@ type, `byte` or `char` on either side, and function types — is rejected by the
   instantiating new types is stopped by the checker at depth 64 with an error naming
   the type.
 
+### Function overloads
+
+- Several `fn` declarations sharing a name inside one module form an overload set
+  (an impl method never joins — its name stays unique per type). A call resolves
+  at compile time: the candidates with the call's argument count first, then
+  exact parameter types — rho has no implicit conversions, so a cast is how an
+  argument picks a different member. Nothing dispatches at run time: each member
+  lowers to its own internal function and every call site emits a direct call of
+  the member it resolved to.
+- The first declared member keeps the plain name (`f`); every later member takes
+  a `$`-mangled internal name derived mechanically from its parameter types —
+  `f$i64`, `f$(i64, string)`, `f$Array[i32]` — the spellings types print with,
+  `$`-separated. `$` cannot occur in a rho identifier, so a mangled name never
+  collides with a declared function, and two members with different parameter
+  lists always mangle differently. The wasm `name` section carries these
+  human-readable names; a member the inliner folds into its caller leaves no
+  name behind, exactly like any small function.
+- Literal arguments re-infer per candidate. When ONE candidate has the call's
+  arity, its parameter types drive the arguments exactly like a lone function's
+  (`[1, 2]` under an `Array[i64]` parameter pushes i64 elements). When SEVERAL
+  candidates share the arity, the arguments check context-free — each literal
+  takes its own defaults — and a candidate is accepted when every argument type
+  equals its parameter type, or the argument is a type-less literal form that
+  can re-infer under the parameter: an unsuffixed integer literal
+  (`i32`/`i64`/`byte` within the target's range, `f32`/`f64` freely), an
+  unsuffixed float, a collection or tuple literal whose elements re-infer
+  likewise, and a bare `None` (any `Option[_]`). Exactly one accepted candidate
+  wins; none, or more than one, is an error. Two consequences worth knowing: an
+  unsuffixed literal that fits two numeric candidates is ambiguous (`f(1)` over
+  `f(i32)` and `f(i64)` — write `1i32`, or annotate a binding first), and so is
+  an empty `[]` between an `Array[i32]` and an `Array[i64]` member. A literal
+  that mixes its defaults with explicit types (`[1, 2i64]`) reports the
+  mismatch at the element, exactly as the same literal would as a generic
+  call's argument. A constructor call (`Some(1)`) or a struct literal carries
+  its own types, so it matches exactly — no re-inference across candidates.
+- The boundaries, each with its own diagnostic:
+  - a set never mixes with a generic fn — a generic monomorphizes per call
+    site, so its name is unique;
+  - an `extern` cannot join a set from either side — it imports one fixed host
+    function, so same-named functions have nothing to dispatch between;
+  - impl methods are not overloadable — a call dispatches on the receiver's
+    type, so a method name is unique per type;
+  - two declarations with the same arity and parameter types are a redefinition,
+    not an overload — the return type cannot distinguish members, because
+    resolution looks only at the arguments;
+  - a `pub fn` never joins a set: an export is one un-mangled name in the
+    module ABI — the `rho_abi` section, the generated `.d.ts` and `rho doc`
+    each carry one signature per export — so a second spelling would need name
+    mangling across every consumer of the module. That is a deliberate 0.1.x
+    boundary: pub names stay unique, and overloading is for private helpers.
+    The rejection is a compile error on both members' orders, and `rho doc`
+    (which renders the pub surface from the AST without running the checker)
+    refuses the same files under the same message;
+  - a bare set name used as a value (`let g = f;`) is rejected — there is no
+    single function to wrap, and rho has no call-site pick syntax; call the
+    name with arguments instead.
+- An internal set is invisible to the module's ABI: exports come only from
+  `pub fns`, which cannot join a set, so `rho build --dts`, `rho doc` and the
+  `rho_abi` section of an overload-using program are byte-identical to the
+  same program with the members named apart.
+
 ### Dynamic dispatch: `dyn Trait`
 
 - `dyn Trait` is a first-class type whose values are trait objects: a heap box carrying a

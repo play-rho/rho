@@ -1,5 +1,5 @@
 // title: Structs and traits
-// expect: 4200
+// expect: 5160
 
 struct Order {
   id: i32,
@@ -24,7 +24,28 @@ fn charge(p: dyn Payable) -> i32 {
   p.total()
 }
 
+// Same-named free functions form an overload set: a call
+// resolves by argument count first, then exact parameter
+// types. Each member lowers to its own internal function,
+// so nothing is chosen at run time.
+fn receipt(cents: i32) -> string {
+  "${cents}c"
+}
+
+fn receipt(cents: i32, detailed: bool) -> string {
+  if detailed {
+    "total ${cents} cents"
+  } else {
+    receipt(cents)
+  }
+}
+
 fn main() -> i32 {
   let order = Order { id: 7, cents: 2000 };
-  order.total() + charge(order)
+  let paid = order.total() + charge(order);
+  // receipt(paid) picks the one-argument member;
+  // receipt(paid, true) picks the two-argument one.
+  let short = receipt(paid);
+  let long = receipt(paid, true);
+  short.len() * 1000 + long.len() * 10 + paid % 100
 }

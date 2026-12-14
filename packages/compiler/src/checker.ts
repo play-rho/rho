@@ -360,6 +360,13 @@ export interface CheckResult {
    * call and stores the result back into the place.
    */
   compoundAssignCalls: Map<AssignStmt, string>;
+  /**
+   * Overload-set call sites: the CallExpr resolved to the mangled name of the
+   * member it calls. The lowerer reads this before the callee's plain name —
+   * the first member keeps that name in `functions`, so a call that picked a
+   * later member must be routed to the mangled one.
+   */
+  overloadCalls: Map<CallExpr, string>;
 }
 
 export interface EnumCtorInfo {
@@ -687,9 +694,59 @@ function exportRestriction(name: string, what: string): string {
   return `exported function '${name}' ${what}`;
 }
 
+/**
+ * The pub-overload boundary, as one shared message: a `pub fn` never joins an
+ * overload set, because an export is one un-mangled name in the module ABI.
+ * The checker reports it at collection time (so no module with a pub set is
+ * ever emitted), and `rho doc` — which renders the pub surface from the AST
+ * without running the checker — reuses the exact text to refuse the same
+ * files a compile would refuse.
+ */
+export function pubOverloadMessage(name: string): string {
+  return exportRestriction(
+    name,
+    "cannot join an overload set: an export is one name in the module ABI — the rho_abi section, the generated .d.ts and rho doc each carry one signature per export — so pub fn names must stay unique; overload private helpers instead",
+  );
+}
+
 /** The prefix of every "this extern shape is not supported yet" diagnostic. */
 function externRestriction(name: string, what: string): string {
   return `extern '${name}' ${what}`;
+}
+
+/**
+ * One member of an overload set. The FIRST declared member keeps the set's
+ * plain name (`mangled === set name`); every later member is registered under
+ * `overloadMangledName`.
+ */
+interface OverloadMember {
+  mangled: string;
+  sig: FnSignature;
+  decl: FnDecl;
+}
+
+/** A group of same-named free functions in one module, resolved per call site. */
+interface OverloadSet {
+  /** The registered name every member shares (`f`, or `mod::f`). */
+  name: string;
+  members: OverloadMember[];
+}
+
+/**
+ * The internal name of a non-first overload member: the set's name plus the
+ * member's parameter type spellings, `$`-separated. `$` cannot occur in a rho
+ * identifier, so the mangled name can never collide with a declared function;
+ * parameter type spellings are unique per declared type, so two members with
+ * different parameter lists always mangle differently. The name stays
+ * human-readable in the wasm `name` section (`render$Array[i32]$i64`).
+ */
+function overloadMangledName(base: string, params: { type: RhoType }[]): string {
+  return `${base}$${params.map((p) => typeName(p.type)).join("$")}`;
+}
+
+/** The `name(params) -> ret` spelling diagnostics use to list overload members. */
+function overloadSigSpelling(name: string, sig: FnSignature): string {
+  return `'${name}(${sig.params.map((p) => typeName(p.type)).join(", ")}) -> ${typeName(sig.returnType)}'`;
 }
 
 /**
@@ -996,6 +1053,13 @@ class Checker {
   readonly operatorCalls = new Map<Expr, string>();
   /** Compound assignments lowered to an operator-trait call (see CheckResult). */
   readonly compoundAssignCalls = new Map<AssignStmt, string>();
+  /**
+   * Overload-set call sites: the CallExpr resolved to the mangled function
+   * name of the winning member (the first member's mangled name is the set's
+   * plain name, so only calls that picked a later member differ from the
+   * written callee name).
+   */
+  readonly overloadCalls = new Map<CallExpr, string>();
 
   /** Registered trait declarations. */
   private traits = new Map<string, TraitDecl>();
@@ -1016,6 +1080,21 @@ class Checker {
   private genericTraitImpls = new Map<string, Map<string, ImplDecl>>();
   /** Current `Self` type when resolving inside an `impl` block. */
   private currentSelfType: RhoType | undefined;
+
+  // ------------------------------------------------------------------
+  // Function overloads (intra-module free functions; see collectFnSignatures)
+  // ------------------------------------------------------------------
+
+  /**
+   * Overload sets, keyed by the set's registered name (`f`, or `mod::f` for a
+   * set declared inside an imported file). The FIRST declared member keeps the
+   * plain name in `functions`/`fnDecls`; every later member is registered
+   * under a `$`-mangled name derived from its parameter types, so lowering
+   * sees one distinct callee per member. A set never mixes with a generic fn
+   * or an extern: both shapes are rejected at collection with their own
+   * diagnostic.
+   */
+  private overloadSets = new Map<string, OverloadSet>();
 
   // ------------------------------------------------------------------
   // Generic declarations (monomorphized on use; see instantiateUserType)
@@ -1806,8 +1885,11 @@ class Checker {
       return { kind: "error" };
     }
     if (!canBeTraitObject(traitDecl)) {
+      const why = OPERATOR_TRAIT_NAMES.has(typeExpr.name)
+        ? `the operator traits declare their methods over 'Self', which only the implementing type resolves`
+        : `a method signature names 'Self', which only the implementing type resolves`;
       this.error(
-        `'dyn ${typeExpr.name}' has no trait-object form: a method signature names 'Self'; bound a type parameter with '[T: ${typeExpr.name}]' instead`,
+        `'dyn ${typeExpr.name}' has no trait-object form: ${why}; bound a type parameter with '[T: ${typeExpr.name}]' instead — 'dyn' is for traits whose signatures stay concrete`,
         typeExpr.span,
       );
       return { kind: "error" };
@@ -2105,7 +2187,10 @@ class Checker {
       const existing = this.functions.get(mangled)!;
       if (existing.traitName !== undefined) {
         // The name was taken by a trait impl method of the same instantiation.
-        this.error(`method '${methodName}' is already defined on '${key}'`, method.nameSpan);
+        this.error(
+        `method '${methodName}' is already defined on '${key}'; impl methods are not overloadable — a call dispatches on the receiver's type, so a method name is unique per type`,
+        method.nameSpan,
+      );
       }
       return existing; // already materialized for this instance
     }
@@ -2201,7 +2286,10 @@ class Checker {
       if (existing.traitName !== traitName) {
         // Taken by an inherent method or by a concrete trait impl of this
         // instantiation; either way the name maps to a different body.
-        this.error(`method '${methodName}' is already defined on '${key}'`, method.nameSpan);
+        this.error(
+        `method '${methodName}' is already defined on '${key}'; impl methods are not overloadable — a call dispatches on the receiver's type, so a method name is unique per type`,
+        method.nameSpan,
+      );
       }
       return existing; // already materialized for this instance
     }
@@ -2607,6 +2695,20 @@ class Checker {
    * locals shadow it, imported modules see only their own qualified names.
    */
   private collectExternSignature(decl: ExternDecl, ordinal: number): void {
+    // An extern cannot join an overload set, from either side: it imports one
+    // fixed host function, so same-named functions have nothing to dispatch
+    // between. (The fn-arrives-over-extern side is reported where the fn
+    // joins; both spellings name the extern.)
+    if (
+      this.overloadSets.has(decl.name) ||
+      (this.functions.has(decl.name) && this.functions.get(decl.name)!.extern === undefined)
+    ) {
+      this.error(
+        `extern '${decl.name}' cannot join an overload set: an extern imports a single fixed host function, so same-named functions cannot overload it`,
+        decl.nameSpan,
+      );
+      return;
+    }
     if (this.functions.has(decl.name) || this.genericFns.has(decl.name)) {
       this.error(`function '${decl.name}' is already defined`, decl.nameSpan);
       return;
@@ -2688,7 +2790,14 @@ class Checker {
         if (decl.isPub && !decl.name.includes("::")) {
           this.error(exportRestriction(decl.name, "must not be generic — monomorphization happens per call site, and an export has none"), decl.nameSpan, "E0201");
         }
-        if (this.functions.has(decl.name) || this.genericFns.has(decl.name)) {
+        if (this.functions.has(decl.name) || this.overloadSets.has(decl.name)) {
+          this.error(
+            `cannot overload a generic function: '${decl.name}' takes type parameters and monomorphizes per call site, so its name must stay unique`,
+            decl.nameSpan,
+          );
+          continue;
+        }
+        if (this.genericFns.has(decl.name)) {
           this.error(`function '${decl.name}' is already defined`, decl.nameSpan);
           continue;
         }
@@ -2731,8 +2840,94 @@ class Checker {
         continue;
       }
 
-      if (this.functions.has(decl.name)) {
-        this.error(`function '${decl.name}' is already defined`, decl.nameSpan);
+      // A second declaration under a live name is either an overload member or
+      // an error. The rules (each with its own diagnostic below):
+      // - a set never mixes with a generic fn or an extern;
+      // - two members with the same arity and parameter types are a
+      //   redefinition, not an overload (the return type cannot distinguish
+      //   them either, since resolution looks only at the arguments);
+      // - a `pub` fn (root module) never joins: one export per name.
+      const existingSig = this.functions.get(decl.name);
+      const existingSet = this.overloadSets.get(decl.name);
+      if (this.genericFns.has(decl.name)) {
+        this.error(
+          `cannot overload a generic function: '${decl.name}' takes type parameters and monomorphizes per call site, so its name must stay unique`,
+          decl.nameSpan,
+        );
+        continue;
+      }
+      if (existingSig !== undefined || existingSet !== undefined) {
+        if (existingSig?.extern !== undefined) {
+          this.error(
+            `function '${decl.name}' cannot overload 'extern ${decl.name}': an extern imports a single fixed host function and cannot join an overload set`,
+            decl.nameSpan,
+          );
+          continue;
+        }
+        if (decl.name.startsWith("rho_")) {
+          this.error(`function name '${decl.name}' is reserved`, decl.nameSpan);
+          continue;
+        }
+        const priorMembers: OverloadMember[] =
+          existingSet !== undefined
+            ? existingSet.members
+            : [
+                {
+                  mangled: decl.name,
+                  sig: existingSig!,
+                  decl: this.fnDecls.get(decl.name)!,
+                },
+              ];
+        const params = this.collectParamSignatures(decl.params);
+        const returnType = decl.returnType
+          ? this.resolveTypeExpr(decl.returnType)
+          : this.ctx.unit;
+        // Same shape here must not lean on typesEqual's poison law: an
+        // unknown-type parameter already reports its own error, and two such
+        // members are the same broken shape only when both positions err.
+        const sameShape = (a: RhoType, b: RhoType): boolean =>
+          a.kind === "error" || b.kind === "error" ? a.kind === b.kind : typesEqual(a, b);
+        const identical = priorMembers.find(
+          (m) =>
+            m.sig.params.length === params.length &&
+            m.sig.params.every((p, i) => sameShape(p.type, params[i]!.type)),
+        );
+        if (identical !== undefined) {
+          this.error(
+            `function '${decl.name}' is already defined with the same parameter types (${params
+              .map((p) => typeName(p.type))
+              .join(", ")}) -> ${typeName(returnType)}; an overload must differ in arity or parameter types`,
+            decl.nameSpan,
+          );
+          continue;
+        }
+        if (
+          (decl.isPub && !decl.name.includes("::")) ||
+          priorMembers.some((m) => m.sig.isExport === true)
+        ) {
+          this.error(pubOverloadMessage(decl.name), decl.nameSpan, "E0201");
+          continue;
+        }
+        // Join: the first member keeps the plain name; this member takes the
+        // mangled one. The IR sees one callee per call site after resolution,
+        // so the RC discipline is untouched.
+        let set = existingSet;
+        if (set === undefined) {
+          set = { name: decl.name, members: priorMembers };
+          this.overloadSets.set(decl.name, set);
+        }
+        const mangled = overloadMangledName(decl.name, params);
+        const sig: FnSignature = {
+          name: mangled,
+          nameSpan: decl.nameSpan,
+          params,
+          returnType,
+          declSpan: decl.span,
+        };
+        this.functions.set(mangled, sig);
+        this.fnDecls.set(mangled, decl);
+        this.fnOrder.push(mangled);
+        set.members.push({ mangled, sig, decl });
         continue;
       }
       if (decl.name.startsWith("rho_")) {
@@ -2812,7 +3007,10 @@ class Checker {
       const report = (methodName: string, implName: string, nameSpan: Span): void => {
         const first = seen.get(methodName);
         if (first !== undefined) {
-          this.error(`method '${methodName}' is already defined on '${base}'`, nameSpan);
+          this.error(
+          `method '${methodName}' is already defined on '${base}'; impl methods are not overloadable — a call dispatches on the receiver's type, so a method name is unique per type`,
+          nameSpan,
+        );
           return;
         }
         seen.set(methodName, implName);
@@ -2999,7 +3197,10 @@ class Checker {
       }
       const mangled = `${tName}__${method.name}`;
       if (this.functions.has(mangled)) {
-        this.error(`method '${method.name}' is already defined on '${tName}'`, method.nameSpan);
+        this.error(
+          `method '${method.name}' is already defined on '${tName}'; impl methods are not overloadable — a call dispatches on the receiver's type, so a method name is unique per type`,
+          method.nameSpan,
+        );
         continue;
       }
 
@@ -3410,6 +3611,19 @@ class Checker {
     }
     const fnSig = this.functions.get(expr.name);
     if (fnSig !== undefined) {
+      // A bare name that names an overload set cannot become a value: there is
+      // no single function to wrap, and rho has no call-site type arguments or
+      // overload pick syntax. Calling with arguments resolves a member.
+      if (this.overloadSets.has(expr.name)) {
+        const set = this.overloadSets.get(expr.name)!;
+        this.error(
+          `function '${expr.name}' is overloaded (${set.members
+            .map((m) => overloadSigSpelling(set.name, m.sig))
+            .join(", ")}); a bare function name cannot pick one — call '${expr.name}' with arguments so a member resolves`,
+          expr.span,
+        );
+        return { kind: "error" };
+      }
       // First-class function value: `let f = twice;` produces a zero-capture
       // closure object wrapping the function.
       const fnType = this.ctx.internFn(
@@ -4145,6 +4359,11 @@ class Checker {
     }
 
     const name = expr.callee.kind === "IdentExpr" ? (expr.callee as IdentExpr).name : "";
+    // Overload set: resolve the member first, then check like a plain call.
+    const set = name !== "" ? this.overloadSets.get(name) : undefined;
+    if (set !== undefined) {
+      return this.checkOverloadCall(expr, set);
+    }
     const sig = name !== "" ? this.functions.get(name) : undefined;
     if (sig === undefined) {
       if (expr.callee.kind === "IdentExpr") {
@@ -4183,6 +4402,266 @@ class Checker {
       this.checkExpr(expr.args[i]!, undefined);
     }
     return sig.returnType;
+  }
+
+  // ------------------------------------------------------------------
+  // Overload resolution (intra-module free functions)
+  // ------------------------------------------------------------------
+
+  /**
+   * Resolve a call to an overload set. Every argument expression is checked
+   * EXACTLY ONCE here — effects (moves, captures, nested calls) are recorded a
+   * single time regardless of how many candidates are considered:
+   *
+   * - one candidate with the call's arity: check like a plain call, with the
+   *   member's parameter types as expectations (literal arguments adapt to
+   *   them exactly as they would to a lone function's);
+   * - several candidates with that arity: check the arguments context-free
+   *   (the type each literal takes by its own defaults), then accept a
+   *   candidate when every argument type EQUALS its parameter type, or the
+   *   argument is a type-less literal form that can re-infer under the
+   *   parameter (see `overloadArgAccepts`). Exactly one accepted candidate
+   *   wins; none, or more than one, is an error.
+   *
+   * The winner is recorded in `overloadCalls` (node -> mangled member name) so
+   * the lowerer emits a direct call of that one function.
+   */
+  private checkOverloadCall(expr: CallExpr, set: OverloadSet): RhoType {
+    const declared = set.members.map((m) => overloadSigSpelling(set.name, m.sig)).join(", ");
+    const arityMatches = set.members.filter((m) => m.sig.params.length === expr.args.length);
+    if (arityMatches.length === 0) {
+      this.error(
+        `no overload of '${set.name}' takes ${expr.args.length} argument(s); declared as ${declared}`,
+        expr.span,
+      );
+      for (const arg of expr.args) this.checkExpr(arg, undefined);
+      return { kind: "error" };
+    }
+    if (arityMatches.length === 1) {
+      return this.checkResolvedOverloadCall(expr, set, arityMatches[0]!);
+    }
+
+    // Several candidates share the arity: pre-check the arguments without an
+    // expectation. A literal that mixes its own defaults with explicit types
+    // reports the mismatch here, exactly as it would as a generic call's
+    // argument (`[1, 2i64]` pins its element type from the first element).
+    const argTypes: RhoType[] = [];
+    for (const arg of expr.args) {
+      argTypes.push(this.checkExpr(arg, undefined));
+    }
+    if (argTypes.some((t) => t.kind === "error")) {
+      return { kind: "error" }; // already reported at the argument
+    }
+    const accepted = arityMatches.filter((m) =>
+      m.sig.params.every((p, i) => this.overloadArgAccepts(expr.args[i]!, argTypes[i]!, p.type)),
+    );
+    if (accepted.length === 0) {
+      this.error(
+        `no overload of '${set.name}' matches the argument types (${argTypes
+          .map(typeName)
+          .join(", ")}); declared as ${declared}`,
+        expr.span,
+      );
+      return { kind: "error" };
+    }
+    if (accepted.length > 1) {
+      const spellings = accepted.map((m) => overloadSigSpelling(set.name, m.sig)).join(" and ");
+      this.error(
+        `call to '${set.name}' is ambiguous between ${spellings}; give one argument an explicit type (a suffix, an annotation or a cast) so a single member matches`,
+        expr.span,
+      );
+      return { kind: "error" };
+    }
+    const winner = accepted[0]!;
+    for (let i = 0; i < expr.args.length; i++) {
+      this.adaptOverloadArg(expr.args[i]!, winner.sig.params[i]!.type);
+    }
+    this.overloadCalls.set(expr, winner.mangled);
+    return winner.sig.returnType;
+  }
+
+  /** Check an overload call whose winning member was decided by arity alone. */
+  private checkResolvedOverloadCall(expr: CallExpr, set: OverloadSet, member: OverloadMember): RhoType {
+    const sig = member.sig;
+    const count = Math.min(expr.args.length, sig.params.length);
+    for (let i = 0; i < count; i++) {
+      const param = sig.params[i]!;
+      const argType = this.checkExpr(expr.args[i]!, param.type);
+      this.unify(argType, param.type, expr.args[i]!.span, `argument ${i + 1} of '${set.name}'`);
+    }
+    for (let i = count; i < expr.args.length; i++) {
+      this.checkExpr(expr.args[i]!, undefined);
+    }
+    this.overloadCalls.set(expr, member.mangled);
+    return sig.returnType;
+  }
+
+  /**
+   * Whether one argument accepts a candidate's parameter type under the
+   * resolution rules: the context-free argument type equals the parameter
+   * type, or the argument is a literal form without its own types written and
+   * can re-infer under the parameter. The literal rules mirror the ordinary
+   * expectation-driven checks (`checkIntLiteral` and the literal checkers):
+   * an unsuffixed integer takes i32/i64/byte/f32/f64 within that target's
+   * range, an unsuffixed float takes f32/f64, collection literals re-infer
+   * their element/key/value types from the parameter, a tuple re-infers per
+   * position, and `None` takes any `Option[_]`.
+   */
+  private overloadArgAccepts(arg: Expr, recorded: RhoType, param: RhoType): boolean {
+    if (typesEqual(recorded, param)) return true;
+    switch (arg.kind) {
+      case "IntLitExpr":
+        if (arg.suffix !== undefined) return false;
+        return param.kind === "prim" && this.intLiteralFits(arg.value, param.name);
+      case "UnaryExpr":
+        if (arg.op !== "-" || arg.operand.kind !== "IntLitExpr" || arg.operand.suffix !== undefined) {
+          return false;
+        }
+        // A negated literal never spells a byte (its value would have to be
+        // negative); the other integer targets take it within their range.
+        return (
+          param.kind === "prim" &&
+          (param.name === "f32" || param.name === "f64" || this.intLiteralFits(arg.operand.value, param.name))
+        );
+      case "FloatLitExpr":
+        return arg.suffix === undefined && param.kind === "prim" && (param.name === "f32" || param.name === "f64");
+      case "ArrayLitExpr": {
+        if (param.kind !== "array") return false;
+        return arg.elems.every((e) => {
+          const t = this.typeOf.get(e);
+          return t !== undefined && this.overloadArgAccepts(e, t, param.elem);
+        });
+      }
+      case "SetLitExpr": {
+        if (param.kind !== "set") return false;
+        return arg.elems.every((e) => {
+          const t = this.typeOf.get(e);
+          return t !== undefined && this.overloadArgAccepts(e, t, param.elem);
+        });
+      }
+      case "MapLitExpr": {
+        if (param.kind !== "map") return false;
+        return arg.entries.every((entry) => {
+          const kt = this.typeOf.get(entry.key);
+          const vt = this.typeOf.get(entry.value);
+          return (
+            kt !== undefined &&
+            vt !== undefined &&
+            this.overloadArgAccepts(entry.key, kt, param.key) &&
+            this.overloadArgAccepts(entry.value, vt, param.val)
+          );
+        });
+      }
+      case "TupleExpr": {
+        if (!(param.kind === "struct" && param.def.isTuple)) return false;
+        if (param.def.fields.length !== arg.elems.length) return false;
+        return arg.elems.every((e, i) => {
+          const t = this.typeOf.get(e);
+          return t !== undefined && this.overloadArgAccepts(e, t, param.def.fields[i]!.type);
+        });
+      }
+      case "IdentExpr":
+      case "PathExpr": {
+        // A bare `None` (or `Option::None`) rides any Option parameter; a user
+        // enum variant named None keeps its own type and matches exactly.
+        const isNone =
+          (arg.kind === "IdentExpr" && arg.name === "None") ||
+          (arg.kind === "PathExpr" && arg.segments.length === 2 && arg.segments[0] === "Option" && arg.segments[1] === "None");
+        return (
+          isNone &&
+          recorded.kind === "enum" &&
+          recorded.def.genericBase === "Option" &&
+          param.kind === "enum" &&
+          param.def.genericBase === "Option"
+        );
+      }
+      default:
+        return false;
+    }
+  }
+
+  /** The range law an unsuffixed integer literal obeys under target `name`. */
+  private intLiteralFits(value: bigint, name: string): boolean {
+    switch (name) {
+      case "i32":
+        return value >= -2147483648n && value <= 4294967295n;
+      case "i64":
+        return value >= -9223372036854775808n && value <= 9223372036854775807n;
+      case "byte":
+        return value >= 0n && value <= 255n;
+      case "f32":
+      case "f64":
+        return true; // the expectation-driven check accepts any integer spelling
+      default:
+        return false;
+    }
+  }
+
+  /**
+   * Re-record the types of an argument that a winning member accepts through
+   * literal re-inference (its context-free type differed from the member's
+   * parameter type). Only the type maps are rewritten — the argument was
+   * checked once, so every effect it has stands; the re-recorded types are
+   * what the literal checkers would have produced under the winner's
+   * parameter expectation.
+   */
+  private adaptOverloadArg(arg: Expr, param: RhoType): void {
+    const recorded = this.typeOf.get(arg);
+    if (recorded !== undefined && typesEqual(recorded, param)) return;
+    switch (arg.kind) {
+      case "IntLitExpr":
+        this.typeOf.set(arg, param);
+        return;
+      case "UnaryExpr":
+        if (arg.operand.kind === "IntLitExpr") this.typeOf.set(arg.operand, param);
+        this.typeOf.set(arg, param);
+        return;
+      case "FloatLitExpr":
+        this.typeOf.set(arg, param);
+        return;
+      case "ArrayLitExpr":
+        if (param.kind === "array") {
+          for (const e of arg.elems) this.adaptOverloadArg(e, param.elem);
+          this.typeOf.set(arg, { kind: "array", elem: param.elem });
+        }
+        return;
+      case "SetLitExpr":
+        if (param.kind === "set") {
+          for (const e of arg.elems) this.adaptOverloadArg(e, param.elem);
+          this.typeOf.set(arg, { kind: "set", elem: param.elem });
+        }
+        return;
+      case "MapLitExpr":
+        if (param.kind === "map") {
+          for (const entry of arg.entries) {
+            this.adaptOverloadArg(entry.key, param.key);
+            this.adaptOverloadArg(entry.value, param.val);
+          }
+          this.typeOf.set(arg, { kind: "map", key: param.key, val: param.val });
+        }
+        return;
+      case "TupleExpr":
+        if (param.kind === "struct" && param.def.isTuple && param.def.fields.length === arg.elems.length) {
+          const elemTypes: RhoType[] = [];
+          for (let i = 0; i < arg.elems.length; i++) {
+            this.adaptOverloadArg(arg.elems[i]!, param.def.fields[i]!.type);
+            elemTypes.push(this.typeOf.get(arg.elems[i]!) ?? param.def.fields[i]!.type);
+          }
+          this.typeOf.set(arg, this.ctx.tupleType(elemTypes));
+        }
+        return;
+      case "IdentExpr":
+      case "PathExpr": {
+        if (param.kind !== "enum" || param.def.genericBase !== "Option") return;
+        const inner = param.def.typeArgs?.[0] ?? this.ctx.i32;
+        const optType = this.ctx.getOrCreateOption(inner);
+        this.enumCtors.set(arg, { def: optType.def, variantIndex: 1, payloadTypes: [] });
+        this.typeOf.set(arg, optType);
+        return;
+      }
+      default:
+        return;
+    }
   }
 
   /** Check a call whose callee is a value of function type against that type. */
@@ -8286,5 +8765,6 @@ export function checkModule(
     dynMethodCalls: checker.dynMethodCalls,
     operatorCalls: checker.operatorCalls,
     compoundAssignCalls: checker.compoundAssignCalls,
+    overloadCalls: checker.overloadCalls,
   };
 }
