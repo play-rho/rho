@@ -46,6 +46,28 @@ describe("runProgram", () => {
     assert.equal(parse.diagnostics.some((d) => d.code === "E0100"), true);
   });
 
+  it("points a deferred-binding read error at the read, on the right line", async () => {
+    const source = "fn main() -> i32 {\n  let x: i32;\n  x\n}\n";
+    const result = await runProgram(api, source);
+    assert.equal(result.ok, false);
+    const diagnostic = result.diagnostics.find((d) => d.message.includes("not assigned yet"));
+    assert.ok(diagnostic !== undefined, `the use-before-assignment error surfaces: ${result.diagnostics.map((d) => d.message).join(" | ")}`);
+    assert.equal(diagnostic.severity, "error");
+    assert.equal(diagnostic.line, 3, "the error sits on the read, not the declaration");
+    assert.equal(source.slice(diagnostic.start, diagnostic.end), "x");
+  });
+
+  it("points an ambiguous overload call at the whole call expression", async () => {
+    const source = "fn f(a: i32) -> i32 { 1 }\nfn f(a: i64) -> i32 { 2 }\nfn main() -> i32 { f(1) }\n";
+    const result = await runProgram(api, source);
+    assert.equal(result.ok, false);
+    const diagnostic = result.diagnostics.find((d) => d.message.includes("is ambiguous between"));
+    assert.ok(diagnostic !== undefined, `the ambiguity error surfaces: ${result.diagnostics.map((d) => d.message).join(" | ")}`);
+    assert.equal(diagnostic.line, 3);
+    assert.equal(source.slice(diagnostic.start, diagnostic.end), "f(1)");
+    assert.ok(diagnostic.message.includes("'f(i32) -> i32' and 'f(i64) -> i32'"));
+  });
+
   it("reports a WebAssembly trap as a runtime error", async () => {
     const result = await runProgram(api, "fn main() -> i32 {\n  let zero = 0;\n  7 / zero\n}\n");
     assert.equal(result.ok, false);

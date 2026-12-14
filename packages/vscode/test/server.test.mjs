@@ -257,6 +257,39 @@ describe("rho-lsp stdio handshake", () => {
     }
   });
 
+  it("carries a new-surface diagnostic — an ambiguous overload call — with its range end to end", async () => {
+    const server = await startServer();
+    try {
+      const init = server.request("initialize", { processId: process.pid, rootUri: null, capabilities: {} });
+      await init.response;
+      server.notify("initialized", {});
+
+      const uri = "file:///workspace/smoke/overloads.rho";
+      const source = "fn f(a: i32) -> i32 { 1 }\nfn f(a: i64) -> i32 { 2 }\nfn main() -> i32 { f(1) }\n";
+      server.notify("textDocument/didOpen", {
+        textDocument: { uri, languageId: "rho", version: 1, text: source },
+      });
+      const diags = await server.notification("textDocument/publishDiagnostics");
+      assert.equal(diags.params.uri, uri);
+      const ambiguous = diags.params.diagnostics.find((d) => d.message.includes("is ambiguous between"));
+      assert.ok(ambiguous !== undefined, `the ambiguity error publishes: ${diags.params.diagnostics.map((d) => d.message).join(" | ")}`);
+      assert.equal(ambiguous.source, "rho");
+      assert.deepEqual(
+        [ambiguous.range.start.line, ambiguous.range.start.character, ambiguous.range.end.line, ambiguous.range.end.character],
+        [2, 19, 2, 23],
+        "the range covers the whole call `f(1)`",
+      );
+
+      const shutdown = server.request("shutdown", null);
+      assert.equal(await shutdown.response, null);
+      server.notify("exit");
+    } finally {
+      server.child.kill();
+      const { code, signal } = await server.exit;
+      assert.equal(code === 0 || signal !== null, true);
+    }
+  });
+
   it("exits with 1 when told to exit before a shutdown was requested", async () => {
     const server = await startServer();
     try {
