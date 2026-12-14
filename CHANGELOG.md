@@ -239,6 +239,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   std unit now speaks in `///`: 257 private `//` essays converted to
   concise published laws, 46 written fresh, the long internal notes kept
   as `//` above them.
+- Function overloads: same-named free functions in one module resolve by
+  argument count, then exact parameter types, with unsuffixed numbers,
+  collection literals and bare `None` re-inferring per candidate; every
+  argument is checked exactly once, so the reference-counting paths see
+  one callee per call site. The members mangle only for the wasm `name`
+  section (`$` cannot occur in a rho identifier), and the boundaries are
+  each a pointed diagnostic: generic functions, externs and impl methods
+  never join a set, identical signatures are a redefinition, a bare
+  overloaded name refuses to pick a member, and `pub` overloads are the
+  documented 0.1.x boundary (the export ABI, the `.d.ts` glue and
+  `rho doc` carry one signature per name) — overload private helpers
+  instead. The `dyn` diagnostic for a Self-using or operator trait now
+  names the boundary and the `[T: Add]` alternative instead of a
+  misleading `unknown type 'Self'`.
 
 ### Changed
 
