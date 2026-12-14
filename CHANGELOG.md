@@ -180,6 +180,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   screenshots cannot: nav consistency, 4.5:1 copy contrast in both schemes,
   phone-width overflow on every page, and the markdown-source link ban on
   all of them.
+- `rho doc [<file>] [--builtins] [--out <file>]` renders a file's or a
+  project's public API as deterministic markdown — pub fns, structs,
+  enums, traits and impls in declaration order, with the declaration's
+  `///` comment run as its description (contiguous lines directly above;
+  a blank line or plain `//` ends the run) — and `--builtins` documents
+  the builtin types' methods from the same pure-data table
+  (`@play-rho/compiler/builtins-doc`) the language server's completions
+  and hovers read, so documentation and editor agree by construction. The
+  website's new standard-library reference page is generated at build time
+  from the same machinery over the real `std/` sources — builtins plus 25
+  units, a no-misses walk pinning every one of the 303 pub fns — and every
+  std unit now speaks in `///`: 257 private `//` essays converted to
+  concise published laws, 46 written fresh, the long internal notes kept
+  as `//` above them.
 
 ### Changed
 

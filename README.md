@@ -750,7 +750,11 @@ type-checks without emitting one, `rho fmt` formats in place (`--check` verifies
 writes nothing; the formatter never drops a comment — a comment it cannot place leaves
 the file untouched), `rho test` runs every `*.test.rho` under the project or the paths
 you name, checking each file's `// expect:` and `// expect-print:` headers, and
-`rho package` zips a project for distribution. All of them are project-aware when a
+`rho package` zips a project for distribution. `rho doc` prints a module's or a
+project's public API as markdown — `///` comment lines directly above a declaration
+become its description, `--builtins` documents the builtin types' methods — which is
+where the standard-library reference on the website comes from. All of them are
+project-aware when a
 `rho.toml` is present (see [Projects](#projects)), and the showcased programs in this
 repository run the same way: `rho run examples/01-fibonacci.rho` prints `55`.
 

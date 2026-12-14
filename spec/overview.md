@@ -622,6 +622,18 @@ is one file to run as given or a directory to search the same way. Both engines 
 ones `rho run` uses, a compile error or a trap is a failed test rather than a crashed
 runner, and the exit status is 0 only when every test passed.
 
+### Documentation
+
+A declaration's description is a contiguous run of `///` comment lines whose last line
+sits directly above the declaration (a blank line, a plain `//` comment, or any code
+ends the run; a run not ending on the line immediately above attaches to nothing).
+`rho doc [<file>] [--builtins] [--out <file>]` renders a file's or a project's public
+API — the `pub` surface with those descriptions, structs, enums, traits and impls
+included, private items excluded — as deterministic markdown; `--builtins` documents
+the builtin types' methods from the same table the language server completes from.
+The website's standard-library reference is generated from exactly this command's
+machinery over `std/`.
+
 ## 5. Compiler Pipeline
 
 ```text
