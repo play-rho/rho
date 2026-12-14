@@ -196,4 +196,48 @@ describe("VS Code extension manifest and grammar", () => {
     const plainFound = new RegExp(plainFn.match).exec("fn main() -> i32 { 0 }");
     assert.deepEqual(plainFound.slice(1), ["fn", "main"]);
   });
+
+  it("scopes the collection literals' tokens like the blocks around them", () => {
+    // A `{` is a block or a map/set literal to the parser, but the grammar
+    // must give both the same bracket scope — matching is pair-symmetric, and
+    // folding rides on the #region markers, so no literal brace can break
+    // either. The rules that can claim a bare `{` outside strings (the
+    // interpolation begin `\$\{` fires only inside one; quantifier braces
+    // like `{2}` are stripped first): the punctuation rule alone.
+    const braceRules = matchPatterns().filter((pattern) =>
+      /(?<!\\)\{/.test((pattern.match ?? "").replace(/\{\d+(,\d+)?\}/g, "")),
+    );
+    const curly = braceRules.filter(
+      (pattern) => pattern.name === "punctuation.brackets.curly.rho",
+    );
+    assert.equal(curly.length, 1, `only the curly punctuation rule covers braces: ${braceRules.map((p) => p.name ?? p.match).join(", ")}`);
+    assert.equal(braceRules.length, curly.length, "no other rule claims a bare `{`");
+
+    // Strings and chars are the top includes: a string or number inside a
+    // literal is claimed before any brace-adjacent rule can swallow it.
+    const includes = grammar.patterns.map((pattern) => pattern.include);
+    assert.equal(includes[0], "#comments");
+    assert.equal(includes[1], "#strings");
+    assert.equal(includes[2], "#chars");
+
+    // The constructor sugar gets its face, spelled exactly as the checker
+    // accepts it — on the four collection type names, `new`, before a call's
+    // parenthesis — and nothing that is not the sugar matches it.
+    const constructor = grammar.repository.constructors.patterns[0];
+    for (const spelling of ["Array.new()", "Map.new()", "Set.new()", "Bytes.new(64)"]) {
+      const found = new RegExp(constructor.match).exec(spelling);
+      assert.ok(found !== null, `the sugar rule should match '${spelling}'`);
+      assert.equal(found[1], spelling.split(".")[0]);
+      assert.equal(found[3], "new");
+    }
+    assert.equal(constructor.captures["1"].name, "support.type.builtin.rho");
+    assert.equal(constructor.captures["3"].name, "entity.name.function.constructor.rho");
+    for (const spelling of ["Map.new", "Map.newest(1)", "map.new()", "Order.new()"]) {
+      assert.equal(
+        new RegExp(constructor.match).exec(spelling),
+        null,
+        `the sugar rule must not match '${spelling}'`,
+      );
+    }
+  });
 });

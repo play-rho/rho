@@ -13,7 +13,8 @@
  *   `vscode.languages.getDiagnostics` (source === "rho"; every later query
  *   waits for them first),
  * - the editor-facing providers are reachable through the commands the UI
- *   runs: completions (with the whole-form keyword snippets), hover, outline
+ *   runs: completions (with the whole-form keyword snippets and the
+ *   `Type.new()` constructor sugar after a typed `Map.`), hover, outline
  *   symbols, references, go-to-definition, quick fixes (the lightbulb's code
  *   actions, applied for real until the program compiles),
  * - format-on-save rewrites a saved file on disk (the whole-document format
@@ -195,6 +196,65 @@ function run() {
     assert.ok(fixedText.includes("id(5)"), "the turbofish group is gone, the call stays");
     assert.ok(!fixedText.includes("id[i32]"), "no explicit type arguments remain");
     assert.match(fixedText, /^import "helper\.rho";/, "the import line was inserted at the top");
+
+    // ---------------------------------------------------------------------
+    // The constructor sugar: type `Map.` into an initializer hole (an
+    // applyEdit, since the `type` command flakes on focus), the completion
+    // provider offers the `new()` snippet, and accepting it leaves a program
+    // that compiles — the fresh-spelling loop a new user runs through.
+    // ---------------------------------------------------------------------
+    const constructorsPath = process.env.RHO_SMOKE_CONSTRUCTORS;
+    assert.ok(constructorsPath, "RHO_SMOKE_CONSTRUCTORS is not set");
+    const constructorsUri = vscode.Uri.file(constructorsPath);
+    const constructorsDoc = await vscode.workspace.openTextDocument(constructorsUri);
+    await vscode.window.showTextDocument(constructorsDoc);
+    await until(
+      "the hole program's rho diagnostics",
+      () => vscode.languages.getDiagnostics(constructorsUri).some((d) => d.source === "rho"),
+    );
+
+    // Type `Map.` before the initializer's `;` (line 1: `... = ;`).
+    const holeLine = constructorsDoc.lineAt(1);
+    const semi = holeLine.text.indexOf(";");
+    assert.ok(semi > 0, "the fixture's initializer hole is on line 1");
+    const typed = new vscode.WorkspaceEdit();
+    typed.insert(constructorsUri, new vscode.Position(1, semi), "Map.");
+    assert.ok(await vscode.workspace.applyEdit(typed), "typing `Map.` should apply");
+    await until(
+      "the server to see the typed `Map.`",
+      () =>
+        vscode.languages
+          .getDiagnostics(constructorsUri)
+          .some((d) => d.message.includes("expected field name")),
+    );
+
+    // The after-dot completion offers the sugar: `new()` as a snippet whose
+    // insertion completes the call.
+    const dotLine = constructorsDoc.lineAt(1);
+    const dotChar = dotLine.text.indexOf("Map.") + "Map.".length;
+    const sugar = await vscode.commands.executeCommand(
+      "vscode.executeCompletionItemProvider",
+      constructorsUri,
+      new vscode.Position(1, dotChar),
+    );
+    const sugarItems = Array.isArray(sugar) ? sugar : (sugar && sugar.items) || [];
+    const newItem = sugarItems.find((item) => item.label === "new()");
+    assert.ok(
+      newItem,
+      `the sugar's new() is offered after 'Map.' (got: ${sugarItems.map((i) => i.label).join(", ") || "nothing"})`,
+    );
+    assert.ok(newItem.insertText instanceof vscode.SnippetString, "new() completes as a snippet");
+
+    // Accept it the way the suggest widget does: insertSnippet in the active
+    // editor (a WorkspaceEdit cannot carry a SnippetString).
+    const editor = vscode.window.activeTextEditor;
+    assert.ok(editor !== undefined && editor.document.uri.toString() === constructorsUri.toString(), "the constructors file is the active editor");
+    await editor.insertSnippet(newItem.insertText, new vscode.Position(1, dotChar));
+    assert.match(constructorsDoc.getText(), /= Map\.new\(\);/, "the accepted snippet completes the call");
+    await until(
+      "the completed program to compile clean",
+      () => vscode.languages.getDiagnostics(constructorsUri).filter((d) => d.source === "rho").length === 0,
+    );
 
     // ---------------------------------------------------------------------
     // Format-on-save: open a messy document, dirty it without typing (the

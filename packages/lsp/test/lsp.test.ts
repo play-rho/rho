@@ -6,7 +6,7 @@ import { PassThrough } from "node:stream";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { VERSION, checkProject, formatResult } from "@play-rho/compiler";
+import { VERSION, check, checkProject, formatResult } from "@play-rho/compiler";
 import {
   CompletionItemKind,
   DiagnosticSeverity,
@@ -23,6 +23,7 @@ import {
   type DocumentSymbol,
   type Hover,
   type InitializeResult,
+  type LspDiagnostic,
   type LspLocation,
   type LspPosition,
   type LspRange,
@@ -4403,5 +4404,289 @@ describe("LSP impl-body completions", () => {
         `${header} offers no method stubs: ${items.filter((i) => i.kind === CompletionItemKind.Method).map((i) => i.label)}`,
       );
     }
+  });
+});
+
+describe("LSP constructor sugar completions", () => {
+  const URI = "file:///workspace/constructors.rho";
+
+  const h = createHarness();
+
+  /** The completions with the caret right after the first `marker` occurrence. */
+  const itemsAfter = (source: string, marker: string): CompletionItem[] => {
+    const offset = source.indexOf(marker) + marker.length;
+    assert.ok(offset > marker.length, `fixture must contain '${marker}'`);
+    h.notify("textDocument/didOpen", {
+      textDocument: { uri: URI, languageId: "rho", version: 1, text: source },
+    });
+    const lines = source.slice(0, offset).split("\n");
+    return h.request("textDocument/completion", {
+      textDocument: { uri: URI },
+      position: { line: lines.length - 1, character: lines[lines.length - 1]!.length },
+    }).result as CompletionItem[];
+  };
+
+  it("offers Map.new() after a typed `Map.` with its signature as a snippet", () => {
+    const items = itemsAfter(
+      "fn main() -> i32 {\n  let m: Map[string, i32] = Map.\n  0\n}",
+      "= Map.",
+    );
+    assert.deepEqual(items.map((item) => item.label), ["new()"]);
+    const item = items[0]!;
+    assert.equal(item.kind, CompletionItemKind.Constructor);
+    assert.equal(item.insertTextFormat, 2);
+    assert.equal(item.insertText, "new()$0", "the receiver is typed; the snippet spells the rest");
+    assert.equal(item.detail, "Map.new() -> Map[K, V]");
+    assert.match(item.documentation as string, /map_new/, "the doc names the bare builtin it lowers to");
+  });
+
+  it("ranks Bytes.new()'s two arity forms as separate items, zero-arg first", () => {
+    const items = itemsAfter(
+      "fn main() -> i32 {\n  let b: Bytes = Bytes.\n  0\n}",
+      "= Bytes.",
+    );
+    assert.deepEqual(items.map((item) => item.label), ["new()", "new(capacity)"]);
+    assert.equal(items[0]!.insertText, "new()$0");
+    assert.equal(items[1]!.insertText, "new(${1:capacity})$0");
+    assert.equal(items[1]!.detail, "Bytes.new(capacity: i32) -> Bytes — preallocates room for capacity appends");
+  });
+
+  it("offers the constructor after Array. and Set. too, on the tokens alone mid-edit", () => {
+    for (const [type, detail] of [
+      ["Array", "Array.new() -> Array[T]"],
+      ["Set", "Set.new() -> Set[T]"],
+    ] as const) {
+      const items = itemsAfter(
+        `fn main() -> i32 {\n  let s: ${type}[i32] = ${type}.\n  0\n}`,
+        `= ${type}.`,
+      );
+      assert.deepEqual(items.map((item) => item.label), ["new()"], `${type}. offers the constructor`);
+      assert.equal(items[0]!.detail, detail);
+    }
+  });
+
+  it("a local binding shadowing the type name keeps its meaning — no constructor offer", () => {
+    const items = itemsAfter(
+      "fn main() -> i32 {\n  let Map = 7;\n  Map.\n  0\n}",
+      "  Map.",
+    );
+    assert.ok(
+      !items.some((item) => item.kind === CompletionItemKind.Constructor),
+      `the shadowed receiver offers its own methods, not the sugar: ${items.map((i) => i.label).join(", ")}`,
+    );
+    assert.ok(items.some((item) => item.label === "checked_add"), "an i32 receiver's methods");
+  });
+
+  it("completing a builtin collection type in a value position expands into its constructor", () => {
+    const items = itemsAfter("fn main() -> i32 {\n  let m = \n  0\n}", "let m = ");
+    const map = items.find((item) => item.label === "Map");
+    assert.ok(map !== undefined);
+    assert.equal(map.insertTextFormat, 2);
+    assert.equal(map.insertText, "Map.new()$0");
+    const bytes = items.find((item) => item.label === "Bytes");
+    assert.equal(bytes!.insertText, "Bytes.new()$0");
+    // Non-sugar types stay bare words.
+    const i32 = items.find((item) => item.label === "i32");
+    assert.equal(i32!.insertTextFormat, undefined);
+    const option = items.find((item) => item.label === "Option");
+    assert.equal(option!.insertTextFormat, undefined);
+  });
+
+  it("the map and set literal templates ride at the type rank and teach their laws", () => {
+    const items = itemsAfter("fn main() -> i32 {\n  let m = \n  0\n}", "let m = ");
+    const mapLit = items.find((item) => item.label === "map literal");
+    assert.ok(mapLit !== undefined, "a map literal template is offered in a value position");
+    assert.equal(mapLit.kind, CompletionItemKind.Snippet);
+    assert.equal(mapLit.insertText, "{ $1: $2 }$0", "the key/value placeholders");
+    assert.match(mapLit.detail ?? "", /\{\} is the empty map/);
+    const setLit = items.find((item) => item.label === "set literal");
+    assert.equal(setLit!.insertText, "{ $1, }$0", "the trailing comma keeps one element a set");
+    // They match the type's prefix and stay at the type rank, below keywords.
+    const typed = itemsAfter("fn main() -> i32 {\n  let m = m\n  0\n}", "let m = m");
+    const labels = typed.map((item) => item.label);
+    assert.ok(labels.includes("map literal"), "`m` reaches the template via its filterText");
+    assert.ok(labels.indexOf("map literal") > labels.indexOf("match"), "templates rank below keywords");
+    assert.equal(labels[labels.length - 1]!, "Map", "the last `m` match is the type at the type rank");
+  });
+
+  it("hovering the sugar's `new` shows the full spelling and the builtin it lowers to", () => {
+    const source = "fn main() -> i32 {\n  let m: Map[string, i32] = Map.new();\n  0\n}";
+    const offset = source.indexOf(".new") + 1;
+    h.notify("textDocument/didOpen", {
+      textDocument: { uri: URI, languageId: "rho", version: 1, text: source },
+    });
+    const lines = source.slice(0, offset).split("\n");
+    const hovers = h.request("textDocument/hover", {
+      textDocument: { uri: URI },
+      position: { line: lines.length - 1, character: lines[lines.length - 1]!.length },
+    }).result as Hover | null;
+    assert.ok(hovers !== null, "the constructor's `new` hovers");
+    assert.match(hovers.contents.value, /Map\.new\(\) -> Map\[K, V\]/);
+    assert.match(hovers.contents.value, /map_new/);
+  });
+
+  it("every form the table spells compiles through the real checker, arities included", () => {
+    // The lsp carries the sugar's table itself (builtins-doc does not hold it
+    // yet), so the pin against the checker lives here: the offered forms are
+    // exactly the ones that compile, and the arities the table omits are the
+    // ones the checker rejects.
+    const compiles = (annotation: string, call: string): boolean =>
+      check(`fn main() -> i32 {\n  let v: ${annotation} = ${call};\n  0\n}`).diagnostics.length === 0;
+    for (const [annotation, call] of [
+      ["Array[i32]", "Array.new()"],
+      ["Map[string, i32]", "Map.new()"],
+      ["Set[i32]", "Set.new()"],
+      ["Bytes", "Bytes.new()"],
+      ["Bytes", "Bytes.new(16)"],
+    ] as const) {
+      assert.ok(compiles(annotation, call), `${call} under ${annotation} must compile`);
+    }
+    for (const [annotation, call] of [
+      ["Array[i32]", "Array.new(1)"],
+      ["Map[string, i32]", "Map.new(1)"],
+      ["Set[i32]", "Set.new(1)"],
+      ["Bytes", "Bytes.new(1, 2)"],
+    ] as const) {
+      assert.ok(!compiles(annotation, call), `${call} must not compile`);
+    }
+  });
+});
+
+describe("LSP deferred initialization awareness", () => {
+  const URI = "file:///workspace/deferred.rho";
+  const h = createHarness();
+
+  const open = (source: string): void => {
+    h.notify("textDocument/didOpen", {
+      textDocument: { uri: URI, languageId: "rho", version: 1, text: source },
+    });
+  };
+  const hoverAtOffset = (source: string, needle: string): Hover | null => {
+    // The cursor sits on the needle's last character (hovering whitespace
+    // or a following punctuation answers null).
+    const offset = source.indexOf(needle) + needle.length - 1;
+    const lines = source.slice(0, offset).split("\n");
+    return h.request("textDocument/hover", {
+      textDocument: { uri: URI },
+      position: { line: lines.length - 1, character: lines[lines.length - 1]!.length },
+    }).result as Hover | null;
+  };
+
+  it("hover on a deferred binding shows its type and, with no assignment before it, the unassigned state", () => {
+    const source = [
+      "fn main() -> i32 {",
+      "  let x: Map[string, i32];",
+      "  print(str_len(\"\"));",
+      "  x",
+      "}",
+    ].join("\n");
+    open(source);
+    // On the declaration's name and on the later use alike — the read is the
+    // checker's use-before-assignment error, so "not yet assigned" is exact.
+    for (const needle of ["let x", "\n  x"]) {
+      const hover = hoverAtOffset(source, needle);
+      assert.ok(hover !== null, `hover answers on ${JSON.stringify(needle)}`);
+      assert.match(hover.contents.value, /let x: Map\[string, i32\]/);
+      assert.match(hover.contents.value, /not yet assigned/);
+      assert.match(hover.contents.value, /reads before that are compile errors/);
+    }
+  });
+
+  it("after an assignment the hover stays hedged — the checker's flow set is not exported", () => {
+    const source = [
+      "fn main() -> i32 {",
+      "  let x: Map[string, i32];",
+      "  x = {};",
+      "  x",
+      "}",
+    ].join("\n");
+    open(source);
+    const hover = hoverAtOffset(source, "\n  x");
+    assert.match(hover!.contents.value, /let x: Map\[string, i32\]/);
+    assert.match(hover!.contents.value, /an `x = …` assignment stands earlier/);
+    assert.match(hover!.contents.value, /flow question/, "no assigned-here claim the analysis cannot prove");
+    // One branch assigning is the checker's unassigned-at-the-join case; the
+    // hedged wording is the honest one there too.
+    const branched = [
+      "fn main() -> i32 {",
+      "  let x: Map[string, i32];",
+      "  if 1 < 2 {",
+      "    x = {};",
+      "  }",
+      "  x",
+      "}",
+    ].join("\n");
+    open(branched);
+    const branchHover = hoverAtOffset(branched, "\n  x");
+    assert.match(branchHover!.contents.value, /assignment stands earlier/);
+    assert.doesNotMatch(branchHover!.contents.value, /not yet assigned/);
+  });
+
+  it("a deferred binding completes like any local, with its annotated type", () => {
+    const source = "fn main() -> i32 {\n  let x: Map[string, i32];\n  x\n}";
+    open(source);
+    const offset = source.indexOf("\n  x") + "\n  x".length;
+    const lines = source.slice(0, offset).split("\n");
+    const items = h.request("textDocument/completion", {
+      textDocument: { uri: URI },
+      position: { line: lines.length - 1, character: lines[lines.length - 1]!.length },
+    }).result as CompletionItem[];
+    const x = items.find((item) => item.label === "x");
+    assert.ok(x !== undefined, "the deferred binding is offered");
+    assert.equal(x.kind, CompletionItemKind.Variable);
+    assert.equal(x.detail, "Map[string, i32]");
+  });
+
+  it("the checker's use-before-assignment error reaches the editor's diagnostics", () => {
+    const source = "fn main() -> i32 {\n  let x: Map[string, i32];\n  print(str_len(\"\"));\n  x\n}";
+    open(source);
+    const diagnostics = h.lastDiagnostics(URI)!.diagnostics;
+    const unassigned = diagnostics.find((d) => d.message.includes("it is not assigned yet"));
+    assert.ok(unassigned !== undefined, `the deferred-read error publishes: ${diagnostics.map((d) => d.message).join(" | ")}`);
+    assert.equal(unassigned.range.start.line, 3, "the error sits on the read, not the declaration");
+  });
+});
+
+describe("LSP collection literal diagnostics", () => {
+  const URI = "file:///workspace/literals.rho";
+
+  /** Open `source` and return its published rho diagnostics. */
+  const publish = (source: string): LspDiagnostic[] => {
+    const h2 = createHarness();
+    h2.notify("textDocument/didOpen", {
+      textDocument: { uri: URI, languageId: "rho", version: 1, text: source },
+    });
+    return h2.lastDiagnostics(URI)!.diagnostics;
+  };
+
+  it("a map literal's key and value errors underline the offending entry parts", () => {
+    const source = 'fn main() -> i32 {\n  let m: Map[string, i32] = { 1: "a", "b": 2 };\n  0\n}';
+    const diagnostics = publish(source);
+    const keyError = diagnostics.find((d) => d.message.includes("map literal key"));
+    assert.ok(keyError !== undefined, `the key error publishes: ${diagnostics.map((d) => d.message).join(" | ")}`);
+    const keyText = source.slice(
+      positionToOffset(source, keyError.range.start),
+      positionToOffset(source, keyError.range.end),
+    );
+    assert.equal(keyText, "1", "the error underlines the key `1`, where the string was expected");
+    const valueError = diagnostics.find((d) => d.message.includes("map literal value"));
+    assert.ok(valueError !== undefined);
+    const valueText = source.slice(
+      positionToOffset(source, valueError.range.start),
+      positionToOffset(source, valueError.range.end),
+    );
+    assert.equal(valueText, '"a"', "the value error underlines the value literal itself");
+  });
+
+  it("an array literal's mixed element is reported against its own position", () => {
+    const source = 'fn main() -> i32 {\n  let a: Array[i32] = [1, "x", 3];\n  0\n}';
+    const diagnostics = publish(source);
+    const elementError = diagnostics.find((d) => d.message.includes("array literal element"));
+    assert.ok(elementError !== undefined, `the element error publishes: ${diagnostics.map((d) => d.message).join(" | ")}`);
+    const text = source.slice(
+      positionToOffset(source, elementError.range.start),
+      positionToOffset(source, elementError.range.end),
+    );
+    assert.equal(text, '"x"');
   });
 });
