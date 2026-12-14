@@ -403,6 +403,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- The instance contract is written down and pinned by probes: an instance
+  is reusable after a trap inside an exported call, but never pristine —
+  each trap strands exactly one object (the call's parameter copy), the
+  pages never grow across trap/reuse cycles, and a host that needs a clean
+  slate instantiates fresh. Two instances of one module share nothing
+  (independent heaps and counters), a main-less library build imports
+  nothing and instantiates on the bare host with an empty import object,
+  and the memory configuration (`initialPages`/`maxPages`/`fixedMemory`)
+  reports exactly what it declares. `instantiateRho` now accepts
+  `compile(...).wasm` directly under `tsc --strict` — the documented flow
+  needs no `new Uint8Array(wasm)` ceremony (the DOM lib's narrowed
+  `BufferSource` was the mismatch; the host parameter widened, with the
+  reasoning in a comment and a real-consumer tsc test).
 - `Bytes` has an extend: `bytesio::extendFrom(dst, src)` appends every byte
   of `src` to `dst` in one call, and `writeBytes` is renamed to it (same
   argument order, same copy law, one operation under the name the showcase
