@@ -103,7 +103,8 @@
               <li><a href="#diagnostics">Diagnostics</a></li>
             </ol>
           </li>
-          <li class="spec-outline-top"><a href="#road-ahead">6 · Roadmap</a></li>
+          <li class="spec-outline-top"><a href="#safety">6 · Safety, stated precisely</a></li>
+          <li class="spec-outline-top"><a href="#road-ahead">7 · Roadmap</a></li>
         </ol>
       </nav>
 
@@ -1306,8 +1307,82 @@ geom = "vendor/geom"</code></pre>
           </p>
         </section>
 
+        <section class="spec-stop" id="safety">
+          <h2>6 · Safety, stated precisely</h2>
+          <p>What is guaranteed — each claim pinned by tests that fail if it stops holding:</p>
+          <ul class="spec-list">
+            <li>
+              <strong>Bounds checks at every access site.</strong> Every checked array and
+              <code>Bytes</code> access compares the index against the length before touching
+              memory. A site the compiler provably renames to unchecked (the counting and interval
+              proofs, or an explicit <code>getUnchecked</code>) stays inside the wasm sandbox: an
+              out-of-range access there reads garbage or corrupts the module's own heap, but never
+              memory outside the module (pinned by the trap-record, located-error and browser-leg
+              tests).
+            </li>
+            <li>
+              <strong>The WebAssembly sandbox.</strong> A compiled module is standard wasm: linear
+              memory only, and no imports beyond the WASI calls its shape needs and the externs it
+              declares — a module that neither prints nor reads instantiates with an empty import
+              object. The engine, not rho, enforces the line between the module and its host.
+            </li>
+            <li>
+              <strong>Reference counting is verified, not trusted.</strong> A dedicated IR pass
+              inserts every increment and decrement, and a balance checker proves the counts
+              re-zero on every path before a module is emitted; <code>compile</code> reports the
+              check in its result, and the tests refuse a build where it did not pass.
+            </li>
+            <li>
+              <strong>The boundary validates before it crosses.</strong> The
+              <code>rho build --web</code> glue checks every argument in JavaScript — type, range,
+              length — and a wrong call raises a <code>TypeError</code> naming the parameter,
+              never a trap; a rejected call leaves the module untouched.
+            </li>
+            <li>
+              <strong>Failures carry locations; clean runs reclaim everything.</strong> Every
+              checked runtime failure fills a trap record in the module's own memory — kind,
+              operands, source offset — that an in-process host reads after the trap, and a
+              program that ends normally owns zero live objects, short run or long churn
+              (<code>__rho_live_objects()</code>).
+            </li>
+            <li>
+              <strong>Builds are reproducible.</strong> The same sources compile to byte-identical
+              wasm, metadata included.
+            </li>
+          </ul>
+          <p>What is not guaranteed — the honest edges:</p>
+          <ul class="spec-list">
+            <li>
+              <strong>Reference cycles leak.</strong> Reference counting cannot free a cycle, and
+              there is no cycle collector; a cycle is counted live by
+              <code>__rho_live_objects</code> forever. The leak check is the detector: end
+              interactive scenarios at zero live objects.
+            </li>
+            <li>
+              <strong>Use after release is undefined.</strong> The move rules turn most
+              use-after-move into a compile error, but a host that keeps a view into module memory
+              past a call that may grow it — or reads through a pointer after the object was
+              released — is outside every guarantee here.
+            </li>
+            <li>
+              <strong>An unchecked access out of range is undefined within the sandbox.</strong>
+              <code>getUnchecked</code> may read garbage and <code>setUnchecked</code> may
+              corrupt the heap; the trap record carries nothing reliable for such a trap.
+            </li>
+            <li>
+              <strong>A trapped exported call leaves the instance reusable but never
+              pristine.</strong> The record stays pending and the trapped call's objects stay
+              stranded for the life of the instance.
+            </li>
+            <li>
+              <strong>Integers wrap silently on overflow.</strong> There is no checked, wrapping
+              or saturating form yet.
+            </li>
+          </ul>
+        </section>
+
         <section class="spec-stop" id="road-ahead">
-          <h2>6 · Roadmap</h2>
+          <h2>7 · Roadmap</h2>
           <ul class="spec-list">
             <li>
               <strong>0.1: close the gaps.</strong> Output, strings, generic types, closures,

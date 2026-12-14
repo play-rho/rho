@@ -60,7 +60,7 @@ export const INTEROP_COPY: Copy = {
     "contract.eyebrow": "The contract",
     "contract.title": "What a host can rely on",
     "contract.lede":
-      "Each claim is pinned by tests that fail if it stops holding. The full statements, with their test names, live in the README's safety section.",
+      "Each claim is pinned by tests that fail if it stops holding. The full statements, with their honest edges, live in the spec's safety section.",
     "contract.validate.title": "The boundary validates before it crosses",
     "contract.validate.body":
       "The glue checks every argument in JavaScript — type, range, length — and a wrong call raises a <code>TypeError</code> naming the parameter, never a trap. A rejected call leaves the module untouched.",
@@ -73,7 +73,7 @@ export const INTEROP_COPY: Copy = {
     "contract.views.title": "Zero-copy views, stated honestly",
     "contract.views.body":
       "A view-mode result is a real typed array over module memory: no copy, and no release until the host calls <code>release(view)</code> — never calling it leaks, and the leak shows in <code>liveObjects()</code>. A view dies with the next call that may grow memory: growing detaches every buffer the old memory backed.",
-    "contract.readme": "Safety, stated precisely — in the README ↗",
+    "contract.readme": "Safety, stated precisely — in the spec ↗",
 
     "vite.eyebrow": "Your app",
     "vite.title": "Use rho in your app",
@@ -151,7 +151,7 @@ export const INTEROP_COPY: Copy = {
     "contract.eyebrow": "契约",
     "contract.title": "宿主可以依赖什么",
     "contract.lede":
-      "每一条声明都有测试钉住，一旦不再成立测试就会失败。完整的表述及对应测试名在 README 的安全性一节。",
+      "每一条声明都有测试钉住，一旦不再成立测试就会失败。完整的表述与诚实的边界在语言规范的安全性一节。",
     "contract.validate.title": "边界在校验之后才放行",
     "contract.validate.body":
       "胶水在 JavaScript 里检查每个参数——类型、范围、长度——错误的调用抛出指名参数的 <code>TypeError</code>，绝不会变成模块陷阱。被拒绝的调用不触碰模块。",
@@ -164,7 +164,7 @@ export const INTEROP_COPY: Copy = {
     "contract.views.title": "零拷贝视图，如实陈述",
     "contract.views.body":
       "视图模式的结果是模块内存上的真实类型化数组：不复制，宿主调用 <code>release(view)</code> 之前也不会释放——不调用就是泄漏，<code>liveObjects()</code> 会显示出来。任何可能增长内存的调用都会让视图失效：增长会让旧内存背后的所有缓冲区脱离。",
-    "contract.readme": "安全性，逐条精确陈述——见 README ↗",
+    "contract.readme": "安全性，逐条精确陈述——见语言规范 ↗",
 
     "vite.eyebrow": "你的应用",
     "vite.title": "在你的应用中使用 rho",

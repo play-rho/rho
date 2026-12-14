@@ -59,11 +59,6 @@ export const SHARED_COPY: Copy = {
 
     "footer.license": "rho · MIT License",
     "footer.links": "Project links",
-    // SITEDOCS lane note: `footer.readme` is kept only because the interop
-    // page (another lane) still carries the README footer link; every page
-    // this lane owns links the in-site spec and changelog pages instead.
-    // Remove this key once the interop footer drops the link.
-    "footer.readme": "README",
     "footer.changelog": "Changelog",
     "footer.overview": "Language overview",
 
@@ -100,7 +95,6 @@ export const SHARED_COPY: Copy = {
 
     "footer.license": "rho · MIT 许可证",
     "footer.links": "项目链接",
-    "footer.readme": "README",
     "footer.changelog": "更新日志",
     "footer.overview": "语言总览",
 

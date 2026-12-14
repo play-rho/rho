@@ -585,19 +585,24 @@ The law:
 
 Runtime failures have fixed shapes. A division or modulo by zero traps at run time,
 and unbounded recursion overflows the embedder's stack. Allocating past the linear
-memory limit is not a bare trap: every module imports a `rho.oom` host function, the
-allocator calls it when `memory.grow` refuses, and the host ends the run with an
-`out of memory` error (`rho run` prints that on stderr and exits with status 1;
-`@play-rho/compiler` throws `RhoOOM` from `instantiateRho`).
+memory limit does not import anything non-standard: the growth refusal compiles to a
+trap that carries the kind-2 failure record, so the module stays a plain WASI command
+(`rho run` prints `out of memory` on stderr and exits with status 1;
+`@play-rho/compiler` throws `RhoOOM` from `instantiateRho`). A build with
+`oom = "hook"` opts into the other shape: the module imports a `rho.oom` host
+function and calls it when `memory.grow` refuses, for hosts that want to own the
+abort — that import is the one non-standard import rho has, and it is off by
+default (§7).
 
 The abort is the whole out-of-memory contract. Every runtime allocation happens
 before the state changes it enables: an array's length and buffer pointer move only
 after the growth allocation succeeded, a map's rehashed slot table is installed only
 after its allocation succeeded, a concatenated string is built before its operands
-are released. When `rho.oom` fires, no half-mutated collection exists. The host
-throw ends the wasm call at that point, and the emitted code traps immediately
-after the call — so even a host shim that returns instead of throwing cannot resume
-the module. An aborted instance keeps no recoverable state: a caught `RhoOOM` means
+are released. When the abort fires — the trap in a default build, the host hook in
+a `oom = "hook"` build — no half-mutated collection exists. The abort ends the wasm
+call at that point, and the emitted code traps immediately after the call — so even
+a host shim that returns instead of throwing cannot resume the module. An aborted
+instance keeps no recoverable state: a caught `RhoOOM` means
 the program is gone, not paused, and re-calling its exports just fails again; the
 only response is to instantiate the module fresh (with a larger memory limit if one
 is warranted). Out of memory is not catchable from rho code, and no in-run recovery
@@ -640,8 +645,9 @@ a function nothing reachable calls — and closures whose creating code is
 unreachable — never reach the function or code sections, and the indirect-call
 table keeps only the slots reachable code can still name. A hello-world is
 ~2.2 KB and a numeric kernel can be a few hundred bytes no matter how many
-unused helpers the source defines; every module still imports `rho.oom` and
-exports `__rho_live_objects`.
+unused helpers the source defines; every module exports `__rho_live_objects`, and a
+default build imports nothing at all in the `rho` namespace (the opt-in `rho.oom`
+hook is the sole exception, §7).
 
 ### Trait object representation
 

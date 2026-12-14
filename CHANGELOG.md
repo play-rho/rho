@@ -153,9 +153,43 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   default is unchanged: `main` stays off `generateDeclarations`' output and
   off the walk unless the option is set. The vite plugin opts in and drops
   its own ABI re-read.
+- The module×WASI story is proven and documented end to end:
+  `spec/overview.md` gains "7. Modules and WASI" — what a compiled module
+  exports (main/_start, the root's pub fns, memory, the leak counter, the
+  rich boundary's `rho_abi_alloc`/`rho_abi_free`), what it imports
+  (`proc_exit`/`fd_write`/`fd_read` exactly per shape, the opt-in `rho.oom`,
+  externs as plain host imports), the browser recipe (`instantiateRho`'s
+  used-surface shim, not a WASI polyfill), the native recipes (plain
+  wasmtime, plain node:wasi, a minimal-shim host calling pub exports), and
+  the library-author guidance. `.probe/wasi-interop.mjs` (with the
+  `.probe/wasi-app/` fixture) pins it through the real CLI in one run:
+  shape, both wasmtime paths, node:wasi, host-called exports with leak
+  checks, the extern refusal/round-trip law, the empty-import library
+  build, and a `rho package` archive that rebuilds byte-identically.
+  The spec's earlier sections now state the current default truthfully:
+  the out-of-memory abort is the trap record in a default build and the
+  `rho.oom` hook only under `oom = "hook"`.
+- The website stops linking the markdown sources: the language overview and
+  the changelog become real pages (`spec/`, `changelog/` — the changelog
+  rendered from `CHANGELOG.md` at build time so it cannot drift), the
+  README's safety contract is ported onto the spec page (sentinel-tested
+  against the source), the interop page's contract section points there,
+  every footer and nav links the in-site pages, and the landing's install
+  card teaches the npm flow (`npm install -g @play-rho/cli`, `rho init`,
+  `rho run`) instead of a checkout. A new DOM assertion suite gates what
+  screenshots cannot: nav consistency, 4.5:1 copy contrast in both schemes,
+  phone-width overflow on every page, and the markdown-source link ban on
+  all of them.
 
 ### Changed
 
+- `rho build --dts` and `rho package` (with `dts = true`) no longer skip an
+  imports-only module: a module whose boundary is its externs used to write
+  nothing ("exports no functions to declare") even though ABI version 4's
+  import table describes the typed `RhoImports` interface a host author
+  needs. The gate now writes when either side of the boundary declares
+  something; a module with neither still skips, and the imports-only write
+  reports itself ("wrote out.d.ts (the module's RhoImports interface)").
 - The type checker's messages speak in the user's terms, audited across 28
   representative mistakes: block diagnostics name their context
   (`else branch: expected 'i32', found 'string'`, `function body: …`,

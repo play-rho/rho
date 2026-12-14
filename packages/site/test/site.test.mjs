@@ -149,7 +149,6 @@ describe("built website", () => {
 
   it("links the in-site pages, never the markdown sources", () => {
     for (const page of pagePaths) {
-      if (page === "interop/index.html") continue; // another lane owns that page
       const html = readFileSync(join(DIST, page), "utf8");
       for (const banned of ["blob/master/README.md", "blob/master/CHANGELOG.md", "blob/master/spec/overview.md"]) {
         assert.ok(!html.includes(banned), `${page} must not link '${banned}'`);
@@ -166,14 +165,28 @@ describe("built website", () => {
     assert.ok(!home.includes("git clone"), "the landing never teaches a checkout install");
     assert.ok(home.includes("npm install -g @play-rho/cli"), "the landing teaches the npm flow");
     assert.ok(home.includes("rho init hello"), "the landing teaches rho init");
+    // The README's safety contract is ported onto the spec page, not
+    // deep-linked: pin sentinel sentences from both sides so a drift in
+    // either the README section or the port fails loudly.
+    const readme = readFileSync(join(SITE, "../../README.md"), "utf8");
+    assert.ok(readme.includes("## Safety, stated precisely"), "the README safety section is the source of truth");
+    const spec = readFileSync(join(DIST, "spec/index.html"), "utf8");
+    for (const sentinel of [
+      "Reference counting is verified, not trusted",
+      "Reference cycles leak",
+      "Builds are reproducible",
+    ]) {
+      assert.ok(spec.includes(sentinel), `the spec safety section drifted from the README: '${sentinel}'`);
+    }
+    assert.ok(spec.includes('id="safety"'), "the spec safety section anchor exists");
+    const interop = readFileSync(join(DIST, "interop/index.html"), "utf8");
+    assert.ok(interop.includes('href="../spec/#safety"'), "the interop contract points at the in-site safety section");
   });
 
   it("the pages share one navigation: the same doc links, in the same order", () => {
-    // The shared order every page this lane owns must carry (the landing may
-    // prepend its own in-page anchors). The interop page is another lane's:
-    // its nav still lacks the spec and changelog entries until the owner
-    // syncs it at merge, so it is only required to stay inside the shared
-    // vocabulary.
+    // The shared order every doc page must carry (the landing may prepend its
+    // own in-page anchors; the playground is a full-app page with the same
+    // vocabulary but its own emphasis).
     const sharedOrder = [
       "nav.guide",
       "nav.spec",
@@ -184,7 +197,7 @@ describe("built website", () => {
       "nav.playground",
       "nav.github",
     ];
-    const ours = new Set(["guide", "spec", "examples", "std", "changelog"]);
+    const ours = new Set(["guide", "spec", "examples", "std", "changelog", "interop"]);
     for (const { path } of PAGES) {
       const html = readFileSync(join(DIST, path), "utf8");
       const topbar = /<header class="topbar">([\s\S]*?)<\/header>/.exec(html);
