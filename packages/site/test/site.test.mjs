@@ -17,6 +17,8 @@ import { INTEROP_COPY } from "../src/assets/interop-copy.ts";
 import { GUIDE_COPY } from "../src/assets/guide-copy.ts";
 import { EXAMPLES_COPY } from "../src/assets/examples-copy.ts";
 import { STD_COPY } from "../src/assets/std-copy.ts";
+import { SPEC_COPY } from "../src/assets/spec-copy.ts";
+import { CHANGELOG_COPY } from "../src/assets/changelog-copy.ts";
 
 const SITE = fileURLToPath(new URL("../", import.meta.url));
 const DIST = join(SITE, "dist");
@@ -35,9 +37,11 @@ const PAGES = [
   { path: "index.html", layers: [SHARED_COPY, LANDING_COPY] },
   { path: "playground/index.html", layers: [SHARED_COPY, PG_COPY] },
   { path: "guide/index.html", layers: [SHARED_COPY, GUIDE_COPY] },
+  { path: "spec/index.html", layers: [SHARED_COPY, SPEC_COPY] },
   { path: "interop/index.html", layers: [SHARED_COPY, INTEROP_COPY] },
   { path: "examples/index.html", layers: [SHARED_COPY, EXAMPLES_COPY] },
   { path: "std/index.html", layers: [SHARED_COPY, STD_COPY] },
+  { path: "changelog/index.html", layers: [SHARED_COPY, CHANGELOG_COPY] },
 ];
 const pagePaths = PAGES.map((page) => page.path);
 
@@ -84,15 +88,25 @@ describe("built website", () => {
   it("carries no work-log or status-diary sections", () => {
     for (const page of pagePaths) {
       const html = readFileSync(join(DIST, page), "utf8");
-      for (const banned of [
-        "Honest status",
-        "Works today",
-        "Does not exist yet",
-        "roadmap",
-        "not on npm",
-        "not on the Marketplace",
-      ]) {
-        assert.ok(!html.includes(banned), `${page} must not contain '${banned}'`);
+      // The changelog page is the one page whose body is, by definition, the
+      // repository's release notes: CHANGELOG.md entries legitimately quote
+      // older site sections ("Honest status") and use the word "roadmap" in
+      // their historical prose. The ban is about a marketing page reading
+      // like a diary, not about the changelog existing; every other page
+      // stays under it in full.
+      const banned =
+        page === "changelog/index.html"
+          ? []
+          : [
+              "Honest status",
+              "Works today",
+              "Does not exist yet",
+              "roadmap",
+              "not on npm",
+              "not on the Marketplace",
+            ];
+      for (const phrase of banned) {
+        assert.ok(!html.includes(phrase), `${page} must not contain '${phrase}'`);
       }
     }
   });
@@ -100,7 +114,7 @@ describe("built website", () => {
   it("renders every data-i18n key from the page's copy layers, in both languages", () => {
     // Parity and non-emptiness inside each layer, and no shadowing across
     // layers (a colliding key would silently replace its predecessor).
-    for (const layer of [SHARED_COPY, LANDING_COPY, PG_COPY, INTEROP_COPY, GUIDE_COPY, EXAMPLES_COPY, STD_COPY]) {
+    for (const layer of [SHARED_COPY, LANDING_COPY, PG_COPY, INTEROP_COPY, GUIDE_COPY, EXAMPLES_COPY, STD_COPY, SPEC_COPY, CHANGELOG_COPY]) {
       assert.deepEqual(
         Object.keys(layer.zh).sort(),
         Object.keys(layer.en).sort(),
@@ -113,7 +127,7 @@ describe("built website", () => {
       }
     }
     const owners = new Map();
-    for (const layer of [SHARED_COPY, LANDING_COPY, PG_COPY, INTEROP_COPY, GUIDE_COPY, EXAMPLES_COPY, STD_COPY]) {
+    for (const layer of [SHARED_COPY, LANDING_COPY, PG_COPY, INTEROP_COPY, GUIDE_COPY, EXAMPLES_COPY, STD_COPY, SPEC_COPY, CHANGELOG_COPY]) {
       for (const key of Object.keys(layer.en)) {
         assert.ok(!owners.has(key), `key '${key}' is declared by two layers`);
         owners.set(key, layer);
@@ -130,6 +144,66 @@ describe("built website", () => {
           assert.ok(key in merged, `${path}: key '${key}' is missing from the page's copy`);
         }
       }
+    }
+  });
+
+  it("links the in-site pages, never the markdown sources", () => {
+    for (const page of pagePaths) {
+      if (page === "interop/index.html") continue; // another lane owns that page
+      const html = readFileSync(join(DIST, page), "utf8");
+      for (const banned of ["blob/master/README.md", "blob/master/CHANGELOG.md", "blob/master/spec/overview.md"]) {
+        assert.ok(!html.includes(banned), `${page} must not link '${banned}'`);
+      }
+      for (const [, url] of html.matchAll(/href="([^"]+)"/g)) {
+        if (url.includes("github.com")) continue; // the repository root itself stays
+        assert.ok(!/\.md(\?|#|$)/.test(url), `${page} links a markdown source: '${url}'`);
+      }
+    }
+    // The two pages the markdown links replaced exist and are linked.
+    const home = readFileSync(join(DIST, "index.html"), "utf8");
+    assert.ok(home.includes('href="./spec/"'), "the landing links the spec page");
+    assert.ok(home.includes('href="./changelog/"'), "the landing links the changelog page");
+    assert.ok(!home.includes("git clone"), "the landing never teaches a checkout install");
+    assert.ok(home.includes("npm install -g @play-rho/cli"), "the landing teaches the npm flow");
+    assert.ok(home.includes("rho init hello"), "the landing teaches rho init");
+  });
+
+  it("the pages share one navigation: the same doc links, in the same order", () => {
+    // The shared order every page this lane owns must carry (the landing may
+    // prepend its own in-page anchors). The interop page is another lane's:
+    // its nav still lacks the spec and changelog entries until the owner
+    // syncs it at merge, so it is only required to stay inside the shared
+    // vocabulary.
+    const sharedOrder = [
+      "nav.guide",
+      "nav.spec",
+      "nav.interop",
+      "nav.examples",
+      "nav.std",
+      "nav.changelog",
+      "nav.playground",
+      "nav.github",
+    ];
+    const ours = new Set(["guide", "spec", "examples", "std", "changelog"]);
+    for (const { path } of PAGES) {
+      const html = readFileSync(join(DIST, path), "utf8");
+      const topbar = /<header class="topbar">([\s\S]*?)<\/header>/.exec(html);
+      assert.ok(topbar !== null, `${path} has no topbar`);
+      const keys = [...topbar[1].matchAll(/data-i18n="(nav\.[a-z.]+)"/g)].map((m) => m[1]);
+      const filtered = keys.filter((key) => sharedOrder.includes(key));
+      if (ours.has(path.split("/")[0])) {
+        assert.deepEqual(
+          filtered,
+          sharedOrder,
+          `${path} top navigation diverges from the shared order`,
+        );
+      } else {
+        for (const key of filtered) {
+          assert.ok(sharedOrder.includes(key), `${path} carries a stray nav key '${key}'`);
+        }
+      }
+      const current = [...topbar[1].matchAll(/aria-current="page"/g)].length;
+      assert.ok(current <= 1, `${path} marks ${current} nav entries as current`);
     }
   });
 
@@ -307,7 +381,7 @@ describe("built website", () => {
     assert.ok(gzipKb("compiler.js") < 116, "compiler.js grew past its budget");
     // The docs pages' shared script: the card engine (compile + run worker +
     // i18n machinery) plus, as data, every example program (the gallery shows
-    // them all and the guide embeds a selection) and the three pages' bilingual
+    // them all and the guide embeds a selection) and the docs pages' bilingual
     // copy layers. Measured 26.5 KB gzip; the example payload is the bulk, and
     // it is the same data the playground's dropdown has always carried. The
     // three reference pages share one asset on purpose, like site.css.
@@ -321,7 +395,14 @@ describe("built website", () => {
     // now teaches the proven condition-length and descending-walk shapes and
     // moves the hatch demo to the honest case (an unrelated-length read),
     // which outgrew the 9 bytes of margin the guide change had left.
-    assert.ok(gzipKb("docs.js") < 29, "docs.js grew past its budget");
+    // 29 -> 31: the docs bundle now serves five pages — the spec and
+    // changelog pages joined guide/examples/std, and their bilingual copy
+    // layers (spec-copy.ts, changelog-copy.ts: head, lede and the
+    // English-body note, both languages) ride the same bundle. The pages'
+    // bodies are static HTML (the spec ported from spec/overview.md, the
+    // changelog rendered from CHANGELOG.md by the build), so no example
+    // payload grew — the delta is the two copy dictionaries.
+    assert.ok(gzipKb("docs.js") < 31, "docs.js grew past its budget");
     // The interop page's script: i18n machinery, the demo's compile step and
     // its boundary table rows (validation word-for-word with the generated
     // glue), and the worker round trip. Measured 9.6 KB gzip; 9.6 -> 10.5:
@@ -452,6 +533,203 @@ describe("website in a real browser", () => {
       assert.deepEqual(page.problems, []);
     } finally {
       await page.close();
+    }
+  });
+
+  it("spec page: the overview's cards compile and run, and every outline link lands", { skip }, async () => {
+    const page = await browser.open({ url: `${server.origin}/spec/?selftest=1` });
+    try {
+      const report = await page.selftest(120000);
+      assert.equal(report.cards.length, 2, "the operator-trait and the dyn-dispatch cards");
+      for (const card of report.cards) {
+        assert.equal(card.state, "done", `${card.name}: ${card.output}`);
+        const want = badgeExpect(card.expect);
+        assert.ok(
+          card.output.includes(`main() → ${want}`),
+          `${card.name}: expected main() → ${want}, got ${card.output}`,
+        );
+      }
+      // The outline lists the sections and every link lands on its section.
+      const outline = await page.evaluate(
+        "[...document.querySelectorAll('.spec-outline a')].map((a) => a.getAttribute('href'))",
+      );
+      assert.ok(outline.length >= 17, `the outline lists the sections (got ${outline.length})`);
+      for (const href of outline) {
+        const id = href.slice(1);
+        assert.ok(
+          await page.evaluate(`document.getElementById(${JSON.stringify(id)}) !== null`),
+          `the outline links '#${id}', which the page does not have`,
+        );
+      }
+      // The language switch translates the chrome; the body keeps its English.
+      await page.click(".lang-btn[data-lang-choice='zh']");
+      await page.waitFor("document.documentElement.lang === 'zh-CN'");
+      assert.match(
+        await page.evaluate("document.querySelector('.page-head .lede').textContent"),
+        /完整总览/,
+      );
+      assert.equal(
+        await page.evaluate("document.querySelector('#principles h2').textContent"),
+        "1 · Design principles",
+      );
+      await page.click(".lang-btn[data-lang-choice='en']");
+      await page.waitFor("document.documentElement.lang === 'en'");
+      assert.deepEqual(page.problems, []);
+    } finally {
+      await page.close();
+    }
+  });
+
+  it("spec page: the outline sticks beside the body, and stacks above it at phone width", { skip }, async () => {
+    const page = await browser.open({ url: `${server.origin}/spec/` });
+    try {
+      await page.waitFor("document.readyState === 'complete'");
+      await page.evaluate("window.scrollTo(0, 1400)");
+      await page.waitFor("window.scrollY > 1000");
+      const stuck = await page.evaluate(
+        "(() => { const r = document.querySelector('.spec-outline').getBoundingClientRect(); return r.top >= 80 && r.top < window.innerHeight && r.bottom > 0; })()",
+      );
+      assert.equal(stuck, true, "the outline must stay beside the body under the topbar");
+      assert.deepEqual(page.problems, []);
+    } finally {
+      await page.close();
+    }
+
+    const phone = await browser.open({ url: `${server.origin}/spec/`, width: 390, height: 844 });
+    try {
+      await phone.waitFor("document.readyState === 'complete'");
+      const stacked = await phone.evaluate(
+        "(() => { const o = document.querySelector('.spec-outline').getBoundingClientRect(); const b = document.querySelector('.spec-body').getBoundingClientRect(); return o.bottom <= b.top + 1; })()",
+      );
+      assert.equal(stacked, true, "at phone width the outline must stack above the body");
+      assert.deepEqual(phone.problems, []);
+    } finally {
+      await phone.close();
+    }
+  });
+
+  it("changelog page: one section per release, the TOC links them, and the switch translates the chrome", { skip }, async () => {
+    const page = await browser.open({ url: `${server.origin}/changelog/` });
+    try {
+      await page.waitFor("document.documentElement.dataset.i18nReady === 'true'");
+      const releases = await page.evaluate(
+        "[...document.querySelectorAll('.release')].map((r) => [r.id, r.querySelector('.release-version').textContent, (r.querySelector('.release-date') ?? {textContent: ''}).textContent])",
+      );
+      assert.equal(releases.length, 3, "Unreleased plus the published releases");
+      assert.deepEqual(
+        releases,
+        [
+          ["unreleased", "Unreleased", ""],
+          ["v0.1.0-2026-12-11", "0.1.0", "2026-12-11"],
+          ["v0.1.0-2026-12-10", "0.1.0", "2026-12-10"],
+        ],
+        "the releases render with their versions and dates",
+      );
+      const toc = await page.evaluate(
+        "[...document.querySelectorAll('.changelog-toc a')].map((a) => [a.getAttribute('href'), a.textContent])",
+      );
+      assert.deepEqual(
+        toc.map(([href]) => href),
+        releases.map(([id]) => `#${id}`),
+      );
+      assert.equal(toc[1][1], "0.1.0 · 2026-12-11", "the TOC chips name the version and date");
+      // Kind headers and entries rendered from the markdown source.
+      const kinds = await page.evaluate(
+        "[...document.querySelectorAll('.release-kind')].map((h) => h.textContent)",
+      );
+      assert.deepEqual(kinds, [
+        "Added",
+        "Changed",
+        "Added",
+        "Changed",
+        "Fixed",
+        "Added",
+        "Changed",
+        "Fixed",
+        "Added",
+        "Changed",
+        "Fixed",
+        "Added",
+        "Changed",
+        "Fixed",
+        "Known limitations",
+      ]);
+      const entries = await page.evaluate("document.querySelectorAll('.release li').length");
+      assert.ok(entries >= 80, `the release entries rendered (got ${entries})`);
+      // A nested entry from the markdown renders as a nested list.
+      assert.ok(
+        await page.evaluate("document.querySelectorAll('.release ul ul li').length > 0"),
+        "nested markdown bullets render nested",
+      );
+      // The language switch translates the chrome around the English entries.
+      await page.click(".lang-btn[data-lang-choice='zh']");
+      await page.waitFor("document.documentElement.lang === 'zh-CN'");
+      assert.match(
+        await page.evaluate("document.querySelector('.page-head .lede').textContent"),
+        /CHANGELOG\.md 渲染/,
+      );
+      await page.click(".lang-btn[data-lang-choice='en']");
+      await page.waitFor("document.documentElement.lang === 'en'");
+      assert.deepEqual(page.problems, []);
+    } finally {
+      await page.close();
+    }
+  });
+
+  it("every page carries readable copy in both color schemes", { skip }, async () => {
+    // The computed contrast of the body-copy elements against their effective
+    // background, in light and dark: a theme change may not strand text.
+    const PROBES = {
+      "/": [".hero .lede", ".feature p", ".get-started p"],
+      "/guide/": [".page-head .lede", ".guide-stop p"],
+      "/spec/": [".page-head .lede", ".spec-body p", ".spec-status", ".spec-outline a"],
+      "/changelog/": [".page-head .lede", ".release li", ".release-intro"],
+      "/examples/": [".page-head .lede", ".examples-group p"],
+      "/std/": [".page-head .lede", ".std-unit .std-desc"],
+    };
+    const probeScript = (selectors) => `(() => {
+      const lum = (c) => {
+        const [r, g, b] = c.match(/[\\d.]+/g).slice(0, 3).map(Number).map((v) => {
+          v /= 255;
+          return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+        });
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      };
+      const bgOf = (node) => {
+        for (let cur = node; cur; cur = cur.parentElement) {
+          const c = getComputedStyle(cur).backgroundColor;
+          if (c && c !== "rgba(0, 0, 0, 0)" && c !== "transparent") return c;
+        }
+        return "rgb(255, 255, 255)";
+      };
+      const ratio = (node) => {
+        const fg = lum(getComputedStyle(node).color);
+        const bg = lum(bgOf(node));
+        return (Math.max(fg, bg) + 0.05) / (Math.min(fg, bg) + 0.05);
+      };
+      return ${JSON.stringify(selectors)}.map((sel) => {
+        const node = document.querySelector(sel);
+        return node === null ? [sel, null] : [sel, Math.round(ratio(node) * 100) / 100];
+      });
+    })()`;
+    for (const scheme of ["light", "dark"]) {
+      for (const [path, selectors] of Object.entries(PROBES)) {
+        const page = await browser.open({ url: `${server.origin}${path}`, colorScheme: scheme });
+        try {
+          await page.waitFor("document.readyState === 'complete'");
+          const pairs = await page.evaluate(probeScript(selectors));
+          for (const [sel, ratio] of pairs) {
+            assert.notEqual(ratio, null, `${path} (${scheme}): no element for '${sel}'`);
+            assert.ok(
+              ratio >= 4.5,
+              `${path} (${scheme}): '${sel}' contrast ${ratio} is below 4.5`,
+            );
+          }
+          assert.deepEqual(page.problems, []);
+        } finally {
+          await page.close();
+        }
+      }
     }
   });
 
@@ -1474,7 +1752,7 @@ describe("website in a real browser", () => {
   });
 
   it("pages look right at phone width: nothing sticks out sideways", { skip }, async () => {
-    for (const path of ["/", "/playground/", "/guide/", "/interop/", "/examples/", "/std/"]) {
+    for (const path of ["/", "/playground/", "/guide/", "/spec/", "/interop/", "/examples/", "/std/", "/changelog/"]) {
       const page = await browser.open({ url: `${server.origin}${path}`, width: 390, height: 844 });
       try {
         await page.waitFor("document.readyState === 'complete'");

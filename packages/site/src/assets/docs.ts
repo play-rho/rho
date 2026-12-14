@@ -7,6 +7,8 @@
 import { GUIDE_COPY } from "./guide-copy.js";
 import { EXAMPLES_COPY } from "./examples-copy.js";
 import { STD_COPY } from "./std-copy.js";
+import { SPEC_COPY } from "./spec-copy.js";
+import { CHANGELOG_COPY } from "./changelog-copy.js";
 import { initDocsPage } from "./docs-cards.js";
 import type { Copy } from "./i18n.js";
 
@@ -14,6 +16,8 @@ const PAGES: Record<string, { copy: Copy; titleKey: string }> = {
   guide: { copy: GUIDE_COPY, titleKey: "guide.title" },
   examples: { copy: EXAMPLES_COPY, titleKey: "examples.title" },
   std: { copy: STD_COPY, titleKey: "std.title" },
+  spec: { copy: SPEC_COPY, titleKey: "spec.title" },
+  changelog: { copy: CHANGELOG_COPY, titleKey: "changelog.title" },
 };
 
 const page = document.documentElement.dataset["page"] ?? "";

@@ -50,11 +50,19 @@ export const SHARED_COPY: Copy = {
     "nav.std": "Std",
     "nav.playground": "Playground",
     "nav.github": "GitHub ↗",
+    // SITEDOCS lane: the two keys below were appended as one contiguous block
+    // (en and zh) for the new spec and changelog pages.
+    "nav.spec": "Spec",
+    "nav.changelog": "Changelog",
 
     "lang.switch.aria": "Language",
 
     "footer.license": "rho · MIT License",
     "footer.links": "Project links",
+    // SITEDOCS lane note: `footer.readme` is kept only because the interop
+    // page (another lane) still carries the README footer link; every page
+    // this lane owns links the in-site spec and changelog pages instead.
+    // Remove this key once the interop footer drops the link.
     "footer.readme": "README",
     "footer.changelog": "Changelog",
     "footer.overview": "Language overview",
@@ -84,6 +92,9 @@ export const SHARED_COPY: Copy = {
     "nav.std": "标准库",
     "nav.playground": "Playground",
     "nav.github": "GitHub ↗",
+    // SITEDOCS lane: appended as one contiguous block, matching the en keys above.
+    "nav.spec": "语言规范",
+    "nav.changelog": "更新日志",
 
     "lang.switch.aria": "语言",
 

@@ -310,6 +310,9 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     ["guide-light", "/guide/", 1280, 900, "light", top],
     ["guide-dark", "/guide/", 1280, 900, "dark", top],
     ["guide-phone", "/guide/", 390, 844, "light", phoneTop],
+    ["spec-light", "/spec/", 1280, 900, "light", top],
+    ["spec-dark", "/spec/", 1280, 900, "dark", top],
+    ["spec-phone", "/spec/", 390, 844, "light", phoneTop],
     ["interop-light", "/interop/", 1280, 900, "light", undefined],
     ["interop-dark", "/interop/", 1280, 900, "dark", undefined],
     ["interop-phone", "/interop/", 390, 844, "light", phoneTop],
@@ -319,6 +322,9 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     ["std-light", "/std/", 1280, 900, "light", undefined],
     ["std-dark", "/std/", 1280, 900, "dark", undefined],
     ["std-phone", "/std/", 390, 844, "light", phoneTop],
+    ["changelog-light", "/changelog/", 1280, 900, "light", top],
+    ["changelog-dark", "/changelog/", 1280, 900, "dark", top],
+    ["changelog-phone", "/changelog/", 390, 844, "light", phoneTop],
   ];
   try {
     for (const [name, path, width, height, colorScheme, region] of shots) {
@@ -330,7 +336,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
         await page.waitFor(
           "document.querySelectorAll('.run-output[data-state=\"done\"]').length === 6 && document.querySelector('td.pending') === null",
         );
-      } else if (path === "/guide/" || path === "/examples/" || path === "/std/") {
+      } else if (path === "/guide/" || path === "/spec/" || path === "/examples/" || path === "/std/") {
         // Run the first few cards so the pictures show working code, not idle strips.
         await page.evaluate(
           "[...document.querySelectorAll('.btn-run')].slice(0, 4).forEach((button) => button.click())",
@@ -339,6 +345,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
           "document.querySelectorAll('.run-output[data-state=\"done\"]').length >= Math.min(4, document.querySelectorAll('.btn-run').length)",
           120000,
         );
+      } else if (path === "/changelog/") {
+        // A static document: no cards to run, no panels to set up.
       } else if (path === "/interop/") {
         // Compile the demo and make one call, so the exports panel shows its working.
         await page.click("#demo-run");

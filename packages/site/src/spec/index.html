@@ -1,0 +1,1342 @@
+<!doctype html>
+<html lang="en" data-page="spec">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>rho — the language overview</title>
+  <meta name="description" content="The rho language overview: the type system, pattern matching, traits, generics, closures, the deterministic memory model, programs and projects, the compiler pipeline and its diagnostics — every rule the compiler enforces." data-i18n-attr="content:spec.meta">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230c1016'/%3E%3Ctext x='32' y='47' font-size='44' text-anchor='middle' fill='%2340d6c4' font-family='Georgia,serif'%3Eρ%3C/text%3E%3C/svg%3E">
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem("rho.lang");
+        var lang = saved === "zh" || saved === "en"
+          ? saved
+          : (navigator.language || "").toLowerCase().indexOf("zh") === 0 ? "zh" : "en";
+        var root = document.documentElement;
+        root.dataset.lang = lang;
+        root.lang = lang === "zh" ? "zh-CN" : "en";
+      } catch (error) { /* storage unavailable: the page default (English) stays. */ }
+    })();
+  </script>
+  <link rel="stylesheet" href="../assets/site.css">
+  <script type="module" src="../assets/docs.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="wrap">
+      <a class="brand" href="../"><span class="glyph">ρ</span>rho<span class="tag">0.1</span></a>
+      <nav aria-label="Sections" data-i18n-attr="aria-label:nav.sections">
+        <a href="../guide/" data-i18n="nav.guide">Guide</a>
+        <a href="./" aria-current="page" data-i18n="nav.spec">Spec</a>
+        <a href="../interop/" class="optional" data-i18n="nav.interop">Interop</a>
+        <a href="../examples/" class="optional" data-i18n="nav.examples">Examples</a>
+        <a href="../std/" class="optional" data-i18n="nav.std">Std</a>
+        <a href="../changelog/" class="optional" data-i18n="nav.changelog">Changelog</a>
+        <a href="../playground/" data-i18n="nav.playground">Playground</a>
+        <a href="https://github.com/play-rho/rho" class="optional" data-i18n="nav.github">GitHub&nbsp;↗</a>
+      </nav>
+      <div class="lang-switch" role="group" aria-label="Language" data-i18n-attr="aria-label:lang.switch.aria">
+        <button type="button" class="lang-btn" data-lang-choice="en" aria-pressed="true">EN</button>
+        <button type="button" class="lang-btn" data-lang-choice="zh" aria-pressed="false">中文</button>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <section class="page-head">
+      <div class="wrap">
+        <p class="eyebrow" data-i18n="spec.eyebrow">The language overview</p>
+        <h1 data-i18n-html="spec.head">The language, <em>rule by rule</em></h1>
+        <p class="lede" data-i18n="spec.lede">
+          The complete overview of what rho 0.1.x implements today, ported from the repository's
+          language specification and typeset for the web: every rule below is compiled and run by
+          the test suite, and the code cards compile right here in your browser.
+        </p>
+        <div class="actions">
+          <a class="btn btn-primary" href="../guide/" data-i18n="nav.guide">Guide</a>
+          <a class="btn" href="../playground/" data-i18n="nav.playground">Playground</a>
+        </div>
+        <p class="page-note" data-i18n="spec.note">
+          The body follows the repository's English specification; the language switch translates
+          the surrounding page.
+        </p>
+      </div>
+    </section>
+
+    <div class="wrap spec-layout">
+      <nav class="spec-outline" aria-label="On this page" data-i18n-attr="aria-label:spec.outline.aria">
+        <ol>
+          <li class="spec-outline-top"><a href="#principles">1 · Design principles</a></li>
+          <li class="spec-outline-top"><a href="#types">2 · Type system</a>
+            <ol>
+              <li><a href="#types-primitives">Primitive types</a></li>
+              <li><a href="#types-composite">Composite types</a></li>
+              <li><a href="#types-collections">Built-in generic and collection types</a></li>
+              <li><a href="#types-indexing">Indexing sugar</a></li>
+            </ol>
+          </li>
+          <li class="spec-outline-top"><a href="#statements">3 · Statements, expressions and patterns</a>
+            <ol>
+              <li><a href="#operators">Operators and precedence</a></li>
+              <li><a href="#overloading">Operator overloading</a></li>
+              <li><a href="#casts">Casts: <code>expr as Type</code></a></li>
+              <li><a href="#match"><code>match</code></a></li>
+              <li><a href="#closures">Closures and function values</a></li>
+              <li><a href="#generics">Generics</a></li>
+              <li><a href="#dyn">Dynamic dispatch: <code>dyn Trait</code></a></li>
+              <li><a href="#strings">Strings</a></li>
+              <li><a href="#printing">Printing</a></li>
+            </ol>
+          </li>
+          <li class="spec-outline-top"><a href="#programs">4 · Programs</a>
+            <ol>
+              <li><a href="#imports">Imports and multi-file programs</a></li>
+              <li><a href="#dependencies">Path dependencies</a></li>
+              <li><a href="#tests">Tests</a></li>
+            </ol>
+          </li>
+          <li class="spec-outline-top"><a href="#pipeline">5 · Compiler pipeline</a>
+            <ol>
+              <li><a href="#trait-objects">Trait object representation</a></li>
+              <li><a href="#tail-recursion">Self-tail-recursion elimination</a></li>
+              <li><a href="#diagnostics">Diagnostics</a></li>
+            </ol>
+          </li>
+          <li class="spec-outline-top"><a href="#road-ahead">6 · Roadmap</a></li>
+        </ol>
+      </nav>
+
+      <div class="spec-body">
+        <aside class="spec-status" data-i18n-html="spec.status">
+          This overview describes the language rho 0.1.x implements today: everything below is
+          compiled and run by the test suite, and nothing is marked planned that exists. The
+          <a href="../guide/">guide</a> teaches the same rules one runnable step at a time, and the
+          <a href="../examples/">examples</a> show them in whole programs.
+        </aside>
+
+        <section class="spec-stop" id="principles">
+          <h2>1 · Design principles</h2>
+          <ol class="spec-list">
+            <li>
+              <strong>WebAssembly first, native later.</strong> The compiler emits clean, standard
+              WebAssembly modules with linear memory. Output goes through WASI preview1
+              <code>fd_write</code>; input through <code>fd_read</code>. The IR and the memory model
+              stay portable to future native backends.
+            </li>
+            <li>
+              <strong>Deterministic memory management.</strong> Reference counting (Perceus/ARC
+              style), inserted and verified in a dedicated IR pass. Heap objects carry an 8-byte
+              header (<code>strong_rc: u32</code>, <code>weak_rc: u32</code>), so
+              <code>weak[T]</code> needs no layout of its own. Freed memory is recycled, not
+              abandoned: a block whose strong and weak counts both reach zero goes back to a
+              size-class free list — power-of-two classes from 16&nbsp;B to 2&nbsp;GiB, one LIFO
+              list per class, exact-class pops with no splitting — and the next allocation of the
+              same class takes it back with its payload zeroed. The bump pointer therefore stops
+              growing once the churn reaches steady state: a program's peak memory tracks its live
+              set rather than its cumulative allocations, and reuses the same blocks in the same
+              order on every run. (Large requests beyond the class table, and buffers whose size
+              the runtime cannot recover — like a scalar-array element buffer below the minimum
+              class — are the documented exceptions: they are abandoned, never misclassified.)
+              Freeing a value walks its dying children iteratively: the runtime queues them on a
+              drop stack grown from the heap, so dropping depth is bounded by linear memory, not by
+              the embedder's call stack — a <code>Cons</code> chain millions of levels deep drops
+              without a trap.
+            </li>
+            <li>
+              <strong>Orthogonal, low-noise syntax.</strong> Expression-oriented (<code>if</code>,
+              <code>match</code> and blocks are values), immutable by default (<code>let</code>
+              versus <code>let mut</code>), no <code>null</code>, no exceptions
+              (<code>Result[T, E]</code> with <code>?</code>).
+            </li>
+            <li>
+              <strong>Tooling is part of the language.</strong> An error-recovering parser, exact
+              source spans and mandatory type annotations on top-level functions, so editors get
+              many diagnostics at once and can check a file quickly. The parser also enforces a
+              nesting-depth limit, so a pathologically deep expression is reported as a normal
+              compile error instead of overflowing the compiler's stack.
+            </li>
+          </ol>
+        </section>
+
+        <section class="spec-stop" id="types">
+          <h2>2 · Type system</h2>
+
+          <h3 id="types-primitives">Primitive types</h3>
+          <ul class="spec-list">
+            <li>
+              Integers: <code>i32</code>, <code>i64</code>. Integer literals take <code>_</code>
+              separators and a type suffix (<code>42i64</code>, <code>200byte</code>), and are
+              range-checked against it — <code>256byte</code> and
+              <code>9_223_372_036_854_775_808i64</code> are errors. The <code>i32</code> check
+              admits a wrap window: a literal may spell anything in
+              <code>-2^31 .. 2^32-1</code>, and the values above <code>2^31-1</code> wrap
+              two's-complement (<code>2147483648</code> is <code>-2147483648</code>,
+              <code>4294967295</code> is <code>-1</code>). <code>i64</code> has no such window — its
+              range is the signed one, so its minimum is written
+              <code>-9223372036854775807i64 - 1</code>. A suffix also attaches to a hex literal: a
+              whole-word suffix (<code>0xFFbyte</code>, <code>0xFFf64</code>) ends the hex digit
+              run, while a run that merely begins like one (<code>0xffbeef</code>) stays hex.
+            </li>
+            <li>
+              <code>byte</code>: unsigned 8-bit. Every arithmetic result on byte operands is masked
+              to the low 8 bits — <code>200 + 100</code> is <code>44</code>, <code>0 - 1</code> is
+              <code>255</code>, <code>200 &lt;&lt; 1</code> is <code>144</code> — and
+              <code>&gt;&gt;</code> shifts zeros in from the left.
+            </li>
+            <li>Floats: <code>f32</code>, <code>f64</code>.</li>
+            <li>
+              Other primitives: <code>bool</code>, <code>char</code> (a Unicode scalar),
+              <code>string</code> (immutable UTF-8), <code>unit</code>.
+            </li>
+          </ul>
+          <p>
+            Nothing converts implicitly: <code>i32</code> and <code>i64</code> cannot be mixed in
+            one expression, and an integer literal takes its type from its suffix or from the
+            context around it. Numeric conversions are explicit with <code>as</code> (see the cast
+            table in section 3).
+          </p>
+
+          <h3 id="types-composite">Composite types</h3>
+          <ul class="spec-list">
+            <li>
+              <code>struct Name { field: T }</code>, with mutable and nested fields, including
+              generic <code>struct Name[T]</code>.
+            </li>
+            <li>
+              <code>enum Name { Variant(T, U), Empty }</code>: a variant carries zero, one or
+              several payloads. Enums can be generic (<code>enum Tree[T]</code>) and recursive.
+            </li>
+            <li>
+              Tuples <code>(T1, T2, ...)</code>: anonymous fixed-size products with at least two
+              elements. The type is written <code>(i32, string)</code> in every type position —
+              parameters, returns, <code>let</code> annotations, struct fields, enum payloads,
+              generic arguments (<code>Array[(i32, i32)]</code>). Elements are positional
+              (<code>t.0</code>, <code>t.1</code>, nested chains like <code>t.1.0</code> included);
+              the index must be an integer literal, and an out-of-bounds or non-numeric index is a
+              compile error. Tuples are immutable — no field assignment, even on a
+              <code>let mut</code> tuple; a new tuple replaces the old one whole. There are no
+              single-element tuples: <code>(x)</code> is just <code>x</code>, and <code>(x,)</code>
+              is a syntax error. Underneath, a tuple is an anonymous struct: same heap layout, same
+              reference counting, same drop dispatch, so a tuple holding strings or arrays
+              participates in RC exactly like a struct with those fields.
+            </li>
+            <li>
+              Traits: <code>trait Name { fn method(self) -&gt; T; }</code> and
+              <code>impl Name for Type { ... }</code>. Method calls are resolved at compile time;
+              impls are written for concrete types or over the bare parameters of a generic type
+              (<code>impl Draw for Wrap[T]</code>). Every call site devirtualizes: each
+              instantiation calls its concrete impl directly. For erased dispatch a concrete value
+              can be boxed behind a <code>dyn Trait</code> trait object — see "Dynamic dispatch"
+              below. The predefined operator traits (below) are part of this machinery:
+              <code>impl Add for Vec2 { ... }</code> needs no trait declaration of the language
+              user. A trait's name is not a type: it is written after <code>impl</code>, in a bound
+              or after <code>dyn</code>. Where a type is expected (<code>fn area(s: Shape)</code>),
+              the checker reports it and names both spellings, <code>dyn Shape</code> and
+              <code>[T: Shape]</code>.
+            </li>
+            <li>
+              Trait bounds: a generic function declares what it needs from its type parameters with
+              <code>fn draw[T: Shape](x: T)</code> (several traits with
+              <code>T: Draw + Hashable</code>), and a generic struct or enum bounds its own
+              parameters the same way (<code>struct Box[T: Draw]</code>). At each instantiation the
+              concrete type argument must have an <code>impl</code> of every bounded trait —
+              checked again at every call site, so recursion and generic-calling-generic re-check
+              the bound per instantiation. Inside the body, a method call on a parameter declared
+              with a bare type parameter must be provided by one of that parameter's bounds, and it
+              dispatches statically to the impl of the concrete type the parameter was instantiated
+              with.
+            </li>
+            <li>
+              Inherent impls: <code>impl Name { ... }</code>, including generic
+              <code>impl Name[T] { ... }</code>.
+            </li>
+            <li>
+              Weak references: <code>weak[T]</code>, created with <code>weak_new</code> and turned
+              into an <code>Option[T]</code> with <code>weak_upgrade</code>.
+            </li>
+            <li>
+              Function types <code>(A, B) -&gt; R</code> and <code>() -&gt; R</code>, and closures
+              (section 3). A bare function name used as a value is a reference to that function.
+            </li>
+          </ul>
+
+          <h3 id="types-collections">Built-in generic and collection types</h3>
+          <ul class="spec-list">
+            <li><code>Option[T]</code> (<code>Some(T)</code> or <code>None</code>)</li>
+            <li>
+              <code>Result[T, E]</code> (<code>Ok(T)</code> or <code>Err(E)</code>), with
+              <code>?</code> to return the error to the caller. <code>?</code> unwraps any payload
+              — primitives and aggregates (<code>string</code>, <code>Array</code>, structs,
+              <code>Map</code>) alike — exactly once per path: the success binding owns the
+              payload, the error return drops the rest.
+            </li>
+            <li>
+              <code>Array[T]</code>: a growable sequence (<code>push</code>, <code>pop</code>,
+              <code>get</code>, <code>set</code>, <code>len</code>;
+              <code>getUnchecked</code>/<code>setUnchecked</code> are the same two accesses with
+              the bounds check removed — out of range they are undefined within the sandbox).
+            </li>
+            <li>
+              <code>Map[K, V]</code>: a hash table (FNV-1a over open addressing). <code>get</code>
+              returns <code>Option[V]</code>; <code>set</code>, <code>has</code>,
+              <code>remove</code> and <code>len</code> are the other operations, and
+              <code>remove</code> returns whether the key was present. <code>keys()</code> returns
+              an <code>Array[K]</code> and <code>values()</code> an <code>Array[V]</code>, each a
+              snapshot of the live entries; <code>for (k, v) in map</code> iterates one snapshot of
+              fresh <code>(K, V)</code> pair values (section 3). Keys are restricted to
+              <code>string</code>, <code>i32</code>, <code>i64</code>, <code>byte</code>,
+              <code>char</code>, <code>bool</code> and <code>Bytes</code>. A <code>Bytes</code> key
+              hashes and compares by content, like a string key; <code>Bytes</code> are mutable, so
+              pushing to a key already in a table leaves the entry reachable only under its old
+              content.
+            </li>
+            <li>
+              <code>Set[T]</code>: the same hash table under the same key restriction, with
+              <code>add</code>, <code>has</code>, <code>remove</code> and <code>len</code>. A
+              <code>for</code> loop iterates its live elements.
+            </li>
+            <li>
+              <code>Bytes</code>: a growable byte buffer (<code>push</code>, <code>get</code>,
+              <code>set</code>, <code>len</code>; <code>getUnchecked</code>/
+              <code>setUnchecked</code> are the same two accesses with the bounds check removed —
+              out of range they are undefined within the sandbox). A <code>for</code> loop yields
+              its bytes; <code>set</code> (and the <code>b[i] = v</code> sugar) overwrites one byte
+              in place, storing the value's low eight bits — the same store <code>push</code>
+              writes with.
+            </li>
+          </ul>
+
+          <h3 id="types-indexing">Indexing sugar</h3>
+          <p>
+            Element access has an indexing spelling: <code>a[i]</code> reads and
+            <code>a[i] = v</code> writes, compound forms included (<code>a[i] += 1</code> reads,
+            computes and writes back). Each spelling lowers to the exact builtin the equivalent
+            <code>.get(i)</code> / <code>.set(i, v)</code> call carries, bounds-checked the same
+            way, with the whole <code>a[i]</code> expression — not the call — as the reported trap
+            site. The explicit opt-out from that check is the <code>getUnchecked(i)</code> /
+            <code>setUnchecked(i, v)</code> pair on <code>Array[T]</code> and <code>Bytes</code>:
+            the same shapes with no check emitted, so an out-of-range access there is undefined
+            within the sandbox — it may read garbage, corrupt the heap, or trap. Reads work on
+            <code>Array[T]</code> (yielding the element) and on <code>Bytes</code> (yielding an
+            <code>i32</code> in 0..255); writes on both — a <code>Bytes</code> write stores the
+            value's low eight bits, so a compound form wraps at the byte edge exactly as
+            <code>push</code> does. Like <code>set</code>, an index write needs no
+            <code>mut</code> on the binding holding the collection: the array or buffer object
+            itself is what mutates. Maps, sets and strings take no index: the diagnostics name
+            their accessors instead (<code>m.get(k)</code> / <code>m.set(k, v)</code>,
+            <code>s.has(v)</code>, and for strings <code>for..in</code> or
+            <code>s.char_at(i)</code>), and indexing any other type is rejected outright.
+          </p>
+          <p>
+            Iterating a hash table visits its entries in slot order, i.e. hash-table order: that
+            order is unspecified and may change between releases. A <code>set</code> on a key the
+            table already holds updates that entry in place — the entry keeps its slot, so its
+            position in this order survives value-only updates — and releases the replaced value
+            exactly once; a key or value taken out beforehand (a snapshot pair) holds its own
+            reference and is untouched.
+          </p>
+        </section>
+
+        <section class="spec-stop" id="statements">
+          <h2>3 · Statements, expressions and patterns</h2>
+          <ul class="spec-list">
+            <li>
+              Declarations: <code>let</code>, <code>let mut</code>, and assignment with
+              <code>=</code>, <code>+=</code>, <code>-=</code>, <code>*=</code>, <code>/=</code>,
+              <code>%=</code>, <code>&amp;=</code>, <code>|=</code>, <code>^=</code>,
+              <code>&lt;&lt;=</code> and <code>&gt;&gt;=</code>.
+            </li>
+            <li>
+              Redeclaring a name in the same scope shadows the earlier binding from that point on,
+              and the new binding's initializer is still evaluated in the old scope:
+              <code>let x = 1; let x = x + 1;</code> binds <code>2</code>, and a closure written in
+              the initializer captures the shadowed binding.
+            </li>
+            <li>
+              Control flow: <code>if</code>, <code>else if</code>, <code>else</code>;
+              <code>while</code>, <code>break</code>, <code>continue</code>; <code>return</code>;
+              and <code>for</code> — with optional loop labels naming a <code>while</code> or a
+              <code>for</code> so <code>break</code> and <code>continue</code> can target an outer
+              loop (below):
+              <ul>
+                <li>
+                  <code>for x in a..b</code> iterates the exclusive range,
+                  <code>for x in a..=b</code> the inclusive one. Range bounds here are
+                  integer-typed (<code>i32</code>, <code>i64</code>, <code>byte</code>) — the
+                  <code>char</code> ranges of §match exist only in patterns. Both bounds are
+                  evaluated exactly once before the loop runs, and an inclusive range is exact at
+                  the top of <code>i64</code> —
+                  <code>for i in 9_223_372_036_854_775_805i64..=9_223_372_036_854_775_807i64</code>
+                  runs three times instead of wrapping forever.
+                </li>
+                <li><code>for x in array</code> iterates an <code>Array[T]</code>.</li>
+                <li>
+                  <code>for x in set</code> iterates a <code>Set[T]</code>. The set is snapshotted
+                  into an array of its live elements once at loop entry, so adding or removing
+                  elements inside the body cannot change what the running loop visits; the visit
+                  order is the hash table's slot order and therefore unspecified.
+                </li>
+                <li>
+                  <code>for c in string</code> iterates a snapshot <code>Array[char]</code> of the
+                  string's Unicode scalar values, materialized once at loop entry. Each byte that
+                  cannot join a well-formed UTF-8 sequence yields one U+FFFD and consumes exactly
+                  one byte.
+                </li>
+                <li>
+                  <code>for b in bytes</code> iterates <code>Bytes</code>, yielding a
+                  <code>byte</code> per element. The element count is read once at loop entry, like
+                  for arrays; the loop variable is a fresh <code>byte</code>.
+                </li>
+                <li>
+                  <code>for (k, v) in map</code> iterates a <code>Map[K, V]</code>: one snapshot
+                  pass over the table's live entries builds an array of fresh <code>(K, V)</code>
+                  pair values at loop entry (each pair owning its own reference to a heap key or
+                  value), and the loop iterates that array. Adding, removing or overwriting entries
+                  inside the body therefore cannot change what the running loop visits; the visit
+                  order is the hash table's slot order and therefore unspecified — the same order
+                  <code>keys()</code> and <code>values()</code> have. Without destructuring,
+                  <code>for kv in map</code> binds the whole pair, and <code>kv.0</code> /
+                  <code>kv.1</code> read the key and value. The pattern may nest and use
+                  <code>_</code>: <code>for (k, (a, _)) in m</code>.
+                </li>
+                <li>
+                  <code>for i, v in items</code> binds the element's position alongside the
+                  element: <code>i</code> is a fresh immutable <code>i32</code>, counting
+                  iterations from 0 — the snapshot positions for a <code>Map</code> or a
+                  <code>Set</code>, character positions for a <code>string</code>, byte positions
+                  for <code>Bytes</code> (a <code>continue</code> moves to the next position with
+                  the index). The index form works over collection iterables only; on a range it is
+                  an error, because the range's counter already is the loop variable. The index and
+                  the element may be <code>_</code>, and the index composes with pair
+                  destructuring: <code>for i, (k, v) in m</code>, or <code>for _, (k, v) in m</code>
+                  when only the pair is wanted.
+                </li>
+                <li>The loop variable is a fresh immutable binding per iteration.</li>
+              </ul>
+            </li>
+            <li>
+              Loop labels: a plain identifier and a colon before <code>while</code> or
+              <code>for</code> (<code>outer: while ...</code>, <code>outer: for x in ...</code>)
+              names the loop, and <code>break outer;</code> / <code>continue outer;</code> then
+              target it instead of the innermost one — <code>continue</code> restarts the labeled
+              loop, <code>break</code> leaves it, both from any depth of loops nested inside.
+              Labels have no sigil (rho has no lifetime quotes), an identifier before
+              <code>:</code> that is not followed by <code>while</code> or <code>for</code> is a
+              syntax error naming the rule, a label must resolve to a loop currently enclosing the
+              <code>break</code>/<code>continue</code> (the diagnostic shows the
+              <code>label: while ...</code> spelling), and a label must be unique among the loops
+              enclosing it — two sibling loops may share a name, a same-named loop nested inside
+              another is rejected. Labels never reach across a closure boundary: a closure body
+              starts with an empty label stack. There is no <code>break value</code> form.
+            </li>
+            <li>
+              Destructuring: <code>let (a, b) = t;</code> binds the elements of a tuple value
+              positionally. Patterns nest (<code>let (a, (b, c)) = t;</code>), every element is a
+              name or <code>_</code>, all bindings are immutable
+              (<code>let mut (a, b) = ...</code> is rejected), the arity must match the tuple's
+              exactly, and the initializer is evaluated once before any name is bound. An optional
+              annotation types the whole tuple
+              (<code>let (a, b): (i64, f64) = (1, 2);</code>) and its element types guide literal
+              inference.
+            </li>
+            <li>
+              Expressions: calls, field access, method calls, <code>if</code> and block
+              expressions, and <code>match</code>.
+            </li>
+          </ul>
+
+          <h3 id="operators">Operators and precedence</h3>
+          <p>Loosest binds lowest; each row binds tighter than the one above it:</p>
+          <div class="table-scroll">
+            <table class="spec-table">
+              <thead>
+                <tr><th scope="col">Level</th><th scope="col">Operators</th></tr>
+              </thead>
+              <tbody>
+                <tr><td class="num">1</td><td><code>||</code></td></tr>
+                <tr><td class="num">2</td><td><code>&amp;&amp;</code></td></tr>
+                <tr><td class="num">3</td><td><code>==</code>, <code>!=</code></td></tr>
+                <tr><td class="num">4</td><td><code>&lt;</code>, <code>&lt;=</code>, <code>&gt;</code>, <code>&gt;=</code></td></tr>
+                <tr><td class="num">5</td><td><code>|</code></td></tr>
+                <tr><td class="num">6</td><td><code>^</code></td></tr>
+                <tr><td class="num">7</td><td><code>&amp;</code></td></tr>
+                <tr><td class="num">8</td><td><code>&lt;&lt;</code>, <code>&gt;&gt;</code></td></tr>
+                <tr><td class="num">9</td><td><code>+</code>, <code>-</code></td></tr>
+                <tr><td class="num">10</td><td><code>*</code>, <code>/</code>, <code>%</code></td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p>
+            Prefix <code>!</code> and unary <code>-</code> sit above all of them. The postfix cast
+            <code>expr as Type</code> binds tighter than every operator, including unary minus:
+            <code>-1e21 as i32</code> is <code>-(1e21 as i32)</code>, not
+            <code>(-1e21) as i32</code>. <code>&amp;&amp;</code> and <code>||</code> short-circuit.
+            Integer division and remainder truncate toward zero (<code>-7 / 2</code> is
+            <code>-3</code>, <code>-7 % 2</code> is <code>-1</code>); a division or modulo by zero
+            traps at run time.
+          </p>
+          <ul class="spec-list">
+            <li>
+              <code>==</code> and <code>!=</code> compare two values of the same comparable type:
+              the numeric types, <code>byte</code>, <code>char</code>, <code>bool</code> and
+              <code>string</code>; a user struct or enum with an <code>impl Eq</code> (below); and
+              tuples whose every element type supports it — element-wise, recursing through nested
+              tuples, with string elements compared by content. <code>unit</code>, function values
+              and the remaining aggregates (<code>Option</code>, arrays, maps, sets, and
+              structs/enums without an <code>Eq</code> impl) cannot be compared.
+            </li>
+            <li>
+              <code>&lt;</code> and friends need two values of the same numeric type, two
+              <code>char</code>s, or two values of a user struct/enum with an
+              <code>impl Cmp</code> (below) — the operator compares the impl method's i32 result
+              against zero. Tuples cannot be ordered; spell out the field comparison you need.
+            </li>
+            <li>
+              <code>+</code> concatenates two strings as well as adding numbers;
+              <code>"a" + 1</code> is an error that points at interpolation instead.
+            </li>
+            <li>
+              <code>&amp;</code>, <code>|</code>, <code>^</code>, <code>&lt;&lt;</code>,
+              <code>&gt;&gt;</code> work on <code>i32</code>, <code>i64</code> and
+              <code>byte</code>. <code>&gt;&gt;</code> is arithmetic on
+              <code>i32</code>/<code>i64</code> (sign-extending) and logical on <code>byte</code>
+              (zero-filling). The shift count may be any integer type and is not coerced to the
+              left operand's type; an integer literal count keeps its own <code>i32</code> even
+              next to an <code>i64</code> left operand.
+            </li>
+          </ul>
+
+          <h3 id="overloading">Operator overloading</h3>
+          <p>
+            Thirteen operator traits are predefined by the compiler — <code>Add</code>,
+            <code>Sub</code>, <code>Mul</code>, <code>Div</code>, <code>Rem</code> (binary
+            arithmetic), <code>Neg</code> (unary minus), <code>BitAnd</code>, <code>BitOr</code>,
+            <code>BitXor</code>, <code>Shl</code>, <code>Shr</code> (bitwise and shifts),
+            <code>Eq</code> (<code>==</code>/<code>!=</code>) and <code>Cmp</code>
+            (<code>&lt;</code>, <code>&lt;=</code>, <code>&gt;</code>, <code>&gt;=</code>) — so an
+            impl needs no trait declaration:
+          </p>
+          <figure class="code-card" data-inline data-expect="6" data-name="operator-overloading.rho">
+            <figcaption class="code-card-bar">
+              <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="name">operator-overloading.rho — runnable</span>
+              <span class="card-expect" data-badge></span>
+              <button class="btn btn-small btn-run" type="button" data-i18n="pg.run">Run</button>
+            </figcaption>
+            <pre class="code"><code><!-- @rho
+struct Vec2 {
+  x: f64,
+  y: f64,
+}
+
+impl Add for Vec2 {
+  fn add(self, other: Vec2) -> Vec2 {
+    Vec2 { x: self.x + other.x, y: self.y + other.y }
+  }
+}
+
+fn main() -> i32 {
+  let v = Vec2 { x: 1.5, y: 2.5 } + Vec2 { x: 1.0, y: 1.0 };
+  (v.x + v.y) as i32
+}
+--></code></pre>
+            <div class="run-output" data-state="idle" data-i18n="card.idle">Compiles and runs in your browser.</div>
+          </figure>
+          <ul class="spec-list">
+            <li>
+              The laws, one per trait: <code>+</code> → <code>add</code>, <code>-</code> →
+              <code>sub</code>, <code>*</code> → <code>mul</code>, <code>/</code> →
+              <code>div</code>, <code>%</code> → <code>rem</code>, unary <code>-</code> →
+              <code>neg</code> (one parameter), <code>&amp;</code> → <code>bitand</code>,
+              <code>|</code> → <code>bitor</code>, <code>^</code> → <code>bxor</code>,
+              <code>&lt;&lt;</code> → <code>shl</code>, <code>&gt;&gt;</code> → <code>shr</code>,
+              and both <code>==</code> and <code>!=</code> → <code>eq</code> (returning
+              <code>bool</code>; <code>!=</code> is the negation of the same method). Each binary
+              method takes the left operand as <code>self</code> and the right operand as its
+              second parameter, and returns the type (<code>Self</code> in the trait's declaration,
+              <code>bool</code> for <code>Eq</code>).
+            </li>
+            <li>
+              <code>Cmp</code> provides all four ordering operators from one method,
+              <code>cmp(self, other: T) -&gt; i32</code>, Rust-shaped: the method returns a negative
+              value when <code>self</code> orders before <code>other</code>, zero when they tie,
+              and a positive value when it orders after. A <code>-1/0/1</code> discipline is
+              recommended but not enforced — the operators compare only the sign, so
+              <code>self.tenths - other.tenths</code> is a valid <code>cmp</code>.
+              <code>a &lt; b</code> is <code>a.cmp(b) &lt; 0</code>, <code>a &gt; b</code> is
+              <code>a.cmp(b) &gt; 0</code>, <code>a &lt;= b</code> is
+              <code>a.cmp(b) &lt;= 0</code>, and <code>a &gt;= b</code> is
+              <code>a.cmp(b) &gt;= 0</code> — the expression's type is <code>bool</code>, and only
+              these four operators route through <code>Cmp</code> (<code>==</code>/<code>!=</code>
+              stay on <code>Eq</code>). Tuples are equality-only: ordering on a tuple stays
+              rejected, and ordering a named struct is what an <code>impl Cmp</code> is for.
+            </li>
+            <li>
+              The traits cannot be re-declared (<code>trait Add</code> is a duplicate-definition
+              error), an impl must supply the trait's method with the trait's shape (the ordinary
+              trait completeness checks), and an inherent method of the same name does not satisfy
+              the operator — the trait is the contract.
+            </li>
+            <li>
+              Dispatch is compile-time and monomorphized, exactly like a trait-method call: the
+              operator expression lowers to a direct call of the impl's mangled method. It applies
+              to user structs and enums, including generic trait impls
+              (<code>impl Add for Box[T]</code>) materialized per instantiation, and operators
+              inside a generic body are re-checked per instantiation, so a <code>T: Add</code>
+              bound admits <code>a + b</code> on the parameter (and <code>T: Cmp</code> admits
+              <code>a &lt; b</code>). Primitive types keep their built-in operators: an
+              operator-trait impl targeting a primitive is rejected, so nothing can shadow the
+              built-ins.
+            </li>
+            <li>
+              Compound assignment rides the same traits: when the place's type has the matching
+              impl, <code>x += y</code>, <code>x -= y</code>, <code>x *= y</code>,
+              <code>x /= y</code>, <code>x %= y</code>, <code>x &amp;= y</code>,
+              <code>x |= y</code>, <code>x ^= y</code>, <code>x &lt;&lt;= y</code> and
+              <code>x &gt;&gt;= y</code> lower to the binary operator's impl call with the result
+              assigned back — the same law as <code>x = x + y</code> (the old value drops, the new
+              binds) and the same mutability law as plain assignment (<code>x</code> must be
+              <code>let mut</code>, a struct field's root must be, and the impl method takes
+              <code>self</code> by value). This holds for a plain local, a struct field
+              (<code>h.acc += v</code>) and a captured <code>let mut</code> (the write goes through
+              the shared cell). Primitives and strings keep their builtin fast paths: numeric
+              compound assignment stays a machine op, and string <code>+=</code> keeps its
+              in-place fold — a trait impl can never shadow them. A user type without the impl gets
+              a pointed diagnostic (<code>type 'V' has no impl of 'Add'; 'x += y' needs one</code>),
+              as does an ordering operator on a type without <code>impl Cmp</code>.
+            </li>
+          </ul>
+
+          <h3 id="casts">Casts: <code>expr as Type</code></h3>
+          <p>Allowed pairs, with what they do:</p>
+          <div class="table-scroll">
+            <table class="spec-table">
+              <thead>
+                <tr>
+                  <th scope="col">From \ To</th>
+                  <th scope="col"><code>i32</code></th>
+                  <th scope="col"><code>i64</code></th>
+                  <th scope="col"><code>f32</code></th>
+                  <th scope="col"><code>f64</code></th>
+                  <th scope="col"><code>byte</code></th>
+                  <th scope="col"><code>char</code></th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <th scope="row"><code>i32</code></th>
+                  <td>identity</td><td>sign-extend</td><td>convert</td><td>convert</td><td>low 8 bits</td><td>rejected</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>i64</code></th>
+                  <td>low 32 bits</td><td>identity</td><td>convert</td><td>convert</td><td>low 8 bits</td><td>rejected</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>f32</code></th>
+                  <td>truncate, saturate</td><td>truncate, saturate</td><td>identity</td><td>promote</td><td>truncate, clamp 0..255</td><td>rejected</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>f64</code></th>
+                  <td>truncate, saturate</td><td>truncate, saturate</td><td>demote</td><td>identity</td><td>truncate, clamp 0..255</td><td>rejected</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>byte</code></th>
+                  <td>zero-extend</td><td>zero-extend</td><td>rejected</td><td>rejected</td><td>identity</td><td>Latin-1 code point</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>char</code></th>
+                  <td>scalar value</td><td>rejected</td><td>rejected</td><td>rejected</td><td>low 8 bits</td><td>identity</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p>
+            "Truncate, saturate" means the float is cut toward zero and clamped at the target's
+            bounds instead of wrapping: <code>3.9 as i32</code> is <code>3</code>,
+            <code>1.5e20 as i32</code> is <code>2147483647</code>, and NaN becomes <code>0</code>.
+            Float-to-byte saturates first and then clamps, so <code>300.9 as byte</code> is
+            <code>255</code>, never a wrapped <code>44</code>. Every other pair — including
+            anything that is not a numeric type, <code>byte</code> or <code>char</code> on either
+            side, and function types — is rejected by the checker.
+          </p>
+
+          <h3 id="match">Matching: <code>match</code></h3>
+          <ul class="spec-list">
+            <li>
+              Patterns: wildcard <code>_</code>, bindings, literals (integer, float, char, string,
+              bool), enum variants (payloads may nest any pattern), struct patterns
+              <code>Point { x, y: py }</code> (fields bind by name, in any order; a pattern may
+              carry one <code>..</code> rest, in any position, which absorbs the unlisted fields
+              without binding them — <code>Point { x, .. }</code> and the bare
+              <code>Point { .. }</code> are both allowed, while <code>.. name</code> is rejected
+              because a rest cannot bind; a pattern without <code>..</code> must list every field
+              exactly once), tuple patterns <code>(a, b)</code> (at least two elements, matched
+              element-wise; any pattern nests, so <code>(0, (x, _))</code> is fine and a
+              one-element parenthesized pattern is just that pattern), range patterns
+              <code>a..b</code> and <code>a..=b</code> (only over <code>i32</code>,
+              <code>i64</code>, <code>byte</code> and <code>char</code>), and or-patterns
+              <code>p1 | p2</code> (alternatives tried left to right; every alternative must bind
+              the same name set with the same types, and the body runs once against the
+              alternative that matched). An arm may carry a guard,
+              <code>pat if cond =&gt; body</code>: <code>cond</code> is a bool expression over the
+              arm's bindings, evaluated only after the pattern matches; when it is false the arm
+              falls through to the next one.
+            </li>
+            <li>
+              Exhaustiveness: the arms must cover every value, or the checker reports an error.
+              Wildcards and bindings cover everything; a struct pattern covers its type when every
+              field it names covers — a <code>..</code> rest imposes no constraint on the unlisted
+              fields, so it never prevents coverage; an or-pattern covers when its alternatives
+              cover jointly (over an enum, the union of the variants its alternatives fully cover);
+              variant arms are counted conservatively per top-level variant — nested literals and
+              ranges only partially cover a variant, so after
+              <code>Node::Pair(Some(a), Some(b))</code> a plain <code>Node::Pair(_, _)</code> (or a
+              catch-all) is still required. Guards, range patterns and float literals never count
+              toward exhaustiveness: a guarded arm may fall through, a range covers a slice of
+              values, and a float match always needs a catch-all (NaN matches no literal pattern).
+              When guards are the only thing keeping a match incomplete, the diagnostic says
+              "guarded arms do not count toward exhaustiveness". An arm no value can reach warns
+              "unreachable match arm"; guarded arms are never reported unreachable and never make
+              later arms unreachable.
+            </li>
+            <li>
+              On <code>i32</code>, <code>i64</code>, <code>byte</code>, <code>char</code>,
+              <code>string</code>, <code>bool</code> and the float types: arms compare literals
+              (float literals only against float scrutinees), and a catch-all <code>_</code> is
+              required except for <code>bool</code>, where matching both <code>true</code> and
+              <code>false</code> is enough.
+            </li>
+          </ul>
+
+          <h3 id="closures">Closures and function values</h3>
+          <ul class="spec-list">
+            <li>
+              A closure is <code>fn(x: i32) -&gt; i32 { ... }</code> — an anonymous function
+              expression, with the return type always written, <code>-&gt; unit</code> included.
+            </li>
+            <li>
+              Function types <code>(A, B) -&gt; R</code> and <code>() -&gt; R</code> appear wherever
+              a type appears: parameter and return annotations, struct fields, enum payloads,
+              <code>Array</code>/<code>Map</code>/<code>Set</code> element types.
+            </li>
+            <li>
+              Captures are by value, taken when the closure is built: value types are copied,
+              <code>string</code>/<code>Array</code>/<code>Map</code>/<code>Set</code>/closures take
+              a second owning reference to the same value (both bindings stay usable; for the
+              mutable collections the two names alias one table, so a <code>push</code>/<code>set</code>
+              through either is visible to both), and <code>struct</code>/<code>enum</code> values
+              are moved — using the original afterwards is a compile error.
+            </li>
+            <li>
+              Writes to a captured variable are rejected: captures are immutable copies. A
+              <code>let</code> cannot be written through a capture, and inside the closure an
+              assignment to a captured name is an error.
+            </li>
+            <li>
+              Mutable captures: a <code>let mut</code> variable captured by any closure is boxed
+              into a heap cell at its declaration. The enclosing function and every capturing
+              closure read and write the variable through that cell, so they all observe each
+              other's writes, and assignment through the capture is allowed. The cell lives as long
+              as any party holds a reference to it; a declaration inside a loop body allocates a
+              fresh cell per iteration, so each iteration's closures see only their own cell.
+            </li>
+            <li>
+              A method value (<code>h.op</code> without calling it) is a function value
+              <code>(args) -&gt; R</code> over a by-value copy of the receiver, taken at the moment
+              the method value is created: a method value is a closure over a copy of the receiver
+              (<code>self</code> is an immutable binding, so a method never mutates its receiver).
+              Heap receivers (<code>string</code>, <code>struct</code>, <code>enum</code>, ...) move
+              into the method value — using the original binding afterwards is the usual
+              moved-value compile error; value receivers are copied and stay usable. Built-in
+              collection methods (<code>push</code>, <code>get</code>, ...) are not first-class and
+              must be called.
+            </li>
+            <li>
+              Closures escape freely; reference counting keeps the captures — and the mutable
+              cells — alive as long as any closure does, and everything is released when the last
+              reference drops.
+            </li>
+          </ul>
+
+          <h3 id="generics">Generics</h3>
+          <ul class="spec-list">
+            <li>
+              <code>struct Pair[T]</code>, <code>enum Tree[T]</code> (recursion included) and
+              <code>fn id[T](x: T) -&gt; T</code> are written by the programmer;
+              <code>impl Pair[T] { ... }</code> defines generic inherent methods.
+            </li>
+            <li>
+              Type arguments are always inferred — from call arguments or annotations. There are no
+              type arguments at call sites; struct literals may spell them out
+              (<code>Pair[i32] { ... }</code>), and a generic enum's variant constructors cannot
+              infer from the payload, so an annotation is needed
+              (<code>let t: Tree[i32] = Tree::Leaf(3);</code>).
+            </li>
+            <li>
+              A type parameter that no parameter type mentions cannot be inferred and is rejected,
+              as is any use that leaves one uninferred.
+            </li>
+            <li>
+              Each instantiation is a separate monomorphic copy, type-checked when first needed — a
+              method body that only works for numbers is not checked until it is called with
+              numbers. A generic function that is never called is not checked at all.
+            </li>
+            <li>
+              Monomorphic self-recursion compiles (the same <code>T</code> is the same instance);
+              calling it without a base case overflows the stack at run time — the depth limit is
+              the embedder's (Node.js overflows near 7,000 frames; wasmtime traps near 32,750).
+              Recursion that keeps instantiating new types is stopped by the checker at depth 64
+              with an error naming the type.
+            </li>
+          </ul>
+
+          <h3 id="dyn">Dynamic dispatch: <code>dyn Trait</code></h3>
+          <ul class="spec-list">
+            <li>
+              <code>dyn Trait</code> is a first-class type whose values are trait objects: a heap
+              box carrying a per-(concrete type, trait) vtable pointer plus the concrete value as a
+              strong reference. A <code>dyn Shape</code> value is pointer-sized like a string or an
+              array, participates in reference counting like every other heap object, and dropping
+              the box releases the value inside it.
+            </li>
+            <li>
+              A concrete value becomes a trait object with an explicit upcast,
+              <code>expr as dyn Trait</code>, whenever <code>expr</code>'s type implements the
+              trait and is heap-allocated (a struct, an enum or a <code>string</code>). The same
+              upcast happens implicitly wherever a value flows into a <code>dyn Trait</code>
+              position — an annotated binding, an assignment, an argument, a <code>return</code>, a
+              struct field, an enum payload, a collection element — so a <code>Circle</code> can be
+              pushed into an <code>Array[dyn Shape]</code> without a cast. Boxing follows the
+              ordinary heap rules: assignment takes a new reference and both bindings stay usable.
+            </li>
+            <li>
+              One array holds mixed impls, and <code>for s in shapes { s.area(); }</code>
+              dispatches per element. Method calls on a trait object go through the vtable: the
+              entry is chosen by the trait's method declaration order, and the call lands on the
+              concrete impl of the value inside the box. The receiver law matches static calls
+              exactly — the call consumes a reference to the box, the method sees the boxed value
+              as <code>self</code>, further parameters pass unchanged — and trait methods may take
+              additional parameters.
+            </li>
+            <li>
+              A <code>dyn Trait</code> value satisfies its own trait's bound:
+              <code>fn render[T: Shape](s: T)</code> accepts a <code>dyn Shape</code> argument, and
+              the <code>render[dyn Shape]</code> instantiation keeps dispatching through the vtable
+              inside its body. <code>Option[dyn Shape]</code>, <code>weak[dyn Shape]</code>,
+              struct fields and collection elements hold trait objects like any other heap value.
+            </li>
+            <li>
+              Not supported in 0.1:
+              <ul>
+                <li>
+                  <strong>Downcasting</strong> — a trait object cannot be matched on or cast back
+                  to a concrete type; there is no runtime type test.
+                </li>
+                <li>
+                  <strong>Sub-trait upcasts</strong> — <code>dyn Sub</code> cannot widen to
+                  <code>dyn Super</code>; a box is tied to one trait.
+                </li>
+                <li>
+                  <strong>Non-heap payloads</strong> — the source type must be heap-allocated; a
+                  scalar cannot be boxed even when a trait declares a method for it.
+                </li>
+                <li>
+                  <strong>Dyn method values</strong> — <code>d.area</code> without a call is
+                  rejected; a method value needs a concrete receiver.
+                </li>
+              </ul>
+            </li>
+            <li>
+              A trait whose method signatures stay concrete is dyn-safe by construction: trait
+              declarations cannot introduce type parameters, so a flat vtable — one slot per trait
+              method, in declaration order — covers the whole trait. A signature may name
+              <code>Self</code> (<code>fn join(self, other: Self) -&gt; Self</code>), which only the
+              implementing type can resolve: such a trait — every predefined operator trait among
+              them — has no trait object form in 0.1 (<code>dyn Join</code> is rejected) and is
+              reached through a bound (<code>[T: Join]</code>) or an impl.
+            </li>
+          </ul>
+          <figure class="code-card" data-inline data-expect="7" data-name="dyn-dispatch.rho">
+            <figcaption class="code-card-bar">
+              <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="name">dyn-dispatch.rho — runnable</span>
+              <span class="card-expect" data-badge></span>
+              <button class="btn btn-small btn-run" type="button" data-i18n="pg.run">Run</button>
+            </figcaption>
+            <pre class="code"><code><!-- @rho
+struct Circle {
+  r: f64,
+}
+
+struct Square {
+  side: f64,
+}
+
+trait Shape {
+  fn area(self) -> f64;
+}
+
+impl Shape for Circle {
+  fn area(self) -> f64 {
+    3.141592653589793 * self.r * self.r
+  }
+}
+
+impl Shape for Square {
+  fn area(self) -> f64 {
+    self.side * self.side
+  }
+}
+
+fn total(shapes: Array[dyn Shape]) -> f64 {
+  let mut sum = 0.0;
+  for s in shapes {
+    sum += s.area();
+  }
+  sum
+}
+
+fn main() -> i32 {
+  let shapes: Array[dyn Shape] = array_new();
+  shapes.push(Circle { r: 1.0 } as dyn Shape);
+  shapes.push(Square { side: 2.0 } as dyn Shape);
+  total(shapes) as i32
+}
+--></code></pre>
+            <div class="run-output" data-state="idle" data-i18n="card.idle">Compiles and runs in your browser.</div>
+          </figure>
+
+          <h3 id="strings">Strings</h3>
+          <ul class="spec-list">
+            <li>
+              Immutable UTF-8. <code>+</code> concatenates strings; <code>==</code>/<code>!=</code>
+              compare them; <code>.len()</code> (and <code>str_len</code>) counts bytes, not scalar
+              values.
+            </li>
+            <li>
+              <code>chars()</code> returns the string's characters as a snapshot
+              <code>Array[char]</code>; <code>char_at(i)</code> takes a character index — the
+              positions <code>chars()</code> yields, not a byte offset — and returns
+              <code>Option[char]</code>, <code>None</code> when out of range;
+              <code>chars_count()</code> counts characters where <code>len()</code> counts bytes
+              (free forms: <code>str_chars</code>, <code>str_char_at</code>,
+              <code>str_chars_count</code>). All three decode UTF-8 with one law: a byte that
+              cannot join a well-formed sequence yields one U+FFFD and consumes exactly one byte,
+              mirroring the encoding law that turns an invalid code point into U+FFFD.
+            </li>
+            <li>
+              Interpolation: <code>"${expr}"</code> embeds a primitive value — any integer or float
+              type, <code>bool</code>, <code>char</code>, <code>string</code> — in the string; heap
+              values (<code>Array</code>, <code>Map</code>, structs, enums) are rejected with a
+              message. Braces inside the body are depth-counted, so block, <code>if</code>,
+              <code>match</code> and struct-literal bodies interpolate whole
+              (<code>${ {5} }</code>, <code>${ P { x: 9 }.x }</code>). Integer, <code>byte</code>
+              and <code>char</code> pieces are formatted directly into the result buffer — the
+              bytes are exactly what the <code>print</code> formatters produce — while float and
+              <code>bool</code> pieces go through their string formatters as before.
+            </li>
+            <li>
+              String literals understand <code>\n</code>, <code>\t</code>, <code>\r</code>,
+              <code>\\</code>, <code>\"</code>, <code>\0</code> and <code>\xNN</code> with two hex
+              digits; character literals understand the same escapes (<code>\u</code> is not an
+              escape — it is rejected as an unknown escape sequence). <code>\xNN</code> is the
+              Latin-1 scalar with that code point, re-encoded as UTF-8: <code>"\xFF"</code> is a
+              two-byte string that equals <code>"ÿ"</code>, not a raw byte.
+            </li>
+            <li>
+              A leading UTF-8 BOM is skipped, so a BOM'd file compiles (a BOM elsewhere is the
+              usual unexpected-character error, and <code>rho fmt</code> rewrites a BOM'd file
+              without one). Lexer and parser messages echo control characters as
+              <code>\u{XXXX}</code> escapes rather than raw bytes.
+            </li>
+          </ul>
+
+          <h3 id="printing">Printing</h3>
+          <ul class="spec-list">
+            <li>
+              <code>print</code>, <code>println</code>, <code>eprint</code> and
+              <code>eprintln</code> take one primitive value (the same set interpolation takes) and
+              write it over WASI <code>fd_write</code>: stdout for the first two, stderr for the
+              last two, <code>println</code>/<code>eprintln</code> appending a newline. Integers,
+              <code>byte</code> and <code>char</code> values write through dedicated helpers that
+              stage the digits in a small scratch area and issue one <code>fd_write</code> per
+              call, newline included — no intermediate heap string; floats, booleans and strings go
+              through their string form.
+            </li>
+            <li>
+              Floats print their shortest round-trip decimal, never an exponent: <code>1.0</code>
+              prints as <code>1</code>, <code>3.5</code> as <code>3.5</code>, <code>1e21</code>
+              spells out all 22 digits, and <code>-0.0</code> prints as <code>-0</code>.
+              <code>f32</code> values keep <code>f32</code> precision. Booleans print
+              <code>true</code>/<code>false</code>, chars print as themselves, bytes print as
+              decimal 0..255.
+            </li>
+            <li>
+              The <code>rho run</code> command wires <code>fd_write</code> up on both the Node.js
+              and the <code>--wasmtime</code> paths, and the playground shows printed output above
+              the return value.
+            </li>
+          </ul>
+        </section>
+
+        <section class="spec-stop" id="programs">
+          <h2>4 · Programs</h2>
+          <p>
+            A program is a root file that exports a <code>main</code> function; its return value —
+            an <code>i32</code>, an <code>i64</code> or <code>unit</code> — is the result of the
+            program; <code>main</code> takes no parameters. A file without a <code>main</code> at
+            all is accepted as a library by <code>rho check</code> and <code>rho build</code>, and
+            a module that defines <code>main</code> is a diagnostic: the root owns the entry point.
+          </p>
+          <p>
+            A program reads one line of standard input at a time with <code>read_line()</code>
+            (WASI <code>fd_read</code>; the newline is stripped, and the empty string comes back at
+            end of input). One consequence to design around: a blank line and end of input are
+            indistinguishable — both come back as the empty string, and calls at end of input keep
+            returning it. A reader that must tell them apart (a parser feeding on a stream, for
+            instance) bounds itself by the input's declared line count or a documented cap.
+          </p>
+
+          <h3 id="imports">Imports and multi-file programs</h3>
+          <p>
+            <code>import "vector.rho";</code> at the top level of a file pulls in another file. The
+            path is resolved relative to the importing file's directory, and the file's stem —
+            which must be a usable identifier — becomes the module's name.
+          </p>
+          <p>The law:</p>
+          <ul class="spec-list">
+            <li>
+              Every imported item is used <strong>qualified</strong>: <code>vector::Item</code> for
+              types, enums, traits and structs, <code>vector::fn_name(...)</code> for functions,
+              <code>vector::Color::Red</code> for enum variants. Inside its own file an item keeps
+              its plain name; two files can both define <code>helper</code> without colliding.
+            </li>
+            <li>
+              <strong>Nothing is re-exported</strong>, not transitively: if
+              <code>vector.rho</code> imports <code>math.rho</code>, the root does not get
+              <code>math::</code>. Each file imports what it uses, and a qualified reference to a
+              module the file does not import is a diagnostic.
+            </li>
+            <li>
+              <strong>Cycles are compile errors</strong> naming the chain
+              (<code>circular import: a -&gt; b -&gt; a</code>). The same file imported twice
+              through different spellings is one module.
+            </li>
+            <li>
+              Imported modules are checked as part of the program, and their diagnostics are
+              reported under their own file name. Generic functions monomorphize per use site,
+              across module boundaries.
+            </li>
+            <li>
+              Only the <strong>root file owns <code>main</code></strong>; a library module without
+              one stays valid.
+            </li>
+            <li>
+              <code>rho build</code>, <code>rho check</code> and <code>rho run</code> resolve
+              imports from disk, relative to the input file; the language server resolves them
+              best-effort for the open file, and its go-to-definition follows qualified references
+              into the imported files. Rename and references
+              (<code>textDocument/prepareRename</code>, <code>textDocument/rename</code>,
+              <code>textDocument/references</code>) and whole-document formatting
+              (<code>textDocument/formatting</code>) resolve within the open document only. The
+              playground compiles a single source string, so multi-file programs are a CLI and LSP
+              feature.
+            </li>
+          </ul>
+
+          <h3 id="dependencies">Path dependencies</h3>
+          <p>
+            Inside a project — a directory with a <code>rho.toml</code> manifest, found by walking
+            up the way cargo does — a <code>[dependencies]</code> table maps a dependency NAME to a
+            directory inside the project:
+          </p>
+          <figure class="code-card">
+            <figcaption class="code-card-bar">
+              <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="name">rho.toml</span>
+            </figcaption>
+            <pre class="code"><code>[dependencies]
+geom = "vendor/geom"</code></pre>
+          </figure>
+          <p>
+            The value is a bare relative path, resolved against the manifest's directory; a
+            <code>path:</code> or <code>file:</code> prefix is rejected by name rather than silently
+            read as a directory name. Every dependency must stay strictly inside its declaring
+            project — no absolute paths, no <code>..</code>, not the project directory itself —
+            which points every dependency edge strictly down the directory tree and makes the
+            dependency graph acyclic by construction.
+          </p>
+          <p>The law:</p>
+          <ul class="spec-list">
+            <li>
+              An import names the dependency explicitly as its <strong>first path
+              segment</strong>: <code>import "geom/vec.rho";</code> resolves <code>vec.rho</code>
+              under the dependency's root, and the file's stem (<code>vec</code>) is the module
+              name as always. A bare <code>import "vec.rho";</code> never reaches into a
+              dependency.
+            </li>
+            <li>
+              The importing file's directory answers <strong>first</strong>; the named dependency's
+              root answers second. An import <strong>both</strong> could answer is a compile error
+              naming both candidates — an import must resolve to exactly one file.
+            </li>
+            <li>
+              Each project's table routes only <strong>its own files</strong>: a file's owner is the
+              deepest scope whose directory prefixes its path, so a dependency that carries its own
+              <code>rho.toml</code> (transitive path dependencies) resolves its own imports against
+              its own table. A dependency without a manifest is a plain source directory.
+            </li>
+            <li>
+              Module names stay file stems in the <strong>one project-wide namespace</strong>, so a
+              dependency's <code>vec.rho</code> is reached as <code>vec::</code> everywhere — and
+              two dependencies cannot both ship a <code>vec.rho</code>.
+            </li>
+            <li>
+              Import cycles across project bounds stay compile errors
+              (<code>circular import: …</code> names the chain).
+            </li>
+            <li>
+              <code>rho check</code> (with no file argument), <code>rho build</code>,
+              <code>rho run</code>, <code>rho test</code> and <code>rho package</code> honor the
+              table. <code>rho package</code> ships the used dependency sources at their
+              project-relative paths, each reached dependency's <code>rho.toml</code> beside them,
+              so the archive unpacks into a project that rebuilds; unused dependency files are left
+              out — reachability decides.
+            </li>
+            <li>
+              This is <strong>path dependencies only</strong>: there is no registry, no git
+              resolution and no lockfile, and no version keys to pin.
+            </li>
+          </ul>
+          <p>
+            Runtime failures have fixed shapes. A division or modulo by zero traps at run time, and
+            unbounded recursion overflows the embedder's stack. Allocating past the linear memory
+            limit is not a bare trap: every module imports a <code>rho.oom</code> host function,
+            the allocator calls it when <code>memory.grow</code> refuses, and the host ends the run
+            with an <code>out of memory</code> error (<code>rho run</code> prints that on stderr and
+            exits with status 1; <code>@play-rho/compiler</code> throws <code>RhoOOM</code> from
+            <code>instantiateRho</code>).
+          </p>
+          <p>
+            The abort is the whole out-of-memory contract. Every runtime allocation happens before
+            the state changes it enables: an array's length and buffer pointer move only after the
+            growth allocation succeeded, a map's rehashed slot table is installed only after its
+            allocation succeeded, a concatenated string is built before its operands are released.
+            When <code>rho.oom</code> fires, no half-mutated collection exists. The host throw ends
+            the wasm call at that point, and the emitted code traps immediately after the call — so
+            even a host shim that returns instead of throwing cannot resume the module. An aborted
+            instance keeps no recoverable state: a caught <code>RhoOOM</code> means the program is
+            gone, not paused, and re-calling its exports just fails again; the only response is to
+            instantiate the module fresh (with a larger memory limit if one is warranted). Out of
+            memory is not catchable from rho code, and no in-run recovery is offered.
+          </p>
+
+          <h3 id="tests">Tests</h3>
+          <p>
+            A file named <code>*.test.rho</code> is a test program. Its header lines — the same
+            convention the showcased examples follow — are machine-checkable: an optional
+            <code>// title:</code> naming the test, an optional <code>// expect:</code> stating
+            what <code>main()</code> must return, and repeated <code>// expect-print:</code> lines
+            stating the program's whole stdout, one line each. A file with no headers at all is
+            still a test: it must compile and run without trapping.
+          </p>
+          <p>
+            <code>rho test</code> runs those files. With no paths it discovers them under the
+            current directory (skipping <code>node_modules</code>, <code>build</code>,
+            <code>dist</code> and hidden directories), and each path argument is one file to run as
+            given or a directory to search the same way. Both engines are the ones
+            <code>rho run</code> uses, a compile error or a trap is a failed test rather than a
+            crashed runner, and the exit status is 0 only when every test passed.
+          </p>
+        </section>
+
+        <section class="spec-stop" id="pipeline">
+          <h2>5 · Compiler pipeline</h2>
+          <figure class="code-card">
+            <figcaption class="code-card-bar">
+              <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="name">from source to module</span>
+            </figcaption>
+            <pre class="code"><code>Source (.rho)  — one file, or a project: the root plus every imported file
+  -&gt; Lexer (tokens + spans, comments kept for the formatter)
+  -&gt; Parser (AST with error recovery)
+  -&gt; Project driver (resolve imports, route dependency imports, detect cycles, flatten modules into one AST)
+  -&gt; Type Checker &amp; Exhaustiveness Checker
+  -&gt; Lowering to Mid-level IR
+  -&gt; Tail-Recursion Pass (self tail calls -&gt; loops)
+  -&gt; RC Insertion Pass (dup/drop) + IR Balance Verifier
+  -&gt; Wasm Binary Emitter (.wasm)</code></pre>
+          </figure>
+          <p>
+            The emitted module carries only the runtime it uses. The emitter starts from what the
+            lowered IR directly references (allocations, drops, the collection and text helpers a
+            call site needs), pulls in helper dependencies transitively, and re-scans every
+            included body at emit time so a drift can only fail the compile, never emit a dangling
+            call. The same reachability walk covers user functions: a function nothing reachable
+            calls — and closures whose creating code is unreachable — never reach the function or
+            code sections, and the indirect-call table keeps only the slots reachable code can
+            still name. A hello-world is ~2.2&nbsp;KB and a numeric kernel can be a few hundred
+            bytes no matter how many unused helpers the source defines; every module still imports
+            <code>rho.oom</code> and exports <code>__rho_live_objects</code>.
+          </p>
+
+          <h3 id="trait-objects">Trait object representation</h3>
+          <p>
+            A <code>dyn Trait</code> value reuses the closure object shape. The box is a heap object
+            with the 8-byte RC header, a type tag that routes <code>rho_drop</code> at the single
+            payload slot, a funcref-table slot at +12 — the first slot of the (concrete type,
+            trait) vtable — and the boxed value as a strong reference from +16. The vtable occupies
+            consecutive funcref-table slots, one per trait method in declaration order; slot base +
+            i names a hoisted thunk <code>dyn$Trait$Type$method</code> that loads the box's payload
+            and tail-forwards to the concrete impl method <code>Type__method</code>, so a dispatch
+            is one slot load, an add, and a signature-checked <code>call_indirect</code>. Boxes of
+            the same (concrete type, trait) pair share one vtable; the emitter's dead-code walk
+            keeps exactly the slots reachable code can still name, like the closure bodies it
+            already compacts. Because the box's type tag is the payload layout's id, dropping a box
+            runs the ordinary capture-disposal law: the payload reference is released through its
+            own type's tag, recursively, by the iterative drop walk.
+          </p>
+
+          <h3 id="tail-recursion">Self-tail-recursion elimination</h3>
+          <p>
+            Because 0.1.x targets standard WebAssembly without the tail-call proposal, a self tail
+            call can only become a loop. After lowering, a dedicated pass rewrites every function
+            whose recursive calls are ALL tail calls: the body is wrapped in one <code>while</code>
+            loop and each self call is replaced by binding its arguments to the parameter locals
+            followed by a jump back to the function entry. A run of N tail iterations therefore
+            uses one stack frame instead of N; the depth proof is a tail-recursive count to
+            1,000,000 that completes where plain recursion overflows the stack.
+          </p>
+          <p>
+            A call to the function itself qualifies as a tail call exactly when its result flows to
+            the function's return value unchanged: <code>return f(...)</code>, the function's
+            trailing expression, or the same position inside an <code>if</code>/<code>else</code>
+            arm or a match's unguarded catch-all arm (<code>_ =&gt; f(...)</code>). A block-shaped
+            match arm in tail position (<code>0 =&gt; { f(n - 1) }, ...</code>) also qualifies: the
+            lowering suffix each non-final arm emits is recognized as a transparent skip under a
+            provable flag-write discipline, and anything that does not match that exact shape keeps
+            plain recursion. In every other match arm — literal, variant, struct or guarded — only
+            the <code>return f(...)</code> form qualifies; an arm expression there stays a plain
+            call. In a unit-returning function a trailing self call in statement position qualifies
+            as well. Calls that do not qualify: a self call under <code>+</code>/<code>*</code>/any
+            further computation, a self call inside a <code>while</code> body (that position loops,
+            it does not return), mutual recursion (a call to a different function, even a mutually
+            recursive one), and calls through function values.
+          </p>
+          <p>
+            The pass bails per function — leaving plain, correct recursion in place — when a
+            parameter's value is captured by any closure created inside the function, when a self
+            call's argument shape cannot be re-bound safely, or when the transformed body would
+            exceed 25,000 instructions: a machine-generated multi-thousand-arm match would collapse
+            into one loop body past what engines instantiate as a single code object, and such
+            functions keep the plain recursion that already worked. The rewrite keeps the RC
+            discipline: re-binding a heap-typed parameter drops the reference it replaced, loop
+            iterations release their own temporaries at the back-edge, and
+            <code>verifyRcBalance</code> checks the transformed bodies like any lowered loop.
+          </p>
+
+          <h3 id="diagnostics">Diagnostics</h3>
+          <p>
+            Every diagnostic carries a stable code, a source span, a severity (<code>error</code>
+            or <code>warning</code>) and a plain-English message. Codes are grouped by phase, not
+            per site — each phase speaks with one voice, and a message is pinned by at least one
+            test:
+          </p>
+          <div class="table-scroll">
+            <table class="spec-table">
+              <thead>
+                <tr><th scope="col">Codes</th><th scope="col">Phase</th><th scope="col">Meaning</th></tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <th scope="row"><code>E0001</code>–<code>E0007</code>, <code>E0009</code></th>
+                  <td>lexer</td>
+                  <td>unterminated block comment, string or char literal; malformed numeric literal, escape sequence or digit run; unexpected character</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>E0008</code></th>
+                  <td>all phases</td>
+                  <td>truncation note appended when a phase stops reporting (see below)</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>E0100</code></th>
+                  <td>parser</td>
+                  <td>syntax errors — <code>expected X, found Y</code>, misplaced tokens, nesting overflow</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>E0200</code></th>
+                  <td>type checker</td>
+                  <td>type mismatches, undefined names, move/capture violations, pattern and exhaustiveness errors, generic-instantiation runaway, duplicate definitions</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>E0210</code></th>
+                  <td>project driver</td>
+                  <td>import path and module-name errors (empty, absolute, non-<code>.rho</code>, reserved or duplicate module names, imports in non-root files)</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>E0211</code></th>
+                  <td>project driver</td>
+                  <td>cannot resolve an import to a file</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>E0212</code></th>
+                  <td>project driver</td>
+                  <td>an import is ambiguous: it resolves to both a local file and a dependency's file</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>E0900</code></th>
+                  <td>emit</td>
+                  <td>internal: the RC balance verifier disagreed with the inserted counts — a compiler bug, never caused by user input</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>W0200</code></th>
+                  <td>type checker</td>
+                  <td>warnings: field-less structs, discarded <code>if</code> values, unreachable match arms</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p>
+            A phase stops reporting after 100 diagnostics and appends one <code>E0008</code> note
+            ("too many diagnostics; stopped reporting after 100"), so pathological input produces a
+            bounded report and a bounded run. Messages follow one style: sentence case, identifiers
+            and types in single quotes, <code>expected X, found Y</code> for syntax, and a repair
+            hint wherever the fix is not obvious from the span.
+          </p>
+        </section>
+
+        <section class="spec-stop" id="road-ahead">
+          <h2>6 · Roadmap</h2>
+          <ul class="spec-list">
+            <li>
+              <strong>0.1: close the gaps.</strong> Output, strings, generic types, closures,
+              <code>for</code> loops, multi-file programs, tuples, the predefined operator traits,
+              <code>for</code> directly over a <code>Map</code>, and <code>dyn Trait</code> trait
+              objects have landed, each with its tests; the CLI grew manifest-based projects
+              (<code>rho init</code>, <code>rho package</code>) with path dependencies, the language
+              grew indexing sugar, loop labels and <code>for</code> with an index, and the packages
+              publish to npm.
+            </li>
+            <li>
+              <strong>0.2: compile rho with rho.</strong> Once the language stops moving, the
+              compiler is rewritten in rho and compiles itself to WebAssembly.
+            </li>
+          </ul>
+        </section>
+      </div>
+    </div>
+  </main>
+
+  <footer>
+    <div class="wrap">
+      <span data-i18n="footer.license">rho · MIT License</span>
+      <nav aria-label="Project links" data-i18n-attr="aria-label:footer.links">
+        <a href="https://github.com/play-rho/rho">GitHub</a>
+        <a href="../changelog/" data-i18n="footer.changelog">Changelog</a>
+        <a href="./" data-i18n="footer.overview">Language overview</a>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>

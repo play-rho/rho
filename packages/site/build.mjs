@@ -5,13 +5,15 @@
  *   dist/index.html               the landing page
  *   dist/playground/index.html    the playground
  *   dist/guide/index.html         the language guide
+ *   dist/spec/index.html          the language overview
  *   dist/interop/index.html       the typed JavaScript boundary
  *   dist/examples/index.html      the examples gallery
  *   dist/std/index.html           the standard library reference
+ *   dist/changelog/index.html     the release notes, rendered from CHANGELOG.md
  *   dist/assets/site.css          one stylesheet for every page
  *   dist/assets/landing.js        page script of the landing page
  *   dist/assets/playground.js     page script of the playground
- *   dist/assets/docs.js           page script of guide/examples/std
+ *   dist/assets/docs.js           page script of the docs pages
  *   dist/assets/interop.js        page script of the interop page
  *   dist/assets/interop-worker.js boundary calls off the interop page's thread
  *   dist/assets/run-worker.js     runs a compiled program off the page thread
@@ -26,6 +28,8 @@
  * units themselves, and the interop page's generated glue and declarations
  * compiled and generated at build time from the page's own demo module —
  * the site can only show programs that exist and outputs that are real.
+ * The changelog page's body is rendered from the repository's CHANGELOG.md
+ * at build time, so the page can never drift from the release notes.
  */
 
 import { build } from "esbuild";
@@ -45,6 +49,146 @@ const REPO = fileURLToPath(new URL("../../", import.meta.url));
 const SRC = join(SITE, "src");
 const DIST = join(SITE, "dist");
 const STD = join(REPO, "std");
+
+/**
+ * Render the repository's CHANGELOG.md to the changelog page's body. The
+ * changelog is a fixed markdown subset — `## [version] - date` releases,
+ * `### Added/Changed/...` kind headers, top-level and one-level-nested
+ * bullets with continuation lines, inline code, bold and links — and the
+ * renderer fails the build on anything outside that subset rather than
+ * guessing, so a CHANGELOG.md edit that the page cannot represent loudly
+ * breaks the build instead of shipping mangled release notes.
+ */
+function renderChangelog(markdown) {
+  const esc = (text) =>
+    text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+  const inline = (text) =>
+    esc(text)
+      .replace(/`([^`]+)`/g, "<code>$1</code>")
+      .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+      .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2">$1</a>');
+
+  const releases = [];
+  const intro = [];
+  let release = null;
+  let section = null;
+  let item = null; // { text, children: string[] }
+  let nested = false;
+
+  const endItem = () => {
+    item = null;
+    nested = false;
+  };
+  const endSection = () => {
+    section = null;
+    endItem();
+  };
+
+  for (const raw of markdown.split("\n")) {
+    const line = raw.trimEnd();
+    if (line.trim() === "") continue;
+    let match;
+    if ((match = /^## \[(.+?)\](?: - (.+))?$/.exec(line.trim())) !== null) {
+      release = {
+        version: match[1],
+        date: match[2] ?? "",
+        sections: [],
+        intro: [],
+      };
+      releases.push(release);
+      endSection();
+    } else if ((match = /^### (.+)$/.exec(line.trim())) !== null) {
+      if (release === null) {
+        throw new Error(`CHANGELOG.md has a section heading outside a release: ${line}`);
+      }
+      section = { name: match[1], items: [], paragraphs: [] };
+      release.sections.push(section);
+      endItem();
+    } else if (/^ {0,3}- /.test(raw) || /^ {0,3}\* /.test(raw)) {
+      if (section === null) {
+        throw new Error(`CHANGELOG.md has a bullet outside a section: ${line}`);
+      }
+      const text = raw.replace(/^ {0,3}[-*] /, "").trim();
+      const depth = raw.match(/^ */)[0].length;
+      if (depth >= 2 && item !== null) {
+        item.children.push(text);
+        nested = true;
+      } else {
+        item = { text, children: [] };
+        section.items.push(item);
+        nested = false;
+      }
+    } else {
+      // A continuation line (or an intro paragraph): the changelog wraps its
+      // bullets across lines, so prose continues the item it sits under.
+      const text = raw.trim();
+      if (release === null) {
+        intro.push(text);
+      } else if (section === null) {
+        // Release-level prose: a paragraph between the version heading and
+        // the release's first kind header, rendered under the version.
+        release.intro.push(text);
+      } else if (item !== null) {
+        if (nested && item.children.length > 0) {
+          item.children[item.children.length - 1] += ` ${text}`;
+        } else {
+          item.text += ` ${text}`;
+        }
+      } else {
+        section.paragraphs.push(text);
+      }
+    }
+  }
+  if (releases.length === 0) throw new Error("CHANGELOG.md declares no release");
+
+  const itemHtml = (entry, indent) => {
+    const children =
+      entry.children.length > 0
+        ? `\n${indent}  <ul>\n${indent}    ${entry.children
+            .map((child) => `<li>${inline(child)}</li>`)
+            .join(`\n${indent}    `)}\n${indent}  </ul>\n${indent}`
+        : "";
+    return `<li>${inline(entry.text)}${children}</li>`;
+  };
+
+  const slugOf = (r) => (r.version === "Unreleased" ? "unreleased" : `v${r.version}-${r.date}`);
+  const body = releases
+    .map((r) => {
+      const parts = [
+        `<section class="release" id="${slugOf(r)}">`,
+        `  <header class="release-head">`,
+        `    <h2><span class="release-version">${esc(r.version)}</span></h2>`,
+        r.date === "" ? "" : `    <span class="release-date">${esc(r.date)}</span>`,
+        `  </header>`,
+      ];
+      if (r.intro.length > 0) {
+        parts.push(`  <p class="release-intro">${inline(r.intro.join(" "))}</p>`);
+      }
+      for (const s of r.sections) {
+        parts.push(`  <h3 class="release-kind">${esc(s.name)}</h3>`);
+        if (s.items.length > 0) {
+          parts.push(
+            `  <ul>\n    ${s.items.map((entry) => itemHtml(entry, "  ")).join(`\n    `)}\n  </ul>`,
+          );
+        }
+        for (const paragraph of s.paragraphs) {
+          parts.push(`  <p class="release-p">${inline(paragraph)}</p>`);
+        }
+      }
+      parts.push(`</section>`);
+      return parts.filter((part) => part !== "").join("\n");
+    })
+    .join("\n");
+
+  const toc = releases
+    .map((r) => {
+      const label = r.date === "" ? r.version : `${r.version} · ${r.date}`;
+      return `<a href="#${slugOf(r)}">${esc(label)}</a>`;
+    })
+    .join("");
+
+  return { body, toc, introHtml: intro.length > 0 ? `<p class="release-intro">${inline(intro.join(" "))}</p>` : "" };
+}
 
 const examples = new Map(
   [...listExamples(join(REPO, "examples")), ...listExamples(join(REPO, "examples", "bench"))].map(
@@ -197,9 +341,11 @@ const pages = new Map([
   ["index.html", readFileSync(join(SRC, "index.html"), "utf8")],
   ["playground/index.html", readFileSync(join(SRC, "playground", "index.html"), "utf8")],
   ["guide/index.html", readFileSync(join(SRC, "guide", "index.html"), "utf8")],
+  ["spec/index.html", readFileSync(join(SRC, "spec", "index.html"), "utf8")],
   ["interop/index.html", readFileSync(join(SRC, "interop", "index.html"), "utf8")],
   ["examples/index.html", readFileSync(join(SRC, "examples", "index.html"), "utf8")],
   ["std/index.html", readFileSync(join(SRC, "std", "index.html"), "utf8")],
+  ["changelog/index.html", readFileSync(join(SRC, "changelog", "index.html"), "utf8")],
 ]);
 
 const inlineSources = new Map();
@@ -332,6 +478,27 @@ for (const [path, html] of pages) {
   pages.set("interop/index.html", page.replace("<!-- @vite-dts -->", dts));
 }
 
+// The changelog page: the repository's CHANGELOG.md rendered into the page's
+// markers — the release body and the version chips beside it. The intro
+// paragraphs above the first release ride along in front of the body.
+{
+  const html = pages.get("changelog/index.html");
+  const rendered = renderChangelog(readFileSync(join(REPO, "CHANGELOG.md"), "utf8"));
+  if (!html.includes("<!-- @changelog-body -->")) {
+    throw new Error("the changelog page has no <!-- @changelog-body --> marker");
+  }
+  if (!html.includes("<!-- @changelog-toc -->")) {
+    throw new Error("the changelog page has no <!-- @changelog-toc --> marker");
+  }
+  const body = [rendered.introHtml, rendered.body].filter((part) => part !== "").join("\n");
+  pages.set(
+    "changelog/index.html",
+    html
+      .replace("<!-- @changelog-body -->", body)
+      .replace("<!-- @changelog-toc -->", rendered.toc),
+  );
+}
+
 // The std reference: one section per unit, generated from the unit sources.
 {
   let html = pages.get("std/index.html");
@@ -422,7 +589,7 @@ function stdUnitsHtml(unitTaglines) {
 }
 
 cpSync(join(SRC, "assets", "site.css"), join(DIST, "assets", "site.css"));
-for (const dir of ["playground", "guide", "interop", "examples", "std"]) {
+for (const dir of ["playground", "guide", "spec", "interop", "examples", "std", "changelog"]) {
   mkdirSync(join(DIST, dir), { recursive: true });
 }
 for (const [path, html] of pages) {
@@ -445,9 +612,11 @@ for (const name of [
   "index.html",
   "playground/index.html",
   "guide/index.html",
+  "spec/index.html",
   "interop/index.html",
   "examples/index.html",
   "std/index.html",
+  "changelog/index.html",
   "assets/site.css",
   "assets/landing.js",
   "assets/playground.js",
