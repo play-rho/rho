@@ -32,7 +32,7 @@ export const LANDING_COPY: Copy = {
     "langspec.title": "Small, strict, predictable",
     "langspec.lede":
       "Six ideas cover most of the language, and the compiler enforces every one of them. The spec spells out each rule in full.",
-    "langspec.spec": "Read the language overview ↗",
+    "langspec.spec": "Read the language overview →",
 
     "langspec.types.title": "Types you can trust",
     "langspec.types.body":
@@ -136,7 +136,7 @@ export const LANDING_COPY: Copy = {
     "install.eyebrow": "Get started",
     "install.title": "Install",
     "install.lede":
-      "Build rho from a checkout — you need Node.js 24 and pnpm 10 — or try it first: the playground runs the same compiler in your browser.",
+      "Install the <code>rho</code> command from npm — Node.js 24 or later is the only requirement. <code>rho init</code> scaffolds a project, and <code>rho run</code> inside it compiles and runs it.",
     "install.playground":
       "Prefer to skip the terminal? The <a href=\"./playground/\">playground</a> runs the same compiler in your browser.",
   },
@@ -164,7 +164,7 @@ export const LANDING_COPY: Copy = {
     "langspec.eyebrow": "语言特性",
     "langspec.title": "小巧、严格、可预期",
     "langspec.lede": "下面六条几乎概括了整门语言，而且每一条都由编译器亲自把关。其余规则在规范中逐条写明。",
-    "langspec.spec": "阅读语言总览 ↗",
+    "langspec.spec": "阅读语言总览 →",
 
     "langspec.types.title": "可信的类型",
     "langspec.types.body":
@@ -260,7 +260,8 @@ export const LANDING_COPY: Copy = {
 
     "install.eyebrow": "开始上手",
     "install.title": "安装",
-    "install.lede": "从检出开始构建 rho（需要 Node.js 24 和 pnpm 10），或者先直接试一试：playground 在你的浏览器里运行同一个编译器。",
+    "install.lede":
+      "从 npm 安装 <code>rho</code> 命令——只需要 Node.js 24 或更新版本。<code>rho init</code> 搭好一个项目，在其中运行 <code>rho run</code> 即可编译并执行它。",
     "install.playground": "不想碰终端？<a href=\"./playground/\">Playground</a> 在浏览器里运行同一个编译器。",
   },
 };

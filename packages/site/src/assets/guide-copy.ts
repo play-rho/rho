@@ -15,7 +15,7 @@ export const GUIDE_COPY: Copy = {
     "guide.head": "The language, <em>one runnable step</em> at a time",
     "guide.lede":
       "Thirteen short sections take the language apart, and every card on this page compiles and runs right here — most are the repository's own example files, the rest are pinned by the same test suite. Press Run wherever curiosity strikes.",
-    "guide.spec": "The full language overview ↗",
+    "guide.spec": "The full language overview →",
 
     "guide.vars.title": "Variables and types",
     "guide.vars.body":
@@ -90,7 +90,7 @@ export const GUIDE_COPY: Copy = {
     "guide.head": "这门语言，<em>每一步都能运行</em>",
     "guide.lede":
       "十三个小节把语言逐层拆开，本页每张卡片都能当场编译并运行——它们大多是仓库自带的示例文件，其余的也由同一套测试钉住。哪里好奇，就按哪里的 Run。",
-    "guide.spec": "阅读完整的语言总览 ↗",
+    "guide.spec": "阅读完整的语言总览 →",
 
     "guide.vars.title": "变量与类型",
     "guide.vars.body":

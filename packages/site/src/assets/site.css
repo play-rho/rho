@@ -2221,6 +2221,280 @@ footer a:hover {
   text-decoration: none;
 }
 
+/* ---------- 17b. The spec page: outline beside the ported overview ---------- */
+
+/* A one-line note the spec and changelog pages carry under their ledes: the
+   body follows the repository's English source document. */
+.page-note {
+  margin: 18px 0 0;
+  max-width: 46em;
+  color: var(--muted);
+  font-size: 0.88rem;
+}
+
+.spec-layout {
+  display: grid;
+  grid-template-columns: 250px minmax(0, 1fr);
+  gap: 44px;
+  align-items: start;
+  padding: 44px 0 72px;
+}
+
+/* The document outline: sticky beside the body, scrolls within the viewport
+   when the section list outgrows it, stacks above the content on phones. */
+.spec-outline {
+  position: sticky;
+  top: 84px;
+  max-height: calc(100vh - 108px);
+  padding: 14px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--panel);
+  box-shadow: var(--shadow-sm);
+  font-size: 0.86rem;
+}
+
+.spec-outline ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1px;
+}
+
+.spec-outline ol ol {
+  margin: 2px 0 6px;
+  padding: 0 0 0 12px;
+  border-left: 1px solid var(--border);
+}
+
+.spec-outline a {
+  display: block;
+  padding: 4px 9px;
+  border-radius: 6px;
+  color: var(--muted);
+  line-height: 1.45;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.spec-outline a:hover {
+  color: var(--text);
+  background: var(--panel-soft);
+  text-decoration: none;
+}
+
+.spec-outline .spec-outline-top > a {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.spec-outline a code {
+  font-size: 0.92em;
+}
+
+.spec-body {
+  min-width: 0;
+  max-width: 780px;
+}
+
+/* The status callout at the top of the overview. */
+.spec-status {
+  margin: 0 0 8px;
+  padding: 16px 20px;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent);
+  border-radius: var(--radius);
+  background: var(--panel);
+  color: var(--muted);
+  font-size: 0.95rem;
+}
+
+.spec-stop {
+  padding: 38px 0;
+  scroll-margin-top: 84px;
+}
+
+.spec-stop + .spec-stop {
+  border-top: 1px solid var(--border);
+}
+
+.spec-body h2 {
+  margin: 0 0 16px;
+  font-size: clamp(1.5rem, 2.6vw, 1.85rem);
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+}
+
+.spec-body h3 {
+  margin: 30px 0 12px;
+  font-size: 1.22rem;
+  letter-spacing: -0.012em;
+  scroll-margin-top: 84px;
+}
+
+.spec-body p,
+.spec-body li {
+  margin: 0 0 12px;
+  max-width: 46em;
+  color: var(--muted);
+  font-size: 0.97rem;
+}
+
+/* The overview's lists are the reference's voice: roomy, hanging indents. */
+.spec-list {
+  margin: 0 0 12px;
+  padding-left: 22px;
+  display: grid;
+  gap: 10px;
+}
+
+.spec-list li {
+  margin: 0;
+}
+
+.spec-list ul {
+  margin: 8px 0 0;
+  padding-left: 20px;
+  display: grid;
+  gap: 8px;
+}
+
+.spec-body strong {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.spec-body .code-card {
+  margin: 18px 0 20px;
+  box-shadow: var(--shadow-sm);
+}
+
+/* The spec page's tables ride the shared table-scroll frame; the cast table
+   is dense, so cells keep their one-line labels at every width. */
+.spec-table th[scope="row"] {
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 0.86rem;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.spec-table td {
+  white-space: normal;
+}
+
+/* The ported documents quote long identifiers and whole literals inline
+   (`for i in 9_223_372_036_854_775_805i64..=...`); the site's inline-code
+   rule keeps those on one line, which would widen the page. In the spec and
+   changelog bodies they wrap instead, breaking long tokens when needed. */
+.spec-body code,
+.spec-status code,
+.release code {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+/* ---------- 17c. The changelog page ---------- */
+
+.changelog-toc {
+  margin-top: 26px;
+}
+
+.changelog-body {
+  max-width: 860px;
+  padding-bottom: 72px;
+}
+
+.release {
+  padding: 34px 0 26px;
+  scroll-margin-top: 84px;
+}
+
+.release + .release {
+  border-top: 1px solid var(--border);
+}
+
+.release-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 14px;
+  margin: 0 0 6px;
+}
+
+.release-head h2 {
+  margin: 0;
+  font-size: 1.55rem;
+  letter-spacing: -0.02em;
+}
+
+.release-version {
+  font-family: var(--mono);
+  color: var(--accent);
+}
+
+.release-date {
+  color: var(--faint);
+  font-family: var(--mono);
+  font-size: 0.9rem;
+}
+
+.release-intro {
+  margin: 0 0 14px;
+  color: var(--muted);
+  font-size: 0.97rem;
+}
+
+.release-kind {
+  display: inline-block;
+  margin: 22px 0 12px;
+  padding: 3px 12px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--panel-soft);
+  color: var(--accent);
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.release ul {
+  margin: 0;
+  padding-left: 22px;
+  display: grid;
+  gap: 12px;
+}
+
+.release li {
+  color: var(--muted);
+  font-size: 0.95rem;
+  line-height: 1.7;
+}
+
+.release ul ul {
+  margin-top: 8px;
+  gap: 8px;
+}
+
+.release li strong {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.release-p {
+  margin: 12px 0 0;
+  color: var(--muted);
+  font-size: 0.95rem;
+  max-width: 52em;
+}
+
 /* ---------- 18. Responsive ---------- */
 
 @media (max-width: 980px) {
@@ -2234,6 +2508,19 @@ footer a:hover {
   .examples-grid,
   .teaser-grid {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* The spec outline joins the flow: a normal block above the body, the
+     whole viewport available for scrolling it. */
+  .spec-layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 24px;
+    padding-top: 28px;
+  }
+
+  .spec-outline {
+    position: static;
+    max-height: 340px;
   }
 
   .hero {
@@ -2314,6 +2601,14 @@ footer a:hover {
 
   .page-head {
     padding: 44px 0 44px;
+  }
+
+  .spec-stop {
+    padding: 26px 0;
+  }
+
+  .release {
+    padding: 26px 0 20px;
   }
 
   .guide-stop {
