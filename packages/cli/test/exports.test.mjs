@@ -32,7 +32,7 @@ describe("cli: the exports map", () => {
     const pkg = JSON.parse(readFileSync(join(PACKAGE, "package.json"), "utf8"));
     // The CLI itself is a bin, not a library entry: importing the package
     // root would run the command, so `.` stays undeclared on purpose.
-    assert.deepEqual(Object.keys(pkg.exports).sort(), ["./doc", "./glue", "./manifest"]);
+    assert.deepEqual(Object.keys(pkg.exports).sort(), ["./doc", "./glue", "./manifest", "./std"]);
     for (const [subpath, conditions] of Object.entries(pkg.exports)) {
       assert.deepEqual(Object.keys(conditions), ["types", "import"], `${subpath}: types then import`);
       for (const [condition, target] of Object.entries(conditions)) {

@@ -26,6 +26,45 @@ const plusChain = (n) => Array.from({ length: n }, (_, k) => k + 1).join(" + ");
 const scanSrc = (n) =>
   `fn main() -> i32 {\n  let s: Set[i32] = {(${plusChain(n)}), 3};\n  return s.len();\n}\n`;
 
+// The first-class std import claim: the program says `import "std/json";`
+// and the host — this probe, exactly like the CLI — registers the builtin
+// `std` dependency pointing at the toolchain's std directory, so the
+// extension-less spelling routes there (the `.rho` spelling works too). The
+// probe compiles + runs through the real multi-file pipeline and stays
+// leak-free; 3 + 14 + 159 pins that the parsed document is really read.
+const stdImportSrc = `import "std/json";
+
+fn sumArr(v: json::Json) -> i32 {
+  let mut total = 0;
+  let mut i = 0;
+  while i < json::arrLen(v) {
+    let item = match json::at(v, i) {
+      Some(x) => x,
+      None => json::Json::Null,
+    };
+    let n = match json::asInt(item) {
+      Some(n) => n,
+      None => 0i64,
+    };
+    total += n as i32;
+    i += 1;
+  }
+  return total;
+}
+
+fn main() -> i32 {
+  let parsed = json::parse("[3, 14, 159]".into_bytes());
+  match parsed {
+    Ok(v) => {
+      return sumArr(v);
+    }
+    Err(_) => {
+      return -1;
+    }
+  }
+}
+`;
+
 // Each probe: name, source, expected stdout (string, may be ""), expected main() return.
 const P = [
   // ---- printing & strings ----
@@ -1058,6 +1097,13 @@ fn main() -> i32 {
   // MIN+MIN wraps to 0.
   ["checked/i32-edges", "PROJECT checked", "i32=1111111111,1111 i64=11111111\nwrap=-2147483648,2147483647,-2,true,true,true,true\nsat=true,true,true,true,true,true,true,true,true\nsat-mid=3,-3,-12,3,-3,-12\nsat-low=-2147483648,2147483647,9223372036854775807\nwrap-mid=5,-2147483648,true,true\n", 0],
   ["checked/i64-some", "PROJECT checked", "i32=1111111111,1111 i64=11111111\nwrap=-2147483648,2147483647,-2,true,true,true,true\nsat=true,true,true,true,true,true,true,true,true\nsat-mid=3,-3,-12,3,-3,-12\nsat-low=-2147483648,2147483647,9223372036854775807\nwrap-mid=5,-2147483648,true,true\n", 0],
+
+  // ---- std: the first-class builtin dependency ----
+  // The program imports the toolchain's std the way user programs do —
+  // `import "std/json";`, extension-less, through the builtin dependency the
+  // host registers — and the parsed document's sum pins the route: the
+  // module really came from the std directory, compiled and run leak-free.
+  ["std/import-json", "STDDEP", "", 176],
     ["fmath/f32-subnormal-bits", 'fn main() -> i32 {\n  let sub = f32_from_bits(1i32);\n  if sub.toBits() != 1 {\n    return 1;\n  }\n  if f32_from_bits(2147483647i32).toBits() != 2147483647 {\n    return 2;\n  }\n  if 7.5f32.min(2.5f32).toBits() != 1075838976 {\n    return 3;\n  }\n  0\n}\n', "", 0],
 
   // ---- division/remainder by a constant: bit-identical to the runtime div ----
@@ -2202,6 +2248,55 @@ for (const [name, src, wantOut, wantRet] of P) {
       resolve: (p, importingFile) => {
         try { return readFileSync(join(dirname(importingFile), p), "utf8"); } catch { return null; }
       },
+    });
+    if (!pc.result.ok) {
+      red++; reds.push(name);
+      console.log("RED " + name + " — compile: " + (pc.result.diagnostics[0] ? pc.result.diagnostics[0].message.slice(0, 90) : "?"));
+      continue;
+    }
+    if (!pc.result.rcVerify?.ok) {
+      red++; reds.push(name);
+      console.log("RED " + name + " — rc verify failed");
+      continue;
+    }
+    try {
+      let pout = "";
+      const pinst = await instantiateRho(pc.result.wasm.slice(), (t) => { pout += t; });
+      const pret = pinst.exports.main();
+      const plive = pinst.exports.__rho_live_objects();
+      if (!typeEq(pret, wantRet)) {
+        red++; reds.push(name);
+        console.log("RED " + name + " — main()=" + pret + ", want " + wantRet);
+      } else if (pout !== wantOut) {
+        red++; reds.push(name);
+        console.log("RED " + name + " — stdout=" + JSON.stringify(pout) + ", want " + JSON.stringify(wantOut));
+      } else if (plive !== 0) {
+        red++; reds.push(name);
+        console.log("RED " + name + " — leaked " + plive + " objects");
+      } else {
+        green++;
+        console.log("OK  " + name + " -> " + pret);
+      }
+    } catch (e) {
+      red++; reds.push(name);
+      console.log("RED " + name + " — runtime: " + String(e).slice(0, 100));
+    }
+    continue;
+  }
+  // STDDEP probe: the first-class std import. The host — this probe, exactly
+  // like the CLI — registers the builtin `std` dependency whose root is the
+  // toolchain's std directory, so `import "std/json";` routes there; the
+  // resolver answers the dependency route's rooted candidates and the routed
+  // unit's own relative sibling imports, nothing else.
+  if (src === "STDDEP") {
+    const stdRoot = join(claimDir, "..", "std");
+    const pc = compileProject(stdImportSrc, {
+      path: join(claimDir, "std-import.rho"),
+      resolve: (p, importingFile) => {
+        const target = p.startsWith("/") ? p : join(dirname(importingFile), p);
+        try { return readFileSync(target, "utf8"); } catch { return null; }
+      },
+      scopes: [{ dir: claimDir, dependencies: [{ name: "std", root: stdRoot }] }],
     });
     if (!pc.result.ok) {
       red++; reds.push(name);

@@ -49,6 +49,19 @@ import {
 /** Where the build copies the std units a card's imports need. */
 const STD_BASE = new URL("./std/", import.meta.url);
 
+/**
+ * The asset file an import path fetches, or null for a project-relative
+ * one: a `std/<unit>` import (the toolchain's builtin dependency, with or
+ * without the `.rho` extension) fetches `assets/std/<unit>.rho`; a bare
+ * sibling import of a std unit fetches that name directly.
+ */
+function stdAssetOf(path: string): string | null {
+  const routed = /^std\/(.+)$/.exec(path);
+  if (routed === null) return null;
+  const rest = routed[1]!;
+  return rest.endsWith(".rho") ? rest : `${rest}.rho`;
+}
+
 let loading: Promise<CompilerApi> | undefined;
 
 /** The compiler, loaded once. A failed load is retried on the next call. */
@@ -75,7 +88,8 @@ async function run(source: string): Promise<RunResult> {
 async function runWithStd(source: string, needs: string[]): Promise<RunResult> {
   const files = new Map<string, string>([["main.rho", source]]);
   for (const unit of needs) {
-    const response = await fetch(new URL(unit, STD_BASE));
+    const asset = stdAssetOf(unit) ?? unit;
+    const response = await fetch(new URL(asset, STD_BASE));
     if (!response.ok) throw new Error(`the std unit '${unit}' did not load (${response.status})`);
     files.set(unit, await response.text());
   }

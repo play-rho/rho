@@ -28,6 +28,9 @@ importers:
 
   packages/lsp:
     dependencies:
+      '@play-rho/cli':
+        specifier: workspace:^
+        version: link:../cli
       '@play-rho/compiler':
         specifier: workspace:^
         version: link:../compiler

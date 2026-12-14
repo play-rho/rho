@@ -376,6 +376,20 @@ function importsOf(source) {
 }
 
 /**
+ * The std unit file an import path names, or null for a project-relative
+ * import. A `std/<unit>` import (the toolchain's builtin dependency, spelled
+ * with or without the `.rho` extension) names `std/<unit>.rho` in the repo;
+ * everything else resolves inside the importing file's own directory, the
+ * way the build's walk and the browser's fetch both treat it.
+ */
+function stdUnitFileOf(path) {
+  const routed = /^std\/(.+)$/.exec(path);
+  if (routed === null) return null;
+  const rest = routed[1];
+  return rest.endsWith(".rho") ? rest : `${rest}.rho`;
+}
+
+/**
  * Hold every `data-example` card honest about its std needs. The card's
  * `data-needs` lists the units under the import paths as written — those
  * are the keys the in-page project resolver asks for — and must cover the
@@ -396,8 +410,9 @@ function checkStdCards(html, pageLabel) {
     const queue = [{ path: file, dir: "examples" }];
     while (queue.length > 0) {
       const { path, dir } = queue.shift();
-      const source = readFileSync(join(REPO, dir, path), "utf8");
-      const nextDir = dirname(join(dir, path));
+      const stdUnit = stdUnitFileOf(path);
+      const source = readFileSync(join(REPO, stdUnit === null ? dir : "std", stdUnit ?? path), "utf8");
+      const nextDir = stdUnit === null ? dirname(join(dir, path)) : "std";
       for (const imported of importsOf(source)) {
         if (required.has(imported)) continue;
         required.add(imported);
@@ -690,11 +705,15 @@ for (const [path, html] of pages) {
 
   // Copy the units that runnable cards import, so the browser can resolve
   // them; every unit is readable on GitHub through the page's own links.
+  // The need is spelled the way the card's import spells it (`std/base64`,
+  // or the bare sibling name of a std unit's own import); the file it names
+  // is `std/<unit>.rho`, copied flat beside the pages' assets.
   const units = [...pages.values()].flatMap((page) => neededStdUnits(page));
   if (units.length > 0) {
     mkdirSync(join(DIST, "assets", "std"), { recursive: true });
     for (const unit of new Set(units)) {
-      cpSync(join(STD, unit), join(DIST, "assets", "std", unit));
+      const file = stdUnitFileOf(unit) ?? unit;
+      cpSync(join(STD, file), join(DIST, "assets", "std", file));
     }
   }
 }

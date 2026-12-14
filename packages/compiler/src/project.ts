@@ -28,8 +28,18 @@
  *   The name is explicit in the import; a bare `import "vec.rho";` never
  *   reaches into a dependency.
  * - Candidates are tried in law order: the importing file's directory first,
- *   then the named dependency's root. An import must resolve to EXACTLY ONE
- *   file — when both candidates answer, that is a compile error naming both.
+ *   then the named dependency's root, and at each location the exact path
+ *   first, then the path with `.rho` appended (for an import that does not
+ *   already end in `.rho`). An import must resolve to EXACTLY ONE file —
+ *   when several candidates answer, that is a compile error naming them all.
+ * - The toolchain's standard library is an ordinary dependency named `std`:
+ *   every host (CLI, LSP, playground host, site) registers a builtin
+ *   dependency `std` whose root is the toolchain's std directory, so
+ *   `import "std/json";` resolves there. A project may override it by
+ *   declaring its own `[dependencies] std = …`; an explicit manifest entry
+ *   wins and the builtin steps aside. The compiler itself has no opinion
+ *   about the name — routing is the same first-segment law as any
+ *   dependency, and a host that registers nothing sees no std route.
  * - Each project's dependency table applies only to its own files: a file
  *   inside a dependency routes imports against THAT dependency's own table
  *   (its rho.toml [dependencies], walked by the host), never the root's.
@@ -92,12 +102,14 @@ export interface ProjectOptions {
    */
   modulePath?: string;
   /**
-   * Resolve one import to the imported file's source text, or null when the
-   * file cannot be read. `path` is the import as written (`"vector.rho"`) —
-   * or, when a manifest dependency route answers, the lexically joined
-   * dependency candidate path (a rooted display path, resolvable without the
-   * importing file's directory); `importingFile` is the display path of the
-   * file containing the import.
+   * Resolve one import candidate to the file's source text, or null when the
+   * file cannot be read. `path` is the candidate path: the import as written
+   * (`"vector.rho"`, `"std/json"`) for a candidate under the importing file's
+   * directory — the host resolves it against that directory — or the lexically
+   * joined dependency candidate path (a rooted display path, resolvable
+   * without the importing file's directory) for a candidate under a
+   * dependency root; `importingFile` is the display path of the file
+   * containing the import.
    */
   resolve?: (path: string, importingFile: string) => string | null;
   /** Observe each import encountered: the importing file and the path as written. */
@@ -484,50 +496,71 @@ function loadOne(
       continue;
     }
 
-    // Candidate resolution. The importing file's directory answers first
-    // (the unchanged law); a dependency route named by the first path
-    // segment answers second, with the rest of the path under the
-    // dependency's root. An import must resolve to exactly one file: when
-    // both candidates answer, that is an ambiguity error naming both.
+    // Candidate resolution. The candidates are, in law order: the importing
+    // file's directory first (the unchanged law), then a dependency route
+    // named by the first path segment, with the rest of the path under the
+    // dependency's root; at each location the exact path answers first, then
+    // the path with `.rho` appended (for an import that does not already end
+    // in `.rho` — `import "std/json";` and `import "std/json.rho";` name the
+    // same file). An import must resolve to exactly one file: when several
+    // candidates answer, that is an ambiguity error naming them all.
     const resolve = state.options.resolve;
-    const localDisplay = joinDisplay(dirOf(displayPath), decl.path);
-    const localSource = resolve === undefined ? null : resolve(decl.path, displayPath);
     const dep = dependencyForImport(scopeOfDisplay(state.projectScopes, displayPath), decl.path);
-    const depDisplay =
-      dep === undefined ? undefined : joinDisplay(dep.root, decl.path.slice(dep.name.length + 1));
-    const depSource =
-      dep === undefined || resolve === undefined || depDisplay === localDisplay
-        ? null
-        : resolve(depDisplay!, displayPath);
+    /** One candidate: the display path it names and the source that answered. */
+    const answers: Array<{ display: string; source: string }> = [];
+    for (const candidate of importCandidates(decl.path)) {
+      const localDisplay = joinDisplay(dirOf(displayPath), candidate);
+      if (resolve !== undefined) {
+        const source = resolve(candidate, displayPath);
+        if (source !== null && source !== undefined) {
+          answers.push({ display: localDisplay, source });
+        }
+      }
+      if (dep === undefined) continue;
+      const depDisplay = joinDisplay(dep.root, candidate.slice(dep.name.length + 1));
+      // The dependency route and the local route name the same file when the
+      // dependency's root IS the importing file's directory: ask once.
+      if (resolve === undefined || depDisplay === localDisplay) continue;
+      const depSource = resolve(depDisplay, displayPath);
+      if (depSource !== null && depSource !== undefined) {
+        answers.push({ display: depDisplay, source: depSource });
+      }
+    }
 
-    let childDisplay: string;
-    let resolved: string;
-    if (localSource !== null && localSource !== undefined && depSource !== null) {
+    if (answers.length > 1) {
+      // Two answers read as the classic pair; more name every candidate that
+      // answered, in law order.
+      const named =
+        answers.length === 2
+          ? `both '${answers[0]!.display}' and '${answers[1]!.display}'`
+          : answers.map((a) => `'${a.display}'`).join(", ");
       errorAt(
         state.diagnostics,
-        `import '${decl.path}' is ambiguous: it resolves to both '${localDisplay}' and '${depDisplay}'; an import must resolve to exactly one file`,
+        `import '${decl.path}' is ambiguous: it resolves to ${named}; an import must resolve to exactly one file`,
         decl.span,
         "E0212",
       );
       continue;
-    } else if (localSource !== null && localSource !== undefined) {
-      childDisplay = localDisplay;
-      resolved = localSource;
-    } else if (depSource !== null) {
-      childDisplay = depDisplay!;
-      resolved = depSource;
+    }
+    let childDisplay: string;
+    let resolved: string;
+    if (answers.length === 1) {
+      childDisplay = answers[0]!.display;
+      resolved = answers[0]!.source;
     } else {
-      // Nothing answered: name the lookup law so the next step is obvious.
-      // A dependency named by the path's first segment is worth mentioning by
-      // name — a missing file under a declared dependency root is a common
-      // manifest-shaped mistake.
-      const hint =
+      // Nothing answered: name the lookup law so the next step is obvious —
+      // which spellings were tried, and where. A dependency named by the
+      // path's first segment is worth mentioning by name — a missing file
+      // under a declared dependency root is a common manifest-shaped mistake.
+      const where =
         dep === undefined
           ? "imports resolve against the importing file's directory"
           : `imports resolve against the importing file's directory, then under dependency '${dep.name}' at '${dep.root}'`;
       errorAt(
         state.diagnostics,
-        `cannot resolve import '${decl.path}'; ${hint}`,
+        `cannot resolve import '${decl.path}'; tried '${importCandidates(
+          decl.path,
+        ).join("', '")}': ${where}`,
         decl.span,
         "E0211",
       );
@@ -561,16 +594,27 @@ function nextBase(state: LoaderState): number {
 }
 
 /**
- * Import-path validation shared by the driver: non-empty, relative, `.rho`.
+ * The candidate paths one import spelling names, in law order: the exact
+ * path first, then the path with `.rho` appended for an import that does not
+ * already end in the extension. An import without the extension (`"std/json"`,
+ * `"vector"`) therefore names the `.rho` file, and an import that spells the
+ * extension (`"std/json.rho"`) keeps the single exact candidate it always had.
+ */
+function importCandidates(path: string): string[] {
+  return path.endsWith(MODULE_EXT) ? [path] : [path, path + MODULE_EXT];
+}
+
+/**
+ * Import-path validation shared by the driver: non-empty and relative. The
+ * extension is not validated here — an import without `.rho` names the
+ * `.rho` file through the candidate law above, and resolution (or the
+ * cannot-resolve diagnosis) decides what a spelling answers.
  * Returns the diagnostic message, or undefined when the path is acceptable.
  */
 function validateImportPath(path: string): string | undefined {
   if (path.length === 0) return "import path is empty";
   if (path.startsWith("/")) {
     return `import '${path}' must be a relative path (imports resolve against the importing file's directory)`;
-  }
-  if (!path.endsWith(MODULE_EXT)) {
-    return `import '${path}' must name a .rho file`;
   }
   return undefined;
 }

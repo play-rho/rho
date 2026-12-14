@@ -668,6 +668,19 @@ async function run(): Promise<void> {
 /** Where the build copies the std units an example's imports name. */
 const STD_BASE = new URL("./std/", import.meta.url);
 
+/**
+ * The asset file an import path fetches, or null for a project-relative
+ * one: a `std/<unit>` import (the toolchain's builtin dependency, with or
+ * without the `.rho` extension) fetches `assets/std/<unit>.rho`; a bare
+ * sibling import of a std unit fetches that name directly.
+ */
+function stdAssetOf(path: string): string | null {
+  const routed = /^std\/(.+)$/.exec(path);
+  if (routed === null) return null;
+  const rest = routed[1]!;
+  return rest.endsWith(".rho") ? rest : `${rest}.rho`;
+}
+
 /** The import paths a rho source declares, in order. */
 function importsOf(source: string): string[] {
   return [...source.matchAll(/^\s*import\s+"([^"]+)";\s*$/gm)].map(
@@ -679,11 +692,12 @@ function importsOf(source: string): string[] {
  * Fetch one std unit — and, recursively, the siblings its own imports
  * name — into the project's file map. The keys are the import paths as
  * written, exactly what the compiler's resolver asks for: an example's
- * `import "../std/wav.rho"` and the unit's own import of a sibling both
+ * `import "std/wav";` and the unit's own import of a sibling both
  * answer from the map.
  */
 async function fetchStdUnit(unit: string, into: Map<string, string>): Promise<void> {
-  const response = await fetch(new URL(unit, STD_BASE));
+  const asset = stdAssetOf(unit) ?? unit;
+  const response = await fetch(new URL(asset, STD_BASE));
   if (!response.ok) throw new Error(`the std unit '${unit}' did not load (${response.status})`);
   const source = await response.text();
   into.set(unit, source);

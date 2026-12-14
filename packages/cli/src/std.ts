@@ -1,0 +1,81 @@
+/**
+ * The builtin `std` dependency every rho host registers.
+ *
+ * The toolchain's standard library is an ordinary path dependency named
+ * `std`: an import whose first path segment is `std` (`import "std/json";`,
+ * or `import "std/json.rho";`) routes into the std root the same way
+ * `geom/vec.rho` routes into a `[dependencies] geom` entry — the compiler
+ * has no std-specific code. What makes the route first-class is the host:
+ * the CLI ships the std sources beside its own dist output, and every host
+ * (the CLI, the language server, a browser playground host) hands the
+ * compiler one dependency `{ name: "std", root: <the toolchain's std dir> }`
+ * unless the project's own rho.toml declares a `[dependencies] std = …`
+ * entry — an explicit manifest entry wins, so a project can pin or replace
+ * the toolchain's std with a vendored copy.
+ */
+
+import { statSync, realpathSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import type { ProjectDependency, ProjectScope } from "@play-rho/compiler";
+
+/** The dependency name std imports route through. */
+export const BUILTIN_STD_NAME = "std";
+
+/**
+ * The std directory that ships with this package: the build copies the std
+ * units beside dist, so the directory sits one level above this module's
+ * own dist output (`dist/std.js` -> `../std/`). Returns null when the copy
+ * is missing — a host without it registers no builtin, and std imports
+ * resolve (or fail) like any other relative import.
+ */
+export function builtinStdRoot(real = false): string | null {
+  let root: string;
+  try {
+    root = fileURLToPath(new URL("../std/", import.meta.url));
+  } catch {
+    return null;
+  }
+  try {
+    if (!statSync(root).isDirectory()) return null;
+  } catch {
+    return null;
+  }
+  if (real) {
+    try {
+      root = realpathSync(root);
+    } catch {
+      // Keep the unresolved spelling.
+    }
+  }
+  // Forward slashes, no trailing separator: the display-path spelling the
+  // compiler's scope tables and the CLI's prefix checks use.
+  const slashed = root.split("\\").join("/");
+  return slashed.length > 1 && slashed.endsWith("/") ? slashed.slice(0, -1) : slashed;
+}
+
+/** The builtin dependency entry, or null when this package ships no std. */
+export function builtinStdDependency(real = false): ProjectDependency | null {
+  const root = builtinStdRoot(real);
+  return root === null ? null : { name: BUILTIN_STD_NAME, root };
+}
+
+/**
+ * Append the builtin `std` dependency to a project's scope table — to the
+ * ROOT scope (index 0), whose table routes the project's own files — unless
+ * the table already declares a `std` entry (the manifest's explicit choice
+ * wins) or this package ships no std. Passing an explicit `root` overrides
+ * the discovered one (the CLI's realpath-spelled commands pass the
+ * filesystem-resolved root so prefix matching keeps working).
+ */
+export function withBuiltinStd(
+  scopes: ProjectScope[],
+  root: string | null = builtinStdRoot(),
+): ProjectScope[] {
+  if (scopes.length === 0 || root === null) return scopes;
+  const [project, ...dependencies] = scopes;
+  if (project!.dependencies.some((dep) => dep.name === BUILTIN_STD_NAME)) return scopes;
+  return [
+    { ...project!, dependencies: [...project!.dependencies, { name: BUILTIN_STD_NAME, root }] },
+    ...dependencies,
+  ];
+}

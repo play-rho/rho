@@ -27,7 +27,7 @@ import {
 } from "@play-rho/compiler";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { basename, dirname, join, relative, resolve as resolvePath } from "node:path";
-import { dependencyScopesFor } from "./manifest.js";
+import { projectScopesFor } from "./manifest.js";
 import { signatureHelpAtWithMethods } from "./signature.js";
 import {
   applyContentChanges,
@@ -768,8 +768,9 @@ export class LspServer {
 
     // Multi-file analysis, best-effort: when the document is a real file,
     // its imports resolve from disk and the whole project is checked. The
-    // manifest's `[dependencies]` join the search (dependencyScopesFor walks
-    // the manifests the way the CLI does; a manifest beyond the reader's
+    // manifest's `[dependencies]` join the search (projectScopesFor walks the
+    // manifests the way the CLI does, plus the builtin `std` dependency; a
+    // manifest beyond the reader's
     // subset resolves nothing extra — the build reports it). The open file's
     // own diagnostics publish here; a problem inside an imported module
     // surfaces on the import line that pulled it in. A missing import file
@@ -777,7 +778,7 @@ export class LspServer {
     let project: ProjectTables | undefined;
     if (filePath !== null) {
       try {
-        const scopes = dependencyScopesFor(filePath);
+        const scopes = projectScopesFor(filePath);
         const projectCheck = checkProject(text, {
           path: filePath,
           resolve: diskResolverFor(),
@@ -953,7 +954,7 @@ export class LspServer {
   private importTargetUri(filePath: string, importPath: string): string | undefined {
     const local = resolvePath(dirname(filePath), importPath);
     if (existsSync(local)) return filePathToUri(local);
-    const scopes = dependencyScopesFor(filePath);
+    const scopes = projectScopesFor(filePath);
     if (scopes !== null) {
       for (const dep of scopes[0]?.dependencies ?? []) {
         const prefix = `${dep.name}/`;
@@ -1407,7 +1408,7 @@ export class LspServer {
         consider(absolute, entry, cached);
       }
 
-      const scopes = dependencyScopesFor(filePath);
+      const scopes = projectScopesFor(filePath);
       if (scopes !== null && scopes.length > 0) {
         const selfPath = resolvePath(filePath);
         for (const dep of scopes[0]!.dependencies) {
@@ -1633,7 +1634,7 @@ export class LspServer {
       }
       let checked;
       try {
-        const scopes = dependencyScopesFor(candidatePath);
+        const scopes = projectScopesFor(candidatePath);
         checked = checkProject(source, {
           path: candidatePath,
           resolve: diskResolverFor(),
@@ -2138,7 +2139,7 @@ function siblingExporters(
  * import paths (`geom/vec.rho`) whose file pub-exports `name`, across the
  * dependency roots of the project `filePath` belongs to, in manifest order.
  * The scopes come from the same walk the diagnostics use
- * (`dependencyScopesFor` — the server's twin of the CLI's dependency walk, so
+ * (`projectScopesFor` — the server's twin of the CLI's dependency walk, so
  * no manifest is parsed twice or differently); a file the document already
  * imports by its routed path is skipped, a routed path that would also
  * resolve as a local file is skipped (the build calls that import ambiguous),
@@ -2152,7 +2153,7 @@ function dependencyExporters(
   alreadyImported: Set<string>,
   name: string,
 ): string[] {
-  const scopes = dependencyScopesFor(filePath);
+  const scopes = projectScopesFor(filePath);
   // Outside any project, or a manifest beyond the reader's subset: no
   // dependency candidates, the directory scan stays the whole search.
   if (scopes === null || scopes.length === 0) return [];
@@ -2352,7 +2353,7 @@ function reverseImporterCandidates(filePath: string, stem: string): string[] {
   for (const entry of listRhoFiles(dir)) {
     consider(join(dir, entry));
   }
-  const scopes = dependencyScopesFor(filePath);
+  const scopes = projectScopesFor(filePath);
   if (scopes !== null && scopes.length > 0) {
     walkRhoFiles(scopes[0]!.dir, consider);
   }
@@ -2378,7 +2379,7 @@ function projectIndexFiles(filePath: string): string[] {
   for (const entry of listRhoFiles(dir)) {
     consider(join(dir, entry));
   }
-  const scopes = dependencyScopesFor(filePath);
+  const scopes = projectScopesFor(filePath);
   if (scopes !== null && scopes.length > 0) {
     walkRhoFiles(scopes[0]!.dir, consider);
   }

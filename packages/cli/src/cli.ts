@@ -68,6 +68,7 @@ import {
   Manifest,
   WebConfig,
 } from "./manifest.js";
+import { builtinStdDependency, builtinStdRoot, withBuiltinStd } from "./std.js";
 import { createZip } from "./zip.js";
 
 function printHelp(): void {
@@ -116,11 +117,11 @@ function printHelp(): void {
   );
   console.log("");
   console.log(
-    'Path dependencies: a [dependencies] table in rho.toml maps a name to a directory inside the project (geom = "vendor/geom"; a dependency may carry its own rho.toml, transitive paths included, and must stay inside its declaring project). An import names the dependency explicitly as its first path segment: import "geom/vec.rho" resolves against the importing file\'s directory first, then that dependency\'s root — an import both could answer is an error naming both. There is no registry, no git resolution and no lockfile: path dependencies only. rho package ships the used dependency sources at their project-relative paths, so the archive mirrors vendor/...; unused dependency files are left out.',
+    'Path dependencies: a [dependencies] table in rho.toml maps a name to a directory inside the project (geom = "vendor/geom"; a dependency may carry its own rho.toml, transitive paths included, and must stay inside its declaring project). An import names the dependency explicitly as its first path segment: import "geom/vec.rho" resolves against the importing file\'s directory first, then that dependency\'s root — an import both could answer is an error naming both. There is no registry, no git resolution and no lockfile: path dependencies only. The toolchain\'s std is a builtin dependency: import "std/json"; resolves the unit the installed rho ships (an explicit [dependencies] std = ... overrides it). rho package ships the used dependency sources at their project-relative paths, so the archive mirrors vendor/...; unused dependency files are left out.',
   );
   console.log("");
   console.log(
-    'Imports (`import "vector.rho";`) resolve relative to the importing file on disk; every imported item is used qualified (vector::Item).',
+    'Imports resolve relative to the importing file on disk: import "vector.rho" and the extension-less import "vector" name the same file, and every imported item is used qualified (vector::Item).',
   );
 }
 
@@ -231,12 +232,29 @@ function displayPath(path: string): string {
  * offending rho.toml. With `realpath` the scope directories go through the
  * filesystem first: the command that searches for files through
  * `realpathSync` (`rho test`) needs the same spelling, or a test file inside
- * a dependency would not prefix-match its own project's table.
+ * a dependency would not prefix-match its own project's table. The builtin
+ * `std` dependency (the toolchain's own std directory, shipped with this
+ * package) rides on the root scope's table unless the manifest declares a
+ * `std` entry of its own.
  */
 function compilerScopes(manifest: Manifest, realpath = false): ProjectScope[] {
-  return withManifestErrors(() => loadDependencyScopes(manifest)).map((scope) =>
-    toCompilerScope(scope, realpath),
+  return withBuiltinStd(
+    withManifestErrors(() => loadDependencyScopes(manifest)).map((scope) =>
+      toCompilerScope(scope, realpath),
+    ),
+    builtinStdDependency(realpath)?.root ?? null,
   );
+}
+
+/**
+ * The scopes for a single-file compile (no manifest in play): one root scope
+ * over the file's directory with no dependencies of its own, plus the
+ * builtin `std` dependency every host registers — so `import "std/json";`
+ * compiles the same way it does inside a manifest project.
+ */
+function singleFileScopes(input: string): ProjectScope[] {
+  const dir = dirname(input).split(sep).join("/");
+  return withBuiltinStd([{ dir, dependencies: [] }]);
 }
 
 /**
@@ -1125,7 +1143,9 @@ async function runOneTest(
     path: file,
     resolve: diskResolver(),
     build,
-    ...(scopes !== undefined ? { scopes } : {}),
+    // The project's dependency graph when the run is project-rooted; a
+    // single-file test still gets the builtin `std` dependency.
+    scopes: scopes ?? singleFileScopes(file),
   });
   const result = project.result;
   if (!result.ok || !result.wasm) {
@@ -1273,7 +1293,9 @@ async function runCommand(): Promise<void> {
     const project = checkProject(source, {
       path: checkPath,
       resolve: diskResolver(),
-      ...(scopes !== undefined ? { scopes } : {}),
+      // A project-rooted check routes the manifest's dependencies; a
+      // single-file check still gets the builtin `std` dependency.
+      scopes: scopes ?? singleFileScopes(checkPath),
     });
     if (project.diagnostics.length > 0) {
       printProjectDiagnostics(project.diagnostics, project.modules, checkPath);
@@ -1389,7 +1411,13 @@ async function runCommand(): Promise<void> {
       output = values.get("-o") ?? "out.wasm";
       const source = readSource(input);
       buildOpts = resolveBuildOptions(undefined, overrides);
-      const project = compileProject(source, { path: input, resolve: diskResolver(), build: buildOpts });
+      const project = compileProject(source, {
+        path: input,
+        resolve: diskResolver(),
+        build: buildOpts,
+        // Single-file builds get the builtin `std` dependency like any host.
+        scopes: singleFileScopes(input),
+      });
       const result = project.result;
       if (result.diagnostics.length > 0) {
         printProjectDiagnostics(result.diagnostics, project.modules, input);
@@ -1465,7 +1493,13 @@ async function runCommand(): Promise<void> {
       buildOpts = resolveBuildOptions(undefined, overrides);
       if (useWasmtime && buildOpts.oom === "hook") refuseWasmtimeOomHook();
       const source = readSource(input);
-      project = compileProject(source, { path: input, resolve: diskResolver(), build: buildOpts });
+      project = compileProject(source, {
+        path: input,
+        resolve: diskResolver(),
+        build: buildOpts,
+        // Single-file runs get the builtin `std` dependency like any host.
+        scopes: singleFileScopes(input),
+      });
       const result = project.result;
       if (result.diagnostics.length > 0) {
         printProjectDiagnostics(result.diagnostics, project.modules, input);
@@ -1915,9 +1949,18 @@ async function runCommand(): Promise<void> {
     // Unused dependency files are already excluded — reachability decides,
     // and only loaded modules are emitted.
     const walked = withManifestErrors(() => loadDependencyScopes(manifest));
+    // The builtin std dependency's units are toolchain-provided: whatever rho
+    // rebuilds the archive resolves `std/…` imports from its own shipped std,
+    // so they are not project sources and stay out of it. An explicit
+    // `[dependencies] std = ...` root lies inside the project and ships
+    // normally.
+    const stdRoot = builtinStdRoot();
     const shippedManifests = new Set<string>();
     for (const module of project.modules) {
       const absolute = resolve(process.cwd(), module.path);
+      if (stdRoot !== null && (absolute === stdRoot || absolute.startsWith(stdRoot + sep))) {
+        continue;
+      }
       let owner: DependencyScope | undefined;
       for (const scope of walked) {
         if (absolute === scope.dir || absolute.startsWith(scope.dir + sep)) {
@@ -1940,6 +1983,9 @@ async function runCommand(): Promise<void> {
     }
     for (const module of project.modules) {
       const absolute = resolve(process.cwd(), module.path);
+      if (stdRoot !== null && (absolute === stdRoot || absolute.startsWith(stdRoot + sep))) {
+        continue;
+      }
       const archivePath = relative(manifest.dir, absolute).split(sep).join("/");
       if (seen.has(archivePath)) continue;
       if (archivePath.startsWith("..")) {

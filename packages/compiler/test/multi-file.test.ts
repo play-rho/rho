@@ -22,6 +22,7 @@ import {
   instantiateRho,
   locateDiagnostic,
   type ProjectOptions,
+  type ProjectScope,
 } from "../src/index.js";
 
 /**
@@ -392,11 +393,58 @@ describe("multi-file: resolution", () => {
     );
   });
 
-  it("diagnoses a non-.rho import path", () => {
+  it("diagnoses a stem that is no identifier", () => {
     expectProjectError(
       'import "vector.txt";\nfn main() -> i32 { return 0; }\n',
       { "vector.txt": "fn f() -> i32 { return 0; }\n" },
-      "must name a .rho file",
+      "module names come from the file's stem, and 'vector.txt' is not a valid identifier",
+    );
+  });
+
+  it("resolves an import without the .rho extension to the .rho file", async () => {
+    const { value, live } = await runProject(
+      `
+      import "vector";
+      fn main() -> i32 {
+        return vector::value();
+      }
+      `,
+      {
+        "vector.rho": `
+        fn value() -> i32 { return 42; }
+        `,
+      },
+    );
+    assert.equal(value, 42);
+    assert.equal(live, 0);
+  });
+
+  it("normalizes the extension-less and .rho spellings to one module", async () => {
+    const { value } = await runProject(
+      `
+      import "vector.rho";
+      import "vector";
+      fn main() -> i32 {
+        return vector::value();
+      }
+      `,
+      {
+        "vector.rho": `
+        fn value() -> i32 { return 42; }
+        `,
+      },
+    );
+    assert.equal(value, 42);
+  });
+
+  it("reports an ambiguity across candidate spellings, naming every answer", () => {
+    expectProjectError(
+      'import "vector";\nfn main() -> i32 { return 0; }\n',
+      {
+        "vector": "fn f() -> i32 { return 1; }\n",
+        "vector.rho": "fn f() -> i32 { return 2; }\n",
+      },
+      "import 'vector' is ambiguous: it resolves to both 'vector' and 'vector.rho'; an import must resolve to exactly one file",
     );
   });
 
@@ -549,7 +597,7 @@ describe("multi-file: import diagnostics are pinned", () => {
     expectProjectError(
       'import "vector.txt";',
       {},
-      "import 'vector.txt' must name a .rho file",
+      "module names come from the file's stem, and 'vector.txt' is not a valid identifier",
     );
     expectProjectError(
       'import "Option.rho";',
@@ -571,6 +619,133 @@ describe("multi-file: import diagnostics are pinned", () => {
       'import "vector.rho";\nfn main() -> i32 { vector::one::two::three; }',
       { "vector.rho": "pub fn one() -> i32 { 1 }" },
       "path 'vector::one::two::three' has too many segments; at most module::Type::Variant is supported",
+    );
+  });
+});
+
+// The toolchain's std is an ordinary dependency named `std`: the host
+// registers it (the CLI, LSP and browser hosts each point it at the
+// toolchain's std directory), and the driver routes `std/…` imports with the
+// same first-segment law as any `[dependencies]` entry — no std-specific
+// code inside the compiler.
+describe("multi-file: the builtin std dependency", () => {
+  /**
+   * A disk-like resolver over a map of display path -> source: a rooted
+   * candidate answers directly, a relative one resolves against the
+   * importing file's directory first, exactly what the CLI's resolver does.
+   */
+  function diskLikeFiles(map: Record<string, string>): NonNullable<ProjectOptions["resolve"]> {
+    return (path, importingFile) => {
+      if (map[path] !== undefined) return map[path];
+      const cut = Math.max(importingFile.lastIndexOf("/"), importingFile.lastIndexOf("\\"));
+      if (cut === -1) return null;
+      return map[`${importingFile.slice(0, cut)}/${path}`] ?? null;
+    };
+  }
+
+  /** A scope table with one dependency named `std` rooted at `stdlib/`. */
+  function stdScopes(): ProjectScope[] {
+    return [{ dir: "", dependencies: [{ name: "std", root: "stdlib" }] }];
+  }
+
+  function expectAmbiguous(main: string, map: Record<string, string>, needle: string): void {
+    const project = compileProject(main, { resolve: files(map), scopes: stdScopes() });
+    assert.equal(project.result.ok, false, "expected a compile error, got ok");
+    assert.ok(
+      project.result.diagnostics.some((d) => d.severity === "error" && d.message.includes(needle)),
+      `expected an error containing '${needle}', got: ${JSON.stringify(
+        project.result.diagnostics.map((d) => `${d.file}: ${d.message}`),
+      )}`,
+    );
+  }
+
+  it("routes an extension-less std import into the dependency root", async () => {
+    const project = compileProject(
+      `
+      import "std/json";
+      fn main() -> i32 {
+        return json::parse("[3, 14]".into_bytes());
+      }
+      `,
+      {
+        resolve: diskLikeFiles({
+          // The dep-routed unit imports a bare sibling the way the real std
+          // units do: it must resolve under the dependency's root, not the
+          // importing file's directory.
+          "stdlib/json.rho": `
+          import "bytesio.rho";
+          pub fn parse(text: Bytes) -> i32 { return text.len() + sibling(); }
+          fn sibling() -> i32 { return 1; }
+          `,
+          "stdlib/bytesio.rho": "pub fn unit() -> i32 { return 0; }\n",
+        }),
+        scopes: stdScopes(),
+      },
+    );
+    assert.equal(
+      project.result.ok,
+      true,
+      `compile failed: ${JSON.stringify(project.result.diagnostics, null, 2)}`,
+    );
+  });
+
+  it("accepts the .rho spelling against the same dependency root", async () => {
+    const project = compileProject(
+      `
+      import "std/json.rho";
+      fn main() -> i32 {
+        return json::parse("[]".into_bytes());
+      }
+      `,
+      {
+        resolve: diskLikeFiles({
+          "stdlib/json.rho": "pub fn parse(text: Bytes) -> i32 { return 0; }\n",
+        }),
+        scopes: stdScopes(),
+      },
+    );
+    assert.equal(
+      project.result.ok,
+      true,
+      `compile failed: ${JSON.stringify(project.result.diagnostics, null, 2)}`,
+    );
+  });
+
+  it("ambiguity across locations names both candidates", () => {
+    expectAmbiguous(
+      'import "std/vec";\nfn main() -> i32 { return 0; }\n',
+      {
+        "std/vec.rho": "fn f() -> i32 { return 1; }\n",
+        "stdlib/vec.rho": "fn f() -> i32 { return 2; }\n",
+      },
+      "it resolves to both 'std/vec.rho' and 'stdlib/vec.rho'",
+    );
+  });
+
+  it("ambiguity across spellings inside one location names both", () => {
+    expectAmbiguous(
+      'import "std/vec";\nfn main() -> i32 { return 0; }\n',
+      {
+        "stdlib/vec": "fn f() -> i32 { return 1; }\n",
+        "stdlib/vec.rho": "fn f() -> i32 { return 2; }\n",
+      },
+      "it resolves to both 'stdlib/vec' and 'stdlib/vec.rho'",
+    );
+  });
+
+  it("the cannot-resolve hint lists the candidate spellings", () => {
+    expectAmbiguous(
+      'import "std/jso";\nfn main() -> i32 { return 0; }\n',
+      {},
+      "cannot resolve import 'std/jso'; tried 'std/jso', 'std/jso.rho': imports resolve against the importing file's directory, then under dependency 'std' at 'stdlib'",
+    );
+  });
+
+  it("a bare name never reaches into the std dependency", () => {
+    expectAmbiguous(
+      'import "json";\nfn main() -> i32 { return 0; }\n',
+      { "stdlib/json.rho": "fn f() -> i32 { return 1; }\n" },
+      "cannot resolve import 'json'; tried 'json', 'json.rho': imports resolve against the importing file's directory",
     );
   });
 });

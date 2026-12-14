@@ -10,9 +10,9 @@
 // A lab notebook page: for a set of pendulum lengths, the small-angle
 // period T = 2π · sqrt(L / g), and how many whole beats fit in a day.
 // std/math does the trigonometry, std/fmt sets every column below.
-import "../std/fmt.rho";
+import "std/fmt";
 
-import "../std/math.rho";
+import "std/math";
 
 fn period(lenM: f64) -> f64 {
   let pi = math::acos(0.0 - 1.0);

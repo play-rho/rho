@@ -27,6 +27,7 @@
 
 import { readFileSync, statSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve } from "node:path";
+import { builtinStdDependency, withBuiltinStd } from "@play-rho/cli/std";
 import type { ProjectDependency, ProjectScope } from "@play-rho/compiler";
 
 /** The name a dependency may carry (the leading segment of the imports that reach into it). */
@@ -243,4 +244,24 @@ export function dependencyScopesFor(filePath: string): ProjectScope[] | null {
 
   visit(dir, root);
   return scopes;
+}
+
+/**
+ * The dependency scopes a file's analysis compiles with: the manifest walk
+ * above with the builtin `std` dependency riding the root scope's table, so
+ * `import "std/json";` resolves in the editor exactly as the build resolves
+ * it — the CLI registers the same builtin dependency (see
+ * `@play-rho/cli/std`). A file outside any rho.toml project still gets the
+ * builtin alone: the CLI's single-file commands run with it too. When the
+ * CLI package ships no std directory, no builtin is added and std imports
+ * resolve (or fail) like any other relative import.
+ */
+export function projectScopesFor(filePath: string): ProjectScope[] {
+  const walked = dependencyScopesFor(filePath);
+  if (walked === null) {
+    const dir = dirname(filePath).split("\\").join("/");
+    const dep = builtinStdDependency();
+    return [{ dir, dependencies: dep === null ? [] : [dep] }];
+  }
+  return withBuiltinStd(walked);
 }

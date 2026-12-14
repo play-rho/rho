@@ -9,7 +9,7 @@
 // the odd-shaped draws past 2^64 do not, so the card computes every
 // count the same way — exactly, over std/bigint's magnitudes — through
 // the local comb module.
-import "../../../std/bigint.rho";
+import "std/bigint";
 
 import "comb.rho";
 

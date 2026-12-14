@@ -10,9 +10,9 @@
 // beside a CRC-32 of the raw bytes, and the receive side decodes strictly,
 // re-hashes, and compares. The tampered wire at the end is why the digest
 // travels at all: a flipped character is still legal base64.
-import "../std/base64.rho";
+import "std/base64";
 
-import "../std/hash.rho";
+import "std/hash";
 
 fn bytesEq(a: Bytes, b: Bytes) -> bool {
   if a.len() != b.len() {

@@ -469,14 +469,19 @@ describe("site docs: the pages only show code that is real", () => {
     const tocUnits = [...toc.matchAll(/href="#u-([a-z0-9]+)"/g)].map((m) => m[1]);
     assert.deepEqual(tocUnits, [...sections].map(([, unit]) => unit), "the TOC and the sections disagree");
 
-    // The units the runnable cards import were copied beside the assets.
+    // The units the runnable cards import were copied beside the assets. A
+    // need is spelled the way the card's import spells it (`std/base64`, the
+    // builtin dependency's route, or a bare sibling name of a std unit's own
+    // import); the file it names is `std/<unit>.rho`, copied flat.
     const needs = new Set(
       [...pages.values()].flatMap((p) =>
         [...p.matchAll(/data-needs="([^"]+)"/g)].flatMap(([, list]) => list.split(/\s+/)),
       ),
     );
     for (const unit of needs) {
-      assert.ok(existsSync(join(DIST, "assets", "std", unit)), `dist is missing the std unit '${unit}'`);
+      const routed = /^std\/(.+)$/.exec(unit);
+      const file = routed === null ? unit : routed[1].endsWith(".rho") ? routed[1] : `${routed[1]}.rho`;
+      assert.ok(existsSync(join(DIST, "assets", "std", file)), `dist is missing the std unit '${unit}'`);
     }
   });
 

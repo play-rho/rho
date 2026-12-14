@@ -20,12 +20,50 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
+
+/**
+ * The isolated-prefix install's program: one import, `std/json`, through the
+ * builtin dependency the installed CLI registers — 3 + 14 + 159 as the sum.
+ */
+const STD_SMOKE_PROGRAM = `import "std/json";
+
+fn sumArr(v: json::Json) -> i32 {
+  let mut total = 0;
+  let mut i = 0;
+  while i < json::arrLen(v) {
+    let item = match json::at(v, i) {
+      Some(x) => x,
+      None => json::Json::Null,
+    };
+    let n = match json::asInt(item) {
+      Some(n) => n,
+      None => 0i64,
+    };
+    total += n as i32;
+    i += 1;
+  }
+  return total;
+}
+
+fn main() -> i32 {
+  let parsed = json::parse("[3, 14, 159]".into_bytes());
+  match parsed {
+    Ok(v) => {
+      println(sumArr(v));
+      return 0;
+    }
+    Err(_) => {
+      return -1;
+    }
+  }
+}
+`;
 
 /** directories under packages/, in the order `pnpm publish` releases them. */
 const PUBLIC = ["compiler", "cli", "lsp", "playground", "vite-plugin"];
@@ -132,6 +170,12 @@ describe("publish gate", () => {
         const distRoot = pkg === "cli" || pkg === "vite-plugin" ? "package/dist/" : "package/dist/src/";
         for (const file of files) {
           if (["package/package.json", "package/README.md", "package/LICENSE"].includes(file)) continue;
+          // The CLI ships the std units the builtin `std` dependency resolves
+          // to — the one non-dist directory allowed in a tarball.
+          if (pkg === "cli" && file.startsWith("package/std/")) {
+            assert.match(file, /^package\/std\/[a-z0-9]+\.rho$/, `unexpected std file: ${file}`);
+            continue;
+          }
           assert.ok(file.startsWith(distRoot), `unexpected file outside ${distRoot}: ${file}`);
           assert.match(
             file,
@@ -152,6 +196,10 @@ describe("publish gate", () => {
           files.some((f) => f.endsWith(".js")),
           "no compiled JS in the tarball — was the package built?",
         );
+        if (pkg === "cli") {
+          assert.ok(files.includes("package/std/json.rho"), "the std units ride along");
+          assert.ok(files.includes("package/std/fmt.rho"), "the std units ride along");
+        }
       });
 
       it("packs published semver: no workspace: protocol survives", () => {
@@ -193,6 +241,57 @@ describe("publish gate", () => {
           );
         }
       });
+
+      if (pkg === "cli") {
+        it("installs into an isolated prefix and serves the shipped std", () => {
+          // The compiler tarball joins the install: the CLI's dependency must
+          // resolve locally, since nothing is published yet.
+          const compilerPacked = spawnSync("pnpm", ["pack", "--pack-destination", work], {
+            cwd: join(ROOT, "packages", "compiler"),
+            encoding: "utf8",
+          });
+          assert.equal(
+            compilerPacked.status, 0,
+            `pnpm pack failed for packages/compiler:\n${compilerPacked.stderr || compilerPacked.stdout}`,
+          );
+          const prefix = join(work, "prefix");
+          const tarballs = readdirSync(work)
+            .filter((f) => f.endsWith(".tgz"))
+            .map((f) => join(work, f));
+          assert.equal(tarballs.length, 2, "expected the compiler and cli tarballs");
+          const installed = spawnSync(
+            "npm",
+            [
+              "install",
+              "--prefix", prefix,
+              "--no-audit", "--no-fund", "--loglevel=error",
+              ...tarballs,
+            ],
+            { encoding: "utf8" },
+          );
+          assert.equal(
+            installed.status, 0,
+            `npm install failed:\n${installed.stderr || installed.stdout}`,
+          );
+
+          // A program whose only import is the builtin std dependency: the
+          // installed CLI must resolve `std/json` from the std directory that
+          // shipped inside the tarball — no repo, no checkout, no NODE_PATH.
+          const progDir = join(work, "prog");
+          mkdirSync(progDir, { recursive: true });
+          writeFileSync(join(progDir, "smoke.rho"), STD_SMOKE_PROGRAM);
+          const run = spawnSync(
+            process.execPath,
+            [join(prefix, "node_modules", "@play-rho", "cli", "dist", "cli.js"), "run", "smoke.rho"],
+            { cwd: progDir, encoding: "utf8" },
+          );
+          assert.equal(
+            run.status, 0,
+            `the installed rho failed the std import:\n${run.stderr || run.stdout}`,
+          );
+          assert.equal(run.stdout, "176\n", "the std import computed the wrong sum");
+        });
+      }
     });
   }
 });

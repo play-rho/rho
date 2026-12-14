@@ -646,7 +646,9 @@ line count or a documented cap.
 
 `import "vector.rho";` at the top level of a file pulls in another file. The path is
 resolved relative to the importing file's directory, and the file's stem — which must be
-a usable identifier — becomes the module's name.
+a usable identifier — becomes the module's name. An import without the `.rho` extension
+names the `.rho` file: `import "vector";` and `import "vector.rho";` are the same
+module, spelled two ways.
 
 The law:
 
@@ -695,9 +697,12 @@ The law:
   `import "geom/vec.rho";` resolves `vec.rho` under the dependency's root, and the
   file's stem (`vec`) is the module name as always. A bare `import "vec.rho";` never
   reaches into a dependency.
-- The importing file's directory answers **first**; the named dependency's root answers
-  second. An import **both** could answer is a compile error naming both candidates —
-  an import must resolve to exactly one file.
+- The candidates are, in law order: the importing file's directory first, then the
+  named dependency's root; at each location the exact path first, then the path with
+  `.rho` appended for an import that does not already end in it — so
+  `import "geom/vec";` and `import "geom/vec.rho";` name the same file. An import
+  **more than one** candidate could answer is a compile error naming them all — an
+  import must resolve to exactly one file.
 - Each project's table routes only **its own files**: a file's owner is the deepest
   scope whose directory prefixes its path, so a dependency that carries its own
   `rho.toml` (transitive path dependencies) resolves its own imports against its own
@@ -714,6 +719,17 @@ The law:
   out — reachability decides.
 - This is **path dependencies only**: there is no registry, no git resolution and no
   lockfile, and no version keys to pin.
+
+The toolchain's standard library is a builtin dependency of the same shape. Every host
+(the CLI, the language server, the browser hosts) registers the std directory it ships
+under the dependency name `std`, so `import "std/json";` — or the `.rho` spelling —
+resolves there with no manifest entry at all; the compiler has no std-specific code,
+only the host's registration. A project that declares its own
+`[dependencies] std = ...` overrides the builtin: an explicit manifest entry wins, so a
+project can pin or vendor its std. The std units' own imports stay relative
+(`std/json.rho` imports its siblings by bare name) — the units are siblings of one
+toolchain version, while a relative import in your own files always means your
+project.
 
 Runtime failures have fixed shapes. A division or modulo by zero traps at run time,
 and unbounded recursion overflows the embedder's stack. Allocating past the linear
@@ -922,9 +938,9 @@ table and the two spec pages disagree. The allocation policy:
 | `E0207` | type checker | generics & inference | type parameters and type arguments, inference failures, runaway/limit-bounded generic instantiation |
 | `E0208` | type checker | closures & captures | closure rules: capture/move violations into closures and method values, closure return and parameter errors |
 | `E0209` | type checker | modules & paths | checker-level module rules: unsupported imports, malformed `A::B::C` paths |
-| `E0210` | project driver | import paths & module names | empty, absolute, non-`.rho`, reserved or duplicate module names, imports in non-root files, a `main` in an imported file |
-| `E0211` | project driver | unresolved imports | an import cannot be resolved to a file |
-| `E0212` | project driver | ambiguous imports | an import resolves to both a local file and a dependency's file |
+| `E0210` | project driver | import paths & module names | empty, absolute, a stem that is no usable identifier, reserved or duplicate module names, imports in non-root files, a `main` in an imported file |
+| `E0211` | project driver | unresolved imports | an import cannot be resolved to a file: the candidate law answered nothing |
+| `E0212` | project driver | ambiguous imports | an import resolves to more than one candidate file (several locations or spellings answered) |
 | `E0900` | emit | RC balance tripwire | internal: the RC balance verifier disagreed with the inserted counts — a compiler bug, never caused by user input |
 | `W0200` | type checker | warnings (fallback) | warnings: field-less structs, discarded `if` values, unreachable match arms |
 
