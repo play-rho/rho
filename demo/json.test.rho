@@ -239,16 +239,16 @@ fn check2(v: json::Json) -> bool {
       if items.len() != 6 {
         ok = false;
       }
-      if !isInt(items.get(0), 0) || !isInt(items.get(2), 1) || !isInt(items.get(3), -1) {
+      if !isInt(items[0], 0) || !isInt(items[2], 1) || !isInt(items[3], -1) {
         ok = false;
       }
-      if !isInt(items.get(4), 9223372036854775807i64) {
+      if !isInt(items[4], 9223372036854775807i64) {
         ok = false;
       }
-      if !isInt(items.get(5), -9223372036854775807i64 - 1) {
+      if !isInt(items[5], -9223372036854775807i64 - 1) {
         ok = false;
       }
-      if !isFloatNegZero(items.get(1)) {
+      if !isFloatNegZero(items[1]) {
         ok = false;
       }
     },
@@ -287,10 +287,10 @@ fn check3(v: json::Json) -> bool {
       }
       // 2^63 exactly: build it as 2.0 * 2^62 to keep source literals sane.
       let two63 = 9223372036854775807.0 + 1.0;
-      if !isFloat(items.get(0), two63) {
+      if !isFloat(items[0], two63) {
         ok = false;
       }
-      if !isFloat(items.get(1), -two63) {
+      if !isFloat(items[1], -two63) {
         ok = false;
       }
     },
@@ -327,13 +327,13 @@ fn check4(v: json::Json) -> bool {
       if items.len() != 5 {
         ok = false;
       }
-      if !isFloat(items.get(0), 0.1) || !isFloat(items.get(1), 0.5) {
+      if !isFloat(items[0], 0.1) || !isFloat(items[1], 0.5) {
         ok = false;
       }
-      if !isFloat(items.get(2), 1.5) || !isFloat(items.get(3), -2.25) {
+      if !isFloat(items[2], 1.5) || !isFloat(items[3], -2.25) {
         ok = false;
       }
-      if !isFloat(items.get(4), 3.14) {
+      if !isFloat(items[4], 3.14) {
         ok = false;
       }
     },
@@ -376,16 +376,16 @@ fn check5(v: json::Json) -> bool {
         ok = false;
       }
       // 1e2 serializes as "100", reparses as Int: equality is numeric.
-      if !json::equal(items.get(0), json::Json::Int(100)) {
+      if !json::equal(items[0], json::Json::Int(100)) {
         ok = false;
       }
-      if !json::equal(items.get(2), json::Json::Int(100)) {
+      if !json::equal(items[2], json::Json::Int(100)) {
         ok = false;
       }
-      if !isFloat(items.get(3), 0.0015) {
+      if !isFloat(items[3], 0.0015) {
         ok = false;
       }
-      if !isFloat(items.get(4), -0.0) {
+      if !isFloat(items[4], -0.0) {
         ok = false;
       }
     },
@@ -421,23 +421,23 @@ fn check6(v: json::Json) -> bool {
       if items.len() != 6 {
         ok = false;
       }
-      if !isFloat(items.get(0), 1e300) {
+      if !isFloat(items[0], 1e300) {
         ok = false;
       }
-      if !isFloat(items.get(1), 1e-323) {
+      if !isFloat(items[1], 1e-323) {
         ok = false;
       }
-      if !isFloat(items.get(2), 5e-324) {
+      if !isFloat(items[2], 5e-324) {
         ok = false;
       }
       // Beyond the range: signed infinities and signed zero.
-      if !isFloatInf(items.get(3), false) {
+      if !isFloatInf(items[3], false) {
         ok = false;
       }
-      if !isFloatInf(items.get(4), true) {
+      if !isFloatInf(items[4], true) {
         ok = false;
       }
-      if !isFloatPosZero(items.get(5)) {
+      if !isFloatPosZero(items[5]) {
         ok = false;
       }
     },
@@ -555,7 +555,7 @@ fn check8(v: json::Json) -> bool {
       if items.len() != 2 {
         ok = false;
       }
-      if !isStrBytes(items.get(0), emoji) || !isStrBytes(items.get(1), note) {
+      if !isStrBytes(items[0], emoji) || !isStrBytes(items[1], note) {
         ok = false;
       }
     },
@@ -643,18 +643,18 @@ fn check10(v: json::Json) -> bool {
       w(ka, 'a');
       let kb = Bytes.new();
       w(kb, 'b');
-      if !json::bytesEqual(members.get(0).key, ka) {
+      if !json::bytesEqual(members[0].key, ka) {
         return false;
       }
-      if !json::bytesEqual(members.get(1).key, kb) {
+      if !json::bytesEqual(members[1].key, kb) {
         return false;
       }
-      match members.get(0).val {
+      match members[0].val {
         json::Json::Arr(items) => {
           if items.len() != 2 {
             return false;
           }
-          if !isInt(items.get(0), 1) || !isInt(items.get(1), 2) {
+          if !isInt(items[0], 1) || !isInt(items[1], 2) {
             return false;
           }
         },
@@ -662,12 +662,12 @@ fn check10(v: json::Json) -> bool {
           return false;
         },
       }
-      match members.get(1).val {
+      match members[1].val {
         json::Json::Obj(inner) => {
           if inner.len() != 1 {
             return false;
           }
-          match inner.get(0).val {
+          match inner[0].val {
             json::Json::Null => true,
             _ => false,
           }
@@ -1224,25 +1224,25 @@ fn check18(v: json::Json) -> bool {
       if items.len() != 7 {
         ok = false;
       }
-      if !isFloat(items.get(0), 0.001) {
+      if !isFloat(items[0], 0.001) {
         ok = false;
       }
-      if !isFloat(items.get(1), 1e300) {
+      if !isFloat(items[1], 1e300) {
         ok = false;
       }
-      if !isFloat(items.get(2), 1e-323) {
+      if !isFloat(items[2], 1e-323) {
         ok = false;
       }
-      if !isFloat(items.get(3), 5e-324) {
+      if !isFloat(items[3], 5e-324) {
         ok = false;
       }
-      if !isFloat(items.get(4), 3.141592653589793) {
+      if !isFloat(items[4], 3.141592653589793) {
         ok = false;
       }
-      if !isFloat(items.get(5), 2.2250738585072014e-308) {
+      if !isFloat(items[5], 2.2250738585072014e-308) {
         ok = false;
       }
-      if !isFloat(items.get(6), 1.7976931348623157e308) {
+      if !isFloat(items[6], 1.7976931348623157e308) {
         ok = false;
       }
     },
@@ -1447,7 +1447,7 @@ fn errorsOk() -> bool {
 fn printAscii(b: Bytes) {
   let mut i = 0;
   while i < b.len() {
-    let c = b.get(i);
+    let c = b[i];
     if c >= 0x20 && c < 0x7F {
       print("${c as byte as char}");
     } else {

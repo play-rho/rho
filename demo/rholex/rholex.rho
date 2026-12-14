@@ -271,7 +271,7 @@ fn wordAt(src: Bytes, start: i32, end: i32, w: string) -> bool {
       text::utf8Push(enc, c as i32);
       let mut k = 0;
       while k < enc.len() {
-        if bytesio::peek(src, off + k) != enc.get(k) {
+        if bytesio::peek(src, off + k) != enc[k] {
           return false;
         }
         k += 1;
@@ -612,19 +612,19 @@ fn scanDelimited(src: Bytes, start: i32, kind: Kind) -> Raw {
   frames.push(outerFrame(kind));
   depths.push(1);
   while frames.len() > 0 {
-    let top = frames.get(frames.len() - 1);
+    let top = frames[frames.len() - 1];
     let c = bytesio::peek(src, pos);
     if top == frameString() {
       if c < 0 {
         msg = noteMsg(unterminatedMsg(kind), msg);
         while frames.len() > 0 {
-          array_pop(frames);
-          array_pop(depths);
+          frames.pop();
+          depths.pop();
         }
       } else {
         if c == 0x22 {
-          array_pop(frames);
-          array_pop(depths);
+          frames.pop();
+          depths.pop();
           pos += 1;
         } else {
           if c == 0x0A {
@@ -632,8 +632,8 @@ fn scanDelimited(src: Bytes, start: i32, kind: Kind) -> Raw {
             // the token ending just before it.
             msg = noteMsg("unterminated string literal", msg);
             while frames.len() > 0 {
-              array_pop(frames);
-              array_pop(depths);
+              frames.pop();
+              depths.pop();
             }
           } else {
             if c == 0x24 && bytesio::peek(src, pos + 1) == 0x7B {
@@ -675,22 +675,22 @@ fn scanDelimited(src: Bytes, start: i32, kind: Kind) -> Raw {
         if c < 0 {
           msg = noteMsg(unterminatedMsg(kind), msg);
           while frames.len() > 0 {
-            array_pop(frames);
-            array_pop(depths);
+            frames.pop();
+            depths.pop();
           }
         } else {
           if c == 0x7B {
-            let d = depths.get(depths.len() - 1);
-            depths.set(depths.len() - 1, d + 1);
+            let d = depths[depths.len() - 1];
+            depths[depths.len() - 1] = d + 1;
             pos += 1;
           } else {
             if c == 0x7D {
-              let d = depths.get(depths.len() - 1);
+              let d = depths[depths.len() - 1];
               if d == 1 {
-                array_pop(frames);
-                array_pop(depths);
+                frames.pop();
+                depths.pop();
               } else {
-                depths.set(depths.len() - 1, d - 1);
+                depths[depths.len() - 1] = d - 1;
               }
               pos += 1;
             } else {
@@ -727,13 +727,13 @@ fn scanDelimited(src: Bytes, start: i32, kind: Kind) -> Raw {
           if c < 0 || c == 0x0A {
             msg = noteMsg(unterminatedMsg(kind), msg);
             while frames.len() > 0 {
-              array_pop(frames);
-              array_pop(depths);
+              frames.pop();
+              depths.pop();
             }
           } else {
             if c == 0x27 {
-              array_pop(frames);
-              array_pop(depths);
+              frames.pop();
+              depths.pop();
               pos += 1;
             } else {
               if c == 0x5C {
@@ -770,8 +770,8 @@ fn scanDelimited(src: Bytes, start: i32, kind: Kind) -> Raw {
           if top == frameLine() {
             if c < 0 || c == 0x0A {
               // The newline stays with the surrounding text.
-              array_pop(frames);
-              array_pop(depths);
+              frames.pop();
+              depths.pop();
             } else {
               pos += 1;
             }
@@ -780,22 +780,22 @@ fn scanDelimited(src: Bytes, start: i32, kind: Kind) -> Raw {
             if c < 0 {
               msg = noteMsg(unterminatedMsg(kind), msg);
               while frames.len() > 0 {
-                array_pop(frames);
-                array_pop(depths);
+                frames.pop();
+                depths.pop();
               }
             } else {
               if c == 0x2F && bytesio::peek(src, pos + 1) == 0x2A {
-                let d = depths.get(depths.len() - 1);
-                depths.set(depths.len() - 1, d + 1);
+                let d = depths[depths.len() - 1];
+                depths[depths.len() - 1] = d + 1;
                 pos += 2;
               } else {
                 if c == 0x2A && bytesio::peek(src, pos + 1) == 0x2F {
-                  let d = depths.get(depths.len() - 1);
+                  let d = depths[depths.len() - 1];
                   if d == 1 {
-                    array_pop(frames);
-                    array_pop(depths);
+                    frames.pop();
+                    depths.pop();
                   } else {
-                    depths.set(depths.len() - 1, d - 1);
+                    depths[depths.len() - 1] = d - 1;
                   }
                   pos += 2;
                 } else {
@@ -1219,18 +1219,18 @@ pub fn lexemeStr(t: srcin::SrcText, tok: Tok) -> string {
   let mut a = tok.start;
   let end = tok.end;
   while a < end && line < t.lines.len() {
-    let ls = t.lineStarts.get(line);
-    let le = ls + t.lineBytes.get(line);
+    let ls = t.lineStarts[line];
+    let le = ls + t.lineBytes[line];
     let b = if end < le {
       end
     } else {
       le
     };
-    let chars = t.lineChars.get(line);
+    let chars = t.lineChars[line];
     let mut ci = 0;
     let mut off = ls;
     while ci < chars.len() {
-      let c = chars.get(ci);
+      let c = chars[ci];
       let w = text::utf8Width(c as i32);
       if off + w > a && off < b {
         out = out + "${c}";
@@ -1258,7 +1258,7 @@ fn printToken(t: srcin::SrcText, tok: Tok) {
   let lex = Bytes.new();
   let mut i = tok.start;
   while i < tok.end {
-    lex.push(t.src.get(i));
+    lex.push(t.src[i]);
     i += 1;
   }
   let members: Array[json::Member] = Array.new();
@@ -1309,15 +1309,11 @@ pub fn lexAll(t: srcin::SrcText) -> i32 {
       }
     }
     c = s.cur;
-    let mut done = false;
     match s.tok.kind {
       Kind::Eof => {
-        done = true;
+        break;
       },
       _ => {},
-    }
-    if done {
-      break;
     }
   }
   errs

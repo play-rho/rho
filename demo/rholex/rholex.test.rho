@@ -98,15 +98,11 @@ fn dumpAll(lines: Array[string]) {
     let s = rholex::nextToken(t.src, c);
     showStep(t, s);
     c = s.cur;
-    let mut done = false;
     match s.tok.kind {
       rholex::Kind::Eof => {
-        done = true;
+        break;
       }
       _ => {},
-    }
-    if done {
-      break;
     }
   }
 }
