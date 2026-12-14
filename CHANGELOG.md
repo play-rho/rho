@@ -314,6 +314,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   wrapping/saturating/checked families the module always contained (the
   page used to print the heading alone), and the generated site reference
   carries them.
+- The examples finally run the standard library. Three new programs — the
+  first that `import` std at all — each do one honest task: a transport
+  checksum (base64 + CRC-32 over a text-only channel, a tampered wire
+  caught), a pendulum notebook (math's trigonometry printed through fmt's
+  aligned columns), and a sine tone written as a WAV file and read back
+  through bytesio's little-endian readers. The website's examples page
+  gains a standard-library group whose cards compile in the browser as
+  multi-file projects over the real units (a build-time check pins each
+  card's unit list to the program's transitive import closure), and the
+  playground's example dropdown opens them as multi-tab projects. The
+  shipped bundles slim honestly to make room — they carry `{file, program}`
+  per example instead of full records, the landing embeds only its five
+  tour cards' sources, and docs pages read each card's program from its
+  own DOM: landing.js drops 23.75 → 13.79 KB gzip, docs.js 31.46 → 20.63,
+  playground.js stays under its pin while now carrying the whole set.
 
 ### Changed
 
