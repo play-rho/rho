@@ -76,6 +76,8 @@
 
 import "hex.rho";
 
+import "text.rho";
+
 // ------------------------------------------------------------- helpers --
 
 /// `v` as unsigned 32-bit hexadecimal, 8 lower-case digits, most significant
@@ -104,38 +106,13 @@ pub fn u64Hex(v: i64) -> string {
   out
 }
 
-// UTF-8 encode one character into `out` — the exact bytes `s` carries for
-// that code point. Four shapes: 1 byte up to U+007F, 2 up to U+07FF,
-// 3 up to U+FFFF, 4 beyond.
-fn utf8Push(out: Bytes, cp: i32) {
-  if cp < 0x80 {
-    out.push(cp);
-  } else {
-    if cp < 0x800 {
-      out.push(0xC0 | cp >> 6);
-      out.push(0x80 | cp & 0x3F);
-    } else {
-      if cp < 0x10000 {
-        out.push(0xE0 | cp >> 12);
-        out.push(0x80 | cp >> 6 & 0x3F);
-        out.push(0x80 | cp & 0x3F);
-      } else {
-        out.push(0xF0 | cp >> 18);
-        out.push(0x80 | cp >> 12 & 0x3F);
-        out.push(0x80 | cp >> 6 & 0x3F);
-        out.push(0x80 | cp & 0x3F);
-      }
-    }
-  }
-}
-
 // The bytes of `s`: its UTF-8 encoding, character by character.
 fn stringBytes(s: string) -> Bytes {
-  let out: Bytes = Bytes.new();
+  let out: Bytes = Bytes.new(s.chars().len());
   let cs = s.chars();
   let mut i = 0;
   while i < cs.len() {
-    utf8Push(out, cs[i] as i32);
+    text::utf8Push(out, cs[i] as i32);
     i += 1;
   }
   out
@@ -564,8 +541,9 @@ fn sipRound(v: Array[i64]) {
 // bytes; 0xFF goes into v2 before the 4 finalization rounds. Empty input
 // under that key is 0x726FDB47DD0E0E31, the published vector.
 /// Plain SipHash-2-4 of the raw bytes of `b` under the 128-bit key split
-/// into the two LITTLE-ENDIAN words (k0, k1). "123456789" vectors and the
-/// empty-input vector pin the spelling.
+/// into the two LITTLE-ENDIAN words (k0, k1). The published per-length
+/// vectors (input 00 01 .. n-1 bytes; the n=9 vector is bytes 00..08, not
+/// the ASCII "123456789") and the empty-input vector pin the spelling.
 pub fn siphash24(b: Bytes, k0: i64, k1: i64) -> i64 {
   let v: Array[i64] = Array.new();
   v.push(k0 ^ sipC0());

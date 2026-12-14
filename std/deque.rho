@@ -155,9 +155,7 @@ pub fn pushBack[T](d: Deque[T], v: T) -> Deque[T] {
 /// case `pop.d` is the same deque back).
 pub fn popFront[T](d: Deque[T]) -> Pop[T] {
   if d.len == 0 {
-    let none: Option[T] = Option::None;
-    let out = Pop { d: d, v: none };
-    return out;
+    return Pop { d: d, v: Option::None };
   }
   let cap = d.buf.len();
   let slot = d.head % cap;
@@ -171,9 +169,7 @@ pub fn popFront[T](d: Deque[T]) -> Pop[T] {
     Option::None => {
       // Unreachable for a deque whose `len` is truthful; kept so the match
       // is total and the law "no input traps" holds unconditionally.
-      let none: Option[T] = Option::None;
-      let out = Pop { d: d, v: none };
-      out
+      Pop { d: d, v: Option::None }
     },
   }
 }
@@ -181,9 +177,7 @@ pub fn popFront[T](d: Deque[T]) -> Pop[T] {
 /// Remove and return the back element, same shape as popFront.
 pub fn popBack[T](d: Deque[T]) -> Pop[T] {
   if d.len == 0 {
-    let none: Option[T] = Option::None;
-    let out = Pop { d: d, v: none };
-    return out;
+    return Pop { d: d, v: Option::None };
   }
   let cap = d.buf.len();
   let slot = (d.head + d.len - 1) % cap;

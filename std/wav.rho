@@ -274,11 +274,11 @@ fn pushSample(out: Bytes, v: i32, bits: i32) {
 /// interleaved channels at `sampleRate` Hz. Pure: the same arguments always
 /// give the same bytes.
 pub fn write(sampleRate: i32, channels: i32, bits: i32, samples: Array[i32]) -> Bytes {
-  let out = Bytes.new();
   let step = bytesPerSample(bits);
   let dataSize = samples.len() * step;
   let pad = dataSize & 1;
   let riffSize = 36 + dataSize + pad;
+  let out: Bytes = Bytes.new(44 + dataSize + pad);
   out.push(0x52);
   out.push(0x49);
   out.push(0x46);

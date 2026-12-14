@@ -456,20 +456,6 @@ pub fn parse(src: Bytes) -> Result[IniPlan, IniErr] {
 
 // -------------------------------------------------------------- access --
 
-/// The number of sections, the "" section included. Zero for an empty
-/// document.
-pub fn sectionCount(p: IniPlan) -> i32 {
-  p.secNameStart.len()
-}
-
-/// The number of keys of section `s`, 0 when s is out of range.
-pub fn keyCount(p: IniPlan, s: i32) -> i32 {
-  if s < 0 || s >= p.secItems.len() {
-    return 0;
-  }
-  p.secItems[s].len()
-}
-
 // Copy the source bytes [a, b) into `out`.
 fn pushRange(src: Bytes, a: i32, b: i32, out: Bytes) {
   let mut i = a;
@@ -494,17 +480,6 @@ fn pushSegs(src: Bytes, p: IniPlan, from: i32, to: i32, out: Bytes) {
     }
     j += 2;
   }
-}
-
-/// The name of section `s`, empty when the section is the top-level ""
-/// one or s is out of range.
-pub fn sectionNameBytes(src: Bytes, p: IniPlan, s: i32) -> Bytes {
-  let out = Bytes.new();
-  if s < 0 || s >= p.secNameStart.len() {
-    return out;
-  }
-  pushRange(src, p.secNameStart[s], p.secNameEnd[s], out);
-  out
 }
 
 /// The key bytes of the k-th item of section `s`, in document order

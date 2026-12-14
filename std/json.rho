@@ -309,7 +309,7 @@ fn parseValue(b: Bytes, pos: i32) -> Result[Parsed, JErr] {
           i = p.pos;
           wantValue = false;
         } else if c == 0x66 {
-          let p = parseLit5(b, i, 'f', 'a', 'l', 's', 'e', Json::Bool(false))?;
+          let p = parseLit(b, i, 'f', 'a', 'l', 's', 'e', Json::Bool(false))?;
           v = p.val;
           i = p.pos;
           wantValue = false;
@@ -397,8 +397,9 @@ fn parseLit(b: Bytes, pos: i32, a: char, c: char, d: char, e: char, v: Json) -> 
   }
 }
 
-// Match the five-character literal "false".
-fn parseLit5(b: Bytes, pos: i32, a: char, c: char, d: char, e: char, f: char, v: Json) -> Result[Parsed, JErr] {
+// Match the five-character literal "false" — the same name, one argument
+// longer: arity picks the member.
+fn parseLit(b: Bytes, pos: i32, a: char, c: char, d: char, e: char, f: char, v: Json) -> Result[Parsed, JErr] {
   let ok = bytesio::peek(b, pos) == a as i32 && bytesio::peek(b, pos + 1) == c as i32 && bytesio::peek(b, pos + 2) == d as i32 && bytesio::peek(b, pos + 3) == e as i32 && bytesio::peek(b, pos + 4) == f as i32;
   if ok {
     Result::Ok(Parsed { val: v, pos: pos + 5 })

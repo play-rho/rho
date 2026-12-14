@@ -23,6 +23,8 @@
 // the empty input round-trips to the empty output both ways.
 // version: 1.1.0
 
+import "text.rho";
+
 // ------------------------------------------------------------- errors --
 
 pub struct HexErr {
@@ -77,31 +79,6 @@ pub fn digitChar(d: i32, upper: bool) -> i32 {
   }
 }
 
-// UTF-8 encode one character into `out` — the exact bytes `s` carries for
-// that code point (the same law as std/hash's private encoder; modules
-// cannot re-export, so this standard helper repeats per unit).
-fn utf8Push(out: Bytes, cp: i32) {
-  if cp < 0x80 {
-    out.push(cp);
-  } else {
-    if cp < 0x800 {
-      out.push(0xC0 | cp >> 6);
-      out.push(0x80 | cp & 0x3F);
-    } else {
-      if cp < 0x10000 {
-        out.push(0xE0 | cp >> 12);
-        out.push(0x80 | cp >> 6 & 0x3F);
-        out.push(0x80 | cp & 0x3F);
-      } else {
-        out.push(0xF0 | cp >> 18);
-        out.push(0x80 | cp >> 12 & 0x3F);
-        out.push(0x80 | cp >> 6 & 0x3F);
-        out.push(0x80 | cp & 0x3F);
-      }
-    }
-  }
-}
-
 // ------------------------------------------------------------- encode --
 
 /// `b` as lower-case ("00ff") or upper-case ("00FF") hex, two digits per
@@ -120,11 +97,11 @@ pub fn encode(b: Bytes, upper: bool) -> string {
 
 /// The hex of the UTF-8 bytes of `s` — the string flavor of encode.
 pub fn encodeStr(s: string, upper: bool) -> string {
-  let b: Bytes = Bytes.new();
+  let b: Bytes = Bytes.new(s.chars().len());
   let cs = s.chars();
   let mut i = 0;
   while i < cs.len() {
-    utf8Push(b, cs[i] as i32);
+    text::utf8Push(b, cs[i] as i32);
     i += 1;
   }
   encode(b, upper)

@@ -1418,6 +1418,20 @@ fn main() -> i32 {
     "PAGES",
     { preallocated: 'fn main() -> i32 {\n  let b: Bytes = Bytes.new(200000);\n  let mut i = 0;\n  while i < 200000 {\n    b.push(65);\n    i += 1;\n  }\n  return b.len();\n}\n',
       minPageDelta: 4 }],
+  // The deflateStoreRaw page claim: std's stored-block writer knows its
+  // exact output size before the loop (5 header bytes per 65535-byte chunk,
+  // one more for the final partial chunk) and reserves it with Bytes.new.
+  // Both programs below run std/inflate's own copy shape over an 8 MiB
+  // input; the growing-from-empty twin briefly holds old + new buffers
+  // through the doubling chain (~473 pages of high-water at this scale),
+  // the reserved one touches one buffer. A red here means the writer went
+  // back to growing from the starter (or the reservation stopped being
+  // honored), and the avoidable realloc copies came back.
+  ["bytes/deflate-storeraw-page-claim",
+    'fn main() -> i32 {\n  let n = 8388608;\n  let data: Bytes = Bytes.new(n);\n  let mut i = 0;\n  while i < n {\n    data.push(i & 255);\n    i += 1;\n  }\n  let out: Bytes = bytes_new();\n  let mut off = 0;\n  while off < n {\n    let room = n - off;\n    let chunk = if room > 65535 { 65535 } else { room };\n    let bfinal = if off + chunk >= n { 1 } else { 0 };\n    out.push(bfinal);\n    out.push(chunk & 0xFF);\n    out.push(chunk >> 8 & 0xFF);\n    let nl = chunk ^ 0xFFFF;\n    out.push(nl & 0xFF);\n    out.push(nl >> 8 & 0xFF);\n    let mut i = 0;\n    while i < chunk {\n      out.push(data[off + i]);\n      i += 1;\n    }\n    off += chunk;\n  }\n  return out.len();\n}\n',
+    "PAGES",
+    { preallocated: 'fn main() -> i32 {\n  let n = 8388608;\n  let data: Bytes = Bytes.new(n);\n  let mut i = 0;\n  while i < n {\n    data.push(i & 255);\n    i += 1;\n  }\n  let out: Bytes = Bytes.new(n + 5 * ((n + 65534) / 65535 + 1));\n  let mut off = 0;\n  while off < n {\n    let room = n - off;\n    let chunk = if room > 65535 { 65535 } else { room };\n    let bfinal = if off + chunk >= n { 1 } else { 0 };\n    out.push(bfinal);\n    out.push(chunk & 0xFF);\n    out.push(chunk >> 8 & 0xFF);\n    let nl = chunk ^ 0xFFFF;\n    out.push(nl & 0xFF);\n    out.push(nl >> 8 & 0xFF);\n    let mut i = 0;\n    while i < chunk {\n      out.push(data[off + i]);\n      i += 1;\n    }\n    off += chunk;\n  }\n  return out.len();\n}\n',
+      minPageDelta: 300 }],
   // The re-entry reuse claim: a host may call main() again after it returned,
   // and the second run must reuse the first run's retired blocks — same
   // result, leak-free after each call, and NOT ONE PAGE more memory after the

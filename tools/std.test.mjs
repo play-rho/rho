@@ -903,8 +903,10 @@ describe("std/hash", () => {
     const withImport = unused.result.wasm.length;
     // The import machinery costs a few bytes; every hash function, the CRC
     // table builders and the UTF-8 encoder are all unreachable and dropped,
-    // and the hex unit hash imports comes in as its import stub alone.
-    assert.ok(withImport - base < 200, `unused import grew wasm by ${withImport - base}`);
+    // and the units hash imports (hex for the digit helpers, text for
+    // utf8Push) come in as their import stubs alone — their retained string
+    // literals ride along, which is what the bound measures.
+    assert.ok(withImport - base < 600, `unused import grew wasm by ${withImport - base}`);
     const used = compileProject(
       'import "std/hash.rho";\n\nfn main() -> i32 {\n  hash::crc32("123456789")\n}\n',
       {
@@ -3763,8 +3765,8 @@ describe("std second batch: unused imports stay out of the binary", () => {
     ["pqueue", "if pqueue::isEmpty(pqueue::new(fn(a: i32, b: i32) -> bool {\n  a < b\n})) {\n  1\n} else {\n  0\n}", 400, 1000],
     ["bitset", "if bitset::isEmpty(bitset::new()) {\n  1\n} else {\n  0\n}", 400, 1000],
     ["fmt", "fmt::i32(7, fmt::spec()).len()", 400, 1000],
-    ["base64", "base64::encodeStr(\"\").len()", 400, 1000],
-    ["hex", "hex::encodeStr(\"\", false).len()", 400, 1000],
+    ["base64", "base64::encodeStr(\"\").len()", 800, 1000],
+    ["hex", "hex::encodeStr(\"\", false).len()", 600, 1000],
     ["random", "let p = random::nextIntIn(random::xoshiro256new(7), 0, 100);\n  if p.1 >= 0 {\n    1\n  } else {\n    0\n  }", 400, 1000],
     ["bigint", "bigint::fromI64(5).len()", 400, 1000],
     ["omap", "omap::omapLen(omap::omapNew(\"\", fn(a: i32, b: i32) -> bool {\n  a < b\n}))", 400, 1000],

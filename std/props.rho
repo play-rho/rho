@@ -58,22 +58,6 @@ pub struct Report[T] {
 
 // ---------------------------------------------------------------- scalars --
 
-/// Uniform over every u32 bit pattern (0..2^32-1, held as i32).
-pub fn genU32() -> Gen[i32] {
-  Gen { draw: fn(state: random::Xo, size: i32) -> (random::Xo, i32) {
-    let p = random::nextXo(state);
-    (p.0, p.1 as i32)
-  }, shrink: fn(v: i32) -> Array[i32] {
-    let out: Array[i32] = Array.new();
-    if v != 0 {
-      out.push(0);
-      out.push(v / 2);
-      out.push(v - 1);
-    }
-    out
-  } }
-}
-
 /// Uniform over the full i32 range; shrinks toward 0.
 pub fn genI32() -> Gen[i32] {
   Gen { draw: fn(state: random::Xo, size: i32) -> (random::Xo, i32) {
@@ -81,28 +65,6 @@ pub fn genI32() -> Gen[i32] {
     (p.0, p.1 as i32)
   }, shrink: fn(v: i32) -> Array[i32] {
     let out: Array[i32] = Array.new();
-    if v < 0 {
-      out.push(-v);
-      out.push(v / 2);
-      out.push(v + 1);
-    } else {
-      if v > 0 {
-        out.push(0);
-        out.push(-v);
-        out.push(v / 2);
-        out.push(v - 1);
-      }
-    }
-    out
-  } }
-}
-
-/// Uniform over the full i64 range; shrinks toward 0.
-pub fn genI64() -> Gen[i64] {
-  Gen { draw: fn(state: random::Xo, size: i32) -> (random::Xo, i64) {
-    random::nextXo(state)
-  }, shrink: fn(v: i64) -> Array[i64] {
-    let out: Array[i64] = Array.new();
     if v < 0 {
       out.push(-v);
       out.push(v / 2);

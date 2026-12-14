@@ -39,6 +39,8 @@
 // the empty input round-trips to the empty output both ways.
 // version: 1.0.0
 
+import "text.rho";
+
 // ------------------------------------------------------------- errors --
 
 pub struct Base64Err {
@@ -89,30 +91,6 @@ fn dataVal(c: char) -> i32 {
   0 - 1
 }
 
-// UTF-8 encode one character into `out` (the shared std helper law; see
-// std/hex for the comment).
-fn utf8Push(out: Bytes, cp: i32) {
-  if cp < 0x80 {
-    out.push(cp);
-  } else {
-    if cp < 0x800 {
-      out.push(0xC0 | cp >> 6);
-      out.push(0x80 | cp & 0x3F);
-    } else {
-      if cp < 0x10000 {
-        out.push(0xE0 | cp >> 12);
-        out.push(0x80 | cp >> 6 & 0x3F);
-        out.push(0x80 | cp & 0x3F);
-      } else {
-        out.push(0xF0 | cp >> 18);
-        out.push(0x80 | cp >> 12 & 0x3F);
-        out.push(0x80 | cp >> 6 & 0x3F);
-        out.push(0x80 | cp & 0x3F);
-      }
-    }
-  }
-}
-
 // ------------------------------------------------------------- encode --
 
 /// `b` in RFC 4648 base64, standard alphabet, with padding.
@@ -148,11 +126,11 @@ pub fn encode(b: Bytes) -> string {
 
 /// The base64 of the UTF-8 bytes of `s` — the string flavor of encode.
 pub fn encodeStr(s: string) -> string {
-  let b: Bytes = Bytes.new();
+  let b: Bytes = Bytes.new(s.chars().len());
   let cs = s.chars();
   let mut i = 0;
   while i < cs.len() {
-    utf8Push(b, cs[i] as i32);
+    text::utf8Push(b, cs[i] as i32);
     i += 1;
   }
   encode(b)
@@ -166,8 +144,7 @@ pub fn decode(s: string) -> Result[Bytes, Base64Err] {
   let cs = s.chars();
   let n = cs.len();
   if n % 4 != 0 {
-    let err = Base64Err { msg: "invalid base64 length", pos: n };
-    return Result::Err(err);
+    return Result::Err(Base64Err { msg: "invalid base64 length", pos: n });
   }
   let groups = n / 4;
   // Room for every group fully decoded; padding only shortens the output.
@@ -188,16 +165,14 @@ pub fn decode(s: string) -> Result[Bytes, Base64Err] {
       }
       let d = dataVal(c);
       if d < 0 {
-        let err = Base64Err { msg: "invalid character", pos: base + k };
-        return Result::Err(err);
+        return Result::Err(Base64Err { msg: "invalid character", pos: base + k });
       }
       vals.push(d);
       k += 1;
     }
     if !last && padAt < 4 {
       // Padding is only legal in the final group.
-      let err = Base64Err { msg: "invalid character", pos: base + padAt };
-      return Result::Err(err);
+      return Result::Err(Base64Err { msg: "invalid character", pos: base + padAt });
     }
     let nData = vals.len();
     if last && padAt < 4 {
@@ -205,14 +180,12 @@ pub fn decode(s: string) -> Result[Bytes, Base64Err] {
       // cannot make a group), and every character from the first '=' on
       // must BE '=' — "AB=Z" is not padded, it is malformed.
       if padAt < 2 {
-        let err = Base64Err { msg: "invalid character", pos: base + padAt };
-        return Result::Err(err);
+        return Result::Err(Base64Err { msg: "invalid character", pos: base + padAt });
       }
       let mut k2 = padAt;
       while k2 < 4 {
         if cs[base + k2] != '=' {
-          let err = Base64Err { msg: "invalid character", pos: base + k2 };
-          return Result::Err(err);
+          return Result::Err(Base64Err { msg: "invalid character", pos: base + k2 });
         }
         k2 += 1;
       }
@@ -231,8 +204,7 @@ pub fn decode(s: string) -> Result[Bytes, Base64Err] {
         // the character value itself — after the << 6 those bits have
         // already moved out of reach.
         if vals[2] & 0x03 != 0 {
-          let err = Base64Err { msg: "non-canonical trailing bits", pos: base + 2 };
-          return Result::Err(err);
+          return Result::Err(Base64Err { msg: "non-canonical trailing bits", pos: base + 2 });
         }
         let v = vals[0] << 18 | vals[1] << 12 | vals[2] << 6;
         out.push(v >> 16 & 0xFF);
@@ -243,15 +215,13 @@ pub fn decode(s: string) -> Result[Bytes, Base64Err] {
           // second data character must be zero ("AB==" carries 1 in them
           // and is NOT the canonical spelling of the byte 0x00).
           if vals[1] & 0x0F != 0 {
-            let err = Base64Err { msg: "non-canonical trailing bits", pos: base + 1 };
-            return Result::Err(err);
+            return Result::Err(Base64Err { msg: "non-canonical trailing bits", pos: base + 1 });
           }
           let v = vals[0] << 18 | vals[1] << 12;
           out.push(v >> 16 & 0xFF);
         } else {
           // Unreachable under the padding law above (kept for totality).
-          let err = Base64Err { msg: "invalid base64 length", pos: n };
-          return Result::Err(err);
+          return Result::Err(Base64Err { msg: "invalid base64 length", pos: n });
         }
       }
     }
@@ -263,22 +233,16 @@ pub fn decode(s: string) -> Result[Bytes, Base64Err] {
 /// Decode `s` and read the bytes as ASCII text — see the module header for
 /// the non-ASCII rejection law.
 pub fn decodeToStr(s: string) -> Result[string, Base64Err] {
-  let r = decode(s);
-  match r {
-    Result::Ok(b) => {
-      let mut out = "";
-      let mut i = 0;
-      while i < b.len() {
-        let byte = b[i];
-        if byte >= 0x80 {
-          let err = Base64Err { msg: "non-ascii content", pos: i };
-          return Result::Err(err);
-        }
-        out += "${byte as byte as char}";
-        i += 1;
-      }
-      Result::Ok(out)
-    },
-    Result::Err(e) => Result::Err(e),
+  let b = decode(s)?;
+  let mut out = "";
+  let mut i = 0;
+  while i < b.len() {
+    let byte = b[i];
+    if byte >= 0x80 {
+      return Result::Err(Base64Err { msg: "non-ascii content", pos: i });
+    }
+    out += "${byte as byte as char}";
+    i += 1;
   }
+  Result::Ok(out)
 }
