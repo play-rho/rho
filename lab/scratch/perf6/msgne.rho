@@ -1,0 +1,15 @@
+struct Tok {
+  msg: string,
+  line: i32,
+}
+fn show(t: Tok) -> i32 {
+  let mut n = 0;
+  if t.msg != "" {
+    n += 1;
+  }
+  n += t.line;
+  return n;
+}
+fn main() -> i32 {
+  return show(Tok { msg: "x", line: 3 });
+}

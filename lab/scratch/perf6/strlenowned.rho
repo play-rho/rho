@@ -1,0 +1,14 @@
+fn shout(s: string) -> i32 {
+  return s.len();
+}
+fn main() -> i32 {
+  let a = "hello";
+  let b = "hey";
+  let mut total = 0;
+  let mut i = 0;
+  while i < 100 {
+    total += shout(a) + shout(b);
+    i += 1;
+  }
+  return total;
+}

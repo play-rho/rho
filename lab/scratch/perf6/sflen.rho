@@ -1,0 +1,13 @@
+struct Rec {
+  name: string,
+}
+fn main() -> i32 {
+  let r = Rec { name: "row" };
+  let mut total = 0;
+  let mut i = 0;
+  while i < 100 {
+    total += r.name.len();
+    i += 1;
+  }
+  return total;
+}

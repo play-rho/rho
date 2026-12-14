@@ -1,0 +1,14 @@
+fn main() -> i32 {
+  let mut seen: Array[string] = array_new();
+  let record = fn(tag: string) -> i32 {
+    seen.push(tag);
+    return seen.len();
+  };
+  let mut total = 0;
+  let mut i = 0;
+  while i < 100 {
+    total += record("x");
+    i += 1;
+  }
+  return total;
+}

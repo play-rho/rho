@@ -57,6 +57,34 @@ const P = [
   ["rc/build-loop-move-clean", 'fn main() -> i32 {\n  let a: Array[string] = array_new();\n  let mut i = 0;\n  while i < 10000 {\n    let s = "line " + "x";\n    a.push(s);\n    i += 1;\n  }\n  let mut total = 0;\n  let mut j = 0;\n  while j < a.len() {\n    let t = a.get(j);\n    total += t.len();\n    j += 1;\n  }\n  return total;\n}\n', "", 60000],
   ["rc/loop-carried-push-clean", 'fn main() -> i32 {\n  let a: Array[string] = array_new();\n  let s = "carried";\n  let mut i = 0;\n  while i < 3 {\n    a.push(s);\n    i += 1;\n  }\n  let mut total = 0;\n  let mut j = 0;\n  while j < a.len() {\n    let t = a.get(j);\n    total += t.len();\n    j += 1;\n  }\n  return total;\n}\n', "", 21],
 
+  // ---- RC elision laws, white-box: the landed levers pinned at the
+  // call-site level. The behavioral twins above prove leak-freedom; these
+  // count the emitted wasm's call SITES in main (name section + code
+  // section) so a regression that silently reverts an elision goes RED even
+  // though the program still runs clean. Exact counts pin the law; the
+  // absent dup sites ARE the elision.
+  //
+  // `.len()` read loop: the borrowed twin fires, the owned len and the
+  // receiver dup never appear — zero net RC ops per iteration.
+  ["rc/len-borrow-shape", 'fn main() -> i32 {\n  let s = "abcdef";\n  let mut total = 0;\n  let mut i = 0;\n  while i < 100 {\n    total += s.len();\n    i += 1;\n  }\n  return total;\n}\n', "RCCOUNT", { want: 600, counts: { rho_dup: 0, rho_str_len: 0, rho_str_len_b: 1 } }],
+  // Heap `==` loop between two owned locals: the borrowed twin fires, both
+  // operand dups are gone — four RC ops per compare stay zero.
+  ["rc/eq-borrow-shape", 'fn main() -> i32 {\n  let a = "hello";\n  let b = "world";\n  let mut hits = 0;\n  let mut i = 0;\n  while i < 100 {\n    if a == b {\n      hits += 1;\n    }\n    i += 1;\n  }\n  return hits;\n}\n', "RCCOUNT", { want: 0, counts: { rho_dup: 0, rho_str_eq: 0, rho_str_eq_borrow: 1 } }],
+  // Last-use move: the build loop's element moves into the push (no dup
+  // anywhere); the twin below pins the loop-carried veto that keeps a copy.
+  ["rc/move-push-shape", 'fn main() -> i32 {\n  let a: Array[string] = array_new();\n  let mut i = 0;\n  while i < 100 {\n    let s = "xy";\n    a.push(s);\n    i += 1;\n  }\n  return a.len();\n}\n', "RCCOUNT", { want: 100, counts: { rho_dup: 0, rho_array_push: 0, rho_array_push_b: 1 } }],
+  // The loop-carried twin: `s` declared OUTSIDE the loop must keep its
+  // per-iteration dup (a broken veto pushes nulls from the second iteration
+  // on and the module's own leak check catches the stranded copies).
+  ["rc/move-carried-shape", 'fn main() -> i32 {\n  let a: Array[string] = array_new();\n  let s = "carried";\n  let mut i = 0;\n  while i < 100 {\n    a.push(s);\n    i += 1;\n  }\n  return a.len();\n}\n', "RCCOUNT", { want: 100, counts: { rho_dup: 1, rho_array_push_b: 1 } }],
+  // The mixed two-operand borrow: a scan comparing an ELEMENT temp
+  // (`keep.get(j)`, consumed by the owned call on the old path) against an
+  // owned local moves to the borrowed twin — the local's dup is gone and one
+  // explicit post-call drop releases the element temp the borrowed twin did
+  // not. The remaining rho_dup site is the element read's own
+  // materialization (inherent; the get must hand the temp a real reference).
+  ["rc/eq-mixed-shape", 'fn main() -> i32 {\n  let keep: Array[string] = array_new();\n  let mut i = 0;\n  while i < 100 {\n    keep.push("line " + "x");\n    i += 1;\n  }\n  let want = "line x";\n  let mut hits = 0;\n  let mut j = 0;\n  while j < keep.len() {\n    if keep.get(j) == want {\n      hits += 1;\n    }\n    j += 1;\n  }\n  return hits;\n}\n', "RCCOUNT", { want: 100, counts: { rho_str_eq: 0, rho_str_eq_borrow: 1, rho_dup: 1 } }],
+
   // ---- for loops & ranges ----
   ["for/range-exclusive", 'fn main() -> i32 {\n  let mut s = 0;\n  for x in 0..5 {\n    s += x;\n  }\n  return s;\n}\n', "", 10],
   ["for/range-inclusive", 'fn main() -> i32 {\n  let mut s = 0;\n  for x in 1..=4 {\n    s += x;\n  }\n  return s;\n}\n', "", 10],
@@ -1811,6 +1839,140 @@ function bodyCount(wasm) {
   return readU32(wasm, codePayload)[0];
 }
 
+/**
+ * Call sites per callee name inside one function (default `main`): parse the
+ * name custom section (function indices include imports) and the code
+ * section, then count `call` instructions by resolved name. The white-box
+ * half of the rc/*-shape probes — a regression that reverts an elision shows
+ * up as the owned call's sites reappearing, even though the program still
+ * runs clean.
+ */
+function callCounts(wasm, fnName = "main") {
+  const readU32 = (b, p) => {
+    let r = 0, s = 0;
+    for (;;) {
+      const x = b[p++];
+      r |= (x & 0x7f) << s;
+      if ((x & 0x80) === 0) break;
+      s += 7;
+    }
+    return [r >>> 0, p];
+  };
+  let p = 8;
+  let codeRange = null;
+  const names = new Map();
+  let imports = 0;
+  while (p < wasm.length) {
+    const id = wasm[p++];
+    const [size, after] = readU32(wasm, p);
+    if (id === 2) {
+      let body = after;
+      const [nImp, b1] = readU32(wasm, body);
+      body = b1;
+      for (let i = 0; i < nImp; i++) {
+        const [mLen, m1] = readU32(wasm, body);
+        body = m1 + mLen;
+        const [nLen, n1] = readU32(wasm, body);
+        body = n1 + nLen;
+        const kind = wasm[body++];
+        if (kind === 0x00) { const [, k1] = readU32(wasm, body); body = k1; imports++; }
+        else if (kind === 0x01) { body += 1; const [, k2] = readU32(wasm, body); body = k2; }
+        else if (kind === 0x02) { body += 1 + 1; const [, k3] = readU32(wasm, body); body = k3; const fl = wasm[body++]; if (fl === 0x70 || fl === 0x6f) body += 1; }
+        else if (kind === 0x03) { body += 2; }
+      }
+    }
+    if (id === 10) codeRange = [after, after + size];
+    if (id === 0) {
+      const payloadStart = after;
+      const secEnd = after + size;
+      const [nl, n1] = readU32(wasm, payloadStart);
+      let body = n1;
+      const secName = new TextDecoder().decode(wasm.subarray(body, body + nl));
+      body += nl;
+      if (secName === "name") {
+        while (body < secEnd) {
+          const sub = wasm[body++];
+          const [subSize, s2] = readU32(wasm, body);
+          const subEnd = s2 + subSize;
+          if (sub === 1) {
+            const [count, c1] = readU32(wasm, s2);
+            let q = c1;
+            for (let i = 0; i < count; i++) {
+              const [idx, i1] = readU32(wasm, q);
+              const [len, i2] = readU32(wasm, i1);
+              names.set(idx, new TextDecoder().decode(wasm.subarray(i2, i2 + len)));
+              q = i2 + len;
+            }
+          }
+          body = subEnd;
+        }
+      }
+    }
+    p = after + size;
+  }
+  const counts = {};
+  let q = codeRange[0];
+  const [count, c1] = readU32(wasm, q);
+  q = c1;
+  for (let i = 0; i < count; i++) {
+    const [size, s1] = readU32(wasm, q);
+    const bodyStart = s1;
+    const end = bodyStart + size;
+    const [nl, l1] = readU32(wasm, bodyStart);
+    let b = l1;
+    for (let j = 0; j < nl; j++) { const [, x] = readU32(wasm, b); b = x + 1; }
+    const fname = names.get(imports + i) ?? `f${i}`;
+    if (fname === fnName) {
+      while (b < end) {
+        const op = wasm[b++];
+        if (op === 0x10) {
+          const [f, qq] = readU32(wasm, b);
+          b = qq;
+          const n = names.get(f) ?? `f${f}`;
+          counts[n] = (counts[n] ?? 0) + 1;
+          continue;
+        }
+        if (op === 0x1c) { const [n, qq] = readU32(wasm, b); b = qq + n * 2; continue; }
+        if (op === 0xfc) { const [sub, qq] = readU32(wasm, b); b = qq;
+          if (sub === 0x0a || sub === 0x0b) b += 2;
+          else if (sub === 0x0c || sub === 0x0e || sub === 0x11) b += 4;
+          else if (sub === 0x0d || sub === 0x12) b += 8;
+          else if (sub === 0x0f) b += 1;
+          else if (sub === 0x10) b += 2;
+          continue; }
+        if (op >= 0x28 && op <= 0x3e) { b += 2; continue; }
+        if (op === 0x3f || op === 0x40) { b += 1; continue; }
+        if (op >= 0x41 && op <= 0x44) {
+          if (op === 0x41 || op === 0x42) { const [, qq] = readU32(wasm, b); b = qq; }
+          else b += op === 0x43 ? 4 : 8;
+          continue;
+        }
+        if (op >= 0x20 && op <= 0x24) { const [, qq] = readU32(wasm, b); b = qq; continue; }
+        if (op === 0x11) { b += 3; continue; }
+        if (op === 0xd2 || op === 0x14 || op === 0x15) { const [, qq] = readU32(wasm, b); b = qq; continue; }
+        if (op === 0x02 || op === 0x03 || op === 0x04 || op === 0x06) {
+          const bt = wasm[b++];
+          if (bt === 0x40) continue;
+          if (bt >= 0x70 && bt <= 0x7f) continue;
+          const [, qq] = readU32(wasm, b - 1);
+          b = qq;
+          continue;
+        }
+        if (op === 0x05 || op === 0x0b) continue;
+        if (op === 0x0c || op === 0x0d) { const [, qq] = readU32(wasm, b); b = qq; continue; }
+        if (op === 0x0e) {
+          const [n, qq] = readU32(wasm, b);
+          b = qq;
+          for (let j = 0; j <= n; j++) { const [, q2] = readU32(wasm, b); b = q2; }
+          continue;
+        }
+      }
+    }
+    q = end;
+  }
+  return counts;
+}
+
 /** Size of a module's code section payload in bytes (the bodies' weight). */
 function codeBytes(wasm) {
   const readU32 = (b, p) => {
@@ -2288,6 +2450,48 @@ for (const [name, src, wantOut, wantRet] of P) {
       green++;
       console.log("OK  " + name + " -> " + results[0] + ", bodies " + gotBodies +
         (wantRet.expectHelperBody === true ? " (call kept)" : " (helper gone)"));
+    } else {
+      red++; reds.push(name);
+      console.log("RED " + name + " — " + why.join("; "));
+    }
+    continue;
+  }
+  // RCCOUNT probes: an RC-elision claim, white-box. `wantRet` is
+  // { want, counts }: the program runs (exact main() result, zero leaks) and
+  // main's emitted call sites are counted per callee name — the counts pin
+  // the elision law exactly (a borrowed twin present, its owned twin and the
+  // dup sites absent). A red means an elision stopped firing (silent perf
+  // rot the timing-free suites cannot see) or fired on the wrong shape (a
+  // miscompile the result and leak checks catch).
+  if (wantOut === "RCCOUNT") {
+    if (!c.ok) {
+      red++; reds.push(name);
+      console.log("RED " + name + " — compile: " + (c.diagnostics[0] ? c.diagnostics[0].message.slice(0, 90) : "?"));
+      continue;
+    }
+    let ok = true;
+    const why = [];
+    try {
+      let out = "";
+      const instance = await instantiateRho(c.wasm.slice(), (t) => { out += t; });
+      const ret = instance.exports.main();
+      const live = instance.exports.__rho_live_objects();
+      if (!typeEq(ret, wantRet.want)) { ok = false; why.push("main()=" + ret + ", want " + wantRet.want); }
+      if (out !== "") { ok = false; why.push("stdout=" + JSON.stringify(out)); }
+      if (live !== 0) { ok = false; why.push("leaked " + live + " objects"); }
+      const got = callCounts(c.wasm, "main");
+      for (const [callee, wantN] of Object.entries(wantRet.counts)) {
+        const gotN = got[callee] ?? 0;
+        if (gotN !== wantN) { ok = false; why.push(`main call sites ${callee}=${gotN}, want exactly ${wantN}`); }
+      }
+    } catch (e) {
+      ok = false;
+      why.push("runtime: " + String(e).slice(0, 90));
+    }
+    if (ok) {
+      green++;
+      console.log("OK  " + name + " -> " + wantRet.want + ", call sites pinned (" +
+        Object.entries(wantRet.counts).map(([k, v]) => `${k}=${v}`).join(", ") + ")");
     } else {
       red++; reds.push(name);
       console.log("RED " + name + " — " + why.join("; "));
