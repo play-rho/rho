@@ -220,7 +220,7 @@ fn pushChar(out: Bytes, c: char) {
 fn printAscii(b: Bytes) {
   let mut i = 0;
   while i < b.len() {
-    let c = b.get(i);
+    let c = b[i];
     if c >= 0x20 && c < 0x7F {
       print("${c as byte as char}");
     } else {

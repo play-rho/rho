@@ -103,7 +103,7 @@ fn main() -> i32 {
   let ab = "a,b\n1,2\n".into_bytes();
   let mut i = 0;
   while i < ab.len() {
-    d.push(ab.get(i));
+    d.push(ab[i]);
     i += 1;
   }
   runCase("mangled bom", d);
@@ -114,7 +114,7 @@ fn main() -> i32 {
   let ab2 = "a,b\n".into_bytes();
   let mut j = 0;
   while j < ab2.len() {
-    e.push(ab2.get(j));
+    e.push(ab2[j]);
     j += 1;
   }
   runCase("raw bom", e);
