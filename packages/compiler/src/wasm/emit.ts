@@ -423,25 +423,28 @@ let depthEmit: { on: boolean; limit: number } = { on: false, limit: DEFAULT_DEPT
 /**
  * Free-list head table: `FREE_LIST_CLASSES` words in the reserved runtime
  * region below the string pool (right after the stdin queue buffer). Class `i`
- * holds the LIFO list of free blocks whose capacity is `2^(i+4)` bytes — 16 B
- * through 2 GiB. Both `rho_alloc` and `rho_raw_alloc` recycle through this one
- * table: a freed block's first word becomes the list link, and allocation pops
- * from the exact class of the (aligned) request, zeroing the payload before
- * reuse. See the allocator comments below for the full reuse law.
+ * holds the LIFO list of free blocks whose capacity is the class size — the
+ * fine band gives small requests 8-byte steps 16..56, 16-byte steps 64..128,
+ * then 160/192/224, and powers of two 256 B..32 MiB above (see the allocator
+ * comments below for the full class law). Both `rho_alloc` and `rho_raw_alloc`
+ * recycle through this one table: a freed block's first word becomes the list
+ * link, and allocation pops from the exact class of the (aligned) request,
+ * zeroing the payload before reuse.
  */
 const FREE_HEADS = 3712;
-const FREE_LIST_CLASSES = 28;
+const FREE_LIST_CLASSES = 32;
 
 /**
- * Drop-stack state cells in the reserved runtime region (right after the
- * free-list head table): the stack's base address in the heap (0 = never
- * reserved), the live entry count, and the reserved entry capacity. The
- * entries themselves live in a bump-reserved heap region that grows by
- * doubling — see `emitRhoDropPushBody` for the full law.
+ * Drop-stack state cells in the reserved runtime region (inside the
+ * trap-record reservation's tail, below the source-name slot): the stack's
+ * base address in the heap (0 = never reserved), the live entry count, and
+ * the reserved entry capacity. The entries themselves live in a bump-reserved
+ * heap region that grows by doubling — see `emitRhoDropPushBody` for the full
+ * law.
  */
-const DROP_STACK_BASE = 3824;
-const DROP_STACK_TOP = 3828;
-const DROP_STACK_CAP = 3832;
+const DROP_STACK_BASE = 3864;
+const DROP_STACK_TOP = 3868;
+const DROP_STACK_CAP = 3872;
 /** Entries of the first drop-stack reservation (later steps double it). */
 const DROP_STACK_INIT_CAP = 64;
 
@@ -533,6 +536,19 @@ const FN_RHO_BYTES_SET = 45;
 const FN_RHO_BYTES_SET_UNCHECKED = 46;
 /** `Bytes.new(n)` — the preallocating constructor (checker kind bytes_new_cap). */
 const FN_RHO_BYTES_NEW_CAP = 47;
+/**
+ * The shared size-class math, factored out of the free-list push sites (see
+ * the allocator comments below): `__rho_class_index(size) -> idx` turns a
+ * stated byte size into its class index (the cold push path's only need),
+ * and `__rho_class_size(idx) -> bytes` is the inverse the bump paths need to
+ * reserve the full class size. The hot pop probes (rho_alloc / rho_raw_alloc)
+ * compute the index inline instead — allocation volume makes the call
+ * overhead there worth more than the duplicated ladder. Cold-path callers:
+ * the disposal walk, rho_weak_drop and the realloc sites push through
+ * `__rho_class_index`; the two allocators bump through `__rho_class_size`.
+ */
+const FN_RHO_CLASS_SIZE = 48;
+const FN_RHO_CLASS_INDEX = 49;
 
 /**
  * Imported functions come first in the function index space: up to the four
@@ -888,21 +904,31 @@ function encodeLocals(localTypes: number[]): Uint8Array {
 //
 // The reuse law: every block whose strong AND weak reference counts reach
 // zero is recycled instead of being left to the bump pointer. A block's class
-// is the smallest power of two >= max(aligned request size, 16) bytes, from
-// 16 B (class 0) to 2 GiB (class 27); the per-class lists are singly linked
-// through the block's own first word and served LIFO, so identical programs
-// reuse memory identically. Allocation pops the exact class only — a request
-// never takes a block from a larger class (larger blocks stay on their lists;
-// the retained-but-unmatched slack is the documented cost of no splitting).
-// A popped block's payload is zeroed before reuse, exactly like a fresh bump
+// is the smallest class size >= max(8-aligned request size, 16) bytes. Small
+// requests get a fine band — 8-byte steps 16..56, 16-byte steps 64..128, then
+// 160/192/224 (classes 0..13) — because strings above all (request
+// `align8(20 + len)`) hit every 8-aligned size and paid up to ~49% rounding
+// waste at each power-of-two class top; 256 B and above the steps are the
+// powers of two (classes 14..31, 256 B..32 MiB), where doubling growth makes
+// the coarse steps free. The per-class lists are singly linked through the
+// block's own first word and served LIFO, so identical programs reuse memory
+// identically. Allocation pops the exact class only — a request never takes a
+// block from a larger class (larger blocks stay on their lists; the
+// retained-but-unmatched slack is the documented cost of no splitting). A
+// popped block's payload is zeroed before reuse, exactly like a fresh bump
 // allocation, so stale bytes are never observable.
 //
 // Capacity law: a BUMP allocation reserves its full class size (the bump
 // pointer advances classSize bytes), so every block's capacity equals its
 // class size and a pop from the request's class always fits the request.
-// Requests of 2 GiB and up are outside the table: they skip the pop, bump
-// their exact size, and — since the push side also refuses idx >= 28 — are
-// simply abandoned at drop, never misclassified.
+// Every classification runs through ONE index law (the `emitSizeClassIndex`
+// ladder below, mirrored by `__rho_class_index`) and its inverse
+// (`__rho_class_size`), so a stated size and the reservation it rode in with
+// always land in the same class — the fine band's uneven steps are exactly
+// where a hand-rolled `1 << (idx + 4)` would silently diverge from the
+// ladder. Requests of 32 MiB and up are outside the table: they skip the pop,
+// bump their exact size, and — since the push side also refuses idx >= 32 —
+// are simply abandoned at drop, never misclassified.
 //
 // Raw buffers (`rho_raw_alloc`) share the same table. Their sizes ride the
 // call sites: the realloc sites (array/bytes push growth, hash-table growth)
@@ -913,8 +939,8 @@ function encodeLocals(localTypes: number[]): Uint8Array {
 // placed in a class at or below its true capacity, never above. Byte-packed
 // arrays cannot share that tag (cap*4 would OVERstate cap*1, a class above
 // the block's true capacity), so they carry ARRAY_BYTE_TYPE_TAG and the walk
-// pushes their buffers at cap*1. The initial 8-byte Bytes buffer stays below
-// the 16-byte minimum class and is abandoned.
+// pushes their buffers at cap*1. Buffers under the 16-byte minimum class (the
+// initial Bytes and byte-array starters) are abandoned.
 //
 // `__rho_live_objects` stays the count of allocated-but-not-yet-recycled
 // blocks: `rho_alloc` increments it (bump or pop alike) and it is decremented
@@ -927,31 +953,149 @@ function encodeLocals(localTypes: number[]): Uint8Array {
 // ---------------------------------------------------------------------------
 
 /**
- * Compute the free-list class index of the 8-aligned byte size in `sizeLocal`
- * into `idxLocal`: the smallest power of two >= max(size, 16) is `2^(idx+4)`.
- * `floor(log2(size - 1)) + 1` is `32 - clz(size - 1)`; subtracting 4 gives the
- * index, clamped at 0 so sub-16-byte requests ride the minimum class.
+ * Compute the free-list class index of the byte size in `sizeLocal` into
+ * `idxLocal`: the smallest class size >= max(size, 16) in the fine band
+ * (8-byte steps 16..56, 16-byte steps 64..128, then 160/192/224), or the
+ * smallest power of two in (128, 32 MiB] above. An index of 32+ means
+ * unclassifiable (outside the table); sub-16 sizes ride the minimum class.
+ * The hot allocators inline this ladder; every cold push site calls it
+ * through the `__rho_class_index` helper, and the bump paths invert it
+ * through `__rho_class_size` — three bodies, one law.
  */
 function emitSizeClassIndex(w: ByteWriter, sizeLocal: number, idxLocal: number): void {
-  // 32 - clz(size - 1) = floor(log2(size - 1)) + 1 = k, where the class is 2^k;
-  // the constant is pushed first: i32.sub computes first - second.
-  w.byte(OP_I32_CONST).s32(32);
+  // Bands: sizes 1..56 -> (size - 9) >> 3 clamped at 0 (classes 0..5);
+  // 57..128 -> 3 + (size - 1) >> 4 (classes 6..10); 129..256 -> 7 +
+  // (size - 1) >> 5 (classes 11..14); above 256 -> 38 - clz(size - 1)
+  // (classes 15..31, then 32 = unclassifiable at 32 MiB and up).
+  w.byte(OP_LOCAL_GET).u32(sizeLocal);
+  w.byte(OP_I32_CONST).s32(56);
+  w.byte(OP_I32_GT_U);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(sizeLocal);
+  w.byte(OP_I32_CONST).s32(128);
+  w.byte(OP_I32_GT_U);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(sizeLocal);
+  w.byte(OP_I32_CONST).s32(256);
+  w.byte(OP_I32_GT_U);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  // 32 - clz(size - 1) - 4 + 10 = 38 - clz(size - 1): the power-of-two
+  // band shifted onto classes 15.. (the constant rides first: i32.sub is
+  // first - second).
+  w.byte(OP_I32_CONST).s32(38);
   w.byte(OP_LOCAL_GET).u32(sizeLocal);
   w.byte(OP_I32_CONST).s32(1);
   w.byte(OP_I32_SUB);
   w.byte(OP_I32_CLZ);
   w.byte(OP_I32_SUB);
-  w.byte(OP_I32_CONST).s32(4);
-  w.byte(OP_I32_SUB);
   w.byte(OP_LOCAL_SET).u32(idxLocal);
-  // idx = max(idx, 0)
-  w.byte(OP_LOCAL_GET).u32(idxLocal);
-  w.byte(OP_I32_CONST).s32(0);
-  w.byte(OP_LOCAL_GET).u32(idxLocal);
+  w.byte(OP_ELSE);
+  w.byte(OP_I32_CONST).s32(7);
+  w.byte(OP_LOCAL_GET).u32(sizeLocal);
+  w.byte(OP_I32_CONST).s32(1);
+  w.byte(OP_I32_SUB);
+  w.byte(OP_I32_CONST).s32(5);
+  w.byte(OP_I32_SHR_U);
+  w.byte(OP_I32_ADD);
+  w.byte(OP_LOCAL_SET).u32(idxLocal);
+  w.byte(OP_END);
+  w.byte(OP_ELSE);
+  w.byte(OP_I32_CONST).s32(3);
+  w.byte(OP_LOCAL_GET).u32(sizeLocal);
+  w.byte(OP_I32_CONST).s32(1);
+  w.byte(OP_I32_SUB);
+  w.byte(OP_I32_CONST).s32(4);
+  w.byte(OP_I32_SHR_U);
+  w.byte(OP_I32_ADD);
+  w.byte(OP_LOCAL_SET).u32(idxLocal);
+  w.byte(OP_END);
+  w.byte(OP_ELSE);
+  // (size - 9) >> 3 is negative below size 9 (the arithmetic shift keeps
+  // the sign); clamp at 0 so every sub-16 request rides the minimum class.
+  w.byte(OP_LOCAL_GET).u32(sizeLocal);
+  w.byte(OP_I32_CONST).s32(9);
+  w.byte(OP_I32_SUB);
+  w.byte(OP_I32_CONST).s32(3);
+  w.byte(OP_I32_SHR_S);
+  w.byte(OP_LOCAL_TEE).u32(idxLocal);
   w.byte(OP_I32_CONST).s32(0);
   w.byte(OP_I32_GE_S);
-  w.byte(OP_SELECT);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_ELSE);
+  w.byte(OP_I32_CONST).s32(0);
   w.byte(OP_LOCAL_SET).u32(idxLocal);
+  w.byte(OP_END);
+  w.byte(OP_END);
+}
+
+/**
+ * Emit the body of `__rho_class_size(idx: i32) -> i32`: the inverse of the
+ * class ladder — 16 + idx*8 in the 8-step band, 64 + (idx-6)*16 in the
+ * 16-step one, 160 + (idx-11)*32 for 160/192/224, then 1 << (idx - 6) for
+ * the powers of two from 256 B (class 14) to 32 MiB (class 31).
+ */
+function emitClassSizeBody(w: ByteWriter): void {
+  w.byte(OP_LOCAL_GET).u32(0);
+  w.byte(OP_I32_CONST).s32(6);
+  w.byte(OP_I32_LT_S);
+  w.byte(OP_IF).byte(0x7f); // block type: i32 result
+  w.byte(OP_I32_CONST).s32(16);
+  w.byte(OP_LOCAL_GET).u32(0);
+  w.byte(OP_I32_CONST).s32(3);
+  w.byte(OP_I32_SHL);
+  w.byte(OP_I32_ADD);
+  w.byte(OP_ELSE);
+  w.byte(OP_LOCAL_GET).u32(0);
+  w.byte(OP_I32_CONST).s32(11);
+  w.byte(OP_I32_LT_S);
+  w.byte(OP_IF).byte(0x7f);
+  w.byte(OP_I32_CONST).s32(64);
+  w.byte(OP_LOCAL_GET).u32(0);
+  w.byte(OP_I32_CONST).s32(6);
+  w.byte(OP_I32_SUB);
+  w.byte(OP_I32_CONST).s32(4);
+  w.byte(OP_I32_SHL);
+  w.byte(OP_I32_ADD);
+  w.byte(OP_ELSE);
+  w.byte(OP_LOCAL_GET).u32(0);
+  w.byte(OP_I32_CONST).s32(14);
+  w.byte(OP_I32_LT_S);
+  w.byte(OP_IF).byte(0x7f);
+  w.byte(OP_I32_CONST).s32(160);
+  w.byte(OP_LOCAL_GET).u32(0);
+  w.byte(OP_I32_CONST).s32(11);
+  w.byte(OP_I32_SUB);
+  w.byte(OP_I32_CONST).s32(5);
+  w.byte(OP_I32_SHL);
+  w.byte(OP_I32_ADD);
+  w.byte(OP_ELSE);
+  w.byte(OP_I32_CONST).s32(1);
+  w.byte(OP_LOCAL_GET).u32(0);
+  w.byte(OP_I32_CONST).s32(6);
+  w.byte(OP_I32_SUB);
+  w.byte(OP_I32_SHL);
+  w.byte(OP_END);
+  w.byte(OP_END);
+  w.byte(OP_END);
+}
+
+/** Emit `__rho_class_size(idx: i32) -> i32` (see `emitClassSizeBody`). */
+function emitRhoClassSizeBody(): Uint8Array {
+  const w = new ByteWriter();
+  w.raw(encodeLocals([]));
+  emitClassSizeBody(w);
+  w.byte(OP_END);
+  return w.bytes;
+}
+
+/** Emit `__rho_class_index(size: i32) -> i32` (the shared ladder, cold copy). */
+function emitRhoClassIndexBody(): Uint8Array {
+  const w = new ByteWriter();
+  w.raw(encodeLocals([]));
+  emitSizeClassIndex(w, 0, 0); // the param doubles as the scratch local
+  w.byte(OP_LOCAL_GET).u32(0);
+  w.byte(OP_END);
+  return w.bytes;
 }
 
 /** Address of the head word of the class `idxLocal` free list, into `headLocal`. */
@@ -967,15 +1111,19 @@ function emitFreeListHeadAddr(w: ByteWriter, idxLocal: number, headLocal: number
 /**
  * Push the block at `ptrLocal` onto its class free list, using `idxLocal` and
  * `headLocal` as scratch. The size in `sizeLocal` must be the block's true
- * byte capacity rounded up to at least 16 (call sites guarantee this), so the
- * class never overstates what the block can hold. The block's first word
- * becomes the list link; the caller must not need it afterwards. Requests
- * above 2 GiB cannot be classified (and cannot have been allocated from a
- * table-backed block anyway), so the push is skipped — the block is abandoned
- * like a bump-only allocation.
+ * byte capacity or below it (call sites guarantee the stated class never
+ * overstates the block); the classification calls the shared `__rho_class_size`
+ * twin `__rho_class_index`, so a stated size always lands in the class its
+ * bump reservation used. The block's first word becomes the list link; the
+ * caller must not need it afterwards. Sizes beyond the table's top class
+ * cannot be classified (and cannot have been allocated from a table-backed
+ * block anyway), so the push is skipped — the block is abandoned like a
+ * bump-only allocation.
  */
 function emitFreeListPush(w: ByteWriter, ptrL: number, sizeL: number, idxL: number, headL: number): void {
-  emitSizeClassIndex(w, sizeL, idxL);
+  w.byte(OP_LOCAL_GET).u32(sizeL);
+  w.byte(OP_CALL).u32(rt(FN_RHO_CLASS_INDEX));
+  w.byte(OP_LOCAL_SET).u32(idxL);
   w.byte(OP_LOCAL_GET).u32(idxL);
   w.byte(OP_I32_CONST).s32(FREE_LIST_CLASSES);
   w.byte(OP_I32_LT_U);
@@ -993,13 +1141,12 @@ function emitFreeListPush(w: ByteWriter, ptrL: number, sizeL: number, idxL: numb
 }
 
 /**
- * Pop the class free list for the aligned size in `sizeLocal` into
- * `ptrLocal` (0 when the class is empty or unclassifiable), using `idxLocal`
- * and `headLocal` as scratch. The caller advances the head itself, after it
+ * Pop the class `idxLocal` free list (already computed inline by the hot
+ * allocators) into `ptrLocal` (0 when the class is empty or unclassifiable),
+ * using `headLocal` as scratch. The caller advances the head itself, after it
  * has read the link out of the popped block.
  */
-function emitFreeListPop(w: ByteWriter, sizeL: number, ptrL: number, idxL: number, headL: number): void {
-  emitSizeClassIndex(w, sizeL, idxL);
+function emitFreeListPopKnownIdx(w: ByteWriter, idxL: number, ptrL: number, headL: number): void {
   // ptr = idx < FREE_LIST_CLASSES ? head[idx] : 0
   w.byte(OP_LOCAL_GET).u32(idxL);
   w.byte(OP_I32_CONST).s32(FREE_LIST_CLASSES);
@@ -1179,7 +1326,7 @@ function emitRhoAllocBody(): Uint8Array {
   w.byte(OP_I32_AND);
   w.byte(OP_LOCAL_SET).u32(2);
 
-  // classSize = the block's reserved capacity: idx < 28 ? 1 << (idx + 4)
+  // classSize = the block's reserved capacity: idx < 32 ? __rho_class_size(idx)
   // (the class size itself) : alignedSize (oversized requests skip the free
   // list entirely, so they keep their exact size and bump exactly).
   emitSizeClassIndex(w, 2, 6);
@@ -1187,11 +1334,8 @@ function emitRhoAllocBody(): Uint8Array {
   w.byte(OP_I32_CONST).s32(FREE_LIST_CLASSES);
   w.byte(OP_I32_LT_U);
   w.byte(OP_IF).byte(0x7f); // block type: i32 result
-  w.byte(OP_I32_CONST).s32(1);
   w.byte(OP_LOCAL_GET).u32(6);
-  w.byte(OP_I32_CONST).s32(4);
-  w.byte(OP_I32_ADD);
-  w.byte(OP_I32_SHL);
+  w.byte(OP_CALL).u32(rt(FN_RHO_CLASS_SIZE));
   w.byte(OP_ELSE);
   w.byte(OP_LOCAL_GET).u32(2);
   w.byte(OP_END);
@@ -1200,7 +1344,7 @@ function emitRhoAllocBody(): Uint8Array {
   w.byte(OP_BLOCK).byte(BLOCK_VOID);
   // Free-list fast path: ptr = head[class(alignedSize)]; when non-zero the
   // head advances past it and the bump path is skipped.
-  emitFreeListPop(w, 2, 3, 6, 7);
+  emitFreeListPopKnownIdx(w, 6, 3, 7);
   w.byte(OP_LOCAL_GET).u32(3);
   w.byte(OP_IF).byte(BLOCK_VOID);
   // head[class] = *(ptr): unlink the popped block.
@@ -2418,8 +2562,12 @@ function emitRhoStrConcatNBody(kinds: InterpPieceKind[]): Uint8Array {
   // Pass 1: total byte length, plus the ASCII flag — string pieces AND their
   // capacity word's flag bit in, one-char pieces carry it when the code point
   // is below 0x80, digit pieces are ASCII by construction (decimal digits
-  // and the sign).
-  w.byte(OP_I32_CONST).s32(1).byte(OP_LOCAL_SET).u32(asciiL);
+  // and the sign). The accumulator holds the flag in BIT 31 the whole way
+  // (STR_ASCII_FLAG), never a bare 0/1: the store below ORs it straight into
+  // the capacity word, and a low bit there would read as one extra capacity
+  // byte — the drop walk's size recovery would then state a class above the
+  // block's true class, and the free list would recycle the block oversized.
+  w.byte(OP_I32_CONST).s32(STR_ASCII_FLAG).byte(OP_LOCAL_SET).u32(asciiL);
   for (let k = 0; k < n; k++) {
     switch (kinds[k]) {
       case "str":
@@ -2444,6 +2592,8 @@ function emitRhoStrConcatNBody(kinds: InterpPieceKind[]): Uint8Array {
         w.byte(OP_LOCAL_GET).u32(cpL);
         w.byte(OP_I32_CONST).s32(0x80);
         w.byte(OP_I32_LT_U);
+        w.byte(OP_I32_CONST).s32(31);
+        w.byte(OP_I32_SHL);
         w.byte(OP_LOCAL_GET).u32(asciiL);
         w.byte(OP_I32_AND);
         w.byte(OP_LOCAL_SET).u32(asciiL);
@@ -4151,24 +4301,21 @@ function emitRhoRawAllocBody(): Uint8Array {
 
   w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_CONST).s32(7).byte(OP_I32_ADD).byte(OP_I32_CONST).s32(-8).byte(OP_I32_AND).byte(OP_LOCAL_SET).u32(1);
 
-  // classSize = idx < 28 ? 1 << (idx + 4) : alignedSize (see rho_alloc).
+  // classSize = idx < 32 ? __rho_class_size(idx) : alignedSize (see rho_alloc).
   emitSizeClassIndex(w, 1, 5);
   w.byte(OP_LOCAL_GET).u32(5);
   w.byte(OP_I32_CONST).s32(FREE_LIST_CLASSES);
   w.byte(OP_I32_LT_U);
   w.byte(OP_IF).byte(0x7f); // block type: i32 result
-  w.byte(OP_I32_CONST).s32(1);
   w.byte(OP_LOCAL_GET).u32(5);
-  w.byte(OP_I32_CONST).s32(4);
-  w.byte(OP_I32_ADD);
-  w.byte(OP_I32_SHL);
+  w.byte(OP_CALL).u32(rt(FN_RHO_CLASS_SIZE));
   w.byte(OP_ELSE);
   w.byte(OP_LOCAL_GET).u32(1);
   w.byte(OP_END);
   w.byte(OP_LOCAL_SET).u32(7);
 
   w.byte(OP_BLOCK).byte(BLOCK_VOID);
-  emitFreeListPop(w, 1, 2, 5, 6);
+  emitFreeListPopKnownIdx(w, 5, 2, 6);
   w.byte(OP_LOCAL_GET).u32(2);
   w.byte(OP_IF).byte(BLOCK_VOID);
   w.byte(OP_LOCAL_GET).u32(6);
@@ -4586,9 +4733,24 @@ function emitRhoArrayPushBody(slot: SlotWidth, dropReceiver = true): Uint8Array 
   w.byte(OP_LOCAL_GET).u32(7).byte(OP_I32_CONST).s32(1).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(7);
   w.byte(OP_BR).u32(0).byte(OP_END).byte(OP_END);
   w.byte(OP_END);
-  // The old buffer (cap * slotSize bytes) goes back to its free list.
+  // The old buffer (cap * slotSize bytes) goes back to its free list. Byte
+  // slots state cap * 1, so the 4-byte starter buffer lands below the
+  // 16-byte minimum class: guard it explicitly (like rho_bytes_push and the
+  // drop walk's bytes branch) instead of relying on the bump reservation
+  // reserving the full class — a block is never listed at a class above what
+  // the stated size proves it can hold.
   w.byte(OP_LOCAL_GET).u32(3).byte(OP_I32_CONST).s32(slot.size).byte(OP_I32_MUL).byte(OP_LOCAL_SET).u32(7);
-  emitFreeListPush(w, 4, 7, 3, 7);
+  if (slot.byte === true) {
+    w.byte(OP_LOCAL_GET).u32(7);
+    w.byte(OP_I32_CONST).s32(16);
+    w.byte(OP_I32_LT_U);
+    w.byte(OP_IF).byte(BLOCK_VOID);
+    w.byte(OP_ELSE);
+    emitFreeListPush(w, 4, 7, 3, 7);
+    w.byte(OP_END);
+  } else {
+    emitFreeListPush(w, 4, 7, 3, 7);
+  }
   w.byte(OP_LOCAL_GET).u32(0).byte(OP_LOCAL_GET).u32(5).byte(OP_I32_STORE).u32(2).u32(16);
   w.byte(OP_LOCAL_GET).u32(0).byte(OP_LOCAL_GET).u32(6).byte(OP_I32_STORE).u32(2).u32(20);
   w.byte(OP_LOCAL_GET).u32(6).byte(OP_LOCAL_SET).u32(4);
@@ -7941,33 +8103,33 @@ class FuncEmitter {
  * compile time instead of producing a broken module.
  */
 const RUNTIME_DEPS: number[][] = [
-  /* 0 rho_alloc */ [],
+  /* 0 rho_alloc */ [48], // + __rho_class_size: the bump path's class size
   /* 1 rho_dup */ [],
-  /* 2 rho_drop */ [35, 36], // + rho_weak_drop (7) when the module has weak slots
+  /* 2 rho_drop */ [35, 36, 49], // + rho_weak_drop (7) when the module has weak slots
   /* 3 rho_alloc_string */ [0],
   /* 4 __rho_live_objects */ [],
-  /* 5 rho_raw_alloc */ [],
+  /* 5 rho_raw_alloc */ [48],
   /* 6 rho_weak_dup */ [],
-  /* 7 rho_weak_drop */ [],
+  /* 7 rho_weak_drop */ [49], // its recycle push classifies through __rho_class_index
   /* 8 rho_weak_new */ [6, 2],
   /* 9 rho_weak_upgrade */ [0, 1, 7],
   /* 10 rho_str_eq */ [11, 2],
   /* 11 rho_str_eq_borrow */ [],
   /* 12 rho_str_len */ [2],
   /* 13 rho_array_new */ [0, 5],
-  /* 14 rho_array_push */ [2, 5],
+  /* 14 rho_array_push */ [2, 5, 49], // the old buffer's realloc push classifies
   /* 15 rho_array_pop */ [2, 38], // + __rho_trap (the empty-pop bounds check)
   /* 16 rho_bytes_new */ [0, 5],
-  /* 17 rho_bytes_push */ [2, 5],
+  /* 17 rho_bytes_push */ [2, 5, 49], // same realloc push law as array_push
   /* 18 rho_bytes_get */ [2, 38],
   /* 19 rho_bytes_len */ [2],
   /* 20 rho_map_new */ [0, 5],
-  /* 21 rho_map_set */ [2, 29, 5, 11, 37],
+  /* 21 rho_map_set */ [2, 29, 5, 11, 37, 49], // the growth step pushes the old table
   /* 22 rho_map_get */ [0, 2, 1, 29, 11, 37],
   /* 23 rho_map_has */ [2, 29, 11, 37],
   /* 24 rho_map_len */ [2],
   /* 25 rho_set_new */ [0, 5],
-  /* 26 rho_set_add */ [2, 29, 5, 11, 37],
+  /* 26 rho_set_add */ [2, 29, 5, 11, 37, 49], // same growth law as map_set
   /* 27 rho_set_has */ [2, 29, 11, 37],
   /* 28 rho_set_len */ [2],
   /* 29 rho_hash */ [],
@@ -7989,6 +8151,8 @@ const RUNTIME_DEPS: number[][] = [
   /* 45 rho_bytes_set */ [2, 38], // the receiver's release + the bounds trap
   /* 46 rho_bytes_set_unchecked */ [2],
   /* 47 rho_bytes_new_cap */ [0, 5],
+  /* 48 __rho_class_size */ [],
+  /* 49 __rho_class_index */ [],
 ];
 
 /** Does the module dispose weak-typed slots anywhere (struct fields, enum
@@ -8311,6 +8475,12 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     // buffer's 8 bytes, so every growth/free-list invariant (the doubled
     // growth, the abandoned sub-16 buffers) stays exactly the plain form's.
     ["rho_bytes_new_cap", [I], [I], true],
+    // The shared size-class math (see FN_RHO_CLASS_SIZE): one classification
+    // law for every free-list push site, one class-size law for every bump
+    // path. The hot pop probes inline the index ladder instead — these two
+    // carry the cold copies.
+    ["__rho_class_size", [I], [I], true],
+    ["__rho_class_index", [I], [I], true],
   ];
 
   // Helpers for text. Each is included only when the program calls it. They
@@ -9023,6 +9193,10 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     () => emitRhoBytesSetBody(),
     () => emitRhoBytesSetBody(true, false),
     emitRhoBytesNewCapBody,
+    // The shared class math: the ladder and its inverse, as tiny one-param
+    // helpers (the param doubles as the scratch local).
+    emitRhoClassSizeBody,
+    emitRhoClassIndexBody,
   ];
   if (fixedBodyEmitters.length !== runtimeDefs.length) {
     throw new Error("internal: fixed runtime body list and signature list disagree");

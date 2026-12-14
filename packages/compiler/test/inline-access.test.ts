@@ -237,7 +237,7 @@ describe("inline element access: the runtime stays out of the module", () => {
         return s;
       }`,
     ).wasm!;
-    assert.ok(bodyCount(wasm) <= 12, `get/len module has ${bodyCount(wasm)} bodies`);
+    assert.ok(bodyCount(wasm) <= 13, `get/len module has ${bodyCount(wasm)} bodies`);
     // The same module through the pre-inline emitter carried the get_b and
     // len_b bodies too; two fewer bodies is the size win this feature sells.
     const arithmeticOnly = compile(
@@ -259,7 +259,7 @@ describe("inline element access: the runtime stays out of the module", () => {
         return b.get(0) as i32 + b.len();
       }`,
     ).wasm!;
-    assert.ok(bodyCount(wasm) <= 11, `bytes module has ${bodyCount(wasm)} bodies`);
+    assert.ok(bodyCount(wasm) <= 13, `bytes module has ${bodyCount(wasm)} bodies`);
   });
 
   it("the local cleanup folds straight-line temporaries: fewer local.set round trips", () => {

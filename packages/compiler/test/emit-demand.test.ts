@@ -68,9 +68,10 @@ describe("emit: demand-driven runtime", () => {
   it("printing pulls the text path, not collections", () => {
     const wasm = compileOk(`fn main() -> i32 { print("hi"); return 0; }`);
     // print + drop + the disposal walk (drop, push, child) + __rho_trap (the
-    // walk's drop stack can grow) + the leak counter + main + _start. The
-    // static literal allocates nothing itself.
-    assert.equal(bodyCount(wasm), 8);
+    // walk's drop stack can grow) + the class-size helper the allocators bump
+    // through + the leak counter + main + _start. The static literal
+    // allocates nothing itself.
+    assert.equal(bodyCount(wasm), 9);
   });
 
   it("a map program leaves out the float formatter, array, bytes and weak runtime", () => {
@@ -96,19 +97,21 @@ describe("emit: demand-driven runtime", () => {
       `struct P { x: i32, y: i32 } fn main() -> i32 { let p = P { x: 1, y: 2 }; return p.x + p.y; }`,
     );
     // alloc + the disposal walk (drop, push, child) + __rho_trap (the walk's
-    // drop stack can grow) + the leak counter + main + _start.
-    assert.equal(bodyCount(wasm), 9);
+    // drop stack can grow) + the class-size/index helpers behind the recycle
+    // law + the leak counter + main + _start.
+    assert.equal(bodyCount(wasm), 11);
   });
 
   it("an integer interpolation formats straight into the concat buffer", () => {
     // The scalar pieces ride the concat raw: no rho_fmt_i32 temp path, no
     // read_line/array runtime. alloc + drop + the walk trio + __rho_trap (the
-    // OOM abort of the allocators and the drop-stack reservation) + the leak
-    // counter + print + the tagged concat body + main + _start.
+    // OOM abort of the allocators and the drop-stack reservation) + the
+    // class-size/index helpers behind the recycle law + the leak counter +
+    // print + the tagged concat body + main + _start.
     const wasm = compileOk(
       `fn main() -> i32 { let s = "a\${5}b\${44}"; print(s); return s.len() as i32; }`,
     );
-    assert.equal(bodyCount(wasm), 12);
+    assert.equal(bodyCount(wasm), 14);
   });
 
   it("a float interpolation keeps the format-to-string piece path", () => {

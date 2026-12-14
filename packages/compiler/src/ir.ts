@@ -479,16 +479,18 @@ export interface IrModule {
  *      2560..2568 stdin queue state: the count of bytes read_line has not
  *               consumed yet (2560) and the end-of-input flag (2564)
  *    2688..3712 stdin queue byte buffer, 1024 bytes (see wasm/emit.ts)
- *    3712..3824 free-list head table: one LIFO head word per size class,
- *               28 classes of 2^4..2^31 bytes (see wasm/emit.ts)
- *    3824..3836 drop-stack state: the disposal walk's stack base address
- *               (0 = never reserved), live entry count and entry capacity
- *               (see wasm/emit.ts)
+ *    3712..3840 free-list head table: one LIFO head word per size class,
+ *               32 classes — the fine band (8-byte steps 16..56, 16-byte
+ *               steps 64..128, then 160/192/224) plus powers of two 256 B ..
+ *               32 MiB (see wasm/emit.ts)
  *    3840..3864 trap record: written only when a checked runtime failure
  *               (out-of-bounds access, integer division fault, call-depth
  *               overflow, failed assertion) is about to trap —
  *               layout below (see TRAP_RECORD_ADDR)
- *    3864..3904 reserved for future trap-record fields
+ *    3864..3876 drop-stack state: the disposal walk's stack base address
+ *               (0 = never reserved), live entry count and entry capacity
+ *               (see wasm/emit.ts)
+ *    3876..3904 reserved for future trap-record fields
  *    3904..4096 source name: a u32 byte count, then the UTF-8 bytes of the
  *               entry source path the compiler was given (no trailing NUL).
  *               A path longer than the 188-byte capacity, or no path at all,
