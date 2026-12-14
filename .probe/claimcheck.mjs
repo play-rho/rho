@@ -22,6 +22,57 @@ const deepMatchSrc = (() => {
 // after the brace, so n=126 (comma at offset 254) is INSIDE — a set literal
 // — and n=127 (comma at 256) is OUTSIDE — the brace reads as a block and
 // the comma is a parse error. One padding element flips the meaning.
+// std/image's driver law table: the exact stdout the image probes pin
+// (the JS oracle recomputing every fixture lives in tools/std.test.mjs).
+const IMAGE_OUT = [
+  "rgb ok 5x5 sum=10272 head=220,4,245,121,248,40,26,11,135,236,165,59",
+  "gray ok 4x3 sum=5049",
+  "pal ok 5x2 sum=2730 head=250,10,10,10,250,10,10,10,250,40,40,200",
+  "ga ok 3x2 sum=2187",
+  "rgba ok 4x2 sum=2686",
+  "multi ok 4x3 sum=3788",
+  "rt=true bytes=true again=true",
+  "png len=144 crc=09134618",
+  "palrt=true bytes=true",
+  "hand=truetruetruetruetrue",
+  "paeth 25,20,40,45,30,20,10,50",
+  "ppm=true bytes=true",
+  "ppmtxt ok 4x2 sum=2760 head=0,10,20,30,40,50",
+  "ppm-magic sig not a ppm file@0",
+  "ppm-max uns unsupported ppm maxval 100@10",
+  "ppm-short cor truncated ppm raster@11",
+  "ppm-long cor trailing data after ppm raster@14",
+  "gray 76,76,76,149,149,149,29,29,29",
+  "crop 4,5,7,8",
+  "crop-big args crop rectangle outside the image@0",
+  "crop-zero args crop needs a positive size@0",
+  "fliph 1,0,3,2 flipv 2,3,0,1",
+  "resize ok 4x4 sum=3612 head=0,0,0,25,25,25,75,75,75,100,100,100",
+  "resize-zero args resize needs a positive size@0",
+  "convid=true",
+  "convones head=6,6,6 center=18",
+  "convlen args kernel must hold 9 weights@0",
+  "nomut=true used=9",
+  "e-sig sig bad png signature@1",
+  "e-sigshort sig truncated png signature@5",
+  "e-crc chunk bad chunk crc@29",
+  "e-depth16 uns unsupported bit depth 16@24",
+  "e-ctype5 uns unsupported color type 5@25",
+  "e-interlace uns interlaced images not supported@28",
+  "e-zerodim cor bad image dimensions@16",
+  "e-noihdr chunk missing ihdr@20",
+  "e-noidat chunk missing idat@45",
+  "e-noplte chunk missing plte@74",
+  "e-palfirst chunk plte before ihdr@8",
+  "e-idatcut cor stored block overruns the input@7",
+  "e-lenmatch cor image data length mismatch@33",
+  "e-filter cor bad filter type@0",
+  "e-palidx cor palette index out of range@5",
+  "e-nonconsec chunk non-consecutive idat@84",
+  "e-after cor trailing data after iend@74",
+  "e-noiend chunk missing iend@62",
+].join("\n") + "\n";
+
 const plusChain = (n) => Array.from({ length: n }, (_, k) => k + 1).join(" + ");
 const scanSrc = (n) =>
   `fn main() -> i32 {\n  let s: Set[i32] = {(${plusChain(n)}), 3};\n  return s.len();\n}\n`;
@@ -1058,6 +1109,17 @@ fn main() -> i32 {
   // MIN+MIN wraps to 0.
   ["checked/i32-edges", "PROJECT checked", "i32=1111111111,1111 i64=11111111\nwrap=-2147483648,2147483647,-2,true,true,true,true\nsat=true,true,true,true,true,true,true,true,true\nsat-mid=3,-3,-12,3,-3,-12\nsat-low=-2147483648,2147483647,9223372036854775807\nwrap-mid=5,-2147483648,true,true\n", 0],
   ["checked/i64-some", "PROJECT checked", "i32=1111111111,1111 i64=11111111\nwrap=-2147483648,2147483647,-2,true,true,true,true\nsat=true,true,true,true,true,true,true,true,true\nsat-mid=3,-3,-12,3,-3,-12\nsat-low=-2147483648,2147483647,9223372036854775807\nwrap-mid=5,-2147483648,true,true\n", 0],
+  // std/image (the unit compiled as a real multi-file project): every
+  // probe drives std/tests/image_api.rho — the differential PNG fixtures
+  // (real zlib streams, one row per filter, every color type, multi-IDAT),
+  // the hand-built defilter fixtures and the Paeth known answer, the
+  // round-trip and PPM laws, every operation's exact output, and the
+  // positioned error class of every failure path. Each pin also requires
+  // the driver to end at zero live objects (__rho_live_objects() == 0),
+  // so a decode, an encode or an op that leaks goes red here as well.
+  ["image/decode-law", "PROJECT image", IMAGE_OUT, 0],
+  ["image/ops-law", "PROJECT image", IMAGE_OUT, 0],
+  ["image/errors-no-leak", "PROJECT image", IMAGE_OUT, 0],
     ["fmath/f32-subnormal-bits", 'fn main() -> i32 {\n  let sub = f32_from_bits(1i32);\n  if sub.toBits() != 1 {\n    return 1;\n  }\n  if f32_from_bits(2147483647i32).toBits() != 2147483647 {\n    return 2;\n  }\n  if 7.5f32.min(2.5f32).toBits() != 1075838976 {\n    return 3;\n  }\n  0\n}\n', "", 0],
 
   // ---- division/remainder by a constant: bit-identical to the runtime div ----

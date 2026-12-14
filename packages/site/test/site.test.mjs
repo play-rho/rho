@@ -314,7 +314,7 @@ describe("built website", () => {
     // One section per std unit plus the builtins section, and a toc chip each.
     const units = [
       "base64", "bigint", "bits", "bitset", "bytesio", "checked", "csv", "deque",
-      "fmt", "hash", "hex", "inflate", "ini", "json", "math", "omap", "parse",
+      "fmt", "hash", "hex", "image", "inflate", "ini", "json", "math", "omap", "parse",
       "pqueue", "props", "random", "sort", "test", "text", "time", "wav",
     ];
     assert.equal(
@@ -445,7 +445,9 @@ describe("built website", () => {
     // seeded darts (random+fmt), the club leaderboard (sort+omap+fmt) and
     // the weather table (csv+json+parse) — the dropdown is the one consumer
     // of the whole set, and the budgets track the example set.
-    assert.ok(gzipKb("playground.js") < 176, "playground.js grew past its budget");
+    // 176 -> 177: the image pipeline (std/image: PNG encode/decode, resize,
+    // gray) joined as the fifth std-library example.
+    assert.ok(gzipKb("playground.js") < 177, "playground.js grew past its budget");
     // 1.7 -> 1.9: the worker answers export calls too — callRhoExport shares
     // nearly its whole path with executeProgram (instantiate, trap decode).
     assert.ok(gzipKb("run-worker.js") < 2, "run-worker.js grew past its budget");
@@ -828,7 +830,7 @@ describe("website in a real browser", () => {
       const units = await page.evaluate(
         "[...document.querySelectorAll('section.std-unit')].map((section) => section.id)",
       );
-      assert.equal(units.length, 25, "one section per std unit");
+      assert.equal(units.length, 26, "one section per std unit");
       const toc = await page.evaluate(
         "[...document.querySelectorAll('.std-toc a')].map((a) => a.getAttribute('href'))",
       );
