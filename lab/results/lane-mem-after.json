@@ -1,0 +1,74 @@
+{
+  "live-str21-100k": {
+    "pages": 112,
+    "bytes": 7340032,
+    "live": 0,
+    "ret": 42,
+    "msMin": 2.2511670000000024,
+    "wasm": 5392
+  },
+  "live-str46-100k": {
+    "pages": 166,
+    "bytes": 10878976,
+    "live": 0,
+    "ret": 92,
+    "msMin": 2.6380830000000017,
+    "wasm": 5420
+  },
+  "live-str109-100k": {
+    "pages": 361,
+    "bytes": 23658496,
+    "live": 0,
+    "ret": 218,
+    "msMin": 6.114125000000001,
+    "wasm": 5482
+  },
+  "live-arr-empty-50k": {
+    "pages": 69,
+    "bytes": 4521984,
+    "live": 0,
+    "ret": 0,
+    "msMin": 1.2772920000000028,
+    "wasm": 4707
+  },
+  "live-map-empty-50k": {
+    "pages": 158,
+    "bytes": 10354688,
+    "live": 0,
+    "ret": 0,
+    "msMin": 1.6741250000000036,
+    "wasm": 4774
+  },
+  "live-struct3-50k": {
+    "pages": 50,
+    "bytes": 3276800,
+    "live": 0,
+    "ret": 49999,
+    "msMin": 1.0707079999999962,
+    "wasm": 4758
+  },
+  "churn-mixed-200k": {
+    "pages": 0,
+    "bytes": 0,
+    "live": 0,
+    "ret": 16400000,
+    "msMin": 7.074417000000011,
+    "wasm": 4563
+  },
+  "soak-strings-200k": {
+    "pages": 0,
+    "bytes": 0,
+    "live": 0,
+    "ret": 2379380,
+    "msMin": 8.401083,
+    "wasm": 4935
+  },
+  "sanity-kernel": {
+    "pages": 130,
+    "bytes": 8519680,
+    "live": 0,
+    "ret": -1925435170,
+    "msMin": 10.041083000000015,
+    "wasm": 7798
+  }
+}
