@@ -1,11 +1,16 @@
 /**
- * Page script of the landing page: the Run buttons under the code cards and
- * the benchmark table. The compiler is not in this script; it is loaded on
- * first use from `compiler.js`, which sits next to this file.
+ * Engine of the landing page: the Run buttons under the code cards and the
+ * benchmark table. Every card's program is read back from its own DOM (the
+ * build placed the highlighted source there, so the page never needs a
+ * second copy of the examples); the three benchmark programs ride the page
+ * data the build generated. The compiler is not in this script; it is
+ * loaded on first use from `compiler.js`, which sits next to this file.
+ *
+ * The React route mounts this engine once the frame is on the page
+ * (app/page-frame.tsx); the i18n provider owns the language state and the
+ * document title.
  */
 
-import benchmarks from "examples:bench";
-import examples from "examples:landing";
 import {
   compileProgram,
   compilerUrl,
@@ -16,11 +21,18 @@ import {
 } from "@play-rho/playground/core";
 import { DEFAULT_LIMIT_MS, runInWorker } from "./runner.js";
 import { LANDING_COPY } from "./landing-copy.js";
-import { applyLang, initLangSwitch, initialLang, onLangChange, registerCopy, t, tf } from "./i18n.js";
+import {
+  onLangChange,
+  registerCopy,
+  registerPageTitle,
+  t,
+  tf,
+} from "./i18n.js";
 
-const programs = new Map<string, string>();
-for (const example of [...examples, ...benchmarks]) {
-  programs.set(example.file, example.program);
+/** One benchmark row's program, from the build's page data. */
+interface BenchExample {
+  file: string;
+  program: string;
 }
 
 let loading: Promise<CompilerApi> | undefined;
@@ -125,19 +137,17 @@ function showRun(output: HTMLElement, result: RunResult): void {
   }
 }
 
-/** The latest result of each card, so a language switch can re-render them. */
-const cardResults = new Map<HTMLElement, RunResult>();
-
 /**
- * The program a card runs: a referenced example file's source, or — for a
- * `data-inline` card — the card's own code text, which the build highlighted
- * in place, so reading it back yields exactly the source that is shown.
+ * The program a card runs: the card's own code text, which the build
+ * highlighted in place — reading it back yields exactly the source that is
+ * shown, whichever card shape it is.
  */
 function cardProgram(card: HTMLElement): string | undefined {
-  const file = card.dataset["example"];
-  if (file !== undefined) return programs.get(file);
   return card.querySelector<HTMLElement>(".code code")?.textContent ?? undefined;
 }
+
+/** The latest result of each card, so a language switch can re-render them. */
+const cardResults = new Map<HTMLElement, RunResult>();
 
 async function runCard(card: HTMLElement): Promise<void> {
   const output = card.querySelector<HTMLElement>(".run-output");
@@ -175,7 +185,7 @@ function setField(row: HTMLTableRowElement, field: string, text: string): void {
   }
 }
 
-function renderBenchmarkRow(row: HTMLTableRowElement): void {
+function renderBenchmarkRow(row: HTMLTableRowElement, programs: Map<string, string>): void {
   const file = row.dataset["benchmark"];
   if (file === undefined) return;
   const result = benchResults.get(file);
@@ -191,97 +201,102 @@ function renderBenchmarkRow(row: HTMLTableRowElement): void {
   setField(row, "alive", result.ok ? String(result.liveObjects ?? "?") : "–");
 }
 
-async function runBenchmarks(): Promise<void> {
-  const button = byId<HTMLButtonElement>("run-benchmarks");
-  const note = byId("bench-note");
-  button.disabled = true;
-  setDynamic(note, t("bench.working"));
-  try {
-    await compiler();
-    for (const row of benchmarkRows()) {
-      const file = row.dataset["benchmark"];
-      const program = file === undefined ? undefined : programs.get(file);
-      if (program === undefined) {
-        setField(row, "value", t("bench.missing"));
-        continue;
-      }
-      const result = await run(program);
-      if (file !== undefined) benchResults.set(file, result);
-      renderBenchmarkRow(row);
-    }
-    setDynamic(note, t("bench.measured"));
-  } catch (error) {
-    setDynamic(note, tf("card.compilerError", { error: problem(error) }));
-  } finally {
-    button.disabled = false;
+export function mountLanding(bench: BenchExample[]): void {
+  const programs = new Map<string, string>();
+  for (const example of bench) {
+    programs.set(example.file, example.program);
   }
-}
 
-for (const card of document.querySelectorAll<HTMLElement>("[data-example], [data-inline]")) {
-  card.querySelector(".btn-run")?.addEventListener("click", () => void runCard(card));
-}
-byId("run-benchmarks").addEventListener("click", () => void runBenchmarks());
-registerCopy(LANDING_COPY);
-applyLang(initialLang());
-document.title = t("landing.title");
-initLangSwitch();
-
-// A language switch re-renders the dynamic results; the idle strips and the
-// static copy swap through data-i18n on their own.
-onLangChange(() => {
-  document.title = t("landing.title");
-  for (const [card, result] of cardResults) {
-    const output = card.querySelector<HTMLElement>(".run-output");
-    if (output !== null) showRun(output, result);
-  }
-  for (const row of benchmarkRows()) renderBenchmarkRow(row);
-  const note = byId("bench-note");
-  if (note.dataset["i18n"] === undefined && benchResults.size > 0) {
-    setDynamic(note, t("bench.measured"));
-  }
-});
-
-// Fetch the compiler once the page itself is done, so the first Run is instant.
-const connection = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection;
-if (connection?.saveData !== true && "requestIdleCallback" in window) {
-  requestIdleCallback(() => {
-    compiler().catch(() => undefined);
-  });
-}
-
-/**
- * `?selftest` runs every code card and the benchmarks without a click and
- * leaves a report on the `<html>` element. The site tests read it in a real
- * browser; visitors never see it.
- */
-async function selftest(): Promise<void> {
-  const cards: Array<Record<string, string>> = [];
   for (const card of document.querySelectorAll<HTMLElement>("[data-example], [data-inline]")) {
-    await runCard(card);
-    const output = card.querySelector<HTMLElement>(".run-output");
-    cards.push({
-      file: card.dataset["example"] ?? card.dataset["name"] ?? "",
-      state: output?.dataset["state"] ?? "",
-      output: output?.textContent ?? "",
+    card.querySelector(".btn-run")?.addEventListener("click", () => void runCard(card));
+  }
+
+  async function runBenchmarks(): Promise<void> {
+    const button = byId<HTMLButtonElement>("run-benchmarks");
+    const note = byId("bench-note");
+    button.disabled = true;
+    setDynamic(note, t("bench.working"));
+    try {
+      await compiler();
+      for (const row of benchmarkRows()) {
+        const file = row.dataset["benchmark"];
+        const program = file === undefined ? undefined : programs.get(file);
+        if (program === undefined) {
+          setField(row, "value", t("bench.missing"));
+          continue;
+        }
+        const result = await run(program);
+        if (file !== undefined) benchResults.set(file, result);
+        renderBenchmarkRow(row, programs);
+      }
+      setDynamic(note, t("bench.measured"));
+    } catch (error) {
+      setDynamic(note, tf("card.compilerError", { error: problem(error) }));
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  byId("run-benchmarks").addEventListener("click", () => void runBenchmarks());
+  registerCopy(LANDING_COPY);
+  registerPageTitle("landing.title");
+
+  // A language switch re-renders the dynamic results; the idle strips and
+  // the static copy swap through data-i18n on their own.
+  onLangChange(() => {
+    for (const [card, result] of cardResults) {
+      const output = card.querySelector<HTMLElement>(".run-output");
+      if (output !== null) showRun(output, result);
+    }
+    for (const row of benchmarkRows()) renderBenchmarkRow(row, programs);
+    const note = byId("bench-note");
+    if (note.dataset["i18n"] === undefined && benchResults.size > 0) {
+      setDynamic(note, t("bench.measured"));
+    }
+  });
+
+  // Fetch the compiler once the page itself is done, so the first Run is instant.
+  const connection = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection;
+  if (connection?.saveData !== true && "requestIdleCallback" in window) {
+    requestIdleCallback(() => {
+      compiler().catch(() => undefined);
     });
   }
-  await runBenchmarks();
-  const table: Array<Record<string, string>> = benchmarkRows().map((row) => ({
-    file: row.dataset["benchmark"] ?? "",
-    ...Object.fromEntries(
-      [...row.querySelectorAll<HTMLElement>("td[data-field]")].map((cell) => [
-        cell.dataset["field"] ?? "",
-        cell.textContent ?? "",
-      ]),
-    ),
-  }));
-  document.documentElement.dataset["selftest"] = JSON.stringify({
-    cards,
-    benchmarks: table,
-    note: byId("bench-note").textContent ?? "",
-  });
-}
 
-if (new URLSearchParams(window.location.search).has("selftest")) {
-  void selftest();
+  /**
+   * `?selftest` runs every code card and the benchmarks without a click and
+   * leaves a report on the `<html>` element. The site tests read it in a
+   * real browser; visitors never see it.
+   */
+  async function selftest(): Promise<void> {
+    const cards: Array<Record<string, string>> = [];
+    for (const card of document.querySelectorAll<HTMLElement>("[data-example], [data-inline]")) {
+      await runCard(card);
+      const output = card.querySelector<HTMLElement>(".run-output");
+      cards.push({
+        file: card.dataset["example"] ?? card.dataset["name"] ?? "",
+        state: output?.dataset["state"] ?? "",
+        output: output?.textContent ?? "",
+      });
+    }
+    await runBenchmarks();
+    const table: Array<Record<string, string>> = benchmarkRows().map((row) => ({
+      file: row.dataset["benchmark"] ?? "",
+      ...Object.fromEntries(
+        [...row.querySelectorAll<HTMLElement>("td[data-field]")].map((cell) => [
+          cell.dataset["field"] ?? "",
+          cell.textContent ?? "",
+        ]),
+      ),
+    }));
+    document.documentElement.dataset["selftest"] = JSON.stringify({
+      cards,
+      benchmarks: table,
+      note: byId("bench-note").textContent ?? "",
+    });
+  }
+
+  if (new URLSearchParams(window.location.search).has("selftest")) {
+    void selftest();
+  }
 }

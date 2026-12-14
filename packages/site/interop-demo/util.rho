@@ -1,0 +1,11 @@
+// util — the innermost module of the demo project: a guard every
+// geometry helper shares. No imports of its own; the chain ends here.
+pub fn clamp(n: i32, lo: i32, hi: i32) -> i32 {
+  if n < lo {
+    lo
+  } else if n > hi {
+    hi
+  } else {
+    n
+  }
+}

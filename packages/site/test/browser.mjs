@@ -313,6 +313,9 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     ["spec-light", "/spec/", 1280, 900, "light", top],
     ["spec-dark", "/spec/", 1280, 900, "dark", top],
     ["spec-phone", "/spec/", 390, 844, "light", phoneTop],
+    ["spec-style-light", "/spec/style/", 1280, 900, "light", top],
+    ["spec-style-dark", "/spec/style/", 1280, 900, "dark", top],
+    ["spec-style-phone", "/spec/style/", 390, 844, "light", phoneTop],
     ["interop-light", "/interop/", 1280, 900, "light", undefined],
     ["interop-dark", "/interop/", 1280, 900, "dark", undefined],
     ["interop-phone", "/interop/", 390, 844, "light", phoneTop],
@@ -329,14 +332,21 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   try {
     for (const [name, path, width, height, colorScheme, region] of shots) {
       const page = await browser.open({ url: `${server.origin}${path}`, width, height, colorScheme });
+      // The pages' engines mount when the React chrome hydrates; wait for
+      // the i18n provider's ready mark before driving anything.
+      await page.waitFor("document.documentElement.dataset.i18nReady === 'true'", 30000);
       if (path === "/") {
         await page.evaluate(
           "document.querySelectorAll('.btn-run, #run-benchmarks').forEach((button) => button.click())",
         );
+        // Six cards and three benchmarks on a cold compiler fetch: the
+        // default 20s wait can be short on the first load, so give it a
+        // minute.
         await page.waitFor(
           "document.querySelectorAll('.run-output[data-state=\"done\"]').length === 6 && document.querySelector('td.pending') === null",
+          60000,
         );
-      } else if (path === "/guide/" || path === "/spec/" || path === "/examples/" || path === "/std/") {
+      } else if (path === "/guide/" || path === "/spec/" || path === "/spec/style/" || path === "/examples/" || path === "/std/") {
         // Run the first few cards so the pictures show working code, not idle strips.
         await page.evaluate(
           "[...document.querySelectorAll('.btn-run')].slice(0, 4).forEach((button) => button.click())",
