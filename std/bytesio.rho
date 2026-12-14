@@ -36,7 +36,7 @@
 // writer is a `Bytes` you append to: writeU8/writeU16/... push onto `buf`
 // and nothing else. There is no writer-side seek; build the body that needs
 // back-patching by writing pieces in order (or read back with the reader).
-// `writeBytes` copies the source bytes in; the source is not aliased.
+// `extendFrom` copies a whole source buffer in; the source is not aliased.
 //
 // STYLE NOTE for this module: tuple literals may contain direct calls to
 // module-level functions (`Result::Ok((loadLE(...), pos))` resolves fine —
@@ -53,7 +53,7 @@
 // (the writer functions' purity excludes the documented in-place mutation of
 // `buf` itself), the same input always yields the same Result, and no input
 // traps.
-// version: 1.1.0
+// version: 1.2.0
 
 // ------------------------------------------------------------- errors --
 
@@ -374,12 +374,20 @@ pub fn writeI64BE(buf: Bytes, v: i64) {
   writeU64BE(buf, v);
 }
 
-/// Append every byte of `src`, copying (later writes to either buffer do not
-/// affect the other). An empty `src` appends nothing.
-pub fn writeBytes(buf: Bytes, src: Bytes) {
+/// Append every byte of `src` to the end of `dst`, copying: the buffers
+/// stay independent, and later writes to either never affect the other.
+/// An empty `src` appends nothing; an empty `dst` ends holding a copy of
+/// `src`; both empty appends nothing. Aliasing is defined — `dst` and
+/// `src` may be the same buffer: the length is read once, so
+/// `extendFrom(b, b)` appends a copy of the original contents and `b`
+/// ends holding its old bytes twice. A caller that knows the final size
+/// builds `dst` as `Bytes.new(final size)` up front, and the appends then
+/// never reallocate — the known-size-builder law.
+pub fn extendFrom(dst: Bytes, src: Bytes) {
+  let n = src.len();
   let mut i = 0;
-  while i < src.len() {
-    buf.push(src[i]);
+  while i < n {
+    dst.push(src[i]);
     i += 1;
   }
 }

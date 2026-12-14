@@ -65,6 +65,8 @@
 
 import "hash.rho";
 
+import "bytesio.rho";
+
 // ---------------------------------------------------------------- errors --
 
 pub struct InflateErr {
@@ -816,11 +818,7 @@ pub fn zlibCompressStored(data: Bytes) -> Bytes {
   // CM = 8, CINFO = 7; FLG = 0x01 makes (CMF*256 + FLG) % 31 == 0.
   out.push(0x78);
   out.push(0x01);
-  let mut i = 0;
-  while i < body.len() {
-    out.push(body[i]);
-    i += 1;
-  }
+  bytesio::extendFrom(out, body);
   let a = hash::adler32(data);
   out.push(a >> 24 & 0xFF);
   out.push(a >> 16 & 0xFF);
@@ -845,11 +843,7 @@ pub fn gzipCompressStored(data: Bytes) -> Bytes {
   out.push(0);
   out.push(0);
   out.push(0xFF);
-  let mut i = 0;
-  while i < body.len() {
-    out.push(body[i]);
-    i += 1;
-  }
+  bytesio::extendFrom(out, body);
   let c = hash::crc32Bytes(data);
   out.push(c & 0xFF);
   out.push(c >> 8 & 0xFF);

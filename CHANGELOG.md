@@ -332,6 +332,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- `Bytes` has an extend: `bytesio::extendFrom(dst, src)` appends every byte
+  of `src` to `dst` in one call, and `writeBytes` is renamed to it (same
+  argument order, same copy law, one operation under the name the showcase
+  audit gave it). The length is read once, so aliasing is defined and
+  documented: `extendFrom(b, b)` appends a copy of the original contents
+  and `b` ends holding its old bytes twice — pinned by the bytesio driver.
+  The stored-block wrappers use it (`zlibCompressStored` and
+  `gzipCompressStored` each drop their five-line copy loop for one call;
+  the body reservation and the emitted bytes are unchanged — the gzip/zlib
+  fixture suite pins the streams bit-exactly). Callers that know the final
+  size still reserve it first (`Bytes.new(dst.len() + src.len())`), the
+  known-size-builder law the wrappers already follow.
 - Known-size `Bytes` builders preallocate. `inflate`'s stored-block writers
   size their output exactly (`deflateStoreRaw` computes `n + 5 * blocks`
   before the loop; `zlibCompressStored` and `gzipCompressStored` hoist the

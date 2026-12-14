@@ -62,6 +62,19 @@ fn showPos(r: Result[i32, bytesio::BIOErr]) -> string {
   }
 }
 
+// The buffer's bytes as decimal digits run together ("198" for 1, 9, 8);
+// every extendFrom fixture below stays single-digit so the listing reads
+// unambiguously.
+fn list(b: Bytes) -> string {
+  let mut out = "";
+  let mut i = 0;
+  while i < b.len() {
+    out += "${b[i]}";
+    i += 1;
+  }
+  out
+}
+
 // The first `n` of six spelled bytes as a fresh buffer (0 builds the
 // empty one), so the bomSkip table can name every partial mark.
 fn mk(n: i32, b0: i32, b1: i32, b2: i32, b3: i32, b4: i32, b5: i32) -> Bytes {
@@ -192,28 +205,31 @@ fn main() -> i32 {
   println("wbytes=${acc}");
   println("wback=${showL(bytesio::readI64LE(w, 14))} ${showL(bytesio::readI64BE(w, 22))}");
 
-  // writeBytes copies; the sources stay independent.
+  // extendFrom appends a whole buffer: the ordinary extend, an empty src
+  // (appends nothing), an empty dst (ends holding a copy of src), both
+  // empty, the copy law (overwriting or extending src afterwards leaves
+  // dst alone), and the aliased b+b doubling.
   let mut src = Bytes.new();
   src.push(9);
   src.push(8);
   let mut dst = Bytes.new();
   dst.push(1);
-  bytesio::writeBytes(dst, src);
-  bytesio::writeBytes(dst, Bytes.new());
+  bytesio::extendFrom(dst, src);
+  bytesio::extendFrom(dst, Bytes.new());
+  src[0] = 5;
   src.push(7);
-  let mut acc2 = "dst=";
-  let mut j = 0;
-  while j < dst.len() {
-    acc2 += "${dst[j]}";
-    j += 1;
-  }
-  let mut acc3 = " src=";
-  let mut k = 0;
-  while k < src.len() {
-    acc3 += "${src[k]}";
-    k += 1;
-  }
-  println("wb${acc2}${acc3}");
+  println("ef dst=${list(dst)} src=${list(src)}");
+  let fresh = Bytes.new();
+  bytesio::extendFrom(fresh, src);
+  println("efempty-dst=${list(fresh)}");
+  let nothing = Bytes.new();
+  bytesio::extendFrom(nothing, Bytes.new());
+  println("efboth-empty=${nothing.len()}");
+  let mut alias = Bytes.new();
+  alias.push(7);
+  alias.push(8);
+  bytesio::extendFrom(alias, alias);
+  println("efalias=${list(alias)}");
 
   // Chained decode through the cursor: a little-endian length-prefixed blob.
   let mut blob = Bytes.new();
