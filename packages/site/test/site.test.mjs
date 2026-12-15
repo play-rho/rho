@@ -358,7 +358,7 @@ describe("built website", () => {
     // One section per std unit plus the builtins section, and a toc chip each.
     const units = [
       "base64", "bigint", "bits", "bitset", "bytesio", "checked", "csv", "deque",
-      "fmt", "hash", "hex", "inflate", "ini", "json", "math", "omap", "parse",
+      "fmt", "hash", "hex", "image", "inflate", "ini", "json", "math", "omap", "parse",
       "pqueue", "props", "random", "sort", "test", "text", "time", "wav",
     ];
     assert.equal(
@@ -616,7 +616,7 @@ describe("website in a real browser", () => {
       const units = await page.evaluate(
         "[...document.querySelectorAll('section.std-unit')].map((section) => section.id)",
       );
-      assert.equal(units.length, 25, "one section per std unit");
+      assert.equal(units.length, 26, "one section per std unit");
       const toc = await page.evaluate(
         "[...document.querySelectorAll('.std-toc a')].map((a) => a.getAttribute('href'))",
       );
@@ -714,13 +714,12 @@ describe("website in a real browser", () => {
       const releases = await page.evaluate(
         "[...document.querySelectorAll('.release')].map((r) => [r.id, r.querySelector('.release-version').textContent, (r.querySelector('.release-date') ?? {textContent: ''}).textContent])",
       );
-      assert.equal(releases.length, 3, "Unreleased plus the published releases");
+      assert.equal(releases.length, 2, "Unreleased plus the published releases");
       assert.deepEqual(
         releases,
         [
           ["unreleased", "Unreleased", ""],
           ["v0.1.0-2026-12-11", "0.1.0", "2026-12-11"],
-          ["v0.1.0-2026-12-10", "0.1.0", "2026-12-10"],
         ],
         "the releases render with their versions and dates",
       );
@@ -739,12 +738,6 @@ describe("website in a real browser", () => {
       assert.deepEqual(kinds, [
         "Added",
         "Changed",
-        "Added",
-        "Changed",
-        "Fixed",
-        "Added",
-        "Changed",
-        "Fixed",
         "Added",
         "Changed",
         "Fixed",
