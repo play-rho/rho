@@ -14,3 +14,8 @@ export const results = {
   status,
   leaks: liveObjects(),
 };
+
+// The app exposes the module's surface, as a host handing the boundary to
+// its own consumers would — a vite build keeps an entry chunk's unused
+// imports out of the bundle, so the re-export is what pins them in.
+export { main, liveObjects, setWrite };
