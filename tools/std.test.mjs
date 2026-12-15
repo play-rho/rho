@@ -200,7 +200,7 @@ describe("std/sort", () => {
     for (let c = 0; c < 8; c++) {
       const n = 1 + Math.floor(rnd() * 40);
       const vals = [];
-      let lit = `  let mut a${c}: Array[i32] = array_new();\n`;
+      let lit = `  let mut a${c}: Array[i32] = Array.new();\n`;
       for (let i = 0; i < n; i++) {
         const v = Math.floor(rnd() * 20) - 10; // heavy duplication on purpose
         vals.push(v);
@@ -857,7 +857,7 @@ describe("std/hash", () => {
     let src = 'import "../hash.rho";\n\nfn main() -> i32 {\n';
     const expected = [];
     for (const buf of buffers) {
-      src += "  let mut b = bytes_new();\n";
+      src += "  let mut b = Bytes.new();\n";
       for (const byte of buf) src += `  b.push(${byte});\n`;
       src += "  println(hash::u64Hex(hash::xxh64(b)));\n";
       src += "  println(hash::u64Hex(hash::xxh64Seed(b, -7046029288634856825)));\n";
@@ -1992,7 +1992,7 @@ describe("std/bytesio", () => {
         stream.push(["i64", (BigInt(Math.floor(rnd() * 2 ** 31)) << 32n) | BigInt(Math.floor(rnd() * 2 ** 32) >>> 0), rnd() < 0.5]);
       }
     }
-    let src = 'import "../bytesio.rho";\n\nfn main() -> i32 {\n  let mut b = bytes_new();\n';
+    let src = 'import "../bytesio.rho";\n\nfn main() -> i32 {\n  let mut b = Bytes.new();\n';
     for (const [kind, v, le] of stream) {
       const fnName = { u8: "writeU8", i16: le ? "writeI16LE" : "writeI16BE", u16: le ? "writeU16LE" : "writeU16BE", i32: le ? "writeI32LE" : "writeI32BE", i64: le ? "writeI64LE" : "writeI64BE" }[kind];
       src += `  bytesio::${fnName}(b, ${v});\n`;
@@ -2089,7 +2089,7 @@ describe("std/bits", () => {
         const bitPos = Math.floor(rnd() * (total - n));
         cases.push([bitPos, n]);
       }
-      let src = 'import "../bits.rho";\nimport "../bytesio.rho";\n\nfn show64(r: Result[(i64, i32), bytesio::BioErr]) -> string {\n  match r {\n    Result::Ok((v, next)) => {\n      let out = "ok ${v}@${next}";\n      out\n    },\n    Result::Err(e) => {\n      let out = "err ${e.msg}@${e.pos}";\n      out\n    },\n  }\n}\n\nfn show32(r: Result[(i32, i32), bytesio::BioErr]) -> string {\n  match r {\n    Result::Ok((v, next)) => {\n      let out = "ok ${v}@${next}";\n      out\n    },\n    Result::Err(e) => {\n      let out = "err ${e.msg}@${e.pos}";\n      out\n    },\n  }\n}\n\nfn main() -> i32 {\n  let mut b = bytes_new();\n';
+      let src = 'import "../bits.rho";\nimport "../bytesio.rho";\n\nfn show64(r: Result[(i64, i32), bytesio::BioErr]) -> string {\n  match r {\n    Result::Ok((v, next)) => {\n      let out = "ok ${v}@${next}";\n      out\n    },\n    Result::Err(e) => {\n      let out = "err ${e.msg}@${e.pos}";\n      out\n    },\n  }\n}\n\nfn show32(r: Result[(i32, i32), bytesio::BioErr]) -> string {\n  match r {\n    Result::Ok((v, next)) => {\n      let out = "ok ${v}@${next}";\n      out\n    },\n    Result::Err(e) => {\n      let out = "err ${e.msg}@${e.pos}";\n      out\n    },\n  }\n}\n\nfn main() -> i32 {\n  let mut b = Bytes.new();\n';
       for (const byte of bytes) src += `  b.push(${byte});\n`;
       const expected = [];
       for (const [bitPos, n] of cases) {
@@ -3012,7 +3012,7 @@ describe("std/base64 and std/hex", () => {
     buffers.push(Array.from({ length: 297 }, () => Math.floor(Math.random() * 256)));
     let src = 'import "../base64.rho";\nimport "../hex.rho";\n\nfn main() -> i32 {\n';
     for (const buf of buffers) {
-      src += "  let mut b = bytes_new();\n";
+      src += "  let mut b = Bytes.new();\n";
       for (const byte of buf) src += `  b.push(${byte});\n`;
       src += '  println(base64::encode(b));\n';
       src += '  println(hex::encode(b, false));\n';
@@ -3093,7 +3093,7 @@ describe("std/base64 and std/hex", () => {
       seed = (Math.imul(seed, 1103515245) + 12345) | 0;
       buf[i] = (seed >>> 24) & 0xFF;
     }
-    let src = 'import "../base64.rho";\n\nfn main() -> i32 {\n  let mut b = bytes_new();\n  let mut seed = 123456789;\n  let mut i = 0;\n  while i < 1048576 {\n    seed = seed * 1103515245 + 12345;\n    b.push(seed >> 24 & 0xFF);\n    i += 1;\n  }\n  let enc = base64::encode(b);\n  println("encLen=${enc.len()}");\n  match base64::decode(enc) {\n    Result::Ok(back) => {\n      let mut sum = 0;\n      let mut j = 0;\n      while j < back.len() {\n        sum += back.get(j);\n        j += 1;\n      }\n      println("backLen=${back.len()} sum=${sum}");\n    },\n    Result::Err(e) => {\n      println("err ${e.msg}");\n    },\n  }\n  0\n}\n';
+    let src = 'import "../base64.rho";\n\nfn main() -> i32 {\n  let mut b = Bytes.new();\n  let mut seed = 123456789;\n  let mut i = 0;\n  while i < 1048576 {\n    seed = seed * 1103515245 + 12345;\n    b.push(seed >> 24 & 0xFF);\n    i += 1;\n  }\n  let enc = base64::encode(b);\n  println("encLen=${enc.len()}");\n  match base64::decode(enc) {\n    Result::Ok(back) => {\n      let mut sum = 0;\n      let mut j = 0;\n      while j < back.len() {\n        sum += back.get(j);\n        j += 1;\n      }\n      println("backLen=${back.len()} sum=${sum}");\n    },\n    Result::Err(e) => {\n      println("err ${e.msg}");\n    },\n  }\n  0\n}\n';
     const out = await runDriver(src, join(testsDir, "codec_1mib_gen.rho"));
     const lines = out.split("\n").filter((s) => s !== "");
     let sum = 0;
@@ -3182,7 +3182,7 @@ const utf8FeedLine = (m) => (m.err === null ? `O ${m.acc.join(".")}` : `E ${m.er
 // the first push error, finish the stream, print the mirror's line format.
 const UTF8FEED_CASE_LINE = `fn caseLine(chunks: Array[Bytes]) -> string {
   let mut f = text::utf8FeedNew();
-  let mut acc: Array[i32] = array_new();
+  let mut acc: Array[i32] = Array.new();
   let mut err = "";
   let mut c = 0;
   while c < chunks.len() {
@@ -3358,10 +3358,10 @@ describe("std/text Utf8Feed", () => {
     let n = 0;
     for (const [bytes, pat] of cases) {
       const chunks = pat === undefined ? [bytes] : splitBy(bytes, pat);
-      src += `  let mut cs${n}: Array[Bytes] = array_new();\n`;
+      src += `  let mut cs${n}: Array[Bytes] = Array.new();\n`;
       let k = 0;
       for (const chunk of chunks) {
-        src += `  let mut b${n}_${k} = bytes_new();\n`;
+        src += `  let mut b${n}_${k} = Bytes.new();\n`;
         for (const b of chunk) src += `  b${n}_${k}.push(${b});\n`;
         src += `  cs${n}.push(b${n}_${k});\n`;
         k += 1;
@@ -4029,7 +4029,7 @@ describe("std second batch: unused imports stay out of the binary", () => {
   // std/hash observation documents), and the minimum growth a real call
   // must produce.
   const CASES = [
-    ["bytesio", "bytesio::remaining(bytes_new(), 0)", 400, 1000],
+    ["bytesio", "bytesio::remaining(Bytes.new(), 0)", 400, 1000],
     ["bits", "let w = bits::putBits64MSB(bits::writerMSB(), 7, 3);\n  if bits::bitTell(w) == 3 {\n    1\n  } else {\n    0\n  }", 400, 400],
     ["deque", "deque::capacity(deque::new(0))", 400, 1000],
     ["pqueue", "if pqueue::isEmpty(pqueue::new(fn(a: i32, b: i32) -> bool {\n  a < b\n})) {\n  1\n} else {\n  0\n}", 400, 1000],
@@ -4046,7 +4046,7 @@ describe("std second batch: unused imports stay out of the binary", () => {
     // retained BioErr message literals through the edge too (measured
     // 1852 -> 1996). No bytesio CODE is retained — calling pulls the unit
     // in, and the unused bytesio row below stays at its own bound.
-    ["inflate", "match inflate::inflateRaw(bytes_new()) {\n    Result::Ok(b) => b.len(),\n    Result::Err(_) => 0,\n  }", 2400, 3000],
+    ["inflate", "match inflate::inflateRaw(Bytes.new()) {\n    Result::Ok(b) => b.len(),\n    Result::Err(_) => 0,\n  }", 2400, 3000],
   ];
   const helloOnly = compileProject("fn main() -> i32 {\n  0\n}\n", {
     path: join(root, "main.rho"),

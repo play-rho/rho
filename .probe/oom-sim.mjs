@@ -322,7 +322,7 @@ async function runProgram(name, source, expect) {
 await runProgram(
   "array-push-grow",
   `fn main() -> i32 {
-  let a: Array[i32] = array_new();
+  let a: Array[i32] = Array.new();
   let mut i = 0;
   while i < 30000 {
     a.push(i);
@@ -344,7 +344,7 @@ await runProgram(
 await runProgram(
   "map-insert-grow",
   `fn main() -> i32 {
-  let mut m: Map[i32, i32] = map_new();
+  let mut m: Map[i32, i32] = Map.new();
   let mut i = 0;
   while i < 8000 {
     m.set(i, i * 3);
@@ -404,7 +404,7 @@ await runProgram(
 await runProgram(
   "closure-alloc-grow",
   `fn main() -> i32 {
-  let fns: Array[() -> i32] = array_new();
+  let fns: Array[() -> i32] = Array.new();
   let mut i = 0;
   while i < 3000 {
     let mut x = i;
@@ -426,7 +426,7 @@ await runProgram(
 await runProgram(
   "post-oom-churn",
   `fn main() -> i32 {
-  let big: Array[i32] = array_new();
+  let big: Array[i32] = Array.new();
   let mut i = 0;
   while i < 20000 {
     big.push(i);
@@ -435,7 +435,7 @@ await runProgram(
   let mut s = 0;
   let mut k = 0;
   while k < 5000 {
-    let a: Array[i32] = array_new();
+    let a: Array[i32] = Array.new();
     a.push(k);
     s += a.get(0);
     let t = "x" + "y";
@@ -451,7 +451,7 @@ await runProgram(
 // Mode probes: what the REAL (unpatched) module does when rho.oom returns.
 {
   const result = compile(`fn main() -> i32 {
-  let a: Array[i32] = array_new();
+  let a: Array[i32] = Array.new();
   let mut i = 0;
   while i < 100000 {
     a.push(i);
@@ -484,7 +484,7 @@ await runProgram(
 // Control: the shipped contract — aborting host call surfaces RhoOOM.
 {
   const result = compile(`fn main() -> i32 {
-  let a: Array[i32] = array_new();
+  let a: Array[i32] = Array.new();
   let mut i = 0;
   while i < 100000 {
     a.push(i);
