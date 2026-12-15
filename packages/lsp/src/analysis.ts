@@ -6313,12 +6313,22 @@ export interface QuickFix {
 const TURBOFISH_MESSAGE_MARKER = "explicit type argument";
 /** The unknown-name diagnostics a rename suggestion can repair. */
 const UNKNOWN_NAME_MESSAGE = /^(?:undefined variable|undefined function|unknown type) '([^']+)'$/;
+/**
+ * The naming-lint (W0201) diagnostics a rename-to-the-suggested-spelling fix
+ * can repair. Every W0201 warning ends with the checker's `(write '...')`
+ * clause — the style-guide spelling of the name it warns on — and names the
+ * offending identifier in its leading quotes. A warning without the clause
+ * (`__`, a keyword-shaped suggestion) has nothing usable to rename to.
+ */
+const NAMING_LINT_MESSAGE =
+  /^'([^']+)' (?:carries an underscore|is not PascalCase) — .*spec\/style\.md's naming laws \(write '([^']+)'\)$/;
 
 /**
  * The mechanical fixes for a batch of diagnostics: the turbofish shape
  * (`f[T](x)` — rho infers type arguments, so the bracket group can go),
- * unknown names with exactly one close candidate (a rename to it), and the
- * handler adds missing-import suggestions on top (they need the file system).
+ * unknown names with exactly one close candidate (a rename to it), naming
+ * warnings (a rename to the suggested spelling), and the handler adds
+ * missing-import suggestions on top (they need the file system).
  * Every fix carries a real edit over an exact span; diagnostics that match no
  * known shape get no fix.
  */
@@ -6332,6 +6342,8 @@ export function quickFixesFor(doc: AnalysisDoc, diagnostics: LspDiagnostic[]): Q
     }
     const rename = renameSuggestionFix(doc, diagnostic);
     if (rename !== null) fixes.push(rename);
+    const naming = namingLintFix(doc, diagnostic);
+    if (naming !== null) fixes.push(naming);
   }
   return fixes;
 }
@@ -6453,6 +6465,80 @@ function renameSuggestionFix(doc: AnalysisDoc, diagnostic: LspDiagnostic): Quick
     kind: "quickfix",
     diagnostic,
     edit: { range: spanToRange(doc.text, token.span), newText: candidate },
+  };
+}
+
+/**
+ * Whether `suggested` already names something the renamed symbol's new
+ * spelling could reach, at the declaration's site: a visible local, a
+ * module-level declaration, an enum variant, a builtin, a module an import
+ * binds (its file's stem) or one of the project's loaded modules. On top of
+ * the scope-level names, every identifier the enclosing function — its header
+ * included — already spells counts: a same- or nested-scope binding of the
+ * suggestion would be shadowed or re-bound from the renamed declaration on,
+ * silently changing what its neighbors mean. Conservative by design — a legal
+ * shadowing in a sibling scope refuses too — because a wrong mechanical
+ * rename is worse than silence.
+ */
+function suggestedNameTaken(doc: AnalysisDoc, offset: number, suggested: string): boolean {
+  if (candidateNamesAt(doc, offset).includes(suggested)) return true;
+  const enclosingFn = findEnclosingFn(doc.module, offset);
+  if (enclosingFn !== undefined) {
+    for (const token of doc.tokens) {
+      if (
+        token.kind === "Ident" &&
+        token.text === suggested &&
+        token.span.start >= enclosingFn.span.start &&
+        token.span.end <= enclosingFn.span.end
+      ) {
+        return true;
+      }
+    }
+  }
+  for (const item of doc.module.items) {
+    if (item.kind !== "ImportDecl") continue;
+    const stem = item.path.slice(
+      Math.max(item.path.lastIndexOf("/"), item.path.lastIndexOf("\\")) + 1,
+    );
+    const module = stem.endsWith(".rho") ? stem.slice(0, -".rho".length) : stem;
+    if (module === suggested) return true;
+  }
+  return doc.project?.modules.some((m) => m.name === suggested) ?? false;
+}
+
+/**
+ * The fix for a W0201 naming warning: rename the declaration to the spelling
+ * the warning itself suggests (`(write 'textSub')`), every reference inside
+ * the document included, through the same rename machinery the interactive
+ * rename runs on (`renameEditsAt` — file-local references, declaration first).
+ * The rename refuses — no fix — when the suggested spelling is already taken
+ * in scope (a duplicate definition is not a mechanical repair), when the
+ * tokens under the diagnostic no longer spell the warned name (a stale
+ * diagnostic), or when the symbol is not renamable there (an impl or trait
+ * method: occurrences resolve through the receiver's type, which the scope
+ * walk does not cover). The suggested spelling is the checker's own — the
+ * warning carries it — so the fix and the lint can never disagree about what
+ * the style guide wants.
+ */
+function namingLintFix(doc: AnalysisDoc, diagnostic: LspDiagnostic): QuickFix | null {
+  const match = NAMING_LINT_MESSAGE.exec(diagnostic.message);
+  if (match === null) return null;
+  const name = match[1]!;
+  const suggested = match[2]!;
+  if (suggested === name) return null;
+  if (validateRenameName(suggested) !== undefined) return null;
+  const start = positionToOffset(doc.text, diagnostic.range.start);
+  const token = findTokenAtOffset(doc.tokens, doc.text, start);
+  if (token === undefined || token.kind !== "Ident" || token.text !== name) return null;
+  if (suggestedNameTaken(doc, token.span.start, suggested)) return null;
+  const edits = renameEditsAt(doc, spanToRange(doc.text, token.span).start, suggested);
+  if (edits.length === 0) return null;
+  return {
+    title: `Rename to '${suggested}'`,
+    kind: "quickfix",
+    diagnostic,
+    edit: edits[0]!,
+    extraEdits: edits.slice(1),
   };
 }
 
