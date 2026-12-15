@@ -667,7 +667,9 @@ describe("built website", () => {
     // interop3 composite-boundary entry joins Added (70.17 measured after
     // the merge), then the std/nn entry (69.83 measured on lane-nn).
     // 70 -> 71: the stack of the four crosses 70 (70.17 measured on HEAD).
-    assert.ok(gzipKb("changelog") < 71, "changelog grew past its budget");
+    // 71 -> 73: the modules-x-WASI entry joins Added and the probe-pin heal
+    // joins Fixed (71.55 measured on the merged tree).
+    assert.ok(gzipKb("changelog") < 73, "changelog grew past its budget");
     assert.ok(gzipKb("interop") < 17, "interop grew past its budget");
     // The playground: CodeMirror 6, the language services shared with the
     // LSP, the completion popup, hover, squiggles, rename, quick fixes, the
