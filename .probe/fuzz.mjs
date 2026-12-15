@@ -1105,6 +1105,24 @@ function genDeferredInitProgram(r) {
   const dcv = r.int(1, 9);
   main += `  let d7: i32;\n  d7 = ${dcv};\n  let h = fn(p: i32) -> i32 {\n    return p + d7;\n  };\n  x0 += h(1);\n`;
   x0 += dcv + 1;
+  // Deferred-init lets inside NESTED blocks: an if-branch declares, assigns
+  // and reads before the branch ends, and a for-loop body re-declares the
+  // same-named binding per iteration (each iteration assigns before it
+  // reads).
+  const dnv = r.int(1, 20);
+  main += `  if 1 == 1 {\n    let d8: i32;\n    d8 = ${dnv};\n    x0 += d8 * 3;\n  }\n`;
+  x0 += dnv * 3;
+  const dnl = r.int(1, 4);
+  let loopSum = 0;
+  for (let i = 0; i < dnl; i++) loopSum += i * 5 + 1;
+  main += `  for i in 0..${dnl} {\n    let d9: i32;\n    d9 = i * 5 + 1;\n    x0 += d9;\n  }\n`;
+  x0 += loopSum;
+  // A nested block shadowing a deferred name from the outer scope: the
+  // inner declare-assign-read pair must not touch the outer binding.
+  const outerV = r.int(1, 15);
+  const innerV = r.int(1, 15);
+  main += `  let dsh: i32;\n  dsh = ${outerV};\n  if 2 > 1 {\n    let dsh: i32;\n    dsh = ${innerV};\n    x0 += dsh;\n  }\n  x0 += dsh;\n`;
+  x0 += innerV + outerV;
   main += `  return x0;\n}\n`;
   return { src: sprinkleComment(r, main), expect: x0 };
 }
@@ -1462,6 +1480,10 @@ function genStress(r) {
 
 // ---------- multi-file ----------
 function genMulti(r) {
+  // One project in three exercises the module-qualified surfaces: struct
+  // literals through a path (plain and generic-with-explicit-args) and
+  // qualified overload call sites, all against a sibling module.
+  if (r.chance(0.34)) return genQualifiedProject(r);
   const nFiles = r.int(2, 4);
   const files = [];
   const names = r.shuffle(["alpha", "beta", "gamma", "delta"]).slice(0, nFiles);
@@ -1484,6 +1506,71 @@ function genMulti(r) {
   }
   files.push(["main.rho", sprinkleComment(r, `${mainImports}fn main() -> i32 {\n${mainCalls}  return 0;\n}\n`)]);
   return files;
+}
+
+/**
+ * The module-qualified surfaces of a project: `vec.rho` declares a plain
+ * struct, a generic struct and an overload pair; main constructs through
+ * the path in both literal spellings (`vec::Point { ... }`,
+ * `vec::Pair[i32] { ... }`), annotates with a qualified generic type, and
+ * calls both overload members qualified. Every value folds into main's
+ * return so the run oracle still pins the whole graph; the structs drop at
+ * scope exit, so the leak check stays at zero.
+ */
+function genQualifiedProject(r) {
+  const x = r.int(1, 9);
+  const y = r.int(1, 9);
+  const a = r.int(1, 9);
+  const b = r.int(1, 9);
+  const s1 = r.pick(["ab", "xyz"]);
+  const s2 = r.pick(["q", "rst"]);
+  const mod = [
+    "pub struct Point {",
+    "  x: i32,",
+    "  y: i32,",
+    "}",
+    "",
+    "pub struct Pair[T] {",
+    "  a: T,",
+    "  b: T,",
+    "}",
+    "",
+    "pub fn g(v: Point) -> i32 {",
+    "  v.x * 10 + v.y",
+    "}",
+    "",
+    "pub fn g(p: i32, q: i32) -> i32 {",
+    "  p * 100 + q",
+    "}",
+    "",
+    "pub fn len2(p: Pair[string]) -> i32 {",
+    "  p.a.len() * 10 + p.b.len()",
+    "}",
+    "",
+  ].join("\n");
+  const main = [
+    'import "vec.rho";',
+    "",
+    "fn main() -> i32 {",
+    `  let p = vec::Point { x: ${x}, y: ${y} };`,
+    `  let pr = vec::Pair[i32] { a: ${a}, b: ${b} };`,
+    `  let ps: vec::Pair[string] = vec::Pair[string] { a: "${s1}", b: "${s2}" };`,
+    "  let _ = pr.a + pr.b;",
+    `  return vec::g(p) * 100000 + vec::g(${a}, ${b}) * 100 + vec::len2(ps);`,
+    "}",
+    "",
+  ].join("\n");
+  // The JS mirror of main: the qualified literal's fields feed the struct
+  // overload, the scalars feed the arity overload, and the string pair
+  // feeds the generic-instance method calls.
+  const expect = ((x * 10 + y) * 100000 + (a * 100 + b) * 100 + (s1.length * 10 + s2.length)) | 0;
+  return {
+    files: [
+      ["vec.rho", sprinkleComment(r, mod)],
+      ["main.rho", sprinkleComment(r, main)],
+    ],
+    expect,
+  };
 }
 
 // ---------- oracles ----------
@@ -1987,7 +2074,9 @@ async function fuzzSeed(r, seed, mode, label) {
   } else if (mode === "stress") {
     await fuzzOne(r, seed, "stress", genStress(r), label);
   } else if (mode === "multi") {
-    const files = genMulti(r);
+    const gen = genMulti(r);
+    const files = Array.isArray(gen) ? gen : gen.files;
+    const expect = Array.isArray(gen) ? undefined : gen.expect;
     const table = new Map(files);
     const root = table.get("main.rho");
     try {
@@ -1998,6 +2087,9 @@ async function fuzzSeed(r, seed, mode, label) {
       const res = pc.result;
       if (res.ok) {
         const orig = await runCompiled(res.wasm, label, seed, "multi", files.map((f) => f[0]).join(", "));
+        if (orig !== null && expect !== undefined && BigInt(orig.ret) !== BigInt(expect)) {
+          fail(label, seed, "multi", files.map((f) => f[1]).join("\n---\n"), `miscompile: main()=${orig.ret}, mirror=${expect}`);
+        }
         // The whole project goes through the formatter: every file must
         // satisfy the structural contract, and when formatting changed any
         // file, the reformatted project must compile and behave identically.
