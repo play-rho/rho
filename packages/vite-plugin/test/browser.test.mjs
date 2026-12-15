@@ -1,0 +1,313 @@
+/**
+ * Browser E2E for @play-rho/vite-plugin — the build output in a real page.
+ *
+ * The Node suite (plugin.test.mjs) executes every build in Node, where the
+ * generated module's bytes loader takes its fs branch; the browser branch —
+ * `fetch` of the emitted wasm asset by the chunk's own URL, the path every
+ * real vite app takes — had no coverage. These tests close that gap:
+ *
+ * 1. A real `vite build` of the fixture app (and of the std-importing
+ *    fixture), served over local HTTP on an ephemeral port, loaded in
+ *    headless Chrome through the DevTools protocol (test/browser.mjs).
+ * 2. Asserted in the page: the glue instantiates under top-level await,
+ *    each pub fn answers with its documented boundary type (i32, i64 as a
+ *    bigint, f64, a string through the rich-extern wrapper), setWrite
+ *    captures the program output, the heap drains after main
+ *    (liveObjects() === 0), and exactly one .wasm asset was fetched over
+ *    HTTP by its build-mode URL.
+ *
+ * Like the site suite: without a Chrome or Chromium on the machine
+ * (RHO_BROWSER selects one) these tests skip, visibly in the summary.
+ */
+
+import { describe, it, before, after } from "node:test";
+import assert from "node:assert/strict";
+import { createReadStream, existsSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { extname, join, normalize, sep } from "node:path";
+import { fileURLToPath } from "node:url";
+import { build } from "vite";
+import { rhoPlugin } from "../dist/index.js";
+import { findBrowser, launchBrowser } from "./browser.mjs";
+
+const FIXTURE = fileURLToPath(new URL("./fixture", import.meta.url));
+const STD_FIXTURE = fileURLToPath(new URL("./fixture-std", import.meta.url));
+
+/**
+ * Build an app into a fresh temp dir, its entry and plugin options given —
+ * the same shape plugin.test.mjs builds with, and the same signature a web
+ * app's vite.config would produce.
+ */
+async function buildApp(root, input, pluginOptions) {
+  const outDir = mkdtempSync(join(tmpdir(), "rho-vite-browser-"));
+  await build({
+    root,
+    logLevel: "silent",
+    plugins: [rhoPlugin(pluginOptions)],
+    build: {
+      outDir,
+      emptyOutDir: true,
+      target: "es2022",
+      rollupOptions: {
+        input,
+        output: { entryFileNames: "[name].js" },
+        preserveEntrySignatures: "strict",
+      },
+    },
+  });
+  return outDir;
+}
+
+/**
+ * The loader page the harness serves at `/`: it imports the built entry
+ * (the chunk a real app would load) and parks the module object on window
+ * for the in-page assertions. Not part of the vite build output — written
+ * beside it after the build.
+ */
+function writeLoaderPage(outDir) {
+  writeFileSync(
+    join(outDir, "index.html"),
+    [
+      "<!doctype html>",
+      "<!-- The test harness's loader page, not a build artifact: it imports",
+      "     the built entry so the page holds the module the tests drive. -->",
+      '<html><head><meta charset="utf-8"></head><body>',
+      '<script type="module">',
+      '  import("./index.js").then(',
+      '    (mod) => { window.__mod = mod; document.documentElement.dataset.ready = "true"; },',
+      '    (error) => { window.__error = String(error?.stack ?? error); document.documentElement.dataset.ready = "true"; },',
+      "  );",
+      "</script>",
+      "</body></html>",
+      "",
+    ].join("\n"),
+  );
+}
+
+const MIME = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".wasm": "application/wasm",
+  ".json": "application/json; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+};
+
+/** Resolve a request path inside `root`, or null when it escapes or is missing. */
+function resolveFile(root, urlPath) {
+  let decoded;
+  try {
+    decoded = decodeURIComponent(urlPath.split("?")[0]);
+  } catch {
+    return null;
+  }
+  const base = root.endsWith(sep) ? root : root + sep;
+  let file = join(root, normalize(decoded).replace(/^[/\\]+/, ""));
+  if (file === root) file = join(root, "index.html");
+  return file.startsWith(base) && existsSync(file) && statSync(file).isFile() ? file : null;
+}
+
+/** Serve a build output on 127.0.0.1 with an ephemeral port; `{ origin, close }`. */
+async function startStaticServer(root) {
+  const server = createServer((request, response) => {
+    const file = resolveFile(root, request.url ?? "/");
+    if (file === null) {
+      response.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
+      response.end("Not found");
+      return;
+    }
+    response.writeHead(200, {
+      "Content-Type": MIME[extname(file)] ?? "application/octet-stream",
+      "Cache-Control": "no-store",
+    });
+    createReadStream(file).pipe(response);
+  });
+  await new Promise((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", resolve);
+  });
+  return {
+    origin: `http://127.0.0.1:${server.address().port}`,
+    close: () =>
+      new Promise((resolve) => {
+        server.closeAllConnections();
+        server.close(resolve);
+      }),
+  };
+}
+
+/**
+ * Serve a build output and load it in a fresh page; resolves with the
+ * page already holding the built module at `window.__mod` (the loader
+ * page's import is the top-level-await instantiation itself).
+ */
+async function loadBuild(browser, outDir) {
+  writeLoaderPage(outDir);
+  const server = await startStaticServer(outDir);
+  let page;
+  try {
+    page = await browser.open({ url: `${server.origin}/` });
+    await page.waitFor("document.documentElement.dataset.ready === 'true'", 30000);
+    const failure = await page.evaluate("window.__error ?? null");
+    assert.equal(failure, null, `the built module failed to instantiate in the page:\n${failure}`);
+    return { server, page };
+  } catch (error) {
+    await page?.close().catch(() => undefined);
+    await server.close();
+    throw error;
+  }
+}
+
+/** Close what loadBuild opened. */
+async function closeBuild({ server, page }) {
+  await page.close().catch(() => undefined);
+  await server.close();
+}
+
+/** The emitted `app` wasm asset's file name in a build output. */
+function wasmAssetName(outDir) {
+  const assets = readdirSync(join(outDir, "assets"));
+  const name = assets.find((file) => file.startsWith("app") && file.endsWith(".wasm"));
+  assert.ok(name, `no app wasm asset in ${assets.join(", ")}`);
+  return name;
+}
+
+describe("@play-rho/vite-plugin in a browser", () => {
+  const executable = findBrowser();
+  const skip = executable === undefined ? "no Chrome or Chromium found (set RHO_BROWSER)" : false;
+  let browser;
+
+  before(async () => {
+    if (executable === undefined) return;
+    browser = await launchBrowser(executable);
+  });
+
+  after(async () => {
+    await browser?.close();
+  });
+
+  it("a real vite build instantiates in the page: every boundary type answers, output is captured, and the wasm asset loads by its build URL", { skip }, async () => {
+    const outDir = await buildApp(FIXTURE, join(FIXTURE, "index.ts"), { externs: "./rho-env.ts" });
+    try {
+      const loaded = await loadBuild(browser, outDir);
+      try {
+        const { page } = loaded;
+        // Calling the exports inside the page: the scalars cross in both
+        // directions, the string comes back through the rich-extern glue,
+        // a fresh writer captures a second main() run, and the resource
+        // timing records the wasm asset's HTTP fetch.
+        const report = await page.evaluate(`(() => {
+          const mod = window.__mod;
+          const captured = [];
+          mod.setWrite((text) => { captured.push(text); });
+          const status = mod.main();
+          const wasmUrls = performance.getEntriesByType("resource")
+            .map((entry) => entry.name)
+            .filter((name) => name.endsWith(".wasm"));
+          return {
+            surface: ["twice", "greet", "total", "half", "main", "liveObjects", "setWrite"].every(
+              (name) => typeof mod[name] === "function",
+            ),
+            i32: [mod.twice(21), mod.twice(-5)],
+            i64: mod.total(20n).toString(),
+            i64Type: typeof mod.total(1n),
+            f64: mod.half(2.5),
+            string: mod.greet("browser"),
+            status,
+            printed: captured.join(""),
+            leaks: mod.liveObjects(),
+            wasmUrl: wasmUrls.length === 1 ? wasmUrls[0] : null,
+          };
+        })()`);
+
+        // The module instantiated (the loader page's dynamic import runs the
+        // glue's top-level await) and exposes the documented surface.
+        assert.equal(report.surface, true, "every documented export is a function in the page");
+
+        // The boundary types, called in the page: i32 round trips (the
+        // extern env.scale doubles before the *2), i64 crosses as a bigint
+        // exactly, f64 keeps its fraction, and the string return arrives
+        // decoded through the glue's rich-value wrappers.
+        assert.deepEqual(report.i32, [84, -20], "i32 round trips");
+        assert.equal(report.i64, "210", "i64 round trips");
+        assert.equal(report.i64Type, "bigint", "i64 answers as a bigint");
+        assert.equal(report.f64, 1.25, "f64 round trips");
+        assert.equal(report.string, "<<rho:browser>>", "the string return crosses as a rich value");
+
+        // setWrite captured the second main() run's output; the heap is
+        // empty again after main.
+        assert.equal(report.status, 24, "main() answers its status");
+        assert.equal(report.printed, "rho ready\n", "setWrite captured the program output");
+        assert.equal(report.leaks, 0, "liveObjects() === 0 after main");
+
+        // The build-mode bytes loader: exactly one .wasm was fetched over
+        // HTTP, by the emitted asset's URL relative to the chunk.
+        assert.ok(report.wasmUrl !== null, `the wasm asset must be fetched by URL, got: ${report.wasmUrl}`);
+        assert.equal(
+          report.wasmUrl.endsWith(wasmAssetName(outDir)),
+          true,
+          `the fetched URL is the emitted asset: ${report.wasmUrl}`,
+        );
+
+        // The results object the entry computed during instantiation agrees
+        // with what the Node suite pinned for the same build.
+        const results = await page.evaluate(
+          "(() => { const r = window.__mod.results; return { ...r, summed: r.summed.toString() }; })()",
+        );
+        assert.deepEqual(results, {
+          doubled: 84,
+          hello: "<<rho:vite>>",
+          summed: "55",
+          status: 24,
+          printed: "rho ready\n",
+          leaks: 0,
+        });
+
+        // Nothing errored or failed to load in the page.
+        assert.deepEqual(page.problems, []);
+      } finally {
+        await closeBuild(loaded);
+      }
+    } finally {
+      rmSync(outDir, { recursive: true, force: true, maxRetries: 5 });
+    }
+  });
+
+  it("the std-importing fixture runs in the browser through the builtin std, its wasm fetched by the build URL", { skip }, async () => {
+    // Default options: the std root is the builtin @play-rho/cli/std
+    // resolution, registered exactly as for a Node build — proof the
+    // stdRoot path holds in a browser bundle too.
+    const outDir = await buildApp(STD_FIXTURE, join(STD_FIXTURE, "index.ts"), {});
+    try {
+      const loaded = await loadBuild(browser, outDir);
+      try {
+        const { page } = loaded;
+        const report = await page.evaluate(`(() => {
+          const mod = window.__mod;
+          const captured = [];
+          mod.setWrite((text) => { captured.push(text); });
+          const status = mod.main();
+          const wasmUrls = performance.getEntriesByType("resource")
+            .map((entry) => entry.name)
+            .filter((name) => name.endsWith(".wasm"));
+          return {
+            printed: captured.join(""),
+            status,
+            leaks: mod.liveObjects(),
+            wasmUrl: wasmUrls.length === 1 ? wasmUrls[0] : null,
+          };
+        })()`);
+        assert.equal(report.printed, "176\n[72686f]\n", "the std import produced the documented output");
+        assert.equal(report.status, 0, "main() answers its status");
+        assert.equal(report.leaks, 0, "liveObjects() === 0 after main");
+        assert.ok(report.wasmUrl !== null, "the wasm asset was fetched by its build URL");
+        assert.equal(report.wasmUrl.endsWith(wasmAssetName(outDir)), true, report.wasmUrl);
+        assert.deepEqual(page.problems, []);
+      } finally {
+        await closeBuild(loaded);
+      }
+    } finally {
+      rmSync(outDir, { recursive: true, force: true, maxRetries: 5 });
+    }
+  });
+});
