@@ -783,8 +783,6 @@ describe("website in a real browser", () => {
       assert.deepEqual(kinds, [
         "Added",
         "Changed",
-        "Added",
-        "Changed",
         "Fixed",
         "Added",
         "Changed",

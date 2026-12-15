@@ -538,363 +538,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   function, struct and impl bodies. The client declares snippet support
   truthfully instead of relying on the server's guess.
 
-### Changed
-
-- Audit round-2 std cleanups, behavior-identical and driver-pinned:
-  fmt and props cut through std/text's substring (private copies
-  deleted; fmt's unused-import dce bound moves 400 -> 700, measured
-  292 -> 608), text::padStart repeats its pad column once, dsp's
-  fft/ifft and parse's parseI32/parseI32In use `?`, omapKeys and
-  omapValues iterate for-in, bigint's bare `Some` sites spell
-  `Option::Some`, and the per-char append sites are mapped in
-  lab/notes/std-string-append-sites.md for a future lever.
-- Bulk copy/fill recognition (bulkcopy.ts): a counting loop whose body
-  moves bytes between two byte collections under bounds the analysis
-  has already proven becomes one `memory.copy`, and a counting loop
-  storing one loop-invariant byte becomes one `memory.fill`. Both fire
-  only where the sites carry the bounds elision's `_unchecked` names —
-  a checked site refuses silently and keeps its per-access checks —
-  and the copy helper keeps the scalar loop's own byte order for the
-  one overlap direction where memmove would differ from ascending
-  reads-then-writes, so every fire is byte-exact. The PNG inflate row
-  copy is the target idiom; frame-scale A/B (contended machine,
-  quiet re-take owed): copy -92%, fill -95%. Probes pin the fire, the
-  overlap law and the emitted call shape (`opt/bytecopy-*`).
-- `rho fmt` sorts import runs: consecutive imports separated by nothing
-  but whitespace and comments come out as one canonical block — sorted
-  by the path as written, no empty lines inside, the run staying where
-  the author put it. Comments keep the import they describe across the
-  reorder; one the reorder cannot attribute leaves the file exactly as
-  written (never-lose-a-comment). The fuzz oracle folds import runs the
-  same way. The whole tree takes the new form.
-- The website's compiler bundle stops being a barrel. `assets/compiler.js`
-  is loaded by URL, so nothing could tree-shake its `export *`: the dts
-  generator, the wasm host and the trap constants shipped twice — in the
-  bundle and again in the page chunks that import them at their own bundle
-  time. It now exports exactly the names the pages read off it (the
-  compile/check pipelines, the language services' `check`, the highlighter
-  trio, `formatResult`, the diagnostic locators, `readRhoAbi`, `VERSION`):
-  128.26 -> 124.89 KB gzip measured, back under the budget the barrel had
-  quietly crossed.
-- The fir kernel's gap closes: 2.33x -> 1.28x against Rust (provisional,
-  contended machine; quiet re-take owed). Two levers, both in the
-  compiler's emit planner. The sign-fix fold: `b = x as i64; if x < 0
-  { b += 2^32 }` is spelled-out zero extension — sext plus the
-  conditional 2^32 add IS `i64.extend_i32_u` — so the comparison, its
-  constant and the whole branch are not emitted (purely positional
-  deletions, every value bit-identical). fir's checksum loop was
-  branch-bound: the sign of a random f32 flips the branch every
-  iteration and the mispredictions dominated the loop. The address
-  walkers share: strength-reduction sites whose address forms differ by
-  a constant keep one address register with the delta folded into the
-  memarg offset, anchored at the group's smallest constant so every
-  offset stays non-negative (fir's tap loop: 4 walkers -> 2). Two
-  further transforms — accumulator-chain fusion and while-condition
-  inversion — measured real but could not fit under the compiler
-  bundle's 128 KB gzip cap and were reverted with their laws documented
-  in lab/notes/perf8-fir-gap.md for a re-land when the budget moves.
-  White-box probes pin both landed levers (`opt/signfix-fires`,
-  `opt/walker-share-irshape`).
-- The coverage audit's ranked gaps close. The language server answers
-  identifier completions only outside prose — a request inside a comment or a
-  string's text gets nothing (interpolation parts still complete), guarded at
-  the request layer so the editor bundle pays zero bytes. std/json's nine
-  hand-rolled parse-error branches, std/time's bad-offset branches and
-  std/csv's after-closing-quote text all pin their exact `msg@pos`; `rho
-  test`'s semantics are pinned (without an `// expect:` header a non-zero
-  `main` return never fails a run — the exit code reports test outcomes);
-  `rho doc --builtins --out <file>` writes byte-identical output. The two
-  audit suspicions the compiler survived are now pinned: an overload set
-  called inside a generic body picks per instance (every monomorphized
-  instance deep-clones its body, so a `T`-typed argument is concrete at
-  body-check time), and the weak-aware last-use veto holds when a closure
-  env carries a `weak[S]`. Three claimcheck probes join (weak/closure-env,
-  match-arm closures, dyn boxes across while reassignment); the formatter's
-  wrap-inside-wrap shapes are pinned, including the one diagnosed wart: an
-  overlong call chain splits its final empty argument list, gaining nothing.
-- The website is re-platformed onto React 19 and React Router v8 with
-  prerender: ten routes (landing, playground, guide, spec, spec/style,
-  interop, examples, std, api, changelog) build to static index.html files
-  under the /rho/ sub-path, one vite chunk per route beside a shared runtime
-  chunk (~110 KB gzip — the honest fixed cost of React, documented in the
-  budget comments; the old single docs.js split so each page loads only
-  itself). Page bodies still come from the same build-time sources — the
-  repo's examples, the std unit sources, `rho doc`'s generator, CHANGELOG.md,
-  the spec markdown — and postprocess throws on any URL that is not
-  relative or does not resolve. The i18n dictionary, the theme toggle, the
-  mobile drawer and Cmd+K search survive as React chrome; the playground
-  page still mounts the framework-free @play-rho/playground engine; the
-  interop page proves @play-rho/vite-plugin by building a real three-file
-  rho project through rhoPlugin() at build time; and /spec/style renders
-  the new style guide. Zero links to markdown sources and zero git-clone
-  copy anywhere — the install story is `npm install -g @play-rho/cli`,
-  `npm install @play-rho/compiler`, `npm install -D @play-rho/vite-plugin`.
-- `rho run --extern [<namespace>=]<module.mjs>` provides the host functions a
-  program's extern declarations import, so an `extern "env" fn now() -> f64;`
-  program runs from the CLI for the first time. The shim ES module's default
-  export, when an object, is the namespace's function table, otherwise its
-  named exports are; an extern declared in an imported file binds the shim's
-  plain name (its `file::` qualification is rho-internal) and an export
-  spelled with the exact wasm field wins. Functions cross as raw wasm
-  imports — i64 as `BigInt`, rich `string`/`Bytes` as the heap pointer under
-  the shim's own borrow/alloc law — a wanted function no shim exports is one
-  clean error naming every missing pair (checked before instantiate), the
-  host's own namespaces refuse the flag, and `--wasmtime` cannot link host
-  functions. `rho test` keeps its no-imports text engine.
-- The vite plugin registers the builtin `std` dependency for project
-  compiles and the standalone declarations path, so a vite app's
-  `import "std/json";` resolves like the CLI's. Its `stdRoot` option picks
-  the shipped directory (default), a vendored root, or `null` to switch the
-  builtin off. The plugin reuses `@play-rho/cli/std` — no new dependency.
-- `demo/js-caller` is the as-if-installed JavaScript story: three rho
-  modules plus `std/fmt`, `rho build --web --dts`, and a `@ts-check` caller
-  that imports the generated glue and resolves the generated declarations
-  (a deliberately mis-typed call fails `tsc`). Wired into the test harness.
-
-- The five snake_case builtin method spellings are camelCase, and nothing
-  answers the old ones: `char_at` -> `charAt`, `chars_count` -> `charsCount`,
-  `is_nan` -> `isNaN`, `is_infinite` -> `isInfinite`, `into_bytes` ->
-  `intoBytes` (the qualified form follows: `string::intoBytes`). Breaking,
-  with no aliases — nothing is published yet. The bare snake builtins
-  (`str_len`, `array_new`, ...) stay as accepted aliases, and `is_finite` /
-  `is_normal` keep their method spelling for now. The standard library and
-  its own naming ride the same pass: `bytesio::BIOErr` is `BioErr` (the
-  style guide capitalizes acronyms once), std/props' private `text_sub` is
-  `textSub`, and the examples' snake helpers (`classify_token`,
-  `glyph_class`, `twice_area`, the two benchmarks' entry points) are
-  camelCase.
-- The checker speaks the style guide: warning `W0201` (the diagnostics
-  table's first warning family after the `W0200` fallback) fires once per
-  declaration on an underscore inside a function, method, parameter or
-  local name, and on a type, trait or enum member that is not PascalCase
-  with acronyms capitalized once — `CSVParser` warns (write `CsvParser`),
-  `JErr`, `WFrame` and `BitR` do not. `self`, the discard wildcard `_` and
-  the accepted bare builtins keep their spellings; `extern` names mirror
-  the host ABI and are not judged; file stems stay with the project
-  driver. The warning cites spec/style.md's naming laws, carries a
-  suggested spelling where one exists, shows in `rho check` output and in
-  the language server as a Warning-severity diagnostic, and never fails a
-  compile.
-- Every `W0201` warning now ends with the suggested spelling it carries —
-  `(write 'textSub')` on the camelCase warnings, exactly as the PascalCase
-  ones already did — and the language server turns the clause into a
-  quickfix: "Rename to 'textSub'", renaming the declaration and every
-  reference in the open file through the interactive rename's own
-  machinery. The fix refuses when the suggested spelling is already taken
-  in scope (a duplicate definition is not a mechanical repair), when the
-  tokens under the warning no longer spell the warned name (a stale
-  diagnostic), and on impl or trait methods (their occurrences resolve
-  through the receiver's type, which the scope walk does not cover);
-  `__` and a keyword-shaped suggestion (`_if`) carry no clause and so get
-  no fix. The playground's fix strip offers the same action — the server
-  and the page read the same `quickFixesFor` engine.
-- The formatter breaks lines at a print width of 100 columns: the argument
-  lists of calls and `fn` declarations (one argument per line, trailing
-  commas, the closer back at the header's own indentation), collection and
-  struct literals (one element or field per line), and the top-level
-  operators of a binary chain, which stay at the end of their line — the
-  shape pressing Enter after `&&`, `->` or `=` asks of the editors, and the
-  playground's Enter and the extension's indentation rules now follow (an
-  operator ending indents the next line; a closing bracket or `else` takes
-  the unit back). The `?` of a try operator and the `while`/`if`/`match`
-  headers measure the line they share with their block's opening brace. A
-  line whose overflow no break point can shorten — a long string literal, a
-  long import path — keeps its one-line form, and a comment the printer
-  cannot place still leaves the whole file untouched. `std/`, the demos and
-  the examples were re-formatted to the new width; every program compiles
-  and runs exactly as before, and the example headers are byte-identical.
-  compiler.js grows 125.51 -> 126.21 KB gzip with the wrapping (the budget
-  comment in the site's suite records why 126 could not hold).
-
-- The instance contract is written down and pinned by probes: an instance
-  is reusable after a trap inside an exported call, but never pristine —
-  each trap strands exactly one object (the call's parameter copy), the
-  pages never grow across trap/reuse cycles, and a host that needs a clean
-  slate instantiates fresh. Two instances of one module share nothing
-  (independent heaps and counters), a main-less library build imports
-  nothing and instantiates on the bare host with an empty import object,
-  and the memory configuration (`initialPages`/`maxPages`/`fixedMemory`)
-  reports exactly what it declares. `instantiateRho` now accepts
-  `compile(...).wasm` directly under `tsc --strict` — the documented flow
-  needs no `new Uint8Array(wasm)` ceremony (the DOM lib's narrowed
-  `BufferSource` was the mismatch; the host parameter widened, with the
-  reasoning in a comment and a real-consumer tsc test).
-- `Bytes` has an extend: `bytesio::extendFrom(dst, src)` appends every byte
-  of `src` to `dst` in one call, and `writeBytes` is renamed to it (same
-  argument order, same copy law, one operation under the name the showcase
-  audit gave it). The length is read once, so aliasing is defined and
-  documented: `extendFrom(b, b)` appends a copy of the original contents
-  and `b` ends holding its old bytes twice — pinned by the bytesio driver.
-  The stored-block wrappers use it (`zlibCompressStored` and
-  `gzipCompressStored` each drop their five-line copy loop for one call;
-  the body reservation and the emitted bytes are unchanged — the gzip/zlib
-  fixture suite pins the streams bit-exactly). Callers that know the final
-  size still reserve it first (`Bytes.new(dst.len() + src.len())`), the
-  known-size-builder law the wrappers already follow.
-- Diagnostic codes re-numbered into a documented, gap-free family scheme
-  (messages byte-identical — only codes moved). Codes were already grouped by
-  phase into blocks (lexer `E0001`-`E0009`, parser `E0100`, checker/driver
-  `E02xx`, emit `E0900`, warnings `W02xx`), but every checker error spoke with
-  one `E0200` voice, leaving `E0203`-`E0209` an unexplained hole. The checker's
-  lump is now split into family codes, each raise site carrying exactly one:
-  `E0203` deferred init / use-before-assign, `E0204` match patterns and
-  exhaustiveness, `E0205` calls / overloads / builtin argument errors,
-  `E0206` traits / impls / `dyn` / method resolution, `E0207` generics /
-  inference / instantiation limits, `E0208` closures / captures, `E0209`
-  checker-level module/path rules. Kept as they were: the lexer codes,
-  `E0008` (the phase-wide truncation note), `E0100`, `E0200` itself (now the
-  documented fallback voice for general type/binding errors and anything a
-  site does not place in a family), the export/extern boundary pair
-  `E0201`/`E0202`, the project driver's `E0210`-`E0212`, the emit tripwire
-  `E0900`, and the warning voice `W0200`. Old-to-new, by what a diagnostic
-  says: "not assigned yet" `E0200`→`E0203`; match/pattern/variant-in-pattern/
-  destructuring errors `E0200`→`E0204`; "not callable" / "undefined function" /
-  "expects N arguments" / "no overload" / builtin-signature and enum-constructor
-  call errors `E0200`→`E0205`; trait/impl/method/dyn and operator-overload-impl
-  errors `E0200`→`E0206`; "cannot infer" / type-argument and type-parameter
-  errors / instantiation runaway `E0200`→`E0207`; "moved into a closure" /
-  method-value capture errors `E0200`→`E0208`; unsupported imports and
-  malformed `A::B::C` paths `E0200`→`E0209`. Everything else keeps `E0200`.
-  The policy — phase blocks, one code per family, contiguous allocation,
-  numbers never reused or skipped — is now spelled out in the spec's
-  Diagnostics section (mirrored on the website), and the whole set is pinned by
-  a new drift census (`packages/compiler/test/diagnostics-codes.test.ts`)
-  that walks the compiled diagnostic surface and fails if it, the exported
-  table and either spec page ever disagree. The table itself is now data:
-  the new `@play-rho/compiler/diagnostics` subpath exports one row per
-  allocated code (phase, family, summary, example message) alongside the
-  `builtins-doc` tables. Downstream surfaces pick the codes up: the
-  playground's problems list badges each diagnostic with its muted family
-  code (`LocatedDiagnostic` now carries `code`), and the LSP's published
-  diagnostics keep carrying codes end-to-end (pinned by a new lsp test).
-
-- Known-size `Bytes` builders preallocate. `inflate`'s stored-block writers
-  size their output exactly (`deflateStoreRaw` computes `n + 5 * blocks`
-  before the loop; `zlibCompressStored` and `gzipCompressStored` hoist the
-  body and size header + checksum), `wav::write` sizes `44 + data + pad`,
-  and the three UTF-8 encoders (`hash`, `hex`, `base64`) reserve the
-  character count as a lower bound. Output bytes are unchanged everywhere;
-  what moves is peak memory — an 8 MiB stored block no longer walks the
-  doubling chain while its source stays live (473 pages ≈ 29.5 MiB of
-  transient realloc copies avoided at that scale, pinned by a memory-pages
-  probe).
-- Unused std imports drag only the dependency's retained string literals,
-  not its code — the tree-shaking law holds (no unreachable function
-  survives in the module), but `import "hash.rho";` with no call now keeps
-  hash's pull on `text`'s literal pool, roughly +0.3 KB per unused import
-  of the three modules that gained a `text::utf8Push` dependency. The DCE
-  size bounds in the std test re-measured accordingly.
-- The dogfood pass: `std` now speaks the idioms it ships. Ten
-  `Result::Err(e) => Result::Err(e)` arms flatten to `?` (the 18-line
-  `read64MSB` split becomes two lines), deferred initialization replaces
-  dummy-plus-`mut` in `fmt::decompose` and `math`'s reduce/fmod/atan/asin/
-  atan2 paths, nineteen `let temp = …; return temp;` ceremonies return
-  directly, json's `parseLit`/`parseLit5` collapse into the arity overload
-  the feature was built for, the three private `utf8Push` copies call
-  `text::utf8Push`, and `bits` calls `bytesio`'s now-public `loadLE`/`loadBE`
-  instead of repeating them. Six `pub` functions with zero consumers since
-  birth are gone (`ini`'s `sectionCount`/`keyCount`/`sectionNameBytes`,
-  `props`' `genU32`/`genI64`, `time`'s `wholeSeconds`). Every rewrite was
-  output-identical against its unedited twin, and the flagship demo teaches
-  the current language: `rholex` lost its last 35 pre-sugar spellings,
-  `json.test.rho` its 40 (78 sites across the demo tree), and the
-  done-flag dances break directly from their match arms.
-
-- The builtin constructor specs (`Array.new()`, `Map.new()`, `Set.new()`,
-  `Bytes.new()` / `Bytes.new(n)`) live in `builtins-doc.ts` beside the
-  function and method tables they document, under the same laws: the data is
-  pure and import-safe, a spec naming a builtin that does not exist throws
-  at import, and a test compiles every spelled form at its arity through the
-  real checker — the language server's local copy is gone, so completion,
-  hover and the rendered API reference cannot drift apart.
-
-- `rho build --dts` and `rho package` (with `dts = true`) no longer skip an
-  imports-only module: a module whose boundary is its externs used to write
-  nothing ("exports no functions to declare") even though ABI version 4's
-  import table describes the typed `RhoImports` interface a host author
-  needs. The gate now writes when either side of the boundary declares
-  something; a module with neither still skips, and the imports-only write
-  reports itself ("wrote out.d.ts (the module's RhoImports interface)").
-- The type checker's messages speak in the user's terms, audited across 28
-  representative mistakes: block diagnostics name their context
-  (`else branch: expected 'i32', found 'string'`, `function body: …`,
-  `loop body: …`), immutable assignments state the concrete rewrite
-  (`change its declaration to 'let mut x'`; parameters and `for` variables
-  get their own sentence), non-exhaustive matches carry the `'_ =>;` hint
-  the struct and bool matches already had, unknown generic types stop
-  drifting from the expression-position wording, the seven type-arity
-  templates collapse onto one, `Name::Variant` on a non-enum explains the
-  `::` law instead of reading like a resolver bug, and the numeric-suffix
-  and import-resolution failures gained their next-step hints. Message
-  codes, spans and severities are untouched; a new diagnostics-quality
-  suite pins the audited corpus.
-- Two optimizer passes join the backend. Induction-address strength
-  reduction (strength.ts): in a counting loop whose element-access sites the
-  hoist pass claimed, a site's index must resolve to the affine form
-  `m * i + R` over the induction; the pass then keeps ONE i32 address
-  register per site, initialized before the loop and stepped at the
-  induction's step, and the emitter emits a single `local.get` where the
-  full address chain used to go. The start value must dominate the loop —
-  any control flow between the init write and the loop refuses the loop —
-  and checked sites keep their index operand for the bounds check and trap
-  record. Bulk-fill (bulkfill.ts): the prefill idiom — a fresh array or
-  Bytes allocation followed by a straight-line counting push loop storing
-  ONE uniform-byte constant — rewrites to one call of a new `__rho_*_fill_new`
-  helper that allocates exactly like the ordinary allocation and paints the
-  data with a single `memory.fill` (the counter must be dead after the
-  loop; a computed or non-uniform value leaves the loop untouched).
-  Measured in lab/results/lane-sr.json, goldens bit-exact throughout:
-  luma runs 2.88 -> 2.68x against Rust and its memory growth falls
-  344 -> 129 pages (the module is 167 bytes smaller — one raw_alloc at
-  final capacity instead of growth churn), fir 2.49 -> 2.44x, mandel and
-  fnv hold parity.
-- `Array[byte]` is byte-packed: element i lives at data + i, one byte per
-  element — the same layout `Bytes` always had — instead of one byte riding a
-  4-byte word slot. Element access expands to `i32.load8_u`/`i32.store8` with
-  no index scaling; the runtime gains the width-suffixed `rho_array_new1`/
-  `push1`/`pop1` (+ `_b`) and the byte-element snapshot helpers
-  (`rho_set_elems1`, `rho_map_keys1`, `rho_map_values1`, + `_b`); byte arrays
-  carry their own disposal tag so their element buffers recycle at cap * 1
-  (the shared scalar-array tag stated cap * 4, a free-list class above the
-  block's true capacity — the one layout the walk's understate-only law could
-  not cover). A store through a byte array keeps the value's low eight bits,
-  so the planner elides a `(x & 255) as byte` feeding a byte-element store —
-  the store needs neither the mask nor the cast. The boundary ABI changes
-  with the layout: `rho_abi_alloc` kind 3 allocates `max(len, 4)` byte-packed
-  slots under the new `ARRAY_BYTE_TYPE_TAG` (rho ABI version 3), the web
-  glue's `Array[byte]` parameters fill contiguously and its `Array[byte]`
-  results and views come back as `Uint8Array` instead of `Uint32Array`, and
-  the per-kind length bound becomes the shared i32 byte ceiling. Kernel
-  effect: the luma fill/reduce loops drop the per-element scaling and the
-  mask, and byte-array memory growth falls 4x (luma 1368 -> 344 pages).
-- The loop-invariant hoist accepts loops containing bounds-elided (proven
-  in-range) stores. The elision renames a store to its `*_unchecked` twin;
-  the hoist used to read the same name as the user-facing `setUnchecked`
-  builtin (an unproven index, a possible header clobber) and rejected the
-  whole loop — it now distinguishes the elided sites by their `elided` flag
-  and hoists their receiver's data pointer like any checked store's, since a
-  proven in-bounds store writes element data and never a header.
-- The RC-insert pass adopts owned operand temps into borrowed-twin runtime
-  calls: a two-heap-operand call (string equality, `str.len`, array push)
-  whose argument is a call result, a static string or a concatenation temp
-  now rides the borrowed twin with one explicit post-call drop replacing the
-  one the owned twin's body performed — what makes a mixed call (a dup'd
-  element temp beside an owned local) sound. The per-kind operand-mention
-  switch and the IR tree walk collapsed into `instrLocalMentions` and the
-  shared `walkInstrs`. Five white-box shape probes pin the landed elisions
-  at the emitted call-site level: a regression that reverts an elision goes
-  RED even though the program still runs clean.
-- `@play-rho/vite-plugin` becomes publishable: the `private` flag is gone,
-  the duplicate `@play-rho/cli` dependency (listed in both `dependencies`
-  and `devDependencies`) now rides only in `dependencies`, and the package
-  gains the `prepublishOnly` gate the other public packages carry. A new
-  release gate (`tools/publish.test.mjs`) packs all five public packages
-  and audits the tarballs: only dist output, README and LICENSE ride along,
-  `workspace:^` ranges come out substituted, every `exports`/`bin` target
-  exists inside the archive, each bin keeps its node shebang, and the
-  website and the VS Code extension stay pinned private.
-
-### Added
 
 - `std/image` — PNG and PPM images in pure rho. `decodePng` reads bit depth 8
   in gray, gray+alpha, RGB, RGBA and palette, de-filters all five PNG filter
@@ -1554,6 +1197,361 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   inputs; the unit version bumps to 1.1.0 (fmt joins it).
 
 ### Changed
+
+- Audit round-2 std cleanups, behavior-identical and driver-pinned:
+  fmt and props cut through std/text's substring (private copies
+  deleted; fmt's unused-import dce bound moves 400 -> 700, measured
+  292 -> 608), text::padStart repeats its pad column once, dsp's
+  fft/ifft and parse's parseI32/parseI32In use `?`, omapKeys and
+  omapValues iterate for-in, bigint's bare `Some` sites spell
+  `Option::Some`, and the per-char append sites are mapped in
+  lab/notes/std-string-append-sites.md for a future lever.
+- Bulk copy/fill recognition (bulkcopy.ts): a counting loop whose body
+  moves bytes between two byte collections under bounds the analysis
+  has already proven becomes one `memory.copy`, and a counting loop
+  storing one loop-invariant byte becomes one `memory.fill`. Both fire
+  only where the sites carry the bounds elision's `_unchecked` names —
+  a checked site refuses silently and keeps its per-access checks —
+  and the copy helper keeps the scalar loop's own byte order for the
+  one overlap direction where memmove would differ from ascending
+  reads-then-writes, so every fire is byte-exact. The PNG inflate row
+  copy is the target idiom; frame-scale A/B (contended machine,
+  quiet re-take owed): copy -92%, fill -95%. Probes pin the fire, the
+  overlap law and the emitted call shape (`opt/bytecopy-*`).
+- `rho fmt` sorts import runs: consecutive imports separated by nothing
+  but whitespace and comments come out as one canonical block — sorted
+  by the path as written, no empty lines inside, the run staying where
+  the author put it. Comments keep the import they describe across the
+  reorder; one the reorder cannot attribute leaves the file exactly as
+  written (never-lose-a-comment). The fuzz oracle folds import runs the
+  same way. The whole tree takes the new form.
+- The website's compiler bundle stops being a barrel. `assets/compiler.js`
+  is loaded by URL, so nothing could tree-shake its `export *`: the dts
+  generator, the wasm host and the trap constants shipped twice — in the
+  bundle and again in the page chunks that import them at their own bundle
+  time. It now exports exactly the names the pages read off it (the
+  compile/check pipelines, the language services' `check`, the highlighter
+  trio, `formatResult`, the diagnostic locators, `readRhoAbi`, `VERSION`):
+  128.26 -> 124.89 KB gzip measured, back under the budget the barrel had
+  quietly crossed.
+- The fir kernel's gap closes: 2.33x -> 1.28x against Rust (provisional,
+  contended machine; quiet re-take owed). Two levers, both in the
+  compiler's emit planner. The sign-fix fold: `b = x as i64; if x < 0
+  { b += 2^32 }` is spelled-out zero extension — sext plus the
+  conditional 2^32 add IS `i64.extend_i32_u` — so the comparison, its
+  constant and the whole branch are not emitted (purely positional
+  deletions, every value bit-identical). fir's checksum loop was
+  branch-bound: the sign of a random f32 flips the branch every
+  iteration and the mispredictions dominated the loop. The address
+  walkers share: strength-reduction sites whose address forms differ by
+  a constant keep one address register with the delta folded into the
+  memarg offset, anchored at the group's smallest constant so every
+  offset stays non-negative (fir's tap loop: 4 walkers -> 2). Two
+  further transforms — accumulator-chain fusion and while-condition
+  inversion — measured real but could not fit under the compiler
+  bundle's 128 KB gzip cap and were reverted with their laws documented
+  in lab/notes/perf8-fir-gap.md for a re-land when the budget moves.
+  White-box probes pin both landed levers (`opt/signfix-fires`,
+  `opt/walker-share-irshape`).
+- The coverage audit's ranked gaps close. The language server answers
+  identifier completions only outside prose — a request inside a comment or a
+  string's text gets nothing (interpolation parts still complete), guarded at
+  the request layer so the editor bundle pays zero bytes. std/json's nine
+  hand-rolled parse-error branches, std/time's bad-offset branches and
+  std/csv's after-closing-quote text all pin their exact `msg@pos`; `rho
+  test`'s semantics are pinned (without an `// expect:` header a non-zero
+  `main` return never fails a run — the exit code reports test outcomes);
+  `rho doc --builtins --out <file>` writes byte-identical output. The two
+  audit suspicions the compiler survived are now pinned: an overload set
+  called inside a generic body picks per instance (every monomorphized
+  instance deep-clones its body, so a `T`-typed argument is concrete at
+  body-check time), and the weak-aware last-use veto holds when a closure
+  env carries a `weak[S]`. Three claimcheck probes join (weak/closure-env,
+  match-arm closures, dyn boxes across while reassignment); the formatter's
+  wrap-inside-wrap shapes are pinned, including the one diagnosed wart: an
+  overlong call chain splits its final empty argument list, gaining nothing.
+- The website is re-platformed onto React 19 and React Router v8 with
+  prerender: ten routes (landing, playground, guide, spec, spec/style,
+  interop, examples, std, api, changelog) build to static index.html files
+  under the /rho/ sub-path, one vite chunk per route beside a shared runtime
+  chunk (~110 KB gzip — the honest fixed cost of React, documented in the
+  budget comments; the old single docs.js split so each page loads only
+  itself). Page bodies still come from the same build-time sources — the
+  repo's examples, the std unit sources, `rho doc`'s generator, CHANGELOG.md,
+  the spec markdown — and postprocess throws on any URL that is not
+  relative or does not resolve. The i18n dictionary, the theme toggle, the
+  mobile drawer and Cmd+K search survive as React chrome; the playground
+  page still mounts the framework-free @play-rho/playground engine; the
+  interop page proves @play-rho/vite-plugin by building a real three-file
+  rho project through rhoPlugin() at build time; and /spec/style renders
+  the new style guide. Zero links to markdown sources and zero git-clone
+  copy anywhere — the install story is `npm install -g @play-rho/cli`,
+  `npm install @play-rho/compiler`, `npm install -D @play-rho/vite-plugin`.
+- `rho run --extern [<namespace>=]<module.mjs>` provides the host functions a
+  program's extern declarations import, so an `extern "env" fn now() -> f64;`
+  program runs from the CLI for the first time. The shim ES module's default
+  export, when an object, is the namespace's function table, otherwise its
+  named exports are; an extern declared in an imported file binds the shim's
+  plain name (its `file::` qualification is rho-internal) and an export
+  spelled with the exact wasm field wins. Functions cross as raw wasm
+  imports — i64 as `BigInt`, rich `string`/`Bytes` as the heap pointer under
+  the shim's own borrow/alloc law — a wanted function no shim exports is one
+  clean error naming every missing pair (checked before instantiate), the
+  host's own namespaces refuse the flag, and `--wasmtime` cannot link host
+  functions. `rho test` keeps its no-imports text engine.
+- The vite plugin registers the builtin `std` dependency for project
+  compiles and the standalone declarations path, so a vite app's
+  `import "std/json";` resolves like the CLI's. Its `stdRoot` option picks
+  the shipped directory (default), a vendored root, or `null` to switch the
+  builtin off. The plugin reuses `@play-rho/cli/std` — no new dependency.
+- `demo/js-caller` is the as-if-installed JavaScript story: three rho
+  modules plus `std/fmt`, `rho build --web --dts`, and a `@ts-check` caller
+  that imports the generated glue and resolves the generated declarations
+  (a deliberately mis-typed call fails `tsc`). Wired into the test harness.
+
+- The five snake_case builtin method spellings are camelCase, and nothing
+  answers the old ones: `char_at` -> `charAt`, `chars_count` -> `charsCount`,
+  `is_nan` -> `isNaN`, `is_infinite` -> `isInfinite`, `into_bytes` ->
+  `intoBytes` (the qualified form follows: `string::intoBytes`). Breaking,
+  with no aliases — nothing is published yet. The bare snake builtins
+  (`str_len`, `array_new`, ...) stay as accepted aliases, and `is_finite` /
+  `is_normal` keep their method spelling for now. The standard library and
+  its own naming ride the same pass: `bytesio::BIOErr` is `BioErr` (the
+  style guide capitalizes acronyms once), std/props' private `text_sub` is
+  `textSub`, and the examples' snake helpers (`classify_token`,
+  `glyph_class`, `twice_area`, the two benchmarks' entry points) are
+  camelCase.
+- The checker speaks the style guide: warning `W0201` (the diagnostics
+  table's first warning family after the `W0200` fallback) fires once per
+  declaration on an underscore inside a function, method, parameter or
+  local name, and on a type, trait or enum member that is not PascalCase
+  with acronyms capitalized once — `CSVParser` warns (write `CsvParser`),
+  `JErr`, `WFrame` and `BitR` do not. `self`, the discard wildcard `_` and
+  the accepted bare builtins keep their spellings; `extern` names mirror
+  the host ABI and are not judged; file stems stay with the project
+  driver. The warning cites spec/style.md's naming laws, carries a
+  suggested spelling where one exists, shows in `rho check` output and in
+  the language server as a Warning-severity diagnostic, and never fails a
+  compile.
+- Every `W0201` warning now ends with the suggested spelling it carries —
+  `(write 'textSub')` on the camelCase warnings, exactly as the PascalCase
+  ones already did — and the language server turns the clause into a
+  quickfix: "Rename to 'textSub'", renaming the declaration and every
+  reference in the open file through the interactive rename's own
+  machinery. The fix refuses when the suggested spelling is already taken
+  in scope (a duplicate definition is not a mechanical repair), when the
+  tokens under the warning no longer spell the warned name (a stale
+  diagnostic), and on impl or trait methods (their occurrences resolve
+  through the receiver's type, which the scope walk does not cover);
+  `__` and a keyword-shaped suggestion (`_if`) carry no clause and so get
+  no fix. The playground's fix strip offers the same action — the server
+  and the page read the same `quickFixesFor` engine.
+- The formatter breaks lines at a print width of 100 columns: the argument
+  lists of calls and `fn` declarations (one argument per line, trailing
+  commas, the closer back at the header's own indentation), collection and
+  struct literals (one element or field per line), and the top-level
+  operators of a binary chain, which stay at the end of their line — the
+  shape pressing Enter after `&&`, `->` or `=` asks of the editors, and the
+  playground's Enter and the extension's indentation rules now follow (an
+  operator ending indents the next line; a closing bracket or `else` takes
+  the unit back). The `?` of a try operator and the `while`/`if`/`match`
+  headers measure the line they share with their block's opening brace. A
+  line whose overflow no break point can shorten — a long string literal, a
+  long import path — keeps its one-line form, and a comment the printer
+  cannot place still leaves the whole file untouched. `std/`, the demos and
+  the examples were re-formatted to the new width; every program compiles
+  and runs exactly as before, and the example headers are byte-identical.
+  compiler.js grows 125.51 -> 126.21 KB gzip with the wrapping (the budget
+  comment in the site's suite records why 126 could not hold).
+
+- The instance contract is written down and pinned by probes: an instance
+  is reusable after a trap inside an exported call, but never pristine —
+  each trap strands exactly one object (the call's parameter copy), the
+  pages never grow across trap/reuse cycles, and a host that needs a clean
+  slate instantiates fresh. Two instances of one module share nothing
+  (independent heaps and counters), a main-less library build imports
+  nothing and instantiates on the bare host with an empty import object,
+  and the memory configuration (`initialPages`/`maxPages`/`fixedMemory`)
+  reports exactly what it declares. `instantiateRho` now accepts
+  `compile(...).wasm` directly under `tsc --strict` — the documented flow
+  needs no `new Uint8Array(wasm)` ceremony (the DOM lib's narrowed
+  `BufferSource` was the mismatch; the host parameter widened, with the
+  reasoning in a comment and a real-consumer tsc test).
+- `Bytes` has an extend: `bytesio::extendFrom(dst, src)` appends every byte
+  of `src` to `dst` in one call, and `writeBytes` is renamed to it (same
+  argument order, same copy law, one operation under the name the showcase
+  audit gave it). The length is read once, so aliasing is defined and
+  documented: `extendFrom(b, b)` appends a copy of the original contents
+  and `b` ends holding its old bytes twice — pinned by the bytesio driver.
+  The stored-block wrappers use it (`zlibCompressStored` and
+  `gzipCompressStored` each drop their five-line copy loop for one call;
+  the body reservation and the emitted bytes are unchanged — the gzip/zlib
+  fixture suite pins the streams bit-exactly). Callers that know the final
+  size still reserve it first (`Bytes.new(dst.len() + src.len())`), the
+  known-size-builder law the wrappers already follow.
+- Diagnostic codes re-numbered into a documented, gap-free family scheme
+  (messages byte-identical — only codes moved). Codes were already grouped by
+  phase into blocks (lexer `E0001`-`E0009`, parser `E0100`, checker/driver
+  `E02xx`, emit `E0900`, warnings `W02xx`), but every checker error spoke with
+  one `E0200` voice, leaving `E0203`-`E0209` an unexplained hole. The checker's
+  lump is now split into family codes, each raise site carrying exactly one:
+  `E0203` deferred init / use-before-assign, `E0204` match patterns and
+  exhaustiveness, `E0205` calls / overloads / builtin argument errors,
+  `E0206` traits / impls / `dyn` / method resolution, `E0207` generics /
+  inference / instantiation limits, `E0208` closures / captures, `E0209`
+  checker-level module/path rules. Kept as they were: the lexer codes,
+  `E0008` (the phase-wide truncation note), `E0100`, `E0200` itself (now the
+  documented fallback voice for general type/binding errors and anything a
+  site does not place in a family), the export/extern boundary pair
+  `E0201`/`E0202`, the project driver's `E0210`-`E0212`, the emit tripwire
+  `E0900`, and the warning voice `W0200`. Old-to-new, by what a diagnostic
+  says: "not assigned yet" `E0200`→`E0203`; match/pattern/variant-in-pattern/
+  destructuring errors `E0200`→`E0204`; "not callable" / "undefined function" /
+  "expects N arguments" / "no overload" / builtin-signature and enum-constructor
+  call errors `E0200`→`E0205`; trait/impl/method/dyn and operator-overload-impl
+  errors `E0200`→`E0206`; "cannot infer" / type-argument and type-parameter
+  errors / instantiation runaway `E0200`→`E0207`; "moved into a closure" /
+  method-value capture errors `E0200`→`E0208`; unsupported imports and
+  malformed `A::B::C` paths `E0200`→`E0209`. Everything else keeps `E0200`.
+  The policy — phase blocks, one code per family, contiguous allocation,
+  numbers never reused or skipped — is now spelled out in the spec's
+  Diagnostics section (mirrored on the website), and the whole set is pinned by
+  a new drift census (`packages/compiler/test/diagnostics-codes.test.ts`)
+  that walks the compiled diagnostic surface and fails if it, the exported
+  table and either spec page ever disagree. The table itself is now data:
+  the new `@play-rho/compiler/diagnostics` subpath exports one row per
+  allocated code (phase, family, summary, example message) alongside the
+  `builtins-doc` tables. Downstream surfaces pick the codes up: the
+  playground's problems list badges each diagnostic with its muted family
+  code (`LocatedDiagnostic` now carries `code`), and the LSP's published
+  diagnostics keep carrying codes end-to-end (pinned by a new lsp test).
+
+- Known-size `Bytes` builders preallocate. `inflate`'s stored-block writers
+  size their output exactly (`deflateStoreRaw` computes `n + 5 * blocks`
+  before the loop; `zlibCompressStored` and `gzipCompressStored` hoist the
+  body and size header + checksum), `wav::write` sizes `44 + data + pad`,
+  and the three UTF-8 encoders (`hash`, `hex`, `base64`) reserve the
+  character count as a lower bound. Output bytes are unchanged everywhere;
+  what moves is peak memory — an 8 MiB stored block no longer walks the
+  doubling chain while its source stays live (473 pages ≈ 29.5 MiB of
+  transient realloc copies avoided at that scale, pinned by a memory-pages
+  probe).
+- Unused std imports drag only the dependency's retained string literals,
+  not its code — the tree-shaking law holds (no unreachable function
+  survives in the module), but `import "hash.rho";` with no call now keeps
+  hash's pull on `text`'s literal pool, roughly +0.3 KB per unused import
+  of the three modules that gained a `text::utf8Push` dependency. The DCE
+  size bounds in the std test re-measured accordingly.
+- The dogfood pass: `std` now speaks the idioms it ships. Ten
+  `Result::Err(e) => Result::Err(e)` arms flatten to `?` (the 18-line
+  `read64MSB` split becomes two lines), deferred initialization replaces
+  dummy-plus-`mut` in `fmt::decompose` and `math`'s reduce/fmod/atan/asin/
+  atan2 paths, nineteen `let temp = …; return temp;` ceremonies return
+  directly, json's `parseLit`/`parseLit5` collapse into the arity overload
+  the feature was built for, the three private `utf8Push` copies call
+  `text::utf8Push`, and `bits` calls `bytesio`'s now-public `loadLE`/`loadBE`
+  instead of repeating them. Six `pub` functions with zero consumers since
+  birth are gone (`ini`'s `sectionCount`/`keyCount`/`sectionNameBytes`,
+  `props`' `genU32`/`genI64`, `time`'s `wholeSeconds`). Every rewrite was
+  output-identical against its unedited twin, and the flagship demo teaches
+  the current language: `rholex` lost its last 35 pre-sugar spellings,
+  `json.test.rho` its 40 (78 sites across the demo tree), and the
+  done-flag dances break directly from their match arms.
+
+- The builtin constructor specs (`Array.new()`, `Map.new()`, `Set.new()`,
+  `Bytes.new()` / `Bytes.new(n)`) live in `builtins-doc.ts` beside the
+  function and method tables they document, under the same laws: the data is
+  pure and import-safe, a spec naming a builtin that does not exist throws
+  at import, and a test compiles every spelled form at its arity through the
+  real checker — the language server's local copy is gone, so completion,
+  hover and the rendered API reference cannot drift apart.
+
+- `rho build --dts` and `rho package` (with `dts = true`) no longer skip an
+  imports-only module: a module whose boundary is its externs used to write
+  nothing ("exports no functions to declare") even though ABI version 4's
+  import table describes the typed `RhoImports` interface a host author
+  needs. The gate now writes when either side of the boundary declares
+  something; a module with neither still skips, and the imports-only write
+  reports itself ("wrote out.d.ts (the module's RhoImports interface)").
+- The type checker's messages speak in the user's terms, audited across 28
+  representative mistakes: block diagnostics name their context
+  (`else branch: expected 'i32', found 'string'`, `function body: …`,
+  `loop body: …`), immutable assignments state the concrete rewrite
+  (`change its declaration to 'let mut x'`; parameters and `for` variables
+  get their own sentence), non-exhaustive matches carry the `'_ =>;` hint
+  the struct and bool matches already had, unknown generic types stop
+  drifting from the expression-position wording, the seven type-arity
+  templates collapse onto one, `Name::Variant` on a non-enum explains the
+  `::` law instead of reading like a resolver bug, and the numeric-suffix
+  and import-resolution failures gained their next-step hints. Message
+  codes, spans and severities are untouched; a new diagnostics-quality
+  suite pins the audited corpus.
+- Two optimizer passes join the backend. Induction-address strength
+  reduction (strength.ts): in a counting loop whose element-access sites the
+  hoist pass claimed, a site's index must resolve to the affine form
+  `m * i + R` over the induction; the pass then keeps ONE i32 address
+  register per site, initialized before the loop and stepped at the
+  induction's step, and the emitter emits a single `local.get` where the
+  full address chain used to go. The start value must dominate the loop —
+  any control flow between the init write and the loop refuses the loop —
+  and checked sites keep their index operand for the bounds check and trap
+  record. Bulk-fill (bulkfill.ts): the prefill idiom — a fresh array or
+  Bytes allocation followed by a straight-line counting push loop storing
+  ONE uniform-byte constant — rewrites to one call of a new `__rho_*_fill_new`
+  helper that allocates exactly like the ordinary allocation and paints the
+  data with a single `memory.fill` (the counter must be dead after the
+  loop; a computed or non-uniform value leaves the loop untouched).
+  Measured in lab/results/lane-sr.json, goldens bit-exact throughout:
+  luma runs 2.88 -> 2.68x against Rust and its memory growth falls
+  344 -> 129 pages (the module is 167 bytes smaller — one raw_alloc at
+  final capacity instead of growth churn), fir 2.49 -> 2.44x, mandel and
+  fnv hold parity.
+- `Array[byte]` is byte-packed: element i lives at data + i, one byte per
+  element — the same layout `Bytes` always had — instead of one byte riding a
+  4-byte word slot. Element access expands to `i32.load8_u`/`i32.store8` with
+  no index scaling; the runtime gains the width-suffixed `rho_array_new1`/
+  `push1`/`pop1` (+ `_b`) and the byte-element snapshot helpers
+  (`rho_set_elems1`, `rho_map_keys1`, `rho_map_values1`, + `_b`); byte arrays
+  carry their own disposal tag so their element buffers recycle at cap * 1
+  (the shared scalar-array tag stated cap * 4, a free-list class above the
+  block's true capacity — the one layout the walk's understate-only law could
+  not cover). A store through a byte array keeps the value's low eight bits,
+  so the planner elides a `(x & 255) as byte` feeding a byte-element store —
+  the store needs neither the mask nor the cast. The boundary ABI changes
+  with the layout: `rho_abi_alloc` kind 3 allocates `max(len, 4)` byte-packed
+  slots under the new `ARRAY_BYTE_TYPE_TAG` (rho ABI version 3), the web
+  glue's `Array[byte]` parameters fill contiguously and its `Array[byte]`
+  results and views come back as `Uint8Array` instead of `Uint32Array`, and
+  the per-kind length bound becomes the shared i32 byte ceiling. Kernel
+  effect: the luma fill/reduce loops drop the per-element scaling and the
+  mask, and byte-array memory growth falls 4x (luma 1368 -> 344 pages).
+- The loop-invariant hoist accepts loops containing bounds-elided (proven
+  in-range) stores. The elision renames a store to its `*_unchecked` twin;
+  the hoist used to read the same name as the user-facing `setUnchecked`
+  builtin (an unproven index, a possible header clobber) and rejected the
+  whole loop — it now distinguishes the elided sites by their `elided` flag
+  and hoists their receiver's data pointer like any checked store's, since a
+  proven in-bounds store writes element data and never a header.
+- The RC-insert pass adopts owned operand temps into borrowed-twin runtime
+  calls: a two-heap-operand call (string equality, `str.len`, array push)
+  whose argument is a call result, a static string or a concatenation temp
+  now rides the borrowed twin with one explicit post-call drop replacing the
+  one the owned twin's body performed — what makes a mixed call (a dup'd
+  element temp beside an owned local) sound. The per-kind operand-mention
+  switch and the IR tree walk collapsed into `instrLocalMentions` and the
+  shared `walkInstrs`. Five white-box shape probes pin the landed elisions
+  at the emitted call-site level: a regression that reverts an elision goes
+  RED even though the program still runs clean.
+- `@play-rho/vite-plugin` becomes publishable: the `private` flag is gone,
+  the duplicate `@play-rho/cli` dependency (listed in both `dependencies`
+  and `devDependencies`) now rides only in `dependencies`, and the package
+  gains the `prepublishOnly` gate the other public packages carry. A new
+  release gate (`tools/publish.test.mjs`) packs all five public packages
+  and audits the tarballs: only dist output, README and LICENSE ride along,
+  `workspace:^` ranges come out substituted, every `exports`/`bin` target
+  exists inside the archive, each bin keeps its node shebang, and the
+  website and the VS Code extension stay pinned private.
+
 
 - Strings and byte buffers cross the export boundary, and the ABI section
   says so in one format version. `pub fn` exports now accept `string`,
