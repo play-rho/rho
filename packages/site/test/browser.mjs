@@ -363,7 +363,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
           "document.querySelectorAll('.run-output[data-state=\"done\"]').length >= Math.min(4, document.querySelectorAll('.btn-run').length)",
           120000,
         );
-      } else if (path === "/changelog/") {
+      } else if (path === "/changelog/" || path === "/api/") {
         // A static document: no cards to run, no panels to set up.
       } else if (path === "/interop/") {
         // Compile the demo and make one call, so the exports panel shows its working.
@@ -376,7 +376,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
           "(() => { document.querySelectorAll('#demo-exports .export-row button.export-run')[0].click(); return true; })()",
         );
         await page.waitFor("document.querySelector('#demo-exports .export-value') !== null");
-      } else {
+      } else if (path === "/playground/") {
         // Put the editor into a state that shows the language services: a
         // program with a type error (squiggly underline) and the member
         // completion popup open at the caret, as the Ctrl+Space flow opens it.
