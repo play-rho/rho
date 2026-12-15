@@ -4600,6 +4600,85 @@ describe("std/nn", () => {
   });
 });
 
+// The training-side driver: the losses (mseGrad, softmaxCrossEntropy and
+// its gradient) against naive formula twins AND finite differences of the
+// pinned losses, the backward primitives against restated twins AND
+// finite differences of the forward ops, the optimizers against restated
+// formulas with pinned one-step values, and the seeded XOR MLP carried
+// from heInit through trainLoop to convergence — its trajectory endpoints
+// and predictions are pure functions of the seed, so they pin exactly.
+// The JS spot-checks below recompute the hand-checkable numbers
+// independently (the mse pair, the sCE endpoints, the sgd/momentum/adam
+// one-step values, the conv2dBackward tiny case).
+describe("std/nn training", () => {
+  it("pins the loss, backward, finite-difference, optimizer and seeded-XOR lines", async () => {
+    const out = await driverLines("nn_train.rho");
+    assert.deepEqual(out.split("\n"), [
+      "losses mse=3.1666667|-0.6666667,-1,1.6666667 dev=00 ln2=0.6931472 won=0 lost=2000 sce=0 g=0 errs=shapes differ;shapes differ;target weights must lie in [0, 1];target weights must lie in [0, 1]",
+      "denseB devW=0 devB=0 devX=0 tiny=8,4,12 errs=inner dimensions do not match;upstream gradient does not match the output shape",
+      "convB devK=0 devX=0 tiny=12,16,24,28|1,3,2,4,10,6,3,7,4 errs=kernel must be square;ok",
+      "poolB 1,0,0,0,0,0,1,0,0,1,1,0,0,0,0,0 twin=0 tieTopleft=7,0,0,0 errs=height must be even;upstream gradient does not match the pooled shape",
+      "fd mse=0.0000129 sce=0.0000070 dw=0.0001106 db=0.0000916 dx=0.0001221 dk=0.0006409 convx=0.0004272 pool=0.0002136 ok=true",
+      "opt sgd=0.95,-2.05 twin=0 fresh=0 mom=0.855,-2.145|0.95,0.95 mdev=00 adam m=0.0500000 v=0.0002500 p=0.9000000 adev=000 two=0.8000000 errs=step count must be at least 1;betas must lie in [0, 1);epsilon must not be negative;shapes differ",
+      "train first=0.7977763 last=0.0024282 preds=0.0013174157,0.99768466,0.99757016,0.0036279955 hit=4 replay=true",
+      "",
+    ]);
+    // JS recomputation of the pinned numbers: the mse pair (loss 2/3, 9/4,
+    // 25/4 over 3 -> 19/6; gradient 2*(p-t)/3), the sCE endpoints, the sgd
+    // and momentum steps, adam's bias-corrected first two steps, and the
+    // conv2dBackward tiny case (patch sums and the full-convolution
+    // triangle).
+    const mse = [0.5, -1.25, 2.0].map((p, i) => [p, [1.5, 0.25, -0.5][i]]);
+    const mseLoss = mse.reduce((acc, [p, t]) => acc + (p - t) ** 2, 0) / 3;
+    assert.ok(Math.abs(mseLoss - 19 / 6) < 1e-12);
+    assert.ok(Math.abs((19 / 6) - 3.1666666666666665) < 1e-15);
+    // The unit's law: the f32 difference times the f32 scale 2/n (rounded
+    // once), so the twin applies fround at the same two points.
+    const twoOverN = Math.fround(2 / 3);
+    const mseGrad = mse.map(([p, t]) => Math.fround(Math.fround(p - t) * twoOverN));
+    assert.deepEqual(mseGrad, [-0.6666667, -1, 1.6666667].map((v) => Math.fround(v)));
+    assert.equal(Math.fround(Math.log(2)), Math.fround(0.6931471805599453));
+    // won: logsumexp([1000,-1000]) - 1000 collapses to exactly 0; lost:
+    // the same logits against the other class answer exactly 2000.
+    assert.equal(Math.fround(Math.log(1 + Math.exp(-2000)) + 1000 - 1000), 0);
+    assert.equal(Math.fround(Math.log(1 + Math.exp(-2000)) + 1000 + 1000), 2000);
+    // sgd: [1, -2] - 0.1 * [0.5, 0.5]; momentum's second step carries
+    // v2 = 0.9 * 0.5 + 0.5 = 0.95 into p2 = 0.95 - 0.1 * 0.95 = 0.855.
+    assert.deepEqual([1 - 0.05, -2 - 0.05].map(Math.fround), [0.95, -2.05].map(Math.fround));
+    assert.equal(Math.fround(0.95 - 0.1 * 0.95), Math.fround(0.855));
+    // adam t=1: m'=0.05, v'=1e-3*0.25, mHat=0.5, vHat=0.25, step
+    // 0.1 * 0.5 / (sqrt(0.25) + eps) = 0.1; t=2 repeats to 0.8.
+    assert.equal(Math.fround(0.1 * (0.05 / (1 - 0.9)) / (Math.sqrt(0.00025 / (1 - 0.999)) + 1e-8)), Math.fround(0.1));
+    assert.equal(Math.fround(0.9 - 0.1), Math.fround(0.8));
+    // conv2dBackward tiny case: input 1..9, kernel [1,2,3,4], upstream
+    // ones — the kernel gradient is the four 2x2 patch sums; the input
+    // gradient follows the derivative law directly (each input cell sums
+    // gradOut[y][x] * kernel[dv-y][du-x] over the upstream cells whose
+    // forward window covered it), the triangle 1,3,2,4,10,6,3,7,4.
+    const a = [1, 2, 3, 4, 5, 6, 7, 8, 9];
+    const at = (r, c) => a[r * 3 + c];
+    const patch = (r, c) => at(r, c) + at(r, c + 1) + at(r + 1, c) + at(r + 1, c + 1);
+    assert.deepEqual([patch(0, 0), patch(0, 1), patch(1, 0), patch(1, 1)], [12, 16, 24, 28]);
+    const k = [1, 2, 3, 4];
+    const g = [1, 1, 1, 1];
+    const din = [];
+    for (let dv = 0; dv < 3; dv++) {
+      for (let du = 0; du < 3; du++) {
+        let acc = 0;
+        for (let y = 0; y < 2; y++) {
+          for (let x = 0; x < 2; x++) {
+            const ky = dv - y;
+            const kx = du - x;
+            if (ky >= 0 && ky < 2 && kx >= 0 && kx < 2) acc += g[y * 2 + x] * k[ky * 2 + kx];
+          }
+        }
+        din.push(acc);
+      }
+    }
+    assert.deepEqual(din, [1, 3, 2, 4, 10, 6, 3, 7, 4]);
+  });
+});
+
 // ----------------------------------------------------------------- scale --
 //
 // The newest std units at the input sizes their small fixtures never

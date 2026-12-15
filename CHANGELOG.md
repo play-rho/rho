@@ -8,6 +8,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- `std/nn` — the training half of the neural-network unit. The losses
+  pair with their gradients (`mseGrad`, `softmaxCrossEntropy` with the
+  row-stable log-sum-exp form and exact 0 / ln 2 / 2000 endpoints, plus
+  `softmaxCrossEntropyGrad`), the backward primitives mirror the forward
+  ops one to one (`denseBackward` answers dW, db and dX; `conv2dBackward`
+  answers the transpose-correlation kernel gradient and the input
+  gradient under the stated full-convolution padding law;
+  `maxpool2x2Backward` routes each window's gradient to its max's
+  first-index position), and the optimizers carry their state as values
+  the way `std/random`'s streams do (`sgdStep`, `sgdMomentumStep`,
+  `adamStep` with bias-corrected moments and the epsilon outside the
+  square root; a `BadParams` error class covers out-of-domain
+  hyperparameters). `trainLoop` runs a full-batch epoch closure and
+  answers the loss trajectory's endpoints. Every op allocates fresh
+  outputs and never touches its arguments; the driver
+  (`std/tests/nn_train.rho`) verifies every gradient two ways — naive
+  reference twins AND finite differences of the pinned losses — and
+  trains a seeded XOR MLP from `heInit` to convergence with the loss
+  trajectory, the predictions and the replay pinned. Gallery example
+  45-nn-train drives the same walk in 800 epochs.
 - `std/audio` — the audio-processing layer over `std/wav` and `std/dsp`,
   one unit, zero duplicated parsing or transforms. A `Clip` carries
   interleaved f32 samples in [-1, 1] plus the rate and channel count;

@@ -466,16 +466,20 @@ describe("built website", () => {
     assert.ok(gzipKb("guide") < 27, "guide grew past its budget");
     // 29 -> 30: 43-mlp-xor and 44-audio-chain join the gallery payload as
     // sources + titles (29.82 measured with both).
-    assert.ok(gzipKb("examples") < 30, "examples grew past its budget");
+    // 30 -> 33: 45-nn-train joins it (31.8 measured).
+    assert.ok(gzipKb("examples") < 33, "examples grew past its budget");
     assert.ok(gzipKb("spec") < 29, "spec grew past its budget");
     assert.ok(gzipKb("spec-style") < 5, "spec-style grew past its budget");
     // 23 -> 24: the audio and nn units join the generated reference
     // (23.71 measured with both).
-    assert.ok(gzipKb("std") < 24, "std grew past its budget");
+    // 24 -> 26: the training half joins std/nn's source payload (24.6
+    // measured).
+    assert.ok(gzipKb("std") < 26, "std grew past its budget");
     // 28 -> 33: the audio and nn units join the reference, one section
     // each (32.16 measured with both; audio's 28 pub fns and nn's ~30 do
     // not fit the 30 two single-unit lanes had agreed on separately).
-    assert.ok(gzipKb("api") < 33, "api grew past its budget");
+    // 33 -> 37: nn's ten training fns join the section (35.4 measured).
+    assert.ok(gzipKb("api") < 37, "api grew past its budget");
     // The changelog is the one chunk that grows by definition: every wave
     // adds bilingual bullets to the Unreleased notes (the W0201-quickfix,
     // playground-std and media-units waves crossed 66). The compiler.js
@@ -491,7 +495,8 @@ describe("built website", () => {
     // interop3 composite-boundary entry joins Added (70.17 measured after
     // the merge), then the std/nn entry (69.83 measured on lane-nn).
     // 70 -> 71: the stack of the four crosses 70 (70.17 measured on HEAD).
-    assert.ok(gzipKb("changelog") < 71, "changelog grew past its budget");
+    // 71 -> 74: the std/nn training-half entry joins Added (73.1 measured).
+    assert.ok(gzipKb("changelog") < 74, "changelog grew past its budget");
     assert.ok(gzipKb("interop") < 17, "interop grew past its budget");
     // The playground: CodeMirror 6, the language services shared with the
     // LSP, the completion popup, hover, squiggles, rename, quick fixes, the
@@ -507,7 +512,8 @@ describe("built website", () => {
     // (19.0 measured).
     // 20 -> 21: 43-mlp-xor and 44-audio-chain ride it too (20.65 measured
     // with both).
-    assert.ok(gzipKb("playground-examples") < 21, "playground-examples grew past its budget");
+    // 21 -> 23: 45-nn-train rides it too (22.0 measured).
+    assert.ok(gzipKb("playground-examples") < 23, "playground-examples grew past its budget");
 
     // -- The workers and the compiler, unchanged by the port. --
     // The run worker: one compiled module per message (main and export

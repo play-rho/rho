@@ -2,7 +2,7 @@
 // Green = claim verified through the REAL pipeline (compile + run + leak check).
 // Usage: node claimcheck.mjs [filter]
 import { compile, compileProject, instantiateRho, TRAP_RECORD_ADDR } from "../packages/compiler/dist/src/index.js";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 const claimDir = fileURLToPath(new URL(".", import.meta.url));
@@ -174,6 +174,23 @@ const NN_OUT = [
   "pool 8,12,9,7 twice=12",
   "init replay=true xb=true hb=true hm=true adv=true",
   "errors err: rows and cols must be positive err: rows and cols must be positive err: data length does not fill the shape err: matrix size overflows the index range err: row index outside the matrix err: col index outside the matrix err: row index outside the matrix err: col index outside the matrix err: inner dimensions do not match err: shapes differ err: bias length does not match the output width err: inner dimensions do not match err: kernel must be square err: kernel must be odd for same padding err: kernel larger than the input err: height must be even err: width must be even err: lengths differ err: empty input err: empty input err: empty input err: rows and cols must be positive untouched=true",
+].join("\n") + "\n";
+
+// std/nn's training-side driver law table: the losses against naive twins
+// AND finite differences of the pinned losses, the backward primitives
+// against restated twins AND finite differences of the forward ops, the
+// optimizers against restated formulas with pinned steps, and the seeded
+// XOR MLP carried from heInit through trainLoop to convergence (the
+// trajectory's endpoints, the four predictions, and the replay all
+// pinned).
+const NN_TRAIN_OUT = [
+  "losses mse=3.1666667|-0.6666667,-1,1.6666667 dev=00 ln2=0.6931472 won=0 lost=2000 sce=0 g=0 errs=shapes differ;shapes differ;target weights must lie in [0, 1];target weights must lie in [0, 1]",
+  "denseB devW=0 devB=0 devX=0 tiny=8,4,12 errs=inner dimensions do not match;upstream gradient does not match the output shape",
+  "convB devK=0 devX=0 tiny=12,16,24,28|1,3,2,4,10,6,3,7,4 errs=kernel must be square;ok",
+  "poolB 1,0,0,0,0,0,1,0,0,1,1,0,0,0,0,0 twin=0 tieTopleft=7,0,0,0 errs=height must be even;upstream gradient does not match the pooled shape",
+  "fd mse=0.0000129 sce=0.0000070 dw=0.0001106 db=0.0000916 dx=0.0001221 dk=0.0006409 convx=0.0004272 pool=0.0002136 ok=true",
+  "opt sgd=0.95,-2.05 twin=0 fresh=0 mom=0.855,-2.145|0.95,0.95 mdev=00 adam m=0.0500000 v=0.0002500 p=0.9000000 adev=000 two=0.8000000 errs=step count must be at least 1;betas must lie in [0, 1);epsilon must not be negative;shapes differ",
+  "train first=0.7977763 last=0.0024282 preds=0.0013174157,0.99768466,0.99757016,0.0036279955 hit=4 replay=true",
 ].join("\n") + "\n";
 
 // std/image's scale-driver law table: the generated 512x512 LCG raster
@@ -2414,6 +2431,18 @@ fn main() -> i32 {
   ["nn/matmul-vs-naive", "PROJECT nn", NN_OUT, 0],
   ["nn/softmax-stability", "PROJECT nn", NN_OUT, 0],
   ["nn/conv2d-buffers", "PROJECT nn", NN_OUT, 0],
+
+  // std/nn's training half (the unit compiled as a real multi-file
+  // project): the training-loop probe drives std/tests/nn_train.rho — the
+  // seeded XOR run from heInit through trainLoop to convergence, whose
+  // params, optimizer moments and gradients all flow through fresh
+  // matrices per epoch, so a leaked step temp or stranded Adam state goes
+  // red on the zero-live-objects pin — and the conv2dBackward probe pins
+  // the same driver for the backward twins (the transpose correlation and
+  // the zero-padded flipped-kernel gather) plus the finite-difference
+  // line-up that guards them against shape bugs.
+  ["nn-train/loop-leakfree", "PROJECT nn_train", NN_TRAIN_OUT, 0],
+  ["nn-train/conv2d-backward", "PROJECT nn_train", NN_TRAIN_OUT, 0],
 ];
 
 function typeEq(a, b) {
@@ -2676,11 +2705,16 @@ const reds = [];
 for (const [name, src, wantOut, wantRet] of P) {
   if (process.argv[2] && !name.includes(process.argv[2])) { skip++; continue; }
   // PROJECT probes: std-unit claims through the real multi-file pipeline.
-  // `src` is "PROJECT <unit>": compile std/tests/<unit>_api.rho importing the
-  // std source from disk, then the same result/stdout/leak checks as below.
+  // `src` is "PROJECT <unit>": compile std/tests/<unit>_api.rho (or, when
+  // only the plain name exists, std/tests/<unit>.rho — the training
+  // driver's spelling) importing the std source from disk, then the same
+  // result/stdout/leak checks as below.
   if (src.startsWith("PROJECT ")) {
     const unit = src.slice("PROJECT ".length);
-    const driver = join(claimDir, "..", "std", "tests", unit + "_api.rho");
+    let driver = join(claimDir, "..", "std", "tests", unit + "_api.rho");
+    if (!existsSync(driver)) {
+      driver = join(claimDir, "..", "std", "tests", unit + ".rho");
+    }
     const pc = compileProject(readFileSync(driver, "utf8"), {
       path: driver,
       resolve: (p, importingFile) => {
