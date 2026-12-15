@@ -479,9 +479,24 @@ allocated through the module's own `rho_abi_alloc`, 0 reporting allocation failu
 The output compiles under `strict` and contains no `any`. Nothing else is declared
 yet, deliberately: `memory`, the leak counter, the boundary's alloc/free helpers,
 `main` and the `_start` wrapper are the module's own plumbing, not its library API,
-and signatures beyond these — structs, collections of non-bytes, `Option`/`Result` —
+and signatures beyond these — collections of non-bytes, fn-typed parameters —
 are rejected at the boundary. `rho package` ships the declarations in the archive
 when `dts = true`.
+
+The composite values cross the same one-pointer way (rho_abi v5, whose section
+records each shape — name, size, type tag, fields and variants with absolute
+offsets). The raw declarations spell a composite `number`, the pointer law a
+direct host implements itself; the `--web` glue maps them to their natural JS
+shapes: a `struct` becomes a plain object, field by field, nested included; an
+`enum` becomes its variant name string when the variant carries no payload and a
+tagged `{ tag, f0, ... }` object when it does; `Option[T]` is `T | null`; a
+`Result[T, E]` result resolves the `Ok` arm and throws a `RhoError` carrying the
+converted `Err` payload (a parameter's Err arm hands the class back). The glue's
+declarations name the shapes — the struct an interface, the enum a discriminated
+union, the Err arm a `@throws` doc — and every composite argument is validated
+field by field before anything crosses. A module with composite exports also
+carries `rho_abi_alloc_obj(size, tag)`, the shell allocator the parameter objects
+are built through.
 
 The glue wraps the import side too: a rich extern parameter arrives decoded — a JS
 `string`, or a live `Uint8Array` view over module memory the host borrows for the

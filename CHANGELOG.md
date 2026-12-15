@@ -8,6 +8,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- The composite boundary cells of the value-mapping table (rho_abi v5: the
+  VALUE encoding grew recursive shape records, so the format version moved;
+  a pre-bump module still refuses loudly with `RhoAbiMismatch`). Structs
+  cross as plain JS objects, field by field, nested included; enums as their
+  variant name string when payload-less, a `{ tag, f0, ... }` object when
+  not; `Option[T]` as `T | null`; `Result[T, E]` as the Ok value or a thrown
+  `RhoError` carrying the converted Err payload (a parameter's Err arm hands
+  the class back). Composite-bearing exports carry `rho_abi_alloc_obj(size,
+  tag)`; the section records each shape (name, size, type tag, fields and
+  variants with absolute offsets), the glue validates every argument
+  recursively — a wrong call is a TypeError naming the parameter and the
+  field path, never a trap — and the generated .d.ts spells interfaces,
+  discriminated unions, `| null` and `@throws` docs that compile under
+  `tsc --strict` with no `any`. Nested Results and `Option[Option[T]]` stay
+  outside the boundary (the arms would collide); externs keep the flat
+  scalar/buffer set. Round-trip tests per cell drive the raw protocol and
+  the glue; demo/js-caller exercises the cells end to end under strict.
 - `std/dsp` and `std/video` — media analysis in pure rho, next to the
   wav and image units. `std/dsp` is audio signal processing over
   Array[f64]: the iterative radix-2 Cooley-Tukey FFT and its inverse (two

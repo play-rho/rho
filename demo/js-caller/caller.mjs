@@ -8,11 +8,13 @@
  *
  * The generated build/app.d.ts types this whole file: under `tsc -p .` the
  * import below resolves `./build/app.js` to those declarations, so `app`'s
- * methods, their parameter types (numbers here, `bigint` for i64) and the
- * string results are all checked — the demo harness runs that check.
+ * methods, their parameter types (numbers here, `bigint` for i64), the
+ * struct/enum shapes (Vec2 as an interface, Hue as a discriminated union,
+ * Option as `number | null`, a Result's Err arm as `RhoError<string>`) and
+ * the string results are all checked — the demo harness runs that check.
  */
 import { readFile } from "node:fs/promises";
-import { load } from "./build/app.js";
+import { load, RhoError } from "./build/app.js";
 
 // Program output goes through the write option; without one it is dropped.
 let printed = "";
@@ -33,4 +35,26 @@ const pad = app.pad("rho", 8);
 console.log("distance(0, 0 -> 3, 4) =", distance);
 console.log("areaReport(2.5, 4)     =", JSON.stringify(area));
 console.log("pad(\"rho\", 8)          =", JSON.stringify(pad));
+
+// A struct crosses as a plain object, field by field, and comes back one.
+const scaled = app.scale({ dx: 3, dy: 4 }, 2);
+console.log("scale({dx: 3, dy: 4}, 2)  =", JSON.stringify(scaled));
+// An enum: a payload-less variant is its name string, a payload variant a
+// tagged object — and `scaled` really is a Vec2 to the type checker.
+console.log("hueCode(\"Plain\")          =", app.hueCode("Plain"));
+console.log("hueCode(Named cerulean)   =", app.hueCode({ tag: "Named", f0: "cerulean" }));
+console.log("hueCode(Named of scaled)  =", app.hueCode({ tag: "Named", f0: `${scaled.dx}` }));
+// Option[i32] is number | null: 100/8 and 100/0.
+console.log("ratio(8), ratio(0)        =", app.ratio(8), app.ratio(0));
+// Result[f64, string]: Ok resolves to the value...
+console.log("safeHalf(9)               =", app.safeHalf(9));
+// ...and Err throws the typed error, its payload the converted string.
+try {
+  app.safeHalf(-4);
+} catch (e) {
+  if (e instanceof RhoError) {
+    console.log("safeHalf(-4)              = RhoError:", JSON.stringify(e.payload));
+  }
+}
+
 console.log("liveObjects()          =", app.liveObjects());

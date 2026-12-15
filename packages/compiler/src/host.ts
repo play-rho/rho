@@ -44,8 +44,18 @@
  * extern values ride the same kinds and the same pointer/ownership law the
  * rich exports do (parameters borrowed, results allocated through the
  * module's own `rho_abi_alloc` — see wasm/abiwrappers.ts).
+ *
+ * 4 -> 5: the VALUE encoding grew the composite kinds — struct (fields with
+ * names and absolute offsets), enum (variants with payload slots), option
+ * and result (the built-in enums' own kinds, so the glue spells `T | null`
+ * and the typed throw instead of a generic tagged object) — each carrying
+ * its object's size and runtime type tag for `rho_abi_alloc_obj`. A
+ * recursive payload is a wire-format change, so the version moved; the
+ * scalar/buffer encodings are byte-identical to version 4's, and a module
+ * built before the bump still refuses to load with the same loud
+ * `RhoAbiMismatch` (recompile, as the message says).
  */
-export const RHO_ABI_VERSION = 4;
+export const RHO_ABI_VERSION = 5;
 
 
 /**

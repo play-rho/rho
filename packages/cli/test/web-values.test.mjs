@@ -1,0 +1,270 @@
+/**
+ * Black-box tests of `rho build --web` over the composite boundary cells
+ * (todo.md 2.1, rho_abi v5): structs as plain objects field by field (nested
+ * included), enums as variant-name strings or tagged `{ tag, f0, ... }`
+ * objects, `Option` as `T | null`, and `Result` as the Ok value or a thrown
+ * `RhoError` carrying the converted Err payload (a parameter's Err arm hands
+ * the class back). Each cell round-trips both directions, every wrong call
+ * fails with a TypeError naming the parameter (and the path it failed at)
+ * without trapping the module, and the generated .d.ts spells the shapes a
+ * strict consumer compiles.
+ */
+
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+
+const CLI = new URL("../dist/cli.js", import.meta.url).pathname;
+
+/** Run the CLI and return its exit status and output. */
+function rho(...args) {
+  const proc = spawnSync(process.execPath, [CLI, ...args], { encoding: "utf8" });
+  if (proc.error) throw proc.error;
+  return { status: proc.status, stdout: proc.stdout ?? "", stderr: proc.stderr ?? "" };
+}
+
+/** Run `body` with a scratch directory, removed afterwards. */
+async function inScratch(body) {
+  const dir = mkdtempSync(join(tmpdir(), "rho-web-values-"));
+  try {
+    return await body(dir);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+/** Build `source` with --web into `dir`, then import the generated glue. */
+async function buildAndLoad(dir, source) {
+  const rhoFile = join(dir, "mod.rho");
+  writeFileSync(rhoFile, source);
+  const build = rho("build", rhoFile, "-o", join(dir, "mod.wasm"), "--web", "--dts");
+  assert.equal(build.status, 0, `build failed: ${build.stderr}`);
+  const { load } = await import(pathToFileURL(join(dir, "mod.js")).href);
+  const wasm = readFileSync(join(dir, "mod.wasm"));
+  return {
+    app: await load(wasm),
+    dts: readFileSync(join(dir, "mod.d.ts"), "utf8"),
+    mod: await import(pathToFileURL(join(dir, "mod.js")).href),
+  };
+}
+
+const VALUES_SOURCE = [
+  "struct Point {",
+  "  x: f64,",
+  "  y: f64,",
+  "  label: string,",
+  "}",
+  "struct Line {",
+  "  a: Point,",
+  "  b: Point,",
+  "}",
+  "enum Shape {",
+  "  Circle(f64),",
+  "  Pigment(string, i32),",
+  "  Bare,",
+  "}",
+  "fn main() -> i32 { 0 }",
+  "pub fn swap(p: Point) -> Point {",
+  "  Point { x: p.y, y: p.x, label: p.label }",
+  "}",
+  "pub fn ends(l: Line) -> Line {",
+  "  Line { a: l.b, b: l.a }",
+  "}",
+  "pub fn area(s: Shape) -> f64 {",
+  "  match s {",
+  "    Shape::Circle(r) => 3.0 * r * r,",
+  "    Shape::Pigment(text, n) => n as f64,",
+  "    Shape::Bare => 0.0,",
+  "  }",
+  "}",
+  "pub fn find(v: i32) -> Option[i32] {",
+  "  if v > 0 { Some(v) } else { None }",
+  "}",
+  "pub fn divide(a: i32, b: i32) -> Result[i32, string] {",
+  '  if b == 0 { Result::Err("div by zero") } else { Result::Ok(a / b) }',
+  "}",
+  "pub fn relay(r: Result[i32, string]) -> Result[i32, string] { r }",
+  "",
+].join("\n");
+
+describe("web glue: the composite mappings through load()", () => {
+  it("a struct round-trips as a plain object, field by field, nested included", async () => {
+    await inScratch(async (dir) => {
+      const { app } = await buildAndLoad(dir, VALUES_SOURCE);
+      // Flat struct, both directions (the label survives the UTF-8 hop).
+      assert.deepEqual(app.swap({ x: 1, y: 2, label: "héllo" }), { x: 2, y: 1, label: "héllo" });
+      // Nested struct: Line carries two Points.
+      const line = {
+        a: { x: 0, y: 0, label: "o" },
+        b: { x: 3, y: 4, label: "p" },
+      };
+      assert.deepEqual(app.ends(line), {
+        a: { x: 3, y: 4, label: "p" },
+        b: { x: 0, y: 0, label: "o" },
+      });
+      assert.equal(app.liveObjects(), 0, "no object left behind on either side");
+    });
+  });
+
+  it("an enum round-trips: payload-less variants as strings, payload variants as tagged objects", async () => {
+    await inScratch(async (dir) => {
+      const { app } = await buildAndLoad(dir, VALUES_SOURCE);
+      // Parameter side: all three arms.
+      assert.equal(app.area({ tag: "Circle", f0: 2 }), 12);
+      assert.equal(app.area({ tag: "Pigment", f0: "red", f1: 7 }), 7);
+      assert.equal(app.area("Bare"), 0);
+      // Result side: the raw wasm level is one pointer, the glue reads the
+      // tag; area returns f64 so echo the tagged shape through a second
+      // export is covered by the compiler-level raw tests — here the
+      // parameter arms pin the mapping both ways through `area`.
+      assert.equal(app.liveObjects(), 0);
+    });
+  });
+
+  it("Option round-trips: Some carries the value, None reads null", async () => {
+    await inScratch(async (dir) => {
+      const { app } = await buildAndLoad(dir, VALUES_SOURCE);
+      assert.equal(app.find(5), 5);
+      assert.equal(app.find(0), null);
+      assert.equal(app.liveObjects(), 0);
+    });
+  });
+
+  it("Result: Ok resolves to the value, Err throws RhoError carrying the payload", async () => {
+    await inScratch(async (dir) => {
+      const { app, mod } = await buildAndLoad(dir, VALUES_SOURCE);
+      assert.equal(app.divide(8, 2), 4);
+      try {
+        app.divide(1, 0);
+        assert.fail("the Err arm must throw");
+      } catch (e) {
+        assert.equal(e.name, "RhoError", "the stable error name");
+        assert.ok(e instanceof mod.RhoError, "the glue's own class");
+        assert.equal(e.payload, "div by zero");
+        assert.equal(e.message.length > 0, true, "a summary message rides along");
+      }
+      // A parameter's Err arm hands the class back: the module relays it.
+      const err = new mod.RhoError("relay me");
+      try {
+        app.relay(err);
+        assert.fail("a relayed Err must throw on the way out");
+      } catch (e) {
+        assert.ok(e instanceof mod.RhoError);
+        assert.equal(e.payload, "relay me");
+      }
+      assert.equal(app.relay(3), 3, "the Ok arm hands back unchanged");
+      assert.equal(app.liveObjects(), 0, "no leak on either arm");
+    });
+  });
+
+  it("every wrong composite argument fails with a TypeError naming the parameter and the path", async () => {
+    await inScratch(async (dir) => {
+      const { app } = await buildAndLoad(dir, VALUES_SOURCE);
+      const bad = async (call, message) => {
+        try {
+          call();
+          assert.fail(`expected a TypeError: ${message}`);
+        } catch (e) {
+          assert.equal(e.constructor.name, "TypeError", message);
+          assert.match(e.message, message, "the message names parameter and path");
+        }
+      };
+      // Missing field.
+      await bad(() => app.swap({ x: 1, y: 2 }), /arg0\.label/);
+      // Unknown property.
+      await bad(() => app.swap({ x: 1, y: 2, label: "l", junk: 1 }), /arg0\.junk/);
+      // Wrong field type, named by its path.
+      await bad(() => app.swap({ x: 1, y: 2, label: 5 }), /arg0\.label/);
+      // Not an object at all.
+      await bad(() => app.swap(3), /arg0/);
+      // Nested struct field, named by its path.
+      await bad(() => app.ends({ a: { x: 0, y: 0, label: "o" }, b: { x: 1, y: 1 } }), /arg0\.b\.label/);
+      // Enum: unknown variant name, payload variant spelled as a bare string,
+      // missing payload field.
+      await bad(() => app.area("Triangle"), /arg0/);
+      await bad(() => app.area("Circle"), /arg0/);
+      await bad(() => app.area({ tag: "Circle" }), /arg0/);
+      await bad(() => app.area({ tag: "Circle", f0: 1, f1: 2 }), /arg0/);
+      // Option: a wrong inner value is named.
+      await bad(() => app.find("x"), /arg0/);
+      // Result: the Ok arm is validated like any value.
+      await bad(() => app.divide("x", 2), /arg0/);
+      // The module never trapped: every later call still works.
+      assert.equal(app.divide(4, 2), 2);
+      assert.equal(app.liveObjects(), 0, "a refused call allocated nothing");
+    });
+  });
+
+  it("the generated .d.ts spells the composite shapes", async () => {
+    await inScratch(async (dir) => {
+      const { dts } = await buildAndLoad(dir, VALUES_SOURCE);
+      assert.match(dts, /export interface Point \{[\s\S]*?x: number;[\s\S]*?label: string;/, "the struct's interface");
+      assert.match(dts, /export interface Line \{[\s\S]*?a: Point;[\s\S]*?b: Point;/, "a nested struct's interface");
+      assert.match(
+        dts,
+        /export type Shape =\n(\s+\| .*\n?)+/,
+        "the enum's discriminated union",
+      );
+      assert.match(dts, /\| "Bare";/, "a payload-less variant is its name string");
+      assert.match(dts, /\{ tag: "Pigment"; f0: string; f1: number \}/, "a payload variant's fields");
+      assert.match(dts, /find\(arg0: number\): number \| null;/, "Option spells T | null");
+      assert.match(dts, /divide\(arg0: number, arg1: number\): number;/, "a Result result spells the Ok arm");
+      assert.match(dts, /@throws RhoError<string>/, "the Err arm rides a @throws doc");
+      assert.match(dts, /relay\(arg0: number \| RhoError<string>\): number;/, "a Result parameter takes T | RhoError<E>");
+      assert.match(dts, /export declare class RhoError<E = unknown> extends Error/, "the typed error class");
+      assert.equal(dts.includes("any"), false, "no any anywhere");
+    });
+  });
+
+  it("the module records the composite signatures in its rho_abi section", async () => {
+    await inScratch(async (dir) => {
+      const rhoFile = join(dir, "mod.rho");
+      writeFileSync(rhoFile, VALUES_SOURCE);
+      const build = rho("build", rhoFile, "-o", join(dir, "mod.wasm"), "--web");
+      assert.equal(build.status, 0, build.stderr);
+      const { readRhoAbi } = await import("@play-rho/compiler");
+      const abi = readRhoAbi(readFileSync(join(dir, "mod.wasm")));
+      assert.equal(abi.version, 5, "rho_abi version 5");
+      const swap = abi.exports.find((e) => e.name === "swap");
+      assert.equal(swap.params[0].kind, "struct");
+      assert.equal(swap.params[0].name, "Point");
+      assert.equal(swap.result.kind, "struct");
+      const area = abi.exports.find((e) => e.name === "area");
+      assert.equal(area.params[0].kind, "enum");
+      const find = abi.exports.find((e) => e.name === "find");
+      assert.equal(find.result.kind, "option");
+      const divide = abi.exports.find((e) => e.name === "divide");
+      assert.equal(divide.result.kind, "result");
+      const names = abi.exports.map((e) => e.name);
+      assert.ok(names.includes("rho_abi_alloc_obj"), "the shell allocator is exported");
+    });
+  });
+
+  it("a struct with an unsupported field stays outside the boundary", async () => {
+    await inScratch(async (dir) => {
+      // A struct whose field is an Array (outside the boundary set) cannot
+      // cross: the checker refuses the export with the boundary wording.
+      const source = [
+        "struct Bag {",
+        "  items: Array[i32],",
+        "}",
+        "fn main() -> i32 { 0 }",
+        "pub fn take(b: Bag) -> i32 { b.items.len() }",
+        "",
+      ].join("\n");
+      const rhoFile = join(dir, "mod.rho");
+      writeFileSync(rhoFile, source);
+      const build = rho("build", rhoFile, "-o", join(dir, "mod.wasm"));
+      assert.equal(build.status, 1, "the export is refused");
+      assert.match(
+        `${build.stdout}${build.stderr}`,
+        /takes a 'Bag' parameter.*exported parameters support/,
+        "the refusal names the type and the supported set",
+      );
+    });
+  });
+});

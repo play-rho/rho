@@ -111,6 +111,37 @@ const set = (w: ByteWriter, i: number): void => void w.byte(OP_LOCAL_SET).u32(i)
 const cst = (w: ByteWriter, n: number): void => void w.byte(OP_I32_CONST).s32(n);
 
 /**
+ * Emit `rho_abi_alloc_obj(size: i32, tag: i32) -> i32`: allocate a heap
+ * object of exactly `size` bytes under the runtime type tag `tag`, with
+ * strong RC 1 and the payload zeroed — the ordinary `rho_alloc` with the
+ * arguments handed through, exported under its boundary name for the
+ * composite boundary kinds (version 5). A struct/enum/Option/Result value
+ * crosses as ONE i32 (the object pointer, the same law the buffer kinds
+ * live by), and this is how a parameter object comes into being: the host
+ * allocates the shell the section's shape record sizes, writes the fields
+ * or variant slots at the offsets the record names (a heap-typed field is
+ * itself an object allocated first through `rho_abi_alloc` or a recursive
+ * `rho_abi_alloc_obj`), and hands the pointer over — the module owns the
+ * object from the call on and its ordinary RC machinery releases the whole
+ * tree. A result leaves the call host-owned; the host reads the shape out
+ * and releases the root with `rho_abi_free` once — the runtime's disposal
+ * walk releases the nested objects through the type tag. Only a module
+ * whose exports carry a composite kind exports this (the buffer-only kinds
+ * keep the plain `rho_abi_alloc`/`rho_abi_free` pair alone); the drop side
+ * is always the included `rho_drop` under its boundary name.
+ */
+export function emitRhoAbiAllocObjBody(indexOf: (name: string) => number): Uint8Array {
+  // params: 0 = size, 1 = tag.
+  const w = new ByteWriter();
+  w.raw(encodeLocals([]));
+  get(w, 0);
+  get(w, 1);
+  w.byte(OP_CALL).u32(indexOf("rho_alloc"));
+  w.byte(OP_END);
+  return w.bytes;
+}
+
+/**
  * Emit `rho_abi_alloc(len: i32, kind: i32) -> i32`: allocate a heap object
  * of the requested boundary kind holding `len` payload units, with strong
  * RC 1 and the length/capacity fields filled — the authoritative length

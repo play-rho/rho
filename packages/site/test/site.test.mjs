@@ -480,7 +480,9 @@ describe("built website", () => {
     // release notes.
     // 67 -> 68: the perf8 entry joins the notes (measured after the merge;
     // the budget tracks the release notes' growth, as the comment above says).
-    assert.ok(gzipKb("changelog") < 68, "changelog grew past its budget");
+    // 68 -> 69: the interop3 entry (the composite boundary cells) joins the
+    // notes; 68.05 measured.
+    assert.ok(gzipKb("changelog") < 69, "changelog grew past its budget");
     assert.ok(gzipKb("interop") < 17, "interop grew past its budget");
     // The playground: CodeMirror 6, the language services shared with the
     // LSP, the completion popup, hover, squiggles, rename, quick fixes, the
@@ -509,7 +511,12 @@ describe("built website", () => {
     // the per-declaration checks, the word law and the suggestion
     // machinery measured +0.76 KB (126.65 -> 127.41); the W0202 deprecation
     // lint added +0.23 (127.41 -> 127.64).
-    assert.ok(gzipKb("compiler") < 128, "compiler.js grew past its budget");
+    // 128 -> 130: the rho_abi v5 composite boundary rides in the compiler
+    // bundle — the recursive VALUE encoding (struct/enum/option/result
+    // shape records), the recursive boundary mapper with its nested rules,
+    // the raw declarations' raw-value walk, and the shell allocator's
+    // hand-emitted body measured +1.52 KB (127.64 -> 129.16).
+    assert.ok(gzipKb("compiler") < 130, "compiler.js grew past its budget");
     // The search index: one entry per page and per id'd section (title,
     // root-relative URL with anchor, page label, a prose snippet — code
     // blocks excluded), read back from the prerendered pages at build

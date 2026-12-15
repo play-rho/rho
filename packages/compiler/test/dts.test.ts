@@ -468,14 +468,21 @@ describe("dts: walkDeclarableMethods", () => {
       ["main", "add", "widen", "halve", "narrow", "clampByte", "toggle", "mix", "mark"],
     );
     // The checker's law: main takes no parameters; its i32 status is number.
-    assert.deepEqual(walked.methods[0], { name: "main", params: [], result: "number" });
+    assert.deepEqual(
+      walked.methods.map((m) => ({ name: m.name, params: m.params, result: m.result }))[0],
+      { name: "main", params: [], result: "number" },
+    );
   });
 
   it("includeMain reads main's result straight from the section: bigint and void", () => {
     const withStatus = walkDeclarableMethods(compileOk("fn main() -> i64 {\n  0 as i64\n}\n"), [], { includeMain: true })!;
-    assert.deepEqual(withStatus.methods, [{ name: "main", params: [], result: "bigint" }]);
     const unit = walkDeclarableMethods(compileOk("fn main() {\n}\n"), [], { includeMain: true })!;
-    assert.deepEqual(unit.methods, [{ name: "main", params: [], result: "void" }]);
+    // The walk also carries the raw boundary values (the composite shapes a
+    // flavor that names its own types reads); the flat texts pin main's law.
+    const flat = (methods: { name: string; params: string[]; result: string }[]) =>
+      methods.map((m) => ({ name: m.name, params: m.params, result: m.result }));
+    assert.deepEqual(flat(withStatus.methods), [{ name: "main", params: [], result: "bigint" }]);
+    assert.deepEqual(flat(unit.methods), [{ name: "main", params: [], result: "void" }]);
     // A main-only module walks exactly one method; the rest of the surface
     // (memory, the leak counter, _start) stays plumbing.
     assert.deepEqual(unit.imports, []);
