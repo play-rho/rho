@@ -527,6 +527,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   suggested spelling where one exists, shows in `rho check` output and in
   the language server as a Warning-severity diagnostic, and never fails a
   compile.
+- Every `W0201` warning now ends with the suggested spelling it carries —
+  `(write 'textSub')` on the camelCase warnings, exactly as the PascalCase
+  ones already did — and the language server turns the clause into a
+  quickfix: "Rename to 'textSub'", renaming the declaration and every
+  reference in the open file through the interactive rename's own
+  machinery. The fix refuses when the suggested spelling is already taken
+  in scope (a duplicate definition is not a mechanical repair), when the
+  tokens under the warning no longer spell the warned name (a stale
+  diagnostic), and on impl or trait methods (their occurrences resolve
+  through the receiver's type, which the scope walk does not cover);
+  `__` and a keyword-shaped suggestion (`_if`) carry no clause and so get
+  no fix. The playground's fix strip offers the same action — the server
+  and the page read the same `quickFixesFor` engine.
 - The formatter breaks lines at a print width of 100 columns: the argument
   lists of calls and `fn` declarations (one argument per line, trailing
   commas, the closer back at the header's own indentation), collection and
