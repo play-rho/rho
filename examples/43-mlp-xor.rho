@@ -1,0 +1,86 @@
+// title: A fixed-weight MLP — the XOR gate through std/nn
+// expect: 4
+// expect-print: input 0 0 -> 0.0000 (rounds to 0)
+// expect-print: input 0 1 -> 1.0000 (rounds to 1)
+// expect-print: input 1 0 -> 1.0000 (rounds to 1)
+// expect-print: input 1 1 -> 0.0000 (rounds to 0)
+
+// The classic trained-style solution to XOR: one hidden layer of two
+// sigmoid units with saturated weights (each unit fires for exactly one
+// of the two one-hot inputs), and one output sigmoid over their sum.
+// std/nn runs the whole forward pass — the dense layers multiply and add
+// in f32, the sigmoids round through std/math's exp — and all four
+// predictions land on the right side of 0.5.
+import "std/fmt";
+import "std/nn";
+
+fn main() -> i32 {
+  // Hidden weights: unit 0 fires on (1, 0), unit 1 fires on (0, 1);
+  // the -10 biases keep both silent on (0, 0) and (1, 1).
+  let w1Data: Array[f32] = [20.0, -20.0, -20.0, 20.0];
+  let b1: Array[f32] = [-10.0, -10.0];
+  // Output weights: the sum of the two hidden fires crosses the gate.
+  let w2Data: Array[f32] = [20.0, 20.0];
+  let b2: Array[f32] = [-10.0];
+  let inputs = nn::ofShape(4, 2, [0.0, 0.0, 0.0, 1.0, 1.0, 0.0, 1.0, 1.0]);
+
+  let mut col = fmt::spec();
+  col.prec = 4;
+
+  match nn::ofShape(2, 2, w1Data) {
+    Result::Ok(w1) => {
+      match nn::ofShape(2, 1, w2Data) {
+        Result::Ok(w2) => {
+          match inputs {
+            Result::Ok(x) => {
+              // forward: dense -> sigmoid -> dense -> sigmoid
+              let hidden = nn::sigmoid(denseOf(nn::dense(x, w1, b1)));
+              let out = nn::sigmoid(denseOf(nn::dense(hidden, w2, b2)));
+              let mut correct = 0;
+              let mut i = 0;
+              while i < 4 {
+                let a = i / 2 % 2;
+                let b = i % 2;
+                let p = out.data[i];
+                let call = if p > 0.5 {
+                  1
+                } else {
+                  0
+                };
+                if call == a ^ b {
+                  correct += 1;
+                }
+                println("input ${a} ${b} -> ${fmt::f64(p as f64, col)} (rounds to ${call})");
+                i += 1;
+              }
+              correct
+            },
+            Result::Err(e) => {
+              println("inputs rejected: ${nn::errMsg(e)}");
+              0 - 1
+            },
+          }
+        },
+        Result::Err(e) => {
+          println("w2 rejected: ${nn::errMsg(e)}");
+          0 - 1
+        },
+      }
+    },
+    Result::Err(e) => {
+      println("w1 rejected: ${nn::errMsg(e)}");
+      0 - 1
+    },
+  }
+}
+
+// The dense Result is a law, not a value: these shapes are built to agree,
+// so the forward pass answers the matrix (and a rejected layer, which no
+// pinned argument can produce, would surface as the all-zero matrix the
+// sigmoid still answers).
+fn denseOf(r: Result[nn::Matrix, nn::NnErr]) -> nn::Matrix {
+  match r {
+    Result::Ok(m) => m,
+    Result::Err(_) => nn::Matrix { rows: 1, cols: 1, data: [0.0] },
+  }
+}

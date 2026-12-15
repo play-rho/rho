@@ -54,6 +54,7 @@ const EXAMPLE_TITLES: Readonly<Record<string, Readonly<Record<Lang, string>>>> =
   "40-image-pipeline.rho": { en: "Image pipeline — PNG encode, decode, resize, gray", zh: "图像流水线：PNG 编码、解码、缩放、灰度" },
   "41-audio-spectrum.rho": { en: "An audio spectrum — wav and dsp together", zh: "音频频谱：wav 与 dsp 协作" },
   "42-video-motion.rho": { en: "Video motion — a y4m stream built and analyzed in memory", zh: "视频运动：在内存里拼出并分析 y4m 流" },
+  "43-mlp-xor.rho": { en: "A fixed-weight MLP — the XOR gate through std/nn", zh: "固定权重的 MLP：跑在 std/nn 上的 XOR 门" },
   "44-audio-chain.rho": { en: "An audio chain — from one sine to a level, in std/audio calls", zh: "音频链路：从一声正弦到一段电平的 std/audio 调用" },
 };
 

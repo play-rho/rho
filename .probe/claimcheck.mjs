@@ -156,6 +156,26 @@ const AUDIO_OUT = [
   "errors empty rates params params params params params params",
 ].join("\n") + "\n";
 
+// std/nn's driver law table: the differential line-up pinned bit-exactly
+// against the naive references (matmul, elementwise, activations, softmax
+// on huge and tiny logits, dense, conv2d valid and same, the 2x2 pool),
+// the seeded init pair' replay and bounds, and every documented error
+// path with the inputs left untouched.
+const NN_OUT = [
+  "matmul sq=0 ns=0 one=10 rowcol=0 blocked=0 ident=true",
+  "transpose -2.5,-0.75,0.75,2.5,-1.25,0.5 shape=3x2 twice=true",
+  "elem add=0 sub=0 had=0 scale=0 relu=0",
+  "acts sig=0 tanh=0 sig0=0.5 tanh0=0",
+  "softmax big=0.5,0.5,0,0 half=1,0 huge=1,0,0 uniform=0.25,0.25,0.25,0.25 rowsum=true",
+  "argmax tie=1 all=0 pick=3 empty=err: empty input",
+  "stats sum=7.5 mean=2.5 mseSelf=0 mse=2.5 emptySum=0",
+  "dense dev=0 head=1.5,1.5 devBig=0",
+  "conv valid=0 same=0 eye=true",
+  "pool 8,12,9,7 twice=12",
+  "init replay=true xb=true hb=true hm=true adv=true",
+  "errors err: rows and cols must be positive err: rows and cols must be positive err: data length does not fill the shape err: matrix size overflows the index range err: row index outside the matrix err: col index outside the matrix err: row index outside the matrix err: col index outside the matrix err: inner dimensions do not match err: shapes differ err: bias length does not match the output width err: inner dimensions do not match err: kernel must be square err: kernel must be odd for same padding err: kernel larger than the input err: height must be even err: width must be even err: lengths differ err: empty input err: empty input err: empty input err: rows and cols must be positive untouched=true",
+].join("\n") + "\n";
+
 const plusChain = (n) => Array.from({ length: n }, (_, k) => k + 1).join(" + ");
 const scanSrc = (n) =>
   `fn main() -> i32 {\n  let s: Set[i32] = {(${plusChain(n)}), 3};\n  return s.len();\n}\n`;
@@ -2298,6 +2318,18 @@ fn main() -> i32 {
     'pub fn add(a: i32, b: i32) -> i32 { a + b }\nfn main() -> i32 { add(2, 3) }\n',
     "MEMCFG",
     { capped: { initialPages: 1, maxPages: 3 }, fixed: { fixedMemory: true }, want: 5 }],
+
+  // std/nn (the unit compiled as a real multi-file project): every probe
+  // drives std/tests/nn_api.rho — the matmul claim (square, non-square,
+  // 1x1, single row/col, all bit-exact against a naive triple loop, the
+  // blocked twin included), the softmax stability claim (huge and tiny
+  // logits through the max subtraction), the conv2d claims (valid and
+  // same, bit-exact against naive zero-padded loops), and every error
+  // path untouched. Each pin also requires the driver to end at zero
+  // live objects, so a leaked matmul temp or init matrix goes red here.
+  ["nn/matmul-vs-naive", "PROJECT nn", NN_OUT, 0],
+  ["nn/softmax-stability", "PROJECT nn", NN_OUT, 0],
+  ["nn/conv2d-buffers", "PROJECT nn", NN_OUT, 0],
 ];
 
 function typeEq(a, b) {
