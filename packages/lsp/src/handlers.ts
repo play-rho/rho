@@ -28,6 +28,7 @@ import {
 } from "@play-rho/compiler";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { basename, dirname, join, relative, resolve as resolvePath } from "node:path";
+import { builtinStdRoot } from "@play-rho/cli/std";
 import { projectScopesFor } from "./manifest.js";
 import { signatureHelpAtWithMethods } from "./signature.js";
 import { completionRequestInProse } from "./completion-prose.js";
@@ -56,6 +57,7 @@ import {
   hoverAt,
   identifierPrefixAt,
   implementMissingMethodsFix,
+  CompletionItemKind,
   importInsertionEdit,
   interpIdentSpanAt,
   positionToOffset,
@@ -319,6 +321,12 @@ export interface CodeAction {
   kind: "quickfix";
   /** The diagnostics the action repairs, when it repairs diagnostics at all. */
   diagnostics?: LspDiagnostic[];
+  /**
+   * The lightbulb's default: the top action of a request is the one the
+   * client runs without showing the menu (LSP `isPreferred`). Exactly the
+   * first action of an answer carries it.
+   */
+  isPreferred?: boolean;
   edit: { changes: { [uri: string]: LspTextEdit[] } };
 }
 
@@ -1545,16 +1553,51 @@ export class LspServer {
     // Auto-imports: the project files' pub exports under the typed prefix,
     // offered when nothing in scope already answers to it (the analysis
     // drops shadowed candidates itself). Only real files: an untitled buffer
-    // has no directory to search.
+    // has no directory to search. The module-surface hook answers the
+    // `unit::` positions whose module the document's tables do not carry —
+    // a builtin std unit that is not (yet) imported.
     const filePath = uriToFilePath(params.textDocument.uri);
     if (filePath !== null) {
       const offset = positionToOffset(doc.text, params.position);
       const { prefix } = identifierPrefixAt(doc.text, offset);
       const candidates = prefix.length >= 2 ? this.autoImportCandidates(doc, filePath, prefix) : [];
-      return completionsAt(doc, params.position, candidates);
+      return completionsAt(doc, params.position, candidates, (name) =>
+        this.stdUnitSurface(name),
+      );
     }
     return completionsAt(doc, params.position);
   }
+
+  /**
+   * The completion surface of a builtin std unit (`json::` with the unit not
+   * imported — the discovery moment, exactly where the import fix would add
+   * the line): its pub exports, from the same mtime-cached file walk the
+   * auto-imports use, resolved against the toolchain's std root. Undefined
+   * when this install ships no std, or `name` is no unit's stem.
+   */
+  private stdUnitSurface(name: string): CompletionItem[] | undefined {
+    if (!/^[A-Za-z_][A-Za-z0-9_-]*$/.test(name)) return undefined;
+    if (this.stdRoot === undefined) this.stdRoot = builtinStdRoot();
+    const root = this.stdRoot;
+    if (root === null) return undefined;
+    const parsed = cachedFileExports(join(root, `${name}.rho`));
+    if (parsed === undefined) return undefined;
+    return parsed.exports.map((entry) => ({
+      label: entry.name,
+      kind:
+        entry.kind === "fn"
+          ? CompletionItemKind.Function
+          : entry.kind === "struct"
+            ? CompletionItemKind.Struct
+            : entry.kind === "enum"
+              ? CompletionItemKind.Enum
+              : CompletionItemKind.Interface,
+      ...(entry.detail !== undefined ? { detail: entry.detail } : {}),
+    }));
+  }
+
+  /** The toolchain's std root, resolved once per server process (null: none). */
+  private stdRoot: string | null | undefined;
 
   /**
    * The project-file pub exports matching `prefix` that the document does not
@@ -2077,6 +2120,9 @@ export class LspServer {
       actions.push({
         title: `Implement the ${fix.methods.length} missing ${fix.traitName} method${fix.methods.length === 1 ? "" : "s"}`,
         kind: "quickfix",
+        // The action the range asks for first is the one the lightbulb runs
+        // by default: the missing-methods insertion is why the caret is here.
+        isPreferred: true,
         edit: { changes: { [params.textDocument.uri]: [fix.edit] } },
       });
     }
@@ -2084,6 +2130,7 @@ export class LspServer {
       actions.push({
         title: quick.title,
         kind: quick.kind,
+        isPreferred: actions.length === 0,
         diagnostics: [quick.diagnostic],
         edit: {
           changes: {
@@ -2101,6 +2148,7 @@ export class LspServer {
           actions.push({
             title: importFix.title,
             kind: importFix.kind,
+            isPreferred: actions.length === 0,
             diagnostics: [importFix.diagnostic],
             edit: {
               changes: {
@@ -2132,7 +2180,9 @@ export class LspServer {
     diagnostic: LspDiagnostic,
   ): QuickFix | null {
     const match = /^undefined (?:variable|function) '([^']+)'$/.exec(diagnostic.message);
-    if (match === null) return null;
+    if (match === null) {
+      return this.moduleImportFix(doc, filePath, diagnostic);
+    }
     const name = match[1]!;
     const start = positionToOffset(doc.text, diagnostic.range.start);
     const token = findTokenAtOffset(doc.tokens, doc.text, start);
@@ -2175,6 +2225,129 @@ export class LspServer {
     } catch {
       return null;
     }
+  }
+
+  /**
+   * The import fixes for the MODULE-shaped failures, which the value-name
+   * path above must not answer:
+   *
+   * - `json::parse(...)` with `json` unimported is the checker's "unknown
+   *   enum 'json'" — `X::y` reads as enum-variant — with the name used as a
+   *   module qualifier (`::` right after). Exactly one sibling file whose
+   *   stem is the name, or a builtin std unit of that stem, supplies the
+   *   import; the use site is already module-qualified, so no qualification
+   *   edit rides along.
+   * - `import "json";` that resolves nowhere is E0211; when the path's stem
+   *   names a builtin std unit, the fix re-spells the path the way the build
+   *   routes it (`std/json` — exact, no extension). A path already under
+   *   `std/` is left alone: the unit is missing, not misspelled-elsewhere.
+   *
+   * A name this document already binds — a declared enum of the same name, a
+   * resolved project module, an import whose stem matches — refuses the
+   * module-shape fix, because there the diagnostic means something else
+   * (a variant typo, a missing member) that no import repairs.
+   */
+  private moduleImportFix(
+    doc: DocumentState,
+    filePath: string,
+    diagnostic: LspDiagnostic,
+  ): QuickFix | null {
+    // The unresolved-import shape first: its own message, its own edit.
+    const unresolved = /^cannot resolve import '([^']+)';/.exec(diagnostic.message);
+    if (unresolved !== null) {
+      const path = unresolved[1]!;
+      if (path.startsWith("std/") || path.startsWith("../std/") || path === "std") return null;
+      const stem = importStem(basename(path));
+      if (!/^[A-Za-z_][A-Za-z0-9_-]*$/.test(stem) || !this.stdUnitFileExists(stem)) {
+        return null;
+      }
+      const start = positionToOffset(doc.text, diagnostic.range.start);
+      const end = positionToOffset(doc.text, diagnostic.range.end);
+      const literal = doc.tokens.find(
+        (token) =>
+          token.kind === "StringLit" && token.span.start >= start && token.span.end <= end,
+      );
+      if (literal === undefined) return null;
+      return {
+        title: `Import "std/${stem}"`,
+        kind: "quickfix",
+        diagnostic,
+        edit: {
+          range: spanToRange(doc.text, {
+            start: literal.span.start + 1,
+            end: literal.span.end - 1,
+          }),
+          newText: `std/${stem}`,
+        },
+      };
+    }
+
+    // The module-qualifier use: "unknown enum 'json'" spelled before `::`.
+    const unknownEnum = /^unknown enum '([^']+)'$/.exec(diagnostic.message);
+    if (unknownEnum === null) return null;
+    const name = unknownEnum[1]!;
+    if (!/^[A-Za-z_][A-Za-z0-9_-]*$/.test(name)) return null;
+    const start = positionToOffset(doc.text, diagnostic.range.start);
+    const token = findTokenAtOffset(doc.tokens, doc.text, start);
+    if (token === undefined || token.kind !== "Ident" || token.text !== name) return null;
+    // The name must actually be used as a qualifier — `::` right after — and
+    // must not already name anything (an enum of the document, a resolved
+    // module, an import's stem): those diagnostics are about the member, and
+    // no import repairs them.
+    const after = doc.tokens.find((candidate) => candidate.span.start === token.span.end);
+    if (after === undefined || after.kind !== "ColonColon") return null;
+    if (findEnumDecl(doc.module, name) !== undefined) return null;
+    if (doc.project?.modules.some((module) => module.name === name) ?? false) return null;
+    if (doc.module.items.some(
+      (item) => item.kind === "ImportDecl" && importStem(basename((item as ImportDecl).path)) === name,
+    )) {
+      return null;
+    }
+
+    const dir = dirname(filePath);
+    try {
+      // The document's own directory first, exactly the sibling law: one file
+      // whose stem is the name.
+      let matches: string[] = [];
+      for (const entry of readdirSync(dir)) {
+        if (!entry.endsWith(".rho") || entry === basename(filePath)) continue;
+        if (importStem(entry) === name) {
+          matches.push(entry);
+          if (matches.length > 1) break;
+        }
+      }
+      if (matches.length === 1) {
+        const file = matches[0]!;
+        return {
+          title: `Import "${file}"`,
+          kind: "quickfix",
+          diagnostic,
+          edit: importInsertionEdit(doc, file),
+        };
+      }
+      if (matches.length > 1) return null;
+
+      // Then the builtin std units: `json` names `std/json`.
+      if (this.stdUnitFileExists(name)) {
+        return {
+          title: `Import "std/${name}"`,
+          kind: "quickfix",
+          diagnostic,
+          edit: importInsertionEdit(doc, `std/${name}`),
+        };
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** Whether the toolchain's std root ships a unit whose stem is `name`. */
+  private stdUnitFileExists(name: string): boolean {
+    if (this.stdRoot === undefined) this.stdRoot = builtinStdRoot();
+    const root = this.stdRoot;
+    if (root === null) return false;
+    return existsSync(join(root, `${name}.rho`));
   }
 
   /**

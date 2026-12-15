@@ -179,7 +179,16 @@ function run() {
     // time, re-asking between (the second fix's ranges are the new text's) —
     // until the program compiles: no rho diagnostics remain. The edits land
     // in the open document; the server's didChange drives the diagnostics.
-    const importFix = (await requestActions()).find((a) => a.title.includes('Import "helper.rho"'));
+    // The lightbulb's default: exactly the first action of an answer carries
+    // `isPreferred` (the server pins the top action; VS Code runs it without
+    // showing the menu). Asked while the diagnostics still stand — a clean
+    // program has no actions to prefer.
+    const initialActions = await requestActions();
+    const preferred = initialActions.filter((a) => a.isPreferred === true);
+    assert.equal(preferred.length, 1, `exactly one preferred action: ${initialActions.map((a) => `${a.title}(preferred=${a.isPreferred})`).join(" | ")}`);
+    assert.equal(initialActions[0].isPreferred, true, "the top action is the preferred one");
+
+    const importFix = initialActions.find((a) => a.title.includes('Import "helper.rho"'));
     assert.ok(importFix, "the unknown helper fn gets the missing-import fix");
     assert.ok(await vscode.workspace.applyEdit(importFix.edit), "the import fix applies");
     await until("the import fix to settle", () => fixableDoc.getText().includes('import "helper.rho";'));
@@ -287,6 +296,176 @@ function run() {
       "fn main() -> i32 {\n  let total = 1;\n  total + 0\n}\n",
       "the saved file is exactly the formatter's output",
     );
+
+    // ---------------------------------------------------------------------
+    // Enter indents by the brackets, in the real editor: typing a newline
+    // (the command the Enter keystroke runs) inside a `{}` pair leaves the
+    // caret at the indent column one unit in, the closer on a line of its
+    // own — the editor-level indentation, not the formatter. The language
+    // configuration's rules themselves are exercised the way VS Code applies
+    // them across hosts: `editor.action.reindentselectedlines` moves a line
+    // under an opener one unit in (increaseIndentPattern) and a closer line
+    // back to the opener's column (decreaseIndentPattern).
+    // ---------------------------------------------------------------------
+    const indentPath = process.env.RHO_SMOKE_INDENT;
+    assert.ok(indentPath, "RHO_SMOKE_INDENT is not set");
+    const indentUri = vscode.Uri.file(indentPath);
+    const indentDoc = await vscode.workspace.openTextDocument(indentUri);
+    await vscode.window.showTextDocument(indentDoc);
+    await until(
+      "the indent fixture's rho diagnostics",
+      () => vscode.languages.getDiagnostics(indentUri).some((d) => d.source === "rho"),
+    );
+    const indentEditor = vscode.window.activeTextEditor;
+    assert.ok(indentEditor !== undefined && indentEditor.document.uri.toString() === indentUri.toString(), "the indent fixture is the active editor");
+    // One indent unit is the editor's own setting; the smoke pins tabSize 2
+    // in the scratch workspace, and the law under test is the relation.
+    const unit = indentEditor.options.tabSize;
+    assert.equal(typeof unit, "number", "the editor reports a numeric tab size");
+    const indentOf = (text) => (/^\s*/.exec(text)[0] ?? "").length;
+    const typeText = async (text) => {
+      await vscode.commands.executeCommand("default:type", { text });
+    };
+    // Caret between the braces of `fn main() -> i32 {}` (main's own line).
+    const mainLine = indentDoc.lineAt(6).text.includes("fn main") ? 6 : -1;
+    assert.ok(mainLine >= 0, "the fixture declares main on line 6");
+    const brace = indentDoc.lineAt(mainLine).text.indexOf("{}");
+    assert.ok(brace > 0, "main's braces sit on its own line");
+    indentEditor.selection = new vscode.Selection(new vscode.Position(mainLine, brace + 1), new vscode.Position(mainLine, brace + 1));
+    await typeText("\n");
+    const afterOpen = indentEditor.selection.active;
+    assert.equal(afterOpen.line, mainLine + 1, "the caret moved to the new line");
+    assert.equal(afterOpen.character, unit, `the new line is indented one unit (got column ${afterOpen.character}, unit ${unit})`);
+    // The closer sits on its own line, pulled back to the opener's column.
+    assert.equal(indentOf(indentDoc.lineAt(mainLine + 2).text), 0, `the closer lines up with the opener: ${JSON.stringify(indentDoc.lineAt(mainLine + 2).text)}`);
+    // The nested block: the program keeps typing through the editor, so the
+    // block and its body land in the shape a visitor's keystrokes leave.
+    await typeText("if ready() {");
+    await typeText("\n");
+    await typeText("run();");
+    await typeText("\n");
+    await typeText("}");
+    await typeText("\n");
+    await typeText("0");
+    const ifLine = mainLine + 1;
+    const bodyLine = mainLine + 2;
+    const closerLine = mainLine + 3;
+    const tailLine = mainLine + 4;
+    assert.equal(indentOf(indentDoc.lineAt(closerLine).text), unit, `the typed closer stays at its block's column: ${JSON.stringify(indentDoc.lineAt(closerLine).text)}`);
+    // The rules the language configuration carries, through the command that
+    // applies them to a line: an under-indented body line moves one unit in,
+    // a deeper-pushed closer moves back to the opener's column.
+    indentEditor.selection = new vscode.Selection(new vscode.Position(bodyLine, 0), new vscode.Position(bodyLine, 0));
+    await vscode.commands.executeCommand("editor.action.reindentselectedlines");
+    assert.equal(indentOf(indentDoc.lineAt(bodyLine).text), unit * 2, `reindent applies increaseIndentPattern: ${JSON.stringify(indentDoc.lineAt(bodyLine).text)}`);
+    indentEditor.selection = new vscode.Selection(new vscode.Position(closerLine, 0), new vscode.Position(closerLine, 0));
+    await typeText(" ".repeat(unit));
+    assert.equal(indentOf(indentDoc.lineAt(closerLine).text), unit * 2, "the closer was pushed one unit deeper for the decrease check");
+    indentEditor.selection = new vscode.Selection(new vscode.Position(closerLine, 0), new vscode.Position(closerLine, 0));
+    await vscode.commands.executeCommand("editor.action.reindentselectedlines");
+    assert.equal(indentOf(indentDoc.lineAt(closerLine).text), unit, `reindent applies decreaseIndentPattern: ${JSON.stringify(indentDoc.lineAt(closerLine).text)}`);
+    assert.equal(indentOf(indentDoc.lineAt(tailLine).text), unit, "the tail stays at main's body level");
+    try {
+      await until(
+        "the indented program to compile clean",
+        () => vscode.languages.getDiagnostics(indentUri).filter((d) => d.source === "rho").length === 0,
+      );
+    } catch (error) {
+      if (process.env.RHO_INDENT_DEBUG) {
+        console.log("DBG final indent text:", JSON.stringify(indentDoc.getText()));
+        console.log("DBG final indent diags:", JSON.stringify(vscode.languages.getDiagnostics(indentUri).map((d) => d.message)));
+      }
+      throw error;
+    }
+
+    // ---------------------------------------------------------------------
+    // Std units, through the language server: `json::` completes the unit's
+    // exports with their signatures before the import exists, and an
+    // unresolved `import "json";` gets the `import "std/json";` fix that
+    // re-checks clean against the toolchain's std.
+    // ---------------------------------------------------------------------
+    const stdUsePath = process.env.RHO_SMOKE_STD_USE;
+    const stdFixPath = process.env.RHO_SMOKE_STD_FIX;
+    assert.ok(stdUsePath, "RHO_SMOKE_STD_USE is not set");
+    assert.ok(stdFixPath, "RHO_SMOKE_STD_FIX is not set");
+
+    const stdUseUri = vscode.Uri.file(stdUsePath);
+    const stdUseDoc = await vscode.workspace.openTextDocument(stdUseUri);
+    await vscode.window.showTextDocument(stdUseDoc);
+    await until(
+      "the std-use fixture's diagnostics",
+      () => vscode.languages.getDiagnostics(stdUseUri).some((d) => d.source === "rho"),
+    );
+    // The `json::` position — the module surface answers from the server's
+    // std hook even though `json` names no enum and no imported module.
+    const surfaceLine = stdUseDoc.lineAt(3);
+    const surfaceChar = surfaceLine.text.indexOf("json::") + "json::".length;
+    assert.ok(surfaceChar > 6, "the fixture's `json::` is on line 3");
+    const surface = await vscode.commands.executeCommand(
+      "vscode.executeCompletionItemProvider",
+      stdUseUri,
+      new vscode.Position(3, surfaceChar),
+    );
+    const surfaceItems = Array.isArray(surface) ? surface : (surface && surface.items) || [];
+    const parseItem = surfaceItems.find((item) => item.label === "parse");
+    assert.ok(parseItem, `the unit's fns complete after json:: (got: ${surfaceItems.map((i) => i.label).join(", ") || "nothing"})`);
+    assert.match(
+      typeof parseItem.detail === "string" ? parseItem.detail : "",
+      /fn json::parse\(text: Bytes\)/,
+      `the imported unit's surface carries the resolved signature (got: ${JSON.stringify(parseItem.detail)})`,
+    );
+
+    // The unit NOT imported: the server's std hook answers the same surface
+    // from the toolchain's own sources, unqualified with `pub`.
+    const stdSurfacePath = process.env.RHO_SMOKE_STD_SURFACE;
+    assert.ok(stdSurfacePath, "RHO_SMOKE_STD_SURFACE is not set");
+    const stdSurfaceUri = vscode.Uri.file(stdSurfacePath);
+    const stdSurfaceDoc = await vscode.workspace.openTextDocument(stdSurfaceUri);
+    await vscode.window.showTextDocument(stdSurfaceDoc);
+    await until(
+      "the std-surface fixture's diagnostics",
+      () => vscode.languages.getDiagnostics(stdSurfaceUri).some((d) => d.source === "rho"),
+    );
+    const hookLine = stdSurfaceDoc.lineAt(1);
+    const hookChar = hookLine.text.indexOf("json::") + "json::".length;
+    assert.ok(hookChar > 6, "the fixture's `json::` is on line 1");
+    const hooked = await vscode.commands.executeCommand(
+      "vscode.executeCompletionItemProvider",
+      stdSurfaceUri,
+      new vscode.Position(1, hookChar),
+    );
+    const hookedItems = Array.isArray(hooked) ? hooked : (hooked && hooked.items) || [];
+    const hookedParse = hookedItems.find((item) => item.label === "parse");
+    assert.ok(hookedParse, `the unimported unit's fns still complete (got: ${hookedItems.map((i) => i.label).join(", ") || "nothing"})`);
+    assert.match(
+      typeof hookedParse.detail === "string" ? hookedParse.detail : "",
+      /fn parse\(text: Bytes\)/,
+      `the hook's surface carries the unit's own signature (got: ${JSON.stringify(hookedParse.detail)})`,
+    );
+
+    const stdFixUri = vscode.Uri.file(stdFixPath);
+    const stdFixDoc = await vscode.workspace.openTextDocument(stdFixUri);
+    await vscode.window.showTextDocument(stdFixDoc);
+    await until(
+      "the unresolved std import's diagnostics",
+      () =>
+        vscode.languages
+          .getDiagnostics(stdFixUri)
+          .some((d) => d.message.includes("cannot resolve import 'json'")),
+    );
+    const stdActions = await vscode.commands.executeCommand(
+      "vscode.executeCodeActionProvider",
+      stdFixUri,
+      new vscode.Range(new vscode.Position(0, 0), new vscode.Position(0, 20)),
+    );
+    const stdImportFix = (Array.isArray(stdActions) ? stdActions : []).find((a) => a.title === 'Import "std/json"');
+    assert.ok(stdImportFix, `the unresolved import gets the std fix (got: ${(Array.isArray(stdActions) ? stdActions : []).map((a) => a.title).join(" | ") || "nothing"})`);
+    assert.ok(await vscode.workspace.applyEdit(stdImportFix.edit), "the std fix applies");
+    await until(
+      "the re-spelled import to compile clean against the toolchain's std",
+      () => vscode.languages.getDiagnostics(stdFixUri).filter((d) => d.source === "rho").length === 0,
+    );
+    assert.match(stdFixDoc.getText(), /^import "std\/json";\n/, "the path is re-spelled exactly, no extension");
 
     // ---------------------------------------------------------------------
     // Tasks: the provider surfaces per-file builds for this manifest-less

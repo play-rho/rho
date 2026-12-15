@@ -52,7 +52,7 @@ import {
 import { attachLanguageUi, type LanguageUi } from "./lang-ui.js";
 import { attachOutlineUi, type OutlineUi } from "./outline.js";
 import { exampleTitle } from "./example-titles.js";
-import { ensureStdImports, type StdFetchFailure } from "./std-units.js";
+import { ensureStdImports, STD_UNITS, type StdFetchFailure } from "./std-units.js";
 import { runExportInWorker } from "./export-runner.js";
 import { DEFAULT_LIMIT_MS, runInWorker } from "./runner.js";
 import { PG_COPY } from "./pg-copy.js";
@@ -474,9 +474,18 @@ export function mountPlayground(examples: PlaygroundExample[]): void {
         item.append(jump);
         // The quick fixes the diagnostic carries: a strip under the entry that
         // lists them and applies the chosen one to the editor — the
-        // playground's lightbulb.
+        // playground's lightbulb. The shipped std units join the search: a
+        // module name that fails to resolve gets the `import "std/<name>";`
+        // fix, as the language server offers it on disk.
         if (service !== undefined) {
-          const fixes = service.quickFixes(editor.getText(), diagnostic.start, diagnostic.end, siblings);
+          const fixes = service.quickFixes(
+            editor.getText(),
+            diagnostic.start,
+            diagnostic.end,
+            siblings,
+            STD_UNITS,
+            shown,
+          );
           attachFixStrip(item, editor, fixes, {
             toggle: (count) => tf("pg.fix.available", { count, plural: count === 1 ? "" : "es" }),
           });

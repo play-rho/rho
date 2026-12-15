@@ -1678,6 +1678,11 @@ describe("website in a real browser", () => {
     try {
       await page.waitFor("document.querySelector('#output .value') !== null");
       const text = () => page.evaluate("window.rhoPlayground.editor.getText()");
+      // The caret as a 1-based line and column, from the editor's own selection.
+      const caretLineCol = () =>
+        page.evaluate(
+          '(() => { const ed = window.rhoPlayground.editor; const before = ed.getText().slice(0, ed.selection().start); const lines = before.split("\\n"); return { line: lines.length, col: lines[lines.length - 1].length + 1 }; })()',
+        );
       // Enter through the editor's own key handling.
       const enter = () =>
         page.evaluate(
@@ -1686,16 +1691,22 @@ describe("website in a real browser", () => {
       const type = (typed) =>
         page.evaluate(`window.rhoPlayground.editor.type(${JSON.stringify(typed)})`);
 
-      // Enter between a just-opened pair leaves the closing bracket a line of its own.
+      // Enter between a just-opened pair leaves the closing bracket a line of
+      // its own, and the caret lands on the indented new line: column 3 —
+      // the editor-level indent service, not the formatter.
       await page.evaluate(
         "window.rhoPlayground.editor.setText('fn main() -> i32 {}'); window.rhoPlayground.editor.setCaret(18); window.rhoPlayground.editor.focus(); true",
       );
       await enter();
       assert.equal(await text(), "fn main() -> i32 {\n  \n}");
+      assert.deepEqual(await caretLineCol(), { line: 2, col: 3 }, "the caret sits at the indent column Enter left");
       await type("if ready {");
       await enter();
+      // One unit deeper: the nested block's line indents to column 5.
+      assert.deepEqual(await caretLineCol(), { line: 3, col: 5 }, "the nested block's caret is one unit deeper");
       await type("run();");
       await enter();
+      assert.deepEqual(await caretLineCol(), { line: 4, col: 5 }, "the sibling statement stays at the block's column");
       // Typed on the deeper line Enter left, the bracket pulls its line back.
       await type("}");
       assert.equal(
@@ -1933,6 +1944,158 @@ describe("website in a real browser", () => {
       );
       await page.click("#run");
       await page.waitFor("document.querySelector('#output .value').textContent.trim() === 'main() → 9'");
+      assert.deepEqual(page.problems, []);
+    } finally {
+      await page.close();
+    }
+  });
+
+  it("playground: a fetched std unit completes its module surface after `json::`", { skip }, async () => {
+    const page = await browser.open({ url: `${server.origin}/playground/` });
+    try {
+      await page.waitFor("document.querySelector('#output .value') !== null");
+      const popupLabels = () =>
+        page.evaluate(
+          "[...document.querySelectorAll('.cm-tooltip-autocomplete .cm-completionLabel')].map((node) => node.textContent)",
+        );
+      const type = (typed) =>
+        page.evaluate(`window.rhoPlayground.editor.type(${JSON.stringify(typed)})`);
+
+      // The std import the visitor typed fetches its unit into the project
+      // (the tab strip shows it), and `json::` — typed at the caret, so the
+      // popup opens the way a visitor's keystrokes open it — offers exactly
+      // the unit's exports, not the general keyword list.
+      await page.evaluate(
+        'window.rhoPlayground.editor.setText("import \\"std/json\\";\\n\\nfn main() -> i32 {\\n  \\n}\\n")',
+      );
+      await page.waitFor("window.rhoPlayground.project.files().includes('std/json.rho')");
+      await page.evaluate(
+        "(() => { const ed = window.rhoPlayground.editor; ed.setCaret(ed.getText().indexOf('  \\n}') + 2); ed.focus(); return true; })()",
+      );
+      await type("json::");
+      await page.waitFor("document.querySelectorAll('.cm-tooltip-autocomplete li').length > 0");
+      const offered = await popupLabels();
+      assert.ok(offered.includes("parse"), `the unit's fns complete: ${offered.join(" | ")}`);
+      assert.ok(offered.includes("serialize"), "the serializer completes");
+      assert.ok(offered.includes("Json"), "the unit's types complete");
+      assert.ok(!offered.includes("let") && !offered.includes("fn"), "no keywords in a module surface");
+      assert.deepEqual(
+        [...new Set(offered)],
+        offered,
+        "one completion root per export — no duplicates",
+      );
+    } finally {
+      await page.close();
+    }
+  });
+
+  it("playground: an unresolved module import gets the std fix and the program runs against the real unit", { skip }, async () => {
+    const page = await browser.open({ url: `${server.origin}/playground/` });
+    try {
+      await page.waitFor("document.querySelector('#output .value') !== null");
+      const text = () => page.evaluate("window.rhoPlayground.editor.getText()");
+      // A module import that resolves nowhere (no std/ route, no tab) gets
+      // the std-tier fix from the shipped unit list; applying it leaves a
+      // program that compiles and runs against the real unit.
+      await page.evaluate(
+        'window.rhoPlayground.editor.setText("import \\"hex\\";\\n\\nfn main() -> i32 {\\n  hex::digitVal(51)\\n}\\n")',
+      );
+      await page.waitFor(
+        "document.querySelector('#diagnostics').textContent.includes('cannot resolve import')",
+      );
+      await page.waitFor("document.querySelector('#diagnostics .rho-fixes-toggle') !== null");
+      await page.click("#diagnostics .rho-fixes-toggle");
+      await page.waitFor("document.querySelector('#diagnostics .rho-fix-apply') !== null");
+      assert.match(
+        await page.evaluate("document.querySelector('#diagnostics .rho-fix-apply').textContent"),
+        /Import "std\/hex"/,
+        "the std-tier fix, exactly spelled",
+      );
+      await page.click("#diagnostics .rho-fix-apply");
+      assert.match(
+        await text(),
+        /^import "std\/hex";\n/,
+        "the exact std spelling, no extension, at the top",
+      );
+      await page.click("#run");
+      await page.waitFor("document.querySelector('#output .value').textContent.trim() === 'main() → 3'");
+      assert.deepEqual(page.problems, []);
+    } finally {
+      await page.close();
+    }
+  });
+
+  it("playground: an unknown module use gets the std fix with no import at all", { skip }, async () => {
+    const page = await browser.open({ url: `${server.origin}/playground/` });
+    try {
+      await page.waitFor("document.querySelector('#output .value') !== null");
+      const text = () => page.evaluate("window.rhoPlayground.editor.getText()");
+      // The checker's "unknown enum 'json'" is the missing module: the strip
+      // answers where the caret is, no import line required.
+      await page.evaluate(
+        'window.rhoPlayground.editor.setText("fn main() -> i32 {\\n  let v = json::depth(json::Json::Null);\\n  v\\n}\\n")',
+      );
+      await page.waitFor(
+        "document.querySelector('#diagnostics').textContent.includes('unknown enum')",
+      );
+      await page.waitFor("document.querySelector('#diagnostics .rho-fixes-toggle') !== null");
+      await page.click("#diagnostics .rho-fixes-toggle");
+      await page.waitFor("document.querySelector('#diagnostics .rho-fix-apply') !== null");
+      assert.match(
+        await page.evaluate("document.querySelector('#diagnostics .rho-fix-apply').textContent"),
+        /Import "std\/json"/,
+      );
+      await page.click("#diagnostics .rho-fix-apply");
+      assert.match(await text(), /^import "std\/json";\n[\s\S]*json::depth\(json::Json::Null\)/);
+      await page.click("#run");
+      await page.waitFor("document.querySelector('#output .value').textContent.trim() === 'main() → 1'");
+      assert.deepEqual(page.problems, []);
+    } finally {
+      await page.close();
+    }
+  });
+
+  it("playground: a trait impl's fix strip leads with the implement-the-missing-methods action under the Fix count", { skip }, async () => {
+    const page = await browser.open({ url: `${server.origin}/playground/` });
+    try {
+      await page.waitFor("document.querySelector('#output .value') !== null");
+      const program = [
+        "trait Payable {",
+        "  fn total(self) -> i32;",
+        "}",
+        "struct Order { id: i32 }",
+        "impl Payable for Order {",
+        "}",
+        "",
+        "fn main() -> i32 {",
+        "  0",
+        "}",
+        "",
+      ].join("\n");
+      await page.evaluate(`window.rhoPlayground.editor.setText(${JSON.stringify(program)})`);
+      // The impl's own error row carries the strip; the pinned-first action
+      // is the strip's first button, under the count toggle.
+      await page.waitFor("document.querySelector('#diagnostics .rho-fixes-toggle') !== null");
+      await page.click("#diagnostics .rho-fixes-toggle");
+      await page.waitFor("document.querySelector('#diagnostics .rho-fix-apply') !== null");
+      const buttons = await page.evaluate(
+        "[...document.querySelectorAll('#diagnostics .rho-fix-apply')].map((button) => button.textContent)",
+      );
+      assert.ok(
+        buttons[0].startsWith("Implement the 1 missing Payable method"),
+        `the impl action leads the strip: ${buttons.join(" | ")}`,
+      );
+      // Applying it inserts the stub and the program compiles clean.
+      await page.evaluate(
+        "(() => { [...document.querySelectorAll('#diagnostics .rho-fix-apply')][0].click(); return true; })()",
+      );
+      assert.match(
+        await page.evaluate("window.rhoPlayground.editor.getText()"),
+        /impl Payable for Order \{\n  fn total\(self\) -> i32 \{\n    0\n  \}\n\}/,
+        "the stub lands in the impl body",
+      );
+      await page.click("#run");
+      await page.waitFor("document.querySelector('#output .value').textContent.trim() === 'main() → 0'");
       assert.deepEqual(page.problems, []);
     } finally {
       await page.close();

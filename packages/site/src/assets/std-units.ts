@@ -20,6 +20,21 @@
 const STD_BASE = new URL("./std/", import.meta.url);
 
 /**
+ * The std unit stems this build ships under `assets/std/`, in the std page's
+ * section order — the same list the build's prepare step walks (see
+ * `prepare.mjs`). The editor uses it for the module-shaped quick fixes (an
+ * unknown `json::` qualifier or an unresolved `import "json";` path gets the
+ * `import "std/json";` fix); `std-units.test.mjs` pins the list against the
+ * files actually shipped, so a unit added without this table (or the other
+ * way) turns the site tests red.
+ */
+export const STD_UNITS: readonly string[] = [
+  "audio", "base64", "bigint", "bits", "bitset", "bytesio", "checked", "csv", "deque",
+  "dsp", "fmt", "hash", "hex", "image", "inflate", "ini", "json", "math", "nn", "omap",
+  "parse", "pqueue", "props", "random", "sort", "test", "text", "time", "video", "wav",
+];
+
+/**
  * The file name under `assets/std/` that carries the unit `unit` names, or
  * undefined when the path is a project file rather than a std unit: the
  * first-class `std/<name>` and `std/<name>.rho`, the repo's historical
