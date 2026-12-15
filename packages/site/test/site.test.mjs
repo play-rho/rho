@@ -531,7 +531,10 @@ describe("built website", () => {
     // pre-diet bases and bumped to 129; the diet merge supersedes both —
     // the pin holds. lane-interop3 measured its own composite boundary at
     // +1.52 KB from that same pre-diet base and bumped to 130; the diet
-    // savings pay for it under the 128 pin — measured after the merge.)
+    // savings pay for it under the 128 pin — measured after the merge.
+    // lane-perf9 measured the bulk copy/fill pass at +1.61 KB from that
+    // base and bumped to 131; the same savings cover it — measured after
+    // the merge, the pin holds.)
     assert.ok(gzipKb("compiler") < 128, "compiler.js grew past its budget");
     // The search index: one entry per page and per id'd section (title,
     // root-relative URL with anchor, page label, a prose snippet — code

@@ -556,6 +556,10 @@ const FN_RHO_CLASS_INDEX = 49;
  * kinds (`struct`, `enum`, `option`, `result` — rho_abi v5).
  */
 const FN_RHO_ABI_ALLOC_OBJ = 50;
+// bulkcopy.ts's bulk-region twins (appended so the existing ordinals never
+// move; 51/52 because the v5 shell allocator claimed 50 first).
+const FN_RHO_BYTES_COPY = 51;
+const FN_RHO_BYTES_FILL = 52;
 
 /**
  * Imported functions come first in the function index space: up to the four
@@ -4701,6 +4705,78 @@ function emitRhoFillNewBody(stride: number, withTag: boolean, initCap: number): 
 }
 
 /**
+ * Emit `__rho_bytes_copy(dst, src, dOff, sOff, n)`: the bulk-copy twin of the
+ * scalar `dst[dOff + i] = src[sOff + i]` counting loop (bulkcopy.ts). The
+ * recognition fires only where the bounds law proved every touched byte
+ * in-bounds, so with `n > 0` neither side traps; `n <= 0` returns before any
+ * address is formed — a zero-iteration scalar loop dereferenced nothing.
+ *
+ * The one semantic care is overlap: `memory.copy` is a memmove (it copies
+ * through an implicit snapshot) while the scalar ascending loop reads and
+ * writes byte by byte. They agree everywhere except the direction where the
+ * scalar's own earlier stores clobber its reads — destination window above
+ * the source window, overlapping — where the scalar SMEARS and memmove does
+ * not. That exact case takes a byte loop with the scalar's own order (the
+ * same addresses, the same sequence), so every fire is byte-exact against
+ * its scalar twin; everything else takes the one bulk instruction. The u32
+ * compares are exact within the reachable heap (both windows are proven
+ * resident object ranges, no interval wraps).
+ */
+function emitRhoBytesCopyBody(): Uint8Array {
+  // params: 0 = dst, 1 = src, 2 = dOff, 3 = sOff, 4 = n; locals: 5 = d, 6 = s, 7 = i
+  const w = new ByteWriter();
+  w.raw(encodeLocals([ValType.I32, ValType.I32, ValType.I32]));
+  w.byte(OP_LOCAL_GET).u32(4).byte(OP_I32_CONST).s32(0).byte(OP_I32_GT_S).byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(20).byte(OP_LOCAL_GET).u32(2).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(5);
+  w.byte(OP_LOCAL_GET).u32(1).byte(OP_I32_LOAD).u32(2).u32(20).byte(OP_LOCAL_GET).u32(3).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(6);
+  // The smear case: d > s && d < s + n (unsigned — both windows are live
+  // object ranges, so the wrapped corner is unreachable).
+  w.byte(OP_LOCAL_GET).u32(5).byte(OP_LOCAL_GET).u32(6).byte(OP_I32_GT_U);
+  w.byte(OP_LOCAL_GET).u32(5).byte(OP_LOCAL_GET).u32(6).byte(OP_LOCAL_GET).u32(4).byte(OP_I32_ADD).byte(OP_I32_LT_U);
+  w.byte(OP_I32_AND);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  // The scalar twin's own order: for i in 0..n { mem[d + i] = mem[s + i] }.
+  w.byte(OP_I32_CONST).s32(0).byte(OP_LOCAL_SET).u32(7);
+  w.byte(OP_BLOCK).byte(BLOCK_VOID).byte(OP_LOOP).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(7).byte(OP_LOCAL_GET).u32(4).byte(OP_I32_GE_U).byte(OP_BR_IF).u32(1);
+  w.byte(OP_LOCAL_GET).u32(5).byte(OP_LOCAL_GET).u32(7).byte(OP_I32_ADD);
+  w.byte(OP_LOCAL_GET).u32(6).byte(OP_LOCAL_GET).u32(7).byte(OP_I32_ADD).byte(OP_I32_LOAD8_U).u32(0).u32(0);
+  w.byte(OP_I32_STORE8).u32(0).u32(0);
+  w.byte(OP_LOCAL_GET).u32(7).byte(OP_I32_CONST).s32(1).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(7);
+  w.byte(OP_BR).u32(0).byte(OP_END).byte(OP_END);
+  w.byte(OP_ELSE);
+  // Disjoint or destination-below-source: memmove equals the scalar.
+  w.byte(OP_LOCAL_GET).u32(5).byte(OP_LOCAL_GET).u32(6).byte(OP_LOCAL_GET).u32(4);
+  w.byte(OP_PREFIX_0FC).u32(SUB_MEMORY_COPY).byte(0x00).byte(0x00); // memory 0 -> memory 0
+  w.byte(OP_END);
+  w.byte(OP_END);
+  w.byte(OP_END);
+  return w.bytes;
+}
+
+/**
+ * Emit `__rho_bytes_fill(dst, dOff, val, n)`: the bulk-fill twin of the
+ * scalar `dst[dOff + i] = v` counting loop (bulkcopy.ts). One memory.fill of
+ * the value's low byte over the proven-in-bounds window — the scalar's
+ * `i32.store8` keeps exactly the same low eight bits. `n <= 0` returns before
+ * any address is formed, so the rewrite can never add a trap the scalar loop
+ * (which ran zero iterations and dereferenced nothing) did not have.
+ */
+function emitRhoBytesFillBody(): Uint8Array {
+  // params: 0 = dst, 1 = dOff, 2 = val, 3 = n; no locals
+  const w = new ByteWriter();
+  w.raw(encodeLocals([]));
+  w.byte(OP_LOCAL_GET).u32(3).byte(OP_I32_CONST).s32(0).byte(OP_I32_GT_S).byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(0).byte(OP_I32_LOAD).u32(2).u32(20).byte(OP_LOCAL_GET).u32(1).byte(OP_I32_ADD);
+  w.byte(OP_LOCAL_GET).u32(2);
+  w.byte(OP_LOCAL_GET).u32(3);
+  w.byte(OP_PREFIX_0FC).u32(SUB_MEMORY_FILL).byte(0x00);
+  w.byte(OP_END);
+  w.byte(OP_END);
+  return w.bytes;
+}
+
+/**
  * Emit `rho_array_push(a: i32, v)`: appends v, growing cap*2 if needed, drops
  * a. With `dropReceiver` false (the `_b` borrowed-receiver variants) the body
  * is identical except it leaves the receiver's reference with the caller: the
@@ -8292,6 +8368,8 @@ const RUNTIME_DEPS: number[][] = [
   /* 48 __rho_class_size */ [],
   /* 49 __rho_class_index */ [],
   /* 50 rho_abi_alloc_obj */ [0], // the ordinary allocator alone
+  /* 51 __rho_bytes_copy */ [], // pure bulk-memory moves, calls nothing
+  /* 52 __rho_bytes_fill */ [],
 ];
 
 /** Does the module dispose weak-typed slots anywhere (struct fields, enum
@@ -8624,6 +8702,12 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     // (size, tag) -> ptr, the ordinary allocator handed through — exported
     // only when an export's signature carries a struct/enum/Option/Result.
     ["rho_abi_alloc_obj", [I, I], [I], true],
+    // Bulk copy/fill regions (bulkcopy.ts): one memory.copy (or the scalar
+    // twin's own order in the one overlap direction memmove would get wrong)
+    // / one memory.fill over a bounds-proven byte window. The offsets ride as
+    // i32 args; n <= 0 touches nothing, mirroring a zero-iteration loop.
+    ["__rho_bytes_copy", [I, I, I, I, I], [], false],
+    ["__rho_bytes_fill", [I, I, I, I], [], false],
   ];
 
   // Helpers for text. Each is included only when the program calls it. They
@@ -9369,6 +9453,8 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     emitRhoClassSizeBody,
     emitRhoClassIndexBody,
     () => emitRhoAbiAllocObjBody((name) => funcIndices.get(name)!),
+    emitRhoBytesCopyBody,
+    emitRhoBytesFillBody,
   ];
   if (fixedBodyEmitters.length !== runtimeDefs.length) {
     throw new Error("internal: fixed runtime body list and signature list disagree");
