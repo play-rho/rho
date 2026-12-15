@@ -85,5 +85,15 @@ fn main() -> i32 {
   let re = image::encodePng(rs);
   println("resenc len=${re.len()} crc=${hash::u32Hex(hash::crc32Bytes(re))}");
   println("resrt=${image::pixelsEqual(rs, imgOf(image::decodePng(re)))}");
+  // The upscale direction at real size: 512 -> 1024 x 768, a non-uniform
+  // ratio whose fractional mapping carries true fractions in both axes.
+  let up = imgOf(image::resizeBilinear(g, 1024, 768));
+  println("upscale ${up.width}x${up.height} sum=${sumOf(up)}");
+  // The 3x3 convolution over the whole raster with a signed kernel (the
+  // sharpen pass): every output byte comes off the edge-clamped window
+  // and rides the clamp law, so the JS twin's walk must match exactly.
+  let sharp: Array[f32] = [0.0, -1.0, 0.0, -1.0, 5.0, -1.0, 0.0, -1.0, 0.0];
+  let cv = imgOf(image::convolve3x3(g, sharp));
+  println("conv sum=${sumOf(cv)} head=${headOf(cv, 12)}");
   0
 }

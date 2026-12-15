@@ -3984,6 +3984,8 @@ describe("std/image", () => {
       "ppm-max uns unsupported ppm maxval 100@10",
       "ppm-short cor truncated ppm raster@11",
       "ppm-long cor trailing data after ppm raster@14",
+      "ppm-zero cor bad ppm dimensions@4",
+      "ppm-huge cor ppm raster too large@27",
       "gray 76,76,76,149,149,149,29,29,29", // BT.601 of the three primaries
       "crop 4,5,7,8",
       "crop-big args crop rectangle outside the image@0",
@@ -4010,6 +4012,10 @@ describe("std/image", () => {
       "e-lenmatch cor image data length mismatch@33",
       "e-filter cor bad filter type@0",
       "e-palidx cor palette index out of range@5",
+      "e-palsuggest ok 2x2 sum=780 head=10,20,30", // the suggested palette rides along, ignored
+      "e-paldup chunk duplicate plte@51",
+      "e-palgray uns palette not allowed for this color type@33",
+      "e-palsize cor bad palette size@33 cor bad palette size@33 cor bad palette size@33",
       "e-nonconsec chunk non-consecutive idat@84",
       "e-after cor trailing data after iend@74",
       "e-noiend chunk missing iend@62",
@@ -4038,6 +4044,10 @@ describe("std/image", () => {
       }
     }
     assert.equal(rs, 3612, "resize sum from the JS formula");
+    // The suggested palette is ignored, not merged: the decoded head is
+    // the raw RGB raster (10,20,30,...), not the gray palette entries
+    // (0,0,0 / 40,40,40) that rode in the PLTE chunk.
+    assert.equal(10 + 20 + 30 + 40 + 50 + 60 + 70 + 80 + 90 + 100 + 110 + 120, 780);
     // The encoder twin: the same LCG image, filter None rows, the
     // stored-block zlib stream and the chunk framing, CRC-32 through
     // zlib.crc32 — its bytes must carry exactly the pinned length and CRC.
@@ -4452,8 +4462,17 @@ describe("std/video", () => {
       "err missing frame marker@21",
       "err missing frame marker@49",
       "err unterminated header@20",
+      "err duplicate height@17",
+      "err duplicate color mode@27",
+      "err duplicate interlacing@25",
+      "err bad width@11",
+      "err frame too large@10",
+      "err unterminated frame header@21",
       "",
     ]);
+    // The frame-too-large guard fires on the luma plane alone:
+    // 46341^2 = 2147488281 > 2^31 - 1, with chroma on top.
+    assert.equal(46341 * 46341 > 2147483647, true);
     // JS recomputation of the moving-bar numbers: a 12x8 plane with a
     // 3x4 bar at 235 over base 16, the bar walking 3 columns per frame.
     const px = 12 * 8;
@@ -4493,13 +4512,14 @@ describe("std/audio", () => {
       "gain=0.5,-1 norm=0.33333334,-1 peak=-1 silent=params",
       "fade in=0 1 0.53333336 out=0 1 0.46666667 expin=1 0.001 expout=0.001 1 long=params",
       "meter half=0.5 exact=true dev=0.000000011298126101344508 dbfs=-6.0206 dev=0.00000007120809097926895 peak=0.9975891",
-      "resample id=3 exact=true up=16000:0,0.5,1,1 zero=params",
+      "resample id=3 exact=true up=16000:0,0.5,1,1 zero=params wrap=params huge=params up44=44100:16",
       "concat=0.25,0.5,-0.25 rate=8000 mm=rates ch=params",
       "tone ident=true drift=0.00000000000000024492937051703357 0 pk=1 sq=1 1 1 -1 range=saw=-1 0 tripeak=1 nyq=params",
       "adsr=0 0.5 0.5 0 over=params",
+      "adsrrel head=0 pre=0.5 tail=0",
       "effects sc=0.24491866 -0.7615942 len=9 taps=1 0.5 0.25 0.125 0.0625 rest=true zero=params",
       "bridge wav rate=8000 ch=1 worst=0.000030517578125 ok=true spec bins=128 peak=16 mag=63.999999452343324 odd=params",
-      "errors empty rates params params params params params params",
+      "errors empty rates params params params params params params empty params params params",
       "",
     ]);
     // JS recomputation of the pinned numbers: the mix sums and their
@@ -4517,6 +4537,14 @@ describe("std/audio", () => {
     // resample 8000 -> 16000 over [0, 1]: positions 0, 0.5, 1 and the
     // hold at the end (the next source frame would fall past the end).
     assert.deepEqual([0, Math.fround(0 + (1 - 0) * 0.5), 1, 1].join(","), "0,0.5,1,1");
+    // The i32-wrap guard: 3 frames at rate 1 -> 1431655766 is 4294967298
+    // frames of true output (2^32 + 2 — the unguarded cast used to wrap
+    // it to +2 frames), and the exact 2^31 boundary refuses too, while
+    // 3 frames at 8000 -> 44100 is a legal 16-frame upscale.
+    assert.equal(3 * 1431655766, 4294967298);
+    assert.equal((4294967298) & 0xffffffff, 2, "the cast that used to wrap");
+    assert.equal(2 * 1073741824 > 2147483647, true);
+    assert.equal(Math.floor((3 * 44100) / 8000), 16);
     // echo: one impulse, delay 2, feedback 0.5 — taps at 2/4/6/8 carry
     // 0.5^1..0.5^4, length 1 + 4 * 2 = 9.
     assert.deepEqual([1, 0.5, 0.25, 0.125, 0.0625].join(","), "1,0.5,0.25,0.125,0.0625");
@@ -4735,6 +4763,44 @@ function resizeTwin(px, w, h, w2, h2) {
   return out;
 }
 
+// rho's f32 printer answers the shortest decimal that reads back as the
+// same f32; this reproduces that spelling from the f64 view of the value
+// (String() of the f64 alone would carry f32-invisible digits).
+function f32str(v) {
+  const f = Math.fround(v);
+  for (let p = 1; p <= 9; p++) {
+    const s = f.toPrecision(p);
+    if (Math.fround(Number(s)) === f) {
+      return String(Number(s));
+    }
+  }
+  return String(f);
+}
+
+// The edge-clamped 3x3 convolution twin: f32 accumulation in the same
+// ky-then-kx order, clampByte's truncate-at-+0.5-then-saturate law on
+// store, over the driver's sharpen kernel.
+function convTwin(px, w, h) {
+  const kernel = [0, -1, 0, -1, 5, -1, 0, -1, 0];
+  const out = Buffer.alloc(w * h * 3);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      for (let c = 0; c < 3; c++) {
+        let acc = 0;
+        for (let ky = 0; ky < 3; ky++) {
+          const ny = Math.min(Math.max(y + ky - 1, 0), h - 1);
+          for (let kx = 0; kx < 3; kx++) {
+            const nx = Math.min(Math.max(x + kx - 1, 0), w - 1);
+            acc = Math.fround(acc + Math.fround(kernel[ky * 3 + kx] * px[(ny * w + nx) * 3 + c]));
+          }
+        }
+        out[(y * w + x) * 3 + c] = Math.min(Math.max(Math.floor(acc + 0.5), 0), 255);
+      }
+    }
+  }
+  return out;
+}
+
 describe("std/image at scale", () => {
   it("pushes a generated 512x512 raster through the real pipeline, pinned byte for byte", async () => {
     const out = await driverLines("image_scale_api.rho");
@@ -4743,6 +4809,8 @@ describe("std/image at scale", () => {
     const e1 = pngTwin(g, 512, 512);
     const rs = resizeTwin(g, 512, 512, 256, 384);
     const re = pngTwin(rs, 256, 384);
+    const up = resizeTwin(g, 512, 512, 1024, 768);
+    const cv = convTwin(g, 512, 512);
     assert.deepEqual(out.split("\n"), [
       `gen sum=${sumOf(g)} head=${head}`,
       "rt=true bytes=true again=true", // the fixed point holds over 787 KB of raster
@@ -4751,6 +4819,8 @@ describe("std/image at scale", () => {
       `resize 256x384 sum=${sumOf(rs)}`,
       `resenc len=${re.length} crc=${zlib.crc32(re).toString(16).padStart(8, "0")}`,
       "resrt=true",
+      `upscale 1024x768 sum=${sumOf(up)}`, // the other direction, at a non-uniform ratio
+      `conv sum=${sumOf(cv)} head=${[...cv.slice(0, 12)].join(",")}`, // the sharpen pass over the full raster
       "",
     ]);
     // And the twin's own bytes are a genuine PNG: Node's zlib inflates the
@@ -4871,5 +4941,173 @@ describe("std/video at scale", () => {
       `score=${String(total / (F - 1))}`,
       "",
     ]);
+  });
+});
+
+// ------------------------------------------------------------------- nn --
+//
+// std/nn at scale: the blocked matmul's SECOND tile. The api driver's
+// largest blocked call is 5x7 * 7x6 — everything below the 32-wide tile —
+// so every clamp edge (iEnd, kEnd, jEnd) is dead there. The scale driver
+// runs gridM(40,33) x gridM(33,37): two tiles in every dimension with
+// remainders 8 x 1 x 5, bit-equal to the naive i-k-j twin and pinned
+// cell for cell (the same quarter-step grid, f32-rounded the same way).
+// The ofShape alias law, the sigmoid infinities and the shape accessor
+// close the driver.
+
+describe("std/nn at scale", () => {
+  it("runs matmulBlocked across a second tile in every dimension, bit-equal to the naive twin", async () => {
+    const out = await driverLines("nn_scale_api.rho");
+    const lines = out.split("\n");
+    assert.equal(lines.length, 4);
+    // The quarter-step grid, f32-exact (every value is a dyadic quarter).
+    const grid = (r, c) => Math.fround((((r * 7 + c * 13) % 21) - 10) * 0.25);
+    const A = [...Array(40)].map((_, r) => [...Array(33)].map((_, c) => grid(r, c)));
+    const B = [...Array(33)].map((_, r) => [...Array(37)].map((_, c) => grid(r, c)));
+    // 40 = 32 + 8, 33 = 32 + 1, 37 = 32 + 5: the blocked walk needs two
+    // tiles in i, k and j, so all three clamp edges fire on real data.
+    assert.equal(40 - 32, 8);
+    assert.equal(33 - 32, 1);
+    assert.equal(37 - 32, 5);
+    // The naive i-k-j product with rho's f32 rounding per multiply-add.
+    const flat = [];
+    for (let r = 0; r < 40; r++) {
+      for (let c = 0; c < 37; c++) {
+        let acc = 0;
+        for (let k = 0; k < 33; k++) {
+          acc = Math.fround(acc + Math.fround(A[r][k] * B[k][c]));
+        }
+        flat.push(acc);
+      }
+    }
+    let sum = 0;
+    for (const v of flat) sum += v; // f64, left to right: the driver's order
+    const aSum = A.flat().reduce((a, v) => a + v, 0);
+    const bSum = B.flat().reduce((a, v) => a + v, 0);
+    assert.deepEqual(lines.slice(0, 3), [
+      `gen aSum=${String(aSum)} bSum=${String(bSum)}`,
+      `blocked diff=0 plain=0 shape=40x37 sum=${String(sum)} head=${flat.slice(0, 12).map(f32str).join(",")}`,
+      "laws alias=true sig=1,0 shape=40x33",
+    ]);
+    // The formula-level infinities: +inf rides exp(-inf) = 0 to 1, -inf
+    // rides exp(+inf) = +inf to 0.
+    assert.equal(1 / (1 + Math.exp(-Infinity)), 1);
+    assert.equal(1 / (1 + Math.exp(Infinity)), 0);
+  });
+});
+
+// ---------------------------------------------------------------- audio --
+//
+// std/audio at scale: the four large-input rows the api driver's
+// hand-written clips cannot reach — the 8000 -> 44100 resample over one
+// second (every blend recomputed from the f64 position math, f32 on
+// store), the echo's tap indexing across the 2^20 frame boundary, the
+// ADSR envelope over 100k frames, and the spectrum at 2^16 through
+// audio's f32 lane (the twin re-runs an independent transform).
+
+describe("std/audio at scale", () => {
+  it("resamples one second 8000 -> 44100, walks the echo taps across 2^20, shapes 100k frames, and transforms 2^16", async () => {
+    const out = await driverLines("audio_scale_api.rho");
+    const lines = out.split("\n");
+    assert.equal(lines.length, 6);
+    // One second of the seeded LCG signal, f32-exact.
+    let seed = 987654321;
+    const xs = new Float32Array(8000);
+    for (let i = 0; i < 8000; i++) {
+      seed = (Math.imul(seed, 1103515245) + 12345) | 0;
+      xs[i] = Math.fround(((seed >> 8) & 0xffff) / 32768 - 1);
+    }
+    let genSum = 0;
+    for (const v of xs) genSum += v;
+    // The resample twin: pos = k * 8000 / 44100 in f64, the blend in f64,
+    // one f32 rounding on store, the hold when the next frame would pass
+    // the end — bit for bit, so the sums and every spelling agree.
+    const rs = new Float32Array(44100);
+    for (let k = 0; k < 44100; k++) {
+      const pos = (k * 8000) / 44100;
+      const i0 = Math.trunc(pos);
+      if (i0 >= 7999) {
+        rs[k] = xs[7999];
+      } else {
+        const frac = pos - i0;
+        rs[k] = Math.fround(xs[i0] + (xs[i0 + 1] - xs[i0]) * frac);
+      }
+    }
+    let rsSum = 0;
+    for (const v of rs) rsSum += v;
+    assert.deepEqual(lines.slice(0, 2), [
+      `gen n=8000 sum=${String(genSum)} head=${[...xs.slice(0, 8)].map(f32str).join(",")}`,
+      `rs rate=44100 n=44100 sum=${String(rsSum)} head=${[...rs.slice(0, 8)].map(f32str).join(",")}`,
+    ]);
+    // The echo taps: one impulse, delay 2^18, feedback 0.5 — taps at
+    // 0, 2^18, 2^19, 3 * 2^18 and exactly 2^20 carry fb^0..fb^4, the
+    // output runs 2^21 frames, and everything else stays silent
+    // (including the last frame — the final input frame is 0).
+    assert.equal(1048576 + 4 * 262144, 2097152);
+    assert.equal(1048575 + 4 * 262144, 2097151);
+    assert.deepEqual(lines[2], "echo n=2097152 taps=1 0.5 0.25 0.125 0.0625 last=0 silent=true");
+    // The ADSR pins: segments of exactly 10000/10000/20000 frames over
+    // 100000. Every value is the f32 rounding of the documented factor —
+    // the twin recomputes each seam from the same formula.
+    const froundPins = [
+      0 / 10000, // frame 0: exactly silent
+      Math.fround(1 / 10000), // first attack step
+      Math.fround(9999 / 10000), // last attack frame
+      1 + (0.25 - 1) * (0 / 10000), // first decay frame rides 1
+      Math.fround(1 + (0.25 - 1) * (9999 / 10000)), // last decay frame
+      0.25, // mid-sustain
+      Math.fround(0.25 * (19999 / 19999)), // first release frame re-lands on sustain
+      Math.fround(0.25 * (0 / 19999)), // final frame: exactly silent
+    ];
+    assert.equal(lines[3], `adsr n=100000 pins=${froundPins.map(f32str).join(" ")}`);
+    // The spectrum: the twin rebuilds the f32 sine (audio::sine's law,
+    // twoPi = 2 * acos(-1)) and re-runs an independent Cooley-Tukey. The
+    // exact mag string above is rho's own f64; the twin must land within
+    // a tiny relative bound of it, put the two top bins at 1024 and its
+    // mirror 64512, and keep them within 1e-9 of each other.
+    {
+      const n = 65536;
+      const twoPi = 2 * Math.acos(-1);
+      const re = new Float64Array(n);
+      const im = new Float64Array(n);
+      for (let k = 0; k < n; k++) {
+        re[k] = Math.fround(Math.sin((twoPi * 1024 * k) / 65536));
+      }
+      let j = 0;
+      for (let i = 1; i < n; i++) {
+        let bit = n >> 1;
+        for (; j & bit; bit >>= 1) j ^= bit;
+        j ^= bit;
+        if (i < j) {
+          const tr = re[i]; re[i] = re[j]; re[j] = tr;
+          const ti = im[i]; im[i] = im[j]; im[j] = ti;
+        }
+      }
+      for (let len = 2; len <= n; len <<= 1) {
+        const stride = n / len, halfLen = len / 2;
+        for (let start = 0; start < n; start += len) {
+          for (let k = 0; k < halfLen; k++) {
+            const ang = (-twoPi / n) * (k * stride);
+            const wr = Math.cos(ang), wi = Math.sin(ang);
+            const a = start + k, b = a + halfLen;
+            const tr = re[b] * wr - im[b] * wi;
+            const ti = re[b] * wi + im[b] * wr;
+            re[b] = re[a] - tr;
+            im[b] = im[a] - ti;
+            re[a] += tr;
+            im[a] += ti;
+          }
+        }
+      }
+      const m = [...Array(n)].map((_, k) => Math.hypot(re[k], im[k]));
+      let best = 0, bestV = -1;
+      for (let k = 0; k < n; k++) {
+        if (m[k] > bestV) { bestV = m[k]; best = k; }
+      }
+      assert.equal(lines[4], "spec bins=65536 peak=64512 mirror=1024 mag=32767.99974372074");
+      assert.ok(best === 1024 || best === 64512, `twin peak bin ${best}`);
+      assert.ok(Math.abs(bestV - 32767.99974372074) / 32768 < 1e-6, "twin magnitude");
+      assert.ok(Math.abs(m[1024] - m[64512]) / 32768 < 1e-9, "mirror bins agree");
+    }
   });
 });

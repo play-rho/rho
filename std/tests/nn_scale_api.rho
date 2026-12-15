@@ -1,0 +1,161 @@
+// std/nn scale driver: the blocked matmul's SECOND tile — gridM(40,33) x
+// gridM(33,37) needs two tiles in every blocked dimension (remainders
+// 8 x 1 x 5 over the 32-wide grid, so the iEnd, kEnd and jEnd clamps all
+// fire on real data) — checked bit-equal against the naive i-k-j twin and
+// pinned cell for cell by the JS side (the same quarter-step grid,
+// f32-rounded the same way). The alias law of ofShape, the sigmoid
+// infinities, and the shape accessor close the line. One line per case.
+import "../math.rho";
+import "../nn.rho";
+
+// The comma-joined f32 of a matrix's storage or a vector.
+fn joinF32(v: Array[f32]) -> string {
+  let mut out = "";
+  let mut i = 0;
+  while i < v.len() {
+    if i > 0 {
+      out += ",";
+    }
+    out += "${v[i]}";
+    i += 1;
+  }
+  out
+}
+
+// The quarter-step grid the api driver uses: (r * 7 + c * 13) % 21 - 10,
+// times 0.25. f32 holds every value exactly, so the differential sums
+// against the naive references stay exact at this size too.
+fn gridM(rows: i32, cols: i32) -> nn::Matrix {
+  let data: Array[f32] = Array.new();
+  let mut r = 0;
+  while r < rows {
+    let mut c = 0;
+    while c < cols {
+      data.push(((r * 7 + c * 13) % 21 - 10) as f32 * 0.25);
+      c += 1;
+    }
+    r += 1;
+  }
+  let out = nn::Matrix { rows: rows, cols: cols, data: data };
+  out
+}
+
+// A 1 x 1 matrix over one weight (the unwrapped-Err marker shape).
+fn oneM(v: f32) -> nn::Matrix {
+  let data: Array[f32] = Array.new();
+  data.push(v);
+  let out = nn::Matrix { rows: 1, cols: 1, data: data };
+  out
+}
+
+// The naive i-k-j matmul: per output cell one f32 accumulator over k in
+// ascending order — the order matmulBlocked keeps inside its tiles, so
+// the comparison here is exact even where the tiles split.
+fn naiveMatmul(a: nn::Matrix, b: nn::Matrix) -> nn::Matrix {
+  let data: Array[f32] = Array.new();
+  let n = a.rows * b.cols;
+  let mut i = 0;
+  while i < n {
+    data.push(0.0);
+    i += 1;
+  }
+  let out = nn::Matrix { rows: a.rows, cols: b.cols, data: data };
+  let mut r = 0;
+  while r < a.rows {
+    let mut c = 0;
+    while c < b.cols {
+      let mut acc: f32 = 0.0;
+      let mut k = 0;
+      while k < a.cols {
+        acc += a.data[r * a.cols + k] * b.data[k * b.cols + c];
+        k += 1;
+      }
+      out.data[r * b.cols + c] = acc;
+      c += 1;
+    }
+    r += 1;
+  }
+  out
+}
+
+// The count of positions where two same-shaped matrices differ at all.
+fn diffCount(x: nn::Matrix, y: nn::Matrix) -> i32 {
+  let mut bad = 0;
+  let n = x.rows * x.cols;
+  let mut i = 0;
+  while i < n {
+    if x.data[i] != y.data[i] {
+      bad += 1;
+    }
+    i += 1;
+  }
+  bad
+}
+
+// The f64 sum of the weights, left to right (the checksum the JS twin
+// recomputes in the same order — every operand value is an exact
+// quarter-step and every product cell an exact f32, so both sides see
+// identical addends).
+fn sumF(m: nn::Matrix) -> f64 {
+  let mut out = 0.0;
+  let mut i = 0;
+  while i < m.data.len() {
+    out += m.data[i] as f64;
+    i += 1;
+  }
+  out
+}
+
+// The first k weights, comma-separated.
+fn headOf(v: Array[f32], k: i32) -> string {
+  let mut out = "";
+  let mut i = 0;
+  while i < k && i < v.len() {
+    if i > 0 {
+      out += ",";
+    }
+    out += "${v[i]}";
+    i += 1;
+  }
+  out
+}
+
+fn main() -> i32 {
+  // The multi-tile operands and the blocked product itself.
+  let a = gridM(40, 33);
+  let b = gridM(33, 37);
+  let mut line = "blocked err";
+  let blocked = match nn::matmulBlocked(a, b) {
+    Result::Ok(m) => m,
+    Result::Err(_) => oneM(9.0),
+  };
+  let plain = match nn::matmul(a, b) {
+    Result::Ok(m) => m,
+    Result::Err(_) => oneM(9.0),
+  };
+  let d1 = diffCount(blocked, naiveMatmul(a, b));
+  let d2 = diffCount(blocked, plain);
+  let c = "blocked diff=${d1} plain=${d2} shape=${blocked.rows}x${blocked.cols} sum=${sumF(blocked)} head=${headOf(blocked.data, 12)}";
+  line = c;
+  println("gen aSum=${sumF(a)} bSum=${sumF(b)}");
+  println(line);
+  // The alias law: ofShape adopts the caller's array without a copy, so a
+  // later mutation of the array reads back through the matrix.
+  let d: Array[f32] = [5.0, 6.0, 7.0, 8.0];
+  let aliasM = match nn::ofShape(2, 2, d) {
+    Result::Ok(m) => m,
+    Result::Err(_) => oneM(9.0),
+  };
+  d.set(0, 42.0);
+  let alias = aliasM.data[0] == 42.0 && aliasM.data[3] == 8.0 && aliasM.rows == 2 &&
+    aliasM.cols == 2;
+  // The sigmoid infinities: +inf rides exp(-inf) = 0 to exactly 1, -inf
+  // rides exp(+inf) = +inf to exactly 0 (the formula's own answers).
+  let infData: Array[f32] = [(1.0 / 0.0) as f32, (0.0 - 1.0 / 0.0) as f32];
+  let infs = nn::Matrix { rows: 1, cols: 2, data: infData };
+  let sig = joinF32(nn::sigmoid(infs).data);
+  // The shape accessor: the (rows, cols) pair of the multi-tile operand.
+  let sp = nn::shape(a);
+  println("laws alias=${alias} sig=${sig} shape=${sp.0}x${sp.1}");
+  0
+}

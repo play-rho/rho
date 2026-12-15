@@ -309,5 +309,16 @@ fn main() -> i32 {
   println(showErr(video::read(sBad)));
   // Unterminated header (no newline).
   println(showErr(video::read(ascii("YUV4MPEG2 W1 H1 F1:1"))));
+  // The remaining documented rejections: duplicates of H, C and I (one
+  // value each), a parameter value that overflows the 32-bit parse guard
+  // (99999999999 wraps nothing — the guard refuses before the wrap), a
+  // frame region past the i32 domain (46341^2 alone exceeds 2^31 - 1),
+  // and a FRAME line with no terminator.
+  println(showErr(video::read(ascii("YUV4MPEG2 W1 H1 H2 F1:1\n"))));
+  println(showErr(video::read(ascii("YUV4MPEG2 W1 H1 F1:1 C420 C420\n"))));
+  println(showErr(video::read(ascii("YUV4MPEG2 W1 H1 F1:1 Ip It\n"))));
+  println(showErr(video::read(ascii("YUV4MPEG2 W99999999999 H1 F1:1\n"))));
+  println(showErr(video::read(ascii("YUV4MPEG2 W46341 H46341 F1:1\n"))));
+  println(showErr(video::read(ascii("YUV4MPEG2 W4 H4 F1:1\nFRAME"))));
   0
 }
