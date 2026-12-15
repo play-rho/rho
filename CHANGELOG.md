@@ -490,6 +490,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- `rho fmt` sorts import runs: consecutive imports separated by nothing
+  but whitespace and comments come out as one canonical block — sorted
+  by the path as written, no empty lines inside, the run staying where
+  the author put it. Comments keep the import they describe across the
+  reorder; one the reorder cannot attribute leaves the file exactly as
+  written (never-lose-a-comment). The fuzz oracle folds import runs the
+  same way. The whole tree takes the new form.
 - The fir kernel's gap closes: 2.33x -> 1.28x against Rust (provisional,
   contended machine; quiet re-take owed). Two levers, both in the
   compiler's emit planner. The sign-fix fold: `b = x as i64; if x < 0
