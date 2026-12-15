@@ -426,7 +426,7 @@ describe("rho CLI", () => {
   it("run: an out-of-bounds access reports index, length and file:line:col", () =>
     inScratch((dir) => {
       const file = join(dir, "oob.rho");
-      writeFileSync(file, "fn main() -> i32 {\n  let a: Array[i32] = array_new();\n  a.push(1);\n  a.push(2);\n  a.push(3);\n  return a.get(12);\n}\n");
+      writeFileSync(file, "fn main() -> i32 {\n  let a: Array[i32] = Array.new();\n  a.push(1);\n  a.push(2);\n  a.push(3);\n  return a.get(12);\n}\n");
       const result = rho("run", file);
       assert.equal(result.status, 1);
       // The record's offset resolves against the compiled source: line 6,
@@ -434,7 +434,7 @@ describe("rho CLI", () => {
       assert.equal(result.stderr, `error: index 12 out of bounds (length 3) at ${file}:6:10\n`);
       // A negative index reports the negative value the program computed.
       const neg = join(dir, "neg.rho");
-      writeFileSync(neg, "fn main() -> i32 {\n  let a: Array[i32] = array_new();\n  a.push(1);\n  let i = 0 - 1;\n  return a.get(i);\n}\n");
+      writeFileSync(neg, "fn main() -> i32 {\n  let a: Array[i32] = Array.new();\n  a.push(1);\n  let i = 0 - 1;\n  return a.get(i);\n}\n");
       const negResult = rho("run", neg);
       assert.equal(negResult.status, 1);
       assert.equal(negResult.stderr, `error: index -1 out of bounds (length 1) at ${neg}:5:10\n`);
@@ -442,7 +442,7 @@ describe("rho CLI", () => {
 
   it("run: an out-of-bounds access inside an imported file is reported against that file", () =>
     inScratch((dir) => {
-      writeFileSync(join(dir, "lib.rho"), "pub fn boom() -> i32 {\n  let a: Array[i32] = array_new();\n  a.push(1);\n  a.get(9)\n}\n");
+      writeFileSync(join(dir, "lib.rho"), "pub fn boom() -> i32 {\n  let a: Array[i32] = Array.new();\n  a.push(1);\n  a.get(9)\n}\n");
       const main = join(dir, "main.rho");
       writeFileSync(main, 'import "lib.rho";\n\nfn main() -> i32 {\n  lib::boom()\n}\n');
       const result = rho("run", main);
@@ -456,7 +456,7 @@ describe("rho CLI", () => {
     inScratch((dir) => {
       writeFileSync(
         join(dir, "oob.test.rho"),
-        '// expect: 0\nfn main() -> i32 {\n  let a: Array[i32] = array_new();\n  a.push(1);\n  a.get(2)\n}\n',
+        '// expect: 0\nfn main() -> i32 {\n  let a: Array[i32] = Array.new();\n  a.push(1);\n  a.get(2)\n}\n',
       );
       const result = rhoIn(dir, "test");
       assert.equal(result.status, 1);
@@ -509,7 +509,7 @@ describe("rho CLI", () => {
       // file:line:column `error:` here — the crash report is the engine's,
       // naming the wasm functions through the name section.
       const file = join(dir, "trap.rho");
-      writeFileSync(file, "fn main() -> i32 {\n  let a: Array[i32] = array_new();\n  a.push(1);\n  a.get(5)\n}\n");
+      writeFileSync(file, "fn main() -> i32 {\n  let a: Array[i32] = Array.new();\n  a.push(1);\n  a.get(5)\n}\n");
       const result = rho("run", file, "--wasmtime");
       assert.notEqual(result.status, 0, "the trap must end the run with a failure status");
       assert.match(result.stderr, /wasm trap/, "wasmtime's own crash report reaches the user");

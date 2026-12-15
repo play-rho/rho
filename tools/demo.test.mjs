@@ -180,7 +180,7 @@ function pushCaseLines(cases) {
   lines.push("");
   lines.push("fn main() -> i32 {");
   for (const digits of cases) {
-    lines.push("  let f = bytes_new();");
+    lines.push("  let f = Bytes.new();");
     const chars = [...digits.padEnd(WIDTH, " ")];
     const args = chars
       .map((ch) => (ch === " " ? "' '" : `'${ch}'`))
@@ -361,7 +361,7 @@ describe("json demo measurements (reported, not asserted hard)", () => {
     const apiDriver = `import "./json.rho";
 
 fn docOf(s: string) -> Bytes {
-  let b = bytes_new();
+  let b = Bytes.new();
   for c in s {
     b.push(c as i32);
   }

@@ -52,7 +52,7 @@ const SMALL = "fn main() -> i32 {\n  0\n}\n";
  * Never run it without a maximum.
  */
 const OOM_PROGRAM =
-  "fn main() -> i32 {\n  let a: Array[i32] = array_new();\n  for i in 0..2000000 {\n    a.push(i);\n  }\n  0\n}\n";
+  "fn main() -> i32 {\n  let a: Array[i32] = Array.new();\n  for i in 0..2000000 {\n    a.push(i);\n  }\n  0\n}\n";
 
 /** A project scaffolded by hand: `[package]` with `name`, plus `extra` appended. */
 function makeProject(dir, name, extra = "") {

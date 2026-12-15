@@ -340,14 +340,14 @@ pub fn mark() {
 // and traps for everything outside {0, 1}; `elem` masks with & 3 and can
 // never trap, so it proves the instance still computes after traps.
 const TRAP_SOURCE = `pub fn raw(i: i32) -> i32 {
-  let arr: Array[i32] = array_new();
+  let arr: Array[i32] = Array.new();
   arr.push(1);
   arr.push(2);
   arr.get(i)
 }
 
 pub fn elem(a: i32) -> i32 {
-  let arr: Array[i32] = array_new();
+  let arr: Array[i32] = Array.new();
   arr.push(10);
   arr.push(20);
   arr.push(30);
@@ -359,7 +359,7 @@ pub fn elem(a: i32) -> i32 {
 // Heap growth: `sumTo` allocates an n-element array on the instance's own
 // heap before summing, so its footprint is proportional to the input.
 const INSTANCES_SOURCE = `pub fn sumTo(n: i32) -> i64 {
-  let arr: Array[i64] = array_new();
+  let arr: Array[i64] = Array.new();
   let mut k: i64 = 1;
   while k <= n as i64 {
     arr.push(k);
@@ -379,7 +379,7 @@ pub fn inc(delta: i32) -> i32 {
 }
 
 pub fn raw(i: i32) -> i32 {
-  let arr: Array[i32] = array_new();
+  let arr: Array[i32] = Array.new();
   arr.push(1);
   arr.push(2);
   arr.get(i)
@@ -389,7 +389,7 @@ pub fn raw(i: i32) -> i32 {
 // The empty-import-object group (same shapes the Node leg pins).
 const QUIET_SOURCE = "fn main() {\n}\n";
 const ALLOC_SOURCE =
-  "fn main() {\n  let a: Array[i32] = array_new();\n  a.push(5);\n  a.push(6);\n}\n";
+  "fn main() {\n  let a: Array[i32] = Array.new();\n  a.push(5);\n  a.push(6);\n}\n";
 const LIB_SOURCE = "pub fn add(a: i32, b: i32) -> i32 {\n  a + b\n}\n";
 const STATUS_SOURCE = "fn main() -> i32 {\n  7\n}\n";
 
@@ -1100,7 +1100,7 @@ describe("browser contract: the generated web glue with rich externs in Chrome",
       'extern "env" fn flip(t: bool) -> bool;',
       "pub fn drive(s: string) -> string {",
       "  let n = shout(s);",
-      "  let got = fetch(bytes_new());",
+      "  let got = fetch(Bytes.new());",
       "  if !flip(n == s.len()) { return \"\"; }",
       "  let mut out = \"\";",
       "  let mut i = 0;",

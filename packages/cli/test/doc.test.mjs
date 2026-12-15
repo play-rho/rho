@@ -439,7 +439,23 @@ describe("rho doc --builtins", () => {
       assert.ok(out.includes(`### \`${fn.name}\``), `missing function ${fn.name}`);
       assert.ok(out.includes(fn.detail), `missing signature of ${fn.name}: ${fn.detail}`);
       assert.ok(out.includes(fn.documentation), `missing documentation of ${fn.name}`);
+      // The deprecated bare constructor aliases (array_new and friends) must
+      // be marked in the render: the note names the Type.new() spelling that
+      // replaces them and the W0202 warning the checker emits.
+      if (fn.deprecated !== undefined) {
+        assert.ok(
+          out.includes(`Deprecated: write \`${fn.deprecated}\` — the bare alias still compiles but warns (W0202).`),
+          `missing deprecation note for ${fn.name}`,
+        );
+      }
     }
+    // At least one alias is deprecated, so the loop above really exercises
+    // the note branch.
+    assert.ok(
+      RHO_BUILTIN_FUNCTIONS.some((fn) => fn.deprecated !== undefined),
+      "the constructor aliases (array_new and friends) must carry the deprecated mark",
+    );
+    assert.ok(out.includes("W0202"), "the builtins document must name the W0202 warning");
     // Every builtin type's documentation; method groups per spelled receiver.
     for (const type of RHO_BUILTIN_TYPES) {
       assert.ok(out.includes(type.documentation), `missing type documentation of ${type.name}`);

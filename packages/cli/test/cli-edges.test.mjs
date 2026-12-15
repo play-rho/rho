@@ -65,7 +65,7 @@ describe("rho test: the in-process engine's failure kinds", () => {
     inScratch((dir) => {
       writeFileSync(
         join(dir, "boom.test.rho"),
-        "fn main() -> i32 {\n  let mut xs: Array[i32] = array_new();\n  xs.push(1);\n  xs.get(5)\n}\n",
+        "fn main() -> i32 {\n  let mut xs: Array[i32] = Array.new();\n  xs.push(1);\n  xs.get(5)\n}\n",
       );
       const result = rhoIn(dir, "test");
       assert.equal(result.status, 1);

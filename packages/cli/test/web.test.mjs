@@ -426,7 +426,7 @@ describe("web glue: zero-copy view mode", () => {
     "  a",
     "}",
     "pub fn ramp(n: i32) -> Bytes {",
-    "  let b = bytes_new();",
+    "  let b = Bytes.new();",
     "  let mut i = 0;",
     "  while i < n {",
     "    b.push(i as byte);",
@@ -716,7 +716,7 @@ const EXTERN_SOURCE = [
   'extern "env" fn flip(t: bool) -> bool;',
   "pub fn drive(s: string) -> string {",
   "  let n = shout(s);",
-  "  let got = fetch(bytes_new());",
+  "  let got = fetch(Bytes.new());",
   "  if !flip(n == s.len()) { return \"\"; }",
   "  // Copy the fetched payload into a fresh Bytes so the result view the",
   "  // host sees is this module's own object, then hand it back as a string",
@@ -760,7 +760,7 @@ describe("web glue: extern imports under the borrow/alloc law", () => {
       // The string parameter arrives decoded; multi-byte text intact.
       assert.equal(seen.text, "héllo");
       // The buffer parameter arrives as a live Uint8Array view (empty here —
-      // bytes_new() — but a real view over module memory, not a copy).
+      // Bytes.new() — but a real view over module memory, not a copy).
       assert.ok(seen.bytes instanceof Uint8Array, "the host sees a byte view");
       assert.equal(seen.bytes.byteLength, 0);
       // The bool cell crosses as a boolean, not the wasm i32.

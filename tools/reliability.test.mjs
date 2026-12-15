@@ -210,7 +210,7 @@ describe("reliability: modules load with no host", () => {
     // memory; out-of-memory reports through the in-memory trap record, not
     // through an import, so even heap-churning code loads with `{}`.
     const wasm = compileOk(
-      "fn main() {\n  let a: Array[i32] = array_new();\n  a.push(5);\n  a.push(6);\n}\n",
+      "fn main() {\n  let a: Array[i32] = Array.new();\n  a.push(5);\n  a.push(6);\n}\n",
     );
     const module = new WebAssembly.Module(wasm);
     assert.deepEqual(WebAssembly.Module.imports(module), []);
@@ -334,7 +334,7 @@ describe("reliability: plain wasmtime", () => {
 // is pure arithmetic. rho has no module-level state, so per-instance
 // behavior is fully observable through heap size + results.
 const INSTANCES_SOURCE = `pub fn sumTo(n: i32) -> i64 {
-  let arr: Array[i64] = array_new();
+  let arr: Array[i64] = Array.new();
   let mut k: i64 = 1;
   while k <= n as i64 {
     arr.push(k);
@@ -435,7 +435,7 @@ pub fn cmp32(a: i32, b: i32) -> i32 {
 }
 
 pub fn elem(a: i32) -> i32 {
-  let arr: Array[i32] = array_new();
+  let arr: Array[i32] = Array.new();
   arr.push(10);
   arr.push(20);
   arr.push(30);
@@ -444,7 +444,7 @@ pub fn elem(a: i32) -> i32 {
 }
 
 pub fn raw(i: i32) -> i32 {
-  let arr: Array[i32] = array_new();
+  let arr: Array[i32] = Array.new();
   arr.push(1);
   arr.push(2);
   arr.get(i)
@@ -1110,7 +1110,7 @@ describe("reliability: exported-call failures and sync instantiation", () => {
     const wasm = compileOk(
       `
       pub fn churn(n: i32) -> i32 {
-        let a: Array[i32] = array_new();
+        let a: Array[i32] = Array.new();
         let mut i = 0;
         while i < n {
           a.push(i);
@@ -1297,13 +1297,13 @@ describe("reliability: ABI version mismatch fails loudly", () => {
 // ===========================================================================
 
 const CONTRACT_SOURCE = `pub fn trapOOB(i: i32) -> i32 {
-  let a: Array[i32] = array_new();
+  let a: Array[i32] = Array.new();
   a.push(7);
   a.get(i)
 }
 
 pub fn trapDiv(a: i32, b: i32) -> i32 {
-  let s: Array[i32] = array_new();
+  let s: Array[i32] = Array.new();
   s.push(a);
   a / b
 }
@@ -1313,13 +1313,13 @@ fn recurse(n: i32) -> i32 {
 }
 
 pub fn trapDepth(n: i32) -> i32 {
-  let a: Array[i32] = array_new();
+  let a: Array[i32] = Array.new();
   a.push(1);
   recurse(n)
 }
 
 pub fn churn(n: i32) -> i32 {
-  let a: Array[i32] = array_new();
+  let a: Array[i32] = Array.new();
   let mut i = 0;
   while i < n {
     a.push(i);

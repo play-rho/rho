@@ -178,17 +178,17 @@ function genClassicProgram(r) {
   for (let i = 0; i < stmts; i++) s += genStmt(r, r.int(1, 3), 1);
   // Some collections.
   if (r.chance(0.4)) {
-    s += `  let a: Array[i32] = array_new();\n  a.push(${r.int(0, 9)});\n  a.push(${r.int(0, 9)});\n  let mut acc = 0;\n  for v in a {\n    acc += v;\n  }\n`;
+    s += `  let a: Array[i32] = Array.new();\n  a.push(${r.int(0, 9)});\n  a.push(${r.int(0, 9)});\n  let mut acc = 0;\n  for v in a {\n    acc += v;\n  }\n`;
   }
   if (r.chance(0.3)) {
-    s += `  let mut set: Set[string] = set_new();\n  set.add("k");\n  let n = set.len();\n`;
+    s += `  let mut set: Set[string] = Set.new();\n  set.add("k");\n  let n = set.len();\n`;
   }
   // New-in-0.1 surfaces: tuples, dyn Trait boxes, operator traits, for-over-Map.
   if (r.chance(0.35)) {
     s += `  let t = (${r.int(0, 9)}, "${r.pick(["a", "bb", "ccc"])}");\n  let (tn, ts) = t;\n  x0 += tn + ts.len();\n`;
   }
   if (r.chance(0.35)) {
-    s += `  let mut m2: Map[string, i32] = map_new();\n  m2.set("k${r.int(0, 9)}", ${r.int(1, 9)});\n  m2.set("z", ${r.int(1, 9)});\n  for (wk, wv) in m2 {\n    x0 += wv * wk.len();\n  }\n`;
+    s += `  let mut m2: Map[string, i32] = Map.new();\n  m2.set("k${r.int(0, 9)}", ${r.int(1, 9)});\n  m2.set("z", ${r.int(1, 9)});\n  for (wk, wv) in m2 {\n    x0 += wv * wk.len();\n  }\n`;
   }
   if (r.chance(0.3)) {
     // P implements Cmp and Add so ordering and compound assignment route
@@ -199,7 +199,7 @@ function genClassicProgram(r) {
   }
   if (r.chance(0.3)) {
     s = `trait Area {\n  fn area(self) -> i32;\n}\nstruct C {\n  r: i32\n}\nimpl Area for C {\n  fn area(self) -> i32 {\n    return self.r * self.r;\n  }\n}\nstruct S {\n  w: i32\n}\nimpl Area for S {\n  fn area(self) -> i32 {\n    return self.w;\n  }\n}\n` + s;
-    s += `  let shapes: Array[dyn Area] = array_new();\n  shapes.push(C { r: ${r.int(1, 4)} });\n  shapes.push(S { w: ${r.int(1, 4)} });\n  for sh in shapes {\n    x0 += sh.area();\n  }\n`;
+    s += `  let shapes: Array[dyn Area] = Array.new();\n  shapes.push(C { r: ${r.int(1, 4)} });\n  shapes.push(S { w: ${r.int(1, 4)} });\n  for sh in shapes {\n    x0 += sh.area();\n  }\n`;
   }
   // Guarded early returns keep the program total.
   s += `  if x0 > 1000000 {\n    return 1;\n  }\n  return ${r.chance(0.5) ? "0" : genExpr(r, 2)};\n}\n`;
@@ -331,7 +331,7 @@ function genGenericProgram(r) {
   // (b) generic over Array[T]: len is meaningful for any element type.
   if (r.chance(0.5)) {
     s += `fn size[T](xs: Array[T]) -> i32 {\n  xs.len()\n}\n`;
-    main += `  let ga: Array[i32] = array_new();\n  ga.push(${r.int(1, 9)});\n  ga.push(${r.int(1, 9)});\n  let gs: Array[string] = array_new();\n  gs.push("${r.pick(["ab", "k"])}");\n  x0 += size(ga) * 10 + size(gs);\n`;
+    main += `  let ga: Array[i32] = Array.new();\n  ga.push(${r.int(1, 9)});\n  ga.push(${r.int(1, 9)});\n  let gs: Array[string] = Array.new();\n  gs.push("${r.pick(["ab", "k"])}");\n  x0 += size(ga) * 10 + size(gs);\n`;
   }
   // (c) two type parameters, both inferred at each call.
   if (r.chance(0.3)) {
@@ -383,7 +383,7 @@ function genWeakProgram(r) {
 
 /** Bytes push/get/len loops plus the 8-bit byte arithmetic law. */
 function genBytesProgram(r) {
-  let main = `fn main() -> i32 {\n  let mut x0 = 0;\n  let buf: Bytes = bytes_new();\n`;
+  let main = `fn main() -> i32 {\n  let mut x0 = 0;\n  let buf: Bytes = Bytes.new();\n`;
   const n = r.int(2, 5);
   for (let i = 0; i < n; i++) {
     const v = r.chance(0.85) ? r.int(0, 255) : r.int(256, 511); // >255 rides the push mask
@@ -420,7 +420,7 @@ function genCaptureProgram(r) {
       main += `  x0 += f${t}() * 10 + g${t}(${r.int(1, 5)}) + s${t}.len();\n`;
     } else if (shape === "array") {
       // Reference capture, and pushes after the capture are visible through it.
-      main += `  let a${t}: Array[i32] = array_new();\n`;
+      main += `  let a${t}: Array[i32] = Array.new();\n`;
       const pushes = r.int(1, 3);
       for (let i = 0; i < pushes; i++) main += `  a${t}.push(${r.int(1, 9)});\n`;
       main += `  let f${t} = fn() -> i32 {\n    a${t}.len() * 10 + a${t}.getUnchecked(0)\n  };\n`;
@@ -538,7 +538,7 @@ function genPubExportProgram(r) {
       main += `  x0 += echo${t}('${r.pick(["q", "A"])}') as i32 % 16;\n`;
     } else if (shape === "bytes") {
       s += `pub fn sum${t}(buf: Bytes) -> i32 {\n  let mut t = 0;\n  for b in buf {\n    t += b as i32;\n  }\n  t\n}\n`;
-      main += `  let b${t}: Bytes = bytes_new();\n  b${t}.push(${r.int(1, 60)});\n  b${t}.push(${r.int(1, 60)});\n  x0 += sum${t}(b${t});\n`;
+      main += `  let b${t}: Bytes = Bytes.new();\n  b${t}.push(${r.int(1, 60)});\n  b${t}.push(${r.int(1, 60)});\n  x0 += sum${t}(b${t});\n`;
     } else {
       s += `pub fn widen${t}(x: i32) -> i64 { x as i64 * 2 }\n`;
       main += `  if widen${t}(${r.int(1, 20)}) > ${r.int(0, 9)} {\n    x0 += 1;\n  }\n`;
@@ -763,7 +763,7 @@ function boundsArrayBuild(r, emit, name, opts) {
   const digitVals = opts?.digitVals === true;
   const n = opts?.n ?? (r.chance(0.12) ? 0 : r.int(1, 7));
   const elems = [];
-  emit(`let mut ${name}${bytes ? ": Bytes = bytes_new()" : ": Array[i32] = array_new()"};`);
+  emit(`let mut ${name}${bytes ? ": Bytes = Bytes.new()" : ": Array[i32] = Array.new()"};`);
   for (let i = 0; i < n; i++) {
     const v = bytes
       ? (r.chance(0.85) ? r.int(0, 255) : r.int(256, 511)) // >255 rides the push mask
@@ -1098,7 +1098,7 @@ function genDeferredInitProgram(r) {
   main += `  let s1: string;\n  s1 = "${str}";\n  x0 += s1.len();\n`;
   x0 += str.length;
   const push = r.int(0, 9);
-  main += `  let arr: Array[i32];\n  arr = array_new();\n  arr.push(${push});\n  x0 += arr.len() * 10 + arr[0];\n`;
+  main += `  let arr: Array[i32];\n  arr = Array.new();\n  arr.push(${push});\n  x0 += arr.len() * 10 + arr[0];\n`;
   x0 += 10 + push;
   // A closure capturing the binding AFTER its assignment copies a value;
   // capturing before it would be the refused shape (never emitted here).

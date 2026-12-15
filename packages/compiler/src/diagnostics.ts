@@ -26,9 +26,11 @@
  * - `E0008` is phase-wide: it is the truncation note any phase appends when
  *   it stops reporting at `MAX_DIAGNOSTICS`, so it belongs to no family.
  * - Warning codes keep the same shape with a `W` prefix; `W0200` is the
- *   checker's warning voice, and `W0201` names the naming-style lint (the
- *   first warning family to split out). Warning families take the next
- *   unallocated number in the warning block under the same rules.
+ *   checker's warning voice, `W0201` names the naming-style lint (the
+ *   first warning family to split out), and `W0202` names the deprecation
+ *   lint for the legacy bare constructor builtins (the second). Warning
+ *   families take the next unallocated number in the warning block under
+ *   the same rules.
  */
 
 /** One allocated diagnostic code and the family it names. */
@@ -241,5 +243,14 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
       "a declaration breaks spec/style.md's naming laws: an underscore inside a function, method, parameter or local name; a type, trait or enum member that is not PascalCase with acronyms capitalized once",
     example:
       "'text_sub' carries an underscore — functions and methods are camelCase per spec/style.md's naming laws (write 'textSub')",
+  },
+  {
+    code: "W0202",
+    phase: "type checker",
+    family: "deprecation",
+    summary:
+      "a deprecated builtin alias: the legacy bare constructor spellings array_new/map_new/set_new/bytes_new, which the Type.new() sugar (Array.new(), Map.new(), Set.new(), Bytes.new()) replaces",
+    example:
+      "'array_new' is deprecated — write 'Array.new()' (spec/style.md prefers the Type.new() constructor spellings)",
   },
 ];

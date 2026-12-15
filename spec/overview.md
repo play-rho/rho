@@ -913,8 +913,9 @@ table and the two spec pages disagree. The allocation policy:
   its code outright, and every raise site carries exactly one family code (or the
   fallback).
 - `E0008` is phase-wide, not a family: it is the truncation note any phase appends
-  when it stops reporting. `W0200` is the warnings' fallback voice and `W0201` names
-  the naming-style lint, and a message is pinned by at least one test.
+  when it stops reporting. `W0200` is the warnings' fallback voice, `W0201` names
+  the naming-style lint and `W0202` the deprecation lint for the legacy bare
+  constructor builtins, and a message is pinned by at least one test.
 
 | code | phase | family | covers |
 |---|---|---|---|
@@ -944,6 +945,7 @@ table and the two spec pages disagree. The allocation policy:
 | `E0900` | emit | RC balance tripwire | internal: the RC balance verifier disagreed with the inserted counts — a compiler bug, never caused by user input |
 | `W0200` | type checker | warnings (fallback) | warnings: field-less structs, discarded `if` values, unreachable match arms |
 | `W0201` | type checker | naming style | a declaration breaks the style guide's naming laws: an underscore inside a function, method, parameter or local name; a type, trait or enum member that is not PascalCase with acronyms capitalized once |
+| `W0202` | type checker | deprecation | a deprecated builtin alias: the legacy bare constructor spellings `array_new`/`map_new`/`set_new`/`bytes_new`, which the `Type.new()` sugar (`Array.new()`, `Map.new()`, `Set.new()`, `Bytes.new()`) replaces |
 
 A phase stops reporting after 100 diagnostics and appends one `E0008` note ("too many
 diagnostics; stopped reporting after 100"), so pathological input produces a bounded
