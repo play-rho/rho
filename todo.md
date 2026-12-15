@@ -56,7 +56,7 @@ language server and a playground. See "Status" in the README for the tested list
 
 **Library.** There is no standard library. The language has 34 built-in functions (array,
 map, set, byte-buffer, string and weak-reference operations, four print functions and
-`read_line`). There are no mathematical functions, number parsing, sorting, time, randomness
+`readLine`). There are no mathematical functions, number parsing, sorting, time, randomness
 or file access. The largest rho programs are four stdin-to-stdout text filters under
 `demo/`.
 
@@ -96,7 +96,7 @@ round-trips through a local. In today's terms: one luma pass over a 1080p frame 
 - Reading a character by position decodes from the start. 200,000 reads of the last
   character take 0.19 s on a 1,000-character string and 13.4 s on a 100,000-character one;
   the same number of reads of the first character take 0.08 s.
-- `rho run` reads all of standard input before the program starts, and `read_line` drops the
+- `rho run` reads all of standard input before the program starts, and `readLine` drops the
   carriage return of a CRLF pair and shows an invalid byte as U+FFFD.
 - The playground compiles one source string; language-server rename and references work
   within one document; the manifest has no dependencies; nothing is published to npm.
@@ -699,7 +699,7 @@ port. rho owns the computation and the bytes.
 - [ ] **Protocol toolkit.** Variable-length integers, tagged fields, byte stuffing, checksums,
   request and response matching, packet reassembly.
 - [ ] **Text.** Incremental UTF-8 decoding in rho, with the carriage-return and end-of-input
-  rules that `read_line` lacks today.
+  rules that `readLine` lacks today.
 - [ ] **USB.** Setup and transfer packets, descriptor parsing.
 - [ ] **MIDI.** Channel messages, system exclusive, and file import.
 - [ ] **Bluetooth.** Attribute layouts and notification parsing.

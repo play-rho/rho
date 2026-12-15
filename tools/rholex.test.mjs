@@ -19,7 +19,7 @@
  *      - FIXED POINT: a whitespace-normalized reconstruction of the
  *        source (every lexeme placed back at its span, every other byte
  *        a space, line structure kept) re-lexes to the identical stream.
- * 4. Blank-line handling: `read_line` cannot tell a blank line from end
+ * 4. Blank-line handling: `readLine` cannot tell a blank line from end
  *    of input, so the reader disambiguates by look-ahead; a source with
  *    blank lines must produce the line numbers the file really has.
  * 5. Malformed inputs never trap: unterminated literals, bad suffixes
@@ -139,7 +139,7 @@ function corpusFiles() {
   return files.sort();
 }
 
-/** Split a buffer into lines the way read_line hands them out. */
+/** Split a buffer into lines the way readLine hands them out. */
 function lineStarts(buf) {
   const starts = [0];
   for (let i = 0; i < buf.length; i++) {

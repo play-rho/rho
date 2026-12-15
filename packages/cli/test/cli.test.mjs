@@ -270,12 +270,12 @@ describe("rho CLI", () => {
       assert.equal(rho("run", huge).status, 44);
     }));
 
-  it("run: pipes stdin to read_line(), which the program echoes and measures", () =>
+  it("run: pipes stdin to readLine(), which the program echoes and measures", () =>
     inScratch((dir) => {
       const file = join(dir, "echo.rho");
       writeFileSync(
         file,
-        'fn main() -> i32 {\n  let line = read_line();\n  print(line);\n  print("\\n");\n  str_len(line)\n}\n',
+        'fn main() -> i32 {\n  let line = readLine();\n  print(line);\n  print("\\n");\n  str_len(line)\n}\n',
       );
       const result = rhoWithStdin("hello rho\n", "run", file);
       assert.equal(result.status, 9, `stdout: ${JSON.stringify(result.stdout)} stderr: ${result.stderr}`);
@@ -299,10 +299,10 @@ describe("rho CLI", () => {
   it("run: stdin laws — one 200KB line, binary garbage, and empty stdin", () =>
     inScratch((dir) => {
       const file = join(dir, "echolen.rho");
-      writeFileSync(file, "fn main() -> i32 {\n  let line = read_line();\n  println(line.len());\n  0\n}\n");
+      writeFileSync(file, "fn main() -> i32 {\n  let line = readLine();\n  println(line.len());\n  0\n}\n");
 
       // A single 200,000-byte line is served across four 64 KiB stdin chunk
-      // refills before the newline; read_line must hand back the whole line.
+      // refills before the newline; readLine must hand back the whole line.
       const big = spawnSync(process.execPath, [CLI, "run", file], {
         encoding: "utf8",
         input: Buffer.concat([Buffer.alloc(200000, 0x78), Buffer.from("\n")]),
@@ -319,7 +319,7 @@ describe("rho CLI", () => {
       assert.equal(garbage.status, 0, `stderr: ${garbage.stderr}`);
       assert.equal(garbage.stdout, "9\n");
 
-      // Empty stdin gives read_line() the empty string, length 0.
+      // Empty stdin gives readLine() the empty string, length 0.
       const empty = spawnSync(process.execPath, [CLI, "run", file], { encoding: "utf8", input: "" });
       assert.equal(empty.status, 0, `stderr: ${empty.stderr}`);
       assert.equal(empty.stdout, "0\n");
@@ -330,7 +330,7 @@ describe("rho CLI", () => {
       const file = join(dir, "echo.rho");
       writeFileSync(
         file,
-        'fn main() -> i32 {\n  let line = read_line();\n  print(line);\n  print("\\n");\n  0\n}\n',
+        'fn main() -> i32 {\n  let line = readLine();\n  print(line);\n  print("\\n");\n  0\n}\n',
       );
       const result = rhoWithStdin("wasmtime was fed this line\n", "run", file, "--wasmtime");
       assert.equal(result.status, 0);
@@ -1207,7 +1207,7 @@ describe("rho CLI", () => {
       const file = join(dir, "echo.rho");
       writeFileSync(
         file,
-        'fn main() -> i32 {\n  let line = read_line();\n  print(line);\n  print("\\n");\n  str_len(line)\n}\n',
+        'fn main() -> i32 {\n  let line = readLine();\n  print(line);\n  print("\\n");\n  str_len(line)\n}\n',
       );
       const child = spawn(process.execPath, [CLI, "run", file], {
         stdio: ["pipe", "pipe", "pipe"],

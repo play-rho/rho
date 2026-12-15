@@ -164,7 +164,7 @@ function describeTrap(
  * Instantiate a compiled module and call its `main` once, on the calling
  * thread. Whatever the program prints is collected and reported. `input`, when
  * given, is the whole of the program's stdin, served as one chunk followed by
- * end of input — `read_line()` hands it out line by line. `source`, when
+ * end of input — `readLine()` hands it out line by line. `source`, when
  * given, is the program text the wasm was compiled from; a trap's record
  * offset resolves against it so the failure names its `line:col`. A program
  * that never returns blocks the caller; pages that run untrusted edits should

@@ -3,7 +3,7 @@
 ## Architecture & Scope
 
 - **Host Language (0.1.x)**: TypeScript (`pnpm` workspace under `@play-rho/*`). Self-hosting is deferred to 0.2.x.
-- **Compilation Target (0.1.x)**: Standard WebAssembly (linear memory). Input and output go over WASI preview1: `fd_write` for `print`/`println`/`eprint`/`eprintln`, `fd_read` for `read_line`. No native backends in 0.1.x.
+- **Compilation Target (0.1.x)**: Standard WebAssembly (linear memory). Input and output go over WASI preview1: `fd_write` for `print`/`println`/`eprint`/`eprintln`, `fd_read` for `readLine`. No native backends in 0.1.x.
 - **Runtime**: Tests execute compiled modules in-process via `WebAssembly.instantiate` in Node.js; `bench/run.mjs` and `rho run --wasmtime` also use an external `wasmtime` when it is on `PATH`.
 - **Memory Model**: Linear memory with deterministic RC inserted by a dedicated IR pass, verified by an IR balance checker. Heap object headers carry both the strong and the weak count.
 - **Browser Compatibility**: `@play-rho/compiler` must stay free of Node-only APIs (`fs`, `path`, `child_process`). The website bundles it with esbuild into one lazily loaded `assets/compiler.js`; `@play-rho/playground` is the framework-free library the website's pages are built from.

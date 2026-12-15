@@ -144,7 +144,7 @@ fn main() -> i32 {
   println("p8=${verdict(doc("a\n\n1\n"))}"); // blank line: one empty field
   println("p9=${verdict(doc("  spaced  ,x\n"))}"); // whitespace is data
   println("p10=${verdict(doc("a;\"semi;colon\"\n"))}"); // semicolons are data
-  // BOM: the raw mark and the mangled mark read_line produces.
+  // BOM: the raw mark and the mangled mark readLine produces.
   let mut rawBom = Bytes.new();
   rawBom.push(0xEF);
   rawBom.push(0xBB);

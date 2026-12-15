@@ -1,7 +1,7 @@
 // srcin — stdin reading and source-text bookkeeping shared by the tools
 // under demo/ that are written in rho (rholex, csvjson, initool).
 //
-// The tools all read the same way: read_line to end of input with blank
+// The tools all read the same way: readLine to end of input with blank
 // lines preserved, then one byte image built from those lines (LF after
 // every line) that the std parsers (csv::parse, ini::parse) scan, plus
 // the per-line strings and character snapshots the printers slice
@@ -17,9 +17,9 @@
 
 import "../../std/text.rho";
 
-// How many consecutive empty read_line() results the reader tolerates
+// How many consecutive empty readLine() results the reader tolerates
 // while deciding whether the empties were blank lines or end of input.
-// rho's read_line protocol returns "" for a blank line AND for end
+// rho's readLine protocol returns "" for a blank line AND for end
 // of input, so the two are indistinguishable at the moment of the call;
 // a non-empty line later proves the empties were blank lines, while at
 // true end of input every further call returns "" forever. The bound is
@@ -42,7 +42,7 @@ pub fn readAllLines() -> Array[string] {
   let lines: Array[string] = Array.new();
   let mut blanks = 0;
   while blanks < blankRunMax() {
-    let line = read_line();
+    let line = readLine();
     if line == "" {
       blanks += 1;
     } else {
@@ -70,7 +70,7 @@ pub struct SrcText {
   lineStarts: Array[i32],
 }
 
-// Build the SrcText from the lines read_line produced: the byte image
+// Build the SrcText from the lines readLine produced: the byte image
 // with LF after every line, plus the per-line byte lengths and offsets
 // the printers slice ranges with. A source whose last line has no
 // newline gains one, which no token or record depends on.

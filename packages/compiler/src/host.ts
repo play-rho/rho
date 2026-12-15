@@ -1,7 +1,7 @@
 /**
  * Host side of the calls a rho module can import: the WASI preview1
  * `fd_write`, which a program uses when it writes output; `fd_read`, which a
- * program uses when it reads input with `read_line()`; and `proc_exit`, which
+ * program uses when it reads input with `readLine()`; and `proc_exit`, which
  * the module's generated `_start` wrapper uses to relay `main()`'s return
  * value as the process exit status. The compiler's own `rho.oom` — which a
  * module built with `oom: "hook"` imports so its allocator can raise a
@@ -112,7 +112,7 @@ export interface HostImports {
  * optional: without it the module gets no `fd_read` import to bind, so a
  * module that reads input cannot instantiate — pass a source (an
  * end-of-input source is `() => null`) whenever the program may call
- * `read_line()`. `oomHook` is false by default, so a default-built module —
+ * `readLine()`. `oomHook` is false by default, so a default-built module —
  * which imports no `rho.oom` — instantiates with no `rho` namespace at all;
  * pass true only for a module built with `oom: "hook"`. `imports` carries the
  * extern imports (see HostImports).
@@ -306,7 +306,7 @@ export function readRhoAbiVersion(wasm: Uint8Array): number | undefined {
 
 /**
  * Instantiate a compiled rho module. Whatever it writes goes to `write`; the
- * bytes it reads with `read_line()` come from `read`, whose default is an
+ * bytes it reads with `readLine()` come from `read`, whose default is an
  * end-of-input source, so a program that reads stdin sees it as empty unless
  * a source is given. Calling the module's `_start` export ends the run by
  * throwing `RhoExit`, carrying the status `main()` returned. A default-built

@@ -998,7 +998,7 @@ const NEW_SYNTAX_SOURCE = [
   "    Shape::Pt(n, label) => n + p.a,",
   "    Shape::Unit => 0,",
   "  };",
-  "  let line = read_line();",
+  "  let line = readLine();",
   "  let m: Map[string, i32] = map_new();",
   "  m.set(\"k\", 1);",
   "  let gone = m.remove(\"k\");",
@@ -1134,13 +1134,13 @@ describe("LSP hover on the current language", () => {
     const h = createHarness();
     openNewSyntax(h);
 
-    // `read_line()` — a builtin function call.
+    // `readLine()` — a builtin function call.
     const builtinHover = h.request("textDocument/hover", {
       textDocument: { uri: NEW_SYNTAX_URI },
       position: { line: 25, character: 15 },
     }).result as Hover | null;
     assert.ok(builtinHover !== null);
-    assert.match(builtinHover.contents.value, /fn read_line\(\) -> string/);
+    assert.match(builtinHover.contents.value, /fn readLine\(\) -> string/);
     assert.match(builtinHover.contents.value, /standard input/);
 
     // `Shape` in `Shape::Pt(3, "three")` — the enum lists the multi-payload variant.
@@ -1240,7 +1240,7 @@ describe("LSP completion on the current language", () => {
       assert.equal(item.kind, CompletionItemKind.Function);
       assert.equal(item.detail, builtin.detail);
     }
-    assert.match(byLabel.get("read_line")?.detail ?? "", /-> string/);
+    assert.match(byLabel.get("readLine")?.detail ?? "", /-> string/);
     assert.match(byLabel.get("map_remove")?.detail ?? "", /-> bool/);
     assert.match(byLabel.get("set_remove")?.detail ?? "", /-> bool/);
   });
@@ -3713,8 +3713,8 @@ describe("LSP float surface: completions and hover", () => {
       "copysign",
       "isNaN",
       "isInfinite",
-      "is_finite",
-      "is_normal",
+      "isFinite",
+      "isNormal",
       "toBits",
     ]);
     assert.ok(items.every((item) => item.kind === CompletionItemKind.Method));
@@ -3753,8 +3753,8 @@ describe("LSP float surface: completions and hover", () => {
       "copysign",
       "isNaN",
       "isInfinite",
-      "is_finite",
-      "is_normal",
+      "isFinite",
+      "isNormal",
       "toBits",
     ]);
     assert.ok(items.every((item) => item.kind === CompletionItemKind.Method));
@@ -3828,8 +3828,8 @@ describe("LSP float surface: completions and hover", () => {
       "copysign",
       "isNaN",
       "isInfinite",
-      "is_finite",
-      "is_normal",
+      "isFinite",
+      "isNormal",
       "toBits",
     ]);
     assert.ok(f64Items.every((item) => item.kind === CompletionItemKind.Method));

@@ -52,7 +52,7 @@ $ echo $?
 - **Line-based, whole-line comments.** A `;` or `#` in the first
   non-space position comments the line; inside keys and values both
   are data, which is why values that start with `;`, `#` or `[` are
-  quoted on output. `read_line` already normalized CRLF, and the
+  quoted on output. `readLine` already normalized CRLF, and the
   parser accepts a `\r` before the line end for raw-byte callers.
 - **Sections.** `[name]` alone; the name is trimmed and non-empty;
   nothing may follow the `]`. Reopening a section merges into its

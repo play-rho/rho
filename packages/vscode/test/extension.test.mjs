@@ -873,12 +873,12 @@ describe("VS Code extension against the real language server", () => {
       {},
     );
     const labels = items.map((item) => item.label);
-    for (const expected of ["fn", "let", "as", "i32", "i64", "Result", "read_line", "main"]) {
+    for (const expected of ["fn", "let", "as", "i32", "i64", "Result", "readLine", "main"]) {
       assert.ok(labels.includes(expected), `completion should offer '${expected}'`);
     }
     const keyword = items.find((item) => item.label === "fn");
     assert.equal(keyword.kind, fake.vscode.CompletionItemKind.Keyword);
-    const builtin = items.find((item) => item.label === "read_line");
+    const builtin = items.find((item) => item.label === "readLine");
     assert.equal(builtin.kind, fake.vscode.CompletionItemKind.Function);
     // The brace-bearing keywords arrive as snippets: picking `fn` leaves a
     // whole form, not a bare keyword.
@@ -887,7 +887,7 @@ describe("VS Code extension against the real language server", () => {
     // And the server's relevance ranks ride along as sortText: a builtin
     // function sorts before a builtin type, the type last.
     assert.ok(
-      items.find((item) => item.label === "read_line").sortText < items.find((item) => item.label === "i32").sortText,
+      items.find((item) => item.label === "readLine").sortText < items.find((item) => item.label === "i32").sortText,
       "std functions rank above builtin types",
     );
   });

@@ -38,7 +38,7 @@ $ echo $?
 - **RFC 4180 shapes.** Fields separate at commas, records at LF; a
   quoted field may contain commas, newlines and `""` (an escaped
   quote) — `said ""hi"" to me` parses to `said "hi" to me`. Whitespace
-  is data, everywhere. Input arrives over `read_line`, so a CRLF pair
+  is data, everywhere. Input arrives over `readLine`, so a CRLF pair
   arrives as one LF and cannot be told apart; a lone `\r` is ordinary
   data.
 - **Strict where RFC 4180 is silent.** A `"` inside an unquoted field
@@ -51,7 +51,7 @@ $ echo $?
   data the format distinguishes from end of input — see
   `srcin::readAllLines` in `demo/shared/srcin.rho`).
 - **BOM.** A UTF-8 BOM at the very start is an encoding mark and is
-  skipped. Over `read_line` the runtime's UTF-8 decoder renders the
+  skipped. Over `readLine` the runtime's UTF-8 decoder renders the
   mark as replacement characters (a known decoder gap — see the
   skipped repro in `tools/csvjson.test.mjs`), so the parser skips the
   mark in any of the forms the pipeline can produce. The BOM bytes
@@ -97,7 +97,7 @@ $ echo $?
 - **Two phases: parse, then print.** The plan is built fully before
   the first output byte, which is what buys the "complete document or
   nothing" error contract.
-- **`read_line` yields strings; the parser wants bytes.** rho strings
+- **`readLine` yields strings; the parser wants bytes.** rho strings
   cannot be read back byte by byte, so the shared reader
   (`demo/shared/srcin.rho`) rebuilds one byte image from the input
   lines, walking each line's `chars()` snapshot exactly once — the

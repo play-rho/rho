@@ -378,7 +378,7 @@ fn main() -> i32 {
   return 0;
 }
 `, "", 0],
-  // read_line builds its lines through rho_alloc_string (and rho_str_concat
+  // readLine builds its lines through rho_alloc_string (and rho_str_concat
   // across a queue spill), so every line it serves must satisfy the same
   // flag law — short mixed script, a long ASCII line that forces the spill,
   // and a long non-ASCII line whose spill must leave the flag clear.
@@ -404,11 +404,11 @@ fn main() -> i32 {
   return n;
 }
 fn main() -> i32 {
-  let a = read_line();
+  let a = readLine();
   let n1 = probe(a);
-  let b = read_line();
+  let b = readLine();
   let n2 = probe(b);
-  let c = read_line();
+  let c = readLine();
   let n3 = probe(c);
   return n1 * 1000000 + n2 * 100 + n3;
 }
@@ -465,7 +465,7 @@ fn main() -> i32 {
   ["generic/recursive-heap-no-leak", 'enum Tree[T] {\n  Leaf(T),\n  Node(Tree[T], T)\n}\nfn main() -> i32 {\n  let t: Tree[string] = Tree::Node(Tree::Leaf("a"), "b");\n  match t {\n    Tree::Node(l, s) => {\n      return l_depth(l) + s.len();\n    }\n    Tree::Leaf(_) => {\n      return 0;\n    }\n  }\n}\nfn l_depth[T](t: Tree[T]) -> i32 {\n  return 1;\n}\n', "", 2],
 
   // ---- input ----
-  ["io/read-line", 'fn main() -> i32 {\n  let line = read_line();\n  return line.len();\n}\n', "", 0],
+  ["io/read-line", 'fn main() -> i32 {\n  let line = readLine();\n  return line.len();\n}\n', "", 0],
 
   ["match/or-pattern", 'enum E {\n  A(string),\n  B(string),\n  N\n}\nfn pick(e: E) -> string {\n  match e {\n    E::A(s) | E::B(s) => {\n      return s;\n    }\n    E::N => {\n      return "zz";\n    }\n  }\n}\nfn main() -> i32 {\n  let a = pick(E::A("ab"));\n  let b = pick(E::B("cdef"));\n  return a.len() * 10 + b.len() + pick(E::N).len() - 2;\n}\n', "", 24],
   ["match/or-shared-prefix-no-leak", 'enum E {\n  Pair(string, i32),\n  None2\n}\nfn main() -> i32 {\n  let mut total = 0;\n  let e1 = E::Pair("abcd", 2);\n  match e1 {\n    E::Pair(s, 1) | E::Pair(s, 2) => {\n      total += s.len() * 10;\n    }\n    E::Pair(_, _) => {\n      total += 7;\n    }\n    E::None2 => {}\n  }\n  let e2 = E::Pair("zz", 3);\n  match e2 {\n    E::Pair(s, 1) | E::Pair(s, 2) => {\n      total += s.len() * 10;\n    }\n    E::Pair(_, _) => {\n      total += 7;\n    }\n    E::None2 => {}\n  }\n  return total;\n}\n', "", 47],
@@ -1190,10 +1190,10 @@ fn main() -> i32 {
   // The f32 narrower path: subnormals and the full i32 range survive the bits
   // round-trip exactly, and f32 min carries the same zero law.
   // Classification: the IEEE categories via the four bool methods. NaN fails
-  // every comparison; the infinities are their own category (is_normal false);
-  // \u00b10 and subnormals fail is_normal; every other finite value passes.
-  ["fclass/f64-edges", 'fn main() -> i64 {\n  let nan = 0.0 / 0.0;\n  let inf = 1.0 / 0.0;\n  let ninf = -1.0 / 0.0;\n  let nz = -0.0;\n  let sub = f64_from_bits(1i64);\n  let one = 1.0;\n  return (if nan.isNaN() { 1i64 } else { 0i64 })\n    + (if nan.is_finite() { 10i64 } else { 0i64 })\n    + (if inf.isInfinite() { 100i64 } else { 0i64 })\n    + (if ninf.isInfinite() { 1000i64 } else { 0i64 })\n    + (if ninf.is_normal() { 10000i64 } else { 0i64 })\n    + (if sub.is_normal() { 100000i64 } else { 0i64 })\n    + (if sub.is_finite() { 1000000i64 } else { 0i64 })\n    + (if nz.is_normal() { 10000000i64 } else { 0i64 })\n    + (if nz.is_finite() { 100000000i64 } else { 0i64 })\n    + (if one.is_normal() { 1000000000i64 } else { 0i64 });\n}\n', "", 1101001101],
-  ["fclass/f32-edges", 'fn main() -> i32 {\n  let nan = 0.0f32 / 0.0f32;\n  let inf = 1.0f32 / 0.0f32;\n  let sub = f32_from_bits(1i32);\n  let big = f32_from_bits(2139095039i32);\n  return (if nan.isNaN() { 1 } else { 0 })\n    + (if nan.isInfinite() { 10 } else { 0 })\n    + (if inf.isInfinite() { 100 } else { 0 })\n    + (if inf.is_finite() { 1000 } else { 0 })\n    + (if sub.is_normal() { 10000 } else { 0 })\n    + (if sub.is_finite() { 100000 } else { 0 })\n    + (if big.is_normal() { 1000000 } else { 0 });\n}\n', "", 1100101],
+  // every comparison; the infinities are their own category (isNormal false);
+  // \u00b10 and subnormals fail isNormal; every other finite value passes.
+  ["fclass/f64-edges", 'fn main() -> i64 {\n  let nan = 0.0 / 0.0;\n  let inf = 1.0 / 0.0;\n  let ninf = -1.0 / 0.0;\n  let nz = -0.0;\n  let sub = f64_from_bits(1i64);\n  let one = 1.0;\n  return (if nan.isNaN() { 1i64 } else { 0i64 })\n    + (if nan.isFinite() { 10i64 } else { 0i64 })\n    + (if inf.isInfinite() { 100i64 } else { 0i64 })\n    + (if ninf.isInfinite() { 1000i64 } else { 0i64 })\n    + (if ninf.isNormal() { 10000i64 } else { 0i64 })\n    + (if sub.isNormal() { 100000i64 } else { 0i64 })\n    + (if sub.isFinite() { 1000000i64 } else { 0i64 })\n    + (if nz.isNormal() { 10000000i64 } else { 0i64 })\n    + (if nz.isFinite() { 100000000i64 } else { 0i64 })\n    + (if one.isNormal() { 1000000000i64 } else { 0i64 });\n}\n', "", 1101001101],
+  ["fclass/f32-edges", 'fn main() -> i32 {\n  let nan = 0.0f32 / 0.0f32;\n  let inf = 1.0f32 / 0.0f32;\n  let sub = f32_from_bits(1i32);\n  let big = f32_from_bits(2139095039i32);\n  return (if nan.isNaN() { 1 } else { 0 })\n    + (if nan.isInfinite() { 10 } else { 0 })\n    + (if inf.isInfinite() { 100 } else { 0 })\n    + (if inf.isFinite() { 1000 } else { 0 })\n    + (if sub.isNormal() { 10000 } else { 0 })\n    + (if sub.isFinite() { 100000 } else { 0 })\n    + (if big.isNormal() { 1000000 } else { 0 });\n}\n', "", 1100101],
   // Checked arithmetic (the std/checked unit, compiled as a real multi-file
   // project through compileProject + the on-disk import resolver): the
   // driver sums 22 boundary flags — 1 = every call answered the documented
@@ -3078,7 +3078,7 @@ for (const [name, src, wantOut, wantRet] of P) {
     continue;
   }
   // STDIN probes: `wantRet` is { feed, want }. The `read` callback yields the
-  // feed's UTF-8 bytes and then null (EOF), so read_line's queue laws — the
+  // feed's UTF-8 bytes and then null (EOF), so readLine's queue laws — the
   // newline cut, the spill through rho_alloc_string + rho_str_concat — run on
   // real content.
   if (wantOut === "STDIN") {

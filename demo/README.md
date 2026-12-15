@@ -61,7 +61,7 @@ code is:
   consumer of the units takes.
 - Reading goes through the one shared helper, `demo/shared/srcin.rho`:
   `readAllLines()` pulls stdin to end of input with blank lines
-  preserved (disambiguating `read_line`'s blank-line-vs-EOF protocol by
+  preserved (disambiguating `readLine`'s blank-line-vs-EOF protocol by
   look-ahead), and `buildSrc` rebuilds a single byte image from those
   lines — the byte-level form the std parsers scan — alongside the
   per-line strings and `chars()` snapshots the token printer slices
