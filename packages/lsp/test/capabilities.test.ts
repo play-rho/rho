@@ -514,6 +514,175 @@ describe("code actions", () => {
     );
   });
 
+  it("a snake_case fn gets a rename fix whose application clears the warning", () => {
+    const h = createHarness();
+    const uri = "file:///workspace/naming-fn.rho";
+    const source = [
+      "fn bad_name(n: i32) -> i32 {",
+      "  n",
+      "}",
+      "",
+      "fn main() -> i32 {",
+      "  bad_name(1)",
+      "}",
+      "",
+    ].join("\n");
+    h.open(uri, source);
+    assert.ok(
+      h.lastDiagnostics(uri)!.diagnostics.some((d) => d.code === "W0201"),
+      "the naming warning publishes",
+    );
+    const actions = actionsOver(h, uri, source, "bad_name");
+    const fix = actions.find((action) => action.title === "Rename to 'badName'");
+    assert.ok(fix !== undefined, JSON.stringify(actions.map((a) => a.title)));
+    assert.equal(fix.kind, "quickfix");
+    assert.equal(fix.diagnostics?.length, 1);
+    const edits = fix!.edit.changes[uri]!;
+    assert.equal(edits.length, 2, "the declaration and the call site");
+    const fixed = applyEdits(source, edits);
+    assert.ok(fixed.includes("fn badName(n: i32) -> i32 {"), `the declaration renames: ${JSON.stringify(fixed)}`);
+    assert.ok(fixed.includes("badName(1)"), "the call renames");
+    // The applied edit is the program the server re-analyzes: the warning is
+    // gone and nothing took its place.
+    h.notify("textDocument/didChange", {
+      textDocument: { uri, version: 2 },
+      contentChanges: [{ text: fixed }],
+    });
+    assert.deepEqual(
+      h.lastDiagnostics(uri)!.diagnostics,
+      [],
+      "the renamed program re-checks clean",
+    );
+  });
+
+  it("a rename target that already names a declaration in scope refuses the fix", () => {
+    const h = createHarness();
+    const uri = "file:///workspace/naming-clash.rho";
+    const source = [
+      "fn bad_name() -> i32 { 1 }",
+      "fn badName() -> i32 { 2 }",
+      "fn main() -> i32 {",
+      "  bad_name() + badName()",
+      "}",
+      "",
+    ].join("\n");
+    h.open(uri, source);
+    const actions = actionsOver(h, uri, source, "bad_name");
+    assert.deepEqual(
+      actions.filter((action) => action.title.startsWith("Rename to")),
+      [],
+      "a duplicate definition is not a mechanical fix",
+    );
+  });
+
+  it("a lower-case type name renames to the PascalCase spelling the warning suggests", () => {
+    const h = createHarness();
+    const uri = "file:///workspace/naming-type.rho";
+    const source = [
+      "struct csv_data { x: i32 }",
+      "fn main() -> i32 {",
+      "  let p = csv_data { x: 1 };",
+      "  return p.x;",
+      "}",
+      "",
+    ].join("\n");
+    h.open(uri, source);
+    const actions = actionsOver(h, uri, source, "csv_data");
+    const fix = actions.find((action) => action.title === "Rename to 'CsvData'");
+    assert.ok(fix !== undefined, JSON.stringify(actions.map((a) => a.title)));
+    const fixed = applyEdits(source, fix!.edit.changes[uri]!);
+    assert.ok(fixed.includes("struct CsvData { x: i32 }"), `the declaration renames: ${JSON.stringify(fixed)}`);
+    assert.ok(fixed.includes("CsvData { x: 1 }"), "the literal renames");
+    h.notify("textDocument/didChange", {
+      textDocument: { uri, version: 2 },
+      contentChanges: [{ text: fixed }],
+    });
+    assert.deepEqual(h.lastDiagnostics(uri)!.diagnostics, [], "the renamed program re-checks clean");
+  });
+
+  it("an enum member renames to its PascalCase spelling, qualified uses included", () => {
+    const h = createHarness();
+    const uri = "file:///workspace/naming-member.rho";
+    const source = [
+      "enum Json { good_value, Int(i64) }",
+      "fn main() -> i32 {",
+      "  let j = Json::good_value;",
+      "  match j { Json::good_value => 1, Json::Int(_) => 2 }",
+      "}",
+      "",
+    ].join("\n");
+    h.open(uri, source);
+    const actions = actionsOver(h, uri, source, "good_value");
+    const fix = actions.find((action) => action.title === "Rename to 'GoodValue'");
+    assert.ok(fix !== undefined, JSON.stringify(actions.map((a) => a.title)));
+    const edits = fix!.edit.changes[uri]!;
+    assert.equal(edits.length, 3, "the declaration and both qualified uses");
+    const fixed = applyEdits(source, edits);
+    assert.ok(fixed.includes("enum Json { GoodValue, Int(i64) }"), `the member renames: ${JSON.stringify(fixed)}`);
+    assert.ok(fixed.includes("Json::GoodValue"), "the qualified uses rename, the enum stays");
+    h.notify("textDocument/didChange", {
+      textDocument: { uri, version: 2 },
+      contentChanges: [{ text: fixed }],
+    });
+    assert.deepEqual(h.lastDiagnostics(uri)!.diagnostics, [], "the renamed program re-checks clean");
+  });
+
+  it("a suggestion that could not name a declaration refuses the fix", () => {
+    const h = createHarness();
+    // `_if` would suggest the keyword `if`; `__` suggests nothing at all. Both
+    // warn without the `(write '...')` clause, so there is no rename to offer.
+    const kwUri = "file:///workspace/naming-kw.rho";
+    const kwSource = ["fn main() -> i32 {", "  let _if = 1;", "  return _if;", "}", ""].join("\n");
+    h.open(kwUri, kwSource);
+    assert.ok(
+      h.lastDiagnostics(kwUri)!.diagnostics.some((d) => d.code === "W0201"),
+      "the warning still publishes",
+    );
+    const kwActions = actionsOver(h, kwUri, kwSource, "_if");
+    assert.deepEqual(
+      kwActions.filter((action) => action.title.startsWith("Rename to")),
+      [],
+      "a keyword is not a rename target",
+    );
+
+    const underUri = "file:///workspace/naming-under.rho";
+    const underSource = ["fn main() -> i32 {", "  let __ = 1;", "  0", "}", ""].join("\n");
+    h.open(underUri, underSource);
+    const underActions = actionsOver(h, underUri, underSource, "__");
+    assert.deepEqual(
+      underActions.filter((action) => action.title.startsWith("Rename to")),
+      [],
+      "a name of nothing but underscores has no suggestion",
+    );
+  });
+
+  it("a stale W0201 diagnostic whose tokens no longer spell the warned name refuses the fix", () => {
+    const h = createHarness();
+    const uri = "file:///workspace/naming-stale.rho";
+    const source = ["fn main() -> i32 {", "  let other = 1;", "  other", "}", ""].join("\n");
+    h.open(uri, source);
+    // The client echoes a warning computed over an older buffer: the range
+    // now sits on `other`, which spells something else entirely.
+    const stale: LspDiagnostic = {
+      range: { start: { line: 1, character: 6 }, end: { line: 1, character: 11 } },
+      severity: 2,
+      code: "W0201",
+      source: "rho",
+      message:
+        "'stale_name' carries an underscore — functions and methods are camelCase per spec/style.md's naming laws (write 'staleName')",
+    };
+    const actions = h.request("textDocument/codeAction", {
+      textDocument: { uri },
+      range: stale.range,
+      context: { diagnostics: [stale] },
+    }) as CodeAction[];
+    assert.deepEqual(
+      actions.filter((action) => action.title.startsWith("Rename to")),
+      [],
+      "no rename over a token that moved",
+    );
+  });
+
   it("a name exactly one sibling exports gets an import insertion after the existing imports", () => {
     const dir = mkdtempSync(join(tmpdir(), "rho-lsp-import-"));
     try {

@@ -105,7 +105,7 @@ export interface CommentToken {
   end: number;
 }
 
-const KEYWORDS: Readonly<Record<string, TokenKind>> = {
+export const KEYWORDS: Readonly<Record<string, TokenKind>> = {
   fn: "Fn",
   let: "Let",
   mut: "Mut",
