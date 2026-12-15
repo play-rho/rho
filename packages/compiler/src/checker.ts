@@ -95,6 +95,7 @@ import {
   typesEqual,
 } from "./types.js";
 import { boundaryAbiValue } from "./abi.js";
+import { KEYWORDS } from "./lexer.js";
 
 export interface TryInfo {
   resultType: EnumType;
@@ -1040,6 +1041,34 @@ function pascalCaseSuggestion(name: string): string {
     .join("");
 }
 
+/**
+ * The style-guide spelling of a name that broke the camelCase law: the
+ * pascalCaseSuggestion shape with its first character lowercased — underscore
+ * runs split words, each later word capitalizes once — so `text_sub` suggests
+ * `textSub`, `parse_CSV` `parseCsv`. The mirror of the camelCase half of
+ * spec/style.md's naming laws, exactly as pascalCaseSuggestion mirrors the
+ * PascalCase half.
+ */
+function camelCaseSuggestion(name: string): string {
+  const pascal = pascalCaseSuggestion(name);
+  return pascal.charAt(0).toLowerCase() + pascal.slice(1);
+}
+
+/**
+ * Whether a suggested spelling can name a declaration at all: an identifier
+ * shape that is not a keyword and not `self` — the language writes `self` —
+ * and never starts with a digit (`_2fast` suggests `2fast`, which no
+ * declaration can carry). The naming lint embeds a suggestion in its warning
+ * only when this holds, so a consumer can key a rename fix on the clause
+ * without re-deriving the law.
+ */
+function usableSuggestion(name: string): boolean {
+  return /^[A-Za-z_][A-Za-z0-9]*$/.test(name) && !KEYWORD_NAMES.has(name) && name !== "self";
+}
+
+/** The reserved words usableSuggestion refuses, keyed off the lexer's table. */
+const KEYWORD_NAMES: ReadonlySet<string> = new Set(Object.keys(KEYWORDS));
+
 /** Builtin method names, for the "method values are not supported" diagnostic. */
 const BUILTIN_METHOD_NAMES = new Set([
   "push",
@@ -1403,9 +1432,15 @@ class Checker {
    * The naming lint (W0201, see NAMING_LINT_CODE above): one warning per
    * declaration that breaks spec/style.md's naming laws. `kind` picks the
    * law — "function"/"local" outlaw underscores in the name, "type"/"member"
-   * demand shout-free PascalCase. Merged projects prefix declaration names
-   * with their module (`vector::Color`), so the module qualifier is stripped
-   * before the law applies: the lint judges the name as written.
+   * demand shout-free PascalCase. Every warning carries the style-guide
+   * spelling as a trailing `(write '...')` clause — the camelCase mirror of
+   * pascalCaseSuggestion when the law broken is the camelCase one — so tooling
+   * (the LSP's rename quickfix) can read the suggested spelling straight out
+   * of the message. The clause is omitted when the suggestion could not name a
+   * declaration at all (a keyword, `self`, a digit-leading shape, or a name of
+   * nothing but underscores). Merged projects prefix declaration names with
+   * their module (`vector::Color`), so the module qualifier is stripped before
+   * the law applies: the lint judges the name as written.
    */
   private lintName(
     name: string,
@@ -1423,7 +1458,9 @@ class Checker {
       }
     } else if (bare.includes("_") && bare !== "self" && bare !== "_" && !BARE_BUILTIN_NAMES.has(bare)) {
       const what = kind === "function" ? "functions and methods" : "locals";
-      violation = `'${bare}' carries an underscore — ${what} are camelCase per spec/style.md's naming laws`;
+      const suggestion = camelCaseSuggestion(bare);
+      const write = usableSuggestion(suggestion) ? ` (write '${suggestion}')` : "";
+      violation = `'${bare}' carries an underscore — ${what} are camelCase per spec/style.md's naming laws${write}`;
     }
     if (violation !== undefined) {
       this.namingWarned.add(key);

@@ -12,6 +12,9 @@ import { RHO_BUILTIN_FUNCTIONS } from "../src/builtins-doc.js";
  *   their spellings without a word;
  * - types, traits and enum members are PascalCase with acronyms capitalized
  *   once — `CSVParser` warns, `CsvParser` does not;
+ * - every warning carries the style-guide spelling as a trailing
+ *   `(write '...')` clause — the stable carrier the LSP's rename quickfix
+ *   reads — omitted when the suggestion could not name a declaration;
  * - the warning cites the guide and never fails a compile, and a generic
  *   function's body (checked once per monomorphized instance) warns each
  *   binding once.
@@ -36,42 +39,42 @@ describe("naming lint W0201: the warning fires", () => {
   it("a snake_case function warns, citing the guide", () => {
     expectWarning(
       "fn text_sub(s: string, k: i32) -> string { return s; }\nfn main() -> i32 { text_sub(\"a\", 1); return 0; }",
-      "'text_sub' carries an underscore — functions and methods are camelCase per spec/style.md's naming laws",
+      "'text_sub' carries an underscore — functions and methods are camelCase per spec/style.md's naming laws (write 'textSub')",
     );
   });
 
   it("a snake_case local binding warns", () => {
     expectWarning(
       "fn main() -> i32 { let inner_val = 1; return inner_val; }",
-      "'inner_val' carries an underscore — locals are camelCase per spec/style.md's naming laws",
+      "'inner_val' carries an underscore — locals are camelCase per spec/style.md's naming laws (write 'innerVal')",
     );
   });
 
   it("a snake_case parameter warns", () => {
     expectWarning(
       "fn identity(some_arg: i32) -> i32 { return some_arg; }\nfn main() -> i32 { return identity(1); }",
-      "'some_arg' carries an underscore — locals are camelCase per spec/style.md's naming laws",
+      "'some_arg' carries an underscore — locals are camelCase per spec/style.md's naming laws (write 'someArg')",
     );
   });
 
   it("a snake_case impl method warns", () => {
     expectWarning(
       "struct Bag { n: i32 }\nimpl Bag {\n  fn pick_up(self) -> i32 { return self.n; }\n}\nfn main() -> i32 { let b = Bag { n: 1 }; return b.pick_up(); }",
-      "'pick_up' carries an underscore — functions and methods are camelCase per spec/style.md's naming laws",
+      "'pick_up' carries an underscore — functions and methods are camelCase per spec/style.md's naming laws (write 'pickUp')",
     );
   });
 
   it("a snake_case trait method warns", () => {
     expectWarning(
       "trait Payable {\n  fn amount_due(self) -> i32;\n}\nstruct Bill { n: i32 }\nimpl Payable for Bill {\n  fn amount_due(self) -> i32 { return self.n; }\n}\nfn main() -> i32 { let b = Bill { n: 1 }; return b.amount_due(); }",
-      "'amount_due' carries an underscore — functions and methods are camelCase per spec/style.md's naming laws",
+      "'amount_due' carries an underscore — functions and methods are camelCase per spec/style.md's naming laws (write 'amountDue')",
     );
   });
 
   it("a snake_case for-loop binding warns", () => {
     expectWarning(
       "fn main() -> i32 {\n  let mut total = 0;\n  for odd_digit in [1, 3] {\n    total += odd_digit;\n  }\n  return total;\n}",
-      "'odd_digit' carries an underscore — locals are camelCase per spec/style.md's naming laws",
+      "'odd_digit' carries an underscore — locals are camelCase per spec/style.md's naming laws (write 'oddDigit')",
     );
   });
 
@@ -141,6 +144,53 @@ describe("naming lint W0201: the warning fires", () => {
     assert.equal(hits.length, 1, `expected exactly one warning, got ${JSON.stringify(hits)}`);
   });
 
+  it("a shouting acronym function suggests the once-capitalized camelCase spelling", () => {
+    expectWarning(
+      "fn parse_CSV(s: string) -> string { return s; }\nfn main() -> i32 { parse_CSV(\"a\").len(); return 0; }",
+      "'parse_CSV' carries an underscore — functions and methods are camelCase per spec/style.md's naming laws (write 'parseCsv')",
+    );
+  });
+
+  it("a name of only underscores warns with no write clause: nothing usable to suggest", () => {
+    const result = check("fn main() -> i32 { let __ = 1; return 0; }");
+    const hits = namingWarnings(result.diagnostics);
+    assert.equal(hits.length, 1);
+    assert.equal(
+      hits[0]!.message,
+      "'__' carries an underscore — locals are camelCase per spec/style.md's naming laws",
+    );
+  });
+
+  it("a keyword-shaped suggestion carries no write clause (`_if` would suggest `if`)", () => {
+    const result = check("fn main() -> i32 { let _if = 1; return _if; }");
+    const hits = namingWarnings(result.diagnostics);
+    assert.equal(hits.length, 1);
+    assert.equal(
+      hits[0]!.message,
+      "'_if' carries an underscore — locals are camelCase per spec/style.md's naming laws",
+    );
+  });
+
+  it("a `self`-shaped suggestion carries no write clause (`_self` would suggest `self`)", () => {
+    const result = check("fn main() -> i32 { let _self = 1; return _self; }");
+    const hits = namingWarnings(result.diagnostics);
+    assert.equal(hits.length, 1);
+    assert.equal(
+      hits[0]!.message,
+      "'_self' carries an underscore — locals are camelCase per spec/style.md's naming laws",
+    );
+  });
+
+  it("a digit-leading suggestion carries no write clause (`_2fast` would suggest `2fast`)", () => {
+    const result = check("fn main() -> i32 { let _2fast = 1; return _2fast; }");
+    const hits = namingWarnings(result.diagnostics);
+    assert.equal(hits.length, 1);
+    assert.equal(
+      hits[0]!.message,
+      "'_2fast' carries an underscore — locals are camelCase per spec/style.md's naming laws",
+    );
+  });
+
   it("a merged project warns once per declaration and cites the bare name", () => {
     const project = compileProject(
       'import "lib.rho";\nfn main() -> i32 { return lib::lib_total(1); }',
@@ -156,8 +206,8 @@ describe("naming lint W0201: the warning fires", () => {
     assert.deepEqual(
       hits.map((d) => d.message),
       [
-        "'lib_total' carries an underscore — functions and methods are camelCase per spec/style.md's naming laws",
-        "'part_sum' carries an underscore — locals are camelCase per spec/style.md's naming laws",
+        "'lib_total' carries an underscore — functions and methods are camelCase per spec/style.md's naming laws (write 'libTotal')",
+        "'part_sum' carries an underscore — locals are camelCase per spec/style.md's naming laws (write 'partSum')",
       ],
     );
     for (const hit of hits) {
@@ -270,15 +320,15 @@ describe("naming lint W0201: clean code stays silent", () => {
     // underscore name — W0201, like spec/style.md says for every one.
     expectWarning(
       "fn is_finite(x: f64) -> bool { return true; }\nfn main() -> i32 { if is_finite(1.0) { 1 } else { 0 } }",
-      "'is_finite' carries an underscore — functions and methods are camelCase per spec/style.md's naming laws",
+      "'is_finite' carries an underscore — functions and methods are camelCase per spec/style.md's naming laws (write 'isFinite')",
     );
     expectWarning(
       "fn read_line() -> string { return \"\"; }\nfn main() -> i32 { return read_line().len(); }",
-      "'read_line' carries an underscore — functions and methods are camelCase per spec/style.md's naming laws",
+      "'read_line' carries an underscore — functions and methods are camelCase per spec/style.md's naming laws (write 'readLine')",
     );
     expectWarning(
       "fn probe(is_normal: f64) -> i32 { return 0; }\nfn main() -> i32 { return probe(1.0); }",
-      "'is_normal' carries an underscore — locals are camelCase per spec/style.md's naming laws",
+      "'is_normal' carries an underscore — locals are camelCase per spec/style.md's naming laws (write 'isNormal')",
     );
   });
 
