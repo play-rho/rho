@@ -10,7 +10,6 @@
 // analysis front end — a bilinear downscale and a BT.601 gray conversion —
 // and checksum the result the way a test fixture would pin it.
 import "std/hash";
-
 import "std/image";
 
 fn main() -> i32 {

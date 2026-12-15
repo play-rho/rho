@@ -1833,13 +1833,35 @@ function checkFormatter(src, label, seed, mode) {
   // ones the run-based oracle below has to skip (no runnable main,
   // worker-isolated mut runs). A canonical form keeps the comparison stable:
   // spans drop, BigInt values type-tag so an i64 0 never equals an i32 0.
+  // Import runs also normalize: sorting each run of import items by path is
+  // the formatter's canonical layout (spec/style.md), an item-order change
+  // that is layout, not semantics, so both sides fold runs to sorted paths.
   const canon = (node) => JSON.stringify(node, (k, v) => {
     if (typeof v === "bigint") return "BIGINT:" + v.toString();
     if (k === "span" || k.endsWith("Span")) return undefined;
     return v;
   });
-  const before = canon(parsed.module);
-  const after = canon(reparsed.module);
+  const canonModule = (mod) => {
+    const items = [];
+    let run = [];
+    const flushRun = () => {
+      if (run.length > 0) {
+        items.push({ kind: "ImportDecl", paths: run.map((imp) => imp.path).sort() });
+        run = [];
+      }
+    };
+    for (const item of mod.items) {
+      if (item.kind === "ImportDecl") run.push(item);
+      else {
+        flushRun();
+        items.push(item);
+      }
+    }
+    flushRun();
+    return canon({ ...mod, items });
+  };
+  const before = canonModule(parsed.module);
+  const after = canonModule(reparsed.module);
   if (before !== after) {
     // Find one concrete divergence to report instead of a wall of JSON.
     let at = 0;

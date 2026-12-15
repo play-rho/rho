@@ -10,7 +10,6 @@
 // stdout stays empty.
 
 import "../../std/csv.rho";
-
 import "../shared/srcin.rho";
 
 fn main() -> i32 {

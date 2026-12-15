@@ -8,9 +8,8 @@
 // expect-print: 100000      78456  3.1382
 // expect-print: replay : the seed replays, 77 of 100 again
 
-import "std/random";
-
 import "std/fmt";
+import "std/random";
 
 // The estimate at one sample size: `n` uniform darts on the unit square,
 // counting the ones inside the quarter circle. The stream is std/random's

@@ -1,6 +1,7 @@
 struct Rec {
   name: string,
 }
+
 fn main() -> i32 {
   let r = Rec { name: "row" };
   let mut total = 0;

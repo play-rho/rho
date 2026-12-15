@@ -3,7 +3,6 @@
 // the string flavors, and the ASCII-only law of decodeToStr. JS asserts
 // the exact lines.
 import "../base64.rho";
-
 import "../hex.rho";
 
 fn showB(r: Result[Bytes, base64::Base64Err]) -> string {

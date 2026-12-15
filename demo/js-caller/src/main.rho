@@ -9,11 +9,9 @@
 // the toolchain's std — the same first-class std import every host routes.
 // Build the caller's side with ../build.mjs; the story is in ../README.md.
 
-import "std/fmt";
-
-import "geom.rho";
-
 import "format.rho";
+import "geom.rho";
+import "std/fmt";
 
 fn main() -> i32 {
   println("area(r = 1) = ${format::fixed(geom::circleArea(1.0), 3)}");

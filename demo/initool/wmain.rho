@@ -16,7 +16,6 @@
 // status is 1.
 
 import "../../std/ini.rho";
-
 import "../shared/srcin.rho";
 
 fn main() -> i32 {

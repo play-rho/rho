@@ -9,9 +9,8 @@
 // diagnostic was raised; diagnostics also go to stderr, and the token
 // stream always runs to Eof.
 
-import "rholex.rho";
-
 import "../shared/srcin.rho";
+import "rholex.rho";
 
 fn main() -> i32 {
   let lines = srcin::readAllLines();

@@ -26,9 +26,7 @@
 // == parse) is checked end to end in tools/initool.test.mjs.
 
 import "../../std/ini.rho";
-
 import "../../std/json.rho";
-
 import "../shared/srcin.rho";
 
 // Parse one INI source and print the JSON document, errors and all.

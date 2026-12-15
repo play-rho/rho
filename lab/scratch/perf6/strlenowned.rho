@@ -1,6 +1,7 @@
 fn shout(s: string) -> i32 {
   return s.len();
 }
+
 fn main() -> i32 {
   let a = "hello";
   let b = "hey";

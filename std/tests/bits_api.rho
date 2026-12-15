@@ -3,9 +3,7 @@
 // alignment, remaining/tell/spill accounting, flush padding, and the
 // exhausted-to-error rule. JS asserts the exact lines.
 import "../bits.rho";
-
 import "../bytesio.rho";
-
 import "../hex.rho";
 
 fn show32(r: Result[(i32, i32), bytesio::BioErr]) -> string {

@@ -1,5 +1,5 @@
-import "std/json";
 import "lib.rho";
+import "std/json";
 
 // The program body runs under main(): it parses a JSON document through the
 // std dependency every host registers — vite included, via this plugin —
