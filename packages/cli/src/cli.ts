@@ -89,7 +89,7 @@ function printHelp(): void {
   console.log("  rho --version                              Print version");
   console.log("");
   console.log(
-    "rho run: stdin is streamed to the program as read_line() pulls it, so a producer may keep the pipe open; from a terminal, press Ctrl-D to end interactive input.",
+    "rho run: stdin is streamed to the program as readLine() pulls it, so a producer may keep the pipe open; from a terminal, press Ctrl-D to end interactive input.",
   );
   console.log(
     "rho run --extern [<namespace>=]<module.mjs>: provides the host functions a program's extern declarations import. The ES module is imported by its path (against the working directory); its default export, when an object, is the namespace's function table, otherwise its named exports are. An extern is provided by the export named after it — an extern declared in an imported file binds the plain name too (its file:: qualification is rho-internal); an export spelled with the exact wasm field wins. Functions are raw wasm imports: i32/f32/f64 arguments arrive as JS numbers, i64 as BigInt, and the return crosses back the same way — a rich string/Bytes extern crosses as the heap pointer, so a shim implements the boundary's borrow/alloc law itself. Repeat the flag per namespace; a namespace spelled alone is 'env' (the common default), 'wasi_snapshot_preview1' and 'rho' are rho run's own and refuse the flag, and a wanted function no shim exports is a clean error naming every pair the module wanted. --extern applies to the in-process engine only; --wasmtime cannot link host functions.",
@@ -696,7 +696,7 @@ const STDIN_CHUNK = 64 * 1024;
 /**
  * A pull-based reader over this process's standard input: each call blocks
  * until the kernel has at least one byte or reports end-of-input, so the
- * module's `fd_read` (and with it `read_line()`) draws input lazily — a
+ * module's `fd_read` (and with it `readLine()`) draws input lazily — a
  * producer that keeps the pipe open is never waited out in full, and from a
  * terminal the visitor presses Ctrl-D when done (see --help). Chunks are
  * views over one reused buffer: the consuming shim copies bytes into the
@@ -876,7 +876,7 @@ function callModuleMain(instance: WebAssembly.Instance, printed: () => boolean):
  * `main()` in-process — the engine `rho test` runs on: whatever the module
  * writes is decoded UTF-8 handed to `write` (fd 1 counts as program stdout),
  * which is what comparing captured output against `// expect-print:` lines
- * wants. Its `read_line()` input comes from `read`. `oomHook` binds the
+ * wants. Its `readLine()` input comes from `read`. `oomHook` binds the
  * `rho.oom` import for a module built with `oom: "hook"`.
  */
 async function runMainText(
@@ -909,7 +909,7 @@ async function runMainText(
  * Instantiate a compiled module with the CLI's byte host and call its
  * `main()` in-process — the engine `rho run` runs on: whatever the module
  * writes reaches `write` as the raw fd_write bytes, undecoded, so a program
- * can emit bytes that are not text; its `read_line()` input comes from
+ * can emit bytes that are not text; its `readLine()` input comes from
  * `read`, pulled lazily. `oomHook` binds the `rho.oom` import for a module
  * built with `oom: "hook"`, so an allocation failure surfaces as `RhoOOM`.
  * `externs` carries the `--extern` shim functions, one group per wasm import
@@ -1399,7 +1399,7 @@ async function runOneTest(
     return { name, passed: true };
   }
 
-  // A test does not read this process's stdin: every read_line() inside it
+  // A test does not read this process's stdin: every readLine() inside it
   // sees end-of-input, whatever the `rho test` invocation itself was fed.
   let stdout = "";
   let run: MainRun;

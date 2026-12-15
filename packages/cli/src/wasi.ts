@@ -40,7 +40,7 @@ const EBADF = 8;
  * where the module's memory is. `read` is optional: without it the module
  * gets no `fd_read` import to bind, so a module that reads input cannot
  * instantiate — pass a source (an end-of-input source is `() => null`)
- * whenever the program may call `read_line()`. A chunk the source returns may
+ * whenever the program may call `readLine()`. A chunk the source returns may
  * reference memory the source reuses on its next call: the shim copies bytes
  * out and asks for more only after the previous chunk is fully consumed.
  */
@@ -75,7 +75,7 @@ export function wasiByteImports(
    * Copy up to `want` input bytes into `target` at `start`; returns how many
    * landed. At most ONE call to the read source happens per pull: the source
    * may be a live pipe, and a second refill here would block the module until
-   * the producer has sent more than it already has — the module's `read_line`
+   * the producer has sent more than it already has — the module's `readLine`
    * handles a short read by asking again, which is what makes input lazy. A
    * null or empty chunk is the end of the source.
    */

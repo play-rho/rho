@@ -63,7 +63,7 @@ describe("rho CLI", () => {
     for (const command of ["rho build", "rho check", "rho run", "rho test", "rho fmt"]) {
       assert.ok(help.stdout.includes(command), `usage should list '${command}'`);
     }
-  assert.match(help.stdout, /rho run: stdin is streamed to the program as read_line\(\) pulls it/);
+  assert.match(help.stdout, /rho run: stdin is streamed to the program as readLine\(\) pulls it/);
   assert.match(help.stdout, /--diagnostics json \(rho build, rho check\): on failure the diagnostics come out on stdout as a JSON array/);
   assert.match(help.stdout, /rho test: with no paths, every \*\.test\.rho under the current directory runs/);
   assert.match(help.stdout, /rho fmt: with no paths, every \*\.rho under the current directory is formatted/);

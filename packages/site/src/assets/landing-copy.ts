@@ -103,7 +103,7 @@ export const LANDING_COPY: Copy = {
     "bench.lab.th.js": "JavaScript ms",
     "bench.lab.th.ratio": "rho ÷ Rust",
     "bench.lab.note":
-      "Measured 2026-12-13 — 3 warm-up runs, then best of 5 wall-clock (<code>performance.now</code>) per implementation; the timed unit includes input generation and the checksum. Full method, machine and data: the repository's <a href=\"https://github.com/play-rho/rho/tree/master/lab\">lab/ directory ↗</a>.",
+      "Measured 2026-12-15 — 3 warm-up runs, then best of 5 wall-clock (<code>performance.now</code>) per implementation; the timed unit includes input generation and the checksum. Full method, machine and data: the repository's <a href=\"https://github.com/play-rho/rho/tree/master/lab\">lab/ directory ↗</a>.",
 
     "teaser.eyebrow": "JavaScript interop",
     "teaser.title": "A library surface a host can call",

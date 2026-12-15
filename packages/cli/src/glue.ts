@@ -499,7 +499,7 @@ export function generateGlueDeclarations(
     lines.push("export interface LoadOptions {");
     lines.push("  /** Receives the program's fd 1/fd 2 text, one call per write. */");
     lines.push("  write?: (text: string, fd: number) => void;");
-    lines.push("  /** Serves stdin bytes for read_line(); null ends the input. */");
+    lines.push("  /** Serves stdin bytes for readLine(); null ends the input. */");
     lines.push("  read?: () => Uint8Array | null;");
     lines.push("  /** The host functions this module imports (see RhoImports). */");
     lines.push("  imports?: RhoImports;");
@@ -509,7 +509,7 @@ export function generateGlueDeclarations(
     lines.push("export interface LoadOptions {");
     lines.push("  /** Receives the program's fd 1/fd 2 text, one call per write. */");
     lines.push("  write?: (text: string, fd: number) => void;");
-    lines.push("  /** Serves stdin bytes for read_line(); null ends the input. */");
+    lines.push("  /** Serves stdin bytes for readLine(); null ends the input. */");
     lines.push("  read?: () => Uint8Array | null;");
     lines.push("  /** Extra host imports for `extern` declarations, keyed module.field. */");
     lines.push("  imports?: WebAssembly.Imports;");
