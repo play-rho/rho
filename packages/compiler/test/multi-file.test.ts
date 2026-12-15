@@ -664,7 +664,7 @@ describe("multi-file: the builtin std dependency", () => {
       `
       import "std/json";
       fn main() -> i32 {
-        return json::parse("[3, 14]".into_bytes());
+        return json::parse("[3, 14]".intoBytes());
       }
       `,
       {
@@ -694,7 +694,7 @@ describe("multi-file: the builtin std dependency", () => {
       `
       import "std/json.rho";
       fn main() -> i32 {
-        return json::parse("[]".into_bytes());
+        return json::parse("[]".intoBytes());
       }
       `,
       {

@@ -1,5 +1,5 @@
 // text — string helpers, written in rho on top of the language's built-in
-// string access (`len`, `chars`, `char_at`, `chars_count`).
+// string access (`len`, `chars`, `charAt`, `charsCount`).
 //
 // Units of measurement: every index this module takes or returns is a
 // CHARACTER index (the positions `chars()` yields), not a byte offset —
@@ -169,7 +169,7 @@ fn matchesAt(hay: Array[char], at: i32, pat: Array[char], pn: i32) -> bool {
 }
 
 /// Characters of `s` from char index `start` (inclusive) to `end` (exclusive),
-/// as a NEW string. Both bounds are clamped into 0..chars_count(s); a start
+/// as a NEW string. Both bounds are clamped into 0..charsCount(s); a start
 /// at or past the end yields the empty string.
 pub fn substring(s: string, start: i32, end: i32) -> string {
   let cs = s.chars();
@@ -282,17 +282,17 @@ pub fn trim(s: string) -> string {
 pub fn replaceAll(s: string, from: string, to: string) -> string {
   let cs = s.chars();
   let cf = from.chars();
-  let fn_ = cf.len();
-  if fn_ == 0 {
+  let fromLen = cf.len();
+  if fromLen == 0 {
     return s;
   }
   let mut out = "";
   let mut i = 0;
   let n = cs.len();
   while i < n {
-    if matchesAt(cs, i, cf, fn_) {
+    if matchesAt(cs, i, cf, fromLen) {
       out += to;
-      i += fn_;
+      i += fromLen;
     } else {
       out += "${cs[i]}";
       i += 1;
@@ -360,13 +360,13 @@ pub fn indexOf(s: string, needle: string) -> Option[i32] {
 
 // First position at or after `from` (a character index) where `needle`
 // occurs in `s`, or None when it does not occur from there on. `from` is
-// clamped into 0..chars_count(s): a negative `from` behaves like 0 and a
+// clamped into 0..charsCount(s): a negative `from` behaves like 0 and a
 // `from` past the end behaves like the length. An empty needle occurs at
-// every position 0..chars_count(s) — the same law `indexOf` states as "at
+// every position 0..charsCount(s) — the same law `indexOf` states as "at
 // position 0 of every string" — so it answers the clamped `from`. Same
 // naive O(n*m) scan as `indexOf`.
 /// First position at or after `from` (a character index, clamped into
-/// 0..chars_count(s)) where `needle` occurs, or None. An empty needle
+/// 0..charsCount(s)) where `needle` occurs, or None. An empty needle
 /// occurs at every position and answers the clamped `from`.
 pub fn indexOfFrom(s: string, needle: string, from: i32) -> Option[i32] {
   let cs = s.chars();
@@ -444,9 +444,9 @@ pub fn repeat(s: string, count: i32) -> string {
 /// `s` padded on the LEFT with `pad` until it is `width` characters long.
 /// A string already at least `width` characters long is returned unchanged;
 /// `width` of zero or less never pads. The result length in characters is
-/// max(width, chars_count(s)).
+/// max(width, charsCount(s)).
 pub fn padStart(s: string, width: i32, pad: char) -> string {
-  let n = s.chars_count();
+  let n = s.charsCount();
   let mut out = "";
   let mut need = if width > n {
     width - n
@@ -463,7 +463,7 @@ pub fn padStart(s: string, width: i32, pad: char) -> string {
 
 /// `s` padded on the RIGHT with `pad`; same law as `padStart` mirrored.
 pub fn padEnd(s: string, width: i32, pad: char) -> string {
-  let n = s.chars_count();
+  let n = s.charsCount();
   let mut out = s;
   let mut need = if width > n {
     width - n
@@ -479,15 +479,15 @@ pub fn padEnd(s: string, width: i32, pad: char) -> string {
 
 // The Unicode scalar value of the character at char index `i`, or None when
 // `i` is out of range. This is the code-point view of the language's
-// `char_at` (which already returns Option[char]). The match arms spell
+// `charAt` (which already returns Option[char]). The match arms spell
 // `Option::` explicitly — this module now instantiates Option twice
 // (Option[i32] here, Option[Utf8Err] in the feed section), and a bare
 // `Some`/`None` arm defaults the enum's parameter module-wide, which
 // mis-types the other instantiation.
 /// The Unicode scalar value of the character at char index `i`, or None
-/// when `i` is out of range — the code-point view of char_at.
+/// when `i` is out of range — the code-point view of charAt.
 pub fn codePointAt(s: string, i: i32) -> Option[i32] {
-  match s.char_at(i) {
+  match s.charAt(i) {
     Option::Some(c) => Option::Some(c as i32),
     Option::None => Option::None,
   }

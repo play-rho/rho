@@ -26,9 +26,9 @@
  * - `E0008` is phase-wide: it is the truncation note any phase appends when
  *   it stops reporting at `MAX_DIAGNOSTICS`, so it belongs to no family.
  * - Warning codes keep the same shape with a `W` prefix; `W0200` is the
- *   checker's warning voice. Warning families, if they ever proliferate,
- *   take the next unallocated number in the warning block under the same
- *   rules.
+ *   checker's warning voice, and `W0201` names the naming-style lint (the
+ *   first warning family to split out). Warning families take the next
+ *   unallocated number in the warning block under the same rules.
  */
 
 /** One allocated diagnostic code and the family it names. */
@@ -232,5 +232,14 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
     family: "warnings (fallback)",
     summary: "checker warnings: field-less structs, discarded `if` values, unreachable match arms",
     example: "unreachable match arm",
+  },
+  {
+    code: "W0201",
+    phase: "type checker",
+    family: "naming style",
+    summary:
+      "a declaration breaks spec/style.md's naming laws: an underscore inside a function, method, parameter or local name; a type, trait or enum member that is not PascalCase with acronyms capitalized once",
+    example:
+      "'text_sub' carries an underscore — functions and methods are camelCase per spec/style.md's naming laws",
   },
 ];

@@ -54,7 +54,7 @@ describe("diagnostics code census", () => {
     );
   });
 
-  it("the policy's blocks are gap-free: E0001-E0009, E0100, E0200-E0212, E0900, W0200", () => {
+  it("the policy's blocks are gap-free: E0001-E0009, E0100, E0200-E0212, E0900, W0200-W0201", () => {
     const codes = new Set(tableCodes());
     // The lexer block is contiguous E0001..E0009 (E0008 is the phase-wide
     // truncation note; it lives inside the block but names no family).
@@ -64,7 +64,9 @@ describe("diagnostics code census", () => {
     // holes — the next new family takes E0213.
     for (let n = 200; n <= 212; n++) assert.ok(codes.has(`E0${n}`), `E0${n} must be allocated`);
     assert.ok(codes.has("E0900"), "E0900 must be allocated");
-    assert.ok(codes.has("W0200"), "W0200 must be allocated");
+    // The warning block is contiguous W0200..W0201: W0200 is the fallback
+    // voice, W0201 the naming-style lint — the next warning family takes W0202.
+    for (let n = 200; n <= 201; n++) assert.ok(codes.has(`W0${n}`), `W0${n} must be allocated`);
   });
 
   it("the compiled diagnostic surface emits exactly the documented set", () => {

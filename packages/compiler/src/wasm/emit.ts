@@ -633,7 +633,7 @@ function emitOomAbort(w: ByteWriter, sizeL: number): void {
 // the UTF-8 bytes. The capacity word doubles as the carrier of the ASCII
 // flag: bit 31 (STR_ASCII_FLAG) reads 1 exactly when the string's bytes are
 // all below 0x80, which makes the character index equal the byte index and
-// char_at / chars_count / chars skip the UTF-8 decode walk. The flag is part
+// charAt / charsCount / chars skip the UTF-8 decode walk. The flag is part
 // of the stored word, so every read of a string's capacity masks it
 // (STR_CAP_MASK) and every construction site maintains it — an all-ASCII
 // site stores it set, anything else leaves it clear (false is always sound;
@@ -3227,7 +3227,7 @@ function emitRhoStrCharAtBody(): Uint8Array {
   emitUtf8DecodeStep(w, { s: 0, i: 6, len: 5, cp: 7, step: 8, b: 9, ok: 10 });
   w.byte(OP_LOCAL_GET).u32(1).byte(OP_I32_EQZ).byte(OP_IF).byte(BLOCK_VOID);
   // Some(cp): tag 0 at +12, the scalar payload at +16. The `br 2` leaves the
-  // char_at block: depth 0 would exit the if, depth 1 would jump to the loop
+  // charAt block: depth 0 would exit the if, depth 1 would jump to the loop
   // head (a `continue`), only depth 2 ends the walk.
   w.byte(OP_LOCAL_GET).u32(4).byte(OP_I32_CONST).s32(0).byte(OP_I32_STORE).u32(2).u32(12);
   w.byte(OP_LOCAL_GET).u32(4).byte(OP_LOCAL_GET).u32(7).byte(OP_I32_STORE).u32(2).u32(16);
@@ -8516,7 +8516,7 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
       calls: ["rho_str_concat", "rho_alloc_string"],
       body: (indexOf) => emitRhoReadLineBody(indexOf("rho_str_concat")),
     },
-    // String decoding: chars()/char_at()/chars_count() share one UTF-8 decode
+    // String decoding: chars()/charAt()/charsCount() share one UTF-8 decode
     // law — every byte that cannot join a well-formed sequence yields U+FFFD,
     // the same replacement an invalid code point gets when a char formats.
     {
@@ -8551,7 +8551,7 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
       calls: ["rho_alloc", "rho_dup", "rho_drop", "rho_bytes_new", "rho_bytes_push"],
       body: () => emitRhoStrFromBytesBody(),
     },
-    // s.into_bytes(): the string's bytes move into a fresh exact-capacity
+    // s.intoBytes(): the string's bytes move into a fresh exact-capacity
     // Bytes buffer; the string is consumed.
     {
       name: "rho_str_into_bytes",

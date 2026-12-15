@@ -3127,7 +3127,7 @@ describe("UTF-8 decode: EE/EF leads accept second bytes A0..BF (regression)", ()
   // as three U+FFFD. Raw bytes reach the runtime decoder through read_line.
   const encoder = new TextEncoder();
   async function charsCountOf(bytes: Uint8Array): Promise<{ count: number; printed: string }> {
-    const result = compile(`fn main() -> i32 {\n  let line = read_line();\n  println(line.chars_count());\n  return line.chars_count() as i32;\n}\n`);
+    const result = compile(`fn main() -> i32 {\n  let line = read_line();\n  println(line.charsCount());\n  return line.charsCount() as i32;\n}\n`);
     assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
     let idx = 0;
     let printed = "";

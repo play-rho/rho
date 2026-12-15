@@ -72,7 +72,7 @@ import "../../std/text.rho";
 // back through string::from_bytes, which cannot fail on the
 // serializer's output.
 fn jsonEscapeStr(s: string) -> string {
-  match string::from_bytes(json::serialize(json::Json::Str(s.into_bytes()))) {
+  match string::from_bytes(json::serialize(json::Json::Str(s.intoBytes()))) {
     Option::Some(full) => text::substring(full, 1, full.chars().len() - 1),
     Option::None => "",
   }
@@ -139,11 +139,11 @@ fn main() -> i32 {
   // JSON and parses back to the original string.
   let nasty = "quote:\" back:\\ newline:\n tab:\t ctrl:\x01 unicode:\xE9";
   let esc = jsonEscapeStr(nasty);
-  let r = json::parse(("\"" + esc + "\"").into_bytes());
+  let r = json::parse(("\"" + esc + "\"").intoBytes());
   let mut escOk = false;
   match r {
     Result::Ok(v) => {
-      let want: json::Json = json::Json::Str(nasty.into_bytes());
+      let want: json::Json = json::Json::Str(nasty.intoBytes());
       escOk = json::equal(v, want);
     }
     Result::Err(_) => {},
@@ -159,12 +159,12 @@ fn main() -> i32 {
   let s = rholex::nextToken(t.src, c);
   let text = rholex::lexemeStr(t, s.tok);
   let l1 = "{\"col\":${s.tok.col},\"kind\":\"${rholex::kindName(s.tok.kind)}\",\"lexeme\":\"${jsonEscapeStr(text)}\",\"line\":${s.tok.line}}";
-  let rt = json::parse(l1.into_bytes());
+  let rt = json::parse(l1.intoBytes());
   let mut rtOk = false;
   match rt {
     Result::Ok(v) => {
       let back = json::serialize(v);
-      rtOk = json::bytesEqual(back, l1.into_bytes());
+      rtOk = json::bytesEqual(back, l1.intoBytes());
     }
     Result::Err(_) => {},
   }

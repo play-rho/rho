@@ -8,7 +8,7 @@ import "../bytesio.rho";
 
 import "../hex.rho";
 
-fn show32(r: Result[(i32, i32), bytesio::BIOErr]) -> string {
+fn show32(r: Result[(i32, i32), bytesio::BioErr]) -> string {
   match r {
     Result::Ok((v, next)) => {
       let out = "ok ${v}@${next}";
@@ -21,7 +21,7 @@ fn show32(r: Result[(i32, i32), bytesio::BIOErr]) -> string {
   }
 }
 
-fn show64(r: Result[(i64, i32), bytesio::BIOErr]) -> string {
+fn show64(r: Result[(i64, i32), bytesio::BioErr]) -> string {
   match r {
     Result::Ok((v, next)) => {
       let out = "ok ${v}@${next}";

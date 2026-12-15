@@ -67,7 +67,7 @@ const FIXTURE = [
   "  fn area(self) -> i32",
   "}",
   "",
-  "fn area_at(p: Point) -> i32 {",
+  "fn areaAt(p: Point) -> i32 {",
   "  p.x + p.y",
   "}",
 ].join("\n");
@@ -282,11 +282,11 @@ describe("hover and definition on never-covered declaration kinds", () => {
     open(h.server, FIXTURE_URI, FIXTURE);
     const resp = request(h.server, "textDocument/hover", {
       textDocument: { uri: FIXTURE_URI },
-      position: posOf(FIXTURE, "area_at"),
+      position: posOf(FIXTURE, "areaAt"),
     });
     assert.ok(resp !== undefined && resp.result !== null);
     const hover = resp.result as Hover;
-    assert.match(hover.contents.value, /fn area_at\(p: Point\) -> i32/);
+    assert.match(hover.contents.value, /fn areaAt\(p: Point\) -> i32/);
   });
 
   it("returns null for requests with missing params or an unknown document", () => {

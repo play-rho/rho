@@ -290,19 +290,19 @@ describe("signature help", () => {
     const source = [
       "fn main() -> i32 {",
       '  let s = "hi";',
-      "  let c = s.char_at(0);",
+      "  let c = s.charAt(0);",
       "  0",
       "}",
       "",
     ].join("\n");
     h.open(uri, source);
-    const caret = offsetPosition(source, source.indexOf("s.char_at(0") + "s.char_at(0".length);
+    const caret = offsetPosition(source, source.indexOf("s.charAt(0") + "s.charAt(0".length);
     const help = h.request("textDocument/signatureHelp", {
       textDocument: { uri },
       position: caret,
     }) as SignatureHelp;
     assert.equal(help.signatures.length, 1);
-    assert.equal(help.signatures[0]!.label, "fn char_at(index: i32) -> Option[char]");
+    assert.equal(help.signatures[0]!.label, "fn charAt(index: i32) -> Option[char]");
     assert.equal(help.activeParameter, 0);
   });
 

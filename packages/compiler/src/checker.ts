@@ -921,6 +921,123 @@ function externSignatureDiagnostics(
   }
 }
 
+/**
+ * The naming lint (W0201), the checker's voice for spec/style.md's naming
+ * laws. Naming is convention in 0.1.x, so every answer here is a WARNING,
+ * never an error, and each declaration is reported once (keyed by its name
+ * span, so a generic function's body — checked once per monomorphized
+ * instance — still warns each binding a single time):
+ * - a function, method, parameter or local binding carrying an underscore
+ *   anywhere in its name (`text_sub`), except `self` and the discard
+ *   wildcard `_` (the language writes both) and the accepted bare builtins
+ *   (a program shadowing `array_new` keeps the alias's spelling);
+ * - a struct, enum or trait name that is not PascalCase with acronyms
+ *   capitalized once (`CSVParser` warns, `CsvParser` does not);
+ * - an enum member that is not PascalCase.
+ * Not checked here: file and module names (the project driver owns module
+ * names under E0210), and `extern` names (they mirror the host ABI's own
+ * spellings, WASI's included). Test files lint like any other file.
+ */
+const NAMING_LINT_CODE = "W0201";
+
+/**
+ * The bare builtins the style guide keeps as accepted aliases: a user
+ * declaration shadowing one of these names may keep the snake spelling.
+ * Kept in step with `RHO_BUILTIN_FUNCTIONS` in builtins-doc.ts (the names
+ * are duplicated here rather than imported so the checker's bundle does not
+ * grow by the whole documentation table); the builtins-doc census asserts
+ * the two sets agree.
+ */
+const BARE_BUILTIN_NAMES: ReadonlySet<string> = new Set([
+  "print",
+  "println",
+  "eprint",
+  "eprintln",
+  "read_line",
+  "str_len",
+  "str_chars",
+  "str_char_at",
+  "str_chars_count",
+  "str_from_bytes",
+  "str_from_bytes_lossy",
+  "str_into_bytes",
+  "array_new",
+  "array_push",
+  "array_pop",
+  "array_get",
+  "array_set",
+  "array_len",
+  "bytes_new",
+  "bytes_push",
+  "bytes_get",
+  "bytes_set",
+  "bytes_len",
+  "map_new",
+  "map_set",
+  "map_get",
+  "map_has",
+  "map_len",
+  "map_remove",
+  "map_keys",
+  "map_values",
+  "set_new",
+  "set_add",
+  "set_has",
+  "set_len",
+  "set_remove",
+  "weak_new",
+  "weak_upgrade",
+  "f64_from_bits",
+  "f32_from_bits",
+]);
+
+/** True for a shout-free PascalCase name: `CsvErr`, `Base64Err`, `JErr`, `WFrame`, `BitR` — never `CSVErr`, `JSON`, `BIOErr` or `csvErr`. */
+function isStylePascalCase(name: string): boolean {
+  if (!/^[A-Z]/.test(name)) return false;
+  if (name.includes("_")) return false;
+  // An uppercase letter that follows another uppercase and is not itself
+  // followed by a lowercase is a member of a shouting acronym — `CSVErr`'s
+  // S and V, `JSON`'s O, S and N. Every other uppercase starts or ends its
+  // own word: `JErr`'s E, `WFrame`'s F, the R of `BitR`.
+  for (let i = 1; i < name.length; i++) {
+    const ch = name[i]!;
+    if (ch < "A" || ch > "Z") continue;
+    const prev = name[i - 1]!;
+    if (prev < "A" || prev > "Z") continue;
+    const next = name[i + 1];
+    const nextLower = next !== undefined && next >= "a" && next <= "z";
+    if (!nextLower) return false;
+  }
+  return true;
+}
+
+/**
+ * The style-guide spelling of a name that broke the PascalCase law, the
+ * mirror of isStylePascalCase's law: underscore runs split words, each word
+ * capitalizes once, and only a shouting member (an uppercase that follows an
+ * uppercase without a lowercase after it) folds to lower case — so
+ * `CSVParser` suggests `CsvParser`, `BIOErr` `BioErr`, while `BitR` stays.
+ */
+function pascalCaseSuggestion(name: string): string {
+  return name
+    .split(/_+/)
+    .filter((w) => w.length > 0)
+    .map((word) => {
+      let out = word.charAt(0).toUpperCase();
+      for (let i = 1; i < word.length; i++) {
+        const ch = word[i]!;
+        const prev = word[i - 1]!;
+        const next = word[i + 1];
+        const upper = ch >= "A" && ch <= "Z";
+        const prevUpper = prev >= "A" && prev <= "Z";
+        const nextLower = next !== undefined && next >= "a" && next <= "z";
+        out += upper && prevUpper && !nextLower ? ch.toLowerCase() : ch;
+      }
+      return out;
+    })
+    .join("");
+}
+
 /** Builtin method names, for the "method values are not supported" diagnostic. */
 const BUILTIN_METHOD_NAMES = new Set([
   "push",
@@ -932,7 +1049,7 @@ const BUILTIN_METHOD_NAMES = new Set([
   "remove",
   "add",
   // The string -> bytes move consumes its receiver, so it has no method value.
-  "into_bytes",
+  "intoBytes",
   // The f32/f64 math intrinsics: each compiles to exactly one wasm
   // instruction on the receiver, so there is no closure object to capture.
   "sqrt",
@@ -945,8 +1062,8 @@ const BUILTIN_METHOD_NAMES = new Set([
   "max",
   "copysign",
   // The classification methods: bool answers over the IEEE categories.
-  "is_nan",
-  "is_infinite",
+  "isNaN",
+  "isInfinite",
   "is_finite",
   "is_normal",
   "toBits",
@@ -980,7 +1097,7 @@ export type FloatMathOp =
   | "copysign";
 
 /** The f32/f64 classification methods (see FLOAT_CLASS_OPS). */
-export type FloatClassOp = "is_nan" | "is_infinite" | "is_finite" | "is_normal";
+export type FloatClassOp = "isNaN" | "isInfinite" | "is_finite" | "is_normal";
 
 const FLOAT_MATH_OPS: ReadonlySet<string> = new Set([
   "sqrt",
@@ -995,20 +1112,20 @@ const FLOAT_MATH_OPS: ReadonlySet<string> = new Set([
 ] as const);
 
 /**
- * The f32/f64 classification methods: `is_nan`, `is_infinite`, `is_finite`
+ * The f32/f64 classification methods: `isNaN`, `isInfinite`, `is_finite`
  * and `is_normal`, each answering bool. The laws are the IEEE categories the
  * names name, pinned bit-exact by tests:
- * - `is_nan` is `f != f` — true for every NaN payload, false for everything
+ * - `isNaN` is `f != f` — true for every NaN payload, false for everything
  *   else (±0 are equal, so not NaN);
  * - the other three test `abs(f)` (sign-blind) against the exact boundary:
- *   `is_infinite` is `abs(f) == +inf`, `is_finite` is `abs(f) < +inf`
+ *   `isInfinite` is `abs(f) == +inf`, `is_finite` is `abs(f) < +inf`
  *   (NaN and both infinities fail, every other value passes), and
  *   `is_normal` is `abs(f) >= the smallest normal` (NaN, ±0 and every
  *   subnormal fail; every normal and ±inf pass).
  */
 const FLOAT_CLASS_OPS: ReadonlySet<string> = new Set([
-  "is_nan",
-  "is_infinite",
+  "isNaN",
+  "isInfinite",
   "is_finite",
   "is_normal",
 ] as const);
@@ -1270,6 +1387,41 @@ class Checker {
     this.diagnostics.push(makeWarning(message, span, code));
   }
 
+  /** Name spans the naming lint already reported (one warning per declaration). */
+  private namingWarned = new Set<string>();
+
+  /**
+   * The naming lint (W0201, see NAMING_LINT_CODE above): one warning per
+   * declaration that breaks spec/style.md's naming laws. `kind` picks the
+   * law — "function"/"local" outlaw underscores in the name, "type"/"member"
+   * demand shout-free PascalCase. Merged projects prefix declaration names
+   * with their module (`vector::Color`), so the module qualifier is stripped
+   * before the law applies: the lint judges the name as written.
+   */
+  private lintName(
+    name: string,
+    nameSpan: Span,
+    kind: "function" | "local" | "type" | "member",
+  ): void {
+    const bare = name.includes("::") ? name.slice(name.lastIndexOf("::") + 2) : name;
+    const key = `${nameSpan.start}:${name}`;
+    if (this.namingWarned.has(key)) return;
+    let violation: string | undefined;
+    if (kind === "type" || kind === "member") {
+      if (!isStylePascalCase(bare)) {
+        const what = kind === "type" ? "types, enums and traits" : "enum members";
+        violation = `'${bare}' is not PascalCase — ${what} capitalize per word, acronyms included, per spec/style.md's naming laws (write '${pascalCaseSuggestion(bare)}')`;
+      }
+    } else if (bare.includes("_") && bare !== "self" && bare !== "_" && !BARE_BUILTIN_NAMES.has(bare)) {
+      const what = kind === "function" ? "functions and methods" : "locals";
+      violation = `'${bare}' carries an underscore — ${what} are camelCase per spec/style.md's naming laws`;
+    }
+    if (violation !== undefined) {
+      this.namingWarned.add(key);
+      this.warning(violation, nameSpan, NAMING_LINT_CODE);
+    }
+  }
+
   private pushScope(): void {
     this.scope.push(new Map());
   }
@@ -1286,6 +1438,7 @@ class Checker {
     letStmt?: LetStmt,
     deferred = false,
   ): void {
+    this.lintName(name, span, "local");
     this.scope[this.scope.length - 1]!.set(name, {
       type,
       mutable,
@@ -1478,11 +1631,13 @@ class Checker {
     // reference a trait declared later in the file.
     for (const item of module.items) {
       if (item.kind !== "TraitDecl") continue;
+      this.lintName(item.name, item.nameSpan, "type");
       if (this.traits.has(item.name)) {
         this.error(`trait '${item.name}' is already defined`, item.nameSpan, "E0206");
         continue;
       }
       for (const method of item.methods) {
+        this.lintName(method.name, method.nameSpan, "function");
         if (method.params[0]?.isSelf !== true) {
           this.error(
             `trait method '${method.name}' must take 'self' as its first parameter`,
@@ -1500,6 +1655,7 @@ class Checker {
     // referential use (`struct Node[T] { next: Node[T] }`) finds its template.
     for (const item of module.items) {
       if (item.kind === "StructDecl") {
+        this.lintName(item.name, item.nameSpan, "type");
         if (this.isGenericDecl(item.typeParams)) {
           if (!this.checkGenericDecl(item.name, item.nameSpan, item.typeParams!)) continue;
           this.genericStructs.set(item.name, item);
@@ -1511,6 +1667,7 @@ class Checker {
         }
         this.ctx.defineStruct(item.name, item.nameSpan, []);
       } else if (item.kind === "EnumDecl") {
+        this.lintName(item.name, item.nameSpan, "type");
         if (this.isGenericDecl(item.typeParams)) {
           if (!this.checkGenericDecl(item.name, item.nameSpan, item.typeParams!)) continue;
           this.genericEnums.set(item.name, item);
@@ -1542,6 +1699,7 @@ class Checker {
         }
         const payloadTypes: TypeExpr[] = [];
         for (const variant of item.variants) {
+          this.lintName(variant.name, variant.nameSpan, "member");
           for (const payload of variant.payload ?? []) {
             payloadTypes.push(payload);
             this.validateTypeExprInScope(payload, item.typeParams!, `payload of variant '${variant.name}' of enum '${item.name}'`);
@@ -2071,6 +2229,7 @@ class Checker {
         const seen = new Set<string>();
         const variantTypes: { name: string; payloads?: RhoType[]; nameSpan: Span }[] = [];
         for (const variant of item.variants) {
+          this.lintName(variant.name, variant.nameSpan, "member");
           if (seen.has(variant.name)) {
             this.error(`duplicate variant '${variant.name}' in enum '${item.name}'`, variant.nameSpan);
             continue;
@@ -2893,6 +3052,7 @@ class Checker {
       }
       if (item.kind !== "FnDecl") continue;
       const decl = item as FnDecl;
+      this.lintName(decl.name, decl.nameSpan, "function");
 
       // Generic function template: not callable directly; monomorphized per
       // call site with inferred type arguments.
@@ -3182,6 +3342,7 @@ class Checker {
     // receiver is params[0] at every call path, and a method without it can
     // only produce a signature the call paths cannot honor.
     for (const method of decl.methods) {
+      this.lintName(method.name, method.nameSpan, "function");
       if (method.params[0]?.isSelf !== true) {
         this.error(
           `method '${method.name}' must take 'self' as its first parameter`,
@@ -3307,6 +3468,7 @@ class Checker {
 
     const implementedNames = new Set<string>();
     for (const method of decl.methods) {
+      this.lintName(method.name, method.nameSpan, "function");
       implementedNames.add(method.name);
       // The dispatch model passes the receiver as params[0]; a method without
       // `self` cannot be called as a method, so refuse it here instead of
@@ -4462,15 +4624,15 @@ class Checker {
       // The string <-> bytes conversions live under the `string` namespace:
       // `string::from_bytes(b)` validates UTF-8 into Option[string],
       // `string::from_bytes_lossy(b)` decodes with one U+FFFD per maximal
-      // ill-formed subsequence, and `string::into_bytes(s)` moves the text's
-      // UTF-8 bytes into a fresh buffer (the same move the `s.into_bytes()`
+      // ill-formed subsequence, and `string::intoBytes(s)` moves the text's
+      // UTF-8 bytes into a fresh buffer (the same move the `s.intoBytes()`
       // method spelling performs; the builtins doc prints this qualified
       // form). A function the program defines under the same path (a module
       // literally named `string`) wins, like every bare builtin gives user
       // code precedence.
       if (
         enumName === "string" &&
-        (variantName === "from_bytes" || variantName === "from_bytes_lossy" || variantName === "into_bytes") &&
+        (variantName === "from_bytes" || variantName === "from_bytes_lossy" || variantName === "intoBytes") &&
         !this.functions.has(`${enumName}::${variantName}`)
       ) {
         const builtinName =
@@ -4947,7 +5109,7 @@ class Checker {
         : objectType.kind === "set"
           ? "sets have no positions; use s.has(v)"
           : objectType.kind === "prim" && objectType.name === "string"
-            ? "use for..in to walk characters or s.char_at(i) for one"
+            ? "use for..in to walk characters or s.charAt(i) for one"
             : "only Array[T] and Bytes values can be indexed";
     this.error(`cannot index a value of type '${typeName(objectType)}'; ${hint}`, expr.object.span);
     this.checkExpr(expr.index, undefined);
@@ -5195,25 +5357,25 @@ class Checker {
         this.builtinCalls.set(expr, { kind: "str_chars", isMethod: true });
         return { kind: "array", elem: this.ctx.char };
       }
-      // char_at(i) takes a CHARACTER index (the positions chars() yields), not
+      // charAt(i) takes a CHARACTER index (the positions chars() yields), not
       // a byte offset; out of range — negative or past the last character — is
       // None, never a trap.
-      if (methodName === "char_at" && expr.args.length === 1) {
+      if (methodName === "charAt" && expr.args.length === 1) {
         const it = this.checkExpr(expr.args[0]!, this.ctx.i32);
-        this.unify(it, this.ctx.i32, expr.args[0]!.span, "String.char_at index");
+        this.unify(it, this.ctx.i32, expr.args[0]!.span, "String.charAt index");
         const optType = this.ctx.getOrCreateOption(this.ctx.char);
         this.builtinCalls.set(expr, { kind: "str_char_at", isMethod: true, optionType: optType });
         return optType;
       }
-      if (methodName === "chars_count" && expr.args.length === 0) {
+      if (methodName === "charsCount" && expr.args.length === 0) {
         this.builtinCalls.set(expr, { kind: "str_chars_count", isMethod: true });
         return this.ctx.i32;
       }
-      // into_bytes() moves the string's UTF-8 bytes into a fresh exact-length
+      // intoBytes() moves the string's UTF-8 bytes into a fresh exact-length
       // Bytes buffer and consumes the receiver (Rust's spelling: the string
       // is gone afterwards; the bytes were always well-formed UTF-8, so the
       // move is the whole story).
-      if (methodName === "into_bytes" && expr.args.length === 0) {
+      if (methodName === "intoBytes" && expr.args.length === 0) {
         this.builtinCalls.set(expr, { kind: "str_into_bytes", isMethod: true });
         return this.ctx.bytes;
       }
@@ -5948,18 +6110,18 @@ class Checker {
         this.builtinCalls.set(expr, { kind: "str_from_bytes", isMethod: false });
         return this.ctx.string;
       }
-      // string::into_bytes(s): the qualified spelling of the s.into_bytes()
+      // string::intoBytes(s): the qualified spelling of the s.intoBytes()
       // method — the string's UTF-8 bytes move into a fresh exact-length
       // Bytes buffer and the string is consumed. Same one-argument shape as
       // the method form's lowering (the receiver rides in as the argument);
       // user precedence was checked at the call site.
       case "str_into_bytes": {
         if (expr.args.length !== 1) {
-          this.error(`string::into_bytes expects 1 argument, found ${expr.args.length}`, expr.span, "E0205");
+          this.error(`string::intoBytes expects 1 argument, found ${expr.args.length}`, expr.span, "E0205");
           return { kind: "error" };
         }
         const st = this.checkExpr(expr.args[0]!, this.ctx.string);
-        this.unify(st, this.ctx.string, expr.args[0]!.span, "string::into_bytes string");
+        this.unify(st, this.ctx.string, expr.args[0]!.span, "string::intoBytes string");
         this.builtinCalls.set(expr, { kind: "str_into_bytes", isMethod: false });
         return this.ctx.bytes;
       }

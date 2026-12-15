@@ -1232,8 +1232,9 @@ geom = "vendor/geom"</code></pre>
             </li>
             <li>
               <code>E0008</code> is phase-wide, not a family: it is the truncation note any phase
-              appends when it stops reporting. Warnings speak with one voice,
-              <code>W0200</code>, and a message is pinned by at least one test.
+              appends when it stops reporting. <code>W0200</code> is the warnings' fallback voice
+              and <code>W0201</code> names the naming-style lint, and a message is pinned by at
+              least one test.
             </li>
           </ul>
           <div class="table-scroll">
@@ -1391,6 +1392,12 @@ geom = "vendor/geom"</code></pre>
                   <td>type checker</td>
                   <td>warnings (fallback)</td>
                   <td>warnings: field-less structs, discarded <code>if</code> values, unreachable match arms</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>W0201</code></th>
+                  <td>type checker</td>
+                  <td>naming style</td>
+                  <td>a declaration breaks the style guide's naming laws: an underscore inside a function, method, parameter or local name; a type, trait or enum member that is not PascalCase with acronyms capitalized once</td>
                 </tr>
               </tbody>
             </table>

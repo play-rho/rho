@@ -437,7 +437,7 @@ describe("indexing: rejected shapes", () => {
     mustFail("fn main() { let s = set_new(); let _ = s[0]; }", "sets have no positions");
     mustFail(
       "fn main() { let _ = \"abc\"[0]; }",
-      "use for..in to walk characters or s.char_at(i) for one",
+      "use for..in to walk characters or s.charAt(i) for one",
     );
   });
 

@@ -432,7 +432,7 @@ describe.skip("known compiler gap: UTF-8 decoder rejects U+FEFF and U+F000..U+FF
     // equality (only 0xED encodes surrogates), so EF BB..BF — the whole
     // U+F000..U+FFFF range, including the BOM U+FEFF — is rejected and
     // arrives as three U+FFFD characters. read_line keeps the raw
-    // bytes (str_len == 5 for a BOM plus two chars), and chars_count()
+    // bytes (str_len == 5 for a BOM plus two chars), and charsCount()
     // reports 5 for 3 characters. When the decoder is fixed, this test
     // documents the expectation: EF BB BF 61 62 is U+FEFF "ab" — 3
     // characters, char 0 scalar 0xFEFF.

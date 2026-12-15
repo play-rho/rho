@@ -163,6 +163,20 @@ describe("rho CLI", () => {
       assert.match(result.stderr, /\n2 \| {3}let x: i32 = "text";\n  \| {16}\^{6}\n/);
     }));
 
+  it("check: prints naming warnings but still exits 0", () =>
+    inScratch((dir) => {
+      const file = join(dir, "snake.rho");
+      writeFileSync(
+        file,
+        'fn text_sub(s: string) -> i32 {\n  return s.len();\n}\nfn main() -> i32 {\n  return text_sub("ab");\n}\n',
+      );
+      const result = rho("check", file);
+      assert.equal(result.status, 0, "a naming warning is a warning, never an error");
+      assert.equal(result.stdout, `${file}: ok\n`);
+      assert.match(result.stderr, /warning\[W0201\]: 'text_sub' carries an underscore/);
+      assert.match(result.stderr, /spec\/style\.md's naming laws/);
+    }));
+
   it("build: writes a module that runs, to the requested path", () =>
     inScratch(async (dir) => {
       const out = join(dir, "nested", "fib.wasm");

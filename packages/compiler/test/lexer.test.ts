@@ -678,7 +678,7 @@ describe("lexer: \\u unicode escapes", () => {
   });
 
   it("the escape compiles and runs end to end", () => {
-    const res = check('fn main() -> i32 {\n  let s = "\\u{1F600}";\n  return s.len() * 10 + s.chars_count();\n}\n');
+    const res = check('fn main() -> i32 {\n  let s = "\\u{1F600}";\n  return s.len() * 10 + s.charsCount();\n}\n');
     assert.equal(res.ok, true, JSON.stringify(res.diagnostics));
   });
 });

@@ -166,7 +166,7 @@ pub fn genString() -> Gen[string] {
     if n > 0 {
       out.push("");
       if n > 1 {
-        out.push(text_sub(v, n / 2));
+        out.push(textSub(v, n / 2));
       }
     }
     out
@@ -175,7 +175,7 @@ pub fn genString() -> Gen[string] {
 
 // The prefix of `s` of length `k` (std/text's substring law; both bounds
 // clamped, so this is total).
-fn text_sub(s: string, k: i32) -> string {
+fn textSub(s: string, k: i32) -> string {
   let cs = s.chars();
   let mut out = "";
   let mut i = 0;

@@ -486,6 +486,30 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   that imports the generated glue and resolves the generated declarations
   (a deliberately mis-typed call fails `tsc`). Wired into the test harness.
 
+- The five snake_case builtin method spellings are camelCase, and nothing
+  answers the old ones: `char_at` -> `charAt`, `chars_count` -> `charsCount`,
+  `is_nan` -> `isNaN`, `is_infinite` -> `isInfinite`, `into_bytes` ->
+  `intoBytes` (the qualified form follows: `string::intoBytes`). Breaking,
+  with no aliases — nothing is published yet. The bare snake builtins
+  (`str_len`, `array_new`, ...) stay as accepted aliases, and `is_finite` /
+  `is_normal` keep their method spelling for now. The standard library and
+  its own naming ride the same pass: `bytesio::BIOErr` is `BioErr` (the
+  style guide capitalizes acronyms once), std/props' private `text_sub` is
+  `textSub`, and the examples' snake helpers (`classify_token`,
+  `glyph_class`, `twice_area`, the two benchmarks' entry points) are
+  camelCase.
+- The checker speaks the style guide: warning `W0201` (the diagnostics
+  table's first warning family after the `W0200` fallback) fires once per
+  declaration on an underscore inside a function, method, parameter or
+  local name, and on a type, trait or enum member that is not PascalCase
+  with acronyms capitalized once — `CSVParser` warns (write `CsvParser`),
+  `JErr`, `WFrame` and `BitR` do not. `self`, the discard wildcard `_` and
+  the accepted bare builtins keep their spellings; `extern` names mirror
+  the host ABI and are not judged; file stems stay with the project
+  driver. The warning cites spec/style.md's naming laws, carries a
+  suggested spelling where one exists, shows in `rho check` output and in
+  the language server as a Warning-severity diagnostic, and never fails a
+  compile.
 - The formatter breaks lines at a print width of 100 columns: the argument
   lists of calls and `fn` declarations (one argument per line, trailing
   commas, the closer back at the header's own indentation), collection and

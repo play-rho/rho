@@ -189,7 +189,7 @@ compound form wraps at the byte edge exactly as `push` does. Like `set`, an inde
 needs no `mut` on the binding holding the collection: the array or buffer object itself
 is what mutates. Maps, sets and strings take no index: the diagnostics name their
 accessors instead (`m.get(k)` / `m.set(k, v)`, `s.has(v)`, and for strings `for..in` or
-`s.char_at(i)`), and indexing any other type is rejected outright.
+`s.charAt(i)`), and indexing any other type is rejected outright.
 
 Iterating a hash table visits its entries in slot order, i.e. hash-table order: that
 order is unspecified and may change between releases. A `set` on a key the table
@@ -589,9 +589,9 @@ type, `byte` or `char` on either side, and function types — is rejected by the
 
 - Immutable UTF-8. `+` concatenates strings; `==`/`!=` compare them; `.len()` (and
   `str_len`) counts bytes, not scalar values.
-- `chars()` returns the string's characters as a snapshot `Array[char]`; `char_at(i)`
+- `chars()` returns the string's characters as a snapshot `Array[char]`; `charAt(i)`
   takes a character index — the positions `chars()` yields, not a byte offset — and
-  returns `Option[char]`, `None` when out of range; `chars_count()` counts characters
+  returns `Option[char]`, `None` when out of range; `charsCount()` counts characters
   where `len()` counts bytes (free forms: `str_chars`, `str_char_at`, `str_chars_count`).
   All three decode UTF-8 with one law: a byte that cannot join a well-formed sequence
   yields one U+FFFD and consumes exactly one byte, mirroring the encoding law that turns
@@ -913,8 +913,8 @@ table and the two spec pages disagree. The allocation policy:
   its code outright, and every raise site carries exactly one family code (or the
   fallback).
 - `E0008` is phase-wide, not a family: it is the truncation note any phase appends
-  when it stops reporting. Warnings speak with one voice, `W0200`, and a message is
-  pinned by at least one test.
+  when it stops reporting. `W0200` is the warnings' fallback voice and `W0201` names
+  the naming-style lint, and a message is pinned by at least one test.
 
 | code | phase | family | covers |
 |---|---|---|---|
@@ -943,6 +943,7 @@ table and the two spec pages disagree. The allocation policy:
 | `E0212` | project driver | ambiguous imports | an import resolves to more than one candidate file (several locations or spellings answered) |
 | `E0900` | emit | RC balance tripwire | internal: the RC balance verifier disagreed with the inserted counts — a compiler bug, never caused by user input |
 | `W0200` | type checker | warnings (fallback) | warnings: field-less structs, discarded `if` values, unreachable match arms |
+| `W0201` | type checker | naming style | a declaration breaks the style guide's naming laws: an underscore inside a function, method, parameter or local name; a type, trait or enum member that is not PascalCase with acronyms capitalized once |
 
 A phase stops reporting after 100 diagnostics and appends one `E0008` note ("too many
 diagnostics; stopped reporting after 100"), so pathological input produces a bounded

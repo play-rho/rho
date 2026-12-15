@@ -1163,13 +1163,13 @@ pub fn atan2(y: f64, x: f64) -> f64 {
 /// Taylor sum for |x| < 0.35, exp itself above it. expm1(+/-0) = +/-0,
 /// expm1(-inf) = -1.
 pub fn expm1(x: f64) -> f64 {
-  if x.is_nan() {
+  if x.isNaN() {
     return x;
   }
   if x == 0.0 {
     return x;
   }
-  if x.is_infinite() {
+  if x.isInfinite() {
     if x > 0.0 {
       return x;
     }
@@ -1208,13 +1208,13 @@ pub fn expm1(x: f64) -> f64 {
 /// so the result overflows only when the true sinh does). Signed zero and
 /// infinity pass through with their sign.
 pub fn sinh(x: f64) -> f64 {
-  if x.is_nan() {
+  if x.isNaN() {
     return x;
   }
   if x == 0.0 {
     return x;
   }
-  if x.is_infinite() {
+  if x.isInfinite() {
     return x;
   }
   // sinh is odd: compute on |x| and put the sign back. The combination
@@ -1253,13 +1253,13 @@ pub fn sinh(x: f64) -> f64 {
 /// 0.5*e^x + 0.5/e^x in the finite range (bit-for-bit the host's own
 /// shape when exp is bit-exact).
 pub fn cosh(x: f64) -> f64 {
-  if x.is_nan() {
+  if x.isNaN() {
     return x;
   }
   if x == 0.0 {
     return 1.0;
   }
-  if x.is_infinite() {
+  if x.isInfinite() {
     if x < 0.0 {
       return -x;
     }
@@ -1283,13 +1283,13 @@ pub fn cosh(x: f64) -> f64 {
 /// (e^2x - 1)/(e^2x + 1) quotient written so the small-argument accuracy
 /// rides entirely on expm1.
 pub fn tanh(x: f64) -> f64 {
-  if x.is_nan() {
+  if x.isNaN() {
     return x;
   }
   if x == 0.0 {
     return x;
   }
-  if x.is_infinite() {
+  if x.isInfinite() {
     if x > 0.0 {
       return 1.0;
     }
@@ -1331,12 +1331,12 @@ pub fn tanh(x: f64) -> f64 {
 /// result's sign is x's sign, and the result is EXACT — computed on
 /// integer significands, no rounding anywhere. Specials per IEEE 754.
 pub fn fmod(x: f64, y: f64) -> f64 {
-  if x.is_nan() || y.is_nan() || x.is_infinite() || y == 0.0 {
+  if x.isNaN() || y.isNaN() || x.isInfinite() || y == 0.0 {
     // Quiet NaN. A float division cannot trap, and 0/0 is the canonical
     // quiet-NaN spelling the runtime itself produces.
     return 0.0 / 0.0;
   }
-  if y.is_infinite() {
+  if y.isInfinite() {
     return x;
   }
   if x == 0.0 {
