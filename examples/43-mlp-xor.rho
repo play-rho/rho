@@ -76,7 +76,7 @@ fn main() -> i32 {
 
 // The dense Result is a law, not a value: these shapes are built to agree,
 // so the forward pass answers the matrix (and a rejected layer, which no
-// pinned argument can produce, would surface as an empty matrix the
+// pinned argument can produce, would surface as the all-zero matrix the
 // sigmoid still answers).
 fn denseOf(r: Result[nn::Matrix, nn::NnErr]) -> nn::Matrix {
   match r {

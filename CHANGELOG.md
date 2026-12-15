@@ -26,6 +26,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   resample, the echo impulse against powers of two, and every error path.
   Gallery example 44-audio-chain sounds a tone, fades it, echoes it,
   normalizes it and reads the level back in dBFS.
+- `std/nn` — neural-network operators over row-major f32 matrices, the
+  compute story next to the media units. matmul in the cache-friendly
+  i-k-j order (plus a bit-identical blocked twin), transpose, the
+  elementwise family, sigmoid, tanh and row-stable softmax (the
+  max subtraction keeps 1000 and -1000 logits finite), argmax/sum/mean/
+  mse, the dense layer with the bias added after the product sum, k x k
+  conv2d in valid and same padding (the ML unflipped kernel) and the 2x2
+  max pool, and seeded xavier/he init through std/random's state-passing
+  streams. Every fallible call answers `Result[_, NnErr]`
+  (ShapeMismatch/Empty/BadKernel), every op allocates a fresh output,
+  and the differential driver pins matmul, conv2d and the rest
+  bit-exactly against naive references written in the test itself —
+  three claimcheck probes drive it leak-free. The gallery's 43-mlp-xor
+  runs a two-sigmoid MLP with trained-style saturated weights through
+  the forward pass and answers XOR on all four inputs.
 - `std/dsp` and `std/video` — media analysis in pure rho, next to the
   wav and image units. `std/dsp` is audio signal processing over
   Array[f64]: the iterative radix-2 Cooley-Tukey FFT and its inverse (two

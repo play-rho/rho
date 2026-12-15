@@ -358,7 +358,7 @@ describe("built website", () => {
     // One section per std unit plus the builtins section, and a toc chip each.
     const units = [
       "audio", "base64", "bigint", "bits", "bitset", "bytesio", "checked", "csv", "deque",
-      "dsp", "fmt", "hash", "hex", "image", "inflate", "ini", "json", "math", "omap",
+      "dsp", "fmt", "hash", "hex", "image", "inflate", "ini", "json", "math", "nn", "omap",
       "parse", "pqueue", "props", "random", "sort", "test", "text", "time", "video", "wav",
     ];
     assert.equal(
@@ -464,17 +464,18 @@ describe("built website", () => {
     // at ~24.5 (their copy dictionaries and engines) and the changelog's
     // chunk is dominated by nothing (its body rides the HTML).
     assert.ok(gzipKb("guide") < 27, "guide grew past its budget");
-    // 29 -> 30: 44-audio-chain joins the gallery payload as a source +
-    // title (29.0 measured).
+    // 29 -> 30: 43-mlp-xor and 44-audio-chain join the gallery payload as
+    // sources + titles (29.82 measured with both).
     assert.ok(gzipKb("examples") < 30, "examples grew past its budget");
     assert.ok(gzipKb("spec") < 29, "spec grew past its budget");
     assert.ok(gzipKb("spec-style") < 5, "spec-style grew past its budget");
-    // 22 -> 23: the audio unit joins the generated reference (22.5
-    // measured).
-    assert.ok(gzipKb("std") < 23, "std grew past its budget");
-    // 28 -> 30: the audio unit joins the reference, one section with 28
-    // documented pub fns (29.8 measured).
-    assert.ok(gzipKb("api") < 30, "api grew past its budget");
+    // 23 -> 24: the audio and nn units join the generated reference
+    // (23.71 measured with both).
+    assert.ok(gzipKb("std") < 24, "std grew past its budget");
+    // 28 -> 33: the audio and nn units join the reference, one section
+    // each (32.16 measured with both; audio's 28 pub fns and nn's ~30 do
+    // not fit the 30 two single-unit lanes had agreed on separately).
+    assert.ok(gzipKb("api") < 33, "api grew past its budget");
     // The changelog is the one chunk that grows by definition: every wave
     // adds bilingual bullets to the Unreleased notes (the W0201-quickfix,
     // playground-std and media-units waves crossed 66). The compiler.js
@@ -485,7 +486,10 @@ describe("built website", () => {
     // 68 -> 69: the std/audio entry joins the notes (68.1 measured), then
     // the audit round-2 robustness notes join the Unreleased Fixed section
     // (68.43 measured on lane-robust).
-    assert.ok(gzipKb("changelog") < 69, "changelog grew past its budget");
+    // 69 -> 70: the std/nn entry joins the notes too (69.83 measured).
+    // 70 -> 71: the lsp suggestion-root notes join the Fixed section
+    // (70.02 measured).
+    assert.ok(gzipKb("changelog") < 71, "changelog grew past its budget");
     assert.ok(gzipKb("interop") < 17, "interop grew past its budget");
     // The playground: CodeMirror 6, the language services shared with the
     // LSP, the completion popup, hover, squiggles, rename, quick fixes, the
@@ -499,7 +503,9 @@ describe("built website", () => {
     // carried it inline; 16.5 matches the old payload share.
     // 18 -> 20: the two media examples ride the dropdown payload too
     // (19.0 measured).
-    assert.ok(gzipKb("playground-examples") < 20, "playground-examples grew past its budget");
+    // 20 -> 21: 43-mlp-xor and 44-audio-chain ride it too (20.65 measured
+    // with both).
+    assert.ok(gzipKb("playground-examples") < 21, "playground-examples grew past its budget");
 
     // -- The workers and the compiler, unchanged by the port. --
     // The run worker: one compiled module per message (main and export
@@ -648,7 +654,7 @@ describe("website in a real browser", () => {
       const units = await page.evaluate(
         "[...document.querySelectorAll('section.std-unit')].map((section) => section.id)",
       );
-      assert.equal(units.length, 29, "one section per std unit");
+      assert.equal(units.length, 30, "one section per std unit");
       const toc = await page.evaluate(
         "[...document.querySelectorAll('.std-toc a')].map((a) => a.getAttribute('href'))",
       );

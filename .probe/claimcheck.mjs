@@ -154,6 +154,7 @@ const AUDIO_OUT = [
   "effects sc=0.24491866 -0.7615942 len=9 taps=1 0.5 0.25 0.125 0.0625 rest=true zero=params",
   "bridge wav rate=8000 ch=1 worst=0.000030517578125 ok=true spec bins=128 peak=16 mag=63.999999452343324 odd=params",
   "errors empty rates params params params params params params",
+].join("\n") + "\n";
 
 // std/nn's driver law table: the differential line-up pinned bit-exactly
 // against the naive references (matmul, elementwise, activations, softmax

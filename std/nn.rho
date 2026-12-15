@@ -97,19 +97,11 @@ fn shapeA(msg: string) -> Result[Array[f32], NnErr] {
   Result::Err(NnErr::ShapeMismatch(msg))
 }
 
-fn emptyM(msg: string) -> Result[Matrix, NnErr] {
-  Result::Err(NnErr::Empty(msg))
-}
-
 fn emptyF(msg: string) -> Result[f32, NnErr] {
   Result::Err(NnErr::Empty(msg))
 }
 
 fn emptyI(msg: string) -> Result[i32, NnErr] {
-  Result::Err(NnErr::Empty(msg))
-}
-
-fn emptyP(msg: string) -> Result[(Matrix, random::Xo), NnErr] {
   Result::Err(NnErr::Empty(msg))
 }
 

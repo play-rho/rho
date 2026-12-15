@@ -984,7 +984,7 @@ playground imports the same module, so the browser editor and the server cannot 
 
 ### The standard library
 
-`std/` is 29 units of production rho — ~16,700 lines, every public
+`std/` is 30 units of production rho — ~17,400 lines, every public
 function tested through the real compiler by a driver in `std/tests/`
 whose exact stdout `tools/std.test.mjs` asserts, against values
 recomputed independently in JavaScript (BigInt for i64, bit views for
@@ -1020,6 +1020,7 @@ ends its header with a `// version:` line and a determinism statement.
 | `audio` | ~940 | f32 clips over the wav/dsp layer: mix/mixInto with the clip law, stereo helpers, gain/normalize, linear and exponential fades with exact endpoints, rms/peak/dBFS metering, linear-interpolation resample, concat, sine/square/saw/triangle generators and a linear ADSR, feedback echo and tanh soft clip, and the wav and dsp bridges |
 | `dsp` | ~310 | audio analysis over Array[f64]: iterative radix-2 FFT/iFFT over parallel re/im arrays, Hann window, magnitude spectra, direct convolution, RBJ low/high-pass biquads in the documented coefficient form |
 | `video` | ~400 | strict y4m demuxing for analysis (C420/C420mpeg2/Cmono, one frame rate, positioned errors), per-frame Y/U/V plane copies, mean luma, and the global frame-difference motion score |
+| `nn` | ~760 | neural-network operators over row-major f32 matrices: i-k-j matmul (plus a bit-identical blocked twin), transpose, the elementwise family, sigmoid/tanh/row-stable softmax, argmax/sum/mean/mse, the dense layer, k x k conv2d (valid and same) and the 2x2 max pool, and the seeded xavier/he init pair over std/random's state-passing streams |
 | `test` | ~290 | a suite runner with per-type equality assertions, ULP-based float approximation, and an exit code for CI |
 
 An unused unit contributes nothing: dead-code elimination runs per
