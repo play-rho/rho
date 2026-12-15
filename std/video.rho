@@ -1,0 +1,400 @@
+// video — the y4m raw-video container, decoded for analysis, written in
+// rho.
+//
+// THE FORMAT. "YUV4MPEG2", then space-separated header parameters on one
+// \n-terminated line, then any number of frames, each a "FRAME" line (bare
+// or carrying skipped parameters) followed by the raw planar bytes. The
+// accepted subset: W and H (required, at least 1), F num:den (required —
+// exactly one frame rate), C (the color mode: C420, C420mpeg2 or Cmono;
+// absent defaults to the 4:2:0 plane layout), I (progressive when its
+// value starts with 'p', non-progressive otherwise; absent is
+// progressive), A (aspect, accepted and ignored) and the X-prefixed
+// extension parameters (skipped). Any other parameter letter, a duplicate
+// of W/H/F/C/I, a bad or overflowing value, a missing required parameter,
+// a frame region that does not decompose into whole frames — every failure
+// is a positioned `Y4mErr`, never a trap, and nothing is decoded before
+// the whole header and frame walk has checked out.
+//
+// THE PLANES. A 4:2:0 stream stores each frame as luma first (width *
+// height bytes), then the two chroma planes at ceil(width/2) by
+// ceil(height/2) each; Cmono stores luma only. yPlane/uPlane/vPlane copy
+// one frame's plane into a fresh Array[byte] (the decoded stream itself
+// never mutates); uPlane and vPlane answer None on a Cmono stream or an
+// out-of-range frame. Frame k's planes start at the offsets recorded by
+// the read-time walk, so plane access never rescans the stream.
+//
+// THE ANALYSIS. meanLuma is a byte plane's mean on the 0..255 scale (an
+// empty plane answers 0.0). motionScore runs over the WHOLE stream: the
+// mean absolute luma difference of every consecutive frame pair, averaged
+// over the pairs — 0.0 for a constant stream, 255.0 for frames flipping
+// between all-black and all-white, 0.0 when there are fewer than two
+// frames. It reads the Y planes in place (no per-frame copies) with an
+// i64 accumulator, so a stream of any frame count is summed without i32
+// overflow.
+//
+// Deterministic behavior: every function is a pure function of its input;
+// no input traps, and every run is leak-free.
+// version: 1.0.0
+
+/// A y4m failure: a short message naming it and the byte offset where the
+/// problem sits (0 for the frame-index error, which has no position).
+pub struct Y4mErr {
+  msg: string,
+  pos: i32,
+}
+
+/// A decoded y4m stream: the header facts, the frame count, the raw frame
+/// bytes, and each frame's data offset. `mono` marks Cmono (no chroma
+/// planes); `progressive` is the I parameter's answer (true when absent).
+pub struct Y4m {
+  width: i32,
+  height: i32,
+  rateNum: i32,
+  rateDen: i32,
+  mono: bool,
+  progressive: bool,
+  count: i32,
+  frames: Bytes,
+  offsets: Array[i32],
+}
+
+fn fail(msg: string, pos: i32) -> Result[Y4m, Y4mErr] {
+  Result::Err(Y4mErr { msg: msg, pos: pos })
+}
+
+fn failIdx(msg: string) -> Result[Array[byte], Y4mErr] {
+  Result::Err(Y4mErr { msg: msg, pos: 0 })
+}
+
+// The ASCII byte value at i, or -1 past the end.
+fn byteAt(b: Bytes, i: i32) -> i32 {
+  if i >= 0 && i < b.len() {
+    b[i]
+  } else {
+    -1
+  }
+}
+
+// The bytes at [at, at + s.len()) equal s's ASCII bytes.
+fn matches(b: Bytes, at: i32, s: string) -> bool {
+  let cs = s.chars();
+  if at < 0 || at + cs.len() > b.len() {
+    return false;
+  }
+  let mut i = 0;
+  while i < cs.len() {
+    if b[at + i] != cs[i] as i32 {
+      return false;
+    }
+    i += 1;
+  }
+  true
+}
+
+// The parameter value's bytes at [start, end) equal s.
+fn valueIs(b: Bytes, start: i32, end: i32, s: string) -> bool {
+  let cs = s.chars();
+  if end - start != cs.len() {
+    return false;
+  }
+  let mut i = 0;
+  while i < cs.len() {
+    if b[start + i] != cs[i] as i32 {
+      return false;
+    }
+    i += 1;
+  }
+  true
+}
+
+// The unsigned decimal at [start, end): the value, or -1 when the range
+// is empty, carries a non-digit, or overflows the 32-bit guard.
+fn parseUint(b: Bytes, start: i32, end: i32) -> i64 {
+  if start >= end {
+    return -1;
+  }
+  let mut v: i64 = 0;
+  let mut i = start;
+  while i < end {
+    let d = b[i] - 48;
+    if d < 0 || d > 9 {
+      return -1;
+    }
+    v = v * 10 + d as i64;
+    if v > 2147483647 {
+      return -1;
+    }
+    i += 1;
+  }
+  v
+}
+
+/// Parse a y4m stream: strict on every accepted parameter, the whole
+/// header and frame walk checked before anything is answered.
+pub fn read(data: Bytes) -> Result[Y4m, Y4mErr] {
+  if data.len() < 10 || !matches(data, 0, "YUV4MPEG2") {
+    return fail("not a y4m file", 0);
+  }
+  let mut pos = 10;
+  let mut width: i64 = -1;
+  let mut height: i64 = -1;
+  let mut rateNum: i64 = -1;
+  let mut rateDen: i64 = -1;
+  let mut sawRate = false;
+  let mut color = "";
+  let mut sawColor = false;
+  let mut progressive = true;
+  let mut sawInter = false;
+  let mut headerOk = false;
+  while pos < data.len() {
+    let c = byteAt(data, pos);
+    if c == 10 {
+      pos += 1;
+      headerOk = true;
+      break;
+    }
+    if c == 32 {
+      pos += 1;
+      continue;
+    }
+    let code = c;
+    pos += 1;
+    let vStart = pos;
+    while pos < data.len() && byteAt(data, pos) != 32 && byteAt(data, pos) != 10 {
+      pos += 1;
+    }
+    let vEnd = pos;
+    if code == 87 {
+      // W
+      if width >= 0 {
+        return fail("duplicate width", vStart);
+      }
+      let v = parseUint(data, vStart, vEnd);
+      if v < 1 {
+        return fail("bad width", vStart);
+      }
+      width = v;
+    } else if code == 72 {
+      // H
+      if height >= 0 {
+        return fail("duplicate height", vStart);
+      }
+      let v = parseUint(data, vStart, vEnd);
+      if v < 1 {
+        return fail("bad height", vStart);
+      }
+      height = v;
+    } else if code == 70 {
+      // F num:den
+      if sawRate {
+        return fail("duplicate frame rate", vStart);
+      }
+      let mut colon = -1;
+      let mut i = vStart;
+      while i < vEnd {
+        if byteAt(data, i) == 58 {
+          colon = i;
+        }
+        i += 1;
+      }
+      if colon < 0 {
+        return fail("bad frame rate", vStart);
+      }
+      let num = parseUint(data, vStart, colon);
+      let den = parseUint(data, colon + 1, vEnd);
+      if num < 1 || den < 1 {
+        return fail("bad frame rate", vStart);
+      }
+      rateNum = num;
+      rateDen = den;
+      sawRate = true;
+    } else if code == 67 {
+      // C
+      if sawColor {
+        return fail("duplicate color mode", vStart);
+      }
+      sawColor = true;
+      if valueIs(data, vStart, vEnd, "mono") {
+        color = "mono";
+      } else if valueIs(data, vStart, vEnd, "420") || valueIs(data, vStart, vEnd, "420mpeg2") {
+        color = "420";
+      } else {
+        return fail("unsupported color mode", vStart);
+      }
+    } else if code == 73 {
+      // I
+      if sawInter {
+        return fail("duplicate interlacing", vStart);
+      }
+      sawInter = true;
+      progressive = byteAt(data, vStart) == 112;
+    } else if code == 65 || code == 88 {
+      // A (aspect) and X extensions: accepted, ignored.
+    } else {
+      return fail("unsupported header param", pos - 1);
+    }
+  }
+  if !headerOk {
+    return fail("unterminated header", pos);
+  }
+  if width < 0 {
+    return fail("missing width param", pos);
+  }
+  if height < 0 {
+    return fail("missing height param", pos);
+  }
+  if !sawRate {
+    return fail("missing frame rate", pos);
+  }
+  let w = width as i32;
+  let h = height as i32;
+  let isMono = color == "mono";
+  let cw = (w + 1) / 2;
+  let ch = (h + 1) / 2;
+  let yLen = width * height;
+  let uvLen = cw as i64 * ch as i64;
+  let chromaLen: i64 = if isMono {
+    0
+  } else {
+    2 * uvLen
+  };
+  let frameSize = yLen + chromaLen;
+  if frameSize > 2147483647 {
+    return fail("frame too large", 10);
+  }
+  let step = frameSize as i32;
+  let mut offsets: Array[i32] = Array.new();
+  let mut count = 0;
+  while pos < data.len() {
+    if !matches(data, pos, "FRAME") {
+      return fail("missing frame marker", pos);
+    }
+    let mut nl = pos;
+    while nl < data.len() && byteAt(data, nl) != 10 {
+      nl += 1;
+    }
+    if nl >= data.len() {
+      return fail("unterminated frame header", pos);
+    }
+    pos = nl + 1;
+    if pos + step > data.len() {
+      return fail("truncated frame data", pos);
+    }
+    offsets.push(pos);
+    pos += step;
+    count += 1;
+  }
+  Result::Ok(
+    Y4m {
+      width: w,
+      height: h,
+      rateNum: rateNum as i32,
+      rateDen: rateDen as i32,
+      mono: isMono,
+      progressive: progressive,
+      count: count,
+      frames: data,
+      offsets: offsets,
+    },
+  )
+}
+
+/// The number of frames the stream carries (0 for a header-only stream).
+pub fn frameCount(v: Y4m) -> i32 {
+  v.count
+}
+
+// The chroma plane's dimensions: ceil(width/2) by ceil(height/2).
+fn chromaSize(v: Y4m) -> i32 {
+  (v.width + 1) / 2 * ((v.height + 1) / 2)
+}
+
+fn planeOf(v: Y4m, frame: i32, skip: i32, len: i32) -> Option[Array[byte]] {
+  if frame < 0 || frame >= v.count {
+    return None;
+  }
+  let off = v.offsets[frame] + skip;
+  let out: Array[byte] = Array.new();
+  let mut i = 0;
+  while i < len {
+    out.push(v.frames[off + i] as byte);
+    i += 1;
+  }
+  Some(out)
+}
+
+/// Frame `frame`'s luma plane, copied fresh. An out-of-range frame index
+/// is a `Y4mErr` (pos 0 — there is no byte position for a bad index).
+pub fn yPlane(v: Y4m, frame: i32) -> Result[Array[byte], Y4mErr] {
+  if frame < 0 || frame >= v.count {
+    return failIdx("frame out of range");
+  }
+  let px = v.width * v.height;
+  match planeOf(v, frame, 0, px) {
+    Some(p) => Result::Ok(p),
+    None => failIdx("frame out of range"),
+  }
+}
+
+/// Frame `frame`'s U (Cb) plane, copied fresh; None on a Cmono stream or
+/// an out-of-range frame index.
+pub fn uPlane(v: Y4m, frame: i32) -> Option[Array[byte]] {
+  if v.mono {
+    return None;
+  }
+  planeOf(v, frame, v.width * v.height, chromaSize(v))
+}
+
+/// Frame `frame`'s V (Cr) plane, copied fresh; None on a Cmono stream or
+/// an out-of-range frame index.
+pub fn vPlane(v: Y4m, frame: i32) -> Option[Array[byte]] {
+  if v.mono {
+    return None;
+  }
+  planeOf(v, frame, v.width * v.height + chromaSize(v), chromaSize(v))
+}
+
+/// A byte plane's mean on the 0..255 scale (an empty plane answers 0.0).
+pub fn meanLuma(plane: Array[byte]) -> f64 {
+  let n = plane.len();
+  if n == 0 {
+    return 0.0;
+  }
+  let mut sum = 0.0;
+  let mut i = 0;
+  while i < n {
+    sum += plane[i] as f64;
+    i += 1;
+  }
+  sum / n as f64
+}
+
+/// The stream's global motion score: the mean absolute luma difference of
+/// every consecutive frame pair, averaged over the pairs. 0.0 when fewer
+/// than two frames are present.
+pub fn motionScore(v: Y4m) -> f64 {
+  if v.count < 2 {
+    return 0.0;
+  }
+  let px = v.width * v.height;
+  let mut total = 0.0;
+  let mut f = 0;
+  while f + 1 < v.count {
+    let a = v.offsets[f];
+    let b = v.offsets[f + 1];
+    let mut acc: i64 = 0;
+    let mut i = 0;
+    while i < px {
+      let d = v.frames[a + i] - v.frames[b + i];
+      if d < 0 {
+        acc -= d as i64;
+      } else {
+        acc += d as i64;
+      }
+      i += 1;
+    }
+    total += acc as f64 / px as f64;
+    f += 1;
+  }
+  total / (v.count - 1) as f64
+}
