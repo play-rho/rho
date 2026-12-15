@@ -42,6 +42,8 @@ const IMAGE_OUT = [
   "ppm-max uns unsupported ppm maxval 100@10",
   "ppm-short cor truncated ppm raster@11",
   "ppm-long cor trailing data after ppm raster@14",
+  "ppm-zero cor bad ppm dimensions@4",
+  "ppm-huge cor ppm raster too large@27",
   "gray 76,76,76,149,149,149,29,29,29",
   "crop 4,5,7,8",
   "crop-big args crop rectangle outside the image@0",
@@ -68,6 +70,10 @@ const IMAGE_OUT = [
   "e-lenmatch cor image data length mismatch@33",
   "e-filter cor bad filter type@0",
   "e-palidx cor palette index out of range@5",
+  "e-palsuggest ok 2x2 sum=780 head=10,20,30",
+  "e-paldup chunk duplicate plte@51",
+  "e-palgray uns palette not allowed for this color type@33",
+  "e-palsize cor bad palette size@33 cor bad palette size@33 cor bad palette size@33",
   "e-nonconsec chunk non-consecutive idat@84",
   "e-after cor trailing data after iend@74",
   "e-noiend chunk missing iend@62",
@@ -134,6 +140,12 @@ const VIDEO_OUT = [
   "err missing frame marker@21",
   "err missing frame marker@49",
   "err unterminated header@20",
+  "err duplicate height@17",
+  "err duplicate color mode@27",
+  "err duplicate interlacing@25",
+  "err bad width@11",
+  "err frame too large@10",
+  "err unterminated frame header@21",
 ].join("\n") + "\n";
 
 // std/audio's driver law table: the mix clip law, the stereo round trip,
@@ -147,13 +159,14 @@ const AUDIO_OUT = [
   "gain=0.5,-1 norm=0.33333334,-1 peak=-1 silent=params",
   "fade in=0 1 0.53333336 out=0 1 0.46666667 expin=1 0.001 expout=0.001 1 long=params",
   "meter half=0.5 exact=true dev=0.000000011298126101344508 dbfs=-6.0206 dev=0.00000007120809097926895 peak=0.9975891",
-  "resample id=3 exact=true up=16000:0,0.5,1,1 zero=params",
+  "resample id=3 exact=true up=16000:0,0.5,1,1 zero=params wrap=params huge=params up44=44100:16",
   "concat=0.25,0.5,-0.25 rate=8000 mm=rates ch=params",
   "tone ident=true drift=0.00000000000000024492937051703357 0 pk=1 sq=1 1 1 -1 range=saw=-1 0 tripeak=1 nyq=params",
   "adsr=0 0.5 0.5 0 over=params",
+  "adsrrel head=0 pre=0.5 tail=0",
   "effects sc=0.24491866 -0.7615942 len=9 taps=1 0.5 0.25 0.125 0.0625 rest=true zero=params",
   "bridge wav rate=8000 ch=1 worst=0.000030517578125 ok=true spec bins=128 peak=16 mag=63.999999452343324 odd=params",
-  "errors empty rates params params params params params params",
+  "errors empty rates params params params params params params empty params params params",
 ].join("\n") + "\n";
 
 // std/nn's driver law table: the differential line-up pinned bit-exactly
@@ -190,6 +203,31 @@ const IMAGE_SCALE_OUT = [
   "resize 256x384 sum=37544591",
   "resenc len=295384 crc=165f0d15",
   "resrt=true",
+  "upscale 1024x768 sum=300309103",
+  "conv sum=100235266 head=27,255,0,0,0,0,0,0,0,0,0,193",
+].join("\n") + "\n";
+
+// std/nn's scale-driver law table: the blocked matmul's second tile
+// (gridM(40,33) x gridM(33,37), remainders 8 x 1 x 5 over the 32-wide
+// grid so every clamp edge fires), bit-equal to the naive twin and
+// pinned cell for cell from the JS side, plus the ofShape alias law,
+// the sigmoid infinities and the shape accessor.
+const NN_SCALE_OUT = [
+  "gen aSum=30 bSum=0",
+  "blocked diff=0 plain=0 shape=40x37 sum=108.0625 head=5.125,-6.875,6.0625,1.9375,-7.4375,5.5,1.375,-8,2.3125,-7.0625,5.875,1.75",
+  "laws alias=true sig=1,0 shape=40x33",
+].join("\n") + "\n";
+
+// std/audio's scale-driver law table: the 8000 -> 44100 resample over one
+// second of seeded signal (the JS twin recomputes every f32 blend), the
+// echo taps across the 2^20 frame boundary, the 100k-frame ADSR seams,
+// and the 2^16 spectrum through audio's f32 lane.
+const AUDIO_SCALE_OUT = [
+  "gen n=8000 sum=-55.554473876953125 head=-0.010223389,-0.86325073,0.14968872,-0.5010376,-0.15377808,-0.7258606,0.21731567,0.5662842",
+  "rs rate=44100 n=44100 sum=-309.50052951580074 head=-0.010223389,-0.16496758,-0.31971177,-0.47445595,-0.62920016,-0.7839443,-0.77367103,-0.58991784",
+  "echo n=2097152 taps=1 0.5 0.25 0.125 0.0625 last=0 silent=true",
+  "adsr n=100000 pins=0 0.0001 0.9999 1 0.250075 0.25 0.25 0",
+  "spec bins=65536 peak=64512 mirror=1024 mag=32767.99974372074",
 ].join("\n") + "\n";
 
 const plusChain = (n) => Array.from({ length: n }, (_, k) => k + 1).join(" + ");
@@ -1411,6 +1449,19 @@ fn main() -> i32 {
   // leak-free through the real pipeline — the allocation shape where
   // per-row copying or chunk churn would show.
   ["image/scale-512-leakfree", "PROJECT image_scale", IMAGE_SCALE_OUT, 0],
+
+  // std/audio at scale: the largest audio driver (std/tests/
+  // audio_scale_api.rho — a 2^21-frame echo output over a 2^20-frame
+  // clip, a 44100-frame resample, a 100k-frame ADSR and a 2^16 spectrum)
+  // compiled and run leak-free through the real pipeline — the
+  // allocation shape where per-sample temp churn would show.
+  ["audio/scale-leakfree", "PROJECT audio_scale", AUDIO_SCALE_OUT, 0],
+
+  // std/nn at scale: the blocked matmul's second tile (a 40x33 by 33x37
+  // product, two tiles in every dimension with 8 x 1 x 5 remainders)
+  // run leak-free and bit-equal to the naive twin, with the ofShape
+  // alias, sigmoid infinity and shape laws pinned alongside.
+  ["nn/scale-blocked-leakfree", "PROJECT nn_scale", NN_SCALE_OUT, 0],
 
   // ---- std: the first-class builtin dependency ----
   // The program imports the toolchain's std the way user programs do —

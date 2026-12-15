@@ -1,0 +1,159 @@
+// std/audio scale driver: the large-input pins the api driver's
+// hand-written clips cannot reach — an 8000 -> 44100 resample over one
+// second of generated signal (every blend recomputed on the JS side from
+// the same f64 position math, stored f32), the echo's tap indexing across
+// the 2^20 frame boundary (the taps land exactly on 2^18 multiples and
+// the last output frame), an ADSR over 100k frames with the segment
+// boundaries pinned, and the dsp spectrum at n = 2^16 through audio's
+// f32 lane. One line per case.
+import "../audio.rho";
+import "../math.rho";
+
+fn joinF32(v: Array[f32]) -> string {
+  let mut out = "";
+  let mut i = 0;
+  while i < v.len() {
+    if i > 0 {
+      out += ",";
+    }
+    out += "${v[i]}";
+    i += 1;
+  }
+  out
+}
+
+// The f64 sum of the samples (the checksum the JS twin recomputes in the
+// same left-to-right order; each f32 addend widens exactly).
+fn sumF(v: Array[f32]) -> f64 {
+  let mut out = 0.0;
+  let mut i = 0;
+  while i < v.len() {
+    out += v[i] as f64;
+    i += 1;
+  }
+  out
+}
+
+// The first k samples, comma-separated.
+fn headOf(v: Array[f32], k: i32) -> string {
+  let mut out = "";
+  let mut i = 0;
+  while i < k && i < v.len() {
+    if i > 0 {
+      out += ",";
+    }
+    out += "${v[i]}";
+    i += 1;
+  }
+  out
+}
+
+// A mono clip over `xs` at `rate`.
+fn clipOf(xs: Array[f32], rate: i32) -> audio::Clip {
+  audio::Clip { samples: xs, rate: rate, channels: 1 }
+}
+
+fn main() -> i32 {
+  // One second of seeded signal at 8000 Hz: the binary drivers' LCG, one
+  // draw per frame, mapped into [-1, 1] as the api driver's meter row does.
+  let xs: Array[f32] = Array.new();
+  let mut seed = 987654321;
+  let mut i = 0;
+  while i < 8000 {
+    seed = seed * 1103515245 + 12345;
+    let unit = (seed >> 8 & 0xFFFF) as f64 / 32768.0 - 1.0;
+    xs.push(unit as f32);
+    i += 1;
+  }
+  let c = clipOf(xs, 8000);
+  println("gen n=${xs.len()} sum=${sumF(xs)} head=${headOf(xs, 8)}");
+  // The 8000 -> 44100 resample: 44100 output frames, every value the f32
+  // rounding of the f64 blend at its exact position.
+  let rs = audio::resample(c, 44100);
+  match rs {
+    Result::Ok(v) => {
+      println(
+        "rs rate=${v.rate} n=${v.samples.len()} sum=${sumF(v.samples)} head=${headOf(v.samples, 8)}",
+      );
+    },
+    Result::Err(_) => {
+      println("rs err");
+    },
+  }
+  // The echo across 2^20: one impulse at frame 0 of a 2^20-frame clip,
+  // delay 2^18 frames, feedback 0.5 — the taps land at 0, 2^18, 2^19,
+  // 3 * 2^18 and exactly 2^20, and the very last output frame carries the
+  // last input frame's fourth tap (2^20 - 1 + 4 * 2^18 = 2^21 - 1).
+  let mut imp: Array[f32] = Array.new();
+  let mut k = 0;
+  while k < 1048576 {
+    imp.push(0.0);
+    k += 1;
+  }
+  imp.set(0, 1.0);
+  let big = clipOf(imp, 1048576);
+  let e = audio::echo(big, 0.25, 0.5);
+  match e {
+    Result::Ok(v) => {
+      let taps = "${v.samples[0]} ${v.samples[262144]} ${v.samples[524288]} ${v.samples[786432]} ${v.samples[1048576]}";
+      println("echo n=${v.samples.len()} taps=${taps} last=${v.samples[2097151]} silent=${v.samples[1] == 0.0 && v.samples[1048575] == 0.0 && v.samples[1048577] == 0.0}");
+    },
+    Result::Err(_) => {
+      println("echo err");
+    },
+  }
+  // The ADSR at 100k frames: attack 0.1 s, decay 0.1 s, sustain 0.25,
+  // release 0.2 s over 100000 frames at 100000 Hz. The segment edges land
+  // on whole frames (10000, 20000, 80000), so the pins are the envelope's
+  // exact values at the seams, the middle and the silent tail.
+  let mut tone: Array[f32] = Array.new();
+  let mut s = 0;
+  while s < 100000 {
+    tone.push(1.0);
+    s += 1;
+  }
+  let shaped = audio::applyAdsr(clipOf(tone, 100000), 0.1, 0.1, 0.25, 0.2);
+  match shaped {
+    Result::Ok(v) => {
+      let pins = "${v.samples[0]} ${v.samples[1]} ${v.samples[9999]} ${v.samples[10000]} ${v.samples[19999]} ${v.samples[50000]} ${v.samples[80000]} ${v.samples[99999]}";
+      println("adsr n=${v.samples.len()} pins=${pins}");
+    },
+    Result::Err(_) => {
+      println("adsr err");
+    },
+  }
+  // The spectrum at 2^16: audio::sine makes a bin-centered tone (1024 Hz
+  // at 65536 Hz for exactly 65536 frames), audio::spectrum hands it to
+  // dsp's radix-2 FFT, and the peak sits on bin 1024 with its mirror at
+  // 64512 — the JS twin rebuilds the f32 samples and re-runs its own
+  // transform.
+  let toneClip = audio::sine(1024.0, 1.0, 65536);
+  match toneClip {
+    Result::Ok(t) => {
+      let spec = audio::spectrum(t);
+      match spec {
+        Result::Ok(m) => {
+          let mut best = 0;
+          let mut bestV = 0.0;
+          let mut k2 = 0;
+          while k2 < m.len() {
+            if m[k2] > bestV {
+              bestV = m[k2];
+              best = k2;
+            }
+            k2 += 1;
+          }
+          let mirror = m.len() - best;
+          println("spec bins=${m.len()} peak=${best} mirror=${mirror} mag=${bestV}");
+        },
+        Result::Err(_) => {
+          println("spec err");
+        },
+      }
+    },
+    Result::Err(_) => {
+      println("sine err");
+    },
+  }
+  0
+}

@@ -330,7 +330,11 @@ fn meterLine() -> string {
 // resample: the 1:1 ratio copies every value bit-exact, and 8000 -> 16000
 // over [0, 1] is the hand-computed blend [0, 0.5, 1, 1] (the last sample
 // holds because the next source frame would fall past the end); a zero
-// rate is a BadParams.
+// rate is a BadParams, and so is a call whose TRUE output length would
+// leave the i32 frame domain: 3 frames at rate 1 -> 1431655766 is
+// 4294967298 frames of work, which the plain i32 cast used to wrap to +2,
+// and the 2^31 boundary itself (2 frames -> 1073741824) is refused too,
+// while a legal upscale of the same shape answers real frames.
 fn resampleLine() -> string {
   let a = clipOf([0.0, 1.0], 8000);
   let mut line = "resample err";
@@ -338,9 +342,15 @@ fn resampleLine() -> string {
   let same = audio::resample(id, 8000);
   let up = audio::resample(a, 16000);
   let zero = audio::resample(a, 0);
+  let wrap = audio::resample(clipOf([0.0, 0.5, 1.0], 1), 1431655766);
+  let huge = audio::resample(clipOf([0.0, 0.5], 1), 1073741824);
+  let legal = audio::resample(clipOf([0.0, 0.5, 1.0], 8000), 44100);
   let mut sameTxt = "err";
   let mut upTxt = "err";
   let mut zeroTxt = "ok";
+  let mut wrapTxt = "ok";
+  let mut hugeTxt = "ok";
+  let mut legalTxt = "err";
   match same {
     Result::Ok(v) => {
       let c = "${v.samples.len()} exact=${v.samples[0] == 0.25 && v.samples[2] == 0.0 - 0.25}";
@@ -365,7 +375,34 @@ fn resampleLine() -> string {
       zeroTxt = showErr(e);
     },
   }
-  let c = "resample id=${sameTxt} up=${upTxt} zero=${zeroTxt}";
+  match wrap {
+    Result::Ok(v) => {
+      let c = "frames=${v.samples.len()}";
+      wrapTxt = c;
+    },
+    Result::Err(e) => {
+      wrapTxt = showErr(e);
+    },
+  }
+  match huge {
+    Result::Ok(v) => {
+      let c = "frames=${v.samples.len()}";
+      hugeTxt = c;
+    },
+    Result::Err(e) => {
+      hugeTxt = showErr(e);
+    },
+  }
+  match legal {
+    Result::Ok(v) => {
+      let c = "${v.rate}:${v.samples.len()}";
+      legalTxt = c;
+    },
+    Result::Err(e) => {
+      legalTxt = showErr(e);
+    },
+  }
+  let c = "resample id=${sameTxt} up=${upTxt} zero=${zeroTxt} wrap=${wrapTxt} huge=${hugeTxt} up44=${legalTxt}";
   line = c;
   line
 }
@@ -545,6 +582,33 @@ fn adsrLine() -> string {
     },
     Result::Err(e) => {
       let z = "adsr ${showErr(e)}";
+      line = z;
+    },
+  }
+  line
+}
+
+// adsr with release == 1 frame: the only guarded division arm (r > 1) is
+// false, so the single release frame takes the 0.0 branch — exactly
+// silent — while the frame before it still rides the sustain level and
+// the attack head starts at exactly 0.
+fn adsrRelLine() -> string {
+  let xs: Array[f32] = Array.new();
+  let mut i = 0;
+  while i < 10 {
+    xs.push(1.0);
+    i += 1;
+  }
+  let a = clipOf(xs, 1000);
+  let mut line = "adsrrel err";
+  let v = audio::applyAdsr(a, 0.002, 0.002, 0.5, 0.001);
+  match v {
+    Result::Ok(c) => {
+      let d = "adsrrel head=${c.samples[0]} pre=${c.samples[8]} tail=${c.samples[9]}";
+      line = d;
+    },
+    Result::Err(e) => {
+      let z = "adsrrel ${showErr(e)}";
       line = z;
     },
   }
@@ -759,7 +823,51 @@ fn errorsLine() -> string {
       e8 = showErr(e);
     },
   }
-  let c = "errors ${e1} ${e2} ${e3} ${e4} ${e5} ${e6} ${e7} ${e8}";
+  // interleave: either side empty is an EmptyBuffer, unequal lengths are
+  // a BadParams; toMono on a mono clip and toStereo on a stereo clip are
+  // each a BadParams (the exact-channel-count laws).
+  let mut e9 = "ok";
+  let ie = audio::interleave(Array.new(), [0.25]);
+  match ie {
+    Result::Ok(_) => {},
+    Result::Err(e) => {
+      e9 = showErr(e);
+    },
+  }
+  let mut e10 = "ok";
+  let im = audio::interleave([0.25], [0.25, 0.5]);
+  match im {
+    Result::Ok(_) => {},
+    Result::Err(e) => {
+      e10 = showErr(e);
+    },
+  }
+  let mut e11 = "ok";
+  let tm = audio::toMono(clipOf([0.25, 0.5], 8000));
+  match tm {
+    Result::Ok(_) => {},
+    Result::Err(e) => {
+      e11 = showErr(e);
+    },
+  }
+  let mut e12 = "ok";
+  let stereoSrc = clipOf([0.25], 8000);
+  let st = audio::toStereo(stereoSrc);
+  match st {
+    Result::Ok(s) => {
+      let ts = audio::toStereo(s);
+      match ts {
+        Result::Ok(_) => {},
+        Result::Err(e) => {
+          e12 = showErr(e);
+        },
+      }
+    },
+    Result::Err(e) => {
+      e12 = showErr(e);
+    },
+  }
+  let c = "errors ${e1} ${e2} ${e3} ${e4} ${e5} ${e6} ${e7} ${e8} ${e9} ${e10} ${e11} ${e12}";
   line = c;
   line
 }
@@ -774,6 +882,7 @@ fn main() -> i32 {
   println(structureLine());
   println(toneLine());
   println(adsrLine());
+  println(adsrRelLine());
   println(effectsLine());
   println(bridgeLine());
   println(errorsLine());

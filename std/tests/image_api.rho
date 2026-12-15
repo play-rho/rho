@@ -362,6 +362,17 @@ fn zeros(n: i32) -> Bytes {
   b
 }
 
+// `n` arbitrary bytes (i, i, i, ... mod 256) — palette-sized bodies.
+fn plainBytes(n: i32) -> Bytes {
+  let mut b: Bytes = Bytes.new(n);
+  let mut i = 0;
+  while i < n {
+    b.push(i % 256);
+    i += 1;
+  }
+  b
+}
+
 // An image whose pixel i carries (i, i, i) — width * height pixels.
 fn grayIndexed(w: i32, h: i32) -> image::Image {
   let img = image::newImage(w, h);
@@ -520,6 +531,17 @@ fn main() -> i32 {
   ppmLong.push(3);
   ppmLong.push(4);
   println("ppm-long ${showErr(errOf(image::readPpm(ppmLong)))}");
+  // Zero dimensions are refused (PNG's IHDR law, mirrored at the PPM
+  // tokens), and a raster the i32 index math cannot express answers a
+  // positioned Corrupt before any allocation — the tokens cap at
+  // 999999999 per side, so the plain product would wrap past the length
+  // checks.
+  let mut ppmZero: Bytes = Bytes.new(16);
+  pushAscii(ppmZero, "P6\n0 2\n255\n");
+  println("ppm-zero ${showErr(errOf(image::readPpm(ppmZero)))}");
+  let mut ppmHuge: Bytes = Bytes.new(32);
+  pushAscii(ppmHuge, "P6\n999999999 999999999\n255\n");
+  println("ppm-huge ${showErr(errOf(image::readPpm(ppmHuge)))}");
 
   // -- operations ----------------------------------------------------------
   // toGray: integer BT.601 luma of the three primaries:
@@ -620,6 +642,40 @@ fn main() -> i32 {
   );
   println(
     "e-palidx ${showErr(errOf(image::decodePng(assemble([signature(), chunkD("IHDR", ihdrBody(2, 2, 8, 3, 0)), chunkD("PLTE", grayBytes(2)), chunkD("IDAT", inflate::zlibCompressStored(palIdx5())), chunkD("IEND", Bytes.new())]))))}",
+  );
+  // The PLTE judgment arms. A suggested palette on a truecolor image is
+  // CRC-verified then IGNORED: the 2x2 RGB raster below (row 0 =
+  // 10,20,30,40,50,60; row 1 = 70,80,90,100,110,120 — nothing like the
+  // gray palette entries riding with it) decodes through unchanged. A
+  // second PLTE is a duplicate chunk, a palette on a gray image is not
+  // allowed, and the size law rejects under 3, over 768 and a
+  // non-multiple of 3.
+  let mut rgbRaw: Bytes = Bytes.new(14);
+  rgbRaw.push(0);
+  rgbRaw.push(10);
+  rgbRaw.push(20);
+  rgbRaw.push(30);
+  rgbRaw.push(40);
+  rgbRaw.push(50);
+  rgbRaw.push(60);
+  rgbRaw.push(0);
+  rgbRaw.push(70);
+  rgbRaw.push(80);
+  rgbRaw.push(90);
+  rgbRaw.push(100);
+  rgbRaw.push(110);
+  rgbRaw.push(120);
+  println(
+    "e-palsuggest ${show(image::decodePng(assemble([signature(), chunkD("IHDR", ihdrBody(2, 2, 8, 2, 0)), chunkD("PLTE", grayBytes(2)), chunkD("IDAT", inflate::zlibCompressStored(rgbRaw)), chunkD("IEND", Bytes.new())])))} head=${headOf(imgOf(image::decodePng(assemble([signature(), chunkD("IHDR", ihdrBody(2, 2, 8, 2, 0)), chunkD("PLTE", grayBytes(2)), chunkD("IDAT", inflate::zlibCompressStored(rgbRaw)), chunkD("IEND", Bytes.new())]))), 3)}",
+  );
+  println(
+    "e-paldup ${showErr(errOf(image::decodePng(assemble([signature(), chunkD("IHDR", ihdrBody(2, 2, 8, 3, 0)), chunkD("PLTE", grayBytes(2)), chunkD("PLTE", grayBytes(2)), chunkD("IDAT", inflate::zlibCompressStored(raw2x2(0, 20, 47))), chunkD("IEND", Bytes.new())]))))}",
+  );
+  println(
+    "e-palgray ${showErr(errOf(image::decodePng(assemble([signature(), chunkD("IHDR", ihdrBody(2, 2, 8, 0, 0)), chunkD("PLTE", grayBytes(2)), chunkD("IDAT", inflate::zlibCompressStored(raw2x2(0, 20, 47))), chunkD("IEND", Bytes.new())]))))}",
+  );
+  println(
+    "e-palsize ${showErr(errOf(image::decodePng(assemble([signature(), chunkD("IHDR", ihdrBody(2, 2, 8, 3, 0)), chunkD("PLTE", plainBytes(2)), chunkD("IDAT", inflate::zlibCompressStored(raw2x2(0, 20, 47))), chunkD("IEND", Bytes.new())]))))} ${showErr(errOf(image::decodePng(assemble([signature(), chunkD("IHDR", ihdrBody(2, 2, 8, 3, 0)), chunkD("PLTE", plainBytes(4)), chunkD("IDAT", inflate::zlibCompressStored(raw2x2(0, 20, 47))), chunkD("IEND", Bytes.new())]))))} ${showErr(errOf(image::decodePng(assemble([signature(), chunkD("IHDR", ihdrBody(2, 2, 8, 3, 0)), chunkD("PLTE", plainBytes(771)), chunkD("IDAT", inflate::zlibCompressStored(raw2x2(0, 20, 47))), chunkD("IEND", Bytes.new())]))))}",
   );
   let mut text: Bytes = Bytes.new(12);
   pushAscii(text, "Comment hi");

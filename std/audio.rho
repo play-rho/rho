@@ -19,7 +19,8 @@
 // `EmptyBuffer` first, a rate mismatch between two clips answers
 // `RateMismatch` second, and every other rejection — unequal lengths, a
 // wrong channel count, a fade longer than its clip, a zero peak, a
-// frequency at or above Nyquist, a width `toWav` does not take — answers
+// frequency at or above Nyquist, a width `toWav` does not take, an
+// output length past the i32 frame domain — answers
 // `BadParams` last. `fromWav` is the one infallible entry (it accepts
 // exactly what `wav::read` produced, including an empty data chunk,
 // which every other function then refuses).
@@ -94,20 +95,8 @@ fn checkOne(c: Clip) -> Result[unit, AudioErr] {
 // Two clips' shared health: each one healthy, the same rate (else
 // RateMismatch), the same channel count (else BadParams).
 fn checkPair(a: Clip, b: Clip) -> Result[unit, AudioErr] {
-  let ra = checkOne(a);
-  match ra {
-    Result::Err(e) => {
-      return Result::Err(e);
-    },
-    Result::Ok(_) => {},
-  }
-  let rb = checkOne(b);
-  match rb {
-    Result::Err(e) => {
-      return Result::Err(e);
-    },
-    Result::Ok(_) => {},
-  }
+  checkOne(a)?;
+  checkOne(b)?;
   if a.rate != b.rate {
     return Result::Err(AudioErr::RateMismatch);
   }
@@ -286,16 +275,7 @@ pub fn normalize(c: Clip) -> Result[Clip, AudioErr] {
   match ok {
     Result::Err(e) => Result::Err(e),
     Result::Ok(_) => {
-      let mut p: f32 = 0.0;
-      let pr = peak(c);
-      match pr {
-        Result::Ok(v) => {
-          p = v;
-        },
-        Result::Err(e) => {
-          return Result::Err(e);
-        },
-      }
+      let p = peak(c)?;
       if p == 0.0 {
         return Result::Err(AudioErr::BadParams);
       }
@@ -321,16 +301,7 @@ pub fn fadeIn(c: Clip, seconds: f32) -> Result[Clip, AudioErr] {
     Result::Err(e) => Result::Err(e),
     Result::Ok(_) => {
       let n = frames(c);
-      let mut m: i32 = 0;
-      let fr = fadeFrames(seconds, c.rate, n);
-      match fr {
-        Result::Ok(v) => {
-          m = v;
-        },
-        Result::Err(e) => {
-          return Result::Err(e);
-        },
-      }
+      let m = fadeFrames(seconds, c.rate, n)?;
       let out: Array[f32] = Array.new();
       let mut s = 0;
       while s < c.samples.len() {
@@ -357,16 +328,7 @@ pub fn fadeOut(c: Clip, seconds: f32) -> Result[Clip, AudioErr] {
     Result::Err(e) => Result::Err(e),
     Result::Ok(_) => {
       let n = frames(c);
-      let mut m: i32 = 0;
-      let fr = fadeFrames(seconds, c.rate, n);
-      match fr {
-        Result::Ok(v) => {
-          m = v;
-        },
-        Result::Err(e) => {
-          return Result::Err(e);
-        },
-      }
+      let m = fadeFrames(seconds, c.rate, n)?;
       let out: Array[f32] = Array.new();
       let mut s = 0;
       while s < c.samples.len() {
@@ -395,16 +357,7 @@ pub fn fadeInExp(c: Clip, seconds: f32) -> Result[Clip, AudioErr] {
     Result::Err(e) => Result::Err(e),
     Result::Ok(_) => {
       let n = frames(c);
-      let mut m: i32 = 0;
-      let fr = fadeFrames(seconds, c.rate, n);
-      match fr {
-        Result::Ok(v) => {
-          m = v;
-        },
-        Result::Err(e) => {
-          return Result::Err(e);
-        },
-      }
+      let m = fadeFrames(seconds, c.rate, n)?;
       let floor = math::ln(0.001);
       let out: Array[f32] = Array.new();
       let mut s = 0;
@@ -432,16 +385,7 @@ pub fn fadeOutExp(c: Clip, seconds: f32) -> Result[Clip, AudioErr] {
     Result::Err(e) => Result::Err(e),
     Result::Ok(_) => {
       let n = frames(c);
-      let mut m: i32 = 0;
-      let fr = fadeFrames(seconds, c.rate, n);
-      match fr {
-        Result::Ok(v) => {
-          m = v;
-        },
-        Result::Err(e) => {
-          return Result::Err(e);
-        },
-      }
+      let m = fadeFrames(seconds, c.rate, n)?;
       let floor = math::ln(0.001);
       let out: Array[f32] = Array.new();
       let mut s = 0;
@@ -535,7 +479,11 @@ pub fn peak(c: Clip) -> Result[f32, AudioErr] {
 /// them, a position whose next frame would fall past the end holds the
 /// last frame, and the exact 1:1 ratio copies every value bit-exact.
 /// Every channel resamples independently; a non-positive `toRate` is a
-/// `BadParams`.
+/// `BadParams`, and so is a call whose true output length would exceed
+/// the i32 frame domain (frames * toRate / rate computed in i64 past
+/// 2^31 - 1) — the plain cast would wrap it into a small or negative
+/// clip instead (the same guard std/video's reader applies to a frame
+/// region).
 pub fn resample(c: Clip, toRate: i32) -> Result[Clip, AudioErr] {
   let ok = checkOne(c);
   match ok {
@@ -545,7 +493,14 @@ pub fn resample(c: Clip, toRate: i32) -> Result[Clip, AudioErr] {
         return Result::Err(AudioErr::BadParams);
       }
       let n = frames(c);
-      let nOut = (n as i64 * toRate as i64 / c.rate as i64) as i32;
+      // The true output length, computed in i64: a call whose answer
+      // would leave the i32 frame domain is a `BadParams` (doc law) —
+      // the plain cast would wrap it into a small or negative length.
+      let nOut64 = n as i64 * toRate as i64 / c.rate as i64;
+      if nOut64 > 2147483647i64 {
+        return Result::Err(AudioErr::BadParams);
+      }
+      let nOut = nOut64 as i32;
       let out: Array[f32] = Array.new();
       let mut k = 0;
       while k < nOut {
@@ -714,6 +669,12 @@ fn phaseOf(hz: f32, k: i32, rate: i32) -> f64 {
   p - p as i64 as f64
 }
 
+// The frame count a duration argument names: the f64 product, truncated
+// into the frame domain (both operands are non-negative at every call).
+fn framesOf(seconds: f64, rate: i32) -> i32 {
+  (seconds * rate as f64) as i32
+}
+
 /// Shape a clip's amplitude with a linear ADSR: `attack` seconds rising
 /// 0 -> 1, `decay` seconds sinking 1 -> `sustain`, the sustain level held
 /// to the end, and the last `release` seconds sinking `sustain` -> 0
@@ -734,9 +695,9 @@ pub fn applyAdsr(
       if attack < 0.0 || decay < 0.0 || release < 0.0 || sustain < 0.0 || sustain > 1.0 {
         return Result::Err(AudioErr::BadParams);
       }
-      let a = (attack as f64 * c.rate as f64) as i32;
-      let d = (decay as f64 * c.rate as f64) as i32;
-      let r = (release as f64 * c.rate as f64) as i32;
+      let a = framesOf(attack as f64, c.rate);
+      let d = framesOf(decay as f64, c.rate);
+      let r = framesOf(release as f64, c.rate);
       let n = frames(c);
       if a < 1 || d < 1 || r < 1 || a + d + r > n {
         return Result::Err(AudioErr::BadParams);
@@ -784,7 +745,7 @@ pub fn echo(c: Clip, delaySeconds: f32, feedback: f32) -> Result[Clip, AudioErr]
       if delaySeconds < 0.0 {
         return Result::Err(AudioErr::BadParams);
       }
-      let d = (delaySeconds as f64 * c.rate as f64) as i32;
+      let d = framesOf(delaySeconds as f64, c.rate);
       if d < 1 {
         return Result::Err(AudioErr::BadParams);
       }
@@ -885,18 +846,27 @@ pub fn toWav(c: Clip, bits: i32) -> Result[Bytes, AudioErr] {
       if c.samples.len() % c.channels != 0 {
         return Result::Err(AudioErr::BadParams);
       }
-      let mut lane: Array[i32] = Array.new();
-      let lw = toWavSamples(c);
-      match lw {
-        Result::Ok(v) => {
-          lane = v;
-        },
-        Result::Err(e) => {
-          return Result::Err(e);
-        },
-      }
+      let lane = toWavSamples(c)?;
       Result::Ok(wav::write(c.rate, c.channels, bits, lane))
     },
+  }
+}
+
+// The dsp bridges: dsp's own error rides in as a `BadParams` (the only
+// dsp rejection either call can hit is the size law, and the module
+// header answers that as `BadParams`), so `?` can carry it — a plain
+// `?` cannot cross the two error types.
+fn dspOkUnit(r: Result[unit, dsp::DspErr]) -> Result[unit, AudioErr] {
+  match r {
+    Result::Ok(_) => Result::Ok(()),
+    Result::Err(_) => Result::Err(AudioErr::BadParams),
+  }
+}
+
+fn dspOkMags(r: Result[Array[f64], dsp::DspErr]) -> Result[Array[f64], AudioErr] {
+  match r {
+    Result::Ok(m) => Result::Ok(m),
+    Result::Err(_) => Result::Err(AudioErr::BadParams),
   }
 }
 
@@ -917,17 +887,8 @@ pub fn spectrum(c: Clip) -> Result[Array[f64], AudioErr] {
         im.push(0.0);
         i += 1;
       }
-      let t = dsp::fft(re, im);
-      match t {
-        Result::Ok(_) => {
-          let m = dsp::magnitude(re, im);
-          match m {
-            Result::Ok(mags) => Result::Ok(mags),
-            Result::Err(_) => Result::Err(AudioErr::BadParams),
-          }
-        },
-        Result::Err(_) => Result::Err(AudioErr::BadParams),
-      }
+      dspOkUnit(dsp::fft(re, im))?;
+      Result::Ok(dspOkMags(dsp::magnitude(re, im))?)
     },
   }
 }

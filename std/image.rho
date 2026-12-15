@@ -729,6 +729,10 @@ fn ppmIsDigit(c: i32) -> bool {
 
 /// Read a binary PPM (P6): width, height and maxval 255 in the header
 /// (whitespace and `#` comments between tokens), then the RGB8 raster.
+/// Zero dimensions are refused exactly like PNG's; a raster the i32
+/// index math cannot express (the header tokens allow up to 999999999
+/// per side, so the plain product can wrap) answers a positioned
+/// Corrupt — never a wrapped length check, never an allocation.
 /// Trailing data after the raster is refused.
 pub fn readPpm(data: Bytes) -> Result[Image, ImageErr] {
   if data.len() < 2 || data[0] != 0x50 || data[1] != 0x36 {
@@ -741,6 +745,11 @@ pub fn readPpm(data: Bytes) -> Result[Image, ImageErr] {
   let h = ppmToken(data, w.1);
   if h.0 < 0 {
     return Result::Err(ImageErr::Corrupt("bad ppm height", h.1));
+  }
+  // Zero dimensions are refused before anything downstream consumes them
+  // (PNG's IHDR law, mirrored here) — never a blank image, never a wrap.
+  if w.0 < 1 || h.0 < 1 {
+    return Result::Err(ImageErr::Corrupt("bad ppm dimensions", w.1));
   }
   let mv = ppmToken(data, h.1);
   if mv.0 == -1 {
@@ -755,7 +764,15 @@ pub fn readPpm(data: Bytes) -> Result[Image, ImageErr] {
     return Result::Err(ImageErr::Corrupt("missing whitespace after maxval", raster));
   }
   let start = raster + 1;
-  let need = w.0 * h.0 * 3;
+  // The raster size is computed in i64 first: the header tokens allow up
+  // to 999999999 per side, so the plain i32 product can wrap and the
+  // length checks below would compare garbage. A raster the i32 index
+  // math cannot express is refused here — never a giant allocation.
+  let need64 = w.0 as i64 * h.0 as i64 * 3i64;
+  if need64 > 2147483647i64 {
+    return Result::Err(ImageErr::Corrupt("ppm raster too large", start));
+  }
+  let need = need64 as i32;
   if data.len() - start < need {
     return Result::Err(ImageErr::Corrupt("truncated ppm raster", start));
   }
