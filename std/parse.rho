@@ -159,19 +159,13 @@ fn accumNegFrom(cs: Array[char], from: i32, radix: i32) -> Result[i64, ParseErr]
 /// the literal (see the whitespace law): "-2147483648" parses, " -1" and
 /// "12x" and "" are errors carrying the stopping position.
 pub fn parseI32(s: string) -> Result[i32, ParseErr] {
-  match parseIntIn(s, 10, -2147483647i64, -2147483648) {
-    Result::Ok(v) => Result::Ok(v as i32),
-    Result::Err(e) => Result::Err(e),
-  }
+  Result::Ok(parseIntIn(s, 10, -2147483647i64, -2147483648)? as i32)
 }
 
 /// Parse `s` as a 32-bit signed integer in radix 10 or 16 (16 may carry a
 /// leading "0x"/"0X"): parseI32In("-80000000", 16) is the most negative i32.
 pub fn parseI32In(s: string, radix: i32) -> Result[i32, ParseErr] {
-  match parseIntIn(s, radix, -2147483647i64, -2147483648) {
-    Result::Ok(v) => Result::Ok(v as i32),
-    Result::Err(e) => Result::Err(e),
-  }
+  Result::Ok(parseIntIn(s, radix, -2147483647i64, -2147483648)? as i32)
 }
 
 /// Parse `s` as a 64-bit signed integer, radix 10, full i64 range.

@@ -38,6 +38,7 @@
 // version: 1.0.0
 
 import "random.rho";
+import "text.rho";
 
 // A generator for T: draw = (state, size) -> (state, value); shrink
 // proposes simpler candidates toward the origin (never mutates its
@@ -166,24 +167,13 @@ pub fn genString() -> Gen[string] {
     if n > 0 {
       out.push("");
       if n > 1 {
-        out.push(textSub(v, n / 2));
+        // The first-half shrink is std/text's substring (the one substring
+        // law the tree carries; both bounds clamped, so it is total).
+        out.push(text::substring(v, 0, n / 2));
       }
     }
     out
   } }
-}
-
-// The prefix of `s` of length `k` (std/text's substring law; both bounds
-// clamped, so this is total).
-fn textSub(s: string, k: i32) -> string {
-  let cs = s.chars();
-  let mut out = "";
-  let mut i = 0;
-  while i < k && i < cs.len() {
-    out += "${cs[i]}";
-    i += 1;
-  }
-  out
 }
 
 // ----------------------------------------------------------------- arrays --

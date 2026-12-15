@@ -4034,7 +4034,12 @@ describe("std second batch: unused imports stay out of the binary", () => {
     ["deque", "deque::capacity(deque::new(0))", 400, 1000],
     ["pqueue", "if pqueue::isEmpty(pqueue::new(fn(a: i32, b: i32) -> bool {\n  a < b\n})) {\n  1\n} else {\n  0\n}", 400, 1000],
     ["bitset", "if bitset::isEmpty(bitset::new()) {\n  1\n} else {\n  0\n}", 400, 1000],
-    ["fmt", "fmt::i32(7, fmt::spec()).len()", 400, 1000],
+    // The bound moved 400 -> 700 when fmt grew its text import edge (the
+    // string spec cuts through text::substring now): an unused fmt import
+    // drags text's retained message literals through the edge too
+    // (measured 292 -> 608). No text CODE is retained — calling pulls the
+    // unit in, and the unused text row below stays at its own bound.
+    ["fmt", "fmt::i32(7, fmt::spec()).len()", 700, 1000],
     ["base64", "base64::encodeStr(\"\").len()", 800, 1000],
     ["hex", "hex::encodeStr(\"\", false).len()", 600, 1000],
     ["random", "let p = random::nextIntIn(random::xoshiro256new(7), 0, 100);\n  if p.1 >= 0 {\n    1\n  } else {\n    0\n  }", 400, 1000],

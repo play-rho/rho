@@ -137,35 +137,25 @@ fn checkPair(re: Array[f64], im: Array[f64]) -> Result[unit, DspErr] {
 /// The length must be a power of two and the arrays must match; anything
 /// else is a `DspErr` and the arrays stay untouched.
 pub fn fft(re: Array[f64], im: Array[f64]) -> Result[unit, DspErr] {
-  let ok = checkPair(re, im);
-  match ok {
-    Result::Ok(_) => {
-      runFft(re, im, 1);
-      Result::Ok(())
-    },
-    Result::Err(e) => Result::Err(e),
-  }
+  checkPair(re, im)?;
+  runFft(re, im, 1);
+  Result::Ok(())
 }
 
 /// The inverse DFT, in place: the same kernel over conjugated twiddles
 /// with the 1/n scale applied, so ifft(fft(x)) is x again within
 /// rounding. Same size law and untouched-on-error guarantee as fft.
 pub fn ifft(re: Array[f64], im: Array[f64]) -> Result[unit, DspErr] {
-  let ok = checkPair(re, im);
-  match ok {
-    Result::Ok(_) => {
-      runFft(re, im, -1);
-      let n = re.len() as f64;
-      let mut i = 0;
-      while i < re.len() {
-        re.set(i, re[i] / n);
-        im.set(i, im[i] / n);
-        i += 1;
-      }
-      Result::Ok(())
-    },
-    Result::Err(e) => Result::Err(e),
+  checkPair(re, im)?;
+  runFft(re, im, -1);
+  let n = re.len() as f64;
+  let mut i = 0;
+  while i < re.len() {
+    re.set(i, re[i] / n);
+    im.set(i, im[i] / n);
+    i += 1;
   }
+  Result::Ok(())
 }
 
 /// The symmetric Hann window, w[k] = 0.5 * (1 - cos(2*pi*k / (n - 1))):

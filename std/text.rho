@@ -447,16 +447,14 @@ pub fn repeat(s: string, count: i32) -> string {
 /// max(width, charsCount(s)).
 pub fn padStart(s: string, width: i32, pad: char) -> string {
   let n = s.charsCount();
-  let mut out = "";
-  let mut need = if width > n {
+  let need = if width > n {
     width - n
   } else {
     0
   };
-  while need > 0 {
-    out += "${pad}";
-    need -= 1;
-  }
+  // The pad column is one "${pad}" handed to this module's own repeat —
+  // built once, not re-interpolated per column.
+  let mut out = repeat("${pad}", need);
   out += s;
   out
 }
