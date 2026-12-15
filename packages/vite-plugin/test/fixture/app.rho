@@ -28,6 +28,10 @@ pub fn total(n: i64) -> i64 {
   sum
 }
 
+pub fn half(n: f64) -> f64 {
+  n / 2.0
+}
+
 // Importing the module does not run the program; the app calls main() to
 // run it and reads the status it returns.
 fn main() -> i32 {

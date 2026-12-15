@@ -1,4 +1,4 @@
-import { greet, liveObjects, main, setWrite, total, twice } from "./app.rho";
+import { greet, half, liveObjects, main, setWrite, total, twice } from "./app.rho";
 
 // Program output lands on stdout (stderr for fd 2) by default; point it at
 // a buffer so this app can pin it. Nothing has run yet — instantiation is
@@ -27,3 +27,8 @@ export const results = {
   printed,
   leaks: liveObjects(),
 };
+
+// The app exposes the module's whole surface, as a host that hands the
+// boundary to its own consumers would — a vite build keeps an entry chunk's
+// unused imports out of the bundle, so the re-export is what pins them in.
+export { twice, greet, total, half, main, liveObjects, setWrite };
