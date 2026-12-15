@@ -357,9 +357,9 @@ describe("built website", () => {
     }
     // One section per std unit plus the builtins section, and a toc chip each.
     const units = [
-      "base64", "bigint", "bits", "bitset", "bytesio", "checked", "csv", "deque", "dsp",
-      "fmt", "hash", "hex", "image", "inflate", "ini", "json", "math", "omap", "parse",
-      "pqueue", "props", "random", "sort", "test", "text", "time", "video", "wav",
+      "audio", "base64", "bigint", "bits", "bitset", "bytesio", "checked", "csv", "deque",
+      "dsp", "fmt", "hash", "hex", "image", "inflate", "ini", "json", "math", "omap",
+      "parse", "pqueue", "props", "random", "sort", "test", "text", "time", "video", "wav",
     ];
     assert.equal(
       [...html.matchAll(/<section class="std-unit" id="u-([a-z0-9]+)">/g)].map((m) => m[1]).sort().join(","),
@@ -464,15 +464,17 @@ describe("built website", () => {
     // at ~24.5 (their copy dictionaries and engines) and the changelog's
     // chunk is dominated by nothing (its body rides the HTML).
     assert.ok(gzipKb("guide") < 27, "guide grew past its budget");
-    // 27 -> 29: 41-audio-spectrum and 42-video-motion join the gallery
-    // payload as sources + titles (28.0 measured).
-    assert.ok(gzipKb("examples") < 29, "examples grew past its budget");
+    // 29 -> 30: 44-audio-chain joins the gallery payload as a source +
+    // title (29.0 measured).
+    assert.ok(gzipKb("examples") < 30, "examples grew past its budget");
     assert.ok(gzipKb("spec") < 29, "spec grew past its budget");
     assert.ok(gzipKb("spec-style") < 5, "spec-style grew past its budget");
-    assert.ok(gzipKb("std") < 22, "std grew past its budget");
-    // 27 -> 28: the dsp and video units join the reference, one section
-    // each with their pub fns (27.2 measured).
-    assert.ok(gzipKb("api") < 28, "api grew past its budget");
+    // 22 -> 23: the audio unit joins the generated reference (22.5
+    // measured).
+    assert.ok(gzipKb("std") < 23, "std grew past its budget");
+    // 28 -> 30: the audio unit joins the reference, one section with 28
+    // documented pub fns (29.8 measured).
+    assert.ok(gzipKb("api") < 30, "api grew past its budget");
     // The changelog is the one chunk that grows by definition: every wave
     // adds bilingual bullets to the Unreleased notes (the W0201-quickfix,
     // playground-std and media-units waves crossed 66). The compiler.js
@@ -480,7 +482,8 @@ describe("built website", () => {
     // release notes.
     // 67 -> 68: the perf8 entry joins the notes (measured after the merge;
     // the budget tracks the release notes' growth, as the comment above says).
-    assert.ok(gzipKb("changelog") < 68, "changelog grew past its budget");
+    // 68 -> 69: the std/audio entry joins the notes (68.1 measured).
+    assert.ok(gzipKb("changelog") < 69, "changelog grew past its budget");
     assert.ok(gzipKb("interop") < 17, "interop grew past its budget");
     // The playground: CodeMirror 6, the language services shared with the
     // LSP, the completion popup, hover, squiggles, rename, quick fixes, the
@@ -513,7 +516,9 @@ describe("built website", () => {
     // crossed this line (128.26 measured) — loaded by URL, nothing could
     // tree-shake it. Narrowed to the names the pages actually read (the
     // language services' `check` included; without it the playground's
-    // diagnostics never land): 124.89 measured.
+    // diagnostics never land): 124.89 measured; 125.15 after the merge.
+    // (lane-audio saw the same 128.26 from its older base and bumped to
+    // 129; the diet merge supersedes that — the pin holds.)
     assert.ok(gzipKb("compiler") < 128, "compiler.js grew past its budget");
     // The search index: one entry per page and per id'd section (title,
     // root-relative URL with anchor, page label, a prose snippet — code
@@ -640,7 +645,7 @@ describe("website in a real browser", () => {
       const units = await page.evaluate(
         "[...document.querySelectorAll('section.std-unit')].map((section) => section.id)",
       );
-      assert.equal(units.length, 28, "one section per std unit");
+      assert.equal(units.length, 29, "one section per std unit");
       const toc = await page.evaluate(
         "[...document.querySelectorAll('.std-toc a')].map((a) => a.getAttribute('href'))",
       );

@@ -1,0 +1,106 @@
+// title: An audio chain — from one sine to a level, in std/audio calls
+// expect: 5200
+// expect-print: tone: 2000 frames at 8000 Hz, peak 1
+// expect-print: fade-in: frame 0 is 0, frame 400 rides the tone: true
+// expect-print: echo: 5200 frames (2000 + four taps of 800)
+// expect-print: normalized: peak 1, rms 0.48381278, level -6.306453 dBFS
+
+// One pass through the layer above std/wav and std/dsp: a 440 Hz tone,
+// a linear fade-in so it does not click, a feedback echo with clamped
+// taps, a normalize to full scale — and the metering law read off the
+// finished clip in dBFS. Every step answers a Result and every write
+// clamps into [-1, 1]; the length law of the echo (the input plus four
+// delay-length tails) is what main returns.
+import "std/audio";
+
+// The three ways an audio call can refuse, as text for the console.
+fn say(e: audio::AudioErr) -> string {
+  match e {
+    audio::AudioErr::EmptyBuffer => "empty buffer",
+    audio::AudioErr::RateMismatch => "rate mismatch",
+    audio::AudioErr::BadParams => "bad parameters",
+  }
+}
+
+fn main() -> i32 {
+  // 0.25 s at 8000 Hz is exactly 2000 frames.
+  let t = audio::sine(440.0, 0.25, 8000);
+  let mut c = audio::Clip { samples: Array.new(), rate: 0, channels: 0 };
+  match t {
+    Result::Ok(v) => {
+      c = v;
+    },
+    Result::Err(e) => {
+      println("tone failed: ${say(e)}");
+      return 0 - 1;
+    },
+  }
+  let pk = audio::peak(c);
+  match pk {
+    Result::Ok(v) => {
+      println("tone: ${c.samples.len()} frames at ${c.rate} Hz, peak ${v}");
+    },
+    Result::Err(e) => {
+      println("peak failed: ${say(e)}");
+    },
+  }
+
+  // A 0.05 s linear fade-in: frame 0 is exactly silent, frame 400 (the
+  // ramp's end, 0.05 * 8000 frames) rides the tone untouched.
+  let f = audio::fadeIn(c, 0.05);
+  match f {
+    Result::Ok(v) => {
+      println("fade-in: frame 0 is ${v.samples[0]}, frame 400 rides the tone: ${v.samples[400] == c.samples[400]}");
+      c = v;
+    },
+    Result::Err(e) => {
+      println("fade failed: ${say(e)}");
+      return 0 - 1;
+    },
+  }
+
+  // The echo: 0.1 s of delay is 800 frames, four taps, feedback 0.4 —
+  // the length law hands back 2000 + 4 * 800 frames.
+  let e = audio::echo(c, 0.1, 0.4);
+  match e {
+    Result::Ok(v) => {
+      println("echo: ${v.samples.len()} frames (2000 + four taps of 800)");
+      c = v;
+    },
+    Result::Err(e2) => {
+      println("echo failed: ${say(e2)}");
+      return 0 - 1;
+    },
+  }
+
+  // Normalize to full scale, then read the level: the rms in dBFS.
+  let n = audio::normalize(c);
+  match n {
+    Result::Ok(v) => {
+      let r = audio::rms(v);
+      let d = audio::dbfs(v);
+      match r {
+        Result::Ok(rv) => {
+          match d {
+            Result::Ok(dv) => {
+              println("normalized: peak 1, rms ${rv}, level ${dv} dBFS");
+            },
+            Result::Err(e2) => {
+              println("dbfs failed: ${say(e2)}");
+            },
+          }
+        },
+        Result::Err(e2) => {
+          println("rms failed: ${say(e2)}");
+        },
+      }
+      c = v;
+    },
+    Result::Err(e2) => {
+      println("normalize failed: ${say(e2)}");
+      return 0 - 1;
+    },
+  }
+  // The echo's length law, one more time as the return value.
+  c.samples.len()
+}
