@@ -335,6 +335,17 @@ export type IrInstr =
        */
       addrLocal?: number;
       /**
+       * Static byte offset from the site's `addrLocal` register to this
+       * site's own element address (set by `reduceInductionAddresses` when a
+       * second site's address form equals the register's form plus a
+       * compile-time constant: same receiver, same scaled terms, same step,
+       * constant part differing by `addrOffset`). The emitter folds the
+       * delta into the load/store's memarg offset — one register walks where
+       * two did, and the effective address (register + offset, wrapping
+       * modulo 2^32 like every i32 address computation) is unchanged.
+       */
+      addrOffset?: number;
+      /**
        * The site's bounds check was proven unnecessary and the call was
        * renamed to its `*_unchecked` twin by the elision pass (bounds.ts).
        * Unlike a user-written `setUnchecked` — the same runtime name with an
