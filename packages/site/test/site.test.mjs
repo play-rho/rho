@@ -485,7 +485,9 @@ describe("built website", () => {
     // 68 -> 69: the std/audio entry joins the notes (68.1 measured), then
     // the audit round-2 robustness notes join the Unreleased Fixed section
     // (68.43 measured on lane-robust).
-    assert.ok(gzipKb("changelog") < 69, "changelog grew past its budget");
+    // 69 -> 70: the builtin-std suggestion-root fix joins Fixed (69.58
+    // measured; the stddedup entry rides in the same chunk).
+    assert.ok(gzipKb("changelog") < 70, "changelog grew past its budget");
     assert.ok(gzipKb("interop") < 17, "interop grew past its budget");
     // The playground: CodeMirror 6, the language services shared with the
     // LSP, the completion popup, hover, squiggles, rename, quick fixes, the
