@@ -2278,6 +2278,7 @@ export function completionsAt(
   doc: AnalysisDoc,
   position: LspPosition,
   autoImports?: readonly AutoImportCandidate[],
+  moduleSurface?: (moduleName: string) => CompletionItem[] | undefined,
 ): CompletionItem[] {
   const offset = positionToOffset(doc.text, position);
 
@@ -2297,10 +2298,13 @@ export function completionsAt(
     }
   }
 
-  // Trigger `::`: complete variants when qualifier resolves to a known enum,
-  // filtered to the partial variant name like every other trigger.
+  // Trigger `::`: complete what the qualifier resolves to — an enum's
+  // variants, an imported module's pub surface (project or std unit), or a
+  // qualified enum's variants — filtered to the partial name like every
+  // other trigger. `moduleSurface`, when given, answers for the modules the
+  // document's own tables do not carry (the std units the server can read).
   if (prefixStart >= 2 && doc.text.slice(prefixStart - 2, prefixStart) === "::") {
-    const variantItems = colonColonCompletions(doc, prefixStart - 2);
+    const variantItems = colonColonCompletions(doc, prefixStart - 2, moduleSurface);
     if (variantItems !== undefined) {
       return filterByPrefix(variantItems, prefix);
     }
@@ -3524,21 +3528,169 @@ function hoverForConstructorSugar(
 function colonColonCompletions(
   doc: AnalysisDoc,
   colonOffset: number,
+  moduleSurface?: (moduleName: string) => CompletionItem[] | undefined,
 ): CompletionItem[] | undefined {
   const qualifierToken = findIdentBeforeOffset(doc.tokens, colonOffset);
   if (qualifierToken === undefined) {
     return undefined;
   }
+  const qualifier = qualifierToken.text;
 
-  const enumDecl = findEnumDecl(doc.module, qualifierToken.text);
-  if (enumDecl === undefined) return undefined;
-  const enumDef = resolveEnumDefByName(doc, enumDecl.name);
+  // A qualified variant position (`vec::Color::`): the qualifier is the enum,
+  // the text before it names its module. Answered through the module's own
+  // (mangled) AST, like the qualified hover.
+  if (qualifierToken.span.start >= 2) {
+    const before = doc.text.slice(qualifierToken.span.start - 2, qualifierToken.span.start);
+    if (before === "::") {
+      const moduleToken = findIdentBeforeOffset(doc.tokens, qualifierToken.span.start - 2);
+      if (moduleToken !== undefined) {
+        const qualifiedEnum = qualifiedEnumVariants(doc, moduleToken.text, qualifier);
+        if (qualifiedEnum !== undefined) return qualifiedEnum;
+      }
+    }
+  }
 
+  // The qualifier names an enum of this document: its variants.
+  const enumDecl = findEnumDecl(doc.module, qualifier);
+  if (enumDecl !== undefined) {
+    const enumDef = resolveEnumDefByName(doc, enumDecl.name);
+    return enumDecl.variants.map((variant) => ({
+      label: variant.name,
+      kind: CompletionItemKind.EnumMember,
+      detail: formatVariantSignature(enumDecl.name, variant, enumDef),
+    }));
+  }
+
+  // The qualifier names an imported module (or an imported std unit, which
+  // the project check loads as one): its pub surface.
+  const projectItems = projectModuleCompletions(doc, qualifier);
+  if (projectItems !== undefined) return projectItems;
+
+  // The hook — the server's std-unit surfaces — answers last, for the module
+  // names the document's own tables do not carry (an unimported unit).
+  if (moduleSurface !== undefined) {
+    const hooked = moduleSurface(qualifier);
+    if (hooked !== undefined && hooked.length > 0) return hooked;
+  }
+  return undefined;
+}
+
+/**
+ * The variants of an imported module's enum (`vec::Color::`), each with its
+ * payload signature. Undefined when `moduleName::enumName` is not an enum an
+ * imported module declares — the caller tries the plain-enum and module
+ * shapes next.
+ */
+function qualifiedEnumVariants(
+  doc: AnalysisDoc,
+  moduleName: string,
+  enumName: string,
+): CompletionItem[] | undefined {
+  const project = doc.project;
+  if (project === undefined) return undefined;
+  const root = project.modules[0];
+  if (root === undefined || !root.imports.some((imp) => imp.module === moduleName)) {
+    return undefined;
+  }
+  const module = project.modules.find((m) => m.name === moduleName);
+  if (module === undefined) return undefined;
+  const qualified = `${moduleName}::${enumName}`;
+  const enumDecl = module.ast.items.find(
+    (item) => item.kind === "EnumDecl" && item.name === qualified,
+  );
+  if (enumDecl === undefined || enumDecl.kind !== "EnumDecl") return undefined;
+  const enumDef = resolveEnumDefByName(doc, qualified);
   return enumDecl.variants.map((variant) => ({
     label: variant.name,
     kind: CompletionItemKind.EnumMember,
-    detail: formatVariantSignature(enumDecl.name, variant, enumDef),
+    detail: formatVariantSignature(qualified, variant, enumDef),
   }));
+}
+
+/**
+ * The pub surface of an imported module (`vec::` with the caret after the
+ * colons): its pub functions with their signatures — the overload sets the
+ * merged tables carry one line each — structs with their fields, enums and
+ * traits, all read from the module's own (mangled) AST with the details the
+ * merged project tables give. Only an import makes a module nameable, so an
+ * unimported project module answers undefined. Undefined too when the
+ * qualifier names no imported module at all, so the caller can hand the
+ * question to the std-unit hook.
+ */
+export function projectModuleCompletions(
+  doc: AnalysisDoc,
+  moduleName: string,
+): CompletionItem[] | undefined {
+  const project = doc.project;
+  if (project === undefined) return undefined;
+  const root = project.modules[0];
+  if (root === undefined || !root.imports.some((imp) => imp.module === moduleName)) {
+    return undefined;
+  }
+  const module = project.modules.find((m) => m.name === moduleName);
+  if (module === undefined) return undefined;
+  const prefix = `${moduleName}::`;
+  const items: CompletionItem[] = [];
+  const seen = new Set<string>();
+  for (const item of module.ast.items) {
+    if (
+      item.kind !== "FnDecl" &&
+      item.kind !== "StructDecl" &&
+      item.kind !== "EnumDecl" &&
+      item.kind !== "TraitDecl"
+    ) {
+      continue;
+    }
+    if (!item.isPub || item.name === "<error>" || !item.name.startsWith(prefix)) continue;
+    const label = item.name.slice(prefix.length);
+    if (seen.has(label)) continue;
+    seen.add(label);
+    let completion: CompletionItem;
+    if (item.kind === "FnDecl") {
+      const set = project.overloads.get(item.name);
+      const sig = project.functions.get(item.name);
+      const lines =
+        set !== undefined && set.length > 0
+          ? set.map(
+              (member) =>
+                `fn ${item.name}(${member.params.map((p) => `${p.name}: ${formatRhoType(p.type)}`).join(", ")}) -> ${formatRhoType(member.returnType)}`,
+            )
+          : [
+              sig !== undefined
+                ? `fn ${item.name}(${sig.params.map((p) => `${p.name}: ${formatRhoType(p.type)}`).join(", ")}) -> ${formatRhoType(sig.returnType)}`
+                : formatFnSignature(item),
+            ];
+      completion = { label, kind: CompletionItemKind.Function, detail: lines.join("\n") };
+    } else if (item.kind === "StructDecl") {
+      const type = project.ctx.lookup(item.name);
+      const fields =
+        type?.kind === "struct"
+          ? type.def.fields.map((f) => `${f.name}: ${formatRhoType(f.type)}`).join(", ")
+          : undefined;
+      completion = {
+        label,
+        kind: CompletionItemKind.Struct,
+        detail:
+          fields !== undefined
+            ? `struct ${item.name} { ${fields} }`
+            : formatStructDecl(item),
+      };
+    } else if (item.kind === "EnumDecl") {
+      completion = {
+        label,
+        kind: CompletionItemKind.Enum,
+        detail: formatEnumDecl(item),
+      };
+    } else {
+      completion = {
+        label,
+        kind: CompletionItemKind.Interface,
+        detail: formatTraitDecl(item),
+      };
+    }
+    items.push(completion);
+  }
+  return items.length > 0 ? items : undefined;
 }
 
 // ---------------------------------------------------------------------------

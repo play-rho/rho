@@ -23,6 +23,7 @@ import {
   documentHighlightsAt,
   documentSymbolsOf,
   DocumentHighlightKind,
+  findTokenAtOffset,
   formatEnumDecl,
   formatFnSignature,
   formatStructDecl,
@@ -279,15 +280,22 @@ export interface LanguageService {
   /**
    * The quick fixes whose diagnostics the `[start, end)` offsets cover: the
    * turbofish removal, the close-name rename suggestion, the import of an
-   * unknown name when exactly one `siblings` file pub-exports it, and — over
-   * a trait impl with unimplemented methods — the action that inserts the
-   * missing stubs. The same fixes the language server serves as code actions.
+   * unknown name when exactly one `siblings` file pub-exports it, the import
+   * of an unknown module name (an unresolved `name::` qualifier or import
+   * path) when a sibling tab's stem or one of the `stdUnits` names answers,
+   * and — over a trait impl with unimplemented methods — the action that
+   * inserts the missing stubs. `shown` carries the diagnostics the page is
+   * displaying when they come from the project check (an unresolved import
+   * only ever appears there), so a fix exists for every shown line. The same
+   * fixes the language server serves as code actions.
    */
   quickFixes(
     source: string,
     start: number,
     end: number,
     siblings?: ReadonlyArray<{ path: string; source: string }>,
+    stdUnits?: readonly string[],
+    shown?: ReadonlyArray<{ start: number; end: number; message: string }>,
   ): ServiceQuickFix[];
   /**
    * The signatures of the call whose argument list the 1-based line and
@@ -469,6 +477,12 @@ export function createLanguageService(api: CompilerApi): LanguageService {
     completions(source, line, col, siblings) {
       const doc = docFor(source);
       const offset = positionToOffset(source, { line: line - 1, character: col - 1 });
+      // The prose guard, the LSP server's law at its own request layer: a
+      // position inside a comment or a string's literal text completes to
+      // nothing — the walk-back over identifier characters would pop the
+      // whole keyword and identifier list for the prose. A `${...}`
+      // interpolation part of a string is code and completes normally.
+      if (requestInProse(doc, offset, api.splitInterpolation)) return [];
       let candidates: AutoImportCandidate[] | undefined;
       if (siblings !== undefined && siblings.length > 0) {
         const { prefix } = identifierPrefixAt(source, offset);
@@ -476,10 +490,18 @@ export function createLanguageService(api: CompilerApi): LanguageService {
           candidates = siblingAutoImports(api, doc, prefix, siblings);
         }
       }
+      // A `name::` position whose name no in-document table answers for asks
+      // the sibling tabs: a project tab or a fetched std unit whose stem is
+      // the name offers its pub surface.
+      const surface =
+        siblings !== undefined && siblings.length > 0
+          ? siblingModuleSurface(api, siblings)
+          : undefined;
       const items = completionsAt(
         doc,
         { line: line - 1, character: col - 1 },
         candidates,
+        surface,
       );
       return items.map((item) => completionOf(item, source));
     },
@@ -577,8 +599,8 @@ export function createLanguageService(api: CompilerApi): LanguageService {
       return result.text;
     },
 
-    quickFixes(source, start, end, siblings) {
-      return quickFixesOf(api, docFor(source), start, end, siblings ?? []);
+    quickFixes(source, start, end, siblings, stdUnits, shown) {
+      return quickFixesOf(api, docFor(source), start, end, siblings ?? [], stdUnits ?? [], shown ?? []);
     },
 
     signatureHelp(source, line, col) {
@@ -778,7 +800,9 @@ function isPubTopLevelDecl(doc: AnalysisDoc, target: RenameTarget): boolean {
 
 /** A tab name's module stem: `lib/vec.rho` names the module `vec`. */
 function stemOf(name: string): string {
-  const base = name.slice(Math.max(name.lastIndexOf("/"), name.lastIndexOf("\\") + 1));
+  // The separator itself is not part of the stem: slice past whichever slash
+  // sits last (a bare tab name has none, and slices from the top).
+  const base = name.slice(Math.max(name.lastIndexOf("/"), name.lastIndexOf("\\")) + 1);
   return base.endsWith(".rho") ? base.slice(0, -".rho".length) : base;
 }
 
@@ -790,4 +814,108 @@ function importsStem(api: CompilerApi, source: string, stem: string): boolean {
   } catch {
     return false;
   }
+}
+
+/**
+ * The playground's side of the LSP server's prose guard: whether a completion
+ * request at `offset` sits strictly inside a comment, or in a string literal's
+ * own text. A string's `${...}` interpolation parts are code — the token
+ * stream folds the whole literal into one token, so the parts are found by
+ * splitting the token's text, and a request inside a part (its `${` and `}`
+ * edges included) passes through to the normal completion paths.
+ */
+function requestInProse(
+  doc: AnalysisDoc,
+  offset: number,
+  splitInterpolation: (text: string) => ReadonlyArray<{ kind: string; start: number; text: string }>,
+): boolean {
+  // Strictly inside a comment; typing in a comment keeps extending it, so the
+  // end boundary counts too (the keystroke-by-keystroke case lands there).
+  for (const comment of doc.comments) {
+    if (offset > comment.start && offset <= comment.end) return true;
+  }
+  const token = findTokenAtOffset(doc.tokens, doc.text, offset);
+  if (token === undefined || token.kind !== "StringLit") return false;
+  for (const piece of splitInterpolation(token.text)) {
+    const start = token.span.start + piece.start;
+    if (piece.kind === "expr" && offset >= start && offset <= start + piece.text.length) {
+      return false; // inside an interpolation part: code, complete normally
+    }
+  }
+  return true; // in the string's literal text
+}
+
+/**
+ * The module-surface completions the sibling tabs answer for: a `name::`
+ * position whose name is neither an enum nor an in-document module asks here,
+ * and a tab whose stem is `name` — a project tab, or a fetched std unit
+ * (they join the tab strip under their `std/<name>.rho` names) — offers its
+ * pub surface. Each qualifier parses at most once per source edit (the
+ * completion source rebuilds this closure per call), so typing never
+ * re-parses a 2,000-line unit per keystroke.
+ */
+function siblingModuleSurface(
+  api: CompilerApi,
+  siblings: ReadonlyArray<{ path: string; source: string }>,
+): (moduleName: string) => CompletionItem[] | undefined {
+  const cache = new Map<string, CompletionItem[] | undefined>();
+  return (moduleName: string) => {
+    if (cache.has(moduleName)) return cache.get(moduleName);
+    const sibling = siblings.find((candidate) => stemOf(candidate.path) === moduleName);
+    const items = sibling === undefined ? undefined : moduleSurfaceItems(api, sibling.source);
+    cache.set(moduleName, items);
+    return items;
+  };
+}
+
+/**
+ * The pub surface of one sibling source, as completion items: functions with
+ * their signatures, structs, enums and traits — the same shape the analysis
+ * answers for an imported project module. An unparseable sibling exports
+ * nothing (undefined), exactly like the quick-fix path.
+ */
+function moduleSurfaceItems(api: CompilerApi, source: string): CompletionItem[] | undefined {
+  let module;
+  try {
+    module = api.parse(source).module;
+  } catch {
+    return undefined;
+  }
+  const items: CompletionItem[] = [];
+  const seen = new Set<string>();
+  for (const item of module.items) {
+    if (
+      (item.kind !== "FnDecl" &&
+        item.kind !== "StructDecl" &&
+        item.kind !== "EnumDecl" &&
+        item.kind !== "TraitDecl") ||
+      !item.isPub ||
+      item.name === "<error>" ||
+      seen.has(item.name)
+    ) {
+      continue;
+    }
+    seen.add(item.name);
+    const detail =
+      item.kind === "FnDecl"
+        ? formatFnSignature(item)
+        : item.kind === "StructDecl"
+          ? formatStructDecl(item)
+          : item.kind === "EnumDecl"
+            ? formatEnumDecl(item)
+            : formatTraitDecl(item);
+    items.push({
+      label: item.name,
+      kind:
+        item.kind === "FnDecl"
+          ? CompletionItemKind.Function
+          : item.kind === "StructDecl"
+            ? CompletionItemKind.Struct
+            : item.kind === "EnumDecl"
+              ? CompletionItemKind.Enum
+              : CompletionItemKind.Interface,
+      ...(detail !== undefined ? { detail } : {}),
+    });
+  }
+  return items.length > 0 ? items : undefined;
 }

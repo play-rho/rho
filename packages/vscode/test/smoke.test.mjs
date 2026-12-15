@@ -137,9 +137,11 @@ describe("real-host smoke (downloads and launches VS Code)", () => {
     // a messy file for format-on-save, a second broken file no editor ever
     // opens (the task/problem-matcher target), a fixable program whose quick
     // fixes (turbofish removal, missing import) the smoke applies for real,
-    // the sibling file that export fix imports, and a settings file pointing
-    // rho.cli.path at a wrapper that runs the real CLI build from this
-    // checkout — the shape a `npm install -g @play-rho/cli` install takes.
+    // the sibling file that export fix imports, an Enter-indent fixture, the
+    // std-unit pair (a `json::` surface, an unresolved `import "json";` for
+    // the std fix), and a settings file pointing rho.cli.path at a wrapper
+    // that runs the real CLI build from this checkout — the shape a
+    // `npm install -g @play-rho/cli` install takes.
     const workspace = mkdtempSync(join(tmpdir(), "rho-vscode-smoke-run-"));
     const brokenFile = join(workspace, "broken.rho");
     const messyFile = join(workspace, "messy.rho");
@@ -147,10 +149,18 @@ describe("real-host smoke (downloads and launches VS Code)", () => {
     const fixableFile = join(workspace, "fixable.rho");
     const helperFile = join(workspace, "helper.rho");
     const constructorsFile = join(workspace, "constructors.rho");
+    const indentFile = join(workspace, "indent.rho");
+    const stdUseFile = join(workspace, "std-use.rho");
+    const stdSurfaceFile = join(workspace, "std-surface.rho");
+    const stdFixFile = join(workspace, "std-fix.rho");
     writeFileSync(brokenFile, SMOKE_SOURCE, "utf8");
     writeFileSync(messyFile, "fn main() -> i32 {\n  let total=1;\n    total+0\n}\n", "utf8");
     writeFileSync(unopenedFile, SMOKE_SOURCE, "utf8");
     writeFileSync(constructorsFile, CONSTRUCTORS_SOURCE, "utf8");
+    writeFileSync(indentFile, "fn ready() -> bool {\n  true\n}\n\nfn run() -> unit {}\n\nfn main() -> i32 {}\n", "utf8");
+    writeFileSync(stdUseFile, 'import "std/json";\n\nfn main() -> i32 {\n  json::\n}\n', "utf8");
+    writeFileSync(stdSurfaceFile, "fn main() -> i32 {\n  json::\n}\n", "utf8");
+    writeFileSync(stdFixFile, 'import "json";\n\nfn main() -> i32 {\n  0\n}\n', "utf8");
     writeFileSync(
       fixableFile,
       [
@@ -183,7 +193,20 @@ describe("real-host smoke (downloads and launches VS Code)", () => {
     mkdirSync(settingsDir, { recursive: true });
     writeFileSync(
       join(settingsDir, "settings.json"),
-      JSON.stringify({ "rho.cli.path": cliWrapper }, null, 2),
+      JSON.stringify(
+        {
+          "rho.cli.path": cliWrapper,
+          // The Enter-indent leg tests the language configuration's rules, so
+          // the indentation inputs they read are pinned: full auto-indent on,
+          // indentation never guessed from the (unindented) fixture content.
+          "editor.autoIndent": "full",
+          "editor.detectIndentation": false,
+          "editor.insertSpaces": true,
+          "editor.tabSize": 2,
+        },
+        null,
+        2,
+      ),
       "utf8",
     );
     writeFileSync(
@@ -228,6 +251,10 @@ describe("real-host smoke (downloads and launches VS Code)", () => {
           RHO_SMOKE_FIXABLE: fixableFile,
           RHO_SMOKE_HELPER: helperFile,
           RHO_SMOKE_CONSTRUCTORS: constructorsFile,
+          RHO_SMOKE_INDENT: indentFile,
+          RHO_SMOKE_STD_USE: stdUseFile,
+          RHO_SMOKE_STD_SURFACE: stdSurfaceFile,
+          RHO_SMOKE_STD_FIX: stdFixFile,
         },
       });
     } finally {

@@ -96,6 +96,8 @@ interface LspCodeAction {
   title: string;
   kind?: string;
   diagnostics?: LspDiagnostic[];
+  /** The server's lightbulb default: the top action of an answer (LSP). */
+  isPreferred?: boolean;
   edit?: LspWorkspaceEdit;
 }
 
@@ -1271,6 +1273,11 @@ class RhoLspClient implements vscode.Disposable {
           entry.title,
           vscode.CodeActionKind.QuickFix,
         );
+        // The server pins the top action as the lightbulb's default; carrying
+        // it here lets VS Code run it without showing the menu.
+        if (entry.isPreferred === true) {
+          action.isPreferred = true;
+        }
         if (entry.diagnostics !== undefined) {
           action.diagnostics = entry.diagnostics.map(
             (diagnostic) =>

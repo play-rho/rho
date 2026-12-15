@@ -7,6 +7,8 @@
  */
 import { describe, it, afterEach } from "node:test";
 import assert from "node:assert/strict";
+import { existsSync, readdirSync } from "node:fs";
+import { join } from "node:path";
 import {
   closeStdUnits,
   ensureStdImports,
@@ -236,5 +238,23 @@ describe("stdUnitFileName", () => {
     assert.equal(stdUnitFileName("vec.rho"), "vec.rho");
     assert.equal(stdUnitFileName("vec"), undefined);
     assert.equal(stdUnitFileName("std/../../escape.rho"), undefined);
+  });
+});
+
+describe("STD_UNITS", () => {
+  it("names exactly the units the build ships under assets/std/", () => {
+    const shipped = join("dist", "assets", "std");
+    if (!existsSync(shipped)) {
+      // The unit tests run without a build too; the built-site leg of
+      // site.test.mjs walks the same list against dist for real.
+      return;
+    }
+    const files = new Set(readdirSync(shipped).filter((name) => name.endsWith(".rho")));
+    const listed = new Set(STD_UNITS.map((unit) => `${unit}.rho`));
+    assert.deepEqual(
+      [...files].sort(),
+      [...listed].sort(),
+      "STD_UNITS and assets/std/*.rho must agree exactly",
+    );
   });
 });
