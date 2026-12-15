@@ -2144,6 +2144,69 @@ fn main() -> i32 {
     { twin:
         'fn fill(n: i32) -> i64 {\n  let a: Array[string] = Array.new();\n  let mut i = 0;\n  while i < n {\n    a.push("x" + "y");\n    i += 1;\n  }\n  let mut s: i64 = 0;\n  let mut j = 0;\n  while j < n {\n    s += a.get(j).len() as i64;\n    j += 1;\n  }\n  s\n}\nfn main() -> i32 {\n  let x = fill(100);\n  if x == 0 {\n    return 1;\n  }\n  return 0;\n}\n',
       maxBodyDelta: 0 }],
+  // The bulk copy rewrite (perf9 lane): the std/image row-copy idiom
+  // `cur[x] = inflated[rowStart + 1 + x]` in a bounds-proven loop becomes one
+  // `__rho_bytes_copy` call (memory.copy, with the helper keeping the scalar's
+  // own order for the one overlap direction memmove would get wrong). This
+  // probe pins the byte comparison: the firing side and a semantically
+  // identical twin whose copy loop sits behind a parameter bound (its sites
+  // keep their checks, so the rewrite refuses and no helper body is included)
+  // must run to the same value with zero leaks, the twin keeping the scalar
+  // loop makes it the LARGER module (measured gap ~90 bytes; pinned at 40),
+  // and the firing side may add exactly one body — the helper itself. A red
+  // means the recognizer stopped firing (silent perf rot) or fired on the
+  // wrong shape (a miscompile the checksum catches).
+  ["opt/bytecopy-fires",
+    'fn main() -> i32 {\n  let inflated = Bytes.new();\n  let mut k = 0;\n  while k < 100 {\n    inflated.push(k as byte);\n    k += 1;\n  }\n  let cur = Bytes.new();\n  let mut f = 0;\n  while f < 50 {\n    cur.push(0);\n    f += 1;\n  }\n  let rowBytes = 50;\n  let rowStart = 0;\n  let mut x = 0;\n  while x < rowBytes {\n    cur[x] = inflated[rowStart + 1 + x];\n    x += 1;\n  }\n  let mut bad = 0;\n  let mut j = 0;\n  while j < 50 {\n    if cur[j] as i32 != j + 1 {\n      bad += 1;\n    }\n    j += 1;\n  }\n  return bad;\n}\n',
+    "OPT",
+    { twin:
+        'fn copy(inflated: Bytes, cur: Bytes, rowBytes: i32, rowStart: i32) -> i32 {\n  let mut x = 0;\n  while x < rowBytes {\n    cur[x] = inflated[rowStart + 1 + x];\n    x += 1;\n  }\n  let mut bad = 0;\n  let mut j = 0;\n  while j < rowBytes {\n    if cur[j] as i32 != j + 1 {\n      bad += 1;\n    }\n    j += 1;\n  }\n  bad\n}\nfn main() -> i32 {\n  let inflated = Bytes.new();\n  let mut k = 0;\n  while k < 100 {\n    inflated.push(k as byte);\n    k += 1;\n  }\n  let cur = Bytes.new();\n  let mut f = 0;\n  while f < 50 {\n    cur.push(0);\n    f += 1;\n  }\n  return copy(inflated, cur, 50, 0);\n}\n',
+      maxBodyDelta: 1, wantTwinBytesMore: 40 }],
+  // The overlap-safety behavior probe: the one direction where memmove and
+  // the ascending scalar loop DIFFER — destination window above the source
+  // window, overlapping — is exactly the case `__rho_bytes_copy` branches on,
+  // reproducing the scalar's byte order (the smear). The firing side here
+  // runs the helper's smear branch; the twin is the same self-copy behind a
+  // parameter bound (scalar loop with checks, rewrite refused). Both sides
+  // must run to the SAME accumulator with zero leaks — a red means the
+  // helper's branch law drifted from the scalar twin (a miscompile memmove
+  // would hide, since the memmove direction agrees either way).
+  ["opt/bytecopy-overlap",
+    'fn main() -> i32 {\n  let buf = Bytes.new();\n  let mut k = 0;\n  while k < 64 {\n    buf.push(k as byte);\n    k += 1;\n  }\n  let mut i = 0;\n  while i < 32 {\n    buf[i + 4] = buf[i];\n    i += 1;\n  }\n  let mut acc = 0;\n  let mut j = 0;\n  while j < 64 {\n    acc += buf[j] as i32;\n    j += 1;\n  }\n  return acc;\n}\n',
+    "OPT",
+    { twin:
+        'fn smear(buf: Bytes, n: i32) -> i32 {\n  let mut i = 0;\n  while i < n {\n    buf[i + 4] = buf[i];\n    i += 1;\n  }\n  let mut acc = 0;\n  let mut j = 0;\n  while j < 64 {\n    acc += buf[j] as i32;\n    j += 1;\n  }\n  acc\n}\nfn main() -> i32 {\n  let buf = Bytes.new();\n  let mut k = 0;\n  while k < 64 {\n    buf.push(k as byte);\n    k += 1;\n  }\n  return smear(buf, 32);\n}\n',
+      maxBodyDelta: 1, wantTwinBytesMore: 40 }],
+  // The bulk-copy fire's IR shape: the rewrite replaces the loop with ONE
+  // borrowed runtime call — borrowArgs (receivers and the fill value read
+  // without consuming, so rc-insert sees an ordinary borrowed read), five
+  // args (dst, src, dst offset, src offset, byte count) — and the function
+  // keeps NO scalar byte access in the rewritten loop. A red means the
+  // emitted call shape drifted (the borrow law is what the balance verifier
+  // and the emitter's dup logic lean on).
+  ["opt/bytecopy-irshape",
+    'fn main() -> i32 {\n  let inflated = Bytes.new();\n  let mut k = 0;\n  while k < 100 {\n    inflated.push(k as byte);\n    k += 1;\n  }\n  let cur = Bytes.new();\n  let mut f = 0;\n  while f < 50 {\n    cur.push(0);\n    f += 1;\n  }\n  let rowBytes = 50;\n  let rowStart = 0;\n  let mut x = 0;\n  while x < rowBytes {\n    cur[x] = inflated[rowStart + 1 + x];\n    x += 1;\n  }\n  let mut bad = 0;\n  let mut j = 0;\n  while j < 50 {\n    if cur[j] as i32 != j + 1 {\n      bad += 1;\n    }\n    j += 1;\n  }\n  return bad;\n}\n',
+    "IRSHAPE",
+    { run: (ir, expect) => {
+        const copies = [];
+        const scalar = [];
+        const walk = (instrs) => {
+          for (const instr of instrs) {
+            if (instr.k === "call") {
+              if (instr.func === "__rho_bytes_copy") copies.push(instr);
+              if (instr.func === "rho_bytes_get_unchecked" || instr.func === "rho_bytes_set_unchecked" || instr.func === "rho_bytes_get" || instr.func === "rho_bytes_set") scalar.push(instr.func);
+            }
+            if (instr.k === "if") walk(instr.then), walk(instr.else);
+            if (instr.k === "while") walk(instr.condInstrs), walk(instr.body);
+            if (instr.k === "blockScope") walk(instr.body);
+          }
+        };
+        for (const fn of ir.funcs) walk(fn.body);
+        expect(copies.length, 1, "one __rho_bytes_copy call");
+        expect(copies[0].borrowArgs, true, "the call borrows its receivers");
+        expect(copies[0].args.length, 5, "dst, src, dst offset, src offset, byte count");
+        expect(JSON.stringify(scalar), JSON.stringify([]), "no scalar byte access left in the rewritten function");
+      } }],
 
   // ---- instance contract: the host-side laws a compiled module obeys ----
   // Re-entry through an EXPORTED pub fn (not main): the same rich call twice

@@ -10,6 +10,7 @@ import { eliminateTailRecursion } from "./tailrec.js";
 import { inlineFunctions } from "./inline.js";
 import { elideBoundsChecks } from "./bounds.js";
 import { rewriteBulkFills } from "./bulkfill.js";
+import { rewriteBulkCopies } from "./bulkcopy.js";
 import { unrollLcgRecurrences } from "./lcgunroll.js";
 import { unrollCountingLoops } from "./unroll.js";
 import { hoistInvariantAccess } from "./hoist.js";
@@ -137,6 +138,10 @@ function compileChecked(
   // for rc-insert to see, so it sits between the two for the same reason.
   elideBoundsChecks(ir);
   rewriteBulkFills(ir);
+  // The bulk copy/fill rewrite matches post-elision shapes (the `_unchecked`
+  // names ARE its bounds proof) and emits an ordinary borrowed runtime call
+  // for rc-insert, so it sits in the same window as the bulk-fill rewrite.
+  rewriteBulkCopies(ir);
   unrollLcgRecurrences(ir);
   // The counting-loop 2x unroll sits before rc-insert (like the LCG rewrite):
   // the two body copies are ordinary code to rc-insert, and the hoist,

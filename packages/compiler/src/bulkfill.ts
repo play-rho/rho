@@ -53,6 +53,7 @@
  */
 
 import { IrFunc, IrInstr, IrModule } from "./ir.js";
+import { readCount, walkInstrs, writerOf } from "./irwalk.js";
 
 /** Allocation call -> the fill helper that replaces new + const-fill loop. */
 const FILL_NEW_OF: ReadonlyMap<string, string> = new Map([
@@ -93,111 +94,6 @@ function pushStrideOf(func: string): number | undefined {
   return STRIDE_OF_PUSH.get(base);
 }
 
-/** The local this instruction writes, when it writes one. */
-function writerOf(instr: IrInstr): number | undefined {
-  switch (instr.k) {
-    case "const":
-    case "loadStaticString":
-    case "loadLocal":
-    case "storeLocal":
-    case "dup":
-    case "binop":
-    case "unop":
-    case "convert":
-    case "reinterpret":
-    case "convertInt":
-    case "enumTag":
-    case "loadField":
-    case "loadPayload":
-    case "concatN":
-    case "allocStruct":
-    case "allocEnum":
-    case "allocClosure":
-    case "allocDyn":
-      return instr.dst;
-    case "declareLocal":
-      return instr.local;
-    case "call":
-      return instr.dst;
-    default:
-      return undefined;
-  }
-}
-
-/** Walk every instruction with its containing list, nested flow included. */
-function walkLists(instrs: IrInstr[], visit: (instr: IrInstr, list: IrInstr[]) => void): void {
-  const stack: IrInstr[][] = [instrs];
-  while (stack.length > 0) {
-    const list = stack.pop()!;
-    for (const instr of list) {
-      visit(instr, list);
-      if (instr.k === "if") stack.push(instr.then, instr.else);
-      else if (instr.k === "while") stack.push(instr.condInstrs, instr.body);
-      else if (instr.k === "blockScope") stack.push(instr.body);
-    }
-  }
-}
-
-/** Reads of one local across the whole function (flat, stack-safe walk). */
-function readCount(instrs: IrInstr[], target: number): number {
-  let n = 0;
-  const note = (l: number | undefined): void => {
-    if (l === target) n++;
-  };
-  walkLists(instrs, (instr) => {
-    switch (instr.k) {
-      case "loadLocal":
-      case "storeLocal":
-      case "unop":
-      case "convert":
-      case "reinterpret":
-      case "convertInt":
-        note(instr.src);
-        break;
-      case "declareLocal":
-        note(instr.init);
-        break;
-      case "binop":
-        note(instr.lhs);
-        note(instr.rhs);
-        break;
-      case "call":
-        for (const a of instr.args) note(a);
-        break;
-      case "if":
-      case "while":
-        note(instr.cond);
-        break;
-      case "return":
-        note(instr.src);
-        break;
-      case "allocStruct":
-        for (const f of instr.fields) note(f.src);
-        break;
-      case "allocEnum":
-        for (const p of instr.payloads) note(p.src);
-        break;
-      case "allocClosure":
-        for (const c of instr.captures) note(c.src);
-        break;
-      case "allocDyn":
-        note(instr.payload);
-        break;
-      case "concatN":
-        for (const p of instr.pieces) note(p);
-        break;
-      case "callIndirect":
-        note(instr.callee);
-        note(instr.slot);
-        for (const a of instr.args) note(a);
-        break;
-      default:
-        break;
-    }
-  });
-  return n;
-}
-
 export function rewriteBulkFills(module: IrModule): void {
   for (const fn of module.funcs) {
     rewriteFunc(fn);
@@ -208,12 +104,12 @@ function rewriteFunc(fn: IrFunc): void {
   // Function-wide write counts: the value and receiver chases follow
   // write-once locals only.
   const counts: number[] = [];
-  walkLists(fn.body, (instr) => {
+  walkInstrs(fn.body, (instr) => {
     const dst = writerOf(instr);
     if (dst !== undefined) counts[dst] = (counts[dst] ?? 0) + 1;
   });
   const producerOf = new Map<number, IrInstr>();
-  walkLists(fn.body, (instr) => {
+  walkInstrs(fn.body, (instr) => {
     const dst = writerOf(instr);
     if (dst !== undefined && counts[dst] === 1) producerOf.set(dst, instr);
   });
@@ -303,7 +199,7 @@ function rewriteFunc(fn: IrFunc): void {
   };
   const jobs: Job[] = [];
 
-  walkLists(fn.body, (instr, list) => {
+  walkInstrs(fn.body, (instr, list) => {
     if (instr.k !== "call") return;
     const helper = FILL_NEW_OF.get(instr.func);
     if (helper === undefined || instr.dst === undefined) return;

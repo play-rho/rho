@@ -80,3 +80,63 @@ export function scalarKind(instr: IrInstr): boolean {
     instr.k === "reinterpret"
   );
 }
+
+/** Reads of one local across the given instructions (nested flow included). */
+export function readCount(instrs: IrInstr[], target: number): number {
+  let n = 0;
+  const note = (l: number | undefined): void => {
+    if (l === target) n++;
+  };
+  walkInstrs(instrs, (instr) => {
+    switch (instr.k) {
+      case "loadLocal":
+      case "storeLocal":
+      case "unop":
+      case "convert":
+      case "reinterpret":
+      case "convertInt":
+        note(instr.src);
+        break;
+      case "declareLocal":
+        note(instr.init);
+        break;
+      case "binop":
+        note(instr.lhs);
+        note(instr.rhs);
+        break;
+      case "call":
+        for (const a of instr.args) note(a);
+        break;
+      case "if":
+      case "while":
+        note(instr.cond);
+        break;
+      case "return":
+        note(instr.src);
+        break;
+      case "allocStruct":
+        for (const f of instr.fields) note(f.src);
+        break;
+      case "allocEnum":
+        for (const p of instr.payloads) note(p.src);
+        break;
+      case "allocClosure":
+        for (const c of instr.captures) note(c.src);
+        break;
+      case "allocDyn":
+        note(instr.payload);
+        break;
+      case "concatN":
+        for (const p of instr.pieces) note(p);
+        break;
+      case "callIndirect":
+        note(instr.callee);
+        note(instr.slot);
+        for (const a of instr.args) note(a);
+        break;
+      default:
+        break;
+    }
+  });
+  return n;
+}

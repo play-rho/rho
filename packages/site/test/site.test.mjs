@@ -509,7 +509,14 @@ describe("built website", () => {
     // the per-declaration checks, the word law and the suggestion
     // machinery measured +0.76 KB (126.65 -> 127.41); the W0202 deprecation
     // lint added +0.23 (127.41 -> 127.64).
-    assert.ok(gzipKb("compiler") < 128, "compiler.js grew past its budget");
+    // 128 -> 131: master 74c69177 measured 128.51 KB before the bulk-copy
+    // lane landed — already past the recorded 127.64 (that drift predates
+    // the lane and is not attributed here); the bulk copy/fill pass plus
+    // its two runtime helpers measured +1.61 KB on top (130.12 total),
+    // sharing bulkfill's walkers into irwalk paid back only 46 B (gzip had
+    // dictionary-caught the duplicates), and the pass lands at 512 LOC
+    // against bulkfill's 498. Ceiling 131 leaves ~0.9 KB headroom.
+    assert.ok(gzipKb("compiler") < 131, "compiler.js grew past its budget");
     // The search index: one entry per page and per id'd section (title,
     // root-relative URL with anchor, page label, a prose snippet — code
     // blocks excluded), read back from the prerendered pages at build

@@ -490,6 +490,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- Bulk copy/fill recognition (bulkcopy.ts): a counting loop whose body
+  moves bytes between two byte collections under bounds the analysis
+  has already proven becomes one `memory.copy`, and a counting loop
+  storing one loop-invariant byte becomes one `memory.fill`. Both fire
+  only where the sites carry the bounds elision's `_unchecked` names —
+  a checked site refuses silently and keeps its per-access checks —
+  and the copy helper keeps the scalar loop's own byte order for the
+  one overlap direction where memmove would differ from ascending
+  reads-then-writes, so every fire is byte-exact. The PNG inflate row
+  copy is the target idiom; frame-scale A/B (contended machine,
+  quiet re-take owed): copy -92%, fill -95%. Probes pin the fire, the
+  overlap law and the emitted call shape (`opt/bytecopy-*`).
 - `rho fmt` sorts import runs: consecutive imports separated by nothing
   but whitespace and comments come out as one canonical block — sorted
   by the path as written, no empty lines inside, the run staying where
