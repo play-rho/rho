@@ -429,9 +429,11 @@ function constructorCompletionItems(specs: readonly ResolvedBuiltinConstructor[]
  * 1-based line and column of a 0-based offset, counted in UTF-16 code units.
  * Local copy of the compiler's `offsetToLineCol`: the compiler ships to the
  * browser as its own lazily loaded bundle, and this module must not call into
- * it (see the file header), so the ten-line helper lives here.
+ * it (see the file header), so the ten-line helper lives here. Exported so
+ * `tools/twin-drift.test.mjs` can hold the copy to its original — the two
+ * must answer every source and offset identically.
  */
-function lineColAt(source: string, offset: number): { line: number; col: number } {
+export function lineColAt(source: string, offset: number): { line: number; col: number } {
   const clamped = Math.max(0, Math.min(offset, source.length));
   let line = 1;
   let col = 1;
@@ -621,6 +623,26 @@ export function formatRhoType(type: RhoType): string {
   }
 }
 
+/**
+ * The `[T, U: Draw + Hashable]` type parameter list of a declaration, keeping
+ * every written bound — the spelling the compiler's formatter and `rho doc`
+ * print. One law for both mirrors; `tools/twin-drift.test.mjs` holds the two
+ * implementations to it over the std surface.
+ */
+function typeParamsText(
+  typeParams: string[] | undefined,
+  bounds?: TypeParamBound[],
+): string {
+  if (typeParams === undefined || typeParams.length === 0) return "";
+  const byParam = new Map<string, TypeParamBound>();
+  for (const b of bounds ?? []) byParam.set(b.param, b);
+  const printed = typeParams.map((p) => {
+    const bound = byParam.get(p);
+    return bound === undefined ? p : `${p}: ${bound.traits.map((t) => t.name).join(" + ")}`;
+  });
+  return `[${printed.join(", ")}]`;
+}
+
 export function formatFnSignature(fn: FnDecl, sig?: FnSignature): string {
   const pubPrefix = fn.isPub ? "pub " : "";
   if (sig !== undefined) {
@@ -630,12 +652,18 @@ export function formatFnSignature(fn: FnDecl, sig?: FnSignature): string {
     const ret = formatRhoType(sig.returnType);
     return `${pubPrefix}fn ${sig.name}(${params}) -> ${ret}`;
   }
+  // No checker signature: mirror the written declaration exactly the way the
+  // compiler's formatter and `rho doc` spell it — the type parameter list
+  // kept, the return printed only when written (`-> unit` here would invent
+  // source the author never wrote). The resolved branch above stays the
+  // display of the checker's answer, unit included.
   const params = fn.params
     .map((p) => `${p.name}: ${formatTypeExpr(p.type)}`)
     .join(", ");
+  const name = `${fn.name}${typeParamsText(fn.typeParams, fn.typeParamBounds)}`;
   const ret =
-    fn.returnType !== undefined ? formatTypeExpr(fn.returnType) : "unit";
-  return `${pubPrefix}fn ${fn.name}(${params}) -> ${ret}`;
+    fn.returnType !== undefined ? ` -> ${formatTypeExpr(fn.returnType)}` : "";
+  return `${pubPrefix}fn ${name}(${params})${ret}`;
 }
 
 export function formatFnDetail(fn: FnDecl, sig?: FnSignature): string {
@@ -645,12 +673,13 @@ export function formatFnDetail(fn: FnDecl, sig?: FnSignature): string {
       .join(", ");
     return `(${params}) -> ${formatRhoType(sig.returnType)}`;
   }
+  // The written-declaration mirror: the return spelled only when written.
   const params = fn.params
     .map((p) => `${p.name}: ${formatTypeExpr(p.type)}`)
     .join(", ");
   const ret =
-    fn.returnType !== undefined ? formatTypeExpr(fn.returnType) : "unit";
-  return `(${params}) -> ${ret}`;
+    fn.returnType !== undefined ? ` -> ${formatTypeExpr(fn.returnType)}` : "";
+  return `(${params})${ret}`;
 }
 
 /**
@@ -663,13 +692,15 @@ export function formatExternSignature(ex: ExternDecl, sig?: FnSignature): string
     sig !== undefined
       ? sig.params.map((p) => `${p.name}: ${formatRhoType(p.type)}`).join(", ")
       : ex.params.map((p) => `${p.name}: ${formatTypeExpr(p.type)}`).join(", ");
+  // The written-declaration mirror spells the return only when written; the
+  // resolved branch stays the checker's answer, unit included.
   const ret =
     sig !== undefined
-      ? formatRhoType(sig.returnType)
+      ? ` -> ${formatRhoType(sig.returnType)}`
       : ex.returnType !== undefined
-        ? formatTypeExpr(ex.returnType)
-        : "unit";
-  return `extern "${ex.module}" fn ${ex.name}(${params}) -> ${ret}`;
+        ? ` -> ${formatTypeExpr(ex.returnType)}`
+        : "";
+  return `extern "${ex.module}" fn ${ex.name}(${params})${ret}`;
 }
 
 export function formatStructDecl(decl: StructDecl, def?: StructDef): string {

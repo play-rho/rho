@@ -482,7 +482,9 @@ describe("built website", () => {
     // release notes.
     // 67 -> 68: the perf8 entry joins the notes (measured after the merge;
     // the budget tracks the release notes' growth, as the comment above says).
-    // 68 -> 69: the std/audio entry joins the notes (68.1 measured).
+    // 68 -> 69: the std/audio entry joins the notes (68.1 measured), then
+    // the audit round-2 robustness notes join the Unreleased Fixed section
+    // (68.43 measured on lane-robust).
     assert.ok(gzipKb("changelog") < 69, "changelog grew past its budget");
     assert.ok(gzipKb("interop") < 17, "interop grew past its budget");
     // The playground: CodeMirror 6, the language services shared with the
@@ -517,8 +519,9 @@ describe("built website", () => {
     // tree-shake it. Narrowed to the names the pages actually read (the
     // language services' `check` included; without it the playground's
     // diagnostics never land): 124.89 measured; 125.15 after the merge.
-    // (lane-audio saw the same 128.26 from its older base and bumped to
-    // 129; the diet merge supersedes that — the pin holds.)
+    // (lane-audio and lane-robust both saw the same 128.x from their older
+    // pre-diet bases and bumped to 129; the diet merge supersedes both —
+    // the pin holds.)
     assert.ok(gzipKb("compiler") < 128, "compiler.js grew past its budget");
     // The search index: one entry per page and per id'd section (title,
     // root-relative URL with anchor, page label, a prose snippet — code

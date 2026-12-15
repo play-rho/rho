@@ -852,9 +852,29 @@ export class LspServer {
     if (params?.textDocument === undefined) return;
     const { uri, version } = params.textDocument;
     const existing = this.documents.get(uri);
-    const baseText = existing?.text ?? "";
+    if (existing === undefined) {
+      // A didChange for a never-opened document has no base text: applying
+      // its ranged changes against "" would invent a document the client
+      // never opened. Notifications cannot error, so the change is dropped
+      // per the server's notification posture — didOpen is the only door
+      // into the document store.
+      return;
+    }
+    // A version below the stored one is an out-of-order or replayed
+    // notification: its edits are stale, the stored state is already newer.
+    // An equal-or-newer version is the document moving forward and is
+    // analyzed. A client that omits the version (the interface types it as
+    // required, but the wire is not to be trusted) keeps the old behavior:
+    // every change is analyzed.
+    if (
+      typeof version === "number" &&
+      typeof existing.version === "number" &&
+      version < existing.version
+    ) {
+      return;
+    }
     const updatedText = applyContentChanges(
-      baseText,
+      existing.text,
       params.contentChanges ?? [],
     );
     this.analyzeAndPublish(uri, version, updatedText);

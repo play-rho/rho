@@ -154,4 +154,23 @@ describe("CLI refusal paths", () => {
       assert.match(result.stdout, /✘ a\.test\.rho/);
       assert.match(result.stdout, /failed to run wasmtime|wasmtime/);
     }));
+
+  it("a nonexistent input path refuses with exit 1 and the exact read error", () =>
+    inScratch((dir) => {
+      // The audit round-2 gap: the missing-input refusal had no test. The
+      // bare "missing input file" guard inside parseArgs is dormant today —
+      // every command either falls back to project mode without a file or
+      // takes a path list — so the refusal a user actually meets for a
+      // missing input is this read error, naming the file and the reason.
+      const ghost = join(dir, "ghost.rho");
+      for (const cmd of ["build", "check", "run", "doc"]) {
+        const result = rho(cmd, ghost);
+        assert.equal(result.status, 1, `${cmd} must exit 1 on a missing file`);
+        assert.equal(
+          result.stderr,
+          `error: failed to read '${ghost}': ENOENT: no such file or directory, open '${ghost}'\n`,
+          `${cmd} names the file and the reason on stderr`,
+        );
+      }
+    }));
 });

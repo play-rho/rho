@@ -50,6 +50,19 @@ export type MessageParseEvent =
 
 const HEADER_TERMINATOR = Buffer.from("\r\n\r\n", "ascii");
 
+/**
+ * Upper bound on one framed message body, in bytes. The law: a corrupt or
+ * hostile `Content-Length` header would otherwise make the parser buffer the
+ * whole claimed body while waiting for it — one header line ("Content-Length:
+ * 2000000000") and the server accumulates until memory dies. The largest
+ * frame a real session produces is a full-document `didChange` (sync is Full),
+ * and rho sources live two to three orders of magnitude below a mebibyte, so
+ * 10 MiB is ~100x headroom over any legitimate frame while capping the damage
+ * one header can do — the same order of magnitude as the message caps common
+ * LSP clients apply.
+ */
+export const MAX_MESSAGE_BYTES = 10 * 1024 * 1024;
+
 export function isJsonRpcRequest(msg: JsonRpcMessage): msg is JsonRpcRequest {
   return (
     "method" in msg &&
@@ -105,6 +118,13 @@ function parseContentLength(headerText: string): number | undefined {
  */
 export class ContentLengthParser {
   private buffer: Buffer = Buffer.alloc(0);
+  /**
+   * Bytes of an oversized body still to discard before the next header is
+   * read. While this is positive, every arriving byte is dropped, so a
+   * hostile `Content-Length` never accumulates memory: the stream resyncs
+   * after the claimed body length has flowed past (or the connection ends).
+   */
+  private skipping = 0;
 
   push(chunk: Buffer | Uint8Array | string): MessageParseEvent[] {
     const incoming =
@@ -126,6 +146,18 @@ export class ContentLengthParser {
     const events: MessageParseEvent[] = [];
 
     while (true) {
+      // Discard an oversized body a chunk at a time; nothing is retained.
+      if (this.skipping > 0) {
+        const dropped = Math.min(this.skipping, this.buffer.byteLength);
+        if (dropped === 0) break;
+        this.buffer = this.buffer.subarray(dropped);
+        this.skipping -= dropped;
+        if (this.buffer.byteLength === 0) {
+          this.buffer = Buffer.alloc(0);
+        }
+        continue;
+      }
+
       const headerEnd = this.buffer.indexOf(HEADER_TERMINATOR);
       if (headerEnd === -1) {
         break;
@@ -141,6 +173,17 @@ export class ContentLengthParser {
           kind: "error",
           code: JSON_RPC_ERROR_CODES.PARSE_ERROR,
           message: "Missing or invalid Content-Length header",
+        });
+        continue;
+      }
+
+      if (contentLength > MAX_MESSAGE_BYTES) {
+        this.buffer = this.buffer.subarray(bodyStart);
+        this.skipping = contentLength;
+        events.push({
+          kind: "error",
+          code: JSON_RPC_ERROR_CODES.PARSE_ERROR,
+          message: `Content-Length ${contentLength} exceeds the ${MAX_MESSAGE_BYTES}-byte message limit; the frame is discarded`,
         });
         continue;
       }
@@ -195,6 +238,7 @@ export class ContentLengthParser {
 
   reset(): void {
     this.buffer = Buffer.alloc(0);
+    this.skipping = 0;
   }
 }
 
