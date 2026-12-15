@@ -29,6 +29,7 @@ import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { basename, dirname, join, relative, resolve as resolvePath } from "node:path";
 import { projectScopesFor } from "./manifest.js";
 import { signatureHelpAtWithMethods } from "./signature.js";
+import { completionRequestInProse } from "./completion-prose.js";
 import {
   applyContentChanges,
   collectProjectReferences,
@@ -1347,6 +1348,13 @@ export class LspServer {
     const doc = this.documents.get(params.textDocument.uri);
     if (doc === undefined) {
       return defaultStaticCompletions();
+    }
+    // Prose positions complete to nothing: a request inside a comment or in a
+    // string's literal text would walk back over the prose characters and pop
+    // the whole keyword and identifier list. A `${...}` interpolation part of
+    // a string is its own code context and completes normally.
+    if (completionRequestInProse(doc, params.position)) {
+      return [];
     }
     // Auto-imports: the project files' pub exports under the typed prefix,
     // offered when nothing in scope already answers to it (the analysis

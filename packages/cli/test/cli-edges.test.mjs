@@ -75,6 +75,39 @@ describe("rho test: the in-process engine's failure kinds", () => {
       );
       assert.match(result.stdout, /0 passed, 1 failed/);
     }));
+
+  it("a test file whose main returns non-zero with no expect header passes — the run's value is not a failure", () =>
+    inScratch((dir) => {
+      // Without `// expect:` the run's return value is unobserved: the test
+      // passes, the summary is green and `rho test` exits 0 — the process
+      // exit code reports test outcomes, never main()'s own value.
+      writeFileSync(
+        join(dir, "value.test.rho"),
+        'fn main() -> i32 {\n  println("starting");\n  3\n}\n',
+      );
+      const result = rhoIn(dir, "test");
+      assert.equal(result.status, 0);
+      assert.equal(
+        result.stdout,
+        "✔ value.test.rho\n1 passed, 0 failed\n",
+        JSON.stringify(result.stdout),
+      );
+    }));
+
+  it("a non-zero return against the file's expect header fails naming both values", () =>
+    inScratch((dir) => {
+      writeFileSync(
+        join(dir, "want.test.rho"),
+        "// expect: 0\nfn main() -> i32 {\n  3\n}\n",
+      );
+      const result = rhoIn(dir, "test");
+      assert.equal(result.status, 1);
+      assert.equal(
+        result.stdout.split("\n")[0],
+        "✘ want.test.rho — main() returned 3, expected 0",
+      );
+      assert.match(result.stdout, /0 passed, 1 failed/);
+    }));
 });
 
 describe("rho build --web: the [web] section end to end", () => {

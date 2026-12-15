@@ -391,6 +391,39 @@ describe("trait bounds: structs with bounded type parameters", () => {
   });
 });
 
+describe("trait bounds: bounds through a builtin container", () => {
+  it("dispatches a bounded element method through Array[T], per instantiation", async () => {
+    // The bound rides the generic fn's parameter `Array[T]`: the element type
+    // is bounded, so `xs.get(0).area()` inside the body checks for EVERY
+    // instantiation — Array[Circle] and Array[Square] each dispatch to their
+    // own impl, and the borrowed element read stays leak-free.
+    const { value, live } = await runMain(`
+      ${TWO_IMPLS}
+      fn first[T: Shape](xs: Array[T]) -> i32 {
+        return xs.get(0).area();
+      }
+      fn main() -> i32 {
+        let circles: Array[Circle] = [Circle { r: 2 }, Circle { r: 3 }];
+        let squares: Array[Square] = [Square { w: 4 }];
+        return first(circles) * 100 + first(squares);
+      }
+    `);
+    assert.equal(value, 12 * 100 + 16);
+    assert.equal(live, 0);
+  });
+
+  it("rejects an Array of a type that misses the element bound", () => {
+    expectError(
+      `
+      ${TWO_IMPLS}
+      fn first[T: Shape](xs: Array[T]) -> i32 { return xs.get(0).area(); }
+      fn main() -> i32 { return first([5, 6]); }
+      `,
+      "'i32' does not implement 'Shape'",
+    );
+  });
+});
+
 describe("trait bounds: trait impls for generic types", () => {
   it("satisfies a bound for every instantiation of a generic trait impl", async () => {
     const { value, live } = await runMain(`

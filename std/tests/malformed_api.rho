@@ -223,6 +223,21 @@ fn main() -> i32 {
   println("j10=${jrep(doc("nul"))}");
   println("j11=${jrep(doc(nest(600)))}");
   println("j12=${jrep(Bytes.new())}");
+  // The number grammar's four refusals, each at its own offset.
+  println("j13=${jrep(doc("-a"))}");
+  println("j14=${jrep(doc("01"))}");
+  println("j15=${jrep(doc("1."))}");
+  println("j16=${jrep(doc("1e+"))}");
+  // A `\uXXXX` escape that follows a high surrogate but is not a low one,
+  // a lone low surrogate, and a raw control byte inside a string.
+  println("j17=${jrep(doc("\"\\ud800\\u0041\""))}");
+  println("j18=${jrep(doc("\"\\udc00\""))}");
+  println("j19=${jrep(doc("\"a\x01\""))}");
+  // Trailing garbage after a complete value, a key that is not a string,
+  // and a key missing its colon.
+  println("j20=${jrep(doc("1 2"))}");
+  println("j21=${jrep(doc("{1:2}"))}");
+  println("j22=${jrep(doc("{\"a\" 2}"))}");
 
   // --- csv: BOM, raw CRLF (a lone \r is data), strictness, counts -------
   println("c1=${crep(cat(hx("efbbbf"), doc("a,b\n1,2\n")))}");
@@ -234,6 +249,7 @@ fn main() -> i32 {
   println("c7=${crep(doc("a,\n"))}");
   println("c8=${crep(doc("a\n\n1\n"))}");
   println("c9=${crep(doc("x," + repeat("y", 3000) + "\n"))}");
+  println("c10=${crep(doc("a,\"b\"x\n"))}");
 
   // --- ini: CRLF, duplicate keys, missing '=', quote discipline, BOM ----
   println("i1=${irep(doc("[s]\r\nk=v\r\n"))}");

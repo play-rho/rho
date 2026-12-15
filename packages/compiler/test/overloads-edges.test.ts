@@ -305,6 +305,54 @@ describe("overloads: boundaries on imported and project surfaces", () => {
   });
 });
 
+describe("overloads inside a generic function body", () => {
+  it("a T-typed argument resolves per monomorphized instance — two instances pick different members, no cache bleed", async () => {
+    // The generic body calls an overload set through a parameter whose type
+    // mentions T. Each monomorphized instance checks its OWN deep clone of the
+    // body, so the recorded per-CallExpr winner is per instance: drive(7)
+    // must reach the i32 member and drive([..]) the array member — a winner
+    // recorded on a shared node would make both call sites emit one member.
+    await runMain(
+      `fn width(x: i32) -> i32 { x }
+      fn width(x: Array[i32]) -> i32 { x.len() * 100 }
+      fn drive[T](v: T) -> i32 { width(v) }
+      fn main() -> i32 {
+        return drive(7) + drive([1, 2, 3]) + drive(2);
+      }`,
+      7 + 300 + 2,
+    );
+  });
+
+  it("an instance whose bound type no member accepts is rejected at that instance", () => {
+    // The body is only checked per instantiation, so the error points at the
+    // call inside the instance with the CONCRETE bound type spelled out.
+    expectCheckerError(
+      `fn width(x: i32) -> i32 { x }
+      fn width(x: Array[i32]) -> i32 { x.len() * 100 }
+      fn drive[T](v: T) -> i32 { width(v) }
+      fn main() -> i32 { return drive(true); }`,
+      "no overload of 'width' matches the argument types (bool); declared as 'width(i32) -> i32', 'width(Array[i32]) -> i32'", "E0205",
+    );
+  });
+
+  it("a string instance through the same body works (call order does not fix one winner)", async () => {
+    // A third type through the same generic body, checked after the i32
+    // instance: if winners leaked across clones by callee name, the string
+    // call would emit the i32 member and read garbage.
+    await runMain(
+      `fn width(x: i32) -> i32 { x + 1 }
+      fn width(x: string) -> i32 { x.len() }
+      fn drive[T](v: T) -> i32 { width(v) }
+      fn main() -> i32 {
+        let a = drive(9);
+        let s = "abcd" + "ef";
+        return a * 100 + drive(s);
+      }`,
+      1006,
+    );
+  });
+});
+
 describe("overloads: boundary diagnostics keep their pointed shape", () => {
   it("the generic boundary fires whichever declaration comes second", () => {
     expectCheckerError(

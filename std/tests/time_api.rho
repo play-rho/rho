@@ -139,6 +139,11 @@ fn main() -> i32 {
   println(showT(time::parseRfc3339("2026-12-13T10:11:12Zx")));
   println(showT(time::parseRfc3339("2026-12-13T10:11:12+02")));
   println(showT(time::parseRfc3339("2026-12-13T10:11:12+02:60")));
+  println(showT(time::parseRfc3339("2026-12-13T10:11:12+ab:00")));
+  println(showT(time::parseRfc3339("2026-12-13T10:11:12+02:xy")));
+  println(showT(time::parseRfc3339("2026-12-13T10:11:12+99:00")));
+  println(showT(time::parseRfc3339("2026-12-13T10:11:12+02:99")));
+  println(showT(time::parseRfc3339("2026-12-13T10:11:12Q")));
   // The round-trip law over a dense sample, UTC and with an offset.
   let mut rtBad = 0;
   let mut rtN = 0;

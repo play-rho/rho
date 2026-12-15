@@ -168,6 +168,34 @@ describe("closures: captures", () => {
     assert.equal(value, 33); // 10 + 20 + 3
   });
 
+  it("captures a weak handle in the env: upgrade sees the value, then None once the strong dies", async () => {
+    // The env field for `w` is a `weak[S]`: the closure's first call upgrades
+    // while main's `s` still holds the only strong reference; after the
+    // reassignment drops that object, the same closure must observe None. The
+    // env drop at function exit runs the weak dropField path (leak-free).
+    const { value } = await runMain(`
+      struct S {
+        x: i32
+      }
+
+      fn main() -> i32 {
+        let mut s = S { x: 41 };
+        let w = weak_new(s);
+        let f = fn() -> i32 {
+          match weak_upgrade(w) {
+            Some(v) => { return v.x; }
+            None => { return -1; }
+          }
+        };
+        let alive = f();
+        s = S { x: 7 };
+        let dead = f();
+        return alive * 100 + (dead + 1);
+      }
+    `);
+    assert.equal(value, 4100);
+  });
+
   it("captures the for-loop variable by value", async () => {
     const { value } = await runMain(`
       fn main() -> i32 {

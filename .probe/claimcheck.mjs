@@ -217,6 +217,13 @@ const P = [
   ["match/nested", 'enum Inner {\n  A(i32),\n  B\n}\nenum Outer {\n  W(Inner),\n  Z\n}\nfn main() -> i32 {\n  let o = Outer::W(Inner::A(5));\n  match o {\n    Outer::W(Inner::A(n)) => {\n      return n;\n    }\n    Outer::W(Inner::B) => {\n      return 0;\n    }\n    Outer::Z => {\n      return 0;\n    }\n    _ => {\n      return 0;\n    }\n  }\n}\n', "", 5],
   ["match/multi-payload", 'enum E {\n  Two(i32, i32),\n  One(i32)\n}\nfn main() -> i32 {\n  match E::Two(20, 22) {\n    E::Two(a, b) => {\n      return a + b;\n    }\n    E::One(v) => {\n      return v;\n    }\n  }\n}\n', "", 42],
   ["match/multi-payload-heap-no-leak", 'enum E {\n  Pair(string, i32),\n  None2\n}\nfn main() -> i32 {\n  let e = E::Pair("abc", 4);\n  match e {\n    E::Pair(s, n) => {\n      return s.len() + n;\n    }\n    E::None2 => {\n      return 0;\n    }\n  }\n}\n', "", 7],
+  // A closure created INSIDE a match arm, capturing the arm's heap payload
+  // (the string) and its value payload: the arm's locals flow into the
+  // closure env and both die at the arm's exit, so the match join's state
+  // merge (distinct from an if/else join) must keep the RC balanced. 50
+  // rounds over a 4-element enum array; per round 5 + 2*100+3 + 7 +
+  // 3*100+40 = 555.
+  ["match/arm-closure-captures-payload", 'enum E {\n  One(i32),\n  Two(string, i32),\n}\nfn main() -> i32 {\n  let es: Array[E] = array_new();\n  es.push(E::One(5));\n  es.push(E::Two("ab", 3));\n  es.push(E::One(7));\n  es.push(E::Two("cde", 40));\n  let mut total = 0;\n  let mut round = 0;\n  while round < 50 {\n    let mut i = 0;\n    while i < es.len() {\n      total += match es.get(i) {\n        E::One(n) => n,\n        E::Two(s, n) => {\n          let f = fn() -> i32 { s.len() * 100 + n };\n          f()\n        },\n      };\n      i += 1;\n    }\n    round += 1;\n  }\n  return total;\n}\n', "", 27750],
   ["match/nested-literal", 'enum I {\n  V(i32)\n}\nenum O {\n  W(I)\n}\nfn main() -> i32 {\n  let o = O::W(I::V(9));\n  match o {\n    O::W(I::V(9)) => {\n      return 1;\n    }\n    O::W(_) => {\n      return 2;\n    }\n  }\n}\n', "", 1],
   ["match/deep-2000-arms", deepMatchSrc, "", 2],
   // A statement match whose arm blocks end in `return` has no tail, so the
@@ -729,6 +736,12 @@ fn main() -> i32 {
   // a match: the move must keep the weak count honest, and the upgrade must
   // fail once the pointee's last strong is gone.
   ["weak/enum-payload-move", 'struct S {\n  x: i32\n}\nenum Box {\n  Held(Option[weak[S]])\n}\nfn main() -> i32 {\n  let mut s = S { x: 5 };\n  let b = Box::Held(Some(weak_new(s)));\n  let w = match b { Box::Held(o) => match o { Some(x) => x, None => weak_new(S { x: 0 }) } };\n  s = S { x: 6 };\n  return match weak_upgrade(w) { Some(v) => v.x, None => 0 };\n}\n', "", 0],
+  // A closure env holding a `weak[S]`: each loop iteration allocates a struct,
+  // takes the weak, and captures it; the strong dies with the iteration. The
+  // second loop calls every closure — every upgrade must answer None (the
+  // weak-aware last-use veto keeps `s`'s copy honest, the env drop runs the
+  // weak dropField path) — and the program ends leak-free.
+  ["weak/closure-env-none", 'struct S {\n  x: i32\n}\nfn main() -> i32 {\n  let fns: Array[() -> i32] = array_new();\n  let mut i = 0;\n  while i < 10 {\n    let s = S { x: i + 1 };\n    let w = weak_new(s);\n    fns.push(fn() -> i32 {\n      match weak_upgrade(w) { Some(v) => v.x, None => -1 }\n    });\n    i += 1;\n  }\n  let mut total = 0;\n  let mut j = 0;\n  while j < 10 {\n    total += fns.get(j)();\n    j += 1;\n  }\n  return total;\n}\n', "", -10],
 
   // ---- dyn trait objects: runtime dispatch through vtables ----
   // One Array[dyn Shape] holds two different impls; the loop must pick per
@@ -810,6 +823,49 @@ fn main() -> i32 {
   return checks;
 }
 `, "", 10],
+  // A dyn box carried ACROSS while-loop iterations with reassignment: the
+  // loop-carried shape hits the loop-entry dup plus the per-iteration drop
+  // of the reassigned box, a path the for-in desugar may bypass. pick(i)
+  // alternates Circle (area 3r^2) and Square (area w^2); total accumulates
+  // the initial Circle(1) -> 3 plus area(pick(i)) for i in 0..=998 (the last
+  // pick is never summed: the reassignment lands after the final iteration).
+  ["dyn/while-carried-reassign", `trait Shape {
+  fn area(self) -> i32;
+}
+struct Circle {
+  r: i32
+}
+struct Square {
+  w: i32
+}
+impl Shape for Circle {
+  fn area(self) -> i32 {
+    return 3 * self.r * self.r;
+  }
+}
+impl Shape for Square {
+  fn area(self) -> i32 {
+    return self.w * self.w;
+  }
+}
+fn pick(i: i32) -> dyn Shape {
+  if i % 2 == 0 {
+    return Circle { r: i } as dyn Shape;
+  }
+  return Square { w: i } as dyn Shape;
+}
+fn main() -> i32 {
+  let mut s = Circle { r: 1 } as dyn Shape;
+  let mut total = 0;
+  let mut i = 0;
+  while i < 1000 {
+    total += s.area();
+    s = pick(i);
+    i += 1;
+  }
+  return total;
+}
+`, "", 664169502],
   // A dyn argument satisfies the bound of a generic: the monomorphized
   // instance body dispatches through the box's vtable.
   ["dyn/through-generic-bound", `trait Shape {
