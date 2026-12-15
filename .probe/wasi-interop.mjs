@@ -48,6 +48,9 @@
 //   9. package  `rho package` (dts = true) ships the module, the sources,
 //              the manifest and the declarations; the archive unpacks into
 //              a project that rebuilds byte-identically.
+//  10. simd    a std/simd-importing program (v128 opcodes) compiles and
+//              runs identically in-process and under plain wasmtime —
+//              the vector story holds in every engine the probe drives.
 //
 // Usage: node .probe/wasi-interop.mjs   (run `pnpm build` first)
 
@@ -534,6 +537,52 @@ try {
   check("the unpacked archive rebuilds", rebuilt.status === 0, rebuilt.stderr);
   check("the rebuilt module is byte-identical to the shipped one",
     readFileSync(join(unpacked, "target", "units", "units.wasm")).equals(wasm));
+
+  // ================================================================ 10. simd
+  console.log("[10] a v128 module runs in every engine — the SIMD story holds");
+  // The V128 primitive's engine parity: the same simd-importing bytes run
+  // in-process (the WASI shim) and under plain wasmtime (simd128 is a
+  // default engine feature, no flags), printing the same line and exit.
+  const simdDir = join(work, "simd-app");
+  mkdirSync(simdDir, { recursive: true });
+  writeFileSync(
+    join(simdDir, "app.rho"),
+    [
+      'import "std/simd";',
+      "",
+      "fn main() -> i32 {",
+      "  let xs: Array[f32] = Array.new();",
+      "  let mut i = 0;",
+      "  while i < 8 {",
+      "    xs.push(i as f32);",
+      "    i += 1;",
+      "  }",
+      "  let v = xs.loadF32x4(0);",
+      "  let w = simd::f32x4Splat(2.0);",
+      "  let r = v.f32x4Mul(w);",
+      "  let sum = r.f32x4ExtractLane(0) + r.f32x4ExtractLane(1) + r.f32x4ExtractLane(2) + r.f32x4ExtractLane(3);",
+      '  println("simd sum: ${sum as i32}");',
+      "  7",
+      "}",
+      "",
+    ].join("\n"),
+  );
+  const simdBuilt = rho(simdDir, "build", "app.rho", "-o", "app.wasm");
+  check("a std/simd program compiles", simdBuilt.status === 0, simdBuilt.stderr);
+  const simdWasm = readFileSync(join(simdDir, "app.wasm"));
+  const simdRun = rho(simdDir, "run", "app.rho");
+  check("rho run prints the v128 program's line", simdRun.stdout.includes("simd sum: 12"), simdRun.stdout);
+  check("rho run relays its 7", simdRun.status === 7, `got ${simdRun.status}`);
+  if (hasWasmtime) {
+    const simdPlain = spawnSync("wasmtime", ["run", join(simdDir, "app.wasm")], { encoding: "utf8" });
+    if (simdPlain.error) throw simdPlain.error;
+    check("plain wasmtime (no flags) prints the same line", simdPlain.stdout.includes("simd sum: 12"), simdPlain.stdout);
+    check("plain wasmtime exits with the same 7", simdPlain.status === 7, `got ${simdPlain.status}`);
+  }
+  const simdPrinted = [];
+  const simdInstance = await instantiateRho(simdWasm.slice(), (text) => simdPrinted.push(text));
+  check("the browser shim answers the same v128 bytes: main() === 7, line printed",
+    simdInstance.exports.main() === 7 && simdPrinted.join("").includes("simd sum: 12"));
 } finally {
   rmSync(work, { recursive: true, force: true, maxRetries: 5 });
 }

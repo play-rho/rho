@@ -8,6 +8,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **SIMD** — the language's first vector capability. A new primitive type
+  `V128` (a pure 16-byte value like `f64`, never on the heap) reaches the
+  whole pipeline: splat constructors, the f32x4 arithmetic family
+  (add/sub/mul/div/min/max/abs/neg/sqrt with the wasm zero/NaN law),
+  i32x4 add/sub/mul and the lane-blind and/or/xor, `f32x4ExtractLane`/
+  `f32x4ReplaceLane` with compile-time literal lanes, and 4-lane window
+  load/store over `Array[f32]`, `Array[i32]` and `Bytes` (plus `+Unchecked`
+  spellings for hot loops whose bounds the compiler cannot prove). Every
+  op lowers to one wasm instruction — zero runtime calls — and every heap
+  or JS-boundary placement (containers, struct fields, enum payloads,
+  extern/export signatures, print) refuses loudly at compile time. Hosts
+  feature-detect before instantiate (`RhoSimdUnsupported` names itself on
+  v128-less engines). The `std/simd` unit wraps all 28 ops as total
+  one-liner functions; a provisional A/B (same process, contended machine)
+  ran a FIR tap loop 3.2–3.4x faster than its scalar twin through the
+  Unchecked windows, with the scalar twin's checksum oracle-verified and
+  the reassociated fp order pinned separately. Four leak/trap probes pin
+  the value-type law, and the same v128 bytes run under `rho run` and
+  `rho run --wasmtime` (wasmtime 40) identically.
 - `std/nn` — the training half of the neural-network unit. The losses
   pair with their gradients (`mseGrad`, `softmaxCrossEntropy` with the
   row-stable log-sum-exp form and exact 0 / ln 2 / 2000 endpoints, plus
