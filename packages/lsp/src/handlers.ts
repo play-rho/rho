@@ -2189,8 +2189,14 @@ function dependencyExporters(
   const found: string[] = [];
   // The first scope is the document's own project, whose `[dependencies]`
   // table routes its files' imports — exactly the routes the suggested text
-  // must take to resolve in the build.
+  // must take to resolve in the build. The builtin `std` dependency is not
+  // one of those routes: it rides along in every project automatically, so
+  // its generic names (normalize, trim, sort, ...) would turn every one-answer
+  // suggestion that collides with it into a refusal. Explicit std imports
+  // still resolve exactly as before, and a project declaring its own `std`
+  // keeps full participation (the builtin is never double-added).
   for (const dep of scopes[0]!.dependencies) {
+    if (dep.builtin === true) continue;
     let stop = false;
     walkRhoFiles(dep.root, (absolute) => {
       if (stop) return;

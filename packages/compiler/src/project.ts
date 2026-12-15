@@ -184,6 +184,16 @@ export interface ProjectModuleInfo {
 export interface ProjectDependency {
   name: string;
   root: string;
+  /**
+   * True for the dependency a HOST auto-registers rather than the project
+   * declaring (the toolchain's builtin `std`). It resolves imports exactly
+   * like any dependency; suggestion engines skip it, because it is present
+   * in every project and its generic names (normalize, trim, sort, ...)
+   * would permanently refuse one-answer quickfixes for the project's own
+   * dependencies. A project declaring its own `std` replaces the builtin
+   * (withBuiltinStd never double-adds) and keeps full participation.
+   */
+  builtin?: boolean;
 }
 
 /**

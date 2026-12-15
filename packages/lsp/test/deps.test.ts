@@ -562,6 +562,32 @@ describe("missing-import suggestions through dependency roots", () => {
     }
   });
 
+  it("the builtin std dependency is not a suggestion root", () => {
+    // std/audio.rho pub-exports `normalize` and the builtin std rides in
+    // every project automatically; if the suggestion walk consulted it, a
+    // project dependency exporting the same name would always refuse as
+    // ambiguous (the routed-import test above pins that offer). Here the
+    // name exists ONLY in std: the walk skips the builtin, so the offer is
+    // the empty set rather than a `import "std/audio.rho"` guess the
+    // project's build never asked for. A project declaring its own `std`
+    // replaces the builtin and participates in full.
+    const project = depSuggestionProject();
+    try {
+      const h = createHarness();
+      const source = ["fn main() {", "  normalize(8)", "}", ""].join("\n");
+      const uri = openMain(h, project.dir, source);
+
+      const actions = importActionsOver(h, uri, source, "normalize");
+      assert.deepEqual(
+        actions.filter((action) => action.title.startsWith("Import")),
+        [],
+        "only std exports it: the builtin is not a suggestion root",
+      );
+    } finally {
+      project.close();
+    }
+  });
+
   it("a dependency file that does not pub-export the name offers nothing", () => {
     const project = depSuggestionProject();
     try {

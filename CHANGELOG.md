@@ -1661,6 +1661,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- The language server's missing-import quickfix no longer treats the
+  toolchain's builtin `std` as a suggestion root. It rides along in every
+  project automatically, so its generic names (normalize, trim, sort, ...)
+  refused every one-answer suggestion that collided with them — a project
+  dependency exporting `normalize` offered nothing once std/audio shipped.
+  Explicit std imports resolve exactly as before, and a project declaring
+  its own `std` keeps full participation.
 - Rename, highlight, hover and definition now see identifier reads inside
   string interpolations: `"${x}"` folds into one lexer token, and the
   language server's occurrence walks never descended into the literal's

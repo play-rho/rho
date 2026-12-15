@@ -56,7 +56,7 @@ export function builtinStdRoot(real = false): string | null {
 /** The builtin dependency entry, or null when this package ships no std. */
 export function builtinStdDependency(real = false): ProjectDependency | null {
   const root = builtinStdRoot(real);
-  return root === null ? null : { name: BUILTIN_STD_NAME, root };
+  return root === null ? null : { name: BUILTIN_STD_NAME, root, builtin: true };
 }
 
 /**
@@ -75,7 +75,10 @@ export function withBuiltinStd(
   const [project, ...dependencies] = scopes;
   if (project!.dependencies.some((dep) => dep.name === BUILTIN_STD_NAME)) return scopes;
   return [
-    { ...project!, dependencies: [...project!.dependencies, { name: BUILTIN_STD_NAME, root }] },
+    {
+      ...project!,
+      dependencies: [...project!.dependencies, { name: BUILTIN_STD_NAME, root, builtin: true }],
+    },
     ...dependencies,
   ];
 }
