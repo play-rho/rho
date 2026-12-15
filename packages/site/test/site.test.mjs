@@ -469,7 +469,11 @@ describe("built website", () => {
     assert.ok(gzipKb("spec-style") < 5, "spec-style grew past its budget");
     assert.ok(gzipKb("std") < 22, "std grew past its budget");
     assert.ok(gzipKb("api") < 27, "api grew past its budget");
-    assert.ok(gzipKb("changelog") < 66, "changelog grew past its budget");
+    // The changelog is the one chunk that grows by definition: every wave
+    // adds bilingual bullets to the Unreleased notes (the W0201-quickfix
+    // and playground-std lanes crossed 66). The compiler.js budget below
+    // is the one that stays pinned; this one tracks the release notes.
+    assert.ok(gzipKb("changelog") < 67, "changelog grew past its budget");
     assert.ok(gzipKb("interop") < 17, "interop grew past its budget");
     // The playground: CodeMirror 6, the language services shared with the
     // LSP, the completion popup, hover, squiggles, rename, quick fixes, the
