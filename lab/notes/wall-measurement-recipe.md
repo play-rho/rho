@@ -55,3 +55,13 @@ claims — the quiet window decides):
 
 Update `lab/README.md`'s baseline table only after the quiet-window run, and
 keep the "must be re-measured before quoted" rule for every number.
+
+## 2026-12-16 re-take status (perf8 fir + perf9 bulk-copy quiet numbers)
+
+Owed. The 2026-12-16 session merged perf8's provisional fir 1.28x and perf9's
+contended A/B (-92.8% copy / -94.5% fill) and armed the quiet watcher three
+times (load<1.6 before AND after a 120-150 s settle): every attempt rebounded
+to 2.2-2.7 — the machine carried interactive use (Chrome, Spotlight mdworker,
+XProtect, mediaanalysisd) through 04:30-04:45 CST. A long-cycle watcher (5 min
+poll) stays armed; `pnpm build && node lab/run.mjs` runs the moment a window
+holds, and the goldens' own checksum assertions gate the record.
