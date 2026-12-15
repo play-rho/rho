@@ -444,7 +444,9 @@ describe("built website", () => {
     assert.ok(gzipKb("landing") < 15, "landing grew past its budget");
     // The docs engine (cards + std fetcher + titles), shared by six pages.
     assert.ok(gzipKb("docs-cards") < 3, "docs-cards grew past its budget");
-    // The std-unit fetcher with the import-spelling mapping.
+    // The std-unit fetcher: the import-spelling mapping plus the prepare
+    // step that fetches the units a visitor's own typed imports name
+    // (3.1 measured).
     assert.ok(gzipKb("std-units") < 4, "std-units grew past its budget");
     // @play-rho/playground's core (compile + run + boundary helpers),
     // shared by the landing, docs cards and interop page.
@@ -474,7 +476,7 @@ describe("built website", () => {
     // multi-file tab strip, the exports panel and the module readout — the
     // old playground.js budget (176) carried all of it plus the example
     // payload; the payload now rides its own chunk below, so the editor
-    // chunk measures 155.2.
+    // chunk measures 155.8 (the typed std-import prepare step added ~0.6).
     assert.ok(gzipKb("playground") < 160, "playground grew past its budget");
     // The playground's example payload: every examples/*.rho as data for
     // the dropdown (the one consumer of the whole set). The old bundle
@@ -1260,6 +1262,12 @@ describe("website in a real browser", () => {
       assert.match(report.language.hoverText, /fn main\(\) -> i32/);
       assert.equal(report.language.localInScope, true, "the local of the position must be completed");
       assert.match(report.timeout.output, /Stopped: the program did not finish/);
+      // A std import the visitor typed themselves: the unit fetches into the
+      // project (it joins the tab strip), and the program compiles and runs
+      // through the project path.
+      assert.ok(report.std.tabs.includes("std/hex.rho"), `the fetched unit is a tab: ${report.std.tabs}`);
+      assert.ok(report.std.output.startsWith("main() → 3"), `the std import run: ${report.std.output}`);
+      assert.match(report.std.diagnostics, /No diagnostics/);
       assert.equal(report.highlighted, true, "the lexer's keyword coloring must be present in the editor");
       assert.equal(report.shared, true, "the share link must carry the program in the editor");
       assert.match(report.status, /compiler ready/);
@@ -1523,6 +1531,56 @@ describe("website in a real browser", () => {
         mainSource,
       );
       assert.deepEqual(page.problems, []);
+    } finally {
+      await page.close();
+    }
+  });
+
+  it("playground: a typed std import fetches its unit, and a bogus one fails with a readable line", { skip }, async () => {
+    const page = await browser.open({ url: `${server.origin}/playground/` });
+    try {
+      await page.waitFor("document.querySelector('#output .value') !== null");
+      // The visitor types the import themselves (no example, no data-needs):
+      // Run's prepare step fetches the unit into the project — it joins the
+      // tab strip — and the program compiles and runs through the project path.
+      const source = 'import "std/hex";\n\nfn main() -> i32 {\n  hex::digitVal(51)\n}\n';
+      await page.evaluate(`window.rhoPlayground.editor.setText(${JSON.stringify(source)})`);
+      await page.click("#run");
+      await page.waitFor(
+        "[...document.querySelectorAll('.pg-tab-switch')].some((node) => node.textContent === 'std/hex.rho')",
+      );
+      await page.waitFor("document.querySelector('#output .value').textContent.includes('main() → 3')");
+      // The fetched unit joins the strip after main.rho (hex pulls std/text
+      // in transitively, so the strip carries that closure too).
+      const tabs = await page.evaluate(
+        "[...document.querySelectorAll('.pg-tab-switch')].map((node) => node.textContent)",
+      );
+      assert.equal(tabs[0], "main.rho", "main.rho stays the first tab");
+      assert.ok(tabs.includes("std/hex.rho"), `the fetched unit is a tab: ${tabs.join(", ")}`);
+      await page.waitFor(
+        "document.querySelector('#diagnostics').textContent.includes('No diagnostics')",
+      );
+
+      // A bogus std module name: the failed fetch leaves one readable error
+      // line over the import — never a crash or a silent hang — and the
+      // output panel points at the diagnostics. The browser's own note about
+      // the missing resource is the only problem the page may report.
+      const bogus = 'import "std/no-such-unit";\n\nfn main() -> i32 {\n  0\n}\n';
+      await page.evaluate(`window.rhoPlayground.editor.setText(${JSON.stringify(bogus)})`);
+      await page.click("#run");
+      await page.waitFor(
+        "document.querySelector('#diagnostics').textContent.includes('did not load')",
+      );
+      assert.match(
+        await page.evaluate("document.querySelector('#diagnostics').textContent"),
+        /1:1\s*error:\s*the std unit 'std\/no-such-unit' did not load \(404\)/,
+      );
+      assert.match(
+        await page.evaluate("document.querySelector('#output').textContent"),
+        /does not compile/,
+      );
+      const stray = page.problems.filter((problem) => !/404|no-such-unit/.test(problem));
+      assert.deepEqual(stray, [], `problems beyond the 404 note itself: ${JSON.stringify(stray)}`);
     } finally {
       await page.close();
     }

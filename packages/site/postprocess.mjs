@@ -15,7 +15,7 @@
  *      resolves next to the chunk that names it.
  *   3. Bundle `assets/compiler.js` with esbuild — the one entry that stays
  *      outside the router build, loaded on demand by every page.
- *   4. Copy the std units the pages' cards import to `assets/std/`.
+ *   4. Copy the std units the prepare step listed to `assets/std/`.
  *   5. Write `search-index.json` from the final prerendered HTML — the
  *      index can only contain what the pages actually ship.
  *   6. Check every relative `src`/`href` in every page resolves to a file
@@ -120,7 +120,7 @@ await build({
   outfile: join(DIST, "assets", "compiler.js"),
 });
 
-/* 4. The std units the pages' cards import. */
+/* 4. The std units the prepare step listed (every unit the library carries). */
 const stdUnits = JSON.parse(readFileSync(join(GENERATED, "std-units.json"), "utf8")).units;
 if (stdUnits.length > 0) {
   const STD = join(SITE, "..", "..", "std");

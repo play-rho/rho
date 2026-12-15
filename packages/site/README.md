@@ -40,7 +40,8 @@ pnpm --filter @play-rho/site typecheck # react-router typegen + tsc
 3. **`postprocess.mjs`** flattens the client output into `dist/`, rewrites
    asset URLs to each page's relative depth, bundles `assets/compiler.js`
    with esbuild (the one entry outside the router build, loaded on demand),
-   copies the std units the cards import to `assets/std/`, writes
+   copies every std unit to `assets/std/` (the cards' imports and the
+   playground's visitor-typed ones alike), writes
    `search-index.json` from the final pages, and checks that every relative
    reference resolves.
 

@@ -52,7 +52,7 @@ import {
 import { attachLanguageUi, type LanguageUi } from "./lang-ui.js";
 import { attachOutlineUi, type OutlineUi } from "./outline.js";
 import { exampleTitle } from "./example-titles.js";
-import { fetchStdUnit } from "./std-units.js";
+import { ensureStdImports, type StdFetchFailure } from "./std-units.js";
 import { runExportInWorker } from "./export-runner.js";
 import { DEFAULT_LIMIT_MS, runInWorker } from "./runner.js";
 import { PG_COPY } from "./pg-copy.js";
@@ -310,6 +310,33 @@ export function mountPlayground(examples: PlaygroundExample[]): void {
     return new TextEncoder().encode(stdin.value);
   }
 
+  /** Whether the source declares any import. */
+  function hasImportDecl(source: string): boolean {
+    return /^[ \t]*import\s+"/m.test(source);
+  }
+
+  /**
+   * The prepare step before any compile: fetch the std units the project's
+   * own files import — every tab is scanned, since the root may pull a tab
+   * that carries the std import — through the shared std-unit mapping
+   * (std-units.ts), under the import spellings as written. The map is the
+   * cache, so after the first look this is one regex pass per tab; the tab
+   * strip re-renders only when a unit actually joined. A unit that fails to
+   * load is returned as a failure entry (nothing throws): the compile still
+   * runs, and the failure shows as a readable line over its import.
+   */
+  async function ensureProjectStd(): Promise<Array<{ file: string; failure: StdFetchFailure }>> {
+    const sizeBefore = files.size;
+    const failures: Array<{ file: string; failure: StdFetchFailure }> = [];
+    for (const [name, source] of [...files]) {
+      for (const failure of await ensureStdImports(source, files)) {
+        failures.push({ file: name, failure });
+      }
+    }
+    if (files.size !== sizeBefore) renderTabs();
+    return failures;
+  }
+
   const programs = new Map<string, string>();
   for (const example of examples) {
     programs.set(example.file, example.program);
@@ -346,6 +373,12 @@ export function mountPlayground(examples: PlaygroundExample[]): void {
    * diagnostics.
    */
   let lastProject: ProjectCheckOutcome | undefined;
+  /**
+   * The latest prepare's failures (ensureProjectStd), keyed to the file
+   * whose source imports the unit: each renders as one readable error line
+   * over the import statement, on the tab that wrote it.
+   */
+  let lastStdFailures: Array<{ file: string; failure: StdFetchFailure }> = [];
 
   /** The compiler, loaded once. A failed load is retried on the next call. */
   function compiler(): Promise<CompilerApi> {
@@ -404,11 +437,18 @@ export function mountPlayground(examples: PlaygroundExample[]): void {
   }
 
   function showDiagnostics(diagnostics: readonly LocatedDiagnostic[]): void {
+    // The prepare's failed fetches join the compiler's own lines: one
+    // readable error over each import the active tab wrote. The stored list
+    // stays the compiler's; the merge is recomputed on every render.
+    const shown =
+      lastStdFailures.length > 0
+        ? [...diagnostics, ...stdFailureDiagnostics(lastStdFailures)]
+        : diagnostics;
     lastDiagnostics = [...diagnostics];
-    editor.view.dispatch(setDiagnostics(editor.view.state, lintDiagnostics(diagnostics, editor.getText().length)));
+    editor.view.dispatch(setDiagnostics(editor.view.state, lintDiagnostics(shown, editor.getText().length)));
     setDynamic(diagnosticsList, "");
-    diagnosticsList.classList.toggle("is-empty", diagnostics.length === 0);
-    if (diagnostics.length === 0) {
+    diagnosticsList.classList.toggle("is-empty", shown.length === 0);
+    if (shown.length === 0) {
       diagnosticsList.textContent = t("pg.result.noDiagnostics");
       diagnosticsList.setAttribute("data-i18n", "pg.result.noDiagnostics");
     } else {
@@ -416,7 +456,7 @@ export function mountPlayground(examples: PlaygroundExample[]): void {
       // server walks its own disk; the playground's side of the search is the
       // sibling files of the active tab.
       const siblings = siblingTabs();
-      for (const diagnostic of diagnostics) {
+      for (const diagnostic of shown) {
         const item = el("li", "", "");
         const jump = el("button", diagnostic.severity === "warning" ? "is-warning" : "", "");
         jump.type = "button";
@@ -452,6 +492,50 @@ export function mountPlayground(examples: PlaygroundExample[]): void {
   /** The diagnostics of a project check for the tab the editor shows. */
   function viewOf(outcome: ProjectCheckOutcome): readonly LocatedDiagnostic[] {
     return activeFile === mainFile ? outcome.main : (outcome.modules.get(activeFile) ?? []);
+  }
+
+  /** The 1-based line and column of an offset in `source`. */
+  function lineColAt(source: string, offset: number): { line: number; col: number } {
+    const before = source.slice(0, offset);
+    return {
+      line: (before.match(/\n/g) ?? []).length + 1,
+      col: offset - (before.lastIndexOf("\n") + 1) + 1,
+    };
+  }
+
+  /**
+   * The prepare failures that name the tab being read, as editor
+   * diagnostics over the import statements that caused them: the readable
+   * line a failed fetch leaves behind, never a crash or a silent hang (the
+   * compiler's own unresolved-import error sits beside it, naming the same
+   * line). A failure whose import statement cannot be found underlines the
+   * file's first character rather than going missing.
+   */
+  function stdFailureDiagnostics(
+    failures: ReadonlyArray<{ file: string; failure: StdFetchFailure }>,
+  ): LocatedDiagnostic[] {
+    const source = files.get(activeFile) ?? "";
+    const diagnostics: LocatedDiagnostic[] = [];
+    for (const entry of failures) {
+      if (entry.file !== activeFile) continue;
+      const escaped = entry.failure.unit.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const match = new RegExp(`^[ \\t]*import\\s+"${escaped}"\\s*;`, "m").exec(source);
+      const start = match === null ? 0 : match.index + match[0].indexOf("import");
+      const end = match === null ? 1 : match.index + match[0].length;
+      const from = lineColAt(source, start);
+      const to = lineColAt(source, end);
+      diagnostics.push({
+        severity: "error",
+        message: entry.failure.message,
+        line: from.line,
+        col: from.col,
+        endLine: to.line,
+        endCol: to.col,
+        start,
+        end,
+      });
+    }
+    return diagnostics;
   }
 
   /**
@@ -623,6 +707,13 @@ export function mountPlayground(examples: PlaygroundExample[]): void {
     setBusy(true);
     try {
       const loadedApi = await compiler();
+      // The std units the project's own imports name join the map first —
+      // the same prepare step the keystroke check runs. A unit that fails
+      // to load leaves a readable error over its import (showDiagnostics
+      // places it), and the compile still runs so the compiler's own
+      // unresolved-import line sits beside it.
+      lastStdFailures = await ensureProjectStd();
+      if (lastStdFailures.length > 0) flashStatus(lastStdFailures[0]!.failure.message);
       const source = editor.getText();
       let compiled: CompileOutcome;
       let view: readonly LocatedDiagnostic[];
@@ -630,7 +721,7 @@ export function mountPlayground(examples: PlaygroundExample[]): void {
       // own text, or the project's composite (the root file first, so its
       // line numbers stay its own).
       let trapSource: string | undefined = source;
-      if (files.size > 1) {
+      if (files.size > 1 || hasImportDecl(source)) {
         const project = compileProjectProgram(loadedApi, { files, main: mainFile });
         lastProject = project;
         compiled = project.outcome;
@@ -678,33 +769,33 @@ export function mountPlayground(examples: PlaygroundExample[]): void {
     shown = true;
     renderFileName();
     setShare(undefined);
-    // An example that imports std opens as a project: the units join the
-    // map as extra tabs, and Run and the keystroke check go through the
-    // project path, the same compile the gallery's cards make. The units
-    // load through the shared std-unit mapping (std-units.ts), under the
-    // import paths as written.
-    const imports = importsOf(example.program);
-    if (imports.length === 0) return run();
-    return (async () => {
-      try {
-        for (const path of imports) {
-          await fetchStdUnit(path, files);
-        }
-        renderTabs();
-      } catch (error) {
-        flashStatus(problem(error));
-      }
-      return run();
-    })();
+    // An example that imports std opens as a project: run()'s prepare step
+    // fetches the units through the shared std-unit mapping (std-units.ts),
+    // the tabs join the strip, and Run goes through the project path — the
+    // same compile the gallery's cards make.
+    return run();
   }
 
   /** Type-check the active project without running: safe on every keystroke. */
   function check(): void {
     if (service === undefined || api === undefined) return;
+    void checkNow();
+  }
+
+  /**
+   * The check body: the std units the project's imports name load first
+   * (after the first look the map is the cache, so this is a scan), then
+   * the project or single-file check runs as before. Typing since the
+   * snapshot drops the pass — the debounced next check finds the map
+   * already primed and lands; a fetch in flight never blocks the page.
+   */
+  async function checkNow(): Promise<void> {
+    if (service === undefined || api === undefined) return;
     syncActiveFile();
+    lastStdFailures = await ensureProjectStd();
     const source = editor.getText();
     let diagnostics: readonly LocatedDiagnostic[];
-    if (files.size > 1) {
+    if (files.size > 1 || hasImportDecl(source)) {
       const project = checkProjectProgram(api, { files, main: mainFile });
       lastProject = project;
       diagnostics = viewOf(project);
@@ -957,13 +1048,6 @@ export function mountPlayground(examples: PlaygroundExample[]): void {
   };
   (window as unknown as { rhoPlayground: typeof rhoPlayground }).rhoPlayground = rhoPlayground;
 
-  /** The import paths a rho source declares, in order. */
-  function importsOf(source: string): string[] {
-    return [...source.matchAll(/^\s*import\s+"([^"]+)";\s*$/gm)].map(
-      (match) => match[1] ?? "",
-    );
-  }
-
   /**
    * `?selftest` exercises the page the way a visitor would and leaves a report
    * on the `<html>` element for the site tests to read in a real browser.
@@ -992,6 +1076,15 @@ export function mountPlayground(examples: PlaygroundExample[]): void {
     const timeout = await typeAndRun(
       "fn main() -> i32 {\n  let mut keepGoing = true;\n  let mut n = 0;\n  while keepGoing {\n    n += 1;\n  }\n  n\n}\n",
     );
+
+    // A std import the visitor typed themselves: the prepare step fetches
+    // the unit into the project — it joins the tab strip — and the program
+    // compiles and runs through the project path.
+    const stdProgram = 'import "std/hex";\n\nfn main() -> i32 {\n  hex::digitVal(51)\n}\n';
+    const std = {
+      ...(await typeAndRun(stdProgram)),
+      tabs: rhoPlayground.project.files(),
+    };
 
     // Language services: squiggly underlines under the diagnostics, a popup
     // that opens by typing alone (the VS Code behavior), a popup at the caret
@@ -1084,6 +1177,7 @@ export function mountPlayground(examples: PlaygroundExample[]): void {
       typed,
       trap,
       timeout,
+      std,
       language,
       highlighted: editorBox.querySelectorAll(".cm-editor .tok-k").length > 0,
       shared: programFromUrl(shareLink.value) === editor.getText(),

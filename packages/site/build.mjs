@@ -18,7 +18,8 @@
  *                                   their data ride their own route's chunk)
  *   dist/assets/compiler.js         the compiler, bundled with esbuild, loaded
  *                                   on demand by every page
- *   dist/assets/std/<unit>.rho      the std units the runnable cards import
+ *   dist/assets/std/<unit>.rho      every std unit, for the pages' cards
+ *                                   and the playground's typed imports
  *   dist/search-index.json          the site search's entries, read back from
  *                                   the prerendered pages
  *

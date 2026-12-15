@@ -1,0 +1,177 @@
+/**
+ * Unit tests for the std-unit mapping's prepare step (src/assets/std-units.ts),
+ * imported straight from the TypeScript source the way site.test.mjs imports
+ * the copy layers: Node strips the types. `fetch` is stubbed, so the fetch
+ * recursion, the cache and the failure reporting run without a browser or a
+ * built site.
+ */
+import { describe, it, afterEach } from "node:test";
+import assert from "node:assert/strict";
+import { ensureStdImports, stdImportsOf, stdUnitFileName } from "../src/assets/std-units.ts";
+
+/** The fake `assets/std/` directory the stubbed fetch serves from. */
+const UNITS = new Map([
+  // A unit whose own import names a bare sibling (the in-std spelling).
+  ["json.rho", 'import "parse.rho";\n\npub fn peek() -> i32 {\n  1\n}\n'],
+  ["parse.rho", "pub fn read() -> i32 {\n  2\n}\n"],
+  // A unit whose own import names a sibling through the first-class spelling.
+  ["text.rho", 'import "std/bits";\n\npub fn shout() -> i32 {\n  3\n}\n'],
+  ["bits.rho", "pub fn flip() -> i32 {\n  4\n}\n"],
+  // A leaf unit, for the plain one-import case.
+  ["hex.rho", "pub fn digitVal(c: i32) -> i32 {\n  c\n}\n"],
+]);
+
+let requested = [];
+const realFetch = globalThis.fetch;
+
+globalThis.fetch = async (input) => {
+  const name = new URL(String(input)).pathname.split("/").at(-1);
+  requested.push(name);
+  if (!UNITS.has(name)) return { ok: false, status: 404, text: async () => "" };
+  return { ok: true, status: 200, text: async () => UNITS.get(name) };
+};
+
+afterEach(() => {
+  requested = [];
+});
+
+describe("stdImportsOf", () => {
+  it("answers nothing for a source without std imports", () => {
+    assert.deepEqual(stdImportsOf("fn main() -> i32 {\n  0\n}\n"), []);
+    assert.deepEqual(stdImportsOf(""), []);
+  });
+
+  it("answers the std imports in order, under every accepted spelling", () => {
+    const source = [
+      'import "std/json";',
+      'import "../std/hex.rho";',
+      'import "std/sort.rho";',
+      "",
+      "fn main() -> i32 {\n  0\n}",
+    ].join("\n");
+    assert.deepEqual(stdImportsOf(source), ["std/json", "../std/hex.rho", "std/sort.rho"]);
+  });
+
+  it("ignores an import named in a comment or a string literal", () => {
+    const source = [
+      '// import "std/json";',
+      "/// and the doc form: import \"std/hex\";",
+      'let tale = "once upon a std/parse";',
+      "",
+      "fn main() -> i32 {\n  0\n}",
+    ].join("\n");
+    assert.deepEqual(stdImportsOf(source), []);
+  });
+
+  it("ignores project-relative and bare sibling imports", () => {
+    const source = [
+      'import "vec.rho";',
+      'import "geometry.rho";',
+      'import "std/json";',
+      "",
+      "fn main() -> i32 {\n  0\n}",
+    ].join("\n");
+    assert.deepEqual(stdImportsOf(source), ["std/json"]);
+  });
+});
+
+describe("ensureStdImports", () => {
+  it("fetches the named unit and registers it under the .rho-formed keys", async () => {
+    const files = new Map([["main.rho", "fn main() -> i32 {\n  0\n}\n"]]);
+    const failures = await ensureStdImports('import "std/hex";\n\nfn main() -> i32 {\n  0\n}\n', files);
+    assert.deepEqual(failures, []);
+    assert.deepEqual([...files.keys()].sort(), ["../std/hex.rho", "hex.rho", "main.rho", "std/hex.rho"]);
+    assert.deepEqual(requested, ["hex.rho"]);
+  });
+
+  it("fetches a unit's own imports transitively, bare siblings included", async () => {
+    const files = new Map([["main.rho", ""]]);
+    const failures = await ensureStdImports('import "std/json";\nfn main() -> i32 {\n  0\n}\n', files);
+    assert.deepEqual(failures, []);
+    for (const unit of ["json.rho", "parse.rho"]) {
+      assert.ok(files.has(`std/${unit}`), `std/${unit} must be registered`);
+      assert.ok(files.has(`../std/${unit}`), `../std/${unit} must be registered`);
+    }
+    assert.ok(files.has("parse.rho"), "the bare sibling key answers the unit's own import");
+    assert.deepEqual(requested, ["json.rho", "parse.rho"]);
+  });
+
+  it("follows a first-class std spelling inside a fetched unit", async () => {
+    const files = new Map([["main.rho", ""]]);
+    const failures = await ensureStdImports('import "std/text";\n', files);
+    assert.deepEqual(failures, []);
+    assert.ok(files.has("std/text.rho") && files.has("std/bits.rho"));
+    assert.deepEqual(requested, ["text.rho", "bits.rho"]);
+  });
+
+  it("is cached: a second pass over the same map fetches nothing", async () => {
+    const files = new Map([["main.rho", ""]]);
+    await ensureStdImports('import "std/json";', files);
+    const afterFirst = requested.length;
+    const failures = await ensureStdImports('import "std/json";', files);
+    assert.deepEqual(failures, []);
+    assert.equal(requested.length, afterFirst, "the second pass must be a scan, not a fetch");
+  });
+
+  it("reports a bogus unit as a failure entry, and still fetches the rest", async () => {
+    const files = new Map([["main.rho", ""]]);
+    const source = 'import "std/no-such-unit";\nimport "std/hex";\n';
+    const failures = await ensureStdImports(source, files);
+    assert.equal(failures.length, 1);
+    assert.equal(failures[0].unit, "std/no-such-unit");
+    assert.match(failures[0].message, /std\/no-such-unit.*404/);
+    assert.ok(files.has("std/hex.rho"), "the healthy import still fetched");
+    assert.ok(!files.has("std/no-such-unit.rho"), "the bogus unit registered nothing");
+  });
+
+  it("reports an import that is neither std nor a project path as a failure", async () => {
+    const files = new Map([["main.rho", ""]]);
+    const failures = await ensureStdImports('import "std/../../escape.rho";\n', files);
+    assert.equal(failures.length, 1);
+    assert.equal(failures[0].unit, "std/../../escape.rho");
+    assert.match(failures[0].message, /neither a std unit nor a project file/);
+    assert.equal(requested.length, 0, "the hostile path must not reach fetch");
+  });
+
+  it("leaves a comment-shaped import unfetched", async () => {
+    const files = new Map([["main.rho", ' // import "std/json";']]);
+    const failures = await ensureStdImports(files.get("main.rho"), files);
+    assert.deepEqual(failures, []);
+    assert.equal(requested.length, 0);
+    assert.equal(files.size, 1);
+  });
+
+  it("ignores a project-relative import in the active source", async () => {
+    const files = new Map([
+      ["main.rho", 'import "vec.rho";\nimport "std/hex";\n'],
+      ["vec.rho", "pub fn triple(n: i32) -> i32 {\n  n * 3\n}\n"],
+    ]);
+    const failures = await ensureStdImports(files.get("main.rho"), files);
+    assert.deepEqual(failures, []);
+    assert.deepEqual(requested, ["hex.rho"], "only the std import fetches");
+    assert.equal(files.get("vec.rho"), "pub fn triple(n: i32) -> i32 {\n  n * 3\n}\n");
+  });
+
+  it("keeps a project tab's precedence over a same-named unit", async () => {
+    const files = new Map([
+      ["main.rho", 'import "std/hex";'],
+      // A visitor's own tab named like the unit: registration must not overwrite.
+      ["std/hex.rho", "pub fn mine() -> i32 {\n  9\n}\n"],
+    ]);
+    const failures = await ensureStdImports(files.get("main.rho"), files);
+    assert.deepEqual(failures, []);
+    assert.equal(requested.length, 0, "the unit is already in the map, under any spelling");
+    assert.equal(files.get("std/hex.rho"), "pub fn mine() -> i32 {\n  9\n}\n");
+  });
+});
+
+describe("stdUnitFileName", () => {
+  it("normalizes the std spellings and answers undefined for project files", () => {
+    assert.equal(stdUnitFileName("std/json"), "json.rho");
+    assert.equal(stdUnitFileName("std/json.rho"), "json.rho");
+    assert.equal(stdUnitFileName("../std/json.rho"), "json.rho");
+    assert.equal(stdUnitFileName("vec.rho"), "vec.rho");
+    assert.equal(stdUnitFileName("vec"), undefined);
+    assert.equal(stdUnitFileName("std/../../escape.rho"), undefined);
+  });
+});
