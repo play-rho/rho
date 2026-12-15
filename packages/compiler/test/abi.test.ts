@@ -69,13 +69,55 @@ function module(...sections: number[][]): Uint8Array {
   return new Uint8Array([...HEADER, ...sections.flat()]);
 }
 
-/** One boundary value's payload bytes, as version 2 encodes it. */
+/** One boundary value's payload bytes, as version 5 encodes it. */
 function valueBytes(value: RhoAbiValueType): number[] {
   const out: number[] = [ABI_VALUE_KIND_CODES[value.kind]];
+  const name = (text: string): void => {
+    out.push(text.length);
+    for (let i = 0; i < text.length; i++) out.push(text.charCodeAt(i));
+  };
+  const u32 = (n: number): void => {
+    for (;;) {
+      const byte = n & 0x7f;
+      n >>>= 7;
+      out.push(n === 0 ? byte : byte | 0x80);
+      if (n === 0) break;
+    }
+  };
   if (value.kind === "scalar") {
-    const name = value.name ?? "";
-    out.push(name.length);
-    for (let i = 0; i < name.length; i++) out.push(name.charCodeAt(i));
+    name(value.name ?? "");
+  } else if (value.kind === "struct") {
+    name(value.name);
+    u32(value.size);
+    u32(value.tag);
+    u32(value.fields.length);
+    for (const field of value.fields) {
+      name(field.name);
+      u32(field.offset);
+      out.push(...valueBytes(field.value));
+    }
+  } else if (value.kind === "enum") {
+    name(value.name);
+    u32(value.size);
+    u32(value.tag);
+    u32(value.variants.length);
+    for (const variant of value.variants) {
+      name(variant.name);
+      u32(variant.payloads.length);
+      for (const payload of variant.payloads) {
+        u32(payload.offset);
+        out.push(...valueBytes(payload.value));
+      }
+    }
+  } else if (value.kind === "option") {
+    u32(value.size);
+    u32(value.tag);
+    out.push(...valueBytes(value.inner));
+  } else if (value.kind === "result") {
+    u32(value.size);
+    u32(value.tag);
+    out.push(...valueBytes(value.ok));
+    out.push(...valueBytes(value.err));
   }
   return out;
 }
@@ -425,7 +467,7 @@ describe("abi: absent and synthetic sections", () => {
       exports: [{ name: "f", kind: 0x03, params: [] }],
     })));
     assert.equal(readRhoAbi(badKind), undefined);
-    // An unknown value kind (4 is past the rich alphabet): the payload is
+    // An unknown value kind (8 is past the v5 alphabet): the payload is
     // not the layout this reader implements.
     const handSpelledValue = module(customSection("rho_abi", [
       RHO_ABI_VERSION & 0x7f, // version (single byte under 128)
@@ -434,7 +476,7 @@ describe("abi: absent and synthetic sections", () => {
       1, ..."f".split("").map((c) => c.charCodeAt(0)), // the name
       KIND_FN, // export kind
       1, // parameter count
-      4, // value kind 4: unknown
+      8, // value kind 8: unknown
     ]));
     assert.equal(readRhoAbi(handSpelledValue), undefined);
     // has-result set with no result value behind it: the payload runs out.
@@ -454,6 +496,93 @@ describe("abi: absent and synthetic sections", () => {
     const payload = abiPayload({ exports: [{ name: "f", kind: KIND_FN, params: [] }] });
     const wasm = module(customSection("rho_abi", [...payload, 0x00]));
     assert.equal(readRhoAbi(wasm), undefined);
+  });
+
+  it("decodes the v5 composite kinds: struct, enum, option, result, nested", () => {
+    const point: RhoAbiValueType = {
+      kind: "struct",
+      name: "Point",
+      size: 40,
+      tag: 16,
+      fields: [
+        { name: "x", offset: 12, value: S("f64") },
+        { name: "label", offset: 20, value: { kind: "string" } },
+      ],
+    };
+    const shape: RhoAbiValueType = {
+      kind: "enum",
+      name: "Shape",
+      size: 24,
+      tag: 17,
+      variants: [
+        { name: "Circle", payloads: [{ offset: 16, value: S("f64") }] },
+        { name: "Bare", payloads: [] },
+      ],
+    };
+    const option: RhoAbiValueType = { kind: "option", size: 16, tag: 18, inner: S("i32") };
+    const result: RhoAbiValueType = { kind: "result", size: 24, tag: 19, ok: S("i32"), err: { kind: "string" } };
+    const wasm = module(customSection("rho_abi", abiPayload({
+      exports: [{ name: "f", kind: KIND_FN, params: [point, shape], result: result }],
+      imports: [{ module: "env", name: "g", params: [option] }],
+    })));
+    const abi = readRhoAbi(wasm)!;
+    assert.deepEqual(abi.exports[0]!.params[0], point);
+    assert.deepEqual(abi.exports[0]!.params[1], shape);
+    assert.deepEqual(abi.exports[0]!.result, result);
+    assert.deepEqual(abi.imports[0]!.params[0], option);
+    // A composite nested inside a composite decodes recursively: the shape
+    // record is a tree, so the reader is one.
+    const named: RhoAbiValueType = {
+      kind: "struct",
+      name: "Named",
+      size: 48,
+      tag: 20,
+      fields: [
+        { name: "spot", offset: 12, value: point },
+        { name: "hue", offset: 44, value: option },
+      ],
+    };
+    const nested = module(customSection("rho_abi", abiPayload({
+      exports: [{ name: "f", kind: KIND_FN, params: [named] }],
+    })));
+    assert.deepEqual(readRhoAbi(nested)!.exports[0]!.params[0], named);
+  });
+
+  it("returns undefined for a truncated composite payload (every cut inside the tree)", () => {
+    const point: RhoAbiValueType = {
+      kind: "struct",
+      name: "Point",
+      size: 40,
+      tag: 16,
+      fields: [
+        { name: "x", offset: 12, value: S("f64") },
+        { name: "label", offset: 20, value: { kind: "string" } },
+      ],
+    };
+    const payload = abiPayload({ exports: [{ name: "f", kind: KIND_FN, params: [point] }] });
+    // The composite record's own bytes, plus its trailing has-result byte
+    // and the import table's count: cutting anywhere inside the shape must
+    // abandon the parse, never guess.
+    const recordEnd = payload.length - 1 - 4;
+    for (let cut = 8; cut < recordEnd; cut += 3) {
+      const wasm = module(customSection("rho_abi", payload.slice(0, cut)));
+      assert.equal(readRhoAbi(wasm), undefined, `payload truncated to ${cut} bytes`);
+    }
+    // A declared field count past the payload's end: overrun, not a read.
+    const overcounted = module(customSection("rho_abi", [
+      RHO_ABI_VERSION & 0x7f,
+      0,
+      1,
+      1, ..."f".split("").map((c) => c.charCodeAt(0)),
+      KIND_FN,
+      1, // parameter count
+      ABI_VALUE_KIND_CODES.struct,
+      5, ..."Point".split("").map((c) => c.charCodeAt(0)),
+      40 & 0x7f, // size
+      16, // tag
+      9, // field count 9: no such fields behind it
+    ]));
+    assert.equal(readRhoAbi(overcounted), undefined);
   });
 });
 
@@ -482,6 +611,21 @@ describe("abi: the boundary mapping tables", () => {
     assert.equal(rhoValueTsType({ kind: "array-byte" }), "Uint8Array");
     assert.equal(rhoValueTsType(S("i64")), "bigint");
     assert.equal(rhoValueTsType(S("nonexistent")), undefined, "an unknown scalar has no row");
+  });
+
+  it("the raw spelling of the composite kinds is the pointer law; the glue names them itself", () => {
+    const struct = { kind: "struct", name: "P", size: 12, tag: 1, fields: [] } as RhoAbiValueType;
+    const option = { kind: "option", size: 12, tag: 2, inner: S("i32") } as RhoAbiValueType;
+    const result = { kind: "result", size: 12, tag: 3, ok: S("i32"), err: { kind: "string" } } as RhoAbiValueType;
+    const enumValue = { kind: "enum", name: "E", size: 12, tag: 4, variants: [] } as RhoAbiValueType;
+    // A direct host implements the pointer protocol, so the raw declarations
+    // spell one number; the glue's own generator builds named types from the
+    // shapes and never calls this function for the composite kinds.
+    assert.equal(rhoValueTsType(struct), "number");
+    assert.equal(rhoValueTsType(option), "number");
+    assert.equal(rhoValueTsType(enumValue), "number");
+    assert.equal(rhoValueTsType(result), "number");
+    assert.equal(rhoValueTsType(result, "glue-import"), "number", "no composite ever rides an extern");
   });
 
   it("the glue-import flavor unions | null onto rich results, and nothing else", () => {

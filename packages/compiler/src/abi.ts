@@ -5,7 +5,7 @@
  * reads back as the scalar `"i32"`, a string parameter as the rich
  * `"string"`, not the pair of wasm i32s it rides).
  *
- * The layout this implements (version 4, as the emitter writes it in
+ * The layout this implements (version 5, as the emitter writes it in
  * wasm/emit.ts and `tools/reliability.test.mjs` parses it by hand): a u32
  * format version, the compiler version string (u32 byte length + bytes),
  * then a u32 export count and, per export, the name, an export-kind byte
@@ -15,12 +15,28 @@
  * values and the optional result — the boundary signatures of the module's
  * reachable `extern` declarations, so a binding generator types the host
  * functions the module expects. A VALUE encodes as one kind byte — 0 scalar
- * (the rho prim name follows as a string), 1 string, 2 bytes, 3 array-byte.
- * Version 1 recorded bare scalar names; version 2 extended the value
- * encoding to the rich boundary kinds; version 4 added the import table
- * (3 was the byte-packed Array[byte] law, no layout change). A reader that
- * only implements an earlier version refuses a later section loudly rather
- * than guessing.
+ * (the rho prim name follows as a string), 1 string, 2 bytes, 3 array-byte,
+ * and the composite kinds version 5 added, each spelling its own shape so a
+ * host builds and reads the module's heap objects without re-implementing
+ * the layout rules: 4 struct (the name, then [u32 size][u32 type tag][u32
+ * field count], then per field the field name, its absolute byte offset from
+ * the object start, and the field's VALUE — offsets recorded, never
+ * recomputed); 5 enum (the name, then [u32 size][u32 type tag][u32 variant
+ * count], then per variant the name, a u32 payload count, and per payload an
+ * absolute offset plus its VALUE; the variant's tag is its declaration
+ * index, riding the variant-tag word at +12); 6 option ([u32 size][u32 type
+ * tag] and the inner VALUE — the Some payload's slot sits at +16, None is
+ * variant tag 1); 7 result ([u32 size][u32 type tag] and the ok then the
+ * err VALUE — Ok is variant tag 0 with its payload at +16, Err is variant
+ * tag 1 with its payload at +16). The struct/enum names are the declared
+ * names, so a declaration generator spells a named interface/union without
+ * re-deriving one. Version 1 recorded bare scalar names; version 2 extended
+ * the value encoding to the rich boundary kinds; version 4 added the import
+ * table (3 was the byte-packed Array[byte] law, no layout change); version
+ * 5 added the composite kinds — the value encoding grew recursive payloads,
+ * which is a wire-format change, so the version moved. A reader that only
+ * implements an earlier version refuses a later section loudly rather than
+ * guessing.
  *
  * The section walk mirrors `readRhoAbiVersion`'s (which stays a version-only
  * fast path for `instantiateRho`), but every read is bounds-checked and the
@@ -41,24 +57,102 @@ import type { RhoType } from "./types.js";
  * codes the payload spells them in. `scalar` is a wasm-native value whose rho
  * prim name rides the payload; `string`, `bytes` and `array-byte` are the
  * heap-backed kinds that cross the boundary as a pointer/length pair with the
- * `rho_abi_alloc`/`rho_abi_free` ownership contract (see wasm/emit.ts).
+ * `rho_abi_alloc`/`rho_abi_free` ownership contract (see wasm/emit.ts);
+ * `struct`, `enum`, `option` and `result` (version 5) are the composite
+ * kinds — heap objects like the buffer kinds, one pointer at the wasm level,
+ * whose section payload spells the shape (fields/variants/inner values with
+ * their absolute offsets) a host needs to build and read them through the
+ * `rho_abi_alloc_obj`/`rho_abi_free` pair.
  */
 export const ABI_VALUE_KIND_CODES = {
   scalar: 0,
   string: 1,
   bytes: 2,
   "array-byte": 3,
+  struct: 4,
+  enum: 5,
+  option: 6,
+  result: 7,
 } as const;
 
 /** One boundary value kind, by its section spelling. */
 export type RhoAbiValueKind = keyof typeof ABI_VALUE_KIND_CODES;
 
+/** One field of a `struct` boundary value, as the section records it. */
+export interface RhoAbiStructField {
+  /** The field's name, as the struct declares it. */
+  name: string;
+  /** The field's absolute byte offset from the object start (fields begin at +12). */
+  offset: number;
+  /** The field's boundary value (scalars ride inline; heap kinds ride a pointer). */
+  value: RhoAbiValueType;
+}
+
+/** One variant of an `enum` boundary value, as the section records it. */
+export interface RhoAbiEnumVariant {
+  /** The variant's name, as the enum declares it. */
+  name: string;
+  /**
+   * The payload slots, in declaration order, each with its absolute byte
+   * offset from the object start (slots begin at +16, after the variant tag
+   * at +12). Empty for a payload-less variant.
+   */
+  payloads: { offset: number; value: RhoAbiValueType }[];
+}
+
 /** One value in an export's boundary signature, as the section records it. */
-export interface RhoAbiValueType {
-  /** The value kind: a scalar, a string, a Bytes buffer or an Array[byte]. */
-  kind: RhoAbiValueKind;
-  /** For `kind: "scalar"`, the rho prim name (`"i32"`, `"byte"`, ...). */
-  name?: string;
+export type RhoAbiValueType =
+  | {
+      /** A wasm-native scalar. */
+      kind: "scalar";
+      /** The rho prim name (`"i32"`, `"byte"`, ...). */
+      name?: string;
+    }
+  | { kind: "string" }
+  | { kind: "bytes" }
+  | { kind: "array-byte" }
+  | {
+      kind: "struct";
+      /** The struct's declared name (a monomorphized generic keeps its mangled key). */
+      name: string;
+      /** The object's total size in bytes (the `rho_abi_alloc_obj` size argument). */
+      size: number;
+      /** The object's runtime type tag (the `rho_abi_alloc_obj` tag argument). */
+      tag: number;
+      fields: RhoAbiStructField[];
+    }
+  | {
+      kind: "enum";
+      /** The enum's declared name (a monomorphized generic keeps its mangled key). */
+      name: string;
+      size: number;
+      tag: number;
+      /** The variants in declaration order; a variant's tag is its index here. */
+      variants: RhoAbiEnumVariant[];
+    }
+  | {
+      kind: "option";
+      size: number;
+      tag: number;
+      /** The `Some` payload's value; `None` carries none (and reads as `null`). */
+      inner: RhoAbiValueType;
+    }
+  | {
+      kind: "result";
+      size: number;
+      tag: number;
+      /** The `Ok` payload's value (variant tag 0, slot at +16). */
+      ok: RhoAbiValueType;
+      /** The `Err` payload's value (variant tag 1, slot at +16). */
+      err: RhoAbiValueType;
+    };
+
+/** The object-shaped kinds, which carry a size and a runtime type tag. */
+export type RhoAbiObjectKind = "struct" | "enum" | "option" | "result";
+
+/** True when the value is one of the object-shaped composite kinds. */
+export function isObjectValue(value: RhoAbiValueType): value is Extract<RhoAbiValueType, { size: number }> {
+  return value.kind === "struct" || value.kind === "enum" || value.kind === "option" || value.kind === "result";
 }
 
 /** One export the `rho_abi` section records, with its boundary signature. */
@@ -136,9 +230,12 @@ export const RHO_SCALAR_TS_TYPES: Readonly<Record<string, string>> = {
  * (UTF-8 at the boundary, decoded leniently — see the generated glue's
  * header), and both buffer kinds are byte views. The glue copies results out
  * of linear memory before releasing them, so a plain `Uint8Array` (never a
- * memory-backed view) is the honest type.
+ * memory-backed view) is the honest type. The composite kinds have no cell
+ * here on purpose: `rhoValueTsType` spells them through the RAW pointer law
+ * (one `number`), and the glue flavor names them with its own generated
+ * interfaces instead of this table.
  */
-export const RHO_RICH_TS_TYPES: Readonly<Record<Exclude<RhoAbiValueKind, "scalar">, string>> = {
+export const RHO_RICH_TS_TYPES: Readonly<Record<"string" | "bytes" | "array-byte", string>> = {
   string: "string",
   bytes: "Uint8Array",
   "array-byte": "Uint8Array",
@@ -146,22 +243,36 @@ export const RHO_RICH_TS_TYPES: Readonly<Record<Exclude<RhoAbiValueKind, "scalar
 
 /**
  * The TypeScript type a boundary value spells with in a declaration, or
- * undefined when the value is outside the boundary table. With the
- * `"glue-import"` flavor — the generated ES-module glue's IMPORT side — a
- * rich result additionally spells `| null`: the host may answer
- * `null`/`undefined` to report allocation failure (the glue's wrapper crosses
- * it as 0 and the call traps with the kind-6 record), and the declarations
- * must name that one legal null. Parameters never take the union: a rich
- * parameter is borrowed for the call only, never null — so the flavor only
- * changes results, and scalars spell exactly as the plain flavor does (a
- * rich scalar's own `| null` law does not exist).
+ * undefined when the value is outside the boundary table. The composite
+ * kinds (`struct`, `enum`, `option`, `result`) spell as `number` — the RAW
+ * pointer protocol a direct host implements (the object pointer, shape in
+ * the section); the ES-module glue's own declarations spell them with their
+ * natural named types, built in the CLI's glue generator from the section's
+ * shape records. With the `"glue-import"` flavor — the generated ES-module
+ * glue's IMPORT side — a rich result additionally spells `| null`: the host
+ * may answer `null`/`undefined` to report allocation failure (the glue's
+ * wrapper crosses it as 0 and the call traps with the kind-6 record), and
+ * the declarations must name that one legal null. Parameters never take the
+ * union: a rich parameter is borrowed for the call only, never null — so
+ * the flavor only changes results, and scalars spell exactly as the plain
+ * flavor does (a rich scalar's own `| null` law does not exist). Composite
+ * kinds never ride an extern (the checker keeps externs at the flat
+ * scalar/buffer set), so the flavor never meets one.
  */
 export function rhoValueTsType(value: RhoAbiValueType, flavor?: "glue-import"): string | undefined {
-  const base =
-    value.kind === "scalar" ? RHO_SCALAR_TS_TYPES[value.name ?? ""] : RHO_RICH_TS_TYPES[value.kind];
-  if (base === undefined) return undefined;
-  if (flavor === "glue-import" && value.kind !== "scalar") return `${base} | null`;
-  return base;
+  if (value.kind === "scalar") {
+    const base = RHO_SCALAR_TS_TYPES[value.name ?? ""];
+    if (base === undefined) return undefined;
+    return base;
+  }
+  if (value.kind === "string" || value.kind === "bytes" || value.kind === "array-byte") {
+    const base = RHO_RICH_TS_TYPES[value.kind];
+    if (flavor === "glue-import") return `${base} | null`;
+    return base;
+  }
+  // The composite kinds: the raw pointer law. The glue's declarations name
+  // them through their shape records, never through this function.
+  return "number";
 }
 
 /**
@@ -171,16 +282,29 @@ export function rhoValueTsType(value: RhoAbiValueType, flavor?: "glue-import"): 
  * the same way `byte` and `bool` are — and `string` cross as parameters and
  * results; `Bytes` and `Array[byte]` (whose object layout matches `Bytes`:
  * 24-byte object, len at +12, cap at +16, indirect data pointer at +20 — see
- * ir.ts) cross the same way. Structs, wider arrays, maps and sets stay
- * outside: no mapping layer exists for them yet. This ONE table is the whole
- * boundary value set — the checker's export and extern signature rules, the
- * emitter's rich-boundary detection and the section writer all read it, so
- * the two crossing surfaces can never drift apart. A `char` needs no section
- * format change — it rides the existing scalar encoding (kind byte plus prim
- * name), and a reader that predates `char` skips such an export rather than
- * misreading it.
+ * ir.ts) cross the same way. The composite kinds (version 5) cross the same
+ * one-pointer way: a struct or a user enum crosses as the heap object it
+ * already is (shape in the section), `Option[T]` and `Result[T, E]` as the
+ * built-in enums they lower to, with their own kinds so the glue spells the
+ * absence/failure mapping (`T | null`, a typed throw) rather than a generic
+ * tagged object. Wider arrays, maps, sets, fn types and dyn objects stay
+ * outside: no mapping layer exists for them yet.
+ *
+ * `nested` marks a position INSIDE a composite (a struct field, an enum
+ * payload, an Option's inner value): the error-throwing `Result` mapping
+ * only works at a signature's top level — a nested `Err` has no throw to
+ * ride — so a nested `Result` (and an `Option` whose inner is one) is
+ * outside the boundary set for now. For the same round-trip reason an
+ * `Option` may not wrap another `Option`: both read as `null` in JS and the
+ * arms would collide. Weak fields and payloads stay outside too (a weak
+ * reference is not an owned value; the host would free what it does not
+ * own). This ONE table is the whole boundary value set — the checker's
+ * export and extern signature rules, the emitter's rich-boundary detection
+ * and the section writer all read it, so the two crossing surfaces can
+ * never drift apart. A `char` needs no section format change — it rides the
+ * existing scalar encoding (kind byte plus prim name).
  */
-export function boundaryAbiValue(type: RhoType): RhoAbiValueType | undefined {
+export function boundaryAbiValue(type: RhoType, nested = false): RhoAbiValueType | undefined {
   if (type.kind === "prim") {
     if (RHO_SCALAR_TS_TYPES[type.name] !== undefined && type.name !== "unit") {
       return { kind: "scalar", name: type.name };
@@ -191,6 +315,63 @@ export function boundaryAbiValue(type: RhoType): RhoAbiValueType | undefined {
   if (type.kind === "bytes") return { kind: "bytes" };
   if (type.kind === "array" && type.elem.kind === "prim" && type.elem.name === "byte") {
     return { kind: "array-byte" };
+  }
+  if (nested) {
+    // Inside a composite: no Result (the throw mapping cannot nest), no
+    // weak reference (the host would read a borrow it does not own).
+    if (type.kind === "weak") return undefined;
+    if (type.kind === "enum" && type.def.genericBase === "Result") return undefined;
+    if (type.kind === "enum" && type.def.genericBase === "Option") {
+      // Option[Option[T]] collapses: both None and Some(None) read as null.
+      const inner = type.def.typeArgs?.[0];
+      if (inner === undefined || inner.kind === "enum" && inner.def.genericBase === "Option") return undefined;
+      const innerValue = boundaryAbiValue(inner, true);
+      return innerValue === undefined ? undefined : { kind: "option", size: type.def.size, tag: type.def.typeId, inner: innerValue };
+    }
+    if (type.kind === "struct") {
+      const fields: RhoAbiStructField[] = [];
+      for (const field of type.def.fields) {
+        const value = boundaryAbiValue(field.type, true);
+        if (value === undefined) return undefined;
+        fields.push({ name: field.name, offset: field.offset, value });
+      }
+      return { kind: "struct", name: type.def.name, size: type.def.size, tag: type.def.typeId, fields };
+    }
+    if (type.kind === "enum") {
+      const variants: RhoAbiEnumVariant[] = [];
+      for (const variant of type.def.variants) {
+        const payloads: RhoAbiEnumVariant["payloads"] = [];
+        for (const slot of variant.slots) {
+          const value = boundaryAbiValue(slot.type, true);
+          if (value === undefined) return undefined;
+          payloads.push({ offset: slot.offset, value });
+        }
+        variants.push({ name: variant.name, payloads });
+      }
+      return { kind: "enum", name: type.def.name, size: type.def.size, tag: type.def.typeId, variants };
+    }
+    return undefined;
+  }
+  if (type.kind === "enum") {
+    if (type.def.genericBase === "Option") {
+      const value = boundaryAbiValue(type, true);
+      return value !== undefined && value.kind === "option" ? value : undefined;
+    }
+    if (type.def.genericBase === "Result") {
+      const okType = type.def.typeArgs?.[0];
+      const errType = type.def.typeArgs?.[1];
+      if (okType === undefined || errType === undefined) return undefined;
+      const ok = boundaryAbiValue(okType, true);
+      const err = boundaryAbiValue(errType, true);
+      if (ok === undefined || err === undefined) return undefined;
+      return { kind: "result", size: type.def.size, tag: type.def.typeId, ok, err };
+    }
+    const value = boundaryAbiValue(type, true);
+    return value !== undefined && value.kind === "enum" ? value : undefined;
+  }
+  if (type.kind === "struct") {
+    const value = boundaryAbiValue(type, true);
+    return value !== undefined && value.kind === "struct" ? value : undefined;
   }
   return undefined;
 }
@@ -243,12 +424,56 @@ export function readRhoAbi(wasm: Uint8Array): RhoAbi | undefined {
     return text;
   };
 
-  /** Decode one boundary value: a kind byte, plus the scalar's name. */
+  /** Decode one boundary value: a kind byte, plus the kind's own payload. */
   const readValue = (): RhoAbiValueType => {
     const kind = KIND_BY_CODE[readByte()];
     if (kind === undefined) throw new AbiOverrun();
-    if (kind !== "scalar") return { kind };
-    return { kind, name: readName() };
+    if (kind === "scalar") return { kind, name: readName() };
+    if (kind === "string") return { kind: "string" };
+    if (kind === "bytes") return { kind: "bytes" };
+    if (kind === "array-byte") return { kind: "array-byte" };
+    if (kind === "struct") {
+      const name = readName();
+      const size = readU32();
+      const tag = readU32();
+      const count = readU32();
+      const fields: RhoAbiStructField[] = [];
+      for (let i = 0; i < count; i++) {
+        const fieldName = readName();
+        const offset = readU32();
+        fields.push({ name: fieldName, offset, value: readValue() });
+      }
+      return { kind, name, size, tag, fields };
+    }
+    if (kind === "enum") {
+      const name = readName();
+      const size = readU32();
+      const tag = readU32();
+      const count = readU32();
+      const variants: RhoAbiEnumVariant[] = [];
+      for (let i = 0; i < count; i++) {
+        const variantName = readName();
+        const payloadCount = readU32();
+        const payloads: RhoAbiEnumVariant["payloads"] = [];
+        for (let j = 0; j < payloadCount; j++) {
+          const offset = readU32();
+          payloads.push({ offset, value: readValue() });
+        }
+        variants.push({ name: variantName, payloads });
+      }
+      return { kind, name, size, tag, variants };
+    }
+    if (kind === "option") {
+      const size = readU32();
+      const tag = readU32();
+      return { kind, size, tag, inner: readValue() };
+    }
+    // kind === "result": the ok VALUE then the err VALUE.
+    const size = readU32();
+    const tag = readU32();
+    const ok = readValue();
+    const err = readValue();
+    return { kind, size, tag, ok, err };
   };
 
   try {

@@ -94,7 +94,7 @@ import {
   typeName,
   typesEqual,
 } from "./types.js";
-import { boundaryAbiValue } from "./abi.js";
+import { boundaryAbiValue, isObjectValue } from "./abi.js";
 import { KEYWORDS } from "./lexer.js";
 
 export interface TryInfo {
@@ -807,12 +807,14 @@ function overloadSigSpelling(name: string, sig: FnSignature): string {
 /**
  * The checks every root-module `pub fn` must pass before it becomes a wasm
  * export: the signature stays inside the boundary value set (scalars plus,
- * this milestone, `string`, `Bytes` and `Array[byte]`, which cross as
- * pointer/length pairs over the `rho_abi_alloc`/`rho_abi_free` ownership
- * contract — see `boundaryAbiValue` and wasm/emit.ts) and the name does not
- * collide with the module's own exports. Only the type errors and the name
- * collision are reported here; the caller has already rejected the generic
- * form.
+ * this milestone, `string`, `Bytes` and `Array[byte]` — pointer/length pairs
+ * over the `rho_abi_alloc`/`rho_abi_free` ownership contract — and the
+ * composite kinds `struct`, `enum`, `Option[T]` and `Result[T, E]`, which
+ * cross as the heap objects they already are, shaped by the section's v5
+ * records over `rho_abi_alloc_obj`/`rho_abi_free`; see `boundaryAbiValue`
+ * and wasm/emit.ts) and the name does not collide with the module's own
+ * exports. Only the type errors and the name collision are reported here;
+ * the caller has already rejected the generic form.
  */
 function exportSignatureDiagnostics(
   checker: Checker,
@@ -835,7 +837,7 @@ function exportSignatureDiagnostics(
       checker.error(
         exportRestriction(
           name,
-          `takes a '${typeName(param.type)}' parameter — exported parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes and Array[byte] so far`,
+          `takes a '${typeName(param.type)}' parameter — exported parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes, Array[byte], structs, enums, Option and Result so far`,
         ),
         param.nameSpan,
         "E0201",
@@ -853,7 +855,7 @@ function exportSignatureDiagnostics(
       checker.error(
         exportRestriction(
           name,
-          `returns '${typeName(returnType)}' — exported results support i32, i64, f32, f64, byte, bool, char, unit, string, Bytes and Array[byte] so far`,
+          `returns '${typeName(returnType)}' — exported results support i32, i64, f32, f64, byte, bool, char, unit, string, Bytes, Array[byte], structs, enums, Option and Result so far`,
         ),
         nameSpan,
         "E0201",
@@ -864,22 +866,26 @@ function exportSignatureDiagnostics(
 
 /**
  * The checks every extern declaration must pass before its call sites compile
- * to a wasm import: the signature stays inside the SAME boundary value set
- * the exports use (`boundaryAbiValue` — scalars plus `string`, `Bytes` and
- * `Array[byte]`), plus `unit` as a result. A rich value crosses as ONE wasm
- * i32 — the heap object's pointer, its length in the header at +12 — so the
- * import keeps the flat scalar shape an import section spells; the ownership
- * law is the export side's read backwards: a rich parameter is a BORROW (the
- * module owns the object, releases it through its own reference counting
- * after the call, and the host must not retain the pointer past the call),
- * and a rich result is a pointer the host allocated through the module's
- * exported `rho_abi_alloc` (0 reports allocation failure and the call site
- * traps — see wasm/abiwrappers.ts, wasm/emit.ts). Anything richer (a struct,
- * a tuple, `Result`, a wider array, a closure/fn-typed parameter) stays
- * rejected: `boundaryAbiValue` answers undefined for it and there is no
- * mapping layer to travel by. Each diagnostic names the offending parameter
- * (unlike the export wording, which names only the type): an extern's params
- * come from a signature the author wrote, and the fix is per parameter.
+ * to a wasm import: the signature stays inside the FLAT boundary value set
+ * (`boundaryAbiValue` — scalars plus `string`, `Bytes` and `Array[byte]`),
+ * plus `unit` as a result. A rich value crosses as ONE wasm i32 — the heap
+ * object's pointer, its length in the header at +12 — so the import keeps
+ * the flat scalar shape an import section spells; the ownership law is the
+ * export side's read backwards: a rich parameter is a BORROW (the module
+ * owns the object, releases it through its own reference counting after the
+ * call, and the host must not retain the pointer past the call), and a rich
+ * result is a pointer the host allocated through the module's exported
+ * `rho_abi_alloc` (0 reports allocation failure and the call site traps —
+ * see wasm/abiwrappers.ts, wasm/emit.ts). The composite kinds (`struct`,
+ * `enum`, `Option`, `Result`) cross on the EXPORT side (v5) but stay
+ * rejected here for now: an extern's composite parameter would hand the
+ * host a borrow of a whole object tree and its composite result would ask
+ * the host to build one — both valid future mappings, not yet wired through
+ * the glue's import wrappers. Anything richer still (a tuple, a wider
+ * array, a closure/fn-typed parameter) has no mapping layer to travel by.
+ * Each diagnostic names the offending parameter (unlike the export wording,
+ * which names only the type): an extern's params come from a signature the
+ * author wrote, and the fix is per parameter.
  */
 function externSignatureDiagnostics(
   checker: Checker,
@@ -890,7 +896,8 @@ function externSignatureDiagnostics(
 ): void {
   for (const param of params) {
     if (param.type.kind === "error") continue;
-    const ok = boundaryAbiValue(param.type) !== undefined;
+    const value = boundaryAbiValue(param.type);
+    const ok = value !== undefined && !isObjectValue(value);
     if (!ok) {
       checker.error(
         externRestriction(
@@ -905,10 +912,9 @@ function externSignatureDiagnostics(
   if (returnType.kind !== "error") {
     // A result may be any boundary value, or unit (nothing comes back — the
     // section simply omits it, which `boundaryAbiValue` does not cover).
-    const ok =
-      returnType.kind === "prim" && returnType.name === "unit"
-        ? true
-        : boundaryAbiValue(returnType) !== undefined;
+    const value =
+      returnType.kind === "prim" && returnType.name === "unit" ? undefined : boundaryAbiValue(returnType);
+    const ok = value === undefined ? returnType.kind === "prim" && returnType.name === "unit" : !isObjectValue(value);
     if (!ok) {
       checker.error(
         externRestriction(

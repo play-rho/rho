@@ -93,6 +93,7 @@ const INTERNAL_EXPORTS = new Set([
   "_start",
   "rho_abi_alloc",
   "rho_abi_free",
+  "rho_abi_alloc_obj",
 ]);
 
 /** Options of `walkDeclarableMethods` — all optional. */
@@ -113,13 +114,17 @@ export interface DeclarationWalkOptions {
 }
 
 /**
- * One declared export: the JS name and the parameter/result type texts, all
- * already mapped through the boundary table.
+ * One declared export: the JS name, the parameter/result type texts (all
+ * already mapped through the boundary table), and the RAW boundary values —
+ * the composite kinds carry their shape records, which a flavor that names
+ * its own types (the CLI's glue generator) reads instead of the flat texts.
  */
 interface DeclaredMethod {
   name: string;
   params: string[];
   result: string;
+  rawParams: RhoAbiValueType[];
+  rawResult?: RhoAbiValueType;
 }
 
 /**
@@ -195,7 +200,13 @@ function declarableMethods(
       continue;
     }
     taken.add(exp.name);
-    methods.push({ name: exp.name, params: paramTypes as string[], result: resultType });
+    methods.push({
+      name: exp.name,
+      params: paramTypes as string[],
+      result: resultType,
+      rawParams: exp.params,
+      ...(exp.result !== undefined ? { rawResult: exp.result } : {}),
+    });
   }
 
   // The imports: the raw boundary values, one entry per reachable extern.
@@ -306,3 +317,5 @@ export function generateDeclarations(
  */
 export { declarableMethods as walkDeclarableMethods };
 export type { DeclaredMethod as DeclaredMethodShape };
+/** Shared with the glue's declaration generator, which names composite types too. */
+export { TS_RESERVED, TS_IDENTIFIER };

@@ -52,7 +52,10 @@ describe("js-caller demo", () => {
       );
     }
     // The declarations are the glue's whole surface: load plus one method
-    // per exported pub fn, typed by the module's own rho_abi section.
+    // per exported pub fn, typed by the module's own rho_abi section — the
+    // composite cells included (a struct as an interface, an enum as a
+    // discriminated union, Option as `| null`, a Result's Err arm as a
+    // typed error).
     const dts = readFileSync(join(demoDir, "build", "app.d.ts"), "utf8");
     for (const line of [
       "export declare function load(source: BufferSource, options?: LoadOptions): Promise<RhoModule>;",
@@ -60,6 +63,19 @@ describe("js-caller demo", () => {
       "areaReport(arg0: number, arg1: number): string;",
       "pad(arg0: string, arg1: number): string;",
       "liveObjects(): number;",
+      "export interface Vec2 {",
+      "  dx: number;",
+      "  dy: number;",
+      "}",
+      "export type Hue =",
+      '  | { tag: "Named"; f0: string }',
+      '  | "Plain";',
+      "scale(arg0: Vec2, arg1: number): Vec2;",
+      "hueCode(arg0: Hue): number;",
+      "ratio(arg0: number): number | null;",
+      "safeHalf(arg0: number): number;",
+      "@throws RhoError<string>",
+      "export declare class RhoError<E = unknown> extends Error {",
     ]) {
       assert.ok(dts.includes(line), `build/app.d.ts must spell: ${line}`);
     }
@@ -74,6 +90,13 @@ describe("js-caller demo", () => {
         "distance(0, 0 -> 3, 4) = 5",
         'areaReport(2.5, 4)     = "19.6350"',
         'pad("rho", 8)          = "     rho"',
+        'scale({dx: 3, dy: 4}, 2)  = {"dx":6,"dy":8}',
+        'hueCode("Plain")          = 0',
+        "hueCode(Named cerulean)   = 8",
+        "hueCode(Named of scaled)  = 1",
+        "ratio(8), ratio(0)        = 12 null",
+        "safeHalf(9)               = 4.5",
+        'safeHalf(-4)              = RhoError: "negative input"',
         "liveObjects()          = 0",
         "",
       ].join("\n"),

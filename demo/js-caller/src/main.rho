@@ -32,3 +32,47 @@ pub fn pad(text: string, width: i32) -> string {
   s.width = width;
   fmt::str(text, s)
 }
+
+// The struct cell of the value-mapping table: a rho struct crosses as a
+// plain JS object, field by field, and comes back the same way.
+struct Vec2 {
+  dx: f64,
+  dy: f64,
+}
+
+// The enum cell: one payload-less variant (its name string in JS) and one
+// payload variant (a tagged object, { tag: "Named", f0: ... }).
+enum Hue {
+  Named(string),
+  Plain,
+}
+
+pub fn scale(v: Vec2, k: f64) -> Vec2 {
+  Vec2 { dx: v.dx * k, dy: v.dy * k }
+}
+
+pub fn hueCode(h: Hue) -> i32 {
+  match h {
+    Hue::Named(text) => text.len(),
+    Hue::Plain => 0,
+  }
+}
+
+// The absence cell: Option[i32] is number | null to the caller.
+pub fn ratio(v: i32) -> Option[i32] {
+  if v != 0 {
+    Some(100 / v)
+  } else {
+    None
+  }
+}
+
+// The failure cell: Result[f64, string] resolves Ok and throws an RhoError
+// carrying the Err payload.
+pub fn safeHalf(v: f64) -> Result[f64, string] {
+  if v < 0.0 {
+    Result::Err("negative input")
+  } else {
+    Result::Ok(v / 2.0)
+  }
+}

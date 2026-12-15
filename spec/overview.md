@@ -988,18 +988,24 @@ The root file is the module's public surface:
 - Every **root-file** `pub fn` becomes an export under its own name, its
   signature restricted to the boundary value set (scalars, plus `string`,
   `Bytes` and `Array[byte]`, which cross as pointer and length through the
-  module's exported `rho_abi_alloc`/`rho_abi_free`; anything richer is rejected
-  at the build, naming the parameter). A `pub fn` in an imported file or a
+  module's exported `rho_abi_alloc`/`rho_abi_free`, plus — rho_abi v5 — the
+  composite kinds `struct`, `enum`, `Option[T]` and `Result[T, E]`, which
+  cross as the heap objects they already are, shaped by the section's own
+  records through `rho_abi_alloc_obj`/`rho_abi_free`; a nested `Result` and
+  an `Option[Option[T]]` stay outside, and anything richer is rejected at
+  the build, naming the parameter). A `pub fn` in an imported file or a
   dependency stays internal: import it and reach it through the root's own
   exported API. `pub` marks exports from the root file only — the file a host
   compiled for is the file whose API a host sees.
 - Every module exports `memory` and the leak counter `__rho_live_objects`
   (`() -> i32`): a host's exit-time leak check is one call.
 - Custom sections: a standard `name` section (module and function names, for
-  engines' crash reports) and rho's `rho_abi` section — format version 4 —
-  carrying the compiler version, every export's boundary signature, and the
-  import surface (one entry per reachable `extern`). The section is what the
-  generated declarations and glue are derived from, and what lets a host reject
+  engines' crash reports) and rho's `rho_abi` section — format version 5 —
+  carrying the compiler version, every export's boundary signature (the
+  composite kinds carry their shape records: name, size, type tag, fields
+  and variants with absolute offsets), and the import surface (one entry per
+  reachable `extern`). The section is what the generated declarations and
+  glue are derived from, and what lets a host reject
   a mismatched module (`RhoAbiMismatch`) instead of misreading its memory.
 
 A library build — no `main` anywhere — exports its `pub fns` and those helpers

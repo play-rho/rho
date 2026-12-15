@@ -4,13 +4,15 @@
 exports a JavaScript caller loads and calls with real values, written the way
 an installed user writes it.
 
-The rho side is three files. `src/main.rho` is the entry: its three `pub fn`s
-are the wasm exports (`distance`, `areaReport`, `pad`), and its `main` runs
-the report a `rho run` shows. `src/geom.rho` and `src/format.rho` are the
-units it imports by relative path (`geom::hypot`, `format::fixed`) — and the
-formatting rules come from the toolchain's std: the entry imports
-`"std/fmt"`, the units import `"std/fmt"` and `"std/math"`, the same
-first-class std imports every host registers.
+The rho side is three files. `src/main.rho` is the entry: its `pub fn`s are
+the wasm exports — the scalar/string cells (`distance`, `areaReport`, `pad`)
+and the composite value-mapping cells (`scale` takes and returns a `Vec2`
+struct, `hueCode` an enum, `ratio` an `Option[i32]`, `safeHalf` a
+`Result[f64, string]`) — and its `main` runs the report a `rho run` shows.
+`src/geom.rho` and `src/format.rho` are the units it imports by relative path
+(`geom::hypot`, `format::fixed`) — and the formatting rules come from the
+toolchain's std: the entry imports `"std/fmt"`, the units import `"std/fmt"`
+and `"std/math"`, the same first-class std imports every host registers.
 
 ## The installed story
 
@@ -35,16 +37,25 @@ const app = await load(await readFile("./build/app.wasm"));
 app.distance(0, 0, 3, 4); // 5 — JS numbers in, f64 out
 app.areaReport(2.5, 4); // "19.6350" — a rho string crosses as a JS string
 app.pad("rho", 8); // "     rho"
+app.scale({ dx: 3, dy: 4 }, 2); // { dx: 6, dy: 8 } — a struct, field by field
+app.hueCode("Plain"); // 0 — a payload-less variant is its name string
+app.hueCode({ tag: "Named", f0: "cerulean" }); // 8 — a payload variant, tagged
+app.ratio(8); // 12 — Option[i32] is number | null (ratio(0) reads null)
+app.safeHalf(9); // 4.5 — Result[f64, string] resolves the Ok arm
+// safeHalf(-4) throws RhoError with payload "negative input" — the Err arm.
 app.liveObjects(); // the module's leak counter, 0 after clean calls
 ```
 
 The declarations are what types the caller: `caller.mjs` carries
 `// @ts-check`, `tsc -p .` (this directory's tsconfig) resolves
 `./build/app.js` to `build/app.d.ts`, and a mis-typed call — `app.pad("x",
-2)` assigned to a `number` — is a compile error naming the types. The whole
-boundary mapping (numbers/`bigint`/`boolean`, strings, byte buffers, view
-mode, char mapping) is the `rho build --web` glue documented in the
-repository README's interop section.
+2)` assigned to a `number` — is a compile error naming the types. The
+composite values are named types in the same file: `Vec2` an interface, `Hue`
+a discriminated union, `Option` as `T | null`, and the Err arm a
+`RhoError<string>` in a `@throws` doc. The whole boundary mapping
+(numbers/`bigint`/`boolean`, strings, byte buffers, structs, enums, Option,
+Result, view mode, char mapping) is the `rho build --web` glue documented in
+the repository README's interop section.
 
 ## How this repository verifies it
 
@@ -56,7 +67,9 @@ installed into an isolated prefix, serves the same std and runs the same
 build). `pnpm test` then runs `tools/jscaller.test.mjs`, which:
 
 - builds with `node demo/js-caller/build.mjs` and expects the three
-  artifacts (`build/app.wasm`, `build/app.js`, `build/app.d.ts`);
+  artifacts (`build/app.wasm`, `build/app.js`, `build/app.d.ts`), the
+  declarations spelling the struct interface, the enum union and the
+  `RhoError` class;
 - runs `node demo/js-caller/caller.mjs` and pins its output lines, including
   `liveObjects() = 0`;
 - type-checks `caller.mjs` against the generated declarations (`tsc -p .`),

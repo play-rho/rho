@@ -151,7 +151,7 @@ export interface EmitOptions {
 // the host shims.
 import { RHO_ABI_VERSION } from "../host.js";
 import { ABI_VALUE_KIND_CODES, boundaryAbiValue, RhoAbiValueType } from "../abi.js";
-import { emitRhoAbiAllocBody } from "./abiwrappers.js";
+import { emitRhoAbiAllocBody, emitRhoAbiAllocObjBody } from "./abiwrappers.js";
 
 import {
   InterpPieceKind,
@@ -549,6 +549,13 @@ const FN_RHO_BYTES_NEW_CAP = 47;
  */
 const FN_RHO_CLASS_SIZE = 48;
 const FN_RHO_CLASS_INDEX = 49;
+/**
+ * The composite boundary's host-side shell allocator (see abiwrappers.ts):
+ * `(size, tag) -> ptr`, the ordinary `rho_alloc` handed through, included
+ * and exported only when an export's signature carries one of the composite
+ * kinds (`struct`, `enum`, `option`, `result` — rho_abi v5).
+ */
+const FN_RHO_ABI_ALLOC_OBJ = 50;
 
 /**
  * Imported functions come first in the function index space: up to the four
@@ -8284,6 +8291,7 @@ const RUNTIME_DEPS: number[][] = [
   /* 47 rho_bytes_new_cap */ [0, 5],
   /* 48 __rho_class_size */ [],
   /* 49 __rho_class_index */ [],
+  /* 50 rho_abi_alloc_obj */ [0], // the ordinary allocator alone
 ];
 
 /** Does the module dispose weak-typed slots anywhere (struct fields, enum
@@ -8612,6 +8620,10 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     // carry the cold copies.
     ["__rho_class_size", [I], [I], true],
     ["__rho_class_index", [I], [I], true],
+    // The composite boundary's shell allocator (see wasm/abiwrappers.ts):
+    // (size, tag) -> ptr, the ordinary allocator handed through — exported
+    // only when an export's signature carries a struct/enum/Option/Result.
+    ["rho_abi_alloc_obj", [I, I], [I], true],
   ];
 
   // Helpers for text. Each is included only when the program calls it. They
@@ -9210,6 +9222,9 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   // them. Seeds pull `rho_alloc`/`rho_raw_alloc` in through RUNTIME_DEPS.
   let hasRichBoundary = false;
   let hasRichExternResult = false;
+  let hasObjBoundary = false;
+  const isComposite = (value: RhoAbiValueType): boolean =>
+    value.kind === "struct" || value.kind === "enum" || value.kind === "option" || value.kind === "result";
   const richResultOf = (fn: IrFunc): boolean => {
     const value =
       fn.retType.kind === "prim" && fn.retType.name === "unit" ? undefined : boundaryAbiValue(fn.retType);
@@ -9225,6 +9240,26 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
       richResultOf(fn)
     ) {
       hasRichBoundary = true;
+      break;
+    }
+  }
+  // A composite value (struct/enum/Option/Result — v5) crosses as an object
+  // the host builds or reads, so its exports also carry the shell allocator
+  // `rho_abi_alloc_obj` (the buffer kinds need only the plain `rho_abi_alloc`).
+  // Scanned over every export, independent of the rich scan above: the first
+  // rich export may be a plain string one while a later one is composite.
+  for (const fn of keptFuncs) {
+    if (fn.exported !== true || fn.name === "main") continue;
+    const value =
+      fn.retType.kind === "prim" && fn.retType.name === "unit" ? undefined : boundaryAbiValue(fn.retType);
+    if (
+      fn.params.some((p) => {
+        const pv = boundaryAbiValue(p.type);
+        return pv !== undefined && isComposite(pv);
+      }) ||
+      (value !== undefined && isComposite(value))
+    ) {
+      hasObjBoundary = true;
       break;
     }
   }
@@ -9247,6 +9282,11 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     // The free side is the runtime's own disposal walk, exported under its
     // boundary name — no second body to include.
     called.add("rho_drop");
+  }
+  if (hasObjBoundary) {
+    // The composite kinds' shell allocator (see wasm/abiwrappers.ts); it
+    // pulls `rho_alloc` in through RUNTIME_DEPS.
+    called.add("rho_abi_alloc_obj");
   }
   if (hasRichExternResult) {
     // Every call site of a rich-result extern checks the returned pointer
@@ -9328,6 +9368,7 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     // helpers (the param doubles as the scratch local).
     emitRhoClassSizeBody,
     emitRhoClassIndexBody,
+    () => emitRhoAbiAllocObjBody((name) => funcIndices.get(name)!),
   ];
   if (fixedBodyEmitters.length !== runtimeDefs.length) {
     throw new Error("internal: fixed runtime body list and signature list disagree");
@@ -9723,6 +9764,17 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
       sig: { params: [{ kind: "scalar", name: "i32" }] },
     });
   }
+  if (hasObjBoundary) {
+    exports.push({
+      name: "rho_abi_alloc_obj",
+      kind: ExportKind.Func,
+      index: funcIndices.get("rho_abi_alloc_obj")!,
+      sig: {
+        params: [{ kind: "scalar", name: "i32" }, { kind: "scalar", name: "i32" }],
+        result: { kind: "scalar", name: "i32" },
+      },
+    });
+  }
   const mainIdx = funcIndices.get("main");
   if (mainIdx !== undefined) {
     const mainIr = allFuncs.get("main")!;
@@ -9899,11 +9951,41 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   // every reachable `extern` declaration with its boundary signature keyed
   // by the (module, field) pair the import section carries — a binding
   // generator types the host functions from the module alone. A mismatched
-  // glue and module fail loudly here instead of corrupting memory.
+  // glue and module fail loudly here instead of corrupting memory. Version 5
+  // grows the composite kinds, whose values carry their own shape records
+  // (fields/variants with absolute offsets, the object's size and runtime
+  // type tag for `rho_abi_alloc_obj`) — recursive, so the writer caps the
+  // depth as a self-check: a layout is finite by construction (fields embed
+  // by value), and a deeper shape is an internal error, not silent garbage.
   const abiPayload = new ByteWriter();
-  const abiValue = (value: RhoAbiValueType): void => {
+  const abiValue = (value: RhoAbiValueType, depth = 0): void => {
+    if (depth > 64) throw new Error("internal: boundary value shape nests past the section writer's depth cap");
     abiPayload.byte(ABI_VALUE_KIND_CODES[value.kind]);
-    if (value.kind === "scalar") abiPayload.name(value.name ?? "");
+    if (value.kind === "scalar") {
+      abiPayload.name(value.name ?? "");
+    } else if (value.kind === "struct") {
+      abiPayload.name(value.name).u32(value.size).u32(value.tag).u32(value.fields.length);
+      for (const field of value.fields) {
+        abiPayload.name(field.name).u32(field.offset);
+        abiValue(field.value, depth + 1);
+      }
+    } else if (value.kind === "enum") {
+      abiPayload.name(value.name).u32(value.size).u32(value.tag).u32(value.variants.length);
+      for (const variant of value.variants) {
+        abiPayload.name(variant.name).u32(variant.payloads.length);
+        for (const payload of variant.payloads) {
+          abiPayload.u32(payload.offset);
+          abiValue(payload.value, depth + 1);
+        }
+      }
+    } else if (value.kind === "option") {
+      abiPayload.u32(value.size).u32(value.tag);
+      abiValue(value.inner, depth + 1);
+    } else if (value.kind === "result") {
+      abiPayload.u32(value.size).u32(value.tag);
+      abiValue(value.ok, depth + 1);
+      abiValue(value.err, depth + 1);
+    }
   };
   abiPayload.u32(RHO_ABI_VERSION);
   abiPayload.name(opts?.compilerVersion ?? "");

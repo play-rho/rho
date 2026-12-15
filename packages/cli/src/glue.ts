@@ -53,6 +53,52 @@
  * included), and a result outside the Unicode scalar range reads as U+FFFD,
  * the same non-fatal law the string decode has.
  *
+ * THE VALUE MAPPING TABLE (todo.md 2.1, the glue flavor; the rho_abi v5
+ * composite kinds included). One table, every cell round-trip-tested:
+ *
+ *   rho                        JavaScript                        declaration
+ *   -------------------------  -------------------------------   ------------------------------
+ *   i32, byte                  number (range-checked)            number
+ *   i64                        bigint (exact)                    bigint
+ *   f32, f64                   number (NaN/±Infinity pass)       number
+ *   bool                       boolean                           boolean
+ *   char                       code point number, or a           number | string ([web.chars])
+ *                              one-character string
+ *   unit                       undefined                         void
+ *   string                     string (UTF-8 on the wire)        string
+ *   Bytes, Array[byte]         Uint8Array (copy, or view)        Uint8Array
+ *   struct S                   plain object, field by field,     interface S
+ *                              nested included
+ *   enum E                     payload-less variant: the         type E = discriminated union
+ *                              variant name as a string;
+ *                              payload variant: a tagged
+ *                              object { tag: "name", f0, f1 }
+ *   Option[T]                  Some -> T, None -> null           T | null
+ *   Result[T, E]               result: Ok -> T, Err -> throws    T (@throws RhoError<E>);
+ *                              RhoError (name "RhoError",        parameter: T | RhoError<E>
+ *                              payload = the converted E);
+ *                              parameter: T, or a RhoError
+ *                              handing an Err arm back
+ *
+ * Composite values cross as the heap objects rho already stores them as —
+ * one pointer at the wasm level — built from JS objects through the
+ * module's `rho_abi_alloc_obj(size, tag)` shell allocator (fields and
+ * variant slots written at the offsets the section's shape records name; a
+ * heap-typed field is itself an object allocated first through
+ * `rho_abi_alloc` or a recursive `rho_abi_alloc_obj`) and read back by the
+ * same records before one `rho_abi_free` of the root releases the whole
+ * tree (the runtime's disposal walk frees the nested objects). The section
+ * (rho_abi version 5) records each composite's shape — name, size, runtime
+ * type tag, fields/variants with absolute offsets, inner values recursively
+ * — so the glue never re-implements the layout rules. Refusals keep to the
+ * boundary's law: a nested Result stays outside the boundary set entirely
+ * (the checker rejects the signature — an Err has no throw to ride inside
+ * an object), and Option does not wrap Option (both arms would read as
+ * null). `char` fields inside a composite always map to code point numbers;
+ * the [web.chars] configuration applies to an export's top-level values.
+ * Payload-variant field names are positional (`f0`, `f1`, ...) — rho
+ * payloads carry no names to carry over.
+ *
  * Imports: a module that declares none instantiates with an empty import
  * object; a program's WASI shims (`proc_exit`, `fd_write`, `fd_read`) and the
  * `rho.oom` hook are built exactly when the module declares them (the CLI
@@ -84,8 +130,12 @@
 
 import {
   ABI_VALUE_KIND_CODES,
+  isObjectValue,
+  RHO_SCALAR_TS_TYPES,
   readRhoAbi,
   rhoValueTsType,
+  TS_IDENTIFIER,
+  TS_RESERVED,
   walkDeclarableMethods,
   type RhoAbi,
   type RhoAbiExport,
@@ -192,6 +242,100 @@ function isBufferKind(value: RhoAbiValueType | undefined): boolean {
 /** True when the boundary value is a char. */
 function isChar(value: RhoAbiValueType | undefined): boolean {
   return value !== undefined && value.kind === "scalar" && value.name === "char";
+}
+
+/**
+ * The human phrase a composite boundary value expects, for the TypeError
+ * text (embedded in the descriptor as `x`, so the generated validator never
+ * rebuilds one). The phrases name the type and spell the exact shape, so a
+ * wrong object is refused with a message that says what to pass instead.
+ */
+function descExpected(value: RhoAbiValueType): string {
+  if (value.kind === "struct") {
+    const fields = value.fields.map((f) => f.name);
+    return `a ${value.name} object with exactly the fields ${fields.join(", ")}`;
+  }
+  if (value.kind === "enum") {
+    const bare = value.variants.filter((v) => v.payloads.length === 0).map((v) => JSON.stringify(v.name));
+    const tagged = value.variants.filter((v) => v.payloads.length > 0).map((v) => v.name);
+    const parts: string[] = [];
+    if (bare.length > 0) parts.push(`a variant name string (${bare.join(" or ")})`);
+    if (tagged.length > 0) parts.push(`a tagged object { tag: "name", f0, ... } (${tagged.join(", ")})`);
+    return `a ${value.name} value — ${parts.join(", or ")}`;
+  }
+  if (value.kind === "option") {
+    return `${descExpected(value.inner)} or null`;
+  }
+  if (value.kind === "result") {
+    return `an Ok payload (${descExpected(value.ok)}) or a RhoError carrying the Err payload (${descExpected(value.err)})`;
+  }
+  return "a value this module's boundary table maps";
+}
+
+/** The scalar phrase a leaf descriptor validates with (mirrors `expectedOf`). */
+const LEAF_EXPECTED: Readonly<Record<string, string>> = {
+  i32: expectedOf({ kind: "scalar", name: "i32" }),
+  i64: expectedOf({ kind: "scalar", name: "i64" }),
+  f32: expectedOf({ kind: "scalar", name: "f32" }),
+  f64: expectedOf({ kind: "scalar", name: "f64" }),
+  byte: expectedOf({ kind: "scalar", name: "byte" }),
+  char: expectedOf({ kind: "scalar", name: "char" }),
+  bool: expectedOf({ kind: "scalar", name: "bool" }),
+  string: expectedOf({ kind: "string" }),
+  bytes: expectedOf({ kind: "bytes" }),
+  "array-byte": expectedOf({ kind: "array-byte" }),
+};
+
+/**
+ * The JS descriptor literal for one boundary value (the composite kinds
+ * recursively): `k` is the kind, `x` the TypeError phrase a composite
+ * validates with, and the shape records spell exactly what the section
+ * carries — struct fields as [name, offset, value], enum variants as
+ * [name, [offset, value] slots] (a variant's tag is its index), option as
+ * `in`, result as `ok`/`err`. The generated check/build/read helpers walk
+ * these literals; the data is static, so the runtime cost is a property
+ * read per node.
+ */
+function descNode(value: RhoAbiValueType): unknown {
+  if (value.kind === "scalar" || value.kind === "string" || value.kind === "bytes" || value.kind === "array-byte") {
+    return { k: value.kind === "scalar" ? (value.name ?? "i32") : value.kind };
+  }
+  if (value.kind === "struct") {
+    return {
+      k: "struct",
+      n: value.name,
+      s: value.size,
+      t: value.tag,
+      x: descExpected(value),
+      f: value.fields.map((f) => [f.name, f.offset, descNode(f.value)]),
+    };
+  }
+  if (value.kind === "enum") {
+    return {
+      k: "enum",
+      n: value.name,
+      s: value.size,
+      t: value.tag,
+      x: descExpected(value),
+      v: value.variants.map((v) => [v.name, v.payloads.map((p) => [p.offset, descNode(p.value)])]),
+    };
+  }
+  if (value.kind === "option") {
+    return { k: "option", n: "Option", s: value.size, t: value.tag, x: descExpected(value), in: descNode(value.inner) };
+  }
+  return {
+    k: "result",
+    n: "Result",
+    s: value.size,
+    t: value.tag,
+    x: descExpected(value),
+    ok: descNode(value.ok),
+    err: descNode(value.err),
+  };
+}
+
+function descLiteral(value: RhoAbiValueType): string {
+  return JSON.stringify(descNode(value));
 }
 
 /**
@@ -366,6 +510,89 @@ export interface GlueDeclarationOptions {
 }
 
 /**
+ * The declaration-side namer for composite boundary values: deduplicates a
+ * module's structs and enums into TypeScript type names (the declared name,
+ * sanitized to an identifier, collisions suffixed `_2`, `_3`, ...) and
+ * records the `interface`/`type` lines each name declares. A `Result` never
+ * names a type of its own — it spells as the Ok arm's type (results) or
+ * `T | RhoError<E>` (parameters), the mapping table's row.
+ */
+class CompositeTsTypes {
+  /** Names taken across the whole generated file (the module's own first). */
+  private readonly taken = new Set<string>(["RhoModule", "RhoError", "RhoImports", "LoadOptions"]);
+  /** JSON key of a composite descriptor -> its TypeScript type name. */
+  private readonly byKey = new Map<string, string>();
+  /** The `export interface`/`export type` lines, in first-use order. */
+  readonly decls: string[] = [];
+  /** True once a Result-shaped value crossed (the RhoError class is emitted). */
+  hasResult = false;
+
+  /** Sanitize a declared rho name into a TypeScript type name, uniquely. */
+  private intern(rawName: string, key: string): string {
+    const known = this.byKey.get(key);
+    if (known !== undefined) return known;
+    let name = rawName.replace(/[^A-Za-z0-9_$]/g, "_");
+    if (/^[0-9]/.test(name)) name = `_${name}`;
+    if (TS_RESERVED.has(name)) name = `${name}_`;
+    let candidate = name;
+    for (let i = 2; this.taken.has(candidate); i++) candidate = `${name}_${i}`;
+    this.taken.add(candidate);
+    this.byKey.set(key, candidate);
+    return candidate;
+  }
+
+  /** The TypeScript type text for one boundary value, registering declarations. */
+  type(value: RhoAbiValueType): string {
+    if (value.kind === "scalar") return RHO_SCALAR_TS_TYPES[value.name ?? ""] ?? "number";
+    if (value.kind === "string") return "string";
+    if (value.kind === "bytes" || value.kind === "array-byte") return "Uint8Array";
+    if (value.kind === "struct") {
+      const key = JSON.stringify(value);
+      const name = this.intern(value.name, key);
+      if (!this.decls.some((line) => line.startsWith(`export interface ${name} `))) {
+        const fields = value.fields.map((f) => {
+          const keyOk = TS_IDENTIFIER.test(f.name) && !TS_RESERVED.has(f.name);
+          return `  ${keyOk ? f.name : JSON.stringify(f.name)}: ${this.type(f.value)};`;
+        });
+        this.decls.push(`export interface ${name} {`, ...fields, "}");
+      }
+      return name;
+    }
+    if (value.kind === "enum") {
+      const key = JSON.stringify(value);
+      const name = this.intern(value.name, key);
+      if (!this.decls.some((line) => line === `export type ${name} =`)) {
+        const members = value.variants.map((v) => {
+          if (v.payloads.length === 0) return JSON.stringify(v.name);
+          const fields = v.payloads.map((p, i) => `f${i}: ${this.type(p.value)}`).join("; ");
+          return `{ tag: ${JSON.stringify(v.name)}; ${fields} }`;
+        });
+        this.decls.push(`export type ${name} =`);
+        members.forEach((member, i) => {
+          this.decls.push(i === members.length - 1 ? `  | ${member};` : `  | ${member}`);
+        });
+      }
+      return name;
+    }
+    if (value.kind === "option") {
+      return `${this.type(value.inner)} | null`;
+    }
+    // result: the Err arm rides the RhoError class, its payload the type arg.
+    this.hasResult = true;
+    return `${this.type(value.ok)} | RhoError<${this.type(value.err)}>`;
+  }
+
+  /** The result-side spelling: an Ok value; the Err arm is the throw. */
+  resultType(value: RhoAbiValueType): { text: string; errText?: string } {
+    if (value.kind !== "result") return { text: this.type(value) };
+    this.hasResult = true;
+    const ok = this.type(value.ok);
+    const err = this.type(value.err);
+    return { text: ok, errText: err };
+  }
+}
+
+/**
  * The glue-flavored declarations: an async `load()` resolving to a
  * `RhoModule` object with one method per export plus a `liveObjects()` leak
  * counter and — when any export crosses a buffer result as a view — a
@@ -379,7 +606,10 @@ export interface GlueDeclarationOptions {
  * glue rather than in the compiler. The per-export configuration is applied
  * on top of the boundary table's spellings: a char position with the string
  * mapping spells `string`, a view-mode method carries the lifetime law in
- * its doc comment.
+ * its doc comment. Composite values spell through their section shapes: a
+ * struct an `interface`, an enum a discriminated union, `Option[T]` as
+ * `T | null`, and a `Result` as the Ok arm with a `@throws` doc (parameters
+ * take `T | RhoError<E>`, the Err arm handed back as the class).
  *
  * Exported so a host embedding the glue — `@play-rho/vite-plugin` does —
  * spells its import surface from the same law instead of re-reading the ABI.
@@ -397,23 +627,52 @@ export function generateGlueDeclarations(
     lines.push(`// Module: ${opts.moduleName}.`);
   }
   const hasViews = opts?.views !== undefined && [...opts.views.values()].some((v) => v.result);
+  const types = new CompositeTsTypes();
   const declared = walked.methods.map((method) => {
     const charInfo = opts?.charStrings?.get(method.name);
-    const params = method.params.map(
-      (t, i) => (charInfo !== undefined && charInfo.params.includes(i) && t === "number" ? "string" : t),
-    );
+    const rawParam = (i: number): RhoAbiValueType | undefined => method.rawParams[i];
+    const params = method.params.map((t, i) => {
+      const raw = rawParam(i);
+      // A composite parameter spells through its shape (the char mapping is
+      // a top-level scalar configuration and never meets one).
+      if (raw !== undefined && isObjectValue(raw)) return types.type(raw);
+      return charInfo !== undefined && charInfo.params.includes(i) && t === "number" ? "string" : t;
+    });
     const viewInfo = opts?.views?.get(method.name);
     // A view-mode result keeps its copy-mode type's identity (a typed array
     // over module memory) but spells the shape the payload's own law gives
     // it: byte-packed Bytes and byte-packed Array[byte] are both a
     // Uint8Array (one byte per element).
-    const result =
-      viewInfo !== undefined && viewInfo.result && viewInfo.resultKind === "array-byte"
-        ? "Uint8Array"
-        : charInfo !== undefined && charInfo.result && method.result === "number"
-          ? "string"
-          : method.result;
+    let result = method.result;
+    let throwsDoc: string | undefined;
+    if (method.rawResult !== undefined && isObjectValue(method.rawResult)) {
+      if (method.rawResult.kind === "result") {
+        const spelled = types.resultType(method.rawResult);
+        result = spelled.text;
+        if (spelled.errText !== undefined) {
+          throwsDoc = `RhoError<${spelled.errText}>`;
+        }
+      } else {
+        result = types.type(method.rawResult);
+      }
+    } else {
+      result =
+        viewInfo !== undefined && viewInfo.result && viewInfo.resultKind === "array-byte"
+          ? "Uint8Array"
+          : charInfo !== undefined && charInfo.result && method.result === "number"
+            ? "string"
+            : method.result;
+    }
     const docs: string[] = [];
+    if (throwsDoc !== undefined) {
+      docs.push(
+        "  /** @throws " +
+          throwsDoc +
+          " when the result is Err — the Err payload rides the error's `payload`",
+        "   *  property, converted by the boundary's rules; an Ok resolves to the value.",
+        "   */",
+      );
+    }
     if (viewInfo !== undefined && viewInfo.result) {
       docs.push(
         "  /** Zero-copy view over module memory: valid until a call that may grow memory",
@@ -433,7 +692,30 @@ export function generateGlueDeclarations(
     return [...docs, `  ${method.name}(${params.map((t, i) => `arg${i}: ${t}`).join(", ")}): ${result};`];
   });
 
-  if (walked.methods.length > 0) lines.push("");
+  if (types.decls.length > 0 || types.hasResult) {
+    lines.push("");
+    lines.push("// The composite boundary values this module's signatures name (rho_abi v5):");
+    lines.push("// a struct as an interface, an enum as a discriminated union (payload-less");
+    lines.push("// variants are their name strings), Option as `T | null`, and a Result's Err");
+    lines.push("// arm as the RhoError class below.");
+    lines.push(...types.decls);
+    if (types.hasResult) {
+      lines.push(
+        "/**",
+        " * The typed error an export's Err arm throws (and a parameter's Err arm hands",
+        " * back): the stable `name` is \"RhoError\" and `payload` carries the converted",
+        " * Err value, per the module's own signature.",
+        " */",
+        "export declare class RhoError<E = unknown> extends Error {",
+        '  name: "RhoError";',
+        "  payload: E;",
+        "  constructor(payload: E, message?: string);",
+        "}",
+      );
+    }
+  }
+
+  if (walked.methods.length > 0 || types.decls.length > 0) lines.push("");
   lines.push("export interface RhoModule {");
   lines.push(...declared.flat());
   if (hasViews) {
@@ -580,6 +862,48 @@ export function generateGlue(
   const importByKey = new Map<string, RhoAbiImport>();
   for (const imp of abi.imports) importByKey.set(`${imp.module}.${imp.name}`, imp);
 
+  // The composite boundary values (rho_abi v5), per declared export: the
+  // deduped descriptor-const name for each composite parameter and for the
+  // result, plus the flags the runtime blocks and the RhoError class hang
+  // off. Everything derives from the section's own shape records — the same
+  // source the declarations read, so JS and .d.ts cannot drift apart.
+  const descConsts = new Map<string, string>();
+  const descLiterals = new Map<string, string>();
+  const descOf = (value: RhoAbiValueType): string => {
+    const key = JSON.stringify(value);
+    let name = descConsts.get(key);
+    if (name === undefined) {
+      name = `T${descConsts.size}`;
+      descConsts.set(key, name);
+      descLiterals.set(name, descLiteral(value));
+    }
+    return name;
+  };
+  interface CompositeInfo {
+    /** Per-parameter descriptor-const name, or undefined for a non-composite. */
+    params: (string | undefined)[];
+    /** The result's descriptor-const name and kind, when composite. */
+    result?: { name: string; kind: "struct" | "enum" | "option" | "result" };
+  }
+  const compositeInfo = new Map<string, CompositeInfo>();
+  let hasComposites = false;
+  let hasResultClass = false;
+  for (const exp of abi.exports) {
+    if (exp.kind !== "fn" || !declaredNames.has(exp.name)) continue;
+    const params = exp.params.map((p) => (isObjectValue(p) ? descOf(p) : undefined));
+    const result =
+      exp.result !== undefined && isObjectValue(exp.result)
+        ? { name: descOf(exp.result), kind: exp.result.kind as "struct" | "enum" | "option" | "result" }
+        : undefined;
+    if (params.some((p) => p !== undefined) || result !== undefined) {
+      compositeInfo.set(exp.name, { params, ...(result !== undefined ? { result } : {}) });
+      hasComposites = true;
+      if (result?.kind === "result" || exp.params.some((p, i) => params[i] !== undefined && p.kind === "result")) {
+        hasResultClass = true;
+      }
+    }
+  }
+
   const lines: string[] = [];
   const emit = (line = ""): void => void lines.push(line);
 
@@ -602,6 +926,19 @@ export function generateGlue(
   emit("//   the header, copies the bytes out (string decode is non-fatal: invalid");
   emit("//   UTF-8 reads as U+FFFD), then releases the object with");
   emit("//   rho_abi_free(ptr) — the module's own drop, one call, exactly once.");
+  emit("// - A COMPOSITE value (struct / enum / Option / Result — rho_abi v5)");
+  emit("//   crosses as the heap object it already is: one pointer. A parameter");
+  emit("//   object is built through rho_abi_alloc_obj(size, tag) — the shape");
+  emit("//   records below carry the size, the runtime type tag and every");
+  emit("//   field/variant offset — with heap-typed fields allocated first");
+  emit("//   (rho_abi_alloc for the buffer kinds, recursively alloc_obj for the");
+  emit("//   composite ones); a result is read through the same records and");
+  emit("//   released with one rho_abi_free of the root, whose disposal walk frees");
+  emit("//   the nested objects. An Option reads None as null; a Result result");
+  emit('//   throws RhoError (name "RhoError", payload = the converted Err value)');
+  emit("//   on the Err tag, and a Result parameter takes a RhoError to hand an");
+  emit("//   Err arm back. Every composite argument is validated recursively");
+  emit("//   (field by field, variant slot by slot) before anything allocates.");
   emit("// - A char value rides a wasm i32: its Unicode scalar value. The default");
   emit("//   mapping is the code point number; an export with the string mapping");
   emit("//   takes a string of exactly one code point and returns one-character");
@@ -651,6 +988,20 @@ export function generateGlue(
   const importPairs = imports.map((imp) => [imp.module, imp.name] as const);
   emit(`const IMPORTS = ${JSON.stringify(importPairs.map((p) => [p[0], p[1]]))};`);
   emit("");
+  // The typed Err carrier, one class per glue module (a top-level export, so
+  // a caller's `instanceof` and a parameter's Err arm share one identity).
+  // `payload` is the converted Err value the module's signature names; the
+  // message is a summary, the payload is the data.
+  if (hasResultClass) {
+    emit("export class RhoError extends Error {");
+    emit("  constructor(payload, message) {");
+    emit('    super(message ?? "rho Result is Err");');
+    emit('    this.name = "RhoError";');
+    emit("    this.payload = payload;");
+    emit("  }");
+    emit("}");
+    emit("");
+  }
 
   emit("export async function load(source, options = {}) {");
   emit("  const write = options.write ?? (() => {});");
@@ -908,16 +1259,183 @@ export function generateGlue(
     emit("");
   }
 
+  // The composite boundary's runtime (rho_abi v5): the module's own shape
+  // records as static descriptors, then the one check/build/read trio every
+  // composite parameter and result walks. The trio is emitted only when a
+  // composite actually crosses; the descriptors dedupe by shape, so an export
+  // pair sharing a struct shares its const.
+  if (hasComposites) {
+    emit("  // The shape records (rho_abi v5), as static descriptors: k is the kind,");
+    emit("  // n the declared name, s/t the alloc_obj size and runtime type tag, x");
+    emit("  // the TypeError phrase, f the struct fields [name, offset, value], v the");
+    emit("  // enum variants [name, [offset, value] slots] (a variant's tag is its");
+    emit("  // index), in/ok/err the Option/Result inner values.");
+    for (const [name, literal] of descLiterals) {
+      emit(`  const ${name} = ${literal};`);
+    }
+    emit(`  const LEAFX = ${JSON.stringify(LEAF_EXPECTED)};`);
+    emit("  const X = (d) => (d.x !== undefined ? d.x : LEAFX[d.k]);");
+    emit("  const isObj = (v) => typeof v === \"object\" && v !== null && !Array.isArray(v);");
+    emit("  // Recursive validation, before ANY allocation: a wrong object fails with");
+    emit("  // a TypeError naming the parameter and the path it failed at.");
+    emit("  const checkV = (fn, param, d, v, path) => {");
+    emit("    const k = d.k;");
+    emit("    if (k === \"struct\") {");
+    emit("      if (!isObj(v)) fail(fn, param + path, d.x);");
+    emit("      for (const f of d.f) {");
+    emit("        if (!(f[0] in v)) fail(fn, param + path + \".\" + f[0], X(f[2]));");
+    emit("      }");
+    emit("      if (Object.keys(v).length !== d.f.length) {");
+    emit("        const known = new Set(d.f.map((f) => f[0]));");
+    emit("        for (const key of Object.keys(v)) {");
+    emit("          if (!known.has(key)) fail(fn, param + path + \".\" + key, \"an unused-property-free \" + d.n + \" object\");");
+    emit("        }");
+    emit("      }");
+    emit("      for (const f of d.f) checkV(fn, param, f[2], v[f[0]], path + \".\" + f[0]);");
+    emit("      return;");
+    emit("    }");
+    emit("    if (k === \"enum\") {");
+    emit("      if (typeof v === \"string\") {");
+    emit("        const x = d.v.find((w) => w[0] === v);");
+    emit("        if (x === undefined || x[1].length !== 0) fail(fn, param + path, d.x);");
+    emit("        return;");
+    emit("      }");
+    emit("      if (!isObj(v) || typeof v.tag !== \"string\") fail(fn, param + path, d.x);");
+    emit("      const x = d.v.find((w) => w[0] === v.tag);");
+    emit("      if (x === undefined || x[1].length === 0) fail(fn, param + path, d.x);");
+    emit("      if (Object.keys(v).length !== x[1].length + 1) fail(fn, param + path, d.x + \" (variant \" + v.tag + \")\");");
+    emit("      for (let i = 0; i < x[1].length; i++) {");
+    emit("        const key = \"f\" + i;");
+    emit("        if (!(key in v)) fail(fn, param + path + \".\" + v.tag + \".\" + key, X(x[1][i][1]));");
+    emit("        checkV(fn, param, x[1][i][1], v[key], path + \".\" + v.tag + \".\" + key);");
+    emit("      }");
+    emit("      return;");
+    emit("    }");
+    emit("    if (k === \"option\") {");
+    emit("      if (v === null) return;");
+    emit("      checkV(fn, param, d.in, v, path);");
+    emit("      return;");
+    emit("    }");
+    emit("    if (k === \"result\") {");
+    emit("      if (v instanceof RhoError) {");
+    emit("        checkV(fn, param, d.err, v.payload, path + \" (Err)\");");
+    emit("        return;");
+    emit("      }");
+    emit("      checkV(fn, param, d.ok, v, path + \" (Ok)\");");
+    emit("      return;");
+    emit("    }");
+    emit("    if (k === \"i32\") { if (!(typeof v === \"number\" && Number.isSafeInteger(v) && v >= -2147483648 && v <= 2147483647)) fail(fn, param + path, X(d)); return; }");
+    emit("    if (k === \"i64\") { if (!(typeof v === \"bigint\" && v >= -9223372036854775808n && v <= 9223372036854775807n)) fail(fn, param + path, X(d)); return; }");
+    emit("    if (k === \"f32\" || k === \"f64\") { if (typeof v !== \"number\") fail(fn, param + path, X(d)); return; }");
+    emit("    if (k === \"byte\") { if (!(typeof v === \"number\" && Number.isSafeInteger(v) && v >= 0 && v <= 255)) fail(fn, param + path, X(d)); return; }");
+    emit("    if (k === \"char\") { if (!(typeof v === \"number\" && Number.isSafeInteger(v) && v >= 0 && v <= 0x10ffff && !(v >= 0xd800 && v <= 0xdfff))) fail(fn, param + path, X(d)); return; }");
+    emit("    if (k === \"bool\") { if (typeof v !== \"boolean\") fail(fn, param + path, X(d)); return; }");
+    emit(`    if (k === \"string\") { if (typeof v !== \"string\" || ENC.encode(v).length > ${MAX_BYTES}) fail(fn, param + path, X(d)); return; }`);
+    emit(`    if (!(v instanceof Uint8Array) || v.length > ${MAX_BYTES}) fail(fn, param + path, X(d));`);
+    emit("  };");
+    emit("  const ALLOC_OBJ = M.rho_abi_alloc_obj;");
+    emit("  // Build one checked value into module memory (the module owns the object");
+    emit("  // tree from the call on): the shell via alloc_obj, heap-typed slots");
+    emit("  // allocated first (ALLOC for the buffer kinds, buildV recursively), then");
+    emit("  // the pointer stored at the slot the descriptor names.");
+    emit("  const setSlot = (obj, off, d, v) => {");
+    emit("    const k = d.k;");
+    emit("    if (k === \"i32\") { V().view.setInt32(obj + off, v, true); return; }");
+    emit("    if (k === \"i64\") { V().view.setBigInt64(obj + off, v, true); return; }");
+    emit("    if (k === \"f32\") { V().view.setFloat32(obj + off, v, true); return; }");
+    emit("    if (k === \"f64\") { V().view.setFloat64(obj + off, v, true); return; }");
+    emit("    if (k === \"byte\") { V().view.setUint8(obj + off, v); return; }");
+    emit("    if (k === \"bool\") { V().view.setUint32(obj + off, v ? 1 : 0, true); return; }");
+    emit("    if (k === \"char\") { V().view.setUint32(obj + off, v, true); return; }");
+    emit("    if (k === \"string\") { const e = ENC.encode(v); const p = ALLOC(e.length, 1); V().bytes.set(e, p + 20); V().view.setUint32(obj + off, p, true); return; }");
+    emit("    if (k === \"bytes\" || k === \"array-byte\") {");
+    emit(`      const p = ALLOC(v.length, k === \"bytes\" ? ${ABI_VALUE_KIND_CODES.bytes} : ${ABI_VALUE_KIND_CODES["array-byte"]});`);
+    emit("      { const w = V(); w.bytes.set(v, w.view.getUint32(p + 20, true)); }");
+    emit("      V().view.setUint32(obj + off, p, true);");
+    emit("      return;");
+    emit("    }");
+    emit("    V().view.setUint32(obj + off, buildV(d, v), true);");
+    emit("  };");
+    emit("  const buildV = (d, v) => {");
+    emit("    const obj = ALLOC_OBJ(d.s, d.t);");
+    emit("    if (d.k === \"struct\") {");
+    emit("      for (const f of d.f) setSlot(obj, f[1], f[2], v[f[0]]);");
+    emit("    } else if (d.k === \"enum\") {");
+    emit("      const i = typeof v === \"string\" ? d.v.findIndex((w) => w[0] === v) : d.v.findIndex((w) => w[0] === v.tag);");
+    emit("      V().view.setUint32(obj + 12, i, true);");
+    emit("      const slots = d.v[i][1];");
+    emit("      for (let j = 0; j < slots.length; j++) setSlot(obj, slots[j][0], slots[j][1], typeof v === \"string\" ? undefined : v[\"f\" + j]);");
+    emit("    } else if (d.k === \"option\") {");
+    emit("      if (v === null) { V().view.setUint32(obj + 12, 1, true); }");
+    emit("      else { V().view.setUint32(obj + 12, 0, true); setSlot(obj, 16, d.in, v); }");
+    emit("    } else {");
+    emit("      if (v instanceof RhoError) { V().view.setUint32(obj + 12, 1, true); setSlot(obj, 16, d.err, v.payload); }");
+    emit("      else { V().view.setUint32(obj + 12, 0, true); setSlot(obj, 16, d.ok, v); }");
+    emit("    }");
+    emit("    return obj;");
+    emit("  };");
+    emit("  // Read one slot (an absolute address of the value cell) back out: scalars");
+    emit("  // ride inline, heap kinds follow the pointer at the cell (a string's bytes");
+    emit("  // inline at +20, a buffer's behind the data pointer), a composite follows");
+    emit("  // it into readObj. Nothing is freed here — a result tree is read whole,");
+    emit("  // then the ROOT is released once and the module's disposal walk frees the");
+    emit("  // nested objects with it.");
+    emit("  const readSlot = (d, base, off) => {");
+    emit("    const k = d.k;");
+    emit("    if (k === \"i32\") return V().view.getInt32(base + off, true);");
+    emit("    if (k === \"i64\") return V().view.getBigInt64(base + off, true);");
+    emit("    if (k === \"f32\") return V().view.getFloat32(base + off, true);");
+    emit("    if (k === \"f64\") return V().view.getFloat64(base + off, true);");
+    emit("    if (k === \"byte\") return V().view.getUint8(base + off);");
+    emit("    if (k === \"bool\") return V().view.getUint32(base + off, true) !== 0;");
+    emit("    if (k === \"char\") return V().view.getUint32(base + off, true);");
+    emit("    if (k === \"string\") { const p = V().view.getUint32(base + off, true); const w = V(); const len = w.view.getUint32(p + 12, true); return DEC.decode(w.bytes.subarray(p + 20, p + 20 + len)); }");
+    emit("    if (k === \"bytes\" || k === \"array-byte\") { const p = V().view.getUint32(base + off, true); const w = V(); const len = w.view.getUint32(p + 12, true); const data = w.view.getUint32(p + 20, true); return w.bytes.slice(data, data + len); }");
+    emit("    return readObj(d, V().view.getUint32(base + off, true));");
+    emit("  };");
+    emit("  const readObj = (d, ptr) => {");
+    emit("    if (d.k === \"struct\") {");
+    emit("      const out = {};");
+    emit("      for (const f of d.f) out[f[0]] = readSlot(f[2], ptr, f[1]);");
+    emit("      return out;");
+    emit("    }");
+    emit("    if (d.k === \"enum\") {");
+    emit("      const i = V().view.getUint32(ptr + 12, true);");
+    emit("      const x = d.v[i];");
+    emit("      if (x === undefined) throw new Error(\"rho enum \" + d.n + \": variant tag \" + i + \" is outside the declared set\");");
+    emit("      if (x[1].length === 0) return x[0];");
+    emit("      const out = { tag: x[0] };");
+    emit("      for (let j = 0; j < x[1].length; j++) out[\"f\" + j] = readSlot(x[1][j][1], ptr, x[1][j][0]);");
+    emit("      return out;");
+    emit("    }");
+    emit("    if (d.k === \"option\") {");
+    emit("      return V().view.getUint32(ptr + 12, true) === 0 ? readSlot(d.in, ptr, 16) : null;");
+    emit("    }");
+    emit("    // A nested Result never crosses (the boundary rejects the shape); only a");
+    emit("    // hand-built section could carry one, and it is refused, not misread.");
+    emit("    throw new Error(\"rho Result crosses only as an export's result or parameter\");");
+    emit("  };");
+    emit("");
+  }
+
   // One method per declared fn export, in section order.
   for (const exp of abi.exports) {
     if (exp.kind !== "fn" || !declaredNames.has(exp.name)) continue;
     const conf = resolved.get(exp.name);
     const charString = (opts?.chars?.[exp.name] ?? "") === "string";
+    const info = compositeInfo.get(exp.name);
 
     emit(`  const ${exp.name} = (${exp.params.map((_, i) => `arg${i}`).join(", ")}) => {`);
     // Validate everything first: no allocation, no crossing on a wrong call.
+    // A composite parameter validates recursively (the descriptor's phrases
+    // name the parameter plus the field/variant path that failed).
     exp.params.forEach((param, i) => {
       const arg = `arg${i}`;
+      const pDesc = info?.params[i];
+      if (pDesc !== undefined) {
+        emit(`    checkV(${JSON.stringify(exp.name)}, ${JSON.stringify(arg)}, ${pDesc}, ${arg}, "");`);
+        return;
+      }
       const check = checkExpr(param, arg, charString)!;
       const expected = param.kind === "scalar" && param.name === "char" && charString
         ? JSON.stringify(charExpected(true))
@@ -926,7 +1444,18 @@ export function generateGlue(
     });
     // Encode rich parameters.
     const buffers: { arg: number; encoded: string; len: string; ptr: string }[] = [];
+    const compositePtrs = new Map<number, string>();
     exp.params.forEach((param, i) => {
+      const pDesc = info?.params[i];
+      if (pDesc !== undefined) {
+        // A composite parameter builds its whole object tree through
+        // alloc_obj (validation already ran, so the build cannot see a
+        // wrong shape); ALLOC_OBJ may grow memory, and every view access
+        // goes through V() — always the buffer current at that step.
+        emit(`    const b${i} = buildV(${pDesc}, arg${i});`);
+        compositePtrs.set(i, `b${i}`);
+        return;
+      }
       if (param.kind === "scalar") return;
       const encoded = `b${i}`;
       if (param.kind === "string") {
@@ -971,7 +1500,10 @@ export function generateGlue(
     // in the string mapping rides its code point.
     const callArgs: string[] = [];
     exp.params.forEach((param, i) => {
-      if (param.kind === "scalar") {
+      const built = compositePtrs.get(i);
+      if (built !== undefined) {
+        callArgs.push(built);
+      } else if (param.kind === "scalar") {
         if (param.name === "char" && charString) {
           callArgs.push(`arg${i}.codePointAt(0)`);
         } else {
@@ -982,9 +1514,32 @@ export function generateGlue(
         callArgs.push(b.ptr);
       }
     });
-    const richResult = exp.result !== undefined && exp.result.kind !== "scalar";
+    const resultInfo = info?.result;
+    const richResult = exp.result !== undefined && exp.result.kind !== "scalar" && resultInfo === undefined;
     const call = `M.${exp.name}(${callArgs.join(", ")})`;
-    if (!richResult) {
+    if (resultInfo !== undefined) {
+      // A composite result is read through its shape record, then the root
+      // object is released once — the module's disposal walk frees the
+      // nested objects with it. A Result throws on the Err tag (payload
+      // converted first, release before the throw: no leak on either arm).
+      if (resultInfo.kind === "result") {
+        emit(`    const r = ${call};`);
+        emit("    const { view: rv } = V();");
+        emit("    if (rv.getUint32(r + 12, true) !== 0) {");
+        emit(`      const payload = readSlot(${resultInfo.name}.err, r, 16);`);
+        emit("      FREE(r);");
+        emit("      throw new RhoError(payload);");
+        emit("    }");
+        emit(`    const out = readSlot(${resultInfo.name}.ok, r, 16);`);
+        emit("    FREE(r);");
+        emit("    return out;");
+      } else {
+        emit(`    const r = ${call};`);
+        emit(`    const out = readObj(${resultInfo.name}, r);`);
+        emit("    FREE(r);");
+        emit("    return out;");
+      }
+    } else if (!richResult) {
       if (exp.result !== undefined && exp.result.kind === "scalar" && exp.result.name === "char" && charString) {
         // A char in the string mapping converts back to a one-character
         // string; a value outside the scalar range reads as U+FFFD, the same

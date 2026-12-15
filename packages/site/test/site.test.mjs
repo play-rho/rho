@@ -487,7 +487,9 @@ describe("built website", () => {
     // (68.43 measured on lane-robust).
     // 69 -> 70: the builtin-std suggestion-root fix joins Fixed (69.58
     // measured; the stddedup entry rides in the same chunk).
-    assert.ok(gzipKb("changelog") < 70, "changelog grew past its budget");
+    // 70 -> 71: the interop3 composite-boundary entry joins Added (70.17
+    // measured after the merge).
+    assert.ok(gzipKb("changelog") < 71, "changelog grew past its budget");
     assert.ok(gzipKb("interop") < 17, "interop grew past its budget");
     // The playground: CodeMirror 6, the language services shared with the
     // LSP, the completion popup, hover, squiggles, rename, quick fixes, the
@@ -523,7 +525,9 @@ describe("built website", () => {
     // diagnostics never land): 124.89 measured; 125.15 after the merge.
     // (lane-audio and lane-robust both saw the same 128.x from their older
     // pre-diet bases and bumped to 129; the diet merge supersedes both —
-    // the pin holds.)
+    // the pin holds. lane-interop3 measured its own composite boundary at
+    // +1.52 KB from that same pre-diet base and bumped to 130; the diet
+    // savings pay for it under the 128 pin — measured after the merge.)
     assert.ok(gzipKb("compiler") < 128, "compiler.js grew past its budget");
     // The search index: one entry per page and per id'd section (title,
     // root-relative URL with anchor, page label, a prose snippet — code
