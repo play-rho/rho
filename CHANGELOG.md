@@ -168,6 +168,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   externs host, the generated declarations, and a plain-Node
   `instantiateRho` alternative), every snippet compiled and executed by the
   site tests.
+- The vite plugin ships a browser E2E suite: a `vite build` of the
+  fixtures served over HTTP, driven in headless Chrome — wasm fetched by
+  its build URL, branch unreachable from Node; skipped visibly with no
+  browser.
 - Indexing sugar: `a[i]` reads and `a[i] = v` writes over `Array` and
   `Bytes` — compound assignments included — lowering to exactly what
   `.get`/`.set` carry, with the whole index expression as the trap-record
