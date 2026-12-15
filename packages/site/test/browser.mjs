@@ -258,6 +258,18 @@ async function openPage(
         `(() => { const node = document.querySelector(${JSON.stringify(selector)}); if (node === null) throw new Error("no element for ${selector}"); node.focus(); node.value = ${JSON.stringify(text)}; node.dispatchEvent(new Event("input", { bubbles: true })); return true; })()`,
       );
     },
+    /**
+     * A real key press through the browser's input pipeline (CDP's own
+     * event stream, not a synthetic DOM event): focus actually moves, so
+     * Tab walks the page's stops and :focus-visible applies, and a
+     * modifier chord reaches the page's document-level listeners exactly
+     * as a visitor's keystroke does.
+     */
+    async pressKey(key, { modifiers = 0, code = key, windowsVirtualKeyCode = 0 } = {}) {
+      const event = { modifiers, code, windowsVirtualKeyCode, key };
+      await send("Input.dispatchKeyEvent", { type: "keyDown", ...event });
+      await send("Input.dispatchKeyEvent", { type: "keyUp", ...event });
+    },
     async waitFor(expression, timeoutMs = 20000) {
       const deadline = Date.now() + timeoutMs;
       while (Date.now() < deadline) {

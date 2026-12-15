@@ -52,7 +52,7 @@ import {
 import { attachLanguageUi, type LanguageUi } from "./lang-ui.js";
 import { attachOutlineUi, type OutlineUi } from "./outline.js";
 import { exampleTitle } from "./example-titles.js";
-import { ensureStdImports, type StdFetchFailure } from "./std-units.js";
+import { ensureStdImports, STD_UNITS, type StdFetchFailure } from "./std-units.js";
 import { runExportInWorker } from "./export-runner.js";
 import { DEFAULT_LIMIT_MS, runInWorker } from "./runner.js";
 import { PG_COPY } from "./pg-copy.js";
@@ -97,6 +97,23 @@ const kb = (bytes: number): string =>
   bytes < 1024 ? `${bytes} B` : `${(bytes / 1024).toFixed(1)} KB`;
 const problem = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
+
+/**
+ * A std prepare failure, phrased in the page's language: the fetcher's
+ * structured fields (kind, status, close suggestions) go through the copy
+ * layer, so the language switch re-renders these lines like every other
+ * dynamic panel; a failure without structure (never today, but the fetch
+ * chain is a boundary) shows its plain-English message.
+ */
+function stdFailureText(failure: StdFetchFailure): string {
+  if (failure.kind === "notStd") return tf("pg.std.notStd", { unit: failure.unit });
+  if (failure.kind === "loadFailed") {
+    const base = tf("pg.std.loadFailed", { unit: failure.unit, status: failure.status ?? 0 });
+    const close = failure.close ?? [];
+    return close.length > 0 ? base + tf("pg.std.close", { close: close.join(", ") }) : base;
+  }
+  return failure.message;
+}
 
 /**
  * Show dynamic content in a container that carries a `data-i18n` idle text:
@@ -256,6 +273,14 @@ export function mountPlayground(examples: PlaygroundExample[]): void {
         ? `<span class="pg-tab"><input class="pg-tab-new" placeholder="name.rho" aria-label="${t("pg.tabs.add.title")}" spellcheck="false"></span>`
         : `<button class="pg-tab-add" type="button" title="${t("pg.tabs.add.title")}">+</button>`,
     );
+    // The std picker: every unit the library carries, one change away. The
+    // option values are engine-authored (`std/<stem>`), never visitor input.
+    rows.push(
+      `<select class="pg-std-pick" aria-label="${t("pg.std.pick")}">` +
+        `<option value="">${t("pg.std.pick")}</option>` +
+        STD_UNITS.map((unit) => `<option value="std/${unit}">std/${unit}</option>`).join("") +
+        "</select>",
+    );
     tabsBox.innerHTML = rows.join("");
     const input = tabsBox.querySelector<HTMLInputElement>(".pg-tab-new");
     if (input !== null) {
@@ -279,6 +304,40 @@ export function mountPlayground(examples: PlaygroundExample[]): void {
       });
       window.setTimeout(() => input.focus(), 0);
     }
+    const stdPick = tabsBox.querySelector<HTMLSelectElement>(".pg-std-pick");
+    if (stdPick !== null) {
+      stdPick.addEventListener("change", () => {
+        const unit = stdPick.value;
+        if (unit === "") return;
+        stdPick.value = "";
+        insertStdImport(unit);
+      });
+    }
+  }
+
+  /**
+   * The std picker's action: make the active file import `unit` — the line
+   * joins the leading import block (or opens one at the top) unless the
+   * file already imports it, in which case the status line says so. The
+   * editor's own change pipeline (edited label, debounced check, share
+   * link) takes it from there; the check's prepare step fetches the unit.
+   */
+  function insertStdImport(unit: string): void {
+    syncActiveFile();
+    const source = files.get(activeFile) ?? "";
+    if (new RegExp(`^[ \\t]*import\\s+"${unit}"\\s*;`, "m").test(source)) {
+      flashStatus(tf("pg.std.have", { unit }));
+      return;
+    }
+    const lines = source.split("\n");
+    let at = 0;
+    while (at < lines.length && /^[ \t]*import\s+"[^"]*";\s*$/.test(lines[at] ?? "")) at += 1;
+    lines.splice(at, 0, `import "${unit}";`);
+    // The first import of a file that has a body: a blank line keeps the
+    // import block apart from the declarations below it.
+    if (at === 0 && lines.length > 1 && (lines[1] ?? "") !== "") lines.splice(1, 0, "");
+    editor.setText(lines.join("\n"));
+    editor.focus();
   }
 
   // One listener routes every tab strip click: switch tabs, move the root,
@@ -526,7 +585,7 @@ export function mountPlayground(examples: PlaygroundExample[]): void {
       const to = lineColAt(source, end);
       diagnostics.push({
         severity: "error",
-        message: entry.failure.message,
+        message: stdFailureText(entry.failure),
         line: from.line,
         col: from.col,
         endLine: to.line,

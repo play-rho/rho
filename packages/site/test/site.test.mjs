@@ -11,6 +11,8 @@ import { startStaticServer } from "../serve.mjs";
 // strips the types): each page's bundle registers the shared layer plus its
 // own, and the tests check exactly that union.
 import { SHARED_COPY } from "../src/assets/i18n.ts";
+import { LABELS } from "../app/chrome/labels.ts";
+import { STD_UNITS } from "../src/assets/std-units.ts";
 import { LANDING_COPY } from "../src/assets/landing-copy.ts";
 import { PG_COPY } from "../src/assets/pg-copy.ts";
 import { INTEROP_COPY } from "../src/assets/interop-copy.ts";
@@ -273,6 +275,178 @@ describe("built website", () => {
     assert.ok(interop.includes('href="../spec/#safety"'), "the interop contract points at the in-site safety section");
   });
 
+  it("the chrome's own labels are bilingual: every key in EN and zh, none empty", () => {
+    // The React chrome reads these directly (no data-i18n attribute carries
+    // them), so the copy-layer parity test above never sees this dictionary.
+    assert.deepEqual(
+      Object.keys(LABELS.zh).sort(),
+      Object.keys(LABELS.en).sort(),
+      "the chrome labels' languages carry different keys",
+    );
+    for (const lang of ["en", "zh"]) {
+      for (const [key, value] of Object.entries(LABELS[lang])) {
+        assert.ok(value.trim().length > 0, `chrome label ${lang} '${key}' is empty`);
+      }
+    }
+    // Every name a component asks for must exist in BOTH dictionaries
+    // (chromeLabel falls back to the name itself, which would ship English
+    // into the zh UI silently — the tests refuse that).
+    for (const name of [
+      "search",
+      "themeToLight",
+      "themeToDark",
+      "menu",
+      "query",
+      "noResults",
+      "emptyQuery",
+      "hint",
+      "results",
+      "indexError",
+    ]) {
+      for (const lang of ["en", "zh"]) {
+        assert.ok(name in LABELS[lang], `chrome label '${name}' is missing (${lang})`);
+      }
+    }
+  });
+
+  it("the std units list, the build manifest and the shipped copies agree", () => {
+    // std-units.ts carries the runtime's own copy of the build's manifest
+    // (the playground's std picker and the close-match suggestions read it);
+    // the three sides must name the same units or discovery drifts.
+    const manifest = JSON.parse(readFileSync(join(SITE, "app/data/generated/std-units.json"), "utf8")).units;
+    assert.deepEqual([...STD_UNITS], manifest, "std-units.ts's list drifted from the build manifest");
+    for (const unit of STD_UNITS) {
+      assert.ok(existsSync(join(SITE, "../../std", `${unit}.rho`)), `repo std/${unit}.rho is missing`);
+      assert.ok(
+        existsSync(join(DIST, "assets/std", `${unit}.rho`)),
+        `the build did not ship assets/std/${unit}.rho`,
+      );
+    }
+  });
+
+  it("search covers the page titles, the std units and every example", () => {
+    const entries = JSON.parse(readFileSync(join(DIST, "search-index.json"), "utf8"));
+    const byUrl = new Map(entries.map((entry) => [entry.u, entry]));
+    // One title entry per page, in the pages' canonical order.
+    for (const [route, label] of [
+      ["/", "Home"],
+      ["playground/", "Playground"],
+      ["guide/", "Guide"],
+      ["spec/", "Spec"],
+      ["spec/style/", "Style"],
+      ["interop/", "Interop"],
+      ["examples/", "Examples"],
+      ["std/", "Std"],
+      ["api/", "API"],
+      ["changelog/", "Changelog"],
+    ]) {
+      const entry = byUrl.get(route);
+      assert.ok(entry !== undefined, `no search entry for the ${label} page`);
+      assert.equal(entry.p, label, `the ${route} entry carries the wrong page label`);
+    }
+    // One section entry per std unit, so a unit's name finds its reference.
+    for (const unit of STD_UNITS) {
+      const entry = byUrl.get(`std/#u-${unit}`);
+      assert.ok(entry !== undefined, `no search entry for the std/${unit} unit`);
+      assert.match(entry.t, new RegExp(unit, "i"), `the std/${unit} entry's title lost the unit's name`);
+    }
+    // One entry per example in the gallery: the title lands on the example.
+    const gallery = readFileSync(join(DIST, "examples/index.html"), "utf8");
+    const titles = [...gallery.matchAll(/<h3[^>]*data-example-title="([^"]+)"[^>]*>([\s\S]*?)<\/h3>/g)];
+    assert.ok(titles.length >= 40, "the gallery lost its examples");
+    for (const [, file, heading] of titles) {
+      const anchor = `examples/#ex-${file.replace(/\.rho$/, "")}`;
+      const entry = byUrl.get(anchor);
+      assert.ok(entry !== undefined, `no search entry for the example ${file}`);
+      assert.equal(entry.t.trim(), plainCode(heading).trim(), `the ${file} entry's title drifted`);
+    }
+    // The playground example 01-fibonacci is also in the dropdown payload:
+    // pin one known title so the mapping cannot silently reindex.
+    assert.equal(byUrl.get("examples/#ex-01-fibonacci")?.t, "Fibonacci");
+  });
+
+  it("every page ships a unique title and a description", () => {
+    const seen = new Map();
+    for (const page of pagePaths) {
+      const html = readFileSync(join(DIST, page), "utf8");
+      const title = /<title>([\s\S]*?)<\/title>/.exec(html)?.[1];
+      assert.ok(title !== undefined && title.trim() !== "", `${page} has no title`);
+      assert.ok(!seen.has(title), `${page} reuses the title of ${seen.get(title)}`);
+      seen.set(title, page);
+      assert.match(
+        html,
+        /<meta name="description" content="[^"]{20,}"/,
+        `${page} has no description meta`,
+      );
+    }
+  });
+
+  it("external links carry referrer safety", () => {
+    for (const page of [...pagePaths, "404.html"]) {
+      const html = readFileSync(join(DIST, page), "utf8");
+      for (const [, attrs] of html.matchAll(/<a\b([^>]*)>/g)) {
+        if (!/href="https?:\/\//.test(attrs)) continue;
+        assert.match(attrs, /rel="[^"]*noopener/, `${page}: an external anchor lacks noopener: ${attrs.slice(0, 80)}`);
+        assert.match(attrs, /rel="[^"]*noreferrer/, `${page}: an external anchor lacks noreferrer`);
+      }
+    }
+  });
+
+  it("no page teaches a checkout install or claims an npm publication", () => {
+    // The install copy is the as-if-published flow (@play-rho/* packages,
+    // npm install), everywhere; publishing is the owner's act, so no page
+    // may claim it — and no page may send a visitor to a git clone.
+    for (const page of pagePaths) {
+      const html = readFileSync(join(DIST, page), "utf8");
+      assert.ok(!html.includes("git clone"), `${page} teaches a git clone`);
+      for (const claim of ["published on npm", "available on npm", "now on npm", "is live on npm"]) {
+        assert.ok(!html.includes(claim), `${page} claims an npm publication ('${claim}')`);
+      }
+    }
+    assert.ok(
+      readFileSync(join(DIST, "changelog/index.html"), "utf8").includes("prepared for npm"),
+      "the changelog states the packages' as-if-published status",
+    );
+    assert.ok(
+      readFileSync(join(DIST, "index.html"), "utf8").includes("npm install -g @play-rho/cli"),
+      "the landing teaches the npm flow",
+    );
+  });
+
+  it("the 404 page ships bilingual and self-contained", () => {
+    const html = readFileSync(join(DIST, "404.html"), "utf8");
+    assert.match(html, /<h1>Page not found<\/h1>/, "the English heading is missing");
+    assert.match(html, /<h1>[^<]*页面不存在/, "the Chinese heading is missing");
+    assert.match(html, /data-lang/, "the saved-language boot is missing");
+    assert.match(html, /data-theme/, "the saved-theme boot is missing");
+    assert.match(html, /assets\/site\.css/, "the upward root probe is missing");
+    // The one absolute URL is the repository link; nothing else may assume
+    // a deployment path (GitHub Pages serves this page at any depth).
+    for (const [, url] of html.matchAll(/(?:href|src)="([^"]+)"/g)) {
+      if (/^https?:\/\//.test(url)) {
+        assert.ok(url.startsWith("https://github.com/play-rho/rho"), `unexpected absolute link: ${url}`);
+        continue;
+      }
+      assert.ok(!url.startsWith("/"), `404.html must not use an absolute path: ${url}`);
+    }
+    assert.match(html, /rel="noopener noreferrer"/, "the repository link lacks referrer safety");
+    // The static server serves it, with the status, for a missing path —
+    // exactly what GitHub Pages does with a custom 404 page.
+    return (async () => {
+      const { startStaticServer } = await import("../serve.mjs");
+      const server = await startStaticServer(DIST);
+      try {
+        const response = await fetch(`${server.origin}/no/such/deep/page/`);
+        assert.equal(response.status, 404);
+        const body = await response.text();
+        assert.match(body, /<h1>Page not found<\/h1>/);
+        assert.match(body, /页面不存在/);
+      } finally {
+        await server.close();
+      }
+    })();
+  });
+
   it("the interop page's plugin section is a real vite-plugin build of a multi-file project", () => {
     // prepare.mjs runs the three-file project in interop-demo/ (app.rho
     // imports geometry.rho imports util.rho) through @play-rho/vite-plugin
@@ -466,7 +640,9 @@ describe("built website", () => {
     assert.ok(gzipKb("guide") < 27, "guide grew past its budget");
     // 29 -> 30: 43-mlp-xor and 44-audio-chain join the gallery payload as
     // sources + titles (29.82 measured with both).
-    assert.ok(gzipKb("examples") < 30, "examples grew past its budget");
+    // 30 -> 31: sizes are not the goal — the titles' prose grew the chunk
+    // past the round number (30.08 measured); the budget tracks.
+    assert.ok(gzipKb("examples") < 31, "examples grew past its budget");
     assert.ok(gzipKb("spec") < 29, "spec grew past its budget");
     assert.ok(gzipKb("spec-style") < 5, "spec-style grew past its budget");
     // 23 -> 24: the audio and nn units join the generated reference
@@ -540,8 +716,11 @@ describe("built website", () => {
     // root-relative URL with anchor, page label, a prose snippet — code
     // blocks excluded), read back from the prerendered pages at build
     // time. The style page adds its sections; 12.0 measured.
+    // 14 -> 16: one entry per examples-gallery example joined (44 entries,
+    // the search now lands on the example itself, not just its group;
+    // 14.0 measured with them — sizes are not the goal, the budget tracks).
     const searchIndex = gzipSync(readFileSync(join(DIST, "search-index.json"))).length / 1024;
-    assert.ok(searchIndex < 14, `search-index.json grew past its budget (${searchIndex.toFixed(2)})`);
+    assert.ok(searchIndex < 16, `search-index.json grew past its budget (${searchIndex.toFixed(2)})`);
     // The stylesheet: one file for every page, unchanged by the port.
     const css = gzipSync(readFileSync(join(DIST, "assets", "site.css"))).length / 1024;
     assert.ok(css < 13, `site.css grew past its budget (${css.toFixed(2)})`);
@@ -818,9 +997,13 @@ describe("website in a real browser", () => {
       "/": [".hero .lede", ".feature p", ".get-started p"],
       "/guide/": [".page-head .lede", ".guide-stop p"],
       "/spec/": [".page-head .lede", ".spec-body p", ".spec-status", ".spec-outline a"],
+      "/spec/style/": [".page-head .lede", ".spec-status", ".spec-section li"],
       "/changelog/": [".page-head .lede", ".release li", ".release-intro"],
       "/examples/": [".page-head .lede", ".examples-group p"],
       "/std/": [".page-head .lede", ".std-unit .std-desc"],
+      "/api/": [".page-head .lede", ".std-desc"],
+      "/interop/": [".page-head .lede", ".demo-note"],
+      "/playground/": [".pg-hint"],
     };
     const probeScript = (selectors) => `(() => {
       const lum = (c) => {
@@ -1005,11 +1188,13 @@ describe("website in a real browser", () => {
       // for the i18n provider's ready mark (the last chrome effect) rather
       // than the load event alone.
       await page.waitFor("document.documentElement.dataset.i18nReady === 'true'");
-      // Cmd+K opens the dialog and puts the caret in the field.
+      // Cmd+K opens the dialog and puts the caret in the field. The waits
+      // carry an explicit 30s budget: the whole workspace suite runs in
+      // parallel, and a cold Chrome once missed the 20s default.
       await page.evaluate(
         "(() => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', metaKey: true, bubbles: true, cancelable: true })); return true; })()",
       );
-      await page.waitFor("document.querySelector('.search-dialog')?.open === true");
+      await page.waitFor("document.querySelector('.search-dialog')?.open === true", 30000);
       assert.equal(
         await page.evaluate("document.activeElement === document.querySelector('.search-input')"),
         true,
@@ -1059,10 +1244,11 @@ describe("website in a real browser", () => {
       await page.evaluate(
         "(() => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', metaKey: true, bubbles: true, cancelable: true })); return true; })()",
       );
-      await page.waitFor("document.querySelector('.search-dialog')?.open === true");
+      await page.waitFor("document.querySelector('.search-dialog')?.open === true", 30000);
       await page.type(".search-input", "pqueue");
       await page.waitFor(
         "[...document.querySelectorAll('.search-result')].some((row) => row.dataset.url === 'api/#u-pqueue')",
+        30000,
       );
       await page.evaluate(
         "(() => { const row = [...document.querySelectorAll('.search-result')].find((node) => node.dataset.url === 'api/#u-pqueue'); row.click(); return true; })()",
@@ -1070,11 +1256,43 @@ describe("website in a real browser", () => {
       await page.waitFor("location.pathname.endsWith('/api/') && location.hash === '#u-pqueue'");
       // A fresh page load: wait for its chrome to hydrate before driving it.
       await page.waitFor("document.documentElement.dataset.i18nReady === 'true'");
+      // A std unit's name finds the unit's own reference section.
+      await page.evaluate(
+        "(() => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', metaKey: true, bubbles: true, cancelable: true })); return true; })()",
+      );
+      await page.waitFor("document.querySelector('.search-dialog')?.open === true", 30000);
+      await page.type(".search-input", "bitset");
+      await page.waitFor(
+        "[...document.querySelectorAll('.search-result')].some((row) => row.dataset.url === 'std/#u-bitset')",
+        30000,
+      );
+      await page.evaluate(
+        "(() => { const row = [...document.querySelectorAll('.search-result')].find((node) => node.dataset.url === 'std/#u-bitset'); row.click(); return true; })()",
+      );
+      await page.waitFor("location.pathname.endsWith('/std/') && location.hash === '#u-bitset'");
+      await page.waitFor("document.documentElement.dataset.i18nReady === 'true'");
+
+      // An example's title lands on the example itself.
+      await page.evaluate(
+        "(() => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', metaKey: true, bubbles: true, cancelable: true })); return true; })()",
+      );
+      await page.waitFor("document.querySelector('.search-dialog')?.open === true", 30000);
+      await page.type(".search-input", "fibonacci");
+      await page.waitFor(
+        "[...document.querySelectorAll('.search-result')].some((row) => row.dataset.url === 'examples/#ex-01-fibonacci')",
+        30000,
+      );
+      await page.evaluate(
+        "(() => { const row = [...document.querySelectorAll('.search-result')].find((node) => node.dataset.url === 'examples/#ex-01-fibonacci'); row.click(); return true; })()",
+      );
+      await page.waitFor("location.pathname.endsWith('/examples/') && location.hash === '#ex-01-fibonacci'");
+      await page.waitFor("document.documentElement.dataset.i18nReady === 'true'");
+
       // Escape closes the dialog without navigating.
       await page.evaluate(
         "(() => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', metaKey: true, bubbles: true, cancelable: true })); return true; })()",
       );
-      await page.waitFor("document.querySelector('.search-dialog')?.open === true");
+      await page.waitFor("document.querySelector('.search-dialog')?.open === true", 30000);
       await page.evaluate(
         "(() => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); return true; })()",
       );
@@ -2351,7 +2569,9 @@ describe("website in a real browser", () => {
   });
 
   it("pages look right at phone width: nothing sticks out sideways", { skip }, async () => {
-    for (const path of ["/", "/playground/", "/guide/", "/spec/", "/interop/", "/examples/", "/std/", "/changelog/"]) {
+    // Every route, at the phone's own depth: /spec/style/ is two levels
+    // deep, and the 404 page (served for a mistyped address) must hold too.
+    for (const path of ["/", "/playground/", "/guide/", "/spec/", "/spec/style/", "/interop/", "/examples/", "/std/", "/api/", "/changelog/", "/no-such-page/"]) {
       const page = await browser.open({ url: `${server.origin}${path}`, width: 390, height: 844 });
       try {
         await page.waitFor("document.readyState === 'complete'");
@@ -2362,6 +2582,222 @@ describe("website in a real browser", () => {
       } finally {
         await page.close();
       }
+    }
+  });
+
+  it("the keyboard walks the chrome: every Tab stop shows a visible focus", { skip }, async () => {
+    // Real Tab presses (through the browser's input pipeline): focus moves,
+    // so the :focus-visible styles apply exactly as for a keyboard visitor.
+    // Every stop must be an interactive element with a non-invisible outline
+    // — the site's one focus contract, on both themes' surfaces.
+    const probe = `(() => {
+      const el = document.activeElement;
+      if (el === null || el === document.body) return null;
+      const style = getComputedStyle(el);
+      return {
+        tag: el.tagName.toLowerCase(),
+        id: el.id,
+        interactive: ["a", "button", "select", "input", "textarea"].includes(el.tagName.toLowerCase()),
+        outline: style.outlineStyle !== "none" && Number.parseFloat(style.outlineWidth) > 0,
+      };
+    })()`;
+    for (const [path, stops, mustSee] of [
+      // The guide's tab order: the brand, the nine nav links, then the
+      // chrome tools; the playground's app bar puts #run after six controls.
+      ["/guide/", 12, ["#search-open", "#theme-toggle"]],
+      ["/playground/", 10, ["#run", "#search-open"]],
+    ]) {
+      const page = await browser.open({ url: `${server.origin}${path}` });
+      try {
+        await page.waitFor("document.readyState === 'complete'");
+        // A disabled control is no Tab stop at all: the playground disables
+        // Run (and Download) while the mount's first example compiles and
+        // runs. Walk the page only once that first compile has landed —
+        // the Download button unlocks on the first successful compile.
+        await page.waitFor(
+          "document.querySelector('#run') === null || !document.getElementById('download').disabled",
+          60000,
+        );
+        const seen = [];
+        for (let at = 0; at < stops; at += 1) {
+          await page.pressKey("Tab", { code: "Tab", windowsVirtualKeyCode: 9 });
+          const stop = await page.evaluate(probe);
+          assert.ok(stop !== null, `${path}: Tab stop ${at + 1} left no focused element`);
+          assert.ok(stop.interactive, `${path}: Tab stop ${at + 1} is not interactive: ${JSON.stringify(stop)}`);
+          assert.ok(
+            stop.outline,
+            `${path}: Tab stop ${at + 1} (${stop.id || stop.tag}) shows no visible focus outline`,
+          );
+          seen.push(`#${stop.id || stop.tag}`);
+        }
+        for (const wanted of mustSee) {
+          assert.ok(seen.includes(wanted), `${path}: the keyboard never reached ${wanted} (${seen.join(", ")})`);
+        }
+        // Shift+Tab walks back to the start — the order is a cycle, not a list.
+        await page.pressKey("Tab", { code: "Tab", windowsVirtualKeyCode: 9, modifiers: 8 });
+        const back = await page.evaluate("document.activeElement !== document.body");
+        assert.ok(back, `${path}: Shift+Tab lost the focus entirely`);
+        assert.deepEqual(page.problems, []);
+      } finally {
+        await page.close();
+      }
+    }
+  });
+
+  it("a mistyped address serves the bilingual 404, themed, with a working way home", { skip }, async () => {
+    const page = await browser.open({ url: `${server.origin}/no/such/deep/page/` });
+    try {
+      await page.waitFor("document.readyState === 'complete'");
+      // The browser flags the document's own 404 status as a failed load;
+      // everything below the document must still be silent.
+      const stray = page.problems.filter((problem) => !/404|such/.test(problem));
+      assert.deepEqual(stray, [], `problems beyond the 404 status itself: ${JSON.stringify(stray)}`);
+      assert.equal(await page.evaluate("document.querySelector('h1')?.textContent"), "Page not found");
+      // The upward probe found the site root: the in-site buttons resolved
+      // to it, at three levels of mistyped depth.
+      await page.waitFor("document.body.classList.contains('has-root')");
+      assert.equal(
+        await page.evaluate("document.getElementById('home-link').href"),
+        `${server.origin}/`,
+        "the way home must resolve to the site root",
+      );
+      assert.equal(
+        await page.evaluate("document.getElementById('playground-link').href"),
+        `${server.origin}/playground/`,
+      );
+      // Both languages ship, and the saved choice shows — the same law as
+      // every built page.
+      assert.ok(
+        (await page.evaluate("document.body.textContent")).includes("页面不存在"),
+        "the Chinese copy is missing from the 404 page",
+      );
+      await page.evaluate("localStorage.setItem('rho.lang', 'zh')");
+      const zhPage = await browser.open({ url: `${server.origin}/also/missing/` });
+      try {
+        await zhPage.waitFor("document.readyState === 'complete'");
+        // The zh block's own heading, visible; the EN block's stays in the
+        // DOM but hidden by the language choice — so the first <h1> in the
+        // document is not the answer, the visible one is.
+        assert.equal(
+          await zhPage.evaluate("document.querySelector('.lang-zh h1')?.textContent"),
+          "页面不存在",
+        );
+        assert.notEqual(
+          await zhPage.evaluate("document.querySelector('.lang-zh h1')?.offsetParent"),
+          null,
+          "the zh heading must be the visible one",
+        );
+        assert.equal(await zhPage.evaluate("document.documentElement.lang"), "zh-CN");
+      } finally {
+        await zhPage.close();
+      }
+      // The saved theme applies before paint, dark or light.
+      await page.evaluate("localStorage.setItem('rho.lang', 'en'); localStorage.setItem('rho.theme', 'light')");
+      const light = await browser.open({ url: `${server.origin}/still/missing/` });
+      try {
+        await light.waitFor("document.readyState === 'complete'");
+        assert.equal(await light.evaluate("document.documentElement.dataset.theme"), "light");
+        assert.equal(await light.evaluate("getComputedStyle(document.body).color"), "rgb(23, 34, 46)");
+      } finally {
+        await light.close();
+      }
+      await page.evaluate("try { localStorage.removeItem('rho.theme'); localStorage.removeItem('rho.lang'); } catch {}");
+    } finally {
+      await page.close();
+    }
+  });
+
+  it("playground: the std picker adds a unit's import, and a misspelled one names its close units", { skip }, async () => {
+    const page = await browser.open({ url: `${server.origin}/playground/` });
+    try {
+      await page.waitFor("document.querySelector('#output .value') !== null");
+      // The picker sits at the end of the tab strip and lists every unit.
+      assert.equal(
+        await page.evaluate("document.querySelectorAll('.pg-std-pick option').length"),
+        31,
+        "the std picker must offer every unit plus its prompt option",
+      );
+      // Choosing a unit writes the import into the active file, at the top.
+      await page.evaluate(
+        "(() => { const pick = document.querySelector('.pg-std-pick'); pick.value = 'std/json'; pick.dispatchEvent(new Event('change', { bubbles: true })); return true; })()",
+      );
+      await page.waitFor(
+        "window.rhoPlayground.editor.getText().startsWith('import \"std/json\";\')",
+        30000,
+      );
+      // The program runs through the project path: the fetched unit (and
+      // the siblings its own imports pull) join the tab strip — zero extra
+      // file references typed by the visitor. (The example body goes, so
+      // its own main does not collide with ours.)
+      await page.evaluate(
+        `window.rhoPlayground.editor.setText(${JSON.stringify('import "std/json";\n\nfn main() -> i32 {\n  0\n}\n')})`,
+      );
+      await page.click("#run");
+      await page.waitFor(
+        "[...document.querySelectorAll('.pg-tab-switch')].some((node) => node.textContent === 'std/json.rho')",
+        30000,
+      );
+      await page.waitFor("document.querySelector('#output .value') !== null", 30000);
+      assert.match(
+        await page.evaluate("document.querySelector('#output').textContent"),
+        /main\(\) → 0/,
+        "the picked std program must compile and run",
+      );
+      // A second pick of the same unit is refused politely, in the status line.
+      await page.evaluate(
+        "(() => { const pick = document.querySelector('.pg-std-pick'); pick.value = 'std/json'; pick.dispatchEvent(new Event('change', { bubbles: true })); return true; })()",
+      );
+      assert.match(
+        await page.evaluate("document.getElementById('status').textContent"),
+        /already imports std\/json/,
+        "a repeated pick must say so, not duplicate the import",
+      );
+      await page.waitFor(
+        "window.rhoPlayground.editor.getText().split('import \"std/json\";\').length === 2",
+        30000,
+      );
+
+      // A third unit through the picker, this time with the picker's own
+      // insertion kept: a body-only program gets the import written above
+      // it, then the body calls the unit and the run answers through it.
+      await page.evaluate(
+        `window.rhoPlayground.editor.setText(${JSON.stringify("fn main() -> i32 {\n  0\n}\n")})`,
+      );
+      await page.evaluate(
+        "(() => { const pick = document.querySelector('.pg-std-pick'); pick.value = 'std/bitset'; pick.dispatchEvent(new Event('change', { bubbles: true })); return true; })()",
+      );
+      await page.waitFor(
+        "window.rhoPlayground.editor.getText().startsWith('import \"std/bitset\";')",
+        30000,
+      );
+      await page.evaluate(
+        `window.rhoPlayground.editor.setText(${JSON.stringify(
+          'import "std/bitset";\n\nfn main() -> i32 {\n  let s = bitset::set(bitset::set(bitset::new(), 3), 9);\n  bitset::count(s)\n}\n',
+        )})`,
+      );
+      await page.click("#run");
+      await page.waitFor(
+        "[...document.querySelectorAll('.pg-tab-switch')].some((node) => node.textContent === 'std/bitset.rho')",
+        30000,
+      );
+      await page.waitFor(
+        "document.querySelector('#output').textContent.includes('main() → 2')",
+        30000,
+      );
+
+      // The misspelling hint: a bogus std import's error line names the
+      // close spellings, so the fix is one read away.
+      const misspelled = 'import "std/jsn";\n\nfn main() -> i32 {\n  0\n}\n';
+      await page.evaluate(`window.rhoPlayground.editor.setText(${JSON.stringify(misspelled)})`);
+      await page.click("#run");
+      await page.waitFor(
+        "document.querySelector('#diagnostics').textContent.includes('close std units: std/json')",
+        30000,
+      );
+      const stray = page.problems.filter((problem) => !/404|jsn|no-such/.test(problem));
+      assert.deepEqual(stray, [], `problems beyond the bogus unit's own 404 note: ${JSON.stringify(stray)}`);
+    } finally {
+      await page.close();
     }
   });
 });

@@ -35,7 +35,9 @@ function loadIndex(): Promise<SearchEntry[]> {
   if (indexPromise === undefined) {
     indexPromise = fetch(INDEX_URL)
       .then((response) => {
-        if (!response.ok) throw new Error(`the search index did not load (${response.status})`);
+        if (!response.ok) {
+          throw Object.assign(new Error(`index ${response.status}`), { status: response.status });
+        }
         return response.json() as Promise<SearchEntry[]>;
       })
       .then((entries) => {
@@ -130,7 +132,7 @@ function SearchDialog({ open, close }: { open: boolean; close: () => void }) {
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState(0);
   const [entries, setEntries] = useState<SearchEntry[] | undefined>(index);
-  const [error, setError] = useState<string | undefined>(undefined);
+  const [errorStatus, setErrorStatus] = useState<number | undefined>(undefined);
 
   // Load the index when the dialog is first used; a visitor typing while
   // it loads sees the results arrive, exactly like the old render loop.
@@ -142,7 +144,11 @@ function SearchDialog({ open, close }: { open: boolean; close: () => void }) {
         if (alive) setEntries(loaded);
       },
       (problem: unknown) => {
-        if (alive) setError(problem instanceof Error ? problem.message : String(problem));
+        if (alive) {
+          setErrorStatus(typeof (problem as { status?: unknown })?.status === "number"
+            ? (problem as { status: number }).status
+            : 0);
+        }
       },
     );
     return () => {
@@ -157,7 +163,7 @@ function SearchDialog({ open, close }: { open: boolean; close: () => void }) {
     if (open && !dialog.open) {
       setQuery("");
       setSelected(0);
-      setError(undefined);
+      setErrorStatus(undefined);
       if (inputRef.current !== null) inputRef.current.value = "";
       dialog.showModal();
       inputRef.current?.focus();
@@ -199,8 +205,8 @@ function SearchDialog({ open, close }: { open: boolean; close: () => void }) {
   const status =
     query.trim() === ""
       ? label("emptyQuery")
-      : error !== undefined
-        ? error
+      : errorStatus !== undefined
+        ? label("indexError").replace("{status}", errorStatus === 0 ? "network" : String(errorStatus))
         : results.length === 0
           ? label("noResults")
           : `${results.length} ${label("results")}`;

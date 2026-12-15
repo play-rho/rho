@@ -130,6 +130,26 @@ if (stdUnits.length > 0) {
   }
 }
 
+/* 4b. The 404 page: the self-contained bilingual one GitHub Pages serves
+   for every address the tree does not have (it computes the site root at
+   runtime by probing upward, so it needs no build step — only the copy
+   into dist/). */
+cpSync(join(SITE, "src", "404.html"), join(DIST, "404.html"));
+
+/* 4c. Referrer safety on the external anchors: every http(s) link ships
+   `rel="noopener noreferrer"`, wherever it is authored (the chrome's
+   GitHub links, the std page's unit links, the changelog's spec links).
+   The pages are already built, so this is one pass over each HTML file —
+   idempotent, and it leaves anchors that already carry a rel alone. */
+for (const page of [...pages, join(DIST, "404.html")]) {
+  let html = readFileSync(page, "utf8");
+  html = html.replace(/<a\b([^>]*)>/g, (anchor, attrs) => {
+    if (!/href="https?:\/\//.test(attrs) || /\brel="/.test(attrs)) return anchor;
+    return `<a${attrs} rel="noopener noreferrer">`;
+  });
+  writeFileSync(page, html);
+}
+
 /* 5. The search index, read back from the final pages. */
 {
   const stripTags = (html) =>
@@ -183,6 +203,21 @@ if (stdUnits.length > 0) {
         u: `${url}#${match[1]}`,
         p: label,
         x: text.slice(0, 240),
+      });
+    }
+    // One entry per example in the gallery (the anchored example headings
+    // prepare.mjs wrote): a search for an example's title lands on the
+    // example itself, with its first prose line as the snippet.
+    const heads = [...html.matchAll(/<h3[^>]*\bid="(ex-[^"]+)"[^>]*data-example-title="([^"]*)"[^>]*>([\s\S]*?)<\/h3>/g)];
+    for (const [at, match] of heads.entries()) {
+      const end = heads[at + 1]?.index ?? mainEnd;
+      entries.push({
+        t: stripTags(match[3]),
+        u: `${url}#${match[1]}`,
+        p: label,
+        x: stripTags(html.slice(match.index + match[0].length, end))
+          .replace(/^[^a-z]+/i, " ")
+          .slice(0, 240),
       });
     }
   }

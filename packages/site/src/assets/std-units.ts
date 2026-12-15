@@ -20,6 +20,60 @@
 const STD_BASE = new URL("./std/", import.meta.url);
 
 /**
+ * The std units, by stem. This is the runtime's own copy of the build's
+ * manifest (prepare.mjs writes app/data/generated/std-units.json from the
+ * same list): the playground's std picker options and the close-match
+ * suggestions below read it, and the site tests pin it against both the
+ * generated manifest and the units shipped under `assets/std/`.
+ */
+export const STD_UNITS: ReadonlyArray<string> = [
+  "audio", "base64", "bigint", "bits", "bitset", "bytesio", "checked", "csv", "deque",
+  "dsp", "fmt", "hash", "hex", "image", "inflate", "ini", "json", "math", "nn", "omap",
+  "parse", "pqueue", "props", "random", "sort", "test", "text", "time", "video", "wav",
+];
+
+/** Levenshtein distance, small strings only: the suggestion search's metric. */
+function editDistance(a: string, b: string): number {
+  const row = Array.from({ length: b.length + 1 }, (_, at) => at);
+  for (let at = 1; at <= a.length; at += 1) {
+    let diagonal = row[0]!;
+    row[0] = at;
+    for (let inner = 1; inner <= b.length; inner += 1) {
+      const above = row[inner]!;
+      row[inner] = Math.min(
+        row[inner]! + 1,
+        row[inner - 1]! + 1,
+        diagonal + (a[at - 1] === b[inner - 1] ? 0 : 1),
+      );
+      diagonal = above;
+    }
+  }
+  return row[b.length]!;
+}
+
+/**
+ * The std units closest to a (possibly misspelled) name: either name
+ * starting the other (so `js` still finds `json` and `jsonn` finds `json`
+ * too), or an edit distance that is small in absolute terms (two or less)
+ * *and* relative ones (at most half the longer name — `jsn` finds `json`
+ * but not `csv`, where two of three letters differ). Best first, at most
+ * three, each spelled the way an import writes it (`std/<name>`).
+ */
+export function closeStdUnits(name: string): string[] {
+  const stem = /^(?:\.\.\/)?std\/([\w-]+?)(?:\.rho)?$/.exec(name)?.[1] ?? name.toLowerCase();
+  return STD_UNITS.map((unit) => ({ unit, distance: editDistance(stem, unit) }))
+    .filter(
+      ({ unit, distance }) =>
+        unit.startsWith(stem) ||
+        stem.startsWith(unit) ||
+        (distance <= 2 && distance * 2 <= Math.max(stem.length, unit.length)),
+    )
+    .sort((a, b) => a.distance - b.distance)
+    .slice(0, 3)
+    .map(({ unit }) => `std/${unit}`);
+}
+
+/**
  * The file name under `assets/std/` that carries the unit `unit` names, or
  * undefined when the path is a project file rather than a std unit: the
  * first-class `std/<name>` and `std/<name>.rho`, the repo's historical
@@ -73,6 +127,28 @@ function registerUnit(files: Map<string, string>, fileName: string, source: stri
 }
 
 /**
+ * A std-fetch refusal the prepare step can show: the kind carries the
+ * structure (so the UI can phrase it in the page's language), the message
+ * stays the plain-English sentence (log lines, Node-side tests).
+ */
+class StdFetchError extends Error {
+  readonly kind: "notStd" | "loadFailed";
+  readonly status?: number;
+  readonly close: string[];
+
+  constructor(
+    kind: "notStd" | "loadFailed",
+    message: string,
+    options: { status?: number; close?: string[] } = {},
+  ) {
+    super(message);
+    this.kind = kind;
+    this.close = options.close ?? [];
+    if (options.status !== undefined) this.status = options.status;
+  }
+}
+
+/**
  * Fetch one std unit — and, recursively, the siblings its own imports
  * name — into the project's file map. Each module registers once, under
  * the `.rho`-formed spellings above; a module already present under any of
@@ -82,16 +158,33 @@ function registerUnit(files: Map<string, string>, fileName: string, source: stri
 export async function fetchStdUnit(unit: string, into: Map<string, string>): Promise<void> {
   const fileName = stdUnitFileName(unit) ?? stdSiblingFileName(unit);
   if (fileName === undefined) {
-    throw new Error(`the project imports '${unit}', which is neither a std unit nor a project file`);
+    throw new StdFetchError(
+      "notStd",
+      `the project imports '${unit}', which is neither a std unit nor a project file`,
+    );
   }
   if (into.has(`std/${fileName}`) || into.has(`../std/${fileName}`) || into.has(fileName)) return;
   const response = await fetch(new URL(fileName, STD_BASE));
-  if (!response.ok) throw new Error(`the std unit '${unit}' did not load (${response.status})`);
+  if (!response.ok) {
+    // A misspelled unit names the close spellings a visitor probably meant,
+    // so the error line reads as a hint rather than a dead end.
+    const close = closeStdUnits(unit);
+    const message = `the std unit '${unit}' did not load (${response.status})`;
+    throw new StdFetchError("loadFailed", close.length > 0 ? message + suggestionsSuffix(close) : message, {
+      status: response.status,
+      close,
+    });
+  }
   const source = await response.text();
   registerUnit(into, fileName, source);
   for (const imported of importsOf(source)) {
     await fetchStdUnit(imported, into);
   }
+}
+
+/** The plain-text suggestion tail: ` — close std units: std/json, std/text`. */
+function suggestionsSuffix(close: string[]): string {
+  return ` — close std units: ${close.join(", ")}`;
 }
 
 /**
@@ -108,8 +201,14 @@ export function stdImportsOf(source: string): string[] {
 export interface StdFetchFailure {
   /** The import path as the source wrote it (`std/no-such-unit`). */
   unit: string;
-  /** The readable reason the unit did not load. */
+  /** The readable reason the unit did not load (English; the UI re-phrases). */
   message: string;
+  /** The failure's structure, when the fetcher classified it. */
+  kind?: "notStd" | "loadFailed";
+  /** The fetch's HTTP status, for a `loadFailed`. */
+  status?: number;
+  /** The close std spellings to suggest instead, best first. */
+  close?: string[];
 }
 
 /**
@@ -136,6 +235,13 @@ export async function ensureStdImports(
       failures.push({
         unit,
         message: error instanceof Error ? error.message : String(error),
+        ...(error instanceof StdFetchError
+          ? {
+              kind: error.kind,
+              ...(error.status !== undefined ? { status: error.status } : {}),
+              close: error.close,
+            }
+          : {}),
       });
     }
   }

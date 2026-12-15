@@ -50,9 +50,18 @@ function resolveFile(root, urlPath) {
  * Resolves to `{ origin, close }`.
  */
 export async function startStaticServer(root, port = 0) {
+  const notFoundPage = join(root, "404.html");
   const server = createServer((request, response) => {
     const file = resolveFile(root, request.url ?? "/");
     if (file === null) {
+      // GitHub Pages serves the site's own 404.html (with the 404 status)
+      // for every address the tree does not have; the local preview and the
+      // tests exercise exactly that behavior.
+      if (existsSync(notFoundPage)) {
+        response.writeHead(404, { "Content-Type": TYPES[".html"] });
+        createReadStream(notFoundPage).pipe(response);
+        return;
+      }
       response.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
       response.end("Not found");
       return;

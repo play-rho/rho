@@ -53,6 +53,10 @@
       symbol at the caret — every use of it, shadowing included — and <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd>
       formats the program. The Outline panel lists the program's declarations —
       clicking one places the caret there, and the entry holding the caret stays highlighted.
+      Multiple files share one project: add a tab, import it with
+      <code>import "name.rho";</code>, and Run compiles them together — the file marked
+      <em>main</em> owns <code>main()</code>. The tab strip's std picker adds a std unit's
+      import in one click.
     </p>
     <noscript><p class="pg-hint" data-i18n="pg.noscript">The playground needs JavaScript: the compiler runs in your browser.</p></noscript>
   </main>

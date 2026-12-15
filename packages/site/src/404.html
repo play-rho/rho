@@ -1,0 +1,229 @@
+<!doctype html>
+<!--
+  The site's 404 page, shipped as dist/404.html: GitHub Pages serves it
+  (with the 404 status) for every address the static tree does not have,
+  at whatever depth the visitor mistyped — so this page carries its own
+  inline styles and computes the site root at runtime by probing upward
+  for `assets/site.css`, never assuming a deployment path. Both languages
+  ship; the visitor's saved choice (or browser language) only emphasizes
+  one. The repository link is the one absolute URL, and it always works.
+-->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>Page not found — rho</title>
+    <script>
+      // The saved scheme and language apply before first paint, exactly as
+      // on every built page (app/boot.ts's inline head script).
+      (function () {
+        try {
+          var lang = localStorage.getItem("rho.lang");
+          var root = document.documentElement;
+          root.dataset.lang = lang === "zh" || lang === "en" ? lang : (navigator.language || "").toLowerCase().indexOf("zh") === 0 ? "zh" : "en";
+          root.lang = root.dataset.lang === "zh" ? "zh-CN" : "en";
+          var theme = localStorage.getItem("rho.theme");
+          if (theme === "light" || theme === "dark") root.dataset.theme = theme;
+        } catch (error) { /* storage unavailable: the defaults stand. */ }
+      })();
+    </script>
+    <style>
+      /* The site's design tokens, in the 404 page's own inline copy: the
+         page renders at any depth, where the shared stylesheet's relative
+         URL would not resolve. */
+      :root {
+        color-scheme: dark;
+        --bg: #0b1017;
+        --panel: #111823;
+        --border: #232e3c;
+        --text: #e9eef5;
+        --muted: #97a4b5;
+        --accent: #3fd6c2;
+        --accent-ink: #052421;
+        --accent-soft: rgba(63, 214, 194, 0.12);
+        --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", "PingFang SC",
+          "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+        --mono: ui-monospace, "SF Mono", "Cascadia Code", Menlo, Consolas, monospace;
+        --radius: 12px;
+      }
+      @media (prefers-color-scheme: light) {
+        :root:not([data-theme]) {
+          color-scheme: light;
+          --bg: #f5f7fa;
+          --panel: #ffffff;
+          --border: #dbe2ea;
+          --text: #17222e;
+          --muted: #5d6b7d;
+          --accent: #0a8276;
+          --accent-ink: #ffffff;
+          --accent-soft: rgba(10, 130, 118, 0.11);
+        }
+      }
+      :root[data-theme="light"] {
+        color-scheme: light;
+        --bg: #f5f7fa;
+        --panel: #ffffff;
+        --border: #dbe2ea;
+        --text: #17222e;
+        --muted: #5d6b7d;
+        --accent: #0a8276;
+        --accent-ink: #ffffff;
+        --accent-soft: rgba(10, 130, 118, 0.11);
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+      }
+      body {
+        min-height: 100vh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: var(--bg);
+        color: var(--text);
+        font-family: var(--sans);
+        line-height: 1.6;
+        padding: 24px;
+      }
+      .card {
+        max-width: 560px;
+        width: 100%;
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+        background: var(--panel);
+        padding: 40px 44px;
+      }
+      .code {
+        font-family: var(--mono);
+        font-size: 3rem;
+        font-weight: 700;
+        color: var(--accent);
+        letter-spacing: 0.06em;
+        margin: 0;
+      }
+      h1 {
+        font-size: 1.4rem;
+        margin: 8px 0 4px;
+      }
+      p {
+        color: var(--muted);
+        margin: 10px 0 0;
+      }
+      .actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+        margin-top: 24px;
+      }
+      a.btn {
+        display: inline-block;
+        border-radius: 8px;
+        padding: 9px 16px;
+        font-size: 0.95rem;
+        text-decoration: none;
+      }
+      .btn-home {
+        background: var(--accent);
+        color: var(--accent-ink);
+        font-weight: 600;
+      }
+      .btn-repo {
+        border: 1px solid var(--border);
+        color: var(--text);
+      }
+      a.btn:focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 2px;
+      }
+      /* The in-site buttons appear once the upward probe has found the site
+         root; until then (and without JavaScript) the repository button is
+         the one that works. */
+      .needs-root {
+        display: none;
+      }
+      .has-root .needs-root {
+        display: inline-block;
+      }
+      /* Both languages ship; the saved or browser-derived choice shows —
+         the one-URL-two-languages law every built page follows, inlined
+         here because the chrome that swaps text does not ride this page. */
+      :root[data-lang="zh"] .lang-en {
+        display: none;
+      }
+      :root:not([data-lang="zh"]) .lang-zh {
+        display: none;
+      }
+      .lang-swap .en {
+        display: inline;
+      }
+      .lang-swap .zh {
+        display: none;
+      }
+      :root[data-lang="zh"] .lang-swap .en {
+        display: none;
+      }
+      :root[data-lang="zh"] .lang-swap .zh {
+        display: inline;
+      }
+      @media (max-width: 480px) {
+        .card {
+          padding: 28px 24px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main class="card">
+      <p class="code">404</p>
+      <div class="lang-en">
+        <h1>Page not found</h1>
+        <p>No such page on this site. The overview below has every section.</p>
+      </div>
+      <div class="lang-zh">
+        <h1>页面不存在</h1>
+        <p>站点里没有这个地址。下面的入口通向语言总览。</p>
+      </div>
+      <div class="actions">
+        <a class="btn btn-home needs-root" id="home-link" href="./">
+          <span class="lang-swap"><span class="en">Language overview</span><span class="zh">语言总览</span></span>
+        </a>
+        <a class="btn btn-home needs-root" id="playground-link" href="./playground/">
+          <span class="lang-swap"><span class="en">Playground</span><span class="zh">Playground</span></span>
+        </a>
+        <a class="btn btn-repo" href="https://github.com/play-rho/rho" rel="noopener noreferrer">GitHub ↗</a>
+      </div>
+    </main>
+    <script>
+      // Find the site root by probing upward from this page's own depth for
+      // the one file every built page ships next to the root: the shared
+      // stylesheet. Works at any deployment path (GitHub Pages' /rho/
+      // included) and at any mistyped depth, without a single absolute URL.
+      (function () {
+        var base = location.pathname.replace(/[^/]*$/, "");
+        var candidates = [];
+        for (var up = 0; up <= 6; up += 1) {
+          candidates.push("../".repeat(up));
+        }
+        var tryNext = function () {
+          var prefix = candidates.shift();
+          if (prefix === undefined) return; // stays on the repository button
+          fetch(prefix + "assets/site.css", { method: "HEAD" }).then(function (response) {
+            if (!response.ok) {
+              tryNext();
+              return;
+            }
+            document.body.classList.add("has-root");
+            var resolved = new URL(prefix, location.href).toString();
+            document.getElementById("home-link").href = resolved;
+            document.getElementById("playground-link").href = resolved + "playground/";
+          }).catch(tryNext);
+        };
+        tryNext();
+      })();
+    </script>
+  </body>
+</html>

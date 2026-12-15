@@ -103,7 +103,7 @@ export const LANDING_COPY: Copy = {
     "bench.lab.th.js": "JavaScript ms",
     "bench.lab.th.ratio": "rho ÷ Rust",
     "bench.lab.note":
-      "Measured 2026-12-15 — 3 warm-up runs, then best of 5 wall-clock (<code>performance.now</code>) per implementation; the timed unit includes input generation and the checksum. Full method, machine and data: the repository's <a href=\"https://github.com/play-rho/rho/tree/master/lab\">lab/ directory ↗</a>.",
+      "Measured 2026-12-15 — 3 warm-up runs, then best of 5 wall-clock (<code>performance.now</code>) per implementation; the timed unit includes input generation and the checksum. Full method, machine and data: the repository's <a href=\"https://github.com/play-rho/rho/tree/master/lab\" rel=\"noopener noreferrer\">lab/ directory ↗</a>.",
 
     "teaser.eyebrow": "JavaScript interop",
     "teaser.title": "A library surface a host can call",
@@ -232,7 +232,7 @@ export const LANDING_COPY: Copy = {
     "bench.lab.th.js": "JavaScript (ms)",
     "bench.lab.th.ratio": "rho ÷ Rust",
     "bench.lab.note":
-      "测量于 2026-12-13 —— 每个实现先预热 3 次，再取 5 次挂钟时间（<code>performance.now</code>）中的最优值；计时段包含输入生成与校验和。完整方法、机器与数据见仓库的 <a href=\"https://github.com/play-rho/rho/tree/master/lab\">lab/ 目录 ↗</a>。",
+      "测量于 2026-12-13 —— 每个实现先预热 3 次，再取 5 次挂钟时间（<code>performance.now</code>）中的最优值；计时段包含输入生成与校验和。完整方法、机器与数据见仓库的 <a href=\"https://github.com/play-rho/rho/tree/master/lab\" rel=\"noopener noreferrer\">lab/ 目录 ↗</a>。",
 
     "teaser.eyebrow": "JavaScript 互通",
     "teaser.title": "一个宿主可以调用的库接口",
