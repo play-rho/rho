@@ -424,4 +424,85 @@ describe("@play-rho/vite-plugin: the builtin std dependency", () => {
       rmSync(stdRoot, { recursive: true, force: true, maxRetries: 5 });
     }
   });
+
+  it("the dev server serves a vendored-stdRoot app the same way", async () => {
+    // The std resolution happens in the plugin's load() — the same code a
+    // dev serve runs — so the vendored root routes in dev exactly as in a
+    // build. Pinned here so the dev path cannot drift from the build path.
+    const stdRoot = mkdtempSync(join(tmpdir(), "rho-vite-vendor-dev-std-"));
+    try {
+      writeFileSync(
+        join(stdRoot, "answer.rho"),
+        "// The vendored std's one unit.\npub fn answer() -> i32 {\n  42\n}\n",
+      );
+      const dir = mkdtempSync(join(tmpdir(), "rho-vite-vendor-dev-app-"));
+      try {
+        writeFileSync(
+          join(dir, "app.rho"),
+          [
+            'import "std/answer";',
+            "",
+            "fn main() -> i32 {",
+            "  println(answer::answer());",
+            "  0",
+            "}",
+            "",
+          ].join("\n"),
+        );
+        writeFileSync(
+          join(dir, "index.ts"),
+          [
+            'import { main, setWrite } from "./app.rho";',
+            "",
+            'let printed = "";',
+            "setWrite((text) => {",
+            "  printed += text;",
+            "});",
+            "",
+            "const status = main();",
+            "",
+            "export const results = { printed, status };",
+            "",
+          ].join("\n"),
+        );
+        const server = await createServer({
+          root: dir,
+          logLevel: "silent",
+          plugins: [rhoPlugin({ stdRoot })],
+          server: { middlewareMode: true, hmr: false },
+        });
+        try {
+          const mod = await server.ssrLoadModule("/index.ts");
+          assert.deepEqual(mod.results, { printed: "42\n", status: 0 });
+        } finally {
+          await server.close();
+        }
+      } finally {
+        rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
+      }
+    } finally {
+      rmSync(stdRoot, { recursive: true, force: true, maxRetries: 5 });
+    }
+  });
+
+  it("stdRoot: null turns the builtin off in the dev server too", async () => {
+    const server = await createServer({
+      root: STD_FIXTURE,
+      logLevel: "silent",
+      plugins: [rhoPlugin({ stdRoot: null })],
+      server: { middlewareMode: true, hmr: false },
+    });
+    try {
+      await assert.rejects(
+        server.ssrLoadModule("/index.ts"),
+        (error) => {
+          const message = error instanceof Error ? error.message : String(error);
+          assert.match(message, /std\/json/, `the unresolved std import is named:\n${message}`);
+          return true;
+        },
+      );
+    } finally {
+      await server.close();
+    }
+  });
 });

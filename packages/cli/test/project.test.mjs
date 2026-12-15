@@ -268,6 +268,54 @@ describe("rho projects", () => {
       assert.match(result.stdout, /hello, world\n/);
     }));
 
+  it("the std-importing scaffold runs under plain wasmtime — std flattens at compile time", { skip: hasWasmtime ? false : "wasmtime is not on PATH" }, () =>
+    inScratch((dir) => {
+      // The scaffold's entry imports "std/fmt"; if std resolved anywhere but
+      // compile time, this artifact could not be a plain WASI command.
+      assert.equal(rhoIn(dir, "init", "stdwt").status, 0);
+      const project = join(dir, "stdwt");
+      const built = rhoIn(project, "build");
+      assert.equal(built.status, 0, built.stderr);
+      const wasmPath = join(project, "target", "stdwt", "stdwt.wasm");
+      const imports = WebAssembly.Module.imports(new WebAssembly.Module(readFileSync(wasmPath)))
+        .map((imp) => `${imp.module}.${imp.name}`)
+        .sort();
+      assert.deepEqual(
+        imports,
+        ["wasi_snapshot_preview1.fd_write", "wasi_snapshot_preview1.proc_exit"],
+        "the std-importing artifact imports only standard WASI",
+      );
+      const plain = spawnSync("wasmtime", ["run", wasmPath], { encoding: "utf8" });
+      assert.equal(plain.error, undefined);
+      assert.equal(plain.status, 0, plain.stderr);
+      assert.match(plain.stdout, /hello, world\n/);
+    }));
+
+  it("single-file run --wasmtime resolves std the same way", { skip: hasWasmtime ? false : "wasmtime is not on PATH" }, () =>
+    inScratch((dir) => {
+      // No manifest anywhere: the single-file host registers the builtin std
+      // dependency, and the external engine runs what it compiled.
+      writeFileSync(
+        join(dir, "one.rho"),
+        'import "std/fmt";\n\nfn main() -> i32 {\n  let mut spec = fmt::spec();\n  spec.prec = 0;\n  println(fmt::str("one with std", spec));\n  9\n}\n',
+      );
+      const result = rhoIn(dir, "run", "one.rho", "--wasmtime");
+      assert.equal(result.status, 9, result.stderr);
+      assert.match(result.stdout, /one with std\n/);
+    }));
+
+  it("test --wasmtime runs a std-importing test through the external engine", { skip: hasWasmtime ? false : "wasmtime is not on PATH" }, () =>
+    inScratch((dir) => {
+      writeFileSync(
+        join(dir, "std.test.rho"),
+        '// title: std under wasmtime\n// expect: 1\nimport "std/fmt";\nfn main() -> i32 {\n  fmt::i32(3, fmt::spec()).len()\n}\n',
+      );
+      const result = rhoIn(dir, "test", "--wasmtime");
+      assert.equal(result.status, 0, result.stdout + result.stderr);
+      assert.match(result.stdout, /✔ std under wasmtime\n/);
+      assert.match(result.stdout, /1 passed, 0 failed\n$/);
+    }));
+
   it("a project's compile error is reported with the entry's relative path", () =>
     inScratch((dir) => {
       assert.equal(rhoIn(dir, "init", "broken").status, 0);

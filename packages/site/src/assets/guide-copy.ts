@@ -90,6 +90,8 @@ export const GUIDE_COPY: Copy = {
     "guide.modules.title": "Several files, one program",
     "guide.modules.body":
       "<code>import \"geometry.rho\";</code> pulls in another file; the path resolves relative to the importing file, and the file's stem becomes the module's name. Every imported item is used qualified — <code>geometry::triangle(6, 4)</code>, <code>geometry::Point</code> — and nothing is re-exported: each file imports exactly what it uses. Cycles are compile errors naming the chain. Only the root file owns <code>main</code>; a library module without one stays valid. <code>rho run</code> and <code>rho build</code> resolve imports from disk, and the playground edits a program across several tabs.",
+    "guide.modules.body2":
+      "The toolchain's std is reached the same way: <code>import \"std/json\";</code> resolves into the std directory the toolchain ships — a builtin dependency every host registers, so the CLI, the language server and a vite build all resolve the same import. The units flatten in at compile time: a program using std still builds to one standard wasm module whose import section names only the WASI calls it needs, and the same bytes run under <code>rho run --wasmtime</code> and a plain <code>wasmtime run</code> — nothing std-specific remains for the engine to provide.",
 
     "guide.testing.title": "Tests",
     "guide.testing.body":
@@ -185,6 +187,8 @@ export const GUIDE_COPY: Copy = {
     "guide.modules.title": "多个文件，一个程序",
     "guide.modules.body":
       "<code>import \"geometry.rho\";</code> 把另一个文件拉进来；路径相对引用它的文件解析，文件名的词干就是模块名。所有导入项都经限定名使用——<code>geometry::triangle(6, 4)</code>、<code>geometry::Point</code>——而且什么都不再导出：每个文件只 import 自己用到的东西。循环导入是编译错误，并指出整条链。只有根文件拥有 <code>main</code>；没有 main 的库模块依然合法。<code>rho run</code> 和 <code>rho build</code> 从磁盘解析导入，playground 则用多个标签页编辑一个程序。",
+    "guide.modules.body2":
+      "工具链的 std 走同一条路：<code>import \"std/json\";</code> 解析到工具链随附的 std 目录——它是每个宿主都会注册的内建依赖，CLI、语言服务器与 vite 构建解析的是同一个 import。std 单元在编译期摊平进来：用到 std 的程序照样编出单一的标准 wasm 模块，导入段只登记它需要的 WASI 调用，同一份字节在 <code>rho run --wasmtime</code> 与纯 <code>wasmtime run</code> 下原样运行——引擎无需再提供任何 std 专属的东西。",
 
     "guide.testing.title": "测试",
     "guide.testing.body":
