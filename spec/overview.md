@@ -635,7 +635,7 @@ A program is a root file that exports a `main` function; its return value — an
 without a `main` at all is accepted as a library by `rho check` and `rho build`, and a
 module that defines `main` is a diagnostic: the root owns the entry point.
 
-A program reads one line of standard input at a time with `read_line()` (WASI `fd_read`;
+A program reads one line of standard input at a time with `readLine()` (WASI `fd_read`;
 the newline is stripped, and the empty string comes back at end of input). One consequence
 to design around: a blank line and end of input are indistinguishable — both come back as
 the empty string, and calls at end of input keep returning it. A reader that must tell them
@@ -1013,7 +1013,7 @@ The import section names only what the module's shape actually needs, all of it
 |---|---|
 | `proc_exit` | `main` returns a status (`-> i32` or `-> i64`); the `_start` wrapper relays it |
 | `fd_write` | the program prints (`print`/`println`/`eprint`/`eprintln`) |
-| `fd_read` | the program reads (`read_line()`) |
+| `fd_read` | the program reads (`readLine()`) |
 | `rho.oom` | **only** a module built with `oom = "hook"` — a non-standard, opt-in import |
 | `(module, field)` per `extern` | the source declared `extern "env" fn ...;` — never WASI |
 

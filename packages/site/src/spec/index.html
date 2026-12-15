@@ -956,7 +956,7 @@ fn main() -> i32 {
             a module that defines <code>main</code> is a diagnostic: the root owns the entry point.
           </p>
           <p>
-            A program reads one line of standard input at a time with <code>read_line()</code>
+            A program reads one line of standard input at a time with <code>readLine()</code>
             (WASI <code>fd_read</code>; the newline is stripped, and the empty string comes back at
             end of input). One consequence to design around: a blank line and end of input are
             indistinguishable — both come back as the empty string, and calls at end of input keep

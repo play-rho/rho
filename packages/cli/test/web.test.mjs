@@ -213,7 +213,7 @@ describe("web glue: the boundary mappings through load()", () => {
         [
           "pub fn go() -> i32 {",
           '  println("hello glue");',
-          "  let line = read_line();",
+          "  let line = readLine();",
           '  println("read: " + line);',
           "  0",
           "}",

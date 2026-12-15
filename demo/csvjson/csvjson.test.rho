@@ -18,7 +18,7 @@
 // source (raw bytes, so BOM and quote shapes are exact), parses it, and
 // prints either the JSON document or the diagnostic; the // expect-print:
 // header pins the bytes. The BOM case exercises the mangled-BOM mark
-// the runtime decoder produces over read_line (see csv.rho's bomSkip).
+// the runtime decoder produces over readLine (see csv.rho's bomSkip).
 
 import "../../std/csv.rho";
 
@@ -87,7 +87,7 @@ fn main() -> i32 {
   runCase("blank line record", "a\n\n1\n".intoBytes());
   runCase("no trailing newline", "a,b\n1,2".intoBytes());
 
-  // D. The BOM as it arrives over read_line: mangled to three U+FFFD
+  // D. The BOM as it arrives over readLine: mangled to three U+FFFD
   // characters by the runtime decoder (EF BF BD x3), skipped by the
   // parser; the raw EF BB BF prefix is accepted too.
   let d = Bytes.new();

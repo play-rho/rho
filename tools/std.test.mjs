@@ -1928,7 +1928,7 @@ describe("std/bytesio", () => {
       "pk=1 52 171",
       "pkend=-1 -1 -1",
       "pkempty=-1",
-      // bomSkip: the mark, the replacement run read_line leaves of it,
+      // bomSkip: the mark, the replacement run readLine leaves of it,
       // both, and every partial tail — one "bs=<offset>" per case.
       "bs=0", // empty
       "bs=0", // lone EF lead

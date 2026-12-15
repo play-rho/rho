@@ -20,7 +20,7 @@
 //   may span lines. Block comments span lines. Those are the only
 //   multi-line tokens; `line` and `col` always name the first byte.
 // - `line` is 1-based; `col` is the 1-based BYTE column within the line
-//   as the tool receives it (input arrives over read_line, so a CRLF
+//   as the tool receives it (input arrives over readLine, so a CRLF
 //   pair arrives as one LF and a UTF-8 BOM stays 3 bytes at the head of
 //   line 1 and counts toward its columns).
 // - Valid input always lexes with zero diagnostics. On invalid input the
@@ -31,7 +31,7 @@
 //   per token keeps the tool's error model simple).
 // - Input is read line by line and re-joined with LF, so a source
 //   without a trailing newline is processed as if it had one. That is
-//   the read_line contract: a stripped trailing newline cannot be told
+//   the readLine contract: a stripped trailing newline cannot be told
 //   from an added one, and no token depends on it.
 //
 // HOW THE OUTPUT IS WRITTEN
@@ -1317,7 +1317,7 @@ fn printToken(t: srcin::SrcText, tok: Tok) {
 pub fn lexAll(t: srcin::SrcText) -> i32 {
   let mut c = Cursor { pos: 0, line: 1, lineStart: 0 };
   // A UTF-8 BOM at the very start is an encoding mark, not source:
-  // skip it like the compiler's lexer does. Through read_line the
+  // skip it like the compiler's lexer does. Through readLine the
   // runtime's UTF-8 decoder turns the mark into three U+FFFD
   // characters (a known decoder gap, reported upstream), so the
   // mangled form is a mark too. Either way the bytes count toward

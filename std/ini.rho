@@ -185,7 +185,7 @@ pub fn parse(src: Bytes) -> Result[IniPlan, IniErr] {
   while pos < src.len() && err == "" {
     let lineStart = pos;
     // Find the line's end; a \r there is a line terminator too, the
-    // way read_line strips it.
+    // way readLine strips it.
     let mut p = pos;
     while p < src.len() && src[p] != 0x0A {
       p += 1;

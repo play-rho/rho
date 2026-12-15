@@ -168,8 +168,8 @@ export const RHO_BUILTIN_FUNCTIONS: readonly BuiltinFunctionInfo[] = [
     documentation: "Print a value to stderr followed by a newline.",
   },
   {
-    name: "read_line",
-    detail: "fn read_line() -> string",
+    name: "readLine",
+    detail: "fn readLine() -> string",
     documentation:
       "Read one line from standard input without the trailing newline; returns an empty string at end of input.",
   },
@@ -513,14 +513,14 @@ export const F64_METHODS: readonly BuiltinMethodSpec[] = [
     documentation: "True for +inf and -inf only.",
   },
   {
-    name: "is_finite",
-    signature: "fn is_finite() -> bool",
+    name: "isFinite",
+    signature: "fn isFinite() -> bool",
     documentation:
       "True for everything except NaN and the infinities: zero, subnormals and every finite magnitude.",
   },
   {
-    name: "is_normal",
-    signature: "fn is_normal() -> bool",
+    name: "isNormal",
+    signature: "fn isNormal() -> bool",
     documentation:
       "True for finite non-zero values at full exponent: false for NaN, \u00b10.0 and every subnormal; the infinities are excluded too.",
   },
@@ -593,14 +593,14 @@ export const F32_METHODS: readonly BuiltinMethodSpec[] = [
     documentation: "True for +inf and -inf only.",
   },
   {
-    name: "is_finite",
-    signature: "fn is_finite() -> bool",
+    name: "isFinite",
+    signature: "fn isFinite() -> bool",
     documentation:
       "True for everything except NaN and the infinities: zero, subnormals and every finite magnitude.",
   },
   {
-    name: "is_normal",
-    signature: "fn is_normal() -> bool",
+    name: "isNormal",
+    signature: "fn isNormal() -> bool",
     documentation:
       "True for finite non-zero values at full exponent: false for NaN, \u00b10.0 and every subnormal; the infinities are excluded too.",
   },

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   check,
   compile,
+  compileProject,
   verifyRcBalance,
   IrModule,
   instantiateRho,
@@ -1266,7 +1267,57 @@ describe("end-to-end closures and function values", () => {
   });
 });
 
-describe("read_line (stdin)", () => {
+describe("a user declaration shadows the builtin of the same name (runs)", () => {
+  it("calls the user's fn, not the builtin, inside the declaring module", async () => {
+    // The builtin takes 0 arguments and answers Array[T]; the user's takes
+    // one and answers i32 — the call's result proves whose body ran.
+    const { value, liveObjects } = await runMain(`
+      fn array_new(x: i32) -> i32 { return x + 100; }
+      fn main() -> i32 { return array_new(3); }
+    `);
+    assert.equal(value, 103);
+    assert.equal(liveObjects, 0);
+  });
+
+  it("a module that never declares the name still reaches the builtin", async () => {
+    // lib.rho's array_new lives under `lib::array_new`, so the root's bare
+    // call keeps reaching the builtin while lib's own qualified call runs
+    // lib's body.
+    const project = compileProject(
+      'import "lib.rho";\nfn main() -> i32 {\n  let a = array_new();\n  a.push(9);\n  return a.len() * 10 + lib::array_new(1);\n}',
+      { resolve: (path) => (path === "lib.rho" ? "pub fn array_new(x: i32) -> i32 { return x + 100; }\n" : null) },
+    );
+    assert.equal(project.result.ok, true, JSON.stringify(project.result.diagnostics));
+    assert.ok(project.result.wasm, "expected wasm output");
+    const { instance } = await WebAssembly.instantiate(project.result.wasm!.slice(), IMPORTS);
+    const value = (instance.exports["main"] as () => number)();
+    const liveObjects = (instance.exports["__rho_live_objects"] as () => number)();
+    assert.equal(value, 111);
+    assert.equal(liveObjects, 0);
+  });
+
+  it("a trait method or parameter named like a builtin leaves dispatch elsewhere intact", async () => {
+    const { value, liveObjects } = await runMain(`
+      trait Op {
+        fn array_new(self) -> i32;
+      }
+      struct Unit { n: i32 }
+      impl Op for Unit {
+        fn array_new(self) -> i32 { return self.n; }
+      }
+      fn probe(array_new: i32) -> i32 { return array_new; }
+      fn main() -> i32 {
+        let u = Unit { n: 7 };
+        let a = array_new();
+        return u.array_new() * 10 + probe(0) + a.len();
+      }
+    `);
+    assert.equal(value, 70);
+    assert.equal(liveObjects, 0);
+  });
+});
+
+describe("readLine (stdin)", () => {
   const encoder = new TextEncoder();
 
   /** A byte source handing out the given chunks, then end of input. */
@@ -1293,10 +1344,10 @@ describe("read_line (stdin)", () => {
     const { value, liveObjects } = await runWithStdin(
       byteSource("alpha\nbeta\ngamma\n"),
       `fn main() -> i32 {
-        if read_line() == "alpha" { 1 } else { 0 }
-          + if read_line() == "beta" { 10 } else { 0 }
-          + if read_line() == "gamma" { 100 } else { 0 }
-          + if read_line() == "" { 1000 } else { 0 }
+        if readLine() == "alpha" { 1 } else { 0 }
+          + if readLine() == "beta" { 10 } else { 0 }
+          + if readLine() == "gamma" { 100 } else { 0 }
+          + if readLine() == "" { 1000 } else { 0 }
       }
     `,
     );
@@ -1308,8 +1359,8 @@ describe("read_line (stdin)", () => {
     const { value, liveObjects } = await runWithStdin(
       byteSource("alp", "ha\nbe", "ta\n"),
       `fn main() -> i32 {
-        if read_line() == "alpha" { 1 } else { 0 }
-          + if read_line() == "beta" { 10 } else { 0 }
+        if readLine() == "alpha" { 1 } else { 0 }
+          + if readLine() == "beta" { 10 } else { 0 }
       }
     `,
     );
@@ -1321,8 +1372,8 @@ describe("read_line (stdin)", () => {
     const { value, liveObjects } = await runWithStdin(
       byteSource("one\r\ntwo\r\n"),
       `fn main() -> i32 {
-        if read_line() == "one" { 1 } else { 0 }
-          + if read_line() == "two" { 10 } else { 0 }
+        if readLine() == "one" { 1 } else { 0 }
+          + if readLine() == "two" { 10 } else { 0 }
       }
     `,
     );
@@ -1334,10 +1385,10 @@ describe("read_line (stdin)", () => {
     const { value, liveObjects } = await runWithStdin(
       byteSource("end"),
       `fn main() -> i32 {
-        let a = read_line();
-        let b = read_line();
-        let c = read_line();
-        let d = read_line();
+        let a = readLine();
+        let b = readLine();
+        let c = readLine();
+        let d = readLine();
         if a == "end" && str_len(b) == 0 && str_len(c) == 0 && str_len(d) == 0 { 1 } else { 0 }
       }
     `,
@@ -1350,8 +1401,8 @@ describe("read_line (stdin)", () => {
     const { value, liveObjects } = await runWithStdin(
       byteSource("x".repeat(3000) + "\n" + "tail\n"),
       `fn main() -> i32 {
-        let line = read_line();
-        let tail = read_line();
+        let line = readLine();
+        let tail = readLine();
         if str_len(line) == 3000 && tail == "tail" { 1 } else { 0 }
       }
     `,
@@ -1366,8 +1417,8 @@ describe("read_line (stdin)", () => {
     const { value, liveObjects } = await runWithStdin(
       byteSource("a".repeat(1023) + "\r\n" + "b\n"),
       `fn main() -> i32 {
-        let a = read_line();
-        let b = read_line();
+        let a = readLine();
+        let b = readLine();
         if str_len(a) == 1023 && b == "b" { 1 } else { 0 }
       }
     `,
@@ -1380,7 +1431,7 @@ describe("read_line (stdin)", () => {
     const { value, liveObjects } = await runWithStdin(
       byteSource(),
       `fn main() -> i32 {
-        let s = read_line();
+        let s = readLine();
         if s == "" { 5 } else { 0 }
       }
     `,
@@ -1393,7 +1444,7 @@ describe("read_line (stdin)", () => {
     const { printed, value } = await runWithStdin(
       byteSource("hello\n"),
       `fn main() -> i32 {
-        let line = read_line();
+        let line = readLine();
         print(line);
         print("!");
         0
@@ -1410,8 +1461,8 @@ describe("read_line (stdin)", () => {
     // all, and everything here is standard WASI a plain engine provides.
     const quiet = compile("fn main() -> i32 { 0 }");
     const printing = compile(`fn main() -> i32 { print("x"); 0 }`);
-    const reading = compile("fn main() -> i32 { read_line(); 0 }");
-    const both = compile(`fn main() -> i32 { let line = read_line(); print(line); str_len(line) }`);
+    const reading = compile("fn main() -> i32 { readLine(); 0 }");
+    const both = compile(`fn main() -> i32 { let line = readLine(); print(line); str_len(line) }`);
     assert.deepEqual(
       WebAssembly.Module.imports(new WebAssembly.Module(quiet.wasm!.slice())).map((i) => i.name),
       ["proc_exit"],
@@ -3124,10 +3175,10 @@ describe("UTF-8 decode: EE/EF leads accept second bytes A0..BF (regression)", ()
   // The three-byte decoder's surrogate-exclusion law applies to the ED lead
   // only, but it was spelled `b < 0xED | second < 0xA0`, which wrongly bound
   // EE/EF leads too: U+FEFF, U+FFFD itself and all of U+F000..U+FFFF decoded
-  // as three U+FFFD. Raw bytes reach the runtime decoder through read_line.
+  // as three U+FFFD. Raw bytes reach the runtime decoder through readLine.
   const encoder = new TextEncoder();
   async function charsCountOf(bytes: Uint8Array): Promise<{ count: number; printed: string }> {
-    const result = compile(`fn main() -> i32 {\n  let line = read_line();\n  println(line.charsCount());\n  return line.charsCount() as i32;\n}\n`);
+    const result = compile(`fn main() -> i32 {\n  let line = readLine();\n  println(line.charsCount());\n  return line.charsCount() as i32;\n}\n`);
     assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
     let idx = 0;
     let printed = "";

@@ -397,7 +397,7 @@ pub fn extendFrom(dst: Bytes, src: Bytes) {
 // The byte offset where a source's leading encoding mark ends. A real
 // UTF-8 BOM (EF BB BF) at the very start is skipped; so is any run of
 // complete U+FFFD encodings (EF BF BD) at the head, because through
-// read_line the runtime's UTF-8 decoder renders the mark — and any
+// readLine the runtime's UTF-8 decoder renders the mark — and any
 // leading U+FFFD — as replacement characters: which bytes a BOM'd input
 // starts with depends on the path that produced it, and the replacement
 // run is the only spelling of "a mark was here" both paths share. (A

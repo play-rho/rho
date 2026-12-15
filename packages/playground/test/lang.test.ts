@@ -307,8 +307,8 @@ describe("createLanguageService completions", () => {
         "copysign",
         "isNaN",
         "isInfinite",
-        "is_finite",
-        "is_normal",
+        "isFinite",
+        "isNormal",
         "toBits",
       ],
     );

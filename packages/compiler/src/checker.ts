@@ -942,7 +942,9 @@ const NAMING_LINT_CODE = "W0201";
 
 /**
  * The bare builtins the style guide keeps as accepted aliases: a user
- * declaration shadowing one of these names may keep the snake spelling.
+ * declaration shadowing one of these names may keep the builtin's own
+ * spelling (the snake shapes below predate the camelCase rename — new
+ * surface names arrive camelCase, like `readLine`, and never warn).
  * Kept in step with `RHO_BUILTIN_FUNCTIONS` in builtins-doc.ts (the names
  * are duplicated here rather than imported so the checker's bundle does not
  * grow by the whole documentation table); the builtins-doc census asserts
@@ -953,7 +955,7 @@ const BARE_BUILTIN_NAMES: ReadonlySet<string> = new Set([
   "println",
   "eprint",
   "eprintln",
-  "read_line",
+  "readLine",
   "str_len",
   "str_chars",
   "str_char_at",
@@ -1064,8 +1066,8 @@ const BUILTIN_METHOD_NAMES = new Set([
   // The classification methods: bool answers over the IEEE categories.
   "isNaN",
   "isInfinite",
-  "is_finite",
-  "is_normal",
+  "isFinite",
+  "isNormal",
   "toBits",
   // The checked arithmetic methods: each builds its Option[T] answer right
   // in the lowering, so there is no closure object to capture.
@@ -1096,7 +1098,12 @@ export type FloatMathOp =
   | "max"
   | "copysign";
 
-/** The f32/f64 classification methods (see FLOAT_CLASS_OPS). */
+/**
+ * The internal lowering op names of the f32/f64 classification methods (see
+ * FLOAT_CLASS_OPS). `is_finite` and `is_normal` predate the camelCase
+ * rename: the surface spellings are `isFinite` / `isNormal`, and the lowering
+ * still switches on these internal values.
+ */
 export type FloatClassOp = "isNaN" | "isInfinite" | "is_finite" | "is_normal";
 
 const FLOAT_MATH_OPS: ReadonlySet<string> = new Set([
@@ -1112,23 +1119,25 @@ const FLOAT_MATH_OPS: ReadonlySet<string> = new Set([
 ] as const);
 
 /**
- * The f32/f64 classification methods: `isNaN`, `isInfinite`, `is_finite`
- * and `is_normal`, each answering bool. The laws are the IEEE categories the
+ * The f32/f64 classification methods: `isNaN`, `isInfinite`, `isFinite` and
+ * `isNormal`, each answering bool. The laws are the IEEE categories the
  * names name, pinned bit-exact by tests:
  * - `isNaN` is `f != f` — true for every NaN payload, false for everything
  *   else (±0 are equal, so not NaN);
  * - the other three test `abs(f)` (sign-blind) against the exact boundary:
- *   `isInfinite` is `abs(f) == +inf`, `is_finite` is `abs(f) < +inf`
+ *   `isInfinite` is `abs(f) == +inf`, `isFinite` is `abs(f) < +inf`
  *   (NaN and both infinities fail, every other value passes), and
- *   `is_normal` is `abs(f) >= the smallest normal` (NaN, ±0 and every
+ *   `isNormal` is `abs(f) >= the smallest normal` (NaN, ±0 and every
  *   subnormal fail; every normal and ±inf pass).
+ * Keys are the surface method names; values are the internal lowering ops
+ * (`FloatClassOp`) the lowering switches on.
  */
-const FLOAT_CLASS_OPS: ReadonlySet<string> = new Set([
-  "isNaN",
-  "isInfinite",
-  "is_finite",
-  "is_normal",
-] as const);
+const FLOAT_CLASS_OPS: ReadonlyMap<string, FloatClassOp> = new Map([
+  ["isNaN", "isNaN"],
+  ["isInfinite", "isInfinite"],
+  ["isFinite", "is_finite"],
+  ["isNormal", "is_normal"],
+]);
 
 /** The arithmetic half of a `checked_*` method name (see CHECKED_ARITH_OPS). */
 export type CheckedArithOp = "add" | "sub" | "mul" | "div" | "rem";
@@ -4629,11 +4638,11 @@ class Checker {
       // method spelling performs; the builtins doc prints this qualified
       // form). A function the program defines under the same path (a module
       // literally named `string`) wins, like every bare builtin gives user
-      // code precedence.
+      // code precedence — the full path is the shadow key the builtin
+      // switch consults for this spelling.
       if (
         enumName === "string" &&
-        (variantName === "from_bytes" || variantName === "from_bytes_lossy" || variantName === "intoBytes") &&
-        !this.functions.has(`${enumName}::${variantName}`)
+        (variantName === "from_bytes" || variantName === "from_bytes_lossy" || variantName === "intoBytes")
       ) {
         const builtinName =
           variantName === "from_bytes"
@@ -4641,7 +4650,7 @@ class Checker {
             : variantName === "from_bytes_lossy"
               ? "str_from_bytes_lossy"
               : "str_into_bytes";
-        const builtin = this.tryCheckBuiltinFn(expr, builtinName, expected);
+        const builtin = this.tryCheckBuiltinFn(expr, builtinName, expected, `${enumName}::${variantName}`);
         if (builtin !== undefined) return builtin;
       }
       const info = this.resolveEnumCtor(enumName, variantName, expr.callee.span, expected);
@@ -5390,7 +5399,8 @@ class Checker {
     // |self|'s magnitude carrying y's sign bit. `toBits` reinterprets the
     // receiver's bits without conversion (f64 -> i64, f32 -> i32).
     if (recvType.kind === "prim" && (recvType.name === "f64" || recvType.name === "f32")) {
-      if (FLOAT_CLASS_OPS.has(methodName)) {
+      const classOp = FLOAT_CLASS_OPS.get(methodName);
+      if (classOp !== undefined) {
         if (expr.args.length !== 0) {
           this.error(
             `float method '${methodName}' expects 0 argument(s), found ${expr.args.length}`,
@@ -5400,7 +5410,7 @@ class Checker {
           for (const a of expr.args) this.checkExpr(a, undefined);
           return { kind: "error" };
         }
-        this.builtinCalls.set(expr, { kind: "float_class", isMethod: true, floatOp: methodName as FloatMathOp, argType: recvType });
+        this.builtinCalls.set(expr, { kind: "float_class", isMethod: true, floatOp: classOp, argType: recvType });
         return this.ctx.bool;
       }
       if (FLOAT_MATH_OPS.has(methodName)) {
@@ -5687,7 +5697,21 @@ class Checker {
     expr: CallExpr,
     name: string,
     expected: RhoType | undefined,
+    shadowKey: string = name,
   ): RhoType | undefined {
+    // A declaration in the file being checked with the same name takes
+    // precedence: the builtin answers only where no user function shadows
+    // it (the opt-out `f64_from_bits` pioneered, now the switch's front
+    // door). Generic templates live in `genericFns` rather than `functions`
+    // (they are never `pub`, so the table holds current-module names only)
+    // and shadow the builtin the same way. Imported files register their
+    // functions under `mod::name` keys, so a bare call consults only its
+    // own module's declarations — a module that never declares the name
+    // still reaches the builtin — and trait methods or parameters named
+    // alike live in other tables, so they never break builtin dispatch.
+    // The qualified `string::from_bytes` spelling checks its full path
+    // instead: the caller passes it as `shadowKey`.
+    if (this.functions.has(shadowKey) || this.genericFns.has(shadowKey)) return undefined;
     switch (name) {
       case "weak_new": {
         if (expr.args.length !== 1) {
@@ -6128,11 +6152,9 @@ class Checker {
       // Bit reinterpretation constructors for the f32/f64 toBits() methods:
       // the i64/i32 argument's bits come back as the float of the same width,
       // unchanged (f64_from_bits(f64::MAX.toBits()) == f64::MAX, and every
-      // NaN payload survives the round trip). A function of the same name in
-      // the program takes precedence.
+      // NaN payload survives the round trip).
       case "f64_from_bits":
       case "f32_from_bits": {
-        if (this.functions.has(name)) return undefined;
         const toF64 = name === "f64_from_bits";
         const intType = toF64 ? this.ctx.i64 : this.ctx.i32;
         const floatType = toF64 ? this.ctx.f64 : this.ctx.f32;
@@ -6149,8 +6171,6 @@ class Checker {
       case "println":
       case "eprint":
       case "eprintln": {
-        // A function of the same name in the program takes precedence.
-        if (this.functions.has(name)) return undefined;
         if (expr.args.length > 1) {
           this.error(`${name} takes at most 1 argument, found ${expr.args.length}`, expr.span, "E0205");
           for (const arg of expr.args) this.checkExpr(arg, undefined);
@@ -6174,11 +6194,9 @@ class Checker {
         this.builtinCalls.set(expr, info);
         return this.ctx.unit;
       }
-      case "read_line": {
-        // A function of the same name in the program takes precedence.
-        if (this.functions.has(name)) return undefined;
+      case "readLine": {
         if (expr.args.length !== 0) {
-          this.error(`read_line expects 0 arguments, found ${expr.args.length}`, expr.span, "E0205");
+          this.error(`readLine expects 0 arguments, found ${expr.args.length}`, expr.span, "E0205");
           for (const arg of expr.args) this.checkExpr(arg, undefined);
           return { kind: "error" };
         }
@@ -6193,12 +6211,10 @@ class Checker {
       // compile-time string literal, because the lowering puts its bytes in
       // the static string pool and the trap record carries the pool address
       // and byte length — the host reads the message after the trap with no
-      // allocation on the trap path. A function of the same name in the
-      // program takes precedence.
+      // allocation on the trap path.
       case "assert":
       case "debug_assert":
       case "unreachable": {
-        if (this.functions.has(name)) return undefined;
         const isUnreachable = name === "unreachable";
         const wantArgs = isUnreachable ? 1 : 2;
         if (expr.args.length !== wantArgs) {

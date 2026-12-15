@@ -128,7 +128,7 @@ export function mountPlayground(examples: PlaygroundExample[]): void {
   const status = byId("status");
 
   /**
-   * Program input (stdin): the bytes a program's read_line() calls receive,
+   * Program input (stdin): the bytes a program's readLine() calls receive,
    * served as one chunk followed by end of input. The textarea renders in
    * the topbar (the React shell); the engine only reads and relabels it.
    */

@@ -507,7 +507,7 @@ await runProgram(
 console.log("\nStatic ground truth (emit.ts read-back): rho.oom is called from exactly ONE emitted site —");
 console.log("emitBumpPath's refused-grow branch, reached only via rho_alloc/rho_raw_alloc free-list misses.");
 console.log("Every caller (array push grow, bytes push grow, map rehash grow, string concat/concat_n,");
-console.log("alloc_string, fmt, map/set/bytes/array_new, Option alloc, read_line spill, struct/enum/closure)");
+console.log("alloc_string, fmt, map/set/bytes/array_new, Option alloc, readLine spill, struct/enum/closure)");
 console.log("allocates BEFORE touching any header, capacity, element, freelist, or live count; g_heap_ptr and");
 console.log("memory.size are only advanced after a successful grow, and a refused grow leaves both untouched.");
 console.log("");

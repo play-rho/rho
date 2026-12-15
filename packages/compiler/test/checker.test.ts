@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { check, compile, instantiateRho } from "../src/index.js";
+import { check, compile, compileProject, instantiateRho } from "../src/index.js";
 
 describe("type checker", () => {
   it("type-checks all Wasm primitive types and local type inference", () => {
@@ -575,23 +575,125 @@ describe("program entry point (main)", () => {
   });
 });
 
-describe("read_line builtin", () => {
+describe("readLine builtin", () => {
   it("takes no arguments and returns a string", () => {
-    const res = check('fn main() -> i32 { let s = read_line(); if s == "" { 0 } else { 1 } }');
+    const res = check('fn main() -> i32 { let s = readLine(); if s == "" { 0 } else { 1 } }');
     assert.equal(res.ok, true, JSON.stringify(res.diagnostics));
   });
 
-  it("rejects arguments to read_line", () => {
-    const res = check("fn main() -> i32 { read_line(1); 0 }");
+  it("rejects arguments to readLine", () => {
+    const res = check("fn main() -> i32 { readLine(1); 0 }");
     assert.equal(res.ok, false);
-    assert.match(res.diagnostics[0]!.message, /read_line expects 0 arguments, found 1/);
+    assert.match(res.diagnostics[0]!.message, /readLine expects 0 arguments, found 1/);
   });
 
-  it("lets a user-defined read_line take precedence", () => {
+  it("lets a user-defined readLine take precedence", () => {
     const res = check(
-      'fn read_line(x: i32) -> string { "custom" }  fn main() -> i32 { if read_line(1) == "custom" { 1 } else { 0 } }',
+      'fn readLine(x: i32) -> string { "custom" }  fn main() -> i32 { if readLine(1) == "custom" { 1 } else { 0 } }',
     );
     assert.equal(res.ok, true, JSON.stringify(res.diagnostics));
+  });
+
+  it("the legacy read_line spelling no longer resolves to the builtin", () => {
+    const res = check('fn main() -> i32 { let s = read_line(); 0 }');
+    assert.equal(res.ok, false);
+    assert.match(res.diagnostics[0]!.message, /undefined function 'read_line'/);
+  });
+});
+
+describe("a user declaration shadows the builtin of the same name", () => {
+  it("a user fn named like a builtin wins in its own module", () => {
+    // The builtin takes 0 arguments; the user's takes one — the call's
+    // arity alone proves whose declaration answered.
+    const res = check(
+      "fn array_new(x: i32) -> i32 { return x + 1; }\nfn main() -> i32 { return array_new(1); }",
+    );
+    assert.equal(res.ok, true, JSON.stringify(res.diagnostics));
+    assert.deepEqual(res.diagnostics, [], JSON.stringify(res.diagnostics));
+  });
+
+  it("the user's signature drives the call's errors, not the builtin's", () => {
+    const res = check(
+      "fn array_new(x: i32) -> i32 { return x + 1; }\nfn main() -> i32 { return array_new(); }",
+    );
+    assert.equal(res.ok, false);
+    assert.match(res.diagnostics[0]!.message, /function 'array_new' expects 1 argument\(s\), found 0/);
+  });
+
+  it("a module that never declares the name still reaches the builtin", () => {
+    // lib.rho declares array_new under `lib::array_new`; the root's bare
+    // call consults only the root's own names, so the builtin answers.
+    const project = compileProject(
+      'import "lib.rho";\nfn main() -> i32 {\n  let a = array_new();\n  a.push(9);\n  return a.len() * 10 + lib::array_new(1);\n}',
+      { resolve: (path) => (path === "lib.rho" ? "pub fn array_new(x: i32) -> i32 { return x + 100; }\n" : null) },
+    );
+    assert.equal(project.result.ok, true, JSON.stringify(project.result.diagnostics));
+    assert.ok(project.result.wasm, "expected wasm output");
+    assert.equal(project.modules.length, 2, "the project has the root and lib.rho");
+  });
+
+  it("a generic fn named like a builtin wins over it (generic templates shadow too)", () => {
+    // The builtin takes 0 arguments; the user's generic takes one — the
+    // call's arity proves whose declaration answered.
+    const res = check(
+      "fn array_new[T](x: T) -> T { return x; }\nfn main() -> i32 { return array_new(41) + 1; }",
+    );
+    assert.equal(res.ok, true, JSON.stringify(res.diagnostics));
+    assert.deepEqual(res.diagnostics, [], JSON.stringify(res.diagnostics));
+  });
+
+  it("a trait method named like a builtin does not break builtin dispatch elsewhere", () => {
+    // Impl methods register under mangled names, so the bare call keeps
+    // reaching the builtin while the receiver-shaped call hits the trait.
+    const res = check(`
+      trait Op {
+        fn array_new(self) -> i32;
+      }
+      struct Unit { n: i32 }
+      impl Op for Unit {
+        fn array_new(self) -> i32 { return self.n; }
+      }
+      fn main() -> i32 {
+        let u = Unit { n: 7 };
+        let a = array_new();
+        return u.array_new() + a.len();
+      }
+    `);
+    assert.equal(res.ok, true, JSON.stringify(res.diagnostics));
+    assert.deepEqual(res.diagnostics, [], JSON.stringify(res.diagnostics));
+  });
+
+  it("a parameter named like a builtin does not break builtin dispatch elsewhere", () => {
+    const res = check(`
+      fn probe(array_new: i32) -> i32 { return array_new; }
+      fn main() -> i32 {
+        let a = array_new();
+        a.push(probe(5));
+        return a[0] + probe(3);
+      }
+    `);
+    assert.equal(res.ok, true, JSON.stringify(res.diagnostics));
+    assert.deepEqual(res.diagnostics, [], JSON.stringify(res.diagnostics));
+  });
+
+  it("a same-name user declaration in one file does not shadow the qualified string builtins", () => {
+    // `string::from_bytes` shadows through its full path only: a bare
+    // `fn str_from_bytes` in the checking module leaves it alone.
+    const res = check(`
+      fn str_from_bytes(b: Bytes) -> i32 { return b.len(); }
+      fn main() -> i32 {
+        let mut raw = bytes_new();
+        raw.push(104);
+        raw.push(105);
+        let decoded = match string::from_bytes(raw) {
+          Some(s) => s.len(),
+          None => 0,
+        };
+        return decoded;
+      }
+    `);
+    assert.equal(res.ok, true, JSON.stringify(res.diagnostics));
+    assert.deepEqual(res.diagnostics, [], JSON.stringify(res.diagnostics));
   });
 });
 
@@ -967,7 +1069,7 @@ describe("checker: builtin call signatures are pinned", () => {
     ["str_len", 1, "str_len();"],
     ["weak_new", 1, "weak_new();"],
     ["weak_upgrade", 1, "weak_upgrade();"],
-    ["read_line", 0, "read_line(1);"],
+    ["readLine", 0, "readLine(1);"],
   ];
   for (const [name, arity, snippet] of argCounts) {
     const argWord = arity === 1 ? "argument" : "arguments";

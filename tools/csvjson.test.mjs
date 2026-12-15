@@ -19,7 +19,7 @@
  *    quote, a quote in an unquoted field — exit 1, one positioned
  *    stderr line, EMPTY stdout (the document is complete or absent).
  * 5. Blank lines and the trailing-newline law, including what
- *    `read_line` can and cannot distinguish.
+ *    `readLine` can and cannot distinguish.
  * 6. `rho run --wasmtime` with stdin piped.
  * 7. KNOWN COMPILER GAP (skipped repro): the runtime UTF-8 decoder
  *    rejects the encoding mark U+FEFF and every scalar U+F000..U+FFFF
@@ -122,7 +122,7 @@ async function runTool(wasm, stdinBytes) {
 /**
  * An independent RFC 4180 parser over a UTF-8 string, written the way
  * Node tools write them. The CSV text uses LF endings (the tool's
- * contract: read_line normalizes CRLF). Returns { header, rows } or
+ * contract: readLine normalizes CRLF). Returns { header, rows } or
  * throws { message, line, col }.
  */
 export function parseCsvReference(text) {
@@ -303,7 +303,7 @@ describe("csvjson reference law", () => {
     let checked = 0;
     for (let k = 0; k < 120; k++) {
       const { text: raw } = generateCase(random);
-      // The tool's reader drops trailing blank lines (read_line cannot
+      // The tool's reader drops trailing blank lines (readLine cannot
       // distinguish them from end of input), so the reference parse
       // sees the same normalization.
       const text = raw.replace(/\n+$/, "");
@@ -325,14 +325,14 @@ describe("csvjson reference law", () => {
 
   it("handles CRLF input, BOM input, and blank-line records per its laws", async () => {
     const wasm = await compileTool();
-    // CRLF: read_line strips each \r, so records parse like LF.
+    // CRLF: readLine strips each \r, so records parse like LF.
     let run = await runTool(wasm, Buffer.from("a,b\r\n1,2\r\n", "utf8"));
     assert.equal(run.value, 0, run.stderr);
     assert.deepEqual(JSON.parse(run.stdout), {
       header: ["a", "b"],
       rows: [["1", "2"]],
     });
-    // Mangled BOM (what read_line produces from EF BB BF) is skipped.
+    // Mangled BOM (what readLine produces from EF BB BF) is skipped.
     const mangled = Buffer.concat([
       Buffer.from([0xef, 0xbf, 0xbd, 0xef, 0xbf, 0xbd, 0xef, 0xbf, 0xbd]),
       Buffer.from("a,b\n1,2\n", "utf8"),
@@ -431,7 +431,7 @@ describe.skip("known compiler gap: UTF-8 decoder rejects U+FEFF and U+F000..U+FF
     // `(lead < 0xED) || (cont1 < 0xA0)`, but the lead test must be
     // equality (only 0xED encodes surrogates), so EF BB..BF — the whole
     // U+F000..U+FFFF range, including the BOM U+FEFF — is rejected and
-    // arrives as three U+FFFD characters. read_line keeps the raw
+    // arrives as three U+FFFD characters. readLine keeps the raw
     // bytes (str_len == 5 for a BOM plus two chars), and charsCount()
     // reports 5 for 3 characters. When the decoder is fixed, this test
     // documents the expectation: EF BB BF 61 62 is U+FEFF "ab" — 3

@@ -1292,12 +1292,12 @@ describe("website in a real browser", () => {
     }
   });
 
-  it("playground: the program input (stdin) textarea reaches read_line()", { skip }, async () => {
+  it("playground: the program input (stdin) textarea reaches readLine()", { skip }, async () => {
     const page = await browser.open({ url: `${server.origin}/playground/` });
     try {
       await page.waitFor("document.querySelector('#output .value') !== null");
       await page.evaluate(
-        "window.rhoPlayground.editor.setText('fn main() -> i32 {\\n  let line = read_line();\\n  print(line);\\n  print(\"\\\\n\");\\n  str_len(line)\\n}\\n')",
+        "window.rhoPlayground.editor.setText('fn main() -> i32 {\\n  let line = readLine();\\n  print(line);\\n  print(\"\\\\n\");\\n  str_len(line)\\n}\\n')",
       );
       await page.type("#stdin", "typed input\nand a second line\n");
       await page.click("#run");

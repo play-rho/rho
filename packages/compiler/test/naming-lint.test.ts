@@ -242,13 +242,52 @@ describe("naming lint W0201: clean code stays silent", () => {
     );
   });
 
+  it("the renamed classification methods and stdin builtin never warn and resolve", () => {
+    const source = `
+      fn main() -> i32 {
+        let nan = 0.0 / 0.0;
+        let one = 1.0;
+        let mut total = 0;
+        if nan.isFinite() { total += 1; }
+        if one.isNormal() { total += 10; }
+        let line = readLine();
+        total += line.len();
+        return total;
+      }
+    `;
+    const result = check(source);
+    assert.deepEqual(namingWarnings(result.diagnostics), [], JSON.stringify(result.diagnostics));
+    assert.deepEqual(
+      result.diagnostics.map((d) => `[${d.code}] ${d.message}`),
+      [],
+      "the renamed surface compiles clean",
+    );
+  });
+
+  it("the legacy spellings of the three renamed names warn like any underscore name", () => {
+    // The rename is complete: is_finite, is_normal and read_line no longer
+    // answer, and a declaration with one of those spellings is just an
+    // underscore name — W0201, like spec/style.md says for every one.
+    expectWarning(
+      "fn is_finite(x: f64) -> bool { return true; }\nfn main() -> i32 { if is_finite(1.0) { 1 } else { 0 } }",
+      "'is_finite' carries an underscore — functions and methods are camelCase per spec/style.md's naming laws",
+    );
+    expectWarning(
+      "fn read_line() -> string { return \"\"; }\nfn main() -> i32 { return read_line().len(); }",
+      "'read_line' carries an underscore — functions and methods are camelCase per spec/style.md's naming laws",
+    );
+    expectWarning(
+      "fn probe(is_normal: f64) -> i32 { return 0; }\nfn main() -> i32 { return probe(1.0); }",
+      "'is_normal' carries an underscore — locals are camelCase per spec/style.md's naming laws",
+    );
+  });
+
   it("a program shadowing an accepted bare builtin keeps its spelling", () => {
     const source = `
-      fn read_line() -> string { return "stub"; }
+      fn array_new(cap: i32) -> i32 { return cap; }
       fn str_len(s: string) -> i32 { return s.len(); }
       fn main() -> i32 {
-        let line = read_line();
-        return str_len(line);
+        return array_new(3) + str_len("ab");
       }
     `;
     const result = check(source);

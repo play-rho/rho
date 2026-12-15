@@ -672,7 +672,7 @@ Works today:
   as UTF-8, so `"\xFF"` has length 2, not 1
 - Printing: `print`, `println`, `eprint` and `eprintln` over WASI `fd_write`, in `rho run`
   (Node.js and `--wasmtime`) and in the playground
-- Input: `read_line()` returns one line of stdin without the newline; `rho run` reads
+- Input: `readLine()` returns one line of stdin without the newline; `rho run` reads
   piped stdin (Ctrl-D ends interactive input) and the playground has an input box
 - Shortest round-trip float formatting with no exponent: `1.0` prints as `1`, `3.5` as
   `3.5`, and huge floats spell out every digit

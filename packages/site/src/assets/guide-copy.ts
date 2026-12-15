@@ -85,7 +85,7 @@ export const GUIDE_COPY: Copy = {
 
     "guide.io.title": "In and out",
     "guide.io.body":
-      "<code>println</code>/<code>print</code> write stdout, <code>eprintln</code> writes stderr, and <code>read_line()</code> serves stdin line by line — the playground's input box and <code>rho run</code>'s piped stdin feed the same calls. A program that reads with no input attached simply sees end of input.",
+      "<code>println</code>/<code>print</code> write stdout, <code>eprintln</code> writes stderr, and <code>readLine()</code> serves stdin line by line — the playground's input box and <code>rho run</code>'s piped stdin feed the same calls. A program that reads with no input attached simply sees end of input.",
 
     "guide.modules.title": "Several files, one program",
     "guide.modules.body":
@@ -180,7 +180,7 @@ export const GUIDE_COPY: Copy = {
 
     "guide.io.title": "输入与输出",
     "guide.io.body":
-      "<code>println</code>/<code>print</code> 写 stdout，<code>eprintln</code> 写 stderr，<code>read_line()</code> 一行一行地供 stdin——playground 的输入框和 <code>rho run</code> 的管道输入喂给的是同一批调用。没有输入可读的程序，读到的自然就是输入结束。",
+      "<code>println</code>/<code>print</code> 写 stdout，<code>eprintln</code> 写 stderr，<code>readLine()</code> 一行一行地供 stdin——playground 的输入框和 <code>rho run</code> 的管道输入喂给的是同一批调用。没有输入可读的程序，读到的自然就是输入结束。",
 
     "guide.modules.title": "多个文件，一个程序",
     "guide.modules.body":

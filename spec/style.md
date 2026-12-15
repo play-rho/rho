@@ -28,14 +28,14 @@ through `rho build --web`.
   the builtin constructor spellings (`Array.new()`, `Map.new()`,
   `Set.new()`, `Bytes.new()` — prefer these over the legacy bare
   `array_new`-family builtins, which remain accepted aliases).
-- The camelCase rename landed: the five legacy method spellings
-  (`char_at`, `chars_count`, `is_nan`, `is_infinite`, `into_bytes`) no
-  longer answer — code writes `charAt`, `charsCount`, `isNaN`,
-  `isInfinite`, `intoBytes`. The bare snake builtins (`str_len`,
-  `array_new`, …) stay as accepted aliases, and `is_finite` /
-  `is_normal` remain their method spelling for now. The checker's
-  naming lint (W0201) warns on the underscore shapes this section
-  outlaws.
+- The camelCase rename is complete: the eight legacy spellings
+  (`char_at`, `chars_count`, `is_nan`, `is_infinite`, `is_finite`,
+  `is_normal`, `into_bytes`, `read_line`) no longer answer — code writes
+  `charAt`, `charsCount`, `isNaN`, `isInfinite`, `isFinite`, `isNormal`,
+  `intoBytes`, `readLine`. Nothing remains on the schedule. The bare
+  snake builtins (`str_len`, `array_new`, …) stay as accepted aliases.
+  The checker's naming lint (W0201) warns on the underscore shapes this
+  section outlaws.
 
 ## Files and imports
 

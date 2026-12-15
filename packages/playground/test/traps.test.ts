@@ -81,11 +81,11 @@ fn main() -> i64 {
     assert.doesNotMatch(result.runtimeError ?? "", / at /, "an allocation has no source site to name");
   });
 
-  it("stdin input is served line by line to read_line(), and then ends", async () => {
+  it("stdin input is served line by line to readLine(), and then ends", async () => {
     const source = `fn main() -> i32 {
-  let a = read_line();
-  let b = read_line();
-  let c = read_line();
+  let a = readLine();
+  let b = readLine();
+  let c = readLine();
   return a.len() + b.len() + c.len();
 }
 `;
@@ -93,7 +93,7 @@ fn main() -> i64 {
     assert.equal(compiled.ok, true, compiled.diagnostics.map((d) => d.message).join("; "));
     const result = await executeProgram(compiled.wasm!, new TextEncoder().encode("alpha\nbeta\n"), source);
     assert.equal(result.ok, true);
-    // read_line() keeps the newline: "alpha\n" (5) + "beta\n" (4), then end
+    // readLine() keeps the newline: "alpha\n" (5) + "beta\n" (4), then end
     // of input leaves the third read empty.
     assert.equal(result.value, "9");
   });

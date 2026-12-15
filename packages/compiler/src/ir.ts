@@ -476,7 +476,7 @@ export interface IrModule {
  *      2056..2088 direct print staging: an integer's digits (at most 20 plus a
  *               sign) or a char's UTF-8 bytes, then the optional newline, so
  *               one fd_write carries the whole line (see wasm/emit.ts)
- *      2560..2568 stdin queue state: the count of bytes read_line has not
+ *      2560..2568 stdin queue state: the count of bytes readLine has not
  *               consumed yet (2560) and the end-of-input flag (2564)
  *    2688..3712 stdin queue byte buffer, 1024 bytes (see wasm/emit.ts)
  *    3712..3840 free-list head table: one LIFO head word per size class,
@@ -499,7 +499,7 @@ export interface IrModule {
  *
  * The stdio scratch and the formatter area live between a call into the module
  * and the host call it makes; the stdin queue is the one runtime area that
- * persists across calls: `read_line` fills it from WASI fd 0 and consumes it
+ * persists across calls: `readLine` fills it from WASI fd 0 and consumes it
  * line by line, so bytes arriving in one chunk stay available to later calls.
  */
 export const STRING_POOL_BASE = 4096;

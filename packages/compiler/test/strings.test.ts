@@ -172,7 +172,7 @@ describe("strings: for over a string", () => {
       Uint8Array.from([0xff]),
       `
       fn main() -> i32 {
-        let s = read_line();
+        let s = readLine();
         let mut n = 0;
         let mut cp = 0;
         for c in s {
@@ -193,7 +193,7 @@ describe("strings: for over a string", () => {
       Uint8Array.from([0x61, 0xc3]),
       `
       fn main() -> i32 {
-        let s = read_line();
+        let s = readLine();
         return s.charsCount();
       }
     `,
@@ -206,7 +206,7 @@ describe("strings: for over a string", () => {
       Uint8Array.from([0x78, 0x80, 0x0a]),
       `
       fn main() -> i32 {
-        let s = read_line();
+        let s = readLine();
         let a = s.charAt(0);
         let b = s.charAt(1);
         match a {
@@ -419,7 +419,7 @@ describe("strings: charsCount()", () => {
       Uint8Array.from([0xff, 0x80, 0x61, 0x0a]),
       `
       fn main() -> i32 {
-        let s = read_line();
+        let s = readLine();
         let cs = s.chars();
         return s.charsCount() * 10 + cs.len();
       }

@@ -73,7 +73,7 @@ $ echo $?
   `packages/compiler/src/lexer.ts`. Valid input lexes with zero
   diagnostics; the fixtures pin exact spans.
 - **Spans.** `line` is 1-based; `col` is the 1-based byte column of the
-  token's first byte within its line. Input arrives over `read_line`, so
+  token's first byte within its line. Input arrives over `readLine`, so
   a CRLF pair arrives as one LF, and a UTF-8 BOM stays three bytes at
   the head of line 1, counted in its columns. A multi-line token (block
   comment, or a string whose interpolation body spans lines) is
@@ -84,7 +84,7 @@ $ echo $?
   and each token reports its first diagnostic. One diagnostic per token
   (the compiler reports several); stderr output is capped at 20 notes
   plus a `too many diagnostics; stopped reporting` note.
-- **Blank lines.** rho 0.1's `read_line` returns `""` for a blank line
+- **Blank lines.** rho 0.1's `readLine` returns `""` for a blank line
   AND for end of input, so the two are indistinguishable at the call.
   The reader (`srcin::readAllLines` in `demo/shared/srcin.rho`, shared
   by the demo tools) disambiguates by look-ahead: empty results count
@@ -128,7 +128,7 @@ $ echo $?
 
 - **The input is carried twice: as bytes and as lines.** rho strings
   cannot be read back byte by byte, so the shared reader
-  (`demo/shared/srcin.rho`) keeps the `string`s `read_line` produced
+  (`demo/shared/srcin.rho`) keeps the `string`s `readLine` produced
   and rebuilds one byte image for the byte-wise scanner, plus per-line
   `chars()` snapshots for slicing lexemes back out. Token lines are
   printed through `json::serialize` — the escape law IS the std
@@ -141,7 +141,7 @@ $ echo $?
   (`srcin::SrcText.lineChars`) indexed at O(1) — the fix lives in
   srcin, so every demo tool gets it. A 400,000-character line went
   from minutes to milliseconds.
-- **`read_line`'s EOF protocol** (blank line vs end of input) is the
+- **`readLine`'s EOF protocol** (blank line vs end of input) is the
   sharpest edge in the platform for stdin tools; see the law above and
   the shared reader's documentation.
 - **Enums cannot be compared with `==`**, so kind checks go through
