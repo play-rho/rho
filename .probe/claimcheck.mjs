@@ -174,6 +174,12 @@ const P = [
   // not. The remaining rho_dup site is the element read's own
   // materialization (inherent; the get must hand the temp a real reference).
   ["rc/eq-mixed-shape", 'fn main() -> i32 {\n  let keep: Array[string] = array_new();\n  let mut i = 0;\n  while i < 100 {\n    keep.push("line " + "x");\n    i += 1;\n  }\n  let want = "line x";\n  let mut hits = 0;\n  let mut j = 0;\n  while j < keep.len() {\n    if keep.get(j) == want {\n      hits += 1;\n    }\n    j += 1;\n  }\n  return hits;\n}\n', "RCCOUNT", { want: 100, counts: { rho_str_eq: 0, rho_str_eq_borrow: 1, rho_dup: 1 } }],
+  // The float escape loop (the mandel kernel's shape, scaled): every value in
+  // the hot loop is an f64/i32 local, so the whole escape iteration carries
+  // ZERO RC call sites — no dup, no drop, anywhere in main. This is the fact
+  // mandel's rust-parity rests on (the serial f64 chain is the only cost); a
+  // future RC change that leaks traffic into float-only loops goes RED here.
+  ["rc/f64-escape-loop-no-rc-shape", 'fn main() -> i32 {\n  let mut sum = 0;\n  let dx: f64 = 3.0 / 80.0;\n  let dy: f64 = 2.25 / 50.0;\n  let mut py = 0;\n  while py < 50 {\n    let cy: f64 = -1.125 + py as f64 * dy;\n    let mut px = 0;\n    while px < 80 {\n      let cx: f64 = -2.0 + px as f64 * dx;\n      let mut x: f64 = 0.0;\n      let mut y: f64 = 0.0;\n      let mut x2: f64 = 0.0;\n      let mut y2: f64 = 0.0;\n      let mut iter = 0;\n      while iter < 80 && x2 + y2 <= 4.0 {\n        y = 2.0 * x * y + cy;\n        x = x2 - y2 + cx;\n        x2 = x * x;\n        y2 = y * y;\n        iter += 1;\n      }\n      sum += iter;\n      px += 1;\n    }\n    py += 1;\n  }\n  return sum;\n}\n', "RCCOUNT", { want: 92071, counts: { rho_dup: 0, rho_drop: 0 } }],
 
   // ---- for loops & ranges ----
   ["for/range-exclusive", 'fn main() -> i32 {\n  let mut s = 0;\n  for x in 0..5 {\n    s += x;\n  }\n  return s;\n}\n', "", 10],
