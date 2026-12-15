@@ -22,6 +22,7 @@ import {
   tokenize,
   type Diagnostic,
   type ImportDecl,
+  type ProjectCheck,
   type ProjectModuleInfo,
   type Span,
 } from "@play-rho/compiler";
@@ -386,6 +387,49 @@ interface DocumentState extends AnalysisDoc {
   version: number;
 }
 
+/**
+ * One memoized analysis of an open document: the exact text it was computed
+ * from, the scopes key it resolved with, and the (path, mtime) snapshot of
+ * every project file its check served. All three must still hold before the
+ * snapshot is reusable — so a changed text, a touched import, or a manifest
+ * edit forces the fresh path, and a cached snapshot can never publish
+ * diagnostics for stale text. `state.version` is replaced on reuse.
+ */
+interface AnalyzedSnapshot {
+  text: string;
+  scopesKey: string;
+  snapshot: Map<string, number>;
+  published: Diagnostic[];
+  state: DocumentState;
+}
+
+/**
+ * One memoized project check of a candidate importer (references and rename
+ * reach several importers per request). Same validity law as
+ * `AnalyzedSnapshot`: the candidate's disk text, its scopes key, and every
+ * served file's mtime must still hold, else the check reruns.
+ */
+interface CandidateCheck {
+  text: string;
+  scopesKey: string;
+  snapshot: Map<string, number>;
+  checked: ProjectCheck;
+}
+
+/** Whether every file a memoized check served still has its snapshot mtime. */
+function snapshotMatches(snapshot: Map<string, number>): boolean {
+  for (const [path, mtimeMs] of snapshot) {
+    let current: number;
+    try {
+      current = statSync(path).mtimeMs;
+    } catch {
+      return false;
+    }
+    if (current !== mtimeMs) return false;
+  }
+  return true;
+}
+
 /** The file path behind a `file:` URI, or null for other schemes. */
 function uriToFilePath(uri: string): string | null {
   if (!uri.startsWith("file:")) return null;
@@ -405,19 +449,61 @@ function uriToFilePath(uri: string): string | null {
 type ImportResolver = (path: string, importingFile: string) => string | null;
 
 /**
+ * The text of one project file, cached by its mtime: the project driver
+ * resolves the same imports on every keystroke, and a file that has not
+ * changed on disk must not be re-read each time. An unreadable file answers
+ * undefined. `onServe` fires once per resolution with the served mtime and
+ * whether the text came from a real disk read (false on a cache hit) —
+ * the callers build their invalidation snapshots and read counters on it.
+ */
+function readProjectFile(
+  absolutePath: string,
+  onServe?: (path: string, mtimeMs: number, fromCache: boolean) => void,
+): { text: string; mtimeMs: number } | undefined {
+  let mtimeMs: number;
+  try {
+    mtimeMs = statSync(absolutePath).mtimeMs;
+  } catch {
+    projectFileTextCache.delete(absolutePath);
+    return undefined;
+  }
+  const cached = projectFileTextCache.get(absolutePath);
+  if (cached !== undefined && cached.mtimeMs === mtimeMs) {
+    if (onServe !== undefined) onServe(absolutePath, mtimeMs, true);
+    return cached;
+  }
+  try {
+    const entry = { mtimeMs, text: readFileSync(absolutePath, "utf8") };
+    projectFileTextCache.set(absolutePath, entry);
+    if (projectFileTextCache.size > 256) {
+      // Bound the cache: drop the oldest entries when a big project blew past it.
+      const oldest = projectFileTextCache.keys().next();
+      if (!oldest.done) projectFileTextCache.delete(oldest.value);
+    }
+    if (onServe !== undefined) onServe(absolutePath, mtimeMs, false);
+    return entry;
+  } catch {
+    projectFileTextCache.delete(absolutePath);
+    return undefined;
+  }
+}
+
+const projectFileTextCache = new Map<string, { mtimeMs: number; text: string }>();
+
+/**
  * Best-effort disk resolver for one open document: imports resolve relative
  * to the importing file's directory; an unreadable file resolves to null and
- * surfaces as a diagnostic on the import line.
+ * surfaces as a diagnostic on the import line. Reads go through the
+ * mtime-keyed project file cache, so unchanged imports are not re-read.
  */
-function diskResolverFor(): ImportResolver {
+function diskResolverFor(
+  onServe?: (path: string, mtimeMs: number, fromCache: boolean) => void,
+): ImportResolver {
   return (path, importingFile) => {
     if (importingFile === "<root>") return null;
     const baseDir = dirname(resolvePath(importingFile));
-    try {
-      return readFileSync(resolvePath(baseDir, path), "utf8");
-    } catch {
-      return null;
-    }
+    const read = readProjectFile(resolvePath(baseDir, path), onServe);
+    return read === undefined ? null : read.text;
   };
 }
 
@@ -446,19 +532,32 @@ function filePathToUri(filePath: string): string {
 export interface LspServerOptions {
   sendNotification: (method: string, params?: unknown) => void;
   onExit?: (exitCode: number) => void;
+  /**
+   * Observes each project file the resolution layer actually reads from
+   * disk — files served from the mtime-keyed project file cache do not
+   * fire it. Tests count real disk reads through it; hosts can attach
+   * telemetry.
+   */
+  onProjectFileRead?: (path: string) => void;
 }
 
 export class LspServer {
   private readonly documents = new Map<string, DocumentState>();
   /** Per-document analysis claim counter; see `analyzeAndPublish`. */
   private readonly analysisGenerations = new Map<string, number>();
+  /** Per-document analysis memo; see `analyzeAndPublish`. */
+  private readonly analysisMemo = new Map<string, AnalyzedSnapshot>();
+  /** Per-candidate-importer project check memo; see `reverseProjectReferences`. */
+  private readonly candidateChecks = new Map<string, CandidateCheck>();
   private readonly sendNotification: (method: string, params?: unknown) => void;
   private readonly onExit: ((exitCode: number) => void) | undefined;
+  private readonly onProjectFileRead: ((path: string) => void) | undefined;
   private shutdownRequested = false;
 
   constructor(options: LspServerOptions) {
     this.sendNotification = options.sendNotification;
     this.onExit = options.onExit;
+    this.onProjectFileRead = options.onProjectFileRead;
   }
 
   /**
@@ -758,14 +857,58 @@ export class LspServer {
   private analyzeAndPublish(uri: string, version: number, text: string): void {
     // The stale-generation guard: every analysis claim bumps the document's
     // generation, and the publish at the end only leaves the server when its
-    // claim is still the newest one. The analysis runs synchronously today,
-    // so a superseded publish cannot arise yet — the guard is the server's
-    // standing defense against a future deferred/async analysis publishing
-    // an older snapshot over a newer one.
+    // claim is still the newest one. The analysis — fresh, or served from
+    // the per-document memo below — runs synchronously, so a superseded
+    // publish cannot arise yet; the guard is the server's standing defense
+    // against a future deferred/async analysis publishing an older snapshot
+    // over a newer one.
     const generation = (this.analysisGenerations.get(uri) ?? 0) + 1;
     this.analysisGenerations.set(uri, generation);
-    let published: Diagnostic[];
     const filePath = uriToFilePath(uri);
+
+    // The per-document memo: the same text over the same disk state — every
+    // file the previous check read revalidated by mtime, the manifest walk
+    // by the scopes key — yields the same diagnostics and the same analysis
+    // tables, so the re-analysis a same-text publish would run (didSave
+    // after didChange, a no-op resync, a watched-file change that turns out
+    // to touch nothing) is elided. A different text, a touched import or a
+    // manifest edit falls through to the fresh path: that is what keeps a
+    // cached snapshot from ever publishing stale text.
+    const scopes = filePath !== null ? projectScopesFor(filePath) : null;
+    const scopesKey = scopes === null ? "" : JSON.stringify(scopes);
+    const memo = this.analysisMemo.get(uri);
+    if (
+      memo !== undefined &&
+      memo.text === text &&
+      memo.scopesKey === scopesKey &&
+      snapshotMatches(memo.snapshot)
+    ) {
+      this.publishAnalyzed(
+        uri,
+        generation,
+        text,
+        memo.published,
+        { ...memo.state, version },
+      );
+      return;
+    }
+
+    // Every project file the resolver serves joins the fresh analysis's
+    // snapshot, and real disk reads report to the optional counter.
+    const snapshot = new Map<string, number>();
+    const onServe = (
+      path: string,
+      mtimeMs: number,
+      fromCache: boolean,
+    ): void => {
+      snapshot.set(path, mtimeMs);
+      if (!fromCache && this.onProjectFileRead !== undefined) {
+        this.onProjectFileRead(path);
+      }
+    };
+
+    let published: Diagnostic[];
+    let memoizable = true;
 
     // Multi-file analysis, best-effort: when the document is a real file,
     // its imports resolve from disk and the whole project is checked. The
@@ -779,10 +922,9 @@ export class LspServer {
     let project: ProjectTables | undefined;
     if (filePath !== null) {
       try {
-        const scopes = projectScopesFor(filePath);
         const projectCheck = checkProject(text, {
           path: filePath,
-          resolve: diskResolverFor(),
+          resolve: diskResolverFor(onServe),
           ...(scopes !== null && scopes.length > 0 ? { scopes } : {}),
         });
         published = projectCheck.diagnostics.filter(
@@ -810,7 +952,10 @@ export class LspServer {
           ctx: projectCheck.check.ctx,
         };
       } catch {
+        // A check that threw is not memoized: the fresh path reruns it
+        // until the compiler stops throwing.
         published = [];
+        memoizable = false;
       }
     } else {
       published = [];
@@ -829,7 +974,25 @@ export class LspServer {
     if (published.length === 0 && project === undefined) {
       published = state.diagnostics;
     }
+    if (memoizable) {
+      this.analysisMemo.set(uri, { text, scopesKey, snapshot, published, state });
+      if (this.analysisMemo.size > 256) {
+        // Bound the memo: drop the oldest entries when a big session blew past it.
+        const oldest = this.analysisMemo.keys().next();
+        if (!oldest.done) this.analysisMemo.delete(oldest.value);
+      }
+    }
+    this.publishAnalyzed(uri, generation, text, published, state);
+  }
 
+  /** Store the newest analysis and publish its diagnostics, if still newest. */
+  private publishAnalyzed(
+    uri: string,
+    generation: number,
+    text: string,
+    published: Diagnostic[],
+    state: DocumentState,
+  ): void {
     this.documents.set(uri, state);
     // A superseded claim never publishes: the document state above is always
     // the newest analysis, and the diagnostics below would only drag an
@@ -876,6 +1039,9 @@ export class LspServer {
     if (params?.textDocument === undefined) return;
     const { uri } = params.textDocument;
     this.documents.delete(uri);
+    // The analysis memo lives exactly as long as the document is open: a
+    // reopened document re-analyzes once, and no closed file's AST lingers.
+    this.analysisMemo.delete(uri);
     const clearParams: PublishDiagnosticsParams = { uri, diagnostics: [] };
     this.sendNotification("textDocument/publishDiagnostics", clearParams);
   }
@@ -1634,22 +1800,66 @@ export class LspServer {
     const stem = importStem(basename(filePath));
     const out: Array<{ uri: string; range: LspRange }> = [];
     for (const candidatePath of reverseImporterCandidates(filePath, stem)) {
-      let source: string;
-      try {
-        source = readFileSync(candidatePath, "utf8");
-      } catch {
-        continue;
-      }
-      let checked;
-      try {
-        const scopes = projectScopesFor(candidatePath);
-        checked = checkProject(source, {
-          path: candidatePath,
-          resolve: diskResolverFor(),
-          ...(scopes !== null && scopes.length > 0 ? { scopes } : {}),
+      // The candidate read reports only real disk reads to the counter —
+      // the raw serve hook would also fire on mtime-cache hits.
+      const countReads = this.onProjectFileRead;
+      const read = readProjectFile(
+        candidatePath,
+        countReads === undefined
+          ? undefined
+          : (path, _mtimeMs, fromCache) => {
+              if (!fromCache) countReads(path);
+            },
+      );
+      if (read === undefined) continue;
+      // The candidate's project check is memoized like the open document's:
+      // the same disk text, scopes and served-file mtimes answer from the
+      // memo, so a second references/rename request over an unchanged disk
+      // does not re-check the importer's whole project. A fresh check that
+      // throws stores nothing, so it reruns on the next request.
+      const scopes = projectScopesFor(candidatePath);
+      const scopesKey = scopes === null ? "" : JSON.stringify(scopes);
+      const cached = this.candidateChecks.get(candidatePath);
+      let checked: ProjectCheck;
+      if (
+        cached !== undefined &&
+        cached.text === read.text &&
+        cached.scopesKey === scopesKey &&
+        snapshotMatches(cached.snapshot)
+      ) {
+        checked = cached.checked;
+      } else {
+        const snapshot = new Map<string, number>();
+        const onServe = (
+          path: string,
+          mtimeMs: number,
+          fromCache: boolean,
+        ): void => {
+          snapshot.set(path, mtimeMs);
+          if (!fromCache && this.onProjectFileRead !== undefined) {
+            this.onProjectFileRead(path);
+          }
+        };
+        try {
+          checked = checkProject(read.text, {
+            path: candidatePath,
+            resolve: diskResolverFor(onServe),
+            ...(scopes !== null && scopes.length > 0 ? { scopes } : {}),
+          });
+        } catch {
+          continue;
+        }
+        this.candidateChecks.set(candidatePath, {
+          text: read.text,
+          scopesKey,
+          snapshot,
+          checked,
         });
-      } catch {
-        continue;
+        if (this.candidateChecks.size > 256) {
+          // Bound the memo: drop the oldest entries when a big session blew past it.
+          const oldest = this.candidateChecks.keys().next();
+          if (!oldest.done) this.candidateChecks.delete(oldest.value);
+        }
       }
       // The open document must actually be one of the importer's modules —
       // a file that merely mentions the stem is not an importer.
@@ -1664,8 +1874,8 @@ export class LspServer {
       const nameSpan = projectDeclNameSpan(checked.modules, moduleIndex, qualified, target.variantName);
       if (nameSpan === undefined) continue;
       const candDoc: AnalysisDoc = {
-        text: source,
-        tokens: tokenize(source).tokens,
+        text: read.text,
+        tokens: tokenize(read.text).tokens,
         comments: [],
         module: checked.check.module,
         analysis: checked.check,
