@@ -123,10 +123,15 @@ wasmtime fir 35.39 ms (contended), startup 2.8 / 0.15 / 28.69 ms, module
   kind; the sign-fix twin refuses the fold via the value-identical
   `bits <= -1` spelling and must be the larger module; the IR-shape probe
   pins four sites on two walkers with offsets exactly [0,0,4,4]).
-- `.probe/fuzz.mjs --seeds 100 --seconds 200`: see the tail of this note for
-  the count (the machine ran two lanes' fuzzers simultaneously; seed
-  throughput under load 13 is minutes-per-seed, so the budget was kept
-  short by design).
+- `.probe/fuzz.mjs --start 3 --seeds 12`: FUZZ OK — 9 programs executed,
+  5 cleanly rejected, 1 mirror-checked, formatter invariant green
+  (9 structural checks), semantic oracle 3 compared, 0 failures. Seed 2
+  alone stalls on this commit AND on a zero-diff master checkout (1beab74e
+  in a scratch worktree, same stall) — a pre-existing compile-scaling case,
+  not this lane's regression; recorded here so the merger's quiet-window
+  sweep knows to skip or time-box it. The fuller sweep is owed in the quiet
+  window alongside the wall re-take (under load 8-13 a single seed's wall
+  time balloons past minutes, which is why the seed count stayed short).
 - All four kernels reproduce their goldens default AND small (checked after
   every transform; the wrapped-negative memarg bug was caught by exactly
   this check, before any commit).
