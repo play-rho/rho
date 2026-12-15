@@ -2897,10 +2897,11 @@ describe("website in a real browser", () => {
     const page = await browser.open({ url: `${server.origin}/playground/` });
     try {
       await page.waitFor("document.querySelector('#output .value') !== null");
-      // The picker sits at the end of the tab strip and lists every unit.
+      // The picker sits at the end of the tab strip and lists every unit
+      // (units + the prompt option — derived, so a new unit never desyncs).
       assert.equal(
         await page.evaluate("document.querySelectorAll('.pg-std-pick option').length"),
-        31,
+        STD_UNITS.length + 1,
         "the std picker must offer every unit plus its prompt option",
       );
       // Choosing a unit writes the import into the active file, at the top.

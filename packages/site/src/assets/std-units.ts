@@ -29,7 +29,7 @@ const STD_BASE = new URL("./std/", import.meta.url);
 export const STD_UNITS: ReadonlyArray<string> = [
   "audio", "base64", "bigint", "bits", "bitset", "bytesio", "checked", "csv", "deque",
   "dsp", "fmt", "hash", "hex", "image", "inflate", "ini", "json", "math", "nn", "omap",
-  "parse", "pqueue", "props", "random", "sort", "test", "text", "time", "video", "wav",
+  "parse", "pqueue", "props", "random", "simd", "sort", "test", "text", "time", "video", "wav",
 ];
 
 /** Levenshtein distance, small strings only: the suggestion search's metric. */
