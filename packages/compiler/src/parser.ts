@@ -1907,6 +1907,21 @@ class Parser {
           if (allowStructLit && this.looksLikeStructLiteral()) {
             return this.parseStructLitExpr(tok, qualifiedName, mergeSpans(tok.span, endSpan));
           }
+          // Generic struct literal through a module with explicit type
+          // arguments: vector::Pair[i32] { a: 1, b: 2 } — the same
+          // try-and-restore dance as the plain-ident branch below, so a `[`
+          // that is not followed by a struct literal stays a turbofish-style
+          // index for the postfix handler's targeted message.
+          if (allowStructLit && this.at("LBracket")) {
+            const save = this.pos;
+            const args = this.tryParseExplicitTypeArgs();
+            if (args !== undefined && this.looksLikeStructLiteral()) {
+              const lit = this.parseStructLitExpr(tok, qualifiedName, mergeSpans(tok.span, endSpan));
+              lit.typeArgs = args;
+              return lit;
+            }
+            this.pos = save;
+          }
           return {
             kind: "PathExpr",
             segments,
