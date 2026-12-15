@@ -291,7 +291,7 @@
             itself is what mutates. Maps, sets and strings take no index: the diagnostics name
             their accessors instead (<code>m.get(k)</code> / <code>m.set(k, v)</code>,
             <code>s.has(v)</code>, and for strings <code>for..in</code> or
-            <code>s.char_at(i)</code>), and indexing any other type is rejected outright.
+            <code>s.charAt(i)</code>), and indexing any other type is rejected outright.
           </p>
           <p>
             Iterating a hash table visits its entries in slot order, i.e. hash-table order: that
@@ -882,10 +882,10 @@ fn main() -> i32 {
             </li>
             <li>
               <code>chars()</code> returns the string's characters as a snapshot
-              <code>Array[char]</code>; <code>char_at(i)</code> takes a character index — the
+              <code>Array[char]</code>; <code>charAt(i)</code> takes a character index — the
               positions <code>chars()</code> yields, not a byte offset — and returns
               <code>Option[char]</code>, <code>None</code> when out of range;
-              <code>chars_count()</code> counts characters where <code>len()</code> counts bytes
+              <code>charsCount()</code> counts characters where <code>len()</code> counts bytes
               (free forms: <code>str_chars</code>, <code>str_char_at</code>,
               <code>str_chars_count</code>). All three decode UTF-8 with one law: a byte that
               cannot join a well-formed sequence yields one U+FFFD and consumes exactly one byte,

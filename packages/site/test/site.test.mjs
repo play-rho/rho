@@ -490,7 +490,10 @@ describe("built website", () => {
     // The compiler: one lazily loaded esbuild bundle, untouched by the
     // port. Its budget history lives in the compiler package's own lanes;
     // here it only asserts the site still ships it whole and separate.
-    assert.ok(gzipKb("compiler") < 127, "compiler.js grew past its budget");
+    // 127 -> 128: the W0201 naming lint rides in the compiler bundle —
+    // the per-declaration checks, the word law and the suggestion
+    // machinery measured +0.76 KB (126.65 -> 127.41).
+    assert.ok(gzipKb("compiler") < 128, "compiler.js grew past its budget");
     // The search index: one entry per page and per id'd section (title,
     // root-relative URL with anchor, page label, a prose snippet — code
     // blocks excluded), read back from the prerendered pages at build

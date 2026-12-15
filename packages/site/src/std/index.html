@@ -58,7 +58,7 @@
 import "json.rho";
 
 fn theAnswer(doc: json::Json) -> i32 {
-  match json::findMember(doc, "answer".into_bytes()) {
+  match json::findMember(doc, "answer".intoBytes()) {
     Some(v) => match json::asInt(v) {
       Some(n) => n as i32,
       None => 0,
@@ -68,7 +68,7 @@ fn theAnswer(doc: json::Json) -> i32 {
 }
 
 fn main() -> i32 {
-  match json::parse("{\"answer\": 42, \"pi\": 3.14}".into_bytes()) {
+  match json::parse("{\"answer\": 42, \"pi\": 3.14}".intoBytes()) {
     Result::Err(_) => 0,
     Result::Ok(doc) => theAnswer(doc) + json::memberCount(doc) * 100,
   }

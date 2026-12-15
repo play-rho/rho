@@ -5,7 +5,7 @@ import "lib.rho";
 // std dependency every host registers — vite included, via this plugin —
 // sums its numbers and prints the total.
 fn main() -> i32 {
-  match json::parse("[3, 14, 159]".into_bytes()) {
+  match json::parse("[3, 14, 159]".intoBytes()) {
     Result::Ok(v) => {
       let mut total = 0;
       let mut i = 0;

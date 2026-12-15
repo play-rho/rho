@@ -71,7 +71,7 @@ export const GUIDE_COPY: Copy = {
 
     "guide.strings.title": "Strings and printing",
     "guide.strings.body":
-      "<code>string</code> is an opaque UTF-8 value: it compares, concatenates and interpolates — <code>\"${n} boxes\"</code> — but indexes by nothing. Character-at-a-time work goes through <code>for c in s</code>, <code>s.chars()</code> or <code>s.char_at(i)</code>, which answers an <code>Option[char]</code> the same way a <code>Map.get</code> does. <code>println</code> and <code>print</code> write stdout; <code>eprintln</code> writes stderr.",
+      "<code>string</code> is an opaque UTF-8 value: it compares, concatenates and interpolates — <code>\"${n} boxes\"</code> — but indexes by nothing. Character-at-a-time work goes through <code>for c in s</code>, <code>s.chars()</code> or <code>s.charAt(i)</code>, which answers an <code>Option[char]</code> the same way a <code>Map.get</code> does. <code>println</code> and <code>print</code> write stdout; <code>eprintln</code> writes stderr.",
 
     "guide.bytes.title": "Casts and bytes",
     "guide.bytes.body":
@@ -166,7 +166,7 @@ export const GUIDE_COPY: Copy = {
 
     "guide.strings.title": "字符串与打印",
     "guide.strings.body":
-      "<code>string</code> 是不透明的 UTF-8 值：能比较、拼接、插值——<code>\"${n} boxes\"</code>——但不能按下标访问。逐字符的处理走 <code>for c in s</code>、<code>s.chars()</code> 或 <code>s.char_at(i)</code>，后者像 <code>Map.get</code> 一样回答 <code>Option[char]</code>。<code>println</code> 和 <code>print</code> 写 stdout，<code>eprintln</code> 写 stderr。",
+      "<code>string</code> 是不透明的 UTF-8 值：能比较、拼接、插值——<code>\"${n} boxes\"</code>——但不能按下标访问。逐字符的处理走 <code>for c in s</code>、<code>s.chars()</code> 或 <code>s.charAt(i)</code>，后者像 <code>Map.get</code> 一样回答 <code>Option[char]</code>。<code>println</code> 和 <code>print</code> 写 stdout，<code>eprintln</code> 写 stderr。",
 
     "guide.bytes.title": "类型转换与字节",
     "guide.bytes.body":

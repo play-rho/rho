@@ -462,7 +462,7 @@ fn main() -> i32 {
             <code>string</code> is an opaque UTF-8 value: it compares, concatenates and
             interpolates — <code>"${n} boxes"</code> — but indexes by nothing. Character-at-a-time
             work goes through <code>for c in s</code>, <code>s.chars()</code> or
-            <code>s.char_at(i)</code>, which answers an <code>Option[char]</code> the same way a
+            <code>s.charAt(i)</code>, which answers an <code>Option[char]</code> the same way a
             <code>Map.get</code> does. <code>println</code> and <code>print</code> write stdout;
             <code>eprintln</code> writes stderr.
           </p>

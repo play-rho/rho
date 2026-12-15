@@ -305,8 +305,8 @@ describe("createLanguageService completions", () => {
         "min",
         "max",
         "copysign",
-        "is_nan",
-        "is_infinite",
+        "isNaN",
+        "isInfinite",
         "is_finite",
         "is_normal",
         "toBits",
@@ -316,13 +316,13 @@ describe("createLanguageService completions", () => {
     assert.equal(f64Items[0]?.detail, "fn sqrt() -> f64");
     assert.equal(f64Items[6]?.detail, "fn min(y: f64) -> f64");
     assert.equal(f64Items[8]?.detail, "fn copysign(y: f64) -> f64");
-    assert.equal(f64Items[9]?.detail, "fn is_nan() -> bool");
+    assert.equal(f64Items[9]?.detail, "fn isNaN() -> bool");
     assert.equal(f64Items[13]?.detail, "fn toBits() -> i64");
 
     const f32Items = service.completions(source, 5, 13); // caret after the `y.` of `y.abs`
     assert.equal(f32Items[1]?.detail, "fn abs() -> f32");
     assert.equal(f32Items[6]?.detail, "fn min(y: f32) -> f32");
-    assert.equal(f32Items[9]?.detail, "fn is_nan() -> bool");
+    assert.equal(f32Items[9]?.detail, "fn isNaN() -> bool");
     assert.equal(f32Items[13]?.detail, "fn toBits() -> i32");
   });
 
@@ -906,15 +906,15 @@ describe("createLanguageService receiver methods", () => {
     assert.deepEqual(stringItems.map((item) => item.label), [
       "len",
       "chars",
-      "char_at",
-      "chars_count",
-      "into_bytes",
+      "charAt",
+      "charsCount",
+      "intoBytes",
     ]);
     assert.equal(stringItems[0]!.kind, "method");
     assert.equal(stringItems[0]!.detail, "fn len() -> i32");
     assert.equal(stringItems[1]!.detail, "fn chars() -> Array[char]");
-    assert.equal(stringItems[3]!.detail, "fn chars_count() -> i32");
-    assert.equal(stringItems[4]!.detail, "fn into_bytes() -> Bytes");
+    assert.equal(stringItems[3]!.detail, "fn charsCount() -> i32");
+    assert.equal(stringItems[4]!.detail, "fn intoBytes() -> Bytes");
 
     const arrayLine = 29; // `  a.push(1);`
     const arrayItems = service.completions(PROGRAM, arrayLine, afterDot(arrayLine, "a"));
