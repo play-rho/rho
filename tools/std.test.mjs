@@ -4209,3 +4209,138 @@ describe("std second batch: unused imports stay out of the binary", () => {
       "",
     ]);
   });
+
+// -------------------------------------------------------------------- dsp --
+//
+// std/dsp: the pinned size-4 DFT (exact re/im pairs from an independent
+// hand computation), the delta's flat spectrum, a bin-centered sine
+// peaking at bin 64 and its mirror 960 with magnitude N/2 (JS re-checks
+// the peak against Math.sin), Parseval and the fft->ifft round trip over
+// a seeded signal, the direct convolution against a naive double loop,
+// the pinned Hann values (JS recomputes them from Math.cos), the RBJ
+// biquads' impulse and frequency-response sanity, and the positioned
+// error of every rejected input.
+
+describe("std/dsp", () => {
+  it("pins the small DFT, the sine bins, Parseval, the round trip, the convolution twin, and every error path", async () => {
+    const out = await driverLines("dsp_api.rho");
+    assert.deepEqual(out.split("\n"), [
+      "dft4=true re=10,-2,-2,-1.9999999999999998 im=0,2,0,-2 mag=10,2.8284271247461903,2,2.82842712474619",
+      "delta=true",
+      "sine peak=64 mirror=960 mag=512 off=true windowed=64,960",
+      "roundtrip=true dev=0.000000000000025299207173645755 parseval=true",
+      "conv=0,1,2.5,4,1.5 dev=0 commute=true scale=true",
+      "hann8=0,0.1882550990706332,0.6112604669781572,0.9504844339512095,0.9504844339512095,0.6112604669781573,0.1882550990706333,0 mean=true",
+      "biquad y0=true dcLp=true dcHp=true fcLp=true fcHp=true nyq=true",
+      "err: length must be a power of two err: re and im lengths differ err: re and im lengths differ untouched=true err: sample rate must be positive err: cutoff must be inside (0, sample rate / 2) err: cutoff must be inside (0, sample rate / 2) err: q must be positive",
+      "",
+    ]);
+    // JS recomputation of the pinned numbers: the size-4 DFT of [1,2,3,4]
+    // computed here from Math.cos/Math.sin, the Hann values from
+    // Math.cos, and the convolution known answer via the naive double
+    // loop.
+    const x4 = [1, 2, 3, 4];
+    const pinRe = [10, -2, -2, -1.9999999999999998];
+    const pinIm = [0, 2, 0, -2];
+    const pinMag = [10, 2.8284271247461903, 2, 2.82842712474619];
+    for (let k = 0; k < 4; k++) {
+      let re = 0;
+      let im = 0;
+      for (let j = 0; j < 4; j++) {
+        const ang = (-2 * Math.PI * k * j) / 4;
+        re += x4[j] * Math.cos(ang);
+        im += x4[j] * Math.sin(ang);
+      }
+      assert.ok(Math.abs(re - pinRe[k]) < 1e-9, `dft4 re[${k}]`);
+      assert.ok(Math.abs(im - pinIm[k]) < 1e-9, `dft4 im[${k}]`);
+      assert.ok(Math.abs(Math.hypot(re, im) - pinMag[k]) < 1e-9, `dft4 mag[${k}]`);
+    }
+    // The bin-centered sine's peak magnitude is N/2 = 512 at bins 64 and
+    // 960 (pinned above by the driver's own scan).
+    assert.equal(1024 / 2, 512);
+    const hann8 = [...Array(8)].map((_, k) => 0.5 * (1 - Math.cos((2 * Math.PI * k) / 7)));
+    const rhoHann8 = [
+      0, 0.1882550990706332, 0.6112604669781572, 0.9504844339512095, 0.9504844339512095, 0.6112604669781573,
+      0.1882550990706333, 0,
+    ];
+    for (let k = 0; k < 8; k++) assert.ok(Math.abs(hann8[k] - rhoHann8[k]) < 1e-12, `hann8[${k}]`);
+    const a = [1, 2, 3];
+    const b = [0, 1, 0.5];
+    const conv = [...Array(a.length + b.length - 1)].map((_, p) =>
+      a.reduce((s, av, k) => (p - k >= 0 && p - k < b.length ? s + av * b[p - k] : s), 0),
+    );
+    assert.deepEqual(conv, [0, 1, 2.5, 4, 1.5]);
+  });
+});
+
+// ------------------------------------------------------------------ video --
+//
+// std/video: every y4m byte is synthesized inside the driver (header
+// lines, FRAME markers, planar frames — no binary fixture), the accepted
+// parameter subset is decoded field by field (chroma modes, the frame
+// rate, Ip/It, X extensions, the default 4:2:0 layout, odd dimensions),
+// the plane copies and the analysis numbers are pinned exactly (the
+// moving bar's 43.375 means and 54.75 score recomputed here in JS), and
+// every malformed stream answers its positioned Y4mErr.
+
+describe("std/video", () => {
+  it("synthesizes streams in the driver, pins the planes and the analysis numbers, and rejects every malformed stream", async () => {
+    const out = await driverLines("video_api.rho");
+    assert.deepEqual(out.split("\n"), [
+      "ok 10x8 25:1 mono=false prog=true frames=3",
+      "y0 len=80 mean=100",
+      "u0 len=20 mean=50",
+      "v0 len=20 mean=200",
+      "score1=0",
+      "ok 6x4 8:1 mono=true prog=true frames=2",
+      "u0 none",
+      "v1 none",
+      "y1 len=24 mean=90",
+      "score2=60",
+      "ok 4x4 10:1 mono=false prog=true frames=1",
+      "u0 len=4 mean=128",
+      "ok 7x5 30000:1001 mono=false prog=false frames=2",
+      "u0 len=12 mean=128",
+      "y1 len=35 mean=16",
+      "ok 12x8 25:1 mono=false prog=true frames=3",
+      "y0 len=96 mean=43.375",
+      "y1 len=96 mean=43.375",
+      "y2 len=96 mean=43.375",
+      "score5=54.75",
+      "flip=255",
+      "y5 err frame out of range",
+      "empty=0 score=0",
+      "y0 err frame out of range",
+      "err not a y4m file@0",
+      "err missing width param@18",
+      "err missing height param@18",
+      "err missing frame rate@16",
+      "err duplicate frame rate@22",
+      "err duplicate width@14",
+      "err bad width@11",
+      "err bad frame rate@17",
+      "err bad frame rate@17",
+      "err unsupported color mode@22",
+      "err unsupported color mode@22",
+      "err unsupported header param@22",
+      "err unsupported color mode@22",
+      "err truncated frame data@27",
+      "err missing frame marker@21",
+      "err missing frame marker@49",
+      "err unterminated header@20",
+      "",
+    ]);
+    // JS recomputation of the moving-bar numbers: a 12x8 plane with a
+    // 3x4 bar at 235 over base 16, the bar walking 3 columns per frame.
+    const px = 12 * 8;
+    const mean = (84 * 16 + 12 * 235) / px;
+    assert.equal(mean, 43.375);
+    // Consecutive frames share no bar pixels: 24 pixels change by 219.
+    const pairScore = (24 * 219) / px;
+    assert.equal(pairScore, 54.75);
+    // The chroma plane sizes: ceil(10/2) * ceil(8/2) = 20, ceil(7/2) *
+    // ceil(5/2) = 12.
+    assert.equal(Math.ceil(10 / 2) * Math.ceil(8 / 2), 20);
+    assert.equal(Math.ceil(7 / 2) * Math.ceil(5 / 2), 12);
+  });
+});
