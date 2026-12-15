@@ -1232,8 +1232,9 @@ geom = "vendor/geom"</code></pre>
             </li>
             <li>
               <code>E0008</code> is phase-wide, not a family: it is the truncation note any phase
-              appends when it stops reporting. <code>W0200</code> is the warnings' fallback voice
-              and <code>W0201</code> names the naming-style lint, and a message is pinned by at
+              appends when it stops reporting. <code>W0200</code> is the warnings' fallback voice,
+              <code>W0201</code> names the naming-style lint and <code>W0202</code> the deprecation
+              lint for the legacy bare constructor builtins, and a message is pinned by at
               least one test.
             </li>
           </ul>
@@ -1398,6 +1399,12 @@ geom = "vendor/geom"</code></pre>
                   <td>type checker</td>
                   <td>naming style</td>
                   <td>a declaration breaks the style guide's naming laws: an underscore inside a function, method, parameter or local name; a type, trait or enum member that is not PascalCase with acronyms capitalized once</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>W0202</code></th>
+                  <td>type checker</td>
+                  <td>deprecation</td>
+                  <td>a deprecated builtin alias: the legacy bare constructor spellings <code>array_new</code>/<code>map_new</code>/<code>set_new</code>/<code>bytes_new</code>, which the <code>Type.new()</code> sugar (<code>Array.new()</code>, <code>Map.new()</code>, <code>Set.new()</code>, <code>Bytes.new()</code>) replaces</td>
                 </tr>
               </tbody>
             </table>

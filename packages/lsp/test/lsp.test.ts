@@ -999,7 +999,7 @@ const NEW_SYNTAX_SOURCE = [
   "    Shape::Unit => 0,",
   "  };",
   "  let line = readLine();",
-  "  let m: Map[string, i32] = map_new();",
+  "  let m: Map[string, i32] = Map.new();",
   "  m.set(\"k\", 1);",
   "  let gone = m.remove(\"k\");",
   "  let lit = match total {",
@@ -1337,7 +1337,7 @@ describe("LSP tuples, destructuring and for-over-Map", () => {
     "fn main() -> i32 {",
     "  let t = (10, \"abc\");",
     "  let (n, s) = t;",
-    "  let m: Map[string, i32] = map_new();",
+    "  let m: Map[string, i32] = Map.new();",
     "  m.set(\"a\", 3);",
     "  for (k, v) in m {",
     "    print(n + k.len() + v);",
@@ -3252,13 +3252,13 @@ describe("LSP completion: receiver methods", () => {
     "  let m = col.mix(col);",
     "  let s = \"abc\";",
     "  let sl = s.len();",
-    "  let a: Array[i32] = array_new();",
+    "  let a: Array[i32] = Array.new();",
     "  a.push(1);",
-    "  let map: Map[string, i32] = map_new();",
+    "  let map: Map[string, i32] = Map.new();",
     "  map.set(\"k\", 1);",
-    "  let set: Set[bool] = set_new();",
+    "  let set: Set[bool] = Set.new();",
     "  set.add(true);",
-    "  let b = bytes_new();",
+    "  let b = Bytes.new();",
     "  b.push(65);",
     "  0",
     "}",
@@ -3444,7 +3444,7 @@ describe("LSP completion: receiver methods", () => {
         uri: "file:///workspace/broken-receiver.rho",
         languageId: "rho",
         version: 1,
-        text: "fn main() -> i32 {\n  let m: Map[string, i32] = map_new();\n  let k = m.\n  0\n}\n",
+        text: "fn main() -> i32 {\n  let m: Map[string, i32] = Map.new();\n  let k = m.\n  0\n}\n",
       },
     });
     const items = h.request("textDocument/completion", {
@@ -3551,7 +3551,7 @@ describe("LSP completion: receiver methods", () => {
       "",
       "impl Wrap[T] {",
       "  fn rep(self) -> Array[T] {",
-      "    array_new()",
+      "    Array.new()",
       "  }",
       "}",
       "",
@@ -3567,7 +3567,7 @@ describe("LSP completion: receiver methods", () => {
       "}",
       "",
       "fn main() -> i32 {",
-      "  let w: Wrap[Array[i32]] = Wrap { v: array_new() };",
+      "  let w: Wrap[Array[i32]] = Wrap { v: Array.new() };",
       "  let r = w.rep();",
       "  let m: M2[i32, string] = M2 { k: 1, v: \"s\" };",
       "  let f = m.flip();",
@@ -4108,7 +4108,7 @@ describe("LSP completion by position", () => {
     // Brackets after a type are its arguments, also where a value follows them.
     typePosition(labelsAt("fn main() {\n  let p = Pair[|] { first: 1 };\n  0\n}"));
     // Brackets after anything else are an index.
-    const index = labelsAt("fn main() {\n  let a = array_new();\n  let x = a[|];\n  0\n}");
+    const index = labelsAt("fn main() {\n  let a = Array.new();\n  let x = a[|];\n  0\n}");
     assert.ok(index.includes("fn"), "an index is a value position");
     assert.ok(!index.includes("Payable") && !index.includes("dyn Payable"));
   });

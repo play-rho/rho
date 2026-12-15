@@ -645,6 +645,8 @@ describe("a user declaration shadows the builtin of the same name", () => {
   it("a trait method named like a builtin does not break builtin dispatch elsewhere", () => {
     // Impl methods register under mangled names, so the bare call keeps
     // reaching the builtin while the receiver-shaped call hits the trait.
+    // The bare constructor spelling warns (W0202) — the deprecation lint
+    // fires on the real builtin dispatch, which is the point here.
     const res = check(`
       trait Op {
         fn array_new(self) -> i32;
@@ -660,10 +662,14 @@ describe("a user declaration shadows the builtin of the same name", () => {
       }
     `);
     assert.equal(res.ok, true, JSON.stringify(res.diagnostics));
-    assert.deepEqual(res.diagnostics, [], JSON.stringify(res.diagnostics));
+    const warns = res.diagnostics.filter((d) => d.code === "W0202");
+    assert.equal(warns.length, 1, JSON.stringify(res.diagnostics));
+    assert.match(warns[0]!.message, /'array_new' is deprecated — write 'Array\.new\(\)'/);
   });
 
   it("a parameter named like a builtin does not break builtin dispatch elsewhere", () => {
+    // A parameter named `array_new` lives in probe's scope only, so main's
+    // bare call still dispatches to the builtin — and still warns W0202.
     const res = check(`
       fn probe(array_new: i32) -> i32 { return array_new; }
       fn main() -> i32 {
@@ -673,7 +679,9 @@ describe("a user declaration shadows the builtin of the same name", () => {
       }
     `);
     assert.equal(res.ok, true, JSON.stringify(res.diagnostics));
-    assert.deepEqual(res.diagnostics, [], JSON.stringify(res.diagnostics));
+    const warns = res.diagnostics.filter((d) => d.code === "W0202");
+    assert.equal(warns.length, 1, JSON.stringify(res.diagnostics));
+    assert.match(warns[0]!.message, /'array_new' is deprecated — write 'Array\.new\(\)'/);
   });
 
   it("a same-name user declaration in one file does not shadow the qualified string builtins", () => {
@@ -682,7 +690,7 @@ describe("a user declaration shadows the builtin of the same name", () => {
     const res = check(`
       fn str_from_bytes(b: Bytes) -> i32 { return b.len(); }
       fn main() -> i32 {
-        let mut raw = bytes_new();
+        let mut raw = Bytes.new();
         raw.push(104);
         raw.push(105);
         let decoded = match string::from_bytes(raw) {

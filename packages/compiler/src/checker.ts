@@ -941,6 +941,33 @@ function externSignatureDiagnostics(
 const NAMING_LINT_CODE = "W0201";
 
 /**
+ * The deprecation lint (W0202), the checker's voice for the modernization of
+ * the builtin constructor surface. spec/style.md names the `Type.new()`
+ * spellings (`Array.new()`, `Map.new()`, `Set.new()`, `Bytes.new()`) the
+ * constructor forms of the language, so the legacy bare spellings warn here.
+ * The aliases stay accepted — every call still compiles and lowers exactly
+ * as before — so the answer is a WARNING, never an error, like the naming
+ * lint: modernization is convention in 0.1.x, reported rather than
+ * rejected. Not reported here: a program shadowing one of the names (the
+ * call resolves to the user's function, which is no alias at all), and the
+ * sugar spellings themselves (they never pass through the bare dispatch).
+ */
+const DEPRECATION_LINT_CODE = "W0202";
+
+/**
+ * The legacy bare constructor builtins this lint warns on, each mapped to
+ * the `Type.new()` spelling that replaces it. The bare spellings' own
+ * methods (`a.push(v)` and friends) are the current surface and stay
+ * silent — only the constructor forms modernized.
+ */
+const DEPRECATED_BARE_BUILTINS: ReadonlyMap<string, string> = new Map([
+  ["array_new", "Array.new()"],
+  ["map_new", "Map.new()"],
+  ["set_new", "Set.new()"],
+  ["bytes_new", "Bytes.new()"],
+]);
+
+/**
  * The bare builtins the style guide keeps as accepted aliases: a user
  * declaration shadowing one of these names may keep the builtin's own
  * spelling (the snake shapes below predate the camelCase rename — new
@@ -1398,6 +1425,28 @@ class Checker {
 
   /** Name spans the naming lint already reported (one warning per declaration). */
   private namingWarned = new Set<string>();
+
+  /** Callee spans the deprecation lint already reported (one warning per call site). */
+  private deprecatedWarned = new Set<number>();
+
+  /**
+   * The deprecation lint (W0202, see DEPRECATION_LINT_CODE above): one
+   * warning per call site that spells a builtin constructor the legacy bare
+   * way. Keyed by the callee's span start, so a generic function's body —
+   * checked once per monomorphized instance — still warns each site a
+   * single time.
+   */
+  private lintDeprecatedBare(name: string, nameSpan: Span): void {
+    const modern = DEPRECATED_BARE_BUILTINS.get(name);
+    if (modern === undefined) return;
+    if (this.deprecatedWarned.has(nameSpan.start)) return;
+    this.deprecatedWarned.add(nameSpan.start);
+    this.warning(
+      `'${name}' is deprecated — write '${modern}' (spec/style.md prefers the Type.new() constructor spellings)`,
+      nameSpan,
+      DEPRECATION_LINT_CODE,
+    );
+  }
 
   /**
    * The naming lint (W0201, see NAMING_LINT_CODE above): one warning per
@@ -5150,9 +5199,10 @@ class Checker {
     expected: RhoType | undefined,
   ): RhoType {
     // Constructor sugar on the builtin collection type names: `Array.new()`,
-    // `Map.new()`, `Set.new()`, `Bytes.new()`. It resolves to the same
+    // Map.new()`, `Set.new()`, `Bytes.new()`. It resolves to the same
     // zero-arg builtins the bare spellings (`array_new()`, `map_new()`, ...)
-    // name; the bare names stay valid. A local binding shadowing the type
+    // name; the bare names stay valid but warn (W0202, the deprecation
+    // lint). A local binding shadowing the type
     // name keeps its meaning — the sugar applies only when the receiver
     // names no variable (parameters first, like every identifier). User
     // declarations cannot shadow these names (typeNameTaken rejects them),
@@ -5753,6 +5803,7 @@ class Checker {
           return { kind: "error" };
         }
         const elem = expected !== undefined && expected.kind === "array" ? expected.elem : this.ctx.i32;
+        this.lintDeprecatedBare(name, (expr.callee as IdentExpr).span);
         this.builtinCalls.set(expr, { kind: "array_new", isMethod: false, typeArgs: [elem] });
         return { kind: "array", elem };
       }
@@ -5834,6 +5885,7 @@ class Checker {
           this.error(`bytes_new expects 0 arguments, found ${expr.args.length}`, expr.span, "E0205");
           return { kind: "error" };
         }
+        this.lintDeprecatedBare(name, (expr.callee as IdentExpr).span);
         this.builtinCalls.set(expr, { kind: "bytes_new", isMethod: false });
         return this.ctx.bytes;
       }
@@ -5897,6 +5949,7 @@ class Checker {
         }
         const key = expected !== undefined && expected.kind === "map" ? expected.key : this.ctx.i32;
         const val = expected !== undefined && expected.kind === "map" ? expected.val : this.ctx.i32;
+        this.lintDeprecatedBare(name, (expr.callee as IdentExpr).span);
         this.builtinCalls.set(expr, { kind: "map_new", isMethod: false, typeArgs: [key, val] });
         return { kind: "map", key, val };
       }
@@ -5987,6 +6040,7 @@ class Checker {
           return { kind: "error" };
         }
         const elem = expected !== undefined && expected.kind === "set" ? expected.elem : this.ctx.i32;
+        this.lintDeprecatedBare(name, (expr.callee as IdentExpr).span);
         this.builtinCalls.set(expr, { kind: "set_new", isMethod: false, typeArgs: [elem] });
         return { kind: "set", elem };
       }

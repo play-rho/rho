@@ -27,15 +27,18 @@ through `rho build --web`.
 - Two names the language writes for you stay as they are: `self` and
   the builtin constructor spellings (`Array.new()`, `Map.new()`,
   `Set.new()`, `Bytes.new()` — prefer these over the legacy bare
-  `array_new`-family builtins, which remain accepted aliases).
+  `array_new`-family builtins, which remain accepted but warn).
 - The camelCase rename is complete: the eight legacy spellings
   (`char_at`, `chars_count`, `is_nan`, `is_infinite`, `is_finite`,
   `is_normal`, `into_bytes`, `read_line`) no longer answer — code writes
   `charAt`, `charsCount`, `isNaN`, `isInfinite`, `isFinite`, `isNormal`,
   `intoBytes`, `readLine`. Nothing remains on the schedule. The bare
   snake builtins (`str_len`, `array_new`, …) stay as accepted aliases.
-  The checker's naming lint (W0201) warns on the underscore shapes this
-  section outlaws.
+  The four constructor aliases (`array_new`, `map_new`, `set_new`,
+  `bytes_new`) additionally warn — the checker's deprecation lint
+  (W0202) names their `Type.new()` spelling, the one this section
+  prefers. The checker's naming lint (W0201) warns on the underscore
+  shapes this section outlaws.
 
 ## Files and imports
 
@@ -96,3 +99,8 @@ through `rho build --web`.
   once. The warning cites this file's naming laws and never fails a
   compile — naming stays convention in 0.1.x, reported rather than
   rejected. File and module names stay with the project driver.
+- The legacy bare constructor builtins are checked by the deprecation
+  lint, warning `W0202`: one warning per call site still spelling
+  `array_new`/`map_new`/`set_new`/`bytes_new`, suggesting the `Type.new()`
+  spelling this file prefers. Like the naming lint it never fails a
+  compile — the aliases keep working, reported rather than rejected.

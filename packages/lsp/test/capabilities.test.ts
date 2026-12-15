@@ -289,7 +289,7 @@ describe("semantic tokens", () => {
       "}",
       "",
       "fn pick[T](flag: bool, a: T, b: T) -> T {",
-      "  let xs: Array[T] = array_new();",
+      "  let xs: Array[T] = Array.new();",
       "  xs.push(a)",
       "}",
       "",
@@ -434,7 +434,7 @@ describe("code actions", () => {
   it("refuses the turbofish fix when the tokens do not spell a turbofish call", () => {
     const h = createHarness();
     const uri = "file:///workspace/stale-turbofish.rho";
-    const source = ["fn main() -> i32 {", "  let arr: Array[i32] = array_new();", "  arr[0]", "}", ""].join("\n");
+    const source = ["fn main() -> i32 {", "  let arr: Array[i32] = Array.new();", "  arr[0]", "}", ""].join("\n");
     h.open(uri, source);
     assert.deepEqual(h.lastDiagnostics(uri)?.diagnostics, []);
 
