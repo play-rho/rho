@@ -1702,6 +1702,34 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   abandoned runs (the worker reads the record and counts them per kind); and
   the multi-file generator used an unimported name, so every multi seed was
   rejected uncounted.
+- The language server's stdio transport caps one framed message at 10 MiB
+  (`MAX_MESSAGE_BYTES`): a corrupt or hostile `Content-Length` header used
+  to make the parser buffer the whole claimed body while waiting for it,
+  so a single line ("Content-Length: 2000000000") could push the server
+  toward memory death. An over-long claim is now one readable parse error
+  naming both the claimed length and the cap, the claimed body is dropped
+  a chunk at a time so nothing accumulates, and the stream resyncs at the
+  next header — a valid frame after an oversized one still arrives. The
+  absent- or invalid-header rejection and its resync are pinned too.
+- A `textDocument/didChange` for a document the client never opened is now
+  ignored instead of applying its ranged edits against an empty base and
+  inventing text the editor never showed; `didOpen` stays the only door
+  into the document store. A change whose version is below the stored one
+  (an out-of-order or replayed notification) is dropped as well, an
+  equal-or-newer version analyzes as before, and a client that omits the
+  version keeps the analyze-always behavior.
+- The language server's fallback signature printer (used for hover,
+  symbols and completions when the checker's resolved signature is not
+  available) mirrors the written declaration the way the compiler's
+  formatter and `rho doc` spell it: the `[T, U]` type parameter list is
+  kept and an unwritten return stays unwritten instead of the invented
+  `-> unit` (the checker-resolved display keeps showing `-> unit` — that
+  branch is the checker's answer, not the source mirror). The detail and
+  extern twins follow the same rule, and a new drift guard
+  (`tools/twin-drift.test.mjs`) holds both signature printers to byte
+  equality over every top-level fn in std and the compiler's
+  `offsetToLineCol` to identity with the server's local `lineColAt` over
+  CRLF, astral, end-of-document and empty corpora.
 
 ## [0.1.0] - 2026-12-11
 

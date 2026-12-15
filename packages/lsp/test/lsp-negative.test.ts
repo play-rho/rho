@@ -17,6 +17,7 @@ import {
 import {
   ContentLengthParser,
   JSON_RPC_ERROR_CODES,
+  MAX_MESSAGE_BYTES,
   StdioTransport,
   encodeMessage,
   type JsonRpcMessage,
@@ -247,6 +248,85 @@ describe("incremental didChange (range edits)", () => {
   });
 });
 
+describe("didChange guards", () => {
+  it("a didChange for a never-opened document is ignored, not invented", () => {
+    const h = harness();
+    const uri = "file:///workspace/ghost.rho";
+    // Either shape would have built a document out of nothing: the full-text
+    // change by storing itself, the ranged change by applying its edit
+    // against a baseText of "".
+    notify(h.server, "textDocument/didChange", {
+      textDocument: { uri, version: 5 },
+      contentChanges: [{ text: "fn main() -> i32 { 0 }" }],
+    });
+    notify(h.server, "textDocument/didChange", {
+      textDocument: { uri, version: 6 },
+      contentChanges: [
+        {
+          range: { start: { line: 0, character: 0 }, end: { line: 0, character: 0 } },
+          text: "x",
+        },
+      ],
+    });
+    assert.equal(
+      h.lastDiagnostics(uri),
+      undefined,
+      "nothing is published for a never-opened document",
+    );
+    const resp = request(h.server, "textDocument/hover", {
+      textDocument: { uri },
+      position: { line: 0, character: 0 },
+    });
+    assert.ok(resp !== undefined && resp.result === null, "the document store never grew an entry");
+    // didOpen stays the only door: it still works after the ignored changes.
+    open(h.server, uri, "fn f() -> i32 {\n  let x: i32 = true;\n  x\n}");
+    assert.equal(h.lastDiagnostics(uri)?.diagnostics.length, 1);
+  });
+
+  it("a stale (lower) version is ignored; an equal version is analyzed", () => {
+    const h = harness();
+    const uri = "file:///workspace/ordering.rho";
+    const good = "fn f() -> i32 {\n  0\n}";
+    const broken = "fn f() -> i32 {\n  let x: i32 = true;\n  x\n}";
+    open(h.server, uri, good);
+    const publishCount = () =>
+      h.notifications.filter((n) => n.method === "textDocument/publishDiagnostics").length;
+    const afterOpen = publishCount();
+
+    // A replayed or out-of-order notification: its version lost to one the
+    // server already analyzed, so its edits must not land.
+    notify(h.server, "textDocument/didChange", {
+      textDocument: { uri, version: 0 },
+      contentChanges: [{ text: broken }],
+    });
+    assert.equal(publishCount(), afterOpen, "the stale change publishes nothing");
+    assert.deepEqual(h.lastDiagnostics(uri)?.diagnostics, [], "the stored text is still the good one");
+
+    // The same version again is the document moving forward: analyzed.
+    notify(h.server, "textDocument/didChange", {
+      textDocument: { uri, version: 1 },
+      contentChanges: [{ text: broken }],
+    });
+    assert.equal(publishCount(), afterOpen + 1, "the equal version is analyzed");
+    assert.equal(h.lastDiagnostics(uri)?.diagnostics.length, 1, "the broken text now shows its error");
+  });
+
+  it("a client that omits the version keeps the old analyze-always behavior", () => {
+    const h = harness();
+    const uri = "file:///workspace/noversion.rho";
+    open(h.server, uri, "fn f() -> i32 {\n  0\n}");
+    notify(h.server, "textDocument/didChange", {
+      textDocument: { uri },
+      contentChanges: [{ text: "fn f() -> i32 {\n  let x: i32 = true;\n  x\n}" }],
+    });
+    assert.equal(
+      h.lastDiagnostics(uri)?.diagnostics.length,
+      1,
+      "the change is analyzed without a version",
+    );
+  });
+});
+
 describe("hover and definition on never-covered declaration kinds", () => {
   it("hovers a struct field declaration with its resolved layout type", () => {
     const h = harness();
@@ -446,6 +526,108 @@ describe("transport error events and writer framing", () => {
     assert.equal(parseErrors[0]!.code, JSON_RPC_ERROR_CODES.PARSE_ERROR);
     assert.equal(chunks.length, 0, "the callback suppresses the default error frame");
     transport.close();
+  });
+});
+
+describe("the message-size guard", () => {
+  it("rejects a frame whose Content-Length exceeds the cap, naming both numbers", () => {
+    const parser = new ContentLengthParser();
+    // The hostile shape from the audit: a legal integer far past the cap.
+    const header = Buffer.from("Content-Length: 2000000000\r\n\r\n", "ascii");
+    const events = parser.push(header);
+    assert.equal(events.length, 1);
+    assert.equal(events[0]!.kind, "error");
+    if (events[0]!.kind === "error") {
+      assert.equal(events[0]!.code, JSON_RPC_ERROR_CODES.PARSE_ERROR);
+      assert.equal(
+        events[0]!.message,
+        `Content-Length 2000000000 exceeds the ${MAX_MESSAGE_BYTES}-byte message limit; the frame is discarded`,
+      );
+    }
+    // Nothing of the claimed body is buffered while it has not arrived.
+    assert.equal(parser.pendingBytes(), 0);
+  });
+
+  it("buffers nothing while discarding the claimed body, a chunk at a time", () => {
+    const parser = new ContentLengthParser();
+    parser.push(Buffer.from("Content-Length: 2000000000\r\n\r\n", "ascii"));
+    // Push megabytes against a two-gigabyte claim: the parser must stay flat,
+    // never accumulate (this is the memory law the guard exists for).
+    const junk = Buffer.alloc(1024 * 1024, 0x78);
+    for (let i = 0; i < 8; i++) {
+      parser.push(junk);
+      assert.equal(parser.pendingBytes(), 0, `chunk ${i} must be dropped, not buffered`);
+    }
+  });
+
+  it("resyncs after discarding an oversized body: the next frame parses", () => {
+    const parser = new ContentLengthParser();
+    const good: JsonRpcMessage = { jsonrpc: "2.0", id: 1, method: "shutdown" };
+    const goodFrame = encodeMessage(good);
+    // One cap-sized oversized body flows past whole, then the valid frame.
+    const oversizedBody = Buffer.alloc(MAX_MESSAGE_BYTES + 1, 0x78);
+    const events = parser.push(
+      Buffer.concat([
+        Buffer.from(`Content-Length: ${oversizedBody.byteLength}\r\n\r\n`, "ascii"),
+        oversizedBody,
+        goodFrame,
+      ]),
+    );
+    assert.equal(events.length, 2, "one rejection, then the recovered frame");
+    assert.equal(events[0]!.kind, "error");
+    if (events[0]!.kind === "error") {
+      assert.match(events[0]!.message, /exceeds the .*-byte message limit/);
+    }
+    assert.equal(events[1]!.kind, "message");
+    if (events[1]?.kind === "message") {
+      assert.deepEqual(events[1].message, good);
+    }
+    assert.equal(parser.pendingBytes(), 0);
+  });
+
+  it("an oversized frame through the transport fires onParseError and the stream keeps delivering", async () => {
+    const input = new PassThrough();
+    const output = new PassThrough();
+    const transport = new StdioTransport(input, output);
+    const parseErrors: string[] = [];
+    const messages: JsonRpcMessage[] = [];
+    transport.listen({
+      onMessage: (m) => messages.push(m),
+      onParseError: (_code, message) => {
+        parseErrors.push(message);
+      },
+    });
+    const good: JsonRpcMessage = { jsonrpc: "2.0", id: 2, method: "shutdown" };
+    const oversizedBody = Buffer.alloc(MAX_MESSAGE_BYTES + 1, 0x78);
+    input.write(Buffer.from(`Content-Length: ${oversizedBody.byteLength}\r\n\r\n`, "ascii"));
+    input.write(oversizedBody);
+    input.write(encodeMessage(good));
+    input.end();
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    assert.equal(parseErrors.length, 1, "the oversized frame is rejected once");
+    assert.deepEqual(messages, [good], "the connection survives and resyncs");
+    transport.close();
+  });
+
+  it("a header with no Content-Length is one rejection and the stream continues", () => {
+    const parser = new ContentLengthParser();
+    const good: JsonRpcMessage = { jsonrpc: "2.0", id: 3, method: "shutdown" };
+    const events = parser.push(
+      Buffer.concat([
+        Buffer.from("X-Greeting: hello\r\n\r\n", "ascii"),
+        encodeMessage(good),
+      ]),
+    );
+    assert.equal(events.length, 2);
+    assert.equal(events[0]!.kind, "error");
+    if (events[0]!.kind === "error") {
+      assert.equal(events[0]!.code, JSON_RPC_ERROR_CODES.PARSE_ERROR);
+      assert.equal(events[0]!.message, "Missing or invalid Content-Length header");
+    }
+    assert.equal(events[1]!.kind, "message", "the following frame parses untouched");
+    if (events[1]?.kind === "message") {
+      assert.deepEqual(events[1].message, good);
+    }
   });
 });
 

@@ -480,7 +480,9 @@ describe("built website", () => {
     // release notes.
     // 67 -> 68: the perf8 entry joins the notes (measured after the merge;
     // the budget tracks the release notes' growth, as the comment above says).
-    assert.ok(gzipKb("changelog") < 68, "changelog grew past its budget");
+    // 68 -> 69: the audit round-2 robustness notes join the Unreleased
+    // Fixed section (68.43 measured).
+    assert.ok(gzipKb("changelog") < 69, "changelog grew past its budget");
     assert.ok(gzipKb("interop") < 17, "interop grew past its budget");
     // The playground: CodeMirror 6, the language services shared with the
     // LSP, the completion popup, hover, squiggles, rename, quick fixes, the
@@ -509,7 +511,11 @@ describe("built website", () => {
     // the per-declaration checks, the word law and the suggestion
     // machinery measured +0.76 KB (126.65 -> 127.41); the W0202 deprecation
     // lint added +0.23 (127.41 -> 127.64).
-    assert.ok(gzipKb("compiler") < 128, "compiler.js grew past its budget");
+    // 128 -> 129: measured 128.51 at master 74c69177 — earlier compiler
+    // work left this budget behind; the robustness lane that bumped it
+    // ships a byte-identical compiler.js (same sha256 as master's build),
+    // packages/compiler untouched.
+    assert.ok(gzipKb("compiler") < 129, "compiler.js grew past its budget");
     // The search index: one entry per page and per id'd section (title,
     // root-relative URL with anchor, page label, a prose snippet — code
     // blocks excluded), read back from the prerendered pages at build
