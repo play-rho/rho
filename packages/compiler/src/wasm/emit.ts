@@ -7046,21 +7046,6 @@ function writesLocal(instr: IrInstr, local: number): boolean {
   }
 }
 
-/**
- * Whether one chain-span instruction is emission-neutral for the fused
- * accumulator: its emission neither opens a control frame (an `if`/`while`
- * block starts with an empty operand frame and could not carry the parked
- * value), jumps (a `return`/`leaveBlock` ends the straight-line span), nor
- * touches `acc` (reads would see the stale local; writes would clobber the
- * chain). Every other kind's straight-line emission is push/pop balanced.
- */
-function chainSpanNeutral(instr: IrInstr, acc: number): boolean {
-  if (instr.k === "if" || instr.k === "while" || instr.k === "blockScope" || instr.k === "return" || instr.k === "leaveBlock") {
-    return false;
-  }
-  return !instrReadsLocal(instr, acc) && !writesLocal(instr, acc);
-}
-
 class FuncEmitter {
   private readonly fn: IrFunc;
   private readonly funcIndices: Map<string, number>;
@@ -7269,9 +7254,7 @@ class FuncEmitter {
             stack.push({ kind: "list", instrs: instr.body, i: 0 });
             // The condition producer's fold: its value is already on the
             // operand stack (its trailing local.set was planned away), so the
-            // test emits only the eqz — or nothing at all when the producer
-            // comparison was planned inverted (invertCmp: br_if consumes the
-            // negated compare directly).
+            // test emits only the eqz.
             stack.push({ kind: "condTest", cond: this.plan.condFold.has(instr) ? -1 : cond });
             stack.push({ kind: "list", instrs: instr.condInstrs, i: 0 });
             break;
