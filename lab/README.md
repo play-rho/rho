@@ -100,24 +100,34 @@ the table. Time is recorded, never asserted; the only assertions in the
 regression test are the checksum goldens and the module size budgets
 (committed bytes × 1.25, rounded up).
 
-## Baseline (2026-12-13, Apple M4 Pro)
+## Baseline (2026-12-15, Apple M4 Pro)
 
 Best of 5 after 3 warm-ups; the timed unit includes input generation and the
 checksum. rho ÷ X is rho's time divided by the other implementation's.
 
 | Kernel | DEFAULT params | rho (V8) | Rust→wasm (V8) | JavaScript | rho ÷ Rust | rho ÷ JS | rho bytes |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| mandel | 1600×1000, ≤255 iterations | 202.9 ms | 195.7 ms | 196.4 ms | 1.04 | 1.03 | 3,916 |
-| fir | 2^21 samples, 32 taps | 52.9 ms | 21.3 ms | 102.4 ms | 2.49 | 0.52 | 4,665 |
-| luma | 1920×1080, 20 frames | 215.2 ms | 74.7 ms | 215.1 ms | 2.88 | 1.00 | 4,557 |
-| fnv | 1 MiB | 2.5 ms | 2.3 ms | 39.2 ms | 1.05 | 0.06 | 4,386 |
+| mandel | 1600×1000, ≤255 iterations | 202.05 ms | 187.22 ms | 215.26 ms | 1.08 | 0.94 | 3,894 |
+| fir | 2^21 samples, 32 taps | 27.19 ms * | 21.19 ms * | 70.82 ms * | 1.28 * | 0.38 * | 4,875 * |
+| luma | 1920×1080, 20 frames | 83.55 ms | 73.06 ms | 209.63 ms | 1.14 | 0.40 | 5,178 |
+| fnv | 1 MiB | 2.13 ms | 2.08 ms | 39.73 ms | 1.03 | 0.05 | 4,508 |
 
-rho through the wasmtime CLI (process start included): mandel 215.0 ms, fir
-63.5 ms, luma 275.6 ms, fnv 14.7 ms. Startup on V8 (compile / instantiate /
-first call): mandel 2.0 / 0.1 / 206.0 ms, fir 3.5 / 0.2 / 55.6 ms, luma
-2.9 / 0.3 / 218.8 ms, fnv 1.2 / 0.1 / 3.1 ms. Memory growth over one run:
-mandel 0 pages, fir 685, luma 344 (byte-packed `Array[byte]`: one byte per
-element, down from 1368 when each byte rode a 4-byte word slot), fnv 45.
+\* The fir row is the perf8 lane's PROVISIONAL re-measure (2026-12-15,
+contended machine — load 5-13 across the run; the quiet re-take per
+`notes/wall-measurement-recipe.md` is owed and replaces the asterisk). The
+-43% delta is far beyond the contention band — under the same load the other
+three kernels' ratios moved at most 0.05 — and the lever is a branchless
+`i64.extend_i32_u` for the sign-fix idiom in fir's checksum loop (see
+`notes/perf8-fir-gap.md` for the attribution). The other rows are the
+committed 2026-12-15 baseline (`results/baseline.json`).
+
+rho through the wasmtime CLI (process start included; fir provisional):
+mandel 205.02 ms, fir 35.39 ms, luma 91.91 ms, fnv 12.83 ms. Startup on V8
+(compile / instantiate / first call; fir provisional): mandel 3.2 / 0.2 /
+206.2 ms, fir 2.8 / 0.2 / 28.7 ms, luma 2.7 / 0.3 / 84.0 ms, fnv 1.3 / 0.3 /
+2.3 ms. Memory growth over one run: mandel 0 pages, fir 685, luma 129
+(byte-packed `Array[byte]`: one byte per element, down from 1368 when each
+byte rode a 4-byte word slot), fnv 45.
 
 Checksums (default / small), identical in rho, Rust and JavaScript:
 
@@ -133,9 +143,8 @@ inside the timed unit, and the JavaScript FIR and luma carry per-operation
 `fround` plus checksum costs, so they are not directly comparable to the
 earlier scratch measurements quoted in `todo.md`. Element access is fully
 inlined and bounds-elided where the range analysis proves it, and
-`Array[byte]` storage is byte-packed; the remaining fir/luma gap to Rust
-(~2.5-2.9×) is the tight-loop shape itself — a serial dependency chain (the
-LCG state update in luma's fill, the f32 accumulator in fir's tap loop)
-plus per-access address arithmetic a strength-reducing compiler folds away,
-which rho does not do yet (todo.md section 4, induction variables and
-strength reduction).
+`Array[byte]` storage is byte-packed. fir's remaining 1.28× is its tap loop,
+whose wall is the serial `acc = acc + c·x` f32 dependency chain (bit-exact
+op order, not breakable) plus scheduling quality — instruction-count
+reductions there did not move it (`notes/perf8-fir-gap.md`); luma's 1.14×
+is its own LCG fill chain and reduce body.

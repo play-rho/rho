@@ -1,0 +1,33 @@
+// PERF8 attribution variant: the fir fill loop only. Same LCG, same push
+// shape as lab/kernels/fir.rho; the tap and checksum loops are replaced by a
+// one-element read so nothing is dead. Scratch only — never a showcase.
+fn samples() -> i32 {
+  2097152
+}
+
+fn attr_fill(n_samples: i32) -> i64 {
+  let taps = 32;
+  let total = n_samples + taps - 1;
+  let one: f32 = 1.0;
+  let sample_scale: f32 = one / 8388608.0;
+  let mut xs: Array[f32] = array_new();
+  let mut state: i32 = 123456789;
+  let mut i = 0;
+  while i < total {
+    state = state * 1664525 + 1013904223;
+    let u = state >> 8 & 16777215;
+    xs.push(u as f32 * sample_scale - one);
+    i += 1;
+  }
+  let bits = xs.get(total - 1).toBits();
+  let mut b64: i64 = bits as i64;
+  if bits < 0 {
+    b64 += 4294967296;
+  }
+  b64
+}
+
+fn main() -> i32 {
+  println("checksum ${attr_fill(samples())}");
+  0
+}

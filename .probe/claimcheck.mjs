@@ -2086,6 +2086,47 @@ fn main() -> i32 {
     { twin:
         'fn sum(n: i32) -> i64 {\n  let a: Array[f32] = Array.new();\n  let mut i = 0;\n  while i < n {\n    a.push(i as f32);\n    i += 1;\n  }\n  let mut s: f32 = 0.0;\n  let mut k = 0;\n  while k < n {\n    s = s + a.get(k) * a.get(n - 1 - k);\n    if k == 2147483647 {\n      break;\n    }\n    k += 1;\n  }\n  let bits = s.toBits();\n  let mut b: i64 = bits as i64;\n  if bits < 0 {\n    b += 4294967296;\n  }\n  b\n}\nfn main() -> i32 {\n  let x = sum(200);\n  if x == 0 {\n    return 1;\n  }\n  return 0;\n}\n',
       wantBodiesDelta: 0, wantSelfBytesMore: 100 }],
+  // The sign-fix fold (perf8 lane): `b = x as i64; if x < 0 { b += 2^32 }`
+  // IS i64.extend_i32_u — the comparison, its zero constant and the whole
+  // if are not emitted, so the branch (a coin flip on random data) leaves
+  // the loop. The twin spells the identical value with `bits <= -1`, which
+  // the fold's law (lt against the constant zero) refuses, so the twin
+  // keeps the branch and must be the LARGER module. A red means the fold
+  // stopped firing (silent perf rot) or changed a value (miscompile).
+  ["opt/signfix-fires",
+    'fn sum(n: i32) -> i64 {\n  let mut total: i64 = 0;\n  let mut i = 0;\n  while i < n {\n    let f: f32 = i as f32 * 1.5 - 100.0;\n    let bits = f.toBits();\n    let mut b: i64 = bits as i64;\n    if bits < 0 {\n      b += 4294967296;\n    }\n    total += b;\n    i += 1;\n  }\n  total\n}\nfn main() -> i32 {\n  let x = sum(50);\n  if x == 0 {\n    return 1;\n  }\n  return 0;\n}\n',
+    "OPT",
+    { twin:
+        'fn sum(n: i32) -> i64 {\n  let mut total: i64 = 0;\n  let mut i = 0;\n  while i < n {\n    let f: f32 = i as f32 * 1.5 - 100.0;\n    let bits = f.toBits();\n    let mut b: i64 = bits as i64;\n    if bits <= -1 {\n      b += 4294967296;\n    }\n    total += b;\n    i += 1;\n  }\n  total\n}\nfn main() -> i32 {\n  let x = sum(50);\n  if x == 0 {\n    return 1;\n  }\n  return 0;\n}\n',
+      wantTwinBytesMore: 20 }],
+  // The walker-sharing law (perf8 lane): two element-access sites whose
+  // address forms differ only by a constant share one strength-reduced
+  // register, the delta folded into the memarg offset (ir.ts addrOffset),
+  // anchored at the group's smallest constant so every offset is
+  // non-negative (a wrapped-negative memarg offset reads ~4 GiB ahead and
+  // traps). The unrolled 2-tap loop offers exactly the shape: two register
+  // walkers, and precisely the +4 offsets of the second tap of each pair.
+  // The IR-shape check reads the compile result's annotations; a red means
+  // the grouping stopped firing or an offset went negative (the trap law).
+  ["opt/walker-share-irshape",
+    'fn sum(n: i32) -> i64 {\n  let a: Array[f32] = array_new();\n  let mut i = 0;\n  while i < n {\n    a.push(i as f32 * 0.25 - 4.0);\n    i += 1;\n  }\n  let taps = 16;\n  let mut s: f32 = 0.0;\n  let mut k = 0;\n  while k < taps {\n    s = s + a.get(k) * a.get(n - 1 - k);\n    k += 1;\n  }\n  let bits = s.toBits();\n  let mut b: i64 = bits as i64;\n  if bits < 0 {\n    b += 4294967296;\n  }\n  b\n}\nfn main() -> i32 {\n  let x = sum(64);\n  if x == 0 {\n    return 1;\n  }\n  return 0;\n}\n',
+    "IRSHAPE",
+    { run: (ir, expect) => {
+        const sites = [];
+        const walk = (instrs) => {
+          for (const instr of instrs) {
+            if (instr.k === "call" && instr.addrLocal !== undefined) sites.push(instr);
+            if (instr.k === "if") walk(instr.then), walk(instr.else);
+            if (instr.k === "while") walk(instr.condInstrs), walk(instr.body);
+            if (instr.k === "blockScope") walk(instr.body);
+          }
+        };
+        for (const fn of ir.funcs) walk(fn.body);
+        expect(sites.length, 4, "four strength-annotated sites (2 taps x 2 arrays)");
+        expect(new Set(sites.map((x) => x.addrLocal)).size, 2, "two walkers, not four");
+        const offs = sites.map((x) => x.addrOffset ?? 0).sort((a, b) => a - b);
+        expect(JSON.stringify(offs), JSON.stringify([0, 0, 4, 4]), "offsets [0,0,4,4] — shared, non-negative");
+      } }],
   // The push fast path: a scalar push loop's capacity check + store + length
   // bump expand in place (the perf-attribution lab's third-ranked lever,
   // ~-10% on fir); only a FULL array pays the runtime call, and the grow
@@ -3196,6 +3237,43 @@ for (const [name, src, wantOut, wantRet] of P) {
       console.log("OK  " + name + " -> " + results[0] + ", bodies " +
         bodyCount(c.wasm) + "/" + bodyCount(twin.wasm) + ", bytes " +
         codeBytes(c.wasm) + "/" + codeBytes(twin.wasm));
+    } else {
+      red++; reds.push(name);
+      console.log("RED " + name + " — " + why.join("; "));
+    }
+    continue;
+  }
+  // IRSHAPE probes: a white-box annotation check. `wantRet` is { run }: the
+  // handler receives the compile result's IR module plus an
+  // expect(actual, want, label) helper and pins the pass annotations exactly
+  // (the perf-lane's shape laws as claims). A red means the annotated shape
+  // drifted — the timing-free guard for a strength/plan law the checksums
+  // cannot see.
+  if (wantOut === "IRSHAPE") {
+    if (!c.ok) {
+      red++; reds.push(name);
+      console.log("RED " + name + " — compile: " + (c.diagnostics[0] ? c.diagnostics[0].message.slice(0, 90) : "?"));
+      continue;
+    }
+    let ok = true;
+    const why = [];
+    try {
+      let checks = 0;
+      const expect = (got, want, label) => {
+        checks++;
+        if (JSON.stringify(got) !== JSON.stringify(want)) {
+          throw new Error(label + ": got " + JSON.stringify(got) + ", want " + JSON.stringify(want));
+        }
+      };
+      wantRet.run(c.ir, expect);
+      if (checks === 0) { ok = false; why.push("run made no expect calls"); }
+    } catch (e) {
+      ok = false;
+      why.push(String(e.message ?? e).slice(0, 120));
+    }
+    if (ok) {
+      green++;
+      console.log("OK  " + name + " -> shape pinned");
     } else {
       red++; reds.push(name);
       console.log("RED " + name + " — " + why.join("; "));

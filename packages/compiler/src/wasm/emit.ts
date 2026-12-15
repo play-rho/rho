@@ -4611,25 +4611,25 @@ const F64_SLOT: SlotWidth = { size: 8, wasm: "f64" };
 const BYTE_SLOT: SlotWidth = { size: 1, wasm: "i32", byte: true };
 
 /** Load one slot value; the slot address is already on the stack. */
-function emitSlotLoad(w: ByteWriter, slot: SlotWidth): void {
+function emitSlotLoad(w: ByteWriter, slot: SlotWidth, offset = 0): void {
   if (slot.byte === true) {
-    w.byte(OP_I32_LOAD8_U).u32(0).u32(0);
+    w.byte(OP_I32_LOAD8_U).u32(0).u32(offset >>> 0);
     return;
   }
   const ld = loadOp(slot.wasm);
-  w.byte(ld.op).u32(ld.align).u32(0);
+  w.byte(ld.op).u32(ld.align).u32(offset >>> 0);
 }
 
 /** Store one slot value; address and value are already on the stack. */
-function emitSlotStore(w: ByteWriter, slot: SlotWidth): void {
+function emitSlotStore(w: ByteWriter, slot: SlotWidth, offset = 0): void {
   if (slot.byte === true) {
     // The store keeps only the value's low byte — the same eight bits the
     // byte masking law produces, so the stored element is the byte value.
-    w.byte(OP_I32_STORE8).u32(0).u32(0);
+    w.byte(OP_I32_STORE8).u32(0).u32(offset >>> 0);
     return;
   }
   const st = storeOp(slot.wasm);
-  w.byte(st.op).u32(st.align).u32(0);
+  w.byte(st.op).u32(st.align).u32(offset >>> 0);
 }
 
 /** Emit `rho_array_new(typeTag: i32) -> i32`: 24-byte object, cap=4, len=0, data=raw_alloc(cap * slotSize). */
@@ -6154,6 +6154,24 @@ interface FnPlan {
    * `local.get cond` — the value rides the operand stack into the `i32.eqz`.
    */
   condFold: Set<IrInstr>;
+  /**
+   * `storeLocal` instructions of an accumulator chain that are not emitted:
+   * the chain `acc = acc + p1; acc = acc + p2` (write-once temps, the acc
+   * read back only by the next add of the run) keeps the running value on
+   * the operand stack — one `local.get acc` at the run's head, one
+   * `local.set acc` at its tail, the intermediate set/get pairs and the
+   * suppressed reads gone. Every skipped store's producer is in `deferSet`
+   * (its add's result rides), and the next add's acc-side read is suppressed
+   * through a producer-less `skipGet` pair, so the stack shape stays exact.
+  /**
+   * i32->i64 `convert` sites emitted as `i64.extend_i32_u`: the source
+   * spells the sign-fix idiom `b = x as i64; if x < 0 { b += 2^32 }` — sext
+   * plus the conditional 2^32 add IS the zero extension, so the branch (a
+   * coin flip on random data: unpredictable, ~15 cycles when missed) and its
+   * comparison are not emitted at all. The fold deletes whole instructions,
+   * never reorders anything, so every observable value is bit-identical.
+   */
+  zeroExt: Set<IrInstr>;
 }
 
 /** IR instructions that produce a value into `dst` and end with `local.set dst`. */
@@ -6303,6 +6321,7 @@ function planFunc(fn: IrFunc): FnPlan {
     deferSet: new Set(),
     maskFold: new Set(),
     condFold: new Set(),
+    zeroExt: new Set(),
   };
   const reads = new Map<number, number>();
   // IR local -> wasm slot (the same assignment FuncEmitter makes); a pair is
@@ -6919,7 +6938,112 @@ function planFunc(fn: IrFunc): FnPlan {
       plan.deferSet.add(producer);
     }
   }
+
+  // Sign-fix fold: the source idiom `b = x as i64; if x < 0 { b += 2^32 }`
+  // spells the zero extension the long way — sext plus the conditional 2^32
+  // add IS `i64.extend_i32_u`. Rewritten, the convert goes branchless and the
+  // comparison, its zero constant and the whole `if` are not emitted; on
+  // random data the branch flips every iteration, so the mispredictions it
+  // cost dominate the loop it sits in. The rewrite deletes instructions and
+  // never reorders one, so every value stays bit-identical (zext(x) =
+  // sext(x) + (x < 0 ? 2^32 : 0) for every i32).
+  for (const instrs of lists) {
+    for (let i = 0; i < instrs.length; i++) {
+      const conv = instrs[i]!;
+      if (
+        conv.k !== "convert" ||
+        conv.from.kind !== "prim" ||
+        conv.from.name !== "i32" ||
+        conv.to.kind !== "prim" ||
+        conv.to.name !== "i64"
+      ) {
+        continue;
+      }
+      // The walk to the comparison: the convert's result may ride through
+      // write-once `declareLocal init` copies (the idiom's `let mut b64`
+      // binding — written again by the idiom's own store, so the write count
+      // is two and the chase is purely positional), with stack-neutral
+      // const/copy instrs around it. Anything reading c before the if would
+      // see the pre-fold value; anything touching x or c otherwise refuses.
+      const x = conv.src;
+      let c = conv.dst;
+      let k = i + 1;
+      for (; k < instrs.length && k <= i + 5; k++) {
+        const mid = instrs[k]!;
+        if (mid.k === "binop") break;
+        if (mid.k === "declareLocal" && mid.init === c) {
+          c = mid.local;
+          continue;
+        }
+        if (mid.k !== "const" && mid.k !== "loadLocal") break;
+        if (instrReadsLocal(mid, x) || instrReadsLocal(mid, c) || writesLocal(mid, x) || writesLocal(mid, c)) break;
+      }
+      const lt = instrs[k];
+      if (
+        lt === undefined ||
+        lt.k !== "binop" ||
+        lt.op !== "lt" ||
+        lt.wasm !== "i32" ||
+        lt.lhs !== x ||
+        lt.mask === true ||
+        (writes.get(lt.rhs) ?? 0) !== 1 ||
+        (reads.get(lt.rhs) ?? 0) !== 1
+      ) {
+        continue;
+      }
+      const zero = producerOf.get(lt.rhs);
+      if (zero === undefined || zero.k !== "const" || zero.wasm !== "i32" || Number(zero.value) !== 0) continue;
+      // The if: the comparison's only reader, empty else, and a then-branch
+      // of exactly [const 2^32, add <c> + <2^32>, storeLocal c <- sum].
+      const br = instrs[k + 1];
+      const a0 = br !== undefined && br.k === "if" && br.cond === lt.dst && br.else.length === 0 && br.then.length === 3 ? br.then : undefined;
+      if (a0 === undefined) continue;
+      const addC = a0[0]!;
+      const add = a0[1]!;
+      const store = a0[2]!;
+      if (
+        addC.k !== "const" ||
+        addC.wasm !== "i64" ||
+        BigInt(addC.value) !== 4294967296n ||
+        (writes.get(addC.dst) ?? 0) !== 1 ||
+        (reads.get(addC.dst) ?? 0) !== 1 ||
+        add.k !== "binop" ||
+        add.op !== "add" ||
+        add.wasm !== "i64" ||
+        (add.lhs !== c && add.rhs !== c) ||
+        (add.lhs !== addC.dst && add.rhs !== addC.dst) ||
+        store.k !== "storeLocal" ||
+        store.dst !== c ||
+        store.src !== add.dst
+      ) {
+        continue;
+      }
+      plan.zeroExt.add(conv);
+      plan.skipInstr.add(zero);
+      plan.skipInstr.add(lt);
+      plan.skipInstr.add(br!);
+    }
+  }
+
   return plan;
+}
+
+/** Whether `instr` writes `local` (the accumulator-chain span checks). */
+function writesLocal(instr: IrInstr, local: number): boolean {
+  switch (instr.k) {
+    case "storeLocal":
+      return instr.dst === local;
+    case "declareLocal":
+      return instr.local === local;
+    case "allocStruct":
+    case "allocEnum":
+    case "allocClosure":
+    case "allocDyn":
+    case "dup":
+      return instr.dst === local;
+    default:
+      return producerDst(instr) === local;
+  }
 }
 
 class FuncEmitter {
@@ -7096,6 +7220,9 @@ class FuncEmitter {
         const instr = top.instrs[top.i++]!;
         switch (instr.k) {
           case "if": {
+            // A sign-fix-folded `if` is not emitted at all (its whole branch
+            // structure goes with it — see the zeroExt plan entries).
+            if (this.plan.skipInstr.has(instr)) break;
             const cond = this.wIdx(instr.cond);
             if (cond === undefined) break;
             this.w.byte(OP_LOCAL_GET).u32(cond);
@@ -7441,7 +7568,9 @@ class FuncEmitter {
         switch (from) {
           case "i32":
             if (to === "i64") {
-              w.byte(OP_I64_EXTEND_I32_S); // i64.extend_i32_s
+              // The sign-fix fold (zeroExt): sext + conditional 2^32 add IS
+              // the zero extension — the branchless spelling.
+              w.byte(this.plan.zeroExt.has(instr) ? OP_I64_EXTEND_I32_U : OP_I64_EXTEND_I32_S);
             } else if (to === "f32") {
               w.byte(OP_F32_CONVERT_I32_S); // f32.convert_i32_s
             } else if (to === "f64") {
@@ -7945,7 +8074,7 @@ class FuncEmitter {
         return;
       case "getBytes":
         addr();
-        w.byte(OP_I32_LOAD8_U).u32(0).u32(0);
+        w.byte(OP_I32_LOAD8_U).u32(0).u32((instr.addrOffset ?? 0) >>> 0);
         deferOrSet();
         tail();
         return;
@@ -7955,13 +8084,15 @@ class FuncEmitter {
         const value = this.wIdx(instr.args[2]!) ?? fail("value");
         addr();
         this.g(value);
-        w.byte(OP_I32_STORE8).u32(0).u32(0);
+        w.byte(OP_I32_STORE8).u32(0).u32((instr.addrOffset ?? 0) >>> 0);
         tail();
         return;
       }
       case "get": {
         addr();
-        emitSlotLoad(w, slot!);
+        // A shared address register (strength.ts addrOffset): the static
+        // delta to this site's own element rides the load's memarg offset.
+        emitSlotLoad(w, slot!, instr.addrOffset ?? 0);
         if (instr.resultConv === "bitsf32") {
           w.byte(OP_F32_REINTERPRET_I32);
         }
@@ -7981,7 +8112,7 @@ class FuncEmitter {
         if (inline.flag === 1) {
           // The overwritten heap element dies before the new one lands.
           addr();
-          w.byte(OP_I32_LOAD).u32(2).u32(0);
+          w.byte(OP_I32_LOAD).u32(2).u32((instr.addrOffset ?? 0) >>> 0);
           w.byte(OP_CALL).u32(rt(FN_RHO_DROP));
         }
         addr();
@@ -7990,7 +8121,7 @@ class FuncEmitter {
           // An f32 value riding a word slot: the same 4 bits, as i32.
           w.byte(OP_I32_REINTERPRET_F32);
         }
-        emitSlotStore(w, slot!);
+        emitSlotStore(w, slot!, instr.addrOffset ?? 0);
         this.zeroIfHeap(instr.args[2]!);
         tail();
         return;

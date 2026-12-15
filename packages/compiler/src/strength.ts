@@ -567,8 +567,10 @@ function reduceFunc(fn: IrFunc): void {
     });
     if (sites.length === 0) return;
 
-    /** Address registers this loop created, keyed by pointer + scaled form. */
-    const regs = new Map<string, number>();
+    /** Site groups this loop builds one register for, keyed by pointer +
+     *  scaled form; the anchor constant (the group's minimum) rides along
+     *  for the per-site memarg offsets. */
+    const groups = new Map<string, { ptrL: number; terms: { coef: number; local: number }[]; delta: number; konst: number; sites: { site: Extract<IrInstr, { k: "call" }>; konst: number }[] }>();
     /** Deferred step splices, in creation order (each lands 2 slots later). */
     const steps: { addr: number; delta: number }[] = [];
 
@@ -615,7 +617,6 @@ function reduceFunc(fn: IrFunc): void {
       // The scaled offset: offset = Σ(coef * local) + const. Every constant
       // is checked against the i32 encoding before anything is emitted.
       const terms: { coef: number; local: number }[] = [];
-      let konst = 0;
       const scaleInto = (coef: number, local: number): void => {
         const s = coef * stride;
         if (Math.abs(s) >= NUM_LIMIT) {
@@ -636,67 +637,89 @@ function reduceFunc(fn: IrFunc): void {
       ) {
         continue;
       }
-      const konstFinal = kcRaw;
-      const delta = deltaRaw;
 
-      // Identical forms on the same receiver share one register.
+      // Same-form sites on the same receiver share one register: the group
+      // key carries the pointer, the step and the scaled terms but NOT the
+      // constant part. A site whose form equals the group's shared form plus
+      // a pure constant folds the delta into the load/store's memarg offset
+      // (ir.ts `addrOffset`) — one walker moves where two did. The group's
+      // register is anchored at the SMALLEST constant in the group, so every
+      // member's offset is non-negative and small: a memarg offset is an
+      // unsigned u32 the engine adds to the address WITHOUT 2^32 wraparound
+      // (a wrapped-negative offset would read ~4 GiB ahead and trap), while
+      // a small positive one addresses exactly the site's element. The
+      // shapes were all checked against NUM_LIMIT, so the deltas are small.
       const key =
-        `${ptrL}|${konstFinal}|${delta}|` +
+        `${ptrL}|${deltaRaw}|` +
         terms
           .map((t) => `${t.local}:${t.coef}`)
           .sort()
           .join(",");
-      let addr = regs.get(key);
-      if (addr === undefined) {
-        addr = newLocal("$sr.addr", false);
-        regs.set(key, addr);
-        // Scratch temps fold onto the operand stack like the lowerer's (the
-        // registers themselves are multi-write and immune either way).
-        const prologue: IrInstr[] = [];
-        let acc = -1;
-        const combine = (t: number): void => {
-          if (acc < 0) {
-            acc = t;
-          } else {
-            const dst = newLocal("$sr.t", true);
-            prologue.push({ k: "binop", dst, op: "add", wasm: "i32", lhs: acc, rhs: t });
-            acc = dst;
-          }
-        };
-        for (const t of terms) {
-          if (t.coef === 1) {
-            combine(t.local);
-            continue;
-          }
-          const cL = newLocal("$sr.c", true);
-          const vL = newLocal("$sr.t", true);
-          const mL = newLocal("$sr.t", true);
-          prologue.push({ k: "const", dst: cL, wasm: "i32", value: t.coef });
-          prologue.push({ k: "loadLocal", dst: vL, src: t.local, wasm: "i32" });
-          prologue.push({ k: "binop", dst: mL, op: "mul", wasm: "i32", lhs: vL, rhs: cL });
-          combine(mL);
-        }
-        if (konstFinal !== 0) {
-          const cL = newLocal("$sr.c", true);
-          prologue.push({ k: "const", dst: cL, wasm: "i32", value: konstFinal });
-          combine(cL);
-        }
-        if (acc < 0) {
-          // Zero offset: the register starts at the data pointer itself.
-          prologue.push({ k: "loadLocal", dst: addr, src: ptrL, wasm: "i32" });
-        } else {
-          prologue.push({ k: "binop", dst: addr, op: "add", wasm: "i32", lhs: ptrL, rhs: acc });
-        }
-        // The step's delta constant lives with the prologue; the step splice
-        // reads it once per iteration.
-        const dL = newLocal("$sr.d", true);
-        prologue.push({ k: "const", dst: dL, wasm: "i32", value: delta });
-        const at = list.indexOf(loop);
-        if (at < 0) return;
-        list.splice(at, 0, ...prologue);
-        steps.push({ addr, delta: dL });
+      let group = groups.get(key);
+      if (group === undefined) {
+        group = { ptrL, terms, delta: deltaRaw, konst: kcRaw, sites: [] };
+        groups.set(key, group);
+      } else if (kcRaw < group.konst) {
+        group.konst = kcRaw;
       }
-      site.addrLocal = addr;
+      group.sites.push({ site, konst: kcRaw });
+    }
+
+    // One register per group: the prologue builds the anchor's constant part,
+    // and each site's memarg carries its own non-negative delta from it.
+    for (const group of groups.values()) {
+      const { ptrL, terms, delta, konst } = group;
+      const addr = newLocal("$sr.addr", false);
+      // Scratch temps fold onto the operand stack like the lowerer's (the
+      // registers themselves are multi-write and immune either way).
+      const prologue: IrInstr[] = [];
+      let acc = -1;
+      const combine = (t: number): void => {
+        if (acc < 0) {
+          acc = t;
+        } else {
+          const dst = newLocal("$sr.t", true);
+          prologue.push({ k: "binop", dst, op: "add", wasm: "i32", lhs: acc, rhs: t });
+          acc = dst;
+        }
+      };
+      for (const t of terms) {
+        if (t.coef === 1) {
+          combine(t.local);
+          continue;
+        }
+        const cL = newLocal("$sr.c", true);
+        const vL = newLocal("$sr.t", true);
+        const mL = newLocal("$sr.t", true);
+        prologue.push({ k: "const", dst: cL, wasm: "i32", value: t.coef });
+        prologue.push({ k: "loadLocal", dst: vL, src: t.local, wasm: "i32" });
+        prologue.push({ k: "binop", dst: mL, op: "mul", wasm: "i32", lhs: vL, rhs: cL });
+        combine(mL);
+      }
+      if (konst !== 0) {
+        const cL = newLocal("$sr.c", true);
+        prologue.push({ k: "const", dst: cL, wasm: "i32", value: konst });
+        combine(cL);
+      }
+      if (acc < 0) {
+        // Zero offset: the register starts at the data pointer itself.
+        prologue.push({ k: "loadLocal", dst: addr, src: ptrL, wasm: "i32" });
+      } else {
+        prologue.push({ k: "binop", dst: addr, op: "add", wasm: "i32", lhs: ptrL, rhs: acc });
+      }
+      // The step's delta constant lives with the prologue; the step splice
+      // reads it once per iteration.
+      const dL = newLocal("$sr.d", true);
+      prologue.push({ k: "const", dst: dL, wasm: "i32", value: delta });
+      const at = list.indexOf(loop);
+      if (at < 0) return;
+      list.splice(at, 0, ...prologue);
+      steps.push({ addr, delta: dL });
+      for (const { site, konst: siteKonst } of group.sites) {
+        site.addrLocal = addr;
+        const off = siteKonst - konst;
+        if (off !== 0) site.addrOffset = off;
+      }
     }
 
     // The step splices land after every prologue of this loop was placed;
