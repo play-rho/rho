@@ -7,9 +7,7 @@
 // against powers of two, the wav and dsp bridges, and every documented
 // error path. One line per case.
 import "../audio.rho";
-
 import "../math.rho";
-
 import "../wav.rho";
 
 // The direct sum-of-squares reference the rms line is checked against.
