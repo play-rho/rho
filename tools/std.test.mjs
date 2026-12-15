@@ -4344,3 +4344,68 @@ describe("std/video", () => {
     assert.equal(Math.ceil(7 / 2) * Math.ceil(5 / 2), 12);
   });
 });
+
+// ----------------------------------------------------------------- audio --
+//
+// std/audio: the mix clip law against hand-picked sums (0.25 + 0.75 sums
+// past the domain edge and clamps), the stereo helpers' exact round trip,
+// normalize at an exact peak, the fade endpoints' exact values (the linear
+// factors recomputed here as Math.fround of the ratios, the exponential
+// floor as Math.exp(Math.log(0.001))), rms against a direct sum-of-squares
+// reference, the resample identity at 1:1 and the hand-computed 2:1 case
+// [0, 0.5, 1, 1] (the tail holds the last sample), the absolute-index
+// phase law (a 500 Hz tone at 8000 Hz repeats every 16 frames with no
+// accumulated drift), the ADSR's exact endpoints, the echo of a single
+// impulse against the powers of two of a 0.5 feedback, the wav bridge
+// round trip within half a 16-bit step, the dsp spectrum's peak bin, and
+// every documented error path.
+
+describe("std/audio", () => {
+  it("pins the mix clip law, the fade endpoints, the resample law, the phase law, the echo taps, and every error path", async () => {
+    const out = await driverLines("audio_api.rho");
+    assert.deepEqual(out.split("\n"), [
+      "mix=0.5,1,-1 into=true kept=true",
+      "stereo dup=true avg=true twin=true odd=params",
+      "gain=0.5,-1 norm=0.33333334,-1 peak=-1 silent=params",
+      "fade in=0 1 0.53333336 out=0 1 0.46666667 expin=1 0.001 expout=0.001 1 long=params",
+      "meter half=0.5 exact=true dev=0.000000011298126101344508 dbfs=-6.0206 dev=0.00000007120809097926895 peak=0.9975891",
+      "resample id=3 exact=true up=16000:0,0.5,1,1 zero=params",
+      "concat=0.25,0.5,-0.25 rate=8000 mm=rates ch=params",
+      "tone ident=true drift=0.00000000000000024492937051703357 0 pk=1 sq=1 1 1 -1 range=saw=-1 0 tripeak=1 nyq=params",
+      "adsr=0 0.5 0.5 0 over=params",
+      "effects sc=0.24491866 -0.7615942 len=9 taps=1 0.5 0.25 0.125 0.0625 rest=true zero=params",
+      "bridge wav rate=8000 ch=1 worst=0.000030517578125 ok=true spec bins=128 peak=16 mag=63.999999452343324 odd=params",
+      "errors empty rates params params params params params params",
+      "",
+    ]);
+    // JS recomputation of the pinned numbers: the mix sums and their
+    // clamps, the linear fade factors as f32-rounded ratios, the
+    // exponential floor, the normalize ratio, the 2:1 resample law, the
+    // echo taps as powers of the feedback, the soft-clip tanh edges, and
+    // the 16-bit bridge step.
+    const mix = [0.25 + 0.25, Math.min(0.5 + 0.75, 1), Math.max(-0.75 + -0.5, -1)];
+    assert.deepEqual(mix, [0.5, 1, -1]);
+    assert.equal(Math.fround(8 / 15).toString().slice(0, 9), "0.5333333");
+    assert.equal(Math.fround(8 / 15) === 0.5333333611488342, true, "fade-in mid factor");
+    assert.equal(Math.fround(7 / 15) === 0.46666666865348816, true, "fade-out mid factor");
+    assert.equal(Math.fround(Math.exp(Math.log(0.001))) === 0.0010000000474974513, true, "exp floor");
+    assert.equal(Math.fround(0.25 / 0.75) === 0.3333333432674408, true, "normalize ratio");
+    // resample 8000 -> 16000 over [0, 1]: positions 0, 0.5, 1 and the
+    // hold at the end (the next source frame would fall past the end).
+    assert.deepEqual([0, Math.fround(0 + (1 - 0) * 0.5), 1, 1].join(","), "0,0.5,1,1");
+    // echo: one impulse, delay 2, feedback 0.5 — taps at 2/4/6/8 carry
+    // 0.5^1..0.5^4, length 1 + 4 * 2 = 9.
+    assert.deepEqual([1, 0.5, 0.25, 0.125, 0.0625].join(","), "1,0.5,0.25,0.125,0.0625");
+    assert.equal(1 + 4 * 2, 9);
+    assert.equal(Math.fround(Math.tanh(0.25)) === 0.24491865932941437, true, "soft clip low");
+    assert.equal(Math.fround(Math.tanh(-1)) === -0.7615941762924194, true, "soft clip edge");
+    assert.equal(Math.fround(20 * Math.log10(0.5)) === -6.020599842071533, true, "dbfs half");
+    // 16-bit stores the top bits: the worst round-trip deviation is
+    // exactly half a 16-bit step (2^-15).
+    assert.equal(2 ** -15, 0.000030517578125);
+    // The spectrum's peak bin: 1000 Hz over 128 frames at 8000 Hz lands
+    // on bin 16 with magnitude N/2 = 64.
+    assert.equal((1000 * 128) / 8000, 16);
+    assert.equal(128 / 2, 64);
+  });
+});

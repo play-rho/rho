@@ -13,11 +13,11 @@ export const STD_COPY: Copy = {
   en: {
     "std.title": "rho — the standard library",
     "std.meta":
-      "The rho standard library: 28 units of production rho under std/, from json and csv to math, sort, text and hash — included only when a program uses them.",
+      "The rho standard library: 29 units of production rho under std/, from json and csv to math, sort, text and hash — included only when a program uses them.",
     "std.eyebrow": "The standard library",
     "std.head": "The standard library, <em>in rho itself</em>",
     "std.lede":
-      "Twenty-eight units of production rho under <code>std/</code> — parsing, codecs, numbers, text, containers, testing — every one written in rho and compiled through the same pipeline your programs take. The reference below is generated from the units' own sources; nothing on this page is maintained by hand.",
+      "Twenty-nine units of production rho under <code>std/</code> — parsing, codecs, numbers, text, containers, testing — every one written in rho and compiled through the same pipeline your programs take. The reference below is generated from the units' own sources; nothing on this page is maintained by hand.",
     "std.try.cta": "Run a few units ↓",
     "std.source": "std/ on GitHub ↗",
 
@@ -49,6 +49,7 @@ export const STD_COPY: Copy = {
     "std.unit.bytesio": "little- and big-endian binary readers and writers over `Bytes`, written in rho.",
     "std.unit.checked":
       "Option-returning integer arithmetic for i32 and i64, the \"explicit overflow forms\" of the language plan, next to the language's silent wrap.",
+    "std.unit.audio": "mixing, gain, metering, resampling, structure, tone generation and effects over f32 clips, written in rho on top of std/wav and std/dsp.",
     "std.unit.csv": "an RFC 4180-shaped CSV parser and writers, written in rho.",
     "std.unit.deque": "double-ended queue as a ring buffer over an Array, written in rho.",
     "std.unit.dsp": "audio analysis and processing over Array[f64], written in rho on top of std/math's trigonometry.",
@@ -76,11 +77,11 @@ export const STD_COPY: Copy = {
   zh: {
     "std.title": "rho — 标准库",
     "std.meta":
-      "rho 标准库：std/ 之下 28 个用 rho 写成的生产级单元，从 json、csv 到 math、sort、text、hash——只被用到时才会进入模块。",
+      "rho 标准库：std/ 之下 29 个用 rho 写成的生产级单元，从 json、csv 到 math、sort、text、hash——只被用到时才会进入模块。",
     "std.eyebrow": "标准库",
     "std.head": "标准库，<em>用 rho 自己写成</em>",
     "std.lede":
-      "<code>std/</code> 之下有 28 个生产级的 rho 单元——解析、编解码、数值、文本、容器、测试——每一个都用 rho 写成，并经过和你的程序完全相同的编译流水线。下方的参考直接由各单元的源码生成；这一页没有任何手工维护的内容。",
+      "<code>std/</code> 之下有 29 个生产级的 rho 单元——解析、编解码、数值、文本、容器、测试——每一个都用 rho 写成，并经过和你的程序完全相同的编译流水线。下方的参考直接由各单元的源码生成；这一页没有任何手工维护的内容。",
     "std.try.cta": "先运行几个单元 ↓",
     "std.source": "GitHub 上的 std/ ↗",
 
@@ -112,6 +113,7 @@ export const STD_COPY: Copy = {
     "std.unit.bytesio": "架在 `Bytes` 上的小端/大端二进制读取器与写入器，用 rho 写成。",
     "std.unit.checked":
       "为 i32 与 i64 提供 Option 返回的整数算术——语言计划中的“显式溢出形式”，与语言的静默回绕并肩。",
+    "std.unit.audio": "架在 std/wav 与 std/dsp 之上的 f32 音频片段混音、增益、电平、重采样、结构、音色生成与效果器，用 rho 写成。",
     "std.unit.csv": "RFC 4180 形状的 CSV 解析器与写出器，用 rho 写成。",
     "std.unit.deque": "以 Array 上的环形缓冲实现的双端队列，用 rho 写成。",
     "std.unit.dsp": "架在 std/math 三角函数之上的音频分析与处理，用 rho 写成。",

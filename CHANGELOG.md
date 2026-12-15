@@ -8,6 +8,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- `std/audio` — the audio-processing layer over `std/wav` and `std/dsp`,
+  one unit, zero duplicated parsing or transforms. A `Clip` carries
+  interleaved f32 samples in [-1, 1] plus the rate and channel count;
+  `mix`/`mixInto` sum with the stated clip law, `toMono`/`toStereo`/
+  `interleave`/`deinterleave` restructure, `applyGain`/`normalize` shape
+  the level, `fadeIn`/`fadeOut` (linear and exponential, exact endpoints)
+  and `applyAdsr` shape the envelope, `rms`/`dbfs`/`peak` meter,
+  `resample` is linear interpolation with the stated quality law,
+  `sine`/`square`/`saw`/`triangle` generate absolute-index (phase-stable)
+  tones, `echo` (four clamped feedback taps, the length law is the input
+  plus four delay-length tails) and `softClip` (tanh) process, and
+  `fromWav`/`toWav`/`toWavSamples` bridge to the i32 lane while
+  `spectrum` rides dsp's FFT. Every function answers `AudioErr`
+  (EmptyBuffer, RateMismatch, BadParams, in that stated order) and never
+  panics; the driver pins exact fade endpoints, the hand-computed 2:1
+  resample, the echo impulse against powers of two, and every error path.
+  Gallery example 44-audio-chain sounds a tone, fades it, echoes it,
+  normalizes it and reads the level back in dBFS.
 - `std/dsp` and `std/video` — media analysis in pure rho, next to the
   wav and image units. `std/dsp` is audio signal processing over
   Array[f64]: the iterative radix-2 Cooley-Tukey FFT and its inverse (two

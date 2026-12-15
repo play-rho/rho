@@ -136,6 +136,26 @@ const VIDEO_OUT = [
   "err unterminated header@20",
 ].join("\n") + "\n";
 
+// std/audio's driver law table: the mix clip law, the stereo round trip,
+// the exact fade endpoints (linear factors and the 60 dB exponential
+// floor), the rms reference, the resample identity and hand-computed 2:1
+// case, the absolute-index phase law, the ADSR endpoints, the echo taps
+// as powers of two, the wav/dsp bridges, and every documented error.
+const AUDIO_OUT = [
+  "mix=0.5,1,-1 into=true kept=true",
+  "stereo dup=true avg=true twin=true odd=params",
+  "gain=0.5,-1 norm=0.33333334,-1 peak=-1 silent=params",
+  "fade in=0 1 0.53333336 out=0 1 0.46666667 expin=1 0.001 expout=0.001 1 long=params",
+  "meter half=0.5 exact=true dev=0.000000011298126101344508 dbfs=-6.0206 dev=0.00000007120809097926895 peak=0.9975891",
+  "resample id=3 exact=true up=16000:0,0.5,1,1 zero=params",
+  "concat=0.25,0.5,-0.25 rate=8000 mm=rates ch=params",
+  "tone ident=true drift=0.00000000000000024492937051703357 0 pk=1 sq=1 1 1 -1 range=saw=-1 0 tripeak=1 nyq=params",
+  "adsr=0 0.5 0.5 0 over=params",
+  "effects sc=0.24491866 -0.7615942 len=9 taps=1 0.5 0.25 0.125 0.0625 rest=true zero=params",
+  "bridge wav rate=8000 ch=1 worst=0.000030517578125 ok=true spec bins=128 peak=16 mag=63.999999452343324 odd=params",
+  "errors empty rates params params params params params params",
+].join("\n") + "\n";
+
 const plusChain = (n) => Array.from({ length: n }, (_, k) => k + 1).join(" + ");
 const scanSrc = (n) =>
   `fn main() -> i32 {\n  let s: Set[i32] = {(${plusChain(n)}), 3};\n  return s.len();\n}\n`;
@@ -1338,6 +1358,18 @@ fn main() -> i32 {
   ["video/y4m-frame-count", "PROJECT video", VIDEO_OUT, 0],
   ["video/motion-score", "PROJECT video", VIDEO_OUT, 0],
   ["video/errors-no-leak", "PROJECT video", VIDEO_OUT, 0],
+
+  // std/audio (the unit compiled as a real multi-file project): every
+  // probe drives std/tests/audio_api.rho — the mix clip law, the stereo
+  // round trip, the exact fade endpoints, the rms reference, the
+  // resample identity and its hand-computed 2:1 case, the absolute-index
+  // phase law, the ADSR endpoints, the echo taps, the wav/dsp bridges,
+  // and every documented error path. The echo probe re-runs the clip
+  // churn (a fresh 9-frame output allocated per call shape) and the
+  // resample probe re-runs the interpolating temp (a fresh 4-frame
+  // output through the f64 blend), both ending at zero live objects.
+  ["audio/echo-buffer-churn", "PROJECT audio", AUDIO_OUT, 0],
+  ["audio/resample-temp", "PROJECT audio", AUDIO_OUT, 0],
 
   // ---- std: the first-class builtin dependency ----
   // The program imports the toolchain's std the way user programs do —
