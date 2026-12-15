@@ -1,0 +1,1170 @@
+// std/nn training-side driver: the losses (mseGrad, softmaxCrossEntropy
+// and its gradient) against naive formula twins AND finite differences of
+// the pinned losses, the backward primitives (denseBackward,
+// conv2dBackward, maxpool2x2Backward) against restated twins AND finite
+// differences of the forward ops they mirror, the three optimizers
+// against restated formulas with pinned first steps and untouched
+// arguments, and a seeded XOR MLP carried from heInit through trainLoop
+// to convergence — the trajectory's first and last losses and the final
+// predictions pinned exactly. One line per case.
+import "../fmt.rho";
+import "../math.rho";
+import "../nn.rho";
+import "../random.rho";
+
+// ---------------------------------------------- the shape/unwrap twins --
+
+// A 1 x 1 matrix over one weight — the fallback every unwrap below
+// answers on a rejected call, whose shape (1 x 1 of 9) no pinned line
+// shows.
+fn oneM(v: f32) -> nn::Matrix {
+  let data: Array[f32] = Array.new();
+  data.push(v);
+  let out = nn::Matrix { rows: 1, cols: 1, data: data };
+  out
+}
+
+// A rows x cols matrix of zeros (the optimizer states' constructor).
+fn zerosM(rows: i32, cols: i32) -> nn::Matrix {
+  match nn::zeros(rows, cols) {
+    Result::Ok(m) => m,
+    Result::Err(_) => oneM(9.0),
+  }
+}
+
+// A rows x cols matrix over exact dyadic weights derived from the indices
+// (the same quarter-step grid the forward driver uses).
+fn gridM(rows: i32, cols: i32) -> nn::Matrix {
+  let data: Array[f32] = Array.new();
+  let mut r = 0;
+  while r < rows {
+    let mut c = 0;
+    while c < cols {
+      data.push(((r * 7 + c * 13) % 21 - 10) as f32 * 0.25);
+      c += 1;
+    }
+    r += 1;
+  }
+  let out = nn::Matrix { rows: rows, cols: cols, data: data };
+  out
+}
+
+// A rows x cols all-ones matrix.
+fn onesM(rows: i32, cols: i32) -> nn::Matrix {
+  let data: Array[f32] = Array.new();
+  let n = rows * cols;
+  let mut i = 0;
+  while i < n {
+    data.push(1.0);
+    i += 1;
+  }
+  let out = nn::Matrix { rows: rows, cols: cols, data: data };
+  out
+}
+
+// A rows x cols matrix adopting v (the documented-success unwrap; the
+// fallback shows as the 1 x 1 of 9 no pin reads).
+fn matOf(rows: i32, cols: i32, v: Array[f32]) -> nn::Matrix {
+  match nn::ofShape(rows, cols, v) {
+    Result::Ok(m) => m,
+    Result::Err(_) => oneM(9.0),
+  }
+}
+
+fn dn(input: nn::Matrix, w: nn::Matrix, b: Array[f32]) -> nn::Matrix {
+  match nn::dense(input, w, b) {
+    Result::Ok(m) => m,
+    Result::Err(_) => oneM(9.0),
+  }
+}
+
+fn hd(a: nn::Matrix, b: nn::Matrix) -> nn::Matrix {
+  match nn::hadamard(a, b) {
+    Result::Ok(m) => m,
+    Result::Err(_) => oneM(9.0),
+  }
+}
+
+fn sb(a: nn::Matrix, b: nn::Matrix) -> nn::Matrix {
+  match nn::sub(a, b) {
+    Result::Ok(m) => m,
+    Result::Err(_) => oneM(9.0),
+  }
+}
+
+fn cv(input: nn::Matrix, kernel: nn::Matrix) -> nn::Matrix {
+  match nn::conv2dValid(input, kernel) {
+    Result::Ok(m) => m,
+    Result::Err(_) => oneM(9.0),
+  }
+}
+
+fn mp(m: nn::Matrix) -> nn::Matrix {
+  match nn::maxpool2d(m) {
+    Result::Ok(m2) => m2,
+    Result::Err(_) => oneM(9.0),
+  }
+}
+
+fn db(input: nn::Matrix, w: nn::Matrix, g: nn::Matrix) -> (nn::Matrix, Array[f32], nn::Matrix) {
+  match nn::denseBackward(input, w, g) {
+    Result::Ok(t) => t,
+    Result::Err(_) => (oneM(9.0), [9.0], oneM(9.0)),
+  }
+}
+
+fn cb(input: nn::Matrix, k: nn::Matrix, g: nn::Matrix) -> (nn::Matrix, nn::Matrix) {
+  match nn::conv2dBackward(input, k, g) {
+    Result::Ok(t) => t,
+    Result::Err(_) => (oneM(9.0), oneM(9.0)),
+  }
+}
+
+fn pb(m: nn::Matrix, g: nn::Matrix) -> nn::Matrix {
+  match nn::maxpool2x2Backward(m, g) {
+    Result::Ok(m2) => m2,
+    Result::Err(_) => oneM(9.0),
+  }
+}
+
+fn adam3(
+  r: Result[(nn::Matrix, nn::Matrix, nn::Matrix), nn::NnErr],
+) -> (nn::Matrix, nn::Matrix, nn::Matrix) {
+  match r {
+    Result::Ok(t) => t,
+    Result::Err(_) => (oneM(9.0), oneM(9.0), oneM(9.0)),
+  }
+}
+
+fn mom2(r: Result[(nn::Matrix, nn::Matrix), nn::NnErr]) -> (nn::Matrix, nn::Matrix) {
+  match r {
+    Result::Ok(t) => t,
+    Result::Err(_) => (oneM(9.0), oneM(9.0)),
+  }
+}
+
+// ------------------------------------------------- the small helpers --
+
+fn joinF32(v: Array[f32]) -> string {
+  let mut out = "";
+  let mut i = 0;
+  while i < v.len() {
+    if i > 0 {
+      out += ",";
+    }
+    out += "${v[i]}";
+    i += 1;
+  }
+  out
+}
+
+fn diffCount(x: nn::Matrix, y: nn::Matrix) -> i32 {
+  let mut bad = 0;
+  let n = x.rows * x.cols;
+  let mut i = 0;
+  while i < n {
+    if x.data[i] != y.data[i] {
+      bad += 1;
+    }
+    i += 1;
+  }
+  bad
+}
+
+fn diffVec(x: Array[f32], y: Array[f32]) -> i32 {
+  let mut bad = 0;
+  let mut i = 0;
+  while i < x.len() {
+    if x[i] != y[i] {
+      bad += 1;
+    }
+    i += 1;
+  }
+  bad
+}
+
+fn maxAbsDiff(a: Array[f32], b: Array[f32]) -> f32 {
+  let mut m: f32 = 0.0;
+  let mut i = 0;
+  while i < a.len() {
+    let d = if a[i] > b[i] {
+      a[i] - b[i]
+    } else {
+      b[i] - a[i]
+    };
+    if d > m {
+      m = d;
+    }
+    i += 1;
+  }
+  m
+}
+
+fn fixed4(v: f32) -> string {
+  let mut col = fmt::spec();
+  col.prec = 4;
+  fmt::f64(v as f64, col)
+}
+
+fn fixed7(v: f32) -> string {
+  let mut col = fmt::spec();
+  col.prec = 7;
+  fmt::f64(v as f64, col)
+}
+
+// A fresh copy of v (the finite-difference probes perturb copies, never
+// the caller's arrays).
+fn copyV(v: Array[f32]) -> Array[f32] {
+  let out: Array[f32] = Array.new();
+  let mut i = 0;
+  while i < v.len() {
+    out.push(v[i]);
+    i += 1;
+  }
+  out
+}
+
+// The central-difference gradient of a scalar-valued function over a
+// vector: element i perturbed by +eps and -eps, the quotient by 2 * eps.
+fn fdOf(f: (Array[f32]) -> f32, x: Array[f32], eps: f32) -> Array[f32] {
+  let twoEps: f32 = 2.0 * eps;
+  let g: Array[f32] = Array.new();
+  let mut i = 0;
+  while i < x.len() {
+    let xp = copyV(x);
+    let xm = copyV(x);
+    xp[i] = x[i] + eps;
+    xm[i] = x[i] - eps;
+    g.push((f(xp) - f(xm)) / twoEps);
+    i += 1;
+  }
+  g
+}
+
+// A rows x cols one-hot target: row r carries its 1 at column r % cols.
+fn oneHot(rows: i32, cols: i32) -> nn::Matrix {
+  let data: Array[f32] = Array.new();
+  let mut r = 0;
+  while r < rows {
+    let mut c = 0;
+    while c < cols {
+      if c == r % cols {
+        data.push(1.0);
+      } else {
+        data.push(0.0);
+      }
+      c += 1;
+    }
+    r += 1;
+  }
+  let out = nn::Matrix { rows: rows, cols: cols, data: data };
+  out
+}
+
+// ---------------------------------------------- the naive references --
+
+// The mse formula restated (the pinned loss the gradient twins against).
+fn naiveMse(a: Array[f32], b: Array[f32]) -> f32 {
+  let mut acc: f32 = 0.0;
+  let mut i = 0;
+  while i < a.len() {
+    let d = a[i] - b[i];
+    acc += d * d;
+    i += 1;
+  }
+  acc / a.len() as f32
+}
+
+// mseGrad's law restated: the pinned loss, then each difference times the
+// f32 scale 2.0 / n rounded once.
+fn naiveMseGrad(pred: nn::Matrix, target: nn::Matrix) -> (f32, nn::Matrix) {
+  let loss = naiveMse(pred.data, target.data);
+  let n = pred.rows * pred.cols;
+  let twoOverN: f32 = 2.0 / n as f32;
+  let data: Array[f32] = Array.new();
+  let mut i = 0;
+  while i < n {
+    data.push((pred.data[i] - target.data[i]) * twoOverN);
+    i += 1;
+  }
+  let grad = matOf(pred.rows, pred.cols, data);
+  (loss, grad)
+}
+
+// softmaxCrossEntropy's law restated: per row the max, the f64 shifted
+// exponentials summed ascending, the f64 target dot, one f32 store of
+// log(z) + max - dot, the f32 row losses summed ascending, one division.
+fn naiveSce(logits: nn::Matrix, target: nn::Matrix) -> f32 {
+  let mut total: f32 = 0.0;
+  let mut r = 0;
+  while r < logits.rows {
+    let base = r * logits.cols;
+    let mut max = logits.data[base];
+    let mut c = 1;
+    while c < logits.cols {
+      if logits.data[base + c] > max {
+        max = logits.data[base + c];
+      }
+      c += 1;
+    }
+    let mut z = 0.0;
+    let mut dot = 0.0;
+    c = 0;
+    while c < logits.cols {
+      z += math::exp((logits.data[base + c] - max) as f64);
+      dot += target.data[base + c] as f64 * logits.data[base + c] as f64;
+      c += 1;
+    }
+    total += (math::ln(z) + max as f64 - dot) as f32;
+    r += 1;
+  }
+  total / logits.rows as f32
+}
+
+// The softmax formula restated per row (the stable max subtraction, f64
+// exponentials and sum, one f32 rounding per quotient).
+fn naiveSoftmax(m: nn::Matrix) -> nn::Matrix {
+  let data: Array[f32] = Array.new();
+  let n = m.rows * m.cols;
+  let mut i = 0;
+  while i < n {
+    data.push(0.0);
+    i += 1;
+  }
+  let out = nn::Matrix { rows: m.rows, cols: m.cols, data: data };
+  let mut r = 0;
+  while r < m.rows {
+    let base = r * m.cols;
+    let mut max = m.data[base];
+    let mut c = 1;
+    while c < m.cols {
+      if m.data[base + c] > max {
+        max = m.data[base + c];
+      }
+      c += 1;
+    }
+    let mut sum = 0.0;
+    c = 0;
+    while c < m.cols {
+      sum += math::exp((m.data[base + c] - max) as f64);
+      c += 1;
+    }
+    c = 0;
+    while c < m.cols {
+      out.data[base + c] = (math::exp((m.data[base + c] - max) as f64) / sum) as f32;
+      c += 1;
+    }
+    r += 1;
+  }
+  out
+}
+
+// softmaxCrossEntropyGrad's law restated: (softmax - target) / rows, the
+// division by the row count rounded once.
+fn naiveSceGrad(logits: nn::Matrix, target: nn::Matrix) -> nn::Matrix {
+  let probs = naiveSoftmax(logits);
+  let rowsF = logits.rows as f32;
+  let data: Array[f32] = Array.new();
+  let n = logits.rows * logits.cols;
+  let mut i = 0;
+  while i < n {
+    data.push((probs.data[i] - target.data[i]) / rowsF);
+    i += 1;
+  }
+  matOf(logits.rows, logits.cols, data)
+}
+
+// denseBackward's law restated: dW per cell a f32 sum over k ascending,
+// db per column a f32 sum over the rows, dX per cell a f32 sum over k
+// ascending.
+fn naiveDenseBackward(
+  input: nn::Matrix,
+  weights: nn::Matrix,
+  gradOut: nn::Matrix,
+) -> (nn::Matrix, Array[f32], nn::Matrix) {
+  // dW = input^T x gradOut, restated per cell.
+  let dwData: Array[f32] = Array.new();
+  let nW = input.cols * gradOut.cols;
+  let mut i = 0;
+  while i < nW {
+    dwData.push(0.0);
+    i += 1;
+  }
+  let dW = nn::Matrix { rows: input.cols, cols: gradOut.cols, data: dwData };
+  let mut a = 0;
+  while a < input.cols {
+    let mut b = 0;
+    while b < gradOut.cols {
+      let mut acc: f32 = 0.0;
+      let mut k = 0;
+      while k < input.rows {
+        acc += input.data[k * input.cols + a] * gradOut.data[k * gradOut.cols + b];
+        k += 1;
+      }
+      dW.data[a * gradOut.cols + b] = acc;
+      b += 1;
+    }
+    a += 1;
+  }
+  // db = the column sums of gradOut, left to right.
+  let dbArr: Array[f32] = Array.new();
+  let mut j = 0;
+  while j < gradOut.cols {
+    let mut acc: f32 = 0.0;
+    let mut r = 0;
+    while r < gradOut.rows {
+      acc += gradOut.data[r * gradOut.cols + j];
+      r += 1;
+    }
+    dbArr.push(acc);
+    j += 1;
+  }
+  // dX = gradOut x weights^T, restated per cell.
+  let dxData: Array[f32] = Array.new();
+  let nX = input.rows * weights.rows;
+  i = 0;
+  while i < nX {
+    dxData.push(0.0);
+    i += 1;
+  }
+  let dX = nn::Matrix { rows: input.rows, cols: weights.rows, data: dxData };
+  let mut r = 0;
+  while r < input.rows {
+    let mut c = 0;
+    while c < weights.rows {
+      let mut acc: f32 = 0.0;
+      let mut k = 0;
+      while k < gradOut.cols {
+        acc += gradOut.data[r * gradOut.cols + k] * weights.data[c * weights.cols + k];
+        k += 1;
+      }
+      dX.data[r * weights.rows + c] = acc;
+      c += 1;
+    }
+    r += 1;
+  }
+  let dWout = dW;
+  (dWout, dbArr, dX)
+}
+
+// conv2dBackward's kernel law restated: each kernel weight sums the input
+// strided patch times the upstream, output cells in ascending row-major
+// order.
+fn naiveConvBwdK(input: nn::Matrix, kernel: nn::Matrix, gradOut: nn::Matrix) -> nn::Matrix {
+  let k = kernel.rows;
+  let oh = gradOut.rows;
+  let ow = gradOut.cols;
+  let data: Array[f32] = Array.new();
+  let n = k * k;
+  let mut i = 0;
+  while i < n {
+    data.push(0.0);
+    i += 1;
+  }
+  let out = nn::Matrix { rows: k, cols: k, data: data };
+  let mut ky = 0;
+  while ky < k {
+    let mut kx = 0;
+    while kx < k {
+      let mut acc: f32 = 0.0;
+      let mut y = 0;
+      while y < oh {
+        let mut x = 0;
+        while x < ow {
+          acc += input.data[(y + ky) * input.cols + x + kx] * gradOut.data[y * ow + x];
+          x += 1;
+        }
+        y += 1;
+      }
+      out.data[ky * k + kx] = acc;
+      kx += 1;
+    }
+    ky += 1;
+  }
+  out
+}
+
+// conv2dBackward's padding law restated as the GATHER: dInput equals the
+// valid convolution of gradOut zero-padded with k-1 zeros on every side
+// against the kernel rotated 180 degrees — each input cell gathers
+// kernel[k-1-ky][k-1-kx] * gradOut[dv+ky-(k-1)][du+kx-(k-1)] over ky then
+// kx ascending, the order the unit's scatter lands the same products in.
+fn naiveConvBwdX(input: nn::Matrix, kernel: nn::Matrix, gradOut: nn::Matrix) -> nn::Matrix {
+  let k = kernel.rows;
+  let h = input.rows;
+  let w = input.cols;
+  let data: Array[f32] = Array.new();
+  let n = h * w;
+  let mut i = 0;
+  while i < n {
+    data.push(0.0);
+    i += 1;
+  }
+  let out = nn::Matrix { rows: h, cols: w, data: data };
+  let mut dv = 0;
+  while dv < h {
+    let mut du = 0;
+    while du < w {
+      let mut acc: f32 = 0.0;
+      let mut ky = 0;
+      while ky < k {
+        let mut kx = 0;
+        while kx < k {
+          let y = dv + ky - (k - 1);
+          let x = du + kx - (k - 1);
+          if y >= 0 && y < gradOut.rows && x >= 0 && x < gradOut.cols {
+            acc += kernel.data[(k - 1 - ky) * k + (k - 1 - kx)] *
+              gradOut.data[y * gradOut.cols + x];
+          }
+          kx += 1;
+        }
+        ky += 1;
+      }
+      out.data[dv * w + du] = acc;
+      du += 1;
+    }
+    dv += 1;
+  }
+  out
+}
+
+// maxpool2x2Backward's law restated: the strict-> first-index scan over
+// the window's four cells in row-major order, run through argmax itself.
+fn naivePoolBwd(input: nn::Matrix, gradOut: nn::Matrix) -> nn::Matrix {
+  let data: Array[f32] = Array.new();
+  let n = input.rows * input.cols;
+  let mut i = 0;
+  while i < n {
+    data.push(0.0);
+    i += 1;
+  }
+  let out = nn::Matrix { rows: input.rows, cols: input.cols, data: data };
+  let w = input.cols;
+  let mut y = 0;
+  while y < gradOut.rows {
+    let mut x = 0;
+    while x < gradOut.cols {
+      let r = y * 2;
+      let c = x * 2;
+      let cells: Array[(i32, i32)] = Array.new();
+      cells.push((r, c));
+      cells.push((r, c + 1));
+      cells.push((r + 1, c));
+      cells.push((r + 1, c + 1));
+      let best = match nn::argmax(
+        [
+          input.data[r * w + c],
+          input.data[r * w + c + 1],
+          input.data[(r + 1) * w + c],
+          input.data[(r + 1) * w + c + 1],
+        ],
+      ) {
+        Result::Ok(ix) => ix,
+        Result::Err(_) => 9,
+      };
+      let spot = cells.get(best);
+      let br = spot.0;
+      let bc = spot.1;
+      out.data[br * w + bc] = gradOut.data[y * gradOut.cols + x];
+      x += 1;
+    }
+    y += 1;
+  }
+  out
+}
+
+// The optimizer formulas restated, one elementwise loop each — sgd's
+// p - lr * g, the momentum step's v' = mu*v + g then p - lr * v'.
+fn naiveSgd(p: nn::Matrix, g: nn::Matrix, lr: f32) -> nn::Matrix {
+  let data: Array[f32] = Array.new();
+  let n = p.rows * p.cols;
+  let mut i = 0;
+  while i < n {
+    data.push(p.data[i] - lr * g.data[i]);
+    i += 1;
+  }
+  matOf(p.rows, p.cols, data)
+}
+
+fn naiveMom(
+  p: nn::Matrix,
+  g: nn::Matrix,
+  v: nn::Matrix,
+  lr: f32,
+  mu: f32,
+) -> (nn::Matrix, nn::Matrix) {
+  let pv: Array[f32] = Array.new();
+  let pp: Array[f32] = Array.new();
+  let n = p.rows * p.cols;
+  let mut i = 0;
+  while i < n {
+    let nv = mu * v.data[i] + g.data[i];
+    pv.push(nv);
+    pp.push(p.data[i] - lr * nv);
+    i += 1;
+  }
+  let nextP = matOf(p.rows, p.cols, pp);
+  let nextV = matOf(p.rows, p.cols, pv);
+  (nextP, nextV)
+}
+
+// adam's t-th power restated (the f64 1.0 multiplied by beta t times
+// ascending) and the elementwise law restated in the unit's documented
+// order.
+fn betaPowRef(beta: f32, t: i32) -> f64 {
+  let b = beta as f64;
+  let mut r = 1.0;
+  let mut i = 0;
+  while i < t {
+    r *= b;
+    i += 1;
+  }
+  r
+}
+
+fn naiveAdam(
+  p: nn::Matrix,
+  g: nn::Matrix,
+  m: nn::Matrix,
+  v: nn::Matrix,
+  lr: f32,
+  beta1: f32,
+  beta2: f32,
+  eps: f32,
+  t: i32,
+) -> (nn::Matrix, nn::Matrix, nn::Matrix) {
+  let oneMinusB1: f32 = 1.0 - beta1;
+  let oneMinusB2: f32 = 1.0 - beta2;
+  let corrM: f32 = (1.0 - betaPowRef(beta1, t)) as f32;
+  let corrV: f32 = (1.0 - betaPowRef(beta2, t)) as f32;
+  let pm: Array[f32] = Array.new();
+  let pv: Array[f32] = Array.new();
+  let pp: Array[f32] = Array.new();
+  let n = p.rows * p.cols;
+  let mut i = 0;
+  while i < n {
+    let mNew = beta1 * m.data[i] + oneMinusB1 * g.data[i];
+    let g2 = g.data[i] * g.data[i];
+    let vNew = beta2 * v.data[i] + oneMinusB2 * g2;
+    let mHat = mNew / corrM;
+    let vHat = vNew / corrV;
+    let denom: f32 = (math::sqrt(vHat as f64) + eps as f64) as f32;
+    pm.push(mNew);
+    pv.push(vNew);
+    pp.push(p.data[i] - lr * (mHat / denom));
+    i += 1;
+  }
+  let nextP = matOf(p.rows, p.cols, pp);
+  let nextM = matOf(p.rows, p.cols, pm);
+  let nextV = matOf(p.rows, p.cols, pv);
+  (nextP, nextM, nextV)
+}
+
+// ------------------------------------------------------- the cases --
+
+// The loss pair: mseGrad's pinned values and its naive twin, the
+// softmaxCrossEntropy exact endpoints (ln 2, the exact 0 of a won row at
+// huge logits, the exact 2000 of a lost one) and the gradient's twin,
+// plus every documented error path.
+fn lossesLine() -> string {
+  let mut pred = matOf(1, 3, [0.5, -1.25, 2.0]);
+  let mut target = matOf(1, 3, [1.5, 0.25, -0.5]);
+  let mseTxt = match nn::mseGrad(pred, target) {
+    Result::Ok(lg) => {
+      let loss = lg.0;
+      let grad = lg.1;
+      "${loss}|${joinF32(grad.data)}"
+    },
+    Result::Err(_) => "err",
+  };
+  let twin = naiveMseGrad(pred, target);
+  let mseDev = match nn::mseGrad(pred, target) {
+    Result::Ok(lg) => {
+      let grad = lg.1;
+      let same = lg.0 == twin.0;
+      "${diffVec(grad.data, twin.1.data)}${if same { 0 } else { 1 }}"
+    },
+    Result::Err(_) => "err",
+  };
+  let ln2 = match nn::softmaxCrossEntropy(matOf(1, 2, [0.0, 0.0]), matOf(1, 2, [1.0, 0.0])) {
+    Result::Ok(l) => fixed7(l),
+    Result::Err(_) => "err",
+  };
+  let won = match nn::softmaxCrossEntropy(matOf(1, 2, [1000.0, -1000.0]), matOf(1, 2, [1.0, 0.0])) {
+    Result::Ok(l) => "${l}",
+    Result::Err(_) => "err",
+  };
+  let lost = match nn::softmaxCrossEntropy(
+    matOf(1, 2, [1000.0, -1000.0]),
+    matOf(1, 2, [0.0, 1.0]),
+  ) {
+    Result::Ok(l) => "${l}",
+    Result::Err(_) => "err",
+  };
+  let mut logits = gridM(3, 4);
+  let mut targets = oneHot(3, 4);
+  let sceSame = naiveSce(logits, targets);
+  let sceDev = match nn::softmaxCrossEntropy(logits, targets) {
+    Result::Ok(l) => "${if l == sceSame { 0 } else { 1 }}",
+    Result::Err(_) => "err",
+  };
+  let gDev = match nn::softmaxCrossEntropyGrad(logits, targets) {
+    Result::Ok(g) => "${diffCount(g, naiveSceGrad(logits, targets))}",
+    Result::Err(_) => "err",
+  };
+  let e1 = match nn::mseGrad(matOf(1, 2, [1.0, 2.0]), matOf(2, 1, [1.0, 2.0])) {
+    Result::Ok(_) => "ok",
+    Result::Err(e) => nn::errMsg(e),
+  };
+  let e2 = match nn::softmaxCrossEntropy(matOf(1, 2, [0.0, 0.0]), matOf(2, 1, [1.0, 0.0])) {
+    Result::Ok(_) => "ok",
+    Result::Err(e) => nn::errMsg(e),
+  };
+  let e3 = match nn::softmaxCrossEntropy(matOf(1, 2, [0.0, 0.0]), matOf(1, 2, [1.5, 0.5])) {
+    Result::Ok(_) => "ok",
+    Result::Err(e) => nn::errMsg(e),
+  };
+  let e4 = match nn::softmaxCrossEntropyGrad(matOf(1, 2, [0.0, 0.0]), matOf(1, 2, [-0.5, 0.5])) {
+    Result::Ok(_) => "ok",
+    Result::Err(e) => nn::errMsg(e),
+  };
+  let out = "losses mse=${mseTxt} dev=${mseDev} ln2=${ln2} won=${won} lost=${lost} sce=${sceDev} g=${gDev} errs=${e1};${e2};${e3};${e4}";
+  out
+}
+
+// denseBackward against the restated twin, with the pinned tiny case
+// (dW = 2*4 = 8, db = 4, dX = 3*4 = 12).
+fn denseBLine() -> string {
+  let mut input = gridM(3, 4);
+  let mut weights = gridM(4, 2);
+  let mut gradOut = gridM(3, 2);
+  let got = db(input, weights, gradOut);
+  let want = naiveDenseBackward(input, weights, gradOut);
+  let dWm = got.0;
+  let dbA = got.1;
+  let dXm = got.2;
+  let devW = "${diffCount(dWm, want.0)}";
+  let devB = "${diffVec(dbA, want.1)}";
+  let devX = "${diffCount(dXm, want.2)}";
+  // The pinned head: a 1 x 1 input through a 1 x 1 weight.
+  let tinyIn = matOf(1, 1, [2.0]);
+  let tinyW = matOf(1, 1, [3.0]);
+  let tinyG = matOf(1, 1, [4.0]);
+  let tiny = db(tinyIn, tinyW, tinyG);
+  let tW = tiny.0;
+  let tB = tiny.1;
+  let tX = tiny.2;
+  let e1 = match nn::denseBackward(gridM(2, 3), gridM(2, 2), gridM(2, 2)) {
+    Result::Ok(_) => "ok",
+    Result::Err(e) => nn::errMsg(e),
+  };
+  let e2 = match nn::denseBackward(gridM(2, 3), gridM(3, 2), gridM(2, 5)) {
+    Result::Ok(_) => "ok",
+    Result::Err(e) => nn::errMsg(e),
+  };
+  let out = "denseB devW=${devW} devB=${devB} devX=${devX} tiny=${joinF32(tW.data)},${joinF32(tB)},${joinF32(tX.data)} errs=${e1};${e2}";
+  out
+}
+
+// conv2dBackward against both restated laws (the transpose correlation
+// and the padded gather), with the error paths and the pinned identity
+// kernel: the input gradient of a center-1 3x3 kernel over a 2x2 input is
+// the upstream itself scattered one-to-one.
+fn convBLine() -> string {
+  let mut input = gridM(5, 6);
+  let mut kernel = gridM(3, 3);
+  let mut gradOut = gridM(3, 4);
+  let got = cb(input, kernel, gradOut);
+  let dK = got.0;
+  let dX = got.1;
+  let devK = "${diffCount(dK, naiveConvBwdK(input, kernel, gradOut))}";
+  let devX = "${diffCount(dX, naiveConvBwdX(input, kernel, gradOut))}";
+  // The pinned pin: input 3x3 of 1..9, kernel [1,2,3,4], upstream all
+  // ones — dKernel is the four 2x2 patch sums (12,16,24,28) and dInput is
+  // the full convolution's triangle (1,3,2,4,10,6,3,7,4), both by hand.
+  let tIn = matOf(3, 3, [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0]);
+  let tK = matOf(2, 2, [1.0, 2.0, 3.0, 4.0]);
+  let tG = onesM(2, 2);
+  let tiny = cb(tIn, tK, tG);
+  let tKm = tiny.0;
+  let tXm = tiny.1;
+  let e1 = match nn::conv2dBackward(gridM(4, 4), gridM(2, 3), gridM(3, 2)) {
+    Result::Ok(_) => "ok",
+    Result::Err(e) => nn::errMsg(e),
+  };
+  let e2 = match nn::conv2dBackward(gridM(4, 4), gridM(3, 3), gridM(2, 2)) {
+    Result::Ok(_) => "ok",
+    Result::Err(e) => nn::errMsg(e),
+  };
+  let out = "convB devK=${devK} devX=${devX} tiny=${joinF32(tKm.data)}|${joinF32(tXm.data)} errs=${e1};${e2}";
+  out
+}
+
+// maxpool2x2Backward: the pinned routing of a 4x4 over distinct windows
+// and the tie law (an all-equal window hands the gradient to its
+// top-left).
+fn poolBLine() -> string {
+  let data: Array[f32] = [
+    8.0,
+    2.0,
+    10.0,
+    1.0,
+    4.0,
+    6.0,
+    12.0,
+    0.0,
+    3.0,
+    9.0,
+    7.0,
+    5.0,
+    1.0,
+    0.0,
+    2.0,
+    4.0,
+  ];
+  let mut input = nn::Matrix { rows: 4, cols: 4, data: data };
+  let mut gradOut = onesM(2, 2);
+  let routed = pb(input, gradOut);
+  let twin = diffCount(routed, naivePoolBwd(input, gradOut));
+  let tieIn = onesM(2, 2);
+  let tie = pb(tieIn, matOf(1, 1, [7.0]));
+  let odd = nn::Matrix { rows: 3, cols: 4, data: gridM(3, 4).data };
+  let e1 = match nn::maxpool2x2Backward(odd, onesM(1, 2)) {
+    Result::Ok(_) => "ok",
+    Result::Err(e) => nn::errMsg(e),
+  };
+  let e2 = match nn::maxpool2x2Backward(input, onesM(3, 3)) {
+    Result::Ok(_) => "ok",
+    Result::Err(e) => nn::errMsg(e),
+  };
+  let out = "poolB ${joinF32(routed.data)} twin=${twin} tieTopleft=${joinF32(tie.data)} errs=${e1};${e2}";
+  out
+}
+
+// The finite-difference cross-check: every gradient of the unit against
+// the central difference of the pinned scalar loss it claims to descend,
+// at eps 0.01 over quarter-step operands. The twins and the finite
+// differences share no code — a shape bug one twin misses shows here.
+fn fdLine() -> string {
+  let eps: f32 = 0.01;
+  let tol: f32 = 0.01;
+  let bad: f32 = 9.0;
+  // mseGrad: d/dpred of mse.
+  let mut p3: Array[f32] = [0.5, -1.25, 2.0];
+  let mut t3: Array[f32] = [1.5, 0.25, -0.5];
+  let lossMse = fn(v: Array[f32]) -> f32 {
+    match nn::mse(v, t3) {
+      Result::Ok(l) => l,
+      Result::Err(_) => bad,
+    }
+  };
+  let mseDev = match nn::mseGrad(matOf(1, 3, p3), matOf(1, 3, t3)) {
+    Result::Ok(lg) => {
+      let grad = lg.1;
+      maxAbsDiff(grad.data, fdOf(lossMse, p3, eps))
+    },
+    Result::Err(_) => bad,
+  };
+  // softmaxCrossEntropyGrad: d/dlogits of softmaxCrossEntropy.
+  let mut logits = gridM(3, 4);
+  let mut targets = oneHot(3, 4);
+  let mut flat = logits.data;
+  let lossSce = fn(v: Array[f32]) -> f32 {
+    match nn::softmaxCrossEntropy(matOf(3, 4, v), targets) {
+      Result::Ok(l) => l,
+      Result::Err(_) => bad,
+    }
+  };
+  let sceDev = match nn::softmaxCrossEntropyGrad(logits, targets) {
+    Result::Ok(g) => maxAbsDiff(g.data, fdOf(lossSce, flat, eps)),
+    Result::Err(_) => bad,
+  };
+  // denseBackward's dW, db and dX: gradients of <dense(x, W, b), G>.
+  let mut x = gridM(3, 4);
+  let mut w = gridM(4, 2);
+  let mut gOut = gridM(3, 2);
+  let mut bias: Array[f32] = [0.25, -0.25];
+  let lossW = fn(v: Array[f32]) -> f32 {
+    let prod = hd(dn(x, matOf(4, 2, v), bias), gOut);
+    nn::sum(prod.data)
+  };
+  let lossB = fn(v: Array[f32]) -> f32 {
+    let prod = hd(dn(x, w, v), gOut);
+    nn::sum(prod.data)
+  };
+  let lossX = fn(v: Array[f32]) -> f32 {
+    let prod = hd(dn(matOf(3, 4, v), w, bias), gOut);
+    nn::sum(prod.data)
+  };
+  let back = db(x, w, gOut);
+  let dWm = back.0;
+  let dbA = back.1;
+  let dXm = back.2;
+  let dwDev = maxAbsDiff(dWm.data, fdOf(lossW, w.data, eps));
+  let dbDev = maxAbsDiff(dbA, fdOf(lossB, bias, eps));
+  let dxDev = maxAbsDiff(dXm.data, fdOf(lossX, x.data, eps));
+  // conv2dBackward's dKernel and dInput: gradients of <conv2dValid(x, k), G>.
+  let mut cIn = gridM(5, 6);
+  let mut cK = gridM(3, 3);
+  let mut cG = gridM(3, 4);
+  let lossK = fn(v: Array[f32]) -> f32 {
+    let prod = hd(cv(cIn, matOf(3, 3, v)), cG);
+    nn::sum(prod.data)
+  };
+  let lossCx = fn(v: Array[f32]) -> f32 {
+    let prod = hd(cv(matOf(5, 6, v), cK), cG);
+    nn::sum(prod.data)
+  };
+  let cBack = cb(cIn, cK, cG);
+  let cKm = cBack.0;
+  let cXm = cBack.1;
+  let dkDev = maxAbsDiff(cKm.data, fdOf(lossK, cK.data, eps));
+  let dcxDev = maxAbsDiff(cXm.data, fdOf(lossCx, cIn.data, eps));
+  // maxpool2x2Backward: the gradient of <maxpool2d(x), G> at windows whose
+  // maximum is unique by a margin far past eps.
+  let poolData: Array[f32] = [
+    8.0,
+    2.0,
+    10.0,
+    1.0,
+    4.0,
+    6.0,
+    12.0,
+    0.0,
+    3.0,
+    9.0,
+    7.0,
+    5.0,
+    1.0,
+    0.0,
+    2.0,
+    4.0,
+  ];
+  let mut pIn = nn::Matrix { rows: 4, cols: 4, data: poolData };
+  let mut pG = onesM(2, 2);
+  let lossPool = fn(v: Array[f32]) -> f32 {
+    let prod = hd(mp(matOf(4, 4, v)), pG);
+    nn::sum(prod.data)
+  };
+  let pBack = pb(pIn, pG);
+  let poolDev = maxAbsDiff(pBack.data, fdOf(lossPool, pIn.data, eps));
+  let ok = mseDev < tol && sceDev < tol && dwDev < tol && dbDev < tol && dxDev < tol &&
+    dkDev < tol &&
+    dcxDev < tol &&
+    poolDev < tol;
+  let mseTxt = fixed7(mseDev);
+  let sceTxt = fixed7(sceDev);
+  let dwTxt = fixed7(dwDev);
+  let dbTxt = fixed7(dbDev);
+  let dxTxt = fixed7(dxDev);
+  let dkTxt = fixed7(dkDev);
+  let dcxTxt = fixed7(dcxDev);
+  let poolTxt = fixed7(poolDev);
+  let out = "fd mse=${mseTxt} sce=${sceTxt} dw=${dwTxt} db=${dbTxt} dx=${dxTxt} dk=${dkTxt} convx=${dcxTxt} pool=${poolTxt} ok=${ok}";
+  out
+}
+
+// The optimizers: pinned one-step values, the naive twins, the untouched
+// arguments, adam's BadParams paths.
+fn optLine() -> string {
+  // sgd: the pinned single step [1, -2] - 0.1 * [0.5, 0.5].
+  let mut p1 = matOf(1, 2, [1.0, -2.0]);
+  let mut g1 = matOf(1, 2, [0.5, 0.5]);
+  let one = match nn::sgdStep(p1, g1, 0.1) {
+    Result::Ok(m) => joinF32(m.data),
+    Result::Err(_) => "err",
+  };
+  let sa = gridM(2, 3);
+  let sb2 = gridM(2, 3);
+  let sgdOn = match nn::sgdStep(sa, sb2, 0.25) {
+    Result::Ok(m) => m,
+    Result::Err(_) => oneM(9.0),
+  };
+  let sgdTwin = "${diffCount(sgdOn, naiveSgd(gridM(2, 3), gridM(2, 3), 0.25))}";
+  let pStill = diffCount(p1, matOf(1, 2, [1.0, -2.0]));
+  // momentum: two steps carry the velocity law; the twin and the replay.
+  let v1 = zerosM(1, 2);
+  let s1 = mom2(nn::sgdMomentumStep(p1, g1, v1, 0.1, 0.9));
+  let momP1 = s1.0;
+  let momV1 = s1.1;
+  let s2 = mom2(nn::sgdMomentumStep(momP1, g1, momV1, 0.1, 0.9));
+  let momP2 = s2.0;
+  let momV2 = s2.1;
+  let ma = gridM(2, 2);
+  let maG = gridM(2, 2);
+  let maV = gridM(2, 2);
+  let mTwin = mom2(nn::sgdMomentumStep(ma, maG, maV, 0.5, 0.9));
+  let mWant = naiveMom(gridM(2, 2), gridM(2, 2), gridM(2, 2), 0.5, 0.9);
+  let mDev = "${diffCount(mTwin.0, mWant.0)}${diffCount(mTwin.1, mWant.1)}";
+  // adam: the pinned first step on one weight (t = 1 corrects m to g and
+  // v to g^2), the twin, the second step, and the BadParams paths.
+  let p0 = matOf(1, 1, [1.0]);
+  let g0 = matOf(1, 1, [0.5]);
+  let z0 = zerosM(1, 1);
+  let a1 = adam3(nn::adamStep(p0, g0, z0, z0, 0.1, 0.9, 0.999, 0.00000001, 1));
+  let aP1 = a1.0;
+  let aM1 = a1.1;
+  let aV1 = a1.2;
+  let aWant = naiveAdam(p0, g0, z0, z0, 0.1, 0.9, 0.999, 0.00000001, 1);
+  let aDev = "${diffCount(aP1, aWant.0)}${diffCount(aM1, aWant.1)}${diffCount(aV1, aWant.2)}";
+  let mTxt = fixed7(aM1.data[0]);
+  let vTxt = fixed7(aV1.data[0]);
+  let pTxt = fixed7(aP1.data[0]);
+  let a2 = adam3(nn::adamStep(aP1, g0, aM1, aV1, 0.1, 0.9, 0.999, 0.00000001, 2));
+  let aP2 = a2.0;
+  let twoTxt = fixed7(aP2.data[0]);
+  let e1 = match nn::adamStep(p0, g0, z0, z0, 0.1, 0.9, 0.999, 0.00000001, 0) {
+    Result::Ok(_) => "ok",
+    Result::Err(e) => nn::errMsg(e),
+  };
+  let e2 = match nn::adamStep(p0, g0, z0, z0, 0.1, 1.0, 0.999, 0.00000001, 1) {
+    Result::Ok(_) => "ok",
+    Result::Err(e) => nn::errMsg(e),
+  };
+  let e3 = match nn::adamStep(p0, g0, z0, z0, 0.1, 0.9, 0.999, -1.0, 1) {
+    Result::Ok(_) => "ok",
+    Result::Err(e) => nn::errMsg(e),
+  };
+  let e4 = match nn::sgdStep(p1, gridM(2, 2), 0.1) {
+    Result::Ok(_) => "ok",
+    Result::Err(e) => nn::errMsg(e),
+  };
+  let momTxt = joinF32(momP2.data);
+  let momVTxt = joinF32(momV2.data);
+  let out = "opt sgd=${one} twin=${sgdTwin} fresh=${pStill} mom=${momTxt}|${momVTxt} mdev=${mDev} adam m=${mTxt} v=${vTxt} p=${pTxt} adev=${aDev} two=${twoTxt} errs=${e1};${e2};${e3};${e4}";
+  out
+}
+
+// The seeded XOR MLP: two sigmoid hidden units, a two-class softmax head
+// under softmaxCrossEntropy, Adam at lr 0.05 — the small-lr regime that
+// walks off the XOR saddle — all carried by trainLoop over captured
+// cells. heInit seeds both layers, so the whole 2000-epoch trajectory is
+// a pure function of the seed: the run answers its first and last losses
+// plus the four class-1 probabilities, and the replay check trains the
+// identical network a second time and requires bitwise-equal answers.
+fn trainXor() -> ((f32, f32), Array[f32]) {
+  let seed0 = random::xoshiro256new(20261216);
+  let mut w1 = oneM(9.0);
+  let mut state = seed0;
+  match nn::heInit(2, 2, seed0) {
+    Result::Ok(pair) => {
+      w1 = pair.0;
+      state = pair.1;
+    },
+    Result::Err(_) => {},
+  }
+  let mut w2 = oneM(9.0);
+  match nn::heInit(2, 2, state) {
+    Result::Ok(pair) => {
+      w2 = pair.0;
+    },
+    Result::Err(_) => {},
+  }
+  let mut b1 = zerosM(1, 2);
+  let mut b2 = zerosM(1, 2);
+  let mut mw1 = zerosM(2, 2);
+  let mut vw1 = zerosM(2, 2);
+  let mut mb1 = zerosM(1, 2);
+  let mut vb1 = zerosM(1, 2);
+  let mut mw2 = zerosM(2, 2);
+  let mut vw2 = zerosM(2, 2);
+  let mut mb2 = zerosM(1, 2);
+  let mut vb2 = zerosM(1, 2);
+  let mut x = matOf(4, 2, [0.0, 0.0, 0.0, 1.0, 1.0, 0.0, 1.0, 1.0]);
+  // The class of (a, b) is a XOR b; the head is softmax over both.
+  let mut tt = matOf(4, 2, [1.0, 0.0, 0.0, 1.0, 0.0, 1.0, 1.0, 0.0]);
+  let oh = onesM(4, 2);
+  let mut step = 0;
+  let losses = nn::trainLoop(2000, fn() -> f32 {
+    let h = nn::sigmoid(dn(x, w1, b1.data));
+    let logits = dn(h, w2, b2.data);
+    let loss = match nn::softmaxCrossEntropy(logits, tt) {
+      Result::Ok(l) => l,
+      Result::Err(_) => 9.0f32,
+    };
+    // dL/dz2 straight from the sCE gradient, then through the hidden
+    // sigmoid's h * (1 - h).
+    let dz2 = match nn::softmaxCrossEntropyGrad(logits, tt) {
+      Result::Ok(g) => g,
+      Result::Err(_) => oneM(9.0),
+    };
+    let back2 = db(h, w2, dz2);
+    let dh = back2.2;
+    let dW2 = back2.0;
+    let dB2 = back2.1;
+    let dh2 = hd(dh, sb(oh, h));
+    let back1 = db(x, w1, dh2);
+    let dW1 = back1.0;
+    let dB1 = back1.1;
+    step += 1;
+    let s1 = adam3(nn::adamStep(w1, dW1, mw1, vw1, 0.05, 0.9, 0.999, 0.00000001, step));
+    w1 = s1.0;
+    mw1 = s1.1;
+    vw1 = s1.2;
+    let s2 = adam3(nn::adamStep(w2, dW2, mw2, vw2, 0.05, 0.9, 0.999, 0.00000001, step));
+    w2 = s2.0;
+    mw2 = s2.1;
+    vw2 = s2.2;
+    let sb1 = adam3(
+      nn::adamStep(b1, matOf(1, 2, dB1), mb1, vb1, 0.05, 0.9, 0.999, 0.00000001, step),
+    );
+    b1 = sb1.0;
+    mb1 = sb1.1;
+    vb1 = sb1.2;
+    let sb2 = adam3(
+      nn::adamStep(b2, matOf(1, 2, dB2), mb2, vb2, 0.05, 0.9, 0.999, 0.00000001, step),
+    );
+    b2 = sb2.0;
+    mb2 = sb2.1;
+    vb2 = sb2.2;
+    loss
+  });
+  let finalH = nn::sigmoid(dn(x, w1, b1.data));
+  let probs = nn::softmax(dn(finalH, w2, b2.data));
+  (losses, copyV(probs.data))
+}
+
+// The training line: the seeded run's trajectory endpoints, the four
+// class-1 probabilities and the correctness hits, plus the replay.
+fn trainLine() -> string {
+  let run = trainXor();
+  let losses = run.0;
+  let firstL = losses.0;
+  let lastL = losses.1;
+  let probs = run.1;
+  // Class 1 sits at the odd columns; its probability is the prediction.
+  let mut hit = 0;
+  let mut i = 0;
+  while i < 4 {
+    let want = i / 2 ^ i % 2;
+    let call = if probs[i * 2 + 1] > probs[i * 2] {
+      1
+    } else {
+      0
+    };
+    if call == want {
+      hit += 1;
+    }
+    i += 1;
+  }
+  let preds = joinF32([probs[1], probs[3], probs[5], probs[7]]);
+  let again = trainXor();
+  let againL = again.0;
+  let againP = again.1;
+  let replay = losses.0 == againL.0 && losses.1 == againL.1 && diffVec(probs, againP) == 0;
+  let firstTxt = fixed7(firstL);
+  let lastTxt = fixed7(lastL);
+  let out = "train first=${firstTxt} last=${lastTxt} preds=${preds} hit=${hit} replay=${replay}";
+  out
+}
+
+fn main() -> i32 {
+  println(lossesLine());
+  println(denseBLine());
+  println(convBLine());
+  println(poolBLine());
+  println(fdLine());
+  println(optLine());
+  println(trainLine());
+  0
+}

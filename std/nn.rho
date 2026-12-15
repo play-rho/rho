@@ -1,6 +1,12 @@
 // nn — neural-network operators over f32 matrices, written in rho on
 // top of std/math's transcendentals.
 //
+// This unit covers both halves of a neural network: the forward operators
+// (matmul, elementwise, activations, dense, conv2d, maxpool), the losses
+// and backward primitives that turn a loss into parameter gradients, and
+// the optimizers that turn gradients into updated weights — all pure,
+// state-passing, and seeded-deterministic end to end.
+//
 // THE TENSOR. One `Matrix` is `{ rows, cols, data }`: row-major f32 storage,
 // element (r, c) at data[r * cols + c]. The fields are public and are the
 // hot path — the ops below read and write `data` by index directly — while
@@ -21,21 +27,26 @@
 // weight.
 //
 // THE ERROR LAW. Every call that can fail answers `Result[_, NnErr]`; the
-// three variants classify the failure and carry a short message (the
+// four variants classify the failure and carry a short message (the
 // arguments are values, so there is no byte position to report):
 //   ShapeMismatch  shapes that disagree — an inner dimension matmul or
 //                  dense cannot bridge, elementwise shapes that differ, a
 //                  data length that does not fill its rows x cols, an
 //                  out-of-bounds at/row/col index, a size no even grid of
-//                  2x2 maxpool windows covers, a rows*cols the i32 index
-//                  math cannot express;
+//                  2x2 maxpool windows covers, an upstream gradient whose
+//                  shape is not the op's documented output shape, a
+//                  rows*cols the i32 index math cannot express;
 //   Empty          a matrix claim on non-positive dimensions, or a vector
 //                  claim (argmax, mean, mse) on an empty array;
 //   BadKernel      a conv kernel that is not square, is even where same
-//                  padding needs a center, or is larger than its input.
+//                  padding needs a center, or is larger than its input;
+//   BadParams      an optimizer hyperparameter outside its documented
+//                  domain (adam's step count below 1, a beta outside
+//                  [0, 1), a negative epsilon).
 // Claims that need no answer are total: `sum` of an empty vector is 0.0,
-// and relu/sigmoid/tanh/scale/transpose/softmax cannot fail, so they
-// answer plain values.
+// relu/sigmoid/tanh/scale/transpose/softmax cannot fail, sgdStep's and the
+// momentum step's hyperparameters have no invalid value, and trainLoop
+// answers (0.0, 0.0) for an epoch count below 1 instead of failing.
 //
 // THE INIT LAW. xavierInit draws Glorot's uniform — limit
 // sqrt(6 / (rows + cols)), each weight in [-limit, limit); heInit draws
@@ -44,6 +55,26 @@
 // from the std/random::Xo stream passed in and returned advanced — the
 // value-passing shape std/random itself uses — so a fixed seed reproduces
 // the identical weights forever, on every host.
+//
+// THE TRAINING LAW. The backward primitives mirror the forward ones one
+// to one: denseBackward answers dW, db and dX for dense, conv2dBackward
+// answers dKernel and dInput for conv2dValid, maxpool2x2Backward routes
+// each window's upstream gradient to its max's first position. Each
+// element's accumulation order is pinned in the doc header, so a naive
+// reference written in the same order reproduces the result bit for bit.
+// The optimizers carry their state as VALUES, never globals (rho has
+// none): sgdStep needs none and answers the new parameter, sgdMomentumStep
+// takes the velocity in and answers (parameter, velocity) out, adamStep
+// takes (m, v, t) in and answers (parameter, m, v) out — the same shape
+// std/random's streams use, so a saved copy replays the identical
+// trajectory. Like every op in the unit the optimizers allocate fresh
+// outputs and never touch their arguments (the dense-style fresh-output
+// law); the per-step cost is one new Matrix per returned state.
+//
+// THE LOOP LAW. trainLoop runs a full-batch epoch closure `epochs` times
+// and answers (first loss, last loss) — the smallest loop that pins a
+// trajectory's endpoints; every architecture's specifics stay in the
+// closure the caller writes.
 //
 // Deterministic behavior: every function is a pure function of its inputs
 // (the init pair of dimensions and state); no input traps, and every run
@@ -61,6 +92,7 @@ pub enum NnErr {
   ShapeMismatch(string),
   Empty(string),
   BadKernel(string),
+  BadParams(string),
 }
 
 /// The short reason of the failure, whatever its class.
@@ -69,6 +101,7 @@ pub fn errMsg(e: NnErr) -> string {
     NnErr::ShapeMismatch(m) => m,
     NnErr::Empty(m) => m,
     NnErr::BadKernel(m) => m,
+    NnErr::BadParams(m) => m,
   }
 }
 
@@ -107,6 +140,24 @@ fn emptyI(msg: string) -> Result[i32, NnErr] {
 
 fn kernelM(msg: string) -> Result[Matrix, NnErr] {
   Result::Err(NnErr::BadKernel(msg))
+}
+
+fn paramsP(msg: string) -> Result[(Matrix, Matrix, Matrix), NnErr] {
+  Result::Err(NnErr::BadParams(msg))
+}
+
+// The Shape twins of the backward/optimizer calls, one per tuple shape
+// they travel in (same law as the scalar twins above).
+fn shapeDW(msg: string) -> Result[(Matrix, Array[f32], Matrix), NnErr] {
+  Result::Err(NnErr::ShapeMismatch(msg))
+}
+
+fn shapeDD(msg: string) -> Result[(Matrix, Matrix), NnErr] {
+  Result::Err(NnErr::ShapeMismatch(msg))
+}
+
+fn shapePM(msg: string) -> Result[(Matrix, Matrix, Matrix), NnErr] {
+  Result::Err(NnErr::ShapeMismatch(msg))
 }
 
 // The shared constructor validation, answered before anything is built:
@@ -399,7 +450,7 @@ pub fn relu(m: Matrix) -> Matrix {
 
 /// The logistic sigmoid 1 / (1 + exp(-x)), computed in f64 and rounded to
 /// f32 on store, into a fresh matrix. Cannot fail; a +inf operand rounds
-/// to 0, a -inf operand to 1.
+/// to 1, a -inf operand to 0 (the formula's own limits).
 pub fn sigmoid(m: Matrix) -> Matrix {
   let out = built(m.rows, m.cols);
   let n = m.rows * m.cols;
@@ -529,6 +580,109 @@ pub fn mse(a: Array[f32], b: Array[f32]) -> Result[f32, NnErr] {
     i += 1;
   }
   Result::Ok(acc / a.len() as f32)
+}
+
+// ------------------------------------------------------------- losses --
+
+/// The mean squared error loss AND its gradient in one call: the loss is
+/// exactly `mse(pred, target)` over all rows*cols elements, the gradient
+/// is dL/dpred_i = 2 * (pred_i - target_i) / n, computed as the f32
+/// difference times the f32 scale 2.0 / n (rounded once per call).
+/// Shapes must agree (`ShapeMismatch`) and the matrices must be non-empty
+/// (`Empty`, through mse's own law). A naive reference that differences
+/// the pinned mse reproduces both answers bit for bit.
+pub fn mseGrad(pred: Matrix, target: Matrix) -> Result[(f32, Matrix), NnErr] {
+  if !sameShape(pred, target) {
+    return Result::Err(NnErr::ShapeMismatch("shapes differ"));
+  }
+  let loss = mse(pred.data, target.data)?;
+  let n = pred.rows * pred.cols;
+  let twoOverN: f32 = 2.0 / n as f32;
+  let grad = built(pred.rows, pred.cols);
+  let mut i = 0;
+  while i < n {
+    grad.data[i] = (pred.data[i] - target.data[i]) * twoOverN;
+    i += 1;
+  }
+  Result::Ok((loss, grad))
+}
+
+/// The row-wise softmax cross-entropy: for each row, the loss is
+/// logsumexp(logits) - <target, logits>, computed f64 over the stable
+/// max-shifted exponentials (softmax's stability law applies unchanged —
+/// huge logits cannot overflow), rounded to f32 once per row, and the row
+/// losses are summed left to right and divided by the row count (the sum
+/// and mean laws). The target is a one-hot (or soft) distribution of the
+/// SAME shape as the logits; a target weight outside [0, 1] is a
+/// `BadParams`. Shapes must agree (`ShapeMismatch`).
+///
+/// The exact endpoints: a row whose target weight carries the whole
+/// probability (logits [1000, -1000], target [1, 0]) answers exactly 0.0;
+/// the same logits against target [0, 1] answer exactly 2000.0; uniform
+/// logits [0, 0] against target [1, 0] answer ln(2) — the middle of the
+/// range where no stability trick is needed.
+pub fn softmaxCrossEntropy(logits: Matrix, target: Matrix) -> Result[f32, NnErr] {
+  if !sameShape(logits, target) {
+    return shapeF("shapes differ");
+  }
+  let n = logits.rows * logits.cols;
+  let mut i = 0;
+  while i < n {
+    if target.data[i] < 0.0 || target.data[i] > 1.0 {
+      return Result::Err(NnErr::BadParams("target weights must lie in [0, 1]"));
+    }
+    i += 1;
+  }
+  let mut total: f32 = 0.0;
+  let mut r = 0;
+  while r < logits.rows {
+    let base = r * logits.cols;
+    let mut max = logits.data[base];
+    let mut c = 1;
+    while c < logits.cols {
+      if logits.data[base + c] > max {
+        max = logits.data[base + c];
+      }
+      c += 1;
+    }
+    let mut z = 0.0;
+    let mut dot = 0.0;
+    c = 0;
+    while c < logits.cols {
+      z += math::exp((logits.data[base + c] - max) as f64);
+      dot += target.data[base + c] as f64 * logits.data[base + c] as f64;
+      c += 1;
+    }
+    total += (math::ln(z) + max as f64 - dot) as f32;
+    r += 1;
+  }
+  Result::Ok(total / logits.rows as f32)
+}
+
+/// The gradient of softmaxCrossEntropy with respect to the logits, one
+/// row at a time: (softmax(logits) - target) / rows — softmax's own stable
+/// probabilities, the target subtracted elementwise, the quotient divided
+/// by the row count as f32 (rounded once per call). Shapes must agree
+/// (`ShapeMismatch`); a target weight outside [0, 1] is a `BadParams`.
+/// Bit for bit equal to restating softmax, the elementwise subtraction
+/// and the division in that order.
+pub fn softmaxCrossEntropyGrad(logits: Matrix, target: Matrix) -> Result[Matrix, NnErr] {
+  if !sameShape(logits, target) {
+    return shapeM("shapes differ");
+  }
+  let probs = softmax(logits);
+  let rowsF = logits.rows as f32;
+  let out = built(logits.rows, logits.cols);
+  let n = logits.rows * logits.cols;
+  let mut i = 0;
+  while i < n {
+    if target.data[i] < 0.0 || target.data[i] > 1.0 {
+      return Result::Err(NnErr::BadParams("target weights must lie in [0, 1]"));
+    }
+    out.data[i] = (probs.data[i] - target.data[i]) / rowsF;
+    i += 1;
+  }
+  Result::Ok(out)
 }
 
 // ------------------------------------------------------------- layers --
@@ -697,6 +851,340 @@ pub fn maxpool2d(input: Matrix) -> Result[Matrix, NnErr] {
     y += 1;
   }
   Result::Ok(out)
+}
+
+// ----------------------------------------------------------- backward --
+
+/// The dense layer's backward pass: from the upstream gradient dL/dY
+/// (shape n x out, what dense's output feeds) answer the parameter
+/// gradients (dW: in x out, db: out) and the input gradient (dX: n x in)
+/// of Y = X x W + b. The three products carry matmul's own accumulation
+/// law (each output cell sums k ascending): dW = transpose(X) x dY, dX =
+/// dY x transpose(W), and db is each column of dY summed left to right
+/// over the rows — the sum law. The shapes must bridge exactly (X's
+/// against W's, dY's against the documented output shape), anything else
+/// is a `ShapeMismatch`. All three answers are fresh allocations; the
+/// arguments are never touched.
+pub fn denseBackward(
+  input: Matrix,
+  weights: Matrix,
+  gradOut: Matrix,
+) -> Result[(Matrix, Array[f32], Matrix), NnErr] {
+  if weights.rows != input.cols {
+    return shapeDW("inner dimensions do not match");
+  }
+  if gradOut.rows != input.rows || gradOut.cols != weights.cols {
+    return shapeDW("upstream gradient does not match the output shape");
+  }
+  let dW = matmul(transpose(input), gradOut)?;
+  let db: Array[f32] = Array.new();
+  let mut j = 0;
+  while j < gradOut.cols {
+    let mut acc: f32 = 0.0;
+    let mut r = 0;
+    while r < gradOut.rows {
+      acc += gradOut.data[r * gradOut.cols + j];
+      r += 1;
+    }
+    db.push(acc);
+    j += 1;
+  }
+  let dX = matmul(gradOut, transpose(weights))?;
+  Result::Ok((dW, db, dX))
+}
+
+/// The conv2dValid backward pass: from the upstream gradient over the
+/// forward's (H-k+1) x (W-k+1) output answer the kernel gradient (k x k)
+/// and the input gradient (H x W, the input's own shape).
+///
+/// THE KERNEL LAW: dKernel is the transpose correlation — each kernel
+/// weight (ky, kx) sums input[y+ky][x+kx] * gradOut[y][x] over the output
+/// cells, walked in ascending row-major order (the sum law), the
+/// convolution transposed: the input plays the sliding role and the
+/// upstream the weights.
+///
+/// THE PADDING LAW: dInput is the full convolution of the upstream
+/// gradient with the kernel rotated 180 degrees — equivalently (the form
+/// this implementation scatters in) every upstream cell sprinkles its
+/// gradient back through the forward kernel onto the input cells its
+/// window touched: dInput[y+ky][x+kx] += gradOut[y][x] * kernel[ky][kx],
+/// cells that fall outside the input are skipped. Restated as a gather,
+/// dInput equals the valid convolution of gradOut zero-padded with k-1
+/// zeros on EVERY side against the kernel rotated 180 degrees — either
+/// statement, honestly executed, is bit for bit the other, because both
+/// walks land the same products on each input cell in the same
+/// ky-then-kx-ascending order. The shapes must bridge exactly (the kernel
+/// square and fitting its input through checkKernel, the upstream exactly
+/// the forward output's shape), anything else is a `ShapeMismatch` or a
+/// `BadKernel`. Both answers are fresh allocations; the arguments are
+/// never touched.
+pub fn conv2dBackward(
+  input: Matrix,
+  kernel: Matrix,
+  gradOut: Matrix,
+) -> Result[(Matrix, Matrix), NnErr] {
+  let k = checkKernel(input, kernel)?;
+  let oh = input.rows - k + 1;
+  let ow = input.cols - k + 1;
+  if gradOut.rows != oh || gradOut.cols != ow {
+    return shapeDD("upstream gradient does not match the output shape");
+  }
+  let dKernel = built(k, k);
+  let mut ky = 0;
+  while ky < k {
+    let mut kx = 0;
+    while kx < k {
+      let mut acc: f32 = 0.0;
+      let mut y = 0;
+      while y < oh {
+        let iBase = (y + ky) * input.cols + kx;
+        let gBase = y * ow;
+        let mut x = 0;
+        while x < ow {
+          acc += input.data[iBase + x] * gradOut.data[gBase + x];
+          x += 1;
+        }
+        y += 1;
+      }
+      dKernel.data[ky * k + kx] = acc;
+      kx += 1;
+    }
+    ky += 1;
+  }
+  let dInput = built(input.rows, input.cols);
+  let mut y = 0;
+  while y < oh {
+    let gBase = y * ow;
+    let mut x = 0;
+    while x < ow {
+      let g = gradOut.data[gBase + x];
+      let mut ky = 0;
+      while ky < k {
+        let dv = y + ky;
+        if dv < input.rows {
+          let oBase = dv * input.cols;
+          let kBase = ky * k;
+          let mut kx = 0;
+          while kx < k {
+            let du = x + kx;
+            if du < input.cols {
+              dInput.data[oBase + du] += g * kernel.data[kBase + kx];
+            }
+            kx += 1;
+          }
+        }
+        ky += 1;
+      }
+      x += 1;
+    }
+    y += 1;
+  }
+  Result::Ok((dKernel, dInput))
+}
+
+/// The 2x2 max pool's backward pass: every window's upstream gradient
+/// travels whole to the window's maximum — no spreading, the other three
+/// cells take 0. THE TIE LAW: a window whose maximum is tied hands the
+/// gradient to the FIRST position in row-major window order (top-left,
+/// top-right, bottom-left, bottom-right), the same strict-`>` first-index
+/// law argmax keeps. The input dimensions must be even and the upstream
+/// exactly the pooled (H/2) x (W/2) shape (`ShapeMismatch`). The answer is
+/// a fresh H x W matrix of zeros with the routed gradient placed; the
+/// arguments are never touched.
+pub fn maxpool2x2Backward(input: Matrix, gradOut: Matrix) -> Result[Matrix, NnErr] {
+  if input.rows % 2 != 0 {
+    return shapeM("height must be even");
+  }
+  if input.cols % 2 != 0 {
+    return shapeM("width must be even");
+  }
+  if gradOut.rows != input.rows / 2 || gradOut.cols != input.cols / 2 {
+    return shapeM("upstream gradient does not match the pooled shape");
+  }
+  let out = built(input.rows, input.cols);
+  let w = input.cols;
+  let mut y = 0;
+  while y < gradOut.rows {
+    let mut x = 0;
+    while x < gradOut.cols {
+      let r = y * 2;
+      let c = x * 2;
+      let a = input.data[r * w + c];
+      let b = input.data[r * w + c + 1];
+      let cc = input.data[(r + 1) * w + c];
+      let d = input.data[(r + 1) * w + c + 1];
+      let mut bestR = r;
+      let mut bestC = c;
+      let mut best = a;
+      if b > best {
+        best = b;
+        bestR = r;
+        bestC = c + 1;
+      }
+      if cc > best {
+        best = cc;
+        bestR = r + 1;
+        bestC = c;
+      }
+      if d > best {
+        best = d;
+        bestR = r + 1;
+        bestC = c + 1;
+      }
+      out.data[bestR * w + bestC] = gradOut.data[y * gradOut.cols + x];
+      x += 1;
+    }
+    y += 1;
+  }
+  Result::Ok(out)
+}
+
+// -------------------------------------------------------- optimizers --
+
+// adam's t-th power of a beta, the f64 1.0 multiplied by beta t times
+// ascending — the loop the bias corrections share, restated by the
+// drivers. The arguments are validated by adamStep before this runs.
+fn betaPow(beta: f32, t: i32) -> f64 {
+  let b = beta as f64;
+  let mut r = 1.0;
+  let mut i = 0;
+  while i < t {
+    r *= b;
+    i += 1;
+  }
+  r
+}
+
+/// One plain gradient-descent step: param - lr * grad, the f32 scale
+/// applied before the subtraction, into a fresh matrix. Shapes must agree
+/// (`ShapeMismatch`); the learning rate has no invalid value. The
+/// arguments are never touched — the NEW parameter is the answer, the old
+/// one stays exactly as it was.
+pub fn sgdStep(param: Matrix, grad: Matrix, lr: f32) -> Result[Matrix, NnErr] {
+  if !sameShape(param, grad) {
+    return shapeM("shapes differ");
+  }
+  let out = built(param.rows, param.cols);
+  let n = param.rows * param.cols;
+  let mut i = 0;
+  while i < n {
+    out.data[i] = param.data[i] - lr * grad.data[i];
+    i += 1;
+  }
+  Result::Ok(out)
+}
+
+/// One momentum SGD step, the state passed in and out (the TRAINING LAW):
+/// velocity' = mu * velocity + grad, then param' = param - lr * velocity'
+/// — the UPDATED velocity drives the step (PyTorch's convention). Both
+/// answers are fresh matrices, the three arguments untouched; a saved copy
+/// of (param', velocity') replays the identical trajectory. The three
+/// shapes must agree (`ShapeMismatch`); mu and lr have no invalid value.
+pub fn sgdMomentumStep(
+  param: Matrix,
+  grad: Matrix,
+  velocity: Matrix,
+  lr: f32,
+  mu: f32,
+) -> Result[(Matrix, Matrix), NnErr] {
+  if !sameShape(param, grad) || !sameShape(param, velocity) {
+    return shapeDD("shapes differ");
+  }
+  let nextV = built(param.rows, param.cols);
+  let nextP = built(param.rows, param.cols);
+  let n = param.rows * param.cols;
+  let mut i = 0;
+  while i < n {
+    let v = mu * velocity.data[i] + grad.data[i];
+    nextV.data[i] = v;
+    nextP.data[i] = param.data[i] - lr * v;
+    i += 1;
+  }
+  Result::Ok((nextP, nextV))
+}
+
+/// One Adam step (Kingma & Ba 2015), the state passed in and out: m' =
+/// beta1*m + (1-beta1)*grad and v' = beta2*v + (1-beta2)*grad^2 (the f32
+/// elementwise products in that order), the bias corrections
+/// 1 - beta1^t and 1 - beta2^t computed ONCE per call (betaPow's f64
+/// loop, rounded to f32), the corrected mHat = m'/corr and vHat = v'/corr
+/// divided elementwise, and the step landing on
+/// param' = param - lr * (mHat / (sqrt(vHat) + eps)) — the epsilon
+/// OUTSIDE the square root, the standard placement. sqrt widens to f64,
+/// adds eps there, and rounds to f32 once per element (the
+/// transcendental law). t is the 1-based step count. The answers
+/// (param', m', v') are fresh matrices; the four arguments are untouched,
+/// and a saved copy replays the identical trajectory.
+///
+/// Errors: a step count below 1, a beta outside [0, 1), or a negative
+/// epsilon is a `BadParams`; disagreeing shapes are a `ShapeMismatch`.
+pub fn adamStep(
+  param: Matrix,
+  grad: Matrix,
+  m: Matrix,
+  v: Matrix,
+  lr: f32,
+  beta1: f32,
+  beta2: f32,
+  eps: f32,
+  t: i32,
+) -> Result[(Matrix, Matrix, Matrix), NnErr] {
+  if t < 1 {
+    return paramsP("step count must be at least 1");
+  }
+  if beta1 < 0.0 || beta1 >= 1.0 || beta2 < 0.0 || beta2 >= 1.0 {
+    return paramsP("betas must lie in [0, 1)");
+  }
+  if eps < 0.0 {
+    return paramsP("epsilon must not be negative");
+  }
+  if !sameShape(param, grad) || !sameShape(param, m) || !sameShape(param, v) {
+    return shapePM("shapes differ");
+  }
+  let oneMinusB1: f32 = 1.0 - beta1;
+  let oneMinusB2: f32 = 1.0 - beta2;
+  let corrM = (1.0 - betaPow(beta1, t)) as f32;
+  let corrV = (1.0 - betaPow(beta2, t)) as f32;
+  let nextM = built(param.rows, param.cols);
+  let nextV2 = built(param.rows, param.cols);
+  let nextP = built(param.rows, param.cols);
+  let n = param.rows * param.cols;
+  let mut i = 0;
+  while i < n {
+    let mNew = beta1 * m.data[i] + oneMinusB1 * grad.data[i];
+    let g2 = grad.data[i] * grad.data[i];
+    let vNew = beta2 * v.data[i] + oneMinusB2 * g2;
+    let mHat = mNew / corrM;
+    let vHat = vNew / corrV;
+    let denom = (math::sqrt(vHat as f64) + eps as f64) as f32;
+    nextM.data[i] = mNew;
+    nextV2.data[i] = vNew;
+    nextP.data[i] = param.data[i] - lr * (mHat / denom);
+    i += 1;
+  }
+  Result::Ok((nextP, nextM, nextV2))
+}
+
+// ------------------------------------------------------------- train --
+
+/// The full-batch training loop: `step` (an epoch closure over whatever
+/// parameters, data and optimizer state the caller holds — rho has no
+/// globals, so the closure's captured cells ARE the training state) runs
+/// `epochs` times, and the pair (first loss, last loss) comes back: the
+/// trajectory's two endpoints, exactly what a converged-training pin
+/// needs. An epoch count below 1 runs no step and answers (0.0, 0.0).
+pub fn trainLoop(epochs: i32, step: () -> f32) -> (f32, f32) {
+  if epochs < 1 {
+    return (0.0, 0.0);
+  }
+  let first = step();
+  let mut last = first;
+  let mut e = 1;
+  while e < epochs {
+    last = step();
+    e += 1;
+  }
+  (first, last)
 }
 
 // ------------------------------------------------------------- init --
