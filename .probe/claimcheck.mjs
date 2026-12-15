@@ -176,6 +176,22 @@ const NN_OUT = [
   "errors err: rows and cols must be positive err: rows and cols must be positive err: data length does not fill the shape err: matrix size overflows the index range err: row index outside the matrix err: col index outside the matrix err: row index outside the matrix err: col index outside the matrix err: inner dimensions do not match err: shapes differ err: bias length does not match the output width err: inner dimensions do not match err: kernel must be square err: kernel must be odd for same padding err: kernel larger than the input err: height must be even err: width must be even err: lengths differ err: empty input err: empty input err: empty input err: rows and cols must be positive untouched=true",
 ].join("\n") + "\n";
 
+// std/image's scale-driver law table: the generated 512x512 LCG raster
+// through the real encode/decode pipeline — the largest allocation shape
+// any std driver exercises. tools/std.test.mjs's JS twin recomputes every
+// number here independently (the raster from the recurrence, the encoded
+// bytes from its own PNG-twin encoder), and the probe requires the run to
+// end at zero live objects, so the 787 KB raster's churn is leak-checked.
+const IMAGE_SCALE_OUT = [
+  "gen sum=100080248 head=91,182,17,15,30,45,2,4,6,30,60,90",
+  "rt=true bytes=true again=true",
+  "enc len=787072 crc=8f710f57",
+  "dec sum=100080248 head=91,182,17,15,30,45,2,4,6,30,60,90",
+  "resize 256x384 sum=37544591",
+  "resenc len=295384 crc=165f0d15",
+  "resrt=true",
+].join("\n") + "\n";
+
 const plusChain = (n) => Array.from({ length: n }, (_, k) => k + 1).join(" + ");
 const scanSrc = (n) =>
   `fn main() -> i32 {\n  let s: Set[i32] = {(${plusChain(n)}), 3};\n  return s.len();\n}\n`;
@@ -1390,6 +1406,11 @@ fn main() -> i32 {
   // output through the f64 blend), both ending at zero live objects.
   ["audio/echo-buffer-churn", "PROJECT audio", AUDIO_OUT, 0],
   ["audio/resample-temp", "PROJECT audio", AUDIO_OUT, 0],
+  // std/image at scale: the largest driver (std/tests/image_scale_api.rho,
+  // a generated 512x512 raster, 787 KB encoded) compiled and run
+  // leak-free through the real pipeline — the allocation shape where
+  // per-row copying or chunk churn would show.
+  ["image/scale-512-leakfree", "PROJECT image_scale", IMAGE_SCALE_OUT, 0],
 
   // ---- std: the first-class builtin dependency ----
   // The program imports the toolchain's std the way user programs do —

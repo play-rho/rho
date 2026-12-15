@@ -1,0 +1,237 @@
+// std/inflate test driver: the remaining dynamic-Huffman and zlib-wrapper
+// error branches, every stream synthesized bit by bit right here (the
+// video suite's synthesize-every-byte pattern — no opaque fixture). One
+// line of hex per stream (tools/std.test.mjs rebuilds the same bytes and
+// requires Node's zlib to reject each one too), then the exact positioned
+// error the unit must answer:
+//   too many length or distance symbols  (HLIT = 31 -> 288 > 286)
+//   incomplete code lengths              (an all-zero code-length code)
+//   incomplete distance codes            (lit single-code escape, dist [0])
+//   invalid code                         (a length-1 lit code, bit 1 misses)
+//   invalid code                         (a length code, bit 1 misses dist)
+//   invalid window size                  (CMF 0x88: CINFO 8 > 7)
+//   preset dictionary not supported      (FDICT set on a valid header)
+// The dynamic header's other "invalid code" site — a CLC symbol that
+// decodes to nothing — is unreachable by construction: the code-length
+// code must be complete (buildHuff refuses an incomplete one), and a
+// complete canonical code decodes every bit path, so the walk only ever
+// returns -1 when the input ran out, which answers "unexpected end of
+// input" instead.
+import "../hex.rho";
+import "../inflate.rho";
+
+// A little LSB-first bit writer: `cur` holds the pending bits of the byte
+// being packed, `n` how many of them are used.
+struct BitW {
+  out: Bytes,
+  cur: i32,
+  n: i32,
+}
+
+fn newBitW() -> BitW {
+  BitW { out: Bytes.new(), cur: 0, n: 0 }
+}
+
+// One bit, packed least-significant-bit first into the next byte.
+fn putBit(w: BitW, b: i32) -> BitW {
+  let mut ww = w;
+  ww.cur = ww.cur | (b & 1) << ww.n;
+  ww.n += 1;
+  if ww.n == 8 {
+    ww.out.push(ww.cur);
+    ww.cur = 0;
+    ww.n = 0;
+  }
+  ww
+}
+
+// An integer field, least-significant bit first (RFC 1951 data elements).
+fn putVal(w: BitW, v: i32, n: i32) -> BitW {
+  let mut ww = w;
+  let mut i = 0;
+  while i < n {
+    ww = putBit(ww, v >> i & 1);
+    i += 1;
+  }
+  ww
+}
+
+// A Huffman code, packed starting from the code's most-significant bit
+// (RFC 1951 3.1.1: codes are packed MSB of the code first).
+fn putCode(w: BitW, v: i32, n: i32) -> BitW {
+  let mut ww = w;
+  let mut i = n - 1;
+  while i >= 0 {
+    ww = putBit(ww, v >> i & 1);
+    i -= 1;
+  }
+  ww
+}
+
+// Flush a partial byte, if one is pending.
+fn bitWDone(w: BitW) -> Bytes {
+  let mut ww = w;
+  if ww.n > 0 {
+    ww.out.push(ww.cur);
+    ww.cur = 0;
+    ww.n = 0;
+  }
+  ww.out
+}
+
+// Two zero bytes: room for the decoder's byte-granular lookahead, so the
+// 15-step decode walk below never trips "input exhausted" before its miss.
+fn pad2(b: Bytes) -> Bytes {
+  b.push(0);
+  b.push(0);
+  b
+}
+
+// The dynamic-block prologue: BFINAL=1, BTYPE=2 (sent 0 then 1), then the
+// HLIT/HDIST/HCLEN fields.
+fn dynHeader(w: BitW, hlit: i32, hdist: i32, hclen: i32) -> BitW {
+  let mut ww = putBit(w, 1);
+  ww = putBit(ww, 0);
+  ww = putBit(ww, 1);
+  ww = putVal(ww, hlit, 5);
+  ww = putVal(ww, hdist, 5);
+  ww = putVal(ww, hclen, 4);
+  ww
+}
+
+// The code-length code shared by the E/F/G streams: symbols 1 and 18 with
+// one code bit each — complete, so it passes the CLC completeness law.
+// Returned in the RFC 1951 transmission order (all 19 triplets, so
+// HCLEN = 15 reads them all).
+fn clcTriplets() -> Array[i32] {
+  let out: Array[i32] = Array.new();
+  let mut i = 0;
+  while i < 19 {
+    if i == 2 || i == 17 {
+      out.push(1);
+    } else {
+      out.push(0);
+    }
+    i += 1;
+  }
+  out
+}
+
+fn putTriplets(w: BitW, lens: Array[i32]) -> BitW {
+  let mut ww = w;
+  let mut i = 0;
+  while i < 19 {
+    ww = putVal(ww, lens[i], 3);
+    i += 1;
+  }
+  ww
+}
+
+// CLC symbol 1 ("a literal code length follows"): canonical code "0".
+fn putClcOne(w: BitW) -> BitW {
+  putCode(w, 0, 1)
+}
+
+// CLC symbol 18 ("11..138 zero lengths") with its 7 extra bits: code "1".
+fn putClcZeros(w: BitW, extra: i32) -> BitW {
+  let w2 = putCode(w, 1, 1);
+  putVal(w2, extra, 7)
+}
+
+// The show half of the inflate_api driver: "err <msg>@<pos>" (every stream
+// here is an error by construction).
+fn showErr(e: inflate::InflateErr) -> string {
+  let out = "err ${e.msg}@${e.pos}";
+  out
+}
+
+fn runRaw(b: Bytes) {
+  match inflate::inflateRaw(b) {
+    Result::Ok(out) => {
+      println("ok len=${out.len()} (unexpected)");
+    },
+    Result::Err(e) => {
+      println(showErr(e));
+    },
+  }
+}
+
+fn runZlib(b: Bytes) {
+  match inflate::inflateZlib(b) {
+    Result::Ok(out) => {
+      println("ok len=${out.len()} (unexpected)");
+    },
+    Result::Err(e) => {
+      println(showErr(e));
+    },
+  }
+}
+
+fn main() -> i32 {
+  // A: HLIT = 31 -> hlit = 288 > 286, refused before any table is built.
+  let wa = dynHeader(newBitW(), 31, 0, 0);
+  let a = bitWDone(wa);
+  println("A ${hex::encode(a, false)}");
+  runRaw(a);
+  // D: HCLEN = 0 -> four zero triplets -> an all-zero code-length code.
+  let mut wd = dynHeader(newBitW(), 0, 0, 0);
+  let mut i = 0;
+  while i < 4 {
+    wd = putVal(wd, 0, 3);
+    i += 1;
+  }
+  let d = bitWDone(wd);
+  println("D ${hex::encode(d, false)}");
+  runRaw(d);
+  // E: lit lengths [1, 0 x 256] pass via the single-code escape, the one
+  // distance length [0] is incomplete: refused at the distance table.
+  let triplets = clcTriplets();
+  let mut we = dynHeader(newBitW(), 0, 0, 15);
+  we = putTriplets(we, triplets);
+  we = putClcOne(we);
+  we = putClcZeros(we, 127);
+  we = putClcZeros(we, 108);
+  let e = bitWDone(we);
+  println("E ${hex::encode(e, false)}");
+  runRaw(e);
+  // F: lit [1, 0 x 256] single code, dist [1] single code — both legal;
+  // the first literal bit 1 misses the only code: "invalid code".
+  let mut wf = dynHeader(newBitW(), 0, 0, 15);
+  wf = putTriplets(wf, triplets);
+  wf = putClcOne(wf);
+  wf = putClcZeros(wf, 127);
+  wf = putClcZeros(wf, 107);
+  wf = putClcOne(wf);
+  wf = putBit(wf, 1);
+  let f = pad2(bitWDone(wf));
+  println("F ${hex::encode(f, false)}");
+  runRaw(f);
+  // G: lit [0 x 257, 1] — the single code is symbol 257 (a match of
+  // length 3, no extra bits) — and dist [1] single code; the distance bit
+  // 1 misses: "invalid code" from the distance walk.
+  let mut wg = dynHeader(newBitW(), 1, 0, 15);
+  wg = putTriplets(wg, triplets);
+  wg = putClcZeros(wg, 127);
+  wg = putClcZeros(wg, 108);
+  wg = putClcOne(wg);
+  wg = putClcOne(wg);
+  wg = putBit(wg, 0);
+  wg = putBit(wg, 1);
+  let g = pad2(bitWDone(wg));
+  println("G ${hex::encode(g, false)}");
+  runRaw(g);
+  // B: CM = 8 but CINFO = 8 > 7, refused before the header check.
+  let mut b = Bytes.new();
+  b.push(0x88);
+  b.push(0x00);
+  println("B ${hex::encode(b, false)}");
+  runZlib(b);
+  // C: CMF 0x78 + FLG 0x20 — the check passes ((0x7820) % 31 == 0) and the
+  // FDICT bit is set: the preset dictionary refusal.
+  let mut c = Bytes.new();
+  c.push(0x78);
+  c.push(0x20);
+  println("C ${hex::encode(c, false)}");
+  runZlib(c);
+  0
+}

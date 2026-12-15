@@ -999,7 +999,7 @@ playground imports the same module, so the browser editor and the server cannot 
 
 ### The standard library
 
-`std/` is 30 units of production rho — ~17,400 lines, every public
+`std/` is 30 units of production rho — ~17,350 lines, every public
 function tested through the real compiler by a driver in `std/tests/`
 whose exact stdout `tools/std.test.mjs` asserts, against values
 recomputed independently in JavaScript (BigInt for i64, bit views for

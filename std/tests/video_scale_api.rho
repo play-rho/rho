@@ -1,0 +1,151 @@
+// std/video scale driver: a 60-frame 64x48 C420 clip — 30x the api
+// driver's frames and 24x its pixels — synthesized byte for byte here (the
+// same helpers, no binary fixture), then pushed through the reader, the
+// plane copies and the motion analysis at the size where the per-frame
+// plane walks either stay linear or show it. The bar walks 5 columns per
+// frame with wraparound, so the clip carries clipped-bar frames whose
+// means and pair differences the JS side recomputes exactly. One line per
+// case.
+import "../video.rho";
+
+// ASCII bytes of a string literal.
+fn ascii(s: string) -> Bytes {
+  let out = Bytes.new();
+  let cs = s.chars();
+  let mut i = 0;
+  while i < cs.len() {
+    out.push(cs[i] as i32);
+    i += 1;
+  }
+  out
+}
+
+fn concat(a: Bytes, b: Bytes) -> Bytes {
+  let out = Bytes.new();
+  let mut i = 0;
+  while i < a.len() {
+    out.push(a[i]);
+    i += 1;
+  }
+  let mut j = 0;
+  while j < b.len() {
+    out.push(b[j]);
+    j += 1;
+  }
+  out
+}
+
+// One frame: the "FRAME" line plus the luma plane and the two chroma planes.
+fn frame(y: Array[byte], u: Array[byte], v: Array[byte]) -> Bytes {
+  let out = concat(ascii("FRAME\n"), bytesOf(y));
+  let withU = concat(out, bytesOf(u));
+  let withV = concat(withU, bytesOf(v));
+  withV
+}
+
+// The bytes of a byte array.
+fn bytesOf(p: Array[byte]) -> Bytes {
+  let out = Bytes.new();
+  let mut i = 0;
+  while i < p.len() {
+    out.push(p[i] as i32);
+    i += 1;
+  }
+  out
+}
+
+// A plane of `n` bytes all set to `value`.
+fn planeFill(n: i32, value: i32) -> Array[byte] {
+  let out: Array[byte] = Array.new();
+  let mut i = 0;
+  while i < n {
+    out.push(value as byte);
+    i += 1;
+  }
+  out
+}
+
+// A w*h luma plane: `base` everywhere except a 4x8 bar of `bright` whose
+// left column is barCol — clipped at the right edge when the walk wraps.
+fn planeBar(w: i32, h: i32, base: i32, bright: i32, barCol: i32) -> Array[byte] {
+  let out: Array[byte] = Array.new();
+  let mut y = 0;
+  while y < h {
+    let mut x = 0;
+    while x < w {
+      if x >= barCol && x < barCol + 4 && y < 8 {
+        out.push(bright as byte);
+      } else {
+        out.push(base as byte);
+      }
+      x += 1;
+    }
+    y += 1;
+  }
+  out
+}
+
+fn showErr(r: Result[video::Y4m, video::Y4mErr]) -> string {
+  match r {
+    Result::Ok(v) => {
+      let out = "ok ${v.width}x${v.height} ${v.rateNum}:${v.rateDen} mono=${v.mono} prog=${v.progressive} frames=${video::frameCount(v)}";
+      out
+    },
+    Result::Err(e) => {
+      let out = "err ${e.msg}@${e.pos}";
+      out
+    },
+  }
+}
+
+fn showY(v: video::Y4m, k: i32) -> string {
+  match video::yPlane(v, k) {
+    Result::Ok(p) => {
+      let out = "y${k} len=${p.len()} mean=${video::meanLuma(p)}";
+      out
+    },
+    Result::Err(e) => {
+      let out = "y${k} err ${e.msg}";
+      out
+    },
+  }
+}
+
+fn showU(v: video::Y4m, k: i32) -> string {
+  match video::uPlane(v, k) {
+    Some(p) => {
+      let out = "u${k} len=${p.len()} mean=${video::meanLuma(p)}";
+      out
+    },
+    None => {
+      let out = "u${k} none";
+      out
+    },
+  }
+}
+
+fn main() -> i32 {
+  // The clip: 60 frames, the bar walking 5 columns per frame (wrapping, so
+  // the last frames carry a clipped bar), chroma constant at 128.
+  let mut s = ascii("YUV4MPEG2 W64 H48 F25:1 C420mpeg2\n");
+  let u = planeFill(768, 128);
+  let mut f = 0;
+  while f < 60 {
+    s = concat(s, frame(planeBar(64, 48, 16, 235, f * 5 % 64), u, u));
+    f += 1;
+  }
+  let d = video::read(s);
+  match d {
+    Result::Ok(v) => {
+      println(showErr(Result::Ok(v)));
+      println(showY(v, 0));
+      println(showY(v, 59));
+      println(showU(v, 30));
+      println("score=${video::motionScore(v)}");
+    },
+    Result::Err(e) => {
+      println("err ${e.msg}@${e.pos}");
+    },
+  }
+  0
+}

@@ -43,6 +43,11 @@
 //           import table, so the module actually instantiates and runs (the
 //           only mode that generates host imports; every other program
 //           stays host-free)
+//   inflate seeded mutation of real zlib/gzip/raw streams: compress a
+//           generated payload with Node's zlib, damage the bytes, and feed
+//           the result to std/inflate inside a generated one-call driver —
+//           the only mode that exercises a std unit's runtime against
+//           random data (see its own oracle below)
 // Oracles, applied to every strategy:
 //   - the compiler never throws an undiagnosed error (any throw is a bug)
 //   - every diagnostic obeys the span law: 0 <= start <= end <= len
@@ -62,12 +67,18 @@
 //   - formatter AST equality: for every parseable program, the formatted
 //     text re-parses to the same AST up to spans — the run-based oracle's
 //     skips never leave a structural change unobserved
+//   - inflate mode's own oracle: a damaged stream never traps, never leaks,
+//     answers only the unit's documented error tags, and when rho accepts
+//     the stream Node's zlib must accept it too with the identical output
+//     length and CRC-32 (rho may reject what Node accepts — the trailing-
+//     data strictness is documented — the reverse would be a decoder bug)
 //
 // Usage: node .probe/fuzz.mjs [--seeds N] [--start S] [--mode MODE] [--quiet]
 // Any violation is written to .probe/fuzz-fail/ with the seed and mode, and
 // the process exits 1.
 import { readdirSync, readFileSync, mkdirSync, writeFileSync } from "node:fs";
 import childProcess from "node:child_process";
+import zlib from "node:zlib";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -1354,6 +1365,152 @@ function genExternProgram(r) {
   return { src: sprinkleComment(r, decls + main), env };
 }
 
+// ---------- inflate mode ----------
+// Seeded mutation of real zlib/gzip/raw streams against std/inflate. A
+// generated payload is compressed by Node's zlib (a random level, so both
+// Huffman and stored blocks appear), the bytes are damaged, and the result
+// is embedded as a base64 literal in a one-call driver that imports the
+// unit like any std consumer. The message whitelist is derived from the
+// unit's own source, so a new documented tag needs no list edit here, and
+// an undocumented one (or a trap, or a leak, or a Node-accepted stream rho
+// waved through) is a failure with the failing stream in the dump.
+const INFLATE_MSGS = new Set(
+  [...readFileSync(join(repo, "std", "inflate.rho"), "utf8").matchAll(/"([a-z][a-z0-9 ,/-]{3,60})"/g)].map((m) => m[1]),
+);
+
+// A payload whose compression exercises different deflate shapes: plain
+// random bytes (stored blocks win), constant runs (maximal back-references)
+// and wordy text (mixed literals and matches).
+function genInflatePayload(r) {
+  const kind = r.int(0, 2);
+  const n = r.int(8, 256);
+  const out = Buffer.alloc(n);
+  if (kind === 0) {
+    for (let i = 0; i < n; i++) out[i] = r.int(0, 255);
+    return out;
+  }
+  if (kind === 1) {
+    let at = 0;
+    while (at < n) {
+      const run = Math.min(r.int(1, 32), n - at);
+      const v = r.int(0, 255);
+      out.fill(v, at, at + run);
+      at += run;
+    }
+    return out;
+  }
+  const words = ["deflate", "huffman", "distance", "literal", "window", "block", "stream"];
+  let text = "";
+  while (text.length < n) text += `${r.pick(words)} `;
+  return Buffer.from(text.slice(0, n), "latin1");
+}
+
+// One damage round: a bit flip, a byte overwrite, a zero run, a truncation
+// or appended junk — the shapes a real corrupting pipeline produces.
+function mutateInflateStream(r, buf) {
+  const next = Buffer.from(buf);
+  const kind = r.int(0, 4);
+  if (kind === 0 && next.length > 0) {
+    const at = r.int(0, next.length - 1);
+    next[at] ^= 1 << r.int(0, 7);
+  } else if (kind === 1 && next.length > 0) {
+    next[r.int(0, next.length - 1)] = r.int(0, 255);
+  } else if (kind === 2 && next.length > 2) {
+    const at = r.int(0, next.length - 2);
+    next.fill(0, at, Math.min(at + r.int(1, 8), next.length));
+  } else if (kind === 3 && next.length > 1) {
+    return next.subarray(0, r.int(1, next.length - 1));
+  } else {
+    const junk = Buffer.alloc(r.int(1, 8));
+    for (let i = 0; i < junk.length; i++) junk[i] = r.int(0, 255);
+    return Buffer.concat([next, junk]);
+  }
+  return next;
+}
+
+function genInflateCase(r) {
+  const wrapper = r.pick(["raw", "zlib", "gzip"]);
+  let buf;
+  if (r.chance(0.1)) {
+    // Fully random bytes: almost always invalid, so the wrapper law and
+    // the short-tag errors carry the seed.
+    buf = Buffer.from([...Array(r.int(2, 64))].map(() => r.int(0, 255)));
+  } else {
+    const payload = genInflatePayload(r);
+    const level = r.int(0, 9);
+    buf = wrapper === "raw" ? zlib.deflateRawSync(payload, { level })
+      : wrapper === "zlib" ? zlib.deflateSync(payload, { level })
+      : zlib.gzipSync(payload, { level });
+  }
+  const rounds = r.int(1, 3);
+  for (let i = 0; i < rounds; i++) buf = mutateInflateStream(r, buf);
+  // The generated driver is already in canonical format: one import run,
+  // the dec64/show shape the std inflate drivers use, one call, one line.
+  const src = `import "../base64.rho";
+import "../hash.rho";
+import "../inflate.rho";
+
+fn dec64(s: string) -> Bytes {
+  match base64::decode(s) {
+    Result::Ok(b) => b,
+    Result::Err(_) => {
+      Bytes.new()
+    },
+  }
+}
+
+fn main() -> i32 {
+  match inflate::inflate${wrapper === "raw" ? "Raw" : wrapper === "zlib" ? "Zlib" : "Gzip"}(dec64("${buf.toString("base64")}")) {
+    Result::Ok(b) => {
+      println("ok len=\${b.len()} crc=\${hash::u32Hex(hash::crc32Bytes(b))}");
+    },
+    Result::Err(e) => {
+      println("err \${e.msg}@\${e.pos}");
+    },
+  }
+  0
+}
+`;
+  return { buf, wrapper, src };
+}
+
+// The unit-side oracle beyond runCompiled's determinism and leak checks:
+// one line, an ok line only when Node agrees byte for byte, otherwise one
+// of the unit's own message tags at an in-range position.
+function checkInflateLine(line, buf, wrapper, label, seed, src) {
+  const okM = /^ok len=(\d+) crc=([0-9a-f]{8})$/.exec(line);
+  if (okM !== null) {
+    let js = null;
+    try {
+      js = wrapper === "raw" ? zlib.inflateRawSync(buf) : wrapper === "zlib" ? zlib.inflateSync(buf) : zlib.gunzipSync(buf);
+    } catch {
+      js = null;
+    }
+    if (js === null) {
+      fail(label, seed, "inflate", src, `rho accepted a stream Node rejects: ${line}`);
+      return;
+    }
+    const jsCrc = (zlib.crc32(js) >>> 0).toString(16).padStart(8, "0");
+    if (js.length !== Number(okM[1]) || jsCrc !== okM[2]) {
+      fail(label, seed, "inflate", src, `rho/Node disagree on an accepted stream: rho len=${okM[1]} crc=${okM[2]}, Node len=${js.length} crc=${jsCrc}`);
+    }
+    return;
+  }
+  const errM = /^err ([^@]+)@(\d+)$/.exec(line);
+  if (errM === null) {
+    fail(label, seed, "inflate", src, `undocumented stdout: ${JSON.stringify(line)}`);
+    return;
+  }
+  if (!INFLATE_MSGS.has(errM[1])) {
+    fail(label, seed, "inflate", src, `undocumented inflate message: ${JSON.stringify(errM[1])}`);
+    return;
+  }
+  const pos = Number(errM[2]);
+  if (pos < 0 || pos > buf.length) {
+    fail(label, seed, "inflate", src, `error position ${pos} outside the ${buf.length}-byte input`);
+  }
+}
+
 // ---------- i32 expression programs with an exact oracle ----------
 // Fully literal expression trees: `b` of / % is a nonzero literal, shift
 // amounts are masked literals, so the JS-computed value is exact. rho i32
@@ -2045,7 +2202,8 @@ for (let k = 0; k < totalSeeds; k++) {
     if (w < 0.7) return "mut";
     if (w < 0.8) return "stress";
     if (w < 0.9) return "multi";
-    return "extern";
+    if (w < 0.95) return "extern";
+    return "inflate";
   })();
   const label = `seed=${seed}`;
   if (!quiet && k % 500 === 0) console.log(`  ... ${k}/${totalSeeds} (${((Date.now() - t0) / 1000) | 0}s)`);
@@ -2160,6 +2318,76 @@ async function fuzzSeed(r, seed, mode, label) {
   } else if (mode === "extern") {
     const gen = genExternProgram(r);
     await fuzzOne(r, seed, "extern", gen.src, label, gen.env);
+  } else if (mode === "inflate") {
+    const gen = genInflateCase(r);
+    // The driver imports the std units through a virtual file map: the
+    // case file sits at "case.rho" and its "../<unit>.rho" spellings, and
+    // the units' own sibling imports (inflate -> bytesio/hash, hash ->
+    // hex/text), answer the repo's std sources.
+    const units = new Map(
+      ["inflate", "bytesio", "hash", "base64", "hex", "text"].map((u) => [
+        `${u}.rho`,
+        readFileSync(join(repo, "std", `${u}.rho`), "utf8"),
+      ]),
+    );
+    const pc = compileProject(gen.src, {
+      path: "case.rho",
+      resolve: (p) => units.get(p.replace(/^.*\//, "")) ?? null,
+    });
+    spanLaw(pc.result.diagnostics, gen.src, label, seed, "inflate");
+    if (!pc.result.ok) {
+      fail(label, seed, "inflate", gen.src, `driver rejected: ${pc.result.diagnostics[0]?.message}`);
+      return;
+    }
+    if (!pc.result.rcVerify?.ok) {
+      fail(label, seed, "inflate", gen.src, "rc balance verification failed");
+      return;
+    }
+    let run = null;
+    try {
+      run = await runCompiled(pc.result.wasm, label, seed, "inflate", gen.src);
+    } catch (e) {
+      // The unit's own law: no input traps. A throw out of main() on a
+      // damaged stream is exactly the bug class this mode exists to find.
+      fail(label, seed, "inflate", gen.src, `inflate trapped on a damaged stream: ${String(e).slice(0, 120)}`);
+      return;
+    }
+    if (run === null) {
+      fail(label, seed, "inflate", gen.src, "driver produced no run");
+      return;
+    }
+    checkInflateLine(run.out.trim(), gen.buf, gen.wrapper, label, seed, gen.src);
+    // The structural formatter contract still covers the generated source
+    // (checkFormatter runs the AST-equality oracle itself). It is emitted
+    // canonical, so the usual outcome is an unchanged skip; if the printer
+    // ever rewraps the text, that text must compile and behave identically.
+    try {
+      const res = checkFormatter(gen.src, label, seed, "inflate");
+      if (res === null) {
+        fmtSemSkipped++;
+        fmtSkip.noRunnableMain++;
+      } else if (res.text === gen.src) {
+        fmtSemSkipped++;
+        fmtSkip.unchanged++;
+      } else {
+        const fpc = compileProject(res.text, {
+          path: "case.rho",
+          resolve: (p) => units.get(p.replace(/^.*\//, "")) ?? null,
+        });
+        spanLaw(fpc.result.diagnostics, res.text, label, seed, "inflate");
+        if (!fpc.result.ok) {
+          fail(label, seed, "inflate", gen.src, `formatted driver no longer compiles: ${fpc.result.diagnostics[0]?.message}`);
+        } else {
+          let fout = "";
+          const finst = await instantiateRho(fpc.result.wasm.slice(), (t) => { fout += t; });
+          finst.exports.main();
+          if (fout !== run.out) fail(label, seed, "inflate", gen.src, `formatter changed behavior: ${JSON.stringify(run.out)} -> ${JSON.stringify(fout)}`);
+          fmtSemCompared++;
+        }
+      }
+    } catch (e) {
+      fail(label, seed, "inflate", gen.src, `formatter threw: ${e.stack || e}`);
+    }
   }
 }
 

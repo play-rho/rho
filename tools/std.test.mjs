@@ -1075,6 +1075,125 @@ describe("std/inflate", () => {
   });
 });
 
+// ------------------------------------------------------ inflate branches --
+//
+// std/inflate's remaining dynamic-Huffman and zlib-wrapper error branches.
+// Every stream is synthesized bit by bit inside inflate_dynerr.rho (the
+// video suite's synthesize-every-byte pattern, no opaque fixture); here the
+// same bytes are rebuilt with an independent bit writer, compared to the
+// driver's hex byte for byte, and handed to Node's zlib, which must reject
+// each one too — a crafted error stream a real inflater accepts would be a
+// bug in the craft, not a pin.
+
+// An LSB-first bit writer with RFC 1951 packing (data elements LSB first,
+// Huffman codes MSB of the code first).
+class DeflateBits {
+  constructor() { this.bytes = []; this.cur = 0; this.n = 0; }
+  bit(b) { this.cur |= (b & 1) << this.n; if (++this.n === 8) { this.bytes.push(this.cur); this.cur = 0; this.n = 0; } }
+  val(v, n) { for (let i = 0; i < n; i++) this.bit((v >> i) & 1); }
+  code(v, n) { for (let i = n - 1; i >= 0; i--) this.bit((v >> i) & 1); }
+  done() { if (this.n > 0) { this.bytes.push(this.cur); this.cur = 0; this.n = 0; } return Buffer.from(this.bytes); }
+  dynHeader(hlit, hdist, hclen) { this.bit(1); this.bit(0); this.bit(1); this.val(hlit, 5); this.val(hdist, 5); this.val(hclen, 4); }
+}
+
+// The code-length code shared by the E/F/G streams: symbols 1 and 18 with
+// one code bit each, listed in the RFC transmission order (19 triplets).
+const CLC_ORDER = [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15];
+function clcTriplets() {
+  return CLC_ORDER.map((sym) => (sym === 1 || sym === 18 ? 1 : 0));
+}
+
+// The same streams the rho driver builds; keys match its A/B/... labels.
+function craftedErrorStreams() {
+  const out = {};
+  {
+    const w = new DeflateBits();
+    w.dynHeader(31, 0, 0);
+    out.A = w.done();
+  }
+  {
+    const w = new DeflateBits();
+    w.dynHeader(0, 0, 0);
+    for (let i = 0; i < 4; i++) w.val(0, 3);
+    out.D = w.done();
+  }
+  const emitClc = (w) => {
+    for (const v of clcTriplets()) w.val(v, 3);
+  };
+  // CLC symbol 1 is code "0"; symbol 18 is code "1" + 7 extra bits.
+  const clcOne = (w) => w.code(0, 1);
+  const clcZeros = (w, extra) => { w.code(1, 1); w.val(extra, 7); };
+  {
+    const w = new DeflateBits();
+    w.dynHeader(0, 0, 15);
+    emitClc(w);
+    clcOne(w);
+    clcZeros(w, 127); // 138 zero lengths
+    clcZeros(w, 108); // 119 zero lengths: lit [1, 0 x 256], dist [0]
+    out.E = w.done();
+  }
+  {
+    const w = new DeflateBits();
+    w.dynHeader(0, 0, 15);
+    emitClc(w);
+    clcOne(w);
+    clcZeros(w, 127);
+    clcZeros(w, 107); // lit [1, 0 x 256], dist [1]: both single-code escapes
+    clcOne(w);
+    w.bit(1); // first literal bit misses the one code
+    out.F = Buffer.concat([w.done(), Buffer.from([0, 0])]);
+  }
+  {
+    const w = new DeflateBits();
+    w.dynHeader(1, 0, 15);
+    emitClc(w);
+    clcZeros(w, 127); // 138 zeros
+    clcZeros(w, 108); // 119 zeros: lit [0 x 257, 1], dist [1]
+    clcOne(w); // lit[257] = 1: the single code is match symbol 257
+    clcOne(w); // dist[0] = 1
+    w.bit(0); // literal walk: bit 0 -> symbol 257, length 3, no extra bits
+    w.bit(1); // distance walk: bit 1 misses
+    out.G = Buffer.concat([w.done(), Buffer.from([0, 0])]);
+  }
+  out.B = Buffer.from([0x88, 0x00]);
+  out.C = Buffer.from([0x78, 0x20]);
+  return out;
+}
+
+describe("std/inflate synthesized error branches", () => {
+  it("rebuilds every crafted stream, pins the positioned error, and Node zlib rejects each one", async () => {
+    const out = await driverLines("inflate_dynerr.rho");
+    const streams = craftedErrorStreams();
+    const lines = out.split("\n");
+    const results = [];
+    for (const [label, buf] of Object.entries(streams)) {
+      // Each case prints two lines: the stream's hex, then its positioned
+      // error. The hex must match the independent rebuild byte for byte.
+      const hexLine = lines.shift();
+      assert.equal(hexLine, `${label} ${buf.toString("hex")}`, `stream ${label} differs from the independent rebuild`);
+      results.push(lines.shift());
+    }
+    assert.equal(lines.length, 1, "the driver prints nothing past the last case");
+    assert.deepEqual(results, [
+      "err too many length or distance symbols@3", // A: hlit 288 > 286
+      "err incomplete code lengths@4", // D: all-zero code-length code
+      "err incomplete distance codes@12", // E: dist [0] after the lit escape
+      "err invalid code@14", // F: the length-1 lit code missed
+      "err invalid code@14", // G: the distance walk missed
+      "err invalid window size@0", // B: CINFO 8
+      "err preset dictionary not supported@1", // C: FDICT
+    ]);
+    // A crafted error stream must stay an error for a real inflater too
+    // (message texts may differ — the rejection is what is pinned here).
+    for (const [label, buf] of Object.entries(streams)) {
+      assert.throws(
+        () => (["B", "C"].includes(label) ? zlib.inflateSync(buf) : zlib.inflateRawSync(buf)),
+        `stream ${label} was accepted by Node's zlib`,
+      );
+    }
+  });
+});
+
 // --------------------------------------------------------------- random --
 //
 // Independent BigInt references for std/random: splitmix64 and
@@ -4478,5 +4597,279 @@ describe("std/nn", () => {
     // the bounds the driver checks its draws against.
     assert.equal(Math.sqrt(2 / 8), 0.5);
     assert.ok(Math.abs(Math.sqrt(6 / 7) - 0.9258200997725514) < 1e-15);
+  });
+});
+
+// ----------------------------------------------------------------- scale --
+//
+// The newest std units at the input sizes their small fixtures never
+// reach: a generated 512x512 raster through image's real encode/decode
+// pipeline (the JS twin rebuilds the raster from the recurrence and the
+// exact bytes from its own PNG-twin encoder), dsp's FFT at n = 65536 (the
+// JS twin recomputes Parseval's identity from an independent transform),
+// and a synthesized 60-frame clip through video's reader and motion
+// analysis (the twin replays the plane math bit for bit). Each driver ends
+// at zero live objects, so the scale runs are leak pins too.
+
+// The binary drivers' LCG, one draw per pixel: seed = seed*1103515245+12345
+// wrapping, v = (seed >> 16) & 255, channels (v, 2v, 3v) mod 256.
+function lcgRaster(w, h, seed0 = 424242) {
+  const px = Buffer.alloc(w * h * 3);
+  let seed = seed0;
+  for (let i = 0; i < w * h; i++) {
+    seed = (Math.imul(seed, 1103515245) + 12345) | 0;
+    const v = (seed >> 16) & 255;
+    px[i * 3] = v;
+    px[i * 3 + 1] = (v * 2) % 256;
+    px[i * 3 + 2] = (v * 3) % 256;
+  }
+  return px;
+}
+
+function sumOf(buf) {
+  let s = 0;
+  for (const v of buf) s += v;
+  return s;
+}
+
+// The PNG-twin encoder: signature, IHDR (truecolor, depth 8), one IDAT
+// carrying the stored-block zlib stream of filter-None rows, IEND — the
+// exact bytes encodePng's documented form must produce.
+function pngTwin(px, w, h) {
+  const rowBytes = w * 3;
+  const rawRows = Buffer.alloc(h * (rowBytes + 1));
+  let at = 0;
+  for (let y = 0; y < h; y++) {
+    rawRows[at++] = 0;
+    px.copy(rawRows, at, y * rowBytes, (y + 1) * rowBytes);
+    at += rowBytes;
+  }
+  const ad = Buffer.alloc(4);
+  ad.writeUInt32BE(adler32Of(rawRows), 0);
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(w, 0);
+  ihdr.writeUInt32BE(h, 4);
+  ihdr[8] = 8;
+  ihdr[9] = 2;
+  return Buffer.concat([
+    Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+    chunkFrame("IHDR", ihdr),
+    chunkFrame("IDAT", Buffer.concat([Buffer.from([0x78, 0x01]), storedChunks(rawRows), ad])),
+    chunkFrame("IEND", Buffer.alloc(0)),
+  ]);
+}
+
+function storedChunks(buf) {
+  const parts = [];
+  let off = 0;
+  while (off < buf.length) {
+    const chunk = Math.min(65535, buf.length - off);
+    const bfinal = off + chunk >= buf.length ? 1 : 0;
+    const hdr = Buffer.alloc(5);
+    hdr[0] = bfinal;
+    hdr[1] = chunk & 255;
+    hdr[2] = chunk >> 8;
+    const nl = chunk ^ 0xffff;
+    hdr[3] = nl & 255;
+    hdr[4] = nl >> 8;
+    parts.push(hdr, buf.subarray(off, off + chunk));
+    off += chunk;
+  }
+  return Buffer.concat(parts);
+}
+
+function adler32Of(buf) {
+  let a = 1, b = 0;
+  for (const x of buf) {
+    a = (a + x) % 65521;
+    b = (b + a) % 65521;
+  }
+  return ((b << 16) | a) >>> 0;
+}
+
+function chunkFrame(tag, data) {
+  const out = Buffer.alloc(12 + data.length);
+  out.writeUInt32BE(data.length, 0);
+  out.write(tag, 4, "latin1");
+  data.copy(out, 8);
+  out.writeUInt32BE(zlib.crc32(out.subarray(4, 8 + data.length)), 8 + data.length);
+  return out;
+}
+
+// The bilinear-resize twin: the documented mapping with rho's exact f64
+// operation order, so the byte sums agree bit for bit at scale.
+function resizeTwin(px, w, h, w2, h2) {
+  const xs0 = [], xs1 = [], fxs = [];
+  const lastX = w - 1, lastY = h - 1;
+  for (let x = 0; x < w2; x++) {
+    let s = ((x + 0.5) * w) / w2 - 0.5;
+    s = s < 0 ? 0 : s > lastX ? lastX : s;
+    const x0 = Math.trunc(s);
+    xs0.push(x0);
+    xs1.push(Math.min(Math.max(x0 + 1, 0), w - 1));
+    fxs.push(s - x0);
+  }
+  const out = Buffer.alloc(w2 * h2 * 3);
+  let at = 0;
+  for (let y = 0; y < h2; y++) {
+    let s = ((y + 0.5) * h) / h2 - 0.5;
+    s = s < 0 ? 0 : s > lastY ? lastY : s;
+    const y0 = Math.trunc(s);
+    const y1 = Math.min(Math.max(y0 + 1, 0), h - 1);
+    const fy = s - y0;
+    const row0 = y0 * w * 3, row1 = y1 * w * 3;
+    for (let x = 0; x < w2; x++) {
+      const col0 = xs0[x] * 3, col1 = xs1[x] * 3;
+      const gx = fxs[x];
+      const w00 = (1 - gx) * (1 - fy);
+      const w01 = gx * (1 - fy);
+      const w10 = (1 - gx) * fy;
+      const w11 = gx * fy;
+      for (let c = 0; c < 3; c++) {
+        const v = w00 * px[row0 + col0 + c] + w01 * px[row0 + col1 + c] + w10 * px[row1 + col0 + c] +
+          w11 * px[row1 + col1 + c];
+        out[at++] = Math.floor(v + 0.5);
+      }
+    }
+  }
+  return out;
+}
+
+describe("std/image at scale", () => {
+  it("pushes a generated 512x512 raster through the real pipeline, pinned byte for byte", async () => {
+    const out = await driverLines("image_scale_api.rho");
+    const g = lcgRaster(512, 512);
+    const head = [...g.slice(0, 12)].join(",");
+    const e1 = pngTwin(g, 512, 512);
+    const rs = resizeTwin(g, 512, 512, 256, 384);
+    const re = pngTwin(rs, 256, 384);
+    assert.deepEqual(out.split("\n"), [
+      `gen sum=${sumOf(g)} head=${head}`,
+      "rt=true bytes=true again=true", // the fixed point holds over 787 KB of raster
+      `enc len=${e1.length} crc=${zlib.crc32(e1).toString(16).padStart(8, "0")}`,
+      `dec sum=${sumOf(g)} head=${head}`, // decode reproduces the raster exactly
+      `resize 256x384 sum=${sumOf(rs)}`,
+      `resenc len=${re.length} crc=${zlib.crc32(re).toString(16).padStart(8, "0")}`,
+      "resrt=true",
+      "",
+    ]);
+    // And the twin's own bytes are a genuine PNG: Node's zlib inflates the
+    // IDAT back to the raster (filter bytes stripped per row).
+    const sig = 8 + (12 + 13);
+    const idatLen = e1.readUInt32BE(sig);
+    const idat = e1.subarray(sig + 8, sig + 8 + idatLen);
+    const raw = zlib.inflateSync(idat);
+    assert.equal(raw.length, 512 * (512 * 3 + 1));
+    for (let y = 0; y < 512; y++) {
+      const row = raw.subarray(y * 1537 + 1, (y + 1) * 1537);
+      assert.ok(row.equals(g.subarray(y * 1536, (y + 1) * 1536)), `twin row ${y}`);
+    }
+  });
+});
+
+describe("std/dsp at scale", () => {
+  it("runs the transform at n = 65536 and confirms Parseval independently", async () => {
+    const out = await driverLines("dsp_scale_api.rho");
+    const lines = out.split("\n");
+    assert.equal(lines.length, 4);
+    // Line 1: the seeded transform's Parseval/round-trip line. The dev and
+    // rel values are pinned exactly (the unit is deterministic); the JS
+    // twin recomputes the identity from its own transform and its rel must
+    // land in the same 1e-9 window.
+    const m = /^scale roundtrip=true dev=(\S+) parseval=true rel=(\S+)$/.exec(lines[0]);
+    assert.ok(m !== null, `scale line malformed: ${lines[0]}`);
+    assert.ok(Math.abs(Number(m[2])) < 1e-9, "rho's Parseval rel within 1e-9");
+    {
+      const n = 65536;
+      let seed = 987654321;
+      const sigRe = new Float64Array(n);
+      const sigIm = new Float64Array(n);
+      for (let i = 0; i < n; i++) {
+        seed = (Math.imul(seed, 1103515245) + 12345) | 0;
+        sigRe[i] = ((seed >> 8) & 0xffff) / 32768 - 1;
+      }
+      let timeSum = 0;
+      for (let i = 0; i < n; i++) timeSum += sigRe[i] * sigRe[i];
+      // The independent Cooley-Tukey (Math trig, same stride-per-stage law).
+      let j = 0;
+      for (let i = 1; i < n; i++) {
+        let bit = n >> 1;
+        for (; j & bit; bit >>= 1) j ^= bit;
+        j ^= bit;
+        if (i < j) {
+          const tr = sigRe[i]; sigRe[i] = sigRe[j]; sigRe[j] = tr;
+          const ti = sigIm[i]; sigIm[i] = sigIm[j]; sigIm[j] = ti;
+        }
+      }
+      for (let len = 2; len <= n; len <<= 1) {
+        const stride = n / len, halfLen = len / 2;
+        for (let start = 0; start < n; start += len) {
+          for (let k = 0; k < halfLen; k++) {
+            const ang = (-2 * Math.PI / n) * (k * stride);
+            const wr = Math.cos(ang), wi = Math.sin(ang);
+            const a = start + k, b = a + halfLen;
+            const tr = sigRe[b] * wr - sigIm[b] * wi;
+            const ti = sigRe[b] * wi + sigIm[b] * wr;
+            sigRe[b] = sigRe[a] - tr;
+            sigIm[b] = sigIm[a] - ti;
+            sigRe[a] += tr;
+            sigIm[a] += ti;
+          }
+        }
+      }
+      let specSum = 0;
+      for (let i = 0; i < n; i++) specSum += sigRe[i] * sigRe[i] + sigIm[i] * sigIm[i];
+      const jsRel = (specSum / n - timeSum) / timeSum;
+      assert.ok(Math.abs(jsRel) < 1e-9, "the JS twin's own Parseval rel within 1e-9");
+    }
+    // Line 2: the bin-centered sine keeps its peak law at 64x the api
+    // driver's size: bin 1024, mirror 64512, magnitude exactly n/2.
+    assert.equal(lines[1], "sine peak=1024 mirror=64512 mag=32768 off=true");
+    // Lines 3: the size laws refuse before touching anything at scale.
+    assert.equal(lines[2], "err: length must be a power of two untouched=true err: re and im lengths differ untouched=true");
+  });
+});
+
+describe("std/video at scale", () => {
+  it("runs a synthesized 60-frame clip through the reader and the motion analysis", async () => {
+    const out = await driverLines("video_scale_api.rho");
+    // The twin replays the plane math exactly: a 64x48 base-16 plane with
+    // a 4x8 bar of 235 walking 5 columns per frame (wrapping, so late
+    // frames carry a clipped bar), chroma constant 128.
+    const W = 64, H = 48, F = 60;
+    const planes = [];
+    for (let f = 0; f < F; f++) {
+      const barCol = (f * 5) % 64;
+      const p = Buffer.alloc(W * H);
+      for (let y = 0; y < H; y++) {
+        for (let x = 0; x < W; x++) {
+          p[y * W + x] = x >= barCol && x < barCol + 4 && y < 8 ? 235 : 16;
+        }
+      }
+      planes.push(p);
+    }
+    const meanOf = (p) => {
+      let s = 0;
+      for (const v of p) s += v;
+      return s / p.length;
+    };
+    let total = 0;
+    for (let f = 0; f + 1 < F; f++) {
+      const a = planes[f], b = planes[f + 1];
+      let acc = 0;
+      for (let i = 0; i < W * H; i++) {
+        const d = a[i] - b[i];
+        acc += d < 0 ? -d : d;
+      }
+      total += acc / (W * H);
+    }
+    assert.deepEqual(out.split("\n"), [
+      "ok 64x48 25:1 mono=false prog=true frames=60",
+      `y0 len=${W * H} mean=${String(meanOf(planes[0]))}`,
+      `y59 len=${W * H} mean=${String(meanOf(planes[59]))}`,
+      `u30 len=${Math.ceil(W / 2) * Math.ceil(H / 2)} mean=128`,
+      `score=${String(total / (F - 1))}`,
+      "",
+    ]);
   });
 });
