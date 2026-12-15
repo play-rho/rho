@@ -3624,6 +3624,11 @@ describe("std/time", () => {
       "err trailing characters@20",
       "err bad separator@22", // +02 with no minutes
       "err bad offset minutes@23", // +02:60
+      "err bad offset hours@20", // +ab:00: the hours field is not numeric
+      "err bad offset minutes@23", // +02:xy: the minutes field is not numeric
+      "err bad offset hours@20", // +99:00: hour 99 is past 23
+      "err bad offset minutes@23", // +02:99: minute 99 is past 59
+      "err bad zone@19", // a stray character where Z or +/-hh:mm belongs
       "rt n=8000 bad=0", // the dense format->parse round trip
       "offRt bad=0", // every whole-minute offset round trips through itself
       "",

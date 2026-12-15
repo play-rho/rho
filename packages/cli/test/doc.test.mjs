@@ -475,4 +475,27 @@ describe("rho doc --builtins", () => {
       assert.match(run.stderr, /--builtins/);
     });
   });
+
+  it("--out writes the builtin reference to the file; stdout stays clean", async () => {
+    await inScratch(async (dir) => {
+      const outPath = join(dir, "sub", "builtins.md");
+      const run = rho("doc", "--builtins", "--out", outPath);
+      assert.equal(run.status, 0, run.stderr);
+      // The count is UTF-8 bytes (the reference is not all ASCII, so a JS
+      // string length would not do).
+      assert.equal(run.stdout, `wrote ${outPath} (${readFileSync(outPath).length} bytes)\n`);
+      // The file carries the complete tables, same as the stdout render.
+      const written = readFileSync(outPath, "utf8");
+      for (const fn of RHO_BUILTIN_FUNCTIONS) {
+        assert.ok(written.includes(`### \`${fn.name}\``), `missing function ${fn.name}`);
+      }
+      const viaStdout = rho("doc", "--builtins");
+      assert.equal(viaStdout.status, 0, viaStdout.stderr);
+      assert.equal(written, viaStdout.stdout, "--out's file and stdout mode must render identically");
+      // Determinism across repeated --out runs.
+      const again = rho("doc", "--builtins", "--out", outPath);
+      assert.equal(again.status, 0);
+      assert.equal(readFileSync(outPath, "utf8"), written);
+    });
+  });
 });

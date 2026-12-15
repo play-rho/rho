@@ -1086,6 +1086,100 @@ impl Large {
     );
   });
 
+  it("wraps inside a closure-literal argument before breaking the call's argument list", () => {
+    // The printer's preference order on an overlong call holding a closure:
+    // the closure's own body breaks first (the head line stays at 96
+    // columns), and the argument list itself stays on the head line.
+    assertWellFormatted(
+      `fn main() -> i32 {
+  let r = someOuterCall______________________(firstArg_____________________, fn(x: i32) -> i32 { return x * someMultiplierValue______________________ + someOffsetValue______________________; }, 3);
+  r
+}
+`,
+      `fn main() -> i32 {
+  let r = someOuterCall______________________(firstArg_____________________, fn(x: i32) -> i32 {
+    return x * someMultiplierValue______________________ + someOffsetValue______________________;
+  }, 3);
+  r
+}
+`,
+    );
+  });
+
+  it("wraps a struct-literal argument inside an already-broken call", () => {
+    // Wrap inside wrap: the outer argument list breaks one level, and the
+    // struct literal breaks its fields one level deeper.
+    assertWellFormatted(
+      `fn main() -> i32 {
+  let p = registerPoint______________________(someTag_______________________, PointX____________ { xCoordinateValue____________: oneValue_________________, yCoordinateValue_________: 2 }, 9);
+  p
+}
+`,
+      `fn main() -> i32 {
+  let p = registerPoint______________________(
+    someTag_______________________,
+    PointX____________ {
+      xCoordinateValue____________: oneValue_________________,
+      yCoordinateValue_________: 2,
+    },
+    9,
+  );
+  p
+}
+`,
+    );
+  });
+
+  it("keeps an overlong match arm body on one line (no break point in an arm)", () => {
+    // A match arm body is an expression with no comma/operator break the
+    // printer may take, so a 132-column arm stays exactly as written and IS
+    // the formatted form — the same law as the huge-string-literal fallback.
+    const src = `fn main() -> i32 {
+  match value {
+    0 => someLongArmBodyExpression______________________________(argumentOne_____________________, argumentTwo____________________),
+    _ => 0,
+  }
+}
+`;
+    const result = formatResult(src);
+    assert.equal(result.changed, false, "the overlong arm is in formatted form");
+    assertWellFormatted(src, src);
+  });
+
+  it("keeps an unbreakable field-access chain exactly as written", () => {
+    // A `.field.field.field` chain offers no group to break: a 190-column
+    // line formats unchanged and idempotently, losing nothing.
+    const src = `fn main() -> i32 {
+  let w = alphaService______________________.betaField_________________________.gammaField_________________________.deltaField_________________________.epsilonField_________________________;
+  w
+}
+`;
+    const result = formatResult(src);
+    assert.equal(result.changed, false, "the unbreakable chain is in formatted form");
+    assertWellFormatted(src, src);
+  });
+
+  it("an overlong call chain's only group is its final call's argument list", () => {
+    // PINNED WART, not a law: a `.m().m().m()` chain has no chain break, so
+    // the printer's only group left to split is the final call's — here an
+    // EMPTY argument list. The split gains nothing (the first line stays at
+    // 184 columns) but the output is stable and idempotent. A printer fix
+    // that leaves an empty call's parens intact must update this pin.
+    assertWellFormatted(
+      `fn main() -> i32 {
+  let w = alphaService______________________.betaStep________________________().gammaStep________________________().deltaStep________________________().epsilon________________________();
+  w
+}
+`,
+      `fn main() -> i32 {
+  let w = alphaService______________________.betaStep________________________().gammaStep________________________().deltaStep________________________().epsilon________________________(
+  );
+  w
+}
+`,
+    );
+  });
+
   it("keeps a line of exactly 100 columns and breaks one of 101", () => {
     const atWidth = `fn main() -> i32 {
   let ok = a____________________________________ && b____________________________________ && c_____;

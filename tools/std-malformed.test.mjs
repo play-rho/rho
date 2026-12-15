@@ -97,6 +97,27 @@ describe("std malformed inputs (json/csv/ini/wav failure modes)", () => {
     assert.ok(lines.j11.endsWith("]]]]"));
   });
 
+  it("json reports every number-grammar refusal at its own offset", () => {
+    assert.equal(lines.j13, "ERR expected a digit in number@1");
+    assert.equal(lines.j14, "ERR leading zero in number@1");
+    assert.equal(lines.j15, "ERR expected a digit after '.'@2");
+    assert.equal(lines.j16, "ERR expected a digit in exponent@3");
+  });
+
+  it("json rejects a non-low second escape, a lone low surrogate, and a raw control byte", () => {
+    // `\ud800` followed by `\u0041` (a normal escape, not a low surrogate)
+    // points at the SECOND escape (i+6), unlike the not-an-escape case at i.
+    assert.equal(lines.j17, "ERR high surrogate not followed by low surrogate@7");
+    assert.equal(lines.j18, "ERR lone low surrogate escape@1");
+    assert.equal(lines.j19, "ERR unescaped control character in string@2");
+  });
+
+  it("json rejects trailing characters, a non-string key, and a key missing its colon", () => {
+    assert.equal(lines.j20, "ERR trailing characters after value@2");
+    assert.equal(lines.j21, "ERR expected object key string@1");
+    assert.equal(lines.j22, "ERR expected ':' after object key@5");
+  });
+
   // --- csv: BOM skipped, raw CRLF keeps \r as data, strictness ----------
   it("csv skips a UTF-8 BOM", () => {
     assert.equal(lines.c1, "ok r=2 [a,b] [1,2]");
@@ -129,6 +150,11 @@ describe("std malformed inputs (json/csv/ini/wav failure modes)", () => {
 
   it("csv handles a 3000-byte field", () => {
     assert.match(lines.c9, /^ok r=1 \[x,y{3000}\]$/);
+  });
+
+  it("csv rejects text after a quoted field's closing quote", () => {
+    // `a,"b"x`: the x after `"b"` closed is the error, at its own column.
+    assert.equal(lines.c10, "ERR 1:6: unexpected text after closing quote");
   });
 
   // --- ini: CRLF accepted, duplicate keys last-wins, quote discipline ---
