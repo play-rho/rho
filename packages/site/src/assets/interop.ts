@@ -369,9 +369,13 @@ export function mountInterop(): void {
         module_.wasm,
         {
           name: row.name,
-          params: row.params.map((param) => ({ kind: param.kind, ...(param.name !== undefined ? { name: param.name } : {}) })),
+          // The ABI's scalar members carry a `name` the compound members
+          // lack, so the guard is an `in` check: that is the one narrowing
+          // TypeScript accepts across a union whose members disagree on the
+          // property existing at all.
+          params: row.params.map((param) => ({ kind: param.kind, ...("name" in param && param.name !== undefined ? { name: param.name } : {}) })),
           ...(row.result !== undefined
-            ? { result: { kind: row.result.kind, ...(row.result.name !== undefined ? { name: row.result.name } : {}) } }
+            ? { result: { kind: row.result.kind, ...("name" in row.result && row.result.name !== undefined ? { name: row.result.name } : {}) } }
             : {}),
           args: parsed.values,
         },

@@ -1281,6 +1281,29 @@ footer a:hover {
   font-size: 0.85rem;
 }
 
+/* The std picker at the end of the tab strip: a compact select in the
+   tabs' own visual register, so discovery costs no extra row. */
+.pg-std-pick {
+  max-width: 190px;
+  padding: 4px 24px 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--panel);
+  /* Muted, not faint: the picker's label is readable text, so it holds the
+     4.5:1 floor on the panel in both themes. */
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 0.8rem;
+  cursor: pointer;
+  text-overflow: ellipsis;
+}
+
+.pg-std-pick:hover,
+.pg-std-pick:focus-visible {
+  color: var(--text);
+  border-color: var(--border-strong);
+}
+
 .pg-tab-note {
   color: var(--err);
   font-size: 0.8rem;
@@ -2074,7 +2097,9 @@ footer a:hover {
   padding: 14px 18px;
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  background: color-mix(in srgb, var(--panel) 55%, transparent);
+  /* Opaque panel, not the translucent mix: this is long body copy, and the
+     muted ink needs a solid surface to hold the 4.5:1 floor in both themes. */
+  background: var(--panel);
   color: var(--muted);
   font-size: 0.9rem;
 }

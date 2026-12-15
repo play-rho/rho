@@ -7,7 +7,13 @@
  */
 import { describe, it, afterEach } from "node:test";
 import assert from "node:assert/strict";
-import { ensureStdImports, stdImportsOf, stdUnitFileName } from "../src/assets/std-units.ts";
+import {
+  closeStdUnits,
+  ensureStdImports,
+  STD_UNITS,
+  stdImportsOf,
+  stdUnitFileName,
+} from "../src/assets/std-units.ts";
 
 /** The fake `assets/std/` directory the stubbed fetch serves from. */
 const UNITS = new Map([
@@ -120,8 +126,19 @@ describe("ensureStdImports", () => {
     assert.equal(failures.length, 1);
     assert.equal(failures[0].unit, "std/no-such-unit");
     assert.match(failures[0].message, /std\/no-such-unit.*404/);
+    assert.equal(failures[0].kind, "loadFailed", "the failure carries its structure");
+    assert.equal(failures[0].status, 404);
+    assert.deepEqual(failures[0].close, [], "a name far from every unit suggests none");
     assert.ok(files.has("std/hex.rho"), "the healthy import still fetched");
     assert.ok(!files.has("std/no-such-unit.rho"), "the bogus unit registered nothing");
+  });
+
+  it("a misspelled unit's failure names the close std units", async () => {
+    const files = new Map([["main.rho", ""]]);
+    const failures = await ensureStdImports('import "std/jsn";\n', files);
+    assert.equal(failures.length, 1);
+    assert.deepEqual(failures[0].close, ["std/json"]);
+    assert.match(failures[0].message, /close std units: std\/json/);
   });
 
   it("reports an import that is neither std nor a project path as a failure", async () => {
@@ -130,6 +147,7 @@ describe("ensureStdImports", () => {
     assert.equal(failures.length, 1);
     assert.equal(failures[0].unit, "std/../../escape.rho");
     assert.match(failures[0].message, /neither a std unit nor a project file/);
+    assert.equal(failures[0].kind, "notStd", "the refusal carries its structure too");
     assert.equal(requested.length, 0, "the hostile path must not reach fetch");
   });
 
@@ -162,6 +180,51 @@ describe("ensureStdImports", () => {
     assert.deepEqual(failures, []);
     assert.equal(requested.length, 0, "the unit is already in the map, under any spelling");
     assert.equal(files.get("std/hex.rho"), "pub fn mine() -> i32 {\n  9\n}\n");
+  });
+});
+
+
+describe("closeStdUnits", () => {
+  it("names the close spelling of a misspelled unit", () => {
+    assert.deepEqual(closeStdUnits("std/jsn"), ["std/json"]);
+    assert.deepEqual(closeStdUnits("std/jsn.rho"), ["std/json"]);
+    assert.deepEqual(closeStdUnits("std/heks"), ["std/hex"]);
+  });
+
+  it("matches by prefix in either direction, best distance first", () => {
+    assert.deepEqual(closeStdUnits("std/js"), ["std/json"]);
+    assert.ok(closeStdUnits("std/bitsetx").includes("std/bitset"));
+    // Two candidates at the same distance arrive in the list's own order.
+    const close = closeStdUnits("std/txt");
+    assert.ok(close.includes("std/text"));
+  });
+
+  it("answers nothing for a name far from every unit", () => {
+    assert.deepEqual(closeStdUnits("std/no-such-unit"), []);
+    assert.deepEqual(closeStdUnits("std/qqqqqqqq"), []);
+  });
+
+  it("accepts the bare stem and the legacy spelling too", () => {
+    assert.deepEqual(closeStdUnits("jsn"), ["std/json"]);
+    assert.deepEqual(closeStdUnits("../std/jsn.rho"), ["std/json"]);
+  });
+});
+
+describe("STD_UNITS", () => {
+  it("is the lawed list: non-empty, unique, no .rho suffixes", () => {
+    assert.ok(STD_UNITS.length >= 30, "the library's units are all listed");
+    assert.deepEqual([...new Set(STD_UNITS)], [...STD_UNITS], "no duplicates");
+    for (const unit of STD_UNITS) {
+      assert.match(unit, /^[\w-]+$/, `${unit} must be a bare stem`);
+    }
+  });
+
+  it("drives the suggestions: every close match is a listed unit", async () => {
+    for (const name of ["std/jsn", "std/heks", "std/srt", "std/textx"]) {
+      for (const suggestion of closeStdUnits(name)) {
+        assert.ok(STD_UNITS.includes(suggestion.slice(4)), `${suggestion} must be a listed unit`);
+      }
+    }
   });
 });
 

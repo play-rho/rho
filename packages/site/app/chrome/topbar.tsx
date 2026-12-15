@@ -300,7 +300,9 @@ export function Topbar({ page }: { page: PageId }) {
                 lineHeight: 1.4,
                 resize: "none",
                 overflow: "auto",
-                outline: "none",
+                // No inline outline here: the stylesheet's
+                // textarea:focus-visible rule owns the focus indicator, and
+                // an inline "none" would strand keyboard users.
               }}
             />
             <button className="btn btn-primary" id="run" type="button" data-i18n="pg.run">

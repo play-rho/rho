@@ -664,6 +664,21 @@ for (const [page, data] of pages) {
   pages.set(page, { ...data, body: decorate(data.body, inlineSources) });
 }
 
+/* The examples gallery: every example's heading carries its own anchor
+   (`ex-<stem>`) so the search index can land on the example itself, not
+   just its group (postprocess.mjs reads these back into search-index.json). */
+{
+  const data = pages.get("examples");
+  pages.set("examples", {
+    ...data,
+    body: data.body.replace(
+      /<h3 data-example-title="([^"]+)">/g,
+      (match, file) =>
+        `<h3 id="ex-${file.replace(/\.rho$/, "").replace(/[^\w-]/g, "-")}" data-example-title="${file}">`,
+    ),
+  });
+}
+
 /* The landing page's teaser: the declarations card shows what `rho build
    --web` generates for the very module in the card beside it. */
 {

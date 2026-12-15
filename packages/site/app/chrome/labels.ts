@@ -7,7 +7,7 @@
 
 import type { Lang } from "../../src/assets/i18n";
 
-const LABELS: Record<Lang, Record<string, string>> = {
+export const LABELS: Record<Lang, Record<string, string>> = {
   en: {
     search: "Search",
     themeToLight: "Switch to the light theme",
@@ -18,6 +18,7 @@ const LABELS: Record<Lang, Record<string, string>> = {
     emptyQuery: "Type to search the site's pages.",
     hint: "↑↓ choose · enter open · esc close",
     results: "results",
+    indexError: "The search index did not load ({status}).",
   },
   zh: {
     search: "搜索",
@@ -29,6 +30,7 @@ const LABELS: Record<Lang, Record<string, string>> = {
     emptyQuery: "输入文字，搜索全站页面。",
     hint: "↑↓ 选择 · enter 打开 · esc 关闭",
     results: "条结果",
+    indexError: "搜索索引加载失败（{status}）。",
   },
 };
 
