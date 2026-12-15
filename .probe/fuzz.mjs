@@ -495,7 +495,7 @@ function genStringProgram(r) {
     main += `  for c in s {\n    x0 += 1;\n  }\n`;
   }
   if (r.chance(0.3)) {
-    main += `  let g = match s.char_at(0) {\n    Some(c) => c as i32 / 32,\n    None => 0,\n  };\n  x0 += g % 5;\n`;
+    main += `  let g = match s.charAt(0) {\n    Some(c) => c as i32 / 32,\n    None => 0,\n  };\n  x0 += g % 5;\n`;
   }
   main += `  return x0;\n}\n`;
   return sprinkleComment(r, main);

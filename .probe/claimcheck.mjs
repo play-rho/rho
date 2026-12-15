@@ -104,7 +104,7 @@ fn sumArr(v: json::Json) -> i32 {
 }
 
 fn main() -> i32 {
-  let parsed = json::parse("[3, 14, 159]".into_bytes());
+  let parsed = json::parse("[3, 14, 159]".intoBytes());
   match parsed {
     Ok(v) => {
       return sumArr(v);
@@ -229,15 +229,15 @@ const P = [
   // String character access: iteration, char-indexed lookup, char vs byte
   // counts, the snapshot law, and Bytes keys hashing/comparing by content.
   ["string/for-accents", 'fn main() -> i32 {\n  let mut n = 0;\n  for c in "héllo" {\n    n += c as i32 / 100;\n  }\n  return n;\n}\n', "", 6],
-  ["string/char-at-none", 'fn main() -> i32 {\n  let s = "héllo";\n  match s.char_at(1) {\n    Some(c) => {\n      return c as i32;\n    }\n    None => {\n      return 0;\n    }\n  }\n}\n', "", 233],
-  ["string/char-at-out-of-range", 'fn main() -> i32 {\n  let s = "hé";\n  match s.char_at(2) {\n    Some(_) => {\n      return 1;\n    }\n    None => {\n      return 2;\n    }\n  }\n}\n', "", 2],
-  ["string/chars-count-vs-len", 'fn main() -> i32 {\n  let s = "😀😀";\n  return s.chars_count() * 100 + s.len();\n}\n', "", 208],
+  ["string/char-at-none", 'fn main() -> i32 {\n  let s = "héllo";\n  match s.charAt(1) {\n    Some(c) => {\n      return c as i32;\n    }\n    None => {\n      return 0;\n    }\n  }\n}\n', "", 233],
+  ["string/char-at-out-of-range", 'fn main() -> i32 {\n  let s = "hé";\n  match s.charAt(2) {\n    Some(_) => {\n      return 1;\n    }\n    None => {\n      return 2;\n    }\n  }\n}\n', "", 2],
+  ["string/chars-count-vs-len", 'fn main() -> i32 {\n  let s = "😀😀";\n  return s.charsCount() * 100 + s.len();\n}\n', "", 208],
   ["string/chars-snapshot", 'fn main() -> i32 {\n  let cs = "aé😀".chars();\n  return cs.len() * 10 + cs.get(1) as i32 / 100;\n}\n', "", 32],
   // The string header's ASCII flag (bit 31 of the capacity word) must tell
-  // the truth at every construction site: char_at(i) answers the same
-  // character the chars() snapshot yields at i for every index, chars_count
+  // the truth at every construction site: charAt(i) answers the same
+  // character the chars() snapshot yields at i for every index, charsCount
   // answers the enumeration count, and out-of-range or negative indexes stay
-  // None. A flag wrongly set on non-ASCII bytes breaks char_at's index math
+  // None. A flag wrongly set on non-ASCII bytes breaks charAt's index math
   // and turns these arms red; a flag left clear only costs the walk.
   // Sites: literals (ASCII, mixed script, astral, combining marks), the
   // concat fold, the in-place += growth in both flag directions,
@@ -248,7 +248,7 @@ const P = [
   let n = cs.len();
   let mut i = 0;
   while i < n {
-    match s.char_at(i) {
+    match s.charAt(i) {
       Some(c) => {
         if c != cs.get(i) {
           return -1;
@@ -260,13 +260,13 @@ const P = [
     }
     i += 1;
   }
-  match s.char_at(n) {
+  match s.charAt(n) {
     Some(_) => {
       return -1;
     }
     None => {}
   }
-  match s.char_at(-1) {
+  match s.charAt(-1) {
     Some(_) => {
       return -1;
     }
@@ -296,7 +296,7 @@ fn main() -> i32 {
   // (6 bytes in a capacity-8 object) leaves spare capacity, so the last
   // append lands IN PLACE on a heap string whose flag is set — the flag
   // rewrite under the copy is what clears it. A stale flag would make
-  // char_at read é's bytes (0xc3 0xa9) instead of the character here.
+  // charAt read é's bytes (0xc3 0xa9) instead of the character here.
   let mut v = "ab";
   v += "cd";
   v += "ef";
@@ -319,7 +319,7 @@ fn main() -> i32 {
   let n = cs.len();
   let mut i = 0;
   while i < n {
-    match s.char_at(i) {
+    match s.charAt(i) {
       Some(c) => {
         if c != cs.get(i) {
           return -1;
@@ -376,7 +376,7 @@ fn main() -> i32 {
   let n = cs.len();
   let mut i = 0;
   while i < n {
-    match s.char_at(i) {
+    match s.charAt(i) {
       Some(c) => {
         if c != cs.get(i) {
           return -1;
@@ -403,19 +403,19 @@ fn main() -> i32 {
   // Unicode escapes: \uXXXX (exactly four hex digits) and \u{...} (one to six)
   // decode to the same scalars as the written characters; the brace form
   // reaches astral code points, and char literals take both forms.
-  ["escape/u-four-digit", 'fn main() -> i32 {\n  let s = "\\u00e9\\u00C9";\n  if s != "éÉ" {\n    return 1;\n  }\n  return s.len() * 10 + s.chars_count();\n}\n', "", 42],
-  ["escape/u-brace-astral", 'fn main() -> i32 {\n  let s = "\\u{1F600}";\n  if s.len() != 4 || s.chars_count() != 1 {\n    return 1;\n  }\n  if s != "😀" {\n    return 2;\n  }\n  return 7;\n}\n', "", 7],
+  ["escape/u-four-digit", 'fn main() -> i32 {\n  let s = "\\u00e9\\u00C9";\n  if s != "éÉ" {\n    return 1;\n  }\n  return s.len() * 10 + s.charsCount();\n}\n', "", 42],
+  ["escape/u-brace-astral", 'fn main() -> i32 {\n  let s = "\\u{1F600}";\n  if s.len() != 4 || s.charsCount() != 1 {\n    return 1;\n  }\n  if s != "😀" {\n    return 2;\n  }\n  return 7;\n}\n', "", 7],
   ["escape/u-char-literal", 'fn main() -> i32 {\n  let c = \'\\u{2949}\';\n  let d = \'\\u2949\';\n  if c != d {\n    return 1;\n  }\n  return c as i32 / 10569;\n}\n', "", 1],
   ["escape/u-interp", 'fn main() -> i32 {\n  let s = "\\u{41}${1 + 1}\\u0042";\n  if s == "A2B" {\n    return 1;\n  }\n  return 0;\n}\n', "", 1],
   // string <-> bytes: strict from_bytes is None on any ill-formed byte
   // (overlong C0 80, surrogate ED A0 80, above U+10FFFF F4 90 80 80,
   // truncated E2 82 at the end) and Some on clean text; lossy replaces with
   // one U+FFFD per MAXIMAL ill-formed subsequence (C0 80 -> two, ED A0 80 ->
-  // three, truncated F0 9F 98 at end -> one); into_bytes moves the bytes and
+  // three, truncated F0 9F 98 at end -> one); intoBytes moves the bytes and
   // the strict form round-trips them.
   ["str/from-bytes-strict", 'fn main() -> i32 {\n  let mut g = bytes_new();\n  g.push(104);\n  g.push(105);\n  let mut bad = bytes_new();\n  bad.push(0xc0);\n  bad.push(0x80);\n  let mut trunc = bytes_new();\n  trunc.push(0xe2);\n  trunc.push(0x82);\n  let ok = match string::from_bytes(g) {\n    Some(s) => {\n      if s == "hi" {\n        1\n      } else {\n        0\n      }\n    }\n    None => 0,\n  };\n  let no1 = match string::from_bytes(bad) {\n    Some(_) => 1,\n    None => 0,\n  };\n  let no2 = match string::from_bytes(trunc) {\n    Some(_) => 1,\n    None => 0,\n  };\n  return ok * 100 + no1 * 10 + no2;\n}\n', "", 100],
   ["str/from-bytes-lossy", 'fn main() -> i32 {\n  let mut c080 = bytes_new();\n  c080.push(0xc0);\n  c080.push(0x80);\n  let mut eda080 = bytes_new();\n  eda080.push(0xed);\n  eda080.push(0xa0);\n  eda080.push(0x80);\n  let mut trunc = bytes_new();\n  trunc.push(0xf0);\n  trunc.push(0x9f);\n  trunc.push(0x98);\n  let a = string::from_bytes_lossy(c080).len();\n  let b = string::from_bytes_lossy(eda080).len();\n  let c = string::from_bytes_lossy(trunc).len();\n  return a * 100 + b * 10 + c;\n}\n', "", 693],
-  ["str/into-bytes-roundtrip", 'fn main() -> i32 {\n  let s = "héllo 😀";\n  let b = s.into_bytes();\n  if b.len() != 11 {\n    return 1;\n  }\n  match string::from_bytes(b) {\n    Some(t) => {\n      if t == s {\n        return 7;\n      }\n      return 2;\n    }\n    None => {\n      return 3;\n    }\n  }\n}\n', "", 7],
+  ["str/into-bytes-roundtrip", 'fn main() -> i32 {\n  let s = "héllo 😀";\n  let b = s.intoBytes();\n  if b.len() != 11 {\n    return 1;\n  }\n  match string::from_bytes(b) {\n    Some(t) => {\n      if t == s {\n        return 7;\n      }\n      return 2;\n    }\n    None => {\n      return 3;\n    }\n  }\n}\n', "", 7],
   ["bytes/map-key-content-eq", 'fn main() -> i32 {\n  let mut m: Map[Bytes, i32] = map_new();\n  let mut k1 = bytes_new();\n  k1.push(104);\n  let mut k2 = bytes_new();\n  k2.push(104);\n  m.set(k1, 5);\n  m.set(k2, 7);\n  let mut probe = bytes_new();\n  probe.push(104);\n  match m.get(probe) {\n    Some(v) => {\n      return m.len() * 10 + v;\n    }\n    None => {\n      return 0;\n    }\n  }\n}\n', "", 17],
   // Bytes index write: `b[i] = v` overwrites one byte in place (the store
   // keeps the value's low eight bits, push's law), the 0/255 edges read back
@@ -1130,8 +1130,8 @@ fn main() -> i32 {
   // Classification: the IEEE categories via the four bool methods. NaN fails
   // every comparison; the infinities are their own category (is_normal false);
   // \u00b10 and subnormals fail is_normal; every other finite value passes.
-  ["fclass/f64-edges", 'fn main() -> i64 {\n  let nan = 0.0 / 0.0;\n  let inf = 1.0 / 0.0;\n  let ninf = -1.0 / 0.0;\n  let nz = -0.0;\n  let sub = f64_from_bits(1i64);\n  let one = 1.0;\n  return (if nan.is_nan() { 1i64 } else { 0i64 })\n    + (if nan.is_finite() { 10i64 } else { 0i64 })\n    + (if inf.is_infinite() { 100i64 } else { 0i64 })\n    + (if ninf.is_infinite() { 1000i64 } else { 0i64 })\n    + (if ninf.is_normal() { 10000i64 } else { 0i64 })\n    + (if sub.is_normal() { 100000i64 } else { 0i64 })\n    + (if sub.is_finite() { 1000000i64 } else { 0i64 })\n    + (if nz.is_normal() { 10000000i64 } else { 0i64 })\n    + (if nz.is_finite() { 100000000i64 } else { 0i64 })\n    + (if one.is_normal() { 1000000000i64 } else { 0i64 });\n}\n', "", 1101001101],
-  ["fclass/f32-edges", 'fn main() -> i32 {\n  let nan = 0.0f32 / 0.0f32;\n  let inf = 1.0f32 / 0.0f32;\n  let sub = f32_from_bits(1i32);\n  let big = f32_from_bits(2139095039i32);\n  return (if nan.is_nan() { 1 } else { 0 })\n    + (if nan.is_infinite() { 10 } else { 0 })\n    + (if inf.is_infinite() { 100 } else { 0 })\n    + (if inf.is_finite() { 1000 } else { 0 })\n    + (if sub.is_normal() { 10000 } else { 0 })\n    + (if sub.is_finite() { 100000 } else { 0 })\n    + (if big.is_normal() { 1000000 } else { 0 });\n}\n', "", 1100101],
+  ["fclass/f64-edges", 'fn main() -> i64 {\n  let nan = 0.0 / 0.0;\n  let inf = 1.0 / 0.0;\n  let ninf = -1.0 / 0.0;\n  let nz = -0.0;\n  let sub = f64_from_bits(1i64);\n  let one = 1.0;\n  return (if nan.isNaN() { 1i64 } else { 0i64 })\n    + (if nan.is_finite() { 10i64 } else { 0i64 })\n    + (if inf.isInfinite() { 100i64 } else { 0i64 })\n    + (if ninf.isInfinite() { 1000i64 } else { 0i64 })\n    + (if ninf.is_normal() { 10000i64 } else { 0i64 })\n    + (if sub.is_normal() { 100000i64 } else { 0i64 })\n    + (if sub.is_finite() { 1000000i64 } else { 0i64 })\n    + (if nz.is_normal() { 10000000i64 } else { 0i64 })\n    + (if nz.is_finite() { 100000000i64 } else { 0i64 })\n    + (if one.is_normal() { 1000000000i64 } else { 0i64 });\n}\n', "", 1101001101],
+  ["fclass/f32-edges", 'fn main() -> i32 {\n  let nan = 0.0f32 / 0.0f32;\n  let inf = 1.0f32 / 0.0f32;\n  let sub = f32_from_bits(1i32);\n  let big = f32_from_bits(2139095039i32);\n  return (if nan.isNaN() { 1 } else { 0 })\n    + (if nan.isInfinite() { 10 } else { 0 })\n    + (if inf.isInfinite() { 100 } else { 0 })\n    + (if inf.is_finite() { 1000 } else { 0 })\n    + (if sub.is_normal() { 10000 } else { 0 })\n    + (if sub.is_finite() { 100000 } else { 0 })\n    + (if big.is_normal() { 1000000 } else { 0 });\n}\n', "", 1100101],
   // Checked arithmetic (the std/checked unit, compiled as a real multi-file
   // project through compileProject + the on-disk import resolver): the
   // driver sums 22 boundary flags — 1 = every call answered the documented

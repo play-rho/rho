@@ -194,7 +194,7 @@ describe("strings: for over a string", () => {
       `
       fn main() -> i32 {
         let s = read_line();
-        return s.chars_count();
+        return s.charsCount();
       }
     `,
       2,
@@ -207,8 +207,8 @@ describe("strings: for over a string", () => {
       `
       fn main() -> i32 {
         let s = read_line();
-        let a = s.char_at(0);
-        let b = s.char_at(1);
+        let a = s.charAt(0);
+        let b = s.charAt(1);
         match a {
           Some(ca) => {
             match b {
@@ -277,7 +277,7 @@ describe("strings: chars()", () => {
         for c in cs {
           sum += c as i32;
         }
-        return sum + t.chars_count();
+        return sum + t.charsCount();
       }
     `,
       97 + 98 + 99 + 4,
@@ -296,13 +296,13 @@ describe("strings: chars()", () => {
   });
 });
 
-describe("strings: char_at()", () => {
+describe("strings: charAt()", () => {
   it("indexes by characters, not bytes", async () => {
     await runMain(
       `
       fn main() -> i32 {
         let s = "héllo";
-        match s.char_at(1) {
+        match s.charAt(1) {
           Some(c) => {
             if c == 'é' {
               return 1;
@@ -324,7 +324,7 @@ describe("strings: char_at()", () => {
       `
       fn main() -> i32 {
         let s = "a😀b";
-        match s.char_at(2) {
+        match s.charAt(2) {
           Some(c) => {
             if c == 'b' {
               return 1;
@@ -345,7 +345,7 @@ describe("strings: char_at()", () => {
     await runMain(
       `
       fn probe(s: string, i: i32) -> i32 {
-        match s.char_at(i) {
+        match s.charAt(i) {
           Some(_) => {
             return 1;
           }
@@ -384,13 +384,13 @@ describe("strings: char_at()", () => {
   });
 });
 
-describe("strings: chars_count()", () => {
+describe("strings: charsCount()", () => {
   it("counts scalars where len() counts bytes", async () => {
     await runMain(
       `
       fn main() -> i32 {
         let s = "héllo";
-        return s.chars_count() * 100 + s.len();
+        return s.charsCount() * 100 + s.len();
       }
     `,
       5 * 100 + 6,
@@ -402,7 +402,7 @@ describe("strings: chars_count()", () => {
       `
       fn main() -> i32 {
         let s = "😀😀";
-        return s.chars_count() * 100 + s.len();
+        return s.charsCount() * 100 + s.len();
       }
     `,
       2 * 100 + 8,
@@ -410,7 +410,7 @@ describe("strings: chars_count()", () => {
   });
 
   it("counts zero for the empty string", async () => {
-    await runMain(`fn main() -> i32 { return "".chars_count(); }`, 0);
+    await runMain(`fn main() -> i32 { return "".charsCount(); }`, 0);
   });
 
   it("agrees with chars().len() on invalid input too", async () => {
@@ -421,7 +421,7 @@ describe("strings: chars_count()", () => {
       fn main() -> i32 {
         let s = read_line();
         let cs = s.chars();
-        return s.chars_count() * 10 + cs.len();
+        return s.charsCount() * 10 + cs.len();
       }
     `,
       3 * 10 + 3,
@@ -434,11 +434,11 @@ describe("strings: chars_count()", () => {
 });
 
 describe("strings: type checking", () => {
-  it("rejects char_at with a non-i32 index", () => {
+  it("rejects charAt with a non-i32 index", () => {
     reject(
       `fn main() -> i32 {
         let s = "ab";
-        match s.char_at("x") {
+        match s.charAt("x") {
           Some(_) => {
             return 1;
           }
@@ -447,7 +447,7 @@ describe("strings: type checking", () => {
           }
         }
       }`,
-      "String.char_at index",
+      "String.charAt index",
     );
   });
 
@@ -475,7 +475,7 @@ describe("strings: \\u unicode escapes end to end", () => {
         if four != "éÉ" {
           return 2;
         }
-        return four.len() * 10 + four.chars_count();
+        return four.len() * 10 + four.charsCount();
       }`,
       42,
     );
@@ -486,7 +486,7 @@ describe("strings: \\u unicode escapes end to end", () => {
       `
       fn main() -> i32 {
         let s = "\\u{1F600}";
-        if s.len() != 4 || s.chars_count() != 1 {
+        if s.len() != 4 || s.charsCount() != 1 {
           return 1;
         }
         if s != "\u{1F600}" {
@@ -564,7 +564,7 @@ describe("strings: string <-> bytes conversions", () => {
             if s != "é€😀" {
               return 5;
             }
-            return s.len() * 10 + s.chars_count();
+            return s.len() * 10 + s.charsCount();
           }
           None => {
             return 6;
@@ -662,24 +662,24 @@ describe("strings: string <-> bytes conversions", () => {
       `
       fn main() -> i32 {
         let s = "héllo 😀";
-        let t = string::from_bytes_lossy(s.into_bytes());
+        let t = string::from_bytes_lossy(s.intoBytes());
         if t != s {
           return 1;
         }
-        return t.chars_count();
+        return t.charsCount();
       }`,
       7,
     );
   });
 
-  // into_bytes: the string's bytes move into a fresh Bytes of the exact
+  // intoBytes: the string's bytes move into a fresh Bytes of the exact
   // length, the string is consumed, and from_bytes accepts them back.
-  it("into_bytes moves the bytes and from_bytes round-trips them", async () => {
+  it("intoBytes moves the bytes and from_bytes round-trips them", async () => {
     await runMain(
       `
       fn main() -> i32 {
         let s = "héllo 😀";
-        let b = s.into_bytes();
+        let b = s.intoBytes();
         if b.len() != 11 {
           return 1;
         }
@@ -697,7 +697,7 @@ describe("strings: string <-> bytes conversions", () => {
           }
         }
         let u = "plain";
-        let c = u.into_bytes();
+        let c = u.intoBytes();
         if c.len() != 5 || c.get(0) != 112 {
           return 5;
         }
@@ -709,13 +709,13 @@ describe("strings: string <-> bytes conversions", () => {
 
   // The qualified spelling the builtins doc prints compiles and agrees with
   // the method form byte for byte (same str_into_bytes builtin underneath).
-  it("string::into_bytes is the qualified spelling of the method form", async () => {
+  it("string::intoBytes is the qualified spelling of the method form", async () => {
     await runMain(
       `
       fn main() -> i32 {
-        let qualified = string::into_bytes("hi");
+        let qualified = string::intoBytes("hi");
         let s = "hi";
-        let method = s.into_bytes();
+        let method = s.intoBytes();
         if qualified.len() != method.len() {
           return 1;
         }
@@ -726,7 +726,7 @@ describe("strings: string <-> bytes conversions", () => {
           }
           i += 1;
         }
-        if string::into_bytes("").len() != 0 {
+        if string::intoBytes("").len() != 0 {
           return 3;
         }
         return qualified.len();
@@ -735,10 +735,10 @@ describe("strings: string <-> bytes conversions", () => {
     );
   });
 
-  it("rejects string::into_bytes with wrong arity or a bytes argument", () => {
+  it("rejects string::intoBytes with wrong arity or a bytes argument", () => {
     reject(
       `fn main() -> i32 {
-        match string::into_bytes() {
+        match string::intoBytes() {
           Some(_) => {
             return 1;
           }
@@ -747,15 +747,15 @@ describe("strings: string <-> bytes conversions", () => {
           }
         }
       }`,
-      "string::into_bytes expects 1 argument",
+      "string::intoBytes expects 1 argument",
     );
     reject(
       `fn main() -> i32 {
         let mut b = bytes_new();
         b.push(65);
-        return string::into_bytes(b).len();
+        return string::intoBytes(b).len();
       }`,
-      "string::into_bytes string",
+      "string::intoBytes string",
     );
   });
 
@@ -790,9 +790,9 @@ describe("strings: string <-> bytes conversions", () => {
     reject(
       `fn main() -> i32 {
         let s = "x";
-        return s.into_bytes(1).len();
+        return s.intoBytes(1).len();
       }`,
-      "type 'string' has no method 'into_bytes'",
+      "type 'string' has no method 'intoBytes'",
     );
   });
 });

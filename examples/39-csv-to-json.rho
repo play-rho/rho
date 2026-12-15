@@ -50,9 +50,9 @@ fn rowJson(
   };
   let celsius = round1((parsed? - 32.0) * 5.0 / 9.0);
   let members: Array[json::Member] = [
-    json::Member { key: "time".into_bytes(), val: json::Json::Str(timeB) },
-    json::Member { key: "station".into_bytes(), val: json::Json::Str(stationB) },
-    json::Member { key: "temp_c".into_bytes(), val: json::Json::Float(celsius) },
+    json::Member { key: "time".intoBytes(), val: json::Json::Str(timeB) },
+    json::Member { key: "station".intoBytes(), val: json::Json::Str(stationB) },
+    json::Member { key: "temp_c".intoBytes(), val: json::Json::Float(celsius) },
   ];
   match string::from_bytes(stationB) {
     Option::Some(name) => {
@@ -93,7 +93,7 @@ fn main() -> i32 {
   // it carries a comma. What a plain split-on-comma would mangle, the
   // CSV unit's plan reads exactly.
   let table = "time,station,temp_f\n0900,alpha,68.5\n0905,\"beta, east\",77.2\n0910,alpha,64.1";
-  let src = table.into_bytes();
+  let src = table.intoBytes();
   match toDoc(src) {
     Result::Ok(out) => {
       println("rows  : ${out.1} records, ${out.2} stations");

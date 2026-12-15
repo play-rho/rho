@@ -52,7 +52,7 @@ fn sumArr(v: json::Json) -> i32 {
 }
 
 fn main() -> i32 {
-  let parsed = json::parse("[3, 14, 159]".into_bytes());
+  let parsed = json::parse("[3, 14, 159]".intoBytes());
   match parsed {
     Ok(v) => {
       println(sumArr(v));

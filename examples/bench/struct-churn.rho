@@ -1,4 +1,4 @@
-// title: struct_churn(50_000)
+// title: structChurn(50_000)
 // expect: 1250125000
 
 struct Node {
@@ -6,7 +6,7 @@ struct Node {
   weight: i32,
 }
 
-fn struct_churn(n: i32) -> i32 {
+fn structChurn(n: i32) -> i32 {
   let mut acc = 0;
   let mut current = Node { id: 0, weight: 0 };
   let mut i = 1;
@@ -19,5 +19,5 @@ fn struct_churn(n: i32) -> i32 {
 }
 
 fn main() -> i32 {
-  struct_churn(50_000)
+  structChurn(50_000)
 }

@@ -397,6 +397,30 @@ describe("LSP diagnostics (didOpen / didChange / didClose)", () => {
     assert.deepEqual(published.diagnostics, []);
   });
 
+  it("publishes the naming lint as a warning with its code", () => {
+    const h = createHarness();
+    const uri = "file:///workspace/snake.rho";
+    h.notify("textDocument/didOpen", {
+      textDocument: {
+        uri,
+        languageId: "rho",
+        version: 1,
+        text: "fn text_sub(s: string) -> i32 {\n  return s.len();\n}\n\nfn main() -> i32 {\n  text_sub(\"ab\");\n  0\n}\n",
+      },
+    });
+
+    const published = h.lastDiagnostics(uri);
+    assert.ok(published !== undefined);
+    const diag = published.diagnostics.find((d) => d.code === "W0201");
+    assert.ok(diag !== undefined, `expected a W0201 in: ${JSON.stringify(published.diagnostics)}`);
+    assert.equal(diag.severity, DiagnosticSeverity.Warning);
+    assert.equal(diag.source, "rho");
+    assert.match(diag.message, /'text_sub' carries an underscore/);
+    assert.match(diag.message, /spec\/style\.md's naming laws/);
+    assert.equal(diag.range.start.line, 0);
+    assert.equal(diag.range.start.character, 3);
+  });
+
   it("publishes accurate 0-based diagnostics for type errors and clears on fix/close", () => {
     const h = createHarness();
     const brokenUri = "file:///workspace/broken.rho";
@@ -3284,15 +3308,15 @@ describe("LSP completion: receiver methods", () => {
     assert.deepEqual(stringItems.map((item) => item.label), [
       "len",
       "chars",
-      "char_at",
-      "chars_count",
-      "into_bytes",
+      "charAt",
+      "charsCount",
+      "intoBytes",
     ]);
     assert.equal(stringItems[0]!.kind, CompletionItemKind.Method);
     assert.equal(stringItems[0]!.detail, "fn len() -> i32");
     assert.equal(stringItems[1]!.detail, "fn chars() -> Array[char]");
-    assert.equal(stringItems[3]!.detail, "fn chars_count() -> i32");
-    assert.equal(stringItems[4]!.detail, "fn into_bytes() -> Bytes");
+    assert.equal(stringItems[3]!.detail, "fn charsCount() -> i32");
+    assert.equal(stringItems[4]!.detail, "fn intoBytes() -> Bytes");
 
     const arrayItems = completionsAt(h, positionOf(METHODS_SOURCE, "push", "a."));
     assert.deepEqual(arrayItems.map((item) => item.label), [
@@ -3687,8 +3711,8 @@ describe("LSP float surface: completions and hover", () => {
       "min",
       "max",
       "copysign",
-      "is_nan",
-      "is_infinite",
+      "isNaN",
+      "isInfinite",
       "is_finite",
       "is_normal",
       "toBits",
@@ -3697,7 +3721,7 @@ describe("LSP float surface: completions and hover", () => {
     assert.equal(items[0]!.detail, "fn sqrt() -> f64");
     assert.equal(items[6]!.detail, "fn min(y: f64) -> f64");
     assert.equal(items[8]!.detail, "fn copysign(y: f64) -> f64");
-    assert.equal(items[9]!.detail, "fn is_nan() -> bool");
+    assert.equal(items[9]!.detail, "fn isNaN() -> bool");
     assert.equal(items[13]!.detail, "fn toBits() -> i64");
 
     // The documentation states the wasm laws the checker's comment pins.
@@ -3727,8 +3751,8 @@ describe("LSP float surface: completions and hover", () => {
       "min",
       "max",
       "copysign",
-      "is_nan",
-      "is_infinite",
+      "isNaN",
+      "isInfinite",
       "is_finite",
       "is_normal",
       "toBits",
@@ -3737,7 +3761,7 @@ describe("LSP float surface: completions and hover", () => {
     assert.equal(items[1]!.detail, "fn abs() -> f32");
     assert.equal(items[6]!.detail, "fn min(y: f32) -> f32");
     assert.equal(items[8]!.detail, "fn copysign(y: f32) -> f32");
-    assert.equal(items[9]!.detail, "fn is_nan() -> bool");
+    assert.equal(items[9]!.detail, "fn isNaN() -> bool");
     // The f32 toBits reinterprets into an i32, not an i64.
     assert.equal(items[13]!.detail, "fn toBits() -> i32");
   });
@@ -3802,15 +3826,15 @@ describe("LSP float surface: completions and hover", () => {
       "min",
       "max",
       "copysign",
-      "is_nan",
-      "is_infinite",
+      "isNaN",
+      "isInfinite",
       "is_finite",
       "is_normal",
       "toBits",
     ]);
     assert.ok(f64Items.every((item) => item.kind === CompletionItemKind.Method));
     assert.equal(f64Items[0]!.detail, "fn sqrt() -> f64");
-    assert.equal(f64Items[9]!.detail, "fn is_nan() -> bool");
+    assert.equal(f64Items[9]!.detail, "fn isNaN() -> bool");
     assert.equal(f64Items[13]!.detail, "fn toBits() -> i64");
 
     const f32Items = h.request("textDocument/completion", {
@@ -3818,7 +3842,7 @@ describe("LSP float surface: completions and hover", () => {
       position: dotOf("  let s = y."),
     }).result as CompletionItem[];
     assert.equal(f32Items[1]!.detail, "fn abs() -> f32");
-    assert.equal(f32Items[9]!.detail, "fn is_nan() -> bool");
+    assert.equal(f32Items[9]!.detail, "fn isNaN() -> bool");
     assert.equal(f32Items[13]!.detail, "fn toBits() -> i32");
   });
 

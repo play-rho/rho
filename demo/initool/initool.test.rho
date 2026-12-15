@@ -102,12 +102,12 @@ fn main() -> i32 {
   }
 
   // B. Errors, each with its position.
-  jsonCase("no equals", "just a line\n".into_bytes());
-  jsonCase("empty key", "= value\n".into_bytes());
-  jsonCase("empty section", "[]\n".into_bytes());
-  jsonCase("text after section", "[a] oops\n".into_bytes());
-  jsonCase("unterminated quote", "k = \"open\n".into_bytes());
-  jsonCase("text after value", "k = \"v\" oops\n".into_bytes());
+  jsonCase("no equals", "just a line\n".intoBytes());
+  jsonCase("empty key", "= value\n".intoBytes());
+  jsonCase("empty section", "[]\n".intoBytes());
+  jsonCase("text after section", "[a] oops\n".intoBytes());
+  jsonCase("unterminated quote", "k = \"open\n".intoBytes());
+  jsonCase("text after value", "k = \"v\" oops\n".intoBytes());
 
   // C. Duplicate keys keep the first position and the last value; a
   // reopened section merges into its first position.
@@ -156,11 +156,11 @@ fn main() -> i32 {
   // D. The output format, checked against the real JSON library: the
   // document shape reparses and round-trips byte-exactly.
   let doc = "{\"\":{\"k\":\"v\"},\"s\":{\"n\":\"1\"}}";
-  let rt = json::parse(doc.into_bytes());
+  let rt = json::parse(doc.intoBytes());
   let mut rtOk = false;
   match rt {
     Result::Ok(v) => {
-      rtOk = json::bytesEqual(json::serialize(v), doc.into_bytes());
+      rtOk = json::bytesEqual(json::serialize(v), doc.intoBytes());
     },
     Result::Err(_) => {},
   }

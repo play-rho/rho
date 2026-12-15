@@ -12,7 +12,7 @@ fn main() -> i32 {
       wide += 1;
     }
   }
-  match s.char_at(1) {
+  match s.charAt(1) {
     Some(c) => {
       return n + wide * 10 + c as i32 / 100;
     },

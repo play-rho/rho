@@ -11,7 +11,7 @@
 // back as `Result::Err(HexErr { msg, pos })`, following std/parse's
 // `ParseErr` shape; `pos` is the CHARACTER index into the input string
 // where the failure sits:
-// - odd length: "odd length", at `pos = chars_count(s)` — the index one
+// - odd length: "odd length", at `pos = charsCount(s)` — the index one
 //   past the last character, where the missing digit would have to be;
 // - a character outside 0-9 a-f A-F: "invalid hex digit", at its index.
 // Both digits of a pair accept either case, mixed freely ("Ff" is 0xFF);

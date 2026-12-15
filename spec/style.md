@@ -28,10 +28,14 @@ through `rho build --web`.
   the builtin constructor spellings (`Array.new()`, `Map.new()`,
   `Set.new()`, `Bytes.new()` — prefer these over the legacy bare
   `array_new`-family builtins, which remain accepted aliases).
-- Legacy spellings scheduled for the camelCase rename (the standard
-  library still answers them): `char_at`, `chars_count`, `is_nan`,
-  `is_infinite`, `into_bytes`. New code writes the camelCase form once
-  it lands; the rename is the rename lane's, not each caller's.
+- The camelCase rename landed: the five legacy method spellings
+  (`char_at`, `chars_count`, `is_nan`, `is_infinite`, `into_bytes`) no
+  longer answer — code writes `charAt`, `charsCount`, `isNaN`,
+  `isInfinite`, `intoBytes`. The bare snake builtins (`str_len`,
+  `array_new`, …) stay as accepted aliases, and `is_finite` /
+  `is_normal` remain their method spelling for now. The checker's
+  naming lint (W0201) warns on the underscore shapes this section
+  outlaws.
 
 ## Files and imports
 
@@ -86,9 +90,9 @@ through `rho build --web`.
 
 - Formatting is enforced mechanically (`rho fmt --check` and the test
   suites that re-format every example).
-- Naming is convention in 0.1.x: the compiler does not yet warn when a
-  function is written `char_at`-style or a type is written `SCREAMING`.
-  A `W`-family naming lint (camelCase functions and locals, PascalCase
-  types and enum members, lower-case file stems) is planned; this
-  section says so only until that lint lands, and the lint's warning
-  will cite this file's rules.
+- Naming is checked by the compiler's naming lint, warning `W0201`: an
+  underscore inside a function, method, parameter or local name; a type,
+  trait or enum member that is not PascalCase with acronyms capitalized
+  once. The warning cites this file's naming laws and never fails a
+  compile — naming stays convention in 0.1.x, reported rather than
+  rejected. File and module names stay with the project driver.

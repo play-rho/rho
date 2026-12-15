@@ -605,7 +605,7 @@ describe("float intrinsics: checker rejections", () => {
   });
 });
 
-describe("float classification: is_nan / is_infinite / is_finite / is_normal", () => {
+describe("float classification: isNaN / isInfinite / is_finite / is_normal", () => {
   const rejects = (source: string, needle: string): void => {
     const res = check(source);
     assert.equal(res.ok, false, "expected the program to be rejected");
@@ -614,7 +614,7 @@ describe("float classification: is_nan / is_infinite / is_finite / is_normal", (
       JSON.stringify(res.diagnostics),
     );
   };
-  // The classification laws (see FLOAT_CLASS_OPS in checker.ts): is_nan is
+  // The classification laws (see FLOAT_CLASS_OPS in checker.ts): isNaN is
   // f != f; the other three compare abs(f) against the exact boundary —
   // +inf for the infinite/finite pair, the smallest normal for is_normal.
   const refClass = (bits: bigint, width: 32 | 64): [boolean, boolean, boolean, boolean] => {
@@ -649,7 +649,7 @@ describe("float classification: is_nan / is_infinite / is_finite / is_normal", (
     it(`f64 ${name} (0x${bits.toString(16)}) classifies bit-exact`, async () => {
       const lit = `f64_from_bits(${i64Lit(bits)})`;
       const got = await runI64(
-        `fn main() -> i64 { let x = ${lit}; return (if x.is_nan() { 1i64 } else { 0i64 }) + (if x.is_infinite() { 10i64 } else { 0i64 }) + (if x.is_finite() { 100i64 } else { 0i64 }) + (if x.is_normal() { 1000i64 } else { 0i64 }); }`,
+        `fn main() -> i64 { let x = ${lit}; return (if x.isNaN() { 1i64 } else { 0i64 }) + (if x.isInfinite() { 10i64 } else { 0i64 }) + (if x.is_finite() { 100i64 } else { 0i64 }) + (if x.is_normal() { 1000i64 } else { 0i64 }); }`,
       );
       const [nan, inf, fin, normal] = refClass(bits, 64);
       const want = (nan ? 1n : 0n) + (inf ? 10n : 0n) + (fin ? 100n : 0n) + (normal ? 1000n : 0n);
@@ -676,7 +676,7 @@ describe("float classification: is_nan / is_infinite / is_finite / is_normal", (
     it(`f32 ${name} (0x${bits.toString(16)}) classifies bit-exact`, async () => {
       const lit = `f32_from_bits(${i32Lit(bits)})`;
       const got = await runI32(
-        `fn main() -> i32 { let x = ${lit}; return (if x.is_nan() { 1 } else { 0 }) + (if x.is_infinite() { 10 } else { 0 }) + (if x.is_finite() { 100 } else { 0 }) + (if x.is_normal() { 1000 } else { 0 }); }`,
+        `fn main() -> i32 { let x = ${lit}; return (if x.isNaN() { 1 } else { 0 }) + (if x.isInfinite() { 10 } else { 0 }) + (if x.is_finite() { 100 } else { 0 }) + (if x.is_normal() { 1000 } else { 0 }); }`,
       );
       const [nan, inf, fin, normal] = refClass(BigInt(bits >>> 0), 32);
       const want = (nan ? 1 : 0) + (inf ? 10 : 0) + (fin ? 100 : 0) + (normal ? 1000 : 0);
@@ -685,15 +685,15 @@ describe("float classification: is_nan / is_infinite / is_finite / is_normal", (
   }
 
   it("rejects classification with arguments", () => {
-    rejects(`fn main() -> i32 { let x = 1.5; return x.is_nan(1.0); }`, "expects 0 argument");
+    rejects(`fn main() -> i32 { let x = 1.5; return x.isNaN(1.0); }`, "expects 0 argument");
     rejects(`fn main() -> i32 { let x = 1.5f32; return x.is_finite(1.0f32); }`, "expects 0 argument");
   });
 
   it("rejects classification on a non-float receiver", () => {
-    rejects(`fn main() -> i32 { let i = 3; return i.is_nan(); }`, "no method");
+    rejects(`fn main() -> i32 { let i = 3; return i.isNaN(); }`, "no method");
   });
 
   it("rejects classification method values", () => {
-    rejects(`fn main() -> i32 { let x = 1.5; let g = x.is_nan; return 0; }`, "method values");
+    rejects(`fn main() -> i32 { let x = 1.5; let g = x.isNaN; return 0; }`, "method values");
   });
 });

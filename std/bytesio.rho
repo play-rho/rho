@@ -16,8 +16,8 @@
 //
 // THE EXHAUSTED-TO-RESULT RULE. No function on this module ever traps. A
 // read that would touch a byte outside `0..len(buf)` fails with
-// `Result::Err(BIOErr { msg, pos })`, where `pos` is the cursor position the
-// failed read was ASKED at (not the first missing byte). `BIOErr` follows
+// `Result::Err(BioErr { msg, pos })`, where `pos` is the cursor position the
+// failed read was ASKED at (not the first missing byte). `BioErr` follows
 // std/parse's `ParseErr` shape (message + position), and `?` propagates it
 // like any rho error. A negative `pos` is out of range by definition.
 //
@@ -57,13 +57,13 @@
 
 // ------------------------------------------------------------- errors --
 
-pub struct BIOErr {
+pub struct BioErr {
   msg: string,
   pos: i32,
 }
 
-fn fail(msg: string, pos: i32) -> BIOErr {
-  BIOErr { msg: msg, pos: pos }
+fn fail(msg: string, pos: i32) -> BioErr {
+  BioErr { msg: msg, pos: pos }
 }
 
 // Is `pos` a valid start for a read of `n` bytes over `b`? One comparison
@@ -93,7 +93,7 @@ pub fn exhausted(b: Bytes, pos: i32) -> bool {
 /// Move the cursor to `to` and return it, or fail when `to` is outside
 /// `0..len(buf)` (seeking exactly to the end is legal — that is the exhausted
 /// cursor, and the next read reports `exhausted`).
-pub fn seek(b: Bytes, pos: i32, to: i32) -> Result[i32, BIOErr] {
+pub fn seek(b: Bytes, pos: i32, to: i32) -> Result[i32, BioErr] {
   if to < 0 || to > b.len() {
     return Result::Err(fail("seek out of range", pos));
   }
@@ -102,7 +102,7 @@ pub fn seek(b: Bytes, pos: i32, to: i32) -> Result[i32, BIOErr] {
 
 /// Advance the cursor by `n`; fails under the same rule as a read of `n`
 /// bytes at `pos`.
-pub fn skip(b: Bytes, pos: i32, n: i32) -> Result[i32, BIOErr] {
+pub fn skip(b: Bytes, pos: i32, n: i32) -> Result[i32, BioErr] {
   if n < 0 {
     return Result::Err(fail("negative skip", pos));
   }
@@ -139,7 +139,7 @@ pub fn loadBE(b: Bytes, pos: i32, n: i32) -> i64 {
 // ------------------------------------------------------------- readers --
 
 /// One byte at `pos`, 0..255, as i32.
-pub fn readU8(b: Bytes, pos: i32) -> Result[(i32, i32), BIOErr] {
+pub fn readU8(b: Bytes, pos: i32) -> Result[(i32, i32), BioErr] {
   if !fits(b, pos, 1) {
     return Result::Err(fail("exhausted", pos));
   }
@@ -147,7 +147,7 @@ pub fn readU8(b: Bytes, pos: i32) -> Result[(i32, i32), BIOErr] {
 }
 
 /// One byte sign-extended to i32: 0x80 reads as -128.
-pub fn readI8(b: Bytes, pos: i32) -> Result[(i32, i32), BIOErr] {
+pub fn readI8(b: Bytes, pos: i32) -> Result[(i32, i32), BioErr] {
   let (v, next) = readU8(b, pos)?;
   let sv = if v >= 0x80 {
     v - 0x100
@@ -158,7 +158,7 @@ pub fn readI8(b: Bytes, pos: i32) -> Result[(i32, i32), BIOErr] {
 }
 
 /// Two bytes little-endian, 0..65535.
-pub fn readU16LE(b: Bytes, pos: i32) -> Result[(i32, i32), BIOErr] {
+pub fn readU16LE(b: Bytes, pos: i32) -> Result[(i32, i32), BioErr] {
   if !fits(b, pos, 2) {
     return Result::Err(fail("exhausted", pos));
   }
@@ -166,7 +166,7 @@ pub fn readU16LE(b: Bytes, pos: i32) -> Result[(i32, i32), BIOErr] {
 }
 
 /// Two bytes big-endian, 0..65535.
-pub fn readU16BE(b: Bytes, pos: i32) -> Result[(i32, i32), BIOErr] {
+pub fn readU16BE(b: Bytes, pos: i32) -> Result[(i32, i32), BioErr] {
   if !fits(b, pos, 2) {
     return Result::Err(fail("exhausted", pos));
   }
@@ -175,7 +175,7 @@ pub fn readU16BE(b: Bytes, pos: i32) -> Result[(i32, i32), BIOErr] {
 }
 
 /// Two bytes little-endian, sign-extended: 0xFF 0xFF is -1, not 65535.
-pub fn readI16LE(b: Bytes, pos: i32) -> Result[(i32, i32), BIOErr] {
+pub fn readI16LE(b: Bytes, pos: i32) -> Result[(i32, i32), BioErr] {
   let (v, next) = readU16LE(b, pos)?;
   let sv = if v >= 0x8000 {
     v - 0x10000
@@ -186,7 +186,7 @@ pub fn readI16LE(b: Bytes, pos: i32) -> Result[(i32, i32), BIOErr] {
 }
 
 /// Two bytes big-endian, sign-extended.
-pub fn readI16BE(b: Bytes, pos: i32) -> Result[(i32, i32), BIOErr] {
+pub fn readI16BE(b: Bytes, pos: i32) -> Result[(i32, i32), BioErr] {
   let (v, next) = readU16BE(b, pos)?;
   let sv = if v >= 0x8000 {
     v - 0x10000
@@ -197,7 +197,7 @@ pub fn readI16BE(b: Bytes, pos: i32) -> Result[(i32, i32), BIOErr] {
 }
 
 /// Four bytes little-endian as the two's-complement i32 the bits spell.
-pub fn readU32LE(b: Bytes, pos: i32) -> Result[(i32, i32), BIOErr] {
+pub fn readU32LE(b: Bytes, pos: i32) -> Result[(i32, i32), BioErr] {
   if !fits(b, pos, 4) {
     return Result::Err(fail("exhausted", pos));
   }
@@ -206,7 +206,7 @@ pub fn readU32LE(b: Bytes, pos: i32) -> Result[(i32, i32), BIOErr] {
 }
 
 /// Four bytes big-endian as the two's-complement i32 the bits spell.
-pub fn readU32BE(b: Bytes, pos: i32) -> Result[(i32, i32), BIOErr] {
+pub fn readU32BE(b: Bytes, pos: i32) -> Result[(i32, i32), BioErr] {
   if !fits(b, pos, 4) {
     return Result::Err(fail("exhausted", pos));
   }
@@ -217,17 +217,17 @@ pub fn readU32BE(b: Bytes, pos: i32) -> Result[(i32, i32), BIOErr] {
 /// Signed intent alias of readU32LE: the four bits are already the
 /// two's-complement i32 (see the module header), so this is the same read;
 /// it exists so a decoder can spell its types honestly.
-pub fn readI32LE(b: Bytes, pos: i32) -> Result[(i32, i32), BIOErr] {
+pub fn readI32LE(b: Bytes, pos: i32) -> Result[(i32, i32), BioErr] {
   readU32LE(b, pos)
 }
 
 /// Signed intent alias of readU32BE.
-pub fn readI32BE(b: Bytes, pos: i32) -> Result[(i32, i32), BIOErr] {
+pub fn readI32BE(b: Bytes, pos: i32) -> Result[(i32, i32), BioErr] {
   readU32BE(b, pos)
 }
 
 /// Eight bytes little-endian as the two's-complement i64 the bits spell.
-pub fn readU64LE(b: Bytes, pos: i32) -> Result[(i64, i32), BIOErr] {
+pub fn readU64LE(b: Bytes, pos: i32) -> Result[(i64, i32), BioErr] {
   if !fits(b, pos, 8) {
     return Result::Err(fail("exhausted", pos));
   }
@@ -236,7 +236,7 @@ pub fn readU64LE(b: Bytes, pos: i32) -> Result[(i64, i32), BIOErr] {
 }
 
 /// Eight bytes big-endian as the two's-complement i64 the bits spell.
-pub fn readU64BE(b: Bytes, pos: i32) -> Result[(i64, i32), BIOErr] {
+pub fn readU64BE(b: Bytes, pos: i32) -> Result[(i64, i32), BioErr] {
   if !fits(b, pos, 8) {
     return Result::Err(fail("exhausted", pos));
   }
@@ -245,19 +245,19 @@ pub fn readU64BE(b: Bytes, pos: i32) -> Result[(i64, i32), BIOErr] {
 }
 
 /// Signed intent alias of readU64LE (rho's i64 is already signed).
-pub fn readI64LE(b: Bytes, pos: i32) -> Result[(i64, i32), BIOErr] {
+pub fn readI64LE(b: Bytes, pos: i32) -> Result[(i64, i32), BioErr] {
   readU64LE(b, pos)
 }
 
 /// Signed intent alias of readU64BE.
-pub fn readI64BE(b: Bytes, pos: i32) -> Result[(i64, i32), BIOErr] {
+pub fn readI64BE(b: Bytes, pos: i32) -> Result[(i64, i32), BioErr] {
   readU64BE(b, pos)
 }
 
 /// `n` bytes from `pos`, copied into a NEW `Bytes`. `n` of zero succeeds with
 /// an empty buffer at a valid cursor (including the exhausted one); a
 /// negative `n` is "negative length" at the asking position.
-pub fn readBytes(b: Bytes, pos: i32, n: i32) -> Result[(Bytes, i32), BIOErr] {
+pub fn readBytes(b: Bytes, pos: i32, n: i32) -> Result[(Bytes, i32), BioErr] {
   if n < 0 {
     return Result::Err(fail("negative length", pos));
   }

@@ -210,7 +210,7 @@ export const RHO_BUILTIN_FUNCTIONS: readonly BuiltinFunctionInfo[] = [
   },
   {
     name: "str_into_bytes",
-    detail: "fn string::into_bytes(s: string) -> Bytes",
+    detail: "fn string::intoBytes(s: string) -> Bytes",
     documentation:
       "Move the string's UTF-8 bytes into a fresh Bytes buffer of the exact byte length and consume the string. The bytes were always well-formed UTF-8, so the move is the whole story; string::from_bytes accepts them back.",
   },
@@ -381,11 +381,11 @@ export interface BuiltinMethodSpec {
 export const STRING_METHODS: readonly BuiltinMethodSpec[] = [
   { name: "len", signature: "fn len() -> i32", builtin: "str_len" },
   { name: "chars", signature: "fn chars() -> Array[char]", builtin: "str_chars" },
-  { name: "char_at", signature: "fn char_at(index: i32) -> Option[char]", builtin: "str_char_at" },
-  { name: "chars_count", signature: "fn chars_count() -> i32", builtin: "str_chars_count" },
+  { name: "charAt", signature: "fn charAt(index: i32) -> Option[char]", builtin: "str_char_at" },
+  { name: "charsCount", signature: "fn charsCount() -> i32", builtin: "str_chars_count" },
   {
-    name: "into_bytes",
-    signature: "fn into_bytes() -> Bytes",
+    name: "intoBytes",
+    signature: "fn intoBytes() -> Bytes",
     builtin: "str_into_bytes",
   },
 ];
@@ -503,13 +503,13 @@ export const F64_METHODS: readonly BuiltinMethodSpec[] = [
     documentation: "The magnitude of `self` carrying the sign bit of `y`.",
   },
   {
-    name: "is_nan",
-    signature: "fn is_nan() -> bool",
+    name: "isNaN",
+    signature: "fn isNaN() -> bool",
     documentation: "True exactly for NaN (every payload); `f != f`.",
   },
   {
-    name: "is_infinite",
-    signature: "fn is_infinite() -> bool",
+    name: "isInfinite",
+    signature: "fn isInfinite() -> bool",
     documentation: "True for +inf and -inf only.",
   },
   {
@@ -583,13 +583,13 @@ export const F32_METHODS: readonly BuiltinMethodSpec[] = [
     documentation: "The magnitude of `self` carrying the sign bit of `y`.",
   },
   {
-    name: "is_nan",
-    signature: "fn is_nan() -> bool",
+    name: "isNaN",
+    signature: "fn isNaN() -> bool",
     documentation: "True exactly for NaN (every payload); `f != f`.",
   },
   {
-    name: "is_infinite",
-    signature: "fn is_infinite() -> bool",
+    name: "isInfinite",
+    signature: "fn isInfinite() -> bool",
     documentation: "True for +inf and -inf only.",
   },
   {

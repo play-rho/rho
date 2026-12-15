@@ -12,9 +12,9 @@
 // READER. The cursor is an explicit `bitPos: i32` (the bit index from the
 // start of the buffer; bit 0 is the first bit of byte 0), the same
 // caller-carries law as std/bytesio. Every read returns the value AND the
-// position after it (`Result[(i64, i32), BIOErr]` tuples; the i32-narrow
-// readers are `Result[(i32, i32), BIOErr]`), errors reuse bytesio's
-// `BIOErr { msg, pos }` with `pos` = the bitPos the failed read was asked
+// position after it (`Result[(i64, i32), BioErr]` tuples; the i32-narrow
+// readers are `Result[(i32, i32), BioErr]`), errors reuse bytesio's
+// `BioErr { msg, pos }` with `pos` = the bitPos the failed read was asked
 // at. No function traps: a read that would touch a bit at or past
 // `8 * len(buf)` — or a negative width, or a negative cursor — fails with
 // "exhausted". Because the cursor arithmetic runs in i32, the validated
@@ -247,9 +247,9 @@ pub fn bitsAlign(bitPos: i32) -> i32 {
 /// of the window, so the returned i32 holds the bits as a big-endian field
 /// value (two's complement when n = 32). Advances the cursor to
 /// bitPos + n on success; fails without touching it otherwise.
-pub fn readBitsMSB(b: Bytes, bitPos: i32, n: i32) -> Result[(i32, i32), bytesio::BIOErr] {
+pub fn readBitsMSB(b: Bytes, bitPos: i32, n: i32) -> Result[(i32, i32), bytesio::BioErr] {
   if n < 0 || n > 32 {
-    return Result::Err(bytesio::BIOErr { msg: "bit width out of range", pos: bitPos });
+    return Result::Err(bytesio::BioErr { msg: "bit width out of range", pos: bitPos });
   }
   let (v, next) = read64MSB(b, bitPos, n)?;
   Result::Ok((v as i32, next))
@@ -257,34 +257,34 @@ pub fn readBitsMSB(b: Bytes, bitPos: i32, n: i32) -> Result[(i32, i32), bytesio:
 
 /// Read `n` bits LSB-first (n in 0..=32): the first bit read is bit 0 of the
 /// value, so the returned i32 holds the bits as a little-endian field value.
-pub fn readBitsLSB(b: Bytes, bitPos: i32, n: i32) -> Result[(i32, i32), bytesio::BIOErr] {
+pub fn readBitsLSB(b: Bytes, bitPos: i32, n: i32) -> Result[(i32, i32), bytesio::BioErr] {
   if n < 0 || n > 32 {
-    return Result::Err(bytesio::BIOErr { msg: "bit width out of range", pos: bitPos });
+    return Result::Err(bytesio::BioErr { msg: "bit width out of range", pos: bitPos });
   }
   let (v, next) = read64LSB(b, bitPos, n)?;
   Result::Ok((v as i32, next))
 }
 
 /// Read `n` bits MSB-first as i64 (n in 0..=64).
-pub fn readBits64MSB(b: Bytes, bitPos: i32, n: i32) -> Result[(i64, i32), bytesio::BIOErr] {
+pub fn readBits64MSB(b: Bytes, bitPos: i32, n: i32) -> Result[(i64, i32), bytesio::BioErr] {
   read64MSB(b, bitPos, n)
 }
 
 /// Read `n` bits LSB-first as i64 (n in 0..=64).
-pub fn readBits64LSB(b: Bytes, bitPos: i32, n: i32) -> Result[(i64, i32), bytesio::BIOErr] {
+pub fn readBits64LSB(b: Bytes, bitPos: i32, n: i32) -> Result[(i64, i32), bytesio::BioErr] {
   read64LSB(b, bitPos, n)
 }
 
 // Cursor validation shared by every read: width in range, cursor
 // non-negative, and the whole field inside the buffer. Returns the total
 // bit count on success (the callers recompute nothing).
-fn checkRange(b: Bytes, bitPos: i32, n: i32, max: i32) -> Result[i32, bytesio::BIOErr] {
+fn checkRange(b: Bytes, bitPos: i32, n: i32, max: i32) -> Result[i32, bytesio::BioErr] {
   if n < 0 || n > max {
-    return Result::Err(bytesio::BIOErr { msg: "bit width out of range", pos: bitPos });
+    return Result::Err(bytesio::BioErr { msg: "bit width out of range", pos: bitPos });
   }
   let total = 8 * b.len();
   if bitPos < 0 || total - n < bitPos {
-    return Result::Err(bytesio::BIOErr { msg: "exhausted", pos: bitPos });
+    return Result::Err(bytesio::BioErr { msg: "exhausted", pos: bitPos });
   }
   Result::Ok(total)
 }
@@ -292,7 +292,7 @@ fn checkRange(b: Bytes, bitPos: i32, n: i32, max: i32) -> Result[i32, bytesio::B
 // The MSB read. Widths up to 39 bits fit one five-byte big-endian load;
 // wider reads split into a high part and a 32-bit low part (one recursion
 // deep, never more).
-fn read64MSB(b: Bytes, bitPos: i32, n: i32) -> Result[(i64, i32), bytesio::BIOErr] {
+fn read64MSB(b: Bytes, bitPos: i32, n: i32) -> Result[(i64, i32), bytesio::BioErr] {
   let _ = checkRange(b, bitPos, n, 64)?;
   if n > 39 {
     let (hi, mid) = read64MSB(b, bitPos, n - 32)?;
@@ -317,7 +317,7 @@ fn read64MSB(b: Bytes, bitPos: i32, n: i32) -> Result[(i64, i32), bytesio::BIOEr
 
 // The LSB read. Symmetric: up to 39 bits from one five-byte little-endian
 // load, wider reads split into a 32-bit low part and a high part.
-fn read64LSB(b: Bytes, bitPos: i32, n: i32) -> Result[(i64, i32), bytesio::BIOErr] {
+fn read64LSB(b: Bytes, bitPos: i32, n: i32) -> Result[(i64, i32), bytesio::BioErr] {
   let _ = checkRange(b, bitPos, n, 64)?;
   if n > 39 {
     let (lo, mid) = read64LSB(b, bitPos, 32)?;

@@ -4038,7 +4038,7 @@ class Lowerer {
         emitCall("rho_str_from_bytes", [args[0]!.index, strictArg.index, optTypeId.index, optSize.index]);
         return;
       }
-      // s.into_bytes(): the bytes move into a fresh Bytes buffer, the string
+      // s.intoBytes(): the bytes move into a fresh Bytes buffer, the string
       // is consumed.
       case "str_into_bytes": {
         const args = evalArgs();
@@ -4376,7 +4376,7 @@ class Lowerer {
         return;
       }
       // The classification methods answer bool from the IEEE categories, with
-      // the laws pinned on FLOAT_CLASS_OPS in checker.ts: `is_nan` is f != f
+      // the laws pinned on FLOAT_CLASS_OPS in checker.ts: `isNaN` is f != f
       // (exact for every NaN payload, false for ±0); the other three compare
       // `abs(f)` against the exact boundary constant — +inf for the
       // infinite/finite pair, the smallest normal for is_normal (NaN fails
@@ -4387,7 +4387,7 @@ class Lowerer {
         const args = evalArgs();
         if (dst === undefined || dst.wasm === "none") return;
         const wasm = wasmOf(info.argType ?? F64_TYPE) as WasmVal;
-        if (classOp === "is_nan") {
+        if (classOp === "isNaN") {
           this.emit({ k: "binop", dst: dst.index, op: "ne", wasm, lhs: args[0]!.index, rhs: args[0]!.index });
           return;
         }
@@ -4397,7 +4397,7 @@ class Lowerer {
         // pattern (f32 0x7f800000 / f64 0x7ff0...); a decimal spelling like
         // 3.4e38 would round to f32::MAX, not infinity.
         const inf = Number.POSITIVE_INFINITY;
-        if (classOp === "is_infinite") {
+        if (classOp === "isInfinite") {
           const boundTemp = this.newTemp(info.argType ?? F64_TYPE, "classBound");
           this.emit({ k: "const", dst: boundTemp.index, wasm, value: inf });
           this.emit({ k: "binop", dst: dst.index, op: "eq", wasm, lhs: absTemp.index, rhs: boundTemp.index });

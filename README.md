@@ -367,7 +367,7 @@ module's:
 import "std/json";
 
 fn main() -> i32 {
-  let parsed = json::parse("[2, 40, 800]".into_bytes());
+  let parsed = json::parse("[2, 40, 800]".intoBytes());
   let v = match parsed {
     Ok(v) => v,
     Err(_) => json::Json::Null,

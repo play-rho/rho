@@ -30,7 +30,7 @@ fn bytesEq(a: Bytes, b: Bytes) -> bool {
 
 fn main() -> i32 {
   let payload = "hello, playground!";
-  let bytes = payload.into_bytes();
+  let bytes = payload.intoBytes();
   let tag = hash::u32Hex(hash::crc32Bytes(bytes));
 
   // The send side: the wire text and the digest that guards it.

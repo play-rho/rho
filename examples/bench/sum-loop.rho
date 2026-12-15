@@ -1,7 +1,7 @@
-// title: sum_loop(1_000_000)
+// title: sumLoop(1_000_000)
 // expect: 500000500000
 
-fn sum_loop(n: i64) -> i64 {
+fn sumLoop(n: i64) -> i64 {
   let mut sum: i64 = 0i64;
   let mut i: i64 = 1i64;
   while i <= n {
@@ -12,5 +12,5 @@ fn sum_loop(n: i64) -> i64 {
 }
 
 fn main() -> i64 {
-  sum_loop(1_000_000i64)
+  sumLoop(1_000_000i64)
 }

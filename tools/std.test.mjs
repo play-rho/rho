@@ -2089,7 +2089,7 @@ describe("std/bits", () => {
         const bitPos = Math.floor(rnd() * (total - n));
         cases.push([bitPos, n]);
       }
-      let src = 'import "../bits.rho";\nimport "../bytesio.rho";\n\nfn show64(r: Result[(i64, i32), bytesio::BIOErr]) -> string {\n  match r {\n    Result::Ok((v, next)) => {\n      let out = "ok ${v}@${next}";\n      out\n    },\n    Result::Err(e) => {\n      let out = "err ${e.msg}@${e.pos}";\n      out\n    },\n  }\n}\n\nfn show32(r: Result[(i32, i32), bytesio::BIOErr]) -> string {\n  match r {\n    Result::Ok((v, next)) => {\n      let out = "ok ${v}@${next}";\n      out\n    },\n    Result::Err(e) => {\n      let out = "err ${e.msg}@${e.pos}";\n      out\n    },\n  }\n}\n\nfn main() -> i32 {\n  let mut b = bytes_new();\n';
+      let src = 'import "../bits.rho";\nimport "../bytesio.rho";\n\nfn show64(r: Result[(i64, i32), bytesio::BioErr]) -> string {\n  match r {\n    Result::Ok((v, next)) => {\n      let out = "ok ${v}@${next}";\n      out\n    },\n    Result::Err(e) => {\n      let out = "err ${e.msg}@${e.pos}";\n      out\n    },\n  }\n}\n\nfn show32(r: Result[(i32, i32), bytesio::BioErr]) -> string {\n  match r {\n    Result::Ok((v, next)) => {\n      let out = "ok ${v}@${next}";\n      out\n    },\n    Result::Err(e) => {\n      let out = "err ${e.msg}@${e.pos}";\n      out\n    },\n  }\n}\n\nfn main() -> i32 {\n  let mut b = bytes_new();\n';
       for (const byte of bytes) src += `  b.push(${byte});\n`;
       const expected = [];
       for (const [bitPos, n] of cases) {
@@ -4038,7 +4038,7 @@ describe("std second batch: unused imports stay out of the binary", () => {
     ["text", "text::compare(\"a\", \"b\")", 400, 1000],
     // The bound moved 2000 -> 2400 when inflate grew its bytesio import
     // edge (extendFrom): an unused inflate import now drags bytesio's
-    // retained BIOErr message literals through the edge too (measured
+    // retained BioErr message literals through the edge too (measured
     // 1852 -> 1996). No bytesio CODE is retained — calling pulls the unit
     // in, and the unused bytesio row below stays at its own bound.
     ["inflate", "match inflate::inflateRaw(bytes_new()) {\n    Result::Ok(b) => b.len(),\n    Result::Err(_) => 0,\n  }", 2400, 3000],

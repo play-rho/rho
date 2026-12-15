@@ -581,7 +581,7 @@ fn slice(s: string, from: i32, to: i32) -> string {
 // strings and nan/inf (they never zero-pad) and for the left-aligned
 // form; the zero form is only reachable for right-aligned numbers.
 fn pad(body: string, s: Spec, allowZero: bool) -> string {
-  let n = body.chars_count();
+  let n = body.charsCount();
   let need = s.width - n;
   if need <= 0 {
     return body;
