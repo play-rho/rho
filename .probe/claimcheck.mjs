@@ -136,6 +136,22 @@ const VIDEO_OUT = [
   "err unterminated header@20",
 ].join("\n") + "\n";
 
+// std/image's scale-driver law table: the generated 512x512 LCG raster
+// through the real encode/decode pipeline — the largest allocation shape
+// any std driver exercises. tools/std.test.mjs's JS twin recomputes every
+// number here independently (the raster from the recurrence, the encoded
+// bytes from its own PNG-twin encoder), and the probe requires the run to
+// end at zero live objects, so the 787 KB raster's churn is leak-checked.
+const IMAGE_SCALE_OUT = [
+  "gen sum=100080248 head=91,182,17,15,30,45,2,4,6,30,60,90",
+  "rt=true bytes=true again=true",
+  "enc len=787072 crc=8f710f57",
+  "dec sum=100080248 head=91,182,17,15,30,45,2,4,6,30,60,90",
+  "resize 256x384 sum=37544591",
+  "resenc len=295384 crc=165f0d15",
+  "resrt=true",
+].join("\n") + "\n";
+
 const plusChain = (n) => Array.from({ length: n }, (_, k) => k + 1).join(" + ");
 const scanSrc = (n) =>
   `fn main() -> i32 {\n  let s: Set[i32] = {(${plusChain(n)}), 3};\n  return s.len();\n}\n`;
@@ -1338,6 +1354,12 @@ fn main() -> i32 {
   ["video/y4m-frame-count", "PROJECT video", VIDEO_OUT, 0],
   ["video/motion-score", "PROJECT video", VIDEO_OUT, 0],
   ["video/errors-no-leak", "PROJECT video", VIDEO_OUT, 0],
+
+  // std/image at scale: the largest driver (std/tests/image_scale_api.rho,
+  // a generated 512x512 raster, 787 KB encoded) compiled and run
+  // leak-free through the real pipeline — the allocation shape where
+  // per-row copying or chunk churn would show.
+  ["image/scale-512-leakfree", "PROJECT image_scale", IMAGE_SCALE_OUT, 0],
 
   // ---- std: the first-class builtin dependency ----
   // The program imports the toolchain's std the way user programs do —

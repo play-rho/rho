@@ -1,0 +1,232 @@
+// std/dsp scale driver: the transform at its practical limit — n = 65536
+// through the real pipeline, the size where the per-call twiddle tables and
+// the log2(n) butterfly stages either stay linear or show it. Parseval's
+// identity and the fft->ifft round trip are pinned at this size (the JS
+// side recomputes the identity from its own independent transform), the
+// bin-centered sine keeps its peak law at 64x the api driver's size, and
+// the size laws still refuse before touching anything at scale. One line
+// per case.
+import "../dsp.rho";
+import "../math.rho";
+
+// One seeded pseudo-random f64 in [-1, 1) (the LCG the binary drivers use).
+fn nextRand(seed: i32) -> (f64, i32) {
+  let s = seed * 1103515245 + 12345;
+  let unit = (s >> 8 & 0xFFFF) as f64 / 32768.0 - 1.0;
+  let out = (unit, s);
+  out
+}
+
+fn nearZero(v: f64) -> bool {
+  v < 1e-9 && v > -1e-9
+}
+
+// A seeded LCG signal of `n` samples in re, zeros in im; `orig` keeps the
+// source for the round-trip and untouched checks.
+fn fillSignal(re: Array[f64], im: Array[f64], orig: Array[f64], n: i32, seed0: i32) -> i32 {
+  let mut seed = seed0;
+  let mut i = 0;
+  while i < n {
+    let r = nextRand(seed);
+    seed = r.1;
+    re.push(r.0);
+    im.push(0.0);
+    orig.push(r.0);
+    i += 1;
+  }
+  seed
+}
+
+// True when every entry is still exactly 0.0 (the untouched im twin).
+fn allZero(a: Array[f64]) -> bool {
+  let mut i = 0;
+  while i < a.len() {
+    if a[i] != 0.0 {
+      return false;
+    }
+    i += 1;
+  }
+  true
+}
+
+fn eqF64(a: Array[f64], b: Array[f64]) -> bool {
+  if a.len() != b.len() {
+    return false;
+  }
+  let mut i = 0;
+  while i < a.len() {
+    if a[i] != b[i] {
+      return false;
+    }
+    i += 1;
+  }
+  true
+}
+
+// The seeded n=65536 transform: Parseval's identity (the time sum of
+// squares equals the (1/N-scaled) frequency sum of squares, relative
+// deviation printed) and the round trip (max |x' - x| after ifft(fft)).
+fn scaleLine() -> string {
+  let n = 65536;
+  let mut re: Array[f64] = Array.new();
+  let mut im: Array[f64] = Array.new();
+  let mut orig: Array[f64] = Array.new();
+  fillSignal(re, im, orig, n, 987654321);
+  let mut timeSum = 0.0;
+  let mut j = 0;
+  while j < n {
+    timeSum += orig[j] * orig[j];
+    j += 1;
+  }
+  let mut ok = true;
+  match dsp::fft(re, im) {
+    Result::Ok(_) => {},
+    Result::Err(_) => {
+      ok = false;
+    },
+  }
+  let mut specSum = 0.0;
+  if ok {
+    let m = match dsp::magnitude(re, im) {
+      Result::Ok(mags) => {
+        let mut acc = 0.0;
+        let mut k = 0;
+        while k < n {
+          acc += mags[k] * mags[k];
+          k += 1;
+        }
+        acc
+      },
+      Result::Err(_) => {
+        ok = false;
+        0.0
+      },
+    };
+    specSum = m;
+  }
+  if ok {
+    match dsp::ifft(re, im) {
+      Result::Ok(_) => {},
+      Result::Err(_) => {
+        ok = false;
+      },
+    }
+  }
+  let mut dev = 0.0;
+  if ok {
+    let mut q = 0;
+    while q < n {
+      let e = re[q] - orig[q];
+      if e < 0.0 {
+        dev -= e;
+      } else {
+        dev += e;
+      }
+      q += 1;
+    }
+  }
+  let rel = if timeSum > 0.0 {
+    (specSum / n as f64 - timeSum) / timeSum
+  } else {
+    1.0
+  };
+  let out = "scale roundtrip=${ok} dev=${dev} parseval=${nearZero(rel)} rel=${rel}";
+  out
+}
+
+// The bin-centered sine at n = 65536: bin 1024 and its mirror peak with
+// magnitude n/2 = 32768, every other bin below 1e-6.
+fn sineLine() -> string {
+  let n = 65536;
+  let bin = 1024;
+  let twoPi = 2.0 * math::acos(-1.0);
+  let mut re: Array[f64] = Array.new();
+  let mut im: Array[f64] = Array.new();
+  let mut k = 0;
+  while k < n {
+    re.push(math::sin(twoPi * bin as f64 * k as f64 / n as f64));
+    im.push(0.0);
+    k += 1;
+  }
+  let mut ok = true;
+  match dsp::fft(re, im) {
+    Result::Ok(_) => {},
+    Result::Err(_) => {
+      ok = false;
+    },
+  }
+  let mut out = "sine err";
+  if ok {
+    let m = match dsp::magnitude(re, im) {
+      Result::Ok(mags) => {
+        let mut best = 0.0;
+        let mut bestAt = -1;
+        let mut i = 0;
+        while i < n {
+          if mags[i] > best {
+            best = mags[i];
+            bestAt = i;
+          }
+          i += 1;
+        }
+        let mut offOk = true;
+        let mut jj = 0;
+        while jj < n {
+          if jj != bestAt && jj != n - bestAt && mags[jj] > 1e-6 {
+            offOk = false;
+          }
+          jj += 1;
+        }
+        let mirror = n - bestAt;
+        let a = "sine peak=${bestAt} mirror=${mirror} mag=${best} off=${offOk}";
+        a
+      },
+      Result::Err(_) => {
+        let b = "sine err";
+        b
+      },
+    };
+    out = m;
+  }
+  out
+}
+
+// The size laws at scale: a 65535-sample transform is refused before any
+// element is touched (full-array equality proves it), and so is a re/im
+// length mismatch at 65536.
+fn errorsLine() -> string {
+  let nBad = 65535;
+  let mut badRe: Array[f64] = Array.new();
+  let mut badIm: Array[f64] = Array.new();
+  let mut badOrig: Array[f64] = Array.new();
+  fillSignal(badRe, badIm, badOrig, nBad, 24681357);
+  let notPow2 = match dsp::fft(badRe, badIm) {
+    Result::Ok(_) => "ok (unexpected)",
+    Result::Err(e) => {
+      let untouched = eqF64(badRe, badOrig) && allZero(badIm);
+      let a = "err: ${e.msg} untouched=${untouched}";
+      a
+    },
+  };
+  let mut bigRe: Array[f64] = Array.new();
+  let mut bigIm: Array[f64] = Array.new();
+  let mut bigOrig: Array[f64] = Array.new();
+  fillSignal(bigRe, bigIm, bigOrig, 65536, 13572468);
+  let mismatch = match dsp::fft(bigRe, badIm) {
+    Result::Ok(_) => "ok (unexpected)",
+    Result::Err(e) => {
+      let untouched = eqF64(bigRe, bigOrig) && allZero(badIm);
+      let a = "err: ${e.msg} untouched=${untouched}";
+      a
+    },
+  };
+  let out = "${notPow2} ${mismatch}";
+  out
+}
+
+fn main() -> i32 {
+  println(scaleLine());
+  println(sineLine());
+  println(errorsLine());
+  0
+}

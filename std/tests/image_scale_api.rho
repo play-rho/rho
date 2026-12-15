@@ -1,0 +1,89 @@
+// std/image scale driver: the large-input pin the small fixtures cannot
+// give — a generated 512x512 LCG raster through the real pipeline, at a
+// size where per-row buffer reuse, the stored-block emitter and the whole
+// chunk walk either stay linear or show it. The JS side rebuilds the same
+// raster from the recurrence and predicts the encoded bytes from its own
+// PNG-twin encoder, so the pins here are independent of this driver's
+// arithmetic. One line per case.
+import "../hash.rho";
+import "../image.rho";
+
+// Unwraps a decode result; every decode here is valid by construction.
+fn imgOf(r: Result[image::Image, image::ImageErr]) -> image::Image {
+  match r {
+    Result::Ok(img) => img,
+    Result::Err(_) => image::newImage(0, 0),
+  }
+}
+
+fn bytesEq(a: Bytes, b: Bytes) -> bool {
+  if a.len() != b.len() {
+    return false;
+  }
+  let mut i = 0;
+  while i < a.len() {
+    if a[i] != b[i] {
+      return false;
+    }
+    i += 1;
+  }
+  true
+}
+
+// The raster's byte sum (i64: 512*512*255 would crowd i32) and its first
+// `k` pixel bytes, the twin's checksum and head.
+fn sumOf(img: image::Image) -> i64 {
+  let mut out: i64 = 0;
+  let mut i = 0;
+  while i < img.pixels.len() {
+    out += img.pixels[i] as i64;
+    i += 1;
+  }
+  out
+}
+
+fn headOf(img: image::Image, k: i32) -> string {
+  let mut out = "";
+  let mut i = 0;
+  while i < k {
+    if i > 0 {
+      out += ",";
+    }
+    out += "${img.pixels[i]}";
+    i += 1;
+  }
+  out
+}
+
+fn main() -> i32 {
+  // The generated raster: the binary drivers' LCG, one draw per pixel.
+  let mut g = image::newImage(512, 512);
+  let mut seed = 424242;
+  let mut i = 0;
+  let n = 512 * 512;
+  while i < n {
+    seed = seed * 1103515245 + 12345;
+    let v = seed >> 16 & 255;
+    g.pixels[i * 3] = v;
+    g.pixels[i * 3 + 1] = v * 2 % 256;
+    g.pixels[i * 3 + 2] = v * 3 % 256;
+    i += 1;
+  }
+  println("gen sum=${sumOf(g)} head=${headOf(g, 12)}");
+  // Encode, decode, re-encode: the fixed point holds over the full raster.
+  let e1 = image::encodePng(g);
+  let d = imgOf(image::decodePng(e1));
+  let e2 = image::encodePng(d);
+  println("rt=${image::pixelsEqual(g, d)} bytes=${bytesEq(e1, e2)} again=${image::pixelsEqual(d, imgOf(image::decodePng(e2)))}");
+  println("enc len=${e1.len()} crc=${hash::u32Hex(hash::crc32Bytes(e1))}");
+  println("dec sum=${sumOf(d)} head=${headOf(d, 12)}");
+  // The bilinear resize at scale — and down a non-integer ratio (512->384
+  // in height) so the fractional mapping carries real fractions.
+  let rs = imgOf(image::resizeBilinear(g, 256, 384));
+  println("resize ${rs.width}x${rs.height} sum=${sumOf(rs)}");
+  // The resized image is a first-class image: it encodes and decodes too.
+  let re = image::encodePng(rs);
+  println("resenc len=${re.len()} crc=${hash::u32Hex(hash::crc32Bytes(re))}");
+  println("resrt=${image::pixelsEqual(rs, imgOf(image::decodePng(re)))}");
+  0
+}
