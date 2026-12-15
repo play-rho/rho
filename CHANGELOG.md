@@ -490,6 +490,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- Audit round-2 std cleanups, behavior-identical and driver-pinned:
+  fmt and props cut through std/text's substring (private copies
+  deleted; fmt's unused-import dce bound moves 400 -> 700, measured
+  292 -> 608), text::padStart repeats its pad column once, dsp's
+  fft/ifft and parse's parseI32/parseI32In use `?`, omapKeys and
+  omapValues iterate for-in, bigint's bare `Some` sites spell
+  `Option::Some`, and the per-char append sites are mapped in
+  lab/notes/std-string-append-sites.md for a future lever.
 - `rho fmt` sorts import runs: consecutive imports separated by nothing
   but whitespace and comments come out as one canonical block — sorted
   by the path as written, no empty lines inside, the run staying where

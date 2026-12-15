@@ -152,11 +152,8 @@ pub fn omapRemove[K, V](m: Omap[K, V], k: K) -> Omap[K, V] {
 /// never aliased into it).
 pub fn omapKeys[K, V](m: Omap[K, V]) -> Array[K] {
   let out: Array[K] = Array.new();
-  let n = m.ks.len();
-  let mut i = 0;
-  while i < n {
-    out.push(m.ks[i]);
-    i += 1;
+  for k in m.ks {
+    out.push(k);
   }
   out
 }
@@ -165,11 +162,8 @@ pub fn omapKeys[K, V](m: Omap[K, V]) -> Array[K] {
 /// omapKeys.
 pub fn omapValues[K, V](m: Omap[K, V]) -> Array[V] {
   let out: Array[V] = Array.new();
-  let n = m.ks.len();
-  let mut i = 0;
-  while i < n {
-    out.push(m.vs[i]);
-    i += 1;
+  for v in m.vs {
+    out.push(v);
   }
   out
 }

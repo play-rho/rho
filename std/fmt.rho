@@ -102,8 +102,10 @@
 // The exact 30-bit-limb bignum engine lives in std/bigint (a general
 // unit: other callers can use it without paying for the formatter).
 // Only the fixed-point float path below reaches it, so an integer-only
-// formatting program pulls none of it in.
+// formatting program pulls none of it in. The string forms cut and pad
+// through std/text's substring, the one substring law the tree carries.
 import "bigint.rho";
+import "text.rho";
 
 // ------------------------------------------------------------- spec --
 
@@ -236,9 +238,9 @@ pub fn f64(v: f64, s: Spec) -> string {
     let n = dec.len();
     if n > p {
       let intLen = n - p;
-      out += slice(dec, 0, intLen);
+      out += text::substring(dec, 0, intLen);
       out += ".";
-      out += slice(dec, intLen, n);
+      out += text::substring(dec, intLen, n);
     } else {
       out += "0.";
       let mut zeros = p - n;
@@ -287,7 +289,7 @@ pub fn f64Exp(v: f64, s: Spec) -> string {
       // The rounding carried into a new top digit: the exponent moves up
       // one and the extra last digit falls off (9.95 at prec 0 -> "1e+1").
       g += 1;
-      digits = slice(digits, 0, p + 1);
+      digits = text::substring(digits, 0, p + 1);
     }
   }
   let mut out = "";
@@ -298,7 +300,7 @@ pub fn f64Exp(v: f64, s: Spec) -> string {
       out += "+";
     }
   }
-  out += slice(digits, 0, 1);
+  out += text::substring(digits, 0, 1);
   if p > 0 {
     out += ".";
     // Every nonzero value carries exactly p+1 digits; zero ("0") pads the
@@ -307,7 +309,7 @@ pub fn f64Exp(v: f64, s: Spec) -> string {
     let mut i = 1;
     while i < p + 1 {
       if i < have {
-        out += slice(digits, i, i + 1);
+        out += text::substring(digits, i, i + 1);
       } else {
         out += "0";
       }
@@ -540,39 +542,9 @@ fn ilogbAbs(ax: f64) -> i32 {
 pub fn str(v: string, s: Spec) -> string {
   let mut body = v;
   if s.prec > 0 {
-    body = truncate(body, s.prec);
+    body = text::substring(body, 0, s.prec);
   }
   pad(body, s, false)
-}
-
-// The first `keep` characters of `s` (multibyte safe: it cuts between
-// characters, never inside one).
-fn truncate(s: string, keep: i32) -> string {
-  let cs = s.chars();
-  let n = cs.len();
-  if keep >= n {
-    return s;
-  }
-  let mut out = "";
-  let mut i = 0;
-  while i < keep {
-    out += "${cs[i]}";
-    i += 1;
-  }
-  out
-}
-
-// The characters of `s` from `from` to `to` (byte indexes of an ASCII
-// digit string, which this module only feeds it).
-fn slice(s: string, from: i32, to: i32) -> string {
-  let cs = s.chars();
-  let mut out = "";
-  let mut i = from;
-  while i < to {
-    out += "${cs[i]}";
-    i += 1;
-  }
-  out
 }
 
 // ----------------------------------------------------------- padding --
@@ -605,13 +577,13 @@ fn pad(body: string, s: Spec, allowZero: bool) -> string {
         signEnd = 1;
       }
     }
-    let mut out = slice(body, 0, signEnd);
+    let mut out = text::substring(body, 0, signEnd);
     let mut zeros = need;
     while zeros > 0 {
       out += "0";
       zeros -= 1;
     }
-    out += slice(body, signEnd, n);
+    out += text::substring(body, signEnd, n);
     return out;
   }
   let mut out = "";
