@@ -28,6 +28,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   reuses the CLI's helper so editor and build resolve identically, and the
   examples, the README block and the `rho init` scaffold use the new
   spelling.
+- The website playground fetches the std units a visitor's own imports name.
+  Until now only an example open (or a docs card) loaded the units its
+  imports needed; a program the visitor typed themselves got an unresolved
+  import even for a unit the library carries. Run and the keystroke check
+  now run a prepare step first: every tab is scanned for std-spelled
+  imports, each missing unit (and, transitively, the units it imports)
+  loads through the shared std-unit mapping into the project's file map, a
+  fetched unit joins the tab strip, and the compile — always the project
+  path once the source declares an import — resolves them. The build ships
+  every unit beside the site assets, not only the ones the pages' cards
+  name. A unit that fails to load is a readable error line over its import
+  statement (the compiler's own unresolved-import line sits beside it),
+  never a crash; the fetch cache makes the repeated keystroke checks free.
 - Collection literals: `[a, b, ...]` builds an `Array[T]`, `{k: v, ...}` a
   `Map[K, V]`, and `{a, b, ...}` a `Set[T]`, in every expression position
   (arguments, returns, right-hand sides, `if` conditions — a leading `[`
