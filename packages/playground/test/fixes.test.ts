@@ -38,6 +38,45 @@ describe("createLanguageService quickFixes", () => {
     assert.equal(text, "valu");
   });
 
+  it("a naming warning offers the rename to the suggested spelling, references included", () => {
+    // The same action the server offers, through the same engine
+    // (`quickFixesOf` -> the shared `quickFixesFor`): the warning's
+    // `(write '...')` clause becomes a rename of the declaration and every
+    // reference, and the applied program re-checks without the warning.
+    const source = "fn bad_name(n: i32) -> i32 {\n  return n;\n}\n\nfn main() -> i32 {\n  bad_name(1)\n}\n";
+    const diagnostics = service.diagnostics(source);
+    const warning = diagnostics.find((d) => d.code === "W0201")!;
+    assert.ok(warning !== undefined, JSON.stringify(diagnostics.map((d) => d.message)));
+    const fixes = service.quickFixes(source, warning.start, warning.end);
+    const fix = fixes.find((candidate) => candidate.title === "Rename to 'badName'");
+    assert.ok(fix !== undefined, JSON.stringify(fixes.map((f) => f.title)));
+    assert.equal(fix.edits.length, 2, "the declaration and the call site");
+    let fixed = source;
+    for (const { start, end, text } of [...fix.edits].sort((a, b) => b.start - a.start)) {
+      fixed = fixed.slice(0, start) + text + fixed.slice(end);
+    }
+    assert.ok(fixed.includes("fn badName(n: i32) -> i32 {"), `the declaration renames: ${JSON.stringify(fixed)}`);
+    assert.ok(fixed.includes("badName(1)"), "the call renames");
+    assert.deepEqual(
+      api.check(fixed).diagnostics.map((d) => d.message),
+      [],
+      "the renamed program compiles clean",
+    );
+  });
+
+  it("a naming fix whose target already names a declaration refuses, like the server's", () => {
+    const source = "fn bad_name() -> i32 { 1 }\nfn badName() -> i32 { 2 }\nfn main() -> i32 {\n  bad_name() + badName()\n}\n";
+    const diagnostics = service.diagnostics(source);
+    const warning = diagnostics.find((d) => d.code === "W0201")!;
+    assert.ok(warning !== undefined);
+    const fixes = service.quickFixes(source, warning.start, warning.end);
+    assert.deepEqual(
+      fixes.filter((fix) => fix.title.startsWith("Rename to")),
+      [],
+      "a duplicate definition is not a mechanical fix, in the playground either",
+    );
+  });
+
   it("an unknown name exactly one sibling pub-exports gets the import and the qualified use", () => {
     const source = "fn main() -> i32 {\n  let n = triple(3);\n  n\n}\n";
     const diagnostics = service.diagnostics(source);
