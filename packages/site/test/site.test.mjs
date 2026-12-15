@@ -357,9 +357,9 @@ describe("built website", () => {
     }
     // One section per std unit plus the builtins section, and a toc chip each.
     const units = [
-      "base64", "bigint", "bits", "bitset", "bytesio", "checked", "csv", "deque",
+      "base64", "bigint", "bits", "bitset", "bytesio", "checked", "csv", "deque", "dsp",
       "fmt", "hash", "hex", "image", "inflate", "ini", "json", "math", "omap", "parse",
-      "pqueue", "props", "random", "sort", "test", "text", "time", "wav",
+      "pqueue", "props", "random", "sort", "test", "text", "time", "video", "wav",
     ];
     assert.equal(
       [...html.matchAll(/<section class="std-unit" id="u-([a-z0-9]+)">/g)].map((m) => m[1]).sort().join(","),
@@ -462,12 +462,18 @@ describe("built website", () => {
     // at ~24.5 (their copy dictionaries and engines) and the changelog's
     // chunk is dominated by nothing (its body rides the HTML).
     assert.ok(gzipKb("guide") < 27, "guide grew past its budget");
-    assert.ok(gzipKb("examples") < 27, "examples grew past its budget");
+    // 27 -> 29: 41-audio-spectrum and 42-video-motion join the gallery
+    // payload as sources + titles (28.0 measured).
+    assert.ok(gzipKb("examples") < 29, "examples grew past its budget");
     assert.ok(gzipKb("spec") < 29, "spec grew past its budget");
     assert.ok(gzipKb("spec-style") < 5, "spec-style grew past its budget");
     assert.ok(gzipKb("std") < 22, "std grew past its budget");
-    assert.ok(gzipKb("api") < 27, "api grew past its budget");
-    assert.ok(gzipKb("changelog") < 66, "changelog grew past its budget");
+    // 27 -> 28: the dsp and video units join the reference, one section
+    // each with their pub fns (27.2 measured).
+    assert.ok(gzipKb("api") < 28, "api grew past its budget");
+    // 66 -> 67: the unreleased std/dsp + std/video entry rides the page
+    // (66.3 measured).
+    assert.ok(gzipKb("changelog") < 67, "changelog grew past its budget");
     assert.ok(gzipKb("interop") < 17, "interop grew past its budget");
     // The playground: CodeMirror 6, the language services shared with the
     // LSP, the completion popup, hover, squiggles, rename, quick fixes, the
@@ -479,7 +485,9 @@ describe("built website", () => {
     // The playground's example payload: every examples/*.rho as data for
     // the dropdown (the one consumer of the whole set). The old bundle
     // carried it inline; 16.5 matches the old payload share.
-    assert.ok(gzipKb("playground-examples") < 18, "playground-examples grew past its budget");
+    // 18 -> 20: the two media examples ride the dropdown payload too
+    // (19.0 measured).
+    assert.ok(gzipKb("playground-examples") < 20, "playground-examples grew past its budget");
 
     // -- The workers and the compiler, unchanged by the port. --
     // The run worker: one compiled module per message (main and export
@@ -619,7 +627,7 @@ describe("website in a real browser", () => {
       const units = await page.evaluate(
         "[...document.querySelectorAll('section.std-unit')].map((section) => section.id)",
       );
-      assert.equal(units.length, 26, "one section per std unit");
+      assert.equal(units.length, 28, "one section per std unit");
       const toc = await page.evaluate(
         "[...document.querySelectorAll('.std-toc a')].map((a) => a.getAttribute('href'))",
       );

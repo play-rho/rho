@@ -984,7 +984,7 @@ playground imports the same module, so the browser editor and the server cannot 
 
 ### The standard library
 
-`std/` is 26 units of production rho — ~15,000 lines, every public
+`std/` is 28 units of production rho — ~16,500 lines, every public
 function tested through the real compiler by a driver in `std/tests/`
 whose exact stdout `tools/std.test.mjs` asserts, against values
 recomputed independently in JavaScript (BigInt for i64, bit views for
@@ -1017,6 +1017,8 @@ ends its header with a `// version:` line and a determinism statement.
 | `time` | ~560 | `Duration` with checked and saturating arithmetic, civil date/time conversion exact across leap years, strict RFC 3339 formatting and parsing |
 | `props` | ~420 | seeded property-based testing: generators with shrinking (integers toward 0, arrays shorter), a `check` runner reporting the shrunk minimal case |
 | `wav` | ~340 | strict PCM WAVE read and canonical write, 8/16/24/32-bit, 1..8 channels, exact both ways |
+| `dsp` | ~310 | audio analysis over Array[f64]: iterative radix-2 FFT/iFFT over parallel re/im arrays, Hann window, magnitude spectra, direct convolution, RBJ low/high-pass biquads in the documented coefficient form |
+| `video` | ~400 | strict y4m demuxing for analysis (C420/C420mpeg2/Cmono, one frame rate, positioned errors), per-frame Y/U/V plane copies, mean luma, and the global frame-difference motion score |
 | `test` | ~290 | a suite runner with per-type equality assertions, ULP-based float approximation, and an exit code for CI |
 
 An unused unit contributes nothing: dead-code elimination runs per

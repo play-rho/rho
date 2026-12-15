@@ -52,6 +52,8 @@ const EXAMPLE_TITLES: Readonly<Record<string, Readonly<Record<Lang, string>>>> =
   "38-leaderboard.rho": { en: "The club leaderboard — stable sort over an ordered map", zh: "俱乐部排行榜：有序 Map 上的稳定排序" },
   "39-csv-to-json.rho": { en: "Weather table — CSV in, JSON out", zh: "气象读数：CSV 进，JSON 出" },
   "40-image-pipeline.rho": { en: "Image pipeline — PNG encode, decode, resize, gray", zh: "图像流水线：PNG 编码、解码、缩放、灰度" },
+  "41-audio-spectrum.rho": { en: "An audio spectrum — wav and dsp together", zh: "音频频谱：wav 与 dsp 协作" },
+  "42-video-motion.rho": { en: "Video motion — a y4m stream built and analyzed in memory", zh: "视频运动：在内存里拼出并分析 y4m 流" },
 };
 
 /** The title of one example, in `lang`; falls back to the file's own title. */

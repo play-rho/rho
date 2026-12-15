@@ -8,6 +8,32 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- `std/dsp` and `std/video` — media analysis in pure rho, next to the
+  wav and image units. `std/dsp` is audio signal processing over
+  Array[f64]: the iterative radix-2 Cooley-Tukey FFT and its inverse (two
+  parallel re/im arrays, transformed in place, a non-power-of-two length
+  or a re/im mismatch answered before any element is touched), the
+  symmetric Hann window, magnitude spectra, the direct O(n*m)
+  convolution, and the RBJ audio-EQ-cookbook low-pass and high-pass
+  biquads in the documented a0-normalized coefficient form (cutoff
+  strictly inside (0, Fs/2), positive q, direct form I with zero initial
+  state). `std/video` decodes the y4m raw-video container for analysis
+  over its accepted subset — C420, C420mpeg2 and Cmono, exactly one F
+  frame rate, I and A accepted, X extensions skipped, anything else a
+  positioned `Y4mErr` answered before any decode — and copies per-frame
+  Y/U/V planes, computes per-plane mean luma, and scores motion as the
+  mean absolute luma difference averaged over consecutive frame pairs.
+  Both drivers pin every stdout line through the real pipeline (the
+  dsp suite: a bin-centered sine peaking at bin 64 and its mirror,
+  Parseval's identity, the fft->ifft round trip, the convolution against
+  a naive double loop, the biquads' impulse and frequency-response
+  sanity; the video suite synthesizes every y4m byte in the driver — no
+  binary fixtures — and pins the planes, the moving-bar analysis numbers
+  and every error path), and claimcheck probes drive both drivers
+  leak-free. Two gallery examples showcase them: 41-audio-spectrum (a
+  wav written and decoded back, windowed, transformed, its tone landing
+  on bin 32) and 42-video-motion (a three-frame y4m clip built byte by
+  byte, mean luma 43.375 per frame, motion score 54.75).
 - First-class std imports, and extension-less imports generally. The
   toolchain's standard library is an ordinary dependency named `std`: every
   host (the CLI, the language server, the playground, the site) registers a
