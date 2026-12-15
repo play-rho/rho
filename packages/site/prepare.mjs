@@ -664,13 +664,6 @@ for (const [page, data] of pages) {
   pages.set(page, { ...data, body: decorate(data.body, inlineSources) });
 }
 
-/** The std units the pages' runnable cards import, from `data-needs`. */
-function neededStdUnits(html) {
-  return [...html.matchAll(/\bdata-needs="([^"]+)"/g)].flatMap(([, list]) =>
-    list.split(/\s+/).filter((unit) => unit !== ""),
-  );
-}
-
 /* The landing page's teaser: the declarations card shows what `rho build
    --web` generates for the very module in the card beside it. */
 {
@@ -898,17 +891,13 @@ writeFileSync(
   `${JSON.stringify({ examples: playgroundExamples, bench: benchExamples })}\n`,
 );
 
-/* The std units the pages' cards import, for postprocess to copy beside the
-   assets — keyed by unit name from the first-class spelling. */
-const stdUnitsNeeded = [
-  ...new Set(
-    [...pages.values()].flatMap((data) =>
-      neededStdUnits(data.body)
-        .map((need) => stdUnitName(need))
-        .filter((unit) => unit !== undefined && existsSync(join(STD, `${unit}.rho`))),
-    ),
-  ),
-];
+/* The std units shipped beside the assets: every unit the library carries,
+   not only the ones the pages' cards import — the playground's visitor may
+   type `import "std/<name>";` naming any of them, and a unit that did not
+   ship would answer the fetch with a 404. (The cards' data-needs and its
+   checkStdCards honesty guard above stay as they are: they pin what the
+   cards declare, not what the site ships.) */
+const stdUnitsNeeded = STD_UNITS.filter((unit) => existsSync(join(STD, `${unit}.rho`)));
 writeFileSync(join(GENERATED, "std-units.json"), `${JSON.stringify({ units: stdUnitsNeeded })}\n`);
 
 console.log(`prepare: ${pages.size + 3} data modules under app/data/generated/`);
