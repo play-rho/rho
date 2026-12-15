@@ -4414,3 +4414,69 @@ describe("std/audio", () => {
     assert.equal(128 / 2, 64);
   });
 });
+
+// --------------------------------------------------------------------- nn --
+//
+// std/nn: the differential line-up — matmul over square, non-square, 1x1
+// and single row/col shapes against a naive triple loop (every comparison
+// bit-exact: the quarter-step grid keeps every f32 product exact), the
+// blocked twin bit-identical to the plain one, transpose, the elementwise
+// family, sigmoid/tanh/softmax against formula-level references, the
+// stable softmax on huge and tiny logits, argmax's first-index tie law,
+// sum/mean/mse, the dense layer, conv2d valid and same against naive
+// zero-padded loops, the 2x2 max pool, the seeded init pair, and every
+// documented error path with the inputs left untouched.
+
+describe("std/nn", () => {
+  it("pins the matmul, elementwise, activation, conv and init lines, and every error path", async () => {
+    const out = await driverLines("nn_api.rho");
+    assert.deepEqual(out.split("\n"), [
+      "matmul sq=0 ns=0 one=10 rowcol=0 blocked=0 ident=true",
+      "transpose -2.5,-0.75,0.75,2.5,-1.25,0.5 shape=3x2 twice=true",
+      "elem add=0 sub=0 had=0 scale=0 relu=0",
+      "acts sig=0 tanh=0 sig0=0.5 tanh0=0",
+      "softmax big=0.5,0.5,0,0 half=1,0 huge=1,0,0 uniform=0.25,0.25,0.25,0.25 rowsum=true",
+      "argmax tie=1 all=0 pick=3 empty=err: empty input",
+      "stats sum=7.5 mean=2.5 mseSelf=0 mse=2.5 emptySum=0",
+      "dense dev=0 head=1.5,1.5 devBig=0",
+      "conv valid=0 same=0 eye=true",
+      "pool 8,12,9,7 twice=12",
+      "init replay=true xb=true hb=true hm=true adv=true",
+      "errors err: rows and cols must be positive err: rows and cols must be positive err: data length does not fill the shape err: matrix size overflows the index range err: row index outside the matrix err: col index outside the matrix err: row index outside the matrix err: col index outside the matrix err: inner dimensions do not match err: shapes differ err: bias length does not match the output width err: inner dimensions do not match err: kernel must be square err: kernel must be odd for same padding err: kernel larger than the input err: height must be even err: width must be even err: lengths differ err: empty input err: empty input err: empty input err: rows and cols must be positive untouched=true",
+      "",
+    ]);
+    // JS recomputation of the grid weights and the pinned numbers: the
+    // quarter-step grid, the transpose it feeds, the 1x1 product, the
+    // dense head, the pool windows, and the softmax row against Math.exp.
+    const grid = (r, c) => (((r * 7 + c * 13) % 21) - 10) * 0.25;
+    const g = [...Array(2)].map((_, r) => [...Array(3)].map((_, c) => grid(r, c)));
+    const t = [g[0][0], g[1][0], g[0][1], g[1][1], g[0][2], g[1][2]];
+    assert.deepEqual(t, [-2.5, -0.75, 0.75, 2.5, -1.25, 0.5]);
+    assert.equal(2.5 * 4, 10);
+    assert.equal(1 * 1 + 2 * 0 + 0.5, 1.5);
+    assert.equal(1 * 0 + 2 * 1 - 0.5, 1.5);
+    const poolIn = [
+      [8, 2, 10, 1],
+      [4, 6, 12, 0],
+      [3, 9, 7, 5],
+      [1, 0, 2, 4],
+    ];
+    const pooled = [0, 1, 2, 3].map((q) =>
+      Math.max(poolIn[Math.floor(q / 2) * 2][ (q % 2) * 2 ], poolIn[Math.floor(q / 2) * 2][(q % 2) * 2 + 1],
+        poolIn[Math.floor(q / 2) * 2 + 1][(q % 2) * 2], poolIn[Math.floor(q / 2) * 2 + 1][(q % 2) * 2 + 1]),
+    );
+    assert.deepEqual(pooled, [8, 12, 9, 7]);
+    assert.equal(Math.max(...pooled), 12);
+    const logits = [1000, 1000, -1000, 0];
+    const exps = logits.map((v) => Math.exp(v - Math.max(...logits)));
+    const softmax = exps.map((e) => e / exps.reduce((a, b) => a + b, 0));
+    assert.deepEqual(softmax, [0.5, 0.5, 0, 0]);
+    // sigmoid(0) and tanh(0) to f32 precision.
+    assert.equal(Math.fround(1 / (1 + Math.exp(-0))), 0.5);
+    assert.equal(Math.fround(Math.tanh(0)), 0);
+    // He's sigma for an 8-row weight matrix and Xavier's limit for 4x3:
+    // the bounds the driver checks its draws against.
+    assert.equal(Math.sqrt(2 / 8), 0.5);
+    assert.ok(Math.abs(Math.sqrt(6 / 7) - 0.9258200997725514) < 1e-15);
+  });
+});

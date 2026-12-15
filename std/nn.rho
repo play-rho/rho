@@ -1,0 +1,761 @@
+// nn — neural-network operators over f32 matrices, written in rho on
+// top of std/math's transcendentals.
+//
+// THE TENSOR. One `Matrix` is `{ rows, cols, data }`: row-major f32 storage,
+// element (r, c) at data[r * cols + c]. The fields are public and are the
+// hot path — the ops below read and write `data` by index directly — while
+// the constructors (`ofShape`, `zeros`, `xavierInit`, `heInit`) pin every
+// matrix this module answers to positive dimensions: an empty or oversized
+// matrix is an `NnErr`, never a zero-size value. Every operation allocates
+// a fresh output and never touches its arguments — no in-place forms
+// (unlike std/dsp's FFTs, nothing here mutates an input), so partial
+// results alias nothing.
+//
+// THE NUMBER LAW. Storage and accumulation are f32: matmul, the elementwise
+// ops, dense, conv2d and maxpool2d multiply and add in f32 exactly as
+// written, so a naive reference looping in the same order reproduces them
+// bit for bit (the test drivers do). The transcendentals — sigmoid, tanh
+// and softmax's exponentials — are f64 functions in std/math, so each
+// operand widens, computes, and rounds to f32 once, on store. Xavier's
+// limit and He's sigma are f64 math for the same reason, rounded once per
+// weight.
+//
+// THE ERROR LAW. Every call that can fail answers `Result[_, NnErr]`; the
+// three variants classify the failure and carry a short message (the
+// arguments are values, so there is no byte position to report):
+//   ShapeMismatch  shapes that disagree — an inner dimension matmul or
+//                  dense cannot bridge, elementwise shapes that differ, a
+//                  data length that does not fill its rows x cols, an
+//                  out-of-bounds at/row/col index, a size no even grid of
+//                  2x2 maxpool windows covers, a rows*cols the i32 index
+//                  math cannot express;
+//   Empty          a matrix claim on non-positive dimensions, or a vector
+//                  claim (argmax, mean, mse) on an empty array;
+//   BadKernel      a conv kernel that is not square, is even where same
+//                  padding needs a center, or is larger than its input.
+// Claims that need no answer are total: `sum` of an empty vector is 0.0,
+// and relu/sigmoid/tanh/scale/transpose/softmax cannot fail, so they
+// answer plain values.
+//
+// THE INIT LAW. xavierInit draws Glorot's uniform — limit
+// sqrt(6 / (rows + cols)), each weight in [-limit, limit); heInit draws
+// He's normal — sigma sqrt(2 / rows) (the row count is the fan-in), one
+// Box-Muller pair per weight (two uniforms, the cosine branch). Both draw
+// from the std/random::Xo stream passed in and returned advanced — the
+// value-passing shape std/random itself uses — so a fixed seed reproduces
+// the identical weights forever, on every host.
+//
+// Deterministic behavior: every function is a pure function of its inputs
+// (the init pair of dimensions and state); no input traps, and every run
+// is leak-free.
+// version: 1.0.0
+
+import "math.rho";
+import "random.rho";
+
+// ------------------------------------------------------------- errors --
+
+// One failure, classified (module header's law). Every variant carries a
+// short reason; errMsg reads it without a match.
+pub enum NnErr {
+  ShapeMismatch(string),
+  Empty(string),
+  BadKernel(string),
+}
+
+/// The short reason of the failure, whatever its class.
+pub fn errMsg(e: NnErr) -> string {
+  match e {
+    NnErr::ShapeMismatch(m) => m,
+    NnErr::Empty(m) => m,
+    NnErr::BadKernel(m) => m,
+  }
+}
+
+// ------------------------------------------------------------- matrix --
+
+/// A row-major f32 matrix: element (r, c) at data[r * cols + c]. Build one
+/// with ofShape, zeros, xavierInit or heInit — every matrix those answer
+/// has positive dimensions.
+pub struct Matrix {
+  rows: i32,
+  cols: i32,
+  data: Array[f32],
+}
+
+// The Err twins the ops below return; each names its variant at the call
+// site (shape / empty / bad kernel) and the shape it travels in.
+fn shapeM(msg: string) -> Result[Matrix, NnErr] {
+  Result::Err(NnErr::ShapeMismatch(msg))
+}
+
+fn shapeF(msg: string) -> Result[f32, NnErr] {
+  Result::Err(NnErr::ShapeMismatch(msg))
+}
+
+fn shapeA(msg: string) -> Result[Array[f32], NnErr] {
+  Result::Err(NnErr::ShapeMismatch(msg))
+}
+
+fn emptyM(msg: string) -> Result[Matrix, NnErr] {
+  Result::Err(NnErr::Empty(msg))
+}
+
+fn emptyF(msg: string) -> Result[f32, NnErr] {
+  Result::Err(NnErr::Empty(msg))
+}
+
+fn emptyI(msg: string) -> Result[i32, NnErr] {
+  Result::Err(NnErr::Empty(msg))
+}
+
+fn emptyP(msg: string) -> Result[(Matrix, random::Xo), NnErr] {
+  Result::Err(NnErr::Empty(msg))
+}
+
+fn kernelM(msg: string) -> Result[Matrix, NnErr] {
+  Result::Err(NnErr::BadKernel(msg))
+}
+
+// The shared constructor validation, answered before anything is built:
+// positive dimensions, and a rows*cols the i32 index math can express (the
+// product is checked in i64, so a huge claim cannot wrap past it — the
+// same guard std/image's decoder applies to PNG dimensions).
+fn checkDims(rows: i32, cols: i32) -> Result[unit, NnErr] {
+  if rows <= 0 || cols <= 0 {
+    return Result::Err(NnErr::Empty("rows and cols must be positive"));
+  }
+  if rows as i64 * cols as i64 > 2147483647i64 {
+    return Result::Err(NnErr::ShapeMismatch("matrix size overflows the index range"));
+  }
+  Result::Ok(())
+}
+
+// A fresh zero-filled matrix over dimensions already validated by
+// checkDims.
+fn built(rows: i32, cols: i32) -> Matrix {
+  let data: Array[f32] = Array.new();
+  let n = rows * cols;
+  let mut i = 0;
+  while i < n {
+    data.push(0.0);
+    i += 1;
+  }
+  Matrix { rows: rows, cols: cols, data: data }
+}
+
+/// A matrix adopting `data` as its row-major storage: rows x cols must be
+/// positive, expressible in the index math, and `data` must hold exactly
+/// rows*cols weights (the matrix aliases the array, no copy). Any other
+/// argument is an `NnErr` and the array is untouched.
+pub fn ofShape(rows: i32, cols: i32, data: Array[f32]) -> Result[Matrix, NnErr] {
+  checkDims(rows, cols)?;
+  if data.len() as i64 != rows as i64 * cols as i64 {
+    return shapeM("data length does not fill the shape");
+  }
+  Result::Ok(Matrix { rows: rows, cols: cols, data: data })
+}
+
+/// A fresh rows x cols matrix of zeros. Non-positive or oversized
+/// dimensions are an `NnErr`.
+pub fn zeros(rows: i32, cols: i32) -> Result[Matrix, NnErr] {
+  checkDims(rows, cols)?;
+  Result::Ok(built(rows, cols))
+}
+
+/// The shape as a (rows, cols) pair.
+pub fn shape(m: Matrix) -> (i32, i32) {
+  let out = (m.rows, m.cols);
+  out
+}
+
+/// The weight at (r, c). An index outside the matrix is a
+/// `ShapeMismatch` — never a trap.
+pub fn at(m: Matrix, r: i32, c: i32) -> Result[f32, NnErr] {
+  if r < 0 || r >= m.rows {
+    return shapeF("row index outside the matrix");
+  }
+  if c < 0 || c >= m.cols {
+    return shapeF("col index outside the matrix");
+  }
+  Result::Ok(m.data[r * m.cols + c])
+}
+
+/// Row `r` copied into a fresh array. An out-of-range row is a
+/// `ShapeMismatch`.
+pub fn row(m: Matrix, r: i32) -> Result[Array[f32], NnErr] {
+  if r < 0 || r >= m.rows {
+    return shapeA("row index outside the matrix");
+  }
+  let out: Array[f32] = Array.new();
+  let base = r * m.cols;
+  let mut c = 0;
+  while c < m.cols {
+    out.push(m.data[base + c]);
+    c += 1;
+  }
+  Result::Ok(out)
+}
+
+/// Column `c` copied into a fresh array. An out-of-range column is a
+/// `ShapeMismatch`.
+pub fn col(m: Matrix, c: i32) -> Result[Array[f32], NnErr] {
+  if c < 0 || c >= m.cols {
+    return shapeA("col index outside the matrix");
+  }
+  let out: Array[f32] = Array.new();
+  let mut r = 0;
+  while r < m.rows {
+    out.push(m.data[r * m.cols + c]);
+    r += 1;
+  }
+  Result::Ok(out)
+}
+
+// ------------------------------------------------------------ product --
+
+/// The matrix product, m x n times n x p into a fresh m x p matrix,
+/// accumulated in f32 over the i-k-j loop order (each output row is filled
+/// while its a-row weight stays in hand). Mismatched inner dimensions are
+/// a `ShapeMismatch`; a naive reference summing k in ascending order
+/// reproduces every element bit for bit.
+pub fn matmul(a: Matrix, b: Matrix) -> Result[Matrix, NnErr] {
+  if a.cols != b.rows {
+    return shapeM("inner dimensions do not match");
+  }
+  let m = a.rows;
+  let kk = a.cols;
+  let n = b.cols;
+  let out = built(m, n);
+  let mut i = 0;
+  while i < m {
+    let aBase = i * kk;
+    let oBase = i * n;
+    let mut k = 0;
+    while k < kk {
+      let aik = a.data[aBase + k];
+      let bBase = k * n;
+      let mut j = 0;
+      while j < n {
+        out.data[oBase + j] += aik * b.data[bBase + j];
+        j += 1;
+      }
+      k += 1;
+    }
+    i += 1;
+  }
+  Result::Ok(out)
+}
+
+/// The same product under 32-wide blocking of the i/k/j loops. The
+/// accumulation order per output element is unchanged (k runs ascending
+/// inside ascending blocks), so the answer is bit-identical to matmul's;
+/// the blocking only walks the operands in cache-sized tiles.
+pub fn matmulBlocked(a: Matrix, b: Matrix) -> Result[Matrix, NnErr] {
+  if a.cols != b.rows {
+    return shapeM("inner dimensions do not match");
+  }
+  let m = a.rows;
+  let kk = a.cols;
+  let n = b.cols;
+  let out = built(m, n);
+  let bs = 32;
+  let mut ii = 0;
+  while ii < m {
+    let iEnd = minI(ii + bs, m);
+    let mut k0 = 0;
+    while k0 < kk {
+      let kEnd = minI(k0 + bs, kk);
+      let mut jj = 0;
+      while jj < n {
+        let jEnd = minI(jj + bs, n);
+        let mut i = ii;
+        while i < iEnd {
+          let oBase = i * n;
+          let aBase = i * kk;
+          let mut k = k0;
+          while k < kEnd {
+            let aik = a.data[aBase + k];
+            let bBase = k * n;
+            let mut j = jj;
+            while j < jEnd {
+              out.data[oBase + j] += aik * b.data[bBase + j];
+              j += 1;
+            }
+            k += 1;
+          }
+          i += 1;
+        }
+        jj += bs;
+      }
+      k0 += bs;
+    }
+    ii += bs;
+  }
+  Result::Ok(out)
+}
+
+// The i32 min the block bounds need.
+fn minI(a: i32, b: i32) -> i32 {
+  if a < b {
+    a
+  } else {
+    b
+  }
+}
+
+/// The transpose: element (r, c) of `m` lands at (c, r) of a fresh
+/// matrix. Cannot fail.
+pub fn transpose(m: Matrix) -> Matrix {
+  let out = built(m.cols, m.rows);
+  let mut r = 0;
+  while r < m.rows {
+    let base = r * m.cols;
+    let mut c = 0;
+    while c < m.cols {
+      out.data[c * m.rows + r] = m.data[base + c];
+      c += 1;
+    }
+    r += 1;
+  }
+  out
+}
+
+// -------------------------------------------------------- elementwise --
+
+// The shapes-agree check the three binary elementwise ops share, answered
+// before either data buffer is read.
+fn sameShape(a: Matrix, b: Matrix) -> bool {
+  a.rows == b.rows && a.cols == b.cols
+}
+
+/// Elementwise a + b into a fresh matrix. Shapes must agree exactly.
+pub fn add(a: Matrix, b: Matrix) -> Result[Matrix, NnErr] {
+  if !sameShape(a, b) {
+    return shapeM("shapes differ");
+  }
+  let out = built(a.rows, a.cols);
+  let n = a.rows * a.cols;
+  let mut i = 0;
+  while i < n {
+    out.data[i] = a.data[i] + b.data[i];
+    i += 1;
+  }
+  Result::Ok(out)
+}
+
+/// Elementwise a - b into a fresh matrix. Shapes must agree exactly.
+pub fn sub(a: Matrix, b: Matrix) -> Result[Matrix, NnErr] {
+  if !sameShape(a, b) {
+    return shapeM("shapes differ");
+  }
+  let out = built(a.rows, a.cols);
+  let n = a.rows * a.cols;
+  let mut i = 0;
+  while i < n {
+    out.data[i] = a.data[i] - b.data[i];
+    i += 1;
+  }
+  Result::Ok(out)
+}
+
+/// Elementwise a * b (the Hadamard product) into a fresh matrix. Shapes
+/// must agree exactly.
+pub fn hadamard(a: Matrix, b: Matrix) -> Result[Matrix, NnErr] {
+  if !sameShape(a, b) {
+    return shapeM("shapes differ");
+  }
+  let out = built(a.rows, a.cols);
+  let n = a.rows * a.cols;
+  let mut i = 0;
+  while i < n {
+    out.data[i] = a.data[i] * b.data[i];
+    i += 1;
+  }
+  Result::Ok(out)
+}
+
+/// Every weight times `k`, in f32, into a fresh matrix. Cannot fail.
+pub fn scale(m: Matrix, k: f32) -> Matrix {
+  let out = built(m.rows, m.cols);
+  let n = m.rows * m.cols;
+  let mut i = 0;
+  while i < n {
+    out.data[i] = m.data[i] * k;
+    i += 1;
+  }
+  out
+}
+
+/// Rectified linear: every weight at or below 0 becomes 0, the rest pass
+/// through, into a fresh matrix. Cannot fail.
+pub fn relu(m: Matrix) -> Matrix {
+  let out = built(m.rows, m.cols);
+  let n = m.rows * m.cols;
+  let mut i = 0;
+  while i < n {
+    let v = m.data[i];
+    out.data[i] = if v > 0.0 {
+      v
+    } else {
+      0.0
+    };
+    i += 1;
+  }
+  out
+}
+
+/// The logistic sigmoid 1 / (1 + exp(-x)), computed in f64 and rounded to
+/// f32 on store, into a fresh matrix. Cannot fail; a +inf operand rounds
+/// to 0, a -inf operand to 1.
+pub fn sigmoid(m: Matrix) -> Matrix {
+  let out = built(m.rows, m.cols);
+  let n = m.rows * m.cols;
+  let mut i = 0;
+  while i < n {
+    let e = math::exp(0.0 - m.data[i] as f64);
+    out.data[i] = (1.0 / (1.0 + e)) as f32;
+    i += 1;
+  }
+  out
+}
+
+/// The hyperbolic tangent through std/math::tanh, rounded to f32 on store,
+/// into a fresh matrix. Cannot fail.
+pub fn tanh(m: Matrix) -> Matrix {
+  let out = built(m.rows, m.cols);
+  let n = m.rows * m.cols;
+  let mut i = 0;
+  while i < n {
+    out.data[i] = math::tanh(m.data[i] as f64) as f32;
+    i += 1;
+  }
+  out
+}
+
+/// Row-wise softmax with the stable max subtraction: each row's largest
+/// weight is removed before the exponentials, so a row of huge logits
+/// cannot overflow (every exponential is at most 1) and a row of very
+/// negative ones cannot underflow to a 0/0 denominator. Each row's
+/// exponentials and their sum are computed in f64 over one reused scratch
+/// row; the quotients round to f32 on store. Every row sums to ~1 in f64;
+/// the f32 quotients carry the rounding. Cannot fail.
+pub fn softmax(m: Matrix) -> Matrix {
+  let out = built(m.rows, m.cols);
+  // The scratch row of max-shifted exponentials, allocated once per call.
+  let expRow: Array[f64] = Array.new();
+  let mut c = 0;
+  while c < m.cols {
+    expRow.push(0.0);
+    c += 1;
+  }
+  let mut r = 0;
+  while r < m.rows {
+    let base = r * m.cols;
+    let mut max = m.data[base];
+    let mut c = 1;
+    while c < m.cols {
+      if m.data[base + c] > max {
+        max = m.data[base + c];
+      }
+      c += 1;
+    }
+    let mut sum = 0.0;
+    c = 0;
+    while c < m.cols {
+      let e = math::exp((m.data[base + c] - max) as f64);
+      expRow[c] = e;
+      sum += e;
+      c += 1;
+    }
+    c = 0;
+    while c < m.cols {
+      out.data[base + c] = (expRow[c] / sum) as f32;
+      c += 1;
+    }
+    r += 1;
+  }
+  out
+}
+
+// ------------------------------------------------------- vector stats --
+
+/// The index of the largest weight: the FIRST index wins a tie (a strict
+/// `>` keeps the scan honest). An empty array is an `Empty` — never a
+/// trap.
+pub fn argmax(v: Array[f32]) -> Result[i32, NnErr] {
+  if v.len() == 0 {
+    return emptyI("empty input");
+  }
+  let mut best = 0;
+  let mut i = 1;
+  while i < v.len() {
+    if v[i] > v[best] {
+      best = i;
+    }
+    i += 1;
+  }
+  Result::Ok(best)
+}
+
+/// The f32 left-to-right sum. The empty array sums to 0.0 (a total
+/// claim, no Result).
+pub fn sum(v: Array[f32]) -> f32 {
+  let mut acc: f32 = 0.0;
+  let mut i = 0;
+  while i < v.len() {
+    acc += v[i];
+    i += 1;
+  }
+  acc
+}
+
+/// The f32 sum divided by the length. An empty array is an `Empty`.
+pub fn mean(v: Array[f32]) -> Result[f32, NnErr] {
+  if v.len() == 0 {
+    return emptyF("empty input");
+  }
+  Result::Ok(sum(v) / v.len() as f32)
+}
+
+/// The mean squared error over paired arrays, accumulated in f32: the
+/// squared differences summed left to right, divided by the length. The
+/// lengths must agree (`ShapeMismatch`) and the pair must be non-empty
+/// (`Empty`).
+pub fn mse(a: Array[f32], b: Array[f32]) -> Result[f32, NnErr] {
+  if a.len() != b.len() {
+    return shapeF("lengths differ");
+  }
+  if a.len() == 0 {
+    return emptyF("empty input");
+  }
+  let mut acc: f32 = 0.0;
+  let mut i = 0;
+  while i < a.len() {
+    let d = a[i] - b[i];
+    acc += d * d;
+    i += 1;
+  }
+  Result::Ok(acc / a.len() as f32)
+}
+
+// ------------------------------------------------------------- layers --
+
+/// The dense (fully connected) layer: input rows n x in times weights
+/// in x out, then the bias added row-wise, into a fresh n x out matrix.
+/// `weights.rows` must equal `input.cols` and `bias` must hold exactly
+/// `weights.cols` values — anything else is a `ShapeMismatch`. The bias is
+/// added after the full f32 product sum, so a naive reference that sums k
+/// ascending and then adds the bias reproduces every element bit for bit.
+pub fn dense(input: Matrix, weights: Matrix, bias: Array[f32]) -> Result[Matrix, NnErr] {
+  if weights.rows != input.cols {
+    return shapeM("inner dimensions do not match");
+  }
+  if bias.len() != weights.cols {
+    return shapeM("bias length does not match the output width");
+  }
+  let out = matmul(input, weights)?;
+  let mut i = 0;
+  while i < out.rows {
+    let base = i * out.cols;
+    let mut j = 0;
+    while j < out.cols {
+      out.data[base + j] += bias[j];
+      j += 1;
+    }
+    i += 1;
+  }
+  Result::Ok(out)
+}
+
+// ------------------------------------------------------------ conv/pool --
+
+// The square-kernel checks conv2dValid and conv2dSame share, answered
+// before any weight is read: a square kernel, and one that fits its input.
+fn checkKernel(input: Matrix, kernel: Matrix) -> Result[i32, NnErr] {
+  if kernel.rows != kernel.cols {
+    return Result::Err(NnErr::BadKernel("kernel must be square"));
+  }
+  if kernel.rows > input.rows || kernel.cols > input.cols {
+    return Result::Err(NnErr::BadKernel("kernel larger than the input"));
+  }
+  Result::Ok(kernel.rows)
+}
+
+/// The k x k convolution over a single-channel f32 matrix, VALID padding:
+/// a fresh (H-k+1) x (W-k+1) output whose cell (y, x) sums the input
+/// window at (y, x) weighted by the kernel — WITHOUT flipping the kernel
+/// (the machine-learning convention; a DSP convolution flips). The kernel
+/// must be square and fit the input (`BadKernel`); each cell's f32
+/// accumulation runs ky then kx ascending, so a naive double loop
+/// reproduces it bit for bit.
+pub fn conv2dValid(input: Matrix, kernel: Matrix) -> Result[Matrix, NnErr] {
+  let k = checkKernel(input, kernel)?;
+  let h = input.rows - k + 1;
+  let w = input.cols - k + 1;
+  let out = built(h, w);
+  let mut y = 0;
+  while y < h {
+    let mut x = 0;
+    while x < w {
+      let mut acc: f32 = 0.0;
+      let mut ky = 0;
+      while ky < k {
+        let iBase = (y + ky) * input.cols + x;
+        let kBase = ky * k;
+        let mut kx = 0;
+        while kx < k {
+          acc += kernel.data[kBase + kx] * input.data[iBase + kx];
+          kx += 1;
+        }
+        ky += 1;
+      }
+      out.data[y * w + x] = acc;
+      x += 1;
+    }
+    y += 1;
+  }
+  Result::Ok(out)
+}
+
+/// The k x k convolution with SAME padding: the input reads (k-1)/2 zeros
+/// on every side the window overhangs, and the output keeps the input's
+/// H x W shape. The kernel must be square, odd (so a center exists) and
+/// fit the input (`BadKernel`); the accumulation order matches
+/// conv2dValid's, bit for bit against a naive zero-padding loop.
+pub fn conv2dSame(input: Matrix, kernel: Matrix) -> Result[Matrix, NnErr] {
+  let k = checkKernel(input, kernel)?;
+  if k % 2 != 1 {
+    return kernelM("kernel must be odd for same padding");
+  }
+  let pad = (k - 1) / 2;
+  let h = input.rows;
+  let w = input.cols;
+  let out = built(h, w);
+  let mut y = 0;
+  while y < h {
+    let mut x = 0;
+    while x < w {
+      let mut acc: f32 = 0.0;
+      let mut ky = 0;
+      while ky < k {
+        let sy = y + ky - pad;
+        if sy >= 0 && sy < h {
+          let iBase = sy * w;
+          let kBase = ky * k;
+          let mut kx = 0;
+          while kx < k {
+            let sx = x + kx - pad;
+            if sx >= 0 && sx < w {
+              acc += kernel.data[kBase + kx] * input.data[iBase + sx];
+            }
+            kx += 1;
+          }
+        }
+        ky += 1;
+      }
+      out.data[y * w + x] = acc;
+      x += 1;
+    }
+    y += 1;
+  }
+  Result::Ok(out)
+}
+
+/// The 2x2 max pool at stride 2: a fresh (H/2) x (W/2) matrix whose cell
+/// (y, x) is the largest weight of the input's window at rows 2y..2y+2,
+/// cols 2x..2x+2. Both input dimensions must be even (`ShapeMismatch`) —
+/// a remainder row or column would be silently dropped otherwise.
+pub fn maxpool2d(input: Matrix) -> Result[Matrix, NnErr] {
+  if input.rows % 2 != 0 {
+    return shapeM("height must be even");
+  }
+  if input.cols % 2 != 0 {
+    return shapeM("width must be even");
+  }
+  let out = built(input.rows / 2, input.cols / 2);
+  let mut y = 0;
+  while y < out.rows {
+    let mut x = 0;
+    while x < out.cols {
+      let r = y * 2;
+      let c = x * 2;
+      let w = input.cols;
+      let a = input.data[r * w + c];
+      let b = input.data[r * w + c + 1];
+      let cc = input.data[(r + 1) * w + c];
+      let d = input.data[(r + 1) * w + c + 1];
+      let top = if a > b {
+        a
+      } else {
+        b
+      };
+      let bottom = if cc > d {
+        cc
+      } else {
+        d
+      };
+      out.data[y * out.cols + x] = if top > bottom {
+        top
+      } else {
+        bottom
+      };
+      x += 1;
+    }
+    y += 1;
+  }
+  Result::Ok(out)
+}
+
+// ------------------------------------------------------------- init --
+
+/// Xavier (Glorot) uniform initialization: rows*cols weights drawn
+/// uniformly from [-limit, limit) with limit sqrt(6 / (rows + cols)), the
+/// bound that keeps a forward signal's variance stable through the layer.
+/// Each draw is one std/random::nextF64 uniform mapped through the limit
+/// in f64 and rounded to f32 on store; the stream state is returned
+/// advanced next to the matrix. Non-positive or oversized dimensions are
+/// an `NnErr`.
+pub fn xavierInit(rows: i32, cols: i32, state: random::Xo) -> Result[(Matrix, random::Xo), NnErr] {
+  checkDims(rows, cols)?;
+  let limit = math::sqrt(6.0 / (rows as f64 + cols as f64));
+  let out = built(rows, cols);
+  let mut cur = state;
+  let n = rows * cols;
+  let mut i = 0;
+  while i < n {
+    let draw = random::nextF64(cur);
+    cur = draw.0;
+    out.data[i] = ((draw.1 * 2.0 - 1.0) * limit) as f32;
+    i += 1;
+  }
+  Result::Ok((out, cur))
+}
+
+/// He (Kaiming) normal initialization: rows*cols weights drawn from a
+/// normal distribution of sigma sqrt(2 / rows) (the row count is the
+/// fan-in), the bound that keeps a ReLU network's signal variance stable.
+/// Each weight is one Box-Muller draw — two uniforms u1, u2, the radius
+/// sqrt(-2 ln(1 - u1)) (u1 is in [0, 1), so 1 - u1 never vanishes) times
+/// the cosine branch cos(2*pi*u2) — computed in f64 and rounded to f32 on
+/// store; the stream state is returned advanced next to the matrix.
+/// Non-positive or oversized dimensions are an `NnErr`.
+pub fn heInit(rows: i32, cols: i32, state: random::Xo) -> Result[(Matrix, random::Xo), NnErr] {
+  checkDims(rows, cols)?;
+  let sigma = math::sqrt(2.0 / rows as f64);
+  let twoPi = 2.0 * math::acos(-1.0);
+  let out = built(rows, cols);
+  let mut cur = state;
+  let n = rows * cols;
+  let mut i = 0;
+  while i < n {
+    let d1 = random::nextF64(cur);
+    cur = d1.0;
+    let d2 = random::nextF64(cur);
+    cur = d2.0;
+    let radius = math::sqrt(-2.0 * math::ln(1.0 - d1.1));
+    out.data[i] = (radius * math::cos(twoPi * d2.1) * sigma) as f32;
+    i += 1;
+  }
+  Result::Ok((out, cur))
+}
