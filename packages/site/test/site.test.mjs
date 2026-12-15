@@ -478,7 +478,9 @@ describe("built website", () => {
     // playground-std and media-units waves crossed 66). The compiler.js
     // budget below is the one that stays pinned; this one tracks the
     // release notes.
-    assert.ok(gzipKb("changelog") < 67, "changelog grew past its budget");
+    // 67 -> 68: the perf8 entry joins the notes (measured after the merge;
+    // the budget tracks the release notes' growth, as the comment above says).
+    assert.ok(gzipKb("changelog") < 68, "changelog grew past its budget");
     assert.ok(gzipKb("interop") < 17, "interop grew past its budget");
     // The playground: CodeMirror 6, the language services shared with the
     // LSP, the completion popup, hover, squiggles, rename, quick fixes, the

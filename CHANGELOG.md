@@ -490,6 +490,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- The fir kernel's gap closes: 2.33x -> 1.28x against Rust (provisional,
+  contended machine; quiet re-take owed). Two levers, both in the
+  compiler's emit planner. The sign-fix fold: `b = x as i64; if x < 0
+  { b += 2^32 }` is spelled-out zero extension — sext plus the
+  conditional 2^32 add IS `i64.extend_i32_u` — so the comparison, its
+  constant and the whole branch are not emitted (purely positional
+  deletions, every value bit-identical). fir's checksum loop was
+  branch-bound: the sign of a random f32 flips the branch every
+  iteration and the mispredictions dominated the loop. The address
+  walkers share: strength-reduction sites whose address forms differ by
+  a constant keep one address register with the delta folded into the
+  memarg offset, anchored at the group's smallest constant so every
+  offset stays non-negative (fir's tap loop: 4 walkers -> 2). Two
+  further transforms — accumulator-chain fusion and while-condition
+  inversion — measured real but could not fit under the compiler
+  bundle's 128 KB gzip cap and were reverted with their laws documented
+  in lab/notes/perf8-fir-gap.md for a re-land when the budget moves.
+  White-box probes pin both landed levers (`opt/signfix-fires`,
+  `opt/walker-share-irshape`).
 - The coverage audit's ranked gaps close. The language server answers
   identifier completions only outside prose — a request inside a comment or a
   string's text gets nothing (interpolation parts still complete), guarded at
