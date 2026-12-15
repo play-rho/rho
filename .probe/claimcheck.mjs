@@ -73,6 +73,69 @@ const IMAGE_OUT = [
   "e-noiend chunk missing iend@62",
 ].join("\n") + "\n";
 
+// std/dsp's driver law table: the exact stdout the dsp probes pin (the
+// size-4 DFT pairs, the bin-centered sine at bin 64 and its mirror, the
+// seeded Parseval and round-trip numbers, the convolution twin, the
+// pinned Hann values, the RBJ biquad sanity, and every positioned error).
+const DSP_OUT = [
+  "dft4=true re=10,-2,-2,-1.9999999999999998 im=0,2,0,-2 mag=10,2.8284271247461903,2,2.82842712474619",
+  "delta=true",
+  "sine peak=64 mirror=960 mag=512 off=true windowed=64,960",
+  "roundtrip=true dev=0.000000000000025299207173645755 parseval=true",
+  "conv=0,1,2.5,4,1.5 dev=0 commute=true scale=true",
+  "hann8=0,0.1882550990706332,0.6112604669781572,0.9504844339512095,0.9504844339512095,0.6112604669781573,0.1882550990706333,0 mean=true",
+  "biquad y0=true dcLp=true dcHp=true fcLp=true fcHp=true nyq=true",
+  "err: length must be a power of two err: re and im lengths differ err: re and im lengths differ untouched=true err: sample rate must be positive err: cutoff must be inside (0, sample rate / 2) err: cutoff must be inside (0, sample rate / 2) err: q must be positive",
+].join("\n") + "\n";
+
+// std/video's driver law table: every y4m byte synthesized in the driver
+// (no binary fixture), the accepted subset decoded field by field, the
+// plane copies and the moving-bar analysis numbers pinned exactly, and
+// the positioned error of every malformed stream.
+const VIDEO_OUT = [
+  "ok 10x8 25:1 mono=false prog=true frames=3",
+  "y0 len=80 mean=100",
+  "u0 len=20 mean=50",
+  "v0 len=20 mean=200",
+  "score1=0",
+  "ok 6x4 8:1 mono=true prog=true frames=2",
+  "u0 none",
+  "v1 none",
+  "y1 len=24 mean=90",
+  "score2=60",
+  "ok 4x4 10:1 mono=false prog=true frames=1",
+  "u0 len=4 mean=128",
+  "ok 7x5 30000:1001 mono=false prog=false frames=2",
+  "u0 len=12 mean=128",
+  "y1 len=35 mean=16",
+  "ok 12x8 25:1 mono=false prog=true frames=3",
+  "y0 len=96 mean=43.375",
+  "y1 len=96 mean=43.375",
+  "y2 len=96 mean=43.375",
+  "score5=54.75",
+  "flip=255",
+  "y5 err frame out of range",
+  "empty=0 score=0",
+  "y0 err frame out of range",
+  "err not a y4m file@0",
+  "err missing width param@18",
+  "err missing height param@18",
+  "err missing frame rate@16",
+  "err duplicate frame rate@22",
+  "err duplicate width@14",
+  "err bad width@11",
+  "err bad frame rate@17",
+  "err bad frame rate@17",
+  "err unsupported color mode@22",
+  "err unsupported color mode@22",
+  "err unsupported header param@22",
+  "err unsupported color mode@22",
+  "err truncated frame data@27",
+  "err missing frame marker@21",
+  "err missing frame marker@49",
+  "err unterminated header@20",
+].join("\n") + "\n";
+
 const plusChain = (n) => Array.from({ length: n }, (_, k) => k + 1).join(" + ");
 const scanSrc = (n) =>
   `fn main() -> i32 {\n  let s: Set[i32] = {(${plusChain(n)}), 3};\n  return s.len();\n}\n`;
@@ -1221,6 +1284,29 @@ fn main() -> i32 {
   ["image/decode-law", "PROJECT image", IMAGE_OUT, 0],
   ["image/ops-law", "PROJECT image", IMAGE_OUT, 0],
   ["image/errors-no-leak", "PROJECT image", IMAGE_OUT, 0],
+
+  // std/dsp (the unit compiled as a real multi-file project): every probe
+  // drives std/tests/dsp_api.rho — the pinned size-4 DFT, the delta's flat
+  // spectrum, the FFT peak-bin claim (a bin-centered 1024-point sine
+  // peaking at bin 64 and its mirror 960 with magnitude N/2, bare and
+  // Hann-windowed), Parseval's identity and the fft->ifft round trip, the
+  // convolution against a naive double loop, the biquads' impulse and
+  // frequency-response sanity, and the positioned error of every rejected
+  // input. Each pin also requires the driver to end at zero live objects.
+  ["dsp/fft-peak-bin", "PROJECT dsp", DSP_OUT, 0],
+  ["dsp/parseval-roundtrip", "PROJECT dsp", DSP_OUT, 0],
+  ["dsp/errors-no-leak", "PROJECT dsp", DSP_OUT, 0],
+
+  // std/video (the unit compiled as a real multi-file project): every
+  // probe drives std/tests/video_api.rho — the y4m frame-count claim and
+  // the rest of the accepted-subset header law, the per-plane copies, the
+  // mean-luma and motion-score analysis numbers (43.375 per frame, 54.75
+  // across the walking bar; 255 for the black/white flip), and the
+  // positioned error of every malformed stream, all with the driver
+  // ending at zero live objects.
+  ["video/y4m-frame-count", "PROJECT video", VIDEO_OUT, 0],
+  ["video/motion-score", "PROJECT video", VIDEO_OUT, 0],
+  ["video/errors-no-leak", "PROJECT video", VIDEO_OUT, 0],
 
   // ---- std: the first-class builtin dependency ----
   // The program imports the toolchain's std the way user programs do —
