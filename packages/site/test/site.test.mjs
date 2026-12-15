@@ -509,6 +509,11 @@ describe("built website", () => {
     // the per-declaration checks, the word law and the suggestion
     // machinery measured +0.76 KB (126.65 -> 127.41); the W0202 deprecation
     // lint added +0.23 (127.41 -> 127.64).
+    // No ceiling move, down: the bundle's `export *` barrel had quietly
+    // crossed this line (128.26 measured) — loaded by URL, nothing could
+    // tree-shake it. Narrowed to the names the pages actually read (the
+    // language services' `check` included; without it the playground's
+    // diagnostics never land): 124.89 measured.
     assert.ok(gzipKb("compiler") < 128, "compiler.js grew past its budget");
     // The search index: one entry per page and per id'd section (title,
     // root-relative URL with anchor, page label, a prose snippet — code

@@ -497,6 +497,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   reorder; one the reorder cannot attribute leaves the file exactly as
   written (never-lose-a-comment). The fuzz oracle folds import runs the
   same way. The whole tree takes the new form.
+- The website's compiler bundle stops being a barrel. `assets/compiler.js`
+  is loaded by URL, so nothing could tree-shake its `export *`: the dts
+  generator, the wasm host and the trap constants shipped twice — in the
+  bundle and again in the page chunks that import them at their own bundle
+  time. It now exports exactly the names the pages read off it (the
+  compile/check pipelines, the language services' `check`, the highlighter
+  trio, `formatResult`, the diagnostic locators, `readRhoAbi`, `VERSION`):
+  128.26 -> 124.89 KB gzip measured, back under the budget the barrel had
+  quietly crossed.
 - The fir kernel's gap closes: 2.33x -> 1.28x against Rust (provisional,
   contended machine; quiet re-take owed). Two levers, both in the
   compiler's emit planner. The sign-fix fold: `b = x as i64; if x < 0
