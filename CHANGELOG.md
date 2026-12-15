@@ -447,6 +447,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- The coverage audit's ranked gaps close. The language server answers
+  identifier completions only outside prose — a request inside a comment or a
+  string's text gets nothing (interpolation parts still complete), guarded at
+  the request layer so the editor bundle pays zero bytes. std/json's nine
+  hand-rolled parse-error branches, std/time's bad-offset branches and
+  std/csv's after-closing-quote text all pin their exact `msg@pos`; `rho
+  test`'s semantics are pinned (without an `// expect:` header a non-zero
+  `main` return never fails a run — the exit code reports test outcomes);
+  `rho doc --builtins --out <file>` writes byte-identical output. The two
+  audit suspicions the compiler survived are now pinned: an overload set
+  called inside a generic body picks per instance (every monomorphized
+  instance deep-clones its body, so a `T`-typed argument is concrete at
+  body-check time), and the weak-aware last-use veto holds when a closure
+  env carries a `weak[S]`. Three claimcheck probes join (weak/closure-env,
+  match-arm closures, dyn boxes across while reassignment); the formatter's
+  wrap-inside-wrap shapes are pinned, including the one diagnosed wart: an
+  overlong call chain splits its final empty argument list, gaining nothing.
 - The website is re-platformed onto React 19 and React Router v8 with
   prerender: ten routes (landing, playground, guide, spec, spec/style,
   interop, examples, std, api, changelog) build to static index.html files
