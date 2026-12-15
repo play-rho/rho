@@ -4375,6 +4375,133 @@ class Lowerer {
         }
         return;
       }
+      // The SIMD intrinsics: each lowers to exactly one IR instruction that
+      // emits exactly one wasm SIMD opcode (the 0xFD space) over v128 locals
+      // — no runtime call anywhere. The arithmetic rides the ordinary
+      // binop/unop with wasm "v128" (the emitter's per-type opcode table
+      // picks the SIMD instruction); splat/extract/replace have their own IR
+      // kinds because their shapes differ. The lane index rides the checker's
+      // BuiltinCallInfo (a compile-time literal, validated there); evalArgs
+      // still evaluates its expression so argument side effects keep their
+      // order, and the temp is simply not read.
+      case "simd": {
+        const op = info.simdOp!;
+        const args = evalArgs();
+        if (dst === undefined || dst.wasm === "none") return;
+        switch (op) {
+          case "f32x4Splat":
+          case "i32x4Splat":
+            this.emit({ k: "simdSplat", dst: dst.index, src: args[0]!.index, lanes: info.simdLanes! });
+            return;
+          case "f32x4Abs":
+            this.emit({ k: "unop", dst: dst.index, op: "abs", wasm: "v128", src: args[0]!.index });
+            return;
+          case "f32x4Neg":
+            this.emit({ k: "unop", dst: dst.index, op: "neg", wasm: "v128", src: args[0]!.index });
+            return;
+          case "f32x4Sqrt":
+            this.emit({ k: "unop", dst: dst.index, op: "sqrt", wasm: "v128", src: args[0]!.index });
+            return;
+          case "f32x4ExtractLane":
+          case "i32x4ExtractLane":
+            // args = [receiver, laneTemp]: the lane literal's temp (args[1])
+            // stays unused — the lane rides info.simdLane as the immediate.
+            this.emit({
+              k: "simdExtractLane",
+              dst: dst.index,
+              src: args[0]!.index,
+              lane: info.simdLane ?? 0,
+              lanes: info.simdLanes!,
+            });
+            return;
+          case "f32x4ReplaceLane":
+          case "i32x4ReplaceLane":
+            // args = [receiver, laneTemp, value]: same unused lane temp.
+            this.emit({
+              k: "simdReplaceLane",
+              dst: dst.index,
+              src: args[0]!.index,
+              value: args[2]!.index,
+              lane: info.simdLane ?? 0,
+              lanes: info.simdLanes!,
+            });
+            return;
+          default: {
+            // The per-lane arithmetic: f32x4 add/sub/mul/div/min/max and
+            // i32x4 add/sub/mul, plus the lane-blind v128 and/or/xor. Each
+            // maps onto one SIMD-named IR binop the emitter encodes 1:1.
+            const bin: IrBinOp =
+              op === "f32x4Add"
+                ? "f32x4_add"
+                : op === "f32x4Sub"
+                  ? "f32x4_sub"
+                  : op === "f32x4Mul"
+                    ? "f32x4_mul"
+                    : op === "f32x4Div"
+                      ? "f32x4_div"
+                      : op === "f32x4Min"
+                        ? "f32x4_min"
+                        : op === "f32x4Max"
+                          ? "f32x4_max"
+                          : op === "i32x4Add"
+                            ? "i32x4_add"
+                            : op === "i32x4Sub"
+                              ? "i32x4_sub"
+                              : op === "i32x4Mul"
+                                ? "i32x4_mul"
+                                : op === "i32x4And"
+                                  ? "i32x4_and"
+                                  : op === "i32x4Or"
+                                    ? "i32x4_or"
+                                    : "i32x4_xor";
+            this.emit({
+              k: "binop",
+              dst: dst.index,
+              op: bin,
+              wasm: "v128",
+              lhs: args[0]!.index,
+              rhs: args[1]!.index,
+            });
+            return;
+          }
+        }
+      }
+      // SIMD window loads/stores: runtime helper CALLS in the IR (the same
+      // shape as element access), so every downstream pass — bounds elision,
+      // receiver borrowing, loop hoisting, address strength reduction — sees
+      // them through the ordinary call law. The emitter expands each site in
+      // place (bounds check + one v128.load/store), so no runtime body ever
+      // ships and the hot path carries zero calls.
+      case "simd_load": {
+        const args = evalArgs();
+        const unchecked = info.simdOver === "array_unchecked" || info.simdOver === "bytes_unchecked";
+        const over = info.simdOver === "array" || info.simdOver === "array_unchecked" ? "array" : "bytes";
+        emitCall(
+          over === "bytes"
+            ? `rho_simd_bytes_load_${info.simdLanes}${unchecked ? "_unchecked" : ""}`
+            : `rho_simd_load_${info.simdLanes}${unchecked ? "_unchecked" : ""}`,
+          [args[0]!.index, args[1]!.index],
+          undefined,
+          undefined,
+          expr.span,
+        );
+        return;
+      }
+      case "simd_store": {
+        const args = evalArgs();
+        const unchecked = info.simdOver === "array_unchecked" || info.simdOver === "bytes_unchecked";
+        const over = info.simdOver === "array" || info.simdOver === "array_unchecked" ? "array" : "bytes";
+        emitCall(
+          over === "bytes"
+            ? `rho_simd_bytes_store_${info.simdLanes}${unchecked ? "_unchecked" : ""}`
+            : `rho_simd_store_${info.simdLanes}${unchecked ? "_unchecked" : ""}`,
+          [args[0]!.index, args[1]!.index, args[2]!.index],
+          undefined,
+          undefined,
+          expr.span,
+        );
+        return;
+      }
       // The classification methods answer bool from the IEEE categories, with
       // the laws pinned on FLOAT_CLASS_OPS in checker.ts: `isNaN` is f != f
       // (exact for every NaN payload, false for ±0); the other three compare

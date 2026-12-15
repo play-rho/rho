@@ -274,6 +274,52 @@ export class RhoAbiMismatch extends Error {
 }
 
 /**
+ * Whether THIS engine can run the SIMD surface: `WebAssembly.validate` over a
+ * tiny probe module whose body contains one v128 operation (`f32x4.add`), a
+ * v128 parameter and a v128 result — the exact shape compiled SIMD code
+ * needs, so a host that validates the probe can instantiate rejects an
+ * unsupported engine BEFORE any module bytes are compiled or instantiated.
+ * Pure and side-effect-free; the probe is a fixed 30-ish byte constant, so
+ * the answer is a single validate call (browsers may cache it: the feature
+ * cannot appear or disappear at runtime).
+ *
+ * The JS API itself cannot pass v128 across exports/imports (the checker
+ * refuses every host-boundary use), so the only thing a SIMD module needs
+ * from its engine is INTERNAL v128 support — exactly what this probe tests.
+ */
+export function simdSupported(): boolean {
+  // (func (param v128 v128) (result v128) local.get 0; local.get 1;
+  //  0xFD 228 (f32x4.add))
+  const probe = new Uint8Array([
+    0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00, // magic + version
+    0x01, 0x07, 0x01, 0x60, 0x02, 0x7b, 0x7b, 0x01, 0x7b, // type: (v128, v128) -> v128
+    0x03, 0x02, 0x01, 0x00, // func section: one function, type 0
+    0x07, 0x05, 0x01, 0x01, 0x61, 0x00, 0x00, // export "a" -> func 0
+    0x0a, 0x0b, 0x01, 0x09, 0x00, // code section: body size 9, 0 locals
+    0x20, 0x00, // local.get 0
+    0x20, 0x01, // local.get 1
+    0xfd, 0xe4, 0x01, // f32x4.add
+    0x0b, // end
+  ]);
+  return WebAssembly.validate(probe);
+}
+
+/**
+ * Thrown by `instantiateRho` when the engine cannot run the compiled
+ * module's SIMD code (no 128-bit vector support). Named so a host can
+ * distinguish "this engine is too old for the program" from any other
+ * instantiation failure.
+ */
+export class RhoSimdUnsupported extends Error {
+  constructor() {
+    super(
+      "this WebAssembly engine does not support 128-bit SIMD (v128), which the compiled module's std/simd code requires",
+    );
+    this.name = "RhoSimdUnsupported";
+  }
+}
+
+/**
  * The `rho_abi` format version a compiled module carries, or undefined when
  * the bytes hold no such section (a module from another producer, or a
  * hand-trimmed one): the version check applies only when the section is
@@ -358,6 +404,15 @@ export async function instantiateRho(
   const abi = readRhoAbiVersion(bytes);
   if (abi !== undefined && abi !== RHO_ABI_VERSION) {
     throw new RhoAbiMismatch(abi, RHO_ABI_VERSION);
+  }
+  // Feature detection before any compile work: a module the engine cannot
+  // VALIDATE on a v128-less engine (its std/simd code carries v128 locals and
+  // 0xFD opcodes) fails loudly with the named error instead of the engine's
+  // bare CompileError. A valid module (no SIMD, or a SIMD-capable engine)
+  // proceeds; any genuine validation failure then surfaces from instantiate
+  // itself with its own precise message.
+  if (!WebAssembly.validate(bytes) && !simdSupported()) {
+    throw new RhoSimdUnsupported();
   }
   const host = wasiImports(write, read, opts);
   const { instance } = await WebAssembly.instantiate(bytes, host.imports);

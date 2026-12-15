@@ -74,6 +74,16 @@ const HEADER_NEUTRAL: ReadonlySet<string> = new Set(
     "rho_bytes_set",
     "rho_array_len",
     "rho_bytes_len",
+    // SIMD window loads/stores (std/simd): the same no-header-write law as
+    // the scalar accesses, so their length/pointer operands hoist too.
+    "rho_simd_load_f32x4",
+    "rho_simd_store_f32x4",
+    "rho_simd_load_i32x4",
+    "rho_simd_store_i32x4",
+    "rho_simd_bytes_load_f32x4",
+    "rho_simd_bytes_store_f32x4",
+    "rho_simd_bytes_load_i32x4",
+    "rho_simd_bytes_store_i32x4",
   ].flatMap((base) => [base, `${base}_b`, `${base}_unchecked`, `${base}_unchecked_b`]),
 );
 

@@ -1417,6 +1417,17 @@ describe("std/checked", () => {
   });
 });
 
+describe("std/simd", () => {
+  it("answers every wrapper at its documented boundary, leak-free", async () => {
+    const out = await driverLines("simd_api.rho");
+    assert.deepEqual(out.split("\n"), [
+      "splat=1 f32arith=1 f32minmax=1 f32unary=1",
+      "i32arith=1 arrf32=1 arri32=1 bytes=1 lanes=1",
+      "",
+    ]);
+  });
+});
+
 describe("std/bigint", () => {
   it("covers the pinned decimal, conversion, algebra, division and shift laws", async () => {
     const out = await driverLines("bigint_api.rho");

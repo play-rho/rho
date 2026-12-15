@@ -79,6 +79,7 @@ import {
   FnType,
   PrimName,
   PrimType,
+  SimdLanes,
   RhoType,
   StructDef,
   StructType,
@@ -88,6 +89,7 @@ import {
   isHeap,
   isIntLike,
   isNumeric,
+  isV128,
   layoutEnumVariants,
   layoutStructFields,
   structFieldIndex,
@@ -166,11 +168,14 @@ export interface BuiltinCallInfo {
   | "float_to_bits"
   | "float_from_bits"
   | "checked_arith"
+  | "simd"
+  | "simd_load"
+  | "simd_store"
     | "print"
-    | "read_line"
-    | "assert"
-    | "debug_assert"
-    | "unreachable";
+  | "read_line"
+  | "assert"
+  | "debug_assert"
+  | "unreachable";
   /** True when invoked as `receiver.method(args...)` rather than `fn(receiver, args...)`. */
   isMethod: boolean;
   /** Type arguments / metadata needed by lowering. */
@@ -185,6 +190,18 @@ export interface BuiltinCallInfo {
   argType?: RhoType;
   /** For float_math / float_class: which intrinsic the call names. */
   floatOp?: FloatMathOp | FloatClassOp;
+  /** For simd / simd_load / simd_store: which SIMD intrinsic the call names. */
+  simdOp?: SimdOp;
+  /** For simd / simd_load / simd_store: the lane family (4xf32 or 4xi32). */
+  simdLanes?: SimdLanes;
+  /**
+   * For the extract/replace SIMD ops: the compile-time lane index 0..3 (the
+   * argument was checked to be an integer literal at the surface; the wasm
+   * instruction carries it as an immediate).
+   */
+  simdLane?: number;
+  /** For simd_load / simd_store: the collection family the window loads from (`*_unchecked` = the escape hatch spelling). */
+  simdOver?: "array" | "bytes" | "array_unchecked" | "bytes_unchecked";
   /** For checked_arith: which checked method the call names (the `checked_` suffix). */
   arithOp?: CheckedArithOp;
   /**
@@ -837,7 +854,9 @@ function exportSignatureDiagnostics(
       checker.error(
         exportRestriction(
           name,
-          `takes a '${typeName(param.type)}' parameter — exported parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes, Array[byte], structs, enums, Option and Result so far`,
+          isV128(param.type)
+            ? `takes a V128 parameter — the JavaScript/WebAssembly API cannot pass 128-bit vectors, so V128 never crosses the host boundary; keep it inside the module's own (non-pub) functions`
+            : `takes a '${typeName(param.type)}' parameter — exported parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes, Array[byte], structs, enums, Option and Result so far`,
         ),
         param.nameSpan,
         "E0201",
@@ -855,7 +874,9 @@ function exportSignatureDiagnostics(
       checker.error(
         exportRestriction(
           name,
-          `returns '${typeName(returnType)}' — exported results support i32, i64, f32, f64, byte, bool, char, unit, string, Bytes, Array[byte], structs, enums, Option and Result so far`,
+          isV128(returnType)
+            ? `returns V128 — the JavaScript/WebAssembly API cannot pass 128-bit vectors, so V128 never crosses the host boundary; keep it inside the module's own (non-pub) functions`
+            : `returns '${typeName(returnType)}' — exported results support i32, i64, f32, f64, byte, bool, char, unit, string, Bytes, Array[byte], structs, enums, Option and Result so far`,
         ),
         nameSpan,
         "E0201",
@@ -902,7 +923,9 @@ function externSignatureDiagnostics(
       checker.error(
         externRestriction(
           name,
-          `takes a '${typeName(param.type)}' parameter ('${param.name}') — extern parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes and Array[byte] so far`,
+          isV128(param.type)
+            ? `takes a V128 parameter ('${param.name}') — the JavaScript/WebAssembly API cannot pass 128-bit vectors, so V128 never crosses the host boundary; keep it inside the module's own functions`
+            : `takes a '${typeName(param.type)}' parameter ('${param.name}') — extern parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes and Array[byte] so far`,
         ),
         param.nameSpan,
         "E0202",
@@ -919,7 +942,9 @@ function externSignatureDiagnostics(
       checker.error(
         externRestriction(
           name,
-          `returns '${typeName(returnType)}' — extern results support i32, i64, f32, f64, byte, bool, char, unit, string, Bytes and Array[byte] so far`,
+          isV128(returnType)
+            ? `returns V128 — the JavaScript/WebAssembly API cannot pass 128-bit vectors, so V128 never crosses the host boundary; keep it inside the module's own functions`
+            : `returns '${typeName(returnType)}' — extern results support i32, i64, f32, f64, byte, bool, char, unit, string, Bytes and Array[byte] so far`,
         ),
         returnSpan,
         "E0202",
@@ -1102,6 +1127,140 @@ function usableSuggestion(name: string): boolean {
 /** The reserved words usableSuggestion refuses, keyed off the lexer's table. */
 const KEYWORD_NAMES: ReadonlySet<string> = new Set(Object.keys(KEYWORDS));
 
+/**
+ * The SIMD intrinsic named by a `simd` builtin call. Each one compiles to
+ * exactly one wasm SIMD instruction (the 0xFD opcode space) over v128
+ * locals — no runtime call anywhere in the lowering:
+ *
+ * - f32x4 arithmetic follows the per-lane IEEE laws of the scalar methods
+ *   (`f32x4Add` is four independent `+`; `f32x4Min`/`f32x4Max` propagate NaN
+ *   per lane and order zeros exactly like scalar `min`/`max`; `f32x4Sqrt` is
+ *   correctly rounded per lane). Reassociating a sum ACROSS lanes or over
+ *   the loop (`(a+b)+(c+d)` versus `((a+b)+c)+d`) gives a different
+ *   rounding — that is the one determinism note of the surface, stated in
+ *   the spec.
+ * - i32x4 arithmetic wraps per lane exactly like scalar i32 ops; the bit ops
+ *   are the lane-blind `v128.and`/`or`/`xor` instructions.
+ * - `ExtractLane` takes the lane index as a compile-time integer literal
+ *   0..3 (the wasm instruction carries it as an immediate); `ReplaceLane`
+ *   additionally takes the lane's value.
+ * - `Splat` broadcasts one scalar into all four lanes; it is the only way to
+ *   build a V128 from scalars (there are no vector literals).
+ */
+export type SimdOp =
+  | "f32x4Splat"
+  | "f32x4Add"
+  | "f32x4Sub"
+  | "f32x4Mul"
+  | "f32x4Div"
+  | "f32x4Min"
+  | "f32x4Max"
+  | "f32x4Abs"
+  | "f32x4Neg"
+  | "f32x4Sqrt"
+  | "f32x4ExtractLane"
+  | "f32x4ReplaceLane"
+  | "i32x4Splat"
+  | "i32x4Add"
+  | "i32x4Sub"
+  | "i32x4Mul"
+  | "i32x4And"
+  | "i32x4Or"
+  | "i32x4Xor"
+  | "i32x4ExtractLane"
+  | "i32x4ReplaceLane";
+
+/** The f32x4 method names on a V128 receiver, keyed to their SimdOp. */
+const F32X4_V128_METHODS: ReadonlyMap<string, SimdOp> = new Map([
+  ["f32x4Add", "f32x4Add"],
+  ["f32x4Sub", "f32x4Sub"],
+  ["f32x4Mul", "f32x4Mul"],
+  ["f32x4Div", "f32x4Div"],
+  ["f32x4Min", "f32x4Min"],
+  ["f32x4Max", "f32x4Max"],
+  ["f32x4Abs", "f32x4Abs"],
+  ["f32x4Neg", "f32x4Neg"],
+  ["f32x4Sqrt", "f32x4Sqrt"],
+  ["f32x4ExtractLane", "f32x4ExtractLane"],
+  ["f32x4ReplaceLane", "f32x4ReplaceLane"],
+]);
+
+/** The i32x4 method names on a V128 receiver. */
+const I32X4_V128_METHODS: ReadonlyMap<string, SimdOp> = new Map([
+  ["i32x4Add", "i32x4Add"],
+  ["i32x4Sub", "i32x4Sub"],
+  ["i32x4Mul", "i32x4Mul"],
+  ["i32x4And", "i32x4And"],
+  ["i32x4Or", "i32x4Or"],
+  ["i32x4Xor", "i32x4Xor"],
+  ["i32x4ExtractLane", "i32x4ExtractLane"],
+  ["i32x4ReplaceLane", "i32x4ReplaceLane"],
+]);
+
+/**
+ * The splat methods: `f32x4Splat()` on an f32 receiver, `i32x4Splat()` on an
+ * i32 receiver — the scalar-to-vector constructors of the surface.
+ */
+const SIMD_SPLAT_METHODS: ReadonlyMap<string, { op: SimdOp; lanes: SimdLanes }> = new Map([
+  ["f32x4Splat", { op: "f32x4Splat", lanes: "f32x4" }],
+  ["i32x4Splat", { op: "i32x4Splat", lanes: "i32x4" }],
+]);
+
+/**
+ * The window load/store methods over the array families: `loadF32x4(i)` /
+ * `storeF32x4(i, v)` on Array[f32] (the element index selects a 4-element
+ * window) and the i32x4 twins on Array[i32]. Bounds-checked like element
+ * access, with the window's width: `i + 4 <= len` must hold.
+ */
+const SIMD_ARRAY_METHODS: ReadonlyMap<string, { lanes: SimdLanes; store: boolean; unchecked?: boolean }> = new Map([
+  ["loadF32x4", { lanes: "f32x4", store: false }],
+  ["storeF32x4", { lanes: "f32x4", store: true }],
+  ["loadI32x4", { lanes: "i32x4", store: false }],
+  ["storeI32x4", { lanes: "i32x4", store: true }],
+  // The explicit escape hatches (same contract as getUnchecked/setUnchecked):
+  // out-of-range access is undefined within the sandbox.
+  ["loadF32x4Unchecked", { lanes: "f32x4", store: false, unchecked: true }],
+  ["storeF32x4Unchecked", { lanes: "f32x4", store: true, unchecked: true }],
+  ["loadI32x4Unchecked", { lanes: "i32x4", store: false, unchecked: true }],
+  ["storeI32x4Unchecked", { lanes: "i32x4", store: true, unchecked: true }],
+]);
+
+/**
+ * The window load/store methods over Bytes: the byte index selects a
+ * 16-byte window (four f32 or four i32 lanes), bounds-checked with the
+ * byte width: `b + 16 <= len`.
+ */
+const SIMD_BYTES_METHODS: ReadonlyMap<string, { lanes: SimdLanes; store: boolean; unchecked?: boolean }> = new Map([
+  ["loadF32x4", { lanes: "f32x4", store: false }],
+  ["storeF32x4", { lanes: "f32x4", store: true }],
+  ["loadI32x4", { lanes: "i32x4", store: false }],
+  ["storeI32x4", { lanes: "i32x4", store: true }],
+  ["loadF32x4Unchecked", { lanes: "f32x4", store: false, unchecked: true }],
+  ["storeF32x4Unchecked", { lanes: "f32x4", store: true, unchecked: true }],
+  ["loadI32x4Unchecked", { lanes: "i32x4", store: false, unchecked: true }],
+  ["storeI32x4Unchecked", { lanes: "i32x4", store: true, unchecked: true }],
+]);
+
+/** Every SIMD method name, for the "not a method value" diagnostic set. */
+const SIMD_METHOD_NAMES: ReadonlySet<string> = new Set([
+  ...F32X4_V128_METHODS.keys(),
+  ...I32X4_V128_METHODS.keys(),
+  ...SIMD_SPLAT_METHODS.keys(),
+  ...SIMD_ARRAY_METHODS.keys(),
+]);
+
+/**
+ * The lane index of an extract/replace call must be a compile-time integer
+ * literal in 0..3: the wasm instruction carries it as an immediate operand,
+ * so a runtime index cannot lower to one instruction. Returns undefined when
+ * the argument is not a plain integer literal.
+ */
+function laneIndexOf(arg: Expr | undefined): number | undefined {
+  if (arg === undefined || arg.kind !== "IntLitExpr") return undefined;
+  const v = arg.value;
+  if (v < 0n || v > 3n) return undefined;
+  return Number(v);
+}
 /** Builtin method names, for the "method values are not supported" diagnostic. */
 const BUILTIN_METHOD_NAMES = new Set([
   "push",
@@ -1138,6 +1297,10 @@ const BUILTIN_METHOD_NAMES = new Set([
   "checked_mul",
   "checked_div",
   "checked_rem",
+  // The SIMD methods: each compiles to exactly one wasm SIMD instruction
+  // (or one checked window load/store expansion), so there is no closure
+  // object to capture.
+  ...SIMD_METHOD_NAMES,
 ]);
 
 /**
@@ -1238,6 +1401,8 @@ const CHECKED_ARITH_OPS: ReadonlySet<string> = new Set([
   "checked_div",
   "checked_rem",
 ] as const);
+
+
 
 /**
  * The module qualifier of a merged-project name: `vector::Item` belongs to
@@ -1628,6 +1793,16 @@ class Checker {
     // cell. The capture's env slot holds the cell pointer; recording it is
     // idempotent per binding, so later references (reads, writes, or captures
     // by further closures) all see the same boxed law.
+    // A V128 never boxes and never rides the env object (heap placement), so
+    // a capture of one is refused loudly instead.
+    if (isV128(binding.type)) {
+      this.error(
+        `cannot capture '${name}' in a closure: its type V128 is a pure value that never lives on the heap — pass it as a closure parameter instead`,
+        span,
+        "E0207",
+      );
+      return;
+    }
     this.boxBinding(binding);
 
     const capture = this.captureOf(binding, name);
@@ -2102,6 +2277,13 @@ class Checker {
       if (elems.some((e) => e.kind === "error")) {
         return { kind: "error" };
       }
+      // A tuple is a heap struct in every pass that follows, so its element
+      // law is the struct-field law: V128 (never on the heap) is refused.
+      for (let i = 0; i < elems.length; i++) {
+        if (!this.refuseHeapValue(elems[i]!, typeExpr.span, `tuple element ${i} (${typeName(elems[i]!)})`)) {
+          return { kind: "error" };
+        }
+      }
       return this.ctx.tupleType(elems);
     }
     if (typeExpr.kind === "FnTypeExpr") {
@@ -2166,6 +2348,7 @@ class Checker {
         }
         const elem = this.resolveTypeExpr(typeExpr.typeArgs[0]!);
         if (elem.kind === "error") return elem;
+        if (!this.refuseHeapValue(elem, typeExpr.span, `Array[${typeName(elem)}] elements`)) return { kind: "error" };
         return { kind: "array", elem };
       }
       if (typeExpr.name === "Map") {
@@ -2176,6 +2359,8 @@ class Checker {
         const key = this.resolveTypeExpr(typeExpr.typeArgs[0]!);
         const val = this.resolveTypeExpr(typeExpr.typeArgs[1]!);
         if (key.kind === "error" || val.kind === "error") return { kind: "error" };
+        if (!this.refuseHeapValue(key, typeExpr.span, `Map[${typeName(key)}, ${typeName(val)}] keys`)) return { kind: "error" };
+        if (!this.refuseHeapValue(val, typeExpr.span, `Map[${typeName(key)}, ${typeName(val)}] values`)) return { kind: "error" };
         if (!this.checkHashable(key, "Map keys", typeExpr.span)) return { kind: "error" };
         return { kind: "map", key, val };
       }
@@ -2186,6 +2371,7 @@ class Checker {
         }
         const elem = this.resolveTypeExpr(typeExpr.typeArgs[0]!);
         if (elem.kind === "error") return elem;
+        if (!this.refuseHeapValue(elem, typeExpr.span, `Set[${typeName(elem)}] elements`)) return { kind: "error" };
         if (!this.checkHashable(elem, "Set elements", typeExpr.span)) return { kind: "error" };
         return { kind: "set", elem };
       }
@@ -2286,6 +2472,27 @@ class Checker {
     return false;
   }
 
+  /**
+   * The V128 placement refusal: SIMD vectors are pure values (like f64) that
+   * never live on the heap and never ride a pointer, so every construct that
+   * would box, embed, or point at one is a loud type error rather than a
+   * miscompile. `what` names the refused placement for the message. The
+   * allowed carriers are exactly: locals, rho function parameters and
+   * returns (including closure bodies' parameters), and the wasm operand
+   * stack between them.
+   */
+  private refuseHeapValue(t: RhoType, span: Span, what: string): boolean {
+    if (isV128(t)) {
+      this.error(
+        `${what} cannot hold V128: the SIMD vector is a pure value type that never lives on the heap or behind a pointer — keep it in a local, a parameter, or a return`,
+        span,
+        "E0207",
+      );
+      return false;
+    }
+    return true;
+  }
+
   collectTypeBodies(module: Module): void {
     for (const item of module.items) {
       if (item.kind === "StructDecl") {
@@ -2304,9 +2511,11 @@ class Checker {
             continue;
           }
           seen.add(field.name);
+          const ft = this.resolveTypeExpr(field.type);
+          this.refuseHeapValue(ft, field.type.span, `field '${field.name}' of struct '${item.name}'`);
           fieldTypes.push({
             name: field.name,
-            type: this.resolveTypeExpr(field.type),
+            type: ft,
             nameSpan: field.nameSpan,
           });
         }
@@ -2339,9 +2548,13 @@ class Checker {
           if (variant.payload === undefined || variant.payload.length === 0) {
             variantTypes.push({ name: variant.name, nameSpan: variant.nameSpan });
           } else {
+            const pts = variant.payload.map((t) => this.resolveTypeExpr(t));
+            pts.forEach((pt, i) => {
+              this.refuseHeapValue(pt, variant.payload![i]!.span, `payload ${i} of variant '${variant.name}' in enum '${item.name}'`);
+            });
             variantTypes.push({
               name: variant.name,
-              payloads: variant.payload.map((t) => this.resolveTypeExpr(t)),
+              payloads: pts,
               nameSpan: variant.nameSpan,
             });
           }
@@ -2370,7 +2583,6 @@ class Checker {
       this.variantIndex.set(variant.name, existing);
     });
   }
-
   /**
    * Whether a user-defined enum (as opposed to the built-in Option/Result
    * enums, whose synthesized names like `Option[i32]` carry brackets a user
@@ -2473,9 +2685,11 @@ class Checker {
           continue;
         }
         seen.add(field.name);
+        const ft = this.resolveTypeExpr(field.type);
+        this.refuseHeapValue(ft, field.type.span, `field '${field.name}' of '${target.def.name}'`);
         fieldTypes.push({
           name: field.name,
-          type: this.resolveTypeExpr(field.type),
+          type: ft,
           nameSpan: field.nameSpan,
         });
       }
@@ -2500,16 +2714,20 @@ class Checker {
           continue;
         }
         seen.add(variant.name);
-        if (variant.payload === undefined || variant.payload.length === 0) {
-          variantTypes.push({ name: variant.name, nameSpan: variant.nameSpan });
-        } else {
-          variantTypes.push({
-            name: variant.name,
-            payloads: variant.payload.map((te) => this.resolveTypeExpr(te)),
-            nameSpan: variant.nameSpan,
-          });
+          if (variant.payload === undefined || variant.payload.length === 0) {
+            variantTypes.push({ name: variant.name, nameSpan: variant.nameSpan });
+          } else {
+            const pts = variant.payload.map((te) => this.resolveTypeExpr(te));
+            pts.forEach((pt, i) => {
+              this.refuseHeapValue(pt, variant.payload![i]!.span, `payload ${i} of variant '${variant.name}' in '${target.def.name}'`);
+            });
+            variantTypes.push({
+              name: variant.name,
+              payloads: pts,
+              nameSpan: variant.nameSpan,
+            });
+          }
         }
-      }
       const updated = layoutEnumVariants(variantTypes, target.def.typeId);
       target.def.variants = updated.variants;
       target.def.size = updated.size;
@@ -4152,6 +4370,16 @@ class Checker {
       return { kind: "error" };
     }
 
+    // V128 takes no `as` casts in either position: lanes move through
+    // extract/replace and splat, never through the scalar cast table.
+    if (isV128(targetType) || isV128(fromType)) {
+      this.error(
+        `cannot cast '${typeName(fromType)}' to '${typeName(targetType)}': V128 has no casts — use ${isV128(targetType) ? "f32x4Splat/i32x4Splat" : "extractLane methods"} to move values across the scalar/vector line`,
+        expr.span,
+      );
+      return { kind: "error" };
+    }
+
     // Function values are heap identities with no numeric meaning; `as` is
     // defined only between numeric types and char/byte.
     if (targetType.kind === "fn" || fromType.kind === "fn") {
@@ -5317,6 +5545,34 @@ class Checker {
         this.builtinCalls.set(expr, { kind: "array_len", isMethod: true, typeArgs: [recvType.elem] });
         return this.ctx.i32;
       }
+      // SIMD window load/store over Array[f32] and Array[i32]: the element
+      // index selects a 4-element (16-byte) window. Bounds-checked like
+      // element access with the window's width (`i + 4 <= len`), and the
+      // ordinary range analysis elides the check where a loop proves it.
+      if (SIMD_ARRAY_METHODS.has(methodName)) {
+        const shape = SIMD_ARRAY_METHODS.get(methodName)!;
+        const elem = recvType.elem;
+        const wantElem = shape.lanes === "f32x4" ? "f32" : "i32";
+        if (elem.kind !== "prim" || elem.name !== wantElem) {
+          this.error(
+            `SIMD method '${methodName}' is only defined on Array[${wantElem}], found '${typeName(recvType)}'`,
+            expr.span,
+            "E0206",
+          );
+          for (const a of expr.args) this.checkExpr(a, undefined);
+          return { kind: "error" };
+        }
+        const idx = this.checkExpr(expr.args[0]!, this.ctx.i32);
+        this.unify(idx, this.ctx.i32, expr.args[0]!.span, `Array.${methodName} index`);
+        if (shape.store) {
+          const vt = this.checkExpr(expr.args[1]!, this.ctx.v128);
+          this.unify(vt, this.ctx.v128, expr.args[1]!.span, `Array.${methodName} value`);
+          this.builtinCalls.set(expr, { kind: "simd_store", isMethod: true, simdLanes: shape.lanes, simdOver: shape.unchecked ? "array_unchecked" : "array", typeArgs: [elem] });
+          return this.ctx.unit;
+        }
+        this.builtinCalls.set(expr, { kind: "simd_load", isMethod: true, simdLanes: shape.lanes, simdOver: shape.unchecked ? "array_unchecked" : "array", typeArgs: [elem] });
+        return this.ctx.v128;
+      }
     }
     if (recvType.kind === "bytes") {
       if (methodName === "push" && expr.args.length === 1) {
@@ -5373,6 +5629,22 @@ class Checker {
       if (methodName === "len" && expr.args.length === 0) {
         this.builtinCalls.set(expr, { kind: "bytes_len", isMethod: true });
         return this.ctx.i32;
+      }
+      // SIMD window load/store over Bytes: the BYTE index selects a 16-byte
+      // window of four f32 or four i32 lanes. Bounds-checked like byte
+      // access with the window's width (`b + 16 <= len`).
+      if (SIMD_BYTES_METHODS.has(methodName)) {
+        const shape = SIMD_BYTES_METHODS.get(methodName)!;
+        const idx = this.checkExpr(expr.args[0]!, this.ctx.i32);
+        this.unify(idx, this.ctx.i32, expr.args[0]!.span, `Bytes.${methodName} byte index`);
+        if (shape.store) {
+          const vt = this.checkExpr(expr.args[1]!, this.ctx.v128);
+          this.unify(vt, this.ctx.v128, expr.args[1]!.span, `Bytes.${methodName} value`);
+          this.builtinCalls.set(expr, { kind: "simd_store", isMethod: true, simdLanes: shape.lanes, simdOver: shape.unchecked ? "bytes_unchecked" : "bytes" });
+          return this.ctx.unit;
+        }
+        this.builtinCalls.set(expr, { kind: "simd_load", isMethod: true, simdLanes: shape.lanes, simdOver: shape.unchecked ? "bytes_unchecked" : "bytes" });
+        return this.ctx.v128;
       }
     }
     if (recvType.kind === "map") {
@@ -5560,6 +5832,89 @@ class Checker {
         });
         return optType;
       }
+    }
+
+    // The SIMD surface (see SimdOp for the laws each name pins). Every method
+    // is a compile-to-one-instruction intrinsic over v128 locals; the lane
+    // index of an extract/replace must be a compile-time literal 0..3 because
+    // the wasm instruction carries it as an immediate.
+    if (recvType.kind === "prim" && recvType.name === "v128") {
+      const f32Op = F32X4_V128_METHODS.get(methodName);
+      const i32Op = f32Op === undefined ? I32X4_V128_METHODS.get(methodName) : undefined;
+      const op = f32Op ?? i32Op;
+      if (op !== undefined) {
+        const lanes: SimdLanes = f32Op !== undefined ? "f32x4" : "i32x4";
+        const isExtract = op === "f32x4ExtractLane" || op === "i32x4ExtractLane";
+        const isReplace = op === "f32x4ReplaceLane" || op === "i32x4ReplaceLane";
+        const binary = !(isExtract || isReplace || op === "f32x4Abs" || op === "f32x4Neg" || op === "f32x4Sqrt");
+        const wantArgs = isReplace ? 2 : isExtract ? 1 : binary ? 1 : 0;
+        if (expr.args.length !== wantArgs) {
+          this.error(
+            `SIMD method '${methodName}' expects ${wantArgs} argument(s), found ${expr.args.length}`,
+            expr.span,
+            "E0206",
+          );
+          for (const a of expr.args) this.checkExpr(a, undefined);
+          return { kind: "error" };
+        }
+        let lane: number | undefined = undefined;
+        if (binary) {
+          const at = this.checkExpr(expr.args[0]!, this.ctx.v128);
+          this.unify(at, this.ctx.v128, expr.args[0]!.span, `SIMD method '${methodName}' argument`);
+        } else if (isExtract || isReplace) {
+          // The lane comes first (it reads as the selector); extract's value
+          // argument stays i32/f32 per family.
+          lane = laneIndexOf(expr.args[0]!);
+          if (lane === undefined) {
+            this.error(
+              `SIMD method '${methodName}' needs a compile-time lane index literal in 0..3 as its first argument`,
+              expr.args[0]!.span,
+              "E0206",
+            );
+          }
+          if (isExtract) {
+            const it = this.checkExpr(expr.args[0]!, this.ctx.i32);
+            this.unify(it, this.ctx.i32, expr.args[0]!.span, "SIMD lane index");
+          } else {
+            const vt = this.checkExpr(expr.args[1]!, lanes === "f32x4" ? this.ctx.f32 : this.ctx.i32);
+            this.unify(vt, lanes === "f32x4" ? this.ctx.f32 : this.ctx.i32, expr.args[1]!.span, "SIMD lane value");
+          }
+        }
+        const call: BuiltinCallInfo = { kind: "simd", isMethod: true, simdOp: op, simdLanes: lanes };
+        if ((isExtract || isReplace) && lane !== undefined) call.simdLane = lane;
+        this.builtinCalls.set(expr, call);
+        return isExtract ? (lanes === "f32x4" ? this.ctx.f32 : this.ctx.i32) : this.ctx.v128;
+      }
+    }
+
+    // The splats: `(x).f32x4Splat()` on f32, `(x).i32x4Splat()` on i32 — the
+    // scalar-to-vector constructors. There are no V128 literals or patterns.
+    if (
+      recvType.kind === "prim" &&
+      (recvType.name === "f32" || recvType.name === "i32") &&
+      SIMD_SPLAT_METHODS.has(methodName)
+    ) {
+      const splat = SIMD_SPLAT_METHODS.get(methodName)!;
+      const lanesOfReceiver = recvType.name === "f32" ? "f32x4" : "i32x4";
+      if (splat.lanes !== lanesOfReceiver) {
+        this.error(
+          `SIMD method '${methodName}' is not defined on '${typeName(recvType)}'; the ${lanesOfReceiver} splat is the receiver's own family`,
+          expr.span,
+          "E0206",
+        );
+        return { kind: "error" };
+      }
+      if (expr.args.length !== 0) {
+        this.error(
+          `SIMD method '${methodName}' expects 0 argument(s), found ${expr.args.length}`,
+          expr.span,
+          "E0206",
+        );
+        for (const a of expr.args) this.checkExpr(a, undefined);
+        return { kind: "error" };
+      }
+      this.builtinCalls.set(expr, { kind: "simd", isMethod: true, simdOp: splat.op, simdLanes: splat.lanes });
+      return this.ctx.v128;
     }
 
     // A `dyn Trait` receiver: dispatch through the trait's method set. The
@@ -6640,6 +6995,7 @@ class Checker {
       for (let i = 1; i < expr.elems.length; i++) this.checkExpr(expr.elems[i]!, undefined);
       return { kind: "error" };
     }
+    this.refuseHeapValue(firstType, expr.elems[0]!.span, `array literal of '${typeName(firstType)}' elements`);
     for (let i = 1; i < expr.elems.length; i++) {
       const t = this.checkExpr(expr.elems[i]!, firstType);
       if (t.kind !== "error") {
@@ -6674,6 +7030,7 @@ class Checker {
       if (keyType === undefined) {
         // The first key decides. Hashable keys only: a heap object other than
         // a string or Bytes cannot ride the hash table, and unify reports it.
+        this.refuseHeapValue(kt, entry.key.span, `map literal '${typeName(kt)}' key`);
         keyType = kt;
       } else {
         this.unify(kt, keyType, entry.key.span, "map literal key");
@@ -6681,6 +7038,7 @@ class Checker {
       const vt = this.checkExpr(entry.value, valType);
       if (vt.kind === "error") continue;
       if (valType === undefined) {
+        this.refuseHeapValue(vt, entry.value.span, `map literal '${typeName(vt)}' value`);
         valType = vt;
       } else {
         this.unify(vt, valType, entry.value.span, "map literal value");
@@ -6711,6 +7069,7 @@ class Checker {
       for (let i = 1; i < expr.elems.length; i++) this.checkExpr(expr.elems[i]!, undefined);
       return { kind: "error" };
     }
+    this.refuseHeapValue(firstType, expr.elems[0]!.span, `set literal of '${typeName(firstType)}' elements`);
     for (let i = 1; i < expr.elems.length; i++) {
       const t = this.checkExpr(expr.elems[i]!, firstType);
       if (t.kind !== "error") {

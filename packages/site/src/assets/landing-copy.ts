@@ -129,7 +129,7 @@ export const LANDING_COPY: Copy = {
       "Edit, run and share programs in the browser. The highlighting comes from the compiler's own lexer, and a share link carries the whole program in the URL.",
     "tooling.std.title": "The standard library",
     "tooling.std.body":
-      "Thirty units of production rho — <code>json</code>, <code>csv</code>, <code>math</code>, <code>sort</code>, <code>text</code> and more — every function tested through the real compiler. A unit joins the module only when a program imports it. The <a href=\"./std/\">reference page</a> is generated from the sources.",
+      "Thirty-one units of production rho — <code>json</code>, <code>csv</code>, <code>math</code>, <code>sort</code>, <code>text</code> and more — every function tested through the real compiler. A unit joins the module only when a program imports it. The <a href=\"./std/\">reference page</a> is generated from the sources.",
     "tooling.vscode":
       "A VS Code extension with syntax highlighting and a language-server client lives in the repository.",
 

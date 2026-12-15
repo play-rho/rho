@@ -6,7 +6,7 @@
 import { Span } from "./span.js";
 
 /** Wasm value representations used for rho types. */
-export type WasmVal = "i32" | "i64" | "f32" | "f64";
+export type WasmVal = "i32" | "i64" | "f32" | "f64" | "v128";
 
 export type PrimName =
   | "i32"
@@ -17,7 +17,8 @@ export type PrimName =
   | "byte"
   | "char"
   | "string"
-  | "unit";
+  | "unit"
+  | "v128";
 
 export interface FieldLayout {
   name: string;
@@ -247,6 +248,26 @@ export function wasmOf(type: RhoType): WasmVal | "none" {
   }
 }
 
+/**
+ * Whether this is the 128-bit SIMD vector primitive `V128`. It is a pure
+ * value type like f64 — never heap-allocated, never reference-counted — and
+ * the checker refuses every construct that would place one in memory or at
+ * the JS boundary (see the V128 refusal list in the checker and the spec's
+ * Type System section). The surface spelling is `V128` (PascalCase like
+ * `Bytes`); this internal name is the wasm width.
+ */
+export function isV128(type: RhoType): boolean {
+  return type.kind === "prim" && type.name === "v128";
+}
+
+/**
+ * The lane family of a SIMD operation: four f32 lanes or four i32 lanes. A
+ * `V128` carries no lane-type information of its own (exactly like wasm), so
+ * every operation names its family explicitly — `a.f32x4Add(b)` versus
+ * `a.i32x4Add(b)` — instead of leaving `add` ambiguous.
+ */
+export type SimdLanes = "f32x4" | "i32x4";
+
 /** Whether values of this type live on the heap and participate in reference counting. */
 export function isHeap(type: RhoType): boolean {
   switch (type.kind) {
@@ -293,8 +314,9 @@ export function isFloatLike(type: RhoType): boolean {
   return type.kind === "prim" && (type.name === "f32" || type.name === "f64");
 }
 
-/** Whether a value of this type can be embedded in a string with `${...}` (every primitive but unit). */
+/** Whether a value of this type can be embedded in a string with `${...}` (every primitive but unit and V128). */
 export function isFormattable(type: RhoType): boolean {
+  if (type.kind === "prim" && type.name === "v128") return false; // print/interp refused loudly
   return type.kind === "prim" && type.name !== "unit";
 }
 
@@ -330,7 +352,9 @@ export function typesEqual(a: RhoType, b: RhoType): boolean {
 export function typeName(type: RhoType): string {
   switch (type.kind) {
     case "prim":
-      return type.name;
+      // The SIMD primitive's surface spelling is PascalCase, like `Bytes`
+      // (diagnostics and mangled names print this).
+      return type.name === "v128" ? "V128" : type.name;
     case "struct":
       return type.def.name;
     case "enum":
@@ -385,6 +409,7 @@ export function alignTo(offset: number, align: number): number {
 export function alignOfType(type: RhoType): number {
   const wasm = wasmOf(type);
   if (wasm === "i64" || wasm === "f64") return 8;
+  if (wasm === "v128") return 16; // never reached: V128 is refused inside heap objects
   return 4;
 }
 
@@ -395,6 +420,8 @@ export function sizeOfType(type: RhoType): number {
     case "i64":
     case "f64":
       return 8;
+    case "v128":
+      return 16; // never reached: V128 is refused inside heap objects
     case "none":
       return 0;
     default:
@@ -568,11 +595,15 @@ export class TypeContext {
       ["char", "i32", false],
       ["string", "i32", true],
       ["unit", "none", false],
+      ["v128", "v128", false],
     ];
     for (const [name, wasm, heap] of primDefs) {
       const t: PrimType = { kind: "prim", name, wasm, heap };
       this.prims.set(name, t);
-      this.named.set(name, t);
+      // V128 is registered under its PascalCase surface spelling only: the
+      // lowercase internal name is not a type the language accepts, so a
+      // stray `v128` in source is a loud unknown-type error, not an alias.
+      this.named.set(name === "v128" ? "V128" : name, t);
     }
     this.named.set("Bytes", { kind: "bytes" });
   }
@@ -583,9 +614,9 @@ export class TypeContext {
     return t;
   }
 
-  /** Names of all primitive types (for declaration-time name validation). */
+  /** Surface spellings of all primitive types (for declaration-time name validation). */
   primNames(): Set<string> {
-    return new Set(this.prims.keys());
+    return new Set([...this.prims.keys()].map((name) => (name === "v128" ? "V128" : name)));
   }
 
   get i32(): PrimType {
@@ -617,6 +648,10 @@ export class TypeContext {
   }
   get bytes(): BytesType {
     return { kind: "bytes" };
+  }
+  /** The 128-bit SIMD vector primitive (`V128` at the surface). */
+  get v128(): PrimType {
+    return this.prim("v128");
   }
 
   getOrCreateOption(inner: RhoType): EnumType {

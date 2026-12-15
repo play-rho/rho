@@ -657,6 +657,20 @@ export const I64_METHODS: readonly BuiltinMethodSpec[] = [
   },
 ];
 
+/**
+ * NOTE ON THE SIMD SURFACE (std/simd): the V128 methods deliberately have NO
+ * entry in RHO_BUILTIN_METHODS. That table's rendering law (rho doc --builtins
+ * and the LSP completion tables) requires every method group to hang off a
+ * RHO_BUILTIN_TYPES entry, and the primitive-type table is pinned 1:1 to the
+ * spec's builtin-type list by the LSP suite — V128 is a raw machine type (a
+ * 16-byte value like f64), not a language-level builtin with its own literal
+ * syntax, so it does not belong in that table. Until the pin grows a V128
+ * entry deliberately, the SIMD surface is documented where this lane owns
+ * text: std/simd.rho's module documentation and spec/overview.md's SIMD
+ * subsection. The checker's own resolution tables live in checker.ts
+ * (SIMD_METHOD_NAMES and friends) and are unaffected by this file.
+ */
+
 /** The same checked arithmetic surface as `I64_METHODS`, on an i32 receiver. */
 export const I32_METHODS: readonly BuiltinMethodSpec[] = [
   {

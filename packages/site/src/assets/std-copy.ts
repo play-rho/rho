@@ -13,11 +13,11 @@ export const STD_COPY: Copy = {
   en: {
     "std.title": "rho — the standard library",
     "std.meta":
-      "The rho standard library: 30 units of production rho under std/, from json and csv to math, sort, text and hash — included only when a program uses them.",
+      "The rho standard library: 31 units of production rho under std/, from json and csv to math, sort, text and hash — included only when a program uses them.",
     "std.eyebrow": "The standard library",
     "std.head": "The standard library, <em>in rho itself</em>",
     "std.lede":
-      "Thirty units of production rho under <code>std/</code> — parsing, codecs, numbers, text, containers, testing — every one written in rho and compiled through the same pipeline your programs take. The reference below is generated from the units' own sources; nothing on this page is maintained by hand.",
+      "Thirty-one units of production rho under <code>std/</code> — parsing, codecs, numbers, text, containers, testing — every one written in rho and compiled through the same pipeline your programs take. The reference below is generated from the units' own sources; nothing on this page is maintained by hand.",
     "std.try.cta": "Run a few units ↓",
     "std.source": "std/ on GitHub ↗",
 
@@ -68,6 +68,7 @@ export const STD_COPY: Copy = {
     "std.unit.props": "property-based testing support, written in rho on top of the seeded generators of std/random.",
     "std.unit.random": "seeded pseudo-random number generators, written in rho.",
     "std.unit.sort": "stable merge sort and ordered-array helpers, written in rho.",
+    "std.unit.simd": "explicit 128-bit SIMD over the wasm vector instructions, written as the language's total std surface.",
     "std.unit.test": "a recording test suite for rho programs, written in rho.",
     "std.unit.text": "string helpers, written in rho on top of the language's built-in string access (`len`, `chars`, `charAt`, `charsCount`).",
     "std.unit.time": "durations, civil wall-clock date/time conversion and RFC 3339 formatting and parsing, written in rho with no host clock.",
@@ -133,6 +134,7 @@ export const STD_COPY: Copy = {
     "std.unit.props": "属性测试（property-based testing）支持，架在 std/random 的种子生成器之上，用 rho 写成。",
     "std.unit.random": "带种子的伪随机数生成器，用 rho 写成。",
     "std.unit.sort": "稳定的归并排序与有序数组帮手，用 rho 写成。",
+    "std.unit.simd": "基于 wasm 向量指令的显式 128 位 SIMD，以语言自身编写。",
     "std.unit.test": "面向 rho 程序的记录式测试套件，用 rho 写成。",
     "std.unit.text": "字符串帮手，架在语言内建的字符串访问（`len`、`chars`、`charAt`、`charsCount`）之上，用 rho 写成。",
     "std.unit.time": "时长、民用挂钟日期时间转换与 RFC 3339 格式化解析，用 rho 写成、不依赖任何宿主时钟。",

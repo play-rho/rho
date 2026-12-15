@@ -75,9 +75,44 @@ const ELIDABLE: ReadonlySet<string> = new Set([
   "rho_bytes_set",
 ]);
 
+/**
+ * The SIMD window accesses (std/simd): length-preserving safe reads, but NOT
+ * in ELIDABLE — the counting-loop proof (`counter < len`) cannot bound a
+ * window (`counter + width <= len`), so a window site never renames through
+ * that path. Only the interval analysis below, whose endpoint algebra folds
+ * the window width into the exact comparison, may rename them.
+ */
+const SIMD_WINDOWS: ReadonlySet<string> = new Set([
+  "rho_simd_load_f32x4",
+  "rho_simd_store_f32x4",
+  "rho_simd_load_i32x4",
+  "rho_simd_store_i32x4",
+  "rho_simd_bytes_load_f32x4",
+  "rho_simd_bytes_store_f32x4",
+  "rho_simd_bytes_load_i32x4",
+  "rho_simd_bytes_store_i32x4",
+]);
+
+/** The bounds window of a SIMD access, in the length's own units. */
+function simdWindowWidth(func: string): number | undefined {
+  const base = baseNameSuffix(func);
+  if (!SIMD_WINDOWS.has(base)) return undefined;
+  // Byte-indexed windows cover 16 bytes; element windows cover 4 elements.
+  return base.includes("bytes_") ? 16 : 4;
+}
+
+/** Strip the rc/bounds twins' suffixes (`_b`, then `_unchecked`). */
+function baseNameSuffix(func: string): string {
+  let base = func;
+  if (base.endsWith("_b")) base = base.slice(0, -2);
+  if (base.endsWith("_unchecked")) base = base.slice(0, -"_unchecked".length);
+  return base;
+}
+
 /** Builtin reads that never change a collection's length: access plus len. */
 const SAFE_CALLS: ReadonlySet<string> = new Set([
   ...ELIDABLE,
+  ...SIMD_WINDOWS,
   "rho_array_len",
   "rho_bytes_len",
 ]);
@@ -2096,8 +2131,10 @@ function analyzeLoopInterval(
         unsafe = true; // a safe read whose receiver is not tracked: foreign list, refuse the loop
         break drive;
       }
-      if (ELIDABLE.has(instr.func) && instr.args.length >= 2) {
-        sites.push({ instr, chain: fr.chain, traceTop: fr.traceTop, pos });
+      if (ELIDABLE.has(instr.func) || SIMD_WINDOWS.has(baseNameSuffix(instr.func))) {
+        if (instr.args.length >= 2) {
+          sites.push({ instr, chain: fr.chain, traceTop: fr.traceTop, pos });
+        }
       }
     } else if (
       instr.k === "callIndirect" ||
@@ -2147,12 +2184,18 @@ function analyzeLoopInterval(
     if (root === undefined) continue;
     const len = knowledge.lens.get(root);
     if (len === undefined) continue;
+    // A SIMD window needs its whole width inside the receiver: the gate
+    // below compares `len - idx.hi >= width` instead of `>= 1`. The zip
+    // law's structural min has no window reasoning, so window sites there
+    // keep their checks.
+    const windowWidth = simdWindowWidth(site.instr.func);
     // The zip law's gate: every body entry observed k <= min(La, Lb) - 1 and
     // either bound's own length is >= that min, so a PRE-STEP site whose
     // index is exactly the counter reads inside its receiver. Post-step
     // sites observe k <= min, which is not <= Lr - 1 in general — they keep
     // their checks (the trap twin pins it). See recognizeZip's comment.
     if (rec.zipMin !== undefined) {
+      if (windowWidth !== undefined) continue;
       const usePath = pathFromNode(site.chain, site.pos, rec.bodyNode);
       if (usePath === undefined) continue; // site outside the zip loop's body
       if (lexLess(rec.stepPath, usePath)) continue; // the step may have run: keep the check
@@ -2174,10 +2217,14 @@ function analyzeLoopInterval(
     // Lower gate: the index is a numeric constant >= 0 (never negative).
     if (!fIsConst(idx.lo) || idx.lo.const < 0 || Math.abs(idx.lo.const) >= FORM_CONST_LIMIT) continue;
     // Upper gate: length - index-high folds to a positive numeric constant
-    // (with the build law's start slack — see the section comment).
+    // (with the build law's start slack — see the section comment). A SIMD
+    // window raises the bar to the window's width: the whole window must fit
+    // under the length at every body point (`idx.hi + width <= len`), so the
+    // slack grows by width - 1.
     const diff = fSub(len.form, idx.hi);
     if (!fIsConst(diff)) continue;
-    const slack = Math.max(1, (len.buildStart ?? 0) + 1);
+    const width = windowWidth ?? 1;
+    const slack = Math.max(width, (len.buildStart ?? 0) + width);
     if (diff.const < slack || Math.abs(diff.const) >= FORM_CONST_LIMIT) continue;
     site.instr.func = unchecked;
     site.instr.elided = true;
