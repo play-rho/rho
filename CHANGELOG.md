@@ -892,7 +892,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   sequence reprocesses as a fresh lead (`ED A0 80` yields three), and a
   truncated-but-well-formed prefix at the end of the buffer is one replacement
   for the whole pending sequence (`F0 9F 98` yields one); well-formed text
-  passes through byte-for-byte. `s.into_bytes()` moves the string's bytes into
+  passes through byte-for-byte. `s.intoBytes()` moves the string's bytes into
   a fresh `Bytes` of the exact length (the bytes were always well-formed, so
   the move needs no check) and consumes the string; `string::from_bytes`
   accepts them back. All three consume their input, one shared decoder rides
@@ -904,11 +904,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   is exactly representable in both widths, and the numeric cast matrix is now
   total over i32/i64/f32/f64/byte (pinned bit-exact through `toBits` at byte
   0, 200 and 255).
-- Float values gain the four classification methods — `is_nan`, `is_infinite`,
+- Float values gain the four classification methods — `isNaN`, `isInfinite`,
   `is_finite` and `is_normal` — answering bool per the IEEE categories, pinned
   bit-exact over ±0, minimum subnormal, minimum normal, MAX, ±inf and three
-  NaN payloads in both widths: `is_nan` is `f != f` (every NaN payload, and
-  only NaN); `is_infinite` is `abs(f) == +inf`; `is_finite` is
+  NaN payloads in both widths: `isNaN` is `f != f` (every NaN payload, and
+  only NaN); `isInfinite` is `abs(f) == +inf`; `is_finite` is
   `abs(f) < +inf`; `is_normal` is `abs(f) < +inf and abs(f) >= the smallest
   normal` — so the infinities are NOT normal, matching Rust's
   `is_normal`. Each lowers to one `abs` plus one comparison (is_normal adds
@@ -1539,10 +1539,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   covered; the pinned repro from the coverage sweep is un-skipped and
   green.
 - The builtins reference printed a spelling that did not compile:
-  `string::into_bytes(s)` was documented as a qualified call while the
+  `string::intoBytes(s)` was documented as a qualified call while the
   checker's qualified-call fallback covered only `from_bytes` and
-  `from_bytes_lossy` (the method form `"hi".into_bytes()` always worked).
-  The fallback now covers `into_bytes` too — qualified and method spellings
+  `from_bytes_lossy` (the method form `"hi".intoBytes()` always worked).
+  The fallback now covers `intoBytes` too — qualified and method spellings
   compile to the same builtin, pinned equal by a test.
 - Four complexity and stack-safety fixes from the performance survey, each with
   a test that is red on the pre-fix compiler. Struct-literal field matching was
