@@ -338,6 +338,11 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       // The pages' engines mount when the React chrome hydrates; wait for
       // the i18n provider's ready mark before driving anything.
       await page.waitFor("document.documentElement.dataset.i18nReady === 'true'", 30000);
+      if (path === "/playground/") {
+        // The editor mounts asynchronously after hydration: both playground
+        // states drive window.rhoPlayground, so wait for the mount itself.
+        await page.waitFor("window.rhoPlayground?.editor !== undefined", 60000);
+      }
       if (path === "/") {
         await page.evaluate(
           "document.querySelectorAll('.btn-run, #run-benchmarks').forEach((button) => button.click())",
