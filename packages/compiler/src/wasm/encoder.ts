@@ -11,6 +11,8 @@ export const enum ValType {
   I64 = 0x7e,
   F32 = 0x7d,
   F64 = 0x7c,
+  /** The SIMD value type (`v128`), WebAssembly SIMD proposal. */
+  V128 = 0x7b,
 }
 
 export const enum SectionId {
@@ -35,7 +37,7 @@ export const enum ExportKind {
 }
 
 /** Wasm value type byte for a named type. */
-export function valTypeByte(name: "i32" | "i64" | "f32" | "f64"): number {
+export function valTypeByte(name: "i32" | "i64" | "f32" | "f64" | "v128"): number {
   switch (name) {
     case "i32":
       return ValType.I32;
@@ -45,6 +47,8 @@ export function valTypeByte(name: "i32" | "i64" | "f32" | "f64"): number {
       return ValType.F32;
     case "f64":
       return ValType.F64;
+    case "v128":
+      return ValType.V128;
   }
 }
 

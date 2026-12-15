@@ -110,6 +110,26 @@ const BORROW_RECEIVER: ReadonlySet<string> = new Set([
   "rho_array_set8f_unchecked",
   "rho_array_get1_unchecked",
   "rho_array_set1_unchecked",
+  // SIMD window loads/stores (std/simd): scalar windows over Array[f32],
+  // Array[i32] and Bytes — the same no-dup receiver law as the scalar access
+  // helpers. The blind `_b` suffix produces the borrowed twins.
+  "rho_simd_load_f32x4",
+  "rho_simd_store_f32x4",
+  "rho_simd_load_i32x4",
+  "rho_simd_store_i32x4",
+  "rho_simd_bytes_load_f32x4",
+  "rho_simd_bytes_store_f32x4",
+  "rho_simd_bytes_load_i32x4",
+  "rho_simd_bytes_store_i32x4",
+  // The escape-hatch spellings borrow exactly like their checked twins.
+  "rho_simd_load_f32x4_unchecked",
+  "rho_simd_store_f32x4_unchecked",
+  "rho_simd_load_i32x4_unchecked",
+  "rho_simd_store_i32x4_unchecked",
+  "rho_simd_bytes_load_f32x4_unchecked",
+  "rho_simd_bytes_store_f32x4_unchecked",
+  "rho_simd_bytes_load_i32x4_unchecked",
+  "rho_simd_bytes_store_i32x4_unchecked",
 ]);
 
 /**
@@ -396,6 +416,12 @@ function instrLocalMentions(instr: IrInstr): number[] {
       return instr.init !== undefined ? [instr.local, instr.init] : [instr.local];
     case "binop":
       return [instr.dst, instr.lhs, instr.rhs];
+    case "simdSplat":
+      return [instr.dst, instr.src];
+    case "simdExtractLane":
+      return [instr.dst, instr.src];
+    case "simdReplaceLane":
+      return [instr.dst, instr.src, instr.value];
     case "enumTag":
       return [instr.dst, instr.local];
     case "loadField":
@@ -1089,6 +1115,20 @@ class RcInserter {
         case "reinterpret": {
           // Bit reinterpretation (f64<->i64, f32<->i32): non-heap operands
           // only, so the ownership bookkeeping is a no-op.
+          this.initSlot(instr.dst, out, state, "owned");
+          out.push(instr);
+          break;
+        }
+
+        case "simdSplat":
+        case "simdExtractLane":
+        case "simdReplaceLane": {
+          // The SIMD intrinsics: every operand is a non-heap scalar or a
+          // v128 value (the checker refuses V128 in every heap position), so
+          // the consume/init bookkeeping is the scalar law — nothing to dup,
+          // nothing to drop.
+          this.consumeSlot(instr.src, state);
+          if (instr.k === "simdReplaceLane") this.consumeSlot(instr.value, state);
           this.initSlot(instr.dst, out, state, "owned");
           out.push(instr);
           break;

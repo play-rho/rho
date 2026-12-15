@@ -16,6 +16,9 @@ export function writerOf(instr: IrInstr): number | undefined {
     case "dup":
     case "binop":
     case "unop":
+    case "simdSplat":
+    case "simdExtractLane":
+    case "simdReplaceLane":
     case "convert":
     case "reinterpret":
     case "convertInt":
@@ -96,6 +99,14 @@ export function readCount(instrs: IrInstr[], target: number): number {
       case "reinterpret":
       case "convertInt":
         note(instr.src);
+        break;
+      case "simdSplat":
+      case "simdExtractLane":
+        note(instr.src);
+        break;
+      case "simdReplaceLane":
+        note(instr.src);
+        note(instr.value);
         break;
       case "declareLocal":
         note(instr.init);

@@ -359,7 +359,7 @@ describe("built website", () => {
     const units = [
       "audio", "base64", "bigint", "bits", "bitset", "bytesio", "checked", "csv", "deque",
       "dsp", "fmt", "hash", "hex", "image", "inflate", "ini", "json", "math", "nn", "omap",
-      "parse", "pqueue", "props", "random", "sort", "test", "text", "time", "video", "wav",
+      "parse", "pqueue", "props", "random", "simd", "sort", "test", "text", "time", "video", "wav",
     ];
     assert.equal(
       [...html.matchAll(/<section class="std-unit" id="u-([a-z0-9]+)">/g)].map((m) => m[1]).sort().join(","),
@@ -471,11 +471,15 @@ describe("built website", () => {
     assert.ok(gzipKb("spec-style") < 5, "spec-style grew past its budget");
     // 23 -> 24: the audio and nn units join the generated reference
     // (23.71 measured with both).
-    assert.ok(gzipKb("std") < 24, "std grew past its budget");
+    // 24 -> 25: the simd unit joins the generated reference — its module
+    // doc header and 28 one-liner wrappers (24.54 measured).
+    assert.ok(gzipKb("std") < 25, "std grew past its budget");
     // 28 -> 33: the audio and nn units join the reference, one section
     // each (32.16 measured with both; audio's 28 pub fns and nn's ~30 do
     // not fit the 30 two single-unit lanes had agreed on separately).
-    assert.ok(gzipKb("api") < 33, "api grew past its budget");
+    // 33 -> 34: the simd unit joins the reference, one section for the
+    // V128 surface (33.05 measured).
+    assert.ok(gzipKb("api") < 34, "api grew past its budget");
     // The changelog is the one chunk that grows by definition: every wave
     // adds bilingual bullets to the Unreleased notes (the W0201-quickfix,
     // playground-std and media-units waves crossed 66). The compiler.js
@@ -512,7 +516,10 @@ describe("built website", () => {
     // -- The workers and the compiler, unchanged by the port. --
     // The run worker: one compiled module per message (main and export
     // calls), terminated at the page's time limit. Measured 1.9 KB gzip.
-    assert.ok(gzipKb("run-worker") < 2, "run-worker grew past its budget");
+    // 2 -> 2.5: the SIMD feature detect rides the host shim the worker
+    // imports — the validate probe, the named RhoSimdUnsupported error and
+    // the validate-before-instantiate gate (2.16 measured).
+    assert.ok(gzipKb("run-worker") < 2.5, "run-worker grew past its budget");
     // The interop worker: one boundary call per message. Measured 2.1 KB.
     assert.ok(gzipKb("interop-worker") < 2.5, "interop-worker grew past its budget");
     // The compiler: one lazily loaded esbuild bundle, untouched by the
@@ -535,7 +542,12 @@ describe("built website", () => {
     // lane-perf9 measured the bulk copy/fill pass at +1.61 KB from that
     // base and bumped to 131; the same savings cover it — measured after
     // the merge, the pin holds.)
-    assert.ok(gzipKb("compiler") < 128, "compiler.js grew past its budget");
+    // 128 -> 132: the SIMD surface rides the bundle — the V128 primitive
+    // type, the 21-op checker/emit tables, the collection window
+    // loads/stores with their bounds-analysis window law, the RC/inline/
+    // hoist support for the three new IR kinds, and the host feature probe
+    // (131.04 measured on the simd lane).
+    assert.ok(gzipKb("compiler") < 132, "compiler.js grew past its budget");
     // The search index: one entry per page and per id'd section (title,
     // root-relative URL with anchor, page label, a prose snippet — code
     // blocks excluded), read back from the prerendered pages at build
@@ -661,7 +673,7 @@ describe("website in a real browser", () => {
       const units = await page.evaluate(
         "[...document.querySelectorAll('section.std-unit')].map((section) => section.id)",
       );
-      assert.equal(units.length, 30, "one section per std unit");
+      assert.equal(units.length, 31, "one section per std unit");
       const toc = await page.evaluate(
         "[...document.querySelectorAll('.std-toc a')].map((a) => a.getAttribute('href'))",
       );

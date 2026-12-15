@@ -54,11 +54,63 @@
   8 bits — `200 + 100` is `44`, `0 - 1` is `255`, `200 << 1` is `144` — and `>>` shifts
   zeros in from the left.
 - Floats: `f32`, `f64`.
-- Other primitives: `bool`, `char` (a Unicode scalar), `string` (immutable UTF-8), `unit`.
+- Other primitives: `bool`, `char` (a Unicode scalar), `string` (immutable UTF-8), `unit`,
+  and `V128` (below).
 
 Nothing converts implicitly: `i32` and `i64` cannot be mixed in one expression, and an
 integer literal takes its type from its suffix or from the context around it. Numeric
 conversions are explicit with `as` (see the cast table in section 3).
+
+### SIMD vectors: `V128`
+
+`V128` is the language's one vector primitive: sixteen raw bytes carried in a wasm
+`v128` local — four `f32` lanes or four `i32` lanes, named per operation
+(`a.f32x4Add(b)` versus `a.i32x4Add(b)`) because a `V128` itself carries no lane
+type, exactly like the wasm instructions underneath. The operations live on the
+values as methods (documented with the builtin tables and in `std/simd`, which wraps
+the kernel workhorses as importable functions): `f32x4Splat`/`i32x4Splat` broadcast
+one scalar into all four lanes (there are no vector literals and no patterns — a
+splat is the only scalar-to-vector constructor); the per-lane arithmetic follows the
+scalar IEEE/wrapping laws lane for lane (`f32x4Min`/`f32x4Max` keep the scalar
+`min`/`max` NaN-and-signed-zero law per lane; the `i32x4` bit ops are the lane-blind
+128-bit `v128.and`/`or`/`xor`); `f32x4ExtractLane(v, 1)`-shaped reads and their
+`ReplaceLane` twins move single lanes across the scalar/vector line, and their lane
+index must be a compile-time integer literal in `0..3` — the wasm instruction
+carries it as an immediate — so a runtime lane is a compile error, not a loop.
+Window loads and stores move whole vectors between memory and locals:
+`Array[f32].loadF32x4(i)` / `Array[i32].loadI32x4(i)` index ELEMENTS (one 4-element
+window per access), the `Bytes` twins index BYTES (one 16-byte window), and each
+store is the same law in reverse. Checked windows trap exactly like element access
+when the whole window does not fit (`i + 4 <= len`, `b + 16 <= lenBytes` — same trap
+kind, the failing index and the length in the record), and the ordinary range
+analysis elides the check where a loop proves the whole window in range (sliding
+`while p < n - 4` shapes; a stride-4 block loop keeps its checks by the analysis's
+wrap-safety law, which is what the `*Unchecked` escape-hatch spellings — the
+element-access hatch's own law — are for).
+
+`V128` is a pure value type, like `f64`: it never lives on the heap, never holds or
+rides a reference, and is invisible to the reference counter. The checker refuses
+every placement that would put one in memory or behind a pointer, loudly and by
+name — `Array[V128]` and array literals, `Map`/`Set` keys and values, struct fields,
+enum payloads (so no `match` pattern can ever bind one), tuple elements, closure
+captures (boxed or by value), `weak[V128]` — and the host boundary refuses it in
+both directions: no `extern` parameter or result, no `pub fn` export signature, no
+print and no string interpolation (`f32x4ExtractLane` is how a lane reaches text).
+What remains — locals, rho function parameters and returns, and the operand stack
+between them — is exactly the wasm machine model, which is why every operation here
+lowers to ONE wasm SIMD instruction (the `0xFD` opcode space) over v128 locals with
+no runtime call anywhere, and why a host that cannot run the fixed-width SIMD
+proposal must fail before instantiate: `simdSupported()` (the compiler's host
+helper) validates a tiny probe module containing a v128 operation, and
+`instantiateRho` refuses a module the engine cannot validate with a named
+`RhoSimdUnsupported` error instead of the engine's bare compile failure.
+
+Determinism: per-lane IEEE operations are exact — each lane computes what its scalar
+twin computes. Reassociation is the one law that does NOT carry over: a sum
+reassociated across lanes or over a loop (`(a+b)+(c+d)` versus `((a+b)+c)+d`)
+rounds differently from the scalar left-to-right order, so a reassociated SIMD
+reduction is not bit-identical to its scalar twin; code that needs the exact scalar
+order keeps the scalar loop, and everything else is deterministic run for run.
 
 ### Composite types
 

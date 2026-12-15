@@ -376,6 +376,61 @@ const SUB_I64_TRUNC_SAT_F64_S = 0x06;
 const SUB_MEMORY_COPY = 0x0a;
 const SUB_MEMORY_FILL = 0x0b;
 
+// `0xFD`-prefixed opcodes: the fixed-width SIMD proposal's 128-bit space. The
+// sub-opcode follows as a u32 immediate; lane instructions take one more u32
+// (the lane index), memory forms take a memarg (align, offset). Every number
+// below is validated against the engines the tests run on (Node/V8 and
+// wasmtime) by the compiler suite's SIMD module checks.
+const OP_PREFIX_0FD = 0xfd;
+const SUB_V128_LOAD = 0;
+const SUB_V128_STORE = 11;
+const SUB_I32X4_SPLAT = 17;
+const SUB_F32X4_SPLAT = 19;
+const SUB_I32X4_EXTRACT_LANE = 27;
+const SUB_I32X4_REPLACE_LANE = 28;
+const SUB_F32X4_EXTRACT_LANE = 31;
+const SUB_F32X4_REPLACE_LANE = 32;
+const SUB_V128_AND = 78;
+const SUB_V128_OR = 80;
+const SUB_V128_XOR = 81;
+const SUB_I32X4_ADD = 174;
+const SUB_I32X4_SUB = 177;
+const SUB_I32X4_MUL = 181;
+const SUB_F32X4_ABS = 224;
+const SUB_F32X4_NEG = 225;
+const SUB_F32X4_SQRT = 227;
+const SUB_F32X4_ADD = 228;
+const SUB_F32X4_SUB = 229;
+const SUB_F32X4_MUL = 230;
+const SUB_F32X4_DIV = 231;
+const SUB_F32X4_MIN = 232;
+const SUB_F32X4_MAX = 233;
+
+/**
+ * The v128 binop encoding per SIMD operator. The IR's v128 binops spell the
+ * lane family in the operator name (`f32x4_add`, `i32x4_and`, ...), so the
+ * (op, wasm) pair stays self-describing; the bit ops map to the lane-blind
+ * v128.and/or/xor instructions. Undefined for any other operator (never
+ * lowered at the v128 width).
+ */
+function simdBinOpEnc(op: IrBinOp): { prefix: number; sub: number } | undefined {
+  switch (op) {
+    case "f32x4_add": return { prefix: OP_PREFIX_0FD, sub: SUB_F32X4_ADD };
+    case "f32x4_sub": return { prefix: OP_PREFIX_0FD, sub: SUB_F32X4_SUB };
+    case "f32x4_mul": return { prefix: OP_PREFIX_0FD, sub: SUB_F32X4_MUL };
+    case "f32x4_div": return { prefix: OP_PREFIX_0FD, sub: SUB_F32X4_DIV };
+    case "f32x4_min": return { prefix: OP_PREFIX_0FD, sub: SUB_F32X4_MIN };
+    case "f32x4_max": return { prefix: OP_PREFIX_0FD, sub: SUB_F32X4_MAX };
+    case "i32x4_add": return { prefix: OP_PREFIX_0FD, sub: SUB_I32X4_ADD };
+    case "i32x4_sub": return { prefix: OP_PREFIX_0FD, sub: SUB_I32X4_SUB };
+    case "i32x4_mul": return { prefix: OP_PREFIX_0FD, sub: SUB_I32X4_MUL };
+    case "i32x4_and": return { prefix: OP_PREFIX_0FD, sub: SUB_V128_AND };
+    case "i32x4_or": return { prefix: OP_PREFIX_0FD, sub: SUB_V128_OR };
+    case "i32x4_xor": return { prefix: OP_PREFIX_0FD, sub: SUB_V128_XOR };
+    default: return undefined;
+  }
+}
+
 /**
  * Bulk-memory crossover points, in bytes. V8 lowers `memory.fill`/`memory.copy`
  * to builtin calls whose fixed cost exceeds a handful of inlined loop
@@ -777,6 +832,10 @@ function loadOp(wasm: WasmVal): { op: number; align: number } {
       return { op: OP_F32_LOAD, align: 2 };
     case "f64":
       return { op: OP_F64_LOAD, align: 3 };
+    // v128 values never load through the scalar slot law (V128 is refused
+    // inside heap objects); the SIMD window loads emit their own opcode.
+    case "v128":
+      throw new Error("internal: no scalar load for v128");
   }
 }
 
@@ -790,6 +849,8 @@ function storeOp(wasm: WasmVal): { op: number; align: number } {
       return { op: OP_F32_STORE, align: 2 };
     case "f64":
       return { op: OP_F64_STORE, align: 3 };
+    case "v128":
+      throw new Error("internal: no scalar store for v128");
   }
 }
 
@@ -4925,6 +4986,76 @@ function emitBoundsCheck(w: ByteWriter, idxL: number, recvL: number, offset: num
 }
 
 /**
+ * The WINDOW bounds check of a SIMD load/store: the access needs the whole
+ * window inside the collection, so it traps unless
+ * `idx + width <= len` holds — spelled as two unsigned compares to stay
+ * exact at every boundary:
+ * - `len < width`: the collection cannot hold one window; trap always (the
+ *   subtraction below would wrap),
+ * - `idx >= len - (width - 1)`: the window's tail would run past the end.
+ * A scalar-style single `idx >= len` compare would let `idx = len - 1` read
+ * `width - 1` elements past the last one; a `idx + width > len` spelling
+ * wraps for huge indices. The trap record reports the index, the length and
+ * the site's source offset exactly like the scalar check does.
+ */
+function emitWindowBoundsCheck(
+  w: ByteWriter,
+  idxL: number,
+  recvL: number,
+  offset: number | "staged",
+  width: number,
+  lenL?: number,
+): void {
+  const len = (): void => {
+    if (lenL !== undefined) {
+      w.byte(OP_LOCAL_GET).u32(lenL);
+    } else {
+      w.byte(OP_LOCAL_GET).u32(recvL);
+      w.byte(OP_I32_LOAD).u32(2).u32(12);
+    }
+  };
+  const trap = (): void => {
+    w.byte(OP_I32_CONST).s32(TRAP_KIND_INDEX_OOB);
+    w.byte(OP_LOCAL_GET).u32(idxL);
+    len();
+    if (offset === "staged") {
+      w.byte(OP_GLOBAL_GET).u32(GLOBAL_TRAP_OFFSET);
+    } else {
+      w.byte(OP_I32_CONST).s32(offset);
+    }
+    w.byte(OP_I32_CONST).s32(0);
+    w.byte(OP_I32_CONST).s32(0);
+    w.byte(OP_CALL).u32(rt(FN_RHO_TRAP));
+  };
+  // len <u width -> always trap.
+  len();
+  w.byte(OP_I32_CONST).s32(width);
+  w.byte(OP_I32_LT_U);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_I32_CONST).s32(TRAP_KIND_INDEX_OOB);
+  w.byte(OP_LOCAL_GET).u32(idxL);
+  len();
+  if (offset === "staged") {
+    w.byte(OP_GLOBAL_GET).u32(GLOBAL_TRAP_OFFSET);
+  } else {
+    w.byte(OP_I32_CONST).s32(offset);
+  }
+  w.byte(OP_I32_CONST).s32(0);
+  w.byte(OP_I32_CONST).s32(0);
+  w.byte(OP_CALL).u32(rt(FN_RHO_TRAP));
+  w.byte(OP_END);
+  // idx >=u len - (width - 1) -> trap.
+  w.byte(OP_LOCAL_GET).u32(idxL);
+  len();
+  w.byte(OP_I32_CONST).s32(width - 1);
+  w.byte(OP_I32_SUB);
+  w.byte(OP_I32_GE_U);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  trap();
+  w.byte(OP_END);
+}
+
+/**
  * Whether the instruction is a plain integer division or remainder — the one
  * binop shape whose wasm instruction can trap. Byte division lowers as i32
  * (with the result mask) and qualifies; float `/` never traps and does not.
@@ -6101,7 +6232,23 @@ type ElementAccessShape =
   | { kind: "set"; slot: AccessSlot }
   | { kind: "setBytes" }
   | { kind: "len" }
-  | { kind: "push"; slot: AccessSlot };
+  | { kind: "push"; slot: AccessSlot }
+  /**
+   * A SIMD window load/store (std/simd): one v128 moved between locals and
+   * linear memory over a bounds-checked window. `over: "array"` indexes
+   * ELEMENTS of an Array[f32]/Array[i32] (address = data + idx*4, memarg
+   * align 4); `over: "bytes"` indexes BYTES of a Bytes object (address =
+   * data + idx, memarg align 1). The window width in LENGTH units (4 array
+   * elements, 16 bytes) drives the bounds check and the range analysis.
+   */
+  | { kind: "loadV"; lanes: "f32x4" | "i32x4"; over: "array" | "bytes" }
+  | { kind: "storeV"; lanes: "f32x4" | "i32x4"; over: "array" | "bytes" };
+
+/** The bounds window of a SIMD access shape, in the length's own units. */
+const SIMD_WINDOW_OF: Record<"f32x4" | "i32x4", { array: number; bytes: number }> = {
+  f32x4: { array: 4, bytes: 16 },
+  i32x4: { array: 4, bytes: 16 },
+};
 
 const ELEMENT_ACCESS: ReadonlyMap<string, ElementAccessShape> = new Map(
   ((): [string, ElementAccessShape][] => {
@@ -6136,6 +6283,22 @@ const ELEMENT_ACCESS: ReadonlyMap<string, ElementAccessShape> = new Map(
           : { kind: "len" };
       entries.push([base, shape], [`${base}_b`, shape]);
       if (base.endsWith("get") || base.endsWith("set")) {
+        entries.push([`${base}_unchecked`, shape], [`${base}_unchecked_b`, shape]);
+      }
+    }
+    // The SIMD window loads/stores (std/simd): same four-spelling law per
+    // helper (checked, borrowed, unchecked, unchecked-borrowed). Array
+    // windows index elements of Array[f32]/Array[i32]; the bytes twins index
+    // bytes of a Bytes object.
+    for (const lanes of ["f32x4", "i32x4"] as const) {
+      const simdEntries: [string, ElementAccessShape][] = [
+        [`rho_simd_load_${lanes}`, { kind: "loadV", lanes, over: "array" }],
+        [`rho_simd_store_${lanes}`, { kind: "storeV", lanes, over: "array" }],
+        [`rho_simd_bytes_load_${lanes}`, { kind: "loadV", lanes, over: "bytes" }],
+        [`rho_simd_bytes_store_${lanes}`, { kind: "storeV", lanes, over: "bytes" }],
+      ];
+      for (const [base, shape] of simdEntries) {
+        entries.push([base, shape], [`${base}_b`, shape]);
         entries.push([`${base}_unchecked`, shape], [`${base}_unchecked_b`, shape]);
       }
     }
@@ -6272,6 +6435,9 @@ function producerDst(instr: IrInstr): number | undefined {
     case "loadPayload":
     case "concatN":
     case "call":
+    case "simdSplat":
+    case "simdExtractLane":
+    case "simdReplaceLane":
       return instr.dst;
     default:
       return undefined;
@@ -6294,6 +6460,11 @@ function consumerFirstRead(instr: IrInstr, elementInline: Map<IrInstr, InlineAcc
       return instr.lhs;
     case "unop":
       return instr.op === "not" || instr.wasm === "f32" || instr.wasm === "f64" ? instr.src : undefined;
+    case "simdSplat":
+    case "simdExtractLane":
+      return instr.src;
+    case "simdReplaceLane":
+      return instr.src;
     case "call": {
       const inline = elementInline.get(instr);
       if (
@@ -6345,6 +6516,11 @@ function instrReadsLocal(instr: IrInstr, local: number): boolean {
     case "reinterpret":
     case "convertInt":
       return instr.src === local;
+    case "simdSplat":
+    case "simdExtractLane":
+      return instr.src === local;
+    case "simdReplaceLane":
+      return instr.src === local || instr.value === local;
     case "binop":
       return instr.lhs === local || instr.rhs === local;
     case "enumTag":
@@ -6449,6 +6625,16 @@ function planFunc(fn: IrFunc): FnPlan {
       case "reinterpret":
       case "convertInt":
         noteRead(instr.src);
+        noteWrite(instr.dst, undefined);
+        break;
+      case "simdSplat":
+      case "simdExtractLane":
+        noteRead(instr.src);
+        noteWrite(instr.dst, undefined);
+        break;
+      case "simdReplaceLane":
+        noteRead(instr.src);
+        noteRead(instr.value);
         noteWrite(instr.dst, undefined);
         break;
       case "enumTag":
@@ -6607,6 +6793,13 @@ function planFunc(fn: IrFunc): FnPlan {
         if (flag !== 0 && flag !== 1) return undefined;
         return { shape, flag, dup: false, drop: owned || flag === 1, checked };
       }
+      // SIMD window sites: scalar windows, no heap flag, no dup/drop of
+      // elements; only the receiver's ownership law applies. A load without a
+      // result slot is fine (the bounds check is the observable).
+      case "loadV":
+        return clean(2) ? { shape, flag: undefined, dup: false, drop: owned, checked } : undefined;
+      case "storeV":
+        return clean(3) ? { shape, flag: undefined, dup: false, drop: owned, checked } : undefined;
     }
   };
 
@@ -7562,7 +7755,14 @@ class FuncEmitter {
         const fold = this.folds(instr);
         if (fold.first !== lhs) w.byte(OP_LOCAL_GET).u32(lhs);
         if (fold.second !== rhs) w.byte(OP_LOCAL_GET).u32(rhs);
-        w.byte(binOpOpcode(instr.op, instr.wasm));
+        if (instr.wasm === "v128") {
+          // SIMD: prefix byte + u32 sub-opcode, one instruction per operator.
+          const enc = simdBinOpEnc(instr.op);
+          if (enc === undefined) throw new Error(`internal: no SIMD opcode for binop '${instr.op}'`);
+          w.byte(enc.prefix).u32(enc.sub);
+        } else {
+          w.byte(binOpOpcode(instr.op, instr.wasm));
+        }
         if (instr.mask) {
           // Byte masking law: keep only the low 8 bits of a byte result.
           w.byte(OP_I32_CONST).s32(255);
@@ -7602,12 +7802,25 @@ class FuncEmitter {
               if (!skipSrc) w.byte(OP_LOCAL_GET).u32(src);
               w.byte(OP_F64_NEG);
               break;
+            case "v128":
+              // f32x4.neg: per-lane sign flip, one SIMD instruction.
+              if (!skipSrc) w.byte(OP_LOCAL_GET).u32(src);
+              w.byte(OP_PREFIX_0FD).u32(SUB_F32X4_NEG);
+              break;
           }
           if (instr.mask) {
             // Byte masking law: keep only the low 8 bits of a byte result.
             w.byte(OP_I32_CONST).s32(255);
             w.byte(OP_I32_AND);
           }
+          this.endDst(instr, dst);
+        } else if (instr.wasm === "v128") {
+          // The v128 unops: f32x4.abs (per-lane sign-bit clear) and f32x4.sqrt
+          // (per-lane correctly rounded square root) — the float intrinsics'
+          // lane twins, each exactly one SIMD instruction.
+          const op: Record<string, number> = { sqrt: SUB_F32X4_SQRT, abs: SUB_F32X4_ABS };
+          if (!skipSrc) w.byte(OP_LOCAL_GET).u32(src);
+          w.byte(OP_PREFIX_0FD).u32(op[instr.op] ?? 0);
           this.endDst(instr, dst);
         } else {
           // Float intrinsic (sqrt/abs/floor/ceil/trunc/nearest): exactly one
@@ -7634,6 +7847,49 @@ class FuncEmitter {
         // i32 count widened for an i64 shift, or i64 count wrapped for an
         // i32/byte shift; both keep the low bits the shift count uses.
         w.byte(instr.to === "i64" ? OP_I64_EXTEND_I32_U : OP_I32_WRAP_I64);
+        this.endDst(instr, dst);
+        return;
+      }
+
+      case "simdSplat": {
+        // One scalar broadcast into all four lanes (0xFD 17/19).
+        const dst = this.wIdx(instr.dst);
+        const src = this.wIdx(instr.src);
+        if (dst === undefined || src === undefined) return;
+        if (this.folds(instr).first !== src) w.byte(OP_LOCAL_GET).u32(src);
+        w.byte(OP_PREFIX_0FD).u32(instr.lanes === "f32x4" ? SUB_F32X4_SPLAT : SUB_I32X4_SPLAT);
+        this.endDst(instr, dst);
+        return;
+      }
+
+      case "simdExtractLane": {
+        // One lane read as a scalar; the lane index rides the instruction
+        // (0xFD 27/31 + lane byte). The checker pinned it to 0..3.
+        const dst = this.wIdx(instr.dst);
+        const src = this.wIdx(instr.src);
+        if (dst === undefined || src === undefined) return;
+        if (this.folds(instr).first !== src) w.byte(OP_LOCAL_GET).u32(src);
+        w
+          .byte(OP_PREFIX_0FD)
+          .u32(instr.lanes === "f32x4" ? SUB_F32X4_EXTRACT_LANE : SUB_I32X4_EXTRACT_LANE)
+          .u32(instr.lane);
+        this.endDst(instr, dst);
+        return;
+      }
+
+      case "simdReplaceLane": {
+        // dst = src with one lane overwritten by a scalar (0xFD 28/32 + lane).
+        const dst = this.wIdx(instr.dst);
+        const src = this.wIdx(instr.src);
+        const value = this.wIdx(instr.value);
+        if (dst === undefined || src === undefined || value === undefined) return;
+        const fold = this.folds(instr);
+        if (fold.first !== src) w.byte(OP_LOCAL_GET).u32(src);
+        if (fold.second !== value) w.byte(OP_LOCAL_GET).u32(value);
+        w
+          .byte(OP_PREFIX_0FD)
+          .u32(instr.lanes === "f32x4" ? SUB_F32X4_REPLACE_LANE : SUB_I32X4_REPLACE_LANE)
+          .u32(instr.lane);
         this.endDst(instr, dst);
         return;
       }
@@ -8124,6 +8380,54 @@ class FuncEmitter {
     const deferOrSet = (): void => {
       if (dst !== undefined && !defer) w.byte(OP_LOCAL_SET).u32(dst);
     };
+    // SIMD window shapes share the scalar prologue (receiver, index, hoisted
+    // operands, check) and carry their own window-width check and move.
+    if (shape.kind === "loadV" || shape.kind === "storeV") {
+      if (inline.checked) {
+        emitWindowBoundsCheck(w, idx, recv, instr.span?.start ?? 0, SIMD_WINDOW_OF[shape.lanes][shape.over], lenL);
+      }
+      // Address: data + idx * slotWidth — arrays scale by the 4-byte element,
+      // bytes by 1. A strength-reduced register replaces the arithmetic.
+      const simdAddr = (): void => {
+        if (addrL !== undefined) {
+          this.g(addrL);
+          return;
+        }
+        if (!skipIdx) this.g(idx);
+        if (shape.over === "array") {
+          w.byte(OP_I32_CONST).s32(4);
+          w.byte(OP_I32_MUL);
+        }
+        if (ptrL !== undefined) {
+          this.g(ptrL);
+        } else {
+          this.g(recv);
+          w.byte(OP_I32_LOAD).u32(2).u32(20);
+        }
+        w.byte(OP_I32_ADD);
+      };
+      if (shape.kind === "loadV") {
+        simdAddr();
+        // memarg: arrays hint 4-byte alignment (the element stride), bytes
+        // hint 1 (the byte index is arbitrary); the offset field stays 0.
+        w.byte(OP_PREFIX_0FD).u32(SUB_V128_LOAD).u32(shape.over === "array" ? 2 : 0).u32((instr.addrOffset ?? 0) >>> 0);
+        if (dst !== undefined && !defer) w.byte(OP_LOCAL_SET).u32(dst);
+      } else {
+        const value = this.wIdx(instr.args[2]!) ?? fail("value");
+        simdAddr();
+        this.g(value);
+        w.byte(OP_PREFIX_0FD).u32(SUB_V128_STORE).u32(shape.over === "array" ? 2 : 0).u32((instr.addrOffset ?? 0) >>> 0);
+        // The v128 value is a pure local write: no slot zeroing, no element
+        // drop (scalar window), only the receiver's owned-tail law below.
+      }
+      if (owned) {
+        this.g(recv);
+        w.byte(OP_CALL).u32(rt(FN_RHO_DROP));
+        this.zeroIfHeap(instr.args[0]!);
+      }
+      return;
+    }
+
     const addr = (): void => {
       // The strength-reduced register: one read replaces the whole chain.
       if (addrL !== undefined) {

@@ -35,6 +35,8 @@ const OP_F64_CONST = 0x44;
 const OP_PREFIX_0FC = 0xfc;
 const SUB_MEMORY_COPY = 0x0a;
 const SUB_MEMORY_FILL = 0x0b;
+/** `0xFD` prefix: SIMD sub-opcodes follow as a u32 immediate. */
+const OP_PREFIX_0FD = 0xfd;
 
 function readU32(b: Uint8Array, p: number): [number, number] {
   let r = 0, s = 0;
@@ -141,6 +143,27 @@ export function scanBodyCalls(body: Uint8Array): number[] {
           pc = next;
           if (sub === SUB_MEMORY_COPY) pc += 2; // dst + src memory indices
           else if (sub === SUB_MEMORY_FILL) pc += 1; // memory index
+          break;
+        }
+        case OP_PREFIX_0FD: {
+          // The SIMD space: sub-opcode u32, then the instruction's own
+          // immediates. Loads/stores take a memarg; the lane instructions
+          // (27..34) take one lane-index u32; v128.const (12) carries 16
+          // bytes; everything else the emitter writes is immediate-free.
+          const [sub, next] = readU32(b, pc);
+          pc = next;
+          if (sub === 0 || sub === 11) {
+            const [, afterAlign] = readU32(b, pc);
+            const [, afterOffset] = readU32(b, afterAlign);
+            pc = afterOffset;
+          } else if (sub >= 21 && sub <= 34) {
+            const [, afterLane] = readU32(b, pc);
+            pc = afterLane;
+          } else if (sub === 12) {
+            pc += 16;
+          } else if (sub === 13) {
+            pc += 16; // i8x16.shuffle's lane mask
+          }
           break;
         }
         default:

@@ -19,7 +19,7 @@
  *     - string: len: u32 at +12, cap: u32 at +16, UTF-8 bytes at +20
  */
 
-import { ClosureDef, EnumDef, RhoType, StructDef, WasmVal } from "./types.js";
+import { ClosureDef, EnumDef, RhoType, SimdLanes, StructDef, WasmVal } from "./types.js";
 import { Span } from "./span.js";
 
 export type IrWasmType = WasmVal;
@@ -52,6 +52,30 @@ export interface IrLocal {
  * `isCommutativeBinop`: swapping the operands can permute which NaN payload
  * propagates, so the emitter keeps the written order.
  */
+/**
+ * The SIMD operators of the std/simd surface, one wasm SIMD instruction each.
+ * The lane family is part of the operator name so the (op, wasm "v128") pair
+ * stays self-describing. `f32x4_*` follow the per-lane IEEE laws of their
+ * scalar twins (`f32x4_min`/`f32x4_max` are `fmin`/`fmax`'s NaN/zero law,
+ * per lane); `i32x4_add`/`sub`/`mul` wrap per lane like scalar i32; the bit
+ * ops map to the lane-blind `v128.and`/`or`/`xor` instructions. Like the
+ * scalar ops, they are never produced by rho's `+ - * /` operator lowering —
+ * only by the std/simd method surface.
+ */
+export type SimdBinOp =
+  | "f32x4_add"
+  | "f32x4_sub"
+  | "f32x4_mul"
+  | "f32x4_div"
+  | "f32x4_min"
+  | "f32x4_max"
+  | "i32x4_add"
+  | "i32x4_sub"
+  | "i32x4_mul"
+  | "i32x4_and"
+  | "i32x4_or"
+  | "i32x4_xor";
+
 export type IrBinOp =
   | "add"
   | "sub"
@@ -72,7 +96,8 @@ export type IrBinOp =
   | "lt"
   | "le"
   | "gt"
-  | "ge";
+  | "ge"
+  | SimdBinOp;
 
 /**
  * `not` is boolean complement (i32). `neg` is numeric negation. The remaining
@@ -248,6 +273,25 @@ export type IrInstr =
       span?: Span;
     }
   | { k: "unop"; dst: number; op: IrUnOp; wasm: IrWasmType; src: number; mask?: boolean }
+  /**
+   * Broadcast one scalar (f32 or i32) into all four lanes of a fresh v128 —
+   * the only scalar-to-vector constructor of the SIMD surface (there are no
+   * vector literals). One wasm SIMD instruction (0xFD 17/19), no RC
+   * interaction: every operand is a non-heap scalar or a v128 value.
+   */
+  | { k: "simdSplat"; dst: number; src: number; lanes: SimdLanes }
+  /**
+   * Read one lane of a v128 local as a scalar (f32 or i32 per family). The
+   * lane index is a compile-time constant 0..3 (checked at the surface): the
+   * wasm instruction carries it as an immediate (0xFD 27/31 + lane byte).
+   */
+  | { k: "simdExtractLane"; dst: number; src: number; lane: number; lanes: SimdLanes }
+  /**
+   * Copy a v128 local and write one lane with a scalar value: dst = src with
+   * `lane` holding `value` (0xFD 28/32 + lane byte). Both src and value are
+   * consumed by the instruction; dst receives the result v128.
+   */
+  | { k: "simdReplaceLane"; dst: number; src: number; value: number; lane: number; lanes: SimdLanes }
   /**
    * Change an integer local's width: `to: "i64"` zero-extends an i32 (used to
    * feed an i32 shift count to an i64 shift), `to: "i32"` wraps an i64

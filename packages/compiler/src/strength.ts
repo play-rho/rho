@@ -75,6 +75,16 @@ const STRIDE_OF: ReadonlyMap<string, number> = new Map([
   ["rho_array_set1", 1],
   ["rho_bytes_get", 1],
   ["rho_bytes_set", 1],
+  // SIMD windows: array windows step 4 elements per induction step; the
+  // Bytes twins index bytes directly (stride 1).
+  ["rho_simd_load_f32x4", 4],
+  ["rho_simd_store_f32x4", 4],
+  ["rho_simd_load_i32x4", 4],
+  ["rho_simd_store_i32x4", 4],
+  ["rho_simd_bytes_load_f32x4", 1],
+  ["rho_simd_bytes_store_f32x4", 1],
+  ["rho_simd_bytes_load_i32x4", 1],
+  ["rho_simd_bytes_store_i32x4", 1],
 ]);
 
 /** The slot stride of an element-access call, or undefined for other calls. */
