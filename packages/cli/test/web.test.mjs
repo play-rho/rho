@@ -919,6 +919,24 @@ describe("web glue: extern imports under the borrow/alloc law", () => {
     });
   });
 
+  it("a host string result allocates through the module: multi-byte and growth-sized both arrive whole", async () => {
+    await inScratch(async (dir) => {
+      buildWeb(dir, [
+        'extern "env" fn greet() -> string;',
+        "pub fn hello() -> string { greet() }",
+        "fn main() -> i32 { 0 }",
+        "",
+      ].join("\n"), "greet");
+      const m = await loadGlue(dir, "greet", {
+        imports: { env: { greet: () => "你好, 🌍 — héllo" } },
+      });
+      // The JS string crosses through rho_abi_alloc as UTF-8 and reads back
+      // through the rich-result path: multi-byte text intact both ways.
+      assert.equal(m.hello(), "你好, 🌍 — héllo");
+      assert.equal(m.liveObjects(), 0, "the allocated import object was released");
+    });
+  });
+
   it("a user extern beside the WASI namespace keeps both: shim for the program, wrapper for the import", async () => {
     await inScratch(async (dir) => {
       // A printing program (its fd_write shim installs) that also imports a
@@ -942,6 +960,283 @@ describe("web glue: extern imports under the borrow/alloc law", () => {
       });
       assert.equal(m.two(), 42n);
       assert.equal(out, "on stdout\n", "the fd_write shim still serves the program's printing");
+      assert.equal(m.liveObjects(), 0);
+    });
+  });
+});
+
+// ===========================================================================
+// Scalar precision at the boundary: f32 values arrive at f32 precision (the
+// wasm f32 cell rounds, and the JS number that crosses carries exactly the
+// f32 value), f64 values arrive bit-exact, i64 -> f64 conversions round the
+// way IEEE round-to-nearest-even rounds, and the specials (NaN, the
+// infinities, signed zero) pass through identifiably.
+// ===========================================================================
+
+describe("web glue: float precision at the boundary", () => {
+  it("an f32 parameter rounds to f32 before the call and the result carries the f32 value", async () => {
+    await inScratch(async (dir) => {
+      buildWeb(dir, [
+        "pub fn third32(x: f32) -> f32 { x / 3.0f32 }",
+        "pub fn id32(x: f32) -> f32 { x }",
+        "fn main() -> i32 { 0 }",
+        "",
+      ].join("\n"));
+      const m = await loadGlue(dir, "mod");
+      // 0.1 cannot be an f32: the wasm cell holds Math.fround(0.1), and the
+      // f32 division rounds again. The glue's number carries exactly that
+      // value — different from the f64 quotient the same source line would
+      // give with f64 literals.
+      assert.equal(m.third32(0.1), Math.fround(Math.fround(0.1) / 3));
+      assert.notEqual(m.third32(0.1), 0.1 / 3, "the f32 cell's rounding is visible");
+      // The specials ride the cell identifiably.
+      assert.ok(Number.isNaN(m.id32(NaN)), "NaN stays NaN");
+      assert.equal(m.id32(Infinity), Infinity);
+      assert.equal(m.id32(-Infinity), -Infinity);
+      assert.ok(Object.is(m.id32(-0), -0), "signed zero keeps its sign");
+      assert.equal(m.id32(0), 0);
+      assert.equal(m.liveObjects(), 0);
+    });
+  });
+
+  it("an f64 parameter and result cross bit-exact, integers up to 2^53 included", async () => {
+    await inScratch(async (dir) => {
+      buildWeb(dir, [
+        "pub fn third64(x: f64) -> f64 { x / 3.0 }",
+        "pub fn widen64(v: i64) -> f64 { v as f64 }",
+        "fn main() -> i32 { 0 }",
+        "",
+      ].join("\n"));
+      const m = await loadGlue(dir, "mod");
+      // f64 arithmetic is the same IEEE arithmetic JS runs: bit-exact.
+      assert.equal(m.third64(0.1), 0.1 / 3);
+      assert.equal(m.third64(0.1 + 0.2), (0.1 + 0.2) / 3);
+      // i64 -> f64 rounds to nearest even: 2^53 is exact, 2^53 + 1 lands on
+      // its even neighbor.
+      assert.equal(m.widen64(2n ** 53n), 2 ** 53);
+      assert.equal(m.widen64(2n ** 53n + 1n), 2 ** 53);
+      assert.equal(m.widen64(-(2n ** 53n)), -(2 ** 53));
+      assert.equal(m.liveObjects(), 0);
+    });
+  });
+});
+
+// ===========================================================================
+// The write stream's fd law: `write(text, fd)` receives the program's fd 1
+// (stdout: print/println) and fd 2 (stderr: eprint/eprintln) as separate
+// calls, each stream in write order, and nothing else.
+// ===========================================================================
+
+describe("web glue: the write stream's fd law", () => {
+  it("println feeds fd 1 and eprintln feeds fd 2, each stream in order", async () => {
+    await inScratch(async (dir) => {
+      buildWeb(dir, [
+        "pub fn both() -> i32 {",
+        '  println("out one");',
+        '  eprintln("err one");',
+        '  println("out two");',
+        '  eprintln("err two");',
+        "  0",
+        "}",
+        "fn main() -> i32 { both() }",
+        "",
+      ].join("\n"), "streams");
+      const chunks = [];
+      const m = await loadGlue(dir, "streams", {
+        write: (text, fd) => chunks.push([fd, text]),
+      });
+      assert.equal(m.both(), 0);
+      for (const [fd] of chunks) {
+        assert.ok(fd === 1 || fd === 2, `every write carries fd 1 or 2, got ${fd}`);
+      }
+      assert.equal(
+        chunks.filter(([fd]) => fd === 1).map(([, text]) => text).join(""),
+        "out one\nout two\n",
+        "the stdout stream, in write order",
+      );
+      assert.equal(
+        chunks.filter(([fd]) => fd === 2).map(([, text]) => text).join(""),
+        "err one\nerr two\n",
+        "the stderr stream, in write order",
+      );
+      assert.equal(m.liveObjects(), 0);
+    });
+  });
+});
+
+// ===========================================================================
+// Scalar externs pass through unwrapped: the host shim's numbers cross as
+// the wasm scalars (numbers in, numbers out, the .d.ts's spelling), and a
+// shim the host fails to supply is load()'s own clean TypeError naming the
+// missing import — never an instantiate-time link error.
+// ===========================================================================
+
+describe("web glue: scalar externs and the missing-import error", () => {
+  const SCALAR_EXTERN_SOURCE = [
+    'extern "env" fn scale(x: i32, m: f64) -> f64;',
+    'extern "env" fn tag(t: bool) -> bool;',
+    "pub fn drive(x: i32) -> f64 { scale(x, 2.5) }",
+    "pub fn ask() -> bool { tag(true) }",
+    "fn main() -> i32 { 0 }",
+    "",
+  ].join("\n");
+
+  it("numbers in, numbers out: the shim's JS numbers ride the scalar cells", async () => {
+    await inScratch(async (dir) => {
+      buildWeb(dir, SCALAR_EXTERN_SOURCE, "scal");
+      const seen = [];
+      const m = await loadGlue(dir, "scal", {
+        imports: {
+          env: {
+            scale: (x, m2) => {
+              seen.push([typeof x, x, typeof m2, m2]);
+              return x * m2;
+            },
+            tag: (t) => {
+              seen.push([typeof t, t]);
+              return !t;
+            },
+          },
+        },
+      });
+      assert.equal(m.drive(2147483647), 2147483647 * 2.5, "the f64 result is the JS product, bit-exact");
+      assert.equal(m.ask(), false, "the bool cell crosses as a boolean both ways");
+      assert.deepEqual(seen[0], ["number", 2147483647, "number", 2.5], "numbers in");
+      assert.deepEqual(seen[1], ["boolean", true], "the bool arrives a boolean");
+      assert.equal(m.liveObjects(), 0);
+    });
+  });
+
+  it("a missing shim is load()'s clean TypeError naming module.field, never a link error", async () => {
+    await inScratch(async (dir) => {
+      buildWeb(dir, SCALAR_EXTERN_SOURCE, "missing");
+      await assert.rejects(
+        () => loadGlue(dir, "missing"),
+        (err) => {
+          assert.ok(err instanceof TypeError, `expected TypeError, got ${err?.constructor?.name}: ${err?.message}`);
+          assert.equal(
+            err.message,
+            'load: this module imports "env.scale" — supply it via options.imports',
+          );
+          return true;
+        },
+      );
+      // One shim but not the other: the error names the one still missing.
+      await assert.rejects(
+        () => loadGlue(dir, "missing", { imports: { env: { scale: () => 0 } } }),
+        (err) => {
+          assert.ok(err instanceof TypeError);
+          assert.equal(
+            err.message,
+            'load: this module imports "env.tag" — supply it via options.imports',
+          );
+          return true;
+        },
+      );
+    });
+  });
+});
+
+// ===========================================================================
+// The borrow law's live bytes: a Bytes parameter the module hands to an
+// extern arrives as a real view over the module's linear memory — the bytes
+// the module wrote are readable through it, the backing is the module's one
+// buffer (not a per-call copy), and a later growth detaches a retained view,
+// exactly as the declarations promise ("BORROWED for the call only").
+// ===========================================================================
+
+describe("web glue: the borrow law's live bytes", () => {
+  it("the module's buffer bytes read through the extern's view, over the module's memory", async () => {
+    await inScratch(async (dir) => {
+      buildWeb(dir, [
+        'extern "env" fn inspect(b: Bytes) -> i32;',
+        "pub fn drive() -> i32 {",
+        "  let b = Bytes.new();",
+        "  b.push(7);",
+        "  b.push(9);",
+        "  b.push(250);",
+        "  inspect(b)",
+        "}",
+        "fn main() -> i32 { 0 }",
+        "",
+      ].join("\n"), "borrow");
+      const seen = [];
+      const m = await loadGlue(dir, "borrow", {
+        imports: { env: { inspect: (b) => { seen.push(b); return b.length; } } },
+      });
+      assert.equal(m.drive(), 3, "the module sees its own length through the call");
+      const view = seen[0];
+      assert.ok(view instanceof Uint8Array);
+      assert.deepEqual([...view], [7, 9, 250], "the module's bytes read through the view");
+      // The backing is the module's linear memory: at least one 64 KiB page,
+      // its byte length a page multiple — never a tight host copy.
+      assert.ok(view.buffer.byteLength >= 65536);
+      assert.equal(view.buffer.byteLength % 65536, 0);
+      assert.equal(m.liveObjects(), 0);
+    });
+  });
+
+  it("two borrow views before any growth share the module's one ArrayBuffer", async () => {
+    await inScratch(async (dir) => {
+      buildWeb(dir, [
+        'extern "env" fn peek(b: Bytes) -> i32;',
+        "pub fn twice() -> i32 {",
+        "  let a = Bytes.new();",
+        "  a.push(1);",
+        "  let n = peek(a);",
+        "  let b = Bytes.new();",
+        "  b.push(2);",
+        "  n + peek(b)",
+        "}",
+        "fn main() -> i32 { 0 }",
+        "",
+      ].join("\n"), "shared");
+      const seen = [];
+      const m = await loadGlue(dir, "shared", {
+        imports: { env: { peek: (b) => { seen.push(b); return b.length; } } },
+      });
+      assert.equal(m.twice(), 2);
+      assert.equal(seen.length, 2);
+      assert.equal(seen[0].buffer, seen[1].buffer, "no growth between the calls: one memory");
+      assert.deepEqual([...seen[0]], [1]);
+      assert.deepEqual([...seen[1]], [2], "each view reads its own object's payload");
+      assert.equal(m.liveObjects(), 0);
+    });
+  });
+
+  it("a retained borrow view detaches at the next growth, the way the declarations warn", async () => {
+    await inScratch(async (dir) => {
+      buildWeb(dir, [
+        'extern "env" fn peek(b: Bytes) -> i32;',
+        "pub fn borrow1k() -> i32 {",
+        "  let b = Bytes.new();",
+        "  let mut i = 0;",
+        "  while i < 1000 {",
+        "    b.push(i as byte);",
+        "    i += 1;",
+        "  }",
+        "  peek(b)",
+        "}",
+        "pub fn grow() -> i32 {",
+        "  let b = Bytes.new();",
+        "  let mut i = 0;",
+        "  while i < 1200000 {",
+        "    b.push(1);",
+        "    i += 1;",
+        "  }",
+        "  b.len()",
+        "}",
+        "fn main() -> i32 { 0 }",
+        "",
+      ].join("\n"), "detach");
+      let retained = null;
+      const m = await loadGlue(dir, "detach", {
+        imports: { env: { peek: (b) => { retained = b; return b.length; } } },
+      });
+      assert.equal(m.borrow1k(), 1000);
+      assert.equal(retained.byteLength, 1000, "live while its call is the latest thing that happened");
+      assert.equal(m.grow(), 1200000, "the 1.2 MB allocation grows memory");
+      assert.equal(retained.byteLength, 0, "the growth detached the retained view");
       assert.equal(m.liveObjects(), 0);
     });
   });

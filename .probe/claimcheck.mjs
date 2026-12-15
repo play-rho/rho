@@ -188,6 +188,9 @@ const P = [
   ["print/float-neg", 'fn main() -> i32 {\n  println(-0.5);\n  return 0;\n}\n', "-0.5\n", 0],
   ["print/f32", 'fn main() -> i32 {\n  let f: f32 = 0.1;\n  println(f);\n  return 0;\n}\n', "0.1\n", 0],
   ["print/eprint", 'fn main() -> i32 {\n  eprintln("to stderr");\n  return 0;\n}\n', "to stderr\n", 0],
+  // eprint is the no-newline twin: the stream ends exactly where the text
+  // does, and two calls concatenate with nothing between.
+  ["print/eprint-no-newline", 'fn main() -> i32 {\n  eprint("no newline");\n  eprint("!");\n  return 0;\n}\n', "no newline!", 0],
   ["print/interp-all", 'fn main() -> i32 {\n  let i: i64 = 7;\n  let f: f64 = 2.5;\n  print("i" + "${i}" + " f" + "${f}" + " c" + "${\'q\'}" + " b" + "${true}");\n  return 0;\n}\n', "i7 f2.5 cq btrue", 0],
   ["interp/braces", 'fn main() -> i32 {\n  let s = "x=${ {5} }";\n  if s == "x=5" {\n    return 1;\n  }\n  return 0;\n}\n', "", 1],
   ["interp/struct-literal", 'struct P {\n  x: i32\n}\nfn main() -> i32 {\n  let s = "v=${ P { x: 9 }.x }";\n  if s == "v=9" {\n    return 1;\n  }\n  return 0;\n}\n', "", 1],
@@ -278,6 +281,29 @@ const P = [
   // 255 lands on 255.0 (never -1.0), bit-exact through toBits in both widths.
   ["cast/byte-to-f32", 'fn main() -> i32 {\n  let b: byte = 255;\n  let zero: byte = 0;\n  if (b as f32).toBits() != 1132396544 {\n    return 1;\n  }\n  if (zero as f32).toBits() != 0 {\n    return 2;\n  }\n  return 3;\n}\n', "", 3],
   ["cast/byte-to-f64", 'fn main() -> i32 {\n  let b: byte = 255;\n  if (b as f64).toBits() != 4643176031446892544i64 {\n    return 1;\n  }\n  if b as f64 != 255.0 {\n    return 2;\n  }\n  return 3;\n}\n', "", 3],
+
+  // ---- checked arithmetic: the Option-returning ops on i32 and i64 ----
+  // Each probe folds Some/None to an exact main() value at the boundaries
+  // the documentation names: MAX+1 / MIN-1 for add and sub, MIN * -1 (THE
+  // multiplication overflow) for mul, the zero divisor and MIN / -1 (the
+  // corner the raw operator traps on) for div, and MIN % -1 answering 0 for
+  // rem. MIN is spelled `-2147483647 - 1` because the literal itself must
+  // fit the type before the minus is a unary operator.
+  ["arith/i32-checked-add", 'fn main() -> i32 {\n  let max: i32 = 2147483647;\n  let ok = max.checked_add(-1);\n  let over = max.checked_add(1);\n  let a = match ok {\n    Some(v) => v,\n    None => 0,\n  };\n  let b = match over {\n    Some(_) => 1,\n    None => 2,\n  };\n  return a - 2147483646 + b;\n}\n', "", 2],
+  ["arith/i32-checked-sub", 'fn main() -> i32 {\n  let min: i32 = -2147483647 - 1;\n  let over = min.checked_sub(1);\n  let ok = min.checked_sub(min);\n  let b = match over {\n    Some(_) => 1,\n    None => 20,\n  };\n  let c = match ok {\n    Some(v) => v,\n    None => -1,\n  };\n  return b + c;\n}\n', "", 20],
+  ["arith/i32-checked-mul", 'fn main() -> i32 {\n  let min: i32 = -2147483647 - 1;\n  let max: i32 = 2147483647;\n  let theOne = min.checked_mul(-1);\n  let ok = max.checked_mul(-1);\n  let a = match theOne {\n    Some(_) => 1,\n    None => 3,\n  };\n  let v = match ok {\n    Some(x) => x,\n    None => 0,\n  };\n  return a * 2 + v + 2147483647;\n}\n', "", 6],
+  ["arith/i32-checked-div", 'fn main() -> i32 {\n  let min: i32 = -2147483647 - 1;\n  let impossible = min.checked_div(-1);\n  let byZero = min.checked_div(0);\n  let ok = min.checked_div(2);\n  let a = match impossible {\n    Some(_) => 1,\n    None => 3,\n  };\n  let b = match byZero {\n    Some(_) => 1,\n    None => 5,\n  };\n  let v = match ok {\n    Some(x) => x,\n    None => 0,\n  };\n  let mut r = a * 100 + b * 10;\n  if v == -1073741824 {\n    r += 7;\n  }\n  return r;\n}\n', "", 357],
+  ["arith/i32-checked-rem", 'fn main() -> i32 {\n  let min: i32 = -2147483647 - 1;\n  let minNegOne = min.checked_rem(-1);\n  let byZero = min.checked_rem(0);\n  let ok = min.checked_rem(3);\n  let a = match minNegOne {\n    Some(0) => 7,\n    Some(_) => 6,\n    None => 5,\n  };\n  let b = match byZero {\n    Some(_) => 1,\n    None => 50,\n  };\n  let v = match ok {\n    Some(x) => x,\n    None => 0,\n  };\n  let mut r = a + b;\n  if v == -2 {\n    r += 300;\n  }\n  return r;\n}\n', "", 357],
+  ["arith/i64-checked", 'fn main() -> i64 {\n  let max: i64 = 9223372036854775807;\n  let min: i64 = -9223372036854775807 - 1;\n  let addOk = max.checked_add(-1);\n  let addOver = max.checked_add(1);\n  let mulTheOne = min.checked_mul(-1);\n  let divTheOne = min.checked_div(-1);\n  let remZero = min.checked_rem(0);\n  let remTheOne = min.checked_rem(-1);\n  let a = match addOver {\n    Some(_) => 1i64,\n    None => 2i64,\n  };\n  let b = match mulTheOne {\n    Some(_) => 1i64,\n    None => 3i64,\n  };\n  let c = match divTheOne {\n    Some(_) => 1i64,\n    None => 5i64,\n  };\n  let d = match remZero {\n    Some(_) => 1i64,\n    None => 7i64,\n  };\n  let e = match remTheOne {\n    Some(0) => 11i64,\n    Some(_) => 1i64,\n    None => 1i64,\n  };\n  let v = match addOk {\n    Some(x) => x,\n    None => 0i64,\n  };\n  return a * 100 + b * 30 + c * 10 + d * 3 + e + (v - 9223372036854775806);\n}\n', "", 372n],
+
+  // ---- float math: the one-instruction intrinsics the doc spells ----
+  // ceil rounds toward positive infinity, trunc toward zero (they differ on
+  // the negatives), and copysign keeps the magnitude and takes y's sign
+  // bit, both directions. f32's table is the same surface at f32 width.
+  ["math/f64-ceil-trunc", 'fn main() -> i32 {\n  let a: f64 = 2.1;\n  let b: f64 = -3.9;\n  if a.ceil() != 3.0 {\n    return 1;\n  }\n  if b.ceil() != -3.0 {\n    return 2;\n  }\n  if a.trunc() != 2.0 {\n    return 3;\n  }\n  if b.trunc() != -3.0 {\n    return 4;\n  }\n  return 5;\n}\n', "", 5],
+  ["math/f64-copysign", 'fn main() -> i32 {\n  let m: f64 = 3.5;\n  let neg: f64 = -3.5;\n  if m.copysign(-1.0) != -3.5 {\n    return 1;\n  }\n  if neg.copysign(1.0) != 3.5 {\n    return 2;\n  }\n  if neg.copysign(-1.0) != -3.5 {\n    return 3;\n  }\n  if m.copysign(1.0) != 3.5 {\n    return 4;\n  }\n  return 5;\n}\n', "", 5],
+  ["math/f32-ceil-trunc", 'fn main() -> i32 {\n  let a: f32 = 2.5f32;\n  let b: f32 = -3.5f32;\n  if a.ceil() != 3.0f32 {\n    return 1;\n  }\n  if b.ceil() != -3.0f32 {\n    return 2;\n  }\n  if a.trunc() != 2.0f32 {\n    return 3;\n  }\n  if b.trunc() != -3.0f32 {\n    return 4;\n  }\n  return 5;\n}\n', "", 5],
+  ["math/f32-copysign", 'fn main() -> i32 {\n  let m: f32 = 3.5f32;\n  let neg: f32 = -3.5f32;\n  if m.copysign(-1.0f32) != -3.5f32 {\n    return 1;\n  }\n  if neg.copysign(1.0f32) != 3.5f32 {\n    return 2;\n  }\n  if neg.copysign(-1.0f32) != -3.5f32 {\n    return 3;\n  }\n  return 4;\n}\n', "", 4],
 
   // ---- match ----
   ["match/i32-lit", 'fn main() -> i32 {\n  let x = 2;\n  match x {\n    1 => {\n      return 10;\n    }\n    2 => {\n      return 20;\n    }\n    _ => {\n      return 30;\n    }\n  }\n}\n', "", 20],
@@ -1196,6 +1222,11 @@ fn main() -> i32 {
   // A negative Bytes write index wraps unsigned under the check and reports
   // the value the program computed.
   ["bounds/bytes-write-negative-record", 'fn main() -> i32 {\n  let mut b = Bytes.new();\n  b.push(1);\n  let i = 0 - 3;\n  b[i] = 9;\n  return b[0];\n}\n', "TRAP-OOB", [-3, 1]],
+  // getUnchecked is the proof-carried read: in-bounds it answers exactly
+  // what get answers (here: the squares 0..25 and the pushed bytes), with
+  // the bounds check elided at the site.
+  ["bounds/array-get-unchecked", 'fn main() -> i32 {\n  let a: Array[i32] = Array.new();\n  let mut i = 0;\n  while i < 6 {\n    a.push(i * i);\n    i += 1;\n  }\n  let mut total = 0;\n  let mut j = 0;\n  while j < a.len() {\n    total += a.getUnchecked(j);\n    j += 1;\n  }\n  return total;\n}\n', "", 55],
+  ["bounds/bytes-get-unchecked", 'fn main() -> i32 {\n  let b = Bytes.new();\n  b.push(10);\n  b.push(200);\n  b.push(3);\n  let mut total = 0;\n  let mut i = 0;\n  while i < b.len() {\n    total += b.getUnchecked(i);\n    i += 1;\n  }\n  return total;\n}\n', "", 213],
 
   // ---- interval analysis (plain-local bounds, build-law lengths) ----
   // The fir-shaped loop: plain-local bounds (taps, total), the receiver
