@@ -730,7 +730,172 @@ describe("formatter: adversarial comment positions", () => {
   });
 });
 
-describe("format: declarations and expression shapes not exercised elsewhere", () => {
+describe("formatter: import runs", () => {
+  /**
+   * The AST shape with each maximal run of import items folded to its
+   * sorted-by-path form: the canonical import layout is an item-order
+   * change, so the comparison normalizes every run before comparing.
+   */
+  function astShapeSortedRuns(source: string): unknown {
+    const mod = astShape(source) as { items: Array<Record<string, unknown>> };
+    const items: Array<Record<string, unknown>> = [];
+    let run: string[] = [];
+    const flush = () => {
+      if (run.length > 0) {
+        items.push({ kind: "ImportDecl", paths: run.sort() });
+        run = [];
+      }
+    };
+    for (const item of mod.items) {
+      const path = item.kind === "ImportDecl" ? (item.path as string) : undefined;
+      if (path !== undefined) run.push(path);
+      else {
+        flush();
+        items.push(item);
+      }
+    }
+    flush();
+    return { ...mod, items };
+  }
+
+  /** The import-run contract: comments kept as a multiset (the run may
+   * permute them), AST equal up to the canonical run order, idempotent. */
+  function assertRunFormatted(source: string, expected: string): void {
+    const result = formatResult(source);
+    assert.deepEqual(result.diagnostics, []);
+    assert.equal(result.unplacedComments, 0, "every comment should be placeable");
+    assert.equal(result.text, expected);
+    assert.deepEqual(
+      commentsOf(result.text).sort(),
+      commentsOf(source).sort(),
+      "comments must be kept, in whatever order the canonical run places them",
+    );
+    assert.deepEqual(
+      astShapeSortedRuns(result.text),
+      astShapeSortedRuns(source),
+      "formatting must not change the AST beyond the canonical import order",
+    );
+    assert.equal(format(result.text), result.text, "formatting must be idempotent");
+  }
+
+  /** A run the reordering cannot attribute stays byte for byte as written. */
+  function assertRunFrozen(source: string): void {
+    const result = formatResult(source);
+    assert.deepEqual(result.diagnostics, []);
+    assert.equal(result.unplacedComments, 0);
+    assert.equal(result.text, source, "an unattributable comment keeps the run as written");
+    assert.equal(format(source), source, "formatting must be idempotent");
+  }
+
+  it("sorts a run by path and drops the empty lines between its imports", () => {
+    assertRunFormatted(
+      'import "std/wav";\n\nimport "std/dsp";\n\nimport "std/math";\n\nfn main() -> i32 {\n  0\n}\n',
+      'import "std/dsp";\nimport "std/math";\nimport "std/wav";\n\nfn main() -> i32 {\n  0\n}\n',
+    );
+  });
+
+  it("sorts a mixed std and relative run by the path as written", () => {
+    assertRunFormatted(
+      'import "std/fmt";\n\nimport "geom.rho";\n\nimport "format.rho";\n',
+      'import "format.rho";\nimport "geom.rho";\nimport "std/fmt";\n',
+    );
+  });
+
+  it("leaves an already canonical run and a single import untouched", () => {
+    assertRunFormatted(
+      'import "a.rho";\nimport "b.rho";\n\nfn main() -> i32 {\n  0\n}\n',
+      'import "a.rho";\nimport "b.rho";\n\nfn main() -> i32 {\n  0\n}\n',
+    );
+    assertRunFormatted(
+      'import "a.rho";\n\nfn main() -> i32 {\n  0\n}\n',
+      'import "a.rho";\n\nfn main() -> i32 {\n  0\n}\n',
+    );
+  });
+
+  it("keeps equal paths in their written order", () => {
+    assertRunFormatted(
+      'import "a.rho";\nimport "a.rho";\nfn main() -> i32 {\n  0\n}\n',
+      'import "a.rho";\nimport "a.rho";\n\nfn main() -> i32 {\n  0\n}\n',
+    );
+  });
+
+  it("moves a comment block attached to an import with it", () => {
+    assertRunFormatted(
+      'import "std/wav";\n// dsp owns the window math\nimport "std/dsp";\nimport "std/math";\n',
+      '// dsp owns the window math\nimport "std/dsp";\nimport "std/math";\nimport "std/wav";\n',
+    );
+  });
+
+  it("keeps a same-line comment on its import's line", () => {
+    assertRunFormatted(
+      'import "std/wav"; // heavy codec\nimport "std/dsp";\n',
+      'import "std/dsp";\nimport "std/wav"; // heavy codec\n',
+    );
+  });
+
+  it("permutes same-line comments with their imports, losing none", () => {
+    assertRunFormatted(
+      'import "std/wav"; // wav line\nimport "std/dsp"; // dsp line\n',
+      'import "std/dsp"; // dsp line\nimport "std/wav"; // wav line\n',
+    );
+  });
+
+  it("keeps the comments above the run above it", () => {
+    assertRunFormatted(
+      '// title: demo\n// expect: 0\n\nimport "std/wav";\nimport "std/dsp";\n',
+      '// title: demo\n// expect: 0\n\nimport "std/dsp";\nimport "std/wav";\n',
+    );
+  });
+
+  it("keeps a comment after the run with the item that follows it", () => {
+    assertRunFormatted(
+      'import "std/b";\nimport "std/a";\n\n// section\nfn main() -> i32 {\n  0\n}\n',
+      'import "std/a";\nimport "std/b";\n\n// section\nfn main() -> i32 {\n  0\n}\n',
+    );
+  });
+
+  it("freezes a run whose comment floats between the imports", () => {
+    assertRunFrozen('import "std/wav";\n\n// floating between both\n\nimport "std/dsp";\n');
+  });
+
+  it("freezes a run when a comment block floats below its import", () => {
+    assertRunFrozen('import "std/wav";\n// wav footnote\n\nimport "std/dsp";\n');
+  });
+
+  it("leaves a comment inside an import statement to the untouched-source law", () => {
+    assertLeftUntouched('import /* x */ "a.rho";\nimport "b.rho";\n');
+  });
+
+  it("sorts two runs independently and keeps each where it stands", () => {
+    assertRunFormatted(
+      'import "std/b";\nimport "std/a";\n\nfn mid() -> i32 {\n  1\n}\n\nimport "std/d";\nimport "std/c";\n',
+      'import "std/a";\nimport "std/b";\n\nfn mid() -> i32 {\n  1\n}\n\nimport "std/c";\nimport "std/d";\n',
+    );
+  });
+
+  it("keeps a run below an item in place, header comments above it", () => {
+    assertRunFormatted(
+      'fn helper() -> i32 {\n  1\n}\n\n// the run below\nimport "std/b";\n\nimport "std/a";\n',
+      'fn helper() -> i32 {\n  1\n}\n\n// the run below\nimport "std/a";\nimport "std/b";\n',
+    );
+  });
+
+  it("keeps an example's metadata and module paragraph above the sorted run", () => {
+    assertRunFormatted(
+      '// title: t\n// expect: 32\n\n// paragraph about the module\n// more paragraph\nimport "std/wav";\n\nimport "std/dsp";\n\nimport "std/math";\n\nfn main() -> i32 {\n  0\n}\n',
+      '// title: t\n// expect: 32\n\n// paragraph about the module\n// more paragraph\nimport "std/dsp";\nimport "std/math";\nimport "std/wav";\n\nfn main() -> i32 {\n  0\n}\n',
+    );
+  });
+
+  it("keeps a long import line it cannot break while sorting the rest", () => {
+    const long = 'import "a/very/long/path/to/some/module_________________________________________________________________________________________.rho";';
+    assertRunFormatted(
+      `${long}\nimport "a.rho";\n\nfn main() -> i32 {\n  0\n}\n`,
+      `import "a.rho";\n${long}\n\nfn main() -> i32 {\n  0\n}\n`,
+    );
+  });
+});
+
   it("formats an import declaration as its own item", () => {
     assertWellFormatted(
       'import "a.rho";\nfn main() -> i32 {\n  0\n}\n',

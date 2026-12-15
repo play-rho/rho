@@ -46,6 +46,22 @@ through `rho build --web`.
   path; the toolchain's library imports as `import "std/<name>";`.
   Relative is yours, `std/` is the toolchain's — a project's own
   `json.rho` never collides with the standard library's.
+- An import run — consecutive `import` statements separated by nothing
+  but whitespace and comments — is one canonical block. `rho fmt` sorts
+  it by the import path as written, plain lexicographic byte order:
+  no grouping by std versus relative, no locale or machine in the
+  decision, equal paths keeping their written order. The block carries
+  no empty lines between its imports. The run stays where the author
+  put it — the formatter does not gather separate runs or move them to
+  the top.
+- Comments keep the import they describe when a run reorders: a comment
+  block sitting directly on an import (no empty line between the block
+  and the statement) travels with it, and a same-line comment stays on
+  its import's line. Comments above the run's first import describe the
+  run, so they stay above it. A comment an empty line floats between
+  the imports cannot be attributed once the run reorders — the
+  formatter leaves that whole run exactly as written rather than move
+  a comment it cannot pin down, and it never drops one.
 - Each file imports what it uses; there is no re-export, and import
   cycles are compile errors. Anything another file should reach is
   `pub` and qualified at the use site (`geom::Vec::scale`).
