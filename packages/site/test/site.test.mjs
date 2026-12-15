@@ -492,7 +492,8 @@ describe("built website", () => {
     // here it only asserts the site still ships it whole and separate.
     // 127 -> 128: the W0201 naming lint rides in the compiler bundle —
     // the per-declaration checks, the word law and the suggestion
-    // machinery measured +0.76 KB (126.65 -> 127.41).
+    // machinery measured +0.76 KB (126.65 -> 127.41); the W0202 deprecation
+    // lint added +0.23 (127.41 -> 127.64).
     assert.ok(gzipKb("compiler") < 128, "compiler.js grew past its budget");
     // The search index: one entry per page and per id'd section (title,
     // root-relative URL with anchor, page label, a prose snippet — code

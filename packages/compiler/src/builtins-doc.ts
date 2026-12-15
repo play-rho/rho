@@ -138,6 +138,13 @@ export interface BuiltinFunctionInfo {
   /** Full signature as written in rho, with type parameters where inferred. */
   detail: string;
   documentation: string;
+  /**
+   * Set when the spelling is deprecated: the `Type.new()` constructor
+   * spelling that replaces it (`Array.new()` for `array_new`). The bare
+   * alias still compiles, but every call warns — W0202, the checker's
+   * deprecation lint — so documentation shows the modern spelling first.
+   */
+  deprecated?: string;
 }
 
 /**
@@ -218,6 +225,7 @@ export const RHO_BUILTIN_FUNCTIONS: readonly BuiltinFunctionInfo[] = [
     name: "array_new",
     detail: "fn array_new[T]() -> Array[T]",
     documentation: "Create an empty array; the element type is inferred from use.",
+    deprecated: "Array.new()",
   },
   {
     name: "array_push",
@@ -248,6 +256,7 @@ export const RHO_BUILTIN_FUNCTIONS: readonly BuiltinFunctionInfo[] = [
     name: "bytes_new",
     detail: "fn bytes_new() -> Bytes",
     documentation: "Create an empty, growable byte buffer.",
+    deprecated: "Bytes.new()",
   },
   {
     name: "bytes_push",
@@ -274,6 +283,7 @@ export const RHO_BUILTIN_FUNCTIONS: readonly BuiltinFunctionInfo[] = [
     name: "map_new",
     detail: "fn map_new[K, V]() -> Map[K, V]",
     documentation: "Create an empty map; key and value types are inferred from use.",
+    deprecated: "Map.new()",
   },
   {
     name: "map_set",
@@ -316,6 +326,7 @@ export const RHO_BUILTIN_FUNCTIONS: readonly BuiltinFunctionInfo[] = [
     name: "set_new",
     detail: "fn set_new[T]() -> Set[T]",
     documentation: "Create an empty set; the element type is inferred from use.",
+    deprecated: "Set.new()",
   },
   {
     name: "set_add",
@@ -759,8 +770,9 @@ export function builtinMethodsOf(type: string): BuiltinTypeDoc | undefined {
 /**
  * One raw `Type.new()` constructor-sugar form: the static-call spelling on
  * the builtin collection type names that resolves to the same builtin the
- * bare spelling (`array_new()`, …) names. The bare spellings stay valid, so
- * they keep their usual completions; these ride beside them.
+ * bare spelling (`array_new()`, …) names. The bare spellings stay valid but
+ * warn (W0202, the checker's deprecation lint), so they keep their usual
+ * completions and these ride beside them as the spellings to prefer.
  */
 export interface BuiltinConstructorSpec {
   /** The type name the sugar is written on (`Map.new` — `Map`). */

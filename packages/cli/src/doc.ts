@@ -392,6 +392,8 @@ export interface ApiBuiltinFunctionDoc {
   /** The signature as the compiler's table spells it (`fn print(value) -> unit`). */
   signature: string;
   doc: string;
+  /** Set for a deprecated bare alias: the `Type.new()` spelling that replaces it. */
+  deprecated?: string;
 }
 
 /** One documented builtin type, with its method surface when it has one. */
@@ -423,7 +425,10 @@ export function generateBuiltinsDoc(): ApiBuiltinsDoc {
     functions: RHO_BUILTIN_FUNCTIONS.map((fn) => ({
       name: fn.name,
       signature: fn.detail,
-      doc: fn.documentation,
+      doc: fn.deprecated === undefined
+        ? fn.documentation
+        : `${fn.documentation} Deprecated: write \`${fn.deprecated}\` — the bare alias still compiles but warns (W0202).`,
+      ...(fn.deprecated === undefined ? {} : { deprecated: fn.deprecated }),
     })),
     types: RHO_BUILTIN_TYPES.map((type) => {
       // A type's methods live under the spelled receiver (`Array[T]`); match

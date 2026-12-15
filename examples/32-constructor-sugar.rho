@@ -4,8 +4,8 @@
 fn main() -> i32 {
   // Array.new(), Map.new(), Set.new() and Bytes.new() are the same
   // constructors the bare spellings name (array_new() and friends,
-  // which stay valid). The element/key/value types come from the
-  // binding's annotation.
+  // which still compile but now warn). The element/key/value types
+  // come from the binding's annotation.
   let a: Array[i32] = Array.new();
   let m: Map[string, i32] = Map.new();
   let s: Set[string] = Set.new();

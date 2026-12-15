@@ -134,18 +134,18 @@ const P = [
   // The borrowed `rho_str_len_b` path: a 10k build+read loop over string
   // elements must end with zero live objects (every borrowed len leaves the
   // element's ownership exactly as it found it).
-  ["rc/string-len-loop-clean", 'fn main() -> i32 {\n  let a: Array[string] = array_new();\n  let mut i = 0;\n  while i < 10000 {\n    let s = "item " + "x";\n    a.push(s);\n    i += 1;\n  }\n  let mut total = 0;\n  let mut j = 0;\n  while j < a.len() {\n    let t = a.get(j);\n    total += t.len();\n    j += 1;\n  }\n  return total;\n}\n', "", 60000],
+  ["rc/string-len-loop-clean", 'fn main() -> i32 {\n  let a: Array[string] = Array.new();\n  let mut i = 0;\n  while i < 10000 {\n    let s = "item " + "x";\n    a.push(s);\n    i += 1;\n  }\n  let mut total = 0;\n  let mut j = 0;\n  while j < a.len() {\n    let t = a.get(j);\n    total += t.len();\n    j += 1;\n  }\n  return total;\n}\n', "", 60000],
   // The borrowed `rho_str_eq_borrow` path: a 10k compare loop against an
   // owned local must end with zero live objects (the borrowed comparison
   // reads both operands without touching their ownership).
-  ["rc/str-eq-loop-clean", 'fn main() -> i32 {\n  let a: Array[string] = array_new();\n  let mut i = 0;\n  while i < 10000 {\n    let s = "line " + "x";\n    a.push(s);\n    i += 1;\n  }\n  let mut hits = 0;\n  let want = "line x";\n  let mut j = 0;\n  while j < a.len() {\n    let t = a.get(j);\n    if t == want {\n      hits += 1;\n    }\n    j += 1;\n  }\n  return hits;\n}\n', "", 10000],
+  ["rc/str-eq-loop-clean", 'fn main() -> i32 {\n  let a: Array[string] = Array.new();\n  let mut i = 0;\n  while i < 10000 {\n    let s = "line " + "x";\n    a.push(s);\n    i += 1;\n  }\n  let mut hits = 0;\n  let want = "line x";\n  let mut j = 0;\n  while j < a.len() {\n    let t = a.get(j);\n    if t == want {\n      hits += 1;\n    }\n    j += 1;\n  }\n  return hits;\n}\n', "", 10000],
   // The last-use move: a build loop whose element local is consumed by each
   // push runs with zero per-iteration RC ops, and the loop-carried twin (the
   // string declared OUTSIDE the loop, pushed inside) must keep its copies —
   // a broken veto would push nulls from the second iteration on and trap in
   // the read loop below.
-  ["rc/build-loop-move-clean", 'fn main() -> i32 {\n  let a: Array[string] = array_new();\n  let mut i = 0;\n  while i < 10000 {\n    let s = "line " + "x";\n    a.push(s);\n    i += 1;\n  }\n  let mut total = 0;\n  let mut j = 0;\n  while j < a.len() {\n    let t = a.get(j);\n    total += t.len();\n    j += 1;\n  }\n  return total;\n}\n', "", 60000],
-  ["rc/loop-carried-push-clean", 'fn main() -> i32 {\n  let a: Array[string] = array_new();\n  let s = "carried";\n  let mut i = 0;\n  while i < 3 {\n    a.push(s);\n    i += 1;\n  }\n  let mut total = 0;\n  let mut j = 0;\n  while j < a.len() {\n    let t = a.get(j);\n    total += t.len();\n    j += 1;\n  }\n  return total;\n}\n', "", 21],
+  ["rc/build-loop-move-clean", 'fn main() -> i32 {\n  let a: Array[string] = Array.new();\n  let mut i = 0;\n  while i < 10000 {\n    let s = "line " + "x";\n    a.push(s);\n    i += 1;\n  }\n  let mut total = 0;\n  let mut j = 0;\n  while j < a.len() {\n    let t = a.get(j);\n    total += t.len();\n    j += 1;\n  }\n  return total;\n}\n', "", 60000],
+  ["rc/loop-carried-push-clean", 'fn main() -> i32 {\n  let a: Array[string] = Array.new();\n  let s = "carried";\n  let mut i = 0;\n  while i < 3 {\n    a.push(s);\n    i += 1;\n  }\n  let mut total = 0;\n  let mut j = 0;\n  while j < a.len() {\n    let t = a.get(j);\n    total += t.len();\n    j += 1;\n  }\n  return total;\n}\n', "", 21],
 
   // ---- RC elision laws, white-box: the landed levers pinned at the
   // call-site level. The behavioral twins above prove leak-freedom; these
@@ -162,18 +162,18 @@ const P = [
   ["rc/eq-borrow-shape", 'fn main() -> i32 {\n  let a = "hello";\n  let b = "world";\n  let mut hits = 0;\n  let mut i = 0;\n  while i < 100 {\n    if a == b {\n      hits += 1;\n    }\n    i += 1;\n  }\n  return hits;\n}\n', "RCCOUNT", { want: 0, counts: { rho_dup: 0, rho_str_eq: 0, rho_str_eq_borrow: 1 } }],
   // Last-use move: the build loop's element moves into the push (no dup
   // anywhere); the twin below pins the loop-carried veto that keeps a copy.
-  ["rc/move-push-shape", 'fn main() -> i32 {\n  let a: Array[string] = array_new();\n  let mut i = 0;\n  while i < 100 {\n    let s = "xy";\n    a.push(s);\n    i += 1;\n  }\n  return a.len();\n}\n', "RCCOUNT", { want: 100, counts: { rho_dup: 0, rho_array_push: 0, rho_array_push_b: 1 } }],
+  ["rc/move-push-shape", 'fn main() -> i32 {\n  let a: Array[string] = Array.new();\n  let mut i = 0;\n  while i < 100 {\n    let s = "xy";\n    a.push(s);\n    i += 1;\n  }\n  return a.len();\n}\n', "RCCOUNT", { want: 100, counts: { rho_dup: 0, rho_array_push: 0, rho_array_push_b: 1 } }],
   // The loop-carried twin: `s` declared OUTSIDE the loop must keep its
   // per-iteration dup (a broken veto pushes nulls from the second iteration
   // on and the module's own leak check catches the stranded copies).
-  ["rc/move-carried-shape", 'fn main() -> i32 {\n  let a: Array[string] = array_new();\n  let s = "carried";\n  let mut i = 0;\n  while i < 100 {\n    a.push(s);\n    i += 1;\n  }\n  return a.len();\n}\n', "RCCOUNT", { want: 100, counts: { rho_dup: 1, rho_array_push_b: 1 } }],
+  ["rc/move-carried-shape", 'fn main() -> i32 {\n  let a: Array[string] = Array.new();\n  let s = "carried";\n  let mut i = 0;\n  while i < 100 {\n    a.push(s);\n    i += 1;\n  }\n  return a.len();\n}\n', "RCCOUNT", { want: 100, counts: { rho_dup: 1, rho_array_push_b: 1 } }],
   // The mixed two-operand borrow: a scan comparing an ELEMENT temp
   // (`keep.get(j)`, consumed by the owned call on the old path) against an
   // owned local moves to the borrowed twin — the local's dup is gone and one
   // explicit post-call drop releases the element temp the borrowed twin did
   // not. The remaining rho_dup site is the element read's own
   // materialization (inherent; the get must hand the temp a real reference).
-  ["rc/eq-mixed-shape", 'fn main() -> i32 {\n  let keep: Array[string] = array_new();\n  let mut i = 0;\n  while i < 100 {\n    keep.push("line " + "x");\n    i += 1;\n  }\n  let want = "line x";\n  let mut hits = 0;\n  let mut j = 0;\n  while j < keep.len() {\n    if keep.get(j) == want {\n      hits += 1;\n    }\n    j += 1;\n  }\n  return hits;\n}\n', "RCCOUNT", { want: 100, counts: { rho_str_eq: 0, rho_str_eq_borrow: 1, rho_dup: 1 } }],
+  ["rc/eq-mixed-shape", 'fn main() -> i32 {\n  let keep: Array[string] = Array.new();\n  let mut i = 0;\n  while i < 100 {\n    keep.push("line " + "x");\n    i += 1;\n  }\n  let want = "line x";\n  let mut hits = 0;\n  let mut j = 0;\n  while j < keep.len() {\n    if keep.get(j) == want {\n      hits += 1;\n    }\n    j += 1;\n  }\n  return hits;\n}\n', "RCCOUNT", { want: 100, counts: { rho_str_eq: 0, rho_str_eq_borrow: 1, rho_dup: 1 } }],
   // The float escape loop (the mandel kernel's shape, scaled): every value in
   // the hot loop is an f64/i32 local, so the whole escape iteration carries
   // ZERO RC call sites — no dup, no drop, anywhere in main. This is the fact
@@ -186,8 +186,8 @@ const P = [
   ["for/range-inclusive", 'fn main() -> i32 {\n  let mut s = 0;\n  for x in 1..=4 {\n    s += x;\n  }\n  return s;\n}\n', "", 10],
   ["for/range-i64", 'fn main() -> i64 {\n  let mut s: i64 = 0;\n  for x in 0i64..3 {\n    s += x;\n  }\n  return s;\n}\n', "", 3n],
   ["for/range-empty", 'fn main() -> i32 {\n  let mut s = 5;\n  for x in 3..3 {\n    s = 99;\n  }\n  return s;\n}\n', "", 5],
-  ["for/array", 'fn main() -> i32 {\n  let a: Array[i32] = array_new();\n  a.push(10);\n  a.push(20);\n  let mut s = 0;\n  for v in a {\n    s += v;\n  }\n  return s;\n}\n', "", 30],
-  ["for/array-strings-no-leak", 'fn main() -> i32 {\n  let a: Array[string] = array_new();\n  a.push("x");\n  a.push("yy");\n  let mut n = 0;\n  for s in a {\n    n += s.len();\n  }\n  return n;\n}\n', "", 3],
+  ["for/array", 'fn main() -> i32 {\n  let a: Array[i32] = Array.new();\n  a.push(10);\n  a.push(20);\n  let mut s = 0;\n  for v in a {\n    s += v;\n  }\n  return s;\n}\n', "", 30],
+  ["for/array-strings-no-leak", 'fn main() -> i32 {\n  let a: Array[string] = Array.new();\n  a.push("x");\n  a.push("yy");\n  let mut n = 0;\n  for s in a {\n    n += s.len();\n  }\n  return n;\n}\n', "", 3],
   ["for/break-continue", 'fn main() -> i32 {\n  let mut s = 0;\n  for x in 0..10 {\n    if x == 3 {\n      continue;\n    }\n    if x == 6 {\n      break;\n    }\n    s += x;\n  }\n  return s;\n}\n', "", 12],
 
   // ---- bitwise / shifts / compound assigns / byte law ----
@@ -229,7 +229,7 @@ const P = [
   // merge (distinct from an if/else join) must keep the RC balanced. 50
   // rounds over a 4-element enum array; per round 5 + 2*100+3 + 7 +
   // 3*100+40 = 555.
-  ["match/arm-closure-captures-payload", 'enum E {\n  One(i32),\n  Two(string, i32),\n}\nfn main() -> i32 {\n  let es: Array[E] = array_new();\n  es.push(E::One(5));\n  es.push(E::Two("ab", 3));\n  es.push(E::One(7));\n  es.push(E::Two("cde", 40));\n  let mut total = 0;\n  let mut round = 0;\n  while round < 50 {\n    let mut i = 0;\n    while i < es.len() {\n      total += match es.get(i) {\n        E::One(n) => n,\n        E::Two(s, n) => {\n          let f = fn() -> i32 { s.len() * 100 + n };\n          f()\n        },\n      };\n      i += 1;\n    }\n    round += 1;\n  }\n  return total;\n}\n', "", 27750],
+  ["match/arm-closure-captures-payload", 'enum E {\n  One(i32),\n  Two(string, i32),\n}\nfn main() -> i32 {\n  let es: Array[E] = Array.new();\n  es.push(E::One(5));\n  es.push(E::Two("ab", 3));\n  es.push(E::One(7));\n  es.push(E::Two("cde", 40));\n  let mut total = 0;\n  let mut round = 0;\n  while round < 50 {\n    let mut i = 0;\n    while i < es.len() {\n      total += match es.get(i) {\n        E::One(n) => n,\n        E::Two(s, n) => {\n          let f = fn() -> i32 { s.len() * 100 + n };\n          f()\n        },\n      };\n      i += 1;\n    }\n    round += 1;\n  }\n  return total;\n}\n', "", 27750],
   ["match/nested-literal", 'enum I {\n  V(i32)\n}\nenum O {\n  W(I)\n}\nfn main() -> i32 {\n  let o = O::W(I::V(9));\n  match o {\n    O::W(I::V(9)) => {\n      return 1;\n    }\n    O::W(_) => {\n      return 2;\n    }\n  }\n}\n', "", 1],
   ["match/deep-2000-arms", deepMatchSrc, "", 2],
   // A statement match whose arm blocks end in `return` has no tail, so the
@@ -347,7 +347,7 @@ fn main() -> i32 {
   return n;
 }
 fn main() -> i32 {
-  let mut g = bytes_new();
+  let mut g = Bytes.new();
   g.push(104);
   g.push(105);
   g.push(33);
@@ -358,7 +358,7 @@ fn main() -> i32 {
   if a != 3 {
     return 1;
   }
-  let mut e = bytes_new();
+  let mut e = Bytes.new();
   e.push(0xc3);
   e.push(0xa9);
   let b = match string::from_bytes(e) {
@@ -368,7 +368,7 @@ fn main() -> i32 {
   if b != 1 {
     return 2;
   }
-  let mut bad = bytes_new();
+  let mut bad = Bytes.new();
   bad.push(0xc0);
   bad.push(0x80);
   let c = probe(string::from_bytes_lossy(bad));
@@ -426,18 +426,18 @@ fn main() -> i32 {
   // one U+FFFD per MAXIMAL ill-formed subsequence (C0 80 -> two, ED A0 80 ->
   // three, truncated F0 9F 98 at end -> one); intoBytes moves the bytes and
   // the strict form round-trips them.
-  ["str/from-bytes-strict", 'fn main() -> i32 {\n  let mut g = bytes_new();\n  g.push(104);\n  g.push(105);\n  let mut bad = bytes_new();\n  bad.push(0xc0);\n  bad.push(0x80);\n  let mut trunc = bytes_new();\n  trunc.push(0xe2);\n  trunc.push(0x82);\n  let ok = match string::from_bytes(g) {\n    Some(s) => {\n      if s == "hi" {\n        1\n      } else {\n        0\n      }\n    }\n    None => 0,\n  };\n  let no1 = match string::from_bytes(bad) {\n    Some(_) => 1,\n    None => 0,\n  };\n  let no2 = match string::from_bytes(trunc) {\n    Some(_) => 1,\n    None => 0,\n  };\n  return ok * 100 + no1 * 10 + no2;\n}\n', "", 100],
-  ["str/from-bytes-lossy", 'fn main() -> i32 {\n  let mut c080 = bytes_new();\n  c080.push(0xc0);\n  c080.push(0x80);\n  let mut eda080 = bytes_new();\n  eda080.push(0xed);\n  eda080.push(0xa0);\n  eda080.push(0x80);\n  let mut trunc = bytes_new();\n  trunc.push(0xf0);\n  trunc.push(0x9f);\n  trunc.push(0x98);\n  let a = string::from_bytes_lossy(c080).len();\n  let b = string::from_bytes_lossy(eda080).len();\n  let c = string::from_bytes_lossy(trunc).len();\n  return a * 100 + b * 10 + c;\n}\n', "", 693],
+  ["str/from-bytes-strict", 'fn main() -> i32 {\n  let mut g = Bytes.new();\n  g.push(104);\n  g.push(105);\n  let mut bad = Bytes.new();\n  bad.push(0xc0);\n  bad.push(0x80);\n  let mut trunc = Bytes.new();\n  trunc.push(0xe2);\n  trunc.push(0x82);\n  let ok = match string::from_bytes(g) {\n    Some(s) => {\n      if s == "hi" {\n        1\n      } else {\n        0\n      }\n    }\n    None => 0,\n  };\n  let no1 = match string::from_bytes(bad) {\n    Some(_) => 1,\n    None => 0,\n  };\n  let no2 = match string::from_bytes(trunc) {\n    Some(_) => 1,\n    None => 0,\n  };\n  return ok * 100 + no1 * 10 + no2;\n}\n', "", 100],
+  ["str/from-bytes-lossy", 'fn main() -> i32 {\n  let mut c080 = Bytes.new();\n  c080.push(0xc0);\n  c080.push(0x80);\n  let mut eda080 = Bytes.new();\n  eda080.push(0xed);\n  eda080.push(0xa0);\n  eda080.push(0x80);\n  let mut trunc = Bytes.new();\n  trunc.push(0xf0);\n  trunc.push(0x9f);\n  trunc.push(0x98);\n  let a = string::from_bytes_lossy(c080).len();\n  let b = string::from_bytes_lossy(eda080).len();\n  let c = string::from_bytes_lossy(trunc).len();\n  return a * 100 + b * 10 + c;\n}\n', "", 693],
   ["str/into-bytes-roundtrip", 'fn main() -> i32 {\n  let s = "héllo 😀";\n  let b = s.intoBytes();\n  if b.len() != 11 {\n    return 1;\n  }\n  match string::from_bytes(b) {\n    Some(t) => {\n      if t == s {\n        return 7;\n      }\n      return 2;\n    }\n    None => {\n      return 3;\n    }\n  }\n}\n', "", 7],
-  ["bytes/map-key-content-eq", 'fn main() -> i32 {\n  let mut m: Map[Bytes, i32] = map_new();\n  let mut k1 = bytes_new();\n  k1.push(104);\n  let mut k2 = bytes_new();\n  k2.push(104);\n  m.set(k1, 5);\n  m.set(k2, 7);\n  let mut probe = bytes_new();\n  probe.push(104);\n  match m.get(probe) {\n    Some(v) => {\n      return m.len() * 10 + v;\n    }\n    None => {\n      return 0;\n    }\n  }\n}\n', "", 17],
+  ["bytes/map-key-content-eq", 'fn main() -> i32 {\n  let mut m: Map[Bytes, i32] = Map.new();\n  let mut k1 = Bytes.new();\n  k1.push(104);\n  let mut k2 = Bytes.new();\n  k2.push(104);\n  m.set(k1, 5);\n  m.set(k2, 7);\n  let mut probe = Bytes.new();\n  probe.push(104);\n  match m.get(probe) {\n    Some(v) => {\n      return m.len() * 10 + v;\n    }\n    None => {\n      return 0;\n    }\n  }\n}\n', "", 17],
   // Bytes index write: `b[i] = v` overwrites one byte in place (the store
   // keeps the value's low eight bits, push's law), the 0/255 edges read back
   // exactly, and the buffer ends leak-free.
-  ["bytes/index-write-edges", 'fn main() -> i32 {\n  let mut b = bytes_new();\n  b.push(0);\n  b.push(255);\n  b[0] = 255;\n  b[1] = 0;\n  b.set(0, 0);\n  bytes_set(b, 1, 255);\n  return b[0] + b[1];\n}\n', "", 255],
+  ["bytes/index-write-edges", 'fn main() -> i32 {\n  let mut b = Bytes.new();\n  b.push(0);\n  b.push(255);\n  b[0] = 255;\n  b[1] = 0;\n  b.set(0, 0);\n  bytes_set(b, 1, 255);\n  return b[0] + b[1];\n}\n', "", 255],
   // The compound form reads the byte as i32, applies the operator and stores
   // the low eight bits: 250 + 8 wraps to 2 inside a loop (the shape the hoist
   // guards), and the loop ends at zero live objects.
-  ["bytes/index-compound-loop", 'fn main() -> i32 {\n  let mut b = bytes_new();\n  b.push(250);\n  b.push(10);\n  let mut i = 0;\n  while i < 2 {\n    b[i] += 8;\n    i += 1;\n  }\n  return b[0] * 100 + b[1];\n}\n', "", 218],
+  ["bytes/index-compound-loop", 'fn main() -> i32 {\n  let mut b = Bytes.new();\n  b.push(250);\n  b.push(10);\n  let mut i = 0;\n  while i < 2 {\n    b[i] += 8;\n    i += 1;\n  }\n  return b[0] * 100 + b[1];\n}\n', "", 218],
 
   // ---- closures & function values ----
   // Method value: `h.op` is a closure over a by-value copy of the receiver.
@@ -447,15 +447,15 @@ fn main() -> i32 {
   // Two closures over one cell: writes through either are visible to both.
   ["mutcap/two-closures", 'fn main() -> i32 {\n  let mut x = 0;\n  let inc = fn() -> unit {\n    x += 2;\n  };\n  let get = fn() -> i32 {\n    return x;\n  };\n  inc();\n  inc();\n  let seen = get();\n  x = 41;\n  return seen + get();\n}\n', "", 45],
   // A loop declaration allocates a fresh cell per iteration.
-  ["mutcap/loop-cells", 'fn main() -> i32 {\n  let fns: Array[() -> i32] = array_new();\n  for i in 0..3 {\n    let mut x = i * 10;\n    fns.push(fn() -> i32 {\n      x += 1;\n      return x;\n    });\n  }\n  return fns.get(0)() + fns.get(1)() + fns.get(2)() + fns.get(1)();\n}\n', "", 45],
+  ["mutcap/loop-cells", 'fn main() -> i32 {\n  let fns: Array[() -> i32] = Array.new();\n  for i in 0..3 {\n    let mut x = i * 10;\n    fns.push(fn() -> i32 {\n      x += 1;\n      return x;\n    });\n  }\n  return fns.get(0)() + fns.get(1)() + fns.get(2)() + fns.get(1)();\n}\n', "", 45],
   // The cell outlives its function inside the closure env; freed with the last env (no leak).
-  ["mutcap/escape-no-leak", 'fn makeCounter() -> () -> i32 {\n  let mut n = 0;\n  return fn() -> i32 {\n    n += 1;\n    return n;\n  };\n}\nfn main() -> i32 {\n  let fns: Array[() -> i32] = array_new();\n  fns.push(makeCounter());\n  fns.push(makeCounter());\n  let a = fns.get(0)();\n  let b = fns.get(0)();\n  let c = fns.get(1)();\n  return a * 100 + b * 10 + c;\n}\n', "", 121],
+  ["mutcap/escape-no-leak", 'fn makeCounter() -> () -> i32 {\n  let mut n = 0;\n  return fn() -> i32 {\n    n += 1;\n    return n;\n  };\n}\nfn main() -> i32 {\n  let fns: Array[() -> i32] = Array.new();\n  fns.push(makeCounter());\n  fns.push(makeCounter());\n  let a = fns.get(0)();\n  let b = fns.get(0)();\n  let c = fns.get(1)();\n  return a * 100 + b * 10 + c;\n}\n', "", 121],
   ["closure/basic", 'fn main() -> i32 {\n  let f = fn(x: i32) -> i32 {\n    return x * 2;\n  };\n  return f(21);\n}\n', "", 42],
   ["closure/capture-value", 'fn main() -> i32 {\n  let n = 10;\n  let f = fn(x: i32) -> i32 {\n    return x + n;\n  };\n  return f(5);\n}\n', "", 15],
   ["closure/capture-heap-no-leak", 'fn main() -> i32 {\n  let s = "abc";\n  let f = fn() -> i32 {\n    return s.len();\n  };\n  return f();\n}\n', "", 3],
   ["closure/fn-type-field", 'struct Hold {\n  op: (i32) -> i32\n}\nfn main() -> i32 {\n  let h = Hold {\n    op: fn(x: i32) -> i32 {\n      return x + 1;\n    }\n  };\n  return h.op(41);\n}\n', "", 42],
   ["closure/fn-value", 'fn twice(x: i32) -> i32 {\n  return x * 2;\n}\nfn apply(f: (i32) -> i32, v: i32) -> i32 {\n  return f(v);\n}\nfn main() -> i32 {\n  return apply(twice, 8);\n}\n', "", 16],
-  ["closure/array-of-fn", 'fn main() -> i32 {\n  let a: Array[(i32) -> i32] = array_new();\n  a.push(fn(x: i32) -> i32 {\n    return x + 1;\n  });\n  a.push(fn(x: i32) -> i32 {\n    return x * 3;\n  });\n  return a.get(0)(1) + a.get(1)(2);\n}\n', "", 8],
+  ["closure/array-of-fn", 'fn main() -> i32 {\n  let a: Array[(i32) -> i32] = Array.new();\n  a.push(fn(x: i32) -> i32 {\n    return x + 1;\n  });\n  a.push(fn(x: i32) -> i32 {\n    return x * 3;\n  });\n  return a.get(0)(1) + a.get(1)(2);\n}\n', "", 8],
 
   // ---- generics ----
   ["generic/struct", 'struct Pair[T] {\n  a: T,\n  b: T\n}\nfn main() -> i32 {\n  let p: Pair[i32] = Pair {\n    a: 1,\n    b: 2\n  };\n  return p.a + p.b;\n}\n', "", 3],
@@ -586,18 +586,18 @@ fn main() -> i32 {
 }
 `, "COMPILE-REJECT", 0],
 
-  ["iter/set", 'fn main() -> i32 {\n  let s: Set[i32] = set_new();\n  s.add(3);\n  s.add(1);\n  s.add(4);\n  s.add(1);\n  let mut sum = 0;\n  for x in s {\n    sum += x;\n  }\n  return sum;\n}\n', "", 8],
-  ["iter/bytes", 'fn main() -> i32 {\n  let b = bytes_new();\n  b.push(10);\n  b.push(20);\n  b.push(30);\n  b.push(255);\n  b.push(300);\n  let mut sum: i32 = 0;\n  for v in b {\n    sum += v as i32;\n  }\n  return sum;\n}\n', "", 359],
-  ["iter/map-keys", 'fn main() -> i32 {\n  let m: Map[i32, i32] = map_new();\n  m.set(4, 40);\n  m.set(2, 20);\n  m.set(9, 90);\n  m.set(4, 41);\n  let mut sum = 0;\n  for k in m.keys() {\n    sum += k;\n  }\n  for v in m.values() {\n    sum += v;\n  }\n  return sum;\n}\n', "", 166],
+  ["iter/set", 'fn main() -> i32 {\n  let s: Set[i32] = Set.new();\n  s.add(3);\n  s.add(1);\n  s.add(4);\n  s.add(1);\n  let mut sum = 0;\n  for x in s {\n    sum += x;\n  }\n  return sum;\n}\n', "", 8],
+  ["iter/bytes", 'fn main() -> i32 {\n  let b = Bytes.new();\n  b.push(10);\n  b.push(20);\n  b.push(30);\n  b.push(255);\n  b.push(300);\n  let mut sum: i32 = 0;\n  for v in b {\n    sum += v as i32;\n  }\n  return sum;\n}\n', "", 359],
+  ["iter/map-keys", 'fn main() -> i32 {\n  let m: Map[i32, i32] = Map.new();\n  m.set(4, 40);\n  m.set(2, 20);\n  m.set(9, 90);\n  m.set(4, 41);\n  let mut sum = 0;\n  for k in m.keys() {\n    sum += k;\n  }\n  for v in m.values() {\n    sum += v;\n  }\n  return sum;\n}\n', "", 166],
   // The in-place update law: set on an existing key overwrites the entry's
   // value slot and keeps its position in the table's slot order (no remove +
   // reinsert), the replaced heap value is released exactly once, and a pair
   // taken out before the update keeps the OLD value readable. A leak would
   // end this probe with live objects; a double release would corrupt the
   // snapshot pair.
-  ["map/set-updates-in-place", 'fn main() -> i32 {\n  let m: Map[string, string] = map_new();\n  m.set("a", "one");\n  m.set("b", "two");\n  m.set("c", "three");\n  m.remove("b");\n  let mut before = 0;\n  for k in m.keys() {\n    before = before * 31 + k.len();\n  }\n  let mut snap: Array[(string, string)] = array_new();\n  for kv in m {\n    snap.push(kv);\n  }\n  m.set("a", "ONE");\n  m.set("c", "THREE");\n  m.set("a", "uno");\n  let mut after = 0;\n  for k in m.keys() {\n    after = after * 31 + k.len();\n  }\n  if before != after {\n    return 1;\n  }\n  let mut gotA = "";\n  let mut gotC = "";\n  for kv in snap {\n    if kv.0 == "a" {\n      gotA = kv.1;\n    }\n    if kv.0 == "c" {\n      gotC = kv.1;\n    }\n  }\n  if gotA != "one" {\n    return 2;\n  }\n  if gotC != "three" {\n    return 3;\n  }\n  let mut sum = 0;\n  for v in m.values() {\n    sum += v.len();\n  }\n  if sum != 8 {\n    return 4;\n  }\n  return 0;\n}\n', "", 0],
-  ["iter/set-string-no-leak", 'fn main() -> i32 {\n  let s: Set[string] = set_new();\n  s.add("alpha");\n  s.add("beta");\n  s.add("alpha");\n  let mut n = 0;\n  for t in s {\n    n += t.len();\n  }\n  return n;\n}\n', "", 9],
-  ["iter/map-keys-no-leak", 'fn main() -> i32 {\n  let m: Map[string, i32] = map_new();\n  m.set("a", 5);\n  m.set("bb", 7);\n  m.set("ccc", 9);\n  let mut sum = 0;\n  for k in m.keys() {\n    sum += k.len();\n  }\n  return sum;\n}\n', "", 6],
+  ["map/set-updates-in-place", 'fn main() -> i32 {\n  let m: Map[string, string] = Map.new();\n  m.set("a", "one");\n  m.set("b", "two");\n  m.set("c", "three");\n  m.remove("b");\n  let mut before = 0;\n  for k in m.keys() {\n    before = before * 31 + k.len();\n  }\n  let mut snap: Array[(string, string)] = Array.new();\n  for kv in m {\n    snap.push(kv);\n  }\n  m.set("a", "ONE");\n  m.set("c", "THREE");\n  m.set("a", "uno");\n  let mut after = 0;\n  for k in m.keys() {\n    after = after * 31 + k.len();\n  }\n  if before != after {\n    return 1;\n  }\n  let mut gotA = "";\n  let mut gotC = "";\n  for kv in snap {\n    if kv.0 == "a" {\n      gotA = kv.1;\n    }\n    if kv.0 == "c" {\n      gotC = kv.1;\n    }\n  }\n  if gotA != "one" {\n    return 2;\n  }\n  if gotC != "three" {\n    return 3;\n  }\n  let mut sum = 0;\n  for v in m.values() {\n    sum += v.len();\n  }\n  if sum != 8 {\n    return 4;\n  }\n  return 0;\n}\n', "", 0],
+  ["iter/set-string-no-leak", 'fn main() -> i32 {\n  let s: Set[string] = Set.new();\n  s.add("alpha");\n  s.add("beta");\n  s.add("alpha");\n  let mut n = 0;\n  for t in s {\n    n += t.len();\n  }\n  return n;\n}\n', "", 9],
+  ["iter/map-keys-no-leak", 'fn main() -> i32 {\n  let m: Map[string, i32] = Map.new();\n  m.set("a", 5);\n  m.set("bb", 7);\n  m.set("ccc", 9);\n  let mut sum = 0;\n  for k in m.keys() {\n    sum += k.len();\n  }\n  return sum;\n}\n', "", 6],
 
   // ---- free-list reuse (size-class recycling under the RC heap) ----
   // 200k struct alloc/drop cycles: every drop recycles the block, so the
@@ -638,7 +638,7 @@ fn cycle(i: i32) -> i32 {
     long += "0123456789";
     k += 1;
   }
-  let a: Array[i32] = array_new();
+  let a: Array[i32] = Array.new();
   k = 0;
   while k < 20 {
     a.push(i + k);
@@ -664,7 +664,7 @@ fn main() -> i32 {
   // arrays and key strings recycle, so the checksum over rebuilt values
   // stays exact and the heap stays near one build's footprint.
   ["freelist/map-churn", `fn build(n: i32) -> i32 {
-  let m: Map[string, i32] = map_new();
+  let m: Map[string, i32] = Map.new();
   let mut i = 0;
   while i < n {
     m.set("key_\${i}", i * 2);
@@ -691,16 +691,16 @@ fn main() -> i32 {
 
 
 
-  ["i64coll/array-sum", 'fn main() -> i64 {\n  let a: Array[i64] = array_new();\n  a.push(4294967297i64);\n  a.push(-9223372036854775807i64);\n  a.push(9223372036854775807i64);\n  let mut s: i64 = 0;\n  let mut i = 0;\n  while i < a.len() {\n    s += a.get(i);\n    i += 1;\n  }\n  return s;\n}\n', "", 4294967297n],
-  ["i64coll/map-i64-key-roundtrip", 'fn main() -> i64 {\n  let mut m: Map[i64, i64] = map_new();\n  m.set(1i64, 10i64);\n  m.set(4294967297i64, 20i64);\n  m.set(-9223372036854775807i64, 30i64);\n  let a = match m.get(1i64) { Some(v) => v, None => 0i64 };\n  let b = match m.get(4294967297i64) { Some(v) => v, None => 0i64 };\n  let c = match m.get(-9223372036854775807i64) { Some(v) => v, None => 0i64 };\n  return a + b + c;\n}\n', "", 60n],
-  ["i64coll/map-str-i64-values", 'fn main() -> i64 {\n  let mut m: Map[string, i64] = map_new();\n  m.set("a", 4294967297i64);\n  m.set("bb", 5000000000i64);\n  let vs = m.values();\n  let mut s: i64 = 0;\n  for v in vs {\n    s += v;\n  }\n  return s - (match m.get("bb") { Some(v) => v, None => 0i64 });\n}\n', "", 4294967297n],
-  ["i64coll/set-i64", 'fn main() -> i64 {\n  let mut s: Set[i64] = set_new();\n  s.add(4294967297i64);\n  s.add(4294967297i64);\n  s.add(1i64);\n  let gone = s.remove(1i64);\n  if gone && s.has(4294967297i64) && !s.has(1i64) {\n    return 4294967297i64;\n  }\n  return 0i64;\n}\n', "", 4294967297n],
-  ["i64coll/for-array-i64", 'fn main() -> i64 {\n  let a: Array[i64] = array_new();\n  a.push(4000000000i64);\n  a.push(5000000000i64);\n  let mut s: i64 = 0;\n  for x in a {\n    s += x;\n  }\n  return s;\n}\n', "", 9000000000n],
+  ["i64coll/array-sum", 'fn main() -> i64 {\n  let a: Array[i64] = Array.new();\n  a.push(4294967297i64);\n  a.push(-9223372036854775807i64);\n  a.push(9223372036854775807i64);\n  let mut s: i64 = 0;\n  let mut i = 0;\n  while i < a.len() {\n    s += a.get(i);\n    i += 1;\n  }\n  return s;\n}\n', "", 4294967297n],
+  ["i64coll/map-i64-key-roundtrip", 'fn main() -> i64 {\n  let mut m: Map[i64, i64] = Map.new();\n  m.set(1i64, 10i64);\n  m.set(4294967297i64, 20i64);\n  m.set(-9223372036854775807i64, 30i64);\n  let a = match m.get(1i64) { Some(v) => v, None => 0i64 };\n  let b = match m.get(4294967297i64) { Some(v) => v, None => 0i64 };\n  let c = match m.get(-9223372036854775807i64) { Some(v) => v, None => 0i64 };\n  return a + b + c;\n}\n', "", 60n],
+  ["i64coll/map-str-i64-values", 'fn main() -> i64 {\n  let mut m: Map[string, i64] = Map.new();\n  m.set("a", 4294967297i64);\n  m.set("bb", 5000000000i64);\n  let vs = m.values();\n  let mut s: i64 = 0;\n  for v in vs {\n    s += v;\n  }\n  return s - (match m.get("bb") { Some(v) => v, None => 0i64 });\n}\n', "", 4294967297n],
+  ["i64coll/set-i64", 'fn main() -> i64 {\n  let mut s: Set[i64] = Set.new();\n  s.add(4294967297i64);\n  s.add(4294967297i64);\n  s.add(1i64);\n  let gone = s.remove(1i64);\n  if gone && s.has(4294967297i64) && !s.has(1i64) {\n    return 4294967297i64;\n  }\n  return 0i64;\n}\n', "", 4294967297n],
+  ["i64coll/for-array-i64", 'fn main() -> i64 {\n  let a: Array[i64] = Array.new();\n  a.push(4000000000i64);\n  a.push(5000000000i64);\n  let mut s: i64 = 0;\n  for x in a {\n    s += x;\n  }\n  return s;\n}\n', "", 9000000000n],
 
-  ["f64coll/array-ops-exact", 'fn main() -> i32 {\n  let mut a: Array[f64] = array_new();\n  a.push(0.1);\n  a.push(1e300);\n  a.push(5e-324);\n  a.set(2, 2.75);\n  let p = a.pop();\n  let mut ok = a.len() == 2 && p == 2.75 && a.get(0) == 0.1 && a.get(1) == 1e300;\n  a.set(0, -0.0);\n  let nz = 1.0 / a.get(0);\n  let pz = 1.0 / 0.0;\n  if ok && nz != pz && nz < pz && a.get(0) == 0.0 {\n    return 1;\n  }\n  return 0;\n}\n', "", 1],
-  ["f64coll/array-growth-for-sum", 'fn main() -> i32 {\n  let mut a: Array[f64] = array_new();\n  let mut i = 0;\n  while i < 100 {\n    a.push(0.25 + i as f64);\n    i += 1;\n  }\n  let mut s = 0.0;\n  for x in a {\n    s += x;\n  }\n  if a.len() == 100 && s == 4975.0 {\n    return 1;\n  }\n  return 0;\n}\n', "", 1],
-  ["f64coll/map-str-values-growth", 'fn main() -> i32 {\n  let mut m: Map[string, f64] = map_new();\n  let mut i = 0;\n  while i < 40 {\n    m.set("key-${i}", 0.5 + i as f64);\n    i += 1;\n  }\n  m.set("key-3", 1000.0);\n  let mut s = 0.0;\n  let mut n = 0;\n  for k in m.keys() {\n    s += match m.get(k) { Some(v) => v, None => 0.0 };\n    n += 1;\n  }\n  if n == 40 && s == 1796.5 && m.len() == 40 {\n    return 1;\n  }\n  return 0;\n}\n', "", 1],
-  ["f64coll/map-i64-keys-nan", 'fn main() -> i32 {\n  let mut m: Map[i64, f64] = map_new();\n  m.set(4294967297i64, 0.0 / 0.0);\n  m.set(-1i64, -0.0);\n  let nan = match m.get(4294967297i64) { Some(v) => v, None => 1.0 };\n  let nz = 1.0 / match m.get(-1i64) { Some(v) => v, None => 1.0 };\n  let mut hitBig = false;\n  for k in m.keys() {\n    if k == 4294967297i64 {\n      hitBig = true;\n    }\n  }\n  if nan != nan && !(nan == nan) && nz < 0.0 && hitBig && m.len() == 2 {\n    return 1;\n  }\n  return 0;\n}\n', "", 1],
+  ["f64coll/array-ops-exact", 'fn main() -> i32 {\n  let mut a: Array[f64] = Array.new();\n  a.push(0.1);\n  a.push(1e300);\n  a.push(5e-324);\n  a.set(2, 2.75);\n  let p = a.pop();\n  let mut ok = a.len() == 2 && p == 2.75 && a.get(0) == 0.1 && a.get(1) == 1e300;\n  a.set(0, -0.0);\n  let nz = 1.0 / a.get(0);\n  let pz = 1.0 / 0.0;\n  if ok && nz != pz && nz < pz && a.get(0) == 0.0 {\n    return 1;\n  }\n  return 0;\n}\n', "", 1],
+  ["f64coll/array-growth-for-sum", 'fn main() -> i32 {\n  let mut a: Array[f64] = Array.new();\n  let mut i = 0;\n  while i < 100 {\n    a.push(0.25 + i as f64);\n    i += 1;\n  }\n  let mut s = 0.0;\n  for x in a {\n    s += x;\n  }\n  if a.len() == 100 && s == 4975.0 {\n    return 1;\n  }\n  return 0;\n}\n', "", 1],
+  ["f64coll/map-str-values-growth", 'fn main() -> i32 {\n  let mut m: Map[string, f64] = Map.new();\n  let mut i = 0;\n  while i < 40 {\n    m.set("key-${i}", 0.5 + i as f64);\n    i += 1;\n  }\n  m.set("key-3", 1000.0);\n  let mut s = 0.0;\n  let mut n = 0;\n  for k in m.keys() {\n    s += match m.get(k) { Some(v) => v, None => 0.0 };\n    n += 1;\n  }\n  if n == 40 && s == 1796.5 && m.len() == 40 {\n    return 1;\n  }\n  return 0;\n}\n', "", 1],
+  ["f64coll/map-i64-keys-nan", 'fn main() -> i32 {\n  let mut m: Map[i64, f64] = Map.new();\n  m.set(4294967297i64, 0.0 / 0.0);\n  m.set(-1i64, -0.0);\n  let nan = match m.get(4294967297i64) { Some(v) => v, None => 1.0 };\n  let nz = 1.0 / match m.get(-1i64) { Some(v) => v, None => 1.0 };\n  let mut hitBig = false;\n  for k in m.keys() {\n    if k == 4294967297i64 {\n      hitBig = true;\n    }\n  }\n  if nan != nan && !(nan == nan) && nz < 0.0 && hitBig && m.len() == 2 {\n    return 1;\n  }\n  return 0;\n}\n', "", 1],
 
   ["restp/subset-heap-unbound", 'struct Triple {\n  a: i32,\n  b: string,\n  c: i32\n}\nfn f(t: Triple) -> i32 {\n  match t {\n    Triple { a, .. } => {\n      return a;\n    }\n  }\n}\nfn main() -> i32 {\n  let x = f(Triple { a: 3, b: "heapy", c: 7 });\n  let y = f(Triple { a: 5, b: "zz", c: 9 });\n  return x * 10 + y;\n}\n', "", 35],
   ["restp/positions", 'struct Triple {\n  a: i32,\n  b: i32,\n  c: i32\n}\nfn mid(t: Triple) -> i32 {\n  match t {\n    Triple { a, .., c } => {\n      return a * 100 + c;\n    }\n  }\n}\nfn lead(t: Triple) -> i32 {\n  match t {\n    Triple { .., c } => {\n      return c;\n    }\n  }\n}\nfn main() -> i32 {\n  return mid(Triple { a: 3, b: 44, c: 7 }) * 10 + lead(Triple { a: 1, b: 2, c: 9 });\n}\n', "", 3079],
@@ -711,9 +711,9 @@ fn main() -> i32 {
   ["devirt/method-value-frame", 'struct Counter {\n  n: i32\n}\nimpl Counter {\n  fn bump(self) -> i32 {\n    return self.n + 1;\n  }\n}\nfn main() -> i32 {\n  let c = Counter {\n    n: 40\n  };\n  let f = c.bump;\n  return f() * 3 + f();\n}\n', "", 164],
   ["devirt/mutcap-cell-loop", 'fn main() -> i32 {\n  let mut x = 0;\n  let inc = fn() -> unit {\n    x += 1;\n  };\n  let mut i = 0;\n  while i < 100_000 {\n    inc();\n    i += 1;\n  }\n  return x;\n}\n', "", 100000],
 
-  ["borrow/pushpop-churn", 'fn main() -> i32 {\n  let a: Array[i32] = array_new();\n  let mut i = 0;\n  while i < 50 {\n    a.push(i);\n    i += 1;\n  }\n  let mut s = 0;\n  while a.len() > 0 {\n    s += a.pop();\n  }\n  return s;\n}\n', "", 1225],
-  ["borrow/method-chain", 'fn main() -> i32 {\n  let a: Array[i32] = array_new();\n  a.push(40);\n  a.push(2);\n  let first = a.get(0);\n  let n = a.len();\n  let mut s = first + n;\n  if a.get(1) == 2 && a.len() == 2 {\n    s += 100;\n  }\n  let m: Map[i32, i32] = map_new();\n  m.set(7, 70);\n  if m.has(7) {\n    s += 1000;\n  }\n  s += match m.get(7) { Some(v) => v, None => 0 };\n  s += m.len();\n  return s;\n}\n', "", 1213],
-  ["borrow/recv-owned-path", 'fn make() -> Array[i32] {\n  let a: Array[i32] = array_new();\n  a.push(30);\n  return a;\n}\nfn extend(v: Array[i32]) -> i32 {\n  v.push(12);\n  return v.len();\n}\nfn main() -> i32 {\n  make().push(1);\n  let a = make();\n  let n = extend(a);\n  return n * 10 + make().get(0);\n}\n', "", 50],
+  ["borrow/pushpop-churn", 'fn main() -> i32 {\n  let a: Array[i32] = Array.new();\n  let mut i = 0;\n  while i < 50 {\n    a.push(i);\n    i += 1;\n  }\n  let mut s = 0;\n  while a.len() > 0 {\n    s += a.pop();\n  }\n  return s;\n}\n', "", 1225],
+  ["borrow/method-chain", 'fn main() -> i32 {\n  let a: Array[i32] = Array.new();\n  a.push(40);\n  a.push(2);\n  let first = a.get(0);\n  let n = a.len();\n  let mut s = first + n;\n  if a.get(1) == 2 && a.len() == 2 {\n    s += 100;\n  }\n  let m: Map[i32, i32] = Map.new();\n  m.set(7, 70);\n  if m.has(7) {\n    s += 1000;\n  }\n  s += match m.get(7) { Some(v) => v, None => 0 };\n  s += m.len();\n  return s;\n}\n', "", 1213],
+  ["borrow/recv-owned-path", 'fn make() -> Array[i32] {\n  let a: Array[i32] = Array.new();\n  a.push(30);\n  return a;\n}\nfn extend(v: Array[i32]) -> i32 {\n  v.push(12);\n  return v.len();\n}\nfn main() -> i32 {\n  make().push(1);\n  let a = make();\n  let n = extend(a);\n  return n * 10 + make().get(0);\n}\n', "", 50],
 
   // ---- self-tail-recursion elimination ----
   // A tail-recursive run of 1,000,000 iterations must complete in one frame
@@ -723,7 +723,7 @@ fn main() -> i32 {
   ["tco/match-heap-param", 'enum E {\n  Leaf(i32),\n  Node(i32, E)\n}\nfn walk(e: E, acc: i32) -> i32 {\n  match e {\n    E::Leaf(_) => {\n      return acc;\n    }\n    E::Node(v, rest) => {\n      return walk(rest, acc + v);\n    }\n  }\n}\nfn main() -> i32 {\n  let e = E::Node(1, E::Node(2, E::Node(3, E::Leaf(4))));\n  return walk(e, 0);\n}\n', "", 6],
 
   // ---- legacy guards ----
-  ["legacy/map-key-reject", 'struct P {\n  x: i32\n}\nfn main() -> i32 {\n  let m: Map[P, i32] = map_new();\n  return 0;\n}\n', "COMPILE-REJECT", 0],
+  ["legacy/map-key-reject", 'struct P {\n  x: i32\n}\nfn main() -> i32 {\n  let m: Map[P, i32] = Map.new();\n  return 0;\n}\n', "COMPILE-REJECT", 0],
   ["legacy/import-reject", 'import std.io;\nfn main() -> i32 {\n  return 0;\n}\n', "COMPILE-REJECT", 0],
 
   // ---- adversarial audit: lexer & literal laws ----
@@ -747,7 +747,7 @@ fn main() -> i32 {
   // second loop calls every closure — every upgrade must answer None (the
   // weak-aware last-use veto keeps `s`'s copy honest, the env drop runs the
   // weak dropField path) — and the program ends leak-free.
-  ["weak/closure-env-none", 'struct S {\n  x: i32\n}\nfn main() -> i32 {\n  let fns: Array[() -> i32] = array_new();\n  let mut i = 0;\n  while i < 10 {\n    let s = S { x: i + 1 };\n    let w = weak_new(s);\n    fns.push(fn() -> i32 {\n      match weak_upgrade(w) { Some(v) => v.x, None => -1 }\n    });\n    i += 1;\n  }\n  let mut total = 0;\n  let mut j = 0;\n  while j < 10 {\n    total += fns.get(j)();\n    j += 1;\n  }\n  return total;\n}\n', "", -10],
+  ["weak/closure-env-none", 'struct S {\n  x: i32\n}\nfn main() -> i32 {\n  let fns: Array[() -> i32] = Array.new();\n  let mut i = 0;\n  while i < 10 {\n    let s = S { x: i + 1 };\n    let w = weak_new(s);\n    fns.push(fn() -> i32 {\n      match weak_upgrade(w) { Some(v) => v.x, None => -1 }\n    });\n    i += 1;\n  }\n  let mut total = 0;\n  let mut j = 0;\n  while j < 10 {\n    total += fns.get(j)();\n    j += 1;\n  }\n  return total;\n}\n', "", -10],
 
   // ---- dyn trait objects: runtime dispatch through vtables ----
   // One Array[dyn Shape] holds two different impls; the loop must pick per
@@ -772,7 +772,7 @@ impl Shape for Square {
   }
 }
 fn main() -> i32 {
-  let shapes: Array[dyn Shape] = array_new();
+  let shapes: Array[dyn Shape] = Array.new();
   array_push(shapes, Circle { r: 3 } as dyn Shape);
   array_push(shapes, Square { w: 4 });
   let mut total = 0;
@@ -1019,9 +1019,9 @@ fn main() -> i32 {
   ["tuple/destructure-nested", 'fn main() -> i32 {\n  let (a, (b, c)) = (1, (2, 3));\n  return a * 100 + b * 10 + c;\n}\n', "", 123],
   ["tuple/eq-and-neq", 'fn main() -> i32 {\n  let a = (1, "x", 3.0);\n  let b = (1, "x", 3.0);\n  let c = (1, "y", 3.0);\n  if a == b && a != c && !(a == c) {\n    return 1;\n  }\n  return 0;\n}\n', "", 1],
   ["tuple/match-pattern", 'fn classify(t: (i32, string)) -> i32 {\n  match t {\n    (0, s) => {\n      return s.len();\n    }\n    (n, _) => {\n      return n;\n    }\n  }\n}\nfn main() -> i32 {\n  return classify((0, "abcd")) * 100 + classify((7, "y"));\n}\n', "", 407],
-  ["tuple/in-aggregates", 'struct Holder {\n  pair: (i32, string)\n}\nenum Shape {\n  Pt((i32, i32)),\n  Origin\n}\nfn main() -> i32 {\n  let h = Holder {\n    pair: (4, "xy")\n  };\n  let arr: Array[(i32, i32)] = array_new();\n  arr.push((1, 2));\n  arr.push((3, 4));\n  let mut sum = 0;\n  for t in arr {\n    sum += t.0 + t.1;\n  }\n  match Shape::Pt((8, 9)) {\n    Shape::Pt(pt) => {\n      sum += pt.0 * pt.1;\n    }\n    Shape::Origin => {}\n  }\n  return h.pair.0 + h.pair.1.len() + sum;\n}\n', "", 88],
+  ["tuple/in-aggregates", 'struct Holder {\n  pair: (i32, string)\n}\nenum Shape {\n  Pt((i32, i32)),\n  Origin\n}\nfn main() -> i32 {\n  let h = Holder {\n    pair: (4, "xy")\n  };\n  let arr: Array[(i32, i32)] = Array.new();\n  arr.push((1, 2));\n  arr.push((3, 4));\n  let mut sum = 0;\n  for t in arr {\n    sum += t.0 + t.1;\n  }\n  match Shape::Pt((8, 9)) {\n    Shape::Pt(pt) => {\n      sum += pt.0 * pt.1;\n    }\n    Shape::Origin => {}\n  }\n  return h.pair.0 + h.pair.1.len() + sum;\n}\n', "", 88],
   ["tuple/loop-10k-no-leak", 'fn main() -> i64 {\n  let mut acc: i64 = 0;\n  for i in 0..10000 {\n    let (a, b) = (i, i as i64);\n    acc += a as i64 + b;\n  }\n  return acc;\n}\n', "", 99990000n],
-  ["tuple/in-option-payload", 'fn main() -> i32 {\n  let m: Map[i32, (i32, i32)] = map_new();\n  m.set(1, (10, 2));\n  match m.get(1) {\n    Some((a, b)) => {\n      return a * b;\n    }\n    None => {\n      return 0;\n    }\n  }\n}\n', "", 20],
+  ["tuple/in-option-payload", 'fn main() -> i32 {\n  let m: Map[i32, (i32, i32)] = Map.new();\n  m.set(1, (10, 2));\n  match m.get(1) {\n    Some((a, b)) => {\n      return a * b;\n    }\n    None => {\n      return 0;\n    }\n  }\n}\n', "", 20],
   ["tuple/field-oob-reject", 'fn main() -> i32 {\n  let t = (1, 2);\n  return t.9;\n}\n', "COMPILE-REJECT", 0],
   ["tuple/single-element-reject", 'fn main() -> i32 {\n  let x = (1,);\n  return x;\n}\n', "COMPILE-REJECT", 0],
   ["tuple/assign-field-reject", 'fn main() -> i32 {\n  let mut t = (1, 2);\n  t.0 = 5;\n  return t.0;\n}\n', "COMPILE-REJECT", 0],
@@ -1079,18 +1079,18 @@ fn main() -> i32 {
   // The loop iterates a snapshot taken at loop entry (hash-table slot order,
   // deliberately unspecified), so mutation inside the body is safe; every
   // pair owns dup'd references to its heap key/value.
-  ["formap/pairs-sum", 'fn main() -> i64 {\n  let m: Map[i32, i32] = map_new();\n  m.set(4, 40);\n  m.set(2, 20);\n  m.set(9, 90);\n  m.set(4, 40);\n  let mut acc: i64 = 0;\n  for (k, v) in m {\n    acc += k as i64 * v as i64;\n  }\n  return acc;\n}\n', "", 1010n],
-  ["formap/kv-whole-pair", 'fn main() -> i32 {\n  let m: Map[string, i32] = map_new();\n  m.set("a", 3);\n  m.set("bb", 7);\n  let mut total = 0;\n  for kv in m {\n    total += kv.1 * kv.0.len();\n  }\n  return total;\n}\n', "", 17],
-  ["formap/string-keys-leak", 'fn main() -> i32 {\n  let m: Map[string, string] = map_new();\n  m.set("alpha", "aa");\n  m.set("beta", "bbb");\n  m.set("alpha", "cc");\n  let mut n = 0;\n  for (k, v) in m {\n    n += k.len() + v.len();\n  }\n  return n;\n}\n', "", 14],
-  ["formap/wide-value", 'fn main() -> i64 {\n  let m: Map[string, i64] = map_new();\n  m.set("x", 100);\n  m.set("yy", 20);\n  let mut acc: i64 = 0;\n  for (k, v) in m {\n    acc += k.len() as i64 * v;\n  }\n  return acc;\n}\n', "", 140n],
-  ["formap/i64-key", 'fn main() -> i64 {\n  let m: Map[i64, i32] = map_new();\n  m.set(10, 4);\n  m.set(20, 5);\n  let mut acc: i64 = 0;\n  for (k, v) in m {\n    acc += k / 10 + v as i64;\n  }\n  return acc;\n}\n', "", 12n],
-  ["formap/f64-value", 'fn main() -> i32 {\n  let m: Map[i32, f64] = map_new();\n  m.set(1, 2.5);\n  m.set(2, 3.5);\n  let mut acc = 0;\n  for (_, v) in m {\n    acc += v as i32;\n  }\n  return acc;\n}\n', "", 5],
-  ["formap/mutation-snapshot", 'fn main() -> i32 {\n  let m: Map[i32, i32] = map_new();\n  m.set(1, 10);\n  m.set(2, 20);\n  let mut count = 0;\n  for (k, v) in m {\n    count += k + v;\n    m.set(100 + count, count);\n  }\n  return count * 10 + m.len();\n}\n', "", 334],
-  ["formap/removal-snapshot", 'fn main() -> i32 {\n  let m: Map[i32, i32] = map_new();\n  for i in 0..20 {\n    m.set(i, i * 2);\n  }\n  let mut seen = 0;\n  let mut sum = 0;\n  for (k, v) in m {\n    seen += 1;\n    sum += v;\n    m.remove(k);\n  }\n  return seen * 1000 + sum;\n}\n', "", 20380],
-  ["formap/empty", 'fn main() -> i32 {\n  let m: Map[string, i32] = map_new();\n  let mut n = 7;\n  for (k, v) in m {\n    n = 99;\n  }\n  for kv in m {\n    n = 99;\n  }\n  return n;\n}\n', "", 7],
-  ["formap/nested-destructure", 'fn main() -> i32 {\n  let m: Map[i32, (i32, i32)] = map_new();\n  m.set(1, (10, 2));\n  m.set(2, (20, 3));\n  let mut acc = 0;\n  for (k, (a, _)) in m {\n    acc += k * a;\n  }\n  return acc;\n}\n', "", 50],
-  ["formap/10k-no-leak", 'fn main() -> i64 {\n  let m: Map[i32, i32] = map_new();\n  for i in 0..10000 {\n    m.set(i, 1);\n  }\n  let mut count: i64 = 0;\n  for (k, v) in m {\n    count += v as i64;\n  }\n  return count;\n}\n', "", 10000n],
-  ["formap/map-type-reject", 'fn main() -> i32 {\n  let m: Map[i32, i32] = map_new();\n  for (k, v, extra) in m {\n    0;\n  }\n  return 0;\n}\n', "COMPILE-REJECT", 0],
+  ["formap/pairs-sum", 'fn main() -> i64 {\n  let m: Map[i32, i32] = Map.new();\n  m.set(4, 40);\n  m.set(2, 20);\n  m.set(9, 90);\n  m.set(4, 40);\n  let mut acc: i64 = 0;\n  for (k, v) in m {\n    acc += k as i64 * v as i64;\n  }\n  return acc;\n}\n', "", 1010n],
+  ["formap/kv-whole-pair", 'fn main() -> i32 {\n  let m: Map[string, i32] = Map.new();\n  m.set("a", 3);\n  m.set("bb", 7);\n  let mut total = 0;\n  for kv in m {\n    total += kv.1 * kv.0.len();\n  }\n  return total;\n}\n', "", 17],
+  ["formap/string-keys-leak", 'fn main() -> i32 {\n  let m: Map[string, string] = Map.new();\n  m.set("alpha", "aa");\n  m.set("beta", "bbb");\n  m.set("alpha", "cc");\n  let mut n = 0;\n  for (k, v) in m {\n    n += k.len() + v.len();\n  }\n  return n;\n}\n', "", 14],
+  ["formap/wide-value", 'fn main() -> i64 {\n  let m: Map[string, i64] = Map.new();\n  m.set("x", 100);\n  m.set("yy", 20);\n  let mut acc: i64 = 0;\n  for (k, v) in m {\n    acc += k.len() as i64 * v;\n  }\n  return acc;\n}\n', "", 140n],
+  ["formap/i64-key", 'fn main() -> i64 {\n  let m: Map[i64, i32] = Map.new();\n  m.set(10, 4);\n  m.set(20, 5);\n  let mut acc: i64 = 0;\n  for (k, v) in m {\n    acc += k / 10 + v as i64;\n  }\n  return acc;\n}\n', "", 12n],
+  ["formap/f64-value", 'fn main() -> i32 {\n  let m: Map[i32, f64] = Map.new();\n  m.set(1, 2.5);\n  m.set(2, 3.5);\n  let mut acc = 0;\n  for (_, v) in m {\n    acc += v as i32;\n  }\n  return acc;\n}\n', "", 5],
+  ["formap/mutation-snapshot", 'fn main() -> i32 {\n  let m: Map[i32, i32] = Map.new();\n  m.set(1, 10);\n  m.set(2, 20);\n  let mut count = 0;\n  for (k, v) in m {\n    count += k + v;\n    m.set(100 + count, count);\n  }\n  return count * 10 + m.len();\n}\n', "", 334],
+  ["formap/removal-snapshot", 'fn main() -> i32 {\n  let m: Map[i32, i32] = Map.new();\n  for i in 0..20 {\n    m.set(i, i * 2);\n  }\n  let mut seen = 0;\n  let mut sum = 0;\n  for (k, v) in m {\n    seen += 1;\n    sum += v;\n    m.remove(k);\n  }\n  return seen * 1000 + sum;\n}\n', "", 20380],
+  ["formap/empty", 'fn main() -> i32 {\n  let m: Map[string, i32] = Map.new();\n  let mut n = 7;\n  for (k, v) in m {\n    n = 99;\n  }\n  for kv in m {\n    n = 99;\n  }\n  return n;\n}\n', "", 7],
+  ["formap/nested-destructure", 'fn main() -> i32 {\n  let m: Map[i32, (i32, i32)] = Map.new();\n  m.set(1, (10, 2));\n  m.set(2, (20, 3));\n  let mut acc = 0;\n  for (k, (a, _)) in m {\n    acc += k * a;\n  }\n  return acc;\n}\n', "", 50],
+  ["formap/10k-no-leak", 'fn main() -> i64 {\n  let m: Map[i32, i32] = Map.new();\n  for i in 0..10000 {\n    m.set(i, 1);\n  }\n  let mut count: i64 = 0;\n  for (k, v) in m {\n    count += v as i64;\n  }\n  return count;\n}\n', "", 10000n],
+  ["formap/map-type-reject", 'fn main() -> i32 {\n  let m: Map[i32, i32] = Map.new();\n  for (k, v, extra) in m {\n    0;\n  }\n  return 0;\n}\n', "COMPILE-REJECT", 0],
 
   // ---- std library load-bearing laws ----
   // std/hash and std/math's whole bit layer rebuilds logical shifts from
@@ -1117,22 +1117,22 @@ fn main() -> i32 {
   // failing access's byte offset in the source, which the CLI turns into
   // file:line:col — covered by the CLI tests, not duplicated here.
   // index == length is out of bounds too.
-  ["bounds/oob-get-record", 'fn main() -> i32 {\n  let a: Array[i32] = array_new();\n  a.push(1);\n  a.push(2);\n  a.push(3);\n  a.get(12)\n}\n', "TRAP-OOB", [12, 3]],
+  ["bounds/oob-get-record", 'fn main() -> i32 {\n  let a: Array[i32] = Array.new();\n  a.push(1);\n  a.push(2);\n  a.push(3);\n  a.get(12)\n}\n', "TRAP-OOB", [12, 3]],
   // A negative index wraps to a huge unsigned value under the i32.ge_u check
   // and reports the negative value the program computed.
-  ["bounds/negative-index-record", 'fn main() -> i32 {\n  let a: Array[i32] = array_new();\n  a.push(1);\n  let i = 0 - 2;\n  a.get(i)\n}\n', "TRAP-OOB", [-2, 1]],
+  ["bounds/negative-index-record", 'fn main() -> i32 {\n  let a: Array[i32] = Array.new();\n  a.push(1);\n  let i = 0 - 2;\n  a.get(i)\n}\n', "TRAP-OOB", [-2, 1]],
   // Popping an empty array is out of bounds (len - 1 wraps), with the record
   // naming index -1 against length 0.
-  ["bounds/pop-empty-record", 'fn main() -> i32 {\n  let a: Array[i32] = array_new();\n  a.pop();\n  return 0;\n}\n', "TRAP-OOB", [-1, 0]],
+  ["bounds/pop-empty-record", 'fn main() -> i32 {\n  let a: Array[i32] = Array.new();\n  a.pop();\n  return 0;\n}\n', "TRAP-OOB", [-1, 0]],
   // The canonical loop elides its checks (range analysis) and still reads and
   // writes every element correctly, leak-free.
-  ["bounds/elided-loop-sum", 'fn main() -> i32 {\n  let mut a: Array[i32] = array_new();\n  let mut i = 0;\n  while i < 10 {\n    a.push(i);\n    i += 1;\n  }\n  let mut s = 0;\n  for j in 0..a.len() {\n    s += a.get(j);\n    a.set(j, s);\n  }\n  let mut t = 0;\n  for j in 0..a.len() {\n    t += a.get(j);\n  }\n  return t;\n}\n', "", 165],
+  ["bounds/elided-loop-sum", 'fn main() -> i32 {\n  let mut a: Array[i32] = Array.new();\n  let mut i = 0;\n  while i < 10 {\n    a.push(i);\n    i += 1;\n  }\n  let mut s = 0;\n  for j in 0..a.len() {\n    s += a.get(j);\n    a.set(j, s);\n  }\n  let mut t = 0;\n  for j in 0..a.len() {\n    t += a.get(j);\n  }\n  return t;\n}\n', "", 165],
   // The Bytes element write checks like every other access: the record names
   // the whole `b[i]` write site's index against the length.
-  ["bounds/bytes-write-oob-record", 'fn main() -> i32 {\n  let mut b = bytes_new();\n  b.push(1);\n  b[1] = 2;\n  return b[0];\n}\n', "TRAP-OOB", [1, 1]],
+  ["bounds/bytes-write-oob-record", 'fn main() -> i32 {\n  let mut b = Bytes.new();\n  b.push(1);\n  b[1] = 2;\n  return b[0];\n}\n', "TRAP-OOB", [1, 1]],
   // A negative Bytes write index wraps unsigned under the check and reports
   // the value the program computed.
-  ["bounds/bytes-write-negative-record", 'fn main() -> i32 {\n  let mut b = bytes_new();\n  b.push(1);\n  let i = 0 - 3;\n  b[i] = 9;\n  return b[0];\n}\n', "TRAP-OOB", [-3, 1]],
+  ["bounds/bytes-write-negative-record", 'fn main() -> i32 {\n  let mut b = Bytes.new();\n  b.push(1);\n  let i = 0 - 3;\n  b[i] = 9;\n  return b[0];\n}\n', "TRAP-OOB", [-3, 1]],
 
   // ---- interval analysis (plain-local bounds, build-law lengths) ----
   // The fir-shaped loop: plain-local bounds (taps, total), the receiver
@@ -1141,36 +1141,36 @@ fn main() -> i32 {
   // renames both sites; the checksum must be exact and the loop leak-free.
   // Values are dyadic f32s with small magnitudes, so f32 arithmetic is exact
   // and the checksum is a fixed integer.
-  ["bounds/int-fir-elided", 'fn main() -> i64 {\n  let taps = 8;\n  let total = 40;\n  let mut xs: Array[f32] = array_new();\n  let mut i = 0;\n  while i < total {\n    xs.push(i as f32 * 0.25 - 2.0);\n    i += 1;\n  }\n  let mut cs: Array[f32] = array_new();\n  let mut k = 0;\n  while k < taps {\n    cs.push(k as f32 * 0.5 + 1.0);\n    k += 1;\n  }\n  let mut acc: f32 = 0.0;\n  let mut idx = taps - 1;\n  while idx < total {\n    let mut k2 = 0;\n    while k2 < taps {\n      acc = acc + cs.get(k2) * xs.get(idx - k2);\n      k2 += 1;\n    }\n    idx += 1;\n  }\n  (acc * 100.0) as f64 as i64\n}\n', "", 191400n],
+  ["bounds/int-fir-elided", 'fn main() -> i64 {\n  let taps = 8;\n  let total = 40;\n  let mut xs: Array[f32] = Array.new();\n  let mut i = 0;\n  while i < total {\n    xs.push(i as f32 * 0.25 - 2.0);\n    i += 1;\n  }\n  let mut cs: Array[f32] = Array.new();\n  let mut k = 0;\n  while k < taps {\n    cs.push(k as f32 * 0.5 + 1.0);\n    k += 1;\n  }\n  let mut acc: f32 = 0.0;\n  let mut idx = taps - 1;\n  while idx < total {\n    let mut k2 = 0;\n    while k2 < taps {\n      acc = acc + cs.get(k2) * xs.get(idx - k2);\n      k2 += 1;\n    }\n    idx += 1;\n  }\n  (acc * 100.0) as f64 as i64\n}\n', "", 191400n],
   // The checked twin: the same loop with the indexes made non-affine through
   // an identity `| 0`, a shape the interval analysis refuses. No force-checks
   // flag exists, so the twin source is the way to compare outputs — the two
   // probes must return the identical checksum (the elision changed nothing).
-  ["bounds/int-fir-checked", 'fn main() -> i64 {\n  let taps = 8;\n  let total = 40;\n  let mut xs: Array[f32] = array_new();\n  let mut i = 0;\n  while i < total {\n    xs.push(i as f32 * 0.25 - 2.0);\n    i += 1;\n  }\n  let mut cs: Array[f32] = array_new();\n  let mut k = 0;\n  while k < taps {\n    cs.push(k as f32 * 0.5 + 1.0);\n    k += 1;\n  }\n  let mut acc: f32 = 0.0;\n  let mut idx = taps - 1;\n  while idx < total {\n    let mut k2 = 0;\n    while k2 < taps {\n      acc = acc + cs.get(k2 | 0) * xs.get((idx - k2) | 0);\n      k2 += 1;\n    }\n    idx += 1;\n  }\n  (acc * 100.0) as f64 as i64\n}\n', "", 191400n],
+  ["bounds/int-fir-checked", 'fn main() -> i64 {\n  let taps = 8;\n  let total = 40;\n  let mut xs: Array[f32] = Array.new();\n  let mut i = 0;\n  while i < total {\n    xs.push(i as f32 * 0.25 - 2.0);\n    i += 1;\n  }\n  let mut cs: Array[f32] = Array.new();\n  let mut k = 0;\n  while k < taps {\n    cs.push(k as f32 * 0.5 + 1.0);\n    k += 1;\n  }\n  let mut acc: f32 = 0.0;\n  let mut idx = taps - 1;\n  while idx < total {\n    let mut k2 = 0;\n    while k2 < taps {\n      acc = acc + cs.get(k2 | 0) * xs.get((idx - k2) | 0);\n      k2 += 1;\n    }\n    idx += 1;\n  }\n  (acc * 100.0) as f64 as i64\n}\n', "", 191400n],
   // The build law end to end: a build loop whose plain-local bound the pass
   // names exactly, then a read loop over the same bound — renamed and
   // leak-free.
-  ["bounds/int-build-read", 'fn main() -> i32 {\n  let n = 100;\n  let mut a: Array[i32] = array_new();\n  let mut i = 0;\n  while i < n {\n    a.push(i);\n    i += 1;\n  }\n  let mut s = 0;\n  let mut j = 0;\n  while j < n {\n    s += a.get(j);\n    j += 1;\n  }\n  return s;\n}\n', "", 4950],
+  ["bounds/int-build-read", 'fn main() -> i32 {\n  let n = 100;\n  let mut a: Array[i32] = Array.new();\n  let mut i = 0;\n  while i < n {\n    a.push(i);\n    i += 1;\n  }\n  let mut s = 0;\n  let mut j = 0;\n  while j < n {\n    s += a.get(j);\n    j += 1;\n  }\n  return s;\n}\n', "", 4950],
   // Adversarial, at the interval's edge: the step runs BEFORE the get, so the
   // observed value is one past the body-entry law (entry 0..2, observed
   // 1..3). A proof that ignored the step position would rename this loop and
   // silently read out of bounds; the check must still fire with kind 1.
-  ["bounds/int-edge-step-before-site", 'fn main() -> i32 {\n  let n = 3;\n  let mut a: Array[i32] = array_new();\n  let mut i = 0;\n  while i < n {\n    a.push(i);\n    i += 1;\n  }\n  let mut s = 0;\n  let mut j = 0;\n  while j < n {\n    j += 1;\n    s += a.get(j);\n  }\n  return s;\n}\n', "TRAP-OOB", [3, 3]],
+  ["bounds/int-edge-step-before-site", 'fn main() -> i32 {\n  let n = 3;\n  let mut a: Array[i32] = Array.new();\n  let mut i = 0;\n  while i < n {\n    a.push(i);\n    i += 1;\n  }\n  let mut s = 0;\n  let mut j = 0;\n  while j < n {\n    j += 1;\n    s += a.get(j);\n  }\n  return s;\n}\n', "TRAP-OOB", [3, 3]],
   // Adversarial, at the interval's edge: the index j * 2 reaches exactly the
   // length (j takes 0..4, so the last visit indexes 8 into 8 elements). The
   // length-minus-index-high difference is 0 — below the required slack — so
   // the site keeps its check and the trap fires with the record naming both.
-  ["bounds/int-edge-mul2", 'fn main() -> i32 {\n  let n = 8;\n  let mut a: Array[i32] = array_new();\n  let mut i = 0;\n  while i < n {\n    a.push(i);\n    i += 1;\n  }\n  let mut s = 0;\n  let mut j = 0;\n  while j < 5 {\n    s += a.get(j * 2);\n    j += 1;\n  }\n  return s;\n}\n', "TRAP-OOB", [8, 8]],
+  ["bounds/int-edge-mul2", 'fn main() -> i32 {\n  let n = 8;\n  let mut a: Array[i32] = Array.new();\n  let mut i = 0;\n  while i < n {\n    a.push(i);\n    i += 1;\n  }\n  let mut s = 0;\n  let mut j = 0;\n  while j < 5 {\n    s += a.get(j * 2);\n    j += 1;\n  }\n  return s;\n}\n', "TRAP-OOB", [8, 8]],
 
   // ---- std second batch: laws the new units are built on ----
   // The return-struct mutation pattern (deque/pqueue/bitset): a struct
   // field of Array aliases one backing array, so a helper that mutates via
   // `set` and returns a fresh struct value advances one shared storage.
-  ["std2/aliasing-return-struct", 'struct D {\n  a: Array[i32],\n  n: i32,\n}\nfn pushB(d: D, v: i32) -> D {\n  d.a.set(d.n, v);\n  let out = D { a: d.a, n: d.n + 1 };\n  out\n}\nfn main() -> i32 {\n  let a: Array[i32] = array_new();\n  a.push(0);\n  a.push(0);\n  let d0 = D { a: a, n: 0 };\n  let d1 = pushB(d0, 42);\n  let d2 = pushB(d1, 7);\n  d2.a.get(0) + d2.a.get(1) + d2.n\n}\n', "", 51],
+  ["std2/aliasing-return-struct", 'struct D {\n  a: Array[i32],\n  n: i32,\n}\nfn pushB(d: D, v: i32) -> D {\n  d.a.set(d.n, v);\n  let out = D { a: d.a, n: d.n + 1 };\n  out\n}\nfn main() -> i32 {\n  let a: Array[i32] = Array.new();\n  a.push(0);\n  a.push(0);\n  let d0 = D { a: a, n: 0 };\n  let d1 = pushB(d0, 42);\n  let d2 = pushB(d1, 7);\n  d2.a.get(0) + d2.a.get(1) + d2.n\n}\n', "", 51],
   // Byte reassembly into an i64 by shift-and-or (bytesio/bits reads): the
   // big-endian assembly of 08 07 06 05 04 03 02 01 splits exactly into the
   // two expected 32-bit halves.
-  ["std2/i64-byte-reassembly", 'fn main() -> i32 {\n  let mut b = bytes_new();\n  b.push(8);\n  b.push(7);\n  b.push(6);\n  b.push(5);\n  b.push(4);\n  b.push(3);\n  b.push(2);\n  b.push(1);\n  let mut v: i64 = 0;\n  let mut i = 0;\n  while i < 8 {\n    v = v << 8 | b.get(i) as i64;\n    i += 1;\n  }\n  let hi = v >> 32 & 0xFFFFFFFFi64;\n  let lo = v & 0xFFFFFFFFi64;\n  if hi != 134678021 {\n    return 0;\n  }\n  if lo != 67305985 {\n    return 0;\n  }\n  1\n}\n', "", 1],
+  ["std2/i64-byte-reassembly", 'fn main() -> i32 {\n  let mut b = Bytes.new();\n  b.push(8);\n  b.push(7);\n  b.push(6);\n  b.push(5);\n  b.push(4);\n  b.push(3);\n  b.push(2);\n  b.push(1);\n  let mut v: i64 = 0;\n  let mut i = 0;\n  while i < 8 {\n    v = v << 8 | b.get(i) as i64;\n    i += 1;\n  }\n  let hi = v >> 32 & 0xFFFFFFFFi64;\n  let lo = v & 0xFFFFFFFFi64;\n  if hi != 134678021 {\n    return 0;\n  }\n  if lo != 67305985 {\n    return 0;\n  }\n  1\n}\n', "", 1],
   // Amortized string += (base64/hex/fmt output building): 1 MiB assembled
   // from 262144 four-char appends stays fast, exact in length, leak-free.
   ["std2/string-append-1mib", 'fn main() -> i32 {\n  let mut out = "";\n  let mut i = 0;\n  while i < 262144 {\n    out += "ABCD";\n    i += 1;\n  }\n  out.len() % 2000000\n}\n', "", 1048576],
@@ -1234,11 +1234,11 @@ fn main() -> i32 {
   // 500 seeded operands drive BOTH forms in the same program: the reduced
   // multiply-high+shift (literal divisor 7, the classic add-indicator magic)
   // and the runtime div (array-element divisor). Any divergence returns early.
-  ["div/const-i32-magic7-differential", 'fn main() -> i32 {\n  let d = 7;\n  let arr: Array[i32] = array_new();\n  arr.push(d);\n  let mut s = 12345;\n  let mut i = 0;\n  while i < 500 {\n    let a = s;\n    if a / d != a / arr.get(0) {\n      return 1;\n    }\n    if a % d != a % arr.get(0) {\n      return 2;\n    }\n    s = s * 1103515245 + 12345;\n    i += 1;\n  }\n  0\n}\n', "", 0],
+  ["div/const-i32-magic7-differential", 'fn main() -> i32 {\n  let d = 7;\n  let arr: Array[i32] = Array.new();\n  arr.push(d);\n  let mut s = 12345;\n  let mut i = 0;\n  while i < 500 {\n    let a = s;\n    if a / d != a / arr.get(0) {\n      return 1;\n    }\n    if a % d != a % arr.get(0) {\n      return 2;\n    }\n    s = s * 1103515245 + 12345;\n    i += 1;\n  }\n  0\n}\n', "", 0],
   // i64: the 32-bit-pair mulhs path (no 128-bit multiply) against the runtime
   // div, plus the i64 MIN boundary and the power-of-two shift path (divisor
   // 2 and -2 with negative dividends).
-  ["div/const-i64-pairs-differential", 'fn main() -> i64 {\n  let d = 1000003i64;\n  let arr: Array[i64] = array_new();\n  arr.push(d);\n  let mut s: i64 = 88172645463325252i64;\n  let mut i = 0;\n  while i < 500 {\n    let a = s;\n    if a / d != a / arr.get(0) {\n      return 1i64;\n    }\n    if a % d != a % arr.get(0) {\n      return 2i64;\n    }\n    s = s * 6364136223846793005i64 + 1442695040888963407i64;\n    i += 1;\n  }\n  let mn = -9223372036854775807i64 - 1;\n  if mn / 1000003i64 != mn / arr.get(0) {\n    return 3i64;\n  }\n  let two: Array[i64] = array_new();\n  two.push(-2i64);\n  if mn / -2i64 != mn / two.get(0) {\n    return 4i64;\n  }\n  if mn % -2i64 != mn % two.get(0) {\n    return 5i64;\n  }\n  0i64\n}\n', "", 0n],
+  ["div/const-i64-pairs-differential", 'fn main() -> i64 {\n  let d = 1000003i64;\n  let arr: Array[i64] = Array.new();\n  arr.push(d);\n  let mut s: i64 = 88172645463325252i64;\n  let mut i = 0;\n  while i < 500 {\n    let a = s;\n    if a / d != a / arr.get(0) {\n      return 1i64;\n    }\n    if a % d != a % arr.get(0) {\n      return 2i64;\n    }\n    s = s * 6364136223846793005i64 + 1442695040888963407i64;\n    i += 1;\n  }\n  let mn = -9223372036854775807i64 - 1;\n  if mn / 1000003i64 != mn / arr.get(0) {\n    return 3i64;\n  }\n  let two: Array[i64] = Array.new();\n  two.push(-2i64);\n  if mn / -2i64 != mn / two.get(0) {\n    return 4i64;\n  }\n  if mn % -2i64 != mn % two.get(0) {\n    return 5i64;\n  }\n  0i64\n}\n', "", 0n],
   // Compound assignment forms reduce like the binary operators (local, i64).
   ["div/const-compound-forms", 'fn main() -> i32 {\n  let mut x = 1000000;\n  x /= 7;\n  let a = x;\n  x %= 7;\n  if a != 142857 || x != 1 {\n    return 1;\n  }\n  let mut y: i64 = 4294967297i64;\n  y /= 10i64;\n  y %= 1000i64;\n  if y != 729i64 {\n    return 2;\n  }\n  0\n}\n', "", 0],
   // The trap laws are preserved: constant divisor 0 keeps the trapping
@@ -1276,7 +1276,7 @@ fn main() -> i32 {
     "TRAP-KIND", { kind: 5, msg: "x must be greater than 10" }],
   // debug_assert is silent by default — and its condition is NOT evaluated
   // (boom() would itself trap out-of-bounds if it ran).
-  ["trap/debug-assert-off", 'fn boom() -> bool {\n  let a: Array[i32] = array_new();\n  a.get(9) == 0\n}\nfn main() -> i32 {\n  debug_assert(boom(), "never checked");\n  7\n}\n',
+  ["trap/debug-assert-off", 'fn boom() -> bool {\n  let a: Array[i32] = Array.new();\n  a.get(9) == 0\n}\nfn main() -> i32 {\n  debug_assert(boom(), "never checked");\n  7\n}\n',
     "", 7],
   // With debug: true the same call checks and traps with its message.
   ["trap/debug-assert-on", 'fn main() -> i32 {\n  debug_assert(1 == 2, "debug only");\n  0\n}\n',
@@ -1324,7 +1324,7 @@ fn main() -> i32 {
   // whose functions read the instance exports through `box.ex`.
   ["extern/rich-string-borrow", 'extern "env" fn shout(s: string) -> i32;\nfn main() -> i32 {\n  let s = "héllo!";\n  let n = shout(s);\n  if s != "héllo!" { return -1; }\n  n + s.len()\n}\n',
     "EXTERN-RICH", { host: (box) => ({ shout: (p) => { const { memory } = box.ex; const v = new DataView(memory.buffer); const len = v.getUint32(p + 12, true); return len; } }), want: 14 }],
-  ["extern/rich-bytes-result-alloc", 'extern "env" fn fetch(b: Bytes) -> Bytes;\nfn main() -> i32 {\n  let got = fetch(bytes_new());\n  let mut t = 0;\n  let mut i = 0;\n  while i < got.len() { t += got.get(i) as i32; i += 1; }\n  t\n}\n',
+  ["extern/rich-bytes-result-alloc", 'extern "env" fn fetch(b: Bytes) -> Bytes;\nfn main() -> i32 {\n  let got = fetch(Bytes.new());\n  let mut t = 0;\n  let mut i = 0;\n  while i < got.len() { t += got.get(i) as i32; i += 1; }\n  t\n}\n',
     "EXTERN-RICH", { host: (box) => ({ fetch: () => { const { rho_abi_alloc, memory } = box.ex; const p = rho_abi_alloc(3, 2); new Uint8Array(memory.buffer).set([9, 8, 7], new DataView(memory.buffer).getUint32(p + 20, true)); return p; } }), want: 24 }],
   ["extern/rich-string-result-alloc", 'extern "env" fn greet() -> string;\nfn main() -> i32 {\n  let s = greet() + "!";\n  if s != "rho!" { return -1; }\n  s.len()\n}\n',
     "EXTERN-RICH", { host: (box) => ({ greet: () => { const { rho_abi_alloc, memory } = box.ex; const p = rho_abi_alloc(3, 1); new Uint8Array(memory.buffer).set([114, 104, 111], p + 20); return p; } }), want: 4 }],
@@ -1385,7 +1385,7 @@ fn main() -> i32 {
         return "held";
       },
       want: "held", endLive: 2 }],
-  ["boundary/bytes-roundtrip", 'pub fn take(b: Bytes) -> i32 { b.len() }\npub fn make() -> Bytes { let b = bytes_new(); b.push(1); b.push(2); b.push(255); b }\nfn main() -> i32 { 0 }\n',
+  ["boundary/bytes-roundtrip", 'pub fn take(b: Bytes) -> i32 { b.len() }\npub fn make() -> Bytes { let b = Bytes.new(); b.push(1); b.push(2); b.push(255); b }\nfn main() -> i32 { 0 }\n',
     "BOUNDARY",
     { run: ({ pass, ex, copyBuffer, expect }) => {
         expect(ex.take(pass(new Uint8Array([1, 2, 3, 4, 250, 255]), 2)), 6, "Bytes param byte count");
@@ -1451,7 +1451,7 @@ fn main() -> i32 {
   // payload region is read where it lies (len at +12, the data pointer at
   // +20) and the object is released exactly once after — no copy, no leak.
   ["boundary/bytes-view-release",
-    'pub fn ramp(n: i32) -> Bytes {\n  let b = bytes_new();\n  let mut i = 0;\n  while i < n {\n    b.push(i as byte);\n    i += 1;\n  }\n  b\n}\nfn main() -> i32 { 0 }\n',
+    'pub fn ramp(n: i32) -> Bytes {\n  let b = Bytes.new();\n  let mut i = 0;\n  while i < n {\n    b.push(i as byte);\n    i += 1;\n  }\n  b\n}\nfn main() -> i32 { 0 }\n',
     "BOUNDARY",
     { run: ({ ex, viewBuffer, expect, free, live }) => {
         const r = ex.ramp(6);
@@ -1516,7 +1516,7 @@ fn main() -> i32 {
   ["lit/map-literal-eq-builtin",
     'fn main() -> i32 {\n  let m: Map[string, i32] = {"a": 1, "b": 2};\n  return m.len();\n}\n',
     "CODE-EQ",
-    { twin: 'fn main() -> i32 {\n  let m: Map[string, i32] = map_new();\n  m.set("a", 1);\n  m.set("b", 2);\n  return m.len();\n}\n',
+    { twin: 'fn main() -> i32 {\n  let m: Map[string, i32] = Map.new();\n  m.set("a", 1);\n  m.set("b", 2);\n  return m.len();\n}\n',
       maxDiffBytes: 120 }],
   ["lit/array-literal-push-law",
     'fn main() -> i32 {\n  let a: Array[i32] = [3, 1, 2];\n  let mut lo = a[0];\n  if a[1] < lo { lo = a[1]; }\n  if a[2] < lo { lo = a[2]; }\n  return a.len() * 10 + lo;\n}\n',
@@ -1597,6 +1597,14 @@ fn main() -> i32 {
     "CODE-EQ",
     { twin: 'fn main() -> i32 {\n  let a: Array[i32] = array_new();\n  let m: Map[string, i32] = map_new();\n  let s: Set[string] = set_new();\n  let b: Bytes = bytes_new();\n  a.push(2);\n  m.set("m", 3);\n  s.add("s");\n  b.push(4);\n  return a.len() + m.len() + s.len() + b.len();\n}\n',
       maxDiffBytes: 0 }],
+  // The deprecation lint (W0202): the bare constructor spellings still
+  // compile and run — the answer is ONE warning naming the Type.new()
+  // spelling the style guide prefers, never an error. A red here means the
+  // lint started failing compiles, went silent, or its message drifted.
+  ["lint/deprecated-bare-warns",
+    'fn main() -> i32 {\n  let a: Array[i32] = array_new();\n  a.push(6);\n  return a.len() + a[0];\n}\n',
+    "WARN-RUN",
+    { code: "W0202", message: "'array_new' is deprecated — write 'Array.new()'", want: 7 }],
   // The set-literal twin of lit/map-literal-eq-builtin, on the shape the
   // showcase migration used (a fixed add-chain becoming one literal): same
   // length, insert call sequence identical, residual bytes are the staging
@@ -1612,7 +1620,7 @@ fn main() -> i32 {
   // the preallocated form touches one buffer). A red here means the
   // reservation stopped being honored by the growth path.
   ["bytes/new-cap-page-claim",
-    'fn main() -> i32 {\n  let b: Bytes = bytes_new();\n  let mut i = 0;\n  while i < 200000 {\n    b.push(65);\n    i += 1;\n  }\n  return b.len();\n}\n',
+    'fn main() -> i32 {\n  let b: Bytes = Bytes.new();\n  let mut i = 0;\n  while i < 200000 {\n    b.push(65);\n    i += 1;\n  }\n  return b.len();\n}\n',
     "PAGES",
     { preallocated: 'fn main() -> i32 {\n  let b: Bytes = Bytes.new(200000);\n  let mut i = 0;\n  while i < 200000 {\n    b.push(65);\n    i += 1;\n  }\n  return b.len();\n}\n',
       minPageDelta: 4 }],
@@ -1626,7 +1634,7 @@ fn main() -> i32 {
   // back to growing from the starter (or the reservation stopped being
   // honored), and the avoidable realloc copies came back.
   ["bytes/deflate-storeraw-page-claim",
-    'fn main() -> i32 {\n  let n = 8388608;\n  let data: Bytes = Bytes.new(n);\n  let mut i = 0;\n  while i < n {\n    data.push(i & 255);\n    i += 1;\n  }\n  let out: Bytes = bytes_new();\n  let mut off = 0;\n  while off < n {\n    let room = n - off;\n    let chunk = if room > 65535 { 65535 } else { room };\n    let bfinal = if off + chunk >= n { 1 } else { 0 };\n    out.push(bfinal);\n    out.push(chunk & 0xFF);\n    out.push(chunk >> 8 & 0xFF);\n    let nl = chunk ^ 0xFFFF;\n    out.push(nl & 0xFF);\n    out.push(nl >> 8 & 0xFF);\n    let mut i = 0;\n    while i < chunk {\n      out.push(data[off + i]);\n      i += 1;\n    }\n    off += chunk;\n  }\n  return out.len();\n}\n',
+    'fn main() -> i32 {\n  let n = 8388608;\n  let data: Bytes = Bytes.new(n);\n  let mut i = 0;\n  while i < n {\n    data.push(i & 255);\n    i += 1;\n  }\n  let out: Bytes = Bytes.new();\n  let mut off = 0;\n  while off < n {\n    let room = n - off;\n    let chunk = if room > 65535 { 65535 } else { room };\n    let bfinal = if off + chunk >= n { 1 } else { 0 };\n    out.push(bfinal);\n    out.push(chunk & 0xFF);\n    out.push(chunk >> 8 & 0xFF);\n    let nl = chunk ^ 0xFFFF;\n    out.push(nl & 0xFF);\n    out.push(nl >> 8 & 0xFF);\n    let mut i = 0;\n    while i < chunk {\n      out.push(data[off + i]);\n      i += 1;\n    }\n    off += chunk;\n  }\n  return out.len();\n}\n',
     "PAGES",
     { preallocated: 'fn main() -> i32 {\n  let n = 8388608;\n  let data: Bytes = Bytes.new(n);\n  let mut i = 0;\n  while i < n {\n    data.push(i & 255);\n    i += 1;\n  }\n  let out: Bytes = Bytes.new(n + 5 * ((n + 65534) / 65535 + 1));\n  let mut off = 0;\n  while off < n {\n    let room = n - off;\n    let chunk = if room > 65535 { 65535 } else { room };\n    let bfinal = if off + chunk >= n { 1 } else { 0 };\n    out.push(bfinal);\n    out.push(chunk & 0xFF);\n    out.push(chunk >> 8 & 0xFF);\n    let nl = chunk ^ 0xFFFF;\n    out.push(nl & 0xFF);\n    out.push(nl >> 8 & 0xFF);\n    let mut i = 0;\n    while i < chunk {\n      out.push(data[off + i]);\n      i += 1;\n    }\n    off += chunk;\n  }\n  return out.len();\n}\n',
       minPageDelta: 300 }],
@@ -1636,7 +1644,7 @@ fn main() -> i32 {
   // second call (the free-list law: churn recycles instead of bumping). A red
   // here means cross-run reuse corrupted the heap or stopped recycling.
   ["mem/reentry-reuse",
-    'fn churn(n: i32) -> i32 {\n  let mut m: Map[i32, i32] = map_new();\n  let mut a: Array[i32] = array_new();\n  let mut base = "reentry-churn";\n  let mut i = 0;\n  while i < n {\n    m.set(i & 255, i);\n    a.push(i);\n    let t = base + "x";\n    i += 1;\n  }\n  let mut sum = 0;\n  let mut j = 0;\n  while j < n {\n    sum += a.get(j);\n    j += 1;\n  }\n  sum + m.len() + a.len()\n}\nfn main() -> i32 {\n  churn(20000) + churn(20000)\n}\n',
+    'fn churn(n: i32) -> i32 {\n  let mut m: Map[i32, i32] = Map.new();\n  let mut a: Array[i32] = Array.new();\n  let mut base = "reentry-churn";\n  let mut i = 0;\n  while i < n {\n    m.set(i & 255, i);\n    a.push(i);\n    let t = base + "x";\n    i += 1;\n  }\n  let mut sum = 0;\n  let mut j = 0;\n  while j < n {\n    sum += a.get(j);\n    j += 1;\n  }\n  sum + m.len() + a.len()\n}\nfn main() -> i32 {\n  churn(20000) + churn(20000)\n}\n',
     "TWICE",
     { }],
   // The string capacity word's law (MEM2): an all-scalar interpolation's
@@ -1651,7 +1659,7 @@ fn main() -> i32 {
   // head table (see ir.ts) and asserts no listed block's class size reaches
   // into a later listed block.
   ["mem/string-cap-word-law",
-    'fn frame(n: i32) -> string {\n  "[" + "${n}" + "]"\n}\nfn churn(n: i32) -> i32 {\n  let mut s = "churn";\n  let mut a: Array[string] = array_new();\n  let mut i = 0;\n  while i < n {\n    s += "${i}";\n    s += "-";\n    a.push("${i}${i}");\n    let mut c = "x";\n    let cs = s.chars();\n    c += "${cs[0]}";\n    i += 1;\n  }\n  let mut t = 0;\n  let mut j = 0;\n  while j < a.len() {\n    t += a.get(j).len();\n    j += 1;\n  }\n  t + s.len() + frame(n).len()\n}\nfn main() -> i32 {\n  let line = "${1}${3}${0}${0}";\n  let sum = churn(2000);\n  line.len() * 1000000 + sum\n}\n',
+    'fn frame(n: i32) -> string {\n  "[" + "${n}" + "]"\n}\nfn churn(n: i32) -> i32 {\n  let mut s = "churn";\n  let mut a: Array[string] = Array.new();\n  let mut i = 0;\n  while i < n {\n    s += "${i}";\n    s += "-";\n    a.push("${i}${i}");\n    let mut c = "x";\n    let cs = s.chars();\n    c += "${cs[0]}";\n    i += 1;\n  }\n  let mut t = 0;\n  let mut j = 0;\n  while j < a.len() {\n    t += a.get(j).len();\n    j += 1;\n  }\n  t + s.len() + frame(n).len()\n}\nfn main() -> i32 {\n  let line = "${1}${3}${0}${0}";\n  let sum = churn(2000);\n  line.len() * 1000000 + sum\n}\n',
     "TWICE-LAW",
     { }],
   // Deferred initialization: reads before the initializing assignment are
@@ -1836,13 +1844,13 @@ fn main() -> i32 {
   // eight bits — 256 -> 0, 300 -> 44, -1 -> 255, compound += wraps
   // 255 + 1 -> 0 and 0 - 1 -> 255, and set(0, 257) stores 1.
   ["cov/bytes/set-wrap-law",
-    'fn main() -> i32 {\n  let mut b = bytes_new();\n  b.push(0);\n  b[0] = 256;\n  let a = b[0];\n  b[0] = 300;\n  let c = b[0];\n  b[0] = 0 - 1;\n  let d = b[0];\n  b[0] = 255;\n  b[0] += 1;\n  let e = b[0];\n  b[0] = 0;\n  b[0] -= 1;\n  let g = b[0];\n  b.set(0, 257);\n  let h = b[0];\n  return a * 100000 + c * 10000 + d * 1000 + e * 100 + g * 10 + h;\n}\n',
+    'fn main() -> i32 {\n  let mut b = Bytes.new();\n  b.push(0);\n  b[0] = 256;\n  let a = b[0];\n  b[0] = 300;\n  let c = b[0];\n  b[0] = 0 - 1;\n  let d = b[0];\n  b[0] = 255;\n  b[0] += 1;\n  let e = b[0];\n  b[0] = 0;\n  b[0] -= 1;\n  let g = b[0];\n  b.set(0, 257);\n  let h = b[0];\n  return a * 100000 + c * 10000 + d * 1000 + e * 100 + g * 10 + h;\n}\n',
     "", 697551],
   // The write sugar evaluates its index and value expressions exactly once:
   // the pop() index lands the write on the popped element and the array
   // keeps one element — a second evaluation would land on element 0.
   ["cov/bytes/write-side-effect-once",
-    'fn main() -> i32 {\n  let mut a: Array[i32] = array_new();\n  a.push(0);\n  a.push(1);\n  let mut b = bytes_new();\n  b.push(0);\n  b.push(0);\n  b[a.pop()] = 7;\n  return b[1] * 10 + a.len() + b[0];\n}\n',
+    'fn main() -> i32 {\n  let mut a: Array[i32] = Array.new();\n  a.push(0);\n  a.push(1);\n  let mut b = Bytes.new();\n  b.push(0);\n  b.push(0);\n  b[a.pop()] = 7;\n  return b[1] * 10 + a.len() + b[0];\n}\n',
     "", 71],
   // The unchecked hatch agrees with the checked set wherever both are in
   // range (same final state), and its value law is the same low-8-bits
@@ -1868,10 +1876,10 @@ fn main() -> i32 {
   // push loop AND the now-unreachable push helper body, and its code section
   // carries the whole loop the firing side lost.
   ["opt/bulkfill-fires",
-    'fn fill(len: i32) -> Array[i32] {\n  let a: Array[i32] = array_new();\n  let mut i = 0;\n  while i < len {\n    a.push(0);\n    i += 1;\n  }\n  a\n}\nfn main() -> i32 {\n  let a = fill(200);\n  let mut sum = 0;\n  for i in 0..200 {\n    sum += a.get(i);\n  }\n  return sum;\n}\n',
+    'fn fill(len: i32) -> Array[i32] {\n  let a: Array[i32] = Array.new();\n  let mut i = 0;\n  while i < len {\n    a.push(0);\n    i += 1;\n  }\n  a\n}\nfn main() -> i32 {\n  let a = fill(200);\n  let mut sum = 0;\n  for i in 0..200 {\n    sum += a.get(i);\n  }\n  return sum;\n}\n',
     "OPT",
     { twin:
-        'fn fill(len: i32) -> Array[i32] {\n  let a: Array[i32] = array_new();\n  let mut i = 0;\n  while i < len {\n    a.push(i * 0);\n    i += 1;\n  }\n  a\n}\nfn main() -> i32 {\n  let a = fill(200);\n  let mut sum = 0;\n  for i in 0..200 {\n    sum += a.get(i);\n  }\n  return sum;\n}\n',
+        'fn fill(len: i32) -> Array[i32] {\n  let a: Array[i32] = Array.new();\n  let mut i = 0;\n  while i < len {\n    a.push(i * 0);\n    i += 1;\n  }\n  a\n}\nfn main() -> i32 {\n  let a = fill(200);\n  let mut sum = 0;\n  for i in 0..200 {\n    sum += a.get(i);\n  }\n  return sum;\n}\n',
       maxBodyDelta: -1, wantTwinBytesMore: 60 }],
   // Induction-address strength reduction: the affine site (`a.get(i)`, hoist
   // claimed, index m*i+R) reads one address register; the twin's index is
@@ -1879,10 +1887,10 @@ fn main() -> i32 {
   // address chain stays and it carries the extra index computation besides.
   // The array is all zeros either way, so the sums agree exactly.
   ["opt/strength-fires",
-    'fn fill(len: i32) -> Array[i32] {\n  let a: Array[i32] = array_new();\n  let mut i = 0;\n  while i < len {\n    a.push(0);\n    i += 1;\n  }\n  a\n}\nfn main() -> i32 {\n  let a = fill(200);\n  let mut sum = 0;\n  for i in 0..200 {\n    sum += a.get(i);\n  }\n  return sum;\n}\n',
+    'fn fill(len: i32) -> Array[i32] {\n  let a: Array[i32] = Array.new();\n  let mut i = 0;\n  while i < len {\n    a.push(0);\n    i += 1;\n  }\n  a\n}\nfn main() -> i32 {\n  let a = fill(200);\n  let mut sum = 0;\n  for i in 0..200 {\n    sum += a.get(i);\n  }\n  return sum;\n}\n',
     "OPT",
     { twin:
-        'fn fill(len: i32) -> Array[i32] {\n  let a: Array[i32] = array_new();\n  let mut i = 0;\n  while i < len {\n    a.push(0);\n    i += 1;\n  }\n  a\n}\nfn main() -> i32 {\n  let a = fill(200);\n  let mut sum = 0;\n  for i in 0..200 {\n    sum += a.get((i * 7) % 200);\n  }\n  return sum;\n}\n',
+        'fn fill(len: i32) -> Array[i32] {\n  let a: Array[i32] = Array.new();\n  let mut i = 0;\n  while i < len {\n    a.push(0);\n    i += 1;\n  }\n  a\n}\nfn main() -> i32 {\n  let a = fill(200);\n  let mut sum = 0;\n  for i in 0..200 {\n    sum += a.get((i * 7) % 200);\n  }\n  return sum;\n}\n',
       wantBodiesDelta: 0, wantTwinBytesMore: 16 }],
   // The for spellings are recognized: `for v in a` const-initializes its
   // cursor temp and `for i in a..b` copies the start temp in — spellings the
@@ -1894,10 +1902,10 @@ fn main() -> i32 {
   // elision+strength work instead of mixing in the unroll's duplication
   // (measured gap 214 bytes with both unrolled; pinned at 150).
   ["opt/forin-recognized",
-    'fn fill(len: i32) -> Array[i32] {\n  let a: Array[i32] = array_new();\n  let mut i = 0;\n  while i < len {\n    a.push(0);\n    i += 1;\n  }\n  a\n}\nfn main() -> i32 {\n  let a = fill(200);\n  let mut sum = 0;\n  for v in a {\n    sum += v;\n  }\n  return sum;\n}\n',
+    'fn fill(len: i32) -> Array[i32] {\n  let a: Array[i32] = Array.new();\n  let mut i = 0;\n  while i < len {\n    a.push(0);\n    i += 1;\n  }\n  a\n}\nfn main() -> i32 {\n  let a = fill(200);\n  let mut sum = 0;\n  for v in a {\n    sum += v;\n  }\n  return sum;\n}\n',
     "OPT",
     { twin:
-        'fn fill(len: i32) -> Array[i32] {\n  let a: Array[i32] = array_new();\n  let mut i = 0;\n  while i < len {\n    a.push(0);\n    i += 1;\n  }\n  a\n}\nfn main() -> i32 {\n  let a = fill(200);\n  let mut sum = 0;\n  let n = 200;\n  let mut k = 0;\n  while k < n {\n    sum += a.get((k * 7) % 200);\n    k += 1;\n  }\n  return sum;\n}\n',
+        'fn fill(len: i32) -> Array[i32] {\n  let a: Array[i32] = Array.new();\n  let mut i = 0;\n  while i < len {\n    a.push(0);\n    i += 1;\n  }\n  a\n}\nfn main() -> i32 {\n  let a = fill(200);\n  let mut sum = 0;\n  let n = 200;\n  let mut k = 0;\n  while k < n {\n    sum += a.get((k * 7) % 200);\n    k += 1;\n  }\n  return sum;\n}\n',
       wantBodiesDelta: 0, wantTwinBytesMore: 150 }],
 
   // The const-bound range loop: `for i in 0..200` elides through the build
@@ -1907,10 +1915,10 @@ fn main() -> i32 {
   // is structural — same body count, the twin's `| 0` spelling refusing —
   // with the rename itself pinned by the bounds suite.
   ["opt/for-range-recognized",
-    'fn fill(len: i32) -> Array[i32] {\n  let a: Array[i32] = array_new();\n  let mut i = 0;\n  while i < len {\n    a.push(0);\n    i += 1;\n  }\n  a\n}\nfn main() -> i32 {\n  let a = fill(200);\n  let mut sum = 0;\n  for i in 0..200 {\n    sum += a.get(i);\n  }\n  return sum;\n}\n',
+    'fn fill(len: i32) -> Array[i32] {\n  let a: Array[i32] = Array.new();\n  let mut i = 0;\n  while i < len {\n    a.push(0);\n    i += 1;\n  }\n  a\n}\nfn main() -> i32 {\n  let a = fill(200);\n  let mut sum = 0;\n  for i in 0..200 {\n    sum += a.get(i);\n  }\n  return sum;\n}\n',
     "OPT",
     { twin:
-        'fn fill(len: i32) -> Array[i32] {\n  let a: Array[i32] = array_new();\n  let mut i = 0;\n  while i < len {\n    a.push(0);\n    i += 1;\n  }\n  a\n}\nfn main() -> i32 {\n  let a = fill(200);\n  let mut sum = 0;\n  for i in 0..200 {\n    sum += a.get(i | 0);\n  }\n  return sum;\n}\n',
+        'fn fill(len: i32) -> Array[i32] {\n  let a: Array[i32] = Array.new();\n  let mut i = 0;\n  while i < len {\n    a.push(0);\n    i += 1;\n  }\n  a\n}\nfn main() -> i32 {\n  let a = fill(200);\n  let mut sum = 0;\n  for i in 0..200 {\n    sum += a.get(i | 0);\n  }\n  return sum;\n}\n',
       wantBodiesDelta: 0 }],
   // The zip conjunction: `k < a.len() && k < b.len()` lowers to a
   // short-circuit `if` in the condition block, and the min law it implies —
@@ -1920,10 +1928,10 @@ fn main() -> i32 {
   // (measured gap 60 bytes; pinned at 40). The POST-step refusal twin is the
   // trap probe in the bounds suite, which must still trap.
   ["opt/zip-fires",
-    'fn fill(len: i32) -> Array[i32] {\n  let a: Array[i32] = array_new();\n  let mut i = 0;\n  while i < len {\n    a.push(0);\n    i += 1;\n  }\n  a\n}\nfn main() -> i32 {\n  let a = fill(200);\n  let b = fill(200);\n  let mut sum = 0;\n  let mut k = 0;\n  while k < a.len() && k < b.len() {\n    sum += a.get(k) + b.get(k);\n    k += 1;\n  }\n  return sum;\n}\n',
+    'fn fill(len: i32) -> Array[i32] {\n  let a: Array[i32] = Array.new();\n  let mut i = 0;\n  while i < len {\n    a.push(0);\n    i += 1;\n  }\n  a\n}\nfn main() -> i32 {\n  let a = fill(200);\n  let b = fill(200);\n  let mut sum = 0;\n  let mut k = 0;\n  while k < a.len() && k < b.len() {\n    sum += a.get(k) + b.get(k);\n    k += 1;\n  }\n  return sum;\n}\n',
     "OPT",
     { twin:
-        'fn fill(len: i32) -> Array[i32] {\n  let a: Array[i32] = array_new();\n  let mut i = 0;\n  while i < len {\n    a.push(0);\n    i += 1;\n  }\n  a\n}\nfn main() -> i32 {\n  let a = fill(200);\n  let b = fill(200);\n  let mut sum = 0;\n  let mut k = 0;\n  while k < a.len() && k < b.len() {\n    sum += a.get(k | 0) + b.get(k | 0);\n    k += 1;\n  }\n  return sum;\n}\n',
+        'fn fill(len: i32) -> Array[i32] {\n  let a: Array[i32] = Array.new();\n  let mut i = 0;\n  while i < len {\n    a.push(0);\n    i += 1;\n  }\n  a\n}\nfn main() -> i32 {\n  let a = fill(200);\n  let b = fill(200);\n  let mut sum = 0;\n  let mut k = 0;\n  while k < a.len() && k < b.len() {\n    sum += a.get(k | 0) + b.get(k | 0);\n    k += 1;\n  }\n  return sum;\n}\n',
       wantBodiesDelta: 0, wantTwinBytesMore: 40 }],
   // The LCG recurrence rewrite: `state = state * 1664525 + 1013904223` plus
   // one byte-element store in a counting loop becomes a 4x group advanced by
@@ -1937,10 +1945,10 @@ fn main() -> i32 {
   // twin — the multiplier read through a call — is the shape the constants
   // derivation refuses.
   ["opt/lcg-fires",
-    'fn fill(len: i32) -> i64 {\n  let mut buf: Array[byte] = array_new();\n  let mut i = 0;\n  while i < len {\n    buf.push(0);\n    i += 1;\n  }\n  let mut state: i32 = 123456789;\n  let mut i2 = 0;\n  while i2 < len {\n    state = state * 1664525 + 1013904223;\n    buf.set(i2, (state >> 16 & 255) as byte);\n    i2 += 1;\n  }\n  let mut s: i64 = 0;\n  let mut j = 0;\n  while j < len {\n    s += buf.get(j) as i64;\n    j += 1;\n  }\n  return s + state as i64;\n}\nfn main() -> i32 {\n  let x = fill(100);\n  if x == 0i64 {\n    return 1;\n  }\n  return 0;\n}\n',
+    'fn fill(len: i32) -> i64 {\n  let mut buf: Array[byte] = Array.new();\n  let mut i = 0;\n  while i < len {\n    buf.push(0);\n    i += 1;\n  }\n  let mut state: i32 = 123456789;\n  let mut i2 = 0;\n  while i2 < len {\n    state = state * 1664525 + 1013904223;\n    buf.set(i2, (state >> 16 & 255) as byte);\n    i2 += 1;\n  }\n  let mut s: i64 = 0;\n  let mut j = 0;\n  while j < len {\n    s += buf.get(j) as i64;\n    j += 1;\n  }\n  return s + state as i64;\n}\nfn main() -> i32 {\n  let x = fill(100);\n  if x == 0i64 {\n    return 1;\n  }\n  return 0;\n}\n',
     "OPT",
     { twin:
-        'fn fill(len: i32) -> i64 {\n  let mut buf: Array[byte] = array_new();\n  let mut i = 0;\n  while i < len {\n    buf.push(0);\n    i += 1;\n  }\n  let mut state: i32 = 123456789;\n  let mut i2 = 0;\n  while i2 < len {\n    state = state * mult() + 1013904223;\n    buf.set(i2, (state >> 16 & 255) as byte);\n    i2 += 1;\n  }\n  let mut s: i64 = 0;\n  let mut j = 0;\n  while j < len {\n    s += buf.get(j) as i64;\n    j += 1;\n  }\n  return s + state as i64;\n}\nfn mult() -> i32 {\n  return 1664525;\n}\nfn main() -> i32 {\n  let x = fill(100);\n  if x == 0i64 {\n    return 1;\n  }\n  return 0;\n}\n',
+        'fn fill(len: i32) -> i64 {\n  let mut buf: Array[byte] = Array.new();\n  let mut i = 0;\n  while i < len {\n    buf.push(0);\n    i += 1;\n  }\n  let mut state: i32 = 123456789;\n  let mut i2 = 0;\n  while i2 < len {\n    state = state * mult() + 1013904223;\n    buf.set(i2, (state >> 16 & 255) as byte);\n    i2 += 1;\n  }\n  let mut s: i64 = 0;\n  let mut j = 0;\n  while j < len {\n    s += buf.get(j) as i64;\n    j += 1;\n  }\n  return s + state as i64;\n}\nfn mult() -> i32 {\n  return 1664525;\n}\nfn main() -> i32 {\n  let x = fill(100);\n  if x == 0i64 {\n    return 1;\n  }\n  return 0;\n}\n',
       wantBodiesDelta: 0 }],
   // The counting-loop 2x unroll: a fir-shaped reduction loop (`s += x * y`
   // over element gets in a counting loop) becomes a group loop with both body
@@ -1956,10 +1964,10 @@ fn main() -> i32 {
   // BOTH sides (they are orthogonal levers), so the gap here isolates the
   // unroll. Measured gap 147 bytes; pinned at 100.
   ["opt/tap-unroll-fires",
-    'fn sum(n: i32) -> i64 {\n  let a: Array[f32] = array_new();\n  let mut i = 0;\n  while i < n {\n    a.push(i as f32);\n    i += 1;\n  }\n  let mut s: f32 = 0.0;\n  let mut k = 0;\n  while k < n {\n    s = s + a.get(k) * a.get(n - 1 - k);\n    k += 1;\n  }\n  let bits = s.toBits();\n  let mut b: i64 = bits as i64;\n  if bits < 0 {\n    b += 4294967296;\n  }\n  b\n}\nfn main() -> i32 {\n  let x = sum(200);\n  if x == 0 {\n    return 1;\n  }\n  return 0;\n}\n',
+    'fn sum(n: i32) -> i64 {\n  let a: Array[f32] = Array.new();\n  let mut i = 0;\n  while i < n {\n    a.push(i as f32);\n    i += 1;\n  }\n  let mut s: f32 = 0.0;\n  let mut k = 0;\n  while k < n {\n    s = s + a.get(k) * a.get(n - 1 - k);\n    k += 1;\n  }\n  let bits = s.toBits();\n  let mut b: i64 = bits as i64;\n  if bits < 0 {\n    b += 4294967296;\n  }\n  b\n}\nfn main() -> i32 {\n  let x = sum(200);\n  if x == 0 {\n    return 1;\n  }\n  return 0;\n}\n',
     "OPT",
     { twin:
-        'fn sum(n: i32) -> i64 {\n  let a: Array[f32] = array_new();\n  let mut i = 0;\n  while i < n {\n    a.push(i as f32);\n    i += 1;\n  }\n  let mut s: f32 = 0.0;\n  let mut k = 0;\n  while k < n {\n    s = s + a.get(k) * a.get(n - 1 - k);\n    if k == 2147483647 {\n      break;\n    }\n    k += 1;\n  }\n  let bits = s.toBits();\n  let mut b: i64 = bits as i64;\n  if bits < 0 {\n    b += 4294967296;\n  }\n  b\n}\nfn main() -> i32 {\n  let x = sum(200);\n  if x == 0 {\n    return 1;\n  }\n  return 0;\n}\n',
+        'fn sum(n: i32) -> i64 {\n  let a: Array[f32] = Array.new();\n  let mut i = 0;\n  while i < n {\n    a.push(i as f32);\n    i += 1;\n  }\n  let mut s: f32 = 0.0;\n  let mut k = 0;\n  while k < n {\n    s = s + a.get(k) * a.get(n - 1 - k);\n    if k == 2147483647 {\n      break;\n    }\n    k += 1;\n  }\n  let bits = s.toBits();\n  let mut b: i64 = bits as i64;\n  if bits < 0 {\n    b += 4294967296;\n  }\n  b\n}\nfn main() -> i32 {\n  let x = sum(200);\n  if x == 0 {\n    return 1;\n  }\n  return 0;\n}\n',
       wantBodiesDelta: 0, wantSelfBytesMore: 100 }],
   // The push fast path: a scalar push loop's capacity check + store + length
   // bump expand in place (the perf-attribution lab's third-ranked lever,
@@ -1973,10 +1981,10 @@ fn main() -> i32 {
   // gap mixes the type difference with the rewrite. The expansion's byte cost
   // is measured in the lane note (fir: +96 bytes over its two push sites).
   ["opt/push-inline-fires",
-    'fn fill(n: i32) -> i64 {\n  let a: Array[i32] = array_new();\n  let mut i = 0;\n  while i < n {\n    a.push(i * 3);\n    i += 1;\n  }\n  let mut s: i64 = 0;\n  let mut j = 0;\n  while j < n {\n    s += a.get(j) as i64;\n    j += 1;\n  }\n  s\n}\nfn main() -> i32 {\n  let x = fill(100);\n  if x == 0 {\n    return 1;\n  }\n  return 0;\n}\n',
+    'fn fill(n: i32) -> i64 {\n  let a: Array[i32] = Array.new();\n  let mut i = 0;\n  while i < n {\n    a.push(i * 3);\n    i += 1;\n  }\n  let mut s: i64 = 0;\n  let mut j = 0;\n  while j < n {\n    s += a.get(j) as i64;\n    j += 1;\n  }\n  s\n}\nfn main() -> i32 {\n  let x = fill(100);\n  if x == 0 {\n    return 1;\n  }\n  return 0;\n}\n',
     "OPT",
     { twin:
-        'fn fill(n: i32) -> i64 {\n  let a: Array[string] = array_new();\n  let mut i = 0;\n  while i < n {\n    a.push("x" + "y");\n    i += 1;\n  }\n  let mut s: i64 = 0;\n  let mut j = 0;\n  while j < n {\n    s += a.get(j).len() as i64;\n    j += 1;\n  }\n  s\n}\nfn main() -> i32 {\n  let x = fill(100);\n  if x == 0 {\n    return 1;\n  }\n  return 0;\n}\n',
+        'fn fill(n: i32) -> i64 {\n  let a: Array[string] = Array.new();\n  let mut i = 0;\n  while i < n {\n    a.push("x" + "y");\n    i += 1;\n  }\n  let mut s: i64 = 0;\n  let mut j = 0;\n  while j < n {\n    s += a.get(j).len() as i64;\n    j += 1;\n  }\n  s\n}\nfn main() -> i32 {\n  let x = fill(100);\n  if x == 0 {\n    return 1;\n  }\n  return 0;\n}\n',
       maxBodyDelta: 0 }],
 
   // ---- instance contract: the host-side laws a compiled module obeys ----
@@ -3136,6 +3144,47 @@ for (const [name, src, wantOut, wantRet] of P) {
     } else {
       green++;
       console.log("OK  " + name + " -> rejected: " + wantRet.message);
+    }
+    continue;
+  }
+  // WARN-RUN: the claim is a WARNING (never an error). The program must
+  // compile (ok true), carry exactly one diagnostic with the pinned code
+  // whose message includes the pinned fragment, and still run — main()
+  // answers `want` and the heap ends clean. A red here means the lint
+  // started failing compiles, went silent, or its wording drifted.
+  if (wantOut === "WARN-RUN") {
+    if (!c.ok) {
+      red++; reds.push(name);
+      console.log("RED " + name + " — failed to compile: " + (c.diagnostics[0] ? c.diagnostics[0].message.slice(0, 90) : "?"));
+      continue;
+    }
+    const hits = c.diagnostics.filter((d) => d.code === wantRet.code);
+    const why = [];
+    if (hits.length !== 1) why.push("want exactly 1 " + wantRet.code + ", got " + hits.length);
+    if (hits.length === 1 && !hits[0].message.includes(wantRet.message)) {
+      why.push("message " + JSON.stringify(hits[0].message) + ", want fragment " + JSON.stringify(wantRet.message));
+    }
+    if (c.diagnostics.some((d) => d.severity === "error")) why.push("compile carried an error");
+    if (why.length > 0) {
+      red++; reds.push(name);
+      console.log("RED " + name + " — " + why.join("; "));
+      continue;
+    }
+    try {
+      let out = "";
+      const instance = await instantiateRho(c.wasm.slice(), (chunk) => { out += chunk; });
+      const ret = instance.exports.main();
+      const live = instance.exports.__rho_live_objects();
+      if (!typeEq(ret, wantRet.want) || live !== 0 || out !== "") {
+        red++; reds.push(name);
+        console.log("RED " + name + " — main()=" + ret + ", want " + wantRet.want + ", live " + live + ", out " + JSON.stringify(out));
+      } else {
+        green++;
+        console.log("OK  " + name + " -> " + wantRet.code + " warning + runs clean (" + ret + ")");
+      }
+    } catch (e) {
+      red++; reds.push(name);
+      console.log("RED " + name + " — runtime: " + String(e).slice(0, 100));
     }
     continue;
   }
