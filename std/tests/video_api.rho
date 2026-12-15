@@ -1,0 +1,313 @@
+// std/video test driver: every y4m byte is synthesized here (header lines
+// and planar frames built by the helpers below — no binary fixture), the
+// accepted parameter subset is decoded field by field, the plane copies
+// and the analysis numbers are pinned exactly, and every documented error
+// path answers its positioned Y4mErr. One line per case.
+import "../video.rho";
+
+// ASCII bytes of a string literal.
+fn ascii(s: string) -> Bytes {
+  let out = Bytes.new();
+  let cs = s.chars();
+  let mut i = 0;
+  while i < cs.len() {
+    out.push(cs[i] as i32);
+    i += 1;
+  }
+  out
+}
+
+fn concat(a: Bytes, b: Bytes) -> Bytes {
+  let out = Bytes.new();
+  let mut i = 0;
+  while i < a.len() {
+    out.push(a[i]);
+    i += 1;
+  }
+  let mut j = 0;
+  while j < b.len() {
+    out.push(b[j]);
+    j += 1;
+  }
+  out
+}
+
+// The header line: "YUV4MPEG2 W.. H.. F..:.." plus `extra` parameters and
+// the terminating newline.
+fn header(w: i32, h: i32, rn: i32, rd: i32, extra: string) -> Bytes {
+  let line = "YUV4MPEG2 W${w} H${h} F${rn}:${rd}${extra}\n";
+  ascii(line)
+}
+
+// One frame: the "FRAME" line (with `params`) plus the luma plane and,
+// when `chroma`, the two chroma planes.
+fn frame(y: Array[byte], u: Array[byte], v: Array[byte], chroma: bool, params: string) -> Bytes {
+  let line = "FRAME${params}\n";
+  let out = concat(ascii(line), bytesOf(y));
+  if chroma {
+    let withU = concat(out, bytesOf(u));
+    let withV = concat(withU, bytesOf(v));
+    return withV;
+  }
+  out
+}
+
+// The bytes of a byte array.
+fn bytesOf(p: Array[byte]) -> Bytes {
+  let out = Bytes.new();
+  let mut i = 0;
+  while i < p.len() {
+    out.push(p[i] as i32);
+    i += 1;
+  }
+  out
+}
+
+// A plane of `n` bytes all set to `value`.
+fn planeFill(n: i32, value: i32) -> Array[byte] {
+  let out: Array[byte] = Array.new();
+  let mut i = 0;
+  while i < n {
+    out.push(value as byte);
+    i += 1;
+  }
+  out
+}
+
+// A w*h luma plane: `base` everywhere except a barWidth by barHeight bar
+// of `bright` whose left column is barCol (the moving pattern).
+fn planeBar(
+  w: i32,
+  h: i32,
+  base: i32,
+  bright: i32,
+  barCol: i32,
+  barWidth: i32,
+  barHeight: i32,
+) -> Array[byte] {
+  let out: Array[byte] = Array.new();
+  let mut y = 0;
+  while y < h {
+    let mut x = 0;
+    while x < w {
+      if x >= barCol && x < barCol + barWidth && y < barHeight {
+        out.push(bright as byte);
+      } else {
+        out.push(base as byte);
+      }
+      x += 1;
+    }
+    y += 1;
+  }
+  out
+}
+
+fn showErr(r: Result[video::Y4m, video::Y4mErr]) -> string {
+  match r {
+    Result::Ok(v) => {
+      let out = "ok ${v.width}x${v.height} ${v.rateNum}:${v.rateDen} mono=${v.mono} prog=${v.progressive} frames=${video::frameCount(v)}";
+      out
+    },
+    Result::Err(e) => {
+      let out = "err ${e.msg}@${e.pos}";
+      out
+    },
+  }
+}
+
+fn showY(v: video::Y4m, k: i32) -> string {
+  match video::yPlane(v, k) {
+    Result::Ok(p) => {
+      let out = "y${k} len=${p.len()} mean=${video::meanLuma(p)}";
+      out
+    },
+    Result::Err(e) => {
+      let out = "y${k} err ${e.msg}";
+      out
+    },
+  }
+}
+
+fn showU(v: video::Y4m, k: i32) -> string {
+  match video::uPlane(v, k) {
+    Some(p) => {
+      let out = "u${k} len=${p.len()} mean=${video::meanLuma(p)}";
+      out
+    },
+    None => {
+      let out = "u${k} none";
+      out
+    },
+  }
+}
+
+fn showV(v: video::Y4m, k: i32) -> string {
+  match video::vPlane(v, k) {
+    Some(p) => {
+      let out = "v${k} len=${p.len()} mean=${video::meanLuma(p)}";
+      out
+    },
+    None => {
+      let out = "v${k} none";
+      out
+    },
+  }
+}
+
+fn main() -> i32 {
+  // The accepted subset: C420mpeg2 with Ip and A, three constant frames.
+  let y100 = planeFill(80, 100);
+  let u50 = planeFill(20, 50);
+  let v200 = planeFill(20, 200);
+  let mut s1 = header(10, 8, 25, 1, " Ip A1:1 C420mpeg2");
+  let mut i = 0;
+  while i < 3 {
+    s1 = concat(s1, frame(y100, u50, v200, true, ""));
+    i += 1;
+  }
+  let d1 = video::read(s1);
+  match d1 {
+    Result::Ok(v) => {
+      println(showErr(Result::Ok(v)));
+      println(showY(v, 0));
+      println(showU(v, 0));
+      println(showV(v, 0));
+      println("score1=${video::motionScore(v)}");
+    },
+    Result::Err(e) => {
+      println("err ${e.msg}@${e.pos}");
+    },
+  }
+  // Cmono: no chroma planes, uPlane/vPlane answer None.
+  let yMono0 = planeFill(24, 30);
+  let yMono1 = planeFill(24, 90);
+  let mut s2 = header(6, 4, 8, 1, " Cmono");
+  s2 = concat(s2, frame(yMono0, planeFill(0, 0), planeFill(0, 0), false, ""));
+  s2 = concat(s2, frame(yMono1, planeFill(0, 0), planeFill(0, 0), false, ""));
+  let d2 = video::read(s2);
+  match d2 {
+    Result::Ok(v) => {
+      println(showErr(Result::Ok(v)));
+      println(showU(v, 0));
+      println(showV(v, 1));
+      println(showY(v, 1));
+      println("score2=${video::motionScore(v)}");
+    },
+    Result::Err(e) => {
+      println("err ${e.msg}@${e.pos}");
+    },
+  }
+  // No C parameter at all: the default 4:2:0 layout.
+  let mut s3 = header(4, 4, 10, 1, "");
+  s3 = concat(s3, frame(planeFill(16, 7), planeFill(4, 128), planeFill(4, 129), true, " X"));
+  let d3 = video::read(s3);
+  match d3 {
+    Result::Ok(v) => {
+      println(showErr(Result::Ok(v)));
+      println(showU(v, 0));
+    },
+    Result::Err(e) => {
+      println("err ${e.msg}@${e.pos}");
+    },
+  }
+  // Odd dimensions and a non-integer-looking rate: 7x5 at 30000:1001.
+  let mut s4 = header(7, 5, 30000, 1001, " C420mpeg2 It");
+  s4 = concat(s4, frame(planeFill(35, 16), planeFill(12, 128), planeFill(12, 128), true, ""));
+  s4 = concat(s4, frame(planeFill(35, 16), planeFill(12, 128), planeFill(12, 128), true, ""));
+  let d4 = video::read(s4);
+  match d4 {
+    Result::Ok(v) => {
+      println(showErr(Result::Ok(v)));
+      println(showU(v, 0));
+      println(showY(v, 1));
+    },
+    Result::Err(e) => {
+      println("err ${e.msg}@${e.pos}");
+    },
+  }
+  // The moving pattern: a 3x4 bar at column 0, 3 and 6 of a 12x8 frame;
+  // every frame's mean luma is exactly 43.375 and the score exactly
+  // 54.75 (24 pixels move by 219 per pair, two pairs).
+  let mut s5 = header(12, 8, 25, 1, " C420mpeg2");
+  let mut bar = 0;
+  while bar < 3 {
+    s5 = concat(
+      s5,
+      frame(
+        planeBar(12, 8, 16, 235, bar * 3, 3, 4),
+        planeFill(24, 128),
+        planeFill(24, 128),
+        true,
+        "",
+      ),
+    );
+    bar += 1;
+  }
+  let d5 = video::read(s5);
+  match d5 {
+    Result::Ok(v) => {
+      println(showErr(Result::Ok(v)));
+      println(showY(v, 0));
+      println(showY(v, 1));
+      println(showY(v, 2));
+      println("score5=${video::motionScore(v)}");
+    },
+    Result::Err(e) => {
+      println("err ${e.msg}@${e.pos}");
+    },
+  }
+  // The flip pattern: black, white, black scores exactly 255.
+  let mut s6 = header(2, 2, 1, 1, " Cmono");
+  s6 = concat(s6, frame(planeFill(4, 0), planeFill(0, 0), planeFill(0, 0), false, ""));
+  s6 = concat(s6, frame(planeFill(4, 255), planeFill(0, 0), planeFill(0, 0), false, ""));
+  s6 = concat(s6, frame(planeFill(4, 0), planeFill(0, 0), planeFill(0, 0), false, ""));
+  let d6 = video::read(s6);
+  match d6 {
+    Result::Ok(v) => {
+      println("flip=${video::motionScore(v)}");
+      println(showY(v, 5));
+    },
+    Result::Err(e) => {
+      println("err ${e.msg}@${e.pos}");
+    },
+  }
+  // A header-only stream: zero frames, zero motion, out-of-range planes.
+  let s7 = header(4, 4, 10, 1, " C420");
+  let d7 = video::read(s7);
+  match d7 {
+    Result::Ok(v) => {
+      println("empty=${video::frameCount(v)} score=${video::motionScore(v)}");
+      println(showY(v, 0));
+    },
+    Result::Err(e) => {
+      println("err ${e.msg}@${e.pos}");
+    },
+  }
+  // The strict error law, one clean positioned error each.
+  println(showErr(video::read(ascii("NOTYUV4MPEG2 W1 H1 F1:1\n"))));
+  println(showErr(video::read(ascii("YUV4MPEG2 H1 F1:1\n"))));
+  println(showErr(video::read(ascii("YUV4MPEG2 W1 F1:1\n"))));
+  println(showErr(video::read(ascii("YUV4MPEG2 W1 H1\n"))));
+  println(showErr(video::read(ascii("YUV4MPEG2 W1 H1 F1:1 F2:1\n"))));
+  println(showErr(video::read(ascii("YUV4MPEG2 W1 W2 H1 F1:1\n"))));
+  println(showErr(video::read(ascii("YUV4MPEG2 W0 H1 F1:1\n"))));
+  println(showErr(video::read(ascii("YUV4MPEG2 W1 H1 F1\n"))));
+  println(showErr(video::read(ascii("YUV4MPEG2 W1 H1 F1:0\n"))));
+  println(showErr(video::read(ascii("YUV4MPEG2 W1 H1 F1:1 C422\n"))));
+  println(showErr(video::read(ascii("YUV4MPEG2 W1 H1 F1:1 C420jpeg\n"))));
+  println(showErr(video::read(ascii("YUV4MPEG2 W1 H1 F1:1 Z5\n"))));
+  println(showErr(video::read(ascii("YUV4MPEG2 W1 H1 F1:1 C420jpeg"))));
+  // A truncated frame: the header promises 16 + 8 luma/chroma bytes, the
+  // data carries 3.
+  println(showErr(video::read(ascii("YUV4MPEG2 W4 H4 F1:1\nFRAME\nabc"))));
+  // A frame marker that is not FRAME.
+  println(showErr(video::read(ascii("YUV4MPEG2 W4 H4 F1:1\nFREEZ\n0123456789abcdef01234567"))));
+  // One stray byte too many after the last frame.
+  let mut sBad = header(4, 4, 1, 1, " Cmono");
+  sBad = concat(sBad, frame(planeFill(16, 0), planeFill(0, 0), planeFill(0, 0), false, ""));
+  sBad = concat(sBad, ascii("x"));
+  println(showErr(video::read(sBad)));
+  // Unterminated header (no newline).
+  println(showErr(video::read(ascii("YUV4MPEG2 W1 H1 F1:1"))));
+  0
+}

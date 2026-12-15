@@ -1,0 +1,514 @@
+// std/dsp test driver: the pinned small DFT, the delta's flat spectrum, a
+// bin-centered sine peaking at its bin and its mirror (bare and Hann
+// windowed), Parseval's identity and the fft->ifft round trip over a
+// seeded signal, the direct convolution against a naive double loop, the
+// RBJ biquads' impulse and frequency-response sanity, and every
+// documented error path. One line per case.
+import "../dsp.rho";
+
+import "../math.rho";
+
+// One seeded pseudo-random f64 in [-1, 1) (the LCG the binary drivers use).
+fn nextRand(seed: i32) -> (f64, i32) {
+  let s = seed * 1103515245 + 12345;
+  let unit = (s >> 8 & 0xFFFF) as f64 / 32768.0 - 1.0;
+  let out = (unit, s);
+  out
+}
+
+fn joinF64(v: Array[f64]) -> string {
+  let mut out = "";
+  let mut i = 0;
+  while i < v.len() {
+    if i > 0 {
+      out += ",";
+    }
+    out += "${v[i]}";
+    i += 1;
+  }
+  out
+}
+
+fn nearZero(v: f64) -> bool {
+  v < 1e-9 && v > -1e-9
+}
+
+// dft4: the pinned size-4 DFT of [1,2,3,4] — re 10,-2,-2,-2 and im
+// 0,2,0,-2, magnitudes 10, 2*sqrt(2), 2, 2*sqrt(2).
+fn dft4Line() -> string {
+  let mut re: Array[f64] = [1.0, 2.0, 3.0, 4.0];
+  let mut im: Array[f64] = [0.0, 0.0, 0.0, 0.0];
+  let mut ok = true;
+  match dsp::fft(re, im) {
+    Result::Ok(_) => {},
+    Result::Err(_) => {
+      ok = false;
+    },
+  }
+  let mag = match dsp::magnitude(re, im) {
+    Result::Ok(m) => {
+      let a = joinF64(m);
+      a
+    },
+    Result::Err(e) => {
+      let b = "err: ${e.msg}";
+      b
+    },
+  };
+  let out = "dft4=${ok} re=${joinF64(re)} im=${joinF64(im)} mag=${mag}";
+  out
+}
+
+// delta: the size-8 unit impulse's spectrum is flat — every magnitude 1.
+fn deltaLine() -> string {
+  let mut re: Array[f64] = [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+  let mut im: Array[f64] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+  let mut flat = true;
+  match dsp::fft(re, im) {
+    Result::Ok(_) => {},
+    Result::Err(_) => {
+      flat = false;
+    },
+  }
+  let mut i = 0;
+  while i < 8 {
+    let m = re[i] * re[i] + im[i] * im[i];
+    if m < 0.999999999999 || m > 1.000000000001 {
+      flat = false;
+    }
+    i += 1;
+  }
+  let out = "delta=${flat}";
+  out
+}
+
+// sine: N=1024 points of amplitude 1 at bin 64 (fs = 1024 Hz) peak at bin
+// 64 and its mirror 960 with magnitude N/2 = 512, every other bin below
+// 1e-6; the Hann-windowed sine peaks at the same two bins.
+fn sineLine() -> string {
+  let n = 1024;
+  let bin = 64;
+  let twoPi = 2.0 * math::acos(-1.0);
+  let mut re: Array[f64] = Array.new();
+  let mut im: Array[f64] = Array.new();
+  let w = dsp::hann(n);
+  let mut k = 0;
+  while k < n {
+    let v = math::sin(twoPi * bin as f64 * k as f64 / n as f64);
+    re.push(v);
+    im.push(0.0);
+    k += 1;
+  }
+  let mut bare = "err";
+  let mut wLine = "err";
+  let mut ok = true;
+  match dsp::fft(re, im) {
+    Result::Ok(_) => {},
+    Result::Err(e) => {
+      let z = "err: ${e.msg}";
+      bare = z;
+      ok = false;
+    },
+  }
+  if ok {
+    let m = match dsp::magnitude(re, im) {
+      Result::Ok(mags) => {
+        let mut best = 0.0;
+        let mut bestAt = -1;
+        let mut i = 0;
+        while i < n {
+          if mags[i] > best {
+            best = mags[i];
+            bestAt = i;
+          }
+          i += 1;
+        }
+        let mut offOk = true;
+        let mut j = 0;
+        while j < n {
+          if j != bestAt && j != n - bestAt && mags[j] > 1e-6 {
+            offOk = false;
+          }
+          j += 1;
+        }
+        let mirror = n - bestAt;
+        let a = "peak=${bestAt} mirror=${mirror} mag=${best} off=${offOk}";
+        a
+      },
+      Result::Err(e) => {
+        let b = "err: ${e.msg}";
+        b
+      },
+    };
+    bare = m;
+  }
+  // The windowed sine: one transform, the two peak bins only.
+  let mut wre: Array[f64] = Array.new();
+  let mut wim: Array[f64] = Array.new();
+  let mut t = 0;
+  while t < n {
+    let v = math::sin(twoPi * bin as f64 * t as f64 / n as f64) * w[t];
+    wre.push(v);
+    wim.push(0.0);
+    t += 1;
+  }
+  let mut wOk = true;
+  match dsp::fft(wre, wim) {
+    Result::Ok(_) => {},
+    Result::Err(e) => {
+      let z = "err: ${e.msg}";
+      wLine = z;
+      wOk = false;
+    },
+  }
+  if wOk {
+    let m = match dsp::magnitude(wre, wim) {
+      Result::Ok(mags) => {
+        let mut best = 0.0;
+        let mut bestAt = -1;
+        let mut i = 0;
+        while i < n {
+          if mags[i] > best {
+            best = mags[i];
+            bestAt = i;
+          }
+          i += 1;
+        }
+        let mirror = n - bestAt;
+        let c = "${bestAt},${mirror}";
+        c
+      },
+      Result::Err(e) => {
+        let d = "err: ${e.msg}";
+        d
+      },
+    };
+    wLine = m;
+  }
+  let out = "sine ${bare} windowed=${wLine}";
+  out
+}
+
+// roundtrip + Parseval over one seeded signal: ifft(fft(x)) returns x
+// within 1e-9, and the time sum of squares equals the (1/N-scaled)
+// frequency sum of squares within 1e-9.
+fn roundtripLine() -> string {
+  let n = 256;
+  let mut re: Array[f64] = Array.new();
+  let mut im: Array[f64] = Array.new();
+  let mut orig: Array[f64] = Array.new();
+  let mut seed = 987654321;
+  let mut i = 0;
+  while i < n {
+    let r = nextRand(seed);
+    seed = r.1;
+    re.push(r.0);
+    im.push(0.0);
+    orig.push(r.0);
+    i += 1;
+  }
+  let mut timeSum = 0.0;
+  let mut j = 0;
+  while j < n {
+    timeSum += orig[j] * orig[j];
+    j += 1;
+  }
+  let mut dev = 0.0;
+  let mut specSum = 0.0;
+  let mut ok = true;
+  match dsp::fft(re, im) {
+    Result::Ok(_) => {},
+    Result::Err(_) => {
+      ok = false;
+    },
+  }
+  if ok {
+    let m = match dsp::magnitude(re, im) {
+      Result::Ok(mags) => {
+        let mut acc = 0.0;
+        let mut k = 0;
+        while k < n {
+          acc += mags[k] * mags[k];
+          k += 1;
+        }
+        let a = acc;
+        a
+      },
+      Result::Err(_) => {
+        ok = false;
+        let b = 0.0;
+        b
+      },
+    };
+    specSum = m;
+  }
+  if ok {
+    match dsp::ifft(re, im) {
+      Result::Ok(_) => {},
+      Result::Err(_) => {
+        ok = false;
+      },
+    }
+  }
+  if ok {
+    let mut q = 0;
+    while q < n {
+      let e = re[q] - orig[q];
+      if e < 0.0 {
+        dev -= e;
+      } else {
+        dev += e;
+      }
+      q += 1;
+    }
+  }
+  let rel = if timeSum > 0.0 {
+    (specSum / n as f64 - timeSum) / timeSum
+  } else {
+    1.0
+  };
+  let parsevalOk = nearZero(rel);
+  let out = "roundtrip=${ok} dev=${dev} parseval=${parsevalOk}";
+  out
+}
+
+// convolve: the pinned small case, the seeded comparison against a naive
+// double loop, commutativity, and the single-coefficient kernel scaling.
+fn convLine() -> string {
+  let a: Array[f64] = [1.0, 2.0, 3.0];
+  let b: Array[f64] = [0.0, 1.0, 0.5];
+  let known = dsp::convolve(a, b);
+  let na = 40;
+  let nb = 25;
+  let mut x: Array[f64] = Array.new();
+  let mut y: Array[f64] = Array.new();
+  let mut seed = 24681357;
+  let mut i = 0;
+  while i < na {
+    let r = nextRand(seed);
+    seed = r.1;
+    x.push(r.0);
+    i += 1;
+  }
+  let mut j = 0;
+  while j < nb {
+    let r = nextRand(seed);
+    seed = r.1;
+    y.push(r.0);
+    j += 1;
+  }
+  let got = dsp::convolve(x, y);
+  let mut dev = 0.0;
+  let mut p = 0;
+  while p < na + nb - 1 {
+    let mut acc = 0.0;
+    let mut k = 0;
+    while k <= p {
+      if k < na && p - k < nb {
+        acc += x[k] * y[p - k];
+      }
+      k += 1;
+    }
+    let e = got[p] - acc;
+    if e < 0.0 {
+      dev -= e;
+    } else {
+      dev += e;
+    }
+    p += 1;
+  }
+  let sw = dsp::convolve(x, y);
+  let sc = dsp::convolve(y, x);
+  let mut commutes = true;
+  let mut q = 0;
+  while q < na + nb - 1 {
+    if sw[q] != sc[q] {
+      commutes = false;
+    }
+    q += 1;
+  }
+  let kernel: Array[f64] = [2.0];
+  let scaled = dsp::convolve(x, kernel);
+  let mut scaleOk = scaled.len() == na;
+  let mut r2 = 0;
+  while r2 < na {
+    if scaled[r2] != x[r2] * 2.0 {
+      scaleOk = false;
+    }
+    r2 += 1;
+  }
+  let out = "conv=${joinF64(known)} dev=${dev} commute=${commutes} scale=${scaleOk}";
+  out
+}
+
+// hann: the pinned size-8 values, and the size-1024 mean at (n-1)/(2n).
+fn hannLine() -> string {
+  let w = dsp::hann(8);
+  let big = dsp::hann(1024);
+  let mut mean = 0.0;
+  let mut i = 0;
+  while i < big.len() {
+    mean += big[i];
+    i += 1;
+  }
+  mean = mean / big.len() as f64;
+  let want = 1023.0 / 2048.0;
+  let meanOk = nearZero(mean - want);
+  let out = "hann8=${joinF64(w)} mean=${meanOk}";
+  out
+}
+
+// |H(e^jw)| read off a Biquad's coefficients at angle w.
+fn freqGain(f: dsp::Biquad, w: f64) -> f64 {
+  let c = math::cos(w);
+  let s = math::sin(w);
+  let cos2 = c * c - s * s;
+  let nr = f.b0 + f.b1 * c + f.b2 * cos2;
+  let ni = 0.0 - f.b1 * s - f.b2 * 2.0 * c * s;
+  let dr = 1.0 + f.a1 * c + f.a2 * cos2;
+  let di = 0.0 - f.a1 * s - f.a2 * 2.0 * c * s;
+  math::sqrt((nr * nr + ni * ni) / (dr * dr + di * di))
+}
+
+// The RBJ biquads: the impulse response starts at exactly b0, the DC gain
+// of the low-pass is 1 (within 1e-9), the DC gain of the high-pass is 0,
+// the high-pass gain at Nyquist is 1, and both gains at the cutoff
+// frequency are 1/sqrt(2) — all read off the coefficients.
+fn biquadLine() -> string {
+  let halfPi = math::acos(-1.0) * 0.5;
+  let pi = math::acos(-1.0);
+  let lp = dsp::lowPass(8000.0, 2000.0, 0.7071067811865476);
+  let hp = dsp::highPass(8000.0, 2000.0, 0.7071067811865476);
+  let mut out = "biquad err";
+  match lp {
+    Result::Ok(f) => {
+      match hp {
+        Result::Ok(g) => {
+          let mut impulse: Array[f64] = [1.0];
+          let mut i = 1;
+          while i < 512 {
+            impulse.push(0.0);
+            i += 1;
+          }
+          let y = dsp::biquadApply(f, impulse);
+          let z = dsp::biquadApply(g, impulse);
+          let mut sum = 0.0;
+          let mut sumZ = 0.0;
+          let mut j = 0;
+          while j < 512 {
+            sum += y[j];
+            sumZ += z[j];
+            j += 1;
+          }
+          let y0 = y[0] == f.b0;
+          let dcLp = nearZero(sum - 1.0);
+          let dcHp = nearZero(sumZ);
+          let fcLp = nearZero(freqGain(f, halfPi) - 0.7071067811865476);
+          let fcHp = nearZero(freqGain(g, halfPi) - 0.7071067811865476);
+          let nyq = nearZero(freqGain(g, pi) - 1.0);
+          let a = "biquad y0=${y0} dcLp=${dcLp} dcHp=${dcHp} fcLp=${fcLp} fcHp=${fcHp} nyq=${nyq}";
+          out = a;
+        },
+        Result::Err(e) => {
+          let b = "biquad hp err: ${e.msg}";
+          out = b;
+        },
+      }
+    },
+    Result::Err(e) => {
+      let c = "biquad lp err: ${e.msg}";
+      out = c;
+    },
+  }
+  out
+}
+
+// The error paths: a non-power-of-two length, a re/im mismatch (the arrays
+// left untouched), the magnitude twin of the mismatch, and the three
+// biquad argument laws.
+fn errLine(msg: string) -> string {
+  let out = "err: ${msg}";
+  out
+}
+
+fn errorsLine() -> string {
+  let bad: Array[f64] = [1.0, 2.0, 3.0];
+  let badIm: Array[f64] = [0.0, 0.0, 0.0];
+  let notPow2 = pairErrLine(dsp::fft(bad, badIm));
+  let short: Array[f64] = [1.0, 2.0];
+  let mismatch = pairErrLine(dsp::fft(short, badIm));
+  let untouched = bad[0] == 1.0 && bad[1] == 2.0 && bad[2] == 3.0 && badIm[0] == 0.0 &&
+    badIm[2] == 0.0;
+  let magMismatch = match dsp::magnitude(short, badIm) {
+    Result::Ok(_) => {
+      let out = "ok";
+      out
+    },
+    Result::Err(e) => {
+      errLine(e.msg)
+    },
+  };
+  let e1 = match dsp::lowPass(0.0, 100.0, 1.0) {
+    Result::Ok(_) => {
+      let out = "ok";
+      out
+    },
+    Result::Err(e) => {
+      errLine(e.msg)
+    },
+  };
+  let e2 = match dsp::lowPass(8000.0, 4000.0, 1.0) {
+    Result::Ok(_) => {
+      let out = "ok";
+      out
+    },
+    Result::Err(e) => {
+      errLine(e.msg)
+    },
+  };
+  let e3 = match dsp::highPass(8000.0, -10.0, 1.0) {
+    Result::Ok(_) => {
+      let out = "ok";
+      out
+    },
+    Result::Err(e) => {
+      errLine(e.msg)
+    },
+  };
+  let e4 = match dsp::highPass(8000.0, 2000.0, 0.0) {
+    Result::Ok(_) => {
+      let out = "ok";
+      out
+    },
+    Result::Err(e) => {
+      errLine(e.msg)
+    },
+  };
+  let out = "${notPow2} ${mismatch} ${magMismatch} untouched=${untouched} ${e1} ${e2} ${e3} ${e4}";
+  out
+}
+
+// The fft/ifft error line: "ok" or "err: <message>".
+fn pairErrLine(r: Result[unit, dsp::DspErr]) -> string {
+  match r {
+    Result::Ok(_) => {
+      let out = "ok";
+      out
+    },
+    Result::Err(e) => {
+      errLine(e.msg)
+    },
+  }
+}
+
+fn main() -> i32 {
+  println(dft4Line());
+  println(deltaLine());
+  println(sineLine());
+  println(roundtripLine());
+  println(convLine());
+  println(hannLine());
+  println(biquadLine());
+  println(errorsLine());
+  0
+}

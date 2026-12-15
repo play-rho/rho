@@ -13,11 +13,11 @@ export const STD_COPY: Copy = {
   en: {
     "std.title": "rho — the standard library",
     "std.meta":
-      "The rho standard library: 25 units of production rho under std/, from json and csv to math, sort, text and hash — included only when a program uses them.",
+      "The rho standard library: 28 units of production rho under std/, from json and csv to math, sort, text and hash — included only when a program uses them.",
     "std.eyebrow": "The standard library",
     "std.head": "The standard library, <em>in rho itself</em>",
     "std.lede":
-      "Twenty-five units of production rho under <code>std/</code> — parsing, codecs, numbers, text, containers, testing — every one written in rho and compiled through the same pipeline your programs take. The reference below is generated from the units' own sources; nothing on this page is maintained by hand.",
+      "Twenty-eight units of production rho under <code>std/</code> — parsing, codecs, numbers, text, containers, testing — every one written in rho and compiled through the same pipeline your programs take. The reference below is generated from the units' own sources; nothing on this page is maintained by hand.",
     "std.try.cta": "Run a few units ↓",
     "std.source": "std/ on GitHub ↗",
 
@@ -51,6 +51,7 @@ export const STD_COPY: Copy = {
       "Option-returning integer arithmetic for i32 and i64, the \"explicit overflow forms\" of the language plan, next to the language's silent wrap.",
     "std.unit.csv": "an RFC 4180-shaped CSV parser and writers, written in rho.",
     "std.unit.deque": "double-ended queue as a ring buffer over an Array, written in rho.",
+    "std.unit.dsp": "audio analysis and processing over Array[f64], written in rho on top of std/math's trigonometry.",
     "std.unit.fmt": "the formatting facility: width, precision, alignment, sign control, radix and zero padding, written in rho.",
     "std.unit.hash": "FNV-1a (32/64 bit), CRC-32, Adler-32 and XXH64, written in rho.",
     "std.unit.hex": "hexadecimal encoding and decoding for `Bytes`, written in rho.",
@@ -68,17 +69,18 @@ export const STD_COPY: Copy = {
     "std.unit.test": "a recording test suite for rho programs, written in rho.",
     "std.unit.text": "string helpers, written in rho on top of the language's built-in string access (`len`, `chars`, `charAt`, `charsCount`).",
     "std.unit.time": "durations, civil wall-clock date/time conversion and RFC 3339 formatting and parsing, written in rho with no host clock.",
+    "std.unit.video": "the y4m raw-video container, decoded for analysis, written in rho.",
     "std.unit.wav": "PCM WAVE (RIFF) reading and writing, written in rho.",
   },
 
   zh: {
     "std.title": "rho — 标准库",
     "std.meta":
-      "rho 标准库：std/ 之下 25 个用 rho 写成的生产级单元，从 json、csv 到 math、sort、text、hash——只被用到时才会进入模块。",
+      "rho 标准库：std/ 之下 28 个用 rho 写成的生产级单元，从 json、csv 到 math、sort、text、hash——只被用到时才会进入模块。",
     "std.eyebrow": "标准库",
     "std.head": "标准库，<em>用 rho 自己写成</em>",
     "std.lede":
-      "<code>std/</code> 之下有 25 个生产级的 rho 单元——解析、编解码、数值、文本、容器、测试——每一个都用 rho 写成，并经过和你的程序完全相同的编译流水线。下方的参考直接由各单元的源码生成；这一页没有任何手工维护的内容。",
+      "<code>std/</code> 之下有 28 个生产级的 rho 单元——解析、编解码、数值、文本、容器、测试——每一个都用 rho 写成，并经过和你的程序完全相同的编译流水线。下方的参考直接由各单元的源码生成；这一页没有任何手工维护的内容。",
     "std.try.cta": "先运行几个单元 ↓",
     "std.source": "GitHub 上的 std/ ↗",
 
@@ -112,6 +114,7 @@ export const STD_COPY: Copy = {
       "为 i32 与 i64 提供 Option 返回的整数算术——语言计划中的“显式溢出形式”，与语言的静默回绕并肩。",
     "std.unit.csv": "RFC 4180 形状的 CSV 解析器与写出器，用 rho 写成。",
     "std.unit.deque": "以 Array 上的环形缓冲实现的双端队列，用 rho 写成。",
+    "std.unit.dsp": "架在 std/math 三角函数之上的音频分析与处理，用 rho 写成。",
     "std.unit.fmt": "格式化设施：宽度、精度、对齐、符号控制、进制与补零，用 rho 写成。",
     "std.unit.hash": "FNV-1a（32/64 位）、CRC-32、Adler-32 与 XXH64，用 rho 写成。",
     "std.unit.hex": "面向 `Bytes` 的十六进制编码与解码，用 rho 写成。",
@@ -129,6 +132,7 @@ export const STD_COPY: Copy = {
     "std.unit.test": "面向 rho 程序的记录式测试套件，用 rho 写成。",
     "std.unit.text": "字符串帮手，架在语言内建的字符串访问（`len`、`chars`、`charAt`、`charsCount`）之上，用 rho 写成。",
     "std.unit.time": "时长、民用挂钟日期时间转换与 RFC 3339 格式化解析，用 rho 写成、不依赖任何宿主时钟。",
+    "std.unit.video": "供分析用的 y4m 原始视频容器解码，用 rho 写成。",
     "std.unit.wav": "PCM WAVE（RIFF）的读取与写出，用 rho 写成。",
   },
 };

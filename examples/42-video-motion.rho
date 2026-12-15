@@ -1,0 +1,150 @@
+// title: Video motion — a y4m stream built and analyzed in memory
+// expect: 3
+// expect-print: stream: 12x8 at 25:1 fps, 3 frames, 4:2:0
+// expect-print: frame 0 mean luma 43.375
+// expect-print: frame 1 mean luma 43.375
+// expect-print: frame 2 mean luma 43.375
+// expect-print: motion score 54.75
+
+// A bright 3x4 bar walks across a 12x8 luma plane, three frames of it,
+// and the whole y4m stream is assembled right here in a byte array —
+// header line, FRAME markers, planar bytes. std/video parses the stream
+// back: the header facts, each frame's mean luma (the bar is the same
+// size every frame, so the means agree exactly), and the global
+// frame-difference motion score — 24 pixels change by 219 on every pair,
+// two pairs, hence 54.75.
+import "std/video";
+
+fn main() -> i32 {
+  let w = 12;
+  let h = 8;
+  let frames = 3;
+  let base = 16;
+  let bright = 235;
+
+  // The header: 4:2:0 chroma, progressive, 25 fps.
+  let head = ascii("YUV4MPEG2 W12 H8 F25:1 Ip C420mpeg2\n");
+  let mut stream = head;
+  let mut k = 0;
+  while k < frames {
+    // The bar's left column walks 3 pixels per frame: columns 0-2, 3-5,
+    // 6-8 — consecutive frames share no bright pixels.
+    let y = plane(w, h, base, bright, k * 3, 3, 4);
+    let u = fill(24, 128);
+    let v = fill(24, 128);
+    stream = concat(
+      stream,
+      concat(ascii("FRAME\n"), concat(bytesOf(y), concat(bytesOf(u), bytesOf(v)))),
+    );
+    k += 1;
+  }
+
+  match video::read(stream) {
+    Result::Ok(clip) => {
+      println(
+        "stream: ${clip.width}x${clip.height} at ${clip.rateNum}:${clip.rateDen} fps, ${video::frameCount(clip)} frames, ${if clip.mono {
+          "mono"
+        } else {
+          "4:2:0"
+        }}",
+      );
+      let mut f = 0;
+      while f < video::frameCount(clip) {
+        let mut mean = 0.0;
+        match video::yPlane(clip, f) {
+          Result::Ok(p) => {
+            mean = video::meanLuma(p);
+          },
+          Result::Err(e) => {
+            println("plane read failed: ${e.msg}");
+            return 0 - 1;
+          },
+        }
+        println("frame ${f} mean luma ${mean}");
+        f += 1;
+      }
+      println("motion score ${video::motionScore(clip)}");
+      video::frameCount(clip)
+    },
+    Result::Err(e) => {
+      println("read failed: ${e.msg} at ${e.pos}");
+      0 - 1
+    },
+  }
+}
+
+// The ASCII bytes of a string literal.
+fn ascii(s: string) -> Bytes {
+  let out = Bytes.new();
+  let cs = s.chars();
+  let mut i = 0;
+  while i < cs.len() {
+    out.push(cs[i] as i32);
+    i += 1;
+  }
+  out
+}
+
+fn concat(a: Bytes, b: Bytes) -> Bytes {
+  let out = Bytes.new();
+  let mut i = 0;
+  while i < a.len() {
+    out.push(a[i]);
+    i += 1;
+  }
+  let mut j = 0;
+  while j < b.len() {
+    out.push(b[j]);
+    j += 1;
+  }
+  out
+}
+
+fn bytesOf(p: Array[byte]) -> Bytes {
+  let out = Bytes.new();
+  let mut i = 0;
+  while i < p.len() {
+    out.push(p[i] as i32);
+    i += 1;
+  }
+  out
+}
+
+// A w*h luma plane of `base` with a barWidth-by-barHeight `bright` bar
+// whose left column is barCol.
+fn plane(
+  w: i32,
+  h: i32,
+  base: i32,
+  bright: i32,
+  barCol: i32,
+  barWidth: i32,
+  barHeight: i32,
+) -> Array[byte] {
+  let out: Array[byte] = Array.new();
+  let mut y = 0;
+  while y < h {
+    let mut x = 0;
+    while x < w {
+      if x >= barCol && x < barCol + barWidth && y < barHeight {
+        out.push(bright as byte);
+      } else {
+        out.push(base as byte);
+      }
+      x += 1;
+    }
+    y += 1;
+  }
+  out
+}
+
+// n bytes all set to `value`.
+fn fill(n: i32, value: i32) -> Array[byte] {
+  let out: Array[byte] = Array.new();
+  let mut i = 0;
+  while i < n {
+    out.push(value as byte);
+    i += 1;
+  }
+  out
+}

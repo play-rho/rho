@@ -129,7 +129,7 @@ export const LANDING_COPY: Copy = {
       "Edit, run and share programs in the browser. The highlighting comes from the compiler's own lexer, and a share link carries the whole program in the URL.",
     "tooling.std.title": "The standard library",
     "tooling.std.body":
-      "Twenty-five units of production rho — <code>json</code>, <code>csv</code>, <code>math</code>, <code>sort</code>, <code>text</code> and more — every function tested through the real compiler. A unit joins the module only when a program imports it. The <a href=\"./std/\">reference page</a> is generated from the sources.",
+      "Twenty-eight units of production rho — <code>json</code>, <code>csv</code>, <code>math</code>, <code>sort</code>, <code>text</code> and more — every function tested through the real compiler. A unit joins the module only when a program imports it. The <a href=\"./std/\">reference page</a> is generated from the sources.",
     "tooling.vscode":
       "A VS Code extension with syntax highlighting and a language-server client lives in the repository.",
 
@@ -255,7 +255,7 @@ export const LANDING_COPY: Copy = {
       "在浏览器里编辑、运行并分享程序。高亮来自编译器自己的词法分析器，分享链接把整个程序装进 URL。",
     "tooling.std.title": "标准库",
     "tooling.std.body":
-      "25 个生产级的 rho 单元——<code>json</code>、<code>csv</code>、<code>math</code>、<code>sort</code>、<code>text</code> 等等——每个函数都经真实编译器测试。单元只有在被 import 时才会进入模块。<a href=\"./std/\">参考页</a>直接由源码生成。",
+      "28 个生产级的 rho 单元——<code>json</code>、<code>csv</code>、<code>math</code>、<code>sort</code>、<code>text</code> 等等——每个函数都经真实编译器测试。单元只有在被 import 时才会进入模块。<a href=\"./std/\">参考页</a>直接由源码生成。",
     "tooling.vscode": "仓库中还附带提供语法高亮与语言服务器客户端的 VS Code 扩展。",
 
     "install.eyebrow": "开始上手",

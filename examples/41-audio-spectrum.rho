@@ -1,0 +1,95 @@
+// title: An audio spectrum — wav and dsp together
+// expect: 32
+// expect-print: wrote 1068 bytes for 512 frames
+// expect-print: decoded 512 frames, fft size 512
+// expect-print: peak bin 32 at 500 Hz, mirror bin 480
+// expect-print: peak magnitude 63 for the half-scale tone
+
+// Sound a 500 Hz tone for a sixteenth of a second and encode it as a PCM
+// wave, then put the analysis hat on: std/wav decodes the bytes back,
+// std/dsp's Hann window and radix-2 FFT take the spectrum, and the tone
+// lands on bin 32 — frequency bin * rate / n names the 500 Hz again —
+// with its mirror bin carrying the conjugate twin.
+import "std/wav";
+
+import "std/dsp";
+
+import "std/math";
+
+fn main() -> i32 {
+  let rate = 8000;
+  let n = 512;
+  let hz = 500;
+  // 0.5 of full scale in std/wav's i32-normalized lane (samples are
+  // left-aligned, so every bit width shares this generator).
+  let halfScale = 1073741824;
+  let twoPi = 2.0 * math::acos(-1.0);
+
+  let samples: Array[i32] = Array.new();
+  let mut i = 0;
+  while i < n {
+    let t = i as f64 / rate as f64;
+    samples.push((halfScale as f64 * math::sin(twoPi * hz as f64 * t)) as i32);
+    i += 1;
+  }
+
+  let data = wav::write(rate, 1, 16, samples);
+  println("wrote ${data.len()} bytes for ${n} frames");
+
+  match wav::read(data) {
+    Result::Ok(d) => {
+      println("decoded ${wav::frameCount(d)} frames, fft size ${n}");
+      // The decoded samples ride the same i32 lane; shift down to the
+      // [-1, 1) f64 lane std/dsp works in, apply the Hann window, and
+      // transform in place.
+      let w = dsp::hann(n);
+      let mut re: Array[f64] = Array.new();
+      let mut im: Array[f64] = Array.new();
+      let mut k = 0;
+      while k < n {
+        re.push(d.samples[k] as f64 / 2147483648.0 * w[k]);
+        im.push(0.0);
+        k += 1;
+      }
+      match dsp::fft(re, im) {
+        Result::Ok(_) => {},
+        Result::Err(e) => {
+          println("fft failed: ${e.msg}");
+          return 0 - 1;
+        },
+      }
+      let mut peakAt = 0;
+      let mut peakMag = 0.0;
+      match dsp::magnitude(re, im) {
+        Result::Ok(mags) => {
+          let mut best = 0.0;
+          let mut at = 0;
+          let mut b = 0;
+          while b < n {
+            if mags[b] > best {
+              best = mags[b];
+              at = b;
+            }
+            b += 1;
+          }
+          peakAt = at;
+          peakMag = best;
+        },
+        Result::Err(e) => {
+          println("magnitude failed: ${e.msg}");
+          return 0 - 1;
+        },
+      }
+      let freq = peakAt * rate / n;
+      println("peak bin ${peakAt} at ${freq} Hz, mirror bin ${n - peakAt}");
+      // A Hann-windowed, bin-centered tone of amplitude 0.5 puts
+      // amplitude/2 * window-sum (0.25 * 255.5 = 63.875) on the peak bin.
+      println("peak magnitude ${peakMag as i32} for the half-scale tone");
+      peakAt
+    },
+    Result::Err(e) => {
+      println("read failed: ${e.msg} at ${e.pos}");
+      0 - 1
+    },
+  }
+}

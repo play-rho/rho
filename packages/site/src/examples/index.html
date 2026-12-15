@@ -481,7 +481,7 @@
 
       <section class="examples-group" id="stdlib">
         <h2 data-i18n="examples.group.stdlib">The standard library</h2>
-        <p data-i18n="examples.group.stdlib.lede">Real jobs through std's units: a checksummed payload, a pendulum table, a print queue served by priority, seeded darts estimating pi, a club leaderboard, weather readings from CSV to JSON, a wave file sounded and decoded. The imports name the units, and each card compiles as a project over the real sources.</p>
+        <p data-i18n="examples.group.stdlib.lede">Real jobs through std's units: a checksummed payload, a pendulum table, a print queue served by priority, seeded darts estimating pi, a club leaderboard, weather readings from CSV to JSON, a wave file sounded and decoded, a spectrum taken from that wave, a y4m clip built and analyzed for motion. The imports name the units, and each card compiles as a project over the real sources.</p>
         <div class="examples-grid">
         <div class="example-entry">
           <h3 data-example-title="33-transport-checksum.rho">Transport checksum — base64 and CRC-32 together</h3>
@@ -580,6 +580,32 @@
             <figcaption class="code-card-bar">
               <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
               <span class="name">40-image-pipeline.rho</span>
+              <span class="card-expect" data-badge></span>
+              <button class="btn btn-small btn-run" type="button" data-i18n="pg.run">Run</button>
+            </figcaption>
+            <pre class="code"><code><!-- @code --></code></pre>
+            <div class="run-output" data-state="idle" data-i18n="card.idle">Compiles and runs in your browser.</div>
+          </figure>
+        </div>
+        <div class="example-entry">
+          <h3 data-example-title="41-audio-spectrum.rho">An audio spectrum — wav and dsp together</h3>
+          <figure class="code-card" data-example="41-audio-spectrum.rho" data-needs="std/wav std/dsp std/math" data-badge>
+            <figcaption class="code-card-bar">
+              <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="name">41-audio-spectrum.rho</span>
+              <span class="card-expect" data-badge></span>
+              <button class="btn btn-small btn-run" type="button" data-i18n="pg.run">Run</button>
+            </figcaption>
+            <pre class="code"><code><!-- @code --></code></pre>
+            <div class="run-output" data-state="idle" data-i18n="card.idle">Compiles and runs in your browser.</div>
+          </figure>
+        </div>
+        <div class="example-entry">
+          <h3 data-example-title="42-video-motion.rho">Video motion — a y4m stream built and analyzed in memory</h3>
+          <figure class="code-card" data-example="42-video-motion.rho" data-needs="std/video" data-badge>
+            <figcaption class="code-card-bar">
+              <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="name">42-video-motion.rho</span>
               <span class="card-expect" data-badge></span>
               <button class="btn btn-small btn-run" type="button" data-i18n="pg.run">Run</button>
             </figcaption>
