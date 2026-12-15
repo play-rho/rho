@@ -1306,9 +1306,11 @@ describe("website in a real browser", () => {
         "(() => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); return true; })()",
       );
       await page.waitFor("document.querySelector('.search-dialog')?.open === false");
-      // The topbar's search button opens the same dialog.
+      // The topbar's search button opens the same dialog (the explicit
+      // budget matches the Cmd+K wait above: both are UI-readiness waits
+      // that contention may delay, not correctness waits).
       await page.click("#search-open");
-      await page.waitFor("document.querySelector('.search-dialog')?.open === true");
+      await page.waitFor("document.querySelector('.search-dialog')?.open === true", 30000);
       assert.deepEqual(page.problems, []);
     } finally {
       await page.close();
