@@ -456,7 +456,7 @@ describe("rename beside a same-named struct field in another module", () => {
   }
 
   it("renaming the local touches only the local's own occurrences, in either file order", () => {
-    const { dir, mainUri, libUri, main } = project();
+    const { dir, mainUri, main } = project();
     try {
       const h = createHarness();
       h.open(mainUri, main);
@@ -484,7 +484,6 @@ describe("rename beside a same-named struct field in another module", () => {
         assert.match(renamed, /u\.name;/, "the field access does not");
         assert.ok(!renamed.includes("label: "), "no field key renamed");
       }
-      void libUri;
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
