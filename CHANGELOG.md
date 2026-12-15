@@ -447,6 +447,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- The website is re-platformed onto React 19 and React Router v8 with
+  prerender: ten routes (landing, playground, guide, spec, spec/style,
+  interop, examples, std, api, changelog) build to static index.html files
+  under the /rho/ sub-path, one vite chunk per route beside a shared runtime
+  chunk (~110 KB gzip — the honest fixed cost of React, documented in the
+  budget comments; the old single docs.js split so each page loads only
+  itself). Page bodies still come from the same build-time sources — the
+  repo's examples, the std unit sources, `rho doc`'s generator, CHANGELOG.md,
+  the spec markdown — and postprocess throws on any URL that is not
+  relative or does not resolve. The i18n dictionary, the theme toggle, the
+  mobile drawer and Cmd+K search survive as React chrome; the playground
+  page still mounts the framework-free @play-rho/playground engine; the
+  interop page proves @play-rho/vite-plugin by building a real three-file
+  rho project through rhoPlugin() at build time; and /spec/style renders
+  the new style guide. Zero links to markdown sources and zero git-clone
+  copy anywhere — the install story is `npm install -g @play-rho/cli`,
+  `npm install @play-rho/compiler`, `npm install -D @play-rho/vite-plugin`.
 - `rho run --extern [<namespace>=]<module.mjs>` provides the host functions a
   program's extern declarations import, so an `extern "env" fn now() -> f64;`
   program runs from the CLI for the first time. The shim ES module's default
