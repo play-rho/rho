@@ -61,9 +61,9 @@ pub fn hueCode(h: Hue) -> i32 {
 // The absence cell: Option[i32] is number | null to the caller.
 pub fn ratio(v: i32) -> Option[i32] {
   if v != 0 {
-    Some(100 / v)
+    Option::Some(100 / v)
   } else {
-    None
+    Option::None
   }
 }
 
