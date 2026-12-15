@@ -20,7 +20,7 @@
  * separated by nothing but whitespace and comments — is one canonical
  * block: sorted by the import path as written, with no empty lines
  * inside, each comment keeping the import it describes (see
- * `planImportRun`). Everything is still comment-gated: a comment the
+ * `printImportRun`). Everything is still comment-gated: a comment the
  * printer cannot place leaves the source untouched.
  *
  * Zero Node-only dependencies for browser compatibility.
@@ -107,19 +107,16 @@ export interface FormatResult {
   unplacedComments: number;
 }
 
+/** Escapes a string literal's body for its double-quoted spelling. */
+const STRING_ESCAPES: Record<number, string> = { 34: '\\"', 92: "\\\\", 10: "\\n", 13: "\\r", 9: "\\t" };
+
 function escapeString(s: string): string {
   let out = '"';
   for (let i = 0; i < s.length; i++) {
-    const ch = s.charCodeAt(i);
-    if (ch === 34) out += '\\"';
-    else if (ch === 92) out += "\\\\";
-    else if (ch === 10) out += "\\n";
-    else if (ch === 13) out += "\\r";
-    else if (ch === 9) out += "\\t";
-    else out += s[i]!;
+    const esc = STRING_ESCAPES[s.charCodeAt(i)];
+    out += esc !== undefined ? esc : s[i]!;
   }
-  out += '"';
-  return out;
+  return out + '"';
 }
 
 function escapeChar(cp: number): string {
@@ -234,8 +231,8 @@ function startsCommentGroup(
   floor: number,
   unitStart: number,
 ): boolean {
-  if (comment.start < floor || comment.start >= unitStart) return false;
-  return isOwnLine(ctx, comment.start) || sameLine(ctx, floor, comment.start);
+  return comment.start >= floor && comment.start < unitStart &&
+    (isOwnLine(ctx, comment.start) || sameLine(ctx, floor, comment.start));
 }
 
 /**
@@ -837,10 +834,6 @@ function fnText(ctx: FormatContext, fn: FnDecl, level: number): string {
   return wrapParams(head, fn.params, tail, level);
 }
 
-function formatFnDecl(ctx: FormatContext, fn: FnDecl): string {
-  return fnText(ctx, fn, 0);
-}
-
 function formatStructDecl(ctx: FormatContext, s: StructDecl): string {
   const pub = s.isPub ? "pub " : "";
   const tp = formatTypeParams(s.typeParams, s.typeParamBounds);
@@ -923,147 +916,57 @@ function formatImplDecl(ctx: FormatContext, im: ImplDecl): string {
   );
 }
 
-function formatImportDecl(imp: ImportDecl): string {
-  return `import "${imp.path}";`;
-}
-
-/** One import of a run, with the comments the printer attaches to it. */
-interface ImportEntry {
-  imp: ImportDecl;
-  /** Own-line comments printed directly above the import. */
-  leading: CommentToken[];
-  /** Same-line comments printed after the `;`. */
-  trailing: CommentToken[];
-}
+/** One run entry: the import path, its leading comment lines, its same-line comments. */
+type ImportEntry = [path: string, lead: string, tail: string];
 
 /**
- * The print plan for one run of import items. `entries` carries the run in
- * canonical (sorted) order; when a comment in the run cannot be attributed
- * under reordering, `entries` is null and the run keeps its written form
- * byte for byte — the never-lose-a-comment law extended to reordering: the
- * printer never moves a comment whose import it cannot pin down.
- */
-interface ImportRunPlan {
-  entries: ImportEntry[] | null;
-  /** Index of the first comment the run's printer consumes. */
-  firstComment: number;
-  /** Index one past the last comment the run's printer consumes. */
-  endComment: number;
-  /** The run's written form, when the entries cannot be reordered. */
-  frozenText: string | null;
-}
-
-/**
- * Plans one run of import items — consecutive imports the source separates
+ * Prints one run of import items — consecutive imports the source separates
  * by nothing but whitespace and comments. The run sorts by the import path
  * as written, plain lexicographic order (UTF-16 code units — byte order for
  * the ASCII paths rho imports), deterministic and locale-independent; equal
- * paths keep their source order. Comments before the run's first import are
- * the run's header group: the module printer places them above the run, so
- * only comments from the first import on are classified here.
+ * paths keep their source order. The entries print as one block with no
+ * empty lines between them. Comments before the run's first import are the
+ * run's header group: the module printer places them above the run, so the
+ * cursor already sits at the run's first interior comment when it prints,
+ * and only comments from there on are classified here.
  *
  * A comment between two imports describes the import it sits directly
- * above: its whole block must be contiguous and touch the import, and it
- * travels when the import moves. A same-line comment after the `;` stays on
- * its import's line. A block an empty line floats away from the import it
- * would describe cannot be attributed once the run reorders, so the whole
- * run is frozen as written. Returns null when a comment sits inside a
- * declaration — there the printer cannot place the comment at all, and the
- * untouched-source law applies to the whole file.
+ * above: the block must sit directly on the import, and it travels when the
+ * import moves. A same-line comment after the `;` stays on its import's
+ * line. A block an empty line floats away from the import it would describe
+ * cannot be attributed once the run reorders, and a comment inside a
+ * declaration has no line of the block to print on at all — the printer
+ * then leaves the run's comments unconsumed, and `formatResult` answers
+ * with the untouched-source law: the file comes back exactly as written,
+ * comment included. The cursor consumes exactly the run's comments, between
+ * the header group above it and the comments that follow it.
  */
-function planImportRun(ctx: FormatContext, run: ImportDecl[]): ImportRunPlan | null {
-  let idx = 0;
-  while (idx < ctx.comments.length && ctx.comments[idx]!.start < run[0]!.span.start) idx++;
-  const firstComment = idx;
-
-  // A comment inside a declaration has no line of the run's block to print
-  // on: the printer reprints the declaration from the AST, so the comment
-  // cannot be placed and the whole source comes back untouched.
-  {
-    let scan = firstComment;
-    for (const imp of run) {
-      while (scan < ctx.comments.length && ctx.comments[scan]!.start < imp.span.end) {
-        if (ctx.comments[scan]!.start >= imp.span.start) return null;
-        scan++;
-      }
+function printImportRun(ctx: FormatContext, run: ImportDecl[]): string {
+  const cs = ctx.comments;
+  let s = ctx.next;
+  const entries: ImportEntry[] = [];
+  let ambiguous = false;
+  for (const imp of run) {
+    let lead = "", tail = "";
+    while (s < cs.length && cs[s]!.start < imp.span.start) {
+      lead += `${cs[s++]!.text.trim()}\n`;
     }
+    if ((lead && hasBlankLine(ctx, cs[s - 1]!.end, imp.span.start)) ||
+      (s < cs.length && cs[s]!.start < imp.span.end)) {
+      // An empty line floats the block away from the import it would
+      // describe, or a comment sits inside the declaration itself: under
+      // reordering the printer cannot pin the comment to an import.
+      ambiguous = true;
+    }
+    while (s < cs.length && sameLine(ctx, imp.span.end, cs[s]!.start)) {
+      tail += ` ${cs[s++]!.text.trim()}`;
+    }
+    entries.push([imp.path, lead, tail]);
   }
-
-  // The frozen form: the run's source text from its first import through
-  // the last import's same-line trailing comments, and the comments inside
-  // that range, which the printer consumes in one step.
-  const frozen = (): ImportRunPlan => {
-    let scan = firstComment;
-    let sliceEnd = run[run.length - 1]!.span.end;
-    for (const imp of run) {
-      while (scan < ctx.comments.length && ctx.comments[scan]!.start < imp.span.end) scan++;
-      while (scan < ctx.comments.length) {
-        const comment = ctx.comments[scan]!;
-        if (!sameLine(ctx, imp.span.end, comment.start)) break;
-        scan++;
-        sliceEnd = comment.end;
-        if (comment.text.startsWith("//")) break;
-      }
-    }
-    return {
-      entries: null,
-      firstComment,
-      endComment: scan,
-      frozenText: ctx.source.slice(run[0]!.span.start, sliceEnd),
-    };
-  };
-
-  const entries: ImportEntry[] = run.map((imp) => ({ imp, leading: [], trailing: [] }));
-  for (let k = 0; k < run.length; k++) {
-    const imp = run[k]!;
-    const entry = entries[k]!;
-    while (idx < ctx.comments.length && ctx.comments[idx]!.start < imp.span.start) {
-      entry.leading.push(ctx.comments[idx]!);
-      idx++;
-    }
-    if (entry.leading.length > 0) {
-      for (let i = 1; i < entry.leading.length; i++) {
-        if (hasBlankLine(ctx, entry.leading[i - 1]!.end, entry.leading[i]!.start)) return frozen();
-      }
-      const last = entry.leading[entry.leading.length - 1]!;
-      if (hasBlankLine(ctx, last.end, imp.span.start)) return frozen();
-    }
-    while (idx < ctx.comments.length) {
-      const comment = ctx.comments[idx]!;
-      if (!sameLine(ctx, imp.span.end, comment.start)) break;
-      entry.trailing.push(comment);
-      idx++;
-      if (comment.text.startsWith("//")) break;
-    }
-  }
-
-  // Comments after the run's last import describe whatever follows the run;
-  // the module printer places them there, so they are not consumed.
-  entries.sort((a, b) => (a.imp.path < b.imp.path ? -1 : a.imp.path > b.imp.path ? 1 : 0));
-  return { entries, firstComment, endComment: idx, frozenText: null };
-}
-
-/**
- * Prints a planned import run: the entries in sorted order, one block with
- * no empty lines between them — or the run's written form when the plan
- * froze it. The plan classified the run's comments by position; the cursor
- * consumes them here, between the header group the module printer placed
- * above the run and the comments that follow it. A cursor sitting before
- * the run's first comment means the module printer could not attach
- * everything above the run — the source comes back untouched either way,
- * so the cursor is left alone.
- */
-function printImportRun(ctx: FormatContext, plan: ImportRunPlan): string {
-  if (ctx.next === plan.firstComment) ctx.next = plan.endComment;
-  if (plan.frozenText !== null) return plan.frozenText;
-  return plan.entries!
-    .map((entry) => {
-      const lines = entry.leading.map((comment) => comment.text.trimEnd());
-      const trailing = entry.trailing.map((comment) => ` ${comment.text.trimEnd()}`).join("");
-      lines.push(`${formatImportDecl(entry.imp)}${trailing}`);
-      return lines.join("\n");
-    })
-    .join("\n");
+  if (ambiguous) return "";
+  ctx.next = s;
+  entries.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+  return entries.map(([path, lead, tail]) => `${lead}import "${path}";${tail}`).join("\n");
 }
 
 function formatExternDecl(ex: ExternDecl): string {
@@ -1074,10 +977,11 @@ function formatExternDecl(ex: ExternDecl): string {
   return `extern "${ex.module}" fn ${ex.name}${tp}(${formatParams(ex.params)})${ret};`;
 }
 
-function formatItem(ctx: FormatContext, item: Item): string {
+/** Imports print through the run printer; every other item prints here. */
+function formatItem(ctx: FormatContext, item: Exclude<Item, ImportDecl>): string {
   switch (item.kind) {
     case "FnDecl":
-      return formatFnDecl(ctx, item);
+      return fnText(ctx, item, 0);
     case "StructDecl":
       return formatStructDecl(ctx, item);
     case "EnumDecl":
@@ -1086,8 +990,6 @@ function formatItem(ctx: FormatContext, item: Item): string {
       return formatTraitDecl(ctx, item);
     case "ImplDecl":
       return formatImplDecl(ctx, item);
-    case "ImportDecl":
-      return formatImportDecl(item);
     case "ExternDecl":
       return formatExternDecl(item);
   }
@@ -1095,31 +997,26 @@ function formatItem(ctx: FormatContext, item: Item): string {
 
 function formatModule(ctx: FormatContext, mod: Module): string {
   const units: Printable[] = [];
+  const items = mod.items;
   let i = 0;
-  while (i < mod.items.length) {
-    const item = mod.items[i]!;
+  while (i < items.length) {
+    const item = items[i]!;
     if (item.kind !== "ImportDecl") {
       units.push({ span: item.span, print: () => formatItem(ctx, item) });
       i++;
       continue;
     }
-    // A run of import items. Sorted and printed as one block with no empty
+    // A run of import items: sorted and printed as one block with no empty
     // lines inside (the layout law in spec/style.md); a run whose comments
-    // cannot be attributed under reordering keeps its written form.
-    let j = i;
-    while (j < mod.items.length && mod.items[j]!.kind === "ImportDecl") j++;
-    const run = mod.items.slice(i, j) as ImportDecl[];
-    const plan = planImportRun(ctx, run);
-    if (plan === null) {
-      for (const imp of run) {
-        units.push({ span: imp.span, print: () => formatItem(ctx, imp) });
-      }
-    } else {
-      units.push({
-        span: { start: run[0]!.span.start, end: run[run.length - 1]!.span.end },
-        print: () => printImportRun(ctx, plan),
-      });
-    }
+    // cannot be attributed under reordering leaves its comments unplaced,
+    // and the untouched-source law answers for the whole file.
+    let j = i + 1;
+    while (j < items.length && items[j]!.kind === "ImportDecl") j++;
+    const run = items.slice(i, j) as ImportDecl[];
+    units.push({
+      span: { start: run[0]!.span.start, end: run[run.length - 1]!.span.end },
+      print: () => printImportRun(ctx, run),
+    });
     i = j;
   }
   const lines = printUnits(ctx, units, 0, ctx.source.length, -1, "blank");

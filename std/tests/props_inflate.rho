@@ -3,10 +3,8 @@
 // the raw, zlib and gzip wrappers must all give back the input, and the
 // shrinking machinery must reach a minimal failing case when a property
 // deliberately fails.
-import "../props.rho";
-
 import "../inflate.rho";
-
+import "../props.rho";
 import "../text.rho";
 
 fn bytesEq(a: Bytes, b: Bytes) -> bool {

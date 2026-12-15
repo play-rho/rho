@@ -6,7 +6,9 @@ fn apply(f: (i32) -> i32, v: i32) -> i32 {
 
 fn work(n: i32) -> i32 {
   let base = 100;
-  let f = fn(x: i32) -> i32 { x + base };
+  let f = fn(x: i32) -> i32 {
+    x + base
+  };
   let mut acc = 0;
   let mut i = 0;
   while i < n {

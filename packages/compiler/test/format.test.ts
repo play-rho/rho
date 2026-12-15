@@ -617,6 +617,26 @@ describe("formatter: CRLF input", () => {
     assert.equal(second.changed, false, "the converted source is already formatted");
     assert.equal(second.text, result.text);
   });
+
+  it("sorts a CRLF import run to LF, and an unattributable comment leaves the CRLF file alone", () => {
+    // The canonical import block sorts like any other; the line endings go
+    // to LF in the same pass. A comment the reordering cannot attribute is
+    // one the printer cannot place, so the file comes back exactly as
+    // written, CRLF included.
+    const sorted = formatResult('import "b.rho";\r\nimport "a.rho";\r\n\r\nfn main() -> i32 {\r\n  0\r\n}\r\n');
+    assert.deepEqual(sorted.diagnostics, []);
+    assert.equal(sorted.unplacedComments, 0);
+    assert.equal(
+      sorted.text,
+      'import "a.rho";\nimport "b.rho";\n\nfn main() -> i32 {\n  0\n}\n',
+    );
+    const untouchedSrc = 'import "b.rho";\r\n// floats below\r\n\r\nimport "a.rho";\r\nfn main() -> i32 {\r\n  0\r\n}\r\n';
+    const untouched = formatResult(untouchedSrc);
+    assert.deepEqual(untouched.diagnostics, []);
+    assert.ok(untouched.unplacedComments > 0);
+    assert.equal(untouched.changed, false);
+    assert.equal(untouched.text, untouchedSrc, "the file comes back exactly as written");
+  });
 });
 
 describe("formatter: a UTF-8 BOM", () => {
@@ -778,12 +798,14 @@ describe("formatter: import runs", () => {
     assert.equal(format(result.text), result.text, "formatting must be idempotent");
   }
 
-  /** A run the reordering cannot attribute stays byte for byte as written. */
-  function assertRunFrozen(source: string): void {
+  /** A comment the reordering cannot attribute is a comment the printer
+   * cannot place: the untouched-source law answers for the whole file. */
+  function assertRunUntouched(source: string): void {
     const result = formatResult(source);
     assert.deepEqual(result.diagnostics, []);
-    assert.equal(result.unplacedComments, 0);
-    assert.equal(result.text, source, "an unattributable comment keeps the run as written");
+    assert.ok(result.unplacedComments > 0, "the unattributable comment should be reported");
+    assert.equal(result.changed, false);
+    assert.equal(result.text, source, "an unattributable comment keeps the file as written");
     assert.equal(format(source), source, "formatting must be idempotent");
   }
 
@@ -854,15 +876,15 @@ describe("formatter: import runs", () => {
     );
   });
 
-  it("freezes a run whose comment floats between the imports", () => {
-    assertRunFrozen('import "std/wav";\n\n// floating between both\n\nimport "std/dsp";\n');
+  it("leaves the file untouched when a comment floats between the imports", () => {
+    assertRunUntouched('import "std/wav";\n\n// floating between both\n\nimport "std/dsp";\n');
   });
 
-  it("freezes a run when a comment block floats below its import", () => {
-    assertRunFrozen('import "std/wav";\n// wav footnote\n\nimport "std/dsp";\n');
+  it("leaves the file untouched when a comment block floats below its import", () => {
+    assertRunUntouched('import "std/wav";\n// wav footnote\n\nimport "std/dsp";\n');
   });
 
-  it("leaves a comment inside an import statement to the untouched-source law", () => {
+  it("leaves the file untouched when a comment sits inside an import statement", () => {
     assertLeftUntouched('import /* x */ "a.rho";\nimport "b.rho";\n');
   });
 
@@ -896,6 +918,7 @@ describe("formatter: import runs", () => {
   });
 });
 
+describe("format: declarations and expression shapes not exercised elsewhere", () => {
   it("formats an import declaration as its own item", () => {
     assertWellFormatted(
       'import "a.rho";\nfn main() -> i32 {\n  0\n}\n',

@@ -9,7 +9,6 @@
 // it through rho.toml's [dependencies] table).
 
 import "geom/vec.rho";
-
 import "path.rho";
 
 fn main() -> i32 {

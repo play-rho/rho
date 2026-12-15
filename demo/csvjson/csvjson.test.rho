@@ -21,9 +21,7 @@
 // the runtime decoder produces over readLine (see csv.rho's bomSkip).
 
 import "../../std/csv.rho";
-
 import "../../std/json.rho";
-
 import "../shared/srcin.rho";
 
 // Run one CSV source and print the result, errors and all.

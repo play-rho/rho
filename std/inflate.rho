@@ -63,9 +63,8 @@
 // every documented error path.
 // version: 1.0.0
 
-import "hash.rho";
-
 import "bytesio.rho";
+import "hash.rho";
 
 // ---------------------------------------------------------------- errors --
 

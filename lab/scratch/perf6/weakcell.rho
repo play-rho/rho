@@ -15,9 +15,9 @@ fn main() -> i32 {
   match weak_upgrade(w) {
     Some(s) => {
       return total + s.len();
-    }
+    },
     None => {
       return -1;
-    }
+    },
   }
 }

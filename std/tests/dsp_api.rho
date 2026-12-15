@@ -5,7 +5,6 @@
 // RBJ biquads' impulse and frequency-response sanity, and every
 // documented error path. One line per case.
 import "../dsp.rho";
-
 import "../math.rho";
 
 // One seeded pseudo-random f64 in [-1, 1) (the LCG the binary drivers use).

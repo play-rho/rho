@@ -3,13 +3,10 @@
 // hand-crafted error path (each verified against Node's zlib first), and
 // the stored-compressor round-trips on small payloads.
 // One line per case: "ok len=<n> crc=<crc32 hex>" or "err <msg>@<pos>".
-import "../inflate.rho";
-
 import "../base64.rho";
-
 import "../hash.rho";
-
 import "../hex.rho";
+import "../inflate.rho";
 
 fn show(r: Result[Bytes, inflate::InflateErr]) -> string {
   match r {

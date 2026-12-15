@@ -9,9 +9,8 @@
 // the odd-shaped draws past 2^64 do not, so the card computes every
 // count the same way — exactly, over std/bigint's magnitudes — through
 // the local comb module.
-import "std/bigint";
-
 import "comb.rho";
+import "std/bigint";
 
 fn main() -> i32 {
   println("pick 6 of 49  : ${comb::text(49, 6)} ways, 1 in ${comb::text(49, 6)}");

@@ -59,9 +59,10 @@ through `rho build --web`.
   and the statement) travels with it, and a same-line comment stays on
   its import's line. Comments above the run's first import describe the
   run, so they stay above it. A comment an empty line floats between
-  the imports cannot be attributed once the run reorders — the
-  formatter leaves that whole run exactly as written rather than move
-  a comment it cannot pin down, and it never drops one.
+  the imports — or one sitting inside a declaration — cannot be
+  attributed once the run reorders: the formatter treats it as a
+  comment it cannot place and leaves the file exactly as written,
+  never dropping or moving one.
 - Each file imports what it uses; there is no re-export, and import
   cycles are compile errors. Anything another file should reach is
   `pub` and qualified at the use site (`geom::Vec::scale`).

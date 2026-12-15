@@ -54,7 +54,6 @@
 // version: 1.0.0
 
 import "bytesio.rho";
-
 import "hex.rho";
 
 // One parse failure: message plus the 1-based line and byte column of

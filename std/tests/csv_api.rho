@@ -5,9 +5,7 @@
 // recordCount/fieldCount/fieldBytes access, and both writers with
 // in-driver round trips. JS asserts the exact lines.
 import "../csv.rho";
-
 import "../hex.rho";
-
 import "../json.rho";
 
 // Build document bytes from a source string (scalars pushed as values;

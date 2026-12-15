@@ -7,7 +7,6 @@
 // these lines and additionally replays a generated 2000-operation grid
 // against a JS Map with sorted keys.
 import "../omap.rho";
-
 import "../text.rho";
 
 fn lessI32(a: i32, b: i32) -> bool {

@@ -45,13 +45,9 @@
 // ASCII appear as \u{XX} escapes.
 
 import "../../std/bytesio.rho";
-
 import "../../std/hex.rho";
-
 import "../../std/json.rho";
-
 import "../../std/text.rho";
-
 import "../shared/srcin.rho";
 
 // --------------------------------------------------------------- tokens --
