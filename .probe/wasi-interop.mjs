@@ -8,7 +8,7 @@
 //              pub fn, memory, __rho_live_objects (plus rho_abi_alloc/
 //              rho_abi_free for the rich boundary); imports exactly the
 //              WASI preview1 calls its shape needs (proc_exit, fd_write);
-//              custom sections `name` and `rho_abi` (version 4); a .d.ts
+//              custom sections `name` and `rho_abi` (version 5); a .d.ts
 //              beside it declaring every pub fn and none of the plumbing.
 //   2. wasmtime   `rho run --wasmtime` and plain `wasmtime run` (no flags)
 //              both execute it: the stdout lines land, the process exit
@@ -38,7 +38,14 @@
 //              into the import object, and the callback round-trips.
 //   7. library  a build with no main imports nothing at all: it
 //              instantiates from the EMPTY import object.
-//   8. package  `rho package` (dts = true) ships the module, the sources,
+//   8. std      `import "std/json";` flattens at COMPILE time: the built
+//              artifact's import section is still only the WASI its shape
+//              needs, and the same bytes run under rho run --wasmtime,
+//              plain wasmtime, node:wasi and the browser shim with
+//              identical output and exit status. An `oom = "hook"` build
+//              of the same source imports the nonstandard `rho.oom`, and
+//              plain wasmtime refuses it by name.
+//   9. package  `rho package` (dts = true) ships the module, the sources,
 //              the manifest and the declarations; the archive unpacks into
 //              a project that rebuilds byte-identically.
 //
@@ -145,7 +152,7 @@ try {
   }
   check("custom sections carry `name` and `rho_abi`",
     custom.includes("name") && custom.includes("rho_abi"), `got ${custom.join(", ")}`);
-  check("rho_abi section names format version 4", readRhoAbiVersion(wasm) === 4,
+  check("rho_abi section names format version 5", readRhoAbiVersion(wasm) === 5,
     `got ${readRhoAbiVersion(wasm)}`);
 
   const dts = readFileSync(dtsPath, "utf8");
@@ -384,8 +391,110 @@ try {
   const { instance: libInstance } = await WebAssembly.instantiate(libWasm, {});
   check("it instantiates from the EMPTY import object and answers", libInstance.exports.one() === 1);
 
-  // ================================================================ 8. package
-  console.log("[8] rho package ships and rebuilds");
+  // ================================================================ 8. std
+  console.log("[8] std imports flatten at compile time — the artifact story holds");
+  // A single-file program (no manifest) importing std units: the builtin
+  // `std` dependency every host registers, exactly the import a project's
+  // root writes. The program prints through std and returns 7, so every
+  // engine leg can pin both the stdout line and the relayed exit status.
+  const stdDir = join(work, "std-app");
+  mkdirSync(stdDir, { recursive: true });
+  writeFileSync(
+    join(stdDir, "app.rho"),
+    [
+      'import "std/json";',
+      "",
+      "fn main() -> i32 {",
+      '  match json::parse("[3, 14, 159]".intoBytes()) {',
+      "    Result::Ok(v) => {",
+      "      let mut total = 0;",
+      "      let mut i = 0;",
+      "      while i < json::arrLen(v) {",
+      "        let item = match json::at(v, i) {",
+      "          Some(x) => x,",
+      "          None => json::Json::Null,",
+      "        };",
+      "        let n = match json::asInt(item) {",
+      "          Some(n) => n,",
+      "          None => 0i64,",
+      "        };",
+      "        total += n as i32;",
+      "        i += 1;",
+      "      }",
+      '      println("std ready: ${total}");',
+      "    },",
+      '    Result::Err(_) => println("parse failed"),',
+      "  }",
+      "  7",
+      "}",
+      "",
+    ].join("\n"),
+  );
+  const stdBuilt = rho(stdDir, "build", "app.rho", "-o", "app.wasm");
+  check("a single-file build with std imports compiles", stdBuilt.status === 0, stdBuilt.stderr);
+  const stdWasm = readFileSync(join(stdDir, "app.wasm"));
+  const stdImports = WebAssembly.Module.imports(new WebAssembly.Module(stdWasm)).map((i) => `${i.module}.${i.name}`);
+  stdImports.sort();
+  check(
+    "the std-importing artifact still imports only the WASI its shape needs (proc_exit, fd_write)",
+    JSON.stringify(stdImports) === JSON.stringify(["wasi_snapshot_preview1.fd_write", "wasi_snapshot_preview1.proc_exit"]),
+    `got ${stdImports.join(", ")}`,
+  );
+
+  if (hasWasmtime) {
+    const stdRun = rho(stdDir, "run", "app.rho", "--wasmtime");
+    check("rho run --wasmtime prints the std program's line", stdRun.stdout.includes("std ready: 176"), stdRun.stdout);
+    check("rho run --wasmtime relays its 7", stdRun.status === 7, `got ${stdRun.status}`);
+    const stdPlain = spawnSync("wasmtime", ["run", join(stdDir, "app.wasm")], { encoding: "utf8" });
+    if (stdPlain.error) throw stdPlain.error;
+    check("plain `wasmtime run` (no flags) prints the same line", stdPlain.stdout.includes("std ready: 176"), stdPlain.stdout);
+    check("plain `wasmtime run` exits with the same 7", stdPlain.status === 7, `got ${stdPlain.status}`);
+  }
+
+  const stdChild = join(work, "wasi-std-host.mjs");
+  writeFileSync(stdChild, `import { WASI } from "node:wasi";
+import { readFileSync } from "node:fs";
+const wasm = readFileSync(process.argv[2]);
+const wasi = new WASI({ version: "preview1", returnOnExit: true });
+const { instance } = await WebAssembly.instantiate(wasm, wasi.getImportObject());
+try {
+  process.exitCode = wasi.start(instance) ?? 0;
+} catch (error) {
+  console.error(error);
+  process.exitCode = 1;
+}
+`);
+  const stdWasiRun = spawnSync(process.execPath, [stdChild, join(stdDir, "app.wasm")], { encoding: "utf8" });
+  if (stdWasiRun.error) throw stdWasiRun.error;
+  check("plain node:wasi (no rho code) prints the same line", stdWasiRun.stdout.includes("std ready: 176"), JSON.stringify(stdWasiRun.stdout));
+  check("plain node:wasi exits with the same 7", stdWasiRun.status === 7, `got ${stdWasiRun.status}; stderr: ${stdWasiRun.stderr}`);
+
+  const stdPrinted = [];
+  const stdInstance = await instantiateRho(stdWasm.slice(), (text) => stdPrinted.push(text));
+  check("the browser shim answers the same bytes: main() === 7, line printed",
+    stdInstance.exports.main() === 7 && stdPrinted.join("").includes("std ready: 176"));
+  check("the browser shim's heap balances to 0", stdInstance.exports.__rho_live_objects() === 0);
+
+  // The one nonstandard import, and the honest refusal: an `oom = "hook"`
+  // build of the same source imports rho.oom, and plain wasmtime cannot
+  // load it — the error names the import. (The in-process refusal,
+  // `rho run --wasmtime` exiting before any spawn, is the CLI suite's pin.)
+  const hookBuilt = rho(stdDir, "build", "app.rho", "-o", "hook.wasm", "--oom-hook");
+  check("the same source builds with --oom-hook", hookBuilt.status === 0, hookBuilt.stderr);
+  const hookWasm = readFileSync(join(stdDir, "hook.wasm"));
+  const hookImports = WebAssembly.Module.imports(new WebAssembly.Module(hookWasm)).map((i) => `${i.module}.${i.name}`);
+  check("the hook build imports rho.oom beside the WASI surface",
+    hookImports.includes("rho.oom"), hookImports.join(", "));
+  if (hasWasmtime) {
+    const hookPlain = spawnSync("wasmtime", ["run", join(stdDir, "hook.wasm")], { encoding: "utf8" });
+    if (hookPlain.error) throw hookPlain.error;
+    check("plain wasmtime refuses the hook build, naming rho::oom",
+      hookPlain.status !== 0 && hookPlain.stderr.includes("rho::oom"),
+      `status ${hookPlain.status}, stderr: ${hookPlain.stderr.slice(0, 120)}`);
+  }
+
+  // ================================================================ 9. package
+  console.log("[9] rho package ships and rebuilds");
   // dts = true is the library-author switch: the archive carries the
   // declarations generated fresh from the module.
   writeFileSync(join(app, "rho.toml"), readFileSync(join(app, "rho.toml"), "utf8") + "\n[build]\ndts = true\n");

@@ -1195,6 +1195,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   law `text::substring` spells for character indices. The driver pins the
   stability proof, the aliasing view, the empty laws, and the untouched
   inputs; the unit version bumps to 1.1.0 (fmt joins it).
+- The std side of the module×WASI story is pinned at every leg and stated
+  where a reader meets it. The interop probe builds a single-file program
+  importing `std/json` with the real CLI and runs the same bytes four ways —
+  `rho run --wasmtime`, plain `wasmtime run` (no flags), plain node:wasi and
+  the browser shim — pinning the same stdout line and exit status from each
+  plus the artifact's import section (only the WASI its shape needs), and it
+  now also pins the honest refusal: a `--oom-hook` build of the same source
+  imports `rho.oom`, and plain wasmtime cannot load it, naming `rho::oom`
+  (`rho run --wasmtime` refuses the same module before any spawn — the CLI
+  suite's existing pin). The CLI suite adds the same law at its own level:
+  the std-importing scaffold's artifact runs under plain wasmtime, and
+  single-file `rho run`/`rho test --wasmtime` resolve std exactly as the
+  manifest flow does. The vite plugin's suite pins the `stdRoot` modes on
+  the dev-server path too (a vendored root serves, `null` fails naming
+  `std/json`), beside the existing build and browser pins.
+  `spec/overview.md` §7 now states the std law in place — imports flatten
+  at compile time, so a std-using program is not a special case downstream —
+  and the guide's modules section carries the same paragraph in English and
+  Chinese.
 
 ### Changed
 
@@ -1703,6 +1722,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- The WASI interop probe's `rho_abi` pin still named format version 4 after
+  the composite-boundary bump moved the format to version 5, so
+  `.probe/wasi-interop.mjs` exited red — 43 of 44 checks green, the one
+  failure the stale claim itself — since that change landed. The pin now
+  reads the version the compiler actually emits, and the probe reports all
+  green again.
 - The language server's missing-import quickfix no longer treats the
   toolchain's builtin `std` as a suggestion root. It rides along in every
   project automatically, so its generic names (normalize, trim, sort, ...)

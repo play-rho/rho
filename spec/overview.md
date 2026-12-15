@@ -959,9 +959,12 @@ and renumbering keeps messages byte-identical — the pins assert both.
 - **0.1: close the gaps.** Output, strings, generic types, closures, `for` loops,
   multi-file programs, tuples, the predefined operator traits, `for` directly over a
   `Map`, and `dyn Trait` trait objects have landed, each with its tests; the CLI grew
-  manifest-based projects (`rho init`, `rho package`) with path dependencies, the
-  language grew indexing sugar, loop labels and `for` with an index, and the packages
-  publish to npm.
+  manifest-based projects (`rho init`, `rho package`) with path dependencies — the
+  toolchain's std included as the builtin dependency every host registers, so
+  `import "std/json";` works in the CLI, the language server and browser bundles
+  alike — the language grew indexing sugar, loop labels and `for` with an index, and
+  the packages are prepared for npm (pack-level release gate; publishing
+  awaits the owner's word).
 - **0.2: compile rho with rho.** Once the language stops moving, the compiler is rewritten
   in rho and compiles itself to WebAssembly.
 
@@ -978,7 +981,10 @@ WASI calls the import section names understands the whole module.
 
 Inside a project — the manifest, the root file, the imported files and the path
 dependencies (§4) — the compiler flattens every reachable file into one module.
-The root file is the module's public surface:
+The toolchain's std rides the same law: `import "std/json";` routes into the
+std directory the host ships (§4's builtin dependency), and its units flatten
+in like any other import — nothing std-specific survives into the module. The
+root file is the module's public surface:
 
 - A root `main` becomes two exports: `main` itself, and `_start`, a
   WASI-command wrapper that calls `main` and relays a status-returning `main`'s
@@ -1012,6 +1018,14 @@ A library build — no `main` anywhere — exports its `pub fns` and those helpe
 and nothing else: no `_start`, and no WASI imports at all, so it instantiates
 from the empty import object.
 
+Because every import — std included — resolves at compile time, a std-using
+program is not a special case downstream: its import section names only the
+WASI calls its own shape needs, and the same bytes run in every engine below
+with the same output and exit status. `.probe/wasi-interop.mjs` builds such a
+program with the real CLI and pins it under `rho run --wasmtime`, plain
+`wasmtime run`, node:wasi and the browser shim; the CLI suite pins the same
+flow through `rho run`/`rho test --wasmtime` on std-importing sources.
+
 ### What a module imports
 
 The import section names only what the module's shape actually needs, all of it
@@ -1029,10 +1043,11 @@ The default out-of-memory report needs no import: the module fills its trap
 record and traps, the way any other runtime failure reports. `oom = "hook"` is
 the opt-in that trades that trap for a catchable host throw — and because it is
 not a WASI call, a hook-built module runs only in-process: `rho run --wasmtime`
-refuses it by name, and plain wasmtime cannot load it. The hook-built module
-imports `rho.oom` and nothing else in the `rho` namespace; a default-built
-module imports nothing there, so no host ever needs a `rho` import object
-unless it asked for the hook.
+refuses it before any engine is spawned, and plain `wasmtime run` cannot load
+it — its loader reports `unknown import: rho::oom has not been defined` (pinned
+in the probe). The hook-built module imports `rho.oom` and nothing else in the
+`rho` namespace; a default-built module imports nothing there, so no host ever
+needs a `rho` import object unless it asked for the hook.
 
 An `extern` declaration is not WASI: it rides the import section under the
 (module, field) pair the source wrote (`extern "env" fn scale(...)` imports
@@ -1058,12 +1073,19 @@ the page, and the playground's export calls ride the same worker.
 `rho build --web` generates a typed ES-module glue (`load()` plus one validated
 method per export) built on the same shim, with the WASI shims embedded exactly
 when the module's import section names them. The browser consumes glue, shim,
-or raw `WebAssembly.instantiate` — all three are the same contract.
+or raw `WebAssembly.instantiate` — all three are the same contract. A vite app
+takes the packaged form of the same story: `@play-rho/vite-plugin` compiles
+each `.rho` import with the builtin std dependency registered (so
+`import "std/json";` resolves into the std directory `@play-rho/cli` ships),
+its `stdRoot` option points that builtin at a vendored std or turns it off
+(`null`), and the dev server compiles through the same code path as the
+build — pinned in the plugin's suite, default and both options, dev included.
 
 ### The native recipe
 
 The same artifact runs natively three ways (`.probe/wasi-interop.mjs` proves
-all three end to end, through the real CLI):
+all three end to end, through the real CLI — a std-importing program included,
+each engine pinned to the same stdout line and exit status):
 
 - **Plain wasmtime** — `wasmtime run module.wasm`, no linker flags: a
   default-built module imports only standard WASI, so this is the contract, not
