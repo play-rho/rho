@@ -488,12 +488,14 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
         await page.waitFor("document.querySelector('#nav-toggle').getAttribute('aria-expanded') === 'true'");
       }],
       ["chrome-search", "/", 1280, 900, "dark", async (page) => {
+        await page.waitFor("document.documentElement.dataset.i18nReady === 'true'");
         await page.evaluate(
           "(() => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', metaKey: true, bubbles: true, cancelable: true })); return true; })()",
         );
         await page.waitFor("document.querySelector('.search-dialog')?.open === true");
       }],
       ["chrome-search-results", "/guide/", 1280, 900, "dark", async (page) => {
+        await page.waitFor("document.documentElement.dataset.i18nReady === 'true'");
         await page.evaluate(
           "(() => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', metaKey: true, bubbles: true, cancelable: true })); return true; })()",
         );
