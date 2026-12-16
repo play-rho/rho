@@ -7,6 +7,40 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- Nine showcased programs take `examples/` to full standard-library
+  coverage — one example per previously unexampled unit, each with
+  verified `// expect:`/`// expect-print:` headers, a gallery card with
+  bilingual titles, and a `data-needs` list covering its import closure:
+  `54-bits.rho` (pack a 3/12/1-bit wire header MSB- and LSB-first and
+  read the fields back at their bit positions), `55-bitset.rho` (a sieve
+  of Eratosthenes as a presence map: set/count, complement over the
+  allocated span, intersection to trim the universe, `bits()` as the
+  ascending iteration, structural `==`), `56-checked.rho` (overflow as a
+  value — a growth loop stops at the first `None`, and the same product
+  shows wrapping, saturating and the `MIN / -1` division the raw `/`
+  traps on), `57-hex.rho` (encode/decode round trip plus the strict
+  decoder's located rejections), `58-ini.rho` (parse a config, walk the
+  plan for a value, and the two writers — JSON document and normalized
+  INI, proven a fixed point), `59-props.rho` (a passing property over 200
+  seeded pair draws, then a failing one whose custom generator's shrink
+  halves its case to the floor), `60-test.rho` (a green suite and a
+  deliberately broken one, pinning the failure-line format and the
+  exit-code law), and `61-time.rho` (civil date/epoch-day round trips,
+  canonical durations split by `divModBy`, RFC 3339 format/parse — all
+  pure, no host clock).
+- `examples/62-extern-clock.rho` is the first runnable extern showcase:
+  it declares the two `rho_clock` externs itself (no std import, so the
+  module's only imports are that pair plus WASI), and pins only the laws
+  an honest host keeps — monotonic ordering and a non-negative span,
+  a finite wall reading past a fixed moment — never a raw reading. The
+  harness grew to match: an example may declare
+  `// externs: <namespaces>` in its metadata header, and
+  `tools/examples.test.mjs` binds each named namespace from a host-side
+  function table (`performance.now()`/`Date.now()` for `rho_clock`,
+  the same pair the compiler ships) before instantiating; a namespace
+  without a table fails the test with a pointer at the table instead of
+  a silent zero. The gallery's playground-link count pin moves 53 -> 62
+  with the nine new cards.
 - Two showcased programs close the last feature-coverage holes in
   `examples/`: `52-function-overloads.rho` teaches the overload set as
   its own topic (resolution by argument count then exact parameter

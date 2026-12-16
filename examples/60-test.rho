@@ -1,0 +1,37 @@
+// title: std/test — a suite that records, reports and exits
+// expect: 0
+// expect-print: green: checked=3 failed=false report empty=true
+// expect-print: a failing suite records instead of stopping:
+// expect-print: floor of 7/2: want 4, got 3
+// expect-print: greeting: want "hello", got "hullo"
+// expect-print: so its exit code would be 1
+
+// A Suite accumulates checks as an ordinary value: every eq* check
+// records a failure LINE and returns the suite, so a table of asserts
+// reads flat and nothing stops early. report() joins the failure lines
+// (empty while green), and exitCode(s) is the status main returns —
+// 0 when every check passed, 1 when any failed. This program shows a
+// green suite, then a deliberately broken one for the message format,
+// and returns the green suite's status.
+import "std/test";
+
+fn main() -> i32 {
+  let mut good = test::suiteNew();
+  good = test::eqI32(good, "floor of 7/2", 3, 7 / 2);
+  good = test::eqI64(good, "wide sum", 5000000000, 2500000000 + 2500000000);
+  good = test::approx(good, "sin(0) is 0", 0.0, 0.0, 4, 1e-9);
+  println("green: checked=${test::checked(good)} failed=${test::failed(good)} report empty=${test::report(good) == ""}");
+
+  // The same checks, deliberately wrong: the suite keeps going and
+  // keeps the lines, which is exactly what a failing run should hand
+  // back — labels with the want/got pair.
+  let mut bad = test::suiteNew();
+  bad = test::eqI32(bad, "floor of 7/2", 4, 7 / 2);
+  bad = test::eqStr(bad, "greeting", "hello", "hullo");
+  println("a failing suite records instead of stopping:");
+  println(test::report(bad));
+  println("so its exit code would be ${test::exitCode(bad)}");
+
+  // A runner returns this: zero while everything holds.
+  test::exitCode(good)
+}

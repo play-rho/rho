@@ -1,0 +1,66 @@
+// title: std/time — civil dates and durations with no host clock
+// expect: 1221
+// expect-print: leap 2024 true, 1900 false, 2000 true; Feb: 29 then 28
+// expect-print: 2026-12-17 is day 20804 since the epoch, and back again: true
+// expect-print: noon UTC: 2026-12-17 12:0:0, stamp 2026-12-17T12:00:00.250Z
+// expect-print: parsed back: instant matches, 250 ms: true
+// expect-print: a 90500 ms lesson: 1 min + a 30 s remainder
+// expect-print: negative durations are values: true for -5s, MAX+1s None is true
+
+// std/time never reads a host clock — it is calendar and duration
+// arithmetic, pure and total: civil dates to epoch days and back
+// (Hinnant's era algorithm), the 4-100-400 leap rule, canonical
+// durations that split into whole pieces, and RFC 3339 formatting and
+// strict parsing. The wall-clock reads live in std/clock, on top.
+import "std/time";
+
+fn main() -> i32 {
+  // The leap rule and the month lengths fall out of the same arithmetic.
+  println("leap 2024 ${time::isLeapYear(2024)}, 1900 ${time::isLeapYear(1900)}, 2000 ${time::isLeapYear(2000)}; Feb: ${time::daysInMonth(2024, 2)} then ${time::daysInMonth(2023, 2)}");
+
+  // Civil -> epoch days -> civil: the round trip is exact, and the
+  // negative direction works below 1970 the same way.
+  let days = time::daysFromCivil(2026, 12, 17);
+  let (y, m, d) = time::civilFromDays(days);
+  println(
+    "2026-12-17 is day ${days} since the epoch, and back again: ${y == 2026 && m == 12 && d == 17}",
+  );
+
+  // An instant is seconds since the epoch; the civil view splits it
+  // (plain ints here — the RFC form is where padding happens).
+  let noon = days * 86400 + 12 * 3600;
+  let c = time::civilUtc(noon);
+  let stamp = time::formatRfc3339(noon, 250);
+  println(
+    "noon UTC: ${c.year}-${c.month}-${c.day} ${c.hour}:${c.minute}:${c.second}, stamp ${stamp}",
+  );
+
+  // Parsing is the checked inverse: it answers the absolute instant
+  // (offsets already subtracted) plus the millisecond fraction.
+  let parsed = match time::parseRfc3339(stamp) {
+    Result::Ok((secs, ms)) => secs == noon && ms == 250,
+    Result::Err(_) => false,
+  };
+  println("parsed back: instant matches, 250 ms: ${parsed}");
+
+  // Durations are canonical (0 <= nanos < 1e9, sign in the seconds):
+  // 90500 ms splits into whole minutes plus a clean remainder.
+  let lesson = time::ofMillis(90500);
+  let (whole, rest) = time::divModBy(lesson, 60);
+  println("a 90500 ms lesson: ${whole} min + a ${rest.seconds} s remainder");
+
+  // Arithmetic stays a value: negative durations are fine, and the
+  // checked add says None exactly when the result leaves i64 seconds.
+  let over = match time::addChecked(time::ofSeconds(9223372036854775807), time::ofSeconds(1)) {
+    Option::Some(_) => false,
+    Option::None => true,
+  };
+  println("negative durations are values: ${time::isNegative(time::ofSeconds(-5))} for -5s, MAX+1s None is ${over}");
+
+  // 12 months of shape and a proven round trip.
+  if time::daysFromCivil(y, m, d) == days && parsed && whole == 1 {
+    12 * 100 + 21
+  } else {
+    -1
+  }
+}

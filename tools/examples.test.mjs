@@ -23,19 +23,44 @@ const playground = listExamples(EXAMPLES_DIR);
 const bench = listExamples(fileURLToPath(new URL("../examples/bench/", import.meta.url)));
 
 /**
+ * The host-side extern tables: one function group per namespace an example
+ * may declare itself (`// externs: rho_clock`). The rho_clock pair is the
+ * same table the compiler ships as the default host clock — `performance`
+ * and `Date` are web standards Node also exposes — so a designated example
+ * instantiates exactly the way `rho run` would bind it. A namespace named
+ * in a header but missing here is a test-authoring error, not a silent
+ * zero: the engine's own missing-import refusal is the honest answer, and
+ * the loud error below points at the table instead.
+ */
+const HOST_EXTERN_TABLES = {
+  rho_clock: {
+    monotonicMs: () => performance.now(),
+    wallEpochMs: () => Date.now(),
+  },
+};
+
+/**
  * The harness plays the host: the built-in clock group binds exactly when a
- * program's wasm declares `rho_clock` (the pair std/clock wraps), and every
+ * program's wasm declares `rho_clock` (the pair std/clock wraps), a header
+ * that names namespaces adds those groups from the tables above, and every
  * other program instantiates exactly as before.
  */
-async function instantiate(wasm) {
+async function instantiate(wasm, externs = undefined) {
   const stdout = { text: "" };
+  const groups = { ...(rhoClockGroupFor(wasm) ?? {}) };
+  for (const ns of externs ?? []) {
+    const table = HOST_EXTERN_TABLES[ns];
+    assert.ok(table !== undefined, `no host table for extern namespace '${ns}' — add one to HOST_EXTERN_TABLES`);
+    groups[ns] = { ...(groups[ns] ?? {}), ...table };
+  }
+  const imports = Object.keys(groups).length > 0 ? { imports: groups } : undefined;
   const instance = await instantiateRho(
     wasm.slice(),
     (chunk, fd) => {
       if (fd === 1) stdout.text += chunk;
     },
     undefined,
-    { imports: rhoClockGroupFor(wasm) },
+    imports,
   );
   const result = instance.exports.main();
   const live = instance.exports.__rho_live_objects();
@@ -66,7 +91,7 @@ function builtinStdScopes(projectDir) {
   return [{ dir: projectDir, dependencies: [{ name: "std", root: STD_DIR }] }];
 }
 
-async function run(text, file) {
+async function run(text, file, externs) {
   const compiled = compile(text, {
     path: join(EXAMPLES_DIR, file),
     resolve: resolveExampleImport,
@@ -78,7 +103,7 @@ async function run(text, file) {
     `compile failed:\n${compiled.diagnostics.map((d) => `${d.severity}: ${d.message}`).join("\n")}`,
   );
   assert.equal(compiled.rcVerify?.ok, true, "RC balance verification failed");
-  return { ...(await instantiate(compiled.wasm)), wasmBytes: compiled.wasm.length };
+  return { ...(await instantiate(compiled.wasm, externs)), wasmBytes: compiled.wasm.length };
 }
 
 describe("showcased examples (examples/)", () => {
@@ -89,7 +114,7 @@ describe("showcased examples (examples/)", () => {
 
   for (const example of [...playground, ...bench]) {
     it(`${example.file}: compiles, returns the documented value, leaks nothing, is formatter-clean`, async () => {
-      const { result, live } = await run(example.text, example.file);
+      const { result, live } = await run(example.text, example.file, example.externs);
       assert.equal(String(result), example.expect);
       assert.equal(live, 0, "__rho_live_objects() must be 0 after main() returns");
       assert.equal(
@@ -100,7 +125,7 @@ describe("showcased examples (examples/)", () => {
     });
     if (example.expectPrint !== undefined) {
       it(`${example.file}: prints exactly the lines in its // expect-print: header`, async () => {
-        const { stdout } = await run(example.text, example.file);
+        const { stdout } = await run(example.text, example.file, example.externs);
         assert.equal(stdout, example.expectPrint.join("\n") + "\n");
       });
     }
