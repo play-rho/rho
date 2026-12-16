@@ -452,6 +452,21 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
             `(() => { window.rhoPlayground.editor.setCaret(${caret}); window.rhoPlayground.editor.openCompletions(); return true; })()`,
           );
           await page.waitFor("document.querySelector('.cm-tooltip-autocomplete') !== null");
+          // The layout's reading order as pixels — code, input, actions,
+          // outputs — recorded beside the pictures for the visual check.
+          const geometry = await page.evaluate(
+            `(() => {
+              const row = (sel) => {
+                const node = document.querySelector(sel);
+                if (node === null) return sel + " -";
+                const r = node.getBoundingClientRect();
+                return sel + " " + Math.round(r.top + window.scrollY) + "+" + Math.round(r.height);
+              };
+              return ["#editor", "#stdin-box", ".pg-actions", "#status", "#output", "#diagnostics", ".pg-side"]
+                .map(row).join("  ");
+            })()`,
+          );
+          console.log(`${name}: layout ${geometry}`);
         }
         await page.screenshot(join(out, `${name}.png`));
         if (region !== undefined) {

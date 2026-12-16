@@ -7,11 +7,12 @@
  * visitor types. Programs themselves run in a worker (see `runner.ts`), so
  * one that never returns cannot freeze the page.
  *
- * The topbar's controls (the example select, the format/rename/download/run
- * buttons, the program input, the status line) render as static React
- * shells; this engine owns them from the mount on — React never touches
- * their children after the first render, so the imperative updates stand.
- * The worker and its time limit are unchanged from the hand-rolled build.
+ * The page's controls (the example select, the format/rename/download/run
+ * buttons, the program input, the status line) render as static markup in
+ * the page's own fragment; this engine owns them from the mount on — React
+ * never touches the fragment after the first render, so the imperative
+ * updates stand. The worker and its time limit are unchanged from the
+ * hand-rolled build.
  */
 
 import {
@@ -177,13 +178,13 @@ export function mountPlayground(examples: PlaygroundExample[]): void {
 
   /**
    * Program input (stdin): the bytes a program's readLine() calls receive,
-   * served as one chunk followed by end of input. The textarea sits in the
-   * editor column of the page's own fragment (an input belongs beside the
-   * editor it feeds, not among the topbar's buttons); the engine reads and
-   * relabels it. Beside the label sits the file half: Load file (or a drop
-   * onto the strip) hands a visitor's image or audio file to the program
-   * through the same stdin — as base64 text, per stdin-file.ts's transport —
-   * and the mode hint names which half is live.
+   * served as one chunk followed by end of input. The panel sits below the
+   * editor in the page's own fragment (an input belongs to the code it
+   * feeds); the engine reads and relabels it. The panel's label row carries
+   * the file half: Load file (or a drop onto the panel) hands a visitor's
+   * image or audio file to the program through the same stdin — as base64
+   * text, per stdin-file.ts's transport — and the mode hint names which
+   * half is live.
    */
   const stdin = byId<HTMLTextAreaElement>("stdin");
   stdin.spellcheck = false;

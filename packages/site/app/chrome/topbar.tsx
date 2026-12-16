@@ -203,13 +203,12 @@ function hoverDevice(): boolean {
 }
 
 /**
- * The topbar. On the playground it renders the app's own controls (the
- * example select, the format/rename/download/run buttons and the status
- * line) as static shells — the playground engine, mounted by the page,
- * owns their state and options; React never touches their children after
- * the first render, so the engine's imperative updates stand. The program
- * input (stdin) is not here: it sits with the editor it feeds, in the
- * page's own fragment (src/playground/index.html).
+ * The topbar. On the playground it carries only the brand and the shared
+ * tools (search, theme, language): every control the page drives — the
+ * example picker, the format/rename/download/run buttons, the status line
+ * and the program input — lives in the page's own fragment
+ * (src/playground/index.html), below the code it acts on. The playground
+ * engine, mounted by the page, owns those nodes from the mount on.
  */
 export function Topbar({ page }: { page: PageId }) {
   const { t } = useI18n();
@@ -272,35 +271,12 @@ export function Topbar({ page }: { page: PageId }) {
 
   return (
     <header className={`topbar${navOpen ? " nav-open" : ""}`}>
-      <div className={isPlayground ? "wrap pg-bar" : "wrap"}>
+      <div className="wrap">
         <a className="brand" href={prefix}>
           <span className="glyph">ρ</span>rho
           {isPlayground ? undefined : <span className="tag">{SITE_VERSION_TAG}</span>}
         </a>
-        {isPlayground ? (
-          <>
-            <label className="visually-hidden" htmlFor="example" data-i18n="pg.example">
-              Example program
-            </label>
-            <select className="select" id="example" aria-label={t("pg.example")} data-i18n-attr="aria-label:pg.example" />
-            <span className="spacer" />
-            <button className="btn" id="format" type="button" disabled title="Format the program (Alt+Shift+F)" data-i18n="pg.format" data-i18n-attr="title:pg.format.title">
-              Format
-            </button>
-            <button className="btn" id="rename" type="button" disabled title="Rename the symbol at the caret (F2)" data-i18n="pg.rename" data-i18n-attr="title:pg.rename.title">
-              Rename
-            </button>
-            <button className="btn" id="download" type="button" disabled data-i18n="pg.download">
-              Download .wasm
-            </button>
-            <button className="btn btn-primary" id="run" type="button" data-i18n="pg.run">
-              Run
-            </button>
-            <p className="pg-status" id="status" aria-live="polite" data-i18n="pg.status.loading">
-              Loading the compiler…
-            </p>
-          </>
-        ) : (
+        {isPlayground ? undefined : (
           <nav id="site-nav" aria-label={t("nav.sections")} data-i18n-attr="aria-label:nav.sections">
             {NAV_GROUPS.map((group) => {
               const open = panelOpen(group.id);

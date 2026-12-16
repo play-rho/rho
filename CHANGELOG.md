@@ -1692,6 +1692,33 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   "a program exports main" sentence is gone (the Result panel's
   `main() → value` line and the exports panel's own empty state already
   say what a program is). The Exports panel is unchanged.
+- The playground page now reads top-down like the program it hosts: the
+  code first — the editor with its file tabs — the program input below
+  it, then the actions and the outputs those actions produce. The example
+  picker, the Format/Rename/Download buttons and Run left the topbar's
+  button row for an action bar that sits between the input panel and the
+  Result panel (Run stays the one primary action; the tool buttons keep
+  the quiet style), the Result and Diagnostics panels moved under that
+  bar in the editor's column, and the reference panels (Outline,
+  Exports, Module, Share) keep the side column. The input is one of the
+  page's panels now: its header row carries the label beside the
+  Load-file strip (which stays with the input it feeds), and the drop
+  cue paints the panel's own border. The helper paragraph at the page's
+  foot is cut to what the controls cannot say themselves — the keyboard
+  chords, the main-tab rule, the media rendering and the stdin text law
+  Load file rides — and the idle captions that restated the Run button
+  ("Press Run to compile and execute", "Run to measure the compiled
+  module", the exports panel's doubled empty state) are gone with it.
+  Two honesty fixes ride along: the `hidden` attribute beats a class's
+  own display, so stdin's Clear button actually disappears in text
+  mode, and the editor shows the site's keyboard-focus ring when Tab
+  enters it. The tests pin the new shape in the live DOM — the reading
+  order editor → input → actions → result → diagnostics, the topbar
+  free of the page's controls, and the tab walk's two segments (the
+  editor is the walk's boundary, Tab indents inside it; the second
+  segment runs from the input strip to Run). Budgets hold without
+  moving: site.css 14.38 KB gzip measured (15 allowed), the playground
+  chunk 162.45 (164 allowed).
 - The website's spec, style-guide and changelog pages are bilingual. The
   language switch now swaps each page's body region, not only the chrome:
   `/spec/style` renders the parallel `spec/zh/style.md` (whose headings pin

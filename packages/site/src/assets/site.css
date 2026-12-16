@@ -276,6 +276,13 @@ textarea:focus-visible {
   white-space: nowrap;
 }
 
+/* The hidden attribute wins, whatever a class's own display says: without
+   this, a classed control the engine toggles with `hidden` (stdin's Clear
+   button) would stay on the page — inline-flex beats the UA's display:none. */
+[hidden] {
+  display: none !important;
+}
+
 /* ---------- 3. Buttons, switch, top bar ---------- */
 
 .btn {
@@ -1262,17 +1269,14 @@ footer a:hover {
 
 /* ---------- 13. Playground page: bar and layout ---------- */
 
-.pg-bar {
+/* The playground's action bar: the example picker and the program's
+   buttons, sitting between the program input and the outputs they act on.
+   Run is the row's one primary action; the tool buttons stay quiet secondaries. */
+.pg-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 10px 12px;
-  padding: 9px 0;
-}
-
-/* The playground's bar wraps onto a second line; it must not keep the fixed height. */
-.topbar .wrap.pg-bar {
-  height: auto;
 }
 
 .select {
@@ -1287,12 +1291,17 @@ footer a:hover {
   cursor: pointer;
 }
 
-.pg-bar .spacer {
-  flex: 1;
+.pg-actions .select {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.pg-actions-spacer {
+  flex: 1 1 0;
+  min-width: 8px;
 }
 
 .pg-status {
-  flex-basis: 100%;
   margin: 0;
   color: var(--faint);
   font-family: var(--mono);
@@ -1308,44 +1317,52 @@ footer a:hover {
   padding-bottom: 36px;
 }
 
+/* The main column reads like the program's own pipeline: code, then the
+   input that feeds it, then the actions and the outputs they produce. */
 .pg-col {
-  display: grid;
-  grid-template-rows: auto auto auto minmax(0, 1fr);
-  gap: 8px;
-  min-width: 0;
-}
-
-/* The program input (stdin): a labeled strip between the tab bar and the
-   editor — an input belongs beside the editor it feeds, clearly named, not
-   among the topbar's buttons. The label and the load strip (the file half:
-   Load file, the mode hint, Clear) share the first row; the textarea takes
-   the row below at the strip's full width. */
-.pg-stdin {
   display: flex;
-  align-items: stretch;
-  flex-wrap: wrap;
+  flex-direction: column;
   gap: 10px;
   min-width: 0;
 }
 
-.pg-stdin > .label {
+.pg-col > .editor {
+  flex: 1 0 auto;
+}
+
+/* The program input (stdin): a panel below the editor it feeds — one of
+   the page's panels, so the column reads as one rhythm of cards. Its
+   header row holds the label and the load strip (the file half: Load
+   file, the mode hint, Clear); the textarea takes the body at full width. */
+.pg-stdin {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.pg-stdin-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--border);
+  background: var(--panel-soft);
+}
+
+.pg-stdin-head .label {
   display: flex;
   align-items: center;
   white-space: nowrap;
 }
 
 .pg-stdin textarea {
-  /* The textarea takes the row below the label + load strip: the input
-     keeps the strip's whole width, and the mode hint beside the label
-     never has to fight it for room. */
-  flex: 1 1 100%;
-  min-width: 0;
+  width: 100%;
   min-height: 44px;
   max-height: 120px;
-  padding: 6px 10px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--panel);
+  padding: 8px 14px;
+  border: 0;
+  background: transparent;
   color: var(--text);
   font: inherit;
   font-size: 0.93rem;
@@ -1356,10 +1373,10 @@ footer a:hover {
      focus indicator, and an inline "none" would strand keyboard users. */
 }
 
-/* The stdin strip's file half: the Load file button, the mode hint and the
-   Clear button ride between the label and the textarea (a phone folds them
-   above it). In file mode the textarea stands down — the hint carries the
-   file's name and size — and a dragover paints the drop cue on the box. */
+/* The stdin panel's file half: the Load file button, the mode hint and the
+   Clear button ride the header row beside the label (a phone folds them
+   below it). In file mode the textarea stands down — the hint carries the
+   file's name and size — and a dragover paints the drop cue on the panel. */
 .pg-stdin-load {
   display: flex;
   align-items: center;
@@ -1380,7 +1397,7 @@ footer a:hover {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  /* The hint shares the label row with the load strip and only
+  /* The hint shares the header row with the load strip and only
      ellipsizes when a loaded file's name is long (the full text rides
      the title attribute). */
   flex: 0 1 auto;
@@ -1395,7 +1412,7 @@ footer a:hover {
   color: var(--text);
 }
 
-.pg-stdin.is-dragover textarea {
+.pg-stdin.is-dragover {
   border-color: var(--accent);
   border-style: dashed;
 }
@@ -1501,7 +1518,8 @@ footer a:hover {
 }
 
 .pg-col > .label,
-.panel > .label {
+.panel > .label,
+.pg-stdin-head .label {
   color: var(--faint);
   font-size: 0.74rem;
   font-weight: 700;
@@ -1620,6 +1638,15 @@ footer a:hover {
 
 .editor .cm-editor.cm-focused {
   outline: none;
+}
+
+/* The editor's keyboard focus indicator: the site's one focus contract —
+   every Tab stop shows a visible focus — reads this outline, because the
+   card's own is none by design and a mouse click's caret needs no ring
+   (focus-visible fires only for keyboard entry). */
+.editor .cm-content:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
 }
 
 .editor .cm-scroller {
@@ -1933,11 +1960,13 @@ footer a:hover {
 
 .pg-side {
   display: grid;
-  /* The result takes the room the other panels leave: outline and exports on
-     top, diagnostics, module and share below. */
-  grid-template-rows: auto auto minmax(0, 1fr) auto auto auto;
+  /* The reference panels (outline, exports, module, share) keep their
+     natural heights; the run's outputs live in the main column, below the
+     actions that produce them. */
+  grid-template-rows: auto auto auto auto;
   gap: 16px;
   min-width: 0;
+  align-content: start;
 }
 
 .panel-body .issue-list {
@@ -3192,35 +3221,19 @@ footer a:hover {
     height: 54px;
   }
 
-  .topbar .wrap.pg-bar {
-    height: auto;
-    padding-bottom: 10px;
-  }
-
-  .pg-status {
-    order: 10;
-  }
-
   .pg-main {
     padding-top: 14px;
   }
 
-  /* The program input folds its label above the field: a phone's text
-     column cannot spare the horizontal room the side-by-side row needs.
-     (The column's main axis is vertical, so the textarea's row-shaped
-     100% basis comes off and the field sizes itself across the column.) */
-  .pg-stdin {
-    flex-direction: column;
-    gap: 4px;
+  /* The action bar's example picker takes the row's width (the buttons
+     wrap below it); the input panel's header row folds the same way. */
+  .pg-actions .select {
+    flex: 1 1 100%;
+    max-width: none;
   }
 
-  .pg-stdin > .label {
-    display: block;
-  }
-
-  .pg-stdin textarea {
-    flex: 1 1 auto;
-    width: 100%;
+  .pg-actions-spacer {
+    display: none;
   }
 
   .page-head {
