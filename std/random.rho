@@ -12,11 +12,10 @@
 // which is exactly the unsigned machine semantics the papers describe, so
 // THE STREAM IS FIXED: the same seed yields the same value sequence in
 // every rho program, on every host, forever (a property floating-point or
-// host-random implementations cannot offer). Logical right shifts are
-// spelled `(x >> k) & mask` (the mask clears what arithmetic shift would
-// sign-extend); a left rotation is spelled
-// `x << k | x >> (64 - k) & ((1 << k) - 1)`. No global state exists (rho
-// has none): the state travels as a value.
+// host-random implementations cannot offer). Logical right shifts are the
+// compiler's `x.shr_u(k)` intrinsic (one wasm instruction); left rotations
+// are `x.rotl(k)`. No global state exists (rho has none): the state
+// travels as a value.
 //
 // STATE PASSING. `Xo` is the four-word state, an ordinary value. Every
 // function takes the state IN and returns the NEW state alongside its
@@ -115,27 +114,21 @@ fn xoM2() -> i64 {
 // then two xor-multiply passes and a final xor-shift. Stepping the
 // sequence means advancing the counter by the gamma (see the seeding law
 // in the module header); this function is the value at one counter. The
-// right shifts are the logical kind (masked), per the module header.
+// right shifts are the logical kind (shr_u), per the module header.
 /// The splitmix64 OUTPUT for the counter value `state`: one gamma step
-/// plus the xor-multiply passes. Logical (masked) right shifts, per the
+/// plus the xor-multiply passes. Logical right shifts (shr_u), per the
 /// module header's seeding law.
 pub fn splitmix64(state: i64) -> i64 {
   let mut z = state + xoGamma();
-  z = z ^ z >> 30 & (1i64 << 34) - 1i64;
+  z ^= z.shr_u(30);
   z = z * xoM1();
-  z = z ^ z >> 27 & (1i64 << 37) - 1i64;
+  z ^= z.shr_u(27);
   z = z * xoM2();
-  z = z ^ z >> 31 & (1i64 << 33) - 1i64;
+  z ^= z.shr_u(31);
   z
 }
 
 // ------------------------------------------------------- the generator --
-
-// `x` rotated left by `k` (0 <= k < 64): the high bits come back around by
-// way of a logical right shift whose mask clears the sign extension.
-fn xoRotl(x: i64, k: i32) -> i64 {
-  x << k | x >> 64 - k & (1i64 << k) - 1i64
-}
 
 // The four words of the splitmix64 chain whose counters start at `c0`:
 // word i is splitmix64 evaluated at c0 + i * gamma.
@@ -176,14 +169,15 @@ pub fn xoshiro256new(seed: i64) -> Xo {
 pub fn nextXo(state: Xo) -> (Xo, i64) {
   let cur = xoAbsorb(state);
   let out = cur.s1 * 5;
-  let result = xoRotl(out, 7) * 9;
+  let result = out.rotl(7) * 9;
   let t = cur.s1 << 17;
   let s2 = cur.s2 ^ cur.s0;
   let s3 = cur.s3 ^ cur.s1;
   let s1 = cur.s1 ^ s2;
   let s0 = cur.s0 ^ s3;
   let s2f = s2 ^ t;
-  let pair = (Xo { s0: s0, s1: s1, s2: s2f, s3: xoRotl(s3, 45) }, result);
+  let s3f = s3.rotl(45);
+  let pair = (Xo { s0: s0, s1: s1, s2: s2f, s3: s3f }, result);
   pair
 }
 
@@ -193,7 +187,7 @@ pub fn nextXo(state: Xo) -> (Xo, i64) {
 /// reference computing (bits >> 11) * 2^-53 reproduces it bit-for-bit.
 pub fn nextF64(state: Xo) -> (Xo, f64) {
   let p = nextXo(state);
-  let bits = p.1 >> 11 & 0x1FFFFFFFFFFFFF;
+  let bits = p.1.shr_u(11);
   let pair = (p.0, bits as f64 * (1.0 / 9007199254740992.0));
   pair
 }
@@ -202,19 +196,20 @@ pub fn nextF64(state: Xo) -> (Xo, f64) {
 
 // The high 64 bits of the UNSIGNED 64x64 product a * b, assembled from
 // 32-bit halves (rho has no 128-bit type): every piece below is exact in
-// wrapping i64, and the sum is the exact high word modulo 2^64.
+// wrapping i64, and the sum is the exact high word modulo 2^64. The halves
+// above bit 32 are shr_u extractions (the unsigned view).
 fn xoMulHi(a: i64, b: i64) -> i64 {
   let a0 = a & 0xFFFFFFFF;
-  let a1 = a >> 32 & 0xFFFFFFFF;
+  let a1 = a.shr_u(32);
   let b0 = b & 0xFFFFFFFF;
-  let b1 = b >> 32 & 0xFFFFFFFF;
+  let b1 = b.shr_u(32);
   let lh = a0 * b1;
   let hl = a1 * b0;
   let hh = a1 * b1;
   // The parts of the low 64 that carry past bit 63 ride in `mid >> 32`
   // (mid is at most 2 * (2^32 - 1), so the carry is a single bit).
   let mid = (hl & 0xFFFFFFFF) + (lh & 0xFFFFFFFF);
-  hh + (hl >> 32 & 0xFFFFFFFF) + (lh >> 32 & 0xFFFFFFFF) + (mid >> 32)
+  hh + hl.shr_u(32) + lh.shr_u(32) + (mid >> 32)
 }
 
 // 2^64 mod r for 1 <= r <= 2^63: i64::MIN % r is -(2^63 mod r) (the

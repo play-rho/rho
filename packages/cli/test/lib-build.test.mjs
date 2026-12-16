@@ -243,12 +243,40 @@ describe("rho build --lib", () => {
           "  width * 2",
           "}",
           "",
+          "pub fn scale(ys: Array[i32], k: i32) -> Array[i32] {",
+          "  let out: Array[i32] = Array.new();",
+          "  let mut i = 0;",
+          "  while i < ys.len() {",
+          "    out.push(ys.get(i) * k);",
+          "    i += 1;",
+          "  }",
+          "  out",
+          "}",
+          "",
         ].join("\n"),
       );
       const project = join(dir, "sensorpack");
       mkdirSync(join(project, "src"), { recursive: true });
       writeFileSync(join(project, "rho.toml"), '[package]\nname = "sensorpack"\nversion = "0.1.0"\n');
-      writeFileSync(join(project, "src", "main.rho"), "pub fn readChannel(ch: i32) -> i32 {\n  ch + 1\n}\n");
+      writeFileSync(
+        join(project, "src", "main.rho"),
+        [
+          "pub fn readChannel(ch: i32) -> i32 {",
+          "  ch + 1",
+          "}",
+          "",
+          "pub fn smooth(xs: Array[f32]) -> Array[f32] {",
+          "  let out: Array[f32] = Array.new();",
+          "  let mut i = 0;",
+          "  while i < xs.len() {",
+          "    out.push(xs.get(i) * 0.5);",
+          "    i += 1;",
+          "  }",
+          "  out",
+          "}",
+          "",
+        ].join("\n"),
+      );
       const gpioBuild = rhoIn(dir, "build", "--lib", "gpio.rho", "--out", "gpio-dist");
       assert.equal(gpioBuild.status, 0, gpioBuild.stderr);
       // `--out` is relative to the command's working directory, so the
@@ -264,8 +292,10 @@ describe("rho build --lib", () => {
       assert.match(gpioDts, /export interface GpioRhoModule \{/);
       assert.match(gpioDts, /setPin\(pin: number, high: boolean\): number;/, "the ABI v2 source names in the glue d.ts");
       assert.match(gpioDts, /pulse\(width: bigint\): bigint;/);
+      assert.match(gpioDts, /scale\(ys: number\[\] \| Int32Array, k: number\): Int32Array;/, "the typed-array union on a collection parameter, the exact class on its result");
       assert.match(packDts, /export interface SensorpackRhoModule \{/);
       assert.match(packDts, /readChannel\(ch: number\): number;/);
+      assert.match(packDts, /smooth\(xs: number\[\] \| Float32Array\): Float32Array;/);
       // The generated package.json resolves each set's own named files: two
       // such packages installed side by side resolve independently, never to
       // a shared generic artifact.
@@ -296,10 +326,17 @@ describe("rho build --lib", () => {
           "const pin: number = gpio.setPin(5, true);",
           "const echo: bigint = gpio.pulse(21n);",
           "const ch: number = pack.readChannel(41);",
+          "// The collection cells, typed: a plain array in, a typed array in,",
+          "// and each result is the exact typed-array class the d.ts spells.",
+          "const scaled: Int32Array = gpio.scale([1, 2, 3], 10);",
+          "const smoothed: Float32Array = pack.smooth(new Float32Array([2.0, 4.0]));",
           "if (pin !== 5 || echo !== 42n || ch !== 42) {",
           '  throw new Error(`cross-module calls wrong: ${pin} ${echo} ${ch}`);',
           "}",
-          "console.log(`setPin=${pin} pulse=${echo} readChannel=${ch} live=${gpio.liveObjects()} ${pack.liveObjects()}`);",
+          "if (scaled[2] !== 30 || smoothed[1] !== 2.0) {",
+          '  throw new Error(`collection calls wrong: ${scaled[2]} ${smoothed[1]}`);',
+          "}",
+          "console.log(`setPin=${pin} pulse=${echo} readChannel=${ch} scale=${scaled[2]} smooth=${smoothed[1]} live=${gpio.liveObjects()} ${pack.liveObjects()}`);",
           "",
         ].join("\n"),
       );
@@ -338,7 +375,7 @@ describe("rho build --lib", () => {
       // And the app runs: both modules answer, both heaps stay clean.
       const run = spawnSync(process.execPath, [join(dir, "app.mts")], { encoding: "utf8", cwd: dir });
       assert.equal(run.status, 0, `the two-library app failed:\n${run.stderr}`);
-      assert.match(run.stdout, /setPin=5 pulse=42 readChannel=42 live=0 0/);
+      assert.match(run.stdout, /setPin=5 pulse=42 readChannel=42 scale=30 smooth=2 live=0 0/);
     });
   });
 });

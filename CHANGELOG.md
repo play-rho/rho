@@ -7,6 +7,44 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- **Collections by copy** — the typed scalar arrays cross the JavaScript
+  boundary as parameters and results. `Array[i32]`, `Array[i64]`,
+  `Array[f32]`, `Array[f64]`, `Array[bool]` and `Array[char]` ride the same
+  `rho_abi_alloc`/`rho_abi_free` pointer/length contract as the byte kinds,
+  each element kind its own boundary kind code (rho_abi 8..13) that tells
+  the allocator the slot width (4-byte word slots for i32/f32/bool/char,
+  8-byte slots for i64/f64, all under the shared scalar-array tag) and the
+  glue the JS element law. A parameter takes the plain JS array or the exact
+  typed-array class (`number[] | Int32Array`, `bigint[] | BigInt64Array`,
+  `boolean[]` for bool — JS has no boolean typed array); every element of a
+  plain array is validated before anything allocates, and a wrong element is
+  a `TypeError` naming the parameter and the element index. A result comes
+  back as a fresh typed array the host owns (`Int32Array`, `Float32Array`,
+  `Float64Array`, `BigInt64Array`, `Uint32Array` for code points,
+  `boolean[]` for bool), copied out of module memory before the result
+  object is released — never a view. The arrays cross nested inside the
+  composite kinds too (a struct field of `Array[i32]` builds, validates
+  element-wise with pointed paths like `grid.data[2]`, and reads back). The
+  generated `.d.ts` spells the union on parameters and the exact class on
+  results; the checker's export wording names the new set, and the extern
+  side keeps the flat scalar/buffer set for now (the typed arrays are
+  export-side only — an extern's array parameter would hand the host a
+  borrowed strided view and its array result would ask the host to fill
+  one, both valid future mappings). Pinned end to end: a dedicated
+  web-arrays suite (round-trips per kind, empty arrays, 2M-element arrays
+  crossing a memory growth, pointed refusals, nested cells, the extern
+  rejections), the two-library strict-TypeScript proof extended with
+  `Int32Array`/`Float32Array` signatures, and seven claimcheck boundary
+  probes driving the raw protocol by hand with the leak counter.
+- **A JS comparator drives a rho sort, end to end** — the callback
+  direction that crosses today: rho's exported insertion sort calls a
+  host-supplied JavaScript comparator N times mid-call through a scalar
+  `extern`, and the generated glue passes the JS function through
+  unwrapped. Pinned in the web-arrays suite with both a comparator and a
+  descender driving the same module. The opposite direction — a rho closure
+  crossing OUT as something JS can call — stays a design row in todo.md
+  (fn values have no boundary kind yet; the honest shape is a handle-table
+  flavor, sketched there).
 - Nine showcased programs take `examples/` to full standard-library
   coverage — one example per previously unexampled unit, each with
   verified `// expect:`/`// expect-print:` headers, a gallery card with
@@ -121,6 +159,33 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   operator-pointed spans, decodes the semantic token grid against the
   server's own legend, and reads the hints; spec/style.md's Enforcement
   section states the two laws and the lint codes' contiguous allocation.
+- **Integer bit intrinsics and unsigned views** — the compute basis codecs
+  and protocols were missing, spelled as methods on `i32`/`i64` receivers
+  exactly like the f32/f64 math intrinsics. `rotl(y)`/`rotr(y)` rotate the
+  bit pattern (one `i32.rotl`/`i64.rotl`/`i32.rotr`/`i64.rotr` instruction);
+  `clz()`/`ctz()`/`popcount()` count leading zeros, trailing zeros and set
+  bits (one `clz`/`ctz`/`popcnt` instruction each, answering in the
+  receiver's own width — an all-zero receiver answers the width itself);
+  `byteswap()` reverses the receiver's bytes (no wasm instruction computes
+  one, so the lowering expands a fixed rotate-and-mask pair — six
+  instructions, no branches, no traps); `udiv(y)`/`urem(y)` divide and take
+  remainders with BOTH operands read as unsigned bit patterns (trapping only
+  on a zero divisor, with the same file:line:col trap record the signed `/`
+  and `%` fill — the signed `MIN / -1` corner does not exist unsigned);
+  `shr_u(y)` shifts zeros in, the unsigned view `>>` gives only on `byte`.
+  Rotate and shift counts are masked by the width (the wasm law):
+  `rotl(x, 32)` is `x`, `shr_u(x, 33)` is `shr_u(x, 1)`, and a negative
+  count acts as its two's-complement residue — documented on every method
+  in `rho doc --builtins`, pinned byte-exact by a new suite (the emitted
+  opcode bytes, the count-masking edges, the trap record through a real
+  engine) and by 21 new claimcheck probes (one per intrinsic per width,
+  plus the masking, zero and involution laws). `std/bits` grows the
+  unsigned-order layer on top: `cmpU32`/`cmpU64` (-1/0/1 over bit patterns,
+  the XOR-bias emulation until unsigned comparison operators land) and
+  `u32Decimal`/`u64Decimal` (the full unsigned decimal text, split through
+  `udiv`/`urem`) — the spellings std/hash's preamble describes building by
+  hand. The silent-wrap arithmetic law is untouched; `rho doc --builtins`
+  lists all nine methods for both widths from the compiler's own tables.
 - **`std/case`** — a new unit with Unicode's simple one-to-one case
   mappings over the letter blocks a byte-cast cannot reach: Latin-1
   Supplement, Latin Extended-A and -B, Greek and Coptic, and Cyrillic
@@ -1590,6 +1655,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+<<<<<<< HEAD
 - The README's std size claims are re-measured rather than inherited:
   the per-unit `Lines` column and the total (~20,600 across the 34
   units, up from a drifted ~20,470 — 24 of the 34 cells had drifted,
@@ -1598,6 +1664,55 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   and the repository-layout table lists `probes/` — the earlier one-off
   measurement harnesses and the perf-attribution sources the compiler
   comments cite — which was tracked but invisible in the layout.
+=======
+- Computed-fill pre-sizing: a fresh array plus a counting push loop storing
+  one computed scalar per iteration — the lab fir/fnv fill shape, and every
+  hand-rolled "build a buffer element by element with a known size" loop —
+  now compiles to one exact-capacity allocation plus bounds-proven element
+  stores instead of a doubling push sequence, with the length written once
+  after the loop. The rewrite reuses the preallocating constructors the
+  `Type.new(n)` sugar shipped (no new runtime code) and emits the same
+  bounds-proven store shape the range-analysis elision produces, so the
+  loop hoist and strength reduction treat the rewritten loops like
+  hand-preallocated code; the LCG recurrence unroll, whose law demands the
+  store shape, now composes on the rewritten fills for the first time. The
+  uniform-constant fills keep their one-instruction `memory.fill` (the
+  bulk-fill rewrite is untouched and runs first); heap-valued pushes, moving
+  bounds, guarded bodies and every shape the recognition cannot prove keep
+  their pushes. Measured (same-process interleaved A/B against the
+  pre-lane compiler, checksums bit-identical every call, 2026-12-17 on a
+  contended box — walls provisional, pages exact): peak linear memory fir
+  685 -> 257 pages (-62.5%), fnv 45 -> 17 (-62.2%), luma and mandel
+  unchanged; wall fnv -27%..-55% across five runs (median of medians about
+  -41%), fir negative in every round (-2%..-12%, its fill is ~10% of its
+  runtime), luma and mandel ride the noise band. Module bytes grow where
+  the store loop is inlined and the newly-composing LCG unroll duplicates
+  the fill body (fir 4875 -> 6036 B, fnv 4490 -> 4788 B). Pinned by a new
+  `opt/presize-fires` claimcheck probe and 17 compiler tests (value-
+  identity twin against the push semantics through the LCG unroll's group
+  stores, zero/negative bounds, append-after-fill, and the refusal edges:
+  uniform constants, heap values, second calls, span-written or moving
+  bounds, guarded bodies, non-canonical steps, second fill loops,
+  non-fresh receivers).
+- The std sources spell their bit work through the compiler's integer
+  bit intrinsics wherever the old form was an exact hand emulation of
+  one: `std/bitset::count` drops its SWAR expansion for one `popcount`
+  per word; `std/hash`'s CRC-32 table/register steps, CRC-64's register
+  byte, XXH64's avalanche shifts and SipHash's round rotations become
+  `shr_u`/`rotl` calls, and the shift-shift-or helper (`xxhRotl`) goes
+  away — every shift amount is a literal in 1..63, so the one-instruction
+  forms are exact; `std/random`'s splitmix64 xor-shifts, the f64
+  extraction and the mulhi 32-bit halves become `shr_u`, the xoshiro
+  output rotations become `rotl` (both shift-shift-or helpers gone, one
+  spelling left); and the byte writers across `bytesio`, `wav`,
+  `image`, `inflate` and `base64` push `shr_u(k)` extractions where they
+  used to push `x >> k & 0xFF` (each store keeps the low 8 bits, so the
+  bytes are identical). Digests, streams and generated files are pinned
+  unchanged by the existing suites — the fixed xoshiro sequence, the
+  XXH64/CRC-64 check values, the round-tripped codecs — with one
+  `popcount` or `shr_u` now one wasm instruction where a multi-instruction
+  idiom ran before.
+>>>>>>> master
 - Every runnable rho code card on the site opens in the playground, and
   the documentation pages read like documentation. Each card's bar carries
   a build-time "Run in playground" affordance — guide, examples gallery,

@@ -15,11 +15,10 @@
 // Representation: the 32-bit digests use rho's i32, whose arithmetic wraps
 // modulo 2^32 — exactly the unsigned machine semantics the specifications
 // describe. The same holds for FNV-1a 64 and XXH64 over i64, so no
-// unsigned type is needed anywhere. Logical (zero-filling) right shifts,
-// which the CRC and the avalanche steps need, are spelled
-// `(x >> k) & mask`: the mask clears exactly the bits arithmetic shift
-// would have sign-extended. A left rotation is spelled the same way,
-// `x << k | x >> (64 - k) & ((1 << k) - 1)`. Hex output (`u32Hex`,
+// unsigned type is needed anywhere. Logical (zero-filling) right shifts
+// are the compiler's `x.shr_u(k)` intrinsic and left rotations are
+// `x.rotl(k)` — every shift amount in this file is a literal in 1..63, so
+// the one-instruction forms are exact everywhere. Hex output (`u32Hex`,
 // `u64Hex`) prints the unsigned value, since rho's decimal printing is
 // signed.
 //
@@ -209,14 +208,12 @@ fn crcTable() -> Array[i32] {
     let mut k = 0;
     while k < 8 {
       if c & 1 == 1 {
-        // Logical shift right by 1, spelled as arithmetic shift plus a mask
-        // that clears the sign-extended top bit (see module header); the
-        // mask is needed in BOTH branches because `c` goes negative as soon
-        // as the polynomial's top bit enters, and the shift's sign bit
-        // would otherwise pollute the XOR result.
-        c = c >> 1 & 0x7FFFFFFF ^ 0xEDB88320;
+        // Logical shift right by 1 — the shr_u intrinsic, so the sign bit
+        // cannot pollute the XOR even once `c` goes negative (the moment
+        // the polynomial's top bit enters).
+        c = c.shr_u(1) ^ 0xEDB88320;
       } else {
-        c = c >> 1 & 0x7FFFFFFF;
+        c = c.shr_u(1);
       }
       k += 1;
     }
@@ -235,9 +232,8 @@ pub fn crc32(s: string) -> i32 {
   let mut crc = 0xFFFFFFFF;
   let mut i = 0;
   while i < b.len() {
-    // (crc >> 8) & 0x00FFFFFF is the logical shift right by 8 (mask clears
-    // the sign-extended top byte).
-    crc = table[(crc ^ b[i]) & 0xFF] ^ crc >> 8 & 0x00FFFFFF;
+    // shr_u(8) is the logical shift right by 8 the register update needs.
+    crc = table[(crc ^ b[i]) & 0xFF] ^ crc.shr_u(8);
     i += 1;
   }
   crc ^ 0xFFFFFFFF
@@ -249,7 +245,7 @@ pub fn crc32Bytes(b: Bytes) -> i32 {
   let mut crc = 0xFFFFFFFF;
   let mut i = 0;
   while i < b.len() {
-    crc = table[(crc ^ b[i]) & 0xFF] ^ crc >> 8 & 0x00FFFFFF;
+    crc = table[(crc ^ b[i]) & 0xFF] ^ crc.shr_u(8);
     i += 1;
   }
   crc ^ 0xFFFFFFFF
@@ -315,15 +311,9 @@ fn xxhP5() -> i64 {
   2870177450012600261i64
 }
 
-// `x` rotated left by `k` (0 <= k < 64): the high bits come back around by
-// way of a logical right shift whose mask clears the sign extension.
-fn xxhRotl(x: i64, k: i32) -> i64 {
-  x << k | x >> 64 - k & (1i64 << k) - 1i64
-}
-
 // One XXH64 round: acc' = rotl(acc + lane * P2, 31) * P1.
 fn xxhRound(acc: i64, lane: i64) -> i64 {
-  xxhRotl(acc + lane * xxhP2(), 31) * xxhP1()
+  (acc + lane * xxhP2()).rotl(31) * xxhP1()
 }
 
 // Fold one accumulator into the converged state:
@@ -379,7 +369,7 @@ pub fn xxh64Seed(b: Bytes, seed: i64) -> i64 {
       v4 = xxhRound(v4, xxhLane64(b, i));
       i += 8;
     }
-    h = xxhRotl(v1, 1) + xxhRotl(v2, 7) + xxhRotl(v3, 12) + xxhRotl(v4, 18);
+    h = v1.rotl(1) + v2.rotl(7) + v3.rotl(12) + v4.rotl(18);
     h = xxhMerge(h, v1);
     h = xxhMerge(h, v2);
     h = xxhMerge(h, v3);
@@ -395,28 +385,27 @@ pub fn xxh64Seed(b: Bytes, seed: i64) -> i64 {
   h = h + len as i64;
   while i + 8 <= len {
     h = h ^ xxhRound(0i64, xxhLane64(b, i));
-    h = xxhRotl(h, 27) * xxhP1() + xxhP4();
+    h = h.rotl(27) * xxhP1() + xxhP4();
     i += 8;
   }
   if i + 4 <= len {
     h = h ^ xxhLane32(b, i) * xxhP1();
-    h = xxhRotl(h, 23) * xxhP2() + xxhP3();
+    h = h.rotl(23) * xxhP2() + xxhP3();
     i += 4;
   }
   while i < len {
     h = h ^ b[i] as i64 * xxhP5();
-    h = xxhRotl(h, 11) * xxhP1();
+    h = h.rotl(11) * xxhP1();
     i += 1;
   }
   // Avalanche: shift, multiply, shift, multiply, shift. Each right shift
-  // is the logical kind, spelled with the sign-clearing mask (module
-  // header): 64-33 = 31 significant bits after the first, 35 after the
-  // second, 32 after the third.
-  h ^= h >> 33 & (1i64 << 31) - 1i64;
+  // is the shr_u intrinsic (module header): 64-33 = 31 significant bits
+  // after the first, 35 after the second, 32 after the third.
+  h ^= h.shr_u(33);
   h *= xxhP2();
-  h ^= h >> 29 & (1i64 << 35) - 1i64;
+  h ^= h.shr_u(29);
   h *= xxhP3();
-  h ^= h >> 32 & 0xFFFFFFFF;
+  h ^= h.shr_u(32);
   h
 }
 
@@ -478,7 +467,7 @@ pub fn crc64(b: Bytes) -> i64 {
   let mut crc = -1i64;
   let mut i = 0;
   while i < b.len() {
-    let idx = crc >> 56 & 0xFF ^ b[i] as i64;
+    let idx = crc.shr_u(56) ^ b[i] as i64;
     crc = table[idx as i32] ^ crc << 8;
     i += 1;
   }
@@ -517,18 +506,19 @@ fn sipC3() -> i64 {
 //   v2 += v3; v3 = rotl(v3, 16) ^ v2;
 //   v0 += v3; v3 = rotl(v3, 21) ^ v0;
 //   v2 += v1; v1 = rotl(v1, 17) ^ v2; v2 = rotl(v2, 32);
-// Every store happens only after all its right-hand reads, in spec order.
+// Every store happens only after all its right-hand reads, in spec order;
+// the rotations are the compiler's one-instruction `rotl` intrinsic.
 fn sipRound(v: Array[i64]) {
   v[0] += v[1];
-  v[1] = xxhRotl(v[1], 13) ^ v[0];
-  v[0] = xxhRotl(v[0], 32);
+  v[1] = v[1].rotl(13) ^ v[0];
+  v[0] = v[0].rotl(32);
   v[2] += v[3];
-  v[3] = xxhRotl(v[3], 16) ^ v[2];
+  v[3] = v[3].rotl(16) ^ v[2];
   v[0] += v[3];
-  v[3] = xxhRotl(v[3], 21) ^ v[0];
+  v[3] = v[3].rotl(21) ^ v[0];
   v[2] += v[1];
-  v[1] = xxhRotl(v[1], 17) ^ v[2];
-  v[2] = xxhRotl(v[2], 32);
+  v[1] = v[1].rotl(17) ^ v[2];
+  v[2] = v[2].rotl(32);
 }
 
 // Plain SipHash-2-4 of the raw bytes of `b` under the 128-bit key split

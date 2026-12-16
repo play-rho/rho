@@ -262,18 +262,18 @@ fn pushSample(out: Bytes, v: i32, bits: i32) {
     if bits == 16 {
       let s = v >> 16;
       out.push(s & 0xFF);
-      out.push(s >> 8 & 0xFF);
+      out.push(s.shr_u(8));
     } else {
       if bits == 24 {
         let s = v >> 8;
         out.push(s & 0xFF);
-        out.push(s >> 8 & 0xFF);
-        out.push(s >> 16 & 0xFF);
+        out.push(s.shr_u(8));
+        out.push(s.shr_u(16));
       } else {
         out.push(v & 0xFF);
-        out.push(v >> 8 & 0xFF);
-        out.push(v >> 16 & 0xFF);
-        out.push(v >> 24 & 0xFF);
+        out.push(v.shr_u(8));
+        out.push(v.shr_u(16));
+        out.push(v.shr_u(24));
       }
     }
   }
@@ -294,9 +294,9 @@ pub fn write(sampleRate: i32, channels: i32, bits: i32, samples: Array[i32]) -> 
   out.push(0x46);
   out.push(0x46);
   out.push(riffSize & 0xFF);
-  out.push(riffSize >> 8 & 0xFF);
-  out.push(riffSize >> 16 & 0xFF);
-  out.push(riffSize >> 24 & 0xFF);
+  out.push(riffSize.shr_u(8));
+  out.push(riffSize.shr_u(16));
+  out.push(riffSize.shr_u(24));
   out.push(0x57);
   out.push(0x41);
   out.push(0x56);
@@ -313,30 +313,30 @@ pub fn write(sampleRate: i32, channels: i32, bits: i32, samples: Array[i32]) -> 
   out.push(1);
   out.push(0);
   out.push(channels & 0xFF);
-  out.push(channels >> 8 & 0xFF);
+  out.push(channels.shr_u(8));
   out.push(sampleRate & 0xFF);
-  out.push(sampleRate >> 8 & 0xFF);
-  out.push(sampleRate >> 16 & 0xFF);
-  out.push(sampleRate >> 24 & 0xFF);
+  out.push(sampleRate.shr_u(8));
+  out.push(sampleRate.shr_u(16));
+  out.push(sampleRate.shr_u(24));
   let align = channels * step;
   let byteRate = sampleRate * align;
   out.push(byteRate & 0xFF);
-  out.push(byteRate >> 8 & 0xFF);
-  out.push(byteRate >> 16 & 0xFF);
-  out.push(byteRate >> 24 & 0xFF);
+  out.push(byteRate.shr_u(8));
+  out.push(byteRate.shr_u(16));
+  out.push(byteRate.shr_u(24));
   out.push(align & 0xFF);
-  out.push(align >> 8 & 0xFF);
+  out.push(align.shr_u(8));
   out.push(bits & 0xFF);
-  out.push(bits >> 8 & 0xFF);
+  out.push(bits.shr_u(8));
   // "data" chunk.
   out.push(0x64);
   out.push(0x61);
   out.push(0x74);
   out.push(0x61);
   out.push(dataSize & 0xFF);
-  out.push(dataSize >> 8 & 0xFF);
-  out.push(dataSize >> 16 & 0xFF);
-  out.push(dataSize >> 24 & 0xFF);
+  out.push(dataSize.shr_u(8));
+  out.push(dataSize.shr_u(16));
+  out.push(dataSize.shr_u(24));
   let mut i = 0;
   while i < samples.len() {
     pushSample(out, samples[i], bits);

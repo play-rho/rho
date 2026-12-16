@@ -20,6 +20,10 @@
  * reachable `extern` declarations, so a binding generator types the host
  * functions the module expects. A VALUE encodes as one kind byte — 0 scalar
  * (the rho prim name follows as a string), 1 string, 2 bytes, 3 array-byte,
+ * 8..13 the typed scalar arrays (`Array[i32]`, `Array[i64]`, `Array[f32]`,
+ * `Array[f64]`, `Array[bool]`, `Array[char]` — the element type IS the kind,
+ * so no payload rides along; the alloc protocol derives the object's slot
+ * width and runtime type tag from the code, see wasm/abiwrappers.ts),
  * and the composite kinds, each spelling its own shape so a
  * host builds and reads the module's heap objects without re-implementing
  * the layout rules: 4 struct (the name, then [u32 size][u32 type tag][u32
@@ -65,7 +69,11 @@ import type { RhoType } from "./types.js";
  * kinds — heap objects like the buffer kinds, one pointer at the wasm level,
  * whose section payload spells the shape (fields/variants/inner values with
  * their absolute offsets) a host needs to build and read them through the
- * `rho_abi_alloc_obj`/`rho_abi_free` pair.
+ * `rho_abi_alloc_obj`/`rho_abi_free` pair. The typed scalar arrays 8..13
+ * (`array-i32` .. `array-char`) are heap-backed kinds on the same
+ * pointer/length contract as the byte kinds: the element type rides the
+ * code, the payload carries nothing, and the alloc protocol derives the
+ * object's slot width and runtime type tag from it (see wasm/abiwrappers.ts).
  */
 export const ABI_VALUE_KIND_CODES = {
   scalar: 0,
@@ -76,6 +84,12 @@ export const ABI_VALUE_KIND_CODES = {
   enum: 5,
   option: 6,
   result: 7,
+  "array-i32": 8,
+  "array-i64": 9,
+  "array-f32": 10,
+  "array-f64": 11,
+  "array-bool": 12,
+  "array-char": 13,
 } as const;
 
 /** One boundary value kind, by its section spelling. */
@@ -114,6 +128,12 @@ export type RhoAbiValueType =
   | { kind: "string" }
   | { kind: "bytes" }
   | { kind: "array-byte" }
+  | { kind: "array-i32" }
+  | { kind: "array-i64" }
+  | { kind: "array-f32" }
+  | { kind: "array-f64" }
+  | { kind: "array-bool" }
+  | { kind: "array-char" }
   | {
       kind: "struct";
       /** The struct's declared name (a monomorphized generic keeps its mangled key). */
@@ -153,9 +173,32 @@ export type RhoAbiValueType =
 /** The object-shaped kinds, which carry a size and a runtime type tag. */
 export type RhoAbiObjectKind = "struct" | "enum" | "option" | "result";
 
+/**
+ * The typed scalar-array kinds (`Array[T]` of a boundary scalar beyond
+ * `byte`): element type `i32`, `i64`, `f32`, `f64`, `bool` or `char`. Each
+ * crosses by copy over the same `rho_abi_alloc`/`rho_abi_free` pointer
+ * protocol the byte kinds live by — the element type rides the kind code
+ * itself, which tells the allocator the object's slot width (4-byte word
+ * slots for `i32`/`f32`/`bool`/`char`, 8-byte slots for `i64`/`f64`, all
+ * under the shared scalar-array tag) and the glue the JS element law.
+ */
+export type RhoAbiArrayKind = "array-i32" | "array-i64" | "array-f32" | "array-f64" | "array-bool" | "array-char";
+
 /** True when the value is one of the object-shaped composite kinds. */
 export function isObjectValue(value: RhoAbiValueType): value is Extract<RhoAbiValueType, { size: number }> {
   return value.kind === "struct" || value.kind === "enum" || value.kind === "option" || value.kind === "result";
+}
+
+/** True when the value is a typed scalar-array kind (`Array[i32]`, ...). */
+export function isArrayValue(value: RhoAbiValueType): value is Extract<RhoAbiValueType, { kind: RhoAbiArrayKind }> {
+  return (
+    value.kind === "array-i32" ||
+    value.kind === "array-i64" ||
+    value.kind === "array-f32" ||
+    value.kind === "array-f64" ||
+    value.kind === "array-bool" ||
+    value.kind === "array-char"
+  );
 }
 
 /** One export the `rho_abi` section records, with its boundary signature. */
@@ -260,6 +303,31 @@ export const RHO_RICH_TS_TYPES: Readonly<Record<"string" | "bytes" | "array-byte
 };
 
 /**
+ * The typed scalar-array row of the value-mapping table (todo.md §2.1,
+ * collections by copy): per array kind, the TypeScript spelling a generated
+ * declaration uses. A PARAMETER takes the union — the plain JS array of the
+ * element's JS type, or the matching typed array whose class IS the element
+ * guarantee (`Array[i32]` as `number[] | Int32Array`, `Array[i64]` as
+ * `bigint[] | BigInt64Array`, `Array[char]` as `number[] | Uint32Array` of
+ * code points; `Array[bool]` has no JS typed-array class, so it stays the
+ * plain `boolean[]` both ways). A RESULT comes back as exactly the typed
+ * array class (or the plain array for bool): the glue copies the elements
+ * into a fresh JS-owned view before releasing the module's object, so the
+ * result never aliases module memory — the same law a copied `Uint8Array`
+ * result lives by. The plain flavor (raw `rho build --dts`) spells the
+ * parameter union for both positions (a direct host builds its own views);
+ * the glue flavor narrows results through this table's `result` row.
+ */
+export const RHO_ARRAY_TS_TYPES: Readonly<Record<RhoAbiArrayKind, { param: string; result: string }>> = {
+  "array-i32": { param: "number[] | Int32Array", result: "Int32Array" },
+  "array-i64": { param: "bigint[] | BigInt64Array", result: "BigInt64Array" },
+  "array-f32": { param: "number[] | Float32Array", result: "Float32Array" },
+  "array-f64": { param: "number[] | Float64Array", result: "Float64Array" },
+  "array-bool": { param: "boolean[]", result: "boolean[]" },
+  "array-char": { param: "number[] | Uint32Array", result: "Uint32Array" },
+};
+
+/**
  * The TypeScript type a boundary value spells with in a declaration, or
  * undefined when the value is outside the boundary table. The composite
  * kinds (`struct`, `enum`, `option`, `result`) spell as `number` — the RAW
@@ -288,6 +356,17 @@ export function rhoValueTsType(value: RhoAbiValueType, flavor?: "glue-import"): 
     if (flavor === "glue-import") return `${base} | null`;
     return base;
   }
+  // The typed scalar arrays: the parameter union is the honest spelling for
+  // both positions a caller of this function meets (the glue flavor narrows
+  // results separately, through RHO_ARRAY_TS_TYPES' result row). Under the
+  // import flavor the same `| null` law the byte kinds live by applies —
+  // unreachable from the real compiler (the checker keeps arrays off
+  // externs), spelled for a hand-built section the same way.
+  if (isArrayValue(value)) {
+    const base = RHO_ARRAY_TS_TYPES[value.kind].param;
+    if (flavor === "glue-import") return `${base} | null`;
+    return base;
+  }
   // The composite kinds: the raw pointer law. The glue's declarations name
   // them through their shape records, never through this function.
   return "number";
@@ -300,13 +379,19 @@ export function rhoValueTsType(value: RhoAbiValueType, flavor?: "glue-import"): 
  * the same way `byte` and `bool` are — and `string` cross as parameters and
  * results; `Bytes` and `Array[byte]` (whose object layout matches `Bytes`:
  * 24-byte object, len at +12, cap at +16, indirect data pointer at +20 — see
- * ir.ts) cross the same way. The composite kinds cross the same
+ * ir.ts) cross the same way, and so do the typed scalar arrays
+ * `Array[i32]`/`Array[i64]`/`Array[f32]`/`Array[f64]`/`Array[bool]`/
+ * `Array[char]` — the same 24-byte array object (len/cap in elements, the
+ * indirect data buffer at +20), copied element by element through the
+ * alloc protocol, each element kind its own boundary kind code so the
+ * allocator picks the slot width and the glue the JS element law (see
+ * wasm/abiwrappers.ts). The composite kinds cross the same
  * one-pointer way: a struct or a user enum crosses as the heap object it
  * already is (shape in the section), `Option[T]` and `Result[T, E]` as the
  * built-in enums they lower to, with their own kinds so the glue spells the
  * absence/failure mapping (`T | null`, a typed throw) rather than a generic
- * tagged object. Wider arrays, maps, sets, fn types and dyn objects stay
- * outside: no mapping layer exists for them yet.
+ * tagged object. Arrays of non-boundary elements, maps, sets, fn types and
+ * dyn objects stay outside: no mapping layer exists for them yet.
  *
  * `nested` marks a position INSIDE a composite (a struct field, an enum
  * payload, an Option's inner value): the error-throwing `Result` mapping
@@ -331,8 +416,13 @@ export function boundaryAbiValue(type: RhoType, nested = false): RhoAbiValueType
     return undefined;
   }
   if (type.kind === "bytes") return { kind: "bytes" };
-  if (type.kind === "array" && type.elem.kind === "prim" && type.elem.name === "byte") {
-    return { kind: "array-byte" };
+  if (type.kind === "array" && type.elem.kind === "prim") {
+    if (type.elem.name === "byte") return { kind: "array-byte" };
+    // The typed scalar arrays: the element prim name IS the kind (the
+    // boundary scalars only — a string-element array has no element kind,
+    // its elements are heap objects the copy would have to walk).
+    const elemKind = ARRAY_ELEMENT_KINDS[type.elem.name];
+    if (elemKind !== undefined) return { kind: elemKind };
   }
   if (nested) {
     // Inside a composite: no Result (the throw mapping cannot nest), no
@@ -398,6 +488,20 @@ export function boundaryAbiValue(type: RhoType, nested = false): RhoAbiValueType
 const KIND_FN = 0x00;
 const KIND_MEMORY = 0x02;
 
+/**
+ * The element prim name a typed scalar-array kind carries, one row per
+ * element kind `boundaryAbiValue` maps (`byte` stays on its own byte-packed
+ * kind and a `string` element has no row — heap elements do not cross).
+ */
+const ARRAY_ELEMENT_KINDS: Readonly<Record<string, RhoAbiArrayKind>> = {
+  i32: "array-i32",
+  i64: "array-i64",
+  f32: "array-f32",
+  f64: "array-f64",
+  bool: "array-bool",
+  char: "array-char",
+};
+
 /** The value-kind codes back to their names, indexed by the byte itself. */
 const KIND_BY_CODE: (RhoAbiValueKind | undefined)[] = [];
 for (const [kind, code] of Object.entries(ABI_VALUE_KIND_CODES) as [RhoAbiValueKind, number][]) {
@@ -450,6 +554,14 @@ export function readRhoAbi(wasm: Uint8Array): RhoAbi | undefined {
     if (kind === "string") return { kind: "string" };
     if (kind === "bytes") return { kind: "bytes" };
     if (kind === "array-byte") return { kind: "array-byte" };
+    // The typed scalar arrays (8..13): the element type IS the kind, no
+    // payload rides along.
+    if (
+      kind === "array-i32" || kind === "array-i64" || kind === "array-f32" ||
+      kind === "array-f64" || kind === "array-bool" || kind === "array-char"
+    ) {
+      return { kind };
+    }
     if (kind === "struct") {
       const name = readName();
       const size = readU32();

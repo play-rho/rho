@@ -1145,7 +1145,12 @@ describe("reliability: exported-call failures and sync instantiation", () => {
     const record = trapRecord(instance);
     assert.equal(record.kind, TRAP_KIND_OOM, "the record names out of memory");
     assert.ok(record.index > 0, "the record carries the refused allocation size");
-    assert.ok(record.index <= 65536, `the recorded size is an allocation size, got ${record.index}`);
+    // The perf12 computed-fill pre-sizing pass rewrites churn's push loop
+    // into one exact-capacity allocation, so the refused request is the
+    // fill's own full buffer (100000 words, class-rounded) rather than a
+    // doubling step: the kind-2 record, the operand law and the stranding
+    // are unchanged, per the exact-capacity family's allocation-timing law.
+    assert.ok(record.index >= 100000 * 4, `the recorded size is the precise fill's allocation, got ${record.index}`);
     // An allocation has no source position: the location words stay zero.
     assert.equal(record.length, 0, "the record names no length");
     assert.equal(record.offset, 0, "the record names no location");
@@ -1448,7 +1453,9 @@ describe("reliability: the instance contract after a trap", () => {
     const record = trapRecord(instance);
     assert.equal(record.kind, TRAP_KIND_OOM, "the record names out of memory");
     assert.ok(record.index > 0, "the record carries the refused allocation size");
-    assert.ok(record.index <= 65536, `the recorded size is an allocation size, got ${record.index}`);
+    // The perf12 precise fill refuses at its own full allocation (see the
+    // churn record law above), not at a doubling step.
+    assert.ok(record.index >= 100000 * 4, `the recorded size is the precise fill's allocation, got ${record.index}`);
     assert.equal(record.length, 0, "an allocation has no length operand");
     assert.equal(record.offset, 0, "an allocation has no source position to name");
     await assertReusable(instance, 1, record);

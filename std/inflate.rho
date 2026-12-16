@@ -925,9 +925,9 @@ pub fn zlibCompressStored(data: Bytes) -> Bytes {
   out.push(0x01);
   bytesio::extendFrom(out, body);
   let a = hash::adler32(data);
-  out.push(a >> 24 & 0xFF);
-  out.push(a >> 16 & 0xFF);
-  out.push(a >> 8 & 0xFF);
+  out.push(a.shr_u(24));
+  out.push(a.shr_u(16));
+  out.push(a.shr_u(8));
   out.push(a & 0xFF);
   out
 }
@@ -951,14 +951,14 @@ pub fn gzipCompressStored(data: Bytes) -> Bytes {
   bytesio::extendFrom(out, body);
   let c = hash::crc32Bytes(data);
   out.push(c & 0xFF);
-  out.push(c >> 8 & 0xFF);
-  out.push(c >> 16 & 0xFF);
-  out.push(c >> 24 & 0xFF);
+  out.push(c.shr_u(8));
+  out.push(c.shr_u(16));
+  out.push(c.shr_u(24));
   let n = data.len();
   out.push(n & 0xFF);
-  out.push(n >> 8 & 0xFF);
-  out.push(n >> 16 & 0xFF);
-  out.push(n >> 24 & 0xFF);
+  out.push(n.shr_u(8));
+  out.push(n.shr_u(16));
+  out.push(n.shr_u(24));
   out
 }
 
@@ -990,10 +990,10 @@ pub fn deflateStoreRaw(data: Bytes) -> Bytes {
     };
     out.push(bfinal);
     out.push(chunk & 0xFF);
-    out.push(chunk >> 8 & 0xFF);
+    out.push(chunk.shr_u(8));
     let nl = chunk ^ 0xFFFF;
     out.push(nl & 0xFF);
-    out.push(nl >> 8 & 0xFF);
+    out.push(nl.shr_u(8));
     let mut i = 0;
     while i < chunk {
       out.push(data[off + i]);
@@ -1771,9 +1771,9 @@ pub fn zlibCompress(data: Bytes) -> Bytes {
   out.push(0x01);
   bytesio::extendFrom(out, body);
   let a = hash::adler32(data);
-  out.push(a >> 24 & 0xFF);
-  out.push(a >> 16 & 0xFF);
-  out.push(a >> 8 & 0xFF);
+  out.push(a.shr_u(24));
+  out.push(a.shr_u(16));
+  out.push(a.shr_u(8));
   out.push(a & 0xFF);
   out
 }
@@ -1797,13 +1797,13 @@ pub fn gzipCompress(data: Bytes) -> Bytes {
   bytesio::extendFrom(out, body);
   let c = hash::crc32Bytes(data);
   out.push(c & 0xFF);
-  out.push(c >> 8 & 0xFF);
-  out.push(c >> 16 & 0xFF);
-  out.push(c >> 24 & 0xFF);
+  out.push(c.shr_u(8));
+  out.push(c.shr_u(16));
+  out.push(c.shr_u(24));
   let n = data.len();
   out.push(n & 0xFF);
-  out.push(n >> 8 & 0xFF);
-  out.push(n >> 16 & 0xFF);
-  out.push(n >> 24 & 0xFF);
+  out.push(n.shr_u(8));
+  out.push(n.shr_u(16));
+  out.push(n.shr_u(24));
   out
 }

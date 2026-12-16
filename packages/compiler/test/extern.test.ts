@@ -237,19 +237,19 @@ describe("extern: checking (E0202)", () => {
   it("rejects anything past the boundary set, naming the offending parameter", () => {
     expectDiagnostic(
       "extern \"env\" fn g(xs: Array[i32]);",
-      "extern 'g' takes a 'Array[i32]' parameter ('xs') — extern parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes and Array[byte] so far",
+      "extern 'g' takes a 'Array[i32]' parameter ('xs') — extern parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes and Array[byte] so far (the typed scalar arrays are export-side only)",
       "E0202",
       "xs",
     );
     expectDiagnostic(
       "extern \"env\" fn h(pair: (i32, i32));",
-      "extern 'h' takes a '(i32, i32)' parameter ('pair') — extern parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes and Array[byte] so far",
+      "extern 'h' takes a '(i32, i32)' parameter ('pair') — extern parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes and Array[byte] so far (the typed scalar arrays are export-side only)",
       "E0202",
       "pair",
     );
     expectDiagnostic(
       "trait T {}\nextern \"env\" fn d(obj: dyn T);",
-      "extern 'd' takes a 'dyn T' parameter ('obj') — extern parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes and Array[byte] so far",
+      "extern 'd' takes a 'dyn T' parameter ('obj') — extern parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes and Array[byte] so far (the typed scalar arrays are export-side only)",
       "E0202",
       "obj",
     );
@@ -265,7 +265,7 @@ describe("extern: checking (E0202)", () => {
     // A struct parameter and a unit parameter (unit is a result, never a value).
     expectDiagnostic(
       "struct P { x: i32 }\nextern \"env\" fn p(val: P);",
-      "extern 'p' takes a 'P' parameter ('val') — extern parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes and Array[byte] so far",
+      "extern 'p' takes a 'P' parameter ('val') — extern parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes and Array[byte] so far (the typed scalar arrays are export-side only)",
       "E0202",
       "val",
     );
@@ -275,20 +275,20 @@ describe("extern: checking (E0202)", () => {
     const structRet = "struct P { x: i32 }\nextern \"env\" fn p() -> P;";
     expectDiagnostic(
       structRet,
-      "extern 'p' returns 'P' — extern results support i32, i64, f32, f64, byte, bool, char, unit, string, Bytes and Array[byte] so far",
+      "extern 'p' returns 'P' — extern results support i32, i64, f32, f64, byte, bool, char, unit, string, Bytes and Array[byte] so far (the typed scalar arrays are export-side only)",
       "E0202",
       "P",
       structRet.indexOf("-> "),
     );
     expectDiagnostic(
       "enum E { Bad }\nextern \"env\" fn r() -> Result[i32, E];",
-      "extern 'r' returns 'Result[i32, E]' — extern results support i32, i64, f32, f64, byte, bool, char, unit, string, Bytes and Array[byte] so far",
+      "extern 'r' returns 'Result[i32, E]' — extern results support i32, i64, f32, f64, byte, bool, char, unit, string, Bytes and Array[byte] so far (the typed scalar arrays are export-side only)",
       "E0202",
       "Result[i32, E]",
     );
     expectDiagnostic(
       'extern "env" fn m() -> Map[string, i32];',
-      "extern 'm' returns 'Map[string, i32]' — extern results support i32, i64, f32, f64, byte, bool, char, unit, string, Bytes and Array[byte] so far",
+      "extern 'm' returns 'Map[string, i32]' — extern results support i32, i64, f32, f64, byte, bool, char, unit, string, Bytes and Array[byte] so far (the typed scalar arrays are export-side only)",
       "E0202",
       "Map[string, i32]",
     );
