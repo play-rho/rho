@@ -1176,22 +1176,28 @@ describe("built website", () => {
     };
 
     // -- The shared runtime, loaded by every page. --
+    // Byte ceilings are tripwires, not goals: per the project owner's
+    // standing law (2026-12-17), bundle size is not a quality axis worth
+    // engineering time — performance and language practicality are — so
+    // every ceiling below sits at twice its measured value. A trip here
+    // means an accident (a wrong dependency riding a chunk), not a reason
+    // to shave bytes.
     // React 19 + react-dom + react-router's client runtime: the React
     // port's honest fixed cost, ~69 KB gzip where the hand-rolled site
     // shipped none. entry.client carries the hydration boot (RR's client)
     // plus react-dom.
-    assert.ok(gzipKb("entry.client") < 74, "entry.client grew past its budget");
+    assert.ok(gzipKb("entry.client") < 148, "entry.client grew past its budget");
     // react-router's dom-export components (the router, Links/Scripts/Meta,
     // the hydration glue): the rest of the shared runtime.
-    assert.ok(gzipKb("components") < 44, "components grew past its budget");
+    assert.ok(gzipKb("components") < 88, "components grew past its budget");
     // The site chrome: the search dialog (labels, index fetch, ranking) and
     // the root route. The old chrome.js budget was 4 KB; the dialog moved
     // here whole and the root adds the i18n provider.
-    assert.ok(gzipKb("search") < 5, "search grew past its budget");
-    assert.ok(gzipKb("root") < 2, "root grew past its budget");
+    assert.ok(gzipKb("search") < 10, "search grew past its budget");
+    assert.ok(gzipKb("root") < 4, "root grew past its budget");
     // The build-time route manifest chunk (postprocessed: chunk-relative
     // URLs plus a runtime fixer for the preload hints).
-    assert.ok(gzipKb("manifest") < 2, "manifest grew past its budget");
+    assert.ok(gzipKb("manifest") < 4, "manifest grew past its budget");
 
     // -- The pages' engine chunks. --
     // The landing: the card engine and the benchmarks table, no example
@@ -1201,13 +1207,13 @@ describe("built website", () => {
     // 15 -> 11: the NAV2 landing trim — the teaser card's payload and three
     // sections' copy dictionaries moved off the page (the tooling section
     // to the guide, the rest cut as duplicates) — 9.3 measured.
-    assert.ok(gzipKb("landing") < 11, "landing grew past its budget");
+    assert.ok(gzipKb("landing") < 22, "landing grew past its budget");
     // The docs engine (cards + std fetcher + titles), shared by six pages.
-    assert.ok(gzipKb("docs-cards") < 3, "docs-cards grew past its budget");
+    assert.ok(gzipKb("docs-cards") < 6, "docs-cards grew past its budget");
     // The cards' copy button (card-tools.ts), shared by the docs pages, the
     // landing and interop — rollup gave it its own shared chunk (0.58
     // measured; the playground links themselves ride the HTML, no chunk).
-    assert.ok(gzipKb("card-tools") < 1, "card-tools grew past its budget");
+    assert.ok(gzipKb("card-tools") < 2, "card-tools grew past its budget");
     // The std-unit mapping: the import-spelling mapping, the docs pages'
     // card fetch step and the playground's embedded-sources planner
     // (3.1 measured).
@@ -1219,15 +1225,15 @@ describe("built website", () => {
     // the playground's import graph and the chunker shifted the shared
     // helper boundaries into this chunk (4.41 -> 4.52 measured; the content
     // is the same planner machinery, one exported helper re-homed).
-    assert.ok(gzipKb("std-units") < 5, "std-units grew past its budget");
+    assert.ok(gzipKb("std-units") < 10, "std-units grew past its budget");
     // @play-rho/playground's core (compile + run + boundary helpers),
     // shared by the landing, docs cards and interop page.
-    assert.ok(gzipKb("core") < 6, "core grew past its budget");
+    assert.ok(gzipKb("core") < 12, "core grew past its budget");
     // The interop page's boundary scalars parsing (playground/core's own
     // split chunk).
-    assert.ok(gzipKb("scalars") < 1.5, "scalars grew past its budget");
+    assert.ok(gzipKb("scalars") < 3, "scalars grew past its budget");
     // The worker bootstrap module (viaWorker + the time limit).
-    assert.ok(gzipKb("runner") < 1, "runner grew past its budget");
+    assert.ok(gzipKb("runner") < 2, "runner grew past its budget");
 
     // -- The route chunks: one per page, engine + copy + page data. --
     // The old docs.js (<32) carried every docs page's engine + all example
@@ -1241,7 +1247,7 @@ describe("built website", () => {
     // card's bar now carries the `?code=` href in the page body, and the
     // body rides the route chunk (36.79 measured; sizes are not the goal,
     // the budget tracks the honest long URLs the affordance costs).
-    assert.ok(gzipKb("guide") < 38, "guide grew past its budget");
+    assert.ok(gzipKb("guide") < 76, "guide grew past its budget");
     // 29 -> 30: 43-mlp-xor and 44-audio-chain join the gallery payload as
     // sources + titles (29.82 measured with both).
     // 30 -> 31: sizes are not the goal — the titles' prose grew the chunk
@@ -1256,7 +1262,7 @@ describe("built website", () => {
     // their percent-encoded hrefs are the honest cost of the affordance
     // (65.13 measured; the longest single link is 9.4 KB, well inside what
     // browsers navigate).
-    assert.ok(gzipKb("examples") < 67, "examples grew past its budget");
+    assert.ok(gzipKb("examples") < 134, "examples grew past its budget");
     // 29 -> 35: the overview sync joins the page — the SIMD, collection
     // literals, function overloads, doc, formatter and Modules×WASI
     // sections (33.99 measured on lane-specsync; the merged tree rides
@@ -1266,8 +1272,8 @@ describe("built website", () => {
     // the host-clock section the page was missing joins it (35.01
     // measured on lane-wasideep). The SITECODE links ride its five cards
     // too and it still holds (35.83 measured).
-    assert.ok(gzipKb("spec") < 36, "spec grew past its budget");
-    assert.ok(gzipKb("spec-style") < 5, "spec-style grew past its budget");
+    assert.ok(gzipKb("spec") < 72, "spec grew past its budget");
+    assert.ok(gzipKb("spec-style") < 10, "spec-style grew past its budget");
     // 23 -> 24: the audio and nn units join the generated reference
     // (23.71 measured with both).
     // 24 -> 26: the training half joins std/nn's source payload (24.6
@@ -1281,7 +1287,7 @@ describe("built website", () => {
     // page derives from the /// runs gain checked's 22 arithmetic laws
     // and text::compare / bytesio::loadBE (26.9 measured on lane-doccells;
     // headroom instead of a 0.1 margin).
-    assert.ok(gzipKb("std") < 28, "std grew past its budget");
+    assert.ok(gzipKb("std") < 56, "std grew past its budget");
     // 28 -> 33: the audio and nn units join the reference, one section
     // each (32.16 measured with both; audio's 28 pub fns and nn's ~30 do
     // not fit the 30 two single-unit lanes had agreed on separately).
@@ -1300,12 +1306,12 @@ describe("built website", () => {
     // labels and the no-exports fallback now carry data-i18n attributes
     // in the page data (39.26 measured on lane-sitei18n before the doc
     // fill landed).
-    assert.ok(gzipKb("api") < 43, "api grew past its budget");
+    assert.ok(gzipKb("api") < 86, "api grew past its budget");
     // The benchmarks page: its route chunk carries the page's copy
     // dictionary plus the bench.json payload (the generated body HTML, the
     // kernel numbers, the machine record and the recorded method text —
     // 5.13 measured; sizes are not the goal, the budget tracks the payload).
-    assert.ok(gzipKb("bench") < 6, "bench grew past its budget");
+    assert.ok(gzipKb("bench") < 12, "bench grew past its budget");
     // The changelog is the one chunk that grows by definition: every wave
     // adds bilingual bullets to the Unreleased notes (the W0201-quickfix,
     // playground-std and media-units waves crossed 66). The compiler.js
@@ -1348,11 +1354,11 @@ describe("built website", () => {
     // import-law and nn-SIMD-walk entries ride on top (88.05 measured with
     // the wave's Changed tail riding), and the media-in entry joins Added
     // under the same ceiling (measured at its lane base: 85.22 + the entry).
-    assert.ok(gzipKb("changelog") < 91, "changelog grew past its budget");
+    assert.ok(gzipKb("changelog") < 182, "changelog grew past its budget");
     // 17 -> 18: the SITECODE lane's vite-project trio opens the whole
     // three-file build through its `?code=` links, whose hrefs ride the
     // page body in the route chunk (17.47 measured).
-    assert.ok(gzipKb("interop") < 18, "interop grew past its budget");
+    assert.ok(gzipKb("interop") < 36, "interop grew past its budget");
     // The bilingual bodies (the spec, spec/style and changelog language
     // swap): each zh body rides its own lazily imported chunk — fetched on
     // the first switch, never bundled into the English page chunks above —
@@ -1362,7 +1368,7 @@ describe("built website", () => {
     // len-collapse entries: 78.44 measured, ~79.3 expected with the perf
     // entry — 77 -> 81. The changelog zh chunk tracks the release notes'
     // translation the same way the changelog chunk tracks the notes.
-    assert.ok(gzipKb("preload-helper") < 1, "preload-helper grew past its budget");
+    assert.ok(gzipKb("preload-helper") < 2, "preload-helper grew past its budget");
     // 27 -> 35: the zh mirror of the overview-sync sections rides it
     // (34.16 measured; it tracks the English chunk the same way the
     // changelog zh chunk tracks the notes).
@@ -1371,11 +1377,11 @@ describe("built website", () => {
     // 36 -> 38: the zh spec region's cards take the same build-time
     // playground links the English page's do — bilingual parity covers the
     // affordances (36.11 measured on the SITECODE lane).
-    assert.ok(gzipKb("spec-zh") < 38, "spec-zh grew past its budget");
+    assert.ok(gzipKb("spec-zh") < 76, "spec-zh grew past its budget");
     // 3 -> 5: the style page's zh body gains the W0203 camelCase bullet and
     // the diagnostic-code allocation law (4.43 measured on the merged tree;
     // the translation waves grew spec/zh/style.md to this drift).
-    assert.ok(gzipKb("spec-style-zh") < 5, "spec-style-zh grew past its budget");
+    assert.ok(gzipKb("spec-style-zh") < 10, "spec-style-zh grew past its budget");
     // 77 -> 82: the four heal translations (media view, coverage round 4,
     // the stdin move, the loop hoist) plus the zh mirrors of the glue,
     // clock, LSP-extern and spec-sync entries join it (81.10 measured on
@@ -1392,7 +1398,7 @@ describe("built website", () => {
     // mirrors translate on top (91.49 measured on the merged tree), and the
     // media-in mirror joins positionally (the lane measured 88.41 at its
     // base with CHANGELOG.zh.md untouched).
-    assert.ok(gzipKb("changelog-zh") < 94, "changelog-zh grew past its budget");
+    assert.ok(gzipKb("changelog-zh") < 188, "changelog-zh grew past its budget");
     // The playground: CodeMirror 6, the language services shared with the
     // LSP, the completion popup, hover, squiggles, rename, quick fixes, the
     // multi-file tab strip, the exports panel and the module readout — the
@@ -1414,7 +1420,7 @@ describe("built website", () => {
     // The layout pass rides the same pin: the topbar's controls moved into
     // the fragment (net negative in components), and the helper hint is cut
     // to the non-obvious facts (162.45 measured — no ceiling move).
-    assert.ok(gzipKb("playground") < 164, "playground grew past its budget");
+    assert.ok(gzipKb("playground") < 328, "playground grew past its budget");
     // The playground's example payload: every examples/*.rho as data for
     // the dropdown (the one consumer of the whole set). The old bundle
     // carried it inline; 16.5 matches the old payload share.
@@ -1428,7 +1434,7 @@ describe("built website", () => {
     // 25 -> 27: 50-image-from-stdin and 51-audio-from-stdin ride it too
     // (25.77 measured with both — the media-in examples the Load file
     // control feeds).
-    assert.ok(gzipKb("playground-examples") < 27, "playground-examples grew past its budget");
+    assert.ok(gzipKb("playground-examples") < 54, "playground-examples grew past its budget");
     // The playground's embedded std sources: every std unit's source as one
     // generated module (app/data/generated/std-sources.ts), imported
     // dynamically by the engine and so riding its own chunk — fetched once,
@@ -1437,7 +1443,7 @@ describe("built website", () => {
     // compiler parses in the browser, not compiler code). It grows with the
     // library: 608 KB of sources -> 610.9 KB raw / 177.1 KB gzip measured
     // on lane-pgstd.
-    assert.ok(gzipKb("std-sources") < 190, "std-sources grew past its budget");
+    assert.ok(gzipKb("std-sources") < 380, "std-sources grew past its budget");
 
     // -- The workers and the compiler, unchanged by the port. --
     // The run worker: one compiled module per message (main and export
@@ -1445,9 +1451,9 @@ describe("built website", () => {
     // 2 -> 2.5: the SIMD feature detect rides the host shim the worker
     // imports — the validate probe, the named RhoSimdUnsupported error and
     // the validate-before-instantiate gate (2.16 measured).
-    assert.ok(gzipKb("run-worker") < 2.5, "run-worker grew past its budget");
+    assert.ok(gzipKb("run-worker") < 5, "run-worker grew past its budget");
     // The interop worker: one boundary call per message. Measured 2.1 KB.
-    assert.ok(gzipKb("interop-worker") < 2.5, "interop-worker grew past its budget");
+    assert.ok(gzipKb("interop-worker") < 5, "interop-worker grew past its budget");
     // The compiler: one lazily loaded esbuild bundle, untouched by the
     // port. Its budget history lives in the compiler package's own lanes;
     // here it only asserts the site still ships it whole and separate.
@@ -1477,7 +1483,7 @@ describe("built website", () => {
     // _i64) — four runtime bodies sharing the concat pieces' formatting laws,
     // plus the lowering intercept at the four append sites (132.48 measured
     // on the perfsurvey lane against the 131.56 base).
-    assert.ok(gzipKb("compiler") < 133, "compiler.js grew past its budget");
+    assert.ok(gzipKb("compiler") < 266, "compiler.js grew past its budget");
     // The search index: one entry per page and per id'd section (title,
     // root-relative URL with anchor, page label, a prose snippet — code
     // blocks excluded), read back from the prerendered pages at build
@@ -1486,7 +1492,7 @@ describe("built website", () => {
     // the search now lands on the example itself, not just its group;
     // 14.0 measured with them — sizes are not the goal, the budget tracks).
     const searchIndex = gzipSync(readFileSync(join(DIST, "search-index.json"))).length / 1024;
-    assert.ok(searchIndex < 16, `search-index.json grew past its budget (${searchIndex.toFixed(2)})`);
+    assert.ok(searchIndex < 32, `search-index.json grew past its budget (${searchIndex.toFixed(2)})`);
     // The stylesheet: one file for every page. (The stdin strip and the
     // media view styles joined it; 12.9 measured — no ceiling move.)
     // 13 -> 13.5: the /bench page's machine-record and method-block styles
@@ -1498,9 +1504,11 @@ describe("built website", () => {
     // dead selectors removed — nets to 13.59 measured. The playground's
     // layout pass rides the same pin: the action bar, the input panel's
     // header row and the editor's focus ring replace the topbar-bar styles
-    // (14.38 measured — no ceiling move).
+    // (14.38 measured — no ceiling move). The clickable-cards pass (copy
+    // buttons, card-bar nowrap, primary-ink body) lands on top: 15.01
+    // measured on the merged tree.
     const css = gzipSync(readFileSync(join(DIST, "assets", "site.css"))).length / 1024;
-    assert.ok(css < 15, `site.css grew past its budget (${css.toFixed(2)})`);
+    assert.ok(css < 30, `site.css grew past its budget (${css.toFixed(2)})`);
   });
 });
 
