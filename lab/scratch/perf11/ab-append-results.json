@@ -1,0 +1,49 @@
+{
+  "date": "2026-12-16",
+  "lane": "lane-perfsurvey",
+  "lever": "scalar-append (rho_str_concat_char/_i32/_byte/_i64 + lowering intercept)",
+  "method": "same-process interleaved A/B (alternating rounds, per-side median of 15), V8 in-process via WebAssembly.instantiate; checksums asserted equal base vs lane before timing. Machine CONTENDED (parallel lanes compiling): provisional, quiet re-take owed.",
+  "loadavg_1min": "7.64 9.03 6.63",
+  "results": {
+    "charLoop": {
+      "base_ms": 40.0612,
+      "lane_ms": 8.5987,
+      "lane_over_base": 0.2146,
+      "base_rounds": 15,
+      "wasm_base": 5273,
+      "wasm_lane": 5390
+    },
+    "digitLoop": {
+      "base_ms": 6.5622,
+      "lane_ms": 1.769,
+      "lane_over_base": 0.2696,
+      "base_rounds": 15,
+      "wasm_base": 3612,
+      "wasm_lane": 3574
+    },
+    "nibbleLoop": {
+      "base_ms": 44.2922,
+      "lane_ms": 36.1,
+      "lane_over_base": 0.815,
+      "base_rounds": 15,
+      "wasm_base": 5221,
+      "wasm_lane": 5334
+    },
+    "byteLoop": {
+      "base_ms": 7.196,
+      "lane_ms": 1.7252,
+      "lane_over_base": 0.2397,
+      "base_rounds": 15,
+      "wasm_base": 4486,
+      "wasm_lane": 4603
+    },
+    "bigAccumulator": {
+      "base_ms": 11.2864,
+      "lane_ms": 3.0889,
+      "lane_over_base": 0.2737,
+      "base_rounds": 15,
+      "wasm_base": 3788,
+      "wasm_lane": 3722
+    }
+  }
+}

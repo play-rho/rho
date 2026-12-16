@@ -2907,6 +2907,59 @@ fn main() -> i32 {
         expect(JSON.stringify(scalar), JSON.stringify([]), "no scalar byte access left in the rewritten function");
       } }],
 
+  // The scalar-append fire: `s += "${c}"` (one char piece) lowers to ONE
+  // rho_str_concat_char call — no rho_fmt_char, no rho_str_concat in the
+  // function — where the generic `s = s + "${c}"` spelling keeps the
+  // format-then-concat chain and the fresh one-value string it allocates.
+  // Both sides must hash the same 60-char accumulator with zero leaks, and
+  // the firing side must not carry MORE runtime bodies (one helper replaces
+  // the formatter pair). The work removed is pinned by the irshape probe
+  // below (the formatter's absence), not by code bytes: the char helper's
+  // UTF-8 ladder is bigger than the formatter body it replaces, so the
+  // firing module is bytes-larger while doing strictly less work per append
+  // (measured: firing side +99 code bytes, one allocation+drop fewer per
+  // appended character).
+  ["opt/scalarappend-fires",
+    'fn main() -> i32 {\n  let mut s = "";\n  let mut i = 0;\n  while i < 60 {\n    let c: char = (97 + i % 26) as byte as char;\n    s += "${c}";\n    i += 1;\n  }\n  let mut h = 0;\n  for ch in s {\n    h = h * 131 + ch as i32;\n  }\n  return h;\n}\n',
+    "OPT",
+    { twin:
+        'fn main() -> i32 {\n  let mut s = "";\n  let mut i = 0;\n  while i < 60 {\n    let c: char = (97 + i % 26) as byte as char;\n    s = s + "${c}";\n    i += 1;\n  }\n  let mut h = 0;\n  for ch in s {\n    h = h * 131 + ch as i32;\n  }\n  return h;\n}\n',
+      maxBodyDelta: 0 }],
+  // The append lever's IR shape: the whole function carries ONE
+  // rho_str_concat_char call consuming the accumulator, and no formatter
+  // call anywhere — the intermediate one-value string is the thing the lever
+  // deletes, so a surviving rho_fmt_char means the intercept stopped firing
+  // (silent regression back to the old shape).
+  ["opt/scalarappend-irshape",
+    'fn main() -> i32 {\n  let mut s = "";\n  let mut i = 0;\n  while i < 60 {\n    let c: char = (97 + i % 26) as byte as char;\n    s += "${c}";\n    i += 1;\n  }\n  let mut h = 0;\n  for ch in s {\n    h = h * 131 + ch as i32;\n  }\n  return h;\n}\n',
+    "IRSHAPE",
+    { run: (ir, expect) => {
+        const appends = [];
+        const fmts = [];
+        const walk = (instrs) => {
+          for (const instr of instrs) {
+            if (instr.k === "call") {
+              if (instr.func === "rho_str_concat_char") appends.push(instr);
+              if (instr.func.startsWith("rho_fmt_")) fmts.push(instr.func);
+            }
+            if (instr.k === "if") walk(instr.then), walk(instr.else);
+            if (instr.k === "while") walk(instr.condInstrs), walk(instr.body);
+            if (instr.k === "blockScope") walk(instr.body);
+          }
+        };
+        for (const fn of ir.funcs) walk(fn.body);
+        expect(appends.length, 1, "one rho_str_concat_char call");
+        expect(JSON.stringify(fmts), JSON.stringify([]), "no formatter call — no intermediate string");
+      } }],
+  // The digit twin: an i32 append fires rho_str_concat_i32 (digits formatted
+  // straight into the accumulator) against the generic `+` twin, same value.
+  ["opt/scalarappend-digit-fires",
+    'fn main() -> i32 {\n  let mut s = "";\n  let mut i = 0;\n  while i < 40 {\n    s += "${i % 10}";\n    i += 1;\n  }\n  return s.len();\n}\n',
+    "OPT",
+    { twin:
+        'fn main() -> i32 {\n  let mut s = "";\n  let mut i = 0;\n  while i < 40 {\n    s = s + "${i % 10}";\n    i += 1;\n  }\n  return s.len();\n}\n',
+      maxBodyDelta: 0, wantTwinBytesMore: 40 }],
+
   // ---- instance contract: the host-side laws a compiled module obeys ----
   // Re-entry through an EXPORTED pub fn (not main): the same rich call twice
   // on one instance answers identically, ends leak-free each time, and never
