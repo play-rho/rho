@@ -1,0 +1,887 @@
+/**
+ * Lexical analyzer for rho.
+ * Produces a flat token stream with exact source spans and collects diagnostics on invalid input.
+ */
+import { MAX_DIAGNOSTICS, diagnosticLimitNote, makeError, makeSpan, visibleText } from "./span.js";
+export const KEYWORDS = {
+    fn: "Fn",
+    let: "Let",
+    mut: "Mut",
+    struct: "Struct",
+    enum: "Enum",
+    match: "Match",
+    if: "If",
+    else: "Else",
+    while: "While",
+    return: "Return",
+    break: "Break",
+    continue: "Continue",
+    true: "True",
+    false: "False",
+    pub: "Pub",
+    import: "Import",
+    trait: "Trait",
+    impl: "Impl",
+    for: "For",
+    as: "As",
+    dyn: "Dyn",
+    extern: "Extern",
+};
+function isDigit(ch) {
+    return ch >= 48 && ch <= 57; // '0'..'9'
+}
+function isHexDigit(ch) {
+    return ((ch >= 48 && ch <= 57) ||
+        (ch >= 65 && ch <= 70) ||
+        (ch >= 97 && ch <= 102));
+}
+/** The value of one hex digit character code, or -1 when it is not hex. */
+function hexDigitValue(ch) {
+    if (ch >= 48 && ch <= 57)
+        return ch - 48;
+    if (ch >= 65 && ch <= 70)
+        return ch - 55;
+    if (ch >= 97 && ch <= 102)
+        return ch - 87;
+    return -1;
+}
+function isIdentStart(ch) {
+    return ((ch >= 65 && ch <= 90) || // 'A'..'Z'
+        (ch >= 97 && ch <= 122) || // 'a'..'z'
+        ch === 95 // '_'
+    );
+}
+function isIdentContinue(ch) {
+    return isIdentStart(ch) || isDigit(ch);
+}
+function isWhitespace(ch) {
+    return ch === 32 || ch === 9 || ch === 10 || ch === 13;
+}
+/** Every numeric literal suffix of the language; none is a prefix of another. */
+const NUMERIC_SUFFIXES = ["byte", "f32", "f64", "i32", "i64"];
+/**
+ * The numeric suffix (`byte`, `f32`, `f64`, `i32`, `i64`) beginning at `pos`
+ * as a whole word, or null. "Whole word": the character after the suffix is
+ * not an identifier-continue character, so `byte` matches in `0xFFbyte` but
+ * not in `0xFFbytes` or `0xFFbyte2`.
+ */
+function numericSuffixAt(text, pos) {
+    for (const suffix of NUMERIC_SUFFIXES) {
+        if (!text.startsWith(suffix, pos))
+            continue;
+        if (!isIdentContinue(text.charCodeAt(pos + suffix.length)))
+            return suffix;
+    }
+    return null;
+}
+/**
+ * Index just past the closing quote of the string literal whose opening quote
+ * is at `open`, or -1 when the literal never ends.
+ */
+function stringEnd(text, open) {
+    const len = text.length;
+    let pos = open + 1;
+    while (pos < len) {
+        const ch = text.charCodeAt(pos);
+        if (ch === 34)
+            return pos + 1;
+        if (ch === 92) {
+            pos += 2; // the escaped character, whatever it is
+            continue;
+        }
+        if (ch === 36 && text.charCodeAt(pos + 1) === 123) {
+            pos = interpolationEnd(text, pos + 2);
+            if (pos < 0)
+                return -1;
+            continue;
+        }
+        if (ch === 10)
+            return -1;
+        pos++;
+    }
+    return -1;
+}
+/**
+ * Index just past the `}` that closes an interpolation whose body starts at
+ * `pos`, or -1 when it never closes. The body's own `{` is already consumed,
+ * so the scan starts at depth 1: a `{` deepens the count, a `}` at depth 1
+ * closes the interpolation and any deeper `}` belongs to the braces inside —
+ * block, `if`, `match` and struct-literal bodies interpolate whole. String
+ * and character literals and comments inside are skipped whole, so a brace
+ * inside them never counts.
+ */
+function interpolationEnd(text, pos) {
+    const len = text.length;
+    let depth = 1;
+    while (pos < len) {
+        const ch = text.charCodeAt(pos);
+        if (ch === 125) {
+            depth--;
+            if (depth === 0)
+                return pos + 1;
+            pos++;
+            continue;
+        }
+        if (ch === 123) {
+            depth++;
+            pos++;
+            continue;
+        }
+        if (ch === 34) {
+            pos = stringEnd(text, pos);
+            if (pos < 0)
+                return -1;
+            continue;
+        }
+        if (ch === 39) {
+            pos++;
+            while (pos < len && text.charCodeAt(pos) !== 39 && text.charCodeAt(pos) !== 10) {
+                pos += text.charCodeAt(pos) === 92 ? 2 : 1;
+            }
+            if (pos >= len)
+                return -1;
+            pos++;
+            continue;
+        }
+        if (ch === 47 && text.charCodeAt(pos + 1) === 47) {
+            while (pos < len && text.charCodeAt(pos) !== 10)
+                pos++;
+            continue;
+        }
+        if (ch === 47 && text.charCodeAt(pos + 1) === 42) {
+            pos += 2;
+            while (pos < len && !(text.charCodeAt(pos) === 42 && text.charCodeAt(pos + 1) === 47))
+                pos++;
+            if (pos >= len)
+                return -1;
+            pos += 2;
+            continue;
+        }
+        pos++;
+    }
+    return -1;
+}
+/**
+ * Split the text of a string token (quotes included) into its literal text and
+ * embedded expressions.
+ */
+export function splitInterpolation(raw) {
+    const pieces = [];
+    const end = raw.length - 1; // the closing quote
+    let textStart = 1;
+    let pos = 1;
+    while (pos < end) {
+        const ch = raw.charCodeAt(pos);
+        if (ch === 92) {
+            pos += 2;
+            continue;
+        }
+        if (ch === 36 && raw.charCodeAt(pos + 1) === 123) {
+            if (pos > textStart) {
+                pieces.push({ kind: "text", text: raw.slice(textStart, pos), start: textStart });
+            }
+            const bodyStart = pos + 2;
+            const bodyEnd = interpolationEnd(raw, bodyStart);
+            const close = bodyEnd < 0 ? end : bodyEnd - 1;
+            pieces.push({ kind: "expr", text: raw.slice(bodyStart, close), start: bodyStart });
+            pos = close + 1;
+            textStart = pos;
+            continue;
+        }
+        pos++;
+    }
+    if (textStart < end) {
+        pieces.push({ kind: "text", text: raw.slice(textStart, end), start: textStart });
+    }
+    return pieces;
+}
+/**
+ * Tokenize rho source text into a stream of tokens ending with `Eof`.
+ * Comments are not tokens; when `onComment` is given it receives each one
+ * in source order.
+ */
+export function tokenize(source, onComment) {
+    const tokens = [];
+    const diagnostics = [];
+    const len = source.length;
+    let pos = 0;
+    // A UTF-8 BOM (U+FEFF) at the very start of the file is an encoding mark,
+    // not source text: editors add it silently, so it is skipped instead of
+    // rejected. Anywhere else it stays an ordinary unexpected character.
+    if (source.charCodeAt(0) === 0xfeff) {
+        pos = 1;
+    }
+    /** Push a diagnostic, capping the list at MAX_DIAGNOSTICS. */
+    let truncated = false;
+    const pushDiag = (diag) => {
+        if (diagnostics.length >= MAX_DIAGNOSTICS) {
+            truncated = true;
+            return;
+        }
+        diagnostics.push(diag);
+    };
+    const peek = (offset = 0) => {
+        const idx = pos + offset;
+        return idx < len ? source.charCodeAt(idx) : -1;
+    };
+    const skipWhitespaceAndComments = () => {
+        while (pos < len) {
+            const ch = peek();
+            if (isWhitespace(ch)) {
+                pos++;
+                continue;
+            }
+            // Line comment: // ...
+            if (ch === 47 && peek(1) === 47) {
+                const start = pos;
+                pos += 2;
+                while (pos < len && peek() !== 10) {
+                    pos++;
+                }
+                onComment?.({ text: source.slice(start, pos), start, end: pos });
+                continue;
+            }
+            // Nested block comment: /* ... */
+            if (ch === 47 && peek(1) === 42) {
+                const start = pos;
+                pos += 2;
+                let depth = 1;
+                while (pos < len && depth > 0) {
+                    if (peek() === 47 && peek(1) === 42) {
+                        depth++;
+                        pos += 2;
+                    }
+                    else if (peek() === 42 && peek(1) === 47) {
+                        depth--;
+                        pos += 2;
+                    }
+                    else {
+                        pos++;
+                    }
+                }
+                onComment?.({ text: source.slice(start, pos), start, end: pos });
+                if (depth > 0) {
+                    pushDiag(makeError("unterminated block comment", makeSpan(start, pos), "E0001"));
+                }
+                continue;
+            }
+            break;
+        }
+    };
+    const lexNumber = () => {
+        const start = pos;
+        let isFloat = false;
+        // `0x` / `0b` are radix prefixes only when real digits follow; `0byte`
+        // must lex as `0` with the `byte` suffix, not as a broken binary literal.
+        if (peek() === 48 &&
+            (peek(1) === 120 || peek(1) === 88) &&
+            (isHexDigit(peek(2)) || peek(2) === 95)) {
+            // Hexadecimal integer: 0x...
+            pos += 2;
+            const digitsStart = pos;
+            let hexDigits = 0;
+            while (pos < len) {
+                const ch = peek();
+                if (ch !== 95 && !isHexDigit(ch))
+                    break;
+                // Maximal munch at suffix boundaries: `byte`, `f32` and `f64` begin
+                // with hex digits, so once the run holds a digit, a whole-word suffix
+                // here ends the run — `0xFFbyte` is 0xFF with a suffix, while
+                // `0xFFb`, `0xFFb8` and `0xffbeef` stay plain hex. Before the first
+                // digit the run never cuts, so `0xf64` keeps spelling the hex number.
+                if (hexDigits > 0 && ch !== 95 && numericSuffixAt(source, pos) !== null) {
+                    break;
+                }
+                if (ch !== 95)
+                    hexDigits++;
+                pos++;
+            }
+            // A run of separators alone (`0x_`) is not digits: report the literal as
+            // malformed instead of accepting a number with no digits.
+            if (hexDigits === 0) {
+                pushDiag(makeError("expected hexadecimal digits after '0x'", makeSpan(start, pos), "E0002"));
+            }
+        }
+        else if (peek() === 48 &&
+            (peek(1) === 98 || peek(1) === 66) &&
+            (isDigit(peek(2)) || peek(2) === 95)) {
+            // Binary integer: 0b...
+            pos += 2;
+            let binDigits = 0;
+            while (pos < len && (peek() === 48 || peek() === 49 || peek() === 95)) {
+                if (peek() !== 95)
+                    binDigits++;
+                pos++;
+            }
+            // Separator-only runs (`0b_`) are not digits: report the literal as
+            // malformed instead of accepting a number with no digits.
+            if (binDigits === 0) {
+                pushDiag(makeError("expected binary digits after '0b'", makeSpan(start, pos), "E0002"));
+            }
+            else if (isDigit(peek())) {
+                // A decimal digit after the digit run (`0b12`) would otherwise come
+                // out as two juxtaposed literals and a confusing syntax error; swallow
+                // the whole run and report the bad digit instead. The entry condition
+                // still requires a 0/1/_ third character, so `0byte` stays `0` with a
+                // suffix.
+                const badDigit = source[pos];
+                while (pos < len && (isDigit(peek()) || peek() === 95)) {
+                    pos++;
+                }
+                pushDiag(makeError(`invalid digit '${badDigit}' in binary literal`, makeSpan(start, pos), "E0002"));
+            }
+        }
+        else {
+            // Decimal integer or float
+            while (pos < len && (isDigit(peek()) || peek() === 95)) {
+                pos++;
+            }
+            // Fractional part: '.' followed by a digit
+            if (peek() === 46 && isDigit(peek(1))) {
+                isFloat = true;
+                pos++; // consume '.'
+                while (pos < len && (isDigit(peek()) || peek() === 95)) {
+                    pos++;
+                }
+            }
+            // Exponent part: e/E [+/-] digits
+            if (peek() === 101 || peek() === 69) {
+                isFloat = true;
+                pos++;
+                if (peek() === 43 || peek() === 45) {
+                    pos++;
+                }
+                let expDigits = 0;
+                while (pos < len && (isDigit(peek()) || peek() === 95)) {
+                    if (peek() !== 95)
+                        expDigits++;
+                    pos++;
+                }
+                // Separator-only runs (`1e_`) are not digits: report the literal as
+                // malformed instead of accepting an exponent with no digits.
+                if (expDigits === 0) {
+                    pushDiag(makeError("expected exponent digits in float literal", makeSpan(start, pos), "E0003"));
+                }
+            }
+        }
+        // Optional numeric type suffix (e.g., i32, i64, f32, f64, byte)
+        if (isIdentStart(peek())) {
+            const suffixStart = pos;
+            while (pos < len && isIdentContinue(peek())) {
+                pos++;
+            }
+            const suffix = source.slice(suffixStart, pos);
+            if (suffix === "f32" || suffix === "f64") {
+                isFloat = true;
+            }
+            else if (suffix !== "i32" && suffix !== "i64" && suffix !== "byte") {
+                pushDiag(makeError(`unknown numeric literal suffix '${suffix}'; numeric suffixes are i32, i64, f32, f64 and byte`, makeSpan(suffixStart, pos), "E0004"));
+            }
+        }
+        const span = makeSpan(start, pos);
+        return {
+            kind: isFloat ? "FloatLit" : "IntLit",
+            text: source.slice(start, pos),
+            span,
+        };
+    };
+    /**
+     * Scan a `\u` escape: `\uXXXX` (exactly four hex digits) or `\u{...}`
+     * (one to six hex digits). `pos` sits on the first character after the
+     * `u`. Every malformed shape is a diagnostic whose span covers the escape
+     * as far as it scanned; scanning recovers by leaving `pos` on the
+     * character that broke the escape, so the rest of the literal still lexes.
+     * The value law: the escape must name a Unicode SCALAR VALUE — surrogate
+     * halves (U+D800..U+DFFF) and anything above U+10FFFF are compile errors,
+     * not silent replacements.
+     */
+    const scanUnicodeEscape = (code, literal) => {
+        const afterU = pos; // first character after the 'u'
+        if (peek() === 123) {
+            // \u{...}: one to six hex digits, value at most U+10FFFF.
+            pos++;
+            let digits = 0;
+            let value = 0;
+            while (pos < len && isHexDigit(peek())) {
+                if (digits < 6)
+                    value = value * 16 + hexDigitValue(peek());
+                digits++;
+                pos++;
+            }
+            if (digits === 0) {
+                pushDiag(makeError(`invalid unicode escape sequence in ${literal} literal: '\\u{}' has no hex digits`, makeSpan(afterU - 2, Math.min(pos + 1, len)), code));
+                return;
+            }
+            if (peek() !== 125) {
+                pushDiag(makeError(`unterminated '\\u{...}' escape in ${literal} literal`, makeSpan(afterU - 2, pos), code));
+                return;
+            }
+            pos++; // consume '}'
+            if (digits > 6 || value > 0x10ffff) {
+                pushDiag(makeError("unicode escape value out of range: '\\u{...}' must not exceed U+10FFFF", makeSpan(afterU - 2, pos), code));
+            }
+            else if (value >= 0xd800 && value <= 0xdfff) {
+                pushDiag(makeError("unicode escape names a surrogate half (U+D800..U+DFFF): string and character literals hold Unicode scalar values only", makeSpan(afterU - 2, pos), code));
+            }
+            return;
+        }
+        if (!isHexDigit(peek())) {
+            pushDiag(makeError(`invalid unicode escape sequence in ${literal} literal: expected '\\uXXXX' or '\\u{...}'`, makeSpan(afterU - 2, Math.min(pos + 1, len)), code));
+            return;
+        }
+        let seen = 0;
+        while (seen < 4 && pos < len && isHexDigit(peek())) {
+            seen++;
+            pos++;
+        }
+        if (seen < 4) {
+            pushDiag(makeError(`invalid unicode escape sequence in ${literal} literal: '\\u' needs exactly four hex digits`, makeSpan(afterU - 2, Math.min(pos + 1, len)), code));
+        }
+    };
+    const lexString = () => {
+        const start = pos;
+        pos++; // consume opening '"'
+        let terminated = false;
+        while (pos < len) {
+            const ch = peek();
+            if (ch === 34) {
+                pos++;
+                terminated = true;
+                break;
+            }
+            if (ch === 36 && peek(1) === 123) {
+                // Interpolation: only skipped here; the parser lexes its text again.
+                const after = interpolationEnd(source, pos + 2);
+                if (after < 0)
+                    break;
+                pos = after;
+                continue;
+            }
+            if (ch === 92) {
+                // Escape sequence
+                pos++;
+                if (pos >= len)
+                    break;
+                const esc = peek();
+                if (esc === 110 || // n
+                    esc === 114 || // r
+                    esc === 116 || // t
+                    esc === 92 || // \
+                    esc === 34 || // "
+                    esc === 39 || // '
+                    esc === 48 || // 0
+                    esc === 36 // $
+                ) {
+                    pos++;
+                }
+                else if (esc === 120) {
+                    // \xNN
+                    pos++;
+                    if (isHexDigit(peek()) && isHexDigit(peek(1))) {
+                        pos += 2;
+                    }
+                    else {
+                        pushDiag(makeError("invalid hex escape sequence in string literal", makeSpan(pos - 2, Math.min(pos + 2, len)), "E0005"));
+                    }
+                }
+                else if (esc === 117) {
+                    // \uXXXX or \u{...}
+                    pos++;
+                    scanUnicodeEscape("E0005", "string");
+                }
+                else {
+                    pushDiag(makeError(`unknown escape sequence '\\${source[pos] ?? ""}'`, makeSpan(pos - 1, pos + 1), "E0005"));
+                    pos++;
+                }
+            }
+            else if (ch === 10) {
+                break;
+            }
+            else {
+                pos++;
+            }
+        }
+        if (!terminated) {
+            pushDiag(makeError("unterminated string literal", makeSpan(start, pos), "E0006"));
+        }
+        const span = makeSpan(start, pos);
+        return { kind: "StringLit", text: source.slice(start, pos), span };
+    };
+    const lexChar = () => {
+        const start = pos;
+        pos++; // consume opening '\''
+        let terminated = false;
+        if (pos < len && peek() === 92) {
+            pos++;
+            if (pos < len) {
+                const esc = peek();
+                if (esc === 120 && isHexDigit(peek(1)) && isHexDigit(peek(2))) {
+                    pos += 3;
+                }
+                else if (esc === 120) {
+                    // `\x` without two hex digits: same report the string lexer gives.
+                    pushDiag(makeError("invalid hex escape sequence in character literal", makeSpan(pos - 2, Math.min(pos + 2, len)), "E0007"));
+                    pos++;
+                }
+                else if (esc === 117) {
+                    // \uXXXX or \u{...}: same shapes the string lexer accepts.
+                    pos++;
+                    scanUnicodeEscape("E0007", "character");
+                }
+                else if (esc === 110 || // n
+                    esc === 114 || // r
+                    esc === 116 || // t
+                    esc === 92 || // \
+                    esc === 34 || // "
+                    esc === 39 || // '
+                    esc === 48 || // 0
+                    esc === 36 // $
+                ) {
+                    pos++;
+                }
+                else {
+                    // Character literals understand the same escape set as strings, so
+                    // an unknown escape is the same error, and the raw character is
+                    // kept as the recovery value.
+                    pushDiag(makeError(`unknown escape sequence '\\${source[pos] ?? ""}'`, makeSpan(pos - 1, pos + 1), "E0007"));
+                    pos++;
+                }
+            }
+        }
+        else if (pos < len && peek() !== 39 && peek() !== 10) {
+            // Advance by full Unicode code point
+            const cp = source.codePointAt(pos);
+            pos += cp !== undefined && cp > 0xffff ? 2 : 1;
+        }
+        if (pos < len && peek() === 39) {
+            pos++;
+            terminated = true;
+        }
+        else {
+            // Consume until closing quote or newline for recovery
+            while (pos < len && peek() !== 39 && peek() !== 10) {
+                pos++;
+            }
+            if (pos < len && peek() === 39) {
+                pos++;
+                pushDiag(makeError("character literal may only contain a single character", makeSpan(start, pos), "E0007"));
+                terminated = true;
+            }
+        }
+        if (!terminated) {
+            pushDiag(makeError("unterminated character literal", makeSpan(start, pos), "E0007"));
+        }
+        else if (pos - start === 2) {
+            pushDiag(makeError("empty character literal", makeSpan(start, pos), "E0007"));
+        }
+        const span = makeSpan(start, pos);
+        return { kind: "CharLit", text: source.slice(start, pos), span };
+    };
+    while (true) {
+        skipWhitespaceAndComments();
+        if (pos >= len) {
+            tokens.push({ kind: "Eof", text: "", span: makeSpan(pos, pos) });
+            break;
+        }
+        const start = pos;
+        const ch = peek();
+        // Identifiers and keywords
+        if (isIdentStart(ch)) {
+            pos++;
+            while (pos < len && isIdentContinue(peek())) {
+                pos++;
+            }
+            const text = source.slice(start, pos);
+            const kw = KEYWORDS[text];
+            tokens.push({
+                kind: kw ?? "Ident",
+                text,
+                span: makeSpan(start, pos),
+            });
+            continue;
+        }
+        // Numeric literals
+        if (isDigit(ch)) {
+            tokens.push(lexNumber());
+            continue;
+        }
+        // String literal
+        if (ch === 34) {
+            tokens.push(lexString());
+            continue;
+        }
+        // Char literal
+        if (ch === 39) {
+            tokens.push(lexChar());
+            continue;
+        }
+        // Operators & punctuation
+        const next = peek(1);
+        const pushOp = (kind, width) => {
+            pos += width;
+            tokens.push({
+                kind,
+                text: source.slice(start, pos),
+                span: makeSpan(start, pos),
+            });
+        };
+        switch (ch) {
+            case 43: // '+'
+                if (next === 61)
+                    pushOp("PlusEq", 2);
+                else
+                    pushOp("Plus", 1);
+                break;
+            case 45: // '-'
+                if (next === 62)
+                    pushOp("Arrow", 2);
+                else if (next === 61)
+                    pushOp("MinusEq", 2);
+                else
+                    pushOp("Minus", 1);
+                break;
+            case 42: // '*'
+                if (next === 61)
+                    pushOp("StarEq", 2);
+                else
+                    pushOp("Star", 1);
+                break;
+            case 47: // '/'
+                if (next === 61)
+                    pushOp("SlashEq", 2);
+                else
+                    pushOp("Slash", 1);
+                break;
+            case 37: // '%'
+                if (next === 61)
+                    pushOp("PercentEq", 2);
+                else
+                    pushOp("Percent", 1);
+                break;
+            case 61: // '='
+                if (next === 61)
+                    pushOp("EqEq", 2);
+                else if (next === 62)
+                    pushOp("FatArrow", 2);
+                else
+                    pushOp("Eq", 1);
+                break;
+            case 33: // '!'
+                if (next === 61)
+                    pushOp("BangEq", 2);
+                else
+                    pushOp("Bang", 1);
+                break;
+            case 60: // '<'
+                // Maximal munch: '<<=' wins over '<<' wins over '<=' wins over '<'.
+                if (next === 60 && peek(2) === 61)
+                    pushOp("ShlEq", 3);
+                else if (next === 60)
+                    pushOp("Shl", 2);
+                else if (next === 61)
+                    pushOp("LtEq", 2);
+                else
+                    pushOp("Lt", 1);
+                break;
+            case 62: // '>'
+                // Maximal munch: '>>=' wins over '>>' wins over '>=' wins over '>'.
+                if (next === 62 && peek(2) === 61)
+                    pushOp("ShrEq", 3);
+                else if (next === 62)
+                    pushOp("Shr", 2);
+                else if (next === 61)
+                    pushOp("GtEq", 2);
+                else
+                    pushOp("Gt", 1);
+                break;
+            case 38: // '&'
+                // '&&' must win over '&' and '&='.
+                if (next === 38)
+                    pushOp("AmpAmp", 2);
+                else if (next === 61)
+                    pushOp("AmpEq", 2);
+                else
+                    pushOp("Amp", 1);
+                break;
+            case 124: // '|'
+                // '||' must win over '|' and '|='.
+                if (next === 124)
+                    pushOp("PipePipe", 2);
+                else if (next === 61)
+                    pushOp("PipeEq", 2);
+                else
+                    pushOp("Pipe", 1);
+                break;
+            case 94: // '^'
+                if (next === 61)
+                    pushOp("CaretEq", 2);
+                else
+                    pushOp("Caret", 1);
+                break;
+            case 58: // ':'
+                if (next === 58)
+                    pushOp("ColonColon", 2);
+                else
+                    pushOp("Colon", 1);
+                break;
+            case 46: // '.'
+                // '..=' and '..' before '.': maximal munch, so `1..5` lexes as
+                // IntLit(1), DotDot, IntLit(5) and never as a float.
+                if (next === 46) {
+                    if (peek(2) === 61)
+                        pushOp("DotDotEq", 3);
+                    else
+                        pushOp("DotDot", 2);
+                }
+                else {
+                    pushOp("Dot", 1);
+                }
+                break;
+            case 44: // ','
+                pushOp("Comma", 1);
+                break;
+            case 63: // '?'
+                pushOp("Question", 1);
+                break;
+            case 59: // ';'
+                pushOp("Semi", 1);
+                break;
+            case 40: // '('
+                pushOp("LParen", 1);
+                break;
+            case 41: // ')'
+                pushOp("RParen", 1);
+                break;
+            case 123: // '{'
+                pushOp("LBrace", 1);
+                break;
+            case 125: // '}'
+                pushOp("RBrace", 1);
+                break;
+            case 91: // '['
+                pushOp("LBracket", 1);
+                break;
+            case 93: // ']'
+                pushOp("RBracket", 1);
+                break;
+            default: {
+                const badChar = source[pos] ?? "";
+                pos++;
+                pushDiag(makeError(`unexpected character '${visibleText(badChar)}'`, makeSpan(start, pos), "E0009"));
+                tokens.push({ kind: "Invalid", text: badChar, span: makeSpan(start, pos) });
+                break;
+            }
+        }
+    }
+    if (truncated) {
+        diagnostics.push(diagnosticLimitNote());
+    }
+    return { tokens, diagnostics };
+}
+/**
+ * Unescape the text between the quotes of a string literal.
+ */
+export function unescapeStringText(inner) {
+    let out = "";
+    for (let i = 0; i < inner.length; i++) {
+        const ch = inner[i];
+        if (ch === "\\" && i + 1 < inner.length) {
+            i++;
+            const esc = inner[i];
+            switch (esc) {
+                case "n":
+                    out += "\n";
+                    break;
+                case "r":
+                    out += "\r";
+                    break;
+                case "t":
+                    out += "\t";
+                    break;
+                case "\\":
+                    out += "\\";
+                    break;
+                case '"':
+                    out += '"';
+                    break;
+                case "'":
+                    out += "'";
+                    break;
+                case "0":
+                    out += "\0";
+                    break;
+                case "$":
+                    out += "$";
+                    break;
+                case "x": {
+                    const hex = inner.slice(i + 1, i + 3);
+                    const code = Number.parseInt(hex, 16);
+                    if (!Number.isNaN(code)) {
+                        out += String.fromCharCode(code);
+                        i += 2;
+                    }
+                    break;
+                }
+                case "u": {
+                    // \uXXXX (four hex digits) or \u{...} (one to six hex digits).
+                    // The scanner already diagnosed every malformed shape and every
+                    // value that is not a Unicode scalar value, so this only has to
+                    // recover inertly: a valid escape expands, anything else passes
+                    // through verbatim so the raw text stays visible.
+                    if (inner[i + 1] === "{") {
+                        const close = inner.indexOf("}", i + 2);
+                        if (close !== -1) {
+                            const hex = inner.slice(i + 2, close);
+                            const cp = /^[0-9a-fA-F]{1,6}$/.test(hex) ? Number.parseInt(hex, 16) : Number.NaN;
+                            if (!Number.isNaN(cp) && cp <= 0x10ffff && (cp < 0xd800 || cp > 0xdfff)) {
+                                out += String.fromCodePoint(cp);
+                                i = close;
+                            }
+                        }
+                        break;
+                    }
+                    const hex = inner.slice(i + 1, i + 5);
+                    if (/^[0-9a-fA-F]{4}$/.test(hex)) {
+                        const cp = Number.parseInt(hex, 16);
+                        out += cp >= 0xd800 && cp <= 0xdfff ? "\u{FFFD}" : String.fromCharCode(cp);
+                        i += 4;
+                    }
+                    break;
+                }
+                default:
+                    out += esc ?? "";
+                    break;
+            }
+        }
+        else {
+            out += ch ?? "";
+        }
+    }
+    return out;
+}
+/**
+ * Unescape the contents of a lexed StringLit token (including surrounding quotes).
+ */
+export function unescapeStringLiteral(raw) {
+    const inner = raw.startsWith('"') && raw.endsWith('"') ? raw.slice(1, -1) : raw;
+    return unescapeStringText(inner);
+}
+/**
+ * Unescape a lexed CharLit token into its Unicode scalar code point.
+ */
+export function unescapeCharLiteral(raw) {
+    const inner = raw.startsWith("'") && raw.endsWith("'") ? raw.slice(1, -1) : raw;
+    return unescapeStringText(inner).codePointAt(0) ?? 0;
+}
+/**
+ * List every comment in `source` in source order.
+ * Comment-looking text inside string and character literals is not a comment.
+ */
+export function scanComments(source) {
+    const comments = [];
+    tokenize(source, (comment) => {
+        comments.push(comment);
+    });
+    return comments;
+}
+//# sourceMappingURL=lexer.js.map

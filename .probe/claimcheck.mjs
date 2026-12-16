@@ -2285,6 +2285,83 @@ fn main() -> i32 {
     { twin:
         'fn fill(n: i32) -> i64 {\n  let a: Array[string] = Array.new();\n  let mut i = 0;\n  while i < n {\n    a.push("x" + "y");\n    i += 1;\n  }\n  let mut s: i64 = 0;\n  let mut j = 0;\n  while j < n {\n    s += a.get(j).len() as i64;\n    j += 1;\n  }\n  s\n}\nfn main() -> i32 {\n  let x = fill(100);\n  if x == 0 {\n    return 1;\n  }\n  return 0;\n}\n',
       maxBodyDelta: 0 }],
+  // The SIMD operand-copy fold (coalescing x std/simd): every v128/scalar
+  // operand temp is a write-once loadLocal copy the coalescing pass renames
+  // onto its producer's dst, so a splat/extract/replace-bearing body keeps
+  // ZERO loadLocal instructions and all three SIMD kinds read their
+  // operands directly. The enumeration MUST stay mirrored between the
+  // pass's two switches (splat/extract read src, replace reads src AND
+  // value): a count-without-rename or rename-without-count asymmetry could
+  // delete a copy while a read survives — a read of a never-written local —
+  // so the probe also pins the soundness invariant over EVERY function of
+  // the module (no local is read but never written; params exempt). A red
+  // means the fold stopped firing (the copies are back: silent perf rot) or
+  // the invariant broke (a deleted copy left a dangling read: miscompile).
+  ["opt/simd-coalesce-irshape",
+    'fn main() -> i32 {\n  let mut xs: Array[f32] = Array.new();\n  let mut i = 0;\n  while i < 8 {\n    xs.push((i + 1) as f32);\n    i = i + 1;\n  }\n  let s = xs.loadF32x4(0);\n  let m = s.f32x4Mul(s);\n  let one = 2.0f32.f32x4Splat();\n  let a = m.f32x4Add(one);\n  let k = (7).i32x4Splat().i32x4ReplaceLane(1, 9);\n  (a.f32x4ExtractLane(0) + a.f32x4ExtractLane(3)) as i32 + k.i32x4ExtractLane(1)\n}\n',
+    "IRSHAPE",
+    { run: (ir, expect) => {
+        const countKinds = (fn) => {
+          const counts = {};
+          const walk = (instrs) => {
+            for (const instr of instrs) {
+              counts[instr.k] = (counts[instr.k] ?? 0) + 1;
+              if (instr.k === "if") walk(instr.then), walk(instr.else);
+              if (instr.k === "while") walk(instr.condInstrs), walk(instr.body);
+              if (instr.k === "blockScope") walk(instr.body);
+            }
+          };
+          walk(fn.body);
+          return counts;
+        };
+        const main = ir.funcs.find((f) => f.name === "main");
+        const counts = countKinds(main);
+        expect(counts.loadLocal, undefined, "no operand copy survives in main");
+        expect(counts.simdSplat, 2, "f32 splat + i32 splat present");
+        expect(counts.simdReplaceLane, 1, "replace present");
+        expect(counts.simdExtractLane, 3, "three extracts present");
+        // The soundness invariant, every function: each read local is a
+        // param or written somewhere in the same function.
+        for (const fn of ir.funcs) {
+          const written = new Set(fn.params.map((p) => p.index));
+          const reads = [];
+          const walk = (instrs) => {
+            for (const instr of instrs) {
+              const w = instr.dst;
+              if (w !== undefined && ["const", "loadStaticString", "loadLocal", "storeLocal", "dup", "binop", "unop", "simdSplat", "simdExtractLane", "simdReplaceLane", "convert", "reinterpret", "convertInt", "enumTag", "loadField", "loadPayload", "concatN", "allocStruct", "allocEnum", "allocClosure", "allocDyn"].includes(instr.k)) written.add(w);
+              if (instr.k === "declareLocal") written.add(instr.local);
+              if (instr.k === "call" || instr.k === "callIndirect") { if (instr.dst !== undefined) written.add(instr.dst); }
+              const note = (l) => { if (l !== undefined) reads.push(l); };
+              switch (instr.k) {
+                case "loadLocal": case "storeLocal": case "unop": case "convert": case "reinterpret": case "convertInt": case "simdSplat": case "simdExtractLane": note(instr.src); break;
+                case "simdReplaceLane": note(instr.src); note(instr.value); break;
+                case "declareLocal": note(instr.init); break;
+                case "binop": note(instr.lhs); note(instr.rhs); break;
+                case "enumTag": case "loadField": case "loadPayload": case "drop": case "dropField": note(instr.local); break;
+                case "storeField": note(instr.local); note(instr.src); break;
+                case "dupReg": note(instr.reg); break;
+                case "dup": note(instr.src); break;
+                case "call": for (const a of instr.args) note(a); break;
+                case "callIndirect": note(instr.callee); note(instr.slot); for (const a of instr.args) note(a); break;
+                case "if": case "while": note(instr.cond); break;
+                case "return": note(instr.src); break;
+                case "concatN": for (const p of instr.pieces) note(p); break;
+                case "allocStruct": for (const f of instr.fields) note(f.src); break;
+                case "allocEnum": for (const p of instr.payloads) note(p.src); break;
+                case "allocClosure": for (const c of instr.captures) note(c.src); break;
+                case "allocDyn": note(instr.payload); break;
+                default: break;
+              }
+              if (instr.k === "if") walk(instr.then), walk(instr.else);
+              if (instr.k === "while") walk(instr.condInstrs), walk(instr.body);
+              if (instr.k === "blockScope") walk(instr.body);
+            }
+          };
+          walk(fn.body);
+          const dangling = [...new Set(reads)].filter((r) => !written.has(r));
+          expect(dangling, [], `${fn.name}: no read of a never-written local`);
+        }
+      } }],
   // The bulk copy rewrite (perf9 lane): the std/image row-copy idiom
   // `cur[x] = inflated[rowStart + 1 + x]` in a bounds-proven loop becomes one
   // `__rho_bytes_copy` call (memory.copy, with the helper keeping the scalar's

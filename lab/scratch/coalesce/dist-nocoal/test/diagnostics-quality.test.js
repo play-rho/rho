@@ -1,0 +1,221 @@
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { compile, compileProject } from "../src/index.js";
+/**
+ * The diagnostic-quality corpus: the mistakes a new user actually makes, each
+ * compiled through the real pipeline with the message's load-bearing phrases
+ * pinned — the found/expected types where types are involved, the fix verb of
+ * every mechanical hint, and the diagnostic code. A voice edit that silently
+ * drops a type name or a hint breaks this suite, exactly as a span or code
+ * change would.
+ *
+ * The bar each message passed (2026 diagnostics audit): state WHAT was wrong
+ * in the user's terms, name found and expected types where types are
+ * involved, and offer the next step when one is mechanical.
+ */
+/** The first diagnostic whose message contains every given fragment. */
+function findDiag(diagnostics, fragments) {
+    const hit = diagnostics.find((d) => fragments.every((f) => d.message.includes(f)));
+    assert.ok(hit !== undefined, `no diagnostic containing ${JSON.stringify(fragments)} in: ${JSON.stringify(diagnostics.map((d) => `[${d.code ?? "?"}] ${d.message}`))}`);
+    return hit;
+}
+function expectMessage(source, fragments, code) {
+    const result = compile(source);
+    assert.equal(result.ok, false, `expected '${source}' to fail, it compiled`);
+    const hit = findDiag(result.diagnostics, fragments);
+    if (code !== undefined) {
+        assert.equal(hit.code, code, `wrong code for: ${hit.message}`);
+    }
+    return hit;
+}
+/** The exact full message (pins the audited voice verbatim). */
+function expectExact(source, message, code) {
+    return expectMessage(source, [message], code);
+}
+describe("corpus: names and calls", () => {
+    it("an unknown variable is named", () => {
+        expectExact("fn main() -> i32 {\n  let a = 1;\n  total + a\n}", "undefined variable 'total'", "E0200");
+    });
+    it("a wrong argument type names the position, the function, and both types", () => {
+        expectExact('fn add(a: i32, b: i32) -> i32 { a + b }\nfn main() -> i32 { add("1", 2) }', "argument 1 of 'add': expected 'i32', found 'string'", "E0200");
+    });
+    it("calling a non-function names the type", () => {
+        expectExact("fn main() -> i32 { let x = 5; x() }", "value of type 'i32' is not callable", "E0205");
+    });
+    it("wrong arity names the function and both counts", () => {
+        expectExact("fn add(a: i32, b: i32) -> i32 { a + b }\nfn main() -> i32 { add(1) }", "function 'add' expects 2 argument(s), found 1", "E0205");
+    });
+    it("an unknown function, type, struct, and method are each named with their kind", () => {
+        expectExact("fn main() -> i32 { fib(10) }", "undefined function 'fib'", "E0205");
+        expectExact("fn main() -> i32 { let x: Foo = 1; 0 }", "unknown type 'Foo'", "E0200");
+        expectExact("fn main() -> i32 { let p = Point { x: 1 }; 0 }", "unknown struct 'Point'", "E0200");
+        expectExact("fn main() -> i32 { let a: Array[i32] = array_new(); a.smooth(); 0 }", "type 'Array[i32]' has no method 'smooth'", "E0206");
+    });
+    it("struct literal fields: the missing one is named; the unknown one is named", () => {
+        expectExact("struct P { x: i32, y: i32 }\nfn main() -> i32 { let p = P { x: 1 }; 0 }", "missing field 'y' in struct literal 'P'", "E0200");
+        expectExact("struct P { x: i32 }\nfn main() -> i32 { let p = P { x: 1, z: 2 }; 0 }", "struct 'P' has no field 'z'", "E0200");
+    });
+});
+describe("corpus: types and operators", () => {
+    it("mismatched if branches: the branch label names where, the summary names both types", () => {
+        const result = compile('fn main() -> i32 { if true { 1 } else { "no" } }');
+        const branch = findDiag(result.diagnostics, ["else branch: expected 'i32', found 'string'"]);
+        assert.equal(branch.code, "E0200");
+        findDiag(result.diagnostics, ["incompatible 'if' branch types: 'i32' and 'string'"]);
+    });
+    it("a non-bool condition names the position and both types", () => {
+        expectExact("fn main() -> i32 { if 1 { 2 } else { 3 } }", "if condition: expected 'bool', found 'i32'", "E0200");
+        expectExact("fn main() -> i32 { while 1 { break } 0 }", "while condition: expected 'bool', found 'i32'", "E0200");
+    });
+    it("an operator on mismatched operands names both types", () => {
+        expectExact('fn main() -> i32 { 1 + "s" }', "operator '+' requires numeric operands, found 'i32' and 'string'", "E0200");
+    });
+    it("a wrong function body names the function-body position and both types", () => {
+        expectExact('fn f() -> i32 { "s" }\nfn main() -> i32 { f() }', "function body: expected 'i32', found 'string'", "E0200");
+    });
+    it("a wrong initializer names the variable and both types", () => {
+        expectExact('fn main() -> i32 { let x: i32 = "s"; 0 }', "initializing 'x': expected 'i32', found 'string'", "E0200");
+    });
+    it("destructuring a non-tuple names the found type", () => {
+        expectExact("fn main() -> i32 { let (a, b) = 5; a }", "destructuring requires a tuple value, found 'i32'", "E0204");
+    });
+    it("a non-generic type with arguments says so; an unknown one stays 'unknown type'", () => {
+        // Same situation, one voice: the type-position wording matches the
+        // expression-position wording ('struct S { x: 1 }[i32]' style literals).
+        expectExact("struct S { x: i32 }\nfn main() -> i32 { let s: S[i32] = S { x: 1 }; 0 }", "struct 'S' is not generic and takes no type arguments", "E0200");
+        expectExact("enum Color { Red }\nfn main() -> i32 { let c: Color[i32] = Color::Red; 0 }", "enum 'Color' is not generic and takes no type arguments", "E0200");
+        expectExact("fn main() -> i32 { let x: Pair[i32] = 1; 0 }", "unknown type 'Pair'", "E0200");
+        // A trait is never a type: the message offers both mechanical rewrites.
+        expectExact("trait Show { fn show(self) -> i32 }\nfn f(x: Show[i32]) -> i32 { 0 }\nfn main() -> i32 { 0 }", "'Show' is a trait, not a type: write 'dyn Show' to take any value implementing it", "E0200");
+    });
+    it("builtin type-arity errors follow the same template as user generics", () => {
+        expectExact("fn f(a: Option[i32, i32]) -> i32 { 0 }\nfn main() -> i32 { 0 }", "type 'Option' expects 1 type argument(s), found 2", "E0207");
+        expectExact("fn f(a: Map[i32]) -> i32 { 0 }\nfn main() -> i32 { 0 }", "type 'Map' expects 2 type argument(s), found 1", "E0207");
+    });
+    it("a generic type used bare names the spelling to write", () => {
+        expectMessage("struct Pair[T] { a: T, b: T }\nfn main() -> i32 { let p: Pair = Pair { a: 1, b: 2 }; 0 }", [
+            "generic type 'Pair' requires type arguments; write 'Pair[T]' with concrete types",
+        ]);
+    });
+});
+describe("corpus: assignment and control flow", () => {
+    it("writing a 'let' binding tells the user to declare it 'let mut'", () => {
+        expectExact("fn main() -> i32 { let x = 1; x = 2; 0 }", "cannot assign to immutable variable 'x'; change its declaration to 'let mut x'", "E0200");
+        expectExact("struct P { x: i32 }\nfn main() -> i32 { let p = P { x: 1 }; p.x = 2; 0 }", "cannot assign to field of immutable variable 'p'; change its declaration to 'let mut p'", "E0200");
+    });
+    it("writing a parameter or 'for' variable says the binding is immutable by law", () => {
+        const hint = "parameters and 'for' variables are immutable — introduce a 'let mut' binding";
+        expectExact("fn f(x: i32) -> i32 { x = 3; return x; }\nfn main() -> i32 { f(1) }", `cannot assign to immutable variable 'x'; ${hint}`, "E0200");
+        expectExact("fn main() -> i32 { for x in 0..3 { x = 5; } 0 }", `cannot assign to immutable variable 'x'; ${hint}`, "E0200");
+    });
+    it("a non-exhaustive match lists the missing variants and the catch-all escape", () => {
+        expectExact("enum E { A, B }\nfn f(e: E) -> i32 { match e { A => 1 } }\nfn main() -> i32 { 0 }", "match is not exhaustive: missing variant(s) 'B'; add arms for them, or a catch-all '_ =>'", "E0204");
+    });
+    it("'break' outside a loop says so", () => {
+        expectExact("fn main() -> i32 { break; 0 }", "'break' outside of a loop", "E0200");
+    });
+    it("a mistyped loop label names the label and how labels are declared", () => {
+        expectMessage("fn main() -> i32 {\n  outer: for i in 0..3 {\n    for j in 0..3 {\n      if i == j { break outter; }\n    }\n  }\n  0\n}", [
+            "'break' label 'outter' names no enclosing loop",
+            "write the label before a 'while' or 'for'",
+        ]);
+    });
+    it("a loop body that must be unit says 'loop body'", () => {
+        expectMessage("fn main() -> i32 { for x in 5 { 0 } 0 }", [
+            "cannot iterate a value of type 'i32'",
+            "only Array[T] values",
+        ]);
+        expectExact("fn main() -> i32 { for x in 5 { 0 } 0 }", "loop body: expected 'unit', found 'i32'", "E0200");
+    });
+    it("'self' outside an impl points at impl methods", () => {
+        expectExact("fn main() -> i32 { self }", "undefined variable 'self'; 'self' names the receiver inside an impl method", "E0200");
+    });
+});
+describe("corpus: indexing, turbofish, casts and '?'", () => {
+    it("indexing a Map offers the .get spelling with the Option answer", () => {
+        expectExact('fn main() -> i32 { let m: Map[string, i32] = map_new(); m["a"]; 0 }', "cannot index a value of type 'Map[string, i32]'; use m.get(k), which answers Option[V]", "E0200");
+    });
+    it("turbofish on a call explains that type arguments are inferred", () => {
+        expectMessage("fn fib(n: i32) -> i32 { n }\nfn main() -> i32 { fib[i32](10) }", [
+            "if 'i32' is meant as an explicit type argument: rho has none",
+            "type arguments are inferred from the call arguments",
+            "write 'fib(...)' rather than 'fib[i32](...)'",
+        ]);
+    });
+    it("a cast to a non-numeric type names both types and the cast law", () => {
+        expectExact("fn main() -> i32 { let x = 1 as Option[i32]; 0 }", "cannot cast 'i32' to 'Option[i32]': casts are only defined between numeric types and char/byte", "E0200");
+    });
+    it("'?' on a non-Result names the found type", () => {
+        expectExact("fn main() -> i32 { let o = Some(1); o?; 0 }", "operator '?' requires a Result[T, E] value, found 'Option[i32]'", "E0200");
+    });
+    it("a variant used without its payload says how to call it", () => {
+        expectExact("enum E { V(i32) }\nfn main() -> i32 { let v = E::V; 0 }", "variant 'E::V' has a payload; call it like a function", "E0205");
+    });
+    it("'Name::Variant' on a function or variable says what the name is", () => {
+        expectExact("fn id(x: i32) -> i32 { x }\nfn main() -> i32 { id::i32(1) }", "'id' is a function, not an enum: '::' names an enum's variants, like 'Result::Ok'", "E0200");
+        expectExact("fn main() -> i32 { let x = 1; let e = x::A; 0 }", "'x' is a variable, not an enum: '::' names an enum's variants, like 'Result::Ok'", "E0200");
+        // A plain typo stays the plain unknown-enum message.
+        expectExact("fn main() -> i32 { let e = Widget::A; 0 }", "unknown enum 'Widget'", "E0200");
+    });
+});
+describe("corpus: literals and parser recovery", () => {
+    it("an unknown numeric suffix lists the valid suffixes", () => {
+        expectExact("fn main() -> i32 { let x = 12q; 0 }", "unknown numeric literal suffix 'q'; numeric suffixes are i32, i64, f32, f64 and byte", "E0004");
+    });
+    it("a stray semicolon inside an expression is a parser error that recovers", () => {
+        expectMessage("fn main() -> i32 { let x = 1; let y = (x; 2); y }", ["expected ')', found ';'"]);
+    });
+    it("an integer literal out of range names the target type", () => {
+        expectExact("fn main() -> i32 { 99999999999999999999 }", "integer literal 99999999999999999999 is out of range for i32", "E0200");
+    });
+});
+describe("corpus: multi-file imports", () => {
+    it("an unresolvable import states the lookup law", () => {
+        const project = compileProject('import "vec.rho";\nfn main() -> i32 { 0 }', { resolve: () => null });
+        const hit = findDiag(project.result.diagnostics, [
+            "cannot resolve import 'vec.rho'",
+            "imports resolve against the importing file's directory",
+        ]);
+        assert.equal(hit.code, "E0211");
+        assert.equal(hit.severity, "error");
+    });
+    it("an unresolvable dependency import names the dependency and its root", () => {
+        const main = 'import "geom/vec.rho";\nfn main() -> i32 { 0 }';
+        const project = compileProject(main, {
+            path: "/proj/src/main.rho",
+            resolve: () => null,
+            scopes: [{ dir: "/proj", dependencies: [{ name: "geom", root: "/proj/vendor/geom" }] }],
+        });
+        const hit = findDiag(project.result.diagnostics, [
+            "cannot resolve import 'geom/vec.rho'",
+            "then under dependency 'geom' at '/proj/vendor/geom'",
+        ]);
+        assert.equal(hit.code, "E0211");
+    });
+    it("an import two candidates answer is ambiguous, naming both", () => {
+        const main = 'import "geom/vec.rho";\nfn main() -> i32 { 0 }';
+        const project = compileProject(main, {
+            path: "/proj/src/main.rho",
+            resolve: (p) => p === "geom/vec.rho" || p === "/proj/vendor/geom/vec.rho"
+                ? "pub fn sum(xs: Array[i32]) -> i32 { 0 }"
+                : null,
+            scopes: [{ dir: "/proj", dependencies: [{ name: "geom", root: "/proj/vendor/geom" }] }],
+        });
+        const hit = findDiag(project.result.diagnostics, [
+            "import 'geom/vec.rho' is ambiguous",
+            "resolves to both '/proj/src/geom/vec.rho' and '/proj/vendor/geom/vec.rho'",
+            "an import must resolve to exactly one file",
+        ]);
+        assert.equal(hit.code, "E0212");
+    });
+    it("an unknown item of a resolved module names the qualified path", () => {
+        const project = compileProject('import "vec.rho";\nfn main() -> i32 { vec::nope() }', {
+            resolve: (p) => (p === "vec.rho" ? "pub fn sum(xs: Array[i32]) -> i32 { 0 }" : null),
+        });
+        findDiag(project.result.diagnostics, ["undefined function 'vec::nope'"]);
+    });
+    it("an extern called with the wrong arity reads like any function call", () => {
+        expectExact('extern "env" fn now() -> f64;\nfn main() -> i32 { now(1); 0 }', "function 'now' expects 0 argument(s), found 1", "E0205");
+    });
+});
+//# sourceMappingURL=diagnostics-quality.test.js.map
