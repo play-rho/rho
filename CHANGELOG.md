@@ -1476,6 +1476,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- Every runnable rho code card on the site opens in the playground, and
+  the documentation pages read like documentation. Each card's bar carries
+  a build-time "Run in playground" affordance — guide, examples gallery,
+  landing tour, spec and std cards, plus the interop vite-project trio,
+  whose every card opens the whole three-file build — whose href carries
+  the card's own shown source in a `?code=` query (the root file, one
+  `file=` param per further pane of a multi-file card), so the link works
+  without JavaScript and the playground's bootstrap loads the program on
+  mount; the extern-carrying `src/app.rho` card is the one rho card
+  without a link, because the site's run worker binds no `env` externs to
+  run it. The cards also gain a Copy button (the card's exact source; a
+  multi-file card copies every pane under a `// file:` header). The guide
+  and the spec overview render their body prose in the full text ink
+  instead of the muted secondary color, card bars keep their controls on
+  one row under pressure (the file name ellipsizes), and the padded prose
+  the pages carried gets a trim — the seven padded passages lose about a
+  third of their words with every law and constraint kept, the Chinese
+  mirrors riding along.
 - The website's navigation is grouped, and the landing page is short. The
   topbar's per-page link lists — each page hand-authoring the same ten
   entries — collapse into one chrome-level structure of four stable

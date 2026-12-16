@@ -748,10 +748,23 @@ textarea:focus-visible {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  /* The one shrunken item: when the bar runs tight (a long file name
+     beside the link-and-run cluster) the name ellipsizes and the
+     controls stay whole. */
+  flex: 0 1 auto;
+  min-width: 0;
 }
 
 .code-card-bar .btn {
   margin-left: auto;
+}
+
+/* The bar's controls never shrink and never wrap their labels: under
+   pressure the file name gives way (ellipsis) while Run, Copy and the
+   playground link stay one readable row. */
+.code-card-bar .btn {
+  flex: none;
+  white-space: nowrap;
 }
 
 .code-card-bar .btn-run::before {
@@ -761,6 +774,46 @@ textarea:focus-visible {
   border-style: solid;
   border-width: 5px 0 5px 8px;
   border-color: transparent transparent transparent currentColor;
+}
+
+/* ---------- The cards' playground link and copy button ---------- */
+
+/* The build-time "Run in playground" link: it opens the playground with
+   the card's own program loaded (the ?code= href ships in the HTML). The
+   auto margin sits on it — the link leads the bar's right-hand cluster —
+   and every button after it keeps its natural width beside it. Cards
+   without the link (the non-rho figures) keep the plain Run-pushed-right
+   rule above. */
+.code-card-bar .btn-card-pg {
+  margin-left: auto;
+  color: var(--accent);
+}
+
+.code-card-bar .btn-card-pg:hover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.code-card-bar .btn-card-pg ~ .btn {
+  margin-left: 0;
+}
+
+/* The copy button: the quietest control of the three. */
+.code-card-bar .btn-copy {
+  color: var(--muted);
+}
+
+.code-card-bar .btn-copy:hover {
+  color: var(--text);
+}
+
+/* Three controls plus a file name: the bar wraps on a phone's width
+   instead of squeezing the name out. */
+@media (max-width: 520px) {
+  .code-card-bar {
+    flex-wrap: wrap;
+    row-gap: 6px;
+  }
 }
 
 .code {
@@ -2562,14 +2615,18 @@ footer a:hover {
 }
 
 .guide-stop h2 {
-  margin: 0 0 10px;
-  font-size: 1.4rem;
+  margin: 0 0 12px;
+  font-size: 1.5rem;
   letter-spacing: -0.015em;
 }
 
+/* The guide's teaching prose is the page's primary content, not a caption:
+   full body ink (the muted pass used to leave every paragraph washed out).
+   The genuinely secondary lines — the tooling note's .muted — keep the
+   quiet voice. */
 .guide-stop p {
   margin: 0 0 10px;
-  color: var(--muted);
+  color: var(--text);
 }
 
 .guide-stop .code-card {
@@ -2586,8 +2643,8 @@ footer a:hover {
 }
 
 .examples-group h2 {
-  margin: 0 0 6px;
-  font-size: 1.35rem;
+  margin: 0 0 8px;
+  font-size: 1.45rem;
   letter-spacing: -0.015em;
 }
 
@@ -2804,7 +2861,10 @@ footer a:hover {
 .spec-body li {
   margin: 0 0 12px;
   max-width: 46em;
-  color: var(--muted);
+  /* The reference's body copy in full ink: the muted pass dimmed every
+     law and constraint of the overview — a reference reads as primary
+     text, its ledes and captions carry the quiet voice. */
+  color: var(--text);
   font-size: 0.97rem;
 }
 

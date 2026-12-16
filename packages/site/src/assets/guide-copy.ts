@@ -14,7 +14,7 @@ export const GUIDE_COPY: Copy = {
     "guide.eyebrow": "The guide",
     "guide.head": "The language, <em>one runnable step</em> at a time",
     "guide.lede":
-      "Short sections take the language apart, and every card on this page compiles and runs right here — most are the repository's own example files, the rest are pinned by the same test suite. Press Run wherever curiosity strikes.",
+      "Short sections take the language apart, and every card compiles and runs right here — most are the repository's own example files, the rest pinned by the same test suite.",
     "guide.spec": "The full language overview →",
 
     "guide.vars.title": "Variables and types",
@@ -71,7 +71,7 @@ export const GUIDE_COPY: Copy = {
 
     "guide.strings.title": "Strings and printing",
     "guide.strings.body":
-      "<code>string</code> is an opaque UTF-8 value: it compares, concatenates and interpolates — <code>\"${n} boxes\"</code> — but indexes by nothing. Character-at-a-time work goes through <code>for c in s</code>, <code>s.chars()</code> or <code>s.charAt(i)</code>, which answers an <code>Option[char]</code> the same way a <code>Map.get</code> does. <code>println</code> and <code>print</code> write stdout; <code>eprintln</code> writes stderr.",
+      "<code>string</code> is an opaque UTF-8 value: it compares, concatenates and interpolates — <code>\"${n} boxes\"</code> — but indexes by nothing. Character-at-a-time work goes through <code>for c in s</code>, <code>s.chars()</code> or <code>s.charAt(i)</code>, which answers an <code>Option[char]</code> the same way a <code>Map.get</code> does.",
 
     "guide.bytes.title": "Casts and bytes",
     "guide.bytes.body":
@@ -85,7 +85,7 @@ export const GUIDE_COPY: Copy = {
 
     "guide.io.title": "In and out",
     "guide.io.body":
-      "<code>println</code>/<code>print</code> write stdout, <code>eprintln</code> writes stderr, and <code>readLine()</code> serves stdin line by line — the playground's input box and <code>rho run</code>'s piped stdin feed the same calls. A program that reads with no input attached simply sees end of input.",
+      "<code>println</code>/<code>print</code> write stdout, <code>eprintln</code> writes stderr, and <code>readLine()</code> serves stdin line by line — the playground's input box and <code>rho run</code>'s piped stdin feed the same calls. A program that reads with no input attached sees end of input.",
 
     "guide.modules.title": "Several files, one program",
     "guide.modules.body":
@@ -101,7 +101,7 @@ export const GUIDE_COPY: Copy = {
 
     "guide.together.title": "Putting it together",
     "guide.together.body":
-      "The capstone reads text, counts words in a <code>Map</code>, and ranks them with traits and tuples — a small but complete program, and a good one to copy when starting your own. The playground carries every example on this page, plus the input box, formatting, renaming and multi-file projects.",
+      "The capstone reads text, counts words in a <code>Map</code>, and ranks them with traits and tuples — a small but complete program to copy when starting your own. The playground carries every example on this page, plus the input box, formatting, renaming and multi-file projects.",
 
     // NAV2 lane: the tooling section relocated here from the landing page
     // (the landing keeps hero, tour, numbers and install). The std link's
@@ -135,7 +135,7 @@ export const GUIDE_COPY: Copy = {
     "guide.eyebrow": "语言指南",
     "guide.head": "这门语言，<em>每一步都能运行</em>",
     "guide.lede":
-      "一个个小节把语言逐层拆开，本页每张卡片都能当场编译并运行——它们大多是仓库自带的示例文件，其余的也由同一套测试钉住。哪里好奇，就按哪里的 Run。",
+      "一个个小节把语言逐层拆开，每张卡片都能当场编译并运行——它们大多是仓库自带的示例文件，其余的也由同一套测试钉住。",
     "guide.spec": "阅读完整的语言总览 →",
 
     "guide.vars.title": "变量与类型",
@@ -192,7 +192,7 @@ export const GUIDE_COPY: Copy = {
 
     "guide.strings.title": "字符串与打印",
     "guide.strings.body":
-      "<code>string</code> 是不透明的 UTF-8 值：能比较、拼接、插值——<code>\"${n} boxes\"</code>——但不能按下标访问。逐字符的处理走 <code>for c in s</code>、<code>s.chars()</code> 或 <code>s.charAt(i)</code>，后者像 <code>Map.get</code> 一样回答 <code>Option[char]</code>。<code>println</code> 和 <code>print</code> 写 stdout，<code>eprintln</code> 写 stderr。",
+      "<code>string</code> 是不透明的 UTF-8 值：能比较、拼接、插值——<code>\"${n} boxes\"</code>——但不能按下标访问。逐字符的处理走 <code>for c in s</code>、<code>s.chars()</code> 或 <code>s.charAt(i)</code>，后者像 <code>Map.get</code> 一样回答 <code>Option[char]</code>。",
 
     "guide.bytes.title": "类型转换与字节",
     "guide.bytes.body":
@@ -206,7 +206,7 @@ export const GUIDE_COPY: Copy = {
 
     "guide.io.title": "输入与输出",
     "guide.io.body":
-      "<code>println</code>/<code>print</code> 写 stdout，<code>eprintln</code> 写 stderr，<code>readLine()</code> 一行一行地供 stdin——playground 的输入框和 <code>rho run</code> 的管道输入喂给的是同一批调用。没有输入可读的程序，读到的自然就是输入结束。",
+      "<code>println</code>/<code>print</code> 写 stdout，<code>eprintln</code> 写 stderr，<code>readLine()</code> 一行一行地供 stdin——playground 的输入框和 <code>rho run</code> 的管道输入喂给的是同一批调用。没有输入可读的程序，读到的就是输入结束。",
 
     "guide.modules.title": "多个文件，一个程序",
     "guide.modules.body":

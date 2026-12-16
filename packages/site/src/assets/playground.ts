@@ -1220,6 +1220,25 @@ export function mountPlayground(examples: PlaygroundExample[]): void {
     },
   );
 
+  // ---- The docs cards' query, read once ----
+  // `?code=` carries a card's program (encodeURIComponent-encoded, which
+  // URLSearchParams decodes), `&file=<name>=<source>` each further pane of
+  // a multi-file card. Empty strings are refused below: a link is either a
+  // real program or absent.
+  const codeQuery = new URLSearchParams(window.location.search);
+  const codeMain = codeQuery.get("code") ?? "";
+  const codeFiles: Array<{ name: string; source: string }> = [];
+  if (codeMain !== "") {
+    for (const entry of codeQuery.getAll("file")) {
+      const separator = entry.indexOf("=");
+      const name = separator <= 0 ? "" : entry.slice(0, separator);
+      const source = separator <= 0 ? "" : entry.slice(separator + 1);
+      if (name !== "" && source !== "" && name !== MAIN_FILE) {
+        codeFiles.push({ name, source });
+      }
+    }
+  }
+
   const shared = programFromUrl(window.location.href);
   if (shared !== undefined) {
     const option = el("option", "", t("pg.file.shared"));
@@ -1231,6 +1250,27 @@ export function mountPlayground(examples: PlaygroundExample[]): void {
     shown = true;
     renderFileName();
     setShare(shared);
+    void run();
+  } else if (codeMain !== "") {
+    // ---- The docs cards' door: `?code=<source>` (+ `&file=<name>=<source>`) ----
+    // A docs page's "Run in playground" link lands here with the card's
+    // program in the query (the build percent-encoded it; URLSearchParams
+    // decodes it). The root file rides `code`; a multi-file card's other
+    // panes ride repeated `file` params, so the card opens as the same
+    // project it shows on the docs page. The adoption is the shared
+    // program's flow with the extra tabs added; a link carries `?code=` or
+    // the `#c=` fragment, never both (the fragment branch above ran first).
+    const option = el("option", "", t("pg.file.shared"));
+    option.value = "shared";
+    select.append(option);
+    select.value = "shared";
+    resetProject(codeMain);
+    for (const file of codeFiles) files.set(file.name, file.source);
+    renderTabs();
+    currentFile = undefined;
+    shown = true;
+    renderFileName();
+    setShare(codeMain);
     void run();
   } else if (examples[0] !== undefined) {
     void showExample(examples[0].file);
