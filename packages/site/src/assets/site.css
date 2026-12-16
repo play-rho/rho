@@ -1227,11 +1227,13 @@ footer a:hover {
 
 /* The program input (stdin): a labeled strip between the tab bar and the
    editor — an input belongs beside the editor it feeds, clearly named, not
-   among the topbar's buttons. The label reads vertically centered against
-   the two-row textarea. */
+   among the topbar's buttons. The label and the load strip (the file half:
+   Load file, the mode hint, Clear) share the first row; the textarea takes
+   the row below at the strip's full width. */
 .pg-stdin {
   display: flex;
   align-items: stretch;
+  flex-wrap: wrap;
   gap: 10px;
   min-width: 0;
 }
@@ -1243,7 +1245,10 @@ footer a:hover {
 }
 
 .pg-stdin textarea {
-  flex: 1;
+  /* The textarea takes the row below the label + load strip: the input
+     keeps the strip's whole width, and the mode hint beside the label
+     never has to fight it for room. */
+  flex: 1 1 100%;
   min-width: 0;
   min-height: 44px;
   max-height: 120px;
@@ -1259,6 +1264,50 @@ footer a:hover {
   overflow: auto;
   /* No outline here: the stylesheet's textarea:focus-visible rule owns the
      focus indicator, and an inline "none" would strand keyboard users. */
+}
+
+/* The stdin strip's file half: the Load file button, the mode hint and the
+   Clear button ride between the label and the textarea (a phone folds them
+   above it). In file mode the textarea stands down — the hint carries the
+   file's name and size — and a dragover paints the drop cue on the box. */
+.pg-stdin-load {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  /* The strip can shrink (the hint inside yields first), but its buttons
+     stay on one line — the mode hint is the part that bends. */
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.pg-stdin-load .btn {
+  white-space: nowrap;
+}
+
+.pg-stdin-mode {
+  font-size: 0.85rem;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  /* The hint shares the label row with the load strip and only
+     ellipsizes when a loaded file's name is long (the full text rides
+     the title attribute). */
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.pg-stdin.has-file textarea {
+  opacity: 0.45;
+}
+
+.pg-stdin.has-file .pg-stdin-mode {
+  color: var(--text);
+}
+
+.pg-stdin.is-dragover textarea {
+  border-color: var(--accent);
+  border-style: dashed;
 }
 
 /* The project's file tabs: one strip of small chips between the label and
@@ -3056,7 +3105,9 @@ footer a:hover {
   }
 
   /* The program input folds its label above the field: a phone's text
-     column cannot spare the horizontal room the side-by-side row needs. */
+     column cannot spare the horizontal room the side-by-side row needs.
+     (The column's main axis is vertical, so the textarea's row-shaped
+     100% basis comes off and the field sizes itself across the column.) */
   .pg-stdin {
     flex-direction: column;
     gap: 4px;
@@ -3064,6 +3115,11 @@ footer a:hover {
 
   .pg-stdin > .label {
     display: block;
+  }
+
+  .pg-stdin textarea {
+    flex: 1 1 auto;
+    width: 100%;
   }
 
   .page-head {

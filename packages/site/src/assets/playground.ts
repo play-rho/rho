@@ -62,6 +62,12 @@ import { loadStdSources } from "./std-embed.js";
 import { runExportInWorker } from "./export-runner.js";
 import { DEFAULT_LIMIT_MS, runInWorker } from "./runner.js";
 import { detectMedia, renderMedia, resetMediaView, trailingText } from "./pg-media.js";
+import {
+  base64Transport,
+  sniffMediaKind,
+  STDIN_FILE_MAX_BYTES,
+  type MediaFileKind,
+} from "./stdin-file.js";
 import { PG_COPY } from "./pg-copy.js";
 import {
   initialLang,
@@ -174,12 +180,116 @@ export function mountPlayground(examples: PlaygroundExample[]): void {
    * served as one chunk followed by end of input. The textarea sits in the
    * editor column of the page's own fragment (an input belongs beside the
    * editor it feeds, not among the topbar's buttons); the engine reads and
-   * relabels it.
+   * relabels it. Beside the label sits the file half: Load file (or a drop
+   * onto the strip) hands a visitor's image or audio file to the program
+   * through the same stdin — as base64 text, per stdin-file.ts's transport —
+   * and the mode hint names which half is live.
    */
   const stdin = byId<HTMLTextAreaElement>("stdin");
   stdin.spellcheck = false;
   stdin.autocapitalize = "off";
   stdin.autocomplete = "off";
+  const stdinBox = byId("stdin-box");
+  const stdinLoadButton = byId<HTMLButtonElement>("stdin-load");
+  const stdinFile = byId<HTMLInputElement>("stdin-file");
+  const stdinMode = byId("stdin-mode");
+  const stdinClear = byId<HTMLButtonElement>("stdin-clear");
+
+  /** The visitor's loaded file, while stdin is in file mode. */
+  let loadedFile: { name: string; size: number; kind: MediaFileKind; transport: string } | undefined;
+
+  /** Put the strip in text mode: the textarea is the input again. */
+  function clearFile(): void {
+    loadedFile = undefined;
+    renderStdinMode();
+  }
+
+  /**
+   * Adopt a visitor's file as the stdin payload. Returns the refusal reason
+   * (over the size cap) or undefined when it loaded; the kind sniff is a
+   * display hint only — no format is refused, the program decides what the
+   * bytes are.
+   */
+  function adoptFile(name: string, bytes: Uint8Array): string | undefined {
+    if (bytes.length > STDIN_FILE_MAX_BYTES) {
+      return tf("pg.stdin.tooBig", { size: kb(bytes.length), cap: kb(STDIN_FILE_MAX_BYTES) });
+    }
+    loadedFile = {
+      name,
+      size: bytes.length,
+      kind: sniffMediaKind(bytes),
+      transport: base64Transport(bytes),
+    };
+    renderStdinMode();
+    return undefined;
+  }
+
+  /** The strip's mode hint and controls, from the loaded-file state. */
+  function renderStdinMode(): void {
+    if (loadedFile === undefined) {
+      stdin.disabled = false;
+      stdinClear.hidden = true;
+      stdinBox.classList.remove("has-file");
+      stdinMode.textContent = t("pg.stdin.mode.text");
+      stdinMode.setAttribute("data-i18n", "pg.stdin.mode.text");
+      stdinMode.removeAttribute("title");
+    } else {
+      stdin.disabled = true;
+      stdinClear.hidden = false;
+      stdinBox.classList.add("has-file");
+      stdinMode.removeAttribute("data-i18n");
+      const kind = loadedFile.kind === "" ? "" : tf(`pg.stdin.kind.${loadedFile.kind}`);
+      const text = tf("pg.stdin.mode.file", {
+        name: loadedFile.name,
+        size: kb(loadedFile.size),
+        kind,
+      });
+      stdinMode.textContent = text;
+      // The hint ellipsizes to its share of the row; the hover title
+      // carries the whole line (plain text, so it cannot inject).
+      stdinMode.setAttribute("title", text);
+    }
+  }
+
+  stdinLoadButton.addEventListener("click", () => stdinFile.click());
+  stdinFile.addEventListener(
+    "change",
+    () => {
+      const file = stdinFile.files?.[0];
+      // The value clears either way, so picking the same file again fires.
+      stdinFile.value = "";
+      if (file === undefined) return;
+      void file.arrayBuffer().then(
+        (buffer) => {
+          const refusal = adoptFile(file.name, new Uint8Array(buffer));
+          if (refusal !== undefined) flashStatus(refusal);
+        },
+        (error: unknown) => flashStatus(tf("pg.stdin.readFailed", { error: problem(error) })),
+      );
+    },
+  );
+  stdinClear.addEventListener("click", clearFile);
+
+  // A drop onto the strip loads the way the picker does; the dragover cue
+  // is the one visual affordance the textarea itself can't carry.
+  stdinBox.addEventListener("dragover", (event) => {
+    event.preventDefault();
+    stdinBox.classList.add("is-dragover");
+  });
+  stdinBox.addEventListener("dragleave", () => stdinBox.classList.remove("is-dragover"));
+  stdinBox.addEventListener("drop", (event) => {
+    event.preventDefault();
+    stdinBox.classList.remove("is-dragover");
+    const file = event.dataTransfer?.files?.[0];
+    if (file === undefined) return;
+    void file.arrayBuffer().then(
+      (buffer) => {
+        const refusal = adoptFile(file.name, new Uint8Array(buffer));
+        if (refusal !== undefined) flashStatus(refusal);
+      },
+      (error: unknown) => flashStatus(tf("pg.stdin.readFailed", { error: problem(error) })),
+    );
+  });
 
   const editor: Editor = attachCodeMirrorEditor(editorBox, { ariaLabel: t("pg.file.source") });
 
@@ -188,6 +298,7 @@ export function mountPlayground(examples: PlaygroundExample[]): void {
     stdin.placeholder = label;
     stdin.setAttribute("aria-label", label);
     editor.view.contentDOM.setAttribute("aria-label", t("pg.file.source", lang));
+    renderStdinMode();
   });
 
   // ---- The project's files (the tab strip) ----
@@ -359,8 +470,13 @@ export function mountPlayground(examples: PlaygroundExample[]): void {
     if (switcher !== null) switchToFile(switcher.getAttribute("data-file") ?? "");
   });
 
-  /** The stdin textarea's bytes, or undefined when the visitor left it empty. */
+  /**
+   * The stdin bytes of the next run: in file mode the loaded file's base64
+   * transport (ASCII, byte-exact through every stage), otherwise the
+   * textarea's text. undefined only when there is no input at all.
+   */
   function stdinBytes(): Uint8Array | undefined {
+    if (loadedFile !== undefined) return new TextEncoder().encode(loadedFile.transport);
     if (stdin.value === "") return undefined;
     return new TextEncoder().encode(stdin.value);
   }
@@ -1168,6 +1284,25 @@ export function mountPlayground(examples: PlaygroundExample[]): void {
        * this is the honest answer to "which units does this program use".
        */
       units: (): string[] => [...stdImported],
+    },
+    input: {
+      /**
+       * The stdin strip's state: "text" while the textarea owns the input,
+       * "file" with the loaded file's facts while it does. The kind is the
+       * magic-byte sniff (pg-media's display hint), "" when it saw nothing.
+       */
+      state: (): { mode: "text" | "file"; name?: string; size?: number; kind?: string } =>
+        loadedFile === undefined
+          ? { mode: "text" }
+          : { mode: "file", name: loadedFile.name, size: loadedFile.size, kind: loadedFile.kind },
+      /**
+       * Load bytes the way the picker (or a drop) does — the same adopt
+       * path, tests included. Returns the refusal reason when the bytes
+       * are over the cap, like the picker's status line.
+       */
+      setFile: (name: string, bytes: Uint8Array): string | undefined => adoptFile(name, bytes),
+      /** Back to text mode, the way the strip's Clear button does. */
+      clear: (): void => clearFile(),
     },
   };
   (window as unknown as { rhoPlayground: typeof rhoPlayground }).rhoPlayground = rhoPlayground;

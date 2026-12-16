@@ -23,6 +23,19 @@ export const PG_COPY: Copy = {
     "pg.rename.title": "Rename the symbol at the caret (F2)",
     "pg.download": "Download .wasm",
     "pg.stdin": "program input (stdin)",
+    // The stdin strip's file half: a visitor's image or audio file rides
+    // stdin as base64 text (rho 0.1's stdin is a text law), and the mode
+    // hint names which half is live. The kind sniff is a display hint only.
+    "pg.stdin.load": "Load file…",
+    "pg.stdin.load.title": "Feed an image or audio file to the program as stdin (base64 text, up to 2 MiB)",
+    "pg.stdin.clear": "Clear",
+    "pg.stdin.mode.text": "text mode",
+    "pg.stdin.mode.file": "file mode — {name} · {size}{kind}",
+    "pg.stdin.kind.png": " · PNG",
+    "pg.stdin.kind.ppm": " · PPM",
+    "pg.stdin.kind.wav": " · WAV",
+    "pg.stdin.tooBig": "Left unloaded: {size} is over the {cap} the playground feeds through stdin.",
+    "pg.stdin.readFailed": "The file could not be read: {error}",
     "pg.status.loading": "Loading the compiler…",
     "pg.status.ready": "rho {version} · compiler ready {ms} after page start",
     "pg.panel.outline": "Outline",
@@ -76,7 +89,7 @@ export const PG_COPY: Copy = {
     "pg.media.scaled": " · preview 1:{step}",
     "pg.media.audio": "WAV · {rate} Hz · {channels} ch · {bits}-bit",
     "pg.hint":
-      "Diagnostics update as you type, and nothing runs until you press Run. <kbd>Ctrl</kbd>+<kbd>Enter</kbd> (<kbd>⌘</kbd>+<kbd>Enter</kbd> on macOS) runs the program, typing offers completions automatically, and resting the mouse on a name shows its type. <kbd>F2</kbd> renames the symbol at the caret — every use of it, shadowing included — and <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd> formats the program. The Outline panel lists the program's declarations — clicking one places the caret there, and the entry holding the caret stays highlighted. Multiple files share one project: add a tab, import it with <code>import \"name.rho\";</code>, and Run compiles them together — the file marked <em>main</em> owns <code>main()</code>. The standard library is always importable: type <code>import \"std/json\";</code> and it resolves — a diagnostic that names a unit offers the import as a one-click fix. A run whose output is a picture (PPM/PGM) or a sound (WAV) shows the picture or a player instead of raw bytes.",
+      "Diagnostics update as you type, and nothing runs until you press Run. <kbd>Ctrl</kbd>+<kbd>Enter</kbd> (<kbd>⌘</kbd>+<kbd>Enter</kbd> on macOS) runs the program, typing offers completions automatically, and resting the mouse on a name shows its type. <kbd>F2</kbd> renames the symbol at the caret — every use of it, shadowing included — and <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd> formats the program. The Outline panel lists the program's declarations — clicking one places the caret there, and the entry holding the caret stays highlighted. Multiple files share one project: add a tab, import it with <code>import \"name.rho\";</code>, and Run compiles them together — the file marked <em>main</em> owns <code>main()</code>. The standard library is always importable: type <code>import \"std/json\";</code> and it resolves — a diagnostic that names a unit offers the import as a one-click fix. A run whose output is a picture (PPM/PGM) or a sound (WAV) shows the picture or a player instead of raw bytes. <strong>Load file</strong> beside the program input feeds one of your own images or sounds to the program as stdin (as base64 text) — try it with the picture and sound examples.",
     "pg.noscript": "The playground needs JavaScript: the compiler runs in your browser.",
   },
 
@@ -94,6 +107,18 @@ export const PG_COPY: Copy = {
     "pg.rename.title": "重命名光标处的符号（F2）",
     "pg.download": "下载 .wasm",
     "pg.stdin": "程序输入（stdin）",
+    // 与英文侧一致：访客的图片/音频文件以 base64 文本走 stdin（rho 0.1 的
+    // stdin 是文本规则），模式提示标明当前是哪一半；类型识别仅用于显示。
+    "pg.stdin.load": "载入文件…",
+    "pg.stdin.load.title": "把一张图片或音频文件作为 stdin 喂给程序（base64 文本，最大 2 MiB）",
+    "pg.stdin.clear": "清除",
+    "pg.stdin.mode.text": "文本模式",
+    "pg.stdin.mode.file": "文件模式 —— {name} · {size}{kind}",
+    "pg.stdin.kind.png": " · PNG",
+    "pg.stdin.kind.ppm": " · PPM",
+    "pg.stdin.kind.wav": " · WAV",
+    "pg.stdin.tooBig": "未载入：{size} 超过 playground 经 stdin 喂入的上限 {cap}。",
+    "pg.stdin.readFailed": "文件读取失败：{error}",
     "pg.status.loading": "正在加载编译器…",
     "pg.status.ready": "rho {version} · 编译器就绪，页面启动后 {ms}",
     "pg.panel.outline": "大纲",
@@ -142,7 +167,7 @@ export const PG_COPY: Copy = {
     "pg.media.scaled": " · 预览 1:{step}",
     "pg.media.audio": "WAV · {rate} Hz · {channels} 声道 · {bits} 位",
     "pg.hint":
-      "诊断信息随输入即时更新；按下 Run 之前什么都不会运行。<kbd>Ctrl</kbd>+<kbd>Enter</kbd>（macOS 上是 <kbd>⌘</kbd>+<kbd>Enter</kbd>）运行程序，输入时自动弹出补全，鼠标停在名字上可以看到它的类型。<kbd>F2</kbd> 重命名光标处的符号——所有使用处一起改，遮蔽也不会放过；<kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd> 格式化程序。大纲面板列出程序里的声明——点一下就把光标移过去，光标所在的那一项会保持高亮。多个文件可以共享一个项目：添加一个标签页，<code>import \"name.rho\";</code> 引入它，Run 会把它们编译到一起——标记为 <em>main</em> 的文件拥有 <code>main()</code>。标准库始终可以直接引入：输入 <code>import \"std/json\";</code> 即可解析——诊断里提到某个单元时，会提供一键引入它的修复。程序的输出是一幅图片（PPM/PGM）或一段声音（WAV）时，会直接显示图片或播放器，而不是原始字节。",
+      "诊断信息随输入即时更新；按下 Run 之前什么都不会运行。<kbd>Ctrl</kbd>+<kbd>Enter</kbd>（macOS 上是 <kbd>⌘</kbd>+<kbd>Enter</kbd>）运行程序，输入时自动弹出补全，鼠标停在名字上可以看到它的类型。<kbd>F2</kbd> 重命名光标处的符号——所有使用处一起改，遮蔽也不会放过；<kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd> 格式化程序。大纲面板列出程序里的声明——点一下就把光标移过去，光标所在的那一项会保持高亮。多个文件可以共享一个项目：添加一个标签页，<code>import \"name.rho\";</code> 引入它，Run 会把它们编译到一起——标记为 <em>main</em> 的文件拥有 <code>main()</code>。标准库始终可以直接引入：输入 <code>import \"std/json\";</code> 即可解析——诊断里提到某个单元时，会提供一键引入它的修复。程序的输出是一幅图片（PPM/PGM）或一段声音（WAV）时，会直接显示图片或播放器，而不是原始字节。程序输入旁的<strong>载入文件</strong>可以把一张你自己的图片或声音以 stdin（base64 文本）喂给程序——用图片和声音的示例试试。",
     "pg.noscript": "Playground 需要 JavaScript：编译器就运行在你的浏览器里。",
   },
 };

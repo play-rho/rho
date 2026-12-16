@@ -158,6 +158,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   caption says so. Gallery example 46-picture-ppm prints one; the site
   browser tests drive a high-byte PPM (pixel-exact readback) and a
   `std/wav` sound end to end.
+  The stdin half of that loop: **Load file** beside the program input
+  (or a drop onto the strip) feeds a visitor's own image or audio file
+  to the program through stdin — as base64 text wrapped at 76 columns
+  per line, because rho 0.1's stdin is a text law (`readLine()` strips
+  the carriage return of a CRLF pair and cannot tell an empty line from
+  end of input, so raw bytes would not survive) — and the program
+  decodes the lines back with `std/base64`. The strip's mode hint names
+  which half is live (typed text, or the loaded file's name, size and
+  magic-byte kind — the sniff is a display hint only, the program alone
+  decides what the bytes are), files over the 2 MiB cap refuse with the
+  reason in the status line, and Clear hands stdin back to the
+  textarea. Gallery examples 50-image-from-stdin (a PNG or binary PPM
+  decoded by `std/image`, grayed, emitted as the PPM the canvas
+  renders) and 51-audio-from-stdin (a WAV read by `std/wav`, halved by
+  `std/audio`'s gain, re-encoded for the player) close the loop. The
+  transport's tests ride every byte value 0x00..0xFF through
+  `std/base64` pinned by CRC-32, prove bytes 0x80..0xFF through the
+  worker boundary intact, and the browser tests drive a loaded PNG onto
+  the canvas and a loaded WAV into the player end to end.
 - **The host clock, and a benchmark harness on it** — rho programs can finally
   tell time. `std/clock` is the unit `std/time`'s header promised: two externs
   under the new `rho_clock` namespace — `monotonicMs` and `wallEpochMs`, both

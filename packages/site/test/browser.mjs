@@ -279,9 +279,12 @@ async function openPage(
      * modifier chord reaches the page's document-level listeners exactly
      * as a visitor's keystroke does.
      */
-    async pressKey(key, { modifiers = 0, code = key, windowsVirtualKeyCode = 0 } = {}) {
+    async pressKey(key, { modifiers = 0, code = key, windowsVirtualKeyCode = 0, text = undefined } = {}) {
       const event = { modifiers, code, windowsVirtualKeyCode, key };
-      await send("Input.dispatchKeyEvent", { type: "keyDown", ...event });
+      // Enter's button-activation click (and any printable key's input)
+      // needs the text field on the keyDown; without it the renderer
+      // delivers the key but suppresses the default action.
+      await send("Input.dispatchKeyEvent", { type: "keyDown", ...(text !== undefined ? { text } : {}), ...event });
       await send("Input.dispatchKeyEvent", { type: "keyUp", ...event });
     },
     async waitFor(expression, timeoutMs = 20000) {
@@ -292,22 +295,36 @@ async function openPage(
       }
       throw new Error(`timed out waiting for ${expression}`);
     },
-    /** Save a picture of the whole page, or of a region of it. */
+    /** Save a picture of the whole page (up to a 16000 px cap), or of a
+     * region of it. Every capture here is viewport-bounded: the page is
+     * laid out at a viewport tall enough to hold the wanted region, and
+     * captureBeyondViewport stays off — with it on, Chrome materializes a
+     * surface the whole document's height and answers "Page is too large"
+     * once a page crosses the surface cap (the changelog is ~55k px, the
+     * api page at phone width ~140k). Pages taller than the cap get a
+     * picture of their first 16000 px — a shorter picture beats none. */
     async screenshot(file, clip) {
-      if (clip === undefined) {
-        const { cssContentSize } = await send("Page.getLayoutMetrics");
-        await send("Emulation.setDeviceMetricsOverride", {
-          ...viewport,
-          height: Math.ceil(cssContentSize.height),
-        });
-        await delay(150);
+      let data;
+      const { cssContentSize } = await send("Page.getLayoutMetrics");
+      const top = clip?.y ?? 0;
+      const height = Math.min(
+        Math.ceil(clip === undefined ? cssContentSize.height : top + clip.height),
+        16000,
+      );
+      await send("Emulation.setDeviceMetricsOverride", { ...viewport, height });
+      await delay(150);
+      try {
+        ({ data } = await send("Page.captureScreenshot", {
+          format: "png",
+          captureBeyondViewport: false,
+          clip:
+            clip === undefined
+              ? { x: 0, y: 0, width: viewport.width, height, scale: 1 }
+              : { ...clip, scale: 1 },
+        }));
+      } finally {
+        await send("Emulation.setDeviceMetricsOverride", viewport);
       }
-      const { data } = await send("Page.captureScreenshot", {
-        format: "png",
-        captureBeyondViewport: true,
-        ...(clip === undefined ? {} : { clip: { ...clip, scale: 1 } }),
-      });
-      await send("Emulation.setDeviceMetricsOverride", viewport);
       mkdirSync(dirname(file), { recursive: true });
       writeFileSync(file, Buffer.from(data, "base64"));
     },
@@ -329,7 +346,11 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const dist = fileURLToPath(new URL("../dist/", import.meta.url));
   const { startStaticServer } = await import("../serve.mjs");
   const server = await startStaticServer(dist);
-  const browser = await launchBrowser();
+  // A fresh browser per page. Chrome's capture surfaces draw on a
+  // per-process budget: one browser running 30+ full-page captures of
+  // tall pages exhausts it mid-run ("Page is too large") even where
+  // each capture alone would pass. A visual-check run spawns ~12
+  // browsers and stays a minute; the reliability is worth the spawn.
   // name, path, viewport, color scheme, and an optional closer picture of one region
   const top = { suffix: "top", x: 0, y: 0, width: 1280, height: 900 };
   const phoneTop = { suffix: "top", x: 0, y: 0, width: 390, height: 844 };
@@ -370,153 +391,164 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   ];
   try {
     for (const [name, path, width, height, colorScheme, region] of shots) {
+      const browser = await launchBrowser();
       const page = await browser.open({ url: `${server.origin}${path}`, width, height, colorScheme });
-      // The pages' engines mount when the React chrome hydrates; wait for
-      // the i18n provider's ready mark before driving anything.
-      await page.waitFor("document.documentElement.dataset.i18nReady === 'true'", 30000);
-      if (path === "/playground/") {
-        // The editor mounts asynchronously after hydration: both playground
-        // states drive window.rhoPlayground, so wait for the mount itself.
-        await page.waitFor("window.rhoPlayground?.editor !== undefined", 60000);
-      }
-      if (path === "/") {
-        await page.evaluate(
-          "document.querySelectorAll('.btn-run, #run-benchmarks').forEach((button) => button.click())",
-        );
-        // Six cards and three benchmarks on a cold compiler fetch: the
-        // default 20s wait can be short on the first load, so give it a
-        // minute.
-        await page.waitFor(
-          "document.querySelectorAll('.run-output[data-state=\"done\"]').length === 6 && document.querySelector('td.pending') === null",
-          60000,
-        );
-      } else if (path === "/guide/" || path === "/spec/" || path === "/spec/style/" || path === "/examples/" || path === "/std/") {
-        // Run the first few cards so the pictures show working code, not idle strips.
-        await page.evaluate(
-          "[...document.querySelectorAll('.btn-run')].slice(0, 4).forEach((button) => button.click())",
-        );
-        await page.waitFor(
-          "document.querySelectorAll('.run-output[data-state=\"done\"]').length >= Math.min(4, document.querySelectorAll('.btn-run').length)",
-          120000,
-        );
-      } else if (path === "/changelog/" || path === "/api/") {
-        // A static document: no cards to run, no panels to set up.
-      } else if (path === "/interop/") {
-        // Compile the demo and make one call, so the exports panel shows its working.
-        await page.click("#demo-run");
-        await page.waitFor("document.querySelectorAll('#demo-exports .export-row').length === 4");
-        await page.evaluate(
-          "(() => { const inputs = document.querySelectorAll('#demo-exports .export-row')[0].querySelectorAll('.export-args input'); inputs[0].value = '6'; inputs[1].value = '7'; return true; })()",
-        );
-        await page.evaluate(
-          "(() => { document.querySelectorAll('#demo-exports .export-row button.export-run')[0].click(); return true; })()",
-        );
-        await page.waitFor("document.querySelector('#demo-exports .export-value') !== null");
-      } else if (path === "/playground/") {
-        // Put the editor into a state that shows the language services: a
-        // program with a type error (squiggly underline) and the member
-        // completion popup open at the caret, as the Ctrl+Space flow opens it.
-        const program =
-          "struct Point {\n  x: i32,\n  y: i32,\n}\n\nfn main() -> i32 {\n  let p = Point { x: 1, y: 2 };\n  p.x + p\n}\n";
-        const caret = program.indexOf("  p.x + p") + 4; // right after the `p.`, before the field
-        await page.evaluate(
-          `(() => { window.rhoPlayground.editor.setText(${JSON.stringify(program)}); window.rhoPlayground.editor.setCaret(${caret}); return true; })()`,
-        );
-        await page.click("#run");
-        await page.waitFor("document.querySelectorAll('.cm-lintRange-error').length >= 1");
-        await page.evaluate(
-          `(() => { window.rhoPlayground.editor.setCaret(${caret}); window.rhoPlayground.editor.openCompletions(); return true; })()`,
-        );
-        await page.waitFor("document.querySelector('.cm-tooltip-autocomplete') !== null");
-      }
-      await page.screenshot(join(out, `${name}.png`));
-      if (region !== undefined) {
-        const { suffix, ...clip } = region;
-        await page.screenshot(join(out, `${name}-${suffix}.png`), clip);
-      }
-      if (path === "/" && width === 390) {
-        // The lab table at phone width: it must fit and scroll inside its
-        // own container, so a closer picture of the block is worth keeping.
-        const lab = await page.evaluate(
-          "(() => { const r = document.querySelector('#lab').getBoundingClientRect(); return { top: r.top + window.scrollY, height: r.height }; })()",
-        );
-        await page.screenshot(join(out, `${name}-lab.png`), {
-          x: 0,
-          y: lab.top,
-          width: 390,
-          height: Math.ceil(Math.min(lab.height + 16, 1600)),
-        });
-      }
-      if (path === "/playground/") {
-        // A second state of the same page: the caret on a name, so the
-        // occurrence highlight shows next to the diagnostics squiggles.
-        await page.evaluate(
-          "(() => { document.querySelector('.cm-content').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); return true; })()",
-        );
-        await page.evaluate(
-          `(() => { const at = window.rhoPlayground.editor.getText().indexOf("  p.x + p") + 8; window.rhoPlayground.editor.setCaret(at); return true; })()`,
-        );
-        await page.waitFor("document.querySelectorAll('.rho-occ').length === 3");
-        await page.screenshot(join(out, `${name}-caret.png`));
+      try {
+        // The pages' engines mount when the React chrome hydrates; wait for
+        // the i18n provider's ready mark before driving anything.
+        await page.waitFor("document.documentElement.dataset.i18nReady === 'true'", 30000);
+        if (path === "/playground/") {
+          // The editor mounts asynchronously after hydration: both playground
+          // states drive window.rhoPlayground, so wait for the mount itself.
+          await page.waitFor("window.rhoPlayground?.editor !== undefined", 60000);
+        }
+        if (path === "/") {
+          await page.evaluate(
+            "document.querySelectorAll('.btn-run, #run-benchmarks').forEach((button) => button.click())",
+          );
+          // Six cards on this base's landing (the hero, the four tour stops
+          // and the interop teaser — the NAV2 trim that drops the teaser is
+          // one merge ahead) and three benchmarks on a cold compiler fetch:
+          // the default 20s wait can be short on the first load, so give it
+          // a minute.
+          await page.waitFor(
+            "document.querySelectorAll('.run-output[data-state=\"done\"]').length === 6 && document.querySelector('td.pending') === null",
+            60000,
+          );
+        } else if (path === "/guide/" || path === "/spec/" || path === "/spec/style/" || path === "/examples/" || path === "/std/") {
+          // Run the first few cards so the pictures show working code, not idle strips.
+          await page.evaluate(
+            "[...document.querySelectorAll('.btn-run')].slice(0, 4).forEach((button) => button.click())",
+          );
+          await page.waitFor(
+            "document.querySelectorAll('.run-output[data-state=\"done\"]').length >= Math.min(4, document.querySelectorAll('.btn-run').length)",
+            120000,
+          );
+        } else if (path === "/changelog/" || path === "/api/") {
+          // A static document: no cards to run, no panels to set up.
+        } else if (path === "/interop/") {
+          // Compile the demo and make one call, so the exports panel shows its working.
+          await page.click("#demo-run");
+          await page.waitFor("document.querySelectorAll('#demo-exports .export-row').length === 4");
+          await page.evaluate(
+            "(() => { const inputs = document.querySelectorAll('#demo-exports .export-row')[0].querySelectorAll('.export-args input'); inputs[0].value = '6'; inputs[1].value = '7'; return true; })()",
+          );
+          await page.evaluate(
+            "(() => { document.querySelectorAll('#demo-exports .export-row button.export-run')[0].click(); return true; })()",
+          );
+          await page.waitFor("document.querySelector('#demo-exports .export-value') !== null");
+        } else if (path === "/playground/") {
+          // Put the editor into a state that shows the language services: a
+          // program with a type error (squiggly underline) and the member
+          // completion popup open at the caret, as the Ctrl+Space flow opens it.
+          const program =
+            "struct Point {\n  x: i32,\n  y: i32,\n}\n\nfn main() -> i32 {\n  let p = Point { x: 1, y: 2 };\n  p.x + p\n}\n";
+          const caret = program.indexOf("  p.x + p") + 4; // right after the `p.`, before the field
+          await page.evaluate(
+            `(() => { window.rhoPlayground.editor.setText(${JSON.stringify(program)}); window.rhoPlayground.editor.setCaret(${caret}); return true; })()`,
+          );
+          await page.click("#run");
+          await page.waitFor("document.querySelectorAll('.cm-lintRange-error').length >= 1");
+          await page.evaluate(
+            `(() => { window.rhoPlayground.editor.setCaret(${caret}); window.rhoPlayground.editor.openCompletions(); return true; })()`,
+          );
+          await page.waitFor("document.querySelector('.cm-tooltip-autocomplete') !== null");
+        }
+        await page.screenshot(join(out, `${name}.png`));
+        if (region !== undefined) {
+          const { suffix, ...clip } = region;
+          await page.screenshot(join(out, `${name}-${suffix}.png`), clip);
+        }
+        if (path === "/" && width === 390) {
+          // The lab table at phone width: it must fit and scroll inside its
+          // own container, so a closer picture of the block is worth keeping.
+          const lab = await page.evaluate(
+            "(() => { const r = document.querySelector('#lab').getBoundingClientRect(); return { top: r.top + window.scrollY, height: r.height }; })()",
+          );
+          await page.screenshot(join(out, `${name}-lab.png`), {
+            x: 0,
+            y: lab.top,
+            width: 390,
+            height: Math.ceil(Math.min(lab.height + 16, 1600)),
+          });
+        }
+        if (path === "/playground/") {
+          // A second state of the same page: the caret on a name, so the
+          // occurrence highlight shows next to the diagnostics squiggles.
+          await page.evaluate(
+            "(() => { document.querySelector('.cm-content').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); return true; })()",
+          );
+          await page.evaluate(
+            `(() => { const at = window.rhoPlayground.editor.getText().indexOf("  p.x + p") + 8; window.rhoPlayground.editor.setCaret(at); return true; })()`,
+          );
+          await page.waitFor("document.querySelectorAll('.rho-occ').length === 3");
+          await page.screenshot(join(out, `${name}-caret.png`));
 
-        // A third state: a compiling program with pub fn exports, so the
-        // exports panel and the module size readout show their working — one
-        // row per export with its inputs, and one result already called.
-        const exportsProgram = [
-          "pub fn add(a: i32, b: i32) -> i32 {",
-          "  a + b",
-          "}",
-          "",
-          "pub fn greet(n: i32) {",
-          '  println("hello ${n}");',
-          "}",
-          "",
-          "fn main() -> i32 {",
-          "  0",
-          "}",
-          "",
-        ].join("\n");
-        await page.evaluate(`window.rhoPlayground.editor.setText(${JSON.stringify(exportsProgram)})`);
-        await page.click("#run");
-        await page.waitFor("document.querySelectorAll('#exports .export-row').length === 2");
-        await page.evaluate(
-          "(() => { const inputs = document.querySelectorAll('#exports .export-row')[0].querySelectorAll('.export-args input'); inputs[0].value = '6'; inputs[1].value = '7'; return true; })()",
-        );
-        await page.evaluate(
-          "(() => { document.querySelectorAll('#exports .export-row button.export-run')[0].click(); return true; })()",
-        );
-        await page.waitFor("document.querySelector('#exports .export-value') !== null");
-        await page.waitFor("document.querySelector('#module .module-total') !== null");
-        // A full-page picture in this state, light or phone alike: at phone
-        // width the panel sits below the editor, so a viewport clip would miss it.
-        await page.screenshot(join(out, `${name}-exports.png`));
+          // A third state: a compiling program with pub fn exports, so the
+          // exports panel and the module size readout show their working — one
+          // row per export with its inputs, and one result already called.
+          const exportsProgram = [
+            "pub fn add(a: i32, b: i32) -> i32 {",
+            "  a + b",
+            "}",
+            "",
+            "pub fn greet(n: i32) {",
+            '  println("hello ${n}");',
+            "}",
+            "",
+            "fn main() -> i32 {",
+            "  0",
+            "}",
+            "",
+          ].join("\n");
+          await page.evaluate(`window.rhoPlayground.editor.setText(${JSON.stringify(exportsProgram)})`);
+          await page.click("#run");
+          await page.waitFor("document.querySelectorAll('#exports .export-row').length === 2");
+          await page.evaluate(
+            "(() => { const inputs = document.querySelectorAll('#exports .export-row')[0].querySelectorAll('.export-args input'); inputs[0].value = '6'; inputs[1].value = '7'; return true; })()",
+          );
+          await page.evaluate(
+            "(() => { document.querySelectorAll('#exports .export-row button.export-run')[0].click(); return true; })()",
+          );
+          await page.waitFor("document.querySelector('#exports .export-value') !== null");
+          await page.waitFor("document.querySelector('#module .module-total') !== null");
+          // A full-page picture in this state, light or phone alike: at phone
+          // width the panel sits below the editor, so a viewport clip would miss it.
+          await page.screenshot(join(out, `${name}-exports.png`));
 
-        // A fourth state: a project of two tabs — main imports the second
-        // file — compiled and run together, with the result and the tab
-        // strip showing their working.
-        const helperTab = "pub fn triple(n: i32) -> i32 {\n  n * 3\n}\n";
-        const importerTab =
-          'import "vec.rho";\n\nfn main() -> i32 {\n  let n = vec::triple(14);\n  println("from the helper tab: ${n}");\n  n\n}\n';
-        await page.evaluate(
-          `(() => {
-            const project = window.rhoPlayground.project;
-            project.addFile("vec.rho");
-            project.write("vec.rho", ${JSON.stringify(helperTab)});
-            project.switchTo("main.rho");
-            window.rhoPlayground.editor.setText(${JSON.stringify(importerTab)});
-            return true;
-          })()`,
-        );
-        await page.click("#run");
-        await page.waitFor("document.querySelectorAll('.pg-tab-switch').length === 2");
-        await page.waitFor("document.querySelector('#output .value') !== null");
-        await page.screenshot(join(out, `${name}-multifile.png`));
-      }
-      if (page.problems.length > 0) {
-        console.log(`${name}: page problems:\n  ${page.problems.join("\n  ")}`);
-      }
-      await page.close();
-      console.log(`${name}: ${join(out, `${name}.png`)}`);
+          // A fourth state: a project of two tabs — main imports the second
+          // file — compiled and run together, with the result and the tab
+          // strip showing their working.
+          const helperTab = "pub fn triple(n: i32) -> i32 {\n  n * 3\n}\n";
+          const importerTab =
+            'import "vec.rho";\n\nfn main() -> i32 {\n  let n = vec::triple(14);\n  println("from the helper tab: ${n}");\n  n\n}\n';
+          await page.evaluate(
+            `(() => {
+              const project = window.rhoPlayground.project;
+              project.addFile("vec.rho");
+              project.write("vec.rho", ${JSON.stringify(helperTab)});
+              project.switchTo("main.rho");
+              window.rhoPlayground.editor.setText(${JSON.stringify(importerTab)});
+              return true;
+            })()`,
+          );
+          await page.click("#run");
+          await page.waitFor("document.querySelectorAll('.pg-tab-switch').length === 2");
+          await page.waitFor("document.querySelector('#output .value') !== null");
+          await page.screenshot(join(out, `${name}-multifile.png`));
+        }
+        if (page.problems.length > 0) {
+          console.log(`${name}: page problems:\n  ${page.problems.join("\n  ")}`);
+        }
+        await page.close();
+          await browser.close();
+          console.log(`${name}: ${join(out, `${name}.png`)}`);
+        } catch (error) {
+          // One page's failure (a capture Chrome refuses, a dead engine)
+          // costs its page's pictures only; the run continues.
+          console.error(`${name}: ${error.message}`);
+          await browser.close().catch(() => undefined);
+        }
     }
 
     // The shared chrome's own states, for the visual check: the theme
@@ -549,6 +581,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       }],
     ];
     for (const [name, path, width, height, colorScheme, prepare] of chromeShots) {
+      const browser = await launchBrowser();
       const page = await browser.open({ url: `${server.origin}${path}`, width, height, colorScheme });
       try {
         await page.waitFor("document.readyState === 'complete'");
@@ -565,10 +598,10 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
         console.log(`${name}: ${join(out, `${name}.png`)}`);
       } finally {
         await page.close();
+        await browser.close();
       }
     }
   } finally {
-    await browser.close();
     await server.close();
   }
 }

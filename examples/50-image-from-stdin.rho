@@ -1,0 +1,104 @@
+// title: A picture from your file — load one, gray it, show it
+// expect: 0
+// expect-print: no file loaded: use the playground's Load file control to feed one
+
+// The input half of the playground's media loop: the page hands your file
+// to this program as stdin — base64 text, 76 columns per line. The base64
+// indirection is the honest bridge over rho 0.1's stdin being a TEXT law:
+// readLine() strips a \r before its \n and cannot tell an empty line from
+// end of input, so raw image bytes could not ride it unchanged; base64 is
+// plain ASCII and survives every stage byte for byte. This program decodes
+// the lines back with std/base64, lets the magic bytes pick the parser —
+// a PNG signature or a binary PPM header — grays the picture with the
+// BT.601 luma and writes the PPM to stdout, where the page renders it on
+// the canvas. Without a loaded file the run reads end of input at once.
+import "std/base64";
+import "std/bytesio";
+import "std/image";
+
+// One byte per print, cast through `byte` so each lands in the Latin-1
+// range a char may hold — the same wire the media view decodes on the page.
+fn emit(b: Bytes) {
+  let mut i = 0;
+  while i < b.len() {
+    print(b[i] as byte as char);
+    i += 1;
+  }
+}
+
+// The whole of stdin, decoded: base64::decode per line (a line is short,
+// so nothing here ever concatenates a big string), each chunk appended.
+fn readAllInput() -> Result[Bytes, string] {
+  let out: Bytes = Bytes.new();
+  while true {
+    let line = readLine();
+    if line == "" {
+      break;
+    }
+    match base64::decode(line) {
+      Result::Ok(chunk) => {
+        bytesio::extendFrom(out, chunk);
+      },
+      Result::Err(e) => {
+        return Result::Err("stdin is not base64 (${e.msg} at ${e.pos})");
+      },
+    }
+  }
+  Result::Ok(out)
+}
+
+// Gray one decoded picture and print it as a PPM, with the summary line
+// that follows the raster (the media view shows it as trailing text).
+fn emitGray(img: image::Image) -> i32 {
+  let gray = image::toGray(img);
+  let ppm = image::writePpm(gray);
+  emit(ppm);
+  print("\n");
+  println("gray ${gray.width}x${gray.height} as PPM (${ppm.len()} bytes)");
+  0
+}
+
+fn main() -> i32 {
+  let mut data: Bytes = Bytes.new();
+  match readAllInput() {
+    Result::Ok(d) => {
+      data = d;
+    },
+    Result::Err(msg) => {
+      println(msg);
+      return 0 - 1;
+    },
+  }
+  if data.len() == 0 {
+    println("no file loaded: use the playground's Load file control to feed one");
+    return 0;
+  }
+  // The magic bytes pick the parser: 137 "PNG" ... or the two characters
+  // "P6". Anything else is named, not guessed at.
+  let isPng = data.len() >= 8 && data[0] == 137 && data[1] == 80 && data[2] == 78 && data[3] == 71;
+  let isPpm = data.len() >= 2 && data[0] == 0x50 && data[1] == 0x36;
+  if isPng {
+    match image::decodePng(data) {
+      Result::Ok(img) => {
+        return emitGray(img);
+      },
+      Result::Err(e) => {
+        println("cannot read the PNG: ${image::errMsg(e)} at byte ${image::errPos(e)}");
+        return 0 - 1;
+      },
+    }
+  }
+  if isPpm {
+    match image::readPpm(data) {
+      Result::Ok(img) => {
+        return emitGray(img);
+      },
+      Result::Err(e) => {
+        println("cannot read the PPM: ${image::errMsg(e)} at byte ${image::errPos(e)}");
+        return 0 - 1;
+      },
+    }
+  }
+  println("not a picture this example reads: feed a PNG or a binary PPM");
+  0 - 1
+}

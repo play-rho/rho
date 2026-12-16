@@ -1,0 +1,104 @@
+// title: A sound from your file — load one, gain it, play it
+// expect: 0
+// expect-print: no file loaded: use the playground's Load file control to feed one
+
+// The audio twin of the picture example: your file reaches this program
+// as base64 text on stdin (76 columns per line — readLine() is a text
+// law, so the bytes ride the ASCII transport), std/base64 joins them
+// back, std/wav parses the PCM WAVE file, and std/audio applies a half
+// gain and re-encodes a canonical 16-bit WAV onto stdout — where the
+// page hands it to a real audio player. Any bit width the reader takes
+// comes back 16-bit; the channel count and the sample rate ride along.
+// Without a loaded file the run reads end of input at once.
+import "std/audio";
+import "std/base64";
+import "std/bytesio";
+import "std/wav";
+
+// One byte per print, cast through `byte` so each lands in the Latin-1
+// range a char may hold — the same wire the media view decodes on the page.
+fn emit(b: Bytes) {
+  let mut i = 0;
+  while i < b.len() {
+    print(b[i] as byte as char);
+    i += 1;
+  }
+}
+
+// The whole of stdin, decoded: base64::decode per line (a line is short,
+// so nothing here ever concatenates a big string), each chunk appended.
+fn readAllInput() -> Result[Bytes, string] {
+  let out: Bytes = Bytes.new();
+  while true {
+    let line = readLine();
+    if line == "" {
+      break;
+    }
+    match base64::decode(line) {
+      Result::Ok(chunk) => {
+        bytesio::extendFrom(out, chunk);
+      },
+      Result::Err(e) => {
+        return Result::Err("stdin is not base64 (${e.msg} at ${e.pos})");
+      },
+    }
+  }
+  Result::Ok(out)
+}
+
+// The three ways the audio layer refuses, as text for the console.
+fn say(e: audio::AudioErr) -> string {
+  match e {
+    audio::AudioErr::EmptyBuffer => "empty buffer",
+    audio::AudioErr::RateMismatch => "rate mismatch",
+    audio::AudioErr::BadParams => "bad parameters",
+  }
+}
+
+fn main() -> i32 {
+  let mut data: Bytes = Bytes.new();
+  match readAllInput() {
+    Result::Ok(d) => {
+      data = d;
+    },
+    Result::Err(msg) => {
+      println(msg);
+      return 0 - 1;
+    },
+  }
+  if data.len() == 0 {
+    println("no file loaded: use the playground's Load file control to feed one");
+    return 0;
+  }
+  match wav::read(data) {
+    Result::Ok(d) => {
+      let quiet = audio::applyGain(audio::fromWav(d), 0.5);
+      match quiet {
+        Result::Ok(c) => {
+          match audio::toWav(c, 16) {
+            Result::Ok(bytes) => {
+              emit(bytes);
+              print("\n");
+              println(
+                "half-volume WAV: ${d.sampleRate} Hz, ${d.channels} ch, ${bytes.len()} bytes",
+              );
+              0
+            },
+            Result::Err(e) => {
+              println("re-encode failed: ${say(e)}");
+              0 - 1
+            },
+          }
+        },
+        Result::Err(e) => {
+          println("gain failed: ${say(e)}");
+          0 - 1
+        },
+      }
+    },
+    Result::Err(e) => {
+      println("not a WAV this example reads: ${e.msg} at byte ${e.pos}");
+      0 - 1
+    },
+  }
+}

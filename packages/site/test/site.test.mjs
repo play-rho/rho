@@ -949,7 +949,11 @@ describe("built website", () => {
     // with builtins' own list; 4.1 measured on lane-stdgaps).
     // 4.5 holds: the embedded-sources planner (planStdImports, the offline
     // sibling of the card fetch) joined at 4.3 measured — no ceiling move.
-    assert.ok(gzipKb("std-units") < 4.5, "std-units grew past its budget");
+    // 4.5 -> 5: the media-in lane's stdin transport (stdin-file.ts) joined
+    // the playground's import graph and the chunker shifted the shared
+    // helper boundaries into this chunk (4.41 -> 4.52 measured; the content
+    // is the same planner machinery, one exported helper re-homed).
+    assert.ok(gzipKb("std-units") < 5, "std-units grew past its budget");
     // @play-rho/playground's core (compile + run + boundary helpers),
     // shared by the landing, docs cards and interop page.
     assert.ok(gzipKb("core") < 6, "core grew past its budget");
@@ -973,7 +977,9 @@ describe("built website", () => {
     // 31 -> 33: 45-nn-train joins it (31.8 measured on lane-nnops).
     // 33 -> 35: 48-compress and 49-case-map join the gallery (33.9
     // measured with both on lane-stdgaps).
-    assert.ok(gzipKb("examples") < 36, "examples grew past its budget");
+    // 35 -> 38: 50-image-from-stdin and 51-audio-from-stdin join the
+    // gallery (37.14 measured with both — the media-in pair).
+    assert.ok(gzipKb("examples") < 38, "examples grew past its budget");
     // 29 -> 35: the overview sync joins the page — the SIMD, collection
     // literals, function overloads, doc, formatter and Modules×WASI
     // sections (33.99 measured on lane-specsync; the merged tree rides
@@ -1051,8 +1057,9 @@ describe("built website", () => {
     // consolidates into the next version's section). 82 -> 85: the wave's
     // three entries stack on top (the doc-cell fill, the bench flow, the
     // playground's always-importable std — 82.47 measured on the merged
-    // tree with all three riding).
-    assert.ok(gzipKb("changelog") < 85, "changelog grew past its budget");
+    // tree with all three riding). 85 -> 86.5: the media-in entry joins
+    // Added as the stdin half of the media-view bullet (85.22 measured).
+    assert.ok(gzipKb("changelog") < 86.5, "changelog grew past its budget");
     assert.ok(gzipKb("interop") < 17, "interop grew past its budget");
     // The bilingual bodies (the spec, spec/style and changelog language
     // swap): each zh body rides its own lazily imported chunk — fetched on
@@ -1068,7 +1075,10 @@ describe("built website", () => {
     // (34.16 measured; it tracks the English chunk the same way the
     // changelog zh chunk tracks the notes).
     assert.ok(gzipKb("spec-zh") < 35, "spec-zh grew past its budget");
-    assert.ok(gzipKb("spec-style-zh") < 4, "spec-style-zh grew past its budget");
+    // 4 -> 5: the chunker's shared-boundary drift measured 4.43 at this
+    // lane's base tip with the spec-style translation itself untouched —
+    // the same ceiling the post-wasideep pins carry on master.
+    assert.ok(gzipKb("spec-style-zh") < 5, "spec-style-zh grew past its budget");
     // 77 -> 82: the four heal translations (media view, coverage round 4,
     // the stdin move, the loop hoist) plus the zh mirrors of the glue,
     // clock, LSP-extern and spec-sync entries join it (81.10 measured on
@@ -1078,7 +1088,11 @@ describe("built website", () => {
     // re-tightening with the release consolidation like the EN pin above.
     // 85 -> 88: the same three-entry stack translated (doc-cell fill,
     // bench flow, playground-std; 85.42 measured on the merged tree).
-    assert.ok(gzipKb("changelog-zh") < 88, "changelog-zh grew past its budget");
+    // 88 -> 91: the chunker's shared-boundary drift measured 88.41 at this
+    // lane's base tip with CHANGELOG.zh.md itself untouched — the same
+    // ceiling the post-wasideep pins carry on master (the EN entry's zh
+    // mirror joins at the merge, positionally).
+    assert.ok(gzipKb("changelog-zh") < 91, "changelog-zh grew past its budget");
     // The playground: CodeMirror 6, the language services shared with the
     // LSP, the completion popup, hover, squiggles, rename, quick fixes, the
     // multi-file tab strip, the exports panel and the module readout — the
@@ -1094,7 +1108,10 @@ describe("built website", () => {
     // the prepare step plans the imports against the embedded sources and
     // the project resolve gains its std layer (160.5 measured on lane-pgstd;
     // the two sides pay for each other, no ceiling move).
-    assert.ok(gzipKb("playground") < 162, "playground grew past its budget");
+    // 162 -> 164: the media-in lane rides it — the stdin strip's file half
+    // (the picker, the mode hint, the drop target and the rhoPlayground.input
+    // test door) plus its copy keys and the hint sentence (162.93 measured).
+    assert.ok(gzipKb("playground") < 164, "playground grew past its budget");
     // The playground's example payload: every examples/*.rho as data for
     // the dropdown (the one consumer of the whole set). The old bundle
     // carried it inline; 16.5 matches the old payload share.
@@ -1105,7 +1122,10 @@ describe("built website", () => {
     // 21 -> 23: 45-nn-train rides it too (22.0 measured).
     // 23 -> 25: 48-compress and 49-case-map ride it too (23.5 measured
     // with both on lane-stdgaps).
-    assert.ok(gzipKb("playground-examples") < 25, "playground-examples grew past its budget");
+    // 25 -> 27: 50-image-from-stdin and 51-audio-from-stdin ride it too
+    // (25.77 measured with both — the media-in examples the Load file
+    // control feeds).
+    assert.ok(gzipKb("playground-examples") < 27, "playground-examples grew past its budget");
     // The playground's embedded std sources: every std unit's source as one
     // generated module (app/data/generated/std-sources.ts), imported
     // dynamically by the engine and so riding its own chunk — fetched once,
@@ -1167,7 +1187,9 @@ describe("built website", () => {
     // The stylesheet: one file for every page. (The stdin strip and the
     // media view styles joined it; 12.9 measured — no ceiling move.)
     // 13 -> 13.5: the /bench page's machine-record and method-block styles
-    // join it (13.11 measured with them).
+    // join it (13.11 measured with them). The stdin strip's file-half
+    // styles (the load button, the mode hint, the drop cue) ride the same
+    // pin (13.14 measured — no ceiling move).
     const css = gzipSync(readFileSync(join(DIST, "assets", "site.css"))).length / 1024;
     assert.ok(css < 13.5, `site.css grew past its budget (${css.toFixed(2)})`);
   });
@@ -2516,6 +2538,145 @@ describe("website in a real browser", () => {
         await page.evaluate("document.querySelector('#output .value').textContent"),
         /main\(\) → 0/,
       );
+      assert.deepEqual(page.problems, []);
+    } finally {
+      await page.close();
+    }
+  });
+
+  // The media-in loop: a visitor's own file loads beside the program input,
+  // rides stdin as base64 text (the transport's Node-side laws live in
+  // media-in.test.mjs), and the shipped examples turn it into media.
+  const mediaFixtures = join(SITE, "test", "fixtures", "media-in");
+
+  it("playground: Load file feeds a picture through stdin and the example grays it onto the canvas", { skip }, async () => {
+    const page = await browser.open({ url: `${server.origin}/playground/` });
+    try {
+      await page.waitFor("document.querySelector('#output .value') !== null");
+      // The dropdown selects the picture example the way a click does.
+      await page.evaluate(
+        "(() => { const s = document.querySelector('#example'); s.value = '50-image-from-stdin.rho'; s.dispatchEvent(new Event('change')); })()",
+      );
+      await page.waitFor(
+        "document.querySelector('#output .printed')?.textContent.includes('no file loaded') === true",
+      );
+      // The visitor's side: the file rides in through the same door the
+      // picker and a drop use (the fixture as base64 here only because a
+      // test page has no OS dialog to click).
+      const fixture = readFileSync(join(mediaFixtures, "tiny.png")).toString("base64");
+      await page.evaluate(
+        `window.rhoPlayground.input.setFile("tiny.png", Uint8Array.from(atob(${JSON.stringify(fixture)}), (c) => c.charCodeAt(0)))`,
+      );
+      // File mode: the hint names the file with its size and kind; the
+      // textarea stands down.
+      assert.deepEqual(await page.evaluate("window.rhoPlayground.input.state()"), {
+        mode: "file",
+        name: "tiny.png",
+        size: 582,
+        kind: "png",
+      });
+      assert.equal(await page.evaluate("document.querySelector('#stdin').disabled"), true);
+      assert.match(
+        await page.evaluate("document.querySelector('#stdin-mode').textContent"),
+        /file mode — tiny\.png · 582 B · PNG/,
+      );
+      await page.click("#run");
+      await page.waitFor("document.querySelector('#output .pg-media-canvas') !== null");
+      assert.equal(
+        await page.evaluate("document.querySelector('#output .pg-media')?.getAttribute('data-kind')"),
+        "image",
+      );
+      // The canvas carries the grayed fixture: 16x16, and pixel (0, 0) is
+      // the BT.601 luma of the fixture's (0, 0, 255) — 29 in every channel.
+      const picture = await page.evaluate(
+        "(() => { const c = document.querySelector('#output .pg-media-canvas'); return [c.width, c.height, Array.from(c.getContext('2d').getImageData(0, 0, 1, 1).data)]; })()",
+      );
+      assert.deepEqual(picture, [16, 16, [29, 29, 29, 255]]);
+      // The summary line follows the picture as trailing text.
+      assert.match(
+        await page.evaluate("document.querySelector('#output .printed').textContent"),
+        /gray 16x16 as PPM \(781 bytes\)/,
+      );
+      // Clear hands stdin back to the textarea.
+      await page.click("#stdin-clear");
+      assert.deepEqual(await page.evaluate("window.rhoPlayground.input.state()"), { mode: "text" });
+      assert.equal(await page.evaluate("document.querySelector('#stdin').disabled"), false);
+      assert.deepEqual(page.problems, []);
+    } finally {
+      await page.close();
+    }
+  });
+
+  it("playground: Load file feeds a WAV through stdin and the example mounts a player over it", { skip }, async () => {
+    const page = await browser.open({ url: `${server.origin}/playground/` });
+    try {
+      await page.waitFor("document.querySelector('#output .value') !== null");
+      await page.evaluate(
+        "(() => { const s = document.querySelector('#example'); s.value = '51-audio-from-stdin.rho'; s.dispatchEvent(new Event('change')); })()",
+      );
+      await page.waitFor("document.querySelector('#output .printed') !== null");
+      const fixture = readFileSync(join(mediaFixtures, "tiny.wav")).toString("base64");
+      await page.evaluate(
+        `window.rhoPlayground.input.setFile("tiny.wav", Uint8Array.from(atob(${JSON.stringify(fixture)}), (c) => c.charCodeAt(0)))`,
+      );
+      await page.click("#run");
+      await page.waitFor("document.querySelector('#output .pg-media-audio') !== null");
+      assert.equal(
+        await page.evaluate("document.querySelector('#output .pg-media')?.getAttribute('data-kind')"),
+        "audio",
+      );
+      assert.match(
+        await page.evaluate("document.querySelector('#output .pg-media-note').textContent"),
+        /WAV · 8000 Hz · 1 ch · 16-bit/,
+      );
+      // The Blob the player loads IS the example's output: RIFF at the front.
+      const head = await page.evaluate(
+        "fetch(document.querySelector('#output .pg-media-audio').src).then((r) => r.arrayBuffer()).then((b) => String.fromCharCode(...new Uint8Array(b).slice(0, 4)))",
+      );
+      assert.equal(head, "RIFF");
+      assert.match(
+        await page.evaluate("document.querySelector('#output .printed').textContent"),
+        /half-volume WAV: 8000 Hz, 1 ch, 2044 bytes/,
+      );
+      assert.deepEqual(page.problems, []);
+    } finally {
+      await page.close();
+    }
+  });
+
+  it("playground: stdin bytes 0x80..0xFF ride the real worker's fd_read intact, and the size cap refuses honestly", { skip }, async () => {
+    const page = await browser.open({ url: `${server.origin}/playground/` });
+    try {
+      await page.waitFor("document.querySelector('#output .value') !== null");
+      // Count every stdin byte readLine hands over. 128 characters of
+      // U+0080..U+00FF encode to 256 raw bytes (none of them 0x0A or
+      // 0x0D), so a total of 256 proves the worker's postMessage clone and
+      // the host's fd_read carried the high bytes one to one — a UTF-8
+      // validation pass anywhere would have rewritten the count.
+      await page.evaluate(
+        "window.rhoPlayground.editor.setText('fn main() -> i32 {\\n  let mut total = 0;\\n  while true {\\n    let line = readLine();\\n    if line == \"\" {\\n      break;\\n    }\\n    total += line.len();\\n  }\\n  println(\"${total}\");\\n  total\\n}\\n')",
+      );
+      const text = Array.from({ length: 128 }, (_, i) => String.fromCharCode(0x80 + i)).join("");
+      await page.evaluate(
+        `document.querySelector('#stdin').value = ${JSON.stringify(text)}`,
+      );
+      await page.click("#run");
+      // The wait targets the run's own answer: the stale value element from
+      // the page-load example is already on the page here.
+      await page.waitFor(
+        "document.querySelector('#output .value')?.textContent.includes('main() → 256') === true",
+      );
+      assert.match(
+        await page.evaluate("document.querySelector('#output .value').textContent"),
+        /main\(\) → 256/,
+      );
+      // The cap refuses before any run: over 2 MiB stays unloaded, the
+      // strip stays in text mode, and the status line says why.
+      const refusal = await page.evaluate(
+        "window.rhoPlayground.input.setFile('big.bin', new Uint8Array(2 * 1024 * 1024 + 1))",
+      );
+      assert.match(refusal, /2048\.0 KB is over the 2048\.0 KB/);
+      assert.deepEqual(await page.evaluate("window.rhoPlayground.input.state()"), { mode: "text" });
       assert.deepEqual(page.problems, []);
     } finally {
       await page.close();
