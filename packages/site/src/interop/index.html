@@ -78,7 +78,7 @@
                 <td data-i18n-html="boundary.note.bytes">Copied out by default; a per-export view mode hands back a real typed array over module memory instead. An <code>Array[byte]</code> view is a <code>Uint8Array</code> — the bytes are packed one per element slot.</td>
               </tr>
               <tr>
-                <th scope="row"><code>unit</code> <span class="muted">(result)</span></th>
+                <th scope="row"><code>unit</code> <span class="muted" data-i18n="boundary.unit.result">(result)</span></th>
                 <td><code>void</code></td>
                 <td data-i18n-html="boundary.note.unit">A unit result is <code>void</code>.</td>
               </tr>
@@ -177,7 +177,7 @@ fn main() -> i32 {
           <figure class="code-card">
             <figcaption class="code-card-bar">
               <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
-              <span class="name">library.js — excerpt</span>
+              <span class="name" data-i18n="interop.card.glue.excerpt">library.js — excerpt</span>
             </figcaption>
             <pre class="code"><code><!-- @glue-js:add,shout,checksum --></code></pre>
           </figure>
@@ -222,7 +222,7 @@ lib.add(2 ** 31, 0);
         <pre class="terminal"><span class="prompt">$</span> wasmtime run library.wasm
 <span class="prompt">$</span> echo $?
 <span class="out">0</span></pre>
-        <p class="muted contract-read" data-i18n="native.cli.caption">
+        <p class="muted contract-read" data-i18n-html="native.cli.caption">
           Plain wasmtime is the contract: a default-built module imports only standard WASI, so no
           linker flags — and the exit status is <code>main()</code>'s return.
           <code>rho run library.rho --wasmtime</code> runs the same path. An extern-bearing module is
@@ -232,7 +232,7 @@ lib.add(2 ** 31, 0);
         <figure class="code-card usage-card">
           <figcaption class="code-card-bar">
             <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
-            <span class="name">app.mjs — no glue, no compiler runtime</span>
+            <span class="name" data-i18n="interop.card.node.raw">app.mjs — no glue, no compiler runtime</span>
           </figcaption>
           <pre class="code"><code>import { readFile } from "node:fs/promises";
 
@@ -254,7 +254,7 @@ const { instance } = await WebAssembly.instantiate(
 
 instance.exports.add(6, 7);  // 13
 instance.exports.fib(30n);   // 832040n — a bigint, exact</code></pre>
-          <figcaption class="usage-caption" data-i18n="native.node.caption">No rho code in the host: the import object supplies the one call the import section names, and the scalar exports answer. Strings and buffers cross through <code>rho_abi_alloc</code>/<code>rho_abi_free</code> — the glue above implements it. node's WASI is the drop-in host for the program path; a module with externs runs the same way once its host functions ride the import object.</figcaption>
+          <figcaption class="usage-caption" data-i18n-html="native.node.caption">No rho code in the host: the import object supplies the one call the import section names, and the scalar exports answer. Strings and buffers cross through <code>rho_abi_alloc</code>/<code>rho_abi_free</code> — the glue above implements it. node's WASI is the drop-in host for the program path; a module with externs runs the same way once its host functions ride the import object.</figcaption>
         </figure>
       </div>
     </section>
@@ -285,7 +285,7 @@ import { rhoPlugin } from "@play-rho/vite-plugin";
 export default defineConfig({
   plugins: [rhoPlugin({ externs: "./src/rho-env" })],
 });</code></pre>
-            <figcaption class="usage-caption" data-i18n="vite.config.caption">One line of config: the plugin compiles every <code>.rho</code> import, and the externs host module supplies the boundary's other direction.</figcaption>
+            <figcaption class="usage-caption" data-i18n-html="vite.config.caption">One line of config: the plugin compiles every <code>.rho</code> import, and the externs host module supplies the boundary's other direction.</figcaption>
           </figure>
           <figure class="code-card" data-inline data-externs="vite-rho-env" data-expect="24" data-name="vite-app.rho">
             <figcaption class="code-card-bar">
@@ -309,7 +309,7 @@ fn main() -> i32 {
   scale(12)
 }
 --></code></pre>
-            <figcaption class="usage-caption" data-i18n="vite.module.caption">The module: <code>pub fn</code>s for JavaScript to call, <code>extern</code>s for rho to call back through. <code>main()</code> returns 24.</figcaption>
+            <figcaption class="usage-caption" data-i18n-html="vite.module.caption">The module: <code>pub fn</code>s for JavaScript to call, <code>extern</code>s for rho to call back through. <code>main()</code> returns 24.</figcaption>
           </figure>
         </div>
         <div class="glue-grid">
@@ -330,7 +330,7 @@ const env: AppRhoImports = {
   },
 };
 export default env;</code></pre>
-            <figcaption class="usage-caption" data-i18n="vite.env.caption">The externs module: typed by the generated <code>AppRhoImports</code> interface, named after the module — a wrong host function cannot compile.</figcaption>
+            <figcaption class="usage-caption" data-i18n-html="vite.env.caption">The externs module: typed by the generated <code>AppRhoImports</code> interface, named after the module — a wrong host function cannot compile.</figcaption>
           </figure>
           <figure class="code-card">
             <figcaption class="code-card-bar">
@@ -354,15 +354,15 @@ const status = main(); // prints "rho ready", returns 24</code></pre>
         <figure class="code-card">
           <figcaption class="code-card-bar">
             <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
-            <span class="name">app.rho.d.ts — generated beside the source</span>
+            <span class="name" data-i18n="interop.card.vite.dts">app.rho.d.ts — generated beside the source</span>
           </figcaption>
           <pre class="code"><code><!-- @vite-dts --></code></pre>
-          <figcaption class="usage-caption" data-i18n="vite.dts.caption">Written beside <code>app.rho</code> by every build that touches it — the import type-checks in the editor with no plugin.</figcaption>
+          <figcaption class="usage-caption" data-i18n-html="vite.dts.caption">Written beside <code>app.rho</code> by every build that touches it — the import type-checks in the editor with no plugin.</figcaption>
         </figure>
         <figure class="code-card usage-card">
           <figcaption class="code-card-bar">
             <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
-            <span class="name">app.mjs — no bundler</span>
+            <span class="name" data-i18n="interop.card.vite.appjs">app.mjs — no bundler</span>
           </figcaption>
           <pre class="code"><code>// Read the module, instantiate it, run it — the same
 // runtime the plugin's glue is built on. The externs
@@ -384,7 +384,7 @@ const status = instance.exports.main();
 console.log(`main() → ${status}`);
 // rho ready
 // main() → 24</code></pre>
-          <figcaption class="usage-caption" data-i18n="vite.node.caption">No bundler: read the module and instantiate it — <code>instantiateRho</code> is the same runtime the glue is built on.</figcaption>
+          <figcaption class="usage-caption" data-i18n-html="vite.node.caption">No bundler: read the module and instantiate it — <code>instantiateRho</code> is the same runtime the glue is built on.</figcaption>
         </figure>
       </div>
     </section>
@@ -412,18 +412,18 @@ console.log(`main() → ${status}`);
         <figure class="code-card">
           <figcaption class="code-card-bar">
             <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
-            <span class="name">app.rho.d.ts — written beside the source</span>
+            <span class="name" data-i18n="interop.card.viteproj.dts">app.rho.d.ts — written beside the source</span>
           </figcaption>
           <pre class="code"><code><!-- @viteproj-dts --></code></pre>
-          <figcaption class="usage-caption" data-i18n="viteproj.dts.caption">One declarations file per project file, written beside each <code>.rho</code> source — the app's imports type-check with no editor plugin.</figcaption>
+          <figcaption class="usage-caption" data-i18n-html="viteproj.dts.caption">One declarations file per project file, written beside each <code>.rho</code> source — the app's imports type-check with no editor plugin.</figcaption>
         </figure>
         <figure class="code-card usage-card">
           <figcaption class="code-card-bar">
             <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
-            <span class="name">node — the emitted module, running</span>
+            <span class="name" data-i18n="interop.card.viteproj.node">node — the emitted module, running</span>
           </figcaption>
           <pre class="code"><code><!-- @viteproj-output --></code></pre>
-          <figcaption class="usage-caption" data-i18n="viteproj.output.caption">The build imports the emitted chunk in Node: <code>scaled(3)</code> crosses the boundary, <code>main()</code> prints and returns its status, and the heap is empty afterwards.</figcaption>
+          <figcaption class="usage-caption" data-i18n-html="viteproj.output.caption">The build imports the emitted chunk in Node: <code>scaled(3)</code> crosses the boundary, <code>main()</code> prints and returns its status, and the heap is empty afterwards.</figcaption>
         </figure>
       </div>
     </section>

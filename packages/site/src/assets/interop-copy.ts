@@ -27,6 +27,7 @@ export const INTEROP_COPY: Copy = {
     "boundary.th.rho": "rho",
     "boundary.th.js": "JavaScript",
     "boundary.th.note": "Notes",
+    "boundary.unit.result": "(result)",
     "boundary.note.scalar": "Range-checked before the call; a wrong argument is a <code>TypeError</code>, never a trap.",
     "boundary.note.i64": "Exact in both directions: no <code>Number</code> rounding.",
     "boundary.note.char": "Rides a wasm i32 as its Unicode scalar value. A per-export configuration maps it to a one-character string instead.",
@@ -108,6 +109,15 @@ export const INTEROP_COPY: Copy = {
       "Plain wasmtime is the contract: a default-built module imports only standard WASI, so no linker flags — and the exit status is <code>main()</code>'s return. <code>rho run library.rho --wasmtime</code> runs the same path. An extern-bearing module is the exception: wasmtime refuses it — its host functions ride the import object everywhere else.",
     "native.node.caption":
       "No rho code in the host: the import object supplies the one call the import section names, and the scalar exports answer. Strings and buffers cross through <code>rho_abi_alloc</code>/<code>rho_abi_free</code> — the glue above implements it. node's WASI is the drop-in host for the program path; a module with externs runs the same way once its host functions ride the import object.",
+
+    // The code cards' captions whose names carry an English annotation after
+    // the file name; a bare file name needs no key, these speak.
+    "interop.card.glue.excerpt": "library.js — excerpt",
+    "interop.card.node.raw": "app.mjs — no glue, no compiler runtime",
+    "interop.card.vite.dts": "app.rho.d.ts — generated beside the source",
+    "interop.card.vite.appjs": "app.mjs — no bundler",
+    "interop.card.viteproj.dts": "app.rho.d.ts — written beside the source",
+    "interop.card.viteproj.node": "node — the emitted module, running",
   },
 
   zh: {
@@ -128,6 +138,7 @@ export const INTEROP_COPY: Copy = {
     "boundary.th.rho": "rho",
     "boundary.th.js": "JavaScript",
     "boundary.th.note": "说明",
+    "boundary.unit.result": "（结果）",
     "boundary.note.scalar": "调用前先做范围检查；错误的参数得到 <code>TypeError</code>，而不是模块陷阱。",
     "boundary.note.i64": "两个方向都精确：没有 <code>Number</code> 的舍入。",
     "boundary.note.char": "以 Unicode 标量值搭乘一个 wasm i32。按导出配置也可以映射为单字符字符串。",
@@ -208,5 +219,13 @@ export const INTEROP_COPY: Copy = {
       "纯 wasmtime 是契约：默认构建的模块只导入标准 WASI，不需要任何链接器旗标——进程退出码就是 <code>main()</code> 的返回值。<code>rho run library.rho --wasmtime</code> 走的就是同一条路。带 extern 的模块是例外：wasmtime 会拒绝它——在其他宿主里，它的宿主函数随导入对象一起提供。",
     "native.node.caption":
       "宿主里没有 rho 代码：导入对象供给导入段登记的那一个调用，标量导出直接作答。字符串和缓冲区经由 <code>rho_abi_alloc</code>/<code>rho_abi_free</code> 过边界——上面的胶水代码替你实现了它。node 的 WASI 是程序路径的现成宿主；带 extern 的模块把宿主函数并入导入对象后，也一样运行。",
+
+    // 与上方 en 一一对应的卡片题注。
+    "interop.card.glue.excerpt": "library.js — 节选",
+    "interop.card.node.raw": "app.mjs — 无需胶水，无需编译器运行时",
+    "interop.card.vite.dts": "app.rho.d.ts — 随构建生成在源码旁",
+    "interop.card.vite.appjs": "app.mjs — 无需打包器",
+    "interop.card.viteproj.dts": "app.rho.d.ts — 写在源码旁",
+    "interop.card.viteproj.node": "node — 运行发出的模块",
   },
 };

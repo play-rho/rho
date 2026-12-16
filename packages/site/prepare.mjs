@@ -569,7 +569,7 @@ function stdUnitsHtml(unitTaglines) {
     sections.push(
       `<section class="std-unit" id="u-${unit}">\n` +
         `  <h3><span class="std-name">${unit}</span><span class="std-path">std/${unit}.rho</span>` +
-        `<a class="std-source" href="https://github.com/play-rho/rho/blob/master/std/${unit}.rho">source ↗</a></h3>\n` +
+        `<a class="std-source" href="https://github.com/play-rho/rho/blob/master/std/${unit}.rho" data-i18n="std.source.link">source ↗</a></h3>\n` +
         `  <p class="std-desc" data-std-unit="${unit}">${esc(tagline)}</p>\n` +
         (rows.length > 0
           ? `  <div class="table-scroll"><table class="std-table">\n    ${rows.join("\n    ")}\n  </table></div>\n`
@@ -610,13 +610,13 @@ function apiSectionsHtml() {
     .filter((type) => type.methods.length > 0)
     .map(
       (type) =>
-        `  <h4 class="api-methods">${esc(type.name)} methods</h4>\n` +
+        `  <h4 class="api-methods">${esc(type.name)} <span data-i18n="api.methods">methods</span></h4>\n` +
         tableHtml(type.methods.map((method) => rowHtml(method.signature, method.doc))).trimEnd(),
     );
   const builtinsHtml =
     `<section class="std-unit" id="u-builtins">\n` +
-    `  <h3><span class="std-name">builtins</span><span class="std-path">the compiler's builtin tables</span></h3>\n` +
-    `  <p class="std-desc">The functions the checker resolves without a declaration, the builtin types, and each type's methods — the same tables the LSP's completions serve to editors, so this page and your editor agree by construction.</p>\n` +
+    `  <h3><span class="std-name">builtins</span><span class="std-path" data-i18n="api.builtins.path">the compiler's builtin tables</span></h3>\n` +
+    `  <p class="std-desc" data-i18n="api.builtins.lede">The functions the checker resolves without a declaration, the builtin types, and each type's methods — the same tables the LSP's completions serve to editors, so this page and your editor agree by construction.</p>\n` +
     tableHtml(builtinsRows) +
     methodGroups.join("\n") +
     `\n</section>`;
@@ -643,10 +643,10 @@ function apiSectionsHtml() {
     unitSections.push(
       `<section class="std-unit" id="u-${unit}">\n` +
         `  <h3><span class="std-name">${unit}</span><span class="std-path">std/${unit}.rho</span>` +
-        `<a class="std-source" href="https://github.com/play-rho/rho/blob/master/std/${unit}.rho">source ↗</a></h3>\n` +
+        `<a class="std-source" href="https://github.com/play-rho/rho/blob/master/std/${unit}.rho" data-i18n="std.source.link">source ↗</a></h3>\n` +
         (rows.length > 0
           ? tableHtml(rows)
-          : `  <p class="std-desc">This unit exports nothing pub to an importer; its functions serve other units.</p>\n`) +
+          : `  <p class="std-desc" data-i18n="api.nofns">This unit exports nothing pub to an importer; its functions serve other units.</p>\n`) +
         `</section>`,
     );
     toc.push(`<a href="#u-${unit}">${unit}</a>`);

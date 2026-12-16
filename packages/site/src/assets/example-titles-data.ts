@@ -1,0 +1,70 @@
+/**
+ * The example titles, by file, in both languages — pure data, no imports,
+ * so the site tests can read it straight from TypeScript the way they read
+ * the copy dictionaries.
+ *
+ * The `// title:` header of each example (English) is the fallback, so a
+ * malformed entry can never hide an example; the site tests pin full
+ * coverage — every example in `examples/` carries an entry whose `en`
+ * equals its `// title:` header and whose `zh` is nonempty — so a new
+ * example fails the suite until its Chinese title is written. Keys are
+ * example file names, so the list stays honest with `examples/`.
+ *
+ * Lives apart from the copy dictionaries because only the pages that name
+ * examples (the playground, the examples gallery) should bundle it; the
+ * lookup lives in example-titles.ts beside `currentLang`.
+ */
+
+import type { Lang } from "./i18n.js";
+
+export const EXAMPLE_TITLES: Readonly<Record<string, Readonly<Record<Lang, string>>>> = {
+  "01-fibonacci.rho": { en: "Fibonacci", zh: "斐波那契" },
+  "02-structs-and-traits.rho": { en: "Structs and traits", zh: "结构体与 trait" },
+  "03-result.rho": { en: "Result and the ? operator", zh: "Result 与 ? 运算符" },
+  "04-collections.rho": { en: "Collections", zh: "集合" },
+  "05-weak.rho": { en: "Deterministic lifetimes with weak[T]", zh: "weak[T] 与确定的生命周期" },
+  "06-loops.rho": { en: "Loops", zh: "循环" },
+  "07-numbers.rho": { en: "Numbers, characters and strings", zh: "数字、字符与字符串" },
+  "08-for-and-patterns.rho": { en: "For loops and match patterns", zh: "for 循环与 match 模式" },
+  "09-closures.rho": { en: "Closures and function values", zh: "闭包与函数值" },
+  "10-generics.rho": { en: "Generics", zh: "泛型" },
+  "11-printing.rho": { en: "Printing and string interpolation", zh: "打印与字符串插值" },
+  "12-casts-and-bytes.rho": { en: "Casts and the byte law", zh: "类型转换与 byte 法则" },
+  "13-trait-bounds.rho": { en: "Trait bounds on generics", zh: "泛型上的 trait 约束" },
+  "14-match-guards.rho": { en: "Match guards, or and range patterns", zh: "match 守卫、或模式与范围模式" },
+  "15-shared-captures.rho": { en: "Shared captures and method values", zh: "共享捕获与方法值" },
+  "16-struct-patterns.rho": { en: "Struct patterns", zh: "结构体模式" },
+  "17-sets-bytes-maps.rho": { en: "Sets, bytes and map snapshots", zh: "集合、字节与 Map 快照" },
+  "18-read-line.rho": { en: "Reading standard input", zh: "读取标准输入" },
+  "19-tail-recursion.rho": { en: "Deep tail recursion", zh: "深层尾递归" },
+  "20-strings.rho": { en: "Strings, character by character", zh: "逐个字符处理字符串" },
+  "21-dynamic-dispatch.rho": { en: "Dynamic dispatch with dyn Trait", zh: "dyn Trait 动态派发" },
+  "22-tuples-and-operators.rho": { en: "Tuples and operators", zh: "元组与运算符" },
+  "23-patterns-strings.rho": { en: "Matching strings and character ranges", zh: "匹配字符串与字符范围" },
+  "24-stderr.rho": { en: "Writing to standard error", zh: "写入标准错误" },
+  "25-word-frequency.rho": { en: "Word frequency — traits, maps and tuples together", zh: "词频统计：trait、Map 与元组" },
+  "26-bounds-and-unchecked.rho": { en: "Bounds checks and the unchecked hatch", zh: "边界检查与 unchecked 逃生门" },
+  "27-indexing.rho": { en: "Indexing sugar", zh: "索引语法糖" },
+  "28-loop-labels.rho": { en: "Labeled loops", zh: "带标签的循环" },
+  "29-for-with-index.rho": { en: "For with index", zh: "for 与下标" },
+  "30-collection-literals.rho": { en: "Collection literals", zh: "集合字面量" },
+  "31-deferred-init.rho": { en: "Deferred initialization", zh: "延迟初始化" },
+  "32-constructor-sugar.rho": { en: "Constructor sugar", zh: "构造器语法糖" },
+  "33-transport-checksum.rho": { en: "Transport checksum — base64 and CRC-32 together", zh: "传输校验和：base64 与 CRC-32" },
+  "34-pendulum-table.rho": { en: "A pendulum notebook — math and fmt together", zh: "单摆笔记：math 与 fmt" },
+  "35-print-queue.rho": { en: "The print queue — pqueue and deque together", zh: "打印队列：pqueue 与 deque" },
+  "36-sine-tone.rho": { en: "A sine tone as a WAV file — wav and bytesio together", zh: "正弦波 WAV：wav 与 bytesio" },
+  "37-seeded-darts.rho": { en: "Seeded darts — a Monte Carlo estimate that repeats forever", zh: "带种子的飞镖：永远可复现的蒙特卡洛" },
+  "38-leaderboard.rho": { en: "The club leaderboard — stable sort over an ordered map", zh: "俱乐部排行榜：有序 Map 上的稳定排序" },
+  "39-csv-to-json.rho": { en: "Weather table — CSV in, JSON out", zh: "气象读数：CSV 进，JSON 出" },
+  "40-image-pipeline.rho": { en: "Image pipeline — PNG encode, decode, resize, gray", zh: "图像流水线：PNG 编码、解码、缩放、灰度" },
+  "41-audio-spectrum.rho": { en: "An audio spectrum — wav and dsp together", zh: "音频频谱：wav 与 dsp 协作" },
+  "42-video-motion.rho": { en: "Video motion — a y4m stream built and analyzed in memory", zh: "视频运动：在内存里拼出并分析 y4m 流" },
+  "43-mlp-xor.rho": { en: "A fixed-weight MLP — the XOR gate through std/nn", zh: "固定权重的 MLP：跑在 std/nn 上的 XOR 门" },
+  "44-audio-chain.rho": { en: "An audio chain — from one sine to a level, in std/audio calls", zh: "音频链路：从一声正弦到一段电平的 std/audio 调用" },
+  "45-nn-train.rho": { en: "Training XOR — Adam drives a seeded MLP to convergence", zh: "训练出 XOR：Adam 把带种子的 MLP 带到收敛" },
+  "46-picture-ppm.rho": { en: "A picture for the canvas — a PPM written straight to stdout", zh: "给画布的图片：直接写到标准输出的 PPM" },
+  "47-clock-bench.rho": { en: "Bench a busy loop — clock and bench together", zh: "给热循环计时：clock 与 bench 同行" },
+  "48-compress.rho": { en: "Compression — one corpus through std/inflate's DEFLATE, both ways", zh: "压缩：一段语料经 std/inflate 的 DEFLATE 双向检验" },
+  "49-case-map.rho": { en: "Case mapping — one sentence from Latin-1 accents to Cyrillic", zh: "大小写映射：一句话从拉丁文重音到西里尔字母" },
+};
