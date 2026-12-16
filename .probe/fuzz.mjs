@@ -87,6 +87,7 @@ import {
   parse,
   formatResult,
   instantiateRho,
+  rhoClockGroupFor,
   compileProject,
 } from "../packages/compiler/dist/src/index.js";
 
@@ -1927,7 +1928,7 @@ let runExceeded = 0;
 const runTrapped = {};
 
 const RUNNER_SRC = `
-import { instantiateRho } from ${JSON.stringify(new URL("../packages/compiler/dist/src/index.js", import.meta.url).href)};
+import { instantiateRho, rhoClockGroupFor } from ${JSON.stringify(new URL("../packages/compiler/dist/src/index.js", import.meta.url).href)};
 // rho writes a trap record at 3840 before trapping: 0 none, 1 index OOB,
 // 2 out of memory, 3 division fault, 4 call depth, 5 failed assert. All five
 // are the language's defined runtime behavior, so a mutated program that
@@ -1947,9 +1948,26 @@ process.on("message", async (msg) => {
   if (msg === "die") process.exit(0);
   try {
     const results = [];
+    // A mutated corpus source that kept its original's clock externs (the
+    // extern-clock example sits in the corpus) still runs, and stays
+    // deterministic: the two runs read the same constants, so the driver's
+    // nondeterminism oracle keeps its meaning. Same law as the driver's
+    // deterministicClockImports — duplicated here because functions cannot
+    // cross the IPC channel.
+    const clockGroup = rhoClockGroupFor(msg.wasm);
+    let clockImports;
+    if (clockGroup !== undefined) {
+      const ns = Object.keys(clockGroup)[0];
+      const det = {};
+      for (const field of Object.keys(clockGroup[ns])) {
+        det[field] = field.endsWith("wallEpochMs") ? () => 1700000000000 : () => 1000000;
+      }
+      clockImports = { [ns]: det };
+    }
     for (let i = 0; i < 2; i++) {
       let out = "";
-      const instance = await instantiateRho(msg.wasm, (t) => { out += t; });
+      const instance = await instantiateRho(msg.wasm, (t) => { out += t; }, undefined,
+        clockImports !== undefined ? { imports: clockImports } : undefined);
       let ret;
       try {
         ret = typeof instance.exports.main === "function" ? instance.exports.main() : undefined;
@@ -2043,15 +2061,37 @@ function runCompiledWorker(wasm, label, seed, mode, src) {
  * or null when the program had nothing to run (unit/no main) or the run
  * was worker-isolated (mut mode).
  */
+// A mutated corpus source can keep the clock externs its original declared
+// (examples/62-extern-clock.rho sits in the corpus). Those modules still
+// run, and stay deterministic: the runner binds CONSTANTS for the clock —
+// the same reading every run, so the nondeterminism oracle (same stdout,
+// same main()) keeps its meaning and no run depends on the wall clock.
+// Fields ride rhoClockGroupFor's law: the exact field name the section
+// spells, or the plain name after its `file::` qualifier.
+function deterministicClockImports(wasm) {
+  const group = rhoClockGroupFor(wasm);
+  if (group === undefined) return undefined;
+  const ns = Object.keys(group)[0];
+  const det = {};
+  for (const field of Object.keys(group[ns])) {
+    det[field] = field.endsWith("wallEpochMs") ? () => 1700000000000 : () => 1000000;
+  }
+  return { [ns]: det };
+}
+
 async function runCompiled(wasm, label, seed, mode, src, hostImports) {
   if (mode === "mut") return runCompiledWorker(wasm, label, seed, mode, src);
+  const clock = deterministicClockImports(wasm);
+  const imports =
+    hostImports !== undefined || clock !== undefined
+      ? { imports: { ...(hostImports !== undefined ? { env: hostImports } : {}), ...(clock ?? {}) } }
+      : undefined;
   const runs = [];
   for (let i = 0; i < 2; i++) {
     let out = "";
     let instance;
     try {
-      instance = await instantiateRho(wasm.slice(), (t) => { out += t; }, undefined,
-        hostImports ? { imports: { env: hostImports } } : undefined);
+      instance = await instantiateRho(wasm.slice(), (t) => { out += t; }, undefined, imports);
     } catch (e) {
       // RhoExit is a defined program behavior (exit()); OOM on a bounded
       // generated program is not.
