@@ -9,6 +9,12 @@
  * and Result tag laws (Some/Ok 0, None/Err 1, the payload slot at +16), a
  * result tree released with one root free, and no live object left behind.
  *
+ * The producer side is pinned at the same level (2026 audit): a module that
+ * HANDS a nested composite over — `Outer { p: Point }`, `Option[Point]`,
+ * `Result[Shape, Point]` — records the full nested shape in its section,
+ * returns the root pointer (the payload slot holds the nested object's
+ * pointer, not an inlined copy), and one root free releases the whole tree.
+ *
  * The host side here is the glue's law read directly: a parameter object is
  * built through `rho_abi_alloc_obj(size, tag)` (the size and tag come from
  * the section's shape record, never hand-derived), heap-typed slots point at
@@ -31,6 +37,10 @@ interface CompositeExports {
   echo: (s: number) => number;
   find: (v: number) => number;
   divide: (a: number, b: number) => number;
+  wrap: (p: number) => number;
+  unwrapOuter: (o: number) => number;
+  maybePoint: (v: number) => number;
+  classify: (v: number) => number;
 }
 
 const SOURCE = [
@@ -38,6 +48,9 @@ const SOURCE = [
   "  x: f64,",
   "  y: f64,",
   "  label: string,",
+  "}",
+  "struct Outer {",
+  "  p: Point,",
   "}",
   "enum Shape {",
   "  Circle(f64),",
@@ -63,6 +76,27 @@ const SOURCE = [
   "}",
   "pub fn divide(a: i32, b: i32) -> Result[i32, string] {",
   '  if b == 0 { Result::Err("div by zero") } else { Result::Ok(a / b) }',
+  "}",
+  // The producer side: nested composites handed OVER the boundary.
+  "pub fn wrap(p: Point) -> Outer {",
+  "  Outer { p: p }",
+  "}",
+  "pub fn unwrapOuter(o: Outer) -> Point {",
+  "  o.p",
+  "}",
+  "pub fn maybePoint(v: i32) -> Option[Point] {",
+  "  if v > 0 {",
+  '    Some(Point { x: 1.5, y: 2.5, label: "maybe" })',
+  "  } else {",
+  "    None",
+  "  }",
+  "}",
+  "pub fn classify(v: i32) -> Result[Shape, Point] {",
+  "  if v > 0 {",
+  "    Result::Ok(Shape::Circle(v as f64))",
+  "  } else {",
+  '    Result::Err(Point { x: -1.0, y: -2.0, label: "miss" })',
+  "  }",
   "}",
   "",
 ].join("\n");
@@ -182,6 +216,19 @@ function buildShape(
     view().setUint32(obj + slots[0]!.offset, sp, true);
     view().setInt32(obj + slots[1]!.offset, 7, true);
   }
+  return obj;
+}
+
+/** Build an Outer parameter: one shell whose p slot points at a built Point. */
+function buildOuter(
+  ex: CompositeExports,
+  view: () => DataView,
+  outer: RhoAbiValueType & { kind: "struct" },
+  pointPtr: number,
+): number {
+  const obj = ex.rho_abi_alloc_obj(outer.size, outer.tag);
+  const field = outer.fields.find((f) => f.name === "p")!;
+  view().setUint32(obj + field.offset, pointPtr, true);
   return obj;
 }
 
@@ -317,5 +364,117 @@ describe("interop values: the composite boundary over the real pipeline", () => 
       ex.rho_abi_free(ptr);
     }
     assert.equal(ex.__rho_live_objects(), 0, "both arms released cleanly");
+  });
+
+  it("the section records the producer-side nested shapes: Outer, Option[Point], Result[Shape, Point]", () => {
+    // Outer: a 16-byte shell whose one field is the nested Point record.
+    const outer = sigOf(wasm, "wrap").result as RhoAbiValueType & { kind: "struct" };
+    assert.equal(outer.kind, "struct");
+    assert.equal(outer.name, "Outer");
+    assert.deepEqual(
+      outer.fields.map((f) => [f.name, f.offset, f.value.kind]),
+      [["p", 12, "struct"]],
+      "the nested struct slot sits at +12 and carries the inner record",
+    );
+    const inner = outer.fields[0]!.value as RhoAbiValueType & { kind: "struct" };
+    assert.deepEqual(
+      [inner.name, inner.size, inner.fields.map((f) => [f.name, f.offset, f.value.kind])],
+      ["Point", 40, [["x", 16, "scalar"], ["y", 24, "scalar"], ["label", 32, "string"]]],
+      "the nested Point record spells the same layout the flat boundary does",
+    );
+    // The parameter side of unwrapOuter records the same Outer shape.
+    const outerParam = sigOf(wasm, "unwrapOuter").params[0] as RhoAbiValueType & { kind: "struct" };
+    assert.deepEqual(outerParam, outer);
+    // Option[Point]: the inner value is the struct record, not a scalar.
+    const opt = sigOf(wasm, "maybePoint").result as RhoAbiValueType & { kind: "option" };
+    assert.equal(opt.kind, "option");
+    assert.equal(opt.inner.kind, "struct");
+    assert.equal((opt.inner as RhoAbiValueType & { kind: "struct" }).name, "Point");
+    // Result[Shape, Point]: the Ok arm is the enum record, the Err arm the struct.
+    const res = sigOf(wasm, "classify").result as RhoAbiValueType & { kind: "result" };
+    assert.equal(res.ok.kind, "enum");
+    assert.equal((res.ok as RhoAbiValueType & { kind: "enum" }).name, "Shape");
+    assert.deepEqual(
+      (res.ok as RhoAbiValueType & { kind: "enum" }).variants.map((v) => [v.name, v.payloads.map((p) => [p.offset, p.value.kind])]),
+      [["Circle", [[16, "scalar"]]], ["Pigment", [[16, "string"], [20, "scalar"]]], ["Bare", []]],
+    );
+    assert.equal(res.err.kind, "struct");
+    assert.equal((res.err as RhoAbiValueType & { kind: "struct" }).name, "Point");
+  });
+
+  it("a producer hands a nested struct tree over: one root free releases Outer, Point and label", async () => {
+    const { ex, view, bytes } = await load(SOURCE);
+    const point = sigOf(wasm, "wrap").params[0] as RhoAbiValueType & { kind: "struct" };
+    const outer = sigOf(wasm, "wrap").result as RhoAbiValueType & { kind: "struct" };
+    assert.equal(ex.__rho_live_objects(), 0);
+    const param = buildPoint(ex, view, bytes, point, 3.0, 4.0, "leg");
+    const root = ex.wrap(param);
+    // The root holds the Outer shell, the nested Point and the RC-copied
+    // label string; the parameter itself was consumed by the call.
+    assert.equal(ex.__rho_live_objects(), 3, "the whole tree is live under the root");
+    const innerPtr = view().getUint32(root + outer.fields[0]!.offset, true);
+    assert.deepEqual(readPoint(ex, view, bytes, point, innerPtr), { x: 3.0, y: 4.0, label: "leg" });
+    ex.rho_abi_free(root);
+    assert.equal(ex.__rho_live_objects(), 0, "the disposal walk freed the nested tree with the root");
+  });
+
+  it("a hand-built Outer parameter crosses as one pointer; the module reads through the shell", async () => {
+    const { ex, view, bytes } = await load(SOURCE);
+    const point = sigOf(wasm, "unwrapOuter").result as RhoAbiValueType & { kind: "struct" };
+    const outer = sigOf(wasm, "unwrapOuter").params[0] as RhoAbiValueType & { kind: "struct" };
+    const inner = buildPoint(ex, view, bytes, point, 10.0, 20.0, "deep");
+    const shell = buildOuter(ex, view, outer, inner);
+    const back = ex.unwrapOuter(shell);
+    assert.deepEqual(readPoint(ex, view, bytes, point, back), { x: 10.0, y: 20.0, label: "deep" }, "the module saw through the shell");
+    ex.rho_abi_free(back);
+    assert.equal(ex.__rho_live_objects(), 0, "parameter released by the module, result released by the host");
+  });
+
+  it("an Option of a struct result: Some carries the Point pointer at +16, None is the null tag", async () => {
+    const { ex, view, bytes } = await load(SOURCE);
+    const opt = sigOf(wasm, "maybePoint").result as RhoAbiValueType & { kind: "option" };
+    const point = sigOf(wasm, "wrap").params[0] as RhoAbiValueType & { kind: "struct" };
+    {
+      const ptr = ex.maybePoint(1);
+      assert.equal(view().getUint32(ptr + 12, true), 0, "Some is variant tag 0");
+      const innerPtr = view().getUint32(ptr + 16, true);
+      assert.deepEqual(readPoint(ex, view, bytes, point, innerPtr), { x: 1.5, y: 2.5, label: "maybe" });
+      assert.equal(ex.__rho_live_objects(), 2, "the shell and the Point are live under the root (the label is a static constant)");
+      ex.rho_abi_free(ptr);
+      assert.equal(ex.__rho_live_objects(), 0, "one root free released the Some tree");
+    }
+    {
+      const ptr = ex.maybePoint(-1);
+      assert.equal(view().getUint32(ptr + 12, true), 1, "None is variant tag 1");
+      ex.rho_abi_free(ptr);
+    }
+    assert.equal(ex.__rho_live_objects(), 0);
+  });
+
+  it("a Result over an enum and a struct: Ok carries the Shape, Err carries the Point, one root free each", async () => {
+    const { ex, view, bytes } = await load(SOURCE);
+    const res = sigOf(wasm, "classify").result as RhoAbiValueType & { kind: "result" };
+    const point = sigOf(wasm, "wrap").params[0] as RhoAbiValueType & { kind: "struct" };
+    const shape = res.ok as RhoAbiValueType & { kind: "enum" };
+    {
+      const ptr = ex.classify(3);
+      assert.equal(view().getUint32(ptr + 12, true), 0, "Ok is variant tag 0");
+      const shapePtr = view().getUint32(ptr + 16, true);
+      assert.equal(view().getUint32(shapePtr + 12, true), 0, "the Ok payload is Shape::Circle (tag 0)");
+      const slot = shape.variants[0]!.payloads[0]!;
+      assert.equal(slot.offset, 16);
+      assert.equal(view().getFloat64(shapePtr + slot.offset, true), 3.0, "the Circle radius rode through");
+      ex.rho_abi_free(ptr);
+      assert.equal(ex.__rho_live_objects(), 0, "the Ok tree freed with the root");
+    }
+    {
+      const ptr = ex.classify(-1);
+      assert.equal(view().getUint32(ptr + 12, true), 1, "Err is variant tag 1");
+      const errPtr = view().getUint32(ptr + 16, true);
+      assert.deepEqual(readPoint(ex, view, bytes, point, errPtr), { x: -1.0, y: -2.0, label: "miss" });
+      ex.rho_abi_free(ptr);
+      assert.equal(ex.__rho_live_objects(), 0, "the Err tree freed with the root");
+    }
+    assert.equal(ex.__rho_live_objects(), 0);
   });
 });

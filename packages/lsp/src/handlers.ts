@@ -424,6 +424,15 @@ interface CandidateCheck {
   checked: ProjectCheck;
 }
 
+/**
+ * The snapshot mtime recorded for a FAILED resolution candidate (an import
+ * whose file did not exist when the check ran). A real file never carries a
+ * negative mtime, so the sentinel is unambiguous: the memo stays valid while
+ * the file is still missing, and its creation (any successful stat) breaks
+ * the match and forces a fresh analysis.
+ */
+const ABSENT_MTIME = -1;
+
 /** Whether every file a memoized check served still has its snapshot mtime. */
 function snapshotMatches(snapshot: Map<string, number>): boolean {
   for (const [path, mtimeMs] of snapshot) {
@@ -431,8 +440,10 @@ function snapshotMatches(snapshot: Map<string, number>): boolean {
     try {
       current = statSync(path).mtimeMs;
     } catch {
+      if (mtimeMs === ABSENT_MTIME) continue; // still missing, as the check saw it
       return false;
     }
+    if (mtimeMs === ABSENT_MTIME) return false; // the missing file appeared
     if (current !== mtimeMs) return false;
   }
   return true;
@@ -510,8 +521,18 @@ function diskResolverFor(
   return (path, importingFile) => {
     if (importingFile === "<root>") return null;
     const baseDir = dirname(resolvePath(importingFile));
-    const read = readProjectFile(resolvePath(baseDir, path), onServe);
-    return read === undefined ? null : read.text;
+    const candidate = resolvePath(baseDir, path);
+    const read = readProjectFile(candidate, onServe);
+    if (read === undefined) {
+      // The failed candidate joins the caller's snapshot as ABSENT_MTIME:
+      // the memo stays valid while the file stays missing, and its creation
+      // breaks the match (snapshotMatches), so a same-text publish can never
+      // serve stale cannot-resolve diagnostics. fromCache is true — nothing
+      // was read, so the read counters must not count it.
+      onServe?.(candidate, ABSENT_MTIME, true);
+      return null;
+    }
+    return read.text;
   };
 }
 
@@ -875,13 +896,15 @@ export class LspServer {
     const filePath = uriToFilePath(uri);
 
     // The per-document memo: the same text over the same disk state — every
-    // file the previous check read revalidated by mtime, the manifest walk
-    // by the scopes key — yields the same diagnostics and the same analysis
+    // file the previous check read revalidated by mtime, every import that
+    // failed to resolve by its recorded absence, the manifest walk by the
+    // scopes key — yields the same diagnostics and the same analysis
     // tables, so the re-analysis a same-text publish would run (didSave
     // after didChange, a no-op resync, a watched-file change that turns out
-    // to touch nothing) is elided. A different text, a touched import or a
-    // manifest edit falls through to the fresh path: that is what keeps a
-    // cached snapshot from ever publishing stale text.
+    // to touch nothing) is elided. A different text, a touched import, a
+    // created import file or a manifest edit falls through to the fresh
+    // path: that is what keeps a cached snapshot from ever publishing stale
+    // text.
     const scopes = filePath !== null ? projectScopesFor(filePath) : null;
     const scopesKey = scopes === null ? "" : JSON.stringify(scopes);
     const memo = this.analysisMemo.get(uri);

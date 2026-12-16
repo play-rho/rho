@@ -496,4 +496,120 @@ describe("bulkcopy: zero iterations never trap", () => {
     assert.equal(value, 79);
     assert.equal(live, 0);
   });
+
+  it("a negative-bound copy and fill refuse the rewrite and run zero iterations", async () => {
+    // `while i < -3` lowers the bound through a negation temp (never the
+    // inline const-bound spelling), so the recognition refuses and the
+    // scalar loop stands — it runs zero iterations, dereferences nothing,
+    // and the helpers' own n <= 0 early return (emit.ts) stays the defensive
+    // backstop no source spelling can reach. The run must be the scalar's:
+    // nothing moved, nothing trapped, nothing leaked.
+    const negCopy = `fn main() -> i32 {
+  let a = Bytes.new();
+  let b = Bytes.new();
+  a.push(7);
+  b.push(9);
+  let mut i = 0;
+  while i < -3 {
+    b[i] = a[i];
+    i += 1;
+  }
+  return a[0] * 10 + b[0];
+}
+`;
+    assert.deepEqual(fired(negCopy), [], "a negative-bound copy must not fire");
+    const { value: copyValue, live: copyLive } = await runMain(negCopy);
+    assert.equal(copyValue, 79, "the copy ran zero iterations: both slots untouched");
+    assert.equal(copyLive, 0);
+
+    const negFill = `fn main() -> i32 {
+  let b = Bytes.new();
+  b.push(9);
+  let mut i = 0;
+  while i < -3 {
+    b[i] = 5;
+    i += 1;
+  }
+  return b[0];
+}
+`;
+    assert.deepEqual(fired(negFill), [], "a negative-bound fill must not fire");
+    const { value: fillValue, live: fillLive } = await runMain(negFill);
+    assert.equal(fillValue, 9, "the fill ran zero iterations: the slot is untouched");
+    assert.equal(fillLive, 0);
+  });
+});
+
+describe("bulkcopy: strides refuse, the scalar loop stands", () => {
+  it("a stride-2 index (coef 2) refuses silently and moves exactly the even slots", async () => {
+    // b[i * 2] = a[i] over i in [0, 6): the set's index form carries
+    // coefficient 2, not the law's exact 1 — the pass refuses and the
+    // checked scalar loop runs, so only the even slots are written.
+    const source = `fn main() -> i32 {
+  let a = Bytes.new();
+  let b = Bytes.new();
+  let mut k = 0;
+  while k < 12 {
+    a.push((k + 1) as byte);
+    b.push(0);
+    k += 1;
+  }
+  let mut i = 0;
+  while i < 6 {
+    b[i * 2] = a[i];
+    i += 1;
+  }
+  let mut bad = 0;
+  let mut j = 0;
+  while j < 12 {
+    let want: i32 = if j % 2 == 0 { j / 2 + 1 } else { 0 };
+    if b[j] as i32 != want {
+      bad += 1;
+    }
+    j += 1;
+  }
+  return bad;
+}
+`;
+    assert.deepEqual(fired(source), [], "a stride-2 index must not fire");
+    const { value, live } = await runMain(source);
+    assert.equal(value, 0, "the scalar loop moved exactly the even slots, byte for byte");
+    assert.equal(live, 0);
+  });
+
+  it("a stride-2 step (counter + 2) refuses silently and writes exactly the even slots", async () => {
+    // The step must be counter + 1; `i += 2` walks [0, 2, 4, ...], which the
+    // rewrite's [off, off + n) touched range would mis-copy. The pass
+    // refuses and the scalar loop's own byte order stands.
+    const source = `fn main() -> i32 {
+  let a = Bytes.new();
+  let b = Bytes.new();
+  let mut k = 0;
+  while k < 12 {
+    a.push((k + 1) as byte);
+    b.push(0);
+    k += 1;
+  }
+  let mut i = 0;
+  while i < 12 {
+    b[i] = a[i];
+    i += 2;
+  }
+  let mut bad = 0;
+  let mut j = 0;
+  while j < 12 {
+    let want: i32 = if j % 2 == 0 { j + 1 } else { 0 };
+    if b[j] as i32 != want {
+      bad += 1;
+    }
+    j += 1;
+  }
+  return bad;
+}
+`;
+    assert.deepEqual(fired(source), [], "a stride-2 step must not fire");
+    const { value, live } = await runMain(source);
+    assert.equal(value, 0, "the scalar loop wrote exactly the even slots, byte for byte");
+    assert.equal(live, 0);
+  });
 });

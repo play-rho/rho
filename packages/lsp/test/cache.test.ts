@@ -278,6 +278,87 @@ describe("the per-document analysis memo", () => {
       rmSync(p.dir, { recursive: true, force: true });
     }
   });
+
+  it("a missing import whose file is CREATED re-analyzes the same text", () => {
+    // A project whose lib does not exist yet: the import is a failed
+    // resolution, which joins the memo's snapshot as an absence — its
+    // creation must break the match even though the open text never changes.
+    const dir = mkdtempSync(join(tmpdir(), "rho-lsp-cache-"));
+    try {
+      const lib = ["pub fn helper(x: i32) -> i32 {", "  x + 1", "}", ""].join("\n");
+      const main = 'import "lib.rho";\n\nfn main() -> i32 {\n  lib::helper(1)\n}\n';
+      const libPath = join(dir, "lib.rho");
+      const mainPath = join(dir, "main.rho");
+      writeFileSync(mainPath, main);
+      const mainUri = pathToFileURL(mainPath).href;
+      const h = createHarness();
+
+      h.open(mainUri, main);
+      const stale = h.lastDiagnostics(mainUri)?.diagnostics ?? [];
+      assert.ok(
+        stale.some((d) => d.message.includes("cannot resolve import")),
+        `the missing import is diagnosed: ${JSON.stringify(stale)}`,
+      );
+
+      // A same-text publish while the file is still missing answers from the
+      // memo (the disk state is unchanged) and re-serves the same law.
+      h.change(mainUri, 2, main);
+      assert.deepEqual(
+        h.lastDiagnostics(mainUri)?.diagnostics,
+        stale,
+        "an unchanged disk (the file still missing) stays memoized",
+      );
+
+      // The lib appears on disk; the same text must now resolve it.
+      writeFileSync(libPath, lib);
+      h.change(mainUri, 3, main);
+      const fresh = h.lastDiagnostics(mainUri)?.diagnostics ?? [];
+      assert.deepEqual(fresh, [], `the created import resolves: ${JSON.stringify(fresh)}`);
+      assert.equal(h.readCount(libPath), 1, "the created file is read exactly once");
+
+      // The memo now rides the created file's real mtime: another same-text
+      // publish answers from the memo and stays clean.
+      h.change(mainUri, 4, main);
+      assert.deepEqual(h.lastDiagnostics(mainUri)?.diagnostics, [], "the memo hit stays clean");
+      assert.equal(h.readCount(libPath), 1, "no re-read on the memo hit");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("a created import file that is DELETED again returns the import to the cannot-resolve view", () => {
+    const dir = mkdtempSync(join(tmpdir(), "rho-lsp-cache-"));
+    try {
+      const lib = ["pub fn helper(x: i32) -> i32 {", "  x + 1", "}", ""].join("\n");
+      const main = 'import "lib.rho";\n\nfn main() -> i32 {\n  lib::helper(1)\n}\n';
+      const libPath = join(dir, "lib.rho");
+      const mainPath = join(dir, "main.rho");
+      writeFileSync(mainPath, main);
+      writeFileSync(libPath, lib);
+      const mainUri = pathToFileURL(mainPath).href;
+      const h = createHarness();
+
+      h.open(mainUri, main);
+      assert.deepEqual(h.lastDiagnostics(mainUri)?.diagnostics, [], "clean while the lib exists");
+
+      // The lib vanishes: the served-file snapshot's mtime is gone, so the
+      // same text re-analyzes and the import line goes back to cannot-resolve.
+      rmSync(libPath);
+      h.change(mainUri, 2, main);
+      const diags = h.lastDiagnostics(mainUri)?.diagnostics ?? [];
+      assert.ok(
+        diags.some((d) => d.message.includes("cannot resolve import")),
+        `the deleted import is diagnosed again: ${JSON.stringify(diags)}`,
+      );
+
+      // And its re-creation is seen again through the same-text law.
+      writeFileSync(libPath, lib);
+      h.change(mainUri, 3, main);
+      assert.deepEqual(h.lastDiagnostics(mainUri)?.diagnostics, [], "re-created resolves again");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });
 
 describe("the candidate importer check memo", () => {
