@@ -68,8 +68,10 @@ fn main() -> i32 {
   total += Circle { radius: 2 }.shade(2);
   let square: dyn Paint = Square { side: 5 };
   total += square.shade(2);
-  // 37 (the loop) + 24 + 51 (the shades) + 13 (painted) = 125.
   let boxed: dyn Area = Circle { radius: 2 };
+  // A dyn value satisfies its own trait's bound: the generic keeps
+  // dispatching through the vtable inside its body.
   total += painted(boxed);
+  // 37 (the loop) + 24 + 51 (the shades) + 13 (painted) = 125.
   total
 }

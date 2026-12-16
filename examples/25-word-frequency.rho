@@ -16,8 +16,9 @@ struct Word {
 impl Cmp for Word {
   fn cmp(self, other: Word) -> i32 {
     // The natural order: `a < b` when a's count is smaller (a.cmp(b) < 0).
-    // The sort below uses it to bring the biggest counts to the front.
-    // Equal counts stay distinct, so the sort is stable in practice.
+    // The sort below brings the biggest counts to the front. Equal counts
+    // compare as neither-before, and the insert scan leaves them in
+    // arrival order — the stability the printed ranking relies on.
     return self.count - other.count;
   }
 }
@@ -26,8 +27,9 @@ fn main() -> i32 {
   let text = "the quick brown fox jumps over the lazy dog the end the fox";
   let counts: Map[string, i32] = Map.new();
 
-  // Words are built one character at a time: strings are immutable, and
-  // `cur += c` is the amortized in-place append, so the walk stays linear.
+  // Words are built one character at a time: a char joins a string as
+  // its one-character form ("${c}"), and `cur += ...` is the amortized
+  // in-place append, so the walk stays linear.
   let mut cur = "";
   for c in text {
     if c == ' ' {

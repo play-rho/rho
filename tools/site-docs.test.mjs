@@ -391,17 +391,9 @@ describe("site docs: the pages only show code that is real", () => {
     }
   });
 
-  it("the landing teaser's declarations are what the build generates for the module beside it", () => {
-    const page = pages.get("index.html");
-    const card = cardsOf(page).find((c) => c.head.includes('data-name="library.rho"'));
-    assert.ok(card, "the teaser module card");
-    const compiled = compile(card.code);
-    assert.equal(compiled.ok, true, "the teaser module compiles");
-    const generated = generateGlue(compiled.wasm, WebAssembly.Module.imports(new WebAssembly.Module(compiled.wasm.slice())), { moduleName: "library" });
-    const dtsCard = cardsOf(page).find((c) => c.body.includes("library.d.ts — generated"));
-    assert.ok(dtsCard, "the teaser declarations card");
-    assert.equal(dtsCard.code, generated.dts, "the shown .d.ts is not generated");
-  });
+  // (The landing's library.rho teaser card moved back to the interop page
+  // — prepare.mjs's note records the move — and that page's generated
+  // files are pinned by "the interop page's generated files ..." above.)
 
   it("the landing lab table matches the committed lab baseline, date and method included", () => {
     const page = pages.get("index.html");

@@ -41,13 +41,13 @@ fn main() -> i32 {
     Result::Ok(back) => {
       if !image::pixelsEqual(img, back) {
         println("png     : ${png.len()} bytes, pixels differ!");
-        return 0 - 1;
+        return -1;
       }
       println("png     : ${png.len()} bytes, decode matches");
     },
     Result::Err(e) => {
       println("png     : rejected (${image::errMsg(e)} at ${image::errPos(e)})");
-      return 0 - 1;
+      return -1;
     },
   }
 
@@ -62,7 +62,7 @@ fn main() -> i32 {
     },
     Result::Err(e) => {
       println("resized : rejected (${image::errMsg(e)} at ${image::errPos(e)})");
-      0 - 1
+      -1
     },
   }
 }

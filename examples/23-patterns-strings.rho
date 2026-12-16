@@ -12,8 +12,8 @@ fn classifyToken(tok: string) -> i32 {
   }
 }
 
-// A character range pattern checks ASCII case in one arm; the guard keeps
-// the diagonal aces away from the plain-letter bucket.
+// Character range patterns cover slices of the alphabet the way integer
+// ranges do; the catch-all sweeps everything the ranges leave out.
 fn glyphClass(c: char) -> i32 {
   match c {
     'a'..='z' => 1,

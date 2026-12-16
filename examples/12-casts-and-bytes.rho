@@ -35,6 +35,8 @@ fn castLaw() -> i32 {
   if (0.0 - 1.5e20) as i32 == -2147483648 {
     score += 40; // and at the bottom
   }
+  // The parens above are load-bearing: `as` binds tighter than unary
+  // minus, so `-1.5e20 as i32` would be `-(1.5e20 as i32)`, still +max.
   if 300.9 as byte == 255 {
     score += 80; // float -> byte clamps to 0..255
   }

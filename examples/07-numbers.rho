@@ -32,5 +32,5 @@ fn demographics() -> i32 {
 
 fn main() -> i32 {
   let name = "rho";
-  geometry() + grading() + demographics() + str_len(name)
+  geometry() + grading() + demographics() + name.len()
 }

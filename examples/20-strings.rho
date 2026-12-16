@@ -1,23 +1,39 @@
 // title: Strings, character by character
-// expect: 29
+// expect: 660
+
+// A string is UTF-8 bytes, so byte length and character count disagree
+// as soon as a character leaves ASCII: "héllo 😀" is 11 bytes but 7
+// characters (é takes two bytes, the emoji four).
 fn main() -> i32 {
   let s = "héllo 😀";
-  let mut n = 0;
-  for c in s {
-    n += 1;
-  }
+  let bytes = s.len();
+  let chars = s.charsCount();
+
+  // `for` walks the characters (Unicode scalar values), not the bytes —
+  // the loop below runs 7 times, seeing both wide characters.
+  let mut seen = 0;
   let mut wide = 0;
-  for c in s.chars() {
+  for c in s {
+    seen += 1;
     if c as i32 > 127 {
       wide += 1;
     }
   }
-  match s.charAt(1) {
-    Some(c) => {
-      return n + wide * 10 + c as i32 / 100;
-    },
-    None => {
-      return 0;
-    },
-  }
+
+  // `charAt(i)` indexes by character position and answers Option[char]:
+  // position 1 is 'é' (233), and a position past the end is None
+  // instead of a trap.
+  let atOne = match s.charAt(1) {
+    Some(c) => c as i32,
+    None => 0,
+  };
+  let atEnd = match s.charAt(99) {
+    Some(_) => 1,
+    None => 0,
+  };
+
+  // Every piece of the sum names one fact: the byte/character gap (4),
+  // the character count the loop saw (7), the wide ones (2), the 'é'
+  // read back by position (233), and the None past the end (0).
+  (bytes - chars) * 100 + seen + wide * 10 + atOne + atEnd
 }

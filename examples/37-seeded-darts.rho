@@ -74,7 +74,7 @@ fn main() -> i32 {
 
   // The two runs agree, or the law is broken.
   if replay.1 != first {
-    return 0 - 1;
+    return -1;
   }
   last - first
 }

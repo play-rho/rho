@@ -7,6 +7,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- Two showcased programs close the last feature-coverage holes in
+  `examples/`: `52-function-overloads.rho` teaches the overload set as
+  its own topic (resolution by argument count then exact parameter
+  types, each member lowering to its own function, and the
+  suffix-picks-the-member rule for a literal that fits an i32 and an
+  i64 member at once — the ambiguity the old examples only hinted at
+  inside `02`), and `53-simd.rho` is the first example over `V128` and
+  `std/simd` (a splat through the unit's wrapper, a four-lane window
+  walk over `Array[f32]` with `loadF32x4`/`storeF32x4`/`f32x4Mul`, and
+  the compile-time lane literals of `f32x4ExtractLane` — every operation
+  one wasm SIMD instruction). Both carry verified `// expect:` headers,
+  sit in the examples gallery with bilingual titles, and the SIMD card
+  declares `data-needs="std/simd"`.
 - **`std/case`** — a new unit with Unicode's simple one-to-one case
   mappings over the letter blocks a byte-cast cannot reach: Latin-1
   Supplement, Latin Extended-A and -B, Greek and Coptic, and Cyrillic
@@ -1457,6 +1470,31 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- The showcased examples get a quality pass, from `01` through the two
+  new files: every file audited for a title that says what it teaches,
+  single-topic shape, pedagogical (not padded) comments, and idiomatic
+  std usage. `02` drops the bolted-on overload teaching (now `52`'s
+  topic); `20-strings` is rewritten to name the bytes-vs-characters law
+  it demonstrates instead of bare counting; `44-audio-chain` and
+  `43-mlp-xor` collapse their Result-match pyramids into `?` chains in a
+  `Result`-returning helper (main cannot return `Result`, and the
+  examples now teach that shape instead of seven unwrap wrappers —
+  `45-nn-train` keeps four documented-success unwraps, the aliases
+  gone); `42-video-motion` swaps ~55 lines of hand-rolled byte plumbing
+  for `intoBytes` + `bytesio::extendFrom` (its plane builders now
+  produce `Bytes` directly); `48-compress`'s log-line helper rides the
+  same two calls instead of re-deriving `chars()` per byte; `26`'s
+  bounds-check prose is halved to what the code does not say; wrong or
+  confusing comments are fixed (`13`'s "course pi", `23`'s phantom
+  guard, `25`'s stability law, `31`'s loop-comment mismatch, `12` now
+  states the `as`-binds-tighter-than-unary-minus trap its parens dodge);
+  `07` spells `name.len()` like the rest of the corpus. The defensive
+  `0 - 1` / `math::acos(0.0 - 1.0)` spellings disappear everywhere —
+  `-1` and `-1.0` compile, and the corpus now says so (the one
+  intentional survivor is `12`'s `(0.0 - 1.5e20) as i32`, whose parens
+  are the lesson). Every rewritten file compiles, runs to its pinned
+  output, and is formatter-clean; outputs are byte-identical except
+  where the example's expect was rederived with it (`02`, `20`).
 - The website's navigation is grouped, and the landing page is short. The
   topbar's per-page link lists — each page hand-authoring the same ten
   entries — collapse into one chrome-level structure of four stable

@@ -1042,7 +1042,11 @@ describe("built website", () => {
     // 31 -> 33: 45-nn-train joins it (31.8 measured on lane-nnops).
     // 33 -> 35: 48-compress and 49-case-map join the gallery (33.9
     // measured with both on lane-stdgaps).
-    assert.ok(gzipKb("examples") < 36, "examples grew past its budget");
+    // 36 -> 38: 52-function-overloads and 53-simd join the gallery payload
+    // as sources + titles, and the rewrite pass settles the prose of 20,
+    // 26, 42, 43, 44, 45 and 48 (37.4 measured with all of it on
+    // lane-examples).
+    assert.ok(gzipKb("examples") < 38, "examples grew past its budget");
     // 29 -> 35: the overview sync joins the page — the SIMD, collection
     // literals, function overloads, doc, formatter and Modules×WASI
     // sections (33.99 measured on lane-specsync; the merged tree rides
@@ -1195,7 +1199,10 @@ describe("built website", () => {
     // 21 -> 23: 45-nn-train rides it too (22.0 measured).
     // 23 -> 25: 48-compress and 49-case-map ride it too (23.5 measured
     // with both on lane-stdgaps).
-    assert.ok(gzipKb("playground-examples") < 25, "playground-examples grew past its budget");
+    // 25 -> 27: 52-function-overloads and 53-simd ride it too, and the
+    // rewrite pass settles the prose of 20, 26, 42, 43, 44, 45 and 48
+    // (26.3 measured with all of it on lane-examples).
+    assert.ok(gzipKb("playground-examples") < 27, "playground-examples grew past its budget");
     // The playground's embedded std sources: every std unit's source as one
     // generated module (app/data/generated/std-sources.ts), imported
     // dynamically by the engine and so riding its own chunk — fetched once,
@@ -1720,11 +1727,11 @@ describe("website in a real browser", () => {
       // maps sections by index), so the page's leading entries change every
       // time a lane lands — pin the CURRENT lead, not a fixed entry, and
       // check the entries that matter anywhere in the region's text.
-      // (Leading Added entry as of the lane-stdgaps merge: the std/case
-      // unit.)
+      // (Leading Added entry as of the lane-examples merge: the two new
+      // showcase programs, 52-function-overloads and 53-simd.)
       assert.match(
         await page.evaluate("document.querySelector('.release li').textContent"),
-        /std\/case — 新单元/,
+        /52-function-overloads\.rho/,
         "the Unreleased lead entry renders in Chinese",
       );
       const zhRegion = await page.evaluate("document.querySelector('.release').textContent");
@@ -1745,7 +1752,7 @@ describe("website in a real browser", () => {
       );
       assert.match(
         await page.evaluate("document.querySelector('.release li').textContent"),
-        /std\/case.*new unit with Unicode's simple one-to-one case/,
+        /52-function-overloads\.rho.*overload set as its own topic/,
         "the English body is restored",
       );
       const enRegion = await page.evaluate("document.querySelector('.release').textContent");
