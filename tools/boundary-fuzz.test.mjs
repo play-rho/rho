@@ -16,7 +16,14 @@
  * strings, view-like objects that only look like byte buffers, absurd
  * shadowed lengths, truncated argument lists, char positions probed with
  * surrogate code points and out-of-range scalars (2026 audit), and views
- * over detached ArrayBuffers.
+ * over detached ArrayBuffers. The composite leg (rho_abi v5, 2026 audit)
+ * extends the same module with the interop SOURCE shapes — a flat struct, a
+ * nested struct, a three-variant enum, an `Option` over a struct and a
+ * `Result` over a scalar/string — as exported parameters, and hammers the
+ * glue's recursive validator with wrong-shaped shells, missing and extra
+ * struct fields, unknown enum tags, wrong-kind payloads and non-null Option
+ * garbage, always through a JS mirror of the validator that predicts the
+ * exact `parameter 'arg0…path'` message.
  *
  * Laws, per call:
  *   - Malformed input ALWAYS raises exactly a TypeError whose message names
@@ -104,6 +111,48 @@ const MODULE_SOURCE = [
   "",
   "pub fn mix(s: string, n: i32, b: Bytes, t: bool, d: f64, l: i64) -> i32 {",
   "  s.len() + n + b.len() + (if t { 1 } else { 0 }) + (d as i32) + (l as i32)",
+  "}",
+  "",
+  // The composite leg (rho_abi v5): the interop SOURCE shapes (packages/
+  // compiler/test/interop-values.test.ts) as exported PARAMETERS, so the
+  // fuzzer hammers the glue's recursive validator, not only its leaf kinds.
+  "struct Point {",
+  "  x: f64,",
+  "  y: f64,",
+  "  label: string,",
+  "}",
+  "struct Line {",
+  "  a: Point,",
+  "  b: Point,",
+  "}",
+  "enum Shape {",
+  "  Circle(f64),",
+  "  Pigment(string, i32),",
+  "  Bare,",
+  "}",
+  "pub fn reflect(p: Point) -> Point {",
+  "  Point { x: p.y, y: p.x, label: p.label }",
+  "}",
+  "pub fn ends(l: Line) -> Line {",
+  "  Line { a: l.b, b: l.a }",
+  "}",
+  "pub fn area(s: Shape) -> f64 {",
+  "  match s {",
+  "    Shape::Circle(r) => 3.0 * r * r,",
+  "    _ => 0.0,",
+  "  }",
+  "}",
+  "pub fn maybe(p: Option[Point]) -> i64 {",
+  "  match p {",
+  "    Some(q) => q.x as i64 + q.y as i64,",
+  "    None => -1,",
+  "  }",
+  "}",
+  "pub fn unwrap(r: Result[i32, string]) -> i32 {",
+  "  match r {",
+  "    Ok(v) => v,",
+  "    Err(e) => 0 - e.len() as i32,",
+  "  }",
   "}",
   "",
 ].join("\n");
@@ -288,6 +337,9 @@ const BUDGET_MS = 60000; // stop early (and say so) only on a pathological machi
 // describe callback may not await).
 const buildDir = mkdtempSync(join(tmpdir(), "rho-boundary-fuzz-"));
 let m;
+// The glue's module namespace: the source of the RhoError class the Result
+// parameters are hostile-tested with (exported only when a Result crosses).
+let glueNs;
 try {
   const rhoFile = join(buildDir, "fuzzmod.rho");
   writeFileSync(rhoFile, MODULE_SOURCE);
@@ -299,6 +351,7 @@ try {
   assert.equal(build.status, 0, `build failed: ${build.stderr}`);
   const glue = await import(pathToFileURL(join(buildDir, "fuzzmod.js")));
   m = await glue.load(readFileSync(join(buildDir, "fuzzmod.wasm")));
+  glueNs = glue;
 } finally {
   rmSync(buildDir, { recursive: true, force: true });
 }
@@ -669,6 +722,474 @@ describe("boundary fuzz: the glue's argument validation under seeded garbage", (
     console.log(
       `FUZZ OK — seeds 1..${seeds}, ${calls} boundary calls (${rejected} malformed, rejected by TypeError), ` +
         `${seconds}s${seeds < SEEDS ? `, budget stopped the run after seed ${seeds}` : ""}`,
+    );
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The composite boundary (rho_abi v5): the fuzz module's struct / nested
+// struct / enum / Option / Result exports, hammered with hostile shapes.
+// The oracle is a JS mirror of the glue's recursive validator (checkV in
+// packages/cli/src/glue.ts), walking hand-copied descriptor literals — the
+// phrases must equal the glue's descExpected output exactly, so a wording
+// drift fails the full-message pins below before the seeds can pass against
+// a drifted mirror. The same laws as the flat fuzz, one level deeper: every
+// hostile call raises exactly a TypeError naming the parameter and the
+// field/variant path, never a wasm trap, and leaves the live-object count
+// untouched (validation runs before ANY allocation); every valid call
+// returns the pinned result and leaves nothing live.
+// ---------------------------------------------------------------------------
+
+const RhoErrorCls = glueNs.RhoError;
+assert.equal(typeof RhoErrorCls, "function", "a Result export makes the glue export RhoError");
+
+// The exact phrases the glue's descriptors spell (glue.ts descExpected),
+// hand-copied: the pins below assert FULL messages against them.
+const POINT_X = "a Point object with exactly the fields x, y, label";
+const LINE_X = "a Line object with exactly the fields a, b";
+const SHAPE_X = `a Shape value — a variant name string ("Bare"), or a tagged object { tag: "name", f0, ... } (Circle, Pigment)`;
+const F64_X = "a number (NaN and ±Infinity pass through exactly)";
+const I32_X = "an i32 (integer in [-2147483648, 2147483647])";
+const STRING_X = "a string";
+
+// JS mirrors of the module's shape records, in the mirror's own compact
+// layout: struct fields as [name, value], enum variants as [name, payloads]
+// with each payload its descriptor directly. The glue's records carry real
+// offsets and tags in addition — validation never reads those (only buildV
+// does, which the hostile calls must never reach), so the mirror omits them.
+const POINT_DESC = {
+  k: "struct", n: "Point", x: POINT_X,
+  f: [["x", { k: "f64" }], ["y", { k: "f64" }], ["label", { k: "string" }]],
+};
+const LINE_DESC = {
+  k: "struct", n: "Line", x: LINE_X,
+  f: [["a", POINT_DESC], ["b", POINT_DESC]],
+};
+const SHAPE_DESC = {
+  k: "enum", n: "Shape", x: SHAPE_X,
+  v: [["Circle", [{ k: "f64" }]], ["Pigment", [{ k: "string" }, { k: "i32" }]], ["Bare", []]],
+};
+const OPT_POINT_DESC = { k: "option", x: `${POINT_X} or null`, in: POINT_DESC };
+const RES_I32_STR_DESC = { k: "result", ok: { k: "i32" }, err: { k: "string" } };
+
+const COMPOSITE_EXPORTS = [
+  { name: "reflect", desc: POINT_DESC },
+  { name: "ends", desc: LINE_DESC },
+  { name: "area", desc: SHAPE_DESC },
+  { name: "maybe", desc: OPT_POINT_DESC },
+  { name: "unwrap", desc: RES_I32_STR_DESC },
+];
+
+/** The phrase a descriptor validates its leaves with (mirrors the glue's X). */
+function xOf(d) {
+  return d.x !== undefined ? d.x : PHRASE[d.k];
+}
+
+/**
+ * The TypeError oracle for one composite value: a JS mirror of the glue's
+ * checkV, returning the failing `[path, phrase]` (the message reads
+ * `${fn}: parameter 'arg0${path}' must be ${phrase}`) or undefined for a
+ * value the boundary must accept. The branch order IS the law — the glue
+ * names the first failure in exactly this order.
+ */
+function compositeFail(d, v, path = "") {
+  if (d.k === "struct") {
+    if (!(typeof v === "object" && v !== null && !Array.isArray(v))) return [path, d.x];
+    for (const f of d.f) {
+      if (!(f[0] in v)) return [`${path}.${f[0]}`, xOf(f[1])];
+    }
+    if (Object.keys(v).length !== d.f.length) {
+      const known = new Set(d.f.map((f) => f[0]));
+      for (const key of Object.keys(v)) {
+        if (!known.has(key)) return [`${path}.${key}`, `an unused-property-free ${d.n} object`];
+      }
+    }
+    for (const f of d.f) {
+      const hit = compositeFail(f[1], v[f[0]], `${path}.${f[0]}`);
+      if (hit !== undefined) return hit;
+    }
+    return undefined;
+  }
+  if (d.k === "enum") {
+    if (typeof v === "string") {
+      const x = d.v.find((w) => w[0] === v);
+      if (x === undefined || x[1].length !== 0) return [path, d.x];
+      return undefined;
+    }
+    if (!(typeof v === "object" && v !== null && !Array.isArray(v)) || typeof v.tag !== "string") {
+      return [path, d.x];
+    }
+    const x = d.v.find((w) => w[0] === v.tag);
+    if (x === undefined || x[1].length === 0) return [path, d.x];
+    if (Object.keys(v).length !== x[1].length + 1) return [path, `${d.x} (variant ${v.tag})`];
+    for (let i = 0; i < x[1].length; i++) {
+      const key = `f${i}`;
+      if (!(key in v)) return [`${path}.${v.tag}.${key}`, xOf(x[1][i])];
+      const hit = compositeFail(x[1][i], v[key], `${path}.${v.tag}.${key}`);
+      if (hit !== undefined) return hit;
+    }
+    return undefined;
+  }
+  if (d.k === "option") {
+    if (v === null) return undefined; // None is a legal Option value
+    return compositeFail(d.in, v, path);
+  }
+  if (d.k === "result") {
+    if (v instanceof RhoErrorCls) return compositeFail(d.err, v.payload, `${path} (Err)`);
+    return compositeFail(d.ok, v, `${path} (Ok)`);
+  }
+  return malformedOf(d.k, v) !== undefined ? [path, xOf(d)] : undefined;
+}
+
+// Valid pools at the composite edges (x + y stays integral: `maybe` casts
+// the sum to i64, and BigInt of a fraction would throw host-side).
+const C_POINTS = [
+  { x: 1.5, y: 2.5, label: "origin" },
+  { x: 0, y: -0.0, label: "" },
+  { x: -3, y: 4, label: "héllo → 🎉" },
+];
+const C_SHAPES = [
+  "Bare",
+  { tag: "Circle", f0: 2 },
+  { tag: "Pigment", f0: "red", f1: 7 },
+];
+const C_I32S = [0, 5, -2, 2147483647, -2147483648];
+const C_ERRS = ["boom", "", "héllo"];
+
+// Garbage pools, every entry audited malformed for its kind (null is
+// deliberate in the shell pool — a struct or enum param must refuse it —
+// and deliberate OUT of the Option pool: null IS the None arm there, and
+// out of the Result pool only as an Ok-arm failure, which the pool entry
+// still is).
+const SHELL_GARBAGE = [undefined, null, 0, 42, NaN, true, "", "Point", [], [1, 2], () => 1, Symbol("fuzz")];
+const STRUCT_GARBAGE = [
+  { x: 1, y: 2 }, // missing field
+  { x: 1, y: 2, label: "l", junk: 1 }, // extra field
+  { x: 1, y: 2, label: 5 }, // wrong leaf kind
+  { x: "s", y: 2, label: "l" }, // wrong f64 leaf
+  [],
+  null,
+];
+const ENUM_GARBAGE = [
+  "Triangle", // unknown variant name
+  "Circle", // payload variant spelled as a bare string
+  "Pigment",
+  { tag: "Triangle", f0: 1 }, // unknown tag object
+  { tag: "Bare" }, // payload-less variant as an object
+  { tag: "Circle" }, // missing payload
+  { tag: "Circle", f0: 1, f1: 2 }, // extra payload
+  { tag: "Circle", f0: "x" }, // wrong payload kind
+  { tag: 7, f0: 1 }, // non-string tag
+  null,
+  0,
+];
+const OPTION_GARBAGE = [0, 42, -1, "x", {}, [], true,
+  { x: 1, y: 2 }, // inner struct missing a field
+  { x: "s", y: 2, label: "l" }]; // inner leaf wrong
+const RESULT_GARBAGE_COMPOSITE = [null, {}, "x", true, 1.5, NaN, 2 ** 31, -(2 ** 31) - 1,
+  new RhoErrorCls(42), new RhoErrorCls(null), new RhoErrorCls({})];
+
+/** A hostile Point: a wrong shell, or a shaped mutation of a valid one. */
+function hostilePoint(r) {
+  // A Shape value where the struct is expected is its own hostile shape
+  // (a tagged object has no x/y/label the validator can find).
+  if (r.chance(0.15)) return r.pick(C_SHAPES);
+  if (r.chance(0.3)) return r.pick(SHELL_GARBAGE);
+  return hostilePointShaped(r);
+}
+
+/** A struct-shaped Point that is still wrong: missing, extra or bad leaf. */
+function hostilePointShaped(r) {
+  const p = r.pick(C_POINTS);
+  const kind = r.int(0, 2);
+  if (kind === 0) {
+    const q = { ...p };
+    delete q[r.pick(["x", "y", "label"])];
+    return q;
+  }
+  if (kind === 1) {
+    const q = { ...p };
+    q[r.pick(["junk", "extra", "z"])] = 1;
+    return q;
+  }
+  const q = { ...p };
+  if (r.chance(0.5)) q[r.pick(["x", "y"])] = r.pick(GARBAGE.f64);
+  else q.label = r.pick(GARBAGE.string);
+  return q;
+}
+
+function hostileLine(r) {
+  if (r.chance(0.25)) return r.pick(SHELL_GARBAGE);
+  const kind = r.int(0, 2);
+  if (kind === 0) return { a: hostilePointShaped(r), b: r.pick(C_POINTS) };
+  if (kind === 1) return { a: r.pick(C_POINTS), b: hostilePointShaped(r) };
+  const l = { a: r.pick(C_POINTS), b: r.pick(C_POINTS) };
+  if (r.chance(0.5)) {
+    delete l[r.pick(["a", "b"])];
+    return l;
+  }
+  l[r.pick(["junk", "c"])] = 1;
+  return l;
+}
+
+function hostileOpt(r) {
+  // null stays out: it is the None arm, a VALID Option[Point] value —
+  // its acceptance is pinned, never fuzzed as garbage.
+  if (r.chance(0.4)) return r.pick(OPTION_GARBAGE);
+  return hostilePointShaped(r);
+}
+
+function hostileResult(r) {
+  if (r.chance(0.4)) return r.pick(RESULT_GARBAGE_COMPOSITE);
+  // An Ok payload from the leaf garbage (the Ok arm validates like any i32).
+  return r.pick(GARBAGE.i32);
+}
+
+/** The seeded valid argument for one composite export. */
+function validArgOf(exp, r) {
+  switch (exp.name) {
+    case "reflect": return r.pick(C_POINTS);
+    case "ends": return { a: r.pick(C_POINTS), b: r.pick(C_POINTS) };
+    case "area": return r.pick(C_SHAPES);
+    case "maybe": return r.chance(0.5) ? null : r.pick(C_POINTS);
+    case "unwrap": return r.chance(0.5) ? r.pick(C_I32S) : new RhoErrorCls(r.pick(C_ERRS));
+    default: throw new Error(`no valid pool for ${exp.name}`);
+  }
+}
+
+function hostileArgOf(exp, r) {
+  switch (exp.name) {
+    case "reflect": return hostilePoint(r);
+    case "ends": return hostileLine(r);
+    // Enum garbage, or a struct object where the enum is expected (no tag).
+    case "area": return r.chance(0.5) ? r.pick(ENUM_GARBAGE) : hostilePointShaped(r);
+    case "maybe": return hostileOpt(r);
+    case "unwrap": return hostileResult(r);
+    default: throw new Error(`no hostile pool for ${exp.name}`);
+  }
+}
+
+/** The pinned valid-call result for one composite export and argument. */
+function expectedValidOf(exp, arg) {
+  switch (exp.name) {
+    case "reflect": return { x: arg.y, y: arg.x, label: arg.label };
+    case "ends": return { a: arg.b, b: arg.a };
+    case "area":
+      return arg === "Bare" ? 0 : arg.tag === "Circle" ? 3 * arg.f0 * arg.f0 : 0;
+    case "maybe":
+      // The module casts each field to i64 BEFORE the add (`q.x as i64 +
+      // q.y as i64`), so the fractional parts truncate away per field.
+      return arg === null ? -1n : BigInt(Math.trunc(arg.x)) + BigInt(Math.trunc(arg.y));
+    case "unwrap":
+      return arg instanceof RhoErrorCls
+        ? 0 - new TextEncoder().encode(arg.payload).length
+        : arg;
+    default: throw new Error(`no expected result for ${exp.name}`);
+  }
+}
+
+/** A short rendering of a composite argument for failure messages. */
+function cSummary(v) {
+  if (v instanceof RhoErrorCls) return `RhoError(${cSummary(v.payload)})`;
+  if (Array.isArray(v)) return `[]`;
+  if (typeof v === "object" && v !== null) {
+    return v.tag !== undefined ? `{ tag: ${JSON.stringify(v.tag)} }` : `{ ${Object.keys(v).join(", ")} }`;
+  }
+  if (typeof v === "bigint") return `${v}n`;
+  if (typeof v === "symbol") return "symbol";
+  if (typeof v === "function") return "fn";
+  return JSON.stringify(v) ?? String(v);
+}
+
+describe("boundary fuzz: the composite boundary's validation under seeded garbage", () => {
+  /** The composite canonical results, pinned before and after the fuzz. */
+  function assertCompositeCanonical(where) {
+    assert.deepEqual(
+      m.reflect({ x: 1, y: 2, label: "héllo" }),
+      { x: 2, y: 1, label: "héllo" },
+      `${where}: reflect`,
+    );
+    assert.deepEqual(
+      m.ends({ a: { x: 0, y: 0, label: "o" }, b: { x: 3, y: 4, label: "p" } }),
+      { a: { x: 3, y: 4, label: "p" }, b: { x: 0, y: 0, label: "o" } },
+      `${where}: ends`,
+    );
+    assert.equal(m.area({ tag: "Circle", f0: 2 }), 12, `${where}: area Circle`);
+    assert.equal(m.area({ tag: "Pigment", f0: "red", f1: 7 }), 0, `${where}: area Pigment`);
+    assert.equal(m.area("Bare"), 0, `${where}: area Bare`);
+    assert.equal(m.maybe(null), -1n, `${where}: maybe None`);
+    assert.equal(m.maybe({ x: 1, y: 2, label: "" }), 3n, `${where}: maybe Some`);
+    assert.equal(m.unwrap(7), 7, `${where}: unwrap Ok`);
+    assert.equal(m.unwrap(new RhoErrorCls("boom")), -4, `${where}: unwrap Err`);
+    assert.equal(m.liveObjects(), 0, `${where}: composite calls leave nothing live`);
+  }
+
+  /** One hostile call: exactly the predicted TypeError, nothing live. */
+  let hostileCalls = 0;
+  function callHostile(exp, value, where) {
+    hostileCalls++;
+    const predicted = compositeFail(exp.desc, value, "");
+    assert.ok(
+      predicted !== undefined,
+      `${where}: ${exp.name}(${cSummary(value)}): the mutation must be malformed, ` +
+        `or the oracle mis-predicts and the fuzzer would demand a TypeError the glue rightly refuses to raise`,
+    );
+    let outcome;
+    let threw = false;
+    try {
+      m[exp.name](value);
+    } catch (e) {
+      threw = true;
+      outcome = e;
+    }
+    assert.ok(threw, `${where}: ${exp.name}(${cSummary(value)}): hostile input must raise TypeError`);
+    assert.ok(
+      outcome instanceof TypeError,
+      `${where}: ${exp.name}(${cSummary(value)}): expected TypeError, got ` +
+        `${outcome?.constructor?.name}: ${outcome?.message}`,
+    );
+    assert.ok(
+      !(outcome instanceof WebAssembly.RuntimeError),
+      `${where}: ${exp.name}(${cSummary(value)}): a wasm trap escaped the boundary`,
+    );
+    assert.equal(
+      outcome.message,
+      `${exp.name}: parameter 'arg0${predicted[0]}' must be ${predicted[1]}`,
+      `${where}: ${exp.name}(${cSummary(value)}): message`,
+    );
+    assert.equal(
+      m.liveObjects(),
+      0,
+      `${where}: ${exp.name}(${cSummary(value)}): a hostile call must leave the live objects unchanged`,
+    );
+  }
+
+  /** One valid call: the pinned result, nothing live. */
+  function callValid(exp, value, where) {
+    const out = m[exp.name](value);
+    assert.deepEqual(
+      out,
+      expectedValidOf(exp, value),
+      `${where}: ${exp.name}(${cSummary(value)}): valid input must return the pinned result`,
+    );
+    assert.equal(m.liveObjects(), 0, `${where}: ${exp.name} valid call leaves nothing live`);
+  }
+
+  it("pins the composite hostile-input laws with full messages", () => {
+    assertCompositeCanonical("before");
+    const raise = (fn, value, message) => {
+      let outcome;
+      let threw = false;
+      try {
+        m[fn](value);
+      } catch (e) {
+        threw = true;
+        outcome = e;
+      }
+      assert.ok(threw, `${fn}(${cSummary(value)}): must raise`);
+      assert.equal(outcome.constructor.name, "TypeError", `${fn}(${cSummary(value)}): error class`);
+      assert.ok(!(outcome instanceof WebAssembly.RuntimeError), `${fn}: no trap`);
+      assert.equal(outcome.message, message, `${fn}(${cSummary(value)}): message`);
+      assert.equal(m.liveObjects(), 0, `${fn}(${cSummary(value)}): hostile call changed nothing`);
+    };
+    // Wrong-shaped shells against a struct: null, a number, an array, a fn.
+    raise("reflect", null, `reflect: parameter 'arg0' must be ${POINT_X}`);
+    raise("reflect", 0, `reflect: parameter 'arg0' must be ${POINT_X}`);
+    raise("reflect", [], `reflect: parameter 'arg0' must be ${POINT_X}`);
+    raise("reflect", () => 1, `reflect: parameter 'arg0' must be ${POINT_X}`);
+    // Struct with a missing field: the leaf phrase names the field's path.
+    raise("reflect", { x: 1, y: 2 }, `reflect: parameter 'arg0.label' must be ${STRING_X}`);
+    // Struct with an extra field: the unknown key is named by its path.
+    raise(
+      "reflect",
+      { x: 1, y: 2, label: "l", junk: 1 },
+      `reflect: parameter 'arg0.junk' must be an unused-property-free Point object`,
+    );
+    // Wrong leaf kind inside the struct.
+    raise("reflect", { x: 1, y: 2, label: 5 }, `reflect: parameter 'arg0.label' must be ${STRING_X}`);
+    // Nested struct field, named by its full path.
+    raise(
+      "ends",
+      { a: { x: 0, y: 0, label: "o" }, b: { x: 1, y: 1 } },
+      `ends: parameter 'arg0.b.label' must be ${STRING_X}`,
+    );
+    // Null nested field: the inner struct phrase names the path.
+    raise(
+      "ends",
+      { a: null, b: { x: 1, y: 1, label: "" } },
+      `ends: parameter 'arg0.a' must be ${POINT_X}`,
+    );
+    // Unknown enum tag, both spellings.
+    raise("area", "Triangle", `area: parameter 'arg0' must be ${SHAPE_X}`);
+    raise("area", { tag: "Triangle", f0: 1 }, `area: parameter 'arg0' must be ${SHAPE_X}`);
+    // A payload variant spelled as a bare string.
+    raise("area", "Circle", `area: parameter 'arg0' must be ${SHAPE_X}`);
+    // A payload-less variant spelled as a tagged object.
+    raise("area", { tag: "Bare" }, `area: parameter 'arg0' must be ${SHAPE_X}`);
+    // Wrong payload arity: the variant is named in the suffix.
+    raise("area", { tag: "Circle" }, `area: parameter 'arg0' must be ${SHAPE_X} (variant Circle)`);
+    raise(
+      "area",
+      { tag: "Circle", f0: 1, f1: 2 },
+      `area: parameter 'arg0' must be ${SHAPE_X} (variant Circle)`,
+    );
+    // Wrong payload kind: the variant's slot path is named.
+    raise(
+      "area",
+      { tag: "Circle", f0: "x" },
+      `area: parameter 'arg0.Circle.f0' must be ${F64_X}`,
+    );
+    raise(
+      "area",
+      { tag: "Pigment", f0: 5, f1: 7 },
+      `area: parameter 'arg0.Pigment.f0' must be ${STRING_X}`,
+    );
+    // A non-string tag.
+    raise("area", { tag: 7, f0: 1 }, `area: parameter 'arg0' must be ${SHAPE_X}`);
+    // Option[Point]: null IS the None arm — a legal value, no raise.
+    assert.equal(m.maybe(null), -1n, "Option param null reads None");
+    // Option param as 0: the inner struct is named.
+    raise("maybe", 0, `maybe: parameter 'arg0' must be ${POINT_X}`);
+    // Option inner leaf, named through the Option (no extra path segment).
+    raise("maybe", { x: "s", y: 2, label: "l" }, `maybe: parameter 'arg0.x' must be ${F64_X}`);
+    // Option inner missing field.
+    raise("maybe", { x: 1, y: 2 }, `maybe: parameter 'arg0.label' must be ${STRING_X}`);
+    // Result: null is refused (it rides the Ok arm, an i32 is required).
+    raise("unwrap", null, `unwrap: parameter 'arg0 (Ok)' must be ${I32_X}`);
+    // Result: the Ok arm validates like any i32.
+    raise("unwrap", "x", `unwrap: parameter 'arg0 (Ok)' must be ${I32_X}`);
+    raise("unwrap", 1.5, `unwrap: parameter 'arg0 (Ok)' must be ${I32_X}`);
+    raise("unwrap", 2 ** 31, `unwrap: parameter 'arg0 (Ok)' must be ${I32_X}`);
+    // RhoError payload of the wrong kind: the Err arm is named by its path.
+    raise("unwrap", new RhoErrorCls(42), `unwrap: parameter 'arg0 (Err)' must be ${STRING_X}`);
+    raise("unwrap", new RhoErrorCls(null), `unwrap: parameter 'arg0 (Err)' must be ${STRING_X}`);
+    // The module never trapped: every canonical call still answers.
+    assertCompositeCanonical("after hostile pins");
+  });
+
+  it(`seeds 1..300: hostile composite input always raises TypeError naming the parameter and the path`, () => {
+    assertCompositeCanonical("fuzz start");
+    let seeds = 0;
+    const t0 = Date.now();
+    for (let seed = 1; seed <= 300; seed++) {
+      const r = new R(seed);
+      const order = [...COMPOSITE_EXPORTS];
+      const cut = r.int(0, order.length - 1);
+      const rotated = [...order.slice(cut), ...order.slice(0, cut)];
+      for (const exp of rotated) {
+        callValid(exp, validArgOf(exp, r), `seed ${seed}`);
+        callHostile(exp, hostileArgOf(exp, r), `seed ${seed}`);
+        if (r.chance(0.5)) callHostile(exp, hostileArgOf(exp, r), `seed ${seed}`);
+      }
+      seeds = seed;
+      if ((seed & 0x7f) === 0 && Date.now() - t0 > BUDGET_MS) break;
+    }
+    assertCompositeCanonical("after");
+    const seconds = ((Date.now() - t0) / 1000).toFixed(1);
+    console.log(
+      `COMPOSITE FUZZ OK — seeds 1..${seeds}, ${seeds * COMPOSITE_EXPORTS.length} valid calls, ` +
+        `${hostileCalls} hostile calls rejected by TypeError, ` +
+        `${seconds}s${seeds < 300 ? `, budget stopped the run after seed ${seeds}` : ""}`,
     );
   });
 });

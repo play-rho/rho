@@ -34,7 +34,9 @@ export interface RunRequestMessage {
  * whole thing after `limitMs` with `timedOut`. `runInPlace` covers the pages
  * without workers (and a worker script that fails to load) — each caller
  * supplies its own, so this module never pulls the export-call machinery in.
- * `M` lets the export runner extend the message with its call.
+ * The fallback races the same `limitMs` (a fresh window from its own start),
+ * so a run answers within the limit on either path. `M` lets the export
+ * runner extend the message with its call.
  */
 export function viaWorker<M extends RunRequestMessage>(
   wasm: Uint8Array,
@@ -57,6 +59,7 @@ export function viaWorker<M extends RunRequestMessage>(
     }
 
     let finished = false;
+    let timer: ReturnType<typeof setTimeout>;
     const finish = (result: ExecutionResult): void => {
       if (finished) return;
       finished = true;
@@ -64,14 +67,24 @@ export function viaWorker<M extends RunRequestMessage>(
       worker.terminate();
       resolve(result);
     };
-    const timer = setTimeout(() => finish({ ok: false, timedOut: true }), limitMs);
+    timer = setTimeout(() => finish({ ok: false, timedOut: true }), limitMs);
 
     worker.onmessage = (event: MessageEvent<{ id: number; result: ExecutionResult }>) => {
       finish(event.data.result);
     };
     worker.onerror = (event) => {
-      // The worker script itself failed to load: the page can still run here.
+      // The worker script itself failed to load: the page can still run here,
+      // with the same limit the worker would have had. The failed attempt has
+      // already spent part of the window, so the stale timer is retired and
+      // the limit restarts from the fallback's first tick: the fallback is
+      // raced against limitMs, and a fallback that never settles reports
+      // timedOut like a worker run would. (A fallback blocked inside a
+      // synchronous infinite `main` cannot be preempted on the page thread —
+      // no timer can fire while wasm holds the thread — so this race bounds
+      // every case the event loop can serve.)
       event.preventDefault();
+      clearTimeout(timer);
+      timer = setTimeout(() => finish({ ok: false, timedOut: true }), limitMs);
       void runInPlace().then(finish);
     };
     worker.postMessage({ id: 0, wasm, ...message });
