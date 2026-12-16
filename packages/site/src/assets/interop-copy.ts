@@ -23,7 +23,7 @@ export const INTEROP_COPY: Copy = {
     "boundary.eyebrow": "The boundary",
     "boundary.title": "What crosses, and as what",
     "boundary.lede":
-      "The boundary is typed on both sides. Each row is pinned by round-trip tests, and the generated glue validates every argument against it before the call. Anything richer — a struct, an enum, <code>Option</code>/<code>Result</code>, a collection of non-bytes — is rejected at the build, naming the offending parameter.",
+      "The boundary is typed on both sides. Each row is pinned by round-trip tests, and the generated glue validates every argument against it before the call. Anything beyond the table — a collection of heap elements (<code>Array[string]</code>, <code>Map</code>, <code>Set</code>), a fn type — is rejected at the build, naming the offending parameter.",
     "boundary.th.rho": "rho",
     "boundary.th.js": "JavaScript",
     "boundary.th.note": "Notes",
@@ -33,7 +33,9 @@ export const INTEROP_COPY: Copy = {
     "boundary.note.char": "Rides a wasm i32 as its Unicode scalar value. A per-export configuration maps it to a one-character string instead.",
     "boundary.note.string": "UTF-8 both ways, encoded and decoded by the glue; invalid bytes decode to U+FFFD rather than throwing.",
     "boundary.note.bytes": "Copied out by default; a per-export view mode hands back a real typed array over module memory instead. An <code>Array[byte]</code> view is a <code>Uint8Array</code> — the bytes are packed one per element slot.",
+    "boundary.note.arrays": "Copied element by element through the same alloc protocol. A parameter takes the plain array or the exact typed-array class — every element of a plain array is validated, a wrong one named with its index; a result comes back as a fresh typed array the host owns, never a view over module memory. <code>Array[bool]</code> takes <code>boolean[]</code> both ways; <code>Array[char]</code> carries code points.",
     "boundary.note.unit": "A unit result is <code>void</code>.",
+    "boundary.note.composite": "A struct crosses as a plain object, field by field, nested included; an enum as a variant-name string or a tagged <code>{ tag, f0, ... }</code> object; <code>Option[T]</code> as <code>T | null</code>; <code>Result[T, E]</code> as the Ok value or a thrown <code>RhoError</code> carrying the converted payload.",
     "boundary.note.reject": "Rejected at the boundary, naming the parameter — signatures beyond the table are not approximated.",
 
     "demo.eyebrow": "Live",
@@ -134,7 +136,7 @@ export const INTEROP_COPY: Copy = {
     "boundary.eyebrow": "边界",
     "boundary.title": "什么能过边界，以什么形态",
     "boundary.lede":
-      "边界在两侧都是类型化的。每一行映射都有往返测试钉住，生成的胶水会在调用前按这张表校验每个参数。更复杂的东西——struct、enum、<code>Option</code>/<code>Result</code>、非 byte 的集合——会在构建时被拒绝，并指名出问题的参数。",
+      "边界在两侧都是类型化的。每一行映射都有往返测试钉住，生成的胶水会在调用前按这张表校验每个参数。超出这张表的东西——堆元素集合（<code>Array[string]</code>、<code>Map</code>、<code>Set</code>）、fn 类型——会在构建时被拒绝，并指名出问题的参数。",
     "boundary.th.rho": "rho",
     "boundary.th.js": "JavaScript",
     "boundary.th.note": "说明",
@@ -144,7 +146,9 @@ export const INTEROP_COPY: Copy = {
     "boundary.note.char": "以 Unicode 标量值搭乘一个 wasm i32。按导出配置也可以映射为单字符字符串。",
     "boundary.note.string": "两个方向都是 UTF-8，由胶水负责编码和解码；非法字节解码为 U+FFFD，而不是抛异常。",
     "boundary.note.bytes": "默认复制出来；按导出配置的视图模式则直接返回模块内存上的真实类型化数组。<code>Array[byte]</code> 的视图是 <code>Uint8Array</code>——字节按每元素一槽连续紧排。",
+    "boundary.note.arrays": "经同一套分配协议逐元素复制。参数接收普通数组或确切的类型化数组类——普通数组的每个元素都会被校验，错误的元素会连同下标一起被指名；结果以宿主拥有的全新类型化数组返回，绝不是模块内存上的视图。<code>Array[bool]</code> 两个方向都是 <code>boolean[]</code>；<code>Array[char]</code> 携带码点。",
     "boundary.note.unit": "unit 结果就是 <code>void</code>。",
+    "boundary.note.composite": "struct 以普通对象逐字段跨越（含嵌套）；enum 是变体名字符串或带标签的 <code>{ tag, f0, ... }</code> 对象；<code>Option[T]</code> 是 <code>T | null</code>；<code>Result[T, E]</code> 是 Ok 值，或抛出携带已转换载荷的 <code>RhoError</code>。",
     "boundary.note.reject": "在边界处拒绝，并指名参数——超出这张表的签名不会被近似处理。",
 
     "demo.eyebrow": "现场演示",

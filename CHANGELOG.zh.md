@@ -8,6 +8,31 @@
 
 ### 新增
 
+- **按拷贝的集合**——typed 标量数组作为参数与结果跨越 JavaScript 边界。
+  `Array[i32]`、`Array[i64]`、`Array[f32]`、`Array[f64]`、`Array[bool]` 与
+  `Array[char]` 走与字节类别相同的 `rho_abi_alloc`/`rho_abi_free` 指针/长度
+  契约，每个元素类别有自己的边界类别码（rho_abi 8..13）：它告诉分配器槽宽
+  （i32/f32/bool/char 为 4 字节字槽，i64/f64 为 8 字节槽，全部挂在共享的标量
+  数组标签下），告诉 glue JS 侧的元素法则。参数收普通 JS 数组或确切的
+  typed-array 类（`number[] | Int32Array`、`bigint[] | BigInt64Array`、bool 用
+  `boolean[]`——JS 没有 boolean typed array）；普通数组的每个元素都在任何分配
+  发生之前验证，错元素是一个点名的 `TypeError`（报出参数名与元素下标）。结果
+  以宿主拥有的全新 typed array 返回（`Int32Array`、`Float32Array`、
+  `Float64Array`、`BigInt64Array`、码点用 `Uint32Array`、bool 用 `boolean[]`），
+  在结果对象释放前从模块内存拷出——绝不是视图。数组也嵌在复合类别里穿越
+  （结构体的 `Array[i32]` 字段照常构建、按元素验证并报出 `grid.data[2]` 这样的
+  指向路径、再读回）。生成的 `.d.ts` 在参数上写联合、在结果上写确切类；检查器
+  的导出措辞点名新集合；extern 侧暂保平铺的标量/缓冲集合（typed 数组仅导出侧
+  ——extern 的数组参数要把借来的跨步视图交给宿主，数组结果要宿主填一个，两者
+  都是有效的未来映射）。端到端钉死：专职的 web-arrays 套件（每类往返、空数组、
+  跨内存增长的 200 万元素数组、带指向的拒绝、嵌套单元、extern 拒绝），双库严格
+  TypeScript 证明扩展了 `Int32Array`/`Float32Array` 签名，以及七个手驱裸协议、
+  带泄漏计数器的 claimcheck 边界探针。
+- **JS 比较器驱动 rho 排序，端到端**——今天就能跨的回调方向：rho 导出的插入
+  排序在调用中途经标量 `extern` 调用宿主提供的 JavaScript 比较器 N 次，生成的
+  glue 原样传递 JS 函数。web-arrays 套件里用比较器与降序器各驱动同一模块钉死。
+  反方向——rho 闭包作为 JS 可调用之物跨出——仍是 todo.md 里的设计行（fn 值
+  还没有边界类别；诚实的形状是句柄表风格，草图在那里）。
 - 九个展示程序让 `examples/` 达到标准库全覆盖——此前零示例的单元每个一个，
   都带验证过的 `// expect:`/`// expect-print:` 头、配双语标题的画廊卡片，以及
   覆盖其导入闭包的 `data-needs` 清单：`54-bits.rho`（按 MSB 与 LSB 两种次序

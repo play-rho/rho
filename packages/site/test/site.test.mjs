@@ -2168,11 +2168,11 @@ describe("website in a real browser", () => {
       // maps sections by index), so the page's leading entries change every
       // time a lane lands — pin the CURRENT lead, not a fixed entry, and
       // check the entries that matter anywhere in the region's text.
-      // (Leading Added entry as of the lane-stdex merge: the nine
-      // std-coverage showcases; the zh mirror landed with the merge.)
+      // (Leading Added entry as of the lane-boundary2 merge: collections by
+      // copy — the typed scalar arrays; the zh mirror landed with the merge.)
       assert.match(
         await page.evaluate("document.querySelector('.release li').textContent"),
-        /九个展示程序让 examples\/ 达到标准库全覆盖/,
+        /按拷贝的集合——typed 标量数组作为参数与结果跨越/,
         "the Unreleased lead entry renders in Chinese",
       );
       const zhRegion = await page.evaluate("document.querySelector('.release').textContent");
@@ -2194,8 +2194,8 @@ describe("website in a real browser", () => {
       );
       assert.match(
         await page.evaluate("document.querySelector('.release li').textContent"),
-        /54-bits\.rho.*61-time\.rho/,
-        "the English body is restored",
+        /typed scalar arrays cross the JavaScript boundary/,
+        "the English body is restored (the lead entry as of the boundary2 lane's collections-by-copy landing)",
       );
       const enRegion = await page.evaluate("document.querySelector('.release').textContent");
       assert.match(enRegion, /std\/case/, "the std/case entry is restored");
