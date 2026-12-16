@@ -1129,8 +1129,10 @@ describe("built website", () => {
     // lever and the site's bilingual pass (85.22 measured with the full
     // wave riding) — then the docs-truth audit, the import-surface law and
     // NAV2's grouped-nav + landing-trim entries join on top (86.0 measured
-    // on lane-nav2 before the last two landed).
-    assert.ok(gzipKb("changelog") < 88, "changelog grew past its budget");
+    // on lane-nav2 before the last two landed). 88 -> 91: the audit,
+    // import-law and nn-SIMD-walk entries ride on top (88.05 measured with
+    // the wave's Changed tail riding).
+    assert.ok(gzipKb("changelog") < 91, "changelog grew past its budget");
     assert.ok(gzipKb("interop") < 17, "interop grew past its budget");
     // The bilingual bodies (the spec, spec/style and changelog language
     // swap): each zh body rides its own lazily imported chunk — fetched on
@@ -1164,8 +1166,9 @@ describe("built website", () => {
     // 88 -> 91: the ABI-reset, scalar-append and bilingual-pass entries
     // translate on top (88.41 measured with the full wave riding), leaving
     // room for the positional mirror of the audit and import-law entries
-    // that follow.
-    assert.ok(gzipKb("changelog-zh") < 91, "changelog-zh grew past its budget");
+    // that follow. 91 -> 94: the audit, import-law and nn-SIMD-walk
+    // mirrors translate on top (91.49 measured on the merged tree).
+    assert.ok(gzipKb("changelog-zh") < 94, "changelog-zh grew past its budget");
     // The playground: CodeMirror 6, the language services shared with the
     // LSP, the completion popup, hover, squiggles, rename, quick fixes, the
     // multi-file tab strip, the exports panel and the module readout — the
