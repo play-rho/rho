@@ -55,6 +55,22 @@
  * cleanup planner leaves them alone. Runs after rc-insert (it reads
  * `borrowRecv`) and before the balance verifier, which sees only the two
  * plain non-heap `loadField` reads per receiver and stays balanced.
+ *
+ * The hoisted length also absorbs the loop's own length reads: after the
+ * prologue splice, every len-shaped call site in the condition or body
+ * carrying this loop's (or an inner loop's) hoist annotation and a borrowed
+ * receiver is replaced by a plain copy of the hoisted local into the call's
+ * destination. The call it replaces already read that exact word — the
+ * annotation law above is what made its per-iteration read cheap — so every
+ * consumer sees the same value, and coalescing folds the copy into its
+ * single reader: `while i < a.len()` ends up comparing against the hoisted
+ * local with no call left inside the loop, the same shape the hand-hoisted
+ * `let n = a.len(); while i < n` spelling emits. String length joins here
+ * too (`rho_str_len`, the one collection len the emitter does not expand in
+ * place — a per-iteration call becomes one `local.get`). Borrowed calls
+ * only: an owned site drops its receiver, and deleting the call would
+ * delete that drop. A length read can neither trap nor allocate, so trap
+ * parity and the RC balance are untouched.
  */
 
 import { IrFunc, IrInstr, IrLocal, IrModule } from "./ir.js";
@@ -84,8 +100,29 @@ const HEADER_NEUTRAL: ReadonlySet<string> = new Set(
     "rho_simd_bytes_store_f32x4",
     "rho_simd_bytes_load_i32x4",
     "rho_simd_bytes_store_i32x4",
+    // String length: the same count-at-+12 read as the collection lens, and
+    // a string's header is immutable (concat allocates fresh), so the call
+    // is header-neutral too. No `_unchecked` spelling exists; the phantom
+    // names the flatMap generates never match a real call site.
+    "rho_str_len",
   ].flatMap((base) => [base, `${base}_b`, `${base}_unchecked`, `${base}_unchecked_b`]),
 );
+
+/**
+ * The length-read call sites the collapse below may rewrite into a copy of
+ * the hoisted word. Exactly the len-shaped helpers — element accesses keep
+ * their call sites (the emitter expands them in place around the hoisted
+ * operands). Matches the HEADER_NEUTRAL entries' len members, including the
+ * string flavor.
+ */
+const LEN_CALLS: ReadonlySet<string> = new Set([
+  "rho_array_len",
+  "rho_array_len_b",
+  "rho_bytes_len",
+  "rho_bytes_len_b",
+  "rho_str_len",
+  "rho_str_len_b",
+]);
 
 type RhoType = IrLocal["type"];
 
@@ -318,4 +355,47 @@ function hoistLoop(
     }
   }
   if (prologue.length > 0) list.splice(pos, 0, ...prologue);
+  collapseLenReads(loop.condInstrs);
+  collapseLenReads(loop.body);
+}
+
+/**
+ * Replace the loop interior's annotated len-shaped calls with plain copies
+ * of the hoisted length local into each call's destination (see the module
+ * comment). The annotation is the whole gate: it names the hoisted local a
+ * qualifying loop proved equal to the receiver's length for every iteration,
+ * and `borrowRecv` guarantees the call carried no receiver drop to lose. A
+ * length read can neither trap nor allocate, so the copy is
+ * observation-free. Descends into nested control flow for the sites this
+ * loop's scan annotated; a nested loop's own hoistLoop ran first (post-order)
+ * and either collapsed its interior already or refused it — a refused inner
+ * loop's unannotated sites stay calls, exactly like its element accesses.
+ * Driven by an explicit stack like the other walks (bounds.ts's WalkFrame,
+ * rc.ts's WalkFrame): a lowered match nests one `if` per arm, and the
+ * recursive form threw RangeError past ~6500 arms. Replacement order does
+ * not matter — each site is rewritten in place, never moved.
+ */
+function collapseLenReads(root: IrInstr[]): void {
+  const stack: IrInstr[][] = [root];
+  while (stack.length > 0) {
+    const instrs = stack.pop()!;
+    for (let pos = 0; pos < instrs.length; pos++) {
+      const instr = instrs[pos]!;
+      if (
+        instr.k === "call" &&
+        LEN_CALLS.has(instr.func) &&
+        instr.borrowRecv === true &&
+        instr.hoistedLen !== undefined &&
+        instr.dst !== undefined
+      ) {
+        instrs[pos] = { k: "loadLocal", dst: instr.dst, src: instr.hoistedLen, wasm: "i32" };
+      } else if (instr.k === "if") {
+        stack.push(instr.then, instr.else);
+      } else if (instr.k === "while") {
+        stack.push(instr.condInstrs, instr.body);
+      } else if (instr.k === "blockScope") {
+        stack.push(instr.body);
+      }
+    }
+  }
 }
