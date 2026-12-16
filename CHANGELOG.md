@@ -1256,6 +1256,30 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- Coverage audit round 4 pins the newest surfaces' negative and edge
+  laws. The V128 windows get their second half: checked STORES record the
+  same OOB shape as loads, a negative index cannot slip past the unsigned
+  window check, a not-multiple-of-4 length admits its fitting tail and
+  refuses the next index, Bytes windows round-trip at odd (unaligned)
+  byte indexes, and the `+Unchecked` spellings are bit-identical twins of
+  the checked ones wherever the window fits — every refusal's family
+  code pinned beside its message. The coalescing pass gains its negative
+  pins (a `replaceLane`'s VALUE operand counted and renamed like `src`;
+  a v128 copy past a rewrite of its source keeps the copy — the veto,
+  pinned at the IR level, plus its folding twin); the fuzz grammar learns
+  V128 and 700 gen seeds ran clean through it; five probes join the
+  claimcheck (RED=0). The web glue's remaining cells close: an
+  Option PARAMETER maps null to None and a value to Some (any non-null
+  garbage reports the inner phrase alone), i64 rides exact bigints past
+  2^53 and at both range ends, and a struct Err payload hands the
+  converted object to the thrown RhoError, all spelled in the .d.ts. The
+  run worker ignores an answer arriving after its limit answered
+  timedOut; a program that prints before it traps reports only the
+  failure line (pinned as-is, the panel's rendering branch named); the
+  LSP memo pins its last edges — a content swap preserving the mtime
+  stays invisible (the mtime-keyed law's blind spot, pinned as-is), a
+  rename re-analyzes into cannot-resolve; std/json's truncated-`\u`
+  escape pins its `bad \u escape@3` position through the driver.
 - Audit round-2 std cleanups, behavior-identical and driver-pinned:
   fmt and props cut through std/text's substring (private copies
   deleted; fmt's unused-import dce bound moves 400 -> 700, measured

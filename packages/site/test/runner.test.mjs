@@ -148,6 +148,31 @@ describe("viaWorker: the run worker round trip", () => {
     });
   });
 
+  it("a worker answer arriving after the timed-out limit is ignored", async () => {
+    // The limit resolves first and terminates the worker; a result the
+    // (real or fake) worker still manages to deliver afterwards lands on a
+    // settled run — the finish guard keeps the first result, the promise
+    // never re-resolves, and no timer is revived.
+    const { viaWorker } = await import("../src/assets/runner.ts");
+    await withFakeWorker(async () => {
+      const clock = mockTimers();
+      try {
+        const run = viaWorker(WASM, 1000, {}, async () => {
+          throw new Error("the fallback must not run after a worker timeout");
+        });
+        const worker = FakeWorker.last;
+        clock.tick(1000);
+        assert.deepEqual(await run, TIMED_OUT, "the limit answers first");
+        assert.equal(worker.terminated, true, "the worker is stopped at the limit");
+        worker.answer(OK);
+        assert.deepEqual(await run, TIMED_OUT, "the promise keeps the timed-out result");
+        assert.equal(clock.pending(), 0, "no timer dangles after the late answer");
+      } finally {
+        clock.restore();
+      }
+    });
+  });
+
   it("the fallback is raced against its OWN full limit: the failed attempt's stale timer cannot cut the window short", async () => {
     const { viaWorker } = await import("../src/assets/runner.ts");
     await withFakeWorker(async () => {

@@ -2589,6 +2589,29 @@ fn main() -> i32 {
   // Array and Bytes window bounds: trap parity with element access — same
   // trap kind, the failing index and the length in the record.
   ["simd/window-trap-record", 'fn main() -> i32 {\n  let mut xs: Array[f32] = Array.new();\n  let mut i = 0;\n  while i < 8 {\n    xs.push(1.0);\n    i = i + 1;\n  }\n  let v = xs.loadF32x4(5);\n  return 0;\n}\n', "TRAP-OOB", [5, 8]],
+  // The STORE side of the same law (2026 coverage audit): a checked store
+  // past the window end records the identical OOB shape its load twin would.
+  ["simd/store-window-trap-record", 'fn main() -> i32 {\n  let mut is: Array[i32] = Array.new();\n  let mut i = 0;\n  while i < 8 {\n    is.push(0);\n    i = i + 1;\n  }\n  is.storeI32x4(6, (9).i32x4Splat());\n  return 0;\n}\n', "TRAP-OOB", [6, 8]],
+  // A NEGATIVE window index cannot slip past `idx + width <= len`: the
+  // check compares unsigned, so the record carries the signed -2 against
+  // the length, exactly like element access.
+  ["simd/window-negative-trap", 'fn main() -> i32 {\n  let mut xs: Array[f32] = Array.new();\n  let mut i = 0;\n  while i < 8 {\n    xs.push(1.0);\n    i = i + 1;\n  }\n  let neg = 0 - 2;\n  let v = xs.loadF32x4(neg);\n  return 0;\n}\n', "TRAP-OOB", [-2, 8]],
+  // Bytes windows carry NO alignment requirement: a 16-byte window at odd
+  // byte indexes (5 and 9) stores and reads back bit-exactly, Unchecked
+  // spellings included. 1.5f32 = 0x3FC00000 (little-endian word 1069547520,
+  // /1024 = 1044480); 16909060 = 0x01020304. The compose is
+  // 1044480 + 16909060 + 1*2 + 16909060 = 34862602.
+  ["simd/bytes-unaligned-window", 'fn main() -> i32 {\n  let mut bs = Bytes.new();\n  let mut i = 0;\n  while i < 32 {\n    bs.push(0);\n    i = i + 1;\n  }\n  bs.storeF32x4(5, (1.5f32).f32x4Splat());\n  bs.storeI32x4(9, (16909060).i32x4Splat());\n  let w5 = bs.get(5) + bs.get(6) * 256 + bs.get(7) * 65536 + bs.get(8) * 16777216;\n  let w9 = bs.get(9) + bs.get(10) * 256 + bs.get(11) * 65536 + bs.get(12) * 16777216;\n  let back = bs.loadF32x4(5).f32x4ExtractLane(0);\n  let iback = bs.loadI32x4Unchecked(9).i32x4ExtractLane(3);\n  w5 / 1024 + w9 + back as i32 * 2 + iback\n}\n', "", 34862602],
+  // A length NOT a multiple of 4: the fitting tail window (index 2 on len 6)
+  // answers identically through both spellings, and both stores land — the
+  // Unchecked spelling is the same access minus the check, not a different
+  // access. Lane values: window at 2 = [3,4,5,6] (lane 1 = 4, twice -> 8);
+  // the unchecked store of 8s at 0 then the checked store of 7s at 2 leave
+  // get(1)=8, get(4)=7 -> 8*100 + 15 = 815.
+  ["simd/unchecked-tail-parity", 'fn main() -> i32 {\n  let mut xs: Array[f32] = Array.new();\n  let mut i = 0;\n  while i < 6 {\n    xs.push((i + 1) as f32);\n    i = i + 1;\n  }\n  let checked = xs.loadF32x4(2);\n  let unchecked = xs.loadF32x4Unchecked(2);\n  xs.storeF32x4Unchecked(0, (8.0f32).f32x4Splat());\n  xs.storeF32x4(2, (7.0f32).f32x4Splat());\n  let c = checked.f32x4ExtractLane(1) + unchecked.f32x4ExtractLane(1);\n  let written = xs.get(1) + xs.get(4);\n  (c as i32) * 100 + written as i32\n}\n', "", 815],
+  // The pub-EXPORT boundary refuses V128 too (E0201's own raise path,
+  // distinct from the extern wording E0202 pins above).
+  ["simd/pub-export-v128-reject", "pub fn kern(v: V128) -> V128 { return v; }\nfn main() -> i32 {\n  return 0;\n}\n", "DIAG", { message: "takes a V128 parameter" }],
 ];
 
 function typeEq(a, b) {

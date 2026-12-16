@@ -1242,6 +1242,170 @@ function genOverloadProgram(r) {
 // Weighted dispatch: the classic soup plus one focused shape per new
 // surface. Weights are of the gen-mode slice only. The classic soup cedes
 // 5 points to the bounds shapes instead of growing the count, keeping the
+// ---------- V128 SIMD programs ----------
+// The newest primitive surface, as a focused generator: splat / per-lane
+// arithmetic / extract / replace over f32x4 and i32x4 lanes, plus checked
+// and Unchecked window loads/stores over Array[f32], Array[i32] and Bytes.
+// Every emitted value is exact in f32 (small integers; sqrt only over
+// perfect squares), so the JS mirror computes main() bit-exactly: f32 folds
+// truncate like rho's `as i32`, i32 folds wrap through |0 / Math.imul, and
+// window stores update a shadow the later loads read. Windows stay in-bounds
+// by construction — the bounds-refusal generators own the trapping shapes,
+// and an Unchecked spelling is emitted only over provably fitting indexes.
+function genSimdProgram(r) {
+  const N = 16; // array element count: 4-wide windows fit at indexes 0..12
+  const BN = 32; // bytes length: 16-byte windows fit at indexes 0..16
+  const A1 = r.int(1, 3);
+  const B1 = r.int(0, 5);
+  const A2 = r.int(1, 3);
+  const B2 = r.int(0, 9);
+  // The mirrors of what main builds: fs[i] = (i*A1+B1) % 16 (exact in f32),
+  // is[i] = (i*A2+B2) % 21 - 10, bytes = BN zero bytes.
+  const fs = Array.from({ length: N }, (_, i) => (i * A1 + B1) % 16);
+  const is = Array.from({ length: N }, (_, i) => ((i * A2 + B2) % 21) - 10);
+  const bs = Buffer.alloc(BN, 0);
+  let acc = 0;
+  let main = `fn main() -> i32 {\n  let mut acc = 0;\n`;
+  main += `  let mut fs: Array[f32] = Array.new();\n  let mut i = 0;\n  while i < ${N} {\n    fs.push(((i * ${A1} + ${B1}) % 16) as f32);\n    i = i + 1;\n  }\n`;
+  main += `  let mut is: Array[i32] = Array.new();\n  i = 0;\n  while i < ${N} {\n    is.push((i * ${A2} + ${B2}) % 21 - 10);\n    i = i + 1;\n  }\n`;
+  main += `  let mut bs = Bytes.new();\n  i = 0;\n  while i < ${BN} {\n    bs.push(0);\n    i = i + 1;\n  }\n`;
+
+  const laneOf = (v) => `(${v}.0f32).f32x4Splat()`;
+  const f32Fold = (expr, mirror) => {
+    acc = (acc + Math.trunc(mirror)) | 0;
+    return `  acc = acc + (${expr}) as i32;\n`;
+  };
+  const i32Fold = (expr, mirror) => {
+    acc = (acc + mirror) | 0;
+    return `  acc = acc + ${expr};\n`;
+  };
+  // sqrt inputs: perfect squares only, so the f32 sqrt is exact.
+  const squares = [0, 1, 4, 9, 16];
+
+  const ops = r.int(2, 5);
+  for (let k = 0; k < ops; k++) {
+    switch (r.int(0, 9)) {
+      case 0: {
+        // f32x4 splat + a binary op, one lane folded.
+        const a = r.int(0, 9);
+        const b = r.int(0, 9);
+        const lane = r.int(0, 3);
+        const op = r.pick(["f32x4Add", "f32x4Sub", "f32x4Mul", "f32x4Min", "f32x4Max"]);
+        const value = op === "f32x4Add" ? a + b : op === "f32x4Sub" ? a - b : op === "f32x4Mul" ? a * b : op === "f32x4Min" ? Math.min(a, b) : Math.max(a, b);
+        main += f32Fold(`${laneOf(a)}.${op}(${laneOf(b)}).f32x4ExtractLane(${lane})`, value);
+        break;
+      }
+      case 1: {
+        // f32x4 unary: abs / neg over a small value, sqrt over a square.
+        const kind = r.int(0, 2);
+        const lane = r.int(0, 3);
+        if (kind === 2) {
+          const x = r.pick(squares);
+          main += f32Fold(`(${x}.0f32).f32x4Splat().f32x4Sqrt().f32x4ExtractLane(${lane})`, Math.fround(Math.sqrt(x)));
+        } else {
+          const x = r.int(0, 9);
+          const value = kind === 0 ? x : -x;
+          main += f32Fold(`(${x}.0f32).f32x4Splat().${kind === 0 ? "f32x4Abs" : "f32x4Neg"}().f32x4ExtractLane(${lane})`, value);
+        }
+        break;
+      }
+      case 2: {
+        // i32x4 splat + wrap arithmetic or a bitwise op, one lane folded.
+        const a = r.int(-100, 100);
+        const b = r.int(-100, 100);
+        const lane = r.int(0, 3);
+        const op = r.pick(["i32x4Add", "i32x4Sub", "i32x4Mul", "i32x4And", "i32x4Or", "i32x4Xor"]);
+        const value = op === "i32x4Add" ? (a + b) | 0 : op === "i32x4Sub" ? (a - b) | 0 : op === "i32x4Mul" ? Math.imul(a, b) : op === "i32x4And" ? a & b : op === "i32x4Or" ? a | b : a ^ b;
+        main += i32Fold(`(${a}).i32x4Splat().${op}((${b}).i32x4Splat()).i32x4ExtractLane(${lane})`, value);
+        break;
+      }
+      case 3: {
+        // A checked f32 window load, two lanes folded (the shadow holds
+        // the truth a prior store may have written).
+        const at = r.int(0, N - 4);
+        const l0 = r.int(0, 3);
+        const l1 = r.int(0, 3);
+        main += f32Fold(`fs.loadF32x4(${at}).f32x4ExtractLane(${l0})`, fs[at + l0]);
+        main += f32Fold(`fs.loadF32x4(${at}).f32x4ExtractLane(${l1})`, fs[at + l1]);
+        break;
+      }
+      case 4: {
+        // A checked f32 window store: the splat lands in the shadow too.
+        const at = r.int(0, N - 4);
+        const v = r.int(10, 19);
+        for (let e = 0; e < 4; e++) fs[at + e] = v;
+        main += `  fs.storeF32x4(${at}, ${laneOf(v)});\n`;
+        main += f32Fold(`fs.get(${at + r.int(0, 3)})`, v);
+        break;
+      }
+      case 5: {
+        // i32 windows: load (both spellings) or store (either spelling,
+        // the shadow kept current either way).
+        const at = r.int(0, N - 4);
+        if (r.chance(0.5)) {
+          const l0 = r.int(0, 3);
+          const l1 = r.int(0, 3);
+          main += i32Fold(`is.loadI32x4(${at}).i32x4ExtractLane(${l0})`, is[at + l0]);
+          main += i32Fold(`is.loadI32x4Unchecked(${at}).i32x4ExtractLane(${l1})`, is[at + l1]);
+        } else {
+          const v = r.int(-50, 50);
+          const useUnchecked = r.chance(0.5);
+          for (let e = 0; e < 4; e++) is[at + e] = v;
+          main += `  is.${useUnchecked ? "storeI32x4Unchecked" : "storeI32x4"}(${at}, (${v}).i32x4Splat());\n`;
+          main += i32Fold(`is.get(${at + r.int(0, 3)})`, v);
+        }
+        break;
+      }
+      case 6: {
+        // Bytes: a 16-byte i32 window, stored then read back through both
+        // spellings (the byte index is arbitrary — no alignment law).
+        const at = r.int(0, BN - 16);
+        const v = r.int(1, 999) | 0;
+        bs.writeInt32LE(v, at);
+        main += `  bs.storeI32x4(${at}, (${v}).i32x4Splat());\n`;
+        main += i32Fold(`bs.loadI32x4(${at}).i32x4ExtractLane(${r.int(0, 3)})`, v);
+        main += i32Fold(`bs.loadI32x4Unchecked(${at}).i32x4ExtractLane(${r.int(0, 3)})`, v);
+        break;
+      }
+      case 7: {
+        // replaceLane: one lane of a splat overwritten, folded through it.
+        const lane = r.int(0, 3);
+        const other = r.int(0, 3);
+        const base = r.int(0, 9);
+        const over = r.int(10, 20);
+        const a = r.int(0, 9);
+        void base;
+        main += i32Fold(
+          `(${a}).i32x4Splat().i32x4ReplaceLane(${lane}, ${over}).i32x4ExtractLane(${other})`,
+          other === lane ? over : a,
+        );
+        break;
+      }
+      case 8: {
+        // The sliding-window shape the range analysis proves: a one-trip
+        // while loop whose load the analysis renames; one lane folds.
+        const start = r.int(0, 4);
+        const lane = r.int(0, 3);
+        main += `  let mut p = ${start};\n  while p < ${start + 1} {\n    let s = fs.loadF32x4(p);\n    acc = acc + (s.f32x4ExtractLane(${lane})) as i32;\n    p = p + 1;\n  }\n`;
+        acc = (acc + Math.trunc(fs[start + lane])) | 0; // the body runs exactly once
+        break;
+      }
+      default: {
+        // An Unchecked f32 window load over a provably fitting index.
+        const at = r.int(0, N - 4);
+        const lane = r.int(0, 3);
+        main += f32Fold(`fs.loadF32x4Unchecked(${at}).f32x4ExtractLane(${lane})`, fs[at + lane]);
+        break;
+      }
+    }
+  }
+  main += `  return acc;\n}\n`;
+  return { src: sprinkleComment(r, main), expect: acc | 0 };
+}
+
+// Weighted dispatch: the classic soup plus one focused shape per new
+// surface. Weights are of the gen-mode slice only. The classic soup cedes
+// 5 points to the bounds shapes instead of growing the count, keeping the
 // default run's wall time flat; the deferred-init / label / overload
 // generators cede a further 3 from the mid-weight focused shapes.
 function genProgram(r) {
@@ -1263,6 +1427,9 @@ function genProgram(r) {
   if (roll < 0.85) return { src: genTupleProgram(r) };
   if (roll < 0.89) return genDeferredInitProgram(r);
   if (roll < 0.94) return genLabeledLoopProgram(r);
+  // The V128 generator takes 3 of the overload shape's 6 points; the
+  // default run's wall time stays flat.
+  if (roll < 0.97) return genSimdProgram(r);
   return genOverloadProgram(r);
 }
 

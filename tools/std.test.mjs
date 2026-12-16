@@ -4247,6 +4247,12 @@ describe("std second batch: unused imports stay out of the binary", () => {
       "v11=ERR lone low surrogate escape@1",
       "v12=ERR invalid escape sequence@1",
       "v13=ERR unterminated string@5",
+      // The bad-\u-escape branch (2026 coverage audit): a \u opener whose
+      // four hex digits are cut short by a non-hex byte or by the end of
+      // the input, positioned at the first digit slot.
+      "v14=ERR bad \\u escape@3",
+      "v15=ERR bad \\u escape@3",
+      "v16=ERR bad \\u escape@3",
       "n1=0",
       "n2=-0",
       "n3=0.5",

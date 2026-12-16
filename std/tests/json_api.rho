@@ -113,6 +113,12 @@ fn main() -> i32 {
   // Invalid escapes and unterminated strings.
   println("v12=${canon("\"\\q\"")}");
   println("v13=${canon("\"open")}");
+  // A \u opener whose four hex digits are cut short — by a non-hex byte or
+  // by the end of the input — is its own positioned error ("bad \\u escape"
+  // at the first digit slot), distinct from an unknown escape's.
+  println("v14=${canon("\"\\uzzzz\"")}");
+  println("v15=${canon("\"\\u00\"")}");
+  println("v16=${canon("\"\\u0")}");
 
   // --- numbers: the exactness law ---
   println("n1=${canon("0")}");

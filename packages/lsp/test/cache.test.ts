@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { mkdtempSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve as resolvePath } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -355,6 +355,101 @@ describe("the per-document analysis memo", () => {
       writeFileSync(libPath, lib);
       h.change(mainUri, 3, main);
       assert.deepEqual(h.lastDiagnostics(mainUri)?.diagnostics, [], "re-created resolves again");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("a content swap that PRESERVES the mtime stays invisible (the mtime-keyed law's edge)", () => {
+    // PINNED AS-IS (2026 coverage audit): the invalidation key is the
+    // mtime, nothing else. A disk write that puts the file's mtime back —
+    // a backup/restore tool, a `cp -p`, a VCS checkout restoring times —
+    // swaps the text behind the cache's back, and the memo keeps serving
+    // the view of the OLD text. This is the documented law's blind spot,
+    // not a bug to fix here: every real editor write bumps the mtime (the
+    // touched-import test above), so the blind spot needs an unusual
+    // writer to reach. The pin exists so the law is a decision, not an
+    // accident — a future stat-based (size/mtime pair) key changes this
+    // test on purpose.
+    const dir = mkdtempSync(join(tmpdir(), "rho-lsp-cache-"));
+    try {
+      const good = ["pub fn helper(x: i32) -> i32 {", "  x + 1", "}", ""].join("\n");
+      const broken = 'pub fn helper(x: i32) -> i32 {\n  "no"\n}\n';
+      const main = 'import "lib.rho";\n\nfn main() -> i32 {\n  lib::helper(1)\n}\n';
+      const libPath = join(dir, "lib.rho");
+      const mainPath = join(dir, "main.rho");
+      writeFileSync(mainPath, main);
+      writeFileSync(libPath, good);
+      // Fix the lib's mtime to a known whole-ms instant BEFORE the first
+      // analysis, so the snapshot's key and the restored key are the same
+      // float (utimesSync with a Date is ms-precise).
+      const fixed = new Date(Date.now() - 10000);
+      utimesSync(libPath, fixed, fixed);
+      assert.equal(statSync(libPath).mtimeMs, fixed.getTime(), "the fixed mtime is exact");
+      const mainUri = pathToFileURL(mainPath).href;
+      const h = createHarness();
+
+      const edited = `${main}// edited\n`;
+      h.open(mainUri, main);
+      h.change(mainUri, 2, edited);
+      assert.deepEqual(h.lastDiagnostics(mainUri)?.diagnostics, [], "clean before the swap");
+
+      // The swap: broken text, same mtime. The same-text publish answers
+      // from the memo — still the clean view of the OLD text.
+      writeFileSync(libPath, broken);
+      utimesSync(libPath, fixed, fixed);
+      h.change(mainUri, 3, edited);
+      assert.deepEqual(
+        h.lastDiagnostics(mainUri)?.diagnostics,
+        [],
+        "the same-mtime swap is invisible to the mtime-keyed law",
+      );
+
+      // A real touch breaks the memo and the broken text surfaces.
+      bumpMtime(libPath);
+      h.change(mainUri, 4, edited);
+      const diags = h.lastDiagnostics(mainUri)?.diagnostics ?? [];
+      assert.ok(
+        diags.some((d) => d.message.includes("lib.rho:")),
+        `a real touch sees the swapped text: ${JSON.stringify(diags)}`,
+      );
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("an import file RENAMED to a new name re-analyzes the same text into cannot-resolve", () => {
+    // The rename is a delete at the old path plus a create at the new one;
+    // the memo's snapshot only ever knew the old path, whose stat now
+    // fails — the mismatch forces the fresh analysis, and the import (still
+    // spelled lib.rho) lands in the cannot-resolve view even though some
+    // file with the same text exists under a different name.
+    const dir = mkdtempSync(join(tmpdir(), "rho-lsp-cache-"));
+    try {
+      const lib = ["pub fn helper(x: i32) -> i32 {", "  x + 1", "}", ""].join("\n");
+      const main = 'import "lib.rho";\n\nfn main() -> i32 {\n  lib::helper(1)\n}\n';
+      const libPath = join(dir, "lib.rho");
+      const mainPath = join(dir, "main.rho");
+      writeFileSync(mainPath, main);
+      writeFileSync(libPath, lib);
+      const mainUri = pathToFileURL(mainPath).href;
+      const h = createHarness();
+
+      h.open(mainUri, main);
+      assert.deepEqual(h.lastDiagnostics(mainUri)?.diagnostics, [], "clean before the rename");
+
+      renameSync(libPath, join(dir, "lib2.rho"));
+      h.change(mainUri, 2, main);
+      const diags = h.lastDiagnostics(mainUri)?.diagnostics ?? [];
+      assert.ok(
+        diags.some((d) => d.message.includes("cannot resolve import")),
+        `the renamed-away import is diagnosed: ${JSON.stringify(diags)}`,
+      );
+
+      // Renaming it back resolves again through the same-text law.
+      renameSync(join(dir, "lib2.rho"), libPath);
+      h.change(mainUri, 3, main);
+      assert.deepEqual(h.lastDiagnostics(mainUri)?.diagnostics, [], "renamed back resolves again");
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

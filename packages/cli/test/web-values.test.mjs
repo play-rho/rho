@@ -88,6 +88,22 @@ const VALUES_SOURCE = [
   '  if b == 0 { Result::Err("div by zero") } else { Result::Ok(a / b) }',
   "}",
   "pub fn relay(r: Result[i32, string]) -> Result[i32, string] { r }",
+  "pub fn unwrapOr(o: Option[i32], d: i32) -> i32 {",
+  "  match o {",
+  "    Option::Some(v) => v,",
+  "    Option::None => d,",
+  "  }",
+  "}",
+  "pub fn unwrapPoint(o: Option[Point], d: f64) -> f64 {",
+  "  match o {",
+  "    Option::Some(p) => p.x,",
+  "    Option::None => d,",
+  "  }",
+  "}",
+  "pub fn id64(v: i64) -> i64 { v }",
+  "pub fn reject(p: Point) -> Result[i32, Point] {",
+  "  if p.x < 0.0 { Result::Err(p) } else { Result::Ok(p.x as i32) }",
+  "}",
   "",
 ].join("\n");
 
@@ -161,6 +177,59 @@ describe("web glue: the composite mappings through load()", () => {
     });
   });
 
+  it("an Option parameter maps null to None, an i64 rides bigint-exact edges, and a struct Err payload converts", async () => {
+    // The cells the round-trip tests cannot reach: `find` only returns an
+    // Option (result side None -> null), so the PARAMETER side of the same
+    // mapping — null to None, a plain value to Some, over scalar and struct
+    // inners — gets its own exports here; i64 crosses as a bigint whose
+    // magnitude JS numbers cannot hold; and a Result whose Err payload is a
+    // struct hands the converted object to the thrown RhoError.
+    await inScratch(async (dir) => {
+      const { app } = await buildAndLoad(dir, VALUES_SOURCE);
+      // Option parameters: null is None (the default answers), a value is Some.
+      assert.equal(app.unwrapOr(null, 7), 7);
+      assert.equal(app.unwrapOr(5, 7), 5);
+      // Over a struct inner: null -> None -> the default; an object -> Some.
+      assert.equal(app.unwrapPoint(null, 9.5), 9.5);
+      assert.equal(app.unwrapPoint({ x: 1.5, y: 2, label: "z" }, 9.5), 1.5);
+      // A wrong inner value is refused by the path: the validator accepts
+      // null as None and descends past the option shell for anything else,
+      // so EVERY non-null garbage reports the inner phrase alone — the
+      // phrase's "or null" suffix never reaches a TypeError (pinned as
+      // emitted; the .d.ts carries the mapping's law instead).
+      for (const garbage of ["x", true, 1.5]) {
+        assert.throws(
+          () => app.unwrapOr(garbage, 0),
+          (e) => {
+            assert.ok(e instanceof TypeError);
+            assert.equal(
+              e.message,
+              "unwrapOr: parameter 'arg0' must be an i32 (integer in [-2147483648, 2147483647])",
+            );
+            return true;
+          },
+        );
+      }
+      // i64 edges as exact bigints: past 2^53 both ways, and the i64 range
+      // ends (the minimal value has no positive twin).
+      assert.equal(app.id64(2n ** 53n + 1n), 2n ** 53n + 1n);
+      assert.equal(app.id64(-(2n ** 53n) - 1n), -(2n ** 53n) - 1n);
+      assert.equal(app.id64(-9223372036854775808n), -9223372036854775808n);
+      assert.equal(app.id64(9223372036854775807n), 9223372036854775807n);
+      // A struct Err payload: the thrown RhoError carries the converted
+      // object; the Ok arm answers with the scalar.
+      try {
+        app.reject({ x: -2, y: 0.5, label: "bad" });
+        assert.fail("a struct Err payload must throw");
+      } catch (e) {
+        assert.equal(e.name, "RhoError");
+        assert.deepEqual(e.payload, { x: -2, y: 0.5, label: "bad" });
+      }
+      assert.equal(app.reject({ x: 4, y: 0, label: "ok" }), 4);
+      assert.equal(app.liveObjects(), 0, "nothing left live on either arm");
+    });
+  });
+
   it("every wrong composite argument fails with a TypeError naming the parameter and the path", async () => {
     await inScratch(async (dir) => {
       const { app } = await buildAndLoad(dir, VALUES_SOURCE);
@@ -212,8 +281,11 @@ describe("web glue: the composite mappings through load()", () => {
       assert.match(dts, /\| "Bare";/, "a payload-less variant is its name string");
       assert.match(dts, /\{ tag: "Pigment"; f0: string; f1: number \}/, "a payload variant's fields");
       assert.match(dts, /find\(arg0: number\): number \| null;/, "Option spells T | null");
+      assert.match(dts, /unwrapOr\(arg0: number \| null, arg1: number\): number;/, "an Option parameter takes T | null");
+      assert.match(dts, /unwrapPoint\(arg0: Point \| null, arg1: number\): number;/, "an Option over a struct parameter takes Point | null");
       assert.match(dts, /divide\(arg0: number, arg1: number\): number;/, "a Result result spells the Ok arm");
       assert.match(dts, /@throws RhoError<string>/, "the Err arm rides a @throws doc");
+      assert.match(dts, /@throws RhoError<Point>/, "a struct Err payload names the struct");
       assert.match(dts, /relay\(arg0: number \| RhoError<string>\): number;/, "a Result parameter takes T | RhoError<E>");
       assert.match(dts, /export declare class RhoError<E = unknown> extends Error/, "the typed error class");
       assert.equal(dts.includes("any"), false, "no any anywhere");

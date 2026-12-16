@@ -62,7 +62,8 @@ fn main() -> i64 {
 
   it("an out-of-memory failure names the refused size and no site, because allocation has none", async () => {
     // Fixed memory keeps the failure inside the module: the bump allocator
-    // refuses, the record says kind 2, and the wasm trap unwinds.
+    // refuses, the record says kind 2, and the wasm trap unwinds. Output the
+    // program printed before the refusal is DROPPED — see the pin below.
     const source = `fn main() -> i32 {
   let mut keep: Array[i32] = array_new();
   let mut i = 0;
@@ -79,6 +80,33 @@ fn main() -> i64 {
     assert.equal(result.ok, false);
     assert.match(result.runtimeError ?? "", /^out of memory \(\d+ bytes\)$/);
     assert.doesNotMatch(result.runtimeError ?? "", / at /, "an allocation has no source site to name");
+  });
+
+  it("output printed before a trap is dropped: a failed run reports only the failure line", async () => {
+    // PINNED AS-IS (2026 coverage audit): executeProgram collects what the
+    // program printed, but a failed run's result carries ONLY the rendered
+    // error — no `printed` field — and the panel renders exactly that
+    // failure line over the run's output. Partial output ahead of a trap is
+    // a misleading story (the trap unwound the program mid-run), so the
+    // failure replaces the output wholesale. If a change wants partial
+    // output to survive a trap, this pin and the panel's runtimeError
+    // branch (which prints only `tf("pg.result.runtimeError", ...)`) move
+    // together — and a program that grows memory past the cap mid-print
+    // keeps only the OOM line, never the bytes it managed to print.
+    const source = `fn main() -> i32 {
+  print("progress");
+  println("more");
+  let v: Array[i32] = array_new();
+  let x = v.get(3);
+  return x;
+}
+`;
+    const compiled = compileProgram(api, source);
+    assert.equal(compiled.ok, true, compiled.diagnostics.map((d) => d.message).join("; "));
+    const result = await executeProgram(compiled.wasm!, undefined, source);
+    assert.equal(result.ok, false);
+    assert.equal(result.printed, undefined, "a failed run carries no printed field");
+    assert.equal(result.runtimeError, "index 3 out of bounds (length 0) at 5:11");
   });
 
   it("stdin input is served line by line to readLine(), and then ends", async () => {

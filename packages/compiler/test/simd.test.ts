@@ -40,7 +40,9 @@ async function runMain(
 }
 
 /** Compile and read the trap record left behind. */
-async function trapRecord(source: string): Promise<{ kind: number; index: number; length: number }> {
+async function trapRecord(
+  source: string,
+): Promise<{ kind: number; index: number; indexSigned: number; length: number }> {
   const result = compile(source);
   assert.equal(result.ok, true, result.diagnostics.map((d) => d.message).join("; "));
   const instance = await instantiateRho(result.wasm!.slice(), () => {});
@@ -54,6 +56,7 @@ async function trapRecord(source: string): Promise<{ kind: number; index: number
   return {
     kind: view.getUint32(TRAP_RECORD_ADDR, true),
     index: view.getUint32(TRAP_RECORD_ADDR + 4, true),
+    indexSigned: view.getInt32(TRAP_RECORD_ADDR + 4, true),
     length: view.getUint32(TRAP_RECORD_ADDR + 8, true),
   };
 }
@@ -87,28 +90,34 @@ describe("V128 type", () => {
   });
 
   it("refuses heap containers loudly: Array, Map, Set, struct field, enum payload, tuple", () => {
-    const cases: [string, RegExp][] = [
-      ["fn main() -> i32 { let a: Array[V128] = Array.new(); return 0; }", /Array\[V128\] elements/],
-      ["fn main() -> i32 { let m: Map[V128, i32] = Map.new(); return 0; }", /keys cannot hold V128/],
-      ["fn main() -> i32 { let m: Map[i32, V128] = Map.new(); return 0; }", /values cannot hold V128/],
-      ["fn main() -> i32 { let s: Set[V128] = Set.new(); return 0; }", /Set\[V128\] elements/],
-      ["struct S { v: V128 }\nfn main() -> i32 { return 0; }", /field 'v' of struct 'S'/],
-      ["enum E { V(V128) }\nfn main() -> i32 { return 0; }", /payload 0 of variant 'V'/],
-      ["fn main() -> i32 { let t: (V128, i32) = ((0.0f32).f32x4Splat(), 1); return 0; }", /tuple element 0/],
+    // Every placement refusal carries the same family code (E0207, the
+    // type-placement family the raise site passes explicitly) — the exact
+    // code/text pairs are load-bearing for tooling that matches on either.
+    const cases: [string, RegExp, string][] = [
+      ["fn main() -> i32 { let a: Array[V128] = Array.new(); return 0; }", /Array\[V128\] elements/, "E0207"],
+      ["fn main() -> i32 { let m: Map[V128, i32] = Map.new(); return 0; }", /keys cannot hold V128/, "E0207"],
+      ["fn main() -> i32 { let m: Map[i32, V128] = Map.new(); return 0; }", /values cannot hold V128/, "E0207"],
+      ["fn main() -> i32 { let s: Set[V128] = Set.new(); return 0; }", /Set\[V128\] elements/, "E0207"],
+      ["struct S { v: V128 }\nfn main() -> i32 { return 0; }", /field 'v' of struct 'S'/, "E0207"],
+      ["enum E { V(V128) }\nfn main() -> i32 { return 0; }", /payload 0 of variant 'V'/, "E0207"],
+      ["fn main() -> i32 { let t: (V128, i32) = ((0.0f32).f32x4Splat(), 1); return 0; }", /tuple element 0/, "E0207"],
       // Array and Map literals build the same containers from values.
       [
         "fn main() -> i32 { let v = (1.0f32).f32x4Splat(); let a = [v, v]; return 0; }",
         /array literal of 'V128' elements/,
+        "E0207",
       ],
       [
         "fn main() -> i32 { let v = (1.0f32).f32x4Splat(); let m = {0: v}; return 0; }",
         /map literal 'V128' value/,
+        "E0207",
       ],
     ];
-    for (const [src, pattern] of cases) {
+    for (const [src, pattern, code] of cases) {
       const result = check(src);
       assert.equal(result.ok, false, `expected refusal: ${src}`);
       assert.match(result.diagnostics[0]!.message, pattern);
+      assert.equal(result.diagnostics[0]!.code, code, `expected code ${code}: ${src}`);
     }
   });
 
@@ -118,22 +127,28 @@ describe("V128 type", () => {
     );
     assert.equal(value.ok, false);
     assert.match(value.diagnostics[0]!.message, /cannot capture 'v' in a closure/);
+    // The V128-capture refusal takes the placement family (E0207), not the
+    // closure family (E0208): the raise site names the code explicitly.
+    assert.equal(value.diagnostics[0]!.code, "E0207");
   });
 
   it("refuses the host boundary: extern parameters, extern results, pub exports", () => {
     const externParam = check(`extern "env" fn take(v: V128) -> unit;\nfn main() -> i32 { return 0; }`);
     assert.equal(externParam.ok, false);
     assert.match(externParam.diagnostics[0]!.message, /V128 parameter/);
+    assert.equal(externParam.diagnostics[0]!.code, "E0202", "the extern boundary family");
 
     const externResult = check(`extern "env" fn give() -> V128;\nfn main() -> i32 { return 0; }`);
     assert.equal(externResult.ok, false);
     assert.match(externResult.diagnostics[0]!.message, /returns V128/);
+    assert.equal(externResult.diagnostics[0]!.code, "E0202", "the extern boundary family");
 
     const pubExport = check(
       "pub fn kern(v: V128) -> V128 { return v; }\nfn main() -> i32 { return 0; }",
     );
     assert.equal(pubExport.ok, false);
     assert.match(pubExport.diagnostics[0]!.message, /V128 parameter/);
+    assert.equal(pubExport.diagnostics[0]!.code, "E0201", "the export boundary family");
 
     // A non-pub rho fn is module-internal: fine.
     const internal = check(
@@ -148,12 +163,14 @@ describe("V128 type", () => {
     );
     assert.equal(printed.ok, false);
     assert.match(printed.diagnostics[0]!.message, /cannot write a value of type 'V128'/);
+    assert.equal(printed.diagnostics[0]!.code, "E0205", "the calls & overloads family");
 
     const interp = check(
       'fn main() -> i32 { let v = (1.0f32).f32x4Splat(); let s = "v=${v}"; return 0; }',
     );
     assert.equal(interp.ok, false);
     assert.match(interp.diagnostics[0]!.message, /cannot put a value of type 'V128' in a string/);
+    assert.equal(interp.diagnostics[0]!.code, "E0200", "the types fallback family");
   });
 
   it("refuses casts touching V128 in either position", () => {
@@ -175,12 +192,14 @@ describe("V128 type", () => {
     );
     assert.equal(runtime.ok, false);
     assert.match(runtime.diagnostics[0]!.message, /compile-time lane index literal in 0..3/);
+    assert.equal(runtime.diagnostics[0]!.code, "E0206", "the methods family");
 
     const range = check(
       "fn main() -> i32 { let v = (1.0f32).f32x4Splat(); return if v.f32x4ExtractLane(4) == 1.0 { 1 } else { 0 }; }",
     );
     assert.equal(range.ok, false);
     assert.match(range.diagnostics[0]!.message, /compile-time lane index literal in 0..3/);
+    assert.equal(range.diagnostics[0]!.code, "E0206", "the methods family");
   });
 
   });
@@ -439,6 +458,282 @@ describe("window loads and stores", () => {
     assert.equal(uncheckedWindows, 2, "the renamed slide site plus the explicit stride-4 spelling");
     const { stdout } = await runMain(source);
     assert.deepEqual(stdout.split("\n"), ["480", "120", ""]);
+  });
+});
+
+describe("window edges: store parity, negatives, tails, unaligned bytes, Unchecked", () => {
+  it("the checked STORES trap with the element-access record when the window does not fit", async () => {
+    // Stores were not the pinned side before this test: only the loads were.
+    // Every checked store records the same kind with the same index/length
+    // the twin load would (len 8; a window at 5 covers 5..8 — 6 does not fit).
+    const f32Record = await trapRecord(`
+      fn main() -> i32 {
+        let mut xs: Array[f32] = Array.new();
+        let mut i = 0;
+        while i < 8 {
+          xs.push(1.0);
+          i = i + 1;
+        }
+        xs.storeF32x4(5, (2.0f32).f32x4Splat());
+        return 0;
+      }
+    `);
+    assert.equal(f32Record.kind, TRAP_KIND_INDEX_OOB);
+    assert.equal(f32Record.index, 5);
+    assert.equal(f32Record.length, 8);
+
+    const i32Record = await trapRecord(`
+      fn main() -> i32 {
+        let mut is: Array[i32] = Array.new();
+        let mut i = 0;
+        while i < 8 {
+          is.push(0);
+          i = i + 1;
+        }
+        is.storeI32x4(5, (9).i32x4Splat());
+        return 0;
+      }
+    `);
+    assert.equal(i32Record.kind, TRAP_KIND_INDEX_OOB);
+    assert.equal(i32Record.index, 5);
+    assert.equal(i32Record.length, 8);
+
+    // Bytes: the byte index bounds a 16-byte window; the store refuses at
+    // the same byte index a load would.
+    const bytesRecord = await trapRecord(`
+      fn main() -> i32 {
+        let mut bs = Bytes.new();
+        let mut i = 0;
+        while i < 16 {
+          bs.push(0);
+          i = i + 1;
+        }
+        bs.storeF32x4(1, (2.0f32).f32x4Splat());
+        return 0;
+      }
+    `);
+    assert.equal(bytesRecord.kind, TRAP_KIND_INDEX_OOB);
+    assert.equal(bytesRecord.index, 1);
+    assert.equal(bytesRecord.length, 16);
+  });
+
+  it("a negative window index traps like element access (the unsigned-compare law)", async () => {
+    // The check compares unsigned (`idx >=u len - (width - 1)`), so a
+    // negative index cannot slip through `idx + width <= len` arithmetic:
+    // it records the same OOB kind with the negative index spelled signed.
+    const record = await trapRecord(`
+      fn main() -> i32 {
+        let mut xs: Array[f32] = Array.new();
+        let mut i = 0;
+        while i < 8 {
+          xs.push(1.0);
+          i = i + 1;
+        }
+        let neg = 0 - 2;
+        let v = xs.loadF32x4(neg);
+        println(v.f32x4ExtractLane(0));
+        return 0;
+      }
+    `);
+    assert.equal(record.kind, TRAP_KIND_INDEX_OOB);
+    assert.equal(record.indexSigned, -2);
+    assert.equal(record.length, 8);
+
+    // The store twin: a negative destination index is refused the same way.
+    const storeRecord = await trapRecord(`
+      fn main() -> i32 {
+        let mut is: Array[i32] = Array.new();
+        let mut i = 0;
+        while i < 8 {
+          is.push(0);
+          i = i + 1;
+        }
+        let neg = 0 - 1;
+        is.storeI32x4(neg, (5).i32x4Splat());
+        return 0;
+      }
+    `);
+    assert.equal(storeRecord.kind, TRAP_KIND_INDEX_OOB);
+    assert.equal(storeRecord.indexSigned, -1);
+    assert.equal(storeRecord.length, 8);
+  });
+
+  it("a length that is not a multiple of 4: the fitting tail window runs, the next index traps", async () => {
+    // len 6: the window at 2 covers exactly 2..5 (fits); the window at 3
+    // would need 3..6 and refuses with the exact record.
+    const record = await trapRecord(`
+      fn main() -> i32 {
+        let mut xs: Array[f32] = Array.new();
+        let mut i = 0;
+        while i < 6 {
+          xs.push((i + 1) as f32);
+          i = i + 1;
+        }
+        let v = xs.loadF32x4(3);
+        println(v.f32x4ExtractLane(0));
+        return 0;
+      }
+    `);
+    assert.equal(record.kind, TRAP_KIND_INDEX_OOB);
+    assert.equal(record.index, 3);
+    assert.equal(record.length, 6);
+
+    // The fitting tail (index 2 on len 6) runs and reads lanes 2..5.
+    const { stdout, ok } = await runMain(`
+      fn main() -> i32 {
+        let mut xs: Array[f32] = Array.new();
+        let mut i = 0;
+        while i < 6 {
+          xs.push((i + 1) as f32);
+          i = i + 1;
+        }
+        let v = xs.loadF32x4(2);
+        println(v.f32x4ExtractLane(0));
+        println(v.f32x4ExtractLane(3));
+        return 0;
+      }
+    `);
+    assert.equal(ok, true);
+    assert.deepEqual(stdout.split("\n"), ["3", "6", ""]);
+
+    // Bytes: len 20 admits exactly one 16-byte window (byteIndex 0..4);
+    // byteIndex 5 refuses with the byte law's record.
+    const bytesRecord = await trapRecord(`
+      fn main() -> i32 {
+        let mut bs = Bytes.new();
+        let mut i = 0;
+        while i < 20 {
+          bs.push(0);
+          i = i + 1;
+        }
+        let v = bs.loadI32x4(5);
+        println(v.i32x4ExtractLane(0));
+        return 0;
+      }
+    `);
+    assert.equal(bytesRecord.kind, TRAP_KIND_INDEX_OOB);
+    assert.equal(bytesRecord.index, 5);
+    assert.equal(bytesRecord.length, 20);
+  });
+
+  it("Bytes windows carry no alignment requirement: odd byte indexes load and store whole", async () => {
+    // The bytes twins hint 1-byte alignment and the memarg offset stays 0,
+    // so any byte index is legal: windows at 5 (f32) and 7 (i32) cross the
+    // lane grid and still round-trip bit-exactly through the byte law.
+    const { stdout, ok } = await runMain(`
+      fn word(b: Bytes, i: i32) -> i32 {
+        return b.get(i) + b.get(i + 1) * 256 + b.get(i + 2) * 65536 + b.get(i + 3) * 16777216;
+      }
+      fn main() -> i32 {
+        let mut bs = Bytes.new();
+        let mut i = 0;
+        while i < 32 {
+          bs.push(0);
+          i = i + 1;
+        }
+        bs.storeF32x4(5, (1.5f32).f32x4Splat());
+        println(word(bs, 5));
+        println(word(bs, 9));
+        println(word(bs, 13));
+        println(word(bs, 17));
+        let v = bs.loadF32x4(5);
+        println(v.f32x4ExtractLane(2));
+        bs.storeI32x4(7, (16909060).i32x4Splat());
+        println(word(bs, 7));
+        println(word(bs, 11));
+        let w = bs.loadI32x4(7);
+        println(w.i32x4ExtractLane(3));
+        return 0;
+      }
+    `);
+    assert.equal(ok, true);
+    // 1.5f32 is 0x3FC00000, little-endian bytes 00 00 C0 3F — the word law
+    // reads 1069547520 at every lane start (5, 9, 13, 17).
+    assert.deepEqual(stdout.split("\n"), [
+      String(0x3fc00000),
+      String(0x3fc00000),
+      String(0x3fc00000),
+      String(0x3fc00000),
+      "1.5",
+      String(16909060),
+      String(16909060),
+      String(16909060),
+      "",
+    ]);
+  });
+
+  it("the Unchecked spellings match the checked twins exactly where the window fits", async () => {
+    // The Unchecked spellings are a no-check duplicate of the same window
+    // access, not a different one: over Array and Bytes, loads and stores
+    // at fitting indexes produce bit-identical values both spellings, and
+    // the fitting tail of a not-multiple-of-4 length is no exception.
+    const { stdout, ok } = await runMain(`
+      fn word(b: Bytes, i: i32) -> i32 {
+        return b.get(i) + b.get(i + 1) * 256 + b.get(i + 2) * 65536 + b.get(i + 3) * 16777216;
+      }
+      fn main() -> i32 {
+        // Array[f32]: checked and unchecked read the same window; the store
+        // twins write the same lanes.
+        let mut a: Array[f32] = Array.new();
+        let mut i = 0;
+        while i < 6 {
+          a.push((i + 1) as f32);
+          i = i + 1;
+        }
+        let checked = a.loadF32x4(2);
+        let unchecked = a.loadF32x4Unchecked(2);
+        println(checked.f32x4ExtractLane(1));
+        println(unchecked.f32x4ExtractLane(1));
+        a.storeF32x4(2, (7.0f32).f32x4Splat());
+        println(a.get(4));
+        a.storeF32x4Unchecked(0, (8.0f32).f32x4Splat());
+        println(a.get(2));
+        // Array[i32] twins.
+        let mut b: Array[i32] = Array.new();
+        i = 0;
+        while i < 5 {
+          b.push(i * 3);
+          i = i + 1;
+        }
+        println(b.loadI32x4(1).i32x4ExtractLane(2));
+        println(b.loadI32x4Unchecked(1).i32x4ExtractLane(2));
+        b.storeI32x4Unchecked(1, (66).i32x4Splat());
+        println(b.get(3));
+        // Bytes twins at an odd byte index.
+        let mut bs = Bytes.new();
+        i = 0;
+        while i < 20 {
+          bs.push(0);
+          i = i + 1;
+        }
+        bs.storeF32x4Unchecked(3, (2.5f32).f32x4Splat());
+        println(word(bs, 3));
+        println(bs.loadF32x4(3).f32x4ExtractLane(0));
+        bs.storeI32x4(3, (15).i32x4Splat());
+        println(bs.loadI32x4Unchecked(3).i32x4ExtractLane(0));
+        return 0;
+      }
+    `);
+    assert.equal(ok, true);
+    // len-6 array [1..6]: window at 2 is [3,4,5,6]; after the checked store
+    // of 7s at 2, a.get(4) is 7; after the unchecked store of 8s at 0,
+    // a.get(2) is 8. The len-5 i32 array [0,3,6,9,12]: window at 1 is
+    // [3,6,9,12], lane 2 is 9; after the unchecked store of 66s, b.get(3)
+    // is 66. Bytes: 2.5f32 is 0x40200000 (little-endian 00 00 20 40 =
+    // 1075838976), read back at 3 both spellings; then the i32 15s.
+    assert.deepEqual(stdout.split("\n"), [
+      "4",
+      "4",
+      "7",
+      "8",
+      "9",
+      "9",
+      "66",
+      String(0x40200000),
+      "2.5",
+      "15",
+      "",
+    ]);
   });
 });
 
