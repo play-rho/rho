@@ -816,21 +816,26 @@ describe("built website", () => {
     // joins Fixed (71.55 measured on the merged tree).
     // 73 -> 74: the std/nn training-half entry joins Added (73.1 measured
     // on lane-nnops; the two entries stack).
-    // (The playground media-view entry joins Added and the stdin-move
-    // entry joins Changed; 73.69 measured — no ceiling move.)
-    assert.ok(gzipKb("changelog") < 74, "changelog grew past its budget");
+    // (The playground media-view entry joins Added and the stdin-move entry
+    // joins Changed; then the coverage round-4 entry, the bilingual-pages
+    // entry and the len-collapse entry stack on top: 75.00 measured after
+    // three lanes, 76.6 expected with the perf entry — the ceiling tracks
+    // the release notes' real growth, 74 -> 78.)
+    assert.ok(gzipKb("changelog") < 78, "changelog grew past its budget");
     assert.ok(gzipKb("interop") < 17, "interop grew past its budget");
     // The bilingual bodies (the spec, spec/style and changelog language
     // swap): each zh body rides its own lazily imported chunk — fetched on
     // the first switch, never bundled into the English page chunks above —
     // and the dynamic import pulls in vite's tiny preload helper. Measured
     // on lane-speci18n: spec-zh 25.62, spec-style-zh 3.65, changelog-zh
-    // 76.41. The changelog zh chunk tracks the release notes' translation
-    // the same way the changelog chunk tracks the notes.
+    // 76.41; the zh notes then gain the coverage round-4, stdin-move and
+    // len-collapse entries: 78.44 measured, ~79.3 expected with the perf
+    // entry — 77 -> 81. The changelog zh chunk tracks the release notes'
+    // translation the same way the changelog chunk tracks the notes.
     assert.ok(gzipKb("preload-helper") < 1, "preload-helper grew past its budget");
     assert.ok(gzipKb("spec-zh") < 27, "spec-zh grew past its budget");
     assert.ok(gzipKb("spec-style-zh") < 4, "spec-style-zh grew past its budget");
-    assert.ok(gzipKb("changelog-zh") < 77, "changelog-zh grew past its budget");
+    assert.ok(gzipKb("changelog-zh") < 81, "changelog-zh grew past its budget");
     // The playground: CodeMirror 6, the language services shared with the
     // LSP, the completion popup, hover, squiggles, rename, quick fixes, the
     // multi-file tab strip, the exports panel and the module readout — the
@@ -1175,8 +1180,11 @@ describe("website in a real browser", () => {
         await page.evaluate("document.querySelector('[id=\"v0.1.0-2026-12-11\"] .release-kind').textContent"),
         "新增",
       );
+      // The whole Unreleased region's text, not its first bullet: the zh
+      // bullets track the EN order, and the playground media view now leads
+      // it (the SIMD entry sits second, exactly where the EN one does).
       assert.match(
-        await page.evaluate("document.querySelector('.release li').textContent"),
+        await page.evaluate("document.querySelector('.release').textContent"),
         /语言的第一个向量能力/,
         "the Unreleased SIMD entry renders in Chinese",
       );
@@ -1186,8 +1194,10 @@ describe("website in a real browser", () => {
         await page.evaluate("document.querySelector('[id=\"v0.1.0-2026-12-11\"] .release-kind').textContent"),
         "Added",
       );
+      // Region text, not the first bullet — the zh bullets track the EN
+      // order and the media view leads Unreleased in both languages.
       assert.match(
-        await page.evaluate("document.querySelector('.release li').textContent"),
+        await page.evaluate("document.querySelector('.release').textContent"),
         /vector capability/,
         "the English body is restored",
       );
