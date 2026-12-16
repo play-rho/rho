@@ -683,7 +683,11 @@ describe("built website", () => {
     // on lane-nnops; the two entries stack).
     // (The playground media-view entry joins Added and the stdin-move
     // entry joins Changed; 73.69 measured — no ceiling move.)
-    assert.ok(gzipKb("changelog") < 74, "changelog grew past its budget");
+    // 74 -> 76: the merged stack had already crossed the old ceiling (74.36
+    // measured on master before this lane's edit), and the LSP extern-surface
+    // entry joins Added on top (74.70 measured) — the new ceiling keeps
+    // headroom for the next lane instead of passing on a 0.3 margin.
+    assert.ok(gzipKb("changelog") < 76, "changelog grew past its budget");
     assert.ok(gzipKb("interop") < 17, "interop grew past its budget");
     // The playground: CodeMirror 6, the language services shared with the
     // LSP, the completion popup, hover, squiggles, rename, quick fixes, the

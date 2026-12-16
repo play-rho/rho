@@ -6,7 +6,10 @@
  * `${...}` interpolation parts are code, not prose: the token stream folds the
  * whole literal into one StringLit token, so the parts are found by splitting
  * the token's text, and a request inside a part (its `${` and `}` edges
- * included) passes through to the normal completion paths.
+ * included) passes through to the normal completion paths. An extern
+ * declaration's module string is the one other exception: its content is the
+ * wasm import module — a name the document's externs enumerate, which
+ * `completionsAt` completes natively — not prose.
  *
  * This lives beside the protocol handlers rather than inside analysis.ts so
  * the playground's bundle — which ships analysis.ts — pays not a byte for it;
@@ -16,6 +19,7 @@
  */
 import { splitInterpolation } from "@play-rho/compiler";
 import {
+  externModulePrefixAt,
   findTokenAtOffset,
   positionToOffset,
   type AnalysisDoc,
@@ -36,6 +40,10 @@ export function completionRequestInProse(
   }
   const token = findTokenAtOffset(doc.tokens, doc.text, offset);
   if (token === undefined || token.kind !== "StringLit") {
+    return false;
+  }
+  // An extern header's module string: a name position, not prose.
+  if (externModulePrefixAt(doc, offset) !== undefined) {
     return false;
   }
   for (const piece of splitInterpolation(token.text)) {

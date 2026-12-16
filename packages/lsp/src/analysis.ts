@@ -1850,11 +1850,18 @@ export function hoverAt(doc: AnalysisDoc, position: LspPosition): Hover | null {
   }
 
   // An extern declaration hovers like the function it is: the signature plus
-  // the import module it names.
+  // the import module it names, and the host-provided marker saying where
+  // the function comes from and how a run binds it.
   const externDecl = findExternDecl(doc.module, word);
   if (externDecl !== undefined) {
     const sig = doc.analysis?.functions.get(externDecl.name);
-    return { contents: rhoMarkdown(formatExternSignature(externDecl, sig)), range };
+    return {
+      contents: rhoMarkdown(
+        formatExternSignature(externDecl, sig),
+        `extern (host-provided): the compiled module imports \`${externDecl.module}.${externDecl.name}\` and the host supplies the function at instantiation — \`rho run app.rho --extern ${externDecl.module}=shim.mjs\`.`,
+      ),
+      range,
+    };
   }
 
   // Built-in functions: declared names always win (the checker lets a user
@@ -2264,6 +2271,68 @@ function hoverForQualifiedItem(
 // ---------------------------------------------------------------------------
 
 /**
+ * The extern declaration's module-string position at `offset`, when the caret
+ * sits inside the StringLit of an `extern "..."` header: the typed prefix
+ * between the opening quote and the caret, with its start offset. Undefined
+ * everywhere else. Token-based — the nearest token before the literal must be
+ * the `extern` keyword — so it answers mid-edit while the declaration itself
+ * does not parse. The server's prose guard asks the same question to let the
+ * position through: a module string's content is a name the document's
+ * externs enumerate, not prose.
+ */
+export function externModulePrefixAt(
+  doc: AnalysisDoc,
+  offset: number,
+): { prefixStart: number; prefix: string } | undefined {
+  const token = findTokenAtOffset(doc.tokens, doc.text, offset);
+  if (token === undefined || token.kind !== "StringLit") return undefined;
+  // An interpolated literal is an expression context, never a module name.
+  if (token.text.includes("${")) return undefined;
+  const openQuote = token.span.start;
+  const closeQuote = token.span.end - 1;
+  // Strictly between the quotes: after the opening one, at or before the
+  // closing one (the keystroke inserting the last character lands there).
+  if (offset <= openQuote || offset > closeQuote) return undefined;
+  let prev: Token | undefined;
+  for (const tok of doc.tokens) {
+    if (tok.kind === "Eof") break;
+    if (tok.span.end <= openQuote) prev = tok;
+    else break;
+  }
+  if (prev === undefined || prev.kind !== "Extern") return undefined;
+  const prefixStart = openQuote + 1;
+  return { prefixStart, prefix: doc.text.slice(prefixStart, offset) };
+}
+
+/**
+ * The completions for an extern header's module string: the wasm import
+ * module names the document's extern declarations already use, deduped,
+ * each naming the externs that bind it. The module is the extern feature's
+ * namespace segment — there is no `ns::` form, the string literal is the
+ * whole spelling — and a second extern almost always repeats a module an
+ * earlier one introduced (the `--extern env=shim.mjs` namespace).
+ */
+function externModuleCompletions(doc: AnalysisDoc, prefix: string): CompletionItem[] {
+  const users = new Map<string, string[]>();
+  for (const item of doc.module.items) {
+    if (item.kind !== "ExternDecl") continue;
+    if (item.module === "" || item.name === "<error>") continue;
+    const names = users.get(item.module);
+    if (names !== undefined) names.push(item.name);
+    else users.set(item.module, [item.name]);
+  }
+  const items: CompletionItem[] = [];
+  for (const [module, names] of users) {
+    items.push({
+      label: module,
+      kind: CompletionItemKind.Module,
+      detail: `extern module — used by ${names.join(", ")}`,
+    });
+  }
+  return filterByPrefix(items, prefix).map((item) => atRank(RANK_DECL, item));
+}
+
+/**
  * The completion items at `position`: the `.` and `::` trigger completions
  * when the characters before the word resolve to a typed receiver or an enum,
  * and otherwise only what the position can take — types where a type is
@@ -2281,6 +2350,16 @@ export function completionsAt(
   moduleSurface?: (moduleName: string) => CompletionItem[] | undefined,
 ): CompletionItem[] {
   const offset = positionToOffset(doc.text, position);
+
+  // An extern header's module string completes the wasm import modules the
+  // document's externs use — the feature's namespace segment (the module is
+  // the string literal; there is no `ns::` form). Before every other
+  // trigger: the prefix walk-back below would read the string's text as
+  // identifier characters.
+  const externModule = externModulePrefixAt(doc, offset);
+  if (externModule !== undefined) {
+    return externModuleCompletions(doc, externModule.prefix);
+  }
 
   // Walk back across any partial identifier prefix to inspect trigger characters.
   let prefixStart = offset;
@@ -3414,6 +3493,36 @@ function fieldCompletionsOf(doc: AnalysisDoc, structName: string): CompletionIte
 }
 
 /**
+ * The error-recovery guess for a dot position whose receiver the analysis
+ * cannot type: the identifier before the dot matches exactly ONE declared
+ * type's name, case-insensitively — offer that type's member surface (the
+ * one "did you mean this type" guess worth making). One match only: a
+ * second candidate makes the guess a coin toss, and zero matches mean the
+ * receiver names nothing the document declares. Undefined when the shape is
+ * not an identifier or the match is not unique — the caller keeps its
+ * previous answer for those.
+ */
+function membersOfCaseInsensitiveTypeMatch(
+  doc: AnalysisDoc,
+  dotOffset: number,
+): CompletionItem[] | undefined {
+  const receiverToken = findIdentBeforeOffset(doc.tokens, dotOffset);
+  if (receiverToken === undefined) return undefined;
+  const typed = receiverToken.text.toLowerCase();
+  let match: { kind: "struct" | "enum"; name: string } | undefined;
+  for (const item of doc.module.items) {
+    if (item.kind !== "StructDecl" && item.kind !== "EnumDecl") continue;
+    if (item.name === "<error>" || item.name.toLowerCase() !== typed) continue;
+    if (match !== undefined) return undefined;
+    match = { kind: item.kind === "StructDecl" ? "struct" : "enum", name: item.name };
+  }
+  if (match === undefined) return undefined;
+  return match.kind === "struct"
+    ? [...fieldCompletionsOf(doc, match.name), ...implMethodCompletions(doc, match.name)]
+    : implMethodCompletions(doc, match.name);
+}
+
+/**
  * The completions for a `.` at `dotOffset` with the caret at `cursorOffset`:
  * the receiver type's fields and methods, or undefined when the receiver's
  * type is unknown (the caller then offers the general completions). A struct
@@ -3432,7 +3541,19 @@ function dotCompletions(
   const receiver =
     receiverFromContext(doc, cursorOffset) ?? receiverFromLocal(doc, dotOffset);
   if (receiver === undefined) {
-    return constructorCompletionsOnTypeName(doc, dotOffset);
+    // A receiver that names a builtin collection TYPE offers the `Type.new()`
+    // sugar arities — ahead of the recovery guess, so `Array.` keeps its
+    // constructor forms when no local shadows the name.
+    const sugar = constructorCompletionsOnTypeName(doc, dotOffset);
+    if (sugar !== undefined) return sugar;
+    // Error recovery — the receiver could not be typed. An identifier that
+    // is one declared type's name, case-insensitively, completes that type's
+    // members: the one "did you mean this type" guess worth making. Anything
+    // else keeps the answer the position always gave (the general list,
+    // none of them members).
+    const recovered = membersOfCaseInsensitiveTypeMatch(doc, dotOffset);
+    if (recovered !== undefined) return recovered;
+    return undefined;
   }
   if (receiver.kind === "struct") {
     return [
