@@ -1681,6 +1681,45 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+<<<<<<< HEAD
+- The README's std size claims are re-measured rather than inherited:
+  the per-unit `Lines` column and the total (~20,600 across the 34
+  units, up from a drifted ~20,470 — 24 of the 34 cells had drifted,
+  `nn` worst at roughly double its printed size) now carry the counts
+  `wc -l std/*.rho` gives at this tree, each cell to the nearest ten,
+  and the repository-layout table lists `probes/` — the earlier one-off
+  measurement harnesses and the perf-attribution sources the compiler
+  comments cite — which was tracked but invisible in the layout.
+=======
+- Computed-fill pre-sizing: a fresh array plus a counting push loop storing
+  one computed scalar per iteration — the lab fir/fnv fill shape, and every
+  hand-rolled "build a buffer element by element with a known size" loop —
+  now compiles to one exact-capacity allocation plus bounds-proven element
+  stores instead of a doubling push sequence, with the length written once
+  after the loop. The rewrite reuses the preallocating constructors the
+  `Type.new(n)` sugar shipped (no new runtime code) and emits the same
+  bounds-proven store shape the range-analysis elision produces, so the
+  loop hoist and strength reduction treat the rewritten loops like
+  hand-preallocated code; the LCG recurrence unroll, whose law demands the
+  store shape, now composes on the rewritten fills for the first time. The
+  uniform-constant fills keep their one-instruction `memory.fill` (the
+  bulk-fill rewrite is untouched and runs first); heap-valued pushes, moving
+  bounds, guarded bodies and every shape the recognition cannot prove keep
+  their pushes. Measured (same-process interleaved A/B against the
+  pre-lane compiler, checksums bit-identical every call, 2026-12-17 on a
+  contended box — walls provisional, pages exact): peak linear memory fir
+  685 -> 257 pages (-62.5%), fnv 45 -> 17 (-62.2%), luma and mandel
+  unchanged; wall fnv -27%..-55% across five runs (median of medians about
+  -41%), fir negative in every round (-2%..-12%, its fill is ~10% of its
+  runtime), luma and mandel ride the noise band. Module bytes grow where
+  the store loop is inlined and the newly-composing LCG unroll duplicates
+  the fill body (fir 4875 -> 6036 B, fnv 4490 -> 4788 B). Pinned by a new
+  `opt/presize-fires` claimcheck probe and 17 compiler tests (value-
+  identity twin against the push semantics through the LCG unroll's group
+  stores, zero/negative bounds, append-after-fill, and the refusal edges:
+  uniform constants, heap values, second calls, span-written or moving
+  bounds, guarded bodies, non-canonical steps, second fill loops,
+  non-fresh receivers).
 - The std sources spell their bit work through the compiler's integer
   bit intrinsics wherever the old form was an exact hand emulation of
   one: `std/bitset::count` drops its SWAR expansion for one `popcount`
@@ -1699,6 +1738,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   XXH64/CRC-64 check values, the round-tripped codecs — with one
   `popcount` or `shr_u` now one wasm instruction where a multi-instruction
   idiom ran before.
+>>>>>>> master
 - Every runnable rho code card on the site opens in the playground, and
   the documentation pages read like documentation. Each card's bar carries
   a build-time "Run in playground" affordance — guide, examples gallery,
@@ -2662,6 +2702,57 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- The formatter's width law could take effectively forever on deeply
+  nested code. `fmtW` — the value-position printer — rendered a whole
+  statement subtree in its flat attempt just to measure the first line,
+  and when the line broke, rewound and re-rendered everything; a
+  block-like statement nested k levels past the width cost
+  2^(k − the depth where the break starts) renders of the innermost
+  text, so `rho fmt` (and every formatted-form pin) sat for many CPU
+  minutes on a deep `if` chain — the stress seed the compiler fuzz
+  tripped on at seed 2, a 100-level `if` nest, where it hung for good
+  and no seed past it ever ran. The render is now memoized: a call is
+  keyed by node identity, its four layout arguments and the comment
+  cursor at entry, and the exit cursor rides beside the text, so the
+  retry reuses the flat attempt's exact answer and cursor instead of
+  recomputing them. Pure caching — the output is unchanged (an identity
+  and idempotence check over all 251 tracked `.rho` files is
+  byte-identical before and after the memo) — and the seed's 100-level
+  source formats in about 2 ms where the pre-fix formatter was still
+  running at 14 CPU-minutes.
+- The compiler fuzz never learned the corpus's clock externs. mut mode
+  mutates every example and demo source, and
+  `examples/62-extern-clock.rho` joins that corpus with its
+  `extern "rho_clock"` declarations intact — the harness instantiated
+  mutated modules host-free, so every such seed died on the engine's
+  missing-import error (the two failures the first post-fix fuzz run
+  surfaced, seeds 95 and 784, both mutations of that example). The
+  runner — the worker and the direct path alike — now binds a
+  deterministic clock for modules that declare the pair: constants, not
+  the wall clock, so the harness's nondeterminism oracle keeps its
+  meaning and a mutated clock-reading program is judged by the same law
+  as any other program. The full seeded fuzz now answers 4000 seeds in
+  ~20 s: 4333 programs executed, 4069 formatter structural checks,
+  1747 semantic oracles, zero failures.
+- The csvjson suite's UTF-8 decoder test came out of the decoder-gap days
+  as a `describe.skip` and stayed skipped after the gap closed — a test
+  that tested nothing, describing a rejection (`(lead < 0xED)` binding
+  the whole U+F000..U+FFFF range) the decoder has not done since the
+  three-byte branch started testing the ED lead by equality (pinned in
+  the compiler's e2e and strings suites). It runs again, unskipped, and
+  pins the clean path end to end through `demo/csvjson`: a BOM-led
+  document decodes the mark as the one scalar U+FEFF, std/csv's
+  leading-mark law (`bytesio::bomSkip`) drops it, and the header parses
+  clean. The neighboring mangled-BOM case's comment no longer says the
+  replacement run is "what readLine produces" — that was the old
+  decoder's voice; today it is the other leading-mark spelling
+  `bomSkip` names. The same sweep retired the voice everywhere else it
+  survived: the BOM comments of `std/tests/csv_api.rho` and
+  `std/tests/bytesio_api.rho` ("what readLine produces / leaves") and
+  `demo/rholex/rholex.rho`'s lexer note ("a known decoder gap,
+  reported upstream") now describe today's decoder — the raw mark
+  arrives as the one scalar U+FEFF, and the replacement run is
+  `bomSkip`'s other spelling of a leading mark.
 - The temp-local coalescing pass's read enumeration missed the three SIMD
   IR kinds the `V128` landing added — the one pass whose private switches
   the sweep did not cover. The pass's own mirror law ("the operand kinds

@@ -1102,7 +1102,7 @@ playground imports the same module, so the browser editor and the server cannot 
 
 ### The standard library
 
-`std/` is 34 units of verified rho — ~20,470 lines, every public
+`std/` is 34 units of verified rho — ~20,600 lines, every public
 function tested through the real compiler by a driver in `std/tests/`
 whose exact stdout `tools/std.test.mjs` asserts, against values
 recomputed independently in JavaScript (BigInt for i64, bit views for
@@ -1112,39 +1112,39 @@ ends its header with a `// version:` line and a determinism statement.
 
 | Unit | Lines | What it is |
 | --- | --- | --- |
-| `inflate` | ~1,800 | the complete DEFLATE codec: decompression (RFC 1951: stored, fixed and dynamic Huffman, LZ77) with zlib (RFC 1950, Adler-32) and gzip (RFC 1952, CRC-32 + ISIZE) wrappers and strict positioned errors, plus compression — a greedy LZ77 hash-chain matcher feeding stored, fixed- and dynamic-Huffman encodings, best-of size law, wired into the PNG encoder |
-| `image` | ~1,020 | PNG and PPM images in pure rho: `decodePng` (bit depth 8 — gray, gray+alpha, RGB, RGBA, palette — all five de-filter steps, CRC-32 verified, IDATs inflated through `std/inflate`) and `encodePng` (the unit's own LZ77/Huffman DEFLATE), `readPpm`/`writePpm`, and the pixel ops `toGray`/`resizeBilinear`/`crop`/`flipH`/`flipV`/`convolve3x3` |
-| `json` | ~2,000 | The JSON tree, exact number law, canonical serializer, structural equality, positioned errors |
-| `math` | ~1,390 | exp/ln/log/pow/sin/cos/tan/asin/acos/atan/atan2/sqrt, the hyperbolic family (expm1/sinh/cosh/tanh), and an exact-significand fmod in pure rho (fdlibm-family algorithms), validated against the host libm with stated ulp bounds |
+| `inflate` | ~1,810 | the complete DEFLATE codec: decompression (RFC 1951: stored, fixed and dynamic Huffman, LZ77) with zlib (RFC 1950, Adler-32) and gzip (RFC 1952, CRC-32 + ISIZE) wrappers and strict positioned errors, plus compression — a greedy LZ77 hash-chain matcher feeding stored, fixed- and dynamic-Huffman encodings, best-of size law, wired into the PNG encoder |
+| `image` | ~1,030 | PNG and PPM images in pure rho: `decodePng` (bit depth 8 — gray, gray+alpha, RGB, RGBA, palette — all five de-filter steps, CRC-32 verified, IDATs inflated through `std/inflate`) and `encodePng` (the unit's own LZ77/Huffman DEFLATE), `readPpm`/`writePpm`, and the pixel ops `toGray`/`resizeBilinear`/`crop`/`flipH`/`flipV`/`convolve3x3` |
+| `json` | ~2,040 | The JSON tree, exact number law, canonical serializer, structural equality, positioned errors |
+| `math` | ~1,460 | exp/ln/log/pow/sin/cos/tan/asin/acos/atan/atan2/sqrt, the hyperbolic family (expm1/sinh/cosh/tanh), and an exact-significand fmod in pure rho (fdlibm-family algorithms), validated against the host libm with stated ulp bounds |
 | `simd` | ~200 | total one-line wrappers over the language's `V128` vector ops: the f32x4 arithmetic family, i32x4 add/sub/mul, the lane-blind and/or/xor, and the window load/store pairs (checked and `+Unchecked`) over `Array[f32]`, `Array[i32]` and `Bytes` |
-| `parse` | ~970 | `parseI32`/`parseI64` (radix-aware) and `parseF64` — bit-exact decimal-to-double |
-| `ini` | ~850 | INI parser and writers, last-value-wins, round-trip fixed point |
-| `csv` | ~590 | RFC 4180-shaped parser over byte ranges, strict positioned errors |
-| `text` | ~950 | substring/split/join/trim/replace/search (indexOf and indexOfFrom, occurrence counting), ASCII and Latin-1 case mapping, code-point compare and reverse, full RFC 3629 UTF-8 validation, an incremental UTF-8 feed for stream-shaped inputs, and UTF-16/Latin-1 conversion (lone surrogates and out-of-range code points are errors at their index, never corruption) |
-| `bigint` | ~440 | exact 30-bit-limb decimal arithmetic (what json and fmt share) |
-| `hash` | ~560 | FNV-1a 32/64, CRC-32, CRC-64 (ECMA-182), Adler-32, XXH64, SipHash-2-4 — canonical digests on published vectors |
-| `fmt` | ~400 | width/precision/alignment/sign/radix formatting; fixed-point f64 bit-identical to `toFixed` |
-| `bits` | ~400 | MSB/LSB bit-level readers and writers over `Bytes` |
-| `bytesio` | ~390 | endian-aware readers and writers for every width |
+| `parse` | ~910 | `parseI32`/`parseI64` (radix-aware) and `parseF64` — bit-exact decimal-to-double |
+| `ini` | ~820 | INI parser and writers, last-value-wins, round-trip fixed point |
+| `csv` | ~570 | RFC 4180-shaped parser over byte ranges, strict positioned errors |
+| `text` | ~1,130 | substring/split/join/trim/replace/search (indexOf and indexOfFrom, occurrence counting), ASCII and Latin-1 case mapping, code-point compare and reverse, full RFC 3629 UTF-8 validation, an incremental UTF-8 feed for stream-shaped inputs, and UTF-16/Latin-1 conversion (lone surrogates and out-of-range code points are errors at their index, never corruption) |
+| `bigint` | ~450 | exact 30-bit-limb decimal arithmetic (what json and fmt share) |
+| `hash` | ~580 | FNV-1a 32/64, CRC-32, CRC-64 (ECMA-182), Adler-32, XXH64, SipHash-2-4 — canonical digests on published vectors |
+| `fmt` | ~600 | width/precision/alignment/sign/radix formatting; fixed-point f64 bit-identical to `toFixed` |
+| `bits` | ~340 | MSB/LSB bit-level readers and writers over `Bytes` |
+| `bytesio` | ~440 | endian-aware readers and writers for every width |
 | `case` | ~960 | Unicode's simple one-to-one case mappings over the Latin-1, Latin Extended-A/B, Greek and Cyrillic blocks (394 upper and 405 lower pairs from UnicodeData), binary-searched over spec-pinned tables; the opt-in half of the byte-range case rule std/text states |
-| `bitset` | ~310 | word-packed sets with range and set operations |
-| `base64` | ~280 | RFC 4648 encode/decode with strict errors |
+| `bitset` | ~320 | word-packed sets with range and set operations |
+| `base64` | ~250 | RFC 4648 encode/decode with strict errors |
 | `deque` | ~250 | ring-buffer double-ended queue |
-| `random` | ~240 | xoshiro256** seeded by splitmix64, exact 53-bit floats, unbiased bounded integers, and the distributions on top: Marsaglia polar gaussians (pair and single), exponential inverse-CDF draws, Bernoulli trials and Fisher-Yates shuffles |
-| `sort` | ~300 | stable bottom-up merge sort, binary search (an index or None) and its bounds, dedup, reverse/fill/retain/concat/slice/copy |
+| `random` | ~380 | xoshiro256** seeded by splitmix64, exact 53-bit floats, unbiased bounded integers, and the distributions on top: Marsaglia polar gaussians (pair and single), exponential inverse-CDF draws, Bernoulli trials and Fisher-Yates shuffles |
+| `sort` | ~320 | stable bottom-up merge sort, binary search (an index or None) and its bounds, dedup, reverse/fill/retain/concat/slice/copy |
 | `pqueue` | ~150 | binary heap over a caller ordering |
-| `omap` | ~230 | ordered map: key-sorted arrays over a caller ordering, O(log n) lookups |
+| `omap` | ~220 | ordered map: key-sorted arrays over a caller ordering, O(log n) lookups |
 | `hex` | ~140 | hex encode/decode |
-| `checked` | ~250 | Option-returning checked arithmetic plus the wrapping and saturating forms for i32/i64, laws pinned at every documented boundary |
+| `checked` | ~290 | Option-returning checked arithmetic plus the wrapping and saturating forms for i32/i64, laws pinned at every documented boundary |
 | `time` | ~560 | `Duration` with checked and saturating arithmetic, civil date/time conversion exact across leap years, strict RFC 3339 formatting and parsing |
-| `props` | ~420 | seeded property-based testing: generators with shrinking (integers toward 0, arrays shorter), a `check` runner reporting the shrunk minimal case |
+| `props` | ~380 | seeded property-based testing: generators with shrinking (integers toward 0, arrays shorter), a `check` runner reporting the shrunk minimal case |
 | `bench` | ~130 | a batching benchmark harness on the host clock: a closure run in batches, min/lower-median/total spans and ns-per-op figures, measurement only |
 | `clock` | ~130 | the host clock through the `rho_clock` externs: monotonic `Instant` spans, wall epoch ms/seconds, the RFC 3339 stamp of now through std/time |
-| `wav` | ~340 | strict PCM WAVE read and canonical write, 8/16/24/32-bit, 1..8 channels, exact both ways |
-| `audio` | ~940 | f32 clips over the wav/dsp layer: mix/mixInto with the clip law, stereo helpers, gain/normalize, linear and exponential fades with exact endpoints, rms/peak/dBFS metering, linear-interpolation resample, concat, sine/square/saw/triangle generators and a linear ADSR, feedback echo and tanh soft clip, and the wav and dsp bridges |
+| `wav` | ~350 | strict PCM WAVE read and canonical write, 8/16/24/32-bit, 1..8 channels, exact both ways |
+| `audio` | ~890 | f32 clips over the wav/dsp layer: mix/mixInto with the clip law, stereo helpers, gain/normalize, linear and exponential fades with exact endpoints, rms/peak/dBFS metering, linear-interpolation resample, concat, sine/square/saw/triangle generators and a linear ADSR, feedback echo and tanh soft clip, and the wav and dsp bridges |
 | `dsp` | ~310 | audio analysis over Array[f64]: iterative radix-2 FFT/iFFT over parallel re/im arrays, Hann window, magnitude spectra, direct convolution, RBJ low/high-pass biquads in the documented coefficient form |
-| `video` | ~400 | strict y4m demuxing for analysis (C420/C420mpeg2/Cmono, one frame rate, positioned errors), per-frame Y/U/V plane copies, mean luma, and the global frame-difference motion score |
-| `nn` | ~760 | neural-network operators over row-major f32 matrices: i-k-j matmul (plus a bit-identical blocked twin), transpose, the elementwise family, sigmoid/tanh/row-stable softmax, argmax/sum/mean/mse, the dense layer, k x k conv2d (valid and same) and the 2x2 max pool, and the seeded xavier/he init pair over std/random's state-passing streams |
+| `video` | ~410 | strict y4m demuxing for analysis (C420/C420mpeg2/Cmono, one frame rate, positioned errors), per-frame Y/U/V plane copies, mean luma, and the global frame-difference motion score |
+| `nn` | ~1,500 | neural-network operators over row-major f32 matrices: i-k-j matmul (plus a bit-identical blocked twin), transpose, the elementwise family, sigmoid/tanh/row-stable softmax, argmax/sum/mean/mse, the dense layer, k x k conv2d (valid and same) and the 2x2 max pool, and the seeded xavier/he init pair over std/random's state-passing streams |
 | `test` | ~290 | a suite runner with per-type equality assertions, ULP-based float approximation, and an exit code for CI |
 
 An unused unit contributes nothing: dead-code elimination runs per
@@ -1213,6 +1213,7 @@ packages/vscode    VS Code extension
 packages/site      Website, published to GitHub Pages
 bench/             Benchmark runner
 lab/               The performance lab: the kernel suite in rho/Rust/JavaScript, `pnpm bench`, results in lab/results/
+probes/            The earlier one-off measurement harnesses (wasm size, time, peak memory per program) and the perf-attribution sources the compiler comments cite
 tools/             Shared build helpers and the tests for examples/, demo/ and this file
 spec/              Language overview
 ```

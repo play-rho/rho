@@ -1313,11 +1313,11 @@ fn printToken(t: srcin::SrcText, tok: Tok) {
 pub fn lexAll(t: srcin::SrcText) -> i32 {
   let mut c = Cursor { pos: 0, line: 1, lineStart: 0 };
   // A UTF-8 BOM at the very start is an encoding mark, not source:
-  // skip it like the compiler's lexer does. Through readLine the
-  // runtime's UTF-8 decoder turns the mark into three U+FFFD
-  // characters (a known decoder gap, reported upstream), so the
-  // mangled form is a mark too. Either way the bytes count toward
-  // line 1's columns.
+  // skip it like the compiler's lexer does. Through readLine the mark
+  // arrives as the one scalar U+FEFF; the run of three U+FFFD — the
+  // pre-fix decoder's spelling of it — is a mark too under
+  // bytesio::bomSkip. Either way the bytes count toward line 1's
+  // columns.
   let bom = bytesio::bomSkip(t.src);
   if bom > 0 {
     c = advance(t.src, c, bom);

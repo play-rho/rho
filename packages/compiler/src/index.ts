@@ -11,6 +11,7 @@ import { inlineFunctions } from "./inline.js";
 import { elideBoundsChecks } from "./bounds.js";
 import { rewriteBulkFills } from "./bulkfill.js";
 import { rewriteBulkCopies } from "./bulkcopy.js";
+import { presizeComputedFills } from "./presize.js";
 import { unrollLcgRecurrences } from "./lcgunroll.js";
 import { unrollCountingLoops } from "./unroll.js";
 import { hoistInvariantAccess } from "./hoist.js";
@@ -146,6 +147,13 @@ function compileChecked(
   // names ARE its bounds proof) and emits an ordinary borrowed runtime call
   // for rc-insert, so it sits in the same window as the bulk-fill rewrite.
   rewriteBulkCopies(ir);
+  // Computed-fill pre-sizing trades a counting push loop's doubling sequence
+  // for one exact-capacity constructor plus bounds-proven element stores
+  // (see presize.ts). It runs AFTER the bulk-fill rewrite (a uniform-constant
+  // fill keeps its one-instruction memory.fill; the computed shapes this pass
+  // takes are exactly the ones bulkfill refuses) and BEFORE rc-insert, whose
+  // borrowed-call fold treats the rewritten stores like any elided set.
+  presizeComputedFills(ir);
   unrollLcgRecurrences(ir);
   // The counting-loop 2x unroll sits before rc-insert (like the LCG rewrite):
   // the two body copies are ordinary code to rc-insert, and the hoist,

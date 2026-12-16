@@ -1071,7 +1071,7 @@ carry their section number instead of a duplicate entry.
 | 6 | No struct update syntax: `P { x: 7, ..base }` -> `error[E0100]: expected field name, found '..'` | examples/38-leaderboard.rho:104 rebuilds `Row` field by field; examples/45's unwrap fallbacks spell `Matrix { rows: 1, cols: 1, data: [0.0] }` five times | sugar | S |
 | 7 | No mutating methods on user types (`mut self`): std's containers must return themselves, so the std teaches a second, value-returning collection paradigm beside the builtin Array's in-place one | std/deque.rho, std/pqueue.rho, std/omap.rho (`totals = omap::omapInsert(totals, ...)`); examples/35-print-queue.rho:46-70 — the `Filed` struct exists only to ferry two updated containers back | burden | L (memory model: RC discipline for mutating methods on user structs) |
 | 8 | `std/math` has no named pi: every example spells `math::acos(-1.0)` | examples/34-pendulum-table.rho:17, examples/36-sine-tone.rho:40, examples/41-audio-spectrum.rho:24 | burden | S |
-| 9 | No runnable showcase for `extern` declarations: the language and `rho run --extern` support them fully, but an example with externs cannot run in the suite (tools/examples.test.mjs:30-38 instantiates with clock-only imports), so the interop story lives in prose where repo law says examples are the showcase | `grep -rn extern examples/` finds nothing but std/clock's own unit; spec/overview.md §7 carries the law | toolchain | S–M (one examples/extern project + a harness that supplies its shim) |
+| 9 | No runnable showcase for `extern` declarations: the language and `rho run --extern` support them fully, but an example with externs cannot run in the suite (tools/examples.test.mjs:30-38 instantiates with clock-only imports), so the interop story lives in prose where repo law says examples are the showcase | `grep -rn extern examples/` finds nothing but std/clock's own unit; spec/overview.md §7 carries the law | toolchain | S–M (one examples/extern project + a harness that supplies its shim) *(done — examples/62-extern-clock.rho declares the two `rho_clock` externs itself and runs in the suite; the harness grew the `// externs:` metadata header and binds each named namespace from a host-side table (`tools/examples.test.mjs`), landed with the 2026-12-17 std-coverage wave.)* |
 | 10 | `Bytes` has no concatenation outside `std/bytesio::extendFrom` (`a + b` -> `error[E0200]: operator '+' requires numeric operands, found 'Bytes' and 'Bytes'`), and no writer exists for `std/video` | pre-rewrite examples/42 hand-rolled `concat`/`ascii`/`bytesOf` (~55 lines) to build a y4m stream; std/video.rho:145-386 exports read-side only | sugar + std coverage | M (video writer; the Bytes op is optional if extendFrom is the blessed path) |
 
 Already registered above, re-confirmed by this pass: `loop` as an infinite-loop spelling
@@ -1082,9 +1082,11 @@ line and end of input are indistinguishable through `readLine()` is the same wal
 examples index into arrays to print them — examples/11-printing.rho:17-19); §6's
 Option/Result combinators (row 2); §10's linter rows.
 
-Coverage note from the same audit, not gap rows: `std/bits`, `std/bitset`, `std/checked`,
-`std/hex`, `std/ini`, `std/props`, `std/test` and `std/time` have no showcased example
-(the examples teach 26 of the 34 units; each of these is an S-sized example away from
-coverage). `panic` is deliberately unexampled — the suite only runs green programs, and
+Coverage note from the same audit — closed the same day: `std/bits`, `std/bitset`,
+`std/checked`, `std/hex`, `std/ini`, `std/props`, `std/test` and `std/time` had no
+showcased example then (the examples taught 26 of the 34 units); examples/54..61 now
+showcase each of them, and with `std/bigint` covered by examples/odds the examples teach
+all 34 units (`tools/examples.test.mjs` compiles and runs every one).
+`panic` is deliberately unexampled — the suite only runs green programs, and
 the style guide reserves panic for broken invariants, so there is nothing honest to
 showcase; the runtime-failure shapes are pinned by probes instead.
