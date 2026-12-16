@@ -997,6 +997,31 @@ pin 断言两者。
 机制：任何把 `{env: {scale: ...}}` 并入其导入对象的宿主（node:wasi、
 浏览器垫片、自定义嵌入器）都能完成回调往返。
 
+### 主机时钟
+
+rho 唯一指定认可的 extern 命名空间是时钟。`std/time` 保持纯算术——每个函数都
+只是显式数值之间的转换——而 `std/clock` 就是其头注释许诺的那个单元：两个 extern
+落在 `rho_clock` 下，`monotonicMs` 与 `wallEpochMs`，都是 `-> f64` 毫秒（单调钟
+来自进程级、无意义的起点；墙钟来自 Unix 纪元），包装成有类型的值——跨度用
+`Instant`，打点用 `epochMs`/`epochSeconds`，此刻的 RFC 3339 戳经 std/time 的
+格式化器给出——`std/bench` 则在这个读数上为闭包的各批次计时。哪些宿主提供这一对：
+
+- `rho run`——默认即有，无需旗标：内置组把两个函数绑到 `performance.now()` 与
+  `Date.now()`。`--extern rho_clock=<module.mjs>` 整组替换；`rho run --wasmtime`
+  会在启动前拒绝读时钟的模块，并点名被拒绝的那对导入。
+- 经编译器运行路径的浏览器宿主——站点的运行 worker 与导出调用只为声明了该组
+  的模块绑定同一对（`@play-rho/compiler` 的 `rhoClockImports` /
+  `rhoClockGroupFor`；映射法则与 CLI 相同：先精确字段名，再取 extern 的
+  `file::` 限定之后的裸名）。
+- 其余一切——裸 `wasmtime run`、裸 node:wasi、`rho test` 的进程内引擎、未选择
+  加入的 glue 宿主——都会在实例化时以缺失导入的错误拒绝读时钟的模块，错误点名
+  `rho_clock.*`：与每个 extern 给出的同样响亮、具名的拒绝。没有任何路径会读到
+  一个静默为零的时钟。
+
+纯净性与任何 extern 相同：只有可达 extern 点名 `rho_clock` 的源才携带该导入，
+因此从不读时钟的程序在任何宿主上实例化时都不带时钟组，而导入了 std/clock 却
+从不调用它的模块也不携带任何东西。
+
 ### 浏览器方案
 
 浏览器宿主不 polyfill WASI。它提供用到的表面——

@@ -301,11 +301,12 @@ describe("built website", () => {
     const headingHash = createHash("sha256").update(enHeadings.join("\n")).digest("hex").slice(0, 16);
     assert.equal(
       headingHash,
-      // c203c21a31ce6855: the 36 headings of spec/overview.md as of the
-      // lane-speci18n translation. When the English headings change, this
-      // fails with the full list below — update spec/zh/overview.md to
-      // match, then re-pin the hash.
-      "c203c21a31ce6855",
+      // ce034b34ba6e370a: the 37 headings of spec/overview.md — the 36 the
+      // lane-speci18n translation pinned plus "The host clock", the section
+      // lane-clock added (its zh translation went in with the re-pin). When
+      // the English headings change, this fails with the full list below —
+      // update spec/zh/overview.md to match, then re-pin the hash.
+      "ce034b34ba6e370a",
       `spec/overview.md's headings changed — sync spec/zh/overview.md against:\n${enHeadings.join("\n")}`,
     );
 
@@ -780,8 +781,9 @@ describe("built website", () => {
     // past the round number (30.08 measured); the budget tracks.
     // 31 -> 33: 45-nn-train joins it (31.8 measured on lane-nnops).
     // (46-picture-ppm joins the gallery payload too; 32.79 measured —
-    // no ceiling move.)
-    assert.ok(gzipKb("examples") < 33, "examples grew past its budget");
+    // no ceiling move. 47-clock-bench then joins as well: 33.19 measured
+    // on the merged tree with both cards riding — 33 -> 34.)
+    assert.ok(gzipKb("examples") < 34, "examples grew past its budget");
     assert.ok(gzipKb("spec") < 29, "spec grew past its budget");
     assert.ok(gzipKb("spec-style") < 5, "spec-style grew past its budget");
     // 23 -> 24: the audio and nn units join the generated reference
