@@ -332,7 +332,9 @@ describe("csvjson reference law", () => {
       header: ["a", "b"],
       rows: [["1", "2"]],
     });
-    // Mangled BOM (what readLine produces from EF BB BF) is skipped.
+    // A run of U+FFFD replacements — bomSkip's "other spelling" of a
+    // leading mark, and what the pre-fix decoder produced from EF BB BF —
+    // is skipped like the real BOM.
     const mangled = Buffer.concat([
       Buffer.from([0xef, 0xbf, 0xbd, 0xef, 0xbf, 0xbd, 0xef, 0xbf, 0xbd]),
       Buffer.from("a,b\n1,2\n", "utf8"),
@@ -423,19 +425,19 @@ describe("csvjson malformed input", () => {
   }
 });
 
-// ------------------------------------------- known compiler gap (skip) --
+// ---------------------------------------------------- BOM + UTF-8 decoding --
 
-describe.skip("known compiler gap: UTF-8 decoder rejects U+FEFF and U+F000..U+FFFF", () => {
-  it("decodes a BOM and high three-byte scalars as one char each", async () => {
-    // The runtime decoder's three-byte branch excludes surrogates with
-    // `(lead < 0xED) || (cont1 < 0xA0)`, but the lead test must be
-    // equality (only 0xED encodes surrogates), so EF BB..BF — the whole
-    // U+F000..U+FFFF range, including the BOM U+FEFF — is rejected and
-    // arrives as three U+FFFD characters. readLine keeps the raw
-    // bytes (str_len == 5 for a BOM plus two chars), and charsCount()
-    // reports 5 for 3 characters. When the decoder is fixed, this test
-    // documents the expectation: EF BB BF 61 62 is U+FEFF "ab" — 3
-    // characters, char 0 scalar 0xFEFF.
+describe("the UTF-8 decoder decodes a BOM and high three-byte scalars as one char each", () => {
+  it("a BOM-led CSV header parses once the decoder and std/csv's bomSkip agree", async () => {
+    // Formerly a describe.skip for a real compiler gap: the runtime
+    // decoder's three-byte branch spelled its surrogate exclusion
+    // `(lead < 0xED) | (cont1 < 0xA0)`, wrongly rejecting the whole
+    // U+F000..U+FFFF range (BOM included) as three U+FFFD characters.
+    // The decoder now tests the ED lead by equality (`b != 0xED`,
+    // pinned in packages/compiler/test/e2e.test.ts and
+    // strings.test.ts), the BOM arrives as the one scalar U+FEFF, and
+    // std/csv's leading-BOM law (bytesio::bomSkip) drops it — so a
+    // BOM-led document parses to the clean header below.
     const encoder = new TextEncoder();
     const project = compileProject(
       readFileSync(join(demoDir, "csvjson", "main.rho"), "utf8"),

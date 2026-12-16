@@ -124,9 +124,10 @@ fn main() -> i32 {
   println("pkend=${bytesio::peek(b, 6)} ${bytesio::peek(b, 99)} ${bytesio::peek(b, 0 - 1)}");
   println("pkempty=${bytesio::peek(Bytes.new(), 0)}");
 
-  // bomSkip: the real mark, the replacement-character run readLine
-  // leaves of it, both in sequence, and every partial tail (the answer
-  // is the offset the parser starts at).
+  // bomSkip: the real mark, the replacement-character run bomSkip
+  // treats as its other spelling (the pre-fix decoder's output), both
+  // in sequence, and every partial tail (the answer is the offset the
+  // parser starts at).
   println("bs=${bytesio::bomSkip(Bytes.new())}"); // empty: 0
   println("bs=${bytesio::bomSkip(mk(1, 0xEF, 0, 0, 0, 0, 0))}"); // lone lead: 0
   println("bs=${bytesio::bomSkip(mk(3, 0xEF, 0xBB, 0x00, 0, 0, 0))}"); // EF BB, wrong tail: 0
