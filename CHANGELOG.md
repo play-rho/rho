@@ -1681,7 +1681,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
-<<<<<<< HEAD
 - The README's std size claims are re-measured rather than inherited:
   the per-unit `Lines` column and the total (~20,600 across the 34
   units, up from a drifted ~20,470 — 24 of the 34 cells had drifted,
@@ -1690,7 +1689,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   and the repository-layout table lists `probes/` — the earlier one-off
   measurement harnesses and the perf-attribution sources the compiler
   comments cite — which was tracked but invisible in the layout.
-=======
 - Computed-fill pre-sizing: a fresh array plus a counting push loop storing
   one computed scalar per iteration — the lab fir/fnv fill shape, and every
   hand-rolled "build a buffer element by element with a known size" loop —
@@ -1738,7 +1736,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   XXH64/CRC-64 check values, the round-tripped codecs — with one
   `popcount` or `shr_u` now one wasm instruction where a multi-instruction
   idiom ran before.
->>>>>>> master
 - Every runnable rho code card on the site opens in the playground, and
   the documentation pages read like documentation. Each card's bar carries
   a build-time "Run in playground" affordance — guide, examples gallery,
