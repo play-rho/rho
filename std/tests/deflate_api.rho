@@ -1,0 +1,191 @@
+// std/inflate test driver 4: the LZ77/Huffman compressor. Every size class
+// round-trips through all three encodings and both wrappers (fixed,
+// dynamic, stored best-of, zlib, gzip), the best-of law is checked against
+// sizes the JS side predicts from the format, and the cross-check streams
+// (the empty-block escapes, a one-byte escape, long runs, the 32 KiB
+// window edge, a mixed corpus) travel to the JS side as base64 lines for
+// Node's zlib to inflate byte for byte — the compressed bytes are rho's
+// own choice, the DECOMPRESSED bytes are the twin's law.
+// One line per size: "n=<n> c=<kind> z=<len> f=<len> d=<len> b=<len>
+// rt=true", then the named cross-check lines.
+import "../base64.rho";
+import "../inflate.rho";
+
+// -- small helpers --------------------------------------------------------
+
+fn bytesEq(a: Bytes, b: Bytes) -> bool {
+  if a.len() != b.len() {
+    return false;
+  }
+  let mut i = 0;
+  while i < a.len() {
+    if a[i] != b[i] {
+      return false;
+    }
+    i += 1;
+  }
+  true
+}
+
+fn unwrapEq(r: Result[Bytes, inflate::InflateErr], want: Bytes) -> bool {
+  match r {
+    Result::Ok(b) => bytesEq(b, want),
+    Result::Err(_) => false,
+  }
+}
+
+fn b64(b: Bytes) -> string {
+  base64::encode(b)
+}
+
+// -- deterministic corpora ------------------------------------------------
+
+// English-ish ASCII text: 2-9 letter words over a-z, space-separated, one
+// word in eight the repeated "the" — plentiful matches, skewed code
+// frequencies. The JS twin regenerates it draw for draw.
+fn textBytes(n: i32, seed0: i64) -> Bytes {
+  let out: Bytes = Bytes.new(n);
+  let mut seed = seed0;
+  let mut wordLen = 0;
+  let mut i = 0;
+  while i < n {
+    if wordLen == 0 {
+      if i > 0 {
+        out.push(32);
+        i += 1;
+        if i >= n {
+          break;
+        }
+      }
+      seed = seed * 1103515245 + 12345;
+      if seed >> 8 & 7 == 0 && i + 3 <= n {
+        out.push(116);
+        out.push(104);
+        out.push(101);
+        wordLen = 0;
+        i += 3;
+      } else {
+        wordLen = 2 + (seed >> 16 & 7) as i32;
+      }
+    } else {
+      seed = seed * 1103515245 + 12345;
+      out.push(97 + (seed >> 16 & 25) as i32);
+      wordLen -= 1;
+      i += 1;
+    }
+  }
+  out
+}
+
+// Pseudo-random bytes (the incompressible corpus; the stored path wins
+// these, and the sizes cross deflateStoreRaw's 65535-byte block edges).
+fn lcgBytes(n: i32, seed0: i64) -> Bytes {
+  let out: Bytes = Bytes.new(n);
+  let mut seed = seed0;
+  let mut i = 0;
+  while i < n {
+    seed = seed * 1103515245 + 12345;
+    out.push((seed >> 16 & 255) as i32);
+    i += 1;
+  }
+  out
+}
+
+// One run of a single byte: maximum-length overlapping matches at
+// distance 1 (the 258-byte cap exercised end to end).
+fn runsBytes(n: i32, v: i32) -> Bytes {
+  let out: Bytes = Bytes.new(n);
+  let mut i = 0;
+  while i < n {
+    out.push(v);
+    i += 1;
+  }
+  out
+}
+
+// The window-edge corpus: 32768 bytes of text followed by an exact copy,
+// so the best matches for the second half sit at distance exactly 32768 —
+// the largest the format allows — and anything beyond it must fall back
+// to in-window matches or literals.
+fn windowEdge() -> Bytes {
+  let half = textBytes(32768, 99);
+  let out: Bytes = Bytes.new(65536);
+  let mut i = 0;
+  while i < 65536 {
+    out.push(half[i % 32768]);
+    i += 1;
+  }
+  out
+}
+
+// -- the size law ---------------------------------------------------------
+
+fn one(n: i32) -> string {
+  "n=${n}"
+}
+
+fn main() -> i32 {
+  let sizes: Array[i32] = [
+    0,
+    1,
+    2,
+    3,
+    4,
+    55,
+    56,
+    63,
+    64,
+    127,
+    128,
+    255,
+    256,
+    1000,
+    4095,
+    4096,
+    10000,
+    65534,
+    65535,
+    65536,
+    65537,
+    131072,
+  ];
+  let mut si = 0;
+  while si < sizes.len() {
+    let n = sizes[si];
+    // The text corpus: compressible, so the Huffman paths carry it.
+    let t = textBytes(n, 7);
+    let z = inflate::zlibCompress(t);
+    let f = inflate::deflateFixedRaw(t);
+    let d = inflate::deflateDynamicRaw(t);
+    let b = inflate::deflateRaw(t);
+    let g = inflate::gzipCompress(t);
+    let rt = unwrapEq(inflate::inflateZlib(z), t) && unwrapEq(inflate::inflateRaw(f), t) &&
+      unwrapEq(inflate::inflateRaw(d), t) &&
+      unwrapEq(inflate::inflateRaw(b), t) &&
+      unwrapEq(inflate::inflateGzip(g), t);
+    println("n=${n} c=text z=${z.len()} f=${f.len()} d=${d.len()} b=${b.len()} rt=${rt}");
+    // The random corpus: stored blocks, window-edge sizes.
+    let r = lcgBytes(n, 11);
+    let z2 = inflate::zlibCompress(r);
+    let f2 = inflate::deflateFixedRaw(r);
+    let d2 = inflate::deflateDynamicRaw(r);
+    let b2 = inflate::deflateRaw(r);
+    let rt2 = unwrapEq(inflate::inflateZlib(z2), r) && unwrapEq(inflate::inflateRaw(f2), r) &&
+      unwrapEq(inflate::inflateRaw(d2), r) &&
+      unwrapEq(inflate::inflateRaw(b2), r);
+    println("n=${n} c=rand z=${z2.len()} f=${f2.len()} d=${d2.len()} b=${b2.len()} rt=${rt2}");
+    si += 1;
+  }
+  // -- cross-check streams (Node's zlib is the oracle) --------------------
+  println("x1000=" + b64(inflate::zlibCompress(textBytes(1000, 7))));
+  println("g1000=" + b64(inflate::gzipCompress(textBytes(1000, 7))));
+  println("f0=" + b64(inflate::deflateFixedRaw(Bytes.new())));
+  println("d0=" + b64(inflate::deflateDynamicRaw(Bytes.new())));
+  let one1 = Bytes.new(1);
+  one1.push(97);
+  println("d1=" + b64(inflate::deflateDynamicRaw(one1)));
+  println("rlc=" + b64(inflate::deflateDynamicRaw(runsBytes(3000, 90))));
+  println("w64=" + b64(inflate::zlibCompress(windowEdge())));
+  println("xmix=" + b64(inflate::zlibCompress(textBytes(600, 21))));
+  0
+}

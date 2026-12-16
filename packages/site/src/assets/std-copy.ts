@@ -13,11 +13,11 @@ export const STD_COPY: Copy = {
   en: {
     "std.title": "rho — the standard library",
     "std.meta":
-      "The rho standard library: 31 units of production rho under std/, from json and csv to math, sort, text and hash — included only when a program uses them.",
+      "The rho standard library: 32 units of production rho under std/, from json and csv to math, sort, text and hash — included only when a program uses them.",
     "std.eyebrow": "The standard library",
     "std.head": "The standard library, <em>in rho itself</em>",
     "std.lede":
-      "Thirty-one units of production rho under <code>std/</code> — parsing, codecs, numbers, text, containers, testing — every one written in rho and compiled through the same pipeline your programs take. The reference below is generated from the units' own sources; nothing on this page is maintained by hand.",
+      "Thirty-two units of production rho under <code>std/</code> — parsing, codecs, numbers, text, containers, testing — every one written in rho and compiled through the same pipeline your programs take. The reference below is generated from the units' own sources; nothing on this page is maintained by hand.",
     "std.try.cta": "Run a few units ↓",
     "std.source": "std/ on GitHub ↗",
 
@@ -57,7 +57,8 @@ export const STD_COPY: Copy = {
     "std.unit.hash": "FNV-1a (32/64 bit), CRC-32, Adler-32 and XXH64, written in rho.",
     "std.unit.hex": "hexadecimal encoding and decoding for `Bytes`, written in rho.",
     "std.unit.image": "PNG (decode + encode) and PPM (P6) reading, plus the basic pixel operations, written in rho.",
-    "std.unit.inflate": "DEFLATE decompression with the zlib (RFC 1950) and gzip (RFC 1952) wrappers, plus stored-block compression, written in rho.",
+    "std.unit.inflate": "the complete DEFLATE codec, written in rho.",
+    "std.unit.case": "the full simple case mappings of Unicode, written in rho.",
     "std.unit.ini": "an INI parser and writers (JSON document, normalized INI), written in rho. The engine demo/initool pinned, promoted unchanged.",
     "std.unit.json": "a JSON parser, serializer and structural equality, written in rho.",
     "std.unit.math": "floating-point functions, written in rho with NO wasm intrinsics: only f64 +, -, *, /, comparisons, and the integer/float casts.",
@@ -123,7 +124,8 @@ export const STD_COPY: Copy = {
     "std.unit.hash": "FNV-1a（32/64 位）、CRC-32、Adler-32 与 XXH64，用 rho 写成。",
     "std.unit.hex": "面向 `Bytes` 的十六进制编码与解码，用 rho 写成。",
     "std.unit.image": "PNG（解码+编码）与 PPM（P6）读取，加上基础像素运算，用 rho 写成。",
-    "std.unit.inflate": "DEFLATE 解压，带 zlib（RFC 1950）与 gzip（RFC 1952）包装，外加存储块压缩，用 rho 写成。",
+    "std.unit.inflate": "完整的 DEFLATE 编解码器，用 rho 写成。",
+    "std.unit.case": "Unicode 的完整一对一大小写映射，用 rho 写成。",
     "std.unit.ini": "INI 解析器与多种写出器（JSON 文档、规范化 INI），用 rho 写成。引擎由 demo/initool 钉住后原样晋升。",
     "std.unit.json": "JSON 解析器、序列化器与结构化相等判断，用 rho 写成。",
     "std.unit.math": "浮点函数，用 rho 写成、不含任何 wasm 内建指令：只有 f64 的加减乘除、比较，以及整数/浮点转换。",

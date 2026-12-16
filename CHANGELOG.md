@@ -8,6 +8,86 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **`std/case`** — a new unit with Unicode's simple one-to-one case
+  mappings over the letter blocks a byte-cast cannot reach: Latin-1
+  Supplement, Latin Extended-A and -B, Greek and Coptic, and Cyrillic
+  (sources U+00A0..U+024F, U+0370..U+03FF, U+0400..U+052F — 394 upper
+  pairs, 405 lower pairs, from µ to Greek Mu, ÿ to Ÿ, ω to Ω, ж to Ж).
+  `case::upper` and `case::lower` binary-search ascending key tables whose
+  targets ride in a parallel string literal sliced by character index
+  (the one way pure rho 0.1 can name a non-Latin-1 character); characters
+  whose full mapping is not one-to-one (ß, the multi-character cases) and
+  everything outside the blocks pass through untouched; İ lowers to i by
+  its simple mapping. The unit is opt-in on purpose: the target tables
+  ride in string literals the emitter retains module-wide, so keeping
+  them out of `std/text` leaves every text importer's unused-import DCE
+  budget untouched. The test suite pins every pair against the
+  UnicodeData field-12/13 spec (regenerated into the JS oracle), covers
+  the full grid 0..0x5FF against it, cross-checks against Node's own case
+  functions wherever the full mapping agrees with the simple one, maps
+  one million mixed-script characters against the spec-recomputed
+  checksums, and pins the idempotence law. A leak-free probe (mapped
+  string round trip, spec pairs inline) joins the claim-check suite.
+- `std/text` — the byte-range half of case mapping beyond ASCII:
+  `toUpper` and `toLower` now also map the LATIN-1 accented letters by
+  the one-delta path (à..þ to À..Þ and back, the multiplication and
+  division signs excluded — both moves stay inside the byte range where
+  the byte-cast can name the result, so the mapping costs no table and
+  no retained bytes: the unit's unused-import DCE size is unchanged).
+  Everything else keeps the documented pass-through (µ, ß, Greek,
+  Cyrillic — `std/case` answers those for callers that opt in). The
+  text_api driver pins the Latin-1 lines, and the case suite grids all
+  256 byte-range code points against the byte-range law plus a
+  checksummed one-million-character run.
+- `std/inflate` — the encode half of DEFLATE. `deflateRaw` runs one
+  greedy LZ77 pass (hash chains, 32 KiB window, 3-byte minimum, 128-step
+  chain cap, 258-byte maximum) and returns the smallest of the stored,
+  fixed-Huffman and dynamic-Huffman encodings of the resulting symbol
+  stream (ties prefer stored, then fixed, then dynamic); `deflateFixedRaw`
+  and `deflateDynamicRaw` pin each path on its own; `zlibCompress` and
+  `gzipCompress` wrap the winner with RFC 1950/1952 envelopes and check
+  values (MTIME 0, OS 255 — the output is a pure function of the input).
+  A dynamic block's two tables are complete length-limited codes built by
+  classic Huffman over the block's own frequencies with a
+  rescale-and-rebuild limiter (15 bits for literal/length and distance
+  codes, 7 for the code-length code), run-length packed through the
+  16/17/18 repeat codes exactly as the decoder reads them; the one-code
+  forms zlib itself emits use the decoder's documented escape. Every
+  encoder function is total (no error cases exist) and every round trip
+  is checked twice: through the unit's own decoder and through Node's
+  zlib — the new deflate drivers hand each encoding's bytes to
+  `zlib.inflateSync` for 22 size classes over two corpora (and the 32 KiB
+  window edge, the empty-block escapes, distance-1 runs) and pin the
+  best-of and wrapper-size laws; a megabyte-per-corpus scale driver adds
+  leak-checked round trips. Three new probes (escape round trips, the
+  window edge, a megabyte corpus) and a compressed-PNG probe join the
+  claim-check suite.
+- `std/image` — `encodePng` now emits real compression: the IDAT zlib
+  stream is the unit's own LZ77/Huffman DEFLATE instead of stored blocks
+  (the 512x512 scale raster's PNG drops from 787 KB to 380 KB, the
+  fixture PNG from 144 to 143 bytes), with the JS cross-check moved from
+  a byte-exact stored-block twin to Node's zlib inflating the actual IDAT
+  back to the twin-predicted filtered raster and Adler-32 trailer.
+- `std/random` — the distributions on the uniform core: `nextGaussPair`
+  and `nextGauss` (Marsaglia's polar method over std/math's correctly
+  rounded sqrt and the msun ln), `nextExponential` (the inverse CDF
+  -ln(1 - u), always positive), `nextBernoulli` (the comparison law:
+  p <= 0 false, p >= 1 true, NaN false, exactly one draw), and `shuffle`
+  (Fisher-Yates over a copy — the input array is untouched — with every
+  one of the n! permutations exactly equally likely through `nextIntIn`).
+  The test driver differentials against a BigInt twin of the published
+  algorithms (splitmix64 seeding, xoshiro256**, Lemire's rejection,
+  Fisher-Yates): the shuffle permutation is bit-exact, the float draws
+  within 2 ulps, the statistical laws (gauss mean and sigma coverage,
+  exponential mean, Bernoulli fraction) pinned at their tolerances, and a
+  one-million-draw + million-element-shuffle scale run ends leak-free. A
+  probe pins the seed-independent laws (bernoulli edges, positive
+  exponentials, finite gaussians, the shuffle's order-invariant checksum).
+- examples `46-compress.rho` (a log corpus compressed three ways, the
+  size law and round trips in one pass) and `47-case-map.rho` (one
+  mixed-script sentence through both case layers), both wired into the
+  site gallery with their full import closures.
+
 - **SIMD** — the language's first vector capability. A new primitive type
   `V128` (a pure 16-byte value like `f64`, never on the heap) reaches the
   whole pipeline: splat constructors, the f32x4 arithmetic family

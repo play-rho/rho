@@ -56,9 +56,32 @@
 //   unchanged — never a trap. A span wider than i64 (hi - lo + 1
 //   overflowing) wraps negative and takes the same `lo` exit.
 //
+// DISTRIBUTIONS. The non-uniform shapes the generator's callers need,
+// built on `nextF64` / `nextIntIn` and std/math's correctly-rounded
+// transcendentals, all state-threading like the rest of the unit:
+// - `nextGaussPair` is Marsaglia's polar method: two uniforms mapped into
+//   (-1, 1), rejected while u*u + v*v >= 1 or == 0, then the pair
+//   z0 = u * sqrt(-2 ln s / s), z1 = v * sqrt(...) — the classic
+//   Box-Muller without the trig, mean 0 variance 1 by the polar
+//   symmetry. `nextGauss` is the one-value convenience over it (the
+//   second value of each accepted pair is dropped — the consumption is
+//   still a pure function of the seed). Rejection makes the draw count
+//   per pair VARIABLE, deterministic for a given seed.
+// - `nextExponential` is the inverse-CDF form: -ln(1 - u) with u from
+//   `nextF64`, mean 1 (1 - u is in (0, 1], so the log never sees 0).
+// - `nextBernoulli` is the comparison `nextF64 < p` — p <= 0 answers
+//   false, p >= 1 answers true, NaN answers false, all WITHOUT special
+//   cases (the uniform is half-open [0, 1)); exactly one draw per call.
+// - `shuffle` is Fisher-Yates: for i from n-1 down to 1, swap i with a
+//   uniform in 0..i from `nextIntIn`. It returns a NEW array (the input
+//   is untouched, like std/sort's law) alongside the advanced state;
+//   every permutation of n items is exactly equally likely (1/n!
+//   exactly, since every step is an unbiased uniform over its range).
 // Deterministic behavior: pure functions of (state, arguments); no
 // function traps; a fixed seed reproduces the identical stream forever.
-// version: 1.0.0
+// version: 1.1.0
+
+import "math.rho";
 
 // The generator state: four 64-bit words, the complete xoshiro256** state.
 // Build one with `xoshiro256new`; treat the fields as private otherwise.
@@ -244,5 +267,116 @@ pub fn nextIntIn(state: Xo, lo: i64, hi: i64) -> (Xo, i64) {
     }
   }
   let out = (cur, picked);
+  out
+}
+
+// ------------------------------------------------------- distributions --
+
+// The polar pair: two standard normals from Marsaglia's rejection method.
+// `a` and `b` are independent N(0, 1); the state has consumed however many
+// uniforms the acceptance took (deterministic per seed).
+pub struct Gauss2 {
+  state: Xo,
+  a: f64,
+  b: f64,
+}
+
+// One Marsaglia polar draw: uniforms into (-1, 1), rejected while
+// s = u*u + v*v >= 1 or s == 0, then the sqrt(-2 ln s / s) factor. All
+// arithmetic is f64; sqrt and ln come from std/math (sqrt correctly
+// rounded, ln the msun port — the test suite differentials both).
+fn gaussPair(state: Xo) -> Gauss2 {
+  let mut cur = state;
+  let mut a = 0.0;
+  let mut b = 0.0;
+  let mut found = false;
+  while !found {
+    let pu = nextF64(cur);
+    cur = pu.0;
+    let pv = nextF64(cur);
+    cur = pv.0;
+    let u = pu.1 + pu.1 - 1.0;
+    let v = pv.1 + pv.1 - 1.0;
+    let s = u * u + v * v;
+    if s < 1.0 && s > 0.0 {
+      let factor = math::sqrt(-2.0 * math::ln(s) / s);
+      a = u * factor;
+      b = v * factor;
+      found = true;
+    }
+  }
+  Gauss2 { state: cur, a: a, b: b }
+}
+
+/// An independent PAIR of standard normal draws (mean 0, variance 1) by
+/// Marsaglia's polar method: the state has consumed however many uniform
+/// draws acceptance took, deterministically for the seed. Both values are
+/// usable; callers wanting a single normal take `a` (or call `nextGauss`).
+pub fn nextGaussPair(state: Xo) -> Gauss2 {
+  gaussPair(state)
+}
+
+/// One standard normal draw (mean 0, variance 1): the polar pair's first
+/// value, the pair's second dropped — the consumption stays a pure
+/// function of the seed.
+pub fn nextGauss(state: Xo) -> (Xo, f64) {
+  let g = gaussPair(state);
+  let out = (g.state, g.a);
+  out
+}
+
+/// One exponential draw (mean 1) by the inverse CDF: -ln(1 - u) with the
+/// uniform u from `nextF64` — 1 - u lies in (0, 1], so the log never sees
+/// 0 and the density is exactly the standard exponential's. The state has
+/// consumed exactly one uniform.
+pub fn nextExponential(state: Xo) -> (Xo, f64) {
+  let p = nextF64(state);
+  let out = (p.0, -math::ln(1.0 - p.1));
+  out
+}
+
+/// One Bernoulli trial: true with probability `p`, by the comparison
+/// `nextF64 < p`. p <= 0 answers false and p >= 1 answers true without
+/// special cases (the uniform is half-open [0, 1)); NaN answers false;
+/// exactly one uniform is consumed either way.
+pub fn nextBernoulli(state: Xo, p: f64) -> (Xo, bool) {
+  let draw = nextF64(state);
+  let out = (draw.0, draw.1 < p);
+  out
+}
+
+// The shuffle result: the permuted array (a NEW array; the input is
+// untouched) alongside the advanced state.
+pub struct Shuffled[T] {
+  state: Xo,
+  items: Array[T],
+}
+
+/// Fisher-Yates over a copy of `items`: for i from n-1 down to 1, swap
+/// slot i with a uniform slot in 0..i (`nextIntIn`, unbiased). Every one
+/// of the n! permutations is exactly equally likely; the input array is
+/// untouched (the result is a new array, std/sort's law) and the state
+/// has consumed exactly n-1 draws. An empty or one-element array returns
+/// a copy with the state unchanged.
+pub fn shuffle[T](state: Xo, items: Array[T]) -> Shuffled[T] {
+  let a: Array[T] = Array.new();
+  let mut i = 0;
+  while i < items.len() {
+    a.push(items[i]);
+    i += 1;
+  }
+  let mut cur = state;
+  let mut j = a.len() - 1;
+  while j >= 1 {
+    let pick = nextIntIn(cur, 0, j as i64);
+    cur = pick.0;
+    let k = pick.1 as i32;
+    let tmp = a[j];
+    let other = a[k];
+    a[j] = other;
+    a[k] = tmp;
+    j -= 1;
+  }
+  let out = Shuffled { state: cur, items: a };
   out
 }

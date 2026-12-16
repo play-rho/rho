@@ -1,0 +1,46 @@
+// title: Case mapping — one sentence from Latin-1 accents to Cyrillic
+// expect: 13
+// expect-print: upper: HÉLLO WÖRLD — Ο Ω Я Ж Ü 42.
+// expect-print: lower: héllo wörld — ο ω я ж ü 42.
+// expect-print: text::toUpper: HÉLLO WÖRLD — ο ω Я ж Ü 42.
+// expect-print: lower(upper(s)) == case::lower(s): true fixed=true
+
+// The two case layers of the standard library, over one mixed-script
+// sentence: std/case carries Unicode's simple one-to-one mappings (the
+// accented Latin letters, Greek and Cyrillic — 394 pairs up, 405 down),
+// std/text carries the byte-range half (ASCII and the Latin-1 accents)
+// that every importer already has. The characters whose mapping is not
+// one-to-one (ß) and the whole rest of Unicode (the dash, the digits)
+// pass through untouched; main() returns how many characters the full
+// upper mapping changed.
+import "std/case";
+import "std/text";
+
+fn main() -> i32 {
+  // The sentence: Latin-1 accents, Greek omicron and omega, Cyrillic Ya
+  // and Zhe, a character with no one-to-one upper (ß), and things no
+  // case mapping ever touches (the em dash, the digits).
+  let s = "Héllo wörld — ο ω Я ж ü 42.";
+  let up = case::upper(s);
+  let low = case::lower(s);
+  println("upper: ${up}");
+  println("lower: ${low}");
+  println("text::toUpper: ${text::toUpper(s)}");
+  // The round-trip law: upper then lower returns the lowercase form, and
+  // the fixed point holds (upper of upper is upper).
+  let fixed = case::upper(up) == up;
+  println("lower(upper(s)) == case::lower(s): ${low == case::lower(s)} fixed=${fixed}");
+  // How many characters upper changed: count the positions where the two
+  // strings differ.
+  let sa = s.chars();
+  let sb = up.chars();
+  let mut changed = 0;
+  let mut i = 0;
+  while i < sa.len() {
+    if sa[i] != sb[i] {
+      changed += 1;
+    }
+    i += 1;
+  }
+  changed
+}

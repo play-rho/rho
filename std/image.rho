@@ -679,7 +679,9 @@ pub fn encodePng(img: Image) -> Bytes {
   ihdr.push(0); // compression: deflate
   ihdr.push(0); // filter method 0
   ihdr.push(0); // no interlace
-  let idat = inflate::zlibCompressStored(raw);
+  // Real DEFLATE: the filtered raster compressed by LZ77 with Huffman
+  // block encoding (the stored path survives as inflate's fallback).
+  let idat = inflate::zlibCompress(raw);
   let empty: Bytes = Bytes.new();
   let out: Bytes = Bytes.new(57 + idat.len());
   // 137 "PNG" \r \n \x1a \n

@@ -1009,21 +1009,22 @@ ends its header with a `// version:` line and a determinism statement.
 
 | Unit | Lines | What it is |
 | --- | --- | --- |
-| `inflate` | ~1,050 | DEFLATE decompression (RFC 1951: stored, fixed and dynamic Huffman, LZ77) with zlib (RFC 1950, Adler-32) and gzip (RFC 1952, CRC-32 + ISIZE) wrappers, strict positioned errors; stored-block compressors for round trips || `json` | ~2,000 | The JSON tree, exact number law, canonical serializer, structural equality, positioned errors |
+| `inflate` | ~1,800 | the complete DEFLATE codec: decompression (RFC 1951: stored, fixed and dynamic Huffman, LZ77) with zlib (RFC 1950, Adler-32) and gzip (RFC 1952, CRC-32 + ISIZE) wrappers and strict positioned errors, plus compression — a greedy LZ77 hash-chain matcher feeding stored, fixed- and dynamic-Huffman encodings, best-of size law, wired into the PNG encoder || `json` | ~2,000 | The JSON tree, exact number law, canonical serializer, structural equality, positioned errors |
 | `math` | ~1,390 | exp/ln/log/pow/sin/cos/tan/asin/acos/atan/atan2/sqrt, the hyperbolic family (expm1/sinh/cosh/tanh), and an exact-significand fmod in pure rho (fdlibm-family algorithms), validated against the host libm with stated ulp bounds |
 | `parse` | ~970 | `parseI32`/`parseI64` (radix-aware) and `parseF64` — bit-exact decimal-to-double |
 | `ini` | ~850 | INI parser and writers, last-value-wins, round-trip fixed point |
 | `csv` | ~590 | RFC 4180-shaped parser over byte ranges, strict positioned errors |
-| `text` | ~950 | substring/split/join/trim/replace/search (indexOf and indexOfFrom, occurrence counting), case mapping, code-point compare and reverse, full RFC 3629 UTF-8 validation, an incremental UTF-8 feed for stream-shaped inputs, and UTF-16/Latin-1 conversion (lone surrogates and out-of-range code points are errors at their index, never corruption) |
+| `text` | ~950 | substring/split/join/trim/replace/search (indexOf and indexOfFrom, occurrence counting), ASCII and Latin-1 case mapping, code-point compare and reverse, full RFC 3629 UTF-8 validation, an incremental UTF-8 feed for stream-shaped inputs, and UTF-16/Latin-1 conversion (lone surrogates and out-of-range code points are errors at their index, never corruption) |
 | `bigint` | ~440 | exact 30-bit-limb decimal arithmetic (what json and fmt share) |
 | `hash` | ~560 | FNV-1a 32/64, CRC-32, CRC-64 (ECMA-182), Adler-32, XXH64, SipHash-2-4 — canonical digests on published vectors |
 | `fmt` | ~400 | width/precision/alignment/sign/radix formatting; fixed-point f64 bit-identical to `toFixed` |
 | `bits` | ~400 | MSB/LSB bit-level readers and writers over `Bytes` |
 | `bytesio` | ~390 | endian-aware readers and writers for every width |
+| `case` | ~960 | Unicode's simple one-to-one case mappings over the Latin-1, Latin Extended-A/B, Greek and Cyrillic blocks (394 upper and 405 lower pairs from UnicodeData), binary-searched over spec-pinned tables; the opt-in half of the byte-range case rule std/text states |
 | `bitset` | ~310 | word-packed sets with range and set operations |
 | `base64` | ~280 | RFC 4648 encode/decode with strict errors |
 | `deque` | ~250 | ring-buffer double-ended queue |
-| `random` | ~240 | xoshiro256** seeded by splitmix64, exact 53-bit floats, unbiased bounded integers |
+| `random` | ~240 | xoshiro256** seeded by splitmix64, exact 53-bit floats, unbiased bounded integers, and the distributions on top: Marsaglia polar gaussians (pair and single), exponential inverse-CDF draws, Bernoulli trials and Fisher-Yates shuffles |
 | `sort` | ~300 | stable bottom-up merge sort, binary search (an index or None) and its bounds, dedup, reverse/fill/retain/concat/slice/copy |
 | `pqueue` | ~150 | binary heap over a caller ordering |
 | `omap` | ~230 | ordered map: key-sorted arrays over a caller ordering, O(log n) lookups |

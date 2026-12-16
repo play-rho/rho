@@ -7,6 +7,7 @@
 // PPM parse/write laws, every operation's exact output, and the positioned
 // error class for each failure path. One line per case.
 import "../base64.rho";
+import "../bytesio.rho";
 import "../hash.rho";
 import "../image.rho";
 import "../inflate.rho";
@@ -25,6 +26,27 @@ fn bytesEq(a: Bytes, b: Bytes) -> bool {
     i += 1;
   }
   true
+}
+
+// The IDAT payload of an encoded PNG: walk the chunk list from the
+// signature and copy the first IDAT's data bytes.
+fn pngIdat(png: Bytes) -> Bytes {
+  let out: Bytes = Bytes.new();
+  let mut pos = 8;
+  while pos + 8 <= png.len() {
+    let len = bytesio::loadBE(png, pos, 4) as i32;
+    let tag = bytesio::loadBE(png, pos + 4, 4);
+    if tag == 0x49444154 {
+      let mut i = 0;
+      while i < len {
+        out.push(png[pos + 8 + i]);
+        i += 1;
+      }
+      return out;
+    }
+    pos += 12 + len;
+  }
+  out
 }
 
 fn dec64(s: string) -> Bytes {
@@ -460,9 +482,12 @@ fn main() -> i32 {
   println(
     "rt=${image::pixelsEqual(g, d)} bytes=${bytesEq(e1, e2)} again=${image::pixelsEqual(d, d2)}",
   );
-  // The encoder's exact output: a stored-block zlib stream with filter None
-  // rows, framed chunks, CRC-32 over each - the JS side predicts the bytes.
+  // The encoder's exact output: real DEFLATE (LZ77 + a dynamic-Huffman
+  // block) over the filtered raster, framed chunks, CRC-32 over each. The
+  // JS side predicts the DEFLATE INPUT from the image spec alone and
+  // inflates this IDAT with Node's zlib to the byte.
   println("png len=${e1.len()} crc=${hash::u32Hex(hash::crc32Bytes(e1))}");
+  println("pngidat=${base64::encode(pngIdat(e1))}");
   // The same fixed point on the palette fixture: the PLTE consume path
   // through the encoder's truecolor form.
   let palImg = imgOf(image::decodePng(palFix));
