@@ -59,6 +59,30 @@
         "path": "./syntaxes/rho.tmLanguage.json"
       }
     ],
+    "semanticTokenScopes": [
+      {
+        "language": "rho",
+        "scopes": {
+          "namespace": ["entity.name.namespace"],
+          "type": ["support.type", "storage.type"],
+          "struct": ["entity.name.type.struct", "entity.name.class"],
+          "enum": ["entity.name.type.enum", "entity.name.enum"],
+          "interface": ["entity.name.interface"],
+          "enumMember": ["constant.language.variant", "variable.other.enummember"],
+          "function": ["entity.name.function"],
+          "method": ["entity.name.function"],
+          "property": ["variable.other.property"],
+          "variable": ["variable.other"],
+          "parameter": ["variable.parameter"],
+          "typeParameter": ["entity.name.type.parameter"],
+          "keyword": ["keyword"],
+          "comment": ["comment"],
+          "string": ["string"],
+          "number": ["constant.numeric"],
+          "operator": ["keyword.operator"]
+        }
+      }
+    ],
     "snippets": [
       {
         "language": "rho",

@@ -73,6 +73,30 @@ const IMPL_SOURCE = [
  */
 const CAMEL_SOURCE = 'fn Double(n: i32) -> i32 {\n  let Total = n * 2;\n  Total\n}\n\nfn main() -> i32 {\n  Double(3)\n}\n';
 
+/**
+ * The semantic-surface leg: one compiling program carrying a declared struct
+ * and a used one, a discarded statement (W0204) and a float comparison
+ * (W0205), and two unannotated `let`s for the inlay hints. The runner drives
+ * the editor's own semantic-token, inlay-hint and diagnostic pipelines over
+ * it.
+ */
+const SEMANTICS_SOURCE = [
+  "struct Dot {",
+  "  x: i32,",
+  "}",
+  "",
+  "fn main() -> i32 {",
+  "  let d = Dot { x: 3 };",
+  "  let v = d.x;",
+  "  v + v;",
+  "  let a = 1.5;",
+  "  let b = 2.5;",
+  "  if a == b { return 1; }",
+  "  0",
+  "}",
+  "",
+].join("\n");
+
 /** Where the downloaded VS Code and the scratch workspace live. */
 const CACHE_DIR = join(tmpdir(), "rho-vscode-smoke");
 const EXECUTABLE_RECORD = join(CACHE_DIR, "executable-path.txt");
@@ -188,6 +212,7 @@ describe("real-host smoke (downloads and launches VS Code)", () => {
     const stdFixFile = join(workspace, "std-fix.rho");
     const implFile = join(workspace, "impl-gap.rho");
     const camelFile = join(workspace, "camelcase.rho");
+    const semanticsFile = join(workspace, "semantics.rho");
     writeFileSync(brokenFile, SMOKE_SOURCE, "utf8");
     writeFileSync(messyFile, "fn main() -> i32 {\n  let total=1;\n    total+0\n}\n", "utf8");
     writeFileSync(unopenedFile, SMOKE_SOURCE, "utf8");
@@ -198,6 +223,7 @@ describe("real-host smoke (downloads and launches VS Code)", () => {
     writeFileSync(stdFixFile, 'import "json";\n\nfn main() -> i32 {\n  0\n}\n', "utf8");
     writeFileSync(implFile, IMPL_SOURCE, "utf8");
     writeFileSync(camelFile, CAMEL_SOURCE, "utf8");
+    writeFileSync(semanticsFile, SEMANTICS_SOURCE, "utf8");
     writeFileSync(
       fixableFile,
       [
@@ -294,6 +320,10 @@ describe("real-host smoke (downloads and launches VS Code)", () => {
           RHO_SMOKE_STD_FIX: stdFixFile,
           RHO_SMOKE_IMPL: implFile,
           RHO_SMOKE_CAMEL: camelFile,
+          RHO_SMOKE_SEMANTICS: semanticsFile,
+          // The server's legend lives in the checkout's built lsp package;
+          // the runner decodes the editor's token grid against it.
+          RHO_SMOKE_LSP: join(HERE, "..", "lsp", "dist", "src", "handlers.js"),
         },
       });
     } finally {

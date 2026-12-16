@@ -863,7 +863,10 @@ Exit criteria:
   *(done — `rho doc` (+`--builtins`) generates the markdown the site's std reference renders; completeness pinned by `tools/std-doc.test.mjs`.)*
 - [ ] **Linter.** Warnings for discarded results, allocation in real-time functions,
   patterns that form reference cycles, float equality, and unchecked conversions.
-  *(partial — the naming lints W0201/W0203 with quick fixes are in; discarded-result, real-time-allocation, cycle and float-equality warnings remain.)*
+  *(partial — the naming lints W0201/W0203 with quick fixes are in, and the language
+  server's W0204 discarded-result and W0205 float-equality warnings are in (per
+  spec/style.md's laws: calls and literal anchors stay quiet); real-time-allocation,
+  cycle and unchecked-conversion warnings remain.)*
 - [ ] **Command-line tools.** Byte-level standard input and output, streaming input instead
   of reading it all first, arguments and environment, and machine-readable diagnostics.
   *(partial — byte-exact stdout, lazy stdin, `--extern`, `--diagnostics json`; program arguments and environment remain.)*
@@ -912,7 +915,15 @@ Exit criteria:
   *(partial — the Chrome contract suite runs the production glue in headless Chrome (`tools/browser-contract.test.mjs`); Firefox and Safari are out of scope, stated in the file.)*
 - [ ] **Editor features.** Inlay hints, semantic highlighting, quick fixes for common
   diagnostics, and generated bindings shown before they are written.
-  *(partial — signature help, auto-import completions, quick fixes, occurrence marks and cross-file rename are in; inlay hints and semantic highlighting remain.)*
+  *(partial — signature help, auto-import completions, quick fixes, occurrence marks,
+  cross-file rename, full-document semantic highlighting (extension legend, scope
+  mapping, playground-shared analysis) and the inferred-type inlay hints on
+  unannotated `let`s are in; parameter-name hints at call sites and hints that read
+  the project tables (imported types) remain — the registered next rows: parameter
+  hints fire only where overload resolution is certain and stay quiet on
+  single-argument calls, reading `CheckResult.functions`/`methodCalls` per call site;
+  project-table hints join when the hint query reads the merged check, the way
+  go-to-definition already does.)*
 - [ ] **Learning material.** A guide covering the language, interop and each scenario; tested
   recipes; migration guides; and a "why is my module slow or large" walkthrough built on the
   analyzer and the lab.

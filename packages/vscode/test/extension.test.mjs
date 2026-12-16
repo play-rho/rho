@@ -193,6 +193,7 @@ function fakeVscode() {
     rangeFormatting: [],
     semanticTokens: [],
     codeActions: [],
+    inlayHints: [],
     selectionRanges: [],
     workspaceSymbols: [],
     completionTriggers: [],
@@ -249,6 +250,16 @@ function fakeVscode() {
     SemanticTokens,
     CodeAction,
     CodeActionKind: { QuickFix: "quickfix" },
+    InlayHint: class InlayHint {
+      constructor(position, label, kind) {
+        this.position = position;
+        this.label = label;
+        this.kind = kind;
+        this.paddingLeft = false;
+        this.paddingRight = false;
+      }
+    },
+    InlayHintKind: { Type: 1, Parameter: 2 },
     SelectionRange,
     SymbolInformation,
     SignatureHelp,
@@ -396,6 +407,10 @@ function fakeVscode() {
         providers.codeActions.push(provider);
         return disposable();
       },
+      registerInlayHintsProvider: (_selector, provider) => {
+        providers.inlayHints.push(provider);
+        return disposable();
+      },
       registerSelectionRangeProvider: (_selector, provider) => {
         providers.selectionRanges.push(provider);
         return disposable();
@@ -489,6 +504,7 @@ describe("VS Code extension against the real language server", () => {
     assert.equal(fake.providers.rangeFormatting.length, 1);
     assert.equal(fake.providers.semanticTokens.length, 1);
     assert.equal(fake.providers.codeActions.length, 1);
+    assert.equal(fake.providers.inlayHints.length, 1, "inlay hints are registered");
     assert.equal(fake.providers.selectionRanges.length, 1);
     assert.equal(fake.providers.workspaceSymbols.length, 1);
     assert.equal(fake.watchers.length, 1, "the .rho file watcher is created");
@@ -522,6 +538,42 @@ describe("VS Code extension against the real language server", () => {
     const fixed = source.replace('"text"', "4");
     fake.events.change.emit({ document: document(uri, fixed, "rho", 2) });
     await waitFor(() => (fake.diagnostics.get(uri) ?? []).length === 0, "cleared diagnostics");
+  });
+
+  it("publishes the style lints as warnings: discarded results and float equality", async () => {
+    const lintUri = "file:///workspace/examples/lints.rho";
+    const lintSource = [
+      "fn main() -> i32 {",
+      "  let a = 1.5;",
+      "  let b = 2.5;",
+      "  let n = a + b;",
+      "  n + n;",
+      "  if a == b { return 1; }",
+      "  0",
+      "}",
+    ].join("\n");
+    fake.events.open.emit(document(lintUri, lintSource));
+    await waitFor(
+      () =>
+        (fake.diagnostics.get(lintUri) ?? []).some(
+          (d) => d.code === "W0204" || d.code === "W0205",
+        ),
+      "the lint warnings",
+    );
+    const published = fake.diagnostics.get(lintUri);
+    const discarded = published.find((d) => d.code === "W0204");
+    const floatEq = published.find((d) => d.code === "W0205");
+    assert.ok(discarded !== undefined, "the discarded statement warns");
+    assert.equal(discarded.severity, fake.vscode.DiagnosticSeverity.Warning, "warnings, never errors");
+    assert.deepEqual([discarded.range.start.line, discarded.range.start.character], [4, 2]);
+    assert.match(discarded.message, /'f64' is discarded/);
+    assert.ok(floatEq !== undefined, "the float comparison warns");
+    assert.equal(floatEq.severity, fake.vscode.DiagnosticSeverity.Warning);
+    assert.deepEqual(
+      [floatEq.range.start.line, floatEq.range.start.character, floatEq.range.end.character],
+      [5, 7, 9],
+      "the float warning points at the `==` operator itself",
+    );
   });
 
   it("answers hover with the signature under the cursor", async () => {
@@ -604,6 +656,10 @@ describe("VS Code extension against the real language server", () => {
     assert.ok(
       capabilities.textDocument.semanticTokens?.requests?.full === true,
       "full semantic tokens must be declared",
+    );
+    assert.ok(
+      "inlayHint" in capabilities.textDocument,
+      "inlay hints must be declared (the inferred-type hints)",
     );
     assert.ok(
       Array.isArray(capabilities.textDocument.codeAction?.codeActionLiteralSupport?.codeActionKind?.valueSet),
@@ -1023,6 +1079,43 @@ describe("VS Code extension against the real language server", () => {
     }
   });
 
+  it("prints the inferred type after an unannotated let as an inlay hint", async () => {
+    const hintUri = "file:///workspace/examples/hints.rho";
+    const hintSource = [
+      "fn main() -> i32 {",
+      "  let n = 3;",
+      "  let annotated: f64 = 1.0;",
+      "  n",
+      "}",
+      "",
+    ].join("\n");
+    fake.events.open.emit(document(hintUri, hintSource));
+    await waitFor(() => fake.diagnostics.has(hintUri), "the hint document's diagnostics");
+
+    const provider = fake.providers.inlayHints[0];
+    const hints = await provider.provideInlayHints(
+      document(hintUri, hintSource),
+      new fake.vscode.Range(0, 0, 5, 0),
+    );
+    assert.ok(Array.isArray(hints), "the provider answers with hints");
+    assert.equal(hints.length, 1, `only the unannotated binding hints: ${JSON.stringify(hints)}`);
+    assert.equal(hints[0].label, ": i32");
+    assert.deepEqual([hints[0].position.line, hints[0].position.character], [1, 7]);
+    assert.equal(hints[0].kind, fake.vscode.InlayHintKind.Type);
+    assert.deepEqual(
+      [hints[0].paddingLeft, hints[0].paddingRight],
+      [false, false],
+      "the label carries its own leading ': '",
+    );
+
+    // A narrow range that misses the binding hints nothing.
+    const elsewhere = await provider.provideInlayHints(
+      document(hintUri, hintSource),
+      new fake.vscode.Range(3, 0, 4, 0),
+    );
+    assert.deepEqual(elsewhere, [], "the range filter keeps hints out of unrelated lines");
+  });
+
   const fixUri = "file:///workspace/examples/fix.rho";
   const fixSource = [
     "fn id[T](x: T) -> T {",
@@ -1034,7 +1127,6 @@ describe("VS Code extension against the real language server", () => {
     "}",
     "",
   ].join("\n");
-
   /** The code actions the editor would see for `needle`'s line. */
   async function actionsFor(uri, source, needle, publishedOnly = true) {
     const line = source.split("\n").findIndex((text) => text.includes(needle));
