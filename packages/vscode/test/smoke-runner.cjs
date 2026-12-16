@@ -266,6 +266,90 @@ function run() {
     );
 
     // ---------------------------------------------------------------------
+    // The impl-block action: an impl missing a trait method gets "Implement
+    // the N missing methods" as the lightbulb's default, and applying it
+    // leaves a compiling program — the stub body carries a placeholder
+    // expression of the method's return type.
+    // ---------------------------------------------------------------------
+    const implPath = process.env.RHO_SMOKE_IMPL;
+    assert.ok(implPath, "RHO_SMOKE_IMPL is not set");
+    const implUri = vscode.Uri.file(implPath);
+    const implDoc = await vscode.workspace.openTextDocument(implUri);
+    await vscode.window.showTextDocument(implDoc);
+    await until(
+      "the impl fixture's rho diagnostics",
+      () => vscode.languages.getDiagnostics(implUri).some((d) => d.source === "rho"),
+    );
+    const implActions = await vscode.commands.executeCommand(
+      "vscode.executeCodeActionProvider",
+      implUri,
+      // A range over the impl header: the action the range asks for.
+      new vscode.Range(new vscode.Position(9, 0), new vscode.Position(9, 20)),
+    );
+    const implActionList = Array.isArray(implActions) ? implActions : [];
+    const implement = implActionList.find(
+      (a) => a.title.includes("Implement the") && a.title.includes("missing"),
+    );
+    assert.ok(
+      implement,
+      `the impl missing a method gets the implement action (got: ${implActionList.map((a) => a.title).join(" | ") || "nothing"})`,
+    );
+    assert.match(implement.title, /Implement the 1 missing Draw method/);
+    assert.equal(implement.isPreferred, true, "the implement action is the lightbulb's default");
+    assert.ok(await vscode.workspace.applyEdit(implement.edit), "the implement edit applies");
+    await until(
+      "the impl fixture to compile clean",
+      () => vscode.languages.getDiagnostics(implUri).filter((d) => d.source === "rho").length === 0,
+    );
+    assert.match(
+      implDoc.getText(),
+      /fn area\(self\) -> i32 \{\n    0\n  \}/,
+      "the stub carries a compiling placeholder body at the impl's indent",
+    );
+
+    // ---------------------------------------------------------------------
+    // The camelCase lint in the real editor: the naming warnings surface
+    // with their W0203 code and Warning severity, each carries a rename
+    // quick fix, and applying them (re-asking between, the lightbulb's own
+    // walk) leaves a compiling program.
+    // ---------------------------------------------------------------------
+    const camelPath = process.env.RHO_SMOKE_CAMEL;
+    assert.ok(camelPath, "RHO_SMOKE_CAMEL is not set");
+    const camelUri = vscode.Uri.file(camelPath);
+    const camelDoc = await vscode.workspace.openTextDocument(camelUri);
+    await vscode.window.showTextDocument(camelDoc);
+    await until(
+      "the camel fixture's rho diagnostics",
+      () => vscode.languages.getDiagnostics(camelUri).some((d) => d.source === "rho"),
+    );
+    const camelDiags = vscode.languages.getDiagnostics(camelUri).filter((d) => d.code === "W0203");
+    assert.equal(camelDiags.length, 2, `both declarations warn: ${JSON.stringify(camelDiags.map((d) => d.message))}`);
+    assert.equal(camelDiags[0].severity, vscode.DiagnosticSeverity.Warning, "the lint warns, never errors");
+    assert.match(camelDiags[0].message, /'Double' is not camelCase/);
+    assert.match(camelDiags[0].message, /\(write 'double'\)/);
+
+    const applyFirstRename = async (title) => {
+      const wholeFileRange = new vscode.Range(new vscode.Position(0, 0), new vscode.Position(99, 0));
+      const actions = await vscode.commands.executeCommand(
+        "vscode.executeCodeActionProvider",
+        camelUri,
+        wholeFileRange,
+      );
+      const fix = (Array.isArray(actions) ? actions : []).find((a) => a.title === title);
+      assert.ok(fix, `expected the '${title}' fix (got: ${(Array.isArray(actions) ? actions : []).map((a) => a.title).join(" | ") || "nothing"})`);
+      assert.ok(await vscode.workspace.applyEdit(fix.edit), `the '${title}' edit applies`);
+    };
+    await applyFirstRename("Rename to 'double'");
+    await applyFirstRename("Rename to 'total'");
+    await until(
+      "the renamed program to compile clean",
+      () => vscode.languages.getDiagnostics(camelUri).filter((d) => d.source === "rho").length === 0,
+    );
+    const camelText = camelDoc.getText();
+    assert.match(camelText, /fn double\(n: i32\) -> i32/, "the function carries the suggested spelling");
+    assert.match(camelText, /let total = n \* 2;/, "the local and its use carry the suggested spelling");
+
+    // ---------------------------------------------------------------------
     // Format-on-save: open a messy document, dirty it without typing (the
     // `type` command flakes on focus), save, and read the formatted file.
     // The messy program compiles clean, so there are no diagnostics to wait

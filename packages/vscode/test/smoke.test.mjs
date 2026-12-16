@@ -40,6 +40,39 @@ const SMOKE_SOURCE = 'fn main() -> i32 {\n  let x: i32 = "text";\n  x\n}\n';
  */
 const CONSTRUCTORS_SOURCE = 'fn main() -> i32 {\n  let m: Map[string, i32] = ;\n  0\n}\n';
 
+/**
+ * The impl-block leg starts from an impl that misses one trait method: the
+ * lightbulb's default action ("Implement the 1 missing Draw method") must
+ * insert a compiling stub and leave a clean program.
+ */
+const IMPL_SOURCE = [
+  'trait Draw {',
+  '  fn area(self) -> i32;',
+  '  fn name(self) -> string;',
+  '}',
+  '',
+  'struct Point {',
+  '  x: i32,',
+  '}',
+  '',
+  'impl Draw for Point {',
+  '  fn name(self) -> string {',
+  '    "point"',
+  '  }',
+  '}',
+  '',
+  'fn main() -> i32 {',
+  '  0',
+  '}',
+].join('\n');
+
+/**
+ * The camelCase leg starts from declarations the naming lint (W0203) warns
+ * on: the warnings must surface with their code, and the rename quick fixes
+ * must apply into a compiling program.
+ */
+const CAMEL_SOURCE = 'fn Double(n: i32) -> i32 {\n  let Total = n * 2;\n  Total\n}\n\nfn main() -> i32 {\n  Double(3)\n}\n';
+
 /** Where the downloaded VS Code and the scratch workspace live. */
 const CACHE_DIR = join(tmpdir(), "rho-vscode-smoke");
 const EXECUTABLE_RECORD = join(CACHE_DIR, "executable-path.txt");
@@ -153,6 +186,8 @@ describe("real-host smoke (downloads and launches VS Code)", () => {
     const stdUseFile = join(workspace, "std-use.rho");
     const stdSurfaceFile = join(workspace, "std-surface.rho");
     const stdFixFile = join(workspace, "std-fix.rho");
+    const implFile = join(workspace, "impl-gap.rho");
+    const camelFile = join(workspace, "camelcase.rho");
     writeFileSync(brokenFile, SMOKE_SOURCE, "utf8");
     writeFileSync(messyFile, "fn main() -> i32 {\n  let total=1;\n    total+0\n}\n", "utf8");
     writeFileSync(unopenedFile, SMOKE_SOURCE, "utf8");
@@ -161,6 +196,8 @@ describe("real-host smoke (downloads and launches VS Code)", () => {
     writeFileSync(stdUseFile, 'import "std/json";\n\nfn main() -> i32 {\n  json::\n}\n', "utf8");
     writeFileSync(stdSurfaceFile, "fn main() -> i32 {\n  json::\n}\n", "utf8");
     writeFileSync(stdFixFile, 'import "json";\n\nfn main() -> i32 {\n  0\n}\n', "utf8");
+    writeFileSync(implFile, IMPL_SOURCE, "utf8");
+    writeFileSync(camelFile, CAMEL_SOURCE, "utf8");
     writeFileSync(
       fixableFile,
       [
@@ -255,6 +292,8 @@ describe("real-host smoke (downloads and launches VS Code)", () => {
           RHO_SMOKE_STD_USE: stdUseFile,
           RHO_SMOKE_STD_SURFACE: stdSurfaceFile,
           RHO_SMOKE_STD_FIX: stdFixFile,
+          RHO_SMOKE_IMPL: implFile,
+          RHO_SMOKE_CAMEL: camelFile,
         },
       });
     } finally {

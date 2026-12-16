@@ -122,6 +122,27 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `(module, field)` pair it imports and the `rho run --extern ns=shim.mjs`
   binding, and the call-site completion's declaration rank is pinned.
   LSP suite 347 -> 354.
+- The language server's insertion and naming surface closes the editor
+  gaps: a generic type completed in a type position arrives as its whole
+  bracket form — `Array[${1:T}]$0`, `Map[${1:K}, ${2:V}]$0`, a generic
+  user struct's own parameter names riding the template — with the cursor
+  walking the parameter holes, because a bare `Array` in an annotation is
+  not a type yet and rho has no call-site type arguments to mend it with
+  (value positions keep their `Array.new()` and struct-literal sugars).
+  The naming law's camelCase half gains its own lint, the server's W0203:
+  a declared function, method, parameter or local binding whose name
+  starts uppercase (`fn Double`, `let Total`) — the shape the checker's
+  W0201 does not name — warns once per declaration with the suggested
+  spelling in the message and a rename quick fix that applies across the
+  file into a compiling program (single-letter names, `self` and the
+  discard `_` allowed; the underscore shapes and the PascalCase type law
+  stay W0201's, so no declaration is double-reported). The impl-block
+  action and the quick-fix surface are verified end-to-end in a real VS
+  Code by the smoke harness (the implement action applies its stub, the
+  renames land, the programs compile clean). spec/style.md gains the
+  enforcement sentence and the diagnostic-code allocation: blocks per
+  phase, append-only per family, no gaps, census-tested.
+  LSP suite 354 -> 379.
 - The playground's media view. A run whose captured stdout begins with a
   PPM (P6) or PGM (P5) header renders as a picture on a canvas — the
   header parsed per the spec (whitespace and comments between tokens,

@@ -37,6 +37,7 @@ import {
   collectProjectReferences,
   collectVisibleLocals,
   completionsAt,
+  CAMELCASE_LINT_CODE,
   createAnalysisDoc,
   defaultStaticCompletions,
   diagnosticToLsp,
@@ -109,6 +110,7 @@ import {
 // Re-exported for the tests and for any client that wants the whole surface
 // from the server module, as it did before the analysis split.
 export {
+  CAMELCASE_LINT_CODE,
   applyContentChanges,
   completionsAt,
   createAnalysisDoc,
@@ -1002,9 +1004,17 @@ export class LspServer {
       ...createAnalysisDoc({ tokenize, check, parse, scanComments }, text),
     };
     if (project !== undefined) state.project = project;
+    // The camelCase lint (W0203) is the server's own warning voice, computed
+    // over the open document's source inside `createAnalysisDoc` — the
+    // checker's diagnostics above carry none of it. Every publish therefore
+    // joins the lint's warnings (they are always this file's own) onto the
+    // phase's diagnostics; the single-file fallback's list already holds
+    // them, so they are stripped there first and joined back once below,
+    // whichever path filled `published`.
     if (published.length === 0 && project === undefined) {
-      published = state.diagnostics;
+      published = state.diagnostics.filter((d) => d.code !== CAMELCASE_LINT_CODE);
     }
+    published = [...published, ...state.diagnostics.filter((d) => d.code === CAMELCASE_LINT_CODE)];
     if (memoizable) {
       this.analysisMemo.set(uri, { text, scopesKey, snapshot, published, state });
       if (this.analysisMemo.size > 256) {

@@ -29,6 +29,7 @@ type BlockExpr = Compiler.BlockExpr;
 type CheckResult = Compiler.CheckResult;
 type CommentToken = Compiler.CommentToken;
 type Diagnostic = Compiler.Diagnostic;
+type DestructurePattern = Compiler.DestructurePattern;
 type EnumDecl = Compiler.EnumDecl;
 type EnumDef = Compiler.EnumDef;
 type EnumVariant = Compiler.EnumVariant;
@@ -39,6 +40,7 @@ type FnSignature = Compiler.FnSignature;
 type ImplDecl = Compiler.ImplDecl;
 type LetStmt = Compiler.LetStmt;
 type Module = Compiler.Module;
+type Param = Compiler.Param;
 type PathExpr = Compiler.PathExpr;
 type Pattern = Compiler.Pattern;
 type ProjectModuleInfo = Compiler.ProjectModuleInfo;
@@ -105,24 +107,35 @@ export function createAnalysisDoc(compiler: AnalysisCompiler, text: string): Ana
   const comments = compiler.scanComments(text);
   try {
     const analysis = compiler.check(text);
-    return {
+    return withCamelCaseLint({
       text,
       tokens,
       comments,
       module: analysis.module,
       analysis,
       diagnostics: analysis.diagnostics,
-    };
+    });
   } catch {
     const parsed = compiler.parse(text);
-    return {
+    return withCamelCaseLint({
       text,
       tokens,
       comments,
       module: parsed.module,
       diagnostics: parsed.diagnostics,
-    };
+    });
   }
+}
+
+/**
+ * `doc` with the camelCase lint's (W0203) warnings appended in source order
+ * after the checker's own diagnostics. Both analysis paths — the checker's
+ * and the parse fallback's — carry an AST, so both lint; a lint warning never
+ * displaces or reorders the checker's diagnostics.
+ */
+function withCamelCaseLint(doc: AnalysisDoc): AnalysisDoc {
+  const lint = camelCaseLint(doc);
+  return lint.length === 0 ? doc : { ...doc, diagnostics: [...doc.diagnostics, ...lint] };
 }
 
 // ---------------------------------------------------------------------------
@@ -383,6 +396,61 @@ function builtinTypeOf(name: string): BuiltinTypeInfo | undefined {
 /** The builtin function of `name`, if there is one (see `builtinTypeOf`). */
 function builtinFunctionOf(name: string): BuiltinFunctionInfo | undefined {
   return RHO_BUILTIN_FUNCTIONS.find((info) => info.name === name);
+}
+
+/**
+ * The type-parameter names of the generic builtin types, in declaration
+ * order — the same spellings the documentation's receiver forms use
+ * (`Array[T]`, `Map[K, V]`, `weak[T]`). The builtins-doc table spells the
+ * parameters only inside its receiver strings, so this map is where the type
+ * completions read the arity from; a type not listed here takes no arguments
+ * (`i32`, `Bytes`, …) and completes bare. Kept in step with the receiver
+ * forms of `RHO_BUILTIN_METHODS` and the documentation strings by the
+ * insertion pins in the LSP suite.
+ */
+const GENERIC_TYPE_PARAMS: Readonly<Record<string, readonly string[]>> = {
+  Option: ["T"],
+  Result: ["T", "E"],
+  Array: ["T"],
+  Map: ["K", "V"],
+  Set: ["T"],
+  weak: ["T"],
+};
+
+/**
+ * The completion snippet for a generic type named in a type position:
+ * `Array[${1:T}]$0`, `Map[${1:K}, ${2:V}]$0` — one tab stop per parameter,
+ * pre-filled with the parameter's own name (select-all to overwrite), the
+ * cursor walking through the bracket group and ending after it. Picking the
+ * type never leaves a bare `Array` the bracket group still has to be typed
+ * for: rho has no call-site type arguments, so the annotation is the only
+ * place the parameters are named.
+ */
+function genericTypeSnippet(name: string, params: readonly string[]): string {
+  const stops = params.map((param, i) => `\${${i + 1}:${param}}`).join(", ");
+  return `${name}[${stops}]$0`;
+}
+
+/**
+ * The completion for a declared type named in a type-bearing position (a
+ * type annotation, a type-argument group, an impl target): the bare name
+ * when the declaration takes no parameters, and the whole bracket form when
+ * it is generic — `Pair[${1:T}, ${2:U}]$0` for `struct Pair[T, U]` — so the
+ * picked item is a usable type, not a name the brackets still have to be
+ * typed for. `dyn Trait` names ride beside these as their own items.
+ */
+function typeDeclCompletion(
+  name: string,
+  typeParams: readonly string[] | undefined,
+  kind: number,
+  detail: string,
+): CompletionItem {
+  const item: CompletionItem = { label: name, kind, detail };
+  if (typeParams !== undefined && typeParams.length > 0) {
+    item.insertTextFormat = 2;
+    item.insertText = genericTypeSnippet(name, typeParams);
+  }
+  return item;
 }
 
 /**
@@ -2450,9 +2518,9 @@ function generalCompletions(
   const declaredTypes = (): void => {
     for (const item of doc.module.items) {
       if (item.kind === "StructDecl" && item.name !== "<error>") {
-        add({ label: item.name, kind: CompletionItemKind.Struct, detail: `struct ${item.name}` }, RANK_DECL);
+        add(typeDeclCompletion(item.name, item.typeParams, CompletionItemKind.Struct, `struct ${item.name}`), RANK_DECL);
       } else if (item.kind === "EnumDecl" && item.name !== "<error>") {
-        add({ label: item.name, kind: CompletionItemKind.Enum, detail: `enum ${item.name}` }, RANK_DECL);
+        add(typeDeclCompletion(item.name, item.typeParams, CompletionItemKind.Enum, `enum ${item.name}`), RANK_DECL);
       }
     }
   };
@@ -2471,12 +2539,20 @@ function generalCompletions(
       for (const builtin of RHO_BUILTIN_TYPES) {
         // A cast names a numeric type, `byte` or `char`; nothing else is a target.
         if (context === "cast" && !CAST_TYPES.includes(builtin.name)) continue;
+        const params = GENERIC_TYPE_PARAMS[builtin.name];
         add(
           {
             label: builtin.name,
             kind: CompletionItemKind.Class,
             detail: builtin.detail,
             documentation: builtin.documentation,
+            // A generic type completes into its whole bracket form —
+            // `Array[${1:T}]$0` — because a bare `Array` in a type position is
+            // not a type yet, and rho has no call-site type arguments to mend
+            // it with later.
+            ...(params !== undefined
+              ? { insertTextFormat: 2 as const, insertText: genericTypeSnippet(builtin.name, params) }
+              : {}),
           },
           RANK_TYPE,
         );
@@ -6594,6 +6670,303 @@ export function workspaceSymbolsOf(doc: AnalysisDoc, query: string): WorkspaceSy
 }
 
 // ---------------------------------------------------------------------------
+// The camelCase lint (W0203, the language server's naming voice)
+// ---------------------------------------------------------------------------
+
+/**
+ * The camelCase lint (W0203): the language server's WARNING for a declared
+ * function, method, parameter or local binding whose name does not start
+ * lowercase — `fn Double(...)`, `let Total = ...` — the camelCase half of
+ * spec/style.md's naming laws that no checker diagnostic names. The checker's
+ * naming lint (W0201) owns the underscore shapes (`text_sub`) and the
+ * non-PascalCase type names (`csvPlan`); a name that merely starts uppercase
+ * trips neither, so this lint is the missing voice. It is LSP-side analysis
+ * over the same parsed AST every query walks — deliberately not a checker
+ * diagnostic (naming stays convention in 0.1.x; the checker's error surface
+ * stays fixed for the tools that enumerate it) — and every message ends with
+ * the checker-shaped trailing `(write '...')` clause carrying the style-guide
+ * spelling, so the rename quick fix keys on the message exactly as it does
+ * for W0201.
+ *
+ * Reported once per declaration span, never on uses. The walk mirrors the
+ * checker's local-coverage law: function, method and trait-method names,
+ * every parameter (`self` excepted), `let` bindings and their destructured
+ * names, `for` loop and index variables, closure parameters, and every
+ * match-pattern binding (an `IdentPat`, a struct pattern's shorthand and
+ * renamed fields, nested tuple and variant fields).
+ *
+ * Not linted here, each for the reason another owner states: type, trait and
+ * enum-member names (W0201's PascalCase law), names carrying an underscore
+ * anywhere (W0201's own warning — reporting the same span twice would
+ * double-squiggle one declaration), `extern` names (they mirror the host
+ * ABI's own spellings, WASI's included), file and module names (the project
+ * driver owns module names under E0210), and type parameters (`T`, `K` —
+ * PascalCase is their own convention, and they are not values).
+ *
+ * The allowlist, documented in spec/style.md beside the law it serves:
+ * single-letter names of either case (`x`, `i`, `T` as a value — the shape
+ * generic parameters train readers to accept), and `self` with the wildcard
+ * `_` (the language writes both). Everything else that starts uppercase
+ * warns.
+ */
+export const CAMELCASE_LINT_CODE = "W0203";
+
+/** True for a name the camelCase law accepts: it starts lowercase. */
+function isCamelCaseName(name: string): boolean {
+  const first = name.charCodeAt(0);
+  return first >= 97 && first <= 122;
+}
+
+/**
+ * The style-guide spelling of a name that broke the camelCase law, the same
+ * shape the checker's camelCaseSuggestion spells for its underscore warning:
+ * shouting acronym members fold (`CSVParser` -> `csvParser` through
+ * `CsvParser`), the first character lowercases (`Total` -> `total`). The
+ * underscore word-splitting never applies — the lint skips underscore names,
+ * which are W0201's to report.
+ */
+function camelCaseSpelling(name: string): string {
+  let out = "";
+  for (let i = 0; i < name.length; i++) {
+    const ch = name[i]!;
+    const prev = name[i - 1];
+    const next = name[i + 1];
+    const upper = ch >= "A" && ch <= "Z";
+    const prevUpper = prev !== undefined && prev >= "A" && prev <= "Z";
+    const nextLower = next !== undefined && next >= "a" && next <= "z";
+    // The first character always lowercases; every other uppercase folds
+    // only when it shouts (follows an uppercase with no lowercase after).
+    out += i === 0 || (upper && prevUpper && !nextLower) ? ch.toLowerCase() : ch;
+  }
+  return out;
+}
+
+/** One declaration the lint walks past: the bare name, its span and its law. */
+interface LintBinding {
+  name: string;
+  nameSpan: Span;
+  kind: "function" | "local";
+}
+
+function lintParams(params: Param[], out: LintBinding[]): void {
+  for (const param of params) {
+    if (param.isSelf) continue;
+    out.push({ name: param.name, nameSpan: param.nameSpan, kind: "local" });
+  }
+}
+
+function lintFnDecl(fn: FnDecl, out: LintBinding[]): void {
+  out.push({ name: fn.name, nameSpan: fn.nameSpan, kind: "function" });
+  lintParams(fn.params, out);
+  lintBindingsInBlock(fn.body, out);
+}
+
+function lintDestructure(pattern: DestructurePattern, out: LintBinding[]): void {
+  for (const elem of pattern.elems) {
+    if (elem.kind === "name") {
+      if (!elem.wildcard) out.push({ name: elem.name, nameSpan: elem.nameSpan, kind: "local" });
+    } else {
+      lintDestructure(elem.pattern, out);
+    }
+  }
+}
+
+function lintBindingsInPattern(pattern: Pattern, out: LintBinding[]): void {
+  switch (pattern.kind) {
+    case "IdentPat":
+      out.push({ name: pattern.name, nameSpan: pattern.span, kind: "local" });
+      return;
+    case "TuplePat":
+      for (const elem of pattern.elems) lintBindingsInPattern(elem, out);
+      return;
+    case "VariantPat":
+      for (const field of pattern.fields) lintBindingsInPattern(field, out);
+      return;
+    case "StructPat":
+      // The field names name the struct's own fields (uses); the sub-patterns
+      // carry the bindings — a shorthand `Point { x, y }` parses to IdentPats.
+      for (const field of pattern.fields) lintBindingsInPattern(field.pattern, out);
+      return;
+    case "OrPat":
+      for (const alt of pattern.alts) lintBindingsInPattern(alt, out);
+      return;
+    default:
+      return; // wildcards, literals, ranges and error patterns bind nothing
+  }
+}
+
+function lintBindingsInBlock(block: BlockExpr, out: LintBinding[]): void {
+  for (const stmt of block.stmts) lintBindingsInStmt(stmt, out);
+  if (block.tail !== undefined) lintBindingsInExpr(block.tail, out);
+}
+
+function lintBindingsInStmt(stmt: Stmt, out: LintBinding[]): void {
+  switch (stmt.kind) {
+    case "LetStmt":
+      // With a destructuring pattern, `name`/`nameSpan` are the parser's
+      // placeholders — the element list is the binding list.
+      if (stmt.destructure === undefined) {
+        out.push({ name: stmt.name, nameSpan: stmt.nameSpan, kind: "local" });
+      } else {
+        lintDestructure(stmt.destructure, out);
+      }
+      lintBindingsInExpr(stmt.init, out);
+      return;
+    case "AssignStmt":
+      if (stmt.target.kind === "FieldTarget") lintBindingsInExpr(stmt.target.object, out);
+      else if (stmt.target.kind === "IndexTarget") lintBindingsInExpr(stmt.target.index, out);
+      lintBindingsInExpr(stmt.value, out);
+      return;
+    case "WhileStmt":
+      lintBindingsInExpr(stmt.cond, out);
+      lintBindingsInBlock(stmt.body, out);
+      return;
+    case "ForStmt":
+      if (stmt.destructure === undefined) {
+        out.push({ name: stmt.name, nameSpan: stmt.nameSpan, kind: "local" });
+      } else {
+        lintDestructure(stmt.destructure, out);
+      }
+      if (stmt.indexName !== undefined && stmt.indexNameSpan !== undefined) {
+        out.push({ name: stmt.indexName, nameSpan: stmt.indexNameSpan, kind: "local" });
+      }
+      if (stmt.iterable.kind === "range") {
+        lintBindingsInExpr(stmt.iterable.start, out);
+        lintBindingsInExpr(stmt.iterable.end, out);
+      } else {
+        lintBindingsInExpr(stmt.iterable.expr, out);
+      }
+      lintBindingsInBlock(stmt.body, out);
+      return;
+    case "ReturnStmt":
+      if (stmt.value !== undefined) lintBindingsInExpr(stmt.value, out);
+      return;
+    case "ExprStmt":
+      lintBindingsInExpr(stmt.expr, out);
+      return;
+    default:
+      return; // break/continue bind nothing
+  }
+}
+
+function lintBindingsInExpr(expr: Expr, out: LintBinding[]): void {
+  switch (expr.kind) {
+    case "UnaryExpr":
+      lintBindingsInExpr(expr.operand, out);
+      return;
+    case "BinaryExpr":
+      lintBindingsInExpr(expr.left, out);
+      lintBindingsInExpr(expr.right, out);
+      return;
+    case "CallExpr":
+      lintBindingsInExpr(expr.callee, out);
+      for (const arg of expr.args) lintBindingsInExpr(arg, out);
+      return;
+    case "FieldExpr":
+      lintBindingsInExpr(expr.object, out);
+      return;
+    case "IndexExpr":
+      lintBindingsInExpr(expr.object, out);
+      lintBindingsInExpr(expr.index, out);
+      return;
+    case "TryExpr":
+    case "CastExpr":
+      lintBindingsInExpr(expr.expr, out);
+      return;
+    case "InterpStringExpr":
+      for (const part of expr.parts) {
+        if (part.kind === "expr") lintBindingsInExpr(part.expr, out);
+      }
+      return;
+    case "StructLitExpr":
+      for (const field of expr.fields) lintBindingsInExpr(field.value, out);
+      return;
+    case "BlockExpr":
+      lintBindingsInBlock(expr, out);
+      return;
+    case "IfExpr":
+      lintBindingsInExpr(expr.cond, out);
+      lintBindingsInBlock(expr.thenBranch, out);
+      if (expr.elseBranch !== undefined) {
+        if (expr.elseBranch.kind === "IfExpr") lintBindingsInExpr(expr.elseBranch, out);
+        else lintBindingsInBlock(expr.elseBranch, out);
+      }
+      return;
+    case "MatchExpr":
+      lintBindingsInExpr(expr.scrutinee, out);
+      for (const arm of expr.arms) {
+        lintBindingsInPattern(arm.pattern, out);
+        if (arm.guard !== undefined) lintBindingsInExpr(arm.guard, out);
+        lintBindingsInExpr(arm.body, out);
+      }
+      return;
+    case "ClosureExpr":
+      lintParams(expr.params, out);
+      lintBindingsInBlock(expr.body, out);
+      return;
+    default:
+      return; // literals, identifiers, paths and the collection literals bind nothing
+  }
+}
+
+/**
+ * The camelCase lint's warnings over the document's own declarations: one
+ * WARNING per function, method, parameter or local binding whose name starts
+ * uppercase (with the allowlist and the W0201 boundary applied), in source
+ * order — ready to append to the checker's own diagnostics.
+ */
+export function camelCaseLint(doc: AnalysisDoc): Diagnostic[] {
+  const bindings: LintBinding[] = [];
+  for (const item of doc.module.items) {
+    switch (item.kind) {
+      case "FnDecl":
+        lintFnDecl(item, bindings);
+        break;
+      case "TraitDecl":
+        for (const method of item.methods) {
+          bindings.push({ name: method.name, nameSpan: method.nameSpan, kind: "function" });
+          lintParams(method.params, bindings);
+        }
+        break;
+      case "ImplDecl":
+        for (const method of item.methods) lintFnDecl(method, bindings);
+        break;
+      default:
+        break;
+    }
+  }
+
+  const seen = new Set<number>();
+  const diagnostics: Diagnostic[] = [];
+  for (const binding of bindings) {
+    const bare = binding.name.includes("::")
+      ? binding.name.slice(binding.name.lastIndexOf("::") + 2)
+      : binding.name;
+    if (bare === "<error>" || bare === "self" || bare === "_") continue;
+    // An underscore anywhere is W0201's declaration, not this lint's.
+    if (bare.includes("_")) continue;
+    // The allowlist: single-letter names of either case.
+    if (bare.length === 1) continue;
+    if (isCamelCaseName(bare)) continue;
+    if (seen.has(binding.nameSpan.start)) continue;
+    seen.add(binding.nameSpan.start);
+    const what = binding.kind === "function" ? "functions and methods" : "locals";
+    const suggestion = camelCaseSpelling(bare);
+    const write =
+      validateRenameName(suggestion) === undefined ? ` (write '${suggestion}')` : "";
+    diagnostics.push({
+      severity: "warning",
+      message: `'${bare}' is not camelCase — ${what} are camelCase per spec/style.md's naming laws${write}`,
+      start: binding.nameSpan.start,
+      end: binding.nameSpan.end,
+      code: CAMELCASE_LINT_CODE,
+    });
+  }
+  diagnostics.sort((a, b) => a.start - b.start);
+  return diagnostics;
+}
+
+// ---------------------------------------------------------------------------
 // Quick Fixes (code actions)
 // ---------------------------------------------------------------------------
 
@@ -6618,14 +6991,17 @@ const TURBOFISH_MESSAGE_MARKER = "explicit type argument";
 /** The unknown-name diagnostics a rename suggestion can repair. */
 const UNKNOWN_NAME_MESSAGE = /^(?:undefined variable|undefined function|unknown type) '([^']+)'$/;
 /**
- * The naming-lint (W0201) diagnostics a rename-to-the-suggested-spelling fix
- * can repair. Every W0201 warning ends with the checker's `(write '...')`
- * clause — the style-guide spelling of the name it warns on — and names the
- * offending identifier in its leading quotes. A warning without the clause
- * (`__`, a keyword-shaped suggestion) has nothing usable to rename to.
+ * The naming-lint diagnostics a rename-to-the-suggested-spelling fix can
+ * repair: the checker's W0201 warnings (an underscore in a function, method,
+ * parameter or local name; a type, trait or enum member that is not
+ * PascalCase) and the server's own camelCase lint (W0203). Every such warning
+ * ends with the `(write '...')` clause — the style-guide spelling of the name
+ * it warns on — and names the offending identifier in its leading quotes. A
+ * warning without the clause (`__`, a keyword-shaped suggestion) has nothing
+ * usable to rename to.
  */
 const NAMING_LINT_MESSAGE =
-  /^'([^']+)' (?:carries an underscore|is not PascalCase) — .*spec\/style\.md's naming laws \(write '([^']+)'\)$/;
+  /^'([^']+)' (?:carries an underscore|is not PascalCase|is not camelCase) — .*spec\/style\.md's naming laws \(write '([^']+)'\)$/;
 
 /**
  * The mechanical fixes for a batch of diagnostics: the turbofish shape
@@ -6811,10 +7187,11 @@ function suggestedNameTaken(doc: AnalysisDoc, offset: number, suggested: string)
 }
 
 /**
- * The fix for a W0201 naming warning: rename the declaration to the spelling
- * the warning itself suggests (`(write 'textSub')`), every reference inside
- * the document included, through the same rename machinery the interactive
- * rename runs on (`renameEditsAt` — file-local references, declaration first).
+ * The fix for a naming warning — the checker's W0201 and the server's own
+ * camelCase lint (W0203): rename the declaration to the spelling the warning
+ * itself suggests (`(write 'textSub')`), every reference inside the document
+ * included, through the same rename machinery the interactive rename runs on
+ * (`renameEditsAt` — file-local references, declaration first).
  * The rename refuses — no fix — when the suggested spelling is already taken
  * in scope (a duplicate definition is not a mechanical repair), when the
  * tokens under the diagnostic no longer spell the warned name (a stale
