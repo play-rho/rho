@@ -43,6 +43,7 @@ import { exampleTitle } from "./example-titles.js";
 import { fetchStdUnit } from "./std-units.js";
 import type { Copy } from "./i18n.js";
 import {
+  currentLang,
   initialLang,
   onLangChange,
   registerCopy,
@@ -248,13 +249,58 @@ async function runCard(card: HTMLElement): Promise<RunResult | undefined> {
  * language-sensitive headings, and warm the compiler once the page is done.
  * The React i18n provider owns the language state, `<html>` attributes and
  * the document title (through `titleKey`); this mount only feeds it.
+ *
+ * `loadZhBody` — on the bilingual-body pages (spec, spec/style, changelog)
+ * — lazily imports the page's generated Chinese data module on the first
+ * switch: the page's source fragment carries one `[data-lang-region]`
+ * wrapper, and each language change swaps that region's content between
+ * the shipped English markup and the imported variant — the same
+ * `setDynamic` move the cards' output strips use, at body scale. The
+ * swapped-in region's cards are wired fresh; a card's run result resets
+ * with its language (the idle strip's copy is right for the new body).
  */
-export function mountDocsPage(copy: Copy, titleKey: string): void {
+export function mountDocsPage(
+  copy: Copy,
+  titleKey: string,
+  loadZhBody?: () => Promise<{ default: { body: string } }>,
+): void {
   registerCopy(copy);
   registerPageTitle(titleKey);
 
-  for (const card of document.querySelectorAll<HTMLElement>("[data-example], [data-inline], [data-project]")) {
-    card.querySelector(".btn-run")?.addEventListener("click", () => void runCard(card));
+  const wireCards = (): void => {
+    for (const card of document.querySelectorAll<HTMLElement>("[data-example], [data-inline], [data-project]")) {
+      card.querySelector(".btn-run")?.addEventListener("click", () => void runCard(card));
+    }
+  };
+  wireCards();
+
+  const region = document.querySelector<HTMLElement>("[data-lang-region]");
+  if (loadZhBody !== undefined && region !== null) {
+    const english = region.innerHTML;
+    const swapIn = (html: string): void => {
+      cardResults.clear();
+      region.innerHTML = html;
+      wireCards();
+    };
+    let zhBody: string | undefined;
+    onLangChange((lang) => {
+      if (lang === "zh") {
+        if (zhBody !== undefined) {
+          swapIn(zhBody);
+        } else {
+          void loadZhBody()
+            .then((module) => {
+              zhBody = module.default.body;
+              // A fast double switch could land back on English while the
+              // import was in flight; only swap what is current.
+              if (currentLang() === "zh") swapIn(zhBody);
+            })
+            .catch(() => undefined);
+        }
+      } else if (region.innerHTML !== english) {
+        swapIn(english);
+      }
+    });
   }
 
   // The examples gallery's headings carry the file's own English title in

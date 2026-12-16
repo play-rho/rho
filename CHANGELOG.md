@@ -1256,6 +1256,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- The website's spec, style-guide and changelog pages are bilingual. The
+  language switch now swaps each page's body region, not only the chrome:
+  `/spec/style` renders the parallel `spec/zh/style.md` (whose headings pin
+  the English anchors with explicit `{#slug}` markers), `/spec` mirrors its
+  hand-ported fragment with a fully translated parallel fragment
+  (`src/spec/index.zh.html` — same section ids and outline anchors, the two
+  runnable code cards verbatim, decorated by the same build pass so the
+  Chinese cards compile and run too), and `/changelog` renders
+  `CHANGELOG.zh.md` merged release by release over the English structure —
+  Unreleased and 0.1.0 translated in full, a release the translation has
+  not caught up with falling back to English (the rule is stated on the
+  page in both languages). The English-only chrome notes are gone.
+  `spec/zh/overview.md` translates the repository's specification document
+  in full. Drift pins hold every pair together — overview heading count
+  plus a pinned heading hash, style-guide slug parity, changelog release /
+  section / bullet counts — and each zh body rides its own lazily imported
+  chunk (spec-zh 25.62, spec-style-zh 3.65, changelog-zh 76.41 KB gzip
+  measured, budgets pinned).
 - Audit round-2 std cleanups, behavior-identical and driver-pinned:
   fmt and props cut through std/text's substring (private copies
   deleted; fmt's unused-import dce bound moves 400 -> 700, measured

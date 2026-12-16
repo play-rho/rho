@@ -240,7 +240,70 @@ function readMain(page) {
 /* The changelog renderer: the repository's CHANGELOG.md, verbatim     */
 /* ------------------------------------------------------------------ */
 
-function renderChangelog(markdown) {
+/**
+ * Render parsed releases (the shape renderChangelog's parser produces) to
+ * the body and TOC HTML. Split from the parser so the Chinese variant can
+ * go through the same HTML emission.
+ */
+function renderReleases(releases) {
+  const itemHtml = (entry, indent) => {
+    const children =
+      entry.children.length > 0
+        ? `\n${indent}  <ul>\n${indent}    ${entry.children
+            .map((child) => `<li>${inlineMdLine(child)}</li>`)
+            .join(`\n${indent}    `)}\n${indent}  </ul>\n${indent}`
+        : "";
+    return `<li>${inlineMdLine(entry.text)}${children}</li>`;
+  };
+
+  const slugOf = (r) => (r.version === "Unreleased" ? "unreleased" : `v${r.version}-${r.date}`);
+  const body = releases
+    .map((r) => {
+      const parts = [
+        `<section class="release" id="${slugOf(r)}">`,
+        `  <header class="release-head">`,
+        `    <h2><span class="release-version">${esc(r.version)}</span></h2>`,
+        r.date === "" ? "" : `    <span class="release-date">${esc(r.date)}</span>`,
+        `  </header>`,
+      ];
+      if (r.intro.length > 0) {
+        parts.push(`  <p class="release-intro">${inlineMdLine(r.intro.join(" "))}</p>`);
+      }
+      for (const s of r.sections) {
+        parts.push(`  <h3 class="release-kind">${esc(s.name)}</h3>`);
+        if (s.items.length > 0) {
+          parts.push(
+            `  <ul>\n    ${s.items.map((entry) => itemHtml(entry, "  ")).join(`\n    `)}\n  </ul>`,
+          );
+        }
+        for (const paragraph of s.paragraphs) {
+          parts.push(`  <p class="release-p">${inlineMdLine(paragraph)}</p>`);
+        }
+      }
+      parts.push(`</section>`);
+      return parts.filter((part) => part !== "").join("\n");
+    })
+    .join("\n");
+
+  const toc = releases
+    .map((r) => {
+      const label = r.date === "" ? r.version : `${r.version} · ${r.date}`;
+      return `<a href="#${slugOf(r)}">${esc(label)}</a>`;
+    })
+    .join("");
+
+  return { body, toc };
+}
+
+/** The one-line markdown subset the changelog's prose uses. */
+function inlineMdLine(text) {
+  return esc(text)
+    .replace(/`([^`]+)`/g, "<code>$1</code>")
+    .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+    .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2">$1</a>');
+}
+
+function parseChangelog(markdown) {
   const inline = (text) =>
     esc(text)
       .replace(/`([^`]+)`/g, "<code>$1</code>")
@@ -310,54 +373,51 @@ function renderChangelog(markdown) {
     }
   }
   if (releases.length === 0) throw new Error("CHANGELOG.md declares no release");
-
-  const itemHtml = (entry, indent) => {
-    const children =
-      entry.children.length > 0
-        ? `\n${indent}  <ul>\n${indent}    ${entry.children
-            .map((child) => `<li>${inline(child)}</li>`)
-            .join(`\n${indent}    `)}\n${indent}  </ul>\n${indent}`
-        : "";
-    return `<li>${inline(entry.text)}${children}</li>`;
+  return {
+    releases,
+    introHtml: intro.length > 0 ? `<p class="release-intro">${inline(intro.join(" "))}</p>` : "",
   };
+}
 
-  const slugOf = (r) => (r.version === "Unreleased" ? "unreleased" : `v${r.version}-${r.date}`);
-  const body = releases
-    .map((r) => {
-      const parts = [
-        `<section class="release" id="${slugOf(r)}">`,
-        `  <header class="release-head">`,
-        `    <h2><span class="release-version">${esc(r.version)}</span></h2>`,
-        r.date === "" ? "" : `    <span class="release-date">${esc(r.date)}</span>`,
-        `  </header>`,
-      ];
-      if (r.intro.length > 0) {
-        parts.push(`  <p class="release-intro">${inline(r.intro.join(" "))}</p>`);
-      }
-      for (const s of r.sections) {
-        parts.push(`  <h3 class="release-kind">${esc(s.name)}</h3>`);
-        if (s.items.length > 0) {
-          parts.push(
-            `  <ul>\n    ${s.items.map((entry) => itemHtml(entry, "  ")).join(`\n    `)}\n  </ul>`,
-          );
-        }
-        for (const paragraph of s.paragraphs) {
-          parts.push(`  <p class="release-p">${inline(paragraph)}</p>`);
-        }
-      }
-      parts.push(`</section>`);
-      return parts.filter((part) => part !== "").join("\n");
-    })
-    .join("\n");
-
-  const toc = releases
-    .map((r) => {
-      const label = r.date === "" ? r.version : `${r.version} · ${r.date}`;
-      return `<a href="#${slugOf(r)}">${esc(label)}</a>`;
-    })
-    .join("");
-
-  return { body, toc, introHtml: intro.length > 0 ? `<p class="release-intro">${inline(intro.join(" "))}</p>` : "" };
+/**
+ * The Chinese variant of the changelog: CHANGELOG.zh.md parsed by the same
+ * grammar, merged release by release over the English structure. A release
+ * present in both languages takes its intro, section names, items and
+ * paragraphs from the Chinese file (sections matched by order; the site
+ * tests pin the per-section item counts, so a count mismatch cannot pass
+ * unnoticed). A release the Chinese file does not carry falls back to its
+ * English text wholesale — the page states that rule bilingually, and the
+ * tests fail until the translation catches up.
+ */
+function mergeChangelogZh(en, zh) {
+  const zhByVersion = new Map(zh.releases.map((release) => [release.version, release]));
+  const stale = zh.releases
+    .filter((release) => !en.releases.some((candidate) => candidate.version === release.version))
+    .map((release) => release.version);
+  if (stale.length > 0) {
+    throw new Error(
+      `CHANGELOG.zh.md names releases the English changelog does not have: ${stale.join(", ")}`,
+    );
+  }
+  const releases = en.releases.map((release) => {
+    const zhRelease = zhByVersion.get(release.version);
+    if (zhRelease === undefined) return release;
+    const intro = zhRelease.intro.length > 0 ? zhRelease.intro : release.intro;
+    const sectionsMatch = zhRelease.sections.length === release.sections.length;
+    const sections =
+      sectionsMatch === false
+        ? release.sections
+        : release.sections.map((section, index) => {
+            const zhSection = zhRelease.sections[index];
+            return {
+              name: zhSection.name,
+              items: zhSection.items,
+              paragraphs: zhSection.paragraphs,
+            };
+          });
+    return { version: release.version, date: release.date, intro, sections };
+  });
+  return renderReleases(releases);
 }
 
 /* ------------------------------------------------------------------ */
@@ -365,13 +425,17 @@ function renderChangelog(markdown) {
 /* ------------------------------------------------------------------ */
 
 /**
- * Render the repository's style guide to the /spec/style page's body. The
- * document is a fixed markdown subset — `## Section` headings, bullets and
- * plain paragraphs, inline code and bold — and the renderer fails the build
- * on anything outside it rather than guessing, exactly like the changelog
- * renderer. The `# ` document title is skipped: the page's own head (the
- * bilingual chrome) names the guide. The body is English-only prose; the
- * page chrome carries the one-line note that says so, in both languages.
+ * Render the repository's style guide to the /spec/style page's body —
+ * once per language: the English body renders spec/style.md, the Chinese
+ * body (written into the page's swap region) renders spec/zh/style.md, the
+ * parallel translation. The document is a fixed markdown subset — `##
+ * Section` headings, bullets and plain paragraphs, inline code and bold —
+ * and the renderer fails the build on anything outside it rather than
+ * guessing, exactly like the changelog renderer. A heading may carry an
+ * explicit `{#slug}` anchor (the Chinese file pins the English slugs, so
+ * anchors stay identical across languages); without one the slug comes
+ * from the heading text. The `# ` document title is skipped: the page's
+ * own head (the bilingual chrome) names the guide.
  */
 function renderStyleMd(markdown) {
   const inlineMd = (text) =>
@@ -411,7 +475,10 @@ function renderStyleMd(markdown) {
     let match;
     if ((match = /^## (.+)$/.exec(trimmed)) !== null) {
       endList();
-      section = { name: match[1], id: `s-${slugOf(match[1])}` };
+      const explicit = /^(.*?)\s*\{#([a-z0-9-]+)\}$/.exec(match[1]);
+      const name = explicit === null ? match[1] : explicit[1];
+      const id = explicit === null ? `s-${slugOf(match[1])}` : `s-${explicit[2]}`;
+      section = { name, id };
       blocks.push({ section });
       continue;
     }
@@ -809,20 +876,27 @@ const benchExamples = [...listExamples(join(REPO, "examples", "bench"))].map((ex
 }
 
 /* The changelog page: the repository's CHANGELOG.md rendered into the
-   page's markers. */
+   page's markers. The Chinese variant (CHANGELOG.zh.md, merged over the
+   English structure) rides its own lazily imported data module, so a page
+   chunk never carries both languages. */
 {
   const data = pages.get("changelog");
-  const rendered = renderChangelog(readFileSync(join(REPO, "CHANGELOG.md"), "utf8"));
+  const en = parseChangelog(readFileSync(join(REPO, "CHANGELOG.md"), "utf8"));
+  const rendered = renderReleases(en.releases);
   if (!data.body.includes("<!-- @changelog-body -->") || !data.body.includes("<!-- @changelog-toc -->")) {
     throw new Error("the changelog page is missing its markers");
   }
-  const body = [rendered.introHtml, rendered.body].filter((part) => part !== "").join("\n");
+  const body = [en.introHtml, rendered.body].filter((part) => part !== "").join("\n");
   pages.set("changelog", {
     ...data,
     body: data.body
       .replace("<!-- @changelog-body -->", body)
       .replace("<!-- @changelog-toc -->", rendered.toc),
   });
+  const zh = parseChangelog(readFileSync(join(REPO, "CHANGELOG.zh.md"), "utf8"));
+  const zhRendered = mergeChangelogZh(en, zh);
+  const zhBody = [zh.introHtml, zhRendered.body].filter((part) => part !== "").join("\n");
+  writeFileSync(join(GENERATED, "changelog-zh.json"), `${JSON.stringify({ body: zhBody })}\n`);
 }
 
 /* The API reference page: `rho doc`'s generator runs over every std unit's
@@ -861,12 +935,13 @@ const benchExamples = [...listExamples(join(REPO, "examples", "bench"))].map((ex
 
 /* The style guide page (/spec/style): spec/style.md rendered into the
    page's body, headed by the same page-head shape the other docs pages
-   use. The head's copy (eyebrow, title, lede, note) is bilingual — the
-   keys live in STYLE_COPY — and the body keeps the guide's English. */
+   use. The head's copy (eyebrow, title, lede) is bilingual — the keys
+   live in STYLE_COPY — and the body is bilingual too: the Chinese variant
+   renders spec/zh/style.md (the parallel translation, whose headings pin
+   the English anchors with explicit `{#slug}` markers) into the page's
+   language-swap region. */
 const STYLE_LEDE_EN =
   'The project\'s one-voice conventions — naming, files and imports, errors, doc comments, tests and formatting — in one place, ported from the repository\'s <code>spec/style.md</code>. The formatter and the compiler carry much of it mechanically; the rest is the convention a review cites.';
-const STYLE_NOTE_EN =
-  "The style guide's body follows the repository's English document; the language switch translates the surrounding page.";
 const styleBody =
   `    <section class="page-head">\n` +
   `      <div class="wrap">\n` +
@@ -879,14 +954,44 @@ const styleBody =
   `      </div>\n` +
   `    </section>\n` +
   `\n` +
-  `    <div class="wrap">\n` +
-  `      <p class="spec-status" data-i18n="style.note">${STYLE_NOTE_EN}</p>\n` +
+  `    <div class="wrap" data-lang-region="style">\n` +
   renderStyleMd(readFileSync(join(REPO, "spec", "style.md"), "utf8")) +
   `\n    </div>`;
 
 writeFileSync(
   join(GENERATED, "spec-style.json"),
   `${JSON.stringify({ mainClass: "", body: styleBody })}\n`,
+);
+writeFileSync(
+  join(GENERATED, "spec-style-zh.json"),
+  `${JSON.stringify({
+    body: renderStyleMd(readFileSync(join(REPO, "spec", "zh", "style.md"), "utf8")),
+  })}\n`,
+);
+
+/* The spec overview page's Chinese body: packages/site/src/spec/index.zh.html,
+   the parallel translation of the page's own English fragment — same
+   section ids, same outline anchors, and the two runnable code cards
+   verbatim (programs are never translated). It goes through the same
+   checkStdCards + decorate pass as the English fragment, so its cards
+   compile and run in the browser exactly like the English ones, and its
+   region inner HTML rides a lazily imported data module (spec-zh.json)
+   the language switch swaps into the page's [data-lang-region] wrapper. */
+const zhSpecFragment = readFileSync(join(SRC, "spec", "index.zh.html"), "utf8");
+checkStdCards(zhSpecFragment, "spec (zh)");
+const zhSpecDecorated = decorate(zhSpecFragment);
+const zhSpecOpen = /<div\b[^>]*data-lang-region="spec"[^>]*>/.exec(zhSpecDecorated);
+if (zhSpecOpen === null) {
+  throw new Error("spec/index.zh.html has no data-lang-region=\"spec\" wrapper");
+}
+const zhSpecStart = zhSpecOpen.index + zhSpecOpen[0].length;
+const zhSpecEnd = zhSpecDecorated.lastIndexOf("</div>");
+if (zhSpecEnd <= zhSpecStart) {
+  throw new Error("spec/index.zh.html's language region closes too early");
+}
+writeFileSync(
+  join(GENERATED, "spec-zh.json"),
+  `${JSON.stringify({ body: zhSpecDecorated.slice(zhSpecStart, zhSpecEnd) })}\n`,
 );
 
 /* The playground's example payload: the dropdown's entries, the same files
