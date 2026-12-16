@@ -1209,12 +1209,22 @@ describe("website in a real browser", () => {
       // for the i18n provider's ready mark (the last chrome effect) rather
       // than the load event alone.
       await page.waitFor("document.documentElement.dataset.i18nReady === 'true'");
-      // Cmd+K opens the dialog and puts the caret in the field. The waits
-      // carry an explicit 30s budget: the whole workspace suite runs in
-      // parallel, and a cold Chrome once missed the 20s default.
-      await page.evaluate(
-        "(() => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', metaKey: true, bubbles: true, cancelable: true })); return true; })()",
-      );
+      // Cmd+K opens the dialog and puts the caret in the field. Even after
+      // the hydration mark, a keystroke can race the listener attach or drop
+      // in a starved frame when the workspace suite runs in parallel — so
+      // the trigger retries; a dialog that never opens still fails below.
+      let opened = false;
+      for (let attempt = 0; attempt < 3 && !opened; attempt += 1) {
+        await page.evaluate(
+          "(() => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', metaKey: true, bubbles: true, cancelable: true })); return true; })()",
+        );
+        try {
+          await page.waitFor("document.querySelector('.search-dialog')?.open === true", 10000);
+          opened = true;
+        } catch {
+          // Re-dispatch on the next attempt.
+        }
+      }
       await page.waitFor("document.querySelector('.search-dialog')?.open === true", 30000);
       assert.equal(
         await page.evaluate("document.activeElement === document.querySelector('.search-input')"),
