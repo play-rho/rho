@@ -977,8 +977,11 @@ describe("built website", () => {
     // lane-prealloc), and the stdgaps wave's six entries join on top:
     // 80.62 measured on the merged tree — the ceiling tracks the release
     // notes' real growth, 74 -> 82 (it re-tightens when Unreleased
-    // consolidates into the next version's section).
-    assert.ok(gzipKb("changelog") < 82, "changelog grew past its budget");
+    // consolidates into the next version's section). 82 -> 85: the wave's
+    // three entries stack on top (the doc-cell fill, the bench flow, the
+    // playground's always-importable std — 82.47 measured on the merged
+    // tree with all three riding).
+    assert.ok(gzipKb("changelog") < 85, "changelog grew past its budget");
     assert.ok(gzipKb("interop") < 17, "interop grew past its budget");
     // The bilingual bodies (the spec, spec/style and changelog language
     // swap): each zh body rides its own lazily imported chunk — fetched on
@@ -1002,7 +1005,9 @@ describe("built website", () => {
     // (79.48 measured on lane-prealloc before the reorder), then the
     // stdgaps six join: 83.36 measured on the merged tree — 82 -> 85,
     // re-tightening with the release consolidation like the EN pin above.
-    assert.ok(gzipKb("changelog-zh") < 85, "changelog-zh grew past its budget");
+    // 85 -> 88: the same three-entry stack translated (doc-cell fill,
+    // bench flow, playground-std; 85.42 measured on the merged tree).
+    assert.ok(gzipKb("changelog-zh") < 88, "changelog-zh grew past its budget");
     // The playground: CodeMirror 6, the language services shared with the
     // LSP, the completion popup, hover, squiggles, rename, quick fixes, the
     // multi-file tab strip, the exports panel and the module readout — the
