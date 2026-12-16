@@ -14,7 +14,7 @@ export const GUIDE_COPY: Copy = {
     "guide.eyebrow": "The guide",
     "guide.head": "The language, <em>one runnable step</em> at a time",
     "guide.lede":
-      "Seventeen short sections take the language apart, and every card on this page compiles and runs right here — most are the repository's own example files, the rest are pinned by the same test suite. Press Run wherever curiosity strikes.",
+      "Short sections take the language apart, and every card on this page compiles and runs right here — most are the repository's own example files, the rest are pinned by the same test suite. Press Run wherever curiosity strikes.",
     "guide.spec": "The full language overview →",
 
     "guide.vars.title": "Variables and types",
@@ -102,6 +102,30 @@ export const GUIDE_COPY: Copy = {
     "guide.together.title": "Putting it together",
     "guide.together.body":
       "The capstone reads text, counts words in a <code>Map</code>, and ranks them with traits and tuples — a small but complete program, and a good one to copy when starting your own. The playground carries every example on this page, plus the input box, formatting, renaming and multi-file projects.",
+
+    // NAV2 lane: the tooling section relocated here from the landing page
+    // (the landing keeps hero, tour, numbers and install). The std link's
+    // href is the guide's own depth (../std/), not the landing's.
+    "tooling.title": "Tooling built on the same compiler",
+    "tooling.lede":
+      "Each tool is a small package that calls <code>@play-rho/compiler</code>; none of them re-implements the language.",
+    "tooling.cli.title": "Command line",
+    "tooling.cli.body":
+      "<code>rho build</code>, <code>rho check</code>, <code>rho run</code>, <code>rho test</code> and <code>rho fmt</code>. The formatter never drops a comment: when it cannot place one it leaves the file alone and says so.",
+    "tooling.lsp.title": "Language server",
+    "tooling.lsp.body":
+      "Diagnostics as you type, hover, go to definition, completion and document symbols. It speaks JSON-RPC over stdio and has no runtime dependencies.",
+    "tooling.recover.title": "A parser that recovers",
+    "tooling.recover.body":
+      "One syntax error does not hide the next. The compiler reports everything it can find in a single pass, each error with its line and a caret under the source.",
+    "tooling.pg.title": "Playground",
+    "tooling.pg.body":
+      "Edit, run and share programs in the browser. The highlighting comes from the compiler's own lexer, and a share link carries the whole program in the URL.",
+    "tooling.std.title": "The standard library",
+    "tooling.std.body":
+      "Thirty-four units of production rho — <code>json</code>, <code>csv</code>, <code>math</code>, <code>sort</code>, <code>text</code> and more — every function tested through the real compiler. A unit joins the module only when a program imports it. The <a href=\"../std/\">reference page</a> is generated from the sources.",
+    "tooling.vscode":
+      "A VS Code extension with syntax highlighting and a language-server client lives in the repository.",
   },
 
   zh: {
@@ -111,7 +135,7 @@ export const GUIDE_COPY: Copy = {
     "guide.eyebrow": "语言指南",
     "guide.head": "这门语言，<em>每一步都能运行</em>",
     "guide.lede":
-      "十七个小节把语言逐层拆开，本页每张卡片都能当场编译并运行——它们大多是仓库自带的示例文件，其余的也由同一套测试钉住。哪里好奇，就按哪里的 Run。",
+      "一个个小节把语言逐层拆开，本页每张卡片都能当场编译并运行——它们大多是仓库自带的示例文件，其余的也由同一套测试钉住。哪里好奇，就按哪里的 Run。",
     "guide.spec": "阅读完整的语言总览 →",
 
     "guide.vars.title": "变量与类型",
@@ -199,5 +223,25 @@ export const GUIDE_COPY: Copy = {
     "guide.together.title": "合在一起",
     "guide.together.body":
       "压轴的示例读入文本，用 <code>Map</code> 统计词频，再用 trait 和元组排出名次——程序不大，但五脏俱全，自己动笔时从这里抄起最合适。playground 收录了本页的全部示例，还有输入框、格式化、重命名和多文件项目。",
+
+    // NAV2 lane: the tooling section relocated here from the landing page
+    // (the landing keeps hero, tour, numbers and install). The std link's
+    // href is the guide's own depth (../std/), not the landing's.
+    "tooling.title": "建立在同一个编译器上的工具",
+    "tooling.lede": "每个工具都是一个小包，直接调用 <code>@play-rho/compiler</code>；没有哪一个重新实现这门语言。",
+    "tooling.cli.title": "命令行",
+    "tooling.cli.body":
+      "<code>rho build</code>、<code>rho check</code>、<code>rho run</code>、<code>rho test</code> 和 <code>rho fmt</code>。格式化器绝不丢弃注释：放不下注释时就保持原样，并如实告知。",
+    "tooling.lsp.title": "语言服务器",
+    "tooling.lsp.body": "输入时即时诊断、悬停提示、跳转定义、补全和文档符号。它基于 stdio 使用 JSON-RPC 通信，没有任何运行时依赖。",
+    "tooling.recover.title": "能从错误中恢复的解析器",
+    "tooling.recover.body": "一个语法错误不会掩盖下一个。编译器在一趟里报告它能找到的所有问题，每个错误都带着行号和源码下方的插入符。",
+    "tooling.pg.title": "Playground",
+    "tooling.pg.body":
+      "在浏览器里编辑、运行并分享程序。高亮来自编译器自己的词法分析器，分享链接把整个程序装进 URL。",
+    "tooling.std.title": "标准库",
+    "tooling.std.body":
+      "34 个生产级的 rho 单元——<code>json</code>、<code>csv</code>、<code>math</code>、<code>sort</code>、<code>text</code> 等等——每个函数都经真实编译器测试。单元只有在被 import 时才会进入模块。<a href=\"../std/\">参考页</a>直接由源码生成。",
+    "tooling.vscode": "仓库中还附带提供语法高亮与语言服务器客户端的 VS Code 扩展。",
   },
 };

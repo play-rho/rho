@@ -5,10 +5,20 @@
  * same ids, same data-i18n attributes, same visual design — so the
  * stylesheet and the site tests read them exactly as before.
  *
- * The mobile drawer is React state now: it toggles the `nav-open` class on
- * the topbar, Escape closes it and hands focus back to the menu button,
- * and choosing a link closes it. Navigation is full-page (plain `<a>`):
- * the pages carry engines, so the site behaves like the multi-page site it
+ * The nav is one chrome-level data structure (NAV_GROUPS): four stable
+ * categories whose membership is identical on every page, replacing the
+ * per-page link lists each page used to author by hand. Desktop, a group
+ * is a disclosure button whose dropdown panel lists its pages (hover or
+ * click opens, one panel at a time, Escape or an outside interaction
+ * closes); the group holding the current page is marked, and the page's
+ * own link keeps aria-current. At phone width the same structure folds
+ * into the drawer: each group becomes a collapsible row, and opening the
+ * drawer pre-expands the current page's group.
+ *
+ * The drawer is React state: it toggles the `nav-open` class on the
+ * topbar, Escape closes it and hands focus back to the menu button, and
+ * choosing a link closes it. Navigation is full-page (plain `<a>`): the
+ * pages carry engines, so the site behaves like the multi-page site it
  * is — the router's job is the route table, the prerender and per-route
  * chunks.
  */
@@ -19,6 +29,7 @@ import { chromeLabel } from "./labels";
 import { useI18n } from "./i18n";
 import { SearchButton } from "./search";
 import { ThemeToggle } from "./theme";
+import { SITE_VERSION_TAG } from "../data/generated/site-version";
 
 export type PageId =
   | "landing"
@@ -33,150 +44,91 @@ export type PageId =
   | "bench"
   | "changelog";
 
-interface NavLink {
+/** One page (or external site) inside a nav group. */
+interface NavEntry {
+  /** The copy key naming the page (SHARED_COPY, EN + zh). */
   key: string;
-  href: string;
-  optional?: boolean;
-  current?: boolean;
+  /** The page's path from the site root; external URLs ride as written. */
+  path: string;
+  external?: boolean;
+}
+
+/** One stable nav category: a label and the pages it holds. */
+interface NavGroup {
+  id: string;
+  labelKey: string;
+  entries: NavEntry[];
 }
 
 /**
- * Every page's nav, exactly as the hand-rolled pages authored it: the
- * shared doc links in one order, each page marking itself current, the
- * landing prepending its in-page anchors. The playground is a full-app
- * page: brand and tools, no nav.
+ * The site's one navigation, chrome-level: four stable categories whose
+ * members and order are identical on every page (the site tests pin both).
+ * 学习 Learn teaches the language; 参考 Reference carries the generated
+ * references; 生态 Ecosystem is where the language runs; 项目 Project is
+ * the repository itself.
  */
-const NAV_LINKS: Record<PageId, NavLink[] | undefined> = {
-  landing: [
-    { key: "nav.language", href: "#language" },
-    { key: "nav.tour", href: "#tour" },
-    { key: "nav.numbers", href: "#numbers", optional: true },
-    { key: "nav.spec", href: "./spec/", optional: true },
-    { key: "nav.guide", href: "./guide/" },
-    { key: "nav.interop", href: "./interop/", optional: true },
-    { key: "nav.std", href: "./std/", optional: true },
-    { key: "nav.api", href: "./api/", optional: true },
-    { key: "nav.bench", href: "./bench/", optional: true },
-    { key: "nav.changelog", href: "./changelog/", optional: true },
-    { key: "nav.playground", href: "./playground/" },
-    { key: "nav.github", href: "https://github.com/play-rho/rho", optional: true },
-  ],
-  guide: [
-    { key: "nav.guide", href: "./", current: true },
-    { key: "nav.spec", href: "../spec/" },
-    { key: "nav.interop", href: "../interop/", optional: true },
-    { key: "nav.examples", href: "../examples/" },
-    { key: "nav.std", href: "../std/", optional: true },
-    { key: "nav.api", href: "../api/", optional: true },
-    { key: "nav.bench", href: "../bench/", optional: true },
-    { key: "nav.changelog", href: "../changelog/", optional: true },
-    { key: "nav.playground", href: "../playground/" },
-    { key: "nav.github", href: "https://github.com/play-rho/rho", optional: true },
-  ],
-  spec: [
-    { key: "nav.guide", href: "../guide/" },
-    { key: "nav.spec", href: "./", current: true },
-    { key: "nav.interop", href: "../interop/", optional: true },
-    { key: "nav.examples", href: "../examples/", optional: true },
-    { key: "nav.std", href: "../std/", optional: true },
-    { key: "nav.api", href: "../api/", optional: true },
-    { key: "nav.bench", href: "../bench/", optional: true },
-    { key: "nav.changelog", href: "../changelog/", optional: true },
-    { key: "nav.playground", href: "../playground/" },
-    { key: "nav.github", href: "https://github.com/play-rho/rho", optional: true },
-  ],
-  "spec-style": [
-    { key: "nav.guide", href: "../../guide/" },
-    { key: "nav.spec", href: "../", current: true },
-    { key: "nav.interop", href: "../../interop/", optional: true },
-    { key: "nav.examples", href: "../../examples/", optional: true },
-    { key: "nav.std", href: "../../std/", optional: true },
-    { key: "nav.api", href: "../../api/", optional: true },
-    { key: "nav.bench", href: "../../bench/", optional: true },
-    { key: "nav.changelog", href: "../../changelog/", optional: true },
-    { key: "nav.playground", href: "../../playground/" },
-    { key: "nav.github", href: "https://github.com/play-rho/rho", optional: true },
-  ],
-  interop: [
-    { key: "nav.guide", href: "../guide/" },
-    { key: "nav.spec", href: "../spec/" },
-    { key: "nav.interop", href: "./", current: true },
-    { key: "nav.examples", href: "../examples/" },
-    { key: "nav.std", href: "../std/", optional: true },
-    { key: "nav.api", href: "../api/", optional: true },
-    { key: "nav.bench", href: "../bench/", optional: true },
-    { key: "nav.changelog", href: "../changelog/", optional: true },
-    { key: "nav.playground", href: "../playground/" },
-    { key: "nav.github", href: "https://github.com/play-rho/rho", optional: true },
-  ],
-  examples: [
-    { key: "nav.guide", href: "../guide/" },
-    { key: "nav.spec", href: "../spec/" },
-    { key: "nav.interop", href: "../interop/", optional: true },
-    { key: "nav.examples", href: "./", current: true },
-    { key: "nav.std", href: "../std/", optional: true },
-    { key: "nav.api", href: "../api/", optional: true },
-    { key: "nav.bench", href: "../bench/", optional: true },
-    { key: "nav.changelog", href: "../changelog/", optional: true },
-    { key: "nav.playground", href: "../playground/" },
-    { key: "nav.github", href: "https://github.com/play-rho/rho", optional: true },
-  ],
-  std: [
-    { key: "nav.guide", href: "../guide/" },
-    { key: "nav.spec", href: "../spec/" },
-    { key: "nav.interop", href: "../interop/", optional: true },
-    { key: "nav.examples", href: "../examples/" },
-    { key: "nav.std", href: "../std/", optional: true, current: true },
-    { key: "nav.api", href: "../api/", optional: true },
-    { key: "nav.bench", href: "../bench/", optional: true },
-    { key: "nav.changelog", href: "../changelog/", optional: true },
-    { key: "nav.playground", href: "../playground/" },
-    { key: "nav.github", href: "https://github.com/play-rho/rho", optional: true },
-  ],
-  api: [
-    { key: "nav.guide", href: "../guide/" },
-    { key: "nav.spec", href: "../spec/" },
-    { key: "nav.interop", href: "../interop/", optional: true },
-    { key: "nav.examples", href: "../examples/", optional: true },
-    { key: "nav.std", href: "../std/", optional: true },
-    { key: "nav.api", href: "./", optional: true, current: true },
-    { key: "nav.bench", href: "../bench/", optional: true },
-    { key: "nav.changelog", href: "../changelog/", optional: true },
-    { key: "nav.playground", href: "../playground/" },
-    { key: "nav.github", href: "https://github.com/play-rho/rho", optional: true },
-  ],
-  bench: [
-    { key: "nav.guide", href: "../guide/" },
-    { key: "nav.spec", href: "../spec/" },
-    { key: "nav.interop", href: "../interop/", optional: true },
-    { key: "nav.examples", href: "../examples/", optional: true },
-    { key: "nav.std", href: "../std/", optional: true },
-    { key: "nav.api", href: "../api/", optional: true },
-    { key: "nav.bench", href: "./", optional: true, current: true },
-    { key: "nav.changelog", href: "../changelog/", optional: true },
-    { key: "nav.playground", href: "../playground/" },
-    { key: "nav.github", href: "https://github.com/play-rho/rho", optional: true },
-  ],
-  changelog: [
-    { key: "nav.guide", href: "../guide/" },
-    { key: "nav.spec", href: "../spec/" },
-    { key: "nav.interop", href: "../interop/", optional: true },
-    { key: "nav.examples", href: "../examples/", optional: true },
-    { key: "nav.std", href: "../std/", optional: true },
-    { key: "nav.api", href: "../api/", optional: true },
-    { key: "nav.bench", href: "../bench/", optional: true },
-    { key: "nav.changelog", href: "./", current: true },
-    { key: "nav.playground", href: "../playground/" },
-    { key: "nav.github", href: "https://github.com/play-rho/rho", optional: true },
-  ],
+const NAV_GROUPS: NavGroup[] = [
+  {
+    id: "learn",
+    labelKey: "nav.group.learn",
+    entries: [
+      { key: "nav.guide", path: "guide/" },
+      { key: "nav.spec", path: "spec/" },
+      { key: "nav.examples", path: "examples/" },
+    ],
+  },
+  {
+    id: "reference",
+    labelKey: "nav.group.reference",
+    entries: [
+      { key: "nav.std", path: "std/" },
+      { key: "nav.api", path: "api/" },
+      { key: "nav.bench", path: "bench/" },
+    ],
+  },
+  {
+    id: "ecosystem",
+    labelKey: "nav.group.ecosystem",
+    entries: [
+      { key: "nav.interop", path: "interop/" },
+      { key: "nav.playground", path: "playground/" },
+    ],
+  },
+  {
+    id: "project",
+    labelKey: "nav.group.project",
+    entries: [
+      { key: "nav.changelog", path: "changelog/" },
+      { key: "nav.github", path: "https://github.com/play-rho/rho", external: true },
+    ],
+  },
+];
+
+/**
+ * The nav key each page marks current (the style guide is the spec's own
+ * companion route and marks Spec, exactly as the per-page lists did). The
+ * landing and the playground mark nothing.
+ */
+const CURRENT_KEY: Record<PageId, string | undefined> = {
+  landing: undefined,
   playground: undefined,
+  guide: "nav.guide",
+  spec: "nav.spec",
+  "spec-style": "nav.spec",
+  interop: "nav.interop",
+  examples: "nav.examples",
+  std: "nav.std",
+  api: "nav.api",
+  bench: "nav.bench",
+  changelog: "nav.changelog",
 };
 
 /**
  * The relative prefix that reaches the site root from the page this
  * component renders on: `./` at the root, `../` one directory deep
- * (`guide/`), `../../` two (`spec/style/`). Only the brand and the footer
- * derive their hrefs from it; the nav links are authored per page.
+ * (`guide/`), `../../` two (`spec/style/`). The brand, the footer and the
+ * grouped nav's links derive their hrefs from it — the one place depth is
+ * handled, instead of each page authoring its own relative paths.
  */
 function depthPrefix(pathname: string): string {
   const segments = pathname.split("/").filter((segment) => segment !== "");
@@ -243,6 +195,13 @@ function NavToggle({
   );
 }
 
+/** True when the device has a real hover pointer: only there does a
+    pointer entering a group open its panel (a touch tap also fires
+    pointerenter, and must not). */
+function hoverDevice(): boolean {
+  return typeof window !== "undefined" && !!window.matchMedia?.("(hover: hover) and (pointer: fine)").matches;
+}
+
 /**
  * The topbar. On the playground it renders the app's own controls (the
  * example select, the format/rename/download/run buttons and the status
@@ -256,23 +215,58 @@ export function Topbar({ page }: { page: PageId }) {
   const { t } = useI18n();
   const location = useLocation();
   const prefix = depthPrefix(location.pathname);
-  const links = NAV_LINKS[page];
   const [navOpen, setNavOpen] = useState(false);
+  // The dropdown state (desktop): one panel at a time, menubar-style.
+  const [openGroup, setOpenGroup] = useState<string | null>(null);
+  // The drawer's expanded groups (phone): independent collapsible rows.
+  const [drawerOpenGroups, setDrawerOpenGroups] = useState<string[]>([]);
   const toggleRef = useRef<HTMLButtonElement>(null);
+  const currentKey = CURRENT_KEY[page];
+  const currentGroupId =
+    NAV_GROUPS.find((group) => group.entries.some((entry) => entry.key === currentKey))?.id ?? null;
+  const panelOpen = (id: string): boolean =>
+    navOpen ? drawerOpenGroups.includes(id) : openGroup === id;
 
-  // Escape closes the drawer and hands focus back to the menu button,
-  // wherever focus sits.
+  // Escape closes whatever the chrome has open: the drawer (focus back to
+  // the menu button) or an open dropdown panel (focus back to its group
+  // button) — wherever focus sits.
   useEffect(() => {
-    if (!navOpen) return undefined;
     const onKey = (event: KeyboardEvent): void => {
-      if (event.key === "Escape") {
+      if (event.key !== "Escape") return;
+      if (navOpen) {
         setNavOpen(false);
+        setDrawerOpenGroups([]);
         toggleRef.current?.focus();
+      } else if (openGroup !== null) {
+        setOpenGroup(null);
+        document
+          .querySelector<HTMLButtonElement>(`.nav-group[data-nav-group="${openGroup}"] > .nav-group-btn`)
+          ?.focus();
       }
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [navOpen]);
+  }, [navOpen, openGroup]);
+
+  // A press or a focus landing outside the open dropdown closes it:
+  // clicking elsewhere, tabbing past the panel's last link, moving into
+  // the page. (The drawer's groups need no outside rule — the rows toggle
+  // explicitly.)
+  useEffect(() => {
+    if (navOpen || openGroup === null) return undefined;
+    const outside = (event: Event): void => {
+      const target = event.target instanceof Element ? event.target : null;
+      if (target === null || target.closest(`.nav-group[data-nav-group="${openGroup}"]`) === null) {
+        setOpenGroup(null);
+      }
+    };
+    document.addEventListener("pointerdown", outside);
+    document.addEventListener("focusin", outside);
+    return () => {
+      document.removeEventListener("pointerdown", outside);
+      document.removeEventListener("focusin", outside);
+    };
+  }, [navOpen, openGroup]);
 
   const isPlayground = page === "playground";
 
@@ -281,7 +275,7 @@ export function Topbar({ page }: { page: PageId }) {
       <div className={isPlayground ? "wrap pg-bar" : "wrap"}>
         <a className="brand" href={prefix}>
           <span className="glyph">ρ</span>rho
-          {isPlayground ? undefined : <span className="tag">0.1</span>}
+          {isPlayground ? undefined : <span className="tag">{SITE_VERSION_TAG}</span>}
         </a>
         {isPlayground ? (
           <>
@@ -308,18 +302,60 @@ export function Topbar({ page }: { page: PageId }) {
           </>
         ) : (
           <nav id="site-nav" aria-label={t("nav.sections")} data-i18n-attr="aria-label:nav.sections">
-            {links?.map((link) => (
-              <a
-                key={link.key}
-                href={link.href}
-                className={link.optional ? "optional" : undefined}
-                aria-current={link.current ? "page" : undefined}
-                data-i18n={link.key}
-                onClick={() => setNavOpen(false)}
-              >
-                {t(link.key)}
-              </a>
-            ))}
+            {NAV_GROUPS.map((group) => {
+              const open = panelOpen(group.id);
+              const isCurrent = currentGroupId === group.id;
+              return (
+                <div
+                  key={group.id}
+                  className={`nav-group${open ? " open" : ""}${isCurrent ? " current" : ""}`}
+                  data-nav-group={group.id}
+                  onPointerEnter={() => {
+                    if (!navOpen && hoverDevice()) setOpenGroup(group.id);
+                  }}
+                  onPointerLeave={() => {
+                    if (!navOpen && hoverDevice()) setOpenGroup((id) => (id === group.id ? null : id));
+                  }}
+                >
+                  <button
+                    type="button"
+                    className="nav-group-btn"
+                    aria-expanded={open ? "true" : "false"}
+                    aria-controls={`nav-panel-${group.id}`}
+                    data-i18n={group.labelKey}
+                    onClick={() => {
+                      if (navOpen) {
+                        // Drawer row: groups expand independently.
+                        setDrawerOpenGroups((ids) =>
+                          ids.includes(group.id) ? ids.filter((id) => id !== group.id) : [...ids, group.id],
+                        );
+                      } else {
+                        setOpenGroup((id) => (id === group.id ? null : group.id));
+                      }
+                    }}
+                  >
+                    {t(group.labelKey)}
+                  </button>
+                  <div className="nav-panel" id={`nav-panel-${group.id}`}>
+                    {group.entries.map((entry) => (
+                      <a
+                        key={entry.key}
+                        href={entry.external ? entry.path : `${prefix}${entry.path}`}
+                        aria-current={entry.key === currentKey ? "page" : undefined}
+                        data-i18n={entry.key}
+                        onClick={() => {
+                          setOpenGroup(null);
+                          setDrawerOpenGroups([]);
+                          setNavOpen(false);
+                        }}
+                      >
+                        {t(entry.key)}
+                      </a>
+                    ))}
+                  </div>
+                </div>
+              );
+            })}
           </nav>
         )}
         <SearchButton />
@@ -328,7 +364,14 @@ export function Topbar({ page }: { page: PageId }) {
         {isPlayground ? undefined : (
           <NavToggle
             expanded={navOpen}
-            onToggle={() => setNavOpen((open) => !open)}
+            onToggle={() => {
+              // Opening the drawer pre-expands the current page's group (the
+              // visitor's likeliest destination); closing collapses again.
+              const next = !navOpen;
+              setNavOpen(next);
+              setOpenGroup(null);
+              setDrawerOpenGroups(next && currentGroupId !== null ? [currentGroupId] : []);
+            }}
             toggleRef={toggleRef}
           />
         )}

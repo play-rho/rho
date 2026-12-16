@@ -479,12 +479,10 @@ textarea:focus-visible {
   display: flex;
   gap: 2px;
   margin-left: auto;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-
-.topbar nav::-webkit-scrollbar {
-  display: none;
+  /* visible, not auto: the dropdown panels are absolutely positioned and
+     an overflow scroll container would clip them (four group buttons fit
+     the bar where ten flat links once needed to scroll). */
+  overflow: visible;
 }
 
 .topbar nav a {
@@ -503,8 +501,100 @@ textarea:focus-visible {
   text-decoration: none;
 }
 
-.topbar nav a[href="#"] {
+/* ---------- The grouped nav (NAV2): four stable categories, one chrome-level
+   structure on every page. Desktop, a group is a disclosure button with a
+   dropdown panel of its pages — hover or click opens, one panel at a time,
+   Escape or an outside interaction closes, and the group holding the current
+   page is marked. At phone width the same structure becomes the drawer's
+   collapsible rows (the responsive rules at the bottom). ---------- */
+
+.nav-group {
+  position: relative;
+  display: inline-flex;
+}
+
+.nav-group-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 11px;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.94rem;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color var(--speed) ease, background-color var(--speed) ease;
+}
+
+/* The disclosure caret. */
+.nav-group-btn::after {
+  content: "";
+  width: 0;
+  height: 0;
+  border-left: 4px solid transparent;
+  border-right: 4px solid transparent;
+  border-top: 5px solid currentColor;
+  opacity: 0.55;
+  transition: transform var(--speed) ease;
+}
+
+.nav-group-btn:hover,
+.nav-group.open .nav-group-btn {
   color: var(--text);
+  background: var(--panel-soft);
+}
+
+/* The current page's group: quiet emphasis on the button, and the page's
+   own link inside the panel carries aria-current (weighted below). */
+.nav-group.current > .nav-group-btn {
+  color: var(--text);
+}
+
+.nav-group.current > .nav-group-btn::after {
+  opacity: 1;
+}
+
+.nav-group.open .nav-group-btn::after {
+  transform: rotate(180deg);
+}
+
+.nav-panel {
+  display: none;
+  position: absolute;
+  top: 100%;
+  left: 0;
+  z-index: 40;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 168px;
+  padding: 8px;
+  margin: 0;
+  /* The search dialog's floating-surface recipe: an opaque panel one step
+     off the page bg, a stronger border, and the heavy shadow. */
+  background: var(--panel);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-md);
+}
+
+/* The right-most group's panel opens aligned into the viewport instead of
+   off its edge. */
+.nav-group:last-child .nav-panel {
+  left: auto;
+  right: 0;
+}
+
+.nav-group.open .nav-panel {
+  display: flex;
+}
+
+.nav-panel a[aria-current="page"] {
+  color: var(--text);
+  font-weight: 600;
 }
 
 /* ---------- 4. Hero ---------- */
@@ -2189,19 +2279,6 @@ footer a:hover {
   font-size: 0.9rem;
 }
 
-/* The landing page's interop teaser: rho beside its generated declarations. */
-.teaser-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 16px;
-  align-items: start;
-}
-
-.teaser-more {
-  margin: 18px 0 0;
-  font-weight: 600;
-}
-
 /* ---------- 17. Docs pages: head, demo, glue, std reference, gallery ---------- */
 
 /* The page head every docs page opens with: a quieter hero. */
@@ -2923,8 +3000,7 @@ footer a:hover {
   .demo-grid,
   .glue-grid,
   .guide-stop,
-  .examples-grid,
-  .teaser-grid {
+  .examples-grid {
     grid-template-columns: minmax(0, 1fr);
   }
 
@@ -2968,9 +3044,10 @@ footer a:hover {
   }
 
   /* The nav folds into a disclosure: the menu button appears, and the nav
-     opens as full-width rows in a drawer under the bar — every link the
-     wide nav carries, in the same order. Closed it is display:none, so
-     nothing hidden is reachable by keyboard or screen reader. */
+     opens as full-width rows in a drawer under the bar — the same groups
+     the wide nav shows, each now a collapsible row. Closed it is
+     display:none, so nothing hidden is reachable by keyboard or screen
+     reader. Opening the drawer pre-expands the current page's group. */
   .icon-btn.nav-toggle {
     display: inline-flex;
   }
@@ -2998,6 +3075,30 @@ footer a:hover {
   .topbar nav a {
     padding: 10px 12px;
     font-size: 1rem;
+  }
+
+  /* The groups become the drawer's collapsible rows: the button is the
+     full-width row, its panel an indented list only an open group shows. */
+  .nav-group {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .nav-group-btn {
+    width: 100%;
+    justify-content: space-between;
+    padding: 10px 12px;
+    font-size: 1rem;
+  }
+
+  .nav-panel {
+    position: static;
+    min-width: 0;
+    padding: 0 0 4px 10px;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
   }
 }
 
