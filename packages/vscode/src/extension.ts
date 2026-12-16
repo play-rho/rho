@@ -92,6 +92,16 @@ interface LspSemanticTokens {
   data?: number[];
 }
 
+/** One wire hint from the server: the position, the label, the LSP kind. */
+interface LspInlayHint {
+  line: number;
+  character: number;
+  label: string;
+  kind?: number;
+  paddingLeft?: boolean;
+  paddingRight?: boolean;
+}
+
 interface LspCodeAction {
   title: string;
   kind?: string;
@@ -369,6 +379,7 @@ export function clientCapabilities(): Record<string, unknown> {
           full: true,
         },
       },
+      inlayHint: {},
       selectionRange: {},
       publishDiagnostics: {},
     },
@@ -688,6 +699,11 @@ class RhoLspClient implements vscode.Disposable {
       ),
       vscode.languages.registerCodeActionsProvider(selector, {
         provideCodeActions: (doc, range, context) => this.provideCodeActions(doc, range, context),
+      }),
+      // Inlay hints: the inferred type printed after an unannotated `let`,
+      // read off the checker's tables — a decoration, never an edit.
+      vscode.languages.registerInlayHintsProvider(selector, {
+        provideInlayHints: (doc, range) => this.provideInlayHints(doc, range),
       }),
       vscode.languages.registerSelectionRangeProvider(selector, {
         provideSelectionRanges: (doc, positions) =>
@@ -1211,7 +1227,7 @@ class RhoLspClient implements vscode.Disposable {
    * The document's semantic tokens, passed through delta-encoded: the wire
    * data is exactly what the server sent, indices into this module's legend.
    */
-  private async provideDocumentSemanticTokens(
+  async provideDocumentSemanticTokens(
     doc: vscode.TextDocument,
   ): Promise<vscode.SemanticTokens | undefined> {
     if (!this.initialized) return undefined;
@@ -1224,6 +1240,43 @@ class RhoLspClient implements vscode.Disposable {
         return undefined;
       }
       return new vscode.SemanticTokens(new Uint32Array(result.data));
+    } catch {
+      return undefined;
+    }
+  }
+
+  /**
+   * The inferred-type hints for the range (`: T` after an unannotated
+   * `let`): the server's answer mapped onto VS Code hints, positions and
+   * labels unchanged. An unseen document or a broken file hints nothing.
+   */
+  async provideInlayHints(
+    doc: vscode.TextDocument,
+    range: vscode.Range,
+  ): Promise<vscode.InlayHint[] | undefined> {
+    if (!this.initialized) return undefined;
+    try {
+      const result = (await this.sendRequest("textDocument/inlayHint", {
+        textDocument: { uri: doc.uri.toString() },
+        range: {
+          start: { line: range.start.line, character: range.start.character },
+          end: { line: range.end.line, character: range.end.character },
+        },
+      })) as LspInlayHint[] | null;
+
+      if (result === null || result === undefined) {
+        return undefined;
+      }
+      return result.map((hint) => {
+        const inlay = new vscode.InlayHint(
+          new vscode.Position(hint.line, hint.character),
+          hint.label,
+          hint.kind === 2 ? vscode.InlayHintKind.Parameter : vscode.InlayHintKind.Type,
+        );
+        inlay.paddingLeft = hint.paddingLeft ?? false;
+        inlay.paddingRight = hint.paddingRight ?? false;
+        return inlay;
+      });
     } catch {
       return undefined;
     }
@@ -1542,6 +1595,19 @@ export interface RhoExtensionApi {
   refreshToolchain: () => Promise<void>;
   /** The current status bar presentation, for tests and curious callers. */
   statusBarState: () => { text: string | undefined; tooltip: string | undefined; command: string | undefined };
+  /**
+   * The document's semantic tokens through the real client-server round
+   * trip — the exact call the editor's renderer drives when it colors a
+   * rho file (VS Code exposes no public command form of it). Data is the
+   * delta-encoded wire bytes; the legend rides the registration. Undefined
+   * before the handshake.
+   */
+  semanticTokensFor: (doc: vscode.TextDocument) => Promise<vscode.SemanticTokens | undefined>;
+  /**
+   * The document's inlay hints over a range through the same round trip.
+   * Undefined before the handshake.
+   */
+  inlayHintsFor: (doc: vscode.TextDocument, range: vscode.Range) => Promise<vscode.InlayHint[] | undefined>;
 }
 
 export function activate(context: vscode.ExtensionContext): RhoExtensionApi {
@@ -1574,6 +1640,8 @@ export function activate(context: vscode.ExtensionContext): RhoExtensionApi {
       await statusBar.refresh();
     },
     statusBarState: () => statusBar.state(),
+    semanticTokensFor: (doc) => client.provideDocumentSemanticTokens(doc),
+    inlayHintsFor: (doc, range) => client.provideInlayHints(doc, range),
   };
 }
 

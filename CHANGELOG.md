@@ -7,6 +7,35 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- The language server's editor surface completes its wave: full-document
+  semantic highlighting wired for real coloring in VS Code, two new style
+  lints beside the camelCase lint, and inferred-type inlay hints. The
+  extension manifest now carries a `semanticTokenScopes` mapping that
+  sends every legend token type to the TextMate scopes the grammar
+  already paints (`struct` to `entity.name.type.struct`,
+  `enumMember` to `constant.language.variant`, `parameter` to
+  `variable.parameter`, …), so a theme colors the semantic grid and the
+  grammar with one voice; the mapping is pinned to cover exactly the
+  server's legend. The language server's lint voice continues the
+  warning block the checker ends at W0202: W0204 flags an expression
+  statement that computes a kept value and drops it (`n + n;`,
+  `order.total;`) — statement-position calls (`a.pop();` in a shrink
+  loop), their `?` unwraps and bare constant fillers stay quiet, the
+  idioms the lint is built around; W0205 flags `==`/`!=` between two
+  computed floats — the comparisons rho's exactness code writes
+  deliberately (`x == 0.0`, the `x != x` NaN probe) stay quiet, and the
+  warning names an epsilon rather than offer a fix. Both publish as
+  warnings through the same analysis the playground shares, answered
+  from the checker's `typeOf` table in one allocation-light walk. The
+  new `textDocument/inlayHint` capability prints `: T` after every
+  `let` whose annotation the checker inferred (annotated, destructured
+  and deferred bindings already carry their shape; an error-typed
+  initializer hints nothing), and the extension registers the provider
+  and declares the capability. The real-editor smoke gains a leg that
+  opens a compiling program and asserts the lint warnings' codes and
+  operator-pointed spans, decodes the semantic token grid against the
+  server's own legend, and reads the hints; spec/style.md's Enforcement
+  section states the two laws and the lint codes' contiguous allocation.
 - **`std/case`** — a new unit with Unicode's simple one-to-one case
   mappings over the letter blocks a byte-cast cannot reach: Latin-1
   Supplement, Latin Extended-A and -B, Greek and Coptic, and Cyrillic

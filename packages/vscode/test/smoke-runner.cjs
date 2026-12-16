@@ -16,7 +16,9 @@
  *   runs: completions (with the whole-form keyword snippets and the
  *   `Type.new()` constructor sugar after a typed `Map.`), hover, outline
  *   symbols, references, go-to-definition, quick fixes (the lightbulb's code
- *   actions, applied for real until the program compiles),
+ *   actions, applied for real until the program compiles), the semantic
+ *   token grid decoded against the server's own legend, the inferred-type
+ *   inlay hints, and the style lints' warnings (W0204, W0205),
  * - format-on-save rewrites a saved file on disk (the whole-document format
  *   path through the language server),
  * - the `rho` task type provides build tasks and running one maps the real
@@ -348,6 +350,86 @@ function run() {
     const camelText = camelDoc.getText();
     assert.match(camelText, /fn double\(n: i32\) -> i32/, "the function carries the suggested spelling");
     assert.match(camelText, /let total = n \* 2;/, "the local and its use carry the suggested spelling");
+
+    // ---------------------------------------------------------------------
+    // The semantic surface in the real editor: the diagnostics carry the
+    // style lints' warnings (W0204 discarded result, W0205 float equality),
+    // the registered semantic-token provider answers a real grid whose
+    // types decode against the server's own legend (the data the theme
+    // colors), and the inlay-hint provider prints the inferred type after
+    // an unannotated `let` — the extension-host side of the editor's own
+    // pipelines, driven end to end through the running language server.
+    // ---------------------------------------------------------------------
+    const semanticsPath = process.env.RHO_SMOKE_SEMANTICS;
+    const lspHandlers = process.env.RHO_SMOKE_LSP;
+    assert.ok(semanticsPath, "RHO_SMOKE_SEMANTICS is not set");
+    assert.ok(lspHandlers, "RHO_SMOKE_LSP is not set");
+    const semanticsUri = vscode.Uri.file(semanticsPath);
+    const semanticsDoc = await vscode.workspace.openTextDocument(semanticsUri);
+    await vscode.window.showTextDocument(semanticsDoc);
+    await until(
+      "the semantics fixture's rho diagnostics",
+      () => vscode.languages.getDiagnostics(semanticsUri).some((d) => d.source === "rho"),
+    );
+
+    const semanticsDiags = vscode.languages.getDiagnostics(semanticsUri).filter((d) => d.source === "rho");
+    const discarded = semanticsDiags.find((d) => d.code === "W0204");
+    const floatEq = semanticsDiags.find((d) => d.code === "W0205");
+    assert.ok(discarded !== undefined, `the discarded statement warns: ${JSON.stringify(semanticsDiags.map((d) => [d.code, d.message]))}`);
+    assert.equal(discarded.severity, vscode.DiagnosticSeverity.Warning, "the lint warns, never errors");
+    assert.match(discarded.message, /'i32' is discarded/);
+    assert.equal(discarded.range.start.line, 7, "the warning points at the `v + v;` line");
+    assert.ok(floatEq !== undefined, "the float comparison warns");
+    assert.equal(floatEq.severity, vscode.DiagnosticSeverity.Warning);
+    assert.match(floatEq.message, /'==' on computed 'f64' operands/);
+    assert.deepEqual(
+      [floatEq.range.start.line, floatEq.range.start.character, floatEq.range.end.character],
+      [10, 7, 9],
+      "the float warning points at the `==` operator itself",
+    );
+
+    // The semantic-token pipeline: VS Code exposes no public command form of
+    // its renderer-side request, so the leg drives the extension's own
+    // registered provider — the exact extension-host call the renderer makes
+    // when it colors a rho file — over the real client-server round trip,
+    // and decodes the grid against the server's own legend.
+    const lsp = require(lspHandlers);
+    const legend = lsp.SEMANTIC_TOKEN_TYPES;
+    const api = extension.exports;
+    const tokens = await api.semanticTokensFor(semanticsDoc);
+    assert.ok(tokens && tokens.data && tokens.data.length > 0, "the semantic token round trip answers a grid");
+    const data = Array.from(tokens.data);
+    const decoded = [];
+    let line = 0;
+    let start = 0;
+    for (let i = 0; i < data.length; i += 5) {
+      if (data[i] !== 0) start = data[i + 1];
+      else start += data[i + 1];
+      line += data[i];
+      decoded.push({ line, start, length: data[i + 2], type: legend[data[i + 3]] });
+    }
+    const at = (ln, col) => decoded.find((t) => t.line === ln && t.start === col);
+    assert.equal(at(0, 7)?.type, "struct", "`struct Dot`'s name is a struct token");
+    assert.equal(at(4, 3)?.type, "function", "`fn main`'s name is a function token");
+    assert.equal(at(5, 6)?.type, "variable", "the `d` binding is a variable token");
+    assert.equal(at(5, 10)?.type, "struct", "the `Dot` literal names the struct");
+    assert.equal(at(5, 16)?.type, "property", "the literal's `x` field is a property");
+    assert.equal(at(6, 6)?.type, "variable", "the `v` binding is a variable token");
+    assert.equal(at(8, 10)?.type, "number", "the float literal is a number token");
+    assert.ok(decoded.length > 25, `the grid covers the whole document (got ${decoded.length})`);
+
+    // The inlay-hint pipeline: the unannotated `let`s carry their inferred
+    // types, printed at the binding name's end, through the same round trip
+    // the editor's hint decorations consume.
+    const hints = await api.inlayHintsFor(semanticsDoc, new vscode.Range(0, 0, 11, 0));
+    assert.ok(Array.isArray(hints) && hints.length >= 3, `the round trip answers hints: ${JSON.stringify(hints)}`);
+    const hintLabels = hints.map((hint) => `${hint.position.line}:${hint.label}`);
+    assert.ok(hintLabels.includes("5:: Dot"), `the struct binding hints its type: ${JSON.stringify(hintLabels)}`);
+    assert.ok(hintLabels.includes("6:: i32"), `the field read hints its type: ${JSON.stringify(hintLabels)}`);
+    assert.ok(
+      hintLabels.includes("8:: f64") && hintLabels.includes("9:: f64"),
+      `the floats hint too: ${JSON.stringify(hintLabels)}`,
+    );
 
     // ---------------------------------------------------------------------
     // Format-on-save: open a messy document, dirty it without typing (the

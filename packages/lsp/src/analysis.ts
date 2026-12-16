@@ -25,6 +25,7 @@ import type * as Compiler from "@play-rho/compiler";
 
 // The AST and checker types this module works on, all type-only: nothing in
 // this file references the compiler at run time (see the file header).
+type BinaryExpr = Compiler.BinaryExpr;
 type BlockExpr = Compiler.BlockExpr;
 type CheckResult = Compiler.CheckResult;
 type CommentToken = Compiler.CommentToken;
@@ -34,6 +35,7 @@ type EnumDecl = Compiler.EnumDecl;
 type EnumDef = Compiler.EnumDef;
 type EnumVariant = Compiler.EnumVariant;
 type Expr = Compiler.Expr;
+type ExprStmt = Compiler.ExprStmt;
 type ExternDecl = Compiler.ExternDecl;
 type FnDecl = Compiler.FnDecl;
 type FnSignature = Compiler.FnSignature;
@@ -107,7 +109,7 @@ export function createAnalysisDoc(compiler: AnalysisCompiler, text: string): Ana
   const comments = compiler.scanComments(text);
   try {
     const analysis = compiler.check(text);
-    return withCamelCaseLint({
+    return withLints({
       text,
       tokens,
       comments,
@@ -117,7 +119,7 @@ export function createAnalysisDoc(compiler: AnalysisCompiler, text: string): Ana
     });
   } catch {
     const parsed = compiler.parse(text);
-    return withCamelCaseLint({
+    return withLints({
       text,
       tokens,
       comments,
@@ -128,14 +130,17 @@ export function createAnalysisDoc(compiler: AnalysisCompiler, text: string): Ana
 }
 
 /**
- * `doc` with the camelCase lint's (W0203) warnings appended in source order
- * after the checker's own diagnostics. Both analysis paths — the checker's
- * and the parse fallback's — carry an AST, so both lint; a lint warning never
- * displaces or reorders the checker's diagnostics.
+ * `doc` with the language server's own lint warnings (see `LSP_LINT_CODES`)
+ * appended in source order after the checker's own diagnostics. Both analysis
+ * paths — the checker's and the parse fallback's — carry an AST, so both
+ * lint; a lint warning never displaces or reorders the checker's
+ * diagnostics. The type-reading lints (W0204, W0205) answer only when the
+ * checker's tables exist: without them the analysis stays silent rather than
+ * guess.
  */
-function withCamelCaseLint(doc: AnalysisDoc): AnalysisDoc {
-  const lint = camelCaseLint(doc);
-  return lint.length === 0 ? doc : { ...doc, diagnostics: [...doc.diagnostics, ...lint] };
+function withLints(doc: AnalysisDoc): AnalysisDoc {
+  const warnings = lintWarnings(doc);
+  return warnings.length === 0 ? doc : { ...doc, diagnostics: [...doc.diagnostics, ...warnings] };
 }
 
 // ---------------------------------------------------------------------------
@@ -6964,6 +6969,477 @@ export function camelCaseLint(doc: AnalysisDoc): Diagnostic[] {
   }
   diagnostics.sort((a, b) => a.start - b.start);
   return diagnostics;
+}
+
+// ---------------------------------------------------------------------------
+// Style lints: discarded results (W0204) and float equality (W0205)
+// ---------------------------------------------------------------------------
+
+/**
+ * The discarded-result lint (W0204): an expression statement that computes a
+ * value of a kept type and drops it on the floor — `1 + 2;`, `n;`,
+ * `point.name;` — a value no call could hand back later. A statement whose
+ * expression is a call (or a `?` unwrap of one) stays silent: acting through
+ * side effects and ignoring the return is rho's own idiom (`a.pop();` in a
+ * shrink loop), and the analysis cannot know a call's intent. The checker
+ * already warns on the `if`-without-else shape (W0200); this lint continues
+ * that voice over the other statement shapes, answered from the checker's
+ * own `typeOf` table. `error`-typed and unresolved expressions stay silent —
+ * a broken program is the checker's voice, not the lint's.
+ */
+export const DISCARDED_RESULT_LINT_CODE = "W0204";
+
+/**
+ * The float-equality lint (W0205): `==` / `!=` between two computed
+ * `f32`/`f64` operands — two values rounding built on the way to each other,
+ * where exact equality almost never holds. rho's exact comparisons that ARE
+ * deliberate stay quiet: a written constant anchors one side (`x == 0.0`,
+ * `v == 1.0 / 0.0` — exact by construction), and a self-comparison
+ * (`x != x`) is the NaN probe. The warning names an epsilon comparison and
+ * offers no quick fix — the right epsilon (or the deliberate exact spelling)
+ * is the program's own decision, not the editor's.
+ */
+export const FLOAT_EQUALITY_LINT_CODE = "W0205";
+
+/**
+ * The lint codes the language server allocates, in order. The compiler's
+ * warning block ends at W0202; the server's lint voice starts at W0203 and
+ * continues append-only — no gap, no re-use (spec/style.md's allocation law;
+ * pinned by the lsp test suites).
+ */
+export const LSP_LINT_CODES: readonly string[] = [
+  CAMELCASE_LINT_CODE,
+  DISCARDED_RESULT_LINT_CODE,
+  FLOAT_EQUALITY_LINT_CODE,
+];
+
+/** True for a code the language server's lint voice allocated (not the checker's). */
+export function isLintDiagnostic(code: string | undefined): boolean {
+  return code !== undefined && (LSP_LINT_CODES as readonly string[]).includes(code);
+}
+
+/** True when `t` is the `unit` type: the value an expression statement may drop. */
+function isUnitType(t: RhoType): boolean {
+  return t.kind === "prim" && t.name === "unit";
+}
+
+/** True when `t` is a `f32`/`f64`: the operand shape float equality warns on. */
+function isFloatType(t: RhoType): boolean {
+  return t.kind === "prim" && (t.name === "f32" || t.name === "f64");
+}
+
+/**
+ * Every lint warning over the document, source order, ready to append after
+ * the checker's diagnostics. The camelCase lint answers on the AST alone;
+ * the two type-reading lints run only when the checker's tables are present
+ * (the parse fallback leaves the doc without `analysis`, and those lints
+ * stay silent rather than guess).
+ */
+function lintWarnings(doc: AnalysisDoc): Diagnostic[] {
+  const diagnostics = camelCaseLint(doc);
+  if (doc.analysis !== undefined) {
+    diagnostics.push(...styleLints(doc));
+  }
+  diagnostics.sort((a, b) => a.start - b.start);
+  return diagnostics;
+}
+
+/**
+ * The type-reading lints over the whole module, source order: one combined
+ * walk over statements and expressions (the same shape the camelCase
+ * binding walk uses), reading types only from the checker's own `typeOf`
+ * table — no inference, no guesses, one Map lookup per site.
+ */
+function styleLints(doc: AnalysisDoc): Diagnostic[] {
+  const diagnostics: Diagnostic[] = [];
+  for (const item of doc.module.items) {
+    switch (item.kind) {
+      case "FnDecl":
+        lintBlock(item.body, doc, diagnostics);
+        break;
+      case "ImplDecl":
+        for (const method of item.methods) lintBlock(method.body, doc, diagnostics);
+        break;
+      default:
+        break; // structs, enums, imports, traits (sigs only) and externs carry no statements
+    }
+  }
+  diagnostics.sort((a, b) => a.start - b.start);
+  return diagnostics;
+}
+
+/** The statements and tail expression of one block, in walk order. */
+function lintBlock(block: BlockExpr, doc: AnalysisDoc, out: Diagnostic[]): void {
+  for (const stmt of block.stmts) lintStmt(stmt, doc, out);
+  if (block.tail !== undefined) lintExpr(block.tail, doc, out);
+}
+
+function lintStmt(stmt: Stmt, doc: AnalysisDoc, out: Diagnostic[]): void {
+  switch (stmt.kind) {
+    case "LetStmt":
+      lintExpr(stmt.init, doc, out);
+      return;
+    case "AssignStmt":
+      if (stmt.target.kind === "FieldTarget") lintExpr(stmt.target.object, doc, out);
+      else if (stmt.target.kind === "IndexTarget") {
+        lintExpr(stmt.target.object, doc, out);
+        lintExpr(stmt.target.index, doc, out);
+      }
+      lintExpr(stmt.value, doc, out);
+      return;
+    case "WhileStmt":
+      lintExpr(stmt.cond, doc, out);
+      lintBlock(stmt.body, doc, out);
+      return;
+    case "ForStmt":
+      if (stmt.iterable.kind === "range") {
+        lintExpr(stmt.iterable.start, doc, out);
+        lintExpr(stmt.iterable.end, doc, out);
+      } else {
+        lintExpr(stmt.iterable.expr, doc, out);
+      }
+      lintBlock(stmt.body, doc, out);
+      return;
+    case "ReturnStmt":
+      if (stmt.value !== undefined) lintExpr(stmt.value, doc, out);
+      return;
+    case "ExprStmt":
+      lintExpr(stmt.expr, doc, out);
+      lintDiscardedResult(stmt, doc, out);
+      return;
+    default:
+      return; // break/continue carry no expressions
+  }
+}
+
+function lintExpr(expr: Expr, doc: AnalysisDoc, out: Diagnostic[]): void {
+  switch (expr.kind) {
+    case "UnaryExpr":
+      lintExpr(expr.operand, doc, out);
+      return;
+    case "BinaryExpr":
+      lintExpr(expr.left, doc, out);
+      lintExpr(expr.right, doc, out);
+      lintFloatEquality(expr, doc, out);
+      return;
+    case "CallExpr":
+      lintExpr(expr.callee, doc, out);
+      for (const arg of expr.args) lintExpr(arg, doc, out);
+      return;
+    case "FieldExpr":
+      lintExpr(expr.object, doc, out);
+      return;
+    case "IndexExpr":
+      lintExpr(expr.object, doc, out);
+      lintExpr(expr.index, doc, out);
+      return;
+    case "TryExpr":
+    case "CastExpr":
+      lintExpr(expr.expr, doc, out);
+      return;
+    case "InterpStringExpr":
+      for (const part of expr.parts) {
+        if (part.kind === "expr") lintExpr(part.expr, doc, out);
+      }
+      return;
+    case "StructLitExpr":
+      for (const field of expr.fields) lintExpr(field.value, doc, out);
+      return;
+    case "BlockExpr":
+      lintBlock(expr, doc, out);
+      return;
+    case "IfExpr":
+      lintExpr(expr.cond, doc, out);
+      lintBlock(expr.thenBranch, doc, out);
+      if (expr.elseBranch !== undefined) {
+        if (expr.elseBranch.kind === "IfExpr") lintExpr(expr.elseBranch, doc, out);
+        else lintBlock(expr.elseBranch, doc, out);
+      }
+      return;
+    case "MatchExpr":
+      lintExpr(expr.scrutinee, doc, out);
+      for (const arm of expr.arms) {
+        if (arm.guard !== undefined) lintExpr(arm.guard, doc, out);
+        lintExpr(arm.body, doc, out);
+      }
+      return;
+    case "ClosureExpr":
+      lintBlock(expr.body, doc, out);
+      return;
+    default:
+      return; // literals, identifiers, paths and the collection literals hold no subexpressions
+  }
+}
+
+/**
+ * The discarded-result warning for one expression statement, when its value
+ * is a kept type and the shape is not a call (or a `?` unwrap of one) —
+ * see `DISCARDED_RESULT_LINT_CODE` for the law and its call idiom boundary.
+ */
+function lintDiscardedResult(stmt: ExprStmt, doc: AnalysisDoc, out: Diagnostic[]): void {
+  switch (stmt.expr.kind) {
+    case "CallExpr":
+    case "TryExpr": // a call's result is the caller's to ignore (the pop idiom)
+      return;
+    case "IntLitExpr":
+    case "FloatLitExpr":
+    case "BoolLitExpr":
+    case "CharLitExpr":
+    case "StringLitExpr":
+    case "UnitLitExpr":
+      // A bare constant statement (`0;`) computes nothing and reads nothing:
+      // a no-op filler body, not a discarded value.
+      return;
+    default:
+      break;
+  }
+  const type = doc.analysis?.typeOf.get(stmt.expr);
+  if (type === undefined || type.kind === "error" || isUnitType(type)) return;
+  const span = stmt.expr.span;
+  out.push({
+    severity: "warning",
+    message:
+      `this statement's value of type '${formatRhoType(type)}' is discarded — ` +
+      "no call produced it, so nothing else can read it (assign it, " +
+      "'let _ = ...;', if the discard is deliberate)",
+    start: span.start,
+    end: span.end,
+    code: DISCARDED_RESULT_LINT_CODE,
+  });
+}
+
+/** The float-equality warning for one binary comparison, when an operand is a float. */
+function lintFloatEquality(expr: BinaryExpr, doc: AnalysisDoc, out: Diagnostic[]): void {
+  if (expr.op !== "==" && expr.op !== "!=") return;
+  const analysis = doc.analysis;
+  if (analysis === undefined) return;
+  const left = analysis.typeOf.get(expr.left);
+  const right = analysis.typeOf.get(expr.right);
+  const isFloat = (t: RhoType | undefined): boolean => t !== undefined && isFloatType(t);
+  if (!isFloat(left) && !isFloat(right)) return;
+  // The deliberate shapes stay quiet: one side a written constant (exact by
+  // construction), or both sides the same name (the NaN probe `x != x`).
+  if (isLiteralAnchored(expr.left) || isLiteralAnchored(expr.right)) return;
+  if (isSameName(expr.left, expr.right)) return;
+  const operand = isFloat(left) ? left! : right!;
+  const opSpan = operatorSpan(doc.tokens, expr.left.span.end, expr.right.span.start, expr.op);
+  const span = opSpan ?? expr.span;
+  out.push({
+    severity: "warning",
+    message:
+      `'${expr.op}' on computed '${formatRhoType(operand)}' operands compares floats exactly — ` +
+      "rounding makes it almost never hold; compare with an epsilon " +
+      "(e.g. '(a - b).abs() < eps'), or anchor one side to a written " +
+      "constant if the exact comparison is intended",
+    start: span.start,
+    end: span.end,
+    code: FLOAT_EQUALITY_LINT_CODE,
+  });
+}
+
+/**
+ * True when the expression is a written constant: every leaf is a numeric
+ * literal (`0.0`, `1.0 / 0.0`, `0.0 - 0.5`, `-1.0`) — exact by construction,
+ * the spelling rho's exactness code uses to state intent. Anything that
+ * reads a value (a name, a field, an index, a call) is computed.
+ */
+function isLiteralAnchored(expr: Expr): boolean {
+  switch (expr.kind) {
+    case "FloatLitExpr":
+    case "IntLitExpr":
+      return true;
+    case "UnaryExpr":
+      return isLiteralAnchored(expr.operand);
+    case "BinaryExpr":
+      return isLiteralAnchored(expr.left) && isLiteralAnchored(expr.right);
+    default:
+      return false;
+  }
+}
+
+/** True when both sides are the same plain name: `x != x`, the NaN probe. */
+function isSameName(left: Expr, right: Expr): boolean {
+  return left.kind === "IdentExpr" && right.kind === "IdentExpr" && left.name === right.name;
+}
+
+/**
+ * The operator token between two expressions' spans, by a binary search into
+ * the token stream and a bounded forward scan — the region between the
+ * operands is a handful of tokens. Null when the operator cannot be located
+ * (the caller widens to the whole binary expression's span).
+ */
+function operatorSpan(tokens: Token[], from: number, to: number, op: string): Span | null {
+  let lo = 0;
+  let hi = tokens.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (tokens[mid]!.span.end <= from) lo = mid + 1;
+    else hi = mid;
+  }
+  for (let i = lo; i < tokens.length && tokens[i]!.span.start < to; i++) {
+    const tok = tokens[i]!;
+    if (tok.text === op) return tok.span;
+  }
+  return null;
+}
+
+// ---------------------------------------------------------------------------
+// Inlay Hints
+// ---------------------------------------------------------------------------
+
+/** LSP InlayHintKind: the Type kind (a `: T` label after a binding's name). */
+export const INLAY_HINT_KIND_TYPE = 1;
+
+/** One editor hint printed into the source's gaps: a position, a label, a kind. */
+export interface InlayHint {
+  /** 0-based line. */
+  line: number;
+  /** 0-based UTF-16 column. */
+  character: number;
+  /** The hint's text, spelled the way the source would write it (`: i32`). */
+  label: string;
+  /** Index per LSP's InlayHintKind (1 = Type). */
+  kind: number;
+  /** Whether a space goes before the label (true for the parameter-name shape `name:`). */
+  paddingLeft: boolean;
+  /** Whether a space goes after the label. */
+  paddingRight: boolean;
+}
+
+/** LSP InlayHintParams: the document and the range the editor asks about. */
+export interface InlayHintParams {
+  textDocument: { uri: string };
+  range?: LspRange;
+}
+
+/**
+ * The inferred-type hints over the document's `let` bindings: every plain
+ * `let x = init;` without a written annotation gets `: T` printed after the
+ * binding's name — the type the checker's own `typeOf`/`localTypes` tables
+ * resolved, never a guess. Annotated lets, deferred declarations and
+ * destructurings already carry their shape in the source; error-typed
+ * initializers (a broken program) stay silent — hints never lie over a
+ * program the checker could not resolve. Textedit-free: the hint is a
+ * decoration, the source keeps every byte of it.
+ */
+export function inlayHintsOf(doc: AnalysisDoc, params?: InlayHintParams): InlayHint[] {
+  const analysis = doc.analysis;
+  if (analysis === undefined) return [];
+  const hints: InlayHint[] = [];
+  collectInlayHints(doc.module, doc, hints);
+  hints.sort((a, b) => a.line - b.line || a.character - b.character);
+  if (params?.range === undefined) return hints;
+  const range = params.range;
+  const inRange = (hint: InlayHint): boolean => {
+    const startLine = range.start.line;
+    const endLine = range.end.line;
+    if (startLine === endLine) {
+      return (
+        hint.line === startLine &&
+        hint.character >= range.start.character &&
+        hint.character <= range.end.character
+      );
+    }
+    if (hint.line === startLine) return hint.character >= range.start.character;
+    if (hint.line === endLine) return hint.character <= range.end.character;
+    return hint.line > startLine && hint.line < endLine;
+  };
+  return hints.filter(inRange);
+}
+
+/** Walk one module's declarations, collecting let-type hints in source order. */
+function collectInlayHints(module: Module, doc: AnalysisDoc, out: InlayHint[]): void {
+  for (const item of module.items) {
+    switch (item.kind) {
+      case "FnDecl":
+        hintBlockLets(item.body, doc, out);
+        break;
+      case "ImplDecl":
+        for (const method of item.methods) hintBlockLets(method.body, doc, out);
+        break;
+      default:
+        break;
+    }
+  }
+}
+
+function hintBlockLets(block: BlockExpr, doc: AnalysisDoc, out: InlayHint[]): void {
+  for (const stmt of block.stmts) {
+    if (stmt.kind === "LetStmt") {
+      hintLet(stmt, doc, out);
+      hintExprAll(stmt.init, doc, out);
+    } else if (stmt.kind === "ExprStmt") {
+      hintExprAll(stmt.expr, doc, out);
+    } else if (stmt.kind === "AssignStmt") {
+      hintExprAll(stmt.value, doc, out);
+    } else if (stmt.kind === "WhileStmt") {
+      hintExprAll(stmt.cond, doc, out);
+      hintBlockLets(stmt.body, doc, out);
+    } else if (stmt.kind === "ForStmt") {
+      if (stmt.iterable.kind === "range") {
+        hintExprAll(stmt.iterable.start, doc, out);
+        hintExprAll(stmt.iterable.end, doc, out);
+      } else {
+        hintExprAll(stmt.iterable.expr, doc, out);
+      }
+      hintBlockLets(stmt.body, doc, out);
+    } else if (stmt.kind === "ReturnStmt" && stmt.value !== undefined) {
+      hintExprAll(stmt.value, doc, out);
+    }
+  }
+  if (block.tail !== undefined) hintExprAll(block.tail, doc, out);
+}
+
+/** The let-type hint for one binding, when it infers a nameable type. */
+function hintLet(stmt: LetStmt, doc: AnalysisDoc, out: InlayHint[]): void {
+  if (stmt.destructure !== undefined || stmt.type !== undefined || stmt.deferred === true) return;
+  const analysis = doc.analysis;
+  if (analysis === undefined) return;
+  // The checker's own declared type for the binding — the same answer the
+  // checker recorded when it resolved the initializer.
+  const type = analysis.localTypes.get(stmt);
+  if (type === undefined || type.kind === "error") return;
+  // A zero-width range at the name's end: 0-based coordinates like every
+  // other LSP surface here (lineColAt is the playground's 1-based twin).
+  const at = spanToRange(doc.text, { start: stmt.nameSpan.end, end: stmt.nameSpan.end });
+  out.push({
+    line: at.start.line,
+    character: at.start.character,
+    label: `: ${formatRhoType(type)}`,
+    kind: INLAY_HINT_KIND_TYPE,
+    paddingLeft: false,
+    paddingRight: false,
+  });
+}
+
+/** Hints under every expression of a tree — the sub-expressions a let can hide in. */
+function hintExprAll(expr: Expr, doc: AnalysisDoc, out: InlayHint[]): void {
+  if (expr.kind === "BlockExpr") {
+    hintBlockLets(expr, doc, out);
+    return;
+  }
+  if (expr.kind === "ClosureExpr") {
+    hintBlockLets(expr.body, doc, out);
+    return;
+  }
+  if (expr.kind === "IfExpr") {
+    hintExprAll(expr.cond, doc, out);
+    hintBlockLets(expr.thenBranch, doc, out);
+    if (expr.elseBranch !== undefined) {
+      if (expr.elseBranch.kind === "IfExpr") hintExprAll(expr.elseBranch, doc, out);
+      else hintBlockLets(expr.elseBranch, doc, out);
+    }
+    return;
+  }
+  if (expr.kind === "MatchExpr") {
+    hintExprAll(expr.scrutinee, doc, out);
+    for (const arm of expr.arms) {
+      if (arm.guard !== undefined) hintExprAll(arm.guard, doc, out);
+      hintExprAll(arm.body, doc, out);
+    }
+    return;
+  }
+  // Leaf and intermediate expressions cannot hold a `let`; the walk stops here.
 }
 
 // ---------------------------------------------------------------------------
