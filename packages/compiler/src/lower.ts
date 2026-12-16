@@ -1956,6 +1956,19 @@ class Lowerer {
       // Appending to a string hands the variable's own reference to the helper
       // so that it can extend the string in place; the result is stored back.
       if (isStringType(local.type) && stmt.op === "+=") {
+        // A single-scalar interpolation appends without the intermediate
+        // one-value string: the helper formats the scalar into the
+        // accumulator's buffer directly (same consuming law as concat).
+        const scalar = this.scalarAppendTarget(stmt.value);
+        if (scalar !== undefined) {
+          const arg = this.evalToTemp(scalar.expr, "append");
+          if (arg !== undefined) {
+            const joined = this.newTemp(local.type, "appended");
+            this.emit({ k: "call", dst: joined.index, func: scalar.func, args: [local.index, arg.index] });
+            this.emit({ k: "storeLocal", dst: local.index, src: joined.index, wasm: local.wasm });
+          }
+          return;
+        }
         const rhs = this.evalToTemp(stmt.value, "append");
         if (rhs !== undefined) {
           const joined = this.newTemp(local.type, "appended");
@@ -2074,6 +2087,20 @@ class Lowerer {
         return;
       }
     }
+    // A single-scalar interpolation appends without the intermediate
+    // one-value string: the helper formats the scalar into the field's buffer
+    // directly (the fresh field reference is consumed exactly like concat's).
+    const fieldScalar =
+      stmt.op === "+=" && isStringType(field.type) ? this.scalarAppendTarget(stmt.value) : undefined;
+    if (fieldScalar !== undefined) {
+      const arg = this.evalToTemp(fieldScalar.expr, "rhs");
+      if (arg !== undefined) {
+        const result = this.newTemp(field.type, "assignOp");
+        this.emit({ k: "call", dst: result.index, func: fieldScalar.func, args: [cur.index, arg.index] });
+        this.emit({ k: "storeField", local: objTemp.index, offset: field.offset, wasm: fieldWasm, src: result.index });
+      }
+      return;
+    }
     const rhs = this.evalToTemp(stmt.value, "rhs");
     if (rhs === undefined) return;
     let rhsOperand = rhs;
@@ -2151,10 +2178,22 @@ class Lowerer {
 
     // Appending through a cell: the current value is read as a fresh
     // reference, so the helper builds a new string; storing it drops the one
-    // the cell held (inserted by the RC pass via dropField).
+    // the cell held (inserted by the RC pass via dropField). A single-scalar
+    // interpolation appends through the scalar-append helpers directly —
+    // no intermediate one-value string.
     if (isStringType(valueType) && stmt.op === "+=") {
       const cur = this.newTemp(valueType, "curCell");
       this.emit({ k: "loadField", dst: cur.index, local: holderIndex, offset, wasm: fieldWasm, heap: true });
+      const scalar = this.scalarAppendTarget(stmt.value);
+      if (scalar !== undefined) {
+        const arg = this.evalToTemp(scalar.expr, "append");
+        if (arg !== undefined) {
+          const joined = this.newTemp(valueType, "appended");
+          this.emit({ k: "call", dst: joined.index, func: scalar.func, args: [cur.index, arg.index] });
+          this.emit({ k: "storeField", local: holderIndex, offset, wasm: fieldWasm, src: joined.index });
+        }
+        return;
+      }
       const rhs = this.evalToTemp(stmt.value, "append");
       if (rhs !== undefined) {
         const joined = this.newTemp(valueType, "appended");
@@ -3817,6 +3856,41 @@ class Lowerer {
     }
   }
 
+  /**
+   * The specialized scalar-append shape: `s += "${expr}"` whose interpolation
+   * carries exactly one scalar piece (char/i32/byte/i64) and no other text.
+   * Returns the runtime helper that formats the scalar straight into the
+   * accumulator's buffer (`rho_str_concat_char` and friends) plus the piece
+   * expression, or undefined when the value keeps the generic append path —
+   * the old shape formatted the scalar into a fresh one-value string first,
+   * one allocation and one drop per appended character or digit. The helpers
+   * consume the receiver exactly like `rho_str_concat`, so every append site's
+   * RC shape is unchanged.
+   */
+  private scalarAppendTarget(value: Expr): { func: string; expr: Expr } | undefined {
+    if (value.kind !== "InterpStringExpr") return undefined;
+    let scalar: { func: string; expr: Expr } | undefined;
+    for (const part of (value as InterpStringExpr).parts) {
+      if (part.kind === "text") {
+        if (part.value.length > 0) return undefined;
+      } else {
+        if (scalar !== undefined) return undefined;
+        const kind = this.interpScalarKind(part.expr);
+        if (kind === undefined) return undefined;
+        const func =
+          kind === "char"
+            ? "rho_str_concat_char"
+            : kind === "i32"
+              ? "rho_str_concat_i32"
+              : kind === "byte"
+                ? "rho_str_concat_byte"
+                : "rho_str_concat_i64";
+        scalar = { func, expr: part.expr };
+      }
+    }
+    return scalar;
+  }
+
   private lowerBuiltinCall(expr: CallExpr, info: BuiltinCallInfo, dst: IrLocal | undefined): void {
     const evalArgs = (): IrLocal[] => {
       const out: IrLocal[] = [];
@@ -4949,6 +5023,26 @@ class Lowerer {
         });
         return;
       }
+    }
+    // A single-scalar interpolation appends without the intermediate
+    // one-value string (the fresh element reference is consumed exactly like
+    // concat's argument; the set below overwrites the slot as before).
+    const elemScalar =
+      stmt.op === "+=" && isStringType(elem) ? this.scalarAppendTarget(stmt.value) : undefined;
+    if (elemScalar !== undefined) {
+      const arg = this.evalToTemp(elemScalar.expr, "rhs");
+      if (arg !== undefined) {
+        const result = this.newTemp(elem, "assignOp");
+        this.emit({ k: "call", dst: result.index, func: elemScalar.func, args: [cur.index, arg.index] });
+        this.emit({
+          k: "call",
+          func: `rho_array_set${slotSuffix(elem)}`,
+          args: [obj.index, idx.index, result.index, heapFlag.index],
+          argConv: [undefined, undefined, this.f32ArgConv(elem)],
+          span: trapSpan,
+        });
+      }
+      return;
     }
     const rhs = this.evalToTemp(stmt.value, "rhs");
     if (rhs === undefined) return;

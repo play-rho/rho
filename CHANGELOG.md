@@ -1536,6 +1536,30 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   boundaries and runs in Node (the mis-typed twin is refused), the packed tarball
   alone installs into a bare npm prefix and answers from there, and the two-package
   vite app builds and serves in both modes.
+- Appending a scalar to a string stops allocating the intermediate one-value
+  string. `s += "${expr}"` where the interpolation carries exactly one scalar
+  piece (`char`, `i32`, `byte` or `i64`) now lowers to one
+  `rho_str_concat_char`/`rho_str_concat_i32`/`rho_str_concat_byte`/
+  `rho_str_concat_i64` call that formats the piece straight into the
+  accumulator's buffer — in place when the accumulator is the only strong
+  reference (the same reuse law and doubling growth `rho_str_concat` already
+  applies), one fresh copy otherwise — where the old lowering first formatted
+  the piece into a fresh string, paid one allocation and one drop per appended
+  character or digit, and only then appended. The formatting laws are the
+  interpolation pieces' own (shared module-level with the concat bodies: the
+  same surrogate normalization, digit ladder and UTF-8 encoding), the consuming
+  RC shape at every append site is unchanged, and the four spellings that must
+  not fire (a non-empty text piece, two or more pieces, a float or bool piece,
+  a plain string append) keep the generic path. Same-process interleaved A/B,
+  bit-identical outputs (provisional, contended machine — quiet re-take owed):
+  a char-per-append loop over 2.88M characters 0.21x wall, i32 digit appends
+  0.27x, byte appends 0.24x, a 3×262k-append mixed accumulator 0.27x, and the
+  nibble-encoder shape (lookup cost dominating) 0.82x. Every `std` text path
+  that appends per character — `substring`, `replaceAll`, `reverse`,
+  `latin1Decode`, the hex/base64/hash encoders, `bigint`'s decimal builder —
+  rides the lever with no source change. 13 unit tests and 3 claim-check
+  probes pin the fire/refuse law, the value identity, the ASCII-flag rule on
+  mixed-content accumulators, and the double-main re-entry shape.
 - The spec page catches up with the shipped language: the hand-ported fragment gains the
   six sections it lacked — SIMD vectors (`V128`), collection literals and constructor
   sugar, function overloads, documentation (`rho doc`), the formatter (`rho fmt`) and

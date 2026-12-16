@@ -2338,6 +2338,311 @@ function emitRhoStrConcatBody(): Uint8Array {
  * piece is released. This replaces the left fold of `rho_str_concat` calls
  * string interpolation used to lower to, which allocated once per fold step.
  */
+/**
+ * The shared emit context for the piece-formatting laws below: the writer,
+ * three local accessors over whichever body's locals, and the local indices
+ * each law reads and writes. `emitRhoStrConcatNBody` builds one over its own
+ * locals; `emitRhoStrConcatScalarBody` builds one over its own — the emitted
+ * byte sequences depend only on the local indices carried here.
+ */
+interface ConcatFormatCtx {
+  w: ByteWriter;
+  get(local: number): void;
+  set(local: number): void;
+  konst(value: number): void;
+  /** The destination string pointer (a param index works too). */
+  ptrL: number;
+  /** The write cursor: the offset the next piece starts at. */
+  offL: number;
+  /** Scratch length local for the char laws. */
+  lenL: number;
+  /** The normalized code point local (char laws). */
+  cpL: number;
+  /** Scratch cursor local for the digit write loop. */
+  scratchL: number;
+  mag32L: number;
+  q32L: number;
+  mag64L: number;
+  q64L: number;
+}
+
+// cp = normalized(src); the invalid-code-point law of rho_fmt_char.
+function emitConcatNormalizeCp(c: ConcatFormatCtx, src: number, dstLocal: number): void {
+  c.get(src);
+  c.konst(0x10ffff);
+  c.w.byte(OP_I32_GT_U);
+  c.get(src);
+  c.konst(0xd800);
+  c.w.byte(OP_I32_SUB);
+  c.konst(0x200);
+  c.w.byte(OP_I32_LT_U);
+  c.w.byte(OP_I32_OR);
+  c.w.byte(OP_IF).byte(BLOCK_VOID);
+  c.konst(0xfffd);
+  c.set(dstLocal);
+  c.w.byte(OP_ELSE);
+  c.get(src);
+  c.set(dstLocal);
+  c.w.byte(OP_END);
+}
+
+// lenLocal = the UTF-8 byte length of the (already normalized) code point.
+function emitConcatCharLenInto(c: ConcatFormatCtx, cpLocal: number): void {
+  const { w } = c;
+  const below = (limit: number): void => {
+    c.get(cpLocal);
+    c.konst(limit);
+    w.byte(OP_I32_LT_U);
+  };
+  c.konst(1);
+  c.set(c.lenL);
+  below(0x80);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_ELSE);
+  below(0x800);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  c.konst(2);
+  c.set(c.lenL);
+  w.byte(OP_ELSE);
+  below(0x10000);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  c.konst(3);
+  c.set(c.lenL);
+  w.byte(OP_ELSE);
+  c.konst(4);
+  c.set(c.lenL);
+  w.byte(OP_END);
+  w.byte(OP_END);
+  w.byte(OP_END);
+}
+
+// Write the UTF-8 encoding of c.cpL at ptr + STR_DATA + off; off += length.
+function emitConcatCharWrite(c: ConcatFormatCtx, cpLocal: number): void {
+  const { w } = c;
+  // One byte per position: ((cp >> shift) & mask) | tag, stored at base + at.
+  // Continuation bytes are masked with 0x3f — exactly the law of
+  // `rho_fmt_char`, whose unmasked bytes once leaked bit 6 (and, in
+  // three-byte sequences, bit 12) of the scalar into every continuation.
+  const writeByte = (at: number, shift: number, mask: number, tag: number): void => {
+    c.get(c.ptrL);
+    c.get(c.offL);
+    w.byte(OP_I32_ADD);
+    c.konst(STR_DATA + at);
+    w.byte(OP_I32_ADD);
+    c.get(cpLocal);
+    if (shift > 0) {
+      c.konst(shift);
+      w.byte(OP_I32_SHR_U);
+    }
+    c.konst(mask);
+    w.byte(OP_I32_AND);
+    c.konst(tag);
+    w.byte(OP_I32_OR);
+    w.byte(OP_I32_STORE8).u32(0).u32(0);
+  };
+  const below = (limit: number): void => {
+    c.get(cpLocal);
+    c.konst(limit);
+    w.byte(OP_I32_LT_U);
+  };
+  below(0x80);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  writeByte(0, 0, 0xff, 0);
+  w.byte(OP_ELSE);
+  below(0x800);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  writeByte(0, 6, 0xff, 0xc0);
+  writeByte(1, 0, 0x3f, 0x80);
+  w.byte(OP_ELSE);
+  below(0x10000);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  writeByte(0, 12, 0xff, 0xe0);
+  writeByte(1, 6, 0x3f, 0x80);
+  writeByte(2, 0, 0x3f, 0x80);
+  w.byte(OP_ELSE);
+  writeByte(0, 18, 0xff, 0xf0);
+  writeByte(1, 12, 0x3f, 0x80);
+  writeByte(2, 6, 0x3f, 0x80);
+  writeByte(3, 0, 0x3f, 0x80);
+  w.byte(OP_END);
+  w.byte(OP_END);
+  w.byte(OP_END);
+  // off += 1, 2, 3 or 4 — the length law is the same one.
+  emitConcatCharLenInto(c, cpLocal);
+  c.get(c.offL);
+  c.get(c.lenL);
+  w.byte(OP_I32_ADD);
+  c.set(c.offL);
+}
+
+// digits(+sign) of the word in `src` (signed like rho_fmt_i32/rho_fmt_i64,
+// unsigned like rho_fmt_byte), into `lenLocal`; the kind's magnitude local is
+// scratch.
+function emitConcatDigitCount(
+  c: ConcatFormatCtx,
+  src: number,
+  lenLocal: number,
+  wide: boolean,
+  signed: boolean,
+): void {
+  const { w } = c;
+  const ltS = wide ? OP_I64_LT_S : OP_I32_LT_S;
+  const divU = wide ? OP_I64_DIV_U : OP_I32_DIV_U;
+  const eqz = wide ? OP_I64_EQZ : OP_I32_EQZ;
+  const magL = wide ? c.mag64L : c.mag32L;
+  const ten = (value: number): void => {
+    if (wide) w.byte(OP_I64_CONST).s64(BigInt(value));
+    else c.konst(value);
+  };
+  if (signed) {
+    c.get(src);
+    ten(0);
+    w.byte(ltS);
+    w.byte(OP_IF).byte(wide ? ValType.I64 : ValType.I32);
+    ten(0);
+    c.get(src);
+    w.byte(wide ? OP_I64_SUB : OP_I32_SUB);
+    w.byte(OP_ELSE);
+    c.get(src);
+    w.byte(OP_END);
+    c.set(magL);
+  } else {
+    c.get(src);
+    c.set(magL);
+  }
+  c.konst(1);
+  c.set(lenLocal);
+  // The first division happens before the loop, exactly like the formatter:
+  // len counts the remaining quotients, so 0..9 is one digit.
+  c.get(magL);
+  ten(10);
+  w.byte(divU);
+  c.set(magL);
+  w.byte(OP_BLOCK).byte(BLOCK_VOID);
+  w.byte(OP_LOOP).byte(BLOCK_VOID);
+  c.get(magL);
+  w.byte(eqz);
+  w.byte(OP_BR_IF).u32(1);
+  c.get(lenLocal);
+  c.konst(1);
+  w.byte(OP_I32_ADD);
+  c.set(lenLocal);
+  c.get(magL);
+  ten(10);
+  w.byte(divU);
+  c.set(magL);
+  w.byte(OP_BR).u32(0);
+  w.byte(OP_END);
+  w.byte(OP_END);
+  if (signed) {
+    c.get(lenLocal);
+    c.get(src);
+    ten(0);
+    w.byte(ltS);
+    w.byte(OP_I32_ADD);
+    c.set(lenLocal);
+  }
+}
+
+// Write the digits of `src` at ptr + STR_DATA + off, fill from the end.
+// `lenLocal` is recomputed here (every piece's measure/write phases share
+// it), the magnitude is re-derived fresh for the write loop, and the kind's
+// quotient local walks with the cursor. Advances off by the digit count.
+function emitConcatDigitWrite(
+  c: ConcatFormatCtx,
+  src: number,
+  lenLocal: number,
+  wide: boolean,
+  signed: boolean,
+): void {
+  const { w } = c;
+  const ltS = wide ? OP_I64_LT_S : OP_I32_LT_S;
+  const divU = wide ? OP_I64_DIV_U : OP_I32_DIV_U;
+  const remU = wide ? OP_I64_REM_U : OP_I32_REM_U;
+  const magL = wide ? c.mag64L : c.mag32L;
+  const qL = wide ? c.q64L : c.q32L;
+  const ten = (value: number): void => {
+    if (wide) w.byte(OP_I64_CONST).s64(BigInt(value));
+    else c.konst(value);
+  };
+  // mag = |src| (or src), q = mag; lenLocal = digits(+sign)
+  if (signed) {
+    c.get(src);
+    ten(0);
+    w.byte(ltS);
+    w.byte(OP_IF).byte(wide ? ValType.I64 : ValType.I32);
+    ten(0);
+    c.get(src);
+    w.byte(wide ? OP_I64_SUB : OP_I32_SUB);
+    w.byte(OP_ELSE);
+    c.get(src);
+    w.byte(OP_END);
+    c.set(magL);
+  } else {
+    c.get(src);
+    c.set(magL);
+  }
+  c.get(magL);
+  c.set(qL);
+  emitConcatDigitCount(c, src, lenLocal, wide, signed);
+  // cursor = ptr + STR_DATA + off + len
+  c.get(c.ptrL);
+  c.konst(STR_DATA);
+  w.byte(OP_I32_ADD);
+  c.get(c.offL);
+  w.byte(OP_I32_ADD);
+  c.get(lenLocal);
+  w.byte(OP_I32_ADD);
+  c.set(c.scratchL);
+  w.byte(OP_BLOCK).byte(BLOCK_VOID);
+  w.byte(OP_LOOP).byte(BLOCK_VOID);
+  c.get(c.scratchL);
+  c.konst(1);
+  w.byte(OP_I32_SUB);
+  w.byte(OP_LOCAL_SET).u32(c.scratchL);
+  c.get(c.scratchL);
+  // '0' + q % 10
+  c.konst(48);
+  c.get(qL);
+  ten(10);
+  w.byte(remU);
+  if (wide) w.byte(OP_I32_WRAP_I64);
+  w.byte(OP_I32_ADD);
+  w.byte(OP_I32_STORE8).u32(0).u32(0);
+  c.get(qL);
+  ten(10);
+  w.byte(divU);
+  w.byte(OP_LOCAL_SET).u32(qL);
+  // keep looping while the quotient is nonzero (i64 needs a zero test to
+  // yield the i32 br_if condition; an i32 quotient is already one)
+  c.get(qL);
+  if (wide) {
+    w.byte(OP_I64_EQZ);
+    w.byte(OP_I32_EQZ);
+  }
+  w.byte(OP_BR_IF).u32(0);
+  w.byte(OP_END);
+  w.byte(OP_END);
+  if (signed) {
+    c.get(src);
+    ten(0);
+    w.byte(ltS);
+    w.byte(OP_IF).byte(BLOCK_VOID);
+    c.get(c.ptrL);
+    c.konst(STR_DATA);
+    w.byte(OP_I32_ADD);
+    c.get(c.offL);
+    w.byte(OP_I32_ADD);
+    c.konst(45); // '-'
+    w.byte(OP_I32_STORE8).u32(0).u32(0);
+    w.byte(OP_END);
+  }
+  c.get(c.offL);
+  c.get(lenLocal);
+  w.byte(OP_I32_ADD);
+  c.set(c.offL);
+}
+
 function emitRhoStrConcatNBody(kinds: InterpPieceKind[]): Uint8Array {
   // params: 0..n-1 = pieces (a pointer for "str"/"char" — char still rides a
   // word — an i32 for "i32"/"byte", an i64 for "i64")
@@ -2380,261 +2685,25 @@ function emitRhoStrConcatNBody(kinds: InterpPieceKind[]): Uint8Array {
   const strLen = (piece: number, lenLocal: number): void => {
     w.byte(OP_LOCAL_GET).u32(piece).byte(OP_I32_LOAD).u32(2).u32(STR_LEN).byte(OP_LOCAL_SET).u32(lenLocal);
   };
-  // digits(+sign) of the word in `src` (signed like rho_fmt_i32/rho_fmt_i64,
-  // unsigned like rho_fmt_byte), into `lenLocal`; magL/qL are scratch.
-  const digitCount = (src: number, lenLocal: number, wide: boolean, signed: boolean): void => {
-    const ltS = wide ? OP_I64_LT_S : OP_I32_LT_S;
-    const divU = wide ? OP_I64_DIV_U : OP_I32_DIV_U;
-    const eqz = wide ? OP_I64_EQZ : OP_I32_EQZ;
-    const magL = wide ? mag64L : mag32L;
-    const ten = (value: number): void => {
-      if (wide) w.byte(OP_I64_CONST).s64(BigInt(value));
-      else konst(value);
-    };
-    if (signed) {
-      get(src);
-      ten(0);
-      w.byte(ltS);
-      w.byte(OP_IF).byte(wide ? ValType.I64 : ValType.I32);
-      ten(0);
-      get(src);
-      w.byte(wide ? OP_I64_SUB : OP_I32_SUB);
-      w.byte(OP_ELSE);
-      get(src);
-      w.byte(OP_END);
-      set(magL);
-    } else {
-      get(src);
-      set(magL);
-    }
-    konst(1);
-    set(lenLocal);
-    // The first division happens before the loop, exactly like the formatter:
-    // len counts the remaining quotients, so 0..9 is one digit.
-    get(magL);
-    ten(10);
-    w.byte(divU);
-    set(magL);
-    w.byte(OP_BLOCK).byte(BLOCK_VOID);
-    w.byte(OP_LOOP).byte(BLOCK_VOID);
-    get(magL);
-    w.byte(eqz);
-    w.byte(OP_BR_IF).u32(1);
-    get(lenLocal);
-    konst(1);
-    w.byte(OP_I32_ADD);
-    set(lenLocal);
-    get(magL);
-    ten(10);
-    w.byte(divU);
-    set(magL);
-    w.byte(OP_BR).u32(0);
-    w.byte(OP_END);
-    w.byte(OP_END);
-    if (signed) {
-      get(lenLocal);
-      get(src);
-      ten(0);
-      w.byte(ltS);
-      w.byte(OP_I32_ADD);
-      set(lenLocal);
-    }
+  // The piece-formatting laws live at module level over a context: this body
+  // and the scalar-append helpers (rho_str_concat_char and friends) share
+  // them byte for byte.
+  const fmt: ConcatFormatCtx = {
+    w,
+    get,
+    set,
+    konst,
+    ptrL,
+    offL,
+    lenL,
+    cpL,
+    scratchL,
+    mag32L,
+    q32L,
+    mag64L,
+    q64L,
   };
-  // Write the digits of `src` at ptr + STR_DATA + off, fill from the end.
-  // `lenLocal` is recomputed here (every piece's measure/write phases share
-  // it), the magnitude is re-derived fresh for the write loop, and `qL` walks
-  // the quotient with the cursor.
-  const digitWrite = (src: number, lenLocal: number, wide: boolean, signed: boolean): void => {
-    const ltS = wide ? OP_I64_LT_S : OP_I32_LT_S;
-    const divU = wide ? OP_I64_DIV_U : OP_I32_DIV_U;
-    const remU = wide ? OP_I64_REM_U : OP_I32_REM_U;
-    const magL = wide ? mag64L : mag32L;
-    const qL = wide ? q64L : q32L;
-    const ten = (value: number): void => {
-      if (wide) w.byte(OP_I64_CONST).s64(BigInt(value));
-      else konst(value);
-    };
-    // mag = |src| (or src), q = mag; lenLocal = digits(+sign)
-    if (signed) {
-      get(src);
-      ten(0);
-      w.byte(ltS);
-      w.byte(OP_IF).byte(wide ? ValType.I64 : ValType.I32);
-      ten(0);
-      get(src);
-      w.byte(wide ? OP_I64_SUB : OP_I32_SUB);
-      w.byte(OP_ELSE);
-      get(src);
-      w.byte(OP_END);
-      set(magL);
-    } else {
-      get(src);
-      set(magL);
-    }
-    get(magL);
-    set(qL);
-    digitCount(src, lenLocal, wide, signed);
-    // cursor = ptr + STR_DATA + off + len
-    get(ptrL);
-    konst(STR_DATA);
-    w.byte(OP_I32_ADD);
-    get(offL);
-    w.byte(OP_I32_ADD);
-    get(lenLocal);
-    w.byte(OP_I32_ADD);
-    set(scratchL);
-    w.byte(OP_BLOCK).byte(BLOCK_VOID);
-    w.byte(OP_LOOP).byte(BLOCK_VOID);
-    get(scratchL);
-    konst(1);
-    w.byte(OP_I32_SUB);
-    w.byte(OP_LOCAL_SET).u32(scratchL);
-    get(scratchL);
-    // '0' + q % 10
-    konst(48);
-    get(qL);
-    ten(10);
-    w.byte(remU);
-    if (wide) w.byte(OP_I32_WRAP_I64);
-    w.byte(OP_I32_ADD);
-    w.byte(OP_I32_STORE8).u32(0).u32(0);
-    get(qL);
-    ten(10);
-    w.byte(divU);
-    w.byte(OP_LOCAL_SET).u32(qL);
-    // keep looping while the quotient is nonzero (i64 needs a zero test to
-    // yield the i32 br_if condition; an i32 quotient is already one)
-    get(qL);
-    if (wide) {
-      w.byte(OP_I64_EQZ);
-      w.byte(OP_I32_EQZ);
-    }
-    w.byte(OP_BR_IF).u32(0);
-    w.byte(OP_END);
-    w.byte(OP_END);
-    if (signed) {
-      get(src);
-      ten(0);
-      w.byte(ltS);
-      w.byte(OP_IF).byte(BLOCK_VOID);
-      get(ptrL);
-      konst(STR_DATA);
-      w.byte(OP_I32_ADD);
-      get(offL);
-      w.byte(OP_I32_ADD);
-      konst(45); // '-'
-      w.byte(OP_I32_STORE8).u32(0).u32(0);
-      w.byte(OP_END);
-    }
-    get(offL);
-    get(lenLocal);
-    w.byte(OP_I32_ADD);
-    w.byte(OP_LOCAL_SET).u32(offL);
-  };
-  // cp = normalized(src); the invalid-code-point law of rho_fmt_char.
-  const normalizeCp = (src: number, dstLocal: number): void => {
-    get(src);
-    konst(0x10ffff);
-    w.byte(OP_I32_GT_U);
-    get(src);
-    konst(0xd800);
-    w.byte(OP_I32_SUB);
-    konst(0x200);
-    w.byte(OP_I32_LT_U);
-    w.byte(OP_I32_OR);
-    w.byte(OP_IF).byte(BLOCK_VOID);
-    konst(0xfffd);
-    w.byte(OP_LOCAL_SET).u32(dstLocal);
-    w.byte(OP_ELSE);
-    get(src);
-    w.byte(OP_LOCAL_SET).u32(dstLocal);
-    w.byte(OP_END);
-  };
-  // Write the UTF-8 encoding of cpL at ptr + STR_DATA + off; off += length.
-  const charWrite = (cpLocal: number): void => {
-    // One byte per position: ((cp >> shift) & mask) | tag, stored at base + at.
-    // Continuation bytes are masked with 0x3f — exactly the law of
-    // `rho_fmt_char`, whose unmasked bytes once leaked bit 6 (and, in
-    // three-byte sequences, bit 12) of the scalar into every continuation.
-    const writeByte = (at: number, shift: number, mask: number, tag: number): void => {
-      get(ptrL);
-      get(offL);
-      w.byte(OP_I32_ADD);
-      konst(STR_DATA + at);
-      w.byte(OP_I32_ADD);
-      get(cpLocal);
-      if (shift > 0) {
-        konst(shift);
-        w.byte(OP_I32_SHR_U);
-      }
-      konst(mask);
-      w.byte(OP_I32_AND);
-      konst(tag);
-      w.byte(OP_I32_OR);
-      w.byte(OP_I32_STORE8).u32(0).u32(0);
-    };
-    const below = (limit: number): void => {
-      get(cpLocal);
-      konst(limit);
-      w.byte(OP_I32_LT_U);
-    };
-    below(0x80);
-    w.byte(OP_IF).byte(BLOCK_VOID);
-    writeByte(0, 0, 0xff, 0);
-    w.byte(OP_ELSE);
-    below(0x800);
-    w.byte(OP_IF).byte(BLOCK_VOID);
-    writeByte(0, 6, 0xff, 0xc0);
-    writeByte(1, 0, 0x3f, 0x80);
-    w.byte(OP_ELSE);
-    below(0x10000);
-    w.byte(OP_IF).byte(BLOCK_VOID);
-    writeByte(0, 12, 0xff, 0xe0);
-    writeByte(1, 6, 0x3f, 0x80);
-    writeByte(2, 0, 0x3f, 0x80);
-    w.byte(OP_ELSE);
-    writeByte(0, 18, 0xff, 0xf0);
-    writeByte(1, 12, 0x3f, 0x80);
-    writeByte(2, 6, 0x3f, 0x80);
-    writeByte(3, 0, 0x3f, 0x80);
-    w.byte(OP_END);
-    w.byte(OP_END);
-    w.byte(OP_END);
-    // off += 1, 2, 3 or 4 — the length law is the same one.
-    charLenInto(cpLocal);
-    get(offL);
-    get(lenL);
-    w.byte(OP_I32_ADD);
-    set(offL);
-  };
-  // lenLocal = the UTF-8 byte length of the (already normalized) code point.
-  const charLenInto = (cpLocal: number): void => {
-    const below = (limit: number): void => {
-      get(cpLocal);
-      konst(limit);
-      w.byte(OP_I32_LT_U);
-    };
-    konst(1);
-    set(lenL);
-    below(0x80);
-    w.byte(OP_IF).byte(BLOCK_VOID);
-    w.byte(OP_ELSE);
-    below(0x800);
-    w.byte(OP_IF).byte(BLOCK_VOID);
-    konst(2);
-    set(lenL);
-    w.byte(OP_ELSE);
-    below(0x10000);
-    w.byte(OP_IF).byte(BLOCK_VOID);
-    konst(3);
-    set(lenL);
-    w.byte(OP_ELSE);
-    konst(4);
-    set(lenL);
-    w.byte(OP_END);
-    w.byte(OP_END);
-    w.byte(OP_END);
-  };
+
   const digitKind = (kind: InterpPieceKind): { wide: boolean; signed: boolean } => {
     switch (kind) {
       case "i32":
@@ -2673,8 +2742,8 @@ function emitRhoStrConcatNBody(kinds: InterpPieceKind[]): Uint8Array {
         break;
       case "char":
         w.byte(OP_LOCAL_GET).u32(totalL);
-        normalizeCp(k, cpL);
-        charLenInto(cpL);
+        emitConcatNormalizeCp(fmt, k, cpL);
+        emitConcatCharLenInto(fmt, cpL);
         w.byte(OP_LOCAL_GET).u32(lenL);
         w.byte(OP_I32_ADD);
         w.byte(OP_LOCAL_SET).u32(totalL);
@@ -2692,7 +2761,7 @@ function emitRhoStrConcatNBody(kinds: InterpPieceKind[]): Uint8Array {
       case "i64": {
         const { wide, signed } = digitKind(kinds[k]!);
         w.byte(OP_LOCAL_GET).u32(totalL);
-        digitCount(k, lenL, wide, signed);
+        emitConcatDigitCount(fmt, k, lenL, wide, signed);
         w.byte(OP_LOCAL_GET).u32(lenL);
         w.byte(OP_I32_ADD);
         w.byte(OP_LOCAL_SET).u32(totalL);
@@ -2725,14 +2794,14 @@ function emitRhoStrConcatNBody(kinds: InterpPieceKind[]): Uint8Array {
         w.byte(OP_LOCAL_SET).u32(offL);
         break;
       case "char":
-        normalizeCp(k, cpL);
-        charWrite(cpL);
+        emitConcatNormalizeCp(fmt, k, cpL);
+        emitConcatCharWrite(fmt, cpL);
         break;
       case "i32":
       case "byte":
       case "i64": {
         const { wide, signed } = digitKind(kinds[k]!);
-        digitWrite(k, lenL, wide, signed);
+        emitConcatDigitWrite(fmt, k, lenL, wide, signed);
         break;
       }
     }
@@ -2746,6 +2815,196 @@ function emitRhoStrConcatNBody(kinds: InterpPieceKind[]): Uint8Array {
   }
 
   w.byte(OP_LOCAL_GET).u32(ptrL);
+  w.byte(OP_END);
+  return w.bytes;
+}
+
+/**
+ * Emit `rho_str_concat_char(a: i32, cp: i32) -> i32` and the digit twins
+ * `rho_str_concat_i32` / `rho_str_concat_byte` / `rho_str_concat_i64`: consume
+ * the string `a` and return `a`'s bytes followed by the formatted scalar — the
+ * exact result of `rho_str_concat(a, rho_fmt_<scalar>(v))` with no intermediate
+ * one-value string. This is the append lever behind every `s += "${expr}"`
+ * site whose interpolation carries a single scalar piece: the old lowering paid
+ * one allocation and one drop per appended character or digit before the
+ * concat could even look at `a`'s buffer.
+ *
+ * The buffer laws are `emitRhoStrConcatBody`'s own: when `a` is the only strong
+ * reference to its object and the capacity has room, the piece is written into
+ * `a`'s buffer in place (the length and the ASCII flag rewritten over the
+ * unchanged capacity bits); otherwise one fresh block holds the copy, with the
+ * doubling rule (`2 * cap` when this call is the only owner and it exceeds the
+ * total) keeping a growing accumulator amortized. The formatting laws are the
+ * concat pieces' own — the same normalize/digit/char machinery over a context
+ * whose locals are this body's.
+ */
+function emitRhoStrConcatScalarBody(kind: "char" | "i32" | "byte" | "i64"): Uint8Array {
+  // params: 0 = a, 1 = v (an i32, or an i64 for the "i64" kind)
+  // i32 locals: 2 = lenA, 3 = pieceLen, 4 = total, 5 = cap (then the fresh
+  //   block's capacity), 6 = ptr, 7 = i (copy loop), 8 = ASCII flag,
+  //   9 = normalized code point (char), 10 = char length (char),
+  //   11 = write cursor, 12 = zero (copy offsets), 13 = scratch cursor,
+  //   14 = mag32, 15 = q32
+  // i64 locals: 16 = mag64, 17 = q64
+  const wide = kind === "i64";
+  const w = new ByteWriter();
+  w.raw(encodeLocals(new Array(14).fill(ValType.I32).concat([ValType.I64, ValType.I64])));
+  const get = (local: number): void => {
+    w.byte(OP_LOCAL_GET).u32(local);
+  };
+  const set = (local: number): void => {
+    w.byte(OP_LOCAL_SET).u32(local);
+  };
+  const konst = (value: number): void => {
+    w.byte(OP_I32_CONST).s32(value);
+  };
+  const fmt: ConcatFormatCtx = {
+    w,
+    get,
+    set,
+    konst,
+    ptrL: 6, // rewritten per path: param 0 in place, the fresh block otherwise
+    offL: 11,
+    lenL: 10,
+    cpL: 9,
+    scratchL: 13,
+    mag32L: 14,
+    q32L: 15,
+    mag64L: 16,
+    q64L: 17,
+  };
+  // The piece written at fmt.ptrL + STR_DATA + cursor (local 11).
+  const writePiece = (): void => {
+    if (kind === "char") emitConcatCharWrite(fmt, 9);
+    else emitConcatDigitWrite(fmt, 1, 10, wide, kind !== "byte");
+  };
+
+  get(0);
+  w.byte(OP_I32_LOAD).u32(2).u32(STR_LEN);
+  set(2); // lenA
+  get(0);
+  w.byte(OP_I32_LOAD).u32(2).u32(STR_CAP);
+  set(5); // cap word
+  get(5);
+  konst(STR_ASCII_FLAG);
+  w.byte(OP_I32_AND);
+  set(8); // ASCII flag of the accumulator
+  get(5);
+  konst(STR_CAP_MASK);
+  w.byte(OP_I32_AND);
+  set(5); // capacity without the flag bit
+
+  // pieceLen: the char length (after normalization) or the digit count. The
+  // digits (and the minus sign) are ASCII by construction; a char is ASCII
+  // exactly when its normalized code point is below 0x80.
+  if (kind === "char") {
+    emitConcatNormalizeCp(fmt, 1, 9);
+    emitConcatCharLenInto(fmt, 9);
+    get(10);
+    set(3);
+    get(9);
+    konst(0x80);
+    w.byte(OP_I32_LT_U);
+    konst(31);
+    w.byte(OP_I32_SHL);
+    get(8);
+    w.byte(OP_I32_AND);
+    set(8);
+  } else {
+    emitConcatDigitCount(fmt, 1, 3, wide, kind !== "byte");
+  }
+
+  // total = lenA + pieceLen
+  get(2);
+  get(3);
+  w.byte(OP_I32_ADD);
+  set(4);
+
+  // In place: *(a) == 1 && cap >= total — write the piece at a's own buffer.
+  get(0);
+  w.byte(OP_I32_LOAD).u32(2).u32(0);
+  konst(1);
+  w.byte(OP_I32_EQ);
+  get(5);
+  get(4);
+  w.byte(OP_I32_GE_S);
+  w.byte(OP_I32_AND);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  get(2);
+  set(11); // cursor = lenA
+  fmt.ptrL = 0;
+  writePiece();
+  get(0);
+  get(4);
+  w.byte(OP_I32_STORE).u32(2).u32(STR_LEN);
+  // The appended bytes decide the ASCII fact: rewrite the flag over a's
+  // unchanged capacity bits (local 8 already carries accumulator AND piece).
+  get(5);
+  get(8);
+  w.byte(OP_I32_OR);
+  set(8); // cap | resultFlag — stored next (address then value)
+  get(0);
+  get(8);
+  w.byte(OP_I32_STORE).u32(2).u32(STR_CAP);
+  get(0);
+  w.byte(OP_RETURN);
+  w.byte(OP_END);
+
+  // capacity = total, or twice the capacity of `a` when this call is its only
+  // owner, so that growing keeps doubling — the rho_str_concat law.
+  get(4);
+  set(5);
+  get(0);
+  w.byte(OP_I32_LOAD).u32(2).u32(0);
+  konst(1);
+  w.byte(OP_I32_EQ);
+  get(0);
+  w.byte(OP_I32_LOAD).u32(2).u32(STR_CAP);
+  konst(STR_CAP_MASK);
+  w.byte(OP_I32_AND);
+  konst(1);
+  w.byte(OP_I32_SHL);
+  get(4);
+  w.byte(OP_I32_GT_S);
+  w.byte(OP_I32_AND);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  get(0);
+  w.byte(OP_I32_LOAD).u32(2).u32(STR_CAP);
+  konst(STR_CAP_MASK);
+  w.byte(OP_I32_AND);
+  konst(1);
+  w.byte(OP_I32_SHL);
+  set(5);
+  w.byte(OP_END);
+
+  // A fresh string: the allocation takes the capacity, the length is the total.
+  konst(STR_DATA);
+  get(5);
+  w.byte(OP_I32_ADD);
+  konst(STRING_TYPE_TAG);
+  w.byte(OP_CALL).u32(rt(FN_RHO_ALLOC));
+  set(6);
+  get(6);
+  get(4);
+  w.byte(OP_I32_STORE).u32(2).u32(STR_LEN);
+  get(6);
+  get(5);
+  get(8);
+  w.byte(OP_I32_OR);
+  w.byte(OP_I32_STORE).u32(2).u32(STR_CAP);
+
+  // Copy a's bytes, then write the piece at ptr + lenA.
+  konst(0);
+  set(12);
+  copyStringBytes(w, 6, 12, 0, 12, 2, 7);
+  get(2);
+  set(11); // cursor = lenA
+  fmt.ptrL = 6;
+  writePiece();
+
+  get(0);
+  w.byte(OP_CALL).u32(rt(FN_RHO_DROP));
+  get(6);
   w.byte(OP_END);
   return w.bytes;
 }
@@ -9154,6 +9413,13 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     body: (indexOf: (name: string) => number) => Uint8Array;
   }[] = [
     { name: "rho_str_concat", params: [I, I], results: [I], calls: ["rho_alloc", "rho_drop"], body: () => emitRhoStrConcatBody() },
+    // The scalar-append family: one call appends the formatted scalar to the
+    // accumulator's own buffer (see emitRhoStrConcatScalarBody) — the append
+    // lever behind `s += "${scalar}"`, no intermediate one-value string.
+    { name: "rho_str_concat_char", params: [I, I], results: [I], calls: ["rho_alloc", "rho_drop"], body: () => emitRhoStrConcatScalarBody("char") },
+    { name: "rho_str_concat_i32", params: [I, I], results: [I], calls: ["rho_alloc", "rho_drop"], body: () => emitRhoStrConcatScalarBody("i32") },
+    { name: "rho_str_concat_byte", params: [I, I], results: [I], calls: ["rho_alloc", "rho_drop"], body: () => emitRhoStrConcatScalarBody("byte") },
+    { name: "rho_str_concat_i64", params: [I, J], results: [I], calls: ["rho_alloc", "rho_drop"], body: () => emitRhoStrConcatScalarBody("i64") },
     { name: "rho_fmt_i32", params: [I], results: [I], calls: ["rho_alloc"], body: () => emitFmtIntBody(false, true) },
     { name: "rho_fmt_byte", params: [I], results: [I], calls: ["rho_alloc"], body: () => emitFmtIntBody(false, false) },
     { name: "rho_fmt_i64", params: [J], results: [I], calls: ["rho_alloc"], body: () => emitFmtIntBody(true, true) },

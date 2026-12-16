@@ -1079,7 +1079,11 @@ describe("built website", () => {
     // loads/stores with their bounds-analysis window law, the RC/inline/
     // hoist support for the three new IR kinds, and the host feature probe
     // (131.04 measured on the simd lane).
-    assert.ok(gzipKb("compiler") < 132, "compiler.js grew past its budget");
+    // 132 -> 133: the scalar-append lever (rho_str_concat_char/_i32/_byte/
+    // _i64) — four runtime bodies sharing the concat pieces' formatting laws,
+    // plus the lowering intercept at the four append sites (132.48 measured
+    // on the perfsurvey lane against the 131.56 base).
+    assert.ok(gzipKb("compiler") < 133, "compiler.js grew past its budget");
     // The search index: one entry per page and per id'd section (title,
     // root-relative URL with anchor, page label, a prose snippet — code
     // blocks excluded), read back from the prerendered pages at build
