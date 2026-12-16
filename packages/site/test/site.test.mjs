@@ -154,7 +154,9 @@ describe("built website", () => {
       "guide/index.html": 30,
       "spec/index.html": 5,
       "std/index.html": 4,
-      "examples/index.html": 51,
+      // 51 -> 53: the examples rewrite added 52-function-overloads and
+      // 53-simd to the gallery; both are plain rho programs, so both link.
+      "examples/index.html": 53,
       "interop/index.html": 3,
     };
 
