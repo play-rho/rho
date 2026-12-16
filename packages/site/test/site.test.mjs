@@ -154,9 +154,11 @@ describe("built website", () => {
       "guide/index.html": 30,
       "spec/index.html": 5,
       "std/index.html": 4,
-      // 51 -> 53: the examples rewrite added 52-function-overloads and
-      // 53-simd to the gallery; both are plain rho programs, so both link.
-      "examples/index.html": 53,
+      // 53 -> 62: the std-coverage wave added 54-bits .. 61-time (the
+      // eight unexampled std units) and 62-extern-clock (the first
+      // example carrying its own extern declarations); all nine are
+      // plain rho programs, so all nine link.
+      "examples/index.html": 62,
       "interop/index.html": 3,
     };
 
@@ -2167,7 +2169,9 @@ describe("website in a real browser", () => {
       // time a lane lands — pin the CURRENT lead, not a fixed entry, and
       // check the entries that matter anywhere in the region's text.
       // (Leading Added entry as of the lane-examples merge: the two new
-      // showcase programs, 52-function-overloads and 53-simd.)
+      // showcase programs, 52-function-overloads and 53-simd. The zh mirror
+      // of the lane-stdex lead — the nine std-coverage showcases — has not
+      // landed yet, so the zh lead still reads 52/53.)
       assert.match(
         await page.evaluate("document.querySelector('.release li').textContent"),
         /52-function-overloads\.rho/,
@@ -2192,7 +2196,7 @@ describe("website in a real browser", () => {
       );
       assert.match(
         await page.evaluate("document.querySelector('.release li').textContent"),
-        /52-function-overloads\.rho.*overload set as its own topic/,
+        /54-bits\.rho.*61-time\.rho/,
         "the English body is restored",
       );
       const enRegion = await page.evaluate("document.querySelector('.release').textContent");

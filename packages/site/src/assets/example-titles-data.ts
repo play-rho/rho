@@ -71,4 +71,13 @@ export const EXAMPLE_TITLES: Readonly<Record<string, Readonly<Record<Lang, strin
   "51-audio-from-stdin.rho": { en: "A sound from your file — load one, gain it, play it", zh: "来自你文件的声音：载入、增益、播放" },
   "52-function-overloads.rho": { en: "Function overloads", zh: "函数重载" },
   "53-simd.rho": { en: "SIMD — four lanes at once", zh: "SIMD：四条通道一起算" },
+  "54-bits.rho": { en: "Bit-level writers — fields narrower than a byte", zh: "位级写入：装下比一个字节更窄的字段" },
+  "55-bitset.rho": { en: "Bitset — a presence map in 64-bit words", zh: "位数组：64 位字里的在场表" },
+  "56-checked.rho": { en: "Checked arithmetic — overflow becomes a value", zh: "受检算术：溢出变成一个值" },
+  "57-hex.rho": { en: "Hex — encode bytes, decode strictly", zh: "十六进制：编码字节，严格解码" },
+  "58-ini.rho": { en: "INI — parse a config, read it back normalized", zh: "INI：解析配置，规范化读回" },
+  "59-props.rho": { en: "Property-based testing — seeded draws, shrinking to the case", zh: "性质测试：种子抽样，收缩到最小反例" },
+  "60-test.rho": { en: "std/test — a suite that records, reports and exits", zh: "std/test：记录、报告并给出退出码的套件" },
+  "61-time.rho": { en: "std/time — civil dates and durations with no host clock", zh: "std/time：不碰宿主时钟的日期与时长" },
+  "62-extern-clock.rho": { en: "Externs — the imports a host must supply", zh: "extern：宿主必须提供的导入" },
 };
