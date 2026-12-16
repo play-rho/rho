@@ -174,16 +174,16 @@ try {
   }
   check("custom sections carry `name` and `rho_abi`",
     custom.includes("name") && custom.includes("rho_abi"), `got ${custom.join(", ")}`);
-  check("rho_abi section names format version 1", readRhoAbiVersion(wasm) === 1,
+  check("rho_abi section names the current format version", readRhoAbiVersion(wasm) === 2,
     `got ${readRhoAbiVersion(wasm)}`);
 
   const dts = readFileSync(dtsPath, "utf8");
   const dtsWanted = [
-    "export declare function add(arg0: number, arg1: number): number;",
-    "export declare function fib(arg0: bigint): bigint;",
-    "export declare function shout(arg0: string): string;",
-    "export declare function checksum(arg0: Uint8Array): number;",
-    "export declare function twice_via_ops(arg0: number): number;",
+    "export declare function add(a: number, b: number): number;",
+    "export declare function fib(n: bigint): bigint;",
+    "export declare function shout(name: string): string;",
+    "export declare function checksum(data: Uint8Array): number;",
+    "export declare function twice_via_ops(n: number): number;",
   ];
   check("the .d.ts declares every pub fn with its boundary type",
     dtsWanted.every((line) => dts.includes(line)), dts);
@@ -361,7 +361,7 @@ fn main() -> i32 {
   // functions the module expects, which is what a host author needs.
   const extDts = readFileSync(join(extDir, "ext.d.ts"), "utf8");
   check("the module's d.ts types its extern surface (ExtRhoImports.env.scale)",
-    extDts.includes("export interface ExtRhoImports") && extDts.includes(`"scale"(arg0: number): number;`),
+    extDts.includes("export interface ExtRhoImports") && extDts.includes(`"scale"(n: number): number;`),
     extDts);
 
   if (hasWasmtime) {

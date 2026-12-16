@@ -1532,6 +1532,36 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   are the lesson). Every rewritten file compiles, runs to its pinned
   output, and is formatter-clean; outputs are byte-identical except
   where the example's expect was rederived with it (`02`, `20`).
+- The `rho_abi` custom section carries each exported function's SOURCE
+  parameter names, and the generated TypeScript surfaces spell them. ABI
+  version 2 (a clean break while unpublished — version 1 carried kinds
+  only, so a v1 module's declarations cannot be spelled with source
+  names, and the reader refuses a v1 section exactly the way it refused
+  the pre-release layouts) extends every fn signature — the export table
+  and the extern import table alike — with one name string per parameter
+  after its value: the rho source's identifier, empty for the compiler's
+  own plumbing entries, which are never declared. The raw declarations
+  (`rho build --dts`), the ES-module glue's declarations and its
+  TypeErrors (`rho build --web`, `--lib`, the vite plugin's generated
+  `.d.ts` beside every `.rho` import) all name parameters from the
+  section — `pub fn setPin(pin: i32, high: bool)` declares
+  `setPin(pin: number, high: boolean)` and its wrong-call messages say
+  `parameter 'pin'` where they said `arg0` — falling back to the
+  positional `argN` spelling for a parameter the section does not name
+  (a hand-built module's empty name, a reserved word, a name an earlier
+  parameter of the same signature took), with the fallback law shared by
+  every flavor through one helper so the spellings cannot drift. The
+  manifest's `[web.views]` keys stay positional (`arg0`, `result`) on
+  purpose: a manifest keeps meaning the same slot whatever its
+  parameters are later renamed to in the source. Generated `.d.ts`
+  headers now state the cross-module naming law in every artifact (the
+  module-prefixed type names two modules' files rely on), and the
+  `--lib` story's tests prove the whole law end to end: a strict
+  TypeScript app importing TWO library artifact sets — one named from
+  the file's stem, one from the package name, never a generic shared
+  name — type-checks under `tsc --strict`, calls both modules through
+  the named parameters, and asserts the answers.
+
 - The website's navigation is grouped, and the landing page is short. The
   topbar's per-page link lists — each page hand-authoring the same ten
   entries — collapse into one chrome-level structure of four stable

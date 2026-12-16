@@ -292,7 +292,7 @@ describe("site docs: the pages only show code that is real", () => {
         (error) =>
           error instanceof TypeError &&
           error.message ===
-            "add: parameter 'arg0' must be an i32 (integer in [-2147483648, 2147483647])",
+            "add: parameter 'a' must be an i32 (integer in [-2147483648, 2147483647])",
         "the usage card's refused call must raise exactly that TypeError",
       );
       assert.equal(lib.liveObjects(), 0, "clean calls leave nothing behind");
@@ -366,11 +366,11 @@ describe("site docs: the pages only show code that is real", () => {
     // The declared surface names the module's real API: the pub fns, main,
     // the externs interface — the story the section tells.
     for (const line of [
-      "export declare const twice: (arg0: number) => number;",
-      "export declare const greet: (arg0: string) => string;",
+      "export declare const twice: (n: number) => number;",
+      "export declare const greet: (name: string) => string;",
       "export declare const main: () => number;",
-      '"scale"(arg0: number): number;',
-      '"tag"(arg0: string): string | null;',
+      '"scale"(n: number): number;',
+      '"tag"(name: string): string | null;',
     ]) {
       assert.ok(generated.includes(line), `the generated .d.ts must spell: ${line}`);
     }

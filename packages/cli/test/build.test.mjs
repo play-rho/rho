@@ -532,7 +532,7 @@ describe("rho build options", () => {
       assert.match(result.stdout, /wrote .*out\.wasm \(.* bytes\)\nwrote .*out\.d\.ts \(1 declaration\)\n$/);
       const dts = readFileSync(join(dir, "out.d.ts"), "utf8");
       assert.ok(
-        dts.includes("export declare function scale(arg0: number, arg1: number): number;"),
+        dts.includes("export declare function scale(x: number, by: number): number;"),
         `declarations should name scale: ${dts}`,
       );
       assert.ok(!dts.includes("main"), "the module's own main is never declared");
@@ -562,7 +562,7 @@ describe("rho build options", () => {
       const built = rhoIn(project, "build");
       assert.equal(built.status, 0, built.stderr);
       const dts = readFileSync(join(project, "target", "typed", "typed.d.ts"), "utf8");
-      assert.ok(dts.includes("export declare function half(arg0: number): number;"), dts);
+      assert.ok(dts.includes("export declare function half(d: number): number;"), dts);
       assert.ok(dts.includes("// Module: typed."), "the manifest's module-name names the header");
 
       // The flag alone does it too, against dts = false.
@@ -575,7 +575,7 @@ describe("rho build options", () => {
       assert.equal(forced.status, 0, forced.stderr);
       assert.ok(
         readFileSync(join(off, "target", "offered", "offered.d.ts"), "utf8")
-          .includes("export declare function id(arg0: number): number;"),
+          .includes("export declare function id(x: number): number;"),
         "the flag overrides dts = false",
       );
     }));

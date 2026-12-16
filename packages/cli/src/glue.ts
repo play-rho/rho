@@ -146,6 +146,7 @@ import {
   readRhoAbi,
   rhoTsNames,
   rhoValueTsType,
+  tsParamName,
   TS_IDENTIFIER,
   TS_RESERVED,
   walkDeclarableMethods,
@@ -179,8 +180,10 @@ export interface GlueResult {
  * Per-export view-mode configuration, as the manifest's `[web.views]` table
  * spells it: `true` puts every buffer value of the export (each `Bytes`/
  * `Array[byte]` parameter and the result) in view mode; a table lists the
- * values that take the mode, keyed `arg0`, `arg1`, ... (parameter positions,
- * because the ABI section records types, not names) and `result`.
+ * values that take the mode, keyed `arg0`, `arg1`, ... (parameter positions
+ * — the manifest's keys stay positional even though ABI v2 now carries the
+ * source names, so a manifest keeps meaning the same slot whatever its
+ * parameters are later renamed to in the source) and `result`.
  */
 export type GlueViewSpec = Record<string, true | Record<string, boolean>>;
 
@@ -673,12 +676,23 @@ export function generateGlueDeclarations(
   ];
   if (opts?.moduleName !== undefined) {
     lines.push(`// Module: ${opts.moduleName}.`);
+    // The cross-module naming law, visible in every artifact: a host that
+    // consumes two libraries can always see WHY the generated names cannot
+    // collide.
+    lines.push(
+      `// This file's type names (${names.module}, ${names.error}, ${names.imports}, ${names.loadOptions}, ${names.load}) carry the module's name as a prefix: two modules' generated files import into one TypeScript source without identifier collisions.`,
+    );
   }
   const hasViews = opts?.views !== undefined && [...opts.views.values()].some((v) => v.result);
   const types = new CompositeTsTypes(names);
   const declared = walked.methods.map((method) => {
     const charInfo = opts?.charStrings?.get(method.name);
     const rawParam = (i: number): RhoAbiValueType | undefined => method.rawParams[i];
+    // The parameters' spelled names, one law with the raw flavor: the ABI
+    // v2 source name when it is a legal, unclaimed binding name, else the
+    // positional fallback (`tsParamName`).
+    const paramTaken = new Set<string>();
+    const paramNames = method.params.map((_, i) => tsParamName(method.paramNames[i], i, paramTaken));
     const params = method.params.map((t, i) => {
       const raw = rawParam(i);
       // A composite parameter spells through its shape (the char mapping is
@@ -737,7 +751,7 @@ export function generateGlueDeclarations(
         "   */",
       );
     }
-    return [...docs, `  ${method.name}(${params.map((t, i) => `arg${i}: ${t}`).join(", ")}): ${result};`];
+    return [...docs, `  ${method.name}(${params.map((t, i) => `${paramNames[i]}: ${t}`).join(", ")}): ${result};`];
   });
 
   if (types.decls.length > 0 || types.hasResult) {
@@ -814,7 +828,10 @@ export function generateGlueDeclarations(
     for (const [mod, group] of byModule) {
       lines.push(`  ${JSON.stringify(mod)}: {`);
       for (const imp of group) {
-        const params = imp.params.map((t, i) => `arg${i}: ${rhoValueTsType(t) ?? "number"}`).join(", ");
+        const paramTaken = new Set<string>();
+        const params = imp.params
+          .map((t, i) => `${tsParamName(imp.paramNames[i], i, paramTaken)}: ${rhoValueTsType(t) ?? "number"}`)
+          .join(", ");
         // The import-side spelling is one law, `rhoValueTsType`'s
         // `"glue-import"` flavor: a rich result spells `| null` — the
         // allocation-failure report the wrapper's 0 crossing carries — and
@@ -1483,22 +1500,34 @@ export function generateGlue(
     const charString = (opts?.chars?.[exp.name] ?? "") === "string";
     const info = compositeInfo.get(exp.name);
 
+    // The TypeError labels name the ABI v2 source parameters (the same
+    // spelling law the declarations use, `tsParamName`), computed ONCE per
+    // export — the namer is order-dependent by design (a duplicate falls to
+    // the positional spelling), so every reference to parameter i must read
+    // the same label. The generated JS parameter BINDINGS stay the
+    // positional `argN` — only the message carries the source name, so no
+    // source identifier can ever shadow a glue local.
+    const labelTaken = new Set<string>();
+    const labels = exp.params.map((_, i) => tsParamName(exp.paramNames[i], i, labelTaken));
+    const labelOf = (i: number): string => labels[i]!;
+
     emit(`  const ${exp.name} = (${exp.params.map((_, i) => `arg${i}`).join(", ")}) => {`);
     // Validate everything first: no allocation, no crossing on a wrong call.
     // A composite parameter validates recursively (the descriptor's phrases
     // name the parameter plus the field/variant path that failed).
     exp.params.forEach((param, i) => {
       const arg = `arg${i}`;
+      const label = JSON.stringify(labelOf(i));
       const pDesc = info?.params[i];
       if (pDesc !== undefined) {
-        emit(`    checkV(${JSON.stringify(exp.name)}, ${JSON.stringify(arg)}, ${pDesc}, ${arg}, "");`);
+        emit(`    checkV(${JSON.stringify(exp.name)}, ${label}, ${pDesc}, ${arg}, "");`);
         return;
       }
       const check = checkExpr(param, arg, charString)!;
       const expected = param.kind === "scalar" && param.name === "char" && charString
         ? JSON.stringify(charExpected(true))
         : JSON.stringify(expectedOf(param));
-      emit(`    if (!(${check})) fail(${JSON.stringify(exp.name)}, ${JSON.stringify(arg)}, ${expected});`);
+      emit(`    if (!(${check})) fail(${JSON.stringify(exp.name)}, ${label}, ${expected});`);
     });
     // Encode rich parameters.
     const buffers: { arg: number; encoded: string; len: string; ptr: string }[] = [];
@@ -1529,8 +1558,8 @@ export function generateGlue(
       const bound = isByteElem ? MAX_ELEMS : MAX_BYTES;
       const unit = isByteElem ? "elements" : "bytes";
       const expected = JSON.stringify(`${expectedOf(param)} of at most ${bound} ${unit}`);
-      emit(`    if (${encoded}.length > ${bound}) fail(${JSON.stringify(exp.name)}, ${JSON.stringify(`arg${i}`)}, ${expected});`);
-      emit(`    if (${encoded}.byteLength === 0 && detached(${encoded})) fail(${JSON.stringify(exp.name)}, ${JSON.stringify(`arg${i}`)}, ${JSON.stringify("a live Uint8Array (one over a detached ArrayBuffer is refused)")});`);
+      emit(`    if (${encoded}.length > ${bound}) fail(${JSON.stringify(exp.name)}, ${JSON.stringify(labelOf(i))}, ${expected});`);
+      emit(`    if (${encoded}.byteLength === 0 && detached(${encoded})) fail(${JSON.stringify(exp.name)}, ${JSON.stringify(labelOf(i))}, ${JSON.stringify("a live Uint8Array (one over a detached ArrayBuffer is refused)")});`);
       buffers.push({ arg: i, encoded, len: `${encoded}.length`, ptr: `p${i}` });
     });
     // Allocate + fill (views refreshed: ALLOC may grow memory). A string

@@ -204,7 +204,7 @@ describe("web glue: the composite mappings through load()", () => {
             assert.ok(e instanceof TypeError);
             assert.equal(
               e.message,
-              "unwrapOr: parameter 'arg0' must be an i32 (integer in [-2147483648, 2147483647])",
+              "unwrapOr: parameter 'o' must be an i32 (integer in [-2147483648, 2147483647])",
             );
             return true;
           },
@@ -243,25 +243,25 @@ describe("web glue: the composite mappings through load()", () => {
         }
       };
       // Missing field.
-      await bad(() => app.swap({ x: 1, y: 2 }), /arg0\.label/);
+      await bad(() => app.swap({ x: 1, y: 2 }), /p\.label/);
       // Unknown property.
-      await bad(() => app.swap({ x: 1, y: 2, label: "l", junk: 1 }), /arg0\.junk/);
+      await bad(() => app.swap({ x: 1, y: 2, label: "l", junk: 1 }), /p\.junk/);
       // Wrong field type, named by its path.
-      await bad(() => app.swap({ x: 1, y: 2, label: 5 }), /arg0\.label/);
+      await bad(() => app.swap({ x: 1, y: 2, label: 5 }), /p\.label/);
       // Not an object at all.
-      await bad(() => app.swap(3), /arg0/);
+      await bad(() => app.swap(3), /p/);
       // Nested struct field, named by its path.
-      await bad(() => app.ends({ a: { x: 0, y: 0, label: "o" }, b: { x: 1, y: 1 } }), /arg0\.b\.label/);
+      await bad(() => app.ends({ a: { x: 0, y: 0, label: "o" }, b: { x: 1, y: 1 } }), /l\.b\.label/);
       // Enum: unknown variant name, payload variant spelled as a bare string,
       // missing payload field.
-      await bad(() => app.area("Triangle"), /arg0/);
-      await bad(() => app.area("Circle"), /arg0/);
-      await bad(() => app.area({ tag: "Circle" }), /arg0/);
-      await bad(() => app.area({ tag: "Circle", f0: 1, f1: 2 }), /arg0/);
+      await bad(() => app.area("Triangle"), /s/);
+      await bad(() => app.area("Circle"), /s/);
+      await bad(() => app.area({ tag: "Circle" }), /s/);
+      await bad(() => app.area({ tag: "Circle", f0: 1, f1: 2 }), /s/);
       // Option: a wrong inner value is named.
-      await bad(() => app.find("x"), /arg0/);
+      await bad(() => app.find("x"), /v/);
       // Result: the Ok arm is validated like any value.
-      await bad(() => app.divide("x", 2), /arg0/);
+      await bad(() => app.divide("x", 2), /a/);
       // The module never trapped: every later call still works.
       assert.equal(app.divide(4, 2), 2);
       assert.equal(app.liveObjects(), 0, "a refused call allocated nothing");
@@ -280,13 +280,13 @@ describe("web glue: the composite mappings through load()", () => {
       );
       assert.match(dts, /\| "Bare";/, "a payload-less variant is its name string");
       assert.match(dts, /\{ tag: "Pigment"; f0: string; f1: number \}/, "a payload variant's fields");
-      assert.match(dts, /find\(arg0: number\): number \| null;/, "Option spells T | null");
-      assert.match(dts, /unwrapOr\(arg0: number \| null, arg1: number\): number;/, "an Option parameter takes T | null");
-      assert.match(dts, /unwrapPoint\(arg0: ModPoint \| null, arg1: number\): number;/, "an Option over a struct parameter takes the module-prefixed struct | null");
-      assert.match(dts, /divide\(arg0: number, arg1: number\): number;/, "a Result result spells the Ok arm");
+      assert.match(dts, /find\(v: number\): number \| null;/, "Option spells T | null");
+      assert.match(dts, /unwrapOr\(o: number \| null, d: number\): number;/, "an Option parameter takes T | null");
+      assert.match(dts, /unwrapPoint\(o: ModPoint \| null, d: number\): number;/, "an Option over a struct parameter takes the module-prefixed struct | null");
+      assert.match(dts, /divide\(a: number, b: number\): number;/, "a Result result spells the Ok arm");
       assert.match(dts, /@throws ModRhoError<string>/, "the Err arm rides a @throws doc");
       assert.match(dts, /@throws ModRhoError<ModPoint>/, "a struct Err payload names the prefixed struct");
-      assert.match(dts, /relay\(arg0: number \| ModRhoError<string>\): number;/, "a Result parameter takes T | ModRhoError<E>");
+      assert.match(dts, /relay\(r: number \| ModRhoError<string>\): number;/, "a Result parameter takes T | ModRhoError<E>");
       assert.match(dts, /export declare class ModRhoError<E = unknown> extends Error/, "the typed error class, named after the module");
       assert.equal(dts.includes("any"), false, "no any anywhere");
     });
@@ -300,8 +300,9 @@ describe("web glue: the composite mappings through load()", () => {
       assert.equal(build.status, 0, build.stderr);
       const { readRhoAbi } = await import("@play-rho/compiler");
       const abi = readRhoAbi(readFileSync(join(dir, "mod.wasm")));
-      assert.equal(abi.version, 1, "rho_abi version 1");
+      assert.equal(abi.version, 2, "rho_abi version 2");
       const swap = abi.exports.find((e) => e.name === "swap");
+      assert.deepEqual(swap.paramNames, ["p"], "the ABI v2 source names ride the section");
       assert.equal(swap.params[0].kind, "struct");
       assert.equal(swap.params[0].name, "Point");
       assert.equal(swap.result.kind, "struct");

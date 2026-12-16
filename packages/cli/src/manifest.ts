@@ -75,7 +75,9 @@ export interface WebConfig {
    * views over module memory. `true` puts every `Bytes`/`Array[byte]`
    * parameter and the result of that export in view mode; a table lists the
    * values that take it, keyed `arg0`, `arg1`, ... (parameter positions —
-   * the ABI section records types, not names) and `result`. The glue
+   * the keys stay positional even though ABI v2 records the source names,
+   * so a manifest keeps meaning the same slot whatever the source later
+   * renames its parameters to) and `result`. The glue
    * generator validates the keys against the module's own signature.
    */
   views?: Record<string, true | Record<string, boolean>>;

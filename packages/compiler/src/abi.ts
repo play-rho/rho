@@ -5,15 +5,18 @@
  * reads back as the scalar `"i32"`, a string parameter as the rich
  * `"string"`, not the pair of wasm i32s it rides).
  *
- * The layout this implements (ABI v1 — the first published ABI — as the
- * emitter writes it in
+ * The layout this implements (ABI v2 — as the emitter writes it in
  * wasm/emit.ts and `tools/reliability.test.mjs` parses it by hand): a u32
  * format version, the compiler version string (u32 byte length + bytes),
  * then a u32 export count and, per export, the name, an export-kind byte
- * (0 fn, 2 memory), a u32 parameter count with one value per parameter, and
+ * (0 fn, 2 memory), a u32 parameter count with one VALUE per parameter
+ * followed by the parameter's SOURCE NAME (a v2 addition — the rho source's
+ * parameter identifier, empty when the producer has none, so generated
+ * declarations spell `add(a, b)` instead of a positional `arg0`), and
  * a has-result byte with the result value when it is set; then a u32 import
  * count and, per import, the module name, the field name, the parameter
- * values and the optional result — the boundary signatures of the module's
+ * values each with its source name, and the optional result — the boundary
+ * signatures of the module's
  * reachable `extern` declarations, so a binding generator types the host
  * functions the module expects. A VALUE encodes as one kind byte — 0 scalar
  * (the rho prim name follows as a string), 1 string, 2 bytes, 3 array-byte,
@@ -31,13 +34,12 @@
  * err VALUE — Ok is variant tag 0 with its payload at +16, Err is variant
  * tag 1 with its payload at +16). The struct/enum names are the declared
  * names, so a declaration generator spells a named interface/union without
- * re-deriving one. All of this is ABI v1: the section's layout was numbered
- * 1..5 while the language was in development, and the whole layout — rich
- * kinds, byte-packed Array[byte], the import table, the composite shape
- * records — ships as the single published version 1 (the pre-release
- * numbering survives only in this repository's history). A reader that only
+ * re-deriving one. The layout was numbered 1..5 while the language was in
+ * development, renumbered to 1 as the first published ABI, and version 2
+ * added the parameter names (v1 carried kinds only, so a v1 module's
+ * declarations cannot be spelled with source names); a reader that only
  * implements an earlier version refuses a later section loudly rather than
- * guessing.
+ * guessing, and this reader refuses a v1 section the same way.
  *
  * The section walk mirrors `readRhoAbiVersion`'s (which stays a version-only
  * fast path for `instantiateRho`), but every read is bounds-checked and the
@@ -164,6 +166,14 @@ export interface RhoAbiExport {
   kind: "fn" | "memory";
   /** The parameters' boundary values, in order. */
   params: RhoAbiValueType[];
+  /**
+   * The parameters' source names, in the same order as `params` (v2): the
+   * rho source's parameter identifier, or `""` when the producer recorded
+   * none (the compiler's own plumbing entries, or a hand-built section).
+   * A declaration generator falls back to the positional `argN` spelling
+   * for an empty name.
+   */
+  paramNames: string[];
   /** The result's boundary value; absent for a unit result. */
   result?: RhoAbiValueType;
 }
@@ -182,6 +192,13 @@ export interface RhoAbiImport {
   name: string;
   /** The parameters' boundary values, in order. */
   params: RhoAbiValueType[];
+  /**
+   * The parameters' source names, in the same order as `params` (v2): the
+   * `extern` declaration's parameter identifiers, or `""` when the producer
+   * recorded none. A declaration generator falls back to the positional
+   * `argN` spelling for an empty name.
+   */
+  paramNames: string[];
   /** The result's boundary value; absent for a unit result. */
   result?: RhoAbiValueType;
 }
@@ -196,7 +213,7 @@ export interface RhoAbi {
   exports: RhoAbiExport[];
   /**
    * One entry per reachable `extern` declaration, in declaration order
-   * (version 4's import table; always present in what this reader returns,
+   * (the import table; always present in what this reader returns,
    * empty for a module that declares no extern).
    */
   imports: RhoAbiImport[];
@@ -503,7 +520,9 @@ export function readRhoAbi(wasm: Uint8Array): RhoAbi | undefined {
   /** Decode the `rho_abi` payload spanning [p, end); `p` is the closure's cursor. */
   function parsePayload(end: number): RhoAbi {
     const version = readU32();
-    // The layout below is version 4's; a different version is not guessed at.
+    // The layout below is version 2's; a different version is not guessed at
+    // (a v1 module names no parameter sources, so its declarations cannot be
+    // spelled — refuse, never approximate).
     if (version !== RHO_ABI_VERSION) throw new AbiOverrun();
     const compilerVersion = readName();
     const count = readU32();
@@ -514,7 +533,11 @@ export function readRhoAbi(wasm: Uint8Array): RhoAbi | undefined {
       if (kindByte !== KIND_FN && kindByte !== KIND_MEMORY) throw new AbiOverrun();
       const paramCount = readU32();
       const params: RhoAbiValueType[] = [];
-      for (let i = 0; i < paramCount; i++) params.push(readValue());
+      const paramNames: string[] = [];
+      for (let i = 0; i < paramCount; i++) {
+        params.push(readValue());
+        paramNames.push(readName());
+      }
       const hasResult = readByte();
       if (hasResult !== 0 && hasResult !== 1) throw new AbiOverrun();
       const result = hasResult === 1 ? readValue() : undefined;
@@ -522,10 +545,11 @@ export function readRhoAbi(wasm: Uint8Array): RhoAbi | undefined {
         name,
         kind: kindByte === KIND_MEMORY ? "memory" : "fn",
         params,
+        paramNames,
         ...(result !== undefined ? { result } : {}),
       });
     }
-    // Version 4's import table: the boundary signatures of the module's
+    // The import table: the boundary signatures of the module's
     // reachable `extern` declarations, keyed by the (module, field) pair.
     const importCount = readU32();
     const imports: RhoAbiImport[] = [];
@@ -534,7 +558,11 @@ export function readRhoAbi(wasm: Uint8Array): RhoAbi | undefined {
       const impName = readName();
       const paramCount = readU32();
       const params: RhoAbiValueType[] = [];
-      for (let i = 0; i < paramCount; i++) params.push(readValue());
+      const paramNames: string[] = [];
+      for (let i = 0; i < paramCount; i++) {
+        params.push(readValue());
+        paramNames.push(readName());
+      }
       const hasResult = readByte();
       if (hasResult !== 0 && hasResult !== 1) throw new AbiOverrun();
       const result = hasResult === 1 ? readValue() : undefined;
@@ -542,6 +570,7 @@ export function readRhoAbi(wasm: Uint8Array): RhoAbi | undefined {
         module: impModule,
         name: impName,
         params,
+        paramNames,
         ...(result !== undefined ? { result } : {}),
       });
     }

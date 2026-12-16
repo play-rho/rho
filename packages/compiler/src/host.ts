@@ -23,20 +23,26 @@
  * The `rho_abi` custom section's format version — the constant an ABI
  * consumer checks first, so a mismatched glue and module fail loudly instead
  * of corrupting memory. Bump when the section's layout or the export
- * signature alphabet changes INCOMPATIBLY after a release: ABI v1 is the
- * first published ABI, and the version stays 1 until something published
- * changes incompatibly (nothing is published that a pre-renumber module
- * could meet: the numbering was reset from the pre-release development
- * history — whose versions 1..5 exist only in this repository's git
- * history — to 1 before the first publish, and no migration shims exist or
- * are needed). Version 1 records boundary value KINDS (one kind byte per
- * parameter/result: scalar, string, bytes, array-byte, plus the composite
- * kinds struct/enum/option/result, each spelling its own shape), so
- * generated glue and declarations can be derived from the module alone for
- * the rich boundary (strings and byte buffers crossing as pointer/length
- * pairs; Array[byte] byte-packed, element i at data + i). The section also
+ * signature alphabet changes INCOMPATIBLY after a release (nothing is
+ * published that an earlier-versioned module could meet: the numbering was
+ * reset from the pre-release development history — whose versions 1..5
+ * exist only in this repository's git history — to 1 before the first
+ * publish, and no migration shims exist or are needed). Version 1 recorded
+ * boundary value KINDS only (one kind byte per parameter/result: scalar,
+ * string, bytes, array-byte, plus the composite kinds
+ * struct/enum/option/result, each spelling its own shape). Version 2 — the
+ * current layout — extends every fn signature (exports and the import
+ * table alike) with each parameter's SOURCE NAME, one string per parameter
+ * after its VALUE: the rho source's parameter identifier (empty when the
+ * producer has none, say a hand-built section), so generated declarations
+ * and glue spell `count(n: i32)` instead of a positional `arg0` — see
+ * `RhoAbiExport.paramNames`/`RhoAbiImport.paramNames`. A reader that only
+ * implements an earlier version refuses a later section loudly rather than
+ * guessing, and a v2 reader refuses a v1 section the same way (an old
+ * module carries no names to recover; its declarations cannot be spelled).
+ * The section also
  * records the module's IMPORT surface — one entry per reachable `extern`
- * declaration (module name, field name, the same VALUE encoding per
+ * declaration (module name, field name, the same VALUE-plus-name encoding per
  * parameter and result) after the export table, so a binding generator can
  * type the host functions a module expects; rich extern values ride the
  * same kinds and the same pointer/ownership law the rich exports do
@@ -46,7 +52,7 @@
  * free of the emitter lets a page import the barrel without dragging the
  * compiler's runtime names in.
  */
-export const RHO_ABI_VERSION = 1;
+export const RHO_ABI_VERSION = 2;
 
 
 /**

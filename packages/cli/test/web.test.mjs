@@ -154,16 +154,16 @@ describe("web glue: the boundary mappings through load()", () => {
       const m = await loadGlue(dir, "mod");
       const ok = new Uint8Array([1]);
       const wrong = [
-        [() => m.f(42, 0, 0n, 0, true, 0.0, ok), "f: parameter 'arg0' must be a string"],
-        [() => m.f("s", 1.5, 0n, 0, true, 0.0, ok), "f: parameter 'arg1' must be an i32 (integer in [-2147483648, 2147483647])"],
-        [() => m.f("s", 2147483648, 0n, 0, true, 0.0, ok), "f: parameter 'arg1' must be an i32 (integer in [-2147483648, 2147483647])"],
-        [() => m.f("s", 0, 1, 0, true, 0.0, ok), "f: parameter 'arg2' must be an i64 (bigint in [-9223372036854775808, 9223372036854775807])"],
-        [() => m.f("s", 0, 9223372036854775808n, 0, true, 0.0, ok), "f: parameter 'arg2' must be an i64 (bigint in [-9223372036854775808, 9223372036854775807])"],
-        [() => m.f("s", 0, 0n, -1, true, 0.0, ok), "f: parameter 'arg3' must be a byte (integer in [0, 255])"],
-        [() => m.f("s", 0, 0n, 256, true, 0.0, ok), "f: parameter 'arg3' must be a byte (integer in [0, 255])"],
-        [() => m.f("s", 0, 0n, 0, 1, 0.0, ok), "f: parameter 'arg4' must be a boolean"],
-        [() => m.f("s", 0, 0n, 0, true, "0", ok), "f: parameter 'arg5' must be a number (NaN and ±Infinity pass through exactly)"],
-        [() => m.f("s", 0, 0n, 0, true, 0.0, "no"), "f: parameter 'arg6' must be a Uint8Array"],
+        [() => m.f(42, 0, 0n, 0, true, 0.0, ok), "f: parameter 's' must be a string"],
+        [() => m.f("s", 1.5, 0n, 0, true, 0.0, ok), "f: parameter 'n' must be an i32 (integer in [-2147483648, 2147483647])"],
+        [() => m.f("s", 2147483648, 0n, 0, true, 0.0, ok), "f: parameter 'n' must be an i32 (integer in [-2147483648, 2147483647])"],
+        [() => m.f("s", 0, 1, 0, true, 0.0, ok), "f: parameter 'l' must be an i64 (bigint in [-9223372036854775808, 9223372036854775807])"],
+        [() => m.f("s", 0, 9223372036854775808n, 0, true, 0.0, ok), "f: parameter 'l' must be an i64 (bigint in [-9223372036854775808, 9223372036854775807])"],
+        [() => m.f("s", 0, 0n, -1, true, 0.0, ok), "f: parameter 'b' must be a byte (integer in [0, 255])"],
+        [() => m.f("s", 0, 0n, 256, true, 0.0, ok), "f: parameter 'b' must be a byte (integer in [0, 255])"],
+        [() => m.f("s", 0, 0n, 0, 1, 0.0, ok), "f: parameter 't' must be a boolean"],
+        [() => m.f("s", 0, 0n, 0, true, "0", ok), "f: parameter 'd' must be a number (NaN and ±Infinity pass through exactly)"],
+        [() => m.f("s", 0, 0n, 0, true, 0.0, "no"), "f: parameter 'xs' must be a Uint8Array"],
       ];
       for (const [call, expected] of wrong) {
         assert.throws(call, (err) => {
@@ -190,7 +190,7 @@ describe("web glue: the boundary mappings through load()", () => {
       Object.defineProperty(giant, "length", { value: 2147483648 });
       assert.throws(() => m.f(giant), (err) => {
         assert.ok(err instanceof TypeError);
-        assert.ok(err.message.includes("arg0"), "the error names the parameter");
+        assert.ok(err.message.includes("b"), "the error names the parameter");
         return true;
       });
       // The module never saw it, and still works.
@@ -257,10 +257,10 @@ describe("web glue: the boundary mappings through load()", () => {
       const text = readFileSync(join(dir, "typed.d.ts"), "utf8");
       assert.ok(text.includes("export declare function loadTyped(source: BufferSource, options?: TypedLoadOptions): Promise<TypedRhoModule>;"), "the load declaration");
       assert.ok(text.includes("export interface TypedRhoModule {"), "the module interface's name carries the module's prefix");
-      assert.ok(text.includes("  echo(arg0: string): string;"), "string mapping");
-      assert.ok(text.includes("  take(arg0: Uint8Array): number;"), "Bytes mapping");
-      assert.ok(text.includes("  count(arg0: Uint8Array): number;"), "Array[byte] mapping");
-      assert.ok(text.includes("  widen(arg0: number): bigint;"), "i64 mapping");
+      assert.ok(text.includes("  echo(s: string): string;"), "string mapping");
+      assert.ok(text.includes("  take(b: Uint8Array): number;"), "Bytes mapping");
+      assert.ok(text.includes("  count(a: Uint8Array): number;"), "Array[byte] mapping");
+      assert.ok(text.includes("  widen(v: number): bigint;"), "i64 mapping");
       assert.ok(text.includes("  liveObjects(): number;"), "the leak counter");
       assert.ok(!text.includes("rho_abi_alloc"), "the host-side helpers are plumbing, never declared");
     });
@@ -337,7 +337,7 @@ describe("web glue: char at the boundary", () => {
       assert.equal(m.liveObjects(), 0);
       // The .d.ts spells the default row: number in, number out.
       const dts = readFileSync(join(dir, "mod.d.ts"), "utf8");
-      assert.ok(dts.includes("code(arg0: number): number;"), "char default mapping is number");
+      assert.ok(dts.includes("code(c: number): number;"), "char default mapping is number");
     });
   });
 
@@ -371,8 +371,8 @@ describe("web glue: char at the boundary", () => {
       assert.equal(m.liveObjects(), 0);
       // The .d.ts spells the configured row and carries the mapping's law.
       const dts = readFileSync(join(dir, "out.d.ts"), "utf8");
-      assert.ok(dts.includes("code(arg0: string): number;"), "string-mode char parameter");
-      assert.ok(dts.includes("glyph(arg0: string): string;"), "string-mode char result");
+      assert.ok(dts.includes("code(c: string): number;"), "string-mode char parameter");
+      assert.ok(dts.includes("glyph(c: string): string;"), "string-mode char result");
       assert.ok(dts.includes("one-character string ([web.chars])"), "the mapping's doc comment");
       // The glue carries the non-fatal result law: a value outside the
       // scalar range (only a hand-built module can produce one) reads as
@@ -394,18 +394,18 @@ describe("web glue: char at the boundary", () => {
       );
       const stringMode = await loadProjectGlue(dir);
       const numberWrong = [
-        [(m) => m.code(-1), "code: parameter 'arg0' must be a char (a Unicode scalar value: an integer in [0, 1114111] outside the surrogate range)"],
-        [(m) => m.code(0x110000), "code: parameter 'arg0' must be a char (a Unicode scalar value: an integer in [0, 1114111] outside the surrogate range)"],
-        [(m) => m.code(0xd800), "code: parameter 'arg0' must be a char (a Unicode scalar value: an integer in [0, 1114111] outside the surrogate range)"],
-        [(m) => m.code(0xdfff), "code: parameter 'arg0' must be a char (a Unicode scalar value: an integer in [0, 1114111] outside the surrogate range)"],
-        [(m) => m.code(1.5), "code: parameter 'arg0' must be a char (a Unicode scalar value: an integer in [0, 1114111] outside the surrogate range)"],
-        [(m) => m.code("a"), "code: parameter 'arg0' must be a char (a Unicode scalar value: an integer in [0, 1114111] outside the surrogate range)"],
+        [(m) => m.code(-1), "code: parameter 'c' must be a char (a Unicode scalar value: an integer in [0, 1114111] outside the surrogate range)"],
+        [(m) => m.code(0x110000), "code: parameter 'c' must be a char (a Unicode scalar value: an integer in [0, 1114111] outside the surrogate range)"],
+        [(m) => m.code(0xd800), "code: parameter 'c' must be a char (a Unicode scalar value: an integer in [0, 1114111] outside the surrogate range)"],
+        [(m) => m.code(0xdfff), "code: parameter 'c' must be a char (a Unicode scalar value: an integer in [0, 1114111] outside the surrogate range)"],
+        [(m) => m.code(1.5), "code: parameter 'c' must be a char (a Unicode scalar value: an integer in [0, 1114111] outside the surrogate range)"],
+        [(m) => m.code("a"), "code: parameter 'c' must be a char (a Unicode scalar value: an integer in [0, 1114111] outside the surrogate range)"],
       ];
       const stringWrong = [
-        [(m) => m.code(""), 'code: parameter \'arg0\' must be a string holding exactly one code point (a char, astral included, e.g. "a" or "🎉")'],
-        [(m) => m.code("ab"), 'code: parameter \'arg0\' must be a string holding exactly one code point (a char, astral included, e.g. "a" or "🎉")'],
-        [(m) => m.code("\uD800"), 'code: parameter \'arg0\' must be a string holding exactly one code point (a char, astral included, e.g. "a" or "🎉")'],
-        [(m) => m.code(0x61), 'code: parameter \'arg0\' must be a string holding exactly one code point (a char, astral included, e.g. "a" or "🎉")'],
+        [(m) => m.code(""), 'code: parameter \'c\' must be a string holding exactly one code point (a char, astral included, e.g. "a" or "🎉")'],
+        [(m) => m.code("ab"), 'code: parameter \'c\' must be a string holding exactly one code point (a char, astral included, e.g. "a" or "🎉")'],
+        [(m) => m.code("\uD800"), 'code: parameter \'c\' must be a string holding exactly one code point (a char, astral included, e.g. "a" or "🎉")'],
+        [(m) => m.code(0x61), 'code: parameter \'c\' must be a string holding exactly one code point (a char, astral included, e.g. "a" or "🎉")'],
       ];
       for (const [call, expected] of numberWrong) {
         assert.throws(() => call(numberMode), (err) => {
@@ -615,7 +615,7 @@ describe("web glue: zero-copy view mode", () => {
       assert.equal(m2.liveObjects(), 0);
       const dts2 = readFileSync(join(second, "out.d.ts"), "utf8");
       assert.ok(dts2.includes("release(view: Uint8Array): void;"));
-      assert.ok(dts2.includes("invert(arg0: Uint8Array): Uint8Array;"), "invert keeps the copy default");
+      assert.ok(dts2.includes("invert(a: Uint8Array): Uint8Array;"), "invert keeps the copy default");
     });
   });
 
@@ -623,8 +623,8 @@ describe("web glue: zero-copy view mode", () => {
     await inScratch(async (dir) => {
       buildWebProject(dir, VIEW_TOML, VIEW_SOURCE);
       const dts = readFileSync(join(dir, "out.d.ts"), "utf8");
-      assert.ok(dts.includes("invert(arg0: Uint8Array): Uint8Array;"), "Array[byte] views are byte-packed Uint8Arrays");
-      assert.ok(dts.includes("ramp(arg0: number): Uint8Array;"), "Bytes views as Uint8Array");
+      assert.ok(dts.includes("invert(a: Uint8Array): Uint8Array;"), "Array[byte] views are byte-packed Uint8Arrays");
+      assert.ok(dts.includes("ramp(n: number): Uint8Array;"), "Bytes views as Uint8Array");
       assert.ok(dts.includes("valid until a call that may grow memory"), "the lifetime law in the docs");
       const text = readFileSync(join(dir, "out.js"), "utf8");
       assert.ok(text.includes("const out = new Uint8Array(MEM.buffer, data, len);"), "the Array[byte] view shape");
@@ -706,7 +706,7 @@ describe("web glue: zero-copy view mode", () => {
       // `undefined`. A live empty buffer still crosses.
       assert.throws(() => m.take(owned), (err) => {
         assert.ok(err instanceof TypeError);
-        assert.equal(err.message, "take: parameter 'arg0' must be a live Uint8Array (one over a detached ArrayBuffer is refused)");
+        assert.equal(err.message, "take: parameter 'b' must be a live Uint8Array (one over a detached ArrayBuffer is refused)");
         return true;
       }, "a detached buffer is refused by name");
       assert.equal(m.take(new Uint8Array(0)), 0, "a live empty buffer crosses");
@@ -843,9 +843,9 @@ describe("web glue: extern imports under the borrow/alloc law", () => {
       const text = readFileSync(join(dir, "typed2.d.ts"), "utf8");
       assert.ok(text.includes("export interface Typed2RhoImports {"), "the import interface exists, named after the module");
       assert.ok(text.includes('  "env": {'), "keyed by the module name");
-      assert.ok(text.includes('    "shout"(arg0: string): number;'), "string param, scalar result");
-      assert.ok(text.includes('    "fetch"(arg0: Uint8Array): Uint8Array | null;'), "buffer both ways, null = failure");
-      assert.ok(text.includes('    "flip"(arg0: boolean): boolean;'), "bool cells are JS booleans");
+      assert.ok(text.includes('    "shout"(s: string): number;'), "string param, scalar result");
+      assert.ok(text.includes('    "fetch"(b: Uint8Array): Uint8Array | null;'), "buffer both ways, null = failure");
+      assert.ok(text.includes('    "flip"(t: boolean): boolean;'), "bool cells are JS booleans");
       assert.ok(text.includes("  imports?: Typed2RhoImports;"), "LoadOptions typing");
       assert.ok(!text.includes("imports?: WebAssembly.Imports;"), "the raw escape hatch is gone when externs exist");
       // The borrow and alloc laws ride the interface's doc comment.
