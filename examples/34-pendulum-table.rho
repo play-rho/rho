@@ -14,7 +14,7 @@ import "std/fmt";
 import "std/math";
 
 fn period(lenM: f64) -> f64 {
-  let pi = math::acos(0.0 - 1.0);
+  let pi = math::acos(-1.0);
   let g = 9.80665;
   2.0 * pi * math::sqrt(lenM / g)
 }

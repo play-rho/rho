@@ -22,6 +22,6 @@ fn main() -> i32 {
   let classic = comb::binom(49, 6);
   match bigint::toI64(classic) {
     Option::Some(exact) => exact as i32,
-    Option::None => 0 - 1,
+    Option::None => -1,
   }
 }

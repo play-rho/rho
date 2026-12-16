@@ -1032,3 +1032,42 @@ every entry is already registered above; this list only orders it.
    SpiderMonkey lab legs, and §7's published engine matrix.
 6. Boundary growth — §2.1: handles, callbacks into rho, collections by copy — the
    cells that make a rho package feel native from TypeScript.
+
+## production-readiness gaps (2026-12-17)
+
+Survey from the examples-quality pass over `examples/01..53` (this wave): every row was
+found by writing or rewriting real showcased programs against the current surface, and the
+syntax rows were VERIFIED by compiling scratch programs with the real checker — the
+diagnostic text quoted below is what `rho check` prints. Criteria are the owner's four:
+simple syntax, low mental burden, fitting sugar, a complete toolchain. Sizes are the
+rough editor-weeks an implementation lane should plan for; ranks order by (how often the
+corpus pays the cost) x (how much a newcomer feels it). Rows already registered above
+carry their section number instead of a duplicate entry.
+
+| rank | gap (the concrete construct) | evidence | criterion hit | size |
+|---|---|---|---|---|
+| 1 | No `if let` / `while let`: every single-Option unwrap is a two-arm `match` whose `None` arm is `{}` | `if let Some(v) = m.get("k")` -> `error[E0100]: expected expression, found 'let'` (scratch probe); the dance at examples/17-sets-bytes-maps.rho:33-41, examples/30-collection-literals.rho:28-41, examples/38-leaderboard.rho:76-108, examples/39-csv-to-json.rho | sugar + burden | S–M (parser + checker arms; exhaustiveness law reuse) |
+| 2 | `Option`/`Result` carry zero methods — no `unwrapOr`, `isOk`, `map`, so `match` is the only vocabulary | `rho doc --builtins` §Option/§Result list no methods at all; every example unwrap is a match | burden | S (already §6 Core, "partial") |
+| 3 | `main` cannot return `Result` (`fn main() -> Result[i32, string]` -> `error[E0200]: main must take no parameters and return i32, i64 or unit`), so a fallible program cannot use `?` at top level | the pre-rewrite examples/43 and /44 answered with three- and five-level nested match pyramids and seven `*Of` unwrap helpers in /45; the current 43/44 teach the workaround (chain in a `Result`-returning fn, match once in main) | sugar + burden | S (define the exit status of a `Result` main) |
+| 4 | `fmt::spec()` column setup costs three to four statements per column | examples/34-pendulum-table.rho:26-39 (four specs, 14 lines before the first print); same shape in 37, 38, 43, 45 | sugar | S (a spec-taking constructor is blocked on row 6's struct-update syntax; keyword/named arguments are the alternative) |
+| 5 | A `char` has no string-ification: `c as string` -> `error[E0200]: cannot cast 'char' to 'string'`, `s += c` -> `error[E0200]: cannot concatenate 'string' and 'char'` — the blessed spelling is interpolation `"${c}"` | examples/25-word-frequency.rho:44 (`cur += "${c}"`); the probe pair; pre-rewrite 48 pushed `chars()[i] as i32` byte by byte | sugar | S |
+| 6 | No struct update syntax: `P { x: 7, ..base }` -> `error[E0100]: expected field name, found '..'` | examples/38-leaderboard.rho:104 rebuilds `Row` field by field; examples/45's unwrap fallbacks spell `Matrix { rows: 1, cols: 1, data: [0.0] }` five times | sugar | S |
+| 7 | No mutating methods on user types (`mut self`): std's containers must return themselves, so the std teaches a second, value-returning collection paradigm beside the builtin Array's in-place one | std/deque.rho, std/pqueue.rho, std/omap.rho (`totals = omap::omapInsert(totals, ...)`); examples/35-print-queue.rho:46-70 — the `Filed` struct exists only to ferry two updated containers back | burden | L (memory model: RC discipline for mutating methods on user structs) |
+| 8 | `std/math` has no named pi: every example spells `math::acos(-1.0)` | examples/34-pendulum-table.rho:17, examples/36-sine-tone.rho:40, examples/41-audio-spectrum.rho:24 | burden | S |
+| 9 | No runnable showcase for `extern` declarations: the language and `rho run --extern` support them fully, but an example with externs cannot run in the suite (tools/examples.test.mjs:30-38 instantiates with clock-only imports), so the interop story lives in prose where repo law says examples are the showcase | `grep -rn extern examples/` finds nothing but std/clock's own unit; spec/overview.md §7 carries the law | toolchain | S–M (one examples/extern project + a harness that supplies its shim) |
+| 10 | `Bytes` has no concatenation outside `std/bytesio::extendFrom` (`a + b` -> `error[E0200]: operator '+' requires numeric operands, found 'Bytes' and 'Bytes'`), and no writer exists for `std/video` | pre-rewrite examples/42 hand-rolled `concat`/`ascii`/`bytesOf` (~55 lines) to build a y4m stream; std/video.rho:145-386 exports read-side only | sugar + std coverage | M (video writer; the Bytes op is optional if extendFrom is the blessed path) |
+
+Already registered above, re-confirmed by this pass: `loop` as an infinite-loop spelling
+(examples/18-read-line.rho:11 writes `while true`) — sugar, S, rank low; the §10 rows for
+byte-level stdin/stdout and program arguments/environment (spec §4's law that a blank
+line and end of input are indistinguishable through `readLine()` is the same wall);
+§6's debug formatting for user types (interpolation rejects heap values by design, so
+examples index into arrays to print them — examples/11-printing.rho:17-19); §6's
+Option/Result combinators (row 2); §10's linter rows.
+
+Coverage note from the same audit, not gap rows: `std/bits`, `std/bitset`, `std/checked`,
+`std/hex`, `std/ini`, `std/props`, `std/test` and `std/time` have no showcased example
+(the examples teach 26 of the 34 units; each of these is an S-sized example away from
+coverage). `panic` is deliberately unexampled — the suite only runs green programs, and
+the style guide reserves panic for broken invariants, so there is nothing honest to
+showcase; the runtime-failure shapes are pinned by probes instead.

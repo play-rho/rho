@@ -1,14 +1,13 @@
 // title: Bounds checks and the unchecked hatch
 // expect: 140
 
-// Every a[i] read and a[i] = v write is bounds-checked — the exact check
-// the .get(i) / .set(i, v) spellings carry too: an index past
-// the end, or negative, traps with a rho file, line and column (rho run
-// prints it from the trap record). Loops the compiler proves in range run
-// without the check — write them in the provable shapes first; only a loop
-// the prover rejects earns getUnchecked/setUnchecked, the explicit escape
-// hatch (out of range they read garbage, corrupt the heap, or trap,
-// undefined inside the sandbox).
+// Every a[i] read and a[i] = v write is bounds-checked — the same check
+// the .get(i) / .set(i, v) spellings carry: an index past the end, or
+// negative, traps with a rho file, line and column. Loops the compiler
+// proves in range run without the check, so the provable spellings come
+// first; getUnchecked/setUnchecked is the explicit hatch for the loop
+// the prover cannot make safe (out of range it is undefined inside the
+// sandbox).
 fn main() -> i32 {
   let mut a: Array[i32] = Array.new();
   let mut i = 0;
@@ -16,14 +15,12 @@ fn main() -> i32 {
     a.push(i);
     i += 1;
   }
-  // This loop's index is the bare counter over 0..a.len(), so the
-  // compiler drops the checks itself.
+  // The counting for-loop over 0..a.len(): checks elided.
   for j in 0..a.len() {
     a[j] = a[j] * 2;
   }
-  // The proven while spelling: the length is hoisted into a plain local
-  // once, the counter steps by one — every check is elided, no hatch
-  // needed.
+  // The hoisted-length while: the length is read once, the counter
+  // steps by one — checks elided here too, no hatch needed.
   let n = a.len();
   let mut s = 0;
   let mut j = 0;
@@ -31,37 +28,32 @@ fn main() -> i32 {
     s += a[j];
     j += 1;
   }
-  // The length re-read in the condition (`while k < a.len()`) is proven
-  // too: the check re-reads the current length every iteration and the
-  // body provably cannot change it. That proof covers only the array the
-  // condition names: `b.get(k)` below stays checked, because nothing in
-  // this loop's bound says anything about b's length.
   let mut b: Array[i32] = Array.new();
   let mut m = 0;
   while m < 8 {
     b.push(m);
     m += 1;
   }
+  // Re-reading the length in the condition (`while k < a.len()`) is
+  // proven as well — but only for the array the condition names:
+  // `b.get(k)` in the same body stays checked.
   s = 0;
   let mut k = 0;
   while k < a.len() {
     s += a.get(k) + b.get(k);
     k += 1;
   }
-  // The shape the prover refuses — and here the honest spelling of that
-  // refusal is the hatch: the loop's bound pins `a`'s length, but `b` is
-  // read WITHOUT any bound of its own, so reading b past its end cannot be
-  // ruled out. THIS is where getUnchecked is the author's explicit
-  // guarantee (b holds at least a.len() items).
+  // The shape the prover refuses: the loop pins a's length but reads b
+  // with no bound of its own. This is where the hatch is honest — the
+  // author asserts b holds at least a.len() items.
   s = 0;
   let mut k2 = 0;
   while k2 < a.len() {
     s += a.get(k2) + b.getUnchecked(k2);
     k2 += 1;
   }
-  // The mirrored walk proves the same fact downwards: the counter starts
-  // at len - 1 and steps by -1, so every body point observes an index in
-  // range, and the checks go here too.
+  // The mirrored walk (start at len - 1, step by -1) proves the same
+  // fact downwards, so its checks are elided too.
   let mut d = a.len() - 1;
   while d >= 0 {
     s += a[d];

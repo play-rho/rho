@@ -1325,7 +1325,9 @@ describe("built website", () => {
     // the gallery's examples are the biggest programs on the site, and
     // their percent-encoded hrefs are the honest cost of the affordance
     // (65.13 measured; the longest single link is 9.4 KB, well inside what
-    // browsers navigate).
+    // browsers navigate). The examples rewrite adds 52-function-overloads
+    // and 53-simd and settles the prose of 20, 26, 42, 43, 44, 45 and 48
+    // (37.4 measured on lane-examples before the links landed).
     assert.ok(gzipKb("examples") < 134, "examples grew past its budget");
     // 29 -> 35: the overview sync joins the page — the SIMD, collection
     // literals, function overloads, doc, formatter and Modules×WASI
@@ -1541,7 +1543,9 @@ describe("built website", () => {
     // with both on lane-stdgaps).
     // 25 -> 27: 50-image-from-stdin and 51-audio-from-stdin ride it too
     // (25.77 measured with both — the media-in examples the Load file
-    // control feeds).
+    // control feeds), as do 52-function-overloads and 53-simd with the
+    // rewrite pass's prose settles (26.3 measured on lane-examples with
+    // all of it).
     assert.ok(gzipKb("playground-examples") < 54, "playground-examples grew past its budget");
     // The playground's embedded std sources: every std unit's source as one
     // generated module (app/data/generated/std-sources.ts), imported
@@ -2157,11 +2161,11 @@ describe("website in a real browser", () => {
       // maps sections by index), so the page's leading entries change every
       // time a lane lands — pin the CURRENT lead, not a fixed entry, and
       // check the entries that matter anywhere in the region's text.
-      // (Leading Added entry as of the lane-stdgaps merge: the std/case
-      // unit.)
+      // (Leading Added entry as of the lane-examples merge: the two new
+      // showcase programs, 52-function-overloads and 53-simd.)
       assert.match(
         await page.evaluate("document.querySelector('.release li').textContent"),
-        /std\/case — 新单元/,
+        /52-function-overloads\.rho/,
         "the Unreleased lead entry renders in Chinese",
       );
       const zhRegion = await page.evaluate("document.querySelector('.release').textContent");
@@ -2182,7 +2186,7 @@ describe("website in a real browser", () => {
       );
       assert.match(
         await page.evaluate("document.querySelector('.release li').textContent"),
-        /std\/case.*new unit with Unicode's simple one-to-one case/,
+        /52-function-overloads\.rho.*overload set as its own topic/,
         "the English body is restored",
       );
       const enRegion = await page.evaluate("document.querySelector('.release').textContent");

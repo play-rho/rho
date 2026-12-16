@@ -1,0 +1,51 @@
+// title: Function overloads
+// expect: 9360
+
+// Several `fn` declarations sharing a name in one module form an
+// overload set. A call resolves at compile time: candidates with the
+// call's argument count first, then the exact parameter types — each
+// member lowers to its own function, and nothing dispatches at run
+// time.
+fn volume(side: i32) -> i32 {
+  side * side * side
+}
+
+// Three arguments can only mean this member.
+fn volume(w: i32, h: i32, d: i32) -> i32 {
+  w * h * d
+}
+
+// The i64 member is a different function from the i32 one — and a plain
+// literal (say `4`) would fit both, so the call would be ambiguous.
+// The suffix is how an argument picks.
+fn volume(side: i64) -> i64 {
+  side * side * side
+}
+
+// The set splits on other types the same way. The two-argument member
+// falls back to the one-argument one: members call members like any
+// other function.
+fn label(cents: i32) -> string {
+  "${cents}c"
+}
+
+fn label(cents: i32, detailed: bool) -> string {
+  if detailed {
+    "total ${cents} cents"
+  } else {
+    label(cents)
+  }
+}
+
+fn main() -> i32 {
+  // Both one-argument `volume`s fit a plain `3`, so each call names its
+  // member with a suffix: 27 + 64.
+  let cube = volume(3i32) + volume(4i64) as i32;
+  // Only one member takes three arguments, so plain arguments are fine.
+  let pack = volume(2, 3, 4);
+  // The label set splits on argument count: "45c" and "total 45 cents".
+  let short = label(45);
+  let long = label(45, true);
+
+  cube * 100 + pack * 10 + short.len() * 2 + long.len()
+}

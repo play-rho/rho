@@ -1,11 +1,13 @@
 // title: Structs and traits
-// expect: 5160
+// expect: 4200
 
 struct Order {
   id: i32,
   cents: i32,
 }
 
+// A trait declares a capability; the impl provides it for one type.
+// Method calls resolve at compile time: this `total` is a direct call.
 trait Payable {
   fn total(self) -> i32;
 }
@@ -17,35 +19,16 @@ impl Payable for Order {
   }
 }
 
-// A parameter typed with the trait
-// takes any value implementing it,
-// as a `dyn Payable`.
+// A parameter typed `dyn Payable` takes any value that implements the
+// trait: the implicit upcast boxes the value behind a vtable, and the
+// call dispatches to the impl of the value inside.
 fn charge(p: dyn Payable) -> i32 {
   p.total()
 }
 
-// Same-named free functions form an overload set: a call
-// resolves by argument count first, then exact parameter
-// types. Each member lowers to its own internal function,
-// so nothing is chosen at run time.
-fn receipt(cents: i32) -> string {
-  "${cents}c"
-}
-
-fn receipt(cents: i32, detailed: bool) -> string {
-  if detailed {
-    "total ${cents} cents"
-  } else {
-    receipt(cents)
-  }
-}
-
 fn main() -> i32 {
   let order = Order { id: 7, cents: 2000 };
-  let paid = order.total() + charge(order);
-  // receipt(paid) picks the one-argument member;
-  // receipt(paid, true) picks the two-argument one.
-  let short = receipt(paid);
-  let long = receipt(paid, true);
-  short.len() * 1000 + long.len() * 10 + paid % 100
+  // The same method called both ways: a static call on the struct, and
+  // a dispatched call through the trait object. Both answer 2100.
+  order.total() + charge(order)
 }

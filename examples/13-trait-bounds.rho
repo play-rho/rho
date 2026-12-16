@@ -15,7 +15,7 @@ trait Area {
 
 impl Area for Circle {
   fn area(self) -> i32 {
-    // A course pi: every i32 here keeps the math exact.
+    // A coarse pi: 3 keeps the math exact in i32.
     3 * self.radius * self.radius
   }
 }

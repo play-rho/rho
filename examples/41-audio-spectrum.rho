@@ -53,7 +53,7 @@ fn main() -> i32 {
         Result::Ok(_) => {},
         Result::Err(e) => {
           println("fft failed: ${e.msg}");
-          return 0 - 1;
+          return -1;
         },
       }
       let mut peakAt = 0;
@@ -75,7 +75,7 @@ fn main() -> i32 {
         },
         Result::Err(e) => {
           println("magnitude failed: ${e.msg}");
-          return 0 - 1;
+          return -1;
         },
       }
       let freq = peakAt * rate / n;
@@ -87,7 +87,7 @@ fn main() -> i32 {
     },
     Result::Err(e) => {
       println("read failed: ${e.msg} at ${e.pos}");
-      0 - 1
+      -1
     },
   }
 }

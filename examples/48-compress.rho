@@ -11,23 +11,16 @@
 // gzip, and the whole thing verified byte for byte through the unit's own
 // decoder. main() returns the best body's byte size — the number the
 // dynamic block turns 12000 bytes of log into.
+import "std/bytesio";
 import "std/inflate";
 
 // One ASCII log line's bytes: "2026-12-16 12:00 INFO w<k> batch<n> done ok\n".
+// The literal pieces ride in through intoBytes + extendFrom; only the two
+// numbers are spelled out.
 fn logLine(out: Bytes, worker: i32, batch: i32) {
-  let stamp = "2026-12-16 12:00 INFO w";
-  let mut i = 0;
-  while i < stamp.chars().len() {
-    out.push(stamp.chars()[i] as i32);
-    i += 1;
-  }
+  bytesio::extendFrom(out, "2026-12-16 12:00 INFO w".intoBytes());
   out.push(48 + worker);
-  let mid = " batch ";
-  i = 0;
-  while i < mid.chars().len() {
-    out.push(mid.chars()[i] as i32);
-    i += 1;
-  }
+  bytesio::extendFrom(out, " batch ".intoBytes());
   // The batch number in decimal.
   if batch >= 100 {
     out.push(48 + batch / 100);
@@ -36,12 +29,7 @@ fn logLine(out: Bytes, worker: i32, batch: i32) {
     out.push(48 + batch / 10 % 10);
   }
   out.push(48 + batch % 10);
-  let tail = " done ok\n";
-  i = 0;
-  while i < tail.chars().len() {
-    out.push(tail.chars()[i] as i32);
-    i += 1;
-  }
+  bytesio::extendFrom(out, " done ok\n".intoBytes());
 }
 
 fn main() -> i32 {

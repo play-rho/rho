@@ -69,4 +69,6 @@ export const EXAMPLE_TITLES: Readonly<Record<string, Readonly<Record<Lang, strin
   "49-case-map.rho": { en: "Case mapping — one sentence from Latin-1 accents to Cyrillic", zh: "大小写映射：一句话从拉丁文重音到西里尔字母" },
   "50-image-from-stdin.rho": { en: "A picture from your file — load one, gray it, show it", zh: "来自你文件的图片：载入、灰度、显示" },
   "51-audio-from-stdin.rho": { en: "A sound from your file — load one, gain it, play it", zh: "来自你文件的声音：载入、增益、播放" },
+  "52-function-overloads.rho": { en: "Function overloads", zh: "函数重载" },
+  "53-simd.rho": { en: "SIMD — four lanes at once", zh: "SIMD：四条通道一起算" },
 };

@@ -45,12 +45,12 @@ fn main() -> i32 {
         println("decoded : ${back.len()} bytes, checksum matches");
       } else {
         println("decoded : bytes differ from the payload");
-        return 0 - 1;
+        return -1;
       }
     },
     Result::Err(e) => {
       println("decoded : rejected (${e.msg} at ${e.pos})");
-      return 0 - 1;
+      return -1;
     },
   }
 
@@ -66,7 +66,7 @@ fn main() -> i32 {
     Result::Ok(back) => {
       if hash::u32Hex(hash::crc32Bytes(back)) == tag {
         println("tampered : checksum matches?!");
-        return 0 - 1;
+        return -1;
       }
       println("tampered : checksum mismatch - rejected");
     },
