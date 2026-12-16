@@ -17,6 +17,10 @@ import { INTEROP_COPY } from "../packages/site/src/assets/interop-copy.ts";
 import { GUIDE_COPY } from "../packages/site/src/assets/guide-copy.ts";
 import { EXAMPLES_COPY } from "../packages/site/src/assets/examples-copy.ts";
 import { STD_COPY } from "../packages/site/src/assets/std-copy.ts";
+import { STD_UNIT_COPY } from "../packages/site/src/assets/std-unit-copy.ts";
+// The unit pages' per-unit layer is generated (prepare.mjs writes it next
+// to the pages' bodies); the tests read it like any hand-written layer.
+import { STD_UNIT_PAGES_COPY } from "../packages/site/app/data/generated/std-unit-copy.ts";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const DIST = join(ROOT, "packages", "site", "dist");
@@ -147,6 +151,15 @@ const PAGES = [
   { path: "interop/index.html", layers: [SHARED_COPY, INTEROP_COPY] },
   { path: "examples/index.html", layers: [SHARED_COPY, EXAMPLES_COPY] },
   { path: "std/index.html", layers: [SHARED_COPY, STD_COPY] },
+  // The std units' generated reference pages: same honesty pins as the
+  // other generated pages, one per unit. The unit pages register the
+  // shared chrome, STD_UNIT_COPY and the generated per-unit layer; the
+  // key-resolution test below runs over them too, so the layers ride
+  // here. (A unit page imports no example cards; the card walks skip it.)
+  ...readdirSync(STD).filter((name) => name.endsWith(".rho")).map((name) => ({
+    path: `std/${name.slice(0, -4)}/index.html`,
+    layers: [SHARED_COPY, STD_UNIT_COPY, STD_UNIT_PAGES_COPY],
+  })),
   { path: "bench/index.html", layers: [SHARED_COPY, BENCH_COPY] },
 ];
 
@@ -392,8 +405,9 @@ describe("site docs: the pages only show code that is real", () => {
   });
 
   // The landing's library teaser (module card + generated .d.ts card) moved
-  // out with the nav2 landing trim — the interop page owns that story now,
-  // and its cards are pinned above ("the vite section's declarations card…").
+  // out with the nav2 landing trim — the interop page owns that story now
+  // (its own live demo, pinned by the vite-section tests above), and the
+  // std reference moved to the generated per-unit pages the std suite pins.
   // No landing teaser test: there is no teaser module on the landing anymore.
 
   it("the landing lab table matches the committed lab baseline, date and method included", () => {
@@ -453,37 +467,56 @@ describe("site docs: the pages only show code that is real", () => {
   });
 
   it("the std reference is generated from the units themselves, and the copy matches", () => {
-    const page = pages.get("std/index.html");
     const units = readdirSync(STD).filter((name) => name.endsWith(".rho")).map((n) => n.slice(0, -4));
-    const sections = [...page.matchAll(/<section class="std-unit" id="u-([a-z0-9]+)">([\s\S]*?)<\/section>/g)];
-    assert.equal(sections.length, units.length, "one section per unit");
-    for (const [, unit, rawBody] of sections) {
-      const body = plainCode(rawBody);
-      const shown = [...body.matchAll(/<code>pub fn (.+?)<\/code>/g)].map((m) => m[1]);
-      const source = readFileSync(join(STD, `${unit}.rho`), "utf8");
-      for (const signature of shown) {
-        assert.ok(
-          source.includes(`pub fn ${signature} {`),
-          `std page shows 'pub fn ${signature}' which std/${unit}.rho does not declare`,
-        );
-      }
-      const declared = [...source.matchAll(/^pub fn (.+?) \{$/gm)].map((m) => m[1]);
-      assert.deepEqual(shown, declared, `std/${unit}: the page's function list is not the unit's`);
-      // The English tagline in the copy layer is the one generated from the
-      // source (docs.js swaps it in), so pin the two together.
+    // The index: one card per unit, each linking the unit's own page
+    // relatively and carrying the unit's English tagline — the same text
+    // the copy layer localizes on the switch (docs-cards swaps it in), so
+    // pin the shipped text and the dictionary together.
+    const index = pages.get("std/index.html");
+    const cards = [...index.matchAll(/<a class="std-unit-card" href="([a-z0-9]+)\/">([\s\S]*?)<\/a>/g)];
+    assert.deepEqual(
+      cards.map(([, unit]) => unit).sort(),
+      [...units].sort(),
+      "one card per unit (the pages section them in the build's canonical order)",
+    );
+    for (const [, unit, rawBody] of cards) {
       const tagline =
-        /<p class="std-desc" data-std-unit="[a-z0-9]+">([\s\S]*?)<\/p>/.exec(body)?.[1] ?? "";
-      assert.ok(tagline.length > 0, `std/${unit}: no tagline`);
+        /<span class="std-unit-card-desc" data-std-unit="[a-z0-9]+">([\s\S]*?)<\/span>/.exec(rawBody)?.[1] ?? "";
+      assert.ok(tagline.length > 0, `std/${unit}: no tagline on the index card`);
       assert.equal(
-        tagline,
+        decodeEntities(tagline),
         STD_COPY.en[`std.unit.${unit}`],
         `std/${unit}: the copy layer's English tagline drifted from the generated one`,
       );
     }
-    // The TOC links to exactly the sections.
-    const toc = [...page.matchAll(/<div class="std-toc" id="std-toc">([\s\S]*?)<\/div>/g)][0]?.[1] ?? "";
-    const tocUnits = [...toc.matchAll(/href="#u-([a-z0-9]+)"/g)].map((m) => m[1]);
-    assert.deepEqual(tocUnits, [...sections].map(([, unit]) => unit), "the TOC and the sections disagree");
+    // Each unit's page: one anchored entry per pub fn the unit's source
+    // declares, each signature the source's own, and the tagline as the
+    // page's lede — the reference is rho doc's output over that source,
+    // nothing hand-maintained. (`pub fn name[` covers the generic forms.)
+    for (const unit of units) {
+      const page = pages.get(`std/${unit}/index.html`);
+      const source = readFileSync(join(STD, `${unit}.rho`), "utf8");
+      const declared = [...source.matchAll(/^pub fn ([A-Za-z_][A-Za-z0-9_]*)(?=[[(])/gm)].map((m) => m[1]);
+      const shown = [...page.matchAll(/<article class="api-item" id="fn-([A-Za-z_][A-Za-z0-9_]*)">/g)].map((m) => m[1]);
+      assert.deepEqual(shown, declared, `std/${unit}: the page's function list is not the unit's`);
+      for (const name of shown) {
+        assert.ok(
+          source.includes(`pub fn ${name}(`) || source.includes(`pub fn ${name}[`),
+          `std/${unit}'s page shows 'pub fn ${name}' which the source does not declare`,
+        );
+      }
+      const tagline =
+        /<p class="lede" data-i18n="std-unit\.tagline\.[a-z0-9]+">([\s\S]*?)<\/p>/.exec(page)?.[1] ?? "";
+      assert.equal(
+        decodeEntities(tagline),
+        STD_COPY.en[`std.unit.${unit}`],
+        `std/${unit}: the page's lede drifted from the unit's tagline`,
+      );
+      assert.ok(
+        page.includes(`<summary>std/${unit}.rho · `),
+        `std/${unit}: the source panel does not name the unit's file`,
+      );
+    }
 
     // The units the runnable cards import were copied beside the assets. A
     // need is spelled the way the card's import spells it (`std/base64`, the
@@ -507,7 +540,7 @@ describe("site docs: the pages only show code that is real", () => {
     // Same key registered twice would silently shadow; the dictionaries are
     // hand-maintained, so collisions are refused here.
     const seen = new Map();
-    for (const layer of [SHARED_COPY, LANDING_COPY, PG_COPY, INTEROP_COPY, GUIDE_COPY, EXAMPLES_COPY, STD_COPY, BENCH_COPY]) {
+    for (const layer of [SHARED_COPY, LANDING_COPY, PG_COPY, INTEROP_COPY, GUIDE_COPY, EXAMPLES_COPY, STD_COPY, STD_UNIT_COPY, STD_UNIT_PAGES_COPY, BENCH_COPY]) {
       for (const lang of ["en", "zh"]) {
         for (const key of Object.keys(layer[lang])) {
           const owner = seen.get(`${lang}:${key}`);

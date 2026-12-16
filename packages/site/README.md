@@ -58,10 +58,13 @@ The rho code shown anywhere comes from the real sources:
 - cards carrying `data-project` hold several `<pre class="code"
   data-file="…">` panes — a multi-file program the page compiles as one
   project with `main.rho` as the root, the way the CLI compiles a directory;
-- the std reference is generated from `std/*.rho` itself — taglines,
-  signatures and per-function summaries — and the units a runnable card
-  imports are copied beside the assets so the browser resolves the imports
-  exactly like the CLI. The pages' `data-needs` are authored in the
+- the std reference is generated from `std/*.rho` itself — `/std/` indexes
+  the units, and each unit's `/std/<unit>/` page is `rho doc`'s output over
+  that unit's source: the pub functions with their signatures and `///` doc
+  comments, the types and impl blocks, and the unit's full source in a
+  collapsible panel — and the units a runnable card imports are copied
+  beside the assets so the browser resolves the imports exactly like the
+  CLI. The pages' `data-needs` are authored in the
   first-class `import "std/<name>";` spelling (see `src/assets/std-units.ts`
   for the mapping law, which also accepts the repo's historical spellings);
 - the interop page compiles its own demo module at build time and shows the

@@ -14,12 +14,12 @@
         <p class="lede" data-i18n-html="std.lede">
           Thirty-four units of production rho under <code>std/</code> — parsing, codecs, numbers,
           text, containers, testing — every one written in rho and compiled through the same
-          pipeline your programs take. The reference below is generated from the units' own
-          sources; nothing on this page is maintained by hand.
+          pipeline your programs take. Every unit carries its own generated reference page;
+          nothing there is maintained by hand.
         </p>
         <div class="actions">
           <a class="btn btn-primary" href="#try" data-i18n="std.try.cta">Run a few units ↓</a>
-          <a class="btn" href="https://github.com/play-rho/rho/tree/master/std" data-i18n="std.source">std/ on GitHub ↗</a>
+          <a class="btn" href="#reference" data-i18n="std.reference.cta">The units ↓</a>
         </div>
       </div>
     </section>
@@ -30,8 +30,8 @@
           <p class="eyebrow" data-i18n="std.try.eyebrow">Try them</p>
           <h2 data-i18n="std.try.title">Four units, running here</h2>
           <p data-i18n-html="std.try.lede">
-            The cards compile against the real unit sources — the same files the reference below is
-            generated from — exactly the way <code>rho</code> resolves an
+            The cards compile against the real unit sources — the same files the units' reference
+            pages are generated from — exactly the way <code>rho</code> resolves an
             <code>import "json.rho";</code> on disk.
           </p>
         </div>
@@ -209,15 +209,16 @@ fn main() -> i32 {
     <section class="section" id="reference">
       <div class="wrap">
         <div class="section-head">
-          <p class="eyebrow" data-i18n="std.reference.eyebrow">The reference</p>
-          <h2 data-i18n="std.reference.title">One section per unit</h2>
+          <p class="eyebrow" data-i18n="std.reference.eyebrow">The units</p>
+          <h2 data-i18n="std.reference.title">One page per unit</h2>
           <p data-i18n-html="std.reference.lede">
-            Every exported function with its exact signature, generated from the unit sources at
-            build time. A unit joins the compiled module only when a program imports it — unused
-            units contribute nothing, which is why the kernel examples stay a few kilobytes.
+            Every unit has its own page, generated from its source at build time by
+            <code>rho doc</code>: the pub functions with their exact signatures and doc comments,
+            the types, the impl blocks and the unit's full source. A unit joins the compiled module
+            only when a program imports it — unused units contribute nothing, which is why the
+            kernel examples stay a few kilobytes.
           </p>
         </div>
-        <div class="std-toc" id="std-toc"><!-- @std-toc --></div>
         <div id="std-units"><!-- @std-units --></div>
       </div>
     </section>

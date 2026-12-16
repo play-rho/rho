@@ -36,6 +36,10 @@ const CLIENT = join(DIST, "client");
 const SERVER = join(DIST, "server");
 const GENERATED = join(SITE, "app", "data", "generated");
 
+/* The std units, as the prepare step listed them: one generated reference
+   page per unit sits between the std index and the api page. */
+const STD_UNITS = JSON.parse(readFileSync(join(GENERATED, "std-units.json"), "utf8")).units;
+
 /* 1. Flatten the router's client output into dist/. */
 if (!existsSync(join(CLIENT, "index.html"))) {
   throw new Error("the React Router build produced no dist/client/index.html");
@@ -51,7 +55,7 @@ rmSync(join(DIST, "__spa-fallback.html"), { force: true });
 // The pages process in the site's own order, not readdir's: the search
 // index ranks by entry order, and the pages' canonical order is the one
 // the nav teaches (landing, playground, guide, spec, spec/style, interop,
-// examples, std, api, bench, changelog).
+// examples, std, the std units' generated pages, api, bench, changelog).
 const PAGE_ORDER = [
   "index.html",
   "playground/index.html",
@@ -61,6 +65,7 @@ const PAGE_ORDER = [
   "interop/index.html",
   "examples/index.html",
   "std/index.html",
+  ...STD_UNITS.map((unit) => `std/${unit}/index.html`),
   "api/index.html",
   "bench/index.html",
   "changelog/index.html",
@@ -122,11 +127,10 @@ await build({
 });
 
 /* 4. The std units the prepare step listed (every unit the library carries). */
-const stdUnits = JSON.parse(readFileSync(join(GENERATED, "std-units.json"), "utf8")).units;
-if (stdUnits.length > 0) {
+if (STD_UNITS.length > 0) {
   const STD = join(SITE, "..", "..", "std");
   mkdirSync(join(DIST, "assets", "std"), { recursive: true });
-  for (const unit of stdUnits) {
+  for (const unit of STD_UNITS) {
     cpSync(join(STD, `${unit}.rho`), join(DIST, "assets", "std", `${unit}.rho`));
   }
 }
@@ -172,6 +176,7 @@ for (const page of [...pages, join(DIST, "404.html")]) {
     ["interop", "Interop"],
     ["examples", "Examples"],
     ["std", "Std"],
+    ...STD_UNITS.map((unit) => [`std/${unit}`, "Std"]),
     ["api", "API"],
     ["bench", "Bench"],
     ["changelog", "Changelog"],

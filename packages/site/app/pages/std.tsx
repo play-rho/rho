@@ -1,7 +1,8 @@
 /**
- * The standard library reference: one section per unit, generated from the
- * unit sources at build time, plus the four flagship cards that compile
- * against the real units in the browser.
+ * The standard library index: one card per unit — name, tagline, counts —
+ * each linking the unit's own generated reference page (/std/<unit>, built
+ * by prepare.mjs through `rho doc`), plus the four flagship cards that
+ * compile against the real units in the browser.
  */
 
 import stdData from "../data/generated/std.json";

@@ -98,10 +98,11 @@ export const SHARED_COPY: Copy = {
     "pg.running": "Running…",
     "pg.panel.exports": "Exports",
 
-    // SITEI18N lane: the generated std and api reference sections label
-    // every unit's GitHub link with this shared word (both pages' copy
-    // layers are page-specific, and one key may live in only one layer).
-    "std.source.link": "source ↗",
+    // SITEI18N lane: the api reference's unit sections label each unit's
+    // link to its own generated /std/<unit> page with this shared word (the
+    // api page's copy layer is page-specific, and one key may live in only
+    // one layer).
+    "std.source.link": "unit page ↗",
   },
 
   zh: {
@@ -156,7 +157,7 @@ export const SHARED_COPY: Copy = {
     "pg.panel.exports": "导出",
 
     // SITEI18N lane: appended as one contiguous block, matching the en key above.
-    "std.source.link": "源码 ↗",
+    "std.source.link": "单元页 ↗",
   },
 };
 
