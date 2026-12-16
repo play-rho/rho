@@ -1,0 +1,17 @@
+[package]
+name = "library"
+version = "0.1.0"
+
+# The `geomlib` library lives inside this project under vendor/geomlib and
+# carries its own rho.toml. An import whose first path segment names the
+# dependency ("geomlib/shape.rho") resolves the rest of the path under the
+# dependency's root. The library side of this pair is what `rho build
+# --lib` turns into a publishable package:
+#
+#   cd vendor/geomlib
+#   rho build --lib --out dist
+#
+# writes dist/geomlib.wasm, dist/geomlib.js (the glue + its loader),
+# dist/geomlib.d.ts and a package.json skeleton an npm install consumes.
+[dependencies]
+geomlib = "vendor/geomlib"

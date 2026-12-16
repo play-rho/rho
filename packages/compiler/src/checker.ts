@@ -830,7 +830,7 @@ function overloadSigSpelling(name: string, sig: FnSignature): string {
  * this milestone, `string`, `Bytes` and `Array[byte]` — pointer/length pairs
  * over the `rho_abi_alloc`/`rho_abi_free` ownership contract — and the
  * composite kinds `struct`, `enum`, `Option[T]` and `Result[T, E]`, which
- * cross as the heap objects they already are, shaped by the section's v5
+ * cross as the heap objects they already are, shaped by the section's v1
  * records over `rho_abi_alloc_obj`/`rho_abi_free`; see `boundaryAbiValue`
  * and wasm/emit.ts) and the name does not collide with the module's own
  * exports. Only the type errors and the name collision are reported here;
@@ -901,7 +901,7 @@ function exportSignatureDiagnostics(
  * result is a pointer the host allocated through the module's exported
  * `rho_abi_alloc` (0 reports allocation failure and the call site traps —
  * see wasm/abiwrappers.ts, wasm/emit.ts). The composite kinds (`struct`,
- * `enum`, `Option`, `Result`) cross on the EXPORT side (v5) but stay
+ * `enum`, `Option`, `Result`) cross on the EXPORT side (rho_abi v1) but stay
  * rejected here for now: an extern's composite parameter would hand the
  * host a borrow of a whole object tree and its composite result would ask
  * the host to build one — both valid future mappings, not yet wired through

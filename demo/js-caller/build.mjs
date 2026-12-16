@@ -9,17 +9,45 @@
  * manifest above it makes it a project build; `rho` resolves the toolchain's
  * std the way any installed host does).
  *
- * This script runs that command against THIS CHECKOUT's own CLI
- * (packages/cli/dist/cli.js), so the demo verifies in-repo with no registry
- * involved. Installed, the command is identical with `rho` on your PATH:
- * `npm install @play-rho/cli` (global or local) puts it there — see
- * README.md. The toolchain version, workspace or installed, is the only
- * difference; the produced artifacts are the same three files.
+ * The CLI resolves through the package graph, never a checkout path: this
+ * directory declares `@play-rho/cli` as its dependency, so an installed
+ * user (`npm install @play-rho/cli`, local or -g — see README.md) runs the
+ * registry package's bin. A checkout that has not run an install inside
+ * this directory has no local @play-rho/cli to resolve; there the script
+ * falls back to the workspace's own CLI build — the same substitution
+ * `tools/publish.test.mjs` proves at pack level. The toolchain version,
+ * installed or workspace, is the only difference; the produced artifacts
+ * are the same three files.
  */
+import { existsSync, readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
-const cli = fileURLToPath(new URL("../../packages/cli/dist/cli.js", import.meta.url));
+/** The `rho` bin of the @play-rho/cli package this demo depends on. */
+function rhoCliBin() {
+  try {
+    const packageJson = fileURLToPath(import.meta.resolve("@play-rho/cli/package.json"));
+    const manifest = JSON.parse(readFileSync(packageJson, "utf8"));
+    const bin = typeof manifest.bin === "string" ? manifest.bin : manifest.bin?.rho;
+    if (typeof bin !== "string") throw new Error("@play-rho/cli has no rho bin");
+    const resolved = fileURLToPath(new URL(bin, `file://${packageJson}`));
+    if (existsSync(resolved)) return resolved;
+  } catch {
+    // Not installed here (no node_modules beside or above this directory);
+    // the workspace fallback below applies.
+  }
+  // The checkout's own CLI build — the in-repo stand-in for the installed
+  // binary, and the same files an installed run would produce.
+  const workspaceCli = fileURLToPath(new URL("../../packages/cli/dist/cli.js", import.meta.url));
+  if (!existsSync(workspaceCli)) {
+    throw new Error(
+      "no @play-rho/cli installed and no workspace CLI build found — run `npm install @play-rho/cli`, or `pnpm build` in the repository root",
+    );
+  }
+  return workspaceCli;
+}
+
+const cli = rhoCliBin();
 const run = spawnSync(
   process.execPath,
   [cli, "build", "-o", "build/app.wasm", "--web", "--dts"],

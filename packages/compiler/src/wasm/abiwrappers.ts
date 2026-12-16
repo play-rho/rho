@@ -115,7 +115,7 @@ const cst = (w: ByteWriter, n: number): void => void w.byte(OP_I32_CONST).s32(n)
  * object of exactly `size` bytes under the runtime type tag `tag`, with
  * strong RC 1 and the payload zeroed — the ordinary `rho_alloc` with the
  * arguments handed through, exported under its boundary name for the
- * composite boundary kinds (version 5). A struct/enum/Option/Result value
+ * composite boundary kinds (rho_abi v1). A struct/enum/Option/Result value
  * crosses as ONE i32 (the object pointer, the same law the buffer kinds
  * live by), and this is how a parameter object comes into being: the host
  * allocates the shell the section's shape record sizes, writes the fields

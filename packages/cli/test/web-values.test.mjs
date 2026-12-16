@@ -1,6 +1,6 @@
 /**
  * Black-box tests of `rho build --web` over the composite boundary cells
- * (todo.md 2.1, rho_abi v5): structs as plain objects field by field (nested
+ * (todo.md 2.1, rho_abi v1): structs as plain objects field by field (nested
  * included), enums as variant-name strings or tagged `{ tag, f0, ... }`
  * objects, `Option` as `T | null`, and `Result` as the Ok value or a thrown
  * `RhoError` carrying the converted Err payload (a parameter's Err arm hands
@@ -300,7 +300,7 @@ describe("web glue: the composite mappings through load()", () => {
       assert.equal(build.status, 0, build.stderr);
       const { readRhoAbi } = await import("@play-rho/compiler");
       const abi = readRhoAbi(readFileSync(join(dir, "mod.wasm")));
-      assert.equal(abi.version, 5, "rho_abi version 5");
+      assert.equal(abi.version, 1, "rho_abi version 1");
       const swap = abi.exports.find((e) => e.name === "swap");
       assert.equal(swap.params[0].kind, "struct");
       assert.equal(swap.params[0].name, "Point");

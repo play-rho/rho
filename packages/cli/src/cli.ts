@@ -35,8 +35,10 @@ import {
   locateDiagnostic,
   offsetToLineCol,
   RhoOOM,
+  RHO_ABI_VERSION,
   RHO_CLOCK_NAMESPACE,
   rhoClockImports,
+  rhoTsNames,
   TRAP_KIND_ASSERT,
   TRAP_KIND_DIV_FAULT,
   TRAP_KIND_DEPTH,
@@ -80,6 +82,7 @@ function printHelp(): void {
   console.log("Usage:");
   console.log("  rho build [<file.rho>] [-o out.wasm] [--dts] [--web] [--diagnostics json]");
   console.log("                                             Compile to WebAssembly binary");
+  console.log("  rho build --lib [--out dist/]               Build the library package (wasm + glue + d.ts + package.json)");
   console.log("  rho check [<file.rho>] [--diagnostics json]  Type-check without emitting Wasm");
   console.log("  rho run [<file.rho>] [--wasmtime] [--extern ns=shim.mjs]  Compile and run main()");
   console.log("  rho test [paths...] [--list] [--wasmtime]  Run *.test.rho files");
@@ -116,6 +119,9 @@ function printHelp(): void {
   );
   console.log(
     "Web glue: rho build --web writes, beside the module, an ES-module JS glue (out.js) and its declarations (out.d.ts): an async load(source, options?) returning one validated method per export — strings as JS strings, Bytes and Array[byte] as Uint8Array (by copy, or as zero-copy views over module memory under [web.views], released with the glue's release(view); a view is valid until a call that may grow memory), char values as code point numbers (or one-character strings under [web.chars]), wrong calls raising TypeError before anything crosses. A module with no imports instantiates from an empty import object; a program gets WASI shims. The [web] section is a project setting: single-file builds keep the defaults. --web supersedes --dts for the .d.ts path.",
+  );
+  console.log(
+    "Library packaging: rho build --lib writes the publishable artifact set into --out <dir> (default dist/): <name>.wasm (compiled with the pub fn exports as the only reachability roots — a main in the source is dead code, not a program surface), <name>.js (the module-prefixed ES-module glue plus a default export that reads the sibling .wasm — Node fs or fetch — and instantiates it), <name>.d.ts (the glue's declarations plus the default export's signature), and a package.json skeleton (name, version, exports, types, files) that npm publish accepts once the real name and version are filled in. Inside a project the name and manifest [web] section come from rho.toml; with a file argument the name is the file's stem and the [web] defaults apply. --lib refuses -o, --web and --dts: the artifact set is the shape. Every generated TypeScript name carries the module's name as its prefix, so two libraries install side by side into one app without colliding; a TypeScript app installs the artifact set with npm install <tarball-or-dir> and consumes it through its exports entry.",
   );
   console.log("");
   console.log(
@@ -522,6 +528,156 @@ function writeWebGlue(wasm: Uint8Array, output: string, moduleName?: string, web
   const plural = generated.exports === 1 ? "" : "s";
   console.log(`wrote ${displayPath(jsPath)} (glue, ${generated.exports} export${plural})`);
   console.log(`wrote ${displayPath(dtsPath)} (glue declarations)`);
+  if (generated.skipped.length > 0) {
+    console.log(`note: skipped ${generated.skipped.join(", ")}`);
+  }
+}
+
+/**
+ * The byte loader the lib build's `<name>.js` glue carries as its default
+ * export's tail: read `<name>.wasm` from beside the glue file — Node's fs
+ * through `process.getBuiltinModule` (never a top-level `node:` import, so
+ * a browser bundler has nothing to stub and a Node run of the same bundle
+ * still reaches the real modules), or `fetch` everywhere else. The URL is
+ * `new URL("./<name>.wasm", import.meta.url)`, which stays correct through
+ * an `npm install` (the .wasm ships in the same directory as the .js) and
+ * a plain filesystem checkout alike.
+ */
+function libLoaderJs(wasmName: string): string {
+  return [
+    ``,
+    `// The package's loader: reads ${wasmName} from beside this file (Node fs or`,
+    `// fetch) and instantiates it once per load() call. Bundled apps consume the`,
+    `// pair through @play-rho/vite-plugin instead, which serves the .wasm itself.`,
+    `async function __rhoLoadPackageBytes(url) {`,
+    `  if (typeof process !== "undefined" && process.versions?.node) {`,
+    `    const { readFile } = process.getBuiltinModule("node:fs/promises");`,
+    `    const { fileURLToPath } = process.getBuiltinModule("node:url");`,
+    `    return readFile(fileURLToPath(url));`,
+    `  }`,
+    `  const response = await fetch(url);`,
+    `  return response.arrayBuffer();`,
+    `}`,
+  ].join("\n");
+}
+
+/**
+ * The `--lib` tail of `rho build`: write the publishable artifact set into
+ * `outDir` — `<name>.wasm` (the module compiled with `library: true`, so its
+ * reachability roots are the `pub fn` exports alone and a `main` in the
+ * source is dead code, never a program surface), `<name>.js` (the same
+ * module-prefixed ES-module glue `--web` generates, plus a default export
+ * that reads the sibling `.wasm` — Node fs or fetch — and instantiates it),
+ * `<name>.d.ts` (the glue's declarations, plus the default export's own
+ * signature), and a `package.json` skeleton (`name`, `exports`, `types`,
+ * `files`) that `npm publish` accepts once the author has filled the real
+ * name and version in. Every generated TypeScript name carries the module's
+ * name as its prefix (`rhoTsNames`), so two libraries' artifact sets import
+ * into one app without identifier collisions — the law the multi-module
+ * story is built on. The `rho` manifest field names the module's `.wasm` for
+ * tooling (the vite plugin resolves an installed package through it).
+ */
+function writeLibPackage(
+  wasm: Uint8Array,
+  outDir: string,
+  name: string,
+  moduleName?: string,
+  web?: WebConfig,
+): void {
+  const moduleTsName = moduleName ?? name;
+  let declaredImports: ModuleImport[];
+  try {
+    declaredImports = WebAssembly.Module.imports(new WebAssembly.Module(wasm.slice())) as ModuleImport[];
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    console.error(`error: failed to inspect the module's imports: ${msg}`);
+    process.exit(1);
+  }
+  let generated: ReturnType<typeof generateGlue>;
+  try {
+    generated = generateGlue(wasm, declaredImports, {
+      moduleName: moduleTsName,
+      ...(web?.views !== undefined ? { views: web.views } : {}),
+      ...(web?.chars !== undefined ? { chars: web.chars } : {}),
+    });
+  } catch (err) {
+    if (err instanceof GlueConfigError) {
+      console.error(`error: ${err.message}`);
+      process.exit(1);
+    }
+    throw err;
+  }
+  if (generated === undefined) {
+    console.error(
+      "error: the compiled module carries no rho_abi section (or one this compiler cannot read) — nothing to package",
+    );
+    process.exit(1);
+  }
+  const names = rhoTsNames(moduleTsName);
+  const loadFromUrl = `load${names.prefix}FromUrl`;
+  const wasmName = `${name}.wasm`;
+  const jsName = `${name}.js`;
+  const dtsName = `${name}.d.ts`;
+  // The glue plus the loader tail: the named `load<Name>(source, options)`
+  // stays for a host that already holds the bytes; the default export wraps
+  // it with the sibling-file read.
+  const js = [
+    generated.js,
+    libLoaderJs(wasmName),
+    ``,
+    `export default async function ${loadFromUrl}(options) {`,
+    `  return ${names.load}(await __rhoLoadPackageBytes(new URL(${JSON.stringify(`./${wasmName}`)}, import.meta.url)), options);`,
+    `}`,
+    ``,
+  ].join("\n");
+  // The declarations plus the default export's own signature.
+  const dts = [
+    generated.dts,
+    ``,
+    `/**`,
+    ` * Loads the module from ${wasmName}, read from beside this package's`,
+    ` * ${jsName} (Node fs or fetch). Same surface as ${names.load}: one`,
+    ` * validated method per export on the returned module.`,
+    ` */`,
+    `export default function ${loadFromUrl}(options?: ${names.loadOptions}): Promise<${names.module}>;`,
+    ``,
+  ].join("\n");
+  const packageJson = JSON.stringify(
+    {
+      name,
+      version: "0.0.0",
+      description: `rho library ${name} — fill in the real name, version and description before publishing.`,
+      type: "module",
+      exports: { ".": { types: `./${dtsName}`, default: `./${jsName}` } },
+      types: `./${dtsName}`,
+      files: [wasmName, jsName, dtsName],
+      sideEffects: false,
+      license: "MIT",
+      rho: { abi: RHO_ABI_VERSION, module: `./${wasmName}` },
+    },
+    null,
+    2,
+  ) + "\n";
+  const wasmPath = join(outDir, wasmName);
+  const jsPath = join(outDir, jsName);
+  const dtsPath = join(outDir, dtsName);
+  const manifestPath = join(outDir, "package.json");
+  try {
+    mkdirSync(outDir, { recursive: true });
+    writeFileSync(wasmPath, wasm);
+    writeFileSync(jsPath, js, "utf8");
+    writeFileSync(dtsPath, dts, "utf8");
+    writeFileSync(manifestPath, packageJson, "utf8");
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    console.error(`error: failed to write the library package into '${displayPath(outDir)}': ${msg}`);
+    process.exit(1);
+  }
+  console.log(`wrote ${displayPath(wasmPath)} (${wasm.length} bytes)`);
+  const plural = generated.exports === 1 ? "" : "s";
+  console.log(`wrote ${displayPath(jsPath)} (glue + package loader, ${generated.exports} export${plural})`);
+  console.log(`wrote ${displayPath(dtsPath)} (glue declarations)`);
+  console.log(`wrote ${displayPath(manifestPath)} (package skeleton — fill in name and version before publishing)`);
   if (generated.skipped.length > 0) {
     console.log(`note: skipped ${generated.skipped.join(", ")}`);
   }
@@ -1617,17 +1773,47 @@ async function runCommand(): Promise<void> {
   }
 
   if (cmd === "build") {
+    // `--out` is the --lib build's output DIRECTORY, and exists only beside
+    // `--lib`: without it the flag is unknown, exactly as it always was (a
+    // bare `--out` once silently wrote out.wasm — the parse must keep
+    // refusing that spelling).
+    const libMode = args.includes("--lib");
+    const allowed = [
+      "-o",
+      "--diagnostics",
+      "--dts",
+      "--web",
+      ...(libMode ? ["--lib", "--out"] : []),
+      ...BUILD_FLAG_FLAGS,
+      ...BUILD_VALUE_FLAGS,
+    ];
     const { input, flags, values } = parseArgs(
       "build",
       args.slice(1),
-      ["-o", "--diagnostics", "--dts", "--web", ...BUILD_FLAG_FLAGS, ...BUILD_VALUE_FLAGS],
-      "accepted flags: -o <out.wasm>, --diagnostics json, --dts, --web, --initial-pages <N>, --max-pages <N>, --fixed-memory, --oom-hook",
-      ["-o", "--diagnostics", ...BUILD_VALUE_FLAGS],
+      allowed,
+      `accepted flags: -o <out.wasm>, --diagnostics json, --dts, --web${libMode ? ", --lib, --out <dir>" : ""}, --initial-pages <N>, --max-pages <N>, --fixed-memory, --oom-hook`,
+      ["-o", "--diagnostics", ...(libMode ? ["--out"] : []), ...BUILD_VALUE_FLAGS],
       false,
       true,
     );
     const json = diagnosticsMode("build", values);
     const overrides = buildFlagOverrides(flags, values);
+    // --lib is the library-packaging shape: an artifact SET in a directory,
+    // never a single output file, so the single-output flags contradict it
+    // outright instead of being half-honored.
+    if (libMode) {
+      const clashes = [
+        values.has("-o") ? "-o" : undefined,
+        flags.has("--web") ? "--web" : undefined,
+        flags.has("--dts") ? "--dts" : undefined,
+      ].filter((flag) => flag !== undefined);
+      if (clashes.length > 0) {
+        console.error(
+          `error: --lib writes an artifact set into --out <dir>; ${clashes.join(", ")} cannot combine with it`,
+        );
+        process.exit(1);
+      }
+    }
     // Project mode: no file named — compile the manifest's entry into the
     // project's target directory. `-o` still names the output explicitly.
     let wasm: Uint8Array<ArrayBufferLike>;
@@ -1642,9 +1828,24 @@ async function runCommand(): Promise<void> {
     // and char configuration the --web glue applies. A single-file build has
     // no manifest to read it from and keeps the boundary's defaults.
     let webConfig: WebConfig | undefined;
+    // The library package's name and output directory (--lib only): the
+    // manifest's package name, or the file's stem, and --out's directory.
+    let libName = "";
+    let libOut = "";
+    let libModuleName: string | undefined;
     if (input === "") {
       const manifest = enclosingManifest(cmd);
       buildOpts = resolveBuildOptions(manifest.build, overrides);
+      if (libMode) {
+        buildOpts = { ...buildOpts, library: true };
+        const project = compileManifestEntry(manifest, buildOpts, json);
+        wasm = project.result.wasm!;
+        libName = manifest.name;
+        libModuleName = buildOpts.moduleName ?? manifest.name;
+        libOut = values.get("--out") ?? "dist";
+        writeLibPackage(wasm, libOut, libName, libModuleName, manifest.web);
+        process.exit(0);
+      }
       wasm = compileManifestEntry(manifest, buildOpts, json).result.wasm!;
       output = values.has("-o") ? values.get("-o")! : buildArtifactPath(manifest);
       wantDts = flags.has("--dts") || manifest.build.dts === true;
@@ -1653,6 +1854,12 @@ async function runCommand(): Promise<void> {
       output = values.get("-o") ?? "out.wasm";
       const source = readSource(input);
       buildOpts = resolveBuildOptions(undefined, overrides);
+      if (libMode) {
+        buildOpts = { ...buildOpts, library: true };
+        libName = stemOf(input);
+        libModuleName = buildOpts.moduleName;
+        libOut = values.get("--out") ?? "dist";
+      }
       const project = compileProject(source, {
         path: input,
         resolve: diskResolver(),
@@ -1672,6 +1879,10 @@ async function runCommand(): Promise<void> {
       }
       wasm = result.wasm;
       wantDts = flags.has("--dts");
+      if (libMode) {
+        writeLibPackage(wasm, libOut, libName, libModuleName);
+        process.exit(0);
+      }
     }
     try {
       mkdirSync(dirname(output), { recursive: true });

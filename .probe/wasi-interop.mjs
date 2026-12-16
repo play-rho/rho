@@ -8,7 +8,7 @@
 //              pub fn, memory, __rho_live_objects (plus rho_abi_alloc/
 //              rho_abi_free for the rich boundary); imports exactly the
 //              WASI preview1 calls its shape needs (proc_exit, fd_write);
-//              custom sections `name` and `rho_abi` (version 5); a .d.ts
+//              custom sections `name` and `rho_abi` (version 1); a .d.ts
 //              beside it declaring every pub fn and none of the plumbing.
 //   2. wasmtime   `rho run --wasmtime` and plain `wasmtime run` (no flags)
 //              both execute it: the stdout lines land, the process exit
@@ -155,7 +155,7 @@ try {
   }
   check("custom sections carry `name` and `rho_abi`",
     custom.includes("name") && custom.includes("rho_abi"), `got ${custom.join(", ")}`);
-  check("rho_abi section names format version 5", readRhoAbiVersion(wasm) === 5,
+  check("rho_abi section names format version 1", readRhoAbiVersion(wasm) === 1,
     `got ${readRhoAbiVersion(wasm)}`);
 
   const dts = readFileSync(dtsPath, "utf8");

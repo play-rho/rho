@@ -5,7 +5,8 @@
  * reads back as the scalar `"i32"`, a string parameter as the rich
  * `"string"`, not the pair of wasm i32s it rides).
  *
- * The layout this implements (version 5, as the emitter writes it in
+ * The layout this implements (ABI v1 — the first published ABI — as the
+ * emitter writes it in
  * wasm/emit.ts and `tools/reliability.test.mjs` parses it by hand): a u32
  * format version, the compiler version string (u32 byte length + bytes),
  * then a u32 export count and, per export, the name, an export-kind byte
@@ -16,7 +17,7 @@
  * reachable `extern` declarations, so a binding generator types the host
  * functions the module expects. A VALUE encodes as one kind byte — 0 scalar
  * (the rho prim name follows as a string), 1 string, 2 bytes, 3 array-byte,
- * and the composite kinds version 5 added, each spelling its own shape so a
+ * and the composite kinds, each spelling its own shape so a
  * host builds and reads the module's heap objects without re-implementing
  * the layout rules: 4 struct (the name, then [u32 size][u32 type tag][u32
  * field count], then per field the field name, its absolute byte offset from
@@ -30,11 +31,11 @@
  * err VALUE — Ok is variant tag 0 with its payload at +16, Err is variant
  * tag 1 with its payload at +16). The struct/enum names are the declared
  * names, so a declaration generator spells a named interface/union without
- * re-deriving one. Version 1 recorded bare scalar names; version 2 extended
- * the value encoding to the rich boundary kinds; version 4 added the import
- * table (3 was the byte-packed Array[byte] law, no layout change); version
- * 5 added the composite kinds — the value encoding grew recursive payloads,
- * which is a wire-format change, so the version moved. A reader that only
+ * re-deriving one. All of this is ABI v1: the section's layout was numbered
+ * 1..5 while the language was in development, and the whole layout — rich
+ * kinds, byte-packed Array[byte], the import table, the composite shape
+ * records — ships as the single published version 1 (the pre-release
+ * numbering survives only in this repository's history). A reader that only
  * implements an earlier version refuses a later section loudly rather than
  * guessing.
  *
@@ -58,7 +59,7 @@ import type { RhoType } from "./types.js";
  * prim name rides the payload; `string`, `bytes` and `array-byte` are the
  * heap-backed kinds that cross the boundary as a pointer/length pair with the
  * `rho_abi_alloc`/`rho_abi_free` ownership contract (see wasm/emit.ts);
- * `struct`, `enum`, `option` and `result` (version 5) are the composite
+ * `struct`, `enum`, `option` and `result` are the composite
  * kinds — heap objects like the buffer kinds, one pointer at the wasm level,
  * whose section payload spells the shape (fields/variants/inner values with
  * their absolute offsets) a host needs to build and read them through the
@@ -282,7 +283,7 @@ export function rhoValueTsType(value: RhoAbiValueType, flavor?: "glue-import"): 
  * the same way `byte` and `bool` are — and `string` cross as parameters and
  * results; `Bytes` and `Array[byte]` (whose object layout matches `Bytes`:
  * 24-byte object, len at +12, cap at +16, indirect data pointer at +20 — see
- * ir.ts) cross the same way. The composite kinds (version 5) cross the same
+ * ir.ts) cross the same way. The composite kinds cross the same
  * one-pointer way: a struct or a user enum crosses as the heap object it
  * already is (shape in the section), `Option[T]` and `Result[T, E]` as the
  * built-in enums they lower to, with their own kinds so the glue spells the

@@ -73,9 +73,9 @@ describe("export restrictions (E0201)", () => {
     assert.equal(result.ok, true, `rich exports must compile: ${JSON.stringify(result.diagnostics)}`);
   });
 
-  it("accepts every composite boundary parameter and result (v5)", () => {
+  it("accepts every composite boundary parameter and result (rho_abi v1)", () => {
     // The composite kinds cross as the heap objects they already are, shaped
-    // by the section's records (rho_abi v5); exercised end to end by the
+    // by the section's records (rho_abi v1); exercised end to end by the
     // interop-values suite and the generated glue's web-values suite.
     const result = compile(
       [

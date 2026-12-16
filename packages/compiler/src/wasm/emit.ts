@@ -141,6 +141,17 @@ export interface EmitOptions {
    * `unreachable` are unaffected by this option.
    */
   debug?: boolean;
+  /**
+   * Library build: the module's API is its `pub fn` exports alone. `main`
+   * is NOT a reachability root and is not exported even when the source
+   * defines it — no `main` export, no `_start` WASI-command wrapper, and no
+   * `proc_exit` import (a library is not a program: nothing runs by itself,
+   * and a host drives the exports directly). Everything unreachable from
+   * the exports tree-shakes away exactly as in a program build; a module
+   * whose only callable surface is `main` comes out as the boundary helpers
+   * and the leak counter alone. Default false (a program build).
+   */
+  library?: boolean;
 }
 
 // RHO_ABI_VERSION lives in host.ts: it is the host-side contract
@@ -608,11 +619,11 @@ const FN_RHO_CLASS_INDEX = 49;
  * The composite boundary's host-side shell allocator (see abiwrappers.ts):
  * `(size, tag) -> ptr`, the ordinary `rho_alloc` handed through, included
  * and exported only when an export's signature carries one of the composite
- * kinds (`struct`, `enum`, `option`, `result` — rho_abi v5).
+ * kinds (`struct`, `enum`, `option`, `result` — rho_abi v1).
  */
 const FN_RHO_ABI_ALLOC_OBJ = 50;
 // bulkcopy.ts's bulk-region twins (appended so the existing ordinals never
-// move; 51/52 because the v5 shell allocator claimed 50 first).
+// move; 51/52 because the shell allocator claimed 50 first).
 const FN_RHO_BYTES_COPY = 51;
 const FN_RHO_BYTES_FILL = 52;
 // The preallocating collection constructors (the `Type.new(n)` sugar): the
@@ -8942,6 +8953,9 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   if (oom !== "trap" && oom !== "hook") {
     throw new Error(`emitWasm: oom must be "trap" or "hook", found ${String(opts?.oom)}`);
   }
+  // A library build has no program surface: `main` is neither a root nor an
+  // export, so no `_start` wrapper or `proc_exit` import may exist either.
+  const libraryBuild = opts?.library === true;
   const requestedPages = opts?.initialPages;
   if (
     requestedPages !== undefined &&
@@ -9485,7 +9499,10 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   // --- Reachability over the merged IR: drop user functions nothing can call. ---
   // Roots: `main` (the `_start` wrapper calls it) and every `pub fn` export —
   // exported functions are module entry points the host may call at any time,
-  // so the demand-driven runtime must include what they reach too. Edges:
+  // so the demand-driven runtime must include what they reach too. A library
+  // build takes `main` out of the root set (its API is the pub exports
+  // alone), so a `main` the exports never call is dead code like any other.
+  // Edges:
   // direct `call` targets by name, and the hoisted closure bodies and
   // fn-reference thunks an `allocClosure` names through its funcref-table
   // slot. A `call_indirect` needs a closure env object, and the only
@@ -9499,7 +9516,7 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   const rawTable: string[] = module.table ?? [];
   const reachable = new Set<string>();
   const reachWorklist: IrFunc[] = [];
-  const mainRoot = allFuncs.get("main");
+  const mainRoot = libraryBuild ? undefined : allFuncs.get("main");
   if (mainRoot !== undefined) {
     reachable.add("main");
     reachWorklist.push(mainRoot);
@@ -9751,7 +9768,7 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
       break;
     }
   }
-  // A composite value (struct/enum/Option/Result — v5) crosses as an object
+  // A composite value (struct/enum/Option/Result — rho_abi v1) crosses as an object
   // the host builds or reads, so its exports also carry the shell allocator
   // `rho_abi_alloc_obj` (the buffer kinds need only the plain `rho_abi_alloc`).
   // Scanned over every export, independent of the rich scan above: the first
@@ -9945,7 +9962,9 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     called.has("rho_print_i64") ||
     called.has("rho_print_char");
   const wantsRead = called.has("rho_read_line");
-  const mainFunc = module.funcs.find((fn) => fn.name === "main");
+  // A library build has no `_start` wrapper, so a `main` defined in the
+  // source is inert: no proc_exit import may ride on it.
+  const mainFunc = libraryBuild ? undefined : module.funcs.find((fn) => fn.name === "main");
   // proc_exit is only called by the `_start` wrapper of a status-returning
   // main (i32 or i64); a unit main's wrapper returns to the engine, so a
   // quiet unit-main program imports nothing at all.
@@ -10288,7 +10307,10 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
       },
     });
   }
-  const mainIdx = funcIndices.get("main");
+  // main and its `_start` wrapper export only in a program build. A library
+  // build never reaches here with main reachable unless a pub export's body
+  // calls `main()` itself — the guard keeps even that corner a library.
+  const mainIdx = libraryBuild ? undefined : funcIndices.get("main");
   if (mainIdx !== undefined) {
     const mainIr = allFuncs.get("main")!;
     // main is checker-restricted to i32, i64 and unit results, so its

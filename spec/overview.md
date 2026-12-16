@@ -1062,7 +1062,7 @@ root file is the module's public surface:
 - Every **root-file** `pub fn` becomes an export under its own name, its
   signature restricted to the boundary value set (scalars, plus `string`,
   `Bytes` and `Array[byte]`, which cross as pointer and length through the
-  module's exported `rho_abi_alloc`/`rho_abi_free`, plus — rho_abi v5 — the
+  module's exported `rho_abi_alloc`/`rho_abi_free`, plus — rho_abi v1 — the
   composite kinds `struct`, `enum`, `Option[T]` and `Result[T, E]`, which
   cross as the heap objects they already are, shaped by the section's own
   records through `rho_abi_alloc_obj`/`rho_abi_free`; a nested `Result` and
@@ -1074,7 +1074,8 @@ root file is the module's public surface:
 - Every module exports `memory` and the leak counter `__rho_live_objects`
   (`() -> i32`): a host's exit-time leak check is one call.
 - Custom sections: a standard `name` section (module and function names, for
-  engines' crash reports) and rho's `rho_abi` section — format version 5 —
+  engines' crash reports) and rho's `rho_abi` section — format version 1,
+  the first published ABI —
   carrying the compiler version, every export's boundary signature (the
   composite kinds carry their shape records: name, size, type tag, fields
   and variants with absolute offsets), and the import surface (one entry per

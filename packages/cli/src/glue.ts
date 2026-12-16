@@ -53,7 +53,7 @@
  * included), and a result outside the Unicode scalar range reads as U+FFFD,
  * the same non-fatal law the string decode has.
  *
- * THE VALUE MAPPING TABLE (todo.md 2.1, the glue flavor; the rho_abi v5
+ * THE VALUE MAPPING TABLE (todo.md 2.1, the glue flavor; the rho_abi v1
  * composite kinds included). One table, every cell round-trip-tested:
  *
  *   rho                        JavaScript                        declaration
@@ -97,7 +97,7 @@
  * `rho_abi_alloc` or a recursive `rho_abi_alloc_obj`) and read back by the
  * same records before one `rho_abi_free` of the root releases the whole
  * tree (the runtime's disposal walk frees the nested objects). The section
- * (rho_abi version 5) records each composite's shape — name, size, runtime
+ * (rho_abi v1) records each composite's shape — name, size, runtime
  * type tag, fields/variants with absolute offsets, inner values recursively
  * — so the glue never re-implements the layout rules. Refusals keep to the
  * boundary's law: a nested Result stays outside the boundary set entirely
@@ -742,7 +742,7 @@ export function generateGlueDeclarations(
 
   if (types.decls.length > 0 || types.hasResult) {
     lines.push("");
-    lines.push("// The composite boundary values this module's signatures name (rho_abi v5):");
+    lines.push("// The composite boundary values this module's signatures name (rho_abi v1):");
     lines.push("// a struct as an interface, an enum as a discriminated union (payload-less");
     lines.push("// variants are their name strings), Option as `T | null`, and a Result's Err");
     lines.push(`// arm as the ${names.error} class below.`);
@@ -918,7 +918,7 @@ export function generateGlue(
   const importByKey = new Map<string, RhoAbiImport>();
   for (const imp of abi.imports) importByKey.set(`${imp.module}.${imp.name}`, imp);
 
-  // The composite boundary values (rho_abi v5), per declared export: the
+  // The composite boundary values (rho_abi v1), per declared export: the
   // deduped descriptor-const name for each composite parameter and for the
   // result, plus the flags the runtime blocks and the RhoError class hang
   // off. Everything derives from the section's own shape records — the same
@@ -982,7 +982,7 @@ export function generateGlue(
   emit("//   the header, copies the bytes out (string decode is non-fatal: invalid");
   emit("//   UTF-8 reads as U+FFFD), then releases the object with");
   emit("//   rho_abi_free(ptr) — the module's own drop, one call, exactly once.");
-  emit("// - A COMPOSITE value (struct / enum / Option / Result — rho_abi v5)");
+  emit("// - A COMPOSITE value (struct / enum / Option / Result — rho_abi v1)");
   emit("//   crosses as the heap object it already is: one pointer. A parameter");
   emit("//   object is built through rho_abi_alloc_obj(size, tag) — the shape");
   emit("//   records below carry the size, the runtime type tag and every");
@@ -1317,13 +1317,13 @@ export function generateGlue(
     emit("");
   }
 
-  // The composite boundary's runtime (rho_abi v5): the module's own shape
+  // The composite boundary's runtime (rho_abi v1): the module's own shape
   // records as static descriptors, then the one check/build/read trio every
   // composite parameter and result walks. The trio is emitted only when a
   // composite actually crosses; the descriptors dedupe by shape, so an export
   // pair sharing a struct shares its const.
   if (hasComposites) {
-    emit("  // The shape records (rho_abi v5), as static descriptors: k is the kind,");
+    emit("  // The shape records (rho_abi v1), as static descriptors: k is the kind,");
     emit("  // n the declared name, s/t the alloc_obj size and runtime type tag, x");
     emit("  // the TypeError phrase, f the struct fields [name, offset, value], v the");
     emit("  // enum variants [name, [offset, value] slots] (a variant's tag is its");

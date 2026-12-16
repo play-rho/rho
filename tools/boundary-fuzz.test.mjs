@@ -16,7 +16,7 @@
  * strings, view-like objects that only look like byte buffers, absurd
  * shadowed lengths, truncated argument lists, char positions probed with
  * surrogate code points and out-of-range scalars (2026 audit), and views
- * over detached ArrayBuffers. The composite leg (rho_abi v5, 2026 audit)
+ * over detached ArrayBuffers. The composite leg (rho_abi v1, 2026 audit)
  * extends the same module with the interop SOURCE shapes — a flat struct, a
  * nested struct, a three-variant enum, an `Option` over a struct and a
  * `Result` over a scalar/string — as exported parameters, and hammers the
@@ -113,7 +113,7 @@ const MODULE_SOURCE = [
   "  s.len() + n + b.len() + (if t { 1 } else { 0 }) + (d as i32) + (l as i32)",
   "}",
   "",
-  // The composite leg (rho_abi v5): the interop SOURCE shapes (packages/
+  // The composite leg (rho_abi v1): the interop SOURCE shapes (packages/
   // compiler/test/interop-values.test.ts) as exported PARAMETERS, so the
   // fuzzer hammers the glue's recursive validator, not only its leaf kinds.
   "struct Point {",
@@ -728,7 +728,7 @@ describe("boundary fuzz: the glue's argument validation under seeded garbage", (
 });
 
 // ---------------------------------------------------------------------------
-// The composite boundary (rho_abi v5): the fuzz module's struct / nested
+// The composite boundary (rho_abi v1): the fuzz module's struct / nested
 // struct / enum / Option / Result exports, hammered with hostile shapes.
 // The oracle is a JS mirror of the glue's recursive validator (checkV in
 // packages/cli/src/glue.ts), walking hand-copied descriptor literals — the
