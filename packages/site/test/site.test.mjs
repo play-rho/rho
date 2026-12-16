@@ -467,15 +467,24 @@ describe("built website", () => {
 
   it("the std units list, the build manifest and the shipped copies agree", () => {
     // std-units.ts carries the runtime's own copy of the build's manifest
-    // (the playground's std picker and the close-match suggestions read it);
-    // the three sides must name the same units or discovery drifts.
+    // (the close-match suggestions and the quick fixes' std tier read it);
+    // the sides must name the same units or discovery drifts. The shipped
+    // copies feed the docs pages' card runs; the playground's own std
+    // imports resolve against the embedded sources (app/data/generated/
+    // std-sources.ts, pinned by the presence of the std-sources chunk in
+    // the size budget below) — the same units by the same list.
     const manifest = JSON.parse(readFileSync(join(SITE, "app/data/generated/std-units.json"), "utf8")).units;
     assert.deepEqual([...STD_UNITS], manifest, "std-units.ts's list drifted from the build manifest");
+    const embedded = readFileSync(join(SITE, "app/data/generated/std-sources.ts"), "utf8");
     for (const unit of STD_UNITS) {
       assert.ok(existsSync(join(SITE, "../../std", `${unit}.rho`)), `repo std/${unit}.rho is missing`);
       assert.ok(
         existsSync(join(DIST, "assets/std", `${unit}.rho`)),
         `the build did not ship assets/std/${unit}.rho`,
+      );
+      assert.ok(
+        embedded.includes(`"${unit}":`),
+        "the embedded std sources must carry every unit the manifest lists",
       );
     }
   });
@@ -774,11 +783,13 @@ describe("built website", () => {
     assert.ok(gzipKb("landing") < 15, "landing grew past its budget");
     // The docs engine (cards + std fetcher + titles), shared by six pages.
     assert.ok(gzipKb("docs-cards") < 3, "docs-cards grew past its budget");
-    // The std-unit fetcher: the import-spelling mapping plus the prepare
-    // step that fetches the units a visitor's own typed imports name
+    // The std-unit mapping: the import-spelling mapping, the docs pages'
+    // card fetch step and the playground's embedded-sources planner
     // (3.1 measured).
     // 4.0 -> 4.5: the std/case unit joins the manifest (32 -> 33 units
     // with builtins' own list; 4.1 measured on lane-stdgaps).
+    // 4.5 holds: the embedded-sources planner (planStdImports, the offline
+    // sibling of the card fetch) joined at 4.3 measured — no ceiling move.
     assert.ok(gzipKb("std-units") < 4.5, "std-units grew past its budget");
     // @play-rho/playground's core (compile + run + boundary helpers),
     // shared by the landing, docs cards and interop page.
@@ -896,6 +907,11 @@ describe("built website", () => {
     // the WAV chunk walk and the canvas/audio renderers of pg-media.ts
     // (159.83 measured with the whole module; the ceiling keeps headroom
     // for the next lane instead of passing on a 0.17 margin).
+    // 162 holds: std imports went always-importable — the tab strip's std
+    // picker went away (insertStdImport and its strings), and in its place
+    // the prepare step plans the imports against the embedded sources and
+    // the project resolve gains its std layer (160.5 measured on lane-pgstd;
+    // the two sides pay for each other, no ceiling move).
     assert.ok(gzipKb("playground") < 162, "playground grew past its budget");
     // The playground's example payload: every examples/*.rho as data for
     // the dropdown (the one consumer of the whole set). The old bundle
@@ -908,6 +924,15 @@ describe("built website", () => {
     // 23 -> 25: 48-compress and 49-case-map ride it too (23.5 measured
     // with both on lane-stdgaps).
     assert.ok(gzipKb("playground-examples") < 25, "playground-examples grew past its budget");
+    // The playground's embedded std sources: every std unit's source as one
+    // generated module (app/data/generated/std-sources.ts), imported
+    // dynamically by the engine and so riding its own chunk — fetched once,
+    // on the first std import a program declares, never on a std-free
+    // visit, and kept strictly out of compiler.js (the sources are data the
+    // compiler parses in the browser, not compiler code). It grows with the
+    // library: 608 KB of sources -> 610.9 KB raw / 177.1 KB gzip measured
+    // on lane-pgstd.
+    assert.ok(gzipKb("std-sources") < 190, "std-sources grew past its budget");
 
     // -- The workers and the compiler, unchanged by the port. --
     // The run worker: one compiled module per message (main and export
@@ -1241,6 +1266,12 @@ describe("website in a real browser", () => {
         await page.evaluate("document.querySelector('.page-head .lede').textContent"),
         /CHANGELOG\.md 渲染/,
       );
+      // The chrome's labels swap synchronously; the release body rides its
+      // lazily imported zh chunk — wait for the swap to land before reading it.
+      await page.waitFor(
+        "document.querySelector('[id=\"v0.1.0-2026-12-11\"] .release-kind')?.textContent === '新增'",
+        30000,
+      );
       assert.equal(
         await page.evaluate("document.querySelector('[id=\"v0.1.0-2026-12-11\"] .release-kind').textContent"),
         "新增",
@@ -1261,6 +1292,13 @@ describe("website in a real browser", () => {
       assert.match(zhRegion, /语言的第一个向量能力/, "the SIMD entry renders in Chinese");
       await page.click(".lang-btn[data-lang-choice='en']");
       await page.waitFor("document.documentElement.lang === 'en'");
+      // The way back re-swaps the region synchronously from the prerendered
+      // English body — but under a loaded machine the click's own region
+      // update may land a tick late; the same wait covers it.
+      await page.waitFor(
+        "document.querySelector('[id=\"v0.1.0-2026-12-11\"] .release-kind')?.textContent === 'Added'",
+        30000,
+      );
       assert.equal(
         await page.evaluate("document.querySelector('[id=\"v0.1.0-2026-12-11\"] .release-kind').textContent"),
         "Added",
@@ -1842,12 +1880,20 @@ describe("website in a real browser", () => {
       assert.match(report.language.hoverText, /fn main\(\) -> i32/);
       assert.equal(report.language.localInScope, true, "the local of the position must be completed");
       assert.match(report.timeout.output, /Stopped: the program did not finish/);
-      // A std import the visitor typed themselves: the unit fetches into the
-      // project (it joins the tab strip), and the program compiles and runs
+      // A std import the visitor typed themselves: the unit resolves against
+      // the embedded sources — it never joins the tab strip (the project's
+      // file list stays the visitor's) — and the program compiles and runs
       // through the project path.
-      assert.ok(report.std.tabs.includes("std/hex.rho"), `the fetched unit is a tab: ${report.std.tabs}`);
+      assert.deepEqual(report.std.tabs, ["main.rho"], `no std unit is a tab: ${report.std.tabs}`);
+      // The closure: std/hex pulls std/text in through its own sibling
+      // import, and the tracker names both.
+      assert.deepEqual(report.std.units, ["hex", "text"], `the reached units are tracked: ${report.std.units}`);
       assert.ok(report.std.output.startsWith("main() → 3"), `the std import run: ${report.std.output}`);
       assert.match(report.std.diagnostics, /No diagnostics/);
+      // The extern-carrying unit through the same door: std/clock's externs
+      // bind the host clock in the run worker, and the reading is real.
+      assert.match(report.clock.output, /main\(\) → 1/, `the clock run: ${report.clock.output}`);
+      assert.match(report.clock.diagnostics, /No diagnostics/);
       assert.equal(report.highlighted, true, "the lexer's keyword coloring must be present in the editor");
       assert.equal(report.shared, true, "the share link must carry the program in the editor");
       assert.match(report.status, /compiler ready/);
@@ -2236,51 +2282,51 @@ describe("website in a real browser", () => {
     }
   });
 
-  it("playground: a typed std import fetches its unit, and a bogus one fails with a readable line", { skip }, async () => {
+  it("playground: a typed std import runs against the embedded sources, and a bogus one fails with a readable line", { skip }, async () => {
     const page = await browser.open({ url: `${server.origin}/playground/` });
     try {
       await page.waitFor("document.querySelector('#output .value') !== null");
       // The visitor types the import themselves (no example, no data-needs):
-      // Run's prepare step fetches the unit into the project — it joins the
-      // tab strip — and the program compiles and runs through the project path.
+      // Run's prepare step resolves it against the embedded sources, the
+      // program compiles and runs through the project path, and the tab
+      // strip stays the visitor's own file list.
       const source = 'import "std/hex";\n\nfn main() -> i32 {\n  hex::digitVal(51)\n}\n';
       await page.evaluate(`window.rhoPlayground.editor.setText(${JSON.stringify(source)})`);
       await page.click("#run");
-      await page.waitFor(
-        "[...document.querySelectorAll('.pg-tab-switch')].some((node) => node.textContent === 'std/hex.rho')",
-      );
       await page.waitFor("document.querySelector('#output .value').textContent.includes('main() → 3')");
-      // The fetched unit joins the strip after main.rho (hex pulls std/text
-      // in transitively, so the strip carries that closure too).
       const tabs = await page.evaluate(
         "[...document.querySelectorAll('.pg-tab-switch')].map((node) => node.textContent)",
       );
       assert.equal(tabs[0], "main.rho", "main.rho stays the first tab");
-      assert.ok(tabs.includes("std/hex.rho"), `the fetched unit is a tab: ${tabs.join(", ")}`);
+      assert.deepEqual(tabs, ["main.rho"], `no unit joins the strip: ${tabs.join(", ")}`);
+      assert.deepEqual(
+        await page.evaluate("window.rhoPlayground.std.units()"),
+        ["hex", "text"],
+        "the closure is tracked (hex pulls std/text through its own import)",
+      );
       await page.waitFor(
         "document.querySelector('#diagnostics').textContent.includes('No diagnostics')",
       );
 
-      // A bogus std module name: the failed fetch leaves one readable error
-      // line over the import — never a crash or a silent hang — and the
-      // output panel points at the diagnostics. The browser's own note about
-      // the missing resource is the only problem the page may report.
+      // A bogus std module name: the prepare leaves one readable error line
+      // over the import — never a crash or a silent hang — and the output
+      // panel points at the diagnostics. The sources ride the page, so the
+      // refusal costs no network noise at all.
       const bogus = 'import "std/no-such-unit";\n\nfn main() -> i32 {\n  0\n}\n';
       await page.evaluate(`window.rhoPlayground.editor.setText(${JSON.stringify(bogus)})`);
       await page.click("#run");
       await page.waitFor(
-        "document.querySelector('#diagnostics').textContent.includes('did not load')",
+        "document.querySelector('#diagnostics').textContent.includes('no std unit is named')",
       );
       assert.match(
         await page.evaluate("document.querySelector('#diagnostics').textContent"),
-        /1:1\s*error:\s*the std unit 'std\/no-such-unit' did not load \(404\)/,
+        /1:1\s*error:\s*no std unit is named 'std\/no-such-unit'/,
       );
       assert.match(
         await page.evaluate("document.querySelector('#output').textContent"),
         /does not compile/,
       );
-      const stray = page.problems.filter((problem) => !/404|no-such-unit/.test(problem));
-      assert.deepEqual(stray, [], `problems beyond the 404 note itself: ${JSON.stringify(stray)}`);
+      assert.deepEqual(page.problems, [], "a bogus unit costs no 404 noise: the sources are local");
     } finally {
       await page.close();
     }
@@ -2612,7 +2658,7 @@ describe("website in a real browser", () => {
     }
   });
 
-  it("playground: a fetched std unit completes its module surface after `json::`", { skip }, async () => {
+  it("playground: a typed std unit completes its module surface after `json::`", { skip }, async () => {
     const page = await browser.open({ url: `${server.origin}/playground/` });
     try {
       await page.waitFor("document.querySelector('#output .value') !== null");
@@ -2623,14 +2669,15 @@ describe("website in a real browser", () => {
       const type = (typed) =>
         page.evaluate(`window.rhoPlayground.editor.type(${JSON.stringify(typed)})`);
 
-      // The std import the visitor typed fetches its unit into the project
-      // (the tab strip shows it), and `json::` — typed at the caret, so the
+      // The std import the visitor typed resolves against the embedded
+      // sources (the reached units join the language services' std surface,
+      // never the tab strip), and `json::` — typed at the caret, so the
       // popup opens the way a visitor's keystrokes open it — offers exactly
       // the unit's exports, not the general keyword list.
       await page.evaluate(
         'window.rhoPlayground.editor.setText("import \\"std/json\\";\\n\\nfn main() -> i32 {\\n  \\n}\\n")',
       );
-      await page.waitFor("window.rhoPlayground.project.files().includes('std/json.rho')");
+      await page.waitFor("window.rhoPlayground.std.units().includes('json')");
       await page.evaluate(
         "(() => { const ed = window.rhoPlayground.editor; ed.setCaret(ed.getText().indexOf('  \\n}') + 2); ed.focus(); return true; })()",
       );
@@ -3349,70 +3396,43 @@ describe("website in a real browser", () => {
     }
   });
 
-  it("playground: the std picker adds a unit's import, and a misspelled one names its close units", { skip }, async () => {
+  it("playground: a typed std import just runs — no picker, no tab — and a misspelled one names its close units", { skip }, async () => {
     const page = await browser.open({ url: `${server.origin}/playground/` });
     try {
       await page.waitFor("document.querySelector('#output .value') !== null");
-      // The picker sits at the end of the tab strip and lists every unit
-      // (units + the prompt option — derived, so a new unit never desyncs).
+      // There is no picker anywhere: std is always importable, so the tab
+      // strip carries nothing but the visitor's own files.
       assert.equal(
-        await page.evaluate("document.querySelectorAll('.pg-std-pick option').length"),
-        STD_UNITS.length + 1,
-        "the std picker must offer every unit plus its prompt option",
+        await page.evaluate("document.querySelector('.pg-std-pick') !== null"),
+        false,
+        "the std picker must be gone",
       );
-      // Choosing a unit writes the import into the active file, at the top.
+      // Typing the import is the whole story: the unit resolves against the
+      // embedded sources, the program compiles and runs through the project
+      // path, and no file joins the tab strip.
       await page.evaluate(
-        "(() => { const pick = document.querySelector('.pg-std-pick'); pick.value = 'std/json'; pick.dispatchEvent(new Event('change', { bubbles: true })); return true; })()",
-      );
-      await page.waitFor(
-        "window.rhoPlayground.editor.getText().startsWith('import \"std/json\";\')",
-        30000,
-      );
-      // The program runs through the project path: the fetched unit (and
-      // the siblings its own imports pull) join the tab strip — zero extra
-      // file references typed by the visitor. (The example body goes, so
-      // its own main does not collide with ours.)
-      await page.evaluate(
-        `window.rhoPlayground.editor.setText(${JSON.stringify('import "std/json";\n\nfn main() -> i32 {\n  0\n}\n')})`,
+        `window.rhoPlayground.editor.setText(${JSON.stringify(
+          'import "std/json";\n\nfn main() -> i32 {\n  json::depth(json::Json::Null)\n}\n',
+        )})`,
       );
       await page.click("#run");
       await page.waitFor(
-        "[...document.querySelectorAll('.pg-tab-switch')].some((node) => node.textContent === 'std/json.rho')",
+        "document.querySelector('#output .value').textContent.trim() === 'main() → 1'",
         30000,
       );
-      await page.waitFor("document.querySelector('#output .value') !== null", 30000);
-      assert.match(
-        await page.evaluate("document.querySelector('#output').textContent"),
-        /main\(\) → 0/,
-        "the picked std program must compile and run",
+      assert.deepEqual(
+        await page.evaluate("window.rhoPlayground.project.files()"),
+        ["main.rho"],
+        "no std unit is a tab",
       );
-      // A second pick of the same unit is refused politely, in the status line.
-      await page.evaluate(
-        "(() => { const pick = document.querySelector('.pg-std-pick'); pick.value = 'std/json'; pick.dispatchEvent(new Event('change', { bubbles: true })); return true; })()",
-      );
-      assert.match(
-        await page.evaluate("document.getElementById('status').textContent"),
-        /already imports std\/json/,
-        "a repeated pick must say so, not duplicate the import",
-      );
-      await page.waitFor(
-        "window.rhoPlayground.editor.getText().split('import \"std/json\";\').length === 2",
-        30000,
+      assert.deepEqual(
+        await page.evaluate("window.rhoPlayground.std.units()"),
+        ["json", "bytesio", "text"],
+        "the reached units are tracked — the units' own sibling imports close too",
       );
 
-      // A third unit through the picker, this time with the picker's own
-      // insertion kept: a body-only program gets the import written above
-      // it, then the body calls the unit and the run answers through it.
-      await page.evaluate(
-        `window.rhoPlayground.editor.setText(${JSON.stringify("fn main() -> i32 {\n  0\n}\n")})`,
-      );
-      await page.evaluate(
-        "(() => { const pick = document.querySelector('.pg-std-pick'); pick.value = 'std/bitset'; pick.dispatchEvent(new Event('change', { bubbles: true })); return true; })()",
-      );
-      await page.waitFor(
-        "window.rhoPlayground.editor.getText().startsWith('import \"std/bitset\";')",
-        30000,
-      );
+      // A unit whose own imports reach siblings resolves transitively, and
+      // the run answers through the whole chain.
       await page.evaluate(
         `window.rhoPlayground.editor.setText(${JSON.stringify(
           'import "std/bitset";\n\nfn main() -> i32 {\n  let s = bitset::set(bitset::set(bitset::new(), 3), 9);\n  bitset::count(s)\n}\n',
@@ -3420,16 +3440,18 @@ describe("website in a real browser", () => {
       );
       await page.click("#run");
       await page.waitFor(
-        "[...document.querySelectorAll('.pg-tab-switch')].some((node) => node.textContent === 'std/bitset.rho')",
+        "document.querySelector('#output .value').textContent.trim() === 'main() → 2'",
         30000,
       );
-      await page.waitFor(
-        "document.querySelector('#output').textContent.includes('main() → 2')",
-        30000,
+      assert.deepEqual(
+        await page.evaluate("window.rhoPlayground.project.files()"),
+        ["main.rho"],
+        "still no tabs, whatever the units' own imports reach",
       );
 
       // The misspelling hint: a bogus std import's error line names the
-      // close spellings, so the fix is one read away.
+      // close spellings, so the fix is one read away — and no fetch failed,
+      // because the sources ride the page.
       const misspelled = 'import "std/jsn";\n\nfn main() -> i32 {\n  0\n}\n';
       await page.evaluate(`window.rhoPlayground.editor.setText(${JSON.stringify(misspelled)})`);
       await page.click("#run");
@@ -3437,8 +3459,7 @@ describe("website in a real browser", () => {
         "document.querySelector('#diagnostics').textContent.includes('close std units: std/json')",
         30000,
       );
-      const stray = page.problems.filter((problem) => !/404|jsn|no-such/.test(problem));
-      assert.deepEqual(stray, [], `problems beyond the bogus unit's own 404 note: ${JSON.stringify(stray)}`);
+      assert.deepEqual(page.problems, [], "a bogus unit costs no network noise: no 404s, nothing");
     } finally {
       await page.close();
     }

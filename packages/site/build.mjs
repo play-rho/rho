@@ -18,8 +18,13 @@
  *                                   their data ride their own route's chunk)
  *   dist/assets/compiler.js         the compiler, bundled with esbuild, loaded
  *                                   on demand by every page
- *   dist/assets/std/<unit>.rho      every std unit, for the pages' cards
- *                                   and the playground's typed imports
+ *   dist/assets/std/<unit>.rho      every std unit, for the docs pages' card
+ *                                   runs (the playground resolves its typed
+ *                                   std imports against the embedded sources
+ *                                   instead, see prepare.mjs)
+ *   dist/assets/std-sources-*.js    the playground's embedded std sources,
+ *                                   the generated module as its own lazy
+ *                                   chunk, fetched on the first std import
  *   dist/search-index.json          the site search's entries, read back from
  *                                   the prerendered pages
  *

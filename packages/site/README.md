@@ -40,10 +40,12 @@ pnpm --filter @play-rho/site typecheck # react-router typegen + tsc
 3. **`postprocess.mjs`** flattens the client output into `dist/`, rewrites
    asset URLs to each page's relative depth, bundles `assets/compiler.js`
    with esbuild (the one entry outside the router build, loaded on demand),
-   copies every std unit to `assets/std/` (the cards' imports and the
-   playground's visitor-typed ones alike), writes
-   `search-index.json` from the final pages, and checks that every relative
-   reference resolves.
+   copies every std unit to `assets/std/` (the docs pages' card imports),
+   writes `search-index.json` from the final pages, and checks that every
+   relative reference resolves. The playground needs none of those copies:
+   prepare.mjs embeds every unit's source in a generated module
+   (`app/data/generated/std-sources.ts`) that the page loads as its own
+   lazy chunk and resolves a visitor-typed `import "std/<name>";` against.
 
 The rho code shown anywhere comes from the real sources:
 
@@ -93,7 +95,9 @@ against its own chunk.)
   the hand-rolled build: `docs-cards.ts` (every runnable card on the docs
   pages), `landing.ts` (cards + benchmark table), `playground.ts` (the
   CodeMirror editor and its panels), `interop.ts` (the boundary demo), the
-  two workers, `std-units.ts` (the std-unit fetch mapping) and one copy
+  two workers, `std-units.ts` (the std-unit mapping: the cards' fetch step,
+  the playground's embedded-sources planner), `std-embed.ts` (the lazy
+  loader for the generated std sources) and one copy
   layer per page (`*-copy.ts`, imported by the tests as raw TypeScript).
 
 The engines read their programs back out of the page's own DOM — the build

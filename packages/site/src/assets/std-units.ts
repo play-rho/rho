@@ -1,6 +1,9 @@
 /**
- * The std-unit fetch mapping, shared by the docs pages' cards (docs-cards.ts)
- * and the playground (playground.ts).
+ * The std-unit mapping, shared by the docs pages' cards (docs-cards.ts) and
+ * the playground (playground.ts). The cards fetch a unit's source over HTTP
+ * (fetchStdUnit, ensureStdImports); the playground resolves its std imports
+ * against the toolchain's embedded sources through planStdImports — no
+ * fetch, and no unit ever becomes a project tab.
  *
  * The MODULES convention: a program's std imports are first-class
  * `import "std/<name>";` — the pages' `data-needs` are authored in that
@@ -22,9 +25,9 @@ const STD_BASE = new URL("./std/", import.meta.url);
 /**
  * The std units, by stem. This is the runtime's own copy of the build's
  * manifest (prepare.mjs writes app/data/generated/std-units.json from the
- * same list): the playground's std picker options and the close-match
- * suggestions below read it, and the site tests pin it against both the
- * generated manifest and the units shipped under `assets/std/`.
+ * same list): the close-match suggestions below read it, the quick fixes'
+ * std tier takes it, and the site tests pin it against both the generated
+ * manifest and the units shipped under `assets/std/`.
  */
 export const STD_UNITS: ReadonlyArray<string> = [
   "audio", "base64", "bigint", "bench", "bits", "bitset", "bytesio", "checked", "clock", "case", "csv",
@@ -101,6 +104,17 @@ function stdSiblingFileName(unit: string): string | undefined {
 /** The import paths a rho source declares, in order. */
 function importsOf(source: string): string[] {
   return [...source.matchAll(/^\s*import\s+"([^"]+)";\s*$/gm)].map((match) => match[1] ?? "");
+}
+
+/**
+ * The import paths a rho source declares, as written — std-spelled, legacy,
+ * and the project-relative sibling forms alike. The embedded-sources planner
+ * (planStdImports) walks a unit's own imports through this to close over the
+ * units a program reaches; the card pages keep the std-spelled filter
+ * (stdImportsOf) for their fetch step.
+ */
+export function declaredImports(source: string): string[] {
+  return importsOf(source);
 }
 
 /**
@@ -246,4 +260,83 @@ export async function ensureStdImports(
     }
   }
   return failures;
+}
+
+/** One std-spelled import a page's prepare step found, with its tab. */
+export interface StdPlanRequest {
+  /** The tab whose source declares the import. */
+  file: string;
+  /** The import path as written (`std/json`, `../std/hex.rho`). */
+  unit: string;
+}
+
+/**
+ * What planning the std imports against the embedded sources produced: the
+ * readable failures (a misspelled unit, a hostile path) and the units the
+ * requests reach — each request's unit plus, transitively, the siblings the
+ * units' own imports name. The playground uses this to keep the project's
+ * std surface (completions after `json::`, the import fixes) exactly as
+ * broad as the program makes it, without any unit becoming a tab.
+ */
+export interface StdPlan {
+  failures: Array<{ file: string; failure: StdFetchFailure }>;
+  /** The reached units' stems (`json`, `hex`), in first-reach order. */
+  units: string[];
+}
+
+/**
+ * Plan the std imports against the toolchain's embedded sources — the
+ * offline sibling of ensureStdImports: no fetch, no file-map mutation, the
+ * project's own tabs never consulted (a project file keeps precedence in
+ * the resolver that sits under this planner). A request whose stem is not
+ * a unit — or a path that is neither std-spelled nor a `.rho` sibling —
+ * comes back as a failure entry with the same structure a fetch refusal
+ * carries, so the page's error rendering and its copy layer stay one law.
+ */
+export function planStdImports(
+  requests: readonly StdPlanRequest[],
+  sources: Record<string, string>,
+): StdPlan {
+  const failures: Array<{ file: string; failure: StdFetchFailure }> = [];
+  const reached = new Set<string>();
+  const walk = (unit: string): void => {
+    const fileName = stdUnitFileName(unit) ?? stdSiblingFileName(unit);
+    if (fileName === undefined) return;
+    const stem = fileName.slice(0, -".rho".length);
+    const source = sources[stem];
+    if (source === undefined || reached.has(stem)) return;
+    reached.add(stem);
+    for (const imported of declaredImports(source)) walk(imported);
+  };
+  for (const request of requests) {
+    const fileName = stdUnitFileName(request.unit);
+    if (fileName === undefined) {
+      failures.push({
+        file: request.file,
+        failure: {
+          unit: request.unit,
+          message: `the project imports '${request.unit}', which is neither a std unit nor a project file`,
+          kind: "notStd",
+        },
+      });
+      continue;
+    }
+    const stem = fileName.slice(0, -".rho".length);
+    if (sources[stem] === undefined) {
+      const close = closeStdUnits(request.unit);
+      const message = `the std unit '${request.unit}' does not exist`;
+      failures.push({
+        file: request.file,
+        failure: {
+          unit: request.unit,
+          message: close.length > 0 ? `${message}${suggestionsSuffix(close)}` : message,
+          kind: "loadFailed",
+          close,
+        },
+      });
+      continue;
+    }
+    walk(request.unit);
+  }
+  return { failures, units: [...reached] };
 }

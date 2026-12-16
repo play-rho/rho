@@ -152,3 +152,103 @@ describe("runProjectProgram", () => {
     assert.equal(result.runtimeError, undefined);
   });
 });
+
+/**
+ * The std layer: the toolchain's units resolve UNDER the project's files, so
+ * an `import "std/<name>";` compiles without the unit being an open tab. The
+ * law mirrors the site's stdLayerOf (src/assets/playground.ts): every unit
+ * sits under the path spellings an import probes — the first-class
+ * `std/<stem>.rho`, the legacy `../std/<stem>.rho`, and a unit's bare
+ * sibling `<stem>.rho` — and a project file of the same name keeps
+ * precedence.
+ */
+function stdLayer(units: Record<string, string>): Map<string, string> {
+  const layer = new Map<string, string>();
+  for (const [stem, source] of Object.entries(units)) {
+    for (const key of [`std/${stem}.rho`, `../std/${stem}.rho`, `${stem}.rho`]) {
+      if (!layer.has(key)) layer.set(key, source);
+    }
+  }
+  return layer;
+}
+
+const UNIT = 'pub fn answer() -> i32 {\n  42\n}\n';
+const STD_MAIN = 'import "std/unit";\n\nfn main() -> i32 {\n  unit::answer()\n}\n';
+
+describe("the std layer", () => {
+  it("resolves a first-class std import without the unit being a tab", () => {
+    const outcome = checkProjectProgram(api, {
+      files: new Map([["main.rho", STD_MAIN]]),
+      main: "main.rho",
+      std: stdLayer({ unit: UNIT }),
+    });
+    assert.equal(outcome.ok, true, JSON.stringify(outcome.main));
+    assert.deepEqual(outcome.main, []);
+    // The unit loaded (its name rides the module infos) without joining the
+    // project's file map.
+    assert.equal(outcome.infos.some((info) => info.path === "std/unit.rho"), true);
+    assert.equal([...outcome.infos.filter((info) => info.path !== "main.rho")].length, 1);
+  });
+
+  it("answers the legacy and sibling spellings through the same layer", () => {
+    for (const spelling of ['import "../std/unit.rho";', 'import "std/unit.rho";']) {
+      const outcome = checkProjectProgram(api, {
+        files: new Map([["main.rho", `${spelling}\n\nfn main() -> i32 {\n  unit::answer()\n}\n`]]),
+        main: "main.rho",
+        std: stdLayer({ unit: UNIT }),
+      });
+      assert.equal(outcome.ok, true, `${spelling}: ${JSON.stringify(outcome.main)}`);
+    }
+  });
+
+  it("walks a unit's own sibling imports through the layer", async () => {
+    const outer = 'import "inner.rho";\n\npub fn answer() -> i32 {\n  inner::one() + 41\n}\n';
+    const inner = 'pub fn one() -> i32 {\n  1\n}\n';
+    const result = await runProjectProgram(api, {
+      files: new Map([["main.rho", 'import "std/outer";\n\nfn main() -> i32 {\n  outer::answer()\n}\n']]),
+      main: "main.rho",
+      std: stdLayer({ outer, inner }),
+    });
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    assert.equal(result.value, "42");
+  });
+
+  it("lets a project file keep precedence over a same-named unit", async () => {
+    const mine = 'pub fn answer() -> i32 {\n  7\n}\n';
+    // The tab `std/unit.rho` answers the import, not the layer's unit: the
+    // program returns the tab's 7, not the unit's 42.
+    const result = await runProjectProgram(api, {
+      files: new Map([
+        ["main.rho", STD_MAIN],
+        ["std/unit.rho", mine],
+      ]),
+      main: "main.rho",
+      std: stdLayer({ unit: UNIT }),
+    });
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    assert.equal(result.value, "7");
+  });
+
+  it("surfaces a std unit's own error on the import line, the LSP shape", () => {
+    const broken = 'pub fn answer() -> i32 {\n  let bad: i32 = "forty-two";\n  42\n}\n';
+    const outcome = checkProjectProgram(api, {
+      files: new Map([["main.rho", STD_MAIN]]),
+      main: "main.rho",
+      std: stdLayer({ unit: broken }),
+    });
+    assert.equal(outcome.ok, false);
+    assert.equal(outcome.main.length, 1);
+    assert.equal(outcome.main[0]!.line, 1, "the problem lands on the import that pulled the unit in");
+    assert.match(outcome.main[0]!.message, /std\/unit\.rho/);
+  });
+
+  it("leaves an unknown std unit unresolved, for the page to hint at", () => {
+    const outcome = checkProjectProgram(api, {
+      files: new Map([["main.rho", 'import "std/jsn";\n\nfn main() -> i32 {\n  0\n}\n']]),
+      main: "main.rho",
+      std: stdLayer({ unit: UNIT }),
+    });
+    assert.equal(outcome.ok, false);
+    assert.match(outcome.main[0]!.message, /cannot resolve import/);
+  });
+});
