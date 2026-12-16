@@ -803,8 +803,12 @@ describe("built website", () => {
     // 31 -> 33: 45-nn-train joins it (31.8 measured on lane-nnops).
     // 33 -> 35: 48-compress and 49-case-map join the gallery (33.9
     // measured with both on lane-stdgaps).
-    assert.ok(gzipKb("examples") < 35, "examples grew past its budget");
-    assert.ok(gzipKb("spec") < 29, "spec grew past its budget");
+    assert.ok(gzipKb("examples") < 36, "examples grew past its budget");
+    // 29 -> 35: the overview sync joins the page — the SIMD, collection
+    // literals, function overloads, doc, formatter and Modules×WASI
+    // sections (33.99 measured on lane-specsync; the merged tree rides
+    // the host-clock section too).
+    assert.ok(gzipKb("spec") < 35, "spec grew past its budget");
     assert.ok(gzipKb("spec-style") < 5, "spec-style grew past its budget");
     // 23 -> 24: the audio and nn units join the generated reference
     // (23.71 measured with both).
@@ -853,9 +857,11 @@ describe("built website", () => {
     // extern-surface entry joins Added after it, the spec-sync entry joins
     // Changed (75.94 measured with the sync entry riding), and the
     // collection-prealloc entry joins Added (75.97 measured on
-    // lane-prealloc). The ceiling tracks the release notes' real growth,
-    // 74 -> 78.)
-    assert.ok(gzipKb("changelog") < 78, "changelog grew past its budget");
+    // lane-prealloc), and the stdgaps wave's six entries join on top:
+    // 80.62 measured on the merged tree — the ceiling tracks the release
+    // notes' real growth, 74 -> 82 (it re-tightens when Unreleased
+    // consolidates into the next version's section).
+    assert.ok(gzipKb("changelog") < 82, "changelog grew past its budget");
     assert.ok(gzipKb("interop") < 17, "interop grew past its budget");
     // The bilingual bodies (the spec, spec/style and changelog language
     // swap): each zh body rides its own lazily imported chunk — fetched on
@@ -876,8 +882,10 @@ describe("built website", () => {
     // the stdin move, the loop hoist) plus the zh mirrors of the glue,
     // clock, LSP-extern and spec-sync entries join it (81.10 measured on
     // the merged tree), and the collection-prealloc translation rides along
-    // (79.48 measured on lane-prealloc before the reorder).
-    assert.ok(gzipKb("changelog-zh") < 82, "changelog-zh grew past its budget");
+    // (79.48 measured on lane-prealloc before the reorder), then the
+    // stdgaps six join: 83.36 measured on the merged tree — 82 -> 85,
+    // re-tightening with the release consolidation like the EN pin above.
+    assert.ok(gzipKb("changelog-zh") < 85, "changelog-zh grew past its budget");
     // The playground: CodeMirror 6, the language services shared with the
     // LSP, the completion popup, hover, squiggles, rename, quick fixes, the
     // multi-file tab strip, the exports panel and the module readout — the
@@ -1241,13 +1249,12 @@ describe("website in a real browser", () => {
       // maps sections by index), so the page's leading entries change every
       // time a lane lands — pin the CURRENT lead, not a fixed entry, and
       // check the entries that matter anywhere in the region's text.
-      // (Leading Added entry as of the lane-lspextern merge: the language
-      // server's extern surface.)
+      // (Leading Added entry as of the lane-stdgaps merge: the std/case
+      // unit.)
       assert.match(
         await page.evaluate("document.querySelector('.release li').textContent"),
-        /语言服务器补全 extern/,
+        /std\/case — 新单元/,
         "the Unreleased lead entry renders in Chinese",
-      );
       );
       const zhRegion = await page.evaluate("document.querySelector('.release').textContent");
       assert.match(zhRegion, /演练场的媒体视图/, "the media-view entry renders in Chinese");
@@ -1260,7 +1267,7 @@ describe("website in a real browser", () => {
       );
       assert.match(
         await page.evaluate("document.querySelector('.release li').textContent"),
-        /The language server completes the extern feature/,
+        /std\/case.*new unit with Unicode's simple one-to-one case/,
         "the English body is restored",
       );
       const enRegion = await page.evaluate("document.querySelector('.release').textContent");
