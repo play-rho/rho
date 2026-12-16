@@ -419,13 +419,14 @@ Exit criteria:
 
 - [ ] **Unsigned and narrow integers.** `u16`, `u32`, `u64`, and signed 8- and 16-bit types,
   with correct wrap, shift and conversion rules.
+  *(partial — the unsigned BIT views are methods on `i32`/`i64` today: `udiv`/`urem` (both operands read as bit patterns, trap only on a zero divisor, same trap record as `/`), `shr_u` (zeros in, counts masked by the width), and `std/bits::cmpU32`/`cmpU64`/`u32Decimal`/`u64Decimal` as the blessed unsigned-order spellings. Design sketch for the real types: they are a type-table row plus literal suffixes (`1u32`) plus the `as` matrix — the wasm ops they need (`div_u`, `rem_u`, `shr_u`, the unsigned compares) already exist behind today's methods, so the work is surface, not codegen; signed narrows additionally need the sign-extension opcodes (i32.extend8_s 0xC0, i32.extend16_s 0xC1, i64.extend8_s 0xC2, i64.extend16_s 0xC3, i64.extend32_s 0xC4) behind `as`. Register the comparison OPERATORS (`<u` spellings or a `cmpU` method) with them.)*
 - [ ] **Explicit overflow forms.** Checked operations that return `Option`, and wrapping and
   saturating operations, next to today's silent wrap. Debug builds trap on overflow.
   *(partial — `checked_add`/`sub`/`mul`/`div`/`rem` on `i32`/`i64` answer `Option` at the exact corners and `std/checked` publishes the wrapping/saturating families; debug builds trapping on overflow remain.)*
 - [ ] **Bit utilities.** Rotate, bit count, leading and trailing zeros, byte swap, bit-field
   extract and insert, and unaligned 16-, 32- and 64-bit loads and stores in either byte
   order — the basis of all protocol and codec work.
-  *(partial — `std/bits` readers/writers and bytesio's endian loads/stores cover the stream half; rotate, popcount and leading/trailing-zero counts, byte swap and bit-field extract/insert remain.)*
+  *(partial — `std/bits` readers/writers and bytesio's endian loads/stores cover the stream half; the intrinsic half landed 2026-12-17: `rotl`/`rotr`, `clz`/`ctz`/`popcount` and `byteswap` on `i32`/`i64` receivers, each one wasm instruction except byteswap (no such opcode exists; a fixed rotate-and-mask pair is expanded at lowering). Remaining: bit-field extract/insert (`extract(lsb, width)`/`insert(lsb, width, v)` — a shift+mask pair today, worth an intrinsic only if codecs show the pattern hot).)*
 - [ ] **Float operations.** Float remainder, min and max with a stated NaN rule, floor,
   ceiling, truncation, the four rounding modes, absolute value, copy sign, square root, NaN
   and infinity classification, and bit reinterpretation.

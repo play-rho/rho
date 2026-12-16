@@ -20,6 +20,33 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   one wasm SIMD instruction). Both carry verified `// expect:` headers,
   sit in the examples gallery with bilingual titles, and the SIMD card
   declares `data-needs="std/simd"`.
+- **Integer bit intrinsics and unsigned views** — the compute basis codecs
+  and protocols were missing, spelled as methods on `i32`/`i64` receivers
+  exactly like the f32/f64 math intrinsics. `rotl(y)`/`rotr(y)` rotate the
+  bit pattern (one `i32.rotl`/`i64.rotl`/`i32.rotr`/`i64.rotr` instruction);
+  `clz()`/`ctz()`/`popcount()` count leading zeros, trailing zeros and set
+  bits (one `clz`/`ctz`/`popcnt` instruction each, answering in the
+  receiver's own width — an all-zero receiver answers the width itself);
+  `byteswap()` reverses the receiver's bytes (no wasm instruction computes
+  one, so the lowering expands a fixed rotate-and-mask pair — six
+  instructions, no branches, no traps); `udiv(y)`/`urem(y)` divide and take
+  remainders with BOTH operands read as unsigned bit patterns (trapping only
+  on a zero divisor, with the same file:line:col trap record the signed `/`
+  and `%` fill — the signed `MIN / -1` corner does not exist unsigned);
+  `shr_u(y)` shifts zeros in, the unsigned view `>>` gives only on `byte`.
+  Rotate and shift counts are masked by the width (the wasm law):
+  `rotl(x, 32)` is `x`, `shr_u(x, 33)` is `shr_u(x, 1)`, and a negative
+  count acts as its two's-complement residue — documented on every method
+  in `rho doc --builtins`, pinned byte-exact by a new suite (the emitted
+  opcode bytes, the count-masking edges, the trap record through a real
+  engine) and by 21 new claimcheck probes (one per intrinsic per width,
+  plus the masking, zero and involution laws). `std/bits` grows the
+  unsigned-order layer on top: `cmpU32`/`cmpU64` (-1/0/1 over bit patterns,
+  the XOR-bias emulation until unsigned comparison operators land) and
+  `u32Decimal`/`u64Decimal` (the full unsigned decimal text, split through
+  `udiv`/`urem`) — the spellings std/hash's preamble describes building by
+  hand. The silent-wrap arithmetic law is untouched; `rho doc --builtins`
+  lists all nine methods for both widths from the compiler's own tables.
 - **`std/case`** — a new unit with Unicode's simple one-to-one case
   mappings over the letter blocks a byte-cast cannot reach: Latin-1
   Supplement, Latin Extended-A and -B, Greek and Coptic, and Cyrillic
