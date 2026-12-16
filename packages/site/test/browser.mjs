@@ -379,6 +379,13 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     ["std-light", "/std/", 1280, 900, "light", undefined],
     ["std-dark", "/std/", 1280, 900, "dark", undefined],
     ["std-phone", "/std/", 390, 844, "light", phoneTop],
+    // The generated unit pages: json (the heaviest reference plus its
+    // source panel) and nn (the longest unit), light and phone.
+    ["std-json-light", "/std/json/", 1280, 900, "light", undefined],
+    ["std-json-dark", "/std/json/", 1280, 900, "dark", undefined],
+    ["std-json-phone", "/std/json/", 390, 844, "light", phoneTop],
+    ["std-json-source", "/std/json/", 1280, 900, "light", undefined],
+    ["std-nn-light", "/std/nn/", 1280, 900, "light", undefined],
     ["api-light", "/api/", 1280, 900, "light", undefined],
     ["api-dark", "/api/", 1280, 900, "dark", undefined],
     ["api-phone", "/api/", 390, 844, "light", phoneTop],
@@ -423,8 +430,9 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
             "document.querySelectorAll('.run-output[data-state=\"done\"]').length >= Math.min(4, document.querySelectorAll('.btn-run').length)",
             120000,
           );
-        } else if (path === "/changelog/" || path === "/api/") {
-          // A static document: no cards to run, no panels to set up.
+        } else if (path === "/changelog/" || path === "/api/" || (path.startsWith("/std/") && path !== "/std/")) {
+          // Static documents: no cards to run, no panels to set up. (A
+          // generated unit page's source panel opens for its own shot below.)
         } else if (path === "/interop/") {
           // Compile the demo and make one call, so the exports panel shows its working.
           await page.click("#demo-run");
@@ -454,6 +462,19 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
           await page.waitFor("document.querySelector('.cm-tooltip-autocomplete') !== null");
         }
         await page.screenshot(join(out, `${name}.png`));
+        if (name === "std-json-source") {
+          // Open the source panel, then a closer picture of it: the full
+          // page above it is the reference, the panel is the new proof.
+          const panel = await page.evaluate(
+            "(() => { const panel = document.querySelector('.std-src'); panel.setAttribute('open', ''); const r = panel.getBoundingClientRect(); return { top: r.top + window.scrollY, height: r.height }; })()",
+          );
+          await page.screenshot(join(out, `${name}-panel.png`), {
+            x: 0,
+            y: panel.top,
+            width: 1280,
+            height: Math.ceil(Math.min(panel.height + 16, 1600)),
+          });
+        }
         if (region !== undefined) {
           const { suffix, ...clip } = region;
           await page.screenshot(join(out, `${name}-${suffix}.png`), clip);

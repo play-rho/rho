@@ -1,4 +1,5 @@
 import type { Config } from "@react-router/dev/config";
+import { STD_UNIT_ROUTES } from "./app/data/generated/std-routes";
 
 /**
  * React Router framework mode, in its static-site configuration:
@@ -11,7 +12,10 @@ import type { Config } from "@react-router/dev/config";
  * - `prerender` lists every route explicitly: the build renders each one to
  *   `dist/<route>/index.html`, so every page is its own static HTML file
  *   and the search index and the site tests read the real markup back.
- *   `/spec/style` is the style-guide page, rendered from spec/style.md.
+ *   `/spec/style` is the style-guide page, rendered from spec/style.md;
+ *   the `/std/<unit>` routes are the std units' generated reference pages
+ *   (the route list comes from prepare.mjs, which generates the pages the
+ *   same way — the router can only prerender pages this build produced).
  */
 export default {
   ssr: false,
@@ -25,6 +29,7 @@ export default {
     "/interop",
     "/examples",
     "/std",
+    ...STD_UNIT_ROUTES.map(([path]) => `/${path}`),
     "/api",
     "/bench",
     "/changelog",

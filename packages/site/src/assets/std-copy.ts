@@ -1,10 +1,11 @@
 /**
- * The standard-library page's own copy (English + Simplified Chinese). The
- * units' signatures and per-function summaries are generated from
- * `std/*.rho` at build time and stay English (they sit beside signatures,
- * like code documentation); the page chrome and the per-unit taglines are
- * bilingual — `std.unit.<name>` must match the tagline the build parses
- * out of the unit's header, which the site tests pin.
+ * The standard-library index page's own copy (English + Simplified
+ * Chinese). The units' signatures and doc comments are generated from
+ * `std/*.rho` at build time (on the /std/<unit> pages, by `rho doc`) and
+ * stay English (they sit beside signatures, like code documentation); the
+ * page chrome and the per-unit taglines are bilingual — `std.unit.<name>`
+ * must match the tagline the build parses out of the unit's header, which
+ * the site tests pin.
  */
 
 import type { Copy } from "./i18n.js";
@@ -17,14 +18,14 @@ export const STD_COPY: Copy = {
     "std.eyebrow": "The standard library",
     "std.head": "The standard library, <em>in rho itself</em>",
     "std.lede":
-      "Thirty-four units of production rho under <code>std/</code> — parsing, codecs, numbers, text, containers, testing — every one written in rho and compiled through the same pipeline your programs take. The reference below is generated from the units' own sources; nothing on this page is maintained by hand.",
+      "Thirty-four units of production rho under <code>std/</code> — parsing, codecs, numbers, text, containers, testing — every one written in rho and compiled through the same pipeline your programs take. Every unit carries its own generated reference page; nothing there is maintained by hand.",
     "std.try.cta": "Run a few units ↓",
-    "std.source": "std/ on GitHub ↗",
+    "std.reference.cta": "The units ↓",
 
     "std.try.eyebrow": "Try them",
     "std.try.title": "Four units, running here",
     "std.try.lede":
-      "The cards compile against the real unit sources — the same files the reference below is generated from — exactly the way <code>rho</code> resolves an <code>import \"json.rho\";</code> on disk.",
+      "The cards compile against the real unit sources — the same files the units' reference pages are generated from — exactly the way <code>rho</code> resolves an <code>import \"json.rho\";</code> on disk.",
     "std.try.json":
       "A JSON parser, serializer and structural equality, with positioned errors and the number law JavaScript's own <code>JSON.parse</code> follows. Documents are <code>Bytes</code>, members stay key-sorted, and <code>serialize</code> is canonical: <code>serialize(parse(text))</code> reparses to an equal value.",
     "std.try.sort":
@@ -34,10 +35,13 @@ export const STD_COPY: Copy = {
     "std.try.math":
       "Floating-point functions written in rho with no wasm intrinsics — faithful ports of the classic fdlibm algorithms, validated against the host libm by seeded grid tests.",
 
-    "std.reference.eyebrow": "The reference",
-    "std.reference.title": "One section per unit",
+    "std.reference.eyebrow": "The units",
+    "std.reference.title": "One page per unit",
     "std.reference.lede":
-      "Every exported function with its exact signature, generated from the unit sources at build time. A unit joins the compiled module only when a program imports it — unused units contribute nothing, which is why the kernel examples stay a few kilobytes.",
+      "Every unit has its own page, generated from its source at build time by <code>rho doc</code>: the pub functions with their exact signatures and doc comments, the types, the impl blocks and the unit's full source. A unit joins the compiled module only when a program imports it — unused units contribute nothing, which is why the kernel examples stay a few kilobytes.",
+
+    "std.index.fns": "pub fns",
+    "std.index.types": "types",
 
     "std.nofns": "This unit exports no functions to a host; its functions serve other units.",
 
@@ -88,14 +92,14 @@ export const STD_COPY: Copy = {
     "std.eyebrow": "标准库",
     "std.head": "标准库，<em>用 rho 自己写成</em>",
     "std.lede":
-      "<code>std/</code> 之下有 34 个生产级的 rho 单元——解析、编解码、数值、文本、容器、测试——每一个都用 rho 写成，并经过和你的程序完全相同的编译流水线。下方的参考直接由各单元的源码生成；这一页没有任何手工维护的内容。",
+      "<code>std/</code> 之下有 34 个生产级的 rho 单元——解析、编解码、数值、文本、容器、测试——每一个都用 rho 写成，并经过和你的程序完全相同的编译流水线。每个单元都有自己的生成参考页；那里的内容不靠手工维护。",
     "std.try.cta": "先运行几个单元 ↓",
-    "std.source": "GitHub 上的 std/ ↗",
+    "std.reference.cta": "单元一览 ↓",
 
     "std.try.eyebrow": "试一试",
     "std.try.title": "四个单元，就在这里运行",
     "std.try.lede":
-      "这些卡片对着真实的单元源码编译——与下方参考所用的文件完全相同，解析 <code>import \"json.rho\";</code> 的方式也和磁盘上的 <code>rho</code> 一模一样。",
+      "这些卡片对着真实的单元源码编译——与各单元参考页所用的文件完全相同，解析 <code>import \"json.rho\";</code> 的方式也和磁盘上的 <code>rho</code> 一模一样。",
     "std.try.json":
       "JSON 解析器、序列化器与结构化相等判断，错误带位置，数字法则与 JavaScript 自己的 <code>JSON.parse</code> 一致。文档是 <code>Bytes</code>，成员按键排序，<code>serialize</code> 是规范化的：<code>serialize(parse(text))</code> 会重新解析出相等的值。",
     "std.try.sort":
@@ -105,10 +109,13 @@ export const STD_COPY: Copy = {
     "std.try.math":
       "完全不依赖 wasm 内建指令、用 rho 写成的浮点函数——对经典 fdlibm 算法的忠实移植，由种子网格测试对着宿主 libm 验证。",
 
-    "std.reference.eyebrow": "参考",
-    "std.reference.title": "每个单元一节",
+    "std.reference.eyebrow": "单元",
+    "std.reference.title": "每个单元一页",
     "std.reference.lede":
-      "每个导出函数与它的精确签名，构建时直接从单元源码生成。只有被程序 import 的单元才会进入编译产物——没被用到的单元分文不占，内核示例因此只有几 KB。",
+      "每个单元都有自己的页面，构建时由 <code>rho doc</code> 从它的源码生成：带精确签名与文档注释的 pub 函数、类型、impl 块，以及单元的完整源码。只有被程序 import 的单元才会进入编译产物——没被用到的单元分文不占，内核示例因此只有几 KB。",
+
+    "std.index.fns": "个 pub 函数",
+    "std.index.types": "个类型",
 
     "std.nofns": "这个单元没有可被宿主调用的导出；它的函数服务于其它单元。",
 

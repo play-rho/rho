@@ -40,6 +40,7 @@ export type PageId =
   | "interop"
   | "examples"
   | "std"
+  | "std-unit"
   | "api"
   | "bench"
   | "changelog";
@@ -106,8 +107,9 @@ const NAV_GROUPS: NavGroup[] = [
 
 /**
  * The nav key each page marks current (the style guide is the spec's own
- * companion route and marks Spec, exactly as the per-page lists did). The
- * landing and the playground mark nothing.
+ * companion route and marks Spec, exactly as the per-page lists did; a
+ * unit's generated page is the std reference's companion and marks Std).
+ * The landing and the playground mark nothing.
  */
 const CURRENT_KEY: Record<PageId, string | undefined> = {
   landing: undefined,
@@ -118,6 +120,7 @@ const CURRENT_KEY: Record<PageId, string | undefined> = {
   interop: "nav.interop",
   examples: "nav.examples",
   std: "nav.std",
+  "std-unit": "nav.std",
   api: "nav.api",
   bench: "nav.bench",
   changelog: "nav.changelog",

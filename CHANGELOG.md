@@ -2287,6 +2287,36 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   build keeps its reachable clock extern with `proc_exit` gated off. The
   probe grows 63 to 91 checks, all green. The spec and spec-zh chunk budgets
   track the page heal (35.01 / 35.28 KB gzip measured, 36 allowed).
+- The std reference gets a real page per unit, and stops linking out to
+  GitHub for its sources. `/std` is now the index: one card per unit —
+  name, path, the unit's own tagline, the count of its `pub fns` and
+  types — and each card is the relative link to the unit's generated
+  reference page at `/std/<unit>`. A unit's page is `rho doc`'s output
+  over that unit's source, generated at build time by prepare.mjs through
+  `@play-rho/cli/doc`'s generator (the same pipeline `rho doc` serves; a
+  parse diagnostic fails the build): every `pub fn` with its exact source
+  signature — type parameters included — in a monospace block under its
+  own `fn-<name>` anchor with the `///` doc comment rendered as prose, the
+  `pub struct`/`enum`/`trait` shapes with their fields, variants and
+  methods, the impl blocks, a sticky per-page outline over the sections,
+  and the unit's complete source — highlighted by the same highlighter the
+  code cards use — in a collapsible panel capped at 72vh, carrying the
+  exact text the reference was generated from. The GitHub source links are
+  gone from the std and api generators themselves, so they cannot come
+  back: the api page's per-unit sections now link each unit's own page,
+  and the unit pages' bodies carry no external link at all. Each unit page
+  ships its own title and meta description (generated per unit beside the
+  page; the zh taglines carry over from the std copy layer, so the two
+  surfaces cannot drift), enters the search index under its own URL, and
+  rides its own lazy route chunk carrying only that unit's data — 281.66
+  KB gzip across all 34 chunks, the heaviest (nn) 22.74, so a visit pays
+  one unit, never the library. Generating the data costs the build 29 ms
+  for all 34 units through `rho doc`. The site suite pins every unit page
+  against its source (one anchored entry per `pub fn`, no external link in
+  a generated body), the browser suite walks a unit page's sections, and
+  the budgets move only where measured: search-index 16 -> 20 (19.49
+  measured with the 34 pages' entries) and the new per-chunk ceilings
+  named above.
 
 ### Fixed
 

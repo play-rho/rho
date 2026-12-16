@@ -55,6 +55,8 @@ import { highlightToHtml } from "@play-rho/playground";
 import { listExamples } from "../../tools/examples.mjs";
 import { KERNELS as LAB_KERNELS } from "../../lab/common.mjs";
 import { BENCH_COPY } from "./src/assets/bench-copy.ts";
+import { STD_COPY } from "./src/assets/std-copy.ts";
+import { STD_UNIT_COPY } from "./src/assets/std-unit-copy.ts";
 
 const SITE = fileURLToPath(new URL("./", import.meta.url));
 const REPO = fileURLToPath(new URL("../../", import.meta.url));
@@ -543,59 +545,372 @@ function renderStyleMd(markdown) {
 }
 
 /* ------------------------------------------------------------------ */
-/* The std and api reference generators (the old build, ported)        */
+/* The std reference: the index, the per-unit pages and the api page   */
 /* ------------------------------------------------------------------ */
 
-function stdUnitsHtml(unitTaglines) {
-  const sections = [];
-  for (const unit of STD_UNITS) {
-    const text = readFileSync(join(STD, `${unit}.rho`), "utf8");
-    const lines = text.split("\n");
-    const headerLine = /^\/\/ (.+?) — (.+)$/.exec(lines[0]);
-    if (headerLine === null || headerLine[1] !== unit) {
-      throw new Error(`std/${unit}.rho does not open with a '// ${unit} — ...' tagline`);
-    }
-    let tagline = headerLine[2];
-    for (let j = 1; j < 3 && j < lines.length && lines[j].startsWith("// ") && !/[.!?]["']?$/.test(tagline); j++) {
-      tagline += ` ${lines[j].slice(3).trim()}`;
-    }
-    if (!/[.!?]["']?$/.test(tagline)) {
-      const cut = tagline.search(/[.!?]["']?\s/);
-      if (cut > 0) tagline = tagline.slice(0, cut + 1);
-    }
-    unitTaglines.set(unit, tagline);
-    const rows = [];
-    for (let i = 0; i < lines.length; i++) {
-      const match = /^pub fn (.+?) \{$/.exec(lines[i]);
-      if (match === null) continue;
-      let doc = "";
-      for (let j = i - 1; j >= 0 && /^\/\//.test(lines[j]) && !/^\/\/ -{4,}/.test(lines[j]); j--) {
-        doc = `${lines[j].replace(/^\/\/ ?/, "")}\n${doc}`;
-      }
-      const summary = esc(doc.trim().split("\n")[0] ?? "");
-      rows.push(
-        `<tr><td><code>${esc(`pub fn ${match[1]}`)}</code></td><td class="std-doc">${
-          summary === "" ? "" : summary
-        }</td></tr>`,
-      );
-    }
-    sections.push(
-      `<section class="std-unit" id="u-${unit}">\n` +
-        `  <h3><span class="std-name">${unit}</span><span class="std-path">std/${unit}.rho</span>` +
-        `<a class="std-source" href="https://github.com/play-rho/rho/blob/master/std/${unit}.rho" data-i18n="std.source.link">source ↗</a></h3>\n` +
-        `  <p class="std-desc" data-std-unit="${unit}">${esc(tagline)}</p>\n` +
-        (rows.length > 0
-          ? `  <div class="table-scroll"><table class="std-table">\n    ${rows.join("\n    ")}\n  </table></div>\n`
-          : `  <p class="std-desc" data-i18n="std.nofns">${esc(
-              "This unit exports no functions to a host; its functions serve other units.",
-            )}</p>\n`) +
-        `</section>`,
-    );
+/**
+ * The tagline a unit opens with: a `// <unit> — ...` header, continued onto
+ * the following comment lines until the sentence ends. This is the exact
+ * parse the site tests mirror against STD_COPY's `std.unit.<name>` keys.
+ */
+function unitTaglineOf(unit, text) {
+  const lines = text.split("\n");
+  const headerLine = /^\/\/ (.+?) — (.+)$/.exec(lines[0]);
+  if (headerLine === null || headerLine[1] !== unit) {
+    throw new Error(`std/${unit}.rho does not open with a '// ${unit} — ...' tagline`);
   }
-  return sections.join("\n");
+  let tagline = headerLine[2];
+  for (let j = 1; j < 3 && j < lines.length && lines[j].startsWith("// ") && !/[.!?]["']?$/.test(tagline); j++) {
+    tagline += ` ${lines[j].slice(3).trim()}`;
+  }
+  if (!/[.!?]["']?$/.test(tagline)) {
+    const cut = tagline.search(/[.!?]["']?\s/);
+    if (cut > 0) tagline = tagline.slice(0, cut + 1);
+  }
+  return tagline;
 }
 
-function apiSectionsHtml() {
+/**
+ * Everything the std pages are built from, per unit: the source, `rho doc`'s
+ * API document over it (the real compiler pipeline — parse diagnostics fail
+ * the build), the parsed tagline and the counts the index cards show.
+ */
+function stdUnitDocs() {
+  const started = performance.now();
+  const docs = new Map();
+  for (const unit of STD_UNITS) {
+    const source = readFileSync(join(STD, `${unit}.rho`), "utf8");
+    const doc = generateApiDoc(source, { name: unit, path: `std/${unit}.rho` });
+    if (doc.diagnostics.length > 0) {
+      throw new Error(
+        `std/${unit}.rho does not parse, so the std pages cannot document it:\n${doc.diagnostics
+          .map((d) => d.message)
+          .join("\n")}`,
+      );
+    }
+    const tagline = unitTaglineOf(unit, source);
+    docs.set(unit, {
+      source,
+      doc,
+      tagline,
+      fnCount: doc.functions.length,
+      typeCount: doc.structs.length + doc.enums.length + doc.traits.length,
+      implCount: doc.impls.length,
+      lines: source.split("\n").length,
+    });
+  }
+  console.log(
+    `  std api docs: ${STD_UNITS.length} units through rho doc in ${Math.round(performance.now() - started)} ms`,
+  );
+  return docs;
+}
+
+/** The /std index's unit cards: name, tagline, counts, one link per unit. */
+function stdIndexHtml(unitDocs) {
+  const fnsWord = STD_COPY.en["std.index.fns"];
+  const typesWord = STD_COPY.en["std.index.types"];
+  const cards = STD_UNITS.map((unit) => {
+    const { tagline, fnCount, typeCount } = unitDocs.get(unit);
+    return (
+      `<a class="std-unit-card" href="${unit}/">\n` +
+      `      <span class="std-unit-card-name">${unit}</span>\n` +
+      `      <span class="std-unit-card-path">std/${unit}.rho</span>\n` +
+      `      <span class="std-unit-card-desc" data-std-unit="${unit}">${esc(tagline)}</span>\n` +
+      `      <span class="std-unit-card-meta"><b>${fnCount}</b> <span data-i18n="std.index.fns">${esc(fnsWord)}</span>` +
+      (typeCount > 0
+        ? ` · <b>${typeCount}</b> <span data-i18n="std.index.types">${esc(typesWord)}</span>`
+        : "") +
+      `</span>\n` +
+      `    </a>`
+    );
+  });
+  return `<div class="std-units-index">\n    ${cards.join("\n")}\n  </div>`;
+}
+
+/** A doc-comment run as one paragraph of HTML (doc runs are prose). */
+function apiDocHtml(docText) {
+  if (docText === undefined || docText === "") return "";
+  return `<p class="api-doc">${esc(docText.replaceAll("\n", " ").replace(/\s+/g, " ").trim())}</p>`;
+}
+
+/**
+ * One documented item: its signature in a monospace block, its doc comment,
+ * and its members (a struct's fields, an enum's variants, a trait's or an
+ * impl's methods) — each with its own signature line and doc comment.
+ */
+function apiItemHtml(id, signature, docText, members = []) {
+  const parts = [`<pre class="api-sign"><code>${esc(signature)}</code></pre>`];
+  const doc = apiDocHtml(docText);
+  if (doc !== "") parts.push(doc);
+  const memberLines = members.map((member) => {
+    const memberDoc =
+      member.doc !== undefined && member.doc !== ""
+        ? `<span class="api-mem-doc">${esc(member.doc.replaceAll("\n", " ").replace(/\s+/g, " ").trim())}</span>`
+        : "";
+    return `<li><code>${esc(member.signature)}</code>${memberDoc}</li>`;
+  });
+  if (memberLines.length > 0) parts.push(`<ul class="api-members">\n${memberLines.join("\n")}\n</ul>`);
+  return `<article class="api-item" id="${id}">\n${parts.join("\n")}\n</article>`;
+}
+
+/** One section of a unit page: heading (bilingual label) plus its items. */
+function apiSectionHtml(id, labelKey, itemsHtml) {
+  return (
+    `<section class="std-api-section" id="${id}">\n` +
+    `      <h2 data-i18n="${labelKey}">${esc(STD_UNIT_COPY.en[labelKey])}</h2>\n` +
+    `      ${itemsHtml}\n` +
+    `    </section>`
+  );
+}
+
+/**
+ * One unit's reference page body: a head (name, path, tagline, counts), a
+ * sticky table of contents, the generated reference sections, and the
+ * unit's complete highlighted source in a collapsible panel. Everything on
+ * the page is generated from the unit source through rho doc and the same
+ * highlighter the code cards use.
+ */
+function stdUnitBodyHtml(unit, info) {
+  const { doc, fnCount, typeCount, implCount, lines } = info;
+
+  const headMeta = [
+    fnCount > 0
+      ? `<b>${fnCount}</b> <span data-i18n="std-unit.fns.count">${esc(STD_UNIT_COPY.en["std-unit.fns.count"])}</span>`
+      : undefined,
+    typeCount > 0
+      ? `<b>${typeCount}</b> <span data-i18n="std-unit.types.count">${esc(STD_UNIT_COPY.en["std-unit.types.count"])}</span>`
+      : undefined,
+    implCount > 0
+      ? `<b>${implCount}</b> <span data-i18n="std-unit.impls.count">${esc(STD_UNIT_COPY.en["std-unit.impls.count"])}</span>`
+      : undefined,
+    `<b>${lines}</b> <span data-i18n="std-unit.lines">${esc(STD_UNIT_COPY.en["std-unit.lines"])}</span>`,
+  ]
+    .filter((part) => part !== undefined)
+    .join(` · `);
+
+  // The page's sections, in order: the surface that is not empty, then the
+  // source panel. Each entry carries its toc label and count.
+  const sections = [];
+  if (fnCount > 0) {
+    sections.push({
+      id: "functions",
+      labelKey: "std-unit.functions",
+      count: fnCount,
+      html: doc.functions.map((fn) => apiItemHtml(`fn-${fn.name}`, fn.signature, fn.doc)).join("\n"),
+    });
+  }
+  const typeItems = [
+    ...doc.structs.map((item) =>
+      apiItemHtml(
+        `type-${item.name}`,
+        item.signature,
+        item.doc,
+        item.fields.map((f) => ({ signature: `${f.name}: ${f.type}` })),
+      ),
+    ),
+    ...doc.enums.map((item) =>
+      apiItemHtml(
+        `type-${item.name}`,
+        item.signature,
+        item.doc,
+        item.variants.map((v) => ({
+          signature: v.payload.length > 0 ? `${v.name}(${v.payload.join(", ")})` : v.name,
+        })),
+      ),
+    ),
+    ...doc.traits.map((item) => apiItemHtml(`type-${item.name}`, item.signature, item.doc, item.methods)),
+  ];
+  if (typeItems.length > 0) {
+    sections.push({ id: "types", labelKey: "std-unit.types", count: typeCount, html: typeItems.join("\n") });
+  }
+  if (implCount > 0) {
+    sections.push({
+      id: "impls",
+      labelKey: "std-unit.impls",
+      count: implCount,
+      html: doc.impls
+        .map((item, at) => apiItemHtml(`impl-${at + 1}`, item.name, item.doc, item.methods))
+        .join("\n"),
+    });
+  }
+  if (sections.length === 0) {
+    // A unit that exports nothing pub: say so where the reference would be.
+    sections.push({
+      id: "surface",
+      labelKey: "std-unit.functions",
+      count: undefined,
+      html: `<p class="std-desc" data-i18n="std-unit.nofns">${esc(STD_UNIT_COPY.en["std-unit.nofns"])}</p>`,
+    });
+  }
+  sections.push({
+    id: "source",
+    labelKey: "std-unit.source",
+    count: undefined,
+    html:
+      `<p class="std-desc" data-i18n="std-unit.source.note">${esc(STD_UNIT_COPY.en["std-unit.source.note"])}</p>\n` +
+      `      <details class="std-src">\n` +
+      `        <summary>std/${unit}.rho · ${lines} <span data-i18n="std-unit.lines">${esc(STD_UNIT_COPY.en["std-unit.lines"])}</span></summary>\n` +
+      `        <pre class="code std-src-code"><code>${highlightToHtml(compiler, info.source)}</code></pre>\n` +
+      `      </details>`,
+  });
+
+  const sectionsHtml = sections
+    .map((section) => apiSectionHtml(section.id, section.labelKey, section.html))
+    .join("\n");
+  const toc = sections
+    .map(
+      (section) =>
+        `<a href="#${section.id}"><span data-i18n="${section.labelKey}">${esc(STD_UNIT_COPY.en[section.labelKey])}</span>` +
+        (section.count !== undefined ? ` <b>${section.count}</b>` : "") +
+        `</a>`,
+    )
+    .join("\n          ");
+
+  return (
+    `<section class="page-head">\n` +
+    `      <div class="wrap">\n` +
+    `        <p class="eyebrow" data-i18n="std-unit.eyebrow">${esc(STD_UNIT_COPY.en["std-unit.eyebrow"])}</p>\n` +
+    `        <h1 class="std-unit-title"><span class="std-name">${unit}</span><span class="std-unit-path">std/${unit}.rho</span></h1>\n` +
+    `        <p class="lede" data-i18n="std-unit.tagline.${unit}">${esc(info.tagline)}</p>\n` +
+    `        <p class="std-unit-meta">${headMeta}</p>\n` +
+    `        <div class="actions">\n` +
+    `          <a class="btn" href="../" data-i18n="std-unit.back">${esc(STD_UNIT_COPY.en["std-unit.back"])}</a>\n` +
+    `          <a class="btn btn-primary" href="#${sections[0].id}" data-i18n="std-unit.reference">${esc(STD_UNIT_COPY.en["std-unit.reference"])}</a>\n` +
+    `        </div>\n` +
+    `      </div>\n` +
+    `    </section>\n` +
+    `    <div class="wrap std-unit-layout">\n` +
+    `      <nav class="std-unit-toc" aria-label="${esc(STD_UNIT_COPY.en["std-unit.toc.aria"])}" data-i18n-attr="aria-label:std-unit.toc.aria">\n` +
+    `          ${toc}\n` +
+    `      </nav>\n` +
+    `      <div class="std-unit-body">\n` +
+    `        ${sectionsHtml}\n` +
+    `      </div>\n` +
+    `    </div>`
+  );
+}
+
+/**
+ * Write everything the /std/<unit> routes are, generated from the unit
+ * sources: one body per unit (app/data/generated/std-api/<unit>.json), the
+ * pages' per-unit copy layer (title, meta and tagline keys, with the zh
+ * taglines carried over from STD_COPY), the route table's std entries, and
+ * one page module per unit — the module the router loads for /std/<unit>,
+ * carrying exactly that unit's data on its own route chunk.
+ */
+function writeStdUnitPages(unitDocs) {
+  const apiDir = join(GENERATED, "std-api");
+  mkdirSync(apiDir, { recursive: true });
+  mkdirSync(join(SITE, "app", "pages", "std-units"), { recursive: true });
+
+  const copyEn = {};
+  const copyZh = {};
+  const routeEntries = [];
+  for (const unit of STD_UNITS) {
+    const info = unitDocs.get(unit);
+    const title = `std/${unit} — the rho standard library`;
+    const meta = `${info.tagline} This page is the unit's generated reference: every pub function with its signature and doc comment, its types and impl blocks, and the unit's full source.`;
+    const zhTitle = `std/${unit} — rho 标准库`;
+    const zhTagline = STD_COPY.zh[`std.unit.${unit}`];
+    if (zhTagline === undefined || zhTagline.trim() === "") {
+      throw new Error(`STD_COPY's zh dictionary lost the std.unit.${unit} tagline`);
+    }
+    const zhMeta = `${zhTagline} 本页是该单元自动生成的参考页：每个 pub 函数连同签名与文档注释、类型与实现，以及单元的完整源码。`;
+    copyEn[`std-unit.title.${unit}`] = title;
+    copyEn[`std-unit.meta.${unit}`] = meta;
+    copyEn[`std-unit.tagline.${unit}`] = info.tagline;
+    copyZh[`std-unit.title.${unit}`] = zhTitle;
+    copyZh[`std-unit.meta.${unit}`] = zhMeta;
+    copyZh[`std-unit.tagline.${unit}`] = zhTagline;
+
+    writeFileSync(
+      join(apiDir, `${unit}.json`),
+      `${JSON.stringify({ mainClass: "", body: stdUnitBodyHtml(unit, info) })}\n`,
+    );
+
+    const moduleId = `pages/std-units/unit-${unit}.tsx`;
+    routeEntries.push([`std/${unit}`, moduleId]);
+    const pageModule = [
+      `// Generated by prepare.mjs from std/${unit}.rho — do not edit.`,
+      `//`,
+      `// The route module for /std/${unit}: one per unit, carrying that unit's`,
+      `// generated reference body (app/data/generated/std-api/${unit}.json, built`,
+      `// by rho doc from the unit's own source) on its own route chunk. The`,
+      `// shared frame and copy layers live in the site's sources.`,
+      ``,
+      `import { StdUnitPage } from "../std-unit";`,
+      `import { STD_UNIT_COPY } from "../../../src/assets/std-unit-copy";`,
+      `import { STD_UNIT_PAGES_COPY } from "../../data/generated/std-unit-copy";`,
+      `import { registerCopy } from "../../../src/assets/i18n";`,
+      `import data from "../../data/generated/std-api/${unit}.json";`,
+      ``,
+      `// Registered at module scope so the prerendered chrome (topbar, footer,`,
+      `// meta) renders the page's full copy.`,
+      `registerCopy(STD_UNIT_COPY);`,
+      `registerCopy(STD_UNIT_PAGES_COPY);`,
+      ``,
+      `export function meta() {`,
+      `  return [`,
+      `    { title: STD_UNIT_PAGES_COPY.en["std-unit.title.${unit}"] },`,
+      `    {`,
+      `      name: "description",`,
+      `      content: STD_UNIT_PAGES_COPY.en["std-unit.meta.${unit}"],`,
+      `      "data-i18n-attr": "content:std-unit.meta.${unit}",`,
+      `    },`,
+      `  ];`,
+      `}`,
+      ``,
+      `export default function StdUnit${unit.charAt(0).toUpperCase()}${unit.slice(1)}() {`,
+      `  return <StdUnitPage unit="${unit}" body={data} />;`,
+      `}`,
+      ``,
+    ].join("\n");
+    writeFileSync(join(SITE, "app", "pages", "std-units", `unit-${unit}.tsx`), pageModule);
+  }
+
+  writeFileSync(
+    join(GENERATED, "std-unit-copy.ts"),
+    [
+      `// Generated by prepare.mjs from std/*.rho, src/assets/std-copy.ts and`,
+      `// src/assets/std-unit-copy.ts — do not edit.`,
+      `//`,
+      `// The /std/<unit> pages' per-unit copy layer: the page title, the meta`,
+      `// description and the tagline, one triple per unit. The English taglines`,
+      `// are the ones prepare.mjs parses out of the units' own headers (the same`,
+      `// texts STD_COPY carries for the index page, which the site tests pin to`,
+      `// the sources); the Chinese taglines are carried over from STD_COPY's zh`,
+      `// dictionary, so the two surfaces cannot disagree. Titles and metas are`,
+      `// the formulaic frames around those taglines.`,
+      ``,
+      `import type { Copy } from "../../../src/assets/i18n.js";`,
+      ``,
+      `export const STD_UNIT_PAGES_COPY: Copy = {`,
+      `  en: ${JSON.stringify(copyEn, null, 2).replaceAll("\n", "\n  ")},`,
+      ``,
+      `  zh: ${JSON.stringify(copyZh, null, 2).replaceAll("\n", "\n  ")},`,
+      `};`,
+      ``,
+    ].join("\n"),
+  );
+
+  writeFileSync(
+    join(GENERATED, "std-routes.ts"),
+    [
+      `// Generated by prepare.mjs — do not edit.`,
+      `//`,
+      `// The route table's std unit entries: one route per unit, pointing at the`,
+      `// generated page module the route renders (app/pages/std-units/). The`,
+      `// route table (app/routes.ts) and the prerender list`,
+      `// (react-router.config.ts) both read this, so the router can only ever`,
+      `// prerender pages this build generated.`,
+      ``,
+      `export const STD_UNIT_ROUTES: ReadonlyArray<readonly [string, string]> = ${JSON.stringify(routeEntries)};`,
+      ``,
+    ].join("\n"),
+  );
+}
+
+function apiSectionsHtml(unitDocs) {
   const rowHtml = (signature, docText, members = []) => {
     const parts = [];
     if (docText !== undefined && docText !== "") parts.push(esc(docText.replaceAll("\n", " ")));
@@ -637,15 +952,7 @@ function apiSectionsHtml() {
   const unitSections = [];
   const toc = [`<a href="#u-builtins">builtins</a>`];
   for (const unit of STD_UNITS) {
-    const source = readFileSync(join(STD, `${unit}.rho`), "utf8");
-    const doc = generateApiDoc(source, { name: unit, path: `std/${unit}.rho` });
-    if (doc.diagnostics.length > 0) {
-      throw new Error(
-        `std/${unit}.rho does not parse, so the api page cannot document it:\n${doc.diagnostics
-          .map((d) => d.message)
-          .join("\n")}`,
-      );
-    }
+    const { doc } = unitDocs.get(unit);
     const rows = [
       ...doc.functions,
       ...doc.structs,
@@ -656,7 +963,7 @@ function apiSectionsHtml() {
     unitSections.push(
       `<section class="std-unit" id="u-${unit}">\n` +
         `  <h3><span class="std-name">${unit}</span><span class="std-path">std/${unit}.rho</span>` +
-        `<a class="std-source" href="https://github.com/play-rho/rho/blob/master/std/${unit}.rho" data-i18n="std.source.link">source ↗</a></h3>\n` +
+        `<a class="std-source" href="../std/${unit}/" data-i18n="std.source.link">unit page ↗</a></h3>\n` +
         (rows.length > 0
           ? tableHtml(rows)
           : `  <p class="std-desc" data-i18n="api.nofns">This unit exports nothing pub to an importer; its functions serve other units.</p>\n`) +
@@ -1111,6 +1418,13 @@ function benchMachineHtml(baseline) {
   writeFileSync(join(GENERATED, "changelog-zh.json"), `${JSON.stringify({ body: zhBody })}\n`);
 }
 
+/* The std pages' shared data: every unit's source once, through rho doc's
+   generator (the real compiler pipeline; parse diagnostics fail the build),
+   plus the tagline and the counts the index cards and the unit pages show.
+   The api page's sections, the /std index and the per-unit pages all read
+   this one map. */
+const unitDocs = stdUnitDocs();
+
 /* The API reference page: `rho doc`'s generator runs over every std unit's
    source at build time. */
 {
@@ -1118,7 +1432,7 @@ function benchMachineHtml(baseline) {
   for (const marker of ["<!-- @api-toc -->", "<!-- @api-builtins -->", "<!-- @api-units -->"]) {
     if (!data.body.includes(marker)) throw new Error(`the api page has no ${marker} marker`);
   }
-  const api = apiSectionsHtml();
+  const api = apiSectionsHtml(unitDocs);
   pages.set("api", {
     ...data,
     body: data.body
@@ -1128,21 +1442,20 @@ function benchMachineHtml(baseline) {
   });
 }
 
-/* The std reference: one section per unit, generated from the sources. */
+/* The std reference: the index page (one card per unit, linking the unit's
+   own page) plus everything the /std/<unit> pages are — bodies, per-unit
+   copy, route entries and page modules, all generated from the sources. */
 {
   const data = pages.get("std");
-  const unitTaglines = new Map();
-  if (!data.body.includes("<!-- @std-units -->") || !data.body.includes("<!-- @std-toc -->")) {
+  if (!data.body.includes("<!-- @std-units -->")) {
     throw new Error("the std page is missing its markers");
   }
-  const unitsHtml = stdUnitsHtml(unitTaglines);
-  const toc = [...unitTaglines.keys()].map((unit) => `<a href="#u-${unit}">${unit}</a>`).join("");
+  const unitsHtml = stdIndexHtml(unitDocs);
   pages.set("std", {
     ...data,
-    body: data.body
-      .replace("<!-- @std-units -->", unitsHtml)
-      .replace("<!-- @std-toc -->", toc),
+    body: data.body.replace("<!-- @std-units -->", unitsHtml),
   });
+  writeStdUnitPages(unitDocs);
 }
 
 /* The style guide page (/spec/style): spec/style.md rendered into the
