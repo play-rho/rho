@@ -202,7 +202,7 @@ One defined table, documented, with a round-trip test per cell.
 - [ ] **Buffers and primitive arrays.** Two modes, chosen per parameter: a copy, which is
   safe; and a zero-copy typed-array view over the module's memory, which is fast. Views are
   valid until a call that may grow memory; the glue tracks growth and re-creates views.
-  *(partial — `Bytes` and `Array[byte]` cross by copy or as zero-copy views (`[web.views]`, growth-detach and release laws pinned); typed arrays of other element widths are not boundary kinds yet.)*
+  *(partial — `Bytes` and `Array[byte]` cross by copy or as zero-copy views (`[web.views]`, growth-detach and release laws pinned), and the typed scalar arrays `Array[i32]`/`Array[i64]`/`Array[f32]`/`Array[f64]`/`Array[bool]`/`Array[char]` cross by copy (rho_abi kinds 8..13; plain-array-or-typed-array in, fresh typed array out; nested in composites; the export-side only — externs keep the flat set). The view mode does not cover the typed scalar arrays yet — a view result would be the exact typed class over the payload region (`Float32Array` at the 8-byte-aligned data pointer), a natural next step.)*
 - [ ] **Records and variants.** A struct becomes a plain object, field by field, nested
   included. An enum becomes a tagged object (variant name plus payload), or a string for
   variants without payload. A tuple becomes a fixed-length array.
@@ -214,13 +214,16 @@ One defined table, documented, with a round-trip test per cell.
 - [ ] **Collections.** Arrays of non-primitives, maps and sets convert to their JavaScript
   counterparts by copy. Large or frequently used collections should cross as handles (next
   item) instead.
+  *(partial — the typed scalar arrays (`Array` of i32, i64, f32, f64, bool, char) cross by copy, one boundary kind per element type (rho_abi 8..13), plain-array-or-typed-array in, a fresh typed array out, nested in composites included; `Array[string]` and the other heap-element collections, maps and sets have no element-by-element mapping yet — their elements are heap objects the copy would have to walk and convert, a layer the buffer kinds do not need.)*
 - [ ] **Handles.** A value that must not be copied — a large buffer, stateful object,
   closure or trait object — crosses as a handle: a JavaScript object wrapping the pointer,
   with methods, an explicit release method, `Symbol.dispose` support, and a
   `FinalizationRegistry` fallback. Its generated type is a class or interface.
+  *(design row, audited 2026-12-17 — NOT mechanical today: the pieces a handle needs do not exist yet on the crossing surface. What exists: struct values are heap objects (one pointer, the same i32 the boundary already carries), and the section's shape records name every field, so a host COULD hold the pointer. What is missing: (1) method dispatch — a handle is only useful with methods (`grid.sum()`), and no method crosses the boundary yet (§2.2 keeps externs and exports to free functions; impl methods are not exported), so the host would hold a bare pointer with free functions taking it back; (2) a lifetime law — today every struct crossing is copied out and released in the same call, so no host-held pointer ever outlives a call and the RC pass never sees a host-held reference; a handle needs an explicit `release(handle)` export (the glue's view-release machinery is the precedent — `VIEWS` keyed by the wrapped object, one `rho_abi_free`), plus the "handle invalid after release / after any call that freed it" detection. Sketch when picked up: export a `pub fn` per method taking the handle as its first parameter (free functions today), the glue wrapping them into a class whose methods close over the handle; `release` rides the existing view-release law; `FinalizationRegistry` is the fallback once the explicit law holds. The class surface is generated from the same shape records the composites already carry.)*
 - [ ] **Callbacks into rho.** A JavaScript function passed where rho expects a function type
   becomes a callable rho function value. A rho closure passed out is callable from
   JavaScript, and its captured environment stays alive until the handle is released.
+  *(design row, audited 2026-12-17 — one direction crosses TODAY, the other is the real row. Works now, pinned end to end in the web-arrays suite: a JS comparator supplied through a scalar `extern` drives a rho insertion sort, called N times mid-call — JS INTO rho via the import table, scalars only, no re-entry (the JS callback does not call back into the module). The uncrossed direction — a rho closure OUT, callable from JS — is architectural for two reasons. (1) No fn-value boundary kind: fn types exist in the language (`(A, B) -> R` params, closure objects with a funcref table slot at +12 and captures from +16) and the grammar already parses fn-typed extern params as a parse error, so nothing lies about them — but `boundaryAbiValue` refuses them, and an honest kind would carry the full signature in the section. (2) Calling back needs a trampoline: a closure object is called through `call_indirect` on its table slot, so a generic exported `rho_abi_invoke(handle, args...) -> ret` per signature is mechanically writable (the slot is IN the object), but the host-held handle needs a module-side registration table (hidden runtime state the emitter would own — the drop stack is the precedent), an RC law for "alive until released" (the export side's ownership law read backwards), and a re-entrancy law: when rho calls OUT to a JS extern and that extern calls back IN, the trap-record and depth globals are single cells the nested call would clobber (main's prologue resets depth; a mid-call re-entry today corrupts nothing only because nothing re-enters). Sketch when picked up: kind 14 `fn` carrying the signature; exports/parameters spell handles (a `number`); two builtins, `callbackRegister(fnValue) -> i32` (moves the closure into a hidden table at strong RC 1, returns the index) and an exported `rho_abi_invoke`/`callbackRelease` pair; the glue's `.d.ts` spells the closure as a JS function wrapper closing over the handle; the end-to-end claim is the mission's `sortWithComparator` — rho passes a comparator, JS sorts a JS array with it. Each sub-piece (kind, table, invoke, re-entrancy) should land behind its own round-trip test; the re-entrancy law is the gate — if a nested call cannot be made safe without widening the trap record, the invoke path stays "host-driven only" (no callbacks during an extern) and says so.)*
 - [ ] **JavaScript references inside rho.** A type for opaque JavaScript values (an event
   target, an `AudioNode`, a canvas) that rho can store in its own data structures and use
   through declared members, without any garbage-collected wasm objects.
@@ -1042,8 +1045,10 @@ every entry is already registered above; this list only orders it.
    production-ready gate listing.
 5. Engine breadth — §2.4/§11: the Firefox and Safari interop legs, the JSC and
    SpiderMonkey lab legs, and §7's published engine matrix.
-6. Boundary growth — §2.1: handles, callbacks into rho, collections by copy — the
-   cells that make a rho package feel native from TypeScript.
+6. Boundary growth — §2.1: handles, callbacks into rho — the
+   cells that make a rho package feel native from TypeScript. Collections by copy (the
+   typed scalar arrays) landed 2026-12-17; the remaining cells carry design rows in
+   §2.1.
 
 ## production-readiness gaps (2026-12-17)
 

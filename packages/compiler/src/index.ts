@@ -273,8 +273,8 @@ export { emitWasm } from "./wasm/emit.js";
 export type { EmitOptions } from "./wasm/emit.js";
 export { instantiateRho, wasiImports, RhoExit, RhoOOM, RhoAbiMismatch, RhoSimdUnsupported, simdSupported, readRhoAbiVersion, RHO_ABI_VERSION, RHO_CLOCK_NAMESPACE, rhoClockImports, rhoClockGroupFor } from "./host.js";
 export type { WasiWrite, WasiRead, HostImports } from "./host.js";
-export { readRhoAbi, RHO_SCALAR_TS_TYPES, RHO_RICH_TS_TYPES, rhoValueTsType, boundaryAbiValue, ABI_VALUE_KIND_CODES, isObjectValue } from "./abi.js";
-export type { RhoAbi, RhoAbiExport, RhoAbiImport, RhoAbiValueType, RhoAbiValueKind, RhoAbiStructField, RhoAbiEnumVariant, RhoAbiObjectKind } from "./abi.js";
+export { readRhoAbi, RHO_SCALAR_TS_TYPES, RHO_RICH_TS_TYPES, RHO_ARRAY_TS_TYPES, rhoValueTsType, boundaryAbiValue, ABI_VALUE_KIND_CODES, isObjectValue, isArrayValue } from "./abi.js";
+export type { RhoAbi, RhoAbiExport, RhoAbiImport, RhoAbiValueType, RhoAbiValueKind, RhoAbiStructField, RhoAbiEnumVariant, RhoAbiObjectKind, RhoAbiArrayKind } from "./abi.js";
 export { generateDeclarations, walkDeclarableMethods, tsParamName, TS_IDENTIFIER, TS_RESERVED, rhoTsNames, rhoTsPrefix } from "./dts.js";
 export type { DeclarationResult, DeclarationOptions, DeclarationWalkOptions, DeclaredMethodShape, RhoTsNames } from "./dts.js";
 export {

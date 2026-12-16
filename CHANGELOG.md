@@ -7,6 +7,44 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- **Collections by copy** — the typed scalar arrays cross the JavaScript
+  boundary as parameters and results. `Array[i32]`, `Array[i64]`,
+  `Array[f32]`, `Array[f64]`, `Array[bool]` and `Array[char]` ride the same
+  `rho_abi_alloc`/`rho_abi_free` pointer/length contract as the byte kinds,
+  each element kind its own boundary kind code (rho_abi 8..13) that tells
+  the allocator the slot width (4-byte word slots for i32/f32/bool/char,
+  8-byte slots for i64/f64, all under the shared scalar-array tag) and the
+  glue the JS element law. A parameter takes the plain JS array or the exact
+  typed-array class (`number[] | Int32Array`, `bigint[] | BigInt64Array`,
+  `boolean[]` for bool — JS has no boolean typed array); every element of a
+  plain array is validated before anything allocates, and a wrong element is
+  a `TypeError` naming the parameter and the element index. A result comes
+  back as a fresh typed array the host owns (`Int32Array`, `Float32Array`,
+  `Float64Array`, `BigInt64Array`, `Uint32Array` for code points,
+  `boolean[]` for bool), copied out of module memory before the result
+  object is released — never a view. The arrays cross nested inside the
+  composite kinds too (a struct field of `Array[i32]` builds, validates
+  element-wise with pointed paths like `grid.data[2]`, and reads back). The
+  generated `.d.ts` spells the union on parameters and the exact class on
+  results; the checker's export wording names the new set, and the extern
+  side keeps the flat scalar/buffer set for now (the typed arrays are
+  export-side only — an extern's array parameter would hand the host a
+  borrowed strided view and its array result would ask the host to fill
+  one, both valid future mappings). Pinned end to end: a dedicated
+  web-arrays suite (round-trips per kind, empty arrays, 2M-element arrays
+  crossing a memory growth, pointed refusals, nested cells, the extern
+  rejections), the two-library strict-TypeScript proof extended with
+  `Int32Array`/`Float32Array` signatures, and seven claimcheck boundary
+  probes driving the raw protocol by hand with the leak counter.
+- **A JS comparator drives a rho sort, end to end** — the callback
+  direction that crosses today: rho's exported insertion sort calls a
+  host-supplied JavaScript comparator N times mid-call through a scalar
+  `extern`, and the generated glue passes the JS function through
+  unwrapped. Pinned in the web-arrays suite with both a comparator and a
+  descender driving the same module. The opposite direction — a rho closure
+  crossing OUT as something JS can call — stays a design row in todo.md
+  (fn values have no boundary kind yet; the honest shape is a handle-table
+  flavor, sketched there).
 - Nine showcased programs take `examples/` to full standard-library
   coverage — one example per previously unexampled unit, each with
   verified `// expect:`/`// expect-print:` headers, a gallery card with
