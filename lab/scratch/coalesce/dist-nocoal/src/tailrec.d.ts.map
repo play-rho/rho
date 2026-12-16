@@ -1,0 +1,1 @@
+{"version":3,"file":"tailrec.d.ts","sourceRoot":"","sources":["../../src/tailrec.ts"],"names":[],"mappings":"AAAA;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;GAsDG;AAEH,OAAO,EAA4B,QAAQ,EAAE,MAAM,SAAS,CAAC;AAW7D,MAAM,WAAW,aAAa;IAC5B,iEAAiE;IACjE,WAAW,EAAE,MAAM,EAAE,CAAC;CACvB;AA8cD;;;;;GAKG;AACH,wBAAgB,sBAAsB,CAAC,MAAM,EAAE,QAAQ,GAAG,aAAa,CAMtE"}

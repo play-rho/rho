@@ -1,0 +1,738 @@
+/**
+ * Mid-level IR for rho.
+ *
+ * Design: every value lives in an IR local slot (mirrored 1:1 by a Wasm local).
+ * Instructions either produce into a slot, consume a slot (ownership transfer),
+ * borrow a slot (read without taking ownership), or manage reference counts.
+ * Heap-typed slots carry owned references; the dedicated `rc-insert` pass makes
+ * ownership explicit by inserting `Dup` / `Drop` style instructions which are
+ * then verified by `verifyRcBalance`.
+ *
+ * Heap object layout (little endian):
+ *   +0  strong_rc: u32
+ *   +4  weak_rc:   u32
+ *   +8  type_tag:  u32   (0 = string, otherwise the struct/enum type id)
+ *   +12 payload:
+ *     - struct fields (each aligned)
+ *     - enum: variant_tag: u32 at +12, payload slots packed from +16
+ *       (each slot aligned by its wasm type)
+ *     - string: len: u32 at +12, cap: u32 at +16, UTF-8 bytes at +20
+ */
+import { ClosureDef, EnumDef, RhoType, SimdLanes, StructDef, WasmVal } from "./types.js";
+import { Span } from "./span.js";
+export type IrWasmType = WasmVal;
+/** A scalar piece of an interpolation: formatted straight into the concat result buffer. */
+export type InterpPieceKind = "str" | "i32" | "byte" | "i64" | "char";
+export interface IrLocal {
+    index: number;
+    /** User variable name, or a debug label for compiler temporaries. */
+    name?: string;
+    type: RhoType;
+    wasm: WasmVal | "none";
+    heap: boolean;
+    isParam: boolean;
+    isTemp: boolean;
+}
+/**
+ * `shr_s` is the arithmetic (sign-propagating) right shift used by i32/i64;
+ * `shr_u` is the logical (zero-filling) shift used by `byte`, whose values are
+ * unsigned 8-bit. `shl` wraps like wasm: the shift count is taken modulo the
+ * width of the left operand (32 or 64 bits).
+ *
+ * `fmin` / `fmax` / `copysign` are the float-only operations of the f32/f64
+ * method surface (never produced by rho's `+ - * / %` operator lowering): they
+ * carry the wasm NaN law — if either operand is NaN, the result is NaN (the
+ * left operand's payload wins, quieted when the input was signaling); and the
+ * wasm zero law — `fmin(+0, -0) = -0`, `fmax(+0, -0) = +0`. They are not in
+ * `isCommutativeBinop`: swapping the operands can permute which NaN payload
+ * propagates, so the emitter keeps the written order.
+ */
+/**
+ * The SIMD operators of the std/simd surface, one wasm SIMD instruction each.
+ * The lane family is part of the operator name so the (op, wasm "v128") pair
+ * stays self-describing. `f32x4_*` follow the per-lane IEEE laws of their
+ * scalar twins (`f32x4_min`/`f32x4_max` are `fmin`/`fmax`'s NaN/zero law,
+ * per lane); `i32x4_add`/`sub`/`mul` wrap per lane like scalar i32; the bit
+ * ops map to the lane-blind `v128.and`/`or`/`xor` instructions. Like the
+ * scalar ops, they are never produced by rho's `+ - * /` operator lowering —
+ * only by the std/simd method surface.
+ */
+export type SimdBinOp = "f32x4_add" | "f32x4_sub" | "f32x4_mul" | "f32x4_div" | "f32x4_min" | "f32x4_max" | "i32x4_add" | "i32x4_sub" | "i32x4_mul" | "i32x4_and" | "i32x4_or" | "i32x4_xor";
+export type IrBinOp = "add" | "sub" | "mul" | "div" | "rem" | "and" | "or" | "xor" | "shl" | "shr_s" | "shr_u" | "fmin" | "fmax" | "copysign" | "eq" | "ne" | "lt" | "le" | "gt" | "ge" | SimdBinOp;
+/**
+ * `not` is boolean complement (i32). `neg` is numeric negation. The remaining
+ * six are the float rounding/math intrinsics of the f32/f64 method surface,
+ * each exactly one wasm instruction:
+ * - `sqrt`: correctly rounded IEEE square root (NaN in -> canonical NaN out,
+ *   negative operand -> NaN),
+ * - `abs`: clears the sign bit (abs(-0.0) = +0.0, abs(NaN) = |payload| NaN),
+ * - `floor` / `ceil` / `trunc`: toward -inf / +inf / 0, preserving +-0,
+ * - `nearest`: round-half-to-even (the wasm instruction — 2.5 to 2, 3.5 to 4,
+ *   -0.5 to -0; NOT JavaScript's Math.round).
+ */
+export type IrUnOp = "neg" | "not" | "sqrt" | "abs" | "floor" | "ceil" | "trunc" | "nearest";
+/**
+ * Per-argument Wasm type conversion for `call`, used when an argument local's
+ * Wasm type differs from the callee parameter. The hash-table runtime takes
+ * 64-bit keys as two i32 halves, so an i64 key local is split by the emitter:
+ * - "lo32": take the low 32 bits of an i64 local (i32.wrap_i64)
+ * - "hi32": take the high 32 bits of an i64 local (i64.shr_u 32, i32.wrap_i64)
+ * - "ext64": zero-extend an i32 local to i64 (i64.extend_i32_u)
+ */
+export type IrArgConv = "lo32" | "hi32" | "ext64" | "f32bits" | "bitsf32";
+export interface IrFieldInit {
+    offset: number;
+    /** Local slot holding the field value; consumed by this instruction. */
+    src: number;
+    wasm: WasmVal;
+}
+export interface IrEnumPayload {
+    /** Index of the payload slot within the variant (parallel to VariantLayout.slots). */
+    slot: number;
+    offset: number;
+    src: number;
+    wasm: WasmVal;
+}
+/** One capture value stored into a closure object at creation. */
+export interface IrClosureCapture {
+    /** Byte offset of the capture slot inside the closure object. */
+    offset: number;
+    /** Local slot holding the value; consumed by this instruction. */
+    src: number;
+    wasm: WasmVal;
+}
+export type IrInstr = {
+    k: "const";
+    dst: number;
+    wasm: IrWasmType;
+    value: number | bigint;
+}
+/**
+ * Load a string literal as a static-pool reference. The pool object's
+ * strong-rc header carries the immortal sentinel (see lower.ts), so the
+ * runtime treats dup/drop on it as no-ops and never frees or mutates it;
+ * the RC discipline here is unchanged — the slot is owned, consumed, and
+ * dropped like any heap value, and those drops are runtime no-ops.
+ */
+ | {
+    k: "loadStaticString";
+    dst: number;
+    dataOffset: number;
+    len: number;
+}
+/**
+ * Concatenate two or more strings in one step: one total-size pass, one
+ * allocation, one copy per piece. Every string piece is consumed (its
+ * reference released); static pieces are copied as plain bytes.
+ *
+ * `pieceKinds` marks scalar pieces: their value rides the piece slot and is
+ * formatted straight into the result buffer (no intermediate heap string,
+ * nothing to consume). Absent `pieceKinds` means every piece is a string —
+ * the shape every pre-fast-path lowering produces.
+ */
+ | {
+    k: "concatN";
+    dst: number;
+    pieces: number[];
+    pieceKinds?: InterpPieceKind[];
+} | {
+    k: "allocStruct";
+    dst: number;
+    typeId: number;
+    size: number;
+    fields: IrFieldInit[];
+} | {
+    k: "allocEnum";
+    dst: number;
+    typeId: number;
+    size: number;
+    variantTag: number;
+    payloads: IrEnumPayload[];
+}
+/**
+ * Allocate a closure object: header + type tag (the ClosureDef typeId) +
+ * table slot of the hoisted body at +12, then the captures. Every capture
+ * value is consumed. Value captures were copied/dup'd into their temp by the
+ * lowerer; struct/enum captures arrive via a storeLocal that moved the
+ * original's ownership into the temp.
+ */
+ | {
+    k: "allocClosure";
+    dst: number;
+    typeId: number;
+    size: number;
+    /** Wasm funcref-table slot of the hoisted body (see IrModule.table). */
+    fnSlot: number;
+    captures: IrClosureCapture[];
+}
+/**
+ * Allocate a trait object (`expr as dyn Trait` or an implicit upcast): the
+ * closure object shape with the vtable base in the fn-slot position and the
+ * concrete value as the single capture.
+ *
+ *   +0/+4 strong/weak RC, +8 type tag (the payload layout's id, shared with
+ *   closures of the same capture type), +12 vtable base, +16 payload.
+ *
+ * The vtable base names the first of `vtableCount` consecutive funcref-table
+ * slots — one per trait method in declaration order, each a thunk that
+ * forwards the payload to the concrete impl method. The payload value is
+ * consumed and stored as a strong reference, so a dying box releases it
+ * through the ordinary closure-capture drop law.
+ */
+ | {
+    k: "allocDyn";
+    dst: number;
+    typeId: number;
+    size: number;
+    /** First funcref-table slot of the (concrete type, trait) vtable. */
+    vtableSlot: number;
+    /** Number of consecutive slots the vtable occupies. */
+    vtableCount: number;
+    /** Byte offset of the payload slot (always +16 today). */
+    payloadOffset: number;
+    payload: number;
+    payloadWasm: WasmVal;
+}
+/** Copy a non-heap local (plain value copy). */
+ | {
+    k: "loadLocal";
+    dst: number;
+    src: number;
+    wasm: WasmVal;
+}
+/** Bump-copy a heap local into a new owned slot (inserted by rc-insert). */
+ | {
+    k: "dup";
+    dst: number;
+    src: number;
+}
+/** Transfer a value into a user local (assignment); src consumed. */
+ | {
+    k: "storeLocal";
+    dst: number;
+    src: number;
+    wasm: WasmVal;
+}
+/** Declare a user local; consumes `init` when present. */
+ | {
+    k: "declareLocal";
+    local: number;
+    init?: number;
+}
+/**
+ * Arithmetic or bitwise operation. `mask` marks a `byte` result: the byte
+ * masking law requires every arithmetic result on byte operands to be
+ * reduced to its low 8 bits at the point the result is produced, so the
+ * emitter follows the operation with `i32.const 255; i32.and`.
+ *
+ * `span` carries the expression's source span when the lowering had one.
+ * Today only the integer division/remainder sites (`/`, `%` and their
+ * compound spellings on i32/i64/byte operands that the constant-divisor
+ * strength reduction did NOT reduce away) set it: the emitter writes the
+ * span's start into the trap record's offset when the plain div/rem
+ * instruction would fault (divisor zero, or MIN / -1 overflow), so a host
+ * can report the failing division as file:line:col. Every other binop
+ * emits without it.
+ */
+ | {
+    k: "binop";
+    dst: number;
+    op: IrBinOp;
+    wasm: IrWasmType;
+    lhs: number;
+    rhs: number;
+    mask?: boolean;
+    span?: Span;
+} | {
+    k: "unop";
+    dst: number;
+    op: IrUnOp;
+    wasm: IrWasmType;
+    src: number;
+    mask?: boolean;
+}
+/**
+ * Broadcast one scalar (f32 or i32) into all four lanes of a fresh v128 —
+ * the only scalar-to-vector constructor of the SIMD surface (there are no
+ * vector literals). One wasm SIMD instruction (0xFD 17/19), no RC
+ * interaction: every operand is a non-heap scalar or a v128 value.
+ */
+ | {
+    k: "simdSplat";
+    dst: number;
+    src: number;
+    lanes: SimdLanes;
+}
+/**
+ * Read one lane of a v128 local as a scalar (f32 or i32 per family). The
+ * lane index is a compile-time constant 0..3 (checked at the surface): the
+ * wasm instruction carries it as an immediate (0xFD 27/31 + lane byte).
+ */
+ | {
+    k: "simdExtractLane";
+    dst: number;
+    src: number;
+    lane: number;
+    lanes: SimdLanes;
+}
+/**
+ * Copy a v128 local and write one lane with a scalar value: dst = src with
+ * `lane` holding `value` (0xFD 28/32 + lane byte). Both src and value are
+ * consumed by the instruction; dst receives the result v128.
+ */
+ | {
+    k: "simdReplaceLane";
+    dst: number;
+    src: number;
+    value: number;
+    lane: number;
+    lanes: SimdLanes;
+}
+/**
+ * Change an integer local's width: `to: "i64"` zero-extends an i32 (used to
+ * feed an i32 shift count to an i64 shift), `to: "i32"` wraps an i64
+ * (feeding an i64 count to an i32 shift; the shift only looks at the low
+ * bits, which the wrap preserves).
+ */
+ | {
+    k: "convertInt";
+    dst: number;
+    src: number;
+    to: "i32" | "i64";
+}
+/**
+ * Numeric/char conversion of an `expr as T` cast. `from` and `to` are the
+ * source/target rho types; both are non-heap scalars (the checker rejects
+ * every cast touching a heap type), so no RC interaction is possible.
+ */
+ | {
+    k: "convert";
+    dst: number;
+    src: number;
+    from: RhoType;
+    to: RhoType;
+}
+/**
+ * Bit reinterpretation of the f32/f64 bit-cast methods (`x.toBits()`,
+ * `f64_from_bits(b)`): flip the wasm type without touching a bit. `wasm` is
+ * the SOURCE operand's type; the result is its reinterpretation twin
+ * (f64 -> i64, i64 -> f64, f32 -> i32, i32 -> f32). Both sides are non-heap
+ * scalars, so no RC interaction is possible.
+ */
+ | {
+    k: "reinterpret";
+    dst: number;
+    src: number;
+    wasm: IrWasmType;
+}
+/** Read the variant tag of a borrowed enum local. */
+ | {
+    k: "enumTag";
+    dst: number;
+    local: number;
+}
+/** Load a struct field from a borrowed local. */
+ | {
+    k: "loadField";
+    dst: number;
+    local: number;
+    offset: number;
+    wasm: WasmVal;
+    heap: boolean;
+}
+/** Load an enum payload slot from a borrowed local. */
+ | {
+    k: "loadPayload";
+    dst: number;
+    local: number;
+    slot: number;
+    offset: number;
+    wasm: WasmVal;
+    heap: boolean;
+}
+/** Store into a struct field of a borrowed local; src consumed. */
+ | {
+    k: "storeField";
+    local: number;
+    offset: number;
+    wasm: WasmVal;
+    src: number;
+}
+/** In-place reference bump of a register-local (inserted by rc-insert). */
+ | {
+    k: "dupReg";
+    reg: number;
+}
+/** Drop the object held by a local slot (inserted by rc-insert). */
+ | {
+    k: "drop";
+    local: number;
+}
+/** Drop a heap field of a borrowed local before an overwriting storeField. */
+ | {
+    k: "dropField";
+    local: number;
+    offset: number;
+    weak?: boolean;
+}
+/**
+ * Direct call. Every argument transfers to the callee — except when
+ * `borrowRecv` is set, which marks a borrowed-receiver runtime call (the
+ * `_b` collection variants picked by rc-insert): args[0] is only read, the
+ * callee neither takes nor drops the reference, and the caller keeps the
+ * receiver local's ownership unchanged. `borrowArgs` extends the same law
+ * to every heap-typed argument at once (rc-insert's two-operand rewrite for
+ * `rho_str_eq` -> `rho_str_eq_borrow`): the callee only reads those
+ * arguments, so the caller's operand locals keep their own references and
+ * no slot is zeroed after the call. Scalar arguments need no marking (their
+ * slots are untracked). The two flags never combine.
+ */
+ | {
+    k: "call";
+    dst?: number;
+    func: string;
+    args: number[];
+    argConv?: (IrArgConv | undefined)[];
+    resultConv?: IrArgConv | undefined;
+    borrowRecv?: boolean;
+    borrowArgs?: boolean;
+    /**
+     * Source span of the call expression, when the lowering carried one.
+     * Set today on the element-access calls (`rho_array_get`/`rho_array_set`/
+     * `rho_bytes_get` and the unchecked twins): the emitter writes the span's
+     * start offset into the trap record's path when a bounds check fails, so
+     * a host can report the failing access as file:line:col. Absent on calls
+     * the lowerer built without an expression (snapshot loops' internals,
+     * RC-inserted rewrites carry it through untouched).
+     */
+    span?: Span;
+    /**
+     * Loop-invariant access operands (set by `hoistInvariantAccess`): IR
+     * locals holding the receiver's length (+12) and data pointer (+20),
+     * loaded once before the enclosing loop by two plain `loadField`
+     * instructions the pass splices in. The pass only annotates loops whose
+     * body provably executes no header-mutating instruction, so the hoisted
+     * words equal what a per-access load would read on every iteration —
+     * traps (which read the length for the record) report the same value.
+     * Only the emitter consumes these; a site without an inlinable shape
+     * ignores them and keeps loading through the receiver.
+     */
+    hoistedLen?: number;
+    hoistedPtr?: number;
+    /**
+     * Strength-reduced address register (set by `reduceInductionAddresses`):
+     * an i32 local holding the site's element address, `dataPtr + index *
+     * slotStride` maintained by the pass as a loop-carried value stepped at
+     * the governing induction's step write. The pass only annotates loops
+     * whose body provably executes no header-mutating instruction (the
+     * sites carry `hoistedPtr` from the same scan) and whose index resolves
+     * to `m * i + R` over the loop's induction `i` with R loop-invariant,
+     * so the register equals what the per-access arithmetic computes on
+     * every iteration. The emitter reads it instead of the index/pointer
+     * arithmetic; a CHECKED site still reads the index operand for its
+     * bounds check and trap record. Only the emitter consumes this; a site
+     * without an inlinable shape ignores it.
+     */
+    addrLocal?: number;
+    /**
+     * Static byte offset from the site's `addrLocal` register to this
+     * site's own element address (set by `reduceInductionAddresses` when a
+     * second site's address form equals the register's form plus a
+     * compile-time constant: same receiver, same scaled terms, same step,
+     * constant part differing by `addrOffset`). The emitter folds the
+     * delta into the load/store's memarg offset — one register walks where
+     * two did, and the effective address (register + offset, wrapping
+     * modulo 2^32 like every i32 address computation) is unchanged.
+     */
+    addrOffset?: number;
+    /**
+     * The site's bounds check was proven unnecessary and the call was
+     * renamed to its `*_unchecked` twin by the elision pass (bounds.ts).
+     * Unlike a user-written `setUnchecked` — the same runtime name with an
+     * UNPROVEN index — the elided site's index is proven in bounds, so its
+     * store writes element data and can never land on an object header.
+     * The loop hoist reads this flag to distinguish the two: elided sets
+     * are header-neutral, user `setUnchecked` calls reject the loop.
+     */
+    elided?: boolean;
+}
+/**
+ * Call a function value: `callee` is a local holding a closure object; the
+ * table slot is read from env+12 into `slot` by the lowerer and pushed as
+ * call_indirect's dynamic table-index operand (the wasm call_indirect
+ * instruction pops the element index from the stack, above the arguments).
+ * Stack shape: [env, args..., slot]. The callee local and every argument are
+ * consumed (the callee reference must be dup'd by the caller if the value is
+ * used again). The static signature (env first) selects the type index.
+ */
+ | {
+    k: "callIndirect";
+    dst?: number;
+    /** Local holding the closure object to invoke (passed as its env). */
+    callee: number;
+    /** Local holding the funcref-table slot read from env+12. */
+    slot: number;
+    args: number[];
+    /** Wasm param types after the env parameter. */
+    paramWasm: WasmVal[];
+    retWasm: WasmVal | "none";
+} | {
+    k: "if";
+    cond: number;
+    then: IrInstr[];
+    else: IrInstr[];
+} | {
+    k: "while";
+    condInstrs: IrInstr[];
+    cond: number;
+    body: IrInstr[];
+} | {
+    k: "return";
+    src?: number;
+} | {
+    k: "brk";
+} | {
+    k: "continue";
+} | {
+    k: "unreachable";
+}
+/**
+ * A void Wasm block around `body`, which `leaveBlock` instructions inside it
+ * branch out of. The inliner wraps every inlined callee whose body contains
+ * an early `return` in one: the callee's `return src` becomes
+ * `storeLocal <carrier> <- src` followed by `leaveBlock`, so control lands
+ * after the block — the call site — instead of returning from the CALLER.
+ * The carrier local is declared (and, on shapes whose fall-through is dead,
+ * zero-initialized) by the inliner BEFORE the block, so rc-insert homes it
+ * in the caller's own frame and never releases it at block exit. Only the
+ * inliner creates these; the emitter lowers them to `block` / `br`.
+ */
+ | {
+    k: "blockScope";
+    body: IrInstr[];
+}
+/** Branch to the end of the nearest enclosing `blockScope` (Wasm `br`). */
+ | {
+    k: "leaveBlock";
+};
+export interface IrFunc {
+    name: string;
+    params: IrLocal[];
+    /** All locals (params first, then user locals, then temporaries). */
+    locals: IrLocal[];
+    retType: RhoType;
+    wasmRet: WasmVal | "none";
+    body: IrInstr[];
+    /**
+     * True for a root-module `pub fn`: the emitter exports the function under
+     * its own name and roots the dead-code walk at it, next to `main`. Closure
+     * bodies, thunks, methods and monomorphized instances never carry it.
+     */
+    exported?: boolean;
+    /**
+     * Present for an `extern` declaration: the wasm import the call sites bind.
+     * The function has NO body — the emitter places it in the import section
+     * when the reachability walk keeps it (an uncalled extern contributes no
+     * import) and never emits code for it, so every IR pass over `module.funcs`
+     * sees an empty body with scalar-only params (the checker restricted the
+     * signature), which none of them can misbehave on. The field name is the
+     * extern's (module-qualified) name, so two declarations never share one
+     * import pair.
+     */
+    extern?: {
+        module: string;
+        name: string;
+    };
+    /**
+     * Source span of the declaration's name, when this function was lowered
+     * from a checked module (closure thunks have none). Lets RC-balance
+     * diagnostics point at the offending function instead of the file start.
+     */
+    declSpan?: Span;
+}
+export interface StringPoolEntry {
+    offset: number;
+    len: number;
+    bytes: number[];
+}
+export interface IrModule {
+    structs: StructDef[];
+    enums: EnumDef[];
+    /** Closure capture layouts referenced by this module (drop dispatch). */
+    closures?: ClosureDef[];
+    /**
+     * Heap cell layouts for mutably captured variables (one-field structs).
+     * Like closures, they are invisible to the type system but their boxed
+     * values must be released by `rho_drop`, so they take part in the drop
+     * dispatch.
+     */
+    cells?: StructDef[];
+    funcs: IrFunc[];
+    /**
+     * Wasm funcref table: slot i holds the function named `table[i]` (a hoisted
+     * closure body or a fn-reference thunk). Call sites of function-typed
+     * values dispatch through `call_indirect` with the env object's slot.
+     * Empty (or omitted) when the program has no function values.
+     */
+    table?: string[];
+    /** Concatenated UTF-8 bytes of all string literals (offsets are pool-relative). */
+    stringPool: {
+        bytes: number[];
+        entries: Map<string, StringPoolEntry>;
+    };
+    /** Absolute linear-memory offset where the bump allocator starts. */
+    heapStart: number;
+    /**
+     * Display path of the entry source, when the caller gave one (`rho run
+     * file.rho`, `rho build`). Emitted into the fixed source-name region
+     * (TRAP_SOURCE_NAME) so a host reading the trap record can label the
+     * location; hosts that compiled from a string without a path see count 0.
+     */
+    sourcePath?: string;
+}
+/**
+ * Absolute base offset of the string literal pool in linear memory.
+ *
+ * The memory below it belongs to the runtime, laid out like this:
+ *
+ *       32..45  stdio scratch: one iovec (32..40), the count fd_write wrote
+ *               or fd_read read (40..44), and the newline byte print emits
+ *               (44..45). Lives between a call into the module and the host
+ *               call it makes. Both syscalls share the cells because a single
+ *              -threaded module never makes them at the same time.
+ *      64..1084 working area of the number formatter (see wasm/fmt_float.ts)
+ *    2048..2056 raw hash-table key staging (see wasm/emit.ts)
+ *      2056..2088 direct print staging: an integer's digits (at most 20 plus a
+ *               sign) or a char's UTF-8 bytes, then the optional newline, so
+ *               one fd_write carries the whole line (see wasm/emit.ts)
+ *      2560..2568 stdin queue state: the count of bytes readLine has not
+ *               consumed yet (2560) and the end-of-input flag (2564)
+ *    2688..3712 stdin queue byte buffer, 1024 bytes (see wasm/emit.ts)
+ *    3712..3840 free-list head table: one LIFO head word per size class,
+ *               32 classes — the fine band (8-byte steps 16..56, 16-byte
+ *               steps 64..128, then 160/192/224) plus powers of two 256 B ..
+ *               32 MiB (see wasm/emit.ts)
+ *    3840..3864 trap record: written only when a checked runtime failure
+ *               (out-of-bounds access, integer division fault, call-depth
+ *               overflow, failed assertion) is about to trap —
+ *               layout below (see TRAP_RECORD_ADDR)
+ *    3864..3876 drop-stack state: the disposal walk's stack base address
+ *               (0 = never reserved), live entry count and entry capacity
+ *               (see wasm/emit.ts)
+ *    3876..3904 reserved for future trap-record fields
+ *    3904..4096 source name: a u32 byte count, then the UTF-8 bytes of the
+ *               entry source path the compiler was given (no trailing NUL).
+ *               A path longer than the 188-byte capacity, or no path at all,
+ *               leaves the count 0 (the memory zero-initializes, so a module
+ *               that emits no segment reads the same). See TRAP_SOURCE_NAME.
+ *
+ * The stdio scratch and the formatter area live between a call into the module
+ * and the host call it makes; the stdin queue is the one runtime area that
+ * persists across calls: `readLine` fills it from WASI fd 0 and consumes it
+ * line by line, so bytes arriving in one chunk stay available to later calls.
+ */
+export declare const STRING_POOL_BASE = 4096;
+/**
+ * Base address of the trap record, a small fixed region every host can read
+ * after a wasm trap to learn what failed and where. The pending flag is the
+ * kind word itself: 0 means nothing is pending, a nonzero kind means the
+ * record was fully written just before the `unreachable` that trapped. The
+ * word order below is written index/length/offset-first and kind last, so a
+ * host that reads kind != 0 sees a complete record.
+ *
+ *   +0  kind:   0 = none pending, 1 = index out of bounds, 2 = out of memory,
+ *               3 = integer division fault, 4 = call-depth overflow,
+ *               5 = assertion failure (future kinds share the shape: one kind
+ *               word, three operands, and the message pointer/length pair)
+ *   +4  index:  i32 — the offending index as the bits the program computed
+ *               (a negative index reads back negative through Int32); for
+ *               kind 2, the allocation size that did not fit, in bytes; for
+ *               kind 3, the DIVISOR's low 32 bits (i64 divisors ride their
+ *               low word — a 0 divisor still reads 0); for kind 4, the depth
+ *               limit the check compared against
+ *   +8  length: u32 — the collection length the check compared against; for
+ *               kind 3, the DIVIDEND's low 32 bits; for kind 4, the depth
+ *               the counter reached when the check fired (limit + 1)
+ *  +12  offset: u32 — 0-based byte offset of the failing access in the source
+ *               the compiler was given (the composite source for multi-file
+ *               programs); 0 = the compiler did not know the site's span
+ *               (kind 2 always reads that way — allocation sites live in
+ *               shared runtime helpers)
+ *  +16  msgPtr: u32 — for kind 5, the absolute linear-memory address of the
+ *               failed assertion's message bytes (inside the static string
+ *               pool, so they stay valid after the trap); 0 for every other
+ *               kind
+ *  +20  msgLen: u32 — for kind 5, the message's byte length; 0 otherwise
+ *
+ * The record is write-on-trap: nothing resets it during a run. `main`'s
+ * prologue stores kind 0 at entry, so a host that calls main again never sees
+ * a stale record, and a host that inspects the record after a trap sees the
+ * trap that ended that call. A host resolves the offset to a file:line:col
+ * against the source it compiled (the compiler has no source text at emit
+ * time, so line/col are the host's job — `offsetToLineCol` in span.ts).
+ */
+export declare const TRAP_RECORD_ADDR = 3840;
+/** Record size in bytes (six u32 words: kind, index, length, offset, msgPtr, msgLen). */
+export declare const TRAP_RECORD_SIZE = 24;
+/** Trap kinds. Zero is "nothing pending"; the writer stores the kind last. */
+export declare const TRAP_KIND_NONE = 0;
+export declare const TRAP_KIND_INDEX_OOB = 1;
+/**
+ * Out of memory: the allocator's grow path filled the record just before
+ * trapping. The record's `index` field carries the allocation size that did
+ * not fit, in bytes; `length` and `offset` stay 0 (an allocation has no
+ * source position today — the trap sites live in shared runtime helpers).
+ */
+export declare const TRAP_KIND_OOM = 2;
+/**
+ * Integer division fault: a plain `/` or `%` on i32/i64 (byte division
+ * included, lowered as i32) was about to execute `div_s`/`rem_s` with a
+ * divisor that makes the instruction trap — zero, or (for `/` only) the
+ * signed-overflow pair MIN / -1. The check lives at every site the constant-
+ * divisor strength reduction did not reduce away (reduced sites are provably
+ * trap-free and carry no check). The record's `index` carries the divisor's
+ * low 32 bits (`0` for a zero divisor, `-1` for the overflow pair), `length`
+ * the dividend's low 32 bits, `offset` the division site's source offset.
+ */
+export declare const TRAP_KIND_DIV_FAULT = 3;
+/**
+ * Call-depth overflow: a function prologue bumped g_frame_depth past the
+ * build's depth limit just before trapping. `index` carries the limit,
+ * `length` the depth the counter reached (limit + 1), and `offset` the source
+ * offset of the ENTRY function's declaration — the function whose prologue
+ * discovered the overflow, which for runaway recursion is the recursive
+ * function itself. `msgPtr`/`msgLen` stay 0.
+ */
+export declare const TRAP_KIND_DEPTH = 4;
+/**
+ * Assertion failure: `assert`/`debug_assert` saw a false condition (or
+ * `unreachable` was reached). `index` and `length` stay 0, `offset` names the
+ * builtin call site, and `msgPtr`/`msgLen` carry the absolute address and
+ * byte length of the message inside the static string pool — the pool is
+ * immortal, so a host may read the bytes any time after the trap.
+ */
+export declare const TRAP_KIND_ASSERT = 5;
+/**
+ * Extern result allocation failure: an `extern` whose result is a rich value
+ * (string, Bytes, Array[byte] — see wasm/abiwrappers.ts) came back 0, the
+ * one value no heap object can occupy. The host could not allocate the
+ * result through the module's `rho_abi_alloc` (or chose to report failure
+ * with a nullish return under the generated glue). The record carries no
+ * operands: `index` and `length` stay 0, `offset` names the extern call
+ * site, and `msgPtr`/`msgLen` stay 0. The zero-check lives at every call
+ * site of such an extern — an i32 result of 0 is an ordinary value and
+ * never checked.
+ */
+export declare const TRAP_KIND_EXTERN = 6;
+/**
+ * Base address of the source-name region (see the layout table above): a u32
+ * byte count at TRAP_SOURCE_NAME, then that many UTF-8 bytes of the entry
+ * source path. Capacity is TRAP_SOURCE_NAME_CAPACITY bytes; longer paths are
+ * reported as count 0 (unknown), and so is a compile that got no path.
+ */
+export declare const TRAP_SOURCE_NAME = 3904;
+export declare const TRAP_SOURCE_NAME_CAPACITY = 188;
+export declare function isHeapLocal(local: IrLocal): boolean;
+/** Whether an instruction consumes (takes ownership of) the given operand. */
+export declare function instrConsumes(instr: IrInstr, operand: number): boolean;
+//# sourceMappingURL=ir.d.ts.map

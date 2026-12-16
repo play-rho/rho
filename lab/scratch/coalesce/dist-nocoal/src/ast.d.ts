@@ -1,0 +1,683 @@
+/**
+ * Abstract Syntax Tree (AST) node definitions for rho.
+ * All AST nodes are discriminated unions carrying exact source spans.
+ */
+import { Span } from "./span.js";
+export interface Module {
+    kind: "Module";
+    items: Item[];
+    span: Span;
+}
+export type Item = FnDecl | StructDecl | EnumDecl | ImportDecl | TraitDecl | ImplDecl | ExternDecl;
+export interface Param {
+    name: string;
+    nameSpan: Span;
+    type: TypeExpr;
+    isSelf?: boolean;
+    span: Span;
+}
+/**
+ * One type parameter's trait bound: the `Draw + Hashable` part of `T: Draw + Hashable`.
+ * Traits are listed in written order with the span of each name.
+ */
+export interface TypeParamBound {
+    param: string;
+    traits: {
+        name: string;
+        nameSpan: Span;
+    }[];
+}
+export interface FnDecl {
+    kind: "FnDecl";
+    isPub: boolean;
+    name: string;
+    nameSpan: Span;
+    typeParams?: string[];
+    /** Trait bounds of the type parameters; present when at least one is bounded. */
+    typeParamBounds?: TypeParamBound[];
+    params: Param[];
+    returnType?: TypeExpr;
+    body: BlockExpr;
+    span: Span;
+}
+export interface StructField {
+    name: string;
+    nameSpan: Span;
+    type: TypeExpr;
+    span: Span;
+}
+export interface StructDecl {
+    kind: "StructDecl";
+    isPub: boolean;
+    name: string;
+    nameSpan: Span;
+    typeParams?: string[];
+    /** Trait bounds of the type parameters; present when at least one is bounded. */
+    typeParamBounds?: TypeParamBound[];
+    fields: StructField[];
+    span: Span;
+}
+export interface EnumVariant {
+    name: string;
+    nameSpan: Span;
+    payload?: TypeExpr[];
+    span: Span;
+}
+export interface EnumDecl {
+    kind: "EnumDecl";
+    isPub: boolean;
+    name: string;
+    nameSpan: Span;
+    typeParams?: string[];
+    /** Trait bounds of the type parameters; present when at least one is bounded. */
+    typeParamBounds?: TypeParamBound[];
+    variants: EnumVariant[];
+    span: Span;
+}
+export interface TraitMethodSig {
+    name: string;
+    nameSpan: Span;
+    params: Param[];
+    returnType?: TypeExpr;
+    span: Span;
+}
+export interface TraitDecl {
+    kind: "TraitDecl";
+    isPub: boolean;
+    name: string;
+    nameSpan: Span;
+    methods: TraitMethodSig[];
+    span: Span;
+}
+export interface ImplDecl {
+    kind: "ImplDecl";
+    traitName?: string;
+    traitNameSpan?: Span;
+    targetType: TypeExpr;
+    methods: FnDecl[];
+    span: Span;
+}
+export interface ImportDecl {
+    kind: "ImportDecl";
+    /**
+     * The module path exactly as written between the quotes (`"vector.rho"`).
+     * It resolves relative to the importing file's directory; the module's
+     * name is the file's stem and qualifies its items (`vector::Item`).
+     */
+    path: string;
+    span: Span;
+}
+/**
+ * A host function the compiled module imports: `extern "env" fn now() -> f64;`.
+ * The declaration has no body — the host provides one at instantiation — and
+ * its signature may only use the exportable scalar set, so a call crosses the
+ * boundary without any reference-counting or mapping layer. `module` is the
+ * wasm import's module name, exactly as written between the quotes (dots and
+ * any other content allowed); the wasm field name is the function's name.
+ * Declared `pub` is accepted nowhere (like `pub import`): an extern is an
+ * import, never an export, and an imported module's externs are used
+ * qualified like its functions.
+ */
+export interface ExternDecl {
+    kind: "ExternDecl";
+    /** The wasm import module, as written between the quotes. */
+    module: string;
+    name: string;
+    nameSpan: Span;
+    /**
+     * Type parameters, when the declaration wrongly carries them. They are
+     * parsed only so `[T, U]` recovers cleanly; the checker rejects them (a
+     * monomorphized call site has no host function to instantiate), so no
+     * valid extern ever carries this field.
+     */
+    typeParams?: string[];
+    typeParamBounds?: TypeParamBound[];
+    params: Param[];
+    returnType?: TypeExpr;
+    span: Span;
+}
+export type TypeExpr = NamedType | UnitType | FnTypeExpr | DynTypeExpr | TupleTypeExpr | ErrorType;
+export interface NamedType {
+    kind: "NamedType";
+    name: string;
+    typeArgs: TypeExpr[];
+    span: Span;
+}
+/**
+ * A trait object type, written `dyn Trait`. Values of this type are heap
+ * boxes carrying a per-(concrete type, trait) vtable pointer plus the
+ * concrete value as a strong reference. The trait must be a declared trait
+ * name; type arguments are not part of the syntax (traits have no type
+ * parameters of their own).
+ */
+export interface DynTypeExpr {
+    kind: "DynTypeExpr";
+    /** The trait's name as written, possibly module-qualified (`draw::Shape`). */
+    name: string;
+    span: Span;
+}
+export interface UnitType {
+    kind: "UnitType";
+    span: Span;
+}
+/**
+ * A function type written `(T1, T2) -> R` or `() -> R`. The parentheses around
+ * the parameter list are part of the syntax: a single-parameter type keeps
+ * them (`(i32) -> i32`), and an empty list is `()` followed by `->` (without
+ * the arrow, `()` is the unit type).
+ */
+export interface FnTypeExpr {
+    kind: "FnTypeExpr";
+    params: TypeExpr[];
+    ret: TypeExpr;
+    span: Span;
+}
+/**
+ * A tuple type written `(T1, T2, ...)` with at least two element types: the
+ * parenthesized list without `->` and without exactly one element. `()` is the
+ * unit type and `(T)` is just `T`, so neither collides with this form.
+ */
+export interface TupleTypeExpr {
+    kind: "TupleTypeExpr";
+    elems: TypeExpr[];
+    span: Span;
+}
+export interface ErrorType {
+    kind: "ErrorType";
+    span: Span;
+}
+export type Stmt = LetStmt | AssignStmt | WhileStmt | ForStmt | ReturnStmt | BreakStmt | ContinueStmt | ExprStmt;
+export interface LetStmt {
+    kind: "LetStmt";
+    isMut: boolean;
+    name: string;
+    nameSpan: Span;
+    /**
+     * Tuple destructuring: `let (a, b) = t;`. When present, `name`/`nameSpan`
+     * are unused placeholders and the binding list defines the names.
+     */
+    destructure?: DestructurePattern;
+    type?: TypeExpr;
+    /**
+     * The initializer expression. Meaningful only when `deferred` is unset:
+     * a deferred declaration `let x: T;` has no initializer, and the parser
+     * fills this field with a zero-width `UnitLitExpr` placeholder so every
+     * consumer can rely on `init` being present. Read `deferred` first.
+     */
+    init: Expr;
+    /**
+     * Deferred initialization: `let x: T;` declares the binding without a
+     * value. The first plain assignment `x = v` initializes it — exactly one
+     * on a non-`mut` binding, any number on a `let mut` — and every read
+     * before that assignment is a compile error. Only simple named bindings
+     * defer; a destructuring pattern (or an annotation-less binding) cannot.
+     */
+    deferred?: boolean;
+    span: Span;
+}
+/**
+ * The `(a, b, ..)` binding list of a destructuring `let` or `for`. Every
+ * element is a plain name, the wildcard `_`, or a nested pattern in
+ * parentheses; the bindings are immutable, exactly like every other `let` /
+ * `for` binding. At least two elements are required: `(x)` would be a
+ * parenthesized `x`, not a pattern.
+ */
+export type DestructureElem = {
+    kind: "name";
+    name: string;
+    nameSpan: Span;
+    wildcard: boolean;
+} | {
+    kind: "nested";
+    pattern: DestructurePattern;
+    span: Span;
+};
+export interface DestructurePattern {
+    kind: "DestructurePattern";
+    elems: DestructureElem[];
+    span: Span;
+}
+export type AssignOp = "=" | "+=" | "-=" | "*=" | "/=" | "%=" | "&=" | "|=" | "^=" | "<<=" | ">>=";
+export type AssignTarget = VarTarget | FieldTarget | IndexTarget;
+export interface VarTarget {
+    kind: "VarTarget";
+    name: string;
+    span: Span;
+}
+export interface FieldTarget {
+    kind: "FieldTarget";
+    object: Expr;
+    field: string;
+    fieldSpan: Span;
+    span: Span;
+}
+/**
+ * An index-assignment target: `a[i] = v` (and the compound forms `a[i] += v`).
+ * Sugar over the receiver's element write — for `Array[T]` it is exactly
+ * `a.set(i, v)` and for `Bytes` exactly `b.set(i, v)`, with the same bounds
+ * check and trap span; other types do not support index assignment and are
+ * rejected by the checker.
+ */
+export interface IndexTarget {
+    kind: "IndexTarget";
+    object: Expr;
+    index: Expr;
+    span: Span;
+}
+export interface AssignStmt {
+    kind: "AssignStmt";
+    target: AssignTarget;
+    op: AssignOp;
+    value: Expr;
+    span: Span;
+}
+export interface WhileStmt {
+    kind: "WhileStmt";
+    /**
+     * A loop label written before the keyword: `outer: while cond { ... }`.
+     * `break outer;` / `continue outer;` inside the body (however deeply nested
+     * in inner loops) target this loop. Labels must be unique among the loops
+     * enclosing any point; the checker enforces that.
+     */
+    label?: string;
+    labelSpan?: Span;
+    cond: Expr;
+    body: BlockExpr;
+    span: Span;
+}
+/**
+ * What a `for` statement iterates: an integer range written only in the for
+ * header (`a..b` exclusive, `a..=b` inclusive), or an Array[T] expression.
+ */
+export type ForIterable = {
+    kind: "range";
+    start: Expr;
+    end: Expr;
+    inclusive: boolean;
+} | {
+    kind: "expr";
+    expr: Expr;
+};
+export interface ForStmt {
+    kind: "ForStmt";
+    /** A loop label, exactly as on `while`: `outer: for x in items { ... }`. */
+    label?: string;
+    labelSpan?: Span;
+    /** The loop variable; immutable inside `body`. */
+    name: string;
+    nameSpan: Span;
+    /**
+     * Tuple destructuring of the loop variable: `for (k, v) in m { ... }`.
+     * When present, `name`/`nameSpan` are unused placeholders.
+     */
+    destructure?: DestructurePattern;
+    /**
+     * The element's index bound alongside it: `for i, v in items { ... }` (and
+     * `for i, (k, v) in pairs { ... }` combined with destructuring). Only the
+     * collection form accepts it — a range loop's variable already is the
+     * counter — and the index is an immutable i32, 0-based, stepping with the
+     * iteration exactly like the loop variable.
+     */
+    indexName?: string;
+    indexNameSpan?: Span;
+    iterable: ForIterable;
+    body: BlockExpr;
+    span: Span;
+}
+export interface ReturnStmt {
+    kind: "ReturnStmt";
+    value?: Expr;
+    span: Span;
+}
+export interface BreakStmt {
+    kind: "BreakStmt";
+    /**
+     * The loop label this break exits, written as `break outer;`. When absent
+     * the break applies to the innermost enclosing loop. The label must name an
+     * enclosing loop of the same function (closures start a fresh label scope).
+     */
+    label?: string;
+    labelSpan?: Span;
+    span: Span;
+}
+export interface ContinueStmt {
+    kind: "ContinueStmt";
+    /**
+     * The loop label this continue re-runs, written as `continue outer;`. When
+     * absent the continue applies to the innermost enclosing loop.
+     */
+    label?: string;
+    labelSpan?: Span;
+    span: Span;
+}
+export interface ExprStmt {
+    kind: "ExprStmt";
+    expr: Expr;
+    hasSemi: boolean;
+    span: Span;
+}
+export type UnaryOp = "-" | "!";
+export type BinaryOp = "+" | "-" | "*" | "/" | "%" | "==" | "!=" | "<" | "<=" | ">" | ">=" | "&" | "|" | "^" | "<<" | ">>" | "&&" | "||";
+export type Expr = IntLitExpr | FloatLitExpr | BoolLitExpr | CharLitExpr | StringLitExpr | InterpStringExpr | UnitLitExpr | IdentExpr | PathExpr | UnaryExpr | BinaryExpr | CallExpr | FieldExpr | IndexExpr | TryExpr | CastExpr | StructLitExpr | TupleExpr | ArrayLitExpr | MapLitExpr | SetLitExpr | BlockExpr | IfExpr | MatchExpr | ClosureExpr | ErrorExpr;
+export interface IntLitExpr {
+    kind: "IntLitExpr";
+    raw: string;
+    value: bigint;
+    suffix?: string;
+    span: Span;
+}
+export interface FloatLitExpr {
+    kind: "FloatLitExpr";
+    raw: string;
+    value: number;
+    suffix?: string;
+    span: Span;
+}
+export interface BoolLitExpr {
+    kind: "BoolLitExpr";
+    value: boolean;
+    span: Span;
+}
+export interface CharLitExpr {
+    kind: "CharLitExpr";
+    value: number;
+    span: Span;
+}
+export interface StringLitExpr {
+    kind: "StringLitExpr";
+    value: string;
+    span: Span;
+}
+/** One piece of an interpolated string: literal text, or an embedded expression in `${...}`. */
+export type InterpPart = {
+    kind: "text";
+    value: string;
+} | {
+    kind: "expr";
+    expr: Expr;
+};
+/** A string with at least one embedded expression, such as `"total: ${total}"`. */
+export interface InterpStringExpr {
+    kind: "InterpStringExpr";
+    parts: InterpPart[];
+    span: Span;
+}
+export interface UnitLitExpr {
+    kind: "UnitLitExpr";
+    span: Span;
+}
+export interface IdentExpr {
+    kind: "IdentExpr";
+    name: string;
+    span: Span;
+}
+export interface PathExpr {
+    kind: "PathExpr";
+    segments: string[];
+    span: Span;
+}
+export interface UnaryExpr {
+    kind: "UnaryExpr";
+    op: UnaryOp;
+    operand: Expr;
+    span: Span;
+}
+export interface BinaryExpr {
+    kind: "BinaryExpr";
+    op: BinaryOp;
+    left: Expr;
+    right: Expr;
+    span: Span;
+}
+export interface CallExpr {
+    kind: "CallExpr";
+    callee: Expr;
+    args: Expr[];
+    span: Span;
+}
+export interface FieldExpr {
+    kind: "FieldExpr";
+    object: Expr;
+    field: string;
+    fieldSpan: Span;
+    span: Span;
+}
+/**
+ * An indexed read: `a[i]`. Sugar over the receiver's element read — for
+ * `Array[T]` it is exactly `a.get(i)` and for `Bytes` exactly `b.get(i)`
+ * (same bounds check, same trap span); the checker rejects indexing on any
+ * other type.
+ */
+export interface IndexExpr {
+    kind: "IndexExpr";
+    object: Expr;
+    index: Expr;
+    span: Span;
+}
+export interface TryExpr {
+    kind: "TryExpr";
+    expr: Expr;
+    span: Span;
+}
+/** A postfix type conversion: `expr as Target` (for example `count as i64`). */
+export interface CastExpr {
+    kind: "CastExpr";
+    expr: Expr;
+    targetType: TypeExpr;
+    span: Span;
+}
+export interface StructLitField {
+    name: string;
+    nameSpan: Span;
+    value: Expr;
+    span: Span;
+}
+export interface StructLitExpr {
+    kind: "StructLitExpr";
+    name: string;
+    nameSpan: Span;
+    /** Explicit type arguments: `Pair[i32] { a: 1, b: 2 }`. Usually absent. */
+    typeArgs?: TypeExpr[];
+    fields: StructLitField[];
+    span: Span;
+}
+/**
+ * A tuple expression `(a, b, ...)` with at least two elements. Tuples are
+ * immutable fixed-size products; elements are accessed by integer index
+ * (`t.0`, `t.1`) and destructured by `let (x, y) = t;` / `for (x, y) in ...`.
+ * There are no single-element tuples: `(x)` is just `x`.
+ */
+export interface TupleExpr {
+    kind: "TupleExpr";
+    elems: Expr[];
+    span: Span;
+}
+/**
+ * An array literal `[a, b, ...]`. The element type is inferred from the
+ * context when one is written (an annotation, a parameter, a return
+ * position), and otherwise from the first element; every other element must
+ * have that same type — there is no heterogeneous fallback.
+ */
+export interface ArrayLitExpr {
+    kind: "ArrayLitExpr";
+    elems: Expr[];
+    span: Span;
+}
+/** One `key: value` entry of a map literal. */
+export interface MapLitEntry {
+    key: Expr;
+    value: Expr;
+    span: Span;
+}
+/**
+ * A map literal `{k: v, ...}`: each entry builds the same insert the
+ * `Map.set` method performs, in written order (later entries overwrite
+ * earlier ones for a repeated key, exactly like an explicit `set`).
+ */
+export interface MapLitExpr {
+    kind: "MapLitExpr";
+    entries: MapLitEntry[];
+    span: Span;
+}
+/**
+ * A set literal `{a, b, ...}`: elements are added in written order through
+ * the same insert `Set.add` performs. The empty set has no literal — write
+ * `Set.new()`; `{}` is the empty map.
+ */
+export interface SetLitExpr {
+    kind: "SetLitExpr";
+    elems: Expr[];
+    span: Span;
+}
+export interface BlockExpr {
+    kind: "BlockExpr";
+    stmts: Stmt[];
+    tail?: Expr;
+    span: Span;
+}
+export interface IfExpr {
+    kind: "IfExpr";
+    cond: Expr;
+    thenBranch: BlockExpr;
+    elseBranch?: BlockExpr | IfExpr;
+    span: Span;
+}
+export interface MatchArm {
+    pattern: Pattern;
+    /**
+     * Optional guard: `pat if cond => body`. `cond` is a bool expression over
+     * the arm's bindings, evaluated only after the pattern matches; when it is
+     * false the arm falls through to the next one. A guarded arm never counts
+     * toward exhaustiveness.
+     */
+    guard?: Expr;
+    body: Expr;
+    span: Span;
+}
+export interface MatchExpr {
+    kind: "MatchExpr";
+    scrutinee: Expr;
+    arms: MatchArm[];
+    span: Span;
+}
+/**
+ * A closure expression: `fn(x: i32) -> i32 { ... }`. Parameter types and the
+ * return type are required, matching top-level function declarations. Names
+ * from enclosing scopes that the body references are captured by value at
+ * closure creation; they are immutable inside the body. Each closure
+ * expression site compiles to its own module-level function plus a heap
+ * "environment" object holding the captured values.
+ */
+export interface ClosureExpr {
+    kind: "ClosureExpr";
+    params: Param[];
+    returnType: TypeExpr;
+    body: BlockExpr;
+    span: Span;
+}
+export interface ErrorExpr {
+    kind: "ErrorExpr";
+    span: Span;
+}
+export type Pattern = WildcardPat | IdentPat | LitPat | VariantPat | StructPat | TuplePat | RangePat | OrPat | ErrorPat;
+/**
+ * A tuple pattern: `(a, b)`, `(a, (b, c))`, `(x, _)`. It matches a tuple
+ * value element-wise; every element is a nested pattern, so literals,
+ * wildcards, bindings and enum/struct/tuple patterns all nest. At least two
+ * elements are required (a one-element list is a parenthesized pattern, not
+ * a tuple).
+ */
+export interface TuplePat {
+    kind: "TuplePat";
+    elems: Pattern[];
+    span: Span;
+}
+export interface WildcardPat {
+    kind: "WildcardPat";
+    span: Span;
+}
+export interface IdentPat {
+    kind: "IdentPat";
+    name: string;
+    span: Span;
+}
+export interface LitPat {
+    kind: "LitPat";
+    value: IntLitExpr | FloatLitExpr | BoolLitExpr | CharLitExpr | StringLitExpr;
+    span: Span;
+}
+export interface VariantPat {
+    kind: "VariantPat";
+    enumName?: string;
+    variantName: string;
+    fields: Pattern[];
+    /**
+     * The qualified pattern was written with a paren list. `Opt::None` and
+     * `Opt::None()` parse to the same empty `fields` — the checker treats the
+     * two as the same zero-payload match — but the formatter prints the shape
+     * that was written, so the flag carries the spelling. (The unqualified
+     * pattern never sets it: `Some` there parses as an IdentPat, a different
+     * node, and only the parenthesized spelling produces a VariantPat.)
+     */
+    hasParens?: boolean;
+    span: Span;
+}
+export interface StructPatField {
+    name: string;
+    nameSpan: Span;
+    /** The sub-pattern after `:`, or a shorthand binding when written bare. */
+    pattern: Pattern;
+    span: Span;
+}
+/**
+ * A struct pattern: `Point { x, y }` or `Point { x: px, y: py }`. Named fields
+ * may be written in any order and bind by name; duplicates and unknown names
+ * are compile errors. A pattern may also carry one `..` rest, in any position,
+ * which absorbs the unlisted fields without binding them: `Point { x, .. }`.
+ */
+export interface StructPat {
+    kind: "StructPat";
+    name: string;
+    /** The named fields, in written order (the `..` rest is not an entry). */
+    fields: StructPatField[];
+    /**
+     * The `..` rest pattern, when written: `before` counts how many entries of
+     * `fields` were written ahead of it (so the formatter can print `..` back in
+     * its written position) and `span` covers the `..` token. Undefined when the
+     * pattern lists every field.
+     */
+    rest?: {
+        before: number;
+        span: Span;
+    };
+    span: Span;
+}
+/** Endpoint literal of a range pattern: integer (possibly negative) or char. */
+export type RangeEndpoint = IntLitExpr | CharLitExpr | FloatLitExpr;
+/**
+ * A range pattern: `1..=5` (inclusive) or `1..5` (exclusive). Allowed over
+ * `i32`, `i64`, `byte` and `char` scrutinees only. A range never satisfies
+ * exhaustiveness.
+ */
+export interface RangePat {
+    kind: "RangePat";
+    start: RangeEndpoint;
+    end: RangeEndpoint;
+    inclusive: boolean;
+    span: Span;
+}
+/**
+ * An or-pattern: `A(x) | B(x) => body`. Alternatives are tried left to right;
+ * the body runs once with the bindings of the first alternative that matched.
+ * Every alternative must bind the same name set with the same types.
+ */
+export interface OrPat {
+    kind: "OrPat";
+    alts: Pattern[];
+    span: Span;
+}
+export interface ErrorPat {
+    kind: "ErrorPat";
+    span: Span;
+}
+//# sourceMappingURL=ast.d.ts.map

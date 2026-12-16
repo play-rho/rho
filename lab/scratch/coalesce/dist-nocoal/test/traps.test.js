@@ -1,0 +1,537 @@
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { compile, instantiateRho, offsetToLineCol, TRAP_KIND_ASSERT, TRAP_KIND_DEPTH, TRAP_KIND_DIV_FAULT, TRAP_KIND_NONE, TRAP_RECORD_ADDR, } from "../src/index.js";
+/** Compile, run main expecting the trap, and read the record the module left. */
+async function trapRecord(source, opts) {
+    const result = compile(source, opts);
+    assert.equal(result.ok, true, result.diagnostics.map((d) => d.message).join("; "));
+    const instance = await instantiateRho(result.wasm.slice(), () => { });
+    try {
+        instance.exports["main"]();
+    }
+    catch {
+        // The trap is the point.
+    }
+    return readRecord(instance);
+}
+/** Read the record of an instance whose main just trapped (or not). */
+function readRecord(instance) {
+    const memory = instance.exports["memory"];
+    const view = new DataView(memory.buffer);
+    return {
+        kind: view.getUint32(TRAP_RECORD_ADDR, true),
+        index: view.getInt32(TRAP_RECORD_ADDR + 4, true),
+        length: view.getUint32(TRAP_RECORD_ADDR + 8, true),
+        offset: view.getUint32(TRAP_RECORD_ADDR + 12, true),
+        msgPtr: view.getUint32(TRAP_RECORD_ADDR + 16, true),
+        msgLen: view.getUint32(TRAP_RECORD_ADDR + 20, true),
+    };
+}
+async function runMain(source, opts) {
+    const result = compile(source, opts);
+    assert.equal(result.ok, true, result.diagnostics.map((d) => d.message).join("; "));
+    assert.ok(result.rcVerify?.ok, "RC balance must verify");
+    const instance = await instantiateRho(result.wasm.slice(), () => { });
+    return instance.exports["main"]();
+}
+/** The count of the module's global section entries (wasm section id 6). */
+function globalCount(wasm) {
+    const payload = sectionPayload(wasm, 6);
+    assert.ok(payload !== undefined, "module has no global section");
+    return readU32At(payload, 0)[0];
+}
+/**
+ * The bytes of the first section with id `wanted` (custom sections match by
+ * name instead). Returns [start, end) as a view over the module's bytes.
+ */
+function sectionPayload(wasm, wanted, customName) {
+    let p = 8;
+    while (p < wasm.length) {
+        const id = wasm[p++];
+        const [size, after] = readU32At(wasm, p);
+        const end = after + size;
+        if (id === wanted) {
+            if (customName === undefined)
+                return wasm.slice(after, end);
+            const [nameLen, nameAt] = readU32At(wasm, after);
+            const name = new TextDecoder().decode(wasm.slice(nameAt, nameAt + nameLen));
+            if (name === customName)
+                return wasm.slice(nameAt + nameLen, end);
+        }
+        p = end;
+    }
+    return undefined;
+}
+function readU32At(b, p) {
+    let r = 0;
+    let s = 0;
+    for (;;) {
+        const x = b[p++];
+        r |= (x & 0x7f) << s;
+        if ((x & 0x80) === 0)
+            break;
+        s += 7;
+    }
+    return [r >>> 0, p];
+}
+/**
+ * The function names in the module's standard `name` section — the profiler
+ * subset (module subsection optional, function-name subsection required).
+ */
+function nameSectionFunctionNames(wasm) {
+    const payload = sectionPayload(wasm, 0, "name");
+    assert.ok(payload !== undefined, "module has no name section");
+    // Subsections: id byte, size, contents. Id 1 carries the function names:
+    // count, then (index, name) pairs.
+    let q = 0;
+    while (q < payload.length) {
+        const sub = payload[q++];
+        const [subSize, subAfter] = readU32At(payload, q);
+        if (sub === 1) {
+            const [count, namesAt] = readU32At(payload, subAfter);
+            const names = [];
+            let r = namesAt;
+            for (let i = 0; i < count; i++) {
+                const [, rAfter] = readU32At(payload, r);
+                const [len, strAt] = readU32At(payload, rAfter);
+                names.push(new TextDecoder().decode(payload.slice(strAt, strAt + len)));
+                r = strAt + len;
+            }
+            return names;
+        }
+        q = subAfter + subSize;
+    }
+    throw new Error("name section has no function-name subsection");
+}
+describe("traps: integer division fault (kind 3)", () => {
+    it("a variable zero divisor fills the record: divisor, dividend, site offset", async () => {
+        const source = `fn main() -> i32 {
+  let zero = 0;
+  let a = 42;
+  a / zero
+}`;
+        const rec = await trapRecord(source);
+        assert.equal(rec.kind, TRAP_KIND_DIV_FAULT);
+        assert.equal(rec.index, 0, "the divisor's bits");
+        assert.equal(rec.length, 42, "the dividend's bits");
+        assert.ok(rec.offset > 0, "the division site's offset");
+        const loc = offsetToLineCol(source, rec.offset);
+        assert.equal(loc.line, 4);
+        assert.ok(source.slice(rec.offset, rec.offset + 8).startsWith("a / zero"), "offset names the division");
+    });
+    it("an i64 division fault carries the divisor and dividend low words", async () => {
+        const source = `fn main() -> i64 {
+  let z: i64 = 0;
+  let a: i64 = -100000000000;
+  a % z
+}`;
+        const rec = await trapRecord(source);
+        assert.equal(rec.kind, TRAP_KIND_DIV_FAULT);
+        assert.equal(rec.index, 0);
+        assert.equal(rec.length, -100000000000 % 4294967296 + 4294967296, "the dividend's low 32 bits (unsigned read)");
+    });
+    it("MIN / -1 (the wasm overflow trap) is checked before it can fire", async () => {
+        const rec = await trapRecord(`fn main() -> i32 {
+  let m = -2147483647 - 1;
+  let d = 0 - 1;
+  m / d
+}`);
+        assert.equal(rec.kind, TRAP_KIND_DIV_FAULT);
+        assert.equal(rec.index, -1, "the divisor");
+        // The record's length word is read unsigned: MIN's low word reads back
+        // 2147483648, and a host reinterprets it as the signed dividend.
+        assert.equal(rec.length, 2147483648, "the dividend's low word (unsigned read of MIN)");
+        assert.ok(rec.offset > 0);
+    });
+    it("MIN % -1 does NOT trap: the remainder never overflows", async () => {
+        const value = await runMain(`fn main() -> i32 {
+  let m = -2147483647 - 1;
+  let d = 0 - 1;
+  m % d
+}`);
+        assert.equal(value, 0);
+    });
+    it("a byte division by zero faults through the same kind", async () => {
+        const rec = await trapRecord(`fn main() -> i32 {
+  let b: byte = 200;
+  let z: byte = 0;
+  (b / z) as i32
+}`);
+        assert.equal(rec.kind, TRAP_KIND_DIV_FAULT);
+        assert.equal(rec.index, 0);
+        assert.equal(rec.length, 200);
+    });
+    it("a compound assignment faults with its own site's offset", async () => {
+        const source = `fn main() -> i32 {
+  let mut x = 99;
+  let z = 0;
+  x /= z;
+  x
+}`;
+        const rec = await trapRecord(source);
+        assert.equal(rec.kind, TRAP_KIND_DIV_FAULT);
+        assert.equal(rec.index, 0);
+        assert.equal(rec.length, 99);
+        const loc = offsetToLineCol(source, rec.offset);
+        assert.equal(loc.line, 4);
+        assert.equal(source.slice(rec.offset, rec.offset + 7), "x /= z;");
+    });
+    it("a boxed (captured) variable's compound division faults the same way", async () => {
+        const rec = await trapRecord(`fn main() -> i32 {
+  let mut x = 55;
+  let f = fn() -> i32 {
+    let z = 0;
+    x %= z;
+    x
+  };
+  f()
+}`);
+        assert.equal(rec.kind, TRAP_KIND_DIV_FAULT);
+        assert.equal(rec.index, 0);
+        assert.equal(rec.length, 55);
+        assert.ok(rec.offset > 0);
+    });
+    it("a struct-field compound division faults with the site's offset", async () => {
+        const rec = await trapRecord(`struct H {
+  n: i32
+}
+fn main() -> i32 {
+  let mut h = H { n: 77 };
+  let z = 0;
+  h.n /= z;
+  h.n
+}`);
+        assert.equal(rec.kind, TRAP_KIND_DIV_FAULT);
+        assert.equal(rec.index, 0);
+        assert.equal(rec.length, 77);
+        assert.ok(rec.offset > 0);
+    });
+    it("reduced constant-divisor sites run clean and plain zero/±1 keep their checks", async () => {
+        // Constant divisor 1000 is the multiply-high reduction: provably
+        // trap-free, no check. Constant 0 and -1 KEEP plain div (and its check):
+        // 7 / 0 traps through the record, MIN / -1 stays a fault, and 7 / -1
+        // divides normally.
+        assert.equal(await runMain(`fn main() -> i32 {
+  let a = 1000000;
+  a / 1000 + a % 1000
+}`), 1000);
+        const zeroRec = await trapRecord(`fn main() -> i32 {
+  let a = 7;
+  a / 0
+}`);
+        assert.equal(zeroRec.kind, TRAP_KIND_DIV_FAULT);
+        assert.equal(zeroRec.index, 0);
+        const oneRec = await trapRecord(`fn main() -> i32 {
+  let m = -2147483647 - 1;
+  m / -1
+}`);
+        assert.equal(oneRec.kind, TRAP_KIND_DIV_FAULT);
+        assert.equal(oneRec.index, -1);
+        assert.equal(await runMain(`fn main() -> i32 { 7 / -1 }`), -7);
+        assert.equal(await runMain(`fn main() -> i64 {
+  let a: i64 = 9;
+  a / -1i64
+}`), -9n);
+    });
+    it("a division inside a loop keeps checking every iteration", async () => {
+        const value = await runMain(`fn main() -> i32 {
+  let mut a: Array[i32] = array_new();
+  a.push(4);
+  a.push(2);
+  let mut s = 0;
+  for i in 0..a.len() {
+    s = s * 10 + 40 / a.get(i);
+  }
+  s
+}`);
+        // 40/4 = 10, then 10 * 10 + 40/2 = 120 — every loop-carried division
+        // runs behind its own check.
+        assert.equal(value, 120);
+    });
+});
+describe("traps: call-depth overflow (kind 4)", () => {
+    const RUNAWAY = `fn spin(n: i32) -> i32 {
+  1 + spin(n - 1)
+}
+fn main() -> i32 {
+  spin(3)
+}`;
+    it("runaway recursion traps with the limit, the reached depth and the callee's decl", async () => {
+        const rec = await trapRecord(RUNAWAY);
+        assert.equal(rec.kind, TRAP_KIND_DEPTH);
+        assert.equal(rec.index, 5000, "the default limit");
+        assert.equal(rec.length, 5001, "the depth the counter reached");
+        assert.ok(rec.offset > 0, "the entry function's declaration offset");
+        const loc = offsetToLineCol(RUNAWAY, rec.offset);
+        assert.equal(loc.line, 1);
+        assert.ok(RUNAWAY.slice(rec.offset, rec.offset + 4).startsWith("spin"), "offset names the overflowing function");
+        assert.equal(rec.msgLen, 0, "a depth trap carries no message");
+    });
+    it("legal recursion well under the limit returns normally", async () => {
+        assert.equal(await runMain(`fn sum(n: i32) -> i32 {
+  if n == 0 { 0 } else { n + sum(n - 1) }
+}
+fn main() -> i32 {
+  sum(2000)
+}`), 2001000);
+    });
+    it("tail recursion is a loop: 100k iterations never grow the depth", async () => {
+        assert.equal(await runMain(`fn count(n: i32, acc: i32) -> i32 {
+  if n == 0 { acc } else { count(n - 1, acc + 1) }
+}
+fn main() -> i32 {
+  count(100000, 0)
+}`), 100000);
+    });
+    it("a lowered depthLimit traps exactly there", async () => {
+        const rec = await trapRecord(RUNAWAY, { build: { depthLimit: 50 } });
+        assert.equal(rec.kind, TRAP_KIND_DEPTH);
+        assert.equal(rec.index, 50);
+        assert.equal(rec.length, 51);
+    });
+    it("depthLimit: false emits no depth global and no check", async () => {
+        const result = compile(RUNAWAY, { build: { depthLimit: false } });
+        assert.equal(result.ok, true);
+        assert.equal(globalCount(result.wasm), 3, "g_heap_ptr, g_live_objects, g_trap_offset only");
+        // The default build of the same program carries the counter.
+        assert.equal(globalCount(compile(RUNAWAY).wasm), 4);
+    });
+    it("an invalid depthLimit is a loud compile-time error", () => {
+        assert.throws(() => compile(`fn main() -> i32 { 0 }`, { build: { depthLimit: 0 } }), /depthLimit/);
+        assert.throws(() => compile(`fn main() -> i32 { 0 }`, { build: { depthLimit: -5 } }), /depthLimit/);
+        assert.throws(() => compile(`fn main() -> i32 { 0 }`, { build: { depthLimit: 1.5 } }), /depthLimit/);
+    });
+    it("re-entry after a depth trap starts the counter from 0 again", async () => {
+        const result = compile(RUNAWAY);
+        const instance = await instantiateRho(result.wasm.slice(), () => { });
+        const main = instance.exports["main"];
+        // Call main twice through the same instance: both traps must report the
+        // same depth — the second call's prologue reset the counter, so a prior
+        // trap's unwound (never-decremented) frames cannot poison it.
+        let threw = 0;
+        let last;
+        for (let i = 0; i < 2; i++) {
+            try {
+                main();
+            }
+            catch {
+                threw += 1;
+                last = readRecord(instance);
+            }
+        }
+        assert.equal(threw, 2, "both re-entries trap");
+        assert.equal(last.kind, TRAP_KIND_DEPTH);
+        assert.equal(last.index, 5000);
+        assert.equal(last.length, 5001, "the depth restarted at 0");
+    });
+    it("an exported pub fn entry resets the counter too", async () => {
+        // main first traps in runaway recursion, stranding the counter at 5001
+        // (a trap unwinds without running the decrements). The exported `drive`
+        // then runs a ~100-deep recursion: only its prologue's RESET lets those
+        // frames fit under the limit — without it the stranded count would push
+        // the helper over 5000 immediately.
+        const source = `fn run(n: i32) -> i32 {
+  if n == 0 { 42 } else { 1 + run(n - 1) }
+}
+pub fn drive() -> i32 {
+  run(100)
+}
+fn spin(n: i32) -> i32 {
+  1 + spin(n - 1)
+}
+fn main() -> i32 {
+  spin(3)
+}`;
+        const result = compile(source);
+        const instance = await instantiateRho(result.wasm.slice(), () => { });
+        let trapped = 0;
+        try {
+            instance.exports["main"]();
+        }
+        catch {
+            trapped += 1;
+        }
+        assert.equal(trapped, 1, "main's runaway recursion traps");
+        assert.equal(readRecord(instance).kind, TRAP_KIND_DEPTH);
+        // The export re-enters with a fresh counter and returns normally. (The
+        // record still shows main's old trap: the record is write-on-trap and
+        // only main's prologue clears it — drive's success is its return value.)
+        const drive = instance.exports["drive"];
+        assert.equal(drive(), 142, "100 carried ones + 42 — the exported entry reset the stranded depth");
+    });
+});
+describe("traps: assertion builtins (kind 5)", () => {
+    it("assert with a true condition runs clean", async () => {
+        assert.equal(await runMain(`fn main() -> i32 {
+  assert(2 + 2 == 4, "math");
+  7
+}`), 7);
+    });
+    it("assert with a false condition traps kind 5 and names the message", async () => {
+        const source = `fn main() -> i32 {
+  let x = 5;
+  assert(x > 10, "x must be greater than 10");
+  0
+}`;
+        const result = compile(source);
+        assert.equal(result.ok, true);
+        const instance = await instantiateRho(result.wasm.slice(), () => { });
+        try {
+            instance.exports["main"]();
+        }
+        catch {
+            // expected
+        }
+        const rec = readRecord(instance);
+        assert.equal(rec.kind, TRAP_KIND_ASSERT);
+        assert.equal(rec.index, 0);
+        assert.equal(rec.length, 0);
+        assert.ok(rec.msgLen > 0, "the message's byte length");
+        const bytes = new Uint8Array(instance.exports["memory"].buffer, rec.msgPtr, rec.msgLen);
+        assert.equal(new TextDecoder().decode(bytes), "x must be greater than 10");
+    });
+    it("the assert site's offset resolves to the call", async () => {
+        const source = `fn main() -> i32 {
+  assert(false, "boom");
+  0
+}`;
+        const rec = await trapRecord(source);
+        const loc = offsetToLineCol(source, rec.offset);
+        assert.equal(loc.line, 2);
+        assert.equal(source.slice(rec.offset, rec.offset + 21), 'assert(false, "boom")');
+    });
+    it("unreachable traps kind 5 unconditionally, in value position too", async () => {
+        const rec = await trapRecord(`fn must(n: i32) -> i32 {
+  if n == 1 { 10 } else { unreachable("n is always 1 here") }
+}
+fn main() -> i32 {
+  must(2)
+}`);
+        assert.equal(rec.kind, TRAP_KIND_ASSERT);
+        assert.ok(rec.msgLen > 0);
+    });
+    it("unreachable takes the expected type when one is known", async () => {
+        // Compiles (i32 expected, unit when bare) and traps when run.
+        const result = compile(`fn main() -> i32 {
+  let x: i32 = unreachable("never");
+  x
+}`);
+        assert.equal(result.ok, true);
+        const bare = compile(`fn main() -> i32 {
+  unreachable("never");
+  0
+}`);
+        assert.equal(bare.ok, true);
+    });
+    it("debug_assert is checked when the build sets debug: true", async () => {
+        const rec = await trapRecord(`fn main() -> i32 {
+  debug_assert(1 == 2, "debug only");
+  0
+}`, { build: { debug: true } });
+        assert.equal(rec.kind, TRAP_KIND_ASSERT);
+    });
+    it("debug_assert compiles to nothing by default: the condition is not evaluated", async () => {
+        // boom() would itself trap (out-of-bounds read) if evaluated. With debug
+        // off the call compiles to nothing, so main returns normally.
+        const value = await runMain(`fn boom() -> bool {
+  let a: Array[i32] = array_new();
+  a.get(9) == 0
+}
+fn main() -> i32 {
+  debug_assert(boom(), "never checked");
+  7
+}`);
+        assert.equal(value, 7);
+    });
+    it("a debug_assert side-effectful condition is a documented law, not an error", async () => {
+        // The checker type-checks the condition in every build; the release
+        // build drops it. This pins that a non-bool condition is still rejected
+        // even in a debug-off build.
+        const result = compile(`fn main() -> i32 {
+  debug_assert(5, "not bool");
+  0
+}`);
+        assert.equal(result.ok, false);
+        assert.ok(result.diagnostics.some((d) => d.message.includes("debug_assert condition")));
+    });
+    it("the message law: a computed message is a compile error", async () => {
+        const result = compile(`fn main() -> i32 {
+  let m = "computed";
+  assert(1 == 1, m);
+  0
+}`);
+        assert.equal(result.ok, false);
+        assert.ok(result.diagnostics.some((d) => d.message.includes("assert messages must be string literals")), JSON.stringify(result.diagnostics));
+    });
+    it("the message law applies to debug_assert and unreachable too", () => {
+        const a = compile(`fn main() -> i32 {
+  let m = "x";
+  debug_assert(true, m);
+  0
+}`);
+        assert.equal(a.ok, false);
+        const b = compile(`fn pick(n: i32) -> i32 {
+  match n {
+    1 => 1,
+    _ => unreachable("n was " + "never")
+  }
+}
+fn main() -> i32 {
+  0
+}`);
+        assert.equal(b.ok, false);
+        assert.ok(b.diagnostics.some((d) => d.message.includes("unreachable messages must be string literals")));
+    });
+    it("arity and condition-type errors are positioned diagnostics", () => {
+        const a = compile(`fn main() -> i32 {
+  assert(true);
+  0
+}`);
+        assert.equal(a.ok, false);
+        assert.ok(a.diagnostics.some((d) => d.message.includes("assert expects 2 arguments")));
+        const b = compile(`fn main() -> i32 {
+  unreachable();
+  0
+}`);
+        assert.equal(b.ok, false);
+        assert.ok(b.diagnostics.some((d) => d.message.includes("unreachable expects 1 argument")));
+        const c = compile(`fn main() -> i32 {
+  assert(5, "not bool");
+  0
+}`);
+        assert.equal(c.ok, false);
+        assert.ok(c.diagnostics.some((d) => d.message.includes("assert condition")));
+    });
+    it("a user function named assert shadows the builtin", async () => {
+        assert.equal(await runMain(`fn assert(cond: bool, msg: string) -> i32 {
+  99
+}
+fn main() -> i32 {
+  assert(false, "mine")
+}`), 99);
+    });
+});
+describe("traps: the _start wrapper's name-section entry", () => {
+    it("the name section names main, __rho_live_objects and the _start wrapper", () => {
+        const result = compile(`fn main() -> i32 { 0 }`);
+        const names = nameSectionFunctionNames(result.wasm);
+        assert.ok(names.includes("main"), "main");
+        assert.ok(names.includes("__rho_live_objects"), "the leak counter");
+        assert.ok(names.includes("_start"), "the WASI command wrapper");
+        // The full set for this shape: the imported proc_exit, the leak counter,
+        // the depth check's trap writer, main, and the wrapper — exactly one
+        // entry each (map keying keeps indices unique).
+        assert.deepEqual(names.sort(), ["__rho_live_objects", "__rho_trap", "_start", "main", "proc_exit"]);
+    });
+});
+describe("traps: record discipline across the kinds", () => {
+    it("a clean main entry still clears a previously pending record", async () => {
+        const result = compile(`fn main() -> i32 { 7 }`);
+        const instance = await instantiateRho(result.wasm.slice(), () => { });
+        const view = readRecord(instance);
+        assert.equal(view.kind, TRAP_KIND_NONE);
+        instance.exports["main"]();
+        assert.equal(readRecord(instance).kind, TRAP_KIND_NONE);
+    });
+});
+//# sourceMappingURL=traps.test.js.map

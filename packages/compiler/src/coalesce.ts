@@ -33,7 +33,14 @@
  * - `drop` / `dup` / `dupReg` / field loads borrow heap bases the copies can
  *   never name (a non-heap temp), so heap traffic is untouched by
  *   construction; the operand kinds that DO rename mirror the pass's read
- *   enumeration exactly, so a read can never be missed.
+ *   enumeration exactly, so a read can never be missed. The SIMD kinds read
+ *   non-heap operands like any scalar instruction — `simdSplat` /
+ *   `simdExtractLane` read `src`, `simdReplaceLane` reads `src` and `value` —
+ *   and rename under the same law (the checker refuses v128 in every heap
+ *   position, so a SIMD operand is never RC traffic; the enumeration MUST
+ *   list them, or a temp with one counted read and one SIMD read would fold
+ *   its only counted reader and strand the SIMD read on a never-written
+ *   local).
  *
  * Determinism: the walk is a pure function of the IR — same input, same
  * module, every run.
@@ -85,6 +92,14 @@ function renameReads(instr: IrInstr, from: number, to: number): boolean {
     case "reinterpret":
     case "convertInt":
       instr.src = r(instr.src);
+      break;
+    case "simdSplat":
+    case "simdExtractLane":
+      instr.src = r(instr.src);
+      break;
+    case "simdReplaceLane":
+      instr.src = r(instr.src);
+      instr.value = r(instr.value);
       break;
     case "call":
       for (let i = 0; i < instr.args.length; i++) instr.args[i] = r(instr.args[i]!);
@@ -165,6 +180,14 @@ function coalesceFunc(fn: IrFunc): void {
       case "binop":
         bump(instr.lhs);
         bump(instr.rhs);
+        break;
+      case "simdSplat":
+      case "simdExtractLane":
+        bump(instr.src);
+        break;
+      case "simdReplaceLane":
+        bump(instr.src);
+        bump(instr.value);
         break;
       case "enumTag":
       case "loadField":

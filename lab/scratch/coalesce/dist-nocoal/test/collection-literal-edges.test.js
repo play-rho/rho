@@ -1,0 +1,325 @@
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { check, compile, instantiateRho } from "../src/index.js";
+/**
+ * Negative and edge sweep for the collection literals, the `Type.new()` sugar
+ * and the statement-vs-literal brace law. The positive suite
+ * (collection-literals.test.ts) pins the happy paths; this file pins the
+ * boundaries: the empty spellings, the pointed heterogeneity diagnostics
+ * (with their exact spans), the map key law, the one-element forms, the
+ * statement-`{` block law at the 256-token scan boundary, and the literal
+ * shapes the grammar refuses (match patterns and header scrutinees).
+ */
+async function runMain(source, expected) {
+    const result = compile(source);
+    assert.equal(result.ok, true, `compile failed: ${JSON.stringify(result.diagnostics, null, 2)}`);
+    assert.ok(result.wasm, "expected wasm output");
+    assert.ok(result.rcVerify?.ok, `RC verify failed: ${JSON.stringify(result.rcVerify)}`);
+    const instance = await instantiateRho(result.wasm.slice());
+    const main = instance.exports["main"];
+    const live = instance.exports["__rho_live_objects"];
+    const value = main();
+    if (typeof expected === "bigint" || typeof value === "bigint") {
+        assert.equal(BigInt(value), BigInt(expected));
+    }
+    else {
+        assert.equal(value, expected);
+    }
+    assert.equal(live(), 0, "program must end with zero live objects");
+}
+/** Rejects the program and returns the diagnostic containing `messagePart`. */
+function reject(source, messagePart) {
+    const result = check(source);
+    assert.equal(result.ok, false, `expected the program to be rejected: ${source}`);
+    const diag = result.diagnostics.find((d) => d.message.includes(messagePart));
+    assert.ok(diag !== undefined, `wanted a diagnostic containing '${messagePart}': ${JSON.stringify(result.diagnostics)}`);
+    return diag;
+}
+/** The exact source text a diagnostic's span covers. */
+function spanText(source, diag) {
+    return source.slice(diag.start, diag.end);
+}
+describe("literals: the empty spellings", () => {
+    it("[] under an annotation is the empty array of the annotated type", async () => {
+        await runMain(`fn main() -> i32 {
+        let a: Array[i32] = [];
+        a.push(41);
+        return a.len() * 10 + a[0];
+      }`, 51);
+    });
+    it("[] rides a string element annotation", async () => {
+        await runMain(`fn main() -> i32 {
+        let a: Array[string] = [];
+        a.push("x");
+        return a.len() * 10 + a[0].len();
+      }`, 11);
+    });
+    it("[] under no annotation defaults to Array[i32]", async () => {
+        // The i32 default the bare builtins fall back to: the push must take an
+        // i32 and reject a string.
+        await runMain(`fn main() -> i32 {
+        let a = [];
+        a.push(7);
+        return a.len() * 10 + a[0];
+      }`, 17);
+        reject(`fn main() -> i32 { let a = []; a.push("x"); return 0; }`, "expected 'i32', found 'string'");
+    });
+    it("[] rides a return type and a parameter type", async () => {
+        await runMain(`fn make() -> Array[i64] {
+        return [];
+      }
+      fn take(xs: Array[i64]) -> i32 {
+        xs.len()
+      }
+      fn main() -> i32 {
+        let a = make();
+        a.push(3i64);
+        return take([]) * 10 + a.len() + a[0] as i32;
+      }`, 4);
+    });
+    it("[] under a Set annotation is a pointed type error (the empty set is Set.new())", () => {
+        const diag = reject(`fn main() -> i32 { let s: Set[i32] = []; return 0; }`, "expected 'Set[i32]', found 'Array[i32]'");
+        // The span covers the literal itself.
+        assert.equal(spanText(`fn main() -> i32 { let s: Set[i32] = []; return 0; }`, diag), "[]");
+    });
+    it("[] under a Map annotation is the same pointed type error", () => {
+        reject(`fn main() -> i32 { let m: Map[string, i32] = []; return 0; }`, "expected 'Map[string, i32]', found 'Array[i32]'");
+    });
+    it("{} under no annotation defaults to Map[i32, i32]", async () => {
+        await runMain(`fn main() -> i32 {
+        let m = {};
+        m.set(1, 2);
+        return m.len() * 10 + match m.get(1) { Some(v) => v, None => 0 };
+      }`, 12);
+        reject(`fn main() -> i32 { let m = {}; m.set("k", 1); return 0; }`, "Map.set key: expected 'i32', found 'string'");
+    });
+    it("{} under a Set annotation is a pointed type error", () => {
+        reject(`fn main() -> i32 { let s: Set[i32] = {}; return 0; }`, "expected 'Set[i32]', found 'Map[i32, i32]'");
+    });
+});
+describe("literals: pointed heterogeneity diagnostics", () => {
+    const ARRAY_SRC = `fn main() -> i32 { let a = [1, 2, "s"]; return 0; }`;
+    const SET_SRC = `fn main() -> i32 { let s: Set[i32] = {1, "x"}; return 0; }`;
+    const MAP_KEY_SRC = `fn main() -> i32 { let m: Map[string, i32] = {"a": 1, 2: "b"}; return 0; }`;
+    const MAP_VALUE_SRC = `fn main() -> i32 { let m: Map[string, i32] = {"a": 1, "b": true}; return 0; }`;
+    it("the array element error underlines the offending element", () => {
+        const diag = reject(ARRAY_SRC, "array literal element: expected 'i32', found 'string'");
+        assert.equal(spanText(ARRAY_SRC, diag), '"s"');
+        assert.equal(diag.code, "E0200");
+    });
+    it("the set element error underlines the offending element", () => {
+        const diag = reject(SET_SRC, "set literal element: expected 'i32', found 'string'");
+        assert.equal(spanText(SET_SRC, diag), '"x"');
+    });
+    it("the map key error underlines the key and the value error the value", () => {
+        const key = reject(MAP_KEY_SRC, "map literal key: expected 'string', found 'i32'");
+        assert.equal(spanText(MAP_KEY_SRC, key), "2");
+        const value = reject(MAP_VALUE_SRC, "map literal value: expected 'i32', found 'bool'");
+        assert.equal(spanText(MAP_VALUE_SRC, value), "true");
+    });
+    it("a heterogeneous literal inside a call argument keeps the pointed span", () => {
+        const src = `fn f(a: Array[i32]) -> i32 { a.len() } fn main() -> i32 { return f([1, "x"]); }`;
+        const diag = reject(src, "array literal element: expected 'i32', found 'string'");
+        assert.equal(spanText(src, diag), '"x"');
+    });
+    it("a heterogeneous literal through a deferred binding's assignment keeps the span", () => {
+        const src = `fn main() -> i32 { let a: Array[i32]; a = [1, "x"]; return 0; }`;
+        const diag = reject(src, "array literal element: expected 'i32', found 'string'");
+        assert.equal(spanText(src, diag), '"x"');
+    });
+});
+describe("literals: the map key law", () => {
+    it("the primitive types and Bytes are legal keys", async () => {
+        await runMain(`fn main() -> i32 {
+        let m: Map[string, i32] = {"s": 1};
+        let mi: Map[i32, i32] = {1: 2};
+        let ml: Map[i64, i32] = {3i64: 4};
+        let mb: Map[bool, i32] = {true: 5};
+        let my: Map[byte, i32] = {6byte: 7};
+        let mc: Map[char, i32] = {'z': 8};
+        let b: Bytes = Bytes.new();
+        b.push(1);
+        let mm: Map[Bytes, i32] = {b: 9};
+        return m.len() + mi.len() + ml.len() + mb.len() + my.len() + mc.len() + mm.len();
+      }`, 7);
+    });
+    it("two Bytes with the same content are one key: the entry updates in place", async () => {
+        // The key law hashes Bytes by content, so a fresh twin object with the
+        // same bytes reads as the same entry (the replaced value is released —
+        // the leak check below proves the slot keeps exactly one value).
+        await runMain(`fn main() -> i32 {
+        let k: Bytes = Bytes.new();
+        k.push(1);
+        k.push(2);
+        let m: Map[Bytes, i32] = {};
+        m.set(k, 1);
+        let twin: Bytes = Bytes.new();
+        twin.push(1);
+        twin.push(2);
+        m.set(twin, 2);
+        return m.len() * 10 + match m.get(twin) { Some(v) => v, None => 0 };
+      }`, 12);
+    });
+    it("an unhashable key type is rejected with the hash rule named", () => {
+        // The annotation must spell the unhashable key type: with a hashable
+        // annotation the ordinary key type error fires instead (pinned above).
+        for (const [keyType, spelled] of [
+            ["f64", "'f64'"],
+            ["Array[i32]", "'Array[i32]'"],
+            ["Set[i32]", "'Set[i32]'"],
+            ["Map[i32, i32]", "'Map[i32, i32]'"],
+            ["(i32, i32)", "'(i32, i32)'"],
+        ]) {
+            const diag = reject(`fn main() -> i32 { let m: Map[${keyType}, i32] = Map.new(); return 0; }`, "Map keys must be a primitive type");
+            assert.ok(diag.message.includes(`${spelled} cannot be hashed`), `key type ${keyType}: ${diag.message}`);
+        }
+    });
+    it("an unhashable key in Map.new()'s annotation is rejected the same way", () => {
+        reject(`fn main() -> i32 { let m: Map[f64, i32] = Map.new(); return 0; }`, "cannot be hashed");
+    });
+});
+describe("literals: one-element forms and the block law", () => {
+    it("{ 5, } is a set, { 5 } a block with a tail — both work", async () => {
+        await runMain(`fn main() -> i32 {
+        let s: Set[i32] = { 5, };
+        let v = { 5 };
+        return s.len() * 10 + v;
+      }`, 15);
+    });
+    it("a one-element map needs no comma; a trailing comma is tolerated", async () => {
+        await runMain(`fn main() -> i32 {
+        let a: Map[string, i32] = { "k": 1 };
+        let b: Map[string, i32] = { "k": 1, };
+        return a.len() + b.len();
+      }`, 2);
+    });
+    it("a statement-leading brace with a comma chain stays a block and is a parse error", () => {
+        // The statement law: a `{` that leads a statement is NEVER a literal, no
+        // matter how literal-shaped the contents are. `{ 1, 2 };` therefore dies
+        // as an expression statement followed by a comma.
+        reject(`fn main() -> i32 { { 1, 2 }; return 0; }`, "expected ';' or '}' after expression, found ','");
+    });
+    it("an arm body with a comma chain stays a block, not a set", () => {
+        // `None => {}` is unchanged: arm bodies are blocks too.
+        reject(`fn main() -> i32 { match 1 { 1 => { 1, 2 } _ => { return 0; } } }`, "expected ';' or '}' after expression, found ','");
+    });
+    it("a label inside braces keeps the block reading (no flip on the label's colon)", () => {
+        // The scan's colon rule must not read `outer:` as a map key: the
+        // Ident-followed-by-While/For guard keeps this a block.
+        const src = `fn main() -> i32 {
+      let v = {
+        outer: while true {
+          break outer;
+        }
+        7
+      };
+      return v;
+    }`;
+        const result = check(src);
+        assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    });
+});
+describe("literals: the bounded statement scan in expression position", () => {
+    // The scan (parser.ts looksLikeCollectionLiteral, COLLECTION_LIT_SCAN_LIMIT
+    // = 256) reads at most 255 tokens after the brace. A comma reached inside
+    // the window decides LITERAL; a brace whose first deciding token sits past
+    // the window reads as a BLOCK. The padding below is a parenthesized plus
+    // chain (2n+1 tokens), so the comma after it lands at token offset 2n+2.
+    const chain = (n) => Array.from({ length: n }, (_, k) => k + 1).join(" + ");
+    it("a comma inside the window: set literal, however long the padding", async () => {
+        // comma at offset 202 <= 255: literal.
+        await runMain(`fn main() -> i32 {
+        let s: Set[i32] = {(${chain(100)}), 3};
+        return s.len();
+      }`, 2);
+    });
+    it("a comma just inside the boundary still reads as a literal", async () => {
+        // comma at offset 254 (2*126+2): still inside the 255-token window.
+        await runMain(`fn main() -> i32 {
+        let s: Set[i32] = {(${chain(126)}), 3};
+        return s.len();
+      }`, 2);
+    });
+    it("a comma past the boundary flips the reading to a block: parse error", () => {
+        // comma at offset 256 (2*127+2): outside the window, so the brace reads
+        // as a block expression and the comma is the error — the meaning FLIPPED
+        // with nothing but padding length changed.
+        reject(`fn main() -> i32 { let s: Set[i32] = {(${chain(127)}), 3}; return s.len(); }`, "expected ';' or '}' after expression, found ','");
+    });
+    it("a colon past the boundary flips a map literal into a block too", () => {
+        reject(`fn main() -> i32 { let m: Map[i32, i32] = {(${chain(140)}): 5}; return m.len(); }`, "expected ';' or '}' after expression, found ':'");
+    });
+    it("past the boundary, a brace whose body is one expression is still a legal block", async () => {
+        // The flip is not a trap: block-with-a-tail stays valid, so the same
+        // padding without a comma compiles as a block whose value is the sum.
+        await runMain(`fn main() -> i32 {
+        let v = {(${chain(140)})};
+        return v;
+      }`, (140 * 141) / 2);
+    });
+});
+describe("literals: positions that refuse them", () => {
+    it("a collection literal is not a match pattern", () => {
+        reject(`fn main() -> i32 { match 1 { [1] => { return 1; } _ => { return 0; } } }`, "expected pattern, found '['");
+        reject(`fn main() -> i32 { match 1 { {"k": 1} => { return 1; } _ => { return 0; } } }`, "expected pattern, found '{'");
+    });
+    it("an array literal cannot be a match scrutinee (not a matchable type)", () => {
+        reject(`fn main() -> i32 { match [1, 2] { _ => { return 0; } } }`, "match scrutinee must be an enum, a struct or a matchable primitive type");
+    });
+    it("a brace chain in a match scrutinee reads as a block and dies at the separator", () => {
+        // Header contexts keep brace literals off: the scrutinee `{1, 2}` parses
+        // as a block expression, and the comma is the parse error.
+        reject(`fn main() -> i32 { match {1, 2} { _ => { return 0; } } }`, "expected ';' or '}' after expression, found ','");
+    });
+    it("literals ride the non-header positions: while condition via parens, for iterable, returns", async () => {
+        // A `[` literal is fine in a while condition (leading `[` is
+        // unambiguous); braces need the parenthesized form in header contexts.
+        await runMain(`fn main() -> i32 {
+        let mut t = 0;
+        while [1].len() > 0 {
+          t += 1;
+          break;
+        }
+        for x in [10, 20] {
+          t += x;
+        }
+        let a = returnLit();
+        t += a.len();
+        return t;
+      }
+      fn returnLit() -> Array[i32] {
+        [7, 8]
+      }`, 1 + 30 + 2);
+    });
+    it("literals nest through every aggregate shape and stay leak-free", async () => {
+        await runMain(`fn main() -> i32 {
+        let grid: Array[Array[Map[string, i32]]] = [[{"a": 1}, {"b": 2}], [{"c": 3}]];
+        let mut t = 0;
+        for row in grid {
+          for m in row {
+            t += m.len();
+          }
+        }
+        let pairs: Map[string, Array[i32]] = {"xs": [1, 2, 3]};
+        t += pairs.len() * 10;
+        return t;
+      }`, 3 + 10);
+    });
+});
+describe("literals: malformed shapes", () => {
+    it("a set literal missing its closing brace before a statement", () => {
+        reject(`fn main() -> i32 { let s: Set[i32] = {1, 2; return 0; }`, "'}' after the set literal");
+    });
+    it("a map literal entry missing its colon is pointed at the entry", () => {
+        reject(`fn main() -> i32 { let m = {"k": 1, "x" 2}; return 0; }`, "':' after the key in a map literal");
+    });
+    it("an array literal unterminated", () => {
+        reject(`fn main() -> i32 { let a = [1, 2; return 0; }`, "']' after the array literal");
+    });
+    it("a parenthesized set literal in a header position rides the parens", async () => {
+        // Parens re-enable brace literals, so a match scrutinee can carry a set
+        // value through them (the scrutinee type error is then the pointed one).
+        reject(`fn main() -> i32 { match ({1, 2}) { _ => { return 0; } } }`, "match scrutinee must be an enum, a struct or a matchable primitive type");
+    });
+});
+//# sourceMappingURL=collection-literal-edges.test.js.map
