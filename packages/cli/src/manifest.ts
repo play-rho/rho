@@ -98,10 +98,14 @@ export interface ProfileTable {
  */
 export interface WebConfig {
   /**
-   * The `[web.views]` table: which exports cross buffer values as zero-copy
-   * views over module memory. `true` puts every `Bytes`/`Array[byte]`
-   * parameter and the result of that export in view mode; a table lists the
-   * values that take it, keyed `arg0`, `arg1`, ... (parameter positions —
+   * The `[web.views]` table: which exports cross viewable values as
+   * zero-copy views over module memory — the `Bytes`/`Array[byte]` buffer
+   * kinds and the typed scalar arrays, `Array[bool]` excepted (JS has no
+   * boolean typed array, and a plain `boolean[]` cannot alias module
+   * memory; the glue generator refuses a bool value by name). `true` puts
+   * every viewable parameter and the result of that export in view mode; a
+   * table lists the values that take it, keyed `arg0`, `arg1`, ...
+   * (parameter positions —
    * the keys stay positional even though ABI v2 records the source names,
    * so a manifest keeps meaning the same slot whatever the source later
    * renames its parameters to) and `result`. The glue
@@ -768,11 +772,13 @@ export function scaffoldFiles(projectName: string): Record<string, string> {
       "# simd = false",
       "",
       "# Per-export boundary configuration for `rho build --web`'s glue; every",
-      "# key is optional. [web.views] puts an export's Bytes/Array[byte] values",
-      "# in zero-copy view mode: `true` takes every buffer value of the export,",
-      "# a table lists the values (arg0, arg1, ... for parameter positions,",
-      "# `result` for the result). [web.chars] maps an export's char values to",
-      "# one-character strings instead of code point numbers.",
+      "# key is optional. [web.views] puts an export's viewable values (the",
+      "# Bytes/Array[byte] buffer kinds and the typed scalar arrays — Array[bool]",
+      "# cannot view: JS has no boolean typed array) in zero-copy view mode:",
+      "# `true` takes every viewable value of the export, a table lists the",
+      "# values (arg0, arg1, ... for parameter positions, `result` for the",
+      "# result). [web.chars] maps an export's char values to one-character",
+      "# strings instead of code point numbers.",
       "# [web.views]",
       "# kernel = true",
       "# [web.views.mix]",

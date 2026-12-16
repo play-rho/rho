@@ -557,13 +557,20 @@ parameter, never a module trap, and that includes the boundary's stated rules fo
 each kind (integer ranges, the `char` scalar-value law, buffer lengths, and a
 `Uint8Array` over a detached buffer, which reads as empty and is refused by name) —
 with strings decoded per the stated non-fatal law and buffers copied out before
-release. Buffers can also cross in a zero-copy view mode, per export and per value,
-configured in the manifest's `[web.views]` table: a view-mode buffer result is not
-copied out and not freed — it comes back as a real typed array over the result
-object's payload region in module memory (a `Uint8Array` for a `Bytes` payload
-and for an `Array[byte]` payload alike — both are byte-packed, one byte per
-element), and the host releases the object with the glue's `release(view)` — never
-calling it leaks, and the leak shows in `liveObjects()`. A view is valid until a call
+release. Buffers and the typed scalar arrays can also cross in a zero-copy view
+mode, per export and per value, configured in the manifest's `[web.views]` table:
+a view-mode result is not copied out and not freed — it comes back as a real
+typed array over the result object's payload region in module memory (a
+`Uint8Array` for a `Bytes` payload and for an `Array[byte]` payload alike — both
+are byte-packed, one byte per element — and, for the typed scalar arrays, the
+exact class at the kind's slot width: `Int32Array`, `BigInt64Array`,
+`Float32Array`, `Float64Array`, `Uint32Array` for the code points; the module's
+data buffers are 8-byte aligned, so every slot width views legal), and the host
+releases the object with the glue's `release(view)` — never
+calling it leaks, and the leak shows in `liveObjects()`. `Array[bool]` cannot
+cross as a view — JS has no boolean typed array, and a plain `boolean[]` cannot
+alias module memory — so it keeps its copy row and the configuration refuses it
+by name. A view is valid until a call
 that may grow memory: growing linear memory detaches every `ArrayBuffer` the old
 memory backed (its `byteLength` then reads 0), so any typed array over module memory
 dies with it; the glue detects a grow by checking `memory.buffer`'s byte length

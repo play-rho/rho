@@ -33,7 +33,7 @@ export const INTEROP_COPY: Copy = {
     "boundary.note.char": "Rides a wasm i32 as its Unicode scalar value. A per-export configuration maps it to a one-character string instead.",
     "boundary.note.string": "UTF-8 both ways, encoded and decoded by the glue; invalid bytes decode to U+FFFD rather than throwing.",
     "boundary.note.bytes": "Copied out by default; a per-export view mode hands back a real typed array over module memory instead. An <code>Array[byte]</code> view is a <code>Uint8Array</code> — the bytes are packed one per element slot.",
-    "boundary.note.arrays": "Copied element by element through the same alloc protocol. A parameter takes the plain array or the exact typed-array class — every element of a plain array is validated, a wrong one named with its index; a result comes back as a fresh typed array the host owns, never a view over module memory. <code>Array[bool]</code> takes <code>boolean[]</code> both ways; <code>Array[char]</code> carries code points.",
+    "boundary.note.arrays": "Copied element by element through the same alloc protocol. A parameter takes the plain array or the exact typed-array class — every element of a plain array is validated, a wrong one named with its index; a result comes back as a fresh typed array the host owns, or — under the same <code>[web.views]</code> opt-in — as a zero-copy view: the exact class (<code>Int32Array</code>, <code>BigInt64Array</code>, <code>Float32Array</code>, <code>Float64Array</code>, <code>Uint32Array</code>) over module memory, valid until a call that may grow memory, host-owned until <code>release(view)</code>. <code>Array[bool]</code> takes <code>boolean[]</code> both ways and cannot view — JS has no boolean typed array, and a <code>boolean[]</code> cannot alias module memory; <code>Array[char]</code> carries code points.",
     "boundary.note.unit": "A unit result is <code>void</code>.",
     "boundary.note.composite": "A struct crosses as a plain object, field by field, nested included; an enum as a variant-name string or a tagged <code>{ tag, f0, ... }</code> object; <code>Option[T]</code> as <code>T | null</code>; <code>Result[T, E]</code> as the Ok value or a thrown <code>RhoError</code> carrying the converted payload.",
     "boundary.note.reject": "Rejected at the boundary, naming the parameter — signatures beyond the table are not approximated.",
@@ -75,7 +75,7 @@ export const INTEROP_COPY: Copy = {
       "A trapped call unwinds without the reference-counting cleanups, so its objects stay stranded: the instance is reusable for clean calls but never pristine. A host that needs a clean slate instantiates fresh — as this page's demo and the playground both do. Two instances of one module keep independent heaps.",
     "contract.views.title": "Zero-copy views, stated honestly",
     "contract.views.body":
-      "A view-mode result is a real typed array over module memory: no copy, and no release until the host calls <code>release(view)</code> — never calling it leaks, and the leak shows in <code>liveObjects()</code>. A view dies with the next call that may grow memory: growing detaches every buffer the old memory backed.",
+      "A view-mode result is a real typed array over module memory: no copy, and no release until the host calls <code>release(view)</code> — never calling it leaks, and the leak shows in <code>liveObjects()</code>. The view is the payload's own shape: a <code>Uint8Array</code> over the byte-packed kinds, the exact typed class over a typed scalar array (<code>Array[bool]</code> cannot view — JS has no boolean typed array). A view dies with the next call that may grow memory: growing detaches every buffer the old memory backed.",
     "contract.readme": "Safety, stated precisely — in the spec ↗",
 
     "vite.eyebrow": "Your app",
@@ -146,7 +146,7 @@ export const INTEROP_COPY: Copy = {
     "boundary.note.char": "以 Unicode 标量值搭乘一个 wasm i32。按导出配置也可以映射为单字符字符串。",
     "boundary.note.string": "两个方向都是 UTF-8，由胶水负责编码和解码；非法字节解码为 U+FFFD，而不是抛异常。",
     "boundary.note.bytes": "默认复制出来；按导出配置的视图模式则直接返回模块内存上的真实类型化数组。<code>Array[byte]</code> 的视图是 <code>Uint8Array</code>——字节按每元素一槽连续紧排。",
-    "boundary.note.arrays": "经同一套分配协议逐元素复制。参数接收普通数组或确切的类型化数组类——普通数组的每个元素都会被校验，错误的元素会连同下标一起被指名；结果以宿主拥有的全新类型化数组返回，绝不是模块内存上的视图。<code>Array[bool]</code> 两个方向都是 <code>boolean[]</code>；<code>Array[char]</code> 携带码点。",
+    "boundary.note.arrays": "经同一套分配协议逐元素复制。参数接收普通数组或确切的类型化数组类——普通数组的每个元素都会被校验，错误的元素会连同下标一起被指名；结果以宿主拥有的全新类型化数组返回，或在同一 <code>[web.views]</code> 可选配置下作为零拷贝视图返回：模块内存上确切的类别（<code>Int32Array</code>、<code>BigInt64Array</code>、<code>Float32Array</code>、<code>Float64Array</code>、<code>Uint32Array</code>），在任何可能增长内存的调用之前有效，宿主经 <code>release(view)</code> 持有释放权。<code>Array[bool]</code> 两个方向都是 <code>boolean[]</code>，不能成视图——JS 没有布尔类型化数组，<code>boolean[]</code> 无法别名到模块内存；<code>Array[char]</code> 携带码点。",
     "boundary.note.unit": "unit 结果就是 <code>void</code>。",
     "boundary.note.composite": "struct 以普通对象逐字段跨越（含嵌套）；enum 是变体名字符串或带标签的 <code>{ tag, f0, ... }</code> 对象；<code>Option[T]</code> 是 <code>T | null</code>；<code>Result[T, E]</code> 是 Ok 值，或抛出携带已转换载荷的 <code>RhoError</code>。",
     "boundary.note.reject": "在边界处拒绝，并指名参数——超出这张表的签名不会被近似处理。",
@@ -187,7 +187,7 @@ export const INTEROP_COPY: Copy = {
       "陷入陷阱的调用展开时不会执行引用计数清理，它建出的对象因此滞留：实例上干净的调用仍能继续，但堆不再是全然纯净的。需要干净状态的宿主就实例化新的——本页的演示和 playground 都是这么做的。同一模块的两个实例拥有相互独立的堆。",
     "contract.views.title": "零拷贝视图，如实陈述",
     "contract.views.body":
-      "视图模式的结果是模块内存上的真实类型化数组：不复制，宿主调用 <code>release(view)</code> 之前也不会释放——不调用就是泄漏，<code>liveObjects()</code> 会显示出来。任何可能增长内存的调用都会让视图失效：增长会让旧内存背后的所有缓冲区脱离。",
+      "视图模式的结果是模块内存上的真实类型化数组：不复制，宿主调用 <code>release(view)</code> 之前也不会释放——不调用就是泄漏，<code>liveObjects()</code> 会显示出来。视图就是载荷自己的形状：字节紧排类别上是 <code>Uint8Array</code>，类型化标量数组上是确切的类型化类别（<code>Array[bool]</code> 不能成视图——JS 没有布尔类型化数组）。任何可能增长内存的调用都会让视图失效：增长会让旧内存背后的所有缓冲区脱离。",
     "contract.readme": "安全性，逐条精确陈述——见语言规范 ↗",
 
     "vite.eyebrow": "你的应用",

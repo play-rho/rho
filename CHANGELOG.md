@@ -36,6 +36,32 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   rejections), the two-library strict-TypeScript proof extended with
   `Int32Array`/`Float32Array` signatures, and seven claimcheck boundary
   probes driving the raw protocol by hand with the leak counter.
+- **Typed scalar arrays join the zero-copy view mode** — the `[web.views]`
+  configuration (the byte kinds' own opt-in surface, one grammar: `true` per
+  export, or a table keyed `arg0`/`result`) now covers `Array[i32]`,
+  `Array[i64]`, `Array[f32]`, `Array[f64]` and `Array[char]`. Copy stays the
+  default; a view-mode result is the exact typed class over the result
+  object's payload region — `Int32Array`, `BigInt64Array`, `Float32Array`,
+  `Float64Array`, `Uint32Array` for the code points (the allocator's data
+  buffers are 8-byte aligned, so every slot width views legal) — riding the
+  byte views' laws unchanged: one `VIEWS` registry keyed by the view object,
+  one `rho_abi_free` per released view, views valid until a call that may
+  grow memory (a growth detaches them; fresh views are created over the
+  memory current at the call's end), `release(view)` accepting every view
+  family and refusing doubles, copies and non-views, and the `.d.ts` keeping
+  the copy mode's exact class on the result while the `release` signature
+  spells the union of the classes the module's views actually use.
+  `Array[bool]` is excluded, honestly: JS has no boolean typed array, and a
+  plain `boolean[]` cannot alias module memory — the one thing a view is —
+  so a bool value keeps its copy row and the configuration refuses it by
+  name. Pinned in the extended web-arrays suite (view round-trips per kind,
+  an in-place kernel whose result view is the parameter's own region, the
+  module reading the view's writes, detach across a memory growth,
+  release/double-release/copy refusals, the release unions including a
+  byte+typed mixed module, a `[web.views]` leg through the `rho build --lib`
+  package path) and in three claimcheck probes (mutation through a view,
+  a view held across growth, copy-vs-view A/B on one function) with the
+  leak counter.
 - **A JS comparator drives a rho sort, end to end** — the callback
   direction that crosses today: rho's exported insertion sort calls a
   host-supplied JavaScript comparator N times mid-call through a scalar

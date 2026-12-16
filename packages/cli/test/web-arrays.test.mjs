@@ -6,10 +6,17 @@
  * class (its elements validated before anything allocates — a wrong element
  * is a `TypeError` naming the parameter AND the element index); a result
  * comes back as a fresh JS-owned typed array (`boolean[]` for bool — JS has
- * no boolean typed array), never a view over module memory. The same cells
- * cross nested inside composites (a struct field), and the leak law holds:
- * the module owns a parameter object from the call on, a result object is
- * the host's until the glue's one `rho_abi_free`.
+ * no boolean typed array) by default, or — per export, per value, under the
+ * manifest's `[web.views]` table, the same opt-in surface the byte kinds
+ * use — as a zero-copy view: the exact typed class over the result object's
+ * payload region in module memory, host-owned until `release(view)`, valid
+ * until a call that may grow memory. `Array[bool]` cannot view: JS has no
+ * boolean typed array, and a plain `boolean[]` cannot alias module memory —
+ * the configuration refuses it by name. The same cells cross nested inside
+ * composites (a struct field), and the leak law holds: the module owns a
+ * parameter object from the call on, a result object is the host's until
+ * the glue's one `rho_abi_free` — the copy's release or the view's
+ * `release(view)` alike.
  */
 
 import { describe, it } from "node:test";
@@ -19,12 +26,20 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { rhoTsPrefix } from "@play-rho/compiler";
 
 const CLI = new URL("../dist/cli.js", import.meta.url).pathname;
 
 /** Run the CLI and return its exit status and output. */
 function rho(...args) {
   const proc = spawnSync(process.execPath, [CLI, ...args], { encoding: "utf8" });
+  if (proc.error) throw proc.error;
+  return { status: proc.status, stdout: proc.stdout ?? "", stderr: proc.stderr ?? "" };
+}
+
+/** Run the CLI from a working directory (project mode finds rho.toml from there). */
+function rhoIn(dir, ...args) {
+  const proc = spawnSync(process.execPath, [CLI, ...args], { encoding: "utf8", cwd: dir });
   if (proc.error) throw proc.error;
   return { status: proc.status, stdout: proc.stdout ?? "", stderr: proc.stderr ?? "" };
 }
@@ -37,6 +52,24 @@ async function inScratch(body) {
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+}
+
+/**
+ * Build a project (rho.toml + src/main.rho) with --web in `dir`; project
+ * mode is where the manifest's per-export `[web.views]` configuration lives.
+ */
+function buildWebProject(dir, toml, source) {
+  writeFileSync(join(dir, "rho.toml"), toml);
+  mkdirSync(join(dir, "src"), { recursive: true });
+  writeFileSync(join(dir, "src", "main.rho"), source);
+  const build = rhoIn(dir, "build", "-o", "out.wasm", "--web");
+  assert.equal(build.status, 0, `build failed: ${build.stderr}`);
+}
+
+/** Load a project build's glue and module (out.js / out.wasm beside rho.toml). */
+async function loadProjectGlue(dir, loadOptions) {
+  const glue = await import(pathToFileURL(join(dir, "out.js")));
+  return glue[`load${rhoTsPrefix("out")}`](readFileSync(join(dir, "out.wasm")), loadOptions);
 }
 
 /** Build `source` with --web into `dir`, then import the generated glue. */
@@ -416,7 +449,7 @@ describe("web glue: the typed scalar-array mappings through load()", () => {
     });
   });
 
-  it("the per-export view and char configurations refuse array values", async () => {
+  it("the per-export view configuration takes the typed arrays and refuses bool, and the char mapping stays scalar-only", async () => {
     await inScratch(async (dir) => {
       const { generateGlue } = await import("@play-rho/cli/glue");
       const rhoFile = join(dir, "mod.rho");
@@ -424,16 +457,327 @@ describe("web glue: the typed scalar-array mappings through load()", () => {
       const build = rho("build", rhoFile, "-o", join(dir, "mod.wasm"));
       assert.equal(build.status, 0, build.stderr);
       const wasm = readFileSync(join(dir, "mod.wasm"));
+      // A typed scalar-array value is viewable: the same opt-in surface the
+      // byte kinds use names it, and the resolution carries the result kind.
+      assert.doesNotThrow(() => generateGlue(wasm, [], { views: { sum: { arg0: true }, ramp: { result: true } } }));
+      // Array[bool] cannot cross as a view: the refusal names the law.
       assert.throws(
-        () => generateGlue(wasm, [], { views: { sum: { arg0: true } } }),
-        (e) => /web\.views\.sum\.arg0: parameter 0 is not a Bytes\/Array\[byte\] value/.test(e.message),
-        "view mode names the byte kinds only",
+        () => generateGlue(wasm, [], { views: { echo: { result: true } } }),
+        (e) =>
+          /web\.views\.echo\.result: Array\[bool\] has no JavaScript typed array — a boolean\[\] cannot alias module memory, so a bool result cannot cross as a view/.test(
+            e.message,
+          ),
+        "a bool result view is refused, naming why",
+      );
+      assert.throws(
+        () => generateGlue(wasm, [], { views: { flags: { arg0: true } } }),
+        (e) =>
+          /web\.views\.flags\.arg0: parameter 0 is Array\[bool\] — bool has no JavaScript typed array, so it cannot cross as a view/.test(
+            e.message,
+          ),
+        "a bool parameter view is refused, naming why",
+      );
+      // Bare `true` on an export whose ONLY values are bool arrays: refused,
+      // the export-level message carrying the same law.
+      assert.throws(
+        () => generateGlue(wasm, [], { views: { echo: true } }),
+        (e) =>
+          /web\.views\.echo: the export has no value that can cross as a view .*Array\[bool\] has no JavaScript typed array/.test(
+            e.message,
+          ),
+        "bare true over a bool-only export is refused, naming why",
       );
       assert.throws(
         () => generateGlue(wasm, [], { chars: { codePoints: "string" } }),
         (e) => /web\.chars\.codePoints: the export has no char parameter or result to map/.test(e.message),
         "the char mapping is a top-level scalar configuration",
       );
+    });
+  });
+});
+
+describe("web glue: typed scalar arrays as zero-copy views ([web.views])", () => {
+  const VIEW_SOURCE = [
+    "pub fn ramp(n: i32) -> Array[i32] {",
+    "  let a: Array[i32] = Array.new();",
+    "  let mut i = 0;",
+    "  while i < n {",
+    "    a.push(i);",
+    "    i += 1;",
+    "  }",
+    "  a",
+    "}",
+    "pub fn sum(xs: Array[i32]) -> i32 {",
+    "  let mut t = 0;",
+    "  let mut i = 0;",
+    "  while i < xs.len() {",
+    "    t += xs.get(i);",
+    "    i += 1;",
+    "  }",
+    "  t",
+    "}",
+    "pub fn dbl(xs: Array[i32]) -> Array[i32] {",
+    "  let n = xs.len();",
+    "  let mut i = 0;",
+    "  while i < n {",
+    "    xs.set(i, xs.get(i) * 2);",
+    "    i += 1;",
+    "  }",
+    "  xs",
+    "}",
+    "pub fn twain(first: i64, second: i64) -> Array[i64] {",
+    "  let out: Array[i64] = Array.new();",
+    "  out.push(first);",
+    "  out.push(second);",
+    "  out",
+    "}",
+    "pub fn halve(xs: Array[f32]) -> Array[f32] {",
+    "  let a: Array[f32] = Array.new();",
+    "  let mut i = 0;",
+    "  while i < xs.len() {",
+    "    a.push(xs.get(i) / 2.0);",
+    "    i += 1;",
+    "  }",
+    "  a",
+    "}",
+    "pub fn square(xs: Array[f64]) -> Array[f64] {",
+    "  let a: Array[f64] = Array.new();",
+    "  let mut i = 0;",
+    "  while i < xs.len() {",
+    "    a.push(xs.get(i) * xs.get(i));",
+    "    i += 1;",
+    "  }",
+    "  a",
+    "}",
+    "pub fn smiley() -> Array[char] {",
+    "  let a: Array[char] = Array.new();",
+    "  a.push('r');",
+    "  a.push('\\u{1F600}');",
+    "  a",
+    "}",
+    "pub fn echo(xs: Array[bool]) -> Array[bool] { xs }",
+    "fn main() -> i32 { 0 }",
+    "",
+  ].join("\n");
+
+  // One grammar with the byte kinds: `true` takes every viewable value of
+  // the export; a table lists arg0.../result. echo stays unconfigured — the
+  // copy row is its only mapping.
+  const VIEW_TOML = [
+    "[package]",
+    'name = "views"',
+    'version = "0.1.0"',
+    "",
+    "[web.views]",
+    "ramp = true",
+    "sum = true",
+    "dbl = true",
+    "twain = true",
+    "halve = true",
+    "square = true",
+    "smiley = true",
+    "",
+  ].join("\n");
+
+  it("copy stays the default: without [web.views] every result is a fresh JS-owned copy", async () => {
+    await inScratch(async (dir) => {
+      const rhoFile = join(dir, "mod.rho");
+      writeFileSync(rhoFile, VIEW_SOURCE);
+      const build = rho("build", rhoFile, "-o", join(dir, "mod.wasm"), "--web", "--dts");
+      assert.equal(build.status, 0, `build failed: ${build.stderr}`);
+      const glue = await import(pathToFileURL(join(dir, "mod.js")).href);
+      const app = await glue.loadMod(readFileSync(join(dir, "mod.wasm")));
+      const a = app.ramp(4);
+      assert.ok(a instanceof Int32Array);
+      a[0] = 999;
+      assert.deepEqual([...app.ramp(4)], [0, 1, 2, 3], "the mutation never touched the module");
+      assert.equal(app.liveObjects(), 0, "the glue released every copy");
+      const dts = readFileSync(join(dir, "mod.d.ts"), "utf8");
+      assert.ok(!dts.includes("release("), "no view config, no release machinery");
+    });
+  });
+
+  it("view results are the exact classes over module memory, host-owned until released", async () => {
+    await inScratch(async (dir) => {
+      buildWebProject(dir, VIEW_TOML, VIEW_SOURCE);
+      const m = await loadProjectGlue(dir);
+      const one = m.ramp(4);
+      const two = m.ramp(4);
+      assert.ok(one instanceof Int32Array, "an Array[i32] view is an Int32Array");
+      assert.deepEqual([...one], [0, 1, 2, 3]);
+      assert.equal(one.buffer, two.buffer, "views share the module's one linear memory — a copy never could");
+      assert.ok(one.buffer.byteLength >= 65536, "the backing is the module memory, not a payload-sized copy");
+      const big = 2n ** 62n;
+      const wide = m.twain(5n, big);
+      assert.ok(wide instanceof BigInt64Array, "an Array[i64] view is a BigInt64Array (8-byte slots, 8-byte-aligned data)");
+      assert.deepEqual([...wide], [5n, big]);
+      const f32 = m.halve(new Float32Array([1.0, 2.0, 4.0]));
+      assert.ok(f32 instanceof Float32Array, "an Array[f32] view is a Float32Array");
+      assert.deepEqual([...f32], [0.5, 1.0, 2.0]);
+      const f64 = m.square([1.5, 2.0]);
+      assert.ok(f64 instanceof Float64Array, "an Array[f64] view is a Float64Array");
+      assert.equal(f64[0], 2.25);
+      const cps = m.smiley();
+      assert.ok(cps instanceof Uint32Array, "an Array[char] view is a Uint32Array over the code points");
+      assert.deepEqual([...cps], [0x72, 0x1f600]);
+      const none = m.ramp(0);
+      assert.ok(none instanceof Int32Array && none.length === 0, "an empty view is still the exact class");
+      // Unconfigured export keeps the copy row: echo is not in [web.views].
+      const echoed = m.echo([true, false, true]);
+      assert.ok(Array.isArray(echoed), "Array[bool] takes boolean[] both ways — and never a view");
+      assert.deepEqual(echoed, [true, false, true]);
+      // The held views are host-owned objects: the leak counter sees every
+      // one of them until its release — while the echo copy and every
+      // unconfigured result are already gone (released by the glue).
+      assert.equal(m.liveObjects(), 7, "seven held views, seven live host-owned objects");
+      for (const v of [one, two, wide, f32, f64, cps, none]) m.release(v);
+      assert.equal(m.liveObjects(), 0, "one release per view, exactly once each");
+    });
+  });
+
+  it("an in-place kernel hands the same region back, and the module reads the view's writes", async () => {
+    await inScratch(async (dir) => {
+      buildWebProject(dir, VIEW_TOML, VIEW_SOURCE);
+      const m = await loadProjectGlue(dir);
+      // The parameter copied in exactly once (the host's array untouched),
+      // the kernel transformed the region in place, and the result view
+      // wraps the very bytes the parameter filled.
+      const orig = new Int32Array([1, 2, 3]);
+      const v = m.dbl(orig);
+      assert.deepEqual([...orig], [1, 2, 3], "the parameter is a copy — the host's array is untouched");
+      assert.ok(v instanceof Int32Array);
+      assert.deepEqual([...v], [2, 4, 6], "the transformed elements, read where they landed");
+      const rampView = m.ramp(2);
+      assert.ok(v.buffer === rampView.buffer, "the result view lives in module memory");
+      // The module sees the view's writes: sum copies the view's CURRENT
+      // elements in, so a mutation through the view is what the module reads.
+      assert.equal(m.sum(v), 12, "2 + 4 + 6 read back through a fresh copy-in");
+      v[0] = 100;
+      assert.equal(m.sum(v), 110, "the module read the mutated element — the view's write landed in module memory");
+      m.release(v);
+      m.release(rampView);
+      assert.equal(m.liveObjects(), 0);
+    });
+  });
+
+  it("a view dies with a memory growth, views re-create over the grown memory, release works across it", async () => {
+    await inScratch(async (dir) => {
+      buildWebProject(dir, VIEW_TOML, VIEW_SOURCE);
+      const m = await loadProjectGlue(dir);
+      const held = m.ramp(4);
+      assert.deepEqual([...held], [0, 1, 2, 3]);
+      // A growth-causing call: a 2M-element parameter allocation grows
+      // linear memory. The raw law: the growth detaches every ArrayBuffer
+      // the old memory backed, so the held typed view reads byteLength 0.
+      const big = new Int32Array(2_000_000);
+      big[1_999_999] = 7;
+      assert.equal(m.sum(big), 7);
+      assert.equal(held.byteLength, 0, "the growth detached the held Int32Array view");
+      // The glue's own caches re-wrapped (buffer identity AND byte length),
+      // and a view handed out now is created over the memory current at
+      // this call's end — never detached.
+      const fresh = m.ramp(4);
+      assert.deepEqual([...fresh], [0, 1, 2, 3], "a fresh view over the grown memory");
+      assert.ok(fresh.byteLength > 0);
+      // Release works on detached and live views alike: the registry keeps
+      // the object pointer, and offsets survive growth.
+      m.release(held);
+      m.release(fresh);
+      assert.equal(m.liveObjects(), 0);
+    });
+  });
+
+  it("release(view) is the same law the byte views ride: doubles, copies and non-views refused", async () => {
+    await inScratch(async (dir) => {
+      buildWebProject(dir, VIEW_TOML, VIEW_SOURCE);
+      const m = await loadProjectGlue(dir);
+      const v = m.ramp(4);
+      assert.equal(m.liveObjects(), 1, "an unreleased view result is live");
+      m.release(v);
+      assert.equal(m.liveObjects(), 0, "release frees the object");
+      assert.throws(() => m.release(v), (err) => {
+        assert.ok(err instanceof TypeError);
+        assert.equal(
+          err.message,
+          "release: parameter 'view' must be a live view this module handed out — a copy, or one already released, is refused",
+        );
+        return true;
+      }, "a double release is refused, the way a double drop corrupts");
+      const sliceSource = m.ramp(3);
+      assert.throws(() => m.release(sliceSource.slice()), (err) => {
+        assert.ok(err instanceof TypeError);
+        assert.equal(
+          err.message,
+          "release: parameter 'view' must be a live view this module handed out — a copy, or one already released, is refused",
+        );
+        return true;
+      }, "a copy (slice) is not a view");
+      assert.throws(() => m.release(new Uint32Array(4)), (err) => {
+        assert.ok(err instanceof TypeError);
+        assert.equal(
+          err.message,
+          "release: parameter 'view' must be a live view this module handed out — a copy, or one already released, is refused",
+        );
+        return true;
+      }, "a typed array this module never handed out is refused");
+      assert.throws(() => m.release(42), (err) => {
+        assert.ok(err instanceof TypeError);
+        assert.equal(
+          err.message,
+          "release: parameter 'view' must be a live view this module handed out (a typed array over module memory)",
+        );
+        return true;
+      }, "not a typed array at all");
+      assert.equal(m.liveObjects(), 1, "the refused releases left the object live");
+      m.release(sliceSource);
+      assert.equal(m.liveObjects(), 0);
+    });
+  });
+
+  it("the generated .d.ts spells the exact classes, the lifetime law and the module's release union", async () => {
+    await inScratch(async (dir) => {
+      buildWebProject(dir, VIEW_TOML, VIEW_SOURCE);
+      const dts = readFileSync(join(dir, "out.d.ts"), "utf8");
+      // The type keeps the copy mode's identity (the exact class over the
+      // payload region); the doc carries the lifetime law.
+      assert.ok(dts.includes("ramp(n: number): Int32Array;"), "an Array[i32] view spells its exact class");
+      assert.ok(dts.includes("twain(first: bigint, second: bigint): BigInt64Array;"));
+      assert.ok(dts.includes("halve(xs: number[] | Float32Array): Float32Array;"), "the parameter keeps the copy union");
+      assert.ok(dts.includes("square(xs: number[] | Float64Array): Float64Array;"));
+      assert.ok(dts.includes("smiley(): Uint32Array;"));
+      assert.ok(dts.includes("echo(xs: boolean[]): boolean[];"), "the unconfigured kind keeps the copy row");
+      assert.ok(dts.includes("sum(xs: number[] | Int32Array): number;"), "a view-mode parameter spells the copy union — one copy in, nothing observable changes");
+      assert.ok(dts.includes("valid until a call that may grow memory"), "the lifetime law in the docs");
+      assert.ok(
+        dts.includes("release(view: Int32Array | BigInt64Array | Float32Array | Float64Array | Uint32Array): void;"),
+        "the release signature spells exactly the classes this module's views use",
+      );
+      const js = readFileSync(join(dir, "out.js"), "utf8");
+      assert.ok(js.includes("new Int32Array(MEM.buffer, data, len)"), "the Array[i32] view shape");
+      assert.ok(js.includes("new BigInt64Array(MEM.buffer, data, len)"), "the wide-slot view shape");
+      assert.ok(js.includes("new Uint32Array(MEM.buffer, data, len)"), "the code-point view shape");
+      assert.ok(js.includes("b.byteLength !== bufLen"), "growth is detected by buffer identity AND byte length");
+    });
+  });
+
+  it("byte and typed views in one module: one registry, the release union spells both", async () => {
+    await inScratch(async (dir) => {
+      const mixed = VIEW_SOURCE + "pub fn bytesRamp(n: i32) -> Bytes {\n  let b = Bytes.new();\n  let mut i = 0;\n  while i < n {\n    b.push(i as byte);\n    i += 1;\n  }\n  b\n}\n";
+      const toml = VIEW_TOML + "bytesRamp = true\n";
+      buildWebProject(dir, toml, mixed);
+      const m = await loadProjectGlue(dir);
+      const bytes = m.bytesRamp(3);
+      const words = m.ramp(3);
+      assert.ok(bytes instanceof Uint8Array && words instanceof Int32Array);
+      assert.equal(bytes.buffer, words.buffer, "every view rides the module's one memory");
+      const dts = readFileSync(join(dir, "out.d.ts"), "utf8");
+      assert.ok(
+        dts.includes("release(view: Uint8Array | Int32Array | BigInt64Array | Float32Array | Float64Array | Uint32Array): void;"),
+        "the union covers both families in the canonical order",
+      );
+      m.release(bytes);
+      m.release(words);
+      assert.equal(m.liveObjects(), 0, "one registry frees both kinds");
     });
   });
 });
