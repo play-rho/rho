@@ -96,7 +96,7 @@ import {
   typeName,
   typesEqual,
 } from "./types.js";
-import { boundaryAbiValue, isObjectValue } from "./abi.js";
+import { boundaryAbiValue, isArrayValue, isObjectValue } from "./abi.js";
 import { KEYWORDS } from "./lexer.js";
 
 export interface TryInfo {
@@ -862,7 +862,7 @@ function exportSignatureDiagnostics(
           name,
           isV128(param.type)
             ? `takes a V128 parameter — the JavaScript/WebAssembly API cannot pass 128-bit vectors, so V128 never crosses the host boundary; keep it inside the module's own (non-pub) functions`
-            : `takes a '${typeName(param.type)}' parameter — exported parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes, Array[byte], structs, enums, Option and Result so far`,
+            : `takes a '${typeName(param.type)}' parameter — exported parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes, Array[byte], the typed scalar arrays (Array of i32, i64, f32, f64, bool or char), structs, enums, Option and Result so far`,
         ),
         param.nameSpan,
         "E0201",
@@ -882,7 +882,7 @@ function exportSignatureDiagnostics(
           name,
           isV128(returnType)
             ? `returns V128 — the JavaScript/WebAssembly API cannot pass 128-bit vectors, so V128 never crosses the host boundary; keep it inside the module's own (non-pub) functions`
-            : `returns '${typeName(returnType)}' — exported results support i32, i64, f32, f64, byte, bool, char, unit, string, Bytes, Array[byte], structs, enums, Option and Result so far`,
+            : `returns '${typeName(returnType)}' — exported results support i32, i64, f32, f64, byte, bool, char, unit, string, Bytes, Array[byte], the typed scalar arrays (Array of i32, i64, f32, f64, bool or char), structs, enums, Option and Result so far`,
         ),
         nameSpan,
         "E0201",
@@ -904,12 +904,14 @@ function exportSignatureDiagnostics(
  * result is a pointer the host allocated through the module's exported
  * `rho_abi_alloc` (0 reports allocation failure and the call site traps —
  * see wasm/abiwrappers.ts, wasm/emit.ts). The composite kinds (`struct`,
- * `enum`, `Option`, `Result`) cross on the EXPORT side (rho_abi v1) but stay
- * rejected here for now: an extern's composite parameter would hand the
- * host a borrow of a whole object tree and its composite result would ask
- * the host to build one — both valid future mappings, not yet wired through
- * the glue's import wrappers. Anything richer still (a tuple, a wider
- * array, a closure/fn-typed parameter) has no mapping layer to travel by.
+ * `enum`, `Option`, `Result`) and the typed scalar arrays (`Array[i32]` and
+ * friends) cross on the EXPORT side (rho_abi v1 / collections by copy) but
+ * stay rejected here for now: an extern's composite or array parameter would
+ * hand the host a borrow of a whole object tree (or of a slot-strided
+ * element buffer) and its result would ask the host to build one — both
+ * valid future mappings, not yet wired through the glue's import wrappers.
+ * Anything richer still (a tuple, an Array[string], a closure/fn-typed
+ * parameter) has no mapping layer to travel by.
  * Each diagnostic names the offending parameter (unlike the export wording,
  * which names only the type): an extern's params come from a signature the
  * author wrote, and the fix is per parameter.
@@ -924,14 +926,14 @@ function externSignatureDiagnostics(
   for (const param of params) {
     if (param.type.kind === "error") continue;
     const value = boundaryAbiValue(param.type);
-    const ok = value !== undefined && !isObjectValue(value);
+    const ok = value !== undefined && !isObjectValue(value) && !isArrayValue(value);
     if (!ok) {
       checker.error(
         externRestriction(
           name,
           isV128(param.type)
             ? `takes a V128 parameter ('${param.name}') — the JavaScript/WebAssembly API cannot pass 128-bit vectors, so V128 never crosses the host boundary; keep it inside the module's own functions`
-            : `takes a '${typeName(param.type)}' parameter ('${param.name}') — extern parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes and Array[byte] so far`,
+            : `takes a '${typeName(param.type)}' parameter ('${param.name}') — extern parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes and Array[byte] so far (the typed scalar arrays are export-side only)`,
         ),
         param.nameSpan,
         "E0202",
@@ -943,14 +945,17 @@ function externSignatureDiagnostics(
     // section simply omits it, which `boundaryAbiValue` does not cover).
     const value =
       returnType.kind === "prim" && returnType.name === "unit" ? undefined : boundaryAbiValue(returnType);
-    const ok = value === undefined ? returnType.kind === "prim" && returnType.name === "unit" : !isObjectValue(value);
+    const ok =
+      value === undefined
+        ? returnType.kind === "prim" && returnType.name === "unit"
+        : !isObjectValue(value) && !isArrayValue(value);
     if (!ok) {
       checker.error(
         externRestriction(
           name,
           isV128(returnType)
             ? `returns V128 — the JavaScript/WebAssembly API cannot pass 128-bit vectors, so V128 never crosses the host boundary; keep it inside the module's own functions`
-            : `returns '${typeName(returnType)}' — extern results support i32, i64, f32, f64, byte, bool, char, unit, string, Bytes and Array[byte] so far`,
+            : `returns '${typeName(returnType)}' — extern results support i32, i64, f32, f64, byte, bool, char, unit, string, Bytes and Array[byte] so far (the typed scalar arrays are export-side only)`,
         ),
         returnSpan,
         "E0202",

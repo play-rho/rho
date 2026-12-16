@@ -319,11 +319,13 @@ describe("web glue: the composite mappings through load()", () => {
 
   it("a struct with an unsupported field stays outside the boundary", async () => {
     await inScratch(async (dir) => {
-      // A struct whose field is an Array (outside the boundary set) cannot
-      // cross: the checker refuses the export with the boundary wording.
+      // A struct whose field is outside the boundary set (a heap-element
+      // array — the typed scalar arrays cross by copy, but Array[string]'s
+      // elements are heap objects with no element kind) cannot cross: the
+      // checker refuses the export with the boundary wording.
       const source = [
         "struct Bag {",
-        "  items: Array[i32],",
+        "  items: Array[string],",
         "}",
         "fn main() -> i32 { 0 }",
         "pub fn take(b: Bag) -> i32 { b.items.len() }",
