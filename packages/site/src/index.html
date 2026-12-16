@@ -41,72 +41,6 @@
       </div>
     </section>
 
-    <section class="section" id="language">
-      <div class="wrap">
-        <div class="section-head">
-          <p class="eyebrow" data-i18n="langspec.eyebrow">The language</p>
-          <h2 data-i18n="langspec.title">Small, strict, predictable</h2>
-          <p data-i18n="langspec.lede">
-            Six ideas cover most of the language, and the compiler enforces every one of them.
-            The spec spells out each rule in full.
-          </p>
-          <a class="spec-link" href="./spec/" data-i18n="langspec.spec">Read the language overview →</a>
-        </div>
-        <div class="features">
-          <article class="feature">
-            <h3 data-i18n="langspec.types.title">Types you can trust</h3>
-            <p data-i18n-html="langspec.types.body">
-              <code>i32</code>, <code>i64</code>, <code>f32</code> and <code>f64</code>, plus
-              <code>byte</code>, <code>bool</code>, <code>char</code> and <code>string</code>, and
-              structs and enums of your own — generics included. Nothing converts on its own: when
-              two types meet, the compiler says so.
-            </p>
-          </article>
-          <article class="feature">
-            <h3 data-i18n="langspec.errors.title">Errors are values</h3>
-            <p data-i18n-html="langspec.errors.body">
-              Absence is <code>Option[T]</code>, failure is <code>Result[T, E]</code>, and
-              <code>?</code> hands an error straight back to the caller. A program that forgets a
-              case does not compile.
-            </p>
-          </article>
-          <article class="feature">
-            <h3 data-i18n="langspec.match.title">Matching, exhaustively</h3>
-            <p data-i18n-html="langspec.match.body">
-              <code>match</code> takes a value apart: every variant must be covered and every arm
-              must return the same type. Guards, or-patterns, struct patterns, ranges and literal
-              arms keep each check as sharp as the data it inspects.
-            </p>
-          </article>
-          <article class="feature">
-            <h3 data-i18n="langspec.traits.title">Traits and generics</h3>
-            <p data-i18n-html="langspec.traits.body">
-              A <code>trait</code> declares a method, an <code>impl</code> provides it for a type,
-              and bounds like <code>fn draw[T: Shape](x: T)</code> put contracts on generic
-              functions. A missing impl is a compile error, not a runtime surprise.
-            </p>
-          </article>
-          <article class="feature">
-            <h3 data-i18n="langspec.collections.title">Collections with their own memory</h3>
-            <p data-i18n-html="langspec.collections.body">
-              <code>Array[T]</code>, <code>Map[K, V]</code>, <code>Set[T]</code> and
-              <code>Bytes</code> are built in and reference-counted like every other value.
-              <code>Map.get</code> returns an <code>Option</code>, because a key can be missing;
-              interpolation <code>"${expr}"</code> builds text without a builder API.
-            </p>
-          </article>
-          <article class="feature">
-            <h3 data-i18n="langspec.memory.title">Memory with no collector</h3>
-            <p data-i18n-html="langspec.memory.body">
-              Objects are reference-counted and freed the moment their last owner goes away — no
-              collector pass, no pauses, no tracing. <code>weak[T]</code> watches an object without
-              keeping it alive, and a finished program leaves zero live objects behind.
-            </p>
-          </article>
-        </div>
-      </div>
-    </section>
-
     <section class="section" id="tour">
       <div class="wrap">
         <div class="section-head">
@@ -116,6 +50,7 @@
             Every program on this page is a real file in the repository, checked by the test suite.
             Press Run to compile and execute it here.
           </p>
+          <a class="spec-link" href="./spec/" data-i18n="tour.spec">Read the language overview →</a>
         </div>
 
         <div class="tour-stop">
@@ -202,60 +137,6 @@
             <div class="run-output" data-state="idle" data-i18n="card.idle">Compiles and runs in your browser.</div>
           </figure>
         </div>
-      </div>
-    </section>
-
-    <section class="section" id="interop">
-      <div class="wrap">
-        <div class="section-head">
-          <p class="eyebrow" data-i18n="teaser.eyebrow">JavaScript interop</p>
-          <h2 data-i18n="teaser.title">A library surface a host can call</h2>
-          <p data-i18n-html="teaser.lede">
-            A top-level <code>pub fn</code> becomes a wasm export, and its signature travels in the
-            module's <code>rho_abi</code> section — so the host sees the true surface even without
-            the sources. <code>rho build --web</code> turns that section into typed ES-module glue
-            and TypeScript declarations beside the module. This pair is real: the declarations are
-            what the build generates for the module on the left.
-          </p>
-        </div>
-        <div class="teaser-grid">
-          <figure class="code-card" data-inline data-expect="0" data-name="library.rho">
-            <figcaption class="code-card-bar">
-              <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
-              <span class="name">library.rho</span>
-              <button class="btn btn-small btn-run" type="button" data-i18n="pg.run">Run</button>
-            </figcaption>
-            <pre class="code"><code><!-- @rho
-// A module a JavaScript host can call.
-pub fn fib(n: i64) -> i64 {
-  if n <= 1 {
-    n
-  } else {
-    fib(n - 1) + fib(n - 2)
-  }
-}
-
-pub fn shout(name: string) -> string {
-  "Hello, ${name}!"
-}
-
-fn main() -> i32 {
-  0
-}
---></code></pre>
-            <div class="run-output" data-state="idle" data-i18n="card.idle">Compiles and runs in your browser.</div>
-          </figure>
-          <figure class="code-card">
-            <figcaption class="code-card-bar">
-              <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
-              <span class="name">library.d.ts — generated</span>
-            </figcaption>
-            <pre class="code"><code><!-- @teaser-dts --></code></pre>
-          </figure>
-        </div>
-        <p class="teaser-more">
-          <a href="./interop/" data-i18n="teaser.link">The typed boundary, live — edit a module and call it from JavaScript →</a>
-        </p>
       </div>
     </section>
 
@@ -348,63 +229,6 @@ fn main() -> i32 {
             <span data-i18n-html="bench.lab.note">3 warm-up runs, then best of 5 wall-clock (<code>performance.now</code>) per implementation; the timed unit includes input generation and the checksum. Per-kernel detail, machine and the recorded method: the <a href="./bench/">benchmarks page</a> and the repository's <a href="https://github.com/play-rho/rho/tree/master/lab">lab/ directory ↗</a>.</span>
           </p>
         </div>
-      </div>
-    </section>
-
-    <section class="section" id="tooling">
-      <div class="wrap">
-        <div class="section-head">
-          <p class="eyebrow" data-i18n="tooling.eyebrow">Tooling</p>
-          <h2 data-i18n="tooling.title">Tooling built on the same compiler</h2>
-          <p data-i18n-html="tooling.lede">
-            Each tool is a small package that calls <code>@play-rho/compiler</code>; none of them
-            re-implements the language.
-          </p>
-        </div>
-        <div class="tooling">
-          <article class="tool">
-            <h3 data-i18n="tooling.cli.title">Command line</h3>
-            <p data-i18n-html="tooling.cli.body">
-              <code>rho build</code>, <code>rho check</code>, <code>rho run</code>,
-              <code>rho test</code> and <code>rho fmt</code>. The formatter never drops a comment:
-              when it cannot place one it leaves the file alone and says so.
-            </p>
-          </article>
-          <article class="tool">
-            <h3 data-i18n="tooling.lsp.title">Language server</h3>
-            <p data-i18n-html="tooling.lsp.body">
-              Diagnostics as you type, hover, go to definition, completion and document symbols. It
-              speaks JSON-RPC over stdio and has no runtime dependencies.
-            </p>
-          </article>
-          <article class="tool">
-            <h3 data-i18n="tooling.recover.title">A parser that recovers</h3>
-            <p data-i18n-html="tooling.recover.body">
-              One syntax error does not hide the next. The compiler reports everything it can find
-              in a single pass, each error with its line and a caret under the source.
-            </p>
-          </article>
-          <article class="tool">
-            <h3 data-i18n="tooling.pg.title">Playground</h3>
-            <p data-i18n-html="tooling.pg.body">
-              Edit, run and share programs in the browser. The highlighting comes from the
-              compiler's own lexer, and a share link carries the whole program in the URL.
-            </p>
-          </article>
-          <article class="tool">
-            <h3 data-i18n-html="tooling.std.title">The standard library</h3>
-            <p data-i18n-html="tooling.std.body">
-              Thirty-four units of production rho — <code>json</code>, <code>csv</code>,
-              <code>math</code>, <code>sort</code>, <code>text</code> and more — every function
-              tested through the real compiler. A unit joins the module only when a program imports
-              it. The <a href="./std/">reference page</a> is generated from the sources.
-            </p>
-          </article>
-        </div>
-        <p class="muted tooling-note" data-i18n="tooling.vscode">
-          A VS Code extension with syntax highlighting and a language-server client lives in the
-          repository.
-        </p>
       </div>
     </section>
 

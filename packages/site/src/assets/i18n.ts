@@ -44,6 +44,13 @@ export type Copy = Record<Lang, Readonly<Record<string, string>>>;
 export const SHARED_COPY: Copy = {
   en: {
     "nav.sections": "Sections",
+    // NAV2 lane: the nav's four stable categories. The groups live in one
+    // chrome-level structure (topbar.tsx's NAV_GROUPS) whose members are
+    // identical on every page; these are the disclosure buttons' labels.
+    "nav.group.learn": "Learn",
+    "nav.group.reference": "Reference",
+    "nav.group.ecosystem": "Ecosystem",
+    "nav.group.project": "Project",
     "nav.guide": "Guide",
     "nav.interop": "Interop",
     "nav.examples": "Examples",
@@ -91,6 +98,11 @@ export const SHARED_COPY: Copy = {
 
   zh: {
     "nav.sections": "页面导航",
+    // NAV2 lane: appended as one contiguous block, matching the en keys above.
+    "nav.group.learn": "学习",
+    "nav.group.reference": "参考",
+    "nav.group.ecosystem": "生态",
+    "nav.group.project": "项目",
     "nav.guide": "语言指南",
     "nav.interop": "互通",
     "nav.examples": "示例",

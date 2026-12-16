@@ -710,51 +710,115 @@ describe("built website", () => {
     assert.ok(interop.includes("0 objects alive after main() returns"), "the run does not show the empty heap");
   });
 
-  it("the pages share one navigation: the same doc links, in the same order", () => {
-    // The shared order every doc page must carry (the landing may prepend its
-    // own in-page anchors; the playground is a full-app page with the same
-    // vocabulary but its own emphasis). nav.bench joins after nav.api: the
-    // benchmarks page is the lab's committed measurement, generated from
-    // lab/results/baseline.json.
-    const sharedOrder = [
-      "nav.guide",
-      "nav.spec",
-      "nav.interop",
-      "nav.examples",
-      "nav.std",
-      "nav.api",
-      "nav.bench",
-      "nav.changelog",
-      "nav.playground",
-      "nav.github",
+  it("the pages share one navigation: the same groups, the same members, the same order", () => {
+    // NAV2: the nav is one chrome-level structure (topbar.tsx's NAV_GROUPS) —
+    // four stable categories whose membership is identical on every page,
+    // replacing the per-page link lists each page used to hand-author. The
+    // pins below read the prerendered markup, so a per-page divergence
+    // cannot come back. The playground is a full-app page with no nav.
+    const GROUPS = [
+      ["learn", ["nav.guide", "nav.spec", "nav.examples"]],
+      ["reference", ["nav.std", "nav.api", "nav.bench"]],
+      ["ecosystem", ["nav.interop", "nav.playground"]],
+      ["project", ["nav.changelog", "nav.github"]],
     ];
-    const ours = new Set(["guide", "spec", "examples", "std", "api", "bench", "changelog", "interop"]);
+    const GROUP_OF = Object.fromEntries(GROUPS.flatMap(([id, members]) => members.map((key) => [key, id])));
+    const CURRENT = {
+      "guide/": "nav.guide",
+      "spec/": "nav.spec",
+      "spec/style/": "nav.spec", // the style guide is the spec's companion route
+      "interop/": "nav.interop",
+      "examples/": "nav.examples",
+      "std/": "nav.std",
+      "api/": "nav.api",
+      "bench/": "nav.bench",
+      "changelog/": "nav.changelog",
+    };
     for (const { path } of PAGES) {
       const html = readFileSync(join(DIST, path), "utf8");
       const topbar = /<header class="topbar">([\s\S]*?)<\/header>/.exec(html);
       assert.ok(topbar !== null, `${path} has no topbar`);
-      const keys = [...topbar[1].matchAll(/data-i18n="(nav\.[a-z.]+)"/g)].map((m) => m[1]);
-      const filtered = keys.filter((key) => sharedOrder.includes(key));
-      if (ours.has(path.split("/")[0])) {
-        assert.deepEqual(
-          filtered,
-          sharedOrder,
-          `${path} top navigation diverges from the shared order`,
-        );
-      } else {
-        for (const key of filtered) {
-          assert.ok(sharedOrder.includes(key), `${path} carries a stray nav key '${key}'`);
-        }
+      if (path.startsWith("playground")) continue; // full-app page: brand and tools, no nav
+      const nav = /<nav id="site-nav"([\s\S]*?)<\/nav>/.exec(topbar[1]);
+      assert.ok(nav !== null, `${path} has no site nav`);
+      const ids = [...nav[1].matchAll(/data-nav-group="([a-z]+)"/g)].map((m) => m[1]);
+      assert.deepEqual(ids, GROUPS.map(([id]) => id), `${path}: the nav's groups diverged`);
+      for (const [id, members] of GROUPS) {
+        const panel = new RegExp(`<div class="nav-panel" id="nav-panel-${id}">([\\s\\S]*?)</div>`).exec(nav[1]);
+        assert.ok(panel !== null, `${path}: the ${id} group has no panel`);
+        const keys = [...panel[1].matchAll(/data-i18n="(nav\.[a-z.]+)"/g)].map((m) => m[1]);
+        assert.deepEqual(keys, members, `${path}: the ${id} group's members diverged`);
+        const button = new RegExp(
+          `<button type="button" class="nav-group-btn" aria-expanded="false" aria-controls="nav-panel-${id}"`,
+        ).exec(nav[1]);
+        assert.ok(button !== null, `${path}: the ${id} group's button is not a closed disclosure`);
       }
-      const current = [...topbar[1].matchAll(/aria-current="page"/g)].length;
-      assert.ok(current <= 1, `${path} marks ${current} nav entries as current`);
+      const currentKey = path === "index.html" ? undefined : CURRENT[path.replace(/index\.html$/, "")];
+      const marked = [...nav[1].matchAll(/aria-current="page"\s+data-i18n="(nav\.[a-z.]+)"/g)].map((m) => m[1]);
+      assert.deepEqual(marked, currentKey === undefined ? [] : [currentKey], `${path}: the current-page mark drifted`);
+      const currentGroup = /<div class="nav-group current" data-nav-group="([a-z]+)"/.exec(nav[1])?.[1];
+      assert.equal(
+        currentGroup ?? undefined,
+        currentKey === undefined ? undefined : GROUP_OF[currentKey],
+        `${path}: the marked group is not the current page's`,
+      );
     }
+  });
+
+  it("the topbar's version tag is the workspace version, generated at build", () => {
+    // The anti-stale pin (the benchflow pattern): the tag the chrome renders
+    // is generated by prepare.mjs from the workspace root package.json into
+    // app/data/generated/site-version.ts (the topbar shows the tag's
+    // major.minor form). A hand-copied string cannot come back, and a
+    // version bump the build has not seen fails here twice.
+    const pkg = JSON.parse(readFileSync(join(SITE, "..", "..", "package.json"), "utf8"));
+    const generated = readFileSync(join(SITE, "app", "data", "generated", "site-version.ts"), "utf8");
+    assert.ok(
+      generated.includes(`export const SITE_VERSION = ${JSON.stringify(pkg.version)}`),
+      "the generated site-version module drifted from the workspace root package.json",
+    );
+    const tag = pkg.version.split(".").slice(0, 2).join(".");
+    for (const { path } of PAGES) {
+      if (path.startsWith("playground")) continue; // the playground topbar carries no tag
+      const html = readFileSync(join(DIST, path), "utf8");
+      assert.equal(
+        /<span class="tag">([^<]*)<\/span>/.exec(html)?.[1],
+        tag,
+        `${path}: the version tag is not ${tag} (package.json ${pkg.version})`,
+      );
+    }
+  });
+
+  it("the landing stays short: four sections, and the tooling lives on the guide", () => {
+    // NAV2's landing trim: hero, tour, numbers, install — the deep sections
+    // belong to the pages that own them. The pin keeps the page from
+    // regrowing section by section.
+    const home = readFileSync(join(DIST, "index.html"), "utf8");
+    const main = /<main[^>]*>([\s\S]*)<\/main>/.exec(home)[1];
+    const sections = [...main.matchAll(/<section class="[^"]*"(?: id="([a-z]+)")?>/g)].map((m) => m[1]);
+    assert.deepEqual(
+      sections,
+      [undefined, "tour", "numbers", "install"], // the hero carries no id
+      "the landing regrew a section: hero, tour, numbers and install are the whole page",
+    );
+    // The language-ideas grid's signpost survives on the tour's head.
+    assert.ok(
+      home.includes('data-i18n="tour.spec"'),
+      "the landing lost the language-overview signpost",
+    );
+    // The tooling section the landing shed lives on the guide, with the
+    // guide's own depth on its std link.
+    const guide = readFileSync(join(DIST, "guide/index.html"), "utf8");
+    assert.ok(guide.includes('<section class="guide-stop" id="tooling">'), "the guide lost the relocated tooling section");
+    assert.ok(guide.includes('href="../std/"'), "the guide's tooling std link must use the guide's depth");
+    assert.ok(!guide.includes('href="./std/"'), "the guide's tooling kept the landing's std link depth");
   });
 
   it("the api page exists, is in every doc nav, and is generated from the real sources", () => {
     const html = readFileSync(join(DIST, "api/index.html"), "utf8");
-    // Every doc page (the playground is a full-app page with no doc nav)
-    // links the api page right after std.
+    // Every doc page's nav carries the api page right after std inside the
+    // reference group (pinned member-for-member by the shared-navigation
+    // test above); this test re-states the adjacency on the flat key list.
     for (const { path } of PAGES) {
       if (path.startsWith("playground")) continue;
       const page = readFileSync(join(DIST, path), "utf8");
@@ -939,7 +1003,10 @@ describe("built website", () => {
     // payload (every card's program is read back from its own DOM; the
     // three bench programs ride the page data). The old landing.js budget
     // was 24 KB and carried the tour payload; the engine alone is 13.8.
-    assert.ok(gzipKb("landing") < 15, "landing grew past its budget");
+    // 15 -> 11: the NAV2 landing trim — the teaser card's payload and three
+    // sections' copy dictionaries moved off the page (the tooling section
+    // to the guide, the rest cut as duplicates) — 9.3 measured.
+    assert.ok(gzipKb("landing") < 11, "landing grew past its budget");
     // The docs engine (cards + std fetcher + titles), shared by six pages.
     assert.ok(gzipKb("docs-cards") < 3, "docs-cards grew past its budget");
     // The std-unit mapping: the import-spelling mapping, the docs pages'
@@ -965,7 +1032,9 @@ describe("built website", () => {
     // cards' programs from the prerendered DOM, so the guide/gallery land
     // at ~24.5 (their copy dictionaries and engines) and the changelog's
     // chunk is dominated by nothing (its body rides the HTML).
-    assert.ok(gzipKb("guide") < 27, "guide grew past its budget");
+    // 27 -> 29: the NAV2 wave relocates the landing's tooling section here,
+    // its copy dictionary riding the guide chunk (26.7 measured).
+    assert.ok(gzipKb("guide") < 29, "guide grew past its budget");
     // 29 -> 30: 43-mlp-xor and 44-audio-chain join the gallery payload as
     // sources + titles (29.82 measured with both).
     // 30 -> 31: sizes are not the goal — the titles' prose grew the chunk
@@ -1058,7 +1127,9 @@ describe("built website", () => {
     // tree with all three riding). 85 -> 88: the Changed section gains its
     // last three — the ABI v1 reset and library packaging, the scalar-append
     // lever and the site's bilingual pass (85.22 measured with the full
-    // wave riding).
+    // wave riding) — then the docs-truth audit, the import-surface law and
+    // NAV2's grouped-nav + landing-trim entries join on top (86.0 measured
+    // on lane-nav2 before the last two landed).
     assert.ok(gzipKb("changelog") < 88, "changelog grew past its budget");
     assert.ok(gzipKb("interop") < 17, "interop grew past its budget");
     // The bilingual bodies (the spec, spec/style and changelog language
@@ -1078,7 +1149,8 @@ describe("built website", () => {
     // host-clock section (35.28 measured on lane-wasideep).
     assert.ok(gzipKb("spec-zh") < 36, "spec-zh grew past its budget");
     // 3 -> 5: the style page's zh body gains the W0203 camelCase bullet and
-    // the diagnostic-code allocation law (4.43 measured on the merged tree).
+    // the diagnostic-code allocation law (4.43 measured on the merged tree;
+    // the translation waves grew spec/zh/style.md to this drift).
     assert.ok(gzipKb("spec-style-zh") < 5, "spec-style-zh grew past its budget");
     // 77 -> 82: the four heal translations (media view, coverage round 4,
     // the stdin move, the loop hoist) plus the zh mirrors of the glue,
@@ -1090,7 +1162,9 @@ describe("built website", () => {
     // 85 -> 88: the same three-entry stack translated (doc-cell fill,
     // bench flow, playground-std; 85.42 measured on the merged tree).
     // 88 -> 91: the ABI-reset, scalar-append and bilingual-pass entries
-    // translate on top (88.41 measured with the full wave riding).
+    // translate on top (88.41 measured with the full wave riding), leaving
+    // room for the positional mirror of the audit and import-law entries
+    // that follow.
     assert.ok(gzipKb("changelog-zh") < 91, "changelog-zh grew past its budget");
     // The playground: CodeMirror 6, the language services shared with the
     // LSP, the completion popup, hover, squiggles, rename, quick fixes, the
@@ -1181,8 +1255,11 @@ describe("built website", () => {
     // media view styles joined it; 12.9 measured — no ceiling move.)
     // 13 -> 13.5: the /bench page's machine-record and method-block styles
     // join it (13.11 measured with them).
+    // 13.5 -> 15: the NAV2 grouped nav — four dropdown panels, the drawer's
+    // collapsible rows, the current-group markers, and the interop teaser's
+    // dead selectors removed — nets to 13.59 measured.
     const css = gzipSync(readFileSync(join(DIST, "assets", "site.css"))).length / 1024;
-    assert.ok(css < 13.5, `site.css grew past its budget (${css.toFixed(2)})`);
+    assert.ok(css < 15, `site.css grew past its budget (${css.toFixed(2)})`);
   });
 });
 
@@ -1247,7 +1324,7 @@ describe("website in a real browser", () => {
       );
       assert.match(
         await page.evaluate("document.querySelector('.page-head .lede').textContent"),
-        /十七个小节/,
+        /小节把语言逐层拆开/,
         "the guide lede does not read Chinese",
       );
       assert.equal(
@@ -1681,7 +1758,7 @@ describe("website in a real browser", () => {
     // The computed contrast of the body-copy elements against their effective
     // background, in light and dark: a theme change may not strand text.
     const PROBES = {
-      "/": [".hero .lede", ".feature p", ".get-started p"],
+      "/": [".hero .lede", ".tour-stop h3 + p", ".get-started p"],
       "/guide/": [".page-head .lede", ".guide-stop p"],
       "/spec/": [".page-head .lede", ".spec-body p", ".spec-status", ".spec-outline a"],
       "/spec/style/": [".page-head .lede", ".spec-section li"],
@@ -1829,7 +1906,7 @@ describe("website in a real browser", () => {
     }
   });
 
-  it("at phone width the nav folds into a drawer the menu button opens", { skip }, async () => {
+  it("at phone width the nav folds into a drawer of collapsible groups", { skip }, async () => {
     const page = await browser.open({ url: `${server.origin}/guide/`, width: 390, height: 844 });
     try {
       await page.waitFor("document.readyState === 'complete'");
@@ -1844,14 +1921,34 @@ describe("website in a real browser", () => {
         0,
         "a closed drawer's links take no space",
       );
-      // Open it: every link the wide nav carries — the optional ones
-      // included — becomes a visible row, in the same order.
+      // Open it: the four groups are the drawer's rows, and the current
+      // page's group (Learn, on /guide/) pre-expands so its links show.
       await page.click("#nav-toggle");
       await page.waitFor("document.querySelector('#nav-toggle').getAttribute('aria-expanded') === 'true'");
+      const groups = await page.evaluate(
+        "[...document.querySelectorAll('.nav-group')].map((g) => [g.dataset.navGroup, g.querySelector('.nav-group-btn').getAttribute('aria-expanded'), g.getBoundingClientRect().height > 0])",
+      );
+      assert.deepEqual(
+        groups,
+        [
+          ["learn", "true", true],
+          ["reference", "false", true],
+          ["ecosystem", "false", true],
+          ["project", "false", true],
+        ],
+        "the drawer's groups must be four collapsible rows with the current one open",
+      );
+      // Expanding the rest puts every link the wide nav carries in reach —
+      // the same ten links, grouped.
+      for (const id of ["reference", "ecosystem", "project"]) {
+        await page.click(`.nav-group[data-nav-group='${id}'] > .nav-group-btn`);
+        await page.waitFor(
+          `document.querySelector(".nav-group[data-nav-group='${id}'] > .nav-group-btn").getAttribute('aria-expanded') === 'true'`,
+        );
+      }
       const links = await page.evaluate(
         "[...document.querySelectorAll('#site-nav a')].map((a) => [a.textContent.trim(), a.getBoundingClientRect().height > 0])",
       );
-      // 9 -> 10: nav.bench (the benchmarks page) joins the shared nav.
       assert.equal(links.length, 10, "the drawer carries the full nav");
       assert.ok(
         links.every(([, visible]) => visible),
@@ -2196,7 +2293,7 @@ describe("website in a real browser", () => {
     const page = await browser.open({ url: `${server.origin}/?selftest=1` });
     try {
       const report = await page.selftest();
-      assert.equal(report.cards.length, 6, "the hero card, four tour stops, and the interop teaser");
+      assert.equal(report.cards.length, 5, "the hero card and the four tour stops");
       for (const card of report.cards) {
         assert.equal(card.state, "done", `${card.file}: ${card.output}`);
         // Example cards document their result in the example header; the
@@ -3733,10 +3830,11 @@ describe("website in a real browser", () => {
       };
     })()`;
     for (const [path, stops, mustSee] of [
-      // The guide's tab order: the brand, the ten nav links (9 -> 10: nav.bench
-      // joined the shared nav), then the chrome tools; the playground's app
-      // bar puts #run after six controls.
-      ["/guide/", 13, ["#search-open", "#theme-toggle"]],
+      // The guide's tab order: the brand, the four nav group buttons (the
+      // pages' own links ride their groups' panels — the group walk below
+      // opens one), then the chrome tools; the playground's app bar puts
+      // #run after six controls.
+      ["/guide/", 7, ["#search-open", "#theme-toggle"]],
       ["/playground/", 10, ["#run", "#search-open"]],
     ]) {
       const page = await browser.open({ url: `${server.origin}${path}` });
@@ -3769,6 +3867,48 @@ describe("website in a real browser", () => {
         await page.pressKey("Tab", { code: "Tab", windowsVirtualKeyCode: 9, modifiers: 8 });
         const back = await page.evaluate("document.activeElement !== document.body");
         assert.ok(back, `${path}: Shift+Tab lost the focus entirely`);
+        if (path === "/guide/") {
+          // The grouped nav is keyboard-openable: Enter on a group button
+          // opens its disclosure panel, Tab walks into the panel's links in
+          // order (the current page's link first among them on its own
+          // group), and Escape closes and hands the focus back to the
+          // button.
+          const btn = `.nav-group[data-nav-group='learn'] > .nav-group-btn`;
+          await page.evaluate(`document.querySelector(${JSON.stringify(btn)}).focus()`);
+          // The text field on the keyDown is what lets the renderer's default
+          // action (the button-activation click) through the synthetic event.
+          await page.pressKey("Enter", { code: "Enter", windowsVirtualKeyCode: 13, text: "\r" });
+          await page.waitFor(
+            `document.querySelector(${JSON.stringify(btn)}).getAttribute('aria-expanded') === 'true'`,
+          );
+          await page.pressKey("Tab", { code: "Tab", windowsVirtualKeyCode: 9 });
+          assert.equal(
+            await page.evaluate(
+              "document.activeElement === document.querySelector(\".nav-group[data-nav-group='learn'] .nav-panel a[aria-current='page']\")",
+            ),
+            true,
+            "tab from the open group button walks onto the panel's current-page link",
+          );
+          await page.pressKey("Tab", { code: "Tab", windowsVirtualKeyCode: 9 });
+          assert.equal(
+            await page.evaluate(
+              "document.activeElement === document.querySelector(\".nav-group[data-nav-group='learn'] .nav-panel a[data-i18n='nav.spec']\")",
+            ),
+            true,
+            "tab walks the panel's links in their order",
+          );
+          await page.evaluate(
+            "(() => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); return true; })()",
+          );
+          await page.waitFor(
+            `document.querySelector(${JSON.stringify(btn)}).getAttribute('aria-expanded') === 'false'`,
+          );
+          assert.equal(
+            await page.evaluate(`document.activeElement === document.querySelector(${JSON.stringify(btn)})`),
+            true,
+            "escape returns the focus to the group button",
+          );
+        }
         assert.deepEqual(page.problems, []);
       } finally {
         await page.close();

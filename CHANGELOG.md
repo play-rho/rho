@@ -1457,6 +1457,35 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- The website's navigation is grouped, and the landing page is short. The
+  topbar's per-page link lists — each page hand-authoring the same ten
+  entries — collapse into one chrome-level structure of four stable
+  categories, identical on every page: Learn (guide, spec, examples),
+  Reference (std, api, bench), Ecosystem (interop, playground) and
+  Project (changelog, GitHub). On a desktop each category is a disclosure
+  button with a dropdown panel of its pages — hover or click opens one
+  panel at a time, Escape or an interaction outside closes it and the
+  focus returns to the button — and at phone width the same structure
+  becomes the drawer's collapsible rows, opening pre-expanded onto the
+  current page's group. The group holding the current page is marked, the
+  page's own link keeps `aria-current`, and the keyboard-walk test pins
+  the panel open, the Tab order inside it and the Escape close. The
+  landing keeps four sections — hero, tour, numbers, install — measuring
+  6349 px tall at a 1280-wide window against 9175 before (7689 against
+  12478 at phone width): the six-ideas language grid and the interop
+  teaser were cut as duplicates of pages that carry them in full (the
+  spec overview and the interop page's live demo), the tour head keeps
+  the language-overview signpost, and the tooling section moved to the
+  guide. The topbar's version tag is no longer hand-copied: prepare.mjs
+  reads the workspace root package.json and generates
+  `app/data/generated/site-version.ts`, the chrome renders its
+  major.minor form, and a test pins the rendering against the same
+  package.json, so a version bump the build has not seen fails twice.
+  The budgets track what moved: site.css gains the dropdown panels and
+  the drawer rows (13.59 KB gzip measured, 15 allowed), the guide chunk
+  gains the relocated tooling copy (26.7 measured, 29 allowed), and the
+  landing chunk drops to what the trimmed page carries (9.3 measured,
+  11 allowed).
 - The std library's API documentation is complete, and stays that way. A
   cell-by-cell survey through `rho doc`'s own generator counted 517
   top-level pub cells across the 34 units and found 65 empty ones in 25
