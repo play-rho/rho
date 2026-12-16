@@ -1427,6 +1427,38 @@ fn main() -> i32 {
   // MIN+MIN wraps to 0.
   ["checked/i32-edges", "PROJECT checked", "i32=1111111111,1111 i64=11111111\nwrap=-2147483648,2147483647,-2,true,true,true,true\nsat=true,true,true,true,true,true,true,true,true\nsat-mid=3,-3,-12,3,-3,-12\nsat-low=-2147483648,2147483647,9223372036854775807\nwrap-mid=5,-2147483648,true,true\n", 0],
   ["checked/i64-some", "PROJECT checked", "i32=1111111111,1111 i64=11111111\nwrap=-2147483648,2147483647,-2,true,true,true,true\nsat=true,true,true,true,true,true,true,true,true\nsat-mid=3,-3,-12,3,-3,-12\nsat-low=-2147483648,2147483647,9223372036854775807\nwrap-mid=5,-2147483648,true,true\n", 0],
+
+  // The integer bit intrinsics and unsigned views (one probe per intrinsic
+  // per width): each runs through the real pipeline and returns the exact
+  // wasm-level answer, leak-free. The laws the doc tables pin — rotate and
+  // shift counts masked by the width, clz/ctz answering the width for zero,
+  // the unsigned div/rem reading both operands as bit patterns — carry the
+  // dedicated law probes at the end of the group.
+  ["bits/i32-rotl", 'fn main() -> i32 { return 0x80000001i32.rotl(1); }\n', "", 3],
+  ["bits/i32-rotr", 'fn main() -> i32 { return 0x80000001i32.rotr(1); }\n', "", -1073741824],
+  ["bits/i32-clz", 'fn main() -> i32 { return 1i32.clz(); }\n', "", 31],
+  ["bits/i32-ctz", 'fn main() -> i32 { return 0x80000000i32.ctz(); }\n', "", 31],
+  ["bits/i32-popcount", 'fn main() -> i32 { return 0xFFFFFFFFi32.popcount(); }\n', "", 32],
+  ["bits/i32-byteswap", 'fn main() -> i32 { return 0x12345678i32.byteswap(); }\n', "", 2018915346],
+  ["bits/i32-udiv", 'fn main() -> i32 { return (0 - 1).udiv(2); }\n', "", 2147483647],
+  ["bits/i32-urem", 'fn main() -> i32 { return (0 - 1).urem(10); }\n', "", 5],
+  ["bits/i32-shr_u", 'fn main() -> i32 { return 0x80000000i32.shr_u(31); }\n', "", 1],
+  ["bits/i64-rotl", 'fn main() -> i64 { return (-9223372036854775807i64 - 1).rotl(1); }\n', "", 1],
+  ["bits/i64-rotr", 'fn main() -> i64 { return (-9223372036854775807i64 - 1).rotr(1); }\n', "", 4611686018427387904],
+  ["bits/i64-clz", 'fn main() -> i64 { return 1i64.clz(); }\n', "", 63],
+  ["bits/i64-ctz", 'fn main() -> i64 { return (-9223372036854775807i64 - 1).ctz(); }\n', "", 63],
+  ["bits/i64-popcount", 'fn main() -> i64 { return (-1i64).popcount(); }\n', "", 64],
+  ["bits/i64-byteswap", 'fn main() -> i64 { return 0x0001020304050607i64.byteswap(); }\n', "", 506097522914230528],
+  ["bits/i64-udiv", 'fn main() -> i64 { return (-1i64).udiv(2); }\n', "", 9223372036854775807n],
+  ["bits/i64-urem", 'fn main() -> i64 { return (-1i64).urem(10); }\n', "", 5],
+  ["bits/i64-shr_u", 'fn main() -> i64 { return (-9223372036854775807i64 - 1).shr_u(63); }\n', "", 1],
+  // The count-masking law (wasm masks rotate and shift counts by the width —
+  // x.shr_u(32) IS x, never 0) and the negative-count residue, both widths.
+  ["bits/i32-count-mask", 'fn main() -> i32 {\n  let x = 0x12345678i32;\n  if x.rotl(32) != x { return 1; }\n  if x.rotr(32) != x { return 2; }\n  if x.shr_u(32) != x { return 3; }\n  if x.rotl(33) != x.rotl(1) { return 4; }\n  if x.shr_u(33) != x.shr_u(1) { return 5; }\n  if x.rotl(0 - 1) != x.rotl(31) { return 6; }\n  if x.shr_u(0 - 1) != x.shr_u(31) { return 7; }\n  return 0;\n}\n', "", 0],
+  ["bits/i64-count-mask", 'fn main() -> i64 {\n  let x = 0x123456789abcdefi64;\n  if x.rotl(64) != x { return 1; }\n  if x.rotr(64) != x { return 2; }\n  if x.shr_u(64) != x { return 3; }\n  if x.rotl(65) != x.rotl(1) { return 4; }\n  if x.shr_u(65) != x.shr_u(1) { return 5; }\n  if x.rotl(0 - 1i64) != x.rotl(63) { return 6; }\n  if x.shr_u(0 - 1i64) != x.shr_u(63) { return 7; }\n  return 0;\n}\n', "", 0],
+  // The zero laws (clz/ctz answer the width, popcount answers 0) and the
+  // byteswap involution, both widths in one probe.
+  ["bits/zero-and-involution", 'fn main() -> i32 {\n  if 0i32.clz() != 32 { return 1; }\n  if 0i32.ctz() != 32 { return 2; }\n  if 0i32.popcount() != 0 { return 3; }\n  if 0i64.clz() != 64 { return 4; }\n  if 0i64.ctz() != 64 { return 5; }\n  if 0i64.popcount() != 0 { return 6; }\n  if 0x12345678i32.byteswap().byteswap() != 0x12345678i32 { return 7; }\n  if 0x0001020304050607i64.byteswap().byteswap() != 0x0001020304050607i64 { return 8; }\n  return 0;\n}\n', "", 0],
   // std/image (the unit compiled as a real multi-file project): every
   // probe drives std/tests/image_api.rho — the differential PNG fixtures
   // (real zlib streams, one row per filter, every color type, multi-IDAT),
