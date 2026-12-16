@@ -53,6 +53,21 @@ Options (all optional):
   (vendored or generated: `std/json` resolves to `<path>/json.rho` by the
   same first-segment law the CLI applies), and `null` turns the builtin off,
   leaving a std import to resolve — or fail — like any other relative import.
+- `simd` — compile with the compiler's SIMD builtin surface available. An
+  explicit `true`/`false` always wins. The default is AUTO: with no option,
+  the plugin reads the project's browserslist (a `.browserslistrc` file or
+  the package.json `browserslist` field, found walking up from the vite
+  root) and maps it onto the gate — a module carrying wasm SIMD instructions
+  does not even load in an engine older than Chrome/Edge 91, Opera 77,
+  Firefox 89, Safari/iOS 16.4, Samsung Internet 16, Node 16.4 or Deno 1.9,
+  so a target that can predate wasm SIMD (or a usage query the plugin
+  cannot prove either way) compiles the `.rho` imports with `simd = false`,
+  an INFO log naming the deciding query; every SIMD call site then fails
+  with `E0213`. A query outside the plugin's common subset (`defaults`,
+  `not dead`, `dead`, versioned targets, `last N versions`, usage,
+  `since <year>`, `<browser> ESR`) is a build error naming it, never a
+  silent guess. A project with no browserslist anywhere up the tree keeps
+  the compiler's default (SIMD on), silently.
 
 ## The boundary
 

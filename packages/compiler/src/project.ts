@@ -133,10 +133,10 @@ export interface ProjectOptions {
   tailCallOpt?: boolean;
   /**
    * Build-time emit options (see EmitOptions): the OOM reporting mode and
-   * the linear-memory shape (initial pages, maximum, fixed-size mode), plus
-   * the module name and compiler version the custom sections record. Absent
-   * means the defaults: OOM through the trap record, 1 initial page, no
-   * maximum.
+   * the linear-memory shape (initial pages, maximum, fixed-size mode), the
+   * feature gates (the SIMD builtin surface), plus the module name and
+   * compiler version the custom sections record. Absent means the defaults:
+   * OOM through the trap record, 1 initial page, no maximum, SIMD available.
    */
   build?: EmitOptions;
 }
@@ -1150,7 +1150,12 @@ export function buildProject(source: string, options: ProjectOptions = {}): Proj
 
   const { module, rootModule } = mergeModules(state);
 
-  const checked = checkModule(module, state.diagnostics);
+  // The build's feature gates ride the check stage: `build.simd = false`
+  // (EmitOptions) rejects every SIMD builtin call at its site, so a profile
+  // that turns the surface off is enforced where the calls are written.
+  const checked = checkModule(module, state.diagnostics, {
+    simdDisabled: options.build?.simd === false,
+  });
   const diagnostics = checked.diagnostics;
   for (const diag of diagnostics) {
     diag.file = moduleAtOffset(state.order, diag.start).path;

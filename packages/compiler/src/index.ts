@@ -81,7 +81,11 @@ export { locateDiagnostic };
 export function check(source: string, opts?: ProjectOptions): CheckResult {
   if (opts?.resolve === undefined) {
     const parsed = parse(source);
-    return checkModule(parsed.module, parsed.diagnostics);
+    // The build's feature gates ride the single-file check stage too:
+    // `build.simd = false` rejects every SIMD builtin call at its site.
+    return checkModule(parsed.module, parsed.diagnostics, {
+      simdDisabled: opts?.build?.simd === false,
+    });
   }
   return buildProject(source, opts).check;
 }

@@ -1312,7 +1312,10 @@ describe("built website", () => {
     // 29 -> 38: the SITECODE lane's build-time playground links — every
     // card's bar now carries the `?code=` href in the page body, and the
     // body rides the route chunk (36.79 measured; sizes are not the goal,
-    // the budget tracks the honest long URLs the affordance costs).
+    // the budget tracks the honest long URLs the affordance costs). The
+    // Build profiles section joins on top — its prose and the bilingual
+    // matrix-table copy ride the same chunk (29.11 measured on
+    // lane-comprofile before the links landed).
     assert.ok(gzipKb("guide") < 76, "guide grew past its budget");
     // 29 -> 30: 43-mlp-xor and 44-audio-chain join the gallery payload as
     // sources + titles (29.82 measured with both).
@@ -2171,6 +2174,7 @@ describe("website in a real browser", () => {
         "the Unreleased lead entry renders in Chinese",
       );
       const zhRegion = await page.evaluate("document.querySelector('.release').textContent");
+      assert.match(zhRegion, /std\/case/, "the std/case entry renders in Chinese");
       assert.match(zhRegion, /演练场的媒体视图/, "the media-view entry renders in Chinese");
       assert.match(zhRegion, /语言的第一个向量能力/, "the SIMD entry renders in Chinese");
       await page.click(".lang-btn[data-lang-choice='en']");
@@ -2192,6 +2196,7 @@ describe("website in a real browser", () => {
         "the English body is restored",
       );
       const enRegion = await page.evaluate("document.querySelector('.release').textContent");
+      assert.match(enRegion, /std\/case/, "the std/case entry is restored");
       assert.match(enRegion, /The playground's media view/, "the media-view entry is restored");
       assert.match(enRegion, /vector capability/, "the SIMD entry is restored");
       assert.deepEqual(page.problems, []);

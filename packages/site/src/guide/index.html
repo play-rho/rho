@@ -732,6 +732,57 @@ fn main() -> i32 {
         </div>
       </section>
 
+      <section class="guide-stop" id="profiles">
+        <div>
+          <h2 data-i18n="guide.profiles.title">Build profiles</h2>
+          <p data-i18n-html="guide.profiles.body">
+            A build is more than the source: memory limits, the out-of-memory report, the feature
+            gates. A <code>rho.toml</code> file can name that whole shape once — a
+            <code>[profiles.release]</code> table, spelled with the same keys as
+            <code>[build]</code> — and a command selects it with <code>rho build --profile
+            release</code>. The precedence law is one chain, each layer overriding the previous:
+            the compiler defaults, then <code>[build]</code>, then the selected profile (only the
+            keys it spells), then the command's flags. Without <code>--profile</code> the
+            <code>[build]</code> section applies as is.
+          </p>
+          <p data-i18n-html="guide.profiles.body2">
+            Not every combination is safe to enable together, and the compatibility matrix rejects
+            the unsafe ones where they can be seen: <code>fixed-memory</code> against an explicit
+            <code>max-pages</code> (in one table, or across <code>[build]</code> and a profile);
+            <code>oom = "hook"</code> under <code>--wasmtime</code>, which cannot provide the host
+            hook; and <code>simd = false</code> against a program that calls a SIMD builtin — every
+            call site fails with <code>E0213</code>, pointing at the line.
+          </p>
+        </div>
+        <div>
+          <pre class="code"><code>[build]
+initial-pages = 1
+
+[profiles.release]
+oom = "hook"
+initial-pages = 4
+fixed-memory = true
+dts = true
+
+[profiles.compat]
+simd = false</code></pre>
+          <!-- The matrix ships as ONE compact line: the data-i18n-html hook
+               swaps the div's innerHTML wholesale for zh, and the copy test
+               compares the fallback to the dictionary value byte-for-byte
+               (whitespace-collapsed). -->
+          <div data-i18n-html="guide.profiles.matrix"><table><thead><tr><th>feature</th><th>conflicts with</th><th>rejected</th></tr></thead><tbody><tr><td><code>fixed-memory</code></td><td><code>max-pages</code></td><td>at manifest parse, or profile activation</td></tr><tr><td><code>oom = "hook"</code></td><td><code>--wasmtime</code></td><td>at run selection</td></tr><tr><td><code>simd = false</code></td><td>SIMD builtin calls</td><td>at compile — <code>E0213</code> at each call</td></tr><tr><td><code>simd</code> (default on)</td><td>engines without wasm SIMD</td><td>by the browser's browserslist (below)</td></tr></tbody></table></div>
+          <p data-i18n-html="guide.profiles.body3">
+            The last row is a deployment law: a module carrying SIMD instructions does not even
+            load in an engine older than Chrome/Edge 91, Opera 77, Firefox 89, Safari/iOS 16.4,
+            Samsung Internet 16, Node 16.4 or Deno 1.9. In a vite app, @play-rho/vite-plugin reads
+            the project's browserslist (a <code>.browserslistrc</code> file or the package.json
+            field) and maps it onto that gate: a target that can predate wasm SIMD compiles with
+            <code>simd = false</code>, with an INFO log naming the deciding query — and explicit
+            plugin configuration always wins.
+          </p>
+        </div>
+      </section>
+
       <section class="guide-stop" id="tooling">
         <div>
           <h2 data-i18n="tooling.title">Tooling built on the same compiler</h2>

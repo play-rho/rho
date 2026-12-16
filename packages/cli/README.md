@@ -99,6 +99,25 @@ each flag overrides its manifest key. An `oom = "hook"` module needs the
 in-process engine — `rho run --wasmtime` refuses it, because wasmtime cannot
 provide the hook.
 
+### Build profiles
+
+The optional `[profiles.<name>]` tables name whole build shapes and a
+command selects one with `--profile <name>` (`rho build`, `rho run`,
+`rho test`, `rho package`). A profile carries the same keys as `[build]`
+plus `simd` (the SIMD builtin surface — `false` rejects every SIMD call at
+its site with E0213, for engines without wasm SIMD support) and `debug`
+(compile the `debug_assert` checks). The precedence law is one chain, each
+layer overriding the previous: the compiler defaults, then `[build]`, then
+the selected profile (only the keys it spells), then the command's flags.
+Without `--profile` the `[build]` section applies as is.
+
+Not every combination is safe to enable together, and the compatibility
+matrix rejects the unsafe ones: `fixed-memory` with an explicit
+`max-pages` (in one table, or across `[build]` and a profile — a flag
+stays an override), `oom = "hook"` under `--wasmtime`, and `simd = false`
+against a program that calls a SIMD builtin. The CLI's `--help` spells the
+whole law, and the guide's Build profiles section shows an example.
+
 ## License
 
 [MIT](./LICENSE)

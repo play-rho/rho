@@ -1501,7 +1501,7 @@ fn main() -> i32 {
               Inside a block each family holds one code, allocated contiguously: the next new
               family takes the next unallocated number in its block, and numbers are never reused
               or skipped, so a block stays gap-free. The checker block is fully allocated through
-              <code>E0212</code>, and the next checker family takes the next number after the
+              <code>E0213</code>, and the next checker family takes the next number after the
               highest allocated one.
             </li>
             <li>
@@ -1661,6 +1661,12 @@ fn main() -> i32 {
                   <td>project driver</td>
                   <td>ambiguous imports</td>
                   <td>an import resolves to both a local file and a dependency's file</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>E0213</code></th>
+                  <td>type checker</td>
+                  <td>build feature gates</td>
+                  <td>a call into a surface this build disabled: <code>simd = false</code> (a profile, the <code>[build]</code> section or the host's options) rejects every SIMD builtin call at its site</td>
                 </tr>
                 <tr>
                   <th scope="row"><code>E0900</code></th>

@@ -17,6 +17,33 @@
   四通道窗口，以及 `f32x4ExtractLane` 的编译期通道字面量——每个操作都是一条
   wasm SIMD 指令）。两者都带验证过的 `// expect:` 头，进入示例画廊并配有双语
   标题，SIMD 卡片声明了 `data-needs="std/simd"`。
+- **编译配置档（compile profiles）**——清单里的命名构建配置，以及让特性组合
+  保持安全的兼容性矩阵。`rho.toml` 的 `[profiles.<name>]` 表键位与 `[build]`
+  相同，另加两个新键（`simd`、`debug`）；`rho build --profile <name>`（`rho
+  run`、`rho test`、`rho package` 同样）选中其中一张。优先级是一条链，每层
+  覆盖前一层：编译器默认值 < `[build]` < 选中的配置档（只有它明确写出的键）
+  < 命令行旗标；不带 `--profile` 时 `[build]` 原样生效，既有清单的构建行为
+  一分不变。并非所有组合都能安全地同时打开，矩阵以数据编码（CLI 的
+  `profiles.ts` 中的 `FEATURE_MATRIX`），在能被看见的位置拒绝不安全的组合：
+  `fixed-memory` 对上显式 `max-pages`——同一张表内（清单自己的法则）或横跨
+  `[build]` 与配置档（配置档激活时检查，指名两层）；`--wasmtime` 下的
+  `oom = "hook"`（运行方式选择时拒绝）；以及 `simd = false` 对上调用 SIMD
+  内建的程序——程序文件与其导入的 std 单元里的每个调用点都以新的定位诊断
+  `E0213` 报错。`simd` 开关是编译器的第一个构建特性开关（`EmitOptions.simd`，
+  默认开）：固定宽度 SIMD 提案落地于 Chrome/Edge 91、Opera 77、Firefox 89、
+  Safari/iOS 16.4、Samsung Internet 16，以及 V8 9.1 运行时 Node 16.4 与
+  Deno 1.9，携带 v128 指令的模块在更老的引擎里根本无法加载。
+  @play-rho/vite-plugin 把这条部署法则自动映射到项目的 browserslist 上：插件
+  未显式配置时，从 vite root 向上找到的 `.browserslistrc` 文件或 package.json
+  的 `browserslist` 字段，若其查询可能选中早于 wasm SIMD 的引擎——或插件无法
+  证实的查询（用量百分比、无界补集），按保守答案处理——就以 `simd = false`
+  编译应用的 `.rho` 导入，并用 INFO 日志点名起决定作用的查询；超出插件常见
+  子集（`defaults`、`not dead`、`dead`、带版本目标、`last N versions`、用量、
+  `since <year>`、`<browser> ESR`）的查询是诚实的构建错误并点名查询，
+  `rhoPlugin({ simd: ... })` 永远优先。`debug` 键编译此前仅在 API 层的
+  `debug_assert` 检查（EmitOptions.debug）。指南新增 Build profiles 一节
+  （英文与简体中文），含示例、矩阵表与 browserslist 法则；`rho --help` 写明
+  同样的规则；诊断普查与两页 spec 钉住 `E0213`。
 - **`std/case`** — 新单元，覆盖字节转换够不到的那些字母区的 Unicode 简单一对一
   大小写映射：Latin-1 补充区、Latin Extended-A 与 -B、希腊与科普特区、西里尔区
   （源区 U+00A0..U+024F、U+0370..U+03FF、U+0400..U+052F——394 对大写、405 对

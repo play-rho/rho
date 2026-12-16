@@ -20,6 +20,44 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   one wasm SIMD instruction). Both carry verified `// expect:` headers,
   sit in the examples gallery with bilingual titles, and the SIMD card
   declares `data-needs="std/simd"`.
+- **Compile profiles** — named build configurations in the manifest, and
+  the compatibility matrix that keeps their feature combinations safe.
+  A `[profiles.<name>]` table in `rho.toml` spells the same keys as
+  `[build]` plus two new ones (`simd`, `debug`), and `rho build --profile
+  <name>` (also `rho run`, `rho test`, `rho package`) selects it. The
+  precedence law is one chain, each layer overriding the previous:
+  compiler defaults < `[build]` < the selected profile (only the keys it
+  spells) < the command's flags; without `--profile` the `[build]` section
+  applies as is, so an existing manifest builds exactly as it always did.
+  Not every combination is safe to enable together, and the matrix —
+  encoded as data (`FEATURE_MATRIX` in the CLI's `profiles.ts`) — rejects
+  the unsafe ones where they can be seen: `fixed-memory` against an
+  explicit `max-pages`, in one table (the manifest's own law) or across
+  `[build]` and a profile (checked at profile activation, naming both
+  layers); `oom = "hook"` under `--wasmtime` (refused at run selection);
+  and `simd = false` against a program that calls a SIMD builtin — every
+  call site, in the program's files or the std units it imports, fails
+  with the new pointed diagnostic `E0213`. The `simd` gate is the
+  compiler's first build feature gate (`EmitOptions.simd`, default on):
+  the fixed-width SIMD proposal shipped in Chrome/Edge 91, Opera 77,
+  Firefox 89, Safari/iOS 16.4, Samsung Internet 16, and the V8 9.1
+  runtimes Node 16.4 and Deno 1.9, and a module carrying v128
+  instructions does not even load in an older engine. @play-rho/vite-plugin
+  maps that deployment law onto the project's browserslist automatically:
+  with no explicit plugin configuration, a `.browserslistrc` file or a
+  package.json `browserslist` field (found walking up from the vite root)
+  whose queries can select pre-SIMD engines — or whose queries the plugin
+  cannot prove either way (usage percentages, unbounded complements),
+  which it answers conservatively — compiles the app's `.rho` imports with
+  `simd = false`, an INFO log naming the deciding query; a query outside
+  the plugin's common subset (`defaults`, `not dead`, `dead`, versioned
+  targets, `last N versions`, usage, `since <year>`, `<browser> ESR`) is
+  an honest build error naming it, and `rhoPlugin({ simd: ... })` always
+  wins. The `debug` key compiles the previously API-only `debug_assert`
+  checks (EmitOptions.debug). The guide gained a Build profiles section
+  (English and Simplified Chinese) with the example, the matrix table and
+  the browserslist law; `rho --help` spells the same rules; the
+  diagnostics census and the two spec pages pin `E0213`.
 - **`std/case`** — a new unit with Unicode's simple one-to-one case
   mappings over the letter blocks a byte-cast cannot reach: Latin-1
   Supplement, Latin Extended-A and -B, Greek and Coptic, and Cyrillic

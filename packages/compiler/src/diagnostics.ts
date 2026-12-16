@@ -221,6 +221,15 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
       "import 'util' is ambiguous: it resolves to 'util.rho', 'deps/math/util.rho'; an import must resolve to exactly one file",
   },
   {
+    code: "E0213",
+    phase: "type checker",
+    family: "build feature gates",
+    summary:
+      "a call into a compiler surface this build disabled: the SIMD builtin surface under `simd = false` (profiles, the [build] section, or the host's EmitOptions) rejects every V128 method, splat and window load/store at its call site",
+    example:
+      "SIMD method 'f32x4Add' is disabled by this build (the 'simd' feature is off) — a build with simd = false rejects every SIMD builtin call; drop the call, or build with simd enabled",
+  },
+  {
     code: "E0900",
     phase: "emit",
     family: "RC balance tripwire",

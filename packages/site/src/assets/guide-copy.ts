@@ -103,6 +103,31 @@ export const GUIDE_COPY: Copy = {
     "guide.together.body":
       "The capstone reads text, counts words in a <code>Map</code>, and ranks them with traits and tuples — a small but complete program to copy when starting your own. The playground carries every example on this page, plus the input box, formatting, renaming and multi-file projects.",
 
+    // COMPPROFILE lane: the build-profile system. The table's markup rides
+    // the guide fragment (English) and is replaced wholesale for zh through
+    // the data-i18n-html hook — one key carries the whole matrix.
+    "guide.profiles.title": "Build profiles",
+    "guide.profiles.body":
+      "A build is more than the source: memory limits, the out-of-memory report, the feature gates. A <code>rho.toml</code> file can name that whole shape once — a <code>[profiles.release]</code> table, spelled with the same keys as <code>[build]</code> — and a command selects it with <code>rho build --profile release</code>. The precedence law is one chain, each layer overriding the previous: the compiler defaults, then <code>[build]</code>, then the selected profile (only the keys it spells), then the command's flags. Without <code>--profile</code> the <code>[build]</code> section applies as is.",
+    "guide.profiles.body2":
+      "Not every combination is safe to enable together, and the compatibility matrix rejects the unsafe ones where they can be seen: <code>fixed-memory</code> against an explicit <code>max-pages</code> (in one table, or across <code>[build]</code> and a profile); <code>oom = \"hook\"</code> under <code>--wasmtime</code>, which cannot provide the host hook; and <code>simd = false</code> against a program that calls a SIMD builtin — every call site fails with <code>E0213</code>, pointing at the line.",
+    "guide.profiles.body3":
+      "The last row is a deployment law: a module carrying SIMD instructions does not even load in an engine older than Chrome/Edge 91, Opera 77, Firefox 89, Safari/iOS 16.4, Samsung Internet 16, Node 16.4 or Deno 1.9. In a vite app, @play-rho/vite-plugin reads the project's browserslist (a <code>.browserslistrc</code> file or the package.json field) and maps it onto that gate: a target that can predate wasm SIMD compiles with <code>simd = false</code>, with an INFO log naming the deciding query — and explicit plugin configuration always wins.",
+    "guide.profiles.matrix":
+      [
+        "<table>",
+        "<thead>",
+        "<tr><th>feature</th><th>conflicts with</th><th>rejected</th></tr>",
+        "</thead>",
+        "<tbody>",
+        "<tr><td><code>fixed-memory</code></td><td><code>max-pages</code></td><td>at manifest parse, or profile activation</td></tr>",
+        "<tr><td><code>oom = \"hook\"</code></td><td><code>--wasmtime</code></td><td>at run selection</td></tr>",
+        "<tr><td><code>simd = false</code></td><td>SIMD builtin calls</td><td>at compile — <code>E0213</code> at each call</td></tr>",
+        "<tr><td><code>simd</code> (default on)</td><td>engines without wasm SIMD</td><td>by the browser's browserslist (below)</td></tr>",
+        "</tbody>",
+        "</table>",
+      ].join(""),
+
     // NAV2 lane: the tooling section relocated here from the landing page
     // (the landing keeps hero, tour, numbers and install). The std link's
     // href is the guide's own depth (../std/), not the landing's.
@@ -223,6 +248,30 @@ export const GUIDE_COPY: Copy = {
     "guide.together.title": "合在一起",
     "guide.together.body":
       "压轴的示例读入文本，用 <code>Map</code> 统计词频，再用 trait 和元组排出名次——程序不大，但五脏俱全，自己动笔时从这里抄起最合适。playground 收录了本页的全部示例，还有输入框、格式化、重命名和多文件项目。",
+
+    // COMPPROFILE lane: the build-profile system, zh mirror of the en keys
+    // above (same key set, same table markup law).
+    "guide.profiles.title": "构建配置档",
+    "guide.profiles.body":
+      "一次构建不只是源代码：内存上限、内存耗尽时的报告方式、特性开关。rho.toml 可以把这一整套形状一次命名——一张 <code>[profiles.release]</code> 表，键与 <code>[build]</code> 完全相同——命令再用 <code>rho build --profile release</code> 选中它。优先级是一条链，每层覆盖前一层：编译器默认值，然后是 <code>[build]</code>，然后是选中的配置档（只有它明确写出的键生效），最后是命令行旗标。不带 <code>--profile</code> 时，<code>[build]</code> 一节原样生效。",
+    "guide.profiles.body2":
+      "并非所有特性组合都能安全地一起打开，兼容性矩阵会在能被看见的地方拒绝不安全的组合：<code>fixed-memory</code> 对上显式的 <code>max-pages</code>（同一张表内，或横跨 <code>[build]</code> 与某个配置档）；<code>oom = \"hook\"</code> 对上无法提供宿主钩子的 <code>--wasmtime</code>；以及 <code>simd = false</code> 对上调用了 SIMD 内建的程序——每个调用点都以 <code>E0213</code> 指行报错。",
+    "guide.profiles.body3":
+      "最后一行是部署法则：携带 SIMD 指令的模块在 Chrome/Edge 91、Opera 77、Firefox 89、Safari/iOS 16.4、Samsung Internet 16、Node 16.4 或 Deno 1.9 之前的引擎里根本无法加载。在 vite 应用里，@play-rho/vite-plugin 会读取项目的 browserslist（<code>.browserslistrc</code> 文件或 package.json 字段）并把它映射到这道开关上：可能早于 wasm SIMD 的目标会以 <code>simd = false</code> 编译，并有 INFO 日志点名起决定作用的那条查询——而显式的插件配置永远优先。",
+    "guide.profiles.matrix":
+      [
+        "<table>",
+        "<thead>",
+        "<tr><th>特性</th><th>冲突项</th><th>拒绝位置</th></tr>",
+        "</thead>",
+        "<tbody>",
+        "<tr><td><code>fixed-memory</code></td><td><code>max-pages</code></td><td>清单解析时，或配置档激活时</td></tr>",
+        "<tr><td><code>oom = \"hook\"</code></td><td><code>--wasmtime</code></td><td>运行方式选择时</td></tr>",
+        "<tr><td><code>simd = false</code></td><td>SIMD 内建调用</td><td>编译时——每个调用点一个 <code>E0213</code></td></tr>",
+        "<tr><td><code>simd</code>（默认开）</td><td>不支持 wasm SIMD 的引擎</td><td>由浏览器的 browserslist 决定（见下）</td></tr>",
+        "</tbody>",
+        "</table>",
+      ].join(""),
 
     // NAV2 lane: the tooling section relocated here from the landing page
     // (the landing keeps hero, tour, numbers and install). The std link's

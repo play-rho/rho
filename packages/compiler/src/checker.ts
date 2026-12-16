@@ -1609,6 +1609,18 @@ class Checker {
   readonly flow = new AssignmentFlow();
   /** Set once a diagnostic was dropped because the list hit MAX_DIAGNOSTICS; read by checkModule to append the truncation note. */
   truncated = false;
+  /**
+   * The build's SIMD feature gate (EmitOptions.simd, default on): when false,
+   * every SIMD builtin call — the V128 arithmetic methods, the splats and the
+   * window loads/stores — is rejected with E0213 at its call site, so a
+   * profile that turns the surface off cannot be defeated by program code.
+   * A pure check-time gate: no emit-time rewrite exists to strip v128 ops.
+   */
+  readonly simdDisabled: boolean;
+
+  constructor(opts?: { simdDisabled?: boolean }) {
+    this.simdDisabled = opts?.simdDisabled === true;
+  }
 
   error(message: string, span: Span, code = "E0200"): void {
     if (this.diagnostics.length >= MAX_DIAGNOSTICS) {
@@ -1624,6 +1636,25 @@ class Checker {
       return;
     }
     this.diagnostics.push(makeWarning(message, span, code));
+  }
+
+  /**
+   * The simd-off build gate, shared by every SIMD surface entry (the V128
+   * arithmetic methods, the splats, and the window loads/stores over
+   * Array/Bytes): when the build disabled the surface, the call is rejected
+   * here with the pointed E0213 diagnostic and the receiver's arguments are
+   * still checked so the report keeps flowing. Returns true when the gate
+   * fired; the caller then stops resolving the method.
+   */
+  private simdGateFired(methodName: string, expr: CallExpr): boolean {
+    if (!this.simdDisabled) return false;
+    this.error(
+      `SIMD method '${methodName}' is disabled by this build (the 'simd' feature is off) — a build with simd = false rejects every SIMD builtin call; drop the call, or build with simd enabled`,
+      expr.span,
+      "E0213",
+    );
+    for (const a of expr.args) this.checkExpr(a, undefined);
+    return true;
   }
 
   /** Name spans the naming lint already reported (one warning per declaration). */
@@ -5553,6 +5584,7 @@ class Checker {
       // element access with the window's width (`i + 4 <= len`), and the
       // ordinary range analysis elides the check where a loop proves it.
       if (SIMD_ARRAY_METHODS.has(methodName)) {
+        if (this.simdGateFired(methodName, expr)) return { kind: "error" };
         const shape = SIMD_ARRAY_METHODS.get(methodName)!;
         const elem = recvType.elem;
         const wantElem = shape.lanes === "f32x4" ? "f32" : "i32";
@@ -5637,6 +5669,7 @@ class Checker {
       // window of four f32 or four i32 lanes. Bounds-checked like byte
       // access with the window's width (`b + 16 <= len`).
       if (SIMD_BYTES_METHODS.has(methodName)) {
+        if (this.simdGateFired(methodName, expr)) return { kind: "error" };
         const shape = SIMD_BYTES_METHODS.get(methodName)!;
         const idx = this.checkExpr(expr.args[0]!, this.ctx.i32);
         this.unify(idx, this.ctx.i32, expr.args[0]!.span, `Bytes.${methodName} byte index`);
@@ -5846,6 +5879,7 @@ class Checker {
       const i32Op = f32Op === undefined ? I32X4_V128_METHODS.get(methodName) : undefined;
       const op = f32Op ?? i32Op;
       if (op !== undefined) {
+        if (this.simdGateFired(methodName, expr)) return { kind: "error" };
         const lanes: SimdLanes = f32Op !== undefined ? "f32x4" : "i32x4";
         const isExtract = op === "f32x4ExtractLane" || op === "i32x4ExtractLane";
         const isReplace = op === "f32x4ReplaceLane" || op === "i32x4ReplaceLane";
@@ -5897,6 +5931,7 @@ class Checker {
       (recvType.name === "f32" || recvType.name === "i32") &&
       SIMD_SPLAT_METHODS.has(methodName)
     ) {
+      if (this.simdGateFired(methodName, expr)) return { kind: "error" };
       const splat = SIMD_SPLAT_METHODS.get(methodName)!;
       const lanesOfReceiver = recvType.name === "f32" ? "f32x4" : "i32x4";
       if (splat.lanes !== lanesOfReceiver) {
@@ -9602,8 +9637,9 @@ function walkBodyTypeExprs(node: unknown, visit: (te: TypeExpr) => void): void {
 export function checkModule(
   module: Module,
   parseDiagnostics: Diagnostic[] = [],
+  opts?: { simdDisabled?: boolean },
 ): CheckResult {
-  const checker = new Checker();
+  const checker = new Checker(opts);
   checker.diagnostics.push(...parseDiagnostics);
 
   // `pub` currently marks one thing: an exported top-level function. On any
