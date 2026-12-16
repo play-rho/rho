@@ -1,7 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import * as api from "@play-rho/compiler";
-import { formatValue, runProgram } from "../src/core.js";
+import { compileProgram, executeProgram, formatValue, runProgram } from "../src/core.js";
 
 describe("runProgram", () => {
   it("runs a program and reports its value, module size and heap state", async () => {
@@ -109,5 +109,42 @@ describe("formatValue", () => {
     assert.equal(formatValue(undefined), "()");
     assert.equal(formatValue(1.5), "1.5");
     assert.equal(formatValue(Number.NaN), "NaN");
+  });
+});
+
+describe("the built-in host clock on the page's run path", () => {
+  it("a clock-reading program runs: the rho_clock externs bind without any flag", async () => {
+    const source = `extern "rho_clock" fn monotonicMs() -> f64;
+extern "rho_clock" fn wallEpochMs() -> f64;
+
+fn main() -> i32 {
+  let t0 = monotonicMs();
+  let t1 = monotonicMs();
+  println("\${t1 >= t0}");
+  println("\${wallEpochMs() > 0.0}");
+  0
+}
+`;
+    const compiled = compileProgram(api, source);
+    assert.equal(compiled.ok, true, compiled.diagnostics.map((d) => d.message).join("; "));
+    const result = await executeProgram(compiled.wasm!, undefined, source);
+    assert.equal(result.ok, true, result.runtimeError);
+    assert.equal(result.printed, "true\ntrue\n");
+    assert.equal(result.liveObjects, 0);
+  });
+
+  it("a rho_clock extern the default pair does not cover fails, naming the pair", async () => {
+    const source = `extern "rho_clock" fn ticks() -> f64;
+
+fn main() -> i32 {
+  let t = ticks();
+  0
+}
+`;
+    const compiled = compileProgram(api, source);
+    assert.equal(compiled.ok, true);
+    const result = await executeProgram(compiled.wasm!, undefined, source);
+    assert.equal(result.ok, false);
+    assert.match(result.runtimeError!, /rho_clock/);
   });
 });

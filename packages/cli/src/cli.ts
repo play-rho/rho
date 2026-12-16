@@ -35,6 +35,8 @@ import {
   locateDiagnostic,
   offsetToLineCol,
   RhoOOM,
+  RHO_CLOCK_NAMESPACE,
+  rhoClockImports,
   TRAP_KIND_ASSERT,
   TRAP_KIND_DIV_FAULT,
   TRAP_KIND_DEPTH,
@@ -92,7 +94,7 @@ function printHelp(): void {
     "rho run: stdin is streamed to the program as readLine() pulls it, so a producer may keep the pipe open; from a terminal, press Ctrl-D to end interactive input.",
   );
   console.log(
-    "rho run --extern [<namespace>=]<module.mjs>: provides the host functions a program's extern declarations import. The ES module is imported by its path (against the working directory); its default export, when an object, is the namespace's function table, otherwise its named exports are. An extern is provided by the export named after it — an extern declared in an imported file binds the plain name too (its file:: qualification is rho-internal); an export spelled with the exact wasm field wins. Functions are raw wasm imports: i32/f32/f64 arguments arrive as JS numbers, i64 as BigInt, and the return crosses back the same way — a rich string/Bytes extern crosses as the heap pointer, so a shim implements the boundary's borrow/alloc law itself. Repeat the flag per namespace; a namespace spelled alone is 'env' (the common default), 'wasi_snapshot_preview1' and 'rho' are rho run's own and refuse the flag, and a wanted function no shim exports is a clean error naming every pair the module wanted. --extern applies to the in-process engine only; --wasmtime cannot link host functions.",
+    "rho run --extern [<namespace>=]<module.mjs>: provides the host functions a program's extern declarations import. The ES module is imported by its path (against the working directory); its default export, when an object, is the namespace's function table, otherwise its named exports are. An extern is provided by the export named after it — an extern declared in an imported file binds the plain name too (its file:: qualification is rho-internal); an export spelled with the exact wasm field wins. Functions are raw wasm imports: i32/f32/f64 arguments arrive as JS numbers, i64 as BigInt, and the return crosses back the same way — a rich string/Bytes extern crosses as the heap pointer, so a shim implements the boundary's borrow/alloc law itself. Repeat the flag per namespace; a namespace spelled alone is 'env' (the common default), 'wasi_snapshot_preview1' and 'rho' are rho run's own and refuse the flag, and a wanted function no shim exports is a clean error naming every pair the module wanted. rho run also carries a built-in 'rho_clock' namespace — monotonicMs and wallEpochMs, exactly the pair std/clock wraps (monotonic from the process's performance clock, wall from the epoch clock) — so a clock-reading program runs with no flag at all; '--extern rho_clock=<module.mjs>' replaces it wholesale. --extern applies to the in-process engine only; --wasmtime cannot link host functions (and refuses a clock-reading module up front, naming the pairs).",
   );
   console.log(
     "--diagnostics json (rho build, rho check): on failure the diagnostics come out on stdout as a JSON array (file, line, col, severity, code, message) and the exit status is nonzero; on success the usual output is printed.",
@@ -590,6 +592,31 @@ function refuseWasmtimeOomHook(): never {
 }
 
 /**
+ * A clean exit-1 refusal for `--wasmtime` with a clock-reading module: the
+ * module's import section names `rho_clock` functions (the pair std/clock
+ * wraps, or a sibling extern a program declared in the same namespace), and
+ * wasmtime is a plain WASI engine that links no host functions. The refused
+ * pairs are named, and so is the way out — the in-process engine carries the
+ * built-in clock by default.
+ */
+function refuseWasmtimeClock(label: string, wasm: Uint8Array<ArrayBuffer>): void {
+  let mod: WebAssembly.Module;
+  try {
+    mod = new WebAssembly.Module(wasm);
+  } catch {
+    return; // let the engine report an unreadable module
+  }
+  const wanted = WebAssembly.Module.imports(mod)
+    .filter((imp) => imp.kind === "function" && imp.module === RHO_CLOCK_NAMESPACE)
+    .map((imp) => `${imp.module}.${imp.name}`);
+  if (wanted.length === 0) return;
+  console.error(
+    `error: module '${label}' imports the host clock (${wanted.join(", ")}) — wasmtime runs plain WASI commands and cannot link host functions; drop --wasmtime to run with the built-in clock`,
+  );
+  process.exit(1);
+}
+
+/**
  * Compile a project's entry file with the disk resolver, print every
  * diagnostic, and return the loaded project (whose `result` carries the
  * wasm). `build` carries the resolved build options (the manifest's
@@ -932,8 +959,11 @@ async function runMainText(
  * can emit bytes that are not text; its `readLine()` input comes from
  * `read`, pulled lazily. `oomHook` binds the `rho.oom` import for a module
  * built with `oom: "hook"`, so an allocation failure surfaces as `RhoOOM`.
- * `externs` carries the `--extern` shim functions, one group per wasm import
- * namespace, merged beside the host's own namespaces — see `externShims`.
+ * `externs` carries the extern shim functions, one group per wasm import
+ * namespace, merged beside the host's own namespaces — the built-in
+ * `rho_clock` clock under every plain run, plus one group per `--extern`
+ * spec (see `externShims`). `externed` says whether the user named any
+ * `--extern` module, so the shortfall message can blame the right absence.
  */
 async function runMainBytes(
   wasm: Uint8Array<ArrayBuffer>,
@@ -941,6 +971,7 @@ async function runMainBytes(
   read: WasiRead,
   oomHook: boolean,
   externs?: WebAssembly.Imports,
+  externed = false,
 ): Promise<MainRun> {
   // The extern groups bind BEFORE instantiating, so a missing extern is
   // reported by the CLI's own message instead of the engine's loader text:
@@ -951,7 +982,7 @@ async function runMainBytes(
     return {
       ok: false,
       kind: "imports",
-      reason: externShortfallMessage(externGroups.missing, true),
+      reason: externShortfallMessage(externGroups.missing, externed),
     };
   }
   let printed = false;
@@ -1022,9 +1053,10 @@ interface ExternSpec {
  * namespace before the first `=`; without one it is `env`, the conventional
  * namespace rho's extern declarations use. An empty namespace, an empty
  * path, a reserved host namespace (`wasi_snapshot_preview1` — the WASI
- * shims; `rho` — the oom hook), or the same namespace named twice across the
- * command's specs is a clean exit-1 error: the mapping law stays one shim
- * module per namespace.
+ * shims; `rho` — the oom hook; the built-in `rho_clock` clock is NOT
+ * reserved: naming it replaces the default group), or the same namespace
+ * named twice across the command's specs is a clean exit-1 error: the
+ * mapping law stays one shim module per namespace.
  */
 function parseExternSpecs(values: string[]): ExternSpec[] {
   const specs: ExternSpec[] = [];
@@ -1144,14 +1176,15 @@ function externGroupsFor(
 /**
  * Why the module cannot instantiate yet, as one message: every
  * `namespace.name` function import the module declares that neither the
- * host's own namespaces (`wasi_snapshot_preview1`, `rho`) nor a loaded
- * `--extern` group provides. Undefined when everything wanted is at hand.
- * Without `--extern`, the message is the long-standing one: `rho run`
- * provides none, and the embedder's import-object spelling names it.
+ * host's own namespaces (`wasi_snapshot_preview1`, `rho`), the built-in
+ * `rho_clock` clock, nor a loaded `--extern` group provides. Undefined when
+ * everything wanted is at hand. Without `--extern`, the message names the
+ * built-in clock as the only extern surface `rho run` carries on its own;
+ * everything past it wants a shim or an import object.
  */
 function externShortfallMessage(missing: string[], externed: boolean): string {
   if (!externed) {
-    return `needs host imports (${missing.join(", ")}) — 'rho run' provides none; instantiate the module with an import object that supplies them`;
+    return `needs host imports (${missing.join(", ")}) — 'rho run' provides only its WASI shims and the built-in rho_clock clock; supply these with --extern <namespace>=<module.mjs> or an import object that carries them`;
   }
   return `needs host imports (${missing.join(", ")}) — the --extern modules do not provide them; each namespace module must export a function per wanted name`;
 }
@@ -1729,6 +1762,10 @@ async function runCommand(): Promise<void> {
     }
 
     if (useWasmtime) {
+      // A clock-reading module cannot run here — wasmtime links no host
+      // functions, and the clock is one. The refusal comes before any spawn,
+      // naming the pairs, the same clean shape the oom-hook refusal keeps.
+      refuseWasmtimeClock(label, wasm.slice());
       // The external engine reports a runtime failure itself — its own crash
       // text on this stderr, naming the wasm functions (the name section) but
       // not the rho source position. The kind-2..5 record sits in the
@@ -1772,11 +1809,25 @@ async function runCommand(): Promise<void> {
         }
       }
     };
-    // The extern shims load only once the module is in hand (a load error is
-    // this command's own clean exit-1 line) — the same instant the flags are
-    // complete, so a bad flag or a bad build never leaves a shim half-loaded.
-    const externs = externSpecs.length > 0 ? await externShims(externSpecs) : undefined;
-    const run = await runMainBytes(wasm.slice(), writeRaw, stdinSource(), buildOpts.oom === "hook", externs);
+    // The extern groups bind under every run: the built-in rho_clock clock
+    // (the pair std/clock wraps — the host's performance and epoch clocks)
+    // merged under any --extern tables, which replace it wholesale when the
+    // flag names the namespace. A shim loads only once the module is in hand
+    // (a load error is this command's own clean exit-1 line) — the same
+    // instant the flags are complete, so a bad flag or a bad build never
+    // leaves a shim half-loaded.
+    const externs: WebAssembly.Imports = {
+      ...rhoClockImports(),
+      ...(externSpecs.length > 0 ? await externShims(externSpecs) : {}),
+    };
+    const run = await runMainBytes(
+      wasm.slice(),
+      writeRaw,
+      stdinSource(),
+      buildOpts.oom === "hook",
+      externs,
+      externSpecs.length > 0,
+    );
     if (!run.ok) {
       if (run.kind === "trap" && run.trap !== undefined) {
         // A checked runtime failure — an out-of-bounds access, or an out of

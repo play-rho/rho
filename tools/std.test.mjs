@@ -21,14 +21,20 @@ import {
   compileProject,
   format,
   instantiateRho,
+  rhoClockGroupFor,
 } from "../packages/compiler/dist/src/index.js";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const stdDir = join(root, "std");
 const testsDir = join(stdDir, "tests");
 
-/** Compile + run one driver (or generated source) through the real pipeline. */
-async function runDriver(source, entryPath) {
+/**
+ * Compile + run one driver (or generated source) through the real pipeline.
+ * `withClock` binds the built-in host clock (`rhoClockGroupFor` — the exact
+ * `rho_clock` group the wasm declares) for the drivers whose units read it;
+ * every other driver instantiates from the plain shim, exactly as before.
+ */
+async function runDriver(source, entryPath, withClock = false) {
   const project = compileProject(source, {
     path: entryPath,
     resolve: (p, importingFile) => {
@@ -46,17 +52,22 @@ async function runDriver(source, entryPath) {
   );
   assert.equal(project.result.rcVerify?.ok, true, "RC balance verification failed");
   const stdout = { text: "" };
-  const instance = await instantiateRho(project.result.wasm.slice(), (chunk, fd) => {
-    if (fd === 1) stdout.text += chunk;
-  });
+  const instance = await instantiateRho(
+    project.result.wasm.slice(),
+    (chunk, fd) => {
+      if (fd === 1) stdout.text += chunk;
+    },
+    undefined,
+    withClock ? { imports: rhoClockGroupFor(project.result.wasm) } : undefined,
+  );
   instance.exports.main();
   const live = instance.exports.__rho_live_objects();
   assert.equal(live, 0, "__rho_live_objects() must be 0 after main()");
   return stdout.text;
 }
 
-function driverLines(name) {
-  return runDriver(readFileSync(join(testsDir, name), "utf8"), join(testsDir, name));
+function driverLines(name, withClock = false) {
+  return runDriver(readFileSync(join(testsDir, name), "utf8"), join(testsDir, name), withClock);
 }
 
 /** rho's float printing is the shortest round-trip form; parse it back. */
@@ -5251,5 +5262,79 @@ describe("std/audio at scale", () => {
       assert.ok(Math.abs(bestV - 32767.99974372074) / 32768 < 1e-6, "twin magnitude");
       assert.ok(Math.abs(m[1024] - m[64512]) / 32768 < 1e-9, "mirror bins agree");
     }
+  });
+});
+
+describe("std/clock + std/bench", () => {
+  it("pins the clock laws (monotonic order, wall floor, RFC stamp vectors) and the bench stats' ordering, leak-free", async () => {
+    // Every line is a boolean law or an argument-derived number: the host
+    // clock supplies the measured spans, never an expected value, so the
+    // whole run stays deterministic on any (loaded or quiet) machine.
+    const out = await driverLines("clock_api.rho", true);
+    assert.deepEqual(out.split("\n"), [
+      "mono ordered: true",
+      "mono antisymmetric: true",
+      "mono elapsed positive: true sum=1249975000",
+      "mono monotone 500: true",
+      "duration of 1500ms: 1 500000000",
+      "duration of -1500ms: -2 500000000",
+      "duration of 0.5ms: 0 0",
+      "instant timeline independent: true",
+      "since nonnegative: true",
+      "wall floor: true",
+      "wall seconds floor: true",
+      "wall rfc shape: true",
+      "wall rfc epoch: 1970-01-01T00:00:00Z",
+      "wall rfc negative: 1969-12-31T23:59:59.500Z",
+      "bench counts: 5 42",
+      "bench name kept: true",
+      "bench stats ordered: true",
+      "bench nsop ordered: true",
+      "bench clamp one: 1 1",
+      "bench nsop exact: 31250 37500",
+      "sum: batches=5 iters=40 min=1.25ms median=1.5ms",
+      "",
+    ]);
+  });
+
+  it("a clock-reading module declares exactly the rho_clock externs its shape reaches, and the default group binds them", async () => {
+    // The import section is the purity story: the externs ride it only when
+    // reached, under the (namespace, field) pair the declaring file spells —
+    // the std unit's file qualifier included. A wall-seconds-only library
+    // reaches wallEpochMs and nothing else, and carries no WASI imports at
+    // all.
+    const src = [
+      'import "../clock.rho";',
+      "",
+      "pub fn wallSecondsNow() -> i64 {",
+      "  clock::epochSeconds()",
+      "}",
+      "",
+    ].join("\n");
+    const project = compileProject(src, {
+      path: join(testsDir, "clock_imports.rho"),
+      resolve: (p, importingFile) => {
+        try {
+          return readFileSync(join(dirname(importingFile), p), "utf8");
+        } catch {
+          return null;
+        }
+      },
+    });
+    assert.equal(project.result.ok, true);
+    const mod = new WebAssembly.Module(project.result.wasm);
+    const imports = WebAssembly.Module.imports(mod)
+      .filter((imp) => imp.kind === "function")
+      .map((imp) => `${imp.module}.${imp.name}`);
+    assert.deepEqual(imports, ["rho_clock.clock::wallEpochMs"], `got ${imports.join(", ")}`);
+    // The default group binds it: instantiateRho + rhoClockGroupFor answers
+    // on the same sanity floor the driver pins, leak-free.
+    const instance = await instantiateRho(project.result.wasm.slice(), () => {}, undefined, {
+      imports: rhoClockGroupFor(project.result.wasm),
+    });
+    const seconds = instance.exports.wallSecondsNow();
+    assert.equal(typeof seconds, "bigint");
+    assert.ok(seconds > 1577836800n, `wall seconds below the 2020 floor: ${seconds}`);
+    assert.equal(instance.exports.__rho_live_objects(), 0);
   });
 });

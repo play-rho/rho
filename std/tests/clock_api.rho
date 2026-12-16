@@ -1,0 +1,134 @@
+// std/clock + std/bench test driver: the laws any run must satisfy, every
+// one printed as a boolean or an argument-derived number so the whole run is
+// deterministic — the host clock supplies the spans, never the expected
+// values. Pinned here: monotonic ordering (a later reading is never
+// earlier), the exact f64 antisymmetry of betweenMs, a measured span's
+// positivity, 500 samples' non-decreasing order, the Instant timeline's
+// independence from the wall view, toDuration's truncation and canonical
+// sign (including a negative span's floor split), the wall floor sanity
+// window, the RFC 3339 stamp vectors at the epoch boundaries (floor
+// included), the bench harness's recorded counts, clamped counts, stat
+// ordering laws, ns/op forms on a reconstructed result, and the summary
+// line's exact shape. The Node side runs this through the real compiler
+// with the host clock bound and leak-checks every run.
+import "../bench.rho";
+import "../clock.rho";
+import "../time.rho";
+
+fn busy(n: i32) -> i64 {
+  let mut acc: i64 = 0;
+  let mut i = 0;
+  while i < n {
+    acc += i as i64;
+    i += 1;
+  }
+  acc
+}
+
+// The UTC RFC 3339 stamp's shape: YYYY-MM-DDTHH:MM:SS(.SSS)?Z — the hyphens,
+// the T, the colons and the Z where they belong, digits everywhere else, and
+// a length of 20 (no fraction) or 24 (three fraction digits, only when the
+// millisecond count is nonzero).
+fn digitAt(cs: Array[char], i: i32) -> bool {
+  cs[i] as i32 >= 0x30 && cs[i] as i32 <= 0x39
+}
+
+fn is(cs: Array[char], i: i32, c: i32) -> bool {
+  cs[i] as i32 == c
+}
+
+fn rfcShapeOk(s: string) -> bool {
+  let cs = s.chars();
+  let n = cs.len();
+  if n != 20 && n != 24 {
+    return false;
+  }
+  if !is(cs, 4, 0x2D) || !is(cs, 7, 0x2D) || !is(cs, 10, 0x54) {
+    return false;
+  }
+  if !is(cs, 13, 0x3A) || !is(cs, 16, 0x3A) || !is(cs, n - 1, 0x5A) {
+    return false;
+  }
+  if n == 24 && !is(cs, 19, 0x2E) {
+    return false;
+  }
+  // Every digit position of the fixed prefix, then the fraction's three.
+  let digitIdx: Array[i32] = [0, 1, 2, 3, 5, 6, 8, 9, 11, 12, 14, 15, 17, 18];
+  for x in digitIdx {
+    if !digitAt(cs, x) {
+      return false;
+    }
+  }
+  if n == 24 {
+    for x in [20, 21, 22] {
+      if !digitAt(cs, x) {
+        return false;
+      }
+    }
+  }
+  true
+}
+
+fn showDuration(d: time::Duration) -> string {
+  "${d.seconds} ${d.nanos}"
+}
+
+fn main() -> i32 {
+  let t0 = clock::now();
+  let t1 = clock::now();
+  let ordered = clock::betweenMs(t0, t1) >= 0.0;
+  println("mono ordered: ${ordered}");
+  let antisym = clock::betweenMs(t0, t1) + clock::betweenMs(t1, t0) == 0.0;
+  println("mono antisymmetric: ${antisym}");
+  let t2 = clock::now();
+  let acc = busy(50000);
+  let elapsed = clock::sinceMs(t2);
+  println("mono elapsed positive: ${elapsed > 0.0} sum=${acc}");
+  let mut monotone = true;
+  let mut prev = clock::now();
+  let mut k = 1;
+  while k < 500 {
+    let cur = clock::now();
+    if clock::betweenMs(prev, cur) < 0.0 {
+      monotone = false;
+    }
+    prev = cur;
+    k += 1;
+  }
+  println("mono monotone 500: ${monotone}");
+  println("duration of 1500ms: ${showDuration(clock::toDuration(1500.0))}");
+  println("duration of -1500ms: ${showDuration(clock::toDuration(-1500.0))}");
+  println("duration of 0.5ms: ${showDuration(clock::toDuration(0.5))}");
+  let timeline = clock::betweenMs(clock::atMs(-1000000.0), clock::atMs(0.0)) == 1000000.0;
+  println("instant timeline independent: ${timeline}");
+  let sinceNonNegative = time::isNegative(clock::since(t2)) == false;
+  println("since nonnegative: ${sinceNonNegative}");
+  println("wall floor: ${clock::epochMs() > 1577836800000i64}");
+  println("wall seconds floor: ${clock::epochSeconds() > 1577836800i64}");
+  println("wall rfc shape: ${rfcShapeOk(clock::nowRfc3339())}");
+  println("wall rfc epoch: ${clock::epochRfc3339(0)}");
+  println("wall rfc negative: ${clock::epochRfc3339(-500)}");
+  let r = bench::bench("busy", 42, fn() -> unit {
+    busy(50000);
+  });
+  let nameKept = r.name == "busy";
+  println("bench counts: ${r.batches} ${r.iters}");
+  println("bench name kept: ${nameKept}");
+  let statsOrdered = r.minMs >= 0.0 && r.medianMs >= r.minMs && r.totalMs >= r.medianMs;
+  println("bench stats ordered: ${statsOrdered}");
+  let nsop = bench::nsPerOpMin(r) >= 0.0 && bench::nsPerOpMedian(r) >= bench::nsPerOpMin(r);
+  println("bench nsop ordered: ${nsop}");
+  let clamped = bench::benchBatches("clamped", 0, 0, fn() -> unit {});
+  println("bench clamp one: ${clamped.batches} ${clamped.iters}");
+  let pinned = bench::BenchResult {
+    name: "sum",
+    batches: 5,
+    iters: 40,
+    minMs: 1.25,
+    medianMs: 1.5,
+    totalMs: 7.0,
+  };
+  println("bench nsop exact: ${bench::nsPerOpMin(pinned)} ${bench::nsPerOpMedian(pinned)}");
+  println(bench::summarize(pinned));
+  0
+}

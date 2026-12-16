@@ -8,6 +8,32 @@
 
 ### 新增
 
+- **主机时钟，以及架在它上面的基准 harness** — rho 程序终于能读到时间。`std/clock`
+  就是 `std/time` 头注释许诺的那个单元：两个 extern 落在新的 `rho_clock` 命名空间
+  下——`monotonicMs` 与 `wallEpochMs`，都是 f64 毫秒（单调钟来自进程级、无意义的
+  起点，墙钟来自 Unix 纪元）——包装成有类型的值：`Instant`（`now`、`atMs`、带精确
+  f64 反对称法则的 `betweenMs`/`sinceMs`/`since`）、`epochMs`/`epochSeconds`
+  （向下取整的秒，2^53 之内精确）、`toDuration` 转入 std/time 的规范 `Duration`，
+  以及经 std/time 格式化器打点的 `nowRfc3339`/`epochRfc3339`（纪元边界处秒向下
+  取整，小数部分非零才出现）。`std/bench` 在这个读数上搭出 harness：
+  `bench(name, iters, body)` 把闭包跑五批（`benchBatches` 可指定批数，低于 1 的
+  批数收紧为 1），每批用一对单调读数计时，给出 `minMs`/`medianMs`（下中位数）/
+  `totalMs`，外加 `nsPerOpMin`/`nsPerOpMedian` 与一行式 `summarize`——只做测量，
+  从不断言耗时。宿主成对供数：`rho run` 默认携带内置 `rho_clock` 组
+  （`performance.now()`/`Date.now()`，与浏览器共用同一定义），站点运行路径合并
+  同一组，`--extern rho_clock=<module>` 整组替换；不带该组的模块保持空导入，
+  在裸 wasmtime 与 node:wasi 上原样运行，而被时钟模块拖住的它们会点名缺失的
+  导入（`rho test` 同样拒绝）。非时钟模块的纯净性由探针逐腿钉住
+  （wasi-interop 63/63）。
+- 演练场的媒体视图。一次运行捕获到的 stdout 若以 PPM（P6）或 PGM（P5）头开始，
+  就在 canvas 上渲染成一幅图——头按规范解析（记号间允许空白与注释、任意
+  maxval、8 位与 16 位样本），光栅在客户端重建为 RGBA——以 RIFF/WAVE 头开始的
+  运行则得到一个字节之上的原生音频播放器。检测只看输出格式本身，绝不针对某个
+  示例；其余输出、或魔法字节之后损坏的头，都静默地回到纯文本视图。rho 程序写
+  出二进制的字节通路是 `byte as char` 转换，页面的 UTF-8 解码会将其 Latin-1 字符
+  一一交回；超过 1600 万像素的图片在解析期就做降采样（完整缓冲从不出现），并在
+  说明文字里注明。画廊示例 46-picture-ppm 会打印一幅；站点浏览器测试端到端地
+  驱动一幅高字节 PPM（像素级精确回读）与一段 `std/wav` 声音。
 - **SIMD** — 语言的第一个向量能力。新的基本类型 `V128`（与 `f64` 一样的
   纯 16 字节值，从不住在堆上）打通整条流水线：splat 构造器、f32x4 算术族
   （add/sub/mul/div/min/max/abs/neg/sqrt，遵循 wasm 的零/NaN 法则）、
@@ -948,6 +974,51 @@
 
 ### 变更
 
+- **破坏性变更（仅 TypeScript 表面）：glue 与声明文件里生成的 TypeScript 名字
+  都带上模块自己的名字作前缀。** 过去每个 CLI glue 导出同一组裸名字——
+  `RhoModule`、`RhoError`、`RhoImports`、`LoadOptions`，复合类型也以原名导出——
+  两个模块的 glue 导入同一个 .ts 源就互相撞名。如今名字从模块名派生：模块
+  `app` 声明 `AppRhoModule`、`AppRhoError`、`AppRhoImports`、`AppLoadOptions`，
+  加载函数拼写 `loadApp`，复合类型按 `AppVec2` 的形状前缀化；运行时错误类的
+  `name` 属性保持稳定的 `"RhoError"`。vite 插件按 `.rho` 文件名走同一条法则。
+  这是发布前的干净切割（尚无对外发布在用这些名字）；wasm ABI、线上格式与
+  ABI 版本原封不动——只有 TypeScript 表面改了。一个新的多模块测试把两个 glue
+  导入一个 `tsc --strict` 消费者：两侧共存零冲突，且 tsc 拒绝跨模块混用同名的
+  `Point`。未命名的库式生成保留裸名字（已记录的逃生口）。
+- 循环提升吸收循环自身的长度读取（hoist.ts）：在主体可证明不会改动任何对象
+  头的循环里，每个带注解的 len 形调用点——`rho_array_len`/`rho_bytes_len`，
+  加上 `rho_str_len`（发射器从不就地展开的那个集合长度）——都被替换为对 pass
+  已在循环前提升好的那个长度局部的拷贝，于是自然的 `while i < a.len()` 拼写
+  变成对单个序言 load 的比较，循环内不再有调用，与手写 `let n = a.len();
+  while i < n` 发出的形状相同（coalescing 把拷贝折叠进比较）。仅限借用调用——
+  拥有型调用点保住其接收者 drop——每个拒绝情形保住其逐次迭代调用：主体里的
+  push/append、被重新绑定的接收者、带变更的嵌套循环、外来调用。值相同由构造
+  保证（被替换的调用读取的正是那个字），既不陷阱也不分配，因此陷阱对等与 RC
+  平衡原样不动。同进程 A/B（临时值，静默重测欠着）：数组条件循环 0.891x V8、
+  剔除 8.3ms 启动地板后 wasmtime 净 0.84x；字符串条件循环 0.984x V8、wasmtime
+  净 0.56x；fir 与 luma 保持 0.998-1.004 平价，校验和位相同。三个探针加入
+  claimcheck（RED=0）。
+- 覆盖率审计第 4 轮把最新表面的负面与边界法则钉齐。V128 窗口补上另一半：
+  checked 的 STORE 记录与 load 相同的越界形状，负索引无法绕过窗口的无符号检查，
+  非 4 倍数的长度放行恰好容纳的尾部并拒绝下一个索引，Bytes 窗口在奇数（未对齐）
+  字节索引上往返，而 `+Unchecked` 拼写在窗口放得下的任何地方都是 checked 的位
+  相同孪生——每个拒绝的家族代码连同消息一并钉住。coalesce pass 拿到它的负面钉
+  （`replaceLane` 的 VALUE 操作数同 `src` 一样被计数并改名；一次对源的重写之后
+  的 v128 副本保留副本——否决法则在 pass 消费的 IR 层钉住，连同其折叠孪生）；
+  fuzz 语法学会 V128，700 个生成种子干净跑过；五个探针加入 claimcheck（RED=0）。
+  web 胶水的剩余格子闭合：Option 参数一侧把 null 映射为 None、值映射为 Some
+  （任何非 null 的垃圾都只报内层短语），i64 在 2^53 之外与两个区间端点都骑精确
+  bigint，struct 的 Err 载荷把转换后的对象交给抛出的 RhoError，全部写进 .d.ts。
+  运行 worker 会忽略在其上限应答之后才到达的答案；先打印后陷阱的程序只报告
+  失败行（按现状钉住，并点名列表面板的渲染分支）；LSP 备忘钉住最后的边——
+  保持 mtime 的内容替换仍不可见（mtime 键法则的盲区，按现状钉住），改名会把
+  同一文本重新分析为 cannot-resolve；std/json 的截断 `\u` 转义经驱动钉住其
+  `bad \u escape@3` 位置。
+
+- 演练场的程序输入（stdin）从顶栏的按钮行移进编辑器列——标签栏与编辑器之间
+  一条带标签的输入条，本就是它喂给程序的位置——页面提示里那句多余的
+  “程序导出 main”也删掉了（结果面板的 `main() → value` 行和导出面板自身的
+  空状态已经说明了程序是什么）。导出面板保持不变。
 - 网站的 spec、风格指南与更新日志页面变为双语。语言开关现在切换每个
   页面的正文区域，而不只是页面框架：`/spec/style` 渲染平行的
   `spec/zh/style.md`（其标题以显式 `{#slug}` 标记钉住英文锚点），`/spec`

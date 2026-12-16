@@ -1,0 +1,132 @@
+// bench — a tiny benchmarking harness on the host clock: run a closure in
+// batches, time each batch with std/clock's monotonic reading, and answer
+// the batch statistics (min, lower median, total) plus the ns-per-op forms.
+// Written in rho on top of std/clock and std/sort; no host machinery beyond
+// the clock std/clock already declares.
+//
+// THE SHAPE. `bench(name, iters, body)` runs `body()` `iters` times per
+// batch, for a fixed five batches; `benchBatches` spells the batch count.
+// Each batch is timed start-to-end with `clock::now` — one monotonic pair
+// per batch, so the harness's own bookkeeping (the times array, the closure
+// call) sits between the readings only, not inside them. The batch times
+// are sorted with std/sort's stable merge sort and reported as:
+// - `minMs` — the fastest batch. The honest best case: a contended machine
+//   only ever slows batches down, so the minimum is the reading least
+//   polluted by neighbors.
+// - `medianMs` — the lower median of the batch times (for the odd default
+//   batch count, exactly the middle one). The robust center: one slow batch
+//   moves it by one rank, not by its whole length.
+// - `totalMs` — every batch added. The honest cost of the whole run.
+//
+// MEASUREMENT, NEVER ASSERTION. Nothing here compares a timing to a
+// threshold or a machine to another: the stats are the caller's to print or
+// ignore, and the tests pin only the laws any run must satisfy (positive
+// spans, min <= median, the recorded batch and iteration counts) — never a
+// wall number, because machines differ.
+//
+// THE NUMBERS. `nsPerOpMin`/`nsPerOpMedian` scale a batch span into
+// nanoseconds per `body()` call (`ms * 1e6 / iters`); `summarize` renders
+// one plain line with the counts and the two spans, shortest-float forms —
+// a display helper, not a contract (its digits are the machine's).
+//
+// LAWS: batches and iters below 1 run as 1 (never a trap, never an empty
+// batch); every span is >= 0.0 and `minMs <= medianMs`; a body that traps
+// ends the run the way any trap does — the harness adds no catching of its
+// own. The closure is called with no arguments and its return is discarded;
+// a benchmark whose work the optimizer could skip should hand back a value
+// into a local the caller keeps (the usual benchmarking care).
+//
+// Deterministic behavior: the recorded counts, the ordering laws and the
+// summary's shape are pure functions of the arguments; only the spans carry
+// the machine.
+// version: 1.0.0
+
+import "clock.rho";
+import "sort.rho";
+
+// One finished benchmark: the counts as requested, and the batch spans the
+// monotonic clock measured.
+pub struct BenchResult {
+  name: string,
+  batches: i32,
+  iters: i32,
+  minMs: f64,
+  medianMs: f64,
+  totalMs: f64,
+}
+
+// The batch count `bench` runs: five spans make a stable lower median while
+// keeping the whole harness to a handful of timed sections.
+fn defaultBatches() -> i32 {
+  5
+}
+
+/// Benchmark `body` at `iters` calls per batch, five batches, timing each
+/// batch with the monotonic clock.
+pub fn bench(name: string, iters: i32, body: () -> unit) -> BenchResult {
+  benchBatches(name, defaultBatches(), iters, body)
+}
+
+/// The general form: `batches` batches of `iters` calls each. Counts below 1
+/// run as 1.
+pub fn benchBatches(name: string, batches: i32, iters: i32, body: () -> unit) -> BenchResult {
+  let batchCount = if batches < 1 {
+    1
+  } else {
+    batches
+  };
+  let perBatch = if iters < 1 {
+    1
+  } else {
+    iters
+  };
+  let times: Array[f64] = Array.new();
+  let mut b = 0;
+  while b < batchCount {
+    let t0 = clock::now();
+    let mut i = 0;
+    while i < perBatch {
+      body();
+      i += 1;
+    }
+    let t1 = clock::now();
+    times.push(clock::betweenMs(t0, t1));
+    b += 1;
+  }
+  let ordered = sort::sortBy(times, fn(a: f64, b: f64) -> bool {
+    a < b
+  });
+  let mut total = 0.0;
+  let mut k = 0;
+  while k < batchCount {
+    total += ordered[k];
+    k += 1;
+  }
+  BenchResult {
+    name: name,
+    batches: batchCount,
+    iters: perBatch,
+    minMs: ordered[0],
+    medianMs: ordered[(batchCount - 1) / 2],
+    totalMs: total,
+  }
+}
+
+/// Nanoseconds per call, from the fastest batch (`minMs * 1e6 / iters`).
+/// The best case's per-op figure: the number a quiet machine converges to.
+pub fn nsPerOpMin(r: BenchResult) -> f64 {
+  r.minMs * 1000000.0 / r.iters as f64
+}
+
+/// Nanoseconds per call, from the lower median batch. The robust per-op
+/// figure under a contended machine.
+pub fn nsPerOpMedian(r: BenchResult) -> f64 {
+  r.medianMs * 1000000.0 / r.iters as f64
+}
+
+/// One plain line for the run, shortest-float spans:
+/// "sum: batches=5 iters=1000 min=1.25ms median=1.5ms". The counts and the
+/// shape are deterministic; the spans are the machine's.
+pub fn summarize(r: BenchResult) -> string {
+  "${r.name}: batches=${r.batches} iters=${r.iters} min=${r.minMs}ms median=${r.medianMs}ms"
+}

@@ -187,14 +187,14 @@ describe("rho run --extern", () => {
       assert.match(result.stderr, /needs host imports \(env\.widen\)/);
     }));
 
-  it("without the flag the message is the long-standing import-object one", () =>
+  it("without the flag the message names the built-in clock as the only extern surface", () =>
     inScratch((dir) => {
       writeFileSync(join(dir, "prog.rho"), PROGRAM);
       const result = rho("run", join(dir, "prog.rho"));
       assert.equal(result.status, 1);
       assert.match(
         result.stderr,
-        /needs host imports \(env\.mul, env\.widen\) — 'rho run' provides none; instantiate the module with an import object that supplies them/,
+        /needs host imports \(env\.mul, env\.widen\) — 'rho run' provides only its WASI shims and the built-in rho_clock clock; supply these with --extern/,
       );
     }));
 

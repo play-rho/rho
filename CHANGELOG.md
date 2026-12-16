@@ -23,6 +23,37 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   caption says so. Gallery example 46-picture-ppm prints one; the site
   browser tests drive a high-byte PPM (pixel-exact readback) and a
   `std/wav` sound end to end.
+- **The host clock, and a benchmark harness on it** — rho programs can finally
+  tell time. `std/clock` is the unit `std/time`'s header promised: two externs
+  under the new `rho_clock` namespace — `monotonicMs` and `wallEpochMs`, both
+  f64 milliseconds (monotonic from a process-wide origin of no meaning, wall
+  from the Unix epoch) — wrapped as typed values: `Instant` (`now`,
+  `atMs`, `betweenMs`/`sinceMs`/`since` with the exact f64 antisymmetry law),
+  `epochMs`/`epochSeconds` (floored seconds, exact through 2^53), `toDuration`
+  into std/time's canonical `Duration`, and `nowRfc3339`/`epochRfc3339`
+  stamping through std/time's formatter (seconds floored at the epoch
+  boundary, the fraction only when nonzero). `std/bench` builds the harness
+  on that reading: `bench(name, iters, body)` runs a closure in five batches
+  (benchBatches spells the count, counts below 1 clamp to 1) timed one
+  monotonic pair per batch, and answers `minMs`/`medianMs` (lower median)/
+  `totalMs` plus `nsPerOpMin`/`nsPerOpMedian` and a one-line `summarize` —
+  measurement only, never an asserted timing. The hosts provide the pair:
+  `rho run` carries the built-in `rho_clock` group by default
+  (`performance.now()`/`Date.now()`, one definition shared with the browser —
+  `rhoClockImports`/`rhoClockGroupFor` in `@play-rho/compiler`, which the
+  site's run paths bind for exactly the modules that declare it) and
+  `--extern rho_clock=<module.mjs>` replaces it wholesale; a host without the
+  pair fails at instantiate naming `rho_clock.*` (the CLI's shortfall line
+  names the built-in as the only extern surface it carries on its own), and
+  `rho run --wasmtime` refuses a clock-reading module up front with the pairs
+  named. The purity law holds end to end: only a reachable clock extern puts
+  `rho_clock` in the import section — non-clock programs keep running on
+  plain wasmtime, node:wasi and the empty browser shim. The driver
+  (`std/tests/clock_api.rho`) pins every machine-independent law (monotone
+  order, exact antisymmetry, duration truncation and sign, wall sanity floor,
+  epoch-boundary RFC vectors, bench stat ordering, clamped counts, exact
+  ns/op on a reconstructed result) and leak-checks the run; gallery example
+  46-clock-bench drives the harness with only deterministic lines pinned.
 - **SIMD** — the language's first vector capability. A new primitive type
   `V128` (a pure 16-byte value like `f64`, never on the heap) reaches the
   whole pipeline: splat constructors, the f32x4 arithmetic family

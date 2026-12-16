@@ -1109,6 +1109,37 @@ therefore not a plain WASI command — `wasmtime run module.wasm` refuses it
 machinery: any host that merges `{env: {scale: ...}}` into its import object
 (node:wasi, a browser shim, a custom embedder) gets the callback round trip.
 
+### The host clock
+
+rho's one blessed extern namespace is the clock. `std/time` stays pure
+arithmetic — every function a conversion of explicit values — and `std/clock`
+is the unit its header promised: two externs under `rho_clock`,
+`monotonicMs` and `wallEpochMs`, both `-> f64` milliseconds (monotonic from a
+process-wide origin of no meaning; wall from the Unix epoch), wrapped as
+typed values — an `Instant` for spans, `epochMs`/`epochSeconds` for stamps,
+the RFC 3339 stamp of now through std/time's formatter — and `std/bench`
+times batches of a closure over that reading. Which hosts provide the pair:
+
+- `rho run` — by default, no flag: the built-in group binds the two
+  functions to `performance.now()` and `Date.now()`. `--extern
+  rho_clock=<module.mjs>` replaces it wholesale; `rho run --wasmtime`
+  refuses a clock-reading module up front with the refused pairs named.
+- A browser host through the compiler's run paths — the site's run worker
+  and export calls bind the same pair for exactly the modules that declare
+  it (`rhoClockImports` / `rhoClockGroupFor` in `@play-rho/compiler`; the
+  mapping law is the CLI's: exact field first, then the plain name after an
+  extern's `file::` qualifier).
+- Anything else — plain `wasmtime run`, plain node:wasi, `rho test`'s
+  in-process engine, a glue host that did not opt in — fails a
+  clock-reading module at instantiation with the missing-import error
+  naming `rho_clock.*`: the same loud, named refusal every extern gives.
+  Nothing reads a silently zero clock.
+
+The purity holds as for any extern: only a source whose REACHABLE externs
+name `rho_clock` carries the import, so a program that never reads the clock
+instantiates with no clock group on any host, and a module that imports
+std/clock without calling it carries nothing.
+
 ### The browser recipe
 
 A browser host does not polyfill WASI. It supplies the used surface — the shim

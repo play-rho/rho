@@ -117,6 +117,96 @@ export interface HostImports {
 }
 
 /**
+ * The wasm import namespace rho's host clock rides: `rho_clock`, the
+ * (module, field) pair the std/clock unit's extern declarations spell. It is
+ * deliberately NOT a namespace the compiler builds into every module — only a
+ * source whose reachable externs name it carries the import, so a program
+ * that never reads the clock instantiates with no `rho_clock` group at all
+ * (the same purity every other extern keeps).
+ */
+export const RHO_CLOCK_NAMESPACE = "rho_clock";
+
+/**
+ * The default host clock's function table — the pair std/clock wraps:
+ *
+ * - `monotonicMs() -> f64` — `performance.now()`: milliseconds on a
+ *   monotonic clock whose origin is arbitrary (the page's or process's time
+ *   origin). Durations and orderings read from it are honest; its absolute
+ *   value means nothing.
+ * - `wallEpochMs() -> f64` — `Date.now()`: whole milliseconds since the Unix
+ *   epoch. Exact through 2^53 ms (long past any representable date), but a
+ *   wall clock: it can jump when the machine's clock does.
+ *
+ * `performance` and `Date` are web standards Node also exposes globally, so
+ * this one table is the default shim for the CLI's `rho run`, the site's
+ * run paths and any embedder that wants the same semantics. A host that
+ * supplies no clock group fails a clock-reading module at instantiate with
+ * the engine's own missing-import error naming the pair — the loud refusal
+ * every extern gives — and `rho run` lets `--extern rho_clock=<module.mjs>`
+ * replace the group wholesale.
+ */
+const RHO_CLOCK_TABLE: Record<string, (...args: unknown[]) => number> = {
+  monotonicMs(): number {
+    return performance.now();
+  },
+  wallEpochMs(): number {
+    return Date.now();
+  },
+};
+
+/**
+ * The default clock as the raw per-namespace group a host that runs its own
+ * (module, field) mapping law merges into its import object — `rho run`
+ * does exactly that (`externGroupsFor` binds each declared import by exact
+ * field name first, then by the plain name after the `file::` qualifier an
+ * extern declared in an imported file carries).
+ */
+export function rhoClockImports(): WebAssembly.Imports {
+  return { [RHO_CLOCK_NAMESPACE]: { ...RHO_CLOCK_TABLE } };
+}
+
+/**
+ * The default clock as the exact import-object group the wasm bytes in
+ * `wasm` declare — the law `rho run` applies, done here for hosts that
+ * instantiate through `instantiateRho`'s plain `imports` option: every
+ * FUNCTION import in the `rho_clock` namespace binds the default table's
+ * function under the field as the section spells it, falling back to the
+ * plain name after the field's last `::` (an extern declared in an imported
+ * file arrives qualified — `clock::monotonicMs` — and binds the table's
+ * `monotonicMs`). Undefined when the module declares no `rho_clock` function
+ * import at all, so a non-clock module's host merges nothing and keeps the
+ * empty-import default; a `rho_clock` import NEITHER name covers is left
+ * unbound, and instantiate fails with the engine's own missing-import error
+ * naming the pair.
+ */
+export function rhoClockGroupFor(wasm: Uint8Array<ArrayBufferLike>): WebAssembly.Imports | undefined {
+  // The same ArrayBuffer-backed re-wrap `instantiateRho` does (a view, no
+  // copy): `WebAssembly.Module` wants a `BufferSource`, and a producer this
+  // API documents never hands a SharedArrayBuffer-backed view — the engine
+  // throws its own TypeError before any import is read then.
+  const bytes: Uint8Array<ArrayBuffer> = ArrayBuffer.isView(wasm)
+    ? new Uint8Array(wasm.buffer as ArrayBuffer, wasm.byteOffset, wasm.byteLength)
+    : new Uint8Array(wasm);
+  let mod: WebAssembly.Module;
+  try {
+    mod = new WebAssembly.Module(bytes);
+  } catch {
+    return undefined; // let instantiate report an unreadable module
+  }
+  let group: Record<string, (...args: unknown[]) => number> | undefined;
+  for (const imp of WebAssembly.Module.imports(mod)) {
+    if (imp.kind !== "function" || imp.module !== RHO_CLOCK_NAMESPACE) continue;
+    const fn =
+      RHO_CLOCK_TABLE[imp.name] ??
+      (imp.name.includes("::") ? RHO_CLOCK_TABLE[imp.name.slice(imp.name.lastIndexOf("::") + 2)] : undefined);
+    if (fn === undefined) continue;
+    if (group === undefined) group = {};
+    group[imp.name] = fn;
+  }
+  return group === undefined ? undefined : { [RHO_CLOCK_NAMESPACE]: group };
+}
+
+/**
  * The import object for a rho module, plus the hook that tells it where the
  * module's memory is. Most callers want `instantiateRho` instead. `read` is
  * optional: without it the module gets no `fd_read` import to bind, so a
