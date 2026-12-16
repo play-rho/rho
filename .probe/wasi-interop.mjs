@@ -338,11 +338,11 @@ fn main() -> i32 {
     extImports.includes("env.scale") && extImports.includes("wasi_snapshot_preview1.proc_exit"),
     extImports.join(", "));
   // The export side of the story read backwards: an imports-only module
-  // still gets declarations — the RhoImports interface types the host
+  // still gets declarations — the module-named imports interface types the host
   // functions the module expects, which is what a host author needs.
   const extDts = readFileSync(join(extDir, "ext.d.ts"), "utf8");
-  check("the module's d.ts types its extern surface (RhoImports.env.scale)",
-    extDts.includes("export interface RhoImports") && extDts.includes(`"scale"(arg0: number): number;`),
+  check("the module's d.ts types its extern surface (ExtRhoImports.env.scale)",
+    extDts.includes("export interface ExtRhoImports") && extDts.includes(`"scale"(arg0: number): number;`),
     extDts);
 
   if (hasWasmtime) {

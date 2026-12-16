@@ -337,8 +337,9 @@ const BUDGET_MS = 60000; // stop early (and say so) only on a pathological machi
 // describe callback may not await).
 const buildDir = mkdtempSync(join(tmpdir(), "rho-boundary-fuzz-"));
 let m;
-// The glue's module namespace: the source of the RhoError class the Result
-// parameters are hostile-tested with (exported only when a Result crosses).
+// The glue's module namespace: the source of the module-named error class
+// (FuzzmodRhoError) the Result parameters are hostile-tested with (exported
+// only when a Result crosses).
 let glueNs;
 try {
   const rhoFile = join(buildDir, "fuzzmod.rho");
@@ -350,7 +351,7 @@ try {
   );
   assert.equal(build.status, 0, `build failed: ${build.stderr}`);
   const glue = await import(pathToFileURL(join(buildDir, "fuzzmod.js")));
-  m = await glue.load(readFileSync(join(buildDir, "fuzzmod.wasm")));
+  m = await glue.loadFuzzmod(readFileSync(join(buildDir, "fuzzmod.wasm")));
   glueNs = glue;
 } finally {
   rmSync(buildDir, { recursive: true, force: true });
@@ -405,7 +406,7 @@ try {
   // — the UTF-8 byte length; flip mirrors its argument) unless the fuzz's
   // per-call override says otherwise: a poisoned value for the result-law
   // seeds, or a fixed result for the round-trip pins.
-  im = await glue.load(readFileSync(join(importDir, "impmod.wasm")), {
+  im = await glue.loadImpmod(readFileSync(join(importDir, "impmod.wasm")), {
     imports: {
       env: {
         shout: (s) => new TextEncoder().encode(s).length,
@@ -442,7 +443,7 @@ const VALID_RESULT_POOLS = {
 
 /** A fresh instance over the same bytes, sharing the override host fns. */
 async function freshImport() {
-  return importGlue.load(importBytes(), {
+  return importGlue.loadImpmod(importBytes(), {
     imports: {
       env: {
         shout: (s) => new TextEncoder().encode(s).length,
@@ -740,8 +741,8 @@ describe("boundary fuzz: the glue's argument validation under seeded garbage", (
 // returns the pinned result and leaves nothing live.
 // ---------------------------------------------------------------------------
 
-const RhoErrorCls = glueNs.RhoError;
-assert.equal(typeof RhoErrorCls, "function", "a Result export makes the glue export RhoError");
+const RhoErrorCls = glueNs.FuzzmodRhoError;
+assert.equal(typeof RhoErrorCls, "function", "a Result export makes the glue export the module-named error class");
 
 // The exact phrases the glue's descriptors spell (glue.ts descExpected),
 // hand-copied: the pins below assert FULL messages against them.

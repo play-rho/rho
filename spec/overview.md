@@ -1172,7 +1172,10 @@ each engine pinned to the same stdout line and exit status):
 2. **`rho build --dts`** (or `dts = true` in `[build]`) writes the TypeScript
    declarations beside the module: one `export declare function` per pub fn —
    `number`/`bigint`/`boolean`/`string`/`Uint8Array`, exactly as the boundary
-   maps — and a `RhoImports` interface typing the externs a host must supply.
+   maps — and a module-named imports interface (`AppRhoImports` for module
+   `app`; every generated type name carries the module's name as a prefix, so
+   two modules' declaration files import into one TypeScript source without
+   colliding) typing the externs a host must supply.
    The declarations are a pure function of the module bytes (no `any`, compiles
    under `strict`); a module with neither exports nor externs writes none.
 3. **Ship with `rho package`.** The archive carries the compiled module, the

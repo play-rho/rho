@@ -200,10 +200,10 @@ describe("rho CLI: write failures", () => {
       const result = rhoIn(dir, "build", "lib.rho", "-o", join(dir, "out.wasm"), "--web", "--dts");
       assert.equal(result.status, 0, result.stderr);
       // Both files exist, but the .d.ts describes the GLUE's surface (the
-      // load() entry point), not the raw module's exports.
+      // loadOut() entry point), not the raw module's exports.
       const dts = readFileSync(join(dir, "out.d.ts"), "utf8");
-      assert.match(dts, /load/);
-      assert.match(dts, /RhoModule/);
+      assert.match(dts, /loadOut/);
+      assert.match(dts, /OutRhoModule/);
       assert.ok(existsSync(join(dir, "out.js")), "the glue module is written beside the wasm");
     }));
 

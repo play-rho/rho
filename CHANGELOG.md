@@ -1256,6 +1256,33 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **Breaking (TypeScript surface only): the glue's and declarations' generated
+  TypeScript names carry the module's own name as a prefix.** Every CLI glue
+  used to export the same bare names — `RhoModule`, `RhoError`,
+  `RhoImports`, `LoadOptions`, `load`, and composites under their declared
+  spellings — deduplicated only within one file, so a TypeScript app
+  importing TWO rho modules' glues collided on `RhoModule` and on any
+  composite name both modules declared (`Point`). Now a module named `app`
+  (the manifest's `module-name`, else the output artifact's basename; the
+  vite plugin: the `.rho` file's name) declares `AppRhoModule`,
+  `AppRhoError`, `AppRhoImports`, `AppLoadOptions`, the `loadApp` entry, and
+  prefixed composites (`AppVec2`) — two glues import into one source with
+  zero identifier collisions, a derived name can never take a composite's
+  spot (the derived names are reserved first; a rho `struct RhoModule`
+  becomes `AppRhoModule_2`), and the error's runtime `name` property stays
+  the stable `"RhoError"` value. `rho build --dts` prefixes its imports
+  interface the same way (`ExtRhoImports`); its `export declare function`
+  lines keep the wasm export names — they name real exports, and plain
+  import aliases namespace them. The JS glue's behavior is unchanged; only
+  exported binding names moved (callers: `load` -> `loadApp`, the error
+  class -> `AppRhoError`). Nothing is published yet, so this is a clean
+  break, not a deprecation cycle — a deprecated `RhoModule` alias would
+  collide across two modules exactly like the bare name did. A generator
+  call that passes NO module name keeps the legacy bare spellings. A new
+  multi-module test builds two modules each declaring `struct Point` and
+  `enum Color` with different shapes, imports both glues into one
+  `@ts-check`ed source, `tsc --strict`s it, drives real values through both
+  boundaries, and refuses the cross-module `Point` mix-up.
 - Audit round-2 std cleanups, behavior-identical and driver-pinned:
   fmt and props cut through std/text's substring (private copies
   deleted; fmt's unused-import dce bound moves 400 -> 700, measured

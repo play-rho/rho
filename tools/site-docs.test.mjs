@@ -267,7 +267,7 @@ describe("site docs: the pages only show code that is real", () => {
       writeFileSync(wasmPath, compiled.wasm);
       writeFileSync(join(dir, "library.js"), generated.js);
       const glue = await import(pathToFileURL(join(dir, "library.js")).href);
-      const lib = await glue.load(readFileSync(wasmPath));
+      const lib = await glue.loadLibrary(readFileSync(wasmPath));
       assert.equal(lib.add(6, 7), 13);
       assert.equal(lib.fib(30n), 832040n);
       assert.equal(lib.shout("rho"), "Hello, rho!");
@@ -316,8 +316,8 @@ describe("site docs: the pages only show code that is real", () => {
     const env = cards.find((card) => card.body.includes("src/rho-env.ts"));
     assert.ok(env, "the externs host card");
     for (const line of [
-      'import type { RhoImports } from "./app.rho";',
-      "const env: RhoImports = {",
+      'import type { AppRhoImports } from "./app.rho";',
+      "const env: AppRhoImports = {",
       "scale: (n) => n * 2,",
       "tag: (name) => `<<${name}>>`,",
     ]) {

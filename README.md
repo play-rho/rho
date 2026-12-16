@@ -472,8 +472,10 @@ each exactly typed by the boundary mapping: `i32`, `f32`, `f64`, `byte` and `cha
 are `number` (a `char` is its code point), `i64` is `bigint`, `bool` is `boolean`, a
 unit result is `void`, `string` is
 `string`, and `Bytes`/`Array[byte]` are `Uint8Array` — plus, when the module declares
-externs, a `RhoImports` interface naming the host functions the import section
-carries, keyed by module: a rich value spells `number` there (the pointer law a
+externs, an imports interface naming the host functions the import section
+carries, keyed by module (its name carries the module's own name as a prefix —
+`AppRhoImports` for module `app` — so two modules' files never collide): a rich
+value spells `number` there (the pointer law a
 direct host implements itself: parameters borrowed for the call only, results
 allocated through the module's own `rho_abi_alloc`, 0 reporting allocation failure).
 The output compiles under `strict` and contains no `any`. Nothing else is declared
@@ -507,7 +509,7 @@ or `null`, which crosses as 0 and traps the call with the kind-6 record. Anythin
 else raises a `TypeError` naming the import — validation on the JAVASCRIPT side of
 the boundary, the layer every export argument is validated on; a `bool` crossing
 converts between the JS boolean and its wasm i32, and the generated `.d.ts` types
-the imports through a `RhoImports` interface (a rich result spelling `| null`, the
+the imports through a module-named interface (a rich result spelling `| null`, the
 failure law).
 
 Exported functions take `char` and the rich kinds exactly as externs do: a
@@ -524,7 +526,10 @@ exported `rho_abi_free` — never freeing is a leak the leak counter shows). A m
 carries the two helpers only when an export needs them.
 
 `rho build --web` generates the rest of the interop path beside the module: an
-ES-module glue whose `load()` returns one typed method per export, validating every
+ES-module glue whose module-named entry (`loadApp` for module `app`; every
+generated name carries the module's own name — `AppRhoModule`, `AppRhoError`,
+`AppLoadOptions` — so two modules' glues import into one TypeScript source
+without colliding) returns one typed method per export, validating every
 argument before anything crosses — a wrong call raises a `TypeError` naming the
 parameter, never a module trap, and that includes the boundary's stated rules for
 each kind (integer ranges, the `char` scalar-value law, buffer lengths, and a

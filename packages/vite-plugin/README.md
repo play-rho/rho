@@ -37,10 +37,11 @@ Options (all optional):
 
 - `externs` — module specifier of the externs host module. Its default export
   is the object the glue passes as `imports`, keyed by the wasm import
-  section's module names. Type it with the generated interface:
-  `import type { RhoImports } from "./app.rho"` and `satisfies RhoImports`. A
-  module that declares externs without this configuration is a build error
-  naming the pair.
+  section's module names. Type it with the generated, module-named interface:
+  `import type { AppRhoImports } from "./app.rho"` and `satisfies
+  AppRhoImports` — the prefix is the `.rho` file's own name, so two rho
+  files' import types never collide. A module that declares externs without
+  this configuration is a build error naming the pair.
 - `dts` — write the generated `.d.ts` beside each source (default `true`).
   Files are written only when their text changes.
 - `stdRoot` — the directory the builtin `std` dependency routes
