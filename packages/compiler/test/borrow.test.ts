@@ -290,6 +290,12 @@ describe("borrow: string length", () => {
   // reads the byte count at +12 and drops its argument), so a reused string
   // local borrows exactly like `a.len()` does.
   it("s.len() on a reused local picks the borrowed variant and never dups", async () => {
+    // The loop-body site: rc-insert still makes the borrowed decision on it
+    // (upstream of the hoist pass), but the hoist pass then collapses the
+    // call into a copy of the loop's hoisted length local, so the compiled
+    // main carries no rho_str_len call at all — and no dup. The
+    // borrowed-variant law on a SURVIVING site is pinned by the refused twin
+    // below and by the consumed-temp test's `t.len()` site.
     const source = `fn main() -> i32 {
       let s = "hello";
       let mut n = 0;
@@ -304,11 +310,54 @@ describe("borrow: string length", () => {
     const result = compile(source);
     assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
     const lens = callsOf(result.ir!).filter((c) => c.func.startsWith("rho_str_len"));
-    assert.equal(lens.length, 1, "one string-len call site");
+    assert.equal(lens.length, 0, "the loop's len call collapsed onto the hoisted local");
+    assert.equal(dupCount(result.ir!), 0, "the collapsed site never duped the receiver");
+    await runMain(source, 25);
+  });
+
+  it("a len call a refused hoist keeps stays borrowed", async () => {
+    // The same shape with one foreign call in the loop (past the inliner's
+    // budget, three loops): the hoist refuses the whole loop — the call
+    // could reach any header — so the per-iteration len call survives,
+    // carrying the borrowed variant rc-insert picked, with no dup.
+    const source = `fn heavy(k: i32) -> i32 {
+      let mut t = 0;
+      let mut i = 0;
+      while i < 8 {
+        t += i * k;
+        i += 1;
+      }
+      while i < 16 {
+        t += i + k;
+        i += 1;
+      }
+      while i < 24 {
+        t += i - k;
+        i += 1;
+      }
+      t
+    }
+    fn main() -> i32 {
+      let s = "hello";
+      let mut n = 0;
+      let mut i = 0;
+      while i < 5 {
+        n += heavy(i) + s.len();
+        i += 1;
+      }
+      return n;
+    }
+    `;
+    const result = compile(source);
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    const lens = callsOf(result.ir!, "main").filter((c) => c.func.startsWith("rho_str_len"));
+    assert.equal(lens.length, 1, "the refused loop keeps one string-len call site");
     assert.equal(lens[0]!.func, "rho_str_len_b", "the reused-local len must borrow");
     assert.equal(lens[0]!.borrowRecv, true, "borrowed len must carry the borrowRecv flag");
-    assert.equal(dupCount(result.ir!), 0, "borrowed len must not dup the receiver");
-    await runMain(source, 25);
+    assert.equal(dupCount(result.ir!, "main"), 0, "borrowed len must not dup the receiver");
+    // heavy(i) = 28i + 248 (three loops summed), five iterations plus the
+    // five len reads: sum(28i + 253) for i in 0..5 = 280 + 1265.
+    await runMain(source, 1545);
   });
 
   it("a consumed temp receiver keeps the owned rho_str_len", async () => {

@@ -251,4 +251,225 @@ fn main() -> i32 {
       "Bytes compound add wraps at the byte edge in a loop",
     );
   });
+
+  // -- the length-read collapse: annotated len-shaped calls inside a
+  //    qualifying loop become copies of the hoisted length local, so the
+  //    natural `while i < a.len()` spelling compares against one prologue
+  //    load with no call left in the loop. --
+
+  /** The call instructions anywhere inside one function body, in order. */
+  function callsIn(body: IrInstr[]): Extract<IrInstr, { k: "call" }>[] {
+    const out: Extract<IrInstr, { k: "call" }>[] = [];
+    const scan = (instrs: IrInstr[]): void => {
+      for (const instr of instrs) {
+        if (instr.k === "call") out.push(instr);
+        else if (instr.k === "if") scan(instr.then), scan(instr.else);
+        else if (instr.k === "while") scan(instr.condInstrs), scan(instr.body);
+        else if (instr.k === "blockScope") scan(instr.body);
+      }
+    };
+    scan(body);
+    return out;
+  }
+
+  it("a condition-spelled length bound collapses onto the hoisted local", () => {
+    // `while i < a.len()`: the hoist qualifies (pure scalar body), and the
+    // per-iteration len call in the condition becomes a copy of the hoisted
+    // word — after coalescing, the comparison names the hoisted local
+    // directly and the loop holds no call at all. The shape the hand-hoisted
+    // `let n = a.len(); while i < n` spelling emits.
+    const source = `fn sum(a: Array[i32]) -> i32 {
+  let mut s = 0;
+  let mut i = 0;
+  while i < a.len() {
+    s += a.get(i);
+    i += 1;
+  }
+  s
+}
+fn main() -> i32 {
+  let mut a: Array[i32] = array_new();
+  let mut i = 0;
+  while i < 10 {
+    a.push(i);
+    i += 1;
+  }
+  sum(a)
+}
+`;
+    const result = compile(source);
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    const sum = result.ir!.funcs.find((f) => f.name === "sum")!;
+    const loop = sum.body.find((instr) => instr.k === "while") as Extract<IrInstr, { k: "while" }>;
+    assert.ok(loop, "the read loop is present");
+    const lensInLoop = [...callsIn(loop.condInstrs), ...callsIn(loop.body)].filter((c) =>
+      /^(rho_array_len|rho_bytes_len|rho_str_len)/.test(c.func),
+    );
+    assert.equal(
+      lensInLoop.length,
+      0,
+      "no length call survives inside the collapsed loop (element accesses stay, the emitter expands them in place)",
+    );
+    // The hoisted length word: one loadField of +12 before the loop, and the
+    // condition's comparison names that local directly.
+    const hoisted = sum.body.find(
+      (instr) => instr.k === "loadField" && instr.offset === 12,
+    ) as Extract<IrInstr, { k: "loadField" }> | undefined;
+    assert.ok(hoisted, "the prologue hoists the receiver's length word");
+    const cmp = loop.condInstrs.find(
+      (instr) => instr.k === "binop" && instr.op === "lt",
+    ) as Extract<IrInstr, { k: "binop" }>;
+    assert.ok(cmp, "the condition keeps its comparison");
+    assert.ok(
+      cmp.lhs === hoisted.dst || cmp.rhs === hoisted.dst,
+      "the comparison reads the hoisted length local directly",
+    );
+  });
+
+  it("a string length condition collapses too (the one len that stays a call)", () => {
+    // `rho_str_len` is the one collection len the emitter does not expand in
+    // place — before the collapse it was a real runtime call every
+    // iteration. The header-neutrality law covers it (a string's count word
+    // is immutable), so the loop qualifies and the call disappears.
+    const result = compile(`fn count(s: string) -> i32 {
+  let mut hits = 0;
+  let mut i = 0;
+  while i < s.len() {
+    hits += i;
+    i += 1;
+  }
+  hits
+}
+fn main() -> i32 {
+  let mut s = "";
+  let mut k = 0;
+  while k < 10 {
+    s = s + "abcdefghij";
+    k += 1;
+  }
+  count(s)
+}
+`);
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    const count = result.ir!.funcs.find((f) => f.name === "count")!;
+    const lens = callsIn(count.body).filter((c) => c.func.startsWith("rho_str_len"));
+    assert.equal(lens.length, 0, "no string-len call survives in the loop");
+    const loop = count.body.find((instr) => instr.k === "while") as Extract<IrInstr, { k: "while" }>;
+    const hoisted = count.body.find(
+      (instr) => instr.k === "loadField" && instr.offset === 12,
+    ) as Extract<IrInstr, { k: "loadField" }> | undefined;
+    assert.ok(hoisted, "the prologue hoists the string's count word");
+    const cmp = loop.condInstrs.find(
+      (instr) => instr.k === "binop" && instr.op === "lt",
+    ) as Extract<IrInstr, { k: "binop" }>;
+    assert.ok(
+      cmp.lhs === hoisted!.dst || cmp.rhs === hoisted!.dst,
+      "the comparison reads the hoisted count local directly",
+    );
+  });
+
+  it("a push in the body keeps the per-iteration length call", () => {
+    // The refusal the collapse hangs on: the loop can change the length, so
+    // the hoist refuses the whole loop and the condition's len call keeps
+    // re-reading the live header every iteration (the guarded push keeps
+    // the program terminating so the run below is real).
+    const result = compile(`fn grow(n: i32) -> i32 {
+  let mut a: Array[i32] = array_new();
+  let mut i = 0;
+  while i < n {
+    a.push(7);
+    i += 1;
+  }
+  let mut s = 0;
+  let mut i = 0;
+  while i < a.len() {
+    s += a.get(i);
+    if s > 1000000 {
+      a.push(1);
+    }
+    i += 1;
+  }
+  s
+}
+fn main() -> i32 {
+  grow(10)
+}
+`);
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    const grow = result.ir!.funcs.find((f) => f.name === "grow")!;
+    const lens = callsIn(grow.body).filter((c) => c.func.startsWith("rho_array_len"));
+    assert.equal(lens.length, 1, "the length call survives the refused loop");
+    assert.equal(countHoisted(grow.body), 0, "no hoist annotation anywhere in the refused loop");
+  });
+
+  it("a rebound receiver keeps the call", () => {
+    // Rebinding the receiver inside the loop: the hoisted word would name
+    // the OLD object's length after the rebind, so the loop is refused and
+    // the call keeps reading the live header.
+    const result = compile(`fn pick(n: i32) -> i32 {
+  let mut a: Array[i32] = array_new();
+  let b: Array[i32] = array_new();
+  let mut i = 0;
+  while i < n {
+    a.push(7);
+    i += 1;
+  }
+  let mut s = 0;
+  let mut i = 0;
+  while i < a.len() {
+    s += a.get(i);
+    if s > 1000000 {
+      a = b;
+    }
+    i += 1;
+  }
+  s
+}
+fn main() -> i32 {
+  pick(10)
+}
+`);
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    const pick = result.ir!.funcs.find((f) => f.name === "pick")!;
+    const lens = callsIn(pick.body).filter((c) => c.func.startsWith("rho_array_len"));
+    assert.equal(lens.length, 1, "the rebound receiver keeps its length call");
+    assert.equal(countHoisted(pick.body), 0, "no hoist annotation in the rebound loop");
+  });
+
+  it("a nested while with a mutation keeps the outer loop's call", () => {
+    // The outer scan descends into the nested loop and sees the guarded
+    // push: the OUTER loop is refused wholesale (a header could change), so
+    // its condition's len call stays per-iteration.
+    const result = compile(`fn nest(n: i32) -> i32 {
+  let mut a: Array[i32] = array_new();
+  let mut i = 0;
+  while i < n {
+    a.push(7);
+    i += 1;
+  }
+  let mut s = 0;
+  let mut i = 0;
+  while i < a.len() {
+    let mut j = 0;
+    while j < 2 {
+      if j == 99 {
+        a.push(j);
+      }
+      j += 1;
+    }
+    s += 1;
+    i += 1;
+  }
+  s
+}
+fn main() -> i32 {
+  nest(10)
+}
+`);
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    const nest = result.ir!.funcs.find((f) => f.name === "nest")!;
+    const lens = callsIn(nest.body).filter((c) => c.func.startsWith("rho_array_len"));
+    assert.equal(lens.length, 1, "the outer loop's length call survives");
+    assert.equal(countHoisted(nest.body), 0, "no hoist annotation under the nested mutation");
+  });
 });

@@ -334,8 +334,13 @@ const P = [
   // absent dup sites ARE the elision.
   //
   // `.len()` read loop: the borrowed twin fires, the owned len and the
-  // receiver dup never appear — zero net RC ops per iteration.
-  ["rc/len-borrow-shape", 'fn main() -> i32 {\n  let s = "abcdef";\n  let mut total = 0;\n  let mut i = 0;\n  while i < 100 {\n    total += s.len();\n    i += 1;\n  }\n  return total;\n}\n', "RCCOUNT", { want: 600, counts: { rho_dup: 0, rho_str_len: 0, rho_str_len_b: 1 } }],
+  // receiver dup never appear — zero net RC ops per iteration. The guarded
+  // rebind (never taken) refuses the hoist pass's length-read collapse, so
+  // the per-iteration call SURVIVES for this probe to count: an unguarded
+  // loop collapses onto the hoisted length local and carries no len call
+  // site at all (opt/condlen-collapse-irshape pins that shape, and
+  // opt/condlen-strlen-run pins its leak-freedom).
+  ["rc/len-borrow-shape", 'fn main() -> i32 {\n  let mut s = "abcdef";\n  let mut total = 0;\n  let mut i = 0;\n  while i < 100 {\n    total += s.len();\n    if total > 100000 {\n      s = "x";\n    }\n    i += 1;\n  }\n  return total;\n}\n', "RCCOUNT", { want: 600, counts: { rho_dup: 0, rho_str_len: 0, rho_str_len_b: 1 } }],
   // Heap `==` loop between two owned locals: the borrowed twin fires, both
   // operand dups are gone — four RC ops per compare stay zero.
   ["rc/eq-borrow-shape", 'fn main() -> i32 {\n  let a = "hello";\n  let b = "world";\n  let mut hits = 0;\n  let mut i = 0;\n  while i < 100 {\n    if a == b {\n      hits += 1;\n    }\n    i += 1;\n  }\n  return hits;\n}\n', "RCCOUNT", { want: 0, counts: { rho_dup: 0, rho_str_eq: 0, rho_str_eq_borrow: 1 } }],
@@ -2193,6 +2198,84 @@ fn main() -> i32 {
     { twin:
         'fn fill(len: i32) -> Array[i32] {\n  let a: Array[i32] = Array.new();\n  let mut i = 0;\n  while i < len {\n    a.push(0);\n    i += 1;\n  }\n  a\n}\nfn main() -> i32 {\n  let a = fill(200);\n  let b = fill(200);\n  let mut sum = 0;\n  let mut k = 0;\n  while k < a.len() && k < b.len() {\n    sum += a.get(k | 0) + b.get(k | 0);\n    k += 1;\n  }\n  return sum;\n}\n',
       wantBodiesDelta: 0, wantTwinBytesMore: 40 }],
+  // The length-read collapse (hoist.ts): a condition-spelled
+  // `while k < a.len()` qualifies the header-neutrality hoist, and the
+  // per-iteration len call in the condition is REPLACED by a copy of the
+  // hoisted length local — after coalescing the comparison names the
+  // hoisted local directly and no call survives inside the condition (the
+  // shape the hand-hoisted `let n = a.len(); while i < n` spelling emits).
+  // The IR-shape check reads the compile result's IR; a red means the
+  // collapse stopped firing (the per-iteration call is back: silent perf
+  // rot) or the comparison drifted off the hoisted word (a miscompile).
+  ["opt/condlen-collapse-irshape",
+    'fn fill(len: i32) -> Array[i32] {\n  let a: Array[i32] = Array.new();\n  let mut i = 0;\n  while i < len {\n    a.push(0);\n    i += 1;\n  }\n  a\n}\nfn main() -> i32 {\n  let a = fill(200);\n  let mut sum = 0;\n  let mut k = 0;\n  while k < a.len() {\n    sum += a.get(k);\n    k += 1;\n  }\n  return sum;\n}\n',
+    "IRSHAPE",
+    { run: (ir, expect) => {
+        const main = ir.funcs.find((f) => f.name === "main");
+        const loop = main.body.find((ins) => ins.k === "while");
+        expect(loop !== undefined, true, "the read loop is present");
+        const scan = (instrs, out) => {
+          for (const ins of instrs) {
+            if (ins.k === "call") out.push(ins);
+            if (ins.k === "if") scan(ins.then, out), scan(ins.else, out);
+            if (ins.k === "while") scan(ins.condInstrs, out), scan(ins.body, out);
+            if (ins.k === "blockScope") scan(ins.body, out);
+          }
+        };
+        const condCalls = [];
+        scan(loop.condInstrs, condCalls);
+        expect(condCalls.length, 0, "no call survives in the collapsed condition");
+        const hoisted = main.body.find((ins) => ins.k === "loadField" && ins.offset === 12);
+        expect(hoisted !== undefined, true, "the prologue hoists the length word");
+        const cmp = loop.condInstrs.find((ins) => ins.k === "binop" && ins.op === "lt");
+        expect(cmp !== undefined, true, "the condition keeps its comparison");
+        expect(cmp.lhs === hoisted.dst || cmp.rhs === hoisted.dst, true,
+          "the comparison reads the hoisted length local directly");
+        const bodyCalls = [];
+        scan(loop.body, bodyCalls);
+        const get = bodyCalls.find((c) => c.func.includes("array_get"));
+        expect(get !== undefined, true, "the element access stays (the emitter expands it)");
+        expect(get.func.includes("_unchecked"), true, "the access is bounds-elided");
+        expect(get.hoistedLen, hoisted.dst, "the access reads the same hoisted word");
+      } }],
+  // The refusal twin: one guarded push in the body (the guard keeps the
+  // program terminating) means the loop can change a header, so the hoist
+  // refuses it wholesale and the condition's len call keeps re-reading the
+  // live length every iteration. A red means the refusal stopped working —
+  // the collapse firing here would freeze a length the loop grows.
+  ["opt/condlen-push-keeps-call",
+    'fn fill(len: i32) -> Array[i32] {\n  let a: Array[i32] = Array.new();\n  let mut i = 0;\n  while i < len {\n    a.push(0);\n    i += 1;\n  }\n  a\n}\nfn main() -> i32 {\n  let a = fill(200);\n  let mut sum = 0;\n  let mut k = 0;\n  while k < a.len() {\n    sum += a.get(k);\n    if sum > 1000000 {\n      a.push(1);\n    }\n    k += 1;\n  }\n  return sum;\n}\n',
+    "IRSHAPE",
+    { run: (ir, expect) => {
+        const main = ir.funcs.find((f) => f.name === "main");
+        const loop = main.body.find((ins) => ins.k === "while");
+        const scan = (instrs, out) => {
+          for (const ins of instrs) {
+            if (ins.k === "call") out.push(ins);
+            if (ins.k === "if") scan(ins.then, out), scan(ins.else, out);
+            if (ins.k === "while") scan(ins.condInstrs, out), scan(ins.body, out);
+            if (ins.k === "blockScope") scan(ins.body, out);
+          }
+        };
+        const condCalls = [];
+        scan(loop.condInstrs, condCalls);
+        expect(condCalls.length, 1, "the condition keeps its per-iteration len call");
+        expect(condCalls[0].func, "rho_array_len_b", "the len call survives");
+        expect(condCalls[0].borrowRecv, true, "borrowed, as rc-insert picked it");
+        const allCalls = [];
+        scan(main.body, allCalls);
+        expect(allCalls.some((c) => c.hoistedLen !== undefined || c.hoistedPtr !== undefined), false,
+          "no hoist annotation anywhere in the refused loop");
+      } }],
+  // The string flavor: `rho_str_len` is the one collection len the emitter
+  // does not expand in place, so a condition-spelled string loop used to pay
+  // a real runtime call every iteration. The collapse turns it into one
+  // prologue load — this probe pins the VALUE and the zero-leak law (the
+  // deleted call was borrowed, so no drop moved): 100 characters, hits =
+  // sum(0..99).
+  ["opt/condlen-strlen-run",
+    'fn count(s: string) -> i32 {\n  let mut hits = 0;\n  let mut i = 0;\n  while i < s.len() {\n    hits += i;\n    i += 1;\n  }\n  hits\n}\nfn main() -> i32 {\n  let mut s = "";\n  let mut k = 0;\n  while k < 10 {\n    s = s + "abcdefghij";\n    k += 1;\n  }\n  count(s)\n}\n',
+    "", 4950],
   // The LCG recurrence rewrite: `state = state * 1664525 + 1013904223` plus
   // one byte-element store in a counting loop becomes a 4x group advanced by
   // the exact a^k/c^k i32-ring constants plus a verbatim tail — the

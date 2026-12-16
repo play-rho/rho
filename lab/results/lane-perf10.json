@@ -1,0 +1,13 @@
+{
+  "date": "2026-12-16",
+  "lane": "lane-perf10",
+  "base": "master 81c56e57 (compiler built from git archive in a scratch dir)",
+  "method": "same-process interleaved A/B (alternating rounds, median of 9), V8 in-process via WebAssembly.instantiate; wasmtime 40.0.0 CLI spawns (best of 5) with a null-kernel floor subtraction. Machine CONTENDED (load 4-6, parallel lanes): all numbers provisional, quiet re-take owed. Checksums asserted equal base vs lane before timing.",
+  "kernels": {
+    "fir": { "v8_lane_over_base": 0.998, "note": "3 runs: 1.087 (first-round tiering noise), 0.998, 1.003 - parity" },
+    "luma": { "v8_lane_over_base": 1.001, "wasmtime_lane_over_base": 0.953, "note": "wasmtime 5-rep spawn noise; parity" },
+    "condlen": { "v8_lane_over_base": 0.891, "wasmtime_lane_over_base_gross": 0.899, "wasmtime_net_of_8.3ms_floor": 0.84, "shape": "while i < a.len() { s += a.get(i); i += 1 }, 1M x 40" },
+    "strlen": { "v8_lane_over_base": 0.984, "wasmtime_lane_over_base_gross": 0.728, "wasmtime_net_of_8.3ms_floor": 0.56, "shape": "while i < s.len() { i += 1 } over a 10.5M-char string; V8 inlines the tiny rho_str_len_b helper, wasmtime does not" }
+  },
+  "bundle": { "compiler_gzip_kb_lane": 131.19, "compiler_gzip_pin": "< 132", "delta_kb": 0.11, "changelog_chunk_kb": 73.62, "changelog_pin": "< 74" }
+}

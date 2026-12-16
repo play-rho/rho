@@ -1256,6 +1256,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- The loop hoist absorbs the loop's own length reads (hoist.ts): inside a
+  loop whose body provably cannot change any object header, every
+  annotated len-shaped call site — `rho_array_len`/`rho_bytes_len`, plus
+  `rho_str_len`, the one collection len the emitter never expands in
+  place — is replaced by a copy of the one length local the pass already
+  hoists before the loop, so the natural `while i < a.len()` spelling
+  compares against a single prologue load with no call left in the loop,
+  the same shape the hand-hoisted `let n = a.len(); while i < n` spelling
+  emits (coalescing folds the copy into the comparison). Borrowed calls
+  only — an owned site keeps its receiver drop — and every refusal case
+  keeps its per-iteration call: a push/append in the body, a rebound
+  receiver, a nested loop with a mutation, a foreign call. Value-identical
+  by construction (the call it replaces already read the hoisted word), a
+  length read can neither trap nor allocate, and the deleted call was
+  borrowed, so no drop moves. Probes pin the collapsed shape, the refusal
+  and the string run's leak-freedom (`opt/condlen-*`); same-process A/B
+  on a contended machine (quiet re-take owed): the condition-spelled
+  array loop -11% under V8 and -16% net of process start under wasmtime,
+  the string loop -28% gross / -44% net under wasmtime (V8 inlines the
+  tiny helper, muting it there), fir and luma unchanged.
 - Audit round-2 std cleanups, behavior-identical and driver-pinned:
   fmt and props cut through std/text's substring (private copies
   deleted; fmt's unused-import dce bound moves 400 -> 700, measured
