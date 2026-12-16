@@ -1271,6 +1271,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- The spec page catches up with the shipped language: the hand-ported fragment gains the
+  six sections it lacked — SIMD vectors (`V128`), collection literals and constructor
+  sugar, function overloads, documentation (`rho doc`), the formatter (`rho fmt`) and
+  Modules and WASI (the page's section 8) — each adapted from `spec/overview.md` and
+  mirrored 1:1 in the Chinese fragment, with three new runnable cards (an f32x4 probe, an
+  array/map/set literal pass, a two-`sum` overload set; 6/52/65) and static cards for
+  `rho doc`'s output shape and a real `rho fmt` before/after. The stale wordings go: the
+  pipeline now says a default build imports nothing in the `rho` namespace (the opt-in
+  `rho.oom` hook is the sole exception), and the roadmap says the packages are prepared
+  for npm (pack-level release gate; publishing awaits the owner's word) instead of
+  claiming publication; the page-only Safety section carries a one-line provenance note.
+  The four changelog bullets below that had accumulated without their Chinese mirrors
+  (the media view, coverage round 4, the stdin move, the loop hoist) are translated in
+  this pass, so the EN/zh parity gate is green again.
 - Coverage audit round 4 pins the newest surfaces' negative and edge
   laws. The V128 windows get their second half: checked STORES record the
   same OOB shape as loads, a negative index cannot slip past the unsigned

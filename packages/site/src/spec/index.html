@@ -34,8 +34,10 @@
           <li class="spec-outline-top"><a href="#types">2 · Type system</a>
             <ol>
               <li><a href="#types-primitives">Primitive types</a></li>
+              <li><a href="#types-simd">SIMD vectors: <code>V128</code></a></li>
               <li><a href="#types-composite">Composite types</a></li>
               <li><a href="#types-collections">Built-in generic and collection types</a></li>
+              <li><a href="#types-literals">Collection literals and constructor sugar</a></li>
               <li><a href="#types-indexing">Indexing sugar</a></li>
             </ol>
           </li>
@@ -47,6 +49,7 @@
               <li><a href="#match"><code>match</code></a></li>
               <li><a href="#closures">Closures and function values</a></li>
               <li><a href="#generics">Generics</a></li>
+              <li><a href="#fn-overloads">Function overloads</a></li>
               <li><a href="#dyn">Dynamic dispatch: <code>dyn Trait</code></a></li>
               <li><a href="#strings">Strings</a></li>
               <li><a href="#printing">Printing</a></li>
@@ -57,10 +60,12 @@
               <li><a href="#imports">Imports and multi-file programs</a></li>
               <li><a href="#dependencies">Path dependencies</a></li>
               <li><a href="#tests">Tests</a></li>
+              <li><a href="#doc">Documentation</a></li>
             </ol>
           </li>
           <li class="spec-outline-top"><a href="#pipeline">5 · Compiler pipeline</a>
             <ol>
+              <li><a href="#formatter">The formatter (<code>rho fmt</code>)</a></li>
               <li><a href="#trait-objects">Trait object representation</a></li>
               <li><a href="#tail-recursion">Self-tail-recursion elimination</a></li>
               <li><a href="#diagnostics">Diagnostics</a></li>
@@ -68,6 +73,15 @@
           </li>
           <li class="spec-outline-top"><a href="#safety">6 · Safety, stated precisely</a></li>
           <li class="spec-outline-top"><a href="#road-ahead">7 · Roadmap</a></li>
+          <li class="spec-outline-top"><a href="#modules">8 · Modules and WASI</a>
+            <ol>
+              <li><a href="#modules-from-project">From project to module</a></li>
+              <li><a href="#modules-imports">What a module imports</a></li>
+              <li><a href="#modules-browser">The browser recipe</a></li>
+              <li><a href="#modules-native">The native recipe</a></li>
+              <li><a href="#modules-library">Library-author guidance</a></li>
+            </ol>
+          </li>
         </ol>
       </nav>
 
@@ -151,7 +165,8 @@
             <li>Floats: <code>f32</code>, <code>f64</code>.</li>
             <li>
               Other primitives: <code>bool</code>, <code>char</code> (a Unicode scalar),
-              <code>string</code> (immutable UTF-8), <code>unit</code>.
+              <code>string</code> (immutable UTF-8), <code>unit</code>, and <code>V128</code>
+              (below).
             </li>
           </ul>
           <p>
@@ -160,6 +175,68 @@
             context around it. Numeric conversions are explicit with <code>as</code> (see the cast
             table in section 3).
           </p>
+
+          <h3 id="types-simd">SIMD vectors: <code>V128</code></h3>
+          <p>
+            <code>V128</code> is the language's one vector primitive: sixteen raw bytes carried in
+            a wasm <code>v128</code> local — four <code>f32</code> lanes or four <code>i32</code>
+            lanes, named per operation (<code>a.f32x4Add(b)</code> versus
+            <code>a.i32x4Add(b)</code>) because a <code>V128</code> itself carries no lane type,
+            exactly like the wasm instructions underneath. The operations live on the values as
+            methods (documented with the builtin tables, and wrapped as importable functions by
+            <code>std/simd</code>): the <code>*Splat</code> constructors broadcast one scalar into
+            all four lanes — there are no vector literals and no patterns; the per-lane arithmetic
+            (<code>f32x4</code> add/sub/mul/div/min/max/abs/neg/sqrt, <code>i32x4</code>
+            add/sub/mul, and the lane-blind 128-bit <code>v128.and</code>/<code>or</code>/
+            <code>xor</code>) follows the scalar IEEE and wrapping laws lane for lane;
+            <code>f32x4ExtractLane(v, 1)</code>-shaped reads and their <code>ReplaceLane</code>
+            twins move single lanes across the scalar/vector line, the lane index a compile-time
+            literal in <code>0..3</code> — the wasm instruction carries it as an immediate, so a
+            runtime lane is a compile error, not a loop. Window loads and stores move whole
+            vectors between memory and locals: <code>Array[f32].loadF32x4(i)</code> /
+            <code>Array[i32].loadI32x4(i)</code> index elements (one 4-element window per
+            access), the <code>Bytes</code> twins index bytes (one 16-byte window), checked
+            windows trap exactly like element access when the whole window does not fit, and the
+            range analysis elides the check where a loop proves the whole window in range — the
+            <code>*Unchecked</code> spellings are the explicit escape hatch, the element-access
+            hatch's own law.
+          </p>
+          <p>
+            A <code>V128</code> is a pure value type, like <code>f64</code>: it never lives on the
+            heap and is invisible to the reference counter. The checker refuses every placement
+            that would put one in memory or behind a pointer — <code>Array[V128]</code>,
+            <code>Map</code>/<code>Set</code> members, struct fields, enum payloads (so no
+            <code>match</code> pattern can ever bind one), tuple elements, closure captures — and
+            the host boundary refuses it in both directions: no <code>extern</code> parameter or
+            result, no <code>pub fn</code> export signature, no print, no string interpolation
+            (<code>f32x4ExtractLane</code> is how a lane reaches text). What remains — locals,
+            rho function parameters and returns, and the operand stack between them — is exactly
+            the wasm machine model, which is why every operation lowers to ONE wasm SIMD
+            instruction with no runtime call anywhere, and why a host that cannot run the
+            fixed-width SIMD proposal fails before instantiate: <code>simdSupported()</code>
+            validates a tiny probe module, and <code>instantiateRho</code> refuses a module the
+            engine cannot validate with a named <code>RhoSimdUnsupported</code> error. Per-lane
+            IEEE operations are exact; the one law that does not carry over is reassociation — a
+            sum reassociated across lanes rounds differently from the scalar left-to-right order,
+            so code that needs the exact scalar order keeps the scalar loop.
+          </p>
+          <figure class="code-card" data-inline data-expect="6" data-name="simd-f32x4.rho">
+            <figcaption class="code-card-bar">
+              <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="name">simd-f32x4.rho — runnable</span>
+              <span class="card-expect" data-badge></span>
+              <button class="btn btn-small btn-run" type="button" data-i18n="pg.run">Run</button>
+            </figcaption>
+            <pre class="code"><code><!-- @rho
+fn main() -> i32 {
+  let ones = (1.0f32).f32x4Splat();
+  let twos = (2.0f32).f32x4Splat();
+  let s = ones.f32x4Add(twos).f32x4Mul(ones);
+  (s.f32x4ExtractLane(0) + s.f32x4ExtractLane(3)) as i32
+}
+--></code></pre>
+            <div class="run-output" data-state="idle" data-i18n="card.idle">Compiles and runs in your browser.</div>
+          </figure>
 
           <h3 id="types-composite">Composite types</h3>
           <ul class="spec-list">
@@ -270,6 +347,62 @@
               writes with.
             </li>
           </ul>
+
+          <h3 id="types-literals">Collection literals and constructor sugar</h3>
+          <p>
+            An array literal <code>[a, b, ...]</code> builds an <code>Array[T]</code>; a map
+            literal <code>{k: v, ...}</code> builds a <code>Map[K, V]</code>; a set literal
+            <code>{a, b, ...}</code> builds a <code>Set[T]</code>. The element type comes from the
+            context when one is written — a <code>let</code> annotation, a parameter, a return
+            position — and otherwise from the first element (keys and values by the same rule,
+            hashable keys only); every remaining element must have that same type. Entries insert
+            in written order through the same operations <code>m.set(k, v)</code> and
+            <code>s.add(v)</code> perform, so a repeated key leaves the last write and duplicates
+            dedup the way repeated adds would. The empty <code>[]</code> and <code>{}</code> ride
+            the bare builtins' <code>i32</code> defaults without an expectation; the empty set has
+            no literal — write <code>Set.new()</code>, and a one-element set keeps a trailing
+            comma, <code>{ x, }</code>, so its braces cannot read as a block. A leading
+            <code>[</code> can start no other expression, so a literal is never ambiguous; a
+            <code>{</code> that leads a STATEMENT keeps its block meaning, and literals ride
+            through a <code>let</code>, an argument or a return.
+          </p>
+          <p>
+            Lowering is exactly the builtin sequence — <code>[a, b]</code> is
+            <code>array_new()</code> plus one <code>push</code> per element in written order,
+            <code>{k: v}</code> is <code>map_new()</code> plus one <code>set</code> per entry,
+            <code>{a, b}</code> is <code>set_new()</code> plus one <code>add</code> per element —
+            so the literal and the explicit calls are interchangeable (the compiled insert logic
+            is byte-identical; see the <code>lit/*</code> probes). The constructor sugar
+            <code>Array.new()</code>, <code>Map.new()</code>, <code>Set.new()</code> and
+            <code>Bytes.new()</code> resolves to the same zero-arg builtins the bare spellings
+            name; types come from the context's expectation, and there is no turbofish form —
+            annotate the binding, or let a parameter or return position carry the types. The
+            sugar applies only when the receiver names no local variable. <code>Bytes.new(n)</code>
+            preallocates: the next <code>n</code> appends never reallocate, and counts below the
+            plain form's 8-byte starter clamp to it, so growth and free-list behavior stay
+            exactly the plain form's.
+          </p>
+          <figure class="code-card" data-inline data-expect="52" data-name="collection-literals.rho">
+            <figcaption class="code-card-bar">
+              <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="name">collection-literals.rho — runnable</span>
+              <span class="card-expect" data-badge></span>
+              <button class="btn btn-small btn-run" type="button" data-i18n="pg.run">Run</button>
+            </figcaption>
+            <pre class="code"><code><!-- @rho
+fn main() -> i32 {
+  let xs = [1, 2, 3, 4];
+  let scores: Map[string, i32] = {"a": 10, "b": 20};
+  let seen = {3, 4, 5};
+  let mut total = 0;
+  for v in xs { total += v; }
+  for (k, v) in scores { total += v; }
+  for v in seen { total += v; }
+  total
+}
+--></code></pre>
+            <div class="run-output" data-state="idle" data-i18n="card.idle">Compiles and runs in your browser.</div>
+          </figure>
 
           <h3 id="types-indexing">Indexing sugar</h3>
           <p>
@@ -755,6 +888,62 @@ fn main() -> i32 {
             </li>
           </ul>
 
+          <h3 id="fn-overloads">Function overloads</h3>
+          <p>
+            Several <code>fn</code> declarations sharing a name inside one module form an overload
+            set (an impl method never joins — its name stays unique per type). A call resolves at
+            compile time: the candidates with the call's argument count first, then exact
+            parameter types — rho has no implicit conversions, so a cast is how an argument picks
+            a different member. Nothing dispatches at run time: each member lowers to its own
+            internal function and every call site emits a direct call of the member it resolved
+            to. The first declared member keeps the plain name (<code>f</code>); every later
+            member takes a <code>$</code>-mangled internal name derived mechanically from its
+            parameter types (<code>f$i64</code>, <code>f$(i64, string)</code>) — <code>$</code>
+            cannot occur in a rho identifier, so a mangled name never collides, and the wasm
+            <code>name</code> section carries these human-readable names.
+          </p>
+          <p>
+            Literal arguments re-infer per candidate: when one candidate has the call's arity its
+            parameter types drive the arguments like a lone function's; when several share the
+            arity, each type-less literal form (an unsuffixed integer or float, a collection or
+            tuple literal, a bare <code>None</code>) re-infers under a candidate's parameter, and
+            exactly one accepted candidate wins — none, or more than one, is an error (so
+            <code>f(1)</code> over <code>f(i32)</code> and <code>f(i64)</code> is ambiguous; write
+            <code>1i32</code>). The boundaries, each with its own diagnostic: a set never mixes
+            with a generic fn or an <code>extern</code>; impl methods are not overloadable; two
+            declarations with the same arity and parameter types are a redefinition, not an
+            overload (the return type cannot distinguish members); and a <code>pub fn</code>
+            never joins a set — an export is one un-mangled name in the module ABI, so pub names
+            stay unique and overloading is for private helpers. An internal set is invisible to
+            the ABI: <code>rho build --dts</code>, <code>rho doc</code> and the
+            <code>rho_abi</code> section of an overload-using program are byte-identical to the
+            same program with the members named apart.
+          </p>
+          <figure class="code-card" data-inline data-expect="65" data-name="fn-overloads.rho">
+            <figcaption class="code-card-bar">
+              <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="name">fn-overloads.rho — runnable</span>
+              <span class="card-expect" data-badge></span>
+              <button class="btn btn-small btn-run" type="button" data-i18n="pg.run">Run</button>
+            </figcaption>
+            <pre class="code"><code><!-- @rho
+fn sum(a: i32, b: i32) -> i32 {
+  a + b
+}
+
+fn sum(items: Array[i32]) -> i32 {
+  let mut total = 0;
+  for v in items { total += v; }
+  total
+}
+
+fn main() -> i32 {
+  sum(2, 3) + sum([10, 20, 30])
+}
+--></code></pre>
+            <div class="run-output" data-state="idle" data-i18n="card.idle">Compiles and runs in your browser.</div>
+          </figure>
+
           <h3 id="dyn">Dynamic dispatch: <code>dyn Trait</code></h3>
           <ul class="spec-list">
             <li>
@@ -1114,6 +1303,40 @@ geom = "vendor/geom"</code></pre>
             <code>rho run</code> uses, a compile error or a trap is a failed test rather than a
             crashed runner, and the exit status is 0 only when every test passed.
           </p>
+
+          <h3 id="doc">Documentation</h3>
+          <p>
+            A declaration's description is a contiguous run of <code>///</code> comment lines
+            whose last line sits directly above the declaration (a blank line, a plain
+            <code>//</code> comment, or any code ends the run; a run not ending on the line
+            immediately above attaches to nothing). <code>rho doc [&lt;file&gt;] [--builtins]
+            [--out &lt;file&gt;]</code> renders a file's or a project's public API — the
+            <code>pub</code> surface with those descriptions, structs, enums, traits and impls
+            included, private items excluded — as deterministic markdown; <code>--builtins</code>
+            documents the builtin types' methods from the same table the language server completes
+            from. The website's standard-library reference is generated from exactly this
+            command's machinery over <code>std/</code>.
+          </p>
+          <figure class="code-card">
+            <figcaption class="code-card-bar">
+              <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="name">rho doc — deterministic markdown</span>
+            </figcaption>
+            <pre class="code"><code>$ rho doc std/hex.rho
+# hex
+
+## Functions
+
+### `digitVal`
+
+```rho
+pub fn digitVal(c: i32) -> i32
+```
+
+The value of one hex character CODE, or -1 when it is not a hex digit:
+0-9 and A-F/a-f (either case, mixed freely) give 0..15; every other i32
+answers -1. The decoder's per-character test.</code></pre>
+          </figure>
         </section>
 
         <section class="spec-stop" id="pipeline">
@@ -1142,9 +1365,66 @@ geom = "vendor/geom"</code></pre>
             calls — and closures whose creating code is unreachable — never reach the function or
             code sections, and the indirect-call table keeps only the slots reachable code can
             still name. A hello-world is ~2.2&nbsp;KB and a numeric kernel can be a few hundred
-            bytes no matter how many unused helpers the source defines; every module still imports
-            <code>rho.oom</code> and exports <code>__rho_live_objects</code>.
+            bytes no matter how many unused helpers the source defines; every module exports
+            <code>__rho_live_objects</code>, and a default build imports nothing at all in the
+            <code>rho</code> namespace (the opt-in <code>rho.oom</code> hook is the sole
+            exception, section 8 below).
           </p>
+
+          <h3 id="formatter">The formatter (<code>rho fmt</code>)</h3>
+          <p>
+            <code>rho fmt</code> reprints source deterministically: two-space indentation, single
+            spaces around operators and inside braces, trailing commas on every multi-line
+            container, and the declaration spellings the checker already accepts. It is
+            idempotent — formatting formatted output is the identity — and it never changes a
+            program's meaning, which the compiler's own suite pins by re-parsing the formatted
+            text into the same AST and by compiling and running it. Lines break at the print
+            width of 100 columns, at three kinds of break point, each one indent unit deeper with
+            the trailing commas above: the argument lists of calls and of <code>fn</code>
+            declarations, collection and struct literals (one element or field per line), and the
+            top-level operators of a binary chain, which stay at the end of their line. A line
+            whose overflow no break point can shorten — a long string literal or a long import
+            path — keeps its one-line form.
+          </p>
+          <p>
+            A comment the formatter cannot place without moving it — inside an expression, a
+            declaration header, a <code>match</code> arm's <code>=&gt;</code> — makes the whole
+            file come back untouched, reported through <code>formatResult</code>'s
+            <code>unplacedComments</code>. Comments the printer can place (above statements and
+            items, on their own line within a container, trailing a line) survive verbatim, in
+            order. <code>rho fmt --check</code> verifies formatted form without writing; the
+            language server and the playground's Format button share the same machinery.
+          </p>
+          <figure class="code-card">
+            <figcaption class="code-card-bar">
+              <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="name">rho fmt — before and after</span>
+            </figcaption>
+            <pre class="code"><code>// before — as the author wrote it
+fn shout(s: string, n: i32) -> string { let mut out = s; for i in 0..n { out += s; } out }
+fn main() -> i32 { inventoryReport(warehouseLocation, carrierManifest, priorityClass, insuranceTotal, signatureRequired, deliveryDeadline, customsDeclaration) }
+
+// after `rho fmt` — same program, deterministic reprint
+fn shout(s: string, n: i32) -> string {
+  let mut out = s;
+  for i in 0..n {
+    out += s;
+  }
+  out
+}
+
+fn main() -> i32 {
+  inventoryReport(
+    warehouseLocation,
+    carrierManifest,
+    priorityClass,
+    insuranceTotal,
+    signatureRequired,
+    deliveryDeadline,
+    customsDeclaration,
+  )
+}</code></pre>
+          </figure>
 
           <h3 id="trait-objects">Trait object representation</h3>
           <p>
@@ -1420,6 +1700,11 @@ geom = "vendor/geom"</code></pre>
 
         <section class="spec-stop" id="safety">
           <h2>6 · Safety, stated precisely</h2>
+          <p>
+            This section is the page's own: <code>spec/overview.md</code> states these laws where
+            each belongs (the pipeline, the boundary, the runtime); they are collected here,
+            unchanged, because hosts and embedders read them as one contract.
+          </p>
           <p>What is guaranteed — each claim pinned by tests that fail if it stops holding:</p>
           <ul class="spec-list">
             <li>
@@ -1502,13 +1787,155 @@ geom = "vendor/geom"</code></pre>
               objects have landed, each with its tests; the CLI grew manifest-based projects
               (<code>rho init</code>, <code>rho package</code>) with path dependencies, the language
               grew indexing sugar, loop labels and <code>for</code> with an index, and the packages
-              publish to npm.
+              are prepared for npm (the pack-level release gate proves the installed flow;
+              publishing awaits the owner's word).
             </li>
             <li>
               <strong>0.2: compile rho with rho.</strong> Once the language stops moving, the
               compiler is rewritten in rho and compiles itself to WebAssembly.
             </li>
           </ul>
+        </section>
+
+        <section class="spec-stop" id="modules">
+          <h2>8 · Modules and WASI</h2>
+          <p>
+            A compiled rho module is one standard WebAssembly module with linear memory. It
+            interacts with the world through exactly two channels: the WASI preview1 calls its own
+            shape requires, and the <code>pub fn</code> exports (with their typed boundary) a host
+            calls. Nothing else crosses: no rho-specific import is required to load or run a
+            default-built module, and a host that understands wasm plus the handful of WASI calls
+            the import section names understands the whole module.
+          </p>
+
+          <h3 id="modules-from-project">From project to module</h3>
+          <p>
+            Inside a project — the manifest, the root file, the imported files and the path
+            dependencies — the compiler flattens every reachable file into one module. The
+            toolchain's std rides the same law: <code>import "std/json";</code> routes into the
+            std directory the host ships, and its units flatten in like any other import —
+            nothing std-specific survives into the module. The root file is the module's public
+            surface: a root <code>main</code> becomes two exports, <code>main</code> itself and
+            <code>_start</code>, a WASI-command wrapper that relays a status-returning
+            <code>main</code>'s result through <code>proc_exit</code> (truncated to the low byte;
+            a <code>main -&gt; unit</code> returns without calling it, which an engine reads as
+            success); every root-file <code>pub fn</code> becomes an export under its own name,
+            its signature restricted to the boundary value set (scalars, plus <code>string</code>,
+            <code>Bytes</code> and <code>Array[byte]</code> crossing as pointer and length, and —
+            rho_abi v5 — the composite kinds <code>struct</code>, <code>enum</code>,
+            <code>Option[T]</code> and <code>Result[T, E]</code>, which cross as the heap objects
+            they already are); every module exports <code>memory</code> and the leak counter
+            <code>__rho_live_objects</code>, so a host's exit-time leak check is one call. A
+            <code>pub fn</code> in an imported file or a dependency stays internal — <code>pub</code>
+            marks exports from the root file only. Custom sections: a standard <code>name</code>
+            section and rho's <code>rho_abi</code> section (format version 5), carrying the
+            compiler version, every export's boundary signature with the composite kinds' shape
+            records, and the import surface — the section the generated declarations and glue are
+            derived from, and what lets a host reject a mismatched module
+            (<code>RhoAbiMismatch</code>) instead of misreading its memory. A library build — no
+            <code>main</code> anywhere — exports its <code>pub fns</code> and nothing else: no
+            <code>_start</code>, and no WASI imports at all.
+          </p>
+
+          <h3 id="modules-imports">What a module imports</h3>
+          <p>The import section names only what the module's shape actually needs:</p>
+          <div class="table-scroll">
+            <table class="spec-table">
+              <thead>
+                <tr><th scope="col">Import</th><th scope="col">When</th></tr>
+              </thead>
+              <tbody>
+                <tr><td><code>proc_exit</code></td><td><code>main</code> returns a status; the <code>_start</code> wrapper relays it</td></tr>
+                <tr><td><code>fd_write</code></td><td>the program prints (<code>print</code>/<code>println</code>/<code>eprint</code>/<code>eprintln</code>)</td></tr>
+                <tr><td><code>fd_read</code></td><td>the program reads (<code>readLine()</code>)</td></tr>
+                <tr><td><code>rho.oom</code></td><td><strong>only</strong> a module built with <code>oom = "hook"</code> — a non-standard, opt-in import</td></tr>
+                <tr><td><code>(module, field)</code> per <code>extern</code></td><td>the source declared <code>extern "env" fn ...;</code> — never WASI</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p>
+            The default out-of-memory report needs no import: the module fills its trap record and
+            traps, the way any other runtime failure reports. <code>oom = "hook"</code> is the
+            opt-in that trades that trap for a catchable host throw — and because it is not a WASI
+            call, a hook-built module runs only in-process: <code>rho run --wasmtime</code> refuses
+            it before any engine is spawned, and plain <code>wasmtime run</code> cannot load it
+            (its loader reports <code>unknown import: rho::oom has not been defined</code>, pinned
+            in the probe). A default-built module imports nothing in the <code>rho</code>
+            namespace, so no host ever needs a <code>rho</code> import object unless it asked for
+            the hook. An <code>extern</code> declaration rides the import section under the
+            (module, field) pair the source wrote, and the host supplies the function — such a
+            module is not a plain WASI command, and any host that merges
+            <code>{env: {scale: ...}}</code> into its import object gets the callback round trip.
+          </p>
+
+          <h3 id="modules-browser">The browser recipe</h3>
+          <p>
+            A browser host does not polyfill WASI. It supplies the used surface — the shim in
+            <code>@play-rho/compiler</code> (<code>instantiateRho</code> /
+            <code>wasiImports</code>), about a hundred lines: <code>fd_write</code> decodes the
+            iovec bytes and hands text to a callback, <code>fd_read</code> serves bytes from a
+            read source, <code>proc_exit</code> throws <code>RhoExit</code> carrying the status,
+            and externs come through an <code>imports</code> option keyed as the section names
+            them. The whole preview1 namespace is never constructed. The site's pages run this
+            shim inside a worker with a time limit, so visitor code cannot freeze the page.
+            <code>rho build --web</code> generates a typed ES-module glue (<code>load()</code> plus
+            one validated method per export) built on the same shim, with the WASI shims embedded
+            exactly when the module's import section names them — glue, shim, or raw
+            <code>WebAssembly.instantiate</code> are all the same contract. A vite app takes the
+            packaged form of the same story: <code>@play-rho/vite-plugin</code> compiles each
+            <code>.rho</code> import with the builtin std dependency registered.
+          </p>
+
+          <h3 id="modules-native">The native recipe</h3>
+          <p>
+            The same artifact runs natively three ways, all proven end to end by
+            <code>.probe/wasi-interop.mjs</code> through the real CLI — a std-importing program
+            included, each engine pinned to the same stdout line and exit status. <strong>Plain
+            wasmtime</strong>: <code>wasmtime run module.wasm</code>, no linker flags — a
+            default-built module imports only standard WASI, so this is the contract, not a
+            special case; the process exit status is <code>main()</code>'s return. <strong>Plain
+            node:wasi</strong>: <code>new WASI({ version: "preview1" })</code>, instantiate with
+            <code>getImportObject()</code>, call <code>_start</code> — no rho code anywhere in the
+            consumer. <strong>A minimal-shim host</strong>: the browser shim's pattern, cut down
+            to the calls the import section names — instantiate and call individual
+            <code>pub fn</code> exports directly; scalars cross as wasm values (<code>i64</code>
+            as BigInt), rich parameters allocate through <code>rho_abi_alloc</code>, and a clean
+            call leaves <code>__rho_live_objects() === 0</code> (a trapped call strands its
+            objects, so a host wanting a clean slate instantiates fresh — the same abort law the
+            safety section above states).
+          </p>
+
+          <h3 id="modules-library">Library-author guidance</h3>
+          <ol class="spec-list">
+            <li>
+              <strong>Design the pub API in the root file.</strong> Only root <code>pub fns</code>
+              become exports; keep every signature inside the boundary table (the checker names
+              the offending parameter otherwise). A dependency's <code>pub fn</code> is
+              source-level API only — expose it through a root wrapper if a host must call it.
+            </li>
+            <li>
+              <strong><code>rho build --dts</code></strong> (or <code>dts = true</code> in
+              <code>[build]</code>) writes the TypeScript declarations beside the module: one
+              <code>export declare function</code> per pub fn — <code>number</code>/
+              <code>bigint</code>/<code>boolean</code>/<code>string</code>/<code>Uint8Array</code>,
+              exactly as the boundary maps — and a <code>RhoImports</code> interface typing the
+              externs a host must supply. The declarations are a pure function of the module bytes
+              (no <code>any</code>, compiles under <code>strict</code>).
+            </li>
+            <li>
+              <strong>Ship with <code>rho package</code>.</strong> The archive carries the compiled
+              module, the manifest, the declarations (when <code>dts = true</code>) and exactly
+              the sources that produced the module — so it unpacks into a project that rebuilds,
+              byte-identically.
+            </li>
+            <li>
+              <strong>TypeScript consumers get typed glue.</strong> <code>rho build --web</code>
+              writes an ES-module <code>load()</code> whose methods validate every argument before
+              anything crosses; the vite plugin covers the import-a-<code>.rho</code>-file flow. A
+              consumer that prefers no generated code reads the same contract from the
+              <code>.d.ts</code> and calls the exports raw.
+            </li>
+          </ol>
         </section>
       </div>
     </div>
