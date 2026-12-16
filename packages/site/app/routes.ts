@@ -18,6 +18,7 @@ export default [
   route("spec/style", "pages/spec-style.tsx"),
   route("std", "pages/std.tsx"),
   route("api", "pages/api.tsx"),
+  route("bench", "pages/bench.tsx"),
   route("interop", "pages/interop.tsx"),
   route("playground", "pages/playground.tsx"),
 ] satisfies RouteConfig;

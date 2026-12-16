@@ -1019,6 +1019,45 @@ caption {
   font-weight: 600;
 }
 
+/* ---------- 9c. The benchmarks page: the lab's committed record ---------- */
+
+/* The /bench page reuses the lab-block and lab-table frames; the machine
+   record and the recorded method are the only new shapes. The numbers come
+   from lab/results/baseline.json at build time; these styles only lay them
+   out. */
+.bench-machine {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 12px 28px;
+  margin: 0 0 6px;
+}
+
+.bench-machine dt {
+  padding: 0 0 4px;
+  color: var(--faint);
+  font-size: 0.74rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.bench-machine dd {
+  margin: 0;
+  font-family: var(--mono);
+  font-size: 0.9rem;
+  white-space: nowrap;
+}
+
+.lab-note.bench-method {
+  margin: 8px 0 26px;
+  max-width: 60em;
+  white-space: normal;
+}
+
+.lab-note.lab-source {
+  margin: 30px 0 0;
+}
+
 /* ---------- 10. Tooling ---------- */
 
 .tooling {

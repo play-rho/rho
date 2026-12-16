@@ -51,7 +51,7 @@ rmSync(join(DIST, "__spa-fallback.html"), { force: true });
 // The pages process in the site's own order, not readdir's: the search
 // index ranks by entry order, and the pages' canonical order is the one
 // the nav teaches (landing, playground, guide, spec, spec/style, interop,
-// examples, std, api, changelog).
+// examples, std, api, bench, changelog).
 const PAGE_ORDER = [
   "index.html",
   "playground/index.html",
@@ -62,6 +62,7 @@ const PAGE_ORDER = [
   "examples/index.html",
   "std/index.html",
   "api/index.html",
+  "bench/index.html",
   "changelog/index.html",
 ];
 const pages = PAGE_ORDER.map((page) => join(DIST, page)).filter((page) => existsSync(page));
@@ -172,6 +173,7 @@ for (const page of [...pages, join(DIST, "404.html")]) {
     ["examples", "Examples"],
     ["std", "Std"],
     ["api", "API"],
+    ["bench", "Bench"],
     ["changelog", "Changelog"],
   ]);
   const entries = [];

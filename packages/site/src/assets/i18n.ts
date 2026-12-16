@@ -56,6 +56,9 @@ export const SHARED_COPY: Copy = {
     "nav.changelog": "Changelog",
     // DOC lane: the API reference page joins the shared nav after std.
     "nav.api": "API",
+    // BENCHFLOW lane: the benchmarks page (the lab's committed measurement,
+    // generated from lab/results/baseline.json) joins after api.
+    "nav.bench": "Benchmarks",
 
     "lang.switch.aria": "Language",
 
@@ -94,6 +97,9 @@ export const SHARED_COPY: Copy = {
     "nav.changelog": "更新日志",
     // DOC lane: the API reference page joins the shared nav after std.
     "nav.api": "API",
+    // BENCHFLOW lane: the benchmarks page (the lab's committed measurement,
+    // generated from lab/results/baseline.json) joins after api.
+    "nav.bench": "基准测试",
 
     "lang.switch.aria": "语言",
 

@@ -96,14 +96,18 @@ export const LANDING_COPY: Copy = {
 
     "bench.lab.title": "Real kernels, measured",
     "bench.lab.lede":
-      "The live benchmark above runs toy programs in this browser. This table is the performance lab's committed measurement: four real kernels — a Mandelbrot sweep, a 32-tap FIR filter, a luma reduce, FNV-1a hashing — each written three times over the same algorithm, the same inputs and the same exact checksum, on one quiet machine. rho sits within a few percent of Rust on <code>mandel</code> and <code>fnv</code>, matches JavaScript on <code>mandel</code> and <code>luma</code>, and beats it clearly on <code>fir</code> and <code>fnv</code>; the fir and luma gap to Rust is the serial-dependency cost the lab's notes state in full.",
+      "The live benchmark above runs toy programs in this browser. This table is the performance lab's committed measurement: four real kernels — a Mandelbrot sweep, a 32-tap FIR filter, a luma reduce, FNV-1a hashing — each written three times over the same algorithm, the same inputs and the same exact checksum, on one quiet machine. The per-kernel ratios, the machine record and the full method live on the <a href=\"./bench/\">benchmarks page</a>.",
     "bench.lab.th.kernel": "Kernel",
     "bench.lab.th.rho": "rho ms",
     "bench.lab.th.rust": "Rust→wasm ms",
     "bench.lab.th.js": "JavaScript ms",
     "bench.lab.th.ratio": "rho ÷ Rust",
+    // The measured-at date is data, not copy: prepare.mjs generates the row
+    // cells and the date span from lab/results/baseline.json, so the note's
+    // prose stays date-free (a hand-written date here is what drifted before).
+    "bench.lab.measured": "Measured",
     "bench.lab.note":
-      "Measured 2026-12-15 — 3 warm-up runs, then best of 5 wall-clock (<code>performance.now</code>) per implementation; the timed unit includes input generation and the checksum. Full method, machine and data: the repository's <a href=\"https://github.com/play-rho/rho/tree/master/lab\" rel=\"noopener noreferrer\">lab/ directory ↗</a>.",
+      "3 warm-up runs, then best of 5 wall-clock (<code>performance.now</code>) per implementation; the timed unit includes input generation and the checksum. Per-kernel detail, machine and the recorded method: the <a href=\"./bench/\">benchmarks page</a> and the repository's <a href=\"https://github.com/play-rho/rho/tree/master/lab\" rel=\"noopener noreferrer\">lab/ directory ↗</a>.",
 
     "teaser.eyebrow": "JavaScript interop",
     "teaser.title": "A library surface a host can call",
@@ -225,14 +229,17 @@ export const LANDING_COPY: Copy = {
 
     "bench.lab.title": "真实内核，实测数据",
     "bench.lab.lede":
-      "上面的实时基准在这个浏览器里跑的是玩具程序。下面这张表是性能实验室存档的测量：四个真实内核——Mandelbrot 扫描、32 抽头 FIR 滤波、luma 亮度统计、FNV-1a 哈希——每个都按同一算法、同一输入、同一精确校验和写出三份实现，在同一台安静的机器上测量。在 <code>mandel</code> 和 <code>fnv</code> 上 rho 与 Rust 相差不过百分之几；<code>mandel</code> 和 <code>luma</code> 上与 JavaScript 打平，<code>fir</code> 和 <code>fnv</code> 上明显更快；与 Rust 的 fir/luma 差距是串行依赖链的成本，实验室的笔记里有完整说明。",
+      "上面的实时基准在这个浏览器里跑的是玩具程序。下面这张表是性能实验室存档的测量：四个真实内核——Mandelbrot 扫描、32 抽头 FIR 滤波、luma 亮度统计、FNV-1a 哈希——每个都按同一算法、同一输入、同一精确校验和写出三份实现，在同一台安静的机器上测量。每个内核的比值、机器记录与完整方法见<a href=\"./bench/\">基准测试页</a>。",
     "bench.lab.th.kernel": "内核",
     "bench.lab.th.rho": "rho (ms)",
     "bench.lab.th.rust": "Rust→wasm (ms)",
     "bench.lab.th.js": "JavaScript (ms)",
     "bench.lab.th.ratio": "rho ÷ Rust",
+    // 测量日期来自数据而非文案：prepare.mjs 从 lab/results/baseline.json 生成
+    // 单元格与日期，文案里不再手写日期（此前 zh 文案里漂移的 2026-12-13 就是教训）。
+    "bench.lab.measured": "测量于",
     "bench.lab.note":
-      "测量于 2026-12-13 —— 每个实现先预热 3 次，再取 5 次挂钟时间（<code>performance.now</code>）中的最优值；计时段包含输入生成与校验和。完整方法、机器与数据见仓库的 <a href=\"https://github.com/play-rho/rho/tree/master/lab\" rel=\"noopener noreferrer\">lab/ 目录 ↗</a>。",
+      "每个实现先预热 3 次，再取 5 次挂钟时间（<code>performance.now</code>）中的最优值；计时段包含输入生成与校验和。逐内核数据、机器记录与完整方法见<a href=\"./bench/\">基准测试页</a>与仓库的 <a href=\"https://github.com/play-rho/rho/tree/master/lab\" rel=\"noopener noreferrer\">lab/ 目录 ↗</a>。",
 
     "teaser.eyebrow": "JavaScript 互通",
     "teaser.title": "一个宿主可以调用的库接口",

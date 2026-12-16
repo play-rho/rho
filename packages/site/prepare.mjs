@@ -28,6 +28,17 @@
  * This simultaneously proves the vite plugin and multi-rho-module
  * authoring, at build time, through the real tools.
  *
+ * NEW in this build: the benchmark numbers are one data path. The
+ * performance lab's committed measurement (`lab/results/baseline.json`,
+ * written by the workspace-root `pnpm bench` run) is validated against the
+ * lab's own kernel registry and rendered into `app/data/generated/bench.json`
+ * (see loadBenchResults). The landing page's lab table rows and measured-at
+ * date are generated from the same data — the hand-edited markup is gone —
+ * and the /bench page's tables (kernel suite, machine and method, start-up
+ * and memory) are rendered from it whole. A missing, malformed or
+ * registry-stale results file fails the build here, so the site can never
+ * silently keep old numbers.
+ *
  * Every step fails the build when its premise breaks, so a page can never
  * ship a snippet that is not compiled here or in the test suite.
  */
@@ -42,6 +53,8 @@ import { generateApiDoc, generateBuiltinsDoc } from "@play-rho/cli/doc";
 import { generateModuleDeclarations } from "@play-rho/vite-plugin";
 import { highlightToHtml } from "@play-rho/playground";
 import { listExamples } from "../../tools/examples.mjs";
+import { KERNELS as LAB_KERNELS } from "../../lab/common.mjs";
+import { BENCH_COPY } from "./src/assets/bench-copy.ts";
 
 const SITE = fileURLToPath(new URL("./", import.meta.url));
 const REPO = fileURLToPath(new URL("../../", import.meta.url));
@@ -720,9 +733,18 @@ async function buildVitePluginProbe() {
 
 mkdirSync(GENERATED, { recursive: true });
 const pages = new Map(
-  ["index", "playground", "guide", "spec", "interop", "examples", "std", "api", "changelog"].map(
-    (page) => [page, readMain(page)],
-  ),
+  [
+    "index",
+    "playground",
+    "guide",
+    "spec",
+    "interop",
+    "examples",
+    "std",
+    "api",
+    "changelog",
+    "bench",
+  ].map((page) => [page, readMain(page)]),
 );
 
 const inlineSources = new Map();
@@ -775,6 +797,217 @@ const benchExamples = [...listExamples(join(REPO, "examples", "bench"))].map((ex
   file: example.file,
   program: example.program,
 }));
+
+/* ------------------------------------------------------------------ */
+/* The benchmark numbers: one data path from the performance lab       */
+/* ------------------------------------------------------------------ */
+
+/**
+ * The performance lab's committed measurement — the file the workspace-root
+ * `pnpm bench` run writes (`lab/run.mjs`). Validated against the lab's own
+ * kernel registry, so a registry that gained a kernel the committed results
+ * do not record (or a file that lost its provenance) fails the build here:
+ * the site never silently keeps old numbers. Re-measure on a quiet machine
+ * (load average below 1.5) and rebuild.
+ */
+function loadBenchResults() {
+  const file = join(REPO, "lab", "results", "baseline.json");
+  const stale = (what) =>
+    new Error(
+      `lab/results/baseline.json is ${what}; run \`pnpm bench\` on a quiet machine ` +
+        `(load average below 1.5) to record the kernel measurements the site renders`,
+    );
+  if (!existsSync(file)) throw stale("missing");
+  let baseline;
+  try {
+    baseline = JSON.parse(readFileSync(file, "utf8"));
+  } catch (error) {
+    throw stale(`unparseable (${error.message})`);
+  }
+  if (typeof baseline.date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(baseline.date)) {
+    throw stale("missing its measurement date");
+  }
+  if (baseline.machine === null || typeof baseline.machine !== "object") {
+    throw stale("missing its machine record");
+  }
+  if (typeof baseline.method !== "string" || baseline.method.length < 40) {
+    throw stale("missing its method record");
+  }
+  if (baseline.kernels === null || typeof baseline.kernels !== "object") {
+    throw stale("missing its kernel table");
+  }
+  for (const kernel of LAB_KERNELS) {
+    const entry = baseline.kernels[kernel.name];
+    if (entry === null || typeof entry !== "object") {
+      throw stale(`missing a measurement for '${kernel.name}'`);
+    }
+    for (const field of ["rho_ms", "rust_ms", "js_ms", "ratio_rust", "bytes"]) {
+      if (typeof entry[field] !== "number" || !Number.isFinite(entry[field])) {
+        throw stale(`missing a usable '${field}' for '${kernel.name}'`);
+      }
+    }
+  }
+  return baseline;
+}
+
+/**
+ * The one-decimal rendering the landing page's lab table prints: round to
+ * two decimals, then to one, half away from zero — the same convention the
+ * lab's own table prints, and the one tools/site-docs.test.mjs pins.
+ */
+const benchMs = (value) => (Math.round(Number(value.toFixed(2)) * 10) / 10).toFixed(1);
+
+/** The landing page's five-column lab table body, generated cell for cell. */
+function landingLabRows(baseline) {
+  // One row per kernel, in the registry's order, each cell on its own line —
+  // the same shape the hand-written markup had (the site-docs pin reads the
+  // whitespace-normalized block, so the line breaks are structure, not
+  // decoration).
+  return LAB_KERNELS.map((kernel) => {
+    const entry = baseline.kernels[kernel.name];
+    return [
+      `<tr data-lab="${kernel.name}">`,
+      `  <th scope="row">${esc(`${kernel.name} · ${kernel.params}`)}</th>`,
+      `  <td class="num">${benchMs(entry.rho_ms)}</td>`,
+      `  <td class="num">${benchMs(entry.rust_ms)}</td>`,
+      `  <td class="num">${benchMs(entry.js_ms)}</td>`,
+      `  <td class="num">${entry.ratio_rust}</td>`,
+      `</tr>`,
+    ].join("\n");
+  }).join("\n");
+}
+
+/** The /bench page's kernel-suite row: the numbers as recorded, unrounded. */
+function benchKernelRow(kernel, entry) {
+  const num = (value) => `<td class="num">${value === null ? "n/a" : String(value)}</td>`;
+  return (
+    `<tr data-bench-kernel="${kernel.name}">` +
+    `<th scope="row">${kernel.name}</th>` +
+    `<td>${esc(kernel.params)}</td>` +
+    num(entry.rho_ms) +
+    num(entry.rust_ms) +
+    num(entry.js_ms) +
+    num(entry.wasmtime_ms) +
+    num(entry.ratio_rust) +
+    num(entry.ratio_js) +
+    `<td class="num">${entry.bytes.toLocaleString("en-US")}</td>` +
+    `</tr>`
+  );
+}
+
+/** The /bench page's start-up row (compile, instantiate, first call, growth). */
+function benchStartupRow(kernel, entry) {
+  return (
+    `<tr data-bench-startup="${kernel.name}">` +
+    `<th scope="row">${kernel.name}</th>` +
+    `<td class="num">${String(entry.startup.compile_ms)}</td>` +
+    `<td class="num">${String(entry.startup.instantiate_ms)}</td>` +
+    `<td class="num">${String(entry.startup.first_call_ms)}</td>` +
+    `<td class="num">${String(entry.memory_growth_pages)}</td>` +
+    `</tr>`
+  );
+}
+
+/** The /bench page's machine record: one dt/dd pair per recorded field. */
+function benchMachineHtml(baseline) {
+  const rows = [
+    ["Node", baseline.machine.node],
+    ["V8", baseline.machine.v8],
+    ["CPU", baseline.machine.cpu],
+    ["OS", baseline.machine.os],
+    ["rustc", baseline.machine.rustc],
+    ["cargo", baseline.machine.cargo],
+    ["wasmtime", baseline.machine.wasmtime],
+  ].filter(([, value]) => typeof value === "string" && value !== "");
+  if (rows.length === 0) throw new Error("lab/results/baseline.json's machine record is empty");
+  return (
+    `<dl class="bench-machine">` +
+    rows
+      .map(([name, value]) => `<div><dt>${esc(name)}</dt><dd>${esc(value)}</dd></div>`)
+      .join("") +
+    `</dl>`
+  );
+}
+
+{
+  const baseline = loadBenchResults();
+
+  // The landing page's lab table: the generated rows and the measured-at
+  // date replace the markers, and any leftover marker (or a hand-edited row
+  // back in the source fragment) fails the build instead of shipping stale
+  // numbers beside generated ones.
+  const landing = pages.get("index");
+  for (const marker of ["<!-- @lab-rows -->", "<!-- @lab-date -->"]) {
+    if (!landing.body.includes(marker)) {
+      throw new Error(`the landing page's lab block lost its ${marker} marker`);
+    }
+  }
+  const landingBody = landing.body
+    .replace("<!-- @lab-rows -->", landingLabRows(baseline))
+    .replace("<!-- @lab-date -->", baseline.date);
+  if (landingBody.includes("<!-- @lab")) {
+    throw new Error("the landing page's lab block still carries an unexpanded @lab marker");
+  }
+  const handRows = landingBody.match(/data-lab="/g)?.length ?? 0;
+  if (handRows !== LAB_KERNELS.length) {
+    throw new Error(
+      `the landing page's lab table renders ${handRows} rows against ${LAB_KERNELS.length} kernels — ` +
+        "hand-edited rows may not sit beside the generated ones",
+    );
+  }
+  pages.set("index", { ...landing, body: landingBody });
+
+  // The /bench page: the whole body renders from the same data.
+  const data = pages.get("bench");
+  for (const marker of [
+    "<!-- @bench-kernel-rows -->",
+    "<!-- @bench-date -->",
+    "<!-- @bench-machine -->",
+    "<!-- @bench-method -->",
+    "<!-- @bench-startup-rows -->",
+  ]) {
+    if (!data.body.includes(marker)) {
+      throw new Error(`the bench page lost its ${marker} marker`);
+    }
+  }
+  const body = data.body
+    .replace(
+      "<!-- @bench-kernel-rows -->",
+      LAB_KERNELS.map((kernel) => benchKernelRow(kernel, baseline.kernels[kernel.name])).join("\n"),
+    )
+    .replace("<!-- @bench-date -->", baseline.date)
+    .replace("<!-- @bench-machine -->", benchMachineHtml(baseline))
+    .replace("<!-- @bench-method -->", esc(baseline.method))
+    .replace(
+      "<!-- @bench-startup-rows -->",
+      LAB_KERNELS.map((kernel) => benchStartupRow(kernel, baseline.kernels[kernel.name])).join("\n"),
+    );
+  if (body.includes("<!-- @bench-")) {
+    throw new Error("the bench page still carries an unexpanded @bench marker");
+  }
+  // The generated headers must be the copy layer's English — the same
+  // strings the route registers, so the language switch and the prerendered
+  // fallback agree by construction.
+  for (const key of Object.keys(BENCH_COPY.en)) {
+    if (key.startsWith("lab.th.") && !data.body.includes(BENCH_COPY.en[key])) {
+      throw new Error(`the bench page does not render the copy for '${key}'`);
+    }
+  }
+  pages.set("bench", { ...data, body });
+
+  // The data module both the page and the tests read.
+  writeFileSync(
+    join(GENERATED, "bench.json"),
+    `${JSON.stringify({
+      mainClass: data.mainClass,
+      body,
+      date: baseline.date,
+      machine: baseline.machine,
+      method: baseline.method,
+      kernels: baseline.kernels,
+    })}\n`,
+  );
+}
 
 /* The interop page: compile the demo module the page ships in its editable
    panel, then generate the declaration and glue files beside it exactly the
@@ -1002,8 +1235,13 @@ const playgroundExamples = [...listExamples(join(REPO, "examples"))].map((exampl
   title: example.title,
 }));
 
-/* Write every page's data module. */
+/* Write every page's data module. The bench page is written by the
+   benchmark step above: its bench.json carries the page body AND the
+   measurement data (date, machine, method, kernels) the tests and the
+   landing's generated rows read, so the plain {mainClass, body} write
+   below must not clobber it. */
 for (const [page, data] of pages) {
+  if (page === "bench") continue;
   writeFileSync(join(GENERATED, `${page}.json`), `${JSON.stringify(data)}\n`);
 }
 writeFileSync(
@@ -1020,4 +1258,4 @@ writeFileSync(
 const stdUnitsNeeded = STD_UNITS.filter((unit) => existsSync(join(STD, `${unit}.rho`)));
 writeFileSync(join(GENERATED, "std-units.json"), `${JSON.stringify({ units: stdUnitsNeeded })}\n`);
 
-console.log(`prepare: ${pages.size + 3} data modules under app/data/generated/`);
+console.log(`prepare: ${pages.size + 6} data modules under app/data/generated/`);
