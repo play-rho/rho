@@ -43,12 +43,12 @@ async function buildAndLoad(dir, source) {
   writeFileSync(rhoFile, source);
   const build = rho("build", rhoFile, "-o", join(dir, "mod.wasm"), "--web", "--dts");
   assert.equal(build.status, 0, `build failed: ${build.stderr}`);
-  const { load } = await import(pathToFileURL(join(dir, "mod.js")).href);
+  const glue = await import(pathToFileURL(join(dir, "mod.js")).href);
   const wasm = readFileSync(join(dir, "mod.wasm"));
   return {
-    app: await load(wasm),
+    app: await glue.loadMod(wasm),
     dts: readFileSync(join(dir, "mod.d.ts"), "utf8"),
-    mod: await import(pathToFileURL(join(dir, "mod.js")).href),
+    mod: glue,
   };
 }
 
@@ -159,17 +159,17 @@ describe("web glue: the composite mappings through load()", () => {
         assert.fail("the Err arm must throw");
       } catch (e) {
         assert.equal(e.name, "RhoError", "the stable error name");
-        assert.ok(e instanceof mod.RhoError, "the glue's own class");
+        assert.ok(e instanceof mod.ModRhoError, "the glue's own, module-named class");
         assert.equal(e.payload, "div by zero");
         assert.equal(e.message.length > 0, true, "a summary message rides along");
       }
       // A parameter's Err arm hands the class back: the module relays it.
-      const err = new mod.RhoError("relay me");
+      const err = new mod.ModRhoError("relay me");
       try {
         app.relay(err);
         assert.fail("a relayed Err must throw on the way out");
       } catch (e) {
-        assert.ok(e instanceof mod.RhoError);
+        assert.ok(e instanceof mod.ModRhoError);
         assert.equal(e.payload, "relay me");
       }
       assert.equal(app.relay(3), 3, "the Ok arm hands back unchanged");
@@ -271,23 +271,23 @@ describe("web glue: the composite mappings through load()", () => {
   it("the generated .d.ts spells the composite shapes", async () => {
     await inScratch(async (dir) => {
       const { dts } = await buildAndLoad(dir, VALUES_SOURCE);
-      assert.match(dts, /export interface Point \{[\s\S]*?x: number;[\s\S]*?label: string;/, "the struct's interface");
-      assert.match(dts, /export interface Line \{[\s\S]*?a: Point;[\s\S]*?b: Point;/, "a nested struct's interface");
+      assert.match(dts, /export interface ModPoint \{[\s\S]*?x: number;[\s\S]*?label: string;/, "the struct's interface, named after the module");
+      assert.match(dts, /export interface ModLine \{[\s\S]*?a: ModPoint;[\s\S]*?b: ModPoint;/, "a nested struct's interface");
       assert.match(
         dts,
-        /export type Shape =\n(\s+\| .*\n?)+/,
+        /export type ModShape =\n(\s+\| .*\n?)+/,
         "the enum's discriminated union",
       );
       assert.match(dts, /\| "Bare";/, "a payload-less variant is its name string");
       assert.match(dts, /\{ tag: "Pigment"; f0: string; f1: number \}/, "a payload variant's fields");
       assert.match(dts, /find\(arg0: number\): number \| null;/, "Option spells T | null");
       assert.match(dts, /unwrapOr\(arg0: number \| null, arg1: number\): number;/, "an Option parameter takes T | null");
-      assert.match(dts, /unwrapPoint\(arg0: Point \| null, arg1: number\): number;/, "an Option over a struct parameter takes Point | null");
+      assert.match(dts, /unwrapPoint\(arg0: ModPoint \| null, arg1: number\): number;/, "an Option over a struct parameter takes the module-prefixed struct | null");
       assert.match(dts, /divide\(arg0: number, arg1: number\): number;/, "a Result result spells the Ok arm");
-      assert.match(dts, /@throws RhoError<string>/, "the Err arm rides a @throws doc");
-      assert.match(dts, /@throws RhoError<Point>/, "a struct Err payload names the struct");
-      assert.match(dts, /relay\(arg0: number \| RhoError<string>\): number;/, "a Result parameter takes T | RhoError<E>");
-      assert.match(dts, /export declare class RhoError<E = unknown> extends Error/, "the typed error class");
+      assert.match(dts, /@throws ModRhoError<string>/, "the Err arm rides a @throws doc");
+      assert.match(dts, /@throws ModRhoError<ModPoint>/, "a struct Err payload names the prefixed struct");
+      assert.match(dts, /relay\(arg0: number \| ModRhoError<string>\): number;/, "a Result parameter takes T | ModRhoError<E>");
+      assert.match(dts, /export declare class ModRhoError<E = unknown> extends Error/, "the typed error class, named after the module");
       assert.equal(dts.includes("any"), false, "no any anywhere");
     });
   });

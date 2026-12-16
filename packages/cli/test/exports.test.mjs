@@ -82,6 +82,8 @@ describe("cli: generateGlueDeclarations", () => {
     const skipped = [];
     const walked = walkDeclarableMethods(wasm, skipped);
     assert.deepEqual(skipped, []);
+    // Unnamed: the legacy bare spellings (the un-namespaced shape an
+    // embedding host opted out of the prefix law for).
     const dts = generateGlueDeclarations(walked);
     assert.equal(dts.exports, 1, "one module method: twice");
     // The import side: a rich result spells the failure union (the wrapper
@@ -98,14 +100,28 @@ describe("cli: generateGlueDeclarations", () => {
       dts.text.includes("export declare function load(source: BufferSource, options?: LoadOptions): Promise<RhoModule>;"),
       "the load declaration ends the file",
     );
+    // Named: every surface name carries the module's prefix — the shape two
+    // glues import side by side with (glue-names.test.mjs drives the
+    // two-module collision check end to end).
+    const named = generateGlueDeclarations(walked, { moduleName: "app" });
+    assert.ok(named.text.includes("export interface AppRhoImports {"), "the import interface is prefixed");
+    assert.ok(named.text.includes("export interface AppRhoModule {"), "the module interface is prefixed");
+    assert.ok(
+      named.text.includes("export declare function loadApp(source: BufferSource, options?: AppLoadOptions): Promise<AppRhoModule>;"),
+      "the load entry is prefixed",
+    );
   });
 
   it("generateGlue rides the same walk and returns declarations beside the JS", () => {
     const wasm = compileOk("pub fn one(x: i32) -> i32 {\n  x\n}\n");
     const glue = generateGlue(wasm, [], { moduleName: "one" });
     assert.ok(glue, "a readable rho_abi section generates the glue");
-    assert.ok(glue.js.includes("export async function load("), "the JS carries the glue entry");
+    assert.ok(glue.js.includes("export async function loadOne("), "the JS carries the module-named glue entry");
     assert.ok(glue.dts.includes("one(arg0: number): number;"), "the declarations name the export");
+    assert.ok(
+      glue.dts.includes("export declare function loadOne(source: BufferSource, options?: OneLoadOptions): Promise<OneRhoModule>;"),
+      "the declarations carry the prefixed surface",
+    );
     assert.equal(glue.exports, 1);
     assert.deepEqual(glue.skipped, []);
   });

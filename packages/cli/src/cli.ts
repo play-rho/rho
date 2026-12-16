@@ -23,7 +23,7 @@ import {
 } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
-import { dirname, extname, join, relative, resolve, sep } from "node:path";
+import { basename, dirname, extname, join, relative, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import {
   checkProject,
@@ -444,18 +444,36 @@ function gluePath(output: string): string {
 }
 
 /**
+ * The module name the generated TypeScript surface derives its names from
+ * (`rhoTsNames`): the manifest's `module-name` when set, else the output
+ * artifact's basename without its extension — `build/app.wasm` names `app`,
+ * the default `target/<name>/<name>.wasm` names the manifest's package name.
+ * Every generated file the CLI writes is named, so its exported types
+ * (`AppRhoModule`, `AppRhoError`, ...) cannot collide with another module's
+ * in one importing source.
+ */
+function tsModuleName(explicit: string | undefined, output: string): string {
+  if (explicit !== undefined) return explicit;
+  const base = basename(output);
+  const ext = extname(base);
+  return ext !== "" ? base.slice(0, base.length - ext.length) : base;
+}
+
+/**
  * The `--web` tail of `rho build`: write an ES-module JS glue beside the
  * module (see `gluePath`) plus the glue's TypeScript declarations (see
  * `declarationsPath`). The glue instantiates the module with exactly the
  * imports it declares — an empty import object for a library module, WASI
  * shims for a program — and exposes one validated method per export, so a
  * wrong call raises TypeError instead of trapping. A module without a
- * readable `rho_abi` section writes nothing and says so. `moduleName` (the
- * manifest's `module-name`) only names the generated headers; `web` (the
- * manifest's `[web]` section) carries the per-export view-mode and char
- * configuration, which the glue generator validates against the module's own
- * signatures — a key naming something the module does not carry is a hard
- * error, never a silent fall-back to copy.
+ * readable `rho_abi` section writes nothing and says so. The generated
+ * TypeScript names derive from the module's name — the manifest's
+ * `module-name`, else the output artifact's basename (`tsModuleName`) — so
+ * two modules' glues import into one source without identifier collisions.
+ * `web` (the manifest's `[web]` section) carries the per-export view-mode
+ * and char configuration, which the glue generator validates against the
+ * module's own signatures — a key naming something the module does not carry
+ * is a hard error, never a silent fall-back to copy.
  */
 function writeWebGlue(wasm: Uint8Array, output: string, moduleName?: string, web?: WebConfig): void {
   let declaredImports: ModuleImport[];
@@ -472,7 +490,7 @@ function writeWebGlue(wasm: Uint8Array, output: string, moduleName?: string, web
   let generated: ReturnType<typeof generateGlue>;
   try {
     generated = generateGlue(wasm, declaredImports, {
-      ...(moduleName !== undefined ? { moduleName } : {}),
+      moduleName: tsModuleName(moduleName, output),
       ...(web?.views !== undefined ? { views: web.views } : {}),
       ...(web?.chars !== undefined ? { chars: web.chars } : {}),
     });
@@ -515,16 +533,17 @@ function writeWebGlue(wasm: Uint8Array, output: string, moduleName?: string, web
  * exports AND no extern imports the section records — writes nothing and
  * says so — a note, not an error: the module itself built fine. A module
  * that only IMPORTS (externs, no pub fns) still gets its file: the
- * declarations' `RhoImports` interface types the host functions it expects,
- * which is the export-side story read backwards. `moduleName` (the
- * manifest's `module-name`) only names the generated header.
+ * declarations' imports interface types the host functions it expects,
+ * which is the export-side story read backwards. The interface's name —
+ * like every generated type name — carries the module's name as its prefix:
+ * the manifest's `module-name`, else the output artifact's basename
+ * (`tsModuleName`).
  */
 function writeBuildDeclarations(wasm: Uint8Array, output: string, moduleName?: string): void {
   const dtsPath = declarationsPath(output);
-  const generated = generateDeclarations(
-    wasm,
-    moduleName !== undefined ? { moduleName } : undefined,
-  );
+  const generated = generateDeclarations(wasm, {
+    moduleName: tsModuleName(moduleName, output),
+  });
   if (generated === undefined) {
     console.log(
       `note: ${displayPath(dtsPath)} not written — the module carries no rho_abi section (or one this compiler cannot read)`,
@@ -546,11 +565,12 @@ function writeBuildDeclarations(wasm: Uint8Array, output: string, moduleName?: s
   }
   const plural = generated.exports === 1 ? "" : "s";
   // An imports-only module declares no functions — what it writes is the
-  // RhoImports interface, so the summary names that instead of a count of 0.
+  // module-prefixed imports interface, so the summary names that instead of
+  // a count of 0.
   const summary =
     generated.exports > 0
       ? `${generated.exports} declaration${plural}`
-      : "the module's RhoImports interface";
+      : "the module's imports interface";
   console.log(`wrote ${displayPath(dtsPath)} (${summary})`);
   if (generated.skipped.length > 0) {
     console.log(`note: skipped ${generated.skipped.join(", ")}`);
@@ -2130,12 +2150,13 @@ async function runCommand(): Promise<void> {
     // from the module just compiled — never a stale file from target/.
     // A module with nothing to declare on either side of the boundary (no
     // pub fn exports, no recorded extern imports) contributes no entry; a
-    // module that only imports still ships its RhoImports interface.
+    // module that only imports still ships its (module-prefixed) imports
+    // interface. The names derive from the manifest's `module-name`, else
+    // the package name — the archive's own file naming.
     if (manifest.build.dts === true) {
-      const generated = generateDeclarations(
-        wasm,
-        buildOpts.moduleName !== undefined ? { moduleName: buildOpts.moduleName } : undefined,
-      );
+      const generated = generateDeclarations(wasm, {
+        moduleName: buildOpts.moduleName ?? manifest.name,
+      });
       if (generated !== undefined && (generated.exports > 0 || generated.imports > 0)) {
         entries.push({
           name: `${manifest.name}.d.ts`,

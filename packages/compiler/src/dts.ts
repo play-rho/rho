@@ -5,10 +5,15 @@
  * `f64` and `byte` are `number`, `i64` is exact as `bigint`, `bool` is
  * `boolean`, a unit result is `void` — and the rich row via
  * `rhoValueTsType`: `string` is `string`, `Bytes` and `Array[byte]` are
- * `Uint8Array`), plus — version 4's import table — one `RhoImports`
- * interface naming the host functions the module's reachable `extern`
- * declarations expect, keyed by the (module, field) pair the import section
- * carries. This is what `rho build --dts` writes for direct
+ * `Uint8Array`), plus — version 4's import table — one interface naming the
+ * host functions the module's reachable `extern` declarations expect, keyed
+ * by the (module, field) pair the import section carries. Generated TYPE
+ * names carry the module's own name as a prefix (`rhoTsNames`: a module
+ * named `app` declares `AppRhoImports`), so two modules' generated files
+ * import into one TypeScript source without identifier collisions; the
+ * `export declare function` lines keep the wasm export names — they NAME
+ * the module's real exports, and a host holding two modules namespaces them
+ * with plain import aliases. This is what `rho build --dts` writes for direct
  * `WebAssembly.Instance` hosts; a rich value crosses as the
  * `rho_abi_alloc`/`rho_abi_free` pointer/length protocol (see
  * wasm/abiwrappers.ts), which the raw declarations surface faithfully: on
@@ -39,10 +44,69 @@ import { readRhoAbi, RHO_SCALAR_TS_TYPES, rhoValueTsType, type RhoAbiValueType }
 export interface DeclarationOptions {
   /**
    * The module's name (the manifest's `module-name`, say), named in a header
-   * line of the generated text when given. Cosmetic only; the declarations
-   * are the same either way.
+   * line of the generated text, and — since generated type names carry it as
+   * a prefix (see `rhoTsNames`) — the source of the `RhoImports` interface's
+   * name. An unnamed module keeps the bare `RhoImports` spelling.
    */
   moduleName?: string;
+}
+
+/**
+ * The TypeScript surface names one generated declaration file spells, all
+ * derived from the module's own name so two modules' generated files can be
+ * imported into one TypeScript source with no identifier collisions: every
+ * type name starts with the module's PascalCased prefix, and the load
+ * function spells `load` + the prefix.
+ */
+export interface RhoTsNames {
+  /** The sanitized PascalCase prefix every type name carries ("" when unnamed). */
+  prefix: string;
+  /** The module object's interface (the glue flavor). */
+  module: string;
+  /** The Err carrier class (the glue flavor; the runtime `name` stays "RhoError"). */
+  error: string;
+  /** The imports interface (both flavors). */
+  imports: string;
+  /** The load options interface (the glue flavor). */
+  loadOptions: string;
+  /** The load function (`load` + the prefix; bare `load` when unnamed). */
+  load: string;
+}
+
+/**
+ * Sanitize a module name into a PascalCase TypeScript identifier prefix:
+ * split on runs of characters outside `[A-Za-z0-9_$]`, capitalize each
+ * part's first letter, join (`my-app` → `MyApp`); an identifier cannot open
+ * with a digit, so one gets `_` (`2d` → `_2d`); a name with no usable
+ * characters falls back to `Rho`. Pure string work — browser-safe.
+ */
+export function rhoTsPrefix(rawName: string): string {
+  const parts = rawName.split(/[^A-Za-z0-9_$]+/).filter((part) => part !== "");
+  let out = parts.map((part) => part.charAt(0).toUpperCase() + part.slice(1)).join("");
+  if (out === "") return "Rho";
+  if (!/^[A-Za-z_$]/.test(out)) out = `_${out}`;
+  return out;
+}
+
+/**
+ * The surface names for one module's generated declarations. An UNNAMED
+ * module (no `moduleName` handed to the generator) keeps the legacy bare
+ * spellings — `RhoModule`, `RhoError`, `RhoImports`, `LoadOptions`, `load` —
+ * the un-namespaced shape an embedding host opted out of the cross-module
+ * law for. Every host that knows the module's name (the CLI: the manifest's
+ * `module-name`, else the output file's basename; the vite plugin: the
+ * `.rho` file's basename) passes it, and the names namespace themselves.
+ */
+export function rhoTsNames(moduleName?: string): RhoTsNames {
+  const prefix = moduleName === undefined ? "" : rhoTsPrefix(moduleName);
+  return {
+    prefix,
+    module: `${prefix}RhoModule`,
+    error: `${prefix}RhoError`,
+    imports: `${prefix}RhoImports`,
+    loadOptions: `${prefix}LoadOptions`,
+    load: `load${prefix}`,
+  };
 }
 
 /** What `generateDeclarations` produced for one module. */
@@ -51,7 +115,7 @@ export interface DeclarationResult {
   text: string;
   /** How many `export declare function` lines `text` carries. */
   exports: number;
-  /** How many import fields the `RhoImports` interface declares (0 = none emitted). */
+  /** How many import fields the imports interface declares (0 = none emitted). */
   imports: number;
   /**
    * The exports dropped for cause, in section order: a name that is not a
@@ -142,7 +206,7 @@ interface DeclaredImport {
 }
 
 /**
- * The law comment the `RhoImports` interface carries: the pointer protocol a
+ * The law comment the imports interface carries: the pointer protocol a
  * direct host implements, in five lines.
  */
 const RHO_IMPORTS_DOC = [
@@ -242,7 +306,7 @@ function declarableMethods(
  * (`arg0`, `arg1`, ...). An export whose name or signature cannot be
  * declared is skipped and reported in `skipped`; `exports` counts only what
  * the text declares. A module whose externs survive the walk additionally
- * carries the `RhoImports` interface (version 4's import table).
+ * carries the module-prefixed imports interface (version 4's import table).
  */
 export function generateDeclarations(
   wasm: Uint8Array,
@@ -251,6 +315,7 @@ export function generateDeclarations(
   const skipped: string[] = [];
   const walked = declarableMethods(wasm, skipped);
   if (walked === undefined) return undefined;
+  const names = rhoTsNames(opts?.moduleName);
 
   const who = walked.compilerVersion !== "" ? `rho ${walked.compilerVersion}` : "rho";
   const lines = [
@@ -289,7 +354,7 @@ export function generateDeclarations(
     }
     if (declared.length === 0) lines.push("");
     lines.push(RHO_IMPORTS_DOC);
-    lines.push("export interface RhoImports {");
+    lines.push(`export interface ${names.imports} {`);
     for (const [mod, group] of byModule) {
       lines.push(`  ${JSON.stringify(mod)}: {`);
       for (const imp of group) {

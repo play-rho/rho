@@ -140,6 +140,7 @@ describe("@play-rho/vite-plugin", () => {
       "export declare const main: () => number;",
       "export declare const liveObjects: () => number;",
       "export declare function setWrite(write: (text: string, fd: number) => void): void;",
+      "export interface AppRhoImports {",
       '"scale"(arg0: number): number;',
       '"tag"(arg0: string): string | null;',
     ]) {

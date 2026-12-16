@@ -84,7 +84,7 @@ export const INTEROP_COPY: Copy = {
     "vite.module.caption":
       "The module: <code>pub fn</code>s for JavaScript to call, <code>extern</code>s for rho to call back through. <code>main()</code> returns 24.",
     "vite.env.caption":
-      "The externs module: typed by the generated <code>RhoImports</code> interface — a wrong host function cannot compile.",
+      "The externs module: typed by the generated <code>AppRhoImports</code> interface, named after the module — a wrong host function cannot compile.",
     "vite.app.caption": "The app: import, register a writer, call the boundary both ways.",
     "vite.dts.caption":
       "Written beside <code>app.rho</code> by every build that touches it — the import type-checks in the editor with no plugin.",
@@ -184,7 +184,7 @@ export const INTEROP_COPY: Copy = {
     "vite.module.caption":
       "模块本体：供 JavaScript 调用的 <code>pub fn</code>，和 rho 回调 JavaScript 的 <code>extern</code>。<code>main()</code> 返回 24。",
     "vite.env.caption":
-      "externs 宿主模块：类型来自生成的 <code>RhoImports</code> 接口——写错的宿主函数无法通过编译。",
+      "externs 宿主模块：类型来自生成的 <code>AppRhoImports</code> 接口（以模块命名）——写错的宿主函数无法通过编译。",
     "vite.app.caption": "应用侧：import，注册输出函数，双向调用边界。",
     "vite.dts.caption":
       "每次构建都会写到 <code>app.rho</code> 旁边——编辑器里这个 import 无需插件即可通过类型检查。",

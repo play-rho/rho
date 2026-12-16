@@ -1,12 +1,14 @@
 /**
  * Black-box tests of `rho build --web`: the generated ES-module glue. Each
  * run starts the built CLI exactly the way a user does, imports the
- * generated `load()` from the output directory, and pins the glue's side of
- * the boundary contract: the exact JS types per mapping cell (strings, byte
- * buffers, every scalar, unit), validation that raises TypeError naming the
- * parameter and never traps the module, growth-aware memory views (a large
- * string after a growth), the no-import law for libraries, WASI threading
- * for programs, and the declared surface of the generated .d.ts.
+ * generated `load<P>()` entry (the module's output basename names the
+ * prefix, see `rhoTsNames`) from the output directory, and pins the glue's
+ * side of the boundary contract: the exact JS types per mapping cell
+ * (strings, byte buffers, every scalar, unit), validation that raises
+ * TypeError naming the parameter and never traps the module, growth-aware
+ * memory views (a large string after a growth), the no-import law for
+ * libraries, WASI threading for programs, and the declared surface of the
+ * generated .d.ts.
  */
 
 import { describe, it } from "node:test";
@@ -16,7 +18,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { readRhoAbi } from "@play-rho/compiler";
+import { readRhoAbi, rhoTsPrefix } from "@play-rho/compiler";
 
 const CLI = new URL("../dist/cli.js", import.meta.url).pathname;
 
@@ -66,16 +68,16 @@ function buildWebProject(dir, toml, source) {
   return { status: build.status, stdout: build.stdout, stderr: build.stderr };
 }
 
-/** Load a built module through its generated glue. */
+/** Load a built module through its generated glue (`load<P>` names the entry). */
 async function loadGlue(dir, name, loadOptions) {
   const glue = await import(pathToFileURL(join(dir, `${name}.js`)));
-  return glue.load(readFileSync(join(dir, `${name}.wasm`)), loadOptions);
+  return glue[`load${rhoTsPrefix(name)}`](readFileSync(join(dir, `${name}.wasm`)), loadOptions);
 }
 
 /** Load a project build's glue and module (out.js / out.wasm beside rho.toml). */
 async function loadProjectGlue(dir, loadOptions) {
   const glue = await import(pathToFileURL(join(dir, "out.js")));
-  return glue.load(readFileSync(join(dir, "out.wasm")), loadOptions);
+  return glue[`load${rhoTsPrefix("out")}`](readFileSync(join(dir, "out.wasm")), loadOptions);
 }
 
 describe("web glue: the boundary mappings through load()", () => {
@@ -238,7 +240,7 @@ describe("web glue: the boundary mappings through load()", () => {
     });
   });
 
-  it("the generated .d.ts spells the glue's surface: load + RhoModule + rich types", async () => {
+  it("the generated .d.ts spells the glue's surface: loadTyped + TypedRhoModule + rich types", async () => {
     await inScratch(async (dir) => {
       buildWeb(
         dir,
@@ -253,7 +255,8 @@ describe("web glue: the boundary mappings through load()", () => {
         "typed",
       );
       const text = readFileSync(join(dir, "typed.d.ts"), "utf8");
-      assert.ok(text.includes("export declare function load(source: BufferSource, options?: LoadOptions): Promise<RhoModule>;"), "the load declaration");
+      assert.ok(text.includes("export declare function loadTyped(source: BufferSource, options?: TypedLoadOptions): Promise<TypedRhoModule>;"), "the load declaration");
+      assert.ok(text.includes("export interface TypedRhoModule {"), "the module interface's name carries the module's prefix");
       assert.ok(text.includes("  echo(arg0: string): string;"), "string mapping");
       assert.ok(text.includes("  take(arg0: Uint8Array): number;"), "Bytes mapping");
       assert.ok(text.includes("  count(arg0: Uint8Array): number;"), "Array[byte] mapping");
@@ -263,22 +266,34 @@ describe("web glue: the boundary mappings through load()", () => {
     });
   });
 
-  it("the glue text and declarations are pure functions of the module bytes", async () => {
+  it("the glue text and declarations are pure functions of the module bytes and the module's name", async () => {
     await inScratch(async (dir) => {
+      // Two builds of the same source under the SAME output basename, in
+      // different directories: byte-identical text. (The names differ with
+      // the basename by design — the prefix law.)
       const source = 'pub fn echo(s: string) -> string { s }\nfn main() -> i32 { 0 }\n';
-      for (const base of ["a", "b"]) {
-        buildWeb(dir, source, base);
-      }
+      const second = join(dir, "second");
+      mkdirSync(second, { recursive: true });
+      buildWeb(dir, source, "a");
+      buildWeb(second, source, "a");
       assert.equal(
         readFileSync(join(dir, "a.js"), "utf8"),
-        readFileSync(join(dir, "b.js"), "utf8"),
-        "same module, same glue text",
+        readFileSync(join(second, "a.js"), "utf8"),
+        "same module, same name, same glue text",
       );
       assert.equal(
         readFileSync(join(dir, "a.d.ts"), "utf8"),
-        readFileSync(join(dir, "b.d.ts"), "utf8"),
-        "same module, same declarations",
+        readFileSync(join(second, "a.d.ts"), "utf8"),
+        "same module, same name, same declarations",
       );
+      // A different basename namespaces the surface: same body, prefixed
+      // names — the two glues would import into one source side by side.
+      buildWeb(dir, source, "b");
+      const aDts = readFileSync(join(dir, "a.d.ts"), "utf8");
+      const bDts = readFileSync(join(dir, "b.d.ts"), "utf8");
+      assert.ok(aDts.includes("export declare function loadA(source: BufferSource, options?: ALoadOptions): Promise<ARhoModule>;"), "the a-prefixed load");
+      assert.ok(bDts.includes("export declare function loadB(source: BufferSource, options?: BLoadOptions): Promise<BRhoModule>;"), "the b-prefixed load");
+      assert.notEqual(aDts, bDts, "the prefix law namespaces the declarations");
     });
   });
 
@@ -822,16 +837,16 @@ describe("web glue: extern imports under the borrow/alloc law", () => {
     });
   });
 
-  it("the generated .d.ts spells RhoImports with the null failure union and quoted keys", async () => {
+  it("the generated .d.ts spells Typed2RhoImports with the null failure union and quoted keys", async () => {
     await inScratch(async (dir) => {
       buildWeb(dir, EXTERN_SOURCE, "typed2");
       const text = readFileSync(join(dir, "typed2.d.ts"), "utf8");
-      assert.ok(text.includes("export interface RhoImports {"), "the import interface exists");
+      assert.ok(text.includes("export interface Typed2RhoImports {"), "the import interface exists, named after the module");
       assert.ok(text.includes('  "env": {'), "keyed by the module name");
       assert.ok(text.includes('    "shout"(arg0: string): number;'), "string param, scalar result");
       assert.ok(text.includes('    "fetch"(arg0: Uint8Array): Uint8Array | null;'), "buffer both ways, null = failure");
       assert.ok(text.includes('    "flip"(arg0: boolean): boolean;'), "bool cells are JS booleans");
-      assert.ok(text.includes("  imports?: RhoImports;"), "LoadOptions typing");
+      assert.ok(text.includes("  imports?: Typed2RhoImports;"), "LoadOptions typing");
       assert.ok(!text.includes("imports?: WebAssembly.Imports;"), "the raw escape hatch is gone when externs exist");
       // The borrow and alloc laws ride the interface's doc comment.
       assert.ok(text.includes("BORROWED for the call only"), "the borrow law");

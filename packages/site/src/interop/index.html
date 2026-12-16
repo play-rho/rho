@@ -188,9 +188,9 @@ fn main() -> i32 {
             <span class="name">app.mjs</span>
           </figcaption>
           <pre class="code"><code>import { readFile } from "node:fs/promises";
-import { load } from "./library.js";
+import { loadLibrary } from "./library.js";
 
-const lib = await load(await readFile("./library.wasm"));
+const lib = await loadLibrary(await readFile("./library.wasm"));
 
 lib.add(6, 7);                        // 13
 lib.fib(30n);                         // 832040n — a bigint, exact
@@ -319,17 +319,18 @@ fn main() -> i32 {
               <span class="name">src/rho-env.ts</span>
             </figcaption>
             <pre class="code"><code>// The host side of app.rho's externs, typed by the
-// interface the generated app.rho.d.ts spells.
-import type { RhoImports } from "./app.rho";
+// interface the generated app.rho.d.ts spells — named
+// after the module, so two .rho files never collide.
+import type { AppRhoImports } from "./app.rho";
 
-const env: RhoImports = {
+const env: AppRhoImports = {
   env: {
     scale: (n) => n * 2,
     tag: (name) => `&lt;&lt;${name}&gt;&gt;`,
   },
 };
 export default env;</code></pre>
-            <figcaption class="usage-caption" data-i18n="vite.env.caption">The externs module: typed by the generated <code>RhoImports</code> interface — a wrong host function cannot compile.</figcaption>
+            <figcaption class="usage-caption" data-i18n="vite.env.caption">The externs module: typed by the generated <code>AppRhoImports</code> interface, named after the module — a wrong host function cannot compile.</figcaption>
           </figure>
           <figure class="code-card">
             <figcaption class="code-card-bar">

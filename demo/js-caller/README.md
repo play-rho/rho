@@ -24,16 +24,19 @@ node caller.mjs
 
 `rho build` compiles the project (the manifest is the `rho.toml` beside this
 README) into `build/app.wasm`; `--web` writes the ES-module glue
-(`build/app.js`) that instantiates the module once at `load()` and exposes
+(`build/app.js`) that instantiates the module once at `loadApp()` and exposes
 one validated method per export, and `--dts` writes the glue's TypeScript
 declarations (`build/app.d.ts`) — the module's real surface, read from the
-binary's `rho_abi` section:
+binary's `rho_abi` section. Every generated name carries the module's own
+name as its prefix (the output's basename, `app`): `AppRhoModule`,
+`AppRhoError`, `AppLoadOptions`, the `loadApp` entry, composites like
+`AppVec2` — so a second module's glue imports alongside with no collisions:
 
 ```js
 import { readFile } from "node:fs/promises";
-import { load } from "./build/app.js";
+import { loadApp, AppRhoError } from "./build/app.js";
 
-const app = await load(await readFile("./build/app.wasm"));
+const app = await loadApp(await readFile("./build/app.wasm"));
 app.distance(0, 0, 3, 4); // 5 — JS numbers in, f64 out
 app.areaReport(2.5, 4); // "19.6350" — a rho string crosses as a JS string
 app.pad("rho", 8); // "     rho"
@@ -42,7 +45,7 @@ app.hueCode("Plain"); // 0 — a payload-less variant is its name string
 app.hueCode({ tag: "Named", f0: "cerulean" }); // 8 — a payload variant, tagged
 app.ratio(8); // 12 — Option[i32] is number | null (ratio(0) reads null)
 app.safeHalf(9); // 4.5 — Result[f64, string] resolves the Ok arm
-// safeHalf(-4) throws RhoError with payload "negative input" — the Err arm.
+// safeHalf(-4) throws AppRhoError with payload "negative input" — the Err arm.
 app.liveObjects(); // the module's leak counter, 0 after clean calls
 ```
 
@@ -50,9 +53,9 @@ The declarations are what types the caller: `caller.mjs` carries
 `// @ts-check`, `tsc -p .` (this directory's tsconfig) resolves
 `./build/app.js` to `build/app.d.ts`, and a mis-typed call — `app.pad("x",
 2)` assigned to a `number` — is a compile error naming the types. The
-composite values are named types in the same file: `Vec2` an interface, `Hue`
-a discriminated union, `Option` as `T | null`, and the Err arm a
-`RhoError<string>` in a `@throws` doc. The whole boundary mapping
+composite values are named types in the same file: `AppVec2` an interface,
+`AppHue` a discriminated union, `Option` as `T | null`, and the Err arm an
+`AppRhoError<string>` in a `@throws` doc. The whole boundary mapping
 (numbers/`bigint`/`boolean`, strings, byte buffers, structs, enums, Option,
 Result, view mode, char mapping) is the `rho build --web` glue documented in
 the repository README's interop section.
@@ -69,7 +72,7 @@ build). `pnpm test` then runs `tools/jscaller.test.mjs`, which:
 - builds with `node demo/js-caller/build.mjs` and expects the three
   artifacts (`build/app.wasm`, `build/app.js`, `build/app.d.ts`), the
   declarations spelling the struct interface, the enum union and the
-  `RhoError` class;
+  `AppRhoError` class;
 - runs `node demo/js-caller/caller.mjs` and pins its output lines, including
   `liveObjects() = 0`;
 - type-checks `caller.mjs` against the generated declarations (`tsc -p .`),

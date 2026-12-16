@@ -2,24 +2,27 @@
 /**
  * The caller: imports the glue `rho build --web --dts` wrote beside the
  * module and calls the wasm exports with real values. Nothing here knows
- * wasm exists — the glue instantiates the module once at load() and every
+ * wasm exists — the glue instantiates the module once at loadApp() and every
  * call is validated on the JS side of the boundary (a wrong call raises
  * TypeError naming the parameter, never a trap).
  *
  * The generated build/app.d.ts types this whole file: under `tsc -p .` the
  * import below resolves `./build/app.js` to those declarations, so `app`'s
  * methods, their parameter types (numbers here, `bigint` for i64), the
- * struct/enum shapes (Vec2 as an interface, Hue as a discriminated union,
- * Option as `number | null`, a Result's Err arm as `RhoError<string>`) and
- * the string results are all checked — the demo harness runs that check.
+ * struct/enum shapes (Vec2 as the AppVec2 interface, Hue as the AppHue
+ * discriminated union, Option as `number | null`, a Result's Err arm as
+ * `AppRhoError<string>`) and the string results are all checked — the demo
+ * harness runs that check. Every generated name carries the module's own
+ * name as its prefix, so a second module's glue would import alongside
+ * without colliding.
  */
 import { readFile } from "node:fs/promises";
-import { load, RhoError } from "./build/app.js";
+import { loadApp, AppRhoError } from "./build/app.js";
 
 // Program output goes through the write option; without one it is dropped.
 let printed = "";
 const bytes = await readFile(new URL("./build/app.wasm", import.meta.url));
-const app = await load(bytes, {
+const app = await loadApp(bytes, {
   write: (text) => {
     printed += text;
   },
@@ -52,7 +55,7 @@ console.log("safeHalf(9)               =", app.safeHalf(9));
 try {
   app.safeHalf(-4);
 } catch (e) {
-  if (e instanceof RhoError) {
+  if (e instanceof AppRhoError) {
     console.log("safeHalf(-4)              = RhoError:", JSON.stringify(e.payload));
   }
 }
