@@ -109,7 +109,7 @@ import "text.rho";
 
 // ------------------------------------------------------------- spec --
 
-// All the knobs of the module (see the module header for each field's law).
+/// All the knobs of the module (see the module header for each field's law).
 pub struct Spec {
   width: i32,
   prec: i32,

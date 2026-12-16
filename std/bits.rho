@@ -46,12 +46,12 @@ import "bytesio.rho";
 
 // ------------------------------------------------------------- writer --
 
-// A bit writer: `out` accumulates whole bytes, `acc`/`n` are the pending
-// bits not yet in `out` — MSB-first they sit in the HIGH `n` bits of
-// `acc`, LSB-first in the LOW `n` bits — and `msb` remembers the order so
-// `flushBits` can emit the final partial byte. Treat the fields as
-// private; build one with `writerMSB`/`writerLSB` and change it only
-// through the `put` functions.
+/// A bit writer: `out` accumulates whole bytes, `acc`/`n` are the pending
+/// bits not yet in `out` — MSB-first they sit in the HIGH `n` bits of
+/// `acc`, LSB-first in the LOW `n` bits — and `msb` remembers the order so
+/// `flushBits` can emit the final partial byte. Treat the fields as
+/// private; build one with `writerMSB`/`writerLSB` and change it only
+/// through the `put` functions.
 pub struct BitW {
   out: Bytes,
   acc: i64,

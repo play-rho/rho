@@ -100,8 +100,8 @@ import "simd.rho";
 
 // ------------------------------------------------------------- errors --
 
-// One failure, classified (module header's law). Every variant carries a
-// short reason; errMsg reads it without a match.
+/// One failure, classified (module header's law). Every variant carries a
+/// short reason; errMsg reads it without a match.
 pub enum NnErr {
   ShapeMismatch(string),
   Empty(string),

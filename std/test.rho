@@ -74,8 +74,8 @@
 // report, verdict and exit code.
 // version: 1.0.0
 
-// The accumulating suite: one line per failure so far and the number of
-// checks run. Build one with suiteNew; advance it only through the checks.
+/// The accumulating suite: one line per failure so far and the number of
+/// checks run. Build one with suiteNew; advance it only through the checks.
 pub struct Suite {
   fails: Array[string],
   checks: i32,

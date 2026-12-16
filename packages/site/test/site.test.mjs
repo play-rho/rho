@@ -819,7 +819,11 @@ describe("built website", () => {
     // 26 -> 27: the clock and bench units join the generated reference
     // (26.2 measured on lane-clock — twelve and six pub fns, taglines
     // included).
-    assert.ok(gzipKb("std") < 27, "std grew past its budget");
+    // 27 -> 28: the doc-cell fill lands — the pub fn summaries the std
+    // page derives from the /// runs gain checked's 22 arithmetic laws
+    // and text::compare / bytesio::loadBE (26.9 measured on lane-doccells;
+    // headroom instead of a 0.1 margin).
+    assert.ok(gzipKb("std") < 28, "std grew past its budget");
     // 28 -> 33: the audio and nn units join the reference, one section
     // each (32.16 measured with both; audio's 28 pub fns and nn's ~30 do
     // not fit the 30 two single-unit lanes had agreed on separately).
@@ -829,7 +833,11 @@ describe("built website", () => {
     // 37 -> 39: the std/case section joins (two pub fns over two spec
     // tables) and inflate/text/random's new fns join theirs (37.7
     // measured on lane-stdgaps).
-    assert.ok(gzipKb("api") < 39, "api grew past its budget");
+    // 39 -> 43: the doc-cell fill lands — every pub item's /// run rides
+    // the reference now (checked's 22 arithmetic laws, the error structs
+    // and value shapes of json/time/wav/text and friends; 41.26 measured
+    // on lane-doccells).
+    assert.ok(gzipKb("api") < 43, "api grew past its budget");
     // The changelog is the one chunk that grows by definition: every wave
     // adds bilingual bullets to the Unreleased notes (the W0201-quickfix,
     // playground-std and media-units waves crossed 66). The compiler.js

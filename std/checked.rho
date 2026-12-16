@@ -34,6 +34,7 @@
 //
 // version: 1.1.0
 
+/// a + b as Option[i32]: None when the sum leaves the i32 range.
 pub fn add(a: i32, b: i32) -> Option[i32] {
   let t = a + b;
   let ovf = (a ^ t) & (b ^ t) < 0;
@@ -44,6 +45,7 @@ pub fn add(a: i32, b: i32) -> Option[i32] {
   }
 }
 
+/// a - b as Option[i32]: None when the difference leaves the i32 range.
 pub fn sub(a: i32, b: i32) -> Option[i32] {
   let t = a - b;
   let ovf = (a ^ b) & (a ^ t) < 0;
@@ -54,6 +56,7 @@ pub fn sub(a: i32, b: i32) -> Option[i32] {
   }
 }
 
+/// a * b as Option[i32]: None when the exact product leaves the i32 range.
 pub fn mul(a: i32, b: i32) -> Option[i32] {
   let p = a as i64 * b as i64;
   if p < -2147483648i64 || p > 2147483647i64 {
@@ -63,6 +66,8 @@ pub fn mul(a: i32, b: i32) -> Option[i32] {
   }
 }
 
+/// The quotient as Option[i32]: None for a zero divisor AND for
+/// `MIN / -1` — the one division the raw `/` traps on.
 pub fn div(a: i32, b: i32) -> Option[i32] {
   if b == 0 || a == -2147483647 - 1 && b == -1 {
     Option::None
@@ -71,6 +76,8 @@ pub fn div(a: i32, b: i32) -> Option[i32] {
   }
 }
 
+/// The remainder as Option[i32]: None ONLY for a zero divisor —
+/// `MIN % -1` is 0 here, the wasm rem_s answer.
 pub fn rem(a: i32, b: i32) -> Option[i32] {
   if b == 0 {
     Option::None
@@ -79,6 +86,7 @@ pub fn rem(a: i32, b: i32) -> Option[i32] {
   }
 }
 
+/// a + b as Option[i64]: None when the sum leaves the i64 range.
 pub fn add64(a: i64, b: i64) -> Option[i64] {
   let t = a + b;
   let ovf = (a ^ t) & (b ^ t) < 0i64;
@@ -89,6 +97,7 @@ pub fn add64(a: i64, b: i64) -> Option[i64] {
   }
 }
 
+/// a - b as Option[i64]: None when the difference leaves the i64 range.
 pub fn sub64(a: i64, b: i64) -> Option[i64] {
   let t = a - b;
   let ovf = (a ^ b) & (a ^ t) < 0i64;
@@ -99,6 +108,9 @@ pub fn sub64(a: i64, b: i64) -> Option[i64] {
   }
 }
 
+/// a * b as Option[i64]: None when the product leaves the i64 range,
+/// `MIN / -1` included (b == -1 with a == MIN; every other divisor is
+/// trap-free and the wrapped product must divide back to a).
 pub fn mul64(a: i64, b: i64) -> Option[i64] {
   let t = a * b;
   if b == 0i64 {
@@ -120,6 +132,8 @@ pub fn mul64(a: i64, b: i64) -> Option[i64] {
   }
 }
 
+/// The quotient as Option[i64]: None for a zero divisor AND for
+/// `MIN / -1` — the one division the raw `/` traps on.
 pub fn div64(a: i64, b: i64) -> Option[i64] {
   if b == 0i64 || a == -9223372036854775807i64 - 1 && b == -1i64 {
     Option::None
@@ -128,6 +142,8 @@ pub fn div64(a: i64, b: i64) -> Option[i64] {
   }
 }
 
+/// The remainder as Option[i64]: None ONLY for a zero divisor —
+/// `MIN % -1` is 0 here, the wasm rem_s answer.
 pub fn rem64(a: i64, b: i64) -> Option[i64] {
   if b == 0i64 {
     Option::None
@@ -145,26 +161,32 @@ pub fn rem64(a: i64, b: i64) -> Option[i64] {
 // the same at every width; the i64 forms exist so a wrapping call site reads
 // the same at either width.
 
+/// a + b wrapped into i32 (two's complement); never an Option.
 pub fn wrappingAdd(a: i32, b: i32) -> i32 {
   a + b
 }
 
+/// a - b wrapped into i32 (two's complement); never an Option.
 pub fn wrappingSub(a: i32, b: i32) -> i32 {
   a - b
 }
 
+/// a * b wrapped into i32 (two's complement); never an Option.
 pub fn wrappingMul(a: i32, b: i32) -> i32 {
   a * b
 }
 
+/// a + b wrapped into i64 (two's complement); never an Option.
 pub fn wrappingAdd64(a: i64, b: i64) -> i64 {
   a + b
 }
 
+/// a - b wrapped into i64 (two's complement); never an Option.
 pub fn wrappingSub64(a: i64, b: i64) -> i64 {
   a - b
 }
 
+/// a * b wrapped into i64 (two's complement); never an Option.
 pub fn wrappingMul64(a: i64, b: i64) -> i64 {
   a * b
 }
@@ -177,6 +199,8 @@ pub fn wrappingMul64(a: i64, b: i64) -> i64 {
 // follows the sign of the product itself. In-range operands answer the
 // mathematical result, exactly like the checked forms.
 
+/// a + b clamped to the i32 range: on overflow the edge follows the
+/// operands' shared sign (MAX above, MIN below); in range, the sum itself.
 pub fn saturatingAdd(a: i32, b: i32) -> i32 {
   match add(a, b) {
     Some(v) => v,
@@ -190,6 +214,8 @@ pub fn saturatingAdd(a: i32, b: i32) -> i32 {
   }
 }
 
+/// a - b clamped to the i32 range: overflow (opposite-sign operands)
+/// clamps to MAX when a > 0, MIN otherwise; in range, the difference.
 pub fn saturatingSub(a: i32, b: i32) -> i32 {
   match sub(a, b) {
     Some(v) => v,
@@ -203,6 +229,8 @@ pub fn saturatingSub(a: i32, b: i32) -> i32 {
   }
 }
 
+/// a * b clamped to the i32 range: on overflow the edge follows the
+/// product's sign (same-sign operands overflow to MAX, mixed to MIN).
 pub fn saturatingMul(a: i32, b: i32) -> i32 {
   match mul(a, b) {
     Some(v) => v,
@@ -216,6 +244,8 @@ pub fn saturatingMul(a: i32, b: i32) -> i32 {
   }
 }
 
+/// a + b clamped to the i64 range: on overflow the edge follows the
+/// operands' shared sign (MAX above, MIN below); in range, the sum itself.
 pub fn saturatingAdd64(a: i64, b: i64) -> i64 {
   match add64(a, b) {
     Some(v) => v,
@@ -229,6 +259,8 @@ pub fn saturatingAdd64(a: i64, b: i64) -> i64 {
   }
 }
 
+/// a - b clamped to the i64 range: overflow (opposite-sign operands)
+/// clamps to MAX when a > 0, MIN otherwise; in range, the difference.
 pub fn saturatingSub64(a: i64, b: i64) -> i64 {
   match sub64(a, b) {
     Some(v) => v,
@@ -242,6 +274,8 @@ pub fn saturatingSub64(a: i64, b: i64) -> i64 {
   }
 }
 
+/// a * b clamped to the i64 range: on overflow the edge follows the
+/// product's sign (same-sign operands overflow to MAX, mixed to MIN).
 pub fn saturatingMul64(a: i64, b: i64) -> i64 {
   match mul64(a, b) {
     Some(v) => v,

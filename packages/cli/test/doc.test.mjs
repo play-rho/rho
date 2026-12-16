@@ -266,6 +266,64 @@ describe("rho doc: a single file", () => {
       assert.equal(readFileSync(outPath, "utf8"), written);
     });
   });
+
+  it("trait and impl methods carry their own /// runs, in the JSON and the markdown", async () => {
+    await inScratch(async (dir) => {
+      const file = join(dir, "methods.rho");
+      writeFileSync(
+        file,
+        [
+          "/// A growable flag bag.",
+          "pub struct Bag {",
+          "  bits: i32,",
+          "}",
+          "",
+          "/// Equality of bags.",
+          "pub trait Eq {",
+          "  /// True when both bags hold the same flags.",
+          "  fn eq(self, other: Self) -> bool;",
+          "}",
+          "",
+          "/// The bag equality, bit-wise.",
+          "impl Eq for Bag {",
+          "  /// Bit-for-bit equality of the two masks.",
+          "  fn eq(self, other: Bag) -> bool {",
+          "    self.bits == other.bits",
+          "  }",
+          "}",
+          "",
+        ].join("\n"),
+      );
+      // The JSON level: the additive `doc` field on each method entry.
+      const { generateApiDoc } = await import("../dist/doc.js");
+      const source = readFileSync(file, "utf8");
+      const doc = generateApiDoc(source, { path: file, name: "methods" });
+      assert.equal(doc.diagnostics.length, 0, doc.diagnostics.map((d) => d.message).join("; "));
+      assert.equal(doc.traits.length, 1);
+      assert.deepEqual(
+        doc.traits[0].methods.map((m) => m.doc),
+        ["True when both bags hold the same flags."],
+      );
+      assert.equal(doc.impls.length, 1);
+      assert.deepEqual(
+        doc.impls[0].methods.map((m) => m.doc),
+        ["Bit-for-bit equality of the two masks."],
+      );
+      // The markdown level: each documented method's run rides under its
+      // bullet as an indented continuation; undocumented methods (none here)
+      // render the bare bullet.
+      const run = rho("doc", file);
+      assert.equal(run.status, 0, run.stderr);
+      assert.ok(run.stdout.includes("- `fn eq(self, other: Self) -> bool`\n\n  True when both bags hold the same flags."), run.stdout);
+      assert.ok(run.stdout.includes("- `fn eq(self, other: Bag) -> bool`\n\n  Bit-for-bit equality of the two masks."), run.stdout);
+      // The trait's and impl's own runs still render above their method lists.
+      assert.ok(run.stdout.includes("Equality of bags."), run.stdout);
+      assert.ok(run.stdout.includes("The bag equality, bit-wise."), run.stdout);
+      // Determinism.
+      const again = rho("doc", file);
+      assert.equal(again.stdout, run.stdout);
+    });
+  });
 });
 
 describe("rho doc: a project", () => {

@@ -40,16 +40,16 @@
 import "random.rho";
 import "text.rho";
 
-// A generator for T: draw = (state, size) -> (state, value); shrink
-// proposes simpler candidates toward the origin (never mutates its
-// argument, never proposes the argument itself).
+/// A generator for T: draw = (state, size) -> (state, value); shrink
+/// proposes simpler candidates toward the origin (never mutates its
+/// argument, never proposes the argument itself).
 pub struct Gen[T] {
   draw: (random::Xo, i32) -> (random::Xo, T),
   shrink: (T) -> Array[T],
 }
 
-// The outcome of a check run: pass, how many values were drawn, and — on
-// a failure — the original failing case and the shrunk minimal one.
+/// The outcome of a check run: pass, how many values were drawn, and — on
+/// a failure — the original failing case and the shrunk minimal one.
 pub struct Report[T] {
   pass: bool,
   attempts: i32,

@@ -564,6 +564,8 @@ pub fn toLower(s: string) -> string {
   out
 }
 
+/// Code-point order: -1, 0 or 1. The first differing code point decides;
+/// when one string is a prefix of the other, the shorter sorts first.
 pub fn compare(a: string, b: string) -> i32 {
   let ca = a.chars();
   let cb = b.chars();
@@ -776,31 +778,31 @@ pub fn isValidUtf8(b: Bytes) -> bool {
 // are rebuilt into the new feed value, because rho struct fields are
 // immutable.
 
-// A UTF-8 decode failure: `msg` is one of the six short reason tags of the
-// module header and `pos` is the byte offset WITHIN the fed stream of the
-// first byte of the offending sequence (the bytesio/parse `{msg, pos}`
-// error shape).
+/// A UTF-8 decode failure: `msg` is one of the six short reason tags of the
+/// module header and `pos` is the byte offset WITHIN the fed stream of the
+/// first byte of the offending sequence (the bytesio/parse `{msg, pos}`
+/// error shape).
 pub struct Utf8Err {
   msg: string,
   pos: i32,
 }
 
-// The incremental decoder's state: `pend` holds the bytes of the sequence
-// currently in progress, lead byte first (empty between sequences, at most
-// four entries otherwise), `start` is the stream offset of that lead byte,
-// and `pos` is the total number of bytes consumed so far — the offset every
-// error position is measured against. Build one with utf8FeedNew; treat the
-// fields as private otherwise.
+/// The incremental decoder's state: `pend` holds the bytes of the sequence
+/// currently in progress, lead byte first (empty between sequences, at most
+/// four entries otherwise), `start` is the stream offset of that lead byte,
+/// and `pos` is the total number of bytes consumed so far — the offset every
+/// error position is measured against. Build one with utf8FeedNew; treat the
+/// fields as private otherwise.
 pub struct Utf8Feed {
   pend: Array[i32],
   start: i32,
   pos: i32,
 }
 
-// One push's outcome: the feed to keep using, the code points COMPLETED
-// during this push in feed order (empty when the push hit an error — the
-// Result::Err law: the error is the whole story), and the stream error when
-// one occurred.
+/// One push's outcome: the feed to keep using, the code points COMPLETED
+/// during this push in feed order (empty when the push hit an error — the
+/// Result::Err law: the error is the whole story), and the stream error when
+/// one occurred.
 pub struct Utf8Fed {
   feed: Utf8Feed,
   cps: Array[i32],
@@ -1007,11 +1009,16 @@ pub fn utf8FeedFinish(feed: Utf8Feed) -> Utf8Fed {
 // failure is a Result, never a trap; the same input always gives the same
 // units, code points, bytes or error.
 
+/// The strict UTF-16 decode failure: "lone surrogate" and the index of
+/// the offending unit (a high surrogate without its low one, or a low
+/// surrogate without a high before it).
 pub struct Utf16Err {
   msg: string,
   pos: i32,
 }
 
+/// The Latin-1 encode failure: "code point above U+00FF" and the code
+/// point's CHARACTER index — rejection, never a replacement byte.
 pub struct Latin1Err {
   msg: string,
   pos: i32,

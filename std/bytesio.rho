@@ -57,6 +57,10 @@
 
 // ------------------------------------------------------------- errors --
 
+/// One failed read, seek or skip: `msg` is a short reason ("exhausted",
+/// "seek out of range", "negative skip", "negative length") and `pos` is
+/// the cursor position the failed call was ASKED at — never the first
+/// missing byte (the header's rule).
 pub struct BioErr {
   msg: string,
   pos: i32,
@@ -126,6 +130,9 @@ pub fn loadLE(b: Bytes, pos: i32, n: i32) -> i64 {
   v
 }
 
+/// The high-byte-first twin of `loadLE`: the `n` bytes at `pos` (n <= 8)
+/// assembled into an i64 by the same shift-and-or. Callers validate `pos`
+/// and `n` first.
 pub fn loadBE(b: Bytes, pos: i32, n: i32) -> i64 {
   let mut v: i64 = 0;
   let mut i = 0;

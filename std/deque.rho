@@ -41,15 +41,15 @@
 // iteration order is defined by `toFrontArray` below (front to back).
 // version: 1.0.0
 
-// The deque value: see the module header for the layout laws.
+/// The deque value: see the module header for the layout laws.
 pub struct Deque[T] {
   buf: Array[Option[T]],
   head: i32,
   len: i32,
 }
 
-// The result of a pop: the deque with the element removed, plus the element
-// itself (`v` is `Option::None` exactly when the deque was empty).
+/// The result of a pop: the deque with the element removed, plus the element
+/// itself (`v` is `Option::None` exactly when the deque was empty).
 pub struct Pop[T] {
   d: Deque[T],
   v: Option[T],

@@ -39,12 +39,15 @@
 // Deterministic behavior: every function is exact; no function traps.
 // version: 1.0.0
 
-// The set: trimmed i64 words, little word first (see the module header).
+/// The set: trimmed i64 words, little word first (see the module header).
 pub struct Bitset {
   words: Array[i64],
 }
 
+/// Equality is structural on the trimmed word arrays (the header's law),
+/// so `==` and `!=` work on two Bitset values directly.
 impl Eq for Bitset {
+  /// Same trimmed length, same word at every index.
   fn eq(self, other: Bitset) -> bool {
     if self.words.len() != other.words.len() {
       return false;

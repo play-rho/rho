@@ -56,16 +56,16 @@
 import "bytesio.rho";
 import "hex.rho";
 
-// One parse failure: message plus the 1-based line and byte column of
-// the byte that caused it.
+/// One parse failure: message plus the 1-based line and byte column of
+/// the byte that caused it.
 pub struct CsvErr {
   msg: string,
   line: i32,
   col: i32,
 }
 
-// The parse result: byte ranges into the source, everything the access
-// functions and writers need, nothing more. See the module header.
+/// The parse result: byte ranges into the source, everything the access
+/// functions and writers need, nothing more. See the module header.
 pub struct CsvPlan {
   segs: Array[i32],
   fieldOff: Array[i32],

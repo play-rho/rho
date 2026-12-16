@@ -47,6 +47,8 @@
 
 // ------------------------------------------------------------- errors --
 
+/// One failed conversion: `msg` is a short reason and `pos` the CHARACTER
+/// index where parsing stopped.
 pub struct ParseErr {
   msg: string,
   pos: i32,

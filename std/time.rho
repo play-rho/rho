@@ -57,18 +57,20 @@
 
 // ---------------------------------------------------------------- types --
 
-// A length of time, canonical: 0 <= nanos < 1e9, sign in seconds alone.
+/// A length of time, canonical: 0 <= nanos < 1e9, sign in seconds alone.
 pub struct Duration {
   seconds: i64,
   nanos: i32,
 }
 
+/// One parse failure: `msg` is a short reason tag and `pos` the CHARACTER
+/// offset in the RFC 3339 input where the problem sits.
 pub struct TimeErr {
   msg: string,
   pos: i32,
 }
 
-// A civil date and time of day: the wall-clock view of an instant.
+/// A civil date and time of day: the wall-clock view of an instant.
 pub struct Civil {
   year: i32,
   month: i32,

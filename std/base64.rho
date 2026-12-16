@@ -43,6 +43,8 @@ import "text.rho";
 
 // ------------------------------------------------------------- errors --
 
+/// One decode failure: `msg` is one of the header's reason tags and `pos`
+/// is the CHARACTER index into the input where the failure sits.
 pub struct Base64Err {
   msg: string,
   pos: i32,

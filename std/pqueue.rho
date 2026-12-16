@@ -35,14 +35,14 @@
 // annotated local and results travel in named structs.
 // version: 1.0.0
 
-// The heap value: dense array plus the caller's ordering predicate.
+/// The heap value: dense array plus the caller's ordering predicate.
 pub struct Heap[T] {
   a: Array[T],
   less: (T, T) -> bool,
 }
 
-// The result of pop: the heap without the minimum, plus that minimum
-// (`v` is None exactly when the heap was empty).
+/// The result of pop: the heap without the minimum, plus that minimum
+/// (`v` is None exactly when the heap was empty).
 pub struct Popped[T] {
   h: Heap[T],
   v: Option[T],

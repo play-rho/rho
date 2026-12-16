@@ -56,6 +56,10 @@ import "text.rho";
 
 // ---------------------------------------------------------------- values --
 
+/// One parsed JSON value: Null, Bool, Int, Float, Str, Arr or Obj. Numbers
+/// without '.' or 'e' that fit i64 parse exactly as Int; every other
+/// number is the nearest f64 (the header's number law). Object members
+/// are kept sorted by key bytes, so serialization is canonical.
 pub enum Json {
   Null,
   Bool(bool),
@@ -66,11 +70,15 @@ pub enum Json {
   Obj(Array[Member]),
 }
 
+/// One object member: the raw UTF-8 key held as `Bytes` and its value.
+/// A duplicate key keeps the first position with the last value.
 pub struct Member {
   key: Bytes,
   val: Json,
 }
 
+/// One parse failure: `msg` is a short reason and `pos` the byte offset
+/// of the offending byte in the input document.
 pub struct JErr {
   msg: string,
   pos: i32,

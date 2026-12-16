@@ -1416,6 +1416,34 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- The std library's API documentation is complete, and stays that way. A
+  cell-by-cell survey through `rho doc`'s own generator counted 517
+  top-level pub cells across the 34 units and found 65 empty ones in 25
+  units — `std/checked`'s whole arithmetic surface (22 functions: the
+  checked, wrapping and saturating forms at both widths, each with its
+  exact overflow law), the error shapes of the codecs and parsers
+  (`Base64Err`, `HexErr`, `BioErr`, `InflateErr`, `CsvErr`, `IniErr`,
+  `ParseErr`, `JErr`, `WavErr`, `TimeErr`, `Utf16Err`, `Latin1Err`, the
+  `ImageErr` and `NnErr` enums), the value shapes (`Json`/`Member`,
+  `Deque`/`Pop`, `Heap`/`Popped`, `Omap`, `Gen`/`Report`,
+  `Xo`/`Gauss2`/`Shuffled`, `Duration`/`Civil`, `WavData`, `BitW`,
+  `Bitset`, `Instant`, `BenchResult`, `Spec`, `Suite`, `Utf8Err`,
+  `Utf8Feed`, `Utf8Fed`), and the two undocumented functions
+  (`text::compare`, `bytesio::loadBE`). Every cell now carries a
+  precise `///` run in the documented units' style — positions spelled
+  exactly (byte offset, character index, 1-based line/column, cursor
+  asked-at), overflow and rejection laws matching the implementations —
+  most lifted from the plain `//` notes that already sat above the
+  declarations where the generator never read them. `rho doc` closes
+  the one render gap the survey exposed: trait and impl methods now
+  carry their own `doc` field (additive to the JSON the site consumes;
+  the markdown render puts a method's run under its signature bullet as
+  an indented continuation). Completeness is pinned by
+  `tools/std-doc.test.mjs`: it runs the generator over every std unit
+  and fails on any empty pub-surface doc cell, listing every offender
+  (the explicit allowlist is empty and stale entries are refused, so
+  skips stay commented, never silent). The api chunk budget tracks the
+  reference's new payload (41.26 KB gzip measured, 43 allowed).
 - The spec page catches up with the shipped language: the hand-ported fragment gains the
   six sections it lacked — SIMD vectors (`V128`), collection literals and constructor
   sugar, function overloads, documentation (`rho doc`), the formatter (`rho fmt`) and

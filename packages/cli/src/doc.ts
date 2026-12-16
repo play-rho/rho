@@ -195,7 +195,7 @@ export interface ApiTraitDoc {
   name: string;
   signature: string;
   /** The required methods, in declaration order, with their signatures. */
-  methods: { name: string; signature: string }[];
+  methods: { name: string; signature: string; doc?: string }[];
   doc?: string;
 }
 
@@ -207,7 +207,7 @@ export interface ApiImplDoc {
   traitName?: string;
   /** The target type, as written. */
   typeName: string;
-  methods: { name: string; signature: string }[];
+  methods: { name: string; signature: string; doc?: string }[];
   doc?: string;
 }
 
@@ -325,10 +325,12 @@ export function generateApiDoc(source: string, opts: GenerateApiDocOptions = {})
               kind: "trait",
               name: item.name,
               signature: `pub trait ${item.name}`,
-              methods: item.methods.map((m) => ({
-                name: m.name,
-                signature: traitMethodSignature(m),
-              })),
+              methods: item.methods.map((m) =>
+                withDoc(
+                  { name: m.name, signature: traitMethodSignature(m) },
+                  doc(m.span.start),
+                ),
+              ),
             },
             doc(item.span.start),
           ),
@@ -336,7 +338,7 @@ export function generateApiDoc(source: string, opts: GenerateApiDocOptions = {})
         break;
       }
       case "ImplDecl": {
-        impls.push(withDoc(implDoc(item), doc(item.span.start)));
+        impls.push(withDoc(implDoc(item, doc), doc(item.span.start)));
         break;
       }
       default:
@@ -363,7 +365,7 @@ function withDoc<T extends object>(item: T, docText: string | undefined): T & { 
 }
 
 /** One impl block's document entry, heading spelled as the source wrote it. */
-function implDoc(item: ImplDecl): ApiImplDoc {
+function implDoc(item: ImplDecl, docText: (start: number) => string | undefined): ApiImplDoc {
   const target = typeText(item.targetType);
   const name = item.traitName !== undefined ? `impl ${item.traitName} for ${target}` : `impl ${target}`;
   return {
@@ -371,7 +373,9 @@ function implDoc(item: ImplDecl): ApiImplDoc {
     name,
     ...(item.traitName !== undefined ? { traitName: item.traitName } : {}),
     typeName: target,
-    methods: item.methods.map((m) => ({ name: m.name, signature: fnSignature(m) })),
+    methods: item.methods.map((m) =>
+      withDoc({ name: m.name, signature: fnSignature(m) }, docText(m.span.start)),
+    ),
   };
 }
 
@@ -456,6 +460,22 @@ export function generateBuiltinsDoc(): ApiBuiltinsDoc {
 // ---------------------------------------------------------------------------
 
 /**
+ * One `- ` bullet per method signature; a method's own doc-comment run, when
+ * it has one, rides under its bullet as an indented continuation paragraph
+ * (multi-line runs keep their line breaks, re-indented).
+ */
+function methodBullets(methods: { signature: string; doc?: string }[]): string[] {
+  return methods.flatMap((m) => {
+    if (m.doc === undefined) return [`- \`${m.signature}\``];
+    const continuation = m.doc
+      .split("\n")
+      .map((line) => (line === "" ? "" : `  ${line}`))
+      .join("\n");
+    return [`- \`${m.signature}\``, "", continuation];
+  });
+}
+
+/**
  * Render a module document as markdown: one `##` section per item kind
  * (only the non-empty ones), one `###` heading per item with its signature
  * in a fenced rho block and its doc-comment run as the body paragraph.
@@ -497,23 +517,13 @@ export function renderApiMarkdown(module: ApiModuleDoc): string {
   if (module.traits.length > 0) {
     out.push("## Traits", "");
     for (const t of module.traits) {
-      item(
-        t.name,
-        t.signature,
-        t.doc,
-        t.methods.map((m) => `- \`${m.signature}\``),
-      );
+      item(t.name, t.signature, t.doc, methodBullets(t.methods));
     }
   }
   if (module.impls.length > 0) {
     out.push("## Implementations", "");
     for (const entry of module.impls) {
-      item(
-        entry.name,
-        entry.name,
-        entry.doc,
-        entry.methods.map((m) => `- \`${m.signature}\``),
-      );
+      item(entry.name, entry.name, entry.doc, methodBullets(entry.methods));
     }
   }
   return out.join("\n").replace(/\n{3,}/g, "\n\n").trimEnd() + "\n";

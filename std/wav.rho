@@ -45,8 +45,8 @@
 // live objects).
 // version: 1.0.0
 
-// A parsed file: the format facts plus the interleaved i32-normalized
-// samples (frame k's channel c at index k * channels + c).
+/// A parsed file: the format facts plus the interleaved i32-normalized
+/// samples (frame k's channel c at index k * channels + c).
 pub struct WavData {
   channels: i32,
   sampleRate: i32,
@@ -59,6 +59,8 @@ pub fn frameCount(d: WavData) -> i32 {
   d.samples.len() / d.channels
 }
 
+/// One parse failure: `msg` is a short reason and `pos` the byte offset
+/// in the file where the problem sits (the header's strictness law).
 pub struct WavErr {
   msg: string,
   pos: i32,

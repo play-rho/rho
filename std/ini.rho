@@ -66,15 +66,15 @@
 import "bytesio.rho";
 import "hex.rho";
 
-// One parse failure: message plus the 1-based line and byte column of
-// the byte that caused it.
+/// One parse failure: message plus the 1-based line and byte column of
+/// the byte that caused it.
 pub struct IniErr {
   msg: string,
   line: i32,
   col: i32,
 }
 
-// The parse result. See the module header for the segment layout.
+/// The parse result. See the module header for the segment layout.
 pub struct IniPlan {
   segs: Array[i32],
   valStart: Array[i32],

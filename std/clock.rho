@@ -51,9 +51,9 @@ extern "rho_clock" fn monotonicMs() -> f64;
 // The host's wall reading, in whole milliseconds since the Unix epoch.
 extern "rho_clock" fn wallEpochMs() -> f64;
 
-// A point on the host's monotonic clock, as an ordinary value. Build one
-// with `now` (or `atMs` for a reading in hand); compare points only through
-// the helpers — the raw milliseconds are the host's arbitrary origin.
+/// A point on the host's monotonic clock, as an ordinary value. Build one
+/// with `now` (or `atMs` for a reading in hand); compare points only through
+/// the helpers — the raw milliseconds are the host's arbitrary origin.
 pub struct Instant {
   ms: f64,
 }

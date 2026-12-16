@@ -82,6 +82,9 @@ import "hash.rho";
 
 // ---------------------------------------------------------------- errors --
 
+/// One decode failure: `msg` is one short reason tag and `pos` the byte
+/// offset in the INPUT (wrapper bytes included) where the failure was
+/// detected — the header's ERRORS law.
 pub struct InflateErr {
   msg: string,
   pos: i32,

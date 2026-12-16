@@ -44,8 +44,8 @@
 import "clock.rho";
 import "sort.rho";
 
-// One finished benchmark: the counts as requested, and the batch spans the
-// monotonic clock measured.
+/// One finished benchmark: the counts as requested, and the batch spans the
+/// monotonic clock measured.
 pub struct BenchResult {
   name: string,
   batches: i32,
