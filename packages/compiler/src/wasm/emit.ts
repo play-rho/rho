@@ -615,6 +615,12 @@ const FN_RHO_ABI_ALLOC_OBJ = 50;
 // move; 51/52 because the v5 shell allocator claimed 50 first).
 const FN_RHO_BYTES_COPY = 51;
 const FN_RHO_BYTES_FILL = 52;
+// The preallocating collection constructors (the `Type.new(n)` sugar): the
+// `rho_bytes_new_cap` object law at the array's 4-slot starter / the hash
+// tables' 8-slot starter. Appended so the existing ordinals never move.
+const FN_RHO_ARRAY_NEW_CAP = 53;
+const FN_RHO_MAP_NEW_CAP = 54;
+const FN_RHO_SET_NEW_CAP = 55;
 
 /**
  * Imported functions come first in the function index space: up to the four
@@ -4717,6 +4723,43 @@ function emitRhoArrayNewBody(slot: SlotWidth): Uint8Array {
 }
 
 /**
+ * Emit `rho_array_new_cap(typeTag: i32, n: i32) -> i32`: the `Array.new(n)`
+ * constructor — the plain form's 24-byte object, still EMPTY (rho has no
+ * default value for a generic T to fill it with), with the data buffer sized
+ * for the requested capacity instead of the 4-slot starter. The clamp keeps
+ * every downstream invariant the plain form owns: n below the starter
+ * (including negative counts — the checker only pins i32, not sign) lands on
+ * the same cap-4 object the plain form allocates, so the doubled growth, the
+ * free-list law and the disposal walk's "free cap * stride bytes" recovery
+ * hold unchanged, and `push` needs no new guard. Capacity is never observable
+ * from rho code — only through the amortized push growth, which respects it
+ * by construction (the next growth doubles the requested cap). A count whose
+ * byte product leaves i32 behaves exactly as `Bytes.new` of the same
+ * magnitude does (the allocation itself is the shared edge).
+ */
+function emitRhoArrayNewCapBody(slot: SlotWidth): Uint8Array {
+  // params: 0 = typeTag, 1 = n; locals: 2 = ptr, 3 = cap
+  const w = new ByteWriter();
+  w.raw(encodeLocals([ValType.I32, ValType.I32]));
+  // cap = n < 4 ? 4 : n — an i32-result if (block type 0x7f) leaves the
+  // picked value on the stack for the store that follows.
+  w.byte(OP_LOCAL_GET).u32(1);
+  w.byte(OP_I32_CONST).s32(4);
+  w.byte(OP_I32_GE_S);
+  w.byte(OP_IF).byte(0x7f);
+  w.byte(OP_LOCAL_GET).u32(1);
+  w.byte(OP_ELSE);
+  w.byte(OP_I32_CONST).s32(4);
+  w.byte(OP_END);
+  w.byte(OP_LOCAL_SET).u32(3);
+  w.byte(OP_I32_CONST).s32(24).byte(OP_LOCAL_GET).u32(0).byte(OP_CALL).u32(rt(FN_RHO_ALLOC)).byte(OP_LOCAL_SET).u32(2);
+  w.byte(OP_LOCAL_GET).u32(2).byte(OP_LOCAL_GET).u32(3).byte(OP_I32_STORE).u32(2).u32(16); // cap
+  w.byte(OP_LOCAL_GET).u32(2).byte(OP_LOCAL_GET).u32(3).byte(OP_I32_CONST).s32(slot.size).byte(OP_I32_MUL).byte(OP_CALL).u32(rt(FN_RHO_RAW_ALLOC)).byte(OP_I32_STORE).u32(2).u32(20); // data
+  w.byte(OP_LOCAL_GET).u32(2).byte(OP_END);
+  return w.bytes;
+}
+
+/**
  * Emit `__rho_*_fill_new(tag?, byte: i32, n: i32) -> i32`: the bulk-fill twin
  * of `rho_array_new` / `rho_bytes_new` (bulkfill.ts). Allocates the object
  * exactly like the ordinary allocation (rho_alloc(24, tag), data =
@@ -5716,6 +5759,64 @@ function emitHashTableNewBody(wideTable: boolean): Uint8Array {
   // the type tag says which of key/value are heap but not the slot width.
   w.byte(OP_LOCAL_GET).u32(1).byte(OP_I32_CONST).s32(slotSize).byte(OP_I32_STORE).u32(2).u32(HT_SLOT_SIZE_FIELD);
   w.byte(OP_LOCAL_GET).u32(1).byte(OP_END);
+  return w.bytes;
+}
+
+/**
+ * The largest initial table a capacity hint can pre-size: `2^26` slots is the
+ * widest table the doubling chain itself could serve before its slot-byte
+ * product (cap * 24 for a wide-value map) would leave i32, so a hint above it
+ * lands on the same honest OOM the growth chain would hit — never on a
+ * wrapped size.
+ */
+const HT_MAX_HINT_CAP = 1 << 26;
+
+/**
+ * Emit the body shared by `rho_map_new_cap(typeTag, n)`,
+ * `rho_map_new_cap8(typeTag, n)` and `rho_set_new_cap(typeTag, n)`: the plain
+ * form's 32-byte object over a zero-filled table pre-sized to the capacity
+ * HINT — not a length: the table rounds the clamped hint up to the next power
+ * of two (slot addressing masks `h & (cap - 1)`), starting at the plain form's
+ * 8-slot starter, and every later growth doubles exactly as before. Fewer or
+ * more entries behave identically to the plain form; only the allocation
+ * timing moves.
+ */
+function emitHashTableNewCapBody(wideTable: boolean): Uint8Array {
+  // params: 0 = typeTag, 1 = n; locals: 2 = ptr, 3 = cap
+  const w = new ByteWriter();
+  w.raw(encodeLocals([ValType.I32, ValType.I32]));
+  const slotSize = wideTable ? HT_SLOT_SIZE8 : HT_SLOT_SIZE;
+  // cap = n < 8 ? 8 : min(n, HT_MAX_HINT_CAP) — the starter clamp first
+  // (negative, zero and small hints take it, exactly the plain form's
+  // object), then the product-safety ceiling.
+  w.byte(OP_I32_CONST).s32(HT_INIT_CAP).byte(OP_LOCAL_SET).u32(3);
+  w.byte(OP_LOCAL_GET).u32(1).byte(OP_I32_CONST).s32(HT_INIT_CAP).byte(OP_I32_GE_S).byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(1);
+  w.byte(OP_I32_CONST).s32(HT_MAX_HINT_CAP);
+  w.byte(OP_I32_LT_S);
+  w.byte(OP_IF).byte(BLOCK_VOID);
+  w.byte(OP_LOCAL_GET).u32(1).byte(OP_LOCAL_SET).u32(3);
+  w.byte(OP_ELSE);
+  w.byte(OP_I32_CONST).s32(HT_MAX_HINT_CAP).byte(OP_LOCAL_SET).u32(3);
+  w.byte(OP_END);
+  w.byte(OP_END);
+  // Round up to the next power of two: cap--; cap |= cap>>1; ... ; cap++.
+  // cap starts at 8 (already a power of two, so the round-up is a no-op
+  // there) and never leaves i32 below the ceiling.
+  w.byte(OP_LOCAL_GET).u32(3).byte(OP_I32_CONST).s32(1).byte(OP_I32_SUB).byte(OP_LOCAL_SET).u32(3);
+  for (let shift = 1; shift < 32; shift *= 2) {
+    w.byte(OP_LOCAL_GET).u32(3).byte(OP_LOCAL_GET).u32(3).byte(OP_I32_CONST).s32(shift).byte(OP_I32_SHR_U).byte(OP_I32_OR).byte(OP_LOCAL_SET).u32(3);
+  }
+  w.byte(OP_LOCAL_GET).u32(3).byte(OP_I32_CONST).s32(1).byte(OP_I32_ADD).byte(OP_LOCAL_SET).u32(3);
+  w.byte(OP_I32_CONST).s32(HT_OBJ_SIZE).byte(OP_LOCAL_GET).u32(0).byte(OP_CALL).u32(rt(FN_RHO_ALLOC)).byte(OP_LOCAL_SET).u32(2);
+  w.byte(OP_LOCAL_GET).u32(2).byte(OP_I32_CONST).s32(0).byte(OP_I32_STORE).u32(2).u32(HT_LEN);
+  w.byte(OP_LOCAL_GET).u32(2).byte(OP_LOCAL_GET).u32(3).byte(OP_I32_STORE).u32(2).u32(HT_CAP);
+  w.byte(OP_LOCAL_GET).u32(2).byte(OP_LOCAL_GET).u32(3).byte(OP_I32_CONST).s32(slotSize).byte(OP_I32_MUL).byte(OP_CALL).u32(rt(FN_RHO_RAW_ALLOC)).byte(OP_I32_STORE).u32(2).u32(HT_DATA);
+  w.byte(OP_LOCAL_GET).u32(2).byte(OP_I32_CONST).s32(0).byte(OP_I32_STORE).u32(2).u32(HT_USED);
+  // Record the slot size for every walker: the drop disposal reads it, since
+  // the type tag says which of key/value are heap but not the slot width.
+  w.byte(OP_LOCAL_GET).u32(2).byte(OP_I32_CONST).s32(slotSize).byte(OP_I32_STORE).u32(2).u32(HT_SLOT_SIZE_FIELD);
+  w.byte(OP_LOCAL_GET).u32(2).byte(OP_END);
   return w.bytes;
 }
 
@@ -8674,6 +8775,9 @@ const RUNTIME_DEPS: number[][] = [
   /* 50 rho_abi_alloc_obj */ [0], // the ordinary allocator alone
   /* 51 __rho_bytes_copy */ [], // pure bulk-memory moves, calls nothing
   /* 52 __rho_bytes_fill */ [],
+  /* 53 rho_array_new_cap */ [0, 5],
+  /* 54 rho_map_new_cap */ [0, 5],
+  /* 55 rho_set_new_cap */ [0, 5],
 ];
 
 /** Does the module dispose weak-typed slots anywhere (struct fields, enum
@@ -9012,6 +9116,15 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     // i32 args; n <= 0 touches nothing, mirroring a zero-iteration loop.
     ["__rho_bytes_copy", [I, I, I, I, I], [], false],
     ["__rho_bytes_fill", [I, I, I, I], [], false],
+    // The preallocating collection constructors (`Type.new(n)` sugar): the
+    // rho_bytes_new_cap object law at the plain forms' own starters — the
+    // array's 4-slot buffer, the hash tables' 8-slot zero-filled table. The
+    // array body is shared across the slot widths (the lazy `_cap1/_cap8/`
+    // `_cap8f` variants below pass their SlotWidth); the table bodies by the
+    // wide-value stride.
+    ["rho_array_new_cap", [I, I], [I], true],
+    ["rho_map_new_cap", [I, I], [I], true],
+    ["rho_set_new_cap", [I, I], [I], true],
   ];
 
   // Helpers for text. Each is included only when the program calls it. They
@@ -9128,6 +9241,11 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     { name: "rho_array_new8f", params: [I], results: [I], calls: ["rho_alloc", "rho_raw_alloc"], body: () => emitRhoArrayNewBody(F64_SLOT) },
     { name: "rho_array_push8f", params: [I, F], results: [], calls: ["rho_drop", "rho_raw_alloc"], body: () => emitRhoArrayPushBody(F64_SLOT) },
     { name: "rho_array_pop8f", params: [I], results: [F], calls: ["rho_drop", "__rho_trap"], body: () => emitRhoArrayPopBody(F64_SLOT) },
+    // The preallocating constructor's width twins (the suffix attaches after
+    // the `_cap` marker, like the plain `rho_array_new1/8/8f` family).
+    { name: "rho_array_new_cap1", params: [I, I], results: [I], calls: ["rho_alloc", "rho_raw_alloc"], body: () => emitRhoArrayNewCapBody(BYTE_SLOT) },
+    { name: "rho_array_new_cap8", params: [I, I], results: [I], calls: ["rho_alloc", "rho_raw_alloc"], body: () => emitRhoArrayNewCapBody(WIDE_SLOT) },
+    { name: "rho_array_new_cap8f", params: [I, I], results: [I], calls: ["rho_alloc", "rho_raw_alloc"], body: () => emitRhoArrayNewCapBody(F64_SLOT) },
     // Like the word-slot access, every wide get/set expands in place (the
     // ELEMENT_ACCESS table routes the call to the expander), so no wide
     // get/set runtime body exists to include.
@@ -9146,6 +9264,8 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     { name: "rho_map_remove8", params: [I, I, I, I, I, I], results: [I], calls: ["rho_drop", "rho_hash", "rho_str_eq_borrow", "rho_bytes_eq_borrow"], body: () => emitRhoMapRemoveBody(true) },
     // A wide-value map's initial slot array must match its 24-byte stride.
     { name: "rho_map_new8", params: [I], results: [I], calls: ["rho_alloc", "rho_raw_alloc"], body: () => emitHashTableNewBody(true) },
+    // Same for the hint-sized constructor.
+    { name: "rho_map_new_cap8", params: [I, I], results: [I], calls: ["rho_alloc", "rho_raw_alloc"], body: () => emitHashTableNewCapBody(true) },
     // Snapshots of wide entries: the entry width picks the load/push width,
     // the table width picks the slot stride. Set elements and map keys ride
     // the 8-byte key field (16-byte slots); a wide map value lives at +16
@@ -9759,6 +9879,9 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     () => emitRhoAbiAllocObjBody((name) => funcIndices.get(name)!),
     emitRhoBytesCopyBody,
     emitRhoBytesFillBody,
+    () => emitRhoArrayNewCapBody(WORD_SLOT),
+    () => emitHashTableNewCapBody(false), // rho_map_new_cap: hint-sized slot table
+    () => emitHashTableNewCapBody(false), // rho_set_new_cap: same object layout as a map
   ];
   if (fixedBodyEmitters.length !== runtimeDefs.length) {
     throw new Error("internal: fixed runtime body list and signature list disagree");

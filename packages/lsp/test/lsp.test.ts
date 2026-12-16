@@ -4528,13 +4528,18 @@ describe("LSP constructor sugar completions", () => {
       "fn main() -> i32 {\n  let m: Map[string, i32] = Map.\n  0\n}",
       "= Map.",
     );
-    assert.deepEqual(items.map((item) => item.label), ["new()"]);
+    assert.deepEqual(items.map((item) => item.label), ["new()", "new(capacity)"]);
     const item = items[0]!;
     assert.equal(item.kind, CompletionItemKind.Constructor);
     assert.equal(item.insertTextFormat, 2);
     assert.equal(item.insertText, "new()$0", "the receiver is typed; the snippet spells the rest");
     assert.equal(item.detail, "Map.new() -> Map[K, V]");
     assert.match(item.documentation as string, /map_new/, "the doc names the bare builtin it lowers to");
+    assert.equal(items[1]!.insertText, "new(${1:capacity})$0");
+    assert.equal(
+      items[1]!.detail,
+      "Map.new(capacity: i32) -> Map[K, V] — pre-sizes the table for the entries to come (a hint, not a length)",
+    );
   });
 
   it("ranks Bytes.new()'s two arity forms as separate items, zero-arg first", () => {
@@ -4557,7 +4562,7 @@ describe("LSP constructor sugar completions", () => {
         `fn main() -> i32 {\n  let s: ${type}[i32] = ${type}.\n  0\n}`,
         `= ${type}.`,
       );
-      assert.deepEqual(items.map((item) => item.label), ["new()"], `${type}. offers the constructor`);
+      assert.deepEqual(items.map((item) => item.label), ["new()", "new(capacity)"], `${type}. offers the constructor`);
       assert.equal(items[0]!.detail, detail);
     }
   });

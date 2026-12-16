@@ -833,6 +833,17 @@ const CONSTRUCTOR_SPECS: readonly BuiltinConstructorSpec[] = [
     snippet: "new()$0",
   },
   {
+    // The two arity forms are separate items so the picker ranks them by
+    // shape, exactly like the Bytes pair below: the one-arg form is the
+    // preallocating constructor — a fresh, EMPTY array whose buffer is sized
+    // for `capacity` appends before the next growth.
+    type: "Array",
+    builtin: "array_new",
+    label: "new(capacity)",
+    detail: "Array.new(capacity: i32) -> Array[T] — preallocates room for capacity appends (the array starts empty)",
+    snippet: "new(${1:capacity})$0",
+  },
+  {
     type: "Map",
     builtin: "map_new",
     label: "new()",
@@ -840,11 +851,28 @@ const CONSTRUCTOR_SPECS: readonly BuiltinConstructorSpec[] = [
     snippet: "new()$0",
   },
   {
+    // The one-arg form passes a capacity HINT: the hash table pre-sizes
+    // before its first growth; behavior with fewer or more entries is the
+    // plain form's own.
+    type: "Map",
+    builtin: "map_new",
+    label: "new(capacity)",
+    detail: "Map.new(capacity: i32) -> Map[K, V] — pre-sizes the table for the entries to come (a hint, not a length)",
+    snippet: "new(${1:capacity})$0",
+  },
+  {
     type: "Set",
     builtin: "set_new",
     label: "new()",
     detail: "Set.new() -> Set[T]",
     snippet: "new()$0",
+  },
+  {
+    type: "Set",
+    builtin: "set_new",
+    label: "new(capacity)",
+    detail: "Set.new(capacity: i32) -> Set[T] — pre-sizes the table for the elements to come (a hint, not a length)",
+    snippet: "new(${1:capacity})$0",
   },
   {
     type: "Bytes",

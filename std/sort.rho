@@ -34,7 +34,10 @@
 /// so equal elements keep their relative input order.
 pub fn sortBy[T](a: Array[T], less: (T, T) -> bool) -> Array[T] {
   let n = a.len();
-  let out: Array[T] = Array.new();
+  // Both fills below push exactly n entries, so the reservation serves each
+  // fill loop with no intermediate growth (the merge pass rebuilds `src`
+  // every width, where the growth chain would compound).
+  let out: Array[T] = Array.new(n);
   let mut i = 0;
   while i < n {
     out.push(a[i]);
@@ -48,7 +51,7 @@ pub fn sortBy[T](a: Array[T], less: (T, T) -> bool) -> Array[T] {
     // Snapshot the current picture into `src`, then merge each adjacent run
     // pair from `src` back into `out`. Every merge reads its input only, so
     // the pass is stable.
-    let src: Array[T] = Array.new();
+    let src: Array[T] = Array.new(n);
     let mut k = 0;
     while k < n {
       src.push(out[k]);

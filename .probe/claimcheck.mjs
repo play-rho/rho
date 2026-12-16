@@ -1851,6 +1851,29 @@ fn main() -> i32 {
   ["bytes/new-cap-reserves",
     'fn main() -> i32 {\n  let b: Bytes = Bytes.new(4096);\n  let mut i = 0;\n  while i < 4096 {\n    b.push(65);\n    i += 1;\n  }\n  return b.len() - 4096;\n}\n',
     "", 0],
+  // The collection constructor family completed: Array.new(n) is the
+  // Bytes.new(n) law at the array's own 4-slot starter. The reserve probe
+  // pins the value law and the leak law over a hinted head (the array stays
+  // EMPTY — the reservation shows only in memory, which the page-claim probe
+  // below makes observable); the PAGES twin is the plain form's growth chain
+  // vs one reservation. A red here means the hint stopped being honored by
+  // the push path or the hinted head leaks.
+  ["array/new-cap-reserves",
+    'fn main() -> i32 {\n  let a: Array[i32] = Array.new(4096);\n  let mut i = 0;\n  while i < 4096 {\n    a.push(65);\n    i += 1;\n  }\n  return a.len() - 4096;\n}\n',
+    "", 0],
+  ["array/new-cap-page-claim",
+    'fn main() -> i32 {\n  let a: Array[i32] = Array.new();\n  let mut i = 0;\n  while i < 200000 {\n    a.push(i);\n    i += 1;\n  }\n  return a.len();\n}\n',
+    "PAGES",
+    { preallocated: 'fn main() -> i32 {\n  let a: Array[i32] = Array.new(200000);\n  let mut i = 0;\n  while i < 200000 {\n    a.push(i);\n    i += 1;\n  }\n  return a.len();\n}\n',
+      minPageDelta: 8 }],
+  // The capacity HINT's value law: a plain map and a hinted map fed the same
+  // 300 entries answer the same fold (sum of key lengths plus values through
+  // the keys — order-independent, so the deliberately-unspecified slot order
+  // cannot mask a value difference) and the same length. A red here means the
+  // hint changed what the table contains, not just when it grows.
+  ["map/new-cap-hint-identity",
+    'fn fold(hint: bool) -> i32 {\n  let m: Map[string, i32] = if hint { Map.new(256) } else { Map.new() };\n  let mut i = 0;\n  while i < 300 {\n    m.set("k${i}", i * 3);\n    i += 1;\n  }\n  let mut s = 0;\n  for k in m.keys() {\n    match m.get(k) {\n      Some(v) => { s += k.len() + v; }\n      None => { s += 1000000; }\n    }\n  }\n  return s;\n}\nfn main() -> i32 {\n  let p = fold(false);\n  let h = fold(true);\n  if p != h { return 1; }\n  return p;\n}\n',
+    "", 135640],
   // The std migration's byte law: the `Type.new()` sugar and the bare
   // `*_new()` spellings it names compile to EXACTLY the same module — same
   // length, not one differing byte (both spellings are 11/9/9/10 chars, so
