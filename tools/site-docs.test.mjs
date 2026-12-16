@@ -391,17 +391,10 @@ describe("site docs: the pages only show code that is real", () => {
     }
   });
 
-  it("the landing teaser's declarations are what the build generates for the module beside it", () => {
-    const page = pages.get("index.html");
-    const card = cardsOf(page).find((c) => c.head.includes('data-name="library.rho"'));
-    assert.ok(card, "the teaser module card");
-    const compiled = compile(card.code);
-    assert.equal(compiled.ok, true, "the teaser module compiles");
-    const generated = generateGlue(compiled.wasm, WebAssembly.Module.imports(new WebAssembly.Module(compiled.wasm.slice())), { moduleName: "library" });
-    const dtsCard = cardsOf(page).find((c) => c.body.includes("library.d.ts — generated"));
-    assert.ok(dtsCard, "the teaser declarations card");
-    assert.equal(dtsCard.code, generated.dts, "the shown .d.ts is not generated");
-  });
+  // The landing's library teaser (module card + generated .d.ts card) moved
+  // out with the nav2 landing trim — the interop page owns that story now,
+  // and its cards are pinned above ("the vite section's declarations card…").
+  // No landing teaser test: there is no teaser module on the landing anymore.
 
   it("the landing lab table matches the committed lab baseline, date and method included", () => {
     const page = pages.get("index.html");
