@@ -225,6 +225,58 @@ describe("built website", () => {
     }
   });
 
+  it("the playground's helper text carries only what the controls cannot say", () => {
+    // The page's caption law: a button named Run needs no sentence about
+    // Run, and a panel that visibly updates needs no sentence saying so.
+    // The "diagnostics update as you type" lead (and the idle captions that
+    // restate the Run button) were the regrowth this pin guards against —
+    // in both languages, across the whole playground copy layer and the
+    // shipped page. The non-obvious facts stay: the chords, the main-tab
+    // rule, the media rendering, and the stdin text law Load file rides.
+    const banned = [
+      ["en", "Diagnostics update as you type"],
+      ["zh", "诊断信息随输入即时更新"],
+      ["en", "Press Run to compile and execute"],
+      ["zh", "按下 Run 编译并执行"],
+      ["en", "Run to measure the compiled module"],
+      ["zh", "运行后显示编译产物的大小"],
+      ["en", "This program exports no functions"],
+      ["zh", "这个程序没有导出函数"],
+    ];
+    for (const [lang, phrase] of banned) {
+      for (const [key, value] of Object.entries(PG_COPY[lang])) {
+        assert.ok(!String(value).includes(phrase), `${lang} '${key}' regrew the removed caption: ${phrase}`);
+      }
+    }
+    const built = readFileSync(join(DIST, "playground", "index.html"), "utf8");
+    assert.ok(
+      !built.includes("Diagnostics update as you type"),
+      "the shipped playground page regrew the removed caption",
+    );
+    for (const file of readdirSync(join(DIST, "assets"))) {
+      if (!file.endsWith(".js")) continue;
+      const chunk = readFileSync(join(DIST, "assets", file), "utf8");
+      assert.ok(
+        !chunk.includes("诊断信息随输入即时更新"),
+        `${file} regrew the removed zh caption`,
+      );
+    }
+    for (const [lang, phrase] of [
+      ["en", "renames the symbol at the caret"],
+      ["zh", "重命名"],
+      ["en", "Load file"],
+      ["zh", "载入文件"],
+      ["en", "base64 text"],
+      ["zh", "base64 文本"],
+    ]) {
+      assert.ok(
+        PG_COPY[lang]["pg.hint"].includes(phrase),
+        `${lang} pg.hint lost the non-obvious fact it must keep: ${phrase}`,
+      );
+    }
+  });
+
+
   it("links the in-site pages, never the markdown sources", () => {
     for (const page of pagePaths) {
       const html = readFileSync(join(DIST, page), "utf8");
@@ -1170,20 +1222,14 @@ describe("built website", () => {
     // re-tightening with the release consolidation like the EN pin above.
     // 85 -> 88: the same three-entry stack translated (doc-cell fill,
     // bench flow, playground-std; 85.42 measured on the merged tree).
-<<<<<<< HEAD
     // 88 -> 91: the ABI-reset, scalar-append and bilingual-pass entries
     // translate on top (88.41 measured with the full wave riding), leaving
     // room for the positional mirror of the audit and import-law entries
     // that follow. 91 -> 94: the audit, import-law and nn-SIMD-walk
-    // mirrors translate on top (91.49 measured on the merged tree).
+    // mirrors translate on top (91.49 measured on the merged tree), and the
+    // media-in mirror joins positionally (the lane measured 88.41 at its
+    // base with CHANGELOG.zh.md untouched).
     assert.ok(gzipKb("changelog-zh") < 94, "changelog-zh grew past its budget");
-=======
-    // 88 -> 91: the chunker's shared-boundary drift measured 88.41 at this
-    // lane's base tip with CHANGELOG.zh.md itself untouched — the same
-    // ceiling the post-wasideep pins carry on master (the EN entry's zh
-    // mirror joins at the merge, positionally).
-    assert.ok(gzipKb("changelog-zh") < 91, "changelog-zh grew past its budget");
->>>>>>> lane-media-in
     // The playground: CodeMirror 6, the language services shared with the
     // LSP, the completion popup, hover, squiggles, rename, quick fixes, the
     // multi-file tab strip, the exports panel and the module readout — the
@@ -1202,6 +1248,9 @@ describe("built website", () => {
     // 162 -> 164: the media-in lane rides it — the stdin strip's file half
     // (the picker, the mode hint, the drop target and the rhoPlayground.input
     // test door) plus its copy keys and the hint sentence (162.93 measured).
+    // The layout pass rides the same pin: the topbar's controls moved into
+    // the fragment (net negative in components), and the helper hint is cut
+    // to the non-obvious facts (162.45 measured — no ceiling move).
     assert.ok(gzipKb("playground") < 164, "playground grew past its budget");
     // The playground's example payload: every examples/*.rho as data for
     // the dropdown (the one consumer of the whole set). The old bundle
@@ -1283,7 +1332,10 @@ describe("built website", () => {
     // pin (13.14 measured at the lane base — no ceiling move).
     // 13.5 -> 15: the NAV2 grouped nav — four dropdown panels, the drawer's
     // collapsible rows, the current-group markers, and the interop teaser's
-    // dead selectors removed — nets to 13.59 measured.
+    // dead selectors removed — nets to 13.59 measured. The playground's
+    // layout pass rides the same pin: the action bar, the input panel's
+    // header row and the editor's focus ring replace the topbar-bar styles
+    // (14.38 measured — no ceiling move).
     const css = gzipSync(readFileSync(join(DIST, "assets", "site.css"))).length / 1024;
     assert.ok(css < 15, `site.css grew past its budget (${css.toFixed(2)})`);
   });
@@ -2484,6 +2536,40 @@ describe("website in a real browser", () => {
       assert.equal(report.highlighted, true, "the lexer's keyword coloring must be present in the editor");
       assert.equal(report.shared, true, "the share link must carry the program in the editor");
       assert.match(report.status, /compiler ready/);
+      assert.deepEqual(page.problems, []);
+    } finally {
+      await page.close();
+    }
+  });
+
+  it("playground: the page reads top-down — code, then input, then actions and outputs", { skip }, async () => {
+    // The layout law, asserted in the live DOM: the editor is the
+    // protagonist and comes first; the program input follows it; the
+    // actions (with Run) and the outputs they produce sit below; the
+    // Load-file control stays inside the input panel it feeds. The topbar
+    // carries none of the page's controls — they live in the fragment.
+    const page = await browser.open({ url: `${server.origin}/playground/` });
+    try {
+      await page.waitFor("document.querySelector('#output .value') !== null");
+      const shape = await page.evaluate(`(() => {
+        const ids = ["editor", "stdin-box", "stdin-load", "stdin", "run", "output", "diagnostics"];
+        const nodes = ids.map((id) => document.getElementById(id));
+        if (nodes.some((node) => node === null)) return null;
+        return {
+          order: nodes.slice(1).map((node, at) =>
+            Boolean(nodes[at].compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING)),
+          runInActions: document.getElementById("run").closest(".pg-actions") !== null,
+          loadBesideInput: document.getElementById("stdin-load").closest("#stdin-box") !== null,
+          topbarClean: document.querySelector(".topbar #run, .topbar #example, .topbar #stdin") === null,
+          hintClean: !document.querySelector(".pg-hint").textContent.includes("Diagnostics update as you type"),
+        };
+      })()`);
+      assert.notEqual(shape, null, "the playground's structural nodes must all exist");
+      assert.deepEqual(shape.order, [true, true, true, true, true, true]);
+      assert.equal(shape.runInActions, true, "Run must sit in the page's action bar");
+      assert.equal(shape.loadBesideInput, true, "the Load-file control must stay with the input panel");
+      assert.equal(shape.topbarClean, true, "the topbar must not carry the page's controls");
+      assert.equal(shape.hintClean, true, "the removed caption must stay removed");
       assert.deepEqual(page.problems, []);
     } finally {
       await page.close();
@@ -3990,17 +4076,24 @@ describe("website in a real browser", () => {
       return {
         tag: el.tagName.toLowerCase(),
         id: el.id,
-        interactive: ["a", "button", "select", "input", "textarea"].includes(el.tagName.toLowerCase()),
+        // The CodeMirror editor is a contenteditable region — a real stop
+        // of the playground's walk since the controls moved below the code.
+        interactive: el.isContentEditable === true
+          || ["a", "button", "select", "input", "textarea"].includes(el.tagName.toLowerCase()),
         outline: style.outlineStyle !== "none" && Number.parseFloat(style.outlineWidth) > 0,
       };
     })()`;
     for (const [path, stops, mustSee] of [
       // The guide's tab order: the brand, the four nav group buttons (the
       // pages' own links ride their groups' panels — the group walk below
-      // opens one), then the chrome tools; the playground's app bar puts
-      // #run after six controls.
+      // opens one), then the chrome tools. The playground's first segment:
+      // the brand and the chrome tools, then the page's own controls in
+      // reading order — the tab strip's three buttons, then the editor
+      // itself. The editor is the walk's boundary: Tab inside it indents,
+      // the way a code editor must, so the second segment below starts
+      // from the input strip and walks the actions to #run.
       ["/guide/", 7, ["#search-open", "#theme-toggle"]],
-      ["/playground/", 10, ["#run", "#search-open"]],
+      ["/playground/", 9, ["#search-open"]],
     ]) {
       const page = await browser.open({ url: `${server.origin}${path}` });
       try {
@@ -4032,6 +4125,26 @@ describe("website in a real browser", () => {
         await page.pressKey("Tab", { code: "Tab", windowsVirtualKeyCode: 9, modifiers: 8 });
         const back = await page.evaluate("document.activeElement !== document.body");
         assert.ok(back, `${path}: Shift+Tab lost the focus entirely`);
+        if (path === "/playground/") {
+          // The second segment: from the input strip through the action bar
+          // (the same Tab presses a visitor makes after leaving the editor).
+          // The script focus keeps the keyboard modality, so :focus-visible
+          // applies at every stop exactly as on a real walk.
+          await page.evaluate("document.querySelector('#stdin-load').focus()");
+          const seen = [];
+          for (let at = 0; at < 6; at += 1) {
+            await page.pressKey("Tab", { code: "Tab", windowsVirtualKeyCode: 9 });
+            const stop = await page.evaluate(probe);
+            assert.ok(stop !== null, `${path}: Tab stop ${at + 1} left no focused element`);
+            assert.ok(stop.interactive, `${path}: Tab stop ${at + 1} is not interactive: ${JSON.stringify(stop)}`);
+            assert.ok(
+              stop.outline,
+              `${path}: Tab stop ${at + 1} (${stop.id || stop.tag}) shows no visible focus outline`,
+            );
+            seen.push(`#${stop.id || stop.tag}`);
+          }
+          assert.ok(seen.includes("#run"), `${path}: the keyboard never reached #run (${seen.join(", ")})`);
+        }
         if (path === "/guide/") {
           // The grouped nav is keyboard-openable: Enter on a group button
           // opens its disclosure panel, Tab walks into the panel's links in

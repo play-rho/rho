@@ -44,11 +44,11 @@ export const PG_COPY: Copy = {
     "pg.panel.module": "Module",
     "pg.panel.share": "Share",
     "pg.exports.empty":
-      "This program exports no functions. A top-level pub fn with scalar parameters becomes callable from JavaScript here.",
+      "No exports yet — a top-level pub fn with scalar parameters becomes callable from JavaScript here.",
     "pg.exports.arg": "{type} value",
-    "pg.module.idle": "Run to measure the compiled module.",
+    "pg.module.idle": "No module yet.",
     "pg.module.size": "{bytes} in {count} sections",
-    "pg.result.idle": "Press Run to compile and execute.",
+    "pg.result.idle": "No output yet.",
     "pg.result.noDiagnostics": "No diagnostics.",
     "pg.result.noMain": "This program does not define a main function.",
     "pg.result.runtimeError": "Runtime error: {error}",
@@ -88,8 +88,13 @@ export const PG_COPY: Copy = {
     "pg.media.image": "{format} {width}×{height}{scaled}",
     "pg.media.scaled": " · preview 1:{step}",
     "pg.media.audio": "WAV · {rate} Hz · {channels} ch · {bits}-bit",
+    // The page's one helper line, and the law it follows: it carries only
+    // what the controls cannot say themselves (the keyboard chords, the
+    // multi-file root rule, the media rendering, the stdin law Load file
+    // rides). Everything a button's own label or title already covers —
+    // "diagnostics update as you type", "press Run to run" — stays out.
     "pg.hint":
-      "Diagnostics update as you type, and nothing runs until you press Run. <kbd>Ctrl</kbd>+<kbd>Enter</kbd> (<kbd>⌘</kbd>+<kbd>Enter</kbd> on macOS) runs the program, typing offers completions automatically, and resting the mouse on a name shows its type. <kbd>F2</kbd> renames the symbol at the caret — every use of it, shadowing included — and <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd> formats the program. The Outline panel lists the program's declarations — clicking one places the caret there, and the entry holding the caret stays highlighted. Multiple files share one project: add a tab, import it with <code>import \"name.rho\";</code>, and Run compiles them together — the file marked <em>main</em> owns <code>main()</code>. The standard library is always importable: type <code>import \"std/json\";</code> and it resolves — a diagnostic that names a unit offers the import as a one-click fix. A run whose output is a picture (PPM/PGM) or a sound (WAV) shows the picture or a player instead of raw bytes. <strong>Load file</strong> beside the program input feeds one of your own images or sounds to the program as stdin (as base64 text) — try it with the picture and sound examples.",
+      "<kbd>Ctrl</kbd>+<kbd>Enter</kbd> runs · <kbd>F2</kbd> renames the symbol at the caret · <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd> formats. The tabs compile together — the one marked <em>main</em> owns <code>main()</code> — and a picture (PPM/PGM) or a sound (WAV) on stdout renders in the result panel. <strong>Load file</strong> feeds an image or a sound to the program as stdin (base64 text).",
     "pg.noscript": "The playground needs JavaScript: the compiler runs in your browser.",
   },
 
@@ -127,11 +132,11 @@ export const PG_COPY: Copy = {
     "pg.panel.module": "模块",
     "pg.panel.share": "分享",
     "pg.exports.empty":
-      "这个程序没有导出函数。顶层的 pub fn（标量参数）会出现在这里，可以从 JavaScript 调用。",
+      "还没有导出——顶层的 pub fn（标量参数）会出现在这里，可以从 JavaScript 调用。",
     "pg.exports.arg": "{type} 参数值",
-    "pg.module.idle": "运行后显示编译产物的大小。",
+    "pg.module.idle": "还没有模块数据。",
     "pg.module.size": "{bytes}，共 {count} 个段",
-    "pg.result.idle": "按下 Run 编译并执行。",
+    "pg.result.idle": "还没有输出。",
     "pg.result.noDiagnostics": "没有诊断信息。",
     "pg.result.noMain": "这个程序没有定义 main 函数。",
     "pg.result.runtimeError": "运行时错误：{error}",
@@ -166,8 +171,11 @@ export const PG_COPY: Copy = {
     "pg.media.image": "{format} {width}×{height}{scaled}",
     "pg.media.scaled": " · 预览 1:{step}",
     "pg.media.audio": "WAV · {rate} Hz · {channels} 声道 · {bits} 位",
+    // 与英文侧一致：只保留控件自己说不出来的信息（快捷键、多文件的 main
+    // 规则、媒体渲染、Load file 背后的 stdin 文本规则）；按钮标签和标题
+    // 已经覆盖的内容（"诊断随输入更新""按 Run 运行"）不再重复。
     "pg.hint":
-      "诊断信息随输入即时更新；按下 Run 之前什么都不会运行。<kbd>Ctrl</kbd>+<kbd>Enter</kbd>（macOS 上是 <kbd>⌘</kbd>+<kbd>Enter</kbd>）运行程序，输入时自动弹出补全，鼠标停在名字上可以看到它的类型。<kbd>F2</kbd> 重命名光标处的符号——所有使用处一起改，遮蔽也不会放过；<kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd> 格式化程序。大纲面板列出程序里的声明——点一下就把光标移过去，光标所在的那一项会保持高亮。多个文件可以共享一个项目：添加一个标签页，<code>import \"name.rho\";</code> 引入它，Run 会把它们编译到一起——标记为 <em>main</em> 的文件拥有 <code>main()</code>。标准库始终可以直接引入：输入 <code>import \"std/json\";</code> 即可解析——诊断里提到某个单元时，会提供一键引入它的修复。程序的输出是一幅图片（PPM/PGM）或一段声音（WAV）时，会直接显示图片或播放器，而不是原始字节。程序输入旁的<strong>载入文件</strong>可以把一张你自己的图片或声音以 stdin（base64 文本）喂给程序——用图片和声音的示例试试。",
+      "<kbd>Ctrl</kbd>+<kbd>Enter</kbd> 运行 · <kbd>F2</kbd> 重命名光标处的符号 · <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd> 格式化。多个标签页一起编译——标记为 <em>main</em> 的标签页拥有 <code>main()</code>；程序的输出是一幅图片（PPM/PGM）或一段声音（WAV）时，会在结果面板里渲染。<strong>载入文件</strong>把一张图片或一段声音以 stdin（base64 文本）喂给程序。",
     "pg.noscript": "Playground 需要 JavaScript：编译器就运行在你的浏览器里。",
   },
 };
