@@ -12,9 +12,9 @@
         <p class="eyebrow" data-i18n="guide.eyebrow">The guide</p>
         <h1 data-i18n-html="guide.head">The language, <em>one runnable step</em> at a time</h1>
         <p class="lede" data-i18n-html="guide.lede">
-          Short sections take the language apart, and every card on this page compiles and runs
-          right here — most are the repository's own example files, the rest are pinned by the same
-          test suite. Press Run wherever curiosity strikes.
+          Short sections take the language apart, and every card compiles and runs
+          right here — most are the repository's own example files, the rest pinned by the same
+          test suite.
         </p>
         <div class="actions">
           <a class="btn btn-primary" href="../playground/" data-i18n="nav.playground">Playground</a>
@@ -463,8 +463,7 @@ fn main() -> i32 {
             interpolates — <code>"${n} boxes"</code> — but indexes by nothing. Character-at-a-time
             work goes through <code>for c in s</code>, <code>s.chars()</code> or
             <code>s.charAt(i)</code>, which answers an <code>Option[char]</code> the same way a
-            <code>Map.get</code> does. <code>println</code> and <code>print</code> write stdout;
-            <code>eprintln</code> writes stderr.
+            <code>Map.get</code> does.
           </p>
         </div>
         <div class="guide-cards">
@@ -563,7 +562,7 @@ fn main() -> i32 {
             <code>println</code>/<code>print</code> write stdout, <code>eprintln</code> writes
             stderr, and <code>readLine()</code> serves stdin line by line — the playground's input
             box and <code>rho run</code>'s piped stdin feed the same calls. A program that reads
-            with no input attached simply sees end of input.
+            with no input attached sees end of input.
           </p>
         </div>
         <div class="guide-cards">
@@ -714,7 +713,7 @@ fn main() -> i32 {
           <h2 data-i18n="guide.together.title">Putting it together</h2>
           <p data-i18n-html="guide.together.body">
             The capstone reads text, counts words in a <code>Map</code>, and ranks them with traits
-            and tuples — a small but complete program, and a good one to copy when starting your
+            and tuples — a small but complete program to copy when starting your
             own. The playground carries every example on this page, plus the input box, formatting,
             renaming and multi-file projects.
           </p>

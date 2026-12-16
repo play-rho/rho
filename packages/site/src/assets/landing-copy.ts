@@ -32,7 +32,7 @@ export const LANDING_COPY: Copy = {
     "tour.eyebrow": "A guided tour",
     "tour.title": "A tour in four programs",
     "tour.lede":
-      "Every program on this page is a real file in the repository, checked by the test suite. Press Run to compile and execute it here.",
+      "Every program is a real file in the repository, checked by the test suite. Press Run to compile and execute it.",
     // NAV2 lane: the language-ideas grid went back to the spec page's home
     // ground; its signpost stays here, pointing the tour's reader on.
     "tour.spec": "Read the language overview →",
@@ -75,7 +75,7 @@ export const LANDING_COPY: Copy = {
 
     "bench.lab.title": "Real kernels, measured",
     "bench.lab.lede":
-      "The live benchmark above runs toy programs in this browser. This table is the performance lab's committed measurement: four real kernels — a Mandelbrot sweep, a 32-tap FIR filter, a luma reduce, FNV-1a hashing — each written three times over the same algorithm, the same inputs and the same exact checksum, on one quiet machine. The per-kernel ratios, the machine record and the full method live on the <a href=\"./bench/\">benchmarks page</a>.",
+      "The live benchmark above runs toy programs in this browser; this table is the performance lab's committed measurement: four real kernels — a Mandelbrot sweep, a 32-tap FIR filter, a luma reduce, FNV-1a hashing — each written three times over the same algorithm, inputs and checksum, on one quiet machine. Per-kernel ratios, the machine record and the full method: the <a href=\"./bench/\">benchmarks page</a>.",
     "bench.lab.th.kernel": "Kernel",
     "bench.lab.th.rho": "rho ms",
     "bench.lab.th.rust": "Rust→wasm ms",
@@ -114,7 +114,7 @@ export const LANDING_COPY: Copy = {
 
     "tour.eyebrow": "代码导览",
     "tour.title": "四个程序，看懂 rho",
-    "tour.lede": "本页的每个程序都是仓库中的真实文件，经过测试套件检验。按下 Run，就在这个浏览器里编译并运行。",
+    "tour.lede": "每个程序都是仓库中的真实文件，经过测试套件检验。按下 Run，当场编译并运行。",
     "tour.spec": "阅读语言总览 →",
     "tour.stop1": "第 1 站",
     "tour.stop2": "第 2 站",
@@ -153,7 +153,7 @@ export const LANDING_COPY: Copy = {
 
     "bench.lab.title": "真实内核，实测数据",
     "bench.lab.lede":
-      "上面的实时基准在这个浏览器里跑的是玩具程序。下面这张表是性能实验室存档的测量：四个真实内核——Mandelbrot 扫描、32 抽头 FIR 滤波、luma 亮度统计、FNV-1a 哈希——每个都按同一算法、同一输入、同一精确校验和写出三份实现，在同一台安静的机器上测量。每个内核的比值、机器记录与完整方法见<a href=\"./bench/\">基准测试页</a>。",
+      "上面的实时基准在这个浏览器里跑的是玩具程序；这张表是性能实验室存档的测量：四个真实内核——Mandelbrot 扫描、32 抽头 FIR 滤波、luma 亮度统计、FNV-1a 哈希——每个都按同一算法、同一输入、同一精确校验和写出三份实现，在同一台安静的机器上测量。每个内核的比值、机器记录与完整方法见<a href=\"./bench/\">基准测试页</a>。",
     "bench.lab.th.kernel": "内核",
     "bench.lab.th.rho": "rho (ms)",
     "bench.lab.th.rust": "Rust→wasm (ms)",

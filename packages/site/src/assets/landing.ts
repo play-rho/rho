@@ -20,6 +20,7 @@ import {
   type RunResult,
 } from "@play-rho/playground/core";
 import { DEFAULT_LIMIT_MS, runInWorker } from "./runner.js";
+import { attachCardTools } from "./card-tools.js";
 import { LANDING_COPY } from "./landing-copy.js";
 import {
   onLangChange,
@@ -209,6 +210,9 @@ export function mountLanding(bench: BenchExample[]): void {
 
   for (const card of document.querySelectorAll<HTMLElement>("[data-example], [data-inline]")) {
     card.querySelector(".btn-run")?.addEventListener("click", () => void runCard(card));
+    // The card bar's copy button (the playground link beside it is static,
+    // computed at build time).
+    attachCardTools(card);
   }
 
   async function runBenchmarks(): Promise<void> {

@@ -123,14 +123,68 @@ const esc = (text) =>
   text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 
 /**
+ * The playground href a card's program opens: the root file rides `code`,
+ * every further pane of a multi-file card rides a `file` param as a
+ * `<name>=<source>` pair — all of it percent-encoded, so the query stays
+ * one honest, debuggable URL. The playground's bootstrap
+ * (src/assets/playground.ts) reads the same params on mount.
+ */
+function playgroundHref(base, panes) {
+  const root = panes.find((pane) => pane.name === "main.rho") ?? panes[0];
+  let href = `${base}?code=${encodeURIComponent(root.code)}`;
+  for (const pane of panes) {
+    if (pane === root) continue;
+    href += `&file=${encodeURIComponent(`${pane.name}=${pane.code}`)}`;
+  }
+  return href;
+}
+
+/**
+ * The playground affordance on a filled card: a build-time link into the
+ * playground carrying the card's own program — exactly the source its code
+ * element shows, read back from the filled markup (spans stripped, the
+ * decoration's entities decoded). The anchor ships in the prerendered HTML,
+ * so the affordance works without JavaScript; the copy button beside it is
+ * the one part that needs the page's engine (card-tools.ts). `zh` ships the
+ * label the way the parallel zh fragments do — Chinese text under the same
+ * data-i18n key — so a swap into the language region shows the right words
+ * immediately.
+ */
+function addPlaygroundLinks(html, base, zh = false) {
+  const label = zh ? "在演练场运行" : "Run in playground";
+  const title = zh ? "在演练场中打开这个程序" : "Open this program in the playground";
+  return html.replace(/<figure class="code-card[^"]*"[\s\S]*?<\/figure>/g, (figure) => {
+    if (!figure.includes("btn-run")) return figure;
+    const panes = [...figure.matchAll(
+      /<pre class="code"(?: data-file="([^"]*)")?><code>([\s\S]*?)<\/code><\/pre>/g,
+    )].map((match) => ({
+      name: match[1],
+      code: decodeEntities(match[2].replace(/<\/?span[^>]*>/g, "")),
+    }));
+    if (panes.length === 0) return figure;
+    const anchor =
+      `<a class="btn btn-small btn-card-pg" href="${playgroundHref(base, panes)}"` +
+      ` data-i18n="card.playground" data-i18n-attr="title:card.playground.title"` +
+      ` title="${title}">${label}</a>`;
+    return figure.replace(
+      '<button class="btn btn-small btn-run"',
+      `${anchor}\n              <button class="btn btn-small btn-run"`,
+    );
+  });
+}
+
+/**
  * Fill a docs page's static rho:
  * - `data-example` cards: the example's highlighted source in place of the
  *   `<!-- @code -->` marker;
  * - `data-badge` cards: the documented result badge (`→ N`), from the
  *   example's `// expect:` header or the card's own `data-expect`;
- * - `data-inline` cards: their own source, highlighted in place.
+ * - `data-inline` cards: their own source, highlighted in place;
+ * and give every runnable card its build-time playground link
+ * (addPlaygroundLinks; `base` is the page's relative depth to /playground/,
+ * `zh` ships the zh label into the parallel fragment's links).
  */
-function decorate(html, inlineSources) {
+function decorate(html, inlineSources, base, zh = false) {
   html = html.replace(
     /data-example="([^"]+)"([^>]*)>([\s\S]*?)<!-- @code -->/g,
     (_match, file, attrs, between) => {
@@ -176,7 +230,7 @@ function decorate(html, inlineSources) {
   if (html.includes("<!-- @rho")) {
     throw new Error("an inline rho source marker was not processed");
   }
-  return html;
+  return base === undefined ? html : addPlaygroundLinks(html, base, zh);
 }
 
 /**
@@ -750,7 +804,11 @@ const pages = new Map(
 const inlineSources = new Map();
 for (const [page, data] of pages) {
   checkStdCards(data.body, page);
-  pages.set(page, { ...data, body: decorate(data.body, inlineSources) });
+  // The page's relative depth to /playground/: the landing lives at the
+  // root, every other page one directory under it. (The site's relative-URL
+  // law: the href ships exactly as written here.)
+  const playgroundBase = page === "index" ? "playground/" : "../playground/";
+  pages.set(page, { ...data, body: decorate(data.body, inlineSources, playgroundBase) });
 }
 
 /* The examples gallery: every example's heading carries its own anchor
@@ -1059,6 +1117,20 @@ function benchMachineHtml(baseline) {
     `${probe.run.alive} objects alive after main() returns`,
   ].join("\n");
 
+  /* The vite-project cards' playground affordance: each of the three
+     shown files opens the WHOLE project in the playground — the root rides
+     `code`, the other two panes ride `file` params — so any card's link
+     compiles and runs the real three-file build. (These cards carry no Run
+     button of their own; the link is their run affordance.) */
+  const probePanes = probe.sources.map((sourceFile) => ({
+    name: sourceFile.name.replace(/^src\//, ""),
+    code: sourceFile.code,
+  }));
+  const probeAnchor =
+    `<a class="btn btn-small btn-card-pg" href="${playgroundHref("../playground/", probePanes)}"` +
+    ` data-i18n="card.playground" data-i18n-attr="title:card.playground.title"` +
+    ` title="Open this program in the playground">Run in playground</a>`;
+
   pages.set("interop", {
     ...data,
     body: html
@@ -1076,6 +1148,7 @@ function benchMachineHtml(baseline) {
               `            <figcaption class="code-card-bar">\n` +
               `              <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>\n` +
               `              <span class="name">${sourceFile.name}</span>\n` +
+              `              ${probeAnchor}\n` +
               `            </figcaption>\n` +
               `            <pre class="code"><code>${highlightToHtml(compiler, sourceFile.code)}</code></pre>\n` +
               `          </figure>`,
@@ -1191,7 +1264,11 @@ writeFileSync(
    the language switch swaps into the page's [data-lang-region] wrapper. */
 const zhSpecFragment = readFileSync(join(SRC, "spec", "index.zh.html"), "utf8");
 checkStdCards(zhSpecFragment, "spec (zh)");
-const zhSpecDecorated = decorate(zhSpecFragment);
+// The zh region rides the spec page (one directory deep), so its cards'
+// playground links take the same relative base the English page's do —
+// bilingual parity covers the affordances, not only the prose — and they
+// ship the zh label the way the fragment's other card controls do.
+const zhSpecDecorated = decorate(zhSpecFragment, undefined, "../playground/", true);
 const zhSpecOpen = /<div\b[^>]*data-lang-region="spec"[^>]*>/.exec(zhSpecDecorated);
 if (zhSpecOpen === null) {
   throw new Error("spec/index.zh.html has no data-lang-region=\"spec\" wrapper");

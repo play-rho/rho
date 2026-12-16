@@ -50,7 +50,7 @@ export const EXAMPLES_COPY: Copy = {
 
     "examples.group.stdlib": "The standard library",
     "examples.group.stdlib.lede":
-      "Real jobs through std's units: a checksummed payload, a pendulum table, a print queue served by priority, seeded darts estimating pi, a club leaderboard, weather readings from CSV to JSON, a wave file sounded and decoded, a spectrum taken from that wave, a y4m clip built and analyzed for motion, a fixed-weight MLP answering XOR, one sine turned into a finished, metered audio chain, a second MLP trained from seeded noise until it answers that same gate, a picture written onto standard output as a PPM. The imports name the units, and each card compiles as a project over the real sources.",
+      "Real jobs through std's units — a checksummed payload, a pendulum table, weather readings from CSV to JSON, a sounded wave file and its spectrum, an MLP answering XOR, a PPM picture onto standard output. The imports name the units, and each card compiles as a project over the real sources.",
 
     "examples.group.capstone": "The capstone",
     "examples.group.capstone.lede":
@@ -100,7 +100,7 @@ export const EXAMPLES_COPY: Copy = {
 
     "examples.group.stdlib": "标准库",
     "examples.group.stdlib.lede":
-      "用 std 的单元做真实的事：带校验和的传输、单摆笔记、按优先级服务的打印队列、估计 π 的带种子飞镖、俱乐部排行榜、从 CSV 到 JSON 的气象读数、被发声又解码的 WAV 文件、从这段声音里取出的频谱、被逐字节拼出又拿来分析运动的 y4m 片段、回答 XOR 的固定权重 MLP、一声正弦被做成带电平读数的完整音频链、另一个从带种子的噪声一直训练到能回答同一个门的 MLP、一幅以 PPM 格式写到标准输出上的图片。import 写出单元名，每张卡片都作为工程对着真实源码编译。",
+      "用 std 的单元做真实的事——带校验和的传输、单摆笔记、从 CSV 到 JSON 的气象读数、被发声的 WAV 文件和从它取出的频谱、回答 XOR 的 MLP、以 PPM 写到标准输出的图片。import 写出单元名，每张卡片都作为工程对着真实源码编译。",
 
     "examples.group.capstone": "压轴之作",
     "examples.group.capstone.lede":

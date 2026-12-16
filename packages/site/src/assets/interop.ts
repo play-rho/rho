@@ -22,6 +22,7 @@ import {
 } from "@play-rho/playground/core";
 import type { RhoAbi, RhoAbiValueType } from "@play-rho/compiler";
 import { INTEROP_COPY } from "./interop-copy.js";
+import { attachCardTools } from "./card-tools.js";
 import {
   onLangChange,
   registerCopy,
@@ -461,6 +462,14 @@ export function mountInterop(): void {
   }
 
   runButton.addEventListener("click", () => void compileDemo());
+
+  // Every code card's bar gets the copy button (the vite-project cards'
+  // playground links are static, computed at build time; the extern-carrying
+  // src/app.rho card is the one rho card without a link — the run worker
+  // binds no `env` externs, so the playground could not run it honestly).
+  for (const card of document.querySelectorAll<HTMLElement>("figure.code-card")) {
+    attachCardTools(card);
+  }
 
   registerCopy(INTEROP_COPY);
   registerPageTitle("interop.title");

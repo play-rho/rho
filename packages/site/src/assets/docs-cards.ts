@@ -41,6 +41,7 @@ import {
 import { DEFAULT_LIMIT_MS, runInWorker } from "./runner.js";
 import { exampleTitle } from "./example-titles.js";
 import { fetchStdUnit } from "./std-units.js";
+import { attachCardTools } from "./card-tools.js";
 import type { Copy } from "./i18n.js";
 import {
   currentLang,
@@ -270,6 +271,10 @@ export function mountDocsPage(
   const wireCards = (): void => {
     for (const card of document.querySelectorAll<HTMLElement>("[data-example], [data-inline], [data-project]")) {
       card.querySelector(".btn-run")?.addEventListener("click", () => void runCard(card));
+      // The card bar's copy button (the playground link beside it is
+      // static, computed at build time); idempotent, so the re-wire after a
+      // language-region swap is safe.
+      attachCardTools(card);
     }
   };
   wireCards();

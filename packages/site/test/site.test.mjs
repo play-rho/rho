@@ -95,6 +95,149 @@ describe("built website", () => {
     }
   });
 
+  it("every runnable code card links the playground, and every link round-trips its card's source", () => {
+    // The SITECODE law: a rho code card's bar carries a build-time
+    // "Run in playground" link whose `?code=` query decodes back to exactly
+    // the source the card shows — no second copy of any program, the link
+    // IS the card. Multi-file cards (the guide's project card, the interop
+    // vite-project trio) carry the other panes in `file=` params, so the
+    // playground opens the whole project. The href is computed at build
+    // time and ships in the prerendered HTML; the relative-URL law over
+    // every href is the first test in this file.
+    const pageRef = (path) => ({ path, html: readFileSync(join(DIST, path), "utf8") });
+    const pagesWithCards = [
+      "index.html",
+      "guide/index.html",
+      "spec/index.html",
+      "std/index.html",
+      "examples/index.html",
+      "interop/index.html",
+    ].map(pageRef);
+
+    // The text of one pane's markup, the way the build read it when it
+    // computed the href (spans stripped, the decoration's entities decoded).
+    const paneText = (paneHtml) =>
+      decodeEntities(paneHtml.replace(/<\/?span[^>]*>/g, ""));
+    const decodeEntities = (text) =>
+      text
+        .replaceAll("&lt;", "<")
+        .replaceAll("&gt;", ">")
+        .replaceAll("&quot;", '"')
+        .replaceAll("&#39;", "'")
+        .replaceAll("&amp;", "&");
+
+    /** A card figure's panes, as `{ name, code }` (name undefined on a
+        single-file card), in document order. */
+    const panesOf = (figure) =>
+      [...figure.matchAll(/<pre class="code"(?: data-file="([^"]*)")?><code>([\s\S]*?)<\/code><\/pre>/g)].map(
+        (match) => ({ name: match[1], text: paneText(match[2]) }),
+      );
+
+    // Per-page link counts, so a page losing its affordances fails loudly.
+    // guide's 30 = its 29 single-file cards + the project card; interop's 3
+    // are the vite-project trio (the figures have no Run button — the link
+    // is their run affordance); the extern-carrying src/app.rho card and
+    // every non-rho figure (TypeScript, glue, terminal demos) carry none.
+    const counts = {
+      "index.html": 5,
+      "guide/index.html": 30,
+      "spec/index.html": 5,
+      "std/index.html": 4,
+      "examples/index.html": 51,
+      "interop/index.html": 3,
+    };
+
+    for (const { path, html } of pagesWithCards) {
+      const figures = [...html.matchAll(/<figure class="code-card[^"]*"[\s\S]*?<\/figure>/g)].map((m) => m[0]);
+      const linked = figures.filter((figure) => figure.includes("btn-card-pg"));
+      assert.equal(linked.length, counts[path], `${path}: the playground-linked card count drifted`);
+
+      for (const figure of linked) {
+        const href = /class="btn btn-small btn-card-pg" href="([^"]+)"/.exec(figure)?.[1];
+        assert.ok(href !== undefined, `${path}: a linked card carries no href`);
+        // The base is the page's relative depth to /playground/, and the
+        // query opens with the root file's code param.
+        const base = path === "index.html" ? "playground/?code=" : "../playground/?code=";
+        assert.ok(href.startsWith(base), `${path}: '${href.slice(0, 60)}…' does not open the playground relatively`);
+        const query = new URLSearchParams(href.slice(href.indexOf("?")));
+        const code = query.get("code");
+        assert.ok(code !== null && code !== "", `${path}: a link without a code param`);
+
+        const panes = panesOf(figure);
+        const root = panes.find((pane) => pane.name === "main.rho") ?? panes[0];
+        // A multi-file card's other panes ride the file params, in order.
+        // The one exception is the interop trio below: single-file figures
+        // whose every link opens the whole three-file project (root =
+        // app.rho regardless of which of the three cards the visitor
+        // clicked), so each card carries two file params over its one pane
+        // and the code param names app.rho, not the card's own file.
+        const files = query.getAll("file");
+        const others = panes.filter((pane) => pane !== root);
+        const isTrio = others.length === 0 && files.length > 0;
+        if (!isTrio) {
+          assert.equal(code, root.text, `${path}: a link's ?code= is not the card's own source`);
+          assert.equal(files.length, others.length, `${path}: a multi-file link lost a pane`);
+          for (const [index, entry] of files.entries()) {
+            const separator = entry.indexOf("=");
+            const name = entry.slice(0, separator);
+            const source = entry.slice(separator + 1);
+            assert.equal(name, others[index].name, `${path}: a file param's name drifted`);
+            assert.equal(source, others[index].text, `${path}: a file param's source is not the pane's own`);
+          }
+        } else {
+          assert.ok(
+            /<span class="name">src\//.test(figure),
+            `${path}: a single-file card carries file params outside the vite trio`,
+          );
+        }
+      }
+    }
+
+    // The one honest exclusion, pinned from both sides: the interop page's
+    // extern-carrying rho card shows a Run-shaped demo but takes NO
+    // playground link — the site's run worker binds no `env` externs, so
+    // the playground could not run that program.
+    const interop = pagesWithCards.find((page) => page.path === "interop/index.html");
+    const externCard = interop.html.match(/<figure class="code-card" data-inline data-externs[\s\S]*?<\/figure>/)?.[0];
+    assert.ok(externCard !== undefined, "the interop page lost its extern-carrying card");
+    assert.ok(!externCard.includes("btn-card-pg"), "the extern card must not link the playground");
+    assert.ok(!externCard.includes("btn-run"), "the extern card carries no Run button either");
+
+    // The vite-project trio: every card's link opens the WHOLE three-file
+    // project — the same sources the vite probe compiled at build time —
+    // so any of the three figures gives a visitor the runnable build.
+    const demo = (file) => readFileSync(join(SITE, "interop-demo", file), "utf8");
+    const trioLinks = [...interop.html.matchAll(/btn-card-pg" href="([^"]+)"/g)].map((m) => m[1]);
+    const trioQuery = new URLSearchParams(trioLinks[0].split("?")[1]);
+    assert.equal(decodeURIComponent(trioQuery.get("code")), demo("app.rho"), "the trio's root file is app.rho");
+    const trioFiles = trioQuery.getAll("file");
+    assert.equal(trioFiles.length, 2, "the trio's link carries both helper files");
+    assert.equal(
+      trioFiles.map((entry) => entry.slice(0, entry.indexOf("="))).join(" "),
+      "geometry.rho util.rho",
+    );
+    assert.equal(
+      trioFiles.map((entry) => decodeURIComponent(entry.slice(entry.indexOf("=") + 1))).join("\n\x00\n"),
+      [demo("geometry.rho"), demo("util.rho")].join("\n\x00\n"),
+      "the trio's helper sources are the interop-demo files",
+    );
+    for (const href of trioLinks) assert.equal(href, trioLinks[0], "all three trio cards link the same project");
+
+    // Bilingual parity reaches the affordances: the spec page's zh region
+    // (its lazily imported chunk) carries the same links with the zh label
+    // shipped, the way the fragment's Run buttons do.
+    const assets = join(DIST, "assets");
+    const zhChunkFile = readdirSync(assets).find((name) => name.startsWith("spec-zh") && name.endsWith(".js"));
+    assert.ok(zhChunkFile !== undefined, "no spec-zh chunk");
+    const specZh = readFileSync(join(assets, zhChunkFile), "utf8");
+    const zhLinks = [...specZh.matchAll(/btn-card-pg" href="([^"]+)"/g)].map((m) => m[1]);
+    const specHtml = pagesWithCards.find((page) => page.path === "spec/index.html").html;
+    const enLinks = [...specHtml.matchAll(/btn-card-pg" href="([^"]+)"/g)].map((m) => m[1]);
+    assert.equal(zhLinks.length, counts["spec/index.html"], "the zh region lost a card link");
+    assert.ok(specZh.includes(">在演练场运行</a>"), "the zh region's links do not ship the zh label");
+    assert.deepEqual(zhLinks, enLinks, "the zh region's link hrefs drifted from the English page's");
+  });
+
   it("carries no work-log or status-diary sections", () => {
     for (const page of pagePaths) {
       const html = readFileSync(join(DIST, page), "utf8");
@@ -1009,6 +1152,10 @@ describe("built website", () => {
     assert.ok(gzipKb("landing") < 11, "landing grew past its budget");
     // The docs engine (cards + std fetcher + titles), shared by six pages.
     assert.ok(gzipKb("docs-cards") < 3, "docs-cards grew past its budget");
+    // The cards' copy button (card-tools.ts), shared by the docs pages, the
+    // landing and interop — rollup gave it its own shared chunk (0.58
+    // measured; the playground links themselves ride the HTML, no chunk).
+    assert.ok(gzipKb("card-tools") < 1, "card-tools grew past its budget");
     // The std-unit mapping: the import-spelling mapping, the docs pages'
     // card fetch step and the playground's embedded-sources planner
     // (3.1 measured).
@@ -1038,7 +1185,11 @@ describe("built website", () => {
     // chunk is dominated by nothing (its body rides the HTML).
     // 27 -> 29: the NAV2 wave relocates the landing's tooling section here,
     // its copy dictionary riding the guide chunk (26.7 measured).
-    assert.ok(gzipKb("guide") < 29, "guide grew past its budget");
+    // 29 -> 38: the SITECODE lane's build-time playground links — every
+    // card's bar now carries the `?code=` href in the page body, and the
+    // body rides the route chunk (36.79 measured; sizes are not the goal,
+    // the budget tracks the honest long URLs the affordance costs).
+    assert.ok(gzipKb("guide") < 38, "guide grew past its budget");
     // 29 -> 30: 43-mlp-xor and 44-audio-chain join the gallery payload as
     // sources + titles (29.82 measured with both).
     // 30 -> 31: sizes are not the goal — the titles' prose grew the chunk
@@ -1048,7 +1199,12 @@ describe("built website", () => {
     // measured with both on lane-stdgaps).
     // 35 -> 38: 50-image-from-stdin and 51-audio-from-stdin join the
     // gallery (37.14 measured with both — the media-in pair).
-    assert.ok(gzipKb("examples") < 38, "examples grew past its budget");
+    // 38 -> 67: the SITECODE playground links ride all 51 cards' bodies —
+    // the gallery's examples are the biggest programs on the site, and
+    // their percent-encoded hrefs are the honest cost of the affordance
+    // (65.13 measured; the longest single link is 9.4 KB, well inside what
+    // browsers navigate).
+    assert.ok(gzipKb("examples") < 67, "examples grew past its budget");
     // 29 -> 35: the overview sync joins the page — the SIMD, collection
     // literals, function overloads, doc, formatter and Modules×WASI
     // sections (33.99 measured on lane-specsync; the merged tree rides
@@ -1056,7 +1212,8 @@ describe("built website", () => {
     // 35 -> 36: the import-surface law lands — the reachability-walk
     // preamble, the rho_clock table row and the library-build heal — and
     // the host-clock section the page was missing joins it (35.01
-    // measured on lane-wasideep).
+    // measured on lane-wasideep). The SITECODE links ride its five cards
+    // too and it still holds (35.83 measured).
     assert.ok(gzipKb("spec") < 36, "spec grew past its budget");
     assert.ok(gzipKb("spec-style") < 5, "spec-style grew past its budget");
     // 23 -> 24: the audio and nn units join the generated reference
@@ -1140,7 +1297,10 @@ describe("built website", () => {
     // the wave's Changed tail riding), and the media-in entry joins Added
     // under the same ceiling (measured at its lane base: 85.22 + the entry).
     assert.ok(gzipKb("changelog") < 91, "changelog grew past its budget");
-    assert.ok(gzipKb("interop") < 17, "interop grew past its budget");
+    // 17 -> 18: the SITECODE lane's vite-project trio opens the whole
+    // three-file build through its `?code=` links, whose hrefs ride the
+    // page body in the route chunk (17.47 measured).
+    assert.ok(gzipKb("interop") < 18, "interop grew past its budget");
     // The bilingual bodies (the spec, spec/style and changelog language
     // swap): each zh body rides its own lazily imported chunk — fetched on
     // the first switch, never bundled into the English page chunks above —
@@ -1156,7 +1316,10 @@ describe("built website", () => {
     // changelog zh chunk tracks the notes).
     // 35 -> 36: the zh mirror of the import-surface law and the
     // host-clock section (35.28 measured on lane-wasideep).
-    assert.ok(gzipKb("spec-zh") < 36, "spec-zh grew past its budget");
+    // 36 -> 38: the zh spec region's cards take the same build-time
+    // playground links the English page's do — bilingual parity covers the
+    // affordances (36.11 measured on the SITECODE lane).
+    assert.ok(gzipKb("spec-zh") < 38, "spec-zh grew past its budget");
     // 3 -> 5: the style page's zh body gains the W0203 camelCase bullet and
     // the diagnostic-code allocation law (4.43 measured on the merged tree;
     // the translation waves grew spec/zh/style.md to this drift).
@@ -1170,20 +1333,12 @@ describe("built website", () => {
     // re-tightening with the release consolidation like the EN pin above.
     // 85 -> 88: the same three-entry stack translated (doc-cell fill,
     // bench flow, playground-std; 85.42 measured on the merged tree).
-<<<<<<< HEAD
     // 88 -> 91: the ABI-reset, scalar-append and bilingual-pass entries
     // translate on top (88.41 measured with the full wave riding), leaving
     // room for the positional mirror of the audit and import-law entries
     // that follow. 91 -> 94: the audit, import-law and nn-SIMD-walk
     // mirrors translate on top (91.49 measured on the merged tree).
     assert.ok(gzipKb("changelog-zh") < 94, "changelog-zh grew past its budget");
-=======
-    // 88 -> 91: the chunker's shared-boundary drift measured 88.41 at this
-    // lane's base tip with CHANGELOG.zh.md itself untouched — the same
-    // ceiling the post-wasideep pins carry on master (the EN entry's zh
-    // mirror joins at the merge, positionally).
-    assert.ok(gzipKb("changelog-zh") < 91, "changelog-zh grew past its budget");
->>>>>>> lane-media-in
     // The playground: CodeMirror 6, the language services shared with the
     // LSP, the completion popup, hover, squiggles, rename, quick fixes, the
     // multi-file tab strip, the exports panel and the module readout — the
@@ -2487,6 +2642,64 @@ describe("website in a real browser", () => {
       assert.deepEqual(page.problems, []);
     } finally {
       await page.close();
+    }
+  });
+
+  it("playground: a docs card's ?code= link loads the program, and a project link opens its tabs", { skip }, async () => {
+    // The docs cards' door (SITECODE): the build-time links land on the
+    // playground with the card's program in the query — `code` the root
+    // file, `file=` each further pane — and the playground must adopt it
+    // exactly: the editor holds the source, a multi-file card opens as the
+    // project it shows, and the loaded program runs.
+    const main = "import \"geometry.rho\";\n\nfn main() -> i32 {\n  geometry::triangle(6, 4)\n}\n";
+    const geometry = "pub fn triangle(base: i32, height: i32) -> i32 {\n  base * height / 2\n}\n";
+    const query = `?code=${encodeURIComponent(main)}&file=${encodeURIComponent(`geometry.rho=${geometry}`)}`;
+    const page = await browser.open({ url: `${server.origin}/playground/${query}` });
+    try {
+      await page.waitFor("window.rhoPlayground?.editor !== undefined", 60000);
+      assert.equal(
+        await page.evaluate("window.rhoPlayground.editor.getText()"),
+        main,
+        "the editor must hold the linked root file",
+      );
+      assert.deepEqual(
+        await page.evaluate("window.rhoPlayground.project.files()"),
+        ["main.rho", "geometry.rho"],
+        "the linked project's panes must open as tabs",
+      );
+      await page.waitFor("document.querySelector('#output .value') !== null", 30000);
+      assert.match(
+        await page.evaluate("document.querySelector('#output .value').textContent"),
+        /main\(\) → 12/,
+        "the loaded project must run",
+      );
+      assert.deepEqual(page.problems, []);
+    } finally {
+      await page.close();
+    }
+
+    // A single-file link (the shape every gallery card carries) loads the
+    // same way and runs; the editor holds the query's bytes verbatim.
+    const single = 'fn main() -> i32 {\n  println("from a docs card");\n  5\n}\n';
+    const singlePage = await browser.open({
+      url: `${server.origin}/playground/?code=${encodeURIComponent(single)}`,
+    });
+    try {
+      await singlePage.waitFor("window.rhoPlayground?.editor !== undefined", 60000);
+      assert.equal(await singlePage.evaluate("window.rhoPlayground.editor.getText()"), single);
+      await singlePage.waitFor("document.querySelector('#output .value') !== null", 30000);
+      assert.match(
+        await singlePage.evaluate("document.querySelector('#output .value').textContent"),
+        /main\(\) → 5/,
+      );
+      assert.deepEqual(
+        await singlePage.evaluate("window.rhoPlayground.project.files()"),
+        ["main.rho"],
+        "a single-file link stays a single file",
+      );
+      assert.deepEqual(singlePage.problems, []);
+    } finally {
+      await singlePage.close();
     }
   });
 

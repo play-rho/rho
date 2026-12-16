@@ -82,6 +82,14 @@ export const SHARED_COPY: Copy = {
     "card.stopped": "Stopped: the program did not finish within {seconds} seconds.",
     "card.noCompile": "The program did not compile.",
     "card.compilerError": "The compiler could not be loaded: {error}",
+    // SITECODE lane: the cards' playground affordance (the build-time link's
+    // label, so the language switch rewrites it like every other string) and
+    // the copy button the engines attach at mount.
+    "card.playground": "Run in playground",
+    "card.playground.title": "Open this program in the playground",
+    "card.copy": "Copy",
+    "card.copied": "Copied",
+    "card.copy.manual": "Selected — copy it from the card",
     "common.error": "error",
     "common.warning": "warning",
     "common.objectsAlive": "{count} objects alive",
@@ -133,6 +141,12 @@ export const SHARED_COPY: Copy = {
     "card.stopped": "已停止：程序未能在 {seconds} 秒内运行结束。",
     "card.noCompile": "程序没有编译通过。",
     "card.compilerError": "无法加载编译器：{error}",
+    // SITECODE lane: appended as one contiguous block, matching the en keys above.
+    "card.playground": "在演练场运行",
+    "card.playground.title": "在演练场中打开这个程序",
+    "card.copy": "复制",
+    "card.copied": "已复制",
+    "card.copy.manual": "已选中，请从卡片中复制",
     "common.error": "错误",
     "common.warning": "警告",
     "common.objectsAlive": "{count} 个对象存活",
