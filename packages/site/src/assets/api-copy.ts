@@ -1,10 +1,13 @@
 /**
  * The API reference page's own copy (English + Simplified Chinese): the
- * page title, meta, head, lede and the note around the generated body. The
- * reference body itself — signatures and `///` doc comments — is generated
- * at build time by `rho doc` from the std sources and the compiler's builtin
- * tables, and stays English (it sits beside signatures, like code
- * documentation); the note says so in both languages.
+ * page title, meta, head, lede and the note around the generated body, plus
+ * the few prose fragments the generator emits around the tables (the
+ * builtins section's head and lede, the per-type `methods` label, the
+ * no-exports fallback). The reference body itself — signatures and `///`
+ * doc comments — is generated at build time by `rho doc` from the std
+ * sources and the compiler's builtin tables, and stays English (it sits
+ * beside signatures, like code documentation); the note says so in both
+ * languages.
  */
 
 import type { Copy } from "./i18n.js";
@@ -21,6 +24,12 @@ export const API_COPY: Copy = {
     "api.note":
       "The signatures and descriptions follow the sources' English doc comments; the language switch translates the surrounding page.",
     "api.toc.aria": "Reference sections",
+
+    "api.builtins.path": "the compiler's builtin tables",
+    "api.builtins.lede":
+      "The functions the checker resolves without a declaration, the builtin types, and each type's methods — the same tables the LSP's completions serve to editors, so this page and your editor agree by construction.",
+    "api.methods": "methods",
+    "api.nofns": "This unit exports nothing pub to an importer; its functions serve other units.",
   },
 
   zh: {
@@ -33,5 +42,11 @@ export const API_COPY: Copy = {
       "标准库的完整 API 参考，构建时由 <code>rho doc</code> 从各单元自己的 <code>///</code> 文档注释生成——每个 <code>pub fn</code> 都带精确的签名和描述，内建类型的方法则直接取自编译器的表格。这里的任何内容都不靠手工维护。",
     "api.note": "签名和描述沿用源码中的英文文档注释；语言开关翻译页面框架部分。",
     "api.toc.aria": "参考分区",
+
+    "api.builtins.path": "编译器的内建表格",
+    "api.builtins.lede":
+      "检查器无需声明就能解析的函数、内建类型，以及每个类型的方法——与 LSP 补全提供给编辑器的是同一批表格，因此本页与你的编辑器天然一致。",
+    "api.methods": "的方法",
+    "api.nofns": "这个单元没有向导入方导出任何 pub 项；它的函数服务于其它单元。",
   },
 };

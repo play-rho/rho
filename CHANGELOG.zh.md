@@ -1236,6 +1236,22 @@
   编码器、`bigint` 的十进制构造器——不改动一行源码就骑上这条杠杆。
   13 个单元测试与 3 个 claimcheck 探针钉住命中/拒绝法则、值同一性、
   混合内容累加器上的 ASCII 标志规则，以及 double-main 重入形状。
+
+- 站点余下的文档页完成全双语补齐，语言切换的渲染 bug 一并修掉。
+  `/guide` 的十七个小节、`/interop` 的注释卡片说明（`library.js — 节选`、
+  `app.rho.d.ts — …` 等）与边界表的 `(result)` 单元格、示例画廊的分组
+  文案与每个示例标题——46-picture-ppm 加入画廊时缺了中文标题——std
+  参考的逐单元 `source ↗` 链接，以及 api 页生成的 prose（内建表头与导语、
+  逐类型的 `methods` 标签、无导出回退）现在都随语言切换。十条说明与
+  导语带着自己的 `<code>` 标记走了 textContent 交换（普通 `data-i18n`
+  而非 `data-i18n-html`），所以在 `/interop` 与 `/api` 上切换语言会把
+  字面 `<code>` 标签渲染进页面中部；它们现在按 HTML 交换。漂移钉把
+  本地化的生成内容钉到其来源：每个画廊示例都需要一条 `EXAMPLE_TITLES`
+  条目，其英文等于文件的 `// title:` 头、其中文非空（该钉抓到了
+  22-tuples 的过期条目），且每条 `std.unit.<名字>` 标语必须等于构建
+  从 `std/<名字>.rho` 头解析出的那一行。api 页获得首个浏览器测试；
+  guide、examples、std 与 interop 套件双向切换。api chunk 实测
+  39.26 KB gzip（之前 37.7），上限 39 → 40。
 - spec 页面追上已发布的语言：手工移植的片段补上缺失的六节——SIMD 向量
   （`V128`）、集合字面量与构造器语法糖、函数重载、文档（`rho doc`）、格式化工具
   （`rho fmt`）与模块和 WASI（页面的第 8 节）——每节改编自 `spec/overview.md`，并与

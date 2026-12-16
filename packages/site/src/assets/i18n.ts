@@ -82,6 +82,11 @@ export const SHARED_COPY: Copy = {
     "pg.run": "Run",
     "pg.running": "Running…",
     "pg.panel.exports": "Exports",
+
+    // SITEI18N lane: the generated std and api reference sections label
+    // every unit's GitHub link with this shared word (both pages' copy
+    // layers are page-specific, and one key may live in only one layer).
+    "std.source.link": "source ↗",
   },
 
   zh: {
@@ -123,6 +128,9 @@ export const SHARED_COPY: Copy = {
     "pg.run": "运行",
     "pg.running": "运行中…",
     "pg.panel.exports": "导出",
+
+    // SITEI18N lane: appended as one contiguous block, matching the en key above.
+    "std.source.link": "源码 ↗",
   },
 };
 

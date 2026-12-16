@@ -1560,6 +1560,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   rides the lever with no source change. 13 unit tests and 3 claim-check
   probes pin the fire/refuse law, the value identity, the ASCII-flag rule on
   mixed-content accumulators, and the double-main re-entry shape.
+- The site's remaining doc pages finish the full bilingual pass, and the
+  switch's rendering bugs go with it. `/guide`'s seventeen sections,
+  `/interop`'s annotated card captions (`library.js — excerpt`,
+  `app.rho.d.ts — …`, and friends) and its boundary table's `(result)` cell,
+  the examples gallery's group prose and every example title — 46-picture-ppm
+  had joined the gallery without its Chinese title — the std reference's
+  per-unit `source ↗` links, and the api page's generated prose (the builtins
+  head and lede, the per-type `methods` labels, the no-exports fallback) all
+  swap with the language now. Ten captions and ledes carried their `<code>`
+  markup through a textContent swap (plain `data-i18n` instead of
+  `data-i18n-html`), so switching rendered literal `<code>` tags mid-page on
+  `/interop` and `/api`; they swap as HTML. Drift pins hold the localized
+  generated content to its sources: every gallery example needs an
+  `EXAMPLE_TITLES` entry whose English equals the file's `// title:` header
+  and whose Chinese is nonempty (the pin caught 22-tuples' stale entry), and
+  every `std.unit.<name>` tagline must equal the header the build parses out
+  of `std/<name>.rho`. The api page gains its first browser test; the guide,
+  examples, std and interop suites switch both ways. api chunk 39.26 KB gzip
+  measured (37.7 before), ceiling 39 → 40.
 - The spec page catches up with the shipped language: the hand-ported fragment gains the
   six sections it lacked — SIMD vectors (`V128`), collection literals and constructor
   sugar, function overloads, documentation (`rho doc`), the formatter (`rho fmt`) and

@@ -25,6 +25,7 @@ import { SPEC_COPY } from "../src/assets/spec-copy.ts";
 import { STYLE_COPY } from "../src/assets/style-copy.ts";
 import { CHANGELOG_COPY } from "../src/assets/changelog-copy.ts";
 import { API_COPY } from "../src/assets/api-copy.ts";
+import { EXAMPLE_TITLES } from "../src/assets/example-titles-data.ts";
 
 const SITE = fileURLToPath(new URL("../", import.meta.url));
 const DIST = join(SITE, "dist");
@@ -387,6 +388,71 @@ describe("built website", () => {
         enCount,
         `CHANGELOG.zh.md's ${enRelease} section ${index} carries ${zhCount} top-level bullets ` +
           `against the English ${enCount} — sync the translation before it misaligns the merge`,
+      );
+    }
+  });
+
+  it("the localized example titles and the std taglines stay in step with their sources", () => {
+    // SITEI18N drift pins — the markdown-translation pattern applied to the
+    // two copy surfaces that localize generated content:
+    // - Every example the gallery (and the playground's dropdown) shows —
+    //   playgroundExamples, examples/ proper — must carry an EXAMPLE_TITLES
+    //   entry whose `en` equals the file's own `// title:` header and whose
+    //   `zh` is nonempty. A new example, or an English retitle, fails here
+    //   until the map moves with it and carries its Chinese — the fallback
+    //   (`exampleTitle` returns the header verbatim) exists so a malformed
+    //   entry can never hide an example, never so a title can ship
+    //   untranslated. (This is the pin 46-picture-ppm slipped past: the
+    //   example joined the gallery without its zh title.) The bench
+    //   examples stay out: the landing's benchmark table names them by
+    //   file, and no surface localizes their titles.
+    // - Every unit's `std.unit.<name>` English tagline must equal the
+    //   tagline prepare.mjs parses out of std/<name>.rho's header (the
+    //   parse below mirrors stdUnitsHtml's). The generated /std HTML ships
+    //   that parsed text, and the docs engine replaces it with the
+    //   dictionary's value at hydration — a drift would flash the header's
+    //   English and then settle into a stale paraphrase, on every unit
+    //   section at once. The layer parity and non-emptiness tests above
+    //   keep the Chinese side of each key honest.
+    for (const example of playgroundExamples) {
+      const entry = EXAMPLE_TITLES[example.file];
+      assert.ok(entry !== undefined, `example '${example.file}' has no bilingual title entry`);
+      assert.equal(
+        entry.en,
+        example.title,
+        `example '${example.file}'s English title drifted from its // title: header`,
+      );
+      assert.ok(
+        entry.zh.trim().length > 0,
+        `example '${example.file}' has no Chinese title to switch to`,
+      );
+    }
+    const taglineOf = (unit) => {
+      const lines = readFileSync(join(SITE, "..", "..", "std", `${unit}.rho`), "utf8").split("\n");
+      const header = /^\/\/ (.+?) — (.+)$/.exec(lines[0] ?? "");
+      if (header === null || header[1] !== unit) return undefined;
+      let tagline = header[2];
+      for (
+        let j = 1;
+        j < 3 && j < lines.length && lines[j].startsWith("// ") && !/[.!?]["']?$/.test(tagline);
+        j++
+      ) {
+        tagline += ` ${lines[j].slice(3).trim()}`;
+      }
+      if (!/[.!?]["']?$/.test(tagline)) {
+        const cut = tagline.search(/[.!?]["']?\s/);
+        if (cut > 0) tagline = tagline.slice(0, cut + 1);
+      }
+      return tagline;
+    };
+    for (const unit of STD_UNITS) {
+      const parsed = taglineOf(unit);
+      assert.ok(parsed !== undefined, `std/${unit}.rho lost its '// <unit> — …' tagline header`);
+      assert.equal(
+        STD_COPY.en[`std.unit.${unit}`],
+        parsed,
+        `std.unit.${unit}'s English tagline drifted from std/${unit}.rho's header — ` +
+          "sync the copy layer (and its Chinese) before the page flashes the old wording",
       );
     }
   });
@@ -940,7 +1006,12 @@ describe("built website", () => {
     // 39 -> 43: the doc-cell fill lands — every pub item's /// run rides
     // the reference now (checked's 22 arithmetic laws, the error structs
     // and value shapes of json/time/wav/text and friends; 41.26 measured
-    // on lane-doccells).
+    // on lane-doccells). The generated reference's own prose joined the
+    // language switch in the same window — every unit section's source
+    // link, the builtins section's head and lede, the per-type `methods`
+    // labels and the no-exports fallback now carry data-i18n attributes
+    // in the page data (39.26 measured on lane-sitei18n before the doc
+    // fill landed).
     assert.ok(gzipKb("api") < 43, "api grew past its budget");
     // The benchmarks page: its route chunk carries the page's copy
     // dictionary plus the bench.json payload (the generated body HTML, the
@@ -1146,6 +1217,37 @@ describe("website in a real browser", () => {
           `${card.name}: expected main() → ${want}, got ${card.output}`,
         );
       }
+      // The language switch translates the page's prose end to end — head,
+      // section headings and body paragraphs — while the programs and the
+      // cards' file names stay. Switching back restores the English.
+      await page.click(".lang-btn[data-lang-choice='zh']");
+      await page.waitFor("document.documentElement.lang === 'zh-CN'");
+      assert.equal(
+        await page.evaluate("document.querySelector('#variables h2').textContent"),
+        "变量与类型",
+        "the first section's heading does not read Chinese",
+      );
+      assert.match(
+        await page.evaluate("document.querySelector('#variables h2 + p').textContent"),
+        /绑定一个名字就不再变/,
+        "the first section's body does not read Chinese",
+      );
+      assert.match(
+        await page.evaluate("document.querySelector('.page-head .lede').textContent"),
+        /十七个小节/,
+        "the guide lede does not read Chinese",
+      );
+      assert.equal(
+        await page.evaluate("document.querySelector('#variables .name').textContent"),
+        "variables.rho",
+        "the card's file name must stay",
+      );
+      await page.click(".lang-btn[data-lang-choice='en']");
+      await page.waitFor("document.documentElement.lang === 'en'");
+      assert.equal(
+        await page.evaluate("document.querySelector('#variables h2').textContent"),
+        "Variables and types",
+      );
       assert.deepEqual(page.problems, []);
     } finally {
       await page.close();
@@ -1186,11 +1288,38 @@ describe("website in a real browser", () => {
       await page.click(".lang-btn[data-lang-choice='zh']");
       await page.waitFor("document.documentElement.lang === 'zh-CN'");
       const zhTitles = await page.evaluate(
-        "[...document.querySelectorAll('[data-example-title]')].map((node) => node.textContent)",
+        "[...document.querySelectorAll('[data-example-title]')].map((node) => [node.dataset.exampleTitle, node.textContent])",
       );
-      assert.ok(zhTitles.includes("斐波那契"), "the Chinese titles replace the English ones");
+      assert.ok(
+        zhTitles.some(([file, text]) => file === "01-fibonacci.rho" && text === "斐波那契"),
+        "the Chinese titles replace the English ones",
+      );
+      // Every title the switch lands on must differ from the file's English
+      // header title — a missing (English-fallback) entry reads exactly as
+      // the pre-switch heading, which is the leak this page once shipped
+      // (46-picture-ppm joined the gallery without its zh entry).
+      for (const [file, text] of zhTitles) {
+        assert.notEqual(
+          text,
+          examples.get(file).title,
+          `the zh view keeps the English title for '${file}' — add its entry to example-titles.ts`,
+        );
+      }
+      // The prose swaps with the titles: group heading and lede.
+      assert.match(
+        await page.evaluate("document.querySelector('section.examples-group h2').textContent"),
+        /第一步/,
+      );
+      assert.match(
+        await page.evaluate("document.querySelector('section.examples-group h2 + p').textContent"),
+        /最短导览/,
+      );
       await page.click(".lang-btn[data-lang-choice='en']");
       await page.waitFor("document.documentElement.lang === 'en'");
+      assert.equal(
+        await page.evaluate("document.querySelector('section.examples-group h2').textContent"),
+        "First steps",
+      );
       assert.deepEqual(page.problems, []);
     } finally {
       await page.close();
@@ -1226,8 +1355,109 @@ describe("website in a real browser", () => {
         "document.querySelector('[data-std-unit=\"json\"]').textContent",
       );
       assert.match(zhTagline, /JSON 解析器/, "the Chinese tagline replaces the generated English one");
+      // Every unit's tagline lands in Chinese — one stale or English
+      // fallback would leave a section untranslated mid-page.
+      const zhTaglines = await page.evaluate(
+        "[...document.querySelectorAll('[data-std-unit]')].map((node) => node.textContent)",
+      );
+      assert.equal(zhTaglines.length, 34, "every unit section shows a tagline");
+      for (const tagline of zhTaglines) {
+        assert.match(tagline, /\p{Script=Han}/u, `a unit tagline stayed English: ${tagline}`);
+      }
+      // The page's own prose swaps too.
+      assert.match(
+        await page.evaluate("document.querySelector('.page-head .lede').textContent"),
+        /34 个/,
+        "the std page lede does not read Chinese",
+      );
+      const zhSourceLinks = await page.evaluate(
+        "[...document.querySelectorAll('a.std-source')].map((a) => a.textContent)",
+      );
+      assert.ok(zhSourceLinks.length === 34, "one source link per unit");
+      assert.ok(
+        zhSourceLinks.every((text) => text === "源码 ↗"),
+        "the generated source links read Chinese",
+      );
       await page.click(".lang-btn[data-lang-choice='en']");
       await page.waitFor("document.documentElement.lang === 'en'");
+      assert.equal(
+        await page.evaluate("document.querySelector('[data-std-unit=\"json\"]').textContent"),
+        STD_COPY.en["std.unit.json"],
+        "switching back restores the English tagline",
+      );
+      assert.deepEqual(page.problems, []);
+    } finally {
+      await page.close();
+    }
+  });
+
+  it("api page: the switch translates the prose around the tables, and the tables stay English", { skip }, async () => {
+    const page = await browser.open({ url: `${server.origin}/api/` });
+    try {
+      await page.waitFor("document.documentElement.dataset.i18nReady === 'true'");
+      // The generated body: one section per unit plus builtins (the static
+      // suite pins the exact set); the translatable prose sits around the
+      // tables.
+      assert.equal(
+        await page.evaluate("document.querySelectorAll('section.std-unit').length"),
+        35,
+        "the api page carries one section per unit plus builtins",
+      );
+      await page.click(".lang-btn[data-lang-choice='zh']");
+      await page.waitFor("document.documentElement.lang === 'zh-CN'");
+      assert.match(
+        await page.evaluate("document.querySelector('.page-head .lede').textContent"),
+        /完整 API 参考/,
+        "the api lede does not read Chinese",
+      );
+      assert.equal(
+        await page.evaluate(
+          "document.querySelector('.page-head .lede').textContent.includes('<code>')",
+        ),
+        false,
+        "the swapped-in lede rendered its markup as literal text",
+      );
+      assert.match(
+        await page.evaluate("document.querySelector('.page-note').textContent"),
+        /英文文档注释/,
+        "the English-doc-comments note does not read Chinese",
+      );
+      assert.equal(
+        await page.evaluate("document.querySelector('#u-builtins .std-path').textContent"),
+        "编译器的内建表格",
+      );
+      assert.match(
+        await page.evaluate("document.querySelector('#u-builtins > .std-desc').textContent"),
+        /同一批表格/,
+        "the builtins section's lede does not read Chinese",
+      );
+      // The per-type method headings read "string 的方法" and friends.
+      const methodHeads = await page.evaluate(
+        "[...document.querySelectorAll('h4.api-methods')].map((h) => h.textContent)",
+      );
+      assert.ok(methodHeads.length >= 5, `the builtins sections list their type methods (${methodHeads.length})`);
+      for (const head of methodHeads) {
+        assert.match(head, /的方法/, `a methods heading stayed English: ${head}`);
+      }
+      // The symbol tables themselves stay English — the note above says so.
+      const builtinsTable = await page.evaluate(
+        "document.querySelector('#u-builtins .std-table').textContent",
+      );
+      assert.match(builtinsTable, /fn print\(value\) -> unit/, "the builtins table must stay English");
+      const sourceLinks = await page.evaluate(
+        "[...document.querySelectorAll('a.std-source')].map((a) => a.textContent)",
+      );
+      assert.equal(sourceLinks.length, 34, "one source link per unit section (builtins ships none)");
+      assert.ok(
+        sourceLinks.every((text) => text === "源码 ↗"),
+        "the generated source links read Chinese",
+      );
+      await page.click(".lang-btn[data-lang-choice='en']");
+      await page.waitFor("document.documentElement.lang === 'en'");
+      assert.equal(
+        await page.evaluate("document.querySelector('#u-builtins .std-path').textContent"),
+        "the compiler's builtin tables",
+      );
       assert.deepEqual(page.problems, []);
     } finally {
       await page.close();
@@ -1840,12 +2070,50 @@ describe("website in a real browser", () => {
         " → 329",
       );
 
-      // The language switch relabels the demo chrome.
+      // The language switch relabels the demo chrome, swaps the page prose,
+      // and translates the code cards' annotated captions — the boundary
+      // table's cells and the generated code stay.
       await page.click(".lang-btn[data-lang-choice='zh']");
       await page.waitFor("document.documentElement.lang === 'zh-CN'");
       assert.match(await page.evaluate("document.querySelector('#demo-run').textContent"), /编译/);
+      assert.match(
+        await page.evaluate("document.querySelector('.page-head .lede').textContent"),
+        /都成为 wasm 导出/,
+        "the interop lede does not read Chinese",
+      );
+      assert.match(
+        await page.evaluate("document.querySelector('.page-head .lede').innerHTML"),
+        /<code>/,
+        "the swapped-in lede must keep its inline code markup",
+      );
+      assert.equal(
+        await page.evaluate(
+          "document.querySelector('[data-i18n=\"interop.card.glue.excerpt\"]').textContent",
+        ),
+        "library.js — 节选",
+        "the excerpt card's caption does not read Chinese",
+      );
+      assert.equal(
+        await page.evaluate(
+          "document.querySelector('[data-i18n=\"boundary.unit.result\"]').textContent",
+        ),
+        "（结果）",
+      );
+      assert.equal(
+        await page.evaluate(
+          "document.querySelector('[data-i18n-html=\"native.cli.caption\"]').textContent.includes('<code>')",
+        ),
+        false,
+        "a markup-bearing caption rendered its tags as literal text",
+      );
       await page.click(".lang-btn[data-lang-choice='en']");
       await page.waitFor("document.documentElement.lang === 'en'");
+      assert.equal(
+        await page.evaluate(
+          "document.querySelector('[data-i18n=\"interop.card.glue.excerpt\"]').textContent",
+        ),
+        "library.js — excerpt",
+      );
       assert.deepEqual(page.problems, []);
     } finally {
       await page.close();
