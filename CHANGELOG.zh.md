@@ -1122,6 +1122,28 @@
 
 ### 变更
 
+- 标准库的 API 文档补齐并钉住不再回退。经 `rho doc` 自己的生成器逐格清点：
+  34 个单元共 517 个顶层 pub 格子，其中 25 个单元的 65 格为空——`std/checked`
+  的整个算术面（22 个函数：两种宽度的 checked、wrapping、saturating 形式，
+  每个都写明确切的溢出法则）、编解码器与解析器的错误形状（`Base64Err`、
+  `HexErr`、`BioErr`、`InflateErr`、`CsvErr`、`IniErr`、`ParseErr`、`JErr`、
+  `WavErr`、`TimeErr`、`Utf16Err`、`Latin1Err`，以及 `ImageErr` 与 `NnErr`
+  两个枚举）、值形状（`Json`/`Member`、`Deque`/`Pop`、`Heap`/`Popped`、
+  `Omap`、`Gen`/`Report`、`Xo`/`Gauss2`/`Shuffled`、`Duration`/`Civil`、
+  `WavData`、`BitW`、`Bitset`、`Instant`、`BenchResult`、`Spec`、`Suite`、
+  `Utf8Err`、`Utf8Feed`、`Utf8Fed`），还有两个从未写文档的函数
+  （`text::compare` 与 `bytesio::loadBE`）。现在每个格子都带着文档化单元
+  风格的精确 `///` 段——位置逐一写明（字节偏移、字符索引、1 起算的
+  行/列、询问处的光标），溢出与拒绝法则与实现一一对应——其中大半是从
+  早已悬在声明上方、生成器却从未读过的朴素 `//` 注释里原样提升的。
+  `rho doc` 顺带闭合清点暴露的唯一渲染缺口：trait 与 impl 的方法现在
+  带自己的 `doc` 字段（对站点消费的 JSON 纯增量；markdown 渲染把方法的
+  段落作为缩进续行放在其签名条目之下）。完备性由
+  `tools/std-doc.test.mjs` 钉住：它对每个 std 单元跑生成器，任何
+  pub 面空文档格子都会失败并列出全部违规者（显式豁免清单为空、过期
+  条目会被拒绝，所以跳过必须写注释、绝不静默）。api chunk 预算跟上
+  参考文档的新载荷（实测 41.26 KB gzip，上限 43）。
+
 - spec 页面追上已发布的语言：手工移植的片段补上缺失的六节——SIMD 向量
   （`V128`）、集合字面量与构造器语法糖、函数重载、文档（`rho doc`）、格式化工具
   （`rho fmt`）与模块和 WASI（页面的第 8 节）——每节改编自 `spec/overview.md`，并与
