@@ -11,6 +11,20 @@
       <div class="pg-col">
         <span class="label" id="file-name" data-i18n="pg.file.source">rho source</span>
         <div class="pg-tabs" id="file-tabs" role="tablist" aria-label="Project files" data-i18n-attr="aria-label:pg.tabs.aria"></div>
+        <!-- The program input (stdin): an input belongs beside the editor it
+             feeds, clearly labeled — not among the topbar's buttons. The
+             engine wires it up (and relabels it on a language switch). -->
+        <div class="pg-stdin">
+          <label class="label" for="stdin" data-i18n="pg.stdin">program input (stdin)</label>
+          <textarea
+            id="stdin"
+            rows="2"
+            placeholder="program input (stdin)"
+            aria-label="program input (stdin)"
+            data-i18n-attr="placeholder:pg.stdin;aria-label:pg.stdin"
+            spellcheck="false"
+          ></textarea>
+        </div>
         <div class="editor" id="editor" aria-label="rho source code"></div>
       </div>
       <div class="pg-side">
@@ -46,7 +60,7 @@
       </div>
     </div>
     <p class="pg-hint" data-i18n-html="pg.hint">
-      A program exports <code>main</code>; its return value is the result. Diagnostics update as you
+      Diagnostics update as you
       type, and nothing runs until you press Run. <kbd>Ctrl</kbd>+<kbd>Enter</kbd>
       (<kbd>⌘</kbd>+<kbd>Enter</kbd> on macOS) runs the program, typing offers completions
       automatically, and resting the mouse on a name shows its type. <kbd>F2</kbd> renames the
@@ -56,7 +70,8 @@
       Multiple files share one project: add a tab, import it with
       <code>import "name.rho";</code>, and Run compiles them together — the file marked
       <em>main</em> owns <code>main()</code>. The tab strip's std picker adds a std unit's
-      import in one click.
+      import in one click. A run whose output is a picture (PPM/PGM) or a sound (WAV) shows
+      the picture or a player instead of raw bytes.
     </p>
     <noscript><p class="pg-hint" data-i18n="pg.noscript">The playground needs JavaScript: the compiler runs in your browser.</p></noscript>
   </main>

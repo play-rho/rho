@@ -55,6 +55,7 @@ import { exampleTitle } from "./example-titles.js";
 import { ensureStdImports, STD_UNITS, type StdFetchFailure } from "./std-units.js";
 import { runExportInWorker } from "./export-runner.js";
 import { DEFAULT_LIMIT_MS, runInWorker } from "./runner.js";
+import { detectMedia, renderMedia, resetMediaView, trailingText } from "./pg-media.js";
 import { PG_COPY } from "./pg-copy.js";
 import {
   initialLang,
@@ -146,8 +147,10 @@ export function mountPlayground(examples: PlaygroundExample[]): void {
 
   /**
    * Program input (stdin): the bytes a program's readLine() calls receive,
-   * served as one chunk followed by end of input. The textarea renders in
-   * the topbar (the React shell); the engine only reads and relabels it.
+   * served as one chunk followed by end of input. The textarea sits in the
+   * editor column of the page's own fragment (an input belongs beside the
+   * editor it feeds, not among the topbar's buttons); the engine reads and
+   * relabels it.
    */
   const stdin = byId<HTMLTextAreaElement>("stdin");
   stdin.spellcheck = false;
@@ -731,11 +734,26 @@ export function mountPlayground(examples: PlaygroundExample[]): void {
   }
 
   function show(result: RunResult, diagnostics: readonly LocatedDiagnostic[]): void {
+    // A run whose stdout BEGINS with a recognized media header (PPM/PGM
+    // picture, RIFF/WAVE sound) renders as media, not as a text dump; the
+    // structured payload is detected from the printed string on the page
+    // (pg-media.ts documents the byte rule). Anything else — or anything
+    // malformed after the magic — keeps the plain text view, silently.
+    const media =
+      result.ok && result.printed !== undefined ? detectMedia(result.printed) : undefined;
+    resetMediaView();
     output.classList.remove("is-empty", "is-error");
     setDynamic(output, "");
     if (result.ok) {
-      // What the program printed comes first, then what main() returned.
-      if (result.printed !== undefined) {
+      // What the program printed comes first — as media when the format
+      // matches, as text otherwise — then what main() returned.
+      if (media !== undefined) {
+        output.append(renderMedia(media));
+        const tail = trailingText(result.printed ?? "", media.end);
+        if (tail.trim() !== "") {
+          output.append(el("span", "printed", tail.endsWith("\n") ? tail : `${tail}\n`));
+        }
+      } else if (result.printed !== undefined) {
         output.append(el("span", "printed", result.printed.endsWith("\n") ? result.printed : `${result.printed}\n`));
       }
       output.append(
@@ -1130,6 +1148,7 @@ export function mountPlayground(examples: PlaygroundExample[]): void {
         file: example.file,
         output: output.textContent ?? "",
         diagnostics: diagnosticsList.textContent ?? "",
+        media: output.querySelector(".pg-media")?.getAttribute("data-kind") ?? "",
       });
     }
 

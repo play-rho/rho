@@ -8,6 +8,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- The playground's media view. A run whose captured stdout begins with a
+  PPM (P6) or PGM (P5) header renders as a picture on a canvas — the
+  header parsed per the spec (whitespace and comments between tokens,
+  any maxval, 8- and 16-bit samples), the raster rebuilt into RGBA
+  client-side — and a run beginning with a RIFF/WAVE header gets a
+  native audio player over the bytes. Detection keys on the output
+  format alone, never on a particular example; anything else, or a
+  header that breaks after the magic, keeps the plain text view
+  silently. The byte route a rho program writes binary through is the
+  `byte as char` cast, whose Latin-1 characters the page's UTF-8 decode
+  hands back one to one; a picture larger than 16 megapixels is
+  subsampled at parse time (the full buffer never exists) and the
+  caption says so. Gallery example 46-picture-ppm prints one; the site
+  browser tests drive a high-byte PPM (pixel-exact readback) and a
+  `std/wav` sound end to end.
 - **SIMD** — the language's first vector capability. A new primitive type
   `V128` (a pure 16-byte value like `f64`, never on the heap) reaches the
   whole pipeline: splat constructors, the f32x4 arithmetic family
@@ -1280,6 +1295,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   stays invisible (the mtime-keyed law's blind spot, pinned as-is), a
   rename re-analyzes into cannot-resolve; std/json's truncated-`\u`
   escape pins its `bad \u escape@3` position through the driver.
+- The playground's program input (stdin) moved out of the topbar's
+  button row into the editor column — a labeled strip between the tab
+  bar and the editor, where it feeds — and the page hint's redundant
+  "a program exports main" sentence is gone (the Result panel's
+  `main() → value` line and the exports panel's own empty state already
+  say what a program is). The Exports panel is unchanged.
 - Audit round-2 std cleanups, behavior-identical and driver-pinned:
   fmt and props cut through std/text's substring (private copies
   deleted; fmt's unused-import dce bound moves 400 -> 700, measured
