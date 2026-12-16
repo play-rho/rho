@@ -1084,8 +1084,13 @@ root file is the module's public surface:
   a mismatched module (`RhoAbiMismatch`) instead of misreading its memory.
 
 A library build — no `main` anywhere — exports its `pub fns` and those helpers
-and nothing else: no `_start`, and no WASI imports at all, so it instantiates
-from the empty import object.
+and nothing else: no `_start`, and no `proc_exit` (a library is not a program;
+nothing runs by itself). What it imports is decided by the same reachability
+walk as a program's, with the pub surface as the roots: a pure
+library instantiates from the empty import object, and a pub fn that prints,
+reads or calls a host extern brings exactly the import it needs (pinned in the
+probe's parity leg: a printing pub fn carries `fd_write`, a clock-reading one
+carries `rho_clock.*`); the table below states the walk.
 
 Because every import — std included — resolves at compile time, a std-using
 program is not a special case downstream: its import section names only the
@@ -1097,16 +1102,27 @@ flow through `rho run`/`rho test --wasmtime` on std-importing sources.
 
 ### What a module imports
 
-The import section names only what the module's shape actually needs, all of it
-`wasi_snapshot_preview1` unless the source declares otherwise:
+One reachability walk decides every row of the import table. The roots are
+`main` for a program build and the root file's `pub fns` for a library build;
+each import appears exactly when a reachable function needs it, and nothing
+else ever enters the section. All of it is `wasi_snapshot_preview1` unless the
+source declares otherwise:
 
 | import | when |
 |---|---|
-| `proc_exit` | `main` returns a status (`-> i32` or `-> i64`); the `_start` wrapper relays it |
-| `fd_write` | the program prints (`print`/`println`/`eprint`/`eprintln`) |
-| `fd_read` | the program reads (`readLine()`) |
-| `rho.oom` | **only** a module built with `oom = "hook"` — a non-standard, opt-in import |
-| `(module, field)` per `extern` | the source declared `extern "env" fn ...;` — never WASI |
+| `proc_exit` | a program's `main` returns a status (`-> i32` or `-> i64`); the `_start` wrapper relays it. Never in a library build |
+| `fd_write` | a reachable function prints (`print`/`println`/`eprint`/`eprintln`) — program or library alike |
+| `fd_read` | a reachable function reads (`readLine()`) |
+| `rho.oom` | **only** built `oom = "hook"` with allocation reachable — a non-standard, opt-in import |
+| `rho_clock.*` | **only** a reachable clock extern — std/clock's pair (`monotonicMs`/`wallEpochMs`, spelled `clock::`-qualified when declared in an imported unit); hosts provide the pair or refuse the module naming it, the loud refusal every extern gives |
+| `(module, field)` per reachable `extern` | the source declared `extern "env" fn ...;` **and** a call reaches it — a dead extern contributes nothing; never WASI |
+
+The same walk answers the edge cases, and the probe's parity leg pins each
+shape by name: a program that imports std/clock but never calls it carries no
+clock import at all; stdin and the clock together ride one module whose section
+holds `fd_read`, `fd_write`, `proc_exit` and the clock pair; a `--lib` build
+with a reachable clock extern keeps the clock import while `proc_exit` stays
+gated off with the rest of the program surface.
 
 The default out-of-memory report needs no import: the module fills its trap
 record and traps, the way any other runtime failure reports. `oom = "hook"` is
@@ -1155,7 +1171,15 @@ times batches of a closure over that reading. Which hosts provide the pair:
 The purity holds as for any extern: only a source whose REACHABLE externs
 name `rho_clock` carries the import, so a program that never reads the clock
 instantiates with no clock group on any host, and a module that imports
-std/clock without calling it carries nothing.
+std/clock without calling it carries nothing. The whole matrix rides one
+multi-unit program in the probe's parity leg (std/clock + std/bench + a
+std-only unit + a user unit): its import section names the clock pair plus the
+two WASI calls its shape needs, and the same bytes answer the identical stdout
+under `rho run`'s built-in group, `--extern rho_clock=<table>`, plain node:wasi
+with the group merged by hand, and the site's run worker — while the engines
+that cannot link host functions (`wasmtime run`, `rho run --wasmtime`) refuse
+it naming the pairs, and the exact table values flow identically through the
+CLI's mapping and a hand-merged group.
 
 ### The browser recipe
 

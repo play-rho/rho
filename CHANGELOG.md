@@ -2190,6 +2190,36 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   zero-bytes-if-unused law — and the demo table follows as the tools layer it
   became, with demo/README.md rewritten around the current layout and the tool
   READMEs pointing at the std units instead of their deleted local copies.
+- The import-surface law is stated where the story is sold, and the one
+  program-every-host claim is measured, not asserted. The spec's Modules×WASI
+  section now leads "What a module imports" with the law the emitter implements
+  — one reachability walk from the roots (`main` for a program, the root
+  `pub fns` for a library) decides every import row — and the table carries
+  the cases the old prose left vague: `proc_exit` never in a library build,
+  `fd_write`/`fd_read` for a reachable print/read in programs and libraries
+  alike, `rho.oom` only hook-built with allocation reachable, `rho_clock.*`
+  only for a reachable clock extern, and one `(module, field)` entry per
+  extern a call actually reaches — a dead extern contributes nothing. The
+  wrong "a library build has no WASI imports at all" claim is healed: a
+  printing pub fn carries `fd_write`, a clock-reading one `rho_clock.*`
+  (both pinned); `/spec`'s section 8 catches up in the same breath — the
+  table rows, the walk preamble and the host-clock section the page was
+  missing altogether, zh mirrors riding positionally. The proof is the
+  probe's new parity leg: one multi-unit program (std/clock + std/bench +
+  std/json + a user unit, five rho files) compiles once, its import set is
+  compared name-for-name (the `rho_clock.clock::` pair + `fd_write` +
+  `proc_exit`), and the same bytes answer the identical stdout under `rho
+  run`'s built-in clock, `--extern rho_clock=<table>`, plain node:wasi with
+  the group merged by hand (exact table values flowing identically through
+  both mappings), the site's run worker via the playground core entries
+  (`executeProgram`/`callRhoExport`), and a raw `instantiateRho` embedder —
+  while `wasmtime run` and `rho run --wasmtime` refuse the module naming the
+  pairs. The edge shapes pin the law at its edges: `rhoClockGroupFor` binds
+  exactly the section's fields and answers `undefined` for a clock-free
+  module; stdin and the clock ride one module carrying both groups; a `--lib`
+  build keeps its reachable clock extern with `proc_exit` gated off. The
+  probe grows 63 to 91 checks, all green. The spec and spec-zh chunk budgets
+  track the page heal (35.01 / 35.28 KB gzip measured, 36 allowed).
 
 ### Fixed
 
