@@ -1617,6 +1617,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- The std sources spell their bit work through the compiler's integer
+  bit intrinsics wherever the old form was an exact hand emulation of
+  one: `std/bitset::count` drops its SWAR expansion for one `popcount`
+  per word; `std/hash`'s CRC-32 table/register steps, CRC-64's register
+  byte, XXH64's avalanche shifts and SipHash's round rotations become
+  `shr_u`/`rotl` calls, and the shift-shift-or helper (`xxhRotl`) goes
+  away — every shift amount is a literal in 1..63, so the one-instruction
+  forms are exact; `std/random`'s splitmix64 xor-shifts, the f64
+  extraction and the mulhi 32-bit halves become `shr_u`, the xoshiro
+  output rotations become `rotl` (both shift-shift-or helpers gone, one
+  spelling left); and the byte writers across `bytesio`, `wav`,
+  `image`, `inflate` and `base64` push `shr_u(k)` extractions where they
+  used to push `x >> k & 0xFF` (each store keeps the low 8 bits, so the
+  bytes are identical). Digests, streams and generated files are pinned
+  unchanged by the existing suites — the fixed xoshiro sequence, the
+  XXH64/CRC-64 check values, the round-tripped codecs — with one
+  `popcount` or `shr_u` now one wasm instruction where a multi-instruction
+  idiom ran before.
 - Every runnable rho code card on the site opens in the playground, and
   the documentation pages read like documentation. Each card's bar carries
   a build-time "Run in playground" affordance — guide, examples gallery,

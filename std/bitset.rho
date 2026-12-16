@@ -75,14 +75,13 @@ pub fn allocatedWords(s: Bitset) -> i32 {
   s.words.len()
 }
 
-/// Number of set bits (population count), SWAR per word — the classic
-/// count-bits-in-2-and-4-fields transformation, exact for every i64 word.
-/// O(words).
+/// Number of set bits (population count), one `popcount` intrinsic per
+/// word (a single wasm instruction). O(words).
 pub fn count(s: Bitset) -> i32 {
   let mut total = 0;
   let mut i = 0;
   while i < s.words.len() {
-    total += popcount(s.words[i]);
+    total += s.words[i].popcount() as i32;
     i += 1;
   }
   total
@@ -266,7 +265,10 @@ pub fn complement(a: Bitset) -> Bitset {
 }
 
 /// The set indices in ASCENDING order, as a NEW array — the iteration story
-/// of this module.
+/// of this module. The plain 64-step scan per nonzero word is the measured
+/// winner over a ctz/clear-lowest walk except at very sparse fills (the
+/// walk chains a dependent ctz per set bit; the scan pipelines), so this
+/// keeps the simple loop.
 pub fn bits(s: Bitset) -> Array[i32] {
   let out: Array[i32] = Array.new();
   let mut w = 0;
@@ -300,16 +302,4 @@ fn trim(s: Bitset) {
   while s.words.len() > 0 && s.words[s.words.len() - 1] == 0 {
     s.words.pop();
   }
-}
-
-// Population count of one word (see count).
-fn popcount(w: i64) -> i32 {
-  let m1 = 0x5555555555555555i64;
-  let m2 = 0x3333333333333333i64;
-  let m4 = 0x0F0F0F0F0F0F0F0Fi64;
-  let h01 = 0x0101010101010101i64;
-  let mut x = w - (w >> 1 & m1);
-  x = (x & m2) + (x >> 2 & m2);
-  x = x + (x >> 4) & m4;
-  (x * h01 >> 56 & 0x7F) as i32
 }
