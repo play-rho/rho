@@ -11,6 +11,7 @@ import { generateModuleDeclarations } from "../packages/vite-plugin/dist/index.j
 import { listExamples } from "./examples.mjs";
 import { SHARED_COPY } from "../packages/site/src/assets/i18n.ts";
 import { LANDING_COPY } from "../packages/site/src/assets/landing-copy.ts";
+import { BENCH_COPY } from "../packages/site/src/assets/bench-copy.ts";
 import { PG_COPY } from "../packages/site/src/assets/pg-copy.ts";
 import { INTEROP_COPY } from "../packages/site/src/assets/interop-copy.ts";
 import { GUIDE_COPY } from "../packages/site/src/assets/guide-copy.ts";
@@ -146,6 +147,7 @@ const PAGES = [
   { path: "interop/index.html", layers: [SHARED_COPY, INTEROP_COPY] },
   { path: "examples/index.html", layers: [SHARED_COPY, EXAMPLES_COPY] },
   { path: "std/index.html", layers: [SHARED_COPY, STD_COPY] },
+  { path: "bench/index.html", layers: [SHARED_COPY, BENCH_COPY] },
 ];
 
 describe("site docs: the pages only show code that is real", () => {
@@ -512,7 +514,7 @@ describe("site docs: the pages only show code that is real", () => {
     // Same key registered twice would silently shadow; the dictionaries are
     // hand-maintained, so collisions are refused here.
     const seen = new Map();
-    for (const layer of [SHARED_COPY, LANDING_COPY, PG_COPY, INTEROP_COPY, GUIDE_COPY, EXAMPLES_COPY, STD_COPY]) {
+    for (const layer of [SHARED_COPY, LANDING_COPY, PG_COPY, INTEROP_COPY, GUIDE_COPY, EXAMPLES_COPY, STD_COPY, BENCH_COPY]) {
       for (const lang of ["en", "zh"]) {
         for (const key of Object.keys(layer[lang])) {
           const owner = seen.get(`${lang}:${key}`);

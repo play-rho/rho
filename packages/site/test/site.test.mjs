@@ -15,6 +15,7 @@ import { SHARED_COPY } from "../src/assets/i18n.ts";
 import { LABELS } from "../app/chrome/labels.ts";
 import { STD_UNITS } from "../src/assets/std-units.ts";
 import { LANDING_COPY } from "../src/assets/landing-copy.ts";
+import { BENCH_COPY } from "../src/assets/bench-copy.ts";
 import { PG_COPY } from "../src/assets/pg-copy.ts";
 import { INTEROP_COPY } from "../src/assets/interop-copy.ts";
 import { GUIDE_COPY } from "../src/assets/guide-copy.ts";
@@ -48,6 +49,7 @@ const PAGES = [
   { path: "examples/index.html", layers: [SHARED_COPY, EXAMPLES_COPY] },
   { path: "std/index.html", layers: [SHARED_COPY, STD_COPY] },
   { path: "api/index.html", layers: [SHARED_COPY, API_COPY] },
+  { path: "bench/index.html", layers: [SHARED_COPY, BENCH_COPY] },
   { path: "changelog/index.html", layers: [SHARED_COPY, CHANGELOG_COPY] },
 ];
 const pagePaths = PAGES.map((page) => page.path);
@@ -125,7 +127,7 @@ describe("built website", () => {
   it("renders every data-i18n key from the page's copy layers, in both languages", () => {
     // Parity and non-emptiness inside each layer, and no shadowing across
     // layers (a colliding key would silently replace its predecessor).
-    for (const layer of [SHARED_COPY, LANDING_COPY, PG_COPY, INTEROP_COPY, GUIDE_COPY, EXAMPLES_COPY, STD_COPY, SPEC_COPY, STYLE_COPY, CHANGELOG_COPY, API_COPY]) {
+    for (const layer of [SHARED_COPY, LANDING_COPY, PG_COPY, INTEROP_COPY, GUIDE_COPY, EXAMPLES_COPY, STD_COPY, SPEC_COPY, STYLE_COPY, CHANGELOG_COPY, API_COPY, BENCH_COPY]) {
       assert.deepEqual(
         Object.keys(layer.zh).sort(),
         Object.keys(layer.en).sort(),
@@ -138,7 +140,7 @@ describe("built website", () => {
       }
     }
     const owners = new Map();
-    for (const layer of [SHARED_COPY, LANDING_COPY, PG_COPY, INTEROP_COPY, GUIDE_COPY, EXAMPLES_COPY, STD_COPY, SPEC_COPY, STYLE_COPY, CHANGELOG_COPY, API_COPY]) {
+    for (const layer of [SHARED_COPY, LANDING_COPY, PG_COPY, INTEROP_COPY, GUIDE_COPY, EXAMPLES_COPY, STD_COPY, SPEC_COPY, STYLE_COPY, CHANGELOG_COPY, API_COPY, BENCH_COPY]) {
       for (const key of Object.keys(layer.en)) {
         assert.ok(!owners.has(key), `key '${key}' is declared by two layers`);
         owners.set(key, layer);
@@ -494,6 +496,7 @@ describe("built website", () => {
       ["examples/", "Examples"],
       ["std/", "Std"],
       ["api/", "API"],
+      ["bench/", "Bench"],
       ["changelog/", "Changelog"],
     ]) {
       const entry = byUrl.get(route);
@@ -635,7 +638,9 @@ describe("built website", () => {
   it("the pages share one navigation: the same doc links, in the same order", () => {
     // The shared order every doc page must carry (the landing may prepend its
     // own in-page anchors; the playground is a full-app page with the same
-    // vocabulary but its own emphasis).
+    // vocabulary but its own emphasis). nav.bench joins after nav.api: the
+    // benchmarks page is the lab's committed measurement, generated from
+    // lab/results/baseline.json.
     const sharedOrder = [
       "nav.guide",
       "nav.spec",
@@ -643,11 +648,12 @@ describe("built website", () => {
       "nav.examples",
       "nav.std",
       "nav.api",
+      "nav.bench",
       "nav.changelog",
       "nav.playground",
       "nav.github",
     ];
-    const ours = new Set(["guide", "spec", "examples", "std", "api", "changelog", "interop"]);
+    const ours = new Set(["guide", "spec", "examples", "std", "api", "bench", "changelog", "interop"]);
     for (const { path } of PAGES) {
       const html = readFileSync(join(DIST, path), "utf8");
       const topbar = /<header class="topbar">([\s\S]*?)<\/header>/.exec(html);
@@ -725,6 +731,93 @@ describe("built website", () => {
       html.includes("Stability law: on ties the left half's element goes"),
       "the api page does not render std/sort sortBy's doc comment",
     );
+  });
+
+  it("the landing lab table and the bench page render bench.json cell for cell", () => {
+    // The anti-stale pin. Both pages' numbers are generated at build time
+    // from app/data/generated/bench.json (prepare.mjs renders it from
+    // lab/results/baseline.json — the file the workspace-root `pnpm bench`
+    // run writes, validated against the lab's kernel registry), so the
+    // built markup must match the data cell for cell: a hand-edited number
+    // cannot survive, and a stale or missing results file fails the build.
+    const bench = JSON.parse(
+      readFileSync(join(SITE, "app", "data", "generated", "bench.json"), "utf8"),
+    );
+    const kernels = bench.kernels;
+    const names = Object.keys(kernels);
+    assert.ok(names.length >= 4, "bench.json records the kernels");
+    assert.match(bench.date, /^\d{4}-\d{2}-\d{2}$/, "bench.json carries the measured-at date");
+    assert.ok(
+      typeof bench.method === "string" && bench.method.length > 40,
+      "bench.json carries the recorded method",
+    );
+
+    // The landing rounds to one decimal (the same convention the lab's own
+    // table prints); the bench page prints the recorded numbers verbatim.
+    const ms = (value) => (Math.round(Number(value.toFixed(2)) * 10) / 10).toFixed(1);
+    const home = readFileSync(join(DIST, "index.html"), "utf8");
+    const homeRows = [...home.matchAll(/<tr data-lab="([a-z0-9]+)">([\s\S]*?)<\/tr>/g)];
+    assert.deepEqual(
+      homeRows.map((row) => row[1]),
+      names,
+      "the landing lists exactly bench.json's kernels, in order",
+    );
+    for (const [, name, row] of homeRows) {
+      const cells = [...row.matchAll(/<td class="num">([^<]*)<\/td>/g)].map((m) => m[1]);
+      const kernel = kernels[name];
+      assert.deepEqual(
+        cells,
+        [ms(kernel.rho_ms), ms(kernel.rust_ms), ms(kernel.js_ms), String(kernel.ratio_rust)],
+        `${name}: the landing's lab cells drifted from bench.json`,
+      );
+    }
+
+    const page = readFileSync(join(DIST, "bench/index.html"), "utf8");
+    const pageRows = [...page.matchAll(/<tr data-bench-kernel="([a-z0-9]+)">([\s\S]*?)<\/tr>/g)];
+    assert.deepEqual(
+      pageRows.map((row) => row[1]),
+      names,
+      "the bench page lists exactly bench.json's kernels, in order",
+    );
+    for (const [, name, row] of pageRows) {
+      const cells = [...row.matchAll(/<td class="num">([^<]*)<\/td>/g)].map((m) => m[1]);
+      const kernel = kernels[name];
+      const na = (value) => (value === null ? "n/a" : String(value));
+      assert.deepEqual(
+        cells,
+        [
+          String(kernel.rho_ms),
+          String(kernel.rust_ms),
+          String(kernel.js_ms),
+          na(kernel.wasmtime_ms),
+          String(kernel.ratio_rust),
+          String(kernel.ratio_js),
+          kernel.bytes.toLocaleString("en-US"),
+        ],
+        `${name}: the bench page's kernel cells drifted from bench.json`,
+      );
+    }
+    for (const [, name, row] of [...page.matchAll(/<tr data-bench-startup="([a-z0-9]+)">([\s\S]*?)<\/tr>/g)]) {
+      const cells = [...row.matchAll(/<td class="num">([^<]*)<\/td>/g)].map((m) => m[1]);
+      const kernel = kernels[name];
+      assert.deepEqual(
+        cells,
+        [
+          String(kernel.startup.compile_ms),
+          String(kernel.startup.instantiate_ms),
+          String(kernel.startup.first_call_ms),
+          String(kernel.memory_growth_pages),
+        ],
+        `${name}: the bench page's startup cells drifted from bench.json`,
+      );
+    }
+
+    // Every rendered number carries its measurement: the same measured-at
+    // date on both pages, straight from the data.
+    const homeDate = /<span class="lab-date">([^<]*)<\/span>/.exec(home)?.[1];
+    const pageDate = /<span class="lab-date">([^<]*)<\/span>/.exec(page)?.[1];
+    assert.equal(homeDate, bench.date, "the landing's measured-at date drifted");
+    assert.equal(pageDate, bench.date, "the bench page's measured-at date drifted");
   });
 
   it("ships the compiler once, as its own lazily loaded script", async () => {
@@ -830,6 +923,11 @@ describe("built website", () => {
     // tables) and inflate/text/random's new fns join theirs (37.7
     // measured on lane-stdgaps).
     assert.ok(gzipKb("api") < 39, "api grew past its budget");
+    // The benchmarks page: its route chunk carries the page's copy
+    // dictionary plus the bench.json payload (the generated body HTML, the
+    // kernel numbers, the machine record and the recorded method text —
+    // 5.13 measured; sizes are not the goal, the budget tracks the payload).
+    assert.ok(gzipKb("bench") < 6, "bench grew past its budget");
     // The changelog is the one chunk that grows by definition: every wave
     // adds bilingual bullets to the Unreleased notes (the W0201-quickfix,
     // playground-std and media-units waves crossed 66). The compiler.js
@@ -955,8 +1053,10 @@ describe("built website", () => {
     assert.ok(searchIndex < 16, `search-index.json grew past its budget (${searchIndex.toFixed(2)})`);
     // The stylesheet: one file for every page. (The stdin strip and the
     // media view styles joined it; 12.9 measured — no ceiling move.)
+    // 13 -> 13.5: the /bench page's machine-record and method-block styles
+    // join it (13.11 measured with them).
     const css = gzipSync(readFileSync(join(DIST, "assets", "site.css"))).length / 1024;
-    assert.ok(css < 13, `site.css grew past its budget (${css.toFixed(2)})`);
+    assert.ok(css < 13.5, `site.css grew past its budget (${css.toFixed(2)})`);
   });
 });
 
@@ -1291,6 +1391,7 @@ describe("website in a real browser", () => {
       "/examples/": [".page-head .lede", ".examples-group p"],
       "/std/": [".page-head .lede", ".std-unit .std-desc"],
       "/api/": [".page-head .lede", ".std-desc"],
+      "/bench/": [".page-head .lede", ".lab-table td.num"],
       "/interop/": [".page-head .lede", ".demo-note"],
       "/playground/": [".pg-hint"],
     };
@@ -1452,7 +1553,8 @@ describe("website in a real browser", () => {
       const links = await page.evaluate(
         "[...document.querySelectorAll('#site-nav a')].map((a) => [a.textContent.trim(), a.getBoundingClientRect().height > 0])",
       );
-      assert.equal(links.length, 9, "the drawer carries the full nav");
+      // 9 -> 10: nav.bench (the benchmarks page) joins the shared nav.
+      assert.equal(links.length, 10, "the drawer carries the full nav");
       assert.ok(
         links.every(([, visible]) => visible),
         `every nav link is a visible row: ${JSON.stringify(links)}`,
@@ -1775,6 +1877,70 @@ describe("website in a real browser", () => {
         assert.match(row.run, /^\d+\.\d\d ms$/);
       }
       assert.match(report.note, /Measured just now/);
+      assert.deepEqual(page.problems, []);
+    } finally {
+      await page.close();
+    }
+  });
+
+  it("bench page: the generated tables carry the measurement, and the switch translates the headers", { skip }, async () => {
+    const page = await browser.open({ url: `${server.origin}/bench/` });
+    try {
+      await page.waitFor("document.documentElement.dataset.i18nReady === 'true'");
+      // One row per recorded kernel, seven number columns each, under the
+      // measured-at date the data carries.
+      const rows = await page.evaluate(
+        "[...document.querySelectorAll('tr[data-bench-kernel]')].map((row) => [row.dataset.benchKernel, row.querySelectorAll('td.num').length])",
+      );
+      assert.ok(rows.length >= 4, `the kernel table lists the kernels: ${JSON.stringify(rows)}`);
+      assert.ok(
+        rows.every(([, cells]) => cells === 7),
+        `each row carries the seven number columns: ${JSON.stringify(rows)}`,
+      );
+      assert.match(
+        await page.evaluate("document.querySelector('.lab-date').textContent"),
+        /^\d{4}-\d{2}-\d{2}$/,
+        "the measured-at date renders",
+      );
+      // The machine record renders as recorded.
+      assert.ok(
+        (await page.evaluate("document.querySelector('.bench-machine').textContent")).includes("M4"),
+        "the machine record renders",
+      );
+      // The language switch translates the headers; the numbers and the row
+      // set stay exactly as generated.
+      await page.click(".lang-btn[data-lang-choice='zh']");
+      await page.waitFor("document.documentElement.lang === 'zh-CN'");
+      assert.equal(
+        await page.evaluate("document.querySelector('th[data-i18n=\"lab.th.kernel\"]').textContent"),
+        "内核",
+        "the zh header replaces the English one",
+      );
+      assert.equal(
+        await page.evaluate("document.querySelectorAll('tr[data-bench-kernel]').length"),
+        rows.length,
+        "the rows survive the switch",
+      );
+      await page.click(".lang-btn[data-lang-choice='en']");
+      await page.waitFor("document.documentElement.lang === 'en'");
+      // One measurement, two views: the landing's short table shows the same
+      // measured-at date and the same kernel set.
+      const landing = await browser.open({ url: `${server.origin}/` });
+      try {
+        await landing.waitFor("document.documentElement.dataset.i18nReady === 'true'");
+        assert.equal(
+          await landing.evaluate("document.querySelector('.lab-date').textContent"),
+          await page.evaluate("document.querySelector('.lab-date').textContent"),
+          "the landing and the bench page show the same measured-at date",
+        );
+        assert.equal(
+          await landing.evaluate("document.querySelectorAll('tr[data-lab]').length"),
+          rows.length,
+          "the landing's short table lists the same kernels",
+        );
+      } finally {
+        await landing.close();
+      }
       assert.deepEqual(page.problems, []);
     } finally {
       await page.close();
@@ -3191,7 +3357,7 @@ describe("website in a real browser", () => {
   it("pages look right at phone width: nothing sticks out sideways", { skip }, async () => {
     // Every route, at the phone's own depth: /spec/style/ is two levels
     // deep, and the 404 page (served for a mistyped address) must hold too.
-    for (const path of ["/", "/playground/", "/guide/", "/spec/", "/spec/style/", "/interop/", "/examples/", "/std/", "/api/", "/changelog/", "/no-such-page/"]) {
+    for (const path of ["/", "/playground/", "/guide/", "/spec/", "/spec/style/", "/interop/", "/examples/", "/std/", "/api/", "/bench/", "/changelog/", "/no-such-page/"]) {
       const page = await browser.open({ url: `${server.origin}${path}`, width: 390, height: 844 });
       try {
         await page.waitFor("document.readyState === 'complete'");
@@ -3222,9 +3388,10 @@ describe("website in a real browser", () => {
       };
     })()`;
     for (const [path, stops, mustSee] of [
-      // The guide's tab order: the brand, the nine nav links, then the
-      // chrome tools; the playground's app bar puts #run after six controls.
-      ["/guide/", 12, ["#search-open", "#theme-toggle"]],
+      // The guide's tab order: the brand, the ten nav links (9 -> 10: nav.bench
+      // joined the shared nav), then the chrome tools; the playground's app
+      // bar puts #run after six controls.
+      ["/guide/", 13, ["#search-open", "#theme-toggle"]],
       ["/playground/", 10, ["#run", "#search-open"]],
     ]) {
       const page = await browser.open({ url: `${server.origin}${path}` });

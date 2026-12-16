@@ -26,6 +26,7 @@ export default {
     "/examples",
     "/std",
     "/api",
+    "/bench",
     "/changelog",
   ],
 } satisfies Config;

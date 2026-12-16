@@ -30,6 +30,7 @@ export type PageId =
   | "examples"
   | "std"
   | "api"
+  | "bench"
   | "changelog";
 
 interface NavLink {
@@ -55,6 +56,7 @@ const NAV_LINKS: Record<PageId, NavLink[] | undefined> = {
     { key: "nav.interop", href: "./interop/", optional: true },
     { key: "nav.std", href: "./std/", optional: true },
     { key: "nav.api", href: "./api/", optional: true },
+    { key: "nav.bench", href: "./bench/", optional: true },
     { key: "nav.changelog", href: "./changelog/", optional: true },
     { key: "nav.playground", href: "./playground/" },
     { key: "nav.github", href: "https://github.com/play-rho/rho", optional: true },
@@ -66,6 +68,7 @@ const NAV_LINKS: Record<PageId, NavLink[] | undefined> = {
     { key: "nav.examples", href: "../examples/" },
     { key: "nav.std", href: "../std/", optional: true },
     { key: "nav.api", href: "../api/", optional: true },
+    { key: "nav.bench", href: "../bench/", optional: true },
     { key: "nav.changelog", href: "../changelog/", optional: true },
     { key: "nav.playground", href: "../playground/" },
     { key: "nav.github", href: "https://github.com/play-rho/rho", optional: true },
@@ -77,6 +80,7 @@ const NAV_LINKS: Record<PageId, NavLink[] | undefined> = {
     { key: "nav.examples", href: "../examples/", optional: true },
     { key: "nav.std", href: "../std/", optional: true },
     { key: "nav.api", href: "../api/", optional: true },
+    { key: "nav.bench", href: "../bench/", optional: true },
     { key: "nav.changelog", href: "../changelog/", optional: true },
     { key: "nav.playground", href: "../playground/" },
     { key: "nav.github", href: "https://github.com/play-rho/rho", optional: true },
@@ -88,6 +92,7 @@ const NAV_LINKS: Record<PageId, NavLink[] | undefined> = {
     { key: "nav.examples", href: "../../examples/", optional: true },
     { key: "nav.std", href: "../../std/", optional: true },
     { key: "nav.api", href: "../../api/", optional: true },
+    { key: "nav.bench", href: "../../bench/", optional: true },
     { key: "nav.changelog", href: "../../changelog/", optional: true },
     { key: "nav.playground", href: "../../playground/" },
     { key: "nav.github", href: "https://github.com/play-rho/rho", optional: true },
@@ -99,6 +104,7 @@ const NAV_LINKS: Record<PageId, NavLink[] | undefined> = {
     { key: "nav.examples", href: "../examples/" },
     { key: "nav.std", href: "../std/", optional: true },
     { key: "nav.api", href: "../api/", optional: true },
+    { key: "nav.bench", href: "../bench/", optional: true },
     { key: "nav.changelog", href: "../changelog/", optional: true },
     { key: "nav.playground", href: "../playground/" },
     { key: "nav.github", href: "https://github.com/play-rho/rho", optional: true },
@@ -110,6 +116,7 @@ const NAV_LINKS: Record<PageId, NavLink[] | undefined> = {
     { key: "nav.examples", href: "./", current: true },
     { key: "nav.std", href: "../std/", optional: true },
     { key: "nav.api", href: "../api/", optional: true },
+    { key: "nav.bench", href: "../bench/", optional: true },
     { key: "nav.changelog", href: "../changelog/", optional: true },
     { key: "nav.playground", href: "../playground/" },
     { key: "nav.github", href: "https://github.com/play-rho/rho", optional: true },
@@ -121,6 +128,7 @@ const NAV_LINKS: Record<PageId, NavLink[] | undefined> = {
     { key: "nav.examples", href: "../examples/" },
     { key: "nav.std", href: "../std/", optional: true, current: true },
     { key: "nav.api", href: "../api/", optional: true },
+    { key: "nav.bench", href: "../bench/", optional: true },
     { key: "nav.changelog", href: "../changelog/", optional: true },
     { key: "nav.playground", href: "../playground/" },
     { key: "nav.github", href: "https://github.com/play-rho/rho", optional: true },
@@ -132,6 +140,19 @@ const NAV_LINKS: Record<PageId, NavLink[] | undefined> = {
     { key: "nav.examples", href: "../examples/", optional: true },
     { key: "nav.std", href: "../std/", optional: true },
     { key: "nav.api", href: "./", optional: true, current: true },
+    { key: "nav.bench", href: "../bench/", optional: true },
+    { key: "nav.changelog", href: "../changelog/", optional: true },
+    { key: "nav.playground", href: "../playground/" },
+    { key: "nav.github", href: "https://github.com/play-rho/rho", optional: true },
+  ],
+  bench: [
+    { key: "nav.guide", href: "../guide/" },
+    { key: "nav.spec", href: "../spec/" },
+    { key: "nav.interop", href: "../interop/", optional: true },
+    { key: "nav.examples", href: "../examples/", optional: true },
+    { key: "nav.std", href: "../std/", optional: true },
+    { key: "nav.api", href: "../api/", optional: true },
+    { key: "nav.bench", href: "./", optional: true, current: true },
     { key: "nav.changelog", href: "../changelog/", optional: true },
     { key: "nav.playground", href: "../playground/" },
     { key: "nav.github", href: "https://github.com/play-rho/rho", optional: true },
@@ -143,6 +164,7 @@ const NAV_LINKS: Record<PageId, NavLink[] | undefined> = {
     { key: "nav.examples", href: "../examples/", optional: true },
     { key: "nav.std", href: "../std/", optional: true },
     { key: "nav.api", href: "../api/", optional: true },
+    { key: "nav.bench", href: "../bench/", optional: true },
     { key: "nav.changelog", href: "./", current: true },
     { key: "nav.playground", href: "../playground/" },
     { key: "nav.github", href: "https://github.com/play-rho/rho", optional: true },

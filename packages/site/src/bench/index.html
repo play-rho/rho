@@ -1,0 +1,113 @@
+<!--
+  the benchmarks page: the <main> content only — the page chrome (doctype,
+  head, topbar, footer) is rendered by the React app in app/; the build
+  (prepare.mjs) reads this fragment, fills the markers from the performance
+  lab's committed results (lab/results/baseline.json, carried into
+  app/data/generated/bench.json), and hands the body to the page route.
+  Every cell the markers expand to comes from that data; a stale or missing
+  results file fails the build. The English text ships with data-i18n
+  attributes so the language switch can translate it; the numbers,
+  the machine record and the recorded method have no language.
+-->
+
+<main>
+    <section class="page-head">
+      <div class="wrap">
+        <p class="eyebrow" data-i18n="lab.eyebrow">Benchmarks</p>
+        <h1 data-i18n-html="lab.head">The performance lab, <em>measured</em></h1>
+        <p class="lede" data-i18n-html="lab.lede">
+          Every number on this page is the performance lab's committed measurement, rendered at
+          build time from the repository's <code>lab/results/baseline.json</code> — never
+          hand-edited markup. Four real kernels, each written three times (rho, Rust→wasm,
+          JavaScript) over the same algorithm, the same deterministic inputs and the same exact
+          checksum.
+        </p>
+        <p class="page-note" data-i18n-html="lab.note">
+          Absolute wall times are only valid on a quiet machine (load average below 1.5).
+          <code>pnpm bench</code> re-measures the kernel set and rewrites the results file; the
+          next site build renders it. A stale or missing results file fails the build instead of
+          keeping old numbers — and every table here shows its measured-at date.
+        </p>
+      </div>
+    </section>
+
+    <div class="wrap">
+      <section class="lab-block" id="kernels">
+        <h2 data-i18n="lab.kernels.title">The kernel suite</h2>
+        <p data-i18n-html="lab.kernels.lede">
+          Best-of-5 wall-clock times per implementation, exactly as the results file records
+          them. The ratio columns are rho's time divided by the other implementation's; the
+          bytes column is the compiled rho module's size.
+        </p>
+        <div class="table-scroll">
+          <table class="lab-table">
+            <thead>
+              <tr>
+                <th scope="col" data-i18n="lab.th.kernel">Kernel</th>
+                <th scope="col" data-i18n="lab.th.params">Work</th>
+                <th scope="col" class="num" data-i18n="lab.th.rho">rho (ms)</th>
+                <th scope="col" class="num" data-i18n="lab.th.rust">Rust→wasm (ms)</th>
+                <th scope="col" class="num" data-i18n="lab.th.js">JavaScript (ms)</th>
+                <th scope="col" class="num" data-i18n="lab.th.wasmtime">wasmtime (ms)</th>
+                <th scope="col" class="num" data-i18n="lab.th.ratioRust">rho ÷ Rust</th>
+                <th scope="col" class="num" data-i18n="lab.th.ratioJs">rho ÷ JavaScript</th>
+                <th scope="col" class="num" data-i18n="lab.th.bytes">rho bytes</th>
+              </tr>
+            </thead>
+            <tbody>
+              <!-- @bench-kernel-rows -->
+            </tbody>
+          </table>
+        </div>
+        <p class="lab-note muted">
+          <span data-i18n="lab.measured">Measured</span> <span class="lab-date"><!-- @bench-date --></span> —
+          <span data-i18n-html="lab.methodNote">3 warm-up runs, then best of 5 wall-clock (<code>performance.now</code>) per implementation; the timed unit includes input generation and the exact checksum. The wasmtime column spawns the CLI (one warm-up, best of 3) and includes process start and engine compile.</span>
+        </p>
+      </section>
+
+      <section class="lab-block" id="machine">
+        <h2 data-i18n="lab.machine.title">Machine and method</h2>
+        <p data-i18n-html="lab.machine.lede">
+          The machine the numbers were measured on, as the results file records it. Absolute
+          wall times compare only against numbers from the same machine and a comparable load.
+        </p>
+        <!-- @bench-machine -->
+        <p class="lab-note muted">
+          <span data-i18n="lab.asRecorded">The method, as recorded in the results file:</span>
+        </p>
+        <p class="lab-note muted bench-method"><!-- @bench-method --></p>
+      </section>
+
+      <section class="lab-block" id="startup">
+        <h2 data-i18n="lab.startup.title">Start-up and memory</h2>
+        <p data-i18n-html="lab.startup.lede">
+          rho's start-up path is recorded separately from the steady-state runs: compile,
+          instantiate and first call, each measured once on a warmed process. Memory growth is
+          the linear-memory growth (64 KiB pages) observed over one default run.
+        </p>
+        <div class="table-scroll">
+          <table class="lab-table">
+            <thead>
+              <tr>
+                <th scope="col" data-i18n="lab.th.kernel">Kernel</th>
+                <th scope="col" class="num" data-i18n="lab.th.compile">Compile (ms)</th>
+                <th scope="col" class="num" data-i18n="lab.th.instantiate">Instantiate (ms)</th>
+                <th scope="col" class="num" data-i18n="lab.th.firstCall">First call (ms)</th>
+                <th scope="col" class="num" data-i18n="lab.th.growth">Memory growth (64 KiB pages)</th>
+              </tr>
+            </thead>
+            <tbody>
+              <!-- @bench-startup-rows -->
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <p class="lab-note muted lab-source" data-i18n-html="lab.source.body">
+        The full lab — the kernels in all three languages, the lane results, the measurement
+        notes and the wall-measurement recipe — lives in the repository's
+        <a href="https://github.com/play-rho/rho/tree/master/lab" rel="noopener noreferrer">lab/ directory ↗</a>.
+        The landing page carries the same kernel table in short form.
+      </p>
+    </div>
+  </main>

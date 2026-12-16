@@ -12,7 +12,7 @@
     "test": "node --test tools/*.test.mjs && pnpm -r test",
     "coverage": "node tools/coverage.mjs",
     "typecheck": "pnpm -r typecheck",
-    "bench": "node bench/run.mjs",
+    "bench": "node lab/run.mjs",
     "site:preview": "pnpm --filter @play-rho/site preview",
     "site:pictures": "node packages/site/test/browser.mjs --out",
     "clean": "pnpm -r clean"

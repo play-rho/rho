@@ -85,18 +85,29 @@ path is the range analysis, not fewer checks.
 ## Re-running
 
 ```
-pnpm build && node lab/run.mjs     # re-measure everything, rewrite baseline.json
+pnpm build && pnpm bench           # the composed run: re-measure everything
 node --test tools/lab.test.mjs     # regression: small goldens + size budgets
 ```
 
+`pnpm bench` (the workspace-root script, `node lab/run.mjs`) is the one command
+that updates the recorded numbers: it rebuilds the Rust crate offline,
+re-measures all four kernels in all implementations, asserts the three checksums
+agree before recording anything, rewrites `results/baseline.json`, keeps the same
+measurement as a dated copy `results/bench-<date>.json`, refreshes
+`rust/prebuilt/`, and prints the table. The website renders
+`results/baseline.json` at build time (the landing page's kernel table and the
+`/bench` page), so a re-measure and a `pnpm --filter @play-rho/site build` are
+all it takes to update every published number. Only run it on a quiet machine
+(load average below 1.5 — see `notes/wall-measurement-recipe.md`); every number
+the site shows carries its measured-at date and machine record, so a stale table
+is visible, and a loud-machine run must not be presented as current.
+
 An optimization lane measures itself without churning the committed artifacts:
 `node lab/run.mjs --out results/lane-perf.json` writes its own results file and
-leaves `baseline.json` and `rust/prebuilt/` alone.
+leaves `baseline.json`, the dated records and `rust/prebuilt/` alone.
 
-`run.mjs` rebuilds the Rust crate offline, re-measures all four kernels in
-all implementations, asserts the three checksums agree before recording
-anything, rewrites `results/baseline.json` and `rust/prebuilt/`, and prints
-the table. Time is recorded, never asserted; the only assertions in the
+`run.mjs` asserts the three checksums agree before recording anything. Time is
+recorded, never asserted; the only assertions in the
 regression test are the checksum goldens and the module size budgets
 (committed bytes × 1.25, rounded up).
 

@@ -1,8 +1,11 @@
 #!/usr/bin/env node
 /**
  * Performance lab runner: measures the kernel suite in the three
- * implementations and writes the recorded baseline to
- * `lab/results/baseline.json` plus a human table on stdout.
+ * implementations and writes the recorded results to
+ * `lab/results/baseline.json` plus a dated copy
+ * `lab/results/bench-<date>.json`, and prints a human table on stdout.
+ * This is the program the workspace-root `pnpm bench` script runs: one
+ * command that updates every recorded number the site and the tests read.
  *
  * Per kernel it measures:
  *   - rho:   compiled by @play-rho/compiler, run in Node via
@@ -53,6 +56,12 @@ const LAB_DIR = fileURLToPath(new URL("./", import.meta.url));
 const RUST_WASM = `${LAB_DIR}rust/target/wasm32-unknown-unknown/release/lab_kernels.wasm`;
 const PREBUILT_WASM = `${LAB_DIR}rust/prebuilt/lab-kernels.wasm`;
 const RESULTS_JSON = OUT_OVERRIDE ? `${LAB_DIR}${OUT_OVERRIDE}` : `${LAB_DIR}results/baseline.json`;
+// The dated record a default run keeps beside the baseline: one file per
+// measurement day, so the history survives the baseline's refresh.
+const DATED_JSON =
+  OUT_OVERRIDE === undefined
+    ? `${LAB_DIR}results/bench-${new Date().toISOString().slice(0, 10)}.json`
+    : undefined;
 // A lane run writes its own results file only: the prebuilt module is a
 // committed artifact the regression test runs, so it is not touched unless
 // the baseline itself is being re-measured.
@@ -308,6 +317,9 @@ async function main() {
 
   mkdirSync(`${LAB_DIR}results`, { recursive: true });
   writeFileSync(RESULTS_JSON, JSON.stringify(baseline, null, 2) + "\n");
+  if (DATED_JSON !== undefined) {
+    writeFileSync(DATED_JSON, JSON.stringify(baseline, null, 2) + "\n");
+  }
 
   const rows = KERNELS.map((kernel) => {
     const r = results[kernel.name];
@@ -334,6 +346,9 @@ async function main() {
   );
   console.log("");
   console.log(`Wrote ${RESULTS_JSON}`);
+  if (DATED_JSON !== undefined) {
+    console.log(`Wrote ${DATED_JSON}`);
+  }
 }
 
 await main();

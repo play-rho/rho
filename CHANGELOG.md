@@ -1413,6 +1413,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   at compile time, so a std-using program is not a special case downstream —
   and the guide's modules section carries the same paragraph in English and
   Chinese.
+- One command, one data path for the benchmark numbers. `pnpm bench` (the
+  workspace-root script) now runs the performance lab's runner over the
+  kernel suite: one measurement writes `lab/results/baseline.json`, keeps the
+  same record as a dated copy `lab/results/bench-<date>.json`, and refreshes
+  the prebuilt Rust module (`--out` lane runs are unchanged). The site build
+  renders that committed file — prepare.mjs validates it against the lab's
+  own kernel registry (a missing, malformed or registry-stale baseline fails
+  the build naming the `pnpm bench` re-measure, instead of silently keeping
+  old numbers) and emits `app/data/generated/bench.json`. The landing page's
+  lab table is generated from it — the hand-edited rows and the hand-written
+  measured-at date are gone (the zh note still said 2026-12-13 while the EN
+  note and the data said 2026-12-15; the date now rides the data in both
+  languages, and the lede's stale per-kernel claims moved to the generated
+  tables) — and a new `/bench` page renders the whole record: the kernel
+  suite at recorded precision (rho, Rust→wasm, JavaScript, wasmtime, both
+  ratios, module bytes), the machine record and the method as the results
+  file states them, and the start-up/memory table. Every number rendered
+  carries its measured-at date; table cells have no language, the headers
+  and notes are bilingual. The nav gains the benchmarks entry on every page,
+  and the site tests pin both pages' tables to bench.json cell for cell.
 
 ### Changed
 
