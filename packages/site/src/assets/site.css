@@ -1033,6 +1033,15 @@ tbody tr:hover {
   background: var(--accent-softer);
 }
 
+/* The guide's build-profiles matrix: its cells are prose, so the global
+   nowrap-table law would push the phone viewport sideways — this one
+   table wraps (the zh swap replaces the table wholesale inside the same
+   section, so the override covers both languages). */
+#profiles td,
+#profiles th {
+  white-space: normal;
+}
+
 tbody tr:last-child td {
   border-bottom: 0;
 }

@@ -74,6 +74,7 @@ import {
   WebConfig,
 } from "./manifest.js";
 import { builtinStdDependency, builtinStdRoot, withBuiltinStd } from "./std.js";
+import { ProfileError, resolveActiveBuild } from "./profiles.js";
 import { createZip } from "./zip.js";
 
 function printHelp(): void {
@@ -113,6 +114,9 @@ function printHelp(): void {
   );
   console.log(
     "Build options (rho build, rho run, rho test, rho package): --initial-pages N, --max-pages N, --fixed-memory, --oom-hook and --depth-limit N override the rho.toml [build] section (oom, initial-pages, max-pages, fixed-memory, depth-limit, module-name, dts), which shapes the module\'s linear memory, how out of memory reports, and the call-depth check (default 5000; 0 disables it). An oom = \"hook\" module runs only in-process: --wasmtime cannot provide the hook.",
+  );
+  console.log(
+    "Profiles (rho build, rho run, rho test, rho package): --profile <name> selects a named [profiles.<name>] table in rho.toml, which carries the same keys as [build] plus simd and debug, and layers over [build] — the keys it spells win, the rest keep [build]\'s values. The precedence law is one chain: compiler defaults < [build] < the selected profile < the command\'s flags. Without --profile the [build] section applies as is. Not every combination is safe to enable together, and the compatibility matrix rejects the unsafe ones: fixed-memory with an explicit max-pages (in one table, or across [build] and a profile), oom = \"hook\" under --wasmtime, and simd = false against a program that calls a SIMD builtin (each call site fails with E0213). simd = true — the default — needs a wasm-SIMD engine (Chrome/Edge 91, Opera 77, Firefox 89, Safari/iOS 16.4, Samsung Internet 16, Node 16.4, Deno 1.9): a browser build targeting older engines maps the project\'s browserslist onto simd = false (see @play-rho/vite-plugin).",
   );
   console.log(
     "Declarations: rho build --dts (or dts = true in [build]) writes TypeScript declarations beside the module, at the output path with its extension replaced by .d.ts, one typed export declare function per exported pub fn; rho package ships them when dts = true.",
@@ -397,14 +401,42 @@ function buildFlagOverrides(flags: Set<string>, values: Map<string, string>): Bu
 }
 
 /**
- * Merge the manifest's `[build]` section (or the defaults, for a single-file
- * command) with the command's flags — each flag overriding its manifest key —
- * into the compiler's `EmitOptions`. `--fixed-memory` pins the memory
- * maximum at the initial size, so it overrides any maximum too; a flag-named
- * maximum below the effective initial size is a clean error. The manifest's
- * own cross-key laws are checked when it loads. The depth limit spells 0 as
- * "disabled" (TOML and flags cannot write the compiler's `false`), which
- * maps to `depthLimit: false`; an unset key keeps the compiler's default.
+ * The build-configuration base a command compiles with: the manifest's
+ * `[build]` section — or, when `--profile <name>` names one, the selected
+ * `[profiles.<name>]` table layered over it (see profiles.ts) — or the bare
+ * defaults for a single-file command. Profile errors (an unknown name, a
+ * layer conflict, `--profile` without a manifest) are clean exit-1 errors,
+ * exactly the shape the flag validators keep.
+ */
+function activeBuildBase(manifest: Manifest | undefined, values: Map<string, string>): BuildConfig {
+  const profileName = values.get("--profile");
+  if (profileName === undefined) {
+    return manifest?.build ?? DEFAULT_BUILD;
+  }
+  try {
+    return resolveActiveBuild(manifest, profileName).base;
+  } catch (err) {
+    if (err instanceof ProfileError) {
+      console.error(`error: ${err.message}`);
+      process.exit(1);
+    }
+    throw err;
+  }
+}
+
+/**
+ * Merge the active build configuration — the `[build]` section, or the
+ * selected profile layered over it (`--profile`) — with the command's flags,
+ * each flag overriding its manifest or profile key, into the compiler's
+ * `EmitOptions`. `--fixed-memory` pins the memory maximum at the initial
+ * size, so it overrides any maximum too; a flag-named maximum below the
+ * effective initial size is a clean error. The manifest's own cross-key laws
+ * are checked when it loads, and a profile that conflicts with `[build]`
+ * across layers is rejected at profile activation — a flag stays an
+ * override. The depth limit spells 0 as "disabled" (TOML and flags cannot
+ * write the compiler's `false`), which maps to `depthLimit: false`; an unset
+ * key keeps the compiler's default. The feature gates (`simd`, `debug`)
+ * carry through from the active configuration; no flag overrides them.
  */
 function resolveBuildOptions(
   manifestBuild: BuildConfig | undefined,
@@ -428,6 +460,8 @@ function resolveBuildOptions(
     ...(maxPages !== undefined ? { maxPages } : {}),
     ...(rawDepthLimit !== undefined ? { depthLimit: rawDepthLimit === 0 ? false : rawDepthLimit } : {}),
     ...(base.moduleName !== undefined ? { moduleName: base.moduleName } : {}),
+    ...(base.simd !== undefined ? { simd: base.simd } : {}),
+    ...(base.debug !== undefined ? { debug: base.debug } : {}),
   };
 }
 
@@ -1783,6 +1817,7 @@ async function runCommand(): Promise<void> {
       "--diagnostics",
       "--dts",
       "--web",
+      "--profile",
       ...(libMode ? ["--lib", "--out"] : []),
       ...BUILD_FLAG_FLAGS,
       ...BUILD_VALUE_FLAGS,
@@ -1791,8 +1826,8 @@ async function runCommand(): Promise<void> {
       "build",
       args.slice(1),
       allowed,
-      `accepted flags: -o <out.wasm>, --diagnostics json, --dts, --web${libMode ? ", --lib, --out <dir>" : ""}, --initial-pages <N>, --max-pages <N>, --fixed-memory, --oom-hook`,
-      ["-o", "--diagnostics", ...(libMode ? ["--out"] : []), ...BUILD_VALUE_FLAGS],
+      `accepted flags: -o <out.wasm>, --diagnostics json, --dts, --web${libMode ? ", --lib, --out <dir>" : ""}, --profile <name>, --initial-pages <N>, --max-pages <N>, --fixed-memory, --oom-hook`,
+      ["-o", "--diagnostics", ...(libMode ? ["--out"] : []), "--profile", ...BUILD_VALUE_FLAGS],
       false,
       true,
     );
@@ -1835,7 +1870,10 @@ async function runCommand(): Promise<void> {
     let libModuleName: string | undefined;
     if (input === "") {
       const manifest = enclosingManifest(cmd);
-      buildOpts = resolveBuildOptions(manifest.build, overrides);
+      // The active build configuration: [build], with the selected profile's
+      // keys over it (--profile). Flags still override either layer below.
+      const base = activeBuildBase(manifest, values);
+      buildOpts = resolveBuildOptions(base, overrides);
       if (libMode) {
         buildOpts = { ...buildOpts, library: true };
         const project = compileManifestEntry(manifest, buildOpts, json);
@@ -1848,12 +1886,17 @@ async function runCommand(): Promise<void> {
       }
       wasm = compileManifestEntry(manifest, buildOpts, json).result.wasm!;
       output = values.has("-o") ? values.get("-o")! : buildArtifactPath(manifest);
-      wantDts = flags.has("--dts") || manifest.build.dts === true;
+      // Declarations are wanted when the flag says so or the active build
+      // configuration ([build], with the selected profile's keys over it)
+      // opted in — either one is enough; there is no --no-dts.
+      wantDts = flags.has("--dts") || base.dts === true;
       webConfig = manifest.web;
     } else {
       output = values.get("-o") ?? "out.wasm";
       const source = readSource(input);
-      buildOpts = resolveBuildOptions(undefined, overrides);
+      // A single-file build has no manifest: --profile is a manifest concept
+      // and says so, exactly like the other manifest-only settings.
+      buildOpts = resolveBuildOptions(activeBuildBase(undefined, values), overrides);
       if (libMode) {
         buildOpts = { ...buildOpts, library: true };
         libName = stemOf(input);
@@ -1908,9 +1951,9 @@ async function runCommand(): Promise<void> {
     const { input, flags, values, multiValues } = parseArgs(
       "run",
       args.slice(1),
-      ["--wasmtime", "--extern", ...BUILD_FLAG_FLAGS, ...BUILD_VALUE_FLAGS],
-      "accepted flags: --wasmtime, --extern [<namespace>=]<module.mjs>, --initial-pages <N>, --max-pages <N>, --fixed-memory, --oom-hook",
-      [...BUILD_VALUE_FLAGS, "--extern"],
+      ["--wasmtime", "--extern", "--profile", ...BUILD_FLAG_FLAGS, ...BUILD_VALUE_FLAGS],
+      "accepted flags: --wasmtime, --extern [<namespace>=]<module.mjs>, --profile <name>, --initial-pages <N>, --max-pages <N>, --fixed-memory, --oom-hook",
+      ["--extern", "--profile", ...BUILD_VALUE_FLAGS],
       false,
       true,
       ["--extern"],
@@ -1936,7 +1979,7 @@ async function runCommand(): Promise<void> {
     let buildOpts: EmitOptions;
     if (input === "") {
       const manifest = enclosingManifest(cmd);
-      buildOpts = resolveBuildOptions(manifest.build, overrides);
+      buildOpts = resolveBuildOptions(activeBuildBase(manifest, values), overrides);
       if (useWasmtime && buildOpts.oom === "hook") refuseWasmtimeOomHook();
       project = compileManifestEntry(manifest, buildOpts);
       wasm = project.result.wasm!;
@@ -1951,7 +1994,7 @@ async function runCommand(): Promise<void> {
         process.exit(1);
       }
     } else {
-      buildOpts = resolveBuildOptions(undefined, overrides);
+      buildOpts = resolveBuildOptions(activeBuildBase(undefined, values), overrides);
       if (useWasmtime && buildOpts.oom === "hook") refuseWasmtimeOomHook();
       const source = readSource(input);
       project = compileProject(source, {
@@ -2073,9 +2116,9 @@ async function runCommand(): Promise<void> {
     const { inputs, flags, values } = parseArgs(
       "test",
       args.slice(1),
-      ["--wasmtime", "--list", ...BUILD_FLAG_FLAGS, ...BUILD_VALUE_FLAGS],
-      "accepted flags: --wasmtime, --list, --initial-pages <N>, --max-pages <N>, --fixed-memory, --oom-hook",
-      [...BUILD_VALUE_FLAGS],
+      ["--wasmtime", "--list", "--profile", ...BUILD_FLAG_FLAGS, ...BUILD_VALUE_FLAGS],
+      "accepted flags: --wasmtime, --list, --profile <name>, --initial-pages <N>, --max-pages <N>, --fixed-memory, --oom-hook",
+      ["--profile", ...BUILD_VALUE_FLAGS],
       true,
     );
     const listOnly = flags.has("--list");
@@ -2086,21 +2129,22 @@ async function runCommand(): Promise<void> {
     // found by walking up from the working directory) when there is one, the
     // working directory otherwise. Each path given is one file to run as it
     // stands, or a directory searched with the same rules. A project-rooted
-    // run compiles every test file with the manifest's `[build]` options and
-    // its `[dependencies]` graph; explicit paths stay single-file, flags only.
+    // run compiles every test file with the manifest's `[build]` options (or
+    // the selected profile's, `--profile`) and its `[dependencies]` graph;
+    // explicit paths stay single-file, flags only.
     let defaultRoot = process.cwd();
-    let manifestBuild: BuildConfig | undefined;
+    let manifestForBuild: Manifest | undefined;
     let manifestScopes: ProjectScope[] | undefined;
     if (inputs.length === 0) {
       const found = findManifest(process.cwd());
       if (found !== null) {
         const manifest = withManifestErrors(() => loadManifest(found));
         defaultRoot = manifest.dir;
-        manifestBuild = manifest.build;
+        manifestForBuild = manifest;
         manifestScopes = compilerScopes(manifest, true);
       }
     }
-    const buildOpts = resolveBuildOptions(manifestBuild, overrides);
+    const buildOpts = resolveBuildOptions(activeBuildBase(manifestForBuild, values), overrides);
     if (useWasmtime && buildOpts.oom === "hook") refuseWasmtimeOomHook();
     const files = new Set<string>();
     for (const root of inputs.length > 0 ? inputs : [defaultRoot]) {
@@ -2391,14 +2435,15 @@ async function runCommand(): Promise<void> {
     const { flags, values } = parseArgs(
       "package",
       args.slice(1),
-      [...BUILD_FLAG_FLAGS, ...BUILD_VALUE_FLAGS],
-      "accepted flags: --initial-pages <N>, --max-pages <N>, --fixed-memory, --oom-hook",
-      [...BUILD_VALUE_FLAGS],
+      ["--profile", ...BUILD_FLAG_FLAGS, ...BUILD_VALUE_FLAGS],
+      "accepted flags: --profile <name>, --initial-pages <N>, --max-pages <N>, --fixed-memory, --oom-hook",
+      ["--profile", ...BUILD_VALUE_FLAGS],
       false,
       true,
     );
     const manifest = enclosingManifest(cmd);
-    const buildOpts = resolveBuildOptions(manifest.build, buildFlagOverrides(flags, values));
+    const base = activeBuildBase(manifest, values);
+    const buildOpts = resolveBuildOptions(base, buildFlagOverrides(flags, values));
     const project = compileManifestEntry(manifest, buildOpts);
     const wasm = project.result.wasm!;
 
@@ -2408,14 +2453,15 @@ async function runCommand(): Promise<void> {
       { name: `${manifest.name}.wasm`, data: wasm },
       { name: "rho.toml", data: new Uint8Array(readFileSync(manifest.filePath)) },
     ];
-    // dts = true: the declarations travel with the module, generated fresh
-    // from the module just compiled — never a stale file from target/.
+    // dts = true (in [build], or in the selected profile): the declarations
+    // travel with the module, generated fresh from the module just compiled —
+    // never a stale file from target/.
     // A module with nothing to declare on either side of the boundary (no
     // pub fn exports, no recorded extern imports) contributes no entry; a
     // module that only imports still ships its (module-prefixed) imports
     // interface. The names derive from the manifest's `module-name`, else
     // the package name — the archive's own file naming.
-    if (manifest.build.dts === true) {
+    if (base.dts === true) {
       const generated = generateDeclarations(wasm, {
         moduleName: buildOpts.moduleName ?? manifest.name,
       });

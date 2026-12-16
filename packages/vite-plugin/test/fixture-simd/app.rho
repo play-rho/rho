@@ -1,0 +1,8 @@
+// A SIMD-using program: every call here is a builtin the simd feature gate
+// controls — the suite builds this fixture with the gate on (default) and
+// off (browserslist-mapped) and asserts the pointed E0213 when off.
+fn main() -> i32 {
+  let v = 1.0f32.f32x4Splat();
+  let w = v.f32x4Add(v);
+  if w.f32x4ExtractLane(0) == 2.0 { 0 } else { 1 }
+}

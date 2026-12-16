@@ -56,9 +56,26 @@
 
 /**
  * Build-time emit options, set by the host (or the CLI from rho.toml and
- * flags) to shape the module's memory and out-of-memory reporting.
+ * flags) to shape the module's memory, out-of-memory reporting and feature
+ * gates.
  */
 export interface EmitOptions {
+  /**
+   * Whether the SIMD builtin surface is available to the compiled program
+   * (default true). `false` is a CHECK-time gate, not an emit-time rewrite:
+   * the type checker rejects every SIMD method — the V128 arithmetic
+   * methods, the f32x4/i32x4 splats and the four-lane window loads/stores
+   * over Array/Bytes — with a pointed E0213 diagnostic, so a profile that
+   * turns the surface off cannot be defeated by program code. The gate
+   * exists for deployment targets whose engines predate wasm SIMD (the
+   * fixed-width SIMD proposal reached Chrome/Edge 91, Opera 77, Firefox 89,
+   * Safari and iOS 16.4, Samsung Internet 16, and the V8 9.1 runtimes Node
+   * 16.4 and Deno 1.9): a module carrying v128 instructions does not even
+   * compile in an older engine, so code that must run there builds with
+   * `simd: false` and fails early, at the call sites, instead of late, at
+   * instantiation.
+   */
+  simd?: boolean;
   /**
    * How a failed memory grow reports. `"trap"` (the default) fills the trap
    * record with kind 2 and traps: no import exists, so the module runs on any

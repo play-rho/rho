@@ -1034,7 +1034,10 @@ describe("built website", () => {
     // chunk is dominated by nothing (its body rides the HTML).
     // 27 -> 29: the NAV2 wave relocates the landing's tooling section here,
     // its copy dictionary riding the guide chunk (26.7 measured).
-    assert.ok(gzipKb("guide") < 29, "guide grew past its budget");
+    // 29 -> 30: the Build profiles section joins the page — its prose and
+    // the bilingual matrix-table copy ride the chunk (29.11 measured on
+    // lane-comprofile).
+    assert.ok(gzipKb("guide") < 30, "guide grew past its budget");
     // 29 -> 30: 43-mlp-xor and 44-audio-chain join the gallery payload as
     // sources + titles (29.82 measured with both).
     // 30 -> 31: sizes are not the goal — the titles' prose grew the chunk
@@ -1720,14 +1723,15 @@ describe("website in a real browser", () => {
       // maps sections by index), so the page's leading entries change every
       // time a lane lands — pin the CURRENT lead, not a fixed entry, and
       // check the entries that matter anywhere in the region's text.
-      // (Leading Added entry as of the lane-stdgaps merge: the std/case
-      // unit.)
+      // (Leading Added entry as of the lane-comprofile merge: the compile
+      // profiles system.)
       assert.match(
         await page.evaluate("document.querySelector('.release li').textContent"),
-        /std\/case — 新单元/,
+        /编译配置档（compile profiles）——清单里的命名构建配置/,
         "the Unreleased lead entry renders in Chinese",
       );
       const zhRegion = await page.evaluate("document.querySelector('.release').textContent");
+      assert.match(zhRegion, /std\/case/, "the std/case entry renders in Chinese");
       assert.match(zhRegion, /演练场的媒体视图/, "the media-view entry renders in Chinese");
       assert.match(zhRegion, /语言的第一个向量能力/, "the SIMD entry renders in Chinese");
       await page.click(".lang-btn[data-lang-choice='en']");
@@ -1745,10 +1749,11 @@ describe("website in a real browser", () => {
       );
       assert.match(
         await page.evaluate("document.querySelector('.release li').textContent"),
-        /std\/case.*new unit with Unicode's simple one-to-one case/,
+        /Compile profiles.*named build configurations in the manifest/,
         "the English body is restored",
       );
       const enRegion = await page.evaluate("document.querySelector('.release').textContent");
+      assert.match(enRegion, /std\/case/, "the std/case entry is restored");
       assert.match(enRegion, /The playground's media view/, "the media-view entry is restored");
       assert.match(enRegion, /vector capability/, "the SIMD entry is restored");
       assert.deepEqual(page.problems, []);

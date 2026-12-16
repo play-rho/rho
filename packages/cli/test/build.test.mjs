@@ -360,11 +360,11 @@ describe("rho build options", () => {
         ],
         [
           "[build]\nbogus = 1\n",
-          `unknown '[build]' key 'bogus' — known keys: oom, initial-pages, max-pages, fixed-memory, depth-limit, module-name, dts`,
+          `unknown '[build]' key 'bogus' — known keys: oom, initial-pages, max-pages, fixed-memory, depth-limit, module-name, dts, simd, debug`,
         ],
         [
           "[builds]\n",
-          `unknown table '[builds]' — rho.toml only has '[package]', '[build]', '[web]' and '[dependencies]' tables`,
+          `unknown table '[builds]' — rho.toml only has '[package]', '[build]', '[web]', '[dependencies]' and '[profiles.<name>]' tables`,
         ],
       ];
       for (const [extra, message] of cases) {
