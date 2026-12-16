@@ -28,6 +28,10 @@
 // would neither round like f64 hardware nor win the A/B. The stage loop
 // stays scalar (magnitude, convolve and biquadApply are f64 for the same
 // reason; the biquad is additionally a dependency chain one sample deep).
+// (Re-examined after the coalescing pass landed: it coalesces v128 temp
+// locals and adds no lane types. An f32 FFT would be a DIFFERENT numeric
+// contract — its own bins, its own oracle — and this module documents no
+// such function, so the refusal stands whole.)
 //
 // THE COEFFICIENT FORM (biquads). One `Biquad` holds the five normalized
 // coefficients of y[n] = b0*x[n] + b1*x[n-1] + b2*x[n-2] - a1*y[n-1] -

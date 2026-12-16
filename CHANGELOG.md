@@ -1560,6 +1560,27 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   rides the lever with no source change. 13 unit tests and 3 claim-check
   probes pin the fire/refuse law, the value identity, the ASCII-flag rule on
   mixed-content accumulators, and the double-main re-entry shape.
+- The std/nn elementwise family and the two SGD steps join the four-lane
+  SIMD walk, and denseBackward's db rides a four-column one. `add`, `sub`,
+  `hadamard`, `scale`, `sgdStep` and `sgdMomentumStep` walk FOUR elements
+  per step through f32x4Add/Sub/Mul — the same one IEEE operation per lane
+  in the scalar order, so the vector form is bit-identical to the scalar
+  loop for EVERY input, NaN payloads and signed zeros included (the width
+  comes from independent cells, never from reassociating a sum), the last
+  n % 4 cells scalar. db — reduction-shaped, refused in the first SIMD
+  wave — splits into per-column chains, bit-exact but only ~1.1x at
+  4096x256 (provisional, contended machine): the accumulator chain, not
+  the loads, sets the pace. Still scalar, reasons re-checked against the
+  current compiler: the single-chain reductions (`sum`, `mean`, `mse`),
+  maxpool2d's and relu's strict-`>` chains (still no lane compare or
+  blend), adam's f64 epsilon add, the interleaved-RGB pixel math (no
+  widening/shuffle/gather op), dsp's f64 FFT (no documented f32 contract)
+  and video's byte planes (the law no longer blocks meanLuma's
+  order-independent sum — the missing byte-widening load does). Interleaved
+  median-of-15 A/B, checksums asserted before timing, grids carrying
+  signed zeros and NaNs (provisional, quiet re-take owed): elementwise
+  1.9-2.0x, sgdMomentum 1.8x. 3 claim-check probes pin the differential
+  bit-exactness through the real std unit (424 GREEN / 0 RED).
 - The site's remaining doc pages finish the full bilingual pass, and the
   switch's rendering bugs go with it. `/guide`'s seventeen sections,
   `/interop`'s annotated card captions (`library.js — excerpt`,

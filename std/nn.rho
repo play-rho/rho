@@ -26,18 +26,24 @@
 // limit and He's sigma are f64 math for the same reason, rounded once per
 // weight.
 //
-// THE SIMD WALK. matmul, matmulBlocked and the conv2d pair walk FOUR
-// output cells per step through std/simd: each lane accumulates its own
-// cell over the same ascending k (or ky-then-kx) in the same f32
-// multiply-then-add order as the scalar loop, so the vector form is
-// bit-identical to it — the width comes from independent outputs, never
-// from reassociating one sum (dense rides matmul's walk; its own bias row
-// measured slower as a window add and stays scalar). What stays scalar,
-// on purpose: softmax's and mse's reductions (reassociation would change
-// the bits),
-// and maxpool2d's `if >` chain (f32x4Max carries the wasm NaN/signed-zero
-// law, not the strict-`>` law, and there is no lane blend to reproduce
-// it).
+// THE SIMD WALK. matmul, matmulBlocked, the conv2d pair, the elementwise
+// family, the two SGD steps and denseBackward's db walk FOUR output cells
+// (or four elements) per step through std/simd: each lane carries its own
+// output through the same f32 operations in the same order as the scalar
+// loop — one IEEE op per lane for the elementwise family and the steps,
+// one ascending-row (or ascending-k) accumulator per lane for the walk
+// kernels — so the vector form is bit-identical to the scalar one for
+// EVERY input, NaN payloads and signed zeros included: the width comes
+// from independent outputs, never from reassociating one sum (dense rides
+// matmul's walk; its own bias row measured slower as a window add and
+// stays scalar). What stays scalar, on purpose: softmax's and mse's
+// reductions and every single-chain sum (reassociation would change the
+// bits — measured on denseBackward's db shape, whose four-column walk
+// lands only 1.1x because the accumulator chain, not the loads, sets the
+// pace), and maxpool2d's `if >` chain (f32x4Max carries the wasm
+// NaN/signed-zero law, not the strict-`>` law, and the surface still has
+// no lane compare or blend to reproduce it — relu's strict law is refused
+// for the same reason).
 //
 // THE ERROR LAW. Every call that can fail answers `Result[_, NnErr]`; the
 // four variants classify the failure and carry a short message (the
@@ -425,6 +431,13 @@ fn sameShape(a: Matrix, b: Matrix) -> bool {
 }
 
 /// Elementwise a + b into a fresh matrix. Shapes must agree exactly.
+///
+/// The loop walks FOUR elements at a time through std/simd: f32x4Add is
+/// the same one IEEE addition per lane that the scalar loop performs, so
+/// every cell — NaN, signed zero and all — lands the scalar bits. The
+/// last n % 4 cells stay scalar. The Unchecked window spellings carry the
+/// walk: i + 4 <= n keeps every window inside all three buffers, so the
+/// width checks the stride-4 loop keeps are dead.
 pub fn add(a: Matrix, b: Matrix) -> Result[Matrix, NnErr] {
   if !sameShape(a, b) {
     return shapeM("shapes differ");
@@ -432,6 +445,13 @@ pub fn add(a: Matrix, b: Matrix) -> Result[Matrix, NnErr] {
   let out = built(a.rows, a.cols);
   let n = a.rows * a.cols;
   let mut i = 0;
+  while i + 4 <= n {
+    out.data.storeF32x4Unchecked(
+      i,
+      simd::f32x4Add(a.data.loadF32x4Unchecked(i), b.data.loadF32x4Unchecked(i)),
+    );
+    i += 4;
+  }
   while i < n {
     out.data[i] = a.data[i] + b.data[i];
     i += 1;
@@ -440,6 +460,11 @@ pub fn add(a: Matrix, b: Matrix) -> Result[Matrix, NnErr] {
 }
 
 /// Elementwise a - b into a fresh matrix. Shapes must agree exactly.
+///
+/// The loop walks FOUR elements at a time through std/simd: f32x4Sub is
+/// the same one IEEE subtraction per lane that the scalar loop performs,
+/// so every cell lands the scalar bits. The last n % 4 cells stay scalar
+/// (the add doc carries the window law the walk shares).
 pub fn sub(a: Matrix, b: Matrix) -> Result[Matrix, NnErr] {
   if !sameShape(a, b) {
     return shapeM("shapes differ");
@@ -447,6 +472,13 @@ pub fn sub(a: Matrix, b: Matrix) -> Result[Matrix, NnErr] {
   let out = built(a.rows, a.cols);
   let n = a.rows * a.cols;
   let mut i = 0;
+  while i + 4 <= n {
+    out.data.storeF32x4Unchecked(
+      i,
+      simd::f32x4Sub(a.data.loadF32x4Unchecked(i), b.data.loadF32x4Unchecked(i)),
+    );
+    i += 4;
+  }
   while i < n {
     out.data[i] = a.data[i] - b.data[i];
     i += 1;
@@ -456,6 +488,11 @@ pub fn sub(a: Matrix, b: Matrix) -> Result[Matrix, NnErr] {
 
 /// Elementwise a * b (the Hadamard product) into a fresh matrix. Shapes
 /// must agree exactly.
+///
+/// The loop walks FOUR elements at a time through std/simd: f32x4Mul is
+/// the same one IEEE multiplication per lane that the scalar loop
+/// performs, so every cell lands the scalar bits. The last n % 4 cells
+/// stay scalar (the add doc carries the window law the walk shares).
 pub fn hadamard(a: Matrix, b: Matrix) -> Result[Matrix, NnErr] {
   if !sameShape(a, b) {
     return shapeM("shapes differ");
@@ -463,6 +500,13 @@ pub fn hadamard(a: Matrix, b: Matrix) -> Result[Matrix, NnErr] {
   let out = built(a.rows, a.cols);
   let n = a.rows * a.cols;
   let mut i = 0;
+  while i + 4 <= n {
+    out.data.storeF32x4Unchecked(
+      i,
+      simd::f32x4Mul(a.data.loadF32x4Unchecked(i), b.data.loadF32x4Unchecked(i)),
+    );
+    i += 4;
+  }
   while i < n {
     out.data[i] = a.data[i] * b.data[i];
     i += 1;
@@ -471,10 +515,21 @@ pub fn hadamard(a: Matrix, b: Matrix) -> Result[Matrix, NnErr] {
 }
 
 /// Every weight times `k`, in f32, into a fresh matrix. Cannot fail.
+///
+/// The loop walks FOUR elements at a time through std/simd: the scale
+/// splat once, then f32x4Mul — the same one IEEE multiplication per lane
+/// that the scalar loop performs, so every cell lands the scalar bits.
+/// The last n % 4 cells stay scalar (the add doc carries the window law
+/// the walk shares).
 pub fn scale(m: Matrix, k: f32) -> Matrix {
   let out = built(m.rows, m.cols);
   let n = m.rows * m.cols;
+  let kv = simd::f32x4Splat(k);
   let mut i = 0;
+  while i + 4 <= n {
+    out.data.storeF32x4Unchecked(i, simd::f32x4Mul(m.data.loadF32x4Unchecked(i), kv));
+    i += 4;
+  }
   while i < n {
     out.data[i] = m.data[i] * k;
     i += 1;
@@ -1004,6 +1059,12 @@ pub fn maxpool2d(input: Matrix) -> Result[Matrix, NnErr] {
 /// against W's, dY's against the documented output shape), anything else
 /// is a `ShapeMismatch`. All three answers are fresh allocations; the
 /// arguments are never touched.
+///
+/// The db loop walks FOUR columns at a time through std/simd: each lane
+/// accumulates its own column over the same ascending rows, so every lane
+/// lands the scalar left-to-right order bit for bit. The last cols % 4
+/// columns stay scalar; the Unchecked window spelling is dead-checked by
+/// j + 4 <= cols (every row window sits inside gradOut.data).
 pub fn denseBackward(
   input: Matrix,
   weights: Matrix,
@@ -1017,12 +1078,36 @@ pub fn denseBackward(
   }
   let dW = matmul(transpose(input), gradOut)?;
   let db: Array[f32] = Array.new();
+  // The db walk: FOUR columns at a time, each lane accumulating its OWN
+  // column over the same ascending rows as the scalar loop — the sum law
+  // per lane, bit-exact. The Unchecked window spelling carries it:
+  // j + 4 <= cols puts every row window inside gradOut.data, so the width
+  // check the row loop keeps is dead. (Measured: the win is small at
+  // 1.1x — the accumulator chain, not the loads, sets the pace — but it
+  // never regresses: short column counts run the scalar tail only.)
+  let cols = gradOut.cols;
+  let rows = gradOut.rows;
   let mut j = 0;
-  while j < gradOut.cols {
+  while j + 4 <= cols {
+    let mut acc = simd::f32x4Splat(0.0);
+    let mut idx = j;
+    let mut r = 0;
+    while r < rows {
+      acc = simd::f32x4Add(acc, gradOut.data.loadF32x4Unchecked(idx));
+      idx += cols;
+      r += 1;
+    }
+    db.push(acc.f32x4ExtractLane(0));
+    db.push(acc.f32x4ExtractLane(1));
+    db.push(acc.f32x4ExtractLane(2));
+    db.push(acc.f32x4ExtractLane(3));
+    j += 4;
+  }
+  while j < cols {
     let mut acc: f32 = 0.0;
     let mut r = 0;
-    while r < gradOut.rows {
-      acc += gradOut.data[r * gradOut.cols + j];
+    while r < rows {
+      acc += gradOut.data[r * cols + j];
       r += 1;
     }
     db.push(acc);
@@ -1199,13 +1284,30 @@ fn betaPow(beta: f32, t: i32) -> f64 {
 /// (`ShapeMismatch`); the learning rate has no invalid value. The
 /// arguments are never touched — the NEW parameter is the answer, the old
 /// one stays exactly as it was.
+///
+/// The loop walks FOUR elements at a time through std/simd: the rate
+/// splat once, then f32x4Mul and f32x4Sub — the same two IEEE operations
+/// per lane in the scalar order, so every cell lands the scalar bits. The
+/// last n % 4 cells stay scalar (the add doc carries the window law the
+/// walk shares).
 pub fn sgdStep(param: Matrix, grad: Matrix, lr: f32) -> Result[Matrix, NnErr] {
   if !sameShape(param, grad) {
     return shapeM("shapes differ");
   }
   let out = built(param.rows, param.cols);
   let n = param.rows * param.cols;
+  let lrV = simd::f32x4Splat(lr);
   let mut i = 0;
+  while i + 4 <= n {
+    out.data.storeF32x4Unchecked(
+      i,
+      simd::f32x4Sub(
+        param.data.loadF32x4Unchecked(i),
+        simd::f32x4Mul(lrV, grad.data.loadF32x4Unchecked(i)),
+      ),
+    );
+    i += 4;
+  }
   while i < n {
     out.data[i] = param.data[i] - lr * grad.data[i];
     i += 1;
@@ -1219,6 +1321,13 @@ pub fn sgdStep(param: Matrix, grad: Matrix, lr: f32) -> Result[Matrix, NnErr] {
 /// answers are fresh matrices, the three arguments untouched; a saved copy
 /// of (param', velocity') replays the identical trajectory. The three
 /// shapes must agree (`ShapeMismatch`); mu and lr have no invalid value.
+///
+/// The loop walks FOUR elements at a time through std/simd: the rate and
+/// momentum splats once, then f32x4Mul/f32x4Add for the velocity and
+/// f32x4Mul/f32x4Sub for the step — the same IEEE operations per lane in
+/// the scalar order (the updated velocity lane feeds the step lane), so
+/// both answers land the scalar bits. The last n % 4 cells stay scalar
+/// (the add doc carries the window law the walk shares).
 pub fn sgdMomentumStep(
   param: Matrix,
   grad: Matrix,
@@ -1232,7 +1341,21 @@ pub fn sgdMomentumStep(
   let nextV = built(param.rows, param.cols);
   let nextP = built(param.rows, param.cols);
   let n = param.rows * param.cols;
+  let muV = simd::f32x4Splat(mu);
+  let lrV = simd::f32x4Splat(lr);
   let mut i = 0;
+  while i + 4 <= n {
+    let vel = simd::f32x4Add(
+      simd::f32x4Mul(muV, velocity.data.loadF32x4Unchecked(i)),
+      grad.data.loadF32x4Unchecked(i),
+    );
+    nextV.data.storeF32x4Unchecked(i, vel);
+    nextP.data.storeF32x4Unchecked(
+      i,
+      simd::f32x4Sub(param.data.loadF32x4Unchecked(i), simd::f32x4Mul(lrV, vel)),
+    );
+    i += 4;
+  }
   while i < n {
     let v = mu * velocity.data[i] + grad.data[i];
     nextV.data[i] = v;
