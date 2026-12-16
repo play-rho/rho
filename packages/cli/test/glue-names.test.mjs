@@ -253,8 +253,8 @@ describe("glue names: two modules import side by side", () => {
       "export interface GeomLoadOptions {",
       "export declare function loadGeom(source: BufferSource, options?: GeomLoadOptions): Promise<GeomRhoModule>;",
       "  origin(): GeomPoint;",
-      "  shade(arg0: GeomColor): number;",
-      "  safeInv(arg0: number): number;",
+      "  shade(c: GeomColor): number;",
+      "  safeInv(v: number): number;",
     ]) {
       assert.ok(geomDts.includes(line), `geom.d.ts must spell: ${line}`);
     }
@@ -267,7 +267,7 @@ describe("glue names: two modules import side by side", () => {
       "export declare class GfxRhoError<E = unknown> extends Error {",
       "export interface GfxLoadOptions {",
       "export declare function loadGfx(source: BufferSource, options?: GfxLoadOptions): Promise<GfxRhoModule>;",
-      "  label(arg0: GfxPoint): string;",
+      "  label(p: GfxPoint): string;",
     ]) {
       assert.ok(gfxDts.includes(line), `gfx.d.ts must spell: ${line}`);
     }
@@ -328,7 +328,7 @@ describe("glue names: two modules import side by side", () => {
     // `RhoModule` takes the next free name, deterministically.
     assert.ok(dts.includes("export interface ThingRhoModule {"), "the module interface keeps its name");
     assert.ok(dts.includes("export interface ThingRhoModule_2 {"), "the composite dedupes with _2");
-    assert.ok(dts.includes("  take(arg0: ThingRhoModule_2): number;"), "the method spells the deduped name");
+    assert.ok(dts.includes("  take(p: ThingRhoModule_2): number;"), "the method spells the deduped name");
   });
 
   after(() => {

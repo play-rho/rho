@@ -487,7 +487,10 @@ signature — one kind byte per value, so a host reads the true surface even wit
 sources. `rho build --dts` (or `dts = true` in the manifest's `[build]`) turns that
 section into TypeScript declarations beside the module — the output path with its
 extension replaced by `.d.ts` — one `export declare function` per exported `pub fn`,
-each exactly typed by the boundary mapping: `i32`, `f32`, `f64`, `byte` and `char`
+each exactly typed by the boundary mapping and spelled with the section's own
+parameter names (`pub fn setPin(pin: i32, high: bool)` declares
+`setPin(pin: number, high: boolean)`; only a parameter the section does not name
+falls back to the positional `argN`): `i32`, `f32`, `f64`, `byte` and `char`
 are `number` (a `char` is its code point), `i64` is `bigint`, `bool` is `boolean`, a
 unit result is `void`, `string` is
 `string`, and `Bytes`/`Array[byte]` are `Uint8Array` — plus, when the module declares

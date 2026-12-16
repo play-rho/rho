@@ -10523,8 +10523,13 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   // no WASI imports anywhere in the module. A rich export points at its
   // adapter function, not at the wrapped body.
   const liveObjectsIdx = funcIndices.get("__rho_live_objects")!;
-  /** An export's boundary signature, recorded in the `rho_abi` section. */
-  type ExportSig = { params: RhoAbiValueType[]; result?: RhoAbiValueType };
+  /**
+   * An export's boundary signature, recorded in the `rho_abi` section. The
+   * parameter names ride along (ABI v2): the rho source's identifiers for a
+   * `pub fn` export, empty strings for the compiler's own plumbing entries —
+   * those are never declared, so no name needs recovering.
+   */
+  type ExportSig = { params: RhoAbiValueType[]; paramNames: string[]; result?: RhoAbiValueType };
   const exports: { name: string; kind: ExportKind; index: number; sig?: ExportSig }[] = [
     {
       name: "memory",
@@ -10535,7 +10540,7 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
       name: "__rho_live_objects",
       kind: ExportKind.Func,
       index: liveObjectsIdx,
-      sig: { params: [], result: { kind: "scalar", name: "i32" } },
+      sig: { params: [], paramNames: [], result: { kind: "scalar", name: "i32" } },
     },
   ];
   // The rich boundary's host-side pair, exported only when some export needs
@@ -10553,6 +10558,7 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
       index: funcIndices.get("rho_abi_alloc")!,
       sig: {
         params: [{ kind: "scalar", name: "i32" }, { kind: "scalar", name: "i32" }],
+        paramNames: ["", ""],
         result: { kind: "scalar", name: "i32" },
       },
     });
@@ -10560,7 +10566,7 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
       name: "rho_abi_free",
       kind: ExportKind.Func,
       index: funcIndices.get("rho_drop")!,
-      sig: { params: [{ kind: "scalar", name: "i32" }] },
+      sig: { params: [{ kind: "scalar", name: "i32" }], paramNames: [""] },
     });
   }
   if (hasObjBoundary) {
@@ -10570,6 +10576,7 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
       index: funcIndices.get("rho_abi_alloc_obj")!,
       sig: {
         params: [{ kind: "scalar", name: "i32" }, { kind: "scalar", name: "i32" }],
+        paramNames: ["", ""],
         result: { kind: "scalar", name: "i32" },
       },
     });
@@ -10590,9 +10597,9 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
       name: "main",
       kind: ExportKind.Func,
       index: mainIdx,
-      sig: { params: [], ...(mainResult !== undefined ? { result: mainResult } : {}) },
+      sig: { params: [], paramNames: [], ...(mainResult !== undefined ? { result: mainResult } : {}) },
     });
-    exports.push({ name: "_start", kind: ExportKind.Func, index: fidx(startOrd), sig: { params: [] } });
+    exports.push({ name: "_start", kind: ExportKind.Func, index: fidx(startOrd), sig: { params: [], paramNames: [] } });
   }
   for (const fn of keptFuncs) {
     if (fn.exported !== true || fn.name === "main") continue;
@@ -10603,9 +10610,12 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
     // The ABI records the boundary values as written (a `byte` or `bool`
     // value rides a wasm i32 but reads back by its own name; a string or a
     // byte buffer reads back by its kind — every export passed the checker's
-    // boundary set, so the classifier never misses here).
+    // boundary set, so the classifier never misses here). The source
+    // parameter names ride along verbatim (ABI v2): an exported `pub fn`'s
+    // parameters are user declarations, so each carries its identifier.
     const sig: ExportSig = {
       params: fn.params.map((p) => boundaryAbiValue(p.type)!),
+      paramNames: fn.params.map((p) => p.name ?? ""),
     };
     if (fn.wasmRet !== "none") sig.result = boundaryAbiValue(fn.retType)!;
     exports.push({ name: fn.name, kind: ExportKind.Func, index: idx, sig });
@@ -10749,12 +10759,16 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
 
   // Custom section `rho_abi` — rho's own metadata block, the glue's first
   // read after instantiation: format version (RHO_ABI_VERSION), compiler
-  // version, then every export with its boundary signature, then (version 4)
-  // every reachable `extern` declaration with its boundary signature keyed
+  // version, then every export with its boundary signature, then every
+  // reachable `extern` declaration with its boundary signature keyed
   // by the (module, field) pair the import section carries — a binding
   // generator types the host functions from the module alone. A mismatched
-  // glue and module fail loudly here instead of corrupting memory. Version 5
-  // grows the composite kinds, whose values carry their own shape records
+  // glue and module fail loudly here instead of corrupting memory. ABI v2
+  // spells each fn parameter's SOURCE NAME (a string right after its VALUE,
+  // exports and imports alike — the rho identifiers a declaration generator
+  // spells instead of a positional argN; the plumbing entries carry empty
+  // strings); earlier versions grew the composite kinds, whose values carry
+  // their own shape records
   // (fields/variants with absolute offsets, the object's size and runtime
   // type tag for `rho_abi_alloc_obj`) — recursive, so the writer caps the
   // depth as a self-check: a layout is finite by construction (fields embed
@@ -10795,7 +10809,13 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   for (const exp of exports) {
     abiPayload.name(exp.name).byte(exp.kind);
     abiPayload.u32(exp.sig?.params.length ?? 0);
-    for (const p of exp.sig?.params ?? []) abiValue(p);
+    const names = exp.sig?.paramNames ?? [];
+    exp.sig?.params.forEach((p, i) => {
+      abiValue(p);
+      // ABI v2's per-parameter source name: "" where the producer has none
+      // (the plumbing entries), the rho identifier for a pub fn export.
+      abiPayload.name(names[i] ?? "");
+    });
     abiPayload.byte(exp.sig?.result !== undefined ? 1 : 0);
     if (exp.sig?.result !== undefined) abiValue(exp.sig.result);
   }
@@ -10804,13 +10824,18 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   // are the runtime's plumbing, never recorded). Every extern passed the
   // checker's boundary set, so the classifier never misses here; a rich
   // value reads back by its kind, spelling the same borrow/alloc contract
-  // the exports' rich rows do (wasm/abiwrappers.ts).
+  // the exports' rich rows do (wasm/abiwrappers.ts). Each parameter's
+  // source name rides along (ABI v2), the `extern` declaration's own
+  // identifier.
   abiPayload.u32(keptExterns.length);
   for (const fn of keptExterns) {
     const ext = fn.extern!;
     abiPayload.name(ext.module).name(ext.name);
     abiPayload.u32(fn.params.length);
-    for (const p of fn.params) abiValue(boundaryAbiValue(p.type)!);
+    for (const p of fn.params) {
+      abiValue(boundaryAbiValue(p.type)!);
+      abiPayload.name(p.name ?? "");
+    }
     const result = fn.wasmRet === "none" ? undefined : boundaryAbiValue(fn.retType)!;
     abiPayload.byte(result !== undefined ? 1 : 0);
     if (result !== undefined) abiValue(result);

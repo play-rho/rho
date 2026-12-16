@@ -69,7 +69,7 @@ function module(...sections: number[][]): Uint8Array {
   return new Uint8Array([...HEADER, ...sections.flat()]);
 }
 
-/** One boundary value's payload bytes, as the section (ABI v1) encodes it. */
+/** One boundary value's payload bytes, as the section (ABI v2) encodes it. */
 function valueBytes(value: RhoAbiValueType): number[] {
   const out: number[] = [ABI_VALUE_KIND_CODES[value.kind]];
   const name = (text: string): void => {
@@ -122,12 +122,12 @@ function valueBytes(value: RhoAbiValueType): number[] {
   return out;
 }
 
-/** A version-4 `rho_abi` payload's bytes, from parts the tests spell out. */
+/** An ABI v2 `rho_abi` payload's bytes, from parts the tests spell out. */
 function abiPayload(parts: {
   version?: number;
   compilerVersion?: string;
-  exports: { name: string; kind: number; params: RhoAbiValueType[]; result?: RhoAbiValueType }[];
-  imports?: { module: string; name: string; params: RhoAbiValueType[]; result?: RhoAbiValueType }[];
+  exports: { name: string; kind: number; params: RhoAbiValueType[]; paramNames?: string[]; result?: RhoAbiValueType }[];
+  imports?: { module: string; name: string; params: RhoAbiValueType[]; paramNames?: string[]; result?: RhoAbiValueType }[];
 }): number[] {
   const out: number[] = [];
   const name = (text: string): void => {
@@ -142,9 +142,14 @@ function abiPayload(parts: {
       if (value === 0) break;
     }
   };
-  const sig = (params: RhoAbiValueType[], result?: RhoAbiValueType): void => {
+  const sig = (params: RhoAbiValueType[], paramNames: string[] | undefined, result?: RhoAbiValueType): void => {
     u32(params.length);
-    for (const p of params) out.push(...valueBytes(p));
+    // ABI v2: each VALUE is followed by its parameter's source name — empty
+    // strings here, the hand-built default for a producer with no names.
+    params.forEach((p, i) => {
+      out.push(...valueBytes(p));
+      name(paramNames?.[i] ?? "");
+    });
     out.push(result !== undefined ? 1 : 0);
     if (result !== undefined) out.push(...valueBytes(result));
   };
@@ -154,15 +159,15 @@ function abiPayload(parts: {
   for (const exp of parts.exports) {
     name(exp.name);
     out.push(exp.kind);
-    sig(exp.params, exp.result);
+    sig(exp.params, exp.paramNames, exp.result);
   }
-  // Version 4's import table; the hand-built sections default to none.
+  // The import table; the hand-built sections default to none.
   const imps = parts.imports ?? [];
   u32(imps.length);
   for (const imp of imps) {
     name(imp.module);
     name(imp.name);
-    sig(imp.params, imp.result);
+    sig(imp.params, imp.paramNames, imp.result);
   }
   return out;
 }
@@ -262,6 +267,7 @@ describe("abi: readRhoAbi over a real module", () => {
     // The memory export: kind "memory", no signature at all.
     assert.equal(byName.get("memory")!.kind, "memory");
     assert.deepEqual(byName.get("memory")!.params, []);
+    assert.deepEqual(byName.get("memory")!.paramNames, []);
     assert.equal(byName.get("memory")!.result, undefined);
     // The leak counter's signature (internal, but the ABI records it).
     assert.equal(byName.get("__rho_live_objects")!.kind, "fn");
@@ -293,6 +299,16 @@ describe("abi: readRhoAbi over a real module", () => {
     assert.deepEqual(byName.get("take")!.params, [{ kind: "bytes" }]);
     assert.deepEqual(byName.get("give")!.result, { kind: "bytes" });
     assert.deepEqual(byName.get("count")!.params, [{ kind: "array-byte" }]);
+    // ABI v2's parameter source names: the pub fns carry their rho
+    // identifiers, the plumbing entries name nothing (they are never
+    // declared).
+    assert.deepEqual(byName.get("add")!.paramNames, ["a", "b"]);
+    assert.deepEqual(byName.get("mix")!.paramNames, ["i", "l", "f", "d", "b", "flag"]);
+    assert.deepEqual(byName.get("echo")!.paramNames, ["s"]);
+    assert.deepEqual(byName.get("count")!.paramNames, ["a"]);
+    assert.deepEqual(byName.get("rho_abi_alloc")!.paramNames, ["", ""]);
+    assert.deepEqual(byName.get("rho_abi_free")!.paramNames, [""]);
+    assert.deepEqual(byName.get("mark")!.paramNames, []);
   });
 
   it("leaves a unit result absent rather than recording the kind", () => {
@@ -335,22 +351,23 @@ describe("abi: absent and synthetic sections", () => {
       compilerVersion: "7.7.7",
       exports: [
         { name: "memory", kind: KIND_MEMORY, params: [] },
-        { name: "one", kind: KIND_FN, params: [S("i32")], result: S("i64") },
+        { name: "one", kind: KIND_FN, params: [S("i32")], paramNames: ["n"], result: S("i64") },
         { name: "two", kind: KIND_FN, params: [], result: S("bool") },
-        { name: "rich", kind: KIND_FN, params: [{ kind: "string" }, { kind: "bytes" }], result: { kind: "array-byte" } },
+        { name: "rich", kind: KIND_FN, params: [{ kind: "string" }, { kind: "bytes" }], paramNames: ["s", "b"], result: { kind: "array-byte" } },
       ],
     })));
     assert.deepEqual(readRhoAbi(wasm), {
       version: RHO_ABI_VERSION,
       compilerVersion: "7.7.7",
       exports: [
-        { name: "memory", kind: "memory", params: [] },
-        { name: "one", kind: "fn", params: [S("i32")], result: S("i64") },
-        { name: "two", kind: "fn", params: [], result: S("bool") },
+        { name: "memory", kind: "memory", params: [], paramNames: [] },
+        { name: "one", kind: "fn", params: [S("i32")], paramNames: ["n"], result: S("i64") },
+        { name: "two", kind: "fn", params: [], paramNames: [], result: S("bool") },
         {
           name: "rich",
           kind: "fn",
           params: [{ kind: "string" }, { kind: "bytes" }],
+          paramNames: ["s", "b"],
           result: { kind: "array-byte" },
         },
       ],
@@ -358,20 +375,21 @@ describe("abi: absent and synthetic sections", () => {
     });
   });
 
-  it("parses version 4's import table: one entry per extern, keyed by the pair", () => {
+  it("parses the import table: one entry per extern, keyed by the pair", () => {
     const wasm = module(customSection("rho_abi", abiPayload({
       exports: [{ name: "memory", kind: KIND_MEMORY, params: [] }],
       imports: [
-        { module: "env", name: "probe", params: [S("i32"), { kind: "string" }], result: { kind: "bytes" } },
+        { module: "env", name: "probe", params: [S("i32"), { kind: "string" }], paramNames: ["code", "tag"], result: { kind: "bytes" } },
         { module: "env", name: "note", params: [{ kind: "array-byte" }] },
       ],
     })));
     assert.deepEqual(readRhoAbi(wasm)!.imports, [
-      { module: "env", name: "probe", params: [S("i32"), { kind: "string" }], result: { kind: "bytes" } },
-      { module: "env", name: "note", params: [{ kind: "array-byte" }] },
+      { module: "env", name: "probe", params: [S("i32"), { kind: "string" }], paramNames: ["code", "tag"], result: { kind: "bytes" } },
+      { module: "env", name: "note", params: [{ kind: "array-byte" }], paramNames: [""] },
     ]);
     // The emitter records the REAL module's externs the same way: rich kinds
-    // read back by kind, a module-qualified field by its pair.
+    // read back by kind, a module-qualified field by its pair, and the
+    // extern's own parameter names ride along.
     const project = compileProject(
       [
         'import "m.rho";',
@@ -393,8 +411,8 @@ describe("abi: absent and synthetic sections", () => {
     assert.equal(project.result.ok, true, JSON.stringify(project.result.diagnostics));
     const compiled = readRhoAbi(project.result.wasm!)!;
     assert.deepEqual(compiled.imports, [
-      { module: "env", name: "grab", params: [{ kind: "bytes" }], result: { kind: "string" } },
-      { module: "env", name: "m::drop_one", params: [{ kind: "array-byte" }] },
+      { module: "env", name: "grab", params: [{ kind: "bytes" }], paramNames: ["b"], result: { kind: "string" } },
+      { module: "env", name: "m::drop_one", params: [{ kind: "array-byte" }], paramNames: ["a"] },
     ]);
   });
 
@@ -460,6 +478,24 @@ describe("abi: absent and synthetic sections", () => {
     // The version fast path still reports the number: instantiateRho is the
     // one that refuses a mismatch loudly.
     assert.equal(readRhoAbiVersion(wasm), RHO_ABI_VERSION + 1);
+    // A clean break across the board: an ABI v1 module (kinds only, no
+    // parameter names — the layout before the v2 bump) is refused the same
+    // way, never approximated into a name-less declaration.
+    const v1Payload = [
+      1, // version 1
+      0, // compiler version: empty
+      1, // export count
+      1, ..."f".split("").map((c) => c.charCodeAt(0)),
+      KIND_FN, // export kind
+      1, // parameter count
+      ABI_VALUE_KIND_CODES.scalar,
+      3, ..."i32".split("").map((c) => c.charCodeAt(0)),
+      // ...and no parameter NAME after the VALUE — that absence IS v1.
+      0, // has-result
+    ];
+    const v1 = module(customSection("rho_abi", v1Payload));
+    assert.equal(readRhoAbiVersion(v1), 1, "the fast path reports the old version");
+    assert.equal(readRhoAbi(v1), undefined, "the reader refuses the pre-name layout");
   });
 
   it("returns undefined for unknown kind bytes, value kinds and bad has-result bytes", () => {
@@ -467,8 +503,8 @@ describe("abi: absent and synthetic sections", () => {
       exports: [{ name: "f", kind: 0x03, params: [] }],
     })));
     assert.equal(readRhoAbi(badKind), undefined);
-    // An unknown value kind (8 is past the v5 alphabet): the payload is
-    // not the layout this reader implements.
+    // An unknown value kind (8 is past the value-kind alphabet): the payload
+    // is not the layout this reader implements.
     const handSpelledValue = module(customSection("rho_abi", [
       RHO_ABI_VERSION & 0x7f, // version (single byte under 128)
       0, // compiler version: empty
@@ -498,7 +534,7 @@ describe("abi: absent and synthetic sections", () => {
     assert.equal(readRhoAbi(wasm), undefined);
   });
 
-  it("decodes the v5 composite kinds: struct, enum, option, result, nested", () => {
+  it("decodes the composite kinds: struct, enum, option, result, nested", () => {
     const point: RhoAbiValueType = {
       kind: "struct",
       name: "Point",

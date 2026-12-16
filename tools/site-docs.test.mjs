@@ -279,7 +279,7 @@ describe("site docs: the pages only show code that is real", () => {
         (error) =>
           error instanceof TypeError &&
           error.message ===
-            "add: parameter 'arg0' must be an i32 (integer in [-2147483648, 2147483647])",
+            "add: parameter 'a' must be an i32 (integer in [-2147483648, 2147483647])",
         "the usage card's refused call must raise exactly that TypeError",
       );
       assert.equal(lib.liveObjects(), 0, "clean calls leave nothing behind");
@@ -353,11 +353,11 @@ describe("site docs: the pages only show code that is real", () => {
     // The declared surface names the module's real API: the pub fns, main,
     // the externs interface — the story the section tells.
     for (const line of [
-      "export declare const twice: (arg0: number) => number;",
-      "export declare const greet: (arg0: string) => string;",
+      "export declare const twice: (n: number) => number;",
+      "export declare const greet: (name: string) => string;",
       "export declare const main: () => number;",
-      '"scale"(arg0: number): number;',
-      '"tag"(arg0: string): string | null;',
+      '"scale"(n: number): number;',
+      '"tag"(name: string): string | null;',
     ]) {
       assert.ok(generated.includes(line), `the generated .d.ts must spell: ${line}`);
     }
@@ -391,17 +391,9 @@ describe("site docs: the pages only show code that is real", () => {
     }
   });
 
-  it("the landing teaser's declarations are what the build generates for the module beside it", () => {
-    const page = pages.get("index.html");
-    const card = cardsOf(page).find((c) => c.head.includes('data-name="library.rho"'));
-    assert.ok(card, "the teaser module card");
-    const compiled = compile(card.code);
-    assert.equal(compiled.ok, true, "the teaser module compiles");
-    const generated = generateGlue(compiled.wasm, WebAssembly.Module.imports(new WebAssembly.Module(compiled.wasm.slice())), { moduleName: "library" });
-    const dtsCard = cardsOf(page).find((c) => c.body.includes("library.d.ts — generated"));
-    assert.ok(dtsCard, "the teaser declarations card");
-    assert.equal(dtsCard.code, generated.dts, "the shown .d.ts is not generated");
-  });
+  // The landing page carries no interop teaser any more (it was cut as a
+  // duplicate of the interop page), so there is no landing declarations card
+  // to pin; the interop page's generated cards are pinned above.
 
   it("the landing lab table matches the committed lab baseline, date and method included", () => {
     const page = pages.get("index.html");

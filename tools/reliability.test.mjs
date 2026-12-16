@@ -931,11 +931,13 @@ function parseNameSection(payload) {
   return sub;
 }
 
-// The `rho_abi` payload (version 4): u32 format version, compiler version
+// The `rho_abi` payload (ABI v2): u32 format version, compiler version
 // string, then per export: name, export-kind byte, params (u32 count + one
-// VALUE each) and a has-result byte with the result VALUE when present —
-// then (version 4's import table) a u32 import count and, per import, the
-// module name, the field name, the parameter VALUEs and the optional result
+// VALUE each, each VALUE followed by the parameter's SOURCE NAME string —
+// v2's addition) and a has-result byte with the result VALUE when present —
+// then the import table: a u32 import count and, per import, the
+// module name, the field name, the parameter VALUEs each with its source
+// name, and the optional result
 // VALUE: the boundary signatures of the module's reachable `extern`
 // declarations. A VALUE is one kind byte — 0 scalar (the rho prim name
 // follows), 1 string, 2 bytes, 3 array-byte — so a byte param reads back
@@ -971,10 +973,14 @@ function parseRhoAbi(payload) {
   };
   const sig = () => {
     const params = [];
+    const paramNames = [];
     const paramCount = u32();
-    for (let p = 0; p < paramCount; p++) params.push(value());
+    for (let p = 0; p < paramCount; p++) {
+      params.push(value());
+      paramNames.push(str()); // ABI v2: the parameter's source name
+    }
     const hasResult = b[cur.p++];
-    return { params, result: hasResult ? value() : undefined };
+    return { params, paramNames, result: hasResult ? value() : undefined };
   };
   const abi = { version: u32(), compilerVersion: str(), exports: [], imports: [] };
   const count = u32();
@@ -1068,12 +1074,16 @@ describe("reliability: module metadata", () => {
     assert.deepEqual(byName.get("main").result, S("i32"));
     assert.deepEqual(byName.get("_start").params, []);
     assert.equal(byName.get("_start").result, undefined, "_start has no result");
-    // The pub fns, with rho's own type spellings and the unit case.
+    // The pub fns, with rho's own type spellings and the unit case — and
+    // ABI v2's source parameter names riding each signature.
     assert.deepEqual(byName.get("scale").params, [S("i32"), S("i32")]);
+    assert.deepEqual(byName.get("scale").paramNames, ["x", "by"], "the source names ride the section");
     assert.deepEqual(byName.get("scale").result, S("i32"));
     assert.deepEqual(byName.get("ping").params, [S("i64")]);
+    assert.deepEqual(byName.get("ping").paramNames, ["v"]);
     assert.deepEqual(byName.get("ping").result, S("i64"));
     assert.deepEqual(byName.get("mark").params, []);
+    assert.deepEqual(byName.get("mark").paramNames, []);
     assert.equal(byName.get("mark").result, undefined, "unit result is absent");
     // The recorded list names exactly the module's export surface.
     assert.deepEqual(

@@ -23,7 +23,7 @@
  * glue's recursive validator with wrong-shaped shells, missing and extra
  * struct fields, unknown enum tags, wrong-kind payloads and non-null Option
  * garbage, always through a JS mirror of the validator that predicts the
- * exact `parameter 'arg0…path'` message.
+ * exact `parameter 'p…path'` message (the ABI v2 source label).
  *
  * Laws, per call:
  *   - Malformed input ALWAYS raises exactly a TypeError whose message names
@@ -158,19 +158,21 @@ const MODULE_SOURCE = [
 ].join("\n");
 
 /** Every export of the fuzz module, with its rho_abi parameter kinds. */
+// `params` carries each export's ABI v2 source parameter names — the labels
+// the glue's TypeErrors spell.
 const EXPORTS = [
-  { name: "addI32", kinds: ["i32", "i32"] },
-  { name: "addI64", kinds: ["i64", "i64"] },
-  { name: "halfF64", kinds: ["f64"] },
-  { name: "halfF32", kinds: ["f32"] },
-  { name: "wrapByte", kinds: ["byte"] },
-  { name: "notBool", kinds: ["bool"] },
-  { name: "echoStr", kinds: ["string"] },
-  { name: "lenBytes", kinds: ["Bytes"] },
-  { name: "copyBytes", kinds: ["Array[byte]"] },
-  { name: "echoChar", kinds: ["char"] },
-  { name: "mixChar", kinds: ["char", "i32"] },
-  { name: "mix", kinds: ["string", "i32", "Bytes", "bool", "f64", "i64"] },
+  { name: "addI32", params: ["a", "b"], kinds: ["i32", "i32"] },
+  { name: "addI64", params: ["a", "b"], kinds: ["i64", "i64"] },
+  { name: "halfF64", params: ["d"], kinds: ["f64"] },
+  { name: "halfF32", params: ["f"], kinds: ["f32"] },
+  { name: "wrapByte", params: ["b"], kinds: ["byte"] },
+  { name: "notBool", params: ["t"], kinds: ["bool"] },
+  { name: "echoStr", params: ["s"], kinds: ["string"] },
+  { name: "lenBytes", params: ["b"], kinds: ["Bytes"] },
+  { name: "copyBytes", params: ["a"], kinds: ["Array[byte]"] },
+  { name: "echoChar", params: ["c"], kinds: ["char"] },
+  { name: "mixChar", params: ["c", "n"], kinds: ["char", "i32"] },
+  { name: "mix", params: ["s", "n", "b", "t", "d", "l"], kinds: ["string", "i32", "Bytes", "bool", "f64", "i64"] },
 ];
 
 // The exact phrases the glue's validator spells (packages/cli/src/glue.ts,
@@ -605,7 +607,7 @@ describe("boundary fuzz: the glue's argument validation under seeded garbage", (
               ? `${PHRASE[kind]} of at most ${MAX_BYTES} elements`
               : `${PHRASE[kind]} of at most ${MAX_BYTES} bytes`
             : PHRASE[kind];
-      const want = `${exp.name}: parameter 'arg${first}' must be ${phrase}`;
+      const want = `${exp.name}: parameter '${exp.params[first]}' must be ${phrase}`;
       assert.ok(threw, `${exp.name}(${summary(args)}): malformed input must raise TypeError`);
       assert.ok(
         outcome instanceof TypeError,
@@ -774,11 +776,11 @@ const OPT_POINT_DESC = { k: "option", x: `${POINT_X} or null`, in: POINT_DESC };
 const RES_I32_STR_DESC = { k: "result", ok: { k: "i32" }, err: { k: "string" } };
 
 const COMPOSITE_EXPORTS = [
-  { name: "reflect", desc: POINT_DESC },
-  { name: "ends", desc: LINE_DESC },
-  { name: "area", desc: SHAPE_DESC },
-  { name: "maybe", desc: OPT_POINT_DESC },
-  { name: "unwrap", desc: RES_I32_STR_DESC },
+  { name: "reflect", param: "p", desc: POINT_DESC },
+  { name: "ends", param: "l", desc: LINE_DESC },
+  { name: "area", param: "s", desc: SHAPE_DESC },
+  { name: "maybe", param: "p", desc: OPT_POINT_DESC },
+  { name: "unwrap", param: "r", desc: RES_I32_STR_DESC },
 ];
 
 /** The phrase a descriptor validates its leaves with (mirrors the glue's X). */
@@ -789,7 +791,7 @@ function xOf(d) {
 /**
  * The TypeError oracle for one composite value: a JS mirror of the glue's
  * checkV, returning the failing `[path, phrase]` (the message reads
- * `${fn}: parameter 'arg0${path}' must be ${phrase}`) or undefined for a
+ * `${fn}: parameter '<source label>${path}' must be ${phrase}`) or undefined for a
  * value the boundary must accept. The branch order IS the law — the glue
  * names the first failure in exactly this order.
  */
@@ -1055,7 +1057,7 @@ describe("boundary fuzz: the composite boundary's validation under seeded garbag
     );
     assert.equal(
       outcome.message,
-      `${exp.name}: parameter 'arg0${predicted[0]}' must be ${predicted[1]}`,
+      `${exp.name}: parameter '${exp.param}${predicted[0]}' must be ${predicted[1]}`,
       `${where}: ${exp.name}(${cSummary(value)}): message`,
     );
     assert.equal(
@@ -1094,76 +1096,76 @@ describe("boundary fuzz: the composite boundary's validation under seeded garbag
       assert.equal(m.liveObjects(), 0, `${fn}(${cSummary(value)}): hostile call changed nothing`);
     };
     // Wrong-shaped shells against a struct: null, a number, an array, a fn.
-    raise("reflect", null, `reflect: parameter 'arg0' must be ${POINT_X}`);
-    raise("reflect", 0, `reflect: parameter 'arg0' must be ${POINT_X}`);
-    raise("reflect", [], `reflect: parameter 'arg0' must be ${POINT_X}`);
-    raise("reflect", () => 1, `reflect: parameter 'arg0' must be ${POINT_X}`);
+    raise("reflect", null, `reflect: parameter 'p' must be ${POINT_X}`);
+    raise("reflect", 0, `reflect: parameter 'p' must be ${POINT_X}`);
+    raise("reflect", [], `reflect: parameter 'p' must be ${POINT_X}`);
+    raise("reflect", () => 1, `reflect: parameter 'p' must be ${POINT_X}`);
     // Struct with a missing field: the leaf phrase names the field's path.
-    raise("reflect", { x: 1, y: 2 }, `reflect: parameter 'arg0.label' must be ${STRING_X}`);
+    raise("reflect", { x: 1, y: 2 }, `reflect: parameter 'p.label' must be ${STRING_X}`);
     // Struct with an extra field: the unknown key is named by its path.
     raise(
       "reflect",
       { x: 1, y: 2, label: "l", junk: 1 },
-      `reflect: parameter 'arg0.junk' must be an unused-property-free Point object`,
+      `reflect: parameter 'p.junk' must be an unused-property-free Point object`,
     );
     // Wrong leaf kind inside the struct.
-    raise("reflect", { x: 1, y: 2, label: 5 }, `reflect: parameter 'arg0.label' must be ${STRING_X}`);
+    raise("reflect", { x: 1, y: 2, label: 5 }, `reflect: parameter 'p.label' must be ${STRING_X}`);
     // Nested struct field, named by its full path.
     raise(
       "ends",
       { a: { x: 0, y: 0, label: "o" }, b: { x: 1, y: 1 } },
-      `ends: parameter 'arg0.b.label' must be ${STRING_X}`,
+      `ends: parameter 'l.b.label' must be ${STRING_X}`,
     );
     // Null nested field: the inner struct phrase names the path.
     raise(
       "ends",
       { a: null, b: { x: 1, y: 1, label: "" } },
-      `ends: parameter 'arg0.a' must be ${POINT_X}`,
+      `ends: parameter 'l.a' must be ${POINT_X}`,
     );
     // Unknown enum tag, both spellings.
-    raise("area", "Triangle", `area: parameter 'arg0' must be ${SHAPE_X}`);
-    raise("area", { tag: "Triangle", f0: 1 }, `area: parameter 'arg0' must be ${SHAPE_X}`);
+    raise("area", "Triangle", `area: parameter 's' must be ${SHAPE_X}`);
+    raise("area", { tag: "Triangle", f0: 1 }, `area: parameter 's' must be ${SHAPE_X}`);
     // A payload variant spelled as a bare string.
-    raise("area", "Circle", `area: parameter 'arg0' must be ${SHAPE_X}`);
+    raise("area", "Circle", `area: parameter 's' must be ${SHAPE_X}`);
     // A payload-less variant spelled as a tagged object.
-    raise("area", { tag: "Bare" }, `area: parameter 'arg0' must be ${SHAPE_X}`);
+    raise("area", { tag: "Bare" }, `area: parameter 's' must be ${SHAPE_X}`);
     // Wrong payload arity: the variant is named in the suffix.
-    raise("area", { tag: "Circle" }, `area: parameter 'arg0' must be ${SHAPE_X} (variant Circle)`);
+    raise("area", { tag: "Circle" }, `area: parameter 's' must be ${SHAPE_X} (variant Circle)`);
     raise(
       "area",
       { tag: "Circle", f0: 1, f1: 2 },
-      `area: parameter 'arg0' must be ${SHAPE_X} (variant Circle)`,
+      `area: parameter 's' must be ${SHAPE_X} (variant Circle)`,
     );
     // Wrong payload kind: the variant's slot path is named.
     raise(
       "area",
       { tag: "Circle", f0: "x" },
-      `area: parameter 'arg0.Circle.f0' must be ${F64_X}`,
+      `area: parameter 's.Circle.f0' must be ${F64_X}`,
     );
     raise(
       "area",
       { tag: "Pigment", f0: 5, f1: 7 },
-      `area: parameter 'arg0.Pigment.f0' must be ${STRING_X}`,
+      `area: parameter 's.Pigment.f0' must be ${STRING_X}`,
     );
     // A non-string tag.
-    raise("area", { tag: 7, f0: 1 }, `area: parameter 'arg0' must be ${SHAPE_X}`);
+    raise("area", { tag: 7, f0: 1 }, `area: parameter 's' must be ${SHAPE_X}`);
     // Option[Point]: null IS the None arm — a legal value, no raise.
     assert.equal(m.maybe(null), -1n, "Option param null reads None");
     // Option param as 0: the inner struct is named.
-    raise("maybe", 0, `maybe: parameter 'arg0' must be ${POINT_X}`);
+    raise("maybe", 0, `maybe: parameter 'p' must be ${POINT_X}`);
     // Option inner leaf, named through the Option (no extra path segment).
-    raise("maybe", { x: "s", y: 2, label: "l" }, `maybe: parameter 'arg0.x' must be ${F64_X}`);
+    raise("maybe", { x: "s", y: 2, label: "l" }, `maybe: parameter 'p.x' must be ${F64_X}`);
     // Option inner missing field.
-    raise("maybe", { x: 1, y: 2 }, `maybe: parameter 'arg0.label' must be ${STRING_X}`);
+    raise("maybe", { x: 1, y: 2 }, `maybe: parameter 'p.label' must be ${STRING_X}`);
     // Result: null is refused (it rides the Ok arm, an i32 is required).
-    raise("unwrap", null, `unwrap: parameter 'arg0 (Ok)' must be ${I32_X}`);
+    raise("unwrap", null, `unwrap: parameter 'r (Ok)' must be ${I32_X}`);
     // Result: the Ok arm validates like any i32.
-    raise("unwrap", "x", `unwrap: parameter 'arg0 (Ok)' must be ${I32_X}`);
-    raise("unwrap", 1.5, `unwrap: parameter 'arg0 (Ok)' must be ${I32_X}`);
-    raise("unwrap", 2 ** 31, `unwrap: parameter 'arg0 (Ok)' must be ${I32_X}`);
+    raise("unwrap", "x", `unwrap: parameter 'r (Ok)' must be ${I32_X}`);
+    raise("unwrap", 1.5, `unwrap: parameter 'r (Ok)' must be ${I32_X}`);
+    raise("unwrap", 2 ** 31, `unwrap: parameter 'r (Ok)' must be ${I32_X}`);
     // RhoError payload of the wrong kind: the Err arm is named by its path.
-    raise("unwrap", new RhoErrorCls(42), `unwrap: parameter 'arg0 (Err)' must be ${STRING_X}`);
-    raise("unwrap", new RhoErrorCls(null), `unwrap: parameter 'arg0 (Err)' must be ${STRING_X}`);
+    raise("unwrap", new RhoErrorCls(42), `unwrap: parameter 'r (Err)' must be ${STRING_X}`);
+    raise("unwrap", new RhoErrorCls(null), `unwrap: parameter 'r (Err)' must be ${STRING_X}`);
     // The module never trapped: every canonical call still answers.
     assertCompositeCanonical("after hostile pins");
   });

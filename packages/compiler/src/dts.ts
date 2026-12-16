@@ -5,7 +5,7 @@
  * `f64` and `byte` are `number`, `i64` is exact as `bigint`, `bool` is
  * `boolean`, a unit result is `void` — and the rich row via
  * `rhoValueTsType`: `string` is `string`, `Bytes` and `Array[byte]` are
- * `Uint8Array`), plus — version 4's import table — one interface naming the
+ * `Uint8Array`), plus — the import table — one interface naming the
  * host functions the module's reachable `extern` declarations expect, keyed
  * by the (module, field) pair the import section carries. Generated TYPE
  * names carry the module's own name as a prefix (`rhoTsNames`: a module
@@ -179,13 +179,16 @@ export interface DeclarationWalkOptions {
 
 /**
  * One declared export: the JS name, the parameter/result type texts (all
- * already mapped through the boundary table), and the RAW boundary values —
+ * already mapped through the boundary table), the parameters' SOURCE names
+ * as the section records them (empty when the producer had none), and the
+ * RAW boundary values —
  * the composite kinds carry their shape records, which a flavor that names
  * its own types (the CLI's glue generator) reads instead of the flat texts.
  */
 interface DeclaredMethod {
   name: string;
   params: string[];
+  paramNames: string[];
   result: string;
   rawParams: RhoAbiValueType[];
   rawResult?: RhoAbiValueType;
@@ -193,7 +196,8 @@ interface DeclaredMethod {
 
 /**
  * One declared import: the (module, field) pair the wasm import section
- * carries and the RAW boundary values — each flavor maps them itself, since
+ * carries, the RAW boundary values, and the extern's parameter source names
+ * (empty when the producer had none) — each flavor maps them itself, since
  * the raw flavor types a rich value as `number` (the object pointer a direct
  * host implements the protocol for) while the glue flavor spells the natural
  * JS row with `| null` on rich results.
@@ -202,6 +206,7 @@ interface DeclaredImport {
   module: string;
   name: string;
   params: RhoAbiValueType[];
+  paramNames: string[];
   result?: RhoAbiValueType;
 }
 
@@ -234,8 +239,9 @@ const RHO_IMPORTS_DOC = [
  * it in (the ABI records its signature, so an opting-in flavor declares it
  * like any other export); a name that cannot be declared (not an
  * identifier, reserved, taken) or a signature outside the boundary table is
- * skipped, never approximated. The import walk (version 4's table) rides
- * along: one entry per reachable `extern`, the pointer spelling for rich
+ * skipped, never approximated. The import walk rides
+ * along: one entry per reachable `extern` with its parameter source names,
+ * the pointer spelling for rich
  * values, skipped — as `module.field` — when a type is outside the table.
  */
 function declarableMethods(
@@ -267,6 +273,7 @@ function declarableMethods(
     methods.push({
       name: exp.name,
       params: paramTypes as string[],
+      paramNames: exp.paramNames,
       result: resultType,
       rawParams: exp.params,
       ...(exp.result !== undefined ? { rawResult: exp.result } : {}),
@@ -291,6 +298,7 @@ function declarableMethods(
       module: imp.module,
       name: imp.name,
       params: imp.params,
+      paramNames: imp.paramNames,
       ...(imp.result !== undefined ? { result: imp.result } : {}),
     });
   }
@@ -298,15 +306,54 @@ function declarableMethods(
 }
 
 /**
+ * The parameter name one declaration spells: the ABI v2 source name when it
+ * is a legal, unclaimed TypeScript binding name, else the positional `argN`
+ * spelling (a hand-built section's empty name, a reserved word, a name an
+ * earlier parameter of the same signature took). `taken` carries the names
+ * this signature's earlier parameters claimed — the fallback spellings are
+ * claimed too, so two parameters can never spell one binding name. Every
+ * declaration flavor (the raw flavor, the CLI's glue, the vite plugin)
+ * names parameters through this one helper, so the fallback law cannot
+ * drift between them.
+ */
+export function tsParamName(name: string | undefined, index: number, taken: Set<string>): string {
+  const usable = name !== undefined && TS_IDENTIFIER.test(name) && !TS_RESERVED.has(name);
+  let candidate = usable ? name! : `arg${index}`;
+  if (!taken.has(candidate)) {
+    taken.add(candidate);
+    return candidate;
+  }
+  // The preferred spelling is claimed: the positional spelling is the
+  // fallback, and a numeric suffix keeps even a signature whose names
+  // already spell `arg0`/`arg1` collision-free.
+  candidate = `arg${index}`;
+  if (!taken.has(candidate)) {
+    taken.add(candidate);
+    return candidate;
+  }
+  let n = 2;
+  let suffixed = `arg${index}_${n}`;
+  while (taken.has(suffixed)) {
+    n += 1;
+    suffixed = `arg${index}_${n}`;
+  }
+  taken.add(suffixed);
+  return suffixed;
+}
+
+/**
  * Generate the declaration text for a compiled module's exported functions,
  * in the `rho_abi` section's order. Returns undefined when the module
  * carries no readable section (none at all, a malformed one, or a format
- * version this reader does not implement — see `readRhoAbi`). The ABI
- * records types, not parameter names, so parameters are spelled positionally
- * (`arg0`, `arg1`, ...). An export whose name or signature cannot be
+ * version this reader does not implement — see `readRhoAbi`). Parameters
+ * spell their ABI v2 SOURCE names (`add(a: number, b: number)`); a
+ * parameter whose name the section does not record (a hand-built module's
+ * empty name) or that cannot be a TypeScript binding name falls back to the
+ * positional spelling (`arg0`, `arg1`, ... — see `tsParamName`). An export
+ * whose name or signature cannot be
  * declared is skipped and reported in `skipped`; `exports` counts only what
  * the text declares. A module whose externs survive the walk additionally
- * carries the module-prefixed imports interface (version 4's import table).
+ * carries the module-prefixed imports interface (the import table).
  */
 export function generateDeclarations(
   wasm: Uint8Array,
@@ -324,9 +371,18 @@ export function generateDeclarations(
   ];
   if (opts?.moduleName !== undefined) {
     lines.push(`// Module: ${opts.moduleName}.`);
+    // The cross-module naming law, visible in every artifact: a host that
+    // consumes two modules can always see WHY the generated names cannot
+    // collide.
+    lines.push(
+      `// This file's type names (${names.imports}) carry the module's name as a prefix: two modules' generated files import into one TypeScript source without identifier collisions — alias the function imports per module.`,
+    );
   }
   const declared = walked.methods.map((method) => {
-    const params = method.params.map((t, i) => `arg${i}: ${t}`).join(", ");
+    const paramTaken = new Set<string>();
+    const params = method.params
+      .map((t, i) => `${tsParamName(method.paramNames[i], i, paramTaken)}: ${t}`)
+      .join(", ");
     return `export declare function ${method.name}(${params}): ${method.result};`;
   });
 
@@ -358,7 +414,10 @@ export function generateDeclarations(
     for (const [mod, group] of byModule) {
       lines.push(`  ${JSON.stringify(mod)}: {`);
       for (const imp of group) {
-        const params = imp.params.map((t, i) => `arg${i}: ${importSpelling(t)}`).join(", ");
+        const paramTaken = new Set<string>();
+        const params = imp.params
+          .map((t, i) => `${tsParamName(imp.paramNames[i], i, paramTaken)}: ${importSpelling(t)}`)
+          .join(", ");
         const result = imp.result === undefined ? "void" : importSpelling(imp.result);
         lines.push(`    ${JSON.stringify(imp.name)}(${params}): ${result};`);
       }

@@ -91,10 +91,10 @@ describe("cli: generateGlueDeclarations", () => {
     // (never null), and a scalar result spells plain.
     assert.ok(dts.text.includes("export interface RhoImports {"), "the import interface exists");
     assert.ok(dts.text.includes('    "fetch"(): string | null;'), "rich result: the allocation-failure union");
-    assert.ok(dts.text.includes('    "shout"(arg0: string): number;'), "rich param borrows, scalar result plain");
+    assert.ok(dts.text.includes('    "shout"(s: string): number;'), "rich param borrows, scalar result plain");
     // The glue shape around it.
     assert.ok(dts.text.includes("export interface RhoModule {"), "the module interface exists");
-    assert.ok(dts.text.includes("  twice(arg0: number): number;"), "the pub fn is a method");
+    assert.ok(dts.text.includes("  twice(n: number): number;"), "the pub fn is a method");
     assert.ok(!dts.text.includes("main("), "the glue flavor keeps the program entry off the surface");
     assert.ok(
       dts.text.includes("export declare function load(source: BufferSource, options?: LoadOptions): Promise<RhoModule>;"),
@@ -117,7 +117,7 @@ describe("cli: generateGlueDeclarations", () => {
     const glue = generateGlue(wasm, [], { moduleName: "one" });
     assert.ok(glue, "a readable rho_abi section generates the glue");
     assert.ok(glue.js.includes("export async function loadOne("), "the JS carries the module-named glue entry");
-    assert.ok(glue.dts.includes("one(arg0: number): number;"), "the declarations name the export");
+    assert.ok(glue.dts.includes("one(x: number): number;"), "the declarations name the export");
     assert.ok(
       glue.dts.includes("export declare function loadOne(source: BufferSource, options?: OneLoadOptions): Promise<OneRhoModule>;"),
       "the declarations carry the prefixed surface",

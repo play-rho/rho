@@ -694,7 +694,7 @@ describe("built website", () => {
     }
     // The generated declarations file, verbatim from the plugin.
     assert.ok(
-      interop.includes("export declare const scaled: (arg0: number) =&gt; number;"),
+      interop.includes("export declare const scaled: (n: number) =&gt; number;"),
       "the plugin section does not carry the generated app.rho.d.ts",
     );
     assert.ok(

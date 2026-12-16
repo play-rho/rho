@@ -59,9 +59,9 @@ describe("js-caller demo", () => {
     const dts = readFileSync(join(demoDir, "build", "app.d.ts"), "utf8");
     for (const line of [
       "export declare function loadApp(source: BufferSource, options?: AppLoadOptions): Promise<AppRhoModule>;",
-      "distance(arg0: number, arg1: number, arg2: number, arg3: number): number;",
-      "areaReport(arg0: number, arg1: number): string;",
-      "pad(arg0: string, arg1: number): string;",
+      "distance(ax: number, ay: number, bx: number, by: number): number;",
+      "areaReport(r: number, digits: number): string;",
+      "pad(text: string, width: number): string;",
       "liveObjects(): number;",
       "export interface AppVec2 {",
       "  dx: number;",
@@ -70,10 +70,10 @@ describe("js-caller demo", () => {
       "export type AppHue =",
       '  | { tag: "Named"; f0: string }',
       '  | "Plain";',
-      "scale(arg0: AppVec2, arg1: number): AppVec2;",
-      "hueCode(arg0: AppHue): number;",
-      "ratio(arg0: number): number | null;",
-      "safeHalf(arg0: number): number;",
+      "scale(v: AppVec2, k: number): AppVec2;",
+      "hueCode(h: AppHue): number;",
+      "ratio(v: number): number | null;",
+      "safeHalf(v: number): number;",
       "@throws AppRhoError<string>",
       "export declare class AppRhoError<E = unknown> extends Error {",
     ]) {

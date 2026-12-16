@@ -2,7 +2,7 @@
  * Black-box tests of `rho build --lib` — the library-packaging build that
  * writes the publishable artifact set (module + glue loader + declarations
  * + package.json skeleton) into one directory, and of the ABI version the
- * set carries (v1: the first published ABI — the constant a consumer pins
+ * set carries (v2: the current ABI — the constant a consumer pins
  * against, so a stale pin cannot hide behind the symbol).
  *
  * Each run starts the built CLI as a new process, exactly the way a user
@@ -15,7 +15,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -96,9 +96,9 @@ describe("rho build --lib", () => {
       assert.deepEqual(manifest.files, ["geomlib.wasm", "geomlib.js", "geomlib.d.ts"]);
       assert.equal(manifest.sideEffects, false);
       // The tooling marker: the module the package ships, and the ABI it
-      // was built against (v1).
+      // was built against (v2).
       assert.deepEqual(manifest.rho, { abi: RHO_ABI_VERSION, module: "./geomlib.wasm" });
-      assert.equal(RHO_ABI_VERSION, 1, "ABI v1 is the first published ABI");
+      assert.equal(RHO_ABI_VERSION, 2, "ABI v2 is the current ABI (v2 added the parameter names)");
     });
   });
 
@@ -118,9 +118,9 @@ describe("rho build --lib", () => {
       assert.ok(!exportNames.includes("deadHelper"), "unreachable code is tree-shaken");
       const imports = WebAssembly.Module.imports(mod).map((i) => `${i.module}.${i.name}`);
       assert.deepEqual(imports, [], "a non-printing library imports nothing");
-      // The section the glue and declarations derive from: version 1.
+      // The section the glue and declarations derive from: version 2.
       const abi = readRhoAbi(wasm);
-      assert.equal(abi.version, RHO_ABI_VERSION, "rho_abi format version 1");
+      assert.equal(abi.version, RHO_ABI_VERSION, "rho_abi format version 2");
     });
   });
 
@@ -134,7 +134,7 @@ describe("rho build --lib", () => {
       assert.match(dts, /export interface GeomlibLoadOptions \{/);
       assert.match(dts, /export declare function loadGeomlib\(source: BufferSource/);
       assert.match(dts, /export default function loadGeomlibFromUrl\(/);
-      assert.match(dts, /rho ABI version 1\./, "the declarations pin ABI v1");
+      assert.match(dts, /rho ABI version 2\./, "the declarations pin ABI v2");
       const js = readFileSync(join(project, "dist", "geomlib.js"), "utf8");
       assert.match(js, /export async function loadGeomlib\(/);
       assert.match(js, /export default async function loadGeomlibFromUrl\(/);
@@ -223,6 +223,122 @@ describe("rho build --lib", () => {
       // The program law is unchanged: main and the pub exports ride together.
       assert.ok(names.includes("twice"), "a program build exports its pub fns beside main");
       assert.ok(!names.includes("deadHelper"), "unreachable code is tree-shaken here too");
+    });
+  });
+
+  it("two libraries' artifact sets coexist in one strict TypeScript app — the multi-module law, proven", async () => {
+    await inScratch(async (dir) => {
+      // Library one: a single-file lib (named by the file's stem). Library
+      // two: a manifest project (named by the package name). Each carries a
+      // pub fn with NAMED parameters, so the ABI v2 names ride the
+      // declarations the app calls through.
+      writeFileSync(
+        join(dir, "gpio.rho"),
+        [
+          "pub fn setPin(pin: i32, high: bool) -> i32 {",
+          "  if high { pin } else { 0 - pin }",
+          "}",
+          "",
+          "pub fn pulse(width: i64) -> i64 {",
+          "  width * 2",
+          "}",
+          "",
+        ].join("\n"),
+      );
+      const project = join(dir, "sensorpack");
+      mkdirSync(join(project, "src"), { recursive: true });
+      writeFileSync(join(project, "rho.toml"), '[package]\nname = "sensorpack"\nversion = "0.1.0"\n');
+      writeFileSync(join(project, "src", "main.rho"), "pub fn readChannel(ch: i32) -> i32 {\n  ch + 1\n}\n");
+      const gpioBuild = rhoIn(dir, "build", "--lib", "gpio.rho", "--out", "gpio-dist");
+      assert.equal(gpioBuild.status, 0, gpioBuild.stderr);
+      // `--out` is relative to the command's working directory, so the
+      // artifact sets land side by side, exactly two installed packages'
+      // shape.
+      const packBuild = rhoIn(project, "build", "--lib", "--out", "../sensorpack-dist");
+      assert.equal(packBuild.status, 0, packBuild.stderr);
+      // The naming law visible in the artifacts: each set names ITS module —
+      // the stem for the single file, the package name for the project —
+      // never a generic shared name two libraries could collide on.
+      const gpioDts = readFileSync(join(dir, "gpio-dist", "gpio.d.ts"), "utf8");
+      const packDts = readFileSync(join(dir, "sensorpack-dist", "sensorpack.d.ts"), "utf8");
+      assert.match(gpioDts, /export interface GpioRhoModule \{/);
+      assert.match(gpioDts, /setPin\(pin: number, high: boolean\): number;/, "the ABI v2 source names in the glue d.ts");
+      assert.match(gpioDts, /pulse\(width: bigint\): bigint;/);
+      assert.match(packDts, /export interface SensorpackRhoModule \{/);
+      assert.match(packDts, /readChannel\(ch: number\): number;/);
+      // The generated package.json resolves each set's own named files: two
+      // such packages installed side by side resolve independently, never to
+      // a shared generic artifact.
+      for (const [manifestPath, stem] of [
+        [join(dir, "gpio-dist", "package.json"), "gpio"],
+        [join(dir, "sensorpack-dist", "package.json"), "sensorpack"],
+      ]) {
+        const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
+        assert.deepEqual(manifest.exports, {
+          ".": { types: `./${stem}.d.ts`, default: `./${stem}.js` },
+        });
+        assert.equal(manifest.types, `./${stem}.d.ts`);
+        assert.ok(!manifest.exports["."].default.includes("index"), "no generic entry point");
+      }
+
+      // The consumer: ONE strict TypeScript source importing BOTH artifact
+      // sets, typed by their module-prefixed surfaces, calling through the
+      // named parameters, asserting the results.
+      writeFileSync(
+        join(dir, "app.mts"),
+        [
+          "// Consumes TWO rho library artifact sets in one strict TS app.",
+          'import loadGpio, { type GpioRhoModule } from "./gpio-dist/gpio.js";',
+          'import loadPack, { type SensorpackRhoModule } from "./sensorpack-dist/sensorpack.js";',
+          "",
+          "const gpio: GpioRhoModule = await loadGpio();",
+          "const pack: SensorpackRhoModule = await loadPack();",
+          "const pin: number = gpio.setPin(5, true);",
+          "const echo: bigint = gpio.pulse(21n);",
+          "const ch: number = pack.readChannel(41);",
+          "if (pin !== 5 || echo !== 42n || ch !== 42) {",
+          '  throw new Error(`cross-module calls wrong: ${pin} ${echo} ${ch}`);',
+          "}",
+          "console.log(`setPin=${pin} pulse=${echo} readChannel=${ch} live=${gpio.liveObjects()} ${pack.liveObjects()}`);",
+          "",
+        ].join("\n"),
+      );
+      const typesRoots = join(ROOT, "node_modules", "@types");
+      writeFileSync(
+        join(dir, "tsconfig.json"),
+        JSON.stringify(
+          {
+            compilerOptions: {
+              target: "ES2022",
+              module: "NodeNext",
+              moduleResolution: "NodeNext",
+              noEmit: true,
+              strict: true,
+              types: ["node"],
+              typeRoots: [typesRoots],
+            },
+            include: ["app.mts"],
+          },
+          null,
+          2,
+        ),
+      );
+      const tscBin = join(ROOT, "node_modules", ".bin", "tsc");
+      if (!existsSync(tscBin)) {
+        // typescript is a workspace dev dependency; without it the artifact
+        // assertions above still pin the naming law.
+        return;
+      }
+      const checked = spawnSync(tscBin, ["-p", "."], { encoding: "utf8", cwd: dir });
+      assert.equal(
+        checked.status,
+        0,
+        `tsc --strict rejected the two-library app:\n${checked.stdout}\n${checked.stderr}`,
+      );
+      // And the app runs: both modules answer, both heaps stay clean.
+      const run = spawnSync(process.execPath, [join(dir, "app.mts")], { encoding: "utf8", cwd: dir });
+      assert.equal(run.status, 0, `the two-library app failed:\n${run.stderr}`);
+      assert.match(run.stdout, /setPin=5 pulse=42 readChannel=42 live=0 0/);
     });
   });
 });

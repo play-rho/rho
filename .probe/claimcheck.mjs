@@ -1,7 +1,7 @@
 // Final claim-check suite for rho 0.1.x — one probe per language claim.
 // Green = claim verified through the REAL pipeline (compile + run + leak check).
 // Usage: node claimcheck.mjs [filter]
-import { compile, compileProject, instantiateRho, TRAP_RECORD_ADDR } from "../packages/compiler/dist/src/index.js";
+import { compile, compileProject, generateDeclarations, instantiateRho, readRhoAbi, TRAP_RECORD_ADDR } from "../packages/compiler/dist/src/index.js";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -4849,6 +4849,63 @@ for (const [name, src, wantOut, wantRet] of P) {
   } else {
     red++; reds.push("string/ascii-law-pool-segment");
     console.log("RED string/ascii-law-pool-segment — " + poolOk);
+  }
+}
+
+// DTS-NAMES: the ABI v2 parameter-name claim. A library module's `rho_abi`
+// section carries each exported fn's SOURCE parameter names (and its
+// externs'), the declarations spell them (never a positional argN), and the
+// generated header states the multi-module naming law — the three facts a
+// TypeScript consumer of two libraries depends on.
+{
+  const name = "dts/named-params";
+  const src = [
+    'extern "env" fn gain(sample: i32, factor: i32) -> i32;',
+    "pub fn amplify(sample: i32, factor: i32) -> i32 {",
+    "  gain(sample, factor)",
+    "}",
+    "",
+    "pub fn delayRange(low: i64, high: i64) -> i64 {",
+    "  high - low",
+    "}",
+    "",
+  ].join("\n");
+  const c = compile(src, { build: { library: true, moduleName: "dsp" } });
+  const abi = c.ok ? readRhoAbi(c.wasm) : undefined;
+  const dts = c.ok ? generateDeclarations(c.wasm, { moduleName: "dsp" }) : undefined;
+  const amplify = abi?.exports.find((e) => e.name === "amplify");
+  const delayRange = abi?.exports.find((e) => e.name === "delayRange");
+  const gain = abi?.imports.find((i) => i.name === "gain");
+  const why = [];
+  if (abi === undefined) why.push("no readable rho_abi section");
+  if (abi?.version !== 2) why.push("abi version " + abi?.version + ", want 2 (the param-name layout)");
+  if (JSON.stringify(amplify?.paramNames) !== JSON.stringify(["sample", "factor"])) {
+    why.push("amplify paramNames " + JSON.stringify(amplify?.paramNames) + ', want ["sample","factor"]');
+  }
+  if (JSON.stringify(delayRange?.paramNames) !== JSON.stringify(["low", "high"])) {
+    why.push("delayRange paramNames " + JSON.stringify(delayRange?.paramNames));
+  }
+  if (JSON.stringify(gain?.paramNames) !== JSON.stringify(["sample", "factor"])) {
+    why.push("extern gain paramNames " + JSON.stringify(gain?.paramNames));
+  }
+  if (!dts?.text.includes("export declare function amplify(sample: number, factor: number): number;")) {
+    why.push("the d.ts does not spell the source parameter names");
+  }
+  if (!dts?.text.includes("export declare function delayRange(low: bigint, high: bigint): bigint;")) {
+    why.push("the d.ts does not spell delayRange's names");
+  }
+  if (!dts?.text.includes('"gain"(sample: number, factor: number): number;')) {
+    why.push("the imports interface does not spell the extern's names");
+  }
+  if (!dts?.text.includes("carry the module's name as a prefix")) {
+    why.push("the d.ts header does not state the multi-module naming law");
+  }
+  if (why.length > 0) {
+    red++; reds.push(name);
+    console.log("RED " + name + " — " + why.join("; "));
+  } else {
+    green++;
+    console.log("OK  " + name + " -> ABI v2 names ride the section; amplify(sample, factor), delayRange(low, high), extern gain(sample, factor) all declared by name");
   }
 }
 
