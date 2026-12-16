@@ -156,6 +156,48 @@ describe("rho build --lib", () => {
     });
   });
 
+  it("a manifest [web.views] section rides the package path: typed views through the npm loader", async () => {
+    await inScratch(async (dir) => {
+      // The [web] section is a project setting, so a library project can
+      // opt its exports into view mode; the packaged glue is the same glue
+      // `rho build --web` writes, views and all.
+      const project = join(dir, "kernellib");
+      mkdirSync(join(project, "src"), { recursive: true });
+      writeFileSync(
+        join(project, "rho.toml"),
+        ['[package]', 'name = "kernellib"', 'version = "0.1.0"', "", "[web.views]", "ramp = true", "", ""].join("\n"),
+      );
+      writeFileSync(
+        join(project, "src", "main.rho"),
+        [
+          "pub fn ramp(n: i32) -> Array[i32] {",
+          "  let a: Array[i32] = Array.new();",
+          "  let mut i = 0;",
+          "  while i < n {",
+          "    a.push(i);",
+          "    i += 1;",
+          "  }",
+          "  a",
+          "}",
+          "",
+        ].join("\n"),
+      );
+      const run = rhoIn(project, "build", "--lib", "--out", "dist");
+      assert.equal(run.status, 0, run.stderr);
+      const dts = readFileSync(join(project, "dist", "kernellib.d.ts"), "utf8");
+      assert.match(dts, /ramp\(n: number\): Int32Array;/, "the exact class, view or copy");
+      assert.match(dts, /release\(view: Int32Array\): void;/, "the release union spells this module's one view class");
+      const mod = await import(pathToFileURL(join(project, "dist", "kernellib.js")).href);
+      const lib = await mod.default();
+      const v = lib.ramp(4);
+      assert.ok(v instanceof Int32Array);
+      assert.deepEqual([...v], [0, 1, 2, 3]);
+      assert.equal(lib.liveObjects(), 1, "the view's object stays host-owned");
+      lib.release(v);
+      assert.equal(lib.liveObjects(), 0, "release(view) is the same law through the package loader");
+    });
+  });
+
   it("works from a single file too, named by the file's stem", async () => {
     await inScratch(async (dir) => {
       const source = join(dir, "textlib.rho");

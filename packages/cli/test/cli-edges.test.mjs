@@ -191,7 +191,7 @@ describe("rho build --web: the [web] section end to end", () => {
       assert.equal(result.status, 1);
       assert.match(
         result.stderr,
-        /error: web\.views\.scalar\.result: the export's result is not a Bytes\/Array\[byte\] value/,
+        /error: web\.views\.scalar\.result: the export's result is not a value that crosses as a view \(Bytes\/Array\[byte\] and the typed scalar arrays except bool\)/,
       );
     }));
 
@@ -210,7 +210,7 @@ describe("rho build --web: the [web] section end to end", () => {
       assert.equal(result.status, 1);
       assert.match(
         result.stderr,
-        /error: web\.views\.scalar\.arg0: parameter 0 is not a Bytes\/Array\[byte\] value — only buffers cross as views/,
+        /error: web\.views\.scalar\.arg0: parameter 0 is not a value that crosses as a view \(Bytes\/Array\[byte\] and the typed scalar arrays except bool\)/,
       );
     }));
 

@@ -29,22 +29,30 @@
  * copied and the object stays host-owned until the host releases it.
  *
  * View mode ([web.views] in the manifest, per export, per value): a
- * view-mode buffer result comes back as a real typed array over the result
- * object's payload region in module memory — no copy out, no release. The
- * shape is the payload's own law: a Bytes payload and an Array[byte]
- * payload are both byte-packed (one byte per element) and view as a
- * `Uint8Array`. The
+ * view-mode buffer or typed scalar-array result comes back as a real typed
+ * array over the result object's payload region in module memory — no copy
+ * out, no release. The shape is the payload's own law: a Bytes payload and
+ * an Array[byte] payload are both byte-packed (one byte per element) and
+ * view as a `Uint8Array`; a typed scalar-array payload views as the exact
+ * class at its slot width — `Int32Array`, `BigInt64Array`, `Float32Array`,
+ * `Float64Array`, `Uint32Array` for the char code points (the allocator's
+ * data buffers are 8-byte aligned, so every slot width views legally).
+ * `Array[bool]` cannot cross as a view: JS has no boolean typed array, and
+ * a plain `boolean[]` cannot alias module memory — the one thing a view
+ * is — so the configuration refuses a bool value by name and the copy row
+ * (a fresh `boolean[]` both ways) stays its only mapping.
+ * The
  * object stays host-owned until `module.release(view)` frees it (the view
  * law's `rho_abi_free`: never calling it leaks and the leak shows in
  * `liveObjects()`; a copy or an already-released view is refused). The view
  * is valid until a call that may grow memory — a growth detaches every
  * `ArrayBuffer` the old memory backed — and until `release(view)`, which
  * frees the region. Every view handed out is created over the memory current
- * at that call's end, never over a detached buffer. A view-mode buffer
- * parameter allocates in module memory exactly once (one copy in — the only
- * copy the wasm model permits) and the module owns it from the call on, view
- * or not; a kernel that transforms it in place and returns it hands the same
- * region back through the result view.
+ * at that call's end, never over a detached buffer. A view-mode buffer or
+ * typed-array parameter allocates in module memory exactly once (one copy
+ * in — the only copy the wasm model permits) and the module owns it from
+ * the call on, view or not; a kernel that transforms it in place and
+ * returns it hands the same region back through the result view.
  *
  * Char mapping ([web.chars] in the manifest, per export): a `char` value
  * rides a wasm i32 and maps to its code point number by default; the
@@ -69,13 +77,18 @@
  *   Bytes, Array[byte]         Uint8Array (copy, or view)        Uint8Array
  *   Array[i32]                 number[] | Int32Array in;         Int32Array (param:
  *                              copied elements out as an         number[] | Int32Array)
- *                              Int32Array the host owns
+ *                              Int32Array the host owns — or a
+ *                              zero-copy Int32Array view under
+ *                              [web.views]
  *   Array[i64]                 bigint[] | BigInt64Array in;      BigInt64Array
+ *                              copied or viewed (BigInt64Array)
  *   Array[f32] / Array[f64]    number[] | Float32Array/          Float32Array /
- *                              Float64Array in;                  Float64Array
- *   Array[bool]                boolean[] both ways               boolean[]
+ *                              Float64Array in; copied or        Float64Array
+ *                              viewed (the exact class)
+ *   Array[bool]                boolean[] both ways (no view:     boolean[]
+ *                              JS has no boolean typed array)
  *   Array[char]                number[] | Uint32Array (code      Uint32Array
- *                              points) in;
+ *                              points) in; copied or viewed
  *   struct S                   plain object, field by field,     interface S
  *                              nested included
  *   enum E                     payload-less variant: the         type E = discriminated union
@@ -190,9 +203,10 @@ export interface GlueResult {
 
 /**
  * Per-export view-mode configuration, as the manifest's `[web.views]` table
- * spells it: `true` puts every buffer value of the export (each `Bytes`/
- * `Array[byte]` parameter and the result) in view mode; a table lists the
- * values that take the mode, keyed `arg0`, `arg1`, ... (parameter positions
+ * spells it: `true` puts every viewable value of the export (each `Bytes`/
+ * `Array[byte]`/typed scalar-array parameter and the result — `Array[bool]`
+ * excepted, see `VIEW_RESULT_CTORS`) in view mode; a table lists the values
+ * that take the mode, keyed `arg0`, `arg1`, ... (parameter positions
  * — the manifest's keys stay positional even though ABI v2 now carries the
  * source names, so a manifest keeps meaning the same slot whatever its
  * parameters are later renamed to in the source) and `result`.
@@ -306,9 +320,49 @@ interface ArrayElemInfo {
   elemExpected: string;
 }
 
-/** True when the boundary value is a buffer kind (Bytes or Array[byte]). */
-function isBufferKind(value: RhoAbiValueType | undefined): boolean {
-  return value !== undefined && (value.kind === "bytes" || value.kind === "array-byte");
+/**
+ * The exact typed-array class a view-mode result hands out, per result
+ * kind — the payload's own packing law. A Bytes or Array[byte] payload is
+ * byte-packed and views as a `Uint8Array`; a typed scalar-array payload
+ * views as the class at its slot width (the allocator's data buffers come
+ * off `rho_raw_alloc`, 8-byte aligned, so the wide i64/f64 classes are as
+ * legal as the word-width ones). `array-bool` is absent BY LAW, not by
+ * omission: JS has no boolean typed array, and a plain `boolean[]` cannot
+ * alias module memory — the one thing a view is — so a bool value cannot
+ * cross as a view and the copy row (a fresh `boolean[]` both ways) stays
+ * its only mapping. The configuration refuses a bool value by name.
+ */
+const VIEW_RESULT_CTORS: Record<string, string> = {
+  bytes: "Uint8Array",
+  "array-byte": "Uint8Array",
+  "array-i32": "Int32Array",
+  "array-i64": "BigInt64Array",
+  "array-f32": "Float32Array",
+  "array-f64": "Float64Array",
+  "array-char": "Uint32Array",
+};
+
+/** The result kinds a view mode can spell (everything but `array-bool`). */
+type ViewResultKind = "bytes" | "array-byte" | Exclude<RhoAbiArrayKind, "array-bool">;
+
+/** The canonical class order of the generated `release(view)` signature. */
+const VIEW_CLASS_ORDER = [
+  "Uint8Array",
+  "Int32Array",
+  "BigInt64Array",
+  "Float32Array",
+  "Float64Array",
+  "Uint32Array",
+];
+
+/** True when the boundary value can cross as a zero-copy view. */
+function isViewableValue(value: RhoAbiValueType | undefined): boolean {
+  return value !== undefined && VIEW_RESULT_CTORS[value.kind] !== undefined;
+}
+
+/** True when the value is Array[bool] — the one array kind no view can spell. */
+function isBoolArrayValue(value: RhoAbiValueType | undefined): boolean {
+  return value !== undefined && value.kind === "array-bool";
 }
 
 /** True when the boundary value is a char. */
@@ -456,12 +510,12 @@ function needsImportWrapper(imp: RhoAbiImport): boolean {
  * cannot name a view the JS does not hand out.
  */
 export interface GlueResolvedViews {
-  /** Parameter positions in view mode (validated buffer parameters). */
+  /** Parameter positions in view mode (validated viewable parameters). */
   params: number[];
-  /** True when the export's buffer result takes the mode. */
+  /** True when the export's result takes the mode. */
   result: boolean;
-  /** The buffer result's kind, when the result takes the mode. */
-  resultKind?: "bytes" | "array-byte";
+  /** The result's kind, when the result takes the mode. */
+  resultKind?: ViewResultKind;
 }
 
 /**
@@ -488,17 +542,20 @@ function resolveBoundaryConfig(
         throw new GlueConfigError(`web.views.${name}: no exported function '${name}' in this module`);
       }
       if (spec === true) {
-        const params = exp.params.map((p, i) => (isBufferKind(p) ? i : -1)).filter((i) => i >= 0);
-        const result = isBufferKind(exp.result);
+        const params = exp.params.map((p, i) => (isViewableValue(p) ? i : -1)).filter((i) => i >= 0);
+        const result = isViewableValue(exp.result);
         if (params.length === 0 && !result) {
+          const hasBool = exp.params.some(isBoolArrayValue) || isBoolArrayValue(exp.result);
           throw new GlueConfigError(
-            `web.views.${name}: the export has no Bytes/Array[byte] parameter or result to view`,
+            `web.views.${name}: the export has no value that can cross as a view` +
+              ` (Bytes/Array[byte] and the typed scalar arrays except bool)` +
+              (hasBool ? " — Array[bool] has no JavaScript typed array, so a bool value cannot cross as a view" : ""),
           );
         }
         resolved.set(name, {
           params,
           result,
-          ...(result ? { resultKind: exp.result!.kind as "bytes" | "array-byte" } : {}),
+          ...(result ? { resultKind: exp.result!.kind as ViewResultKind } : {}),
         });
       } else {
         if (typeof spec !== "object" || Array.isArray(spec)) {
@@ -513,9 +570,15 @@ function resolveBoundaryConfig(
             throw new GlueConfigError(`web.views.${name}.${key}: must be true — list only the values that cross as views`);
           }
           if (key === "result") {
-            if (!isBufferKind(exp.result)) {
+            if (isBoolArrayValue(exp.result)) {
               throw new GlueConfigError(
-                `web.views.${name}.result: the export's result is not a Bytes/Array[byte] value`,
+                `web.views.${name}.result: Array[bool] has no JavaScript typed array — a boolean[] cannot alias module memory, so a bool result cannot cross as a view`,
+              );
+            }
+            if (!isViewableValue(exp.result)) {
+              throw new GlueConfigError(
+                `web.views.${name}.result: the export's result is not a value that crosses as a view` +
+                  ` (Bytes/Array[byte] and the typed scalar arrays except bool)`,
               );
             }
             result = true;
@@ -526,9 +589,15 @@ function resolveBoundaryConfig(
                 `web.views.${name}.${key}: the export has ${exp.params.length} parameter${exp.params.length === 1 ? "" : "s"}`,
               );
             }
-            if (!isBufferKind(exp.params[i])) {
+            if (isBoolArrayValue(exp.params[i])) {
               throw new GlueConfigError(
-                `web.views.${name}.${key}: parameter ${i} is not a Bytes/Array[byte] value — only buffers cross as views`,
+                `web.views.${name}.${key}: parameter ${i} is Array[bool] — bool has no JavaScript typed array, so it cannot cross as a view`,
+              );
+            }
+            if (!isViewableValue(exp.params[i])) {
+              throw new GlueConfigError(
+                `web.views.${name}.${key}: parameter ${i} is not a value that crosses as a view` +
+                  ` (Bytes/Array[byte] and the typed scalar arrays except bool)`,
               );
             }
             params.push(i);
@@ -544,7 +613,7 @@ function resolveBoundaryConfig(
         resolved.set(name, {
           params,
           result,
-          ...(result ? { resultKind: exp.result!.kind as "bytes" | "array-byte" } : {}),
+          ...(result ? { resultKind: exp.result!.kind as ViewResultKind } : {}),
         });
       }
     }
@@ -601,8 +670,12 @@ export interface GlueDeclarationOptions {
   /**
    * The resolved view-mode values per export (see `GlueResolvedViews`): an
    * export with a view-mode result carries the lifetime law in its doc
-   * comment, and a view-mode `Array[byte]` result spells `Uint8Array` (the
-   * byte-packed shape law). `generateGlue` builds this from the manifest's
+   * comment — the result type itself keeps the copy mode's identity, the
+   * exact class over the payload region (`Uint8Array` for the byte-packed
+   * kinds, `Int32Array`/`BigInt64Array`/`Float32Array`/`Float64Array`/
+   * `Uint32Array` at the typed scalar arrays' slot widths) — and the
+   * `release` signature spells the union of the classes the module's
+   * views actually use. `generateGlue` builds this from the manifest's
    * `[web.views]` table, validated against the module's own signatures.
    */
   views?: Map<string, GlueResolvedViews>;
@@ -875,7 +948,15 @@ export function generateGlueDeclarations(
       "   *  already-released view is refused with a TypeError.",
       "   */",
     );
-    lines.push("  release(view: Uint8Array): void;");
+    // The signature spells exactly the classes this module's views use —
+    // byte views alone keep the bare Uint8Array, a typed view adds its
+    // class — in one canonical order.
+    const viewClasses = new Set<string>();
+    for (const v of opts!.views!.values()) {
+      if (v.result) viewClasses.add(VIEW_RESULT_CTORS[v.resultKind ?? "bytes"]!);
+    }
+    const union = VIEW_CLASS_ORDER.filter((c) => viewClasses.has(c)).join(" | ");
+    lines.push(`  release(view: ${union}): void;`);
   }
   lines.push("  /** Live heap objects — the module's exit-time leak counter. */");
   lines.push("  liveObjects(): number;");
@@ -1119,8 +1200,12 @@ export function generateGlue(
   emit("//   at data + width*i — and the elements copy in through one typed-array");
   emit("//   set of the exact class (bool word by word, 0/1). A result copies the");
   emit("//   elements OUT into a fresh typed array the host owns (a plain");
-  emit("//   boolean[] for Array[bool]) before the object is released — never a");
-  emit("//   view over module memory. A plain JS array parameter is validated");
+  emit("//   boolean[] for Array[bool]) before the object is released — unless");
+  emit("//   the export's [web.views] configuration takes the view mode, where");
+  emit("//   the payload is NOT copied and NOT freed and the view is the exact");
+  emit("//   class over the region (Array[bool] cannot view: JS has no boolean");
+  emit("//   typed array, and a boolean[] cannot alias module memory).");
+  emit("//   A plain JS array parameter is validated");
   emit("//   element by element before anything allocates, a wrong element named");
   emit("//   with its index; the exact typed-array class carries its own law.");
   emit("// - A rich result is the object's pointer; its length sits in the object");
@@ -1147,11 +1232,17 @@ export function generateGlue(
   emit("//   takes a string of exactly one code point and returns one-character");
   emit("//   strings — a result outside the scalar range reads as U+FFFD, the same");
   emit("//   non-fatal law the string decode has.");
-  emit("// - A view-mode buffer result ([web.views]) is not copied and not freed:");
-  emit("//   it comes back as a real typed array over the result object's payload");
-  emit("//   region in module memory — a Uint8Array for a Bytes result (byte-packed),");
-  emit("//   a Uint8Array for an Array[byte] result too (byte-packed, one byte per");
-  emit("//   element) — host-owned until release(view) frees it.");
+  emit("// - A view-mode result ([web.views]) is not copied and not freed: it");
+  emit("//   comes back as a real typed array over the result object's payload");
+  emit("//   region in module memory — the payload's own packing law: a Uint8Array");
+  emit("//   for a Bytes or Array[byte] result (byte-packed, one byte per element),");
+  emit("//   and for the typed scalar arrays the exact class at the kind's slot");
+  emit("//   width — Int32Array, BigInt64Array, Float32Array, Float64Array, and");
+  emit("//   Uint32Array for the char code points (the allocator's data buffers");
+  emit("//   are 8-byte aligned, so every slot width views legal). Array[bool]");
+  emit("//   cannot cross as a view — JS has no boolean typed array — and the");
+  emit("//   configuration refuses it by name. Host-owned until release(view)");
+  emit("//   frees it.");
   emit("//   Never calling release leaks (liveObjects() shows it), releasing a copy");
   emit("//   or twice is a TypeError. A view is valid until a call that may grow");
   emit("//   memory — a growth detaches every ArrayBuffer the old memory backed");
@@ -1451,8 +1542,8 @@ export function generateGlue(
     emit("  // never releasing leaks, and the leak shows in liveObjects().");
     emit("  const VIEWS = new Map();");
     emit("  const release = (view) => {");
-    emit("    if (!(view instanceof Uint8Array)) {");
-    emit(`      fail("release", "view", "a live view this module handed out (a Uint8Array over module memory)");`);
+    emit("    if (!ArrayBuffer.isView(view)) {");
+    emit(`      fail("release", "view", "a live view this module handed out (a typed array over module memory)");`);
     emit("    }");
     emit("    const obj = VIEWS.get(view);");
     emit("    if (obj === undefined) {");
@@ -1871,22 +1962,30 @@ export function generateGlue(
         // object, no copy out, no release — release(view) frees it. A view
         // is valid until a call that may grow memory (a growth detaches it)
         // or until its release. The view's shape is the payload's own law:
-        // a Bytes payload and an Array[byte] payload are both byte-packed
-        // (a Uint8Array over the region, one byte per element). Views are
-        // refreshed after the call, which may have grown memory, so every
-        // view is created over the buffer current at the call's end.
+        // byte-packed Bytes and Array[byte] hand a Uint8Array over the
+        // region (one byte per element), a typed scalar array hands the
+        // exact class at its slot width — Int32Array, BigInt64Array,
+        // Float32Array, Float64Array, and Uint32Array for the char code
+        // points (the allocator's data buffers are 8-byte aligned, so every
+        // slot width views legal); Array[bool] cannot view and the config
+        // refuses it, so this branch never sees one. Views are refreshed
+        // after the call, which may have grown memory, so every view is
+        // created over the buffer current at the call's end.
+        const viewCtor = VIEW_RESULT_CTORS[exp.result!.kind]!;
         emit("    const { view: rv } = V();");
         emit("    const len = rv.getUint32(r + 12, true);");
         emit("    const data = rv.getUint32(r + 20, true);");
-        emit("    const out = new Uint8Array(MEM.buffer, data, len);");
+        emit(`    const out = new ${viewCtor}(MEM.buffer, data, len);`);
         emit("    VIEWS.set(out, r);");
         emit("    return out;");
       } else if (exp.result !== undefined && isArrayValue(exp.result)) {
-        // Copy mode for a typed scalar array: the elements gather out of
-        // the region the result object owns — element i at data + width*i —
-        // into a fresh typed array the HOST owns (never a view over module
-        // memory), then the object is released. bool gathers word by word
-        // into a plain boolean[] (no JS boolean typed array).
+        // Copy mode for a typed scalar array, the default: the elements
+        // gather out of the region the result object owns — element i at
+        // data + width*i — into a fresh typed array the HOST owns (a
+        // [web.views] opt-in hands the region itself instead, above), then
+        // the object is released. bool gathers word by word into a plain
+        // boolean[] (no JS boolean typed array — and no view either, the
+        // one array kind the view mode cannot spell).
         const ctor = ARRAY_ELEM_INFO[exp.result.kind].ctor;
         emit("    const { view: rv, bytes: rb } = V();");
         emit("    const len = rv.getUint32(r + 12, true);");

@@ -80,7 +80,7 @@
               <tr>
                 <th scope="row"><code>Array[i32]</code> <code>Array[i64]</code> <code>Array[f32]</code> <code>Array[f64]</code> <code>Array[bool]</code> <code>Array[char]</code></th>
                 <td><code>number[]</code> <code>bigint[]</code> <code>boolean[]</code> or the matching typed arrays</td>
-                <td data-i18n-html="boundary.note.arrays">Copied element by element through the same alloc protocol. A parameter takes the plain array or the exact typed-array class — every element of a plain array is validated, a wrong one named with its index; a result comes back as a fresh typed array the host owns, never a view over module memory. <code>Array[bool]</code> takes <code>boolean[]</code> both ways; <code>Array[char]</code> carries code points.</td>
+                <td data-i18n-html="boundary.note.arrays">Copied element by element through the same alloc protocol. A parameter takes the plain array or the exact typed-array class — every element of a plain array is validated, a wrong one named with its index; a result comes back as a fresh typed array the host owns, or — under the same <code>[web.views]</code> opt-in — as a zero-copy view: the exact class (<code>Int32Array</code>, <code>BigInt64Array</code>, <code>Float32Array</code>, <code>Float64Array</code>, <code>Uint32Array</code>) over module memory, valid until a call that may grow memory, host-owned until <code>release(view)</code>. <code>Array[bool]</code> takes <code>boolean[]</code> both ways and cannot view — JS has no boolean typed array, and a <code>boolean[]</code> cannot alias module memory; <code>Array[char]</code> carries code points.</td>
               </tr>
               <tr>
                 <th scope="row"><code>unit</code> <span class="muted" data-i18n="boundary.unit.result">(result)</span></th>
@@ -479,8 +479,11 @@ console.log(`main() → ${status}`);
             <p data-i18n-html="contract.views.body">
               A view-mode result is a real typed array over module memory: no copy, and no release
               until the host calls <code>release(view)</code> — never calling it leaks, and the leak
-              shows in <code>liveObjects()</code>. A view dies with the next call that may grow
-              memory: growing detaches every buffer the old memory backed.
+              shows in <code>liveObjects()</code>. The view is the payload's own shape: a
+              <code>Uint8Array</code> over the byte-packed kinds, the exact typed class over a typed
+              scalar array (<code>Array[bool]</code> cannot view — JS has no boolean typed array). A
+              view dies with the next call that may grow memory: growing detaches every buffer the
+              old memory backed.
             </p>
           </article>
         </div>

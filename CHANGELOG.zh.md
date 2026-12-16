@@ -8,6 +8,25 @@
 
 ### 新增
 
+- **typed 标量数组加入零拷贝视图模式**——`[web.views]` 配置（字节类别自己的
+  opt-in 面，一套语法：每个导出 `true`，或按 `arg0`/`result` 键的表）现在
+  覆盖 `Array[i32]`、`Array[i64]`、`Array[f32]`、`Array[f64]` 与
+  `Array[char]`。拷贝仍是默认；视图模式的结果是结果对象载荷区上的确切
+  typed 类——`Int32Array`、`BigInt64Array`、`Float32Array`、
+  `Float64Array`、码点用 `Uint32Array`（分配器的数据缓冲 8 字节对齐，每个
+  槽宽都合法可视图）——原样骑着字节视图的法则：一个以视图对象为键的
+  `VIEWS` 注册表，每个被释放的视图一次 `rho_abi_free`，视图的有效期到一次
+  可能增长内存的调用为止（增长使其脱离；新视图在调用结束时的内存上创建），
+  `release(view)` 接受每个视图族并拒绝二次释放、拷贝与非视图，`.d.ts` 在
+  结果上保留拷贝模式的确切类，而 `release` 签名拼写模块视图实际使用的类的
+  联合。`Array[bool]` 被诚实排除：JS 没有 boolean typed array，而普通
+  `boolean[]` 无法别名模块内存——这正是视图的定义——所以 bool 值保留其
+  拷贝行，配置按名拒绝它。钉死在扩展的 web-arrays 套件（每类视图往返、
+  一个就地核——其结果视图就是参数自己的区域、模块读视图的写入、跨内存
+  增长的脱离、release/二次释放/拷贝拒绝、含字节+typed 混合模块的 release
+  联合、`rho build --lib` 包路径上的 `[web.views]` 一腿）与三个 claimcheck
+  探针（经视图的变异、跨增长持有的视图、同一函数的拷贝对视图 A/B）加泄漏
+  计数器。
 - **按拷贝的集合**——typed 标量数组作为参数与结果跨越 JavaScript 边界。
   `Array[i32]`、`Array[i64]`、`Array[f32]`、`Array[f64]`、`Array[bool]` 与
   `Array[char]` 走与字节类别相同的 `rho_abi_alloc`/`rho_abi_free` 指针/长度

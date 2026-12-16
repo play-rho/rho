@@ -2257,6 +2257,96 @@ fn main() -> i32 {
       },
       want: 2_000_000, endLive: 0 }],
 
+  // ---- typed scalar-array views (the glue's [web.views] law, raw) ----
+  // The view cells for the kinds that have a JS typed array: the exact
+  // class over the payload region — len at +12, the data pointer at +20,
+  // whose buffers come off rho_raw_alloc 8-byte aligned, so the wide
+  // i64/f64 classes view as legal as the word-width ones. Array[bool]
+  // has no view: JS has no boolean typed array, and a plain boolean[]
+  // cannot alias module memory — the copy row stays its only mapping.
+  // Three probes pin the glue's law at the raw layer: the module reads
+  // the view's writes and the object is host-owned until one
+  // rho_abi_free; a growth detaches every held view while the object
+  // pointer survives it; and the same function read copy-vs-view
+  // answers identically over different backing.
+  ["boundary/typed-view-release",
+    'pub fn sum(xs: Array[i32]) -> i32 {\n  let mut t = 0;\n  let mut i = 0;\n  while i < xs.len() {\n    t += xs.get(i);\n    i += 1;\n  }\n  t\n}\npub fn ramp(n: i32) -> Array[i32] {\n  let a: Array[i32] = Array.new();\n  let mut i = 0;\n  while i < n {\n    a.push(i);\n    i += 1;\n  }\n  a\n}\nfn main() -> i32 { 0 }\n',
+    "BOUNDARY",
+    { run: ({ ex, viewTyped, expect, free, live }) => {
+        // A parameter viewed where it lies: writes through the view are
+        // exactly what the module reads mid-call.
+        const p = ex.rho_abi_alloc(3, 8);
+        const pv = viewTyped(p, Int32Array);
+        pv[0] = 10; pv[1] = 20; pv[2] = 5;
+        expect(ex.sum(p), 35, "the module read the view's writes");
+        expect(live(), 0, "the parameter object was the module's from the call on");
+        // A result viewed where it lies: the exact class over the payload
+        // region, host-owned until its one release.
+        const r = ex.ramp(6);
+        const rv = viewTyped(r, Int32Array);
+        expect([...rv], [0, 1, 2, 3, 4, 5], "the region read where it lies");
+        expect(rv.buffer === ex.memory.buffer, true, "the view aliases module memory — a copy never could");
+        expect(live(), 1, "the view's object is live before its release");
+        const out = [...rv];
+        free(r);
+        expect(live(), 0, "one release, exactly once");
+        return out;
+      },
+      want: [0, 1, 2, 3, 4, 5], endLive: 0 }],
+
+  ["boundary/typed-view-growth",
+    'pub fn ramp(n: i32) -> Array[i32] {\n  let a: Array[i32] = Array.new();\n  let mut i = 0;\n  while i < n {\n    a.push(i);\n    i += 1;\n  }\n  a\n}\nfn main() -> i32 { 0 }\n',
+    "BOUNDARY",
+    { run: ({ ex, viewTyped, expect, free, live }) => {
+        const held = ex.ramp(4);
+        const hv = viewTyped(held, Int32Array);
+        expect([...hv], [0, 1, 2, 3], "the held view before any growth");
+        // A growth-causing allocation: a 1.2 MB Bytes payload grows linear
+        // memory mid-alloc. The growth detaches every ArrayBuffer the old
+        // memory backed — the held typed view reads byteLength 0, the
+        // same growth-detach law the byte views live by.
+        const big = ex.rho_abi_alloc(1200000, 2);
+        expect(hv.byteLength, 0, "the growth detached the held view");
+        // The object pointer survives the growth: one free each,
+        // exactly once.
+        free(held);
+        free(big);
+        // A fresh view rides the memory current now — never detached.
+        const fresh = ex.ramp(3);
+        expect([...viewTyped(fresh, Int32Array)], [0, 1, 2], "a fresh view over the grown memory");
+        free(fresh);
+        expect(live(), 0, "every object released exactly once across the growth");
+        return 0;
+      },
+      want: 0, endLive: 0 }],
+
+  ["boundary/typed-view-vs-copy",
+    'pub fn twain(first: i64, second: i64) -> Array[i64] {\n  let out: Array[i64] = Array.new();\n  out.push(first);\n  out.push(second);\n  out\n}\nfn main() -> i32 { 0 }\n',
+    "BOUNDARY",
+    { run: ({ ex, viewTyped, gatherTyped, free, expect, live }) => {
+        // The same function read both ways: the copy gather is a fresh
+        // JS-owned buffer, the view is the module's own memory — identical
+        // values, different backing, the same one-free ownership law over
+        // both reads.
+        const big = 4611686018427387904n;
+        const r1 = ex.twain(5n, big);
+        const copied = gatherTyped(r1, BigInt64Array);
+        expect(copied.buffer === ex.memory.buffer, false, "the copy does not alias module memory");
+        const r2 = ex.twain(5n, big);
+        const viewed = viewTyped(r2, BigInt64Array);
+        expect(viewed.buffer === ex.memory.buffer, true, "the view is the module's memory");
+        // BigInts do not JSON-serialize (the `expect` helper stringify's
+        // both sides), so the value comparison stays element-wise.
+        if (viewed.length !== 2 || viewed[0] !== 5n || viewed[1] !== big || copied[0] !== viewed[0] || copied[1] !== viewed[1]) {
+          throw new Error(`copy-vs-view: copied ${copied.join(", ")}, viewed ${viewed.join(", ")}`);
+        }
+        free(r1);
+        free(r2);
+        expect(live(), 0, "both result objects released exactly once");
+        return "typed view vs copy ok";
+      },
+      want: "typed view vs copy ok", endLive: 0 }],
+
   // ---- user-function inlining ----
   // The INLINE sentinel compiles TWO sources (a helper-call variant and a
   // hand-written twin), runs both, and asserts: identical main() results,
@@ -3695,6 +3785,17 @@ function boundaryHost(ex) {
       const len = dv.getUint32(ptr + 12, true);
       const data = dv.getUint32(ptr + 20, true);
       return new Ctor(ex.memory.buffer, data, len).slice();
+    },
+    // The typed scalar-array VIEW: the exact class over the payload
+    // region where it lies — nothing copied (the glue's [web.views]
+    // result law for kinds 8..11 and 13, driven by hand). The caller
+    // releases the object with `free` when done — the object stays
+    // host-owned until then.
+    viewTyped: (ptr, Ctor) => {
+      const dv = new DataView(ex.memory.buffer);
+      const len = dv.getUint32(ptr + 12, true);
+      const data = dv.getUint32(ptr + 20, true);
+      return new Ctor(ex.memory.buffer, data, len);
     },
     gatherBools: (ptr) => {
       const dv = new DataView(ex.memory.buffer);

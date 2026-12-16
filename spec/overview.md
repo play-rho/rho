@@ -1073,7 +1073,17 @@ root file is the module's public surface:
   contract — the same 24-byte array object the module's own arrays use,
   len/cap in elements, the data buffer at the kind's slot width (4-byte
   word slots for i32/f32/bool/char, 8-byte slots for i64/f64), each
-  element kind its own boundary kind code — plus — rho_abi v1 — the
+  element kind its own boundary kind code; under the generated glue's
+  `[web.views]` opt-in — the byte kinds' own view configuration, per
+  export and per value — a typed-array result crosses as a zero-copy
+  view instead: the exact typed class over the payload region
+  (`Int32Array`, `BigInt64Array`, `Float32Array`, `Float64Array`,
+  `Uint32Array` for the code points; the data buffers are 8-byte
+  aligned, so every slot width views legal), valid until a call that
+  may grow memory and host-owned until the glue's `release(view)`;
+  `Array[bool]` cannot cross as a view — JS has no boolean typed array,
+  and a plain `boolean[]` cannot alias module memory — so it stays
+  copy-only and the configuration refuses it by name — plus — rho_abi v1 — the
   composite kinds `struct`, `enum`, `Option[T]` and `Result[T, E]`, which
   cross as the heap objects they already are, shaped by the section's own
   records through `rho_abi_alloc_obj`/`rho_abi_free` (the typed arrays
