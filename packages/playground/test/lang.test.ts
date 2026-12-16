@@ -967,10 +967,15 @@ describe("createLanguageService constructor sugar and literals", () => {
   it("offers the constructor sugar after a builtin collection type's dot", () => {
     const source = "fn main() -> i32 {\n  let m: Map[string, i32] = Map.\n  0\n}";
     const items = service.completions(source, 2, source.split("\n")[1]!.length + 1);
-    assert.deepEqual(items.map((item) => item.label), ["new()"]);
+    assert.deepEqual(items.map((item) => item.label), ["new()", "new(capacity)"]);
     assert.equal(items[0]!.kind, "constructor");
     assert.equal(items[0]!.detail, "Map.new() -> Map[K, V]");
     assert.equal(items[0]!.snippet, "new()$0", "the receiver is typed; the snippet spells the rest");
+    assert.equal(items[1]!.snippet, "new(${1:capacity})$0");
+    assert.equal(
+      items[1]!.detail,
+      "Map.new(capacity: i32) -> Map[K, V] — pre-sizes the table for the entries to come (a hint, not a length)",
+    );
 
     const bytes = service.completions(
       "fn main() -> i32 {\n  let b: Bytes = Bytes.\n  0\n}",

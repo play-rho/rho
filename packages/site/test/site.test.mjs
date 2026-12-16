@@ -853,9 +853,11 @@ describe("built website", () => {
     // entry and the len-collapse entry stack on top: 75.00 measured after
     // three lanes, 75.49 measured with the perf entry — then the host-clock
     // entry joins Added (75.9 measured on lane-clock), the LSP
-    // extern-surface entry joins Added after it, and the spec-sync entry
-    // joins Changed (75.94 measured with the sync entry riding). The
-    // ceiling tracks the release notes' real growth, 74 -> 78.)
+    // extern-surface entry joins Added after it, the spec-sync entry joins
+    // Changed (75.94 measured with the sync entry riding), and the
+    // collection-prealloc entry joins Added (75.97 measured on
+    // lane-prealloc). The ceiling tracks the release notes' real growth,
+    // 74 -> 78.)
     assert.ok(gzipKb("changelog") < 78, "changelog grew past its budget");
     assert.ok(gzipKb("interop") < 17, "interop grew past its budget");
     // The bilingual bodies (the spec, spec/style and changelog language
@@ -876,7 +878,8 @@ describe("built website", () => {
     // 77 -> 82: the four heal translations (media view, coverage round 4,
     // the stdin move, the loop hoist) plus the zh mirrors of the glue,
     // clock, LSP-extern and spec-sync entries join it (81.10 measured on
-    // the merged tree).
+    // the merged tree), and the collection-prealloc translation rides along
+    // (79.48 measured on lane-prealloc before the reorder).
     assert.ok(gzipKb("changelog-zh") < 82, "changelog-zh grew past its budget");
     // The playground: CodeMirror 6, the language services shared with the
     // LSP, the completion popup, hover, squiggles, rename, quick fixes, the
@@ -1223,7 +1226,9 @@ describe("website in a real browser", () => {
       );
       // The language switch translates the chrome and swaps the release
       // body to its Chinese variant: translated section headers and
-      // bullets over the same release anchors, and back.
+      // bullets over the same release anchors, and back. The SIMD entry
+      // is the sampled bullet (the Unreleased head's bullets move as
+      // entries join, so the pin reads ANY entry, not the first one).
       await page.click(".lang-btn[data-lang-choice='zh']");
       await page.waitFor("document.documentElement.lang === 'zh-CN'");
       assert.match(
@@ -1244,6 +1249,7 @@ describe("website in a real browser", () => {
         await page.evaluate("document.querySelector('.release li').textContent"),
         /语言服务器补全 extern/,
         "the Unreleased lead entry renders in Chinese",
+      );
       );
       const zhRegion = await page.evaluate("document.querySelector('.release').textContent");
       assert.match(zhRegion, /演练场的媒体视图/, "the media-view entry renders in Chinese");

@@ -224,6 +224,22 @@ order keeps the scalar loop, and everything else is deterministic run for run.
   that same starter, so the growth and free-list behavior stay exactly the plain
   form's. The capacity itself is not observable from rho code; it shows in peak
   memory (see the `bytes/new-cap-page-claim` probe).
+- The collection constructors carry the same one-argument form, one law for the
+  family. `Array.new(n)` is a fresh, EMPTY array — rho has no default value for a
+  generic `T` to fill it with — whose buffer is sized for `n` appends before the next
+  growth: the `Bytes.new(n)` law at the plain form's 4-slot starter. `Map.new(n)` and
+  `Set.new(n)` pass a capacity HINT, not a length: the hash table pre-sizes to the
+  next power of two at or above `n` slots (never below the plain form's 8-slot
+  starter), so building a known-size table skips the doubling chain, while the
+  growth law and the entry placement stay the plain form's own — behavior with
+  fewer or more elements is identical, and wherever the plain form's own chain
+  reaches the same table the walk order is the plain form's. A hint that keeps the
+  table larger than the plain form's chain can place entries in different slots:
+  hash-table order stays the table's own deterministic function and remains
+  deliberately unspecified, and value identity always holds. Counts below the
+  starter — including zero and negatives — clamp to it exactly as `Bytes.new(n)`
+  clamps. Capacity is never observable from rho code; it shows in peak memory and
+  time (see the `array/new-cap-page-claim` and `map/new-cap-hint-identity` probes).
 
 ### Indexing sugar
 

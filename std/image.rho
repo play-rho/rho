@@ -860,9 +860,11 @@ pub fn resizeBilinear(img: Image, w2: i32, h2: i32) -> Result[Image, ImageErr] {
   }
   let out = blankImage(w2, h2);
   // Per destination column: the two source columns and the fractional step.
-  let mut xs0: Array[i32] = Array.new();
-  let mut xs1: Array[i32] = Array.new();
-  let mut fx: Array[f64] = Array.new();
+  // All three arrays fill to exactly w2 entries, so the reservation serves
+  // the fill loops with no intermediate growth.
+  let mut xs0: Array[i32] = Array.new(w2);
+  let mut xs1: Array[i32] = Array.new(w2);
+  let mut fx: Array[f64] = Array.new(w2);
   let lastX = (img.width - 1) as f64;
   let lastY = (img.height - 1) as f64;
   let mut x = 0;

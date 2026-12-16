@@ -4056,6 +4056,20 @@ class Lowerer {
         emitCall(`rho_array_new${slotSuffix(elem)}`, [tag.index]);
         return;
       }
+      case "array_new_cap": {
+        // Array.new(n): the preallocating constructor — a fresh, EMPTY array
+        // (rho has no default value for a generic T) with the buffer sized
+        // for `n` appends before the next growth, the rho_bytes_new_cap law
+        // at the array's 4-slot starter and slot stride.
+        const args = evalArgs();
+        const elem = info.typeArgs?.[0];
+        const tag = this.emitConstI32(
+          isHeapFlag(elem) ? ARRAY_HEAP_TYPE_TAG : elem !== undefined && isByteType(elem) ? ARRAY_BYTE_TYPE_TAG : ARRAY_TYPE_TAG,
+          "arrTag",
+        );
+        emitCall(`rho_array_new_cap${slotSuffix(elem)}`, [tag.index, args[0]!.index]);
+        return;
+      }
       case "array_push": {
         const args = evalArgs();
         emitCall(
@@ -4201,6 +4215,27 @@ class Lowerer {
         emitCall(`rho_map_new${wideSlotSuffix(info.typeArgs?.[1])}`, [tag.index]);
         return;
       }
+      case "map_new_cap": {
+        // Map.new(n): the capacity hint — the table pre-sizes to the next
+        // power of two at or above the hint (the runtime clamps to the same
+        // 8-slot starter the plain form allocates), so building a known-size
+        // map skips the doubling chain. The growth law below the hint is the
+        // plain form's own.
+        const args = evalArgs();
+        const kHeap = isHeapFlag(info.typeArgs?.[0]);
+        const vHeap = isHeapFlag(info.typeArgs?.[1]);
+        const tagVal =
+          kHeap && vHeap
+            ? MAP_KVHEAP_TYPE_TAG
+            : kHeap
+              ? MAP_KHEAP_TYPE_TAG
+              : vHeap
+                ? MAP_VHEAP_TYPE_TAG
+                : MAP_TYPE_TAG;
+        const tag = this.emitConstI32(tagVal, "mapTag");
+        emitCall(`rho_map_new_cap${wideSlotSuffix(info.typeArgs?.[1])}`, [tag.index, args[0]!.index]);
+        return;
+      }
       case "map_set": {
         const args = evalArgs();
         // args = [m, k, v]; a unit value evaluates to no temp, store a dummy 0.
@@ -4300,6 +4335,15 @@ class Lowerer {
         const elem = info.typeArgs?.[0];
         const tag = this.emitConstI32(isHeapFlag(elem) ? SET_HEAP_TYPE_TAG : SET_TYPE_TAG, "setTag");
         emitCall("rho_set_new", [tag.index]);
+        return;
+      }
+      case "set_new_cap": {
+        // Set.new(n): the same capacity hint as Map.new(n) — the table
+        // pre-sizes, the add/dedup/growth laws stay the plain form's own.
+        const args = evalArgs();
+        const elem = info.typeArgs?.[0];
+        const tag = this.emitConstI32(isHeapFlag(elem) ? SET_HEAP_TYPE_TAG : SET_TYPE_TAG, "setTag");
+        emitCall("rho_set_new_cap", [tag.index, args[0]!.index]);
         return;
       }
       case "set_add": {

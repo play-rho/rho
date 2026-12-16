@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+<<<<<<< HEAD
 - The language server completes the extern feature's namespace and an
   untyped receiver's best guess. Inside an extern declaration's module
   string — the feature's namespace segment, there being no `ns::` form —
@@ -23,6 +24,27 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `(module, field)` pair it imports and the `rho run --extern ns=shim.mjs`
   binding, and the call-site completion's declaration rank is pinned.
   LSP suite 347 -> 354.
+=======
+- The collection constructors complete the preallocating family:
+  `Array.new(n)`, `Map.new(n)` and `Set.new(n)` join `Bytes.new(n)`.
+  `Array.new(n)` is the `Bytes.new(n)` law at the array's own 4-slot
+  starter — a fresh, EMPTY array (rho has no default value for a generic
+  `T` to fill it with) whose buffer serves `n` appends before the next
+  growth; `Map.new(n)`/`Set.new(n)` pass a capacity hint that pre-sizes
+  the hash table (the next power of two at or above `n` slots, never below
+  the plain form's 8-slot starter), so building a known-size table skips
+  the doubling chain while the growth law and entry placement stay the
+  plain form's own — value-identical everywhere, and the plain form's
+  exact walk order wherever the plain form's own chain reaches the same
+  table. Counts below the starter, including zero and negatives, clamp to
+  it exactly as `Bytes.new(n)` clamps; capacity stays unobservable from
+  rho code. The std hot spots spell the reservation (std/sort's `sortBy`
+  copy arrays, std/image's resizeBilinear precompute rows); same-process
+  A/B, bit-identical results on a contended machine (quiet re-take owed):
+  the 1M-element array builds 1.2–1.4x, a 100k-entry map build 1.1x, a
+  100k-element set build 1.6x, and `sortBy` over 262144 i32 elements
+  1.1–1.2x (the string-element sort is comparator-bound and unchanged).
+>>>>>>> lane-prealloc
 - The playground's media view. A run whose captured stdout begins with a
   PPM (P6) or PGM (P5) header renders as a picture on a canvas — the
   header parsed per the spec (whitespace and comments between tokens,

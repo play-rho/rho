@@ -467,10 +467,12 @@ describe("constructor sugar: Type.new()", () => {
     );
   });
 
-  it("rejects arguments on the zero-arg forms", () => {
-    reject(`fn main() -> i32 { let a: Array[i32] = Array.new(3); return 0; }`, "Array.new expects 0 arguments");
-    reject(`fn main() -> i32 { let m: Map[i32, i32] = Map.new(1); return 0; }`, "Map.new expects 0 arguments");
-    reject(`fn main() -> i32 { let s: Set[i32] = Set.new(1); return 0; }`, "Set.new expects 0 arguments");
+  it("rejects extra arguments on the zero- and one-arg forms", () => {
+    // The one-arg form is the preallocating constructor (the Bytes.new(n)
+    // law); two arguments are rejected on every collection type.
+    reject(`fn main() -> i32 { let a: Array[i32] = Array.new(3, 4); return 0; }`, "Array.new expects 0 or 1 argument");
+    reject(`fn main() -> i32 { let m: Map[i32, i32] = Map.new(1, 2); return 0; }`, "Map.new expects 0 or 1 argument");
+    reject(`fn main() -> i32 { let s: Set[i32] = Set.new(1, 2); return 0; }`, "Set.new expects 0 or 1 argument");
   });
 
   it("a shadowing variable named Array keeps its meaning", () => {

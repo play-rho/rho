@@ -129,6 +129,7 @@ export interface BuiltinCallInfo {
     | "weak_new"
     | "weak_upgrade"
     | "array_new"
+    | "array_new_cap"
     | "array_push"
     | "array_pop"
     | "array_get"
@@ -145,6 +146,7 @@ export interface BuiltinCallInfo {
     | "bytes_set_unchecked"
     | "bytes_len"
     | "map_new"
+    | "map_new_cap"
     | "map_set"
     | "map_get"
     | "map_has"
@@ -153,6 +155,7 @@ export interface BuiltinCallInfo {
     | "map_keys"
     | "map_values"
     | "set_new"
+    | "set_new_cap"
     | "set_add"
     | "set_has"
     | "set_len"
@@ -6087,35 +6090,72 @@ class Checker {
   ): RhoType | undefined {
     switch (typeName) {
       case "Array": {
-        if (expr.args.length !== 0) {
-          this.error(`Array.new expects 0 arguments, found ${expr.args.length}`, expr.span, "E0205");
-          for (const a of expr.args) this.checkExpr(a, undefined);
-          return { kind: "error" };
+        // The zero-arg form is the bare array_new(); the one-arg form is the
+        // preallocating constructor — a fresh, EMPTY array (rho has no default
+        // value for a generic T to fill it with) whose buffer is sized for `n`
+        // appends before the next growth, exactly the `Bytes.new(n)` law. The
+        // runtime clamps small and negative counts to the same 4-slot starter
+        // buffer the plain form allocates.
+        if (expr.args.length === 0) {
+          const elem = expected !== undefined && expected.kind === "array" ? expected.elem : this.ctx.i32;
+          this.builtinCalls.set(expr, { kind: "array_new", isMethod: false, typeArgs: [elem] });
+          return { kind: "array", elem };
         }
-        const elem = expected !== undefined && expected.kind === "array" ? expected.elem : this.ctx.i32;
-        this.builtinCalls.set(expr, { kind: "array_new", isMethod: false, typeArgs: [elem] });
-        return { kind: "array", elem };
+        if (expr.args.length === 1) {
+          const elem = expected !== undefined && expected.kind === "array" ? expected.elem : this.ctx.i32;
+          const nt = this.checkExpr(expr.args[0]!, this.ctx.i32);
+          this.unify(nt, this.ctx.i32, expr.args[0]!.span, "Array.new capacity");
+          this.builtinCalls.set(expr, { kind: "array_new_cap", isMethod: false, typeArgs: [elem] });
+          return { kind: "array", elem };
+        }
+        this.error(`Array.new expects 0 or 1 argument, found ${expr.args.length}`, expr.span, "E0205");
+        for (const a of expr.args) this.checkExpr(a, undefined);
+        return { kind: "error" };
       }
       case "Map": {
-        if (expr.args.length !== 0) {
-          this.error(`Map.new expects 0 arguments, found ${expr.args.length}`, expr.span, "E0205");
-          for (const a of expr.args) this.checkExpr(a, undefined);
-          return { kind: "error" };
+        // The zero-arg form is the bare map_new(); the one-arg form passes a
+        // capacity HINT: the hash table pre-sizes to at least `n` slots
+        // before its first growth, so building a known-size map skips the
+        // doubling chain. Behavior with fewer or more entries is exactly
+        // the plain form's (the growth law is untouched), and the hint itself
+        // is not observable from rho code.
+        if (expr.args.length === 0) {
+          const key = expected !== undefined && expected.kind === "map" ? expected.key : this.ctx.i32;
+          const val = expected !== undefined && expected.kind === "map" ? expected.val : this.ctx.i32;
+          this.builtinCalls.set(expr, { kind: "map_new", isMethod: false, typeArgs: [key, val] });
+          return { kind: "map", key, val };
         }
-        const key = expected !== undefined && expected.kind === "map" ? expected.key : this.ctx.i32;
-        const val = expected !== undefined && expected.kind === "map" ? expected.val : this.ctx.i32;
-        this.builtinCalls.set(expr, { kind: "map_new", isMethod: false, typeArgs: [key, val] });
-        return { kind: "map", key, val };
+        if (expr.args.length === 1) {
+          const key = expected !== undefined && expected.kind === "map" ? expected.key : this.ctx.i32;
+          const val = expected !== undefined && expected.kind === "map" ? expected.val : this.ctx.i32;
+          const nt = this.checkExpr(expr.args[0]!, this.ctx.i32);
+          this.unify(nt, this.ctx.i32, expr.args[0]!.span, "Map.new capacity");
+          this.builtinCalls.set(expr, { kind: "map_new_cap", isMethod: false, typeArgs: [key, val] });
+          return { kind: "map", key, val };
+        }
+        this.error(`Map.new expects 0 or 1 argument, found ${expr.args.length}`, expr.span, "E0205");
+        for (const a of expr.args) this.checkExpr(a, undefined);
+        return { kind: "error" };
       }
       case "Set": {
-        if (expr.args.length !== 0) {
-          this.error(`Set.new expects 0 arguments, found ${expr.args.length}`, expr.span, "E0205");
-          for (const a of expr.args) this.checkExpr(a, undefined);
-          return { kind: "error" };
+        // The zero-arg form is the bare set_new(); the one-arg form carries
+        // the same capacity hint as `Map.new(n)` — the table pre-sizes, the
+        // growth and dedup laws stay the plain form's own.
+        if (expr.args.length === 0) {
+          const elem = expected !== undefined && expected.kind === "set" ? expected.elem : this.ctx.i32;
+          this.builtinCalls.set(expr, { kind: "set_new", isMethod: false, typeArgs: [elem] });
+          return { kind: "set", elem };
         }
-        const elem = expected !== undefined && expected.kind === "set" ? expected.elem : this.ctx.i32;
-        this.builtinCalls.set(expr, { kind: "set_new", isMethod: false, typeArgs: [elem] });
-        return { kind: "set", elem };
+        if (expr.args.length === 1) {
+          const elem = expected !== undefined && expected.kind === "set" ? expected.elem : this.ctx.i32;
+          const nt = this.checkExpr(expr.args[0]!, this.ctx.i32);
+          this.unify(nt, this.ctx.i32, expr.args[0]!.span, "Set.new capacity");
+          this.builtinCalls.set(expr, { kind: "set_new_cap", isMethod: false, typeArgs: [elem] });
+          return { kind: "set", elem };
+        }
+        this.error(`Set.new expects 0 or 1 argument, found ${expr.args.length}`, expr.span, "E0205");
+        for (const a of expr.args) this.checkExpr(a, undefined);
+        return { kind: "error" };
       }
       case "Bytes": {
         // The zero-arg form is the bare bytes_new(); the one-arg form
