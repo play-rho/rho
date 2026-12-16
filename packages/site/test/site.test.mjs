@@ -262,6 +262,26 @@ describe("built website", () => {
     for (const sentinel of ["7 · Roadmap", "compile rho with rho"]) {
       assert.ok(spec.includes(sentinel), `the spec roadmap port drifted from the overview: '${sentinel}'`);
     }
+    // Every overview section has its page port. Each name appears in both
+    // files — the markdown heading and the page's section — so an overview
+    // section dropped from the page, or a page section the overview never
+    // had (the page-only Safety section aside, which carries its own
+    // provenance note), fails here.
+    for (const [mdHeading, pageSentinel] of [
+      ["### SIMD vectors: `V128`", "SIMD vectors: <code>V128</code>"],
+      ["### Collection literals and constructor sugar", "Collection literals and constructor sugar"],
+      ["### Function overloads", "Function overloads"],
+      ["### Documentation", "Documentation"],
+      ["### The formatter (`rho fmt`)", "The formatter (<code>rho fmt</code>)"],
+      ["## 7. Modules and WASI", "8 · Modules and WASI"],
+    ]) {
+      assert.ok(overview.includes(mdHeading), `spec/overview.md lost the section '${mdHeading}'`);
+      assert.ok(spec.includes(pageSentinel), `the spec page lost the overview port '${pageSentinel}'`);
+    }
+    assert.ok(
+      spec.includes("This section is the page's own"),
+      "the page-only safety section carries its provenance note",
+    );
     // The spec page links the style guide page (its own companion route),
     // and the style page renders the repository's spec/style.md — pinned
     // from both sides like the overview port above.
@@ -784,7 +804,11 @@ describe("built website", () => {
     // no ceiling move. 47-clock-bench then joins as well: 33.19 measured
     // on the merged tree with both cards riding — 33 -> 34.)
     assert.ok(gzipKb("examples") < 34, "examples grew past its budget");
-    assert.ok(gzipKb("spec") < 29, "spec grew past its budget");
+    // 29 -> 35: the overview sync joins the page — the SIMD, collection
+    // literals, function overloads, doc, formatter and Modules×WASI
+    // sections (the page body rides this chunk for client navigation;
+    // 33.99 measured after the sync).
+    assert.ok(gzipKb("spec") < 35, "spec grew past its budget");
     assert.ok(gzipKb("spec-style") < 5, "spec-style grew past its budget");
     // 23 -> 24: the audio and nn units join the generated reference
     // (23.71 measured with both).
@@ -828,9 +852,10 @@ describe("built website", () => {
     // joins Changed; then the coverage round-4 entry, the bilingual-pages
     // entry and the len-collapse entry stack on top: 75.00 measured after
     // three lanes, 75.49 measured with the perf entry — then the host-clock
-    // entry joins Added (75.9 measured on lane-clock) and the LSP
-    // extern-surface entry joins Added after it. The ceiling tracks
-    // the release notes' real growth, 74 -> 78.)
+    // entry joins Added (75.9 measured on lane-clock), the LSP
+    // extern-surface entry joins Added after it, and the spec-sync entry
+    // joins Changed (75.94 measured with the sync entry riding). The
+    // ceiling tracks the release notes' real growth, 74 -> 78.)
     assert.ok(gzipKb("changelog") < 78, "changelog grew past its budget");
     assert.ok(gzipKb("interop") < 17, "interop grew past its budget");
     // The bilingual bodies (the spec, spec/style and changelog language
@@ -843,8 +868,14 @@ describe("built website", () => {
     // entry — 77 -> 81. The changelog zh chunk tracks the release notes'
     // translation the same way the changelog chunk tracks the notes.
     assert.ok(gzipKb("preload-helper") < 1, "preload-helper grew past its budget");
-    assert.ok(gzipKb("spec-zh") < 27, "spec-zh grew past its budget");
+    // 27 -> 35: the zh mirror of the overview-sync sections rides it
+    // (34.16 measured; it tracks the English chunk the same way the
+    // changelog zh chunk tracks the notes).
+    assert.ok(gzipKb("spec-zh") < 35, "spec-zh grew past its budget");
     assert.ok(gzipKb("spec-style-zh") < 4, "spec-style-zh grew past its budget");
+    // 77 -> 81: the four heal translations (media view, coverage round 4,
+    // the stdin move, the loop hoist) plus the zh mirror of the spec-sync
+    // entry join it (79.36 measured on the merged tree).
     assert.ok(gzipKb("changelog-zh") < 81, "changelog-zh grew past its budget");
     // The playground: CodeMirror 6, the language services shared with the
     // LSP, the completion popup, hover, squiggles, rename, quick fixes, the
@@ -1055,7 +1086,15 @@ describe("website in a real browser", () => {
     const page = await browser.open({ url: `${server.origin}/spec/?selftest=1` });
     try {
       const report = await page.selftest(120000);
-      assert.equal(report.cards.length, 2, "the operator-trait and the dyn-dispatch cards");
+      // Five runnable cards since the overview sync: the two originals plus
+      // one probe per new section that benefits — simd-f32x4,
+      // collection-literals, fn-overloads. The doc and formatter sections
+      // carry static cards (shell output, before/after), not runnable ones.
+      assert.equal(
+        report.cards.length,
+        5,
+        "the operator-trait, dyn-dispatch, simd-f32x4, collection-literals and fn-overloads cards",
+      );
       for (const card of report.cards) {
         assert.equal(card.state, "done", `${card.name}: ${card.output}`);
         const want = badgeExpect(card.expect);
@@ -1068,7 +1107,11 @@ describe("website in a real browser", () => {
       const outline = await page.evaluate(
         "[...document.querySelectorAll('.spec-outline a')].map((a) => a.getAttribute('href'))",
       );
-      assert.ok(outline.length >= 17, `the outline lists the sections (got ${outline.length})`);
+      // 37 links after the overview sync (26 before): the SIMD and literal
+      // sections join 2, function overloads joins 3, documentation joins 4,
+      // the formatter joins 5, and Modules and WASI joins with five of its
+      // own subsections.
+      assert.ok(outline.length >= 30, `the outline lists the sections (got ${outline.length})`);
       for (const href of outline) {
         const id = href.slice(1);
         assert.ok(
@@ -1194,7 +1237,12 @@ describe("website in a real browser", () => {
       // bullets track the EN order, and the playground media view now leads
       // it (the SIMD entry sits second, exactly where the EN one does).
       assert.match(
-        await page.evaluate("document.querySelector('.release').textContent"),
+        await page.evaluate("document.querySelector('.release li').textContent"),
+        /playground 的媒体视图/,
+        "the Unreleased media-view entry leads in Chinese",
+      );
+      assert.match(
+        await page.evaluate("document.querySelectorAll('.release li')[1].textContent"),
         /语言的第一个向量能力/,
         "the Unreleased SIMD entry renders in Chinese",
       );
@@ -1207,9 +1255,14 @@ describe("website in a real browser", () => {
       // Region text, not the first bullet — the zh bullets track the EN
       // order and the media view leads Unreleased in both languages.
       assert.match(
-        await page.evaluate("document.querySelector('.release').textContent"),
-        /vector capability/,
+        await page.evaluate("document.querySelector('.release li').textContent"),
+        /The playground's media view/,
         "the English body is restored",
+      );
+      assert.match(
+        await page.evaluate("document.querySelectorAll('.release li')[1].textContent"),
+        /vector capability/,
+        "the English SIMD entry is restored",
       );
       assert.deepEqual(page.problems, []);
     } finally {
@@ -1410,28 +1463,35 @@ describe("website in a real browser", () => {
 
   it("the site search opens, ranks sections, and lands on the page and anchor", { skip }, async () => {
     const page = await browser.open({ url: `${server.origin}/guide/` });
+    // Every dialog-open trigger retries: even after the hydration mark, a
+    // keystroke or click can race the listener attach or drop in a starved
+    // frame when the workspace suite runs in parallel — so each trigger
+    // re-fires until the dialog answers. A dialog that never opens still
+    // fails: the helper gives up after the attempts and the step's own
+    // assertions run against whatever the page shows.
+    const openSearch = async (trigger) => {
+      for (let attempt = 0; attempt < 4; attempt += 1) {
+        await trigger();
+        try {
+          await page.waitFor("document.querySelector('.search-dialog')?.open === true", 10000);
+          return;
+        } catch {
+          // Re-fire on the next attempt.
+        }
+      }
+      await page.waitFor("document.querySelector('.search-dialog')?.open === true", 30000);
+    };
+    const cmdK = () =>
+      page.evaluate(
+        "(() => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', metaKey: true, bubbles: true, cancelable: true })); return true; })()",
+      );
     try {
       // The Cmd+K listener attaches when the React chrome hydrates, so wait
       // for the i18n provider's ready mark (the last chrome effect) rather
       // than the load event alone.
       await page.waitFor("document.documentElement.dataset.i18nReady === 'true'");
-      // Cmd+K opens the dialog and puts the caret in the field. Even after
-      // the hydration mark, a keystroke can race the listener attach or drop
-      // in a starved frame when the workspace suite runs in parallel — so
-      // the trigger retries; a dialog that never opens still fails below.
-      let opened = false;
-      for (let attempt = 0; attempt < 3 && !opened; attempt += 1) {
-        await page.evaluate(
-          "(() => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', metaKey: true, bubbles: true, cancelable: true })); return true; })()",
-        );
-        try {
-          await page.waitFor("document.querySelector('.search-dialog')?.open === true", 10000);
-          opened = true;
-        } catch {
-          // Re-dispatch on the next attempt.
-        }
-      }
-      await page.waitFor("document.querySelector('.search-dialog')?.open === true", 30000);
+      // Cmd+K opens the dialog and puts the caret in the field.
+      await openSearch(cmdK);
       assert.equal(
         await page.evaluate("document.activeElement === document.querySelector('.search-input')"),
         true,
@@ -1478,10 +1538,7 @@ describe("website in a real browser", () => {
       // From the same dialog, a query answered by another page lands there:
       // the std test convention lives on the guide's Tests card and the api
       // page's test unit, so search for a std-only name and take the api hit.
-      await page.evaluate(
-        "(() => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', metaKey: true, bubbles: true, cancelable: true })); return true; })()",
-      );
-      await page.waitFor("document.querySelector('.search-dialog')?.open === true", 30000);
+      await openSearch(cmdK);
       await page.type(".search-input", "pqueue");
       await page.waitFor(
         "[...document.querySelectorAll('.search-result')].some((row) => row.dataset.url === 'api/#u-pqueue')",
@@ -1494,10 +1551,7 @@ describe("website in a real browser", () => {
       // A fresh page load: wait for its chrome to hydrate before driving it.
       await page.waitFor("document.documentElement.dataset.i18nReady === 'true'");
       // A std unit's name finds the unit's own reference section.
-      await page.evaluate(
-        "(() => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', metaKey: true, bubbles: true, cancelable: true })); return true; })()",
-      );
-      await page.waitFor("document.querySelector('.search-dialog')?.open === true", 30000);
+      await openSearch(cmdK);
       await page.type(".search-input", "bitset");
       await page.waitFor(
         "[...document.querySelectorAll('.search-result')].some((row) => row.dataset.url === 'std/#u-bitset')",
@@ -1510,10 +1564,7 @@ describe("website in a real browser", () => {
       await page.waitFor("document.documentElement.dataset.i18nReady === 'true'");
 
       // An example's title lands on the example itself.
-      await page.evaluate(
-        "(() => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', metaKey: true, bubbles: true, cancelable: true })); return true; })()",
-      );
-      await page.waitFor("document.querySelector('.search-dialog')?.open === true", 30000);
+      await openSearch(cmdK);
       await page.type(".search-input", "fibonacci");
       await page.waitFor(
         "[...document.querySelectorAll('.search-result')].some((row) => row.dataset.url === 'examples/#ex-01-fibonacci')",
@@ -1526,19 +1577,13 @@ describe("website in a real browser", () => {
       await page.waitFor("document.documentElement.dataset.i18nReady === 'true'");
 
       // Escape closes the dialog without navigating.
-      await page.evaluate(
-        "(() => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', metaKey: true, bubbles: true, cancelable: true })); return true; })()",
-      );
-      await page.waitFor("document.querySelector('.search-dialog')?.open === true", 30000);
+      await openSearch(cmdK);
       await page.evaluate(
         "(() => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); return true; })()",
       );
       await page.waitFor("document.querySelector('.search-dialog')?.open === false");
-      // The topbar's search button opens the same dialog (the explicit
-      // budget matches the Cmd+K wait above: both are UI-readiness waits
-      // that contention may delay, not correctness waits).
-      await page.click("#search-open");
-      await page.waitFor("document.querySelector('.search-dialog')?.open === true", 30000);
+      // The topbar's search button opens the same dialog.
+      await openSearch(() => page.click("#search-open"));
       assert.deepEqual(page.problems, []);
     } finally {
       await page.close();
