@@ -67,4 +67,6 @@ export const EXAMPLE_TITLES: Readonly<Record<string, Readonly<Record<Lang, strin
   "47-clock-bench.rho": { en: "Bench a busy loop — clock and bench together", zh: "给热循环计时：clock 与 bench 同行" },
   "48-compress.rho": { en: "Compression — one corpus through std/inflate's DEFLATE, both ways", zh: "压缩：一段语料经 std/inflate 的 DEFLATE 双向检验" },
   "49-case-map.rho": { en: "Case mapping — one sentence from Latin-1 accents to Cyrillic", zh: "大小写映射：一句话从拉丁文重音到西里尔字母" },
+  "50-image-from-stdin.rho": { en: "A picture from your file — load one, gray it, show it", zh: "来自你文件的图片：载入、灰度、显示" },
+  "51-audio-from-stdin.rho": { en: "A sound from your file — load one, gain it, play it", zh: "来自你文件的声音：载入、增益、播放" },
 };

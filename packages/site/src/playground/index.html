@@ -13,9 +13,30 @@
         <div class="pg-tabs" id="file-tabs" role="tablist" aria-label="Project files" data-i18n-attr="aria-label:pg.tabs.aria"></div>
         <!-- The program input (stdin): an input belongs beside the editor it
              feeds, clearly labeled — not among the topbar's buttons. The
-             engine wires it up (and relabels it on a language switch). -->
-        <div class="pg-stdin">
+             engine wires it up (and relabels it on a language switch). The
+             load strip beside the label feeds a visitor's own image or audio
+             file through stdin (as base64 text — rho's stdin is a text law),
+             and the mode hint names which half is live: typed text, or the
+             loaded file. A file dropped onto the strip loads the same way. -->
+        <div class="pg-stdin" id="stdin-box">
           <label class="label" for="stdin" data-i18n="pg.stdin">program input (stdin)</label>
+          <span class="pg-stdin-load">
+            <button
+              class="btn btn-small"
+              id="stdin-load"
+              type="button"
+              title="Feed an image or audio file to the program as stdin (base64 text, up to 2 MiB)"
+              data-i18n="pg.stdin.load"
+              data-i18n-attr="title:pg.stdin.load.title"
+            >
+              Load file…
+            </button>
+            <input class="visually-hidden" id="stdin-file" type="file" tabindex="-1" aria-hidden="true" />
+            <span class="pg-stdin-mode" id="stdin-mode" data-i18n="pg.stdin.mode.text">text mode</span>
+            <button class="btn btn-small pg-stdin-clear" id="stdin-clear" type="button" hidden data-i18n="pg.stdin.clear">
+              Clear
+            </button>
+          </span>
           <textarea
             id="stdin"
             rows="2"
@@ -72,7 +93,9 @@
       <em>main</em> owns <code>main()</code>. The standard library is always importable:
       type <code>import "std/json";</code> and it resolves — a diagnostic that names a unit
       offers the import as a one-click fix. A run whose output is a picture (PPM/PGM) or a sound (WAV) shows
-      the picture or a player instead of raw bytes.
+      the picture or a player instead of raw bytes. <strong>Load file</strong> beside the program
+      input feeds one of your own images or sounds to the program as stdin (as base64 text) —
+      try it with the picture and sound examples.
     </p>
     <noscript><p class="pg-hint" data-i18n="pg.noscript">The playground needs JavaScript: the compiler runs in your browser.</p></noscript>
   </main>
