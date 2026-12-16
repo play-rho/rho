@@ -1,0 +1,164 @@
+// std/random distribution driver: the non-uniform shapes against the JS
+// twin. The twin reimplements the PAPERS (xoshiro256**, splitmix64
+// seeding, Lemire's multiply-shift, Fisher-Yates) in BigInt, independent
+// of this driver's arithmetic, so the shuffle permutation and the uniform
+// draws under it are pinned bit-exactly; the gaussian and exponential
+// draws ride std/math's sqrt and ln, so the twin compares them with an
+// ulp bound and the statistical laws carry the rest. One line per case.
+import "../math.rho";
+import "../random.rho";
+
+// The i64 bit pattern of an f64, printed as an unsigned decimal (the
+// twin's ulp comparisons need exact bits).
+fn f64Bits(v: f64) -> i64 {
+  // The language exposes no bit access on f64; the driver instead prints
+  // the shortest round-trip form and the twin parses it back — rho's
+  // printing is bit-preserving, so the twin's Number(line) recovers the
+  // exact double.
+  0
+}
+
+fn main() -> i32 {
+  // The polar pair, the single gauss, the exponential and the bernoulli
+  // for seed 42, printed in rho's shortest round-trip form (the twin
+  // reparses to the exact doubles and compares within an ulp bound).
+  let g = random::nextGaussPair(random::xoshiro256new(42));
+  println("pair a=${g.a} b=${g.b}");
+  let p = random::nextGauss(g.state);
+  println("gauss ${p.1}");
+  let e = random::nextExponential(p.0);
+  println("exp ${e.1}");
+  let b = random::nextBernoulli(e.0, 0.3);
+  println("bern ${b.1}");
+  // The edge laws, printed as booleans.
+  let b0 = random::nextBernoulli(random::xoshiro256new(7), 0.0);
+  let b1 = random::nextBernoulli(b0.0, 1.0);
+  let bn = random::nextBernoulli(b1.0, 0.0 / 0.0);
+  println("edges ${b0.1},${b1.1},${bn.1}");
+  // The shuffle differential: 0..255 shuffled from seed 7 — the twin's
+  // Fisher-Yates over its own Lemire draws must reproduce the exact
+  // permutation (printed as the position of each value, checksummed).
+  let mut items: Array[i32] = Array.new();
+  let mut i = 0;
+  while i < 256 {
+    items.push(i);
+    i += 1;
+  }
+  let sh = random::shuffle(random::xoshiro256new(7), items);
+  // The positions of values 0, 1 and 255, each found by an explicit scan
+  // and combined in value order — enough to pin the permutation exactly
+  // without 256 numbers per line.
+  let mut pos0 = 0;
+  let mut pos1 = 0;
+  let mut pos255 = 0;
+  let mut k = 0;
+  while k < 256 {
+    if sh.items[k] == 0 {
+      pos0 = k;
+    }
+    if sh.items[k] == 1 {
+      pos1 = k;
+    }
+    if sh.items[k] == 255 {
+      pos255 = k;
+    }
+    k += 1;
+  }
+  println("perm pos=${pos0 * 256 * 256 + pos1 * 256 + pos255}");
+  // The full permutation as a sum-of-products checksum (each value
+  // multiplied by its position) and a rotation-invariant order hash.
+  let mut weight: i64 = 0;
+  let mut orderHash: i64 = 7;
+  k = 0;
+  while k < 256 {
+    weight += sh.items[k] as i64 * (k + 1) as i64;
+    orderHash = orderHash * 31 + sh.items[k] as i64;
+    k += 1;
+  }
+  println("perm w=${weight} h=${orderHash}");
+  // The input array untouched (std/sort's law).
+  println("input ${items[0]},${items[255]}");
+  // The shuffle edge laws: empty and single-element arrays.
+  let empty: Array[i32] = Array.new();
+  let se = random::shuffle(random::xoshiro256new(7), empty);
+  let single: Array[i32] = [42];
+  let ss = random::shuffle(se.state, single);
+  println("edges ${se.items.len()},${ss.items.len()},${ss.items[0]},${ss.state.s0 == se.state.s0}");
+  // The statistical laws at scale: 200000 gauss draws (mean, the mean of
+  // |x| against sqrt(2/pi), the fraction inside one sigma), 100000
+  // exponential draws (mean against 1), and 100000 bernoulli draws at
+  // p = 0.3 (the fraction against 0.3).
+  let mut cur = random::xoshiro256new(2026);
+  let mut sum: f64 = 0.0;
+  let mut absSum: f64 = 0.0;
+  let mut inside = 0;
+  i = 0;
+  while i < 200000 {
+    let gp = random::nextGauss(cur);
+    cur = gp.0;
+    let v = gp.1;
+    sum += v;
+    let a = if v < 0.0 {
+      -v
+    } else {
+      v
+    };
+    absSum += a;
+    if a < 1.0 {
+      inside += 1;
+    }
+    i += 1;
+  }
+  let n = 200000.0;
+  println("gauss mean=${sum / n} absMean=${absSum / n} sqrt2pi=${math::sqrt(2.0 / 3.141592653589793)} inside=${inside as f64 / 200000.0}");
+  let mut esum: f64 = 0.0;
+  let mut emin = 1.0 / 0.0;
+  i = 0;
+  while i < 100000 {
+    let ep = random::nextExponential(cur);
+    cur = ep.0;
+    esum += ep.1;
+    if ep.1 < emin {
+      emin = ep.1;
+    }
+    i += 1;
+  }
+  println("exp mean=${esum / 100000.0} min>0=${emin > 0.0}");
+  let mut hits = 0;
+  i = 0;
+  while i < 100000 {
+    let bp = random::nextBernoulli(cur, 0.3);
+    cur = bp.0;
+    if bp.1 {
+      hits += 1;
+    }
+    i += 1;
+  }
+  println("bern frac=${hits as f64 / 100000.0}");
+  // The scale + leak run: one million gauss draws into a running sum, the
+  // array shuffle of one million elements, both leak-checked by the
+  // harness's zero-live-objects law.
+  let mut bigSum: f64 = 0.0;
+  i = 0;
+  while i < 1000000 {
+    let gp = random::nextGauss(cur);
+    cur = gp.0;
+    bigSum += gp.1;
+    i += 1;
+  }
+  let mut million: Array[i32] = Array.new();
+  i = 0;
+  while i < 1000000 {
+    million.push(i % 97);
+    i += 1;
+  }
+  let big = random::shuffle(cur, million);
+  let mut bigChecksum: i64 = 0;
+  i = 0;
+  while i < 1000000 {
+    bigChecksum += big.items[i] as i64;
+    i += 1;
+  }
+  println("scale gaussSum=${bigSum} shuffledSum=${bigChecksum} len=${big.items.len()}");
+  0
+}

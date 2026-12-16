@@ -5,6 +5,7 @@
 // raster from the recurrence and predicts the encoded bytes from its own
 // PNG-twin encoder, so the pins here are independent of this driver's
 // arithmetic. One line per case.
+import "../bytesio.rho";
 import "../hash.rho";
 import "../image.rho";
 
@@ -28,6 +29,21 @@ fn bytesEq(a: Bytes, b: Bytes) -> bool {
     i += 1;
   }
   true
+}
+
+// The Adler-32 trailer of the encoded PNG's zlib stream: the IDAT
+// payload's last four bytes, big-endian.
+fn idatAdler(png: Bytes) -> i32 {
+  let mut pos = 8;
+  while pos + 8 <= png.len() {
+    let len = bytesio::loadBE(png, pos, 4) as i32;
+    let tag = bytesio::loadBE(png, pos + 4, 4);
+    if tag == 0x49444154 {
+      return bytesio::loadBE(png, pos + 8 + len - 4, 4) as i32;
+    }
+    pos += 12 + len;
+  }
+  0
 }
 
 // The raster's byte sum (i64: 512*512*255 would crowd i32) and its first
@@ -76,6 +92,10 @@ fn main() -> i32 {
   let e2 = image::encodePng(d);
   println("rt=${image::pixelsEqual(g, d)} bytes=${bytesEq(e1, e2)} again=${image::pixelsEqual(d, imgOf(image::decodePng(e2)))}");
   println("enc len=${e1.len()} crc=${hash::u32Hex(hash::crc32Bytes(e1))}");
+  // The zlib trailer's Adler-32 (the IDAT payload's last 4 bytes): the JS
+  // twin predicts it from the raster recurrence alone, so the compressed
+  // stream's checksum is pinned without shipping half a megabyte of bytes.
+  println("encadler=${hash::u32Hex(idatAdler(e1))}");
   println("dec sum=${sumOf(d)} head=${headOf(d, 12)}");
   // The bilinear resize at scale — and down a non-integer ratio (512->384
   // in height) so the fractional mapping carries real fractions.

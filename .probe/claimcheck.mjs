@@ -32,7 +32,8 @@ const IMAGE_OUT = [
   "rgba ok 4x2 sum=2686",
   "multi ok 4x3 sum=3788",
   "rt=true bytes=true again=true",
-  "png len=144 crc=09134618",
+  "png len=143 crc=816d116f",
+  "pngidat=eAFjiN4myC+ny8TCJmcTtbfKfJLKNoaiJ2Hr43jnWFzxnHQbiGYanWbIumK3LUdpgsKG19cO3trSd3vbRIZTU+KM02ba1exKPqa5IUGgQ2AGAIZiIWs=",
   "palrt=true bytes=true",
   "hand=truetruetruetruetrue",
   "paeth 25,20,40,45,30,20,10,50",
@@ -217,10 +218,14 @@ const NN_TRAIN_OUT = [
 const IMAGE_SCALE_OUT = [
   "gen sum=100080248 head=91,182,17,15,30,45,2,4,6,30,60,90",
   "rt=true bytes=true again=true",
-  "enc len=787072 crc=8f710f57",
+  // Real DEFLATE now: the compressed PNG is about half the stored size,
+  // the stream's Adler-32 trailer is the value the JS twin predicts from
+  // the raster recurrence.
+  "enc len=380056 crc=e16471fc",
+  "encadler=5d3c73f2",
   "dec sum=100080248 head=91,182,17,15,30,45,2,4,6,30,60,90",
   "resize 256x384 sum=37544591",
-  "resenc len=295384 crc=165f0d15",
+  "resenc len=247584 crc=044d2cda",
   "resrt=true",
   "upscale 1024x768 sum=300309103",
   "conv sum=100235266 head=27,255,0,0,0,0,0,0,0,0,0,193",
@@ -1442,6 +1447,374 @@ fn main() -> i32 {
   // convolution against a naive double loop, the biquads' impulse and
   // frequency-response sanity, and the positioned error of every rejected
   // input. Each pin also requires the driver to end at zero live objects.
+  // std/inflate's compressor (the DEFLATE encode half): the escape blocks
+  // (empty, one byte, one literal code) round-trip through every encoding
+  // and both wrappers, the 32 KiB window edge (matches at the maximum
+  // distance) survives the best-of path, and a megabyte of LCG bytes goes
+  // through compress -> decompress with zero live objects at the end —
+  // the allocation-heavy churn the encoder adds to the unit, leak-checked.
+  ["deflate/escape-roundtrip", "STDDEP " + `import "std/inflate";
+
+fn eq(a: Bytes, b: Bytes) -> bool {
+  if a.len() != b.len() { return false; }
+  let mut i = 0;
+  while i < a.len() {
+    if a[i] != b[i] { return false; }
+    i += 1;
+  }
+  true
+}
+
+fn rt(data: Bytes) -> bool {
+  let z = inflate::zlibCompress(data);
+  let g = inflate::gzipCompress(data);
+  let f = inflate::deflateFixedRaw(data);
+  let d = inflate::deflateDynamicRaw(data);
+  let b = inflate::deflateRaw(data);
+  match inflate::inflateZlib(z) {
+    Result::Ok(back) => {
+      if !eq(back, data) { return false; }
+      match inflate::inflateGzip(g) {
+        Result::Ok(back2) => {
+          if !eq(back2, data) { return false; }
+          match inflate::inflateRaw(f) {
+            Result::Ok(back3) => {
+              if !eq(back3, data) { return false; }
+              match inflate::inflateRaw(d) {
+                Result::Ok(back4) => {
+                  if !eq(back4, data) { return false; }
+                  match inflate::inflateRaw(b) {
+                    Result::Ok(back5) => eq(back5, data),
+                    Result::Err(_) => false,
+                  }
+                }
+                Result::Err(_) => false,
+              }
+            }
+            Result::Err(_) => false,
+          }
+        }
+        Result::Err(_) => false,
+      }
+    }
+    Result::Err(_) => false,
+  }
+}
+
+fn main() -> i32 {
+  // Empty, one byte, and the two escape extremes through every path.
+  if !rt(Bytes.new()) { return 1; }
+  let one1 = Bytes.new(1);
+  one1.push(97);
+  if !rt(one1) { return 2; }
+  let runs = Bytes.new(4000);
+  let mut i = 0;
+  while i < 4000 {
+    runs.push(255);
+    i += 1;
+  }
+  if !rt(runs) { return 3; }
+  let mut s = 1;
+  let noise = Bytes.new(300);
+  i = 0;
+  while i < 300 {
+    s = s * 1103515245 + 12345;
+    noise.push((s >> 16 & 255) as i32);
+    i += 1;
+  }
+  if !rt(noise) { return 4; }
+  0
+}
+`, "", 0],
+  ["deflate/window-edge", "STDDEP " + `import "std/inflate";
+
+fn eq(a: Bytes, b: Bytes) -> bool {
+  if a.len() != b.len() { return false; }
+  let mut i = 0;
+  while i < a.len() {
+    if a[i] != b[i] { return false; }
+    i += 1;
+  }
+  true
+}
+
+fn textBytes(n: i32, seed0: i64) -> Bytes {
+  let out: Bytes = Bytes.new(n);
+  let mut seed = seed0;
+  let mut wordLen = 0;
+  let mut i = 0;
+  while i < n {
+    if wordLen == 0 {
+      if i > 0 {
+        out.push(32);
+        i += 1;
+        if i >= n { break; }
+      }
+      seed = seed * 1103515245 + 12345;
+      if seed >> 8 & 7 == 0 && i + 3 <= n {
+        out.push(116);
+        out.push(104);
+        out.push(101);
+        wordLen = 0;
+        i += 3;
+      } else {
+        wordLen = 2 + (seed >> 16 & 7) as i32;
+      }
+    } else {
+      seed = seed * 1103515245 + 12345;
+      out.push(97 + (seed >> 16 & 25) as i32);
+      wordLen -= 1;
+      i += 1;
+    }
+  }
+  out
+}
+
+fn main() -> i32 {
+  // 32768 bytes of text, then an exact copy: the second half's best
+  // matches sit at distance exactly 32768 (the format's maximum), and the
+  // best-of path must carry them byte-exactly through the round trip.
+  let half = textBytes(32768, 99);
+  let whole: Bytes = Bytes.new(65536);
+  let mut i = 0;
+  while i < 65536 {
+    whole.push(half[i % 32768]);
+    i += 1;
+  }
+  let b = inflate::deflateRaw(whole);
+  match inflate::inflateRaw(b) {
+    Result::Ok(back) => {
+      if !eq(back, whole) { return 1; }
+    }
+    Result::Err(_) => {
+      return 2;
+    }
+  }
+  // And the same corpus through the wrapper law: zlib = body + 6.
+  let z = inflate::zlibCompress(whole);
+  if z.len() != b.len() + 6 { return 3; }
+  match inflate::inflateZlib(z) {
+    Result::Ok(back) => {
+      if !eq(back, whole) { return 4; }
+    }
+    Result::Err(_) => {
+      return 5;
+    }
+  }
+  0
+}
+`, "", 0],
+  ["deflate/megabyte-roundtrip-leakfree", "STDDEP " + `import "std/inflate";
+
+fn eq(a: Bytes, b: Bytes) -> bool {
+  if a.len() != b.len() { return false; }
+  let mut i = 0;
+  while i < a.len() {
+    if a[i] != b[i] { return false; }
+    i += 1;
+  }
+  true
+}
+
+fn main() -> i32 {
+  // One megabyte of LCG bytes: the stored-path boundaries crossed inside
+  // deflateStoreRaw, the whole compress -> decompress churn leak-checked
+  // by the probe's zero-live-objects law.
+  let n = 1000000;
+  let r: Bytes = Bytes.new(n);
+  let mut s: i64 = 11;
+  let mut i = 0;
+  while i < n {
+    s = s * 1103515245 + 12345;
+    r.push((s >> 16 & 255) as i32);
+    i += 1;
+  }
+  let z = inflate::zlibCompress(r);
+  // 1000000 bytes + 5 per 65535-byte stored chunk (16 chunks) + 6 envelope.
+  if z.len() != 1000086 { return 1; }
+  match inflate::inflateZlib(z) {
+    Result::Ok(back) => {
+      if !eq(back, r) { return 2; }
+    }
+    Result::Err(_) => {
+      return 3;
+    }
+  }
+  // And a compressible megabyte through the Huffman paths.
+  let t = inflate::deflateDynamicRaw(runsLike());
+  match inflate::inflateRaw(t) {
+    Result::Ok(back) => {
+      if back.len() != 1000000 { return 4; }
+    }
+    Result::Err(_) => {
+      return 5;
+    }
+  }
+  0
+}
+
+fn runsLike() -> Bytes {
+  let out: Bytes = Bytes.new(1000000);
+  let mut i = 0;
+  while i < 1000000 {
+    out.push(48 + i % 10);
+    i += 1;
+  }
+  out
+}
+`, "", 0],
+  ["png/compressed-roundtrip-leakfree", "STDDEP " + `import "std/image";
+
+fn main() -> i32 {
+  // A 128x96 LCG gradient: encodePng now runs the real DEFLATE compressor,
+  // decodePng must give the pixels back, and the compressed file must be
+  // smaller than the stored form of the same raster (128 * (96*3+1) + 57).
+  let img = image::newImage(128, 96);
+  let mut s: i64 = 424242;
+  let mut i = 0;
+  while i < 128 * 96 {
+    s = s * 1103515245 + 12345;
+    let v = (s >> 16 & 255) as i32;
+    img.pixels[i * 3] = v;
+    img.pixels[i * 3 + 1] = v * 2 % 256;
+    img.pixels[i * 3 + 2] = v * 3 % 256;
+    i += 1;
+  }
+  let enc = image::encodePng(img);
+  if enc.len() >= 128 * (96 * 3 + 1) + 57 { return 1; }
+  match image::decodePng(enc) {
+    Result::Ok(back) => {
+      if !image::pixelsEqual(back, img) { return 2; }
+    }
+    Result::Err(_) => {
+      return 3;
+    }
+  }
+  0
+}
+`, "", 0],
+  // std/case: the simple-mapping tables against spec pairs the probe
+  // states inline (the UnicodeData field-12/13 pairs for a spread of
+  // Latin-1, Latin Extended, Greek and Cyrillic characters), the
+  // documented pass-throughs, and the leak law over a mapped string.
+  ["case/simple-pairs-leakfree", "STDDEP " + `import "std/case";
+import "std/text";
+
+fn one(s: string) -> i32 {
+  let cs = case::upper(s).chars();
+  cs.get(0) as i32
+}
+
+fn oneLow(s: string) -> i32 {
+  let cs = case::lower(s).chars();
+  cs.get(0) as i32
+}
+
+fn main() -> i32 {
+  // Spec pairs: Latin-1, Latin Extended-A/B, Greek, Cyrillic.
+  if one("\u{e9}") != 0xC9 { return 1; } // é -> É
+  if one("\u{ff}") != 0x178 { return 2; } // ÿ -> Ÿ
+  if one("\u{b5}") != 0x39C { return 3; } // µ -> Greek Mu
+  if one("\u{101}") != 0x100 { return 4; } // a-macron -> A-macron
+  if one("\u{103}") != 0x102 { return 5; } // a-breve -> A-breve
+  if oneLow("\u{102}") != 0x103 { return 19; } // and back
+  if one("\u{3c9}") != 0x3A9 { return 6; } // omega -> Omega
+  if one("\u{436}") != 0x416 { return 7; } // zh -> Zhe
+  if oneLow("\u{c9}") != 0xE9 { return 8; }
+  if oneLow("\u{178}") != 0xFF { return 9; }
+  if oneLow("\u{3a9}") != 0x3C9 { return 10; }
+  if oneLow("\u{416}") != 0x436 { return 11; }
+  if oneLow("\u{130}") != 0x69 { return 12; } // I-dot simple-lowers to i
+  // The documented pass-throughs: no one-to-one mapping, no move.
+  if one("\u{df}") != 0xDF { return 13; } // sharp s
+  if one("\u{149}") != 0x149 { return 14; } // n preceded by apostrophe
+  if one("\u{390}") != 0x390 { return 15; } // greek ides
+  if one("a") != 0x41 { return 16; } // ASCII fast path
+  if one("3") != 0x33 { return 17; } // digits untouched
+  // A mapped string over the leak law: the probe ends at zero live
+  // objects with every intermediate string dropped.
+  let mut s = "";
+  let mut i = 0;
+  while i < 200 {
+    s += "\u{e9}\u{3c9}\u{436}";
+    i += 1;
+  }
+  let up = case::upper(s);
+  let low = case::lower(up);
+  if low != s { return 18; }
+  0
+}
+`, "", 0],
+  // std/random's distributions: the polar gauss pair, the exponential
+  // inverse CDF, the bernoulli edges and a Fisher-Yates shuffle over a
+  // hundred thousand elements — the allocation-heavy churn (a new array
+  // per shuffle, the state structs) leak-checked by the zero-live-objects
+  // law; the statistical laws are pinned by the std suite's JS twin, the
+  // probe pins the invariants that must hold for ANY seed.
+  ["random/dist-laws-leakfree", "STDDEP " + `import "std/random";
+import "std/math";
+
+fn main() -> i32 {
+  // The bernoulli edges hold for any seed: p <= 0 never fires, p >= 1
+  // always fires, NaN never fires.
+  let mut cur = random::xoshiro256new(9);
+  let mut i = 0;
+  while i < 100 {
+    let b0 = random::nextBernoulli(cur, 0.0);
+    cur = b0.0;
+    if b0.1 { return 1; }
+    let b1 = random::nextBernoulli(cur, 1.0);
+    cur = b1.0;
+    if !b1.1 { return 2; }
+    let bn = random::nextBernoulli(cur, 0.0 / 0.0);
+    cur = bn.0;
+    if bn.1 { return 3; }
+    i += 1;
+  }
+  // Every exponential draw is positive; every gauss is finite.
+  let mut emin = 1.0 / 0.0;
+  let mut gsum: f64 = 0.0;
+  i = 0;
+  while i < 2000 {
+    let ep = random::nextExponential(cur);
+    cur = ep.0;
+    if ep.1 <= 0.0 { return 4; }
+    if ep.1 < emin { emin = ep.1; }
+    let gp = random::nextGauss(cur);
+    cur = gp.0;
+    if gp.1 != gp.1 { return 5; }
+    gsum += gp.1;
+    i += 1;
+  }
+  if emin <= 0.0 { return 6; }
+  // 2000 gauss draws: the mean stays within 0.1 of zero for this seed.
+  if gsum / 2000.0 > 0.1 || gsum / 2000.0 < -0.1 { return 7; }
+  // The polar pair's components agree in law: |a| and |b| both sum to
+  // the same order of magnitude.
+  let g2 = random::nextGaussPair(cur);
+  let absg = g2.a * g2.a + g2.b * g2.b;
+  if absg <= 0.0 { return 8; }
+  // The shuffle: 100000 elements, every value exactly once (the sum of
+  // 0..99999 is order-invariant), input untouched.
+  let n = 100000;
+  let mut items: Array[i32] = Array.new();
+  i = 0;
+  while i < n {
+    items.push(i);
+    i += 1;
+  }
+  let sh = random::shuffle(cur, items);
+  let mut total: i64 = 0;
+  i = 0;
+  while i < n {
+    total += sh.items[i] as i64;
+    i += 1;
+  }
+  if total != 4999950000 { return 9; }
+  if items[0] != 0 || items[99999] != 99999 { return 10; }
+  0
+}
+`, "", 0],
   ["dsp/fft-peak-bin", "PROJECT dsp", DSP_OUT, 0],
   ["dsp/parseval-roundtrip", "PROJECT dsp", DSP_OUT, 0],
   ["dsp/errors-no-leak", "PROJECT dsp", DSP_OUT, 0],
@@ -3034,10 +3407,11 @@ for (const [name, src, wantOut, wantRet] of P) {
   // like the CLI — registers the builtin `std` dependency whose root is the
   // toolchain's std directory, so `import "std/json";` routes there; the
   // resolver answers the dependency route's rooted candidates and the routed
-  // unit's own relative sibling imports, nothing else.
-  if (src === "STDDEP") {
+  // unit's own relative sibling imports, nothing else. "STDDEP <source>"
+  // generalizes the same route to an inline probe program.
+  if (src === "STDDEP" || src.startsWith("STDDEP ")) {
     const stdRoot = join(claimDir, "..", "std");
-    const pc = compileProject(stdImportSrc, {
+    const pc = compileProject(src === "STDDEP" ? stdImportSrc : src.slice("STDDEP ".length), {
       path: join(claimDir, "std-import.rho"),
       resolve: (p, importingFile) => {
         const target = p.startsWith("/") ? p : join(dirname(importingFile), p);

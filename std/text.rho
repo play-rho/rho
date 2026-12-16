@@ -14,9 +14,17 @@
 // Unicode spaces (U+00A0, U+2028, ...) are ordinary characters here and are
 // never trimmed.
 //
-// Case rule: ASCII ONLY. Letters a-z (U+0061..U+007A) map to A-Z
-// (U+0041..U+005A) and back; every other character is returned as-is.
-// Full Unicode case mapping is out of scope for this module.
+// Case rule (toUpper / toLower): ASCII takes the fast path, and the
+// LATIN-1 Supplement's accented letters take the one-delta path —
+// à..þ (U+00E0..U+00FE, the division sign excepted) lose 32 to become
+// À..Þ, and À..Þ (U+00C0..U+00DE, the multiplication sign excepted)
+// gain 32 going back; both moves stay inside the byte range, so the
+// byte-cast can name them and the mapping costs no table. Every other
+// character passes through untouched: the rest of Unicode's simple case
+// mappings (Greek, Cyrillic, Latin Extended-A/B — and µ, whose upper
+// case is Greek Mu, beyond the byte range) live in std/case, the opt-in
+// unit whose tables answer them; locale rules (Turkish ı/İ, Greek final
+// sigma) are out of scope everywhere.
 //
 // Ordering rule (compare): strings compare by UNICODE SCALAR VALUE, code
 // point by code point, shorter-prefix first. For well-formed UTF-8 that is
@@ -103,7 +111,7 @@
 // - No function ever traps. Empty inputs, empty separators and out-of-range
 //   indices each have a documented result below.
 // - Every function returns a NEW string; strings are immutable in rho.
-// version: 1.3.0
+// version: 1.4.0
 
 // The six ASCII whitespace characters, as a character test.
 fn isAsciiWs(c: char) -> bool {
@@ -491,9 +499,23 @@ pub fn codePointAt(s: string, i: i32) -> Option[i32] {
   }
 }
 
-/// ASCII-only upper case: a-z map to their upper case letters, every other
-/// character (accented letters, CJK, emoji, the whole non-ASCII range) is
-/// returned untouched. Full Unicode case mapping is out of scope.
+// ------------------------------------------------------------- case maps --
+
+// The Latin-1 accented letters: one delta, no table. Lowercase
+// U+00E0..U+00FE (division sign U+00F7 is not a letter) and their
+// partners U+00C0..U+00DE (multiplication sign U+00D7 likewise) — every
+// move stays within the byte range, where the byte-cast can name the
+// character.
+
+/// ASCII-only upper case is the fast path: a-z map to their upper case
+/// letters with no table at all. The LATIN-1 accented letters ride the
+/// same one-delta path (à..þ lose 32 to become À..Þ; the division sign
+/// is not a letter and never moves; µ does not map — its upper case is
+/// Greek Mu, beyond the byte range, and it passes through). Every other
+/// character (digits, punctuation, CJK, emoji, the whole astral range,
+/// Greek, Cyrillic) is returned untouched; the module header's case rule
+/// carries the law, and std/case answers the rest of Unicode's simple
+/// mappings for callers that opt in.
 pub fn toUpper(s: string) -> string {
   let cs = s.chars();
   let mut out = "";
@@ -505,15 +527,21 @@ pub fn toUpper(s: string) -> string {
     if v >= 0x61 && v <= 0x7A {
       out += "${(v - 32) as byte as char}";
     } else {
-      out += "${c}";
+      if v >= 0xE0 && v <= 0xFE && v != 0xF7 {
+        out += "${(v - 32) as byte as char}";
+      } else {
+        out += "${c}";
+      }
     }
     i += 1;
   }
   out
 }
 
-/// ASCII-only lower case: A-Z map to their lower case letters, everything
-/// else passes through untouched.
+/// ASCII-only lower case is the fast path. The LATIN-1 accented letters
+/// ride the same one-delta path going up (À..Þ gain 32 to become à..þ;
+/// the multiplication sign is not a letter and never moves). Every other
+/// character passes through untouched.
 pub fn toLower(s: string) -> string {
   let cs = s.chars();
   let mut out = "";
@@ -525,17 +553,17 @@ pub fn toLower(s: string) -> string {
     if v >= 0x41 && v <= 0x5A {
       out += "${(v + 32) as byte as char}";
     } else {
-      out += "${c}";
+      if v >= 0xC0 && v <= 0xDE && v != 0xD7 {
+        out += "${(v + 32) as byte as char}";
+      } else {
+        out += "${c}";
+      }
     }
     i += 1;
   }
   out
 }
 
-/// Three-way comparison of `a` and `b`: -1 when a sorts before b, 0 when the
-/// strings are equal, 1 when a sorts after b (the `Cmp` sign discipline).
-/// The order is code-point order — byte order for well-formed UTF-8; the
-/// module header's ordering rule has the full law and the JS `<` caveat.
 pub fn compare(a: string, b: string) -> i32 {
   let ca = a.chars();
   let cb = b.chars();

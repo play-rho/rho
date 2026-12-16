@@ -27,7 +27,7 @@ const STD_BASE = new URL("./std/", import.meta.url);
  * generated manifest and the units shipped under `assets/std/`.
  */
 export const STD_UNITS: ReadonlyArray<string> = [
-  "audio", "base64", "bigint", "bench", "bits", "bitset", "bytesio", "checked", "clock", "csv",
+  "audio", "base64", "bigint", "bench", "bits", "bitset", "bytesio", "checked", "clock", "case", "csv",
   "deque", "dsp", "fmt", "hash", "hex", "image", "inflate", "ini", "json", "math", "nn", "omap",
   "parse", "pqueue", "props", "random", "simd", "sort", "test", "text", "time", "video", "wav",
 ];

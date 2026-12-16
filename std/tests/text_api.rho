@@ -207,10 +207,13 @@ fn main() -> i32 {
   println("[${text::substring("abc", -5, 2)}][${text::substring("abc", 1, 99)}]");
   println("[${text::substring("abc", 2, 1)}][${text::substring("", 0, 0)}]");
 
-  // ASCII-only case mapping: non-ASCII letters pass through untouched.
+  // ASCII fast path plus the Latin-1 accented letters (the one-delta
+  // range); ß has no one-to-one mapping and passes through, µ's upper
+  // case is Greek Mu (beyond the byte range) and passes through too.
   println(text::toUpper("héllo 123 xyz"));
   println(text::toLower("HÉLLO 123 XYZ"));
-  println(text::toUpper("ä ö ü ß"));
+  println(text::toUpper("ä ö ü ß µ"));
+  println(text::toLower("Ä Ö Ü ß µ"));
   println(text::toLower(""));
 
   // compare: equal, prefix, multibyte (byte order), and the astral-plane

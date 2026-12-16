@@ -687,7 +687,7 @@ describe("built website", () => {
     }
     // One section per std unit plus the builtins section, and a toc chip each.
     const units = [
-      "audio", "base64", "bigint", "bench", "bits", "bitset", "bytesio", "checked", "clock", "csv",
+      "audio", "base64", "bigint", "bench", "bits", "bitset", "bytesio", "checked", "clock", "case", "csv",
       "deque", "dsp", "fmt", "hash", "hex", "image", "inflate", "ini", "json", "math", "nn", "omap",
       "parse", "pqueue", "props", "random", "simd", "sort", "test", "text", "time", "video", "wav",
     ];
@@ -776,9 +776,10 @@ describe("built website", () => {
     assert.ok(gzipKb("docs-cards") < 3, "docs-cards grew past its budget");
     // The std-unit fetcher: the import-spelling mapping plus the prepare
     // step that fetches the units a visitor's own typed imports name
-    // (3.1 measured before std grew to 33 units; the names list alone put
-    // the chunk at ~4.06, so the budget follows it with a little slack).
-    assert.ok(gzipKb("std-units") < 4.25, "std-units grew past its budget");
+    // (3.1 measured).
+    // 4.0 -> 4.5: the std/case unit joins the manifest (32 -> 33 units
+    // with builtins' own list; 4.1 measured on lane-stdgaps).
+    assert.ok(gzipKb("std-units") < 4.5, "std-units grew past its budget");
     // @play-rho/playground's core (compile + run + boundary helpers),
     // shared by the landing, docs cards and interop page.
     assert.ok(gzipKb("core") < 6, "core grew past its budget");
@@ -800,15 +801,10 @@ describe("built website", () => {
     // 30 -> 31: sizes are not the goal — the titles' prose grew the chunk
     // past the round number (30.08 measured); the budget tracks.
     // 31 -> 33: 45-nn-train joins it (31.8 measured on lane-nnops).
-    // (46-picture-ppm joins the gallery payload too; 32.79 measured —
-    // no ceiling move. 47-clock-bench then joins as well: 33.19 measured
-    // on the merged tree with both cards riding — 33 -> 34.)
-    assert.ok(gzipKb("examples") < 34, "examples grew past its budget");
-    // 29 -> 35: the overview sync joins the page — the SIMD, collection
-    // literals, function overloads, doc, formatter and Modules×WASI
-    // sections (the page body rides this chunk for client navigation;
-    // 33.99 measured after the sync).
-    assert.ok(gzipKb("spec") < 35, "spec grew past its budget");
+    // 33 -> 35: 48-compress and 49-case-map join the gallery (33.9
+    // measured with both on lane-stdgaps).
+    assert.ok(gzipKb("examples") < 35, "examples grew past its budget");
+    assert.ok(gzipKb("spec") < 29, "spec grew past its budget");
     assert.ok(gzipKb("spec-style") < 5, "spec-style grew past its budget");
     // 23 -> 24: the audio and nn units join the generated reference
     // (23.71 measured with both).
@@ -826,9 +822,10 @@ describe("built website", () => {
     // 33 -> 37: nn's ten training fns join the section (35.4 measured),
     // then the simd unit's V128 section joins (33.05 measured on lane-simd;
     // the stack stays under 37).
-    // 37 -> 38: the clock and bench sections join the reference (37.4
-    // measured on lane-clock).
-    assert.ok(gzipKb("api") < 38, "api grew past its budget");
+    // 37 -> 39: the std/case section joins (two pub fns over two spec
+    // tables) and inflate/text/random's new fns join theirs (37.7
+    // measured on lane-stdgaps).
+    assert.ok(gzipKb("api") < 39, "api grew past its budget");
     // The changelog is the one chunk that grows by definition: every wave
     // adds bilingual bullets to the Unreleased notes (the W0201-quickfix,
     // playground-std and media-units waves crossed 66). The compiler.js
@@ -900,8 +897,9 @@ describe("built website", () => {
     // 20 -> 21: 43-mlp-xor and 44-audio-chain ride it too (20.65 measured
     // with both).
     // 21 -> 23: 45-nn-train rides it too (22.0 measured).
-    // (46-picture-ppm rides it too; 22.53 measured — no ceiling move.)
-    assert.ok(gzipKb("playground-examples") < 23, "playground-examples grew past its budget");
+    // 23 -> 25: 48-compress and 49-case-map ride it too (23.5 measured
+    // with both on lane-stdgaps).
+    assert.ok(gzipKb("playground-examples") < 25, "playground-examples grew past its budget");
 
     // -- The workers and the compiler, unchanged by the port. --
     // The run worker: one compiled module per message (main and export
@@ -1067,7 +1065,7 @@ describe("website in a real browser", () => {
       const units = await page.evaluate(
         "[...document.querySelectorAll('section.std-unit')].map((section) => section.id)",
       );
-      assert.equal(units.length, 33, "one section per std unit");
+      assert.equal(units.length, 34, "one section per std unit");
       const toc = await page.evaluate(
         "[...document.querySelectorAll('.std-toc a')].map((a) => a.getAttribute('href'))",
       );

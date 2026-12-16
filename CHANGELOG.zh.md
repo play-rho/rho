@@ -8,6 +8,62 @@
 
 ### 新增
 
+- **`std/case`** — 新单元，覆盖字节转换够不到的那些字母区的 Unicode 简单一对一
+  大小写映射：Latin-1 补充区、Latin Extended-A 与 -B、希腊与科普特区、西里尔区
+  （源区 U+00A0..U+024F、U+0370..U+03FF、U+0400..U+052F——394 对大写、405 对
+  小写，从 µ 到希腊 Mu、ÿ 到 Ÿ、ω 到 Ω、ж 到 Ж）。`case::upper` 与 `case::lower`
+  对升序键表做二分查找，目标字符搭在一个按字符索引切片的平行字符串字面量里
+  （这是纯 rho 0.1 写出非 Latin-1 字符的唯一办法）；完整映射不是一对一的字符
+  （ß 等多字符情形）与区外字符原样通过；İ 的点式映射在表中显式列出。表的
+  字面量随单元整体保留（text 的 DCE 预算不受影响——未使用的 text 导入在
+  +394B 不变，case 自身 +1988B 已在 DCE 测试中钉住）。
+
+- 集合构造器补齐预分配家族：`Array.new(n)`、`Map.new(n)` 与 `Set.new(n)` 加入
+  `Bytes.new(n)`。`Array.new(n)` 是数组版自己的 4 槽起步形态下的 `Bytes.new(n)`
+  法则——全新的空数组（rho 没有可填的泛型默认值，长度为 0），其缓冲容纳 n 次
+  append 后才进入下一次增长；`Map.new(n)`/`Set.new(n)` 传入容量提示，预置哈希
+  表（不小于 n 槽的下一个 2 的幂，绝不低于 plain 形态的 8 槽起点），已知规模的
+  表由此跳过翻倍链，而增长法则与条目安放保持 plain 形态原样——处处值恒等，
+  凡 plain 形态自身也会到达同一张表的负载，其精确走序也相同。低于起点的计数
+  （含 0 与负数）收紧到 plain 形态。100 万个 i32 的构建 1.19-1.26x（同进程
+  临时值，静默重测欠着），f64 到 1.30-1.57x，20 万次 push 的数组 46 页降到
+  18 页。26 个边界测试，3 个探针加入 claimcheck（RED=0）。
+
+- `std/text` — ASCII 之外字节范围那一半的大小写映射：`toUpper`/`toLower` 现在
+  也按一差值路径映射 LATIN-1 带音符字母（à..þ 到 À..Þ 并往返，乘号与除号除外
+  ——两向移动都留在字节转换能命名结果的字节范围内，因此映射不花任何表、
+  不花任何保留字节：单元的未用导入 DCE 体积不变）。其余保持已文档化的原样
+  通过（µ、ß、希腊、西里尔——需要它们的调用者选择加入 `std/case`）。
+  text_api 驱动钉住 Latin-1 各行，case 套件把 256 个字节码位对照字节范围
+  法则全网格检验。
+
+- `std/inflate` — DEFLATE 的编码那一半。`deflateRaw` 跑一遍贪心 LZ77（哈希链、
+  32 KiB 窗口、3 字节下限、128 步链上限、258 字节上限），对得到的符号流给出
+  stored、固定 Huffman 与动态 Huffman 三种编码中最小的一种（平局先 stored，
+  再 fixed，再 dynamic）；`deflateFixedRaw`/`deflateDynamicRaw` 各自钉住单条
+  路径；`zlibCompress`/`gzipCompress` 用 RFC 1950/1952 信封与校验值包装赢家
+  （MTIME 0、OS 255——输出是输入的纯函数）。动态块的两张表是经典的
+  Huffman 长度受限完备码，以块自身的频率构建并用重标-重建限长器约束。
+  差分检验以 Node zlib 为解码谕示：22 个规模类 × 2 个语料，加上窗口边界。
+
+- `std/image` — `encodePng` 现在输出真正的压缩：IDAT 的 zlib 流是单元自己的
+  LZ77/Huffman DEFLATE，不再是 stored 块（512x512 缩放光栅的 PNG 从 787 KB
+  降到 380 KB，fixture PNG 从 144 到 143 字节），JS 交叉检验从字节精确的
+  stored 孪生换成 Node 的 zlib 把真实 IDAT 膨胀回孪生预测的过滤光栅加
+  Adler-32 尾。
+
+- `std/random` — 均匀核心之上的分布：`nextGaussPair` 与 `nextGauss`（Marsaglia
+  极法，用 std/math 正确舍入的 sqrt 与 msun 的 ln）、`nextExponential`（逆 CDF
+  -ln(1 - u)，恒为正）、`nextBernoulli`（比较法则：p <= 0 为假、p >= 1 为真、
+  NaN 为假、恰好抽一次），以及 `shuffle`（对副本做 Fisher-Yates——输入数组
+  不动——经 `nextIntIn` 让 n! 个排列恰为等概率）。测试驱动与已发表算法的
+  BigInt 孪生做差分（splitmix64 播种、xoshiro256**、Lemire 拒绝、Fisher-Yates）：
+  shuffle 的排列位精确，浮点分布在 2 ulp 之内。
+
+- 示例 `48-compress.rho`（一段日志语料三种压法，体积法则与往返一趟走完）与
+  `49-case-map.rho`（一句混排文字穿过两层大小写），都带着完整导入闭包接进
+  站点画廊。
+
 - 语言服务器补全 extern 特性的命名空间，并为无类型接收者给出最佳猜测。在
   extern 声明的模块字符串内——该特性的命名空间段（并无 `ns::` 形式）——补全
   会列出文档 extern 已在使用的 wasm 导入模块（去重，每一项点名绑定它的那些
@@ -18,17 +74,6 @@
   ——携带宿主提供的标记，点名它导入的 `(module, field)` 对与
   `rho run --extern ns=shim.mjs` 绑定，调用处补全的声明 rank 也已钉住。
   LSP 套件 347 -> 354。
-
-- 集合构造器补齐预分配家族：`Array.new(n)`、`Map.new(n)` 与 `Set.new(n)` 加入
-  `Bytes.new(n)`。`Array.new(n)` 给出一个全新的空数组（rho 没有泛型默认值，
-  长度为 0），其缓冲按 n 个元素预留，下次增长从 n 翻倍——100 万个 i32 的构建
-  提速 1.19-1.26x（同进程临时值，静默重测欠着），f64 到 1.30-1.57x；20 万次
-  push 的数组从 46 页降到 18 页。`Map.new(n)`/`Set.new(n)` 预置
-  nextPow2(min(n, 2^26)) 张槽表：凡 plain 形态自身也会增长到同一张表的负载，
-  迭代顺序逐字节相同（已钉），值恒等单独钉住；低于起点的 n（含 0 与负数）与
-  plain 形态的答案完全一致。26 个边界测试，3 个探针加入 claimcheck（RED=0）；
-  std/sort 的两个 sortBy 拷贝数组改走新形态，262144 个 i32 排序 1.12-1.21x，
-  位相同。
 
 - 演练场的媒体视图。一次运行捕获到的 stdout 若以 PPM（P6）或 PGM（P5）头开始，
   就在 canvas 上渲染成一幅图——头按规范解析（记号间允许空白与注释、任意
