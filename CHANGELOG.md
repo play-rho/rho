@@ -2190,6 +2190,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   zero-bytes-if-unused law — and the demo table follows as the tools layer it
   became, with demo/README.md rewritten around the current layout and the tool
   READMEs pointing at the std units instead of their deleted local copies.
+- The docs-truth audit: every item in `todo.md`'s registered plan now carries its
+  real status against the merged tree — 56 items flip to done with the test, probe
+  or lab record that proves each, 66 mark the part that landed and name the
+  remainder, and the rest stay open — ending in a ranked Wave-3 candidates list
+  (perf close-out, compute operators, editor, release gates, engine breadth,
+  boundary growth), with the 2026-12-12 baseline section stamped as the snapshot
+  it is. The stale prose goes with it: the README's std table recounts 34 units at
+  ~20,470 lines and gains the missing `image` and `simd` rows (and the merged
+  inflate/json table row is repaired); the two leftover "production" spellings
+  become "verified"; the Status section's runaway-recursion line and the safety
+  section's "no checked form" edge now match the shipped depth trap and the
+  opt-in checked forms; the language server's paragraph states the cross-project
+  rename/references and the multi-file playground; the packages table and the
+  repository layout describe the real site routes and name `std/` and `lab/`; the
+  Benchmarks section points at `pnpm bench` and the committed record the site
+  renders; and `spec/overview.md`'s LSP paragraph heals the same two stale
+  sentences, its `zh` mirror healed in step.
 
 ### Fixed
 

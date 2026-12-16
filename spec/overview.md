@@ -734,13 +734,17 @@ The law:
   across module boundaries.
 - Only the **root file owns `main`**; a library module without one stays valid.
 - `rho build`, `rho check` and `rho run` resolve imports from disk, relative to the
-  input file; the language server resolves them best-effort for the open file, and its
-  go-to-definition follows qualified references into the imported files. Rename and
+  input file; the language server resolves them through the same project law (a strict
+  manifest scanner, drift-pinned against the CLI loader), and its go-to-definition
+  follows qualified references into the imported files and dependency roots. Rename and
   references (`textDocument/prepareRename`, `textDocument/rename`,
-  `textDocument/references`) and whole-document formatting (`textDocument/formatting`)
-  resolve within the open document only. The
-  playground compiles a single source string, so multi-file programs are a CLI and LSP
-  feature.
+  `textDocument/references`) cross the project: a reverse-import index finds the files
+  that import the open one, so renaming an exported item updates its importers through
+  one workspace edit, references list the reverse sites, and workspace symbol search
+  covers indexed files no editor has open. Whole-document formatting
+  (`textDocument/formatting`) stays within the open document. The playground compiles
+  multi-file projects too — the example dropdown opens them as multi-tab projects, and
+  a source that declares an import compiles as a project.
 
 ### Path dependencies
 
