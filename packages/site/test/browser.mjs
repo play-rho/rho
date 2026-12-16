@@ -144,7 +144,15 @@ export async function launchBrowser(executable = findBrowser()) {
 
   const connection = await Connection.connect(endpoint);
   return {
-    /** Open a page of the given size and color scheme. */
+    /** Open a page of the given size and color scheme. Each page gets its
+     * own browser context, so localStorage never leaks between the
+     * concurrently-running tests; a test that deliberately needs two pages
+     * sharing storage (the saved-language carry-over) creates one context
+     * and passes it to both opens. */
+    newContext: async () => {
+      const { browserContextId } = await connection.send("Target.createBrowserContext");
+      return browserContextId;
+    },
     open: (options) => openPage(connection, options),
     async close() {
       const exited = new Promise((resolve) => child.once("exit", resolve));
@@ -174,9 +182,18 @@ export async function launchBrowser(executable = findBrowser()) {
 
 async function openPage(
   connection,
-  { url, width = 1280, height = 900, colorScheme = "light" },
+  { url, width = 1280, height = 900, colorScheme = "light", browserContextId },
 ) {
-  const { targetId } = await connection.send("Target.createTarget", { url: "about:blank" });
+  let ownContext = null;
+  let contextId = browserContextId;
+  if (contextId === undefined) {
+    ownContext = await connection.send("Target.createBrowserContext");
+    contextId = ownContext.browserContextId;
+  }
+  const { targetId } = await connection.send("Target.createTarget", {
+    url: "about:blank",
+    browserContextId: contextId,
+  });
   const { sessionId } = await connection.send("Target.attachToTarget", { targetId, flatten: true });
   const send = (method, params = {}) => connection.send(method, params, sessionId);
   const problems = [];
@@ -211,21 +228,18 @@ async function openPage(
       if (message.sessionId === sessionId && message.method === "Page.loadEventFired") resolve();
     });
   });
-  await send("Page.navigate", { url });
   // The 20s guard is only for a hung navigation: when the page loads (or
   // fails fast) its losing timer must not keep the process alive for
   // another 20 seconds.
   let loadGuard;
-  try {
-    await Promise.race([
-      loaded,
-      new Promise((_, reject) => {
-        loadGuard = setTimeout(() => reject(new Error(`timed out loading ${url}`)), 20000);
-      }),
-    ]);
-  } finally {
-    clearTimeout(loadGuard);
-  }
+  const waitForLoad = (target) => Promise.race([
+    loaded,
+    new Promise((_, reject) => {
+      loadGuard = setTimeout(() => reject(new Error(`timed out loading ${target}`)), 20000);
+    }),
+  ]).finally(() => clearTimeout(loadGuard));
+  await send("Page.navigate", { url });
+  await waitForLoad(url);
 
   return {
     /** Uncaught exceptions, console errors and failed resource loads, in order. */
@@ -297,7 +311,14 @@ async function openPage(
       mkdirSync(dirname(file), { recursive: true });
       writeFileSync(file, Buffer.from(data, "base64"));
     },
-    close: () => connection.send("Target.closeTarget", { targetId }),
+    close: async () => {
+      await connection.send("Target.closeTarget", { targetId }).catch(() => undefined);
+      if (ownContext !== null) {
+        await connection
+          .send("Target.disposeBrowserContext", { browserContextId: ownContext.browserContextId })
+          .catch(() => undefined);
+      }
+    },
   };
 }
 

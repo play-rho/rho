@@ -873,10 +873,11 @@ describe("built website", () => {
     // changelog zh chunk tracks the notes).
     assert.ok(gzipKb("spec-zh") < 35, "spec-zh grew past its budget");
     assert.ok(gzipKb("spec-style-zh") < 4, "spec-style-zh grew past its budget");
-    // 77 -> 81: the four heal translations (media view, coverage round 4,
-    // the stdin move, the loop hoist) plus the zh mirror of the spec-sync
-    // entry join it (79.36 measured on the merged tree).
-    assert.ok(gzipKb("changelog-zh") < 81, "changelog-zh grew past its budget");
+    // 77 -> 82: the four heal translations (media view, coverage round 4,
+    // the stdin move, the loop hoist) plus the zh mirrors of the glue,
+    // clock, LSP-extern and spec-sync entries join it (81.10 measured on
+    // the merged tree).
+    assert.ok(gzipKb("changelog-zh") < 82, "changelog-zh grew past its budget");
     // The playground: CodeMirror 6, the language services shared with the
     // LSP, the completion popup, hover, squiggles, rename, quick fixes, the
     // multi-file tab strip, the exports panel and the module readout — the
@@ -1233,37 +1234,34 @@ describe("website in a real browser", () => {
         await page.evaluate("document.querySelector('[id=\"v0.1.0-2026-12-11\"] .release-kind').textContent"),
         "新增",
       );
-      // The whole Unreleased region's text, not its first bullet: the zh
-      // bullets track the EN order, and the playground media view now leads
-      // it (the SIMD entry sits second, exactly where the EN one does).
+      // The zh bullets track the EN order positionally (mergeChangelogZh
+      // maps sections by index), so the page's leading entries change every
+      // time a lane lands — pin the CURRENT lead, not a fixed entry, and
+      // check the entries that matter anywhere in the region's text.
+      // (Leading Added entry as of the lane-lspextern merge: the language
+      // server's extern surface.)
       assert.match(
         await page.evaluate("document.querySelector('.release li').textContent"),
-        /playground 的媒体视图/,
-        "the Unreleased media-view entry leads in Chinese",
+        /语言服务器补全 extern/,
+        "the Unreleased lead entry renders in Chinese",
       );
-      assert.match(
-        await page.evaluate("document.querySelectorAll('.release li')[1].textContent"),
-        /语言的第一个向量能力/,
-        "the Unreleased SIMD entry renders in Chinese",
-      );
+      const zhRegion = await page.evaluate("document.querySelector('.release').textContent");
+      assert.match(zhRegion, /演练场的媒体视图/, "the media-view entry renders in Chinese");
+      assert.match(zhRegion, /语言的第一个向量能力/, "the SIMD entry renders in Chinese");
       await page.click(".lang-btn[data-lang-choice='en']");
       await page.waitFor("document.documentElement.lang === 'en'");
       assert.equal(
         await page.evaluate("document.querySelector('[id=\"v0.1.0-2026-12-11\"] .release-kind').textContent"),
         "Added",
       );
-      // Region text, not the first bullet — the zh bullets track the EN
-      // order and the media view leads Unreleased in both languages.
       assert.match(
         await page.evaluate("document.querySelector('.release li').textContent"),
-        /The playground's media view/,
+        /The language server completes the extern feature/,
         "the English body is restored",
       );
-      assert.match(
-        await page.evaluate("document.querySelectorAll('.release li')[1].textContent"),
-        /vector capability/,
-        "the English SIMD entry is restored",
-      );
+      const enRegion = await page.evaluate("document.querySelector('.release').textContent");
+      assert.match(enRegion, /The playground's media view/, "the media-view entry is restored");
+      assert.match(enRegion, /vector capability/, "the SIMD entry is restored");
       assert.deepEqual(page.problems, []);
     } finally {
       await page.close();
@@ -1332,7 +1330,14 @@ describe("website in a real browser", () => {
   });
 
   it("the theme toggle cycles the scheme, persists, and starts from the OS preference", { skip }, async () => {
-    const page = await browser.open({ url: `${server.origin}/guide/`, colorScheme: "dark" });
+    // One shared browser context: the second page's pre-paint pin reads the
+    // first page's saved choice, so the two pages must share storage.
+    const sharedContext = await browser.newContext();
+    const page = await browser.open({
+      url: `${server.origin}/guide/`,
+      colorScheme: "dark",
+      browserContextId: sharedContext,
+    });
     try {
       await page.waitFor("document.readyState === 'complete'");
       // Dark is the default; with no explicit choice the page follows the OS,
@@ -1377,7 +1382,11 @@ describe("website in a real browser", () => {
 
       // Another page starts from the saved choice, pinned before paint by
       // the inline head script — even against the OS preference.
-      const second = await browser.open({ url: `${server.origin}/spec/`, colorScheme: "dark" });
+      const second = await browser.open({
+        url: `${server.origin}/spec/`,
+        colorScheme: "dark",
+        browserContextId: sharedContext,
+      });
       try {
         assert.equal(await second.evaluate("document.documentElement.dataset.theme"), "light");
         assert.equal(await second.evaluate("getComputedStyle(document.body).color"), "rgb(23, 34, 46)");
@@ -1390,7 +1399,11 @@ describe("website in a real browser", () => {
       await page.click("#theme-toggle");
       await page.waitFor("document.documentElement.dataset.theme === 'dark'");
       assert.equal(await page.evaluate("localStorage.getItem('rho.theme')"), "dark");
-      const reloaded = await browser.open({ url: `${server.origin}/guide/`, colorScheme: "light" });
+      const reloaded = await browser.open({
+        url: `${server.origin}/guide/`,
+        colorScheme: "light",
+        browserContextId: sharedContext,
+      });
       try {
         assert.equal(await reloaded.evaluate("document.documentElement.dataset.theme"), "dark");
         assert.equal(await reloaded.evaluate("getComputedStyle(document.body).color"), "rgb(233, 238, 245)");
@@ -3087,7 +3100,14 @@ describe("website in a real browser", () => {
   });
 
   it("language: the toggle switches the landing copy both ways, persists, and carries over", { skip }, async () => {
-    const page = await browser.open({ url: `${server.origin}/` });
+    // One shared browser context for the whole test: the carry-over leg
+    // needs the playground to read the landing page's saved language, so
+    // both pages must share storage.
+    const sharedContext = await browser.newContext();
+    const page = await browser.open({
+      url: `${server.origin}/`,
+      browserContextId: sharedContext,
+    });
     try {
       // The switch is live only once the page module has applied the copy.
       await page.waitFor("document.documentElement.dataset.i18nReady === 'true'");
@@ -3128,10 +3148,16 @@ describe("website in a real browser", () => {
       );
 
       // Save Chinese again, then open the playground: it starts in the saved
-      // language, from the inline head script that runs before anything paints.
+      // language, from the inline head script that runs before anything
+      // paints. Both pages share one browser context on purpose — this is
+      // the one test that exercises cross-page persistence; every other
+      // test runs in its own context so saved language never leaks.
       await page.click(".lang-btn[data-lang-choice='zh']");
       await page.waitFor("document.documentElement.lang === 'zh-CN'");
-      const playground = await browser.open({ url: `${server.origin}/playground/` });
+      const playground = await browser.open({
+        url: `${server.origin}/playground/`,
+        browserContextId: sharedContext,
+      });
       try {
         await playground.waitFor("document.documentElement.lang === 'zh-CN'");
         await playground.waitFor("document.querySelector('.pg-hint').textContent.includes('重命名')");
@@ -3249,13 +3275,32 @@ describe("website in a real browser", () => {
         `${server.origin}/playground/`,
       );
       // Both languages ship, and the saved choice shows — the same law as
-      // every built page.
+      // every built page. The saved-choice leg needs the two pages sharing
+      // one browser context (storage persistence is the behavior under
+      // test); every other page in the suite runs isolated.
       assert.ok(
         (await page.evaluate("document.body.textContent")).includes("页面不存在"),
         "the Chinese copy is missing from the 404 page",
       );
-      await page.evaluate("localStorage.setItem('rho.lang', 'zh')");
-      const zhPage = await browser.open({ url: `${server.origin}/also/missing/` });
+      const sharedContext = await browser.newContext();
+      const page2 = await browser.open({
+        url: `${server.origin}/also/missing/`,
+        browserContextId: sharedContext,
+      });
+      try {
+        await page2.waitFor("document.readyState === 'complete'");
+        await page2.evaluate("localStorage.setItem('rho.lang', 'zh')");
+        // Seed the theme too: the assertion below reads the pre-paint pin,
+        // which only exists when a saved choice is in storage (isolation
+        // means no sibling test's leftover choice is visible here).
+        await page2.evaluate("localStorage.setItem('rho.theme', 'light')");
+      } finally {
+        await page2.close();
+      }
+      const zhPage = await browser.open({
+        url: `${server.origin}/also/missing/`,
+        browserContextId: sharedContext,
+      });
       try {
         await zhPage.waitFor("document.readyState === 'complete'");
         // The zh block's own heading, visible; the EN block's stays in the
@@ -3274,9 +3319,12 @@ describe("website in a real browser", () => {
       } finally {
         await zhPage.close();
       }
-      // The saved theme applies before paint, dark or light.
-      await page.evaluate("localStorage.setItem('rho.lang', 'en'); localStorage.setItem('rho.theme', 'light')");
-      const light = await browser.open({ url: `${server.origin}/still/missing/` });
+      // The saved theme applies before paint, dark or light. The shared
+      // context already carries the seeded theme pin.
+      const light = await browser.open({
+        url: `${server.origin}/still/missing/`,
+        browserContextId: sharedContext,
+      });
       try {
         await light.waitFor("document.readyState === 'complete'");
         assert.equal(await light.evaluate("document.documentElement.dataset.theme"), "light");
