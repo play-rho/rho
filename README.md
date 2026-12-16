@@ -452,7 +452,8 @@ The law:
   spelled alone is `env`; `wasi_snapshot_preview1` and `rho` are `rho run`'s own and
   refuse the flag; a wanted function no shim exports is a clean error naming every pair
   the module wanted. `--extern` runs on the in-process engine only — `--wasmtime` cannot
-  link host functions. Inside an imported file an extern is used qualified like any
+  link host functions. The `rho_clock` namespace is neither reserved nor refused: `rho
+  run` carries it by default (below), and naming it replaces that default wholesale. Inside an imported file an extern is used qualified like any
   function, and its import field carries the module prefix (`math::scale`), so two files
   can declare the same extern without colliding; `--extern` binds such an extern by its
   plain name (the qualification is rho-internal), with an export spelled as the exact
@@ -461,6 +462,24 @@ The law:
   entry is emitted per extern the code can actually reach, in declaration order; an
   extern nothing calls contributes none — no import, and no alloc/free helpers — which
   keeps the import section to what the module's behavior justifies.
+
+rho's std stays off the host with one deliberate exception: `std/clock` — the unit
+`std/time`'s header pointed to — declares two externs in the `rho_clock` namespace,
+`monotonicMs` (f64 milliseconds on a monotonic clock of arbitrary origin) and
+`wallEpochMs` (f64 milliseconds since the Unix epoch), and wraps them as typed values:
+an `Instant` for measuring spans, `epochMs`/`epochSeconds` for stamping moments, and
+the RFC 3339 stamp of now through std/time's formatter. `std/bench` builds on that
+reading: batches, min/median/total spans and ns-per-op figures for a closure, measures
+only and asserts nothing. The hosts provide the pair: `rho run` carries the built-in
+`rho_clock` group by default (`performance.now()` and `Date.now()`) — a clock-reading
+program runs with no flag — `--extern rho_clock=<module.mjs>` replaces it, and the
+site's run paths bind the same pair (`rhoClockImports`/`rhoClockGroupFor` in
+`@play-rho/compiler`). A host without the pair — plain `wasmtime run`, plain node:wasi,
+`rho test`'s engine — fails a clock-reading module at instantiation with the
+missing-import error naming `rho_clock.*`, and `rho run --wasmtime` refuses one up
+front naming the pairs: the same loud, named refusal every extern gives, never a
+silently zero clock. A module that imports the clock but never reads it carries no
+clock import at all.
 
 The module's export surface travels in the binary too: every module carries a `rho_abi`
 custom section with the ABI version, the compiler version, and each export's boundary
@@ -834,7 +853,10 @@ default export that is an object is the whole table, and a function the module w
 no shim exports ends the run with one `error:` line listing every missing pair. The flag
 repeats per namespace and composes with the build flags; with `--wasmtime` it is refused
 — the external engine runs the module as a plain WASI command and cannot link host
-functions.
+functions. One namespace needs no flag at all: `rho run` provides the built-in
+`rho_clock` clock — the pair `std/clock` wraps, the host's monotonic and epoch
+readings — so a clock-reading program just runs, and `--wasmtime` refuses such a
+module up front instead of letting the engine's loader name a missing import.
 
 The rest of the tool serves the same loop: `rho build` writes the module, `rho check`
 type-checks without emitting one, `rho fmt` formats in place (`--check` verifies and
@@ -1031,6 +1053,8 @@ ends its header with a `// version:` line and a determinism statement.
 | `checked` | ~250 | Option-returning checked arithmetic plus the wrapping and saturating forms for i32/i64, laws pinned at every documented boundary |
 | `time` | ~560 | `Duration` with checked and saturating arithmetic, civil date/time conversion exact across leap years, strict RFC 3339 formatting and parsing |
 | `props` | ~420 | seeded property-based testing: generators with shrinking (integers toward 0, arrays shorter), a `check` runner reporting the shrunk minimal case |
+| `bench` | ~130 | a batching benchmark harness on the host clock: a closure run in batches, min/lower-median/total spans and ns-per-op figures, measurement only |
+| `clock` | ~130 | the host clock through the `rho_clock` externs: monotonic `Instant` spans, wall epoch ms/seconds, the RFC 3339 stamp of now through std/time |
 | `wav` | ~340 | strict PCM WAVE read and canonical write, 8/16/24/32-bit, 1..8 channels, exact both ways |
 | `audio` | ~940 | f32 clips over the wav/dsp layer: mix/mixInto with the clip law, stereo helpers, gain/normalize, linear and exponential fades with exact endpoints, rms/peak/dBFS metering, linear-interpolation resample, concat, sine/square/saw/triangle generators and a linear ADSR, feedback echo and tanh soft clip, and the wav and dsp bridges |
 | `dsp` | ~310 | audio analysis over Array[f64]: iterative radix-2 FFT/iFFT over parallel re/im arrays, Hann window, magnitude spectra, direct convolution, RBJ low/high-pass biquads in the documented coefficient form |

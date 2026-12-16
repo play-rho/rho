@@ -2,6 +2,7 @@ import type { CompilerApi } from "./api.js";
 import {
   instantiateRho,
   offsetToLineCol,
+  rhoClockGroupFor,
   TRAP_RECORD_ADDR,
   TRAP_KIND_NONE,
   TRAP_KIND_INDEX_OOB,
@@ -161,6 +162,19 @@ function describeTrap(
 }
 
 /**
+ * The instantiate options a page-side run carries: the built-in host clock,
+ * bound exactly when the module declares `rho_clock` functions
+ * (`rhoClockGroupFor` — the same pair and the same field law `rho run`
+ * supplies by default). A program that reads the clock runs here just as it
+ * does in the CLI; a module that never reads it merges no clock group at
+ * all, so the empty-import default keeps.
+ */
+function hostRunOptions(wasm: Uint8Array): { imports: WebAssembly.Imports } | undefined {
+  const clock = rhoClockGroupFor(wasm);
+  return clock === undefined ? undefined : { imports: clock };
+}
+
+/**
  * Instantiate a compiled module and call its `main` once, on the calling
  * thread. Whatever the program prints is collected and reported. `input`, when
  * given, is the whole of the program's stdin, served as one chunk followed by
@@ -188,7 +202,7 @@ export async function executeProgram(
     // A fresh copy is typed `Uint8Array<ArrayBuffer>`, the shape `instantiate` accepts.
     instance = await instantiateRho(new Uint8Array(wasm), (text) => {
       printed += text;
-    }, read);
+    }, read, hostRunOptions(wasm));
     const main = instance.exports["main"];
     if (typeof main !== "function") {
       return { ok: false, noMain: true };
@@ -255,7 +269,7 @@ export async function callRhoExport(
     // A fresh copy is typed `Uint8Array<ArrayBuffer>`, the shape `instantiate` accepts.
     instance = await instantiateRho(new Uint8Array(wasm), (text) => {
       printed += text;
-    });
+    }, undefined, hostRunOptions(wasm));
     const fn = instance.exports[signature.name];
     if (typeof fn !== "function") {
       return { ok: false, runtimeError: `the module exports no function named '${signature.name}'` };

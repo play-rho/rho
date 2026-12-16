@@ -8,6 +8,7 @@ import {
   compileProject,
   format,
   instantiateRho,
+  rhoClockGroupFor,
 } from "../packages/compiler/dist/src/index.js";
 import {
   entryPath,
@@ -21,11 +22,21 @@ const STD_DIR = fileURLToPath(new URL("../std/", import.meta.url));
 const playground = listExamples(EXAMPLES_DIR);
 const bench = listExamples(fileURLToPath(new URL("../examples/bench/", import.meta.url)));
 
+/**
+ * The harness plays the host: the built-in clock group binds exactly when a
+ * program's wasm declares `rho_clock` (the pair std/clock wraps), and every
+ * other program instantiates exactly as before.
+ */
 async function instantiate(wasm) {
   const stdout = { text: "" };
-  const instance = await instantiateRho(wasm.slice(), (chunk, fd) => {
-    if (fd === 1) stdout.text += chunk;
-  });
+  const instance = await instantiateRho(
+    wasm.slice(),
+    (chunk, fd) => {
+      if (fd === 1) stdout.text += chunk;
+    },
+    undefined,
+    { imports: rhoClockGroupFor(wasm) },
+  );
   const result = instance.exports.main();
   const live = instance.exports.__rho_live_objects();
   return { result, live, stdout: stdout.text };

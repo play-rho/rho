@@ -13,11 +13,11 @@ export const STD_COPY: Copy = {
   en: {
     "std.title": "rho — the standard library",
     "std.meta":
-      "The rho standard library: 31 units of production rho under std/, from json and csv to math, sort, text and hash — included only when a program uses them.",
+      "The rho standard library: 33 units of production rho under std/, from json and csv to math, sort, text and hash — included only when a program uses them.",
     "std.eyebrow": "The standard library",
     "std.head": "The standard library, <em>in rho itself</em>",
     "std.lede":
-      "Thirty-one units of production rho under <code>std/</code> — parsing, codecs, numbers, text, containers, testing — every one written in rho and compiled through the same pipeline your programs take. The reference below is generated from the units' own sources; nothing on this page is maintained by hand.",
+      "Thirty-three units of production rho under <code>std/</code> — parsing, codecs, numbers, text, containers, testing — every one written in rho and compiled through the same pipeline your programs take. The reference below is generated from the units' own sources; nothing on this page is maintained by hand.",
     "std.try.cta": "Run a few units ↓",
     "std.source": "std/ on GitHub ↗",
 
@@ -42,6 +42,8 @@ export const STD_COPY: Copy = {
     "std.nofns": "This unit exports no functions to a host; its functions serve other units.",
 
     "std.unit.base64": "RFC 4648 base64 encoding and decoding, written in rho.",
+    "std.unit.bench":
+      "a tiny benchmarking harness on the host clock: run a closure in batches, time each batch with std/clock's monotonic reading, and answer the batch statistics (min, lower median, total) plus the ns-per-op forms.",
     "std.unit.bigint":
       "arbitrary-precision non-negative integers as 30-bit limbs, written in rho. This is the engine std/fmt's exact fixed-point float rounding runs on (and the same shape std/parse's float parser carries).",
     "std.unit.bits": "bit-level readers and writers over `Bytes`, written in rho.",
@@ -50,6 +52,8 @@ export const STD_COPY: Copy = {
     "std.unit.checked":
       "Option-returning integer arithmetic for i32 and i64, the \"explicit overflow forms\" of the language plan, next to the language's silent wrap.",
     "std.unit.audio": "mixing, gain, metering, resampling, structure, tone generation and effects over f32 clips, written in rho on top of std/wav and std/dsp.",
+    "std.unit.clock":
+      "the host clock, read through externs: monotonic instants for measuring spans, the wall epoch for stamping moments, and the RFC 3339 stamp of now, plugged in above std/time exactly as its header promised.",
     "std.unit.csv": "an RFC 4180-shaped CSV parser and writers, written in rho.",
     "std.unit.deque": "double-ended queue as a ring buffer over an Array, written in rho.",
     "std.unit.dsp": "audio analysis and processing over Array[f64], written in rho on top of std/math's trigonometry.",
@@ -79,11 +83,11 @@ export const STD_COPY: Copy = {
   zh: {
     "std.title": "rho — 标准库",
     "std.meta":
-      "rho 标准库：std/ 之下 30 个用 rho 写成的生产级单元，从 json、csv 到 math、sort、text、hash——只被用到时才会进入模块。",
+      "rho 标准库：std/ 之下 33 个用 rho 写成的生产级单元，从 json、csv 到 math、sort、text、hash——只被用到时才会进入模块。",
     "std.eyebrow": "标准库",
     "std.head": "标准库，<em>用 rho 自己写成</em>",
     "std.lede":
-      "<code>std/</code> 之下有 30 个生产级的 rho 单元——解析、编解码、数值、文本、容器、测试——每一个都用 rho 写成，并经过和你的程序完全相同的编译流水线。下方的参考直接由各单元的源码生成；这一页没有任何手工维护的内容。",
+      "<code>std/</code> 之下有 33 个生产级的 rho 单元——解析、编解码、数值、文本、容器、测试——每一个都用 rho 写成，并经过和你的程序完全相同的编译流水线。下方的参考直接由各单元的源码生成；这一页没有任何手工维护的内容。",
     "std.try.cta": "先运行几个单元 ↓",
     "std.source": "GitHub 上的 std/ ↗",
 
@@ -116,6 +120,10 @@ export const STD_COPY: Copy = {
     "std.unit.checked":
       "为 i32 与 i64 提供 Option 返回的整数算术——语言计划中的“显式溢出形式”，与语言的静默回绕并肩。",
     "std.unit.audio": "架在 std/wav 与 std/dsp 之上的 f32 音频片段混音、增益、电平、重采样、结构、音色生成与效果器，用 rho 写成。",
+    "std.unit.bench":
+      "架在宿主时钟之上的迷你基准测试台：按批次运行闭包，用 std/clock 的单调时钟给每批计时，给出各批次统计（最小、下位中位数、总计）与 ns/op 形式。",
+    "std.unit.clock":
+      "经 extern 读取的宿主时钟：测量时长的单调即时点、标记时刻的墙上纪元，以及“现在”的 RFC 3339 戳记——恰以 std/time 头注预言的方式插到它上面，用 rho 写成。",
     "std.unit.csv": "RFC 4180 形状的 CSV 解析器与写出器，用 rho 写成。",
     "std.unit.deque": "以 Array 上的环形缓冲实现的双端队列，用 rho 写成。",
     "std.unit.dsp": "架在 std/math 三角函数之上的音频分析与处理，用 rho 写成。",

@@ -91,7 +91,7 @@ export const GUIDE_COPY: Copy = {
     "guide.modules.body":
       "<code>import \"geometry.rho\";</code> pulls in another file; the path resolves relative to the importing file, and the file's stem becomes the module's name. Every imported item is used qualified — <code>geometry::triangle(6, 4)</code>, <code>geometry::Point</code> — and nothing is re-exported: each file imports exactly what it uses. Cycles are compile errors naming the chain. Only the root file owns <code>main</code>; a library module without one stays valid. <code>rho run</code> and <code>rho build</code> resolve imports from disk, and the playground edits a program across several tabs.",
     "guide.modules.body2":
-      "The toolchain's std is reached the same way: <code>import \"std/json\";</code> resolves into the std directory the toolchain ships — a builtin dependency every host registers, so the CLI, the language server and a vite build all resolve the same import. The units flatten in at compile time: a program using std still builds to one standard wasm module whose import section names only the WASI calls it needs, and the same bytes run under <code>rho run --wasmtime</code> and a plain <code>wasmtime run</code> — nothing std-specific remains for the engine to provide.",
+      "The toolchain's std is reached the same way: <code>import \"std/json\";</code> resolves into the std directory the toolchain ships — a builtin dependency every host registers, so the CLI, the language server and a vite build all resolve the same import. The units flatten in at compile time: a program using std still builds to one standard wasm module whose import section names only the WASI calls it needs, and the same bytes run under <code>rho run --wasmtime</code> and a plain <code>wasmtime run</code> — nothing std-specific remains for the engine to provide. The one deliberate exception is <code>std/clock</code>: it reads the host through two externs in the <code>rho_clock</code> namespace, which <code>rho run</code> and the site's run paths provide out of the box (and <code>--extern rho_clock=\u2026</code> replaces) — a host without them names the missing import, the same loud refusal every extern gives.",
 
     "guide.testing.title": "Tests",
     "guide.testing.body":
@@ -188,7 +188,7 @@ export const GUIDE_COPY: Copy = {
     "guide.modules.body":
       "<code>import \"geometry.rho\";</code> 把另一个文件拉进来；路径相对引用它的文件解析，文件名的词干就是模块名。所有导入项都经限定名使用——<code>geometry::triangle(6, 4)</code>、<code>geometry::Point</code>——而且什么都不再导出：每个文件只 import 自己用到的东西。循环导入是编译错误，并指出整条链。只有根文件拥有 <code>main</code>；没有 main 的库模块依然合法。<code>rho run</code> 和 <code>rho build</code> 从磁盘解析导入，playground 则用多个标签页编辑一个程序。",
     "guide.modules.body2":
-      "工具链的 std 走同一条路：<code>import \"std/json\";</code> 解析到工具链随附的 std 目录——它是每个宿主都会注册的内建依赖，CLI、语言服务器与 vite 构建解析的是同一个 import。std 单元在编译期摊平进来：用到 std 的程序照样编出单一的标准 wasm 模块，导入段只登记它需要的 WASI 调用，同一份字节在 <code>rho run --wasmtime</code> 与纯 <code>wasmtime run</code> 下原样运行——引擎无需再提供任何 std 专属的东西。",
+      "工具链的 std 走同一条路：<code>import \"std/json\";</code> 解析到工具链随附的 std 目录——它是每个宿主都会注册的内建依赖，CLI、语言服务器与 vite 构建解析的是同一个 import。std 单元在编译期摊平进来：用到 std 的程序照样编出单一的标准 wasm 模块，导入段只登记它需要的 WASI 调用，同一份字节在 <code>rho run --wasmtime</code> 与纯 <code>wasmtime run</code> 下原样运行——引擎无需再提供任何 std 专属的东西。唯一有意的例外是 <code>std/clock</code>：它通过 <code>rho_clock</code> 命名空间里的两个 extern 读取宿主，<code>rho run</code> 与网站的运行路径默认就提供这对函数（<code>--extern rho_clock=…</code> 可整体替换）——没有它们的宿主会点名缺失的导入，和每个 extern 一样响亮地拒绝。",
 
     "guide.testing.title": "测试",
     "guide.testing.body":

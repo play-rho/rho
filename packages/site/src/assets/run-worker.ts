@@ -7,6 +7,12 @@
  * present, names an exported `pub fn` to invoke instead of `main`, with its
  * scalar arguments — the exports panel's Run buttons come through here, so
  * an export that never returns is stopped exactly like a program is.
+ *
+ * Both paths run through the playground core's `executeProgram`/
+ * `callRhoExport`, which bind the built-in host clock for exactly the modules
+ * that declare it (`rho_clock` — the pair std/clock wraps, performance.now()
+ * and Date.now() here), so a clock-reading program runs on the site the way
+ * it runs under `rho run`.
  */
 
 import { callRhoExport, executeProgram } from "@play-rho/playground/core";

@@ -57,6 +57,7 @@ const EXAMPLE_TITLES: Readonly<Record<string, Readonly<Record<Lang, string>>>> =
   "43-mlp-xor.rho": { en: "A fixed-weight MLP — the XOR gate through std/nn", zh: "固定权重的 MLP：跑在 std/nn 上的 XOR 门" },
   "44-audio-chain.rho": { en: "An audio chain — from one sine to a level, in std/audio calls", zh: "音频链路：从一声正弦到一段电平的 std/audio 调用" },
   "45-nn-train.rho": { en: "Training XOR — Adam drives a seeded MLP to convergence", zh: "训练出 XOR：Adam 把带种子的 MLP 带到收敛" },
+  "46-clock-bench.rho": { en: "Bench a busy loop — clock and bench together", zh: "给热循环计时：clock 与 bench 同行" },
 };
 
 /** The title of one example, in `lang`; falls back to the file's own title. */

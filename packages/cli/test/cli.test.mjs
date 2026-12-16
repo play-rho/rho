@@ -1391,7 +1391,7 @@ describe("rho run: extern declarations", () => {
       assert.equal(result.status, 1);
       assert.match(
         result.stderr,
-        /needs host imports \(env\.add\) — 'rho run' provides none; instantiate the module with an import object that supplies them/,
+        /needs host imports \(env\.add\) — 'rho run' provides only its WASI shims and the built-in rho_clock clock; supply these with --extern/,
       );
       assert.equal(result.stdout, "");
     }));

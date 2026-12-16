@@ -531,8 +531,8 @@ describe("built website", () => {
     }
     // One section per std unit plus the builtins section, and a toc chip each.
     const units = [
-      "audio", "base64", "bigint", "bits", "bitset", "bytesio", "checked", "csv", "deque",
-      "dsp", "fmt", "hash", "hex", "image", "inflate", "ini", "json", "math", "nn", "omap",
+      "audio", "base64", "bigint", "bench", "bits", "bitset", "bytesio", "checked", "clock", "csv",
+      "deque", "dsp", "fmt", "hash", "hex", "image", "inflate", "ini", "json", "math", "nn", "omap",
       "parse", "pqueue", "props", "random", "simd", "sort", "test", "text", "time", "video", "wav",
     ];
     assert.equal(
@@ -620,8 +620,9 @@ describe("built website", () => {
     assert.ok(gzipKb("docs-cards") < 3, "docs-cards grew past its budget");
     // The std-unit fetcher: the import-spelling mapping plus the prepare
     // step that fetches the units a visitor's own typed imports name
-    // (3.1 measured).
-    assert.ok(gzipKb("std-units") < 4, "std-units grew past its budget");
+    // (3.1 measured before std grew to 33 units; the names list alone put
+    // the chunk at ~4.06, so the budget follows it with a little slack).
+    assert.ok(gzipKb("std-units") < 4.25, "std-units grew past its budget");
     // @play-rho/playground's core (compile + run + boundary helpers),
     // shared by the landing, docs cards and interop page.
     assert.ok(gzipKb("core") < 6, "core grew past its budget");
@@ -652,14 +653,19 @@ describe("built website", () => {
     // measured), then the simd unit joins the generated reference — its
     // module doc header and 28 one-liner wrappers (24.54 measured on
     // lane-simd; the two stack under 26).
-    assert.ok(gzipKb("std") < 26, "std grew past its budget");
+    // 26 -> 27: the clock and bench units join the generated reference
+    // (26.2 measured on lane-clock — twelve and six pub fns, taglines
+    // included).
+    assert.ok(gzipKb("std") < 27, "std grew past its budget");
     // 28 -> 33: the audio and nn units join the reference, one section
     // each (32.16 measured with both; audio's 28 pub fns and nn's ~30 do
     // not fit the 30 two single-unit lanes had agreed on separately).
     // 33 -> 37: nn's ten training fns join the section (35.4 measured),
     // then the simd unit's V128 section joins (33.05 measured on lane-simd;
     // the stack stays under 37).
-    assert.ok(gzipKb("api") < 37, "api grew past its budget");
+    // 37 -> 38: the clock and bench sections join the reference (37.4
+    // measured on lane-clock).
+    assert.ok(gzipKb("api") < 38, "api grew past its budget");
     // The changelog is the one chunk that grows by definition: every wave
     // adds bilingual bullets to the Unreleased notes (the W0201-quickfix,
     // playground-std and media-units waves crossed 66). The compiler.js
@@ -679,7 +685,9 @@ describe("built website", () => {
     // joins Fixed (71.55 measured on the merged tree).
     // 73 -> 74: the std/nn training-half entry joins Added (73.1 measured
     // on lane-nnops; the two entries stack).
-    assert.ok(gzipKb("changelog") < 74, "changelog grew past its budget");
+    // 74 -> 76: the host-clock entry joins Added (75.9 measured on
+    // lane-clock).
+    assert.ok(gzipKb("changelog") < 76, "changelog grew past its budget");
     assert.ok(gzipKb("interop") < 17, "interop grew past its budget");
     // The playground: CodeMirror 6, the language services shared with the
     // LSP, the completion popup, hover, squiggles, rename, quick fixes, the
@@ -861,7 +869,7 @@ describe("website in a real browser", () => {
       const units = await page.evaluate(
         "[...document.querySelectorAll('section.std-unit')].map((section) => section.id)",
       );
-      assert.equal(units.length, 31, "one section per std unit");
+      assert.equal(units.length, 33, "one section per std unit");
       const toc = await page.evaluate(
         "[...document.querySelectorAll('.std-toc a')].map((a) => a.getAttribute('href'))",
       );
