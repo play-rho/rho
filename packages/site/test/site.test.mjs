@@ -1170,20 +1170,14 @@ describe("built website", () => {
     // re-tightening with the release consolidation like the EN pin above.
     // 85 -> 88: the same three-entry stack translated (doc-cell fill,
     // bench flow, playground-std; 85.42 measured on the merged tree).
-<<<<<<< HEAD
     // 88 -> 91: the ABI-reset, scalar-append and bilingual-pass entries
     // translate on top (88.41 measured with the full wave riding), leaving
     // room for the positional mirror of the audit and import-law entries
     // that follow. 91 -> 94: the audit, import-law and nn-SIMD-walk
-    // mirrors translate on top (91.49 measured on the merged tree).
+    // mirrors translate on top (91.49 measured on the merged tree), and the
+    // media-in mirror joins positionally (the lane measured 88.41 at its
+    // base with CHANGELOG.zh.md untouched).
     assert.ok(gzipKb("changelog-zh") < 94, "changelog-zh grew past its budget");
-=======
-    // 88 -> 91: the chunker's shared-boundary drift measured 88.41 at this
-    // lane's base tip with CHANGELOG.zh.md itself untouched — the same
-    // ceiling the post-wasideep pins carry on master (the EN entry's zh
-    // mirror joins at the merge, positionally).
-    assert.ok(gzipKb("changelog-zh") < 91, "changelog-zh grew past its budget");
->>>>>>> lane-media-in
     // The playground: CodeMirror 6, the language services shared with the
     // LSP, the completion popup, hover, squiggles, rename, quick fixes, the
     // multi-file tab strip, the exports panel and the module readout — the
