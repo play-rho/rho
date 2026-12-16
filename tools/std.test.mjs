@@ -4588,6 +4588,51 @@ describe("std/audio", () => {
 describe("std/nn", () => {
   it("pins the matmul, elementwise, activation, conv and init lines, and every error path", async () => {
     const out = await driverLines("nn_api.rho");
+    // JS twin of convSameBig's seeded grid BEFORE the pin: a 40x40 LCG
+    // input with a 3x3 LCG kernel through the zero-padded walk, every
+    // product and add f32-rounded like rho's f32 ops. The inputs are NOT
+    // dyadic quarters, so this pin catches a reassociation slip in the
+    // unit's four-cells-per-step walk, not just a value slip.
+    const lcgSeed = (seed) => {
+      let s = seed;
+      return () => {
+        s = (Math.imul(s, 1103515245) + 12345) | 0;
+        const u = (s >> 8) & 0xffffff;
+        return u / 8388608;
+      };
+    };
+    const lcgValue = (next, i) => (i % 11 === 0 ? -next() : next());
+    const convIn = [];
+    const nextIn = lcgSeed(123456789);
+    for (let i = 0; i < 40 * 40; i++) convIn.push(lcgValue(nextIn, i));
+    const kern = [];
+    const nextK = lcgSeed(424242424);
+    for (let i = 0; i < 9; i++) kern.push(lcgValue(nextK, i));
+    const at0 = (y, x) => (y < 0 || y >= 40 || x < 0 || x >= 40 ? 0 : convIn[y * 40 + x]);
+    const convFlat = [];
+    for (let y = 0; y < 40; y++) {
+      for (let x = 0; x < 40; x++) {
+        let acc = 0;
+        for (let ky = 0; ky < 3; ky++) {
+          for (let kx = 0; kx < 3; kx++) {
+            acc = Math.fround(acc + Math.fround(kern[ky * 3 + kx] * at0(y + ky - 1, x + kx - 1)));
+          }
+        }
+        convFlat.push(acc);
+      }
+    }
+    const f32bits = new DataView(new ArrayBuffer(4));
+    let convBits = 0;
+    for (const v of convFlat) {
+      f32bits.setFloat32(0, v);
+      convBits += f32bits.getUint32(0);
+    }
+    const convHead = convFlat.slice(0, 12).map(f32str).join(",");
+    // The walk's coverage at this shape: columns left of w - k + 1 = 38
+    // run vector groups at x = 1, 5 .. 33 (nine per interior row), rows
+    // 1..38 are interior, the rim row pair and columns 37+ stay scalar.
+    assert.equal(40 - 3 + 1, 38);
+    assert.equal(Math.ceil((38 - 1 - 4 + 1) / 4), 9);
     assert.deepEqual(out.split("\n"), [
       "matmul sq=0 ns=0 one=10 rowcol=0 blocked=0 ident=true",
       "transpose -2.5,-0.75,0.75,2.5,-1.25,0.5 shape=3x2 twice=true",
@@ -4598,6 +4643,7 @@ describe("std/nn", () => {
       "stats sum=7.5 mean=2.5 mseSelf=0 mse=2.5 emptySum=0",
       "dense dev=0 head=1.5,1.5 devBig=0",
       "conv valid=0 same=0 eye=true",
+      `convSameBig dev=0 shape=40x40 bits=${convBits} head=${convHead}`,
       "pool 8,12,9,7 twice=12",
       "init replay=true xb=true hb=true hm=true adv=true",
       "errors err: rows and cols must be positive err: rows and cols must be positive err: data length does not fill the shape err: matrix size overflows the index range err: row index outside the matrix err: col index outside the matrix err: row index outside the matrix err: col index outside the matrix err: inner dimensions do not match err: shapes differ err: bias length does not match the output width err: inner dimensions do not match err: kernel must be square err: kernel must be odd for same padding err: kernel larger than the input err: height must be even err: width must be even err: lengths differ err: empty input err: empty input err: empty input err: rows and cols must be positive untouched=true",
