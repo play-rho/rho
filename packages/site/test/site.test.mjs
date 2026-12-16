@@ -828,7 +828,8 @@ describe("built website", () => {
     // joins Changed; then the coverage round-4 entry, the bilingual-pages
     // entry and the len-collapse entry stack on top: 75.00 measured after
     // three lanes, 75.49 measured with the perf entry — then the host-clock
-    // entry joins Added (75.9 measured on lane-clock). The ceiling tracks
+    // entry joins Added (75.9 measured on lane-clock) and the LSP
+    // extern-surface entry joins Added after it. The ceiling tracks
     // the release notes' real growth, 74 -> 78.)
     assert.ok(gzipKb("changelog") < 78, "changelog grew past its budget");
     assert.ok(gzipKb("interop") < 17, "interop grew past its budget");

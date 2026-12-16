@@ -8,6 +8,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- The language server completes the extern feature's namespace and an
+  untyped receiver's best guess. Inside an extern declaration's module
+  string — the feature's namespace segment, there being no `ns::` form —
+  the completions offer the wasm import modules the document's externs
+  already use (deduped, each naming the externs that bind it, at the
+  declaration rank); the prose guard passes that one string position
+  through, every other literal stays silent. A dot position whose receiver
+  the checker could not type completes the members of a declared type when
+  the receiver matches exactly one type's name case-insensitively (the
+  one "did you mean this type" guess worth making); any other receiver
+  keeps the pinned general-list answer. An extern's hover — declaration
+  and call site — carries the host-provided marker naming the
+  `(module, field)` pair it imports and the `rho run --extern ns=shim.mjs`
+  binding, and the call-site completion's declaration rank is pinned.
+  LSP suite 347 -> 354.
 - The playground's media view. A run whose captured stdout begins with a
   PPM (P6) or PGM (P5) header renders as a picture on a canvas — the
   header parsed per the spec (whitespace and comments between tokens,

@@ -3636,6 +3636,107 @@ describe("LSP completion: receiver methods", () => {
   });
 });
 
+describe("LSP completion recovery on an untyped receiver", () => {
+  const RECOVERY_URI = "file:///workspace/recovery.rho";
+
+  /** Open `text` and complete right after the `.` of `needle`. */
+  const completeAfterDot = (h: TestHarness, text: string, needle: string): CompletionItem[] => {
+    h.notify("textDocument/didOpen", {
+      textDocument: { uri: RECOVERY_URI, languageId: "rho", version: 1, text },
+    });
+    const idx = text.indexOf(needle);
+    assert.ok(idx >= 0, `fixture must contain '${needle}'`);
+    const after = idx + needle.length;
+    const lines = text.slice(0, after).split("\n");
+    return h.request("textDocument/completion", {
+      textDocument: { uri: RECOVERY_URI },
+      position: { line: lines.length - 1, character: lines[lines.length - 1]!.length },
+    }).result as CompletionItem[];
+  };
+
+  it("a receiver matching one declared type's name case-insensitively completes its members", () => {
+    const h = createHarness();
+    // `config.` does not parse a receiver the checker can type: the
+    // document declares exactly one type the receiver names (Config), so
+    // its member surface is the one guess worth making.
+    const text = [
+      "struct Config {",
+      "  width: i32,",
+      "}",
+      "",
+      "impl Config {",
+      "  fn reset(self) -> i32 { 0 }",
+      "}",
+      "",
+      "fn main() -> i32 {",
+      "  let x = config.",
+      "  0",
+      "}",
+    ].join("\n");
+    const items = completeAfterDot(h, text, "let x = config.");
+    assert.deepEqual(items.map((item) => item.label), ["width", "reset"]);
+    assert.equal(items[0]!.kind, CompletionItemKind.Field);
+    assert.equal(items[1]!.kind, CompletionItemKind.Method);
+  });
+
+  it("an enum receiver matching one declared type completes its impl methods", () => {
+    const h = createHarness();
+    const text = [
+      "enum Shade {",
+      "  Dark,",
+      "}",
+      "",
+      "impl Shade {",
+      "  fn invert(self) -> Shade { self }",
+      "}",
+      "",
+      "fn main() -> i32 {",
+      "  let x = shade.",
+      "  0",
+      "}",
+    ].join("\n");
+    const items = completeAfterDot(h, text, "let x = shade.");
+    assert.deepEqual(items.map((item) => item.label), ["invert"]);
+    assert.equal(items[0]!.kind, CompletionItemKind.Method);
+  });
+
+  it("two case-insensitive name matches make no guess: the general list answers", () => {
+    const h = createHarness();
+    // `Config` and `config` are distinct declared types; a receiver spelled
+    // `config.` could mean either, so the recovery stays silent about
+    // members and the pinned general-list law answers instead.
+    const text = [
+      "struct Config { width: i32 }",
+      "struct config { height: i32 }",
+      "",
+      "fn main() -> i32 {",
+      "  let x = config.",
+      "  0",
+      "}",
+    ].join("\n");
+    const items = completeAfterDot(h, text, "let x = config.");
+    assert.ok(items.length > 0, "the general completions still answer");
+    assert.ok(!items.some((item) => item.kind === CompletionItemKind.Field));
+    assert.ok(!items.some((item) => item.kind === CompletionItemKind.Method));
+  });
+
+  it("a receiver naming nothing declared keeps the general list (no members)", () => {
+    const h = createHarness();
+    const text = [
+      "struct Config { width: i32 }",
+      "",
+      "fn main() -> i32 {",
+      "  let x = nope.",
+      "  0",
+      "}",
+    ].join("\n");
+    const items = completeAfterDot(h, text, "let x = nope.");
+    assert.ok(items.some((item) => item.kind === CompletionItemKind.Keyword));
+    assert.ok(!items.some((item) => item.kind === CompletionItemKind.Field));
+    assert.ok(!items.some((item) => item.kind === CompletionItemKind.Method));
+  });
+});
+
 describe("LSP float surface: completions and hover", () => {
   const FLOAT_URI = "file:///workspace/floats.rho";
   const FLOAT_SOURCE = [
@@ -4233,6 +4334,10 @@ describe("LSP extern declarations", () => {
     }).result as Hover | null;
     assert.ok(declHover !== null, "the extern declaration must hover");
     assert.match(declHover.contents.value, /extern "env" fn now_ms\(\) -> f64/);
+    // The host-provided marker: what the module imports and how a run binds it.
+    assert.match(declHover.contents.value, /extern \(host-provided\)/);
+    assert.match(declHover.contents.value, /imports `env\.now_ms`/);
+    assert.match(declHover.contents.value, /--extern env=shim\.mjs/);
 
     // On the call.
     const callHover = h.request("textDocument/hover", {
@@ -4241,6 +4346,7 @@ describe("LSP extern declarations", () => {
     }).result as Hover | null;
     assert.ok(callHover !== null, "an extern call site must hover");
     assert.match(callHover.contents.value, /extern "env" fn now_ms\(\) -> f64/);
+    assert.match(callHover.contents.value, /extern \(host-provided\)/);
   });
 
   it("completion offers the extern like a function, with its import module", () => {
@@ -4259,6 +4365,75 @@ describe("LSP extern declarations", () => {
     assert.ok(hit !== undefined, "the extern must be offered");
     assert.equal(hit.kind, CompletionItemKind.Function);
     assert.match(hit.detail ?? "", /extern "env" fn now_ms\(\) -> f64/);
+    // The declaration rank: an extern sorts with the file's own fns, not
+    // with the standard library's builtins.
+    assert.match(hit.sortText ?? "", /^2/);
+  });
+
+  it("completes the extern module string from the namespaces the document's externs use", () => {
+    const h = createHarness();
+    const text = [
+      'extern "env" fn now_ms() -> f64;',
+      "",
+      'extern "" fn tick(i32);',
+      "",
+      "fn main() { 0; }",
+    ].join("\n");
+    h.notify("textDocument/didOpen", {
+      textDocument: { uri: SAMPLE_URI, languageId: "rho", version: 1, text },
+    });
+
+    // The caret inside the second extern's empty module string: the first
+    // extern's module is the candidate, as a module-kind item at the
+    // declaration rank, naming the externs that bind it.
+    const line = text.split("\n").findIndex((l) => l.startsWith('extern ""'));
+    assert.ok(line >= 0, "fixture must contain the empty extern");
+    const items = h.request("textDocument/completion", {
+      textDocument: { uri: SAMPLE_URI },
+      position: { line, character: 8 }, // right after `extern "`
+    }).result as CompletionItem[];
+    const hit = items.find((item) => item.label === "env");
+    assert.ok(hit !== undefined, `the used module must be offered: ${JSON.stringify(items)}`);
+    assert.equal(hit.kind, CompletionItemKind.Module);
+    assert.match(hit.detail ?? "", /used by now_ms/);
+    assert.match(hit.sortText ?? "", /^2/);
+
+    // A string literal that is not an extern's module completes to nothing
+    // (the prose guard's law holds everywhere else).
+    const proseText = 'fn main() { let s = "x"; 0; }';
+    h.notify("textDocument/didOpen", {
+      textDocument: { uri: SAMPLE_URI, languageId: "rho", version: 2, text: proseText },
+    });
+    const prose = h.request("textDocument/completion", {
+      textDocument: { uri: SAMPLE_URI },
+      position: { line: 0, character: 22 }, // inside the `"x"` literal, before the closing quote
+    }).result as CompletionItem[];
+    assert.deepEqual(prose, [], "a plain string literal stays prose-silent");
+  });
+
+  it("a mid-typed extern module prefix filters the used namespaces", () => {
+    const h = createHarness();
+    // The first extern's module half-typed in the second declaration: the
+    // candidate list answers with the full spelling the document uses.
+    const text = [
+      'extern "host" fn now_ms() -> f64;',
+      "",
+      'extern "h" fn tick(i32);',
+      "",
+      "fn main() { 0; }",
+    ].join("\n");
+    h.notify("textDocument/didOpen", {
+      textDocument: { uri: SAMPLE_URI, languageId: "rho", version: 1, text },
+    });
+    const line = text.split("\n").findIndex((l) => l.startsWith('extern "h"'));
+    assert.ok(line >= 0, "fixture must contain the half-typed extern");
+    const items = h.request("textDocument/completion", {
+      textDocument: { uri: SAMPLE_URI },
+      position: { line, character: 9 }, // right after `extern "h`
+    }).result as CompletionItem[];
+    const labels = items.map((item) => item.label);
+    assert.ok(labels.includes("host"), `the full spelling must be offered: ${JSON.stringify(labels)}`);
+    assert.ok(!labels.includes("tick") && !labels.includes("now_ms"), "no function names leak into the module position");
   });
 
   it("publishes the checker's boundary diagnostics for a non-boundary extern parameter", () => {

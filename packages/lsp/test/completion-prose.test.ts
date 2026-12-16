@@ -140,4 +140,27 @@ describe("completion inside comments and strings", () => {
       `expected 'total' among: ${JSON.stringify(items.map((item) => item.label))}`,
     );
   });
+
+  it("an extern declaration's module string completes its namespace, not prose-nothing", () => {
+    const h = createHarness();
+    const text = [
+      'extern "env" fn now_ms() -> f64;',
+      "",
+      'extern "" fn tick(i32);',
+      "",
+      "fn main() { 0; }",
+    ].join("\n");
+    h.open(URI, text);
+    // The caret inside the second extern's empty module string: the guard
+    // lets the position through and the module completions answer.
+    const items = h.completions(URI, afterOf(text, 'extern "'));
+    assert.ok(
+      items.some((item) => item.label === "env"),
+      `the used module must be offered: ${JSON.stringify(items)}`,
+    );
+    // The same harness's string in a non-extern position stays silent.
+    const withString = 'fn main() { let s = "x"; 0; }';
+    h.open(URI, withString);
+    assert.deepEqual(h.completions(URI, afterOf(withString, '"')), []);
+  });
 });
