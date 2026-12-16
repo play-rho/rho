@@ -1051,8 +1051,11 @@ describe("built website", () => {
     // consolidates into the next version's section). 82 -> 85: the wave's
     // three entries stack on top (the doc-cell fill, the bench flow, the
     // playground's always-importable std — 82.47 measured on the merged
-    // tree with all three riding).
-    assert.ok(gzipKb("changelog") < 85, "changelog grew past its budget");
+    // tree with all three riding). 85 -> 88: the Changed section gains its
+    // last three — the ABI v1 reset and library packaging, the scalar-append
+    // lever and the site's bilingual pass (85.22 measured with the full
+    // wave riding).
+    assert.ok(gzipKb("changelog") < 88, "changelog grew past its budget");
     assert.ok(gzipKb("interop") < 17, "interop grew past its budget");
     // The bilingual bodies (the spec, spec/style and changelog language
     // swap): each zh body rides its own lazily imported chunk — fetched on
@@ -1068,7 +1071,9 @@ describe("built website", () => {
     // (34.16 measured; it tracks the English chunk the same way the
     // changelog zh chunk tracks the notes).
     assert.ok(gzipKb("spec-zh") < 35, "spec-zh grew past its budget");
-    assert.ok(gzipKb("spec-style-zh") < 4, "spec-style-zh grew past its budget");
+    // 3 -> 5: the style page's zh body gains the W0203 camelCase bullet and
+    // the diagnostic-code allocation law (4.43 measured on the merged tree).
+    assert.ok(gzipKb("spec-style-zh") < 5, "spec-style-zh grew past its budget");
     // 77 -> 82: the four heal translations (media view, coverage round 4,
     // the stdin move, the loop hoist) plus the zh mirrors of the glue,
     // clock, LSP-extern and spec-sync entries join it (81.10 measured on
@@ -1078,7 +1083,9 @@ describe("built website", () => {
     // re-tightening with the release consolidation like the EN pin above.
     // 85 -> 88: the same three-entry stack translated (doc-cell fill,
     // bench flow, playground-std; 85.42 measured on the merged tree).
-    assert.ok(gzipKb("changelog-zh") < 88, "changelog-zh grew past its budget");
+    // 88 -> 91: the ABI-reset, scalar-append and bilingual-pass entries
+    // translate on top (88.41 measured with the full wave riding).
+    assert.ok(gzipKb("changelog-zh") < 91, "changelog-zh grew past its budget");
     // The playground: CodeMirror 6, the language services shared with the
     // LSP, the completion popup, hover, squiggles, rename, quick fixes, the
     // multi-file tab strip, the exports panel and the module readout — the
