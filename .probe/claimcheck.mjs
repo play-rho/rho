@@ -3144,7 +3144,313 @@ fn main() -> i32 {
   // The pub-EXPORT boundary refuses V128 too (E0201's own raise path,
   // distinct from the extern wording E0202 pins above).
   ["simd/pub-export-v128-reject", "pub fn kern(v: V128) -> V128 { return v; }\nfn main() -> i32 {\n  return 0;\n}\n", "DIAG", { message: "takes a V128 parameter" }],
+  // ---- std/nn's four-lane walks (the perf12 wave): the differential
+  // bit-exactness of the elementwise family, the two SGD steps and
+  // denseBackward's db column walk, pinned through the REAL std unit. The
+  // grids are LCG non-dyadic f32 with every 13th cell a signed zero and
+  // every 17th a NaN, so a reassociation slip, a wrong NaN payload or a
+  // lost signed zero turns the probe red. Every probe ends at zero live
+  // objects (the standard leak law below).
+  // The elementwise family against per-cell scalar twins: a size sweep
+  // n = 1..9 exercises every tail remainder (n = 1, 2, 3 stay pure
+  // scalar; ofShape refuses a zero dimension), then a 1001-cell grid
+  // rides all four ops bit-for-bit. Every comparison is toBits equality —
+  // signed zeros and NaN payloads included. Returns the deviation count.
+  ["nn/elementwise-vector-bits", "STDDEP " + `import "std/nn";
+
+fn lcgValue(seed: i32, i: i32) -> f32 {
+  let mut state = seed ^ (i * 2654435761 + 12345);
+  state = state * 1103515245 + 12345;
+  state = state * 1103515245 + 12345;
+  let u = state >> 8 & 16777215;
+  if i % 17 == 0 {
+    0.0 / 0.0
+  } else if i % 13 == 0 {
+    let zero: f32 = 0.0;
+    if u & 1 == 0 {
+      zero
+    } else {
+      -1.0 * zero
+    }
+  } else {
+    u as f32 * 0.00000011920929 - 1.0
+  }
+}
+
+fn mkArr(n: i32, seed: i32) -> Array[f32] {
+  let out: Array[f32] = Array.new();
+  let mut i = 0;
+  while i < n {
+    out.push(lcgValue(seed, i));
+    i += 1;
+  }
+  out
+}
+
+fn asMat(arr: Array[f32], n: i32) -> nn::Matrix {
+  match nn::ofShape(1, n, arr) {
+    Result::Ok(m) => m,
+    Result::Err(_) => nn::Matrix { rows: 1, cols: 1, data: mkArr(1, 7) },
+  }
+}
+
+fn cellDev(m: nn::Matrix, a: Array[f32], b: Array[f32], which: i32) -> i32 {
+  let mut dev = 0;
+  let mut i = 0;
+  let k: f32 = 0.7071067811865476;
+  while i < m.data.len() {
+    let twin = if which == 0 {
+      a[i] + b[i]
+    } else if which == 1 {
+      a[i] - b[i]
+    } else if which == 2 {
+      a[i] * b[i]
+    } else {
+      a[i] * k
+    };
+    if m.data[i].toBits() != twin.toBits() {
+      dev += 1;
+    }
+    i += 1;
+  }
+  dev
+}
+
+fn main() -> i32 {
+  let mut dev = 0;
+  let mut n = 1;
+  while n <= 9 {
+    let a = mkArr(n, 123456789);
+    let b = mkArr(n, 987654321);
+    let ma = asMat(a, n);
+    let mb = asMat(b, n);
+    match nn::add(ma, mb) {
+      Result::Ok(m) => { dev += cellDev(m, a, b, 0); }
+      Result::Err(_) => { dev += 1000; }
+    }
+    match nn::sub(ma, mb) {
+      Result::Ok(m) => { dev += cellDev(m, a, b, 1); }
+      Result::Err(_) => { dev += 1000; }
+    }
+    match nn::hadamard(ma, mb) {
+      Result::Ok(m) => { dev += cellDev(m, a, b, 2); }
+      Result::Err(_) => { dev += 1000; }
+    }
+    dev += cellDev(nn::scale(ma, 0.7071067811865476), a, b, 3);
+    n += 1;
+  }
+  let big = mkArr(1001, 424242424);
+  let b2 = mkArr(1001, 987654321);
+  let m = asMat(big, 1001);
+  let mb = asMat(b2, 1001);
+  match nn::add(m, mb) {
+    Result::Ok(added) => {
+      let mut i = 0;
+      while i < 1001 {
+        if added.data[i].toBits() != (big[i] + b2[i]).toBits() { dev += 1; }
+        i += 1;
+      }
+    }
+    Result::Err(_) => { dev += 1000; }
+  }
+  dev
+}
+`, "", 0],
+  // The two SGD steps against per-cell scalar twins over the same
+  // signed-zero/NaN grid, at a tail shape (9) and a vector+tail shape
+  // (1001); momentum's updated-velocity lane feeds the step lane, so the
+  // twin restates exactly that order. The replay law rides the same
+  // probe: a second momentum run over regenerated inputs must land the
+  // identical bits. Returns the deviation count plus a replay mismatch.
+  ["nn/sgd-step-vector-bits", "STDDEP " + `import "std/nn";
+
+fn lcgValue(seed: i32, i: i32) -> f32 {
+  let mut state = seed ^ (i * 2654435761 + 12345);
+  state = state * 1103515245 + 12345;
+  state = state * 1103515245 + 12345;
+  let u = state >> 8 & 16777215;
+  if i % 17 == 0 {
+    0.0 / 0.0
+  } else if i % 13 == 0 {
+    let zero: f32 = 0.0;
+    if u & 1 == 0 {
+      zero
+    } else {
+      -1.0 * zero
+    }
+  } else {
+    u as f32 * 0.00000011920929 - 1.0
+  }
+}
+
+fn mkArr(n: i32, seed: i32) -> Array[f32] {
+  let out: Array[f32] = Array.new();
+  let mut i = 0;
+  while i < n {
+    out.push(lcgValue(seed, i));
+    i += 1;
+  }
+  out
+}
+
+fn asMat(arr: Array[f32], n: i32) -> nn::Matrix {
+  match nn::ofShape(1, n, arr) {
+    Result::Ok(m) => m,
+    Result::Err(_) => nn::Matrix { rows: 1, cols: 1, data: mkArr(1, 7) },
+  }
+}
+
+fn sgdDev(n: i32) -> i32 {
+  let a = mkArr(n, 123456789);
+  let g = mkArr(n, 987654321);
+  let v = mkArr(n, 555555555);
+  let p = asMat(a, n);
+  let pg = asMat(g, n);
+  let pv = asMat(v, n);
+  let lr: f32 = 0.01;
+  let mu: f32 = 0.9;
+  let mut dev = 0;
+  match nn::sgdStep(p, pg, lr) {
+    Result::Ok(out) => {
+      let mut i = 0;
+      while i < n {
+        if out.data[i].toBits() != (a[i] - lr * g[i]).toBits() { dev += 1; }
+        i += 1;
+      }
+    }
+    Result::Err(_) => { dev += 1000; }
+  }
+  match nn::sgdMomentumStep(p, pg, pv, lr, mu) {
+    Result::Ok(pair) => {
+      let (nextP, nextV) = pair;
+      let mut i = 0;
+      while i < n {
+        let vel = mu * v[i] + g[i];
+        if nextV.data[i].toBits() != vel.toBits() { dev += 1; }
+        if nextP.data[i].toBits() != (a[i] - lr * vel).toBits() { dev += 1; }
+        i += 1;
+      }
+    }
+    Result::Err(_) => { dev += 1000; }
+  }
+  dev
+}
+
+fn main() -> i32 {
+  let mut dev = sgdDev(9);
+  dev += sgdDev(1001);
+  // The replay law: the same seeds through a second momentum step land
+  // the identical bits.
+  let a = mkArr(1001, 123456789);
+  let g = mkArr(1001, 987654321);
+  let v = mkArr(1001, 555555555);
+  let first = nn::sgdMomentumStep(asMat(a, 1001), asMat(g, 1001), asMat(v, 1001), 0.01, 0.9);
+  let second = nn::sgdMomentumStep(asMat(a, 1001), asMat(g, 1001), asMat(v, 1001), 0.01, 0.9);
+  match first {
+    Result::Ok(f) => {
+      match second {
+        Result::Ok(s2) => {
+          let (fp, fv) = f;
+          let (sp, sv) = s2;
+          let mut i = 0;
+          while i < 1001 {
+            if fp.data[i].toBits() != sp.data[i].toBits() || fv.data[i].toBits() != sv.data[i].toBits() {
+              dev += 1;
+            }
+            i += 1;
+          }
+        }
+        Result::Err(_) => { dev += 1000; }
+      }
+    }
+    Result::Err(_) => { dev += 1000; }
+  }
+  dev
+}
+`, "", 0],
+  // denseBackward's db column walk: each lane accumulates its own column
+  // over the ascending rows — the scalar sum law per lane — pinned
+  // bit-for-bit against an inline column-sum twin on LCG non-dyadic
+  // gradients with signed zeros and NaNs, at a vector+tail width
+  // (cols = 7 = 4 + 3) and a pure-scalar-tail width (cols = 3). dW and dX
+  // ride matmul's own pinned walk; their shapes are the pin here.
+  // Returns the deviation count.
+  ["nn/densebackward-db-vector-bits", "STDDEP " + `import "std/nn";
+
+fn lcgValue(seed: i32, i: i32) -> f32 {
+  let mut state = seed ^ (i * 2654435761 + 12345);
+  state = state * 1103515245 + 12345;
+  state = state * 1103515245 + 12345;
+  let u = state >> 8 & 16777215;
+  if i % 17 == 0 {
+    0.0 / 0.0
+  } else if i % 13 == 0 {
+    let zero: f32 = 0.0;
+    if u & 1 == 0 {
+      zero
+    } else {
+      -1.0 * zero
+    }
+  } else {
+    u as f32 * 0.00000011920929 - 1.0
+  }
+}
+
+fn mkArr(n: i32, seed: i32) -> Array[f32] {
+  let out: Array[f32] = Array.new();
+  let mut i = 0;
+  while i < n {
+    out.push(lcgValue(seed, i));
+    i += 1;
+  }
+  out
+}
+
+fn asMat(arr: Array[f32], rows: i32, cols: i32) -> nn::Matrix {
+  match nn::ofShape(rows, cols, arr) {
+    Result::Ok(m) => m,
+    Result::Err(_) => nn::Matrix { rows: 1, cols: 1, data: mkArr(1, 7) },
+  }
+}
+
+fn dbDev(inRows: i32, inCols: i32, outCols: i32, seedBase: i32) -> i32 {
+  let input = asMat(mkArr(inRows * inCols, seedBase), inRows, inCols);
+  let weights = asMat(mkArr(inCols * outCols, seedBase + 1), inCols, outCols);
+  let gradOut = asMat(mkArr(inRows * outCols, seedBase + 2), inRows, outCols);
+  let mut dev = 0;
+  match nn::denseBackward(input, weights, gradOut) {
+    Result::Ok(triple) => {
+      let (dW, db, dX) = triple;
+      if dW.rows != inCols || dW.cols != outCols { dev += 1000; }
+      if dX.rows != inRows || dX.cols != inCols { dev += 1000; }
+      if db.len() != outCols { dev += 1000; }
+      let g = gradOut.data;
+      let mut j = 0;
+      while j < outCols {
+        let mut acc: f32 = 0.0;
+        let mut r = 0;
+        while r < inRows {
+          acc += g[r * outCols + j];
+          r += 1;
+        }
+        if db[j].toBits() != acc.toBits() { dev += 1; }
+        j += 1;
+      }
+    }
+    Result::Err(_) => { dev += 1000; }
+  }
+  dev
+}
+
+fn main() -> i32 {
+  let mut dev = dbDev(5, 6, 7, 111111111);
+  dev += dbDev(4, 3, 3, 222222222);
+  dev += dbDev(1, 5, 8, 333333333);
+  dev
+}
+`, "", 0],
 ];
+
 
 function typeEq(a, b) {
   if (typeof a === "bigint" || typeof b === "bigint") return BigInt(a) === BigInt(b);

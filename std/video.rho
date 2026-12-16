@@ -32,6 +32,17 @@
 // i64 accumulator, so a stream of any frame count is summed without i32
 // overflow.
 //
+// THE SIMD REFUSAL (re-examined after the coalescing pass and the
+// scalar-append lever landed). meanLuma's sum is exact integer arithmetic
+// — every partial total is a f64-exact integer, so ANY summation order
+// lands the same bits and the reduction law does NOT block a vector walk.
+// What blocks it is the op surface: the plane is bytes, and the V128
+// surface has no byte-widening load (16 bytes come back as four PACKED
+// i32 lanes), so the bytes cannot reach the f32x4 lanes. motionScore is
+// blocked twice over — the per-byte absolute difference needs per-byte
+// lanes (i8x16) or the same widening the surface lacks. Both stay scalar
+// until the surface grows a widening load.
+//
 // Deterministic behavior: every function is a pure function of its input;
 // no input traps, and every run is leak-free.
 // version: 1.0.0
