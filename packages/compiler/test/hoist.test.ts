@@ -25,6 +25,40 @@ function countHoisted(body: IrInstr[]): number {
   return n;
 }
 
+/**
+ * The hoist annotations inside ONE loop of the body (by index among the
+ * body's top-level whiles). The perf12 computed-fill pre-sizing pass rewrites
+ * build loops (push -> element store), and a store loop legitimately hoists —
+ * so refusal tests must scope the count to the CONSUMING loop whose refusal
+ * they pin, not to the whole function.
+ */
+function countHoistedInLoop(body: IrInstr[], index: number): number {
+  const loops: Extract<IrInstr, { k: "while" }>[] = [];
+  for (const instr of body) {
+    if (instr.k === "while") loops.push(instr);
+  }
+  const loop = loops[index]!;
+  let n = 0;
+  const walk = (instrs: IrInstr[]): void => {
+    for (const instr of instrs) {
+      if (instr.k === "call") {
+        if (instr.hoistedLen !== undefined || instr.hoistedPtr !== undefined) n++;
+      } else if (instr.k === "if") {
+        walk(instr.then);
+        walk(instr.else);
+      } else if (instr.k === "while") {
+        walk(instr.condInstrs);
+        walk(instr.body);
+      } else if (instr.k === "blockScope") {
+        walk(instr.body);
+      }
+    }
+  };
+  walk(loop.condInstrs);
+  walk(loop.body);
+  return n;
+}
+
 /** Compile a program and hand back main's body (ok and RC-verified). */
 function mainBody(source: string): IrInstr[] {
   const result = compile(source);
@@ -80,7 +114,7 @@ describe("loop-invariant access hoisting", () => {
   s
 }
 `);
-    assert.equal(countHoisted(body), 0, "the wild set refuses the loop's hoist");
+    assert.equal(countHoistedInLoop(body, 1), 0, "the wild set refuses the consuming loop's hoist");
   });
 
   it("a user-facing bytes setUnchecked refuses the hoist for its whole loop", () => {
@@ -106,7 +140,7 @@ describe("loop-invariant access hoisting", () => {
   s
 }
 `);
-    assert.equal(countHoisted(body), 0, "the wild bytes set refuses the loop's hoist");
+    assert.equal(countHoistedInLoop(body, 1), 0, "the wild bytes set refuses the consuming loop's hoist");
   });
 
   it("a foreign call in the loop refuses the hoist", () => {
@@ -151,7 +185,7 @@ fn main() -> i32 {
   s
 }
 `);
-    assert.equal(countHoisted(body), 0, "the call refuses the loop's hoist");
+    assert.equal(countHoistedInLoop(body, 1), 0, "the call refuses the consuming loop's hoist");
   });
 
   it("a compound index assignment in a loop compiles and refuses the hoist on its loop-variant receiver temp", () => {
@@ -399,7 +433,10 @@ fn main() -> i32 {
     const grow = result.ir!.funcs.find((f) => f.name === "grow")!;
     const lens = callsIn(grow.body).filter((c) => c.func.startsWith("rho_array_len"));
     assert.equal(lens.length, 1, "the length call survives the refused loop");
-    assert.equal(countHoisted(grow.body), 0, "no hoist annotation anywhere in the refused loop");
+    // Scoped to the CONSUMING loop: the perf12 pre-sizing pass rewrites the
+    // build loop into element stores, and that store loop legitimately
+    // hoists — the refusal this test pins is the consuming loop's own.
+    assert.equal(countHoistedInLoop(grow.body, 1), 0, "no hoist annotation in the refused consuming loop");
   });
 
   it("a rebound receiver keeps the call", () => {
@@ -433,7 +470,7 @@ fn main() -> i32 {
     const pick = result.ir!.funcs.find((f) => f.name === "pick")!;
     const lens = callsIn(pick.body).filter((c) => c.func.startsWith("rho_array_len"));
     assert.equal(lens.length, 1, "the rebound receiver keeps its length call");
-    assert.equal(countHoisted(pick.body), 0, "no hoist annotation in the rebound loop");
+    assert.equal(countHoistedInLoop(pick.body, 1), 0, "no hoist annotation in the rebound consuming loop");
   });
 
   it("a nested while with a mutation keeps the outer loop's call", () => {
@@ -470,6 +507,9 @@ fn main() -> i32 {
     const nest = result.ir!.funcs.find((f) => f.name === "nest")!;
     const lens = callsIn(nest.body).filter((c) => c.func.startsWith("rho_array_len"));
     assert.equal(lens.length, 1, "the outer loop's length call survives");
-    assert.equal(countHoisted(nest.body), 0, "no hoist annotation under the nested mutation");
+    // Scoped to the consuming loop (the build loop hoists after the perf12
+    // presize rewrite): the nested guarded push still refuses the OUTER
+    // loop's hoist wholesale.
+    assert.equal(countHoistedInLoop(nest.body, 1), 0, "no hoist annotation under the nested mutation");
   });
 });
