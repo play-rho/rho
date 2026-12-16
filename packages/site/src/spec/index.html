@@ -1822,13 +1822,13 @@ fn main() -> i32 {
             success); every root-file <code>pub fn</code> becomes an export under its own name,
             its signature restricted to the boundary value set (scalars, plus <code>string</code>,
             <code>Bytes</code> and <code>Array[byte]</code> crossing as pointer and length, and —
-            rho_abi v5 — the composite kinds <code>struct</code>, <code>enum</code>,
+            rho_abi v1 — the composite kinds <code>struct</code>, <code>enum</code>,
             <code>Option[T]</code> and <code>Result[T, E]</code>, which cross as the heap objects
             they already are); every module exports <code>memory</code> and the leak counter
             <code>__rho_live_objects</code>, so a host's exit-time leak check is one call. A
             <code>pub fn</code> in an imported file or a dependency stays internal — <code>pub</code>
             marks exports from the root file only. Custom sections: a standard <code>name</code>
-            section and rho's <code>rho_abi</code> section (format version 5), carrying the
+            section and rho's <code>rho_abi</code> section (format version 1), carrying the
             compiler version, every export's boundary signature with the composite kinds' shape
             records, and the import surface — the section the generated declarations and glue are
             derived from, and what lets a host reject a mismatched module

@@ -72,6 +72,29 @@ the builtin `std` dependency (see `stdRoot` above) — and each imported module
 also gets its own `.d.ts`, compiled standalone with the same builtin (the
 project's wasm exports only the root's `pub fn`s).
 
+## Installed packages
+
+A library built with `rho build --lib` is consumed by bare specifier, with no
+compile step: the plugin recognizes an installed rho package by the `rho`
+field its `package.json` carries (`{ "abi": 1, "module": "./geomlib.wasm" }`,
+the artifact set's own marker), reads that prebuilt wasm, and serves it
+through the same glue — so the import keeps its package shape and the
+TypeScript types come from the package's shipped `.d.ts` (the `exports.types`
+condition), with or without this plugin:
+
+```ts
+import loadGeomlib from "geomlib";
+import loadStrlib from "strlib"; // two packages, no name collisions
+
+const geom = await loadGeomlib(); // the default export is the loader —
+const strlib = await loadStrlib(); // a fresh instance per call, exactly
+geom.dot({ x: 3, y: 4 }, { x: 5, y: 12 }); // what plain Node sees
+```
+
+In a `vite build` each package's `.wasm` rides as its own build asset beside
+the chunk; in dev the bytes serve inline. A package whose module declares
+externs needs the same `externs` option a `.rho` import needs.
+
 ## Notes
 
 - Importing a module instantiates it once; nothing runs at import time.

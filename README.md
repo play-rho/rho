@@ -504,7 +504,7 @@ and signatures beyond these — collections of non-bytes, fn-typed parameters �
 are rejected at the boundary. `rho package` ships the declarations in the archive
 when `dts = true`.
 
-The composite values cross the same one-pointer way (rho_abi v5, whose section
+The composite values cross the same one-pointer way (rho_abi v1, whose section
 records each shape — name, size, type tag, fields and variants with absolute
 offsets). The raw declarations spell a composite `number`, the pointer law a
 direct host implements itself; the `--web` glue maps them to their natural JS
@@ -568,6 +568,66 @@ before re-wrapping its own views, and every view it hands out is created over th
 memory current at that call's end, never over a detached buffer. `[web.chars]`
 carries the per-export `char` mapping. Both tables are project settings: a
 single-file build keeps the defaults (copy, code point numbers).
+
+### A library ships as an npm package: `rho build --lib`
+
+A rho library is publishable the way any TypeScript library is: one command writes
+the artifact set, `npm pack` turns it into a tarball, `npm install` consumes it.
+
+```sh
+npm install @play-rho/cli            # puts rho on your PATH (or: npm i -g)
+cd my-geomlib                        # the project whose pub fns are the API
+rho build --lib --out dist
+npm pack ./dist                      # geomlib-0.1.0.tgz
+```
+
+`--out` holds four files, and nothing else is needed to publish:
+
+- `geomlib.wasm` — the module compiled as a library: the reachability roots are the
+  `pub fn` exports alone, so a `main` in the sources is dead code here (a library is
+  not a program — nothing runs by itself), and everything the exports never reach is
+  tree-shaken away with it. No `_start`, no `proc_exit`; a library that neither
+  prints, reads input, nor declares externs instantiates from the empty import
+  object.
+- `geomlib.js` — the `--web` glue (one validated method per export, the
+  module-prefixed names: `loadGeomlib`, `GeomlibRhoModule`) plus a default export,
+  `loadGeomlibFromUrl(options?)`, that reads the sibling `.wasm` (Node fs or fetch)
+  and instantiates it — a fresh instance per call.
+- `geomlib.d.ts` — the glue's declarations plus the default export's signature. The
+  types compile under `strict` and carry no `any`.
+- `package.json` — a skeleton with `name`, `version`, `exports`, `types` and `files`
+  already wired to those three files; fill in the real name and version, `npm
+  publish`.
+
+The consumer side is an ordinary npm install, and two rho libraries install side by
+side without colliding, because every generated TypeScript name carries its module's
+own name as a prefix — `GeomlibVec2` never meets `StrlibPad`, and the two loads are
+`loadGeomlib` and `loadStrlib`:
+
+```sh
+npm install @play-rho/cli            # the toolchain, once
+cd my-geomlib && rho build --lib --out dist && npm pack ./dist && cd ..
+cd my-strlib  && rho build --lib --out dist && npm pack ./dist && cd ..
+npm install ./my-geomlib/dist ./my-strlib/dist   # or the published names
+```
+
+```ts
+import loadGeomlib, { type GeomlibRhoModule, type GeomlibVec2 } from "geomlib";
+import loadStrlib, { type StrlibRhoModule } from "strlib";
+
+const geom: GeomlibRhoModule = await loadGeomlib();
+const strlib: StrlibRhoModule = await loadStrlib();
+const v: GeomlibVec2 = { x: 3, y: 4 };
+const report = strlib.pad(`dot=${geom.dot(geom.scale(v, 2), v)}`, 16);
+```
+
+A bundled app consumes the same packages through `@play-rho/vite-plugin`, which
+recognizes an installed rho package by the `rho` field its package.json carries and
+serves the prebuilt wasm through the same glue — the import keeps its
+package-flavored shape (`import loadGeomlib from "geomlib"`), and `vite build`
+carries each `.wasm` as an asset. `examples/library` is the whole story in
+miniature: a vendored library with no `main`, a consumer that compiles as a
+program, and the one `rho build --lib` command in the library's manifest comment.
 
 ## Status
 
@@ -913,6 +973,7 @@ node packages/cli/dist/cli.js check examples/03-result.rho
 | Command | Does |
 | --- | --- |
 | `rho build [<file.rho>] [-o <out.wasm>] [--dts] [--web]` | Compile to a WebAssembly binary; `--dts` also writes TypeScript declarations beside it; `--web` writes those plus an ES-module glue that validates every call |
+| `rho build --lib [--out <dir>]` | Build the library package: the wasm (pub exports as the only roots), the glue + loader `.js`, the `.d.ts`, and a `package.json` skeleton, into one directory |
 | `rho check [<file.rho>]` | Type-check without emitting a module |
 | `rho run [<file.rho>] [--wasmtime] [--extern ns=shim.mjs]` | Compile and run `main()`, with host functions for its externs |
 | `rho test [paths...] [--list] [--wasmtime]` | Run `*.test.rho` files and check their headers |

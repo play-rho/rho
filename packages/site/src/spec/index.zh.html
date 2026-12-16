@@ -1628,12 +1628,12 @@ fn main() -> i32 {
             <code>main -&gt; unit</code> 不调用它就返回，引擎读作成功）；根文件的每个
             <code>pub fn</code> 以自己的名字成为导出，签名限定在边界值集内（标量，外加以
             指针与长度跨越的 <code>string</code>、<code>Bytes</code> 与 <code>Array[byte]</code>，
-            以及——rho_abi v5——作为它们本就是的堆对象跨越的复合类别 <code>struct</code>、
+            以及——rho_abi v1——作为它们本就是的堆对象跨越的复合类别 <code>struct</code>、
             <code>enum</code>、<code>Option[T]</code> 与 <code>Result[T, E]</code>）；每个
             模块都导出 <code>memory</code> 与泄漏计数器 <code>__rho_live_objects</code>，
             宿主的退出时泄漏检查就是一次调用。被导入文件或依赖里的 <code>pub fn</code>
             保持内部——<code>pub</code> 只标记根文件的导出。自定义节：标准的
-            <code>name</code> 节，以及 rho 的 <code>rho_abi</code> 节（格式版本 5），携带
+            <code>name</code> 节，以及 rho 的 <code>rho_abi</code> 节（格式版本 1），携带
             编译器版本、每个导出的边界签名与复合类别的形状记录、以及导入表面——生成的
             声明与胶水正由此派生，它也让宿主能拒绝不匹配的模块（<code>RhoAbiMismatch</code>）
             而不是误读其内存。库构建——任何地方都没有 <code>main</code>——只导出其

@@ -1504,6 +1504,38 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   gone). The extern-carrying units go through the same door: a typed
   `import "std/clock";` runs in the playground's worker with the host clock
   bound, as the clock lane wired it.
+- The interop story ships its publishing shape: the `rho_abi` format version resets
+  to 1 — ABI v1 is the first published ABI, and the version bumps only when a
+  published ABI changes incompatibly — because nothing is out yet for a pre-renumber
+  module to exist against: the development numbering (1..5) lives only in this
+  repository's history, no migration shims exist or are needed, and every reference,
+  test pin, spec line, glue comment and probe now reads 1 (`RHO_ABI_VERSION`, the
+  generated declarations' and glue's version headers, `package.json`'s `rho.abi`).
+  Publishing itself arrives with `rho build --lib`, which writes the artifact set a
+  TypeScript app installs as a package into one `--out` directory (default `dist/`):
+  `<name>.wasm` compiled as a library — the reachability roots are the `pub fn`
+  exports alone, so a `main` in the sources is dead code there (not exported, no
+  `_start` wrapper, no `proc_exit` import) and everything the exports never reach is
+  tree-shaken with it — `<name>.js`, the module-prefixed `--web` glue plus a default
+  export that reads the sibling `.wasm` (Node fs or fetch) and instantiates a fresh
+  module per call, `<name>.d.ts` (the glue's declarations plus that default's
+  signature), and a `package.json` skeleton (`name`, `version`, `exports`, `types`,
+  `files`, and a `rho` marker naming the module) that `npm pack` and `npm publish`
+  accept once the author fills the real name and version in. Because every generated
+  TypeScript name carries its module's name, two libraries install side by side
+  without colliding; `@play-rho/vite-plugin` recognizes an installed package by the
+  `rho` field and serves its prebuilt wasm through the same glue, in dev and in
+  `vite build`, with the package-flavored import (`import loadGeomlib from
+  "geomlib"`). The README's interop section documents the flow in install-based
+  spellings (`npm install @play-rho/cli`, never a checkout path), `demo/js-caller`'s
+  build now resolves the CLI through the package graph (the workspace build stays as
+  the checkout fallback), and `examples/library` is the whole pair in miniature — a
+  vendored no-main library and a consumer — whose vendor builds through the same
+  command. The proofs are real, not prose: two packed libraries installed together
+  type-check under one strict TypeScript program that passes values across both
+  boundaries and runs in Node (the mis-typed twin is refused), the packed tarball
+  alone installs into a bare npm prefix and answers from there, and the two-package
+  vite app builds and serves in both modes.
 - The spec page catches up with the shipped language: the hand-ported fragment gains the
   six sections it lacked — SIMD vectors (`V128`), collection literals and constructor
   sugar, function overloads, documentation (`rho doc`), the formatter (`rho fmt`) and

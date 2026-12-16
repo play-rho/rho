@@ -1189,6 +1189,34 @@
   给出相近拼写建议——只是背后不再有失败的请求（404 噪音消失）。带 extern 的
   单元走同一扇门：输入 `import "std/clock";` 即可在演练场的 worker 里运行并
   绑定宿主时钟，正如 clock 车道所接线的那样。
+
+- 互通故事发布其成品形态：`rho_abi` 格式版本重置为 1——ABI v1 是首个发布的
+  ABI，只有当已发布的 ABI 发生不兼容变化时版本才递增——因为重编号之前什么
+  都没有发布，不存在针对旧号构建的模块：开发期编号（1..5）只活在本仓库的
+  历史里，不存在也不需要迁移垫片，每一处引用、测试钉、spec 行、胶水注释
+  与探针现在读的都是 1（`RHO_ABI_VERSION`、生成的声明与胶水的版本头、
+  `package.json` 的 `rho.abi`）。发布本身随 `rho build --lib` 到来：它把
+  TypeScript 应用当作包安装的工件集写进一个 `--out` 目录（默认 `dist/`）——
+  按库编译的 `<name>.wasm`（可达性根只有 `pub fn` 导出，源码里的 `main`
+  在这里就是死代码：不导出、没有 `_start` 包装、没有 `proc_exit` 导入，
+  导出触不到的一切随它一起被摇掉）、`<name>.js`（带模块前缀的 `--web`
+  胶水外加一个默认导出，读取同目录的 `.wasm`——Node fs 或 fetch——每次
+  调用实例化一个新模块）、`<name>.d.ts`（胶水的声明外加该默认导出的
+  签名），以及一个 `package.json` 骨架（`name`、`version`、`exports`、
+  `types`、`files`，外加一个点名模块的 `rho` 标记），作者填好真实的名字
+  与版本后 `npm pack` 与 `npm publish` 即可接受。因为每个生成的
+  TypeScript 名字都带着自己模块的名字，两个库可以并排安装互不冲突；
+  `@play-rho/vite-plugin` 凭 `rho` 字段识别已安装的包，在 dev 与
+  `vite build` 两种模式下都经同一份胶水伺服其预构建 wasm（包风格的导入：
+  `import loadGeomlib from "geomlib"`）。README 的互通一节以安装式拼写
+  记录这条流程（`npm install @play-rho/cli`，绝无检出路径），
+  `demo/js-caller` 的构建现在经包依赖图解析 CLI（workspace 构建仅作为
+  检出回退保留），`examples/library` 则是整对故事的缩影——一个无 main
+  的 vendored 库与一个消费者——其 vendor 经同一条命令构建。证明是真实的
+  而非文字：两个打包的库一起安装，在同一个 strict TypeScript 程序下通过
+  类型检查、跨两条边界传值并在 Node 里运行（类型错误的孪生被拒绝）；打包
+  的 tarball 单独装进裸 npm 前缀并从那里应答；双包的 vite 应用在两种模式
+  下构建并伺服。
 - spec 页面追上已发布的语言：手工移植的片段补上缺失的六节——SIMD 向量
   （`V128`）、集合字面量与构造器语法糖、函数重载、文档（`rho doc`）、格式化工具
   （`rho fmt`）与模块和 WASI（页面的第 8 节）——每节改编自 `spec/overview.md`，并与

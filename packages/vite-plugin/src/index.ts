@@ -51,6 +51,17 @@
  * module that declares externs without the configuration is a build error
  * naming the pair.
  *
+ * A `rho build --lib` package is consumed the same way, compile-free: when
+ * an import resolves into a package whose package.json carries the lib
+ * build's `rho` marker (`{ "module": "./<name>.wasm", "abi": <n> }`), the
+ * plugin serves that package's PREBUILT wasm through the same glue
+ * machinery — one validated method per export, dev inline or build asset —
+ * instead of letting the bundler chew on the glue loader's Node/fetch
+ * branch. Two installed rho libraries import side by side with no
+ * collision (every generated name carries the module's name, which is the
+ * .wasm's own); the TypeScript side needs no plugin at all, because the
+ * package's `exports.types` entry points at the shipped .d.ts.
+ *
  * Escapes that need no plugin support: `import src from "./app.rho?raw"`
  * (vite core serves the source text), and plain-Node hosting through
  * `instantiateRho` from @play-rho/compiler — the site's interop page shows
@@ -61,7 +72,7 @@
  * bytes loader branches on `process.versions.node`).
  */
 
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 import {
@@ -424,6 +435,159 @@ export function rhoPlugin(options: RhoPluginOptions = {}): Plugin {
     }
   }
 
+  /**
+   * The `rho build --lib` package a resolved file belongs to, when it is
+   * one: walk up from the file to the nearest package.json and return its
+   * lib marker (`"rho": { "module": "./<name>.wasm", "abi": <n> }`, the
+   * skeleton `rho build --lib` writes) resolved against the package
+   * directory — undefined for anything else, so ordinary JS packages fall
+   * through to vite untouched.
+   */
+  function rhoPackageOf(file: string): { wasmPath: string; moduleName: string } | undefined {
+    let dir = path.dirname(file);
+    for (;;) {
+      let raw: string;
+      try {
+        raw = readFileSync(path.join(dir, "package.json"), "utf8");
+      } catch {
+        const parent = path.dirname(dir);
+        if (parent === dir) return undefined;
+        dir = parent;
+        continue;
+      }
+      const manifest = JSON.parse(raw) as { rho?: { module?: string } };
+      const modulePath = manifest.rho?.module;
+      if (modulePath !== undefined) {
+        const wasmPath = path.resolve(dir, modulePath);
+        return { wasmPath, moduleName: path.basename(wasmPath, ".wasm") };
+      }
+      // The marker could sit higher (a workspace hoist); keep walking, but a
+      // node_modules boundary means the package is an ordinary one.
+      const parent = path.dirname(dir);
+      if (parent === dir) return undefined;
+      dir = parent;
+    }
+  }
+
+  /** Virtual module id prefix for an installed rho package's wasm. */
+  const PKG_PREFIX = "\0rho-pkg:";
+
+  /**
+   * The module source the .rho serving path uses: the embedded CLI glue for
+   * one compiled module plus the epilogue that instantiates it — a build
+   * asset + URL loader in a build, inline base64 in dev. `ctx` is the load
+   * hook's `this` (asset emission).
+   */
+  function wasmModuleSource(
+    ctx: { emitFile: (asset: { type: "asset"; name: string; source: Uint8Array }) => string },
+    wasm: Uint8Array,
+    declaredImports: DeclaredImport[],
+    moduleName: string,
+    hasMain: boolean,
+    methods: string[],
+    header: string,
+    externsSpecifier: string | undefined,
+  ): string {
+    const externsImport =
+      externsSpecifier === undefined ? "" : `import __rho_externs from ${JSON.stringify(externsSpecifier)};\n\n`;
+    const optionsExpr = externsSpecifier === undefined
+      ? `{ write: (text, fd) => __write(text, fd) }`
+      : `{ write: (text, fd) => __write(text, fd), imports: __rho_externs }`;
+    const embedded = embedGlue(wasm, declaredImports, moduleName, hasMain);
+    if (isBuild) {
+      // The binary is a build asset; the glue fetches it by the chunk's
+      // own URL (browser) or reads it from disk (Node).
+      const referenceId = ctx.emitFile({
+        type: "asset",
+        name: `${moduleName}.wasm`,
+        source: wasm,
+      });
+      return (
+        header +
+        externsImport +
+        embedded.js +
+        "\n" +
+        epilogueJs(`import.meta.ROLLUP_FILE_URL_${referenceId}`, optionsExpr, methods, embedded.loadName)
+      );
+    }
+    // Dev: the bytes ride along and the same glue instantiates them — no
+    // asset plumbing, one code path.
+    const base64 = Buffer.from(wasm).toString("base64");
+    return (
+      header +
+      externsImport +
+      embedded.js +
+      "\n" +
+      FROM_BASE64_JS +
+      "\n" +
+      epilogueJs(`__fromBase64(${JSON.stringify(base64)})`, optionsExpr, methods, embedded.loadName)
+    );
+  }
+
+  /**
+   * The INSTALLED-PACKAGE flavor, a different export shape on purpose: the
+   * package's own `.d.ts` declares a DEFAULT export — the lib build's
+   * `load<Name>FromUrl(options?)` loader, a fresh instance per call — and
+   * type-only named exports, so the vite-served module must match it
+   * exactly or `import load from "geomlib"` would run but not type-check.
+   * The bytes ride exactly like the .rho flavor (build asset + URL loader,
+   * inline base64 in dev); the epilogue wraps the glue's named
+   * `load<Name>(source, options)` with the bytes source and re-exports it
+   * as the module's default. Nothing instantiates at import time — a
+   * package module is a loader, not a running program.
+   */
+  function packageModuleSource(
+    ctx: { emitFile: (asset: { type: "asset"; name: string; source: Uint8Array }) => string },
+    wasm: Uint8Array,
+    declaredImports: DeclaredImport[],
+    moduleName: string,
+    header: string,
+    externsSpecifier: string | undefined,
+  ): string {
+    const loadName = rhoTsNames(moduleName).load;
+    const loaderName = `load${rhoTsNames(moduleName).prefix}FromUrl`;
+    const externsImport =
+      externsSpecifier === undefined ? "" : `import __rho_externs from ${JSON.stringify(externsSpecifier)};\n\n`;
+    const optionsExpr = externsSpecifier === undefined
+      ? `options`
+      : `{ ...options, imports: options?.imports ?? __rho_externs }`;
+    const embedded = embedGlue(wasm, declaredImports, moduleName, false);
+    let bytesExpr: string;
+    if (isBuild) {
+      const referenceId = ctx.emitFile({
+        type: "asset",
+        name: `${moduleName}.wasm`,
+        source: wasm,
+      });
+      bytesExpr = `import.meta.ROLLUP_FILE_URL_${referenceId}`;
+      return [
+        header,
+        externsImport,
+        embedded.js,
+        "",
+        LOAD_BYTES_JS,
+        "",
+        `export default async function ${loaderName}(options) {`,
+        `  return ${loadName}(await __loadBytes(${bytesExpr}), ${optionsExpr});`,
+        `}`,
+        "",
+      ].join("\n");
+    }
+    const base64 = Buffer.from(wasm).toString("base64");
+    return [
+      header,
+      externsImport,
+      embedded.js,
+      "",
+      FROM_BASE64_JS,
+      "",
+      `export default async function ${loaderName}(options) {`,
+      `  return ${loadName}(__fromBase64(${JSON.stringify(base64)}), ${optionsExpr});`,
+      `}`,
+      "",
+    ].join("\n");
+  }
+
   return {
     name: "@play-rho/vite-plugin",
     enforce: "pre",
@@ -433,7 +597,68 @@ export function rhoPlugin(options: RhoPluginOptions = {}): Plugin {
       isBuild = config.command === "build";
     },
 
+    async resolveId(source, importer): Promise<string | undefined> {
+      // A plain .rho file has its own load path; queries belong to vite
+      // core. Anything else may name an installed rho package: resolve it
+      // the way vite would, and intercept only when the target carries the
+      // lib marker. Nothing resolves (a virtual id, a URL) — fall through.
+      if (source.endsWith(".rho") || source.includes("?") || importer === undefined) {
+        return undefined;
+      }
+      let resolved: string | undefined;
+      try {
+        resolved = (await this.resolve(source, importer, { skipSelf: true }))?.id;
+      } catch {
+        return undefined;
+      }
+      if (resolved === undefined || resolved.startsWith(PKG_PREFIX) || resolved.includes("?")) {
+        return undefined;
+      }
+      const pkg = rhoPackageOf(resolved);
+      if (pkg === undefined || !existsSync(pkg.wasmPath)) return undefined;
+      return `${PKG_PREFIX}${pkg.wasmPath}`;
+    },
+
     async load(id): Promise<string | undefined> {
+      // An installed `rho build --lib` package: its prebuilt wasm serves
+      // through the same glue machinery the .rho path generates, with no
+      // compile step. The package's own .d.ts types the import (the exports
+      // `types` condition), so nothing is written beside anything here.
+      if (id.startsWith(PKG_PREFIX)) {
+        const wasmPath = id.slice(PKG_PREFIX.length);
+        const wasm = readFileSync(wasmPath);
+        const moduleName = path.basename(wasmPath, ".wasm");
+        this.addWatchFile(wasmPath);
+        const abi = readRhoAbi(wasm);
+        if (abi === undefined) {
+          throw new RhoCompileError(
+            `the installed package module '${displayPath(wasmPath, root)}' carries no rho_abi section`,
+          );
+        }
+        const declaredImports: DeclaredImport[] = WebAssembly.Module.imports(
+          new WebAssembly.Module(wasm.slice()),
+        );
+        const externPairs = declaredImports.filter((imp) => imp.module !== "wasi_snapshot_preview1");
+        if (externPairs.length > 0 && options.externs === undefined) {
+          const first = externPairs[0]!;
+          throw new RhoCompileError(
+            `the installed package '${moduleName}' imports "${first.module}.${first.name}" from the host — ` +
+              `declare the externs module: rhoPlugin({ externs: "./src/rho-env" })`,
+          );
+        }
+        const header =
+          `// Generated by @play-rho/vite-plugin ${VERSION} from the installed package module ` +
+          `${displayPath(wasmPath, root)} — do not edit.\n` +
+          `// The default export is the package's loader: one validated instance per call,\n` +
+          `// matching the .d.ts the lib build shipped beside this wasm.\n`;
+        const externsSpecifier = options.externs === undefined
+          ? undefined
+          : options.externs.startsWith(".")
+            ? `/${path.relative(root, path.resolve(root, options.externs)).split(path.sep).join("/")}`
+            : options.externs;
+        return packageModuleSource(this, wasm, declaredImports, moduleName, header, externsSpecifier);
+      }
+
       // Queries (`?raw`, `?url`, ...) belong to vite core; only a plain .rho
       // file is a module to compile.
       if (id.includes("?") || !id.endsWith(".rho")) return undefined;
@@ -547,45 +772,17 @@ export function rhoPlugin(options: RhoPluginOptions = {}): Plugin {
           ? `/${path.relative(root, path.resolve(root, options.externs)).split(path.sep).join("/")}`
           : options.externs;
 
-      if (isBuild) {
-        // The binary is a build asset; the glue fetches it by the chunk's
-        // own URL (browser) or reads it from disk (Node). Externs come from
-        // the configured module, imported like any other source.
-        const referenceId = this.emitFile({
-          type: "asset",
-          name: `${moduleName}.wasm`,
-          source: wasm,
-        });
-        const externsImport =
-          externsSpecifier === undefined ? "" : `import __rho_externs from ${JSON.stringify(externsSpecifier)};\n\n`;
-        const optionsExpr = externsSpecifier === undefined
-          ? `{ write: (text, fd) => __write(text, fd) }`
-          : `{ write: (text, fd) => __write(text, fd), imports: __rho_externs }`;
-        const embedded = embedGlue(wasm, declaredImports, moduleName, hasMain);
-        return (
-          header +
-          externsImport +
-          embedded.js +
-          "\n" +
-          epilogueJs(`import.meta.ROLLUP_FILE_URL_${referenceId}`, optionsExpr, methods, embedded.loadName)
-        );
-      }
-
-      // Dev: the module is served directly, so the bytes ride along and the
-      // same glue instantiates them — no asset plumbing, one code path.
-      const base64 = Buffer.from(wasm).toString("base64");
-      const optionsExpr = externsSpecifier === undefined
-        ? `{ write: (text, fd) => __write(text, fd) }`
-        : `{ write: (text, fd) => __write(text, fd), imports: __rho_externs }`;
-      const embedded = embedGlue(wasm, declaredImports, moduleName, hasMain);
-      return (
-        header +
-        (externsSpecifier === undefined ? "" : `import __rho_externs from ${JSON.stringify(externsSpecifier)};\n\n`) +
-        embedded.js +
-        "\n" +
-        FROM_BASE64_JS +
-        "\n" +
-        epilogueJs(`__fromBase64(${JSON.stringify(base64)})`, optionsExpr, methods, embedded.loadName)
+      // Build and dev share one code path from here: the helper branches on
+      // isBuild (build asset + URL loader vs inline base64).
+      return wasmModuleSource(
+        this,
+        wasm,
+        declaredImports,
+        moduleName,
+        hasMain,
+        methods,
+        header,
+        externsSpecifier,
       );
     },
   };

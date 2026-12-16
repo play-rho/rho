@@ -1,5 +1,5 @@
 /**
- * The composite boundary's raw contract (rho_abi v5), exercised through the
+ * The composite boundary's raw contract (rho_abi v1), exercised through the
  * real pipeline: compile a module whose `pub fn`s carry structs, enums,
  * `Option` and `Result`, read the shape records out of the module's own
  * section, drive the `rho_abi_alloc_obj` / (offsets) / `rho_abi_free`

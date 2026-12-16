@@ -64,10 +64,12 @@ the repository README's interop section.
 
 The `rho` on a fresh machine comes from the registry; here the demo verifies
 against this checkout's own toolchain. `node build.mjs` runs the exact
-command above with `packages/cli/dist/cli.js` in the `rho` role — the same
-substitution `tools/publish.test.mjs` proves at pack level (the packed CLI,
-installed into an isolated prefix, serves the same std and runs the same
-build). `pnpm test` then runs `tools/jscaller.test.mjs`, which:
+command above, resolving the CLI through the package graph — the
+`@play-rho/cli` this directory declares as its dependency — and falling back
+to `packages/cli/dist/cli.js` only where no install sits beside the demo;
+the same substitution `tools/publish.test.mjs` proves at pack level (the
+packed CLI, installed into an isolated prefix, serves the same std and runs
+the same build). `pnpm test` then runs `tools/jscaller.test.mjs`, which:
 
 - builds with `node demo/js-caller/build.mjs` and expects the three
   artifacts (`build/app.wasm`, `build/app.js`, `build/app.d.ts`), the

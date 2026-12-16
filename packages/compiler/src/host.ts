@@ -23,39 +23,30 @@
  * The `rho_abi` custom section's format version — the constant an ABI
  * consumer checks first, so a mismatched glue and module fail loudly instead
  * of corrupting memory. Bump when the section's layout or the export
- * signature alphabet changes. Version 2 records boundary value KINDS (one
- * kind byte per parameter/result: scalar, string, bytes, array-byte) instead
- * of version 1's bare scalar names, so generated glue and declarations can
- * be derived from the module alone for the rich boundary (strings and byte
- * buffers crossing as pointer/length pairs). This lives in the host module on
- * purpose: the version is the host-side contract, and keeping the host free
- * of the emitter lets a page import the barrel without dragging the
+ * signature alphabet changes INCOMPATIBLY after a release: ABI v1 is the
+ * first published ABI, and the version stays 1 until something published
+ * changes incompatibly (nothing is published that a pre-renumber module
+ * could meet: the numbering was reset from the pre-release development
+ * history — whose versions 1..5 exist only in this repository's git
+ * history — to 1 before the first publish, and no migration shims exist or
+ * are needed). Version 1 records boundary value KINDS (one kind byte per
+ * parameter/result: scalar, string, bytes, array-byte, plus the composite
+ * kinds struct/enum/option/result, each spelling its own shape), so
+ * generated glue and declarations can be derived from the module alone for
+ * the rich boundary (strings and byte buffers crossing as pointer/length
+ * pairs; Array[byte] byte-packed, element i at data + i). The section also
+ * records the module's IMPORT surface — one entry per reachable `extern`
+ * declaration (module name, field name, the same VALUE encoding per
+ * parameter and result) after the export table, so a binding generator can
+ * type the host functions a module expects; rich extern values ride the
+ * same kinds and the same pointer/ownership law the rich exports do
+ * (parameters borrowed, results allocated through the module's own
+ * `rho_abi_alloc` — see wasm/abiwrappers.ts). This lives in the host module
+ * on purpose: the version is the host-side contract, and keeping the host
+ * free of the emitter lets a page import the barrel without dragging the
  * compiler's runtime names in.
- *
- * 2 -> 3: Array[byte] is byte-packed — element i lives at data + i (the
- * 4-byte element slots of v2 would have a host and a module disagreeing on
- * every stride), and the byte arrays carry their own disposal tag so the
- * element buffer recycles at cap * 1.
- *
- * 3 -> 4: the section records the module's IMPORT surface too — one entry
- * per reachable `extern` declaration (module name, field name, the same
- * VALUE encoding per parameter and result) after the export table, so a
- * binding generator can type the host functions a module expects. Rich
- * extern values ride the same kinds and the same pointer/ownership law the
- * rich exports do (parameters borrowed, results allocated through the
- * module's own `rho_abi_alloc` — see wasm/abiwrappers.ts).
- *
- * 4 -> 5: the VALUE encoding grew the composite kinds — struct (fields with
- * names and absolute offsets), enum (variants with payload slots), option
- * and result (the built-in enums' own kinds, so the glue spells `T | null`
- * and the typed throw instead of a generic tagged object) — each carrying
- * its object's size and runtime type tag for `rho_abi_alloc_obj`. A
- * recursive payload is a wire-format change, so the version moved; the
- * scalar/buffer encodings are byte-identical to version 4's, and a module
- * built before the bump still refuses to load with the same loud
- * `RhoAbiMismatch` (recompile, as the message says).
  */
-export const RHO_ABI_VERSION = 5;
+export const RHO_ABI_VERSION = 1;
 
 
 /**

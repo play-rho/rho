@@ -69,7 +69,7 @@ function module(...sections: number[][]): Uint8Array {
   return new Uint8Array([...HEADER, ...sections.flat()]);
 }
 
-/** One boundary value's payload bytes, as version 5 encodes it. */
+/** One boundary value's payload bytes, as the section (ABI v1) encodes it. */
 function valueBytes(value: RhoAbiValueType): number[] {
   const out: number[] = [ABI_VALUE_KIND_CODES[value.kind]];
   const name = (text: string): void => {

@@ -1,0 +1,7 @@
+# The library of the examples/library pair: a package with no main, whose
+# `pub fn`s are the exports `rho build --lib` ships (run inside this
+# directory: `rho build --lib --out dist`).
+[package]
+name = "geomlib"
+version = "0.1.0"
+entry = "shape.rho"
