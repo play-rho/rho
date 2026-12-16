@@ -2168,11 +2168,11 @@ describe("website in a real browser", () => {
       // maps sections by index), so the page's leading entries change every
       // time a lane lands — pin the CURRENT lead, not a fixed entry, and
       // check the entries that matter anywhere in the region's text.
-      // (Leading Added entry as of the lane-boundary2 merge: collections by
-      // copy — the typed scalar arrays; the zh mirror landed with the merge.)
+      // (Leading Added entry as of the lane-views2 merge: the typed scalar
+      // arrays join the view mode; the zh mirror landed with the merge.)
       assert.match(
         await page.evaluate("document.querySelector('.release li').textContent"),
-        /按拷贝的集合——typed 标量数组作为参数与结果跨越/,
+        /typed 标量数组加入零拷贝视图模式——/,
         "the Unreleased lead entry renders in Chinese",
       );
       const zhRegion = await page.evaluate("document.querySelector('.release').textContent");
