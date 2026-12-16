@@ -154,9 +154,11 @@ describe("built website", () => {
       "guide/index.html": 30,
       "spec/index.html": 5,
       "std/index.html": 4,
-      // 51 -> 53: the examples rewrite added 52-function-overloads and
-      // 53-simd to the gallery; both are plain rho programs, so both link.
-      "examples/index.html": 53,
+      // 53 -> 62: the std-coverage wave added 54-bits .. 61-time (the
+      // eight unexampled std units) and 62-extern-clock (the first
+      // example carrying its own extern declarations); all nine are
+      // plain rho programs, so all nine link.
+      "examples/index.html": 62,
       "interop/index.html": 3,
     };
 
@@ -1312,7 +1314,10 @@ describe("built website", () => {
     // 29 -> 38: the SITECODE lane's build-time playground links — every
     // card's bar now carries the `?code=` href in the page body, and the
     // body rides the route chunk (36.79 measured; sizes are not the goal,
-    // the budget tracks the honest long URLs the affordance costs).
+    // the budget tracks the honest long URLs the affordance costs). The
+    // Build profiles section joins on top — its prose and the bilingual
+    // matrix-table copy ride the same chunk (29.11 measured on
+    // lane-comprofile before the links landed).
     assert.ok(gzipKb("guide") < 76, "guide grew past its budget");
     // 29 -> 30: 43-mlp-xor and 44-audio-chain join the gallery payload as
     // sources + titles (29.82 measured with both).
@@ -2163,14 +2168,15 @@ describe("website in a real browser", () => {
       // maps sections by index), so the page's leading entries change every
       // time a lane lands — pin the CURRENT lead, not a fixed entry, and
       // check the entries that matter anywhere in the region's text.
-      // (Leading Added entry as of the lane-examples merge: the two new
-      // showcase programs, 52-function-overloads and 53-simd.)
+      // (Leading Added entry as of the lane-boundary2 merge: collections by
+      // copy — the typed scalar arrays; the zh mirror landed with the merge.)
       assert.match(
         await page.evaluate("document.querySelector('.release li').textContent"),
-        /52-function-overloads\.rho/,
+        /按拷贝的集合——typed 标量数组作为参数与结果跨越/,
         "the Unreleased lead entry renders in Chinese",
       );
       const zhRegion = await page.evaluate("document.querySelector('.release').textContent");
+      assert.match(zhRegion, /std\/case/, "the std/case entry renders in Chinese");
       assert.match(zhRegion, /演练场的媒体视图/, "the media-view entry renders in Chinese");
       assert.match(zhRegion, /语言的第一个向量能力/, "the SIMD entry renders in Chinese");
       await page.click(".lang-btn[data-lang-choice='en']");
@@ -2188,10 +2194,11 @@ describe("website in a real browser", () => {
       );
       assert.match(
         await page.evaluate("document.querySelector('.release li').textContent"),
-        /52-function-overloads\.rho.*overload set as its own topic/,
-        "the English body is restored",
+        /typed scalar arrays cross the JavaScript boundary/,
+        "the English body is restored (the lead entry as of the boundary2 lane's collections-by-copy landing)",
       );
       const enRegion = await page.evaluate("document.querySelector('.release').textContent");
+      assert.match(enRegion, /std\/case/, "the std/case entry is restored");
       assert.match(enRegion, /The playground's media view/, "the media-view entry is restored");
       assert.match(enRegion, /vector capability/, "the SIMD entry is restored");
       assert.deepEqual(page.problems, []);

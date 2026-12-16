@@ -978,7 +978,7 @@ table and the two spec pages disagree. The allocation policy:
 - Inside a block each family holds one code, allocated contiguously: the next new
   family takes the next unallocated number in its block, and numbers are never
   reused or skipped, so a block stays gap-free: the checker block is fully
-  allocated through `E0212`, and the next checker family takes the next number
+  allocated through `E0213`, and the next checker family takes the next number
   after the highest allocated one.
 - `E0200` is the checker's fallback voice: the general type/binding errors, and
   anything a raise site does not place in a family. Every other checker family owns
@@ -1014,6 +1014,7 @@ table and the two spec pages disagree. The allocation policy:
 | `E0210` | project driver | import paths & module names | empty, absolute, a stem that is no usable identifier, reserved or duplicate module names, imports in non-root files, a `main` in an imported file |
 | `E0211` | project driver | unresolved imports | an import cannot be resolved to a file: the candidate law answered nothing |
 | `E0212` | project driver | ambiguous imports | an import resolves to more than one candidate file (several locations or spellings answered) |
+| `E0213` | type checker | build feature gates | a call into a surface this build disabled: `simd = false` (a profile, the `[build]` section or the host's options) rejects every SIMD builtin call at its site |
 | `E0900` | emit | RC balance tripwire | internal: the RC balance verifier disagreed with the inserted counts — a compiler bug, never caused by user input |
 | `W0200` | type checker | warnings (fallback) | warnings: field-less structs, discarded `if` values, unreachable match arms |
 | `W0201` | type checker | naming style | a declaration breaks the style guide's naming laws: an underscore inside a function, method, parameter or local name; a type, trait or enum member that is not PascalCase with acronyms capitalized once |
@@ -1066,20 +1067,27 @@ root file is the module's public surface:
 - Every **root-file** `pub fn` becomes an export under its own name, its
   signature restricted to the boundary value set (scalars, plus `string`,
   `Bytes` and `Array[byte]`, which cross as pointer and length through the
-  module's exported `rho_abi_alloc`/`rho_abi_free`, plus — rho_abi v1 — the
+  module's exported `rho_abi_alloc`/`rho_abi_free`, plus the typed scalar
+  arrays `Array[i32]`, `Array[i64]`, `Array[f32]`, `Array[f64]`,
+  `Array[bool]` and `Array[char]`, which cross by copy under the same
+  contract — the same 24-byte array object the module's own arrays use,
+  len/cap in elements, the data buffer at the kind's slot width (4-byte
+  word slots for i32/f32/bool/char, 8-byte slots for i64/f64), each
+  element kind its own boundary kind code — plus — rho_abi v1 — the
   composite kinds `struct`, `enum`, `Option[T]` and `Result[T, E]`, which
   cross as the heap objects they already are, shaped by the section's own
-  records through `rho_abi_alloc_obj`/`rho_abi_free`; a nested `Result` and
-  an `Option[Option[T]]` stay outside, and anything richer is rejected at
-  the build, naming the parameter). A `pub fn` in an imported file or a
+  records through `rho_abi_alloc_obj`/`rho_abi_free` (the typed arrays
+  cross nested inside them, a struct field included); a heap-element
+  array (`Array[string]`), a `Map` or `Set`, a fn type, a nested `Result`
+  and an `Option[Option[T]]` stay outside, and anything richer is rejected
+  at the build, naming the parameter). A `pub fn` in an imported file or a
   dependency stays internal: import it and reach it through the root's own
   exported API. `pub` marks exports from the root file only — the file a host
   compiled for is the file whose API a host sees.
 - Every module exports `memory` and the leak counter `__rho_live_objects`
   (`() -> i32`): a host's exit-time leak check is one call.
 - Custom sections: a standard `name` section (module and function names, for
-  engines' crash reports) and rho's `rho_abi` section — format version 1,
-  the first published ABI —
+  engines' crash reports) and rho's `rho_abi` section — format version 2 —
   carrying the compiler version, every export's boundary signature (the
   composite kinds carry their shape records: name, size, type tag, fields
   and variants with absolute offsets), and the import surface (one entry per
@@ -1233,8 +1241,11 @@ each engine pinned to the same stdout line and exit status):
   wasm values (`i64` as BigInt, `bool` as 0/1); a `string`/`Bytes`/
   `Array[byte]` parameter is allocated with `rho_abi_alloc(len, kind)`, its
   payload written inline at ptr+20 (strings) or behind the header's data
-  pointer (buffers); a rich result comes back as the object's pointer, its
-  length in the header at +12, copied out and released with `rho_abi_free`. A
+  pointer (buffers); a typed scalar-array parameter allocates the same way
+  and fills element i at data + width*i (4 or 8 bytes per slot, by kind); a
+  rich result comes back as the object's pointer, its
+  length in the header at +12, copied out and released with `rho_abi_free` (a
+  typed-array result gathered at the same stride). A
   clean call leaves `__rho_live_objects() === 0`; a trapped call strands its
   objects, so a host wanting a clean slate instantiates fresh — §4's abort law
   is the same law here.
@@ -1247,7 +1258,10 @@ each engine pinned to the same stdout line and exit status):
    only — expose it through a root wrapper if a host must call it.
 2. **`rho build --dts`** (or `dts = true` in `[build]`) writes the TypeScript
    declarations beside the module: one `export declare function` per pub fn —
-   `number`/`bigint`/`boolean`/`string`/`Uint8Array`, exactly as the boundary
+   `number`/`bigint`/`boolean`/`string`/`Uint8Array`, a typed scalar array as
+   the plain-array-or-typed-array union on a parameter (`number[] |
+   Int32Array`, ...) and the exact typed-array class on a result — exactly as
+   the boundary
    maps — and a module-named imports interface (`AppRhoImports` for module
    `app`; every generated type name carries the module's name as a prefix, so
    two modules' declaration files import into one TypeScript source without

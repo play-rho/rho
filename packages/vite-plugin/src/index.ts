@@ -91,11 +91,18 @@ import type { Diagnostic, ProjectModuleInfo, RhoAbiValueType } from "@play-rho/c
 import { generateGlue } from "@play-rho/cli/glue";
 import type { ModuleImport } from "@play-rho/cli/glue";
 import { builtinStdRoot, withBuiltinStd } from "@play-rho/cli/std";
+import { browserslistForRoot, browserslistSimdDecision } from "./browserslist.js";
 import type { ProjectScope } from "@play-rho/compiler";
 import type { Plugin, ResolvedConfig } from "vite";
 
 /** One import of a compiled module as the wasm import section names it. */
 type DeclaredImport = ModuleImport;
+
+// The browserslist mapping is part of the plugin's public surface: an app
+// (or its lint) can ask the same question the build asks instead of
+// re-implementing the subset parser.
+export { browserslistForRoot, browserslistSimdDecision } from "./browserslist.js";
+export type { BrowserslistSource, SimdDecision } from "./browserslist.js";
 
 /** Options of `rhoPlugin` — all optional. */
 export interface RhoPluginOptions {
@@ -132,6 +139,33 @@ export interface RhoPluginOptions {
    *   compile error.
    */
   stdRoot?: string | null;
+  /**
+   * Compile the `.rho` imports with the compiler's SIMD builtin surface
+   * available (the V128 arithmetic methods, the splats and the window
+   * loads/stores over Array/Bytes). `false` rejects every SIMD call at its
+   * site with a pointed E0213 diagnostic — the build for engines without
+   * wasm SIMD (a module carrying v128 instructions does not even load in
+   * one) wants it off.
+   *
+   * Three states:
+   *
+   * - `true` / `false`: explicit configuration always wins. `true` over a
+   *   browserslist that would disable the surface is an INFO log naming the
+   *   query, so the override is visible in the build output.
+   * - undefined (the default): AUTO — the plugin reads the project's
+   *   browserslist config (a `.browserslistrc` file or a package.json
+   *   `browserslist` field, walking up from the vite root) and maps it onto
+   *   the gate: a query that can select engines without wasm SIMD
+   *   (Chrome/Edge before 91, Firefox before 89, Safari/iOS before 16.4,
+   *   Node before 16.4, Deno before 1.9 — and the usage queries, which
+   *   carry no data to prove either way) turns the surface off, with an
+   *   INFO log naming the deciding query. A query the plugin cannot parse
+   *   is a build error naming it, never a silent guess.
+   * - no browserslist config anywhere up the tree: the compiler's default
+   *   (SIMD on) applies, silently — a project without a browserslist has
+   *   made no claim about its targets.
+   */
+  simd?: boolean;
 }
 
 /** A `.rho` module failed to compile; `message` carries file + line:col. */
@@ -408,6 +442,10 @@ function epilogueJs(sourceExpr: string, optionsExpr: string, methods: string[], 
 export function rhoPlugin(options: RhoPluginOptions = {}): Plugin {
   let root = process.cwd();
   let isBuild = false;
+  // The SIMD gate the .rho compiles run with, decided once from the option
+  // and the project's browserslist in `configResolved` (see the `simd`
+  // option's doc comment for the three states). Undefined until then.
+  let simdDecision: boolean | undefined;
   // The std root the builtin dependency routes into, resolved once from the
   // option (see its doc comment for the three spellings).
   const stdRoot =
@@ -606,6 +644,39 @@ export function rhoPlugin(options: RhoPluginOptions = {}): Plugin {
     configResolved(config: ResolvedConfig): void {
       root = config.root;
       isBuild = config.command === "build";
+      // The SIMD gate, decided once per build (the law the `simd` option's
+      // doc comment spells): explicit configuration wins — with an INFO log
+      // when it overrides a browserslist that would disable the surface —
+      // otherwise the project's browserslist maps onto the gate, and with
+      // no config anywhere up the tree the compiler's default (on) applies
+      // silently.
+      const source = browserslistForRoot(root);
+      if (options.simd !== undefined) {
+        simdDecision = options.simd;
+        if (simdDecision && source !== null) {
+          const decision = browserslistSimdDecision(source.queries);
+          if (!decision.simd) {
+            config.logger.info(
+              `rho: rhoPlugin({ simd: true }) overrides the project's browserslist (${source.source}) — ` +
+                `it would disable the SIMD surface: ${decision.reason}`,
+            );
+          }
+        }
+        return;
+      }
+      if (source === null) {
+        simdDecision = true;
+        return;
+      }
+      const decision = browserslistSimdDecision(source.queries);
+      simdDecision = decision.simd;
+      if (!decision.simd) {
+        config.logger.info(
+          `rho: the project's browserslist (${source.source}) selected engines without wasm SIMD — ` +
+            `${decision.reason}; compiling .rho imports with the SIMD builtin surface off ` +
+            `(a SIMD call is then E0213; rhoPlugin({ simd: true }) overrides)`,
+        );
+      }
     },
 
     async resolveId(source, importer): Promise<string | undefined> {
@@ -682,7 +753,8 @@ export function rhoPlugin(options: RhoPluginOptions = {}): Plugin {
       // importing file's directory, exactly as the CLI resolves it, and
       // `import "std/json";` routes into the builtin std dependency's root.
       // Every imported file joins the watch graph; the flattening (qualify,
-      // merge, check together) is the compiler's own.
+      // merge, check together) is the compiler's own. The SIMD gate rides
+      // the build options — `false` rejects every SIMD call at its site.
       const watched: string[] = [];
       const project = compileProject(source, {
         path: file,
@@ -700,6 +772,7 @@ export function rhoPlugin(options: RhoPluginOptions = {}): Plugin {
           watched.push(path.resolve(path.dirname(importingFile), imported));
         },
         scopes: projectScopes(file),
+        ...(simdDecision === false ? { build: { simd: false } } : {}),
       });
       if (!project.result.ok || project.result.wasm === undefined) {
         throw new RhoCompileError(
@@ -758,8 +831,10 @@ export function rhoPlugin(options: RhoPluginOptions = {}): Plugin {
                 }
               },
               // An imported unit importing std itself gets the same
-              // builtin for its own standalone declarations.
+              // builtin for its own standalone declarations — and the same
+              // SIMD gate, so a disabled surface is disabled everywhere.
               scopes: projectScopes(importedFile),
+              ...(simdDecision === false ? { build: { simd: false } } : {}),
             });
             if (standalone.result.ok && standalone.result.wasm !== undefined) {
               writeDts(importedFile, path.basename(importedFile, ".rho"), standalone.result.wasm);

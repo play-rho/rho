@@ -241,3 +241,57 @@ describe("VS Code extension manifest and grammar", () => {
     }
   });
 });
+
+describe("the semantic token scope mapping", () => {
+  /** The server's legend, read from the built lsp package. */
+  const serverLegend = async () => {
+    const lsp = await import(
+      fileURLToPath(new URL("../../lsp/dist/src/handlers.js", import.meta.url))
+    );
+    return lsp.SEMANTIC_TOKEN_TYPES;
+  };
+
+  it("maps every legend token type to TextMate scopes, in the language's own voice", async () => {
+    const mapping = manifest.contributes?.semanticTokenScopes?.find(
+      (entry) => entry.language === "rho",
+    );
+    assert.ok(mapping !== undefined, "the manifest must carry a rho semanticTokenScopes entry");
+    const legend = await serverLegend();
+    const keys = Object.keys(mapping.scopes);
+    for (const type of legend) {
+      const scopes = mapping.scopes[type];
+      assert.ok(
+        Array.isArray(scopes) && scopes.length > 0 && scopes.every((s) => typeof s === "string"),
+        `the legend type '${type}' needs a non-empty scope list`,
+      );
+    }
+    assert.deepEqual(
+      keys.sort(),
+      [...legend].sort(),
+      "the mapping covers exactly the legend — no stale or missing token types",
+    );
+  });
+
+  it("colors the identifiers the way the grammar already does", () => {
+    // Each mapping's first scope must be a scope the TextMate grammar
+    // already paints with, so a theme cannot disagree with itself about,
+    // say, a struct name. Spot-pinned: the grammar's declaration, type
+    // parameter, variant and namespace faces.
+    const mapping = manifest.contributes.semanticTokenScopes.find(
+      (entry) => entry.language === "rho",
+    );
+    const expected = {
+      function: "entity.name.function",
+      typeParameter: "entity.name.type.parameter",
+      enumMember: "constant.language.variant",
+      namespace: "entity.name.namespace",
+    };
+    for (const [tokenType, scope] of Object.entries(expected)) {
+      assert.equal(
+        mapping.scopes[tokenType][0],
+        scope,
+        `'${tokenType}' leads with the grammar's own scope`,
+      );
+    }
+  });
+});

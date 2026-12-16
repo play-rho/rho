@@ -1,0 +1,428 @@
+/**
+ * Black-box tests of the compile PROFILE system: the rho.toml
+ * `[profiles.<name>]` tables, the `--profile <name>` flag that selects one
+ * (rho build/run/test/package), the layering law (compiler defaults <
+ * [build] < the selected profile < the command's flags), and the
+ * compatibility matrix's profile-level rejections. Each run starts the
+ * built CLI as a new process, exactly the way a user does; the memory
+ * section's limits are the observable for the memory keys.
+ */
+
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { instantiateRho } from "@play-rho/compiler";
+
+const CLI = fileURLToPath(new URL("../dist/cli.js", import.meta.url));
+
+/** Run the CLI from inside `dir`, so manifest discovery sees that tree. */
+function rhoIn(dir, ...args) {
+  const proc = spawnSync(process.execPath, [CLI, ...args], { encoding: "utf8", cwd: dir });
+  if (proc.error) throw proc.error;
+  return { status: proc.status, stdout: proc.stdout ?? "", stderr: proc.stderr ?? "" };
+}
+
+/** Run `body` with a scratch directory, removed afterwards. */
+async function inScratch(body) {
+  const dir = mkdtempSync(join(tmpdir(), "rho-profiles-"));
+  try {
+    return await body(dir);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+const SMALL = "fn main() -> i32 {\n  0\n}\n";
+
+/** A program with one export: enough for the declarations writers to emit. */
+const EXPORTING = "pub fn twice(x: i32) -> i32 {\n  x * 2\n}\n\nfn main() -> i32 {\n  0\n}\n";
+
+/** A program whose SIMD call fails to compile whenever the surface is off. */
+const SIMD_PROGRAM = [
+  "fn main() -> i32 {",
+  "  let v = 1.0f32.f32x4Splat();",
+  "  let lane = v.f32x4ExtractLane(0);",
+  "  if lane == 1.0 { 0 } else { 1 }",
+  "}",
+].join("\n");
+
+/** A debug_assert that traps only when the debug checks are compiled in. */
+const DEBUG_PROGRAM = [
+  "fn main() -> i32 {",
+  "  debug_assert(1 == 2, \"never true\");",
+  "  0",
+  "}",
+].join("\n");
+
+/**
+ * A project scaffolded by hand: `[package]` with `name`, plus `extra`
+ * appended, and the entry file's text given (SMALL when omitted).
+ */
+function makeProject(dir, name, extra = "", source = SMALL) {
+  const project = join(dir, name);
+  mkdirSync(join(project, "src"), { recursive: true });
+  writeFileSync(join(project, "rho.toml"), `[package]\nname = "${name}"\n${extra}`);
+  writeFileSync(join(project, "src", "main.rho"), source);
+  return project;
+}
+
+/** The module's memory-section limits: { min, max } with max undefined when unbounded. */
+function memoryLimits(wasm) {
+  const bytes = new Uint8Array(wasm);
+  let i = 8; // past the magic header and version
+  const leb = () => {
+    let result = 0;
+    let shift = 0;
+    for (;;) {
+      const b = bytes[i++];
+      result |= (b & 0x7f) << shift;
+      if ((b & 0x80) === 0) return result >>> 0;
+      shift += 7;
+    }
+  };
+  while (i < bytes.length) {
+    const id = bytes[i++];
+    const size = leb();
+    if (id === 5) {
+      const start = i;
+      const count = leb();
+      assert.equal(count, 1, "the module should hold exactly one memory");
+      const flag = bytes[i++];
+      const min = leb();
+      const max = flag === 0x01 ? leb() : undefined;
+      assert.equal(i - start, size, "the memory section should be fully consumed");
+      return { min, max };
+    }
+    i += size;
+  }
+  return assert.fail("no memory section found");
+}
+
+describe("build profiles", () => {
+  it("without --profile the [build] section applies as is (the safe baseline, unchanged)", () =>
+    inScratch(async (dir) => {
+      const project = makeProject(dir, "base", "[build]\ninitial-pages = 2\n");
+      const result = rhoIn(project, "build");
+      assert.equal(result.status, 0, result.stderr);
+      assert.deepEqual(memoryLimits(readFileSync(join(project, "target", "base", "base.wasm"))), {
+        min: 2,
+        max: undefined,
+      });
+    }));
+
+  it("--profile layers the selected table over [build], key by key", () =>
+    inScratch(async (dir) => {
+      const project = makeProject(
+        dir,
+        "layered",
+        [
+          "[build]",
+          "initial-pages = 1",
+          "max-pages = 8",
+          "",
+          "[profiles.wide]",
+          "initial-pages = 4",
+          "",
+        ].join("\n"),
+      );
+      const result = rhoIn(project, "build", "--profile", "wide");
+      assert.equal(result.status, 0, result.stderr);
+      // The profile's initial-pages wins; max-pages — which the profile does
+      // not spell — keeps [build]'s 8.
+      assert.deepEqual(memoryLimits(readFileSync(join(project, "target", "layered", "layered.wasm"))), {
+        min: 4,
+        max: 8,
+      });
+    }));
+
+  it("a profile that spells no key keeps [build]'s value for it (the spelled-keys law)", () =>
+    inScratch(async (dir) => {
+      // [build] turns declarations on; the profile only turns the oom hook
+      // on. The build with the profile must still write declarations, and
+      // the hook must apply (--wasmtime refuses a hook module).
+      const project = makeProject(
+        dir,
+        "keeper",
+        [
+          "[build]",
+          "dts = true",
+          "",
+          "[profiles.hooky]",
+          'oom = "hook"',
+          "",
+        ].join("\n"),
+        EXPORTING,
+      );
+      const result = rhoIn(project, "build", "--profile", "hooky");
+      assert.equal(result.status, 0, result.stderr);
+      assert.ok(existsSyncFor(join(project, "target", "keeper", "keeper.d.ts")), "declarations written");
+      const refused = rhoIn(project, "run", "--wasmtime", "--profile", "hooky");
+      assert.equal(refused.status, 1);
+      assert.match(refused.stderr, /oom = "hook" needs the in-process engine/);
+    }));
+
+  it("the command's flags override the selected profile", () =>
+    inScratch(async (dir) => {
+      const project = makeProject(
+        dir,
+        "over",
+        [
+          "[profiles.big]",
+          "initial-pages = 4",
+          "max-pages = 16",
+          "",
+        ].join("\n"),
+      );
+      const result = rhoIn(project, "build", "--profile", "big", "--initial-pages", "2");
+      assert.equal(result.status, 0, result.stderr);
+      assert.deepEqual(memoryLimits(readFileSync(join(project, "target", "over", "over.wasm"))), {
+        min: 2,
+        max: 16,
+      });
+    }));
+
+  it("dts = true in a profile writes declarations, like [build] does", () =>
+    inScratch(async (dir) => {
+      const project = makeProject(
+        dir,
+        "typed",
+        ["[profiles.shipdts]", "dts = true", ""].join("\n"),
+        EXPORTING,
+      );
+      const result = rhoIn(project, "build", "--profile", "shipdts");
+      assert.equal(result.status, 0, result.stderr);
+      assert.ok(existsSyncFor(join(project, "target", "typed", "typed.d.ts")), "declarations written");
+    }));
+
+  it("module-name in a profile names the generated declarations' types", () =>
+    inScratch(async (dir) => {
+      const project = makeProject(
+        dir,
+        "named",
+        ["[profiles.renamed]", 'module-name = "renamed"', "dts = true", ""].join("\n"),
+        EXPORTING,
+      );
+      const result = rhoIn(project, "build", "--profile", "renamed");
+      assert.equal(result.status, 0, result.stderr);
+      const dts = readFileSync(join(project, "target", "named", "named.d.ts"), "utf8");
+      assert.match(dts, /Module: renamed\./, "the declarations carry the profile's module name");
+    }));
+
+  it("an unknown profile is a clean error naming every defined one", () =>
+    inScratch(async (dir) => {
+      const project = makeProject(
+        dir,
+        "sick",
+        ["[profiles.release]", "initial-pages = 2", ""].join("\n"),
+      );
+      for (const command of ["build", "run", "test", "package"]) {
+        const result = rhoIn(project, command, "--profile", "prod");
+        assert.equal(result.status, 1, `${command} should fail`);
+        assert.match(result.stderr, /error: unknown profile 'prod' — rho\.toml defines: 'release'/);
+      }
+    }));
+
+  it("--profile with no [profiles] table says so", () =>
+    inScratch(async (dir) => {
+      const project = makeProject(dir, "plain");
+      const result = rhoIn(project, "build", "--profile", "release");
+      assert.equal(result.status, 1);
+      assert.match(result.stderr, /unknown profile 'release' — rho\.toml has no \[profiles\.<name>\] tables/);
+    }));
+
+  it("--profile without a manifest is a manifest-concept error", () =>
+    inScratch(async (dir) => {
+      const file = join(dir, "solo.rho");
+      writeFileSync(file, SMALL);
+      const result = rhoIn(dir, "build", file, "--profile", "release");
+      assert.equal(result.status, 1);
+      assert.match(result.stderr, /--profile 'release' needs a rho\.toml project/);
+    }));
+
+  it("a profile enabling fixed-memory over [build]'s max-pages is rejected (the matrix row)", () =>
+    inScratch(async (dir) => {
+      const project = makeProject(
+        dir,
+        "clash",
+        [
+          "[build]",
+          "max-pages = 8",
+          "",
+          "[profiles.tiny]",
+          "fixed-memory = true",
+          "initial-pages = 2",
+          "",
+        ].join("\n"),
+      );
+      const result = rhoIn(project, "build", "--profile", "tiny");
+      assert.equal(result.status, 1);
+      assert.match(
+        result.stderr,
+        /error: profile 'tiny' sets fixed-memory, but \[build\] sets max-pages = 8 — fixed-memory pins the memory maximum at initial-pages/,
+      );
+    }));
+
+  it("the mirror clash — a profile maximum over [build]'s fixed-memory — is rejected too", () =>
+    inScratch(async (dir) => {
+      const project = makeProject(
+        dir,
+        "mirror",
+        [
+          "[build]",
+          "fixed-memory = true",
+          "",
+          "[profiles.big]",
+          "max-pages = 16",
+          "",
+        ].join("\n"),
+      );
+      const result = rhoIn(project, "build", "--profile", "big");
+      assert.equal(result.status, 1);
+      assert.match(
+        result.stderr,
+        /error: profile 'big' sets max-pages = 16, but \[build\] sets fixed-memory/,
+      );
+    }));
+
+  it("a fixed-memory + max-pages clash inside ONE profile table is the manifest's own law", () =>
+    inScratch(async (dir) => {
+      const project = makeProject(
+        dir,
+        "internal",
+        [
+          "[profiles.sick]",
+          "fixed-memory = true",
+          "initial-pages = 2",
+          "max-pages = 4",
+          "",
+        ].join("\n"),
+      );
+      const result = rhoIn(project, "build", "--profile", "sick");
+      assert.equal(result.status, 1);
+      assert.match(
+        result.stderr,
+        /invalid fixed-memory — it pins the memory maximum at initial-pages \(2\), but 'max-pages' is 4/,
+      );
+    }));
+
+  it("--fixed-memory stays a flag-level override over a spelled maximum (the flag law)", () =>
+    inScratch(async (dir) => {
+      const project = makeProject(dir, "flags", "[build]\nmax-pages = 8\n");
+      const result = rhoIn(project, "build", "--fixed-memory");
+      assert.equal(result.status, 0, result.stderr);
+      const limits = memoryLimits(readFileSync(join(project, "target", "flags", "flags.wasm")));
+      assert.ok(limits.max === undefined || limits.max === limits.min, "fixed mode pins the maximum");
+    }));
+
+  it("simd = false in the selected profile rejects a SIMD call at its site (E0213)", () =>
+    inScratch(async (dir) => {
+      const project = makeProject(dir, "nosimd", ["[profiles.compat]", "simd = false", ""].join("\n"), SIMD_PROGRAM);
+      const result = rhoIn(project, "build", "--profile", "compat");
+      assert.equal(result.status, 1);
+      assert.match(result.stderr, /error\[E0213\]: SIMD method 'f32x4Splat' is disabled by this build/);
+      assert.match(result.stderr, /src\/main\.rho:2:11:/, "the diagnostic points at the call");
+      // The same project compiles when the surface stays on.
+      const on = rhoIn(project, "build");
+      assert.equal(on.status, 0, on.stderr);
+    }));
+
+  it("simd = false in [build] (the baseline itself) gates the same way", () =>
+    inScratch(async (dir) => {
+      const project = makeProject(dir, "basenosimd", "[build]\nsimd = false\n", SIMD_PROGRAM);
+      const result = rhoIn(project, "build");
+      assert.equal(result.status, 1);
+      assert.match(result.stderr, /error\[E0213\]/);
+    }));
+
+  it("a profile that spells no simd keeps [build]'s value (no accidental downgrade)", () =>
+    inScratch(async (dir) => {
+      const project = makeProject(
+        dir,
+        "keepsimd",
+        ["[build]", "simd = false", "", "[profiles.other]", "initial-pages = 2", ""].join("\n"),
+        SIMD_PROGRAM,
+      );
+      const result = rhoIn(project, "build", "--profile", "other");
+      assert.equal(result.status, 1);
+      assert.match(result.stderr, /error\[E0213\]/, "[build]'s gate survives a profile that does not spell simd");
+    }));
+
+  it("debug = true in a profile compiles the debug_assert checks", () =>
+    inScratch(async (dir) => {
+      const project = makeProject(dir, "dbg", ["[profiles.debug]", "debug = true", ""].join("\n"), DEBUG_PROGRAM);
+      const debug = rhoIn(project, "run", "--profile", "debug");
+      assert.equal(debug.status, 1, "debug_assert(false) traps under the debug profile");
+      assert.match(debug.stderr, /never true/, "the trap record carries the assert message");
+      const release = rhoIn(project, "run");
+      assert.equal(release.status, 0, release.stderr + release.stdout);
+    }));
+
+  it("an oom-hook profile runs in-process and is refused under --wasmtime (the matrix row)", () =>
+    inScratch(async (dir) => {
+      const project = makeProject(dir, "hooked", ['[profiles.hook]', 'oom = "hook"', ""].join("\n"));
+      const refused = rhoIn(project, "run", "--wasmtime", "--profile", "hook");
+      assert.equal(refused.status, 1);
+      assert.match(refused.stderr, /needs the in-process engine; wasmtime cannot provide the hook/);
+      const fine = rhoIn(project, "run", "--profile", "hook");
+      assert.equal(fine.status, 0, fine.stderr);
+    }));
+
+  it("a profile table with a bad key is a positioned error naming the profile", () =>
+    inScratch(async (dir) => {
+      const project = makeProject(
+        dir,
+        "typo",
+        ["[profiles.release]", "initial-pgaes = 2", ""].join("\n"),
+      );
+      const result = rhoIn(project, "build", "--profile", "release");
+      assert.equal(result.status, 1);
+      assert.match(result.stderr, /unknown 'release' profile key 'initial-pgaes'/);
+    }));
+
+  it("a profile's page-count range is validated like [build]'s", () =>
+    inScratch(async (dir) => {
+      const project = makeProject(
+        dir,
+        "range",
+        ["[profiles.huge]", "initial-pages = 99999", ""].join("\n"),
+      );
+      const result = rhoIn(project, "build", "--profile", "huge");
+      assert.equal(result.status, 1);
+      assert.match(result.stderr, /invalid initial-pages '99999' — must be an integer from 1 to 65536/);
+    }));
+
+  it("an allocating program still runs under a capped profile (memory + oom compose)", () =>
+    inScratch(async (dir) => {
+      const project = makeProject(
+        dir,
+        "capped",
+        [
+          "[profiles.tiny]",
+          "initial-pages = 1",
+          "max-pages = 2",
+          "",
+        ].join("\n"),
+      );
+      const result = rhoIn(project, "build", "--profile", "tiny");
+      assert.equal(result.status, 0, result.stderr);
+      const limits = memoryLimits(readFileSync(join(project, "target", "capped", "capped.wasm")));
+      assert.deepEqual(limits, { min: 1, max: 2 });
+      // The module instantiates and runs its (small) main.
+      const instance = await instantiateRho(readFileSync(join(project, "target", "capped", "capped.wasm")));
+      assert.equal(instance.exports.main(), 0);
+      assert.equal(instance.exports.__rho_live_objects(), 0);
+    }));
+});
+
+/** existsSync without importing the name into every test above. */
+function existsSyncFor(path) {
+  try {
+    return readFileSync(path).length >= 0;
+  } catch {
+    return false;
+  }
+}

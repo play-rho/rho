@@ -61,6 +61,33 @@ export interface BuildConfig {
    * ships the declarations in the archive. Absent or false: none.
    */
   dts?: boolean;
+  /**
+   * The SIMD builtin surface (the V128 arithmetic methods, the splats and the
+   * window loads/stores): true (the compiler's default) or false — a build
+   * with simd = false rejects every SIMD call at its site with E0213, so a
+   * program destined for engines without wasm SIMD fails at compile time.
+   * Absent: the compiler's default applies.
+   */
+  simd?: boolean;
+  /**
+   * Compile the `debug_assert` checks: true emits them, false (the compiler's
+   * default) compiles them to nothing — their conditions stay type-checked but
+   * never run. Absent: the compiler's default applies.
+   */
+  debug?: boolean;
+}
+
+/**
+ * One resolved `[profiles.<name>]` table: the build configuration it spells
+ * (the same shape `[build]` resolves to, defaults filled) plus the keys the
+ * table explicitly spelled — a profile layers over `[build]` key by key, so
+ * the layering needs the spelled/unspelled distinction the defaults-filled
+ * config cannot carry on its own.
+ */
+export interface ProfileTable {
+  config: BuildConfig;
+  /** The manifest keys the table spelled, in source order. */
+  spelled: string[];
 }
 
 /**
@@ -114,6 +141,14 @@ export interface Manifest {
   entry: string;
   /** The resolved `[build]` section: memory shape and OOM reporting. */
   build: BuildConfig;
+  /**
+   * The resolved `[profiles.<name>]` tables, in manifest order: named build
+   * configurations a command selects with `--profile <name>`. Each table
+   * carries the same keys `[build]` accepts and layers over it (the keys it
+   * spells win; the rest keep `[build]`'s values); the CLI's flags override
+   * either. Empty when the section is absent.
+   */
+  profiles: Record<string, ProfileTable>;
   /** The resolved `[web]` section: per-export glue configuration; absent keys keep the defaults. */
   web: WebConfig;
   /** The resolved `[dependencies]` table, in manifest order; empty when the section is absent. */
@@ -169,9 +204,9 @@ export function loadManifest(filePath: string): Manifest {
   const root = parsed.root;
 
   for (const key of Object.keys(root)) {
-    if (key !== "package" && key !== "build" && key !== "web" && key !== "dependencies") {
+    if (key !== "package" && key !== "build" && key !== "web" && key !== "dependencies" && key !== "profiles") {
       throw new ManifestError(
-        `${filePath}: unknown table '[${key}]' — rho.toml only has '[package]', '[build]', '[web]' and '[dependencies]' tables`,
+        `${filePath}: unknown table '[${key}]' — rho.toml only has '[package]', '[build]', '[web]', '[dependencies]' and '[profiles.<name>]' tables`,
       );
     }
   }
@@ -213,6 +248,32 @@ export function loadManifest(filePath: string): Manifest {
     build = parseBuildSection(filePath, rawBuild);
   }
 
+  // `[profiles.<name>]` tables: named build configurations. The section is a
+  // table of tables — the toml parser folds the dotted headers into one
+  // nested table — and each named table parses with the same key parser the
+  // `[build]` section uses, so a profile's cross-key laws (a maximum at
+  // least the initial size; fixed-memory without another maximum) are
+  // enforced exactly where [build]'s are.
+  let profiles: Record<string, ProfileTable> = {};
+  const rawProfiles = root["profiles"];
+  if (rawProfiles !== undefined) {
+    if (typeof rawProfiles !== "object" || rawProfiles === null || Array.isArray(rawProfiles)) {
+      throw new ManifestError(`${filePath}: '[profiles]' must be a table of '[profiles.<name>]' tables`);
+    }
+    for (const name of Object.keys(rawProfiles)) {
+      const table = rawProfiles[name];
+      if (!NAME_PATTERN.test(name)) {
+        throw new ManifestError(
+          `${filePath}: invalid profile name '${name}' — use letters, digits, '.', '_' or '-', starting with a letter or digit`,
+        );
+      }
+      if (typeof table !== "object" || table === null || Array.isArray(table)) {
+        throw new ManifestError(`${filePath}: '[profiles.${name}]' must be a table of build keys`);
+      }
+      profiles[name] = parseBuildTable(filePath, table, `'${name}' profile`);
+    }
+  }
+
   let web: WebConfig = {};
   const rawWeb = root["web"];
   if (rawWeb !== undefined) {
@@ -247,7 +308,7 @@ export function loadManifest(filePath: string): Manifest {
     );
   }
 
-  return { dir, filePath, name, version, entry, build, web, dependencies };
+  return { dir, filePath, name, version, entry, build, profiles, web, dependencies };
 }
 
 /**
@@ -337,18 +398,41 @@ function parsePagesValue(filePath: string, key: string, value: TomlValue | undef
 }
 
 /**
- * The `[build]` table: build-time emit options the compiler shapes the
- * module's linear memory and OOM reporting with (see `EmitOptions` in
- * @play-rho/compiler). Every key is optional; unknown or badly typed keys are
- * hard errors naming the key, and the cross-key laws (a maximum at least the
+ * The `[build]` table — and, with `where` spelled for it, each
+ * `[profiles.<name>]` table, which carries the same keys: build-time emit
+ * options the compiler shapes the module's linear memory, OOM reporting and
+ * feature gates with (see `EmitOptions` in @play-rho/compiler). Every key is
+ * optional; unknown or badly typed keys are hard errors naming the key and
+ * the table it sat in, and the cross-key laws (a maximum at least the
  * initial size; `fixed-memory` only with no other maximum) are checked here,
  * so the compiler never sees a combination it would reject.
  */
-function parseBuildSection(filePath: string, table: Record<string, TomlValue | undefined>): BuildConfig {
+function parseBuildSection(
+  filePath: string,
+  table: Record<string, TomlValue | undefined>,
+  where = "'[build]'",
+): BuildConfig {
+  return parseBuildTable(filePath, table, where).config;
+}
+
+/**
+ * The same parse, keeping the keys the table explicitly spelled. A profile
+ * layers over `[build]` key by key — only the keys it spells may override —
+ * so the profiles parser needs the distinction the defaults-filled config
+ * cannot carry (a profile that spells no `oom` must not down-grade the
+ * base's `oom = "hook"` to the parser's "trap" default).
+ */
+function parseBuildTable(
+  filePath: string,
+  table: Record<string, TomlValue | undefined>,
+  where: string,
+): { config: BuildConfig; spelled: string[] } {
   const build: BuildConfig = { oom: "trap", fixedMemory: false };
+  const spelled: string[] = [];
   let maxPages: number | undefined;
   for (const key of Object.keys(table)) {
     const value = table[key];
+    spelled.push(key);
     if (key === "oom") {
       if (typeof value !== "string") {
         throw new ManifestError(`${filePath}: 'oom' must be a quoted string, found ${typeName(value)}`);
@@ -397,9 +481,23 @@ function parseBuildSection(filePath: string, table: Record<string, TomlValue | u
         );
       }
       build.dts = value;
+    } else if (key === "simd") {
+      if (typeof value !== "boolean") {
+        throw new ManifestError(
+          `${filePath}: 'simd' must be true or false, found ${typeName(value)}`,
+        );
+      }
+      build.simd = value;
+    } else if (key === "debug") {
+      if (typeof value !== "boolean") {
+        throw new ManifestError(
+          `${filePath}: 'debug' must be true or false, found ${typeName(value)}`,
+        );
+      }
+      build.debug = value;
     } else {
       throw new ManifestError(
-        `${filePath}: unknown '[build]' key '${key}' — known keys: oom, initial-pages, max-pages, fixed-memory, depth-limit, module-name, dts`,
+        `${filePath}: unknown ${where} key '${key}' — known keys: oom, initial-pages, max-pages, fixed-memory, depth-limit, module-name, dts, simd, debug`,
       );
     }
   }
@@ -423,7 +521,7 @@ function parseBuildSection(filePath: string, table: Record<string, TomlValue | u
   }
   // Fixed mode pins the maximum at the initial size, so no maximum is carried.
   if (!build.fixedMemory && maxPages !== undefined) build.maxPages = maxPages;
-  return build;
+  return { config: build, spelled };
 }
 
 /**
@@ -650,6 +748,24 @@ export function scaffoldFiles(projectName: string): Record<string, string> {
       "# Write TypeScript declarations for the module's exported functions next",
       "# to it (<name>.d.ts); rho package ships them in the archive.",
       "# dts = false",
+      "# The SIMD builtin surface (V128 methods, splats, window loads/stores).",
+      "# false rejects every SIMD call at its site (E0213) — for engines",
+      "# without wasm SIMD support. The default (true) compiles SIMD.",
+      "# simd = true",
+      "# Compile the debug_assert checks; the default (false) compiles them",
+      "# to nothing (their conditions stay type-checked but never run).",
+      "# debug = false",
+      "",
+      "# Named build profiles: each [profiles.<name>] table carries the same",
+      "# keys as [build] and layers over it when a command selects it with",
+      "# `rho build --profile <name>` (its keys win); the command-line flags",
+      "# override either. Without --profile the [build] section applies as is.",
+      "# [profiles.release]",
+      '# oom = "hook"',
+      "# fixed-memory = true",
+      "",
+      "# [profiles.compat]",
+      "# simd = false",
       "",
       "# Per-export boundary configuration for `rho build --web`'s glue; every",
       "# key is optional. [web.views] puts an export's Bytes/Array[byte] values",

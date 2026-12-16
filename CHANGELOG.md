@@ -7,6 +7,78 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- **Collections by copy** — the typed scalar arrays cross the JavaScript
+  boundary as parameters and results. `Array[i32]`, `Array[i64]`,
+  `Array[f32]`, `Array[f64]`, `Array[bool]` and `Array[char]` ride the same
+  `rho_abi_alloc`/`rho_abi_free` pointer/length contract as the byte kinds,
+  each element kind its own boundary kind code (rho_abi 8..13) that tells
+  the allocator the slot width (4-byte word slots for i32/f32/bool/char,
+  8-byte slots for i64/f64, all under the shared scalar-array tag) and the
+  glue the JS element law. A parameter takes the plain JS array or the exact
+  typed-array class (`number[] | Int32Array`, `bigint[] | BigInt64Array`,
+  `boolean[]` for bool — JS has no boolean typed array); every element of a
+  plain array is validated before anything allocates, and a wrong element is
+  a `TypeError` naming the parameter and the element index. A result comes
+  back as a fresh typed array the host owns (`Int32Array`, `Float32Array`,
+  `Float64Array`, `BigInt64Array`, `Uint32Array` for code points,
+  `boolean[]` for bool), copied out of module memory before the result
+  object is released — never a view. The arrays cross nested inside the
+  composite kinds too (a struct field of `Array[i32]` builds, validates
+  element-wise with pointed paths like `grid.data[2]`, and reads back). The
+  generated `.d.ts` spells the union on parameters and the exact class on
+  results; the checker's export wording names the new set, and the extern
+  side keeps the flat scalar/buffer set for now (the typed arrays are
+  export-side only — an extern's array parameter would hand the host a
+  borrowed strided view and its array result would ask the host to fill
+  one, both valid future mappings). Pinned end to end: a dedicated
+  web-arrays suite (round-trips per kind, empty arrays, 2M-element arrays
+  crossing a memory growth, pointed refusals, nested cells, the extern
+  rejections), the two-library strict-TypeScript proof extended with
+  `Int32Array`/`Float32Array` signatures, and seven claimcheck boundary
+  probes driving the raw protocol by hand with the leak counter.
+- **A JS comparator drives a rho sort, end to end** — the callback
+  direction that crosses today: rho's exported insertion sort calls a
+  host-supplied JavaScript comparator N times mid-call through a scalar
+  `extern`, and the generated glue passes the JS function through
+  unwrapped. Pinned in the web-arrays suite with both a comparator and a
+  descender driving the same module. The opposite direction — a rho closure
+  crossing OUT as something JS can call — stays a design row in todo.md
+  (fn values have no boundary kind yet; the honest shape is a handle-table
+  flavor, sketched there).
+- Nine showcased programs take `examples/` to full standard-library
+  coverage — one example per previously unexampled unit, each with
+  verified `// expect:`/`// expect-print:` headers, a gallery card with
+  bilingual titles, and a `data-needs` list covering its import closure:
+  `54-bits.rho` (pack a 3/12/1-bit wire header MSB- and LSB-first and
+  read the fields back at their bit positions), `55-bitset.rho` (a sieve
+  of Eratosthenes as a presence map: set/count, complement over the
+  allocated span, intersection to trim the universe, `bits()` as the
+  ascending iteration, structural `==`), `56-checked.rho` (overflow as a
+  value — a growth loop stops at the first `None`, and the same product
+  shows wrapping, saturating and the `MIN / -1` division the raw `/`
+  traps on), `57-hex.rho` (encode/decode round trip plus the strict
+  decoder's located rejections), `58-ini.rho` (parse a config, walk the
+  plan for a value, and the two writers — JSON document and normalized
+  INI, proven a fixed point), `59-props.rho` (a passing property over 200
+  seeded pair draws, then a failing one whose custom generator's shrink
+  halves its case to the floor), `60-test.rho` (a green suite and a
+  deliberately broken one, pinning the failure-line format and the
+  exit-code law), and `61-time.rho` (civil date/epoch-day round trips,
+  canonical durations split by `divModBy`, RFC 3339 format/parse — all
+  pure, no host clock).
+- `examples/62-extern-clock.rho` is the first runnable extern showcase:
+  it declares the two `rho_clock` externs itself (no std import, so the
+  module's only imports are that pair plus WASI), and pins only the laws
+  an honest host keeps — monotonic ordering and a non-negative span,
+  a finite wall reading past a fixed moment — never a raw reading. The
+  harness grew to match: an example may declare
+  `// externs: <namespaces>` in its metadata header, and
+  `tools/examples.test.mjs` binds each named namespace from a host-side
+  function table (`performance.now()`/`Date.now()` for `rho_clock`,
+  the same pair the compiler ships) before instantiating; a namespace
+  without a table fails the test with a pointer at the table instead of
+  a silent zero. The gallery's playground-link count pin moves 53 -> 62
+  with the nine new cards.
 - Two showcased programs close the last feature-coverage holes in
   `examples/`: `52-function-overloads.rho` teaches the overload set as
   its own topic (resolution by argument count then exact parameter
@@ -20,6 +92,100 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   one wasm SIMD instruction). Both carry verified `// expect:` headers,
   sit in the examples gallery with bilingual titles, and the SIMD card
   declares `data-needs="std/simd"`.
+- **Compile profiles** — named build configurations in the manifest, and
+  the compatibility matrix that keeps their feature combinations safe.
+  A `[profiles.<name>]` table in `rho.toml` spells the same keys as
+  `[build]` plus two new ones (`simd`, `debug`), and `rho build --profile
+  <name>` (also `rho run`, `rho test`, `rho package`) selects it. The
+  precedence law is one chain, each layer overriding the previous:
+  compiler defaults < `[build]` < the selected profile (only the keys it
+  spells) < the command's flags; without `--profile` the `[build]` section
+  applies as is, so an existing manifest builds exactly as it always did.
+  Not every combination is safe to enable together, and the matrix —
+  encoded as data (`FEATURE_MATRIX` in the CLI's `profiles.ts`) — rejects
+  the unsafe ones where they can be seen: `fixed-memory` against an
+  explicit `max-pages`, in one table (the manifest's own law) or across
+  `[build]` and a profile (checked at profile activation, naming both
+  layers); `oom = "hook"` under `--wasmtime` (refused at run selection);
+  and `simd = false` against a program that calls a SIMD builtin — every
+  call site, in the program's files or the std units it imports, fails
+  with the new pointed diagnostic `E0213`. The `simd` gate is the
+  compiler's first build feature gate (`EmitOptions.simd`, default on):
+  the fixed-width SIMD proposal shipped in Chrome/Edge 91, Opera 77,
+  Firefox 89, Safari/iOS 16.4, Samsung Internet 16, and the V8 9.1
+  runtimes Node 16.4 and Deno 1.9, and a module carrying v128
+  instructions does not even load in an older engine. @play-rho/vite-plugin
+  maps that deployment law onto the project's browserslist automatically:
+  with no explicit plugin configuration, a `.browserslistrc` file or a
+  package.json `browserslist` field (found walking up from the vite root)
+  whose queries can select pre-SIMD engines — or whose queries the plugin
+  cannot prove either way (usage percentages, unbounded complements),
+  which it answers conservatively — compiles the app's `.rho` imports with
+  `simd = false`, an INFO log naming the deciding query; a query outside
+  the plugin's common subset (`defaults`, `not dead`, `dead`, versioned
+  targets, `last N versions`, usage, `since <year>`, `<browser> ESR`) is
+  an honest build error naming it, and `rhoPlugin({ simd: ... })` always
+  wins. The `debug` key compiles the previously API-only `debug_assert`
+  checks (EmitOptions.debug). The guide gained a Build profiles section
+  (English and Simplified Chinese) with the example, the matrix table and
+  the browserslist law; `rho --help` spells the same rules; the
+  diagnostics census and the two spec pages pin `E0213`.
+- The language server's editor surface completes its wave: full-document
+  semantic highlighting wired for real coloring in VS Code, two new style
+  lints beside the camelCase lint, and inferred-type inlay hints. The
+  extension manifest now carries a `semanticTokenScopes` mapping that
+  sends every legend token type to the TextMate scopes the grammar
+  already paints (`struct` to `entity.name.type.struct`,
+  `enumMember` to `constant.language.variant`, `parameter` to
+  `variable.parameter`, …), so a theme colors the semantic grid and the
+  grammar with one voice; the mapping is pinned to cover exactly the
+  server's legend. The language server's lint voice continues the
+  warning block the checker ends at W0202: W0204 flags an expression
+  statement that computes a kept value and drops it (`n + n;`,
+  `order.total;`) — statement-position calls (`a.pop();` in a shrink
+  loop), their `?` unwraps and bare constant fillers stay quiet, the
+  idioms the lint is built around; W0205 flags `==`/`!=` between two
+  computed floats — the comparisons rho's exactness code writes
+  deliberately (`x == 0.0`, the `x != x` NaN probe) stay quiet, and the
+  warning names an epsilon rather than offer a fix. Both publish as
+  warnings through the same analysis the playground shares, answered
+  from the checker's `typeOf` table in one allocation-light walk. The
+  new `textDocument/inlayHint` capability prints `: T` after every
+  `let` whose annotation the checker inferred (annotated, destructured
+  and deferred bindings already carry their shape; an error-typed
+  initializer hints nothing), and the extension registers the provider
+  and declares the capability. The real-editor smoke gains a leg that
+  opens a compiling program and asserts the lint warnings' codes and
+  operator-pointed spans, decodes the semantic token grid against the
+  server's own legend, and reads the hints; spec/style.md's Enforcement
+  section states the two laws and the lint codes' contiguous allocation.
+- **Integer bit intrinsics and unsigned views** — the compute basis codecs
+  and protocols were missing, spelled as methods on `i32`/`i64` receivers
+  exactly like the f32/f64 math intrinsics. `rotl(y)`/`rotr(y)` rotate the
+  bit pattern (one `i32.rotl`/`i64.rotl`/`i32.rotr`/`i64.rotr` instruction);
+  `clz()`/`ctz()`/`popcount()` count leading zeros, trailing zeros and set
+  bits (one `clz`/`ctz`/`popcnt` instruction each, answering in the
+  receiver's own width — an all-zero receiver answers the width itself);
+  `byteswap()` reverses the receiver's bytes (no wasm instruction computes
+  one, so the lowering expands a fixed rotate-and-mask pair — six
+  instructions, no branches, no traps); `udiv(y)`/`urem(y)` divide and take
+  remainders with BOTH operands read as unsigned bit patterns (trapping only
+  on a zero divisor, with the same file:line:col trap record the signed `/`
+  and `%` fill — the signed `MIN / -1` corner does not exist unsigned);
+  `shr_u(y)` shifts zeros in, the unsigned view `>>` gives only on `byte`.
+  Rotate and shift counts are masked by the width (the wasm law):
+  `rotl(x, 32)` is `x`, `shr_u(x, 33)` is `shr_u(x, 1)`, and a negative
+  count acts as its two's-complement residue — documented on every method
+  in `rho doc --builtins`, pinned byte-exact by a new suite (the emitted
+  opcode bytes, the count-masking edges, the trap record through a real
+  engine) and by 21 new claimcheck probes (one per intrinsic per width,
+  plus the masking, zero and involution laws). `std/bits` grows the
+  unsigned-order layer on top: `cmpU32`/`cmpU64` (-1/0/1 over bit patterns,
+  the XOR-bias emulation until unsigned comparison operators land) and
+  `u32Decimal`/`u64Decimal` (the full unsigned decimal text, split through
+  `udiv`/`urem`) — the spellings std/hash's preamble describes building by
+  hand. The silent-wrap arithmetic law is untouched; `rho doc --builtins`
+  lists all nine methods for both widths from the compiler's own tables.
 - **`std/case`** — a new unit with Unicode's simple one-to-one case
   mappings over the letter blocks a byte-cast cannot reach: Latin-1
   Supplement, Latin Extended-A and -B, Greek and Coptic, and Cyrillic
@@ -1518,6 +1684,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   uniform constants, heap values, second calls, span-written or moving
   bounds, guarded bodies, non-canonical steps, second fill loops,
   non-fresh receivers).
+- The std sources spell their bit work through the compiler's integer
+  bit intrinsics wherever the old form was an exact hand emulation of
+  one: `std/bitset::count` drops its SWAR expansion for one `popcount`
+  per word; `std/hash`'s CRC-32 table/register steps, CRC-64's register
+  byte, XXH64's avalanche shifts and SipHash's round rotations become
+  `shr_u`/`rotl` calls, and the shift-shift-or helper (`xxhRotl`) goes
+  away — every shift amount is a literal in 1..63, so the one-instruction
+  forms are exact; `std/random`'s splitmix64 xor-shifts, the f64
+  extraction and the mulhi 32-bit halves become `shr_u`, the xoshiro
+  output rotations become `rotl` (both shift-shift-or helpers gone, one
+  spelling left); and the byte writers across `bytesio`, `wav`,
+  `image`, `inflate` and `base64` push `shr_u(k)` extractions where they
+  used to push `x >> k & 0xFF` (each store keeps the low 8 bits, so the
+  bytes are identical). Digests, streams and generated files are pinned
+  unchanged by the existing suites — the fixed xoshiro sequence, the
+  XXH64/CRC-64 check values, the round-tripped codecs — with one
+  `popcount` or `shr_u` now one wasm instruction where a multi-instruction
+  idiom ran before.
 - Every runnable rho code card on the site opens in the playground, and
   the documentation pages read like documentation. Each card's bar carries
   a build-time "Run in playground" affordance — guide, examples gallery,

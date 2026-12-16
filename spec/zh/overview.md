@@ -957,10 +957,17 @@ pin 断言两者。
   成功。
 - 每个**根文件**的 `pub fn` 以自己的名字成为导出，其签名限于边界值
   集（标量，加上 `string`、`Bytes` 与 `Array[byte]`——它们经模块导出
-  的 `rho_abi_alloc`/`rho_abi_free` 以指针加长度跨越，以及——rho_abi
-  v5——复合类别 `struct`、`enum`、`Option[T]` 与 `Result[T, E]`，它们
+  的 `rho_abi_alloc`/`rho_abi_free` 以指针加长度跨越，加上类型化标量
+  数组 `Array[i32]`、`Array[i64]`、`Array[f32]`、`Array[f64]`、
+  `Array[bool]` 与 `Array[char]`——它们在同一个契约下逐元素复制跨越：
+  与模块自己的数组相同的 24 字节数组对象，len/cap 以元素计，数据缓冲
+  区按类别的槽宽（i32/f32/bool/char 为 4 字节字槽，i64/f64 为 8 字节
+  槽），每个元素类别有自己的边界类别码；以及——rho_abi
+  v1——复合类别 `struct`、`enum`、`Option[T]` 与 `Result[T, E]`，它们
   以堆对象的本来的样子跨越，由该节自己的记录经
-  `rho_abi_alloc_obj`/`rho_abi_free` 定形；嵌套的 `Result` 与
+  `rho_abi_alloc_obj`/`rho_abi_free` 定形（类型化数组在其内部嵌套跨
+  越，含 struct 字段）；堆元素数组（`Array[string]`）、`Map`、
+  `Set`、fn 类型、嵌套的 `Result` 与
   `Option[Option[T]]` 仍在外面，更丰富的任何东西在构建时被拒绝并
   指名参数）。被导入文件或依赖中的 `pub fn` 保持内部：导入它，经由
   根文件自己导出的 API 到达它。`pub` 只标记根文件的导出——宿主为其
@@ -968,7 +975,7 @@ pin 断言两者。
 - 每个模块导出 `memory` 与泄漏计数器 `__rho_live_objects`
   （`() -> i32`）：宿主的退出时泄漏检查就是一次调用。
 - 自定义节：标准的 `name` 节（模块与函数名，供引擎的崩溃报告）与
-  rho 的 `rho_abi` 节——格式版本 1（首个发布的 ABI）——携带编译器版本、每个导出的边界
+  rho 的 `rho_abi` 节——格式版本 2——携带编译器版本、每个导出的边界
   签名（复合类别携带其形状记录：名字、尺寸、类型标签、字段与变体
   及其绝对偏移），以及导入表面（每个可达 `extern` 一条）。生成的
   声明与胶水正派生自该节，它也让宿主能够拒绝不匹配的模块
@@ -1103,8 +1110,11 @@ stdout 行与退出状态）：
   `pub fn` 导出。标量以 wasm 值跨越（`i64` 作 BigInt，`bool` 作
   0/1）；`string`/`Bytes`/`Array[byte]` 参数以
   `rho_abi_alloc(len, kind)` 分配，其载荷内联写在 ptr+20（字符串）或
-  头部数据指针之后（缓冲）；富结果以对象指针返回，长度在 +12 的
-  头部，拷出并以 `rho_abi_free` 释放。干净的调用留下
+  头部数据指针之后（缓冲）；类型化标量数组参数以同样的方式分配，并
+  按 data + width*i 填充第 i 个元素（每槽 4 或 8 字节，按类别而定）；
+  富结果以对象指针返回，长度在 +12 的
+  头部，拷出并以 `rho_abi_free` 释放（类型化数组结果按同样的步长聚
+  合）。干净的调用留下
   `__rho_live_objects() === 0`；陷入陷阱的调用会搁浅它的对象，因此
   想要干净局面的宿主重新实例化——§4 的中止法则在这里是同一条法则。
 
@@ -1115,7 +1125,9 @@ stdout 行与退出状态）：
    `pub fn` 只是源码级 API——宿主必须调用时，经根文件的包装器暴露。
 2. **`rho build --dts`**（或 `[build]` 中的 `dts = true`）在模块旁写
    TypeScript 声明：每个 pub fn 一条 `export declare function`——
-   `number`/`bigint`/`boolean`/`string`/`Uint8Array`，正是边界映射的
+   `number`/`bigint`/`boolean`/`string`/`Uint8Array`，类型化标量数组
+   在参数上是普通数组或类型化数组的联合（`number[] |
+   Int32Array` 等），在结果上是确切的类型化数组类——正是边界映射的
    样子——以及一个为宿主必须提供的 extern 定型的 `RhoImports`
    接口。声明是模块字节的纯函数（无 `any`，在 `strict` 下编译）；
    既无导出也无 extern 的模块什么都不写。

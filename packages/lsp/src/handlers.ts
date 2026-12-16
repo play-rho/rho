@@ -37,7 +37,6 @@ import {
   collectProjectReferences,
   collectVisibleLocals,
   completionsAt,
-  CAMELCASE_LINT_CODE,
   createAnalysisDoc,
   defaultStaticCompletions,
   diagnosticToLsp,
@@ -60,6 +59,8 @@ import {
   implementMissingMethodsFix,
   CompletionItemKind,
   importInsertionEdit,
+  inlayHintsOf,
+  isLintDiagnostic,
   interpIdentSpanAt,
   positionToOffset,
   projectDeclNameSpan,
@@ -83,6 +84,8 @@ import {
   type DocumentSymbol,
   type FoldingRange,
   type Hover,
+  type InlayHint,
+  type InlayHintParams,
   type LspDiagnostic,
   type LspLocation,
   type LspPosition,
@@ -111,6 +114,8 @@ import {
 // from the server module, as it did before the analysis split.
 export {
   CAMELCASE_LINT_CODE,
+  DISCARDED_RESULT_LINT_CODE,
+  FLOAT_EQUALITY_LINT_CODE,
   applyContentChanges,
   completionsAt,
   createAnalysisDoc,
@@ -123,6 +128,7 @@ export {
   identifierPrefixAt,
   implementMissingMethodsFix,
   importInsertionEdit,
+  inlayHintsOf,
   positionToOffset,
   quickFixesFor,
   semanticTokensOf,
@@ -145,6 +151,8 @@ export type {
   DocumentSymbol,
   FoldingRange,
   Hover,
+  InlayHint,
+  InlayHintParams,
   LspDiagnostic,
   LspLocation,
   LspPosition,
@@ -223,6 +231,7 @@ export interface InitializeResult {
     };
     documentLinkProvider: true;
     foldingRangeProvider: true;
+    inlayHintProvider?: boolean;
   };
   serverInfo: {
     name: string;
@@ -717,6 +726,12 @@ export class LspServer {
               request.params as SemanticTokensParams,
             ),
           };
+        case "textDocument/inlayHint":
+          return {
+            jsonrpc: "2.0",
+            id: request.id,
+            result: this.onInlayHint(request.params as InlayHintParams),
+          };
         case "textDocument/codeAction":
           return {
             jsonrpc: "2.0",
@@ -873,6 +888,9 @@ export class LspServer {
         },
         documentLinkProvider: true,
         foldingRangeProvider: true,
+        // The inferred-type hints on `let` bindings without an annotation:
+        // read off the checker's own tables, so a hint never invents a type.
+        inlayHintProvider: true,
       },
       serverInfo: {
         name: "@play-rho/lsp",
@@ -1004,17 +1022,18 @@ export class LspServer {
       ...createAnalysisDoc({ tokenize, check, parse, scanComments }, text),
     };
     if (project !== undefined) state.project = project;
-    // The camelCase lint (W0203) is the server's own warning voice, computed
-    // over the open document's source inside `createAnalysisDoc` — the
-    // checker's diagnostics above carry none of it. Every publish therefore
-    // joins the lint's warnings (they are always this file's own) onto the
-    // phase's diagnostics; the single-file fallback's list already holds
-    // them, so they are stripped there first and joined back once below,
-    // whichever path filled `published`.
+    // The language server's own lints (W0203 camelCase, W0204 discarded
+    // results, W0205 float equality — see `LSP_LINT_CODES`) are the server's
+    // warning voice, computed over the open document's source inside
+    // `createAnalysisDoc` — the checker's diagnostics above carry none of
+    // them. Every publish therefore joins the lints' warnings (they are
+    // always this file's own) onto the phase's diagnostics; the single-file
+    // fallback's list already holds them, so they are stripped there first
+    // and joined back once below, whichever path filled `published`.
     if (published.length === 0 && project === undefined) {
-      published = state.diagnostics.filter((d) => d.code !== CAMELCASE_LINT_CODE);
+      published = state.diagnostics.filter((d) => !isLintDiagnostic(d.code));
     }
-    published = [...published, ...state.diagnostics.filter((d) => d.code === CAMELCASE_LINT_CODE)];
+    published = [...published, ...state.diagnostics.filter((d) => isLintDiagnostic(d.code))];
     if (memoizable) {
       this.analysisMemo.set(uri, { text, scopesKey, snapshot, published, state });
       if (this.analysisMemo.size > 256) {
@@ -2112,6 +2131,21 @@ export class LspServer {
       previousStart = token.character;
     }
     return { data };
+  }
+
+  /**
+   * The inferred-type hints for the requested range: `: T` after every
+   * `let` binding the checker resolved without a written annotation. An
+   * unseen document answers null (the client asked before the didOpen
+   * landed); the analysis layer returns an empty list for a document whose
+   * checker could not run, so a broken file hints nothing rather than
+   * guessing.
+   */
+  private onInlayHint(params: InlayHintParams | undefined): InlayHint[] | null {
+    if (params?.textDocument === undefined) return null;
+    const doc = this.documents.get(params.textDocument.uri);
+    if (doc === undefined) return null;
+    return inlayHintsOf(doc, params);
   }
 
   /**

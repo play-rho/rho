@@ -1,0 +1,82 @@
+// title: Checked arithmetic — overflow becomes a value
+// expect: 8
+// expect-print: 2147483647 + 1 = None (the raw + wraps to -2147483648)
+// expect-print: 13^8 = 815730721 fits; one more multiply is None
+// expect-print: same product, wrapping: 2014564781, saturating: 2147483647
+// expect-print: MIN / -1 answered None: true (the raw / would trap)
+// expect-print: MIN % -1 answered 0: true, the wasm rem_s answer
+// expect-print: i64 MAX + 1 = None
+
+// The language's own + - * wrap silently in two's complement, and /
+// traps on one single case. The std/checked forms turn both behaviors
+// into values: Option-returning arithmetic that says None exactly when
+// the exact result leaves the type, next to wrapping and saturating
+// twins for the callers who prefer a number with defined edges.
+import "std/checked";
+
+fn main() -> i32 {
+  let min = -2147483647 - 1;
+  match checked::add(2147483647, 1) {
+    Option::Some(_) => {
+      println("MAX + 1 came back Some?!");
+      return -1;
+    },
+    Option::None => println("2147483647 + 1 = None (the raw + wraps to -2147483648)"),
+  }
+
+  // A growth loop the checked form guards: keep multiplying by 13 while
+  // the product stays representable, and stop the moment it is not.
+  let mut p = 1;
+  let mut steps = 0;
+  while steps < 64 {
+    match checked::mul(p, 13) {
+      Option::Some(next) => {
+        p = next;
+        steps += 1;
+      },
+      Option::None => {
+        break;
+      },
+    }
+  }
+  println("13^${steps} = ${p} fits; one more multiply is None");
+
+  // The SAME overflowing product through the other two laws: wrapping
+  // gives the low 32 bits of the true product, saturating clamps to the
+  // type's edge — both total, neither an Option.
+  let wrapped = checked::wrappingMul(p, 13);
+  let clamped = checked::saturatingMul(p, 13);
+  println("same product, wrapping: ${wrapped}, saturating: ${clamped}");
+
+  // Division has two None cases: a zero divisor, and MIN / -1 — the one
+  // quotient (+2147483648) that does not fit, the same division the raw
+  // / operator traps on. The remainder has only the zero divisor case:
+  // MIN % -1 is 0, wasm's rem_s answer.
+  let divOk = match checked::div(min, -1) {
+    Option::Some(_) => false,
+    Option::None => true,
+  };
+  let remOk = match checked::rem(min, -1) {
+    Option::Some(r) => r == 0,
+    Option::None => false,
+  };
+  println("MIN / -1 answered None: ${divOk} (the raw / would trap)");
+  println("MIN % -1 answered 0: ${remOk}, the wasm rem_s answer");
+
+  // The i64 forms carry the same laws one width up.
+  match checked::add64(9223372036854775807, 1) {
+    Option::Some(_) => {
+      println("i64 MAX + 1 came back Some?!");
+      return -1;
+    },
+    Option::None => println("i64 MAX + 1 = None"),
+  }
+
+  // Eight multiplies survived; the ninth said None. Pin the laws too:
+  // any drift in wrap or clamp fails the run.
+  if wrapped == 2014564781 && clamped == 2147483647 && divOk && remOk {
+    steps
+  } else {
+    -1
+  }
+}

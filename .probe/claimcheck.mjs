@@ -1427,6 +1427,38 @@ fn main() -> i32 {
   // MIN+MIN wraps to 0.
   ["checked/i32-edges", "PROJECT checked", "i32=1111111111,1111 i64=11111111\nwrap=-2147483648,2147483647,-2,true,true,true,true\nsat=true,true,true,true,true,true,true,true,true\nsat-mid=3,-3,-12,3,-3,-12\nsat-low=-2147483648,2147483647,9223372036854775807\nwrap-mid=5,-2147483648,true,true\n", 0],
   ["checked/i64-some", "PROJECT checked", "i32=1111111111,1111 i64=11111111\nwrap=-2147483648,2147483647,-2,true,true,true,true\nsat=true,true,true,true,true,true,true,true,true\nsat-mid=3,-3,-12,3,-3,-12\nsat-low=-2147483648,2147483647,9223372036854775807\nwrap-mid=5,-2147483648,true,true\n", 0],
+
+  // The integer bit intrinsics and unsigned views (one probe per intrinsic
+  // per width): each runs through the real pipeline and returns the exact
+  // wasm-level answer, leak-free. The laws the doc tables pin — rotate and
+  // shift counts masked by the width, clz/ctz answering the width for zero,
+  // the unsigned div/rem reading both operands as bit patterns — carry the
+  // dedicated law probes at the end of the group.
+  ["bits/i32-rotl", 'fn main() -> i32 { return 0x80000001i32.rotl(1); }\n', "", 3],
+  ["bits/i32-rotr", 'fn main() -> i32 { return 0x80000001i32.rotr(1); }\n', "", -1073741824],
+  ["bits/i32-clz", 'fn main() -> i32 { return 1i32.clz(); }\n', "", 31],
+  ["bits/i32-ctz", 'fn main() -> i32 { return 0x80000000i32.ctz(); }\n', "", 31],
+  ["bits/i32-popcount", 'fn main() -> i32 { return 0xFFFFFFFFi32.popcount(); }\n', "", 32],
+  ["bits/i32-byteswap", 'fn main() -> i32 { return 0x12345678i32.byteswap(); }\n', "", 2018915346],
+  ["bits/i32-udiv", 'fn main() -> i32 { return (0 - 1).udiv(2); }\n', "", 2147483647],
+  ["bits/i32-urem", 'fn main() -> i32 { return (0 - 1).urem(10); }\n', "", 5],
+  ["bits/i32-shr_u", 'fn main() -> i32 { return 0x80000000i32.shr_u(31); }\n', "", 1],
+  ["bits/i64-rotl", 'fn main() -> i64 { return (-9223372036854775807i64 - 1).rotl(1); }\n', "", 1],
+  ["bits/i64-rotr", 'fn main() -> i64 { return (-9223372036854775807i64 - 1).rotr(1); }\n', "", 4611686018427387904],
+  ["bits/i64-clz", 'fn main() -> i64 { return 1i64.clz(); }\n', "", 63],
+  ["bits/i64-ctz", 'fn main() -> i64 { return (-9223372036854775807i64 - 1).ctz(); }\n', "", 63],
+  ["bits/i64-popcount", 'fn main() -> i64 { return (-1i64).popcount(); }\n', "", 64],
+  ["bits/i64-byteswap", 'fn main() -> i64 { return 0x0001020304050607i64.byteswap(); }\n', "", 506097522914230528],
+  ["bits/i64-udiv", 'fn main() -> i64 { return (-1i64).udiv(2); }\n', "", 9223372036854775807n],
+  ["bits/i64-urem", 'fn main() -> i64 { return (-1i64).urem(10); }\n', "", 5],
+  ["bits/i64-shr_u", 'fn main() -> i64 { return (-9223372036854775807i64 - 1).shr_u(63); }\n', "", 1],
+  // The count-masking law (wasm masks rotate and shift counts by the width —
+  // x.shr_u(32) IS x, never 0) and the negative-count residue, both widths.
+  ["bits/i32-count-mask", 'fn main() -> i32 {\n  let x = 0x12345678i32;\n  if x.rotl(32) != x { return 1; }\n  if x.rotr(32) != x { return 2; }\n  if x.shr_u(32) != x { return 3; }\n  if x.rotl(33) != x.rotl(1) { return 4; }\n  if x.shr_u(33) != x.shr_u(1) { return 5; }\n  if x.rotl(0 - 1) != x.rotl(31) { return 6; }\n  if x.shr_u(0 - 1) != x.shr_u(31) { return 7; }\n  return 0;\n}\n', "", 0],
+  ["bits/i64-count-mask", 'fn main() -> i64 {\n  let x = 0x123456789abcdefi64;\n  if x.rotl(64) != x { return 1; }\n  if x.rotr(64) != x { return 2; }\n  if x.shr_u(64) != x { return 3; }\n  if x.rotl(65) != x.rotl(1) { return 4; }\n  if x.shr_u(65) != x.shr_u(1) { return 5; }\n  if x.rotl(0 - 1i64) != x.rotl(63) { return 6; }\n  if x.shr_u(0 - 1i64) != x.shr_u(63) { return 7; }\n  return 0;\n}\n', "", 0],
+  // The zero laws (clz/ctz answer the width, popcount answers 0) and the
+  // byteswap involution, both widths in one probe.
+  ["bits/zero-and-involution", 'fn main() -> i32 {\n  if 0i32.clz() != 32 { return 1; }\n  if 0i32.ctz() != 32 { return 2; }\n  if 0i32.popcount() != 0 { return 3; }\n  if 0i64.clz() != 64 { return 4; }\n  if 0i64.ctz() != 64 { return 5; }\n  if 0i64.popcount() != 0 { return 6; }\n  if 0x12345678i32.byteswap().byteswap() != 0x12345678i32 { return 7; }\n  if 0x0001020304050607i64.byteswap().byteswap() != 0x0001020304050607i64 { return 8; }\n  return 0;\n}\n', "", 0],
   // std/image (the unit compiled as a real multi-file project): every
   // probe drives std/tests/image_api.rho — the differential PNG fixtures
   // (real zlib streams, one row per filter, every color type, multi-IDAT),
@@ -2101,6 +2133,129 @@ fn main() -> i32 {
         return [...view.bytes];
       },
       want: [0, 1, 2, 3, 4, 5], endLive: 0 }],
+
+  // ---- the typed scalar arrays (collections by copy) ----
+  // Array[i32]/[i64]/[f32]/[f64]/[bool]/[char] cross under the same
+  // pointer/length contract, element i at data + width*i (4-byte word
+  // slots for i32/f32/bool/char, 8-byte for i64/f64, all under the shared
+  // scalar-array tag). The probes drive the raw protocol by hand —
+  // rho_abi_alloc(len, kind), one typed set into the data region, gather
+  // the result, one rho_abi_free — and pin the ownership law with the
+  // leak counter: a parameter object is the module's from the call on (no
+  // host free, live back to 0), a result object is the host's until freed.
+  ["boundary/array-i32-elements",
+    'pub fn sum(xs: Array[i32]) -> i32 {\n  let mut t = 0;\n  let mut i = 0;\n  while i < xs.len() {\n    t += xs.get(i);\n    i += 1;\n  }\n  t\n}\npub fn ramp(n: i32) -> Array[i32] {\n  let a: Array[i32] = Array.new();\n  let mut i = 0;\n  while i < n {\n    a.push(i);\n    i += 1;\n  }\n  a\n}\nfn main() -> i32 { 0 }\n',
+    "BOUNDARY",
+    { run: ({ ex, passTyped, gatherTyped, free, expect, live }) => {
+        expect(ex.sum(passTyped(new Int32Array([1, 2, 3, -4]), 8, Int32Array)), 2, "word slots sum");
+        expect(live(), 0, "the parameter object is the module's from the call on");
+        const r = ex.ramp(5);
+        expect(live(), 1, "the result object is the host's until freed");
+        expect([...gatherTyped(r, Int32Array)], [0, 1, 2, 3, 4], "elements gather at the 4-byte stride");
+        free(r);
+        const r2 = ex.ramp(3);
+        const out = [...gatherTyped(r2, Int32Array)];
+        free(r2);
+        expect(live(), 0, "one release per result object, exactly once each");
+        return out;
+      },
+      want: [0, 1, 2], endLive: 0 }],
+
+  ["boundary/array-i64-wide-slots",
+    'pub fn total(xs: Array[i64]) -> i64 {\n  let mut t: i64 = 0;\n  let mut i = 0;\n  while i < xs.len() {\n    t += xs.get(i);\n    i += 1;\n  }\n  t\n}\npub fn make() -> Array[i64] {\n  let a: Array[i64] = Array.new();\n  a.push(1);\n  a.push(0 - 2);\n  a.push(4611686018427387904);\n  a\n}\nfn main() -> i32 { 0 }\n',
+    "BOUNDARY",
+    { run: ({ ex, passTyped, gatherTyped, free, expect, live }) => {
+        const big = 4611686018427387904n;
+        // BigInts do not JSON-serialize (the `expect` helper stringify's both
+        // sides), so the i64 comparisons stay element-wise.
+        const total = ex.total(passTyped(new BigInt64Array([1n, 2n, big]), 9, BigInt64Array));
+        if (total !== big + 3n) throw new Error(`8-byte slots: ${total}, want ${big + 3n}`);
+        expect(live(), 0, "the wide parameter releases inside the call");
+        const r = ex.make();
+        // BigInts do not JSON-serialize, so the gather compares element-wise.
+        const got = [...gatherTyped(r, BigInt64Array)];
+        if (got.length !== 3 || got[0] !== 1n || got[1] !== -2n || got[2] !== big) {
+          throw new Error(`wide elements: ${got.join(", ")}, want 1, -2, ${big}`);
+        }
+        free(r);
+        expect(live(), 0, "the wide result frees with one rho_abi_free");
+        return "i64 wide slots ok";
+      },
+      want: "i64 wide slots ok", endLive: 0 }],
+
+  ["boundary/array-f32-f64-roundtrip",
+    'pub fn scale(xs: Array[f32], k: f32) -> Array[f32] {\n  let a: Array[f32] = Array.new();\n  let mut i = 0;\n  while i < xs.len() {\n    a.push(xs.get(i) * k);\n    i += 1;\n  }\n  a\n}\npub fn squares(xs: Array[f64]) -> Array[f64] {\n  let a: Array[f64] = Array.new();\n  let mut i = 0;\n  while i < xs.len() {\n    a.push(xs.get(i) * xs.get(i));\n    i += 1;\n  }\n  a\n}\nfn main() -> i32 { 0 }\n',
+    "BOUNDARY",
+    { run: ({ ex, passTyped, gatherTyped, free, expect, live }) => {
+        const r = ex.scale(passTyped(new Float32Array([1.0, 2.0, 4.0]), 10, Float32Array), 2.0);
+        expect([...gatherTyped(r, Float32Array)], [2.0, 4.0, 8.0], "f32 elements cross at f32 precision");
+        free(r);
+        const s = ex.squares(passTyped(new Float64Array([1.5, 2.5]), 11, Float64Array));
+        expect([...gatherTyped(s, Float64Array)], [2.25, 6.25], "f64 elements cross exactly");
+        free(s);
+        expect(live(), 0, "both float results freed");
+        return "float arrays ok";
+      },
+      want: "float arrays ok", endLive: 0 }],
+
+  ["boundary/array-bool-words",
+    'pub fn count(xs: Array[bool]) -> i32 {\n  let mut t = 0;\n  let mut i = 0;\n  while i < xs.len() {\n    if xs.get(i) {\n      t += 1;\n    }\n    i += 1;\n  }\n  t\n}\npub fn toggle(xs: Array[bool]) -> Array[bool] {\n  let a: Array[bool] = Array.new();\n  let mut i = 0;\n  while i < xs.len() {\n    a.push(!xs.get(i));\n    i += 1;\n  }\n  a\n}\nfn main() -> i32 { 0 }\n',
+    "BOUNDARY",
+    { run: ({ ex, passBools, gatherBools, free, expect, live }) => {
+        expect(ex.count(passBools([true, false, true, true], 12)), 3, "bools read as 0/1 words");
+        const r = ex.toggle(passBools([true, false], 12));
+        expect(gatherBools(r), [false, true], "bool elements round trip");
+        free(r);
+        expect(live(), 0, "the bool parameter and result release");
+        return "bool words ok";
+      },
+      want: "bool words ok", endLive: 0 }],
+
+  ["boundary/array-char-codepoints",
+    'pub fn codeOf(cs: Array[char]) -> i32 {\n  let mut t = 0;\n  let mut i = 0;\n  while i < cs.len() {\n    t += cs.get(i) as i32;\n    i += 1;\n  }\n  t\n}\npub fn astral() -> char { \'\\u{1F600}\' }\nfn main() -> i32 { 0 }\n',
+    "BOUNDARY",
+    { run: ({ ex, passTyped, expect, live }) => {
+        expect(ex.codeOf(passTyped(new Uint32Array([65, 0x1f600, 0x10ffff]), 13, Uint32Array)), 65 + 0x1f600 + 0x10ffff, "code points ride word slots");
+        expect(ex.astral(), 0x1f600, "an astral char result");
+        expect(live(), 0, "the char-array parameter releases inside the call");
+        return "char arrays ok";
+      },
+      want: "char arrays ok", endLive: 0 }],
+
+  ["boundary/array-empty",
+    'pub fn count(xs: Array[i32]) -> i32 { xs.len() }\npub fn none() -> Array[i32] { Array.new() }\nfn main() -> i32 { 0 }\n',
+    "BOUNDARY",
+    { run: ({ ex, passTyped, gatherTyped, free, expect, live }) => {
+        expect(ex.count(passTyped(new Int32Array([]), 8, Int32Array)), 0, "an empty parameter crosses");
+        expect(live(), 0, "the empty parameter releases");
+        const r = ex.none();
+        expect(gatherTyped(r, Int32Array).length, 0, "an empty result gathers empty");
+        free(r);
+        expect(live(), 0, "the empty result releases");
+        return 0;
+      },
+      want: 0, endLive: 0 }],
+
+  ["boundary/array-big-pagebound",
+    'pub fn sum(xs: Array[i32]) -> i32 {\n  let mut t = 0;\n  let mut i = 0;\n  while i < xs.len() {\n    t += xs.get(i);\n    i += 1;\n  }\n  t\n}\npub fn ramp(n: i32) -> Array[i32] {\n  let a: Array[i32] = Array.new();\n  let mut i = 0;\n  while i < n {\n    a.push(i);\n    i += 1;\n  }\n  a\n}\nfn main() -> i32 { 0 }\n',
+    "BOUNDARY",
+    { run: ({ ex, passTyped, gatherTyped, free, expect, live }) => {
+        // 2M elements: the parameter ALLOC grows linear memory mid-call,
+        // the module's answer must survive the growth, and the result's
+        // 8 MiB gather reads a region past the ORIGINAL page count.
+        const big = new Int32Array(2_000_000);
+        big[1_999_999] = 7;
+        expect(ex.sum(passTyped(big, 8, Int32Array)), 7, "a 2M-element parameter crosses the growth");
+        expect(live(), 0, "the big parameter releases inside the call");
+        const r = ex.ramp(2_000_000);
+        const out = gatherTyped(r, Int32Array);
+        expect(out.length, 2_000_000, "the 8 MiB result gathers whole");
+        expect(out[1_999_999], 1_999_999, "the last element is exact");
+        free(r);
+        expect(live(), 0, "the big result releases with one free");
+        return out.length;
+      },
+      want: 2_000_000, endLive: 0 }],
 
   // ---- user-function inlining ----
   // The INLINE sentinel compiles TWO sources (a helper-call variant and a
@@ -3557,6 +3712,39 @@ function boundaryHost(ex) {
       const len = dv.getUint32(ptr + 12, true);
       const data = dv.getUint32(ptr + 20, true);
       return { bytes: new Uint8Array(ex.memory.buffer).subarray(data, data + len), len, free: () => ex.rho_abi_free(ptr) };
+    },
+    // The typed scalar arrays (rho_abi kinds 8..13): element i sits at
+    // data + width*i — 4-byte word slots for i32/f32/bool/char, 8-byte
+    // slots for i64/f64 (rho_raw_alloc's buffers are 8-byte aligned, so
+    // every width views legally). A parameter fills through one typed set
+    // (bool word by word, 0/1); a result gathers the same way.
+    passTyped: (values, kind, Ctor) => {
+      const ptr = ex.rho_abi_alloc(values.length, kind);
+      const dv = new DataView(ex.memory.buffer);
+      const data = dv.getUint32(ptr + 20, true);
+      new Ctor(ex.memory.buffer, data, values.length).set(values);
+      return ptr;
+    },
+    passBools: (values, kind) => {
+      const ptr = ex.rho_abi_alloc(values.length, kind);
+      const dv = new DataView(ex.memory.buffer);
+      const data = dv.getUint32(ptr + 20, true);
+      for (let i = 0; i < values.length; i++) dv.setUint32(data + 4 * i, values[i] ? 1 : 0, true);
+      return ptr;
+    },
+    gatherTyped: (ptr, Ctor) => {
+      const dv = new DataView(ex.memory.buffer);
+      const len = dv.getUint32(ptr + 12, true);
+      const data = dv.getUint32(ptr + 20, true);
+      return new Ctor(ex.memory.buffer, data, len).slice();
+    },
+    gatherBools: (ptr) => {
+      const dv = new DataView(ex.memory.buffer);
+      const len = dv.getUint32(ptr + 12, true);
+      const data = dv.getUint32(ptr + 20, true);
+      const out = [];
+      for (let i = 0; i < len; i++) out.push(dv.getUint32(data + 4 * i, true) !== 0);
+      return out;
     },
     free: (ptr) => ex.rho_abi_free(ptr),
     live: () => ex.__rho_live_objects(),

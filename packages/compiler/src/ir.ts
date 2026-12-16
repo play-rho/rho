@@ -82,6 +82,22 @@ export type IrBinOp =
   | "mul"
   | "div"
   | "rem"
+  | /**
+     * The unsigned integer views (`udiv`/`urem` methods): both operands are
+     * read as bit patterns — huge for negatives. `udiv` traps only on a zero
+     * divisor (the signed `MIN / -1` corner does not exist unsigned);
+     * `urem` traps only on a zero divisor too. Both carry the div-trap span
+     * law: the emitter fills the trap record (div fault, operands, site)
+     * before the raw instruction can fault.
+     */ "udiv"
+  | "urem"
+  | /**
+     * The rotate intrinsics (`rotl`/`rotr` methods): one wasm instruction.
+     * The count is masked by the width (i32: low 5 bits, i64: low 6 bits), so
+     * `rotl(x, 32)` on i32 is `x` and a negative count rotates by its
+     * two's-complement residue — never a trap, never a widening.
+     */ "rotl"
+  | "rotr"
   | "and"
   | "or"
   | "xor"
@@ -113,6 +129,19 @@ export type IrBinOp =
 export type IrUnOp =
   | "neg"
   | "not"
+  /**
+   * The integer bit-count intrinsics (`clz`/`ctz`/`popcount` methods), each
+   * exactly one wasm instruction over the receiver's own width:
+   * - `clz` counts leading zero bits — 32 for an all-zero i32, 64 for an
+   *   all-zero i64 (`clz(1)` is 31 on i32);
+   * - `ctz` counts trailing zero bits — the same all-zero law;
+   * - `popcnt` counts set bits (`popcount(0xFFFFFFFF)` is 32).
+   * The result is the receiver's own width (the wasm instruction's), so
+   * `0xFFFFFFFFi32.popcount()` answers 32 as i32.
+   */
+  | "clz"
+  | "ctz"
+  | "popcnt"
   | "sqrt"
   | "abs"
   | "floor"

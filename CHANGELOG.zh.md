@@ -8,6 +8,54 @@
 
 ### 新增
 
+- **按拷贝的集合**——typed 标量数组作为参数与结果跨越 JavaScript 边界。
+  `Array[i32]`、`Array[i64]`、`Array[f32]`、`Array[f64]`、`Array[bool]` 与
+  `Array[char]` 走与字节类别相同的 `rho_abi_alloc`/`rho_abi_free` 指针/长度
+  契约，每个元素类别有自己的边界类别码（rho_abi 8..13）：它告诉分配器槽宽
+  （i32/f32/bool/char 为 4 字节字槽，i64/f64 为 8 字节槽，全部挂在共享的标量
+  数组标签下），告诉 glue JS 侧的元素法则。参数收普通 JS 数组或确切的
+  typed-array 类（`number[] | Int32Array`、`bigint[] | BigInt64Array`、bool 用
+  `boolean[]`——JS 没有 boolean typed array）；普通数组的每个元素都在任何分配
+  发生之前验证，错元素是一个点名的 `TypeError`（报出参数名与元素下标）。结果
+  以宿主拥有的全新 typed array 返回（`Int32Array`、`Float32Array`、
+  `Float64Array`、`BigInt64Array`、码点用 `Uint32Array`、bool 用 `boolean[]`），
+  在结果对象释放前从模块内存拷出——绝不是视图。数组也嵌在复合类别里穿越
+  （结构体的 `Array[i32]` 字段照常构建、按元素验证并报出 `grid.data[2]` 这样的
+  指向路径、再读回）。生成的 `.d.ts` 在参数上写联合、在结果上写确切类；检查器
+  的导出措辞点名新集合；extern 侧暂保平铺的标量/缓冲集合（typed 数组仅导出侧
+  ——extern 的数组参数要把借来的跨步视图交给宿主，数组结果要宿主填一个，两者
+  都是有效的未来映射）。端到端钉死：专职的 web-arrays 套件（每类往返、空数组、
+  跨内存增长的 200 万元素数组、带指向的拒绝、嵌套单元、extern 拒绝），双库严格
+  TypeScript 证明扩展了 `Int32Array`/`Float32Array` 签名，以及七个手驱裸协议、
+  带泄漏计数器的 claimcheck 边界探针。
+- **JS 比较器驱动 rho 排序，端到端**——今天就能跨的回调方向：rho 导出的插入
+  排序在调用中途经标量 `extern` 调用宿主提供的 JavaScript 比较器 N 次，生成的
+  glue 原样传递 JS 函数。web-arrays 套件里用比较器与降序器各驱动同一模块钉死。
+  反方向——rho 闭包作为 JS 可调用之物跨出——仍是 todo.md 里的设计行（fn 值
+  还没有边界类别；诚实的形状是句柄表风格，草图在那里）。
+- 九个展示程序让 `examples/` 达到标准库全覆盖——此前零示例的单元每个一个，
+  都带验证过的 `// expect:`/`// expect-print:` 头、配双语标题的画廊卡片，以及
+  覆盖其导入闭包的 `data-needs` 清单：`54-bits.rho`（按 MSB 与 LSB 两种次序
+  打包 3/12/1 位的线协议头，再按位位置读回字段）、`55-bitset.rho`（埃拉托
+  色尼筛作存在图：set/count、已分配跨度上的补集、交集裁掉宇宙、`bits()` 按
+  升序迭代、结构化 `==`）、`56-checked.rho`（溢出作为值——增长循环在第一个
+  `None` 处停下，同一个乘积展示回绕、饱和与裸 `/` 会陷阱的 `MIN / -1` 除法）、
+  `57-hex.rho`（编码/解码往返加严格解码器带位置的拒绝）、`58-ini.rho`（解析
+  配置、在方案里走查一个值、两种写出器——JSON 文档与规范化 INI——证明不动
+  点）、`59-props.rho`（200 次种子抽对的通过性质，加一个失败例子：自定义
+  生成器的收缩把用例砍到地板）、`60-test.rho`（一套绿的和一套刻意写坏的，
+  钉住失败行格式与退出码法则）、`61-time.rho`（民用日期/纪元日往返、
+  `divModBy` 拆规范 Duration、RFC 3339 格式化/解析——全纯函数，不要宿主
+  时钟）。
+- `examples/62-extern-clock.rho` 是第一个可运行的 extern 展示：它自己声明
+  两个 `rho_clock` extern（不导入 std，模块的导入只有这一对外加 WASI），并且
+  只钉诚实宿主必然遵守的法则——单调序与非负跨度、越过某个固定时刻的有限
+  墙钟读数——从不钉原始读数。测试 harness 同步长出了这能力：示例可以在元
+  数据头里声明 `// externs: <命名空间>`，`tools/examples.test.mjs` 在实例化
+  之前从宿主侧函数表为每个点名的命名空间绑定实现（`rho_clock` 用
+  `performance.now()`/`Date.now()`，与编译器自带的同一对）；没有表的命名空间
+  会让测试带着指向表报的错失败，而不是静默的零。画廊的演练场链接数钉随九张
+  新卡从 53 挪到 62。
 - 两个新的展示程序补齐了 `examples/` 最后的特性覆盖空白：
   `52-function-overloads.rho` 把函数重载讲成独立的主题（先按参数个数、再按
   精确参数类型选出成员，每个成员各自 lowering 成自己的函数，以及当字面量同时
@@ -17,6 +65,66 @@
   四通道窗口，以及 `f32x4ExtractLane` 的编译期通道字面量——每个操作都是一条
   wasm SIMD 指令）。两者都带验证过的 `// expect:` 头，进入示例画廊并配有双语
   标题，SIMD 卡片声明了 `data-needs="std/simd"`。
+- **编译配置档（compile profiles）**——清单里的命名构建配置，以及让特性组合
+  保持安全的兼容性矩阵。`rho.toml` 的 `[profiles.<name>]` 表键位与 `[build]`
+  相同，另加两个新键（`simd`、`debug`）；`rho build --profile <name>`（`rho
+  run`、`rho test`、`rho package` 同样）选中其中一张。优先级是一条链，每层
+  覆盖前一层：编译器默认值 < `[build]` < 选中的配置档（只有它明确写出的键）
+  < 命令行旗标；不带 `--profile` 时 `[build]` 原样生效，既有清单的构建行为
+  一分不变。并非所有组合都能安全地同时打开，矩阵以数据编码（CLI 的
+  `profiles.ts` 中的 `FEATURE_MATRIX`），在能被看见的位置拒绝不安全的组合：
+  `fixed-memory` 对上显式 `max-pages`——同一张表内（清单自己的法则）或横跨
+  `[build]` 与配置档（配置档激活时检查，指名两层）；`--wasmtime` 下的
+  `oom = "hook"`（运行方式选择时拒绝）；以及 `simd = false` 对上调用 SIMD
+  内建的程序——程序文件与其导入的 std 单元里的每个调用点都以新的定位诊断
+  `E0213` 报错。`simd` 开关是编译器的第一个构建特性开关（`EmitOptions.simd`，
+  默认开）：固定宽度 SIMD 提案落地于 Chrome/Edge 91、Opera 77、Firefox 89、
+  Safari/iOS 16.4、Samsung Internet 16，以及 V8 9.1 运行时 Node 16.4 与
+  Deno 1.9，携带 v128 指令的模块在更老的引擎里根本无法加载。
+  @play-rho/vite-plugin 把这条部署法则自动映射到项目的 browserslist 上：插件
+  未显式配置时，从 vite root 向上找到的 `.browserslistrc` 文件或 package.json
+  的 `browserslist` 字段，若其查询可能选中早于 wasm SIMD 的引擎——或插件无法
+  证实的查询（用量百分比、无界补集），按保守答案处理——就以 `simd = false`
+  编译应用的 `.rho` 导入，并用 INFO 日志点名起决定作用的查询；超出插件常见
+  子集（`defaults`、`not dead`、`dead`、带版本目标、`last N versions`、用量、
+  同样的规则；诊断普查与两页 spec 钉住 `E0213`。
+- **整数位内建与无符号视图**——编解码器与协议缺的位运算地基，以 `i32`/`i64`
+  接收者上的方法拼写，与 f32/f64 数学内建完全同型。`rotl(y)`/`rotr(y)` 旋转位
+  模式（各一条 `i32.rotl`/`i64.rotl`/`i32.rotr`/`i64.rotr` 指令）；`clz()`/
+  `ctz()`/`popcount()` 数前导零、尾部零与置位（各一条指令，按接收者自身宽度
+  作答——全零接收者答宽度本身）；`byteswap()` 反转接收者的字节（wasm 没有算
+  字节交换的指令，lowering 展开成固定的旋转加掩码对——六条指令，无分支、无
+  陷阱）；`udiv(y)`/`urem(y)` 把两个操作数都按无符号位模式做除法与取余（仅在
+  零除数时陷阱，带与有符号 `/`、`%` 相同的 file:line:col 陷阱记录——有符号的
+  `MIN / -1` 角落在无符号下不存在）；`shr_u(y)` 移入零，即无符号视图 `>>` 目前
+  只在 `byte` 上给的那半边。旋转与移位的计数按宽度取模（wasm 法则）：
+  `rotl(x, 32)` 是 `x`，`shr_u(x, 33)` 是 `shr_u(x, 1)`，负数计数按其二补余数
+  生效——每条方法的 `rho doc --builtins` 文档都写明，新套件逐字节钉住（发出的
+  操作码字节、计数取模的边缘、穿过真实引擎的陷阱记录），另加 21 条新
+  claimcheck 探针（每条内建每个宽度一条，加取模、零与对合法则）。`std/bits`
+  在其上长出无符号序层：`cmpU32`/`cmpU64`（按位模式给 -1/0/1，无符号比较运算
+  符落地前的 XOR 偏置仿真）与 `u32Decimal`/`u64Decimal`（经 `udiv`/`urem` 切分
+  的完整无符号十进制文本）——std/hash 序言描述手工构造的那两种拼写。静默回绕
+  的算术法则不动；`rho doc --builtins` 从编译器自己的表列出两个宽度的全部九条
+  方法。
+- 语言服务器的编辑器表面完成这一波：全文档语义高亮在 VS Code 里真正上色、
+  camelCase lint 旁新增两条风格 lint、以及推断类型的 inlay 提示。扩展清单现在
+  带着一份 `semanticTokenScopes` 映射，把图例里的每个 token 类型送到语法已在
+  用的 TextMate 作用域（`struct` → `entity.name.type.struct`、`enumMember` →
+  `constant.language.variant`、`parameter` → `variable.parameter`……），主题用
+  同一副嗓子给语义网格和语法上色；映射被钉死为恰好覆盖服务器的图例。语言
+  服务器的 lint 声部延续检查器停在 W0202 的警告段：W0204 点名计算出保留值又
+  丢弃的表达式语句（`n + n;`、`order.total;`）——语句位置的调用（收缩循环里的
+  `a.pop();`）、它们的 `?` 解包和裸常量填充保持安静，这些正是 lint 建立于其上
+  的惯用法；W0205 点名两个计算出来的浮点之间的 `==`/`!=`——rho 精确性代码刻意
+  写下的比较（`x == 0.0`、`x != x` 的 NaN 探针）保持安静，警告点名 epsilon 而
+  不提供修复。两者都经演练场共享的同一份分析以警告发布，从检查器的 `typeOf`
+  表在一次轻分配的游走里作答。新的 `textDocument/inlayHint` 能力在每个由检查
+  器推断注解的 `let` 后打印 `: T`（已注解、解构与延迟初始化的绑定本就带形状；
+  错误类型的初始化器什么也不提示），扩展注册 provider 并声明能力。真编辑器
+  冒烟测试新增一段：打开能编译的程序，断言 lint 警告的代码与指向运算符的
+  span，按服务器自己的图例解码语义 token 网格，并读出提示；spec/style.md 的
+  Enforcement 节陈述这两条法则与 lint 代码的连续分配。
 - **`std/case`** — 新单元，覆盖字节转换够不到的那些字母区的 Unicode 简单一对一
   大小写映射：Latin-1 补充区、Latin Extended-A 与 -B、希腊与科普特区、西里尔区
   （源区 U+00A0..U+024F、U+0370..U+03FF、U+0400..U+052F——394 对大写、405 对
@@ -1195,6 +1303,18 @@
   push 语义的值同一孪生穿过 LCG 展开的组存储、零/负边界、填充后追加、
   以及拒绝边：均匀常量、堆值、二次调用、span 写入或移动的边界、带守卫的
   循环体、非规范步长、第二个填充循环、非全新接收者）。
+- std 源代码在旧写法恰好是某个整数位内建的手工模仿之处，改用编译器的位内建
+  拼写：`std/bitset::count` 删去 SWAR 展开，每字一个 `popcount`；`std/hash`
+  的 CRC-32 表/寄存器步、CRC-64 的寄存器字节、XXH64 的 avalanche 移位与
+  SipHash 的轮旋转变成 `shr_u`/`rotl` 调用，移位-移位-或的辅助函数
+  （`xxhRotl`）随之消失——每个移位量都是 1..63 里的字面量，单指令形式处处
+  精确；`std/random` 的 splitmix64 异或移位、f64 抽取与 mulhi 的 32 位半积
+  变成 `shr_u`，xoshiro 输出旋转变成 `rotl`（两个移位-移位-或辅助都删了，
+  只剩一种拼写）；`bytesio`、`wav`、`image`、`inflate` 与 `base64` 的字节
+  写入器把过去的 `x >> k & 0xFF` 换成推入 `shr_u(k)` 抽取（每次存储只留低
+  8 位，字节完全相同）。摘要值、数据流与生成文件由现有套件钉住不变——
+  固定的 xoshiro 序列、XXH64/CRC-64 检查值、往返编解码——过去要多条指令
+  的习惯写法，如今 `popcount` 或 `shr_u` 就是一条 wasm 指令。
 - 站点上每一张可运行的 rho 代码卡都能在演练场打开，文档页读起来也像文档了。
   每张卡的标题条带着构建期生成的“在演练场运行”入口——guide、示例画廊、落地页
   导览、spec 与 std 的卡，外加 interop 的 vite 三文件项目组（组内每张卡打开整个

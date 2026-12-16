@@ -6,10 +6,14 @@
  *   // title: <display name>
  *   // expect: <what main() must return>
  *   // expect-print: <one line of expected stdout, repeated per line>
+ *   // externs: <space-separated extern namespaces the harness must supply>
  *
  * `expect-print` lines are optional. Together they state the program's whole
  * stdout: the compiled module must write exactly those lines, each terminated
- * by a newline, to file descriptor 1.
+ * by a newline, to file descriptor 1. `externs` is optional too: it names the
+ * extern namespaces a program declares itself (rather than through a std
+ * unit), and `tools/examples.test.mjs` binds each named namespace from its
+ * host-side function table before instantiating.
  *
  * `examples/*.rho` feed the playground, the website and the README;
  * `examples/bench/*.rho` feed the benchmark suite and the live benchmark on
@@ -29,7 +33,7 @@ export function parseExample(file, text) {
   const expectPrint = [];
   let rest = text;
   for (;;) {
-    const match = /^\/\/ (title|expect|expect-print): (.*)\n?/.exec(rest);
+    const match = /^\/\/ (title|expect|expect-print|externs): (.*)\n?/.exec(rest);
     if (!match) break;
     if (match[1] === "expect-print") {
       expectPrint.push(match[2].trim());
@@ -46,6 +50,7 @@ export function parseExample(file, text) {
     title: meta.title,
     expect: meta.expect,
     expectPrint: expectPrint.length > 0 ? expectPrint : undefined,
+    externs: meta.externs !== undefined ? meta.externs.split(/\s+/).filter((ns) => ns !== "") : undefined,
     text,
     program: rest.replace(/^\n/, ""),
   };

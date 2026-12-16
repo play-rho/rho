@@ -96,7 +96,7 @@ import {
   typeName,
   typesEqual,
 } from "./types.js";
-import { boundaryAbiValue, isObjectValue } from "./abi.js";
+import { boundaryAbiValue, isArrayValue, isObjectValue } from "./abi.js";
 import { KEYWORDS } from "./lexer.js";
 
 export interface TryInfo {
@@ -171,6 +171,7 @@ export interface BuiltinCallInfo {
   | "float_to_bits"
   | "float_from_bits"
   | "checked_arith"
+  | "int_bits"
   | "simd"
   | "simd_load"
   | "simd_store"
@@ -207,6 +208,8 @@ export interface BuiltinCallInfo {
   simdOver?: "array" | "bytes" | "array_unchecked" | "bytes_unchecked";
   /** For checked_arith: which checked method the call names (the `checked_` suffix). */
   arithOp?: CheckedArithOp;
+  /** For int_bits: which bit intrinsic / unsigned view the call names. */
+  intOp?: IntBitOp;
   /**
    * For assert / debug_assert / unreachable: the message text. The message
    * must be a compile-time string literal (checked here): the lowering puts
@@ -859,7 +862,7 @@ function exportSignatureDiagnostics(
           name,
           isV128(param.type)
             ? `takes a V128 parameter — the JavaScript/WebAssembly API cannot pass 128-bit vectors, so V128 never crosses the host boundary; keep it inside the module's own (non-pub) functions`
-            : `takes a '${typeName(param.type)}' parameter — exported parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes, Array[byte], structs, enums, Option and Result so far`,
+            : `takes a '${typeName(param.type)}' parameter — exported parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes, Array[byte], the typed scalar arrays (Array of i32, i64, f32, f64, bool or char), structs, enums, Option and Result so far`,
         ),
         param.nameSpan,
         "E0201",
@@ -879,7 +882,7 @@ function exportSignatureDiagnostics(
           name,
           isV128(returnType)
             ? `returns V128 — the JavaScript/WebAssembly API cannot pass 128-bit vectors, so V128 never crosses the host boundary; keep it inside the module's own (non-pub) functions`
-            : `returns '${typeName(returnType)}' — exported results support i32, i64, f32, f64, byte, bool, char, unit, string, Bytes, Array[byte], structs, enums, Option and Result so far`,
+            : `returns '${typeName(returnType)}' — exported results support i32, i64, f32, f64, byte, bool, char, unit, string, Bytes, Array[byte], the typed scalar arrays (Array of i32, i64, f32, f64, bool or char), structs, enums, Option and Result so far`,
         ),
         nameSpan,
         "E0201",
@@ -901,12 +904,14 @@ function exportSignatureDiagnostics(
  * result is a pointer the host allocated through the module's exported
  * `rho_abi_alloc` (0 reports allocation failure and the call site traps —
  * see wasm/abiwrappers.ts, wasm/emit.ts). The composite kinds (`struct`,
- * `enum`, `Option`, `Result`) cross on the EXPORT side (rho_abi v1) but stay
- * rejected here for now: an extern's composite parameter would hand the
- * host a borrow of a whole object tree and its composite result would ask
- * the host to build one — both valid future mappings, not yet wired through
- * the glue's import wrappers. Anything richer still (a tuple, a wider
- * array, a closure/fn-typed parameter) has no mapping layer to travel by.
+ * `enum`, `Option`, `Result`) and the typed scalar arrays (`Array[i32]` and
+ * friends) cross on the EXPORT side (rho_abi v1 / collections by copy) but
+ * stay rejected here for now: an extern's composite or array parameter would
+ * hand the host a borrow of a whole object tree (or of a slot-strided
+ * element buffer) and its result would ask the host to build one — both
+ * valid future mappings, not yet wired through the glue's import wrappers.
+ * Anything richer still (a tuple, an Array[string], a closure/fn-typed
+ * parameter) has no mapping layer to travel by.
  * Each diagnostic names the offending parameter (unlike the export wording,
  * which names only the type): an extern's params come from a signature the
  * author wrote, and the fix is per parameter.
@@ -921,14 +926,14 @@ function externSignatureDiagnostics(
   for (const param of params) {
     if (param.type.kind === "error") continue;
     const value = boundaryAbiValue(param.type);
-    const ok = value !== undefined && !isObjectValue(value);
+    const ok = value !== undefined && !isObjectValue(value) && !isArrayValue(value);
     if (!ok) {
       checker.error(
         externRestriction(
           name,
           isV128(param.type)
             ? `takes a V128 parameter ('${param.name}') — the JavaScript/WebAssembly API cannot pass 128-bit vectors, so V128 never crosses the host boundary; keep it inside the module's own functions`
-            : `takes a '${typeName(param.type)}' parameter ('${param.name}') — extern parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes and Array[byte] so far`,
+            : `takes a '${typeName(param.type)}' parameter ('${param.name}') — extern parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes and Array[byte] so far (the typed scalar arrays are export-side only)`,
         ),
         param.nameSpan,
         "E0202",
@@ -940,14 +945,17 @@ function externSignatureDiagnostics(
     // section simply omits it, which `boundaryAbiValue` does not cover).
     const value =
       returnType.kind === "prim" && returnType.name === "unit" ? undefined : boundaryAbiValue(returnType);
-    const ok = value === undefined ? returnType.kind === "prim" && returnType.name === "unit" : !isObjectValue(value);
+    const ok =
+      value === undefined
+        ? returnType.kind === "prim" && returnType.name === "unit"
+        : !isObjectValue(value) && !isArrayValue(value);
     if (!ok) {
       checker.error(
         externRestriction(
           name,
           isV128(returnType)
             ? `returns V128 — the JavaScript/WebAssembly API cannot pass 128-bit vectors, so V128 never crosses the host boundary; keep it inside the module's own functions`
-            : `returns '${typeName(returnType)}' — extern results support i32, i64, f32, f64, byte, bool, char, unit, string, Bytes and Array[byte] so far`,
+            : `returns '${typeName(returnType)}' — extern results support i32, i64, f32, f64, byte, bool, char, unit, string, Bytes and Array[byte] so far (the typed scalar arrays are export-side only)`,
         ),
         returnSpan,
         "E0202",
@@ -1300,6 +1308,18 @@ const BUILTIN_METHOD_NAMES = new Set([
   "checked_mul",
   "checked_div",
   "checked_rem",
+  // The integer bit intrinsics and unsigned views (INT_BIT_METHODS): each
+  // is one wasm instruction (byteswap: a fixed instruction-pair expansion),
+  // so there is no closure object to capture either.
+  "rotl",
+  "rotr",
+  "clz",
+  "ctz",
+  "popcount",
+  "byteswap",
+  "udiv",
+  "urem",
+  "shr_u",
   // The SIMD methods: each compiles to exactly one wasm SIMD instruction
   // (or one checked window load/store expansion), so there is no closure
   // object to capture.
@@ -1404,6 +1424,71 @@ const CHECKED_ARITH_OPS: ReadonlySet<string> = new Set([
   "checked_div",
   "checked_rem",
 ] as const);
+
+/**
+ * The internal lowering op names of the integer bit intrinsics (see
+ * INT_BIT_METHODS). `popcnt` is the IR spelling of the surface name
+ * `popcount` (the wasm instruction is `i32.popcnt`); every other name is
+ * the surface spelling verbatim.
+ */
+export type IntBitOp =
+  | "rotl"
+  | "rotr"
+  | "clz"
+  | "ctz"
+  | "popcount"
+  | "byteswap"
+  | "udiv"
+  | "urem"
+  | "shr_u";
+
+/**
+ * The i32/i64 bit intrinsics and unsigned views, keyed by surface method
+ * name, each with its argument count. Every name is ONE wasm instruction on
+ * the receiver's own width — except `byteswap`, which no wasm instruction
+ * computes (the lowering expands it into a fixed rotate-and-mask pair, six
+ * instructions, no branches and no traps; see `lowerBuiltinCall`). The laws
+ * each name pins (documented per method in builtins-doc.ts, exercised by
+ * tests and probes):
+ * - `rotl(y)` / `rotr(y)`: rotate the receiver's bit pattern by `y`. wasm
+ *   masks the count by the width (low 5 bits of an i32 count, low 6 of an
+ *   i64), so counts >= width wrap: `rotl(x, 32)` on i32 is `x`, and a
+ *   negative count rotates by its two's-complement residue. Never traps.
+ * - `clz()` / `ctz()`: leading / trailing zero count; an all-zero receiver
+ *   answers the width itself (32 / 64 — no undefined, unlike some ISAs).
+ * - `popcount()`: number of set bits (`0xFFFFFFFFi32.popcount()` is 32).
+ *   All three answer in the receiver's own width.
+ * - `byteswap()`: reverse the receiver's bytes (0x12345678 -> 0x78563412 on
+ *   i32). A pure bit permutation, never traps.
+ * - `udiv(y)` / `urem(y)`: divide / take the remainder with BOTH operands
+ *   read as unsigned bit patterns (a negative i32 behaves as 2^32 + x). The
+ *   silent-wrap law is NOT at stake here — the operator pair they mirror is
+ *   `/` and `%` — but the fault law is: both trap ONLY on a zero divisor
+ *   (with the same file:line:col trap record the signed operators fill);
+ *   the signed MIN / -1 corner does not exist unsigned.
+ * - `shr_u(y)`: shift the bit pattern right, zeros in — the unsigned view
+ *   the `>>` operator gives only on `byte`. Counts wrap by the width like
+ *   the rotates (wasm masks the count): `shr_u(x, 32)` on i32 is `x`, and
+ *   `shr_u(x, 33)` is `shr_u(x, 1)` — never a trap, never a widening.
+ *
+ * The receiver type is the argument type AND the result type: same width
+ * in, same width out (`5i64.rotl(1i32)` is a type error, not a widening).
+ * These are methods, exactly like the f32/f64 math intrinsics, because each
+ * is (at worst) a fixed handful of instructions with no runtime call, no
+ * allocation and no closure to capture — the placement law every
+ * one-instruction builtin follows.
+ */
+const INT_BIT_METHODS: ReadonlyMap<string, { op: IntBitOp; args: number }> = new Map([
+  ["rotl", { op: "rotl", args: 1 }],
+  ["rotr", { op: "rotr", args: 1 }],
+  ["clz", { op: "clz", args: 0 }],
+  ["ctz", { op: "ctz", args: 0 }],
+  ["popcount", { op: "popcount", args: 0 }],
+  ["byteswap", { op: "byteswap", args: 0 }],
+  ["udiv", { op: "udiv", args: 1 }],
+  ["urem", { op: "urem", args: 1 }],
+  ["shr_u", { op: "shr_u", args: 1 }],
+]);
 
 
 
@@ -1609,6 +1694,18 @@ class Checker {
   readonly flow = new AssignmentFlow();
   /** Set once a diagnostic was dropped because the list hit MAX_DIAGNOSTICS; read by checkModule to append the truncation note. */
   truncated = false;
+  /**
+   * The build's SIMD feature gate (EmitOptions.simd, default on): when false,
+   * every SIMD builtin call — the V128 arithmetic methods, the splats and the
+   * window loads/stores — is rejected with E0213 at its call site, so a
+   * profile that turns the surface off cannot be defeated by program code.
+   * A pure check-time gate: no emit-time rewrite exists to strip v128 ops.
+   */
+  readonly simdDisabled: boolean;
+
+  constructor(opts?: { simdDisabled?: boolean }) {
+    this.simdDisabled = opts?.simdDisabled === true;
+  }
 
   error(message: string, span: Span, code = "E0200"): void {
     if (this.diagnostics.length >= MAX_DIAGNOSTICS) {
@@ -1624,6 +1721,25 @@ class Checker {
       return;
     }
     this.diagnostics.push(makeWarning(message, span, code));
+  }
+
+  /**
+   * The simd-off build gate, shared by every SIMD surface entry (the V128
+   * arithmetic methods, the splats, and the window loads/stores over
+   * Array/Bytes): when the build disabled the surface, the call is rejected
+   * here with the pointed E0213 diagnostic and the receiver's arguments are
+   * still checked so the report keeps flowing. Returns true when the gate
+   * fired; the caller then stops resolving the method.
+   */
+  private simdGateFired(methodName: string, expr: CallExpr): boolean {
+    if (!this.simdDisabled) return false;
+    this.error(
+      `SIMD method '${methodName}' is disabled by this build (the 'simd' feature is off) — a build with simd = false rejects every SIMD builtin call; drop the call, or build with simd enabled`,
+      expr.span,
+      "E0213",
+    );
+    for (const a of expr.args) this.checkExpr(a, undefined);
+    return true;
   }
 
   /** Name spans the naming lint already reported (one warning per declaration). */
@@ -5553,6 +5669,7 @@ class Checker {
       // element access with the window's width (`i + 4 <= len`), and the
       // ordinary range analysis elides the check where a loop proves it.
       if (SIMD_ARRAY_METHODS.has(methodName)) {
+        if (this.simdGateFired(methodName, expr)) return { kind: "error" };
         const shape = SIMD_ARRAY_METHODS.get(methodName)!;
         const elem = recvType.elem;
         const wantElem = shape.lanes === "f32x4" ? "f32" : "i32";
@@ -5637,6 +5754,7 @@ class Checker {
       // window of four f32 or four i32 lanes. Bounds-checked like byte
       // access with the window's width (`b + 16 <= len`).
       if (SIMD_BYTES_METHODS.has(methodName)) {
+        if (this.simdGateFired(methodName, expr)) return { kind: "error" };
         const shape = SIMD_BYTES_METHODS.get(methodName)!;
         const idx = this.checkExpr(expr.args[0]!, this.ctx.i32);
         this.unify(idx, this.ctx.i32, expr.args[0]!.span, `Bytes.${methodName} byte index`);
@@ -5835,6 +5953,30 @@ class Checker {
         });
         return optType;
       }
+      // The bit intrinsics and unsigned views (INT_BIT_METHODS for the laws):
+      // same shape as checked_arith — the receiver's width types the argument
+      // AND the result, so a cross-width call is a type error, never a silent
+      // widening. udiv/urem are the only trapping members (zero divisor,
+      // exactly like the signed `/` and `%`); everything else is a pure bit
+      // computation that cannot fault.
+      const bitShape = INT_BIT_METHODS.get(methodName);
+      if (bitShape !== undefined) {
+        if (expr.args.length !== bitShape.args) {
+          this.error(
+            `int method '${methodName}' expects ${bitShape.args} argument(s), found ${expr.args.length}`,
+            expr.span,
+            "E0206",
+          );
+          for (const a of expr.args) this.checkExpr(a, undefined);
+          return { kind: "error" };
+        }
+        if (bitShape.args === 1) {
+          const at = this.checkExpr(expr.args[0]!, recvType);
+          this.unify(at, recvType, expr.args[0]!.span, `int method '${methodName}' argument`);
+        }
+        this.builtinCalls.set(expr, { kind: "int_bits", isMethod: true, intOp: bitShape.op, argType: recvType });
+        return recvType;
+      }
     }
 
     // The SIMD surface (see SimdOp for the laws each name pins). Every method
@@ -5846,6 +5988,7 @@ class Checker {
       const i32Op = f32Op === undefined ? I32X4_V128_METHODS.get(methodName) : undefined;
       const op = f32Op ?? i32Op;
       if (op !== undefined) {
+        if (this.simdGateFired(methodName, expr)) return { kind: "error" };
         const lanes: SimdLanes = f32Op !== undefined ? "f32x4" : "i32x4";
         const isExtract = op === "f32x4ExtractLane" || op === "i32x4ExtractLane";
         const isReplace = op === "f32x4ReplaceLane" || op === "i32x4ReplaceLane";
@@ -5897,6 +6040,7 @@ class Checker {
       (recvType.name === "f32" || recvType.name === "i32") &&
       SIMD_SPLAT_METHODS.has(methodName)
     ) {
+      if (this.simdGateFired(methodName, expr)) return { kind: "error" };
       const splat = SIMD_SPLAT_METHODS.get(methodName)!;
       const lanesOfReceiver = recvType.name === "f32" ? "f32x4" : "i32x4";
       if (splat.lanes !== lanesOfReceiver) {
@@ -9602,8 +9746,9 @@ function walkBodyTypeExprs(node: unknown, visit: (te: TypeExpr) => void): void {
 export function checkModule(
   module: Module,
   parseDiagnostics: Diagnostic[] = [],
+  opts?: { simdDisabled?: boolean },
 ): CheckResult {
-  const checker = new Checker();
+  const checker = new Checker(opts);
   checker.diagnostics.push(...parseDiagnostics);
 
   // `pub` currently marks one thing: an exported top-level function. On any

@@ -131,6 +131,27 @@ through `rho build --web`.
   carries the suggested spelling, and the editor's rename quick fix
   applies it across the file. Like the other lints it never fails a
   compile — the name works, reported rather than rejected.
+- A value a statement computes and drops is checked by the language
+  server's lint, warning `W0204`: an expression statement whose value is
+  neither `unit` nor a call's result (`1 + 2;`, `n;`, `order.total;`) —
+  a value no call produced, so nothing else can ever read it. A call (or
+  a `?` unwrap of one) in statement position stays silent: acting through
+  side effects and ignoring the return is the language's own idiom
+  (`a.pop();` in a shrink loop), and a bare constant statement (`0;`) is
+  a no-op filler, not a lost value. The explicit discard spelling —
+  `let _ = expr;` — is the fix the warning names. Like the other lints
+  it never fails a compile — the value was dropped, reported rather than
+  rejected.
+- Exact equality between two computed floats is checked by the language
+  server's lint, warning `W0205`: `==` or `!=` whose operands are both
+  computed `f32`/`f64` values — two numbers rounding built on separate
+  paths, where exact equality almost never holds. rho's deliberate exact
+  comparisons stay quiet: a written constant anchors one side (`x == 0.0`,
+  `v == 1.0 / 0.0` — exact by construction), and the self-comparison
+  `x != x` is the NaN probe. The warning names an epsilon comparison and
+  offers no quick fix — the right epsilon is the program's own decision.
+  Like the other lints it never fails a compile — the comparison runs,
+  reported rather than rejected.
 - Diagnostic codes are allocated in blocks, append-only per family, no
   gaps: the lexer owns `E0001`–`E0009` (top `E0009`; `E0008` inside the
   block is the phase-wide report-limit note, not a family), the parser
@@ -139,11 +160,16 @@ through `rho build --web`.
   (top `E0212`), emit owns `E0900` (the internal RC balance tripwire —
   runtime failures are wasm traps and carry no codes), the checker's
   warnings own `W0200`–`W0202` (top `W0202`), and the language server's
-  lint voice continues the warnings at `W0203`. A new family takes the
-  next unallocated number in its phase's block — never a skipped number,
-  never a re-use; a block that fills to the next hundreds boundary opens
-  the next one (`E0900` did for emit) and this allocation moves with it.
-  Two census tests keep the law: the compiler's table, spec/overview.md's
-  Diagnostics section and the site's spec page must name exactly the
-  allocated codes, and the language server's own lint codes must start
-  where the compiler's warning block ends.
+  lint voice continues the warnings at `W0203` (camelCase spelling),
+  `W0204` (discarded results) and `W0205` (float equality). A new family
+  takes the next unallocated number in its phase's block — never a
+  skipped number, never a re-use; a block that fills to the next hundreds
+  boundary opens the next one (`E0900` did for emit) and this allocation
+  moves with it. Two census tests keep the law: the compiler's table,
+  spec/overview.md's Diagnostics section and the site's spec page must
+  name exactly the allocated codes, and the language server's own lint
+  codes must start where the compiler's warning block ends.
+- Shadowing is not a defect: an inner binding may reuse an outer name
+  (`let x = 1; let x = x + 1;`), and no lint speaks against it — a
+  shadow is one more immutable step in the same story, which rho's
+  single-assignment habits prefer.

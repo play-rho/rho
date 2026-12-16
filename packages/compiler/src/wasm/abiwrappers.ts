@@ -9,19 +9,24 @@
  *   rho_abi_alloc(len: i32, kind: i32) -> ptr
  *
  * `kind` is the `rho_abi` section's own value-kind code (1 string, 2 Bytes,
- * 3 Array[byte]): code 1 yields the string-shaped object every rho string
+ * 3 Array[byte], 8..13 the typed scalar arrays Array[i32], Array[i64],
+ * Array[f32], Array[f64], Array[bool], Array[char]): code 1 yields the
+ * string-shaped object every rho string
  * uses (payload inline at +20, strong RC 1, len/cap = len); code 2 yields a
  * fresh Bytes object (24 bytes, len/cap in bytes, an indirect data buffer at
  * +20 sized `max(len, 8)` and zeroed by the allocator, byte-packed the way
  * every Bytes object is); code 3 yields a fresh Array[byte] object under the
  * generic array law — 24 bytes, len/cap in ELEMENTS, an indirect data buffer
- * at +20 sized `4 * max(len, 4)` (4-byte word slots, element i at data+4*i,
- * zeroed by the allocator) — so the module receives a READY object of the
- * kind its signature names, with no adapter standing between the host and
- * the export, for parameters or for results, and every rich value is one
+ * at +20 sized `max(len, 4)` byte-packed slots, element i at data+i, zeroed
+ * by the allocator; codes 8..13 yield the typed scalar arrays under the same
+ * law with the kind's slot width — 4-byte word slots for i32/f32/bool/char,
+ * 8-byte slots for i64/f64, element i at data + width*i, len/cap in
+ * ELEMENTS, zeroed by the allocator — so the module receives a READY object
+ * of the kind its signature names, with no adapter standing between the host
+ * and the export, for parameters or for results, and every rich value is one
  * i32: the pointer. The host writes the payload after allocating: at ptr+20
- * for a string, byte-packed through the data pointer at +20 for a Bytes
- * kind, scattered at the 4-byte element stride for an Array[byte] kind. The
+ * for a string, byte-packed through the data pointer at +20 for the byte
+ * kinds, at the kind's slot stride for the typed arrays. The
  * release side is the runtime's own `rho_drop`, exported under the boundary
  * name `rho_abi_free(ptr)` (wasm exports one function under many names).
  *
@@ -93,6 +98,8 @@ const OP_I32_ADD = 0x6a;
 const OP_I32_EQ = 0x46;
 const OP_I32_GE_U = 0x4f;
 const OP_I32_SHL = 0x74;
+const OP_I32_OR = 0x72;
+const OP_I32_MUL = 0x6c;
 const OP_SELECT = 0x1b;
 
 /** Heap object layout offsets for strings and Bytes/Array objects (ir.ts). */
@@ -104,6 +111,8 @@ const STR_DATA_OFFSET = 20;
 const KIND_STRING = 1;
 const KIND_BYTES = 2;
 const KIND_ARRAY_BYTE = 3;
+const KIND_ARRAY_I64 = 9;
+const KIND_ARRAY_F64 = 11;
 
 // Tiny emitters for the moves the body spells most.
 const get = (w: ByteWriter, i: number): void => void w.byte(OP_LOCAL_GET).u32(i);
@@ -154,21 +163,32 @@ export function emitRhoAbiAllocObjBody(indexOf: (name: string) => number): Uint8
  * own shape — `max(len, 4)` element slots of one byte each (`rho_array_new1`
  * starts at four bytes), the length and capacity fields in elements, the
  * payload behind the data pointer at +20 with element i at data + i, the
- * same packing the module's own byte arrays use. `rho_drop` recycles every
- * shape without a special case: the sizes match what the module's own
- * allocations of the same kinds use.
+ * same packing the module's own byte arrays use. Kinds 8..13 yield the
+ * typed scalar arrays (`Array[i32]`, `Array[i64]`, `Array[f32]`,
+ * `Array[f64]`, `Array[bool]`, `Array[char]`) under the shared scalar-array
+ * tag the module's own word-slot arrays carry: `max(len, 4)` element slots
+ * (`rho_array_new`'s starter capacity) of the kind's slot width — 4 bytes
+ * for the word-slot kinds i32/f32/bool/char, 8 bytes for the wide kinds
+ * i64/f64 — element i at data + width*i, zeroed by the allocator, the
+ * length and capacity in ELEMENTS, so a drop recycles the buffer exactly
+ * the way it recycles the module's own arrays (wide buffers state cap * 4,
+ * at or below the block's true capacity, per the free-list law). A host
+ * fills element i at data + width*i through the data pointer at obj+20.
+ * `rho_drop` recycles every shape without a special case: the sizes match
+ * what the module's own allocations of the same kinds use.
  */
 export function emitRhoAbiAllocBody(indexOf: (name: string) => number): Uint8Array {
   // params: 0 = len, 1 = kind; locals: 2 = obj, 3 = data, 4 = cap bytes,
-  // 5 = cap (bytes for kind 2, element slots for kind 3)
+  // 5 = cap (bytes for kind 2, element slots for the array kinds),
+  // 6 = stride (bytes per element slot).
   const w = new ByteWriter();
   w.raw(encodeLocals([ValType.I32, ValType.I32, ValType.I32, ValType.I32, ValType.I32]));
 
   // if kind == KIND_STRING: the string path — the same shape and size class
   // every heap string has (rho_alloc(20 + len, tag 0), len/cap = len).
-  // Otherwise the buffer path (kinds 2 and 3): a fresh collection object of
-  // the exact shape the boundary kind's own constructor builds.
-  // tag = kind == ARRAY_BYTE ? ARRAY : BYTES; obj = rho_alloc(24, tag)
+  // Otherwise the buffer path (kinds 2, 3 and the typed arrays): a fresh
+  // collection object of the exact shape the boundary kind's own
+  // constructor builds.
   get(w, 1);
   cst(w, KIND_STRING);
   w.byte(OP_I32_EQ);
@@ -187,41 +207,82 @@ export function emitRhoAbiAllocBody(indexOf: (name: string) => number): Uint8Arr
   get(w, 0);
   w.byte(OP_I32_STORE).u32(2).u32(CAP_OFFSET);
   w.byte(OP_ELSE);
-  // tag = kind == ARRAY_BYTE ? ARRAY : BYTES; obj = rho_alloc(24, tag)
-  // (select keeps the first arm when the condition holds.)
+  // tag = kind == BYTES ? BYTES : kind == ARRAY_BYTE ? ARRAY_BYTE : ARRAY —
+  // the typed scalar arrays carry the same tag the module's own word-slot
+  // arrays do (wide-slot i64/f64 arrays carry it too; the disposal walk
+  // recycles their buffers understated, per the free-list law). The two
+  // selects chain [24, tag] for rho_alloc(24, tag).
   cst(w, 24);
-  cst(w, ARRAY_BYTE_TYPE_TAG);
   cst(w, BYTES_TYPE_TAG);
+  cst(w, ARRAY_BYTE_TYPE_TAG);
+  cst(w, ARRAY_TYPE_TAG);
   get(w, 1);
   cst(w, KIND_ARRAY_BYTE);
+  w.byte(OP_I32_EQ);
+  w.byte(OP_SELECT);
+  get(w, 1);
+  cst(w, KIND_BYTES);
   w.byte(OP_I32_EQ);
   w.byte(OP_SELECT);
   w.byte(OP_CALL).u32(indexOf("rho_alloc"));
   set(w, 2);
-  // cap = kind == ARRAY_BYTE ? max(len, 4) : max(len, 8) — never smaller
-  // than the shape the kind's own constructor starts with (cap is ELEMENT
-  // slots for the array kinds, bytes for Bytes; their first growth doubles
-  // from there).
-  get(w, 0);
-  cst(w, 4);
-  get(w, 0);
-  cst(w, 4);
-  w.byte(OP_I32_GE_U);
-  w.byte(OP_SELECT);
-  get(w, 0);
+  // stride = (kind == ARRAY_I64 || kind == ARRAY_F64) ? 8
+  //        : (kind == BYTES || kind == ARRAY_BYTE) ? 1 : 4 — bytes per
+  // element slot: the byte kinds are byte-packed, the word-slot array kinds
+  // (i32, f32, bool, char) ride 4-byte slots, the wide kinds 8.
+  get(w, 1);
+  cst(w, KIND_ARRAY_I64);
+  w.byte(OP_I32_EQ);
+  get(w, 1);
+  cst(w, KIND_ARRAY_F64);
+  w.byte(OP_I32_EQ);
+  w.byte(OP_I32_OR);
+  w.byte(OP_IF).byte(0x7f);
   cst(w, 8);
-  get(w, 0);
-  cst(w, 8);
-  w.byte(OP_I32_GE_U);
-  w.byte(OP_SELECT);
+  w.byte(OP_ELSE);
+  get(w, 1);
+  cst(w, KIND_BYTES);
+  w.byte(OP_I32_EQ);
   get(w, 1);
   cst(w, KIND_ARRAY_BYTE);
   w.byte(OP_I32_EQ);
+  w.byte(OP_I32_OR);
+  w.byte(OP_IF).byte(0x7f);
+  cst(w, 1);
+  w.byte(OP_ELSE);
+  cst(w, 4);
+  w.byte(OP_END);
+  w.byte(OP_END);
+  set(w, 6);
+  // cap = kind == BYTES ? max(len, 8) : max(len, 4) — never smaller than
+  // the shape the kind's own constructor starts with (cap is ELEMENT slots
+  // for the array kinds, bytes for Bytes; their first growth doubles from
+  // there).
+  get(w, 1);
+  cst(w, KIND_BYTES);
+  w.byte(OP_I32_EQ);
+  w.byte(OP_IF).byte(0x7f);
+  get(w, 0);
+  cst(w, 8);
+  get(w, 0);
+  cst(w, 8);
+  w.byte(OP_I32_GE_U);
   w.byte(OP_SELECT);
+  w.byte(OP_ELSE);
+  get(w, 0);
+  cst(w, 4);
+  get(w, 0);
+  cst(w, 4);
+  w.byte(OP_I32_GE_U);
+  w.byte(OP_SELECT);
+  w.byte(OP_END);
   set(w, 5);
-  // capBytes = cap for both byte kinds: Array[byte] is byte-packed (one
-  // byte per element slot), Bytes is byte-packed by law.
+  // capBytes = cap * stride (Bytes and Array[byte] are byte-packed —
+  // stride 1 —, the word-slot array kinds ride 4-byte slots, the wide
+  // kinds 8-byte slots).
   get(w, 5);
+  get(w, 6);
+  w.byte(OP_I32_MUL);
   set(w, 4);
   // data = rho_raw_alloc(capBytes)
   get(w, 4);
