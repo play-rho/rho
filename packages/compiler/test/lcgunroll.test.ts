@@ -117,6 +117,60 @@ function storeCallCount(ir: NonNullable<ReturnType<typeof compile>["ir"]>): numb
 }
 
 describe("lcg: the shape and the refusals", () => {
+  // Coverage gap (edge: nonzero loop boundary): every differential case above
+  // starts the COUNTER at 0, so the grouped bound's offset form
+  // (`start + ((n - start) & -4)`, the `start !== 0` arm) never ran. A counter
+  // starting at 4 drives it; the exactness law holds the same way — the run
+  // must match the ring model, and the shape must still group.
+  const counterStartProg = (a: number, c: number, cstart: number, n: number): string => `fn run(n: i32) -> i64 {
+  let mut buf: Array[byte] = array_new();
+  let mut i = 0;
+  while i < n { buf.push(0); i += 1; }
+  let mut state: i32 = 1;
+  let mut i2 = ${cstart};
+  while i2 < n {
+    state = state * ${a} + ${c};
+    buf.set(i2, (state >> 16 & 255) as byte);
+    i2 += 1;
+  }
+  let mut s: i64 = 0;
+  let mut j = 0;
+  while j < n { s += buf.get(j) as i64; j += 1; }
+  s * 1000003i64 + state as i64 + j as i64
+}
+fn main() -> i32 {
+  println("\${run(${n})}");
+  return 0;
+}`;
+
+  /** The ring model over a counter that starts at `cstart`. */
+  function modelCounterStart(a: number, c: number, cstart: number, n: number): string {
+    let s = 1 | 0;
+    let sum = 0;
+    for (let i = cstart; i < Math.max(0, n); i++) {
+      s = (Math.imul(s, a | 0) + (c | 0)) | 0;
+      sum += (s >> 16) & 255;
+    }
+    const s64 = BigInt.asIntN(64, BigInt(sum) * 1000003n + BigInt(s) + BigInt(Math.max(0, n)));
+    return s64.toString();
+  }
+
+  it("a counter starting at 4 still groups and matches the model (edge: nonzero start)", async () => {
+    const { printed, live } = await runMain(counterStartProg(1664525, 1013904223, 4, 20));
+    assert.equal(live, 0, "leaked objects");
+    assert.equal(printed.trim(), modelCounterStart(1664525, 1013904223, 4, 20));
+    // 4 group clones + 1 tail: the nonzero start took the offset grouped bound.
+    const result = compile(counterStartProg(1664525, 1013904223, 4, 20));
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    assert.equal(storeCallCount(result.ir!), 5);
+  });
+
+  it("a counter starting at 4 with fewer than a group left matches the model (edge: start past the tail)", async () => {
+    const { printed, live } = await runMain(counterStartProg(1664525, 1013904223, 4, 6));
+    assert.equal(live, 0, "leaked objects");
+    assert.equal(printed.trim(), modelCounterStart(1664525, 1013904223, 4, 6));
+  });
+
   it("the fill loop becomes a 4x group plus a tail", () => {
     const result = compile(fillProg(1664525, 1013904223, 123456789, 100));
     assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
