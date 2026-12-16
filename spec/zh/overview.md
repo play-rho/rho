@@ -669,12 +669,17 @@ impl Add for Vec2 {
   报告。泛型函数按使用点单态化，跨越模块边界。
 - 只有**根文件拥有 `main`**；没有 `main` 的库模块保持合法。
 - `rho build`、`rho check` 与 `rho run` 从磁盘解析导入，相对输入文件；
-  语言服务器对打开的文件尽力解析，其 go-to-definition 跟随限定引用
-  进入被导入文件。重命名与查找引用
+  语言服务器按同一项目法则解析打开的文件（严格清单扫描器与 CLI
+  加载器互为漂移测试），其 go-to-definition 跟随限定引用
+  进入被导入文件与依赖根目录。重命名与查找引用
   （`textDocument/prepareRename`、`textDocument/rename`、
-  `textDocument/references`）与整篇文档格式化
-  （`textDocument/formatting`）只在打开的文档内解析。playground 编译
-  单个源字符串，因此多文件程序是 CLI 与 LSP 的功能。
+  `textDocument/references`）跨越整个项目：反向导入索引找出导入
+  当前文件的那些文件，重命名一个导出项会通过一次工作区编辑更新其
+  导入者，references 列出反向引用点，工作区符号搜索覆盖索引中的
+  文件（无论编辑器是否打开）。整篇文档格式化
+  （`textDocument/formatting`）仍只在打开的文档内。playground 同样
+  编译多文件项目——示例下拉以多标签页项目打开它们，声明了导入的
+  源码按项目路径编译。
 
 ### 路径依赖
 

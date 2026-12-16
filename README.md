@@ -634,9 +634,10 @@ program, and the one `rho build --lib` command in the library's manifest comment
 Works today:
 
 - Functions with typed parameters, recursion and early `return`; monomorphic
-  self-recursive generic functions compile, and a runaway call overflows the stack at
-  run time — the depth limit is the embedder's (Node.js overflows near 7,000 frames;
-  wasmtime traps near 32,750)
+  self-recursive generic functions compile, and a runaway call overflows at run time —
+  rho's own call-depth check traps as `call depth overflow (limit 5000, depth 5001)`
+  naming the function whose entry overflowed (the default limit and its `depth-limit`
+  override are described with the other located failures below)
 - `let`, `let mut`, assignment and every compound assignment: `+=`, `-=`, `*=`, `/=`, `%=`,
   `&=`, `|=`, `^=`, `<<=`, `>>=`
 - `if`, `else if`, `else` and block expressions
@@ -876,8 +877,10 @@ What is not guaranteed — the honest edges:
 - **A trapped exported call leaves the instance reusable but never pristine.**
   See the instance contract above: the record stays pending and the trapped
   call's objects stay stranded for the life of the instance.
-- **Integers wrap silently on overflow.** There is no checked, wrapping or
-  saturating form yet.
+- **Integers wrap silently on overflow.** The raw operators wrap; the opt-in forms
+  exist — the `checked_add`/`checked_sub`/`checked_mul`/`checked_div`/`checked_rem`
+  methods on `i32`/`i64` answering `Option[T]`, and `std/checked`'s wrapping and
+  saturating families — but nothing turns the silent wrap off by default.
 
 ## Get started
 
@@ -1074,8 +1077,10 @@ read/write classified where provable), references, rename (with `prepareRename`)
 whole-document
 formatting. Go to definition crosses imports: a qualified reference
 (`vector::Item`, the module segment, or the import line itself) opens the imported file at
-the declaration. Rename and references work within the open document: a module-qualified
-name reports as not renamable instead of half-renaming. Formatting follows the same
+the declaration. Rename and references cross the project: a reverse-import index finds
+the files that import the open one, so renaming an exported item updates its importers
+through one workspace edit, references list the reverse sites, and workspace symbol
+search covers indexed files no editor has open. Formatting follows the same
 contract as `rho fmt`: a comment the formatter cannot place leaves the text untouched.
 It speaks JSON-RPC over stdio and has no runtime dependencies. The pure
 analysis behind hover, completion, document symbols, references, rename and diagnostics
@@ -1087,7 +1092,7 @@ playground imports the same module, so the browser editor and the server cannot 
 
 ### The standard library
 
-`std/` is 30 units of production rho — ~17,350 lines, every public
+`std/` is 34 units of verified rho — ~20,470 lines, every public
 function tested through the real compiler by a driver in `std/tests/`
 whose exact stdout `tools/std.test.mjs` asserts, against values
 recomputed independently in JavaScript (BigInt for i64, bit views for
@@ -1097,8 +1102,11 @@ ends its header with a `// version:` line and a determinism statement.
 
 | Unit | Lines | What it is |
 | --- | --- | --- |
-| `inflate` | ~1,800 | the complete DEFLATE codec: decompression (RFC 1951: stored, fixed and dynamic Huffman, LZ77) with zlib (RFC 1950, Adler-32) and gzip (RFC 1952, CRC-32 + ISIZE) wrappers and strict positioned errors, plus compression — a greedy LZ77 hash-chain matcher feeding stored, fixed- and dynamic-Huffman encodings, best-of size law, wired into the PNG encoder || `json` | ~2,000 | The JSON tree, exact number law, canonical serializer, structural equality, positioned errors |
+| `inflate` | ~1,800 | the complete DEFLATE codec: decompression (RFC 1951: stored, fixed and dynamic Huffman, LZ77) with zlib (RFC 1950, Adler-32) and gzip (RFC 1952, CRC-32 + ISIZE) wrappers and strict positioned errors, plus compression — a greedy LZ77 hash-chain matcher feeding stored, fixed- and dynamic-Huffman encodings, best-of size law, wired into the PNG encoder |
+| `image` | ~1,020 | PNG and PPM images in pure rho: `decodePng` (bit depth 8 — gray, gray+alpha, RGB, RGBA, palette — all five de-filter steps, CRC-32 verified, IDATs inflated through `std/inflate`) and `encodePng` (the unit's own LZ77/Huffman DEFLATE), `readPpm`/`writePpm`, and the pixel ops `toGray`/`resizeBilinear`/`crop`/`flipH`/`flipV`/`convolve3x3` |
+| `json` | ~2,000 | The JSON tree, exact number law, canonical serializer, structural equality, positioned errors |
 | `math` | ~1,390 | exp/ln/log/pow/sin/cos/tan/asin/acos/atan/atan2/sqrt, the hyperbolic family (expm1/sinh/cosh/tanh), and an exact-significand fmod in pure rho (fdlibm-family algorithms), validated against the host libm with stated ulp bounds |
+| `simd` | ~200 | total one-line wrappers over the language's `V128` vector ops: the f32x4 arithmetic family, i32x4 add/sub/mul, the lane-blind and/or/xor, and the window load/store pairs (checked and `+Unchecked`) over `Array[f32]`, `Array[i32]` and `Bytes` |
 | `parse` | ~970 | `parseI32`/`parseI64` (radix-aware) and `parseF64` — bit-exact decimal-to-double |
 | `ini` | ~850 | INI parser and writers, last-value-wins, round-trip fixed point |
 | `csv` | ~590 | RFC 4180-shaped parser over byte ranges, strict positioned errors |
@@ -1160,7 +1168,7 @@ commands.
 | `@play-rho/playground` | `packages/playground` | Runner, highlighter, editor, share links and the language services (completions, hover, outline) for the playground | Tested |
 | `@play-rho/vite-plugin` | `packages/vite-plugin` | Import `.rho` files directly in a vite app: compiled at build time, emitted as a wasm asset, typed by a generated `.d.ts` | Tested |
 | `rho` | `packages/vscode` | VS Code extension: syntax highlighting and a language-server client | Headless tests against the real language server plus a real-host smoke test (`pnpm --filter rho smoke`); not on the Marketplace |
-| `@play-rho/site` | `packages/site` | The website: landing page and playground | Tested in headless Chrome |
+| `@play-rho/site` | `packages/site` | The website: landing, playground, guide, spec, style, interop, examples, std reference, api and changelog pages, plus `/bench` | Tested in headless Chrome |
 
 ## Benchmarks
 
@@ -1174,19 +1182,27 @@ the module size, the time to instantiate and run it in Node.js, the value `main(
 and the number of heap objects still alive afterwards, which is always 0. With `wasmtime` on
 your `PATH` it also times each module there.
 
+The performance lab behind the website's benchmark page is separate: `pnpm bench` runs
+`lab/run.mjs` over the kernel suite (mandel, fir, luma, fnv — each written three times,
+in rho, in Rust and in JavaScript, with agreeing checksums) and rewrites
+`lab/results/baseline.json`, the committed record the site build renders with its
+measured-at date and method.
+
 ## Repository layout
 
 ```
 examples/          Showcased rho programs; examples/bench/ holds the benchmarks, examples/geometry/ a whole multi-file project (manifest, modules, path dependency)
-demo/              Production tools written in rho (see "Written in rho")
+demo/              Verified command-line tools written in rho (see "Written in rho")
+std/               The standard library: importable units the toolchain ships as the builtin `std` dependency
 packages/compiler  The compiler
 packages/cli       The rho command
 packages/lsp       The language server
 packages/playground  Playground building blocks
 packages/vite-plugin  vite plugin: compile `.rho` imports at build time
 packages/vscode    VS Code extension
-packages/site      Website (landing page and playground), published to GitHub Pages
+packages/site      Website, published to GitHub Pages
 bench/             Benchmark runner
+lab/               The performance lab: the kernel suite in rho/Rust/JavaScript, `pnpm bench`, results in lab/results/
 tools/             Shared build helpers and the tests for examples/, demo/ and this file
 spec/              Language overview
 ```
