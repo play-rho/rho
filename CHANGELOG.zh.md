@@ -39,11 +39,25 @@
   证实的查询（用量百分比、无界补集），按保守答案处理——就以 `simd = false`
   编译应用的 `.rho` 导入，并用 INFO 日志点名起决定作用的查询；超出插件常见
   子集（`defaults`、`not dead`、`dead`、带版本目标、`last N versions`、用量、
-  `since <year>`、`<browser> ESR`）的查询是诚实的构建错误并点名查询，
-  `rhoPlugin({ simd: ... })` 永远优先。`debug` 键编译此前仅在 API 层的
-  `debug_assert` 检查（EmitOptions.debug）。指南新增 Build profiles 一节
-  （英文与简体中文），含示例、矩阵表与 browserslist 法则；`rho --help` 写明
   同样的规则；诊断普查与两页 spec 钉住 `E0213`。
+- 语言服务器的编辑器表面完成这一波：全文档语义高亮在 VS Code 里真正上色、
+  camelCase lint 旁新增两条风格 lint、以及推断类型的 inlay 提示。扩展清单现在
+  带着一份 `semanticTokenScopes` 映射，把图例里的每个 token 类型送到语法已在
+  用的 TextMate 作用域（`struct` → `entity.name.type.struct`、`enumMember` →
+  `constant.language.variant`、`parameter` → `variable.parameter`……），主题用
+  同一副嗓子给语义网格和语法上色；映射被钉死为恰好覆盖服务器的图例。语言
+  服务器的 lint 声部延续检查器停在 W0202 的警告段：W0204 点名计算出保留值又
+  丢弃的表达式语句（`n + n;`、`order.total;`）——语句位置的调用（收缩循环里的
+  `a.pop();`）、它们的 `?` 解包和裸常量填充保持安静，这些正是 lint 建立于其上
+  的惯用法；W0205 点名两个计算出来的浮点之间的 `==`/`!=`——rho 精确性代码刻意
+  写下的比较（`x == 0.0`、`x != x` 的 NaN 探针）保持安静，警告点名 epsilon 而
+  不提供修复。两者都经演练场共享的同一份分析以警告发布，从检查器的 `typeOf`
+  表在一次轻分配的游走里作答。新的 `textDocument/inlayHint` 能力在每个由检查
+  器推断注解的 `let` 后打印 `: T`（已注解、解构与延迟初始化的绑定本就带形状；
+  错误类型的初始化器什么也不提示），扩展注册 provider 并声明能力。真编辑器
+  冒烟测试新增一段：打开能编译的程序，断言 lint 警告的代码与指向运算符的
+  span，按服务器自己的图例解码语义 token 网格，并读出提示；spec/style.md 的
+  Enforcement 节陈述这两条法则与 lint 代码的连续分配。
 - **`std/case`** — 新单元，覆盖字节转换够不到的那些字母区的 Unicode 简单一对一
   大小写映射：Latin-1 补充区、Latin Extended-A 与 -B、希腊与科普特区、西里尔区
   （源区 U+00A0..U+024F、U+0370..U+03FF、U+0400..U+052F——394 对大写、405 对
