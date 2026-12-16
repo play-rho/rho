@@ -3,7 +3,10 @@
   head, topbar, footer) is rendered by the React app in app/; the build
   (prepare.mjs) reads this fragment, decorates its code cards and hands it
   to the page route. The English text ships with data-i18n attributes so
-  the language switch can translate it, exactly as before.
+  the language switch can translate it, exactly as before. The release
+  body itself is bilingual: the .changelog-body wrapper carries
+  data-lang-region, and the language switch swaps in the Chinese variant
+  (rendered from CHANGELOG.zh.md by the same build pass) on toggle.
 -->
 
 <main>
@@ -16,8 +19,9 @@
           time — the same file the releases are cut from, so this page can never drift from it.
         </p>
         <p class="page-note" data-i18n="changelog.note">
-          The entries follow the repository's English changelog; the language switch translates the
-          surrounding page.
+          Entries are translated into Chinese: the Unreleased notes and the newest release in
+          full. When an entry changes faster than its translation, that entry shows the English
+          original.
         </p>
       </div>
     </section>
@@ -26,7 +30,7 @@
       <nav class="std-toc changelog-toc" aria-label="Releases" data-i18n-attr="aria-label:changelog.toc.aria">
         <!-- @changelog-toc -->
       </nav>
-      <div class="changelog-body">
+      <div class="changelog-body" data-lang-region="changelog">
         <!-- @changelog-body -->
       </div>
     </div>

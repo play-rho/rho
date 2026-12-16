@@ -1,10 +1,9 @@
 /**
  * The style-guide page's own copy (English + Simplified Chinese): the page
- * title, meta, head, lede and the note around the ported guide body. The
- * body follows the repository's `spec/style.md` in English — the same
- * treatment the spec and changelog pages give their normative sources — so
- * only the page chrome is localized, and the note says so, in both
- * languages.
+ * title, meta, head and lede around the ported guide body. The body is
+ * bilingual — prepare.mjs renders spec/style.md for English and the
+ * parallel spec/zh/style.md for Chinese into the page's language-swap
+ * region — so the chrome needs no English-only note.
  */
 
 import type { Copy } from "./i18n.js";
@@ -18,8 +17,6 @@ export const STYLE_COPY: Copy = {
     "style.head": "One voice, <em>rule by rule</em>",
     "style.lede":
       "The project's one-voice conventions — naming, files and imports, errors, doc comments, tests and formatting — in one place, ported from the repository's <code>spec/style.md</code>. The formatter and the compiler carry much of it mechanically; the rest is the convention a review cites.",
-    "style.note":
-      "The style guide's body follows the repository's English document; the language switch translates the surrounding page.",
     "style.back": "The language overview →",
   },
 
@@ -31,7 +28,6 @@ export const STYLE_COPY: Copy = {
     "style.head": "同一种声音，<em>逐条规则</em>",
     "style.lede":
       "项目的统一约定——命名、文件与导入、错误、文档注释、测试与格式化——集中在一处，移植自仓库的 <code>spec/style.md</code>。其中大半由格式化工具和编译器机械地保证，其余是评审时援引的约定。",
-    "style.note": "风格指南正文沿用仓库的英文原文；语言开关翻译页面框架部分。",
     "style.back": "语言规范总览 →",
   },
 };

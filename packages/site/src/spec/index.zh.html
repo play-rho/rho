@@ -1,0 +1,1354 @@
+<!--
+  The spec page's Chinese body: the region the language switch swaps in
+  (the .spec-layout wrapper of the outline and the body). Structure,
+  section ids, outline anchors and the two runnable code cards mirror
+  packages/site/src/spec/index.html exactly — the code cards' programs are
+  verbatim (never translated); the prose is the Chinese port of the same
+  rules. prepare.mjs decorates this fragment with the same pass as the
+  English one, so the cards compile and run here too.
+-->
+<div class="wrap spec-layout" data-lang-region="spec">
+      <nav class="spec-outline" aria-label="本页目录">
+        <ol>
+          <li class="spec-outline-top"><a href="#principles">1 · 设计原则</a></li>
+          <li class="spec-outline-top"><a href="#types">2 · 类型系统</a>
+            <ol>
+              <li><a href="#types-primitives">基本类型</a></li>
+              <li><a href="#types-composite">复合类型</a></li>
+              <li><a href="#types-collections">内建泛型与集合类型</a></li>
+              <li><a href="#types-indexing">索引语法糖</a></li>
+            </ol>
+          </li>
+          <li class="spec-outline-top"><a href="#statements">3 · 语句、表达式与模式</a>
+            <ol>
+              <li><a href="#operators">运算符与优先级</a></li>
+              <li><a href="#overloading">运算符重载</a></li>
+              <li><a href="#casts">类型转换：<code>expr as Type</code></a></li>
+              <li><a href="#match"><code>match</code></a></li>
+              <li><a href="#closures">闭包与函数值</a></li>
+              <li><a href="#generics">泛型</a></li>
+              <li><a href="#dyn">动态分发：<code>dyn Trait</code></a></li>
+              <li><a href="#strings">字符串</a></li>
+              <li><a href="#printing">打印</a></li>
+            </ol>
+          </li>
+          <li class="spec-outline-top"><a href="#programs">4 · 程序</a>
+            <ol>
+              <li><a href="#imports">导入与多文件程序</a></li>
+              <li><a href="#dependencies">路径依赖</a></li>
+              <li><a href="#tests">测试</a></li>
+            </ol>
+          </li>
+          <li class="spec-outline-top"><a href="#pipeline">5 · 编译器流水线</a>
+            <ol>
+              <li><a href="#trait-objects">trait 对象的表示</a></li>
+              <li><a href="#tail-recursion">自尾递归消除</a></li>
+              <li><a href="#diagnostics">诊断</a></li>
+            </ol>
+          </li>
+          <li class="spec-outline-top"><a href="#safety">6 · 精确陈述的安全性</a></li>
+          <li class="spec-outline-top"><a href="#road-ahead">7 · 路线图</a></li>
+        </ol>
+      </nav>
+
+      <div class="spec-body">
+        <aside class="spec-status" data-i18n-html="spec.status">
+          这份总览描述的是 rho 0.1.x 今天实现的语言：下面的一切都由测试套件编译并运行，
+          标明的能力都真实存在，没有任何“计划中”的条目冒充已实现。
+          <a href="../guide/">语言指南</a>把这些规则拆成可运行的一步一步，
+          <a href="../examples/">示例</a>则用完整程序展示它们。
+        </aside>
+
+        <section class="spec-stop" id="principles">
+          <h2>1 · 设计原则</h2>
+          <ol class="spec-list">
+            <li>
+              <strong>WebAssembly 优先，原生在后。</strong> 编译器生成干净、标准的带线性内存的
+              WebAssembly 模块。输出经由 WASI preview1 的 <code>fd_write</code>；输入经由
+              <code>fd_read</code>。IR 与内存模型保持可移植，为将来的原生后端留好了路。
+            </li>
+            <li>
+              <strong>确定性的内存管理。</strong> 引用计数（Perceus/ARC 风格），由一个专门的 IR
+              pass 插入并验证。堆对象携带 8 字节头（<code>strong_rc: u32</code>、
+              <code>weak_rc: u32</code>），因此 <code>weak[T]</code> 不需要自己的布局。被释放的
+              内存会被回收，而不是被抛弃：strong 与 weak 计数双双归零的块回到按尺寸分类的
+              free list——从 16&nbsp;B 到 2&nbsp;GiB 的 2 的幂分类，每类一条 LIFO 链，按精确分类
+              弹出、不做拆分——下一次同分类的分配会把它取回，且载荷清零。因此一旦内存的分配
+              释放往返进入稳态，bump 指针就停止增长：程序的峰值内存跟随它的存活集合，而不是
+              它的累计分配量，并且每一轮运行都以相同的顺序复用相同的块。（超出分类表的大请求，
+              以及运行时无法恢复其尺寸的缓冲——比如低于最小分类的标量数组元素缓冲——是文档
+              载明的例外：它们被抛弃，绝不被错误分类。）释放一个值时以迭代方式遍历它垂死的
+              子代：运行时把子代排入一条从堆上生长的 drop 栈，因此 drop 深度受线性内存约束，
+              而不受宿主的调用栈约束——一条数百万层深的 <code>Cons</code> 链可以不陷入陷阱地
+              释放。
+            </li>
+            <li>
+              <strong>正交、低噪声的语法。</strong> 面向表达式（<code>if</code>、<code>match</code>
+              和块都是值），默认不可变（<code>let</code> 与 <code>let mut</code> 之别），没有
+              <code>null</code>，没有异常（<code>Result[T, E]</code> 加 <code>?</code>）。
+            </li>
+            <li>
+              <strong>工具链是语言的一部分。</strong> 带错误恢复的解析器、精确的源码 span、顶层
+              函数强制类型注解，让编辑器能一次拿到多条诊断并快速检查一个文件。解析器还强制
+              嵌套深度上限，于是病态的深表达式会被报告为普通的编译错误，而不是让编译器的栈
+              溢出。
+            </li>
+          </ol>
+        </section>
+
+        <section class="spec-stop" id="types">
+          <h2>2 · 类型系统</h2>
+
+          <h3 id="types-primitives">基本类型</h3>
+          <ul class="spec-list">
+            <li>
+              整数：<code>i32</code>、<code>i64</code>。整数字面量接受 <code>_</code> 分隔符和类型
+              后缀（<code>42i64</code>、<code>200byte</code>），并按后缀做范围检查——
+              <code>256byte</code> 与 <code>9_223_372_036_854_775_808i64</code> 都是错误。
+              <code>i32</code> 的检查承认一个回绕窗口：字面量可以书写
+              <code>-2^31 .. 2^32-1</code> 中的任何值，超过 <code>2^31-1</code> 的值按二补数回绕
+              （<code>2147483648</code> 是 <code>-2147483648</code>，<code>4294967295</code> 是
+              <code>-1</code>）。<code>i64</code> 没有这个窗口——它的范围就是有符号范围，所以它的
+              最小值要写成 <code>-9223372036854775807i64 - 1</code>。后缀也可以贴在十六进制
+              字面量上：完整单词形的后缀（<code>0xFFbyte</code>、<code>0xFFf64</code>）终结
+              十六进制数字串，而只是开头像后缀的串（<code>0xffbeef</code>）仍然是十六进制。
+            </li>
+            <li>
+              <code>byte</code>：无符号 8 位。byte 操作数的每个算术结果都被掩码到低 8 位——
+              <code>200 + 100</code> 是 <code>44</code>，<code>0 - 1</code> 是 <code>255</code>，
+              <code>200 &lt;&lt; 1</code> 是 <code>144</code>——而 <code>&gt;&gt;</code> 从左侧移入零。
+            </li>
+            <li>浮点：<code>f32</code>、<code>f64</code>。</li>
+            <li>
+              其他基本类型：<code>bool</code>、<code>char</code>（一个 Unicode 标量值）、
+              <code>string</code>（不可变 UTF-8）、<code>unit</code>。
+            </li>
+          </ul>
+          <p>
+            任何类型都不隐式转换：<code>i32</code> 与 <code>i64</code> 不能在同一个表达式里混用，
+            整数字面量的类型来自它的后缀或它周围的上下文。数值转换用 <code>as</code> 显式完成
+            （见第 3 节的转换表）。
+          </p>
+
+          <h3 id="types-composite">复合类型</h3>
+          <ul class="spec-list">
+            <li>
+              <code>struct Name { field: T }</code>，带可变字段与嵌套字段，包括泛型
+              <code>struct Name[T]</code>。
+            </li>
+            <li>
+              <code>enum Name { Variant(T, U), Empty }</code>：一个变体携带零个、一个或多个
+              载荷。枚举可以是泛型的（<code>enum Tree[T]</code>），也可以递归。
+            </li>
+            <li>
+              元组 <code>(T1, T2, ...)</code>：匿名的定长乘积类型，至少两个元素。类型在一切
+              类型位置都写作 <code>(i32, string)</code>——参数、返回值、<code>let</code> 注解、
+              结构体字段、枚举载荷、泛型实参（<code>Array[(i32, i32)]</code>）。元素按位置访问
+              （<code>t.0</code>、<code>t.1</code>，包括 <code>t.1.0</code> 这样的嵌套链）；下标
+              必须是整数字面量，越界或非数字的下标是编译错误。元组不可变——不能给字段赋值，
+              即使在 <code>let mut</code> 元组上也不行；新元组整体替换旧元组。没有单元素元组：
+              <code>(x)</code> 就是 <code>x</code>，而 <code>(x,)</code> 是语法错误。在底层，
+              元组是匿名结构体：相同的堆布局、相同的引用计数、相同的 drop 分发，因此持有
+              字符串或数组的元组参与 RC 的方式与带那些字段的结构体完全一致。
+            </li>
+            <li>
+              trait：<code>trait Name { fn method(self) -&gt; T; }</code> 与
+              <code>impl Name for Type { ... }</code>。方法调用在编译期解析；impl 为具体类型
+              编写，或写在泛型类型的裸参数之上（<code>impl Draw for Wrap[T]</code>）。每个
+              调用点都去虚化：每个实例化直接调用它的具体 impl。为了擦除式分发，具体值可以
+              装箱到 <code>dyn Trait</code> trait 对象之后——见下面的“动态分发”。预定义的
+              运算符 trait（见下）也是这套机制的一部分：
+              <code>impl Add for Vec2 { ... }</code> 不需要语言使用者声明 trait。trait 的名字
+              不是类型：它写在 <code>impl</code> 之后、界限中或 <code>dyn</code> 之后。在需要
+              类型的地方写 trait 名（<code>fn area(s: Shape)</code>）时，检查器会报告并点名
+              两种合法拼写：<code>dyn Shape</code> 与 <code>[T: Shape]</code>。
+            </li>
+            <li>
+              trait 界限：泛型函数用 <code>fn draw[T: Shape](x: T)</code> 声明它对类型参数的
+              要求（多个 trait 用 <code>T: Draw + Hashable</code>），泛型结构体或枚举以同样的
+              方式给自己的参数加界限（<code>struct Box[T: Draw]</code>）。每次实例化时，具体
+              类型实参必须拥有每个有界 trait 的 <code>impl</code>——在每个调用点再次检查，
+              因此递归和泛型调泛型会按实例化重新检查界限。在函数体内，对以裸类型参数声明的
+              参数做方法调用，该方法必须由该参数的某个界限提供，并且静态分发到该参数被
+              实例化成的具体类型的 impl。
+            </li>
+            <li>
+              固有 impl：<code>impl Name { ... }</code>，包括泛型 <code>impl Name[T] { ... }</code>。
+            </li>
+            <li>
+              弱引用：<code>weak[T]</code>，用 <code>weak_new</code> 创建，用
+              <code>weak_upgrade</code> 转成 <code>Option[T]</code>。
+            </li>
+            <li>
+              函数类型 <code>(A, B) -&gt; R</code> 与 <code>() -&gt; R</code>，以及闭包（第 3 节）。
+              裸函数名用作值时是对该函数的引用。
+            </li>
+          </ul>
+
+          <h3 id="types-collections">内建泛型与集合类型</h3>
+          <ul class="spec-list">
+            <li><code>Option[T]</code>（<code>Some(T)</code> 或 <code>None</code>）</li>
+            <li>
+              <code>Result[T, E]</code>（<code>Ok(T)</code> 或 <code>Err(E)</code>），带把错误
+              返回给调用方的 <code>?</code>。<code>?</code> 对任何载荷都解包——基本类型与
+              聚合类型（<code>string</code>、<code>Array</code>、结构体、<code>Map</code>）
+              一视同仁——每条路径恰好一次：成功绑定拥有载荷，错误返回丢弃其余。
+            </li>
+            <li>
+              <code>Array[T]</code>：可增长序列（<code>push</code>、<code>pop</code>、
+              <code>get</code>、<code>set</code>、<code>len</code>；
+              <code>getUnchecked</code>/<code>setUnchecked</code> 是去掉边界检查的同两种访问——
+              越界时在沙箱内属于未定义行为）。
+            </li>
+            <li>
+              <code>Map[K, V]</code>：哈希表（FNV-1a，开放寻址）。<code>get</code> 返回
+              <code>Option[V]</code>；<code>set</code>、<code>has</code>、<code>remove</code> 与
+              <code>len</code> 是其余操作，<code>remove</code> 返回键是否存在过。
+              <code>keys()</code> 返回 <code>Array[K]</code>，<code>values()</code> 返回
+              <code>Array[V]</code>，各自是存活条目的快照；<code>for (k, v) in map</code> 迭代
+              一整个由新鲜 <code>(K, V)</code> 对值组成的快照（第 3 节）。键限定为
+              <code>string</code>、<code>i32</code>、<code>i64</code>、<code>byte</code>、
+              <code>char</code>、<code>bool</code> 与 <code>Bytes</code>。<code>Bytes</code> 键
+              按内容做哈希与比较，如同字符串键；<code>Bytes</code> 可变，所以向一个已在表中的
+              键 push 会让该条目只在旧内容之下仍然可达。
+            </li>
+            <li>
+              <code>Set[T]</code>：同一张哈希表、同样的键限定，操作为 <code>add</code>、
+              <code>has</code>、<code>remove</code> 与 <code>len</code>。<code>for</code> 循环
+              迭代它的存活元素。
+            </li>
+            <li>
+              <code>Bytes</code>：可增长字节缓冲（<code>push</code>、<code>get</code>、
+              <code>set</code>、<code>len</code>；<code>getUnchecked</code>/
+              <code>setUnchecked</code> 是去掉边界检查的同两种访问——越界时在沙箱内属于
+              未定义行为）。<code>for</code> 循环逐个给出字节；<code>set</code>（以及
+              <code>b[i] = v</code> 语法糖）原位覆盖一个字节，只存值的低八位——与
+              <code>push</code> 写入的是同一种存储。
+            </li>
+          </ul>
+
+          <h3 id="types-indexing">索引语法糖</h3>
+          <p>
+            元素访问有一种索引拼写：<code>a[i]</code> 读，<code>a[i] = v</code> 写，复合形式
+            也包括在内（<code>a[i] += 1</code> 读取、计算、写回）。每种拼写都降级为等价的
+            <code>.get(i)</code> / <code>.set(i, v)</code> 调用所携带的那个内建，以同样的方式
+            做边界检查，并以整个 <code>a[i]</code> 表达式——而不是调用——作为报告的陷阱位置。
+            对这项检查的显式退出是 <code>Array[T]</code> 与 <code>Bytes</code> 上的
+            <code>getUnchecked(i)</code> / <code>setUnchecked(i, v)</code> 对：同样的形状但不
+            发射检查，因此那里的越界访问在沙箱内属于未定义行为——可能读到垃圾、破坏堆，
+            或陷入陷阱。读作用于 <code>Array[T]</code>（给出元素）和 <code>Bytes</code>（给出
+            <code>0..255</code> 的 <code>i32</code>）；写对两者都适用——<code>Bytes</code> 写
+            只存值的低八位，因此复合形式在字节边界处的回绕与 <code>push</code> 完全一致。
+            与 <code>set</code> 一样，索引写不要求持有集合的绑定带 <code>mut</code>：发生
+            变异的是数组或缓冲对象本身。映射、集合与字符串不接受索引：诊断改而点名它们的
+            访问器（<code>m.get(k)</code> / <code>m.set(k, v)</code>、<code>s.has(v)</code>，
+            字符串则是 <code>for..in</code> 或 <code>s.charAt(i)</code>），对任何其他类型做
+            索引都会被直接拒绝。
+          </p>
+          <p>
+            迭代哈希表按槽位顺序访问条目，即哈希表顺序：该顺序未指定，并且可能随版本改变。
+            对表已持有的键 <code>set</code> 会原位更新该条目——条目保留自己的槽位，因此它在
+            这个顺序中的位置在仅更新值的更新中得以保留——并且恰好释放一次被替换的值；事先
+            取出的键或值（快照对）持有自己的引用，不受影响。
+          </p>
+        </section>
+
+        <section class="spec-stop" id="statements">
+          <h2>3 · 语句、表达式与模式</h2>
+          <ul class="spec-list">
+            <li>
+              声明：<code>let</code>、<code>let mut</code>，以及使用 <code>=</code>、
+              <code>+=</code>、<code>-=</code>、<code>*=</code>、<code>/=</code>、
+              <code>%=</code>、<code>&amp;=</code>、<code>|=</code>、<code>^=</code>、
+              <code>&lt;&lt;=</code> 与 <code>&gt;&gt;=</code> 的赋值。
+            </li>
+            <li>
+              在同一作用域里重新声明一个名字，从那一点起遮蔽较早的绑定，而新绑定的初始化
+              表达式仍在旧作用域中求值：<code>let x = 1; let x = x + 1;</code> 绑定
+              <code>2</code>，写在初始化表达式里的闭包捕获的是被遮蔽的绑定。
+            </li>
+            <li>
+              控制流：<code>if</code>、<code>else if</code>、<code>else</code>；
+              <code>while</code>、<code>break</code>、<code>continue</code>；<code>return</code>；
+              以及 <code>for</code>——带可选的循环标签命名一个 <code>while</code> 或
+              <code>for</code>，让 <code>break</code> 与 <code>continue</code> 能作用于外层
+              循环（见下）：
+              <ul>
+                <li>
+                  <code>for x in a..b</code> 迭代排除区间，<code>for x in a..=b</code> 迭代包含
+                  区间。这里的范围边界是整数类型（<code>i32</code>、<code>i64</code>、
+                  <code>byte</code>）——§match 的 <code>char</code> 范围只存在于模式中。两个
+                  边界都在循环开始前恰好求值一次，包含区间在 <code>i64</code> 顶端是精确的——
+                  <code>for i in 9_223_372_036_854_775_805i64..=9_223_372_036_854_775_807i64</code>
+                  运行三次，而不是永远回绕。
+                </li>
+                <li><code>for x in array</code> 迭代一个 <code>Array[T]</code>。</li>
+                <li>
+                  <code>for x in set</code> 迭代一个 <code>Set[T]</code>。集合在进入循环时
+                  一次性快照成其存活元素的数组，因此在体内增删元素无法改变正在运行的循环所
+                  访问的内容；访问顺序是哈希表的槽位顺序，因此未指定。
+                </li>
+                <li>
+                  <code>for c in string</code> 迭代字符串 Unicode 标量值的快照
+                  <code>Array[char]</code>，在进入循环时一次性物化。每个无法加入良构 UTF-8
+                  序列的字节产生一个 U+FFFD，并恰好消耗一个字节。
+                </li>
+                <li>
+                  <code>for b in bytes</code> 迭代 <code>Bytes</code>，每个元素给出一个
+                  <code>byte</code>。元素计数与数组一样在进入循环时读取一次；循环变量是新鲜的
+                  <code>byte</code>。
+                </li>
+                <li>
+                  <code>for (k, v) in map</code> 迭代一个 <code>Map[K, V]</code>：进入循环时对
+                  表的存活条目做一次快照遍历，构建一个由新鲜 <code>(K, V)</code> 对值组成的
+                  数组（每个对拥有自己的对堆上键或值的引用），循环迭代该数组。因此在体内
+                  增、删或覆盖条目都无法改变正在运行的循环所访问的内容；访问顺序是哈希表的
+                  槽位顺序，因此未指定——与 <code>keys()</code> 和 <code>values()</code> 的
+                  顺序相同。不解构时，<code>for kv in map</code> 绑定整个对，<code>kv.0</code> /
+                  <code>kv.1</code> 读取键与值。模式可以嵌套并使用 <code>_</code>：
+                  <code>for (k, (a, _)) in m</code>。
+                </li>
+                <li>
+                  <code>for i, v in items</code> 在元素之外同时绑定元素的位置：<code>i</code>
+                  是新鲜的不可变 <code>i32</code>，从 0 开始计数——对 <code>Map</code> 或
+                  <code>Set</code> 是快照位置，对 <code>string</code> 是字符位置，对
+                  <code>Bytes</code> 是字节位置（<code>continue</code> 会带着下标前往下一个
+                  位置）。索引形式只作用于集合类可迭代对象；对范围使用是错误，因为范围的
+                  计数器本身就是循环变量。下标与元素都可以是 <code>_</code>，索引与对解构
+                  可以组合：<code>for i, (k, v) in m</code>，或者只要对时写
+                  <code>for _, (k, v) in m</code>。
+                </li>
+                <li>循环变量是每次迭代的新鲜不可变绑定。</li>
+              </ul>
+            </li>
+            <li>
+              循环标签：<code>while</code> 或 <code>for</code> 之前的普通标识符加冒号
+              （<code>outer: while ...</code>、<code>outer: for x in ...</code>）命名该循环，
+              <code>break outer;</code> / <code>continue outer;</code> 随即作用于它而不是最
+              内层循环——<code>continue</code> 重启被标记的循环，<code>break</code> 离开它，
+              两者都可从任意深度的嵌套循环内部发起。标签没有记号（rho 没有生命周期引号），
+              <code>:</code> 之前的标识符若后面不是 <code>while</code> 或 <code>for</code>，
+              是点名规则的语法错误；标签必须解析到当前包住该
+              <code>break</code>/<code>continue</code> 的循环（诊断会展示
+              <code>label: while ...</code> 拼写），并且标签在包住它的各层循环中必须唯一——
+              两个兄弟循环可以同名，同名循环嵌套在另一同名循环之内则被拒绝。标签从不到达
+              闭包边界之外：闭包体以空的标签栈开始。没有 <code>break value</code> 形式。
+            </li>
+            <li>
+              解构：<code>let (a, b) = t;</code> 按位置绑定元组值的元素。模式可嵌套
+              （<code>let (a, (b, c)) = t;</code>），每个元素是名字或 <code>_</code>，所有
+              绑定都不可变（<code>let mut (a, b) = ...</code> 被拒绝），元数必须与元组完全
+              一致，初始化表达式在任何名字绑定之前求值一次。可选注解为整个元组定类型
+              （<code>let (a, b): (i64, f64) = (1, 2);</code>），其元素类型引导字面量推断。
+            </li>
+            <li>
+              表达式：调用、字段访问、方法调用、<code>if</code> 与块表达式，以及
+              <code>match</code>。
+            </li>
+          </ul>
+
+          <h3 id="operators">运算符与优先级</h3>
+          <p>最松的结合力最低；每行比它上一行结合得更紧：</p>
+          <div class="table-scroll">
+            <table class="spec-table">
+              <thead>
+                <tr><th scope="col">级别</th><th scope="col">运算符</th></tr>
+              </thead>
+              <tbody>
+                <tr><td class="num">1</td><td><code>||</code></td></tr>
+                <tr><td class="num">2</td><td><code>&amp;&amp;</code></td></tr>
+                <tr><td class="num">3</td><td><code>==</code>, <code>!=</code></td></tr>
+                <tr><td class="num">4</td><td><code>&lt;</code>, <code>&lt;=</code>, <code>&gt;</code>, <code>&gt;=</code></td></tr>
+                <tr><td class="num">5</td><td><code>|</code></td></tr>
+                <tr><td class="num">6</td><td><code>^</code></td></tr>
+                <tr><td class="num">7</td><td><code>&amp;</code></td></tr>
+                <tr><td class="num">8</td><td><code>&lt;&lt;</code>, <code>&gt;&gt;</code></td></tr>
+                <tr><td class="num">9</td><td><code>+</code>, <code>-</code></td></tr>
+                <tr><td class="num">10</td><td><code>*</code>, <code>/</code>, <code>%</code></td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p>
+            前缀 <code>!</code> 与一元 <code>-</code> 在所有运算符之上。后缀转换
+            <code>expr as Type</code> 比每个运算符结合得更紧，一元负号也不例外：
+            <code>-1e21 as i32</code> 是 <code>-(1e21 as i32)</code>，不是
+            <code>(-1e21) as i32</code>。<code>&amp;&amp;</code> 与 <code>||</code> 短路。整数
+            除法与取余向零截断（<code>-7 / 2</code> 是 <code>-3</code>，<code>-7 % 2</code> 是
+            <code>-1</code>）；除零或对零取模在运行时陷入陷阱。
+          </p>
+          <ul class="spec-list">
+            <li>
+              <code>==</code> 与 <code>!=</code> 比较两个同类型的可比较值：数值类型、
+              <code>byte</code>、<code>char</code>、<code>bool</code> 与 <code>string</code>；
+              带 <code>impl Eq</code> 的用户结构体或枚举（见下）；以及每个元素类型都支持的
+              元组——逐元素进行，穿过嵌套元组递归，字符串元素按内容比较。<code>unit</code>、
+              函数值与其余聚合类型（<code>Option</code>、数组、映射、集合，以及没有
+              <code>Eq</code> impl 的结构体/枚举）不能比较。
+            </li>
+            <li>
+              <code>&lt;</code> 及其伙伴需要两个同数值类型的值、两个 <code>char</code>，或
+              两个带 <code>impl Cmp</code>（见下）的用户结构体/枚举的值——运算符把 impl
+              方法的 i32 结果与零比较。元组不可排序；把需要的字段比较写出来。
+            </li>
+            <li>
+              <code>+</code> 除了把数字相加还拼接两个字符串；<code>"a" + 1</code> 是一个错误，
+              并指向插值。
+            </li>
+            <li>
+              <code>&amp;</code>, <code>|</code>, <code>^</code>, <code>&lt;&lt;</code>,
+              <code>&gt;&gt;</code> 作用于 <code>i32</code>、<code>i64</code> 与
+              <code>byte</code>。<code>&gt;&gt;</code> 在 <code>i32</code>/<code>i64</code> 上
+              是算术移位（符号扩展），在 <code>byte</code> 上是逻辑移位（补零）。移位计数可以
+              是任何整数类型，且不会被强转到左操作数的类型；整数字面量计数即使在
+              <code>i64</code> 左操作数旁边也保持自己的 <code>i32</code>。
+            </li>
+          </ul>
+
+          <h3 id="overloading">运算符重载</h3>
+          <p>
+            编译器预定义了十三个运算符 trait——<code>Add</code>、<code>Sub</code>、
+            <code>Mul</code>、<code>Div</code>、<code>Rem</code>（二元算术）、<code>Neg</code>
+            （一元负号）、<code>BitAnd</code>、<code>BitOr</code>、<code>BitXor</code>、
+            <code>Shl</code>、<code>Shr</code>（位运算与移位）、<code>Eq</code>
+            （<code>==</code>/<code>!=</code>）与 <code>Cmp</code>
+            （<code>&lt;</code>, <code>&lt;=</code>, <code>&gt;</code>, <code>&gt;=</code>）——
+            因此 impl 不需要 trait 声明：
+          </p>
+          <figure class="code-card" data-inline data-expect="6" data-name="operator-overloading.rho">
+            <figcaption class="code-card-bar">
+              <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="name">operator-overloading.rho — 可运行</span>
+              <span class="card-expect" data-badge></span>
+              <button class="btn btn-small btn-run" type="button" data-i18n="pg.run">运行</button>
+            </figcaption>
+            <pre class="code"><code><!-- @rho
+struct Vec2 {
+  x: f64,
+  y: f64,
+}
+
+impl Add for Vec2 {
+  fn add(self, other: Vec2) -> Vec2 {
+    Vec2 { x: self.x + other.x, y: self.y + other.y }
+  }
+}
+
+fn main() -> i32 {
+  let v = Vec2 { x: 1.5, y: 2.5 } + Vec2 { x: 1.0, y: 1.0 };
+  (v.x + v.y) as i32
+}
+--></code></pre>
+            <div class="run-output" data-state="idle" data-i18n="card.idle">在浏览器里编译并运行。</div>
+          </figure>
+          <ul class="spec-list">
+            <li>
+              法则，每个 trait 一条：<code>+</code> → <code>add</code>, <code>-</code> →
+              <code>sub</code>, <code>*</code> → <code>mul</code>, <code>/</code> →
+              <code>div</code>, <code>%</code> → <code>rem</code>, 一元 <code>-</code> →
+              <code>neg</code>（一个参数）, <code>&amp;</code> → <code>bitand</code>,
+              <code>|</code> → <code>bitor</code>, <code>^</code> → <code>bxor</code>,
+              <code>&lt;&lt;</code> → <code>shl</code>, <code>&gt;&gt;</code> → <code>shr</code>,
+              以及 <code>==</code> 和 <code>!=</code> 都 → <code>eq</code>（返回
+              <code>bool</code>；<code>!=</code> 是同一方法的取反）。每个二元方法以左操作数为
+              <code>self</code>、右操作数为第二个参数，并返回该类型（trait 声明中的
+              <code>Self</code>；<code>Eq</code> 则是 <code>bool</code>）。
+            </li>
+            <li>
+              <code>Cmp</code> 用一个方法提供全部四个顺序运算符：
+              <code>cmp(self, other: T) -&gt; i32</code>，Rust 形状：<code>self</code> 排在
+              <code>other</code> 之前时方法返回负值，相持时返回零，排在之后时返回正值。
+              推荐但并不强制 <code>-1/0/1</code> 纪律——运算符只比较符号，所以
+              <code>self.tenths - other.tenths</code> 是合法的 <code>cmp</code>。
+              <code>a &lt; b</code> 是 <code>a.cmp(b) &lt; 0</code>, <code>a &gt; b</code> 是
+              <code>a.cmp(b) &gt; 0</code>, <code>a &lt;= b</code> 是
+              <code>a.cmp(b) &lt;= 0</code>, <code>a &gt;= b</code> 是
+              <code>a.cmp(b) &gt;= 0</code>——表达式的类型是 <code>bool</code>，且只有这四个
+              运算符走 <code>Cmp</code>（<code>==</code>/<code>!=</code> 仍走 <code>Eq</code>）。
+              元组只有相等：对元组排序依旧被拒绝，给命名的结构体排序正是 <code>impl Cmp</code>
+              的用途。
+            </li>
+            <li>
+              这些 trait 不能被重新声明（<code>trait Add</code> 是重复定义错误），impl 必须
+              以 trait 的形状提供 trait 的方法（普通的 trait 完整性检查），同名的固有方法
+              不能满足运算符——trait 才是契约。
+            </li>
+            <li>
+              分发是编译期的、单态化的，与 trait 方法调用完全一致：运算符表达式降级为对
+              impl 的改名方法的直接调用。它适用于用户结构体与枚举，包括按实例化物化的泛型
+              trait impl（<code>impl Add for Box[T]</code>），泛型体内的运算符按实例化重新
+              检查，因此 <code>T: Add</code> 界限允许对参数使用 <code>a + b</code>
+              （<code>T: Cmp</code> 允许 <code>a &lt; b</code>）。基本类型保留它们的内建
+              运算符：面向基本类型的运算符 trait impl 被拒绝，因此任何东西都无法遮蔽内建。
+            </li>
+            <li>
+              复合赋值搭乘同一批 trait：当左值类型拥有匹配的 impl 时，<code>x += y</code>、
+              <code>x -= y</code>、<code>x *= y</code>、<code>x /= y</code>、
+              <code>x %= y</code>、<code>x &amp;= y</code>、<code>x |= y</code>、
+              <code>x ^= y</code>、<code>x &lt;&lt;= y</code> 与 <code>x &gt;&gt;= y</code>
+              降级为二元运算符的 impl 调用并把结果写回——与 <code>x = x + y</code> 同一条
+              法则（旧值丢弃，新值绑定），与普通赋值同一条可变性法则（<code>x</code> 必须是
+              <code>let mut</code>，结构体字段的根必须是，impl 方法按值取 <code>self</code>）。
+              这对普通局部、结构体字段（<code>h.acc += v</code>）与被捕获的
+              <code>let mut</code>（写入经由共享单元）都成立。基本类型与字符串保留它们的
+              内建快速路径：数值复合赋值仍是机器操作，字符串 <code>+=</code> 保留其原位
+              折叠——trait impl 永远无法遮蔽它们。没有 impl 的用户类型会得到指名道姓的诊断
+              （<code>type 'V' has no impl of 'Add'; 'x += y' needs one</code>），对没有
+              <code>impl Cmp</code> 的类型使用顺序运算符也一样。
+            </li>
+          </ul>
+
+          <h3 id="casts">类型转换：<code>expr as Type</code></h3>
+          <p>允许的组合及其行为：</p>
+          <div class="table-scroll">
+            <table class="spec-table">
+              <thead>
+                <tr>
+                  <th scope="col">从 \\ 到</th>
+                  <th scope="col"><code>i32</code></th>
+                  <th scope="col"><code>i64</code></th>
+                  <th scope="col"><code>f32</code></th>
+                  <th scope="col"><code>f64</code></th>
+                  <th scope="col"><code>byte</code></th>
+                  <th scope="col"><code>char</code></th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <th scope="row"><code>i32</code></th>
+                  <td>恒等</td><td>符号扩展</td><td>转换</td><td>转换</td><td>低 8 位</td><td>拒绝</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>i64</code></th>
+                  <td>低 32 位</td><td>恒等</td><td>转换</td><td>转换</td><td>低 8 位</td><td>拒绝</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>f32</code></th>
+                  <td>截断并饱和</td><td>截断并饱和</td><td>恒等</td><td>提升</td><td>截断，收敛到 0..255</td><td>拒绝</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>f64</code></th>
+                  <td>截断并饱和</td><td>截断并饱和</td><td>降位</td><td>恒等</td><td>截断，收敛到 0..255</td><td>拒绝</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>byte</code></th>
+                  <td>零扩展</td><td>零扩展</td><td>拒绝</td><td>拒绝</td><td>恒等</td><td>Latin-1 码点</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>char</code></th>
+                  <td>标量值</td><td>拒绝</td><td>拒绝</td><td>拒绝</td><td>低 8 位</td><td>恒等</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p>
+            “截断并饱和”指浮点向零截断，并在目标的边界处收敛而不是回绕：
+            <code>3.9 as i32</code> 是 <code>3</code>，<code>1.5e20 as i32</code> 是
+            <code>2147483647</code>，NaN 变成 <code>0</code>。浮点到 byte 先饱和再收敛，所以
+            <code>300.9 as byte</code> 是 <code>255</code>，绝不是回绕的 <code>44</code>。
+            其余一切组合——包括两侧只要有一侧不是数值类型、<code>byte</code> 或
+            <code>char</code> 的，以及函数类型——都被检查器拒绝。
+          </p>
+
+          <h3 id="match">匹配：<code>match</code></h3>
+          <ul class="spec-list">
+            <li>
+              模式：通配 <code>_</code>、绑定、字面量（整数、浮点、char、字符串、bool）、
+              枚举变体（载荷可以嵌套任意模式）、结构体模式 <code>Point { x, y: py }</code>
+              （字段按名字绑定，顺序任意；模式可以携带一个 <code>..</code> rest，位置任意，
+              它吸收未列出的字段而不绑定它们——<code>Point { x, .. }</code> 与裸的
+              <code>Point { .. }</code> 都允许，而 <code>.. name</code> 被拒绝，因为 rest
+              不能绑定；不带 <code>..</code> 的模式必须恰好列出每个字段一次）、元组模式
+              <code>(a, b)</code>（至少两个元素，逐元素匹配；任意模式可嵌套，所以
+              <code>(0, (x, _))</code> 没问题，单元素括号模式就是那个模式本身）、范围模式
+              <code>a..b</code> 与 <code>a..=b</code>（仅限 <code>i32</code>、<code>i64</code>、
+              <code>byte</code> 与 <code>char</code>），或模式 <code>p1 | p2</code>（备选从左到
+              右尝试；每个备选必须以相同的类型绑定相同的名字集，体只对匹配上的那个备选运行
+              一次）。分支可以携带守卫，<code>pat if cond =&gt; body</code>：<code>cond</code>
+              是关于分支绑定的 bool 表达式，仅在模式匹配之后求值；它为假时该分支落到下一个
+              分支。
+            </li>
+            <li>
+              穷尽性：分支必须覆盖每一个值，否则检查器报错。通配与绑定覆盖一切；结构体模式
+              在它列出的每个字段都覆盖时覆盖其类型——<code>..</code> rest 对未列出字段不施加
+              任何约束，因此从不阻止覆盖；或模式在其备选联合覆盖时覆盖（对枚举而言，是其
+              备选完全覆盖的变体的并集）；变体分支按顶层变体保守计数——嵌套字面量与范围只
+              部分覆盖一个变体，因此在 <code>Node::Pair(Some(a), Some(b))</code> 之后仍需要
+              普通的 <code>Node::Pair(_, _)</code>（或一个兜底分支）。守卫、范围模式与浮点
+              字面量从不算入穷尽性：带守卫的分支可能落空，范围覆盖一段值切片，浮点 match
+              总是需要兜底（NaN 不匹配任何字面量模式）。当守卫是 match 不完整的唯一原因时，
+              诊断会说明“guarded arms do not count toward exhaustiveness”。任何值都到达不了的
+              分支警告“unreachable match arm”；带守卫的分支从不被报告为不可达，也从不让
+              后面的分支变得不可达。
+            </li>
+            <li>
+              对 <code>i32</code>、<code>i64</code>、<code>byte</code>、<code>char</code>、
+              <code>string</code>、<code>bool</code> 与浮点类型：分支比较字面量（浮点字面量
+              只对浮点被匹配值），并且需要兜底 <code>_</code>，<code>bool</code> 例外——匹配
+              <code>true</code> 与 <code>false</code> 两者就足够了。
+            </li>
+          </ul>
+
+          <h3 id="closures">闭包与函数值</h3>
+          <ul class="spec-list">
+            <li>
+              闭包是 <code>fn(x: i32) -&gt; i32 { ... }</code>——匿名函数表达式，返回类型总是
+              写出，包括 <code>-&gt; unit</code>。
+            </li>
+            <li>
+              函数类型 <code>(A, B) -&gt; R</code> 与 <code>() -&gt; R</code> 出现在类型出现的
+              一切位置：参数与返回注解、结构体字段、枚举载荷、
+              <code>Array</code>/<code>Map</code>/<code>Set</code> 的元素类型。
+            </li>
+            <li>
+              捕获按值进行，在闭包构建时取得：值类型被复制，
+              <code>string</code>/<code>Array</code>/<code>Map</code>/<code>Set</code>/闭包取得
+              对同一个值的第二个拥有引用（两个绑定都保持可用；对可变集合，两个名字别名同一
+              张表，经由任一名字的 <code>push</code>/<code>set</code> 对双方可见），而
+              <code>struct</code>/<code>enum</code> 值被移动——之后使用原绑定是编译错误。
+            </li>
+            <li>
+              对被捕获变量的写入被拒绝：捕获是不可变的副本。不能透过捕获写 <code>let</code>，
+              闭包内对被捕获名字的赋值是错误。
+            </li>
+            <li>
+              可变捕获：被任何闭包捕获的 <code>let mut</code> 变量在其声明处装箱为堆单元。
+              外围函数与每个捕获它的闭包都经由该单元读写变量，因此彼此都能观察到对方的写入，
+              且允许通过捕获赋值。单元的寿命与任一持有其引用的一方一样长；循环体内的声明
+              每次迭代分配一个新鲜单元，因此每次迭代的闭包只看到自己的单元。
+            </li>
+            <li>
+              方法值（不调用它，如 <code>h.op</code>）是基于接收者按值副本的函数值
+              <code>(args) -&gt; R</code>，副本在方法值创建那一刻取得：方法值是对接收者副本的
+              闭包（<code>self</code> 是不可变绑定，所以方法从不变异它的接收者）。堆接收者
+              （<code>string</code>、<code>struct</code>、<code>enum</code> 等）移动进方法值——
+              之后使用原绑定就是通常的 moved-value 编译错误；值接收者被复制并保持可用。
+              内建集合方法（<code>push</code>、<code>get</code> 等）不是一等公民，必须被调用。
+            </li>
+            <li>
+              闭包可以自由逃逸；引用计数让捕获——以及可变单元——与任何闭包一样长寿，最后
+              一个引用丢弃时一切被释放。
+            </li>
+          </ul>
+
+          <h3 id="generics">泛型</h3>
+          <ul class="spec-list">
+            <li>
+              <code>struct Pair[T]</code>、<code>enum Tree[T]</code>（包括递归）与
+              <code>fn id[T](x: T) -&gt; T</code> 由程序员书写；
+              <code>impl Pair[T] { ... }</code> 定义泛型固有方法。
+            </li>
+            <li>
+              类型实参总是被推断——从调用实参或注解。调用点没有类型实参；结构体字面量可以
+              显式写出（<code>Pair[i32] { ... }</code>），而泛型枚举的变体构造器无法从载荷
+              推断，因此需要注解（<code>let t: Tree[i32] = Tree::Leaf(3);</code>）。
+            </li>
+            <li>
+              没有任何参数类型提到的类型参数无法推断并被拒绝，任何让某个类型参数保持未推断
+              的使用也一样。
+            </li>
+            <li>
+              每次实例化都是一份独立的单态副本，在首次需要时做类型检查——只对数字成立的
+              函数体，在用数字调用之前不会被检查。从未被调用的泛型函数完全不被检查。
+            </li>
+            <li>
+              单态自递归可以编译（同一个 <code>T</code> 就是同一个实例）；没有基础情形的
+              调用在运行时栈溢出——深度限制是宿主的（Node.js 在 7,000 帧附近溢出；wasmtime
+              在 32,750 附近陷入陷阱）。持续实例化新类型的递归由检查器在深度 64 处叫停，
+              错误指名该类型。
+            </li>
+          </ul>
+
+          <h3 id="dyn">动态分发：<code>dyn Trait</code></h3>
+          <ul class="spec-list">
+            <li>
+              <code>dyn Trait</code> 是一等类型，其值是 trait 对象：一个堆上的箱子，携带按
+              （具体类型, trait）对建立的 vtable 指针，外加作为强引用的具体值。
+              <code>dyn Shape</code> 值与字符串或数组一样是指针尺寸，与其他堆对象一样参与
+              引用计数，丢弃箱子会释放其中的值。
+            </li>
+            <li>
+              具体值通过显式上转型 <code>expr as dyn Trait</code> 变成 trait 对象，条件是
+              <code>expr</code> 的类型实现该 trait 且是堆分配的（结构体、枚举或
+              <code>string</code>）。同样的上转型在任何值流入 <code>dyn Trait</code> 位置之处
+              隐式发生——带注解的绑定、赋值、实参、<code>return</code>、结构体字段、枚举
+              载荷、集合元素——因此 <code>Circle</code> 可以不做转换就 push 进
+              <code>Array[dyn Shape]</code>。装箱遵循普通的堆法则：赋值取得新引用，两个绑定
+              都保持可用。
+            </li>
+            <li>
+              一个数组容纳混合的 impl，<code>for s in shapes { s.area(); }</code> 逐元素分发。
+              对 trait 对象的方法调用经过 vtable：入口按 trait 方法的声明顺序选择，调用落在
+              箱内值的具体 impl 上。接收者法则与静态调用完全一致——调用消耗一个对箱子的
+              引用，方法把箱内值看作 <code>self</code>，其余参数原样传递——trait 方法可以带
+              额外的参数。
+            </li>
+            <li>
+              <code>dyn Trait</code> 值满足它自己 trait 的界限：
+              <code>fn render[T: Shape](s: T)</code> 接受 <code>dyn Shape</code> 实参，
+              <code>render[dyn Shape]</code> 实例化在其体内继续经 vtable 分发。
+              <code>Option[dyn Shape]</code>、<code>weak[dyn Shape]</code>、结构体字段与集合
+              元素像任何其他堆值一样持有 trait 对象。
+            </li>
+            <li>
+              0.1 不支持：
+              <ul>
+                <li>
+                  <strong>向下转换</strong>——trait 对象不能被 match，也不能转换回具体类型；
+                  没有运行期类型测试。
+                </li>
+                <li>
+                  <strong>子 trait 上转型</strong>——<code>dyn Sub</code> 不能加宽为
+                  <code>dyn Super</code>；一个箱子绑定一个 trait。
+                </li>
+                <li>
+                  <strong>非堆载荷</strong>——源类型必须是堆分配的；即使 trait 为标量声明了
+                  方法，标量也不能装箱。
+                </li>
+                <li>
+                  <strong>dyn 方法值</strong>——不带调用的 <code>d.area</code> 被拒绝；方法值
+                  需要具体接收者。
+                </li>
+              </ul>
+            </li>
+            <li>
+              方法签名保持具体的 trait 天生 dyn 安全：trait 声明不能引入类型参数，因此一个
+              平坦的 vtable——每个 trait 方法一个槽，按声明顺序——覆盖整个 trait。签名可以
+              命名 <code>Self</code>（<code>fn join(self, other: Self) -&gt; Self</code>），
+              只有实现类型能解析它：这样的 trait——每个预定义运算符 trait 都在其中——在 0.1
+              没有 trait 对象形式（<code>dyn Join</code> 被拒绝），只能经由界限
+              （<code>[T: Join]</code>）或 impl 到达。
+            </li>
+          </ul>
+          <figure class="code-card" data-inline data-expect="7" data-name="dyn-dispatch.rho">
+            <figcaption class="code-card-bar">
+              <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="name">dyn-dispatch.rho — 可运行</span>
+              <span class="card-expect" data-badge></span>
+              <button class="btn btn-small btn-run" type="button" data-i18n="pg.run">运行</button>
+            </figcaption>
+            <pre class="code"><code><!-- @rho
+struct Circle {
+  r: f64,
+}
+
+struct Square {
+  side: f64,
+}
+
+trait Shape {
+  fn area(self) -> f64;
+}
+
+impl Shape for Circle {
+  fn area(self) -> f64 {
+    3.141592653589793 * self.r * self.r
+  }
+}
+
+impl Shape for Square {
+  fn area(self) -> f64 {
+    self.side * self.side
+  }
+}
+
+fn total(shapes: Array[dyn Shape]) -> f64 {
+  let mut sum = 0.0;
+  for s in shapes {
+    sum += s.area();
+  }
+  sum
+}
+
+fn main() -> i32 {
+  let shapes: Array[dyn Shape] = [
+    Circle { r: 1.0 } as dyn Shape,
+    Square { side: 2.0 } as dyn Shape,
+  ];
+  total(shapes) as i32
+}
+--></code></pre>
+            <div class="run-output" data-state="idle" data-i18n="card.idle">在浏览器里编译并运行。</div>
+          </figure>
+
+          <h3 id="strings">字符串</h3>
+          <ul class="spec-list">
+            <li>
+              不可变 UTF-8。<code>+</code> 拼接字符串；<code>==</code>/<code>!=</code> 比较它们；
+              <code>.len()</code>（及 <code>str_len</code>）数的是字节，不是标量值。
+            </li>
+            <li>
+              <code>chars()</code> 以快照 <code>Array[char]</code> 返回字符串的字符；
+              <code>charAt(i)</code> 接受字符下标——即 <code>chars()</code> 给出的位置，不是
+              字节偏移——并返回 <code>Option[char]</code>，越界时为 <code>None</code>；
+              <code>charsCount()</code> 数字符，而 <code>len()</code> 数字节（自由形式：
+              <code>str_chars</code>、<code>str_char_at</code>、<code>str_chars_count</code>）。
+              三者都以同一条法则解码 UTF-8：无法加入良构序列的字节产生一个 U+FFFD 并恰好
+              消耗一个字节，与把非法码点变成 U+FFFD 的编码法则呼应。
+            </li>
+            <li>
+              插值：<code>"${expr}"</code> 把一个基本类型值——任何整数或浮点类型、
+              <code>bool</code>、<code>char</code>、<code>string</code>——嵌入字符串；堆值
+              （<code>Array</code>、<code>Map</code>、结构体、枚举）会带消息被拒绝。体内的
+              花括号按深度计数，因此块、<code>if</code>、<code>match</code> 与结构体字面量体
+              整体插值（<code>${ {5} }</code>、<code>${ P { x: 9 }.x }</code>）。整数、
+              <code>byte</code> 与 <code>char</code> 片段直接格式化进结果缓冲——字节正是
+              <code>print</code> 格式化器产出的那些——浮点与 <code>bool</code> 片段照旧经过
+              它们的字符串格式化器。
+            </li>
+            <li>
+              字符串字面量理解 <code>\n</code>、<code>\t</code>、<code>\r</code>、
+              <code>\\</code>、<code>\"</code>、<code>\0</code> 与带两位十六进制数字的
+              <code>\xNN</code>；字符字面量理解同样的转义（<code>\u</code> 不是转义——它作为
+              未知转义序列被拒绝）。<code>\xNN</code> 是该码点的 Latin-1 标量，重新编码为
+              UTF-8：<code>"\xFF"</code> 是一个等于 <code>"ÿ"</code> 的两字节字符串，不是
+              原始字节。
+            </li>
+            <li>
+              前导的 UTF-8 BOM 会被跳过，因此带 BOM 的文件能编译（其他位置的 BOM 是通常的
+              意外字符错误，而 <code>rho fmt</code> 重写带 BOM 的文件时会去掉它）。词法与
+              解析消息以 <code>\u{XXXX}</code> 转义而非原始字节回显控制字符。
+            </li>
+          </ul>
+
+          <h3 id="printing">打印</h3>
+          <ul class="spec-list">
+            <li>
+              <code>print</code>、<code>println</code>、<code>eprint</code> 与
+              <code>eprintln</code> 接受一个基本类型值（与插值接受的集合相同），经 WASI
+              <code>fd_write</code> 写出：前两者写 stdout，后两者写 stderr，
+              <code>println</code>/<code>eprintln</code> 追加换行。整数、<code>byte</code> 与
+              <code>char</code> 值经由专用助手写出，它们把数字暂存在一小块临时区域里，每次
+              调用发出一条 <code>fd_write</code>（含换行）——没有中间堆字符串；浮点、布尔与
+              字符串经由它们的字符串形式。
+            </li>
+            <li>
+              浮点打印其最短可往返十进制形式，绝不用指数：<code>1.0</code> 打印为
+              <code>1</code>，<code>3.5</code> 打印为 <code>3.5</code>，<code>1e21</code>
+              展开全部 22 位数字，<code>-0.0</code> 打印为 <code>-0</code>。
+              <code>f32</code> 值保持 <code>f32</code> 精度。布尔打印
+              <code>true</code>/<code>false</code>，char 原样打印，byte 按十进制 0..255 打印。
+            </li>
+            <li>
+              <code>rho run</code> 命令在 Node.js 与 <code>--wasmtime</code> 两条路径上都接好
+              <code>fd_write</code>，playground 把打印输出显示在返回值上方。
+            </li>
+          </ul>
+        </section>
+
+        <section class="spec-stop" id="programs">
+          <h2>4 · 程序</h2>
+          <p>
+            程序是一个导出 <code>main</code> 函数的根文件；其返回值——一个 <code>i32</code>、
+            一个 <code>i64</code> 或 <code>unit</code>——就是程序的结果；<code>main</code> 不带
+            参数。完全没有 <code>main</code> 的文件被 <code>rho check</code> 与
+            <code>rho build</code> 当作库接受，而定义了 <code>main</code> 的模块会产生诊断：
+            根文件拥有入口点。
+          </p>
+          <p>
+            程序用 <code>readLine()</code> 每次读一行标准输入（WASI <code>fd_read</code>；
+            换行被剥掉，输入结束时返回空字符串）。一个需要在设计时考虑的结果：空行与输入
+            结束无法区分——两者都返回空字符串，且在输入结束后的调用会一直返回它。必须区分
+            两者的读取器（比如以流为食的解析器）以输入声明的行数或文档载明的上限约束自己。
+          </p>
+
+          <h3 id="imports">导入与多文件程序</h3>
+          <p>
+            文件顶层的 <code>import "vector.rho";</code> 拉入另一个文件。路径相对导入文件的
+            目录解析，文件的词干——必须是一个可用的标识符——成为模块名。
+          </p>
+          <p>法则：</p>
+          <ul class="spec-list">
+            <li>
+              每个被导入的项都以<strong>限定</strong>方式使用：类型、枚举、trait 与结构体用
+              <code>vector::Item</code>，函数用 <code>vector::fn_name(...)</code>，枚举变体用
+              <code>vector::Color::Red</code>。在它自己的文件里，项保留原名；两个文件可以各自
+              定义 <code>helper</code> 而互不冲突。
+            </li>
+            <li>
+              <strong>什么都不再导出</strong>，传递性的也不行：如果 <code>vector.rho</code>
+              导入 <code>math.rho</code>，根文件不会得到 <code>math::</code>。每个文件导入它
+              所使用的，对本文件未导入模块的限定引用是诊断。
+            </li>
+            <li>
+              <strong>循环是编译错误</strong>，并指名链条
+              （<code>circular import: a -&gt; b -&gt; a</code>）。经两种拼法导入的同一个文件
+              仍是一个模块。
+            </li>
+            <li>
+              被导入的模块作为程序的一部分被检查，其诊断以它们自己的文件名报告。泛型函数按
+              使用点单态化，跨越模块边界。
+            </li>
+            <li>
+              只有<strong>根文件拥有 <code>main</code></strong>；没有 <code>main</code> 的库
+              模块保持合法。
+            </li>
+            <li>
+              <code>rho build</code>、<code>rho check</code> 与 <code>rho run</code> 从磁盘
+              解析导入，相对输入文件；语言服务器对打开的文件尽力解析，其 go-to-definition
+              跟随限定引用进入被导入文件。重命名与查找引用
+              （<code>textDocument/prepareRename</code>、<code>textDocument/rename</code>、
+              <code>textDocument/references</code>）与整篇文档格式化
+              （<code>textDocument/formatting</code>）只在打开的文档内解析。playground 编译
+              单个源字符串，因此多文件程序是 CLI 与 LSP 的功能。
+            </li>
+          </ul>
+
+          <h3 id="dependencies">路径依赖</h3>
+          <p>
+            在项目内——一个带 <code>rho.toml</code> 清单的目录，像 cargo 那样向上查找——
+            <code>[dependencies]</code> 表把依赖名映射到项目内的目录：
+          </p>
+          <figure class="code-card">
+            <figcaption class="code-card-bar">
+              <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="name">rho.toml</span>
+            </figcaption>
+            <pre class="code"><code>[dependencies]
+geom = "vendor/geom"</code></pre>
+          </figure>
+          <p>
+            值是裸相对路径，相对清单所在目录解析；<code>path:</code> 或 <code>file:</code>
+            前缀会被指名拒绝，而不是被悄悄当作目录名。每个依赖必须严格处于声明它的项目
+            之内——没有绝对路径，没有 <code>..</code>，也不能是项目目录本身——这让每条依赖边
+            都严格指向目录树下方，依赖图天生无环。
+          </p>
+          <p>法则：</p>
+          <ul class="spec-list">
+            <li>
+              导入把依赖显式命名为<strong>第一段路径</strong>：
+              <code>import "geom/vec.rho";</code> 在依赖的根下解析 <code>vec.rho</code>，
+              文件的词干（<code>vec</code>）照旧是模块名。裸的 <code>import "vec.rho";</code>
+              永远不会伸进依赖。
+            </li>
+            <li>
+              导入文件的目录回答<strong>第一</strong>；所指依赖的根回答第二。<strong>两者都</strong>
+              能回答的导入是编译错误并指名两个候选——导入必须恰好解析到一个文件。
+            </li>
+            <li>
+              每个项目的表只路由<strong>它自己的文件</strong>：一个文件的所有者是目录前缀匹配
+              其路径的最深作用域，因此自带 <code>rho.toml</code> 的依赖（传递路径依赖）按它
+              自己的表解析自己的导入。没有清单的依赖是普通源目录。
+            </li>
+            <li>
+              模块名保持文件词干，处在<strong>唯一一个项目级命名空间</strong>中，因此依赖的
+              <code>vec.rho</code> 在任何地方都以 <code>vec::</code> 到达——两个依赖不能都
+              携带 <code>vec.rho</code>。
+            </li>
+            <li>
+              跨项目边界的导入循环仍是编译错误（<code>circular import: …</code> 指名链条）。
+            </li>
+            <li>
+              <code>rho check</code>（无文件参数）、<code>rho build</code>、<code>rho run</code>、
+              <code>rho test</code> 与 <code>rho package</code> 都遵守该表。
+              <code>rho package</code> 按项目相对路径打包用到的依赖源码，每个被触及依赖的
+              <code>rho.toml</code> 放在旁边，因此归档解开即是一个能重新构建的项目；未用到
+              的依赖文件不进包——可达性说了算。
+            </li>
+            <li>
+              这是<strong>仅限路径依赖</strong>：没有 registry，没有 git 解析，没有 lockfile，
+              也没有要钉住的版本键。
+            </li>
+          </ul>
+          <p>
+            运行期失败有固定的形状。除零或对零取模在运行时陷入陷阱，无界递归溢出宿主的栈。
+            超过线性内存上限的分配不是裸陷阱：每个模块导入一个 <code>rho.oom</code> 宿主
+            函数，分配器在 <code>memory.grow</code> 拒绝时调用它，宿主以一个
+            <code>out of memory</code> 错误结束运行（<code>rho run</code> 在 stderr 打印它并
+            以状态 1 退出；<code>@play-rho/compiler</code> 从 <code>instantiateRho</code>
+            抛出 <code>RhoOOM</code>）。
+          </p>
+          <p>
+            中止就是全部的内存耗尽契约。每个运行期分配都发生在它所启用的状态改变之前：
+            数组的长度与缓冲指针只在增长分配成功后才移动，映射的重哈希槽表只在其分配成功后
+            才安装，拼接的字符串在操作数释放之前建成。当 <code>rho.oom</code> 触发时，
+            不存在任何半变异的集合。宿主异常在那一点结束 wasm 调用，且生成的代码在调用之后
+            立即陷阱——因此即使是返回而不抛出的宿主垫片也无法恢复模块。被中止的实例不保留
+            任何可恢复的状态：捕获到 <code>RhoOOM</code> 意味着程序已经消亡，不是暂停，再次
+            调用它的导出只会再次失败；唯一的应对是重新实例化模块（必要时以更大的内存上限）。
+            内存耗尽不能从 rho 代码捕获，也不提供任何运行中恢复。
+          </p>
+
+          <h3 id="tests">测试</h3>
+          <p>
+            名为 <code>*.test.rho</code> 的文件是测试程序。它的头部行——与展示示例相同的
+            约定——是机器可查的：可选的 <code>// title:</code> 命名测试，可选的
+            <code>// expect:</code> 声明 <code>main()</code> 必须返回什么，以及重复的
+            <code>// expect-print:</code> 行声明程序的全部 stdout，每行一条。完全没有头部的
+            文件仍是测试：它必须编译并运行而不陷入陷阱。
+          </p>
+          <p>
+            <code>rho test</code> 运行这些文件。不带路径时在当前目录下发现它们（跳过
+            <code>node_modules</code>、<code>build</code>、<code>dist</code> 与隐藏目录），
+            每个路径参数是一个按原样运行的文件，或以同样方式搜索的目录。两个引擎与
+            <code>rho run</code> 使用的相同，编译错误或陷阱是失败的测试而不是崩溃的运行器，
+            退出状态仅在全部测试通过时为 0。
+          </p>
+        </section>
+
+        <section class="spec-stop" id="pipeline">
+          <h2>5 · 编译器流水线</h2>
+          <figure class="code-card">
+            <figcaption class="code-card-bar">
+              <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="name">从源码到模块</span>
+            </figcaption>
+            <pre class="code"><code>Source (.rho)  — one file, or a project: the root plus every imported file
+  -&gt; Lexer (tokens + spans, comments kept for the formatter)
+  -&gt; Parser (AST with error recovery)
+  -&gt; Project driver (resolve imports, route dependency imports, detect cycles, flatten modules into one AST)
+  -&gt; Type Checker &amp; Exhaustiveness Checker
+  -&gt; Lowering to Mid-level IR
+  -&gt; Tail-Recursion Pass (self tail calls -&gt; loops)
+  -&gt; RC Insertion Pass (dup/drop) + IR Balance Verifier
+  -&gt; Wasm Binary Emitter (.wasm)</code></pre>
+          </figure>
+          <p>
+            生成的模块只携带它用到的运行时。发射器从降级 IR 直接引用的东西出发（分配、
+            丢弃、调用点需要的集合与文本助手），传递性地拉入助手依赖，并在发射时重新扫描
+            每个纳入的函数体，使漂移只会让编译失败，绝不会发射悬空调用。同一条可达性遍历
+            也覆盖用户函数：没有任何可达代码调用的函数——以及其创建代码不可达的闭包——从不
+            进入函数与代码节，间接调用表只保留可达代码仍能命名的槽。hello-world 约
+            2.2&nbsp;KB，数值内核可以只有几百字节，无论源码定义了多少未用助手；每个模块仍
+            导入 <code>rho.oom</code> 并导出 <code>__rho_live_objects</code>。
+          </p>
+
+          <h3 id="trait-objects">trait 对象的表示</h3>
+          <p>
+            <code>dyn Trait</code> 值复用闭包对象形状。箱子是带 8 字节 RC 头的堆对象，一个把
+            <code>rho_drop</code> 路由到唯一载荷槽的类型标签，+12 处一个 funcref 表槽——
+            （具体类型, trait）vtable 的第一槽——以及从 +16 开始作为强引用的装箱值。vtable
+            占据连续的 funcref 表槽，每个 trait 方法一个，按声明顺序；base + i 槽命名一个
+            提升过的 thunk <code>dyn$Trait$Type$method</code>，它加载箱子的载荷并尾转发到
+            具体 impl 方法 <code>Type__method</code>，因此一次分发就是一次槽加载、一次加法与
+            一次带签名检查的 <code>call_indirect</code>。同一（具体类型, trait）对的箱子共享
+            一个 vtable；发射器的死代码遍历只保留可达代码仍能命名的槽，与它已经压缩的闭包体
+            一致。因为箱子的类型标签就是载荷布局的 id，丢弃箱子运行普通的捕获处置法则：
+            载荷引用经它自己类型的标签释放，由迭代 drop 遍历递归完成。
+          </p>
+
+          <h3 id="tail-recursion">自尾递归消除</h3>
+          <p>
+            由于 0.1.x 面向不带 tail-call 提案的标准 WebAssembly，自尾调用只能变成循环。
+            降级之后，一个专门的 pass 重写递归调用全部是尾调用的每个函数：函数体被包进一个
+            <code>while</code> 循环，每个自调用被替换为把实参绑定到参数局部变量、然后跳回
+            函数入口。N 次尾迭代因此使用一个栈帧而不是 N 个；深度证明是一条到 1,000,000 的
+            尾递归计数，在普通递归栈溢出的地方完成。
+          </p>
+          <p>
+            对函数自身的调用恰好在其结果原封不动地成为函数返回值时才算尾调用：
+            <code>return f(...)</code>、函数的尾表达式，或 <code>if</code>/<code>else</code>
+            分支内、match 的无守卫兜底分支（<code>_ =&gt; f(...)</code>）内的同一位置。
+            处于尾位置的块形 match 分支（<code>0 =&gt; { f(n - 1) }, ...</code>）同样合格：
+            每个非末尾分支发射的降级后缀在可证明的标志写入纪律下被识别为透明跳过，不匹配
+            该精确形状的任何东西保持普通递归。在其他一切 match 分支——字面量、变体、
+            结构体或带守卫——中只有 <code>return f(...)</code> 形式合格；那里的分支表达式
+            保持普通调用。在返回 <code>unit</code> 的函数中，语句位置上的尾自调用也合格。
+            不合格的调用：<code>+</code>/<code>*</code>/任何进一步计算之下的自调用、
+            <code>while</code> 体内的自调用（那个位置是循环，不是返回）、相互递归（对另一
+            函数的调用，即使是相互递归的），以及经由函数值的调用。
+          </p>
+          <p>
+            pass 按函数放弃——原地留下普通但正确的递归——当某个参数的值被函数内创建的任何
+            闭包捕获、当某个自调用的实参形状无法安全重绑，或当改写后的函数体将超过 25,000
+            条指令时：机器生成的多千分支 match 会坍缩成超过引擎单代码对象实例化上限的循环体，
+            这类函数保留本来就能工作的普通递归。改写保持 RC 纪律：重绑堆类型参数会丢弃它所
+            替换的引用，循环迭代在后边沿释放自己的临时值，<code>verifyRcBalance</code> 像
+            检查任何降级循环一样检查改写后的函数体。
+          </p>
+
+          <h3 id="diagnostics">诊断</h3>
+          <p>
+            每条诊断携带稳定的代码、源 span、严重级别（<code>error</code> 或
+            <code>warning</code>）与平实的英文消息。代码按阶段分块，块内每个错误族恰好持有
+            一个代码——编译器自己的表（<code>@play-rho/compiler/diagnostics</code>）是该
+            集合的唯一事实来源，而一次普查测试在编译出的诊断表面、该表与两个 spec 页面
+            不一致的那一刻让构建失败。分配策略：
+          </p>
+          <ul class="spec-list">
+            <li>
+              代码按阶段分块：<code>E0001</code>–<code>E0009</code> 词法，<code>E0100</code>
+              解析，<code>E02xx</code> 类型检查与项目驱动器，<code>E0900</code> 发射，
+              <code>W02xx</code> 检查器警告。
+            </li>
+            <li>
+              块内每个族持有一个代码，连续分配：下一个新族取其块内下一个未分配的编号，
+              编号从不复用也从不跳过，因此块保持无间隙。检查器块到 <code>E0212</code> 已
+              全部分配，下一个检查器族取已分配最高编号之后的下一个编号。
+            </li>
+            <li>
+              <code>E0200</code> 是检查器的兜底声音：一般类型/绑定错误，以及任何 raise 站点
+              未归入某个族的东西。其他每个检查器族完全拥有自己的代码，每个 raise 站点恰好
+              携带一个族代码（或兜底）。
+            </li>
+            <li>
+              <code>E0008</code> 是跨阶段的，不是族：它是任何阶段停止报告时附加的截断注记。
+              <code>W0200</code> 是警告的兜底声音，<code>W0201</code> 命名命名风格 lint，
+              <code>W0202</code> 是针对遗留裸构造器内建的弃用 lint，且每条消息至少由一个
+              测试钉住。
+            </li>
+          </ul>
+          <div class="table-scroll">
+            <table class="spec-table">
+              <thead>
+                <tr><th scope="col">代码</th><th scope="col">阶段</th><th scope="col">族</th><th scope="col">覆盖</th></tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <th scope="row"><code>E0001</code></th>
+                  <td>lexer</td>
+                  <td>注释扫描</td>
+                  <td>未终止的块注释</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>E0002</code></th>
+                  <td>lexer</td>
+                  <td>进制字面量</td>
+                  <td>畸形十六进制/二进制字面量：缺数字或非法数字串</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>E0003</code></th>
+                  <td>lexer</td>
+                  <td>浮点字面量</td>
+                  <td>没有数字的指数</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>E0004</code></th>
+                  <td>lexer</td>
+                  <td>字面量后缀</td>
+                  <td>未知的数值字面量后缀</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>E0005</code></th>
+                  <td>lexer</td>
+                  <td>字符串转义</td>
+                  <td>字符串字面量中畸形的转义序列</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>E0006</code></th>
+                  <td>lexer</td>
+                  <td>字符串字面量</td>
+                  <td>未终止的字符串字面量</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>E0007</code></th>
+                  <td>lexer</td>
+                  <td>字符字面量</td>
+                  <td>坏转义、空、多字符或未终止的字符字面量</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>E0008</code></th>
+                  <td>所有阶段</td>
+                  <td>报告上限</td>
+                  <td>阶段停止报告时附加的截断注记（见下）</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>E0009</code></th>
+                  <td>lexer</td>
+                  <td>未知字符</td>
+                  <td>开启不了任何记号的字符</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>E0100</code></th>
+                  <td>parser</td>
+                  <td>语法</td>
+                  <td>一切语法错误——<code>expected X, found Y</code>、错位的记号、嵌套超限</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>E0200</code></th>
+                  <td>类型检查器</td>
+                  <td>类型与绑定（兜底）</td>
+                  <td>一般类型错误：不匹配、未定义名字、转换、运算符、比较、赋值、返回、循环标签、字面量范围、重复定义——以及未匹配一切的兜底</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>E0201</code></th>
+                  <td>类型检查器</td>
+                  <td>导出边界</td>
+                  <td>一个 <code>pub fn</code> 导出违反导出契约</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>E0202</code></th>
+                  <td>类型检查器</td>
+                  <td>extern 边界</td>
+                  <td>一个 <code>extern</code> 声明违反宿主 ABI 边界</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>E0203</code></th>
+                  <td>类型检查器</td>
+                  <td>延迟初始化</td>
+                  <td>在初始化赋值之前使用延迟绑定</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>E0204</code></th>
+                  <td>类型检查器</td>
+                  <td>match 与模式</td>
+                  <td>match 被匹配值/守卫/分支错误、非穷尽 match、不可达或畸形模式、解构</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>E0205</code></th>
+                  <td>类型检查器</td>
+                  <td>调用与重载</td>
+                  <td>调用错误：不可调用的值、未定义函数、实参数量与类型、重载解析、内建与枚举构造器调用</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>E0206</code></th>
+                  <td>类型检查器</td>
+                  <td>trait、impl 与方法</td>
+                  <td>trait 声明与界限、impl 一致性、<code>dyn</code> trait 对象、方法解析、运算符重载 impl</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>E0207</code></th>
+                  <td>类型检查器</td>
+                  <td>泛型与推断</td>
+                  <td>类型参数与类型实参、推断失败、失控/受上限约束的泛型实例化</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>E0208</code></th>
+                  <td>类型检查器</td>
+                  <td>闭包与捕获</td>
+                  <td>闭包法则：向闭包与方法值的捕获/移动违规、闭包返回与参数错误</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>E0209</code></th>
+                  <td>类型检查器</td>
+                  <td>模块与路径</td>
+                  <td>检查器层级的模块法则：不支持的导入、畸形的 <code>A::B::C</code> 路径</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>E0210</code></th>
+                  <td>项目驱动器</td>
+                  <td>导入路径与模块名</td>
+                  <td>空、绝对、非 <code>.rho</code>、保留或重复的模块名、非根文件中的导入、被导入文件中的 <code>main</code></td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>E0211</code></th>
+                  <td>项目驱动器</td>
+                  <td>未解析的导入</td>
+                  <td>导入无法解析到文件</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>E0212</code></th>
+                  <td>项目驱动器</td>
+                  <td>有歧义的导入</td>
+                  <td>导入同时解析到一个本地文件与一个依赖的文件</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>E0900</code></th>
+                  <td>发射</td>
+                  <td>RC 平衡绊线</td>
+                  <td>内部：RC 平衡验证器与插入的计数不一致——编译器 bug，绝不由用户输入引起</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>W0200</code></th>
+                  <td>类型检查器</td>
+                  <td>警告（兜底）</td>
+                  <td>警告：无字段结构体、被丢弃的 <code>if</code> 值、不可达 match 分支</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>W0201</code></th>
+                  <td>类型检查器</td>
+                  <td>命名风格</td>
+                  <td>声明违反风格指南的命名法则：函数、方法、参数或局部名字内部的下划线；不是 PascalCase 且缩写词未只大写一次的类型、trait 或枚举成员</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>W0202</code></th>
+                  <td>类型检查器</td>
+                  <td>弃用</td>
+                  <td>被弃用的内建别名：遗留裸构造器拼法 <code>array_new</code>/<code>map_new</code>/<code>set_new</code>/<code>bytes_new</code>，已被 <code>Type.new()</code> 语法糖（<code>Array.new()</code>、<code>Map.new()</code>、<code>Set.new()</code>、<code>Bytes.new()</code>）取代</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p>
+            一个阶段在 100 条诊断后停止报告，并附加一条 <code>E0008</code> 注记（"too many
+            diagnostics; stopped reporting after 100"），因此病态输入产生有界的报告与有界的
+            运行。消息遵循一种风格：句子式大写、标识符与类型用单引号、语法用
+            <code>expected X, found Y</code>，凡从 span 看不出修法的地方都带修复提示。消息
+            措辞从不改变代码的族，重新编号保持消息逐字节相同——pin 断言两者。
+          </p>
+        </section>
+
+        <section class="spec-stop" id="safety">
+          <h2>6 · 精确陈述的安全性</h2>
+          <p>得到保证的——每条断言都有测试钉住，失效即红：</p>
+          <ul class="spec-list">
+            <li>
+              <strong>每个访问点的边界检查。</strong> 每个带检查的数组与 <code>Bytes</code>
+              访问都在触碰内存之前把下标与长度比较。编译器可证明地改写为无检查的站点
+              （计数与区间证明，或显式的 <code>getUnchecked</code>）仍处在 wasm 沙箱之内：
+              那里的越界访问读到的是垃圾或破坏的是模块自己的堆，但绝不会是模块之外的内存
+              （由陷阱记录、带位置的错误与浏览器路径的测试钉住）。
+            </li>
+            <li>
+              <strong>WebAssembly 沙箱。</strong> 编译出的模块是标准 wasm：只有线性内存，
+              导入不超过其形状所需的 WASI 调用与它声明的 extern——既不打印也不读取的模块
+              以空导入对象实例化。模块与宿主之间的界线由引擎执行，而不是由 rho 执行。
+            </li>
+            <li>
+              <strong>引用计数被验证，而不是被信任。</strong> 一个专门的 IR pass 插入每一次
+              增与减，平衡检查器在模块发射之前证明计数在每条路径上重新归零；
+              <code>compile</code> 在结果中报告该检查，测试拒绝未通过它的构建。
+            </li>
+            <li>
+              <strong>边界先验证后跨越。</strong> <code>rho build --web</code> 的胶水在
+              JavaScript 里检查每个实参——类型、范围、长度——错误的调用抛出指名参数的
+              <code>TypeError</code>，绝不是陷阱；被拒绝的调用不触碰模块。
+            </li>
+            <li>
+              <strong>失败携带位置；干净的运行回收一切。</strong> 每个带检查的运行期失败都
+              在模块自己的内存里填一份陷阱记录——类别、操作数、源偏移——进程内宿主在陷阱
+              之后读取；正常结束的程序拥有零个存活对象，无论运行多短、churn 多长
+              （<code>__rho_live_objects()</code>）。
+            </li>
+            <li>
+              <strong>构建可复现。</strong> 相同的源码编译出逐字节相同的 wasm，元数据
+              包括在内。
+            </li>
+          </ul>
+          <p>得不到保证的——诚实的边界：</p>
+          <ul class="spec-list">
+            <li>
+              <strong>引用环泄漏。</strong> 引用计数无法释放环，也没有环收集器；环会被
+              <code>__rho_live_objects</code> 永远计为存活。泄漏检查就是探测器：让交互
+              场景在零存活对象处结束。
+            </li>
+            <li>
+              <strong>释放后的使用是未定义的。</strong> 移动规则把大多数 use-after-move 变成
+              编译错误，但在可能使其增长的调用之后仍持有模块内存视图的宿主——或在对象被
+              释放后经指针读取的宿主——处于这里一切保证之外。
+            </li>
+            <li>
+              <strong>无检查访问越界在沙箱内是未定义的。</strong> <code>getUnchecked</code>
+              可能读到垃圾，<code>setUnchecked</code> 可能破坏堆；这类陷阱的陷阱记录里没有
+              任何可靠的东西。
+            </li>
+            <li>
+              <strong>陷入陷阱的导出调用让实例可复用，但绝不再纯净。</strong> 记录保持
+              pending，被陷阱调用的对象在实例的有生之年保持搁浅。
+            </li>
+            <li>
+              <strong>整数溢出静默回绕。</strong> 还没有 checked、wrapping 或 saturating
+              形式。
+            </li>
+          </ul>
+        </section>
+
+        <section class="spec-stop" id="road-ahead">
+          <h2>7 · 路线图</h2>
+          <ul class="spec-list">
+            <li>
+              <strong>0.1：补齐缺口。</strong> 输出、字符串、泛型类型、闭包、<code>for</code>
+              循环、多文件程序、元组、预定义运算符 trait、直接对 <code>Map</code> 的
+              <code>for</code>，以及 <code>dyn Trait</code> trait 对象都已落地，各带测试；
+              CLI 长出了基于清单的项目（<code>rho init</code>、<code>rho package</code>）与
+              路径依赖，语言长出了索引语法糖、循环标签与带下标的 <code>for</code>，各个包
+              发布到 npm。
+            </li>
+            <li>
+              <strong>0.2：用 rho 编译 rho。</strong> 语言一旦停止变动，编译器将以 rho 重写，
+              并把自己编译到 WebAssembly。
+            </li>
+          </ul>
+        </section>
+      </div>
+    </div>
+

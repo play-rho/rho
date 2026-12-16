@@ -1,8 +1,9 @@
 /**
  * The style guide (/spec/style): the repository's spec/style.md, rendered
  * at build time by prepare.mjs into the same page shape as the overview.
- * The body keeps the document's English; the chrome — nav, title, head,
- * lede and the one-line note — is bilingual through STYLE_COPY.
+ * The body is bilingual — the Chinese variant renders the parallel
+ * spec/zh/style.md and is imported lazily on the first switch; the chrome
+ * (nav, title, head, lede) is bilingual through STYLE_COPY.
  */
 
 import styleData from "../data/generated/spec-style.json";
@@ -28,6 +29,8 @@ export function meta() {
 }
 
 export default function SpecStyle() {
-  usePageEngine(() => mountDocsPage(STYLE_COPY, "style.title"));
+  usePageEngine(() =>
+    mountDocsPage(STYLE_COPY, "style.title", () => import("../data/generated/spec-style-zh.json")),
+  );
   return <PageFrame page="spec-style" body={styleData} />;
 }

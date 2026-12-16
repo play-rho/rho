@@ -3,7 +3,10 @@
   head, topbar, footer) is rendered by the React app in app/; the build
   (prepare.mjs) reads this fragment, decorates its code cards and hands it
   to the page route. The English text ships with data-i18n attributes so
-  the language switch can translate it, exactly as before.
+  the language switch can translate it, exactly as before. The body itself
+  is bilingual: the .spec-layout wrapper carries data-lang-region, and the
+  language switch swaps in this page's Chinese body
+  (index.zh.html, decorated by the same build pass) on toggle.
 -->
 
 <main>
@@ -21,14 +24,10 @@
           <a class="btn" href="./style/" data-i18n="spec.style">The style guide →</a>
           <a class="btn" href="../playground/" data-i18n="nav.playground">Playground</a>
         </div>
-        <p class="page-note" data-i18n="spec.note">
-          The body follows the repository's English specification; the language switch translates
-          the surrounding page.
-        </p>
       </div>
     </section>
 
-    <div class="wrap spec-layout">
+    <div class="wrap spec-layout" data-lang-region="spec">
       <nav class="spec-outline" aria-label="On this page" data-i18n-attr="aria-label:spec.outline.aria">
         <ol>
           <li class="spec-outline-top"><a href="#principles">1 · Design principles</a></li>

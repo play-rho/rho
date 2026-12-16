@@ -1,9 +1,9 @@
 /**
  * The spec page's own copy (English + Simplified Chinese): the page title,
  * meta, head and lede, and the chrome around the ported overview body. The
- * body itself follows the repository's `spec/overview.md` in English — a
- * normative document whose text the owner syncs at merge — so only the page
- * chrome is localized. The lede's note says so, in both languages.
+ * body itself is bilingual: the English fragment ships as the page, and the
+ * language switch swaps in the Chinese body (spec/index.zh.html, rendered
+ * by prepare.mjs through the same decorate pass) — so no note is needed.
  */
 
 import type { Copy } from "./i18n.js";
@@ -17,8 +17,6 @@ export const SPEC_COPY: Copy = {
     "spec.head": "The language, <em>rule by rule</em>",
     "spec.lede":
       "The complete overview of what rho 0.1.x implements today, ported from the repository's language specification and typeset for the web: every rule below is compiled and run by the test suite, and the code cards compile right here in your browser.",
-    "spec.note":
-      "The body follows the repository's English specification; the language switch translates the surrounding page.",
     "spec.outline.aria": "On this page",
     "spec.style": "The style guide →",
     "spec.status":
@@ -33,7 +31,6 @@ export const SPEC_COPY: Copy = {
     "spec.head": "这门语言，<em>逐条规则</em>",
     "spec.lede":
       "rho 0.1.x 今日实现的完整总览，移植自仓库的语言规范并按网页排版：下面的每条规则都被测试套件编译并运行过，页面上的代码卡片就在你的浏览器里编译。",
-    "spec.note": "规范正文沿用仓库的英文原文；语言开关翻译页面框架部分。",
     "spec.outline.aria": "本页目录",
     "spec.style": "风格指南 →",
     "spec.status":
