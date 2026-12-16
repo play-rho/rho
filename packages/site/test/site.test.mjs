@@ -2168,13 +2168,11 @@ describe("website in a real browser", () => {
       // maps sections by index), so the page's leading entries change every
       // time a lane lands — pin the CURRENT lead, not a fixed entry, and
       // check the entries that matter anywhere in the region's text.
-      // (Leading Added entry as of the lane-examples merge: the two new
-      // showcase programs, 52-function-overloads and 53-simd. The zh mirror
-      // of the lane-stdex lead — the nine std-coverage showcases — has not
-      // landed yet, so the zh lead still reads 52/53.)
+      // (Leading Added entry as of the lane-stdex merge: the nine
+      // std-coverage showcases; the zh mirror landed with the merge.)
       assert.match(
         await page.evaluate("document.querySelector('.release li').textContent"),
-        /52-function-overloads\.rho/,
+        /九个展示程序让 examples\/ 达到标准库全覆盖/,
         "the Unreleased lead entry renders in Chinese",
       );
       const zhRegion = await page.evaluate("document.querySelector('.release').textContent");
