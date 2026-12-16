@@ -75,5 +75,14 @@ fn main() -> i32 {
   let arr2 = bitset::bits(a);
   println("iterA=${arr2[0]},${arr2[1]},${arr2[2]} len=${arr2.len()}");
   println("iterEmpty=${bitset::bits(bitset::new()).len()}");
+
+  // Full universes: setRange paints whole all-ones words, so count reads a
+  // word's popcount at its 64 edge (the sparse and dense pins above top out
+  // at 63 ones per word), and clearRange trims them back exactly.
+  let full1 = bitset::setRange(bitset::new(), 0, 64);
+  println("full64 words=${bitset::allocatedWords(full1)} count=${bitset::count(full1)} t63=${bitset::test(full1, 63)} t64=${bitset::test(full1, 64)}");
+  let full2 = bitset::setRange(full1, 64, 128);
+  println("full128 words=${bitset::allocatedWords(full2)} count=${bitset::count(full2)} t127=${bitset::test(full2, 127)}");
+  println("fullTrim count=${bitset::count(bitset::clearRange(full2, 64, 128))} words=${bitset::allocatedWords(bitset::clearRange(full2, 64, 128))}");
   0
 }

@@ -85,10 +85,18 @@ fn main() -> i32 {
   println(hash::u64Hex(hash::fnv1a64Bytes(Bytes.new())));
   println(hash::u32Hex(hash::crc32Bytes(Bytes.new())));
 
-  // Hex helpers: unsigned spelling of the largest values.
+  // Hex helpers: unsigned spelling of the largest values, and the sign-bit
+  // i64 spelling (0x8000000000000000 — the one boundary value below -1 the
+  // unsigned rendering must get right).
   println(hash::u32Hex(-1));
   println(hash::u64Hex(-1));
   println(hash::u32Hex(1));
+  println(hash::u64Hex(0i64 - 9223372036854775807i64 - 1i64));
+
+  // The seed at the other 64-bit boundary: an all-ones seed over the empty
+  // input (the pinned seeds so far were small-positive and the splitmix
+  // gamma).
+  println(hash::u64Hex(hash::xxh64Seed(bytesOf(""), -1i64)));
 
   // Adler-32: the zlib check value and the canonical small vectors, over
   // the same bytes through the single Bytes entry point.

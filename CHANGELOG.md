@@ -1995,6 +1995,47 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   The four changelog bullets below that had accumulated without their Chinese mirrors
   (the media view, coverage round 4, the stdin move, the loop hoist) are translated in
   this pass, so the EN/zh parity gate is green again.
+- Coverage audit round 5 works the same discipline over the newest
+  surfaces. The typed-array boundary's edges close: payloads landing
+  exactly on the 64 KiB page bound (and one element past it) cross
+  element-exact, the typed arrays cross a struct-in-struct composite at
+  depth two with the refusal naming the full field path
+  (`o.inner.words[0]`) and the `.d.ts` nesting the interfaces, every
+  family's zero-length view is the exact class registered and releasable,
+  release ordering interleaves across kinds (reverse order,
+  create-after-release, a recreated view is a fresh registry entry), the
+  `ArrayBuffer.isView`-widened `release()` reads its nearest non-view
+  neighbors by the registry and not the class (a DataView and a sibling
+  instance's view ride the registry-miss refusal, `null` the not-a-view
+  one), the strict `[web.views]` table spellings name their own types
+  (`found string`, a numeric spec, the empty table's `names no value`),
+  one export carrying both a view-configured and a copy parameter of the
+  same kind keeps the copy union on both with no release machinery, and
+  the extern side's export-side law is pinned on the result too. The
+  pre-sizing pass fills its recognition edges: every slot width fires
+  (f64 through the 8f constructor, `Array[byte]` through the 1 twins,
+  bool and char through the word tags — bit-exact run beside), the LCG
+  composition is now PROVEN firing rather than inferred (five element
+  stores replace the one push, 4 group clones + a verbatim tail), and the
+  unrolled fill is exact at the group edges (a multiple of four, fewer
+  than one group). The std edges: bitset `count` reads all-ones words at
+  their 64 edge, the hash hex helpers spell the sign-bit i64 and an
+  all-ones-seeded XXH64 joins the vectors, and splitmix64's counter wrap
+  plus the top-of-i64 `nextIntIn` ranges join the fixed-seed laws. Cov4's
+  dead-code list is proven unreachable as claimed, not removed: the
+  scanner's `v128.const`/`i8x16.shuffle` arms — an independent decode
+  sweep over the full SIMD surface shows no emitted body ever carries
+  sub-opcodes 12 or 13 (and the 0xFD arm's live shapes get their first
+  hand-assembled pins); the binop table's `OP_UNREACHABLE` defaults — the
+  full (operator, width) matrix of all 21 integer and 13 float operators
+  executes without a trap while the float math methods on int receivers
+  and the int bit methods on float receivers are refused by name; the
+  collection literal parser's defensive set arm — the empty map is
+  spelled by `{}` alone across every shape the scan promises; the CLI's
+  no-abi branches — every compiled module carries a readable `rho_abi`
+  section even with nothing on the boundary, and `generateGlue`'s
+  `undefined` contract for foreign or stripped modules is pinned. No
+  reachable path turned up anywhere in the list.
 - Coverage audit round 4 pins the newest surfaces' negative and edge
   laws. The V128 windows get their second half: checked STORES record the
   same OOB shape as loads, a negative index cannot slip past the unsigned

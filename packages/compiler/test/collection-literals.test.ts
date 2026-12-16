@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { check, compile, format, formatResult, instantiateRho } from "../src/index.js";
+import { check, compile, format, formatResult, instantiateRho, parse, type Expr } from "../src/index.js";
 import type { FormatResult } from "../src/format.js";
 
 /**
@@ -595,5 +595,73 @@ describe("literals: malformed shapes are parse errors", () => {
 
   it("rejects an unterminated set literal", () => {
     reject(`fn main() -> i32 { let s: Set[i32] = {1, 2; return 0; }`, "'}' after the set literal");
+  });
+});
+
+describe("literals: the set path's defensive RBrace arm stays unreachable (cov4's dead-code list)", () => {
+  // parseCollectionLiteral's set branch keeps a defensive arm for "first
+  // element parsed, next token is `}`" — unreachable as claimed, because
+  // looksLikeCollectionLiteral only promises a literal when a `,` or `:` sat
+  // at depth 0, and no expression consumes a depth-0 comma, so a bare `{a}`
+  // is refused by the scan and parsed as a block. The arm firing would be
+  // observable: it rewinds and returns the EMPTY map, silently turning a
+  // one-element set into an empty one. The battery drives every shape the
+  // scan promises (comma/colon at depth 0, including the corners where the
+  // depth accounting and the parser's consumption could diverge) plus the
+  // block-refusal shapes, and pins the parsed AST kinds. The proof: the only
+  // empty-entries map is the literal `{}`.
+  const probe = (shape: string): { kind: string; count: number | undefined; diags: number } => {
+    const src = `struct Point { x: i32 }\nfn main() -> i32 { let probe = ${shape}; return 0; }`;
+    const { module, diagnostics } = parse(src);
+    const fn = module.items.find((i) => i.kind === "FnDecl")!;
+    const letStmt = fn.body.stmts[0]! as { init?: Expr | undefined };
+    const init = letStmt.init!;
+    const shaped = init as { entries?: unknown[]; elems?: unknown[] };
+    return {
+      kind: init.kind,
+      count: shaped.entries !== undefined ? shaped.entries.length : shaped.elems !== undefined ? shaped.elems.length : undefined,
+      diags: diagnostics.length,
+    };
+  };
+
+  it("every shape the scan promises parses to a map or set with its exact contents", () => {
+    for (const [shape, kind, count] of [
+      ["{}", "MapLitExpr", 0],
+      ["{a,}", "SetLitExpr", 1],
+      ["{a, b}", "SetLitExpr", 2],
+      ["{a, b,}", "SetLitExpr", 2],
+      ["{k: v}", "MapLitExpr", 1],
+      ["{ x : y }", "MapLitExpr", 1],
+      ["{f(1, 2), x}", "SetLitExpr", 2],
+      ["{a[0], b}", "SetLitExpr", 2],
+      ["{ {1: 2}, 3 }", "SetLitExpr", 2],
+      ["{ {1}, 2 }", "SetLitExpr", 2],
+      ["{ a(1), }", "SetLitExpr", 1],
+      ["{ Point { x: 1 }, 2 }", "SetLitExpr", 2],
+    ] as const) {
+      const got = probe(shape);
+      assert.equal(got.kind, kind, shape);
+      assert.equal(got.count, count, shape);
+      assert.equal(got.diags, 0, shape);
+    }
+  });
+
+  it("the shapes the scan refuses stay blocks — a bare {a} never reaches the collection parser", () => {
+    assert.deepEqual(probe("{a}"), { kind: "BlockExpr", count: undefined, diags: 0 });
+    // `{a b}` has no separator either: block, with the block parser's usual
+    // diagnostic for the statement shape.
+    const got = probe("{a b}");
+    assert.equal(got.kind, "BlockExpr", "{a b}");
+    assert.equal(got.diags, 1, "{a b}");
+  });
+
+  it("the empty map is spelled by `{}` alone — no other shape can reach the defensive arm (class c)", () => {
+    for (const shape of ["{}", "{a,}", "{a, b}", "{k: v}", "{a}", "{f(1, 2), x}", "{a[0], b}", "{ {1: 2}, 3 }", "{ {1}, 2 }", "{ a(1), }", "{ Point { x: 1 }, 2 }", "{a b}"]) {
+      const got = probe(shape);
+      if (got.kind === "MapLitExpr") {
+        assert.equal(got.count, shape === "{}" ? 0 : 1, shape);
+      }
+      assert.ok(!(got.kind === "MapLitExpr" && got.count === 0) || shape === "{}", shape);
+    }
   });
 });
