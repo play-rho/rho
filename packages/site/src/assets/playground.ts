@@ -52,7 +52,13 @@ import {
 import { attachLanguageUi, type LanguageUi } from "./lang-ui.js";
 import { attachOutlineUi, type OutlineUi } from "./outline.js";
 import { exampleTitle } from "./example-titles.js";
-import { ensureStdImports, STD_UNITS, type StdFetchFailure } from "./std-units.js";
+import {
+  planStdImports,
+  STD_UNITS,
+  stdImportsOf,
+  type StdFetchFailure,
+} from "./std-units.js";
+import { loadStdSources } from "./std-embed.js";
 import { runExportInWorker } from "./export-runner.js";
 import { DEFAULT_LIMIT_MS, runInWorker } from "./runner.js";
 import { detectMedia, renderMedia, resetMediaView, trailingText } from "./pg-media.js";
@@ -100,16 +106,15 @@ const problem = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
 
 /**
- * A std prepare failure, phrased in the page's language: the fetcher's
- * structured fields (kind, status, close suggestions) go through the copy
- * layer, so the language switch re-renders these lines like every other
- * dynamic panel; a failure without structure (never today, but the fetch
- * chain is a boundary) shows its plain-English message.
+ * A std prepare failure, phrased in the page's language: the planner's
+ * structured fields (kind, close suggestions) go through the copy layer, so
+ * the language switch re-renders these lines like every other dynamic
+ * panel; a failure without structure shows its plain-English message.
  */
 function stdFailureText(failure: StdFetchFailure): string {
   if (failure.kind === "notStd") return tf("pg.std.notStd", { unit: failure.unit });
   if (failure.kind === "loadFailed") {
-    const base = tf("pg.std.loadFailed", { unit: failure.unit, status: failure.status ?? 0 });
+    const base = tf("pg.std.loadFailed", { unit: failure.unit });
     const close = failure.close ?? [];
     return close.length > 0 ? base + tf("pg.std.close", { close: close.join(", ") }) : base;
   }
@@ -125,6 +130,25 @@ function setDynamic(container: HTMLElement, text: string): void {
   container.removeAttribute("data-i18n");
   container.removeAttribute("data-i18n-html");
   container.textContent = text;
+}
+
+/**
+ * The std layer the project resolve reads under the tabs: every unit under
+ * the path spellings an import probes — the first-class `std/<stem>.rho`,
+ * the repo's historical `../std/<stem>.rho`, and a unit's bare sibling
+ * `<stem>.rho` (a unit's own imports are sibling-spelled). The candidate
+ * law wants one answer per probe, so every key is `.rho`-formed and a
+ * project tab of the same name keeps precedence (`files` is consulted
+ * first by the resolver).
+ */
+function stdLayerOf(sources: Record<string, string>): Map<string, string> {
+  const layer = new Map<string, string>();
+  for (const [stem, source] of Object.entries(sources)) {
+    for (const key of [`std/${stem}.rho`, `../std/${stem}.rho`, `${stem}.rho`]) {
+      if (!layer.has(key)) layer.set(key, source);
+    }
+  }
+  return layer;
 }
 
 /** Mount the whole playground onto the page's shells. */
@@ -185,6 +209,17 @@ export function mountPlayground(examples: PlaygroundExample[]): void {
   let activeFile = MAIN_FILE;
   /** True while the + control has turned into the inline new-file input. */
   let addingFile = false;
+  /**
+   * The toolchain's embedded std sources (std-embed.ts), once a std import
+   * loaded them: the whole library, keyed by stem. `stdLayer` is the
+   * path-keyed view of the same data the project resolve consults under the
+   * tabs, and `stdImported` holds the stems the project actually reaches —
+   * the units whose surfaces the language services offer (completions after
+   * `json::`, the auto-imports) without any of them becoming a tab.
+   */
+  let stdSources: Record<string, string> | undefined;
+  let stdLayer: Map<string, string> | undefined;
+  const stdImported = new Set<string>();
 
   /** The editor's text is the active file's text: keep the map in step. */
   function syncActiveFile(): void {
@@ -276,14 +311,6 @@ export function mountPlayground(examples: PlaygroundExample[]): void {
         ? `<span class="pg-tab"><input class="pg-tab-new" placeholder="name.rho" aria-label="${t("pg.tabs.add.title")}" spellcheck="false"></span>`
         : `<button class="pg-tab-add" type="button" title="${t("pg.tabs.add.title")}">+</button>`,
     );
-    // The std picker: every unit the library carries, one change away. The
-    // option values are engine-authored (`std/<stem>`), never visitor input.
-    rows.push(
-      `<select class="pg-std-pick" aria-label="${t("pg.std.pick")}">` +
-        `<option value="">${t("pg.std.pick")}</option>` +
-        STD_UNITS.map((unit) => `<option value="std/${unit}">std/${unit}</option>`).join("") +
-        "</select>",
-    );
     tabsBox.innerHTML = rows.join("");
     const input = tabsBox.querySelector<HTMLInputElement>(".pg-tab-new");
     if (input !== null) {
@@ -307,40 +334,6 @@ export function mountPlayground(examples: PlaygroundExample[]): void {
       });
       window.setTimeout(() => input.focus(), 0);
     }
-    const stdPick = tabsBox.querySelector<HTMLSelectElement>(".pg-std-pick");
-    if (stdPick !== null) {
-      stdPick.addEventListener("change", () => {
-        const unit = stdPick.value;
-        if (unit === "") return;
-        stdPick.value = "";
-        insertStdImport(unit);
-      });
-    }
-  }
-
-  /**
-   * The std picker's action: make the active file import `unit` — the line
-   * joins the leading import block (or opens one at the top) unless the
-   * file already imports it, in which case the status line says so. The
-   * editor's own change pipeline (edited label, debounced check, share
-   * link) takes it from there; the check's prepare step fetches the unit.
-   */
-  function insertStdImport(unit: string): void {
-    syncActiveFile();
-    const source = files.get(activeFile) ?? "";
-    if (new RegExp(`^[ \\t]*import\\s+"${unit}"\\s*;`, "m").test(source)) {
-      flashStatus(tf("pg.std.have", { unit }));
-      return;
-    }
-    const lines = source.split("\n");
-    let at = 0;
-    while (at < lines.length && /^[ \t]*import\s+"[^"]*";\s*$/.test(lines[at] ?? "")) at += 1;
-    lines.splice(at, 0, `import "${unit}";`);
-    // The first import of a file that has a body: a blank line keeps the
-    // import block apart from the declarations below it.
-    if (at === 0 && lines.length > 1 && (lines[1] ?? "") !== "") lines.splice(1, 0, "");
-    editor.setText(lines.join("\n"));
-    editor.focus();
   }
 
   // One listener routes every tab strip click: switch tabs, move the root,
@@ -378,25 +371,49 @@ export function mountPlayground(examples: PlaygroundExample[]): void {
   }
 
   /**
-   * The prepare step before any compile: fetch the std units the project's
-   * own files import — every tab is scanned, since the root may pull a tab
-   * that carries the std import — through the shared std-unit mapping
-   * (std-units.ts), under the import spellings as written. The map is the
-   * cache, so after the first look this is one regex pass per tab; the tab
-   * strip re-renders only when a unit actually joined. A unit that fails to
-   * load is returned as a failure entry (nothing throws): the compile still
-   * runs, and the failure shows as a readable line over its import.
+   * The prepare step before any compile: resolve the std units the
+   * project's own imports name — every tab is scanned, since the root may
+   * pull a tab that carries the std import — against the toolchain's
+   * embedded sources (std-embed.ts; the chunk loads once, on the first std
+   * import, and nothing is fetched per unit). The resolved units join the
+   * project's std layer (`PlaygroundProject.std`), which the project
+   * compile reads UNDER the tabs: an import resolves, no tab is created,
+   * the visitor's file list stays theirs. A unit the sources do not carry
+   * (a misspelling) comes back as a failure entry (nothing throws): the
+   * compile still runs, and the failure shows as a readable line over its
+   * import, with the close spellings named.
    */
   async function ensureProjectStd(): Promise<Array<{ file: string; failure: StdFetchFailure }>> {
-    const sizeBefore = files.size;
-    const failures: Array<{ file: string; failure: StdFetchFailure }> = [];
+    const requests: Array<{ file: string; unit: string }> = [];
     for (const [name, source] of [...files]) {
-      for (const failure of await ensureStdImports(source, files)) {
-        failures.push({ file: name, failure });
+      for (const unit of stdImportsOf(source)) {
+        requests.push({ file: name, unit });
       }
     }
-    if (files.size !== sizeBefore) renderTabs();
-    return failures;
+    if (requests.length === 0) {
+      // A project that stopped naming std units (an example switch, an
+      // edit) drops the surface the previous project reached.
+      stdImported.clear();
+      return [];
+    }
+    let sources = stdSources;
+    if (sources === undefined) {
+      try {
+        sources = await loadStdSources();
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        return requests.map(({ file, unit }) => ({
+          file,
+          failure: { unit, message: `the std unit '${unit}' did not load (${message})` },
+        }));
+      }
+      stdSources = sources;
+      stdLayer = stdLayerOf(sources);
+    }
+    const plan = planStdImports(requests, sources);
+    stdImported.clear();
+    for (const unit of plan.units) stdImported.add(unit);
+    return plan.failures;
   }
 
   const programs = new Map<string, string>();
@@ -793,9 +810,10 @@ export function mountPlayground(examples: PlaygroundExample[]): void {
     setBusy(true);
     try {
       const loadedApi = await compiler();
-      // The std units the project's own imports name join the map first —
-      // the same prepare step the keystroke check runs. A unit that fails
-      // to load leaves a readable error over its import (showDiagnostics
+      // The std units the project's own imports name resolve first — the
+      // same prepare step the keystroke check runs, against the embedded
+      // sources, with no unit joining the tabs. A unit the sources do not
+      // carry leaves a readable error over its import (showDiagnostics
       // places it), and the compile still runs so the compiler's own
       // unresolved-import line sits beside it.
       lastStdFailures = await ensureProjectStd();
@@ -808,7 +826,7 @@ export function mountPlayground(examples: PlaygroundExample[]): void {
       // line numbers stay its own).
       let trapSource: string | undefined = source;
       if (files.size > 1 || hasImportDecl(source)) {
-        const project = compileProjectProgram(loadedApi, { files, main: mainFile });
+        const project = compileProjectProgram(loadedApi, { files, main: mainFile, std: stdLayer });
         lastProject = project;
         compiled = project.outcome;
         view = viewOf(project);
@@ -856,9 +874,9 @@ export function mountPlayground(examples: PlaygroundExample[]): void {
     renderFileName();
     setShare(undefined);
     // An example that imports std opens as a project: run()'s prepare step
-    // fetches the units through the shared std-unit mapping (std-units.ts),
-    // the tabs join the strip, and Run goes through the project path — the
-    // same compile the gallery's cards make.
+    // resolves the units against the embedded sources (no tabs join the
+    // strip), and Run goes through the project path — the same compile the
+    // gallery's cards make.
     return run();
   }
 
@@ -869,11 +887,12 @@ export function mountPlayground(examples: PlaygroundExample[]): void {
   }
 
   /**
-   * The check body: the std units the project's imports name load first
-   * (after the first look the map is the cache, so this is a scan), then
-   * the project or single-file check runs as before. Typing since the
-   * snapshot drops the pass — the debounced next check finds the map
-   * already primed and lands; a fetch in flight never blocks the page.
+   * The check body: the std units the project's imports name resolve first
+   * (after the first std import the sources are in memory, so this is a
+   * scan), then the project or single-file check runs as before. Typing
+   * since the snapshot drops the pass — the debounced next check finds the
+   * sources already loaded and lands; the chunk load in flight never blocks
+   * the page.
    */
   async function checkNow(): Promise<void> {
     if (service === undefined || api === undefined) return;
@@ -882,7 +901,7 @@ export function mountPlayground(examples: PlaygroundExample[]): void {
     const source = editor.getText();
     let diagnostics: readonly LocatedDiagnostic[];
     if (files.size > 1 || hasImportDecl(source)) {
-      const project = checkProjectProgram(api, { files, main: mainFile });
+      const project = checkProjectProgram(api, { files, main: mainFile, std: stdLayer });
       lastProject = project;
       diagnostics = viewOf(project);
     } else {
@@ -912,12 +931,23 @@ export function mountPlayground(examples: PlaygroundExample[]): void {
   /**
    * The project's other tabs, as the language services' sibling searches take
    * them: the auto-import completions and the missing-import fixes both walk
-   * these.
+   * these. The std units the project imports join under their
+   * `std/<stem>.rho` names — their pub surfaces answer the `json::`
+   * completions and the import fixes the way a fetched tab's did, without
+   * the unit being a tab. Only the reached units ride here (never the whole
+   * library): the completion paths parse each sibling's source.
    */
   function siblingTabs(): Array<{ path: string; source: string }> {
-    return [...files]
+    const tabs = [...files]
       .filter(([name]) => name !== activeFile)
       .map(([path, source]) => ({ path, source }));
+    if (stdSources !== undefined) {
+      for (const stem of stdImported) {
+        const source = stdSources[stem];
+        if (source !== undefined) tabs.push({ path: `std/${stem}.rho`, source });
+      }
+    }
+    return tabs;
   }
 
   /** Other tabs' rename edits applied to their sources, back to front. */
@@ -1131,6 +1161,14 @@ export function mountPlayground(examples: PlaygroundExample[]): void {
         return true;
       },
     },
+    std: {
+      /**
+       * The std units the project's imports reach — the resolved stems, in
+       * first-reach order. The units are never tabs (see ensureProjectStd);
+       * this is the honest answer to "which units does this program use".
+       */
+      units: (): string[] => [...stdImported],
+    },
   };
   (window as unknown as { rhoPlayground: typeof rhoPlayground }).rhoPlayground = rhoPlayground;
 
@@ -1164,14 +1202,23 @@ export function mountPlayground(examples: PlaygroundExample[]): void {
       "fn main() -> i32 {\n  let mut keepGoing = true;\n  let mut n = 0;\n  while keepGoing {\n    n += 1;\n  }\n  n\n}\n",
     );
 
-    // A std import the visitor typed themselves: the prepare step fetches
-    // the unit into the project — it joins the tab strip — and the program
-    // compiles and runs through the project path.
+    // A std import the visitor typed themselves: the unit resolves against
+    // the embedded sources — no tab joins the strip, no picker, no fetch —
+    // and the program compiles and runs through the project path.
     const stdProgram = 'import "std/hex";\n\nfn main() -> i32 {\n  hex::digitVal(51)\n}\n';
     const std = {
       ...(await typeAndRun(stdProgram)),
       tabs: rhoPlayground.project.files(),
+      units: rhoPlayground.std.units(),
     };
+
+    // An extern-carrying unit through the same door: std/clock's externs
+    // bind the host clock at instantiate time (the run worker's wiring), so
+    // a typed clock import answers with a real reading — monotonic time
+    // only ever moves forward, so it is positive once the host has been up.
+    const clockProgram =
+      'import "std/clock";\n\nfn main() -> i32 {\n  if clock::monotonicMs() > 0.0 {\n    1\n  } else {\n    0\n  }\n}\n';
+    const clock = await typeAndRun(clockProgram);
 
     // Language services: squiggly underlines under the diagnostics, a popup
     // that opens by typing alone (the VS Code behavior), a popup at the caret
@@ -1265,6 +1312,7 @@ export function mountPlayground(examples: PlaygroundExample[]): void {
       trap,
       timeout,
       std,
+      clock,
       language,
       highlighted: editorBox.querySelectorAll(".cm-editor .tok-k").length > 0,
       shared: programFromUrl(shareLink.value) === editor.getText(),

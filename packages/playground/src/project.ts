@@ -3,6 +3,8 @@
  * them the program's root, with `import "name.rho";` declarations resolved
  * across the files exactly the way the CLI resolves a project — through the
  * compiler package's project API, with a resolver callback over the file map.
+ * A `std` layer under the file map lets `import "std/<name>";` resolve into
+ * the toolchain's own units without any of them being an open tab.
  * Everything here is pure data and compiler calls: no Node APIs, no DOM, so
  * the module runs unchanged in a browser page, a worker and Node's test
  * runner.
@@ -30,18 +32,31 @@ export interface PlaygroundProject {
   files: ReadonlyMap<string, string>;
   /** The program's root file — the one whose `main` runs. One of `files`. */
   main: string;
+  /**
+   * The toolchain's own units, as a background layer under `files`: an
+   * `import "std/<name>";` resolves here without the unit being an open
+   * tab — the playground's visitor never sees a std file in the project.
+   * The keys are the resolved paths the compiler probes (`std/<stem>.rho`,
+   * the legacy `../std/<stem>.rho`, and a unit's bare sibling
+   * `<stem>.rho`); a project file of the same name keeps precedence,
+   * because `files` is consulted first.
+   */
+  std?: ReadonlyMap<string, string> | undefined;
 }
 
 /**
  * The compiler's import resolver over a project's file map. The law is the
  * CLI's: an import path as written (`"vec.rho"`) resolves to the file of
  * that name, and the module's name is the file's stem (`vec`), which is why
- * a tab must be a flat `<stem>.rho` with a usable identifier stem.
+ * a tab must be a flat `<stem>.rho` with a usable identifier stem. `std`,
+ * when given, answers the paths the project's own files do not — the std
+ * units resolve without being tabs (see `PlaygroundProject.std`).
  */
 export function projectResolver(
   files: ReadonlyMap<string, string>,
+  std?: ReadonlyMap<string, string>,
 ): NonNullable<ProjectOptions["resolve"]> {
-  return (path: string) => files.get(path) ?? null;
+  return (path: string) => files.get(path) ?? std?.get(path) ?? null;
 }
 
 /**
@@ -123,7 +138,7 @@ export function checkProjectProgram(
   const mainSource = project.files.get(project.main) ?? "";
   const checked = api.checkProject(mainSource, {
     path: project.main,
-    resolve: projectResolver(project.files),
+    resolve: projectResolver(project.files, project.std),
   });
   const { main, modules } = splitProjectDiagnostics(
     api,
@@ -162,7 +177,7 @@ export function compileProjectProgram(
   const compileStart = performance.now();
   const compiled = api.compileProject(mainSource, {
     path: project.main,
-    resolve: projectResolver(project.files),
+    resolve: projectResolver(project.files, project.std),
   });
   const compileMs = performance.now() - compileStart;
   const result = compiled.result;

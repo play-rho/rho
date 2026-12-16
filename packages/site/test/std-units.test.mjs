@@ -11,7 +11,9 @@ import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import {
   closeStdUnits,
+  declaredImports,
   ensureStdImports,
+  planStdImports,
   STD_UNITS,
   stdImportsOf,
   stdUnitFileName,
@@ -185,6 +187,83 @@ describe("ensureStdImports", () => {
   });
 });
 
+
+/**
+ * The embedded-sources planner's own fixtures: the unit sources a page's
+ * generated module carries, keyed by stem — the shape loadStdSources hands
+ * planStdImports.
+ */
+const EMBEDDED = {
+  json: 'import "parse.rho";\n\npub fn peek() -> i32 {\n  1\n}\n',
+  parse: "pub fn read() -> i32 {\n  2\n}\n",
+  bits: "pub fn flip() -> i32 {\n  4\n}\n",
+  text: 'import "std/bits";\n\npub fn shout() -> i32 {\n  3\n}\n',
+  hex: "pub fn digitVal(c: i32) -> i32 {\n  c\n}\n",
+};
+
+describe("declaredImports", () => {
+  it("answers every import path as written, any spelling", () => {
+    assert.deepEqual(declaredImports('import "a.rho";\nimport "std/b";\nimport "../std/c.rho";\n'), [
+      "a.rho",
+      "std/b",
+      "../std/c.rho",
+    ]);
+    assert.deepEqual(declaredImports("fn main() -> i32 {\n  0\n}\n"), []);
+    assert.deepEqual(declaredImports('// import "std/json";\n'), []);
+  });
+});
+
+describe("planStdImports", () => {
+  it("reaches a unit and its own siblings transitively, any spelling", () => {
+    const plan = planStdImports([{ file: "main.rho", unit: "std/json" }], EMBEDDED);
+    assert.deepEqual(plan.failures, []);
+    assert.deepEqual(plan.units, ["json", "parse"], "the unit, then the sibling its import names");
+    const text = planStdImports([{ file: "main.rho", unit: "std/text" }], EMBEDDED);
+    assert.deepEqual(text.failures, []);
+    assert.deepEqual(text.units, ["text", "bits"], "a first-class sibling spelling closes too");
+  });
+
+  it("reports a misspelled unit as a failure naming the close spellings", () => {
+    const plan = planStdImports([{ file: "main.rho", unit: "std/jsn" }], EMBEDDED);
+    assert.equal(plan.failures.length, 1);
+    assert.equal(plan.failures[0].file, "main.rho");
+    assert.equal(plan.failures[0].failure.kind, "loadFailed");
+    assert.equal(plan.failures[0].failure.status, undefined, "no fetch, no HTTP status");
+    assert.deepEqual(plan.failures[0].failure.close, ["std/json"]);
+    assert.match(plan.failures[0].failure.message, /does not exist/);
+    assert.match(plan.failures[0].failure.message, /close std units: std\/json/);
+    assert.deepEqual(plan.units, [], "a misspelled unit reaches nothing");
+  });
+
+  it("reports a hostile path as neither std nor a project file", () => {
+    const plan = planStdImports([{ file: "main.rho", unit: "std/../../escape.rho" }], EMBEDDED);
+    assert.equal(plan.failures.length, 1);
+    assert.equal(plan.failures[0].failure.kind, "notStd");
+    assert.match(plan.failures[0].failure.message, /neither a std unit nor a project file/);
+  });
+
+  it("keeps the healthy imports of a mixed request, like the fetch did", () => {
+    const plan = planStdImports(
+      [
+        { file: "main.rho", unit: "std/no-such-unit" },
+        { file: "main.rho", unit: "std/hex" },
+      ],
+      EMBEDDED,
+    );
+    assert.equal(plan.failures.length, 1);
+    assert.equal(plan.failures[0].failure.unit, "std/no-such-unit");
+    assert.deepEqual(plan.units, ["hex"], "the healthy import still reaches its unit");
+  });
+
+  it("plans nothing for no requests, and never mutates its inputs", () => {
+    const plan = planStdImports([], EMBEDDED);
+    assert.deepEqual(plan.failures, []);
+    assert.deepEqual(plan.units, []);
+    const sources = { hex: EMBEDDED.hex };
+    planStdImports([{ file: "main.rho", unit: "std/hex" }], sources);
+    assert.deepEqual(sources, { hex: EMBEDDED.hex }, "the sources record is read, never written");
+  });
+});
 
 describe("closeStdUnits", () => {
   it("names the close spelling of a misspelled unit", () => {

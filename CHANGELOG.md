@@ -1464,6 +1464,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   (the explicit allowlist is empty and stale entries are refused, so
   skips stay commented, never silent). The api chunk budget tracks the
   reference's new payload (41.26 KB gzip measured, 43 allowed).
+- The playground treats the standard library as always importable: a typed
+  `import "std/json";` resolves the moment it compiles, with no picker and no
+  file joining the project — the tab strip's std select is gone, and a std
+  unit is never a tab. Every unit's source now rides the site build as one
+  generated module (`app/data/generated/std-sources.ts`, written by
+  prepare.mjs from the repository's `std/*.rho` byte for byte), fetched by
+  the page as its own lazily loaded chunk on the first std import a program
+  declares (610.9 KB raw / 177.1 KB gzip measured; strictly outside
+  compiler.js, which is unchanged) and answered by the project resolve's new
+  std layer under the open tabs — `PlaygroundProject.std`, consulted after
+  `files`, so a project file of the same name keeps precedence and the
+  visitor's file list stays theirs. Only the units the program actually
+  imports are loaded and compiled; their surfaces keep serving the language
+  services (completions after `json::`, the auto-imports) and the quick
+  fixes' std tier exactly as before, and a misspelled unit still names its
+  close spellings — now without a failed fetch behind it (the 404 noise is
+  gone). The extern-carrying units go through the same door: a typed
+  `import "std/clock";` runs in the playground's worker with the host clock
+  bound, as the clock lane wired it.
 - The spec page catches up with the shipped language: the hand-ported fragment gains the
   six sections it lacked — SIMD vectors (`V128`), collection literals and constructor
   sugar, function overloads, documentation (`rho doc`), the formatter (`rho fmt`) and
