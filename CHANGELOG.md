@@ -1761,6 +1761,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- The temp-local coalescing pass's read enumeration missed the three SIMD
+  IR kinds the `V128` landing added — the one pass whose private switches
+  the sweep did not cover. The pass's own mirror law ("the operand kinds
+  that DO rename mirror the read enumeration exactly, so a read can never
+  be missed") was violated on paper: a temp with one counted read and one
+  SIMD read could fold its only counted reader and strand the SIMD read on
+  a never-written local (a miscompile class today's per-site temp
+  discipline never spelled, but one rewrite away), and every SIMD operand
+  temp read as zero-read so v128 copy pairs never coalesced. Both
+  switches now carry the kinds (`splat`/`extract` read `src`; `replace`
+  reads `src` and `value`), five IR-count pins plus a whole-module
+  dangling-read invariant pin the law, and a probe drives it leak-free.
+  Measured A/B (same process, contended machine): the fir wall falls
+  45.5–46.2% with coalescing on, the tap slope reads 0.351–0.359 ns/tap —
+  1.32–1.35x Rust, where the pre-attribution era measured 2.35x.
 - The WASI interop probe's `rho_abi` pin still named format version 4 after
   the composite-boundary bump moved the format to version 5, so
   `.probe/wasi-interop.mjs` exited red — 43 of 44 checks green, the one
