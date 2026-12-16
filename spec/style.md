@@ -121,3 +121,29 @@ through `rho build --web`.
   `array_new`/`map_new`/`set_new`/`bytes_new`, suggesting the `Type.new()`
   spelling this file prefers. Like the naming lint it never fails a
   compile — the aliases keep working, reported rather than rejected.
+- The camelCase spelling of functions, methods, parameters and local
+  bindings is checked by the language server's lint, warning `W0203`: a
+  declared name that starts uppercase (`fn Double(...)`, `let Total = ...`)
+  — the shape neither W0201 check names, since the checker's lint owns the
+  underscore shapes and the PascalCase type law. Reported on declarations
+  only, never on uses; single-letter names of either case (`x`, `i`, `T`
+  as a value), `self` and the discard `_` are allowed; every warning
+  carries the suggested spelling, and the editor's rename quick fix
+  applies it across the file. Like the other lints it never fails a
+  compile — the name works, reported rather than rejected.
+- Diagnostic codes are allocated in blocks, append-only per family, no
+  gaps: the lexer owns `E0001`–`E0009` (top `E0009`; `E0008` inside the
+  block is the phase-wide report-limit note, not a family), the parser
+  owns `E0100` (one family, one code), the type checker owns `E0200`–
+  `E0209` with the project driver continuing the block through `E0212`
+  (top `E0212`), emit owns `E0900` (the internal RC balance tripwire —
+  runtime failures are wasm traps and carry no codes), the checker's
+  warnings own `W0200`–`W0202` (top `W0202`), and the language server's
+  lint voice continues the warnings at `W0203`. A new family takes the
+  next unallocated number in its phase's block — never a skipped number,
+  never a re-use; a block that fills to the next hundreds boundary opens
+  the next one (`E0900` did for emit) and this allocation moves with it.
+  Two census tests keep the law: the compiler's table, spec/overview.md's
+  Diagnostics section and the site's spec page must name exactly the
+  allocated codes, and the language server's own lint codes must start
+  where the compiler's warning block ends.
