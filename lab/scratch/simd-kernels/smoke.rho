@@ -1,0 +1,334 @@
+// SIMD-KERNELS lane smoke test: the matmul vector shape (4 output columns
+// per k, one f32x4 mul + add per k, register accumulator) against the
+// scalar i-k-j loop on hostile f32 data. Prints the count of bit-mismatched
+// output cells (0 = bit-exact) and a checksum of output bit patterns.
+import "../../../std/simd.rho";
+
+fn lcgMat(rows: i32, cols: i32, seed: i32) -> Array[f32] {
+  let data: Array[f32] = Array.new();
+  let mut state = seed;
+  let mut i = 0;
+  let zero: f32 = 0.0;
+  let scale: f32 = 1.0 / 8388608.0;
+  while i < rows * cols {
+    state = state * 1103515245 + 12345;
+    // Every exponent class, nasty mantissas: not dyadic, so every product
+    // and every add rounds — any order slip changes bits.
+    let u = state >> 8 & 16777215;
+    let mag = if i % 17 == 0 {
+      u >> 16
+    } else {
+      if i % 13 == 0 {
+        16777215 - (u >> 8)
+      } else {
+        u
+      }
+    };
+    let v = if i % 11 == 0 {
+      zero - mag as f32 * scale
+    } else {
+      mag as f32 * scale
+    };
+    data.push(v);
+    i += 1;
+  }
+  data
+}
+
+fn matmulScalar(a: Array[f32], b: Array[f32], m: i32, kk: i32, n: i32) -> Array[f32] {
+  let out: Array[f32] = Array.new();
+  let mut i = 0;
+  while i < m * n {
+    out.push(0.0);
+    i += 1;
+  }
+  i = 0;
+  while i < m {
+    let aBase = i * kk;
+    let oBase = i * n;
+    let mut k = 0;
+    while k < kk {
+      let aik = a[aBase + k];
+      let bBase = k * n;
+      let mut j = 0;
+      while j < n {
+        out[oBase + j] += aik * b[bBase + j];
+        j += 1;
+      }
+      k += 1;
+    }
+    i += 1;
+  }
+  out
+}
+
+fn matmulVec(a: Array[f32], b: Array[f32], m: i32, kk: i32, n: i32) -> Array[f32] {
+  let out: Array[f32] = Array.new();
+  let mut i = 0;
+  while i < m * n {
+    out.push(0.0);
+    i += 1;
+  }
+  i = 0;
+  while i < m {
+    let aBase = i * kk;
+    let oBase = i * n;
+    let mut j = 0;
+    while j + 4 <= n {
+      let mut acc = simd::f32x4Splat(0.0);
+      let mut k = 0;
+      while k < kk {
+        let aik = simd::f32x4Splat(a[aBase + k]);
+        acc = simd::f32x4Add(acc, simd::f32x4Mul(aik, simd::loadF32x4(b, k * n + j)));
+        k += 1;
+      }
+      simd::storeF32x4(out, oBase + j, acc);
+      j += 4;
+    }
+    while j < n {
+      let mut k = 0;
+      while k < kk {
+        out[oBase + j] += a[aBase + k] * b[k * n + j];
+        k += 1;
+      }
+      j += 1;
+    }
+    i += 1;
+  }
+  out
+}
+
+fn convValidScalar(input: Array[f32], kernel: Array[f32], rows: i32, cols: i32, k: i32) -> Array[f32] {
+  let h = rows - k + 1;
+  let w = cols - k + 1;
+  let out: Array[f32] = Array.new();
+  let mut i = 0;
+  while i < h * w {
+    out.push(0.0);
+    i += 1;
+  }
+  let mut y = 0;
+  while y < h {
+    let mut x = 0;
+    while x < w {
+      let mut acc: f32 = 0.0;
+      let mut ky = 0;
+      while ky < k {
+        let iBase = (y + ky) * cols + x;
+        let kBase = ky * k;
+        let mut kx = 0;
+        while kx < k {
+          acc += kernel[kBase + kx] * input[iBase + kx];
+          kx += 1;
+        }
+        ky += 1;
+      }
+      out[y * w + x] = acc;
+      x += 1;
+    }
+    y += 1;
+  }
+  out
+}
+
+fn convValidVec(input: Array[f32], kernel: Array[f32], rows: i32, cols: i32, k: i32) -> Array[f32] {
+  let h = rows - k + 1;
+  let w = cols - k + 1;
+  let out: Array[f32] = Array.new();
+  let mut i = 0;
+  while i < h * w {
+    out.push(0.0);
+    i += 1;
+  }
+  let mut y = 0;
+  while y < h {
+    let oBase = y * w;
+    let mut x = 0;
+    while x + 4 <= w {
+      let mut acc = simd::f32x4Splat(0.0);
+      let mut ky = 0;
+      while ky < k {
+        let iBase = (y + ky) * cols + x;
+        let kBase = ky * k;
+        let mut kx = 0;
+        while kx < k {
+          let kv = simd::f32x4Splat(kernel[kBase + kx]);
+          acc = simd::f32x4Add(acc, simd::f32x4Mul(kv, simd::loadF32x4(input, iBase + kx)));
+          kx += 1;
+        }
+        ky += 1;
+      }
+      simd::storeF32x4(out, oBase + x, acc);
+      x += 4;
+    }
+    while x < w {
+      let mut acc: f32 = 0.0;
+      let mut ky = 0;
+      while ky < k {
+        let iBase = (y + ky) * cols + x;
+        let kBase = ky * k;
+        let mut kx = 0;
+        while kx < k {
+          acc += kernel[kBase + kx] * input[iBase + kx];
+          kx += 1;
+        }
+        ky += 1;
+      }
+      out[oBase + x] = acc;
+      x += 1;
+    }
+    y += 1;
+  }
+  out
+}
+
+fn sameCell(input: Array[f32], kernel: Array[f32], rows: i32, cols: i32, k: i32, pad: i32, y: i32, x: i32) -> f32 {
+  let mut acc: f32 = 0.0;
+  let mut ky = 0;
+  while ky < k {
+    let sy = y + ky - pad;
+    if sy >= 0 && sy < rows {
+      let iBase = sy * cols;
+      let kBase = ky * k;
+      let mut kx = 0;
+      while kx < k {
+        let sx = x + kx - pad;
+        if sx >= 0 && sx < cols {
+          acc += kernel[kBase + kx] * input[iBase + sx];
+        }
+        kx += 1;
+      }
+    }
+    ky += 1;
+  }
+  acc
+}
+
+fn convSameScalar(input: Array[f32], kernel: Array[f32], rows: i32, cols: i32, k: i32) -> Array[f32] {
+  let pad = (k - 1) / 2;
+  let out: Array[f32] = Array.new();
+  let mut i = 0;
+  while i < rows * cols {
+    out.push(0.0);
+    i += 1;
+  }
+  let mut y = 0;
+  while y < rows {
+    let mut x = 0;
+    while x < cols {
+      out[y * cols + x] = sameCell(input, kernel, rows, cols, k, pad, y, x);
+      x += 1;
+    }
+    y += 1;
+  }
+  out
+}
+
+fn convSameVec(input: Array[f32], kernel: Array[f32], rows: i32, cols: i32, k: i32) -> Array[f32] {
+  let pad = (k - 1) / 2;
+  let w = cols;
+  let out: Array[f32] = Array.new();
+  let mut i = 0;
+  while i < rows * cols {
+    out.push(0.0);
+    i += 1;
+  }
+  let vecY1 = rows - k + pad + 1;
+  let vecX1 = w - k + 1;
+  let mut y = 0;
+  while y < rows {
+    let oBase = y * w;
+    let vecRow = y >= pad && y < vecY1;
+    let vecStart = if vecRow {
+      pad
+    } else {
+      w
+    };
+    let mut x = 0;
+    while x < vecStart {
+      out[oBase + x] = sameCell(input, kernel, rows, cols, k, pad, y, x);
+      x += 1;
+    }
+    if vecRow {
+      while x + 4 <= vecX1 {
+        let mut acc = simd::f32x4Splat(0.0);
+        let mut ky = 0;
+        while ky < k {
+          let iBase = (y + ky - pad) * w + x - pad;
+          let kBase = ky * k;
+          let mut kx = 0;
+          while kx < k {
+            let kv = simd::f32x4Splat(kernel[kBase + kx]);
+            acc = simd::f32x4Add(acc, simd::f32x4Mul(kv, simd::loadF32x4(input, iBase + kx)));
+            kx += 1;
+          }
+          ky += 1;
+        }
+        simd::storeF32x4(out, oBase + x, acc);
+        x += 4;
+      }
+    }
+    while x < w {
+      out[oBase + x] = sameCell(input, kernel, rows, cols, k, pad, y, x);
+      x += 1;
+    }
+    y += 1;
+  }
+  out
+}
+
+fn diffBits(s: Array[f32], v: Array[f32]) -> (i32, i64) {
+  let mut bad = 0;
+  let mut bits: i64 = 0;
+  let mut i = 0;
+  while i < s.len() {
+    if s[i].toBits() != v[i].toBits() {
+      bad += 1;
+    }
+    let widened: i64 = v[i].toBits() as i64;
+    bits = bits + if widened < 0 { widened + 4294967296 } else { widened };
+    i += 1;
+  }
+  (bad, bits)
+}
+
+fn main() -> i32 {
+  // Widths that exercise the tail: n = 7 (3 vector groups + 1), 4 (exact),
+  // 3 (all scalar), 1, 33.
+  let shapes = [(9, 7, 7), (5, 33, 4), (4, 3, 3), (3, 5, 1), (6, 8, 33)];
+  let mut si = 0;
+  let mut totalBad = 0;
+  while si < shapes.len() {
+    let m = shapes[si].0;
+    let kk = shapes[si].1;
+    let n = shapes[si].2;
+    let a = lcgMat(m, kk, 123456789 + si);
+    let b = lcgMat(kk, n, 987654321 + si);
+    let s = matmulScalar(a, b, m, kk, n);
+    let v = matmulVec(a, b, m, kk, n);
+    let r = diffBits(s, v);
+    println("matmul ${m}x${kk}x${n} bad=${r.0} bits=${r.1}");
+    totalBad += r.0;
+    si += 1;
+  }
+  // conv2d valid / same on shapes that hit the vector groups AND the rim:
+  // 16x16 input k=3 (vecX1 = 14, groups at 0,4,8), 16x16 k=5 (vecX1 = 12),
+  // 20x11 k=3 (odd width), 12x12 k=1 (all vector), 9x9 k=9 (valid only),
+  // 7x13 k=3 (rows where vecY1 clips).
+  let convs = [(16, 16, 3), (16, 16, 5), (20, 11, 3), (12, 12, 1), (9, 9, 9), (7, 13, 3), (18, 17, 7)];
+  let mut ci = 0;
+  while ci < convs.len() {
+    let rows = convs[ci].0;
+    let cols = convs[ci].1;
+    let k = convs[ci].2;
+    let input = lcgMat(rows, cols, 555000 + ci);
+    let kernel = lcgMat(k, k, 666000 + ci);
+    let rv = diffBits(convValidScalar(input, kernel, rows, cols, k), convValidVec(input, kernel, rows, cols, k));
+    let rs = diffBits(convSameScalar(input, kernel, rows, cols, k), convSameVec(input, kernel, rows, cols, k));
+    println("conv ${rows}x${cols} k=${k} validBad=${rv.0} sameBad=${rs.0} vbits=${rv.1}");
+    totalBad += rv.0 + rs.0;
+    ci += 1;
+  }
+  println("totalBad=${totalBad}");
+  0
+}

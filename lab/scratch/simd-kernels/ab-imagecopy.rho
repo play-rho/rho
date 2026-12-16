@@ -1,0 +1,195 @@
+// A/B: the std/image row copies — crop, flipV, and the decode row-fetch
+// shape (a contiguous Bytes run into a pre-filled buffer) — byte push/get
+// loops (the pre-SIMD std forms) vs 16-byte window copies (the current std
+// forms). Same LCG bytes, byte-sum checksum.
+import "../../../std/simd.rho";
+
+fn lcgBytes(n: i32, seed: i32) -> Bytes {
+  let b = Bytes.new(n);
+  let mut state = seed;
+  let mut i = 0;
+  while i < n {
+    state = state * 1103515245 + 12345;
+    b.push(state >> 16 & 255);
+    i += 1;
+  }
+  b
+}
+
+fn sumOf(b: Bytes) -> i64 {
+  let mut s: i64 = 0;
+  let mut i = 0;
+  while i < b.len() {
+    s = s + b[i] as i64;
+    i += 1;
+  }
+  s
+}
+
+// crop at (7, 11) sized 997 x 1001 of a 1024 x 1024 image: 2991-byte rows
+// (15-byte tail against the window).
+fn cropSimd(src: Bytes) -> i64 {
+  let iw = 1024;
+  let x = 7;
+  let y = 11;
+  let w = 997;
+  let h = 1001;
+  let rowBytes = w * 3;
+  let out = Bytes.new(rowBytes * h);
+  let mut fill = 0;
+  while fill < rowBytes * h {
+    out.push(0);
+    fill += 1;
+  }
+  let mut row = 0;
+  while row < h {
+    let s0 = (y + row) * iw * 3 + x * 3;
+    let dst = row * rowBytes;
+    let mut c = 0;
+    while c + 16 <= rowBytes {
+      simd::storeBytesI32x4(out, dst + c, simd::loadBytesI32x4(src, s0 + c));
+      c += 16;
+    }
+    while c < rowBytes {
+      out[dst + c] = src[s0 + c];
+      c += 1;
+    }
+    row += 1;
+  }
+  sumOf(out)
+}
+
+fn cropScalar(src: Bytes) -> i64 {
+  let iw = 1024;
+  let x = 7;
+  let y = 11;
+  let w = 997;
+  let h = 1001;
+  let out = Bytes.new(w * 3 * h);
+  let mut row = 0;
+  while row < h {
+    let s0 = (y + row) * iw * 3 + x * 3;
+    let mut c = 0;
+    while c < w * 3 {
+      out.push(src[s0 + c]);
+      c += 1;
+    }
+    row += 1;
+  }
+  sumOf(out)
+}
+
+fn flipVSimd(src: Bytes) -> i64 {
+  let iw = 1024;
+  let ih = 1024;
+  let rowBytes = iw * 3;
+  let out = Bytes.new(rowBytes * ih);
+  let mut fill = 0;
+  while fill < rowBytes * ih {
+    out.push(0);
+    fill += 1;
+  }
+  let mut y = 0;
+  while y < ih {
+    let s0 = (ih - 1 - y) * rowBytes;
+    let dst = y * rowBytes;
+    let mut c = 0;
+    while c + 16 <= rowBytes {
+      simd::storeBytesI32x4(out, dst + c, simd::loadBytesI32x4(src, s0 + c));
+      c += 16;
+    }
+    while c < rowBytes {
+      out[dst + c] = src[s0 + c];
+      c += 1;
+    }
+    y += 1;
+  }
+  sumOf(out)
+}
+
+fn flipVScalar(src: Bytes) -> i64 {
+  let iw = 1024;
+  let ih = 1024;
+  let rowBytes = iw * 3;
+  let out = Bytes.new(rowBytes * ih);
+  let mut y = 0;
+  while y < ih {
+    let s0 = (ih - 1 - y) * rowBytes;
+    let mut c = 0;
+    while c < rowBytes {
+      out.push(src[s0 + c]);
+      c += 1;
+    }
+    y += 1;
+  }
+  sumOf(out)
+}
+
+// The decode row-fetch shape: a contiguous run into an already-filled
+// buffer (the defilter's cur row), here one pass over the whole raster —
+// the landed std spelling (Unchecked windows; i + 16 <= n keeps every
+// window inside both buffers).
+fn rowCopySimd(src: Bytes, dst: Bytes) -> i64 {
+  let n = src.len();
+  let mut i = 0;
+  while i + 16 <= n {
+    dst.storeI32x4Unchecked(i, src.loadI32x4Unchecked(i));
+    i += 16;
+  }
+  while i < n {
+    dst[i] = src[i];
+    i += 1;
+  }
+  sumOf(dst)
+}
+
+fn rowCopyScalar(src: Bytes, dst: Bytes) -> i64 {
+  let n = src.len();
+  let mut i = 0;
+  while i < n {
+    dst[i] = src[i];
+    i += 1;
+  }
+  sumOf(dst)
+}
+
+pub fn runScalar() -> i64 {
+  let src = lcgBytes(3145728, 987654321);
+  let dst = lcgBytes(3145728, 424242424);
+  cropScalar(src) + flipVScalar(src) + rowCopyScalar(src, dst)
+}
+
+pub fn runSimd() -> i64 {
+  let src = lcgBytes(3145728, 987654321);
+  let dst = lcgBytes(3145728, 424242424);
+  cropSimd(src) + flipVSimd(src) + rowCopySimd(src, dst)
+}
+
+pub fn runCropScalar() -> i64 {
+  cropScalar(lcgBytes(3145728, 987654321))
+}
+
+pub fn runCropSimd() -> i64 {
+  cropSimd(lcgBytes(3145728, 987654321))
+}
+
+pub fn runFlipVScalar() -> i64 {
+  flipVScalar(lcgBytes(3145728, 987654321))
+}
+
+pub fn runFlipVSimd() -> i64 {
+  flipVSimd(lcgBytes(3145728, 987654321))
+}
+
+pub fn runRowCopyScalar() -> i64 {
+  rowCopyScalar(lcgBytes(3145728, 987654321), lcgBytes(3145728, 424242424))
+}
+
+pub fn runRowCopySimd() -> i64 {
+  rowCopySimd(lcgBytes(3145728, 987654321), lcgBytes(3145728, 424242424))
+}
+
+fn main() -> i32 {
+  println("scalar=${runScalar()} simd=${runSimd()}");
+  0
+}

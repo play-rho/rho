@@ -1,0 +1,258 @@
+// A/B: conv2dValid and conv2dSame at k=3 — the scalar per-cell walks (the
+// pre-SIMD std forms) vs the 4-output-cell walks in both spellings
+// (checked windows; Unchecked = the landed std form). Each variant is its
+// own branch-free function (same's rim cells share one helper). Same LCG
+// inputs, f32 bit checksum.
+import "../../../std/simd.rho";
+
+fn lcgMat(rows: i32, cols: i32, seed: i32) -> Array[f32] {
+  let data: Array[f32] = Array.new();
+  let mut state = seed;
+  let scale: f32 = 1.0 / 8388608.0;
+  let mut i = 0;
+  while i < rows * cols {
+    state = state * 1103515245 + 12345;
+    let u = state >> 8 & 16777215;
+    data.push(if i % 11 == 0 {
+      let zero: f32 = 0.0;
+      zero - u as f32 * scale
+    } else {
+      u as f32 * scale
+    });
+    i += 1;
+  }
+  data
+}
+
+fn checksumOf(v: Array[f32]) -> i64 {
+  let mut bits: i64 = 0;
+  let mut i = 0;
+  while i < v.len() {
+    let widened: i64 = v[i].toBits() as i64;
+    bits = bits + if widened < 0 { widened + 4294967296 } else { widened };
+    i += 1;
+  }
+  bits
+}
+
+fn genOut(n: i32) -> Array[f32] {
+  let out: Array[f32] = Array.new();
+  let mut i = 0;
+  while i < n {
+    out.push(0.0);
+    i += 1;
+  }
+  out
+}
+
+fn sameCell(input: Array[f32], kernel: Array[f32], rows: i32, cols: i32, pad: i32, y: i32, x: i32) -> f32 {
+  let k = 3;
+  let mut acc: f32 = 0.0;
+  let mut ky = 0;
+  while ky < k {
+    let sy = y + ky - pad;
+    if sy >= 0 && sy < rows {
+      let iBase = sy * cols;
+      let kBase = ky * k;
+      let mut kx = 0;
+      while kx < k {
+        let sx = x + kx - pad;
+        if sx >= 0 && sx < cols {
+          acc += kernel[kBase + kx] * input[iBase + sx];
+        }
+        kx += 1;
+      }
+    }
+    ky += 1;
+  }
+  acc
+}
+
+fn validScalarSum(input: Array[f32], kernel: Array[f32]) -> i64 {
+  let rows = 258;
+  let cols = 258;
+  let k = 3;
+  let h = rows - k + 1;
+  let w = cols - k + 1;
+  let out = genOut(h * w);
+  let mut y = 0;
+  while y < h {
+    let mut x = 0;
+    while x < w {
+      let mut acc: f32 = 0.0;
+      let mut ky = 0;
+      while ky < k {
+        let iBase = (y + ky) * cols + x;
+        let kBase = ky * k;
+        let mut kx = 0;
+        while kx < k {
+          acc += kernel[kBase + kx] * input[iBase + kx];
+          kx += 1;
+        }
+        ky += 1;
+      }
+      out[y * w + x] = acc;
+      x += 1;
+    }
+    y += 1;
+  }
+  checksumOf(out)
+}
+
+fn validWalkSum(input: Array[f32], kernel: Array[f32], unchecked: bool) -> i64 {
+  let rows = 258;
+  let cols = 258;
+  let k = 3;
+  let h = rows - k + 1;
+  let w = cols - k + 1;
+  let out = genOut(h * w);
+  let mut y = 0;
+  while y < h {
+    let oBase = y * w;
+    let mut x = 0;
+    while x + 4 <= w {
+      let mut acc = simd::f32x4Splat(0.0);
+      let mut ky = 0;
+      while ky < k {
+        let iBase = (y + ky) * cols + x;
+        let kBase = ky * k;
+        let mut kx = 0;
+        while kx < k {
+          let kv = simd::f32x4Splat(kernel[kBase + kx]);
+          let w4 = if unchecked {
+            input.loadF32x4Unchecked(iBase + kx)
+          } else {
+            simd::loadF32x4(input, iBase + kx)
+          };
+          acc = simd::f32x4Add(acc, simd::f32x4Mul(kv, w4));
+          kx += 1;
+        }
+        ky += 1;
+      }
+      if unchecked {
+        out.storeF32x4Unchecked(oBase + x, acc);
+      } else {
+        simd::storeF32x4(out, oBase + x, acc);
+      }
+      x += 4;
+    }
+    while x < w {
+      let mut acc: f32 = 0.0;
+      let mut ky = 0;
+      while ky < k {
+        let iBase = (y + ky) * cols + x;
+        let kBase = ky * k;
+        let mut kx = 0;
+        while kx < k {
+          acc += kernel[kBase + kx] * input[iBase + kx];
+          kx += 1;
+        }
+        ky += 1;
+      }
+      out[oBase + x] = acc;
+      x += 1;
+    }
+    y += 1;
+  }
+  checksumOf(out)
+}
+
+fn sameScalarSum(input: Array[f32], kernel: Array[f32]) -> i64 {
+  let rows = 256;
+  let cols = 256;
+  let pad = 1;
+  let out = genOut(rows * cols);
+  let mut y = 0;
+  while y < rows {
+    let mut x = 0;
+    while x < cols {
+      out[y * cols + x] = sameCell(input, kernel, rows, cols, pad, y, x);
+      x += 1;
+    }
+    y += 1;
+  }
+  checksumOf(out)
+}
+
+fn sameWalkSum(input: Array[f32], kernel: Array[f32], unchecked: bool) -> i64 {
+  let rows = 256;
+  let cols = 256;
+  let k = 3;
+  let pad = 1;
+  let w = cols;
+  let out = genOut(rows * cols);
+  let vecY1 = rows - k + pad + 1;
+  let vecX1 = w - k + 1;
+  let mut y = 0;
+  while y < rows {
+    let oBase = y * w;
+    let vecRow = y >= pad && y < vecY1;
+    let vecStart = if vecRow {
+      pad
+    } else {
+      w
+    };
+    let mut x = 0;
+    while x < vecStart {
+      out[oBase + x] = sameCell(input, kernel, rows, cols, pad, y, x);
+      x += 1;
+    }
+    if vecRow {
+      while x + 4 <= vecX1 {
+        let mut acc = simd::f32x4Splat(0.0);
+        let mut ky = 0;
+        while ky < k {
+          let iBase = (y + ky - pad) * w + x - pad;
+          let kBase = ky * k;
+          let mut kx = 0;
+          while kx < k {
+            let kv = simd::f32x4Splat(kernel[kBase + kx]);
+            let w4 = if unchecked {
+              input.loadF32x4Unchecked(iBase + kx)
+            } else {
+              simd::loadF32x4(input, iBase + kx)
+            };
+            acc = simd::f32x4Add(acc, simd::f32x4Mul(kv, w4));
+            kx += 1;
+          }
+          ky += 1;
+        }
+        if unchecked {
+          out.storeF32x4Unchecked(oBase + x, acc);
+        } else {
+          simd::storeF32x4(out, oBase + x, acc);
+        }
+        x += 4;
+      }
+    }
+    while x < w {
+      out[oBase + x] = sameCell(input, kernel, rows, cols, pad, y, x);
+      x += 1;
+    }
+    y += 1;
+  }
+  checksumOf(out)
+}
+
+pub fn runScalar() -> i64 {
+  let input = lcgMat(258, 258, 123456789);
+  let kernel = lcgMat(3, 3, 424242424);
+  validScalarSum(input, kernel) + sameScalarSum(input, kernel)
+}
+
+pub fn runSimd() -> i64 {
+  let input = lcgMat(258, 258, 123456789);
+  let kernel = lcgMat(3, 3, 424242424);
+  validWalkSum(input, kernel, false) + sameWalkSum(input, kernel, false)
+}
+
+pub fn runUnchecked() -> i64 {
+  let input = lcgMat(258, 258, 123456789);
+  let kernel = lcgMat(3, 3, 424242424);
+  validWalkSum(input, kernel, true) + sameWalkSum(input, kernel, true)
+}
+
+fn main() -> i32 {
+  println("scalar=${runScalar()} simd=${runSimd()} unchecked=${runUnchecked()}");
+  0
+}

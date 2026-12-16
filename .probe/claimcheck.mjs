@@ -171,7 +171,8 @@ const AUDIO_OUT = [
 
 // std/nn's driver law table: the differential line-up pinned bit-exactly
 // against the naive references (matmul, elementwise, activations, softmax
-// on huge and tiny logits, dense, conv2d valid and same, the 2x2 pool),
+// on huge and tiny logits, dense, conv2d valid and same, same's
+// four-cells-per-step interior on the 40x40 seeded grid, the 2x2 pool),
 // the seeded init pair' replay and bounds, and every documented error
 // path with the inputs left untouched.
 const NN_OUT = [
@@ -184,6 +185,7 @@ const NN_OUT = [
   "stats sum=7.5 mean=2.5 mseSelf=0 mse=2.5 emptySum=0",
   "dense dev=0 head=1.5,1.5 devBig=0",
   "conv valid=0 same=0 eye=true",
+  "convSameBig dev=0 shape=40x40 bits=1769713518686 head=1.8158381,5.4863415,6.5385356,3.8989139,3.3109357,3.244836,3.6483274,6.368693,6.5397363,6.7245216,4.4850273,0.7401939",
   "pool 8,12,9,7 twice=12",
   "init replay=true xb=true hb=true hm=true adv=true",
   "errors err: rows and cols must be positive err: rows and cols must be positive err: data length does not fill the shape err: matrix size overflows the index range err: row index outside the matrix err: col index outside the matrix err: row index outside the matrix err: col index outside the matrix err: inner dimensions do not match err: shapes differ err: bias length does not match the output width err: inner dimensions do not match err: kernel must be square err: kernel must be odd for same padding err: kernel larger than the input err: height must be even err: width must be even err: lengths differ err: empty input err: empty input err: empty input err: rows and cols must be positive untouched=true",

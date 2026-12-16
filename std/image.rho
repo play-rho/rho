@@ -97,6 +97,19 @@
 // accumulation, kernel as Array[f32] of exactly 9 weights, row-major —
 // rho 0.1 has no fixed-size arrays). Each returns a fresh Image.
 //
+// THE ROW COPIES. One pixel run moves whole AND lands in an already-sized
+// buffer: the PNG defilter's row fetch (16-byte std/simd windows into `cur`,
+// the last row % 16 bytes scalar). The push-built copies — the PPM raster,
+// `crop`'s and `flipV`'s rows — measured SLOWER as zero-fill-then-window
+// stores (filling the output so the window stores have their length costs
+// about as much as the copy itself, ~0.7x end to end), so they keep the
+// push loops. The pixel-math ops refuse the window trick honestly:
+// `toGray` and `convolve3x3` read RGB interleaved at a 3-byte stride (a
+// 4-pixel group would need a byte gather no V128 op provides) and `flipH`
+// reverses 3-byte pixels (a byte shuffle no V128 op provides) — the
+// extract/replace emulation is the scalar loop with overhead, so those
+// stay scalar.
+//
 // Deterministic behavior: every function is a pure function of its input;
 // the same bytes always yield the same image, bytes or error; no input
 // traps, and every run is leak-free (the test drivers end at zero live
@@ -106,6 +119,7 @@
 import "bytesio.rho";
 import "hash.rho";
 import "inflate.rho";
+import "simd.rho";
 
 // ------------------------------------------------------------- errors --
 
@@ -514,7 +528,15 @@ pub fn decodePng(data: Bytes) -> Result[Image, ImageErr] {
     if ft > 4 {
       return Result::Err(ImageErr::Corrupt("bad filter type", rowStart));
     }
+    // The raw row lands in `cur` as one contiguous copy: 16-byte windows
+    // through std/simd (Unchecked spellings: x + 16 <= rowBytesI keeps the
+    // source window inside the inflated row and the destination window
+    // inside cur), the last rowBytesI % 16 bytes scalar.
     let mut x = 0;
+    while x + 16 <= rowBytesI {
+      cur.storeI32x4Unchecked(x, inflated.loadI32x4Unchecked(rowStart + 1 + x));
+      x += 16;
+    }
     while x < rowBytesI {
       cur[x] = inflated[rowStart + 1 + x];
       x += 1;

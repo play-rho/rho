@@ -20,6 +20,15 @@
 // stride n/len — so bin k's phase error stays at the trigonometry's own
 // few-ulp bound instead of accumulating along a recurrence.
 //
+// THE SIMD REFUSAL. The FFT is the unit a reader expects std/simd to speed
+// up — one stage group's butterflies are independent, so four of them fit
+// one vector — but every butterfly multiplies and adds in f64, and the
+// V128 surface carries f32x4/i32x4 lanes only: there is no f64x2 load, add
+// or multiply to land the butterfly bit-exactly, and an i32-pair emulation
+// would neither round like f64 hardware nor win the A/B. The stage loop
+// stays scalar (magnitude, convolve and biquadApply are f64 for the same
+// reason; the biquad is additionally a dependency chain one sample deep).
+//
 // THE COEFFICIENT FORM (biquads). One `Biquad` holds the five normalized
 // coefficients of y[n] = b0*x[n] + b1*x[n-1] + b2*x[n-2] - a1*y[n-1] -
 // a2*y[n-2] with a0 divided out (a0 == 1 always). lowPass/highPass are the

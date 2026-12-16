@@ -1,0 +1,153 @@
+// A/B: matmul scalar i-k-j (the pre-SIMD std form) vs the 4-output-column
+// vector walk in BOTH spellings — checked windows and the Unchecked
+// escape hatch (the landed std form) — same LCG inputs, f32 bit checksum.
+// Each variant is its own branch-free function, so the twins differ only
+// in the loop bodies, never in a per-iteration flag.
+import "../../../std/simd.rho";
+
+fn lcgMat(rows: i32, cols: i32, seed: i32) -> Array[f32] {
+  let data: Array[f32] = Array.new();
+  let mut state = seed;
+  let scale: f32 = 1.0 / 8388608.0;
+  let mut i = 0;
+  while i < rows * cols {
+    state = state * 1103515245 + 12345;
+    let u = state >> 8 & 16777215;
+    data.push(if i % 11 == 0 {
+      let zero: f32 = 0.0;
+      zero - u as f32 * scale
+    } else {
+      u as f32 * scale
+    });
+    i += 1;
+  }
+  data
+}
+
+fn checksumOf(v: Array[f32]) -> i64 {
+  let mut bits: i64 = 0;
+  let mut i = 0;
+  while i < v.len() {
+    let widened: i64 = v[i].toBits() as i64;
+    bits = bits + if widened < 0 { widened + 4294967296 } else { widened };
+    i += 1;
+  }
+  bits
+}
+
+fn genOut(m: i32, n: i32) -> Array[f32] {
+  let out: Array[f32] = Array.new();
+  let mut i = 0;
+  while i < m * n {
+    out.push(0.0);
+    i += 1;
+  }
+  out
+}
+
+pub fn runScalar() -> i64 {
+  let m = 256;
+  let kk = 256;
+  let n = 256;
+  let a = lcgMat(m, kk, 123456789);
+  let b = lcgMat(kk, n, 987654321);
+  let out = genOut(m, n);
+  let mut i = 0;
+  while i < m {
+    let aBase = i * kk;
+    let oBase = i * n;
+    let mut k = 0;
+    while k < kk {
+      let aik = a[aBase + k];
+      let bBase = k * n;
+      let mut j = 0;
+      while j < n {
+        out[oBase + j] += aik * b[bBase + j];
+        j += 1;
+      }
+      k += 1;
+    }
+    i += 1;
+  }
+  checksumOf(out)
+}
+
+pub fn runSimd() -> i64 {
+  let m = 256;
+  let kk = 256;
+  let n = 256;
+  let a = lcgMat(m, kk, 123456789);
+  let b = lcgMat(kk, n, 987654321);
+  let out = genOut(m, n);
+  let mut i = 0;
+  while i < m {
+    let aBase = i * kk;
+    let oBase = i * n;
+    let mut j = 0;
+    while j + 4 <= n {
+      let mut acc = simd::f32x4Splat(0.0);
+      let mut k = 0;
+      while k < kk {
+        let aik = simd::f32x4Splat(a[aBase + k]);
+        acc = simd::f32x4Add(acc, simd::f32x4Mul(aik, simd::loadF32x4(b, k * n + j)));
+        k += 1;
+      }
+      simd::storeF32x4(out, oBase + j, acc);
+      j += 4;
+    }
+    while j < n {
+      let mut k = 0;
+      while k < kk {
+        out[oBase + j] += a[aBase + k] * b[k * n + j];
+        k += 1;
+      }
+      j += 1;
+    }
+    i += 1;
+  }
+  checksumOf(out)
+}
+
+// The landed std spelling: j + 4 <= n keeps every B window inside b and
+// every accumulator window inside out, so the Unchecked spellings carry
+// the walk.
+pub fn runSimdUnchecked() -> i64 {
+  let m = 256;
+  let kk = 256;
+  let n = 256;
+  let a = lcgMat(m, kk, 123456789);
+  let b = lcgMat(kk, n, 987654321);
+  let out = genOut(m, n);
+  let mut i = 0;
+  while i < m {
+    let aBase = i * kk;
+    let oBase = i * n;
+    let mut j = 0;
+    while j + 4 <= n {
+      let mut acc = simd::f32x4Splat(0.0);
+      let mut k = 0;
+      while k < kk {
+        let aik = simd::f32x4Splat(a[aBase + k]);
+        acc = simd::f32x4Add(acc, simd::f32x4Mul(aik, b.loadF32x4Unchecked(k * n + j)));
+        k += 1;
+      }
+      out.storeF32x4Unchecked(oBase + j, acc);
+      j += 4;
+    }
+    while j < n {
+      let mut k = 0;
+      while k < kk {
+        out[oBase + j] += a[aBase + k] * b[k * n + j];
+        k += 1;
+      }
+      j += 1;
+    }
+    i += 1;
+  }
+  checksumOf(out)
+}
+
+fn main() -> i32 {
+  println("scalar=${runScalar()} simd=${runSimd()} unchecked=${runSimdUnchecked()}");
+  0
+}
