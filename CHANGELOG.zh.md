@@ -1755,6 +1755,30 @@
   布局描述真实的站点路由并点名 `std/` 与 `lab/`；基准测试一节指向
   `pnpm bench` 与站点渲染的存档记录。
 
+- 导入面法则在故事卖出的地方陈述，而"一个程序、每个宿主"的主张是量出来的
+  不是断言的。spec 的模块×WASI 一节如今以发射器实现的法则引领"模块导入
+  什么"——从根（程序是 `main`，库是根文件的 `pub fn`）出发的一次可达性
+  游走决定每一行导入——表格则带上旧 prose 语焉不详的种种情形：`proc_exit`
+  在库构建中绝不出现、可达的打印/读取无论程序还是库都携带
+  `fd_write`/`fd_read`、`rho.oom` 仅在 hook 构建且分配可达时出现、
+  `rho_clock.*` 仅跟随可达的 clock extern、调用真正到达的每个 extern 各有
+  一条 `(module, field)`——死 extern 什么都不贡献。"库构建完全没有 WASI
+  导入"的错误主张被矫正：打印的 pub fn 携带 `fd_write`，读时钟的携带
+  `rho_clock.*`（都有钉）；`/spec` 的第 8 节同呼吸补齐——表格行、游走
+  导语，以及页面此前完全缺失的宿主时钟小节，zh 镜像按位骑乘。证明是
+  探针新的对等腿：一个多单元程序（std/clock + std/bench + std/json + 用户
+  单元，共五个 rho 文件）编译一次，其导入集按名逐项比较（`rho_clock.clock::`
+  一对 + `fd_write` + `proc_exit`），同一批字节在 `rho run` 的内建时钟、
+  `--extern rho_clock=<table>`、手工合并导入组的裸 node:wasi（精确表值经
+  两种映射流出同一结果）、站点经演练场核心入口（`executeProgram`/
+  `callRhoExport`）的 run worker，以及裸 `instantiateRho` 嵌入方之下应答
+  同一 stdout——而 `wasmtime run` 与 `rho run --wasmtime` 点名导入对拒绝
+  该模块。边缘形状把法则钉在边上：`rhoClockGroupFor` 恰好绑定节里的字段、
+  对无时钟模块答 `undefined`；stdin 与时钟骑同一个携带两组导入的模块；
+  `--lib` 构建保留可达的 clock extern 而 `proc_exit` 被闸掉。探针从 63
+  长到 91 检查，全绿。spec 与 spec-zh chunk 预算跟上页面矫正
+  （实测 35.01 / 35.28 KB gzip，上限 36）。
+
 ### 修复
 
 - 临时局部合并 pass 的读枚举漏掉了 `V128` 落地加入的三种 SIMD IR 类别

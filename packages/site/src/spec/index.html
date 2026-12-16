@@ -77,6 +77,7 @@
             <ol>
               <li><a href="#modules-from-project">From project to module</a></li>
               <li><a href="#modules-imports">What a module imports</a></li>
+              <li><a href="#modules-clock">The host clock</a></li>
               <li><a href="#modules-browser">The browser recipe</a></li>
               <li><a href="#modules-native">The native recipe</a></li>
               <li><a href="#modules-library">Library-author guidance</a></li>
@@ -1834,38 +1835,77 @@ fn main() -> i32 {
             derived from, and what lets a host reject a mismatched module
             (<code>RhoAbiMismatch</code>) instead of misreading its memory. A library build — no
             <code>main</code> anywhere — exports its <code>pub fns</code> and nothing else: no
-            <code>_start</code>, and no WASI imports at all.
+            <code>_start</code>, and no <code>proc_exit</code> (a library is not a program). What
+            it imports follows the same reachability walk as a program's, with the pub surface as
+            the roots: a pure library instantiates from the empty import object, and a pub fn that
+            prints, reads or calls a host extern brings exactly the import it needs (pinned in the
+            probe); the table below states the walk.
           </p>
 
           <h3 id="modules-imports">What a module imports</h3>
-          <p>The import section names only what the module's shape actually needs:</p>
+          <p>
+            One reachability walk decides every row of the import table. The roots are
+            <code>main</code> for a program build and the root <code>pub fns</code> for a library
+            build; each import appears exactly when a reachable function needs it, and nothing
+            else ever enters the section:
+          </p>
           <div class="table-scroll">
             <table class="spec-table">
               <thead>
                 <tr><th scope="col">Import</th><th scope="col">When</th></tr>
               </thead>
               <tbody>
-                <tr><td><code>proc_exit</code></td><td><code>main</code> returns a status; the <code>_start</code> wrapper relays it</td></tr>
-                <tr><td><code>fd_write</code></td><td>the program prints (<code>print</code>/<code>println</code>/<code>eprint</code>/<code>eprintln</code>)</td></tr>
-                <tr><td><code>fd_read</code></td><td>the program reads (<code>readLine()</code>)</td></tr>
-                <tr><td><code>rho.oom</code></td><td><strong>only</strong> a module built with <code>oom = "hook"</code> — a non-standard, opt-in import</td></tr>
-                <tr><td><code>(module, field)</code> per <code>extern</code></td><td>the source declared <code>extern "env" fn ...;</code> — never WASI</td></tr>
+                <tr><td><code>proc_exit</code></td><td>a program's <code>main</code> returns a status; the <code>_start</code> wrapper relays it. Never in a library build</td></tr>
+                <tr><td><code>fd_write</code></td><td>a reachable function prints (<code>print</code>/<code>println</code>/<code>eprint</code>/<code>eprintln</code>) — program or library alike</td></tr>
+                <tr><td><code>fd_read</code></td><td>a reachable function reads (<code>readLine()</code>)</td></tr>
+                <tr><td><code>rho.oom</code></td><td><strong>only</strong> built <code>oom = "hook"</code> with allocation reachable — a non-standard, opt-in import</td></tr>
+                <tr><td><code>rho_clock.*</code></td><td><strong>only</strong> a reachable clock extern — std/clock's pair (<code>monotonicMs</code>/<code>wallEpochMs</code>, spelled <code>clock::</code>-qualified when declared in an imported unit); hosts provide the pair or refuse the module naming it</td></tr>
+                <tr><td><code>(module, field)</code> per reachable <code>extern</code></td><td>the source declared <code>extern "env" fn ...;</code> <strong>and</strong> a call reaches it — a dead extern contributes nothing; never WASI</td></tr>
               </tbody>
             </table>
           </div>
           <p>
-            The default out-of-memory report needs no import: the module fills its trap record and
-            traps, the way any other runtime failure reports. <code>oom = "hook"</code> is the
-            opt-in that trades that trap for a catchable host throw — and because it is not a WASI
-            call, a hook-built module runs only in-process: <code>rho run --wasmtime</code> refuses
-            it before any engine is spawned, and plain <code>wasmtime run</code> cannot load it
-            (its loader reports <code>unknown import: rho::oom has not been defined</code>, pinned
-            in the probe). A default-built module imports nothing in the <code>rho</code>
-            namespace, so no host ever needs a <code>rho</code> import object unless it asked for
-            the hook. An <code>extern</code> declaration rides the import section under the
-            (module, field) pair the source wrote, and the host supplies the function — such a
-            module is not a plain WASI command, and any host that merges
-            <code>{env: {scale: ...}}</code> into its import object gets the callback round trip.
+            The same walk answers the edge cases, and the probe pins each shape by name: a dead
+            clock extern contributes no import; stdin and the clock ride one module carrying
+            <code>fd_read</code>, <code>fd_write</code>, <code>proc_exit</code> and the clock
+            pair; a library build keeps a reachable clock extern while <code>proc_exit</code>
+            stays gated off. The default out-of-memory report needs no import: the module fills
+            its trap record and traps, the way any other runtime failure reports.
+            <code>oom = "hook"</code> is the opt-in that trades that trap for a catchable host
+            throw — and because it is not a WASI call, a hook-built module runs only in-process:
+            <code>rho run --wasmtime</code> refuses it before any engine is spawned, and plain
+            <code>wasmtime run</code> cannot load it (its loader reports
+            <code>unknown import: rho::oom has not been defined</code>, pinned in the probe). A
+            default-built module imports nothing in the <code>rho</code> namespace, so no host
+            ever needs a <code>rho</code> import object unless it asked for the hook. An
+            <code>extern</code> declaration rides the import section under the (module, field)
+            pair the source wrote, and the host supplies the function — such a module is not a
+            plain WASI command, and any host that merges <code>{env: {scale: ...}}</code> into
+            its import object gets the callback round trip.
+          </p>
+
+          <h3 id="modules-clock">The host clock</h3>
+          <p>
+            rho's one blessed extern namespace is the clock: <code>std/clock</code> carries the two
+            externs under <code>rho_clock</code> — <code>monotonicMs</code> and
+            <code>wallEpochMs</code>, both <code>-&gt; f64</code> milliseconds — wrapped as typed
+            values, and <code>std/bench</code> times batches of a closure over that reading. Which
+            hosts provide the pair: <code>rho run</code> by default, no flag (its built-in group
+            binds the two functions to <code>performance.now()</code> and <code>Date.now()</code>;
+            <code>--extern rho_clock=&lt;module.mjs&gt;</code> replaces it wholesale); a browser
+            host through the compiler's run paths (the site's run worker and export calls bind the
+            same pair for exactly the modules that declare it); anything else — plain
+            <code>wasmtime run</code>, plain node:wasi, <code>rho test</code>'s engine, a glue
+            host that did not opt in — fails a clock-reading module at instantiation with the
+            missing-import error naming <code>rho_clock.*</code>. Nothing reads a silently zero
+            clock. The purity holds as for any extern: only a source whose reachable externs name
+            <code>rho_clock</code> carries the import, so a program that never reads the clock
+            instantiates with no clock group on any host. The probe's parity leg rides one
+            multi-unit program (std/clock + std/bench + a std-only unit + a user unit) through the
+            whole matrix: the same bytes answer the identical stdout under <code>rho run</code>'s
+            built-in group, <code>--extern</code>, node:wasi with the group merged by hand, and
+            the site's run worker, while the engines that cannot link host functions refuse it
+            naming the pairs.
           </p>
 
           <h3 id="modules-browser">The browser recipe</h3>

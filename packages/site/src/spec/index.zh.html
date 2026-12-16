@@ -57,6 +57,7 @@
             <ol>
               <li><a href="#modules-from-project">从项目到模块</a></li>
               <li><a href="#modules-imports">模块导入什么</a></li>
+              <li><a href="#modules-clock">主机时钟</a></li>
               <li><a href="#modules-browser">浏览器方案</a></li>
               <li><a href="#modules-native">原生方案</a></li>
               <li><a href="#modules-library">库作者指南</a></li>
@@ -1637,29 +1638,41 @@ fn main() -> i32 {
             编译器版本、每个导出的边界签名与复合类别的形状记录、以及导入表面——生成的
             声明与胶水正由此派生，它也让宿主能拒绝不匹配的模块（<code>RhoAbiMismatch</code>）
             而不是误读其内存。库构建——任何地方都没有 <code>main</code>——只导出其
-            <code>pub fns</code>：没有 <code>_start</code>，也完全没有 WASI 导入。
+            <code>pub fns</code>：没有 <code>_start</code>，也没有 <code>proc_exit</code>
+            （库不是程序）。它导入什么，遵循与程序相同的可达性遍历，只是根换成 pub 表面：
+            纯库从空的导入对象实例化；而打印、读取或调用宿主 extern 的 pub fn 恰好带来
+            它需要的那一个导入（探针已钉住）；下表陈述这条遍历法则。
           </p>
 
           <h3 id="modules-imports">模块导入什么</h3>
-          <p>导入节只命名模块自身形状实际需要的东西：</p>
+          <p>
+            一次可达性遍历决定导入表的每一行。根是程序构建的 <code>main</code>、库构建的
+            根文件 <code>pub fn</code>；每个导入恰好在一个可达函数需要它时出现，此外任何
+            东西都不进入导入节：
+          </p>
           <div class="table-scroll">
             <table class="spec-table">
               <thead>
                 <tr><th scope="col">导入</th><th scope="col">何时</th></tr>
               </thead>
               <tbody>
-                <tr><td><code>proc_exit</code></td><td><code>main</code> 返回状态；<code>_start</code> 包装器转交它</td></tr>
-                <tr><td><code>fd_write</code></td><td>程序打印（<code>print</code>/<code>println</code>/<code>eprint</code>/<code>eprintln</code>）</td></tr>
-                <tr><td><code>fd_read</code></td><td>程序读取（<code>readLine()</code>）</td></tr>
-                <tr><td><code>rho.oom</code></td><td><strong>仅</strong>以 <code>oom = "hook"</code> 构建的模块——非标准、选装的导入</td></tr>
-                <tr><td>每个 <code>extern</code> 一个 <code>(module, field)</code></td><td>源码声明了 <code>extern "env" fn ...;</code>——绝非 WASI</td></tr>
+                <tr><td><code>proc_exit</code></td><td>程序的 <code>main</code> 返回状态；<code>_start</code> 包装器转交它。库构建从不出现</td></tr>
+                <tr><td><code>fd_write</code></td><td>可达函数打印（<code>print</code>/<code>println</code>/<code>eprint</code>/<code>eprintln</code>）——程序与库一视同仁</td></tr>
+                <tr><td><code>fd_read</code></td><td>可达函数读取（<code>readLine()</code>）</td></tr>
+                <tr><td><code>rho.oom</code></td><td><strong>仅</strong>以 <code>oom = "hook"</code> 构建且分配可达——非标准、选装的导入</td></tr>
+                <tr><td><code>rho_clock.*</code></td><td><strong>仅</strong>可达的时钟 extern——std/clock 的那一对（<code>monotonicMs</code>/<code>wallEpochMs</code>，声明在被导入单元里时带 <code>clock::</code> 限定）；宿主提供这一对，否则点名拒绝该模块</td></tr>
+                <tr><td>每个可达 <code>extern</code> 一个 <code>(module, field)</code></td><td>源码声明了 <code>extern "env" fn ...;</code> <strong>且</strong>有调用到达它——死 extern 一无所献；绝非 WASI</td></tr>
               </tbody>
             </table>
           </div>
           <p>
-            默认的内存耗尽报告不需要导入：模块填好自己的陷阱记录然后陷阱，与其他运行期
-            失败的报告方式相同。<code>oom = "hook"</code> 是把这个陷阱换成可捕获宿主抛出的
-            选装项——因为它不是 WASI 调用，钩子构建的模块只能进程内运行：
+            同一条遍历回答各边缘情况，探针按名钉住每种形状：死时钟 extern 一无所献；stdin
+            与时钟同乘一个模块，携带 <code>fd_read</code>、<code>fd_write</code>、
+            <code>proc_exit</code> 与时钟那一对；库构建保留可达的时钟 extern，而
+            <code>proc_exit</code> 被挡在门外。默认的内存耗尽报告不需要导入：模块填好自己的
+            陷阱记录然后陷阱，
+            与其他运行期失败的报告方式相同。<code>oom = "hook"</code> 是把这个陷阱换成可捕获
+            宿主抛出的选装项——因为它不是 WASI 调用，钩子构建的模块只能进程内运行：
             <code>rho run --wasmtime</code> 在派生任何引擎之前就拒绝它，裸的
             <code>wasmtime run</code> 无法加载它（其加载器报
             <code>unknown import: rho::oom has not been defined</code>，由探针钉住）。默认
@@ -1668,6 +1681,27 @@ fn main() -> i32 {
             写下的 (module, field) 对乘骑导入节，宿主提供该函数——这样的模块不是纯粹的
             WASI 命令，而任何把 <code>{env: {scale: ...}}</code> 合并进导入对象的宿主都能
             得到回调往返。
+          </p>
+
+          <h3 id="modules-clock">主机时钟</h3>
+          <p>
+            rho 唯一指定认可的 extern 命名空间是时钟：<code>std/clock</code> 在
+            <code>rho_clock</code> 之下携带两个 extern——<code>monotonicMs</code> 与
+            <code>wallEpochMs</code>，都是 <code>-&gt; f64</code> 毫秒——包装成有类型的值，
+            <code>std/bench</code> 则在这个读数上为闭包的各批次计时。哪些宿主提供这一对：
+            <code>rho run</code> 默认即有，无需旗标（内置组把两个函数绑到
+            <code>performance.now()</code> 与 <code>Date.now()</code>；
+            <code>--extern rho_clock=&lt;module.mjs&gt;</code> 整组替换）；经编译器运行路径的
+            浏览器宿主（站点的运行 worker 与导出调用只为声明了该组的模块绑定同一对）；
+            其余一切——裸 <code>wasmtime run</code>、裸 node:wasi、<code>rho test</code> 的
+            进程内引擎、未选择加入的 glue 宿主——都会在实例化时以缺失导入的错误点名
+            <code>rho_clock.*</code> 拒绝读时钟的模块。没有任何路径会读到一个静默为零的时钟。
+            纯净性与任何 extern 相同：只有可达 extern 点名 <code>rho_clock</code> 的源才携带
+            该导入，因此从不读时钟的程序在任何宿主上实例化时都不带时钟组。探针的跨宿主一致
+            性一节乘同一个多单元程序（std/clock + std/bench + 一个纯 std 单元 + 一个用户
+            单元）走完整张矩阵：同一份字节在 <code>rho run</code> 的内置组、
+            <code>--extern</code>、手工并入时钟组的 node:wasi 以及站点的运行 worker 之下给出
+            完全相同的 stdout，而无法链接宿主函数的引擎会点名那对导入予以拒绝。
           </p>
 
           <h3 id="modules-browser">浏览器方案</h3>

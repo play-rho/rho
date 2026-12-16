@@ -9198,11 +9198,12 @@ function collectConcatNShapes(instrs: IrInstr[], into: Map<string, InterpPieceKi
  *
  * A module needs no host beyond linear memory unless the program writes output
  * or reads input, in which case it imports `wasi_snapshot_preview1.fd_write`
- * and/or `fd_read`. Every module imports `rho.oom` so its allocator can report
- * a failed memory grow as a clean host error instead of a trap, and a module
- * with a `main` also imports `proc_exit` and exports a `_start` WASI-command
- * wrapper that calls `main` and relays its result to the process exit status,
- * so engines run it like a command.
+ * and/or `fd_read`. In `"hook"` oom mode the allocator reports a failed memory
+ * grow through the imported `rho.oom` as a clean host error instead of a trap
+ * (the default trap mode needs no import), and a module with a `main` also
+ * imports `proc_exit` and exports a `_start` WASI-command wrapper that calls
+ * `main` and relays its result to the process exit status, so engines run it
+ * like a command.
  */
 export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptions): Uint8Array {
   // Resolve the build options once, validating caller input here so a bad

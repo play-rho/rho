@@ -51,6 +51,18 @@
 //  10. simd    a std/simd-importing program (v128 opcodes) compiles and
 //              runs identically in-process and under plain wasmtime —
 //              the vector story holds in every engine the probe drives.
+//  11. parity  ONE multi-unit clock program (std/clock + std/bench + a
+//              std-only unit + a user unit, five rho files) compiles to
+//              one module whose import SET is named per import, and the
+//              same bytes answer the same stdout on every host that
+//              provides the clock: rho run's built-in group, `--extern`,
+//              node:wasi with the group merged by hand, and the site's
+//              worker path (the playground core entries run-worker.ts
+//              posts to). Hosts that cannot link host functions refuse
+//              the module naming the pairs. The edge cases pin the
+//              import-surface law: a dead clock extern contributes no
+//              import, a --lib build keeps reachable clock externs but
+//              never proc_exit, and stdin + clock ride one module.
 //
 // Usage: node .probe/wasi-interop.mjs   (run `pnpm build` first)
 
@@ -59,7 +71,14 @@ import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } f
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { instantiateRho, readRhoAbiVersion, RhoExit } from "../packages/compiler/dist/src/index.js";
+import {
+  instantiateRho,
+  readRhoAbiVersion,
+  rhoClockGroupFor,
+  RHO_CLOCK_NAMESPACE,
+  RhoExit,
+} from "../packages/compiler/dist/src/index.js";
+import { callRhoExport, executeProgram } from "../packages/playground/dist/src/core.js";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const CLI = join(ROOT, "packages", "cli", "dist", "cli.js");
@@ -583,6 +602,391 @@ try {
   const simdInstance = await instantiateRho(simdWasm.slice(), (text) => simdPrinted.push(text));
   check("the browser shim answers the same v128 bytes: main() === 7, line printed",
     simdInstance.exports.main() === 7 && simdPrinted.join("").includes("simd sum: 12"));
+
+  // ================================================================ 11. parity
+  console.log("[11] one multi-unit clock program, every host — the parity matrix");
+  // The parity fixture: a manifest project whose root file imports the
+  // extern-carrying std units (std/clock, std/bench over it), a std-only
+  // unit (std/json) and a local user unit — five rho files flatten into
+  // ONE module, and every host below runs the same bytes. The lines the
+  // program prints are the laws any host must satisfy (pure facts, and
+  // ordering bounds on the readings it supplies) — identical text is a
+  // meaningful assertion precisely because no wall value leaks into it.
+  const parityDir = join(work, "parity");
+  mkdirSync(join(parityDir, "src"), { recursive: true });
+  writeFileSync(
+    join(parityDir, "rho.toml"),
+    '[package]\nname = "parity"\nversion = "0.1.0"\n\n[build]\ndts = true\n',
+  );
+  writeFileSync(
+    join(parityDir, "src", "geom.rho"),
+    [
+      "// A user unit: pure helpers, no externs of its own.",
+      "pub fn hypot(a: f64, b: f64) -> f64 {",
+      "  (a * a + b * b).sqrt()",
+      "}",
+      "",
+    ].join("\n"),
+  );
+  writeFileSync(
+    join(parityDir, "src", "main.rho"),
+    [
+      'import "std/clock";',
+      'import "std/bench";',
+      'import "std/json";',
+      'import "geom.rho";',
+      "",
+      "fn main() -> i32 {",
+      "  // Pure clock facts: the same bytes answer the same lines on every host.",
+      "  println(\"span: ${clock::betweenMs(clock::atMs(1.0), clock::atMs(2.5))}\");",
+      "  println(\"stamp: ${clock::epochRfc3339(1765625472500i64)}\");",
+      "  println(\"wall sane: ${clock::epochMs() > 1577836800000i64}\");",
+      "  // The live host clock: only the ordering law is portable across hosts.",
+      "  let t0 = clock::now();",
+      "  let r = bench::bench(\"spin\", 100, fn() -> unit {",
+      "    let mut i = 0;",
+      "    while i < 50 {",
+      "      i += 1;",
+      "    }",
+      "  });",
+      "  let t1 = clock::now();",
+      "  println(\"ordered: ${clock::betweenMs(t0, t1) >= 0.0 && r.minMs >= 0.0 && r.medianMs >= r.minMs && r.totalMs >= r.medianMs}\");",
+      "  println(\"counts: ${r.batches} ${r.iters}\");",
+      "  println(\"geom: ${geom::hypot(3.0, 4.0)}\");",
+      "  let v = match json::parse(\"[3, 14, 159]\".intoBytes()) {",
+      "    Result::Ok(a) => {",
+      "      let item = match json::at(a, 1) {",
+      "        Some(x) => x,",
+      "        None => json::Json::Null,",
+      "      };",
+      "      match json::asInt(item) {",
+      "        Some(n) => n,",
+      "        None => 0i64,",
+      "      }",
+      "    },",
+      "    Result::Err(_) => 0i64,",
+      "  };",
+      "  println(\"json: ${v}\");",
+      "  0",
+      "}",
+      "",
+      "/// The exact span between two fixed monotonic points: the",
+      "/// export-call worker path answers it with the same clock group.",
+      "pub fn spanMs() -> f64 {",
+      "  clock::betweenMs(clock::atMs(1.0), clock::atMs(2.5))",
+      "}",
+      "",
+    ].join("\n"),
+  );
+  const parityBuilt = rho(parityDir, "build");
+  check("the multi-unit clock project (std/clock + std/bench + std/json + a user unit) builds",
+    parityBuilt.status === 0, parityBuilt.stderr);
+  const parityWasmPath = join(parityDir, "target", "parity", "parity.wasm");
+  const parityWasm = readFileSync(parityWasmPath);
+  const parityImports = WebAssembly.Module.imports(new WebAssembly.Module(parityWasm))
+    .map((i) => `${i.module}.${i.name}`)
+    .sort();
+  const PARITY_IMPORTS = [
+    "rho_clock.clock::monotonicMs",
+    "rho_clock.clock::wallEpochMs",
+    "wasi_snapshot_preview1.fd_write",
+    "wasi_snapshot_preview1.proc_exit",
+  ];
+  check("the clock program's import set names every import: exactly the rho_clock pair + fd_write + proc_exit",
+    JSON.stringify(parityImports) === JSON.stringify(PARITY_IMPORTS), `got ${parityImports.join(", ")}`);
+  const parityDts = readFileSync(join(parityDir, "target", "parity", "parity.d.ts"), "utf8");
+  check("the .d.ts types the same clock surface (ParityRhoImports.rho_clock, qualified fields)",
+    parityDts.includes("ParityRhoImports") && parityDts.includes(`"clock::monotonicMs"(): number;`) &&
+      parityDts.includes(`"clock::wallEpochMs"(): number;`), parityDts);
+
+  // The clock group a browser-side host binds, computed from the bytes by
+  // the same function run-worker.ts's entries use: its field set must
+  // equal the module's rho_clock imports EXACTLY, name for name.
+  const parityClock = rhoClockGroupFor(parityWasm);
+  const clockFields = Object.keys(parityClock?.[RHO_CLOCK_NAMESPACE] ?? {}).sort();
+  check("rhoClockGroupFor binds exactly the section's clock fields, name for name",
+    JSON.stringify(clockFields) === JSON.stringify(["clock::monotonicMs", "clock::wallEpochMs"]),
+    `got ${clockFields.join(", ")}`);
+  check("a module with no clock import gets no clock group (the plain units.wasm)",
+    rhoClockGroupFor(wasm) === undefined);
+
+  // The line every host must answer with.
+  const PARITY_LINES = [
+    "span: 1.5",
+    "stamp: 2025-12-13T11:31:12.500Z",
+    "wall sane: true",
+    "ordered: true",
+    "counts: 5 100",
+    "geom: 5",
+    "json: 14",
+  ];
+  const PARITY_STDOUT = `${PARITY_LINES.join("\n")}\n`;
+
+  // Host A: rho run, in-process, the built-in clock (no flag).
+  const parityRun = rho(parityDir, "run");
+  check("host rho run (built-in clock): identical stdout", parityRun.status === 0 && parityRun.stdout === PARITY_STDOUT,
+    `status ${parityRun.status}, stdout ${JSON.stringify(parityRun.stdout)}`);
+
+  // Host B: the same rho run with the built-in group replaced wholesale by
+  // a deterministic table (--extern rho_clock) — the law lines are
+  // table-independent, so the stdout is identical again.
+  writeFileSync(
+    join(parityDir, "table.mjs"),
+    [
+      "// Deterministic clock: 1.0, 2.0, ... for monotonic reads; a fixed stamp.",
+      "let mono = 1.0;",
+      "export function monotonicMs() {",
+      "  const v = mono;",
+      "  mono += 1.0;",
+      "  return v;",
+      "}",
+      "export function wallEpochMs() {",
+      "  return 1765625472500;",
+      "}",
+      "",
+    ].join("\n"),
+  );
+  const parityOverride = rho(parityDir, "run", "--extern", `rho_clock=${join(parityDir, "table.mjs")}`);
+  check("host rho run --extern (table replaces the built-in group): identical stdout",
+    parityOverride.status === 0 && parityOverride.stdout === PARITY_STDOUT,
+    `status ${parityOverride.status}, stdout ${JSON.stringify(parityOverride.stdout)}`);
+
+  // The exact-value rows: a root-file clock extern program whose every
+  // reading comes from the table — the same numbers must land through the
+  // CLI's --extern mapping and a hand-merged node:wasi group (both bind
+  // the table under the names the import section spells).
+  const tickDir = join(work, "tick");
+  mkdirSync(tickDir, { recursive: true });
+  writeFileSync(
+    join(tickDir, "tick.rho"),
+    [
+      'extern "rho_clock" fn monotonicMs() -> f64;',
+      'extern "rho_clock" fn wallEpochMs() -> f64;',
+      "",
+      "fn main() -> i32 {",
+      "  let a = monotonicMs();",
+      "  let b = monotonicMs();",
+      "  println(b - a);",
+      "  println(wallEpochMs());",
+      "  0",
+      "}",
+      "",
+    ].join("\n"),
+  );
+  const tickBuilt = rho(tickDir, "build", "tick.rho", "-o", "tick.wasm");
+  check("the exact-value clock program builds", tickBuilt.status === 0, tickBuilt.stderr);
+  const TICK_STDOUT = "1\n1765625472500\n";
+  const tickRun = rho(tickDir, "run", "tick.rho", "--extern", `rho_clock=${join(parityDir, "table.mjs")}`);
+  check("rho run --extern answers the exact table values (1, 1765625472500)",
+    tickRun.status === 0 && tickRun.stdout === TICK_STDOUT,
+    `status ${tickRun.status}, stdout ${JSON.stringify(tickRun.stdout)}`);
+
+  // Host C: plain node:wasi with the clock group merged by hand — the
+  // child binds each rho_clock field under the name the section spells
+  // (exact field first, then the plain name after `::`, the documented
+  // mapping law), and the same table flows the same values through.
+  const clockChild = join(work, "wasi-clock-host.mjs");
+  writeFileSync(clockChild, `import { WASI } from "node:wasi";
+import { readFileSync } from "node:fs";
+const wasm = readFileSync(process.argv[2]);
+const wasi = new WASI({ version: "preview1", returnOnExit: true });
+const table = {
+  monotonicMs: (() => { let v = 1.0; return () => { const r = v; v += 1.0; return r; }; })(),
+  wallEpochMs: () => 1765625472500,
+};
+const clock = {};
+for (const imp of WebAssembly.Module.imports(new WebAssembly.Module(wasm))) {
+  if (imp.module !== "rho_clock" || imp.kind !== "function") continue;
+  const fn = table[imp.name] ?? table[imp.name.slice(imp.name.lastIndexOf("::") + 2)];
+  if (fn !== undefined) clock[imp.name] = fn;
+}
+const imports = { ...wasi.getImportObject(), rho_clock: clock };
+const { instance } = await WebAssembly.instantiate(wasm, imports);
+try {
+  process.exitCode = wasi.start(instance) ?? 0;
+} catch (error) {
+  console.error(error);
+  process.exitCode = 1;
+}
+`);
+  const tickWasi = spawnSync(process.execPath, [clockChild, join(tickDir, "tick.wasm")], { encoding: "utf8" });
+  if (tickWasi.error) throw tickWasi.error;
+  check("host node:wasi + hand-merged clock group: the same exact values",
+    tickWasi.status === 0 && tickWasi.stdout === TICK_STDOUT,
+    `status ${tickWasi.status}, stdout ${JSON.stringify(tickWasi.stdout)}`);
+  const parityWasi = spawnSync(process.execPath, [clockChild, parityWasmPath], { encoding: "utf8" });
+  if (parityWasi.error) throw parityWasi.error;
+  check("host node:wasi + hand-merged clock group: the multi-unit program answers the identical stdout",
+    parityWasi.status === 0 && parityWasi.stdout === PARITY_STDOUT,
+    `status ${parityWasi.status}, stdout ${JSON.stringify(parityWasi.stdout)}`);
+
+  // Host D: engines that cannot link host functions refuse the module,
+  // naming the pairs — the loud row of the matrix.
+  if (hasWasmtime) {
+    const refused = spawnSync("wasmtime", ["run", parityWasmPath], { encoding: "utf8" });
+    if (refused.error) throw refused.error;
+    check("plain wasmtime refuses the clock program (names rho_clock)",
+      refused.status !== 0 && refused.stderr.includes("rho_clock"),
+      `status ${refused.status}, stderr: ${refused.stderr.slice(0, 120)}`);
+  }
+  const cliRefused = rho(parityDir, "run", "--wasmtime");
+  check("rho run --wasmtime refuses up front, naming both clock pairs",
+    cliRefused.status === 1 &&
+      cliRefused.stderr.includes("rho_clock.clock::monotonicMs") &&
+      cliRefused.stderr.includes("rho_clock.clock::wallEpochMs"),
+    `status ${cliRefused.status}, stderr: ${cliRefused.stderr.slice(0, 200)}`);
+
+  // Host E: the site's worker path — the playground core entries
+  // run-worker.ts posts to, driven here against the CLI-built bytes.
+  // (The headless-browser confirmation of the same worker wiring stays in
+  // the site suite: packages/site/test types-and-runs a clock program
+  // through the real worker.) The run rows answer the identical stdout;
+  // the export-call row answers the root pub fn through the same clock.
+  const workerRun = await executeProgram(new Uint8Array(parityWasm));
+  check("host run worker (executeProgram): identical stdout, main() === 0, heap clean",
+    workerRun.ok === true && workerRun.printed === PARITY_STDOUT && workerRun.value === "0" &&
+      workerRun.liveObjects === 0,
+    JSON.stringify(workerRun));
+  const workerCall = await callRhoExport(new Uint8Array(parityWasm), { name: "spanMs", params: [], result: "f64" }, []);
+  check("host export worker (callRhoExport): spanMs() === 1.5 with the same clock group bound",
+    workerCall.ok === true && workerCall.value === "1.5" && workerCall.liveObjects === 0,
+    JSON.stringify(workerCall));
+
+  // Host F: a raw embedder — instantiateRho plus the clock group the
+  // module's bytes name (the documented embedder flow for a non-browser
+  // shim host that wants the built-in clock).
+  const embedPrinted = [];
+  const embed = await instantiateRho(parityWasm.slice(), (text) => embedPrinted.push(text), undefined, {
+    imports: rhoClockGroupFor(parityWasm),
+  });
+  check("host raw embedder (instantiateRho + rhoClockGroupFor): identical stdout, main() === 0",
+    embed.exports.main() === 0 && embedPrinted.join("") === PARITY_STDOUT,
+    `main ${embed.exports.main()}, stdout ${JSON.stringify(embedPrinted.join(""))}`);
+  check("host raw embedder: the heap balances to 0", embed.exports.__rho_live_objects() === 0);
+
+  // The import-surface law's edge cases, pinned on the clock.
+  // (a) A DEAD extern contributes no import: std/clock imported but never
+  //     called leaves the section WASI-only, and no host needs a clock.
+  const deadDir = join(work, "dead-clock");
+  mkdirSync(deadDir, { recursive: true });
+  writeFileSync(
+    join(deadDir, "dead.rho"),
+    [
+      'import "std/clock";',
+      "",
+      "fn main() -> i32 {",
+      "  println(\"dead clock: 42\");",
+      "  0",
+      "}",
+      "",
+    ].join("\n"),
+  );
+  const deadBuilt = rho(deadDir, "build", "dead.rho", "-o", "dead.wasm");
+  check("the dead-clock-extern program builds", deadBuilt.status === 0, deadBuilt.stderr);
+  const deadWasm = readFileSync(join(deadDir, "dead.wasm"));
+  const deadImports = WebAssembly.Module.imports(new WebAssembly.Module(deadWasm))
+    .map((i) => `${i.module}.${i.name}`)
+    .sort();
+  check("a dead clock extern contributes NO import (fd_write + proc_exit only)",
+    JSON.stringify(deadImports) ===
+      JSON.stringify(["wasi_snapshot_preview1.fd_write", "wasi_snapshot_preview1.proc_exit"]),
+    `got ${deadImports.join(", ")}`);
+  check("the dead-extern module gets no clock group from rhoClockGroupFor",
+    rhoClockGroupFor(deadWasm) === undefined);
+  const deadPrinted = [];
+  const deadInstance = await instantiateRho(deadWasm.slice(), (text) => deadPrinted.push(text));
+  check("the dead-extern module runs with NO clock group on any host",
+    deadInstance.exports.main() === 0 && deadPrinted.join("") === "dead clock: 42\n");
+
+  // (b) A --lib build with reachable clock externs: proc_exit is gated off
+  //     with the program surface (no main, no _start), but the extern the
+  //     pub fns reach STAYS an import — a library still reads the host.
+  const libClockDir = join(work, "lib-clock");
+  mkdirSync(libClockDir, { recursive: true });
+  writeFileSync(
+    join(libClockDir, "lib.rho"),
+    [
+      'extern "rho_clock" fn monotonicMs() -> f64;',
+      "",
+      "pub fn elapsedFrom(ms: f64) -> f64 {",
+      "  monotonicMs() - ms",
+      "}",
+      "",
+      "pub fn pure(n: i32) -> i32 {",
+      "  n * 2",
+      "}",
+      "",
+    ].join("\n"),
+  );
+  const libClockBuilt = rho(libClockDir, "build", "lib.rho", "--lib", "--out", "dist");
+  check("the --lib build with a clock extern builds", libClockBuilt.status === 0, libClockBuilt.stderr);
+  const libClockWasm = readFileSync(join(libClockDir, "dist", "lib.wasm"));
+  const libClockImports = WebAssembly.Module.imports(new WebAssembly.Module(libClockWasm))
+    .map((i) => `${i.module}.${i.name}`)
+    .sort();
+  check("the --lib build's import set is exactly its reachable clock extern (proc_exit gated off)",
+    JSON.stringify(libClockImports) === JSON.stringify(["rho_clock.monotonicMs"]),
+    `got ${libClockImports.join(", ")}`);
+  const libClockExports = WebAssembly.Module.exports(new WebAssembly.Module(libClockWasm)).map((x) => x.name);
+  check("the --lib build exports no program surface (no main, no _start)",
+    !libClockExports.includes("main") && !libClockExports.includes("_start"),
+    `got ${libClockExports.join(", ")}`);
+  const libClock = await instantiateRho(libClockWasm.slice(), () => {}, undefined, {
+    imports: rhoClockGroupFor(libClockWasm),
+  });
+  check("the --lib build answers through the merged clock group: pure(21) === 42, elapsedFrom(0.0) >= 0.0, heap clean",
+    libClock.exports.pure(21) === 42 &&
+      libClock.exports.elapsedFrom(0.0) >= 0.0 &&
+      libClock.exports.__rho_live_objects() === 0);
+
+  // (c) stdin and the clock ride ONE module: both import groups merge —
+  //     the worker path binds fd_read (its input source) AND the clock
+  //     group in the same instantiate, and the merged shape is named.
+  const bothDir = join(work, "both");
+  mkdirSync(bothDir, { recursive: true });
+  writeFileSync(
+    join(bothDir, "both.rho"),
+    [
+      'import "std/clock";',
+      "",
+      "fn main() -> i32 {",
+      "  let line = readLine();",
+      "  let t0 = clock::now();",
+      "  let mut i = 0;",
+      "  while i < 100 {",
+      "    i += 1;",
+      "  }",
+      "  let t1 = clock::now();",
+      "  print(line);",
+      "  print(\"\\n\");",
+      "  println(\"ordered: ${clock::betweenMs(t0, t1) >= 0.0}\");",
+      "  println(\"wall sane: ${clock::epochMs() > 1577836800000i64}\");",
+      "  0",
+      "}",
+      "",
+    ].join("\n"),
+  );
+  const bothBuilt = rho(bothDir, "build", "both.rho", "-o", "both.wasm");
+  check("the stdin+clock program builds", bothBuilt.status === 0, bothBuilt.stderr);
+  const bothWasm = readFileSync(join(bothDir, "both.wasm"));
+  const bothImports = WebAssembly.Module.imports(new WebAssembly.Module(bothWasm))
+    .map((i) => `${i.module}.${i.name}`)
+    .sort();
+  check("stdin + clock in one module: the import set is exactly {fd_read, fd_write, proc_exit, rho_clock pair}",
+    JSON.stringify(bothImports) === JSON.stringify([
+      "rho_clock.clock::monotonicMs",
+      "rho_clock.clock::wallEpochMs",
+      "wasi_snapshot_preview1.fd_read",
+      "wasi_snapshot_preview1.fd_write",
+      "wasi_snapshot_preview1.proc_exit",
+    ]),
+    `got ${bothImports.join(", ")}`);
+  const bothRun = await executeProgram(new Uint8Array(bothWasm), new TextEncoder().encode("hello worker\n"));
+  check("the worker answers both groups in one instantiate: the stdin line echoes, the clock laws hold, heap clean",
+    bothRun.ok === true &&
+      bothRun.printed === "hello worker\nordered: true\nwall sane: true\n" &&
+      bothRun.liveObjects === 0,
+    JSON.stringify(bothRun));
 } finally {
   rmSync(work, { recursive: true, force: true, maxRetries: 5 });
 }

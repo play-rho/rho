@@ -975,8 +975,12 @@ pin 断言两者。
   （`RhoAbiMismatch`）而不是误读它的内存。
 
 库构建——任何地方都没有 `main`——导出它的 `pub fn` 与那些助手，
-仅此而已：没有 `_start`，也完全没有 WASI 导入，因此它从空的导入
-对象实例化。
+仅此而已：没有 `_start`，也没有 `proc_exit`（库不是程序；没有任何
+东西自行运行）。它导入什么，由与程序相同的可达性遍历决定，只是根
+换成 pub 表面：纯库从空的导入对象实例化；而打印、读取或调用宿主
+extern 的 pub fn 恰好带来它需要的那一个导入（探针的跨宿主一致性一节已
+钉住：打印的 pub fn 携带 `fd_write`，读时钟的携带 `rho_clock.*`）；
+下表陈述这条遍历法则。
 
 因为每个导入——std 包括在内——都在编译期解析，使用 std 的程序在
 下游不是特例：其导入节只命名它自身形状所需的 WASI 调用，同样的
@@ -988,16 +992,25 @@ pin 断言两者。
 
 ### 模块导入什么
 
-导入节只命名模块形状真正需要的东西，全部是 `wasi_snapshot_preview1`，
-除非源码另有声明：
+一次可达性遍历决定导入表的每一行。根是程序构建的 `main`、库构建的
+根文件的 `pub fn`；每个导入恰好在一个可达函数需要它时出现，此外任何
+东西都不进入导入节。全部是 `wasi_snapshot_preview1`，除非源码另有
+声明：
 
 | 导入 | 何时 |
 |---|---|
-| `proc_exit` | `main` 返回状态（`-> i32` 或 `-> i64`）；`_start` 包装器中继它 |
-| `fd_write` | 程序打印（`print`/`println`/`eprint`/`eprintln`） |
-| `fd_read` | 程序读取（`readLine()`） |
-| `rho.oom` | **仅**以 `oom = "hook"` 构建的模块——非标准、可选加入的导入 |
-| 每个 `extern` 一条 `(module, field)` | 源码声明了 `extern "env" fn ...;`——绝不是 WASI |
+| `proc_exit` | 程序的 `main` 返回状态（`-> i32` 或 `-> i64`）；`_start` 包装器中继它。库构建从不出现 |
+| `fd_write` | 可达函数打印（`print`/`println`/`eprint`/`eprintln`）——程序与库一视同仁 |
+| `fd_read` | 可达函数读取（`readLine()`） |
+| `rho.oom` | **仅**以 `oom = "hook"` 构建且分配可达——非标准、可选加入的导入 |
+| `rho_clock.*` | **仅**可达的时钟 extern——std/clock 的那一对（`monotonicMs`/`wallEpochMs`，声明在被导入单元里时带 `clock::` 限定）；宿主提供这一对，否则点名拒绝该模块，与每个 extern 一样响亮 |
+| 每个可达 `extern` 一条 `(module, field)` | 源码声明了 `extern "env" fn ...;` **且**有调用到达它——死 extern 一无所献；绝不是 WASI |
+
+同一条遍历回答各边缘情况，探针的跨宿主一致性一节按名钉住每种形状：导入了
+std/clock 却从不调用的程序不带任何时钟导入；stdin 与时钟同乘一个模块，
+其导入节同时容纳 `fd_read`、`fd_write`、`proc_exit` 与时钟那一对；带
+可达时钟 extern 的 `--lib` 构建保留时钟导入，而 `proc_exit` 与其余程序
+表面一起被挡在门外。
 
 默认的内存耗尽报告不需要导入：模块填好它的陷阱记录并陷阱，与任何
 其他运行期失败的报告方式相同。`oom = "hook"` 是用那个陷阱换取可捕获
@@ -1039,7 +1052,13 @@ rho 唯一指定认可的 extern 命名空间是时钟。`std/time` 保持纯算
 
 纯净性与任何 extern 相同：只有可达 extern 点名 `rho_clock` 的源才携带该导入，
 因此从不读时钟的程序在任何宿主上实例化时都不带时钟组，而导入了 std/clock 却
-从不调用它的模块也不携带任何东西。
+从不调用它的模块也不携带任何东西。整张矩阵在探针的跨宿主一致性一节乘同一个
+多单元程序（std/clock + std/bench + 一个纯 std 单元 + 一个用户单元）运行：
+其导入节点名时钟那一对加上自身形状所需的两个 WASI 调用，同一份字节在
+`rho run` 的内置组、`--extern rho_clock=<table>`、手工并入时钟组的裸
+node:wasi 以及站点的运行 worker 之下给出完全相同的 stdout——而无法链接
+宿主函数的引擎（`wasmtime run`、`rho run --wasmtime`）会点名那对导入予以
+拒绝，且精确的表值经 CLI 的映射与手工并入的组流动出相同的结果。
 
 ### 浏览器方案
 

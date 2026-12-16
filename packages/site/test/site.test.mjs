@@ -978,7 +978,11 @@ describe("built website", () => {
     // literals, function overloads, doc, formatter and Modules×WASI
     // sections (33.99 measured on lane-specsync; the merged tree rides
     // the host-clock section too).
-    assert.ok(gzipKb("spec") < 35, "spec grew past its budget");
+    // 35 -> 36: the import-surface law lands — the reachability-walk
+    // preamble, the rho_clock table row and the library-build heal — and
+    // the host-clock section the page was missing joins it (35.01
+    // measured on lane-wasideep).
+    assert.ok(gzipKb("spec") < 36, "spec grew past its budget");
     assert.ok(gzipKb("spec-style") < 5, "spec-style grew past its budget");
     // 23 -> 24: the audio and nn units join the generated reference
     // (23.71 measured with both).
@@ -1070,7 +1074,9 @@ describe("built website", () => {
     // 27 -> 35: the zh mirror of the overview-sync sections rides it
     // (34.16 measured; it tracks the English chunk the same way the
     // changelog zh chunk tracks the notes).
-    assert.ok(gzipKb("spec-zh") < 35, "spec-zh grew past its budget");
+    // 35 -> 36: the zh mirror of the import-surface law and the
+    // host-clock section (35.28 measured on lane-wasideep).
+    assert.ok(gzipKb("spec-zh") < 36, "spec-zh grew past its budget");
     // 3 -> 5: the style page's zh body gains the W0203 camelCase bullet and
     // the diagnostic-code allocation law (4.43 measured on the merged tree).
     assert.ok(gzipKb("spec-style-zh") < 5, "spec-style-zh grew past its budget");
