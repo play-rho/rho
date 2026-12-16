@@ -37,6 +37,31 @@ function callsOf(ir: { funcs: Array<{ body: unknown[] }> }): string[] {
   return out;
 }
 
+/** Runtime call names per function, through nesting (post-rc-insert names). */
+function callsPerFn(ir: { funcs: Array<{ name: string; body: unknown[] }> }): Map<string, string[]> {
+  const out = new Map<string, string[]>();
+  const walk = (instrs: any[], calls: string[]): void => {
+    for (const instr of instrs) {
+      if (instr.k === "call") calls.push(instr.func);
+      else if (instr.k === "if") {
+        walk(instr.then, calls);
+        walk(instr.else, calls);
+      } else if (instr.k === "while") {
+        walk(instr.condInstrs, calls);
+        walk(instr.body, calls);
+      } else if (instr.k === "blockScope") {
+        walk(instr.body, calls);
+      }
+    }
+  };
+  for (const fn of ir.funcs) {
+    const calls: string[] = [];
+    walk(fn.body, calls);
+    out.set(fn.name, calls);
+  }
+  return out;
+}
+
 function compileOk(source: string) {
   const result = compile(source);
   assert.equal(
@@ -229,6 +254,130 @@ fn main() -> i32 { println("\${fill(6)} \${fill(0)}"); 0 }
     const out = await runMain(src);
     assert.equal(out.trim(), "606 0"); // i = 6, len = 6 -> 606; n = 0 -> i = 0, len = 0
   });
+
+  it("every slot width fires: f64 (the 8f constructor), Array[byte] (the 1 constructor), bool and char (word tags) (hole: the constructor family's untested members — i32/i64/f32/Bytes were pinned, these four never ran; class a)", async () => {
+    // Array[f64] lowers to rho_array_new_cap8f / rho_array_set8f_unchecked;
+    // Array[byte] to the `1` twins (distinct from the Bytes fill the fnv
+    // shape pins); bool and char ride the unsuffixed word helpers with their
+    // own element tags.
+    const f64Fill = `fn fill(n: i32) -> f64 {
+  let a: Array[f64] = Array.new();
+  let mut i = 0;
+  while i < n {
+    a.push(i as f64 * 0.5);
+    i += 1;
+  }
+  let mut s: f64 = 0.0;
+  for v in a { s += v; }
+  s
+}
+fn main() -> i32 { 0 }
+`;
+    const byteFill = `fn fill(n: i32) -> i32 {
+  let a: Array[byte] = Array.new();
+  let mut i = 0;
+  while i < n {
+    a.push((i % 251) as byte);
+    i += 1;
+  }
+  let mut s = 0;
+  for x in a { s += x as i32; }
+  s
+}
+fn main() -> i32 { 0 }
+`;
+    const boolFill = `fn fill(n: i32) -> i32 {
+  let a: Array[bool] = Array.new();
+  let mut i = 0;
+  while i < n {
+    a.push(i % 2 == 0);
+    i += 1;
+  }
+  let mut s = 0;
+  for b in a { if b { s += 1; } }
+  s
+}
+fn main() -> i32 { 0 }
+`;
+    // The char value casts byte-first: a bare i32 -> char cast is refused
+    // unless the range is provable, and a CONSTANT char push would be
+    // bulkfill's uniform fill, not this pass's computed one.
+    const charFill = `fn fill(n: i32) -> i32 {
+  let a: Array[char] = Array.new();
+  let mut i = 0;
+  while i < n {
+    a.push((i % 26) as byte as char);
+    i += 1;
+  }
+  let mut s = 0;
+  for c in a { s += c as i32; }
+  s
+}
+fn main() -> i32 { 0 }
+`;
+    assert.equal(fired(f64Fill), true, "the f64 fill pre-sizes through the 8f constructor");
+    assert.equal(fired(byteFill), true, "the Array[byte] fill pre-sizes through the 1 constructor");
+    assert.equal(fired(boolFill), true, "the bool fill pre-sizes through the word constructor");
+    assert.equal(fired(charFill), true, "the char fill pre-sizes through the word constructor");
+    // The rewritten fills are bit-exact against the push semantics: f64 sums
+    // exact halves, the byte sum is the seeded ring, the bool count and the
+    // char code-point sum match the loop.
+    const src = `fn fillF64(n: i32) -> f64 {
+  let a: Array[f64] = Array.new();
+  let mut i = 0;
+  while i < n {
+    a.push(i as f64 * 0.5);
+    i += 1;
+  }
+  let mut s: f64 = 0.0;
+  for v in a { s += v; }
+  s
+}
+fn fillByte(n: i32) -> i32 {
+  let a: Array[byte] = Array.new();
+  let mut i = 0;
+  while i < n {
+    a.push((i % 251) as byte);
+    i += 1;
+  }
+  let mut s = 0;
+  for x in a { s += x as i32; }
+  s
+}
+fn fillBool(n: i32) -> i32 {
+  let a: Array[bool] = Array.new();
+  let mut i = 0;
+  while i < n {
+    a.push(i % 2 == 0);
+    i += 1;
+  }
+  let mut s = 0;
+  for b in a { if b { s += 1; } }
+  s
+}
+fn fillChar(n: i32) -> i32 {
+  let a: Array[char] = Array.new();
+  let mut i = 0;
+  while i < n {
+    a.push((i % 26) as byte as char);
+    i += 1;
+  }
+  let mut s = 0;
+  for c in a { s += c as i32; }
+  s
+}
+fn main() -> i32 {
+  let f: f64 = fillF64(9);
+  println("\${fillByte(300)} \${fillBool(7)} \${fillChar(5)} \${f == 18.0}");
+  0
+}
+`;
+    const out = await runMain(src);
+    // bytes: sum(i%251, i in 0..299) = 31375 (0..250) + 1176 (0..48) = 32551;
+    // bools in 0..6: i=0,2,4,6 -> 4; chars: (i%26) over i=0..4 sums 10;
+    // f64 fill(9) = 0+0.5+...+4.0 = 18.0
+    assert.equal(out.trim(), "32551 4 10 true");
+  });
 });
 
 describe("presize: refusals (does not fire)", () => {
@@ -402,5 +551,92 @@ fn fill(n: i32) -> i32 {
 fn main() -> i32 { 0 }
 `;
     assert.equal(fired(src), false);
+  });
+});
+
+describe("presize: the LCG unroll composition, proven", () => {
+  // The twins module from the recognition block: fillFast is the canonical
+  // presizable LCG fill; fillSlow writes its bound between the allocation
+  // and the loop, so presize refuses it and the unroll refuses its push.
+  const twinsSrc = `fn fillFast(n: i32) -> i64 {
+  let a: Array[i32] = Array.new();
+  let mut state: i32 = 123456789;
+  let mut i = 0;
+  while i < n {
+    state = state * 1664525 + 1013904223;
+    let u = state >> 16 & 255;
+    a.push(u * (i + 1));
+    i += 1;
+  }
+  let mut s: i64 = 0;
+  for v in a { s += v as i64; }
+  s * 1000 + a.len() as i64
+}
+fn fillSlow(n: i32) -> i64 {
+  let a: Array[i32] = Array.new();
+  let bound = n;
+  let mut state: i32 = 123456789;
+  let mut i = 0;
+  while i < bound {
+    state = state * 1664525 + 1013904223;
+    let u = state >> 16 & 255;
+    a.push(u * (i + 1));
+    i += 1;
+  }
+  let mut s: i64 = 0;
+  for v in a { s += v as i64; }
+  s * 1000 + a.len() as i64
+}
+fn main() -> i32 { 0 }
+`;
+
+  it("the presized fill is what the unroll groups: five element stores replace the one push (hole: the composition's firing was inferred from value agreement — the twins match even if the unroll never fires, so nothing proved BOTH ran; class a)", () => {
+    assert.equal(fired(twinsSrc), true, "the fast twin pre-sizes");
+    const perFn = callsPerFn(compileOk(twinsSrc).ir!);
+    const fast = perFn.get("fillFast")!;
+    const fastStores = fast.filter((n) => n.includes("set_unchecked")).length;
+    const fastPushes = fast.filter((n) => n.includes("rho_array_push")).length;
+    // lcgunroll's 4x group clones the store segment per group element and a
+    // verbatim tail keeps one: 4 + 1 = 5 stores where the push loop had one.
+    assert.equal(fastStores, 5, "4 group clones + 1 tail: the unroll ran on the presized fill");
+    assert.equal(fastPushes, 0, "no push survives the two rewrites");
+    const slow = perFn.get("fillSlow")!;
+    assert.equal(slow.filter((n) => n.includes("rho_array_push")).length, 1, "the refused twin keeps its push");
+    assert.equal(slow.filter((n) => n.includes("set_unchecked")).length, 0, "the refused twin never pre-sizes");
+  });
+
+  it("the unrolled presized fill is exact at the group edges: a multiple of four (no tail) and fewer than one group (empty group, tail only) (hole: the group/tail boundary at the composition — the twins ran n=37 only; class c)", async () => {
+    const src = `fn fill(n: i32) -> i64 {
+  let a: Array[i32] = Array.new();
+  let mut state: i32 = 123456789;
+  let mut i = 0;
+  while i < n {
+    state = state * 1664525 + 1013904223;
+    let u = state >> 16 & 255;
+    a.push(u * (i + 1));
+    i += 1;
+  }
+  let mut s: i64 = 0;
+  for v in a { s += v as i64; }
+  s * 1000 + a.len() as i64
+}
+fn main() -> i32 { println("\${fill(8)} \${fill(3)} \${fill(0)}"); 0 }
+`;
+    assert.equal(fired(src), true, "the fill pre-sizes");
+    // The i32 ring model of the checksum: (byte * (i+1)) summed, times 1000,
+    // plus the exact length.
+    const checksum = (n: number): number => {
+      let state = 123456789 | 0;
+      let sum = 0;
+      const len = Math.max(0, n);
+      for (let i = 0; i < len; i++) {
+        state = (Math.imul(state, 1664525) + 1013904223) | 0;
+        const u = ((state >> 16) & 255) * (i + 1);
+        sum += u;
+      }
+      return sum * 1000 + len;
+    };
+    const out = await runMain(src);
+    assert.equal(out.trim(), `${checksum(8)} ${checksum(3)} ${checksum(0)}`);
   });
 });

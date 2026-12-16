@@ -15,9 +15,10 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { generateGlue, generateGlueDeclarations } from "@play-rho/cli/glue";
 import { entryPath, loadDependencyScopes, loadManifest, ManifestError } from "@play-rho/cli/manifest";
-import { compile, walkDeclarableMethods } from "@play-rho/compiler";
+import { compile, readRhoAbi, walkDeclarableMethods } from "@play-rho/compiler";
 
 const PACKAGE = fileURLToPath(new URL("../", import.meta.url));
+
 
 /** Compile `source`, failing loudly on anything but clean wasm bytes. */
 function compileOk(source) {
@@ -25,6 +26,48 @@ function compileOk(source) {
   assert.equal(result.ok, true, `compile failed: ${result.diagnostics.map((d) => d.message).join("; ")}`);
   assert.ok(result.wasm, "expected wasm bytes");
   return result.wasm;
+}
+
+/**
+ * Return `wasm` without the named custom section. Custom sections carry no
+ * index in the section order, so dropping one keeps the module valid; the
+ * framing walk here mirrors the reader's own (id, size, payload) steps.
+ */
+function stripCustomSection(wasm, name) {
+  const enc = new TextEncoder();
+  const want = enc.encode(name);
+  const readU32 = (b, p) => {
+    let r = 0, s = 0;
+    for (;;) {
+      const x = b[p++];
+      r |= (x & 0x7f) << s;
+      if ((x & 0x80) === 0) break;
+      s += 7;
+    }
+    return [r >>> 0, p];
+  };
+  const nameOf = (b, p) => {
+    const [len, after] = readU32(b, p);
+    return [b.subarray(after, after + len), after + len];
+  };
+  const out = [wasm.subarray(0, 8)];
+  let p = 8;
+  while (p < wasm.length) {
+    const id = wasm[p];
+    const [size, afterSize] = readU32(wasm, p + 1);
+    const end = afterSize + size;
+    if (id === 0) {
+      const [sectionName, payloadStart] = nameOf(wasm, afterSize);
+      const plain = Buffer.from(sectionName).toString("utf8");
+      if (plain === name) {
+        p = end;
+        continue;
+      }
+    }
+    out.push(wasm.subarray(p, end));
+    p = end;
+  }
+  return Uint8Array.from(out.flatMap((chunk) => Array.from(chunk)));
 }
 
 describe("cli: the exports map", () => {
@@ -110,6 +153,46 @@ describe("cli: generateGlueDeclarations", () => {
       named.text.includes("export declare function loadApp(source: BufferSource, options?: AppLoadOptions): Promise<AppRhoModule>;"),
       "the load entry is prefixed",
     );
+  });
+
+  /**
+   * Cov4's dead-code list named the CLI's three no-rho_abi branches ("the
+   * module carries no rho_abi section (or one this compiler cannot read)")
+   * as listed, not removed. The branches are unreachable for their only
+   * callers by construction: writeWebGlue, writeBuildDeclarations and
+   * writeLibPackage all consume the wasm the CLI just compiled, and the
+   * emitter writes the rho_abi custom section unconditionally — pinned here
+   * as the "every compiled module carries a readable section" law, over the
+   * emptiest modules the compiler can produce. The branches' condition (a
+   * generateGlue/generateDeclarations `undefined`) is still the documented
+   * LIBRARY contract for a host reading foreign bytes, so that contract is
+   * pinned on both generators: a minimal header-only wasm, and a rho module
+   * with its rho_abi section stripped.
+   */
+  it("every compiled module carries a readable rho_abi section — even with nothing on the boundary (the CLI's no-abi branches cannot fire on their own output)", () => {
+    for (const source of [
+      "fn main() -> i32 {\n  0\n}\n",
+      "fn helper(x: i32) -> i32 {\n  x\n}\n", // no main, no pub: nothing exportable
+      'extern "env" fn ping() -> i32;\nfn main() -> i32 {\n  ping()\n}\n',
+    ]) {
+      const wasm = compileOk(source);
+      const abi = readRhoAbi(wasm);
+      assert.ok(abi !== undefined, `the section exists for: ${source.split("\n")[0]}`);
+      assert.ok(Array.isArray(abi.exports), "the section decodes");
+    }
+  });
+
+  it("generateGlue returns undefined for a module without a readable rho_abi section (the library contract behind the CLI's no-abi notes)", () => {
+    // A header-only wasm: no sections at all.
+    const bare = new Uint8Array([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00]);
+    assert.equal(generateGlue(bare, [], { moduleName: "bare" }), undefined);
+    // A rho module with its rho_abi custom section stripped: the same
+    // contract, one readable-module-shaped input.
+    const wasm = compileOk("pub fn one(x: i32) -> i32 {\n  x\n}\n");
+    assert.ok(generateGlue(wasm, [], { moduleName: "one" }) !== undefined, "with the section, the glue generates");
+    const stripped = stripCustomSection(wasm, "rho_abi");
+    assert.equal(readRhoAbi(stripped), undefined, "the section is gone");
+    assert.equal(generateGlue(stripped, [], { moduleName: "one" }), undefined);
   });
 
   it("generateGlue rides the same walk and returns declarations beside the JS", () => {

@@ -100,5 +100,19 @@ fn main() -> i32 {
     t += 1;
   }
   println(acc);
+
+  // The i64 wrap edges: splitmix64's golden add wraps when the counter sits
+  // at the top of i64, and the caller's own counter advance wraps through
+  // the same ring; a range at the very TOP of i64 works (span 10, the
+  // mirror of the pinned bottom-edge range).
+  println(hash::u64Hex(random::splitmix64(9223372036854775807i64)));
+  let mut wc = 9223372036854775807i64;
+  wc = wc + -7046029254386353131i64;
+  println(hash::u64Hex(random::splitmix64(wc)));
+  let x3 = random::xoshiro256new(11i64);
+  let top = random::nextIntIn(x3, 9223372036854775798i64, 9223372036854775807i64);
+  println(top.1);
+  let topSingle = random::nextIntIn(top.0, 9223372036854775807i64, 9223372036854775807i64);
+  println(topSingle.1);
   0
 }

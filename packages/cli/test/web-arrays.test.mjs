@@ -257,6 +257,31 @@ describe("web glue: the typed scalar-array mappings through load()", () => {
     });
   });
 
+  it("payloads landing exactly on the 64 KiB page bound cross element-exact (hole: the copy/length arithmetic at the page boundary, where an off-by-one in the payload span would misread the last element; class c)", async () => {
+    await inScratch(async (dir) => {
+      const { app } = await buildAndLoad(dir, ARRAYS_SOURCE);
+      // 16384 i32 elements = 65536 bytes = exactly one wasm page: the copy-in
+      // allocation sits right at the growth boundary, and 16385 puts the
+      // payload's last element one word past it.
+      const onePage = new Int32Array(16_384);
+      onePage[0] = 5;
+      onePage[8_191] = -7;
+      onePage[16_383] = 9;
+      assert.equal(app.sum(onePage), 7, "the boundary elements survive the page-exact copy");
+      const past = new Int32Array(16_385);
+      past[16_384] = 11;
+      assert.equal(app.sum(past), 11, "one element past the page bound reads exactly");
+      const out = app.ramp(16_384);
+      assert.equal(out.length, 16_384);
+      assert.equal(out[0], 0);
+      assert.equal(out[16_383], 16_383, "the page-exact result's last element");
+      const out2 = app.ramp(16_385);
+      assert.equal(out2.length, 16_385);
+      assert.equal(out2[16_384], 16_384, "the result one word past the page bound");
+      assert.equal(app.liveObjects(), 0);
+    });
+  });
+
   it("every wrong array argument fails with a TypeError naming the parameter and the element", async () => {
     await inScratch(async (dir) => {
       const { app } = await buildAndLoad(dir, ARRAYS_SOURCE);
@@ -415,6 +440,65 @@ describe("web glue: the typed scalar-array mappings through load()", () => {
     });
   });
 
+  it("typed arrays ride a struct-in-struct composite: exact classes at depth two, pointed refusals, the d.ts nests (hole: the boundary's depth-2 walk, one level deeper than the one-struct pins; class a)", async () => {
+    await inScratch(async (dir) => {
+      const source = [
+        "struct Inner {",
+        "  words: Array[i32],",
+        "  points: Array[char]",
+        "}",
+        "struct Outer {",
+        "  inner: Inner,",
+        "  bigs: Array[i64],",
+        "  bits: Array[bool]",
+        "}",
+        "fn main() -> i32 { 0 }",
+        "pub fn mkOuter() -> Outer {",
+        "  let o = Outer {",
+        "    inner: Inner { words: Array.new(), points: Array.new() },",
+        "    bigs: Array.new(),",
+        "    bits: Array.new(),",
+        "  };",
+        "  o.inner.words.push(7);",
+        "  o.inner.points.push('r');",
+        "  o.bigs.push(4611686018427387904);",
+        "  o",
+        "}",
+        "pub fn weigh(o: Outer) -> i64 {",
+        "  let n = o.inner.words.len() + o.inner.points.len() + o.bigs.len() + o.bits.len();",
+        "  n as i64",
+        "}",
+        "",
+      ].join("\n");
+      const { app, dts } = await buildAndLoad(dir, source);
+      const o = app.mkOuter();
+      assert.ok(o.inner.words instanceof Int32Array, "a depth-2 Array[i32] field is an Int32Array");
+      assert.deepEqual([...o.inner.words], [7]);
+      assert.ok(o.inner.points instanceof Uint32Array, "a depth-2 Array[char] field is a Uint32Array");
+      assert.deepEqual([...o.inner.points], [0x72]);
+      assert.ok(o.bigs instanceof BigInt64Array);
+      assert.deepEqual([...o.bigs], [4611686018427387904n]);
+      assert.deepEqual(o.bits, [], "an empty nested Array[bool] comes back as an empty boolean[]");
+      // The whole depth-2 object feeds back in; the empty nested arrays cross
+      // (zero-length composite members are legal boundary values).
+      assert.equal(app.weigh(o), 3n);
+      // A wrong element at depth two is named with the full field path.
+      assert.throws(() => app.weigh({ inner: { words: [1.5], points: [] }, bigs: [], bits: [] }), (e) =>
+        e instanceof TypeError && /weigh: parameter 'o\.inner\.words\[0\]' must be an i32/.test(e.message));
+      assert.throws(() => app.weigh({ inner: { words: [], points: [new Float64Array([1])] }, bigs: [], bits: [] }), (e) =>
+        e instanceof TypeError && /weigh: parameter 'o\.inner\.points\[0\]' must be a char/.test(e.message));
+      assert.throws(() => app.weigh({ inner: { words: [], points: [] }, bigs: [], bits: [0] }), (e) =>
+        e instanceof TypeError && /weigh: parameter 'o\.bits\[0\]' must be a boolean/.test(e.message));
+      // The d.ts nests: the inner struct gets its own interface and the
+      // outer one references it by the module-prefixed name.
+      assert.match(dts, /export interface \w+Inner \{[\s\S]*?words: number\[\] \| Int32Array;[\s\S]*?points: number\[\] \| Uint32Array;/);
+      assert.match(dts, /inner: \w+Inner;/);
+      assert.match(dts, /bigs: bigint\[\] \| BigInt64Array;/);
+      assert.match(dts, /bits: boolean\[\];/);
+      assert.equal(app.liveObjects(), 0);
+    });
+  });
+
   it("a heap-element array stays outside the boundary set", async () => {
     await inScratch(async (dir) => {
       const source = "fn main() -> i32 { 0 }\npub fn joinAll(parts: Array[string]) -> i32 { parts.len() }\n";
@@ -445,6 +529,25 @@ describe("web glue: the typed scalar-array mappings through load()", () => {
         `${build.stdout}${build.stderr}`,
         /extern 'blend' takes a 'Array\[i32\]' parameter.*typed scalar arrays are export-side only/,
         "the refusal names the parameter and the export-side law",
+      );
+    });
+  });
+
+  it("externs keep the flat set on the result side too: a typed-array result is refused by name (hole: the extern-RESULT leg of the export-side law — the parameter leg was pinned, the wording was not; class b)", async () => {
+    await inScratch(async (dir) => {
+      const source = [
+        'extern "host" fn grab() -> Array[i32];',
+        "pub fn useIt(v: i32) -> i32 { v }",
+        "",
+      ].join("\n");
+      const rhoFile = join(dir, "mod.rho");
+      writeFileSync(rhoFile, source);
+      const build = rho("build", rhoFile, "-o", join(dir, "mod.wasm"));
+      assert.equal(build.status, 1, "the extern result is refused");
+      assert.match(
+        `${build.stdout}${build.stderr}`,
+        /extern 'grab' returns 'Array\[i32\]' — extern results support i32, i64, f32, f64, byte, bool, char, unit, string, Bytes and Array\[byte\] so far \(the typed scalar arrays are export-side only\)/,
+        "the refusal names the result and the export-side law",
       );
     });
   });
@@ -491,6 +594,37 @@ describe("web glue: the typed scalar-array mappings through load()", () => {
         () => generateGlue(wasm, [], { chars: { codePoints: "string" } }),
         (e) => /web\.chars\.codePoints: the export has no char parameter or result to map/.test(e.message),
         "the char mapping is a top-level scalar configuration",
+      );
+    });
+  });
+
+  it("the strict table spellings are refused with their exact wording (hole: the two resolver messages no suite pins — a non-bool non-table spec and the empty table; class b)", async () => {
+    await inScratch(async (dir) => {
+      const { generateGlue } = await import("@play-rho/cli/glue");
+      const rhoFile = join(dir, "mod.rho");
+      writeFileSync(rhoFile, ARRAYS_SOURCE);
+      const build = rho("build", rhoFile, "-o", join(dir, "mod.wasm"));
+      assert.equal(build.status, 0, build.stderr);
+      const wasm = readFileSync(join(dir, "mod.wasm"));
+      // A spec that is neither `true` nor a table names its own type.
+      assert.throws(
+        () => generateGlue(wasm, [], { views: { sum: "yes" } }),
+        (e) =>
+          /web\.views\.sum: must be true or a table keyed arg0\.\.\.\/result, found string/.test(e.message),
+        "a string spec is refused, naming the found type",
+      );
+      assert.throws(
+        () => generateGlue(wasm, [], { views: { ramp: 7 } }),
+        (e) =>
+          /web\.views\.ramp: must be true or a table keyed arg0\.\.\.\/result, found number/.test(e.message),
+        "a numeric spec is refused the same way",
+      );
+      // An empty table names no value.
+      assert.throws(
+        () => generateGlue(wasm, [], { views: { sum: {} } }),
+        (e) =>
+          /web\.views\.sum: names no value — set true, or list arg0\.\.\.\/result keys/.test(e.message),
+        "the empty table is refused by name",
       );
     });
   });
@@ -660,6 +794,127 @@ describe("web glue: typed scalar arrays as zero-copy views ([web.views])", () =>
     });
   });
 
+  it("every kind's zero-length view is the exact class, registered and releasable (hole: the empty-view law beyond Int32Array — the i32 pin rode the seven-view test, the other five families never crossed empty; class c)", async () => {
+    await inScratch(async (dir) => {
+      const source = [
+        "pub fn e64() -> Array[i64] { Array.new() }",
+        "pub fn ef32() -> Array[f32] { Array.new() }",
+        "pub fn ef64() -> Array[f64] { Array.new() }",
+        "pub fn echar() -> Array[char] { Array.new() }",
+        "pub fn ebytes() -> Bytes { Bytes.new() }",
+        "fn main() -> i32 { 0 }",
+        "",
+      ].join("\n");
+      const toml = [
+        "[package]",
+        'name = "empties"',
+        'version = "0.1.0"',
+        "",
+        "[web.views]",
+        "e64 = true",
+        "ef32 = true",
+        "ef64 = true",
+        "echar = true",
+        "ebytes = true",
+        "",
+      ].join("\n");
+      buildWebProject(dir, toml, source);
+      const m = await loadProjectGlue(dir);
+      const e64 = m.e64();
+      const ef32 = m.ef32();
+      const ef64 = m.ef64();
+      const echar = m.echar();
+      const ebytes = m.ebytes();
+      assert.ok(e64 instanceof BigInt64Array && e64.length === 0, "the empty i64 view");
+      assert.ok(ef32 instanceof Float32Array && ef32.length === 0, "the empty f32 view");
+      assert.ok(ef64 instanceof Float64Array && ef64.length === 0, "the empty f64 view");
+      assert.ok(echar instanceof Uint32Array && echar.length === 0, "the empty char view");
+      assert.ok(ebytes instanceof Uint8Array && ebytes.length === 0, "the empty Bytes view");
+      // An empty view is still a host-owned module object: the registry holds
+      // every one until its release.
+      assert.equal(m.liveObjects(), 5, "five empty views, five live objects");
+      for (const v of [e64, ef32, ef64, echar, ebytes]) m.release(v);
+      assert.equal(m.liveObjects(), 0, "one release each, exactly once");
+    });
+  });
+
+  it("release ordering interleaves across kinds: reverse order, create-after-release, and a recreated view is a fresh registry entry (hole: the registry's ordering law — every pinned flow released in creation order at the end; class c)", async () => {
+    await inScratch(async (dir) => {
+      buildWebProject(dir, VIEW_TOML, VIEW_SOURCE);
+      const m = await loadProjectGlue(dir);
+      const a = m.ramp(2);
+      const b = m.twain(1n, 2n);
+      const c = m.smiley();
+      assert.equal(m.liveObjects(), 3);
+      // Out-of-creation-order release: the middle one first.
+      m.release(b);
+      assert.equal(m.liveObjects(), 2);
+      // A view created after a release — the allocator may reuse the freed
+      // block, so the new object must be its own registry entry, never a
+      // resurrection of the released one.
+      const d = m.ramp(3);
+      assert.deepEqual([...d], [0, 1, 2]);
+      assert.equal(m.liveObjects(), 3);
+      m.release(a);
+      m.release(d);
+      m.release(c);
+      assert.equal(m.liveObjects(), 0);
+      // The freed views stay refused (the exact refusal text is pinned by the
+      // release-law test below) and a fresh view still releases cleanly.
+      assert.throws(() => m.release(a), TypeError);
+      const e = m.ramp(1);
+      assert.equal(m.liveObjects(), 1);
+      m.release(e);
+      assert.throws(() => m.release(e), TypeError, "a double release after recreation is still refused");
+      assert.equal(m.liveObjects(), 0);
+    });
+  });
+
+  it("release() reads its nearest non-view neighbors by the registry, not the class (hole: the ArrayBuffer.isView widening's boundary — a DataView passes isView, a sibling instance's view carries the same class, null passes neither; class b)", async () => {
+    await inScratch(async (dir) => {
+      buildWebProject(dir, VIEW_TOML, VIEW_SOURCE);
+      const m = await loadProjectGlue(dir);
+      // A DataView IS an ArrayBufferView but not a typed array: it passes the
+      // isView gate and lands on the registry-miss refusal.
+      assert.throws(() => m.release(new DataView(new ArrayBuffer(8))), (err) => {
+        assert.ok(err instanceof TypeError);
+        assert.equal(
+          err.message,
+          "release: parameter 'view' must be a live view this module handed out — a copy, or one already released, is refused",
+        );
+        return true;
+      }, "a DataView rides the registry-miss message");
+      // A view of the same class from a SECOND instance of the same module is
+      // not this module's view: the registry is per-instance.
+      const m2 = await loadProjectGlue(dir);
+      const foreign = m2.ramp(2);
+      assert.throws(() => m.release(foreign), (err) => {
+        assert.ok(err instanceof TypeError);
+        assert.equal(
+          err.message,
+          "release: parameter 'view' must be a live view this module handed out — a copy, or one already released, is refused",
+        );
+        return true;
+      }, "another instance's view is refused by the registry");
+      m2.release(foreign);
+      // null/undefined pass neither gate: the not-a-view message.
+      assert.throws(() => m.release(null), (err) => {
+        assert.ok(err instanceof TypeError);
+        assert.equal(
+          err.message,
+          "release: parameter 'view' must be a live view this module handed out (a typed array over module memory)",
+        );
+        return true;
+      }, "null is not a view at all");
+      // The refusals left both registries untouched.
+      const v = m.ramp(1);
+      assert.equal(m.liveObjects(), 1);
+      m.release(v);
+      assert.equal(m.liveObjects(), 0);
+      assert.equal(m2.liveObjects(), 0);
+    });
+  });
+
   it("a view dies with a memory growth, views re-create over the grown memory, release works across it", async () => {
     await inScratch(async (dir) => {
       buildWebProject(dir, VIEW_TOML, VIEW_SOURCE);
@@ -778,6 +1033,41 @@ describe("web glue: typed scalar arrays as zero-copy views ([web.views])", () =>
       m.release(bytes);
       m.release(words);
       assert.equal(m.liveObjects(), 0, "one registry frees both kinds");
+    });
+  });
+
+  it("one export carrying BOTH a view-configured param and a copy param of the same kind keeps the copy union on both (hole: the arg-view configuration's d.ts law — arg views are validated, parameters always copy, and no suite pinned the two-same-kind signature; class a)", async () => {
+    await inScratch(async (dir) => {
+      const source = [
+        "fn main() -> i32 { 0 }",
+        "pub fn pair(xs: Array[i32], ys: Array[i32]) -> i32 { xs.len() + ys.len() }",
+        "",
+      ].join("\n");
+      const toml = [
+        "[package]",
+        'name = "unions"',
+        'version = "0.1.0"',
+        "",
+        "[web.views]",
+        "[web.views.pair]",
+        "arg0 = true",
+        "",
+      ].join("\n");
+      buildWebProject(dir, toml, source);
+      const dts = readFileSync(join(dir, "out.d.ts"), "utf8");
+      // A view-mode parameter spells the copy union like its copy sibling:
+      // one copy in, nothing observable changes — so both same-kind
+      // parameters keep `number[] | Int32Array`.
+      assert.ok(
+        dts.includes("pair(xs: number[] | Int32Array, ys: number[] | Int32Array): number;"),
+        "both same-kind parameters keep the copy union",
+      );
+      // No view RESULT: no release machinery, even with an arg view configured.
+      assert.ok(!dts.includes("release("), "no view result, no release machinery");
+      // And the runtime is the plain copy path for both parameters.
+      const m = await loadProjectGlue(dir);
+      assert.equal(m.pair(new Int32Array([1, 2]), [3]), 3);
+      assert.equal(m.liveObjects(), 0);
     });
   });
 });

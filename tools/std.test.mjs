@@ -486,6 +486,8 @@ describe("std/hash", () => {
       "ffffffff", // u32Hex(-1): unsigned spelling
       "ffffffffffffffff", // u64Hex(-1)
       "00000001",
+      "8000000000000000", // u64Hex(i64::MIN): the sign-bit spelling
+      "298f4c84b24f5380", // xxh64Seed("", -1): the all-ones seed on the empty input
       // Adler-32 (zlib): the canonical check value and small vectors.
       "091e01de", // adler32("123456789") - the zlib check value
       "00000001", // adler32(""): A stays 1, B stays 0
@@ -1328,6 +1330,22 @@ describe("std/random", () => {
       counts[Number(p[1])]++;
     }
     expected.push(counts.join(","));
+    // The i64 wrap edges: splitmix64's counter at the top of i64 (the golden
+    // add wraps inside the function), the caller's counter advance wrapping
+    // through the same ring, and the top-of-i64 range laws (span 10 at the
+    // very top, the mirror of the pinned bottom edge, then a single-value
+    // range at i64::MAX) — draws from seed 11 via the same references.
+    expected.push(hex64(splitmix64Ref((1n << 63n) - 1n)));
+    const wrappedCounter = BigInt.asIntN(64, ((1n << 63n) - 1n + XO_GAMMA) & XO_M);
+    expected.push(hex64(splitmix64Ref(wrappedCounter)));
+    let stTop = xoWordsRef(11n);
+    {
+      const p = nextIntInRef(stTop, 9223372036854775798n, 9223372036854775807n);
+      stTop = p[0];
+      expected.push(BigInt.asIntN(64, p[1]).toString());
+      const q = nextIntInRef(stTop, 9223372036854775807n, 9223372036854775807n);
+      expected.push(BigInt.asIntN(64, q[1]).toString());
+    }
     assert.equal(lines.length, expected.length + 1, "one line per pinned value plus the trailing artifact");
     for (let i = 0; i < expected.length; i++) {
       const got = lines[i];
@@ -2477,6 +2495,9 @@ describe("std/bitset", () => {
       "iterLen=3 first=1000000 last=3000001",
       "iterA=0,63,64 len=3",
       "iterEmpty=0",
+      "full64 words=1 count=64 t63=true t64=false",
+      "full128 words=2 count=128 t127=true",
+      "fullTrim count=64 words=1",
       "",
     ]);
   });
