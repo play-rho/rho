@@ -1655,6 +1655,35 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- Computed-fill pre-sizing: a fresh array plus a counting push loop storing
+  one computed scalar per iteration — the lab fir/fnv fill shape, and every
+  hand-rolled "build a buffer element by element with a known size" loop —
+  now compiles to one exact-capacity allocation plus bounds-proven element
+  stores instead of a doubling push sequence, with the length written once
+  after the loop. The rewrite reuses the preallocating constructors the
+  `Type.new(n)` sugar shipped (no new runtime code) and emits the same
+  bounds-proven store shape the range-analysis elision produces, so the
+  loop hoist and strength reduction treat the rewritten loops like
+  hand-preallocated code; the LCG recurrence unroll, whose law demands the
+  store shape, now composes on the rewritten fills for the first time. The
+  uniform-constant fills keep their one-instruction `memory.fill` (the
+  bulk-fill rewrite is untouched and runs first); heap-valued pushes, moving
+  bounds, guarded bodies and every shape the recognition cannot prove keep
+  their pushes. Measured (same-process interleaved A/B against the
+  pre-lane compiler, checksums bit-identical every call, 2026-12-17 on a
+  contended box — walls provisional, pages exact): peak linear memory fir
+  685 -> 257 pages (-62.5%), fnv 45 -> 17 (-62.2%), luma and mandel
+  unchanged; wall fnv -27%..-55% across five runs (median of medians about
+  -41%), fir negative in every round (-2%..-12%, its fill is ~10% of its
+  runtime), luma and mandel ride the noise band. Module bytes grow where
+  the store loop is inlined and the newly-composing LCG unroll duplicates
+  the fill body (fir 4875 -> 6036 B, fnv 4490 -> 4788 B). Pinned by a new
+  `opt/presize-fires` claimcheck probe and 17 compiler tests (value-
+  identity twin against the push semantics through the LCG unroll's group
+  stores, zero/negative bounds, append-after-fill, and the refusal edges:
+  uniform constants, heap values, second calls, span-written or moving
+  bounds, guarded bodies, non-canonical steps, second fill loops,
+  non-fresh receivers).
 - The std sources spell their bit work through the compiler's integer
   bit intrinsics wherever the old form was an exact hand emulation of
   one: `std/bitset::count` drops its SWAR expansion for one `popcount`

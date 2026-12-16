@@ -2688,15 +2688,39 @@ fn main() -> i32 {
   // span write outside the counter's own init chain, so a `let n = 200`
   // between the alloc and the loop refuses). The twin's pushed value is
   // COMPUTED, which the recognition refuses — a memory.fill paints one
-  // byte, so only a uniform constant is expressible — so the twin keeps the
-  // push loop AND the now-unreachable push helper body, and its code section
-  // carries the whole loop the firing side lost.
+  // byte, so only a uniform constant is expressible. The perf12 computed-fill
+  // pre-sizing pass DOES take that twin (it is exactly the computed-fill
+  // family), so the twin no longer carries the push helper bodies and the
+  // body sets now tie; the remaining byte gap isolates the one-instruction
+  // memory.fill against the twin's store loop (measured 2026-12-17, contended
+  // box; pages and bytes are deterministic so the number is exact).
   ["opt/bulkfill-fires",
     'fn fill(len: i32) -> Array[i32] {\n  let a: Array[i32] = Array.new();\n  let mut i = 0;\n  while i < len {\n    a.push(0);\n    i += 1;\n  }\n  a\n}\nfn main() -> i32 {\n  let a = fill(200);\n  let mut sum = 0;\n  for i in 0..200 {\n    sum += a.get(i);\n  }\n  return sum;\n}\n',
     "OPT",
     { twin:
         'fn fill(len: i32) -> Array[i32] {\n  let a: Array[i32] = Array.new();\n  let mut i = 0;\n  while i < len {\n    a.push(i * 0);\n    i += 1;\n  }\n  a\n}\nfn main() -> i32 {\n  let a = fill(200);\n  let mut sum = 0;\n  for i in 0..200 {\n    sum += a.get(i);\n  }\n  return sum;\n}\n',
-      maxBodyDelta: -1, wantTwinBytesMore: 60 }],
+      maxBodyDelta: 0, wantTwinBytesMore: 20 }],
+  // The computed-fill pre-sizing rewrite (presize.ts): a fresh array + a
+  // counting push loop storing one COMPUTED scalar per iteration becomes one
+  // exact-capacity constructor call (`*_new_cap`) plus bounds-proven element
+  // stores, with the length written once after the loop. This is the shape
+  // bulkfill refuses (a computed value cannot paint through memory.fill) —
+  // the lab fir/fnv fills — and its twin refuses the rewrite the same way
+  // bulkfill's own recognition does: the bound is written between the
+  // allocation and the loop, so the constructor's capacity argument would not
+  // be the value the condition sees. The firing side retires the push helper
+  // bodies the twin keeps; the store loop it gains is emitter-inlined per
+  // site, so the code-section gap is measured, not assumed (the LCG
+  // recurrence unroll also composes on the firing side only when the value
+  // rides an LCG recurrence — the value below is deliberately recurrence-free
+  // so this probe pins presize alone; the unroll's own composition law rides
+  // the presize test suite's value-identity twin).
+  ["opt/presize-fires",
+    'fn fill(len: i32) -> Array[i32] {\n  let a: Array[i32] = Array.new();\n  let mut i = 0;\n  while i < len {\n    a.push(i * 2 - 1);\n    i += 1;\n  }\n  a\n}\nfn main() -> i32 {\n  let a = fill(200);\n  let mut sum = 0;\n  for i in 0..200 {\n    sum += a.get(i);\n  }\n  return sum;\n}\n',
+    "OPT",
+    { twin:
+        'fn fill(len: i32) -> Array[i32] {\n  let a: Array[i32] = Array.new();\n  let bound = len;\n  let mut i = 0;\n  while i < bound {\n    a.push(i * 2 - 1);\n    i += 1;\n  }\n  a\n}\nfn main() -> i32 {\n  let a = fill(200);\n  let mut sum = 0;\n  for i in 0..200 {\n    sum += a.get(i);\n  }\n  return sum;\n}\n',
+      maxBodyDelta: -1 }],
   // Induction-address strength reduction: the affine site (`a.get(i)`, hoist
   // claimed, index m*i+R) reads one address register; the twin's index is
   // data-dependent (`(i * 7) % 200` — the modulo leaves affine form), so its
@@ -2889,6 +2913,11 @@ fn main() -> i32 {
     'fn sum(n: i32) -> i64 {\n  let a: Array[f32] = array_new();\n  let mut i = 0;\n  while i < n {\n    a.push(i as f32 * 0.25 - 4.0);\n    i += 1;\n  }\n  let taps = 16;\n  let mut s: f32 = 0.0;\n  let mut k = 0;\n  while k < taps {\n    s = s + a.get(k) * a.get(n - 1 - k);\n    k += 1;\n  }\n  let bits = s.toBits();\n  let mut b: i64 = bits as i64;\n  if bits < 0 {\n    b += 4294967296;\n  }\n  b\n}\nfn main() -> i32 {\n  let x = sum(64);\n  if x == 0 {\n    return 1;\n  }\n  return 0;\n}\n',
     "IRSHAPE",
     { run: (ir, expect) => {
+        // The perf12 computed-fill pre-sizing pass rewrites the fill loop's
+        // push into element stores, so the FILL loop now carries its own
+        // strength-annotated site (its own walker). This probe's law is the
+        // TAP loop's sharing — the two `a.get` sites on `a` walk two
+        // registers, not four — so the scan walks the tap loop's body only.
         const sites = [];
         const walk = (instrs) => {
           for (const instr of instrs) {
@@ -2898,8 +2927,21 @@ fn main() -> i32 {
             if (instr.k === "blockScope") walk(instr.body);
           }
         };
-        for (const fn of ir.funcs) walk(fn.body);
-        expect(sites.length, 4, "four strength-annotated sites (2 taps x 2 arrays)");
+        const loops = [];
+        const findLoops = (instrs) => {
+          for (const instr of instrs) {
+            if (instr.k === "while") loops.push(instr);
+            if (instr.k === "if") findLoops(instr.then), findLoops(instr.else);
+            if (instr.k === "blockScope") findLoops(instr.body);
+          }
+        };
+        for (const fn of ir.funcs) findLoops(fn.body);
+        const taps = loops.find((l) => l.body.some((ins) => ins.k === "call" && ins.func.includes("array_get")));
+        expect(taps !== undefined, true, "the tap loop is present");
+        sites.length = 0;
+        walk(taps.condInstrs, sites);
+        walk(taps.body, sites);
+        expect(sites.length, 4, "four strength-annotated sites in the tap loop (2 taps x 2 arrays)");
         expect(new Set(sites.map((x) => x.addrLocal)).size, 2, "two walkers, not four");
         const offs = sites.map((x) => x.addrOffset ?? 0).sort((a, b) => a - b);
         expect(JSON.stringify(offs), JSON.stringify([0, 0, 4, 4]), "offsets [0,0,4,4] — shared, non-negative");
