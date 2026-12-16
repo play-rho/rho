@@ -643,6 +643,8 @@ describe("built website", () => {
     // 30 -> 31: sizes are not the goal — the titles' prose grew the chunk
     // past the round number (30.08 measured); the budget tracks.
     // 31 -> 33: 45-nn-train joins it (31.8 measured on lane-nnops).
+    // (46-picture-ppm joins the gallery payload too; 32.79 measured —
+    // no ceiling move.)
     assert.ok(gzipKb("examples") < 33, "examples grew past its budget");
     assert.ok(gzipKb("spec") < 29, "spec grew past its budget");
     assert.ok(gzipKb("spec-style") < 5, "spec-style grew past its budget");
@@ -679,6 +681,8 @@ describe("built website", () => {
     // joins Fixed (71.55 measured on the merged tree).
     // 73 -> 74: the std/nn training-half entry joins Added (73.1 measured
     // on lane-nnops; the two entries stack).
+    // (The playground media-view entry joins Added and the stdin-move
+    // entry joins Changed; 73.69 measured — no ceiling move.)
     assert.ok(gzipKb("changelog") < 74, "changelog grew past its budget");
     assert.ok(gzipKb("interop") < 17, "interop grew past its budget");
     // The playground: CodeMirror 6, the language services shared with the
@@ -687,7 +691,11 @@ describe("built website", () => {
     // old playground.js budget (176) carried all of it plus the example
     // payload; the payload now rides its own chunk below, so the editor
     // chunk measures 155.8 (the typed std-import prepare step added ~0.6).
-    assert.ok(gzipKb("playground") < 160, "playground grew past its budget");
+    // 160 -> 162: the media view rides it too — the PPM/PGM header parser,
+    // the WAV chunk walk and the canvas/audio renderers of pg-media.ts
+    // (159.83 measured with the whole module; the ceiling keeps headroom
+    // for the next lane instead of passing on a 0.17 margin).
+    assert.ok(gzipKb("playground") < 162, "playground grew past its budget");
     // The playground's example payload: every examples/*.rho as data for
     // the dropdown (the one consumer of the whole set). The old bundle
     // carried it inline; 16.5 matches the old payload share.
@@ -696,6 +704,7 @@ describe("built website", () => {
     // 20 -> 21: 43-mlp-xor and 44-audio-chain ride it too (20.65 measured
     // with both).
     // 21 -> 23: 45-nn-train rides it too (22.0 measured).
+    // (46-picture-ppm rides it too; 22.53 measured — no ceiling move.)
     assert.ok(gzipKb("playground-examples") < 23, "playground-examples grew past its budget");
 
     // -- The workers and the compiler, unchanged by the port. --
@@ -742,7 +751,8 @@ describe("built website", () => {
     // 14.0 measured with them — sizes are not the goal, the budget tracks).
     const searchIndex = gzipSync(readFileSync(join(DIST, "search-index.json"))).length / 1024;
     assert.ok(searchIndex < 16, `search-index.json grew past its budget (${searchIndex.toFixed(2)})`);
-    // The stylesheet: one file for every page, unchanged by the port.
+    // The stylesheet: one file for every page. (The stdin strip and the
+    // media view styles joined it; 12.9 measured — no ceiling move.)
     const css = gzipSync(readFileSync(join(DIST, "assets", "site.css"))).length / 1024;
     assert.ok(css < 13, `site.css grew past its budget (${css.toFixed(2)})`);
   });
@@ -1512,6 +1522,22 @@ describe("website in a real browser", () => {
       const report = await page.selftest();
       assert.equal(report.examples.length, playgroundExamples.length, "every playground example is run");
       for (const run of report.examples) {
+        // The media example's stdout IS the picture: the panel shows the
+        // canvas figure plus the trailing summary line, never the raw
+        // raster, so the plain startsWith expectation does not apply.
+        const mediaExample = run.file === "46-picture-ppm.rho";
+        if (mediaExample) {
+          assert.equal(run.media, "image", `${run.file}: the picture must render as media`);
+          assert.match(run.output, /PPM 8×8/, `${run.file}: ${run.output}`);
+          assert.ok(
+            run.output.includes("wrote 8x8 as a PPM: 203 bytes"),
+            `${run.file}: the trailing summary must still show: ${run.output}`,
+          );
+          assert.ok(run.output.includes("main() → 203"), `${run.file}: ${run.output}`);
+          assert.ok(!run.output.includes("!!!,"), `${run.file}: the raw raster must not show: ${run.output}`);
+          assert.match(run.diagnostics, /No diagnostics/);
+          continue;
+        }
         // An example with a `// expect-print:` header prints before it
         // returns. The output panel carries stdout AND stderr in print order,
         // so the stdout-only expectation must be an inclusion check; the
@@ -1607,6 +1633,126 @@ describe("website in a real browser", () => {
       assert.match(
         await page.evaluate("document.querySelector('#output .value').textContent"),
         /main\(\) → 11/,
+      );
+      assert.deepEqual(page.problems, []);
+    } finally {
+      await page.close();
+    }
+  });
+
+  it("playground: a program that prints a PPM renders it on a canvas, and a broken header keeps the text view", { skip }, async () => {
+    const page = await browser.open({ url: `${server.origin}/playground/` });
+    try {
+      await page.waitFor("document.querySelector('#output .value') !== null");
+      // Two pixels through the byte-to-character cast: (255,0,0) then
+      // (200,80,255) — the high bytes prove the UTF-8 round trip carries
+      // them one to one, and the readback proves the canvas holds them.
+      const ppmProgram = [
+        "fn main() -> i32 {",
+        '  print("P6\\n2 1\\n255\\n");',
+        "  print(255 as byte as char);",
+        "  print(0 as byte as char);",
+        "  print(0 as byte as char);",
+        "  print(200 as byte as char);",
+        "  print(80 as byte as char);",
+        "  print(255 as byte as char);",
+        "  0",
+        "}",
+        "",
+      ].join("\n");
+      await page.evaluate(`window.rhoPlayground.editor.setText(${JSON.stringify(ppmProgram)})`);
+      await page.click("#run");
+      await page.waitFor("document.querySelector('#output .pg-media-canvas') !== null");
+      assert.equal(
+        await page.evaluate("document.querySelector('#output .pg-media')?.getAttribute('data-kind')"),
+        "image",
+      );
+      assert.match(
+        await page.evaluate("document.querySelector('#output .pg-media-note').textContent"),
+        /PPM 2×1/,
+      );
+      const pixels = await page.evaluate(
+        "(() => { const d = document.querySelector('#output .pg-media-canvas').getContext('2d').getImageData(0, 0, 2, 1).data; return Array.from(d); })()",
+      );
+      assert.deepEqual(pixels, [255, 0, 0, 255, 200, 80, 255, 255]);
+      // The value and detail lines still follow the media view.
+      assert.match(
+        await page.evaluate("document.querySelector('#output .value').textContent"),
+        /main\(\) → 0/,
+      );
+
+      // A header that breaks after the magic falls back to the plain text
+      // view, with no error noise anywhere.
+      const brokenProgram = [
+        "fn main() -> i32 {",
+        '  print("P6\\nwide tall\\n255\\nnot really a raster");',
+        "  0",
+        "}",
+        "",
+      ].join("\n");
+      await page.evaluate(`window.rhoPlayground.editor.setText(${JSON.stringify(brokenProgram)})`);
+      await page.click("#run");
+      await page.waitFor("document.querySelector('#output .printed') !== null");
+      assert.equal(await page.evaluate("document.querySelector('#output .pg-media') !== null"), false);
+      assert.match(
+        await page.evaluate("document.querySelector('#output .printed').textContent"),
+        /not really a raster/,
+      );
+      assert.deepEqual(page.problems, []);
+    } finally {
+      await page.close();
+    }
+  });
+
+  it("playground: a program that outputs a WAV gets an audio player", { skip }, async () => {
+    const page = await browser.open({ url: `${server.origin}/playground/` });
+    try {
+      await page.waitFor("document.querySelector('#output .value') !== null");
+      // The real path a visitor would write: std/wav builds the file, the
+      // byte-to-character cast puts it on stdout, and the view mounts a
+      // player over the recovered bytes.
+      const wavProgram = [
+        'import "std/wav";',
+        "",
+        "fn main() -> i32 {",
+        "  let samples: Array[i32] = Array.new();",
+        "  let mut i = 0;",
+        "  while i < 90 {",
+        "    let mut s = 9000;",
+        "    if i / 15 % 2 == 1 {",
+        "      s = 0 - 9000;",
+        "    }",
+        "    samples.push(s);",
+        "    i += 1;",
+        "  }",
+        "  let data = wav::write(8000, 1, 16, samples);",
+        "  let mut k = 0;",
+        "  while k < data.len() {",
+        "    print(data[k] as byte as char);",
+        "    k += 1;",
+        "  }",
+        "  0",
+        "}",
+        "",
+      ].join("\n");
+      await page.evaluate(`window.rhoPlayground.editor.setText(${JSON.stringify(wavProgram)})`);
+      await page.click("#run");
+      await page.waitFor("document.querySelector('#output .pg-media-audio') !== null");
+      assert.equal(
+        await page.evaluate("document.querySelector('#output .pg-media')?.getAttribute('data-kind')"),
+        "audio",
+      );
+      assert.match(
+        await page.evaluate("document.querySelector('#output .pg-media-note').textContent"),
+        /WAV · 8000 Hz · 1 ch · 16-bit/,
+      );
+      assert.match(
+        await page.evaluate("document.querySelector('#output .pg-media-audio').src"),
+        /^blob:/,
+      );
+      assert.match(
+        await page.evaluate("document.querySelector('#output .value').textContent"),
+        /main\(\) → 0/,
       );
       assert.deepEqual(page.problems, []);
     } finally {

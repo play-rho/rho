@@ -223,11 +223,12 @@ function NavToggle({
 
 /**
  * The topbar. On the playground it renders the app's own controls (the
- * example select, the format/rename/download/run buttons, the program
- * input and the status line) as static shells — the playground engine,
- * mounted by the page, owns their state and options; React never touches
- * their children after the first render, so the engine's imperative
- * updates stand.
+ * example select, the format/rename/download/run buttons and the status
+ * line) as static shells — the playground engine, mounted by the page,
+ * owns their state and options; React never touches their children after
+ * the first render, so the engine's imperative updates stand. The program
+ * input (stdin) is not here: it sits with the editor it feeds, in the
+ * page's own fragment (src/playground/index.html).
  */
 export function Topbar({ page }: { page: PageId }) {
   const { t } = useI18n();
@@ -276,35 +277,6 @@ export function Topbar({ page }: { page: PageId }) {
             <button className="btn" id="download" type="button" disabled data-i18n="pg.download">
               Download .wasm
             </button>
-            {/* The program input (stdin): a shell the engine wires up; the
-                engine never creates or moves nodes inside the React-owned
-                topbar. */}
-            <textarea
-              id="stdin"
-              rows={1}
-              placeholder={t("pg.stdin")}
-              aria-label={t("pg.stdin")}
-              data-i18n-attr="placeholder:pg.stdin;aria-label:pg.stdin"
-              spellCheck={false}
-              style={{
-                flex: "0 1 220px",
-                minHeight: "37px",
-                maxHeight: "120px",
-                padding: "6px 10px",
-                border: "1px solid var(--border)",
-                borderRadius: "8px",
-                background: "var(--panel)",
-                color: "var(--text)",
-                font: "inherit",
-                fontSize: "0.93rem",
-                lineHeight: 1.4,
-                resize: "none",
-                overflow: "auto",
-                // No inline outline here: the stylesheet's
-                // textarea:focus-visible rule owns the focus indicator, and
-                // an inline "none" would strand keyboard users.
-              }}
-            />
             <button className="btn btn-primary" id="run" type="button" data-i18n="pg.run">
               Run
             </button>

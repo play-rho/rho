@@ -481,7 +481,7 @@
 
       <section class="examples-group" id="stdlib">
         <h2 data-i18n="examples.group.stdlib">The standard library</h2>
-        <p data-i18n="examples.group.stdlib.lede">Real jobs through std's units: a checksummed payload, a pendulum table, a print queue served by priority, seeded darts estimating pi, a club leaderboard, weather readings from CSV to JSON, a wave file sounded and decoded, a spectrum taken from that wave, a y4m clip built and analyzed for motion, a fixed-weight MLP answering XOR, one sine turned into a finished, metered audio chain, a second MLP trained from seeded noise until it answers that same gate. The imports name the units, and each card compiles as a project over the real sources.</p>
+        <p data-i18n="examples.group.stdlib.lede">Real jobs through std's units: a checksummed payload, a pendulum table, a print queue served by priority, seeded darts estimating pi, a club leaderboard, weather readings from CSV to JSON, a wave file sounded and decoded, a spectrum taken from that wave, a y4m clip built and analyzed for motion, a fixed-weight MLP answering XOR, one sine turned into a finished, metered audio chain, a second MLP trained from seeded noise until it answers that same gate, a picture written onto standard output as a PPM. The imports name the units, and each card compiles as a project over the real sources.</p>
         <div class="examples-grid">
         <div class="example-entry">
           <h3 data-example-title="33-transport-checksum.rho">Transport checksum — base64 and CRC-32 together</h3>
@@ -645,6 +645,19 @@
             <figcaption class="code-card-bar">
               <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
               <span class="name">45-nn-train.rho</span>
+              <span class="card-expect" data-badge></span>
+              <button class="btn btn-small btn-run" type="button" data-i18n="pg.run">Run</button>
+            </figcaption>
+            <pre class="code"><code><!-- @code --></code></pre>
+            <div class="run-output" data-state="idle" data-i18n="card.idle">Compiles and runs in your browser.</div>
+          </figure>
+        </div>
+        <div class="example-entry">
+          <h3 data-example-title="46-picture-ppm.rho">A picture for the canvas — a PPM written straight to stdout</h3>
+          <figure class="code-card" data-example="46-picture-ppm.rho" data-needs="std/image bytesio.rho hash.rho hex.rho text.rho inflate.rho simd.rho" data-badge>
+            <figcaption class="code-card-bar">
+              <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="name">46-picture-ppm.rho</span>
               <span class="card-expect" data-badge></span>
               <button class="btn btn-small btn-run" type="button" data-i18n="pg.run">Run</button>
             </figcaption>

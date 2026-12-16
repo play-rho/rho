@@ -1181,9 +1181,45 @@ footer a:hover {
 
 .pg-col {
   display: grid;
-  grid-template-rows: auto auto minmax(0, 1fr);
+  grid-template-rows: auto auto auto minmax(0, 1fr);
   gap: 8px;
   min-width: 0;
+}
+
+/* The program input (stdin): a labeled strip between the tab bar and the
+   editor — an input belongs beside the editor it feeds, clearly named, not
+   among the topbar's buttons. The label reads vertically centered against
+   the two-row textarea. */
+.pg-stdin {
+  display: flex;
+  align-items: stretch;
+  gap: 10px;
+  min-width: 0;
+}
+
+.pg-stdin > .label {
+  display: flex;
+  align-items: center;
+  white-space: nowrap;
+}
+
+.pg-stdin textarea {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  max-height: 120px;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.93rem;
+  line-height: 1.4;
+  resize: none;
+  overflow: auto;
+  /* No outline here: the stylesheet's textarea:focus-visible rule owns the
+     focus indicator, and an inline "none" would strand keyboard users. */
 }
 
 /* The project's file tabs: one strip of small chips between the label and
@@ -1366,6 +1402,39 @@ footer a:hover {
 
 .panel-body.is-error {
   color: var(--err);
+}
+
+/* The media view: a run whose stdout begins with a PPM/PGM header or a
+   RIFF/WAVE header shows its picture or a player instead of a text dump.
+   The figure keeps the payload and its caption together; stdout past the
+   payload still shows below as ordinary printed text. */
+.pg-media {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.pg-media-canvas {
+  max-width: 100%;
+  height: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  /* Pixel media: nearest-neighbor keeps upscaled previews crisp; a picture
+     wider than the panel is capped by max-width and downscaled the same
+     honest way (the module also subsamples anything huge at parse time). */
+  image-rendering: pixelated;
+}
+
+.pg-media-audio {
+  width: 100%;
+  max-width: 360px;
+}
+
+.pg-media-note {
+  color: var(--muted);
+  font-size: 0.84rem;
 }
 
 /* ---------- 14. The CodeMirror editor ---------- */
@@ -2968,6 +3037,17 @@ footer a:hover {
 
   .pg-main {
     padding-top: 14px;
+  }
+
+  /* The program input folds its label above the field: a phone's text
+     column cannot spare the horizontal room the side-by-side row needs. */
+  .pg-stdin {
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .pg-stdin > .label {
+    display: block;
   }
 
   .page-head {
