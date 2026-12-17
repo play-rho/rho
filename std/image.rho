@@ -73,8 +73,9 @@
 //
 // THE ENCODER. `encodePng` emits one canonical truecolor (color type 2, bit
 // depth 8) file: signature, IHDR, one IDAT, IEND, CRC-32 per chunk. The
-// zlib stream carries STORED (BTYPE 0) deflate blocks — std/inflate's
-// `zlibCompressStored` — with every scanline prefixed by filter type None.
+// zlib stream carries real DEFLATE — `inflate::zlibCompress` (RFC 1950;
+// the early `zlibCompressStored` placeholder is gone) — with every
+// scanline prefixed by filter type None.
 // THE TRADE-OFF, on purpose: rho 0.1 has no Huffman/LZ77 compressor, and a
 // correct one is a 0.2 item, so the files are larger than a compressing
 // encoder would make them — but they are FULLY VALID PNGs that every reader
@@ -654,7 +655,7 @@ fn pushChunk(out: Bytes, tag: string, body: Bytes) {
 }
 
 /// Encode one canonical truecolor PNG (color type 2, bit depth 8): the
-/// signature, IHDR, one IDAT carrying a zlib stream of STORED deflate
+/// signature, IHDR, one IDAT carrying a zlib stream of real DEFLATE (std/inflate's zlibCompress)
 /// blocks with filter type None on every scanline, IEND. Same image in, same
 /// bytes out, bit for bit (module header has the stored-block trade-off).
 pub fn encodePng(img: Image) -> Bytes {
