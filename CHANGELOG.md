@@ -7,6 +7,63 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- **std/video writes y4m** — the raw-video container now writes as well as
+  reads. `video::write(spec, frames)` emits exactly one canonical stream:
+  the header line `YUV4MPEG2 W H F Ip C` in ffmpeg's own parameter order
+  (verified byte for byte against ffmpeg-generated y4m files; the A aspect
+  and X extension parameters the reader merely skips are not written), then
+  one bare `FRAME` line and the planar bytes per frame — y, then u and v on
+  a 4:2:0 stream, the luma plane alone on Cmono. The color tags are the two
+  the reader accepts (C420mpeg2, Cmono); the siting variants the std does
+  not model (C420jpeg, C420paldv) share the 4:2:0 plane layout, so a stream
+  read from them rewrites as C420mpeg2 — the siting fact is the one header
+  detail a rewrite does not carry, documented rather than guessed — and a
+  non-progressive stream fact is refused outright, because the reader
+  collapses It/Ib to a bare false and the writer cannot spell either back.
+  Every fact and every frame's plane lengths are checked before the first
+  byte is emitted (the reader's nothing-decodes-before-the-walk-checks-out
+  law, mirrored — the writer can never produce a desynced stream), and the
+  bytes build on std/bytesio's `extendFrom` into one preallocated buffer:
+  the final size is known before the first append (the known-size-builder
+  law), so the appends never reallocate. Same arguments, same bytes. The
+  API: `Y4mSpec` carries the header facts (width, height, rateNum, rateDen,
+  mono, progressive), `Y4mFrame` one frame's planar `Bytes`, `chromaSize`
+  answers the ceil-half chroma plane size the u/v planes must hold, and an
+  empty frame list writes a legal header-only stream. Pinned by the
+  extended unit driver (the round-trip law: the reader parses the writer's
+  output and every fact and plane byte comes back; a canonical stream
+  rewrites byte-identical; legacy C420 canonicalizes to C420mpeg2; one
+  clean positioned error per rejected fact), an independent JS rebuild of
+  the expected bytes in tools/std.test.mjs, a fourth claimcheck probe (the
+  leak law under repeated frame writes), and examples/63-video-write.rho —
+  a walking-block animation generated, written, read back and checksummed.
+  The unit moves to 1.1.0.
+- **Typed scalar arrays join the zero-copy view mode** — the `[web.views]`
+  configuration (the byte kinds' own opt-in surface, one grammar: `true` per
+  export, or a table keyed `arg0`/`result`) now covers `Array[i32]`,
+  `Array[i64]`, `Array[f32]`, `Array[f64]` and `Array[char]`. Copy stays the
+  default; a view-mode result is the exact typed class over the result
+  object's payload region — `Int32Array`, `BigInt64Array`, `Float32Array`,
+  `Float64Array`, `Uint32Array` for the code points (the allocator's data
+  buffers are 8-byte aligned, so every slot width views legal) — riding the
+  byte views' laws unchanged: one `VIEWS` registry keyed by the view object,
+  one `rho_abi_free` per released view, views valid until a call that may
+  grow memory (a growth detaches them; fresh views are created over the
+  memory current at the call's end), `release(view)` accepting every view
+  family and refusing doubles, copies and non-views, and the `.d.ts` keeping
+  the copy mode's exact class on the result while the `release` signature
+  spells the union of the classes the module's views actually use.
+  `Array[bool]` is excluded, honestly: JS has no boolean typed array, and a
+  plain `boolean[]` cannot alias module memory — the one thing a view is —
+  so a bool value keeps its copy row and the configuration refuses it by
+  name. Pinned in the extended web-arrays suite (view round-trips per kind,
+  an in-place kernel whose result view is the parameter's own region, the
+  module reading the view's writes, detach across a memory growth,
+  release/double-release/copy refusals, the release unions including a
+  byte+typed mixed module, a `[web.views]` leg through the `rho build --lib`
+  package path) and in three claimcheck probes (mutation through a view,
+  a view held across growth, copy-vs-view A/B on one function) with the
+  leak counter.
 - **Collections by copy** — the typed scalar arrays cross the JavaScript
   boundary as parameters and results. `Array[i32]`, `Array[i64]`,
   `Array[f32]`, `Array[f64]`, `Array[bool]` and `Array[char]` ride the same
@@ -36,32 +93,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   rejections), the two-library strict-TypeScript proof extended with
   `Int32Array`/`Float32Array` signatures, and seven claimcheck boundary
   probes driving the raw protocol by hand with the leak counter.
-- **Typed scalar arrays join the zero-copy view mode** — the `[web.views]`
-  configuration (the byte kinds' own opt-in surface, one grammar: `true` per
-  export, or a table keyed `arg0`/`result`) now covers `Array[i32]`,
-  `Array[i64]`, `Array[f32]`, `Array[f64]` and `Array[char]`. Copy stays the
-  default; a view-mode result is the exact typed class over the result
-  object's payload region — `Int32Array`, `BigInt64Array`, `Float32Array`,
-  `Float64Array`, `Uint32Array` for the code points (the allocator's data
-  buffers are 8-byte aligned, so every slot width views legal) — riding the
-  byte views' laws unchanged: one `VIEWS` registry keyed by the view object,
-  one `rho_abi_free` per released view, views valid until a call that may
-  grow memory (a growth detaches them; fresh views are created over the
-  memory current at the call's end), `release(view)` accepting every view
-  family and refusing doubles, copies and non-views, and the `.d.ts` keeping
-  the copy mode's exact class on the result while the `release` signature
-  spells the union of the classes the module's views actually use.
-  `Array[bool]` is excluded, honestly: JS has no boolean typed array, and a
-  plain `boolean[]` cannot alias module memory — the one thing a view is —
-  so a bool value keeps its copy row and the configuration refuses it by
-  name. Pinned in the extended web-arrays suite (view round-trips per kind,
-  an in-place kernel whose result view is the parameter's own region, the
-  module reading the view's writes, detach across a memory growth,
-  release/double-release/copy refusals, the release unions including a
-  byte+typed mixed module, a `[web.views]` leg through the `rho build --lib`
-  package path) and in three claimcheck probes (mutation through a view,
-  a view held across growth, copy-vs-view A/B on one function) with the
-  leak counter.
 - **A JS comparator drives a rho sort, end to end** — the callback
   direction that crosses today: rho's exported insertion sort calls a
   host-supplied JavaScript comparator N times mid-call through a scalar
@@ -310,7 +341,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   size law and round trips in one pass) and `49-case-map.rho` (one
   mixed-script sentence through both case layers), both wired into the
   site gallery with their full import closures.
-
 
 - The language server completes the extern feature's namespace and an
   untyped receiver's best guess. Inside an extern declaration's module
@@ -981,7 +1011,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   dependency paths resolved), and the server reports folding ranges for
   function, struct and impl bodies. The client declares snippet support
   truthfully instead of relying on the server's guess.
-
 
 - `std/image` — PNG and PPM images in pure rho. `decodePng` reads bit depth 8
   in gray, gray+alpha, RGB, RGBA and palette, de-filters all five PNG filter
@@ -1680,6 +1709,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   and the site tests pin both pages' tables to bench.json cell for cell.
 
 ### Changed
+
+- **`Bytes` concatenation refuses with the path named** — the checker's
+  diagnostic for `+` and `+=` on `Bytes` operands names the blessed
+  spelling instead of the generic numeric-operand wording: "cannot
+  concatenate two 'Bytes' values with '+'; append into one buffer with
+  std/bytesio's extendFrom instead" (a non-Bytes right operand gets the
+  mismatch twin). The refusal itself is deliberate and unchanged — the
+  row-10 decision: `std/bytesio::extendFrom` into a buffer the caller owns
+  is the concatenation path, and a `Bytes += Bytes` kernel would be new
+  runtime for what `Bytes.push` already amortizes in place, so the `+`
+  table stays numeric and the diagnostic carries the instruction.
 
 - The README's std size claims are re-measured rather than inherited:
   the per-unit `Lines` column and the total (~20,600 across the 34
@@ -2511,7 +2551,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `workspace:^` ranges come out substituted, every `exports`/`bin` target
   exists inside the archive, each bin keeps its node shebang, and the
   website and the VS Code extension stay pinned private.
-
 
 - Strings and byte buffers cross the export boundary, and the ABI section
   says so in one format version. `pub fn` exports now accept `string`,

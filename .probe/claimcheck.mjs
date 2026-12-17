@@ -97,8 +97,10 @@ const DSP_OUT = [
 
 // std/video's driver law table: every y4m byte synthesized in the driver
 // (no binary fixture), the accepted subset decoded field by field, the
-// plane copies and the moving-bar analysis numbers pinned exactly, and
-// the positioned error of every malformed stream.
+// plane copies and the moving-bar analysis numbers pinned exactly, the
+// positioned error of every malformed stream, and the writer's canonical
+// bytes round-tripping through the reader (the header law documented
+// from ffmpeg-generated reference files, pinned in tools/std.test.mjs).
 const VIDEO_OUT = [
   "ok 10x8 25:1 mono=false prog=true frames=3",
   "y0 len=80 mean=100",
@@ -147,6 +149,25 @@ const VIDEO_OUT = [
   "err bad width@11",
   "err frame too large@10",
   "err unterminated frame header@21",
+  "w420 hdr=YUV4MPEG2 W4 H3 F25:1 Ip C420mpeg2 len=87 sum=2042532607",
+  "rt 4x3 25:1 frames=2 mono=false prog=true",
+  "rt y0=100 y1=105 u=50 v=200",
+  "rewrite same=true",
+  "wmono hdr=YUV4MPEG2 W6 H4 F8:1 Ip Cmono len=60 sum=392977550",
+  "rt 6x4 8:1 frames=1 mono=true prog=true",
+  "rt y0=90 u=-1 v=-1",
+  "wempty hdr=YUV4MPEG2 W4 H3 F25:1 Ip C420mpeg2 len=35 sum=1758215847",
+  "rt 4x3 25:1 frames=0 mono=false prog=true",
+  "canon hdr=YUV4MPEG2 W4 H4 F10:1 Ip C420mpeg2 len=65 sum=1503659755",
+  "werr bad width@0",
+  "werr bad height@0",
+  "werr bad frame rate@0",
+  "werr bad frame rate@0",
+  "werr non-progressive interlacing@0",
+  "werr bad luma plane at frame 1@0",
+  "werr bad u plane at frame 0@0",
+  "werr bad v plane at frame 0@0",
+  "werr frame too large@0",
 ].join("\n") + "\n";
 
 // std/audio's driver law table: the mix clip law, the stereo round trip,
@@ -1857,10 +1878,15 @@ fn main() -> i32 {
   // mean-luma and motion-score analysis numbers (43.375 per frame, 54.75
   // across the walking bar; 255 for the black/white flip), and the
   // positioned error of every malformed stream, all with the driver
-  // ending at zero live objects.
+  // ending at zero live objects. The writer probe re-runs the driver's
+  // write side — the canonical streams built on bytesio's extendFrom,
+  // every plane length checked, the reader parsing the writer's output
+  // back (facts and plane bytes), the rewrite byte-identical — the leak
+  // law under repeated frame writes, still at zero live objects.
   ["video/y4m-frame-count", "PROJECT video", VIDEO_OUT, 0],
   ["video/motion-score", "PROJECT video", VIDEO_OUT, 0],
   ["video/errors-no-leak", "PROJECT video", VIDEO_OUT, 0],
+  ["video/writer-roundtrip-no-leak", "PROJECT video", VIDEO_OUT, 0],
 
   // std/audio (the unit compiled as a real multi-file project): every
   // probe drives std/tests/audio_api.rho — the mix clip law, the stereo
