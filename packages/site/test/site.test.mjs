@@ -165,8 +165,9 @@ describe("built website", () => {
       // lane adds six cards, 68-bigint .. 73-bytesio-format. 70 -> 71: the
       // value-types lane's showcase (65-value-structs) joins the types
       // group (65-67 belong to lanes in flight; the honest union is
-      // whatever examples/ holds when the suite runs).
-      "examples/index.html": 71,
+      // whatever examples/ holds when the suite runs). 71 -> 72: the
+      // regex lane's log parser (66-regex-log) joins the showcase group.
+      "examples/index.html": 72,
       "interop/index.html": 3,
     };
 
@@ -1059,7 +1060,7 @@ describe("built website", () => {
     const units = [
       "audio", "base64", "bigint", "bench", "bits", "bitset", "bytesio", "checked", "clock", "case", "csv",
       "deque", "dsp", "fmt", "geom", "hash", "hex", "image", "inflate", "ini", "json", "math", "nn", "omap",
-      "parse", "pqueue", "props", "random", "simd", "sort", "svg", "test", "text", "time", "video", "wav",
+      "parse", "pqueue", "props", "random", "regex", "simd", "sort", "svg", "test", "text", "time", "video", "wav",
     ];
     assert.equal(
       [...html.matchAll(/<section class="std-unit" id="u-([a-z0-9]+)">/g)].map((m) => m[1]).sort().join(","),
@@ -1473,8 +1474,11 @@ describe("built website", () => {
     for (const unit of STD_UNITS) {
       assert.ok(unitChunks.has(unit), `no route chunk for the std/${unit} unit`);
     }
+    // 300 -> 320 on master (geom and svg join the reference); 320 -> 340
+    // here: the regex unit joins it too (18.49 measured for its own chunk
+    // post-merge, 331.48 measured for the 37-unit total on the regex lane).
     assert.ok(
-      unitChunkTotal < 320,
+      unitChunkTotal < 340,
       `the std unit chunks grew past their budget (${unitChunkTotal.toFixed(2)})`,
     );
     for (const [unit, ceiling] of [
@@ -1482,6 +1486,7 @@ describe("built website", () => {
       ["text", 21],
       ["inflate", 21],
       ["json", 21],
+      ["regex", 21],
       ["math", 20],
     ]) {
       assert.ok(
@@ -1893,7 +1898,7 @@ describe("website in a real browser", () => {
       const cards = await page.evaluate(
         "[...document.querySelectorAll('.std-units-index .std-unit-card')].map((a) => [a.getAttribute('href'), a.querySelector('.std-unit-card-name')?.textContent])",
       );
-      assert.equal(cards.length, 36, "one card per std unit");
+      assert.equal(cards.length, 37, "one card per std unit");
       const jsonCard = cards.find(([, name]) => name === "json");
       assert.equal(jsonCard?.[0], "json/", "a unit card links the unit's own page relatively");
       await page.click(".lang-btn[data-lang-choice='zh']");
@@ -1907,14 +1912,14 @@ describe("website in a real browser", () => {
       const zhTaglines = await page.evaluate(
         "[...document.querySelectorAll('[data-std-unit]')].map((node) => node.textContent)",
       );
-      assert.equal(zhTaglines.length, 36, "every unit card shows a tagline");
+      assert.equal(zhTaglines.length, 37, "every unit card shows a tagline");
       for (const tagline of zhTaglines) {
         assert.match(tagline, /\p{Script=Han}/u, `a unit tagline stayed English: ${tagline}`);
       }
       // The page's own prose swaps too.
       assert.match(
         await page.evaluate("document.querySelector('.page-head .lede').textContent"),
-        /36 个/,
+        /37 个/,
         "the std page lede does not read Chinese",
       );
       await page.click(".lang-btn[data-lang-choice='en']");
@@ -2035,7 +2040,7 @@ describe("website in a real browser", () => {
       // tables.
       assert.equal(
         await page.evaluate("document.querySelectorAll('section.std-unit').length"),
-        37,
+        38,
         "the api page carries one section per unit plus builtins",
       );
       await page.click(".lang-btn[data-lang-choice='zh']");
@@ -2082,7 +2087,7 @@ describe("website in a real browser", () => {
       const sourceLinks = await page.evaluate(
         "[...document.querySelectorAll('a.std-source')].map((a) => [a.getAttribute('href'), a.textContent])",
       );
-      assert.equal(sourceLinks.length, 36, "one unit-page link per unit section (builtins ships none)");
+      assert.equal(sourceLinks.length, 37, "one unit-page link per unit section (builtins ships none)");
       assert.ok(
         sourceLinks.every(([href]) => /^\.\.\/std\/[a-z0-9]+\/$/.test(href)),
         "each unit section links its own generated page relatively",
