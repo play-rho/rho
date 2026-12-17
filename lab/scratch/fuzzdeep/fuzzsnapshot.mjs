@@ -1,0 +1,3325 @@
+// Seeded compiler fuzz for rho — the tool AGENTS.md promises.
+//
+// Strategies, all driven by one seeded PRNG so every run is reproducible:
+//   gen     grammar-generated programs (compilable or cleanly rejected).
+//           Weighted shapes: the classic soup plus one focused generator per
+//           surface the soup never touched — match (payload variants,
+//           guards, or/range/wildcard arms), generics [T] over two
+//           instantiations, weak_new/weak_upgrade on structs, Bytes
+//           push/get/len with the byte masking law, closures capturing heap
+//           values (string/array by reference, struct by move, `let mut` as
+//           a shared cell), string `+`/`+=` build-up loops, numeric `as`
+//           casts (truncate/saturate/clamp/wrap laws), and `?` on Result
+//           chains, char literals/escapes/astral code points, `pub fn`
+//           exports over boundary types, tuple destructuring and tuple
+//           match arms, and interpolation edge shapes (a close brace, a
+//           char, a block expr, literal braces), collection literals
+//           (`[a, b]`, `{k: v}`, `{a, b,}` with dedup and the one-element
+//           trailing comma, `[]` under an annotation, the Type.new() sugar
+//           with a Bytes.new(n) count, statement-leading brace blocks and
+//           block-with-tail), deferred initialization (`let x: T;` — the
+//           join, loop-body and returning-branch assignment shapes the
+//           definite-assignment rules accept, heap-typed null slots and a
+//           post-assignment closure capture), loop labels (break/continue
+//           on a named outer loop from any depth, sibling loops sharing a
+//           name), function overload sets (arity, exact-type, cast-steered
+//           and literal-re-inference resolution, each call pinned to the
+//           member it must resolve to), and the bounds pass's
+//           provable loop shapes — condition-length reads
+//           (`while k < a.len()`, the body reading exactly that array and
+//           changing no length), descending walks (`let mut j = a.len() - 1;
+//           while j >= 0 { ...; j -= 1 }`), for-range over a length — in
+//           .get/.set and a[i]/a[i]=v sugar over Array[i32] and Bytes, each
+//           emitted with a JS mirror of the loop semantics, alongside the
+//           shapes that must be REFUSED (a push in a condition-length body,
+//           a rebound walked array, a skipped step) so the elision
+//           differential keeps both sides honest — plus the deepened
+//           new-surface shapes: `if let`/`else if let` chains (refutable
+//           struct, tuple, nested and charAt patterns), `while let`
+//           (Option drains, labeled charAt walks, a labeled for carrying a
+//           while let that breaks the outer label), `main -> Result[T, E]`
+//           as one `?` chain (helpers, a loop of `?`, an `if let Ok` tail),
+//           the Option/Result builtin method chains (isSome/isOk/unwrapOr/
+//           map over a closure or a first-class fn/mapErr/andThen), struct
+//           update (`P { x: 7, ..base }` subsets, base-only copies, a base
+//           as call, the copy law under a later base write, the generic
+//           spellings), `c as string` + `s += c` UTF-8 byte laws, and
+//           math::pi()/e() through a std import (comparisons, truncation
+//           folds, exact sqrt/pow)
+//   expr    pure i32 expression programs with an exact JS oracle (finds
+//           miscompiles, not just crashes)
+//   mut     token-level mutations of examples/ + demo/ sources
+//   stress  deep nesting / wide declarations / long chains, size-bounded —
+//           the if-let shapes included (a deep if-let nest, a wide
+//           else-if-let chain, a labeled while-let nest)
+//   multi   generated multi-file import graphs through compileProject —
+//           one project in three carries Option/Result in struct fields and
+//           enum payloads of BOTH units with bare and qualified builtin
+//           ctor spellings mixed (the bare-ctor gate shape, shadow user
+//           variants included)
+//   extern  programs with `extern "env"` declarations plus a matching host
+//           import table, so the module actually instantiates and runs (the
+//           only mode that generates host imports; every other program
+//           stays host-free)
+//   inflate seeded mutation of real zlib/gzip/raw streams: compress a
+//           generated payload with Node's zlib, damage the bytes, and feed
+//           the result to std/inflate inside a generated one-call driver —
+//           the only mode that exercises a std unit's runtime against
+//           random data (see its own oracle below)
+// Oracles, applied to every strategy:
+//   - the compiler never throws an undiagnosed error (any throw is a bug)
+//   - every diagnostic obeys the span law: 0 <= start <= end <= len
+//   - compiled programs: run twice, identical stdout and main() result,
+//     no leaked objects at exit, no OOM (bounded programs only)
+//   - bounds-shape gen programs carry two extra pins: main() must equal the
+//     generator's JS mirror of the loop semantics (i32 wrap included), and
+//     the compiled element accesses must show exactly the expected elision
+//     verdict — every site renamed to *_unchecked, none, or exactly the
+//     provable loops' sites in the mixed programs
+//   - formatter invariants on anything that parses: fmt output parses,
+//     fmt∘fmt is idempotent, no comment is ever lost, and when the printer
+//     cannot place a comment formatResult returns the source untouched
+//   - formatter semantics: when a program actually ran, the formatted text
+//     is compiled and run too and must print the same stdout and return the
+//     same main() value (skips counted honestly in the summary)
+//   - formatter AST equality: for every parseable program, the formatted
+//     text re-parses to the same AST up to spans — the run-based oracle's
+//     skips never leave a structural change unobserved
+//   - inflate mode's own oracle: a damaged stream never traps, never leaks,
+//     answers only the unit's documented error tags, and when rho accepts
+//     the stream Node's zlib must accept it too with the identical output
+//     length and CRC-32 (rho may reject what Node accepts — the trailing-
+//     data strictness is documented — the reverse would be a decoder bug)
+//
+// Usage: node .probe/fuzz.mjs [--seeds N] [--start S] [--mode MODE] [--quiet]
+//        [--emit-rate N] — generate N gen programs + N multi projects and
+//        print each tracked surface's emission rate per 1000 (no compilation)
+// Any violation is written to .probe/fuzz-fail/ with the seed and mode, and
+// the process exits 1.
+import { readdirSync, readFileSync, mkdirSync, writeFileSync } from "node:fs";
+import childProcess from "node:child_process";
+import zlib from "node:zlib";
+import { join, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+import {
+  compile,
+  check,
+  parse,
+  formatResult,
+  instantiateRho,
+  rhoClockGroupFor,
+  compileProject,
+} from "../packages/compiler/dist/src/index.js";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const repo = join(here, "..");
+const failDir = join(here, "fuzz-fail");
+
+// ---------- PRNG ----------
+function mulberry32(seed) {
+  let a = seed | 0;
+  return () => {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+class R {
+  constructor(seed) {
+    this.next = mulberry32(seed);
+  }
+  f() {
+    return this.next();
+  }
+  int(lo, hi) {
+    return lo + Math.floor(this.next() * (hi - lo + 1));
+  }
+  pick(arr) {
+    return arr[Math.floor(this.next() * arr.length)];
+  }
+  chance(p) {
+    return this.next() < p;
+  }
+  shuffle(arr) {
+    for (let i = arr.length - 1; i > 0; i--) {
+      const j = Math.floor(this.next() * (i + 1));
+      [arr[i], arr[j]] = [arr[j], arr[i]];
+    }
+    return arr;
+  }
+}
+
+// ---------- grammar generation ----------
+// Generates programs that are *shaped* like rho but not guaranteed valid.
+// The oracle only needs: no crash, diagnostics sane, and for compilable
+// programs determinism + leak-freedom.
+const TYPES = ["i32", "i64", "f64", "bool", "string", "byte", "char"];
+const LITERALS = ["0", "1", "7", "-3", "42", "255", "0xFF", "1.5", "-2.0", "true", "false",
+  '"hi"', '""', '"a${1+2}b"', "'x'", "'\\n'", "200byte", "0x10i64"];
+
+function genExpr(r, depth) {
+  if (depth <= 0 || r.chance(0.35)) {
+    return r.chance(0.5) ? r.pick(LITERALS) : `x${r.int(0, 3)}`;
+  }
+  switch (r.int(0, 11)) {
+    case 0: return `(${genExpr(r, depth - 1)} + ${genExpr(r, depth - 1)})`;
+    case 1: return `(${genExpr(r, depth - 1)} - ${genExpr(r, depth - 1)})`;
+    case 2: return `(${genExpr(r, depth - 1)} * ${genExpr(r, depth - 1)})`;
+    case 3: return `(${genExpr(r, depth - 1)} == ${genExpr(r, depth - 1)})`;
+    case 4: return `(${genExpr(r, depth - 1)} < ${genExpr(r, depth - 1)})`;
+    case 5: return `(${genExpr(r, depth - 1)} & ${genExpr(r, depth - 1)})`;
+    case 6: return `(${genExpr(r, depth - 1)} | ${genExpr(r, depth - 1)})`;
+    case 7: return `(-${genExpr(r, depth - 1)})`;
+    case 8: return `(if ${genExpr(r, depth - 1)} { ${genExpr(r, depth - 1)} } else { ${genExpr(r, depth - 1)} })`;
+    case 9: return `s${r.int(0, 1)}.len()`;
+    case 10: return `${r.pick(["a", "m", "s0"])}${r.pick(["", ".len()", "[0]"])}`;
+    default: return `${genExpr(r, depth - 1)} ${r.pick(["<", "&&", "||", "+"])} ${genExpr(r, depth - 1)}`;
+  }
+}
+
+function genStmt(r, depth, indent) {
+  const pad = "  ".repeat(indent);
+  if (depth <= 0) return `${pad}let v${r.int(0, 5)} = ${genExpr(r, 1)};\n`;
+  switch (r.int(0, 7)) {
+    case 0: return `${pad}let x${r.int(0, 9)} = ${genExpr(r, 2)};\n`;
+    case 1: return `${pad}let mut m${r.int(0, 5)} = ${genExpr(r, 2)};\n`;
+    case 2: return `${pad}if ${genExpr(r, 2)} {\n${genStmt(r, depth - 1, indent + 1)}${pad}}\n`;
+    case 3: return `${pad}if ${genExpr(r, 2)} {\n${genStmt(r, depth - 1, indent + 1)}${pad}} else {\n${genStmt(r, depth - 1, indent + 1)}${pad}}\n`;
+    case 4: return `${pad}while x0 < 3 {\n${pad}  x0 = x0 + 1;\n${pad}}\n`;
+    case 5: return `${pad}m${r.int(0, 5)} += ${r.int(1, 9)};\n`;
+    case 6: return `${pad}println(${genExpr(r, 1)});\n`;
+    default: return `${pad}let _ = ${genExpr(r, 2)};\n`;
+  }
+}
+
+// The classic soup: the historical gen shape, kept as-is except for one
+// spelling fix (Set.add, not Set.insert — the checker only knows `add`).
+function genClassicProgram(r) {
+  let s = "";
+  // Optional struct and enum decls.
+  if (r.chance(0.4)) s += `struct P {\n  x: i32,\n  y: i32\n}\n`;
+  if (r.chance(0.3)) s += `enum E {\n  A,\n  B(i32)\n}\n`;
+  if (r.chance(0.25)) s += `trait G {\n  fn g(self) -> i32;\n}\n`;
+  if (r.chance(0.2)) s += `fn helper(n: i32) -> i32 {\n  return n * 2;\n}\n`;
+  // A closure value (exercises the fat-object paths).
+  if (r.chance(0.3)) s += `fn main() -> i32 {\n  let f = fn(a: i32) -> i32 { return a + 1; };\n  let mut x0 = f(1);\n`;
+  else s += `fn main() -> i32 {\n  let mut x0 = ${r.int(0, 9)};\n`;
+  const stmts = r.int(1, 6);
+  for (let i = 0; i < stmts; i++) s += genStmt(r, r.int(1, 3), 1);
+  // Some collections.
+  if (r.chance(0.4)) {
+    s += `  let a: Array[i32] = Array.new();\n  a.push(${r.int(0, 9)});\n  a.push(${r.int(0, 9)});\n  let mut acc = 0;\n  for v in a {\n    acc += v;\n  }\n`;
+  }
+  if (r.chance(0.3)) {
+    s += `  let mut set: Set[string] = Set.new();\n  set.add("k");\n  let n = set.len();\n`;
+  }
+  // New-in-0.1 surfaces: tuples, dyn Trait boxes, operator traits, for-over-Map.
+  if (r.chance(0.35)) {
+    s += `  let t = (${r.int(0, 9)}, "${r.pick(["a", "bb", "ccc"])}");\n  let (tn, ts) = t;\n  x0 += tn + ts.len();\n`;
+  }
+  if (r.chance(0.35)) {
+    s += `  let mut m2: Map[string, i32] = Map.new();\n  m2.set("k${r.int(0, 9)}", ${r.int(1, 9)});\n  m2.set("z", ${r.int(1, 9)});\n  for (wk, wv) in m2 {\n    x0 += wv * wk.len();\n  }\n`;
+  }
+  if (r.chance(0.3)) {
+    // P implements Cmp and Add so ordering and compound assignment route
+    // through the impls; the generated comparisons exercise the sign-only
+    // dispatch and the assign-back paths.
+    s = `struct P {\n  x: i32,\n  y: i32\n}\nimpl Cmp for P {\n  fn cmp(self, other: P) -> i32 {\n    return self.x - other.x;\n  }\n}\nimpl Add for P {\n  fn add(self, other: P) -> P {\n    P { x: self.x + other.x, y: self.y + other.y }\n  }\n}\n` + s;
+    s += `  let p1 = P { x: ${r.int(0, 5)}, y: ${r.int(0, 5)} };\n  let p2 = P { x: ${r.int(0, 5)}, y: ${r.int(0, 5)} };\n  p1 += p2;\n  if p1 < p2 {\n    x0 += 1;\n  }\n  if p1 > p2 {\n    x0 += 2;\n  }\n`;
+  }
+  if (r.chance(0.3)) {
+    s = `trait Area {\n  fn area(self) -> i32;\n}\nstruct C {\n  r: i32\n}\nimpl Area for C {\n  fn area(self) -> i32 {\n    return self.r * self.r;\n  }\n}\nstruct S {\n  w: i32\n}\nimpl Area for S {\n  fn area(self) -> i32 {\n    return self.w;\n  }\n}\n` + s;
+    s += `  let shapes: Array[dyn Area] = Array.new();\n  shapes.push(C { r: ${r.int(1, 4)} });\n  shapes.push(S { w: ${r.int(1, 4)} });\n  for sh in shapes {\n    x0 += sh.area();\n  }\n`;
+  }
+  // Guarded early returns keep the program total.
+  s += `  if x0 > 1000000 {\n    return 1;\n  }\n  return ${r.chance(0.5) ? "0" : genExpr(r, 2)};\n}\n`;
+  // A stray comment somewhere (the formatter must never lose it).
+  if (r.chance(0.35)) {
+    const lines = s.split("\n");
+    const at = r.int(1, lines.length - 1);
+    lines.splice(at, 0, "  // " + r.pick(["fuzz", "section", "x".repeat(r.int(1, 40))]));
+    s = lines.join("\n");
+  }
+  return s;
+}
+
+// ---------- focused new-surface generators ----------
+// Each builds a full program around one surface the classic soup never
+// touched, with enough random variation to explore it. Every shape emitted
+// here was verified against the real checker (a rejected seed is wasted
+// budget), so the focused generators stay inside spellings the checker
+// accepts. Known limits respected: match arm bodies are value expressions
+// or blocks (never a bare `place op= ...`), a match covers every variant of
+// its own scrutinee (guards get a same-variant binding fallback), user
+// variant paths are always qualified, and nested constructor patterns never
+// carry exhaustiveness on their own. Index syntax exists now (`a[i]` reads
+// like a.get(i), `a[i] = v` writes like a.set(i, v) — the bounds-shape
+// generators below use both spellings), but only Array[T] supports index
+// ASSIGNMENT, so no Bytes write is ever emitted.
+
+/** Drops a `// word` comment on a random inner line (the printer must keep it). */
+function sprinkleComment(r, s) {
+  if (!r.chance(0.4)) return s;
+  const lines = s.split("\n");
+  const at = r.int(1, lines.length - 1);
+  lines.splice(at, 0, "  // " + r.pick(["fuzz", "arm", "note", "x".repeat(r.int(1, 30))]));
+  return lines.join("\n");
+}
+
+const MATCH_ENUM_NAMES = ["E", "Shape", "Tok", "Node"];
+const MATCH_VARIANT_NAMES = ["A", "B", "C"];
+
+/** match on a payload enum (wildcard / guard / binding arms) driving an i32 result. */
+function genMatchProgram(r) {
+  const eName = r.pick(MATCH_ENUM_NAMES);
+  const nV = r.int(2, 3);
+  const variants = [];
+  for (let i = 0; i < nV; i++) {
+    variants.push({ name: MATCH_VARIANT_NAMES[i], arity: i === 0 ? r.int(0, 2) : r.int(1, 3) });
+  }
+  let s = `enum ${eName} {\n`;
+  s += variants.map((v) => (v.arity === 0 ? v.name : `${v.name}(${new Array(v.arity).fill("i32").join(", ")})`)).join(",\n");
+  s += ",\n}\n";
+
+  // Arm plan. A wildcard (when used) absorbs the last variant; a guard
+  // never carries exhaustiveness, so its variant always gets an unguarded
+  // binding arm right after it. Every arm body is an i32 expression over
+  // the bindings it binds, so all arms agree on the match type.
+  const wildcard = r.chance(0.35);
+  const payloadIdx = variants.findIndex((v) => v.arity > 0);
+  const guardIdx = !wildcard && payloadIdx >= 0 && r.chance(0.45) ? payloadIdx : -1;
+  const covered = wildcard ? variants.slice(0, -1) : variants;
+  const armOf = (v, bigValues) => {
+    const binds = Array.from({ length: v.arity }, (_, i) => `b${i}`);
+    const k = r.int(0, 9);
+    const rhs = binds.length === 0
+      ? String(k + 1)
+      : binds.length === 1
+        ? `(b0 * ${r.int(2, 5)} + ${k})`
+        : `(${binds.join(" + ")} + ${k})`;
+    const pat = `${eName}::${v.name}(${binds.join(", ")})`;
+    return { pat, rhs };
+  };
+  const arms = [];
+  for (const v of covered) {
+    if (variants.indexOf(v) === guardIdx) {
+      const guarded = armOf(v, true);
+      arms.push(`${guarded.pat} if b0 > ${r.int(30, 150)} => ${guarded.rhs},`);
+      const plain = armOf(v, false);
+      arms.push(`${plain.pat} => ${plain.rhs},`);
+    } else {
+      const a = armOf(v, false);
+      arms.push(`${a.pat} => ${a.rhs},`);
+    }
+  }
+  if (wildcard) arms.push(`_ => ${r.int(1, 9)},`);
+  const matchExpr = `match e {\n    ${arms.join("\n    ")}\n  }`;
+
+  const ctor = (v) => {
+    const n = v.arity === 0 ? 0 : v.arity;
+    const vals = Array.from({ length: n }, () => r.int(0, 220));
+    return vals.length === 0 ? `${eName}::${v.name}` : `${eName}::${v.name}(${vals.join(", ")})`;
+  };
+  let main = `fn main() -> i32 {\n  let mut x0 = 0;\n`;
+  if (r.chance(0.5)) {
+    // The match drives a helper function; main feeds it every variant.
+    s += `fn score(e: ${eName}) -> i32 {\n  ${matchExpr}\n}\n`;
+    for (const v of variants) main += `  x0 += score(${ctor(v)});\n`;
+  } else {
+    // Inline matches; each scrutinee gets the same total arm set.
+    for (const v of variants) {
+      main += `  let e = ${ctor(v)};\n  x0 += ${matchExpr};\n`;
+    }
+  }
+  // An integer dispatch: or-patterns, a range, a guard, then the wildcard.
+  if (r.chance(0.3)) {
+    const lo = r.int(0, 3);
+    s += `fn bucket(n: i32) -> i32 {\n  match n {\n    ${lo} => ${r.int(1, 5)},\n    ${lo + 1} | ${lo + 2} => ${r.int(1, 5)},\n    ${lo + 3}..=${lo + 8} => ${r.int(1, 5)},\n    x if x % 2 == 0 => ${r.int(1, 5)},\n    _ => ${r.int(1, 5)},\n  }\n}\n`;
+    main += `  for n in 0..${r.int(6, 12)} {\n    x0 += bucket(n);\n  }\n`;
+  }
+  main += `  return x0;\n}\n`;
+  return sprinkleComment(r, s + main);
+}
+
+/** A generic fn [T] with two (or more) monomorphizations at inferred sites. */
+function genGenericProgram(r) {
+  let s = "";
+  let main = `fn main() -> i32 {\n  let mut x0 = 0;\n`;
+  // (a) identity over i32 + string, plus one of struct / bool / i64.
+  s += `fn id[T](x: T) -> T {\n  x\n}\n`;
+  main += `  x0 += id(${r.int(1, 99)});\n`;
+  main += `  x0 += id("${r.pick(["ab", "k", "wxyz"])}").len();\n`;
+  const extra = r.int(0, 2);
+  if (extra === 0) {
+    s += `struct P {\n  x: i32,\n}\n`;
+    main += `  x0 += id(P { x: ${r.int(1, 9)} }).x;\n`;
+  } else if (extra === 1) {
+    main += `  if id(true) {\n    x0 += 1;\n  }\n`;
+  } else {
+    main += `  if id(${r.int(1, 99)}i64) > ${r.int(0, 9)} {\n    x0 += 2;\n  }\n`;
+  }
+  // (b) generic over Array[T]: len is meaningful for any element type.
+  if (r.chance(0.5)) {
+    s += `fn size[T](xs: Array[T]) -> i32 {\n  xs.len()\n}\n`;
+    main += `  let ga: Array[i32] = Array.new();\n  ga.push(${r.int(1, 9)});\n  ga.push(${r.int(1, 9)});\n  let gs: Array[string] = Array.new();\n  gs.push("${r.pick(["ab", "k"])}");\n  x0 += size(ga) * 10 + size(gs);\n`;
+  }
+  // (c) two type parameters, both inferred at each call.
+  if (r.chance(0.3)) {
+    s += `fn pick2[S, D](one: S, two: D) -> i32 {\n  1\n}\n`;
+    main += `  x0 += pick2(${r.int(1, 9)}, "${r.pick(["a", "bb"])}") + pick2("${r.pick(["a", "bb"])}", ${r.int(1, 9)});\n`;
+  }
+  // (d) generic struct with an inherent impl method.
+  if (r.chance(0.35)) {
+    s += `struct Pair[T] {\n  a: T,\n  b: T,\n}\nimpl Pair[T] {\n  fn second(self) -> T {\n    self.b\n  }\n}\n`;
+    main += `  let pr = Pair { a: ${r.int(0, 9)}, b: ${r.int(1, 9)} };\n  x0 += pr.second() * 10;\n  let qs = Pair { a: "x", b: "${r.pick(["yz", "w"])}" };\n  x0 += qs.second().len();\n`;
+  }
+  main += `  return x0;\n}\n`;
+  return sprinkleComment(r, s + main);
+}
+
+/** weak_new / weak_upgrade over a struct, with the may-fail None path. */
+function genWeakProgram(r) {
+  const sName = r.pick(["Sensor", "Cell", "Node"]);
+  const twoFields = r.chance(0.4);
+  let s = `struct ${sName} {\n  v: i32,\n${twoFields ? "  w: i32,\n" : "}\n"}`;
+  if (twoFields) s += "}\n";
+  const a = r.int(1, 40);
+  const b = r.int(41, 90);
+  const c = r.int(1, 20);
+  const readBody = twoFields ? `sensor.v + sensor.w` : `sensor.v`;
+  let main = `fn main() -> i32 {\n  let mut x0 = 0;\n`;
+  if (r.chance(0.5)) {
+    // Helper-fn shape: the weak handle crosses a call boundary.
+    s += `fn read(observer: weak[${sName}]) -> i32 {\n  match weak_upgrade(observer) {\n    Some(sensor) => ${readBody},\n    None => -1,\n  }\n}\n`;
+    main += `  let mut it = ${sName} { v: ${a}${twoFields ? `, w: ${c}` : ""} };\n`;
+    main += `  let ob = weak_new(it);\n  let before = read(ob);\n`;
+    main += `  it = ${sName} { v: ${b}${twoFields ? `, w: ${r.int(1, 9)}` : ""} };\n`;
+    main += `  let after = read(ob);\n  x0 += before * 100 + after;\n`;
+  } else {
+    // Inline shape: two live weaks, then the first object dies.
+    main += `  let mut it = ${sName} { v: ${a}${twoFields ? `, w: ${c}` : ""} };\n`;
+    main += `  let w1 = weak_new(it);\n`;
+    main += `  let other = ${sName} { v: ${b}${twoFields ? `, w: ${r.int(1, 9)}` : ""} };\n`;
+    main += `  let w2 = weak_new(other);\n`;
+    main += `  let g1 = match weak_upgrade(w1) {\n    Some(x) => ${twoFields ? "x.v + x.w" : "x.v"},\n    None => -1,\n  };\n`;
+    main += `  let g2 = match weak_upgrade(w2) {\n    Some(x) => ${twoFields ? "x.v + x.w" : "x.v"},\n    None => -1,\n  };\n`;
+    main += `  it = ${sName} { v: ${c}${twoFields ? `, w: ${r.int(1, 9)}` : ""} };\n`;
+    main += `  let g3 = match weak_upgrade(w1) {\n    Some(x) => ${twoFields ? "x.v + x.w" : "x.v"},\n    None => -1,\n  };\n`;
+    main += `  x0 += g1 * 100 + g2 * 10 + g3;\n`;
+  }
+  main += `  return x0;\n}\n`;
+  return sprinkleComment(r, s + main);
+}
+
+/** Bytes push/get/len loops plus the 8-bit byte arithmetic law. */
+function genBytesProgram(r) {
+  let main = `fn main() -> i32 {\n  let mut x0 = 0;\n  let buf: Bytes = Bytes.new();\n`;
+  const n = r.int(2, 5);
+  for (let i = 0; i < n; i++) {
+    const v = r.chance(0.85) ? r.int(0, 255) : r.int(256, 511); // >255 rides the push mask
+    main += `  buf.push(${v});\n`;
+  }
+  main += `  for b in buf {\n    x0 += b as i32;\n  }\n`;
+  main += `  x0 += buf.len() * ${r.int(2, 9)};\n`;
+  // In-range gets: byte + byte masks to 8 bits, shifts shift zeros in.
+  const i1 = r.int(0, n - 1);
+  const i2 = r.int(0, n - 1);
+  main += `  let g1 = buf.get(${i1});\n  let g2 = buf.get(${i2});\n  x0 += (g1 + g2) as i32;\n`;
+  if (r.chance(0.5)) main += `  x0 += (g1 << 1) as i32 + (g2 >> 2) as i32;\n`;
+  if (r.chance(0.5)) {
+    // The pinned byte law: + masks, - wraps, >> shifts zeros in.
+    main += `  let a: byte = 200;\n  let b: byte = 100;\n  if a + b == 44 {\n    x0 += 1;\n  }\n  if b - a == 156 {\n    x0 += 2;\n  }\n  if a >> 3 == 25 {\n    x0 += 4;\n  }\n`;
+  }
+  main += `  return x0;\n}\n`;
+  return sprinkleComment(r, main);
+}
+
+/** Closures capturing heap values: string/array by reference, struct by move, `let mut` as a shared cell. */
+function genCaptureProgram(r) {
+  let s = "";
+  let main = `fn main() -> i32 {\n  let mut x0 = 0;\n`;
+  const shapes = r.shuffle(["string", "array", "struct", "mutcell", "nested"]).slice(0, r.int(1, 3));
+  let tag = 0;
+  for (const shape of shapes) {
+    const t = tag++;
+    if (shape === "string") {
+      // Reference capture: the original stays usable after the closure.
+      main += `  let s${t} = "${r.pick(["abc", "hello", "x"])}";\n`;
+      main += `  let f${t} = fn() -> i32 {\n    s${t}.len()\n  };\n`;
+      main += `  let g${t} = fn(k: i32) -> i32 {\n    s${t}.len() + k\n  };\n`;
+      main += `  x0 += f${t}() * 10 + g${t}(${r.int(1, 5)}) + s${t}.len();\n`;
+    } else if (shape === "array") {
+      // Reference capture, and pushes after the capture are visible through it.
+      main += `  let a${t}: Array[i32] = Array.new();\n`;
+      const pushes = r.int(1, 3);
+      for (let i = 0; i < pushes; i++) main += `  a${t}.push(${r.int(1, 9)});\n`;
+      main += `  let f${t} = fn() -> i32 {\n    a${t}.len() * 10 + a${t}.getUnchecked(0)\n  };\n`;
+      main += `  a${t}.push(${r.int(1, 9)});\n`;
+      main += `  x0 += f${t}() + a${t}.len();\n`;
+    } else if (shape === "struct") {
+      // Move capture: the original is consumed and never touched again.
+      s += `struct Q${t} {\n  x: i32,\n}\n`;
+      main += `  let q${t} = Q${t} { x: ${r.int(1, 20)} };\n`;
+      main += `  let pre${t} = q${t}.x;\n`;
+      main += `  let f${t} = fn() -> i32 {\n    q${t}.x\n  };\n`;
+      main += `  x0 += f${t}() * 10 + pre${t};\n`;
+    } else if (shape === "mutcell") {
+      if (r.chance(0.5)) {
+        // A captured `let mut` i32 becomes one shared heap cell.
+        main += `  let mut t${t} = 0;\n`;
+        main += `  let earn${t} = fn(k: i32) -> unit {\n    t${t} += k;\n  };\n`;
+        main += `  earn${t}(${r.int(1, 9)});\n  earn${t}(${r.int(1, 9)});\n`;
+        main += `  x0 += t${t} * 10;\n`;
+      } else {
+        // A captured `let mut` struct: writes through the closure are visible.
+        s += `struct R${t} {\n  x: i32,\n}\n`;
+        main += `  let mut r${t} = R${t} { x: ${r.int(1, 9)} };\n`;
+        main += `  let bump${t} = fn() -> unit {\n    r${t}.x += 1;\n  };\n`;
+        main += `  bump${t}();\n  bump${t}();\n  x0 += r${t}.x;\n`;
+      }
+    } else {
+      // A closure factory: the inner capture sources from the outer env.
+      main += `  let n${t} = "${r.pick(["abcd", "xy"])}";\n`;
+      main += `  let mk${t} = fn() -> (i32) -> i32 {\n    fn(k: i32) -> i32 {\n      n${t}.len() + k\n    }\n  };\n`;
+      main += `  let f${t} = mk${t}();\n  x0 += f${t}(${r.int(1, 5)}) + n${t}.len();\n`;
+    }
+  }
+  main += `  return x0;\n}\n`;
+  return sprinkleComment(r, s + main);
+}
+
+/** String concatenation with + and += inside a loop (the amortized in-place law). */
+function genStringProgram(r) {
+  let main = `fn main() -> i32 {\n  let mut x0 = 0;\n`;
+  // A char local declared up front: the interpolation shapes may embed it.
+  main += `  let ch = '${r.pick(["q", "A", "z", "\\n", "\\'", "\\t"])}';\n`;
+  main += `  x0 += ch as i32 % 7;\n`;
+  main += `  let mut s = ${JSON.stringify(r.pick(["a", "", "seed"]))};\n`;
+  const iters = r.int(3, 12);
+  const piece = r.pick(["x", "y", "bc", "${i}"]);
+  main += `  let mut i = 0;\n  while i < ${iters} {\n`;
+  main += r.chance(0.5) ? `    s += "${piece}";\n` : `    s = s + "${piece}";\n`;
+  main += `    i += 1;\n  }\n`;
+  if (r.chance(0.6)) {
+    main += `  let t = "${r.pick(["x", "rho-", ""])}" + s + "!";\n  x0 += t.len();\n`;
+  } else {
+    main += `  x0 += s.len();\n`;
+  }
+  // Interpolation edge shapes (2026 audit): an interpolation whose payload
+  // string ends in a close brace, a char payload, a block-expression
+  // payload, and a literal brace pair that must stay text.
+  if (r.chance(0.45)) {
+    const shape = r.int(0, 3);
+    if (shape === 0) {
+      main += `  let q = "` + "}" + `";\n`;
+      main += `  let t = "a\${q}b";\n  x0 += t.len();\n`;
+    } else if (shape === 1) {
+      main += `  let u = "c=\${ch}!";\n  x0 += u.len();\n`;
+    } else if (shape === 2) {
+      main += `  let u = "${'{'} ${r.int(1, 9)} ${'}'}";\n  x0 += u.len();\n`;
+    } else {
+      main += `  let braces = "text { not interp } more";\n  x0 += braces.len();\n`;
+    }
+  }
+  if (r.chance(0.4)) {
+    main += `  for c in s {\n    x0 += 1;\n  }\n`;
+  }
+  if (r.chance(0.3)) {
+    main += `  let g = match s.charAt(0) {\n    Some(c) => c as i32 / 32,\n    None => 0,\n  };\n  x0 += g % 5;\n`;
+  }
+  main += `  return x0;\n}\n`;
+  return sprinkleComment(r, main);
+}
+
+/** Char literals and escapes: comparisons, arithmetic, escapes, astral planes. */
+function genCharProgram(r) {
+  let main = `fn main() -> i32 {\n  let mut x0 = 0;\n`;
+  const esc = r.pick(["q", "A", "z", "0", " ", "\\n", "\\'", "\\t", "\\\\", "\u{1D54F}", "\u{7f}"]);
+  main += `  let c = '${esc}';\n`;
+  // A second char local, for the interpolation shape below.
+  main += `  let ch = '${r.pick(["m", "K", "w"])}';\n`;
+  main += `  x0 += c as i32 % 64;\n`;
+  if (r.chance(0.6)) main += `  if c == '${esc}' {\n    x0 += 1;\n  }\n`;
+  if (r.chance(0.6)) main += `  if c ${r.pick(["<", "!="])} '${r.pick(["q", "A", "z", "\\n"])}' {\n    x0 += 2;\n  }\n`;
+  if (r.chance(0.5)) main += `  for c in "${r.pick(["ab", "x", "a\u{1D54F}b"])}" {\n    x0 += c as i32 / 32;\n  }\n`;
+  if (r.chance(0.4)) main += `  let t = "ch=\${ch}";\n  x0 += t.len();\n`;
+  main += `  return x0 % 4096;\n}\n`;
+  return sprinkleComment(r, main);
+}
+
+/** `pub fn` exports with boundary types, called from main like any item. */
+function genPubExportProgram(r) {
+  let s = "";
+  let main = `fn main() -> i32 {\n  let mut x0 = 0;\n`;
+  const shapes = r.shuffle(["i32", "string", "char", "bytes", "multi"]).slice(0, r.int(2, 5));
+  let tag = 0;
+  for (const shape of shapes) {
+    const t = tag++;
+    if (shape === "i32") {
+      const k = r.int(2, 9);
+      s += `pub fn double${t}(x: i32) -> i32 { x * ${k} }\n`;
+      main += `  x0 += double${t}(${r.int(1, 20)});\n`;
+    } else if (shape === "string") {
+      const suffix = r.pick(["!", "?", "..."]);
+      s += `pub fn decorate${t}(name: string) -> string { name + "${suffix}" }\n`;
+      main += `  x0 += decorate${t}("${r.pick(["a", "rho"])}").len();\n`;
+    } else if (shape === "char") {
+      s += `pub fn echo${t}(c: char) -> char { c }\n`;
+      main += `  x0 += echo${t}('${r.pick(["q", "A"])}') as i32 % 16;\n`;
+    } else if (shape === "bytes") {
+      s += `pub fn sum${t}(buf: Bytes) -> i32 {\n  let mut t = 0;\n  for b in buf {\n    t += b as i32;\n  }\n  t\n}\n`;
+      main += `  let b${t}: Bytes = Bytes.new();\n  b${t}.push(${r.int(1, 60)});\n  b${t}.push(${r.int(1, 60)});\n  x0 += sum${t}(b${t});\n`;
+    } else {
+      s += `pub fn widen${t}(x: i32) -> i64 { x as i64 * 2 }\n`;
+      main += `  if widen${t}(${r.int(1, 20)}) > ${r.int(0, 9)} {\n    x0 += 1;\n  }\n`;
+    }
+  }
+  main += `  return x0;\n}\n`;
+  return sprinkleComment(r, s + main);
+}
+
+/** Tuples: nested destructuring, wildcards, and match arms over tuple scrutinees. */
+function genTupleProgram(r) {
+  let main = `fn main() -> i32 {\n  let mut x0 = 0;\n`;
+  const withStr = r.chance(0.5);
+  const inner = withStr ? `(${r.int(1, 9)}, "${r.pick(["a", "bcd"])}")` : `(${r.int(1, 9)}, ${r.int(1, 9)})`;
+  main += `  let t = (${r.int(0, 5)}, ${inner});\n`;
+  if (r.chance(0.6)) {
+    // Nested destructuring with every slot bound.
+    main += withStr
+      ? `  let (a, (b, c)) = t;\n  x0 += a + b + c.len();\n`
+      : `  let (a, (b, c)) = t;\n  x0 += a + b + c;\n`;
+  } else {
+    // A wildcard absorbs the nested slot.
+    main += `  let (a, _) = t;\n  x0 += a;\n`;
+  }
+  if (r.chance(0.5)) {
+    // match over a tuple scrutinee: a literal-headed arm, then bindings.
+    // `b` binds the inner tuple; its slots are read positionally.
+    const lit = r.int(0, 5);
+    main += withStr
+      ? `  let m = match t {\n    (${lit}, b) => b.1.len() + ${r.int(1, 4)},\n    (a, b) => a + b.1.len(),\n  };\n  x0 += m;\n`
+      : `  let m = match t {\n    (${lit}, b) => b.0 + ${r.int(1, 4)},\n    (a, b) => a + b.0,\n  };\n  x0 += m;\n`;
+  }
+  if (r.chance(0.4)) {
+    // Positional field reads on a fresh pair.
+    main += `  let pair = (${r.int(1, 9)}, ${r.int(1, 9)});\n  x0 += pair.0 * pair.1;\n`;
+  }
+  main += `  return x0;\n}\n`;
+  return sprinkleComment(r, main);
+}
+
+/** `as` casts between numeric types: truncate / saturate / clamp / wrap laws. */
+function genCastProgram(r) {
+  let main = `fn main() -> i32 {\n  let mut x0 = 0;\n`;
+  const pins = [
+    `  if 3.9 as i32 == 3 {\n    x0 += 1;\n  }\n`,
+    `  if 1.5e20 as i32 == 2147483647 {\n    x0 += 2;\n  }\n`,
+    `  if (0.0 - 1.5e20) as i32 == -2147483648 {\n    x0 += 4;\n  }\n`,
+    `  if 300.9 as byte == 255 {\n    x0 += 8;\n  }\n`,
+    `  if 5i32 as i64 == 5 {\n    x0 += 16;\n  }\n`,
+  ];
+  main += r.shuffle(pins).slice(0, r.int(2, pins.length)).join("");
+  // Free casts with random operands: values unpinned, run deterministic.
+  main += `  let w = ${r.int(100, 5000)} as i64;\n  if w > 10 {\n    x0 += w as i32;\n  }\n`;
+  main += `  let f = ${r.pick(["2.9", "7.8", "100.4", "-3.7"])} as i32;\n  x0 += f % 1000;\n`;
+  main += `  let g = ${r.pick(["12.75", "300.9", "0.5"])} as byte;\n  x0 += g as i32;\n`;
+  main += `  let ch = '${r.pick(["q", "A", "z"])}';\n  x0 += ch as i32 / 32;\n`;
+  main += `  let b: byte = ${r.int(0, 255)};\n  x0 += b as i32 % 251;\n`;
+  main += `  return x0;\n}\n`;
+  return sprinkleComment(r, main);
+}
+
+/**
+ * Collection literals and the Type.new() sugar: annotated and unannotated
+ * array literals (nested rows, [] under an annotation), map literals over
+ * one legal key type with last-wins duplicate keys, set literals with
+ * dedup and the one-element trailing comma, the four constructor spellings
+ * (Bytes.new with a runtime count), statement-leading brace blocks that
+ * must stay blocks, and a block-with-tail in expression position. Every
+ * row is homogeneous and every key hashable, so the program compiles; the
+ * JS mirror pins main() exactly.
+ */
+function genCollectionLiteralProgram(r) {
+  let main = `fn main() -> i32 {\n  let mut x0 = 0;\n`;
+  let x0 = 0;
+  // An array literal, annotated or not: the element sum is the mirror.
+  const elems = Array.from({ length: r.int(1, 4) }, () => r.int(0, 99));
+  if (r.chance(0.5)) {
+    main += `  let a: Array[i32] = [${elems.join(", ")}];\n`;
+  } else {
+    main += `  let a = [${elems.join(", ")}];\n`;
+  }
+  main += `  for v in a {\n    x0 += v;\n  }\n`;
+  x0 += elems.reduce((s, v) => s + v, 0);
+  // [] under an annotation: the empty array, appended to.
+  if (r.chance(0.5)) {
+    main += `  let empty: Array[string] = [];\n  empty.push("e");\n  x0 += empty.len();\n`;
+    x0 += 1;
+  }
+  // A nested array literal: cells plus one per row.
+  if (r.chance(0.5)) {
+    const rows = [Array.from({ length: r.int(1, 2) }, () => r.int(0, 9)),
+                  Array.from({ length: r.int(1, 2) }, () => r.int(0, 9))];
+    main += `  let grid: Array[Array[i32]] = [${rows.map((row) => `[${row.join(", ")}]`).join(", ")}];\n  for row in grid {\n    for cell in row {\n      x0 += cell;\n    }\n    x0 += 1;\n  }\n`;
+    for (const row of rows) x0 += row.reduce((s, v) => s + v, 0) + 1;
+  }
+  // A map literal over one legal key type; a small key space forces
+  // duplicate keys, and the mirror is last-wins with the first-seen slot.
+  // The mirror keys by the EMITTED literal, not the raw draw: bool folds
+  // k to its parity, so draws 0, 2 and 4 are one key (`true`) in rho and
+  // must be one key in the mirror too, or the len term overcounts.
+  const keyType = r.pick(["string", "i32", "i64", "bool", "byte", "char"]);
+  const keyLit = (k) => {
+    switch (keyType) {
+      case "string": return `"k${k}"`;
+      case "i32": return `${k}i32`;
+      case "i64": return `${k}i64`;
+      case "bool": return k % 2 === 0 ? "true" : "false";
+      case "byte": return `${k}byte`;
+      default: return `'${String.fromCharCode(97 + (k % 26))}'`;
+    }
+  };
+  const entries = Array.from({ length: r.int(1, 4) }, () => [r.int(0, 4), r.int(1, 99)]);
+  const seen = new Map();
+  for (const [k, v] of entries) seen.set(keyLit(k), v);
+  main += `  let m: Map[${keyType}, i32] = {${entries.map(([k, v]) => `${keyLit(k)}: ${v}`).join(", ")}};\n  x0 += m.len() * 10;\n`;
+  x0 += seen.size * 10;
+  const [lk, lv] = entries[entries.length - 1];
+  main += `  match m.get(${keyLit(lk)}) {\n    Some(v) => { x0 += v; }\n    None => { x0 += 1000; }\n  }\n`;
+  x0 += lv;
+  // A set literal: a small element space forces dedup; the one-element
+  // spelling keeps its trailing comma.
+  const setElems = Array.from({ length: r.int(1, 4) }, () => r.int(0, 3));
+  const unique = [...new Set(setElems)];
+  const setText = unique.length === 1 ? `{ ${unique[0]}, }` : `{${setElems.join(", ")}}`;
+  main += `  let s: Set[i32] = ${setText};\n  x0 += s.len();\n`;
+  x0 += unique.length;
+  // The constructor sugar, Bytes.new with a runtime count included.
+  if (r.chance(0.6)) {
+    const mult = r.int(2, 9);
+    const push = r.int(0, 9);
+    main += `  let a2: Array[i32] = Array.new();\n  a2.push(${push});\n  x0 += a2.len() * ${mult} + a2[0];\n`;
+    x0 += mult + push;
+    const cap = r.int(0, 40);
+    const byteVal = r.int(0, 255);
+    main += `  let buf: Bytes = Bytes.new(${cap});\n  buf.push(${byteVal});\n  x0 += buf.len() + buf[0] % 7;\n`;
+    x0 += 1 + (byteVal % 7);
+    main += `  let s2: Set[string] = Set.new();\n  s2.add("z");\n  x0 += s2.len();\n`;
+    x0 += 1;
+    const ik = r.int(1, 9);
+    main += `  let m2: Map[i64, i32] = Map.new();\n  m2.set(${ik}i64, ${r.int(1, 9)});\n  x0 += m2.len();\n`;
+    x0 += 1;
+  }
+  // Statement-leading braces stay blocks: a scoped binding never leaks.
+  if (r.chance(0.6)) {
+    const scoped = r.int(0, 99);
+    main += `  {\n    let scoped = ${scoped};\n    x0 += scoped;\n  }\n`;
+    x0 += scoped;
+  }
+  // A block with a tail in expression position: the tail is the value.
+  if (r.chance(0.4)) {
+    const tail = r.int(0, 9);
+    main += `  let bt = { ${tail} };\n  x0 += bt;\n`;
+    x0 += tail;
+  }
+  main += `  if x0 > 1000000 {\n    return 1;\n  }\n  return x0;\n}\n`;
+  return { src: sprinkleComment(r, main), expect: x0 };
+}
+
+/** `?` on Result values inside a `-> Result[..]` chain, unwrapped by match in main. */
+function genQuestionProgram(r) {
+  const stringErr = r.chance(0.4);
+  const errType = stringErr ? "string" : "Fail";
+  const k = r.int(2, 5);
+  const lim = r.int(5, 40);
+  let s = "";
+  if (stringErr) {
+    s += `fn step(n: i32) -> Result[i32, string] {\n  if n > ${lim} {\n    return Result::Err("too big");\n  }\n  Result::Ok(n * ${k} + 1)\n}\n`;
+  } else {
+    const withPayload = r.chance(0.5);
+    s += `enum Fail {\n  Bad,\n${withPayload ? "  Worse(i32),\n" : ""}}\n`;
+    s += `fn step(n: i32) -> Result[i32, Fail] {\n  if n > ${lim} {\n    return Result::Err(Fail::Bad);\n  }\n${withPayload ? `  if n < 0 {\n    return Result::Err(Fail::Worse(n));\n  }\n` : ""}  Result::Ok(n * ${k} + 1)\n}\n`;
+  }
+  const steps = r.int(2, 3);
+  s += `fn run(n: i32) -> Result[i32, ${errType}] {\n`;
+  const names = ["a", "b", "c"];
+  for (let i = 0; i < steps; i++) {
+    s += `  let ${names[i]} = step(${i === 0 ? "n" : names[i - 1]})?;\n`;
+  }
+  s += `  Result::Ok(${names.slice(0, steps).join(" + ")})\n}\n`;
+  const n0 = r.int(-4, 20);
+  const n1 = r.int(-4, 20);
+  let main = `fn main() -> i32 {\n  let v = match run(${n0}) {\n    Result::Ok(v) => v % 1000,\n    Result::Err(_) => -1,\n  };\n`;
+  main += `  let v2 = match run(${n1}) {\n    Result::Ok(v) => v % 1000,\n    Result::Err(_) => -2,\n  };\n  return v + v2;\n}\n`;
+  return sprinkleComment(r, s + main);
+}
+
+// ---------- bounds-shape generators ----------
+// The provable loop shapes of the bounds pass (packages/compiler/src/
+// bounds.ts): condition-length reads (`while k < a.len()`, the body reading
+// elements of exactly that array and provably changing no length),
+// descending walks (`let mut j = a.len() - 1; while j >= 0 { ...; j -= 1 }`),
+// and for-range over a length — over Array[i32] and Bytes, in both the
+// .get(k) spellings and the a[k] / a[k] = v index sugar. Every program is
+// emitted alongside a small JS mirror that applies the same operations to
+// plain JS arrays, so `expect` pins main()'s exact value (i32 wrap included),
+// and `elide` pins the pass's verdict: "all" when every loop in the program
+// is provable (every element access renamed to *_unchecked), "none" when the
+// one loop must be refused (every access keeps its check), "some" when the
+// program carries both a provable loop and a refused one. A broken proof or
+// a lost refusal fails the fuzz even when the values still agree.
+//
+// Terminating by construction: a provable body only reads (and, in
+// descending walks, writes in range), so no length changes under it; the
+// refusal shapes push into a DIFFERENT array, rebind the walked array to
+// another, or skip steps — never a push under the very length the condition
+// re-reads, which would not terminate.
+
+/** i32 arithmetic in the mirror: rho wraps, so every op ends in `| 0`. */
+const w32 = (v) => v | 0;
+
+/**
+ * Builds one array with unrolled literal pushes; the caller holds the
+ * returned `elems` as the mirror's exact contents. Bytes pushes > 255 ride
+ * the push mask, so the mirror stores `v & 255`. `digitVals` keeps the
+ * values in 0..9 for the `s = s * 10 + a[k]` fold shapes, whose magnitudes
+ * must stay far from the i32 wrap; other arrays mix non-negatives with the
+ * occasional negative. `n: 0` builds an empty array (both loop shapes must
+ * run vacuously over it).
+ */
+function boundsArrayBuild(r, emit, name, opts) {
+  const bytes = opts?.bytes === true;
+  const digitVals = opts?.digitVals === true;
+  const n = opts?.n ?? (r.chance(0.12) ? 0 : r.int(1, 7));
+  const elems = [];
+  emit(`let mut ${name}${bytes ? ": Bytes = Bytes.new()" : ": Array[i32] = Array.new()"};`);
+  for (let i = 0; i < n; i++) {
+    const v = bytes
+      ? (r.chance(0.85) ? r.int(0, 255) : r.int(256, 511)) // >255 rides the push mask
+      : digitVals
+        ? r.int(0, 9)
+        : r.chance(0.8) ? r.int(0, 200) : -r.int(1, 50);
+    elems.push(bytes ? v & 255 : v);
+    emit(`${name}.push(${v});`);
+  }
+  return { name, bytes, elems, n: elems.length };
+}
+
+/** The read spelling at one site: sugar or the method form, with Bytes widened. */
+function boundsRead(arr, counter, forceMethod) {
+  const base = forceMethod ? `${arr.name}.get(${counter})` : `${arr.name}[${counter}]`;
+  return arr.bytes ? `${base} as i32` : base;
+}
+
+/**
+ * One loop-body op list for a provable loop: each op carries `line` (emitted
+ * inside the loop, before the step) and `run` — its exact mirror step over
+ * the mirrored elements `e` at index `j`, updating `st.s` (the loop's
+ * checksum local). `digitFold` pins the whole body to the fold shape (the
+ * build values are then 0..9). Writes exist only for Array[i32] descending
+ * walks: index assignment is Array-only, and a condition-length body stays
+ * read-only by its shape's own contract. A length read in the body is
+ * allowed everywhere — it changes no length, so the proof keeps holding.
+ */
+function boundsBodyOps(r, arr, counter, s, withWrites, digitFold) {
+  const ops = [];
+  const read = (method) => boundsRead(arr, counter, method);
+  if (digitFold) {
+    ops.push({
+      line: `${s} = ${s} * 10 + ${read(r.chance(0.5))};`,
+      run: (e, j, st) => { st.s = w32(w32(Math.imul(st.s, 10)) + e[j]); },
+    });
+  } else if (withWrites && !arr.bytes && r.chance(0.35)) {
+    const bump = r.int(0, 5);
+    if (r.chance(0.5)) {
+      ops.push({
+        line: `${arr.name}[${counter}] = ${arr.name}[${counter}] * 2 + ${bump};`,
+        run: (e, j) => { e[j] = w32(Math.imul(e[j], 2) + bump); },
+      });
+    } else {
+      ops.push({
+        line: `${arr.name}[${counter}] += ${bump};`,
+        run: (e, j) => { e[j] = w32(e[j] + bump); },
+      });
+    }
+    ops.push({ line: `${s} += ${arr.name}[${counter}];`, run: (e, j, st) => { st.s = w32(st.s + e[j]); } });
+  } else {
+    switch (r.int(0, 4)) {
+      case 0:
+        ops.push({ line: `${s} += ${read(r.chance(0.5))};`, run: (e, j, st) => { st.s = w32(st.s + e[j]); } });
+        break;
+      case 1: {
+        const c = r.int(2, 5);
+        ops.push({
+          line: `${s} += ${read(r.chance(0.5))} * ${c};`,
+          run: (e, j, st) => { st.s = w32(st.s + Math.imul(e[j], c)); },
+        });
+        break;
+      }
+      case 2:
+        ops.push({
+          line: `${s} += ${read(r.chance(0.5))} + ${arr.name}.len();`,
+          run: (e, j, st) => { st.s = w32(w32(st.s + e[j]) + e.length); },
+        });
+        break;
+      case 3: {
+        const gate = r.int(0, 9);
+        ops.push({
+          line: `if ${read(r.chance(0.5))} > ${gate} {\n      ${s} += 1;\n    }`,
+          run: (e, j, st) => { if (e[j] > gate) st.s = w32(st.s + 1); },
+        });
+        break;
+      }
+      default: {
+        const off = r.int(0, 9);
+        ops.push({
+          line: `${s} += ${read(r.chance(0.5))} - ${off};`,
+          run: (e, j, st) => { st.s = w32(w32(st.s + e[j]) - off); },
+        });
+      }
+    }
+  }
+  return ops;
+}
+
+/** Folds the block's checksum local into x0, in the program and the mirror. */
+function boundsFoldX0(r, emit, s, sim, st) {
+  if (r.chance(0.5)) {
+    const c = r.int(2, 4);
+    emit(`x0 += ${s} * ${c};`);
+    sim.x0 = w32(sim.x0 + Math.imul(st.s, c));
+  } else {
+    emit(`x0 += ${s};`);
+    sim.x0 = w32(sim.x0 + st.s);
+  }
+}
+
+/**
+ * One provable block over one array: a condition-length read, a descending
+ * walk, or the for-range spelling. Emits the loop, advances the mirror
+ * exactly, and folds the block's checksum into `sim.x0`.
+ */
+function emitProvableBlock(r, emit, arr, t, sim, digitFold) {
+  const roll = r.f();
+  const kind = roll < 0.4 ? "condLen" : roll < 0.8 ? "descend" : "forRange";
+  const k = `k${t}`;
+  const j = `j${t}`;
+  const s = `s${t}`;
+
+  // for-range: the counting law's third spelling. Optionally an index-write
+  // before the read (Array only — example 26's shape); the mirror mutates
+  // the elements first, then sums, exactly as the loop does.
+  if (kind === "forRange") {
+    const writeBump = !arr.bytes && !digitFold && r.chance(0.4) ? r.int(0, 5) : undefined;
+    emit(`let mut ${s} = 0;`);
+    emit(`for ${k} in 0..${arr.name}.len() {`);
+    if (writeBump !== undefined) emit(`  ${arr.name}[${k}] = ${arr.name}[${k}] * 2 + ${writeBump};`);
+    emit(`  ${s} += ${arr.name}[${k}];`);
+    emit(`}`);
+    if (writeBump !== undefined) {
+      for (let i = 0; i < arr.elems.length; i++) arr.elems[i] = w32(Math.imul(arr.elems[i], 2) + writeBump);
+    }
+    boundsFoldX0(r, emit, s, sim, { s: arr.elems.reduce((acc, v) => w32(acc + v), 0) });
+    return;
+  }
+
+  let ops;
+  let visits; // the mirror's exact visit sequence: start, advance, end test
+  if (kind === "condLen") {
+    // Condition-length read: the length call sits in the condition itself —
+    // plain (`while k < a.len()`), computed (`k < a.len() - 1`), or mirrored
+    // (`a.len() > k`). The body reads exactly this array and changes no
+    // length, so the snapshot law holds.
+    const minusOne = r.chance(0.25);
+    const mirrored = !minusOne && r.chance(0.3);
+    const cond = minusOne
+      ? `${k} < ${arr.name}.len() - 1`
+      : mirrored
+        ? `${arr.name}.len() > ${k}`
+        : `${k} < ${arr.name}.len()`;
+    ops = boundsBodyOps(r, arr, k, s, false, digitFold);
+    emit(`let mut ${s} = 0;`);
+    emit(`let mut ${k} = 0;`);
+    emit(`while ${cond} {`);
+    for (const op of ops) emit(`  ${op.line}`);
+    emit(`  ${k} += 1;`);
+    emit(`}`);
+    visits = { from: 0, next: (i) => i + 1, done: (i) => i >= (minusOne ? arr.n - 1 : arr.n) };
+  } else {
+    // Descending walk: init from the length minus one (directly or via a
+    // snapshot local), a mirrored opening (`j >= lo` / `j > lo` / `lo <= j` /
+    // `lo < j`), the single -1 step (occasionally -2: entry values pass the
+    // check regardless of the step, so entry reads stay in range), reads and
+    // — Array only — in-range writes before the step.
+    const snapshot = r.chance(0.4);
+    if (snapshot) emit(`let n${t} = ${arr.name}.len();`);
+    const lo = r.int(0, 2);
+    const strict = r.chance(0.35);
+    const step = r.chance(0.75) ? 1 : 2;
+    const cond = r.chance(0.5)
+      ? `${j} ${strict ? ">" : ">="} ${lo}`
+      : `${lo} ${strict ? "<" : "<="} ${j}`;
+    ops = boundsBodyOps(r, arr, j, s, true, digitFold);
+    emit(`let mut ${s} = 0;`);
+    emit(`let mut ${j} = ${snapshot ? `n${t} - 1` : `${arr.name}.len() - 1`};`);
+    emit(`while ${cond} {`);
+    for (const op of ops) emit(`  ${op.line}`);
+    emit(`  ${j} -= ${step};`);
+    emit(`}`);
+    const floor = strict ? lo + 1 : lo;
+    visits = { from: arr.n - 1, next: (i) => i - step, done: (i) => i < floor };
+  }
+
+  // Mirror: replay the exact visit sequence through the ops, then fold s.
+  const st = { s: 0 };
+  for (let i = visits.from; !visits.done(i); i = visits.next(i)) {
+    for (const op of ops) op.run(arr.elems, i, st);
+  }
+  boundsFoldX0(r, emit, s, sim, st);
+}
+
+/**
+ * The provable-shape program: a build phase plus 1..2 provable blocks, each
+ * over its own array. Every element access in the program sits in a proven
+ * loop, so the whole module must rename (`elide: "all"`).
+ */
+function genBoundsProgram(r) {
+  let main = `fn main() -> i32 {\n  let mut x0 = 0;\n`;
+  const sim = { x0: 0 };
+  const emit = (line) => { main += `  ${line}\n`; };
+  const blocks = r.int(1, 2);
+  for (let t = 0; t < blocks; t++) {
+    const bytes = r.chance(0.25);
+    const digitFold = !bytes && r.chance(0.25);
+    const arr = boundsArrayBuild(r, emit, `a${t}`, { bytes, digitVals: digitFold });
+    emitProvableBlock(r, emit, arr, t, sim, digitFold);
+  }
+  main += `  return x0;\n}\n`;
+  return { src: sprinkleComment(r, main), expect: sim.x0, elide: "all" };
+}
+
+/**
+ * The refusal program: one loop that looks like the proven shapes but must
+ * bounce — a push into another array under a condition-length read, a
+ * rebinding of the walked array mid-body, or a skipped step under a
+ * condition length — optionally preceded by a provable loop over the same
+ * array (`elide: "some"`). The bounds pass must keep EVERY check in the
+ * refused loop while the program still runs and computes the mirror's value.
+ * The rebind variant never takes the provable prefix: the mid-body rebind
+ * puts a second write on the walked local, which would refuse the EARLIER
+ * loop's trace too (write counts are function-wide), and the verdict would
+ * quietly stop being "some".
+ */
+function genBoundsRefusalProgram(r) {
+  let main = `fn main() -> i32 {\n  let mut x0 = 0;\n`;
+  const sim = { x0: 0 };
+  const emit = (line) => { main += `  ${line}\n`; };
+  const variant = r.int(0, 2); // 0 push, 1 rebind, 2 step-skip
+  const mixed = variant !== 1 && r.chance(0.45);
+  const arr = boundsArrayBuild(r, emit, "a0", { n: r.int(1, 6) });
+  if (mixed) emitProvableBlock(r, emit, arr, 0, sim, false);
+  // Distinct local names for the refusal loop (t=5): sequential `let`
+  // declarations of the same name would be a scope error, not a shape.
+  const k = "k5";
+  const s = "s5";
+
+  if (variant === 0) {
+    // A push into ANOTHER array mid-body: the call is not a safe read on a
+    // tracked receiver, so the whole loop is refused — and still terminates,
+    // because the length the condition re-reads belongs to `a`, not `b`.
+    const b = boundsArrayBuild(r, emit, "b5", { n: 0 });
+    const pushVal = r.chance(0.5) ? k : String(r.int(0, 9));
+    emit(`let mut ${s} = 0;`);
+    emit(`let mut ${k} = 0;`);
+    emit(`while ${k} < a0.len() {`);
+    emit(`  ${s} += a0[${k}];`);
+    emit(`  ${b.name}.push(${pushVal});`);
+    emit(`  ${k} += 1;`);
+    emit(`}`);
+    const c = r.int(1, 3);
+    emit(`x0 += ${s} + ${b.name}.len() * ${c};`);
+    let sum = 0;
+    for (const v of arr.elems) sum = w32(sum + v);
+    sim.x0 = w32(sim.x0 + w32(sum + Math.imul(arr.n, c)));
+  } else if (variant === 1) {
+    // Rebinding the walked array mid-body: the condition keeps re-reading
+    // the CURRENT binding's length, so the loop still terminates and every
+    // read stays in range — but the local the proof would track is written
+    // twice, which refuses the loop.
+    const a2 = boundsArrayBuild(r, emit, "c5", { n: r.int(1, 5) });
+    emit(`let mut ${s} = 0;`);
+    emit(`let mut ${k} = 0;`);
+    emit(`while ${k} < a0.len() {`);
+    emit(`  ${s} += a0[${k}];`);
+    emit(`  a0 = ${a2.name};`);
+    emit(`  ${k} += 1;`);
+    emit(`}`);
+    emit(`x0 += ${s};`);
+    // Mirror: exactly the emitted semantics — read the current binding, then
+    // rebind, every iteration; the condition re-reads the current length.
+    let cur = arr.elems;
+    let sum = 0;
+    for (let i = 0; i < cur.length; i++) {
+      sum = w32(sum + cur[i]);
+      cur = a2.elems;
+    }
+    sim.x0 = w32(sim.x0 + sum);
+  } else {
+    // A step that skips: `k += 2` under a condition length. The bound is a
+    // length atom (symbolic), and a symbolic bound survives only a single
+    // ±1 step, so the loop keeps its checks even though every read is in
+    // range at runtime.
+    emit(`let mut ${s} = 0;`);
+    emit(`let mut ${k} = 0;`);
+    emit(`while ${k} < a0.len() {`);
+    emit(`  ${s} += a0[${k}];`);
+    emit(`  ${k} += 2;`);
+    emit(`}`);
+    emit(`x0 += ${s};`);
+    let sum = 0;
+    for (let i = 0; i < arr.elems.length; i += 2) sum = w32(sum + arr.elems[i]);
+    sim.x0 = w32(sim.x0 + sum);
+  }
+  main += `  return x0;\n}\n`;
+  return { src: sprinkleComment(r, main), expect: sim.x0, elide: mixed ? "some" : "none" };
+}
+
+/**
+ * Deferred initialization (`let x: T;`): the declare-then-assign shapes the
+ * definite-assignment rules accept — straight line, both join branches
+ * assigning, `let mut` reassigned, an assignment inside a loop body read
+ * there, a branch that always returns contributing nothing to the join,
+ * heap-typed bindings (string/Array) null between declare and assign, and a
+ * closure capturing the binding after its assignment. Every read sits on a
+ * provably-assigned path, so the program compiles; the JS mirror pins main()
+ * exactly.
+ */
+function genDeferredInitProgram(r) {
+  let main = `fn main() -> i32 {\n  let mut x0 = 0;\n`;
+  let x0 = 0;
+  // Straight line: declare, assign exactly once, read.
+  const a = r.int(1, 50);
+  main += `  let d1: i32;\n  d1 = ${a};\n  x0 += d1;\n`;
+  x0 += a;
+  // Both join branches assign, so the binding is definite after the if.
+  const b = r.int(1, 9);
+  const c = r.int(1, 9);
+  main += `  let d2: i32;\n  if ${b} > ${c} {\n    d2 = ${b};\n  } else {\n    d2 = ${c};\n  }\n  x0 += d2 * 2;\n`;
+  x0 += Math.max(b, c) * 2;
+  // A `let mut` deferred binding takes any number of assignments.
+  const v1 = r.int(1, 20);
+  const v2 = r.int(1, 20);
+  main += `  let mut d3: i32;\n  d3 = ${v1};\n  x0 += d3;\n  d3 = ${v2};\n  x0 += d3;\n`;
+  x0 += v1 + v2;
+  // A loop-body assignment is never definite at the loop's exit, so the
+  // only reads sit inside the body, after the assignment.
+  const n = r.int(0, 4);
+  main += `  let d4: i32;\n  let mut k = 0;\n  while k < ${n} {\n    d4 = k * 2;\n    x0 += d4;\n    k += 1;\n  }\n`;
+  for (let kk = 0; kk < n; kk++) x0 += kk * 2;
+  // A branch that always returns contributes nothing to the join: the
+  // guard literal can never fire, so the else's assignment is the value.
+  const v5 = r.int(1, 9);
+  main += `  let d5: i32;\n  if ${r.int(1, 9)} > 1000 {\n    return 9;\n  } else {\n    d5 = ${v5};\n  }\n  x0 += d5;\n`;
+  x0 += v5;
+  // Heap-typed deferrals: the binding holds null between declare and
+  // assign, exercising the never-assigned release path at scope exit.
+  const str = r.pick(["a", "bb", "ccc"]);
+  main += `  let s1: string;\n  s1 = "${str}";\n  x0 += s1.len();\n`;
+  x0 += str.length;
+  const push = r.int(0, 9);
+  main += `  let arr: Array[i32];\n  arr = Array.new();\n  arr.push(${push});\n  x0 += arr.len() * 10 + arr[0];\n`;
+  x0 += 10 + push;
+  // A closure capturing the binding AFTER its assignment copies a value;
+  // capturing before it would be the refused shape (never emitted here).
+  const dcv = r.int(1, 9);
+  main += `  let d7: i32;\n  d7 = ${dcv};\n  let h = fn(p: i32) -> i32 {\n    return p + d7;\n  };\n  x0 += h(1);\n`;
+  x0 += dcv + 1;
+  // Deferred-init lets inside NESTED blocks: an if-branch declares, assigns
+  // and reads before the branch ends, and a for-loop body re-declares the
+  // same-named binding per iteration (each iteration assigns before it
+  // reads).
+  const dnv = r.int(1, 20);
+  main += `  if 1 == 1 {\n    let d8: i32;\n    d8 = ${dnv};\n    x0 += d8 * 3;\n  }\n`;
+  x0 += dnv * 3;
+  const dnl = r.int(1, 4);
+  let loopSum = 0;
+  for (let i = 0; i < dnl; i++) loopSum += i * 5 + 1;
+  main += `  for i in 0..${dnl} {\n    let d9: i32;\n    d9 = i * 5 + 1;\n    x0 += d9;\n  }\n`;
+  x0 += loopSum;
+  // A nested block shadowing a deferred name from the outer scope: the
+  // inner declare-assign-read pair must not touch the outer binding.
+  const outerV = r.int(1, 15);
+  const innerV = r.int(1, 15);
+  main += `  let dsh: i32;\n  dsh = ${outerV};\n  if 2 > 1 {\n    let dsh: i32;\n    dsh = ${innerV};\n    x0 += dsh;\n  }\n  x0 += dsh;\n`;
+  x0 += innerV + outerV;
+  main += `  return x0;\n}\n`;
+  return { src: sprinkleComment(r, main), expect: x0 };
+}
+
+/**
+ * Loop labels: `name:` before `while`/`for`, with `break name;` leaving the
+ * labeled loop from any nesting depth, `continue name;` restarting it,
+ * and two sibling loops sharing one label name (legal; a same-named loop
+ * nested inside another is the refused shape, never emitted here). Every
+ * loop is range- or counter-bounded, so termination is by construction;
+ * the JS mirror folds the same control flow and pins main() exactly.
+ */
+function genLabeledLoopProgram(r) {
+  let main = `fn main() -> i32 {\n  let mut x0 = 0;\n`;
+  let x0 = 0;
+  // break outer from a doubly nested for, at a data-dependent point.
+  const n = r.int(2, 5);
+  const m = r.int(2, 5);
+  const target = r.int(0, n * m - 1);
+  main += `  let mut hit = -1;\n  outer: for i in 0..${n} {\n    for j in 0..${m} {\n      if i * ${m} + j == ${target} {\n        hit = i * 10 + j;\n        break outer;\n      }\n    }\n  }\n  x0 += hit;\n`;
+  x0 += Math.floor(target / m) * 10 + (target % m);
+  // continue outer skips the rest of the labeled iteration.
+  const skipMod = r.pick([2, 3]);
+  let sum = 0;
+  for (let i = 0; i < 5; i++) {
+    if (i % skipMod === 1) continue;
+    sum += i * 10 + i;
+  }
+  main += `  let mut sum = 0;\n  rows: for i in 0..5 {\n    if i % ${skipMod} == 1 {\n      continue rows;\n    }\n    sum += i * 10 + i;\n  }\n  x0 += sum;\n`;
+  x0 += sum;
+  // A labeled while: continue on the label skips the step-guarded body,
+  // break on the label leaves early; the mirror folds the same loop.
+  const lim = r.int(6, 12);
+  let w = 0;
+  let acc = 0;
+  while (w < lim) {
+    w += 1;
+    if (w % 3 === 0) continue;
+    acc += w;
+    if (acc > 40) break;
+  }
+  main += `  let mut w2 = 0;\n  let mut acc = 0;\n  top: while w2 < ${lim} {\n    w2 += 1;\n    if w2 % 3 == 0 {\n      continue top;\n    }\n    acc += w2;\n    if acc > 40 {\n      break top;\n    }\n  }\n  x0 += acc * 100 + w2;\n`;
+  x0 += acc * 100 + w;
+  // Two sibling loops sharing a label name.
+  const s1 = r.int(1, 4);
+  const s2 = r.int(1, 4);
+  const dupSum = (s1 * (s1 + 1)) / 2 + (s2 * (s2 + 1)) / 2;
+  main += `  let mut dup = 0;\n  twin: for i in 0..${s1} {\n    dup += i + 1;\n  }\n  twin: for j in 0..${s2} {\n    dup += j + 1;\n  }\n  x0 += dup;\n`;
+  x0 += dupSum;
+  main += `  return x0;\n}\n`;
+  return { src: sprinkleComment(r, main), expect: x0 };
+}
+
+/**
+ * Function overload sets: two `fn`s of one name resolved at compile time.
+ * Arity picks a member and the literal re-infers under the lone candidate;
+ * exact parameter types pick between i32 and string; a cast steers to the
+ * i64 member while an array literal re-infers under Array[i32]; suffixed
+ * byte/i64 literals separate a same-arity numeric set (an unsuffixed one
+ * would be the ambiguous refusal, never emitted here). Every member returns
+ * a distinct value band, so main()'s mirror pins WHICH member each call
+ * resolved to, not just that something ran.
+ */
+function genOverloadProgram(r) {
+  let s = "";
+  let main = `fn main() -> i32 {\n  let mut x0 = 0;\n`;
+  let x0 = 0;
+  // Arity picks the member; the unsuffixed literal re-infers per candidate
+  // and only the lone arity-matching one accepts it.
+  const g1 = r.int(10, 19);
+  const g2 = r.int(20, 29);
+  s += `fn g(a: i32) -> i32 {\n  ${g1}\n}\nfn g(a: i32, b: i32) -> i32 {\n  ${g2}\n}\n`;
+  const p1 = r.int(0, 99);
+  const p2 = r.int(0, 99);
+  main += `  x0 += g(${p1}) + g(${p1}, ${p2});\n`;
+  x0 += g1 + g2;
+  // Exact parameter types: the integer re-infers to i32 only, the string
+  // literal matches the string member exactly.
+  const f1 = r.int(30, 39);
+  const f2 = r.int(40, 49);
+  const word = r.pick(["a", "bcd", "xy"]);
+  s += `fn f(a: i32) -> i32 {\n  ${f1}\n}\nfn f(a: string) -> i32 {\n  ${f2}\n}\n`;
+  main += `  x0 += f(${r.int(1, 99)}) + f("${word}");\n`;
+  x0 += f1 + f2;
+  // A cast steers to the i64 member; an array literal re-infers under the
+  // Array[i32] candidate; a second cast call re-proves the i64 pick.
+  const h1 = r.int(50, 59);
+  const h2 = r.int(60, 69);
+  const elems = [r.int(0, 9), r.int(0, 9)];
+  s += `fn h(a: i64) -> i32 {\n  ${h1}\n}\nfn h(a: Array[i32]) -> i32 {\n  ${h2}\n}\n`;
+  main += `  x0 += h(${r.int(1, 9)}i64) + h([${elems.join(", ")}]) + h(1 as i64);\n`;
+  x0 += h1 + h2 + h1;
+  // Same arity, byte vs i64: the suffixes pick; unsuffixed would be the
+  // ambiguity refusal (not emitted — the claimcheck DIAG probes own it).
+  const k1 = r.int(70, 79);
+  const k2 = r.int(80, 89);
+  const bv = r.int(0, 255);
+  const lv = r.int(1, 9);
+  s += `fn k(a: byte) -> i32 {\n  ${k1}\n}\nfn k(a: i64) -> i32 {\n  ${k2}\n}\n`;
+  main += `  x0 += k(${bv}byte) + k(${lv}i64);\n`;
+  x0 += k1 + k2;
+  main += `  return x0;\n}\n`;
+  return { src: sprinkleComment(r, s + main), expect: x0 };
+}
+
+// ---------- deepened new-surface generators ----------
+// One focused generator per surface the 2025-2026 language growth added that
+// the earlier generators never spelled. Every shape below was verified
+// against the real checker before being emitted (a rejected seed is wasted
+// budget), and each program carries a JS mirror pinning main() exactly.
+// Verified laws the generators respect:
+//   - `if let` needs a REFUTABLE pattern (a `..` rest or an all-fields struct
+//     pattern is refused — bind with `let` instead), so struct patterns here
+//     always carry one literal field; the else may be a block, a plain `else
+//     if`, or another `else if let`; the no-else form is unit and is only
+//     emitted where the next token cannot continue the expression.
+//   - `while let` re-evaluates the expression every pass; the terminating
+//     shapes here reassign the Option local inside the body or walk charAt
+//     with an index the body advances. Labels apply exactly as on `while`.
+//   - `?` propagates Result ONLY (Option `?` is refused), and a Result main's
+//     Ok value is what the entry point returns — every generated main keeps
+//     its inputs inside step's Ok corridor by construction.
+//   - `unwrapOr`/`isSome`/`isNone`/`isOk`/`isErr` keep the receiver; `map`/
+//     `mapErr`/`andThen` take a closure or a first-class fn and rebuild the
+//     enum; `andThen` must return the SAME builtin enum.
+//   - struct update `P { x: 7, ..base }` takes any subset of fields in any
+//     order and copies the rest field-wise from a base read, never consumed
+//     (a later write to the base leaves the update untouched — pinned in the
+//     mirror); `P { ..base }` needs an annotation or explicit args when the
+//     struct is generic.
+//   - `'c' as string` builds the scalar's UTF-8 bytes; `s += c` appends a
+//     bare char in place (`s + c` is refused, never emitted).
+//   - a user variant named Some/None/Ok/Err shadows the built-ins for bare
+//     ctor spelling ONLY inside its own unit (there Option::Some carries the
+//     builtin; expected type cannot bring the bare name back); foreign units
+//     keep bare = builtin and must qualify the foreign enum's own variants.
+
+/** `if let` / `else if let` chains: expression chains, statement sites, refutable struct and tuple patterns, nested Some. */
+function genIfLetProgram(r) {
+  let s = "";
+  let main = `fn main() -> i32 {\n  let mut x0 = 0;\n`;
+  let x0 = 0;
+  // Site A (always): the flat chain over an Option and a Result scrutinee.
+  const someVal = r.int(1, 9);
+  const optSome = r.chance(0.6);
+  const okVal = r.int(10, 40);
+  const resOk = r.chance(0.5);
+  const midBool = r.chance(0.35);
+  const m1 = r.int(2, 5);
+  const midC = r.int(20, 29);
+  main += `  let oA: Option[i32] = ${optSome ? `Some(${someVal})` : "None"};\n`;
+  main += `  let rA: Result[i32, string] = ${resOk ? `Result::Ok(${okVal})` : 'Result::Err("gone")'};\n`;
+  main += `  let vA = if let Some(x) = oA {\n    x * ${m1} + 1\n  } else if let Ok(y) = rA {\n    y\n`;
+  if (midBool) {
+    main += `  } else if ${r.int(30, 40)} > ${r.int(1, 29)} {\n    ${midC}\n`;
+    main += `  } else {\n    7\n  };\n`;
+    x0 += optSome ? someVal * m1 + 1 : resOk ? okVal : midC;
+  } else {
+    main += `  } else {\n    7\n  };\n`;
+    x0 += optSome ? someVal * m1 + 1 : resOk ? okVal : 7;
+  }
+  main += `  x0 += vA;\n`;
+  // Sites B..F: two to four of the smaller shapes, unique names per site.
+  const sites = r.shuffle(["stmt", "struct", "tuple", "nested", "charAt"]).slice(0, r.int(2, 4));
+  const structSite = sites.includes("struct");
+  if (structSite) s += `struct SP {\n  x: i32,\n  y: i32,\n}\n`;
+  for (const site of sites) {
+    if (site === "stmt") {
+      // The no-else form is unit; the next line starts with `x0`, which
+      // cannot continue the expression, so no semicolon is needed.
+      const k = r.int(3, 12);
+      main += `  let oB: Option[i32] = Some(${k});\n`;
+      main += `  if let Some(x) = oB {\n    x0 += x * 3;\n  }\n`;
+      x0 += k * 3;
+    } else if (site === "struct") {
+      const ax = r.int(1, 5);
+      const by = r.int(6, 20);
+      main += `  let pC = SP { x: ${ax}, y: ${by} };\n`;
+      main += `  if let SP { x: ${ax}, y } = pC {\n    x0 += y * 10;\n  } else {\n    x0 += 1;\n  }\n`;
+      x0 += by * 10;
+    } else if (site === "tuple") {
+      const lit = r.int(0, 6);
+      main += `  let tD = (${lit}, Some("ab"));\n`;
+      main += `  if let (${lit}, Some(sD)) = tD {\n    x0 += sD.len() * 5;\n  } else {\n    x0 += 2;\n  }\n`;
+      x0 += 10;
+    } else if (site === "nested") {
+      const k = r.int(2, 8);
+      const innerSome = r.chance(0.7);
+      main += `  let ooE: Option[Option[i32]] = ${innerSome ? `Some(Some(${k}))` : "Some(None)"};\n`;
+      main += `  if let Some(innerE) = ooE {\n    if let Some(xE) = innerE {\n      x0 += xE * 4;\n    } else {\n      x0 += 1;\n    }\n  } else {\n    x0 += 2;\n  }\n`;
+      x0 += innerSome ? k * 4 : 1;
+    } else {
+      const word = r.pick(["Zq", "ab9", "Q7", "moon"]);
+      const idx = r.int(0, word.length - 1);
+      const code = word.charCodeAt(idx);
+      main += `  if let Some(cF) = "${word}".charAt(${idx}) {\n    x0 += cF as i32 / 8;\n  } else {\n    x0 += 3;\n  }\n`;
+      x0 += Math.floor(code / 8);
+    }
+  }
+  main += `  return x0;\n}\n`;
+  return { src: sprinkleComment(r, s + main), expect: x0 };
+}
+
+/** `while let`: Option-local drains, labeled charAt walks, and a labeled for carrying a while let that breaks the outer label. */
+function genWhileLetProgram(r) {
+  let main = `fn main() -> i32 {\n  let mut x0 = 0;\n`;
+  let x0 = 0;
+  const sites = r.shuffle(["drain", "walk", "nest"]).slice(0, r.int(1, 3));
+  for (let t = 0; t < sites.length; t++) {
+    const site = sites[t];
+    if (site === "drain") {
+      const k = r.int(1, 6);
+      main += `  let mut o${t}: Option[i32] = Some(${k});\n  let mut s${t} = 0;\n`;
+      main += `  while let Some(v${t}) = o${t} {\n    s${t} += v${t};\n    o${t} = if v${t} > 1 { Some(v${t} - 1) } else { None };\n  }\n`;
+      main += `  x0 += s${t};\n`;
+      x0 += (k * (k + 1)) / 2;
+    } else if (site === "walk") {
+      const word = r.pick(["abXcd", "rho", "aXb", "Xq", "moor"]);
+      const skipA = word.includes("a");
+      const breakX = word.includes("X");
+      let walkSum = 0;
+      let stop = word.length;
+      for (let i = 0; i < word.length; i++) {
+        const ch = word[i];
+        if (breakX && ch === "X") {
+          stop = i + 1;
+          break;
+        }
+        if (skipA && ch === "a") continue;
+        walkSum += Math.floor(word.charCodeAt(i) / 16);
+      }
+      main += `  let mut i${t} = 0;\n  let mut s${t} = 0;\n`;
+      main += `  walk${t}: while let Some(c${t}) = "${word}".charAt(i${t}) {\n    i${t} += 1;\n`;
+      if (breakX) main += `    if c${t} == 'X' {\n      break walk${t};\n    }\n`;
+      if (skipA) main += `    if c${t} == 'a' {\n      continue walk${t};\n    }\n`;
+      main += `    s${t} += c${t} as i32 / 16;\n  }\n`;
+      main += `  x0 += s${t} * 10 + i${t};\n`;
+      x0 += walkSum * 10 + stop;
+    } else {
+      // A labeled for whose body drains an Option local; a data-dependent
+      // break on the outer label leaves both loops early.
+      const n0 = r.int(2, 3);
+      const guard = r.chance(0.5);
+      let hits = 0;
+      outer: for (let i = 0; i < n0; i++) {
+        let o = 2;
+        for (;;) {
+          if (guard && o === 1 && i === 1) break outer;
+          hits += o;
+          o -= 1;
+          if (o < 0) break;
+        }
+        hits += 100;
+      }
+      main += `  let mut hits${t} = 0;\n`;
+      main += `  outer${t}: for i${t} in 0..${n0} {\n`;
+      main += `    let mut o${t}: Option[i32] = Some(2);\n`;
+      main += `    while let Some(w${t}) = o${t} {\n`;
+      if (guard) main += `      if w${t} == 1 && i${t} == 1 {\n        break outer${t};\n      }\n`;
+      main += `      hits${t} += w${t};\n`;
+      main += `      o${t} = if w${t} > 0 { Some(w${t} - 1) } else { None };\n`;
+      main += `    }\n`;
+      main += `    hits${t} += 100;\n`;
+      main += `  }\n`;
+      main += `  x0 += hits${t};\n`;
+      x0 += hits;
+    }
+  }
+  main += `  return x0;\n}\n`;
+  return { src: sprinkleComment(r, main), expect: x0 };
+}
+
+/** `main -> Result[T, E]` as one `?` chain: helper steps, a loop of `?`, and an optional `if let Ok` tail — Ok by construction. */
+function genResultMainProgram(r) {
+  const stringErr = r.chance(0.6);
+  const errType = stringErr ? "string" : "Fail";
+  const k = r.int(2, 5);
+  // step's Ok corridor must cover every input main feeds it — the `?` chain
+  // AND the `if let Ok` tail's step(t), where t itself can reach
+  // 612 + 3*2566 + k*t — so the lim sits an order of magnitude above the
+  // worst case; the Err arms exist and are checked, never run.
+  const lim = r.int(12000, 40000);
+  const floor = -(r.int(0, 8));
+  let s = "";
+  if (stringErr) {
+    s += `fn step(n: i32) -> Result[i32, string] {\n  if n > ${lim} {\n    return Result::Err("too big");\n  }\n  if n < ${floor} {\n    return Result::Err("too small");\n  }\n  Result::Ok(n * ${k} + 1)\n}\n`;
+  } else {
+    s += `enum Fail {\n  Bad,\n  Worse(i32),\n}\n`;
+    s += `fn step(n: i32) -> Result[i32, Fail] {\n  if n > ${lim} {\n    return Result::Err(Fail::Bad);\n  }\n  if n < ${floor} {\n    return Result::Err(Fail::Worse(n));\n  }\n  Result::Ok(n * ${k} + 1)\n}\n`;
+  }
+  const n0 = r.int(1, 20);
+  const a = n0 * k + 1;
+  const b = (a + 1) * k + 1;
+  const loopN = r.int(0, 3);
+  const withIfLet = r.chance(0.5);
+  let t = a + b;
+  for (let i = 0; i < loopN; i++) t += (b + i) * k + 1;
+  s += `fn main() -> Result[i32, ${errType}] {\n`;
+  s += `  let a = step(${n0})?;\n`;
+  s += `  let b = step(a + 1)?;\n`;
+  s += `  let mut t = a + b;\n`;
+  if (loopN > 0) s += `  for i in 0..${loopN} {\n    t += step(b + i)?;\n  }\n`;
+  let ifLetAdd = 0;
+  if (withIfLet) {
+    ifLetAdd = (t * k + 1) % 1000;
+    s += `  if let Ok(v) = step(t) {\n    t += v % 1000;\n  }\n`;
+  }
+  s += `  Result::Ok(t)\n}\n`;
+  return { src: sprinkleComment(r, s), expect: t + ifLetAdd };
+}
+
+/** Option/Result builtin method chains: isSome/isOk tests, unwrapOr, map over a closure or a first-class fn, mapErr, andThen — from locals, constructors and Map.get receivers. */
+function genOptMethodsProgram(r) {
+  let main = `fn main() -> i32 {\n  let mut x0 = 0;\n`;
+  let x0 = 0;
+  const k = r.int(1, 9);
+  const present = r.chance(0.6);
+  main += `  let oInt: Option[i32] = ${present ? `Some(${k})` : "None"};\n`;
+  const sitePool = r.shuffle(["unwrap", "mapCtor", "andThenOpt", "resultOk", "mapErr", "andThenRes", "mapGet", "strOpt", "flags"]).slice(0, r.int(3, 5));
+  for (const site of sitePool) {
+    if (site === "unwrap") {
+      const fb = r.int(20, 30);
+      main += `  x0 += oInt.unwrapOr(${fb});\n`;
+      x0 += present ? k : fb;
+    } else if (site === "mapCtor") {
+      const v = k + 2;
+      main += `  x0 += Some(${v}).map(fn(x: i32) -> i32 { x * 2 + 1 }).unwrapOr(0);\n`;
+      x0 += v * 2 + 1;
+    } else if (site === "andThenOpt") {
+      const t3 = r.int(2, 12);
+      main += `  x0 += Some(${k}).andThen(fn(x: i32) -> Option[i32] { if x > ${t3} { Some(x * 10) } else { None } }).unwrapOr(0);\n`;
+      x0 += k > t3 ? k * 10 : 0;
+    } else if (site === "resultOk") {
+      const ok = r.chance(0.5);
+      const k2 = r.int(1, 9);
+      main += `  let rInt: Result[i32, string] = ${ok ? `Result::Ok(${k2})` : 'Result::Err("msg")'};\n`;
+      main += `  if rInt.isOk() {\n    x0 += rInt.unwrapOr(0) * 10;\n  } else {\n    x0 += 7;\n  }\n`;
+      x0 += ok ? k2 * 10 : 7;
+    } else if (site === "mapErr") {
+      // The receiver is a typed local: a bare `Result::Ok(k)` spells no E,
+      // and the chained mapErr fns cannot infer it. The remapped payload is
+      // observed through a match, not unwrapOr — on an Err, unwrapOr answers
+      // the FALLBACK and the remap would stay unobservable.
+      const ok = r.chance(0.4);
+      const word = r.pick(["abc", "oops", "z"]);
+      const k4 = r.int(2, 8);
+      main += `  let rErr: Result[i32, string] = ${ok ? `Result::Ok(${k4})` : `Result::Err("${word}")`};\n`;
+      main += `  x0 += match rErr.mapErr(fn(e: string) -> i32 { e.len() }).mapErr(fn(n: i32) -> i32 { n * 3 }) {\n    Result::Ok(v) => v,\n    Result::Err(code) => code,\n  };\n`;
+      x0 += ok ? k4 : word.length * 3;
+    } else if (site === "andThenRes") {
+      const t6 = r.int(3, 12);
+      main += `  x0 += Result::Ok(${k}).andThen(fn(x: i32) -> Result[i32, string] { if x > ${t6} { Result::Ok(x + 1) } else { Result::Err("small") } }).unwrapOr(0);\n`;
+      x0 += k > t6 ? k + 1 : 0;
+    } else if (site === "mapGet") {
+      const has = r.chance(0.6);
+      const f7 = r.int(11, 19);
+      main += `  let mOpt: Map[string, i32] = Map.new();\n`;
+      if (has) main += `  mOpt.set("k", ${k});\n`;
+      main += `  x0 += mOpt.get("k").map(fn(v: i32) -> i32 { v + 3 }).unwrapOr(${f7});\n`;
+      x0 += has ? k + 3 : f7;
+    } else if (site === "strOpt") {
+      const has = r.chance(0.5);
+      main += `  let sOpt: Option[string] = ${has ? 'Some("ab")' : "None"};\n`;
+      main += `  x0 += sOpt.unwrapOr("wxyz").len();\n`;
+      x0 += has ? 2 : 4;
+    } else {
+      const kind = r.pick(["isNone", "isErr"]);
+      if (kind === "isNone") {
+        main += `  if oInt.isNone() {\n    x0 += 31;\n  }\n`;
+        x0 += !present ? 31 : 0;
+      } else {
+        main += `  if Result::Err("no").isErr() {\n    x0 += 41;\n  }\n`;
+        x0 += 41;
+      }
+    }
+  }
+  // A first-class fn through map: the bare function name as the argument.
+  if (r.chance(0.4)) {
+    const d1 = r.int(3, 7);
+    main = `fn dbl(x: i32) -> i32 {\n  x * 2\n}\n` + main;
+    main += `  x0 += Some(${d1}).map(dbl).unwrapOr(0);\n`;
+    x0 += d1 * 2;
+  }
+  main += `  return x0;\n}\n`;
+  return { src: sprinkleComment(r, main), expect: x0 };
+}
+
+/** Struct update `..base`: subset overrides in any order, base-only copies, a base-as-call, the copy law under a later base write, and the generic spellings. */
+function genStructUpdateProgram(r) {
+  let s = "";
+  let main = `fn main() -> i32 {\n  let mut x0 = 0;\n`;
+  let x0 = 0;
+  const withStr = r.chance(0.7);
+  const bx = r.int(1, 9);
+  const by = r.int(10, 19);
+  const bs = r.pick(["ab", "wheel"]);
+  if (withStr) s += `struct P {\n  x: i32,\n  y: i32,\n  s: string,\n}\n`;
+  else s += `struct P {\n  x: i32,\n  y: i32,\n}\n`;
+  main += `  let base = P { x: ${bx}, y: ${by}${withStr ? `, s: "${bs}"` : ""} };\n`;
+  // 1-2 override fields in random order; the rest copy field-wise.
+  const fieldNames = withStr ? ["x", "y", "s"] : ["x", "y"];
+  const listed = r.shuffle([...fieldNames]).slice(0, r.int(1, 2));
+  const ovX = r.int(20, 29);
+  const ovY = r.int(30, 39);
+  const ovS = r.pick(["z", "long"]);
+  const valOf = (n) => (n === "x" ? String(ovX) : n === "y" ? String(ovY) : `"${ovS}"`);
+  main += `  let u1 = P { ${listed.map((n) => `${n}: ${valOf(n)}`).join(", ")}, ..base };\n`;
+  const u1x = listed.includes("x") ? ovX : bx;
+  const u1y = listed.includes("y") ? ovY : by;
+  const u1sLen = (listed.includes("s") ? ovS : bs).length;
+  main += `  x0 += u1.x * 1000 + u1.y * 10${withStr ? ` + u1.s.len()` : ""};\n`;
+  x0 += u1x * 1000 + u1y * 10 + (withStr ? u1sLen : 0);
+  // Base-only: the plain field-wise copy.
+  main += `  let u2 = P { ..u1 };\n  x0 += u2.x * 7 + u2.y;\n`;
+  x0 += u1x * 7 + u1y;
+  // The copy law: a later write to the base leaves earlier updates untouched.
+  if (r.chance(0.5)) {
+    main += `  let mut mb = P { x: 1, y: 2${withStr ? `, s: "hey"` : ""} };\n`;
+    main += `  let u3 = P { x: 4, ..mb };\n`;
+    main += `  mb.y += 10;\n`;
+    if (withStr) main += `  mb.s += "!";\n`;
+    main += `  x0 += u3.x * 5 + u3.y${withStr ? ` + u3.s.len()` : ""};\n`;
+    x0 += 4 * 5 + 2 + (withStr ? 3 : 0);
+  }
+  // The base may be a call result.
+  if (r.chance(0.4)) {
+    const mkx = r.int(3, 6);
+    s += `fn mkP() -> P {\n  P { x: ${mkx}, y: 6${withStr ? `, s: "mk"` : ""} }\n}\n`;
+    main += `  let u4 = P { x: 8, ..mkP() };\n  x0 += u4.x + u4.y;\n`;
+    x0 += 8 + 6;
+  }
+  // The generic spellings: explicit args when listed, annotation when base-only.
+  if (r.chance(0.4)) {
+    s += `struct G[T] {\n  a: T,\n  b: T,\n}\n`;
+    const gw = r.pick(["p", "abc"]);
+    main += `  let g = G { a: 1, b: 2 };\n  let gu = G[i32] { a: 9, ..g };\n`;
+    main += `  let gs: G[string] = G { a: "${gw}", b: "qq" };\n  let gsu: G[string] = G { ..gs };\n`;
+    main += `  x0 += gu.a * 10 + gu.b + gsu.b.len();\n`;
+    x0 += 92 + 2;
+  }
+  main += `  return x0;\n}\n`;
+  return { src: sprinkleComment(r, s + main), expect: x0 };
+}
+
+/** `char as string` and `s += c`: UTF-8 byte laws for ASCII, 2-byte and astral scalars, with a loop of appends. */
+function genCharStringProgram(r) {
+  let main = `fn main() -> i32 {\n  let mut x0 = 0;\n`;
+  let x0 = 0;
+  const c1 = r.pick(["x", "q", "A"]);
+  const wide = r.chance(0.6);
+  main += `  let c1 = '${c1}';\n`;
+  main += `  let t = c1 as string;\n  x0 += t.len();\n`;
+  x0 += 1;
+  if (wide) {
+    main += `  let c2 = 'é';\n`;
+    main += `  let u = c2 as string;\n  x0 += u.len() * 10;\n`;
+    x0 += 20;
+  }
+  main += `  let mut s = "a";\n  s += c1;\n`;
+  let sLen = 1 + 1;
+  const iters = r.int(1, 3);
+  main += `  for i in 0..${iters} {\n    s += c1;\n  }\n`;
+  sLen += iters;
+  if (wide) {
+    main += `  s += c2;\n`;
+    sLen += 2;
+  }
+  main += `  x0 += s.len() * 100;\n`;
+  x0 += sLen * 100;
+  if (r.chance(0.5)) {
+    main += `  if c1 as string == "${c1}" {\n    x0 += 7;\n  }\n`;
+    x0 += 7;
+  }
+  if (r.chance(0.4)) {
+    main += `  let c3 = '\u{1D54F}';\n  let w = c3 as string;\n  x0 += w.len() * 2;\n`;
+    x0 += 8;
+  }
+  main += `  return x0;\n}\n`;
+  return { src: sprinkleComment(r, main), expect: x0 };
+}
+
+/** math::pi()/e() through a std import: comparisons, truncation folds, exact sqrt/pow, and pi inside a loop. Compiled through compileProject with the std resolver. */
+function genMathProgram(r) {
+  let main = `import "../math.rho";\n\nfn main() -> i32 {\n  let mut acc = 0;\n`;
+  let x0 = 0;
+  main += `  let p = math::pi();\n  let e = math::e();\n`;
+  main += `  if p > 3.14 && p < 3.15 {\n    acc += 1;\n  }\n  if e > 2.71 && e < 2.72 {\n    acc += 2;\n  }\n`;
+  x0 += 3;
+  main += `  acc += (p * 10.0) as i32;\n  acc += (e * 10.0) as i32;\n`;
+  x0 += 31 + 27;
+  const sq = r.pick([0, 1, 4, 9, 16, 25]);
+  main += `  acc += math::sqrt(${sq}.0) as i32;\n`;
+  x0 += Math.floor(Math.sqrt(sq));
+  if (r.chance(0.6)) {
+    const pk = r.int(2, 10);
+    main += `  acc += math::pow(2.0, ${pk}.0) as i32;\n`;
+    x0 += 2 ** pk;
+  }
+  if (r.chance(0.5)) {
+    main += `  for i in 0..3 {\n    acc += (p * 2.0 + (i as f64) * 1.0) as i32;\n  }\n`;
+    x0 += 6 + 7 + 8;
+  }
+  main += `  return acc;\n}\n`;
+  return { src: sprinkleComment(r, main), expect: x0, std: ["math"] };
+}
+
+/**
+ * The cross-unit bare-ctor gate shape as a three-file project: BOTH units
+ * mention Option/Result in struct fields AND enum payloads, main mixes bare
+ * and qualified builtin ctor spellings against both units' expected types,
+ * foreign enum variants are only ever constructed qualified, and — when the
+ * shadow switch is on — store.rho declares a user enum whose Some/None
+ * shadow the built-ins THERE: bare `Some(flag)` builds the user variant
+ * while `Option::Some` carries the builtin in that same unit, and main's
+ * bare spellings stay builtin (a foreign shadow neither hijacks nor hides).
+ */
+function genCrossUnitProject(r) {
+  const shadow = r.chance(0.35);
+  const lbl = r.pick(["l", "tag"]);
+  const boxN = r.int(1, 9);
+  const cellV = r.int(1, 9);
+  const halfOk = r.chance(0.5);
+  const halfK = r.int(5, 9);
+  const halfWord = r.pick(["h", "half"]);
+  const slotFlag = r.chance(0.34) ? "Ok(true)" : r.chance(0.5) ? "Ok(false)" : `Err(${r.int(1, 5)})`;
+  const slotN = r.chance(0.5) ? `Some(${r.int(1, 9)})` : "None";
+  const nestedV = r.int(1, 9);
+  const twoOk = r.chance(0.5);
+  const ownV = r.int(2, 9);
+  const shadowFlag = r.chance(0.5);
+  let x0 = 0;
+
+  let box = [
+    "pub struct Box {",
+    "  label: Option[string],",
+    "  n: Option[i32],",
+    "}",
+    "",
+    "pub enum Cell {",
+    "  Full(Option[i32]),",
+    "  Half(Result[i32, string]),",
+    "  Empty,",
+    "}",
+    "",
+    "pub fn lift(label: Option[string], n: Option[i32]) -> i32 {",
+    '  label.unwrapOr("none").len() * 100 + n.unwrapOr(7)',
+    "}",
+    "",
+  ].join("\n");
+  let store = [
+    "pub struct Slot {",
+    "  flag: Result[bool, i32],",
+    "  n: Option[i32],",
+    "}",
+    "",
+    "pub enum Item {",
+    "  One(Option[bool]),",
+    "  Nested(Option[Option[i64]]),",
+    "  Two(Result[string, i32]),",
+    "}",
+    "",
+    "pub fn weigh(flag: Result[bool, i32], n: Option[i32]) -> i32 {",
+    "  let mut acc = n.unwrapOr(7);",
+    "  match flag {",
+    "    Result::Ok(b) => {",
+    "      if b {",
+    "        acc += 10;",
+    "      } else {",
+    "        acc += 20;",
+    "      }",
+    "    }",
+    "    Result::Err(code) => { acc += code; }",
+    "  }",
+    "  acc",
+    "}",
+    "",
+  ].join("\n");
+  if (shadow) {
+    // The owning unit's bare Some/None build the USER variant; the builtin
+    // option there must spell Option::Some (expected type cannot bring the
+    // bare name back once a visible user variant carries it).
+    store += [
+      "pub enum Maybe {",
+      "  Some(bool),",
+      "  None,",
+      "}",
+      "",
+      "pub fn shadowPick(flag: bool) -> i32 {",
+      "  let m: Maybe = Some(flag);",
+      "  let quiet: Option[bool] = Option::Some(false);",
+      "  let mut acc = 0;",
+      "  if quiet.unwrapOr(true) {",
+      "    acc += 1;",
+      "  }",
+      "  match m {",
+      "    Maybe::Some(b) => {",
+      "      let bonus = if b { 40 } else { 41 };",
+      "      acc += bonus;",
+      "    }",
+      "    Maybe::None => { acc += 42; }",
+      "  }",
+      "  acc",
+      "}",
+      "",
+    ].join("\n");
+  }
+  let main = ['import "box.rho";', 'import "store.rho";', "", "enum Own {", "  V(Option[i32]),", "  W,", "}", "", "fn main() -> i32 {", "  let mut x0 = 0;"].join("\n") + "\n";
+  // Foreign struct literal: bare builtin ctors against the unit's field types.
+  main += `  let b = box::Box { label: Some("${lbl}"), n: Some(${boxN}) };\n`;
+  main += `  x0 += b.label.unwrapOr("").len() * 50 + b.n.unwrapOr(0);\n`;
+  x0 += lbl.length * 50 + boxN;
+  // Foreign fn call with bare builtin args.
+  main += `  x0 += box::lift(Some("${lbl}"), None) / 100;\n`;
+  x0 += Math.floor((lbl.length * 100 + 7) / 100);
+  // Foreign enum variants: qualified paths, bare builtin payloads inside.
+  const cellVal = halfOk ? `Half(Ok(${halfK}))` : `Half(Err("${halfWord}"))`;
+  main += `  let c = box::Cell::Full(Some(${cellV}));\n`;
+  main += `  let h = box::Cell::${cellVal};\n`;
+  main += `  x0 += match c {\n    box::Cell::Full(o) => o.unwrapOr(0) * 10,\n    box::Cell::Half(_) => 1,\n    box::Cell::Empty => 100,\n  };\n`;
+  x0 += cellV * 10;
+  main += `  x0 += match h {\n    box::Cell::Full(o) => o.unwrapOr(0),\n    box::Cell::Half(rr) => rr.map(fn(v: i32) -> i32 { v + 1 }).unwrapOr(${halfWord.length}),\n    box::Cell::Empty => 1000,\n  };\n`;
+  x0 += halfOk ? halfK + 1 : halfWord.length;
+  main += `  x0 += match box::Cell::Empty {\n    box::Cell::Full(_) => 1,\n    box::Cell::Half(_) => 2,\n    box::Cell::Empty => 3,\n  };\n`;
+  x0 += 3;
+  // store: flat builtin ctors as args, struct literal, nested Option payload.
+  const slotF = slotFlag.startsWith("Ok(true)") ? 10 : slotFlag.startsWith("Ok(false)") ? 20 : Number(slotFlag.slice(4, -1));
+  const slotNv = slotN === "None" ? 7 : Number(slotN.slice(5, -1));
+  main += `  x0 += store::weigh(${slotFlag}, ${slotN});\n`;
+  x0 += slotNv + slotF;
+  main += `  let sl = store::Slot { flag: ${slotFlag}, n: ${slotN} };\n  let _ = sl;\n`;
+  main += `  let it = store::Item::Nested(Some(Some(${nestedV}i64)));\n`;
+  main += `  if let store::Item::Nested(oo) = it {\n    if let Some(inner) = oo {\n      if let Some(v) = inner {\n        x0 += v as i32;\n      } else {\n        x0 += 1;\n      }\n    } else {\n      x0 += 2;\n    }\n  } else {\n    x0 += 4;\n  }\n`;
+  x0 += nestedV;
+  const twoWord = "t2";
+  main += `  let it2 = store::Item::Two(${twoOk ? `Ok("${twoWord}")` : "Err(3)"});\n`;
+  main += `  x0 += match it2 {\n    store::Item::One(bv) => if bv.unwrapOr(true) { 1 } else { 2 },\n    store::Item::Nested(_) => 3,\n    store::Item::Two(rr) => rr.unwrapOr("zzz").len(),\n  };\n`;
+  x0 += twoOk ? twoWord.length : 3;
+  // Own-unit enum: bare call-shaped ctor with a nested bare builtin, plus
+  // the qualified spelling for the zero-payload variant.
+  main += `  let own = V(Some(${ownV}));\n`;
+  main += `  x0 += match own {\n    Own::V(o) => o.unwrapOr(0),\n    Own::W => 500,\n  };\n`;
+  x0 += ownV;
+  main += `  x0 += match Own::W {\n    Own::V(_) => 1,\n    Own::W => 4,\n  };\n`;
+  x0 += 4;
+  if (shadow) {
+    main += `  x0 += store::shadowPick(${shadowFlag});\n`;
+    // quiet is Option::Some(false), so the unwrapOr(true) guard adds nothing;
+    // the bonus is the only contribution.
+    x0 += shadowFlag ? 40 : 41;
+  }
+  main += `  return x0;\n}\n`;
+  return {
+    files: [
+      ["box.rho", sprinkleComment(r, box)],
+      ["store.rho", sprinkleComment(r, store)],
+      ["main.rho", sprinkleComment(r, main)],
+    ],
+    expect: x0,
+  };
+}
+
+// Weighted dispatch: the classic soup plus one focused shape per new
+// surface. Weights are of the gen-mode slice only. The classic soup cedes
+// 5 points to the bounds shapes instead of growing the count, keeping the
+// The newest primitive surface, as a focused generator: splat / per-lane
+// arithmetic / extract / replace over f32x4 and i32x4 lanes, plus checked
+// and Unchecked window loads/stores over Array[f32], Array[i32] and Bytes.
+// Every emitted value is exact in f32 (small integers; sqrt only over
+// perfect squares), so the JS mirror computes main() bit-exactly: f32 folds
+// truncate like rho's `as i32`, i32 folds wrap through |0 / Math.imul, and
+// window stores update a shadow the later loads read. Windows stay in-bounds
+// by construction — the bounds-refusal generators own the trapping shapes,
+// and an Unchecked spelling is emitted only over provably fitting indexes.
+function genSimdProgram(r) {
+  const N = 16; // array element count: 4-wide windows fit at indexes 0..12
+  const BN = 32; // bytes length: 16-byte windows fit at indexes 0..16
+  const A1 = r.int(1, 3);
+  const B1 = r.int(0, 5);
+  const A2 = r.int(1, 3);
+  const B2 = r.int(0, 9);
+  // The mirrors of what main builds: fs[i] = (i*A1+B1) % 16 (exact in f32),
+  // is[i] = (i*A2+B2) % 21 - 10, bytes = BN zero bytes.
+  const fs = Array.from({ length: N }, (_, i) => (i * A1 + B1) % 16);
+  const is = Array.from({ length: N }, (_, i) => ((i * A2 + B2) % 21) - 10);
+  const bs = Buffer.alloc(BN, 0);
+  let acc = 0;
+  let main = `fn main() -> i32 {\n  let mut acc = 0;\n`;
+  main += `  let mut fs: Array[f32] = Array.new();\n  let mut i = 0;\n  while i < ${N} {\n    fs.push(((i * ${A1} + ${B1}) % 16) as f32);\n    i = i + 1;\n  }\n`;
+  main += `  let mut is: Array[i32] = Array.new();\n  i = 0;\n  while i < ${N} {\n    is.push((i * ${A2} + ${B2}) % 21 - 10);\n    i = i + 1;\n  }\n`;
+  main += `  let mut bs = Bytes.new();\n  i = 0;\n  while i < ${BN} {\n    bs.push(0);\n    i = i + 1;\n  }\n`;
+
+  const laneOf = (v) => `(${v}.0f32).f32x4Splat()`;
+  const f32Fold = (expr, mirror) => {
+    acc = (acc + Math.trunc(mirror)) | 0;
+    return `  acc = acc + (${expr}) as i32;\n`;
+  };
+  const i32Fold = (expr, mirror) => {
+    acc = (acc + mirror) | 0;
+    return `  acc = acc + ${expr};\n`;
+  };
+  // sqrt inputs: perfect squares only, so the f32 sqrt is exact.
+  const squares = [0, 1, 4, 9, 16];
+
+  const ops = r.int(2, 5);
+  for (let k = 0; k < ops; k++) {
+    switch (r.int(0, 9)) {
+      case 0: {
+        // f32x4 splat + a binary op, one lane folded.
+        const a = r.int(0, 9);
+        const b = r.int(0, 9);
+        const lane = r.int(0, 3);
+        const op = r.pick(["f32x4Add", "f32x4Sub", "f32x4Mul", "f32x4Min", "f32x4Max"]);
+        const value = op === "f32x4Add" ? a + b : op === "f32x4Sub" ? a - b : op === "f32x4Mul" ? a * b : op === "f32x4Min" ? Math.min(a, b) : Math.max(a, b);
+        main += f32Fold(`${laneOf(a)}.${op}(${laneOf(b)}).f32x4ExtractLane(${lane})`, value);
+        break;
+      }
+      case 1: {
+        // f32x4 unary: abs / neg over a small value, sqrt over a square.
+        const kind = r.int(0, 2);
+        const lane = r.int(0, 3);
+        if (kind === 2) {
+          const x = r.pick(squares);
+          main += f32Fold(`(${x}.0f32).f32x4Splat().f32x4Sqrt().f32x4ExtractLane(${lane})`, Math.fround(Math.sqrt(x)));
+        } else {
+          const x = r.int(0, 9);
+          const value = kind === 0 ? x : -x;
+          main += f32Fold(`(${x}.0f32).f32x4Splat().${kind === 0 ? "f32x4Abs" : "f32x4Neg"}().f32x4ExtractLane(${lane})`, value);
+        }
+        break;
+      }
+      case 2: {
+        // i32x4 splat + wrap arithmetic or a bitwise op, one lane folded.
+        const a = r.int(-100, 100);
+        const b = r.int(-100, 100);
+        const lane = r.int(0, 3);
+        const op = r.pick(["i32x4Add", "i32x4Sub", "i32x4Mul", "i32x4And", "i32x4Or", "i32x4Xor"]);
+        const value = op === "i32x4Add" ? (a + b) | 0 : op === "i32x4Sub" ? (a - b) | 0 : op === "i32x4Mul" ? Math.imul(a, b) : op === "i32x4And" ? a & b : op === "i32x4Or" ? a | b : a ^ b;
+        main += i32Fold(`(${a}).i32x4Splat().${op}((${b}).i32x4Splat()).i32x4ExtractLane(${lane})`, value);
+        break;
+      }
+      case 3: {
+        // A checked f32 window load, two lanes folded (the shadow holds
+        // the truth a prior store may have written).
+        const at = r.int(0, N - 4);
+        const l0 = r.int(0, 3);
+        const l1 = r.int(0, 3);
+        main += f32Fold(`fs.loadF32x4(${at}).f32x4ExtractLane(${l0})`, fs[at + l0]);
+        main += f32Fold(`fs.loadF32x4(${at}).f32x4ExtractLane(${l1})`, fs[at + l1]);
+        break;
+      }
+      case 4: {
+        // A checked f32 window store: the splat lands in the shadow too.
+        const at = r.int(0, N - 4);
+        const v = r.int(10, 19);
+        for (let e = 0; e < 4; e++) fs[at + e] = v;
+        main += `  fs.storeF32x4(${at}, ${laneOf(v)});\n`;
+        main += f32Fold(`fs.get(${at + r.int(0, 3)})`, v);
+        break;
+      }
+      case 5: {
+        // i32 windows: load (both spellings) or store (either spelling,
+        // the shadow kept current either way).
+        const at = r.int(0, N - 4);
+        if (r.chance(0.5)) {
+          const l0 = r.int(0, 3);
+          const l1 = r.int(0, 3);
+          main += i32Fold(`is.loadI32x4(${at}).i32x4ExtractLane(${l0})`, is[at + l0]);
+          main += i32Fold(`is.loadI32x4Unchecked(${at}).i32x4ExtractLane(${l1})`, is[at + l1]);
+        } else {
+          const v = r.int(-50, 50);
+          const useUnchecked = r.chance(0.5);
+          for (let e = 0; e < 4; e++) is[at + e] = v;
+          main += `  is.${useUnchecked ? "storeI32x4Unchecked" : "storeI32x4"}(${at}, (${v}).i32x4Splat());\n`;
+          main += i32Fold(`is.get(${at + r.int(0, 3)})`, v);
+        }
+        break;
+      }
+      case 6: {
+        // Bytes: a 16-byte i32 window, stored then read back through both
+        // spellings (the byte index is arbitrary — no alignment law).
+        const at = r.int(0, BN - 16);
+        const v = r.int(1, 999) | 0;
+        bs.writeInt32LE(v, at);
+        main += `  bs.storeI32x4(${at}, (${v}).i32x4Splat());\n`;
+        main += i32Fold(`bs.loadI32x4(${at}).i32x4ExtractLane(${r.int(0, 3)})`, v);
+        main += i32Fold(`bs.loadI32x4Unchecked(${at}).i32x4ExtractLane(${r.int(0, 3)})`, v);
+        break;
+      }
+      case 7: {
+        // replaceLane: one lane of a splat overwritten, folded through it.
+        const lane = r.int(0, 3);
+        const other = r.int(0, 3);
+        const base = r.int(0, 9);
+        const over = r.int(10, 20);
+        const a = r.int(0, 9);
+        void base;
+        main += i32Fold(
+          `(${a}).i32x4Splat().i32x4ReplaceLane(${lane}, ${over}).i32x4ExtractLane(${other})`,
+          other === lane ? over : a,
+        );
+        break;
+      }
+      case 8: {
+        // The sliding-window shape the range analysis proves: a one-trip
+        // while loop whose load the analysis renames; one lane folds.
+        const start = r.int(0, 4);
+        const lane = r.int(0, 3);
+        main += `  let mut p = ${start};\n  while p < ${start + 1} {\n    let s = fs.loadF32x4(p);\n    acc = acc + (s.f32x4ExtractLane(${lane})) as i32;\n    p = p + 1;\n  }\n`;
+        acc = (acc + Math.trunc(fs[start + lane])) | 0; // the body runs exactly once
+        break;
+      }
+      default: {
+        // An Unchecked f32 window load over a provably fitting index.
+        const at = r.int(0, N - 4);
+        const lane = r.int(0, 3);
+        main += f32Fold(`fs.loadF32x4Unchecked(${at}).f32x4ExtractLane(${lane})`, fs[at + lane]);
+        break;
+      }
+    }
+  }
+  main += `  return acc;\n}\n`;
+  return { src: sprinkleComment(r, main), expect: acc | 0 };
+}
+
+// Weighted dispatch: the classic soup plus one focused shape per surface.
+// Weights are of the gen-mode slice only, out of 100. The 2025-2026 surface
+// generators (if let / while let / Result main / Option-Result methods /
+// struct update / char-string / math, 24 points) are funded by the classic
+// soup (13 -> 9) and the shapes whose law another generator already hammers
+// (match/generic/weak/bytes/capture/string 6 -> 4, cast/char 5 -> 4, pub/
+// tuple/deferred 4 -> 3, labeled 5 -> 4, overload 3 -> 2), so the default
+// run's wall time stays flat.
+function genProgram(r) {
+  const roll = r.f() * 100;
+  if (roll < 9) return { src: genClassicProgram(r) };
+  if (roll < 12) return genCollectionLiteralProgram(r);
+  if (roll < 17) return genBoundsProgram(r);
+  if (roll < 21) return genBoundsRefusalProgram(r);
+  if (roll < 25) return { src: genMatchProgram(r) };
+  if (roll < 29) return { src: genGenericProgram(r) };
+  if (roll < 33) return { src: genWeakProgram(r) };
+  if (roll < 37) return { src: genBytesProgram(r) };
+  if (roll < 41) return { src: genCaptureProgram(r) };
+  if (roll < 45) return { src: genStringProgram(r) };
+  if (roll < 49) return { src: genCastProgram(r) };
+  if (roll < 54) return { src: genQuestionProgram(r) };
+  if (roll < 58) return { src: genCharProgram(r) };
+  if (roll < 61) return { src: genPubExportProgram(r) };
+  if (roll < 64) return { src: genTupleProgram(r) };
+  if (roll < 67) return genDeferredInitProgram(r);
+  if (roll < 71) return genLabeledLoopProgram(r);
+  // The deepened new-surface generators: one focused shape each, every
+  // program mirror-checked.
+  if (roll < 75) return genIfLetProgram(r);
+  if (roll < 79) return genWhileLetProgram(r);
+  if (roll < 83) return genResultMainProgram(r);
+  if (roll < 87) return genOptMethodsProgram(r);
+  if (roll < 90) return genStructUpdateProgram(r);
+  if (roll < 93) return genCharStringProgram(r);
+  if (roll < 95) return genMathProgram(r);
+  // The V128 generator takes 3 of the overload shape's points; the
+  // default run's wall time stays flat.
+  if (roll < 98) return genSimdProgram(r);
+  return genOverloadProgram(r);
+}
+
+// ---------- extern mode ----------
+// Scalar-signed `extern "env"` declarations plus the matching host import
+// table, so the compiled module instantiates and runs against this harness.
+// Kept in its own mode: no other program this harness generates touches the
+// host. Host-side marshaling: i64 is BigInt, byte arrives 0..255, bool as
+// boolean; the impls are pure functions of the arguments, so two runs (and
+// the formatted rerun) agree.
+const EXTERN_PARAM_TYPES = ["i32", "i64", "f64", "byte", "bool"];
+const EXTERN_NAMES = ["add", "scale", "mix", "probe", "gain", "delta", "fold", "tail", "mark", "bump"];
+
+/** A deterministic pure-JS impl for one generated extern signature. */
+function externEnvImpl(spec) {
+  const k = spec.name.length + spec.params.length;
+  return (...args) => {
+    let h = k;
+    spec.params.forEach((p, i) => {
+      const a = args[i];
+      switch (p.type) {
+        case "i32": h += a | 0; break;
+        case "i64": h += Number(a % 9973n); break;
+        case "f64": h += Math.trunc(a) % 9991; break;
+        case "byte": h += a; break;
+        case "bool": h += a ? 1 : 0; break;
+      }
+    });
+    switch (spec.ret) {
+      case "i32": return (h * 3 + 1) | 0;
+      case "i64": return BigInt((h % 100003) + 1);
+      case "f64": return ((h % 97) + 1) / 4;
+      case "bool": return (h & 1) === 0;
+      default: return undefined;
+    }
+  };
+}
+
+function genExternProgram(r) {
+  const n = r.int(1, 3);
+  const names = r.shuffle([...EXTERN_NAMES]).slice(0, n);
+  const specs = [];
+  let decls = "";
+  for (let i = 0; i < names.length; i++) {
+    const nParams = r.int(0, 3);
+    const params = [];
+    for (let j = 0; j < nParams; j++) params.push({ name: `p${j}`, type: r.pick(EXTERN_PARAM_TYPES) });
+    const ret = r.pick(["i32", "i32", "bool", "i64", "f64", "unit"]);
+    specs.push({ name: names[i], params, ret });
+    const sig = params.map((p) => `${p.name}: ${p.type}`).join(", ");
+    decls += `extern "env" fn ${names[i]}(${sig})${ret === "unit" ? ";" : ` -> ${ret};`}\n`;
+  }
+  const argOf = (p) => {
+    switch (p.type) {
+      case "i32": return String(r.int(-5, 99));
+      case "i64": return `${r.int(1, 99)}i64`;
+      case "f64": return r.pick(["0.5", "1.5", "2.25", "0.75", "1.25"]);
+      case "byte": return `${r.int(0, 255)}byte`;
+      case "bool": return r.pick(["true", "false"]);
+      default: return "0";
+    }
+  };
+  let main = `fn main() -> i32 {\n  let mut x0 = 0;\n`;
+  for (let i = 0; i < specs.length; i++) {
+    const spec = specs[i];
+    const args = spec.params.map(argOf).join(", ");
+    const call = `${spec.name}(${args})`;
+    // A dead extern stays legal (the import is tree-shaken); the rest run.
+    if (r.chance(0.15) && specs.length > 1) continue;
+    switch (spec.ret) {
+      case "unit":
+        main += `  ${call};\n`;
+        break;
+      case "bool": {
+        const neg = r.chance(0.4) ? "!" : "";
+        main += `  if ${neg}${call} {\n    x0 += ${r.int(1, 9)};\n  }\n`;
+        break;
+      }
+      case "i32":
+        main += `  x0 += ${call};\n`;
+        break;
+      case "i64": {
+        if (r.chance(0.5)) {
+          main += `  x0 += ${call} as i32;\n`;
+        } else {
+          const lv = `big${i}`;
+          main += `  let ${lv} = ${call};\n  if ${lv} > ${r.int(0, 9)} {\n    x0 += ${r.int(1, 9)};\n  }\n`;
+        }
+        break;
+      }
+      default: {
+        const fv = `f${i}`;
+        main += `  let ${fv} = ${call};\n  if ${fv} > 1.0 {\n    x0 += ${r.int(1, 9)};\n  } else {\n    x0 += 1;\n  }\n`;
+      }
+    }
+  }
+  main += `  return x0;\n}\n`;
+  const env = {};
+  for (const spec of specs) env[spec.name] = externEnvImpl(spec);
+  return { src: sprinkleComment(r, decls + main), env };
+}
+
+// ---------- inflate mode ----------
+// Seeded mutation of real zlib/gzip/raw streams against std/inflate. A
+// generated payload is compressed by Node's zlib (a random level, so both
+// Huffman and stored blocks appear), the bytes are damaged, and the result
+// is embedded as a base64 literal in a one-call driver that imports the
+// unit like any std consumer. The message whitelist is derived from the
+// unit's own source, so a new documented tag needs no list edit here, and
+// an undocumented one (or a trap, or a leak, or a Node-accepted stream rho
+// waved through) is a failure with the failing stream in the dump.
+const INFLATE_MSGS = new Set(
+  [...readFileSync(join(repo, "std", "inflate.rho"), "utf8").matchAll(/"([a-z][a-z0-9 ,/-]{3,60})"/g)].map((m) => m[1]),
+);
+
+// A payload whose compression exercises different deflate shapes: plain
+// random bytes (stored blocks win), constant runs (maximal back-references)
+// and wordy text (mixed literals and matches).
+function genInflatePayload(r) {
+  const kind = r.int(0, 2);
+  const n = r.int(8, 256);
+  const out = Buffer.alloc(n);
+  if (kind === 0) {
+    for (let i = 0; i < n; i++) out[i] = r.int(0, 255);
+    return out;
+  }
+  if (kind === 1) {
+    let at = 0;
+    while (at < n) {
+      const run = Math.min(r.int(1, 32), n - at);
+      const v = r.int(0, 255);
+      out.fill(v, at, at + run);
+      at += run;
+    }
+    return out;
+  }
+  const words = ["deflate", "huffman", "distance", "literal", "window", "block", "stream"];
+  let text = "";
+  while (text.length < n) text += `${r.pick(words)} `;
+  return Buffer.from(text.slice(0, n), "latin1");
+}
+
+// One damage round: a bit flip, a byte overwrite, a zero run, a truncation
+// or appended junk — the shapes a real corrupting pipeline produces.
+function mutateInflateStream(r, buf) {
+  const next = Buffer.from(buf);
+  const kind = r.int(0, 4);
+  if (kind === 0 && next.length > 0) {
+    const at = r.int(0, next.length - 1);
+    next[at] ^= 1 << r.int(0, 7);
+  } else if (kind === 1 && next.length > 0) {
+    next[r.int(0, next.length - 1)] = r.int(0, 255);
+  } else if (kind === 2 && next.length > 2) {
+    const at = r.int(0, next.length - 2);
+    next.fill(0, at, Math.min(at + r.int(1, 8), next.length));
+  } else if (kind === 3 && next.length > 1) {
+    return next.subarray(0, r.int(1, next.length - 1));
+  } else {
+    const junk = Buffer.alloc(r.int(1, 8));
+    for (let i = 0; i < junk.length; i++) junk[i] = r.int(0, 255);
+    return Buffer.concat([next, junk]);
+  }
+  return next;
+}
+
+function genInflateCase(r) {
+  const wrapper = r.pick(["raw", "zlib", "gzip"]);
+  let buf;
+  if (r.chance(0.1)) {
+    // Fully random bytes: almost always invalid, so the wrapper law and
+    // the short-tag errors carry the seed.
+    buf = Buffer.from([...Array(r.int(2, 64))].map(() => r.int(0, 255)));
+  } else {
+    const payload = genInflatePayload(r);
+    const level = r.int(0, 9);
+    buf = wrapper === "raw" ? zlib.deflateRawSync(payload, { level })
+      : wrapper === "zlib" ? zlib.deflateSync(payload, { level })
+      : zlib.gzipSync(payload, { level });
+  }
+  const rounds = r.int(1, 3);
+  for (let i = 0; i < rounds; i++) buf = mutateInflateStream(r, buf);
+  // The generated driver is already in canonical format: one import run,
+  // the dec64/show shape the std inflate drivers use, one call, one line.
+  const src = `import "../base64.rho";
+import "../hash.rho";
+import "../inflate.rho";
+
+fn dec64(s: string) -> Bytes {
+  match base64::decode(s) {
+    Result::Ok(b) => b,
+    Result::Err(_) => {
+      Bytes.new()
+    },
+  }
+}
+
+fn main() -> i32 {
+  match inflate::inflate${wrapper === "raw" ? "Raw" : wrapper === "zlib" ? "Zlib" : "Gzip"}(dec64("${buf.toString("base64")}")) {
+    Result::Ok(b) => {
+      println("ok len=\${b.len()} crc=\${hash::u32Hex(hash::crc32Bytes(b))}");
+    },
+    Result::Err(e) => {
+      println("err \${e.msg}@\${e.pos}");
+    },
+  }
+  0
+}
+`;
+  return { buf, wrapper, src };
+}
+
+// The unit-side oracle beyond runCompiled's determinism and leak checks:
+// one line, an ok line only when Node agrees byte for byte, otherwise one
+// of the unit's own message tags at an in-range position.
+function checkInflateLine(line, buf, wrapper, label, seed, src) {
+  const okM = /^ok len=(\d+) crc=([0-9a-f]{8})$/.exec(line);
+  if (okM !== null) {
+    let js = null;
+    try {
+      js = wrapper === "raw" ? zlib.inflateRawSync(buf) : wrapper === "zlib" ? zlib.inflateSync(buf) : zlib.gunzipSync(buf);
+    } catch {
+      js = null;
+    }
+    if (js === null) {
+      fail(label, seed, "inflate", src, `rho accepted a stream Node rejects: ${line}`);
+      return;
+    }
+    const jsCrc = (zlib.crc32(js) >>> 0).toString(16).padStart(8, "0");
+    if (js.length !== Number(okM[1]) || jsCrc !== okM[2]) {
+      fail(label, seed, "inflate", src, `rho/Node disagree on an accepted stream: rho len=${okM[1]} crc=${okM[2]}, Node len=${js.length} crc=${jsCrc}`);
+    }
+    return;
+  }
+  const errM = /^err ([^@]+)@(\d+)$/.exec(line);
+  if (errM === null) {
+    fail(label, seed, "inflate", src, `undocumented stdout: ${JSON.stringify(line)}`);
+    return;
+  }
+  if (!INFLATE_MSGS.has(errM[1])) {
+    fail(label, seed, "inflate", src, `undocumented inflate message: ${JSON.stringify(errM[1])}`);
+    return;
+  }
+  const pos = Number(errM[2]);
+  if (pos < 0 || pos > buf.length) {
+    fail(label, seed, "inflate", src, `error position ${pos} outside the ${buf.length}-byte input`);
+  }
+}
+
+// ---------- i32 expression programs with an exact oracle ----------
+// Fully literal expression trees: `b` of / % is a nonzero literal, shift
+// amounts are masked literals, so the JS-computed value is exact. rho i32
+// arithmetic is 32-bit wrapping; `/` truncates toward zero, `%` is the
+// remainder — the oracle folds the tree in JS and compares against main().
+function genI32ExprSafe(r, depth) {
+  if (depth <= 0 || r.chance(0.3)) {
+    const v = r.int(-100, 100);
+    return { s: String(v), v };
+  }
+  const a = genI32ExprSafe(r, depth - 1);
+  const op = r.int(0, 9);
+  if (op === 3 || op === 4) {
+    let d = 0;
+    do { d = r.int(-97, 97); } while (d === 0);
+    const v = op === 3 ? a.v % d : Math.trunc(a.v / d);
+    return { s: `(${a.s} ${op === 3 ? "%" : "/"} ${d})`, v: v | 0 };
+  }
+  if (op === 5 || op === 6) {
+    const k = r.int(0, 31);
+    const v = op === 5 ? a.v << k : a.v >> k;
+    return { s: `(${a.s} ${op === 5 ? "<<" : ">>"} ${k})`, v: v | 0 };
+  }
+  const b = genI32ExprSafe(r, depth - 1);
+  switch (op) {
+    case 0: return { s: `(${a.s} + ${b.s})`, v: (a.v + b.v) | 0 };
+    case 1: return { s: `(${a.s} - ${b.s})`, v: (a.v - b.v) | 0 };
+    case 2: return { s: `(${a.s} * ${b.s})`, v: Math.imul(a.v, b.v) };
+    case 7: return { s: `(${a.s} & ${b.s})`, v: (a.v & b.v) | 0 };
+    case 8: return { s: `(${a.s} | ${b.s})`, v: (a.v | b.v) | 0 };
+    default: return { s: `(${a.s} ^ ${b.s})`, v: (a.v ^ b.v) | 0 };
+  }
+}
+
+// ---------- mutation ----------
+const INSERT_POOL = ["}", "{", "(", ")", ";", ",", "fn", "let", "mut", "if", "else", "match",
+  "while", "for", "in", "return", "0", "1", '"s"', "x", "+", "-", "*", "==", "->", ":", "::",
+  "i32", "string", "// c", "/* c */", "${1}", "trait", "impl", "self"];
+
+function collectSources() {
+  const out = [];
+  const walk = (dir) => {
+    let ents;
+    try { ents = readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    for (const e of ents) {
+      const p = join(dir, e.name);
+      if (e.isDirectory()) walk(p);
+      else if (e.name.endsWith(".rho")) {
+        try { out.push(readFileSync(p, "utf8")); } catch { /* skip */ }
+      }
+    }
+  };
+  walk(join(repo, "examples"));
+  walk(join(repo, "demo"));
+  return out;
+}
+
+function mutate(r, src) {
+  // Token-ish spans: split keeping offsets roughly stable.
+  const tokens = [];
+  const re = /[A-Za-z_][A-Za-z0-9_]*|\d+\.\d+|\d+|"[^"\n]*"?|'[^'\n]*'?|\S/g;
+  let m2;
+  while ((m2 = re.exec(src)) !== null) tokens.push({ s: m2.index, e: m2.index + m2[0].length });
+  if (tokens.length === 0) return src;
+  const kind = r.int(0, 4);
+  const i = r.int(0, tokens.length - 1);
+  const t = tokens[i];
+  switch (kind) {
+    case 0: return src.slice(0, t.s) + src.slice(t.e); // delete
+    case 1: return src.slice(0, t.e) + src.slice(t.s) + src.slice(t.e); // duplicate
+    case 2: { // swap two tokens
+      const j = r.int(0, tokens.length - 1);
+      const u = tokens[Math.min(i, j)], v = tokens[Math.max(i, j)];
+      if (u.e > v.s) return src;
+      return src.slice(0, u.s) + src.slice(v.s, v.e) + src.slice(u.e, v.s) +
+        src.slice(u.s, u.e) + src.slice(v.e);
+    }
+    case 3: return src.slice(0, t.s) + r.pick(INSERT_POOL) + src.slice(t.e); // replace
+    default: return src.slice(0, t.s) + r.pick(INSERT_POOL) + " " + src.slice(t.s); // insert
+  }
+}
+
+// ---------- stress ----------
+function genStress(r) {
+  const kind = r.int(0, 8);
+  const n = r.int(20, 300);
+  switch (kind) {
+    case 0: { // deep paren chain
+      let e = "1";
+      for (let i = 0; i < n; i++) e = `(${e} + ${r.int(1, 9)})`;
+      return `fn main() -> i32 {\n  return ${e};\n}\n`;
+    }
+    case 1: { // deep if nesting
+      let s = "fn main() -> i32 {\n";
+      for (let i = 0; i < n; i++) s += "  ".repeat(i + 1) + `if 1 == 1 {\n`;
+      s += "  ".repeat(n + 1) + "return 0;\n";
+      for (let i = n - 1; i >= 0; i--) s += "  ".repeat(i + 1) + "}\n";
+      return s + "}\n";
+    }
+    case 2: { // wide match
+      let s = "fn main() -> i32 {\n  let x = 7;\n  match x {\n";
+      for (let i = 0; i < n; i++) s += `    ${i} => ${i},\n`;
+      s += "    _ => -1,\n  }\n}\n";
+      return s;
+    }
+    case 3: { // many declarations
+      let s = "fn main() -> i32 {\n";
+      for (let i = 0; i < n; i++) s += `  let v${i} = ${i % 7};\n`;
+      s += "  return v0;\n}\n";
+      return s;
+    }
+    case 4: { // long binary chain
+      const parts = [];
+      for (let i = 0; i < n; i++) parts.push(String(i % 5));
+      return `fn main() -> i32 {\n  return ${parts.join(" + ")};\n}\n`;
+    }
+    case 5: { // long interpolation
+      const pieces = [];
+      for (let i = 0; i < Math.min(n, 60); i++) pieces.push(`\${${i % 9}}`);
+      return `fn main() -> i32 {\n  let s = "${pieces.join("")}";\n  return s.len() as i32 - ${pieces.length};\n}\n`;
+    }
+    case 6: { // deep if-let nesting: the width-memo shape over the new
+      // control flow — each level re-tests the Option and reassigns it.
+      // Capped at 150 levels: an if-let level costs ~4 nesting levels
+      // (the branch arms included), so deeper draws only bounce off the
+      // checker's documented 600-level guard instead of exercising the
+      // printer.
+      let s = "fn main() -> i32 {\n";
+      s += `  let mut o: Option[i32] = Some(${r.int(3, 9)});\n`;
+      for (let i = 0; i < Math.min(n, 150); i++) {
+        s += "  ".repeat(i + 1) + `if let Some(x${i}) = o {\n`;
+        s += "  ".repeat(i + 2) + `o = if x${i} > 1 { Some(x${i} - 1) } else { None };\n`;
+      }
+      s += "  ".repeat(Math.min(n, 150) + 1) + "return 0;\n";
+      for (let i = Math.min(n, 150) - 1; i >= 0; i--) {
+        s += "  ".repeat(i + 1) + "} else {\n" + "  ".repeat(i + 2) + `return ${(i % 7) + 1};\n` + "  ".repeat(i + 1) + "}\n";
+      }
+      return s + "}\n";
+    }
+    case 7: { // wide else-if-let chain: the flat chain spelling, n arms deep
+      let s = "fn main() -> i32 {\n";
+      s += '  let r: Result[i32, string] = Result::Err("miss");\n  let mut acc = 0;\n';
+      s += "  if let Ok(v0) = r {\n    acc += v0;\n";
+      for (let i = 1; i < Math.min(n, 60); i++) s += `  } else if let Ok(v${i}) = r {\n    acc += v${i};\n`;
+      s += "  } else {\n    acc += 7;\n  }\n  return acc;\n}\n";
+      return s;
+    }
+    default: { // labeled while-let nest: two labeled loops, break/continue
+      // on the outer label from inside the inner while let.
+      const start = r.int(1, 5);
+      const thresh = r.int(50, 400);
+      let s = "fn main() -> i32 {\n  let mut steps = 0;\n";
+      s += `  let mut o0: Option[i32] = Some(${start});\n`;
+      s += "  outer: while let Some(a) = o0 {\n";
+      s += "    let mut o1: Option[i32] = Some(2);\n";
+      s += "    inner: while let Some(b) = o1 {\n";
+      s += "      steps += a * 10 + b;\n";
+      s += "      o1 = if b > 0 { Some(b - 1) } else { None };\n";
+      s += "      if steps > " + thresh + " {\n        break outer;\n      }\n";
+      s += "    }\n";
+      s += "    o0 = if a > 0 { Some(a - 1) } else { None };\n";
+      s += "  }\n  return steps;\n}\n";
+      return s;
+    }
+  }
+}
+
+// ---------- multi-file ----------
+function genMulti(r) {
+  // One project in three exercises the module-qualified surfaces: struct
+  // literals through a path (plain and generic-with-explicit-args) and
+  // qualified overload call sites, all against a sibling module. Another
+  // third exercises the cross-unit bare-ctor gate: Option/Result in struct
+  // fields and enum payloads in BOTH units, bare and qualified builtin ctor
+  // spellings mixed against both units' expected types.
+  const roll = r.f();
+  if (roll < 0.34) return genQualifiedProject(r);
+  if (roll < 0.62) return genCrossUnitProject(r);
+  const nFiles = r.int(2, 4);
+  const files = [];
+  const names = r.shuffle(["alpha", "beta", "gamma", "delta"]).slice(0, nFiles);
+  for (let i = 0; i < nFiles; i++) {
+    let f = "";
+    if (i > 0) f += `import "${names[i - 1]}.rho";\n`;
+    f += `fn v${i}() -> i32 {\n  return ${r.int(1, 20)}${i > 0 ? ` + ${names[i - 1]}::v${i - 1}()` : ""};\n}\n`;
+    // An occasional comment gives the formatter oracle real material here:
+    // the never-lose-a-comment law applies to every file of a project.
+    f = sprinkleComment(r, f);
+    files.push([names[i] + ".rho", f]);
+  }
+  // main calls every module's fn, so it imports every module directly:
+  // imports are not re-exported, a transitive import binds no names here.
+  let mainImports = "";
+  let mainCalls = "";
+  for (let i = 0; i < nFiles; i++) {
+    mainImports += `import "${names[i]}.rho";\n`;
+    mainCalls += `  let _ = ${names[i]}::v${i}();\n`;
+  }
+  files.push(["main.rho", sprinkleComment(r, `${mainImports}fn main() -> i32 {\n${mainCalls}  return 0;\n}\n`)]);
+  return files;
+}
+
+/**
+ * The module-qualified surfaces of a project: `vec.rho` declares a plain
+ * struct, a generic struct and an overload pair; main constructs through
+ * the path in both literal spellings (`vec::Point { ... }`,
+ * `vec::Pair[i32] { ... }`), annotates with a qualified generic type, and
+ * calls both overload members qualified. Every value folds into main's
+ * return so the run oracle still pins the whole graph; the structs drop at
+ * scope exit, so the leak check stays at zero.
+ */
+function genQualifiedProject(r) {
+  const x = r.int(1, 9);
+  const y = r.int(1, 9);
+  const a = r.int(1, 9);
+  const b = r.int(1, 9);
+  const s1 = r.pick(["ab", "xyz"]);
+  const s2 = r.pick(["q", "rst"]);
+  const mod = [
+    "pub struct Point {",
+    "  x: i32,",
+    "  y: i32,",
+    "}",
+    "",
+    "pub struct Pair[T] {",
+    "  a: T,",
+    "  b: T,",
+    "}",
+    "",
+    "pub fn g(v: Point) -> i32 {",
+    "  v.x * 10 + v.y",
+    "}",
+    "",
+    "pub fn g(p: i32, q: i32) -> i32 {",
+    "  p * 100 + q",
+    "}",
+    "",
+    "pub fn len2(p: Pair[string]) -> i32 {",
+    "  p.a.len() * 10 + p.b.len()",
+    "}",
+    "",
+  ].join("\n");
+  const main = [
+    'import "vec.rho";',
+    "",
+    "fn main() -> i32 {",
+    `  let p = vec::Point { x: ${x}, y: ${y} };`,
+    `  let pr = vec::Pair[i32] { a: ${a}, b: ${b} };`,
+    `  let ps: vec::Pair[string] = vec::Pair[string] { a: "${s1}", b: "${s2}" };`,
+    "  let _ = pr.a + pr.b;",
+    `  return vec::g(p) * 100000 + vec::g(${a}, ${b}) * 100 + vec::len2(ps);`,
+    "}",
+    "",
+  ].join("\n");
+  // The JS mirror of main: the qualified literal's fields feed the struct
+  // overload, the scalars feed the arity overload, and the string pair
+  // feeds the generic-instance method calls.
+  const expect = ((x * 10 + y) * 100000 + (a * 100 + b) * 100 + (s1.length * 10 + s2.length)) | 0;
+  return {
+    files: [
+      ["vec.rho", sprinkleComment(r, mod)],
+      ["main.rho", sprinkleComment(r, main)],
+    ],
+    expect,
+  };
+}
+
+// ---------- oracles ----------
+function spanLaw(diags, src, label, seed, mode) {
+  for (const d of diags) {
+    if (!(Number.isInteger(d.start) && Number.isInteger(d.end) && d.start >= 0 && d.start <= d.end && d.end <= src.length)) {
+      fail(label, seed, mode, src, `span law violated: [${d.start}, ${d.end}) len=${src.length} msg=${JSON.stringify(d.message)}`);
+    }
+    if (typeof d.message !== "string" || d.message.length === 0) {
+      fail(label, seed, mode, src, "empty diagnostic message");
+    }
+  }
+}
+
+function typeEq(a, b) {
+  if (typeof BigInt !== "undefined" && typeof a === "bigint") return b === a;
+  return a === b;
+}
+
+// Mutated programs may loop forever (a mutation can make a `while`
+// condition tautological, e.g. `while i <= i`). A synchronous wasm call
+// cannot be interrupted, so mutated programs execute in a fresh Worker that
+// the driver terminates on timeout: the run is abandoned (counted, not a
+// failure), and the thread survives. Generated programs (gen/expr/stress/
+// multi/extern) terminate by construction and run in-thread.
+const MUT_RUN_MS = 1200;
+let runExceeded = 0;
+// Runs abandoned because the program tripped one of rho's defined trap
+// records (1 index OOB, 2 OOM, 3 division fault, 4 call depth, 5 assert).
+const runTrapped = {};
+
+const RUNNER_SRC = `
+import { instantiateRho, rhoClockGroupFor } from ${JSON.stringify(new URL("../packages/compiler/dist/src/index.js", import.meta.url).href)};
+// rho writes a trap record at 3840 before trapping: 0 none, 1 index OOB,
+// 2 out of memory, 3 division fault, 4 call depth, 5 failed assert. All five
+// are the language's defined runtime behavior, so a mutated program that
+// trips one is a defined trap of a (possibly pathological) program, not a
+// compiler failure — the runner reports the kind and the driver abandons the
+// run. An engine-level throw with no record stays a reported failure.
+function rhoTrapKind(instance) {
+  try {
+    const mem = instance.exports && instance.exports.memory;
+    if (mem instanceof WebAssembly.Memory) {
+      return new DataView(mem.buffer).getUint32(3840, true);
+    }
+  } catch {}
+  return 0;
+}
+process.on("message", async (msg) => {
+  if (msg === "die") process.exit(0);
+  try {
+    const results = [];
+    // A mutated corpus source that kept its original's clock externs (the
+    // extern-clock example sits in the corpus) still runs, and stays
+    // deterministic: the two runs read the same constants, so the driver's
+    // nondeterminism oracle keeps its meaning. Same law as the driver's
+    // deterministicClockImports — duplicated here because functions cannot
+    // cross the IPC channel.
+    const clockGroup = rhoClockGroupFor(msg.wasm);
+    let clockImports;
+    if (clockGroup !== undefined) {
+      const ns = Object.keys(clockGroup)[0];
+      const det = {};
+      for (const field of Object.keys(clockGroup[ns])) {
+        det[field] = field.endsWith("wallEpochMs") ? () => 1700000000000 : () => 1000000;
+      }
+      clockImports = { [ns]: det };
+    }
+    for (let i = 0; i < 2; i++) {
+      let out = "";
+      const instance = await instantiateRho(msg.wasm, (t) => { out += t; }, undefined,
+        clockImports !== undefined ? { imports: clockImports } : undefined);
+      let ret;
+      try {
+        ret = typeof instance.exports.main === "function" ? instance.exports.main() : undefined;
+      } catch (e) {
+        if (e && e.name === "RhoExit") { process.send({ kind: "exit" }); return; }
+        const kind = rhoTrapKind(instance);
+        if (kind > 0) { process.send({ kind: "trapped", trapKind: kind }); return; }
+        throw e;
+      }
+      if (ret === undefined) { process.send({ kind: "norun" }); return; }
+      const live = instance.exports.__rho_live_objects ? instance.exports.__rho_live_objects() : -1;
+      results.push({ out, ret, live });
+    }
+    process.send({ kind: "ok", results });
+  } catch (e) {
+    process.send({ kind: e && e.name === "RhoExit" ? "exit" : "throw", message: String(e && e.stack || e) });
+  }
+});
+`;
+
+function runCompiledWorker(wasm, label, seed, mode, src) {
+  return new Promise((resolve) => {
+    const { spawn } = childProcess;
+    const child = spawn(process.execPath, ["--input-type=module", "-e", RUNNER_SRC], {
+      cwd: repo,
+      stdio: ["ignore", "ignore", "pipe", "ipc"],
+      // Advanced serialization is what carries the wasm Uint8Array over the
+      // IPC channel intact; the JSON default turns it into a plain object.
+      serialization: "advanced",
+    });
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      child.kill("SIGKILL");
+      runExceeded++;
+      if (!quiet) console.log(`  ... seed ${seed} run exceeded ${MUT_RUN_MS}ms (non-terminating program, run abandoned)`);
+      resolve();
+    }, MUT_RUN_MS);
+    child.on("message", (m) => {
+      if (settled) return;
+      if (m.kind === "ok") {
+        settled = true;
+        clearTimeout(timer);
+        child.kill("SIGKILL");
+        const [r0, r1] = m.results;
+        ranOk++;
+        if (r1.live > 0) fail(label, seed, mode, src, `leaked ${r1.live} objects after main()`);
+        if (r0.out !== r1.out) fail(label, seed, mode, src, `nondeterministic stdout: ${JSON.stringify(r0.out)} vs ${JSON.stringify(r1.out)}`);
+        if (!typeEq(r0.ret, r1.ret)) fail(label, seed, mode, src, `nondeterministic main(): ${r0.ret} vs ${r1.ret}`);
+        resolve();
+      } else if (m.kind === "norun" || m.kind === "exit") {
+        settled = true;
+        clearTimeout(timer);
+        child.kill("SIGKILL");
+        resolve();
+      } else if (m.kind === "trapped") {
+        // A rho trap record (OOB / OOM / div / depth / assert): the defined
+        // runtime behavior of a mutated — often pathological — program, the
+        // memory cousin of a non-terminating loop. Abandoned, not a failure.
+        settled = true;
+        clearTimeout(timer);
+        child.kill("SIGKILL");
+        runTrapped[m.trapKind] = (runTrapped[m.trapKind] || 0) + 1;
+        if (!quiet) console.log(`  ... seed ${seed} trapped (rho trap kind ${m.trapKind}, run abandoned)`);
+        resolve();
+      } else {
+        settled = true;
+        clearTimeout(timer);
+        child.kill("SIGKILL");
+        fail(label, seed, mode, src, `worker run threw: ${m.message}`);
+        resolve();
+      }
+    });
+    child.on("error", (e) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      fail(label, seed, mode, src, `worker spawn failed: ${e}`);
+      resolve();
+    });
+    child.send({ wasm: wasm.slice() });
+  });
+}
+
+/**
+ * Runs a compiled module twice, asserting identical stdout, identical
+ * main() result and no leaked objects. `hostImports` supplies extern
+ * imports (extern mode); every other mode runs host-free. Returns the
+ * first run's { out, ret } so the formatter semantic oracle can reuse it,
+ * or null when the program had nothing to run (unit/no main) or the run
+ * was worker-isolated (mut mode).
+ */
+// A mutated corpus source can keep the clock externs its original declared
+// (examples/62-extern-clock.rho sits in the corpus). Those modules still
+// run, and stay deterministic: the runner binds CONSTANTS for the clock —
+// the same reading every run, so the nondeterminism oracle (same stdout,
+// same main()) keeps its meaning and no run depends on the wall clock.
+// Fields ride rhoClockGroupFor's law: the exact field name the section
+// spells, or the plain name after its `file::` qualifier.
+function deterministicClockImports(wasm) {
+  const group = rhoClockGroupFor(wasm);
+  if (group === undefined) return undefined;
+  const ns = Object.keys(group)[0];
+  const det = {};
+  for (const field of Object.keys(group[ns])) {
+    det[field] = field.endsWith("wallEpochMs") ? () => 1700000000000 : () => 1000000;
+  }
+  return { [ns]: det };
+}
+
+async function runCompiled(wasm, label, seed, mode, src, hostImports) {
+  if (mode === "mut") return runCompiledWorker(wasm, label, seed, mode, src);
+  const clock = deterministicClockImports(wasm);
+  const imports =
+    hostImports !== undefined || clock !== undefined
+      ? { imports: { ...(hostImports !== undefined ? { env: hostImports } : {}), ...(clock ?? {}) } }
+      : undefined;
+  const runs = [];
+  for (let i = 0; i < 2; i++) {
+    let out = "";
+    let instance;
+    try {
+      instance = await instantiateRho(wasm.slice(), (t) => { out += t; }, undefined, imports);
+    } catch (e) {
+      // RhoExit is a defined program behavior (exit()); OOM on a bounded
+      // generated program is not.
+      if (e && e.name === "RhoExit") return null;
+      fail(label, seed, mode, src, `instantiation/run threw: ${e.stack || e}`);
+      return null;
+    }
+    const ret = typeof instance.exports.main === "function" ? instance.exports.main() : undefined;
+    if (ret === undefined) return null; // no valid entry point; nothing to run
+    const live = instance.exports.__rho_live_objects ? instance.exports.__rho_live_objects() : -1;
+    runs.push({ out, ret });
+    ranOk++;
+    if (live > 0 && i === 1) fail(label, seed, mode, src, `leaked ${live} objects after main()`);
+  }
+  if (runs[0].out !== runs[1].out) fail(label, seed, mode, src, `nondeterministic stdout: ${JSON.stringify(runs[0].out)} vs ${JSON.stringify(runs[1].out)}`);
+  if (!typeEq(runs[0].ret, runs[1].ret)) fail(label, seed, mode, src, `nondeterministic main(): ${runs[0].ret} vs ${runs[1].ret}`);
+  return runs[0];
+}
+
+// ---------- bounds-elision oracle ----------
+/**
+ * Element-access call names (checked or *_unchecked) across the whole
+ * module — the same walk the bounds tests use to pin the pass's verdicts.
+ */
+function accessCallNames(ir) {
+  const out = [];
+  const walk = (instrs) => {
+    for (const instr of instrs) {
+      if (instr.k === "call") out.push(instr.func);
+      else if (instr.k === "if") {
+        walk(instr.then);
+        walk(instr.else);
+      } else if (instr.k === "while") {
+        walk(instr.condInstrs);
+        walk(instr.body);
+      } else if (instr.k === "blockScope") {
+        walk(instr.body);
+      }
+    }
+  };
+  for (const fn of ir.funcs) walk(fn.body);
+  return out.filter((n) => /rho_(array|bytes)_(get|set)/.test(n));
+}
+
+/**
+ * The elision differential for the bounds-shape gen programs: "all" pins
+ * every element access renamed to *_unchecked, "none" pins every access
+ * keeping its check, "some" pins both sides present in one program. The
+ * values can still agree when a proof breaks or a refusal leaks — this is
+ * what catches the silent side.
+ */
+function checkElision(ir, want, label, seed, mode, src) {
+  const names = accessCallNames(ir);
+  const renamed = names.filter((n) => n.includes("_unchecked")).length;
+  const checked = names.length - renamed;
+  if (names.length === 0) {
+    fail(label, seed, mode, src, "bounds-shape program has no element accesses (generator bug)");
+  } else if (want === "all" && renamed !== names.length) {
+    fail(label, seed, mode, src, `elision law broken: ${checked}/${names.length} access(es) kept their checks in an all-provable program`);
+  } else if (want === "none" && renamed !== 0) {
+    fail(label, seed, mode, src, `refusal law broken: ${renamed}/${names.length} access(es) elided in a refused loop`);
+  } else if (want === "some" && !(renamed > 0 && checked > 0)) {
+    fail(label, seed, mode, src, `mixed program lost one side of the differential: renamed=${renamed} checked=${checked}`);
+  }
+}
+
+// ---------- formatter oracle ----------
+let fmtChecked = 0;
+let fmtSemCompared = 0;
+let fmtSemSkipped = 0;
+const fmtSkip = { unchanged: 0, noRunnableMain: 0, workerIsolated: 0, multiFile: 0 };
+
+/**
+ * The structural formatter contract for anything parseable: the formatted
+ * text parses, fmt∘fmt is idempotent, no comment is lost, and
+ * unplacedComments implies the source came back untouched. Returns the
+ * formatResult for the semantic oracle, or null when the source does not
+ * parse (nothing to check).
+ */
+function checkFormatter(src, label, seed, mode) {
+  const parsed = parse(src);
+  if (parsed.diagnostics.length > 0) return null; // formatter contract only for parseable sources
+  const res = formatResult(src);
+  if (res.unplacedComments > 0) {
+    if (res.text !== src) fail(label, seed, mode, src, "unplacedComments set but the source was modified (must leave the file alone)");
+    fmtChecked++;
+    return res;
+  }
+  const reparsed = parse(res.text);
+  spanLaw(reparsed.diagnostics, res.text, label, seed, mode);
+  if (reparsed.diagnostics.length > 0) {
+    fail(label, seed, mode, src, `formatted output no longer parses: ${reparsed.diagnostics[0].message}`);
+  }
+  const again = formatResult(res.text);
+  if (again.text !== res.text) fail(label, seed, mode, src, "fmt∘fmt not idempotent");
+  // Never lose a comment: count comment tokens before and after.
+  const count = (s) => (s.match(/\/\/[^\n]*|\/\*[\s\S]*?\*\//g) || []).length;
+  if (count(src) !== count(res.text)) {
+    fail(label, seed, mode, src, `comment count changed: ${count(src)} -> ${count(res.text)}`);
+  }
+  // Semantics, structurally: the formatted text must re-parse to the same
+  // AST, up to spans. This covers every parseable program — including the
+  // ones the run-based oracle below has to skip (no runnable main,
+  // worker-isolated mut runs). A canonical form keeps the comparison stable:
+  // spans drop, BigInt values type-tag so an i64 0 never equals an i32 0.
+  // Import runs also normalize: sorting each run of import items by path is
+  // the formatter's canonical layout (spec/style.md), an item-order change
+  // that is layout, not semantics, so both sides fold runs to sorted paths.
+  const canon = (node) => JSON.stringify(node, (k, v) => {
+    if (typeof v === "bigint") return "BIGINT:" + v.toString();
+    if (k === "span" || k.endsWith("Span")) return undefined;
+    return v;
+  });
+  const canonModule = (mod) => {
+    const items = [];
+    let run = [];
+    const flushRun = () => {
+      if (run.length > 0) {
+        items.push({ kind: "ImportDecl", paths: run.map((imp) => imp.path).sort() });
+        run = [];
+      }
+    };
+    for (const item of mod.items) {
+      if (item.kind === "ImportDecl") run.push(item);
+      else {
+        flushRun();
+        items.push(item);
+      }
+    }
+    flushRun();
+    return canon({ ...mod, items });
+  };
+  const before = canonModule(parsed.module);
+  const after = canonModule(reparsed.module);
+  if (before !== after) {
+    // Find one concrete divergence to report instead of a wall of JSON.
+    let at = 0;
+    while (at < before.length && before[at] === after[at]) at++;
+    fail(
+      label, seed, mode, src,
+      `formatter changed the AST at byte ${at}: original ${before.slice(at, at + 80)} vs formatted ${after.slice(at, at + 80)}`,
+    );
+  }
+  fmtChecked++;
+  return res;
+}
+
+/**
+ * The formatter semantic oracle: when the original program ran, compile and
+ * run the formatted text too — it must print the same stdout and return the
+ * same main() value, with the same zero-leak law. Reuses the original's
+ * first run (`origRun`) instead of running it again; every skip is counted.
+ */
+async function checkFormatterSemantics(res, src, label, seed, mode, origRun, hostImports, compileOpts) {
+  if (res === null) return; // unparseable: never eligible, structural oracle skipped it too
+  if (origRun === null || origRun === undefined) {
+    fmtSemSkipped++;
+    fmtSkip.noRunnableMain++;
+    return;
+  }
+  if (res.text === src) {
+    // The printer left the program alone: a rerun would compare it with
+    // itself, and fmt∘fmt idempotence already pins this text.
+    fmtSemSkipped++;
+    fmtSkip.unchanged++;
+    return;
+  }
+  const fc = compile(res.text, compileOpts);
+  spanLaw(fc.diagnostics, res.text, label, seed, mode);
+  if (!fc.ok) {
+    fail(label, seed, mode, res.text, `formatted program no longer compiles: ${fc.diagnostics[0]?.message}`);
+    return;
+  }
+  let out = "";
+  let instance;
+  try {
+    instance = await instantiateRho(fc.wasm.slice(), (t) => { out += t; }, undefined,
+      hostImports ? { imports: { env: hostImports } } : undefined);
+  } catch (e) {
+    if (e && e.name === "RhoExit") {
+      fail(label, seed, mode, res.text, "formatted program exits where the original did not");
+    } else {
+      fail(label, seed, mode, res.text, `formatted program run threw: ${e.stack || e}`);
+    }
+    return;
+  }
+  const ret = typeof instance.exports.main === "function" ? instance.exports.main() : undefined;
+  if (ret === undefined) {
+    fail(label, seed, mode, res.text, "formatted program lost its runnable main()");
+    return;
+  }
+  const live = instance.exports.__rho_live_objects ? instance.exports.__rho_live_objects() : -1;
+  if (live > 0) fail(label, seed, mode, res.text, `formatted program leaked ${live} objects`);
+  if (out !== origRun.out) fail(label, seed, mode, src, `formatter changed behavior: stdout ${JSON.stringify(origRun.out)} -> ${JSON.stringify(out)}`);
+  if (!typeEq(ret, origRun.ret)) fail(label, seed, mode, src, `formatter changed behavior: main() ${origRun.ret} -> ${ret}`);
+  fmtSemCompared++;
+}
+
+/**
+ * The std-unit resolver for gen programs that import std sources
+ * ("../math.rho"): serves the repo's std file bodies by bare unit name,
+ * the same shape the inflate drivers resolve through.
+ */
+const STD_GEN_UNITS = ["math"];
+let stdGenCache;
+function stdResolver() {
+  if (stdGenCache === undefined) {
+    stdGenCache = new Map(
+      STD_GEN_UNITS.map((u) => [`${u}.rho`, readFileSync(join(repo, "std", `${u}.rho`), "utf8")]),
+    );
+  }
+  return (p) => stdGenCache.get(p.replace(/^.*\//, "")) ?? null;
+}
+
+async function fuzzOne(r, seed, mode, src, label, hostImports, meta) {
+  // gen programs carrying meta.std import std units ("../math.rho" and
+  // friends): they compile through compileProject with a resolver that
+  // serves the repo's std sources, exactly like the inflate drivers do.
+  let c;
+  const compileOpts = meta?.std !== undefined ? { resolve: stdResolver() } : undefined;
+  try {
+    c = compile(src, compileOpts);
+  } catch (e) {
+    return fail(label, seed, mode, src, `compiler threw: ${e.stack || e}`);
+  }
+  spanLaw(c.diagnostics, src, label, seed, mode);
+  if (!c.ok) rejected++;
+  if (mode === "expr") {
+    if (!c.ok) fail(label, seed, mode, src, `oracle program rejected: ${c.diagnostics[0]?.message}`);
+    return runCompiled(c.wasm, label, seed, mode, src);
+  }
+  if (c.ok) {
+    if (meta?.elide !== undefined) {
+      // The bounds-shape programs carry the verdict the bounds pass must
+      // produce; this runs before anything can observe only the values.
+      checkElision(c.ir, meta.elide, label, seed, mode, src);
+    }
+    if (!/"fn main"|fn main/.test(src)) {
+      // Nothing to run; the formatter contract still covers anything parseable.
+      try {
+        checkFormatter(src, label, seed, mode);
+      } catch (e) {
+        fail(label, seed, mode, src, `formatter threw: ${e.stack || e}`);
+      }
+      return;
+    }
+    let res = null;
+    try {
+      res = checkFormatter(src, label, seed, mode);
+    } catch (e) {
+      fail(label, seed, mode, src, `formatter threw: ${e.stack || e}`);
+    }
+    const orig = await runCompiled(c.wasm, label, seed, mode, src, hostImports);
+    if (meta?.expect !== undefined) {
+      // The generator's JS mirror of the loop semantics: main() must equal
+      // it exactly (i32 wrap included), elided accesses included.
+      if (orig === null) {
+        fail(label, seed, mode, src, "bounds-shape program produced no run to mirror-check");
+      } else {
+        mirrorChecked++;
+        if (BigInt(orig.ret) !== BigInt(meta.expect)) {
+          fail(label, seed, mode, src, `miscompile: main()=${orig.ret}, mirror=${meta.expect}`);
+        }
+      }
+    }
+    if (mode === "mut") {
+      // mut runs are worker-isolated (the timeout harness owns the call);
+      // the formatted rerun does not happen there.
+      fmtSemSkipped++;
+      fmtSkip.workerIsolated++;
+      return;
+    }
+    try {
+      await checkFormatterSemantics(res, src, label, seed, mode, orig, hostImports, compileOpts);
+    } catch (e) {
+      fail(label, seed, mode, src, `formatter semantic oracle threw: ${e.stack || e}`);
+    }
+    return;
+  }
+  // Rejected: diagnostics must be well-formed (spanLaw already checked).
+  try {
+    checkFormatter(src, label, seed, mode);
+  } catch (e) {
+    fail(label, seed, mode, src, `formatter threw: ${e.stack || e}`);
+  }
+}
+
+// ---------- failure reporting ----------
+let failures = 0;
+let ranOk = 0;
+let rejected = 0;
+let processed = 0;
+let mirrorChecked = 0;
+function fail(label, seed, mode, src, why) {
+  failures++;
+  mkdirSync(failDir, { recursive: true });
+  const file = join(failDir, `${mode}-${seed}.rho`);
+  writeFileSync(file, typeof src === "string" ? src : JSON.stringify(src, null, 2));
+  console.error(`FUZZ FAIL [${mode} seed=${seed} ${label}] ${why}\n  source: ${file}`);
+  if (failures > 10) {
+    console.error("too many failures; stopping");
+    process.exit(1);
+  }
+}
+
+// ---------- driver ----------
+function arg(name, dflt) {
+  const i = process.argv.indexOf(name);
+  return i >= 0 ? process.argv[i + 1] : dflt;
+}
+const totalSeeds = parseInt(arg("--seeds", "4000"), 10);
+const startSeed = parseInt(arg("--start", "1"), 10);
+const only = arg("--mode", "all");
+const quiet = process.argv.includes("--quiet");
+const emitRateN = parseInt(arg("--emit-rate", "0"), 10);
+const seconds = parseInt(arg("--seconds", "420"), 10);
+const sources = collectSources();
+if (sources.length === 0) {
+  console.error("no .rho sources found for mutation; run from the repo or build first");
+}
+const t0 = Date.now();
+
+// ---------- emission-rate measurement ----------
+// --emit-rate N: generate N gen programs + N multi projects through the real
+// generators, count how many carry each tracked surface, and print the rates
+// per 1000 — the before/after yardstick for generator-coverage changes. No
+// compilation runs here; this measures what the generators EMIT, read back
+// from the generated text itself so the yardstick is the same for any
+// generator version.
+const SURFACE_CHECKS = [
+  ["if let", (s) => /\bif let\b/.test(s)],
+  ["else if let", (s) => /\belse if let\b/.test(s)],
+  ["while let", (s) => /\bwhile let\b/.test(s)],
+  ["labeled while let", (s) => /: while let\b/.test(s)],
+  ["? on Result", (s) => /\?/.test(s.replace(/"(?:[^"\\]|\\.)*"/g, '""').replace(/'(?:[^'\\]|\\.)*'/g, "''").replace(/\/\/[^\n]*/g, "").replace(/\/\*[\s\S]*?\*\//g, ""))],
+  ["main -> Result", (s) => /fn main\(\) -> Result\[/.test(s)],
+  ["Option/Result methods", (s) => /\.(isSome|isNone|isOk|isErr|unwrapOr|mapErr|andThen)\(|\.map\(/.test(s)],
+  ["struct update ..base", (s) => /(?:\{|,)\s*\.\.\s*[A-Za-z_]/.test(s)],
+  ["base-only ..base", (s) => /\{\s*\.\.\s*[A-Za-z_]/.test(s)],
+  ["char as string", (s) => /\bas string\b/.test(s)],
+  ["string += char", (s) => /\+=\s*c\d+\s*;/.test(s)],
+  ["math::pi/e", (s) => /math::(?:pi|e)\(\)/.test(s)],
+];
+function runEmitRate(n) {
+  const genHits = new Map(SURFACE_CHECKS.map(([name]) => [name, 0]));
+  for (let k = 0; k < n; k++) {
+    const g = genProgram(new R(startSeed + k));
+    for (const [name, check] of SURFACE_CHECKS) {
+      if (check(g.src)) genHits.set(name, genHits.get(name) + 1);
+    }
+  }
+  const multiChecks = [
+    ["cross-unit Option/Result in fields+payloads", (files) => {
+      const foreign = files.filter(([name]) => name !== "main.rho").map(([, src]) => src);
+      return foreign.length >= 2 && foreign.every((src) => /Option\[|Result\[/.test(src));
+    }],
+    ["bare+qualified builtin ctors mixed", (files) => {
+      const joined = files.map(([, src]) => src).join("\n");
+      return /(?<!::)\b(?:Some|None|Ok|Err)\b/.test(joined) && /(?:Option|Result)::(?:Some|None|Ok|Err)/.test(joined);
+    }],
+  ];
+  const multiHits = new Map(multiChecks.map(([name]) => [name, 0]));
+  for (let k = 0; k < n; k++) {
+    const gen = genMulti(new R(1000000 + startSeed + k));
+    const files = Array.isArray(gen) ? gen : gen.files;
+    for (const [name, check] of multiChecks) {
+      if (check(files)) multiHits.set(name, multiHits.get(name) + 1);
+    }
+  }
+  console.log(`emission rates per 1000 programs over ${n} gen seeds (start ${startSeed}):`);
+  for (const [name, hits] of genHits) {
+    console.log(`  gen   ${((hits * 1000) / n).toFixed(1).padStart(6)}  ${name}  (${hits}/${n})`);
+  }
+  console.log(`multi projects over ${n} seeds:`);
+  for (const [name, hits] of multiHits) {
+    console.log(`  multi ${((hits * 1000) / n).toFixed(1).padStart(6)}  ${name}  (${hits}/${n})`);
+  }
+  process.exit(0);
+}
+if (emitRateN > 0) runEmitRate(emitRateN);
+
+outer:
+for (let k = 0; k < totalSeeds; k++) {
+  if (Date.now() - t0 > seconds * 1000) {
+    console.log(`time budget (${seconds}s) reached after ${k} seeds`);
+    break;
+  }
+  const seed = startSeed + k;
+  const r = new R(seed);
+  const mode = (() => {
+    if (only !== "all") return only;
+    const w = r.f();
+    if (w < 0.2) return "gen";
+    if (w < 0.45) return "expr";
+    if (w < 0.7) return "mut";
+    if (w < 0.8) return "stress";
+    if (w < 0.9) return "multi";
+    if (w < 0.95) return "extern";
+    return "inflate";
+  })();
+  const label = `seed=${seed}`;
+  if (!quiet && k % 500 === 0) console.log(`  ... ${k}/${totalSeeds} (${((Date.now() - t0) / 1000) | 0}s)`);
+  processed++;
+  try {
+    await fuzzSeed(r, seed, mode, label);
+  } catch (e) {
+    // A compiler throw IS a fuzz failure; the per-mode handlers dump the
+    // source themselves, so here the seed alone identifies the case.
+    fail(label, seed, mode, "(see mode dump or regenerate)", `uncaught compiler throw: ${e.stack || e}`);
+  }
+}
+
+async function fuzzSeed(r, seed, mode, label) {
+  if (mode === "expr") {
+    // The oracle expression is fully literal; the generator knows its value,
+    // but the runner only asserts determinism + leak-freedom — the exact
+    // value check would need the generator to thread `expected` through, so
+    // expr mode's miscompile detection comes from the JS-computed fold below.
+    const e = genI32ExprSafe(r, 3);
+    const src = `fn main() -> i32 {\n  return ${e.s};\n}\n`;
+    const c = compile(src);
+    spanLaw(c.diagnostics, src, `expr@${seed}`, seed, "expr");
+    if (!c.ok) { fail(`expr@${seed}`, seed, "expr", src, `oracle program rejected: ${c.diagnostics[0]?.message}`); return; }
+    let out = "";
+    const instance = await instantiateRho(c.wasm.slice(), (t) => { out += t; });
+    const ret = instance.exports.main();
+    const want = BigInt(e.v);
+    if (BigInt(ret) !== want) {
+      fail(`expr@${seed}`, seed, "expr", src, `miscompile: main()=${ret}, oracle=${want}`);
+    }
+    if (instance.exports.__rho_live_objects() !== 0) {
+      fail(`expr@${seed}`, seed, "expr", src, `leaked ${instance.exports.__rho_live_objects()}`);
+    }
+    // The exact-value program is the cheapest semantic-oracle input there
+    // is: the formatted text must return the same oracle value.
+    const res = checkFormatter(src, `expr@${seed}`, seed, "expr");
+    await checkFormatterSemantics(res, src, `expr@${seed}`, seed, "expr", { out, ret }, undefined);
+  } else if (mode === "gen") {
+    const g = genProgram(r);
+    await fuzzOne(r, seed, "gen", g.src, label, undefined, g);
+  } else if (mode === "mut") {
+    const base = r.pick(sources);
+    let src = base;
+    const rounds = r.int(1, 4);
+    for (let i = 0; i < rounds; i++) src = mutate(r, src);
+    await fuzzOne(r, seed, "mut", src, label);
+  } else if (mode === "stress") {
+    await fuzzOne(r, seed, "stress", genStress(r), label);
+  } else if (mode === "multi") {
+    const gen = genMulti(r);
+    const files = Array.isArray(gen) ? gen : gen.files;
+    const expect = Array.isArray(gen) ? undefined : gen.expect;
+    const table = new Map(files);
+    const root = table.get("main.rho");
+    try {
+      const pc = compileProject(root, {
+        path: "main.rho",
+        resolve: (p) => table.get(p.replace(/^\.\//, "")) ?? null,
+      });
+      const res = pc.result;
+      if (res.ok) {
+        const orig = await runCompiled(res.wasm, label, seed, "multi", files.map((f) => f[0]).join(", "));
+        if (orig !== null && expect !== undefined && BigInt(orig.ret) !== BigInt(expect)) {
+          fail(label, seed, "multi", files.map((f) => f[1]).join("\n---\n"), `miscompile: main()=${orig.ret}, mirror=${expect}`);
+        }
+        // The whole project goes through the formatter: every file must
+        // satisfy the structural contract, and when formatting changed any
+        // file, the reformatted project must compile and behave identically.
+        let changed = false;
+        const fmtTable = new Map();
+        for (const [name, src] of files) {
+          const fres = checkFormatter(src, label, seed, "multi");
+          if (fres === null) {
+            fmtTable.set(name, src);
+            continue;
+          }
+          if (fres.text !== src) changed = true;
+          fmtTable.set(name, fres.text);
+        }
+        if (orig === null) {
+          fmtSemSkipped++;
+          fmtSkip.noRunnableMain++;
+        } else if (!changed) {
+          fmtSemSkipped++;
+          fmtSkip.unchanged++;
+        } else {
+          const fpc = compileProject(fmtTable.get("main.rho"), {
+            path: "main.rho",
+            resolve: (p) => fmtTable.get(p.replace(/^\.\//, "")) ?? null,
+          });
+          spanLaw(fpc.result.diagnostics, files.map((f) => f[1]).join("\n---\n"), label, seed, "multi");
+          if (!fpc.result.ok) {
+            fail(label, seed, "multi", files.map((f) => f[1]).join("\n---\n"), `formatted project no longer compiles: ${fpc.result.diagnostics[0]?.message}`);
+          } else {
+            const frun = await runCompiled(fpc.result.wasm, label, seed, "multi", files.map((f) => f[0]).join(", "));
+            if (frun === null) {
+              fail(label, seed, "multi", files.map((f) => f[1]).join("\n---\n"), "formatted project exits where the original did not");
+            } else {
+              if (frun.out !== orig.out) fail(label, seed, "multi", files.map((f) => f[1]).join("\n---\n"), `formatter changed behavior (multi): stdout ${JSON.stringify(orig.out)} -> ${JSON.stringify(frun.out)}`);
+              if (!typeEq(frun.ret, orig.ret)) fail(label, seed, "multi", files.map((f) => f[1]).join("\n---\n"), `formatter changed behavior (multi): main() ${orig.ret} -> ${frun.ret}`);
+              fmtSemCompared++;
+            }
+          }
+        }
+      } else {
+        spanLaw(res.diagnostics, files.map((f) => f.join("\n")).join("\n---\n"), label, seed, "multi");
+      }
+    } catch (e) {
+      fail(label, seed, "multi", files.map((f) => f[1]).join("\n---\n"), `compileProject threw: ${e.stack || e}`);
+    }
+  } else if (mode === "extern") {
+    const gen = genExternProgram(r);
+    await fuzzOne(r, seed, "extern", gen.src, label, gen.env);
+  } else if (mode === "inflate") {
+    const gen = genInflateCase(r);
+    // The driver imports the std units through a virtual file map: the
+    // case file sits at "case.rho" and its "../<unit>.rho" spellings, and
+    // the units' own sibling imports (inflate -> bytesio/hash, hash ->
+    // hex/text), answer the repo's std sources.
+    const units = new Map(
+      ["inflate", "bytesio", "hash", "base64", "hex", "text"].map((u) => [
+        `${u}.rho`,
+        readFileSync(join(repo, "std", `${u}.rho`), "utf8"),
+      ]),
+    );
+    const pc = compileProject(gen.src, {
+      path: "case.rho",
+      resolve: (p) => units.get(p.replace(/^.*\//, "")) ?? null,
+    });
+    spanLaw(pc.result.diagnostics, gen.src, label, seed, "inflate");
+    if (!pc.result.ok) {
+      fail(label, seed, "inflate", gen.src, `driver rejected: ${pc.result.diagnostics[0]?.message}`);
+      return;
+    }
+    if (!pc.result.rcVerify?.ok) {
+      fail(label, seed, "inflate", gen.src, "rc balance verification failed");
+      return;
+    }
+    let run = null;
+    try {
+      run = await runCompiled(pc.result.wasm, label, seed, "inflate", gen.src);
+    } catch (e) {
+      // The unit's own law: no input traps. A throw out of main() on a
+      // damaged stream is exactly the bug class this mode exists to find.
+      fail(label, seed, "inflate", gen.src, `inflate trapped on a damaged stream: ${String(e).slice(0, 120)}`);
+      return;
+    }
+    if (run === null) {
+      fail(label, seed, "inflate", gen.src, "driver produced no run");
+      return;
+    }
+    checkInflateLine(run.out.trim(), gen.buf, gen.wrapper, label, seed, gen.src);
+    // The structural formatter contract still covers the generated source
+    // (checkFormatter runs the AST-equality oracle itself). It is emitted
+    // canonical, so the usual outcome is an unchanged skip; if the printer
+    // ever rewraps the text, that text must compile and behave identically.
+    try {
+      const res = checkFormatter(gen.src, label, seed, "inflate");
+      if (res === null) {
+        fmtSemSkipped++;
+        fmtSkip.noRunnableMain++;
+      } else if (res.text === gen.src) {
+        fmtSemSkipped++;
+        fmtSkip.unchanged++;
+      } else {
+        const fpc = compileProject(res.text, {
+          path: "case.rho",
+          resolve: (p) => units.get(p.replace(/^.*\//, "")) ?? null,
+        });
+        spanLaw(fpc.result.diagnostics, res.text, label, seed, "inflate");
+        if (!fpc.result.ok) {
+          fail(label, seed, "inflate", gen.src, `formatted driver no longer compiles: ${fpc.result.diagnostics[0]?.message}`);
+        } else {
+          let fout = "";
+          const finst = await instantiateRho(fpc.result.wasm.slice(), (t) => { fout += t; });
+          finst.exports.main();
+          if (fout !== run.out) fail(label, seed, "inflate", gen.src, `formatter changed behavior: ${JSON.stringify(run.out)} -> ${JSON.stringify(fout)}`);
+          fmtSemCompared++;
+        }
+      }
+    } catch (e) {
+      fail(label, seed, "inflate", gen.src, `formatter threw: ${e.stack || e}`);
+    }
+  }
+}
+
+const fmtSummary = `formatter: ${fmtChecked} structural, semantic oracle ${fmtSemCompared} compared / ${fmtSemSkipped} skipped (unchanged ${fmtSkip.unchanged}, no runnable main ${fmtSkip.noRunnableMain}, worker-isolated ${fmtSkip.workerIsolated}, multi-file ${fmtSkip.multiFile})`;
+const trapNames = { 1: "OOB", 2: "OOM", 3: "DIV", 4: "DEPTH", 5: "ASSERT" };
+const trappedTotal = Object.values(runTrapped).reduce((a, b) => a + b, 0);
+const trapSummary = trappedTotal === 0
+  ? ""
+  : `, ${trappedTotal} trapped runs abandoned (${Object.entries(runTrapped).map(([k, v]) => `${trapNames[k] ?? "?"}=${v}`).join(" ")})`;
+console.log(failures === 0
+  ? `FUZZ OK — ${processed} seeds, ${ranOk} programs executed, ${rejected} cleanly rejected, ${mirrorChecked} mirror-checked, ${runExceeded} non-terminating runs abandoned${trapSummary}, ${fmtSummary}, ${((Date.now() - t0) / 1000) | 0}s`
+  : `FUZZ FAILED — ${failures} failure(s); see ${failDir}`);
+process.exit(failures === 0 ? 0 : 1);
