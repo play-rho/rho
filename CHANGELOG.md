@@ -176,6 +176,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   named arguments, which bind declared parameters exactly once, could
   not shorten any of them; default parameters stay in their own
   registered row.
+- **i64 at the TypeScript boundary is `bigint`, decided by measurement
+  and pinned** — the `rho build --lib` artifact set passes `bigint`
+  straight through, and the generated declarations say `bigint` for
+  every i64 cell: exports, parameters, `Array[i64]` elements,
+  `Option`/`Result` payloads, and externs in both directions; a `number`
+  argument is a compile error and, untyped, a `TypeError` naming the
+  parameter. The decision row closes on measurement (node/V8 and
+  bun/JSC, contended-machine provisional ratios recorded in
+  `lab/notes/i64ts-findings.md`): the straight-through boundary adds no
+  conversion at all, while a number default would pay one per call
+  (~20ns per `BigInt(x)` on JSC) and import a rounding bug class above
+  2^53 — number stays out, and there is no opt-in switch; the one-line
+  guarded recipe (`BigInt(x)` in; `Number(y)` out exact while |y| ≤
+  2^53 − 1) is documented on the interop page in English and Chinese.
+  Pinned by a strict-tsc end-to-end test: a consumer passes `BigInt` in
+  and reads bigints back through the real glue at both i64 extremes,
+  arrays ride `BigInt64Array` and plain `bigint[]`, the extern direction
+  is proven both ways, and the negatives (a `number` argument, a
+  number-returning extern host) are tsc errors.
 - **std/video writes y4m** — the raw-video container now writes as well as
   reads. `video::write(spec, frames)` emits exactly one canonical stream:
   the header line `YUV4MPEG2 W H F Ip C` in ffmpeg's own parameter order

@@ -127,6 +127,19 @@
   本负担曾考虑过命名/关键字实参并被拒绝——所有被引用的位置都通过零参数的
   `spec()` 构造，而命名实参（恰好绑定一次已声明参数）无法缩短任何一处；
   默认参数留在它自己已登记的行里。
+- **TypeScript 边界上的 i64 是 `bigint`，由测量决定并钉死**——`rho build
+  --lib` 的产物集原样传递 `bigint`，生成的声明在每个 i64 位置都写
+  `bigint`：导出、参数、`Array[i64]` 元素、`Option`/`Result` 载荷，以及
+  两个方向的 extern；传 `number` 是编译错误，无类型时是点名的 `TypeError`。
+  决策行以测量收口（node/V8 与 bun/JSC，机器争用下的临时比值记录在
+  `lab/notes/i64ts-findings.md`）：原样传递的边界一次转换都不加，而 number
+  默认每次调用都要付一次（JSC 上每次 `BigInt(x)` 约 20ns），还引入 2^53
+  以上的舍入错误类——number 被排除，也不设可选开关；一行带保护的配方
+  （入参 `BigInt(x)`；`Number(y)` 仅在 |y| ≤ 2^53 − 1 时精确）已用英文与
+  中文写在 interop 页面上。由 strict-tsc 端到端测试钉死：消费者把 `BigInt`
+  传入、经真实 glue 在 i64 两个极端读回 bigint，数组走 `BigInt64Array` 与
+  普通 `bigint[]`，extern 方向双向证明，两个反例（`number` 实参、返回
+  number 的 extern 宿主）都是 tsc 错误。
 - **std/video 写出 y4m**——原始视频容器现在既读也写。`video::write(spec, frames)`
   恰好发出一条规范流：头行 `YUV4MPEG2 W H F Ip C` 按 ffmpeg 自己的参数次序（对
   ffmpeg 生成的 y4m 文件逐字节验证；读者只是跳过的 A 画幅比与 X 扩展参数不写出），
