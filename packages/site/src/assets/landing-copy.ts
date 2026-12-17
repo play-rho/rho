@@ -86,7 +86,7 @@ export const LANDING_COPY: Copy = {
     // prose stays date-free (a hand-written date here is what drifted before).
     "bench.lab.measured": "Measured",
     "bench.lab.note":
-      "3 warm-up runs, then best of 5 wall-clock (<code>performance.now</code>) per implementation; the timed unit includes input generation and the checksum. Per-kernel detail, machine and the recorded method: the <a href=\"./bench/\">benchmarks page</a> and the repository's <a href=\"https://github.com/play-rho/rho/tree/master/lab\" rel=\"noopener noreferrer\">lab/ directory ↗</a>.",
+      "3 warm-up runs, then best of 5 wall-clock (<code>performance.now</code>) per implementation; the timed unit includes input generation and the checksum. The machine and the recorded method: the repository's <a href=\"https://github.com/play-rho/rho/tree/master/lab\" rel=\"noopener noreferrer\">lab/ directory ↗</a>.",
 
     "install.eyebrow": "Get started",
     "install.title": "Install",
@@ -163,7 +163,7 @@ export const LANDING_COPY: Copy = {
     // 单元格与日期，文案里不再手写日期（此前 zh 文案里漂移的 2026-12-13 就是教训）。
     "bench.lab.measured": "测量于",
     "bench.lab.note":
-      "每个实现先预热 3 次，再取 5 次挂钟时间（<code>performance.now</code>）中的最优值；计时段包含输入生成与校验和。逐内核数据、机器记录与完整方法见<a href=\"./bench/\">基准测试页</a>与仓库的 <a href=\"https://github.com/play-rho/rho/tree/master/lab\" rel=\"noopener noreferrer\">lab/ 目录 ↗</a>。",
+      "每个实现先预热 3 次，再取 5 次挂钟时间（<code>performance.now</code>）中的最优值；计时段包含输入生成与校验和。机器记录与完整方法见仓库的 <a href=\"https://github.com/play-rho/rho/tree/master/lab\" rel=\"noopener noreferrer\">lab/ 目录 ↗</a>。",
 
     "install.eyebrow": "开始上手",
     "install.title": "安装",
