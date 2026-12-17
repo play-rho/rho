@@ -19,6 +19,7 @@ import {
   compileProject,
   instantiateRho,
 } from "../packages/compiler/dist/src/index.js";
+import { buildFont, toBase64 } from "./mkfont.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 
@@ -214,4 +215,335 @@ describe("std malformed inputs (json/csv/ini/wav failure modes)", () => {
     assert.equal(lines.w18, "ERR truncated sample data@40");
     assert.equal(lines.w19, "ERR missing data chunk@36");
   });
+});
+
+// --- font: the sfnt parser's hostile-input law --------------------------
+// Every corruption is byte surgery on tools/mkfont.mjs's valid fixture
+// (the builder is ground truth, the surgery is the hostile input), each
+// refused with its pointed FontErr through the REAL compiler and wasm,
+// leaks zero. The driver prints "face=<...>" then "glyph=<...>" so a
+// parse-time refusal and a lookup-time refusal pin separately.
+
+// The sfnt directory helpers: find a table's entry, patch its length or
+// its tag, and the fixture's known offsets (the builder's layout is
+// deterministic and pinned by the fixture-sync test in std.test.mjs).
+function fontTableEntry(bytes, tag) {
+  const num = (bytes[4] << 8) | bytes[5];
+  for (let i = 0; i < num; i++) {
+    const at = 12 + i * 16;
+    const name = String.fromCharCode(bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]);
+    if (name === tag) return at;
+  }
+  throw new Error(`no ${tag} entry`);
+}
+
+function patchDirLen(bytes, tag, newLen) {
+  const at = fontTableEntry(bytes, tag);
+  const out = Uint8Array.from(bytes);
+  out[at + 12] = (newLen >>> 24) & 0xff;
+  out[at + 13] = (newLen >>> 16) & 0xff;
+  out[at + 14] = (newLen >>> 8) & 0xff;
+  out[at + 15] = newLen & 0xff;
+  return out;
+}
+
+function patchTag(bytes, tag, newTag) {
+  const at = fontTableEntry(bytes, tag);
+  const out = Uint8Array.from(bytes);
+  for (let i = 0; i < 4; i++) out[at + i] = newTag.charCodeAt(i);
+  return out;
+}
+
+function patchBytes(bytes, at, replacement) {
+  const out = Uint8Array.from(bytes);
+  for (let i = 0; i < replacement.length; i++) out[at + i] = replacement.charCodeAt(i);
+  return out;
+}
+
+function tableOff(bytes, tag) {
+  const at = fontTableEntry(bytes, tag);
+  return (
+    ((bytes[at + 8] << 24) | (bytes[at + 9] << 16) | (bytes[at + 10] << 8) | bytes[at + 11]) >>> 0
+  );
+}
+
+// The hostile driver: faceNew, then lookups of 'B' (the composite) and
+// 'C' (the last glyph), each line spelling its own refusal.
+function fontHostileDriver(b64) {
+  return (
+    'import "../font.rho";\nimport "../base64.rho";\n\nfn main() -> i32 {\n' +
+    '  match base64::decode("' + b64 + '") {\n' +
+    "    Result::Err(_) => {\n      return 1;\n    },\n" +
+    "    Result::Ok(data) => {\n" +
+    "      match font::faceNew(data) {\n" +
+    "        Result::Err(e) => {\n" +
+    '          println("face=${font::errMsg(e)}");\n          println("glyphB=unreached");\n          println("glyphC=unreached");\n' +
+    "        },\n" +
+    "        Result::Ok(face) => {\n" +
+    '          println("face=ok");\n' +
+    "          match font::glyphPath(face, 66) {\n" +
+    "            Result::Err(e) => {\n" +
+    '              println("glyphB=${font::errMsg(e)}");\n' +
+    "            },\n" +
+    "            Result::Ok(_) => {\n" +
+    '              println("glyphB=ok");\n' +
+    "            },\n          }\n" +
+    "          match font::glyphPath(face, 67) {\n" +
+    "            Result::Err(e) => {\n" +
+    '              println("glyphC=${font::errMsg(e)}");\n' +
+    "            },\n" +
+    "            Result::Ok(_) => {\n" +
+    '              println("glyphC=ok");\n' +
+    "            },\n          }\n" +
+    "        },\n      }\n    },\n  }\n  0\n}\n"
+  );
+}
+
+describe("std/font hostile input (the sfnt hostile-input law)", () => {
+  let fixture;
+  it("the fixture builds and every corruption compiles, runs and leaks nothing", async () => {
+    fixture = buildFont();
+  });
+
+  const CASES = [
+    {
+      name: "truncated file: the last table's span runs past the bytes",
+      make: () => buildFont({ truncate: 16 }),
+      // The refused span is computed from the same bytes (the builder is
+      // ground truth; the message's numbers must match its directory).
+      face: (bytes) => {
+        const at = fontTableEntry(bytes, "maxp");
+        const off =
+          ((bytes[at + 8] << 24) | (bytes[at + 9] << 16) | (bytes[at + 10] << 8) | bytes[at + 11]) >>>
+          0;
+        const len =
+          ((bytes[at + 12] << 24) | (bytes[at + 13] << 16) | (bytes[at + 14] << 8) | bytes[at + 15]) >>>
+          0;
+        return `the 'maxp' table at ${off}+${len} runs past the ${bytes.length} byte file`;
+      },
+      glyphB: "unreached",
+      glyphC: "unreached",
+    },
+    {
+      name: "bad magic: 'zzzz' names itself",
+      make: () => patchBytes(buildFont(), 0, "zzzz"),
+      face: "unknown sfnt version 'zzzz' — 0x00010000 expected",
+      glyphB: "unreached",
+      glyphC: "unreached",
+    },
+    {
+      name: "'OTTO' refuses with the CFF boundary named",
+      make: () => patchBytes(buildFont(), 0, "OTTO"),
+      face: "the 'OTTO' sfnt version carries CFF outlines — CFF is outside v1",
+      glyphB: "unreached",
+      glyphC: "unreached",
+    },
+    {
+      name: "Apple's 'true' tag refuses",
+      make: () => patchBytes(buildFont(), 0, "true"),
+      face: "the 'true' sfnt version tag (Apple) is refused — 0x00010000 expected",
+      glyphB: "unreached",
+      glyphC: "unreached",
+    },
+    {
+      name: "'ttcf' collections refuse: not one face",
+      make: () => patchBytes(buildFont(), 0, "ttcf"),
+      face: "a 'ttcf' font collection is not one face — hand one member's bytes over",
+      glyphB: "unreached",
+      glyphC: "unreached",
+    },
+    {
+      name: "a missing table names itself",
+      make: () => patchTag(buildFont(), "glyf", "glyX"),
+      face: "the 'glyf' table is missing",
+      glyphB: "unreached",
+      glyphC: "unreached",
+    },
+    {
+      name: "a shortened hmtx refuses at faceNew",
+      make: () => patchDirLen(buildFont(), "hmtx", 8),
+      face: "the 'hmtx' table holds 8 bytes, its metrics need 16",
+      glyphB: "unreached",
+      glyphC: "unreached",
+    },
+    {
+      name: "loca running backwards refuses the glyph",
+      make: () => {
+        const loca = tableOff(buildFont(), "loca");
+        const out = Uint8Array.from(buildFont());
+        // Entry 3 (glyph B's end) drops below entry 2 (its start): the
+        // pair runs backwards.
+        out[loca + 6] = 0;
+        out[loca + 7] = 8;
+        return out;
+      },
+      face: "ok",
+      glyphB: "glyph 2: the loca offsets run backwards",
+      // Glyph C's span rides the same broken entry 3, so its data sits
+      // at a shifted offset and the contour walk refuses inside.
+      glyphC: "glyph 3's contour ends run past its data",
+    },
+    {
+      name: "a glyph past a shortened glyf refuses at the lookup",
+      make: () => patchDirLen(buildFont(), "glyf", 60),
+      face: "ok",
+      // The composite's span ends exactly at the cut; 'C's runs past it.
+      glyphB: "ok",
+      glyphC: "glyph 3's data runs past the glyf table",
+    },
+    {
+      name: "a kern subtable of format 1 refuses the face",
+      make: () => buildFont({ kernFormat: 1 }),
+      face: "kern subtable 0 has format 1 — v1 reads format 0 pairs only",
+      glyphB: "unreached",
+      glyphC: "unreached",
+    },
+    {
+      name: "a self-referencing composite refuses the lookup",
+      make: () => buildFont({ compositeLoop: true }),
+      face: "ok",
+      glyphB: "glyph 2's component chain returns to glyph 2 — a composite cycle",
+      glyphC: "ok",
+    },
+  ];
+
+  for (const c of CASES) {
+    it(c.name, async () => {
+      const bytes = c.make();
+      const faceLine = typeof c.face === "function" ? c.face(bytes) : c.face;
+      const out = await runDriver(
+        fontHostileDriver(toBase64(bytes)),
+        join(root, "std", "tests", "font_hostile_gen.rho"),
+      );
+      assert.deepEqual(out.split("\n"), [
+        `face=${faceLine}`,
+        `glyphB=${c.glyphB}`,
+        `glyphC=${c.glyphC}`,
+        "",
+      ]);
+    });
+  }
+
+  it("a cmap mapping beyond numGlyphs refuses at the lookup", async () => {
+    // Surgery through the spec's own format 4 layout: the subtable sits
+    // at its directory record's offset; idDelta starts at +32 (seven
+    // header words, four endCodes, the pad, four startCodes).
+    const bytes = buildFont();
+    const cmap = tableOff(bytes, "cmap");
+    const subOff = (bytes[cmap + 8 + 12] << 0) | 0; // record 0's offset byte 0
+    // Record 0's 32-bit offset lives at cmap + 8 .. +12.
+    const off =
+      ((bytes[cmap + 8] << 24) | (bytes[cmap + 9] << 16) | (bytes[cmap + 10] << 8) | bytes[cmap + 11]) >>>
+      0;
+    const sub = cmap + off;
+    const out = Uint8Array.from(bytes);
+    // Segment 2 is 'C' (67): (9 - 67) & 0xffff = 0xFFC6 flips its
+    // idDelta so 'C' maps to gid 9, past numGlyphs 4. The driver's
+    // lookup is of 'C', so this is the mapping that refuses.
+    out[sub + 36] = 0xff;
+    out[sub + 37] = 0xc6;
+    const text = await runDriver(
+      fontHostileDriver(toBase64(out)),
+      join(root, "std", "tests", "font_hostile_gen.rho"),
+    );
+    assert.deepEqual(text.split("\n"), [
+      "face=ok",
+      "glyphB=ok",
+      "glyphC=the cmap maps U+67 to glyph 9 beyond numGlyphs 4",
+      "",
+    ]);
+  });
+});
+
+it("a seeded mutation sweep of the fixture never traps and leaks nothing", async () => {
+  // The hostile-input law under fuzzing: deterministic mutations of the
+  // valid fixture (byte flips, directory hits, truncations), every one
+  // driven through faceNew and the full lookup surface (both composite
+  // and simple glyphs, advance, kern, the flatten-fill chain). A trap
+  // fails the run; every mutation must answer a Result.
+  let seed = 424242;
+  const rnd = () => {
+    seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+    return seed / 0x80000000;
+  };
+  const base = buildFont();
+  const variants = [];
+  for (let i = 0; i < 24; i += 1) {
+    const v = Uint8Array.from(base);
+    const kind = Math.floor(rnd() * 3);
+    if (kind === 0) {
+      const flips = 1 + Math.floor(rnd() * 4);
+      for (let k = 0; k < flips; k += 1) {
+        v[Math.floor(rnd() * v.length)] ^= 1 << Math.floor(rnd() * 8);
+      }
+      variants.push(v);
+    } else if (kind === 1) {
+      variants.push(v.subarray(0, Math.max(12, Math.floor(rnd() * v.length))));
+    } else {
+      const at = 12 + Math.floor(rnd() * (v.length - 12));
+      v[at] = Math.floor(rnd() * 256);
+      variants.push(v);
+    }
+  }
+  let src =
+    'import "../font.rho";\nimport "../base64.rho";\nimport "../geom.rho";\nimport "../image.rho";\n\nfn main() -> i32 {\n';
+  variants.forEach((v, i) => {
+    src += `  sweep(base64::decode("${toBase64(v)}"), ${i});\n`;
+  });
+  src +=
+    "  0\n}\n\n" +
+    "fn sweep(r: Result[Bytes, base64::Base64Err], i: i32) {\n" +
+    "  match r {\n" +
+    "    Result::Err(_) => {\n" +
+    '      println("mut${i}=refused");\n' +
+    "    },\n" +
+    "    Result::Ok(data) => {\n" +
+    "      match font::faceNew(data) {\n" +
+    "        Result::Err(_) => {\n" +
+    '          println("mut${i}=refused");\n' +
+    "        },\n" +
+    "        Result::Ok(face) => {\n" +
+    "          if deepOk(face) {\n" +
+    '            println("mut${i}=clean");\n' +
+    "          } else {\n" +
+    '            println("mut${i}=partial");\n' +
+    "          }\n" +
+    "        },\n      }\n    },\n  }\n}\n\n" +
+    "fn deepOk(face: font::Face) -> bool {\n" +
+    "  match font::glyphPath(face, 65) {\n" +
+    "    Result::Err(_) => {\n" +
+    "      return false;\n    },\n" +
+    "    Result::Ok(_) => {},\n  }\n" +
+    "  match font::glyphPath(face, 66) {\n" +
+    "    Result::Err(_) => {\n" +
+    "      return false;\n    },\n" +
+    "    Result::Ok(_) => {},\n  }\n" +
+    "  match font::glyphPath(face, 67) {\n" +
+    "    Result::Err(_) => {\n" +
+    "      return false;\n    },\n" +
+    "    Result::Ok(p) => {\n" +
+    "      match font::pathPolyT(p, geom::matScale(0.1, -0.1), 0.25) {\n" +
+    "        Result::Err(_) => {\n" +
+    "          return false;\n        },\n" +
+    "        Result::Ok(poly) => {\n" +
+    "          let canvas = image::newImage(60, 56);\n" +
+    "          match geom::fillRings(canvas, poly, geom::FillRule::Nonzero, 255, 10, 10) {\n" +
+    "            Result::Err(_) => {\n" +
+    "              return false;\n            },\n" +
+    "            Result::Ok(_) => {},\n          }\n" +
+    "        },\n      }\n    },\n  }\n" +
+    "  let _ = font::advance(face, 65);\n" +
+    "  let _ = font::kern(face, 65, 66);\n" +
+    "  true\n}\n";
+  const out = await runDriver(src, join(root, "std", "tests", "font_fuzz_gen.rho"));
+  const lines = out.split("\n").filter((l) => l !== "");
+  assert.equal(lines.length, variants.length, "one line per variant");
+  const kinds = new Set(lines.map((l) => l.replace(/^mut\d+=/, "")));
+  for (const kind of kinds) {
+    assert.ok(
+      kind === "clean" || kind === "partial" || kind === "refused",
+      `a sweep line answered neither clean, partial nor refused: ${kind}`,
+    );
+  }
+  assert.ok(kinds.has("refused") || kinds.has("partial"), "the sweep never actually hit anything");
 });

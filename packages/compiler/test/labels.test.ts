@@ -218,9 +218,11 @@ describe("labeled continue", () => {
       // plain continue, spelled with the label.
       let mut n = 0;
       let mut i = 0;
-      loop: while i < 5 {
+      // (loop became a keyword with the divergence loop, so a label can no
+      // longer be NAMED loop — labels are identifiers; cycle here.)
+      cycle: while i < 5 {
         i += 1;
-        if i == 2 { continue loop; }
+        if i == 2 { continue cycle; }
         n += 1;
       }
       n

@@ -32,6 +32,7 @@ import {
   BlockExpr,
   DestructureElem,
   DestructurePattern,
+  ConstDecl,
   EnumDecl,
   ExternDecl,
   Expr,
@@ -41,6 +42,7 @@ import {
   ImplDecl,
   ImportDecl,
   Item,
+  LoopStmt,
   MatchExpr,
   Module,
   Param,
@@ -122,13 +124,40 @@ export interface FormatResult {
 }
 
 /** Escapes a string literal's body for its double-quoted spelling. */
-const STRING_ESCAPES: Record<number, string> = { 34: '\\"', 92: "\\\\", 10: "\\n", 13: "\\r", 9: "\\t" };
+const STRING_ESCAPES: Record<number, string> = {
+  34: '\\"',
+  92: "\\\\",
+  10: "\\n",
+  13: "\\r",
+  9: "\\t",
+  0: "\\0",
+};
+
+/**
+ * A C0 control code point without a short escape spelling. Printing such a
+ * literal as its raw byte would turn a formatted source file into binary
+ * data for every tool downstream (`grep` calls the file binary, diffs show
+ * `^@`), so the printer spells it instead — the general `\u{...}` form the
+ * lexer accepts (spec §3 strings). Tab, newline and carriage return keep
+ * their short spellings; NUL spells `\0`.
+ */
+function isRawControl(cp: number): boolean {
+  return cp < 0x20 && cp !== 9 && cp !== 10 && cp !== 13;
+}
+
+/** The general `\u{...}` escape: lowercase hex, minimal digits, deterministic. */
+function unicodeEscape(cp: number): string {
+  return `\\u{${cp.toString(16)}}`;
+}
 
 function escapeString(s: string): string {
   let out = '"';
   for (let i = 0; i < s.length; i++) {
-    const esc = STRING_ESCAPES[s.charCodeAt(i)];
-    out += esc !== undefined ? esc : s[i]!;
+    const cp = s.charCodeAt(i);
+    const esc = STRING_ESCAPES[cp];
+    if (esc !== undefined) out += esc;
+    else if (isRawControl(cp)) out += unicodeEscape(cp);
+    else out += s[i]!;
   }
   return out + '"';
 }
@@ -139,6 +168,8 @@ function escapeChar(cp: number): string {
   if (cp === 10) return "'\\n'";
   if (cp === 13) return "'\\r'";
   if (cp === 9) return "'\\t'";
+  if (cp === 0) return "'\\0'";
+  if (isRawControl(cp)) return `'${unicodeEscape(cp)}'`;
   return `'${String.fromCodePoint(cp)}'`;
 }
 
@@ -481,14 +512,155 @@ function formatBlock(ctx: FormatContext, block: BlockExpr, level: number): strin
   return printBraced(ctx, "", units, block.span.start, block.span.end, level, "preserve");
 }
 
+/** True when a comment token lies wholly inside `[start, end)`. */
+function hasCommentInside(ctx: FormatContext, start: number, end: number): boolean {
+  for (const comment of ctx.comments) {
+    if (comment.start >= start && comment.end <= end) return true;
+  }
+  return false;
+}
+
+/**
+ * A block printed on one line: `{ stmt; tail }`. Each statement keeps its
+ * ordinary spelling with the line breaks taken out; `undefined` answers when
+ * any piece needs a line of its own (a nested block form, a wide broken
+ * expression), and the caller falls back to the multi-line block law. Only
+ * tried for comment-free ranges (see `formatIfFlat`), so it never moves a
+ * comment; the cursor check in `formatIfFlat` is the second net.
+ */
+function formatBlockFlat(ctx: FormatContext, block: BlockExpr): string | undefined {
+  const parts: string[] = [];
+  for (const stmt of block.stmts) {
+    const text = formatStmtFlat(ctx, stmt);
+    if (text === undefined) return undefined;
+    parts.push(text);
+  }
+  if (block.tail !== undefined) parts.push(formatExpr(ctx, block.tail, 0));
+  if (parts.length === 0) return "{}";
+  const inner = parts.join(" ");
+  return inner.includes("\n") ? undefined : `{ ${inner} }`;
+}
+
+/**
+ * One statement spelled for a single-line block: the same text `formatStmt`
+ * would print, only flat — value positions keep the flat printer's form, so
+ * any piece that must break answers `undefined` instead of a wide layout.
+ */
+function formatStmtFlat(ctx: FormatContext, stmt: Stmt): string | undefined {
+  const flat = (text: string): string | undefined => (text.includes("\n") ? undefined : text);
+  switch (stmt.kind) {
+    case "LetStmt": {
+      const mut = stmt.isMut ? "mut " : "";
+      const ty = stmt.type !== undefined ? `: ${formatTypeExpr(stmt.type)}` : "";
+      if (stmt.deferred === true) return `let ${mut}${stmt.name}${ty};`;
+      const name =
+        stmt.destructure !== undefined
+          ? formatDestructurePattern(stmt.destructure)
+          : `${mut}${stmt.name}`;
+      return flat(`let ${name}${ty} = ${formatExpr(ctx, stmt.init, 0)};`);
+    }
+    case "AssignStmt": {
+      const head = `${formatAssignTarget(ctx, stmt.target, 0)} ${stmt.op} `;
+      return flat(`${head}${formatExpr(ctx, stmt.value, 0)};`);
+    }
+    case "WhileStmt": {
+      const head = `${stmt.label !== undefined ? `${stmt.label}: ` : ""}while `;
+      const letPart =
+        stmt.letPattern !== undefined ? `let ${formatPattern(ctx, stmt.letPattern)} = ` : "";
+      const body = formatBlockFlat(ctx, stmt.body);
+      if (body === undefined) return undefined;
+      return flat(`${head}${letPart}${formatExpr(ctx, stmt.cond, 0)} ${body}`);
+    }
+    case "ForStmt": {
+      const iterable = stmt.iterable;
+      const varText =
+        stmt.destructure !== undefined
+          ? formatDestructurePattern(stmt.destructure)
+          : stmt.name;
+      const indexText = stmt.indexName !== undefined ? `${stmt.indexName}, ` : "";
+      const header =
+        iterable.kind === "range"
+          ? `for ${varText} in ${formatExpr(ctx, iterable.start, 0)}${iterable.inclusive ? "..=" : ".."}${formatExpr(ctx, iterable.end, 0)}`
+          : `for ${indexText}${varText} in ${formatExpr(ctx, iterable.expr, 0)}`;
+      const body = formatBlockFlat(ctx, stmt.body);
+      if (body === undefined) return undefined;
+      return flat(`${stmt.label !== undefined ? `${stmt.label}: ` : ""}${header} ${body}`);
+    }
+    case "ReturnStmt":
+      if (stmt.value === undefined) return "return;";
+      return flat(`return ${formatExpr(ctx, stmt.value, 0)};`);
+    case "BreakStmt":
+      return stmt.label !== undefined ? `break ${stmt.label};` : "break;";
+    case "ContinueStmt":
+      return stmt.label !== undefined ? `continue ${stmt.label};` : "continue;";
+    case "ExprStmt": {
+      const isBlockLike =
+        stmt.expr.kind === "IfExpr" ||
+        stmt.expr.kind === "MatchExpr" ||
+        stmt.expr.kind === "BlockExpr" ||
+        stmt.expr.kind === "ClosureExpr";
+      const e = formatExpr(ctx, stmt.expr, 0);
+      if (e.includes("\n")) return undefined;
+      return isBlockLike && !stmt.hasSemi ? e : `${e};`;
+    }
+  }
+}
+
+/**
+ * The whole if-expression chain printed on one line — the form the single-line
+ * preservation law keeps (spec style: `if c { a } else { b }` stays one line
+ * when the author wrote it that way and it fits the width budget; a multi-line
+ * if is never merged). `undefined` answers when the chain may not print flat:
+ * it was written across lines (never merge), a comment sits inside it (the
+ * comment must keep, and possibly move to, a placed line), or a piece needs a
+ * line break. Comment placement is checked twice — the span scan here and the
+ * comment-cursor net at the end — so the printer cannot consume one.
+ */
+function formatIfFlat(ctx: FormatContext, expr: IfExpr): string | undefined {
+  if (!sameLine(ctx, expr.span.start, expr.span.end)) return undefined;
+  if (hasCommentInside(ctx, expr.span.start, expr.span.end)) return undefined;
+  const mark = ctx.next;
+  const letPart =
+    expr.letPattern !== undefined ? `let ${formatPattern(ctx, expr.letPattern)} = ` : "";
+  const then = formatBlockFlat(ctx, expr.thenBranch);
+  if (then === undefined) return undefined;
+  let out = `if ${letPart}${formatExpr(ctx, expr.cond, 0)} ${then}`;
+  if (expr.elseBranch !== undefined) {
+    if (expr.elseBranch.kind === "IfExpr") {
+      const inner = formatIfFlat(ctx, expr.elseBranch);
+      if (inner === undefined) return undefined;
+      out += ` else ${inner}`;
+    } else {
+      const elseBlock = formatBlockFlat(ctx, expr.elseBranch);
+      if (elseBlock === undefined) return undefined;
+      out += ` else ${elseBlock}`;
+    }
+  }
+  if (out.includes("\n")) return undefined;
+  if (ctx.next !== mark) {
+    // A piece of the flat form placed a comment: not flat after all. Rewind
+    // so the multi-line fallback sees the cursor exactly as it arrived.
+    ctx.next = mark;
+    return undefined;
+  }
+  return out;
+}
+
 function formatIf(ctx: FormatContext, expr: IfExpr, level: number, at?: number): string {
-  // With a position the condition gets the width treatment; without one the
-  // expression sits mid-line in a context with no break points, so it keeps
-  // its flat form. An `else if` always has a position of its own: the
-  // closing brace of the previous branch prints at `ind(level)`.
+  // Single-line preservation: a chain written on one line prints on one line
+  // (its width is the caller's law — `fmtW` measures the flat text first and
+  // only hands out a position when the line must break). Without a position
+  // the expression sits mid-line in a context with no break points, so the
+  // flat attempt runs first and the multi-line block law is the fallback.
+  // An `else if` always has a position of its own: the closing brace of the
+  // previous branch prints at `ind(level)`.
   // An `if let` header prints its pattern between the keyword and the `=`,
   // and the matched expression's width treatment accounts for the columns
   // the pattern added.
+  if (at === undefined) {
+    const flat = formatIfFlat(ctx, expr);
+    if (flat !== undefined) return flat;
+  }
   const letPart =
     expr.letPattern !== undefined ? `let ${formatPattern(ctx, expr.letPattern)} = ` : "";
   const cond =
@@ -520,6 +692,16 @@ function formatMatch(ctx: FormatContext, expr: MatchExpr, level: number, at?: nu
     print: (innerLevel: number) => {
       const guard =
         arm.guard !== undefined ? ` if ${formatExpr(ctx, arm.guard, innerLevel)}` : "";
+      // The `return` shorthand prints in the shape it was written: the
+      // parser desugared `_ => return EXPR,` into the block arm the explicit
+      // spelling produces, and the flag carries that spelling back out (the
+      // same law as VariantPat's hasParens). The shorthand's single
+      // return statement prints without its trailing `;`, comma included.
+      if (arm.shorthandReturn === true && arm.body.kind === "BlockExpr") {
+        const ret = arm.body.stmts[0]! as Extract<Stmt, { kind: "ReturnStmt" }>;
+        const value = ret.value !== undefined ? ` ${fmtW(ctx, ret.value, innerLevel, 2 * innerLevel + 7, 0, 0)}` : "";
+        return `${formatPattern(ctx, arm.pattern)}${guard} => return${value},`;
+      }
       return `${formatPattern(ctx, arm.pattern)}${guard} => ${formatExpr(ctx, arm.body, innerLevel)},`;
     },
   }));
@@ -839,6 +1021,10 @@ function formatStmt(ctx: FormatContext, stmt: Stmt, level: number): string {
         stmt.letPattern !== undefined ? `let ${formatPattern(ctx, stmt.letPattern)} = ` : "";
       return `${head}${letPart}${fmtW(ctx, stmt.cond, level, base + head.length + letPart.length, 0, 2)} ${formatBlock(ctx, stmt.body, level)}`;
     }
+    case "LoopStmt": {
+      const head = `${stmt.label !== undefined ? `${stmt.label}: ` : ""}loop `;
+      return `${head}${formatBlock(ctx, stmt.body, level)}`;
+    }
     case "ForStmt": {
       const iterable = stmt.iterable;
       const varText =
@@ -1052,7 +1238,16 @@ function formatItem(ctx: FormatContext, item: Exclude<Item, ImportDecl>): string
       return formatImplDecl(ctx, item);
     case "ExternDecl":
       return formatExternDecl(item);
+    case "ConstDecl":
+      return formatConstDecl(ctx, item);
   }
+}
+
+/** A top-level constant: `pub const NAME: T = value;` — one line. */
+function formatConstDecl(ctx: FormatContext, c: ConstDecl): string {
+  const pub = c.isPub ? "pub " : "";
+  const head = `${pub}const ${c.name}: ${formatTypeExpr(c.type)} = `;
+  return `${head}${fmtW(ctx, c.init, 0, head.length, 0, 1)};`;
 }
 
 function formatModule(ctx: FormatContext, mod: Module): string {

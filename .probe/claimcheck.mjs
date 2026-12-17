@@ -3,6 +3,7 @@
 // Usage: node claimcheck.mjs [filter]
 import { compile, compileProject, generateDeclarations, instantiateRho, readRhoAbi, TRAP_RECORD_ADDR } from "../packages/compiler/dist/src/index.js";
 import { existsSync, readFileSync } from "node:fs";
+import { buildFont, toBase64 } from "../tools/mkfont.mjs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 const claimDir = fileURLToPath(new URL(".", import.meta.url));
@@ -22,6 +23,81 @@ const deepMatchSrc = (() => {
 // after the brace, so n=126 (comma at offset 254) is INSIDE — a set literal
 // — and n=127 (comma at 256) is OUTSIDE — the brace reads as a block and
 // the comma is a parse error. One padding element flips the meaning.
+// std/arrays' driver law table: the exact stdout the arrays probe pins
+// (the JS oracle lives in tools/std.test.mjs).
+const ARRAYS_OUT = [
+  "cat=1 2 3 4 5",
+  "cat-empty=0",
+  "cat-left=1",
+  "cat-right=3",
+  "cat-input=15",
+  "cat-len=5",
+  "slice=20 30",
+  "slice-clamp=4",
+  "slice-past=0",
+  "slice-inverted=0",
+  "slice-point=0",
+  "slice-empty=0",
+  "copy=78 copy=2",
+  "rep=3 3 3 3",
+  "rep-zero=0",
+  "rep-neg=0",
+  "rep-str=abab",
+  "range=0 1 2 3 4",
+  "range-stride=0 3 6 9",
+  "range-down=5 4 3 2 1",
+  "range-neg=0 -4 -8",
+  "range-zero-step=0",
+  "range-up-eq=0",
+  "range-wrong-dir=0",
+  "range-wrong-neg=0",
+  "range-skip-end=0 2 4",
+  "range-big=3",
+  "join=a.b.c",
+  "join-none=hey",
+  "join-empty=0",
+  "text-join=x-yy",
+];
+
+// std/iter's driver law table: the exact stdout the iter probe pins.
+const ITER_OUT = [
+  "map=6 2 8 2 10",
+  "map-empty=0",
+  "filter=4",
+  "filter-count=1",
+  "take=3 1 4",
+  "take-zero=0",
+  "take-neg=0",
+  "take-past=5",
+  "drop=4 1 5",
+  "drop-zero=3 1 4 1 5",
+  "drop-neg=3 1 4 1 5",
+  "drop-past=0",
+  "rev=5 1 4 1 3",
+  "rev-empty=0",
+  "input=3 1 4 1 5",
+  "fold=14",
+  "fold-empty=7",
+  "sum=14",
+  "sum-empty=0",
+  "sum64=3000000003",
+  "sumf=2.75",
+  "max=5",
+  "min=1",
+  "max-tie=k2t0",
+  "min-empty=none",
+  "count=1",
+  "count-empty=0",
+  "any=true",
+  "any-none=false",
+  "all=true",
+  "all-vacuous=true",
+  "pos=2",
+  "pos-empty=none",
+  "fe=3 1 4 1 5",
+  "pipe=8",
+];
+
 // std/image's driver law table: the exact stdout the image probes pin
 // (the JS oracle recomputing every fixture lives in tools/std.test.mjs).
 const IMAGE_OUT = [
@@ -658,6 +734,41 @@ const P = [
   // lowerer writes a default into the match's i64 carrier. That default must
   // be an i64 zero — an i32 one fails engine-side wasm validation.
   ["match/stmt-return-i64", 'fn pick(n: i64) -> i64 {\n  match n {\n    0 => {\n      return 5;\n    }\n    _ => {\n      return 6;\n    }\n  }\n}\nfn main() -> i64 {\n  return pick(0) + pick(3) * 10;\n}\n', "", 65n],
+  // ---- the language-ergonomics surfaces: `loop`, arm-body `return`, ----
+  // ---- top-level constants (each probe one claim, leak-checked).     ----
+
+  // The divergence loop: exits through break, counts exactly; a proven-
+  // diverging loop (no break) ends the fn without a tail return; the
+  // labeled form crosses two loop boundaries and consumes both flags.
+  ["loop/break-count", 'fn main() -> i32 {\n  let mut n = 0;\n  loop {\n    if n >= 7 {\n      break;\n    }\n    n += 1;\n  }\n  return n;\n}\n', "", 7],
+  ["loop/diverging-no-tail", 'fn spin(pump: i32) -> i32 {\n  loop {\n    let x = pump * 2;\n    if x > 10 {\n      return x;\n    }\n  }\n}\nfn main() -> i32 {\n  spin(6)\n}\n', "", 12],
+  ["loop/labeled-nested-exit", 'fn main() -> i32 {\n  let mut k = 0;\n  outer: loop {\n    inner: loop {\n      if k >= 3 {\n        break;\n      }\n      k += 1;\n    }\n    if k > 10 {\n      break outer;\n    }\n    k += 100;\n  }\n  return k;\n}\n', "", 103],
+  // A loop {} after a conditional return compiles (divergence proven, no
+  // tail owed) and the run answers before the loop.
+  ["loop/stop-before-diverge", 'fn stopAt(n: i32) -> i32 {\n  if n > 0 {\n    return n;\n  }\n  loop {}\n}\nfn main() -> i32 {\n  stopAt(5)\n}\n', "", 5],
+  ["loop/expr-position-reject", 'fn main() -> i32 {\n  let v = loop { break; };\n  return v;\n}\n', "COMPILE-REJECT", 0],
+  ["loop/identifier-now-keyword-reject", 'fn main() -> i32 {\n  let loop = 1;\n  return loop;\n}\n', "COMPILE-REJECT", 0],
+
+  // `return` as a match arm's body: the shorthand parses without braces,
+  // the diverging arm rides beside value-carrying arms (its value never
+  // observed), and exhaustiveness/type machinery stays intact.
+  ["arm-return/shorthand", 'fn classify(n: i32) -> i32 {\n  let v = match n {\n    0 => return -1,\n    1 => 10,\n    _ => 20,\n  };\n  return v;\n}\nfn main() -> i32 {\n  return classify(0) + classify(1) + classify(9);\n}\n', "", 29],
+  ["arm-return/guarded", 'fn gate(n: i32) -> i32 {\n  return match n {\n    9 if n > 5 => return 99,\n    _ => 1,\n  };\n}\nfn main() -> i32 {\n  return gate(9) + gate(2);\n}\n', "", 100],
+  ["arm-return/block-spelling-too", 'fn f(n: i32) -> i32 {\n  let v = match n {\n    0 => { return 9; }\n    _ => 10,\n  };\n  return v;\n}\nfn main() -> i32 {\n  return f(1);\n}\n', "", 10],
+  ["arm-return/disagreement-still-reject", 'fn f(n: i32) -> i32 {\n  let v = match n {\n    0 => 1,\n    _ => "two",\n  };\n  return v;\n}\n', "COMPILE-REJECT", 0],
+  ["arm-return/non-exhaustive-still-reject", 'enum E { A, B }\nfn f(e: E) -> i32 {\n  let v = match e {\n    E::A => return 1,\n  };\n  return v;\n}\n', "COMPILE-REJECT", 0],
+
+  // Top-level constants: inlined at every use site like the literal they
+  // replace; every scalar literal kind; module constants via import;
+  // computed initializers refused (E0217); never an ABI export.
+  ["const/scalar-kinds", 'const N: i32 = 42;\nconst NEG: i32 = -7;\nconst PI: f64 = 3.141592653589793;\nconst FLAG: bool = true;\nconst WORD: string = "word";\nfn hit(c: bool) -> i32 {\n  if c { 1 } else { 0 }\n}\nfn main() -> i32 {\n  return N + NEG + hit(PI > 3.1) + hit(FLAG) + hit(WORD == "word");\n}\n', "", 38],
+  ["const/inline-at-every-use", 'const K: i32 = 5;\nfn add(v: i32) -> i32 {\n  v + K\n}\nfn main() -> i32 {\n  let f = fn(x: i32) -> i32 { x * K };\n  return add(K) + f(K);\n}\n', "", 35],
+  ["const/computed-init-reject", 'fn one() -> i32 { 1 }\nconst X: i32 = one();\nfn main() -> i32 { 0 }\n', "COMPILE-REJECT", 0],
+  ["const/fn-name-collision-reject", 'const X: i32 = 1;\nfn X() -> i32 { 0 }\nfn main() -> i32 { 0 }\n', "COMPILE-REJECT", 0],
+  ["const/not-callable-reject", 'const SCALE: i32 = 3;\nfn main() -> i32 { SCALE() }\n', "COMPILE-REJECT", 0],
+  ["const/annotation-mismatch-reject", 'const X: i32 = 1.5;\nfn main() -> i32 { 0 }\n', "COMPILE-REJECT", 0],
+  ["const/module-import", 'MODCONST import "lib";\n\nfn main() -> i32 {\n  lib::scale(lib::SCALE)\n}\n', "", 9],
+
   // Enum-payload arms with early returns exercise the same carrier default.
   ["match/enum-early-return-i64", 'enum Opt {\n  Some(i64),\n  None\n}\nfn unwrap(o: Opt) -> i64 {\n  match o {\n    Opt::Some(v) => {\n      return v;\n    }\n    Opt::None => {\n      return -1;\n    }\n  }\n}\nfn main() -> i64 {\n  return unwrap(Opt::Some(41)) + 1;\n}\n', "", 42n],
 
@@ -2280,6 +2391,100 @@ fn main() -> i32 {
   // states inline (the UnicodeData field-12/13 pairs for a spread of
   // Latin-1, Latin Extended, Greek and Cyrillic characters), the
   // documented pass-throughs, and the leak law over a mapped string.
+  // std/font — the showcase chain the capability survey asked for: the
+  // builder-built fixture (tools/mkfont.mjs, ground truth) parses, the
+  // 'C' glyph's outline (two rings, the hole) walks through
+  // pathPolyT's flatten-under-transform, fillRings paints it onto a
+  // std/image canvas (the nonzero rule cuts the counter), every painted
+  // pixel recounts, the probes pin the hole and the body, and the
+  // metrics/advance/kern surface answers its pinned numbers — every
+  // allocation through the whole parse -> flatten -> fill churn
+  // released by main's end (the zero-live-objects law below).
+  ["font/parse-flatten-fill-leakfree", "STDDEP " + `import "std/font";
+import "std/geom";
+import "std/image";
+import "std/base64";
+
+fn main() -> i32 {
+  match base64::decode("${toBase64(buildFont())}") {
+    Result::Err(_) => {
+      return 1;
+    },
+    Result::Ok(data) => {
+      match font::faceNew(data) {
+        Result::Err(_) => {
+          return 2;
+        },
+        Result::Ok(face) => {
+          if face.numGlyphs != 4 || face.unitsPerEm != 1000 {
+            return 3;
+          }
+          let m = font::metrics(face, 12.0);
+          if m.asc != 9.6 || m.desc != -2.4 {
+            return 4;
+          }
+          if font::advance(face, 66) != 800.0 || font::advance(face, 90) != 0.0 {
+            return 5;
+          }
+          if font::kern(face, 65, 66) != -100.0 || font::kern(face, 66, 65) != 0.0 {
+            return 6;
+          }
+          match font::glyphPath(face, 67) {
+            Result::Err(_) => {
+              return 7;
+            },
+            Result::Ok(p) => {
+              let toCanvas = geom::matCompose(geom::matTranslate(0.0, 50.0), geom::matScale(0.1, -0.1));
+              match font::pathPolyT(p, toCanvas, 0.25) {
+                Result::Err(_) => {
+                  return 8;
+                },
+                Result::Ok(poly) => {
+                  let canvas = image::newImage(60, 56);
+                  match geom::fillRings(canvas, poly, geom::FillRule::Nonzero, 255, 10, 10) {
+                    Result::Err(_) => {
+                      return 9;
+                    },
+                    Result::Ok(painted) => {
+                      if painted != 638 {
+                        return 10;
+                      }
+                      let mut count = 0;
+                      let mut i = 0;
+                      while i < canvas.pixels.len() {
+                        if canvas.pixels[i] == 255 && canvas.pixels[i + 1] == 10 && canvas.pixels[i + 2] == 10 {
+                          count += 1;
+                        }
+                        i += 3;
+                      }
+                      if count != painted {
+                        return 11;
+                      }
+                      if probe(canvas, 12, 48) != 1 || probe(canvas, 30, 38) != 0 || probe(canvas, 30, 49) != 1 {
+                        return 12;
+                      }
+                      return 0;
+                    },
+                  }
+                },
+              }
+            },
+          }
+        },
+      }
+    },
+  }
+}
+
+// One pixel painted? 1 or 0 — the hole-and-body probes.
+fn probe(img: image::Image, x: i32, y: i32) -> i32 {
+  let at = (y * img.width + x) * 3;
+  if img.pixels[at] == 255 && img.pixels[at + 1] == 10 && img.pixels[at + 2] == 10 {
+    return 1;
+  }
+  0
+}
+`, "", 0],
   ["case/simple-pairs-leakfree", "STDDEP " + `import "std/case";
 import "std/text";
 
@@ -4526,6 +4731,15 @@ fn main() -> i32 {
 }
 `, "dg=11000000000000000000\nal=00001100000010000000\nhx=11001100000000000000\nws=00000000000001111000\ncs dg=01000\ncs al=10010\n", 0],
 
+  // std/arrays 1.0 + std/iter 1.0 — the collection-ergonomics landing, end
+  // to end through the real multi-file pipeline (PROJECT probes run the
+  // drivers under std/tests/ with the on-disk std root). The drivers pin
+  // every documented answer and the leak counter reads zero after main();
+  // these two probes pin that claim per unit, the way every std unit's
+  // landing carries one.
+  ["std-law/arrays-unit-surface", "PROJECT arrays", ARRAYS_OUT.join("\n") + "\n", 0],
+  ["std-law/iter-unit-surface", "PROJECT iter", ITER_OUT.join("\n") + "\n", 0],
+
   // showcase/mathpaper — the LaTeX-math-subset typesetter: the pipeline
   // driver (golden parses + positioned refusals + the layout laws), the
   // byte-stable golden SVG, and the site formulas the landing page
@@ -5007,6 +5221,45 @@ for (const [name, src, wantOut, wantRet] of P) {
       } else if (plive !== 0) {
         red++; reds.push(name);
         console.log("RED " + name + " — leaked " + plive + " objects");
+      } else {
+        green++;
+        console.log("OK  " + name + " -> " + pret);
+      }
+    } catch (e) {
+      red++; reds.push(name);
+      console.log("RED " + name + " — runtime: " + String(e).slice(0, 100));
+    }
+    continue;
+  }
+  // MODCONST probes: the module-constant claim through the real multi-file
+  // pipeline. "MODCONST <main-source>" compiles the source importing an
+  // inline module that declares `pub const SCALE` and uses it unqualified —
+  // the module's own code reads the bare name, the root file reads it
+  // qualified, both inline the literal — then the usual result/leak checks.
+  if (src.startsWith("MODCONST ")) {
+    const main = src.slice("MODCONST ".length);
+    const lib = "pub const SCALE: i32 = 3;\n\npub fn scale(n: i32) -> i32 {\n  n * SCALE\n}\n";
+    const pc = compileProject(main, {
+      path: join(claimDir, "modconst-main.rho"),
+      resolve: (p) => (p === "lib" ? lib : null),
+    });
+    if (!pc.result.ok) {
+      red++; reds.push(name);
+      console.log("RED " + name + " — compile: " + (pc.result.diagnostics[0] ? pc.result.diagnostics[0].message.slice(0, 90) : "?"));
+      continue;
+    }
+    if (!pc.result.rcVerify?.ok) {
+      red++; reds.push(name);
+      console.log("RED " + name + " — rc verify failed");
+      continue;
+    }
+    try {
+      const pinst = await instantiateRho(pc.result.wasm.slice(), () => {});
+      const pret = pinst.exports.main();
+      const plive = pinst.exports.__rho_live_objects();
+      if (!typeEq(pret, wantRet) || plive !== 0) {
+        red++; reds.push(name);
+        console.log("RED " + name + " — main()=" + pret + " want " + wantRet + ", live=" + plive);
       } else {
         green++;
         console.log("OK  " + name + " -> " + pret);

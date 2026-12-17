@@ -54,19 +54,22 @@ describe("diagnostics code census", () => {
     );
   });
 
-  it("the policy's blocks are gap-free: E0001-E0009, E0100, E0200-E0216, E0900, W0200-W0202", () => {
+  it("the policy's blocks are gap-free: E0001-E0009, E0100, E0200-E0217, E0900, W0200-W0202", () => {
     const codes = new Set(tableCodes());
     // The lexer block is contiguous E0001..E0009 (E0008 is the phase-wide
     // truncation note; it lives inside the block but names no family).
     for (let n = 1; n <= 9; n++) assert.ok(codes.has(`E000${n}`), `E000${n} must be allocated`);
     assert.ok(codes.has("E0100"), "E0100 must be allocated");
-    // The checker block is contiguous E0200..E0216: one code per family, no
+    // The checker block is contiguous E0200..E0217: one code per family, no
     // holes — E0213 is the build-feature-gates family (the simd-off surface
     // rejection), E0214 the value-type placements family, E0215 the
-    // fixed-array indexing family (the compile-time index law) and E0216
-    // the slice laws family (the view's placement and outlives refusals);
-    // the next new family takes E0217.
-    for (let n = 200; n <= 216; n++) assert.ok(codes.has(`E0${n}`), `E0${n} must be allocated`);
+    // fixed-array indexing family (the compile-time index law), E0216 the
+    // slice laws family (the view's placement and outlives refusals) and
+    // E0217 the top-level-constant family (the scalar-literal initializer
+    // law); the next new family takes E0218. (The mut-self design's text
+    // reservation re-pins with each allocation — design text, not an
+    // allocation, so the gap-free law never sees it.)
+    for (let n = 200; n <= 217; n++) assert.ok(codes.has(`E0${n}`), `E0${n} must be allocated`);
     assert.ok(codes.has("E0900"), "E0900 must be allocated");
     // The warning block is contiguous W0200..W0202: W0200 is the fallback
     // voice, W0201 the naming-style lint, W0202 the deprecation lint for the

@@ -1,0 +1,119 @@
+// Lab kernel companion: the 32-tap FIR filter's four-lane SIMD variant.
+//
+// This file is NOT in the lab registry (common.mjs's KERNELS): the lab does
+// not time it. It exists for the website's live bench (the /bench page's
+// "rho vs JavaScript, in your browser" section), which embeds it at build
+// time — prepare.mjs reads it through the same readRhoKernel/applySmallSizes
+// helpers the registered kernels go through — and runs it against a
+// hand-written four-lane JavaScript twin in the visitor's browser.
+//
+// Four outputs are computed at once: lane j accumulates output idx+j, and
+// the per-lane op order is the scalar kernel's exactly (the accumulator
+// starts at 0.0, then acc = acc + c*x with the tap index ascending, one f32
+// multiply and one f32 add per tap). The f32x4 methods are four independent
+// IEEE f32 operations (std/simd's law), so every output is bit-identical to
+// the scalar fir — and the checksum, the sum of the raw f32 bit patterns,
+// matches exactly. The window load reads x(idx-k) .. x(idx-k+3) with one
+// v128 read; the coefficient splat, the multiply and the add are one
+// instruction per tap each. The index shapes (idx - k) keep the same
+// checked-access treatment the scalar kernel has: the range analysis does
+// not prove these windows, so the loads keep their width checks.
+//
+// The tail loop keeps the scalar body for the outputs the four-lane main
+// loop cannot cover (a sample count not divisible by 4). Every lab size is
+// a multiple of 4, so the tail runs zero times in practice — the checksum
+// gate catches a divergence either way.
+//
+// Sizes keep the exact three-line shape below so the small-size rewrite
+// (applySmallSizes in lab/common.mjs) applies unchanged.
+
+fn samples() -> i32 {
+  2097152
+}
+
+fn fir_simd_checksum(n_samples: i32) -> i64 {
+  let taps = 32;
+  let total = n_samples + taps - 1;
+  let one: f32 = 1.0;
+  let sample_scale: f32 = one / 8388608.0;
+  let coeff_scale: f32 = one / 524288.0;
+  let mut xs: Array[f32] = array_new();
+  let mut state: i32 = 123456789;
+  let mut i = 0;
+  while i < total {
+    state = state * 1664525 + 1013904223;
+    let u = state >> 8 & 16777215;
+    xs.push(u as f32 * sample_scale - one);
+    i += 1;
+  }
+  let mut cs: Array[f32] = array_new();
+  let mut cstate: i32 = 987654321;
+  let mut k = 0;
+  while k < taps {
+    cstate = cstate * 1664525 + 1013904223;
+    let n = cstate >> 12 & 1048575;
+    cs.push((n - 524288) as f32 * coeff_scale);
+    k += 1;
+  }
+  let mut sum: i64 = 0;
+  let zero: f32 = 0.0;
+  let mut idx = taps - 1;
+  while idx + 4 <= total {
+    let mut acc = zero.f32x4Splat();
+    let mut k2 = 0;
+    while k2 < taps {
+      acc = acc.f32x4Add(cs.get(k2).f32x4Splat().f32x4Mul(xs.loadF32x4(idx - k2)));
+      k2 += 1;
+    }
+    // The checksum takes the four lanes in ascending order — the outputs'
+    // order — through the same bits/sign-fix/accumulate idiom as the scalar
+    // kernel. The lane reads are compile-time literals (the instruction
+    // carries the lane as an immediate), so the four reads unroll by hand.
+    let bits0 = acc.f32x4ExtractLane(0).toBits();
+    let mut lane0: i64 = bits0 as i64;
+    if bits0 < 0 {
+      lane0 += 4294967296;
+    }
+    sum += lane0;
+    let bits1 = acc.f32x4ExtractLane(1).toBits();
+    let mut lane1: i64 = bits1 as i64;
+    if bits1 < 0 {
+      lane1 += 4294967296;
+    }
+    sum += lane1;
+    let bits2 = acc.f32x4ExtractLane(2).toBits();
+    let mut lane2: i64 = bits2 as i64;
+    if bits2 < 0 {
+      lane2 += 4294967296;
+    }
+    sum += lane2;
+    let bits3 = acc.f32x4ExtractLane(3).toBits();
+    let mut lane3: i64 = bits3 as i64;
+    if bits3 < 0 {
+      lane3 += 4294967296;
+    }
+    sum += lane3;
+    idx += 4;
+  }
+  while idx < total {
+    let mut acc: f32 = 0.0;
+    let mut k3 = 0;
+    while k3 < taps {
+      acc = acc + cs.get(k3) * xs.get(idx - k3);
+      k3 += 1;
+    }
+    let bits = acc.toBits();
+    let mut b64: i64 = bits as i64;
+    if bits < 0 {
+      b64 += 4294967296;
+    }
+    sum += b64;
+    idx += 1;
+  }
+  sum
+}
+
+fn main() -> i32 {
+  println("checksum ${fir_simd_checksum(samples())}");
+  0
+}

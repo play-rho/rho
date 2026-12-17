@@ -1165,7 +1165,7 @@ line.
 
 ### The standard library
 
-`std/` is 37 units of verified rho — ~24,500 lines, every public
+`std/` is 39 units of verified rho — ~26,200 lines, every public
 function tested through the real compiler by a driver in `std/tests/`
 whose exact stdout `tools/std.test.mjs` asserts, against values
 recomputed independently in JavaScript (BigInt for i64, bit views for
@@ -1184,6 +1184,7 @@ ends its header with a `// version:` line and a determinism statement.
 | `simd` | ~200 | total one-line wrappers over the language's `V128` vector ops: the f32x4 arithmetic family, i32x4 add/sub/mul, the lane-blind and/or/xor, and the window load/store pairs (checked and `+Unchecked`) over `Array[f32]`, `Array[i32]` and `Bytes` |
 | `parse` | ~910 | `parseI32`/`parseI64` (radix-aware) and `parseF64` — bit-exact decimal-to-double |
 | `ini` | ~820 | INI parser and writers, last-value-wins, round-trip fixed point |
+| `iter` | ~290 | the eager combinators over `Array[T]`: `map`/`filter`/`fold`, the three concrete sums (i32/i64/f64 — no numeric trait exists for a generic one, the header says so), `maxBy`/`minBy` over a caller's strict-weak ordering with the first-of-equal law, `count`/`any`/`all`/`position`, clamping `take`/`drop`, `reverse` (an alias of sort's), and `forEach`. No lazy iterators: each combinator allocates its answer and the RC releases it, pinned leak-free through a chained pipeline |
 | `csv` | ~570 | RFC 4180-shaped parser over byte ranges, strict positioned errors |
 | `text` | ~1,130 | substring/split/join/trim/replace/search (indexOf and indexOfFrom, occurrence counting), ASCII and Latin-1 case mapping, code-point compare and reverse, full RFC 3629 UTF-8 validation, an incremental UTF-8 feed for stream-shaped inputs, and UTF-16/Latin-1 conversion (lone surrogates and out-of-range code points are errors at their index, never corruption) |
 | `bigint` | ~450 | exact 30-bit-limb decimal arithmetic (what json and fmt share) |
@@ -1196,7 +1197,7 @@ ends its header with a `// version:` line and a determinism statement.
 | `base64` | ~250 | RFC 4648 encode/decode with strict errors |
 | `deque` | ~250 | ring-buffer double-ended queue |
 | `random` | ~380 | xoshiro256** seeded by splitmix64, exact 53-bit floats, unbiased bounded integers, and the distributions on top: Marsaglia polar gaussians (pair and single), exponential inverse-CDF draws, Bernoulli trials and Fisher-Yates shuffles |
-| `sort` | ~320 | stable bottom-up merge sort, binary search (an index or None) and its bounds, dedup, reverse/fill/retain/concat/slice/copy |
+| `sort` | ~300 | stable bottom-up merge sort, binary search (an index or None) and its bounds, dedup, reverse/fill/retain; concat/slice/copyOf moved to std/arrays and the three `sort::` spellings remain as delegating aliases |
 | `pqueue` | ~150 | binary heap over a caller ordering |
 | `omap` | ~220 | ordered map: key-sorted arrays over a caller ordering, O(log n) lookups |
 | `hex` | ~140 | hex encode/decode |
@@ -1206,6 +1207,7 @@ ends its header with a `// version:` line and a determinism statement.
 | `bench` | ~130 | a batching benchmark harness on the host clock: a closure run in batches, min/lower-median/total spans and ns-per-op figures, measurement only |
 | `clock` | ~130 | the host clock through the `rho_clock` externs: monotonic `Instant` spans, wall epoch ms/seconds, the RFC 3339 stamp of now through std/time |
 | `wav` | ~350 | strict PCM WAVE read and canonical write, 8/16/24/32-bit, 1..8 channels, exact both ways |
+| `arrays` | ~170 | the array construction-and-combination half of the everyday surface: `concat`/`slice`/`copyOf` (moved here from std/sort, whose three spellings now delegate), `repeat`, `range` with its pinned step law (step 0 answers empty, direction mismatches answer empty, end exclusive), and `joinChars` for the char arrays `str.chars()` hands over |
 | `audio` | ~890 | f32 clips over the wav/dsp layer: mix/mixInto with the clip law, stereo helpers, gain/normalize, linear and exponential fades with exact endpoints, rms/peak/dBFS metering, linear-interpolation resample, concat, sine/square/saw/triangle generators and a linear ADSR, feedback echo and tanh soft clip, and the wav and dsp bridges |
 | `dsp` | ~310 | audio analysis over Array[f64]: iterative radix-2 FFT/iFFT over parallel re/im arrays, Hann window, magnitude spectra, direct convolution, RBJ low/high-pass biquads in the documented coefficient form |
 | `video` | ~570 | strict y4m demuxing for analysis (C420/C420mpeg2/Cmono, one frame rate, positioned errors), per-frame Y/U/V plane copies, mean luma, the global frame-difference motion score, and the canonical writer — the header line in ffmpeg's own parameter order (verified byte for byte against ffmpeg-generated files), bare FRAME lines, exact planar bytes over bytesio's accumulator; the reader parses the writer's output back |

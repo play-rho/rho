@@ -313,7 +313,7 @@ fn readEscape(pat: Array[char], pos: i32) -> Result[(EscOut, i32), RegexErr] {
   let v = c as i32;
   if v >= 0x30 && v <= 0x39 {
     if v == 0x30 {
-      return Result::Ok((EscOut::Ch(' '), pos + 2));
+      return Result::Ok((EscOut::Ch('\0'), pos + 2));
     }
     return Result::Err(
       failErr(
@@ -333,9 +333,9 @@ fn readEscape(pat: Array[char], pos: i32) -> Result[(EscOut, i32), RegexErr] {
       'n' => Result::Ok((EscOut::Ch('\n'), pos + 2)),
       't' => Result::Ok((EscOut::Ch('\t'), pos + 2)),
       'r' => Result::Ok((EscOut::Ch('\r'), pos + 2)),
-      'f' => Result::Ok((EscOut::Ch(''), pos + 2)),
-      'v' => Result::Ok((EscOut::Ch(''), pos + 2)),
-      'a' => Result::Ok((EscOut::Ch(''), pos + 2)),
+      'f' => Result::Ok((EscOut::Ch('\u{c}'), pos + 2)),
+      'v' => Result::Ok((EscOut::Ch('\u{b}'), pos + 2)),
+      'a' => Result::Ok((EscOut::Ch('\u{7}'), pos + 2)),
       'b' => Result::Err(failErr("word boundary is not supported: ^ and $ are the only anchors", pos)),
       'B' => Result::Err(failErr("word boundary is not supported: ^ and $ are the only anchors", pos)),
       'x' => Result::Err(failErr("hex escapes are out of scope 0.1.x", pos)),

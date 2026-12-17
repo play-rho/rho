@@ -48,16 +48,18 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import * as compiler from "@play-rho/compiler";
+import { parseDocSections, splitDocFences } from "@play-rho/compiler/doc-text";
 import { generateGlue } from "@play-rho/cli/glue";
 import { generateApiDoc, generateBuiltinsDoc } from "@play-rho/cli/doc";
 import { generateModuleDeclarations } from "@play-rho/vite-plugin";
 import { highlightToHtml } from "@play-rho/playground";
 import { listExamples } from "../../tools/examples.mjs";
-import { KERNELS as LAB_KERNELS } from "../../lab/common.mjs";
+import { KERNELS as LAB_KERNELS, applySmallSizes, readRhoKernel } from "../../lab/common.mjs";
 import { API_COPY } from "./src/assets/api-copy.ts";
 import { BENCH_COPY } from "./src/assets/bench-copy.ts";
 import { STD_COPY } from "./src/assets/std-copy.ts";
 import { STD_UNIT_COPY } from "./src/assets/std-unit-copy.ts";
+import { SHARED_COPY } from "./src/assets/i18n.ts";
 
 const SITE = fileURLToPath(new URL("./", import.meta.url));
 const REPO = fileURLToPath(new URL("../../", import.meta.url));
@@ -67,8 +69,8 @@ const STD = join(REPO, "std");
 
 /** The std units, in the order the std and api pages section them. */
 const STD_UNITS = [
-  "audio", "base64", "bigint", "bench", "bits", "bitset", "bytesio", "checked", "clock", "case", "csv",
-  "deque", "dsp", "fmt", "geom", "hash", "hex", "image", "inflate", "ini", "json", "math", "nn", "omap",
+  "arrays", "audio", "base64", "bigint", "bench", "bits", "bitset", "bytesio", "checked", "clock", "case", "csv",
+  "deque", "dsp", "fmt", "font", "geom", "hash", "hex", "image", "inflate", "ini", "iter", "json", "math", "nn", "omap",
   "parse", "pqueue", "props", "random", "regex", "simd", "sort", "svg", "test", "text", "time", "video", "wav",
 ];
 
@@ -757,14 +759,36 @@ function renderStyleMd(markdown) {
  * parse the site tests mirror against STD_COPY's `std.unit.<name>` keys.
  */
 function unitTaglineOf(unit, text) {
+  // The tagline opens either the classic `// <unit> — ...` header line or
+  // the module doc-comment run's `/// <unit> — ...` first line (the docverb
+  // convention: the /// block at the top of a unit IS the module's
+  // description, and its first line is the tagline the pages show).
   const lines = text.split("\n");
-  const headerLine = /^\/\/ (.+?) — (.+)$/.exec(lines[0]);
+  // The first tagline-shaped line (`// <unit> — ...` or `/// <unit> — ...`)
+  // within the file's top region — a line the version line (`// version:`,
+  // no em-dash) never matches, so the docverb shape (version, then the
+  // module doc run) reads the same as the classic single header line.
+  let at = -1;
+  let opener = "//";
+  for (let i = 0; i < Math.min(lines.length, 8); i++) {
+    const candidate = /^\/\/\/? (.+?) — (.+)$/.exec(lines[i]);
+    if (candidate !== null) {
+      at = i;
+      opener = lines[i].startsWith("///") ? "///" : "//";
+      break;
+    }
+  }
+  if (at === -1) {
+    throw new Error(`std/${unit}.rho does not open with a '${opener} ${unit} — ...' tagline`);
+  }
+  const headerLine = /^\/\/\/? (.+?) — (.+)$/.exec(lines[at]);
   if (headerLine === null || headerLine[1] !== unit) {
-    throw new Error(`std/${unit}.rho does not open with a '// ${unit} — ...' tagline`);
+    throw new Error(`std/${unit}.rho does not open with a '${opener} ${unit} — ...' tagline`);
   }
   let tagline = headerLine[2];
-  for (let j = 1; j < 3 && j < lines.length && lines[j].startsWith("// ") && !/[.!?]["']?$/.test(tagline); j++) {
-    tagline += ` ${lines[j].slice(3).trim()}`;
+  const prefix = `${opener} `;
+  for (let j = at + 1; j < at + 3 && j < lines.length && lines[j].startsWith(prefix) && !/[.!?]["']?$/.test(tagline); j++) {
+    tagline += ` ${lines[j].slice(prefix.length).trim()}`;
   }
   if (!/[.!?]["']?$/.test(tagline)) {
     const cut = tagline.search(/[.!?]["']?\s/);
@@ -835,7 +859,7 @@ const STD_UNIT_GROUPS = [
   ["std.group.text", ["case", "csv", "fmt", "ini", "json", "text"]],
   ["std.group.codecs", ["base64", "hash", "hex", "inflate"]],
   ["std.group.data", ["bits", "bitset", "bytesio", "deque", "omap", "pqueue", "sort"]],
-  ["std.group.media", ["audio", "dsp", "geom", "image", "svg", "video", "wav"]],
+  ["std.group.media", ["audio", "dsp", "font", "geom", "image", "svg", "video", "wav"]],
   ["std.group.time", ["clock", "time"]],
   ["std.group.tools", ["bench", "props", "test"]],
 ];
@@ -895,13 +919,49 @@ function apiInlineHtml(text) {
     .trim();
 }
 
-/** A doc-comment run as one paragraph of HTML per blank-line-separated block. */
-function apiDocHtml(docText) {
+/**
+ * One fenced code block of a doc run: the site's highlighted code block
+ * (the same lexer-driven highlighter every code card uses) with the cards'
+ * copy affordance — the `card.copy`/`card.copied` keys are shared-copy, so
+ * the button translates with the page. The button is wired at mount time
+ * (src/assets/api-doc-code.ts), like every other copy control.
+ */
+function apiCodeBlockHtml(code) {
+  return (
+    `<figure class="api-doc-code">\n` +
+    `      <pre class="code"><code>${highlightToHtml(compiler, code)}</code></pre>\n` +
+    `      <button type="button" class="btn btn-small api-doc-copy" data-i18n="card.copy">${esc(SHARED_COPY.en["card.copy"])}</button>\n` +
+    `    </figure>`
+  );
+}
+
+/**
+ * A doc-comment run as HTML, through the compiler's shared doc-text parser:
+ * the un-sectioned summary as one paragraph per blank-line block, each
+ * `# Named` section under a `headingTag` sub-heading (a real heading on the
+ * unit pages; a styled span inside the api page's table cells, whose
+ * heading outline the reference tables must not pollute), and a fenced rho
+ * block as highlighted code. Prose keeps its backtick code spans.
+ */
+function apiDocHtml(docText, headingTag) {
   if (docText === undefined || docText === "") return "";
-  return docText
-    .split(/\n\s*\n/)
-    .map((paragraph) => `<p class="api-doc">${apiInlineHtml(paragraph)}</p>`)
-    .join("\n");
+  const parsed = parseDocSections(docText);
+  const parts = [];
+  const pushBody = (body) => {
+    for (const part of splitDocFences(body)) {
+      if (part.kind === "text") {
+        parts.push(`<p class="api-doc">${apiInlineHtml(part.body)}</p>`);
+      } else {
+        parts.push(apiCodeBlockHtml(part.code));
+      }
+    }
+  };
+  pushBody(parsed.summary);
+  for (const section of parsed.sections) {
+    parts.push(`<${headingTag} class="api-doc-sec">${esc(section.title)}</${headingTag}>`);
+    pushBody(section.body);
+  }
+  return parts.join("\n");
 }
 
 /**
@@ -920,7 +980,7 @@ function apiItemHtml(id, signature, docText, members = []) {
       ` data-i18n-attr="aria-label:std-unit.anchor.aria">#</a>\n` +
       `  </div>`,
   ];
-  const doc = apiDocHtml(docText);
+  const doc = apiDocHtml(docText, "h3");
   if (doc !== "") parts.push(doc);
   const memberLines = members.map((member) => {
     const memberDoc =
@@ -985,10 +1045,20 @@ function stdUnitBodyHtml(unit, info) {
     .filter((part) => part !== undefined)
     .join(` · `);
 
-  // The page's sections, in order: the surface that is not empty, then the
-  // source panel. Each entry carries its toc label, count and the item
-  // links the toc lists under the section.
+  // The page's sections, in order: the module's own doc (the unit source's
+  // top-of-file /// run — the intro a reader meets first), the surface that
+  // is not empty, then the source panel. Each entry carries its toc label,
+  // count and the item links the toc lists under the section.
   const sections = [];
+  if (info.doc.doc !== undefined && info.doc.doc !== "") {
+    sections.push({
+      id: "module",
+      labelKey: "std-unit.module",
+      count: undefined,
+      items: [],
+      html: apiDocHtml(info.doc.doc, "h2"),
+    });
+  }
   if (fnCount > 0) {
     sections.push({
       id: "functions",
@@ -1250,10 +1320,13 @@ function writeStdUnitPages(unitDocs) {
 
 function apiSectionsHtml(unitDocs) {
   const rowHtml = (signature, docText, members = []) => {
-    const parts = [];
-    if (docText !== undefined && docText !== "") parts.push(apiInlineHtml(docText));
-    for (const member of members) parts.push(`<code>${esc(member)}</code>`);
-    return `<tr><td><code>${esc(signature)}</code></td><td class="std-doc">${parts.join("<br>")}</td></tr>`;
+    // The doc cell: summary paragraphs, `# Named` sections as styled spans
+    // (never heading tags — a reference table must not pollute the page's
+    // heading outline), fenced rho blocks as highlighted code. Members keep
+    // their one-per-line `<code>` rows.
+    const docPart = apiDocHtml(docText, "span");
+    const memberPart = members.map((m) => `<br><code>${esc(m)}</code>`).join("");
+    return `<tr><td><code>${esc(signature)}</code></td><td class="std-doc">${docPart}${memberPart}</td></tr>`;
   };
   const membersOf = (item) => {
     if (item.kind === "struct") return item.fields.map((f) => `${f.name}: ${f.type}`);
@@ -1481,8 +1554,63 @@ function loadBenchResults() {
         throw stale(`missing a usable '${field}' for '${kernel.name}'`);
       }
     }
+    // The live bench's correctness gate pins these (the checksum every
+    // implementation must reproduce at each size), so a record without them
+    // is as unusable as one without times.
+    for (const field of [["checksums", "default"], ["checksums", "small"]]) {
+      const value = entry[field[0]]?.[field[1]];
+      if (typeof value !== "string" || !/^-?\d+$/.test(value)) {
+        throw stale(`missing a usable '${field[0]}.${field[1]}' checksum for '${kernel.name}'`);
+      }
+    }
   }
   return baseline;
+}
+
+/**
+ * The live bench's data (the /bench page's "rho vs JavaScript, in your
+ * browser" section): the lab's four kernels, each carrying the rho sources
+ * the visitor's browser compiles — the lab's own kernel files, verbatim at
+ * the default sizes and rewritten to the SMALL set by the lab's own
+ * applySmallSizes, so what runs in a visitor's worker is byte-for-byte what
+ * `pnpm bench` measures — plus the parameter sets, the lab's recorded
+ * checksums (the live correctness gate's pins), and the lab's rho ÷ JS
+ * ratio (the live table's reference column). `fir` additionally carries the
+ * SIMD variant (lab/kernels/fir-simd.rho, a live-bench companion outside
+ * the lab registry); the kernels without a variant carry `simd: false` and
+ * the page states why, per kernel, in its own copy layer.
+ */
+function benchLivePayload(baseline) {
+  const simdKernels = new Set(["fir"]);
+  return {
+    kernels: LAB_KERNELS.map((kernel) => {
+      const scalarSource = readRhoKernel(kernel.name);
+      const recorded = baseline.kernels[kernel.name];
+      const entry = {
+        name: kernel.name,
+        params: kernel.params,
+        default: kernel.defaults,
+        small: kernel.small,
+        sizeKeys: kernel.sizeKeys,
+        checksumDefault: recorded.checksums.default,
+        checksumSmall: recorded.checksums.small,
+        ratioJsLab: recorded.ratio_js,
+        simd: simdKernels.has(kernel.name),
+        sources: {
+          default: scalarSource,
+          small: applySmallSizes(scalarSource, kernel),
+        },
+      };
+      if (entry.simd) {
+        const simdSource = readRhoKernel(`${kernel.name}-simd`);
+        entry.simdSources = {
+          default: simdSource,
+          small: applySmallSizes(simdSource, kernel),
+        };
+      }
+      return entry;
+    }),
+  };
 }
 
 /**
@@ -1541,6 +1669,36 @@ function benchStartupRow(kernel, entry) {
     `<td class="num">${String(entry.memory_growth_pages)}</td>` +
     `</tr>`
   );
+}
+
+/**
+ * The live bench table's idle rows, prerendered so the section renders (and
+ * the tests can pin it) without JavaScript: one row per kernel in the
+ * registry order, plus the SIMD row for the kernels that carry a variant
+ * (fir). The measurement cells stay empty until a visitor's run fills them;
+ * the lab-reference cell carries the lab's own rho ÷ JS ratio — a number
+ * from the committed results, quoted, never blended with the live times.
+ * The row labels and statuses carry copy keys, so the language switch
+ * translates them like every other chrome around the numbers.
+ */
+function benchLiveRows(baseline) {
+  const simdKernels = new Set(["fir"]);
+  const ratio = (value) => `${Number(value).toFixed(2)}×`;
+  const row = (kernel, variant) =>
+    `<tr data-live-kernel="${kernel.name}" data-live-variant="${variant}"` +
+    (variant === "simd" ? ` class="live-simd-row"` : "") +
+    `>` +
+    `<th scope="row">${kernel.name}</th>` +
+    `<td data-i18n="live.variant.${variant}">${esc(BENCH_COPY.en[`live.variant.${variant}`])}</td>` +
+    `<td class="num" data-field="rho">—</td>` +
+    `<td class="num" data-field="js">—</td>` +
+    `<td class="num" data-field="ratio">—</td>` +
+    `<td class="num" data-field="lab">${ratio(baseline.kernels[kernel.name].ratio_js)}</td>` +
+    `<td class="live-status" data-field="status" data-i18n="live.status.idle">${esc(BENCH_COPY.en["live.status.idle"])}</td>` +
+    `</tr>`;
+  return LAB_KERNELS.flatMap((kernel) =>
+    simdKernels.has(kernel.name) ? [row(kernel, "scalar"), row(kernel, "simd")] : [row(kernel, "scalar")],
+  ).join("\n");
 }
 
 /** The /bench page's machine record: one dt/dd pair per recorded field. */
@@ -1694,6 +1852,7 @@ function benchEngineRows() {
     "<!-- @bench-engines -->",
     "<!-- @bench-engine-rows -->",
     "<!-- @bench-startup-rows -->",
+    "<!-- @bench-live-rows -->",
   ]) {
     if (!data.body.includes(marker)) {
       throw new Error(`the bench page lost its ${marker} marker`);
@@ -1712,7 +1871,8 @@ function benchEngineRows() {
     .replace(
       "<!-- @bench-startup-rows -->",
       LAB_KERNELS.map((kernel) => benchStartupRow(kernel, baseline.kernels[kernel.name])).join("\n"),
-    );
+    )
+    .replace("<!-- @bench-live-rows -->", benchLiveRows(baseline));
   if (body.includes("<!-- @bench-")) {
     throw new Error("the bench page still carries an unexpanded @bench marker");
   }
@@ -1743,6 +1903,11 @@ function benchEngineRows() {
         exercised: exercisedEngines(baseline),
         statuses: [...new Set(ENGINE_FEATURE_ROWS.map(([, status]) => status))],
       },
+      // The live bench's data: the rho sources, sizes, checksum pins and lab
+      // ratios the /bench page's "in your browser" section runs on (see
+      // benchLivePayload). The page's engine compiles these sources in the
+      // visitor's browser and gates every timing on the recorded checksums.
+      live: benchLivePayload(baseline),
     })}\n`,
   );
 }

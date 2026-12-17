@@ -378,10 +378,12 @@ describe("rho doc: doc-comment placement edges", () => {
   it("a /// run attached to nothing renders nowhere and never leaks onto another item", async () => {
     await inScratch(async (dir) => {
       const file = join(dir, "orphans.rho");
+      // Every orphan here sits AFTER the file's first item: a `///` run at
+      // the very top of a file is the module's description (pinned in its
+      // own describe below), so an orphan must be buried mid-file to be one.
       writeFileSync(
         file,
         [
-          "/// An orphan above an extern: externs are not the documented surface.",
           'extern "env" fn host_read(n: i32) -> i32;',
           "",
           "/// An orphan above a private fn: the fn is not the API either.",
@@ -389,7 +391,7 @@ describe("rho doc: doc-comment placement edges", () => {
           "  x",
           "}",
           "",
-          "/// Directly attached: the blank line above ended both orphan runs.",
+          "/// Directly attached: the blank line above ended the orphan run.",
           "pub fn found() -> i32 {",
           "  1",
           "}",
@@ -418,9 +420,16 @@ describe("rho doc: doc-comment placement edges", () => {
   it("the run-ending convention holds before structs, enums and traits", async () => {
     await inScratch(async (dir) => {
       const file = join(dir, "shapes.rho");
+      // The anchor struct is the file's first item, so the detached runs
+      // below it are genuinely mid-file (a run at the very top of a file is
+      // the module's description, pinned separately).
       writeFileSync(
         file,
         [
+          "pub struct Anchor {",
+          "  z: i32,",
+          "}",
+          "",
           "/// A run a blank line detaches from the struct.",
           "",
           "/// Attached to the struct.",
@@ -579,6 +588,106 @@ describe("rho doc --builtins", () => {
       const again = rho("doc", "--builtins", "--out", outPath);
       assert.equal(again.status, 0);
       assert.equal(readFileSync(outPath, "utf8"), written);
+    });
+  });
+});
+
+describe("rho doc: the module's own doc-comment run", () => {
+  it("a /// run opening the file renders as the module description, sections and blocks included", async () => {
+    await inScratch(async (dir) => {
+      const file = join(dir, "moddoc.rho");
+      writeFileSync(
+        file,
+        [
+          "// version: 1.0.0",
+          "/// moddoc — the module's own description, stamped below the version.",
+          "///",
+          "/// THE LAW. The file-header run renders as the page intro.",
+          "///",
+          "/// # Example",
+          "///",
+          "/// ```rho",
+          "/// // expect-print: 42",
+          "/// import \"moddoc.rho\";",
+          "///",
+          "/// fn main() -> i32 {",
+          "///   println(theAnswer());",
+          "///   0",
+          "/// }",
+          "/// ```",
+          "",
+          "/// The answer, doubled for safety.",
+          "///",
+          "/// # Example",
+          "///",
+          "/// ```rho",
+          "/// theAnswer()",
+          "/// ```",
+          "pub fn theAnswer() -> i32 {",
+          "  42",
+          "}",
+          "",
+        ].join("\n"),
+      );
+      const run = rho("doc", file);
+      assert.equal(run.status, 0, run.stderr);
+      const out = run.stdout;
+      // The module description renders right under the title, sections as
+      // ## headings (the module level), the fenced block as a fence.
+      assert.ok(
+        out.includes(
+          [
+            "# moddoc",
+            "",
+            "moddoc — the module's own description, stamped below the version.",
+            "",
+            "THE LAW. The file-header run renders as the page intro.",
+            "",
+            "## Example",
+            "",
+            "```rho",
+            "// expect-print: 42",
+            "import \"moddoc.rho\";",
+          ].join("\n"),
+        ),
+        `expected the module description with its section and fence, got:\n${out.slice(0, 600)}`,
+      );
+      // The fn's own run renders under the item, sections at ####.
+      assert.ok(out.includes("The answer, doubled for safety."), out);
+      assert.ok(out.includes("#### Example"), out);
+      assert.ok(out.includes("```rho\ntheAnswer()\n```"), out);
+      // Determinism.
+      const again = rho("doc", file);
+      assert.equal(again.stdout, out);
+    });
+  });
+
+  it("a run glued onto the first item is the item's doc — the classic shape keeps its description", async () => {
+    await inScratch(async (dir) => {
+      const file = join(dir, "classic.rho");
+      writeFileSync(
+        file,
+        [
+          "// classic — a header that stays prose comments.",
+          "",
+          "/// Encodes bytes.",
+          "pub fn encode(b: Bytes) -> string {",
+          '  ""',
+          "}",
+          "",
+        ].join("\n"),
+      );
+      const run = rho("doc", file);
+      assert.equal(run.status, 0, run.stderr);
+      const out = run.stdout;
+      // No module description: the file has none. The item keeps its doc.
+      assert.ok(!out.includes("classic — a header"), out);
+      assert.ok(out.includes("Encodes bytes."), out);
+      // And the run is under the item's heading, not under the title.
+      const titleAt = out.indexOf("# classic");
+      const fnAt = out.indexOf("### `encode`");
+      assert.ok(out.indexOf("Encodes bytes.") > fnAt, "the item doc renders under its item");
+      assert.ok(titleAt < fnAt);
     });
   });
 });

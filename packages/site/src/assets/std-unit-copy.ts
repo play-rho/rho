@@ -25,6 +25,7 @@ export const STD_UNIT_COPY: Copy = {
     "std-unit.prev.aria": "Previous unit",
     "std-unit.next.aria": "Next unit",
 
+    "std-unit.module": "Module",
     "std-unit.functions": "Functions",
     "std-unit.types": "Types",
     "std-unit.impls": "Implementations",
@@ -52,6 +53,7 @@ export const STD_UNIT_COPY: Copy = {
     "std-unit.prev.aria": "上一个单元",
     "std-unit.next.aria": "下一个单元",
 
+    "std-unit.module": "模块",
     "std-unit.functions": "函数",
     "std-unit.types": "类型",
     "std-unit.impls": "实现",

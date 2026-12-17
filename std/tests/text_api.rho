@@ -139,7 +139,7 @@ fn main() -> i32 {
 
   // trim family: all six ASCII whitespace kinds, only-whitespace input,
   // and a Unicode space that must NOT be trimmed (U+00A0).
-  println("[${text::trim( " \t\r\n x y " )}]");
+  println("[${text::trim( " \t\r\n\u{b}\u{c} x y " )}]");
   println("[${text::trim("   ")}]");
   println("[${text::trimStart("  hi")}][${text::trimEnd("hi  ")}]");
   println("[${text::trim("x\ty")}][${text::trim("")}]");

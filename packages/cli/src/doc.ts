@@ -8,7 +8,12 @@
  *   shapes, `pub trait` method sets, and the impl blocks — parsed from the
  *   source, not recovered from a compiled artifact, so a file documents the
  *   same surface a reader of it sees. Non-pub items are not listed: the pub
- *   surface is the API.
+ *   surface is the API. The module itself documents through its own
+ *   doc-comment run: the contiguous `///` block that opens the file — before
+ *   the first item, only blank lines and plain comments above it, separated
+ *   from the first item (a run glued onto it is that item's doc) — is
+ *   `ApiModuleDoc.doc`, the module description a consumer renders as the
+ *   page intro.
  * - The language's builtin surface (`--builtins`): rendered from the
  *   compiler's `builtins-doc` tables — the same tables the LSP's completion
  *   and hover data come from — never from a hand copy.
@@ -23,6 +28,13 @@
  * lines keep their order. Extraction is span arithmetic only (each comment's
  * `end` is the offset of its newline, as the lexer reports it), so the
  * compiler needs no changes to support it.
+ *
+ * A run's TEXT is one plain string; its shape — `# Named` sections, fenced
+ * rho code blocks — is the `doc-text` convention the compiler ships
+ * (`@play-rho/compiler/doc-text`), parsed by the one shared parser every
+ * consumer (this renderer, the LSP's hovers, the website) calls. This
+ * module only decides what attaches where; `renderDocMarkdown` decides what
+ * the text renders as.
  */
 
 import {
@@ -37,6 +49,7 @@ import {
   type TypeExpr,
   type TypeParamBound,
 } from "@play-rho/compiler";
+import { renderDocMarkdown } from "@play-rho/compiler/doc-text";
 import {
   RHO_BUILTIN_FUNCTIONS,
   RHO_BUILTIN_METHODS,
@@ -80,14 +93,21 @@ function isNextLine(source: string, from: number, to: number): boolean {
  * or any code ends it.
  */
 function attachedDocComment(source: string, comments: CommentToken[], start: number): string | undefined {
-  // The last comment that ends before the declaration; comments arrive in
+  return attachedDocRun(source, comments, start)?.join("\n");
+}
+
+/**
+ * The contiguous `///` lines ending on the line directly above `anchor`, as
+ * their texts, or undefined.
+ */
+function attachedDocRun(source: string, comments: CommentToken[], anchor: number): string[] | undefined {
+  // The last comment that ends before the anchor; comments arrive in
   // source order, so a reverse scan lands on it first.
   let i = comments.length - 1;
-  while (i >= 0 && comments[i]!.end > start) i--;
+  while (i >= 0 && comments[i]!.end > anchor) i--;
   const last = comments[i];
-  if (last === undefined || !isDocComment(last) || !isNextLine(source, last.end, start)) {
-    return undefined;
-  }
+  if (last === undefined || !isDocComment(last)) return undefined;
+  if (!isNextLine(source, last.end, anchor)) return undefined;
   const lines = [docCommentText(last)];
   for (i--; i >= 0; i--) {
     const comment = comments[i]!;
@@ -96,7 +116,57 @@ function attachedDocComment(source: string, comments: CommentToken[], start: num
     }
     lines.unshift(docCommentText(comment));
   }
-  return lines.join("\n");
+  return lines;
+}
+
+/**
+ * The module's own doc run: the contiguous `///` block that OPENS the file —
+ * its first line sits before the first item with nothing above it but blank
+ * lines and other comments (`// prose`, a `////` rule, a block comment, the
+ * version line — anything a doc run cannot join). Two exclusions keep a module doc
+ * from ever stealing an item's words:
+ *
+ * - a run buried below an item never qualifies (the first doc comment must
+ *   sit before the first item);
+ * - the file-header run that ends on the line directly above the first
+ *   item is that item's doc run, and stays exactly that — the classic
+ *   shape (a file opening `/// …` glued straight onto `pub fn`) keeps its
+ *   item description and grows no module doc. A module doc is separated
+ *   from the first item by a blank line, a plain comment or imports.
+ *
+ * A module with no items at all takes the run above the file's end.
+ */
+function fileHeaderDocRun(
+  source: string,
+  comments: CommentToken[],
+  firstItemStart: number | undefined,
+): string[] | undefined {
+  let candidate: number | undefined = undefined;
+  for (let i = 0; i < comments.length; i++) {
+    const comment = comments[i]!;
+    if (firstItemStart !== undefined && comment.start >= firstItemStart) break;
+    if (isDocComment(comment)) {
+      candidate = i;
+      break;
+    }
+  }
+  if (candidate === undefined) return undefined;
+  const lines = [docCommentText(comments[candidate]!)];
+  let last = candidate;
+  for (let i = candidate + 1; i < comments.length; i++) {
+    const comment = comments[i]!;
+    if (!isDocComment(comment) || !isNextLine(source, comments[i - 1]!.end, comment.start)) {
+      break;
+    }
+    lines.push(docCommentText(comment));
+    last = i;
+  }
+  if (firstItemStart !== undefined && isNextLine(source, comments[last]!.end, firstItemStart)) {
+    // The run touches the first item: it is the item's doc, not the
+    // module's. The classic shape is preserved byte for byte.
+    return undefined;
+  }
+  return lines;
 }
 
 // ---------------------------------------------------------------------------
@@ -222,6 +292,16 @@ export interface ApiModuleDoc {
   name: string;
   /** The source path as given, when one was. */
   path?: string;
+  /**
+   * The module's own doc-comment run: the contiguous `///` block that opens
+   * the file, before the first item, with nothing above it but blank lines
+   * and other comments, and separated from the first item (a run glued
+   * straight onto the first item's declaration is that item's doc, exactly
+   * as the classic convention has always read it; above the file's end for
+   * a module with no items). The text keeps the `doc-text` conventions
+   * (`# ` sections, fenced rho blocks); rendering is the consumer's job.
+   */
+  doc?: string;
   /** Parse diagnostics; `rho doc` refuses to document a file that has any. */
   diagnostics: Diagnostic[];
   /** The pub fns, in declaration order. */
@@ -257,6 +337,13 @@ export function generateApiDoc(source: string, opts: GenerateApiDocOptions = {})
   const parsed: { module: Module; diagnostics: Diagnostic[] } = parse(source);
 
   const doc = (start: number): string | undefined => attachedDocComment(source, comments, start);
+
+  // The module's own doc: the file-header run — the `///` block opening the
+  // file, before the first item with only blank lines and other comments
+  // above it, separated from the first item (a run glued straight onto the
+  // first item is that item's doc, and stays exactly that).
+  const firstItem = parsed.module.items[0];
+  const moduleDoc = fileHeaderDocRun(source, comments, firstItem?.span.start)?.join("\n");
 
   const functions: ApiFnDoc[] = [];
   const structs: ApiStructDoc[] = [];
@@ -353,6 +440,7 @@ export function generateApiDoc(source: string, opts: GenerateApiDocOptions = {})
   return {
     name: stem,
     ...(opts.path !== undefined ? { path: opts.path } : {}),
+    ...(moduleDoc !== undefined ? { doc: moduleDoc } : {}),
     diagnostics: [...parsed.diagnostics, ...overloadDiagnostics],
     functions,
     structs,
@@ -467,13 +555,14 @@ export function generateBuiltinsDoc(): ApiBuiltinsDoc {
 
 /**
  * One `- ` bullet per method signature; a method's own doc-comment run, when
- * it has one, rides under its bullet as an indented continuation paragraph
- * (multi-line runs keep their line breaks, re-indented).
+ * it has one, rides under its bullet as an indented continuation — rendered
+ * through the shared doc-text renderer (sections as headings, fenced blocks
+ * as fenced blocks), every line re-indented to the bullet.
  */
 function methodBullets(methods: { signature: string; doc?: string }[]): string[] {
   return methods.flatMap((m) => {
     if (m.doc === undefined) return [`- \`${m.signature}\``];
-    const continuation = m.doc
+    const continuation = renderDocMarkdown(m.doc)
       .split("\n")
       .map((line) => (line === "" ? "" : `  ${line}`))
       .join("\n");
@@ -482,16 +571,23 @@ function methodBullets(methods: { signature: string; doc?: string }[]): string[]
 }
 
 /**
- * Render a module document as markdown: one `##` section per item kind
- * (only the non-empty ones), one `###` heading per item with its signature
- * in a fenced rho block and its doc-comment run as the body paragraph.
+ * Render a module document as markdown: the module's own doc-comment run (a
+ * `##` heading per `# Named` section) as the description under the title,
+ * then one `##` section per item kind (only the non-empty ones), one `###`
+ * heading per item with its signature in a fenced rho block and its
+ * doc-comment run as the body — rendered through the shared doc-text
+ * renderer, so a run's `# Named` sections come out as `####` headings under
+ * the item and its fenced rho blocks come out as fenced blocks.
  * Declaration order everywhere; byte-identical output for identical input.
  */
 export function renderApiMarkdown(module: ApiModuleDoc): string {
   const out: string[] = [`# ${module.name}`, ""];
+  if (module.doc !== undefined && module.doc !== "") {
+    out.push(renderDocMarkdown(module.doc, (title) => `## ${title}`), "");
+  }
   const item = (heading: string, signature: string, docText: string | undefined, body: string[] = []) => {
     out.push(`### \`${heading}\``, "", "```rho", signature, "```", "");
-    if (docText !== undefined) out.push(docText, "");
+    if (docText !== undefined && docText !== "") out.push(renderDocMarkdown(docText), "");
     if (body.length > 0) out.push(...body, "");
   };
   if (module.functions.length > 0) {

@@ -40,6 +40,7 @@ import {
   TupleExpr,
   UnaryExpr,
   IntLitExpr,
+  LoopStmt,
   WhileStmt,
   BreakStmt,
   ContinueStmt,
@@ -344,8 +345,8 @@ interface LoopCtx {
   /** forRange inclusive: the end bound, for the "last iteration" guard. */
   end?: IrLocal | undefined;
   inclusive?: boolean | undefined;
-  /** The loop's AST statement, when it is a `while`/`for` body being lowered. */
-  node?: WhileStmt | ForStmt | undefined;
+  /** The loop's AST statement (`while`/`loop`/`for`). */
+  node?: WhileStmt | LoopStmt | ForStmt | undefined;
   /**
    * forFixArray only. `brkFlag` is this loop's own escape flag (set by every
    * `break` inside, guarding the copies after the breaking one);
@@ -367,7 +368,7 @@ interface LoopCtx {
 interface LabeledJumpSite {
   stmt: BreakStmt | ContinueStmt;
   isContinue: boolean;
-  target: WhileStmt | ForStmt;
+  target: WhileStmt | LoopStmt | ForStmt;
   plain: boolean;
 }
 
@@ -1427,7 +1428,7 @@ class Lowerer {
    * inner loop's own body end and do not concern this region; plain jumps
    * (target is the site's innermost loop) branch exactly and set no flag.
    */
-  private escapeFlagsOf(stmt: Stmt, ownerLoop: WhileStmt | ForStmt | undefined): IrLocal[] {
+  private escapeFlagsOf(stmt: Stmt, ownerLoop: WhileStmt | LoopStmt | ForStmt | undefined): IrLocal[] {
     const scan = this.scanLabeledJumps([stmt], undefined, ownerLoop);
     const flags = new Set<IrLocal>();
     for (const site of scan.sites) {
@@ -1454,11 +1455,11 @@ class Lowerer {
   private scanLabeledJumps(
     stmts: Stmt[],
     tail: Expr | undefined,
-    ownerLoop: WhileStmt | ForStmt | undefined,
-  ): { sites: LabeledJumpSite[]; loopsSeen: Set<WhileStmt | ForStmt> } {
+    ownerLoop: WhileStmt | LoopStmt | ForStmt | undefined,
+  ): { sites: LabeledJumpSite[]; loopsSeen: Set<WhileStmt | LoopStmt | ForStmt> } {
     const sites: LabeledJumpSite[] = [];
-    const loopsSeen = new Set<WhileStmt | ForStmt>();
-    const chain: (WhileStmt | ForStmt)[] = [];
+    const loopsSeen = new Set<WhileStmt | LoopStmt | ForStmt>();
+    const chain: (WhileStmt | LoopStmt | ForStmt)[] = [];
 
     const visitExpr = (expr: Expr): void => {
       switch (expr.kind) {
@@ -1544,6 +1545,7 @@ class Lowerer {
     const visitStmt = (stmt: Stmt): void => {
       switch (stmt.kind) {
         case "WhileStmt":
+        case "LoopStmt":
         case "ForStmt": {
           loopsSeen.add(stmt);
           chain.push(stmt);
@@ -1601,7 +1603,7 @@ class Lowerer {
    * the body's lowering and removed afterwards. Called with the loop-level
    * scan of its body, so only kinds actually used get a local.
    */
-  private registerLabelFlags(stmt: WhileStmt | ForStmt, sites: LabeledJumpSite[]): void {
+  private registerLabelFlags(stmt: WhileStmt | LoopStmt | ForStmt, sites: LabeledJumpSite[]): void {
     if (stmt.label === undefined) return;
     let entry = this.labelFlags.get(stmt.label);
     for (const site of sites) {
@@ -1618,7 +1620,7 @@ class Lowerer {
     }
   }
 
-  private unregisterLabelFlags(stmt: WhileStmt | ForStmt): void {
+  private unregisterLabelFlags(stmt: WhileStmt | LoopStmt | ForStmt): void {
     if (stmt.label !== undefined) this.labelFlags.delete(stmt.label);
   }
 
@@ -1690,7 +1692,7 @@ class Lowerer {
    * counter or index first, exactly like a plain `continue`).
    */
   private emitLoopJumpExits(
-    stmt: WhileStmt | ForStmt,
+    stmt: WhileStmt | LoopStmt | ForStmt,
     ctx: LoopCtx,
     sites: LabeledJumpSite[],
   ): void {
@@ -1742,6 +1744,9 @@ class Lowerer {
         break;
       case "WhileStmt":
         this.lowerWhile(stmt);
+        break;
+      case "LoopStmt":
+        this.lowerLoop(stmt);
         break;
       case "ForStmt":
         this.lowerFor(stmt);
@@ -2714,6 +2719,41 @@ class Lowerer {
   }
 
   /**
+   * `loop { BODY }` — the divergence loop. The shape is exactly the plain
+   * `while` one with a constant-true condition (the `while let` desugar's
+   * condition emission), so no new IR, runtime or RC shape exists: labels,
+   * `break`/`continue`, the escape-flag machinery and the RC loop frames all
+   * resolve through the ordinary paths. A checker-proven diverging loop (no
+   * `break` anywhere in the body) lowers identically — the unreachable code
+   * after it is the block walker's business, not this one's.
+   */
+  private lowerLoop(stmt: LoopStmt): void {
+    const condTemp = this.newTemp(BOOL_TYPE, "cond");
+    const condInstrs: IrInstr[] = [];
+    this.intoList(condInstrs, () => {
+      this.emit({ k: "const", dst: condTemp.index, wasm: "i32", value: 1 });
+    });
+
+    const ctx: LoopCtx = { kind: "while", node: stmt };
+    // One scan drives the whole labeled-jump machinery: the flags this loop's
+    // own label needs, the escapes its body leaves set, and its body-end
+    // propagation checks.
+    const jumpSites = this.scanLabeledJumps(stmt.body.stmts, stmt.body.tail, stmt).sites;
+    this.registerLabelFlags(stmt, jumpSites);
+
+    const bodyInstrs: IrInstr[] = [];
+    this.intoList(bodyInstrs, () => {
+      this.loopStack.push(ctx);
+      this.lowerStmtBlock(stmt.body);
+      this.loopStack.pop();
+      this.emitLoopJumpExits(stmt, ctx, jumpSites);
+    });
+
+    this.unregisterLabelFlags(stmt);
+    this.emit({ k: "while", condInstrs, cond: condTemp.index, body: bodyInstrs });
+  }
+
+  /**
    * `while let PATTERN = EXPR { ... }`: the ordinary `while` shape whose
    * condition is constant true and whose body re-runs the match dispatch
    * every iteration — evaluate EXPR fresh, run the body with the pattern's
@@ -2831,6 +2871,9 @@ class Lowerer {
           break;
         case "WhileStmt":
           visitExpr(stmt.cond);
+          visitBlock(stmt.body);
+          break;
+        case "LoopStmt":
           visitBlock(stmt.body);
           break;
         case "ForStmt":
@@ -3527,7 +3570,7 @@ class Lowerer {
         found.hit = true;
         return;
       }
-      if (s.kind === "WhileStmt" || s.kind === "ForStmt") return;
+      if (s.kind === "WhileStmt" || s.kind === "LoopStmt" || s.kind === "ForStmt") return;
       if (s.kind === "LetStmt") {
         this.scanExprForPlainBreak(s.init, visitStmt, found);
       } else if (s.kind === "AssignStmt") {
@@ -4042,6 +4085,15 @@ class Lowerer {
         return;
 
       case "IdentExpr": {
+        // A top-level constant use: the constant was inlined at its use site
+        // by design, so lower the initializer literal right here — the value
+        // sequence the literal would have produced, RC included (a string
+        // constant allocates exactly where the written string would have).
+        const cnst = this.check.constUses.get(expr);
+        if (cnst !== undefined) {
+          this.evalExpr(cnst.init, dst);
+          return;
+        }
         const ctor = this.check.enumCtors.get(expr);
         if (ctor !== undefined) {
           if (dst !== undefined) this.emitAllocEnum(ctor, dst, []);
@@ -4485,6 +4537,43 @@ class Lowerer {
     }
 
     // Tuple structural equality: element-wise comparison, no impl involved.
+    // Builtin collection equality (`Array[T]`, `[T; N]`, `Bytes`) rides the
+    // same law one level up: the checker verified the element types (the
+    // tuple wording's refusal names the offender), the expansions below do
+    // the element-wise compares. `!=` negates the shared expansion's result.
+    const eqCollectionType = this.check.collectionEqs.get(expr);
+    if ((expr.op === "==" || expr.op === "!=") && eqCollectionType !== undefined) {
+      if (dst === undefined) {
+        // The answer is discarded; the operands still evaluate (and the RC
+        // pass releases their temps) — nothing else to emit.
+        this.evalExpr(expr.left, undefined);
+        this.evalExpr(expr.right, undefined);
+        return;
+      }
+      const lhsTemp = this.evalToTemp(expr.left, "eqLhs");
+      const rhsTemp = this.evalToTemp(expr.right, "eqRhs");
+      if (lhsTemp === undefined || rhsTemp === undefined) return;
+      if (eqCollectionType.kind === "bytes") {
+        // Bytewise equality: the hash-table key comparator (it reads both
+        // buffers' bytes through their indirect data pointers), operands
+        // borrowed — the temps die where the RC pass drops them.
+        this.emit({
+          k: "call",
+          dst: dst.index,
+          func: "rho_bytes_eq_borrow",
+          args: [lhsTemp.index, rhsTemp.index],
+          borrowArgs: true,
+        });
+      } else if (eqCollectionType.kind === "array") {
+        this.emitArrayEq(lhsTemp, rhsTemp, eqCollectionType.elem, dst);
+      } else {
+        this.emitFixArrayEq(lhsTemp, rhsTemp, eqCollectionType, dst);
+      }
+      if (expr.op === "!=") {
+        this.emit({ k: "unop", dst: dst.index, op: "not", wasm: "i32", src: dst.index });
+      }
+      return;
+    }
     const tupleLeftType = this.typeOf(expr.left);
     if (
       (expr.op === "==" || expr.op === "!=") &&
@@ -4631,6 +4720,298 @@ class Lowerer {
       // unit — but guard anyway): equal iff both sides exist.
       this.emit({ k: "const", dst: dst.index, wasm: "i32", value: 1 });
     }
+  }
+
+  /**
+   * The per-element equality of `l` and `r` (element type `t`) into bool
+   * local `dst` — the one compare law every builtin equality site shares
+   * (`==` on `Array[T]`/`[T; N]`, the `contains`/`indexOf` searches). A
+   * scalar element is one binop; a string element rides `rho_str_eq` (the
+   * temps arrive owned; the helper consumes them); a Bytes element rides
+   * the hash tables' borrowed comparator (`borrowArgs` — the callee reads
+   * without consuming, so the RC pass drops the temps); a tuple element
+   * recurses through the tuple's own field walk; a nested Array element
+   * recurses through the collection expansion.
+   */
+  private emitElemEqCompare(l: IrLocal, r: IrLocal, t: RhoType, dst: IrLocal): void {
+    if (isStringType(t)) {
+      this.emit({ k: "call", dst: dst.index, func: "rho_str_eq", args: [l.index, r.index] });
+      return;
+    }
+    if (t.kind === "bytes") {
+      this.emit({
+        k: "call",
+        dst: dst.index,
+        func: "rho_bytes_eq_borrow",
+        args: [l.index, r.index],
+        borrowArgs: true,
+      });
+      return;
+    }
+    if (t.kind === "array") {
+      this.emitArrayEq(l, r, t.elem, dst);
+      return;
+    }
+    if (t.kind === "struct" && t.def.isTuple) {
+      this.emitTupleCompare(l, r, t.def, dst);
+      return;
+    }
+    const wasm = wasmOf(t);
+    this.emit({
+      k: "binop",
+      dst: dst.index,
+      op: "eq",
+      wasm: wasm === "none" ? "i32" : wasm,
+      lhs: l.index,
+      rhs: r.index,
+    });
+  }
+
+  /**
+   * Element-wise equality of two heap arrays (element type `elem`) into
+   * bool local `dst`: unequal lengths answer false without touching any
+   * element; equal lengths walk the index range, comparing each element
+   * pair through `emitElemEqCompare` and stopping at the first mismatch.
+   * Both arrays arrive as owned temps; every read dup's its receiver (the
+   * get helper consumes the dup), so the arrays stay owned by the expansion
+   * and the RC pass releases them at the enclosing frame's end — the same
+   * discipline the for-loop's element reads use. The loop is the for-loop's
+   * own IR shape (`while` over a cursor) with no user code inside: nothing
+   * can label it, so the `brk` on a mismatch is the expansion's private
+   * exit.
+   */
+  private emitArrayEq(lhs: IrLocal, rhs: IrLocal, elem: RhoType, dst: IrLocal): void {
+    const lenA = this.newTemp(I32_TYPE, "eqLenA");
+    const lenArgA = this.newTemp(lhs.type, "eqLenArgA");
+    this.emit({ k: "loadLocal", dst: lenArgA.index, src: lhs.index, wasm: "i32" });
+    this.emit({ k: "call", dst: lenA.index, func: "rho_array_len", args: [lenArgA.index] });
+    const lenB = this.newTemp(I32_TYPE, "eqLenB");
+    const lenArgB = this.newTemp(rhs.type, "eqLenArgB");
+    this.emit({ k: "loadLocal", dst: lenArgB.index, src: rhs.index, wasm: "i32" });
+    this.emit({ k: "call", dst: lenB.index, func: "rho_array_len", args: [lenArgB.index] });
+    // dst := len(lhs) == len(rhs) — the gate, written before any branch.
+    this.emit({ k: "binop", dst: dst.index, op: "eq", wasm: "i32", lhs: lenA.index, rhs: lenB.index });
+    // The element walk only runs when the gate opened: unequal lengths
+    // answer false without touching a single element.
+    const eqLen = this.newTemp(BOOL_TYPE, "eqLenGate");
+    this.emit({ k: "binop", dst: eqLen.index, op: "eq", wasm: "i32", lhs: lenA.index, rhs: lenB.index });
+    const walkInstrs: IrInstr[] = [];
+    this.intoList(walkInstrs, () => {
+      this.emitArrayEqWalk(lhs, rhs, elem, lenA, dst);
+    });
+    this.emit({ k: "if", cond: eqLen.index, then: walkInstrs, else: [] });
+  }
+
+  /**
+   * The equality walk proper, run only under the length gate: both arrays
+   * have equal lengths here, so every cursor read lands in range on both
+   * sides.
+   */
+  private emitArrayEqWalk(lhs: IrLocal, rhs: IrLocal, elem: RhoType, lenA: IrLocal, dst: IrLocal): void {
+    const cursor = this.newTemp(I32_TYPE, "eqIdx");
+    this.emit({ k: "const", dst: cursor.index, wasm: "i32", value: 0 });
+    const condTemp = this.newTemp(BOOL_TYPE, "eqCond");
+    const condInstrs: IrInstr[] = [];
+    this.intoList(condInstrs, () => {
+      const l = this.newTemp(I32_TYPE, "eqCmpL");
+      this.emit({ k: "loadLocal", dst: l.index, src: cursor.index, wasm: "i32" });
+      const r = this.newTemp(I32_TYPE, "eqCmpR");
+      this.emit({ k: "loadLocal", dst: r.index, src: lenA.index, wasm: "i32" });
+      this.emit({ k: "binop", dst: condTemp.index, op: "lt", wasm: "i32", lhs: l.index, rhs: r.index });
+    });
+    const bodyInstrs: IrInstr[] = [];
+    this.intoList(bodyInstrs, () => {
+      const x = this.emitMethodElemRead(lhs, cursor, elem, "eqElemL");
+      const y = this.emitMethodElemRead(rhs, cursor, elem, "eqElemR");
+      const cmp = this.newTemp(BOOL_TYPE, "eqElemCmp");
+      if (x !== undefined && y !== undefined) {
+        this.emitElemEqCompare(x, y, elem, cmp);
+      } else {
+        // A zero-width element (unit): nothing to compare, always equal.
+        this.emit({ k: "const", dst: cmp.index, wasm: "i32", value: 1 });
+      }
+      // if (!cmp) { dst = false; break }
+      const failed = this.newTemp(BOOL_TYPE, "eqGoOn");
+      this.emit({ k: "unop", dst: failed.index, op: "not", wasm: "i32", src: cmp.index });
+      const thenList: IrInstr[] = [];
+      this.intoList(thenList, () => {
+        const zero = this.newTemp(BOOL_TYPE, "eqFail");
+        this.emit({ k: "const", dst: zero.index, wasm: "i32", value: 0 });
+        this.emit({ k: "storeLocal", dst: dst.index, src: zero.index, wasm: "i32" });
+        this.emit({ k: "brk" });
+      });
+      this.emit({ k: "if", cond: failed.index, then: thenList, else: [] });
+      // cursor += 1
+      const one = this.newTemp(I32_TYPE, "eqStep");
+      this.emit({ k: "const", dst: one.index, wasm: "i32", value: 1 });
+      const next = this.newTemp(I32_TYPE, "eqNext");
+      this.emit({ k: "binop", dst: next.index, op: "add", wasm: "i32", lhs: cursor.index, rhs: one.index });
+      this.emit({ k: "storeLocal", dst: cursor.index, src: next.index, wasm: "i32" });
+    });
+    this.emit({ k: "while", condInstrs, cond: condTemp.index, body: bodyInstrs });
+  }
+
+  /**
+   * Member-wise equality of two fixed arrays (an inline group of scalar
+   * members) into bool local `dst`: one `groupGet` per member pair and the
+   * shared compare — a heap member read yields the member's own reference
+   * discipline (the RC pass sees the group reads exactly like `p.name`
+   * field reads), a nested heap array member recurses. Zero-width members
+   * (unit) compare as nothing. No loop: a fixed array's length is part of
+   * its type, so the expansion is straight-line.
+   */
+  private emitFixArrayEq(lhs: IrLocal, rhs: IrLocal, type: RhoType, dst: IrLocal): void {
+    if (type.kind !== "struct") return; // the checker only routes fixarray types here
+    const members = valueStructMembers(type.def);
+    let started = false;
+    for (const m of members) {
+      const l = this.newTemp(m.type, "fixEqL");
+      this.emit({ k: "groupGet", dst: l.index, src: lhs.index, member: m.index, wasm: m.wasm as WasmVal });
+      const r = this.newTemp(m.type, "fixEqR");
+      this.emit({ k: "groupGet", dst: r.index, src: rhs.index, member: m.index, wasm: m.wasm as WasmVal });
+      if (l.wasm === "none") continue;
+      const target = started ? this.newTemp(BOOL_TYPE, "fixEqCmp") : dst;
+      this.emitElemEqCompare(l, r, m.type, target);
+      if (!started) {
+        started = true;
+        continue;
+      }
+      const both = this.newTemp(BOOL_TYPE, "fixEqAll");
+      this.emit({ k: "binop", dst: both.index, op: "and", wasm: "i32", lhs: dst.index, rhs: target.index });
+      this.emit({ k: "storeLocal", dst: dst.index, src: both.index, wasm: "i32" });
+    }
+    if (!started) {
+      // No comparable member: equal iff both sides exist.
+      this.emit({ k: "const", dst: dst.index, wasm: "i32", value: 1 });
+    }
+  }
+
+  /**
+   * One bounds-checked element read against an array temp — `a[idx]` with
+   * the ordinary call law (a fresh dup'd receiver per read, the helper
+   * consumes it; the span stages the trap site). Answers undefined for a
+   * zero-width element (the read still runs; there is no value).
+   */
+  private emitMethodElemRead(arr: IrLocal, idx: IrLocal, elem: RhoType | undefined, hint: string): IrLocal | undefined {
+    const t = elem ?? BOOL_TYPE;
+    const recv = this.newTemp(arr.type, `${hint}Recv`);
+    this.emit({ k: "loadLocal", dst: recv.index, src: arr.index, wasm: "i32" });
+    const idxArg = this.newTemp(I32_TYPE, `${hint}Idx`);
+    this.emit({ k: "loadLocal", dst: idxArg.index, src: idx.index, wasm: "i32" });
+    const heapFlag = this.emitConstI32(isHeap(t) ? 1 : 0, `${hint}Heap`);
+    const out = this.newTemp(t, hint);
+    if (out.wasm === "none") {
+      this.emit({
+        k: "call",
+        func: `rho_array_get${slotSuffix(t)}`,
+        args: [recv.index, idxArg.index, heapFlag.index],
+      });
+      return undefined;
+    }
+    this.emit({
+      k: "call",
+      dst: out.index,
+      func: `rho_array_get${slotSuffix(t)}`,
+      args: [recv.index, idxArg.index, heapFlag.index],
+      resultConv: this.f32ResultConv(t),
+    });
+    return out;
+  }
+
+  /**
+   * One bounds-checked element write into an array temp — `a[idx] = value`
+   * with the ordinary call law (a fresh dup'd receiver per write; the set
+   * helper drops the overwritten slot's old reference, which is the whole
+   * RC story of the slide loops).
+   */
+  private emitMethodElemWrite(
+    arr: IrLocal,
+    idx: IrLocal,
+    value: IrLocal | undefined,
+    elem: RhoType | undefined,
+    hint: string,
+  ): void {
+    const t = elem ?? BOOL_TYPE;
+    const recv = this.newTemp(arr.type, `${hint}Recv`);
+    this.emit({ k: "loadLocal", dst: recv.index, src: arr.index, wasm: "i32" });
+    const idxArg = this.newTemp(I32_TYPE, `${hint}Idx`);
+    this.emit({ k: "loadLocal", dst: idxArg.index, src: idx.index, wasm: "i32" });
+    const heapFlag = this.emitConstI32(isHeap(t) ? 1 : 0, `${hint}Heap`);
+    const valArg = value ?? idxArg; // zero-width element: any i32 word fills the slot
+    this.emit({
+      k: "call",
+      func: `rho_array_set${slotSuffix(t)}`,
+      args: [recv.index, idxArg.index, valArg.index, heapFlag.index],
+      argConv: [undefined, undefined, this.f32ArgConv(t), undefined],
+    });
+  }
+
+  /**
+   * The search loop behind `contains` and `indexOf`: one linear walk whose
+   * per-element compare is `emitElemEqCompare` (the builtin equality law),
+   * stopping at the first hit. `result` starts at 0 / -1 and takes 1 / the
+   * cursor on a hit. The searched value arrives as one owned temp; every
+   * iteration compares a fresh copy of it (the loadLocal-feeding-a-call
+   * idiom the RC pass dups — the value stays owned by the call).
+   */
+  private emitSearchLoop(
+    a: IrLocal,
+    v: IrLocal,
+    elem: RhoType | undefined,
+    result: IrLocal,
+    hint: string,
+    answerBool: boolean,
+  ): void {
+    const t = elem ?? BOOL_TYPE;
+    // result := 0 (contains) / -1 (indexOf)
+    const seed = this.emitConstI32(answerBool ? 0 : -1, `${hint}Miss`);
+    this.emit({ k: "storeLocal", dst: result.index, src: seed.index, wasm: "i32" });
+    const len = this.newTemp(I32_TYPE, `${hint}Len`);
+    const lenArg = this.newTemp(a.type, `${hint}LenArg`);
+    this.emit({ k: "loadLocal", dst: lenArg.index, src: a.index, wasm: "i32" });
+    this.emit({ k: "call", dst: len.index, func: "rho_array_len", args: [lenArg.index] });
+    const zero = this.emitConstI32(0, `${hint}Zero`);
+    const cursor = this.newTemp(I32_TYPE, `${hint}I`);
+    this.emit({ k: "loadLocal", dst: cursor.index, src: zero.index, wasm: "i32" });
+    const condTemp = this.newTemp(BOOL_TYPE, `${hint}Cond`);
+    const condInstrs: IrInstr[] = [];
+    this.intoList(condInstrs, () => {
+      const l = this.newTemp(I32_TYPE, `${hint}CmpL`);
+      this.emit({ k: "loadLocal", dst: l.index, src: cursor.index, wasm: "i32" });
+      const r = this.newTemp(I32_TYPE, `${hint}CmpR`);
+      this.emit({ k: "loadLocal", dst: r.index, src: len.index, wasm: "i32" });
+      this.emit({ k: "binop", dst: condTemp.index, op: "lt", wasm: "i32", lhs: l.index, rhs: r.index });
+    });
+    const bodyInstrs: IrInstr[] = [];
+    this.intoList(bodyInstrs, () => {
+      const x = this.emitMethodElemRead(a, cursor, t, `${hint}Elem`);
+      const cmp = this.newTemp(BOOL_TYPE, `${hint}Cmp`);
+      if (x !== undefined) {
+        const vIter = this.newTemp(t, `${hint}Val`);
+        this.emit({ k: "loadLocal", dst: vIter.index, src: v.index, wasm: wasmOf(t) as WasmVal });
+        this.emitElemEqCompare(x, vIter, t, cmp);
+      } else {
+        // A zero-width element (unit): equal to anything.
+        this.emit({ k: "const", dst: cmp.index, wasm: "i32", value: 1 });
+      }
+      const thenList: IrInstr[] = [];
+      this.intoList(thenList, () => {
+        const hit: IrLocal = answerBool
+          ? this.emitConstI32(1, `${hint}Yes`)
+          : this.newTemp(I32_TYPE, `${hint}At`);
+        if (!answerBool) {
+          this.emit({ k: "loadLocal", dst: hit.index, src: cursor.index, wasm: "i32" });
+        }
+        this.emit({ k: "storeLocal", dst: result.index, src: hit.index, wasm: "i32" });
+        this.emit({ k: "brk" });
+      });
+      this.emit({ k: "if", cond: cmp.index, then: thenList, else: [] });
+      const one = this.emitConstI32(1, `${hint}Step`);
+      const next = this.newTemp(I32_TYPE, `${hint}Next`);
+      this.emit({ k: "binop", dst: next.index, op: "add", wasm: "i32", lhs: cursor.index, rhs: one.index });
+      this.emit({ k: "storeLocal", dst: cursor.index, src: next.index, wasm: "i32" });
+    });
+    this.emit({ k: "while", condInstrs, cond: condTemp.index, body: bodyInstrs });
   }
 
   private lowerTry(expr: TryExpr, dst: IrLocal | undefined): void {
@@ -5452,6 +5833,332 @@ class Lowerer {
       case "array_len": {
         const args = evalArgs();
         emitCall("rho_array_len", args.map((a) => a.index));
+        return;
+      }
+      // `a.insert(at, v)`: push first (the growth law, at most one
+      // allocation, both spellings' element law), then slide the tail up one
+      // slot back-to-front, then write the value into `at`. The final store
+      // carries the bounds law: an index outside 0..len traps with the
+      // element access record (kind 1, the staged site) — `at == len`
+      // appends without entering the slide; the record's length word is the
+      // post-push length the failed store saw. A discarded receiver still
+      // mutates: the work is in the calls, not the result.
+      case "array_insert": {
+        const args = evalArgs();
+        const elem = info.typeArgs?.[0];
+        const a = args[0]!;
+        const at = args[1]!;
+        const v = args[2]!;
+        // push(a, dup v): the value's first copy rides the append.
+        const pushRecv = this.newTemp(a.type, "insertRecv");
+        this.emit({ k: "loadLocal", dst: pushRecv.index, src: a.index, wasm: "i32" });
+        const pushVal = this.newTemp(elem ?? BOOL_TYPE, "insertPushVal");
+        if (pushVal.wasm !== "none") {
+          this.emit({ k: "loadLocal", dst: pushVal.index, src: v.index, wasm: wasmOf(elem ?? BOOL_TYPE) as WasmVal });
+        }
+        emitCall(
+          `rho_array_push${slotSuffix(elem)}`,
+          [pushRecv.index, pushVal.index],
+          [undefined, this.f32ArgConv(elem)],
+        );
+        // The new length, read once; the slide cursor runs from len-1 down
+        // to at+1 moving each element up one slot.
+        const len = this.newTemp(I32_TYPE, "insertLen");
+        const lenArg = this.newTemp(a.type, "insertLenArg");
+        this.emit({ k: "loadLocal", dst: lenArg.index, src: a.index, wasm: "i32" });
+        this.emit({ k: "call", dst: len.index, func: "rho_array_len", args: [lenArg.index] });
+        const one = this.emitConstI32(1, "insertOne");
+        const cursor = this.newTemp(I32_TYPE, "insertI");
+        this.emit({ k: "binop", dst: cursor.index, op: "sub", wasm: "i32", lhs: len.index, rhs: one.index });
+        const condTemp = this.newTemp(BOOL_TYPE, "insertCond");
+        const condInstrs: IrInstr[] = [];
+        this.intoList(condInstrs, () => {
+          const l = this.newTemp(I32_TYPE, "insertCmpL");
+          this.emit({ k: "loadLocal", dst: l.index, src: cursor.index, wasm: "i32" });
+          this.emit({ k: "binop", dst: condTemp.index, op: "gt", wasm: "i32", lhs: l.index, rhs: at.index });
+        });
+        const bodyInstrs: IrInstr[] = [];
+        this.intoList(bodyInstrs, () => {
+          // a[i] = a[i - 1]
+          const prevIdx = this.newTemp(I32_TYPE, "insertPrev");
+          this.emit({ k: "binop", dst: prevIdx.index, op: "sub", wasm: "i32", lhs: cursor.index, rhs: one.index });
+          const moved = this.emitMethodElemRead(a, prevIdx, elem, "insertMove");
+          this.emitMethodElemWrite(a, cursor, moved, elem, "insertStore");
+          const next = this.newTemp(I32_TYPE, "insertNext");
+          this.emit({ k: "binop", dst: next.index, op: "sub", wasm: "i32", lhs: cursor.index, rhs: one.index });
+          this.emit({ k: "storeLocal", dst: cursor.index, src: next.index, wasm: "i32" });
+        });
+        this.emit({ k: "while", condInstrs, cond: condTemp.index, body: bodyInstrs });
+        // a[at] = dup v
+        const storeVal = this.newTemp(elem ?? BOOL_TYPE, "insertStoreVal");
+        if (storeVal.wasm !== "none") {
+          this.emit({ k: "loadLocal", dst: storeVal.index, src: v.index, wasm: wasmOf(elem ?? BOOL_TYPE) as WasmVal });
+        }
+        this.emitMethodElemWrite(a, at, storeVal, elem, "insertPlace");
+        return;
+      }
+      // `a.removeAt(at) -> T`: the element comes out first (`get` — the OOB
+      // law lives here: any index outside 0..len-1 traps with the element
+      // access record, empty array included), the tail slides down one slot,
+      // and the final pop retires the duplicated last slot — its returned
+      // element is discarded, which drops it (a heap tail dies, its surviving
+      // copy keeps the array's own reference). pop's own empty law is this
+      // shape at `at == len-1`; the record spells the index the call named.
+      case "array_remove_at": {
+        const args = evalArgs();
+        const elem = info.typeArgs?.[0];
+        const a = args[0]!;
+        const at = args[1]!;
+        const out = dst !== undefined && dst.wasm !== "none" ? dst : this.newTemp(elem ?? BOOL_TYPE, "removeOut");
+        const taken = this.emitMethodElemRead(a, at, elem, "removeTake");
+        if (taken !== undefined) {
+          this.emit({ k: "storeLocal", dst: out.index, src: taken.index, wasm: wasmOf(elem ?? BOOL_TYPE) as WasmVal });
+        }
+        // Slide a[i] = a[i+1] for i in at..len-2.
+        const len = this.newTemp(I32_TYPE, "removeLen");
+        const lenArg = this.newTemp(a.type, "removeLenArg");
+        this.emit({ k: "loadLocal", dst: lenArg.index, src: a.index, wasm: "i32" });
+        this.emit({ k: "call", dst: len.index, func: "rho_array_len", args: [lenArg.index] });
+        const one = this.emitConstI32(1, "removeOne");
+        const bound = this.newTemp(I32_TYPE, "removeBound");
+        this.emit({ k: "binop", dst: bound.index, op: "sub", wasm: "i32", lhs: len.index, rhs: one.index });
+        const cursor = this.newTemp(I32_TYPE, "removeI");
+        this.emit({ k: "loadLocal", dst: cursor.index, src: at.index, wasm: "i32" });
+        const condTemp = this.newTemp(BOOL_TYPE, "removeCond");
+        const condInstrs: IrInstr[] = [];
+        this.intoList(condInstrs, () => {
+          const l = this.newTemp(I32_TYPE, "removeCmpL");
+          this.emit({ k: "loadLocal", dst: l.index, src: cursor.index, wasm: "i32" });
+          const r = this.newTemp(I32_TYPE, "removeCmpR");
+          this.emit({ k: "loadLocal", dst: r.index, src: bound.index, wasm: "i32" });
+          this.emit({ k: "binop", dst: condTemp.index, op: "lt", wasm: "i32", lhs: l.index, rhs: r.index });
+        });
+        const bodyInstrs: IrInstr[] = [];
+        this.intoList(bodyInstrs, () => {
+          const nextIdx = this.newTemp(I32_TYPE, "removeNextIdx");
+          this.emit({ k: "binop", dst: nextIdx.index, op: "add", wasm: "i32", lhs: cursor.index, rhs: one.index });
+          const moved = this.emitMethodElemRead(a, nextIdx, elem, "removeMove");
+          this.emitMethodElemWrite(a, cursor, moved, elem, "removeStore");
+          const step = this.newTemp(I32_TYPE, "removeStep");
+          this.emit({ k: "binop", dst: step.index, op: "add", wasm: "i32", lhs: cursor.index, rhs: one.index });
+          this.emit({ k: "storeLocal", dst: cursor.index, src: step.index, wasm: "i32" });
+        });
+        this.emit({ k: "while", condInstrs, cond: condTemp.index, body: bodyInstrs });
+        // The duplicated tail slot comes off; its element is discarded into
+        // a scratch the RC pass drops (a destination-less call would strand
+        // the returned heap element — a discarded rho statement lowers via
+        // evalToTemp, and this internal pop follows that law). The scratch
+        // cannot be the method's own result local: it already holds the
+        // taken element.
+        const popRecv = this.newTemp(a.type, "removePopRecv");
+        this.emit({ k: "loadLocal", dst: popRecv.index, src: a.index, wasm: "i32" });
+        const popped = this.newTemp(elem ?? BOOL_TYPE, "removePopDiscard");
+        const popCall: IrInstr =
+          popped.wasm !== "none"
+            ? {
+                k: "call",
+                dst: popped.index,
+                func: `rho_array_pop${slotSuffix(elem)}`,
+                args: [popRecv.index],
+                resultConv: this.f32ResultConv(elem),
+                span: expr.span,
+              }
+            : { k: "call", func: `rho_array_pop${slotSuffix(elem)}`, args: [popRecv.index], span: expr.span };
+        this.emit(popCall);
+        return;
+      }
+      // `a.contains(v) -> bool`: one linear walk, the equality walk's own
+      // per-element compare (`emitElemEqCompare`), stopping at the first
+      // hit. The searched value arrives as one owned temp; every iteration
+      // compares a fresh copy of it (the loadLocal-feeding-a-call idiom the
+      // RC pass dups).
+      case "array_contains": {
+        const args = evalArgs();
+        const elem = info.typeArgs?.[0];
+        const a = args[0]!;
+        const v = args[1]!;
+        const result = dst !== undefined && dst.wasm !== "none" ? dst : this.newTemp(BOOL_TYPE, "containsRes");
+        this.emitSearchLoop(a, v, elem, result, "containsHit", true);
+        return;
+      }
+      // `a.indexOf(v) -> i32`: the same walk carrying the cursor — -1 when
+      // nothing hit, the first matching index otherwise.
+      case "array_indexOf": {
+        const args = evalArgs();
+        const elem = info.typeArgs?.[0];
+        const a = args[0]!;
+        const v = args[1]!;
+        const result = dst !== undefined && dst.wasm !== "none" ? dst : this.newTemp(I32_TYPE, "indexOfRes");
+        this.emitSearchLoop(a, v, elem, result, "indexOfHit", false);
+        return;
+      }
+      // `a.first()` / `a.last() -> Option[T]`: None for an empty array,
+      // Some(element) otherwise — the element read with the ordinary get
+      // law (last reads len-1). The destination pre-declares (the lowerTry
+      // law): a heap Option written only on the Some arm would otherwise be
+      // homed to that arm's frame and dropped before the caller reads it.
+      case "array_first":
+      case "array_last": {
+        const args = evalArgs();
+        const elem = info.typeArgs?.[0];
+        const a = args[0]!;
+        const opt = info.optionType!;
+        const isLast = info.kind === "array_last";
+        if (dst === undefined || dst.wasm === "none") {
+          // Discarded answer: the read is pure; nothing to emit beyond the
+          // already-evaluated temps (the RC pass releases them).
+          return;
+        }
+        this.emit({ k: "declareLocal", local: dst.index });
+        const len = this.newTemp(I32_TYPE, "endLen");
+        const lenArg = this.newTemp(a.type, "endLenArg");
+        this.emit({ k: "loadLocal", dst: lenArg.index, src: a.index, wasm: "i32" });
+        this.emit({ k: "call", dst: len.index, func: "rho_array_len", args: [lenArg.index] });
+        const zero = this.emitConstI32(0, "endZero");
+        const isEmpty = this.newTemp(BOOL_TYPE, "endIsEmpty");
+        this.emit({ k: "binop", dst: isEmpty.index, op: "eq", wasm: "i32", lhs: len.index, rhs: zero.index });
+        const thenList: IrInstr[] = [];
+        this.intoList(thenList, () => {
+          this.emit({
+            k: "allocEnum",
+            dst: dst.index,
+            typeId: opt.def.typeId,
+            size: opt.def.size,
+            variantTag: 1, // None
+            payloads: [],
+          });
+        });
+        const elseList: IrInstr[] = [];
+        this.intoList(elseList, () => {
+          // The index: 0 for first, len-1 for last.
+          let idx: IrLocal;
+          if (isLast) {
+            const one = this.emitConstI32(1, "endOne");
+            idx = this.newTemp(I32_TYPE, "endIdx");
+            this.emit({ k: "binop", dst: idx.index, op: "sub", wasm: "i32", lhs: len.index, rhs: one.index });
+          } else {
+            idx = this.emitConstI32(0, "endIdx");
+          }
+          const elemLocal = this.emitMethodElemRead(a, idx, elem, "endElem");
+          const slot = opt.def.variants[0]!.slots[0]!;
+          const payloads: IrEnumPayload[] =
+            elemLocal !== undefined
+              ? [{ slot: 0, offset: slot.offset, src: elemLocal.index, wasm: wasmOf(slot.type) as WasmVal }]
+              : [];
+          this.emit({
+            k: "allocEnum",
+            dst: dst.index,
+            typeId: opt.def.typeId,
+            size: opt.def.size,
+            variantTag: 0, // Some
+            payloads,
+          });
+        });
+        this.emit({ k: "if", cond: isEmpty.index, then: thenList, else: elseList });
+        return;
+      }
+      // `a.clear()`: pop until empty — every element comes out through the
+      // pop law (a heap element's returned copy is discarded, which drops
+      // it; the array's own slot refs go with it), leaving len 0 with the
+      // capacity kept.
+      case "array_clear": {
+        const args = evalArgs();
+        const elem = info.typeArgs?.[0];
+        const a = args[0]!;
+        const zero = this.emitConstI32(0, "clearZero");
+        const condTemp = this.newTemp(BOOL_TYPE, "clearCond");
+        const condInstrs: IrInstr[] = [];
+        this.intoList(condInstrs, () => {
+          const lenArg = this.newTemp(a.type, "clearLenArg");
+          this.emit({ k: "loadLocal", dst: lenArg.index, src: a.index, wasm: "i32" });
+          const len = this.newTemp(I32_TYPE, "clearLen");
+          this.emit({ k: "call", dst: len.index, func: "rho_array_len", args: [lenArg.index] });
+          this.emit({ k: "binop", dst: condTemp.index, op: "gt", wasm: "i32", lhs: len.index, rhs: zero.index });
+        });
+        const bodyInstrs: IrInstr[] = [];
+        this.intoList(bodyInstrs, () => {
+          const popRecv = this.newTemp(a.type, "clearPopRecv");
+          this.emit({ k: "loadLocal", dst: popRecv.index, src: a.index, wasm: "i32" });
+          // Each popped element lands in a per-iteration scratch the RC pass
+          // drops when the iteration ends (a destination-less call would
+          // strand a heap element).
+          const popped = this.newTemp(elem ?? BOOL_TYPE, "clearPopDiscard");
+          const popCall: IrInstr =
+            popped.wasm !== "none"
+              ? {
+                  k: "call",
+                  dst: popped.index,
+                  func: `rho_array_pop${slotSuffix(elem)}`,
+                  args: [popRecv.index],
+                  resultConv: this.f32ResultConv(elem),
+                  span: expr.span,
+                }
+              : { k: "call", func: `rho_array_pop${slotSuffix(elem)}`, args: [popRecv.index], span: expr.span };
+          this.emit(popCall);
+        });
+        this.emit({ k: "while", condInstrs, cond: condTemp.index, body: bodyInstrs });
+        return;
+      }
+      // `a.truncate(n)`: keep the first n elements, drop the rest — n
+      // clamped into 0..len (the std clamp law: fill/retain/slice), so the
+      // call never traps and never grows. The pops ride pop's own law, so a
+      // heap tail dies element-wise exactly as clear's does.
+      case "array_truncate": {
+        const args = evalArgs();
+        const elem = info.typeArgs?.[0];
+        const a = args[0]!;
+        const n = args[1]!;
+        const zero = this.emitConstI32(0, "truncZero");
+        const lenArg = this.newTemp(a.type, "truncLenArg");
+        this.emit({ k: "loadLocal", dst: lenArg.index, src: a.index, wasm: "i32" });
+        const len = this.newTemp(I32_TYPE, "truncLen");
+        this.emit({ k: "call", dst: len.index, func: "rho_array_len", args: [lenArg.index] });
+        // keep = n < 0 ? 0 : (n > len ? len : n)
+        const keep = this.newTemp(I32_TYPE, "truncKeep");
+        const negCond = this.newTemp(BOOL_TYPE, "truncNeg");
+        this.emit({ k: "binop", dst: negCond.index, op: "lt", wasm: "i32", lhs: n.index, rhs: zero.index });
+        const overCond = this.newTemp(BOOL_TYPE, "truncOver");
+        this.emit({ k: "binop", dst: overCond.index, op: "gt", wasm: "i32", lhs: n.index, rhs: len.index });
+        const keepThen: IrInstr[] = [];
+        this.intoList(keepThen, () => this.emit({ k: "loadLocal", dst: keep.index, src: zero.index, wasm: "i32" }));
+        const keepElse: IrInstr[] = [];
+        this.intoList(keepElse, () => {
+          const keepInner: IrInstr[] = [];
+          this.intoList(keepInner, () => this.emit({ k: "loadLocal", dst: keep.index, src: len.index, wasm: "i32" }));
+          const keepInnerElse: IrInstr[] = [];
+          this.intoList(keepInnerElse, () => this.emit({ k: "loadLocal", dst: keep.index, src: n.index, wasm: "i32" }));
+          this.emit({ k: "if", cond: overCond.index, then: keepInner, else: keepInnerElse });
+        });
+        this.emit({ k: "if", cond: negCond.index, then: keepThen, else: keepElse });
+        const condTemp = this.newTemp(BOOL_TYPE, "truncCond");
+        const condInstrs: IrInstr[] = [];
+        this.intoList(condInstrs, () => {
+          const lenNowArg = this.newTemp(a.type, "truncLenNowArg");
+          this.emit({ k: "loadLocal", dst: lenNowArg.index, src: a.index, wasm: "i32" });
+          const lenNow = this.newTemp(I32_TYPE, "truncLenNow");
+          this.emit({ k: "call", dst: lenNow.index, func: "rho_array_len", args: [lenNowArg.index] });
+          this.emit({ k: "binop", dst: condTemp.index, op: "gt", wasm: "i32", lhs: lenNow.index, rhs: keep.index });
+        });
+        const bodyInstrs: IrInstr[] = [];
+        this.intoList(bodyInstrs, () => {
+          const popRecv = this.newTemp(a.type, "truncPopRecv");
+          this.emit({ k: "loadLocal", dst: popRecv.index, src: a.index, wasm: "i32" });
+          // Per-iteration scratch, dropped by the RC pass like clear's.
+          const popped = this.newTemp(elem ?? BOOL_TYPE, "truncPopDiscard");
+          const popCall: IrInstr =
+            popped.wasm !== "none"
+              ? {
+                  k: "call",
+                  dst: popped.index,
+                  func: `rho_array_pop${slotSuffix(elem)}`,
+                  args: [popRecv.index],
+                  resultConv: this.f32ResultConv(elem),
+                  span: expr.span,
+                }
+              : { k: "call", func: `rho_array_pop${slotSuffix(elem)}`, args: [popRecv.index], span: expr.span };
+          this.emit(popCall);
+        });
+        this.emit({ k: "while", condInstrs, cond: condTemp.index, body: bodyInstrs });
         return;
       }
       case "slice_len": {

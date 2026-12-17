@@ -1,0 +1,135 @@
+// std/iter test driver: every public combinator, exact answers asserted,
+// order laws included (stability of first-of-equal maxima, fold's
+// left-to-right shape, position's first index), plus the leak-freedom of a
+// chained pipeline (map of filter of map) through the real compiler.
+import "../iter.rho";
+
+fn line(label: string, v: string) {
+  println(label + "=" + v);
+}
+
+fn show(a: Array[i32]) -> string {
+  let mut out = "";
+  let mut i = 0;
+  while i < a.len() {
+    if i > 0 {
+      out += " ";
+    }
+    out += "${a[i]}";
+    i += 1;
+  }
+  out
+}
+
+fn double(x: i32) -> i32 {
+  x * 2
+}
+
+fn isEven(x: i32) -> bool {
+  x % 2 == 0
+}
+
+fn add(x: i32, y: i32) -> i32 {
+  x + y
+}
+
+fn lessAsc(a: i32, b: i32) -> bool {
+  a < b
+}
+
+fn lessKey(a: Rec, b: Rec) -> bool {
+  a.key < b.key
+}
+
+struct Rec {
+  key: i32,
+  tag: i32,
+}
+
+fn main() -> i32 {
+  let xs: Array[i32] = [3, 1, 4, 1, 5];
+
+  // map/filter/take/drop/reverse: order preserved, exact element answers.
+  line("map", show(iter::map(xs, double)));
+  line("map-empty", "${iter::map(Array.new(), double).len()}");
+  line("filter", show(iter::filter(xs, isEven)));
+  line("filter-count", "${iter::filter(xs, isEven).len()}");
+  line("take", show(iter::take(xs, 3)));
+  line("take-zero", "${iter::take(xs, 0).len()}");
+  line("take-neg", "${iter::take(xs, -2).len()}");
+  line("take-past", "${iter::take(xs, 99).len()}");
+  line("drop", show(iter::drop(xs, 2)));
+  line("drop-zero", show(iter::drop(xs, 0)));
+  line("drop-neg", show(iter::drop(xs, -1)));
+  line("drop-past", "${iter::drop(xs, 99).len()}");
+  line("rev", show(iter::reverse(xs)));
+  line("rev-empty", "${iter::reverse(Array.new()).len()}");
+  // The input untouched by all five (the unit's never-mutate law).
+  line("input", show(xs));
+
+  // fold: left-to-right shape — ((0+3)+1)+4... = 14; on empty it is init
+  // and combine is never called.
+  line("fold", "${iter::fold(xs, 0, add)}");
+  let empties: Array[i32] = Array.new();
+  line("fold-empty", "${iter::fold(empties, 7, add)}");
+  line("sum", "${iter::sum(xs)}");
+  line("sum-empty", "${iter::sum(empties)}");
+  let wide: Array[i64] = [1i64, 2i64, 3000000000i64];
+  line("sum64", "${iter::sumI64(wide)}");
+  let fs: Array[f64] = [0.5, 0.25, 2.0];
+  line("sumf", "${iter::sumF64(fs)}");
+
+  // min/max under a caller ordering; ties keep the first element, and the
+  // answer is None on empty.
+  let big = iter::maxBy(xs, lessAsc);
+  let small = iter::minBy(xs, lessAsc);
+  match big {
+    Some(v) => line("max", "${v}"),
+    None => line("max", "none"),
+  }
+  match small {
+    Some(v) => line("min", "${v}"),
+    None => line("min", "none"),
+  }
+  let ties: Array[i32] = [5, 5, 1];
+  let tags: Array[Rec] = [Rec { key: 2, tag: 0 }, Rec { key: 2, tag: 1 }, Rec { key: 1, tag: 2 }];
+  let top = iter::maxBy(tags, lessKey);
+  match top {
+    Some(r) => line("max-tie", "k${r.key}t${r.tag}"),
+    None => line("max-tie", "none"),
+  }
+  match iter::minBy(empties, lessAsc) {
+    Some(_) => line("min-empty", "some"),
+    None => line("min-empty", "none"),
+  }
+
+  // count/any/all/position: predicate walks with the documented short
+  // circuits and the vacuous all.
+  line("count", "${iter::count(xs, isEven)}");
+  line("count-empty", "${iter::count(empties, isEven)}");
+  line("any", "${iter::any(xs, isEven)}");
+  line("any-none", "${iter::any(empties, isEven)}");
+  line("all", "${iter::all(xs, fn(x: i32) -> bool { x > 0 })}");
+  line("all-vacuous", "${iter::all(empties, isEven)}");
+  match iter::position(xs, isEven) {
+    Some(i) => line("pos", "${i}"),
+    None => line("pos", "none"),
+  }
+  match iter::position(empties, isEven) {
+    Some(_) => line("pos-empty", "some"),
+    None => line("pos-empty", "none"),
+  }
+
+  // forEach: the side effect ran once per element, in order.
+  let seen: Array[i32] = Array.new();
+  iter::forEach(xs, fn(x: i32) -> unit {
+    seen.push(x);
+  });
+  line("fe", show(seen));
+
+  // A chained pipeline stays leak-free through the real pipeline: filter to
+  // evens, double them, keep the first two.
+  let pipe = iter::take(iter::map(iter::filter(xs, isEven), double), 2);
+  line("pipe", show(pipe));
+  return 0;
+}
