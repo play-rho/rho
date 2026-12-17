@@ -2779,6 +2779,49 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- Bare enum-variant constructors stopped hijacking each other across
+  units. rho's bare `Some(x)`/`None`/`Ok(e)`/`Err(e)` are not nominal
+  names — they resolve against the expected type's Option/Result
+  instantiation — but the checker kept them behind the wrong gate: the
+  call site consulted the merged module's unqualified variant index for
+  *any* registration of the name before reaching the built-in path, and
+  every `Option[P]`/`Result[..]` mention in a struct field or enum
+  payload registers its instantiation there. So the first unit whose
+  types mention Option in a type-body position (std/text's
+  `err: Option[Utf8Err]` field) flipped the resolution mode for the
+  whole project, and every other unit's bare `Some(bytes)` was then
+  resolved against that unit's monomorphized constructor — its own
+  instantiation (created later, at fn-signature and body time, and never
+  indexed) missing from the expected-type candidates — failing to
+  compile with `payload 1 of 'Option[text::Utf8Err]::Some': expected
+  'text::Utf8Err', found 'Array[byte]'`. Importing std/video and
+  std/text together tripped exactly this; the video driver carried its
+  own FNV-1a rather than std/hash to dodge the pair. The gate now
+  follows the law bare `None` already implemented: only a user fn or a
+  user enum's variant — the latter visible in the module currently being
+  checked, matching the variants' module scoping — shadows the built-in
+  fallback; the built-ins' own instantiations never do. Bare
+  constructors resolve by expected type everywhere (a user enum's
+  `Some` variant keeps winning inside its own module, unchanged), same
+  payload still shares one instantiation across units, and the checker's
+  cross-unit merge path is untouched (a map lookup swap, no new passes).
+  Pinned by seven compiler tests: five positives (the two-unit repro
+  compiling, running and checking with zero diagnostics, per-unit payload
+  resolution, the one-instantiation dedup asserted on the checker's ctor
+  records, a foreign user enum's Some/None neither hijacking nor hiding
+  another unit's bare names — with the owning module's bare `Some(9)`
+  call and bare patterns still binding to it — and the single-file
+  struct-field poisoning shape) and two negatives proving the old
+  behavior is gone (a genuinely wrong cross-unit payload is refused with
+  the caller's own expected payload named and the foreign instantiation
+  absent from the diagnostic, where the old gate blamed
+  `Option[helper::Point]`; and a foreign user enum's `Some` is not
+  constructible bare from another unit), plus a claimcheck probe
+  (std/video + std/text + std/hash
+  in one project, bare names per unit, zero live objects), the video
+  driver's checksum moved to `hash::fnv1a32Bytes` (the stdout pins are
+  bit-identical), and std/text's `codePointAt` arms spelling bare
+  `Some`/`None` again with the workaround comment retired.
 - The formatter's width law could take effectively forever on deeply
   nested code. `fmtW` — the value-position printer — rendered a whole
   statement subtree in its flat attempt just to measure the first line,

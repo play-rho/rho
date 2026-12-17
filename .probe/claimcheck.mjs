@@ -1888,6 +1888,71 @@ fn main() -> i32 {
   ["video/errors-no-leak", "PROJECT video", VIDEO_OUT, 0],
   ["video/writer-roundtrip-no-leak", "PROJECT video", VIDEO_OUT, 0],
 
+  // The bare-variant resolution law across units, raw: std/video (bare
+  // Some/None over Option[Array[byte]]) compiles next to std/text
+  // (Option[i32] here, Option[Utf8Err] in its feed section) and std/hash
+  // (pulling text transitively) in one project. Every bare constructor —
+  // the root's own `Some(bytes)` included — must resolve by the expected
+  // type its site carries; no unit's monomorphized Option may answer
+  // another unit's bare name. Historically this triple failed to compile.
+  // Leak-checked at zero live objects.
+  ["std/bare-variant-payload-law-leakfree", "STDDEP " + `import "std/video";
+import "std/text";
+import "std/hash";
+
+fn monoStream() -> Bytes {
+  let b = Bytes.new();
+  let header = "YUV4MPEG2 W6 H4 F8:1 Ip Cmono\\nFRAME\\n";
+  let cs = header.chars();
+  let mut i = 0;
+  while i < cs.len() {
+    b.push(cs[i] as i32);
+    i += 1;
+  }
+  let mut n = 0;
+  while n < 24 {
+    b.push(90);
+    n += 1;
+  }
+  b
+}
+
+fn main() -> i32 {
+  let mut code = 0;
+  match video::read(monoStream()) {
+    Result::Ok(v) => {
+      // A mono stream: u answers None, the luma plane 24 bytes of 90.
+      match video::uPlane(v, 0) {
+        Some(_) => { code += 1; },
+        None => {},
+      }
+      match video::yPlane(v, 0) {
+        Result::Ok(y) => { if y.len() != 24 { code += 2; } },
+        Result::Err(_) => { code += 4; },
+      }
+    },
+    Result::Err(_) => { code += 8; },
+  }
+  // text's Option[i32], matched bare next door.
+  match text::indexOf("y4m frames here", "frames") {
+    Some(at) => { if at != 4 { code += 16; } },
+    None => { code += 32; },
+  }
+  // This unit's own bare Some over Option[Array[byte]] while the imported
+  // units' instantiations live in the same merged module: it must resolve
+  // (and reuse) by expected type, never adopt text's.
+  let xs: Array[byte] = Array.new();
+  xs.push(7 as byte);
+  match Some(xs) {
+    Some(b) => { if (b[0] as i32) != 7 { code += 64; } },
+    None => { code += 128; },
+  }
+  if hash::fnv1a32Bytes(monoStream()) != -1754506098 { code += 256; }
+  if code != 0 { return code; }
+  0
+}
+`, "", 0],
+
   // std/audio (the unit compiled as a real multi-file project): every
   // probe drives std/tests/audio_api.rho — the mix clip law, the stereo
   // round trip, the exact fade endpoints, the rms reference, the

@@ -2687,14 +2687,28 @@ class Checker {
       }
     }
 
-    // Build the unqualified variant lookup index. Generic instantiations
-    // created later register their variants through `indexEnumVariants`.
+    // Build the unqualified variant lookup index: one flat table keyed by
+    // bare variant name over every enum registered so far — including any
+    // Option[..]/Result[..] instantiations the collected type bodies
+    // created. This runs ONCE, here: fn signatures and bodies are checked
+    // afterwards, so the instantiations they create through
+    // `getOrCreateOption`/`getOrCreateResult` never enter the table (only
+    // user-generic instantiations do, at the moment `instantiateUserType`
+    // makes them). Anything reading the table as "whose variant is this?"
+    // is therefore reading a stale, order-dependent set — resolution by
+    // bare name must instead come from the call site's expected type (see
+    // `hasUserVariantNamed` and the builtin ctor gate in checkCallExpr).
     for (const def of this.ctx.enumDefs()) {
       this.indexEnumVariants(def);
     }
   }
 
-  /** Add one enum def's variants to the unqualified variant lookup index. */
+  /**
+   * Add one enum def's variants to the unqualified variant lookup index.
+   * The key is the bare variant name only — no owning unit, no payload —
+   * so an entry answers "some unit mentions this name", never "whose
+   * variant is this"; see the builtin ctor gate in checkCallExpr.
+   */
   private indexEnumVariants(def: EnumDef): void {
     def.variants.forEach((variant, index) => {
       const existing = this.variantIndex.get(variant.name) ?? [];
@@ -2703,15 +2717,30 @@ class Checker {
     });
   }
   /**
-   * Whether a user-defined enum (as opposed to the built-in Option/Result
-   * enums, whose synthesized names like `Option[i32]` carry brackets a user
-   * enum name cannot) registers a variant with the given unqualified name.
+   * Whether a variant with the given unqualified name shadows the built-in
+   * Option/Result constructors for the module currently being checked. Only
+   * two things may do that: a user fn of the same name (checked separately by
+   * the callers) and a USER enum's variant — the built-ins' own instantiations
+   * (whose synthesized names like `Option[i32]` carry brackets a user enum
+   * name cannot, so the prefix check excludes them) are the built-in fallback
+   * itself and never count. The user enum's variant also must be visible in
+   * the module currently being checked (`variantVisibleInModule`): the index
+   * is one flat table keyed by bare name with no owning unit, and every
+   * module's enums are indexed into it at collection time, so without the
+   * visibility filter one unit's `Maybe::None` would reach into every other
+   * unit's shadow decision — it must neither hijack nor hide another unit's
+   * bare `None`/`Some(x)`, which resolve by expected type.
    */
   private hasUserVariantNamed(name: string): boolean {
     const entries = this.variantIndex.get(name);
     return (
       entries !== undefined &&
-      entries.some((e) => !e.def.name.startsWith("Option[") && !e.def.name.startsWith("Result["))
+      entries.some(
+        (e) =>
+          !e.def.name.startsWith("Option[") &&
+          !e.def.name.startsWith("Result[") &&
+          this.variantVisibleInModule(e.def),
+      )
     );
   }
 
@@ -5047,8 +5076,29 @@ class Checker {
     // Enum variant construction: Some(x), Option::Some(x), Ok(x), Result::Ok(x), Err(e), Result::Err(e)
     if (expr.callee.kind === "IdentExpr") {
       const name = (expr.callee as IdentExpr).name;
-      // Built-in Option / Result constructors (when not shadowed by user enum/fn)
-      if (!this.functions.has(name) && !this.variantIndex.has(name)) {
+      // Built-in Option / Result constructors resolve by expected type. The
+      // unqualified variant index must not arbitrate for them, because it
+      // cannot: it is one flat table keyed by BARE variant name over the
+      // whole merged project — no owning unit and no payload type in the
+      // key — and it is filled once at the end of type-body collection. So
+      // one unit's struct field like std/text's `err: Option[Utf8Err]`
+      // files its Some/None under the shared bare name, while the CALLING
+      // unit's own Option[Q] instantiation — created later, at fn-signature
+      // and body time, straight through `getOrCreateOption` — never enters
+      // the table at all. The old gate consulted mere presence in it
+      // (`variantIndex.has(name)`), which flipped every unit's bare
+      // `Some(x)` to candidate lookup over that stale, foreign-only set;
+      // the expected type's def was not a candidate, so
+      // `checkEnumCtorCall` fell through to arity matching and resolved the
+      // call against whichever unit had registered first, failing with
+      // `payload 1 of 'Option[text::Utf8Err]::Some': expected
+      // 'text::Utf8Err', found 'Array[byte]'` for an Array[byte] payload.
+      // Only a user fn or a user enum variant visible in the module being
+      // checked (`hasUserVariantNamed`) may shadow the built-ins: a bare
+      // `Some(x)`/`Ok(x)`/`Err(e)` is not a nominal name and always
+      // resolves by the expected type its own site carries. The law is the
+      // one bare `None` (checkIdentExpr) already implemented.
+      if (!this.functions.has(name) && !this.hasUserVariantNamed(name)) {
         if (name === "Some") {
           return this.checkBuiltinOptionSome(expr, expected);
         }

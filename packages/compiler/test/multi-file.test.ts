@@ -10,13 +10,17 @@
  *   transitive imports are not re-exported either;
  * - cycles are compile errors naming the chain;
  * - imported modules are checked too and their diagnostics name their file;
- * - only the root file owns `main`; generics monomorphize across modules.
+ * - only the root file owns `main`; generics monomorphize across modules;
+ * - bare enum-variant constructors (`Some(x)`, `Ok(e)`) resolve by expected
+ *   type in every unit — no unit's monomorphized Option/Result answers
+ *   another unit's bare name (the ctor-resolution law below).
  */
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
   check,
   compile,
+  checkProject,
   compileProject,
   formatDiagnostic,
   instantiateRho,
@@ -464,6 +468,327 @@ describe("multi-file: resolution", () => {
     const { module, local } = locateDiagnostic(diag, project.modules);
     assert.equal(module.path, "lib.rho");
     assert.equal(local.start, diag.start - module.base);
+  });
+});
+
+describe("multi-file: bare enum-variant constructors resolve by expected type", () => {
+  // The resolution law: bare `Some(x)`/`None`/`Ok(x)`/`Err(e)` are NOT
+  // nominal names — they resolve against the expected type's Option/Result
+  // instantiation. Any unit's struct field or enum payload mentioning
+  // Option[P] registers that instantiation in the merged module's
+  // unqualified variant index; those entries must never hijack (or hide)
+  // another unit's bare constructors, whose own instantiations are created
+  // later — at fn-signature and body time — and are not in the index at all.
+  // (On the old gate `variantIndex.has(name)` this exact shape failed to
+  // compile: the first unit's bare `Some` was checked against the second
+  // unit's monomorphized constructor.)
+
+  it("compiles one unit's bare Some/None over Option[Array[byte]] next to another unit's Option over a struct", async () => {
+    const mainSource = `
+      import "helper.rho";
+      fn first(xs: Array[byte]) -> Option[Array[byte]] {
+        if xs.len() > 0 { Some(xs) } else { None }
+      }
+      fn main() -> i32 {
+        let xs: Array[byte] = Array.new();
+        xs.push(7 as byte);
+        let got = match first(xs) {
+          Some(b) => b.len(),
+          None => -1,
+        };
+        let s = helper::filled();
+        let tagX = match s.tag {
+          Some(p) => p.x,
+          None => -100,
+        };
+        let empty: Array[byte] = Array.new();
+        let noneMark = match first(empty) {
+          Some(_) => -1000,
+          None => 100,
+        };
+        return got + tagX + noneMark;
+      }
+    `;
+    const units = {
+      "helper.rho": `
+        pub struct Point { x: i32, y: i32 }
+        pub struct Slot {
+          tag: Option[Point],
+        }
+        pub fn filled() -> Slot {
+          return Slot { tag: Some(Point { x: 1, y: 2 }) };
+        }
+      `,
+    };
+    const { value, live } = await runProject(mainSource, units);
+    // Some(b) over the root's own Array[byte] instantiation, Some(p) over
+    // the helper's Point instantiation, the None arms per expected type.
+    assert.equal(value, 102);
+    assert.equal(live, 0);
+    // The old bug was a compile ERROR, so its absence is provable at the
+    // diagnostic level, not just by running: the same project must check
+    // with not a single diagnostic — no form of the historical
+    // misresolution message (`payload 1 of 'Option[..]::Some': expected
+    // ..., found ...`) may exist.
+    const checked = checkProject(mainSource, { resolve: files(units) });
+    assert.deepEqual(checked.check.diagnostics, []);
+  });
+
+  it("resolves each unit's bare constructors per its own payload type", async () => {
+    const { value, live } = await runProject(
+      `
+      import "u.rho";
+      import "m.rho";
+      fn main() -> i32 {
+        let xs: Array[byte] = Array.new();
+        xs.push(3 as byte);
+        let a = match u::firstTail(xs) {
+          Some(b) => b.len(),
+          None => -1,
+        };
+        let b = match m::mark(true) {
+          Some(k) => k.at,
+          None => -1,
+        };
+        let c = match m::mark(false) {
+          Some(_) => -1,
+          None => 42,
+        };
+        let d = match u::firstTail(Array.new()) {
+          Some(_) => -1,
+          None => 7,
+        };
+        return a * 100 + b * 10 + c + d;
+      }
+      `,
+      {
+        "u.rho": `
+        pub fn firstTail(xs: Array[byte]) -> Option[Array[byte]] {
+          if xs.len() > 0 { Some(xs) } else { None }
+        }
+        `,
+        "m.rho": `
+        pub struct Mark { at: i32 }
+        pub fn mark(b: bool) -> Option[Mark] {
+          if b { Some(Mark { at: 5 }) } else { None }
+        }
+        `,
+      },
+    );
+    // 1*100 + 5*10 + 42 + 7 — four bare matches, two units, two payloads,
+    // each resolved by its own expected type.
+    assert.equal(value, 199);
+    assert.equal(live, 0);
+  });
+
+  it("shares ONE instantiation when two units construct the same payload", async () => {
+    // Same enum, same payload, two units: every mention resolves to the one
+    // cached instantiation — the value crosses units nominally, and the
+    // checker records exactly one ctor def for the payload.
+    const main = `
+      import "shared.rho";
+      import "extra.rho";
+      fn main() -> i32 {
+        let o = shared::make(3, 4);
+        return extra::getX(o) + match o {
+          Some(p) => p.y,
+          None => 0,
+        };
+      }
+    `;
+    const map = {
+      "shared.rho": `
+      pub struct Pt { x: i32, y: i32 }
+      pub fn make(x: i32, y: i32) -> Option[Pt] {
+        Some(Pt { x: x, y: y })
+      }
+      `,
+      "extra.rho": `
+      import "shared.rho";
+      pub fn getX(o: Option[shared::Pt]) -> i32 {
+        match o {
+          Some(p) => p.x,
+          None => -1,
+        }
+      }
+      `,
+    };
+    const { value, live } = await runProject(main, map);
+    assert.equal(value, 7);
+    assert.equal(live, 0);
+    const project = checkProject(main, { resolve: files(map) });
+    const defs = new Set<unknown>();
+    for (const info of project.check.enumCtors.values()) {
+      if (info.def.name === "Option[shared::Pt]") defs.add(info.def);
+    }
+    assert.equal(defs.size, 1, "one shared instantiation for Option[shared::Pt]");
+  });
+
+  it("a user enum's Some/None in one module neither hijacks nor hides another's bare names", async () => {
+    // The shadow law mirrors variant visibility: a user enum's variants are
+    // module-scoped, so its `Some`/`None` variants bind only inside their
+    // own module — where they keep winning over the built-ins (the bare
+    // `Some(9)` call and the bare `Some(v)`/`None` patterns inside
+    // other.rho below). From any other unit the same names resolve by the
+    // expected type instead, and the foreign enum stays reachable only
+    // qualified.
+    const { value, live } = await runProject(
+      `
+      import "other.rho";
+      fn main() -> i32 {
+        let o: Option[i64] = Some(12i64);
+        let a = match o {
+          Some(v) => v as i32,
+          None => 0,
+        };
+        let xs: Array[byte] = Array.new();
+        xs.push(2 as byte);
+        let b = match Some(xs) {
+          Some(bytes) => bytes.len(),
+          None => 0,
+        };
+        let c = match None {
+          Some(v) => v,
+          None => 5,
+        };
+        let d = match other::value() {
+          other::Answer::Some(v) => v,
+          other::Answer::None => 0,
+        };
+        let e = other::unwrapOr(other::none(), 3);
+        return a + b * 100 + c * 10000 + d * 1000000 + e * 10000000;
+      }
+      `,
+      {
+        "other.rho": `
+        pub enum Answer { Some(i32), None }
+        pub fn value() -> Answer {
+          // Bare inside the owning module: the user enum's Some wins over
+          // the built-in Option constructor by expected type.
+          return Some(9);
+        }
+        pub fn none() -> Answer {
+          // A payload-less user variant has no bare expression spelling —
+          // only the constructor call does — so this arm stays qualified.
+          return Answer::None;
+        }
+        pub fn unwrapOr(a: Answer, d: i32) -> i32 {
+          match a {
+            Some(v) => v,
+            None => d,
+          }
+        }
+        `,
+      },
+    );
+    assert.equal(value, 39050112);
+    assert.equal(live, 0);
+  });
+
+  it("still refuses a genuinely wrong cross-unit payload, naming the caller's own expected payload", () => {
+    // The negative face of the law: resolution by expected type is not
+    // leniency. With the helper's Option[Point] sitting in the bare-name
+    // index, a bare Some whose caller expects Option[Array[byte]] must be
+    // refused FOR THE CALLER'S payload. The old gate refused it too, but
+    // through the foreign instantiation — it resolved the call against
+    // `Option[helper::Point]` and reported
+    // `payload 1 of 'Option[helper::Point]::Some': expected 'helper::Point', found 'i32'`,
+    // blaming a type the caller never wrote. The refusal must speak in the
+    // expected type's terms and must not mention the foreign one.
+    const project = compileProject(
+      `
+      import "helper.rho";
+      fn main() -> i32 {
+        let o: Option[Array[byte]] = Some(7);
+        return 0;
+      }
+      `,
+      {
+        resolve: files({
+          "helper.rho": `
+          pub struct Point { x: i32, y: i32 }
+          pub struct Slot { tag: Option[Point] }
+          `,
+        }),
+      },
+    );
+    assert.equal(project.result.ok, false, "expected a compile error, got ok");
+    const errors = project.result.diagnostics.filter((d) => d.severity === "error");
+    assert.equal(errors.length, 1, `expected exactly one error, got: ${JSON.stringify(errors.map((d) => d.message))}`);
+    assert.ok(
+      errors[0]!.message.includes("expected 'Array[byte]', found 'i32'"),
+      `expected the caller's payload to be blamed, got: ${errors[0]!.message}`,
+    );
+    assert.ok(
+      !errors[0]!.message.includes("helper::Point"),
+      `the foreign instantiation must not appear in the diagnostic, got: ${errors[0]!.message}`,
+    );
+  });
+
+  it("a foreign user enum's Some is not constructible bare from another unit", () => {
+    // The hide face: `other::Answer`'s Some/None are module-scoped, so from
+    // the root a bare `Some(9)` against an `other::Answer` expectation must
+    // be refused — the bare name builds Option[i32], which is not the
+    // foreign enum. (Before the visibility filter a foreign user enum
+    // leaked into every other unit's shadow decision; this pins the
+    // refusal that replaces the leak.)
+    expectProjectError(
+      `
+      import "other.rho";
+      fn main() -> i32 {
+        let bad: other::Answer = Some(9);
+        return 0;
+      }
+      `,
+      { "other.rho": `pub enum Answer { Some(i32), None }` },
+      "expected 'other::Answer', found 'Option[i32]'",
+    );
+  });
+
+  it("a same-file Option mention in a struct field does not poison bare constructors", async () => {
+    // The single-file face of the same law: the struct field registers
+    // Option[Point] in the unqualified index during type-body collection,
+    // while first()'s Option[Array[byte]] is created later at
+    // signature-checking time — the bare `Some(xs)` must still resolve by
+    // its expected type, and the bare Ok/Err twins likewise.
+    const { value, live } = await runProject(
+      `
+      struct Point { x: i32, y: i32 }
+      struct Slot { tag: Option[Point] }
+      struct Carry { r: Result[i32, string] }
+      fn first(xs: Array[byte]) -> Option[Array[byte]] {
+        if xs.len() > 0 { Some(xs) } else { None }
+      }
+      fn ok2() -> Result[i32, string] {
+        Ok(2)
+      }
+      fn main() -> i32 {
+        let xs: Array[byte] = Array.new();
+        xs.push(7 as byte);
+        let a = match first(xs) {
+          Some(b) => b.len(),
+          None => -1,
+        };
+        let s = Slot { tag: Some(Point { x: 6, y: 7 }) };
+        let b = match s.tag {
+          Some(p) => p.x + p.y,
+          None => -1,
+        };
+        let c = match first(Array.new()) {
+          Some(_) => -1,
+          None => 5,
+        };
+        let d = match ok2() {
+          Ok(v) => v,
+          Err(_) => -1,
+        };
+        return a + b * 10 + c * 100 + d * 1000;
+      }
+      `,
+      {},
+    );
+    assert.equal(value, 2631);
+    assert.equal(live, 0);
   });
 });
 

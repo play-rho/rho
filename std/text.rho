@@ -485,17 +485,16 @@ pub fn padEnd(s: string, width: i32, pad: char) -> string {
 
 // The Unicode scalar value of the character at char index `i`, or None when
 // `i` is out of range. This is the code-point view of the language's
-// `charAt` (which already returns Option[char]). The match arms spell
-// `Option::` explicitly — this module now instantiates Option twice
-// (Option[i32] here, Option[Utf8Err] in the feed section), and a bare
-// `Some`/`None` arm defaults the enum's parameter module-wide, which
-// mis-types the other instantiation.
+// `charAt` (which already returns Option[char]). The arms spell bare
+// `Some`/`None`: bare variant constructors resolve by the expected type —
+// this match's Option[i32] — even though the feed section below also
+// instantiates Option over Utf8Err.
 /// The Unicode scalar value of the character at char index `i`, or None
 /// when `i` is out of range — the code-point view of charAt.
 pub fn codePointAt(s: string, i: i32) -> Option[i32] {
   match s.charAt(i) {
-    Option::Some(c) => Option::Some(c as i32),
-    Option::None => Option::None,
+    Some(c) => Some(c as i32),
+    None => None,
   }
 }
 

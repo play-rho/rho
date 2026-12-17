@@ -15,8 +15,9 @@
 // takes the stream back apart: the facts, the luma mean (the block is
 // the same size every frame, so every frame's mean is exactly 55), and
 // the motion score (24 border pixels move by 180 per pair over 432, so
-// exactly 10). The checksum pins the bytes themselves: FNV-1a over the
-// whole stream the writer produced.
+// exactly 10). The checksum pins the bytes themselves: std/hash's
+// FNV-1a-32 over the whole stream the writer produced.
+import "std/hash";
 import "std/video";
 
 fn main() -> i32 {
@@ -127,14 +128,8 @@ fn headerOf(stream: Bytes) -> string {
   }
 }
 
-// FNV-1a over the stream, i64 math masked to 32 bits and printed with
-// the high bit dropped: the pin that says the bytes are what they say.
-fn checksum(stream: Bytes) -> i64 {
-  let mut h: i64 = 2166136261;
-  let mut i = 0;
-  while i < stream.len() {
-    h = (h ^ stream[i] as i64 & 255i64) * 16777619i64 & 4294967295i64;
-    i += 1;
-  }
-  h & 2147483647
+// FNV-1a-32 over the stream, masked to 31 bits at the print: the pin
+// that says the bytes are what they say.
+fn checksum(stream: Bytes) -> i32 {
+  hash::fnv1a32Bytes(stream) & 2147483647
 }

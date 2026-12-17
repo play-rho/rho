@@ -5052,13 +5052,7 @@ describe("std/dsp", () => {
 // every malformed stream answers its positioned Y4mErr. The writer's
 // canonical bytes are pinned against an independent JS rebuild with the
 // header law documented from ffmpeg-generated reference files (see the
-// assertions). One harness note: the driver's checksum is its own
-// FNV-1a rather than std/hash's crc32 — hash pulls std/text, and the
-// video+text import pair trips a pre-existing cross-unit enum-constructor
-// clash (two units, one using bare Some/None over Option[Array[byte]],
-// the other constructing Option[SomeStruct]; the first unit's Some then
-// resolves against the second's monomorphized constructor — reproduced
-// minimal on master's compiler, unrelated to this unit's surface).
+// assertions).
 
 describe("std/video", () => {
   it("synthesizes streams in the driver, pins the planes and the analysis numbers, and rejects every malformed stream", async () => {
@@ -5163,9 +5157,9 @@ describe("std/video", () => {
     const headerMono = "YUV4MPEG2 W6 H4 F8:1 Ip Cmono\n";
     assert.match(header420.slice(0, -1), /^YUV4MPEG2 W\d+ H\d+ F\d+:\d+ Ip C420mpeg2$/);
     assert.match(headerMono.slice(0, -1), /^YUV4MPEG2 W\d+ H\d+ F\d+:\d+ Ip Cmono$/);
-    // FNV-1a 32, the driver's own checksum: the 32-bit multiply split so
-    // the JS side stays exact past 2^53, masked to 31 bits exactly as the
-    // driver pins it.
+    // FNV-1a 32, std/hash's fnv1a32Bytes in the driver: the 32-bit
+    // multiply split so the JS side stays exact past 2^53, masked to 31
+    // bits exactly as the driver pins it.
     const mul32 = (a, b) => (((a & 0xffff) * b + (((a >>> 16) * b) & 0xffff) * 65536) >>> 0);
     const fnv1a = (buf) => {
       let h = 2166136261;
@@ -5206,6 +5200,84 @@ describe("std/video", () => {
     // header + frames * (FRAME line + planes) exactly.
     const step = 12 + 2 * 4;
     assert.equal(35 + 2 * (6 + step), 87);
+  });
+
+  it("compiles with std/text and std/hash in one project (cross-unit enum-ctor law)", async () => {
+    // The video+text+hash import triple: video's bare Some/None over
+    // Option[Array[byte]], text's Option[i32] and Option[Utf8Err]
+    // instantiations (hash pulls text transitively). Every bare variant
+    // constructor resolves by the expected type its own unit carries —
+    // historically this triple failed to compile because one unit's
+    // monomorphized Option answered another unit's bare `Some`.
+    const source = `// The video+text+hash import triple in one project: video's bare Some/None
+// over Option[Array[byte]], text's Option[i32] and Option[Utf8Err]
+// instantiations (hash pulls text transitively). Every bare variant
+// constructor must resolve by the expected type its own unit carries — no
+// unit's instantiation may answer another unit's bare name.
+import "../video.rho";
+import "../text.rho";
+import "../hash.rho";
+
+fn monoStream() -> Bytes {
+  let b = Bytes.new();
+  let header = "YUV4MPEG2 W6 H4 F8:1 Ip Cmono\\nFRAME\\n";
+  let cs = header.chars();
+  let mut i = 0;
+  while i < cs.len() {
+    b.push(cs[i] as i32);
+    i += 1;
+  }
+  let mut n = 0;
+  while n < 24 {
+    b.push(90);
+    n += 1;
+  }
+  b
+}
+
+fn main() -> i32 {
+  // video: a mono stream's u plane answers None (the bare-None path),
+  // the luma plane answers Some with the 90s the stream carries.
+  match video::read(monoStream()) {
+    Result::Ok(v) => {
+      match video::uPlane(v, 0) {
+        Some(p) => println("u len=\${p.len()}"),
+        None => println("u none"),
+      }
+      match video::yPlane(v, 0) {
+        Result::Ok(y) => println("y mean=\${video::meanLuma(y)}"),
+        Result::Err(e) => println("y err \${e.msg}"),
+      }
+    },
+    Result::Err(e) => println("read err \${e.msg}@\${e.pos}"),
+  }
+  // text: Option[i32] matched bare in this unit, while video's
+  // Option[Array[byte]] instantiation lives next door.
+  match text::indexOf("y4m frames here", "frames") {
+    Some(at) => println("at=\${at}"),
+    None => println("no"),
+  }
+  // hash: FNV-1a-32 over the stream bytes (signed i32 print).
+  println("sum=\${hash::fnv1a32Bytes(monoStream())}");
+  0
+}
+`;
+    const out = await runDriver(source, join(testsDir, "video_text_hash_api.rho"));
+    // Every line recomputed in JS: indexOf's 0-based position, the exact
+    // luma mean, and FNV-1a-32 over the 60 synthesized bytes as a signed
+    // i32.
+    const header = "YUV4MPEG2 W6 H4 F8:1 Ip Cmono\nFRAME\n";
+    const stream = Buffer.concat([Buffer.from(header), Buffer.alloc(24, 90)]);
+    const fnvFull = (() => {
+      const mul32 = (a, b) => (((a & 0xffff) * b + (((a >>> 16) * b) & 0xffff) * 65536) >>> 0);
+      let h = 2166136261;
+      for (const byte of stream) h = mul32(h ^ byte, 16777619);
+      return h;
+    })();
+    assert.equal(stream.length, 60);
+    assert.equal(fnvFull > 2 ** 31 - 1 ? fnvFull - 2 ** 32 : fnvFull, -1754506098);
+    assert.equal("y4m frames here".indexOf("frames"), 4);
+    assert.deepEqual(out.split("\n"), ["u none", "y mean=90", "at=4", "sum=-1754506098", ""]);
   });
 });
 
