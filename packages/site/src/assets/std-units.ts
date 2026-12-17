@@ -30,8 +30,8 @@ const STD_BASE = new URL("./std/", import.meta.url);
  * manifest and the units shipped under `assets/std/`.
  */
 export const STD_UNITS: ReadonlyArray<string> = [
-  "audio", "base64", "bigint", "bench", "bits", "bitset", "bytesio", "checked", "clock", "case", "csv",
-  "deque", "dsp", "fmt", "geom", "hash", "hex", "image", "inflate", "ini", "json", "math", "nn", "omap",
+  "arrays", "audio", "base64", "bigint", "bench", "bits", "bitset", "bytesio", "checked", "clock", "case", "csv",
+  "deque", "dsp", "fmt", "geom", "hash", "hex", "image", "inflate", "ini", "iter", "json", "math", "nn", "omap",
   "parse", "pqueue", "props", "random", "regex", "simd", "sort", "svg", "test", "text", "time", "video", "wav",
 ];
 

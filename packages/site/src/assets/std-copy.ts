@@ -64,6 +64,7 @@ export const STD_COPY: Copy = {
     "std.unit.bytesio": "little- and big-endian binary readers and writers over `Bytes`, written in rho.",
     "std.unit.checked":
       "Option-returning integer arithmetic for i32 and i64, the \"explicit overflow forms\" of the language plan, next to the language's silent wrap.",
+    "std.unit.arrays": "array construction and combination helpers, written in rho.",
     "std.unit.audio": "mixing, gain, metering, resampling, structure, tone generation and effects over f32 clips, written in rho on top of std/wav and std/dsp.",
     "std.unit.clock":
       "the host clock, read through externs: monotonic instants for measuring spans, the wall epoch for stamping moments, and the RFC 3339 stamp of now, plugged in above std/time exactly as its header promised.",
@@ -79,6 +80,7 @@ export const STD_COPY: Copy = {
     "std.unit.inflate": "the complete DEFLATE codec, written in rho.",
     "std.unit.case": "the full simple case mappings of Unicode, written in rho.",
     "std.unit.ini": "an INI parser and writers (JSON document, normalized INI), written in rho. The engine demo/initool pinned, promoted unchanged.",
+    "std.unit.iter": "eager combinators over Array[T], written in rho.",
     "std.unit.json": "a JSON parser, serializer and structural equality, written in rho.",
     "std.unit.math": "floating-point functions, written in rho with NO wasm intrinsics: only f64 +, -, *, /, comparisons, and the integer/float casts.",
     "std.unit.nn": "neural-network operators over f32 matrices, written in rho on top of std/math's transcendentals.",
@@ -149,6 +151,7 @@ export const STD_COPY: Copy = {
     "std.unit.bytesio": "架在 `Bytes` 上的小端/大端二进制读取器与写入器，用 rho 写成。",
     "std.unit.checked":
       "为 i32 与 i64 提供 Option 返回的整数算术——语言计划中的“显式溢出形式”，与语言的静默回绕并肩。",
+    "std.unit.arrays": "数组构造与组合辅助函数，用 rho 写成。",
     "std.unit.audio": "架在 std/wav 与 std/dsp 之上的 f32 音频片段混音、增益、电平、重采样、结构、音色生成与效果器，用 rho 写成。",
     "std.unit.bench":
       "架在宿主时钟之上的迷你基准测试台：按批次运行闭包，用 std/clock 的单调时钟给每批计时，给出各批次统计（最小、下位中位数、总计）与 ns/op 形式。",
@@ -166,6 +169,7 @@ export const STD_COPY: Copy = {
     "std.unit.inflate": "完整的 DEFLATE 编解码器，用 rho 写成。",
     "std.unit.case": "Unicode 的完整一对一大小写映射，用 rho 写成。",
     "std.unit.ini": "INI 解析器与多种写出器（JSON 文档、规范化 INI），用 rho 写成。引擎由 demo/initool 钉住后原样晋升。",
+    "std.unit.iter": "Array[T] 之上的急切组合子，用 rho 写成。",
     "std.unit.json": "JSON 解析器、序列化器与结构化相等判断，用 rho 写成。",
     "std.unit.math": "浮点函数，用 rho 写成、不含任何 wasm 内建指令：只有 f64 的加减乘除、比较，以及整数/浮点转换。",
     "std.unit.nn": "架在 std/math 超越函数之上的 f32 矩阵神经网络算子，用 rho 写成。",

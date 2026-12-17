@@ -177,6 +177,7 @@ describe("release metadata", () => {
  * the stroking surface to both units; regex landed today at 1.0.0.
  */
 const STD_UNIT_VERSIONS = {
+  arrays: ["1.0.0", "landed today (the array-surface lane): concat/slice/copyOf moved here from std/sort plus repeat/range/joinChars; the sort spellings delegate"],
   audio: ["1.0.1", "patch: resample i32-wrap guard (c16b80dc)"],
   base64: ["1.0.1", "patch: canonical trailing-bit rejection was dead code (785a09f3)"],
   bench: ["1.0.0", "docs-only since 628eba0e"],
@@ -191,6 +192,7 @@ const STD_UNIT_VERSIONS = {
   deque: ["1.0.0", "docs + output-identical dogfood only"],
   dsp: ["1.0.0", "comment-only + bit-exact SIMD audit"],
   fmt: ["1.2.0", "minor: fixed() added, the emitter's fixed-decimal form with the -0 snap"],
+  iter: ["1.0.0", "landed today (the array-surface lane): the eager Array[T] combinators (map/filter/fold/sum/maxBy/minBy/count/any/all/position/take/drop/reverse/forEach)"],
   geom: ["1.1.0", "minor: strokeOutline/strokePath + LineCap/LineJoin landed after 1.0.0 (the geom round-2 lane)"],
   hash: ["1.1.0", "minor: crc64/siphash24 added after 1.0.0 (79daf8bf)"],
   hex: ["1.1.0", "docs + lint wiring only since bc6a6a14"],
@@ -207,7 +209,7 @@ const STD_UNIT_VERSIONS = {
   random: ["1.1.0", "set by the distributions lane (bfb40969); docs/exact spelling after"],
   regex: ["1.0.0", "landed today; nothing after"],
   simd: ["1.0.0", "fresh unit (2ebf38d9); nothing after"],
-  sort: ["1.2.0", "internal prealloc adoption only since 1b7c0746"],
+  sort: ["1.3.0", "minor: concat/slice/copyOf moved to std/arrays, the three sort:: spellings remain as delegating aliases (no signature changed)"],
   svg: ["1.1.0", "minor: A/a arcs joined the subset, strokePath/SvgStroke/pathStrokes/Subpaths landed after 1.0.0 (the geom round-2 lane)"],
   test: ["1.0.0", "docs + output-identical dogfood only"],
   text: ["1.5.0", "break->minor: the ASCII predicates take char (was i32); isAsciiAlpha added"],

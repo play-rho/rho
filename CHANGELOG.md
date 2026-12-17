@@ -2449,6 +2449,51 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   cutoff-free 1e21 form, the clamped 27-decimal top, and the bare
   specials — leak-free.
 
+- **the collection-ergonomics landing: builtin Array equality, the eight
+  Array methods, and std/arrays + std/iter** — the capability survey's rows
+  P1-9 and P1-10. Builtin structural equality (`==`/`!=`) now answers for
+  `Array[T]`, `[T; N]` and `Bytes` under the tuple comparison's own element
+  law, spelled once for every structural carrier: unequal lengths answer
+  false without touching an element; equal lengths walk element pairs
+  (strings by content, Bytes bytewise, nested arrays and tuples
+  recursively); a struct/enum element — even one with an `impl Eq` —
+  refuses at compile time with the tuple wording's message, because element
+  comparisons inside a synthesized comparison are not wired for user impls.
+  `[T; N]` compares member-wise (a fixed array is an inline group, so the
+  expansion is straight-line, no loop); `Bytes` rides the hash tables' own
+  borrowed key comparator. The Array method surface gains `insert(at, v)`
+  (push's growth law, the tail slid up, the final store carrying the
+  bounds record), `removeAt(at)` -> T (the take carrying the same
+  bounds-record family — an empty array traps "index 0 out of bounds
+  (length 0)", pop's empty law generalized to the index spelled), 
+  `contains(v)`/`indexOf(v)` (the equality walk with a predicate-free
+  value; unsupported element types refuse with the pointed search message),
+  `first()`/`last()` -> Option[T], `clear()`, and `truncate(n)` (the std
+  clamp law: n clamped into 0..len, never traps, heap tails die through
+  pop's law). All eight document in the builtin tables (param names the
+  ABI law rides on), complete from the LSP with the element type
+  substituted both directions, and the compiler suite pins every law
+  including trap records and leak-freedom. The std side: std/arrays 1.0.0
+  (concat/slice/copyOf moved out of std/sort 1.2.0 -> 1.3.0 with the three
+  `sort::` spellings kept as delegating aliases so no caller breaks, plus
+  `repeat`, `range` with THE STEP LAW pinned — step 0 answers empty, a
+  direction that cannot reach end answers empty, end exclusive — and
+  `joinChars`, the Array[char] twin of std/text::join, which stays the
+  Array[string] spelling it always was), and std/iter 1.0.0 (the eager
+  combinators over Array[T]: map/filter/fold, the three concrete sums
+  i32/i64/f64 with the honest no-numeric-trait scoping in the unit header,
+  maxBy/minBy over a caller's strict-weak ordering with the
+  first-of-equal law, count/any/all/position, clamping take/drop, reverse
+  delegating to sort's, forEach; NO lazy iterators — the unit header
+  states the alloc-per-combinator law itself, and a chained pipeline
+  driver pins zero live objects). Drivers std/tests/arrays_api.rho and
+  iter_api.rho pin exact stdout leak-free; two claimcheck probes
+  (std-law/arrays-unit-surface, std-law/iter-unit-surface) carry both
+  units through the real pipeline. tools pins the drivers, the version
+  audit carries the two landed rows and sort's minor; the site's unit
+  lists, taglines and card needs (sort now reaches std/arrays) stay in
+  step at 39 units. compiler 3146/0 (the 37 new collection-equality pins included), lsp
+  green with the method-surface rows substituted, claimcheck 486/0.
 ### Changed
 
 - **`Bytes` concatenation refuses with the path named** — the checker's

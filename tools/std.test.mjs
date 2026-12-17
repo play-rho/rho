@@ -246,6 +246,94 @@ describe("std/sort", () => {
   });
 });
 
+// -------------------------------------------------------------- arrays --
+
+describe("std/arrays", () => {
+  it("covers every construction and combination helper, clamp and step laws included", async () => {
+    const out = await driverLines("arrays_api.rho");
+    assert.deepEqual(out.split("\n"), [
+      "cat=1 2 3 4 5",
+      "cat-empty=0",
+      "cat-left=1",
+      "cat-right=3",
+      "cat-input=15", // filling the concat COPY left both inputs alone (a[0]=1, b[2]=5)
+      "cat-len=5",
+      "slice=20 30",
+      "slice-clamp=4", // [-5, 99) clamps to the whole array
+      "slice-past=0", // start at len: empty
+      "slice-inverted=0", // empty range
+      "slice-point=0", // start == end: empty
+      "slice-empty=0",
+      "copy=78 copy=2", // the copy is independent; filling it left f alone
+      "rep=3 3 3 3",
+      "rep-zero=0",
+      "rep-neg=0", // the negative clamp: empty
+      "rep-str=abab",
+      "range=0 1 2 3 4",
+      "range-stride=0 3 6 9",
+      "range-down=5 4 3 2 1",
+      "range-neg=0 -4 -8", // a negative step walks down, stopping before end
+      "range-zero-step=0", // THE STEP LAW: a zero step answers empty, never spins
+      "range-up-eq=0", // start == end with an upward step: empty
+      "range-wrong-dir=0", // upward step, start >= end: empty
+      "range-wrong-neg=0", // downward step, start <= end: empty
+      "range-skip-end=0 2 4", // end is exclusive
+      "range-big=3", // -3, -1, 1 — 3 is past end
+      "join=a.b.c",
+      "join-none=hey", // the empty separator spells chars() back to its string
+      "join-empty=0",
+      "text-join=x-yy", // the Array[string] spelling lives in std/text
+      "",
+    ]);
+  });
+});
+
+// ----------------------------------------------------------------- iter --
+
+describe("std/iter", () => {
+  it("pins every combinator's answer, order law and vacuous case, and a chained pipeline", async () => {
+    const out = await driverLines("iter_api.rho");
+    assert.deepEqual(out.split("\n"), [
+      "map=6 2 8 2 10", // in input order
+      "map-empty=0",
+      "filter=4", // the evens of 3 1 4 1 5
+      "filter-count=1",
+      "take=3 1 4",
+      "take-zero=0",
+      "take-neg=0", // the clamp: empty
+      "take-past=5", // past the end: a copy of everything
+      "drop=4 1 5",
+      "drop-zero=3 1 4 1 5", // a copy of everything
+      "drop-neg=3 1 4 1 5",
+      "drop-past=0",
+      "rev=5 1 4 1 3",
+      "rev-empty=0",
+      "input=3 1 4 1 5", // no combinator mutated the input
+      "fold=14", // ((0+3)+1)+4+1+5
+      "fold-empty=7", // init answered, combine never called
+      "sum=14",
+      "sum-empty=0",
+      "sum64=3000000003", // exact wide walk
+      "sumf=2.75",
+      "max=5",
+      "min=1",
+      "max-tie=k2t0", // the FIRST of equal maxima keeps the seat
+      "min-empty=none",
+      "count=1",
+      "count-empty=0",
+      "any=true",
+      "any-none=false", // any of empty is false
+      "all=true",
+      "all-vacuous=true", // all of empty is true
+      "pos=2", // the FIRST even element's index
+      "pos-empty=none",
+      "fe=3 1 4 1 5", // forEach ran once per element, in order
+      "pipe=8", // take 2 of map double of filter evens: the one intermediate array
+      "",
+    ]);
+  });
+});
+
 // ----------------------------------------------------------------- text --
 
 describe("std/text", () => {

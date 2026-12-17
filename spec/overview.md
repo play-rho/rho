@@ -185,7 +185,18 @@ order keeps the scalar loop, and everything else is deterministic run for run.
     counter, and a temporary receiver dies the way it would after `?`.
 - `Array[T]`: a growable sequence (`push`, `pop`, `get`, `set`, `len`;
   `getUnchecked`/`setUnchecked` are the same two accesses with the bounds check
-  removed — out of range they are undefined within the sandbox)
+  removed — out of range they are undefined within the sandbox). The additions:
+  `insert(at, v)` slides a value into the index (elements shift up, `at == len`
+  appends, an index outside 0..len traps with the element-access bounds record);
+  `removeAt(at)` removes and returns the element at `at` (the tail slides down; an
+  index outside 0..len-1 traps with the same record — an empty array included,
+  pop's own empty law generalized to the index spelled); `contains(v)` and
+  `indexOf(v)` walk the array under the builtin element equality (`indexOf`
+  answers -1 when absent); `first()`/`last()` answer the end elements as
+  `Option[T]` (None for an empty array); `clear()` drops every element and keeps
+  the capacity; `truncate(n)` keeps the first n, with n clamped into 0..len (the
+  std clamp law — it never traps and never grows). Two arrays compare equal with
+  `==` under the element law the operators section spells.
 - `Map[K, V]`: a hash table (FNV-1a over open addressing). `get` returns `Option[V]`;
   `set`, `has`, `remove` and `len` are the other operations, and `remove` returns whether
   the key was present. `keys()` returns an `Array[K]` and `values()` an `Array[V]`, each a
@@ -199,7 +210,9 @@ order keeps the scalar loop, and everything else is deterministic run for run.
 - `Bytes`: a growable byte buffer (`push`, `get`, `set`, `len`; `getUnchecked`/
   `setUnchecked`, the same law as `Array`'s). A `for` loop yields its
   bytes; `set` (and the `b[i] = v` sugar) overwrites one byte in place, storing the
-  value's low eight bits — the same store `push` writes with.
+  value's low eight bits — the same store `push` writes with. Two buffers compare
+  equal with `==` exactly when their lengths match and every byte pair matches —
+  bytewise, the hash tables' own key comparator.
 
 ### Collection literals and constructor sugar
 
@@ -390,7 +403,10 @@ flatten depth-first (`[[i32; 2]; 3]` is six i32 members, element 0's two
 first); as a field, the members embed at the packed offsets the shared
 alignment rule computes. Value law: pure copy semantics, whole and
 element-wise — the move law does not apply, because it exists for shared
-aggregates and a fixed array shares nothing.
+aggregates and a fixed array shares nothing. Two same-typed fixed arrays
+compare equal with `==` member-wise (the builtin structural law the
+operators section spells — since the elements are always scalars or
+groups, the expansion is straight-line compares, no loop).
 
 The checker's central rule: indexing is `a[i]` with `i` a compile-time
 integer literal in `0..N`, on reads and writes alike. An index outside that
@@ -820,10 +836,18 @@ by zero traps at run time.
 
 - `==` and `!=` compare two values of the same comparable type: the numeric types,
   `byte`, `char`, `bool` and `string`; a user struct or enum with an
-  `impl Eq` (below); and tuples whose every element type supports it — element-wise,
-  recursing through nested tuples, with string elements compared by content. `unit`,
-  function values and the remaining aggregates (`Option`, arrays, maps, sets, and
-  structs/enums without an `Eq` impl) cannot be compared.
+  `impl Eq` (below); tuples whose every element type supports it — element-wise,
+  recursing through nested tuples, with string elements compared by content; and
+  the builtin structural collections under the same element law — `Array[T]`,
+  `[T; N]` and `Bytes` (below). `unit`, function values and the remaining aggregates
+  (`Option`, maps, sets, and structs/enums without an `Eq` impl) cannot be compared.
+  Array equality is element-wise after a length gate (unequal lengths answer false
+  without touching an element), recursing through nested arrays and tuples;
+  `[T; N]` compares member-wise (no loop: the length is part of the type); `Bytes`
+  compares bytewise. An element type that itself does not support `==` — a struct
+  or enum, even one with an `impl Eq` — refuses at compile time with the tuple
+  wording's own message: element comparisons inside a synthesized comparison are
+  not wired for user impls, the tuple law's boundary, mirrored for the collections.
 - `<` and friends need two values of the same numeric type, two `char`s, or two values
   of a user struct/enum with an `impl Cmp` (below) — the operator compares the impl
   method's i32 result against zero. Tuples cannot be ordered; spell out the field

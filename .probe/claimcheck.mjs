@@ -22,6 +22,81 @@ const deepMatchSrc = (() => {
 // after the brace, so n=126 (comma at offset 254) is INSIDE — a set literal
 // — and n=127 (comma at 256) is OUTSIDE — the brace reads as a block and
 // the comma is a parse error. One padding element flips the meaning.
+// std/arrays' driver law table: the exact stdout the arrays probe pins
+// (the JS oracle lives in tools/std.test.mjs).
+const ARRAYS_OUT = [
+  "cat=1 2 3 4 5",
+  "cat-empty=0",
+  "cat-left=1",
+  "cat-right=3",
+  "cat-input=15",
+  "cat-len=5",
+  "slice=20 30",
+  "slice-clamp=4",
+  "slice-past=0",
+  "slice-inverted=0",
+  "slice-point=0",
+  "slice-empty=0",
+  "copy=78 copy=2",
+  "rep=3 3 3 3",
+  "rep-zero=0",
+  "rep-neg=0",
+  "rep-str=abab",
+  "range=0 1 2 3 4",
+  "range-stride=0 3 6 9",
+  "range-down=5 4 3 2 1",
+  "range-neg=0 -4 -8",
+  "range-zero-step=0",
+  "range-up-eq=0",
+  "range-wrong-dir=0",
+  "range-wrong-neg=0",
+  "range-skip-end=0 2 4",
+  "range-big=3",
+  "join=a.b.c",
+  "join-none=hey",
+  "join-empty=0",
+  "text-join=x-yy",
+];
+
+// std/iter's driver law table: the exact stdout the iter probe pins.
+const ITER_OUT = [
+  "map=6 2 8 2 10",
+  "map-empty=0",
+  "filter=4",
+  "filter-count=1",
+  "take=3 1 4",
+  "take-zero=0",
+  "take-neg=0",
+  "take-past=5",
+  "drop=4 1 5",
+  "drop-zero=3 1 4 1 5",
+  "drop-neg=3 1 4 1 5",
+  "drop-past=0",
+  "rev=5 1 4 1 3",
+  "rev-empty=0",
+  "input=3 1 4 1 5",
+  "fold=14",
+  "fold-empty=7",
+  "sum=14",
+  "sum-empty=0",
+  "sum64=3000000003",
+  "sumf=2.75",
+  "max=5",
+  "min=1",
+  "max-tie=k2t0",
+  "min-empty=none",
+  "count=1",
+  "count-empty=0",
+  "any=true",
+  "any-none=false",
+  "all=true",
+  "all-vacuous=true",
+  "pos=2",
+  "pos-empty=none",
+  "fe=3 1 4 1 5",
+  "pipe=8",
+];
+
 // std/image's driver law table: the exact stdout the image probes pin
 // (the JS oracle recomputing every fixture lives in tools/std.test.mjs).
 const IMAGE_OUT = [
@@ -4314,6 +4389,15 @@ fn main() -> i32 {
   0
 }
 `, "dg=11000000000000000000\nal=00001100000010000000\nhx=11001100000000000000\nws=00000000000001111000\ncs dg=01000\ncs al=10010\n", 0],
+
+  // std/arrays 1.0 + std/iter 1.0 — the collection-ergonomics landing, end
+  // to end through the real multi-file pipeline (PROJECT probes run the
+  // drivers under std/tests/ with the on-disk std root). The drivers pin
+  // every documented answer and the leak counter reads zero after main();
+  // these two probes pin that claim per unit, the way every std unit's
+  // landing carries one.
+  ["std-law/arrays-unit-surface", "PROJECT arrays", ARRAYS_OUT.join("\n") + "\n", 0],
+  ["std-law/iter-unit-surface", "PROJECT iter", ITER_OUT.join("\n") + "\n", 0],
 
   // showcase/mathpaper — the LaTeX-math-subset typesetter: the pipeline
   // driver (golden parses + positioned refusals + the layout laws), the
