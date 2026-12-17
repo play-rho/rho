@@ -449,6 +449,8 @@ fn main() -> i32 {
     },
     Result::Err(e) => {
       println("fill-empty err ${geom::errMsg(e)}");
+    },
+  }
   // THE STROKE: the offset laws pinned point by point. The straight
   // segment (1,1)-(4,1) at width 2 is the exact rectangle under every
   // cap: butt cuts at the ends, square extends by half a width, round
