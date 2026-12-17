@@ -6164,7 +6164,6 @@ for (const [name, src, wantOut, wantRet] of P) {
   }
 }
 
-<<<<<<< HEAD
 // FIXED ARRAYS: the third lane of the data-layout trio. A `[T; N]` is an
 // anonymous value struct — N same-typed members stored inline (no heap
 // object, no RC), copies are member-wise, and the E0215 index law proves
@@ -6231,7 +6230,16 @@ for (const [name, src, wantOut, wantRet] of P) {
       }
       if (allocs !== 0) why.push(allocs + " heap allocations survived, want 0");
     }
-=======
+  }
+  if (why.length > 0) {
+    red++; reds.push(name);
+    console.log("RED " + name + " — " + why.join("; "));
+  } else {
+    green++;
+    console.log("OK  " + name + " -> fixed-array copies are element-wise, indexes are compile-time constants, zero heap allocations, leak counter 0 (3540)");
+  }
+}
+
 // DTS-POINTER-LAW: the raw --dts flavor's rich rows claim. A pub fn whose
 // signature carries string / Bytes / Array[byte] / Array[i32] / struct /
 // enum / Option / Result declares every one of them `number` — the heap
@@ -6299,18 +6307,13 @@ for (const [name, src, wantOut, wantRet] of P) {
   }
   if (!dts?.text.includes("Non-scalar values cross as one number")) {
     why.push("the header does not state the pointer law");
->>>>>>> master
   }
   if (why.length > 0) {
     red++; reds.push(name);
     console.log("RED " + name + " — " + why.join("; "));
   } else {
     green++;
-<<<<<<< HEAD
-    console.log("OK  " + name + " -> fixed-array copies are element-wise, indexes are compile-time constants, zero heap allocations, leak counter 0 (3540)");
-=======
     console.log("OK  " + name + " -> rich rows spell the pointer: greet/bytesLen/double/mkPoint/area/maybe all `number`, i64 keeps bigint, no JS row leaks, header states the law");
->>>>>>> master
   }
 }
 
