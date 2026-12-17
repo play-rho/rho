@@ -421,3 +421,113 @@ describe("LSP hover: the value modifier prints back on a value struct", () => {
     assert.equal(hoverAt("P;", "let mut p: "), "value struct P {\n  x: i32,\n}");
   });
 });
+
+describe("LSP hover: a doc run renders the doc-text conventions", () => {
+  const h = createHarness();
+  const SOURCE = [
+    "/// Parses a host. The summary stays the summary, whatever sections",
+    "/// follow it.",
+    "///",
+    "/// # Example",
+    "///",
+    "/// ```rho",
+    "/// parse(\"host\");",
+    "/// ```",
+    "///",
+    "/// # Errors",
+    "///",
+    "/// Never traps: a malformed host is an Err value.",
+    "pub fn parseHost(b: Bytes) -> i32 {",
+    "  b.len() as i32",
+    "}",
+    "",
+    "struct Cfg {",
+    "  /// Retries before give-up. `# not a header` stays prose in a field",
+    "  /// doc, and so does a bare ``` fence line outside a run.",
+    "  retries: i32,",
+    "}",
+    "",
+    "fn main() -> i32 {",
+    "  let c = parseHost(\"x\".intoBytes());",
+    "  let cfg = Cfg { retries: c };",
+    "  cfg.retries",
+    "}",
+  ].join("\n");
+  const uri = "file:///workspace/doc-sections.rho";
+  h.open(uri, SOURCE);
+
+  // This suite pins the WHOLE markdown the panel shows (the fence-only
+  // helper `hoverText` above answers the signature branches); the doc
+  // conventions live after the signature fence.
+  const hoverValue = (hover: Hover | null, label: string): string => {
+    assert.ok(hover !== null, `expected a hover for ${label}`);
+    return hover.contents.value;
+  };
+
+  const hoverAt = (needle: string, from?: string): string =>
+    hoverValue(h.hover(uri, positionOf(SOURCE, needle, from)), needle);
+
+  it("a fn hover renders summary, sections as bold headings, fences kept", () => {
+    assert.equal(
+      hoverAt("parseHost(", "let c = "),
+      [
+        "```rho",
+        "pub fn parseHost(b: Bytes) -> i32",
+        "```",
+        "",
+        "Parses a host. The summary stays the summary, whatever sections",
+        "follow it.",
+        "",
+        "**Example**",
+        "",
+        "```rho",
+        "parse(\"host\");",
+        "```",
+        "",
+        "**Errors**",
+        "",
+        "Never traps: a malformed host is an Err value.",
+      ].join("\n"),
+    );
+  });
+
+  it("an impl-method-style hover path renders the same way (a plain fn in a broken doc too)", () => {
+    // The broken-document fallback: the parser recovers the declaration even
+    // when the file below it is broken, and the doc run still renders.
+    const BROKEN = [
+      "/// Doubles.",
+      "///",
+      "/// # Example",
+      "///",
+      "/// ```rho",
+      "/// double(2);",
+      "/// ```",
+      "pub fn double(v: i32) -> i32 {",
+      "  v * 2",
+      "}",
+      "",
+      "fn main() -> i32 {",
+      "  let x = ;",
+      "  double(x)",
+      "}",
+    ].join("\n");
+    const brokenUri = "file:///workspace/doc-sections-broken.rho";
+    h.open(brokenUri, BROKEN);
+    assert.equal(
+      hoverValue(h.hover(brokenUri, positionOf(BROKEN, "double(x)", "  ")), "double(x)"),
+      [
+        "```rho",
+        "pub fn double(v: i32) -> i32",
+        "```",
+        "",
+        "Doubles.",
+        "",
+        "**Example**",
+        "",
+        "```rho",
+        "double(2);",
+        "```",
+      ].join("\n"),
+    );
+  });
+});

@@ -42,6 +42,7 @@ import { DEFAULT_LIMIT_MS, runInWorker } from "./runner.js";
 import { exampleTitle } from "./example-titles.js";
 import { fetchStdUnit } from "./std-units.js";
 import { attachCardTools } from "./card-tools.js";
+import { wireApiDocCode } from "./api-doc-code.js";
 import type { Copy } from "./i18n.js";
 import {
   currentLang,
@@ -283,6 +284,10 @@ export function mountDocsPage(
       // language-region swap is safe.
       attachCardTools(card);
     }
+    // The generated reference's doc-example code blocks (a doc run's fenced
+    // rho block) carry their own copy buttons; idempotent, so a language
+    // re-wire is safe.
+    wireApiDocCode();
   };
   wireCards();
 
