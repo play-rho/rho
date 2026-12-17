@@ -360,6 +360,10 @@ function formatTypeExpr(t: TypeExpr): string {
       return `dyn ${t.name}`;
     case "TupleTypeExpr":
       return `(${t.elems.map(formatTypeExpr).join(", ")})`;
+    case "ArrayTypeExpr":
+      // The fixed-array type prints exactly as written: element, semicolon,
+      // length — one space on each side of the semicolon.
+      return `[${formatTypeExpr(t.elem)}; ${t.lengthText}]`;
     case "ErrorType":
       return "_";
   }

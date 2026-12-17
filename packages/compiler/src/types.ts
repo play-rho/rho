@@ -69,6 +69,23 @@ export interface StructDef {
    */
   value?: boolean;
   /**
+   * Present only on a fixed-array type `[T; N]`. A fixed array IS an inline
+   * group of N same-typed members: the def is an anonymous VALUE struct
+   * (see `value`) whose positional fields "0".."N-1" all carry the element
+   * type — so every group mechanism (`valueStructMembers`' flat member list,
+   * the byte offsets when the array is a field of a containing object,
+   * `flattenWasmParams`'s parameter ABI, the groupInit/groupGet/groupSet IR
+   * shapes, the emitter's slot expansion) applies unchanged, and two
+   * occurrences of `[T; N]` share one interned def (nominal identity). The
+   * element type and length ride here so the checker's index law and the
+   * lowerer's element reads never re-parse the name. No value of this type
+   * is ever a heap object; the marker never coexists with a user
+   * declaration (the printed name `[T; N]` is not spellable as an
+   * identifier, so no surface form can reach the def's field names or
+   * impls).
+   */
+  fixArray?: { elem: RhoType; n: number };
+  /**
    * Lazy name -> field-index memo over `fields`, built on first lookup by
    * `structFieldIndex`. Struct literals used to rescan the field list per
    * written field, O(F^2) per literal; the memo keeps the common small struct
@@ -300,6 +317,32 @@ export function isValueStruct(type: RhoType): type is StructType {
 }
 
 /**
+ * A fixed-array type `[T; N]` — the narrowed view `isFixArray` guards to.
+ * It names exactly the structs whose def carries the `fixArray` marker, so
+ * the predicate's FALSE branch keeps plain structs (and every other kind)
+ * in the union: downstream code after a refused fixed-array branch still
+ * sees `kind === "struct"` as reachable. `FixArrayType` is a subtype of
+ * `StructType`, not a re-declaration — every group path works on it
+ * unchanged.
+ */
+export interface FixArrayType extends StructType {
+  def: StructDef & { fixArray: { elem: RhoType; n: number } };
+}
+
+/**
+ * Whether this is a fixed-array type `[T; N]` — the anonymous value struct
+ * the `TypeContext.fixArrayType` interner builds (see `StructDef.fixArray`).
+ * Every group path (`isValueStruct`, the member list, the ABI flattening,
+ * the emitter's slot expansion) already answers for it through the `value`
+ * flag; this predicate is for the places that need the ELEMENT or the
+ * LENGTH — the checker's compile-time index law, the literal element count,
+ * `for..in`'s element type, and `toArray`'s element copy.
+ */
+export function isFixArray(type: RhoType): type is FixArrayType {
+  return type.kind === "struct" && type.def.fixArray !== undefined;
+}
+
+/**
  * The lane family of a SIMD operation: four f32 lanes or four i32 lanes. A
  * `V128` carries no lane-type information of its own (exactly like wasm), so
  * every operation names its family explicitly — `a.f32x4Add(b)` versus
@@ -505,7 +548,10 @@ export interface ValueStructMember {
  * (i64/f64 members 8-aligned, everything else 4-byte). Nested value-struct
  * fields FLATTEN into this list: `value struct Line { a: Point, b: Point }`
  * over `Point { x: i32, y: i32 }` yields four i32 members — a.x, a.y, b.x,
- * b.y. This list defines three things, all in the same order:
+ * b.y. A fixed-array field flattens by the same rule (it is an anonymous
+ * value struct of N same-typed fields): `[[i32; 2]; 3]` contributes six
+ * i32 members, element 0's two first. This list defines three things, all
+ * in the same order:
  * 1. the consecutive wasm locals one value occupies (the group);
  * 2. the byte offsets of the members when the group is embedded in a heap
  *    object (relative to the field's own start);
@@ -581,10 +627,14 @@ export function valueStructFieldSpan(def: StructDef, fieldName: string): { start
  * Example: `fn dist(p: Point, home: Origin)` over `Point { x: i32, y: i32 }`
  * and `Origin { at: Point, tag: i64 }` lowers to the wasm parameter list
  * `(p.x: i32, p.y: i32, home.at.x: i32, home.at.y: i32, home.tag: i64)` —
- * five flat scalars, read left to right in that exact order. Function
- * returns never flatten (a value struct cannot be a return type — the
- * refusal is the checker's E0214), so every wasm signature stays
- * single-result.
+ * five flat scalars, read left to right in that exact order. A fixed-array
+ * parameter `[T; N]` flattens by the same law — its anonymous value struct
+ * contributes its N element members where the parameter sits, depth-first
+ * in element order (`p: [[i32; 2]; 2]` contributes four i32s, `p[0][0]`
+ * first); as a field, the same N words are inline at the field's offsets
+ * (`layoutStructFields`). Function returns never flatten (a value struct or
+ * fixed array cannot be a return type — the refusal is the checker's
+ * E0214), so every wasm signature stays single-result.
  */
 export function flattenWasmParams(types: RhoType[]): WasmVal[] {
   const out: WasmVal[] = [];
@@ -941,6 +991,43 @@ export class TypeContext {
     def.name = key;
     def.nameSpan = zeroSpan;
     def.isTuple = true;
+    const t: StructType = { kind: "struct", def };
+    this.named.set(key, t);
+    return t;
+  }
+
+  /**
+   * Intern a fixed-array type `[T; N]`. The def is an anonymous VALUE struct
+   * with N positional fields ("0".."N-1"), each of type `elem`, laid out by
+   * the ordinary `layoutStructFields` — so a `[T; N]` field of a containing
+   * object embeds its members inline member-wise (each element at the packed
+   * offset the shared alignment rule computes), nested arrays flatten
+   * depth-first (`[[i32; 2]; 3]` is six i32 members), and the parameter ABI
+   * flattens to N wasm parameters in element order, exactly like a value
+   * struct's fields. The canonical instance is keyed by the printed
+   * spelling (`"[i32; 3]"`), so two occurrences of the same `[T; N]` share
+   * one def and `typesEqual` stays nominal (same def) while agreeing with
+   * the structural spelling. The caller (the checker's type resolution) has
+   * already run the element law — non-heap `T`, `N >= 1`; the interner never
+   * sees a refused shape. The def takes a runtime type id like every def
+   * (harmless: nothing of this type is ever allocated or tagged).
+   */
+  fixArrayType(elem: RhoType, n: number): StructType {
+    const key = `[${typeName(elem)}; ${n}]`;
+    const existing = this.named.get(key);
+    if (existing !== undefined && existing.kind === "struct" && existing.def.fixArray !== undefined) {
+      return existing;
+    }
+    const typeId = this.nextTypeId++;
+    const zeroSpan: Span = { start: 0, end: 0 };
+    const def = layoutStructFields(
+      Array.from({ length: n }, (_, index) => ({ name: String(index), type: elem, nameSpan: zeroSpan })),
+      typeId,
+    );
+    def.name = key;
+    def.nameSpan = zeroSpan;
+    def.value = true;
+    def.fixArray = { elem, n };
     const t: StructType = { kind: "struct", def };
     this.named.set(key, t);
     return t;

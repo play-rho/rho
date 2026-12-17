@@ -3,25 +3,30 @@
  * section: one `export declare function` per exported `pub fn`, exactly
  * typed by the boundary mapping (see `RHO_SCALAR_TS_TYPES` — `i32`, `f32`,
  * `f64` and `byte` are `number`, `i64` is exact as `bigint`, `bool` is
- * `boolean`, a unit result is `void` — and the rich row via
- * `rhoValueTsType`: `string` is `string`, `Bytes` and `Array[byte]` are
- * `Uint8Array`), plus — the import table — one interface naming the
- * host functions the module's reachable `extern` declarations expect, keyed
- * by the (module, field) pair the import section carries. Generated TYPE
- * names carry the module's own name as a prefix (`rhoTsNames`: a module
- * named `app` declares `AppRhoImports`), so two modules' generated files
- * import into one TypeScript source without identifier collisions; the
- * `export declare function` lines keep the wasm export names — they NAME
- * the module's real exports, and a host holding two modules namespaces them
- * with plain import aliases. This is what `rho build --dts` writes for direct
- * `WebAssembly.Instance` hosts; a rich value crosses as the
- * `rho_abi_alloc`/`rho_abi_free` pointer/length protocol (see
- * wasm/abiwrappers.ts), which the raw declarations surface faithfully: on
- * the import side a rich value is one `number` — the object pointer, its
- * length in the header at +12 — a parameter borrowed for the call only, a
- * result allocated through the module's own `rho_abi_alloc` with 0 as the
- * failure report. (The ES-module glue's own flavor — one async `load()` —
- * is generated CLI-side, where the glue text itself lives.)
+ * `boolean`, a unit result is `void`), plus — the import table — one
+ * interface naming the host functions the module's reachable `extern`
+ * declarations expect, keyed by the (module, field) pair the import section
+ * carries. Generated TYPE names carry the module's own name as a prefix
+ * (`rhoTsNames`: a module named `app` declares `AppRhoImports`), so two
+ * modules' generated files import into one TypeScript source without
+ * identifier collisions; the `export declare function` lines keep the wasm
+ * export names — they NAME the module's real exports, and a host holding two
+ * modules namespaces them with plain import aliases. This is what
+ * `rho build --dts` writes for direct `WebAssembly.Instance` hosts, and the
+ * POINTER LAW holds on both sides of it: every non-scalar value — `string`,
+ * `Bytes`, `Array[byte]`, the typed scalar arrays, and the composites
+ * `struct`/`enum`/`Option`/`Result` — crosses as ONE wasm i32, the heap
+ * object's pointer with its length in the header at +12, so the declaration
+ * spells `number` exactly where the wasm export takes a pointer. A rich
+ * parameter is protocol work for the caller (allocate through the module's
+ * exported `rho_abi_alloc`, write the bytes, pass the pointer; a rich
+ * result comes back host-owned: copy what you need, release with
+ * `rho_abi_free`) — the rows spell what the host's hand-written protocol
+ * passes. The rows that spell JS values instead (`string`, `Uint8Array`,
+ * the composite interfaces) are the `--web` glue's declarations' business:
+ * there a generated wrapper does the protocol FOR the caller. (The glue's
+ * own flavor — one async `load()` — is generated CLI-side, where the glue
+ * text itself lives.)
  *
  * The module's own surface — `memory`, the `__rho_live_objects` leak
  * counter, the `main` entry and its `_start` wrapper, and the compiler's
@@ -306,6 +311,26 @@ function declarableMethods(
 }
 
 /**
+ * The raw flavor's TypeScript spelling for one boundary value: the scalar
+ * table for the scalars (`undefined` — skip the export — for a scalar
+ * outside it), and `number` for every rich kind. The pointer law, both
+ * directions: a `string`, `Bytes`, `Array[byte]`, a typed scalar array and
+ * a composite (struct / enum / Option / Result) each cross as ONE wasm i32 —
+ * the heap object's pointer, its length in the header at +12 — so a direct
+ * host passes (and receives back) a pointer, never a JS value. The JS rows
+ * for the same kinds (`string`, `Uint8Array`, `number[] | Int32Array`, the
+ * composite interfaces) belong to the glue flavor's declarations, where a
+ * generated wrapper actually converts them; spelling them here made the raw
+ * file type-check calls that silently coerce (`greet("hi", 1)` passes the
+ * string as ToNumber's NaN, i.e. pointer 0) and mis-type pointer results as
+ * `string`.
+ */
+function rawTsType(value: RhoAbiValueType): string | undefined {
+  if (value.kind === "scalar") return RHO_SCALAR_TS_TYPES[value.name ?? ""];
+  return "number";
+}
+
+/**
  * The parameter name one declaration spells: the ABI v2 source name when it
  * is a legal, unclaimed TypeScript binding name, else the positional `argN`
  * spelling (a hand-built section's empty name, a reserved word, a name an
@@ -368,6 +393,9 @@ export function generateDeclarations(
   const lines = [
     `// Generated by ${who} from the module's rho_abi section — do not edit.`,
     `// rho ABI version ${walked.version}.`,
+    // The pointer law, visible in every raw artifact: the rows below spell
+    // what the wasm exports take, not what the JS glue converts.
+    "// Non-scalar values cross as one number — the heap object's pointer (length in the header at +12): implement the rho_abi_alloc/rho_abi_free protocol to call them, or use the rho build --web glue, which implements it and spells the JS rows.",
   ];
   if (opts?.moduleName !== undefined) {
     lines.push(`// Module: ${opts.moduleName}.`);
@@ -380,10 +408,11 @@ export function generateDeclarations(
   }
   const declared = walked.methods.map((method) => {
     const paramTaken = new Set<string>();
-    const params = method.params
-      .map((t, i) => `${tsParamName(method.paramNames[i], i, paramTaken)}: ${t}`)
+    const params = method.rawParams
+      .map((raw, i) => `${tsParamName(method.paramNames[i], i, paramTaken)}: ${rawTsType(raw)}`)
       .join(", ");
-    return `export declare function ${method.name}(${params}): ${method.result};`;
+    const result = method.rawResult === undefined ? "void" : rawTsType(method.rawResult);
+    return `export declare function ${method.name}(${params}): ${result};`;
   });
 
   if (declared.length > 0) {

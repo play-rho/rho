@@ -107,6 +107,13 @@ export const RHO_BUILTIN_TYPES: readonly BuiltinTypeInfo[] = [
     documentation: "Growable contiguous heap-allocated array `Array[T]`.",
   },
   {
+    name: "[T; N]",
+    category: "builtin",
+    detail: "builtin type",
+    documentation:
+      "Fixed-size inline array `[T; N]` — exactly N elements stored without a heap object (no allocation, no RC); indexes must be compile-time integer literals in 0..N-1 (E0215) and `for v in arr` iterates the elements in order.",
+  },
+  {
     name: "Map",
     category: "builtin",
     detail: "builtin type",
@@ -419,6 +426,22 @@ export const ARRAY_METHODS: readonly BuiltinMethodSpec[] = [
       "Overwrite the element at `index` with no bounds check emitted. Out of range the write is undefined within the sandbox — it may corrupt the heap or trap; use it only where a proof the analysis cannot see holds.",
   },
   { name: "len", signature: "fn len() -> i32", builtin: "array_len" },
+];
+
+/**
+ * The fixed-array method surface: exactly one method, `toArray()` — the
+ * explicit, copying escape hatch to a heap `Array[T]` (one allocation, one
+ * `push` per element). Everything else on a `[T; N]` receiver is refused by
+ * the checker with the pointed no-method diagnostic, so the completion list
+ * shows the one call that exists.
+ */
+export const FIXARRAY_METHODS: readonly BuiltinMethodSpec[] = [
+  {
+    name: "toArray",
+    signature: "fn toArray() -> Array[T]",
+    documentation:
+      "Copy the fixed array's elements into a fresh heap Array (the element indexes were proven in range at compile time). The source array keeps its elements — the copy is independent.",
+  },
 ];
 
 export const BYTES_METHODS: readonly BuiltinMethodSpec[] = [
@@ -925,6 +948,7 @@ function resolveMethodDocs(spec: BuiltinMethodSpec): ResolvedBuiltinMethod {
 export const RHO_BUILTIN_METHODS: readonly BuiltinTypeDoc[] = [
   { type: "string", typeParams: [], methods: STRING_METHODS.map(resolveMethodDocs) },
   { type: "Array[T]", typeParams: ["T"], methods: ARRAY_METHODS.map(resolveMethodDocs) },
+  { type: "[T; N]", typeParams: ["T"], methods: FIXARRAY_METHODS.map(resolveMethodDocs) },
   { type: "Bytes", typeParams: [], methods: BYTES_METHODS.map(resolveMethodDocs) },
   { type: "Map[K, V]", typeParams: ["K", "V"], methods: MAP_METHODS.map(resolveMethodDocs) },
   { type: "Set[T]", typeParams: ["T"], methods: SET_METHODS.map(resolveMethodDocs) },

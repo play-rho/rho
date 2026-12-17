@@ -232,11 +232,20 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
   {
     code: "E0214",
     phase: "type checker",
-    family: "value-type placements",
+    family: "value-type placements", // the family extends to fixed arrays ([T; N], the same inline-group law)
     summary:
       "a `value struct` is used where an inline group of wasm locals cannot travel: as a function's return type (the wasm ABI is single-result — returning would box the value back onto the heap), as a closure capture (the env object is a heap box), as a `dyn Trait` payload (the box stores one reference), as an `Array`/`Map`/`Set` element or key (slots are reference-sized), as an enum variant payload (slots live inside a heap object's tagged layout), inside `weak[T]` (a weak reference needs a heap object), or across the `pub fn` export / `extern` boundary (the host ABI carries single scalars and heap pointers). Each diagnostic names its carrier and the workaround; the family also refuses heap-typed or self-referential fields in a value struct's own declaration (the eligibility law), and a generic value struct instantiated at a heap type argument",
     example:
       "cannot return 'Point': a value struct is an inline group of wasm locals and a function result is a single value — returning it would box it straight back onto the heap; return a plain struct instead",
+  },
+  {
+    code: "E0215",
+    phase: "type checker",
+    family: "fixed-array indexing",
+    summary:
+      "a fixed array is indexed by anything but a compile-time integer literal in 0..N: an out-of-range literal (the check is a compile-time law — there is no runtime bounds check behind the store and so no trap to recover from) or a non-literal index (a fixed array has no runtime indexing; iterate with `for v in arr`, or copy to a heap array with `arr.toArray()` when the index is computed)",
+    example:
+      "fixed-array index 3 is out of range for '[i32; 3]': valid indexes are 0..2, and the check is a compile-time law (E0215) — there is no runtime trap to recover from",
   },
   {
     code: "E0900",

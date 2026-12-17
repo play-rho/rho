@@ -166,7 +166,7 @@ describe("release metadata", () => {
  * video 1.1.0 is the changelog-recorded y4m writer bump ("The unit moves
  * to 1.1.0."); geom and svg landed at 1.0.0 (cf76b528) and took their
  * first minors when the round-2 lane joined the arcs to the svg subset and
- * the stroking surface to both units.
+ * the stroking surface to both units; regex landed today at 1.0.0.
  */
 const STD_UNIT_VERSIONS = {
   audio: ["1.0.1", "patch: resample i32-wrap guard (c16b80dc)"],
@@ -197,6 +197,7 @@ const STD_UNIT_VERSIONS = {
   pqueue: ["1.0.0", "docs + output-identical dogfood only"],
   props: ["1.1.0", "break->minor: genU32/genI64 removed (1201868f)"],
   random: ["1.1.0", "set by the distributions lane (bfb40969); docs/exact spelling after"],
+  regex: ["1.0.0", "landed today; nothing after"],
   simd: ["1.0.0", "fresh unit (2ebf38d9); nothing after"],
   sort: ["1.2.0", "internal prealloc adoption only since 1b7c0746"],
   svg: ["1.1.0", "minor: A/a arcs joined the subset, strokePath/SvgStroke/pathStrokes/Subpaths landed after 1.0.0 (the geom round-2 lane)"],

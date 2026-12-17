@@ -889,12 +889,14 @@ class Parser {
 
   /**
    * A type expression: a named type (possibly with `[...]` type arguments),
-   * the unit type `()`, a tuple type `(T1, T2, ...)`, or a function type
-   * `(T1, T2) -> R`. The parenthesized forms share one grammar: `()` alone is
-   * unit, `() -> R` is a function type with no parameters, a single type in
-   * parentheses without `->` is just that type (`(i32)` means i32), two or
-   * more without `->` form a tuple type, and an arrow turns the list into a
-   * function type.
+   * the unit type `()`, a tuple type `(T1, T2, ...)`, a fixed-array type
+   * `[T; N]`, or a function type `(T1, T2) -> R`. The parenthesized forms
+   * share one grammar: `()` alone is unit, `() -> R` is a function type with
+   * no parameters, a single type in parentheses without `->` is just that
+   * type (`(i32)` means i32), two or more without `->` form a tuple type,
+   * and an arrow turns the list into a function type. `[T; N]` is legal here
+   * and only here: the `[` that leads an EXPRESSION is the array literal, so
+   * the two never collide — the grammar disambiguates by position.
    */
   private parseTypeExpr(): TypeExpr {
     // Type expressions nest by direct recursion (`A[A[i32]]`, `() -> (i32)`),
@@ -903,6 +905,62 @@ class Parser {
       return { kind: "ErrorType", span: this.peek().span };
     }
     try {
+      // A fixed-array type `[T; N]` — the `[` is already unambiguous here:
+      // parseTypeExpr only runs in type positions, where an expression is
+      // never parsed. The SHAPE decides the spelling the user meant: a `;`
+      // at bracket depth 1 before the matching `]` (`[i32; 4]`,
+      // `[[f32; 2]; 2]` — the scan looks through nested brackets, so a
+      // nested fixed-array type is still a type) parses as the type;
+      // anything else (`[1, 2]`, a bare `[T]`) reports the
+      // array-literal-is-not-a-type error once and skips to the `]`.
+      if (this.at("LBracket")) {
+        if (!this.fixedArrayShaped()) {
+          const start = this.advance().span; // '['
+          this.error(
+            "an array literal is not a type — fixed-array types are written '[T; N]' with the element type first and the length after a semicolon, e.g. '[i32; 4]'",
+            this.peek().span,
+          );
+          let depth = 1;
+          while (!this.atEof() && depth > 0) {
+            const k = this.peek().kind;
+            if (k === "LBracket" || k === "LBrace" || k === "LParen") depth++;
+            else if (k === "RBracket" || k === "RBrace" || k === "RParen") depth--;
+            this.advance();
+          }
+          return { kind: "ErrorType", span: mergeSpans(start, this.prev().span) };
+        }
+        const start = this.advance().span; // '['
+        const elem = this.parseTypeExpr();
+        if (!this.eat("Semi")) {
+          this.error(
+            "a fixed-array type needs the length after a semicolon: write '[T; N]', e.g. '[i32; 4]' — a bare '[T]' is not a type",
+            this.peek().span,
+          );
+          while (!this.at("RBracket") && !this.atEof()) this.advance();
+          this.eat("RBracket");
+          return { kind: "ErrorType", span: mergeSpans(start, this.prev().span) };
+        }
+        const lenTok = this.peek();
+        if (lenTok.kind !== "IntLit" || !/^[0-9]+$/.test(lenTok.text)) {
+          this.error(
+            "the length of a fixed-array type must be a plain positive integer literal: write '[T; N]', e.g. '[i32; 4]'",
+            lenTok.span,
+          );
+          while (!this.at("RBracket") && !this.atEof()) this.advance();
+          this.eat("RBracket");
+          return { kind: "ErrorType", span: mergeSpans(start, this.prev().span) };
+        }
+        this.advance();
+        const rb = this.expect("RBracket", "']' after the fixed-array length");
+        return {
+          kind: "ArrayTypeExpr",
+          elem,
+          lengthText: lenTok.text,
+          length: Number(lenTok.text),
+          span: mergeSpans(start, rb?.span ?? this.prev().span),
+        };
+      }
+
       // `dyn Trait` — a trait object type. The trait name may be
       // module-qualified (`draw::Shape`) but carries no type arguments.
       if (this.at("Dyn")) {
@@ -2119,6 +2177,29 @@ class Parser {
     };
   }
 
+  /**
+   * Whether the `[` at the cursor opens a fixed-array TYPE: a `;` at bracket
+   * depth 1 before the matching `]`. The scan looks THROUGH nested brackets
+   * (so `[[i32; 2]; 2]` is a type — the inner `;` sits at depth 2 and the
+   * outer one at depth 1) and treats every bracket kind uniformly, so a
+   * tuple-typed element `(i32, [f32; 2])` still reads as a type. Element
+   * commas, a bare `[T]` and EOF all answer false — the caller reports the
+   * array-literal-is-not-a-type error for those.
+   */
+  private fixedArrayShaped(): boolean {
+    let depth = 0;
+    for (let i = this.pos; i < this.tokens.length; i++) {
+      const k = this.tokens[i]!.kind;
+      if (k === "Eof") return false;
+      if (k === "LBracket" || k === "LBrace" || k === "LParen") depth++;
+      else if (k === "RBracket" || k === "RBrace" || k === "RParen") {
+        depth--;
+        if (depth <= 0) return false;
+      } else if (k === "Semi" && depth === 1) return true;
+    }
+    return false;
+  }
+
   /** Parse an array literal `[a, b, ...]` — the `[` is already current. */
   private parseArrayLitExpr(): Expr {
     const start = this.advance().span; // '['
@@ -2126,6 +2207,17 @@ class Parser {
     while (!this.at("RBracket") && !this.atEof()) {
       elems.push(this.parseExpr(true));
       if (!this.eat("Comma")) break;
+    }
+    // A `;` here is almost always the fixed-array TYPE spelling `[T; N]`
+    // reaching an expression position: types disambiguate by position, and
+    // this one is an expression, so the spelling stays an error — point at
+    // the annotation that makes it a type.
+    if (this.at("Semi")) {
+      this.error(
+        "';' cannot appear in an array literal — a fixed-array type '[T; N]' exists only in type positions (annotations, parameters, fields); write 'let a: [i32; 3] = ...' to build one",
+        this.peek().span,
+      );
+      while (!this.at("RBracket") && !this.atEof()) this.advance();
     }
     const rBracket = this.expect("RBracket", "']' after the array literal");
     return {
@@ -2249,24 +2341,18 @@ class Parser {
         span: mergeSpans(start, rbrace?.span ?? this.prev().span),
       };
     }
-    if (kind === "Comma" || kind === "RBrace") {
-      // Set literal: `{a, b, ...}`. `{a}` (single element, no comma) stays a
-      // block with a tail — the scan only promises a set when a comma came
-      // first, but `{a,}` and `{a}` share this parser once the first comma
-      // was seen; a bare `{a}` never reaches this method.
-      if (kind === "RBrace") {
-        // Unreachable from looksLikeCollectionLiteral (an empty scan says
-        // map); kept defensive so the element is not silently dropped.
-        this.pos = savePos;
-        this.diagnostics.length = saveDiags;
-        const rbrace2 = this.advance();
-        const empty: MapLitExpr = {
-          kind: "MapLitExpr",
-          entries: [],
-          span: mergeSpans(start, rbrace2.span),
-        };
-        return empty;
-      }
+    if (kind === "Comma") {
+      // Set literal: `{a, b, ...}`. The scan promises a set only when a
+      // depth-0 comma came first, so `kind` is `Comma` here; `{a}` (single
+      // element, no comma) never reaches this method — the scan refuses it
+      // and it parses as a block with a tail. (A former defensive arm
+      // rewound and returned the empty map when `kind` was `RBrace`; it was
+      // unreachable by the scan's promise — a depth-0 separator precedes
+      // every promised literal — and its firing would have silently dropped
+      // the element. Removed 2026-12-18 per cov4's dead-code list; the
+      // routing battery in collection-literals.test.ts is the guard, and a
+      // scan that ever lied now lands in the rewind-block path below, whose
+      // diagnostics are loud.)
       const elems: Expr[] = [first];
       while (this.eat("Comma")) {
         if (this.at("RBrace")) break; // tolerate a trailing comma

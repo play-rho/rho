@@ -14,11 +14,11 @@ export const STD_COPY: Copy = {
   en: {
     "std.title": "rho — the standard library",
     "std.meta":
-      "The rho standard library: 36 units of production rho under std/, from json and csv to math, sort, text and hash — included only when a program uses them.",
+      "The rho standard library: 37 units of production rho under std/, from json and csv to math, sort, text and hash — included only when a program uses them.",
     "std.eyebrow": "The standard library",
     "std.head": "The standard library, <em>in rho itself</em>",
     "std.lede":
-      "Thirty-four units of production rho under <code>std/</code> — parsing, codecs, numbers, text, containers, testing — every one written in rho and compiled through the same pipeline your programs take. Every unit carries its own generated reference page; nothing there is maintained by hand.",
+      "Thirty-seven units of production rho under <code>std/</code> — parsing, codecs, numbers, text, containers, testing — every one written in rho and compiled through the same pipeline your programs take. Every unit carries its own generated reference page; nothing there is maintained by hand.",
     "std.try.cta": "Run a few units ↓",
     "std.reference.cta": "The units ↓",
 
@@ -78,6 +78,8 @@ export const STD_COPY: Copy = {
     "std.unit.pqueue": "a binary min-heap priority queue over an Array, written in rho.",
     "std.unit.props": "property-based testing support, written in rho on top of the seeded generators of std/random.",
     "std.unit.random": "seeded pseudo-random number generators, written in rho.",
+    "std.unit.regex":
+      "a regular-expression engine in pure rho: Thompson NFA construction plus simulation, the honest engineering answer for a wasm language whose whole program is one linear-memory module.",
     "std.unit.sort": "stable merge sort and ordered-array helpers, written in rho.",
     "std.unit.simd": "explicit 128-bit SIMD over the wasm vector instructions, written as the language's total std surface.",
     "std.unit.test": "a recording test suite for rho programs, written in rho.",
@@ -90,11 +92,11 @@ export const STD_COPY: Copy = {
   zh: {
     "std.title": "rho — 标准库",
     "std.meta":
-      "rho 标准库：std/ 之下 36 个用 rho 写成的生产级单元，从 json、csv 到 math、sort、text、hash——只被用到时才会进入模块。",
+      "rho 标准库：std/ 之下 37 个用 rho 写成的生产级单元，从 json、csv 到 math、sort、text、hash——只被用到时才会进入模块。",
     "std.eyebrow": "标准库",
     "std.head": "标准库，<em>用 rho 自己写成</em>",
     "std.lede":
-      "<code>std/</code> 之下有 36 个生产级的 rho 单元——解析、编解码、数值、文本、容器、测试——每一个都用 rho 写成，并经过和你的程序完全相同的编译流水线。每个单元都有自己的生成参考页；那里的内容不靠手工维护。",
+      "<code>std/</code> 之下有 37 个生产级的 rho 单元——解析、编解码、数值、文本、容器、测试——每一个都用 rho 写成，并经过和你的程序完全相同的编译流水线。每个单元都有自己的生成参考页；那里的内容不靠手工维护。",
     "std.try.cta": "先运行几个单元 ↓",
     "std.reference.cta": "单元一览 ↓",
 
@@ -154,6 +156,8 @@ export const STD_COPY: Copy = {
     "std.unit.pqueue": "以 Array 实现的二叉最小堆优先队列，用 rho 写成。",
     "std.unit.props": "属性测试（property-based testing）支持，架在 std/random 的种子生成器之上，用 rho 写成。",
     "std.unit.random": "带种子的伪随机数生成器，用 rho 写成。",
+    "std.unit.regex":
+      "用纯 rho 写成的正则表达式引擎：Thompson NFA 构造加模拟，线性时间、无回溯，是 wasm 语言诚实的工程答案。",
     "std.unit.sort": "稳定的归并排序与有序数组帮手，用 rho 写成。",
     "std.unit.simd": "基于 wasm 向量指令的显式 128 位 SIMD，以语言自身编写。",
     "std.unit.test": "面向 rho 程序的记录式测试套件，用 rho 写成。",

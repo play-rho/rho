@@ -470,7 +470,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
                 const r = node.getBoundingClientRect();
                 return sel + " " + Math.round(r.top + window.scrollY) + "+" + Math.round(r.height);
               };
-              return ["#editor", "#stdin-box", ".pg-actions", "#status", "#output", "#diagnostics", ".pg-side"]
+              return [".pg-picker", "#file-tabs", "#editor", "#stdin-box", ".pg-actions", "#status", "#output", "#diagnostics", ".pg-side"]
                 .map(row).join("  ");
             })()`,
           );

@@ -5,17 +5,32 @@
   to the page route. The English text ships with data-i18n attributes so
   the language switch can translate it, exactly as before.
 
-  The page reads top to bottom the way a program runs: the CODE first (the
-  editor is the protagonist), then the program input that feeds it, then
-  the actions (example picker, the tool buttons, Run) and the outputs they
-  produce (result, diagnostics). The reference panels that describe the
-  program rather than a run — outline, exports, module, share — sit in the
-  side column. Every control the topbar used to carry lives here now.
+  The page reads top to bottom the way a session goes: pick an EXAMPLE
+  (the picker is the page's first control), then the project's FILE LIST
+  under it, then the CODE — the editor is the protagonist, and its actions
+  live in the editor itself: a small toolbar fades in over the editor's
+  corner while the pointer or the focus is there, and a right-click menu
+  carries Format and Rename (keyboard visitors keep the chords: F2,
+  Alt+Shift+F, Ctrl/Cmd+Enter). The program input that feeds the code
+  follows, then the page's own actions (the one Run button, Download
+  .wasm) and the outputs they produce (result, diagnostics). The
+  reference panels that describe the program rather than a run — outline,
+  exports, module, share — sit in the side column. The page carries no
+  closing help block: every control speaks through its own label or
+  tooltip, and the editor's menus name their chords at the point of use.
 -->
 
 <main class="wrap">
     <div class="pg-main">
       <div class="pg-col">
+        <!-- The example picker: the page's first control; the file list
+             sits under it. -->
+        <div class="pg-picker">
+          <label class="label" for="example" data-i18n="pg.example">
+            Example program
+          </label>
+          <select class="select" id="example" aria-label="Example program" data-i18n-attr="aria-label:pg.example"></select>
+        </div>
         <span class="label" id="file-name" data-i18n="pg.file.source">rho source</span>
         <div class="pg-tabs" id="file-tabs" role="tablist" aria-label="Project files" data-i18n-attr="aria-label:pg.tabs.aria"></div>
         <div class="editor" id="editor" aria-label="rho source code"></div>
@@ -56,26 +71,17 @@
             spellcheck="false"
           ></textarea>
         </div>
-        <!-- The actions, below the input they act on: the example picker,
-             the quiet tool buttons and the one primary action (Run). The
-             status line rides under the row. -->
+        <!-- The action bar: the page's ONE Run button (the primary action)
+             and the compiled module's download. The editor's own actions —
+             Format, Rename — live in the editor's hover toolbar and its
+             right-click menu, not here. The status line rides under the
+             row. -->
         <div class="pg-actions">
-          <label class="visually-hidden" for="example" data-i18n="pg.example">
-            Example program
-          </label>
-          <select class="select" id="example" aria-label="Example program" data-i18n-attr="aria-label:pg.example"></select>
-          <span class="pg-actions-spacer"></span>
-          <button class="btn" id="format" type="button" disabled title="Format the program (Alt+Shift+F)" data-i18n="pg.format" data-i18n-attr="title:pg.format.title">
-            Format
-          </button>
-          <button class="btn" id="rename" type="button" disabled title="Rename the symbol at the caret (F2)" data-i18n="pg.rename" data-i18n-attr="title:pg.rename.title">
-            Rename
+          <button class="btn btn-primary" id="run" type="button" data-i18n="pg.run">
+            Run
           </button>
           <button class="btn" id="download" type="button" disabled data-i18n="pg.download">
             Download .wasm
-          </button>
-          <button class="btn btn-primary" id="run" type="button" data-i18n="pg.run">
-            Run
           </button>
         </div>
         <p class="pg-status" id="status" aria-live="polite" data-i18n="pg.status.loading">
@@ -114,17 +120,9 @@
         </div>
       </div>
     </div>
-    <!-- The page's one helper line: only what a visitor could not discover
-         from the controls themselves — the keyboard chords, the multi-file
-         root rule, the media rendering, and the stdin law the Load file
-         control rides. -->
-    <p class="pg-hint" data-i18n-html="pg.hint">
-      <kbd>Ctrl</kbd>+<kbd>Enter</kbd> runs · <kbd>F2</kbd> renames the
-      symbol at the caret · <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd>
-      formats. The tabs compile together — the one marked <em>main</em> owns
-      <code>main()</code> — and a picture (PPM/PGM) or a sound (WAV) on
-      stdout renders in the result panel. <strong>Load file</strong> feeds an
-      image or a sound to the program as stdin (base64 text).
-    </p>
-    <noscript><p class="pg-hint" data-i18n="pg.noscript">The playground needs JavaScript: the compiler runs in your browser.</p></noscript>
+    <!-- No help block closes the page: the keyboard chords live in the
+         editor's own menus and the controls' tooltips, and the media and
+         stdin facts live in the controls that carry them. What remains at
+         the page's end is the no-JS fallback only. -->
+    <noscript><p class="pg-noscript" data-i18n="pg.noscript">The playground needs JavaScript: the compiler runs in your browser.</p></noscript>
   </main>

@@ -521,8 +521,13 @@ describe("rho doc --builtins", () => {
     for (const surface of RHO_BUILTIN_METHODS) {
       // Each surface renders under its type's heading — the table's plain
       // name (`Array`), not the spelled receiver (`Array[T]`) — with every
-      // method carrying signature and documentation.
-      const base = surface.type.indexOf("[") === -1 ? surface.type : surface.type.slice(0, surface.type.indexOf("["));
+      // method carrying signature and documentation. A type whose name IS
+      // the bracketed spelling (`[T; N]`, the fixed array) headings under
+      // its own spelling.
+      const base =
+        surface.type.startsWith("[") || surface.type.indexOf("[") === -1
+          ? surface.type
+          : surface.type.slice(0, surface.type.indexOf("["));
       assert.ok(out.includes(`### \`${base}\``), `missing type section for ${base}`);
       for (const method of surface.methods) {
         assert.ok(out.includes(`#### \`${method.name}\``), `missing ${surface.type} method ${method.name}`);

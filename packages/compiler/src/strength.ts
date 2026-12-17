@@ -266,7 +266,10 @@ function reduceFunc(fn: IrFunc): void {
           note(instr.src);
           break;
         case "call":
-          if (instr.addrLocal !== undefined && instr.func.includes("_unchecked")) {
+          if (
+            (instr.addrLocal !== undefined || instr.addrNoIdx === true) &&
+            instr.func.includes("_unchecked")
+          ) {
             for (let i = 0; i < instr.args.length; i++) {
               if (i !== 1) note(instr.args[i]);
             }
@@ -329,7 +332,11 @@ function reduceFunc(fn: IrFunc): void {
     };
     const work: number[] = [];
     walkInstrs(fn.body, (instr) => {
-      if (instr.k === "call" && instr.addrLocal !== undefined && instr.func.includes("_unchecked")) {
+      if (
+        instr.k === "call" &&
+        (instr.addrLocal !== undefined || instr.addrNoIdx === true) &&
+        instr.func.includes("_unchecked")
+      ) {
         const idx = instr.args[1];
         if (idx !== undefined) work.push(idx);
       }
@@ -563,18 +570,23 @@ function reduceFunc(fn: IrFunc): void {
     const sites: Extract<IrInstr, { k: "call" }>[] = [];
     /** Every instruction list nested inside this loop (its own two included). */
     const innerLists = new Set<IrInstr[]>();
-    walkInstrs(loop.condInstrs, (instr, list) => {
-      innerLists.add(list);
-      if (instr.k === "call" && instr.hoistedPtr !== undefined && instr.addrLocal === undefined) {
-        sites.push(instr);
-      }
-    });
-    walkInstrs(loop.body, (instr, list) => {
-      innerLists.add(list);
-      if (instr.k === "call" && instr.hoistedPtr !== undefined && instr.addrLocal === undefined) {
-        sites.push(instr);
-      }
-    });
+    const collect = (instrs: IrInstr[]): void => {
+      walkInstrs(instrs, (instr, list) => {
+        innerLists.add(list);
+        if (
+          instr.k === "call" &&
+          instr.hoistedPtr !== undefined &&
+          instr.addrLocal === undefined &&
+          // A statically folded site's address is finished (the constant-index
+          // fold above): no register applies to it.
+          instr.addrNoIdx !== true
+        ) {
+          sites.push(instr);
+        }
+      });
+    };
+    collect(loop.condInstrs);
+    collect(loop.body);
     if (sites.length === 0) return;
 
     /** Site groups this loop builds one register for, keyed by pointer +
@@ -751,6 +763,32 @@ function reduceFunc(fn: IrFunc): void {
 
   // Loops innermost-first: an inner loop claims its sites before the outer
   // walk reaches them, mirroring the hoist pass's claiming order.
+
+  // Static constant-index sites, whole function, before the loop walk: an
+  // index that resolves to a single constant makes the site's whole address
+  // (pointer + index * stride) a compile-time constant — folded into the
+  // load/store's memarg offset, with the index leaving the address entirely
+  // (`addrNoIdx`; a checked site keeps its index operand for the check and
+  // trap record). This is the straight-line shape the full unroll produces
+  // (32 constant-index coefficient sites in fir's MAC loop) and the
+  // shape a literal `a.get(3)` lowers to everywhere. The register walk
+  // skips these sites — their address is finished, and no register can
+  // improve a constant. The offset window is the same law the group
+  // anchor uses: the memarg addition is unsigned and must name the site's
+  // element, so a negative or oversized fold keeps the arithmetic.
+  walkInstrs(fn.body, (instr) => {
+    if (instr.k !== "call" || instr.addrLocal !== undefined || instr.addrNoIdx === true) return;
+    if (instr.args.length < 2 || instr.args[1] === undefined) return;
+    const stride = strideOf(instr.func);
+    if (stride === undefined) return;
+    const form = resolve(instr.args[1]!, -1, 0);
+    if (form === undefined || form.atoms.size !== 0) return;
+    const off = form.c * stride + (instr.addrOffset ?? 0);
+    if (off < 0 || off >= NUM_LIMIT) return;
+    instr.addrOffset = off;
+    instr.addrNoIdx = true;
+  });
+
   type Frame =
     | { instrs: IrInstr[]; i: number }
     | { process: Extract<IrInstr, { k: "while" }>; list: IrInstr[] };

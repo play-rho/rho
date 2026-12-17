@@ -328,22 +328,26 @@ export const RHO_ARRAY_TS_TYPES: Readonly<Record<RhoAbiArrayKind, { param: strin
 };
 
 /**
- * The TypeScript type a boundary value spells with in a declaration, or
- * undefined when the value is outside the boundary table. The composite
- * kinds (`struct`, `enum`, `option`, `result`) spell as `number` — the RAW
- * pointer protocol a direct host implements (the object pointer, shape in
- * the section); the ES-module glue's own declarations spell them with their
- * natural named types, built in the CLI's glue generator from the section's
- * shape records. With the `"glue-import"` flavor — the generated ES-module
- * glue's IMPORT side — a rich result additionally spells `| null`: the host
- * may answer `null`/`undefined` to report allocation failure (the glue's
- * wrapper crosses it as 0 and the call traps with the kind-6 record), and
- * the declarations must name that one legal null. Parameters never take the
- * union: a rich parameter is borrowed for the call only, never null — so
- * the flavor only changes results, and scalars spell exactly as the plain
- * flavor does (a rich scalar's own `| null` law does not exist). Composite
- * kinds never ride an extern (the checker keeps externs at the flat
- * scalar/buffer set), so the flavor never meets one.
+ * The TypeScript type a boundary value spells with on the GLUE side of a
+ * declaration — the JS row a generated wrapper converts — or undefined when
+ * the value is outside the boundary table. (The raw `--dts` flavor does not
+ * read this table for its rich rows: there every non-scalar value is one
+ * `number`, the pointer the wasm export takes — see dts.ts's `rawTsType`.)
+ * The composite kinds (`struct`, `enum`, `option`, `result`) spell as
+ * `number` — the RAW pointer protocol a direct host implements (the object
+ * pointer, shape in the section); the ES-module glue's own declarations
+ * spell them with their natural named types, built in the CLI's glue
+ * generator from the section's shape records. With the `"glue-import"`
+ * flavor — the generated ES-module glue's IMPORT side — a rich result
+ * additionally spells `| null`: the host may answer `null`/`undefined` to
+ * report allocation failure (the glue's wrapper crosses it as 0 and the
+ * call traps with the kind-6 record), and the declarations must name that
+ * one legal null. Parameters never take the union: a rich parameter is
+ * borrowed for the call only, never null — so the flavor only changes
+ * results, and scalars spell exactly as the plain flavor does (a rich
+ * scalar's own `| null` law does not exist). Composite kinds never ride an
+ * extern (the checker keeps externs at the flat scalar/buffer set), so the
+ * flavor never meets one.
  */
 export function rhoValueTsType(value: RhoAbiValueType, flavor?: "glue-import"): string | undefined {
   if (value.kind === "scalar") {

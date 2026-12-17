@@ -1481,7 +1481,7 @@ fn main() -> i32 {
             </li>
             <li>
               块内每个族持有一个代码，连续分配：下一个新族取其块内下一个未分配的编号，
-              编号从不复用也从不跳过，因此块保持无间隙。检查器块到 <code>E0213</code> 已
+              编号从不复用也从不跳过，因此块保持无间隙。检查器块到 <code>E0215</code> 已
               全部分配，下一个检查器族取已分配最高编号之后的下一个编号。
             </li>
             <li>
@@ -1639,6 +1639,24 @@ fn main() -> i32 {
                   <td>项目驱动器</td>
                   <td>有歧义的导入</td>
                   <td>导入同时解析到一个本地文件与一个依赖的文件</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>E0213</code></th>
+                  <td>类型检查器</td>
+                  <td>构建特性开关</td>
+                  <td>调用本构建禁用的表面：<code>simd = false</code>（profile、<code>[build]</code> 段或宿主选项）在调用站点拒绝每个 SIMD 内建调用</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>E0214</code></th>
+                  <td>类型检查器</td>
+                  <td>值类型位置</td>
+                  <td><code>value struct</code>——或固定数组，同一内联组族——被用在内联 wasm 局部组无法前往的地方——函数返回类型、闭包捕获、<code>dyn Trait</code> 盒、<code>Array</code>/<code>Map</code>/<code>Set</code> 元素或键、枚举载荷（含 Option/Result）、<code>weak[T]</code>、<code>pub fn</code> 导出或 <code>extern</code> 边界——或声明违反资格法则（堆类型字段或元素、自包含、以堆实参的泛型实例化、<code>[T; 0]</code>）；每条诊断点名其载体与出路</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>E0215</code></th>
+                  <td>类型检查器</td>
+                  <td>固定数组下标</td>
+                  <td>固定数组被编译期整数字面量 <code>0..N</code> 之外的东西索引：越界字面量（该检查是编译期法则——存储背后没有运行时边界检查，因此没有可从中恢复的陷阱）或非字面量下标（固定数组没有运行时下标；消息点名 <code>for v in arr</code> 与 <code>arr.toArray()</code> 作为迭代与计算位置的载体）——读与元素写一视同仁</td>
                 </tr>
                 <tr>
                   <th scope="row"><code>E0900</code></th>
@@ -1934,10 +1952,19 @@ fn main() -> i32 {
               <strong><code>rho build --dts</code></strong>（或 <code>[build]</code> 里的
               <code>dts = true</code>）在模块旁写出 TypeScript 声明：每个 pub fn 一条
               <code>export declare function</code>——<code>number</code>/
-              <code>bigint</code>/<code>boolean</code>/<code>string</code>/
-              <code>Uint8Array</code>，恰如边界所映射——外加类型化宿主须提供的 extern 的
-              <code>RhoImports</code> 接口。声明是模块字节的纯函数（没有 <code>any</code>，
-              在 <code>strict</code> 下可编译）。
+              <code>bigint</code>/<code>boolean</code>/<code>void</code>，恰如边界所映射，
+              并拼出 section 自己的参数名——而每个非标量值（<code>string</code>、
+              <code>Bytes</code>、<code>Array[byte]</code>、类型化标量数组、复合值）都是
+              一个 <code>number</code>：堆对象的指针。指针律在文件两侧同律，因为这些声明
+              是直连 <code>WebAssembly.Instance</code> 的宿主照着写的契约，而 wasm 导出
+              收下的正是指针；JS 行（<code>string</code>、<code>Uint8Array</code>、
+              复合值的 interface）属于 <code>--web</code> 胶水的声明，那里有生成的
+              包装器实现协议。旁边是类型化宿主须提供的 extern 的模块名
+              <code>RhoImports</code> 接口。每个生成的类型名都以模块名为前缀，两个模块
+              的声明文件并进同一个 TypeScript 源码互不冲突——而模块名是一条推导律：
+              设了清单的 <code>module-name</code> 就用它，否则取输出产物去掉扩展名的
+              文件名。声明是模块字节的纯函数（没有 <code>any</code>，在
+              <code>strict</code> 下可编译）。
             </li>
             <li>
               <strong>用 <code>rho package</code> 发布。</strong> 归档携带编译好的模块、

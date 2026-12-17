@@ -378,6 +378,7 @@ import {
   RHO_BUILTIN_FUNCTIONS,
   ARRAY_METHODS,
   BYTES_METHODS,
+  FIXARRAY_METHODS,
   F32_METHODS,
   F64_METHODS,
   I32_METHODS,
@@ -662,6 +663,8 @@ export function formatTypeExpr(typeExpr: TypeExpr): string {
       return "()";
     case "TupleTypeExpr":
       return `(${typeExpr.elems.map(formatTypeExpr).join(", ")})`;
+    case "ArrayTypeExpr":
+      return `[${formatTypeExpr(typeExpr.elem)}; ${typeExpr.lengthText}]`;
     case "FnTypeExpr":
       return `(${typeExpr.params.map(formatTypeExpr).join(", ")}) -> ${formatTypeExpr(typeExpr.ret)}`;
     case "ErrorType":
@@ -3758,6 +3761,8 @@ type ReceiverInfo =
   | { kind: "i32" }
   | { kind: "bytes" }
   | { kind: "array"; typeArgs?: RhoType[] }
+  /** A fixed array `[T; N]`: the one-method surface (`toArray`). */
+  | { kind: "fixarray"; elem: RhoType }
   | { kind: "set"; typeArgs?: RhoType[] }
   | { kind: "map"; typeArgs?: RhoType[] }
   | { kind: "option"; typeArgs?: RhoType[] }
@@ -3774,6 +3779,7 @@ function receiverOfRhoType(type: RhoType): ReceiverInfo | undefined {
       return undefined;
     case "struct":
       if (type.def.isTuple) return { kind: "tuple", type };
+      if (type.def.fixArray !== undefined) return { kind: "fixarray", elem: type.def.fixArray.elem };
       return { kind: "struct", name: type.def.name };
     case "enum":
       if (type.def.genericBase === "Option") return { kind: "option", typeArgs: type.def.typeArgs ?? [] };
@@ -3932,6 +3938,11 @@ function builtinMethodCompletions(receiver: ReceiverInfo): CompletionItem[] {
       methods = ARRAY_METHODS;
       typeParamNames = ["T"];
       typeArgs = receiver.typeArgs;
+      break;
+    case "fixarray":
+      methods = FIXARRAY_METHODS;
+      typeParamNames = ["T"];
+      typeArgs = [receiver.elem];
       break;
     case "bytes":
       methods = BYTES_METHODS;
