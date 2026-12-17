@@ -62,6 +62,24 @@
 // The validated precision domain is 0..=27 digits (5^27 still fits the
 // exact multiply chain comfortably); larger `prec` is clamped to 27.
 //
+// THE FIXED-DECIMAL LAW (fixed). `fixed(v, decimals)` is the emitter's
+// entry point: exactly `decimals` digits after the point, the same exact
+// one-rounding digits as the fixed path above, with one deliberate
+// divergence — THE SNAP. The fixed path keeps toFixed's sign law (a
+// negative input stays "-" even over a rounded zero, "-0.00"), because
+// the law is bit-for-bit compatibility; an EMITTER cannot use that
+// spelling — a byte-stable coordinate at -0.001 prints "-0.00" and the
+// eye reads a different number than "0.00". So fixed's sign law is: a
+// value whose ROUNDED magnitude is zero loses the minus (-0.001 at 2 is
+// "0.00"; -1.5 at 2 is "-1.50"), while a tie at the cut still rounds
+// away from zero first (-0.5 at 0 is "-1", not "0" — the snap applies to
+// the rounded result, never to the rounding itself). IEEE -0.0 is not
+// negative (v < 0.0 is false) and prints unsigned, the same as the fixed
+// path. No Spec rides along — an emitter's bytes want no width, no plus
+// sign, no padding — so the surface is the two arguments and the plain
+// body. nan prints "nan", the infinities "inf"/"-inf" (f64's spellings,
+// unpadded). The precision domain is the same 0..=27, clamped.
+//
 // THE F64 EXPONENT LAW (f64Exp). The exponential form `d.ddde±X` with
 // exactly `prec` digits after the point — p+1 significant digits —
 // bit-for-bit JavaScript's Number.prototype.toExponential(p), measured and
@@ -96,8 +114,9 @@
 // signs do not apply.
 //
 // Deterministic behavior: every function is a pure function of (value,
-// spec); no function traps; the same input always yields the same string.
-// version: 1.1.0
+// spec) — fixed of (value, decimals), its Spec-free spelling; no function
+// traps; the same input always yields the same string.
+// version: 1.2.0
 
 // The exact 30-bit-limb bignum engine lives in std/bigint (a general
 // unit: other callers can use it without paying for the formatter).
@@ -234,26 +253,68 @@ pub fn f64(v: f64, s: Spec) -> string {
       out += "+";
     }
   }
-  if p == 0 {
-    out += dec;
-  } else {
-    let n = dec.len();
-    if n > p {
-      let intLen = n - p;
-      out += text::substring(dec, 0, intLen);
-      out += ".";
-      out += text::substring(dec, intLen, n);
-    } else {
-      out += "0.";
-      let mut zeros = p - n;
-      while zeros > 0 {
-        out += "0";
-        zeros -= 1;
-      }
-      out += dec;
-    }
-  }
+  out += placePoint(dec, p);
   pad(out, s, true)
+}
+
+// The emitter's fixed-decimal form (see THE FIXED-DECIMAL LAW in the
+// module header): exactly `decimals` digits after the point, the fixed
+// path's exact digits, and the -0 snap — a rounded-zero magnitude loses
+// its minus.
+/// The fixed-point form of `v` with exactly `decimals` digits after the
+/// point: the same exact one-rounding digits as f64's fixed path (ties
+/// away from zero, bit-for-bit toFixed), with the emitter's snap law —
+/// a value whose rounded magnitude is zero loses the minus, so -0.001
+/// at 2 is "0.00" and -1.5 is "-1.50", while a tie at the cut still
+/// rounds away first (-0.5 at 0 decimals is "-1"). No width, no plus,
+/// no padding; nan/inf/-inf print bare; `decimals` clamps into 0..=27.
+pub fn fixed(v: f64, decimals: i32) -> string {
+  let p = clampPrec(decimals);
+  if v != v {
+    return "nan";
+  }
+  if v == 1.0 / 0.0 {
+    return "inf";
+  }
+  if v == -1.0 / 0.0 {
+    return "-inf";
+  }
+  let neg = v < 0.0;
+  let ax = if neg {
+    0.0 - v
+  } else {
+    v
+  };
+  let dec = fixedDigits(ax, p);
+  let mut out = if neg && dec != "0" {
+    "-"
+  } else {
+    ""
+  };
+  out += placePoint(dec, p);
+  out
+}
+
+// Place the fixed-path digit string: an integer part, the point, then
+// exactly `p` fraction digits (leading zeros when the value under one).
+// Shared by f64 and fixed — one placement law, two sign laws.
+fn placePoint(dec: string, p: i32) -> string {
+  if p == 0 {
+    return dec;
+  }
+  let n = dec.len();
+  if n > p {
+    let intLen = n - p;
+    return text::substring(dec, 0, intLen) + "." + text::substring(dec, intLen, n);
+  }
+  let mut out = "0.";
+  let mut zeros = p - n;
+  while zeros > 0 {
+    out += "0";
+    zeros -= 1;
+  }
+  out += dec;
+  out
 }
 
 // The exponential form of `v` with `s.prec` digits after the point,

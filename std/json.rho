@@ -106,7 +106,11 @@ pub fn errPos(e: JErr) -> i32 {
 // ------------------------------------------------------------ primitives --
 
 // The one-byte look-ahead is std/bytesio::peek (byte at i, -1 out of
-// range); the digit tests are std/text's i32 predicates. hexVal stays
+// range); the digit/whitespace tests are std/text's char predicates, and
+// this scanner walks BYTES, so every predicate call converts its peeked
+// byte with `as byte as char` — the Latin-1 law puts each byte on its own
+// code point and EOF (-1) lands on U+00FF, which no accepted set contains.
+// hexVal stays
 // local ON PURPOSE: its contract differs from std/hex::digitVal — every
 // caller has already passed an isAsciiHex check, so hexVal has no
 // not-a-digit answer (a non-digit would fall into the last arm and
@@ -127,7 +131,7 @@ fn hexVal(c: i32) -> i32 {
 fn skipWs(b: Bytes, pos: i32) -> i32 {
   let mut p = pos;
   let mut c = bytesio::peek(b, p);
-  while text::isAsciiWhitespace(c) {
+  while text::isAsciiWhitespace(c as byte as char) {
     p += 1;
     c = bytesio::peek(b, p);
   }
@@ -325,7 +329,7 @@ fn parseValue(b: Bytes, pos: i32) -> Result[Parsed, JErr] {
           v = p.val;
           i = p.pos;
           wantValue = false;
-        } else if c == 0x2D || text::isAsciiDigit(c) {
+        } else if c == 0x2D || text::isAsciiDigit(c as byte as char) {
           let p = parseNumber(b, i)?;
           v = p.val;
           i = p.pos;
@@ -541,7 +545,7 @@ fn hex4(b: Bytes, i: i32) -> i32 {
   let mut k = 0;
   while k < 4 {
     let c = bytesio::peek(b, i + k);
-    if !text::isAsciiHex(c) {
+    if !text::isAsciiHex(c as byte as char) {
       return -1;
     }
     v = v * 16 + hexVal(c);
@@ -599,17 +603,17 @@ fn parseNumber(b: Bytes, pos: i32) -> Result[Parsed, JErr] {
     i += 1;
   }
   let c0 = bytesio::peek(b, i);
-  if !text::isAsciiDigit(c0) {
+  if !text::isAsciiDigit(c0 as byte as char) {
     return Result::Err(JErr { msg: "expected a digit in number", pos: i });
   }
   if c0 == 0x30 {
     let n1 = bytesio::peek(b, i + 1);
-    if text::isAsciiDigit(n1) {
+    if text::isAsciiDigit(n1 as byte as char) {
       return Result::Err(JErr { msg: "leading zero in number", pos: i + 1 });
     }
     i += 1;
   } else {
-    while text::isAsciiDigit(bytesio::peek(b, i)) {
+    while text::isAsciiDigit(bytesio::peek(b, i) as byte as char) {
       i += 1;
     }
   }
@@ -617,10 +621,10 @@ fn parseNumber(b: Bytes, pos: i32) -> Result[Parsed, JErr] {
   if bytesio::peek(b, i) == 0x2E {
     isFloat = true;
     i += 1;
-    if !text::isAsciiDigit(bytesio::peek(b, i)) {
+    if !text::isAsciiDigit(bytesio::peek(b, i) as byte as char) {
       return Result::Err(JErr { msg: "expected a digit after '.'", pos: i });
     }
-    while text::isAsciiDigit(bytesio::peek(b, i)) {
+    while text::isAsciiDigit(bytesio::peek(b, i) as byte as char) {
       i += 1;
     }
   }
@@ -639,11 +643,11 @@ fn parseNumber(b: Bytes, pos: i32) -> Result[Parsed, JErr] {
         i += 1;
       }
     }
-    if !text::isAsciiDigit(bytesio::peek(b, i)) {
+    if !text::isAsciiDigit(bytesio::peek(b, i) as byte as char) {
       return Result::Err(JErr { msg: "expected a digit in exponent", pos: i });
     }
     let mut e: i64 = 0;
-    while text::isAsciiDigit(bytesio::peek(b, i)) {
+    while text::isAsciiDigit(bytesio::peek(b, i) as byte as char) {
       e = e * 10 + (bytesio::peek(b, i) - 0x30) as i64;
       if e > 1000000 {
         e = 1000000; // saturate: beyond every exponent this format keeps

@@ -1,9 +1,9 @@
 // std/fmt test driver: the Spec laws — integer radix/padding/signs, the
 // f64 tie and sign laws pinned against Node's toFixed spellings, the
 // exponent form pinned against Node's toExponential spellings, string
-// truncation/alignment, nan/inf handling, and the 1e21 divergence. JS
-// asserts every line; the seeded grids in the harness carry the exactness
-// sweeps.
+// truncation/alignment, nan/inf handling, and the 1e21 divergence; then
+// fixed, the emitter's fixed-decimal form with the -0 snap. JS asserts
+// every line; the seeded grids in the harness carry the exactness sweeps.
 import "../fmt.rho";
 
 fn main() -> i32 {
@@ -188,5 +188,28 @@ fn main() -> i32 {
   ew.zero = false;
   ew.prec = 6;
   println(fmt::f64Exp(6.02e23, ew));
+
+  // fixed: the emitter's fixed-decimal form (module header, THE
+  // FIXED-DECIMAL LAW). toFixed's exact digits plus the -0 snap: a
+  // rounded-zero magnitude loses its minus, a tie at the cut still
+  // rounds away first, -0.0 is unsigned, nan/inf print bare, the
+  // precision clamps into 0..=27, and the honest fixed form has no
+  // exponential cutoff.
+  println(fmt::fixed(0 - 0.001, 2)); // the snap: "0.00", never "-0.00"
+  println(fmt::fixed(0 - 1.5, 2)); // an ordinary negative keeps its sign
+  println(fmt::fixed(2.675, 2)); // toFixed's digits: the double sits below the half
+  println(fmt::fixed(0.125, 2)); // the dyadic tie rounds away from zero
+  println(fmt::fixed(0 - 0.125, 2)); // both signs
+  println(fmt::fixed(0 - 0.5, 0)); // the tie survives the snap: "-1"
+  println(fmt::fixed(0 - 0.4, 0)); // a rounded zero at 0 decimals snaps: "0"
+  println(fmt::fixed(0.0, 2)); // exact zero is unsigned
+  println(fmt::fixed(0.0 * -1.0, 2)); // IEEE -0.0 is not negative
+  println(fmt::fixed(1234.5678, 2)); // carries at the hundredths digit
+  println(fmt::fixed(1e21, 2)); // the fixed form has no exponential cutoff
+  println(fmt::fixed(3.14159, 0)); // 0 decimals: "3"
+  println(fmt::fixed(0.5, 27)); // the clamped domain's top: 27 decimals
+  println(fmt::fixed(0.0 / 0.0, 2)); // nan
+  println(fmt::fixed(1.0 / 0.0, 2)); // inf
+  println(fmt::fixed(-1.0 / 0.0, 2)); // -inf
   0
 }

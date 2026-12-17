@@ -11,9 +11,10 @@
 // THE COORDINATES. Layout answers em units on a y-up canvas; the emitter
 // scales them by UNITS (100 user units per em), flips y (SVG is y-down,
 // the box's ascent line becomes the top edge) and pads by a fixed
-// margin. Every coordinate prints through `fmtP`: a fixed
-// two-decimal formatter over a rounded integer hundredths value, so the
-// bytes are a pure function of the laid box — the same formula renders
+// margin. Every coordinate prints through std/fmt::fixed at two
+// decimals — the exact round-half-away rounding at the hundredths digit
+// with the -0 snap, the emitter's law std/fmt 1.2 took over — so the
+// bytes are a pure function of the laid box: the same formula renders
 // byte-identical SVG run after run (pinned byte-for-byte by the golden
 // driver; a diff of the golden file is a meaningful review artifact).
 //
@@ -29,6 +30,7 @@
 
 import "glyphs.rho";
 import "layout.rho";
+import "std/fmt";
 
 // SVG user units per em.
 fn units() -> f64 {
@@ -54,7 +56,7 @@ pub fn svgOf(font: glyphs::Font, l: layout::Laid) -> string {
   let w = l.wid * u + 2.0 * m;
   let h = (l.asc + l.desc) * u + 2.0 * m;
   let top = l.asc * u + m;
-  let mut out = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 ${fmtP(w)} ${fmtP(h)}\" width=\"${fmtP(w)}\" height=\"${fmtP(h)}\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"" + strokeW() + "\" stroke-linecap=\"round\" stroke-linejoin=\"round\">";
+  let mut out = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 ${fmt::fixed(w, 2)} ${fmt::fixed(h, 2)}\" width=\"${fmt::fixed(w, 2)}\" height=\"${fmt::fixed(h, 2)}\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"" + strokeW() + "\" stroke-linecap=\"round\" stroke-linejoin=\"round\">";
   for it in l.items {
     match it {
       layout::LItem::G(g) => {
@@ -88,7 +90,7 @@ pub fn svgOf(font: glyphs::Font, l: layout::Laid) -> string {
         let y0 = top - (y + layout::ruleT()) * u;
         let x1 = (x + w) * u + m;
         let y1 = top - y * u;
-        out += "<path d=\"M${fmtP(x0)} ${fmtP(y0)}L${fmtP(x1)} ${fmtP(y0)}L${fmtP(x1)} ${fmtP(y1)}L${fmtP(x0)} ${fmtP(y1)}Z\" fill=\"currentColor\" stroke=\"none\"/>";
+        out += "<path d=\"M${fmt::fixed(x0, 2)} ${fmt::fixed(y0, 2)}L${fmt::fixed(x1, 2)} ${fmt::fixed(y0, 2)}L${fmt::fixed(x1, 2)} ${fmt::fixed(y1, 2)}L${fmt::fixed(x0, 2)} ${fmt::fixed(y1, 2)}Z\" fill=\"currentColor\" stroke=\"none\"/>";
       },
     }
   }
@@ -120,39 +122,8 @@ fn polyD(pts: Array[f64]) -> string {
     } else {
       "L"
     };
-    d += "${cmd}${fmtP(pts[i])} ${fmtP(pts[i + 1])}";
+    d += "${cmd}${fmt::fixed(pts[i], 2)} ${fmt::fixed(pts[i + 1], 2)}";
     i += 2;
   }
   d
-}
-
-// Round to hundredths as an integer (ties away from zero, matching the
-// half-up rounding the eye expects), then print with exactly two
-// decimals — the only float formatting the emitter does, and the reason
-// its bytes are stable.
-fn fmtP(v: f64) -> string {
-  let h = if v < 0.0 {
-    (v * 100.0 - 0.5) as i64
-  } else {
-    (v * 100.0 + 0.5) as i64
-  };
-  let neg = h < 0;
-  let a = if neg {
-    0i64 - h
-  } else {
-    h
-  };
-  let ip = a / 100;
-  let fp = a % 100;
-  let sign = if neg && a != 0 {
-    "-"
-  } else {
-    ""
-  };
-  let frac = if fp < 10 {
-    "0${fp}"
-  } else {
-    "${fp}"
-  };
-  "${sign}${ip}.${frac}"
 }
