@@ -7,6 +7,33 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- **doc comments grow up: module docs, named sections, and tested
+  examples** — a `///` run opening a file (blank lines and comments above
+  it only, separated from the first item — a run glued onto the first
+  item stays that item's doc, byte-for-byte classic) is the MODULE's doc;
+  `ApiModuleDoc` carries it beside the pub surface. Doc text gains two
+  conventions, parsed by one shared zero-import module
+  (`@play-rho/compiler/doc-text`) so every consumer agrees: `# Named`
+  section headers inside a doc run, and fenced code blocks (```rho or
+  bare ```) that are EXAMPLES with teeth — `tools/doc-examples` compiles
+  every fenced rho block in every doc run across `std/` and `examples/`
+  (a block documents a unit, so its driver imports that unit; a block
+  without `fn main` gets one synthesized; `// expect-print:` lines make
+  it run and pin stdout leak-free), and a deliberately broken fixture
+  fails the suite naming the lie. Consumers: `rho doc` renders the module
+  doc under the title and per-item sections; the LSP now attaches doc
+  runs to fn hovers (they showed no docs at all before), impl-method
+  hovers, struct-field completions and signature help; the site's std
+  unit pages gain the Module intro section (bilingual chrome key),
+  sections as real sub-headings, and fences as highlighted figures with
+  the shared copy button; the api reference renders sections in table
+  cells without breaking the page's heading outline. fmt, json and math
+  migrate fully — header prose line-for-line into module runs (zero
+  facts lost) and nine `# Example` blocks with pinned output (the snap
+  pair, the canonical json object, sqrt/exp/pow's exact digits).
+  compiler 3141/0 (+26 doc-text pins), cli 387/0, lsp 478/0, site 118/0,
+  fuzz OK at 4,000 seeds with fences round-tripping, formatter-clean
+  verified on all three migrated units.
 - **the language-ergonomics surfaces land: `loop`, arm-body `return`, and
   top-level constants** — the three structural rows of the showcase survey
   (2026-12-18) become real language surfaces, each designed at the smallest
