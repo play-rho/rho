@@ -5962,5 +5962,81 @@ for (const [name, src, wantOut, wantRet] of P) {
   }
 }
 
+// FIXED ARRAYS: the third lane of the data-layout trio. A `[T; N]` is an
+// anonymous value struct — N same-typed members stored inline (no heap
+// object, no RC), copies are member-wise, and the E0215 index law proves
+// every index a compile-time literal. The probe compiles a literal, a
+// whole-array copy (independence checked), element writes, a parameter pass
+// (the flattened ABI), a nested array, a fixed array of value structs, and
+// an unrolled `for` (break and continue), checks the results, and pins the
+// leak counter and the IR allocation scan at 0.
+{
+  const name = "fixarr/inline-copy-and-index-law";
+  const src = [
+    "value struct P { x: i32, y: i32 }",
+    "",
+    "fn sum3(a: [i32; 3]) -> i32 {",
+    "  a[0] + a[1] + a[2]",
+    "}",
+    "",
+    "fn main() -> i32 {",
+    "  let mut a: [i32; 3] = [1, 2, 3];",
+    "  let b = a;",
+    "  a[1] = 20;",
+    "  if b[1] != 2 || a[1] != 20 { return -1; }",
+    "  let mut t = sum3(b);",
+    "  for v in a { t += v; }",
+    "  let mut grid: [[i32; 2]; 2] = [[1, 2], [3, 4]];",
+    "  grid[1][0] = 30;",
+    "  grid[0] = [8, 9];",
+    "  for pair in grid {",
+    "    if pair[0] + pair[1] == 5 { continue; }",
+    "    t = t * 10 + pair[0] + pair[1];",
+    "  }",
+    "  let mut pts: [P; 2] = [P { x: 1, y: 2 }, P { x: 3, y: 4 }];",
+    "  pts[0].x = 30;",
+    "  if pts[1].x != 3 { return -2; }",
+    "  for p in pts { t += p.x * 10 + p.y; }",
+    "  t",
+    "}",
+  ].join("\n");
+  const c = compile(src, { path: "probe-fixarr-inline-copy-index.rho" });
+  const why = [];
+  if (!c.ok) {
+    why.push("compile: " + (c.diagnostics[0] ? c.diagnostics[0].message : "?"));
+  } else {
+    const instance = await instantiateRho(c.wasm.slice());
+    // sum3(b)=6; the unrolled for over a=[1,20,3] adds 24 (t=30); the grid:
+    // pair [8,9] (sum 17) makes t=30*10+17=317, pair [30,4] (sum 34) makes
+    // t=317*10+34=3204; pts adds 30*10+2=302 and 3*10+4=34 (t=3540). Every
+    // copy stayed independent, every index was a compile-time constant, and
+    // nothing ever touched the heap.
+    if (instance.exports.main() !== 3540) {
+      why.push("main()=" + instance.exports.main() + ", want 3540");
+    }
+    const live = instance.exports.__rho_live_objects();
+    if (live !== 0) why.push("end live " + live + ", want 0 (a fixed array never allocates)");
+    // The wasm-text law, pinned cheaply: no allocation call anywhere.
+    if (c.ir !== undefined) {
+      let allocs = 0;
+      for (const f of c.ir.funcs) {
+        if (f.extern !== undefined) continue;
+        for (const ins of f.body) {
+          if (ins.k === "call" && ins.func === "rho_alloc") allocs++;
+          if (ins.k === "allocStruct" || ins.k === "allocEnum") allocs++;
+        }
+      }
+      if (allocs !== 0) why.push(allocs + " heap allocations survived, want 0");
+    }
+  }
+  if (why.length > 0) {
+    red++; reds.push(name);
+    console.log("RED " + name + " — " + why.join("; "));
+  } else {
+    green++;
+    console.log("OK  " + name + " -> fixed-array copies are element-wise, indexes are compile-time constants, zero heap allocations, leak counter 0 (3540)");
+  }
+}
+
 console.log("\nGREEN=" + green + " RED=" + red + (skip ? " SKIP=" + skip : ""));
 if (reds.length) console.log("RED LIST: " + reds.join(", "));

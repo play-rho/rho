@@ -120,6 +120,9 @@ function typeText(t: TypeExpr): string {
       return `dyn ${t.name}`;
     case "TupleTypeExpr":
       return `(${t.elems.map(typeText).join(", ")})`;
+    case "ArrayTypeExpr":
+      // The fixed-array type prints exactly as the formatter prints it.
+      return `[${typeText(t.elem)}; ${t.lengthText}]`;
     case "ErrorType":
       return "_";
   }
@@ -436,8 +439,11 @@ export function generateBuiltinsDoc(): ApiBuiltinsDoc {
     })),
     types: RHO_BUILTIN_TYPES.map((type) => {
       // A type's methods live under the spelled receiver (`Array[T]`); match
-      // the table entry on the base name before the bracket.
+      // the table entry on the base name before the bracket — or on the
+      // whole spelling when the type IS spelled with brackets (`[T; N]`, the
+      // fixed array, whose name starts with one).
       const surface = RHO_BUILTIN_METHODS.find((entry) => {
+        if (entry.type === type.name) return true;
         const bracket = entry.type.indexOf("[");
         return (bracket === -1 ? entry.type : entry.type.slice(0, bracket)) === type.name;
       });

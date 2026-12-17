@@ -172,6 +172,52 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   (a value-struct physics step whose answer the guide stop walks
   through); spec §2 carries the LANDED laws (zh twin mirrored) and the
   Diagnostics table gains E0214 in both twins.
+- **fixed-size arrays land** — `[T; N]` is an inline, unboxed sequence of
+  exactly `N` elements, built as the value-struct law over same-typed
+  members: the type system interns every `[T; N]` as an anonymous value
+  struct with positional fields `0..N-1`, so the ONE shared member order —
+  the group's wasm locals, the byte offsets inside a containing object, the
+  parameter ABI — and the value lane's `groupInit`/`groupGet`/`groupSet`
+  shapes carry all of it; no new IR shapes, no new runtime functions. The
+  type is legal in every type position (the `[` that leads an expression
+  stays the array literal; the grammar disambiguates by position, and a
+  nested `[[i32; 2]; 2]` parses through a bracket-depth scan for the `;`),
+  with `N` a plain positive integer literal (`[T; 0]` refused) and the
+  element law the value lane's twin — non-heap `T` only, checked at every
+  resolution site including each generic instantiation. The literal is
+  today's array literal spelling under a `[T; N]` expectation: the element
+  count must equal `N` exactly; without the expectation the spelling stays
+  the heap `Array[T]` literal. Indexing is `a[i]` with `i` a compile-time
+  integer literal in `0..N`, reads and writes alike — out of range or
+  computed is family E0215 (a type error naming the length and the valid
+  range, never a runtime trap: there is no bounds check behind the store),
+  and the pointed alternatives are `for v in arr` (the unrolled element
+  sequence — the iterable evaluates once, then `N` straight-line body
+  copies, each binding the element and the constant index, with `break`
+  and `continue` riding escape flags so labeled jumps out of the unrolled
+  loop abandon the remaining copies honestly) and `arr.toArray()`, the one
+  copying escape hatch to a heap `Array[T]` (one allocation, one `push` per
+  element in the heap literal's own rc-recognized shape; the source keeps
+  its elements). Whole-array assignment copies element-wise (independent
+  copies), parameters take the flattened element ABI, fields embed inline
+  inside heap objects (exactly one object allocates), and element/member
+  writes walk value-struct and fixed-array chains to the binding's own
+  members or the object's inline words (`a[i] = v`, `pts[0].x = v`,
+  `h.cells[1][0] = v`). Refused with the value lane's pointed E0214
+  diagnostics, each naming carrier and workaround: returns, closure
+  captures, `dyn` boxing, collection elements (the message names
+  `toArray()`), enum payloads, `weak[T]`, the export/extern boundary,
+  heap-typed elements, `[T; 0]`, and whole-group compound arithmetic (no
+  impl can be written on the `[T; N]` spelling). Zero heap allocations
+  pinned end to end (an IR scan finds no `allocStruct`/`allocEnum`/
+  `rho_alloc` in the probe workload); `rho doc`/`--builtins` document the
+  `[T; N]` surface; LSP hover prints the written spelling, the method
+  completion offers exactly `toArray`, and the builtins completion offers
+  the type. Pinned by 50 compiler tests, the claimcheck probe
+  `fixarr/inline-copy-and-index-law`, and examples/74-fixed-arrays; spec
+  §2 carries the LANDED laws (zh twin mirrored), the Diagnostics table
+  gains E0215 in both twins, and the zh site page's diagnostics table
+  catches up on the E0213/E0214 rows it was missing.
 - **The language server learns the struct-update surface and the impl
   interior** — struct-literal field completions offer exactly the
   struct's not-yet-provided fields (types in the detail line, doc

@@ -164,9 +164,10 @@ describe("built website", () => {
       // heart (64-heart-svg) joins it. 64 -> 70: the round-2 std-showcase
       // lane adds six cards, 68-bigint .. 73-bytesio-format. 70 -> 71: the
       // value-types lane's showcase (65-value-structs) joins the types
-      // group (65-67 belong to lanes in flight; the honest union is
-      // whatever examples/ holds when the suite runs).
-      "examples/index.html": 71,
+      // group. 71 -> 72: the fixed-array lane's showcase (74-fixed-arrays)
+      // joins the same group (65-67 belong to lanes in flight; the honest
+      // union is whatever examples/ holds when the suite runs).
+      "examples/index.html": 72,
       "interop/index.html": 3,
     };
 
@@ -542,16 +543,16 @@ describe("built website", () => {
     const headingHash = createHash("sha256").update(enHeadings.join("\n")).digest("hex").slice(0, 16);
     assert.equal(
       headingHash,
-      // 93296eeea0a55297: the 43 headings of spec/overview.md — the 42 the
-      // previous pin carried, with the value-types lane's re-titling: the
-      // data-layout trio's first ship flipped its subsection from
-      // "Value types: `value struct` (designed, not yet shipped)" to
-      // "Value types: `value struct`" (the other three designed-not-shipped
+      // 9c2ae71b828d117b: the 42 headings of spec/overview.md — the count the
+      // previous pin carried, with the fixed-array lane's re-titling: the
+      // data-layout trio's second ship flipped its subsection from
+      // "Fixed-size arrays: `[T; N]` (designed, not yet shipped)" to
+      // "Fixed-size arrays: `[T; N]`" (the two remaining designed-not-shipped
       // headings keep their parenthetical). The zh twin mirrors the heading
-      // 1:1; parity re-measured 43=43 over the union. When the English
+      // 1:1; parity re-measured 42=42 over the union. When the English
       // headings change, this fails with the full list below — update
       // spec/zh/overview.md to match, then re-pin the hash.
-      "a74055963c10f4f1",
+      "9c2ae71b828d117b",
       `spec/overview.md's headings changed — sync spec/zh/overview.md against:\n${enHeadings.join("\n")}`,
     );
 

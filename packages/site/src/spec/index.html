@@ -1662,7 +1662,7 @@ fn main() -> i32 {
               Inside a block each family holds one code, allocated contiguously: the next new
               family takes the next unallocated number in its block, and numbers are never reused
               or skipped, so a block stays gap-free. The checker block is fully allocated through
-              <code>E0214</code>, and the next checker family takes the next number after the
+              <code>E0215</code>, and the next checker family takes the next number after the
               highest allocated one.
             </li>
             <li>
@@ -1833,7 +1833,13 @@ fn main() -> i32 {
                   <th scope="row"><code>E0214</code></th>
                   <td>type checker</td>
                   <td>value-type placements</td>
-                  <td>a <code>value struct</code> used where an inline group of wasm locals cannot travel — a function's return type, a closure capture, a <code>dyn Trait</code> box, an <code>Array</code>/<code>Map</code>/<code>Set</code> element or key, an enum payload (Option/Result included), <code>weak[T]</code>, the <code>pub fn</code> export or <code>extern</code> boundary — or a value-struct declaration breaking the eligibility law (a heap-typed field, self-containment, a generic instantiation at a heap argument); each diagnostic names its carrier and the workaround</td>
+                  <td>a <code>value struct</code> — or a fixed array, the same inline-group family — used where an inline group of wasm locals cannot travel — a function's return type, a closure capture, a <code>dyn Trait</code> box, an <code>Array</code>/<code>Map</code>/<code>Set</code> element or key, an enum payload (Option/Result included), <code>weak[T]</code>, the <code>pub fn</code> export or <code>extern</code> boundary — or a declaration breaking the eligibility law (a heap-typed field or element, self-containment, a generic instantiation at a heap argument, <code>[T; 0]</code>); each diagnostic names its carrier and the workaround</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>E0215</code></th>
+                  <td>type checker</td>
+                  <td>fixed-array indexing</td>
+                  <td>a fixed array indexed by anything but a compile-time integer literal in <code>0..N</code>: an out-of-range literal (the check is a compile-time law — there is no runtime bounds check behind the store and so no trap to recover from) or a non-literal index (a fixed array has no runtime indexing; the message names <code>for v in arr</code> and <code>arr.toArray()</code> as the carriers for iteration and computed positions) — on reads and element writes alike</td>
                 </tr>
                 <tr>
                   <th scope="row"><code>E0900</code></th>

@@ -1481,7 +1481,7 @@ fn main() -> i32 {
             </li>
             <li>
               块内每个族持有一个代码，连续分配：下一个新族取其块内下一个未分配的编号，
-              编号从不复用也从不跳过，因此块保持无间隙。检查器块到 <code>E0213</code> 已
+              编号从不复用也从不跳过，因此块保持无间隙。检查器块到 <code>E0215</code> 已
               全部分配，下一个检查器族取已分配最高编号之后的下一个编号。
             </li>
             <li>
@@ -1639,6 +1639,24 @@ fn main() -> i32 {
                   <td>项目驱动器</td>
                   <td>有歧义的导入</td>
                   <td>导入同时解析到一个本地文件与一个依赖的文件</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>E0213</code></th>
+                  <td>类型检查器</td>
+                  <td>构建特性开关</td>
+                  <td>调用本构建禁用的表面：<code>simd = false</code>（profile、<code>[build]</code> 段或宿主选项）在调用站点拒绝每个 SIMD 内建调用</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>E0214</code></th>
+                  <td>类型检查器</td>
+                  <td>值类型位置</td>
+                  <td><code>value struct</code>——或固定数组，同一内联组族——被用在内联 wasm 局部组无法前往的地方——函数返回类型、闭包捕获、<code>dyn Trait</code> 盒、<code>Array</code>/<code>Map</code>/<code>Set</code> 元素或键、枚举载荷（含 Option/Result）、<code>weak[T]</code>、<code>pub fn</code> 导出或 <code>extern</code> 边界——或声明违反资格法则（堆类型字段或元素、自包含、以堆实参的泛型实例化、<code>[T; 0]</code>）；每条诊断点名其载体与出路</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>E0215</code></th>
+                  <td>类型检查器</td>
+                  <td>固定数组下标</td>
+                  <td>固定数组被编译期整数字面量 <code>0..N</code> 之外的东西索引：越界字面量（该检查是编译期法则——存储背后没有运行时边界检查，因此没有可从中恢复的陷阱）或非字面量下标（固定数组没有运行时下标；消息点名 <code>for v in arr</code> 与 <code>arr.toArray()</code> 作为迭代与计算位置的载体）——读与元素写一视同仁</td>
                 </tr>
                 <tr>
                   <th scope="row"><code>E0900</code></th>
