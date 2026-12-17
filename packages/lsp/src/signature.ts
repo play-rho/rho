@@ -134,7 +134,10 @@ function signaturesOfMethod(
  * The server's signature help: the analysis base — plain and qualified
  * callees, overloads all listed — plus the method calls this module
  * resolves. Null everywhere the base is null and the callee is not a
- * method.
+ * method. A method's help highlights the positional argument the caret
+ * sits in, the way the base highlights a plain call's: `self` stays out of
+ * the shown parameters (the impl blocks' entries), so the active parameter
+ * index counts the call's arguments directly, capped at the last slot.
  */
 export function signatureHelpAtWithMethods(doc: AnalysisDoc, position: LspPosition): SignatureHelp | null {
   const base = signatureHelpAt(doc, position);
@@ -147,5 +150,10 @@ export function signatureHelpAtWithMethods(doc: AnalysisDoc, position: LspPositi
   if (callee === "" || !callee.includes(".")) return null;
   const signatures = signaturesOfMethod(doc, callee.slice(callee.lastIndexOf(".") + 1), call.paren);
   if (signatures.length === 0) return null;
-  return { signatures, activeSignature: 0, activeParameter: 0 };
+  const help: SignatureHelp = { signatures, activeSignature: 0 };
+  const parameterCount = signatures[0]!.parameters?.length ?? 0;
+  if (parameterCount > 0) {
+    help.activeParameter = Math.min(call.argIndex, parameterCount - 1);
+  }
+  return help;
 }
