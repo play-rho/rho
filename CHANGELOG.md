@@ -2390,6 +2390,65 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   and notes are bilingual. The nav gains the benchmarks entry on every page,
   and the site tests pin both pages' tables to bench.json cell for cell.
 
+- **the showcase survey's std-ergonomics rows land as std work** — survey
+  rows 7 and 8, both hit by the mathpaper typesetter, become real std
+  surface, and the emitter that motivated them retires its hand-rolled
+  spelling.
+- **std/text's character predicates take `char`** (text 1.4.0 -> 1.5.0,
+  breaking — the signature change rides the minor under the 0.x law,
+  nothing is published yet): `isAsciiDigit`, `isAsciiHex` and
+  `isAsciiWhitespace` now accept the character itself, where they took
+  `i32` code points and pushed every char-based caller into `as i32`
+  casts or hand-rolled range checks; `isAsciiAlpha` joins them (the
+  command-name alphabet test the same callers hand-rolled). The signature
+  law is spelled in the module header: a predicate is character-shaped
+  and takes the `char`; the one i32 spelling std keeps is
+  `std/hex::digitVal`, deliberately — it is a decimal-value table lookup
+  (a character code in, a number out), not a predicate. Byte-level
+  scanners (std/json's walks, demo/rholex) convert their peeked byte at
+  the interpretation point with `c as byte as char`: the Latin-1 law puts
+  every byte 0..=255 on its own code point, and EOF spelled -1 rides the
+  low 8 bits onto U+00FF, a non-member of every accepted set, so every
+  documented answer survives the conversion. Adopted across the corpus:
+  std/json (10 call sites), demo/rholex (20), showcase/mathpaper's parser
+  (the digit runs and the `isLetter` helper are `isAsciiDigit`/
+  `isAsciiAlpha` now — five hand-rolled range checks retired). The
+  std suite's boundary pins (`dg=`/`hx=`/`ws=` lines) keep their digits
+  and gain the `al=` alpha line plus the EOF-ride case on every line.
+  The claimcheck probe `std-law/char-predicates-byte-ride` pins the
+  conversion law end to end through the real pipeline: one Bytes walked
+  through the accepted sets and the boundary characters either side (a
+  genuine 0xFF byte among them — indistinguishable from the EOF ride
+  after conversion, and in no accepted set either way), one position
+  past the end for the EOF itself, then the cast-free char path, all
+  leak-free.
+- **std/fmt::fixed(v, decimals)** (fmt 1.1.0 -> 1.2.0, additive): the
+  emitter's fixed-decimal form the survey registered as missing. Exactly
+  `decimals` digits after the point over the exact fixed path's
+  one-rounding digits (ties away from zero, bit-for-bit toFixed, the
+  shared 0..=27 domain), with the one law the fixed path deliberately
+  lacks — THE SNAP: a value whose ROUNDED magnitude is zero loses its
+  minus, so -0.001 at 2 decimals is "0.00", never "-0.00", while a tie at
+  the cut still rounds away first (-0.5 at 0 decimals is "-1") and IEEE
+  -0.0 stays unsigned. No Spec rides along (an emitter's bytes want no
+  width, no plus, no padding); nan/inf/-inf print bare, and the honest
+  fixed form keeps no exponential cutoff at 1e21. `fmt::f64` itself is
+  untouched — its "-0.00" spelling IS toFixed's, pinned bit-for-bit.
+  showcase/mathpaper's renderer adopts it: the hand-rolled
+  integer-hundredths `fmtP` is deleted and every coordinate prints
+  through `fmt::fixed(v, 2)`, with the golden SVG pinned byte-for-byte
+  and the two pipeline SVG CRC-32s unchanged — the proof the exact
+  one-rounding digits are equivalent to the old scaled-integer rounding
+  on the emitter's whole domain. Host twins: fmt_api pins the snap
+  spellings, and the seeded toFixed grid drives `fixed` against a
+  snapped-toFixed JS twin (the same grid builder, the snap exercised and
+  asserted). The claimcheck probe `std-law/fmt-fixed-snap-law` pins the
+  whole law through the real pipeline — the divergence pair side by side
+  (f64's "-0.00" next to fixed's snapped "0.00"), the tie at the cut
+  rounding away before the snap, the unsigned zeros, the carry, the
+  cutoff-free 1e21 form, the clamped 27-decimal top, and the bare
+  specials — leak-free.
+
 ### Changed
 
 - **`Bytes` concatenation refuses with the path named** — the checker's

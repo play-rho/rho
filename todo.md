@@ -1255,6 +1255,30 @@ combinator row (mapErr carried the `\frac`/`\sqrt` refusal renaming cleanly,
 showcase/mathpaper/parse.rho:484-493); row 7's `mut self` (the layout joins
 rebuild item arrays because enum payloads cannot be appended in place).
 
+DISPOSITIONS (the std lane, 2026-12-18):
+- Row 7 LANDED: the ASCII predicates take `char` now — `isAsciiDigit` /
+  `isAsciiAlpha` (new) / `isAsciiHex` / `isAsciiWhitespace`
+  (std/text 1.4.0 -> 1.5.0, break riding the minor pre-publication;
+  `std/hex::digitVal` keeps its i32 spelling on purpose: a decimal-value
+  lookup, not a predicate). Byte scanners convert at the interpretation
+  point with `c as byte as char` (EOF -1 lands on U+00FF, in no accepted
+  set). Adopted: std/json, demo/rholex, and mathpaper's own parser — the
+  five hand-rolled range checks and `isLetter` are the std predicates now.
+- Row 8 LANDED: `fmt::fixed(v, decimals)` — the exact one-rounding digits
+  of the fixed path with the -0 snap spelled as law (fmt 1.1.0 -> 1.2.0,
+  additive; `fmt::f64` untouched — its "-0.00" IS toFixed, pinned
+  bit-for-bit). mathpaper's renderer deleted the hand-rolled
+  integer-hundredths `fmtP` and prints every coordinate through
+  `fmt::fixed(v, 2)`; the golden SVG stays byte-identical and both
+  pipeline SVG CRC-32 pins are unchanged — the equivalence proof.
+- Other fmt friction swept from the same pass (NOT fixed, for the table):
+  `fmt::f64`/`fixed` pull std/bigint in through the exact rounding core,
+  so a purely integer-formatting emitter still pays the module graph (the
+  site bundles it anyway; noted, no ask); no thousands grouping and no
+  per-significand notation exist (the emitters don't want them yet);
+  `Spec.prec` doubling as string truncation stays the documented
+  divergence. Nothing else emitter-shaped surfaced beyond rows 7 and 8.
+
 Positive notes from the same pass, on the record: `?` plus `mapErr` kept the
 recursive-descent parser flat (the whole error propagation is five `?` and two
 `mapErr`s); struct update (`St { i: st.i + 1, ..st }`) made the state-passing

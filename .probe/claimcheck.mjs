@@ -4215,6 +4215,106 @@ fn main() -> i32 {
 }
 `, "", 0],
 
+  // std/fmt 1.2's emitter form: fixed(v, decimals) — the exact fixed
+  // path's digits with THE SNAP, the law the mathpaper emitter adopted
+  // in place of its hand-rolled integer-hundredths formatter. The probe
+  // pins the divergence pair side by side (f64's fixed path keeps
+  // toFixed's minus over a rounded zero, fixed snaps it), the tie at
+  // the cut rounding away BEFORE the snap, the unsigned zeros, the
+  // carry, the missing 1e21 exponential cutoff, the clamped 27-decimal
+  // top, and the bare specials — every spelling byte-exact, leak-free.
+  ["std-law/fmt-fixed-snap-law", "STDDEP " + `import "std/fmt";
+
+fn main() -> i32 {
+  let mut f = fmt::spec();
+  f.prec = 2;
+  println(fmt::f64(0 - 0.001, f));
+  println(fmt::fixed(0 - 0.001, 2));
+  println(fmt::f64(0 - 1.5, f));
+  println(fmt::fixed(0 - 1.5, 2));
+  println(fmt::fixed(0 - 0.5, 0));
+  println(fmt::fixed(0 - 0.4, 0));
+  println(fmt::fixed(0.0, 2));
+  println(fmt::fixed(0.0 * -1.0, 2));
+  println(fmt::fixed(1234.5678, 2));
+  println(fmt::fixed(1e21, 2));
+  println(fmt::fixed(3.14159, 0));
+  println(fmt::fixed(0.5, 27));
+  println(fmt::fixed(0.0 / 0.0, 2));
+  println(fmt::fixed(1.0 / 0.0, 2));
+  println(fmt::fixed(-1.0 / 0.0, 2));
+  0
+}
+`, "-0.00\n0.00\n-1.50\n-1.50\n-1\n0\n0.00\n0.00\n1234.57\n1000000000000000000000.00\n3\n0.500000000000000000000000000\nnan\ninf\n-inf\n", 0],
+
+  // std/text 1.5's signature law, end to end: the ASCII predicates take
+  // `char`, and the byte-scanner shape std/json and demo/rholex use
+  // converts each peeked byte at the interpretation point with
+  // `c as byte as char` — the Latin-1 ride that puts every byte 0..=255
+  // on its own code point and lands EOF (-1) on U+00FF. The probe walks
+  // one Bytes through the accepted sets AND the boundary characters
+  // either side (including a genuine 0xFF byte: indistinguishable from
+  // the EOF ride after conversion, and in no accepted set either way),
+  // reads one position past the end for the EOF itself, and then the
+  // cast-free char path a string's own characters hand over. Every
+  // documented answer pinned bit-exactly, leak-free.
+  ["std-law/char-predicates-byte-ride", "STDDEP " + `import "std/text";
+import "std/bytesio";
+
+fn main() -> i32 {
+  // '0' '9' ':' '/' 'a' 'A' \` 0xFF '_' '{' '[' '@' 'G'
+  // \\t \\n \\r ' ' \\v \\f — then one past the end: the EOF ride.
+  let b = Bytes.new();
+  b.push(0x30);
+  b.push(0x39);
+  b.push(0x3A);
+  b.push(0x2F);
+  b.push(0x61);
+  b.push(0x41);
+  b.push(0x60);
+  b.push(0xFF);
+  b.push(0x5F);
+  b.push(0x7B);
+  b.push(0x5B);
+  b.push(0x40);
+  b.push(0x47);
+  b.push(0x09);
+  b.push(0x0A);
+  b.push(0x0D);
+  b.push(0x20);
+  b.push(0x0B);
+  b.push(0x0C);
+  let mut dg = "";
+  let mut al = "";
+  let mut hx = "";
+  let mut ws = "";
+  let mut i = 0;
+  while i <= b.len() {
+    let c = bytesio::peek(b, i) as byte as char;
+    if text::isAsciiDigit(c) { dg += "1"; } else { dg += "0"; }
+    if text::isAsciiAlpha(c) { al += "1"; } else { al += "0"; }
+    if text::isAsciiHex(c) { hx += "1"; } else { hx += "0"; }
+    if text::isAsciiWhitespace(c) { ws += "1"; } else { ws += "0"; }
+    i += 1;
+  }
+  println("dg=\${dg}");
+  println("al=\${al}");
+  println("hx=\${hx}");
+  println("ws=\${ws}");
+  // The cast-free char path: a string's characters are already chars,
+  // no conversion at the call — and the non-ASCII 'é' answers 0.
+  let mut sd = "";
+  let mut sa = "";
+  for c in "a9:Aé" {
+    if text::isAsciiDigit(c) { sd += "1"; } else { sd += "0"; }
+    if text::isAsciiAlpha(c) { sa += "1"; } else { sa += "0"; }
+  }
+  println("cs dg=\${sd}");
+  println("cs al=\${sa}");
+  0
+}
+`, "dg=11000000000000000000\nal=00001100000010000000\nhx=11001100000000000000\nws=00000000000001111000\ncs dg=01000\ncs al=10010\n", 0],
+
   // showcase/mathpaper — the LaTeX-math-subset typesetter: the pipeline
   // driver (golden parses + positioned refusals + the layout laws), the
   // byte-stable golden SVG, and the site formulas the landing page

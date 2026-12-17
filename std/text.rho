@@ -60,12 +60,24 @@
 // the width utf8Push answers is utf8Width's answer for the same code
 // point, and the drivers pin the two side by side so they cannot drift.
 //
-// ASCII predicates (isAsciiDigit / isAsciiHex / isAsciiWhitespace): the
-// i32 character tests the token grammars share (std/json, the rho lexer
-// itself). Their whitespace law is the FOUR layout characters — space,
-// \t, \n, \r — the set RFC 8259 and the language's own lexer skip
-// between tokens; it is deliberately NOT the trim family's six-character
-// rule above (\v and \f are ordinary bytes to those grammars).
+// ASCII predicates (isAsciiDigit / isAsciiAlpha / isAsciiHex /
+// isAsciiWhitespace): the character tests the token grammars share
+// (std/json, the rho lexer itself). THE SIGNATURE LAW: every predicate
+// takes a `char` — the character shape is the point, and a caller
+// holding a string's characters hands them over cast-free (`cs[i]`).
+// The one i32 spelling the module keeps is a caller's own: a BYTE-level
+// scanner (std/json and the lexer walk `bytesio::peek` bytes, EOF spelled
+// -1) converts at the interpretation point with `c as byte as char` —
+// the Latin-1 law puts every byte 0..=255 on its own code point, and -1
+// rides the low 8 bits onto U+00FF, a non-member of every accepted set,
+// so every documented answer survives the conversion. `std/hex::digitVal`
+// is the deliberately-kept i32 spelling: it is not a predicate but a
+// DECIMAL-VALUE table lookup (a character code in, a number out), the
+// shape bytes flow through naturally. The whitespace law is the FOUR
+// layout characters — space, \t, \n, \r — the set RFC 8259 and the
+// language's own lexer skip between tokens; it is deliberately NOT the
+// trim family's six-character rule above (\v and \f are ordinary bytes
+// to those grammars).
 //
 // Incremental decoding (utf8FeedNew / utf8FeedPush / utf8FeedFinish): a
 // byte-at-a-time RFC 3629 state machine for input that arrives in pieces (a
@@ -111,7 +123,7 @@
 // - No function ever traps. Empty inputs, empty separators and out-of-range
 //   indices each have a documented result below.
 // - Every function returns a NEW string; strings are immutable in rho.
-// version: 1.4.0
+// version: 1.5.0
 
 // The six ASCII whitespace characters, as a character test.
 fn isAsciiWs(c: char) -> bool {
@@ -119,28 +131,40 @@ fn isAsciiWs(c: char) -> bool {
   v == 0x20 || v >= 0x09 && v <= 0x0D
 }
 
-// Is `c` (as a character code) an ASCII digit, 0x30..=0x39? The i32
-// spelling of the test every token grammar shares: number literals in
-// std/json and in the rho lexer itself. Every other code point — the
-// characters either side of the range (`/`, `:`), non-ASCII, negatives —
+// Is `c` an ASCII digit, '0'..'9'? The test every token grammar shares:
+// number literals in std/json and in the rho lexer itself. Every other
+// character — the ones either side of the range (`/`, `:`), non-ASCII,
+// and a byte scanner's EOF converted through `as byte as char` (U+00FF) —
 // answers false.
-/// Is `c` (as a character code) an ASCII digit, 0x30..=0x39? The i32
-/// spelling of the test every token grammar shares; every other code
-/// point answers false.
-pub fn isAsciiDigit(c: i32) -> bool {
-  c >= 0x30 && c <= 0x39
+/// Is `c` an ASCII digit, '0'..'9'? The test every token grammar
+/// shares; every other character answers false.
+pub fn isAsciiDigit(c: char) -> bool {
+  c >= '0' && c <= '9'
 }
 
-// Is `c` an ASCII hex digit — 0-9, A-F (0x41..=0x46) or a-f (0x61..=0x66),
-// either case? The escape-sequence test std/json's \\uXXXX reader and the
-// language's \\x... literals share. The gap characters (`@` at 0x40, `G`
-// at 0x47, `` ` `` at 0x60, `g` at 0x67) answer false; the value of an
-// accepted digit is std/hex::digitVal's business.
+// Is `c` an ASCII letter, 'A'..'Z' or 'a'..'z'? The command-name and
+// identifier-alphabet test: a recursive-descent parser's letter run
+// (showcase/mathpaper's command dispatch) is the shape the row came
+// from. Every other character — digits included, an identifier law that
+// wants letters-only start sets spells the underscore separately —
+// answers false.
+/// Is `c` an ASCII letter, 'A'..'Z' or 'a'..'z'? The command-name and
+/// identifier-alphabet test; every other character answers false.
+pub fn isAsciiAlpha(c: char) -> bool {
+  c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
+}
+
+// Is `c` an ASCII hex digit — '0'..'9', 'A'..'F' or 'a'..'f', either
+// case? The escape-sequence test std/json's \\uXXXX reader and the
+// language's \\x... literals share. The gap characters ('@', 'G', '`',
+// 'g') answer false; the value of an accepted digit is
+// std/hex::digitVal's business (which keeps its i32 code spelling — a
+// value lookup, not a predicate).
 /// Is `c` an ASCII hex digit — 0-9, A-F or a-f, either case? The
 /// escape-sequence test std/json's \uXXXX reader and \x literals share;
 /// the accepted digit's VALUE is std/hex::digitVal's business.
-pub fn isAsciiHex(c: i32) -> bool {
-  isAsciiDigit(c) || c >= 0x41 && c <= 0x46 || c >= 0x61 && c <= 0x66
+pub fn isAsciiHex(c: char) -> bool {
+  isAsciiDigit(c) || c >= 'A' && c <= 'F' || c >= 'a' && c <= 'f'
 }
 
 // Is `c` one of the FOUR layout whitespace characters — space (0x20),
@@ -154,8 +178,8 @@ pub fn isAsciiHex(c: i32) -> bool {
 /// Is `c` one of the FOUR layout whitespace characters — space, \t, \n,
 /// \r? The set token grammars skip between tokens (RFC 8259, the rho
 /// lexer). NOT the trim family's set: trim also strips \v and \f.
-pub fn isAsciiWhitespace(c: i32) -> bool {
-  c == 0x20 || c == 0x09 || c == 0x0A || c == 0x0D
+pub fn isAsciiWhitespace(c: char) -> bool {
+  c == ' ' || c == '\t' || c == '\n' || c == '\r'
 }
 
 // Does the char array `hay` contain the char array `pat` starting exactly at
