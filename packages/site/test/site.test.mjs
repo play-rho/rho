@@ -5,6 +5,7 @@ import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { gzipSync } from "node:zlib";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import * as compiler from "@play-rho/compiler";
 import { listExamples } from "../../../tools/examples.mjs";
 import { findBrowser, launchBrowser } from "./browser.mjs";
 import { startStaticServer } from "../serve.mjs";
@@ -170,10 +171,10 @@ describe("built website", () => {
       // 72 -> 73: the fixed-array lane's showcase (74-fixed-arrays)
       // joins the same group. 73 -> 74: the geom round-2 lane's showcase
       // (67-arc-dial) joins the stdlib group beside 64-heart-svg.
-      // 74 -> 75: the slices lane's showcase (75-slices) joins the
-      // gallery. 75 -> 76: the mut-self lane's showcase (76-counter)
-      // joins it.
-      // types group beside 74-fixed-arrays.
+      // 74 -> 75: the slices lane's showcase (75-slices) joins the types
+      // group beside 74-fixed-arrays. 76 goes to the sugar2 lane's
+      // loop-consts at master, so the mut-self lane's showcase joins as
+      // 77-counter (the number ledger stays gap-free).
       "examples/index.html": 76,
       "interop/index.html": 3,
     };
@@ -543,16 +544,17 @@ describe("built website", () => {
     const headingHash = createHash("sha256").update(enHeadings.join("\n")).digest("hex").slice(0, 16);
     assert.equal(
       headingHash,
-      // 09324e9b0270e58f: the 42 headings of spec/overview.md — the count the
-      // previous pin carried, with the mut-self lane's landing: its subsection
-      // flipped from "Mutating methods: `mut self` (designed, not yet
-      // shipped)" to "Mutating methods: `mut self`" (the last remaining
-      // designed-not-shipped heading, Slices, keeps its parenthetical). The
-      // zh twin mirrors the heading
-      // 1:1; parity re-measured 42=42 over the union. When the English
-      // headings change, this fails with the full list below — update
-      // spec/zh/overview.md to match, then re-pin the hash.
-      "09324e9b0270e58f",
+      // ed56550f24c490c7: the 42 headings of spec/overview.md — the count
+      // every pin in this chain carried, with BOTH data-layout landings'
+      // re-titlings: the slice lane flipped its subsection from
+      // "Slices (designed, not yet shipped)" to "Slices" and the mut-self
+      // lane flipped "Mutating methods: `mut self` (designed, not yet
+      // shipped)" to "Mutating methods: `mut self`" — the trio is fully
+      // LANDED, no designed-not-shipped heading remains. The zh twin
+      // mirrors the headings 1:1; parity re-measured 42=42 over the union.
+      // When the English headings change, this fails with the full list
+      // below — update spec/zh/overview.md to match, then re-pin the hash.
+      "ed56550f24c490c7",
       `spec/overview.md's headings changed — sync spec/zh/overview.md against:\n${enHeadings.join("\n")}`,
     );
 
@@ -808,7 +810,20 @@ describe("built website", () => {
       assert.ok(entry !== undefined, `no search entry for the std/${unit} unit page`);
       assert.ok(entry.t.includes(unit), `the std/${unit} entry's title lost the unit's name`);
       assert.equal(entry.p, "Std", `the std/${unit} entry carries the wrong page label`);
+      // One entry per documented item: every pub fn's anchor is searchable.
+      const source = readFileSync(join(SITE, "..", "..", "std", `${unit}.rho`), "utf8");
+      for (const [, name] of source.matchAll(/^pub fn ([A-Za-z_][A-Za-z0-9_]*)(?=[[(])/gm)) {
+        const fnEntry = byUrl.get(`std/${unit}/#fn-${name}`);
+        assert.ok(fnEntry !== undefined, `no search entry for std/${unit}'s fn ${name}`);
+        assert.equal(fnEntry.t, name, `std/${unit}'s fn ${name} entry drifted from its name`);
+        assert.equal(fnEntry.p, "Std", `std/${unit}'s fn ${name} entry carries the wrong page label`);
+      }
     }
+    // One impl-block entry, spelled the way the source spells the heading
+    // (bitset is the unit that carries impl blocks).
+    const bitsetImpls = entries.filter((entry) => entry.u.startsWith("std/bitset/#impl-"));
+    assert.ok(bitsetImpls.length > 0, "std/bitset's impl blocks are not searchable");
+    assert.match(bitsetImpls[0].t, /^impl /, "the impl entry's title is not the impl heading");
     // One entry per example in the gallery: the title lands on the example.
     const gallery = readFileSync(join(DIST, "examples/index.html"), "utf8");
     const titles = [...gallery.matchAll(/<h3[^>]*data-example-title="([^"]+)"[^>]*>([\s\S]*?)<\/h3>/g)];
@@ -1015,17 +1030,20 @@ describe("built website", () => {
     }
   });
 
-  it("the landing stays short: four sections, and the tooling lives on the guide", () => {
+  it("the landing stays short: five sections, and the tooling lives on the guide", () => {
     // NAV2's landing trim: hero, tour, numbers, install — the deep sections
     // belong to the pages that own them. The pin keeps the page from
-    // regrowing section by section.
+    // regrowing section by section. The one deliberate addition since the
+    // trim: the showcase section, whose six formulas are build-time data
+    // from showcase/mathpaper (the anti-stale pin below), not hand-grown
+    // prose.
     const home = readFileSync(join(DIST, "index.html"), "utf8");
     const main = /<main[^>]*>([\s\S]*)<\/main>/.exec(home)[1];
     const sections = [...main.matchAll(/<section class="[^"]*"(?: id="([a-z]+)")?>/g)].map((m) => m[1]);
     assert.deepEqual(
       sections,
-      [undefined, "tour", "numbers", "install"], // the hero carries no id
-      "the landing regrew a section: hero, tour, numbers and install are the whole page",
+      [undefined, "tour", "showcase", "numbers", "install"], // the hero carries no id
+      "the landing regrew a section: hero, tour, showcase, numbers and install are the whole page",
     );
     // The language-ideas grid's signpost survives on the tour's head.
     assert.ok(
@@ -1117,10 +1135,13 @@ describe("built website", () => {
   it("the std unit pages exist, are generated from the real sources, and carry no GitHub links", () => {
     // Every unit of std/ prerenders to its own page, generated by rho doc's
     // generator at build time: one anchored entry per pub fn the source
-    // declares (with its signature), the doc comments rendered, and the
-    // unit's complete source in the collapsible panel. The generated body
-    // never links out of the site — a unit's source is read here, not on
-    // GitHub.
+    // declares (with its signature, syntax-colored like the code cards, so
+    // the checks read tag-stripped text), the doc comments rendered with
+    // their backtick code spans as real <code> elements, the unit's
+    // declared version, and the unit's complete source in the collapsible
+    // panel. The generated body never links out of the site — a unit's
+    // source is read here, not on GitHub.
+    const versions = new Map();
     for (const unit of STD_UNITS) {
       const html = readFileSync(join(DIST, "std", unit, "index.html"), "utf8");
       assert.match(
@@ -1129,6 +1150,15 @@ describe("built website", () => {
         `std/${unit}'s page has its own title`,
       );
       const source = readFileSync(join(SITE, "..", "..", "std", `${unit}.rho`), "utf8");
+      const version = /^\/\/ version: (\d+\.\d+\.\d+)$/m.exec(source)?.[1];
+      assert.ok(version !== undefined, `std/${unit}.rho carries no version line`);
+      versions.set(unit, version);
+      // The version the source declares is the version the page shows.
+      assert.ok(
+        html.includes(`<b>v${version}</b>`),
+        `std/${unit}'s page does not surface its declared version v${version}`,
+      );
+      const text = html.replace(/<[^>]+>/g, "");
       let fnCount = 0;
       for (const [, name] of source.matchAll(/^pub fn ([A-Za-z_][A-Za-z0-9_]*)(?=[[(])/gm)) {
         fnCount += 1;
@@ -1137,8 +1167,13 @@ describe("built website", () => {
           `std/${unit}'s page misses pub fn ${name}'s anchored entry`,
         );
         assert.ok(
-          html.includes(`pub fn ${name}(`) || html.includes(`pub fn ${name}[`),
+          text.includes(`pub fn ${name}(`) || text.includes(`pub fn ${name}[`),
           `std/${unit}'s page misses pub fn ${name}'s signature`,
+        );
+        // The toc's second level links every documented item.
+        assert.ok(
+          html.includes(`href="#fn-${name}"`),
+          `std/${unit}'s toc misses pub fn ${name}'s deep link`,
         );
       }
       assert.ok(html.includes('<details class="std-src">'), `std/${unit}'s page has no source panel`);
@@ -1162,15 +1197,31 @@ describe("built website", () => {
       assert.ok(!main.includes("github.com"), `std/${unit}'s generated body links GitHub`);
       assert.ok(!main.includes('href="http'), `std/${unit}'s generated body links off the site`);
       assert.ok(fnCount > 0 || html.includes("std-unit.nofns"), `std/${unit} documents no surface`);
+      // The doc renderer's law: a doc-comment paragraph never shows a raw
+      // backtick — paired spans became <code> elements.
+      for (const [, doc] of main.matchAll(/<p class="api-doc">([\s\S]*?)<\/p>/g)) {
+        assert.ok(!doc.includes("`"), `std/${unit} shows a raw backtick in a doc paragraph: ${doc.slice(0, 80)}`);
+      }
+      // Every documented item carries its deep-link affordance.
+      if (fnCount > 0) {
+        assert.ok(main.includes('class="api-anchor"'), `std/${unit}'s items lost their link affordances`);
+      }
     }
-    // The index links every unit's page, relatively, and nothing on it
+    // The index links every unit's page, shows each unit's version on its
+    // card, groups the cards into labeled sections, and nothing on it
     // links GitHub either.
-    const index = /<main[^>]*>([\s\S]*?)<\/main>/.exec(
-      readFileSync(join(DIST, "std", "index.html"), "utf8"),
-    )[1];
+    const indexHtml = readFileSync(join(DIST, "std", "index.html"), "utf8");
+    const index = /<main[^>]*>([\s\S]*?)<\/main>/.exec(indexHtml)[1];
     for (const unit of STD_UNITS) {
       assert.ok(index.includes(`href="${unit}/"`), `the std index misses the ${unit} card's link`);
+      assert.ok(
+        index.includes(`v${versions.get(unit)}`),
+        `the std index's ${unit} card misses its version`,
+      );
     }
+    const groupCount = [...index.matchAll(/class="std-group-label"/g)].length;
+    const labelCount = [...index.matchAll(/data-i18n="std\.group\./g)].length;
+    assert.ok(groupCount === labelCount && groupCount >= 7, `the std index lost its unit groups (${groupCount})`);
     assert.ok(!index.includes("github.com"), "the std index links GitHub");
   });
 
@@ -1238,6 +1289,87 @@ describe("built website", () => {
         `${name}: the bench page's kernel cells drifted from bench.json`,
       );
     }
+  it("the landing math showcase embeds exactly what the typesetter renders", async () => {
+    // The anti-stale pin for the showcase section: re-run the mathpaper
+    // site driver here, through the same real pipeline prepare.mjs used,
+    // and demand the built cards match byte for byte — the page cannot
+    // ship a formula the repository's typesetter does not draw.
+    const driver = join(SITE, "..", "..", "showcase", "mathpaper", "tests", "site_formulas.rho");
+    const project = compiler.compileProject(readFileSync(driver, "utf8"), {
+      path: driver,
+      scopes: [
+        {
+          dir: join(SITE, "..", "..", "showcase", "mathpaper", "tests"),
+          dependencies: [
+            { name: "std", root: join(SITE, "..", "..", "std") },
+            { name: "mp", root: join(SITE, "..", "..", "showcase", "mathpaper") },
+          ],
+        },
+      ],
+      resolve: (p, importingFile) => {
+        const target = p.startsWith("/") ? p : join(importingFile, "..", p);
+        try {
+          return readFileSync(target, "utf8");
+        } catch {
+          return null;
+        }
+      },
+    });
+    assert.equal(project.result.ok, true, "the mathpaper site driver compiles");
+    const out = { text: "" };
+    const instance = await compiler.instantiateRho(project.result.wasm.slice(), (chunk) => {
+      out.text += chunk;
+    });
+    assert.equal(instance.exports.main(), 0, "the mathpaper site driver passes");
+    assert.equal(instance.exports.__rho_live_objects(), 0, "the mathpaper site driver is leak-free");
+    const lines = out.text.split("\n");
+    if (lines[lines.length - 1] === "") lines.pop();
+    const sources = [];
+    const svgs = [];
+    for (let i = 0; i + 1 < lines.length; i += 2) {
+      assert.ok(lines[i].startsWith("@@"), `line ${i + 1} is a @@ marker`);
+      assert.ok(lines[i + 1].startsWith('<svg xmlns="http://www.w3.org/2000/svg"'), `line ${i + 2} is a standalone svg`);
+      sources.push(lines[i].slice(2));
+      svgs.push(lines[i + 1]);
+    }
+    assert.equal(sources.length, 6, "the driver renders six formulas");
+
+    const home = readFileSync(join(DIST, "index.html"), "utf8");
+    const cards = [
+      ...home.matchAll(
+        /<figure class="math-card">\s*<div class="math-card-svg">([\s\S]*?)<\/div>\s*<figcaption><code>([\s\S]*?)<\/code><\/figcaption>\s*<\/figure>/g,
+      ),
+    ];
+    assert.equal(cards.length, 6, "the landing carries the six showcase cards");
+    assert.deepEqual(
+      cards.map((card) => card[1]),
+      svgs,
+      "every embedded snippet is byte-identical to a fresh render",
+    );
+    assert.deepEqual(
+      cards.map((card) => card[2].replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&amp;", "&")),
+      sources,
+      "every caption names its formula",
+    );
+    // The generated data ships as markup, not as a leftover marker, and
+    // the snippets are honest paths (the typesetter never emits <text>).
+    assert.ok(!home.includes("<!-- @math"), "no unexpanded @math marker may survive the build");
+    for (const svg of svgs) {
+      assert.ok(!svg.includes("<text"), "the typesetter must never emit <text>");
+      assert.ok(svg.includes("<path"), "the formulas are stroke paths");
+    }
+    // The section's copy is bilingual: every key the markup references
+    // exists in both layers.
+    for (const key of ["math.eyebrow", "math.title", "math.lede", "math.note"]) {
+      for (const lang of ["en", "zh"]) {
+        assert.ok(
+          typeof LANDING_COPY[lang][key] === "string" && LANDING_COPY[lang][key].length > 0,
+          `the landing copy carries ${key} in ${lang}`,
+        );
+      }
+    }
+  });
+
     for (const [, name, row] of [...page.matchAll(/<tr data-bench-startup="([a-z0-9]+)">([\s\S]*?)<\/tr>/g)]) {
       const cells = [...row.matchAll(/<td class="num">([^<]*)<\/td>/g)].map((m) => m[1]);
       const kernel = kernels[name];
@@ -1461,9 +1593,13 @@ describe("built website", () => {
     // 18.74, inflate 18.65, json 18.52, math 17.75. 312.49 with geom
     // (15.8) and svg (9.3) joining the reference. 327.06 after round 2 —
     // the arcs and the stroking surface join both units' sources and doc
-    // sections (geom 23.14 now the heaviest, then nn 22.79, svg 15.93).
-    // (Tripwire ceilings, not goals — see the byte-law note at the top of
-    // this block.)
+    // sections (geom 23.14 then the heaviest, then nn 22.79, svg 15.93).
+    // 330.49 with the enriched reference (syntax-colored signatures through
+    // the code-card highlighter, the toc's per-item deep links, doc runs
+    // split into paragraphs with their code spans, the declared version
+    // line). 340 -> 370: the merged tree of the enriched reference plus
+    // round-2 geom/svg measures 363.58 (tripwire ceilings, not goals —
+    // the byte-law note at the top of this block; recorded, not chased).
     const unitChunks = new Map();
     let unitChunkTotal = 0;
     for (const name of readdirSync(assets)) {
@@ -1484,7 +1620,7 @@ describe("built website", () => {
     // for the merged 37-unit tree — byte ceilings are tripwires per the
     // owner's no-byte-chasing law; the number is recorded, not chased).
     assert.ok(
-      unitChunkTotal < 350,
+      unitChunkTotal < 370,
       `the std unit chunks grew past their budget (${unitChunkTotal.toFixed(2)})`,
     );
     for (const [unit, ceiling] of [
@@ -1709,8 +1845,11 @@ describe("built website", () => {
     // 16 -> 20: the 34 std units' generated pages join (a page entry and
     // its section entries each — a unit's name lands on the unit's own
     // page now, not the std index's section anchor), 19.49 measured.
+    // 20 -> 32 -> 64: one entry per documented item joins — every pub fn,
+    // type and impl block of all 36 units is searchable by name and lands
+    // on its own anchor (51.63 measured with them).
     const searchIndex = gzipSync(readFileSync(join(DIST, "search-index.json"))).length / 1024;
-    assert.ok(searchIndex < 32, `search-index.json grew past its budget (${searchIndex.toFixed(2)})`);
+    assert.ok(searchIndex < 64, `search-index.json grew past its budget (${searchIndex.toFixed(2)})`);
     // The stylesheet: one file for every page. (The stdin strip and the
     // media view styles joined it; 12.9 measured — no ceiling move.)
     // 13 -> 13.5: the /bench page's machine-record and method-block styles
@@ -1923,10 +2062,11 @@ describe("website in a real browser", () => {
       for (const tagline of zhTaglines) {
         assert.match(tagline, /\p{Script=Han}/u, `a unit tagline stayed English: ${tagline}`);
       }
-      // The page's own prose swaps too.
+      // The page's own prose swaps too (the lede names no unit count — the
+      // cards are the count, and a new unit must not stale the prose).
       assert.match(
         await page.evaluate("document.querySelector('.page-head .lede').textContent"),
-        /37 个/,
+        /生产级 rho 单元/,
         "the std page lede does not read Chinese",
       );
       await page.click(".lang-btn[data-lang-choice='en']");
@@ -1968,11 +2108,24 @@ describe("website in a real browser", () => {
         "the parse entry carries its doc comment",
       );
       // The sticky TOC anchors at the sections the page carries (json has
-      // functions and types, no impls; the source panel is always there).
+      // functions and types, no impls; the source panel is always there),
+      // and its second level links every documented item on the page, in
+      // the order the sections render them.
       const tocHrefs = await page.evaluate(
-        "[...document.querySelectorAll('.std-unit-toc a')].map((a) => a.getAttribute('href'))",
+        "[...document.querySelectorAll('.std-unit-toc .toc-group > a')].map((a) => a.getAttribute('href'))",
       );
       assert.deepEqual(tocHrefs, ["#functions", "#types", "#source"]);
+      const tocItemHrefs = await page.evaluate(
+        "[...document.querySelectorAll('.std-unit-toc .toc-items a')].map((a) => a.getAttribute('href'))",
+      );
+      const itemIds = await page.evaluate(
+        "[...document.querySelectorAll('.api-item')].map((item) => `#${item.id}`)",
+      );
+      assert.deepEqual(
+        tocItemHrefs,
+        itemIds,
+        "the toc's second level must link every documented item, in order",
+      );
       for (const id of ["functions", "types", "source"]) {
         assert.notEqual(
           await page.evaluate(`document.getElementById(${JSON.stringify(id)})`),
@@ -2288,15 +2441,16 @@ describe("website in a real browser", () => {
       // maps sections by index), so the page's leading entries change every
       // time a lane lands — pin the CURRENT lead, not a fixed entry, and
       // check the entries that matter anywhere in the region's text.
-      // (Leading Added entry as of the datalayout design landing: spec's
-      // data-layout trio designed; the sugar rows and the W0206 lint entry
-      // landed right behind it, so the region checks carry all three.)
+      // (Leading Added entry as of the mut-self landing: 可变方法落地
+      // prepends itself ahead of the trio design entry, which now renders
+      // second and is checked in the region below.)
       assert.match(
         await page.evaluate("document.querySelector('.release li').textContent"),
-        /spec：数据布局三件套完成设计——/,
+        /可变方法落地：fn bump\(mut self\)/,
         "the Unreleased lead entry renders in Chinese",
       );
       const zhRegion = await page.evaluate("document.querySelector('.release').textContent");
+      assert.match(zhRegion, /数据布局三件套完成设计/, "the data-layout trio design entry renders in Chinese");
       assert.match(zhRegion, /W0206：直接引用环/, "the cycle-lint entry renders in Chinese");
       // The mut-self pin reads the RENDERED region text: markdown backticks
       // become <code>, so textContent carries `mut self` without the ticks
@@ -2327,10 +2481,11 @@ describe("website in a real browser", () => {
       );
       assert.match(
         await page.evaluate("document.querySelector('.release li').textContent"),
-        /spec: the data-layout trio is designed/,
-        "the English body is restored (the lead entry as of the datalayout design landing)",
+        /mutating methods: fn bump\(mut self\) lands/,
+        "the English body is restored (the lead entry as of the mut-self landing)",
       );
       const enRegion = await page.evaluate("document.querySelector('.release').textContent");
+      assert.match(enRegion, /the data-layout trio is designed/, "the trio design entry is restored");
       assert.match(enRegion, /std\/geom \+ std\/svg: vector geometry/, "the geom+svg entry is restored");
       assert.match(enRegion, /W0206, the direct/, "the cycle-lint entry is restored");
       // Same rendered-text spelling as the zh pin above: the ticks render

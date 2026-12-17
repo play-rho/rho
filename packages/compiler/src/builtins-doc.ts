@@ -114,6 +114,13 @@ export const RHO_BUILTIN_TYPES: readonly BuiltinTypeInfo[] = [
       "Fixed-size inline array `[T; N]` — exactly N elements stored without a heap object (no allocation, no RC); indexes must be compile-time integer literals in 0..N-1 (E0215) and `for v in arr` iterates the elements in order.",
   },
   {
+    name: "Slice",
+    category: "builtin",
+    detail: "builtin type",
+    documentation:
+      "Borrowing view `Slice[T]` over an Array[T] or Bytes region — three scalar words (owner, start, len), no allocation; built by slicing `xs[start..end]`, element access `s[i]` traps out of range, `for v in s` iterates the window. A view never outlives the owner binding it borrows (E0216).",
+  },
+  {
     name: "Map",
     category: "builtin",
     detail: "builtin type",
@@ -441,6 +448,35 @@ export const FIXARRAY_METHODS: readonly BuiltinMethodSpec[] = [
     signature: "fn toArray() -> Array[T]",
     documentation:
       "Copy the fixed array's elements into a fresh heap Array (the element indexes were proven in range at compile time). The source array keeps its elements — the copy is independent.",
+  },
+];
+
+/**
+ * The slice method surface: the view's minimum vocabulary — `len()` (the
+ * window's own length), and the two unchecked hatches (they skip the
+ * slice's own check and nothing else). Element access is the `s[i]` sugar,
+ * extension is a re-slice (`s[a..b]`), and iteration is `for v in s` —
+ * none of those are methods, so the completion list shows exactly the
+ * three calls that exist.
+ */
+export const SLICE_METHODS: readonly BuiltinMethodSpec[] = [
+  {
+    name: "len",
+    signature: "fn len() -> i32",
+    documentation:
+      "Return the view's own window length — the third word of the slice, read as a plain group member (no runtime call). Growth of the owner after the view was taken does not change this number; the memory the window covers is live.",
+  },
+  {
+    name: "getUnchecked",
+    signature: "fn getUnchecked(index: i32) -> T",
+    documentation:
+      "Return the element at `index` with no view check emitted (the owner array's own header stays the truth about the region). Out of range the read is undefined within the sandbox; use it only where a proof the analysis cannot see holds.",
+  },
+  {
+    name: "setUnchecked",
+    signature: "fn setUnchecked(index: i32, value: T) -> unit",
+    documentation:
+      "Overwrite the element at `index` with no view check emitted (the owner array's own header stays the truth about the region). Out of range the write is undefined within the sandbox; use it only where a proof the analysis cannot see holds.",
   },
 ];
 
@@ -949,6 +985,7 @@ export const RHO_BUILTIN_METHODS: readonly BuiltinTypeDoc[] = [
   { type: "string", typeParams: [], methods: STRING_METHODS.map(resolveMethodDocs) },
   { type: "Array[T]", typeParams: ["T"], methods: ARRAY_METHODS.map(resolveMethodDocs) },
   { type: "[T; N]", typeParams: ["T"], methods: FIXARRAY_METHODS.map(resolveMethodDocs) },
+  { type: "Slice[T]", typeParams: ["T"], methods: SLICE_METHODS.map(resolveMethodDocs) },
   { type: "Bytes", typeParams: [], methods: BYTES_METHODS.map(resolveMethodDocs) },
   { type: "Map[K, V]", typeParams: ["K", "V"], methods: MAP_METHODS.map(resolveMethodDocs) },
   { type: "Set[T]", typeParams: ["T"], methods: SET_METHODS.map(resolveMethodDocs) },

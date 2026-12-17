@@ -584,6 +584,20 @@ function formatExpr(ctx: FormatContext, expr: Expr, level: number, parentPrec = 
           : formatExpr(ctx, expr.object, level);
       return `${obj}[${formatExpr(ctx, expr.index, level)}]`;
     }
+    case "SliceExpr": {
+      // Slicing is postfix like indexing, and the designed surface spells
+      // both bounds: `xs[start..end]`, no spaces around the `..` (the same
+      // range spelling every `for` loop prints). Only operands that re-parse
+      // differently without parentheses get them. A comment inside the
+      // brackets has no unit of its own here — like an interior comment in a
+      // binary operand list it leaves the printer no legal slot, and the
+      // ordinary never-lose-a-comment law returns the source untouched.
+      const obj =
+        expr.object.kind === "BinaryExpr" || expr.object.kind === "UnaryExpr"
+          ? `(${formatExpr(ctx, expr.object, level)})`
+          : formatExpr(ctx, expr.object, level);
+      return `${obj}[${formatExpr(ctx, expr.start, level)}..${formatExpr(ctx, expr.end, level)}]`;
+    }
     case "TryExpr": {
       const inner =
         expr.expr.kind === "BinaryExpr" || expr.expr.kind === "UnaryExpr"

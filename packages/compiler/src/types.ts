@@ -86,6 +86,23 @@ export interface StructDef {
    */
   fixArray?: { elem: RhoType; n: number };
   /**
+   * Present only on a slice type `Slice[T]`. A slice IS an inline group of
+   * exactly three i32 members — (owner, start, len), the borrowing view over
+   * an `Array[T]`/`Bytes` region — so the def is an anonymous VALUE struct
+   * (see `value`) with three fixed fields, and every group mechanism
+   * (`valueStructMembers`' flat member list, `flattenWasmParams`'s parameter
+   * ABI, the groupInit/groupGet/groupSet IR shapes, the emitter's slot
+   * expansion, plain member copies for assignment and argument passing)
+   * applies unchanged. Two occurrences of `Slice[T]` share one interned def
+   * (nominal identity). The element type rides here so the checker's
+   * element law and the lowerer's element reads never re-parse the name. No
+   * value of this type is ever a heap object, and no surface form can reach
+   * the def's field names: field access, struct literals and impls naming a
+   * slice are refused in the checker (the view's surface is creation,
+   * `len()`, element access, re-slicing and `for v in s` — nothing else).
+   */
+  slice?: { elem: RhoType };
+  /**
    * Lazy name -> field-index memo over `fields`, built on first lookup by
    * `structFieldIndex`. Struct literals used to rescan the field list per
    * written field, O(F^2) per literal; the memo keeps the common small struct
@@ -340,6 +357,32 @@ export interface FixArrayType extends StructType {
  */
 export function isFixArray(type: RhoType): type is FixArrayType {
   return type.kind === "struct" && type.def.fixArray !== undefined;
+}
+
+/**
+ * A slice type `Slice[T]` — the narrowed view `isSlice` guards to. It names
+ * exactly the structs whose def carries the `slice` marker, so the
+ * predicate's FALSE branch keeps plain structs (and every other kind) in
+ * the union. `SliceType` is a subtype of `StructType`, not a re-declaration
+ * — every group path works on it unchanged (`isValueStruct` answers true
+ * through the `value` flag, so the member list, the ABI flattening and the
+ * emitter's slot expansion already cover slices).
+ */
+export interface SliceType extends StructType {
+  def: StructDef & { slice: { elem: RhoType } };
+}
+
+/**
+ * Whether this is a slice type `Slice[T]` — the anonymous three-i32 value
+ * struct the `TypeContext.sliceType` interner builds (see `StructDef.slice`).
+ * Every group path answers for it through the `value` flag; this predicate
+ * is for the places that need the ELEMENT type (the checker's source law,
+ * element access, `for..in`'s element type, the access helpers' slot width)
+ * or the view's own laws (no fields, no construction, no closure captures,
+ * the move-and-outlives rules).
+ */
+export function isSlice(type: RhoType): type is SliceType {
+  return type.kind === "struct" && type.def.slice !== undefined;
 }
 
 /**
@@ -1029,6 +1072,47 @@ export class TypeContext {
     def.value = true;
     def.fixArray = { elem, n };
     const t: StructType = { kind: "struct", def };
+    this.named.set(key, t);
+    return t;
+  }
+
+  /**
+   * Intern a slice type `Slice[T]` — the borrowing three-i32 view (owner,
+   * start, len) over an `Array[T]` region (`Bytes` slices at `Slice[byte]`).
+   * The def is an anonymous VALUE struct with three fixed i32 fields, laid
+   * out by the ordinary `layoutStructFields` (members at offsets 0/4/8), so
+   * a slice value is three consecutive wasm locals everywhere: a binding, a
+   * parameter (the ABI flattens to three i32s per `flattenWasmParams`), a
+   * call operand, a plain member copy on assignment. The canonical instance
+   * is keyed by the printed spelling (`"Slice[i32]"`), so two occurrences of
+   * the same `Slice[T]` share one def and `typesEqual` stays nominal (same
+   * def) while agreeing with the structural spelling. The caller (the
+   * checker's type resolution) has already run the element law; the interner
+   * never sees a refused shape. The def takes a runtime type id like every
+   * def (harmless: nothing of this type is ever allocated or tagged — a
+   * slice is never a heap object).
+   */
+  sliceType(elem: RhoType): SliceType {
+    const key = `Slice[${typeName(elem)}]`;
+    const existing = this.named.get(key);
+    if (existing !== undefined && isSlice(existing)) {
+      return existing;
+    }
+    const typeId = this.nextTypeId++;
+    const zeroSpan: Span = { start: 0, end: 0 };
+    const def = layoutStructFields(
+      [
+        { name: "owner", type: this.i32, nameSpan: zeroSpan },
+        { name: "start", type: this.i32, nameSpan: zeroSpan },
+        { name: "len", type: this.i32, nameSpan: zeroSpan },
+      ],
+      typeId,
+    );
+    def.name = key;
+    def.nameSpan = zeroSpan;
+    def.value = true;
+    def.slice = { elem };
+    const t: SliceType = { kind: "struct", def: def as StructDef & { slice: { elem: RhoType } } };
     this.named.set(key, t);
     return t;
   }

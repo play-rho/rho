@@ -1191,11 +1191,20 @@ class RcInserter {
         }
 
         case "loadLocal": {
-          // A borrowed read (the receiver of a mut call): the destination
-          // holds a NON-OWNING copy of the source's pointer. Neither slot's
-          // state changes, nothing is dup'd, the destination never joins the
-          // frame's drop set — the temp is the call's borrowed argument.
-          if (instr.borrowed === true) {
+          // A borrowed read — a mut call's receiver or a slice view's
+          // owner word: the word is copied out without RC effect — no dup,
+          // no transfer, the destination never joins the frame's drop set.
+          // The source slot keeps its reference (dropped exactly once at
+          // its own scope end, so the object cannot die under the view);
+          // a heap destination records "borrowed" so the verifier balances
+          // it as alive-at-exit by design, a scalar destination stays
+          // untracked as ever.
+          if (instr.borrow === true) {
+            if (this.isHeapSlot(instr.src)) {
+              state.set(instr.dst, "borrowed");
+            } else {
+              this.initSlot(instr.dst, out, state, "owned");
+            }
             out.push(instr);
             break;
           }
@@ -1818,10 +1827,12 @@ class RcVerifier {
         }
 
         case "loadLocal": {
-          if (instr.borrowed === true) {
-            // The borrowed read survived rc-insert by design (the receiver of
-            // a mut call): the destination is a non-owning view of the source.
-            this.state.set(instr.dst, "borrowed");
+          if (instr.borrow === true) {
+            // A borrowed read survived rc-insert by design (a mut call's
+            // receiver or a slice view's owner word): the destination is a
+            // non-owning view of the source; a heap destination records
+            // "borrowed" so no drop is expected of it.
+            if (this.isHeapSlot(instr.src)) this.state.set(instr.dst, "borrowed");
             break;
           }
           if (this.isHeapSlot(instr.src)) {
@@ -1926,8 +1937,11 @@ class RcVerifier {
             }
           } else {
             // A borrowed receiver must currently hold a reference (the callee
-            // reads it), but the read does not consume the slot.
-            if (instr.borrowRecv === true && instr.args.length > 0) {
+            // reads it), but the read does not consume the slot. Heap
+            // receivers only: a slice element call's receiver is the view's
+            // owner WORD — a non-heap scalar temp holding a borrowed
+            // reference (no RC slot of its own, so nothing to require).
+            if (instr.borrowRecv === true && instr.args.length > 0 && this.isHeapSlot(instr.args[0]!)) {
               this.requireOwned(instr.args[0]!, "borrowed");
             }
             for (let a = instr.borrowRecv === true ? 1 : 0; a < instr.args.length; a++) {

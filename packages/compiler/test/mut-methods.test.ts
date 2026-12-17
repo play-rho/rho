@@ -292,7 +292,8 @@ describe("mut methods: the IR-level pins (two fewer RC ops)", () => {
       fn main() -> i32 { let mut c = Counter { n: 0, step: 1 }; c.bump(); return c.n; }
     `);
     assert.equal(checked.ok, true);
-    // Pre-RC IR: the receiver read must be a `borrowed` loadLocal, not an
+    // Pre-RC IR: the receiver read must be a borrowing loadLocal (`borrow`,
+    // the loadLocal flag's name since the slices lane's IR rename), not an
     // ordinary one (which rc-insert would turn into a dup), and the call
     // carries borrowRecv with the borrowed temp as its first argument.
     const pre = lowerModule(checked);
@@ -301,8 +302,8 @@ describe("mut methods: the IR-level pins (two fewer RC ops)", () => {
     let sawBorrowedLoad = false;
     let sawBorrowedCall = false;
     walk(main.body, (raw: unknown) => {
-      const ins = raw as { k: string; borrowed?: boolean; borrowRecv?: boolean; func?: string; src?: number; dst?: number; args?: number[] };
-      if (ins.k === "loadLocal" && ins.borrowed === true) sawBorrowedLoad = true;
+      const ins = raw as { k: string; borrow?: boolean; borrowRecv?: boolean; func?: string; src?: number; dst?: number; args?: number[] };
+      if (ins.k === "loadLocal" && ins.borrow === true) sawBorrowedLoad = true;
       if (ins.k === "call" && ins.func === "Counter__bump" && ins.borrowRecv === true) {
         sawBorrowedCall = true;
         assert.ok(ins.args !== undefined && ins.args.length === 1);

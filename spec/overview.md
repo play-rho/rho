@@ -302,8 +302,10 @@ checks.
 *Landed 2026-12-17 (the first ship of the data-layout trio; the compiler
 suite's value-struct pins and the claimcheck probe
 `valuestruct/copy-and-scope-law` hold the laws below). The second ship —
-fixed-size arrays — reuses this lane's group-local representation and
-parameter-ABI expansion; the slice section below completes the trio.*
+fixed-size arrays — and the third — slices — reuse this lane's
+group-local representation and parameter-ABI expansion: both landed as
+anonymous value structs with a marker (fixed arrays `[T; N]` with N
+element members, slices `Slice[T]` with the three view words).*
 
 A `value struct Name { ... }` is a user struct stored inline — no heap
 allocation, no RC header, no drop-stack entry — the recorded decision "Inline:
@@ -443,61 +445,127 @@ the refused placements above stay refused for the whole 0.1.x line, as do
 heap-typed elements (the disposal walk's per-element loop is the named
 prerequisite) and `[T; 0]`.
 
-### Slices (designed, not yet shipped)
+### Slices
 
-*Designed 2026-12-17; nothing in this section compiles today.*
+*Landed 2026-12-18 (the data-layout trio's third ship; the compiler suite's
+slice pins and the claimcheck probe `slices/view-no-alloc-outlives` hold the
+laws below, example `75-slices` runs the surface end to end).*
 
 A slice is a borrowing view over an `Array[T]` or `Bytes` region:
 `xs[start..end]` yields a `Slice[T]` (a slice of `Bytes` is `Slice[byte]`) at
 no per-element cost and no allocation. The representation is three `i32`
-locals — (owner, start, len) — a pure value that never lives on the heap, so
-the V128 placement refusal extends to it almost verbatim, with one addition:
-a slice may not be a function's return type (a callee's owner dies at return;
-reserved family E0216 names the law). Parameters are allowed — the caller's
-owner outlives the call by construction. The surface is the minimum the
-representation supports: creation, `len()` (the slice's own length — the
-element check below spells it `s.len`), element access, re-slicing, and
-`for v in s`.
+words — (owner, start, len) — built exactly like the trio's other two
+shapes: an anonymous VALUE struct with the marker (`slice: { elem }`,
+`Slice[T]` interned by its printed spelling), so every group mechanism is
+the value lane's own — one local per word, the parameter ABI flattening to
+three `i32`s, plain member copies for assignment and argument passing, and
+the emitter's slot expansion. A slice is never a heap object: `isHeap` is
+false, the RC pass sees nothing, and the leak counter counts nothing new.
+
+The surface is the minimum the representation supports: creation, `len()`
+(the view's own word — a group read, no call), element access `s[i]` /
+`s[i] = v`, re-slicing `s[a..b]`, `for v in s` (and `for i, v in s`), and
+the `getUnchecked`/`setUnchecked` spellings with their present meaning
+(they skip the slice's own check and nothing else). Slices expose no
+fields, take no user impls, and have no literal: `Slice[i32] { ... }`,
+`Slice.new()` and `impl Slice[i32]` are refused (E0216) — the view's
+spellings are the compiler's own.
+
+The source law: `xs` must name a BINDING of `Array[T]`, `Bytes` or
+`Slice[T]` — a view holds no reference of its own, so the owner must be a
+named binding whose scope the view lives inside. A call result, a field
+path (`self.data[a..b]`) or a literal has no such owner and is refused
+(E0216), the message naming the owning-snapshot workaround (`let xs =
+self.data;` takes a second owning reference and the view moves THAT
+binding); a binding captured by an enclosing closure or boxed (`let mut`
+shared with a closure) is refused the same way, for the same reason. The
+bounds evaluate first, in written order (`xs[xs.len() - 2..xs.len()]`
+reads `xs` before the move), then the source's words are taken.
 
 Safety is move-based, per the recorded decision "Move-based, using the
-existing move rules" — not a borrow checker. Slicing a binding moves it:
-`let s = xs[a..b];` silences `xs` for every later use (reads included —
-`xs.push`, reassignment and re-slicing through `xs` are compile errors, the
-moved-binding machinery reused), while the binding keeps holding its owned
-reference: rc-insert still sees an ordinary owned slot and drops it exactly
-once at scope end, so the reference count cannot reach zero while `s` lives
-and the balance checker needs zero changes. The outlives law is one scope
-comparison at creation — the source's scope must contain the slice's — which
-makes per-iteration slices of an outer binding legal. The kernel idiom is one
-root slice before the loop and slice-of-slice per row: `s[a..b]` re-slices a
-slice, and every word involved is a scalar.
+existing move rules" — not a borrow checker. Slicing an `Array`/`Bytes`
+binding moves it: `let s = xs[a..b];` silences `xs` for every later use
+(reads included — `xs.push`, reassignment and a second slice through `xs`
+are compile errors; the moved-binding machinery reused, with the message
+naming the slice law and the re-slice spelling as the way back), while the
+binding keeps holding its owned reference: rc-insert still sees an
+ordinary owned slot and drops it exactly once at scope end, so the
+reference count cannot reach zero while `s` lives and the balance checker
+needs zero changes. Re-slicing a slice moves nothing — the view is three
+scalar words, freely copied. The move law's iteration half is the loop
+rule: a fresh view of a binding declared outside the loop body is refused
+(the next iteration would read a moved binding), and the kernel idiom is
+the named workaround — one root slice before the loop, slice-of-slice per
+row, which the outlives law makes legal for an outer slice.
+
+The outlives law is one scope comparison: the source's owner scope must
+contain the slice's. Every view records the ROOT owner's scope index (a
+re-slice or copy inherits it through `sliceOwnerScope`), so the law holds
+through the whole view chain, not one hop. A `let` never refuses (its
+binding lives in the statement's own scope, and the source's owner scope
+contains it by name visibility); call arguments never refuse (the callee's
+frame dies inside the statement); parameters never refuse (the caller's
+owner outlives the call by construction). The refusal fires at the one
+binding shape that can break it — a view assigned into a binding whose
+scope is SHALLOWER than the owner's: `let t: Slice[i32];` outside a block
+and `t = xs[a..b];` inside it would dangle after `xs`'s drop (E0216,
+the message naming the law). Per-iteration re-slices of an outer slice
+binding are legal — the root scope contains the loop body by construction.
 
 The bounds law adopts the SIMD window's: creation traps with the kind-1
-record (index = start, length = the source's length, the site's offset — the
-same record the element check and the window check fill) unless
-`0 <= start <= end <= len`. It does NOT clamp: a view with silently moved
-bounds would view a different region than spelled (the clamping `slice` in
-`std/sort` keeps its law — it copies). Element access `s[i]` / `s[i] = v`
-performs the slice's own check (`0 <= i < s.len`, same kind-1 record) and then
-reads or writes through the existing `*_unchecked` runtime helpers over
-`(owner, start + i)` — no new runtime functions and no new IR shapes: the
-check is the `if`-plus-trap shape the assert builtins already lower to.
-Writes need no `mut` (as today's
-`a[i] = v`), and a slice views LIVE memory: growth is transparent
-(accesses re-read the data pointer each time), and mutation through another
-alias made before the slice is visible — the documented mutable-collection
-aliasing law. The `getUnchecked`/`setUnchecked` spellings exist on slices
-with their present meaning: they skip the slice's own check and nothing else.
+record (index = start, length = the source's length, the site's offset —
+the same record the element check and the window check fill) unless
+`0 <= start <= end <= len`, all four compares signed so every boundary is
+exact. It does NOT clamp: a view with silently moved bounds would view a
+different region than spelled (the clamping `slice` in `std/sort` keeps
+its law — it copies). An empty range (`start == end`) is legal and yields
+the empty slice (`len()` answers 0). Element access `s[i]` / `s[i] = v`
+performs the slice's own check (`0 <= i < s.len`, same kind-1 record) and
+then reads or writes through the existing `*_unchecked` runtime helpers
+over `(owner, start + i)` — no new runtime functions and no new IR shapes:
+the check is the `if`-plus-trap shape the assert builtins already lower
+to, and the calls carry `borrowRecv` with the view's owner word as the
+receiver (a non-heap scalar temp — the helper's borrowed twin skips the
+receiver drop, so the view's words and the owner's reference count are
+untouched; a heap element's read dups into the fresh owning reference the
+read yields, exactly like `a[i]`). A byte view rides the bytes helpers,
+whose header shape (len at +12, data pointer at +20, byte-indexed payload)
+both carriers share — `Slice[byte]` views an `Array[byte]` or a `Bytes`
+buffer identically. Writes need no `mut` (as today's `a[i] = v`), and a
+slice views LIVE memory: growth is transparent (accesses re-read the data
+pointer each time — the view's own window is fixed at creation), and
+mutation through another alias made before the slice is visible — the
+documented mutable-collection aliasing law.
 
-What does not change, and what waits: the pass inventory is untouched in the
-first slice — bounds elision keys on named helper calls, so slice accesses
-keep their checks (elision learning slice receivers is named follow-up), the
-pre-sizing pass never meets a slice (it fills fresh arrays by push), and the
-bulk fill/copy recognitions refuse slice-store loops silently (their
-flat-body law rejects the check region; fill/copy over a slice window using
-the helpers' runtime offsets is named follow-up). `for v in s` rides the
-ordinary index-loop lowering. The honest cost statement: the first slice ships
-with per-access checks everywhere except the explicit `*Unchecked` hatch;
+Refusals, family E0216 (the trio's third code): a slice as a function's
+return type — including closures, methods and trait requirements (a
+callee's owner dies at return); as a closure capture or method-value
+receiver (the env object may outlive the owner's scope); a `dyn Trait`
+box; an `Array`/`Map`/`Set` element or key; an enum payload
+(Option/Result included); a `weak[T]` inner; a struct or tuple field (a
+field lives as long as its containing object, which no one scope
+protects); `Slice[T]` itself as a slice element (an `Array[Slice[T]]` is
+already refused, so the type has no creator); the `pub fn` export /
+`extern` boundary; literal construction; and the source-law, loop-rule and
+outlives refusals above. The value-struct call sites speak for slices:
+`refuseValueStructPlacement` dispatches a slice to the E0216 family, so
+every carrier the two families share refuses once, in the view's own
+voice. `Slice[T]` is spellable in annotation positions (parameters,
+locals, deferred bindings) and inside generic bodies (`fn first[T](s:
+Slice[T]) -> T` instantiates per use like any composite). Lowering adds
+one optional IR field — `loadLocal borrow` for the owner word — and no
+new shapes or runtime functions.
+
+What does not change, and what waits: the pass inventory is untouched in
+the first slice — bounds elision keys on named helper calls, so slice
+accesses keep their checks (elision learning slice receivers is named
+follow-up), the pre-sizing pass never meets a slice (it fills fresh arrays
+by push), and the bulk fill/copy recognitions refuse slice-store loops
+silently (their flat-body law rejects the check region; fill/copy over a
+slice window using the helpers' runtime offsets is named follow-up).
+`for v in s` rides the ordinary index-loop lowering with the view's own
+check per access. The honest cost statement: the first slice ships with
+per-access checks everywhere except the explicit `*Unchecked` hatch;
 closing that gap for proven loops is follow-up work with its own tests.
 SIMD windows over slices and scope-end un-move are out of scope for 0.1.x
 too: named follow-ups, not commitments.
@@ -606,12 +674,13 @@ with the receiver argument read as a borrowed load. No new IR shapes
 beyond extending that flag to user calls, no new runtime functions, no
 signature change: `self` stays params[0], one i32 handle.
 
-Refusals, family E0217 (allocated to the mutating-methods family; E0214 is
-the value lane's refusal set and E0215 the fixed-array indexing family, so
-E0216 stays reserved for the slice lane — and after the fixed-array lane's
-landing, a fixed array of value structs as a receiver is likewise outside,
-the same wording: the borrowed-receiver convention rides the pointer ABI
-and an inline group of scalars has no pointer):
+Refusals, family E0217 (allocated to the mutating-methods family — the
+next code after the data-layout trio's codes: E0214 is the value lane's
+refusal set, E0215 the fixed-array indexing family and E0216 the slice
+laws family; and since the fixed-array lane's landing, a fixed array of
+value structs as a receiver is likewise outside, the same wording: the
+borrowed-receiver convention rides the pointer ABI and an inline group
+of scalars has no pointer):
 a mut call whose receiver is not a mutable
 place (the message names the law and the `let mut` fix); a receiver path
 through a non-field step (the message names the aliasing workaround,
@@ -1422,10 +1491,9 @@ table and the two spec pages disagree. The allocation policy:
   warnings.
 - Inside a block each family holds one code, allocated contiguously: the next new
   family takes the next unallocated number in its block, and numbers are never
-  reused or skipped, so a block stays gap-free: the checker block is allocated
-  through `E0215` and at `E0217` (the mutating-methods family), with one number
-  held as a documented reservation for a lane yet to land (the reservation is
-  named where its design lives); the next checker family takes the next number
+  reused or skipped, so a block stays gap-free: the checker block is fully
+  allocated through `E0217` (the mutating-methods family), and the next
+  checker family takes the next number
   after the highest allocated one.
 - `E0200` is the checker's fallback voice: the general type/binding errors, and
   anything a raise site does not place in a family. Every other checker family owns
@@ -1464,7 +1532,8 @@ table and the two spec pages disagree. The allocation policy:
 | `E0213` | type checker | build feature gates | a call into a surface this build disabled: `simd = false` (a profile, the `[build]` section or the host's options) rejects every SIMD builtin call at its site |
 | `E0214` | type checker | value-type placements | a `value struct` — or a fixed array, the same inline-group family — used where an inline group of wasm locals cannot travel — a function's return type, a closure capture, a `dyn Trait` box, an `Array`/`Map`/`Set` element or key, an enum payload (Option/Result included), `weak[T]`, the `pub fn` export or `extern` boundary — or a declaration breaking the eligibility law (a heap-typed field or element, self-containment, a generic instantiation at a heap argument, `[T; 0]`); each diagnostic names its carrier and the workaround |
 | `E0215` | type checker | fixed-array indexing | a fixed array indexed by anything but a compile-time integer literal in `0..N`: an out-of-range literal (the check is a compile-time law — there is no runtime bounds check behind the store and so no trap to recover from) or a non-literal index (a fixed array has no runtime indexing; the message names `for v in arr` and `arr.toArray()` as the carriers for iteration and computed positions) — on reads and element writes alike |
-| `E0217` | type checker | mutating methods (`mut self`) | the mut-self design's reserved refusals: `mut self` on a trait requirement or in a trait impl, on an operator-trait method, on an enum, or on a value struct (the borrowed-receiver convention rides the pointer ABI); a mut call whose receiver is not a mutable place — a call result, a literal, an immutable root, or a path through a call or index step; a method value of a mut method; a closure capture of `self` in a mut body; an assignment to `self` inside a mut body; a mut call on a bare type parameter; each diagnostic names its carrier and the workaround |
+| `E0216` | type checker | slice laws | a slice view used where its borrowing three-i32 representation cannot travel — a function's return type, a closure capture or method value, a `dyn Trait` box, an `Array`/`Map`/`Set` element or key, an enum payload (Option/Result included), a `weak[T]` inner, a struct or tuple field, `Slice[T]` as a slice element (no creator), the `pub fn` export or `extern` boundary, a literal — or a view whose owner cannot protect it: sliced from anything but an `Array[T]`/`Bytes` binding or another slice (the message names the owning-snapshot workaround), created inside a loop over a binding declared outside it (the next iteration would read a moved binding), or assigned into a binding whose scope is shallower than the owner's (the outlives law — the view would dangle after the owner's drop) |
+| `E0217` | type checker | mutating methods (`mut self`) | the mut-self refusal family: `mut self` on a trait requirement or in a trait impl, on an operator-trait method, on an enum, or on a value struct (the borrowed-receiver convention rides the pointer ABI); a mut call whose receiver is not a mutable place — a call result, a literal, an immutable root, or a path through a call or index step; a method value of a mut method; a closure capture of `self` in a mut body; an assignment to `self` inside a mut body; a mut call on a bare type parameter; each diagnostic names its carrier and the workaround |
 | `E0900` | emit | RC balance tripwire | internal: the RC balance verifier disagreed with the inserted counts — a compiler bug, never caused by user input |
 | `W0200` | type checker | warnings (fallback) | warnings: field-less structs, discarded `if` values, unreachable match arms |
 | `W0201` | type checker | naming style | a declaration breaks the style guide's naming laws: an underscore inside a function, method, parameter or local name; a type, trait or enum member that is not PascalCase with acronyms capitalized once |

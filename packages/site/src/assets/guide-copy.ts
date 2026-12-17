@@ -75,7 +75,9 @@ export const GUIDE_COPY: Copy = {
 
     "guide.errors.title": "Errors are values",
     "guide.errors.body":
-      "Absence is <code>Option[T]</code>, failure is <code>Result[T, E]</code>, and <code>?</code> hands an error straight back to the caller, so the happy path stays flat. A <code>match</code> at the top decides what a failure means — or main itself is a <code>Result</code> main: <code>Ok</code> is the value, <code>Err</code> prints one <code>error: ... at file:line:col</code> line on stderr and fails the run. The single-arm cases have a flat spelling too: <code>m.get(k).unwrapOr(0)</code>, <code>r.isOk()</code>, <code>o.map(f)</code>, <code>r.andThen(f)</code> — the receiver keeps its value, the payload moves. Nothing is nullable: an optional value is an <code>Option</code>, and forgetting a case does not compile.",
+      "Absence is <code>Option[T]</code>, failure is <code>Result[T, E]</code>, and <code>?</code> hands an error straight back to the caller, so the happy path stays flat. A <code>match</code> at the top decides what a failure means — or main itself is a <code>Result</code> main: <code>Ok</code> is the value, <code>Err</code> prints one <code>error: ... at file:line:col</code> line on stderr and fails the run.",
+    "guide.errors.body2":
+      "The single-arm cases have a flat spelling too: <code>m.get(k).unwrapOr(0)</code>, <code>r.isOk()</code>, <code>o.map(f)</code>, <code>r.andThen(f)</code> — the receiver keeps its value, the payload moves. Nothing is nullable: an optional value is an <code>Option</code>, and forgetting a case does not compile.",
 
     "guide.strings.title": "Strings and printing",
     "guide.strings.body":
@@ -123,6 +125,8 @@ export const GUIDE_COPY: Copy = {
       "Not every combination is safe to enable together, and the compatibility matrix rejects the unsafe ones where they can be seen: <code>fixed-memory</code> against an explicit <code>max-pages</code> (in one table, or across <code>[build]</code> and a profile); <code>oom = \"hook\"</code> under <code>--wasmtime</code>, which cannot provide the host hook; and <code>simd = false</code> against a program that calls a SIMD builtin — every call site fails with <code>E0213</code>, pointing at the line.",
     "guide.profiles.body3":
       "The last row is a deployment law: a module carrying SIMD instructions does not even load in an engine older than Chrome/Edge 91, Opera 77, Firefox 89, Safari/iOS 16.4, Samsung Internet 16, Node 16.4 or Deno 1.9. In a vite app, @play-rho/vite-plugin reads the project's browserslist (a <code>.browserslistrc</code> file or the package.json field) and maps it onto that gate: a target that can predate wasm SIMD compiles with <code>simd = false</code>, with an INFO log naming the deciding query — and explicit plugin configuration always wins.",
+    "guide.profiles.readme":
+      "The full key reference lives in the repository README's <a href=\"https://github.com/play-rho/rho#build-profiles\" rel=\"noopener noreferrer\">Build profiles</a> section.",
     "guide.profiles.matrix":
       [
         "<table>",
@@ -158,7 +162,7 @@ export const GUIDE_COPY: Copy = {
       "Edit, run and share programs in the browser. The highlighting comes from the compiler's own lexer, and a share link carries the whole program in the URL.",
     "tooling.std.title": "The standard library",
     "tooling.std.body":
-      "Thirty-seven units of production rho — <code>json</code>, <code>csv</code>, <code>math</code>, <code>sort</code>, <code>text</code> and more — every function tested through the real compiler. A unit joins the module only when a program imports it. The <a href=\"../std/\">reference page</a> is generated from the sources.",
+      "The production units under <code>std/</code> — <code>json</code>, <code>csv</code>, <code>math</code>, <code>sort</code>, <code>text</code> and more — every function tested through the real compiler. A unit joins the module only when a program imports it; the <a href=\"../std/\">reference page</a> is generated from the sources.",
     "tooling.vscode":
       "A VS Code extension with syntax highlighting and a language-server client lives in the repository.",
   },
@@ -231,7 +235,9 @@ export const GUIDE_COPY: Copy = {
 
     "guide.errors.title": "错误也是值",
     "guide.errors.body":
-      "缺失用 <code>Option[T]</code> 表达，失败用 <code>Result[T, E]</code> 表达，<code>?</code> 把错误原样交还调用方，主流程因此保持平坦。失败意味着什么，由顶层的 <code>match</code> 决定——或者 main 本身就是 <code>Result</code> main：<code>Ok</code> 就是值，<code>Err</code> 向 stderr 打印一行 <code>error: ... at file:line:col</code> 并使运行失败。单臂的情形也有平铺拼法：<code>m.get(k).unwrapOr(0)</code>、<code>r.isOk()</code>、<code>o.map(f)</code>、<code>r.andThen(f)</code>——接收者保持其值，载荷移动。没有可空这一说：可选的值就是 <code>Option</code>，漏掉一种情况程序就编译不过。",
+      "缺失用 <code>Option[T]</code> 表达，失败用 <code>Result[T, E]</code> 表达，<code>?</code> 把错误原样交还调用方，主流程因此保持平坦。失败意味着什么，由顶层的 <code>match</code> 决定——或者 main 本身就是 <code>Result</code> main：<code>Ok</code> 就是值，<code>Err</code> 向 stderr 打印一行 <code>error: ... at file:line:col</code> 并使运行失败。",
+    "guide.errors.body2":
+      "单臂的情形也有平铺拼法：<code>m.get(k).unwrapOr(0)</code>、<code>r.isOk()</code>、<code>o.map(f)</code>、<code>r.andThen(f)</code>——接收者保持其值，载荷移动。没有可空这一说：可选的值就是 <code>Option</code>，漏掉一种情况程序就编译不过。",
 
     "guide.strings.title": "字符串与打印",
     "guide.strings.body":
@@ -278,6 +284,8 @@ export const GUIDE_COPY: Copy = {
       "并非所有特性组合都能安全地一起打开，兼容性矩阵会在能被看见的地方拒绝不安全的组合：<code>fixed-memory</code> 对上显式的 <code>max-pages</code>（同一张表内，或横跨 <code>[build]</code> 与某个配置档）；<code>oom = \"hook\"</code> 对上无法提供宿主钩子的 <code>--wasmtime</code>；以及 <code>simd = false</code> 对上调用了 SIMD 内建的程序——每个调用点都以 <code>E0213</code> 指行报错。",
     "guide.profiles.body3":
       "最后一行是部署法则：携带 SIMD 指令的模块在 Chrome/Edge 91、Opera 77、Firefox 89、Safari/iOS 16.4、Samsung Internet 16、Node 16.4 或 Deno 1.9 之前的引擎里根本无法加载。在 vite 应用里，@play-rho/vite-plugin 会读取项目的 browserslist（<code>.browserslistrc</code> 文件或 package.json 字段）并把它映射到这道开关上：可能早于 wasm SIMD 的目标会以 <code>simd = false</code> 编译，并有 INFO 日志点名起决定作用的那条查询——而显式的插件配置永远优先。",
+    "guide.profiles.readme":
+      "完整的键参考见仓库 README 的<a href=\"https://github.com/play-rho/rho#build-profiles\" rel=\"noopener noreferrer\">构建配置档</a>一节。",
     "guide.profiles.matrix":
       [
         "<table>",
@@ -310,7 +318,7 @@ export const GUIDE_COPY: Copy = {
       "在浏览器里编辑、运行并分享程序。高亮来自编译器自己的词法分析器，分享链接把整个程序装进 URL。",
     "tooling.std.title": "标准库",
     "tooling.std.body":
-      "37 个生产级的 rho 单元——<code>json</code>、<code>csv</code>、<code>math</code>、<code>sort</code>、<code>text</code> 等等——每个函数都经真实编译器测试。单元只有在被 import 时才会进入模块。<a href=\"../std/\">参考页</a>直接由源码生成。",
+      "<code>std/</code> 之下用 rho 写成的生产级单元——<code>json</code>、<code>csv</code>、<code>math</code>、<code>sort</code>、<code>text</code> 等等——每个函数都经真实编译器测试。单元只有在被 import 时才会进入模块；<a href=\"../std/\">参考页</a>直接由源码生成。",
     "tooling.vscode": "仓库中还附带提供语法高亮与语言服务器客户端的 VS Code 扩展。",
   },
 };

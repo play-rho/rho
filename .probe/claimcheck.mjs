@@ -296,6 +296,18 @@ const REGEX_OUT = [
   "r34=err program too large (10000 instruction cap)@23",
   "ok100=true ok100five=true",
   "r35=err program too large (10000 instruction cap)@10001",
+  "anchor lone=[0..0:] end=[2..2:] empty=[0..0:] onText=[]",
+  "anchor stack=[0..0:] endstack=[2..2:]",
+  "anchor mid=[] midEnd=[]",
+  "anchor grp=[0..1:b] grpMis=[]",
+  "uni dot=[0..1:h|1..2:\u00e9|2..3:l|3..4:l|4..5:o|5..6: |6..7:w|7..8:\u00f6|8..9:r|9..10:l|10..11:d]",
+  "uni w=[0..1:h|2..5:llo] d=[2..3:1|4..5:2]",
+  "uni class=[3..4:\u03c0] lit=[1..3:\u65e5\u672c]",
+  "uni grp=\u00e9\u00e9\u00e9 whole=\u00e9\u00e9\u00e9x",
+  "uni split=3=[\u671d,\u663c,\u591c]",
+  "splitEE=2=[,]",
+  "repFirstNone=abc",
+  "repRun=true repLit=axby",
 ].join("\n") + "\n";
 
 // std/regex's leak law, stated in one raw probe: compile, isMatch, find
@@ -391,6 +403,15 @@ const IMAGE_SCALE_OUT = [
 // grid so every clamp edge fires), bit-equal to the naive twin and
 // pinned cell for cell from the JS side, plus the ofShape alias law,
 // the sigmoid infinities and the shape accessor.
+// showcase/mathpaper pins: the pipeline driver's whole stdout (golden
+// parses, positioned refusals, the layout laws, the SVG checksums), the
+// golden SVG driver's byte-stable snippet, and the site-formulas
+// driver's stdout (six @@-marked formulas, each a one-line standalone
+// <svg> — the same bytes the site build re-renders at build time).
+const MATHPAPER_PIPELINE_OUT = "g00 ok nodes=2 asc=0.48 desc=0 wid=0.5420480000000001\ng01 ok nodes=4 asc=0.97 desc=0 wid=0.9520480000000001\ng02 ok nodes=4 asc=0.48 desc=0.534 wid=0.8413164000000002\ng03 ok nodes=10 asc=0.984 desc=0.59 wid=1.9647608444444447\ng04 ok nodes=4 asc=0.72 desc=0 wid=2.0536691429981024\ng05 ok nodes=4 asc=0.72 desc=0 wid=2.0536691429981024\ng06 ok nodes=6 asc=0.8625 desc=0.6024999999999999 wid=0.7671766985536581\ng07 ok nodes=10 asc=1.1025 desc=0.6024999999999999 wid=2.316041217085017\ng08 ok nodes=4 asc=0.605 desc=0.05 wid=1.042048\ng09 ok nodes=10 asc=1.095 desc=0.25 wid=3.3685404444444447\ng10 ok nodes=18 asc=1.7675 desc=0.5824999999999999 wid=6.243815058636778\ng11 ok nodes=4 asc=0.72 desc=0.04000000000000001 wid=1.44\ng12 ok nodes=4 asc=0.7 desc=0 wid=1.8300000000000003\ng13 ok nodes=7 asc=0.9688443344013271 desc=0 wid=3.354948328196128\ng14 ok nodes=10 asc=0.9119467667297145 desc=0 wid=4.204978374236306\ng15 ok nodes=12 asc=1.1099999999999999 desc=0 wid=6.811421356237309\ng16 ok nodes=15 asc=1.0025 desc=0.5875062532608285 wid=6.177814933333333\ng17 ok nodes=12 asc=1.2075 desc=0.6893 wid=4.358645777777778\ng18 ok nodes=17 asc=0.97 desc=0.59 wid=7.206894789665427\ng19 ok nodes=8 asc=0.72 desc=0.59 wid=4.6485404444444445\ng20 ok nodes=6 asc=0.72 desc=0 wid=3.3616383600831194\ng21 ok nodes=6 asc=0.7 desc=0.05 wid=7.197578594223056\ne00 expected '{' after \\frac @8\ne01 second superscript on the same base @3\ne02 expected '}' @2\ne03 unknown command 'foo' @1\ne04 unexpected character '~' @2\ne05 expected an argument after \\sqrt @5\ne06 expected an argument @2\ne07 unexpected '}' @0\ne08 expected command name @2\ne09 second subscript on the same base @3\nF1 true\nF2 true\nF3 true\nS+ true\nS- true\nSS true\nQ true true\nB01 true\nB02 true\nB03 true\nB04 true\nSP1 true\nSP2 true\nSP3 true\nSP4 true\nSVG1 len=1222 crc32=41703d12\nSVG2 len=2918 crc32=12e15237\n";
+const MATHPAPER_GOLDEN_SVG_OUT = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 359.49 120.88\" width=\"359.49\" height=\"120.88\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"5.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><g><path d=\"M21.00 108.88L35.88 38.88\"/><path d=\"M35.88 38.88L76.88 38.88\"/><path d=\"M28.65 72.88L61.65 72.88\"/><path d=\"M21.00 108.88L62.00 108.88\"/></g><g><path d=\"M117.66 89.88L155.66 89.88\"/><path d=\"M117.66 77.88L155.66 77.88\"/></g><g><path d=\"M198.44 108.88L208.64 60.88\"/><path d=\"M203.97 82.88L207.28 76.16L210.79 70.66L214.47 66.38L218.34 63.33L222.40 61.50L226.64 60.88L226.64 60.88L216.44 108.88L221.97 82.88L225.28 76.16L228.79 70.66L232.47 66.38L236.34 63.33L240.40 61.50L244.64 60.88L244.64 60.88L234.44 108.88\"/></g><g><path d=\"M299.49 67.91L295.67 63.72L290.65 61.35L284.86 61.00L278.81 62.71L273.00 66.33L267.95 71.55L264.09 77.92L261.74 84.88L261.12 91.85L262.28 98.22L265.11 103.44L269.38 107.06L274.71 108.77L280.64 108.42L286.67 106.05L292.28 101.85\"/></g><g><path d=\"M316.47 18.30L318.70 15.69L321.59 13.69L324.97 12.43L328.59 12.00L332.22 12.43L335.59 13.69L338.49 15.69L340.72 18.30L342.12 21.34L342.59 24.60L342.12 27.86L340.72 30.90L340.70 28.94L315.99 61.00L315.99 61.00L341.19 61.00\"/></g></svg>\n";
+const MATHPAPER_SITE_OUT = "@@E = mc^2\n<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 359.49 120.88\" width=\"359.49\" height=\"120.88\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"5.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><g><path d=\"M21.00 108.88L35.88 38.88\"/><path d=\"M35.88 38.88L76.88 38.88\"/><path d=\"M28.65 72.88L61.65 72.88\"/><path d=\"M21.00 108.88L62.00 108.88\"/></g><g><path d=\"M117.66 89.88L155.66 89.88\"/><path d=\"M117.66 77.88L155.66 77.88\"/></g><g><path d=\"M198.44 108.88L208.64 60.88\"/><path d=\"M203.97 82.88L207.28 76.16L210.79 70.66L214.47 66.38L218.34 63.33L222.40 61.50L226.64 60.88L226.64 60.88L216.44 108.88L221.97 82.88L225.28 76.16L228.79 70.66L232.47 66.38L236.34 63.33L240.40 61.50L244.64 60.88L244.64 60.88L234.44 108.88\"/></g><g><path d=\"M299.49 67.91L295.67 63.72L290.65 61.35L284.86 61.00L278.81 62.71L273.00 66.33L267.95 71.55L264.09 77.92L261.74 84.88L261.12 91.85L262.28 98.22L265.11 103.44L269.38 107.06L274.71 108.77L280.64 108.42L286.67 106.05L292.28 101.85\"/></g><g><path d=\"M316.47 18.30L318.70 15.69L321.59 13.69L324.97 12.43L328.59 12.00L332.22 12.43L335.59 13.69L338.49 15.69L340.72 18.30L342.12 21.34L342.59 24.60L342.12 27.86L340.72 30.90L340.70 28.94L315.99 61.00L315.99 61.00L341.19 61.00\"/></g></svg>\n@@x = \\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a}\n<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 809.14 259.00\" width=\"809.14\" height=\"259.00\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"5.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><g><path d=\"M27.20 140.75L49.00 188.75\"/><path d=\"M59.20 140.75L17.00 188.75\"/></g><g><path d=\"M99.98 169.75L137.98 169.75\"/><path d=\"M99.98 157.75L137.98 157.75\"/></g><g><path d=\"M188.76 120.50L226.76 120.50\"/></g><g><path d=\"M241.76 145.50L257.07 73.50\"/><path d=\"M256.12 106.07L252.36 111.83L249.67 118.37L248.28 125.15L248.30 131.64L249.72 137.32L252.43 141.74L256.21 144.54L260.76 145.50L265.72 144.54L270.69 141.74L275.28 137.32L279.11 131.64L281.89 125.15L283.38 118.37L283.48 111.83L282.17 106.07\"/></g><g><path d=\"M337.70 131.50L337.70 97.50\"/><path d=\"M320.70 114.50L354.70 114.50\"/><path d=\"M320.70 139.50L354.70 139.50\"/></g><path d=\"M383.92 74.55L388.92 74.55L399.92 150.50L419.92 16.50\"/><g><path d=\"M427.92 145.50L443.23 73.50\"/><path d=\"M442.28 106.07L438.52 111.83L435.84 118.37L434.45 125.15L434.46 131.64L435.88 137.32L438.59 141.74L442.37 144.54L446.92 145.50L451.88 144.54L456.86 141.74L461.44 137.32L465.28 131.64L468.05 125.15L469.55 118.37L469.64 111.83L468.33 106.07\"/></g><g><path d=\"M486.62 30.80L488.84 28.19L491.74 26.19L495.12 24.93L498.74 24.50L502.36 24.93L505.74 26.19L508.64 28.19L510.86 30.80L512.26 33.84L512.74 37.10L512.26 40.36L510.86 43.40L510.85 41.44L486.14 73.50L486.14 73.50L511.34 73.50\"/></g><g><path d=\"M545.86 120.50L583.86 120.50\"/></g><g><path d=\"M649.08 75.50L616.08 123.50\"/><path d=\"M616.08 123.50L658.08 123.50\"/><path d=\"M649.08 75.50L649.08 145.50\"/></g><g><path d=\"M706.19 121.50L706.85 112.32L704.82 104.53L700.41 99.33L694.29 97.50L687.40 99.33L680.77 104.53L675.43 112.32L672.19 121.50L671.53 130.68L673.56 138.47L677.97 143.67L684.08 145.50L690.98 143.67L697.60 138.47L702.94 130.68L706.19 121.50\"/><path d=\"M701.08 145.50L711.29 97.50\"/></g><g><path d=\"M766.14 104.53L762.32 100.33L757.30 97.96L751.51 97.62L745.45 99.33L739.65 102.95L734.60 108.17L730.73 114.53L728.39 121.50L727.77 128.47L728.93 134.83L731.76 140.05L736.02 143.67L741.35 145.38L747.29 145.04L753.32 142.67L758.93 138.47\"/></g><path d=\"M419.92 12.00L787.14 12.00L787.14 16.50L419.92 16.50Z\" fill=\"currentColor\" stroke=\"none\"/><g><path d=\"M439.03 186.00L442.21 182.27L446.35 179.41L451.17 177.61L456.35 177.00L461.53 177.61L466.35 179.41L470.49 182.27L473.67 186.00L475.67 190.34L476.35 195.00L475.67 199.66L473.67 204.00L473.65 201.20L438.35 247.00L438.35 247.00L474.35 247.00\"/></g><g><path d=\"M524.45 223.00L525.11 213.82L523.08 206.03L518.67 200.83L512.55 199.00L505.66 200.83L499.04 206.03L493.70 213.82L490.45 223.00L489.79 232.18L491.82 239.97L496.23 245.17L502.35 247.00L509.24 245.17L515.86 239.97L521.20 232.18L524.45 223.00\"/><path d=\"M519.35 247.00L529.55 199.00\"/></g><path d=\"M176.76 161.50L793.14 161.50L793.14 166.00L176.76 166.00Z\" fill=\"currentColor\" stroke=\"none\"/></svg>\n@@T = 2\\pi\\sqrt{\\frac{L}{g}}\n<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 459.86 213.68\" width=\"459.86\" height=\"213.68\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"5.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><g><path d=\"M30.88 62.75L82.88 62.75\"/><path d=\"M56.88 62.75L42.00 132.75\"/></g><g><path d=\"M123.66 113.75L161.66 113.75\"/><path d=\"M123.66 101.75L161.66 101.75\"/></g><g><path d=\"M202.12 71.75L205.30 68.02L209.44 65.16L214.26 63.36L219.44 62.75L224.61 63.36L229.44 65.16L233.58 68.02L236.76 71.75L238.76 76.09L239.44 80.75L238.76 85.41L236.76 89.75L236.74 86.95L201.44 132.75L201.44 132.75L237.44 132.75\"/></g><g><path d=\"M250.44 88.75L252.72 87.96L255.88 86.75L259.63 85.38L263.66 84.08L267.69 83.13L271.44 82.75L275.18 83.13L279.22 84.08L283.25 85.38L286.99 86.75L290.15 87.96L292.44 88.75\"/><path d=\"M256.44 86.75L256.44 132.75\"/><path d=\"M286.44 86.75L286.44 132.75\"/></g><path d=\"M321.66 68.81L326.66 68.81L337.66 201.68L357.66 16.50\"/><g><path d=\"M393.14 24.50L378.26 94.50\"/><path d=\"M378.26 94.50L416.26 94.50\"/></g><g><path d=\"M411.76 145.00L412.42 135.82L410.39 128.03L405.98 122.83L399.86 121.00L392.97 122.83L386.35 128.03L381.01 135.82L377.76 145.00L377.10 154.18L379.13 161.97L383.54 167.17L389.66 169.00L396.55 167.17L403.18 161.97L408.52 154.18L411.76 145.00\"/><path d=\"M416.86 121.00L403.68 183.00\"/><path d=\"M403.68 183.00L403.03 184.99L402.18 187.94L401.08 191.18L399.68 194.09L397.92 196.00L395.46 196.68L392.32 196.56L389.04 196.00L386.14 195.36L384.13 195.00\"/></g><path d=\"M361.66 105.50L429.86 105.50L429.86 110.00L361.66 110.00Z\" fill=\"currentColor\" stroke=\"none\"/><path d=\"M357.66 12.00L447.86 12.00L447.86 16.50L357.66 16.50Z\" fill=\"currentColor\" stroke=\"none\"/></svg>\n@@\\sin^2 \\theta + \\cos^2 \\theta = 1\n<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 705.14 135.00\" width=\"705.14\" height=\"135.00\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"5.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><g><path d=\"M49.00 81.00L47.64 80.10L45.81 78.71L43.62 77.08L41.22 75.45L38.72 74.06L36.27 73.16L34.00 73.00L31.59 73.65L28.84 74.91L26.00 76.64L23.33 78.67L21.10 80.84L19.57 83.01L19.00 85.00L19.56 86.90L21.07 88.85L23.28 90.86L25.93 92.90L28.77 94.94L31.54 96.98L34.00 99.00L36.53 101.03L39.49 103.12L42.57 105.21L45.47 107.28L47.88 109.29L49.49 111.21L50.00 113.00L49.06 114.73L46.81 116.44L43.72 118.09L40.24 119.62L36.82 120.99L33.92 122.13L32.00 123.00\"/></g><g><path d=\"M71.00 123.00L71.00 75.00\"/><path d=\"M69.00 61.00L73.00 61.00\"/></g><g><path d=\"M90.00 123.00L90.00 75.00\"/><path d=\"M90.00 97.00L91.94 90.28L94.44 84.78L97.50 80.50L101.11 77.44L105.28 75.61L110.00 75.00L110.00 75.00L110.00 123.00\"/></g><g><path d=\"M126.98 18.30L129.20 15.69L132.10 13.69L135.48 12.43L139.10 12.00L142.72 12.43L146.10 13.69L149.00 15.69L151.22 18.30L152.62 21.34L153.10 24.60L152.62 27.86L151.22 30.90L151.21 28.94L126.50 61.00L126.50 61.00L151.70 61.00\"/></g><g><path d=\"M201.00 88.00L199.55 75.37L195.44 64.67L189.27 57.51L182.00 55.00L174.73 57.51L168.56 64.67L164.45 75.37L163.00 88.00L164.45 100.63L168.56 111.33L174.73 118.49L182.00 121.00L189.27 118.49L195.44 111.33L199.55 100.63L201.00 88.00\"/><path d=\"M164.00 88.00L200.00 88.00\"/></g><g><path d=\"M255.22 117.00L255.22 79.00\"/><path d=\"M236.22 98.00L274.22 98.00\"/></g><g><path d=\"M342.59 82.03L337.87 77.83L332.35 75.46L326.48 75.12L320.79 76.83L315.76 80.45L311.82 85.67L309.31 92.03L308.44 99.00L309.31 105.97L311.82 112.33L315.76 117.55L320.79 121.17L326.48 122.88L332.35 122.54L337.87 120.17L342.59 115.97\"/></g><g><path d=\"M395.59 99.00L394.38 90.79L390.91 83.57L385.59 78.22L379.06 75.36L372.11 75.36L365.59 78.22L360.27 83.57L356.79 90.79L355.59 99.00L356.79 107.21L360.27 114.43L365.59 119.78L372.11 122.64L379.06 122.64L385.59 119.78L390.91 114.43L394.38 107.21L395.59 99.00\"/></g><g><path d=\"M441.59 81.00L440.23 80.10L438.39 78.71L436.21 77.08L433.80 75.45L431.31 74.06L428.86 73.16L426.59 73.00L424.18 73.65L421.43 74.91L418.58 76.64L415.92 78.67L413.69 80.84L412.16 83.01L411.59 85.00L412.15 86.90L413.66 88.85L415.86 90.86L418.51 92.90L421.35 94.94L424.13 96.98L426.59 99.00L429.12 101.03L432.08 103.12L435.16 105.21L438.06 107.28L440.46 109.29L442.08 111.21L442.59 113.00L441.64 114.73L439.40 116.44L436.31 118.09L432.83 119.62L429.41 120.99L426.51 122.13L424.59 123.00\"/></g><g><path d=\"M459.56 30.30L461.79 27.69L464.69 25.69L468.06 24.43L471.69 24.00L475.31 24.43L478.69 25.69L481.59 27.69L483.81 30.30L485.21 33.34L485.69 36.60L485.21 39.86L483.81 42.90L483.80 40.94L459.09 73.00L459.09 73.00L484.29 73.00\"/></g><g><path d=\"M533.59 88.00L532.14 75.37L528.02 64.67L521.86 57.51L514.59 55.00L507.32 57.51L501.15 64.67L497.03 75.37L495.59 88.00L497.03 100.63L501.15 111.33L507.32 118.49L514.59 121.00L521.86 118.49L528.02 111.33L532.14 100.63L533.59 88.00\"/><path d=\"M496.59 88.00L532.59 88.00\"/></g><g><path d=\"M574.36 104.00L612.36 104.00\"/><path d=\"M574.36 92.00L612.36 92.00\"/></g><g><path d=\"M653.14 67.00L669.14 53.00\"/><path d=\"M669.14 53.00L669.14 123.00\"/><path d=\"M652.14 123.00L686.14 123.00\"/></g></svg>\n@@\\lim_{x \\to 0} \\frac{\\sin x}{x} = 1\n<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 641.78 183.00\" width=\"641.78\" height=\"183.00\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"5.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><g><path d=\"M24.00 112.25L24.00 40.25\"/></g><g><path d=\"M45.00 112.25L45.00 64.25\"/><path d=\"M43.00 50.25L47.00 50.25\"/></g><g><path d=\"M64.00 112.25L64.00 64.25\"/><path d=\"M64.00 86.25L65.89 79.53L68.22 74.03L71.00 69.75L74.22 66.69L77.89 64.86L82.00 64.25L82.00 64.25L82.00 112.25L82.00 86.25L83.89 79.53L86.22 74.03L89.00 69.75L92.22 66.69L95.89 64.86L100.00 64.25L100.00 64.25L100.00 112.25\"/></g><g><path d=\"M123.64 137.40L138.90 171.00\"/><path d=\"M146.04 137.40L116.50 171.00\"/></g><g><path d=\"M181.52 153.50L209.52 153.50\"/><path d=\"M201.12 145.10L209.52 153.50\"/><path d=\"M201.12 161.90L209.52 153.50\"/></g><g><path d=\"M270.90 146.50L270.36 139.60L268.79 133.25L266.31 127.98L263.12 124.21L259.49 122.25L255.71 122.25L252.07 124.21L248.89 127.98L246.41 133.25L244.84 139.60L244.30 146.50L244.84 153.40L246.41 159.75L248.89 165.02L252.07 168.79L255.71 170.75L259.49 170.75L263.12 168.79L266.31 165.02L268.79 159.75L270.36 153.40L270.90 146.50\"/></g><g><path d=\"M345.02 32.00L343.67 31.10L341.83 29.71L339.64 28.08L337.24 26.45L334.74 25.06L332.30 24.16L330.02 24.00L327.62 24.65L324.86 25.91L322.02 27.64L319.35 29.67L317.12 31.84L315.59 34.01L315.02 36.00L315.58 37.90L317.09 39.85L319.30 41.86L321.95 43.90L324.79 45.94L327.56 47.98L330.02 50.00L332.55 52.03L335.51 54.12L338.59 56.21L341.49 58.28L343.90 60.29L345.51 62.21L346.02 64.00L345.08 65.73L342.83 67.44L339.74 69.09L336.26 70.62L332.84 71.99L329.95 73.13L328.02 74.00\"/></g><g><path d=\"M367.02 74.00L367.02 26.00\"/><path d=\"M365.02 12.00L369.02 12.00\"/></g><g><path d=\"M386.02 74.00L386.02 26.00\"/><path d=\"M386.02 48.00L387.97 41.28L390.47 35.78L393.52 31.50L397.13 28.44L401.30 26.61L406.02 26.00L406.02 26.00L406.02 74.00\"/></g><g><path d=\"M428.23 26.00L450.02 74.00\"/><path d=\"M460.23 26.00L418.02 74.00\"/></g><g><path d=\"M375.73 100.50L397.52 148.50\"/><path d=\"M407.73 100.50L365.52 148.50\"/></g><path d=\"M302.02 85.00L473.23 85.00L473.23 89.50L302.02 89.50Z\" fill=\"currentColor\" stroke=\"none\"/><g><path d=\"M511.00 93.25L549.00 93.25\"/><path d=\"M511.00 81.25L549.00 81.25\"/></g><g><path d=\"M589.78 56.25L605.78 42.25\"/><path d=\"M605.78 42.25L605.78 112.25\"/><path d=\"M588.78 112.25L622.78 112.25\"/></g></svg>\n@@e^{i\\pi} + 1 = 0\n<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 444.50 115.19\" width=\"444.50\" height=\"115.19\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"5.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><g><path d=\"M62.47 77.10L62.43 69.29L60.08 62.60L55.69 57.79L49.77 55.40L42.98 55.71L36.09 58.68L29.88 63.97L25.05 70.99L22.16 78.93L21.52 86.91L23.22 94.01L27.05 99.44L32.59 102.57L39.21 103.05L46.15 100.83L52.64 96.17\"/><path d=\"M23.10 79.19L61.10 79.19\"/></g><g><path d=\"M83.87 55.40L91.01 21.80\"/><path d=\"M91.70 12.00L94.50 12.00\"/></g><g><path d=\"M102.20 24.60L103.80 24.05L106.01 23.20L108.63 22.24L111.45 21.33L114.28 20.66L116.90 20.40L119.52 20.66L122.34 21.33L125.17 22.24L127.79 23.20L130.00 24.05L131.60 24.60\"/><path d=\"M106.40 23.20L106.40 55.40\"/><path d=\"M127.40 23.20L127.40 55.40\"/></g><g><path d=\"M183.72 97.19L183.72 59.19\"/><path d=\"M164.72 78.19L202.72 78.19\"/></g><g><path d=\"M237.94 47.19L253.94 33.19\"/><path d=\"M253.94 33.19L253.94 103.19\"/><path d=\"M236.94 103.19L270.94 103.19\"/></g><g><path d=\"M311.72 84.19L349.72 84.19\"/><path d=\"M311.72 72.19L349.72 72.19\"/></g><g><path d=\"M425.50 68.19L424.73 58.33L422.48 49.27L418.94 41.74L414.39 36.36L409.20 33.55L403.79 33.55L398.60 36.36L394.06 41.74L390.51 49.27L388.27 58.33L387.50 68.19L388.27 78.06L390.51 87.12L394.06 94.65L398.60 100.03L403.79 102.84L409.20 102.84L414.39 100.03L418.94 94.65L422.48 87.12L424.73 78.06L425.50 68.19\"/></g></svg>\n";
+
 const NN_SCALE_OUT = [
   "gen aSum=30 bSum=0",
   "blocked diff=0 plain=0 shape=40x37 sum=108.0625 head=5.125,-6.875,6.0625,1.9375,-7.4375,5.5,1.375,-8,2.3125,-7.0625,5.875,1.75",
@@ -4193,6 +4214,14 @@ fn main() -> i32 {
   dev
 }
 `, "", 0],
+
+  // showcase/mathpaper — the LaTeX-math-subset typesetter: the pipeline
+  // driver (golden parses + positioned refusals + the layout laws), the
+  // byte-stable golden SVG, and the site formulas the landing page
+  // embeds — each compiled as a real multi-file project, each leak-free.
+  ["mathpaper/pipeline-law", "SHOWCASE pipeline_api", MATHPAPER_PIPELINE_OUT, 0],
+  ["mathpaper/golden-svg-bytes", "SHOWCASE golden_svg", MATHPAPER_GOLDEN_SVG_OUT, 0],
+  ["mathpaper/site-formulas-no-leak", "SHOWCASE site_formulas", MATHPAPER_SITE_OUT, 0],
 ];
 
 
@@ -4537,6 +4566,61 @@ for (const [name, src, wantOut, wantRet] of P) {
       } else if (pout !== wantOut) {
         red++; reds.push(name);
         console.log("RED " + name + " — stdout=" + JSON.stringify(pout) + ", want " + JSON.stringify(wantOut));
+      } else if (plive !== 0) {
+        red++; reds.push(name);
+        console.log("RED " + name + " — leaked " + plive + " objects");
+      } else {
+        green++;
+        console.log("OK  " + name + " -> " + pret);
+      }
+    } catch (e) {
+      red++; reds.push(name);
+      console.log("RED " + name + " — runtime: " + String(e).slice(0, 100));
+    }
+    continue;
+  }
+  // SHOWCASE probes: the showcase/mathpaper typesetter — the same
+  // driver shape as PROJECT, but the driver lives under
+  // showcase/mathpaper/tests and the project imports both the builtin
+  // std dependency and the showcase module root (registered as the `mp`
+  // dependency, exactly the way tools/showcase.test.mjs does).
+  if (src.startsWith("SHOWCASE ")) {
+    const driver = join(claimDir, "..", "showcase", "mathpaper", "tests", src.slice("SHOWCASE ".length) + ".rho");
+    const pc = compileProject(readFileSync(driver, "utf8"), {
+      path: driver,
+      scopes: [{
+        dir: dirname(driver),
+        dependencies: [
+          { name: "std", root: join(claimDir, "..", "std") },
+          { name: "mp", root: join(claimDir, "..", "showcase", "mathpaper") },
+        ],
+      }],
+      resolve: (p2, importingFile) => {
+        const target = p2.startsWith("/") ? p2 : join(dirname(importingFile), p2);
+        try { return readFileSync(target, "utf8"); } catch { return null; }
+      },
+    });
+    if (!pc.result.ok) {
+      red++; reds.push(name);
+      console.log("RED " + name + " — compile: " + (pc.result.diagnostics[0] ? pc.result.diagnostics[0].message.slice(0, 90) : "?"));
+      continue;
+    }
+    if (!pc.result.rcVerify?.ok) {
+      red++; reds.push(name);
+      console.log("RED " + name + " — rc verify failed");
+      continue;
+    }
+    try {
+      let pout = "";
+      const pinst = await instantiateRho(pc.result.wasm.slice(), (t) => { pout += t; });
+      const pret = pinst.exports.main();
+      const plive = pinst.exports.__rho_live_objects();
+      if (!typeEq(pret, wantRet)) {
+        red++; reds.push(name);
+        console.log("RED " + name + " — main()=" + pret + ", want " + wantRet);
+      } else if (pout !== wantOut) {
+        red++; reds.push(name);
+        console.log("RED " + name + " — stdout=" + JSON.stringify(pout).slice(0, 120) + ", want " + JSON.stringify(wantOut).slice(0, 120));
       } else if (plive !== 0) {
         red++; reds.push(name);
         console.log("RED " + name + " — leaked " + plive + " objects");
@@ -6337,6 +6421,109 @@ for (const [name, src, wantOut, wantRet] of P) {
   }
 }
 
+// SLICES: the view's no-allocation and outlives law. A slice is three
+// scalar words (owner, start, len) copied out of the source binding — no
+// heap object, no RC traffic, nothing for the leak counter to see — and it
+// never outlives the owner whose scope protects it: the move law silences
+// the source binding, the loop rule refuses a fresh view of an outer
+// binding, and the outlives comparison refuses a view bound into a
+// shallower scope. The probe compiles the full surface (creation over an
+// array and over Bytes, re-slices, element reads/writes through the view,
+// a slice parameter, for-in, the empty range), checks the results, scans
+// the IR for allocation shapes the views must not contribute, and pins the
+// leak counter at 0.
+{
+  const name = "slices/view-no-alloc-outlives";
+  const src = [
+    "fn sum(v: Slice[i32]) -> i32 {",
+    "  let mut total = 0;",
+    "  for x in v { total += x; }",
+    "  return total;",
+    "}",
+    "",
+    "fn window(v: Slice[i32]) -> i32 {",
+    "  let w = v[1..3];",
+    "  w[0] * 10 + w[1]",
+    "}",
+    "",
+    "fn main() -> i32 {",
+    "  let xs: Array[i32] = Array.new();",
+    "  xs.push(1); xs.push(2); xs.push(3); xs.push(4);",
+    "  let ys = xs;",
+    "  let s = xs[0..xs.len()];",
+    "  s[0] = 10;",
+    "  let mut acc = sum(s) * 100 + window(s) * 10 + s.len();",
+    "  let none = s[2..2];",
+    "  acc += none.len();",
+    "  acc += ys.get(0) + ys.get(1);",
+    "  let buf = Bytes.new();",
+    "  buf.push(200); buf.push(30);",
+    "  let b = buf[0..2];",
+    "  acc += (b[0] as i32) + (b[1] as i32) + b.len();",
+    "  acc",
+    "}",
+  ].join("\n");
+  const c = compile(src, { path: "probe-slices.rho" });
+  const why = [];
+  if (!c.ok) {
+    why.push("compile: " + (c.diagnostics[0] ? c.diagnostics[0].code + " " + c.diagnostics[0].message : "?"));
+  } else {
+    const instance = await instantiateRho(c.wasm.slice());
+    // sum(s) = 10+2+3+4 = 19 -> 1900; window: s[1..3] = [2,3] -> 23 -> 230;
+    // s.len() = 4 -> acc = 2134; + 0 (empty view) + ys.get(0)+ys.get(1) =
+    // 10+2 -> 2146; bytes 200+30+2 -> 2378.
+    if (instance.exports.main() !== 2378) {
+      why.push("main()=" + instance.exports.main() + ", want 2378");
+    }
+    const live = instance.exports.__rho_live_objects();
+    if (live !== 0) why.push("end live " + live + ", want 0 (a view never allocates; the owner arrays are dropped at scope end)");
+    // The IR law, pinned like the value-struct probe's: no allocation shape
+    // anywhere (the arrays grow inside the runtime helpers; the views
+    // contribute no allocStruct/allocEnum/rho_alloc of their own).
+    if (c.ir !== undefined) {
+      let allocs = 0;
+      for (const f of c.ir.funcs) {
+        if (f.extern !== undefined) continue;
+        for (const ins of f.body) {
+          if (ins.k === "call" && ins.func === "rho_alloc") allocs++;
+          if (ins.k === "allocStruct" || ins.k === "allocEnum") allocs++;
+        }
+      }
+      if (allocs !== 0) why.push(allocs + " heap allocations survived, want 0");
+    }
+    // The outlives law through the real checker: the dangling shapes refuse
+    // with E0216.
+    const refused = compile(
+      "fn main() -> i32 {\n  let t: Slice[i32];\n  if true {\n    let xs: Array[i32] = Array.new();\n    t = xs[0..1];\n  }\n  return 0;\n}",
+      { path: "probe-slices-outlives.rho" },
+    );
+    if (refused.ok || !refused.diagnostics.some((d) => d.code === "E0216")) {
+      why.push("outlives refusal missing: ok=" + refused.ok);
+    }
+    const loopRule = compile(
+      "fn main() -> i32 {\n  let xs: Array[i32] = Array.new();\n  let mut n = 0;\n  while n < 2 {\n    let s = xs[0..1];\n    n += s.len();\n  }\n  return n;\n}",
+      { path: "probe-slices-loop.rho" },
+    );
+    if (loopRule.ok || !loopRule.diagnostics.some((d) => d.code === "E0216")) {
+      why.push("loop-rule refusal missing: ok=" + loopRule.ok);
+    }
+    const moved = compile(
+      "fn main() -> i32 {\n  let xs: Array[i32] = Array.new();\n  xs.push(1);\n  let s = xs[0..1];\n  xs.push(2);\n  return s.len();\n}",
+      { path: "probe-slices-move.rho" },
+    );
+    if (moved.ok) {
+      why.push("the move law did not silence the sliced binding");
+    }
+  }
+  if (why.length > 0) {
+    red++; reds.push(name);
+    console.log("RED " + name + " — " + why.join("; "));
+  } else {
+    green++;
+    console.log("OK  " + name + " -> views are three words at zero allocation, the move/loop/outlives laws refuse the dangling shapes, leak counter 0 (2378)");
+  }
+}
+
 // DTS-POINTER-LAW: the raw --dts flavor's rich rows claim. A pub fn whose
 // signature carries string / Bytes / Array[byte] / Array[i32] / struct /
 // enum / Option / Result declares every one of them `number` — the heap
@@ -6498,8 +6685,8 @@ for (const [name, src, wantOut, wantRet] of P) {
           }
           const recvTmp = call.args[0];
           const producer = all.find((i) => i.k === "loadLocal" && i.dst === recvTmp);
-          if (producer === undefined || producer.borrowed !== true) {
-            why.push("the mut call's receiver was not read as a borrowed load (no borrowed loadLocal producer)");
+          if (producer === undefined || producer.borrow !== true) {
+            why.push("the mut call's receiver was not read as a borrowed load (no borrowing loadLocal producer)");
           }
           const dupFeed = all.find((i) => i.k === "dup" && i.dst === recvTmp);
           if (dupFeed !== undefined) why.push("a dup feeds the mut call's receiver temp");

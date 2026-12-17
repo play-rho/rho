@@ -452,45 +452,56 @@ new machinery — structs exist end to end; the group-local representation and
 the parameter-ABI expansion it builds are what the other two reuse), fixed-size
 arrays second (reuse the inline field layout, add the syntax and the
 compile-time index law), slices third (the new checker state and the access
-story). The sketches live in spec/overview.md §2 — value types and fixed-size
-arrays now carry the LANDED wording; the slice section is still the
-designed-not-yet-shipped subsection.
+story). All three sketches now live in spec/overview.md §2 as LANDED sections.
 The value-types row LANDED 2026-12-17 (probe `valuestruct/copy-and-scope-law`,
 example 65-value-structs, compiler pins `test/value-structs.test.ts`); the
 fixed-size-arrays row LANDED 2026-12-18 (probe `fixarr/inline-copy-and-index-law`,
-example 74-fixed-arrays, compiler pins `test/fixed-arrays.test.ts`); the slice
-row below them remains design-ready, nothing in it compiles today. Out
+example 74-fixed-arrays, compiler pins `test/fixed-arrays.test.ts`); the
+slices row LANDED 2026-12-18 (probe `slices/view-no-alloc-outlives`, example
+75-slices, compiler pins `test/slices.test.ts`). Out
 of scope for 0.1.x, left to named follow-ups or their own rows:
 returns of value structs and slices, V128-typed fields, `[T; 0]` and
 heap-typed fixed-array elements, inline enums, packed layout, bounds elision
 over slice receivers, bulk fill/copy over slice windows, SIMD windows over
 slices, and scope-end un-move.
 
-- [ ] **Slices.** Borrowed views over arrays and byte buffers: sub-ranges at no cost, cheap
+- [x] **Slices.** Borrowed views over arrays and byte buffers: sub-ranges at no cost, cheap
   passing, and bounds checks hoisted per slice. Safety through the existing move rules, not
   through a borrow checker (decision in section 14).
-  *(designed 2026-12-17, not landed — sketch: `xs[start..end]` over `Array[T]`/`Bytes` yields `Slice[T]`, a pure
-  three-i32 value (owner, start, len) that never lives on the heap — the V128 placement refusal
-  extends to it, plus one new refusal: a slice is never a function's return type (a callee's owner
-  dies at return); parameters are allowed, the caller's owner outlives the call by construction.
-  Validity is the move law, not a borrow checker: slicing a binding moves it (the checker's moved
-  machinery reused; every later use of `xs` is a compile error) while the binding keeps its owned
-  reference until scope end — rc-insert sees an ordinary owned slot dropped once at scope end, so
-  `verifyRcBalance` and the leak check change nothing and the object cannot die under the view.
-  The outlives law is one scope comparison at creation (source scope contains the slice's), which
-  makes per-iteration slices of an outer binding legal — the kernel idiom is one root slice before
-  the loop and slice-of-slice per row. Bounds law adopts the SIMD window precedent: same kind-1
-  trap record (`emitWindowBoundsCheck`), `0 <= start <= end <= len`, trap NOT clamp (`std/sort`'s
-  clamping `slice` keeps its law — it copies). Element access `s[i]` = the slice's own check (the
-  assert lowering's `if` + `__rho_trap` shape) + the existing `*_unchecked` runtime helpers over
-  `(owner, start + i)` — no new IR shapes, no new runtime functions; writes need no `mut`; slices
-  view live memory (growth transparent, pre-existing aliases' writes visible, the mutable-collection
-  aliasing law). `for v in s` rides the ordinary index-loop lowering; `getUnchecked`/`setUnchecked`
-  carry their present meaning. Named follow-ups, honest: first slice keeps per-access checks
-  everywhere but the explicit hatch — bounds elision over slice receivers, bulk fill/copy over
-  slice windows (the helpers' runtime offsets already exist), SIMD windows over slices, and
-  scope-end un-move (v1 moves to end of function like today's moved law). Ship third; reuses the
-  value lane's group-local representation.)*
+  *(LANDED 2026-12-18 — `xs[start..end]` over `Array[T]`/`Bytes` yields `Slice[T]`, built exactly like
+  the trio's other two shapes: the type system interns every `Slice[T]` as an anonymous value struct
+  with the three view words (owner, start, len), so the group machinery carries the representation —
+  one local per word, the parameter ABI flattened to three i32s, plain member copies. Placement
+  refusals are family E0216 (the trio's third code): returns, closure captures/method values, dyn
+  boxes, collection elements, enum payloads, weak inners, struct/tuple fields, slice-of-slice (no
+  creator), the export/extern boundary, and literal construction; parameters are the one allowed
+  crossing, the caller's owner outlives the call by construction; the value-struct refusal sites
+  dispatch a slice to its own family so every shared carrier refuses once, in the view's voice.
+  The source law: only a named binding of `Array[T]`/`Bytes`/`Slice[T]` can be sliced (call results,
+  field paths, captured and boxed bindings refuse with the owning-snapshot workaround). Slicing a
+  binding moves it (the moved machinery reused with a slice-aware message; the binding keeps its
+  owned reference until scope end — rc-insert sees an ordinary owned slot dropped once, so
+  `verifyRcBalance` and the leak check change nothing), re-slicing a slice moves nothing; the move
+  law's loop half refuses a fresh view of an outer binding inside a loop (the kernel idiom — one
+  root slice, slice-of-slice per row — is the workaround, and the outlives law makes it legal).
+  The outlives law records the ROOT owner's scope per view and fires where a view is assigned into
+  a shallower scope (`let t: Slice[i32];` outside, `t = xs[a..b];` inside would dangle — E0216);
+  lets, arguments and parameters never refuse. Bounds law traps with the kind-1 record (index =
+  start, length = the source's length, the site's offset) unless `0 <= start <= end <= len`, all
+  signed, no clamp; an empty range is legal and yields the empty slice. Element access `s[i]` /
+  `s[i] = v` runs the view's own check (the assert lowering's `if` + `__rho_trap` shape) then the
+  existing `*_unchecked` helpers over `(owner, start + i)` with a borrowed receiver (`borrowRecv`,
+  the owner word is a non-heap scalar temp); byte views ride the bytes helpers, whose header shape
+  both carriers share. Writes need no `mut`; views read live memory (growth transparent to the
+  owner, the window fixed at creation). `for v in s` / `for i, v in s` ride the ordinary index-loop
+  lowering; `getUnchecked`/`setUnchecked` skip the view's own check and nothing else; `Slice[T]` is
+  spellable in annotations and generic bodies (structural inference binds T). One IR addition: the
+  owner word's `loadLocal borrow` — no new shapes, no new runtime functions. Pinned by
+  `packages/compiler/test/slices.test.ts` (32 pins: runs, refusals, trap records, formatter,
+  formatter-comment law), probe `slices/view-no-alloc-outlives`, example 75-slices. Named
+  follow-ups, honest: first slice keeps per-access checks everywhere but the explicit hatch —
+  bounds elision over slice receivers, bulk fill/copy over slice windows, SIMD windows over slices,
+  and scope-end un-move.)*
 - [x] **Fixed-size arrays.** Inline, unboxed, with a compile-time length: the basis for
   vectors, matrices and ring buffers.
   *(LANDED 2026-12-18 — `[T; N]` is the value-struct law over same-typed members: the type system
@@ -1182,7 +1193,7 @@ carry their section number instead of a duplicate entry.
 | 4 | ~~`fmt::spec()` column setup costs three to four statements per column~~ LANDED 2026-12-17 (lane-namedargs): burden killed by example adoption over the landed struct-update — the five table examples (34/37/38/43/45) spell one immutable struct update per column (`let col = fmt::Spec { prec: 4, ..fmt::spec() };`), 31 spec statements down to 12, every mut on a spec binding gone, printed bytes pinned unchanged by the expect-print headers; the base being a CALL RESULT is newly pinned (probe `struct/update-call-base`, leak-free) and std/fmt's docs teach the idiom. Named/keyword arguments were considered and REFUSED for this burden: every cited site constructs through the zero-parameter `spec()`, so named args — binding declared parameters exactly once — could not shorten any of them; defaults stay in §2.3's ergonomic-signatures row | examples/34-pendulum-table.rho:26-39 (four specs, 14 lines before the first print); same shape in 37, 38, 43, 45 | sugar | S |
 | 5 | A `char` has no string-ification: `c as string` -> `error[E0200]: cannot cast 'char' to 'string'`, `s += c` -> `error[E0200]: cannot concatenate 'string' and 'char'` — the blessed spelling is interpolation `"${c}"` | examples/25-word-frequency.rho:44 (`cur += "${c}"`); the probe pair; pre-rewrite 48 pushed `chars()[i] as i32` byte by byte | sugar | S. DESIGN SKETCH (lane-sugar, 2026-12-17): two independent halves, either shippable alone — (a) `c as string`: a new CAST_TARGETS entry lowering to the EXISTING `rho_fmt_char` helper (the same formatter interpolation's scalar-append path calls; allocates one 1–4 byte string — UTF-8 of the scalar); the checker treats it like the numeric widenings, no new runtime. (b) `s += c` (and `s + c`/`c + s`? keep it `+=`-only first): checker-side accept char on the right of a string compound assign, lowering to the EXISTING `rho_str_concat_char` scalar-append helper — it already exists (the interpolation fast path uses it), so this is a checker table row + one lowering branch, zero new wasm. `+` stays string-only (the operator-overload table stays untouched); the diagnostic for `s + c` should point at interpolation or `+=` — LANDED 2026-12-17 (lane-sugar): (a) `'x' as string` checked as the one heap-answer cast (a special case before the scalar table — the CAST_TARGETS matrix stays scalar-only), lowered to a call of the EXISTING `rho_fmt_char` helper (the UTF-8 string the interpolation's char piece would have built); (b) `s += c` accepted on the `+=` string law, all three append sites (local, field, boxed cell) funnel through `scalarAppendTarget`, which now takes a bare char-typed expr to the EXISTING `rho_str_concat_char` — zero new wasm. `s + c` rejected with the working spellings named (`s += c` or interpolate). Probes `char/as-string-and-append`; example 25 spells `cur += c`. Cast table rows in spec §casts (EN+zh) gained the `string` column |
 | 6 | No struct update syntax: `P { x: 7, ..base }` -> `error[E0100]: expected field name, found '..'` | examples/38-leaderboard.rho:104 rebuilds `Row` field by field; examples/45's unwrap fallbacks spell `Matrix { rows: 1, cols: 1, data: [0.0] }` five times | sugar | S. DESIGN SKETCH (lane-sugar, 2026-12-17): parse `..` inside a struct literal's field list as `StructLitExpr.base` (one optional field); checker law — `base` must type as the SAME struct (nominal, the def identity — not a subtype question rho doesn't have), explicitly listed fields override in written order, unlisted fields take base's, and a listed field's init runs BEFORE base's fields are read? No: define it as field-wise, `P { a: f(), ..b }` == `P { a: f(), b2: b.b2, ... }` with the LISTED inits evaluated first (source order), then the rest copied from `b` — this keeps evaluation order = written order and makes `..b` usable after `b` was partially moved (heap fields COPY like `b.b2` does today, not move — the update never consumes the base, matching `b.field` reads). Lowering: evaluate base to a temp, emit the struct alloc with listed-field slots from their exprs and the remaining slots via `loadField` from the temp — one new branch in the struct-lit lowering, no new IR shape; RC discipline is the existing allocStruct+loadField pair. `rho fmt` prints `..base` back; LSP needs the base expr in the walkers (project.ts rewrite, analysis collect*) — LANDED 2026-12-17 (lane-sugar): `..` parses as the literal's one optional `base` (also the `{ ..base }` base-only head, which `looksLikeStructLiteral` now accepts); checker law = same nominal struct (def identity), listed inits first in written order, missing-field law stands down with a base present, base checked against the receiver struct; lowering = listed temps, then the base temp, unlisted slots via `loadField` from it (heap fields dup — the base is read, not consumed); formatter prints `..base` in both the narrow and the broken printers; base expr walked in the lower hoist/loop scans, exprContainsReturn, project.ts qualification rewrite, and the LSP locals/rename/ident-span/kind collectors. Probes `struct/update-syntax`. No example adoption: 38's rebuild names a DIFFERENT type than its parts (not an update), and 45's 1x1 fallbacks are baseless constructions — both keep their spellings |
-| 7 | ~~No mutating methods on user types (`mut self`)~~ LANDED 2026-12-18 (lane-mutself2): a mut method is spelled `fn bump(mut self)` and the callee receives a BORROWED receiver — no retain at the site, no drop in the callee, the caller's binding fully usable, mutations visible through every alias. Pins: packages/compiler/test/mut-methods.test.ts compiles and runs the positives (field writes through self, the field-chain receiver `list.head.bump()`, `return self` dups, mutation through a boxed capture, weak_upgrade during the call sees the object — the borrowed-receiver RC law observable, leak check at zero) and holds every E0217 carrier to its exact message (non-place receivers, call/index-step paths, immutable roots, trait requirement, trait impl, operator-trait impl, enum receiver, value-struct receiver, method value of a mut method, closure capture of self, assignment to self, bare-type-parameter call); the IR-level pin holds the lowering to two FEWER RC ops per call (borrowed receiver read: no dup, no frame-end drop; the borrowed param rides `IrLocal.borrowedRecv` and slot state "borrowed"; tailrec bails on borrowed receivers); the claimcheck probe (probes/mut-self.rho through .probe/claimcheck.mjs) proves mutation through the borrowed view leak-free; formatter prints `mut self` back, doc and LSP signatures carry it (resolved hover `mut self: <Type>`). Spec §2 flipped to LANDED (EN + zh twin), Diagnostics table E0217 rows both languages. Example 75-counter.rho showcases it | was: `self.n = self.n + 1;` -> `error[E0200]: cannot assign to field of immutable variable 'self'`; std containers returned themselves (omap::omapInsert(totals, ...)) | burden | L (memory model: RC discipline for mutating methods on user structs) |
+| 7 | ~~No mutating methods on user types (`mut self`)~~ LANDED 2026-12-18 (lane-mutself2): a mut method is spelled `fn bump(mut self)` and the callee receives a BORROWED receiver — no retain at the site, no drop in the callee, the caller's binding fully usable, mutations visible through every alias. Pins: packages/compiler/test/mut-methods.test.ts compiles and runs the positives (field writes through self, the field-chain receiver `list.head.bump()`, `return self` dups, mutation through a boxed capture, weak_upgrade during the call sees the object — the borrowed-receiver RC law observable, leak check at zero) and holds every E0217 carrier to its exact message (non-place receivers, call/index-step paths, immutable roots, trait requirement, trait impl, operator-trait impl, enum receiver, value-struct receiver, method value of a mut method, closure capture of self, assignment to self, bare-type-parameter call); the IR-level pin holds the lowering to two FEWER RC ops per call (borrowed receiver read: no dup, no frame-end drop; the borrowed param rides `IrLocal.borrowedRecv` and slot state "borrowed"; tailrec bails on borrowed receivers); the inline claimcheck probe (`mutself/borrowed-receiver-leakfree` in .probe/claimcheck.mjs) proves mutation through the borrowed view leak-free; formatter prints `mut self` back, doc and LSP signatures carry it (resolved hover `mut self: <Type>`). Spec §2 flipped to LANDED (EN + zh twin), Diagnostics table E0217 rows both languages. Example 77-counter.rho showcases it | was: `self.n = self.n + 1;` -> `error[E0200]: cannot assign to field of immutable variable 'self'`; std containers returned themselves (omap::omapInsert(totals, ...)) | burden | L (memory model: RC discipline for mutating methods on user structs) |
 | 8 | ~~`std/math` has no named pi~~ LANDED 2026-12-17 (lane-sugar): `pub fn pi() -> f64` (== acos(-1.0) bit for bit) and `pub fn e() -> f64` — the smallest honest spelling, since the language has no `pub const` mechanism in 0.1.x; probe `math/pi-e-constants`. Examples 34/36/41 call `math::pi()`. (std/dsp, std/audio, std/nn still spell acos(-1.0) internally — a std-sources lane can adopt them) | was: examples 34/36/41 | burden | S |
 | 9 | No runnable showcase for `extern` declarations: the language and `rho run --extern` support them fully, but an example with externs cannot run in the suite (tools/examples.test.mjs:30-38 instantiates with clock-only imports), so the interop story lives in prose where repo law says examples are the showcase | `grep -rn extern examples/` finds nothing but std/clock's own unit; spec/overview.md §7 carries the law | toolchain | S–M (one examples/extern project + a harness that supplies its shim) *(done — examples/62-extern-clock.rho declares the two `rho_clock` externs itself and runs in the suite; the harness grew the `// externs:` metadata header and binds each named namespace from a host-side table (`tools/examples.test.mjs`), landed with the 2026-12-17 std-coverage wave.)* |
 <!-- lane-sugar note (2026-12-17): the stress-mode fuzz at this lane's base (a637f608) hangs the
@@ -1212,3 +1223,46 @@ all 34 units (`tools/examples.test.mjs` compiles and runs every one).
 `panic` is deliberately unexampled — the suite only runs green programs, and
 the style guide reserves panic for broken invariants, so there is nothing honest to
 showcase; the runtime-failure shapes are pinned by probes instead.
+
+
+## showcase survey (2026-12-18)
+
+Survey from the showcase lane: `showcase/mathpaper/` — a LaTeX-math-subset
+typesetter written entirely in rho (~2,400 lines across `glyphs.rho`,
+`parse.rho`, `layout.rho`, `render.rho`, `main.rho` + three drivers), which
+the site build runs at build time to draw the landing page's formulas. Every
+row below was hit while writing that program against the current surface, and
+each was verified by compiling the cited spot with the real checker (the
+diagnostic text quoted is what the checker prints). Criteria are the owner's
+four: simple syntax, low mental burden, fitting sugar, a complete toolchain.
+Already-registered rows carry their section reference instead of a duplicate.
+
+| rank | gap (the concrete construct) | evidence | criterion hit | size |
+|---|---|---|---|---|
+| 1 | **The formatter prints the `'\\0'` character literal as a RAW NUL byte.** A source that spells the documented `'\\0'` escape (spec §3 strings) is formatter-clean until the first `rho fmt` runs, which rewrites the escape spelling into the control byte itself — the file still compiles (U+0000 is valid), `fmt∘fmt` stays idempotent (the NUL round-trips as itself, so the fuzz's invariant cannot see it), but the source is now a binary file for every tool downstream (`grep` calls it binary, diffs show `^@`). Repro: `format("fn f() -> char {\n  '\\0'\n}\n...")` answers a string containing U+0000; every other escape (`\n \t \r \\ \x41 \"`) survives spelled. Found when `showcase/mathpaper/parse.rho` grew NUL bytes at parse.rho:182-191 in the pre-survey file (the old `peek` sentinel; the lane's fix keeps the guards at parse.rho:280-282) during the formatter adoption pass; the lane's fix was to drop the sentinel for explicit `atEnd` guards (parse.rho:182-194), but the formatter should print the SPELLING, not the byte | `format()` repro above; the NUL bytes landed by `tools`-side format adoption of showcase/mathpaper/parse.rho:182-186; zero-`\0`-in-source workaround at parse.rho:182-194 | toolchain | S |
+| 2 | **`return` cannot be a match arm's body expression**: `match x { _ => return 9, }` refuses — the parser ends the arm at the `return` keyword and the next token is unexpected (`error[E0100]: expected ',' or '}' after match arm, found '9'`). Every arm that wants an early exit must be a block arm (`_ => { return 9; }`); nothing in std spells the direct form (`grep -rn "=> return" std/` is empty), so the wall is invisible until a parser-shaped program tries it. The lane wrote the block arms (showcase/mathpaper/tests/pipeline_api.rho:113,121,129 and showcase/mathpaper/parse.rho's `group`) but a newcomer porting Rust arm-tail returns hits this with a diagnostic that names the FOLLOWING token, not the missing braces | repro: `_ => return 9,`; the compiled block-arm spellings at showcase/mathpaper/tests/pipeline_api.rho:113-129; `grep -rn "=> return" std/` empty | burden | S (accept the expression in the arm-body grammar, or make the diagnostic say "wrap the return in a block") |
+| 3 | **No divergence-typed loop**: `loop {` is not a keyword — it parses as an identifier expression followed by a block (`error[E0200]: undefined variable 'loop'`), and because the desync carries on, the checker's first complaints land 100+ lines away from the offending line (the lane's `loop {` at old parse.rho:273 produced `E0100`s reported at the `item` fn's doc comment). The blessed spelling `while true` (std/random.rho:249, std/pqueue.rho:128) also carries no divergence information: a function whose body ends in `while true { ... }` still owes a tail return (`error[E0200]: function 'parse::suffixes' must return a value of type ...`), so every loop-shaped recursive-descent fn ends with an unreachable `Result::Ok(...)` — unless it is restructured into tail recursion, which is what the lane did (showcase/mathpaper/parse.rho:276-280, suffixLoop). A `loop` keyword with the Rust divergence rule (body never falls through ⇒ no tail needed) deletes the unreachable tails and the misattributed diagnostics in one move | repro: `fn f() -> i32 { loop { break; } }` parses as a variable; `while true` + missing-tail repro is the old suffixes; the restructure at showcase/mathpaper/parse.rho:274-317 | sugar | S |
+| 4 | **No top-level constants**: every numeric/style knob is a zero-arg fn, and a file with twenty knobs carries twenty three-line functions. The lane's layout engine holds eleven (`axis`, `ruleT`, `fracPad`, `fracSide`, `scriptScale`, `scriptSpace`, `subDrop`, `sqrtPad`, `thin`, `med`, `thick` — showcase/mathpaper/layout.rho:48-104), the glyph set five more (`italicShear`, `rsb`, and the four style tags — showcase/mathpaper/glyphs.rho:70-79, 305-324); std felt the same wall and landed `math::pi()`/`math::e()` the same way (§"production-readiness gaps" row 8). `pub const NAME: T = ...;` at module scope (inert on export like today's `pub` types) is the whole ask | showcase/mathpaper/layout.rho:48-104, showcase/mathpaper/glyphs.rho:70-79; §row 8 (math::pi) | sugar | S |
+| 5 | **Single-line `if` expressions never survive the formatter**, whatever their width: `let i0 = if seg == 0 { 0 } else { seg - 1 };` (44 chars) reprints as five lines, so every small conditional binding in formatter-clean code is either pre-expanded or extracted into a helper — the lane extracted `boxAsc`/`boxDesc` (showcase/mathpaper/glyphs.rho:115-129) purely to keep a struct literal readable, and the glyph builders' compact style loses. Either a width budget for arm-only if-expressions, or formatter-stable `if c { a } else { b }` up to N chars | the formatter's rewrite of the pre-adoption glyphs.rho (arms expanded at 44 chars); the helper-for-shape workaround at showcase/mathpaper/glyphs.rho:115-129 | sugar | S |
+| 6 | **`pub` on a type means three things by position**: in the ROOT file it is a hard error (`error[E0201]: 'pub' on a struct is not supported yet — 'pub' currently marks exported top-level functions only`, packages/compiler/src/checker.ts:10584); in an imported module it is inert decoration (a non-`pub` struct crosses modules identically — verified by compiling a `struct Hidden` module and consuming it from a root), and std's `pub enum SvgErr`/`pub struct HexErr` read as exports while the module ABI carries functions only. The friction is documentation-shaped: a newcomer copying std's `pub struct` spelling into `main.rho` is refused with a message about the ABI that does not explain the module law | packages/compiler/src/checker.ts:10576-10590; std/svg.rho:47 (`pub enum` in a module); the lane's non-`pub`-type-crosses-modules probe | burden | S (one diagnostic sentence naming the module law, or accept-and-ignore on root too) |
+| 7 | **std/text's character predicates take `i32`, not `char`**: `isAsciiDigit(c: i32)` (std/text.rho:130) means every char-based caller writes `c >= '0' && c <= '9'` by hand or casts — the lane's parser spells the range checks inline five times (showcase/mathpaper/parse.rho:361, and `isLetter` at 477). Either `char` overloads or `isDigit(c: char)`-shaped helpers retire the hand-rolled ranges | std/text.rho:130-142 vs the inline checks in showcase/mathpaper/parse.rho:354-452 | burden | S |
+| 8 | **SVG/geometry emission needs a fixed-decimal float formatter std/fmt nearly provides**: the emitter's byte-stability law wants round-half-away-to-hundredths with a `-0` snap (`fmtP`, showcase/mathpaper/render.rho:133-157); `fmt::f64` gives toFixed-shaped output but no snap and pulls bigint in, so a small hand-rolled formatter is the honest choice — the row registers the gap, not a complaint: a std fmt `fixed(v, decimals)` entry point (snap included) would retire hand-rolled formatting in every emitter-shaped program | showcase/mathpaper/render.rho:133-157; std/fmt.rho:205-266 (the fixed path's law) | std coverage | S |
+
+Already-registered above, re-confirmed by this pass: §6's debug formatting for
+user types (the lane's layout dump printed fields one by one —
+`GlyphInst`/`LItem` interpolation is refused by design); the Option/Result
+combinator row (mapErr carried the `\frac`/`\sqrt` refusal renaming cleanly,
+showcase/mathpaper/parse.rho:484-493); row 7's `mut self` (the layout joins
+rebuild item arrays because enum payloads cannot be appended in place).
+
+Positive notes from the same pass, on the record: `?` plus `mapErr` kept the
+recursive-descent parser flat (the whole error propagation is five `?` and two
+`mapErr`s); struct update (`St { i: st.i + 1, ..st }`) made the state-passing
+parser ergonomic, and `let mut` field writes work when a helper is not
+involved; `for c in string` and chars() snapshots covered every character
+walk; doc comments plus formatter-clean-by-default made ~2,400 lines hold
+their shape with zero manual formatting; the multi-file import law (relative
+siblings + the `std/` dependency route) needed nothing beyond the CLI's own
+resolution. The language shipped the whole program — parser, layout engine,
+vector font, emitter — without a single runtime trap, and every driver ends
+with zero live heap objects.

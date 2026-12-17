@@ -379,6 +379,7 @@ import {
   ARRAY_METHODS,
   BYTES_METHODS,
   FIXARRAY_METHODS,
+  SLICE_METHODS,
   F32_METHODS,
   F64_METHODS,
   I32_METHODS,
@@ -424,6 +425,7 @@ const GENERIC_TYPE_PARAMS: Readonly<Record<string, readonly string[]>> = {
   Option: ["T"],
   Result: ["T", "E"],
   Array: ["T"],
+  Slice: ["T"],
   Map: ["K", "V"],
   Set: ["T"],
   weak: ["T"],
@@ -3785,6 +3787,8 @@ type ReceiverInfo =
   | { kind: "array"; typeArgs?: RhoType[] }
   /** A fixed array `[T; N]`: the one-method surface (`toArray`). */
   | { kind: "fixarray"; elem: RhoType }
+  /** A slice view `Slice[T]`: the three-method view surface. */
+  | { kind: "slice"; elem: RhoType }
   | { kind: "set"; typeArgs?: RhoType[] }
   | { kind: "map"; typeArgs?: RhoType[] }
   | { kind: "option"; typeArgs?: RhoType[] }
@@ -3801,6 +3805,7 @@ function receiverOfRhoType(type: RhoType): ReceiverInfo | undefined {
       return undefined;
     case "struct":
       if (type.def.isTuple) return { kind: "tuple", type };
+      if (type.def.slice !== undefined) return { kind: "slice", elem: type.def.slice.elem };
       if (type.def.fixArray !== undefined) return { kind: "fixarray", elem: type.def.fixArray.elem };
       return { kind: "struct", name: type.def.name };
     case "enum":
@@ -3963,6 +3968,11 @@ function builtinMethodCompletions(receiver: ReceiverInfo): CompletionItem[] {
       break;
     case "fixarray":
       methods = FIXARRAY_METHODS;
+      typeParamNames = ["T"];
+      typeArgs = [receiver.elem];
+      break;
+    case "slice":
+      methods = SLICE_METHODS;
       typeParamNames = ["T"];
       typeArgs = [receiver.elem];
       break;
@@ -4698,6 +4708,8 @@ export function builtinMethodsOfTypeName(name: string): readonly BuiltinMethodSp
       return STRING_METHODS;
     case "Array":
       return ARRAY_METHODS;
+    case "Slice":
+      return SLICE_METHODS;
     case "Bytes":
       return BYTES_METHODS;
     case "Map":

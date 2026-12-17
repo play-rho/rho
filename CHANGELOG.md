@@ -46,7 +46,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   leak-free — `weak_upgrade` during a mut call still answers the live
   object), every E0217 carrier to its exact message, the IR-level
   two-fewer-RC-ops pins, the `mutself/borrowed-receiver-leakfree`
-  claimcheck probe, and `examples/75-counter.rho`. Spec §2's mut-self
+  claimcheck probe, and `examples/77-counter.rho`. Spec §2's mut-self
   subsection flips to LANDED (EN + zh twin), the Diagnostics table gains
   the E0217 row in both languages, and todo row 7 checks off.
 - **spec: the data-layout trio is designed** — the three buffers-and-layout
@@ -304,6 +304,69 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   §2 carries the LANDED laws (zh twin mirrored), the Diagnostics table
   gains E0215 in both twins, and the zh site page's diagnostics table
   catches up on the E0213/E0214 rows it was missing.
+- **slices land** — `xs[start..end]` is a borrowing view over an
+  `Array[T]` or `Bytes` region, built exactly like the trio's other two
+  shapes: the type system interns every `Slice[T]` (`Bytes` slices at
+  `Slice[byte]`) as an anonymous value struct with the three view words
+  (owner, start, len), so the shared group machinery carries the whole
+  representation — one wasm local per word, the parameter ABI flattened
+  to three `i32`s, plain member copies for assignment and argument
+  passing, the emitter's slot expansion; a view is never a heap object,
+  so the RC pass and the leak counter see nothing new. The surface is
+  the minimum the representation supports: creation, `len()` (the view's
+  own word, a group read — no call), element access `s[i]` / `s[i] = v`,
+  re-slicing `s[a..b]`, `for v in s` and `for i, v in s` on the ordinary
+  index loop, and `getUnchecked`/`setUnchecked` (they skip the view's own
+  check and nothing else). The source law: only a named binding of
+  `Array[T]`/`Bytes`/`Slice[T]` can be sliced — a call result or field
+  path has no owner whose scope protects the view, and captured or boxed
+  bindings refuse with the owning-snapshot workaround (`let snap = xs;`).
+  Slicing a binding moves it: the name is silenced for every later use
+  (the moved machinery reused, the message naming the slice law and the
+  re-slice spelling as the way back) while the binding keeps its owned
+  reference until scope end — rc-insert still sees an ordinary owned
+  slot dropped exactly once, so the balance checker and the leak check
+  change nothing; the owner word rides a new `loadLocal borrow` (no dup,
+  no transfer — the one IR addition), and element calls carry
+  `borrowRecv` over the existing `*_unchecked` helpers (a heap element's
+  read dups into the fresh owning reference, exactly like `a[i]`). The
+  outlives law records each view's ROOT owner scope and fires where a
+  view is assigned into a shallower scope (`let t: Slice[i32];` outside a
+  block, `t = xs[a..b];` inside it would dangle after the owner's drop —
+  E0216), while lets, call arguments and parameters never refuse (the
+  caller's owner outlives the call by construction); the loop rule
+  refuses a fresh view of an outer binding (the kernel idiom — one root
+  slice before the loop, slice-of-slice per row — is the named
+  workaround). Bounds trap, never clamp: creation requires
+  `0 <= start <= end <= len` (all four compares signed, the empty range
+  legal), the kind-1 record carrying (index = start, length = the
+  source's length, the site's offset); element access runs the view's
+  own check (`0 <= i < s.len`, the same record) then reads or writes
+  through `(owner, start + i)` — byte views ride the bytes helpers,
+  whose header shape both carriers share. Views read live memory (growth
+  transparent to the owner; the window itself is fixed at creation), and
+  writes need no `mut`. Refusals are family E0216, the trio's third
+  code: returns (closures, methods, trait requirements included),
+  closure captures and method values, `dyn` boxes, collection elements,
+  enum payloads, `weak[T]` inners, struct and tuple fields, slices of
+  slices (no creator), the export/extern boundary, and literal
+  construction — the value-struct refusal sites dispatch a slice to its
+  own family, so every shared carrier refuses once in the view's voice;
+  the grammar spells both bounds only (`xs[..end]`, `xs[start..]`,
+  `xs[..]`, `..=` are pointed E0100s naming the one legal shape).
+  `Slice[T]` is spellable in annotations and generic bodies (structural
+  inference binds T per instantiation). Pinned by 32 compiler tests (runs,
+  every refusal, the trap records with their exact index/length, the
+  formatter's round-trip and its never-lose-a-comment law), the
+  claimcheck probe `slices/view-no-alloc-outlives` (zero allocation
+  shapes, zero live objects, the three dangling shapes refused through
+  the real pipeline), and example 75-slices; LSP hover prints `Slice[T]`,
+  method completion offers exactly the view's three methods with the
+  element substituted, and the type completion offers `Slice` with its
+  bracket snippet; spec §2 flips the subsection to LANDED (zh twin
+  mirrored 1:1, heading hash re-pinned at 42=42), the Diagnostics table
+  gains E0216 in both twins, the site spec pages name the new code, and
+  the gallery grows the showcase card.
 - **The language server learns the struct-update surface and the impl
   interior** — struct-literal field completions offer exactly the
   struct's not-yet-provided fields (types in the detail line, doc
@@ -938,6 +1001,107 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   kept trade of the straight-line 32-tap MAC — performance first,
   bytes are not chased) and the fir walls carry their load note (the
   quiet-machine re-take stays owed).
+- **The std reference pages become real documentation** — every unit
+  page (`/std/<unit>`, one per unit, still 100% generated by the real
+  `rho doc` pipeline) now renders each pub fn's real signature with its
+  SOURCE parameter names and result type through the site's
+  lexer-driven highlighter, doc comments as real rendering (backtick
+  code spans become `<code>`, paragraph breaks preserved instead of
+  collapsed), and each unit's version parsed from the `// version:`
+  line the versions table pins — surfaced in the page head and every
+  index card. Deep linking lands: a per-item `#` anchor beside every
+  signature, a two-level sticky toc (sections, then one link per
+  fn/type/impl; a strip on phone), anchors that land right
+  (`/std/sort/#fn-sortBy` verified scrolling); impl anchor ids are
+  name-derived, not positional. The search index gains one entry per
+  documented item (503 fns, 58 types, 2 impls). The index page groups
+  the unit cards into 7 bilingual labeled sections with unmapped units
+  falling into a trailing More group, so a new unit slots in without
+  touching the tables. And the prose goes honest: the stale spelled
+  counts die from the ledes — the cards are the count, so a new unit
+  can no longer stale the prose (37 lives on the cards and in the
+  versions table); lede trims with zh twins in lockstep. Verified by
+  78 numeric DOM checks over the built site (503 fns across all unit
+  pages, every toc link resolving, zero GitHub/off-site links in
+  `<main>` anywhere on the std pages).
+- The documentation gets the profiles round and the list-item census —
+  every claim in the guide's build-profiles stop verified against the
+  code and through the real CLI (the precedence chain proven live
+  including a flag beating a spelled profile key, the cross-layer
+  fixed-memory × max-pages refusal, `--profile compat` failing E0213
+  at every SIMD call site including imported std units, the vite
+  plugin's browserslist preferences), and TWO real discrepancies fixed
+  in `rho build --help`: the build-options paragraph listed `[build]`'s
+  keys without `simd` and `debug` (both parse; a live `[build]
+  simd = false / debug = true` build succeeds), and the profiles
+  paragraph claimed profiles carry "the same keys as [build] plus simd
+  and debug" — they carry the same 9 keys, corrected. README gains the
+  Build profiles section (worked example, precedence chain, rejection
+  table, engine cutoffs, browserslist auto-config). The prose census
+  extends to solid list items (the previous round tracked paragraphs
+  only): 8 over-length blocks split at existing seams into 17 siblings,
+  every fact kept, zh twins moved sentence-for-sentence — including
+  the d.ts lane's 199-word `--dts` bullet (now 70 + 67 + 62); the spec
+  page ends with zero paragraphs and zero solid list items over 90
+  words.
+- **Written in rho: a LaTeX-math typesetter — the large-project proof,
+  with the honest usability survey** — `showcase/mathpaper/` is 2,477
+  lines of pure rho that parses a LaTeX-math subset, lays it out on a
+  metrics-driven box model, and renders stroke-path SVG. The glyph set
+  (52 latin roman + sheared-italic twins, 10 digits, 21 greek, 19
+  operators/brackets) is built from segments, arcs, beziers and
+  Catmull-Rom splines with metrics derived from the ink itself, never
+  a table; the parser refuses every malformed source at a positioned
+  offset; layout pins its laws numerically (fraction height = numH +
+  denH + ruleT + 2·pad exactly, sup baseline = base ascent, the TeX
+  class-spacing table with binary demotion so `a=-b` reads `=` applied
+  to `(-b)`), and the emitter's fixed 2-decimal formatter makes the
+  golden `E = mc^2` SVG byte-stable across compiles — no `<text>`
+  ever. The landing page gains a showcase section rendering SIX
+  formulas at build time through the real pipeline (the build FAILS on
+  drift; a site pin re-runs the typesetter at test time and demands
+  the cards match a fresh render byte-for-byte), theming both ways on
+  `currentColor`, EN + zh. THE SURVEY is the deliverable the bar was
+  really asking for — 8 ranked rows in todo.md with file:line
+  evidence: the formatter prints `'\0'` as a RAW NUL byte
+  (fmt-of-fmt-stable, so the fuzz cannot see it; the lane's own source
+  grew NULs during a fmt pass), `return` cannot be a match arm's body,
+  there is no divergence-typed loop (`loop` parses as an identifier;
+  `while true` owes an unreachable tail return — the lane restructured
+  to tail recursion), no top-level constants (16 zero-arg fns stand in
+  for 16 constants, the same wall `math::pi()` hit), single-line `if`
+  expressions never survive the formatter at any width, `pub` on
+  types means three things by position, std/text's char predicates
+  take `i32` not `char`, and std/fmt nearly provides the
+  fixed-decimal `-0`-snapping emitters need. The positive notes are
+  recorded too: `?` + `mapErr` kept the parser flat, struct update
+  and `let mut` field writes both carried their weight, and
+  formatter-clean-by-default held all 2,477 lines. Three claimcheck
+  probes (pipeline law, golden bytes, site formulas) all leak-free;
+  tools 501/0, showcase 6/0, site 117/117.
+- **The owed walls re-take, taken honestly — and fir's win confirmed** —
+  every kernel re-measured by the real harness (best of 5, checksums
+  bit-identical across all 24 fields, per-kernel load notes recorded;
+  the < 1.5 quiet window never came, the run states its load 10.4–10.8
+  per entry). The verdict that matters: fir's 12.6 ms REPRODUCED EXACTLY
+  in a third independent load band — best-of-5 catches quiet
+  micro-windows, so the short kernel reproduces while the
+  seconds-long kernels inflate 5–15% on BOTH sides with ratios stable —
+  **fir runs at 0.57x of Rust** since the constant-trip unroll, fnv at
+  0.66x after the presize landing; all four kernels meet the 1.5x law
+  and the release gate's perf-record leg verified PASS by running.
+  The fresh run also corrected three stale records: fir's entry had
+  been partially hand-merged by the perf lane (first-call 49.66 →
+  13.39, pages 685 → 257, the foreign legs now the landed reality);
+  fnv's entry predated the presize landing entirely (bytes 4,508 →
+  4,788, pages 45 → 17, 1.43 ms even under load 10); and the
+  committed `lab/rust/prebuilt/lab-kernels.wasm` was stale against the
+  committed lib.rs — the perf lane's supposedly worktree-only
+  profiling exports had ridden its commit (the mtime guard cannot
+  catch this after checkout; refreshed, byte-identical to a fresh
+  build). spec/release-gates.md's readiness prose now tracks the
+  record instead of calling fir "over the law". Owed onward, stated:
+  the truly-quiet re-run for mandel/luma's absolute walls.
 - The playground's media view. A run whose captured stdout begins with a
   PPM (P6) or PGM (P5) header renders as a picture on a canvas — the
   header parsed per the spec (whitespace and comments between tokens,

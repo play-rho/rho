@@ -45,12 +45,12 @@ describe("diagnostics numbering law", () => {
 
   it("used numbers are contiguous inside each block: a block never grows a hole", () => {
     // A design may RESERVE the next code for a lane it names before it
-    // lands: E0216 is held for the slice lane's refusal set (the
-    // fixed-array lane landed and took E0215; spec/overview.md's
-    // data-layout designs). A reservation is
-    // a documented skip, not a hole — the contiguity walk steps over exactly
-    // these numbers and nothing else.
-    const reserved = new Set(["E0216"]);
+    // lands — a reservation is a documented skip, not a hole, and the
+    // contiguity walk steps over exactly the reserved numbers and nothing
+    // else. No number is reserved right now: the data-layout trio landed
+    // whole (E0215 fixed-array indexing, E0216 slice laws) and the
+    // mut-self lane took E0217, so the block is contiguous through E0217.
+    const reserved = new Set<string>([]);
     const blocks = new Map<string, number[]>();
     for (const row of DIAGNOSTIC_CODES) {
       const list = blocks.get(blockOf(row.code)) ?? [];
@@ -84,9 +84,10 @@ describe("diagnostics numbering law", () => {
     // build-feature-gates family (the simd-off surface rejection), E0214
     // to the value-type placements family (the value-struct lane's refusal
     // set), E0215 to the fixed-array indexing family (the compile-time
-    // index law), and E0217 to the mutating-methods family (the mut-self
-    // lane's refusal set) — with E0216 reserved for the slice lane — so
-    // the checker block's next family takes E0218.
+    // index law), E0216 to the slice laws family (the view's placement and
+    // outlives refusals) and E0217 to the mutating-methods family (the
+    // mut-self lane's refusal set) — so the checker block's next family
+    // takes E0218.
     const firstFree = (letter: string, block: string): string => {
       const used = new Set(
         DIAGNOSTIC_CODES.filter((row) => row.code.startsWith(block)).map((row) =>

@@ -40,7 +40,9 @@ export const STD_UNIT_COPY: Copy = {
     "std-unit.fns.count": "pub fns",
     "std-unit.types.count": "types",
     "std-unit.impls.count": "impl blocks",
+    "std-unit.version": "version",
     "std-unit.lines": "lines",
+    "std-unit.anchor.aria": "Link to this item",
   },
 
   zh: {
@@ -63,6 +65,8 @@ export const STD_UNIT_COPY: Copy = {
     "std-unit.fns.count": "个 pub 函数",
     "std-unit.types.count": "个类型",
     "std-unit.impls.count": "个 impl 块",
+    "std-unit.version": "版本",
     "std-unit.lines": "行",
+    "std-unit.anchor.aria": "链接到此项",
   },
 };

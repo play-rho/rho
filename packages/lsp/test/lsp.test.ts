@@ -864,6 +864,7 @@ describe("LSP completion", () => {
       "Set",
       "Bytes",
       "weak",
+      "Slice",
     ];
     for (const builtin of requiredBuiltins) {
       assert.ok(
@@ -3457,6 +3458,77 @@ describe("LSP completion: receiver methods", () => {
     assert.equal(bytesItems[0]!.detail, "fn push(value: i32) -> unit");
     assert.equal(bytesItems[3]!.detail, "fn set(index: i32, value: i32) -> unit");
     assert.equal(bytesItems[4]!.detail, "fn setUnchecked(index: i32, value: i32) -> unit");
+  });
+
+  it("completes the slice view's three-method surface with the element type substituted", () => {
+    const h = createHarness();
+    const source = [
+      "fn main() -> i32 {",
+      "  let xs: Array[string] = Array.new();",
+      "  xs.push(\"ab\");",
+      "  let s = xs[0..1];",
+      "  let b = Bytes.new();",
+      "  let v = b[0..1];",
+      "  return s.len() + v.len();",
+      "}",
+    ].join("\n");
+    const uri = "file:///workspace/slice-methods.rho";
+    h.notify("textDocument/didOpen", {
+      textDocument: { uri, languageId: "rho", version: 1, text: source },
+    });
+
+    const sliceItems = h.request("textDocument/completion", {
+      textDocument: { uri },
+      position: positionOf(source, "len", "return s."),
+    }).result as CompletionItem[];
+    assert.deepEqual(sliceItems.map((item) => item.label), ["len", "getUnchecked", "setUnchecked"]);
+    assert.equal(sliceItems[0]!.detail, "fn len() -> i32");
+    assert.equal(sliceItems[1]!.detail, "fn getUnchecked(index: i32) -> string");
+    assert.equal(sliceItems[2]!.detail, "fn setUnchecked(index: i32, value: string) -> unit");
+
+    // A Slice[byte] view (over Bytes) substitutes its own element.
+    const byteItems = h.request("textDocument/completion", {
+      textDocument: { uri },
+      position: positionOf(source, "len", "v.len()"),
+    }).result as CompletionItem[];
+    assert.deepEqual(byteItems.map((item) => item.label), ["len", "getUnchecked", "setUnchecked"]);
+    assert.equal(byteItems[1]!.detail, "fn getUnchecked(index: i32) -> byte");
+  });
+
+  it("hovering a slice binding shows its Slice[T] type and the view's completion carries Slice", () => {
+    const h = createHarness();
+    const source = [
+      "fn main() -> i32 {",
+      "  let xs: Array[i32] = Array.new();",
+      "  xs.push(1);",
+      "  let s = xs[0..1];",
+      "  let t: Slice[i32] = s;",
+      "  return t.len();",
+      "}",
+    ].join("\n");
+    const uri = "file:///workspace/slice-hover.rho";
+    h.notify("textDocument/didOpen", {
+      textDocument: { uri, languageId: "rho", version: 1, text: source },
+    });
+
+    const hover = h.request("textDocument/hover", {
+      textDocument: { uri },
+      position: { line: 5, character: 13 },
+    }).result as Hover | null;
+    assert.ok(hover !== null);
+    assert.match(hover.contents.value, /Slice\[i32\]/);
+
+    // The type-position completion list carries Slice, expanding into its
+    // bracket form like the other builtin generics.
+    const offset = source.indexOf("let t: Slice[i32]") + "let t: Slic".length;
+    const lines = source.slice(0, offset).split("\n");
+    const items = h.request("textDocument/completion", {
+      textDocument: { uri },
+      position: { line: lines.length - 1, character: lines[lines.length - 1]!.length },
+    }).result as CompletionItem[];
+    const slice = items.find((item) => item.label === "Slice");
+    assert.ok(slice !== undefined, "Slice must complete in a type position");
+    assert.equal(slice.insertText, "Slice[${1:T}]$0");
   });
 
   it("method completions carry call snippets: one named tab stop per parameter", () => {

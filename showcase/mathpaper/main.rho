@@ -1,0 +1,43 @@
+// mathpaper — the showcase entry point. Parses a handful of formulas
+// through the real pipeline (vector glyph set -> box-model layout ->
+// SVG emission) and reports what came out. Every formula below is also
+// a golden case of tests/pipeline_api.rho; this main is the human
+// round of the same pipeline (`rho run showcase/mathpaper/main.rho`).
+import "glyphs.rho";
+import "layout.rho";
+import "parse.rho";
+import "render.rho";
+
+fn main() -> i32 {
+  let f = glyphs::fontNew();
+  let cases: Array[string] = [
+    "E = mc^2",
+    "x = \\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a}",
+    "T = 2\\pi\\sqrt{\\frac{L}{g}}",
+    "\\sin^2 \\theta + \\cos^2 \\theta = 1",
+    "\\lim_{x \\to 0} \\frac{\\sin x}{x} = 1",
+    "e^{i\\pi} + 1 = 0",
+  ];
+  let mut ok = 0;
+  let mut i = 0;
+  while i < cases.len() {
+    match parse::parse(cases[i]) {
+      Result::Ok(n) => {
+        let l = layout::lay(f, n, 1.0);
+        let svg = render::svgOf(f, l);
+        println("${i + 1} ok  box=${l.wid}x${l.asc}+${l.desc}  svg=${svg.len()}B");
+        ok += 1;
+      },
+      Result::Err(e) => {
+        println("${i + 1} REFUSED: ${parse::errMsg(e)} @${parse::errPos(e)}");
+      },
+    }
+    i += 1;
+  }
+  println("mathpaper: ${ok}/${cases.len()} formulas through parse -> layout -> svg");
+  if ok == cases.len() {
+    0
+  } else {
+    1
+  }
+}

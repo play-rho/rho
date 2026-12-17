@@ -28,6 +28,7 @@ import {
   IdentExpr,
   IfExpr,
   IndexExpr,
+  SliceExpr,
   IndexTarget,
   InterpStringExpr,
   MatchArm,
@@ -82,6 +83,7 @@ import {
   IrModule,
   STRING_POOL_BASE,
   TRAP_KIND_ASSERT,
+  TRAP_KIND_INDEX_OOB,
   TRAP_KIND_RESULT_ERR,
   IrUnOp,
 } from "./ir.js";
@@ -102,6 +104,7 @@ import {
   MAP_VHEAP_TYPE_TAG,
   RhoType,
   SET_HEAP_TYPE_TAG,
+  SliceType,
   SET_TYPE_TAG,
   StructDef,
   StructType,
@@ -110,6 +113,7 @@ import {
   flattenWasmParams,
   isHeap,
   isFixArray,
+  isSlice,
   isValueStruct,
   typeName,
   valueStructFieldSpan,
@@ -1505,6 +1509,11 @@ class Lowerer {
         case "IndexExpr":
           visitExpr(expr.object);
           visitExpr(expr.index);
+          break;
+        case "SliceExpr":
+          visitExpr(expr.object);
+          visitExpr(expr.start);
+          visitExpr(expr.end);
           break;
         case "TryExpr":
           visitExpr(expr.expr);
@@ -2945,6 +2954,110 @@ class Lowerer {
    * the top of every iteration exactly like a `let` inside the loop body, so
    * the RC pass sees per-iteration ownership of heap elements.
    */
+  /**
+   * `for v in s` over a slice view: the ordinary index-loop shape — one
+   * cursor 0..s.len (the window read once at entry, like every collection
+   * loop's length), each element read through (owner, start + cursor) with
+   * the view's own check and the existing unchecked helper. The honest cost
+   * statement: the first slice ships with per-access checks everywhere but
+   * the explicit hatch, and the loop is no exception — the check region is
+   * also what keeps the bulk fill/copy recognitions' flat-body law refusing
+   * slice-store loops. `for i, v in s` binds the cursor like the array
+   * loop's index binding does; `for (a, b) in s` needs a tuple view, which
+   * cannot exist (collection elements are refused), so the destructure form
+   * reports through the checker's element law.
+   */
+  private lowerForOverSlice(stmt: ForStmt, varType: RhoType): void {
+    const iterable = stmt.iterable as { kind: "expr"; expr: Expr };
+    const elemType = isSlice(varType) ? varType.def.slice.elem : varType;
+    const bytesView = isByteType(elemType);
+    const elemAccessSpan = iterable.expr.span;
+
+    const seqTemp = this.evalToTemp(iterable.expr, "forSeq");
+    if (seqTemp === undefined) return;
+
+    // The window's length: the view's own word, read once at loop entry.
+    const lenTemp = this.newTemp(I32_TYPE, "forLen");
+    this.emit({ k: "groupGet", dst: lenTemp.index, src: seqTemp.index, member: 2, wasm: "i32" });
+
+    const cursor = this.newTemp(I32_TYPE, "forIdx");
+    this.emit({ k: "const", dst: cursor.index, wasm: "i32", value: 0 });
+
+    const condTemp = this.newTemp(BOOL_TYPE, "forCond");
+    const condInstrs: IrInstr[] = [];
+    this.intoList(condInstrs, () => {
+      const lhs = this.newTemp(I32_TYPE, "forCmpL");
+      this.emit({ k: "loadLocal", dst: lhs.index, src: cursor.index, wasm: "i32" });
+      const rhs = this.newTemp(I32_TYPE, "forCmpR");
+      this.emit({ k: "loadLocal", dst: rhs.index, src: lenTemp.index, wasm: "i32" });
+      this.emit({ k: "binop", dst: condTemp.index, op: "lt", wasm: "i32", lhs: lhs.index, rhs: rhs.index });
+    });
+
+    const bodyInstrs: IrInstr[] = [];
+    this.killFactsAssignedIn(stmt.body);
+    const ctx: LoopCtx = { kind: "forArray", cursor, node: stmt };
+    const jumpSites = this.scanLabeledJumps(stmt.body.stmts, stmt.body.tail, stmt).sites;
+    this.registerLabelFlags(stmt, jumpSites);
+    this.intoList(bodyInstrs, () => {
+      const loopVar = this.makeLocal(elemType, stmt.name, false, false);
+      // s[cursor]: the view's own check, then the unchecked read — the
+      // returned element is owned by the loop variable until the iteration
+      // ends (a heap element rides the helper's dup, exactly like a[i]).
+      const { owner, addr } = this.emitSliceAccessParts(seqTemp!, cursor, elemAccessSpan, true);
+      const elem = this.newTemp(elemType, "forElem");
+      if (elem.wasm !== "none") {
+        if (bytesView) {
+          this.emit({
+            k: "call",
+            dst: elem.index,
+            func: "rho_bytes_get_unchecked",
+            args: [owner.index, addr.index],
+            borrowRecv: true,
+            span: elemAccessSpan,
+          });
+        } else {
+          const heapFlag = this.emitConstI32(isHeap(elemType) ? 1 : 0, "forElemHeap");
+          this.emit({
+            k: "call",
+            dst: elem.index,
+            func: `rho_array_get${slotSuffix(elemType)}_unchecked`,
+            args: [owner.index, addr.index, heapFlag.index],
+            borrowRecv: true,
+            resultConv: this.f32ResultConv(elemType),
+            span: elemAccessSpan,
+          });
+        }
+        this.emit({ k: "declareLocal", local: loopVar.index, init: elem.index });
+      } else {
+        this.emit({ k: "declareLocal", local: loopVar.index });
+      }
+
+      this.pushScope();
+      if (stmt.destructure !== undefined) {
+        this.declareDestructuredLoopVars(stmt.destructure, loopVar);
+      } else {
+        this.declareInScope(stmt.name, loopVar);
+      }
+      if (stmt.indexName !== undefined) {
+        const indexLocal = this.makeLocal(I32_TYPE, stmt.indexName, false, false);
+        const indexVal = this.newTemp(I32_TYPE, "forIndexVal");
+        this.emit({ k: "loadLocal", dst: indexVal.index, src: cursor.index, wasm: "i32" });
+        this.emit({ k: "declareLocal", local: indexLocal.index, init: indexVal.index });
+        this.declareInScope(stmt.indexName, indexLocal);
+      }
+      this.loopStack.push(ctx);
+      this.lowerStmtBlock(stmt.body);
+      this.loopStack.pop();
+      this.popScope();
+
+      this.emitLoopJumpExits(stmt, ctx, jumpSites);
+      this.emitForStep(ctx);
+    });
+
+    this.unregisterLabelFlags(stmt);
+    this.emit({ k: "while", condInstrs, cond: condTemp.index, body: bodyInstrs });
+  }
+
   private lowerFor(stmt: ForStmt): void {
     const varType = this.check.forVarTypes.get(stmt) ?? { kind: "error" as const };
     const iterable = stmt.iterable;
@@ -2958,6 +3071,10 @@ class Lowerer {
       const srcType = this.typeOf(iterable.expr);
       if (isFixArray(srcType)) {
         this.lowerFixArrayFor(stmt, srcType);
+        return;
+      }
+      if (isSlice(srcType)) {
+        this.lowerForOverSlice(stmt, varType);
         return;
       }
     }
@@ -4073,6 +4190,10 @@ class Lowerer {
 
       case "IndexExpr":
         this.lowerIndexExpr(expr, dst);
+        return;
+
+      case "SliceExpr":
+        this.lowerSliceExpr(expr, dst);
         return;
 
       case "TryExpr":
@@ -5340,6 +5461,60 @@ class Lowerer {
         emitCall("rho_array_len", args.map((a) => a.index));
         return;
       }
+      case "slice_len": {
+        // The slice's own length: its third word, a plain group read — no
+        // runtime call, no RC traffic.
+        const args = evalArgs();
+        const recv = args[0]!;
+        if (dst !== undefined && dst.wasm !== "none") {
+          this.emit({ k: "groupGet", dst: dst.index, src: recv.index, member: 2, wasm: "i32" });
+        }
+        return;
+      }
+      case "slice_get_unchecked": {
+        // The explicit hatch: no view check — the owner array's header stays
+        // the truth about the region (documented contract). The borrowed
+        // receiver leaves the view's words and the owner's refcount alone.
+        const args = evalArgs();
+        const recv = args[0]!;
+        const idx = args[1]!;
+        const elem = info.typeArgs?.[0] ?? ({ kind: "error" } as RhoType);
+        const { owner, addr } = this.emitSliceAccessParts(recv, idx, expr.span, false);
+        if (isByteType(elem)) {
+          emitCall("rho_bytes_get_unchecked", [owner.index, addr.index], undefined, undefined, expr.span);
+        } else {
+          const heapFlag = this.emitConstI32(isHeap(elem) ? 1 : 0, "elemHeap");
+          emitCall(
+            `rho_array_get${slotSuffix(elem)}_unchecked`,
+            [owner.index, addr.index, heapFlag.index],
+            undefined,
+            this.f32ResultConv(elem),
+            expr.span,
+          );
+        }
+        return;
+      }
+      case "slice_set_unchecked": {
+        const args = evalArgs();
+        const recv = args[0]!;
+        const idx = args[1]!;
+        const value = args[2]!;
+        const elem = info.typeArgs?.[0] ?? ({ kind: "error" } as RhoType);
+        const { owner, addr } = this.emitSliceAccessParts(recv, idx, expr.span, false);
+        if (isByteType(elem)) {
+          emitCall("rho_bytes_set_unchecked", [owner.index, addr.index, value.index], undefined, undefined, expr.span);
+        } else {
+          const heapFlag = this.emitConstI32(isHeap(elem) ? 1 : 0, "elemHeap");
+          emitCall(
+            `rho_array_set${slotSuffix(elem)}_unchecked`,
+            [owner.index, addr.index, value.index, heapFlag.index],
+            [undefined, undefined, this.f32ArgConv(elem)],
+            undefined,
+            expr.span,
+          );
+        }
+        return;
+      }
       case "bytes_new": {
         emitCall("rho_bytes_new", []);
         return;
@@ -6243,6 +6418,120 @@ class Lowerer {
   }
 
   /**
+   * `xs[start..end]`: the borrowing view, assembled as three scalar words.
+   * The bounds evaluate first, in written order (they may read the source
+   * binding), then the source words: over an `Array`/`Bytes` binding the
+   * owner word is a BORROWED read (`loadLocal borrow` — no dup, the binding
+   * keeps its owned reference and rc-insert drops it exactly once at scope
+   * end) and the source length is the header load at +12; over a slice
+   * source the three words are `groupGet` copies and the source length is
+   * the view's own window. The bounds law traps with the kind-1 record
+   * (index = start, length = the source's length, the site's offset)
+   * unless `0 <= start <= end <= len` — never clamps. A re-slice's start
+   * adds the source view's start, so `s[a..b]` views the root region's
+   * window `[base + a, base + b)`.
+   */
+  private lowerSliceExpr(expr: SliceExpr, dst: IrLocal | undefined): void {
+    const srcType = this.typeOf(expr.object);
+    if (srcType.kind !== "array" && srcType.kind !== "bytes" && !isSlice(srcType)) {
+      // Checker refused; evaluate for effect.
+      this.evalExpr(expr.object, undefined);
+      this.evalExpr(expr.start, undefined);
+      this.evalExpr(expr.end, undefined);
+      return;
+    }
+    const startT = this.evalToTemp(expr.start, "sliceStart");
+    const endT = this.evalToTemp(expr.end, "sliceEnd");
+    if (startT === undefined || endT === undefined) return;
+
+    let ownerT: IrLocal | undefined;
+    let srcLenT: IrLocal | undefined;
+    let baseT: IrLocal | undefined; // a re-slice adds the source view's start
+    if (isSlice(srcType)) {
+      const src = this.evalToTemp(expr.object, "sliceSrc");
+      if (src === undefined) return;
+      ownerT = this.newTemp(I32_TYPE, "sliceOwner");
+      this.emit({ k: "groupGet", dst: ownerT.index, src: src.index, member: 0, wasm: "i32" });
+      baseT = this.newTemp(I32_TYPE, "sliceBase");
+      this.emit({ k: "groupGet", dst: baseT.index, src: src.index, member: 1, wasm: "i32" });
+      srcLenT = this.newTemp(I32_TYPE, "sliceSrcLen");
+      this.emit({ k: "groupGet", dst: srcLenT.index, src: src.index, member: 2, wasm: "i32" });
+    } else if (expr.object.kind === "IdentExpr") {
+      const srcLocal = this.lookupLocal(expr.object.name);
+      if (srcLocal === undefined) return;
+      // The owner word: the binding's reference, borrowed (no dup) — the
+      // view rides the binding's own ownership to its scope end.
+      ownerT = this.newTemp(I32_TYPE, "sliceOwner");
+      this.emit({ k: "loadLocal", dst: ownerT.index, src: srcLocal.index, wasm: "i32", borrow: true });
+      // The source's CURRENT length: the header count at +12 (the same word
+      // every collection's len reads), loaded plain — a non-heap load, no
+      // RC traffic.
+      srcLenT = this.newTemp(I32_TYPE, "sliceSrcLen");
+      this.emit({ k: "loadField", dst: srcLenT.index, local: srcLocal.index, offset: 12, wasm: "i32", heap: false });
+    } else {
+      // Unreachable (the checker refuses every non-binding source); evaluate
+      // the object for effect and stop.
+      this.evalExpr(expr.object, undefined);
+      return;
+    }
+
+    // The bounds law, all signed compares so every boundary is exact:
+    // trap unless (start >= 0 && end >= 0 && start <= end && end <= len).
+    const zero = this.emitConstI32(0, "sliceZero");
+    const negStart = this.newTemp(I32_TYPE, "sliceNegS");
+    this.emit({ k: "binop", dst: negStart.index, op: "lt", wasm: "i32", lhs: startT.index, rhs: zero.index });
+    const negEnd = this.newTemp(I32_TYPE, "sliceNegE");
+    this.emit({ k: "binop", dst: negEnd.index, op: "lt", wasm: "i32", lhs: endT.index, rhs: zero.index });
+    const reversed = this.newTemp(I32_TYPE, "sliceRev");
+    this.emit({ k: "binop", dst: reversed.index, op: "gt", wasm: "i32", lhs: startT.index, rhs: endT.index });
+    const pastLen = this.newTemp(I32_TYPE, "slicePast");
+    this.emit({ k: "binop", dst: pastLen.index, op: "gt", wasm: "i32", lhs: endT.index, rhs: srcLenT!.index });
+    const lowerBad = this.newTemp(I32_TYPE, "sliceBad1");
+    this.emit({ k: "binop", dst: lowerBad.index, op: "or", wasm: "i32", lhs: negStart.index, rhs: negEnd.index });
+    const upperBad = this.newTemp(I32_TYPE, "sliceBad2");
+    this.emit({ k: "binop", dst: upperBad.index, op: "or", wasm: "i32", lhs: reversed.index, rhs: pastLen.index });
+    const bad = this.newTemp(I32_TYPE, "sliceBad");
+    this.emit({ k: "binop", dst: bad.index, op: "or", wasm: "i32", lhs: lowerBad.index, rhs: upperBad.index });
+    // The kind-1 record: index = start, length = the source's length, the
+    // site's offset — the same record the element check and the window check
+    // fill. No message words (an element access has none).
+    const trap = (): Extract<IrInstr, { k: "call" }>[] => {
+      const kind = this.emitConstI32(TRAP_KIND_INDEX_OOB, "slice.trapKind");
+      return [
+        {
+          k: "call",
+          func: "__rho_trap",
+          args: [kind.index, startT!.index, srcLenT!.index, this.emitConstI32(expr.span.start, "slice.trapOffset").index, this.emitConstI32(0, "slice.trapNoMsg").index, this.emitConstI32(0, "slice.trapNoLen").index],
+        },
+      ];
+    };
+    this.emit({ k: "if", cond: bad.index, then: trap(), else: [] });
+
+    // The view words: start (a re-slice adds the base), len = end - start.
+    let startWord: number = startT.index;
+    if (baseT !== undefined) {
+      const abs = this.newTemp(I32_TYPE, "sliceAbsStart");
+      this.emit({ k: "binop", dst: abs.index, op: "add", wasm: "i32", lhs: baseT.index, rhs: startT.index });
+      startWord = abs.index;
+    }
+    const lenT = this.newTemp(I32_TYPE, "sliceLen");
+    this.emit({ k: "binop", dst: lenT.index, op: "sub", wasm: "i32", lhs: endT.index, rhs: startT.index });
+
+    // Assemble the group. A discarded view still needs its words written (a
+    // dead temp group reads nowhere, but the shape stays uniform).
+    const target = dst ?? this.newTemp(srcType, "sliceVal");
+    this.emit({
+      k: "groupInit",
+      dst: target.index,
+      fields: [
+        { src: ownerT!.index, wasm: "i32" },
+        { src: startWord, wasm: "i32" },
+        { src: lenT.index, wasm: "i32" },
+      ],
+    });
+  }
+
+  /**
    * `a[i]`: the exact builtin read the checker resolved the site to —
    * `array_get` for Array[T] (with the element's heap flag, like `a.get(i)`)
    * or `bytes_get` for Bytes. The whole `a[i]` expression's span rides the
@@ -6319,6 +6608,35 @@ class Lowerer {
       call("rho_bytes_get", []);
       return;
     }
+    if (info.kind === "slice_get") {
+      // The view's own check (0 <= i < s.len, the kind-1 record), then the
+      // read through (owner, start + i) with the existing unchecked helper —
+      // no new runtime function: the helper performs no check of its own,
+      // the address arithmetic is the site's, and the borrowed receiver
+      // (`borrowRecv`) leaves both the view's words and the owner's
+      // reference count alone. The helper's expansion re-reads the owner's
+      // data pointer per access (live memory: growth transparent) and dups
+      // a heap element into the fresh owning reference the read yields. A
+      // byte view rides the bytes helpers, whose header shape both carriers
+      // share (len +12, data +20, byte-indexed payload).
+      const elem = info.typeArgs?.[0] ?? ({ kind: "error" } as RhoType);
+      const { owner, addr } = this.emitSliceAccessParts(obj, idx, expr.span, true);
+      if (isByteType(elem)) {
+        const readCall: IrInstr =
+          dst !== undefined && dst.wasm !== "none"
+            ? { k: "call", dst: dst.index, func: "rho_bytes_get_unchecked", args: [owner.index, addr.index], borrowRecv: true, span: expr.span }
+            : { k: "call", func: "rho_bytes_get_unchecked", args: [owner.index, addr.index], borrowRecv: true, span: expr.span };
+        this.emit(readCall);
+        return;
+      }
+      const heapFlag = this.emitConstI32(isHeap(elem) ? 1 : 0, "elemHeap");
+      const readCall: IrInstr =
+        dst !== undefined && dst.wasm !== "none"
+          ? { k: "call", dst: dst.index, func: `rho_array_get${slotSuffix(elem)}_unchecked`, args: [owner.index, addr.index, heapFlag.index], borrowRecv: true, resultConv: this.f32ResultConv(elem), span: expr.span }
+          : { k: "call", func: `rho_array_get${slotSuffix(elem)}_unchecked`, args: [owner.index, addr.index, heapFlag.index], borrowRecv: true, span: expr.span };
+      this.emit(readCall);
+      return;
+    }
     // Unresolved site (checker already reported): nothing to emit.
   }
 
@@ -6333,10 +6651,174 @@ class Lowerer {
    * operator-trait impl through its method, `/` and `%` by a constant through
    * the shared reduction — and writes the result back with one more `set`.
    */
+  /**
+   * The slice view's word pieces, optionally with the view's own bounds
+   * check: `0 <= i < s.len` as the if-plus-trap shape the assert builtins
+   * lower to, the kind-1 record carrying (index = i, length = s.len, the
+   * site's offset). The owner and absolute address come back as scalar
+   * temps for the existing `*_unchecked` runtime helpers to consume.
+   */
+  private emitSliceAccessParts(
+    slice: IrLocal,
+    idx: IrLocal,
+    span: Span,
+    checked: boolean,
+  ): { owner: IrLocal; addr: IrLocal } {
+    let lenT: IrLocal | undefined;
+    if (checked) {
+      lenT = this.newTemp(I32_TYPE, "sliceLen");
+      this.emit({ k: "groupGet", dst: lenT.index, src: slice.index, member: 2, wasm: "i32" });
+      const zero = this.emitConstI32(0, "sliceZero");
+      const neg = this.newTemp(I32_TYPE, "sliceNeg");
+      this.emit({ k: "binop", dst: neg.index, op: "lt", wasm: "i32", lhs: idx.index, rhs: zero.index });
+      const over = this.newTemp(I32_TYPE, "sliceOver");
+      this.emit({ k: "binop", dst: over.index, op: "ge", wasm: "i32", lhs: idx.index, rhs: lenT.index });
+      const bad = this.newTemp(I32_TYPE, "sliceBad");
+      this.emit({ k: "binop", dst: bad.index, op: "or", wasm: "i32", lhs: neg.index, rhs: over.index });
+      const trap = (): Extract<IrInstr, { k: "call" }> => {
+        const kind = this.emitConstI32(TRAP_KIND_INDEX_OOB, "slice.trapKind");
+        return {
+          k: "call",
+          func: "__rho_trap",
+          args: [
+            kind.index,
+            idx.index,
+            lenT!.index,
+            this.emitConstI32(span.start, "slice.trapOffset").index,
+            this.emitConstI32(0, "slice.trapNoMsg").index,
+            this.emitConstI32(0, "slice.trapNoLen").index,
+          ],
+        };
+      };
+      this.emit({ k: "if", cond: bad.index, then: [trap()], else: [] });
+    }
+    const ownerT = this.newTemp(I32_TYPE, "sliceOwner");
+    this.emit({ k: "groupGet", dst: ownerT.index, src: slice.index, member: 0, wasm: "i32" });
+    const startT = this.newTemp(I32_TYPE, "sliceStart");
+    this.emit({ k: "groupGet", dst: startT.index, src: slice.index, member: 1, wasm: "i32" });
+    const addr = this.newTemp(I32_TYPE, "sliceAddr");
+    this.emit({ k: "binop", dst: addr.index, op: "add", wasm: "i32", lhs: startT.index, rhs: idx.index });
+    return { owner: ownerT, addr };
+  }
+
+  /**
+   * `s[i] = v` / `s[i] op= v` on a slice view. The plain form is the view's
+   * check (unless the caller is the unchecked hatch) plus the existing
+   * `*_unchecked` write helper over (owner, start + i) with a borrowed
+   * receiver — the array owns the stored reference afterwards, the view's
+   * words and the owner's refcount untouched. A compound form reads the
+   * current element (the view's own check + unchecked read), applies the
+   * operator, writes back — the array compound's own shape, one scope
+   * deeper. A byte view (`Slice[byte]`) rides the bytes helpers, whose
+   * header shape (len at +12, data pointer at +20, byte-indexed payload)
+   * both carriers share; the write keeps the value's low eight bits.
+   */
+  private lowerSliceIndexAssign(stmt: AssignStmt, target: IndexTarget, objType: SliceType): void {
+    const elem = objType.def.slice.elem;
+    const bytesView = isByteType(elem);
+    const slice = this.evalToTemp(target.object, "idxRecv");
+    const idx = this.evalToTemp(target.index, "idxArg");
+    if (slice === undefined || idx === undefined) return;
+    const trapSpan = target.span;
+
+    const read = (dstLocal: IrLocal | undefined, checked: boolean): void => {
+      const { owner, addr } = this.emitSliceAccessParts(slice!, idx!, trapSpan, checked);
+      const instr: IrInstr =
+        dstLocal !== undefined
+          ? { k: "call", dst: dstLocal.index, func: bytesView ? "rho_bytes_get_unchecked" : `rho_array_get${slotSuffix(elem)}_unchecked`, args: [owner.index, addr.index], borrowRecv: true, resultConv: this.f32ResultConv(elem), span: trapSpan }
+          : { k: "call", func: bytesView ? "rho_bytes_get_unchecked" : `rho_array_get${slotSuffix(elem)}_unchecked`, args: [owner.index, addr.index], borrowRecv: true, span: trapSpan };
+      this.emit(instr);
+    };
+    const write = (value: IrLocal, checked: boolean): void => {
+      const { owner, addr } = this.emitSliceAccessParts(slice!, idx!, trapSpan, checked);
+      if (bytesView) {
+        this.emit({ k: "call", func: "rho_bytes_set_unchecked", args: [owner.index, addr.index, value.index], borrowRecv: true, span: trapSpan });
+        return;
+      }
+      const heapFlag = this.emitConstI32(isHeap(elem) ? 1 : 0, "elemHeap");
+      this.emit({
+        k: "call",
+        func: `rho_array_set${slotSuffix(elem)}_unchecked`,
+        args: [owner.index, addr.index, value.index, heapFlag.index],
+        argConv: [undefined, undefined, this.f32ArgConv(elem)],
+        borrowRecv: true,
+        span: trapSpan,
+      });
+    };
+
+    if (stmt.op === "=") {
+      const value = this.evalToTemp(stmt.value, "idxVal");
+      if (value === undefined) return;
+      write(value, true);
+      return;
+    }
+
+    // Compound: the read uses the view's check, the operator is the
+    // element's ordinary rule, the write-back is the plain form's helper.
+    const elemWasm = wasmOf(elem);
+    if (elemWasm === "none") {
+      this.evalExpr(stmt.value, undefined);
+      return;
+    }
+    const cur = this.newTemp(elem, "idxCur");
+    read(cur, true);
+
+    // Overloaded operator-trait compound assignment on a user struct/enum.
+    if (elem.kind === "struct" || elem.kind === "enum") {
+      const method = this.check.compoundAssignCalls.get(stmt);
+      const rhs = this.evalToTemp(stmt.value, "rhs");
+      if (method !== undefined && rhs !== undefined) {
+        const result = this.newTemp(elem, "assignOp");
+        this.emit({ k: "call", dst: result.index, func: method, args: [cur.index, rhs.index] });
+        write(result, false);
+      }
+      return;
+    }
+
+    const irOp = irOpForCompoundAssign(stmt.op, elem);
+    if (irOp === undefined) return;
+    if (irOp === "div" || irOp === "rem") {
+      const d = this.constDivisorValue(stmt.value, elem);
+      if (d !== undefined) {
+        const result = this.emitDivRemByConst(cur, d, irOp === "rem", elem);
+        write(result, false);
+        return;
+      }
+    }
+    const rhs = this.evalToTemp(stmt.value, "rhs");
+    if (rhs === undefined) return;
+    let rhsOperand = rhs;
+    if (stmt.op === "<<=" || stmt.op === ">>=") {
+      rhsOperand = this.convertShiftCount(rhs, elem);
+    }
+    const result = this.newTemp(elem, "assignOp");
+    if (isStringType(elem) && stmt.op === "+=") {
+      // The element was read as a fresh reference, so the helper builds a
+      // new string; the write-back overwrites the slot's old value, which
+      // the runtime releases.
+      this.emit({ k: "call", dst: result.index, func: "rho_str_concat", args: [cur.index, rhs.index] });
+    } else {
+      this.emit({
+        k: "binop",
+        dst: result.index,
+        op: irOp,
+        wasm: elemWasm as WasmVal,
+        lhs: cur.index,
+        rhs: rhsOperand.index,
+        ...(isByteType(elem) ? { mask: true } : {}),
+      });
+    }
+    write(result, false);
+  }
+
   private lowerIndexAssign(stmt: AssignStmt, target: IndexTarget): void {
     const objType = this.typeOf(target.object);
     if (objType.kind === "bytes") {
       this.lowerBytesIndexAssign(stmt, target);
+      return;
+    }
+    if (isSlice(objType)) {
+      this.lowerSliceIndexAssign(stmt, target, objType);
       return;
     }
     if (objType.kind !== "array") {
@@ -6967,7 +7449,7 @@ class Lowerer {
         const local = entry as IrLocal;
         if (local.wasm === "none") return undefined;
         const temp = this.newTemp(local.type, "mutRecv");
-        this.emit({ k: "loadLocal", dst: temp.index, src: local.index, wasm: local.wasm, borrowed: true });
+        this.emit({ k: "loadLocal", dst: temp.index, src: local.index, wasm: local.wasm, borrow: true });
         current = temp.index;
       }
     } else {
