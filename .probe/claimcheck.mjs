@@ -624,6 +624,41 @@ const P = [
   // lowerer writes a default into the match's i64 carrier. That default must
   // be an i64 zero — an i32 one fails engine-side wasm validation.
   ["match/stmt-return-i64", 'fn pick(n: i64) -> i64 {\n  match n {\n    0 => {\n      return 5;\n    }\n    _ => {\n      return 6;\n    }\n  }\n}\nfn main() -> i64 {\n  return pick(0) + pick(3) * 10;\n}\n', "", 65n],
+  // ---- the language-ergonomics surfaces: `loop`, arm-body `return`, ----
+  // ---- top-level constants (each probe one claim, leak-checked).     ----
+
+  // The divergence loop: exits through break, counts exactly; a proven-
+  // diverging loop (no break) ends the fn without a tail return; the
+  // labeled form crosses two loop boundaries and consumes both flags.
+  ["loop/break-count", 'fn main() -> i32 {\n  let mut n = 0;\n  loop {\n    if n >= 7 {\n      break;\n    }\n    n += 1;\n  }\n  return n;\n}\n', "", 7],
+  ["loop/diverging-no-tail", 'fn spin(pump: i32) -> i32 {\n  loop {\n    let x = pump * 2;\n    if x > 10 {\n      return x;\n    }\n  }\n}\nfn main() -> i32 {\n  spin(6)\n}\n', "", 12],
+  ["loop/labeled-nested-exit", 'fn main() -> i32 {\n  let mut k = 0;\n  outer: loop {\n    inner: loop {\n      if k >= 3 {\n        break;\n      }\n      k += 1;\n    }\n    if k > 10 {\n      break outer;\n    }\n    k += 100;\n  }\n  return k;\n}\n', "", 103],
+  // A loop {} after a conditional return compiles (divergence proven, no
+  // tail owed) and the run answers before the loop.
+  ["loop/stop-before-diverge", 'fn stopAt(n: i32) -> i32 {\n  if n > 0 {\n    return n;\n  }\n  loop {}\n}\nfn main() -> i32 {\n  stopAt(5)\n}\n', "", 5],
+  ["loop/expr-position-reject", 'fn main() -> i32 {\n  let v = loop { break; };\n  return v;\n}\n', "COMPILE-REJECT", 0],
+  ["loop/identifier-now-keyword-reject", 'fn main() -> i32 {\n  let loop = 1;\n  return loop;\n}\n', "COMPILE-REJECT", 0],
+
+  // `return` as a match arm's body: the shorthand parses without braces,
+  // the diverging arm rides beside value-carrying arms (its value never
+  // observed), and exhaustiveness/type machinery stays intact.
+  ["arm-return/shorthand", 'fn classify(n: i32) -> i32 {\n  let v = match n {\n    0 => return -1,\n    1 => 10,\n    _ => 20,\n  };\n  return v;\n}\nfn main() -> i32 {\n  return classify(0) + classify(1) + classify(9);\n}\n', "", 29],
+  ["arm-return/guarded", 'fn gate(n: i32) -> i32 {\n  return match n {\n    9 if n > 5 => return 99,\n    _ => 1,\n  };\n}\nfn main() -> i32 {\n  return gate(9) + gate(2);\n}\n', "", 100],
+  ["arm-return/block-spelling-too", 'fn f(n: i32) -> i32 {\n  let v = match n {\n    0 => { return 9; }\n    _ => 10,\n  };\n  return v;\n}\nfn main() -> i32 {\n  return f(1);\n}\n', "", 10],
+  ["arm-return/disagreement-still-reject", 'fn f(n: i32) -> i32 {\n  let v = match n {\n    0 => 1,\n    _ => "two",\n  };\n  return v;\n}\n', "COMPILE-REJECT", 0],
+  ["arm-return/non-exhaustive-still-reject", 'enum E { A, B }\nfn f(e: E) -> i32 {\n  let v = match e {\n    E::A => return 1,\n  };\n  return v;\n}\n', "COMPILE-REJECT", 0],
+
+  // Top-level constants: inlined at every use site like the literal they
+  // replace; every scalar literal kind; module constants via import;
+  // computed initializers refused (E0217); never an ABI export.
+  ["const/scalar-kinds", 'const N: i32 = 42;\nconst NEG: i32 = -7;\nconst PI: f64 = 3.141592653589793;\nconst FLAG: bool = true;\nconst WORD: string = "word";\nfn hit(c: bool) -> i32 {\n  if c { 1 } else { 0 }\n}\nfn main() -> i32 {\n  return N + NEG + hit(PI > 3.1) + hit(FLAG) + hit(WORD == "word");\n}\n', "", 38],
+  ["const/inline-at-every-use", 'const K: i32 = 5;\nfn add(v: i32) -> i32 {\n  v + K\n}\nfn main() -> i32 {\n  let f = fn(x: i32) -> i32 { x * K };\n  return add(K) + f(K);\n}\n', "", 35],
+  ["const/computed-init-reject", 'fn one() -> i32 { 1 }\nconst X: i32 = one();\nfn main() -> i32 { 0 }\n', "COMPILE-REJECT", 0],
+  ["const/fn-name-collision-reject", 'const X: i32 = 1;\nfn X() -> i32 { 0 }\nfn main() -> i32 { 0 }\n', "COMPILE-REJECT", 0],
+  ["const/not-callable-reject", 'const SCALE: i32 = 3;\nfn main() -> i32 { SCALE() }\n', "COMPILE-REJECT", 0],
+  ["const/annotation-mismatch-reject", 'const X: i32 = 1.5;\nfn main() -> i32 { 0 }\n', "COMPILE-REJECT", 0],
+  ["const/module-import", 'MODCONST import "lib";\n\nfn main() -> i32 {\n  lib::scale(lib::SCALE)\n}\n', "", 9],
+
   // Enum-payload arms with early returns exercise the same carrier default.
   ["match/enum-early-return-i64", 'enum Opt {\n  Some(i64),\n  None\n}\nfn unwrap(o: Opt) -> i64 {\n  match o {\n    Opt::Some(v) => {\n      return v;\n    }\n    Opt::None => {\n      return -1;\n    }\n  }\n}\nfn main() -> i64 {\n  return unwrap(Opt::Some(41)) + 1;\n}\n', "", 42n],
 
@@ -4674,6 +4709,45 @@ for (const [name, src, wantOut, wantRet] of P) {
       } else if (plive !== 0) {
         red++; reds.push(name);
         console.log("RED " + name + " — leaked " + plive + " objects");
+      } else {
+        green++;
+        console.log("OK  " + name + " -> " + pret);
+      }
+    } catch (e) {
+      red++; reds.push(name);
+      console.log("RED " + name + " — runtime: " + String(e).slice(0, 100));
+    }
+    continue;
+  }
+  // MODCONST probes: the module-constant claim through the real multi-file
+  // pipeline. "MODCONST <main-source>" compiles the source importing an
+  // inline module that declares `pub const SCALE` and uses it unqualified —
+  // the module's own code reads the bare name, the root file reads it
+  // qualified, both inline the literal — then the usual result/leak checks.
+  if (src.startsWith("MODCONST ")) {
+    const main = src.slice("MODCONST ".length);
+    const lib = "pub const SCALE: i32 = 3;\n\npub fn scale(n: i32) -> i32 {\n  n * SCALE\n}\n";
+    const pc = compileProject(main, {
+      path: join(claimDir, "modconst-main.rho"),
+      resolve: (p) => (p === "lib" ? lib : null),
+    });
+    if (!pc.result.ok) {
+      red++; reds.push(name);
+      console.log("RED " + name + " — compile: " + (pc.result.diagnostics[0] ? pc.result.diagnostics[0].message.slice(0, 90) : "?"));
+      continue;
+    }
+    if (!pc.result.rcVerify?.ok) {
+      red++; reds.push(name);
+      console.log("RED " + name + " — rc verify failed");
+      continue;
+    }
+    try {
+      const pinst = await instantiateRho(pc.result.wasm.slice(), () => {});
+      const pret = pinst.exports.main();
+      const plive = pinst.exports.__rho_live_objects();
+      if (!typeEq(pret, wantRet) || plive !== 0) {
+        red++; reds.push(name);
+        console.log("RED " + name + " — main()=" + pret + " want " + wantRet + ", live=" + plive);
       } else {
         green++;
         console.log("OK  " + name + " -> " + pret);

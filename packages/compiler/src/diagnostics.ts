@@ -257,6 +257,15 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
       "cannot return 'Slice[i32]': a slice is a borrowing three-i32 view that never lives on the heap and a function result outlives the callee's frame — the owner the view borrows dies at return, so a returned view would dangle; return the array and slice at the call site",
   },
   {
+    code: "E0217",
+    phase: "type checker",
+    family: "top-level constants",
+    summary:
+      "a top-level `const` declaration breaks the constant law: the initializer is not a scalar literal (a number, bool, char or string literal, or a number with a leading '-' — the same compile-time-value notion the fixed-array index law evaluates), the name collides with a function of the same name, the constant is declared twice, or the name is reserved (`rho_` prefix); the initializer must also honor the declared annotation",
+    example:
+      "constant initializer must be a literal — a number, bool, char or string literal, or a number with a leading '-' (E0217); a constant is inlined at every use site, so a computed value needs a zero-arg function or a local binding",
+  },
+  {
     code: "E0900",
     phase: "emit",
     family: "RC balance tripwire",
