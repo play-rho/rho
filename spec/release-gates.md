@@ -74,8 +74,8 @@ page are the sources of truth.
   versions as recorded), and the WebAssembly feature surface rho's output
   requires, with the SIMD floor the compiler itself documents and builds
   around (`simd: false` for engines below it). The Firefox, Safari and JSC
-  legs are not measured yet (todo §7 and wave-3 #5); until they are, the
-  matrix honestly reports them unmeasured rather than borrowing numbers.
+  legs are not measured yet (todo §7 and wave-3 #5); the matrix honestly
+  reports them unmeasured rather than borrowing numbers.
   A "stated bound on the other engines" (§12) is still an owner decision,
   registered in todo §14.
 - **Interop adoption outside the repository (≥ 3 projects).** Not met: the

@@ -1598,7 +1598,10 @@ fn main() -> i32 {
           <h3 id="tail-recursion">Self-tail-recursion elimination</h3>
           <p>
             Because 0.1.x targets standard WebAssembly without the tail-call proposal, a self tail
-            call can only become a loop. After lowering, a dedicated pass rewrites every function
+            call can only become a loop.
+          </p>
+          <p>
+            After lowering, a dedicated pass rewrites every function
             whose recursive calls are ALL tail calls: the body is wrapped in one <code>while</code>
             loop and each self call is replaced by binding its arguments to the parameter locals
             followed by a jump back to the function entry. A run of N tail iterations therefore
@@ -2084,7 +2087,10 @@ fn main() -> i32 {
           <p>
             The purity holds as for any extern: only a source whose reachable externs name
             <code>rho_clock</code> carries the import, so a program that never reads the clock
-            instantiates with no clock group on any host. The probe's parity leg rides one
+            instantiates with no clock group on any host.
+          </p>
+          <p>
+            The probe's parity leg rides one
             multi-unit program (std/clock + std/bench + a std-only unit + a user unit) through the
             whole matrix: the same bytes answer the identical stdout under <code>rho run</code>'s
             built-in group, <code>--extern</code>, node:wasi with the group merged by hand, and

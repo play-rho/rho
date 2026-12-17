@@ -18,11 +18,10 @@ Nothing is on the npm registry yet. Every number below is therefore
 the laws in this document bind in full. Before publication the ABI version
 still moves when the layout changes (v1 gained the composite boundary
 kinds, v2 added the parameter source names) — there is no published module
-for a renumber to strand, no migration shims exist or are needed, and the
-development numbering lives only in this repository's history. What
-publication changes is the cost: after it, a bump is a promise kept or
-broken against real consumers, so the bump rules below stop being
-bookkeeping and become law.
+for a renumber to strand, so no migration shims are needed, and the
+development numbering lives only in this repository's history. Publication
+changes the cost: a bump becomes a promise kept or broken against real
+consumers, and the bump rules below become law.
 
 ## One version for the toolchain
 

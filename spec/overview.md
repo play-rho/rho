@@ -22,8 +22,7 @@
    reaches steady state: a program's peak memory tracks its live set rather than
    its cumulative allocations, and reuses the same blocks in the same order on
    every run. (Large requests beyond the class table, and buffers whose size the
-   runtime cannot recover — like a scalar-array element buffer below the minimum
-   class — are the documented exceptions: they are abandoned, never
+   runtime cannot recover, are the documented exceptions: abandoned, never
    misclassified.) Freeing a value walks its dying children iteratively: the
    runtime queues them on a drop stack grown from the heap, so dropping depth is
    bounded by linear memory, not by the embedder's call stack — a `Cons` chain
@@ -63,20 +62,21 @@ conversions are explicit with `as` (see the cast table in section 3).
 
 ### SIMD vectors: `V128`
 
-`V128` is the language's one vector primitive: sixteen raw bytes carried in a wasm
+`V128` is the language's one vector primitive: sixteen raw bytes in a wasm
 `v128` local — four `f32` lanes or four `i32` lanes, named per operation
-(`a.f32x4Add(b)` versus `a.i32x4Add(b)`) because a `V128` itself carries no lane
+(`a.f32x4Add(b)` versus `a.i32x4Add(b)`) because a `V128` carries no lane
 type, exactly like the wasm instructions underneath. The operations live on the
 values as methods (documented with the builtin tables and in `std/simd`, which wraps
 the kernel workhorses as importable functions): `f32x4Splat`/`i32x4Splat` broadcast
-one scalar into all four lanes (there are no vector literals and no patterns — a
-splat is the only scalar-to-vector constructor); the per-lane arithmetic follows the
+one scalar into all four lanes (no vector literals, no patterns — a
+splat is the only scalar-to-vector constructor); per-lane arithmetic follows the
 scalar IEEE/wrapping laws lane for lane (`f32x4Min`/`f32x4Max` keep the scalar
 `min`/`max` NaN-and-signed-zero law per lane; the `i32x4` bit ops are the lane-blind
 128-bit `v128.and`/`or`/`xor`); `f32x4ExtractLane(v, 1)`-shaped reads and their
-`ReplaceLane` twins move single lanes across the scalar/vector line, and their lane
-index must be a compile-time integer literal in `0..3` — the wasm instruction
+`ReplaceLane` twins move single lanes across the scalar/vector line, their lane
+index a compile-time integer literal in `0..3` — the wasm instruction
 carries it as an immediate — so a runtime lane is a compile error, not a loop.
+
 Window loads and stores move whole vectors between memory and locals:
 `Array[f32].loadF32x4(i)` / `Array[i32].loadI32x4(i)` index ELEMENTS (one 4-element
 window per access), the `Bytes` twins index BYTES (one 16-byte window), and each
@@ -88,8 +88,8 @@ analysis elides the check where a loop proves the whole window in range (sliding
 wrap-safety law, which is what the `*Unchecked` escape-hatch spellings — the
 element-access hatch's own law — are for).
 
-`V128` is a pure value type, like `f64`: it never lives on the heap, never holds or
-rides a reference, and is invisible to the reference counter. The checker refuses
+`V128` is a pure value type, like `f64`: never on the heap, never holding or
+riding a reference, invisible to the reference counter. The checker refuses
 every placement that would put one in memory or behind a pointer, loudly and by
 name — `Array[V128]` and array literals, `Map`/`Set` keys and values, struct fields,
 enum payloads (so no `match` pattern can ever bind one), tuple elements, closure
@@ -99,8 +99,8 @@ print and no string interpolation (`f32x4ExtractLane` is how a lane reaches text
 What remains — locals, rho function parameters and returns, and the operand stack
 between them — is exactly the wasm machine model, which is why every operation here
 lowers to ONE wasm SIMD instruction (the `0xFD` opcode space) over v128 locals with
-no runtime call anywhere, and why a host that cannot run the fixed-width SIMD
-proposal must fail before instantiate: `simdSupported()` (the compiler's host
+no runtime call anywhere. A host that cannot run the fixed-width SIMD
+proposal fails before instantiate: `simdSupported()` (the compiler's host
 helper) validates a tiny probe module containing a v128 operation, and
 `instantiateRho` refuses a module the engine cannot validate with a named
 `RhoSimdUnsupported` error instead of the engine's bare compile failure.
@@ -121,28 +121,26 @@ order keeps the scalar loop, and everything else is deterministic run for run.
   order and override, and every unlisted field copies field-wise from the base,
   which is read, never consumed (a heap field copies the way `base.field` reads
   do). `P { ..base }` with no listed fields is the plain field-wise copy. The
-  base may be any expression, a call included — an API whose knobs carry
-  defaults hands them over as a function result for the literal to override,
-  so one immutable literal (`Spec { prec: 3, ..spec() }`) names exactly the
-  knobs it departs from.
+  base may be any expression, a call included: an API hands its knob defaults
+  over as a function result for the literal to override, so one immutable
+  literal (`Spec { prec: 3, ..spec() }`) names exactly the knobs it departs from.
 - `enum Name { Variant(T, U), Empty }`: a variant carries zero, one or several payloads.
   Enums can be generic (`enum Tree[T]`) and recursive.
 - Tuples `(T1, T2, ...)`: anonymous fixed-size products with at least two elements.
   The type is written `(i32, string)` in every type position — parameters, returns,
   `let` annotations, struct fields, enum payloads, generic arguments (`Array[(i32, i32)]`).
-  Elements are positional (`t.0`, `t.1`, nested chains like `t.1.0` included); the index
+  Elements are positional (`t.0`, `t.1`, `t.1.0` chains included); the index
   must be an integer literal, and an out-of-bounds or non-numeric index is a compile
   error. Tuples are immutable — no field assignment, even on a `let mut` tuple; a new
   tuple replaces the old one whole. There are no single-element tuples: `(x)` is just
   `x`, and `(x,)` is a syntax error. Underneath, a tuple is an anonymous struct: same
-  heap layout, same reference counting, same drop dispatch, so a tuple holding strings
-  or arrays participates in RC exactly like a struct with those fields.
+  heap layout, same reference counting, same drop dispatch.
 - Traits: `trait Name { fn method(self) -> T; }` and `impl Name for Type { ... }`. Method
   calls are resolved at compile time; impls are written for concrete types or over the bare
   parameters of a generic type (`impl Draw for Wrap[T]`). Every call site devirtualizes:
   each instantiation calls its concrete impl directly. For erased dispatch a concrete
   value can be boxed behind a `dyn Trait` trait object — see "Dynamic dispatch" below.
-  The predefined operator traits (below) are part of this machinery: `impl Add for Vec2
+  The predefined operator traits (below) ride the same machinery: `impl Add for Vec2
   { ... }` needs no trait declaration of the language user. A trait's name is not a type:
   it is written after `impl`, in a bound or after `dyn`. Where a type is expected
   (`fn area(s: Shape)`), the checker reports it and names both spellings, `dyn Shape`
@@ -151,7 +149,7 @@ order keeps the scalar loop, and everything else is deterministic run for run.
   `fn draw[T: Shape](x: T)` (several traits with `T: Draw + Hashable`), and a generic
   struct or enum bounds its own parameters the same way (`struct Box[T: Draw]`). At each
   instantiation the concrete type argument must have an `impl` of every bounded trait —
-  checked again at every call site, so recursion and generic-calling-generic re-check the
+  re-checked at every call site, so recursion and generic-calling-generic re-check the
   bound per instantiation. Inside the body, a method call on a parameter declared with a
   bare type parameter must be provided by one of that parameter's bounds, and it dispatches
   statically to the impl of the concrete type the parameter was instantiated with.
@@ -181,9 +179,8 @@ order keeps the scalar loop, and everything else is deterministic run for run.
     arm's payload unchanged (`Err(e)` stays `Err(e)`). The function is a closure or
     a first-class fn; `unwrapOrDefault` has no place here — rho has no `Default`
     law a heap payload could default to. Every method lowers through the ordinary
-    call/alloc machinery (`?`'s own shape), so heap payloads ride the reference
-    counter and the receiver that was already a temporary dies the way it would
-    after `?`.
+    call/alloc machinery (`?`'s own shape): heap payloads ride the reference
+    counter, and a temporary receiver dies the way it would after `?`.
 - `Array[T]`: a growable sequence (`push`, `pop`, `get`, `set`, `len`;
   `getUnchecked`/`setUnchecked` are the same two accesses with the bounds check
   removed — out of range they are undefined within the sandbox)
@@ -198,8 +195,7 @@ order keeps the scalar loop, and everything else is deterministic run for run.
 - `Set[T]`: the same hash table under the same key restriction, with `add`, `has`,
   `remove` and `len`. A `for` loop iterates its live elements.
 - `Bytes`: a growable byte buffer (`push`, `get`, `set`, `len`; `getUnchecked`/
-  `setUnchecked` are the same two accesses with the bounds check removed — out of
-  range they are undefined within the sandbox). A `for` loop yields its
+  `setUnchecked`, the same law as `Array`'s). A `for` loop yields its
   bytes; `set` (and the `b[i] = v` sugar) overwrites one byte in place, storing the
   value's low eight bits — the same store `push` writes with.
 
@@ -253,15 +249,15 @@ order keeps the scalar loop, and everything else is deterministic run for run.
   family. `Array.new(n)` is a fresh, EMPTY array — rho has no default value for a
   generic `T` to fill it with — whose buffer is sized for `n` appends before the next
   growth: the `Bytes.new(n)` law at the plain form's 4-slot starter. `Map.new(n)` and
-  `Set.new(n)` pass a capacity HINT, not a length: the hash table pre-sizes to the
+  `Set.new(n)` pass a capacity HINT, not a length: the table pre-sizes to the
   next power of two at or above `n` slots (never below the plain form's 8-slot
-  starter), so building a known-size table skips the doubling chain, while the
-  growth law and the entry placement stay the plain form's own — behavior with
-  fewer or more elements is identical, and wherever the plain form's own chain
-  reaches the same table the walk order is the plain form's. A hint that keeps the
-  table larger than the plain form's chain can place entries in different slots:
-  hash-table order stays the table's own deterministic function and remains
-  deliberately unspecified, and value identity always holds. Counts below the
+  starter), so building a known-size table skips the doubling chain while the
+  growth law, the entry placement and the behavior with fewer or more elements
+  stay the plain form's own — wherever the plain form's chain
+  reaches the same table, the walk order is the plain form's. A
+  larger-than-the-chain hint can place entries in different slots:
+  hash-table order remains deliberately unspecified, and value identity always
+  holds. Counts below the
   starter — including zero and negatives — clamp to it exactly as `Bytes.new(n)`
   clamps. Capacity is never observable from rho code; it shows in peak memory and
   time (see the `array/new-cap-page-claim` and `map/new-cap-hint-identity` probes).
@@ -309,8 +305,8 @@ A `value struct Name { ... }` is a user struct stored inline — no heap
 allocation, no RC header, no drop-stack entry — the recorded decision "Inline:
 it is what makes pixel and vector work competitive" carried into a type rule.
 The grammar is one leading modifier on today's struct declaration — `value`
-before `struct`, fields and methods spelled exactly as today — so there is no
-new declaration form to learn. The eligibility law: every field's type must
+before `struct`; fields and methods spell exactly as today. The eligibility
+law: every field's type must
 itself be non-heap — `i32`, `i64`, `f32`, `f64`, `bool`, `byte`, `char`,
 another value struct, and (once fixed arrays land) `[T; N]` over those —
 checked at the declaration and again at
@@ -326,7 +322,7 @@ copies, the law the IR's non-heap load/copy pair already states. The RC pass
 has nothing to balance (non-heap slots follow the scalar path today), the
 disposal walk never sees one, and the leak check counts nothing new: a value
 struct cannot leak because it is never born on the heap. Deterministic
-destruction is trivially scope-end — there is nothing to destroy.
+destruction is trivially scope-end.
 
 Allowed placements in the first slice: locals, `let mut` field writes (the
 same surface heap structs have), inline fields of containing objects, rho
@@ -338,8 +334,8 @@ single-result today; returning would box the value straight back onto the
 heap), closure captures, `dyn Trait` boxing, `Array`/`Map`/`Set` elements,
 enum payloads, `weak`, and the export/extern boundary. Reserved diagnostic
 family: E0214 (the next unallocated checker code under the allocation policy).
-Out of scope for 0.1.x, each named follow-up rather than a commitment:
-lifting the return refusal (a multi-result wasm ABI change), `V128` fields
+Out of scope for 0.1.x, named follow-ups: lifting the return refusal (a
+multi-result wasm ABI change), `V128` fields
 (awaiting field layout's 16-byte admission), and inline enums (their own
 row in the same todo list).
 
@@ -347,8 +343,8 @@ row in the same todo list).
 
 *Designed 2026-12-17; nothing in this section compiles today.*
 
-`[T; N]` is an inline, unboxed sequence of exactly `N` elements — the basis
-for vectors, matrices and ring buffers. Grammar: `[T; N]` is legal in every
+`[T; N]` is an inline, unboxed sequence of exactly `N` elements. Grammar:
+`[T; N]` is legal in every
 type position — the `[` that leads an expression stays the array literal, so
 the two never collide — with `N` a positive integer literal. Element law:
 `T` non-heap only in the first slice (`[string; 4]` waits for the disposal
@@ -373,10 +369,9 @@ value-struct list (closure captures, collection elements, enum payloads, the
 boundaries); `[T; 0]` is refused in the first slice. No new IR shapes and no
 new runtime functions: locals, the existing field load/store pair, and the
 existing array-allocation path carry all of it. Out of scope for 0.1.x: the
-refused placements above stay refused for the whole 0.1.x line, and so do
+refused placements above stay refused for the whole 0.1.x line, as do
 heap-typed elements (the disposal walk's per-element loop is the named
-prerequisite) and `[T; 0]` — a length the layout can represent but the first
-slice has no use for.
+prerequisite) and `[T; 0]`.
 
 ### Slices (designed, not yet shipped)
 
@@ -417,8 +412,8 @@ performs the slice's own check (`0 <= i < s.len`, same kind-1 record) and then
 reads or writes through the existing `*_unchecked` runtime helpers over
 `(owner, start + i)` — no new runtime functions and no new IR shapes: the
 check is the `if`-plus-trap shape the assert builtins already lower to.
-Writes need no `mut` (an index write mutates the viewed object, as today's
-`a[i] = v` does), and a slice views LIVE memory: growth is transparent
+Writes need no `mut` (as today's
+`a[i] = v`), and a slice views LIVE memory: growth is transparent
 (accesses re-read the data pointer each time), and mutation through another
 alias made before the slice is visible — the documented mutable-collection
 aliasing law. The `getUnchecked`/`setUnchecked` spellings exist on slices
@@ -433,10 +428,9 @@ flat-body law rejects the check region; fill/copy over a slice window using
 the helpers' runtime offsets is named follow-up). `for v in s` rides the
 ordinary index-loop lowering. The honest cost statement: the first slice ships
 with per-access checks everywhere except the explicit `*Unchecked` hatch;
-closing that gap for proven loops is follow-up work with its own tests. All
-of that — elision over slice receivers, bulk operations over slice windows,
-SIMD windows over slices, scope-end un-move — is out of scope for 0.1.x:
-named follow-ups, not commitments.
+closing that gap for proven loops is follow-up work with its own tests.
+SIMD windows over slices and scope-end un-move are out of scope for 0.1.x
+too: named follow-ups, not commitments.
 
 ### Mutating methods: `mut self` (designed, not yet shipped)
 
@@ -448,20 +442,20 @@ A mut method is a method whose receiver binding is mutable, spelled
 `fn bump(mut self)` — `mut` before the binding it relaxes, the one reading
 of `mut` the grammar already has (`let mut`, §3). A method's receiver IS a
 binding: every parameter, `self` included, is declared immutable by
-`checkFnBody` (`checker.ts`), which is exactly why `self.n = self.n + 1;`
-fails today with `cannot assign to field of immutable variable 'self'` —
-and `mut self` declares that one binding mutable. The spelling is argued
-over its alternatives. `self: mut` or a `mut Counter` type would invent
+`checkFnBody` (`checker.ts`), so `self.n = self.n + 1;`
+fails today with `cannot assign to field of immutable variable 'self'`, and
+`mut self` declares that one binding mutable. The alternatives argue
+themselves off. `self: mut` or a `mut Counter` type would invent
 type-level mutability, which rho does not have: mutability is a binding
 property (`checkAssignStmt` reads the binding's `mutable` flag, never a
 type). `self: T` already means an ordinary parameter — only a bare `self`
 gets the parser's `isSelf` flag (`parseParamList`, `parser.ts`), so
 `fn grow(self: Counter)` is refused today with `must take 'self' as its
 first parameter`. `mut fn bump(self)` would mark the function rather than
-the receiver — a concept rho has no other use for — and would give trait
-requirements two spellings where they need one. The call site adds no new
-spelling: `c.bump()` either way, mutability being a property of the
-method's declaration, not of the call. The formatter and the doc/LSP
+the receiver — a concept rho has no other use for, and two trait-requirement
+spellings where they need one. The call site adds no spelling:
+`c.bump()` either way — mutability belongs to the method's declaration,
+not the call. The formatter and the doc/LSP
 signature printers carry the modifier in their declaration spellings
 (`format.ts`, `doc.ts`'s `fnSignature`, the LSP's `formatFnSignature`).
 
@@ -477,10 +471,11 @@ and after the call. This is the same borrowed-receiver law the runtime's
 `borrowRecv` IR flag) — picked there by rc-insert's scan-proved elision
 (`findBorrowTarget`), here unconditional, decided by the method's
 declaration the way `extern` calls already decide `borrowArgs` at lowering
-time. The borrow is recorded nowhere: the header's strong and weak counts
-are untouched for the duration, the callee's view being protected by the
-caller's live reference, which cannot end while the callee runs — the same
-by-construction outlives argument the slices design makes for parameters.
+time. The borrow is recorded nowhere: the header's counts are untouched —
+the callee's view is protected by the caller's live reference, which
+cannot end while the callee runs (the same by-construction outlives
+argument the slices design makes).
+
 The place law: the receiver of a mut call must be a mutable place — a
 `let mut` binding or a field chain over one (`c.bump()`, `p.inner.grow()`
 with the root `let mut`); a field step borrows in place, the field slot
@@ -492,18 +487,17 @@ method-call steps (`arr.get(0).grow()` — an element read hands back a
 fresh owned reference; borrowing it is the named follow-up). Aliasing and
 the move law: a mut call moves nothing — the receiver binding stays fully
 usable, as today's immutable calls leave it — and mutations through the
-receiver are visible through every alias, the documented aliasing law
-(user structs already alias this way: a plain `let` takes a second owning
-reference, and a write through the `let mut` alias is visible through the
-immutable one).
+receiver are visible through every alias, the documented aliasing law user
+structs already follow (a plain `let` takes a second owning reference; a
+write through the `let mut` alias is visible through the immutable one).
 
 The body law. Inside a mut method, `self` is a mutable, non-moveable
 binding: field reads and writes work, a mut call on `self` or on a field
 of `self` reborrows, and every other mention of `self` is a READ — the
 borrowed slot is never consumed, so passing `self` to an immutable method
 or returning `self` dups, handing the other party its own owning reference
-(`return self` returns a fresh owner; the receiver object simply gains one
-more alias). The two consuming spellings are refused: capturing `self` in
+(`return self` returns a fresh owner — the receiver object gains one more
+alias). The two consuming spellings are refused: capturing `self` in
 a closure (struct captures move — §3), and taking a method value of a mut
 method (`let f = c.bump;` — a method value is a closure over a COPY of the
 receiver, so the mutation would be lost; the `mval$` thunk loads that copy
@@ -515,9 +509,9 @@ callee, zero retains at the site; the object's one drop stays exactly
 where it is today, at the caller's scope end. The change is one rule in
 `rc.ts`: `processFn` initializes borrowed parameters to their own slot
 state instead of `"owned"`, `collectFrameEndDrops` skips them, and the
-verifier treats a borrowed slot alive at exit as balanced (its two
-diagnoses today — never dropped or consumed, unresolved ownership — key
-on owned slots). A consuming use of a borrowed slot would trip the `E0900`
+verifier treats a borrowed slot alive at exit as balanced (both its
+diagnoses key on owned slots). A consuming use of a borrowed slot would
+trip the `E0900`
 internal tripwire; the body law's refusals are what keep it unreachable,
 and the tripwire stays the compiler-bug backstop it is today. Nothing else
 moves: reads ride the existing load/dup pair, field writes ride
@@ -529,9 +523,9 @@ already bank.
 Lowering. `let mut c = Counter { n: 0 }; c.bump();` compiles to the
 literal's `allocStruct` (unchanged), `c` in one i32 local holding the
 struct pointer, and `call $Counter__bump(c)` — the pointer as the first
-wasm argument, no `rho_dup`, and nothing returned: no handle needs passing
-back because the callee cannot consume or drop the receiver, so the
-caller's allocation is the live one before, during and after the call.
+wasm argument, no `rho_dup`, and nothing returned: the callee cannot
+consume or drop the receiver, so the caller's allocation stays live
+before, during and after the call.
 Inside, `self.n = self.n + 1` is the ordinary field path — `i32.load` at
 the field's `layoutStructFields` offset, `i32.add`, `i32.store` — the same
 pair any `let mut` field write lowers to; the frame emits no `rho_drop`
@@ -551,9 +545,9 @@ array still references); `mut self` in a trait impl (trait requirements
 cannot spell receiver mutability in the first slice, and the dyn path's
 by-value payload forwarding has no borrowed slot); `mut self` on an
 operator-trait method (the operator laws pin by-value `self`); a mut
-method on an enum (enums have no payload-write surface — there is no
-payload store in the IR — so the receiver law has nothing to offer until
-payload mutation is its own design); a mut method on a value struct (the
+method on an enum (no payload-write surface — no payload store exists in
+the IR — until payload mutation is its own design); a mut method on a
+value struct (the
 borrowed-pointer convention has no representation for an inline group of
 scalars; field-wise in/out expansion is the named follow-up); a method
 value of a mut method; a closure capture of `self` in a mut body; and a
@@ -561,7 +555,7 @@ mut call on a bare type parameter (a bound cannot require it — the
 static-dispatch law needs the bound to provide the method). Each
 diagnostic names its carrier and the workaround, in the §5 message style.
 
-Out of scope for 0.1.x, named follow-ups rather than commitments: trait
+Out of scope for 0.1.x, named follow-ups: trait
 requirements and `dyn Trait` dispatch with mut receivers; mut methods
 reachable through trait bounds (generic static dispatch); mut methods on
 value structs; borrowed element reads (index-step receiver paths); a
@@ -594,12 +588,11 @@ parameter carries the modifier.
   `let mut` one. Every read before that assignment is a compile error on ALL paths —
   the standard conservative definite-assignment rules: an assignment in one `if` branch
   leaves the binding unassigned at the join unless BOTH branches assign it (a branch
-  that always returns, breaks or continues contributes nothing to the join — control
-  never reaches it from there), an assignment inside a `while` or `for` body is never
+  that always returns, breaks or continues contributes nothing to the join), an
+  assignment inside a `while` or `for` body is never
   definite at the loop's exit, and a compound assignment (`x += 1`) is a read, not an
   initialization. Capturing the binding in a closure before its assignment is the same
-  use error (a closure copies values at creation). Because reads of an unassigned
-  binding never compile, a null slot never flows into a reference-counted path; the
+  use error. A null slot therefore never flows into a reference-counted path; the
   scope-exit release handles the never-assigned case soundly (an unassigned slot holds
   null, and dropping null is a no-op).
 - Redeclaring a name in the same scope shadows the earlier binding from that point on,
@@ -629,7 +622,7 @@ parameter carries the modifier.
   - `for (k, v) in map` iterates a `Map[K, V]`: one snapshot pass over the table's live
     entries builds an array of fresh `(K, V)` pair values at loop entry (each pair owning
     its own reference to a heap key or value), and the loop iterates that array. Adding,
-    removing or overwriting entries inside the body therefore cannot change what the
+    removing or overwriting entries inside the body cannot change what the
     running loop visits; the visit order is the hash table's slot order and therefore
     unspecified — the same order `keys()` and `values()` have. Without destructuring,
     `for kv in map` binds the whole pair, and `kv.0` / `kv.1` read the key and value.
@@ -647,10 +640,10 @@ parameter carries the modifier.
   (`outer: while ...`, `outer: for x in ...`) names the loop, and `break outer;` /
   `continue outer;` then target it instead of the innermost one — `continue` restarts
   the labeled loop, `break` leaves it, both from any depth of loops nested inside.
-  Labels have no sigil (rho has no lifetime quotes), an identifier before `:` that is
-  not followed by `while` or `for` is a syntax error naming the rule, a label must
+  Labels have no sigil (no lifetime quotes); an identifier before `:` not
+  followed by `while` or `for` is a syntax error naming the rule; a label must
   resolve to a loop currently enclosing the `break`/`continue` (the diagnostic shows
-  the `label: while ...` spelling), and a label must be unique among the loops
+  the `label: while ...` spelling); and a label must be unique among the loops
   enclosing it — two sibling loops may share a name, a same-named loop nested inside
   another is rejected. Labels never reach across a closure boundary: a closure body
   starts with an empty label stack. There is no `break value` form.
@@ -725,8 +718,8 @@ impl Add for Vec2 {
   i32`, Rust-shaped: the method returns a negative value when `self` orders before
   `other`, zero when they tie, and a positive value when it orders after. A `-1/0/1`
   discipline is recommended but not enforced — the operators compare only the sign, so
-  `self.tenths - other.tenths` is a valid `cmp`. `a < b` is `a.cmp(b) < 0`, `a > b` is
-  `a.cmp(b) > 0`, `a <= b` is `a.cmp(b) <= 0`, and `a >= b` is `a.cmp(b) >= 0` — the
+  `self.tenths - other.tenths` is a valid `cmp`. `a < b` is `a.cmp(b) < 0`, and the
+  other three operators compare against `0` the same way — the
   expression's type is `bool`, and only these four operators route through `Cmp`
   (`==`/`!=` stay on `Eq`). Tuples are equality-only: ordering on a tuple stays
   rejected, and ordering a named struct is what an `impl Cmp` is for.
@@ -918,16 +911,16 @@ type, `byte` or `char` on either side, and function types — is rejected by the
   human-readable names; a member the inliner folds into its caller leaves no
   name behind, exactly like any small function.
 - Literal arguments re-infer per candidate. When ONE candidate has the call's
-  arity, its parameter types drive the arguments exactly like a lone function's
+  arity, its parameter types drive the arguments like a lone function's
   (`[1, 2]` under an `Array[i64]` parameter pushes i64 elements). When SEVERAL
-  candidates share the arity, the arguments check context-free — each literal
-  takes its own defaults — and a candidate is accepted when every argument type
-  equals its parameter type, or the argument is a type-less literal form that
-  can re-infer under the parameter: an unsuffixed integer literal
+  candidates share the arity, the arguments check context-free, each literal
+  taking its own defaults, and a candidate is accepted when every argument either
+  equals its parameter type in type or is a type-less literal form that
+  re-infers under the parameter: an unsuffixed integer literal
   (`i32`/`i64`/`byte` within the target's range, `f32`/`f64` freely), an
   unsuffixed float, a collection or tuple literal whose elements re-infer
   likewise, and a bare `None` (any `Option[_]`). Exactly one accepted candidate
-  wins; none, or more than one, is an error. Two consequences worth knowing: an
+  wins; none, or more than one, is an error. Two ambiguity consequences: an
   unsuffixed literal that fits two numeric candidates is ambiguous (`f(1)` over
   `f(i32)` and `f(i64)` — write `1i32`, or annotate a binding first), and so is
   an empty `[]` between an `Array[i32]` and an `Array[i64]` member. A literal
@@ -948,8 +941,8 @@ type, `byte` or `char` on either side, and function types — is rejected by the
   - a `pub fn` never joins a set: an export is one un-mangled name in the
     module ABI — the `rho_abi` section, the generated `.d.ts` and `rho doc`
     each carry one signature per export — so a second spelling would need name
-    mangling across every consumer of the module. That is a deliberate 0.1.x
-    boundary: pub names stay unique, and overloading is for private helpers.
+    mangling across every consumer of the module. A deliberate 0.1.x
+    boundary: pub names stay unique, overloading is for private helpers.
     The rejection is a compile error on both members' orders, and `rho doc`
     (which renders the pub surface from the AST without running the checker)
     refuses the same files under the same message;
@@ -1070,7 +1063,7 @@ answer the runtime contract:
   registered gap), and the position is the site in main that exits: the `return` that
   produced the Err, the `?` that propagated it, or main's tail. The run then ends the
   way a checked runtime failure does, so the exit status is nonzero under every engine
-  (`rho run` exits 1; through wasmtime the trap reports nonzero as well). The trap
+  (`rho run` exits 1, wasmtime's trap likewise). The trap
   record carries kind 7 with the site offset and — for a `string` payload — the
   payload's address, which is what `rho test` quotes in its failure report.
 - The ok type `T` stays inside the statuses main already admits (`i32`, `i64`,
@@ -1190,13 +1183,12 @@ default (§7).
 
 The abort is the whole out-of-memory contract. Every runtime allocation happens
 before the state changes it enables: an array's length and buffer pointer move only
-after the growth allocation succeeded, a map's rehashed slot table is installed only
-after its allocation succeeded, a concatenated string is built before its operands
-are released. When the abort fires — the trap in a default build, the host hook in
-a `oom = "hook"` build — no half-mutated collection exists. The abort ends the wasm
-call at that point, and the emitted code traps immediately after the call — so even
-a host shim that returns instead of throwing cannot resume the module. An aborted
-instance keeps no recoverable state: a caught `RhoOOM` means
+after the growth allocation succeeded, a concatenated string is built before its
+operands are released. When the abort fires — the trap in a default build, the host
+hook in a `oom = "hook"` build — no half-mutated collection exists. The abort ends
+the wasm call at that point, and the emitted code traps immediately after the call —
+so even a host shim that returns instead of throwing cannot resume the module. An
+aborted instance keeps no recoverable state: a caught `RhoOOM` means
 the program is gone, not paused, and re-calling its exports just fails again; the
 only response is to instantiate the module fresh (with a larger memory limit if one
 is warranted). Out of memory is not catchable from rho code, and no in-run recovery
@@ -1273,8 +1265,7 @@ the same shape pressing Enter after `&&`, `->` or `=` asks of the editors. The
 `?` of a try operator rides its call's closer, and `while`/`if`/`match` headers
 measure the line their condition shares with the block's opening brace. A line
 whose overflow no break point can shorten — a long string literal or a long
-import path — keeps its one-line form; re-staircasing a giant encoded payload
-buys nothing.
+import path — keeps its one-line form.
 
 A comment the formatter cannot place without moving it — inside an expression,
 a declaration header, a `match` arm's `=>` — makes the whole file come back
@@ -1329,10 +1320,10 @@ function, even a mutually recursive one), and calls through function values.
 The pass bails per function — leaving plain, correct recursion in place — when
 a parameter's value is captured by any closure created inside the function,
 when a self call's argument shape cannot be re-bound safely, or when the
-transformed body would exceed 25,000 instructions: a machine-generated
-multi-thousand-arm match would collapse into one loop body past what engines
-instantiate as a single code object, and such functions keep the plain
-recursion that already worked. The rewrite keeps the RC discipline: re-binding
+transformed body would exceed 25,000 instructions (a machine-generated
+multi-thousand-arm match would otherwise collapse into one loop body past what
+engines instantiate as a single code object). The rewrite keeps the RC
+discipline: re-binding
 a heap-typed parameter drops the reference it replaced, loop iterations release
 their own temporaries at the back-edge, and `verifyRcBalance` checks the
 transformed bodies like any lowered loop.
@@ -1439,35 +1430,37 @@ root file is the module's public surface:
   POSIX process would carry. A `main -> unit` returns without calling
   `proc_exit`, which an engine reads as success.
 - Every **root-file** `pub fn` becomes an export under its own name, its
-  signature restricted to the boundary value set (scalars, plus `string`,
-  `Bytes` and `Array[byte]`, which cross as pointer and length through the
-  module's exported `rho_abi_alloc`/`rho_abi_free`, plus the typed scalar
-  arrays `Array[i32]`, `Array[i64]`, `Array[f32]`, `Array[f64]`,
-  `Array[bool]` and `Array[char]`, which cross by copy under the same
-  contract — the same 24-byte array object the module's own arrays use,
-  len/cap in elements, the data buffer at the kind's slot width (4-byte
-  word slots for i32/f32/bool/char, 8-byte slots for i64/f64), each
-  element kind its own boundary kind code; under the generated glue's
-  `[web.views]` opt-in — the byte kinds' own view configuration, per
-  export and per value — a typed-array result crosses as a zero-copy
-  view instead: the exact typed class over the payload region
-  (`Int32Array`, `BigInt64Array`, `Float32Array`, `Float64Array`,
-  `Uint32Array` for the code points; the data buffers are 8-byte
-  aligned, so every slot width views legal), valid until a call that
-  may grow memory and host-owned until the glue's `release(view)`;
-  `Array[bool]` cannot cross as a view — JS has no boolean typed array,
-  and a plain `boolean[]` cannot alias module memory — so it stays
-  copy-only and the configuration refuses it by name — plus — rho_abi v1 — the
-  composite kinds `struct`, `enum`, `Option[T]` and `Result[T, E]`, which
-  cross as the heap objects they already are, shaped by the section's own
-  records through `rho_abi_alloc_obj`/`rho_abi_free` (the typed arrays
-  cross nested inside them, a struct field included); a heap-element
-  array (`Array[string]`), a `Map` or `Set`, a fn type, a nested `Result`
-  and an `Option[Option[T]]` stay outside, and anything richer is rejected
-  at the build, naming the parameter). A `pub fn` in an imported file or a
-  dependency stays internal: import it and reach it through the root's own
-  exported API. `pub` marks exports from the root file only — the file a host
-  compiled for is the file whose API a host sees.
+  signature restricted to the boundary value set:
+  - the scalars, plus `string`, `Bytes` and `Array[byte]`, which cross as
+    pointer and length through the module's exported
+    `rho_abi_alloc`/`rho_abi_free`;
+  - the typed scalar arrays `Array[i32]`, `Array[i64]`, `Array[f32]`,
+    `Array[f64]`, `Array[bool]` and `Array[char]`, which cross by copy under
+    the same contract — the same 24-byte array object the module's own arrays
+    use, len/cap in elements, the data buffer at the kind's slot width (4-byte
+    word slots for i32/f32/bool/char, 8-byte slots for i64/f64), each element
+    kind its own boundary kind code. Under the generated glue's `[web.views]`
+    opt-in — the byte kinds' own view configuration, per export and per value
+    — a typed-array result crosses as a zero-copy view instead: the exact
+    typed class over the payload region (`Int32Array`, `BigInt64Array`,
+    `Float32Array`, `Float64Array`, `Uint32Array` for the code points; the
+    data buffers are 8-byte aligned, so every slot width views legal), valid
+    until a call that may grow memory and host-owned until the glue's
+    `release(view)`. `Array[bool]` cannot cross as a view — JS has no boolean
+    typed array, and a plain `boolean[]` cannot alias module memory — so it
+    stays copy-only and the configuration refuses it by name;
+  - rho_abi v1's composite kinds `struct`, `enum`, `Option[T]` and
+    `Result[T, E]`, which cross as the heap objects they already are, shaped
+    by the section's own records through `rho_abi_alloc_obj`/`rho_abi_free`
+    (the typed arrays cross nested inside them, a struct field included). A
+    heap-element array (`Array[string]`), a `Map` or `Set`, a fn type, a
+    nested `Result` and an `Option[Option[T]]` stay outside, and anything
+    richer is rejected at the build, naming the parameter.
+
+  A `pub fn` in an imported file or a dependency stays internal: import it and
+  reach it through the root's own exported API. `pub` marks exports from the
+  root file only — the file a host compiled for is the file whose API a host
+  sees.
 - Every module exports `memory` and the leak counter `__rho_live_objects`
   (`() -> i32`): a host's exit-time leak check is one call.
 - Custom sections: a standard `name` section (module and function names, for
@@ -1568,9 +1561,8 @@ times batches of a closure over that reading. Which hosts provide the pair:
   Nothing reads a silently zero clock.
 
 The purity holds as for any extern: only a source whose REACHABLE externs
-name `rho_clock` carries the import, so a program that never reads the clock
-instantiates with no clock group on any host, and a module that imports
-std/clock without calling it carries nothing. The whole matrix rides one
+name `rho_clock` carries the import — a program that never reads the clock
+instantiates with no clock group on any host. The whole matrix rides one
 multi-unit program in the probe's parity leg (std/clock + std/bench + a
 std-only unit + a user unit): its import section names the clock pair plus the
 two WASI calls its shape needs, and the same bytes answer the identical stdout
@@ -1589,15 +1581,19 @@ lines: `fd_write` decodes the iovec bytes and hands text to a callback,
 `() => null`), `proc_exit` throws `RhoExit` carrying the status, and externs
 come through an `imports` option keyed as the section names them. The whole
 preview1 namespace is never constructed; a module that neither reads nor prints
-loads with a two-call shim and nothing more. The site's pages run this shim
-inside a worker with a time limit — `runner.ts` for program runs, the interop
-page's worker for one export call per message — so visitor code cannot freeze
-the page, and the playground's export calls ride the same worker.
-`rho build --web` generates a typed ES-module glue (`load()` plus one validated
-method per export) built on the same shim, with the WASI shims embedded exactly
-when the module's import section names them. The browser consumes glue, shim,
-or raw `WebAssembly.instantiate` — all three are the same contract. A vite app
-takes the packaged form of the same story: `@play-rho/vite-plugin` compiles
+loads with a two-call shim and nothing more.
+
+The site's pages run this shim inside a worker with a time limit — `runner.ts`
+for program runs, the interop page's worker for one export call per message —
+so visitor code cannot freeze the page, and the playground's export calls ride
+the same worker. `rho build --web` generates a typed ES-module glue (`load()`
+plus one validated method per export) built on the same shim, with the WASI
+shims embedded exactly when the module's import section names them. The browser
+consumes glue, shim, or raw `WebAssembly.instantiate` — all three are the same
+contract.
+
+A vite app takes the packaged form of the same story: `@play-rho/vite-plugin`
+compiles
 each `.rho` import with the builtin std dependency registered (so
 `import "std/json";` resolves into the std directory `@play-rho/cli` ships),
 its `stdRoot` option points that builtin at a vendored std or turns it off

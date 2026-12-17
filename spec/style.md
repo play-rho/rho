@@ -168,9 +168,9 @@ through `rho build --web`.
   type definition (a `Tree` enum with `Fork(Tree[T], Tree[T])`, a
   `Json::Arr(Array[Json])` payload — a value tree cannot tie a knot
   without one of the mutating stores), and the two-step mutual cycle
-  (`a.next = Some(b); b.next = Some(a);`), which needs cross-statement
-  flow the lint does not attempt — the exit-time leak check
-  (`__rho_live_objects`) remains the detector for cycles the lint cannot
+  (`a.next = Some(b); b.next = Some(a);`) — that needs cross-statement
+  flow the lint does not attempt; the exit-time leak check
+  (`__rho_live_objects`) stays the detector for cycles the lint cannot
   see. Like the other lints it never fails a compile — the objects stay
   live, reported rather than rejected.
 - Diagnostic codes are allocated in blocks, append-only per family, no

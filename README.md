@@ -432,7 +432,9 @@ The law:
   string, byte-packed behind the data pointer at +20 for the buffer kinds); the module
   takes ownership at strong RC 1 and releases it like anything else — which is why a
   module whose reachable externs carry rich values exports the same alloc/free pair a
-  rich-exporting module does (scalar-only modules still carry neither). The module
+  rich-exporting module does (scalar-only modules still carry neither).
+
+  The module
   trusts the length field and does not UTF-8-validate a host-produced string on this
   path; a host that hands garbage bytes gets garbage text (U+FFFD per invalid sequence
   when it comes back out through a validating glue). Zero is the failure report: no
@@ -453,7 +455,8 @@ The law:
   refuse the flag; a wanted function no shim exports is a clean error naming every pair
   the module wanted. `--extern` runs on the in-process engine only — `--wasmtime` cannot
   link host functions. The `rho_clock` namespace is neither reserved nor refused: `rho
-  run` carries it by default (below), and naming it replaces that default wholesale. Inside an imported file an extern is used qualified like any
+  run` carries it by default (below), and naming it replaces that default wholesale.
+- Inside an imported file an extern is used qualified like any
   function, and its import field carries the module prefix (`math::scale`), so two files
   can declare the same extern without colliding; `--extern` binds such an extern by its
   plain name (the qualification is rho-internal), with an export spelled as the exact
@@ -655,8 +658,8 @@ Works today:
   inclusive ones (exact at `i64`'s bounds), `for x in array` over `Array[T]`, `for x in
   set` over `Set[T]` (snapshotted at loop entry, unspecified hash-table order), `for b in
   bytes` over `Bytes`, and `for (k, v) in map` (or `for kv in map`, reading `kv.0`/`kv.1`)
-  over `Map[K, V]` — one snapshot of the live entries is taken at loop entry, in the same
-  unspecified hash-table order `keys()` and `values()` have. `for i, v in items` binds the
+  over `Map[K, V]` — snapshotted at loop entry, the same order `keys()` and
+  `values()` have. `for i, v in items` binds the
   element's 0-based position as a fresh immutable `i32` alongside the element (collection
   iterables only; on a range the counter already is the loop variable), composing with
   pair destructuring (`for i, (k, v) in m`)
@@ -703,7 +706,8 @@ Works today:
   structs and enums, dispatched monomorphically at compile time exactly like a trait
   method. `impl Cmp for V { fn cmp(self, other: V) -> i32 { ... } }` provides `<`, `<=`,
   `>`, `>=` — the method returns negative/zero/positive and the operators compare its
-  sign. Compound assignment rides the same traits (`x += y` lowers to the `Add` call
+  sign
+- Compound assignment rides the same traits (`x += y` lowers to the `Add` call
   with the result stored back, on locals, struct fields and captured `let mut`);
   primitives keep their built-in operators and strings keep the in-place `+=` fold, and
   neither can be overloaded
@@ -745,7 +749,8 @@ Works today:
   `b.get(i)` / `b.set(i, v)` and `pop` compares the index against the collection's length, and an index past the end — or a
   negative one — fills a fixed trap record (kind, operands, and the failing site's source
   offset; the layout lives at `TRAP_RECORD_ADDR` in `packages/compiler/src/ir.ts`) before
-  trapping. `rho run` and `rho test` read the record after a wasm trap and print
+  trapping
+- `rho run` and `rho test` read the trap record after a wasm trap and print
   `error: index 12 out of bounds (length 3) at demo.rho:6:10`; the playground and any other
   host read the same record from the exported memory (fixed address, the kind word doubles
   as the pending flag, `main`'s entry clears it) and resolve the offset against the source
@@ -759,13 +764,15 @@ Works today:
   and the assertion builtins `assert(cond, msg)`, `debug_assert(cond, msg)` (emitted only
   in debug builds) and `unreachable(msg)` trap as `assertion failed: <msg>` — the message
   must be a string literal, because the host reads it from the module's string pool after
-  the trap. Where a loop provably reads in range — the canonical `for i in 0..a.len() {
+  the trap
+- Bounds checks the compiler proves away: where a loop provably reads in range — the
+  canonical `for i in 0..a.len() {
   ... a.get(i) ... a.set(i, v) ... }` shape, a `while` over a snapshotted length, a
   length read in the condition itself (`while k < a.len()`: the check re-reads the
   current length every iteration and the body provably cannot change it), a reversed
   walk (`j = a.len() - 1; while j >= 0 { ... a.get(j); j -= 1 }`), and
-  `for x in a` bodies that cannot reach the sequence — the compiler drops the checks itself.
-  Loops the counting proof rejects get a second chance: an interval analysis over the
+  `for x in a` bodies that cannot reach the sequence — the compiler drops the checks itself
+- Loops the counting proof rejects get a second chance: an interval analysis over the
   loop's integer state elides affine indexes — `xs.get(idx - k2)` over nested inductions,
   `buf.get(base + 1)` over an offset local, plain-local bounds, and array lengths known
   from the build loop that filled them (`while k < taps { cs.push(...); k += 1 }` pins
@@ -790,8 +797,8 @@ Works today:
 - Multi-file programs: `import "vector.rho";` (or the extension-less `import "vector";`)
   with qualified access (`vector::Item`, `vector::fn(...)`), resolved relative to the
   importing file by the CLI and the language server. The std library is a builtin
-  dependency: `import "std/json";` resolves the unit the installed toolchain ships. Path
-  dependencies in a project: a `[dependencies]` table in `rho.toml` maps a name to a
+  dependency: `import "std/json";` resolves the unit the installed toolchain ships
+- Path dependencies in a project: a `[dependencies]` table in `rho.toml` maps a name to a
   directory inside the project, `import "geom/vec.rho";` routes on that first segment
   (the importing file's directory answers first, the dependency second, and an import
   more than one candidate could answer is an error naming them all), a dependency may
@@ -815,7 +822,7 @@ Works today:
   exactly-typed method per export (a wrong argument raises a `TypeError` naming the
   parameter, never a trap), TypeScript declarations included. Round-trip tests pin
   every mapping cell; two instances of one module keep independent heaps.
-  The instance contract, for calls that trap: the trap escapes as a
+- The instance contract, for calls that trap: the trap escapes as a
   `WebAssembly.RuntimeError` with the trap record filled (kind, operands, source
   offset), and the record stays pending — only `main`'s prologue clears the kind
   flag, and the objects the trapped call built stay stranded, because traps unwind
@@ -924,17 +931,13 @@ messages are the Node.js engine's.
 A program whose extern declarations reach the host runs too: `rho run <file> --extern
 env=./shim.mjs` loads the ES module at the path and provides its functions under the
 named namespace — the default when none is spelled, `wasi_snapshot_preview1` and `rho`
-being `rho run`'s own namespaces and refusing the flag. Each export matching an extern's
-name becomes the raw wasm import (numbers for i32/f32/f64, `BigInt` for i64 both ways; a
-rich value crosses as the heap pointer, per the interop section's direct-host law), a
-default export that is an object is the whole table, and a function the module wants but
+being `rho run`'s own namespaces and refusing the flag. Exports bind by name as raw wasm
+imports under the boundary contract above, and a function the module wants but
 no shim exports ends the run with one `error:` line listing every missing pair. The flag
-repeats per namespace and composes with the build flags; with `--wasmtime` it is refused
-— the external engine runs the module as a plain WASI command and cannot link host
+repeats per namespace and composes with the build flags; `--wasmtime` refuses it —
+the external engine cannot link host
 functions. One namespace needs no flag at all: `rho run` provides the built-in
-`rho_clock` clock — the pair `std/clock` wraps, the host's monotonic and epoch
-readings — so a clock-reading program just runs, and `--wasmtime` refuses such a
-module up front instead of letting the engine's loader name a missing import.
+`rho_clock` clock — the pair `std/clock` wraps — so a clock-reading program just runs.
 
 The rest of the tool serves the same loop: `rho build` writes the module, `rho check`
 type-checks without emitting one, `rho fmt` formats in place (`--check` verifies and
