@@ -391,14 +391,16 @@ describe("built website", () => {
     }
   });
 
-  it("the playground's helper text carries only what the controls cannot say", () => {
+  it("the playground carries no help block, and its copy stays caption-free", () => {
     // The page's caption law: a button named Run needs no sentence about
     // Run, and a panel that visibly updates needs no sentence saying so.
-    // The "diagnostics update as you type" lead (and the idle captions that
-    // restate the Run button) were the regrowth this pin guards against —
-    // in both languages, across the whole playground copy layer and the
-    // shipped page. The non-obvious facts stay: the chords, the main-tab
-    // rule, the media rendering, and the stdin text law Load file rides.
+    // The bottom help/legend block itself is GONE (the chords moved into the
+    // editor's context menu items and the controls' tooltips, where they
+    // name themselves at the point of use) — so no `pg.hint` key may come
+    // back, and the shipped page must ship no `.pg-hint` element. The
+    // banned idle captions stay banned in both languages.
+    assert.ok(!("pg.hint" in PG_COPY.en), "pg.hint regrew in the en copy");
+    assert.ok(!("pg.hint" in PG_COPY.zh), "pg.hint regrew in the zh copy");
     const banned = [
       ["en", "Diagnostics update as you type"],
       ["zh", "诊断信息随输入即时更新"],
@@ -416,6 +418,10 @@ describe("built website", () => {
     }
     const built = readFileSync(join(DIST, "playground", "index.html"), "utf8");
     assert.ok(
+      !built.includes("pg-hint") && !built.includes("pg.hint"),
+      "the shipped playground page regrew the help block",
+    );
+    assert.ok(
       !built.includes("Diagnostics update as you type"),
       "the shipped playground page regrew the removed caption",
     );
@@ -425,19 +431,6 @@ describe("built website", () => {
       assert.ok(
         !chunk.includes("诊断信息随输入即时更新"),
         `${file} regrew the removed zh caption`,
-      );
-    }
-    for (const [lang, phrase] of [
-      ["en", "renames the symbol at the caret"],
-      ["zh", "重命名"],
-      ["en", "Load file"],
-      ["zh", "载入文件"],
-      ["en", "base64 text"],
-      ["zh", "base64 文本"],
-    ]) {
-      assert.ok(
-        PG_COPY[lang]["pg.hint"].includes(phrase),
-        `${lang} pg.hint lost the non-obvious fact it must keep: ${phrase}`,
       );
     }
   });
@@ -2354,7 +2347,9 @@ describe("website in a real browser", () => {
       "/api/": [".page-head .lede", ".std-desc"],
       "/bench/": [".page-head .lede", ".lab-table td.num"],
       "/interop/": [".page-head .lede", ".demo-note"],
-      "/playground/": [".pg-hint"],
+      // The playground's bottom help block is gone; the stdin textarea's
+      // ink is the page's standing body-copy probe.
+      "/playground/": ["#stdin"],
     };
     const probeScript = (selectors) => `(() => {
       const lum = (c) => {
@@ -3050,34 +3045,42 @@ describe("website in a real browser", () => {
     }
   });
 
-  it("playground: the page reads top-down — code, then input, then actions and outputs", { skip }, async () => {
-    // The layout law, asserted in the live DOM: the editor is the
-    // protagonist and comes first; the program input follows it; the
-    // actions (with Run) and the outputs they produce sit below; the
-    // Load-file control stays inside the input panel it feeds. The topbar
-    // carries none of the page's controls — they live in the fragment.
+  it("playground: the page reads top-down — picker, file list, code, input, actions and outputs", { skip }, async () => {
+    // The layout law, asserted in the live DOM: the example picker is the
+    // page's first control and sits ABOVE the file list; the editor is the
+    // protagonist; the program input follows it; the actions (with Run) and
+    // the outputs they produce sit below; the Load-file control stays
+    // inside the input panel it feeds. The bottom help block stays gone,
+    // and the page carries exactly ONE Run button.
     const page = await browser.open({ url: `${server.origin}/playground/` });
     try {
       await page.waitFor("document.querySelector('#output .value') !== null");
       const shape = await page.evaluate(`(() => {
-        const ids = ["editor", "stdin-box", "stdin-load", "stdin", "run", "output", "diagnostics"];
+        const ids = ["example", "file-name", "file-tabs", "editor", "stdin-box", "stdin-load", "stdin", "run", "output", "diagnostics"];
         const nodes = ids.map((id) => document.getElementById(id));
         if (nodes.some((node) => node === null)) return null;
         return {
           order: nodes.slice(1).map((node, at) =>
             Boolean(nodes[at].compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING)),
+          pickerInPickerRow: document.getElementById("example").closest(".pg-picker") !== null,
           runInActions: document.getElementById("run").closest(".pg-actions") !== null,
           loadBesideInput: document.getElementById("stdin-load").closest("#stdin-box") !== null,
           topbarClean: document.querySelector(".topbar #run, .topbar #example, .topbar #stdin") === null,
-          hintClean: !document.querySelector(".pg-hint").textContent.includes("Diagnostics update as you type"),
+          hintGone: document.querySelector(".pg-hint") === null,
+          oneRunButton: [...document.querySelectorAll("button")]
+            .filter((button) => button.textContent.trim() === "Run").length,
+          oldButtonsGone: document.getElementById("format") === null && document.getElementById("rename") === null,
         };
       })()`);
       assert.notEqual(shape, null, "the playground's structural nodes must all exist");
-      assert.deepEqual(shape.order, [true, true, true, true, true, true]);
+      assert.deepEqual(shape.order, Array(9).fill(true));
+      assert.equal(shape.pickerInPickerRow, true, "the example picker must sit in its own row above the file list");
       assert.equal(shape.runInActions, true, "Run must sit in the page's action bar");
       assert.equal(shape.loadBesideInput, true, "the Load-file control must stay with the input panel");
       assert.equal(shape.topbarClean, true, "the topbar must not carry the page's controls");
-      assert.equal(shape.hintClean, true, "the removed caption must stay removed");
+      assert.equal(shape.hintGone, true, "the bottom help block must stay gone");
+      assert.equal(shape.oneRunButton, 1, "the page must carry exactly one Run button");
+      assert.equal(shape.oldButtonsGone, true, "the Format/Rename buttons must stay out of the action bar");
       assert.deepEqual(page.problems, []);
     } finally {
       await page.close();
@@ -3531,7 +3534,7 @@ describe("website in a real browser", () => {
     const page = await browser.open({ url: `${server.origin}/playground/` });
     try {
       await page.waitFor("document.querySelector('#output .value') !== null");
-      await page.waitFor("!document.querySelector('#rename').disabled");
+      await page.waitFor("document.querySelector('#status').textContent.includes('compiler ready')");
       const vecSource = "pub fn triple(n: i32) -> i32 {\n  n * 3\n}\n";
       const mainSource = 'import "vec.rho";\n\nfn main() -> i32 {\n  vec::triple(14)\n}\n';
       const state = await page.evaluate(
@@ -4311,13 +4314,40 @@ describe("website in a real browser", () => {
     }
   });
 
-  it("playground: the Format button and Alt+Shift+F reformat the editor and keep it working", { skip }, async () => {
+  it("playground: Format lives in the editor's context menu and hover toolbar, and Alt+Shift+F keeps working", { skip }, async () => {
     const page = await browser.open({ url: `${server.origin}/playground/` });
     try {
       await page.waitFor("document.querySelector('#output .value') !== null");
-      // The format and rename buttons come alive with the compiler.
-      await page.waitFor("!document.querySelector('#format').disabled");
-      await page.waitFor("!document.querySelector('#rename').disabled");
+      // Format and Rename come alive with the compiler; the old action-bar
+      // buttons are gone, so the readiness probe is the status line itself.
+      await page.waitFor("document.querySelector('#status').textContent.includes('compiler ready')");
+      // Right-click on the editor opens the context menu at the pointer,
+      // with the two editor actions and their chords.
+      const rightClickAt = (pos) => `(() => {
+        const coords = window.rhoPlayground.editor.coordsAt(${pos});
+        document.querySelector('.cm-content').dispatchEvent(new MouseEvent('contextmenu', {
+          clientX: coords.left + 2, clientY: (coords.top + coords.bottom) / 2,
+          bubbles: true, cancelable: true,
+        }));
+        return true;
+      })()`;
+      await page.evaluate(rightClickAt(10));
+      await page.waitFor("document.querySelector('.pg-menu')?.hidden === false");
+      const menuItems = await page.evaluate(
+        "[...document.querySelectorAll('.pg-menu-item')].map((item) => ({ label: item.querySelector('.pg-menu-label').textContent, chord: item.querySelector('.pg-menu-kbd').textContent, disabled: item.disabled }))",
+      );
+      assert.deepEqual(
+        menuItems,
+        [
+          { label: "Format", chord: "Alt+Shift+F", disabled: false },
+          { label: "Rename", chord: "F2", disabled: false },
+        ],
+        "the context menu must carry Format and Rename with their chords",
+      );
+      const menuRect = await page.evaluate(
+        "(() => { const r = document.querySelector('.pg-menu').getBoundingClientRect(); return { left: r.left, top: r.top, width: r.width }; })()",
+      );
+      assert.ok(menuRect.left >= 0 && menuRect.top >= 0, "the menu must sit inside the viewport");
 
       const messy = "fn main() -> i32 {\n  let total=1;\n    total+0\n}\n";
       const formatted = "fn main() -> i32 {\n  let total = 1;\n  total + 0\n}\n";
@@ -4325,10 +4355,14 @@ describe("website in a real browser", () => {
       // The caret sits in the middle of the messy text; formatting keeps it,
       // approximately, by clamping into the new text.
       await page.evaluate("window.rhoPlayground.editor.setCaret(20)");
-      await page.click("#format");
+      // The context menu's Format item formats in place (and closes the menu).
+      await page.evaluate(rightClickAt(10));
+      await page.waitFor("document.querySelector('.pg-menu')?.hidden === false");
+      await page.evaluate("document.querySelectorAll('.pg-menu-item')[0].click()");
       await page.waitFor(
         `window.rhoPlayground.editor.getText() === ${JSON.stringify(formatted)}`,
       );
+      await page.waitFor("document.querySelector('.pg-menu')?.hidden === true");
       const caret = await page.evaluate(
         "(() => { const s = window.rhoPlayground.editor.selection(); return [s.start, s.end]; })()",
       );
@@ -4342,7 +4376,23 @@ describe("website in a real browser", () => {
         /edited program/,
       );
 
-      // Alt+Shift+F does the same without the button.
+      // The hover toolbar carries the same actions: its Format button works,
+      // and both buttons answer in the page's language.
+      const hoverButtons = await page.evaluate(
+        "[...document.querySelectorAll('.pg-editor-hover .pg-hover-btn')].map((button) => button.getAttribute('aria-label'))",
+      );
+      assert.deepEqual(
+        hoverButtons,
+        ["Format the program (Alt+Shift+F)", "Run the program (Ctrl+Enter)"],
+        "the hover toolbar must carry Format and Run",
+      );
+      await page.evaluate(`window.rhoPlayground.editor.setText(${JSON.stringify(messy)})`);
+      await page.evaluate("document.querySelector('.pg-hover-format').click()");
+      await page.waitFor(
+        `window.rhoPlayground.editor.getText() === ${JSON.stringify(formatted)}`,
+      );
+
+      // Alt+Shift+F does the same without any pointer.
       await page.evaluate(`window.rhoPlayground.editor.setText(${JSON.stringify(messy)})`);
       await page.evaluate(
         "(() => { document.querySelector('.cm-content').dispatchEvent(new KeyboardEvent('keydown', { key: 'F', code: 'KeyF', altKey: true, shiftKey: true, bubbles: true, cancelable: true })); return true; })()",
@@ -4355,7 +4405,9 @@ describe("website in a real browser", () => {
       // move) stays untouched, with a note in the status line.
       const unplaceable = "fn main() -> i32 {\n  let x /* mid */ = 1;\n  x\n}\n";
       await page.evaluate(`window.rhoPlayground.editor.setText(${JSON.stringify(unplaceable)})`);
-      await page.click("#format");
+      await page.evaluate(rightClickAt(10));
+      await page.waitFor("document.querySelector('.pg-menu')?.hidden === false");
+      await page.evaluate("document.querySelectorAll('.pg-menu-item')[0].click()");
       await page.waitFor(
         "document.querySelector('#status').textContent.includes('Left unchanged')",
       );
@@ -4365,7 +4417,7 @@ describe("website in a real browser", () => {
       );
       // An already-formatted program says so instead of churns.
       await page.evaluate(`window.rhoPlayground.editor.setText(${JSON.stringify(formatted)})`);
-      await page.click("#format");
+      await page.evaluate("document.querySelector('.pg-hover-format').click()");
       await page.waitFor(
         "document.querySelector('#status').textContent.includes('Already formatted')",
       );
@@ -4373,17 +4425,29 @@ describe("website in a real browser", () => {
         await page.evaluate("window.rhoPlayground.editor.getText()"),
         formatted,
       );
+      // Escape closes the context menu without acting.
+      await page.evaluate(rightClickAt(10));
+      await page.waitFor("document.querySelector('.pg-menu')?.hidden === false");
+      await page.evaluate(
+        "(() => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); return true; })()",
+      );
+      await page.waitFor("document.querySelector('.pg-menu')?.hidden === true");
+      assert.equal(
+        await page.evaluate("window.rhoPlayground.editor.getText()"),
+        formatted,
+        "Escape must close the menu without reformatting",
+      );
       assert.deepEqual(page.problems, []);
     } finally {
       await page.close();
     }
   });
 
-  it("playground: F2 opens the rename box, validates the name inline, and applies to every occurrence", { skip }, async () => {
+  it("playground: F2 (and the context menu) open the rename box, validate the name inline, and apply to every occurrence", { skip }, async () => {
     const page = await browser.open({ url: `${server.origin}/playground/` });
     try {
       await page.waitFor("document.querySelector('#output .value') !== null");
-      await page.waitFor("!document.querySelector('#rename').disabled");
+      await page.waitFor("document.querySelector('#status').textContent.includes('compiler ready')");
 
       const program = "fn main() -> i32 {\n  let total = 1;\n  total + 0\n}\n";
       const renamed = "fn main() -> i32 {\n  let sum = 1;\n  sum + 0\n}\n";
@@ -4473,9 +4537,20 @@ describe("website in a real browser", () => {
         renamed,
       );
 
-      // The Rename button opens the same box from the caret.
-      await page.click("#rename");
+      // The context menu's Rename item opens the same box for the symbol
+      // under the RIGHT-CLICKED position (the dedicated action-bar button
+      // is gone — rename lives in the keyboard shortcut and this menu only).
+      await page.evaluate(
+        "(() => { const text = window.rhoPlayground.editor.getText(); const at = text.indexOf('sum'); const coords = window.rhoPlayground.editor.coordsAt(at + 1); document.querySelector('.cm-content').dispatchEvent(new MouseEvent('contextmenu', { clientX: coords.left + 2, clientY: (coords.top + coords.bottom) / 2, bubbles: true, cancelable: true })); return true; })()",
+      );
+      await page.waitFor("document.querySelector('.pg-menu')?.hidden === false");
+      await page.evaluate("document.querySelectorAll('.pg-menu-item')[1].click()");
       await page.waitFor("document.querySelector('.rename')?.hidden === false");
+      assert.equal(
+        await page.evaluate("document.querySelector('.rename-input').value"),
+        "sum",
+        "the context menu renames the symbol under the right-clicked position",
+      );
       await page.evaluate(
         "(() => { document.querySelector('.rename-input').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); return true; })()",
       );
@@ -4501,7 +4576,7 @@ describe("website in a real browser", () => {
     const page = await browser.open({ url: `${server.origin}/playground/` });
     try {
       await page.waitFor("document.querySelector('#output .value') !== null");
-      await page.waitFor("!document.querySelector('#rename').disabled");
+      await page.waitFor("document.querySelector('#status').textContent.includes('compiler ready')");
 
       // Put the caret on an identifier: both occurrences of `total` get the
       // soft background, rendered as CodeMirror mark decorations.
@@ -4596,13 +4671,17 @@ describe("website in a real browser", () => {
       });
       try {
         await playground.waitFor("document.documentElement.lang === 'zh-CN'");
-        await playground.waitFor("document.querySelector('.pg-hint').textContent.includes('重命名')");
+        await playground.waitFor(
+          "document.querySelector('[data-i18n=\"pg.example\"]').textContent.includes('示例程序')",
+        );
         // The switch works both ways there too.
         await playground.click(".lang-btn[data-lang-choice='en']");
         await playground.waitFor("document.documentElement.lang === 'en'");
         assert.match(
-          await playground.evaluate("document.querySelector('.pg-hint').textContent"),
-          /renames the symbol at the caret/,
+          await playground.evaluate(
+            "document.querySelector('[data-i18n=\"pg.example\"]').textContent",
+          ),
+          /Example program/,
         );
       } finally {
         await playground.close();
@@ -4653,13 +4732,16 @@ describe("website in a real browser", () => {
       // The guide's tab order: the brand, the four nav group buttons (the
       // pages' own links ride their groups' panels — the group walk below
       // opens one), then the chrome tools. The playground's first segment:
-      // the brand and the chrome tools, then the page's own controls in
-      // reading order — the tab strip's three buttons, then the editor
+      // the brand and the chrome tools (search, theme, the two language
+      // buttons), then the page's own controls in reading order — the
+      // example picker, the tab strip's three buttons, then the editor
       // itself. The editor is the walk's boundary: Tab inside it indents,
-      // the way a code editor must, so the second segment below starts
-      // from the input strip and walks the actions to #run.
+      // the way a code editor must (its hover toolbar's buttons are
+      // visibility:hidden while the editor is not hovered or focused, so
+      // they take no stop), so the second segment below starts from the
+      // input strip and walks the actions to #run.
       ["/guide/", 7, ["#search-open", "#theme-toggle"]],
-      ["/playground/", 9, ["#search-open"]],
+      ["/playground/", 10, ["#search-open"]],
     ]) {
       const page = await browser.open({ url: `${server.origin}${path}` });
       try {
@@ -4693,12 +4775,13 @@ describe("website in a real browser", () => {
         assert.ok(back, `${path}: Shift+Tab lost the focus entirely`);
         if (path === "/playground/") {
           // The second segment: from the input strip through the action bar
-          // (the same Tab presses a visitor makes after leaving the editor).
-          // The script focus keeps the keyboard modality, so :focus-visible
+          // to Run — three Tab presses now (the textarea, then Download, then
+          // Run; the slimmer bar carries exactly these two buttons). The
+          // script focus keeps the keyboard modality, so :focus-visible
           // applies at every stop exactly as on a real walk.
           await page.evaluate("document.querySelector('#stdin-load').focus()");
           const seen = [];
-          for (let at = 0; at < 6; at += 1) {
+          for (let at = 0; at < 3; at += 1) {
             await page.pressKey("Tab", { code: "Tab", windowsVirtualKeyCode: 9 });
             const stop = await page.evaluate(probe);
             assert.ok(stop !== null, `${path}: Tab stop ${at + 1} left no focused element`);

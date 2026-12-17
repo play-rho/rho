@@ -2,7 +2,8 @@
  * The playground page's own copy (English + Simplified Chinese): the page
  * title/meta and every playground panel, control and hint. `pg.run` and
  * `pg.running` live in the shared layer, because the landing page's code
- * cards and the docs pages' cards use the same labels.
+ * cards and the docs pages' cards use the same labels. There is no page
+ * help block: every string here is carried by the control it names.
  */
 
 import type { Copy } from "./i18n.js";
@@ -17,10 +18,14 @@ export const PG_COPY: Copy = {
     "pg.file.source": "rho source",
     "pg.file.edited": "edited program",
     "pg.file.shared": "shared program",
+    // The editor's own actions (the hover toolbar and the right-click
+    // context menu): the labels and the tooltips that name the chords at
+    // the point of use — the page carries no separate help block.
     "pg.format": "Format",
     "pg.format.title": "Format the program (Alt+Shift+F)",
     "pg.rename": "Rename",
     "pg.rename.title": "Rename the symbol at the caret (F2)",
+    "pg.hover.run.title": "Run the program (Ctrl+Enter)",
     "pg.download": "Download .wasm",
     "pg.stdin": "program input (stdin)",
     // The stdin strip's file half: a visitor's image or audio file rides
@@ -46,6 +51,10 @@ export const PG_COPY: Copy = {
     "pg.exports.empty":
       "No exports yet — a top-level pub fn with scalar parameters becomes callable from JavaScript here.",
     "pg.exports.arg": "{type} value",
+    // The exports panel's per-row button calls ONE export with arguments —
+    // it is not the program's Run, so it does not wear Run's name (the page
+    // keeps exactly one Run button, in the action bar).
+    "pg.exports.call": "Call",
     "pg.module.idle": "No module yet.",
     "pg.module.size": "{bytes} in {count} sections",
     "pg.result.idle": "No output yet.",
@@ -88,13 +97,6 @@ export const PG_COPY: Copy = {
     "pg.media.image": "{format} {width}×{height}{scaled}",
     "pg.media.scaled": " · preview 1:{step}",
     "pg.media.audio": "WAV · {rate} Hz · {channels} ch · {bits}-bit",
-    // The page's one helper line, and the law it follows: it carries only
-    // what the controls cannot say themselves (the keyboard chords, the
-    // multi-file root rule, the media rendering, the stdin law Load file
-    // rides). Everything a button's own label or title already covers —
-    // "diagnostics update as you type", "press Run to run" — stays out.
-    "pg.hint":
-      "<kbd>Ctrl</kbd>+<kbd>Enter</kbd> runs · <kbd>F2</kbd> renames the symbol at the caret · <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd> formats. The tabs compile together — the one marked <em>main</em> owns <code>main()</code> — and a picture (PPM/PGM) or a sound (WAV) on stdout renders in the result panel. <strong>Load file</strong> feeds an image or a sound to the program as stdin (base64 text).",
     "pg.noscript": "The playground needs JavaScript: the compiler runs in your browser.",
   },
 
@@ -106,10 +108,13 @@ export const PG_COPY: Copy = {
     "pg.file.source": "rho 源码",
     "pg.file.edited": "编辑过的程序",
     "pg.file.shared": "分享的程序",
+    // 与英文侧一致：编辑器自己的操作（悬停工具栏、右键菜单），标签和
+    // 悬停提示在使用处标明快捷键——页面不再另设帮助块。
     "pg.format": "格式化",
     "pg.format.title": "格式化程序（Alt+Shift+F）",
     "pg.rename": "重命名",
     "pg.rename.title": "重命名光标处的符号（F2）",
+    "pg.hover.run.title": "运行程序（Ctrl+Enter）",
     "pg.download": "下载 .wasm",
     "pg.stdin": "程序输入（stdin）",
     // 与英文侧一致：访客的图片/音频文件以 base64 文本走 stdin（rho 0.1 的
@@ -134,6 +139,9 @@ export const PG_COPY: Copy = {
     "pg.exports.empty":
       "还没有导出——顶层的 pub fn（标量参数）会出现在这里，可以从 JavaScript 调用。",
     "pg.exports.arg": "{type} 参数值",
+    // 与英文侧一致：导出面板每行的按钮是用参数调用某一个导出函数——它不是
+    // 程序的“运行”，不占用 Run 的名字（页面只保留一个 Run 按钮，在操作栏）。
+    "pg.exports.call": "调用",
     "pg.module.idle": "还没有模块数据。",
     "pg.module.size": "{bytes}，共 {count} 个段",
     "pg.result.idle": "还没有输出。",
@@ -171,11 +179,6 @@ export const PG_COPY: Copy = {
     "pg.media.image": "{format} {width}×{height}{scaled}",
     "pg.media.scaled": " · 预览 1:{step}",
     "pg.media.audio": "WAV · {rate} Hz · {channels} 声道 · {bits} 位",
-    // 与英文侧一致：只保留控件自己说不出来的信息（快捷键、多文件的 main
-    // 规则、媒体渲染、Load file 背后的 stdin 文本规则）；按钮标签和标题
-    // 已经覆盖的内容（"诊断随输入更新""按 Run 运行"）不再重复。
-    "pg.hint":
-      "<kbd>Ctrl</kbd>+<kbd>Enter</kbd> 运行 · <kbd>F2</kbd> 重命名光标处的符号 · <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd> 格式化。多个标签页一起编译——标记为 <em>main</em> 的标签页拥有 <code>main()</code>；程序的输出是一幅图片（PPM/PGM）或一段声音（WAV）时，会在结果面板里渲染。<strong>载入文件</strong>把一张图片或一段声音以 stdin（base64 文本）喂给程序。",
     "pg.noscript": "Playground 需要 JavaScript：编译器就运行在你的浏览器里。",
   },
 };
