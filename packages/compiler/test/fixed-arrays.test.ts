@@ -262,6 +262,83 @@ describe("fixed arrays: elements, nesting, places", () => {
     assert.equal(ret, 15);
   });
 
+  it("deferred initialization joins branches: both arms assign, the join reads", async () => {
+    // The deferral's group binds at the declaration; each branch's whole
+    // literal fills its own copy and the join reads whichever ran.
+    const src = `
+      fn pick(n: i32) -> i32 {
+        let mut a: [i32; 3];
+        if n > 0 {
+          a = [11, 12, 13];
+        } else {
+          a = [21, 22, 23];
+        }
+        a[0] * 100 + a[1] * 10 + a[2]
+      }
+      fn main() -> i32 {
+        pick(1) * 10000 + pick(-1)
+      }
+    `;
+    const { ret } = await run(src);
+    assert.equal(ret, 12332343);
+  });
+
+  it("a fixed array rides a tuple element (inline words in the heap tuple)", async () => {
+    const src = `
+      fn main() -> i32 {
+        let t = ([5, 7], [9, 11]);
+        let a = t.0;
+        let b = t.1;
+        a[0] * 1000 + a[1] * 100 + b[0] * 10 + b[1]
+      }
+    `;
+    const { ret } = await run(src);
+    assert.equal(ret, 5801);
+  });
+
+  it("copying OUT of a value-struct field is independent, and the write through the chain lands", async () => {
+    // The heap object's inline group copies out field-wise (heap struct
+    // -> value struct -> fixed array): mutating the copy never reaches
+    // the container, and the write through h.v.cells[1] mutates exactly
+    // the object's slot.
+    const src = `
+      value struct V { cells: [i32; 2] }
+      struct H { tag: i32, v: V }
+      fn main() -> i32 {
+        let mut h = H { tag: 1, v: V { cells: [5, 7] } };
+        let mut copy = h.v;
+        copy.cells[0] = 50;
+        let out1 = h.v.cells[0] == 5 && copy.cells[0] == 50;
+        h.v.cells[1] = 70;
+        let out2 = h.v.cells[1] == 70;
+        let r = if out1 && out2 { 1 } else { 0 };
+        r * 1000 + h.v.cells[0] * 10 + h.v.cells[1] / 10
+      }
+    `;
+    const { ret } = await run(src);
+    assert.equal(ret, 1057);
+  });
+
+  it("swap two whole arrays and self-assign through a binding stay exact", async () => {
+    const src = `
+      fn main() -> i32 {
+        let mut a = [1, 2];
+        let mut b = [3, 4];
+        let tmp = a;
+        a = b;
+        b = tmp;
+        let out1 = a[0] * 1000 + a[1] * 100 + b[0] * 10 + b[1];
+        let mut grid = [[1, 2], [3, 4]];
+        grid[1][0] = 30;
+        grid = grid;
+        out1 * 10 + grid[1][0] * 100 + grid[0][1] * 1 + grid[1][1]
+      }
+    `;
+    const { ret } = await run(src);
+    // swap 3412, then grid [1,2],[30,4]: 34120 + 3000 + 2 + 4 = 37126
+    assert.equal(ret, 37126);
+  });
+
   it("compound assignment follows the element's scalar rule", async () => {
     const src = `
       fn main() -> i32 {

@@ -296,6 +296,18 @@ const REGEX_OUT = [
   "r34=err program too large (10000 instruction cap)@23",
   "ok100=true ok100five=true",
   "r35=err program too large (10000 instruction cap)@10001",
+  "anchor lone=[0..0:] end=[2..2:] empty=[0..0:] onText=[]",
+  "anchor stack=[0..0:] endstack=[2..2:]",
+  "anchor mid=[] midEnd=[]",
+  "anchor grp=[0..1:b] grpMis=[]",
+  "uni dot=[0..1:h|1..2:\u00e9|2..3:l|3..4:l|4..5:o|5..6: |6..7:w|7..8:\u00f6|8..9:r|9..10:l|10..11:d]",
+  "uni w=[0..1:h|2..5:llo] d=[2..3:1|4..5:2]",
+  "uni class=[3..4:\u03c0] lit=[1..3:\u65e5\u672c]",
+  "uni grp=\u00e9\u00e9\u00e9 whole=\u00e9\u00e9\u00e9x",
+  "uni split=3=[\u671d,\u663c,\u591c]",
+  "splitEE=2=[,]",
+  "repFirstNone=abc",
+  "repRun=true repLit=axby",
 ].join("\n") + "\n";
 
 // std/regex's leak law, stated in one raw probe: compile, isMatch, find
@@ -1947,6 +1959,103 @@ fn main() -> i32 {
   painted
 }
 `, "", 1360],
+  // std/svg round 2: the arc law and the stroke surface through one
+  // pipeline — a chord too wide for its radii (the W3C F.6.6 correction
+  // makes the half disc), filled and then stroked with round caps and a
+  // miter-joined corner, every painted pixel recounted from the canvas,
+  // and the refusal law (a flag past 0 or 1) leaving the canvas
+  // untouched — every allocation through parse -> walk -> stroke -> fill
+  // released by main's end (the zero-live-objects law below).
+  ["svg/arc-stroke-pipeline-leakfree", "STDDEP " + `import "std/geom";
+import "std/image";
+import "std/svg";
+
+fn main() -> i32 {
+  let w = 64;
+  let h = 64;
+  let canvas = image::newImage(w, h);
+  // The fill half: radii 12 cannot span the 48-wide chord, so F.6.6
+  // scales them to 24 and the arc is the exact half disc over it.
+  let pen = svg::SvgFill {
+    transform: geom::matIdentity(),
+    rule: geom::FillRule::Nonzero,
+    tol: 0.25,
+    r: 40,
+    g: 60,
+    b: 80,
+  };
+  let filled = match svg::fillPath(canvas, "M 8 40 A 12 12 0 0 1 56 40 L 56 56 L 8 56 Z", pen) {
+    Result::Ok(n) => n,
+    Result::Err(_) => -1,
+  };
+  if filled < 0 {
+    return 1;
+  }
+  let mut blue = 0;
+  let mut p = 0;
+  while p < w * h {
+    let at = p * 3;
+    if canvas.pixels[at] == 40 && canvas.pixels[at + 1] == 60 && canvas.pixels[at + 2] == 80 {
+      blue += 1;
+    }
+    p += 1;
+  }
+  if blue != filled || filled == 0 {
+    return 2;
+  }
+  // The stroke half: a mitred corner walked open with round caps, at
+  // device width 3. The stroke counts too.
+  let recipe = svg::SvgStroke {
+    transform: geom::matIdentity(),
+    tol: 0.25,
+    width: 3.0,
+    cap: geom::LineCap::Round,
+    join: geom::LineJoin::Miter,
+    miterLimit: 4.0,
+    r: 200,
+    g: 30,
+    b: 30,
+  };
+  let stroked = match svg::strokePath(canvas, "M 4 12 L 30 12 L 30 26", recipe) {
+    Result::Ok(n) => n,
+    Result::Err(_) => -1,
+  };
+  if stroked < 0 {
+    return 3;
+  }
+  let mut red = 0;
+  let mut q = 0;
+  while q < w * h {
+    let at = q * 3;
+    if canvas.pixels[at] == 200 && canvas.pixels[at + 1] == 30 && canvas.pixels[at + 2] == 30 {
+      red += 1;
+    }
+    q += 1;
+  }
+  if red != stroked || stroked == 0 {
+    return 4;
+  }
+  // A refusal paints nothing: the bad arc flag refuses the whole path
+  // and the canvas keeps every byte it had.
+  let refused = svg::strokePath(canvas, "M 8 8 A 4 4 0 2 9 20 20", recipe);
+  if refused.isOk() {
+    return 5;
+  }
+  let mut red2 = 0;
+  let mut r = 0;
+  while r < w * h {
+    let at = r * 3;
+    if canvas.pixels[at] == 200 && canvas.pixels[at + 1] == 30 && canvas.pixels[at + 2] == 30 {
+      red2 += 1;
+    }
+    r += 1;
+  }
+  if red2 != red {
+    return 6;
+  }
+  filled + stroked
+}
+`, "", 1782],
   // std/case: the simple-mapping tables against spec pairs the probe
   // states inline (the UnicodeData field-12/13 pairs for a spread of
   // Latin-1, Latin Extended, Greek and Cyrillic characters), the
@@ -6164,7 +6273,6 @@ for (const [name, src, wantOut, wantRet] of P) {
   }
 }
 
-<<<<<<< HEAD
 // FIXED ARRAYS: the third lane of the data-layout trio. A `[T; N]` is an
 // anonymous value struct — N same-typed members stored inline (no heap
 // object, no RC), copies are member-wise, and the E0215 index law proves
@@ -6231,7 +6339,16 @@ for (const [name, src, wantOut, wantRet] of P) {
       }
       if (allocs !== 0) why.push(allocs + " heap allocations survived, want 0");
     }
-=======
+  }
+  if (why.length > 0) {
+    red++; reds.push(name);
+    console.log("RED " + name + " — " + why.join("; "));
+  } else {
+    green++;
+    console.log("OK  " + name + " -> fixed-array copies are element-wise, indexes are compile-time constants, zero heap allocations, leak counter 0 (3540)");
+  }
+}
+
 // DTS-POINTER-LAW: the raw --dts flavor's rich rows claim. A pub fn whose
 // signature carries string / Bytes / Array[byte] / Array[i32] / struct /
 // enum / Option / Result declares every one of them `number` — the heap
@@ -6299,18 +6416,13 @@ for (const [name, src, wantOut, wantRet] of P) {
   }
   if (!dts?.text.includes("Non-scalar values cross as one number")) {
     why.push("the header does not state the pointer law");
->>>>>>> master
   }
   if (why.length > 0) {
     red++; reds.push(name);
     console.log("RED " + name + " — " + why.join("; "));
   } else {
     green++;
-<<<<<<< HEAD
-    console.log("OK  " + name + " -> fixed-array copies are element-wise, indexes are compile-time constants, zero heap allocations, leak counter 0 (3540)");
-=======
     console.log("OK  " + name + " -> rich rows spell the pointer: greet/bytesLen/double/mkPoint/area/maybe all `number`, i64 keeps bigint, no JS row leaks, header states the law");
->>>>>>> master
   }
 }
 

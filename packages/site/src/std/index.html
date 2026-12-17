@@ -12,10 +12,9 @@
         <p class="eyebrow" data-i18n="std.eyebrow">The standard library</p>
         <h1 data-i18n-html="std.head">The standard library, <em>in rho itself</em></h1>
         <p class="lede" data-i18n-html="std.lede">
-          Thirty-seven units of production rho under <code>std/</code> — parsing, codecs, numbers,
-          text, containers, testing — every one written in rho and compiled through the same
-          pipeline your programs take. Every unit carries its own generated reference page;
-          nothing there is maintained by hand.
+          The production units under <code>std/</code> — parsing, codecs, numbers, text,
+          containers, testing — written in rho, compiled through the same pipeline your programs
+          take, each with its own generated reference page.
         </p>
         <div class="actions">
           <a class="btn btn-primary" href="#try" data-i18n="std.try.cta">Run a few units ↓</a>
@@ -30,9 +29,8 @@
           <p class="eyebrow" data-i18n="std.try.eyebrow">Try them</p>
           <h2 data-i18n="std.try.title">Four units, running here</h2>
           <p data-i18n-html="std.try.lede">
-            The cards compile against the real unit sources — the same files the units' reference
-            pages are generated from — exactly the way <code>rho</code> resolves an
-            <code>import "json.rho";</code> on disk.
+            The cards compile against the real unit sources — the files behind the reference
+            pages — the way <code>rho</code> resolves <code>import "json.rho";</code> on disk.
           </p>
         </div>
 
@@ -40,10 +38,9 @@
           <div>
             <h3>json</h3>
             <p data-i18n-html="std.try.json">
-              A JSON parser, serializer and structural equality, with positioned errors and the
-              number law JavaScript's own <code>JSON.parse</code> follows. Documents are
-              <code>Bytes</code>, members stay key-sorted, and <code>serialize</code> is canonical:
-              <code>serialize(parse(text))</code> reparses to an equal value.
+              A JSON parser, serializer and structural equality with positioned errors and
+              <code>JSON.parse</code>'s number law. Documents are <code>Bytes</code>, members stay
+              key-sorted, <code>serialize(parse(text))</code> reparses to an equal value.
             </p>
           </div>
           <div class="guide-cards">
@@ -83,7 +80,7 @@ fn main() -> i32 {
           <div>
             <h3>sort</h3>
             <p data-i18n-html="std.try.sort">
-              A stable merge sort over a caller-supplied <code>less</code> function, plus the
+              A stable merge sort over a caller-supplied <code>less</code>, plus the
               ordered-array helpers: binary search bounds, dedup, slices, retain, concat.
             </p>
           </div>
@@ -158,8 +155,8 @@ fn main() -> i32 {
           <div>
             <h3>math</h3>
             <p data-i18n-html="std.try.math">
-              Floating-point functions written in rho with no wasm intrinsics — faithful ports of
-              the classic fdlibm algorithms, validated against the host libm by seeded grid tests.
+              Floating-point functions written in rho with no wasm intrinsics — faithful fdlibm
+              ports, validated against the host libm by seeded grid tests.
             </p>
           </div>
           <div class="guide-cards">
@@ -212,11 +209,10 @@ fn main() -> i32 {
           <p class="eyebrow" data-i18n="std.reference.eyebrow">The units</p>
           <h2 data-i18n="std.reference.title">One page per unit</h2>
           <p data-i18n-html="std.reference.lede">
-            Every unit has its own page, generated from its source at build time by
-            <code>rho doc</code>: the pub functions with their exact signatures and doc comments,
-            the types, the impl blocks and the unit's full source. A unit joins the compiled module
-            only when a program imports it — unused units contribute nothing, which is why the
-            kernel examples stay a few kilobytes.
+            One generated page per unit, built by <code>rho doc</code> from its source:
+            signatures with named parameters, doc comments, types, impl blocks, the version, the
+            full source. A unit joins a compiled module only when a program imports it — unused
+            units contribute nothing.
           </p>
         </div>
         <div id="std-units"><!-- @std-units --></div>
