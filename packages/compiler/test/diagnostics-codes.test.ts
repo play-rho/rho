@@ -60,12 +60,16 @@ describe("diagnostics code census", () => {
     // truncation note; it lives inside the block but names no family).
     for (let n = 1; n <= 9; n++) assert.ok(codes.has(`E000${n}`), `E000${n} must be allocated`);
     assert.ok(codes.has("E0100"), "E0100 must be allocated");
-    // The checker block is contiguous E0200..E0215: one code per family, no
-    // holes — E0213 is the build-feature-gates family (the simd-off surface
-    // rejection), E0214 the value-type placements family and E0215 the
-    // fixed-array indexing family (the compile-time index law); the next new
-    // family takes E0216.
+    // The checker block runs E0200..E0215 plus E0217: one code per family,
+    // with exactly one documented reservation — E0216 is held for the slice
+    // lane's refusal set (spec/overview.md's data-layout designs). E0213 is
+    // the build-feature-gates family, E0214 the value-type placements
+    // family, E0215 the fixed-array indexing family, and E0217 the
+    // mutating-methods family (the mut-self lane's refusal set). The next
+    // unreserved slot takes E0218.
     for (let n = 200; n <= 215; n++) assert.ok(codes.has(`E0${n}`), `E0${n} must be allocated`);
+    assert.ok(codes.has("E0217"), "E0217 must be allocated");
+    assert.ok(!codes.has("E0216"), "E0216 stays reserved for the slice lane");
     assert.ok(codes.has("E0900"), "E0900 must be allocated");
     // The warning block is contiguous W0200..W0202: W0200 is the fallback
     // voice, W0201 the naming-style lint, W0202 the deprecation lint for the

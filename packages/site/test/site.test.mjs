@@ -170,7 +170,11 @@ describe("built website", () => {
       // 72 -> 73: the fixed-array lane's showcase (74-fixed-arrays)
       // joins the same group. 73 -> 74: the geom round-2 lane's showcase
       // (67-arc-dial) joins the stdlib group beside 64-heart-svg.
-      "examples/index.html": 74,
+      // 74 -> 75: the slices lane's showcase (75-slices) joins the
+      // gallery. 75 -> 76: the mut-self lane's showcase (76-counter)
+      // joins it.
+      // types group beside 74-fixed-arrays.
+      "examples/index.html": 76,
       "interop/index.html": 3,
     };
 
@@ -539,16 +543,16 @@ describe("built website", () => {
     const headingHash = createHash("sha256").update(enHeadings.join("\n")).digest("hex").slice(0, 16);
     assert.equal(
       headingHash,
-      // 9c2ae71b828d117b: the 42 headings of spec/overview.md — the count the
-      // previous pin carried, with the fixed-array lane's re-titling: the
-      // data-layout trio's second ship flipped its subsection from
-      // "Fixed-size arrays: `[T; N]` (designed, not yet shipped)" to
-      // "Fixed-size arrays: `[T; N]`" (the two remaining designed-not-shipped
-      // headings keep their parenthetical). The zh twin mirrors the heading
+      // 09324e9b0270e58f: the 42 headings of spec/overview.md — the count the
+      // previous pin carried, with the mut-self lane's landing: its subsection
+      // flipped from "Mutating methods: `mut self` (designed, not yet
+      // shipped)" to "Mutating methods: `mut self`" (the last remaining
+      // designed-not-shipped heading, Slices, keeps its parenthetical). The
+      // zh twin mirrors the heading
       // 1:1; parity re-measured 42=42 over the union. When the English
       // headings change, this fails with the full list below — update
       // spec/zh/overview.md to match, then re-pin the hash.
-      "9c2ae71b828d117b",
+      "09324e9b0270e58f",
       `spec/overview.md's headings changed — sync spec/zh/overview.md against:\n${enHeadings.join("\n")}`,
     );
 

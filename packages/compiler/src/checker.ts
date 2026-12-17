@@ -409,6 +409,8 @@ export interface CheckResult {
   patternInfo: Map<Pattern, PatternInfo>;
   /** Resolved method call -> mangled function name. */
   methodCalls: Map<CallExpr, string>;
+  /** The mut call sites whose receiver passed the place law (see the set). */
+  mutMethodCalls: Set<CallExpr>;
   /** Resolved builtin call info. */
   builtinCalls: Map<CallExpr, BuiltinCallInfo>;
   /** Indexed reads `a[i]` resolved to their element-read shape, keyed by node. */
@@ -568,6 +570,14 @@ interface LocalVar {
    * are never deferred.
    */
   deferred: boolean;
+  /**
+   * True for the `self` binding of a `mut self` method body: the receiver is
+   * the borrowed view the design reserves (mutable but never moveable — field
+   * reads and writes work, every whole-binding mention is a read), so a
+   * closure capture of it is refused (struct captures move) and an assignment
+   * to the binding itself is refused (the caller owns the slot).
+   */
+  isMutSelfRecv?: boolean | undefined;
   /** The `let` statement that declared this binding; undefined for parameters. */
   letStmt?: LetStmt | undefined;
 }
@@ -1646,6 +1656,14 @@ class Checker {
   readonly enumCtors = new Map<Expr, EnumCtorInfo>();
   readonly patternInfo = new Map<Pattern, PatternInfo>();
   readonly methodCalls = new Map<CallExpr, string>();
+  /**
+   * The mut call sites: every entry of `methodCalls` whose resolved signature
+   * carries `mut self` AND whose receiver passed the place law. The lowerer
+   * reads this to emit the borrowed-receiver form (no retain of the receiver,
+   * `borrowRecv: true` on the call); a site whose receiver was refused is
+   * absent, so a refused mut call lowers as nothing at all (checking failed).
+   */
+  readonly mutMethodCalls = new Set<CallExpr>();
   readonly builtinCalls = new Map<CallExpr, BuiltinCallInfo>();
   /**
    * Indexed reads `a[i]` resolved to their builtin element-read shape (the
@@ -2040,6 +2058,19 @@ class Checker {
       return;
     }
 
+    // A mut method's `self` is the borrowed receiver: struct captures MOVE
+    // their value into the closure object, and the borrowed slot is never
+    // consumed — handing it to a closure would strand the caller's object.
+    // Copy what the closure needs before creating it (`let snap = self.n;`).
+    if (binding.isMutSelfRecv === true) {
+      this.error(
+        `cannot capture 'self' in a closure inside a mut method: 'self' is the borrowed receiver and a struct capture moves its value into the closure — copy the fields the closure needs first (e.g. 'let snapshot = self.n;') and capture that`,
+        span,
+        "E0217",
+      );
+      return;
+    }
+
     // A `let mut` variable referenced by any closure becomes a shared mutable
     // cell. The capture's env slot holds the cell pointer; recording it is
     // idempotent per binding, so later references (reads, writes, or captures
@@ -2175,6 +2206,19 @@ class Checker {
             `trait method '${method.name}' must take 'self' as its first parameter`,
             method.nameSpan,
             "E0206",
+          );
+        } else if (method.params[0]?.mutSelf === true) {
+          // The mut-self design's first refusal: a trait REQUIREMENT cannot
+          // spell receiver mutability in the first slice. The dyn path's
+          // vtable thunk forwards the payload by value — there is no borrowed
+          // slot for it to honor — and static dispatch through a bound would
+          // promise a mutation the requirement cannot even name. Write the
+          // requirement with the bare `self`; a mutating method belongs to an
+          // inherent impl until trait requirements learn receiver mutability.
+          this.error(
+            `trait method '${method.name}' cannot declare 'mut self': trait requirements cannot spell receiver mutability — declare 'fn ${method.name}(self)' in the trait; a mutating method belongs to an inherent impl`,
+            method.nameSpan,
+            "E0217",
           );
         }
       }
@@ -3258,6 +3302,27 @@ class Checker {
         returnType,
         declSpan: method.span,
       };
+      if (method.params[0]?.mutSelf === true) {
+        // Per-instantiation carriers: a generic enum impl and a generic value
+        // struct refuse `mut self` where the concrete instance is known (the
+        // template alone cannot always tell — a generic struct's value-ness
+        // depends on its type arguments).
+        if (instance.kind === "enum") {
+          this.error(
+            `method '${method.name}' cannot declare 'mut self' on enum '${typeName(instance)}': an enum has no payload-write surface (no payload store exists in the IR) — match on '${typeName(instance)}' and rebuild the variant instead`,
+            method.nameSpan,
+            "E0217",
+          );
+        } else if (isValueStruct(instance)) {
+          this.error(
+            `method '${method.name}' cannot declare 'mut self' on value struct '${typeName(instance)}': the borrowed-receiver convention rides the pointer ABI and a value struct is an inline group of scalars with no pointer — use an immutable method that returns a new value, or make '${typeName(instance)}' a plain (heap) struct`,
+            method.nameSpan,
+            "E0217",
+          );
+        } else {
+          sig.mutSelf = true;
+        }
+      }
       clone = deepCloneAst(method);
     } finally {
       this.currentSelfType = prevSelf;
@@ -4164,6 +4229,7 @@ class Checker {
     // Every method must take `self` (same law as concrete impls): the
     // receiver is params[0] at every call path, and a method without it can
     // only produce a signature the call paths cannot honor.
+    const genericTargetIsEnum = this.genericEnums.has(baseName);
     for (const method of decl.methods) {
       this.lintName(method.name, method.nameSpan, "function");
       if (method.params[0]?.isSelf !== true) {
@@ -4172,6 +4238,38 @@ class Checker {
           method.nameSpan,
           "E0206",
         );
+        continue;
+      }
+      if (method.params[0]?.mutSelf === true) {
+        // Same refusal family as the concrete collector, evaluated on the
+        // template: trait impls and enums refuse `mut self` at the
+        // declaration. A value struct's eligibility is per-instantiation, so
+        // its refusal fires where the instance materializes.
+        if (decl.traitName !== undefined) {
+          const templateTrait = this.traits.get(decl.traitName);
+          if (templateTrait !== undefined && OPERATOR_TRAIT_NAMES.has(templateTrait.name)) {
+            this.error(
+              `method '${method.name}' cannot declare 'mut self': an operator impl keeps the operator laws' by-value 'self' — implement '${method.name}' with the plain 'self' the operator dispatcher forwards`,
+              method.nameSpan,
+              "E0217",
+            );
+            continue;
+          }
+          this.error(
+            `method '${method.name}' cannot declare 'mut self' in a trait impl: trait requirements cannot spell receiver mutability — declare 'fn ${method.name}(self)' in the impl, or move the mutating method into an inherent 'impl ${baseName}[T]'`,
+            method.nameSpan,
+            "E0217",
+          );
+          continue;
+        }
+        if (genericTargetIsEnum) {
+          this.error(
+            `method '${method.name}' cannot declare 'mut self' on enum '${baseName}': an enum has no payload-write surface (no payload store exists in the IR) — match on '${baseName}' and rebuild the variant instead`,
+            method.nameSpan,
+            "E0217",
+          );
+          continue;
+        }
       }
     }
 
@@ -4304,6 +4402,44 @@ class Checker {
         );
         continue;
       }
+      // `mut self` on the carriers the design refuses, one diagnostic per
+      // method naming its carrier and the workaround. The method is not
+      // registered, so a call site cannot reach a mut signature that was
+      // refused here (no cascade).
+      if (method.params[0]?.mutSelf === true) {
+        if (traitDecl !== undefined && OPERATOR_TRAIT_NAMES.has(traitDecl.name)) {
+          this.error(
+            `method '${method.name}' cannot declare 'mut self' in an impl of operator trait '${traitDecl.name}': the operator laws pin by-value 'self' (the dispatcher owns the operands it forwards) — implement '${method.name}' with the plain 'self'`,
+            method.nameSpan,
+            "E0217",
+          );
+          continue;
+        }
+        if (traitDecl !== undefined) {
+          this.error(
+            `method '${method.name}' cannot declare 'mut self' in a trait impl: trait requirements cannot spell receiver mutability (and the dyn path's by-value payload forwarding has no borrowed slot) — declare 'fn ${method.name}(self)' in the impl, or move the mutating method into an inherent 'impl ${tName}'`,
+            method.nameSpan,
+            "E0217",
+          );
+          continue;
+        }
+        if (targetType.kind === "enum") {
+          this.error(
+            `method '${method.name}' cannot declare 'mut self' on enum '${tName}': an enum has no payload-write surface (no payload store exists in the IR) — match on '${tName}' and rebuild the variant instead`,
+            method.nameSpan,
+            "E0217",
+          );
+          continue;
+        }
+        if (targetType.kind === "struct" && isValueStruct(targetType)) {
+          this.error(
+            `method '${method.name}' cannot declare 'mut self' on value struct '${tName}': the borrowed-receiver convention rides the pointer ABI and a value struct is an inline group of scalars with no pointer — use an immutable method that returns a new value, or make '${tName}' a plain (heap) struct`,
+            method.nameSpan,
+            "E0217",
+          );
+          continue;
+        }
+      }
       const mangled = `${tName}__${method.name}`;
       if (this.functions.has(mangled)) {
         this.error(
@@ -4341,6 +4477,7 @@ class Checker {
         returnType,
         declSpan: method.span,
       };
+      if (method.params[0]?.mutSelf === true) sig.mutSelf = true;
       if (traitDecl !== undefined) sig.traitName = traitDecl.name;
       this.functions.set(mangled, sig);
       this.fnDecls.set(mangled, method);
@@ -6648,6 +6785,19 @@ class Checker {
       const recvLocal = this.lookupLocal(recvName);
       const bounds = recvLocal !== undefined ? this.bareParamBoundsById.get(recvLocal.id) : undefined;
       if (bounds !== undefined) {
+        // A mut method is never bound-reachable: trait requirements cannot
+        // spell receiver mutability (refused at the trait declaration), so no
+        // bound can provide one — the static-dispatch law refuses the call
+        // with its own carrier instead of the generic bound-missing message.
+        if (sig.mutSelf === true) {
+          this.error(
+            `mut method '${methodName}' cannot be called on a bare type parameter: a bound cannot require receiver mutability (the static-dispatch law needs the bound to provide the method, and trait requirements cannot spell 'mut self') — bind the value to a 'let mut' and call through it`,
+            callee.fieldSpan,
+            "E0217",
+          );
+          for (const a of expr.args) this.checkExpr(a, undefined);
+          return { kind: "error" };
+        }
         const satisfied = sig.traitName !== undefined && bounds.traits.includes(sig.traitName);
         if (!satisfied) {
           if (sig.traitName !== undefined) {
@@ -6693,8 +6843,70 @@ class Checker {
       this.checkExpr(expr.args[i]!, undefined);
     }
 
+    // The mut call's place law: the receiver must be a mutable place — a
+    // `let mut` binding or a field chain over one — because the callee writes
+    // through the caller's object. Every other shape is refused with its own
+    // carrier (E0217), and the mut-ness is recorded only when the place
+    // holds, so the lowerer never borrows a receiver the checker refused.
+    if (sig.mutSelf === true) {
+      const placeError = this.mutReceiverPlaceError(callee.object, methodName);
+      if (placeError !== undefined) {
+        this.error(placeError, callee.fieldSpan, "E0217");
+        return sig.returnType;
+      }
+      this.mutMethodCalls.add(expr);
+    }
     this.methodCalls.set(expr, sig.name);
     return sig.returnType;
+  }
+
+  /**
+   * The mut call's receiver check. The supported shapes are a mutable root
+   * binding and a chain of field steps over one; everything else classifies
+   * into one of the design's refusal carriers. Returns the diagnostic text,
+   * or undefined when the receiver is a legal mut place. Shapes whose own
+   * error already fired at the receiver read (`moved`, unassigned deferred
+   * bindings) return undefined so the site keeps its one diagnostic.
+   */
+  private mutReceiverPlaceError(recv: Expr, methodName: string): string | undefined {
+    // Classify the whole receiver expression's shape before looking at any
+    // binding: the walk stops at the first non-field step.
+    let object: Expr = recv;
+    let steps = 0;
+    while (object.kind === "FieldExpr") {
+      object = (object as FieldExpr).object;
+      steps++;
+    }
+    const tempMessage = (what: string): string =>
+      `receiver of a mut call must be a mutable place: ${what} is a fresh value whose only reference dies at the end of the statement, so the mutation would be silently lost — bind it first: 'let mut c = <receiver>; c.${methodName}();'`;
+    const stepMessage = (what: string): string =>
+      `receiver path of a mut call cannot go through a call or index step: ${what} hands the method a fresh owned copy, so the mutation would be silently lost — bind the step first ('let mut it = ...; it.${methodName}();'); the write lands in the object the collection still references`;
+
+    if (object.kind === "IdentExpr") {
+      const name = (object as IdentExpr).name;
+      const local = this.lookupLocal(name);
+      if (local === undefined) return undefined; // a type sugar or an already-reported name
+      if (local.moved) return undefined; // E0208 fired at the receiver read
+      if (local.deferred && !this.assignedFlow.has(local.id)) return undefined; // E0203 fired at the read
+      if (!local.mutable) {
+        return `receiver of a mut call must be a mutable place: '${name}' is immutable, and the method writes through the caller's object — change its declaration to 'let mut ${name}'`;
+      }
+      return undefined;
+    }
+    if (object.kind === "CallExpr") {
+      const call = object as CallExpr;
+      // `arr.get(0).grow()` — a method-call STEP (a builtin method read) is
+      // the element-read carrier; `make().grow()` — a plain call result — is
+      // the temporary carrier. Both refuse; the wording names each one.
+      if (steps > 0 || call.callee.kind === "FieldExpr") {
+        return stepMessage(`a receiver read through a method call`);
+      }
+      return tempMessage("a call result");
+    }
+    if (object.kind === "IndexExpr") {
+      return stepMessage(`an element read ('a[i]')`);
+    }
+    return tempMessage("the receiver expression");
   }
 
   /**
@@ -7744,6 +7956,18 @@ class Checker {
    * original stays usable.
    */
   private makeMethodValue(expr: FieldExpr, recvType: RhoType, sig: FnSignature): RhoType {
+    // A mut method has no method-value form: a method value is a closure over
+    // a COPY of the receiver (the `mval$` thunk loads that copy from the env),
+    // so the mutation would land in the copy and be silently lost. Call the
+    // method directly on a `let mut` binding instead.
+    if (sig.mutSelf === true) {
+      this.error(
+        `method values of a mut method are not supported: '${expr.field}' mutates 'mut self', and a method value is a closure over a COPY of the receiver — the mutation would be lost — call '${expr.field}' directly on a 'let mut' binding instead`,
+        expr.fieldSpan,
+        "E0217",
+      );
+      return { kind: "error" };
+    }
     this.consumeMethodValueReceiver(expr.object, recvType);
     // The method value's function type is the method's signature without the
     // receiver; calling it dispatches to a hoisted body that reads the receiver
@@ -9416,6 +9640,9 @@ class Checker {
       if (local.moved) {
         return `cannot assign to '${target.name}': it was moved into a closure`;
       }
+      // (A mut method's `self` binding is refused one step earlier, in
+      // checkAssignStmt, so the borrowed view's never-moveable refusal
+      // carries its own E0217 code.)
       if (this.capturedByActiveChain(local)) {
         // A write from inside a closure body is allowed only for `let mut`
         // variables, which box into a shared cell: both sides see the write.
@@ -9522,6 +9749,25 @@ class Checker {
         );
         const shiftDead = stmt.op === "<<=" || stmt.op === ">>=";
         this.checkExpr(stmt.value, shiftDead ? undefined : local.type);
+        return this.ctx.unit;
+      }
+    }
+
+    // A mut method's `self` is a mutable but NEVER moveable binding: the
+    // borrowed slot is the caller's, so a whole-binding write (which would
+    // overwrite the caller's reference cell) is refused with its own family
+    // code. Field writes (`self.n = ...`) are the supported mutation surface;
+    // `self` is never deferred and never moved (its capture is refused), so
+    // this pre-check is the whole law.
+    if (stmt.target.kind === "VarTarget") {
+      const recv = this.lookupLocal(stmt.target.name);
+      if (recv !== undefined && recv.isMutSelfRecv === true) {
+        this.error(
+          `cannot assign to 'self' inside a mut method: 'self' is the borrowed view of the caller's object and is never moveable — assign to a field instead ('self.n = ...')`,
+          stmt.target.span,
+          "E0217",
+        );
+        this.checkExpr(stmt.value, undefined);
         return this.ctx.unit;
       }
     }
@@ -10048,7 +10294,16 @@ class Checker {
     this.assignedFlow = new Set();
     this.pushScope();
     for (const param of sig.params) {
-      this.declareLocal(param.name, param.type, false, param.nameSpan);
+      // A `mut self` receiver is the one mutable parameter binding: the body
+      // law makes it a mutable, never-moveable view (field writes ride the
+      // ordinary field path; whole-binding mentions are reads). Everything
+      // else — parameters, `for` variables — stays immutable.
+      const isMutSelfRecv = sig.mutSelf === true && param.name === "self";
+      this.declareLocal(param.name, param.type, isMutSelfRecv, param.nameSpan);
+      if (isMutSelfRecv) {
+        const declared = this.scope[this.scope.length - 1]!.get(param.name);
+        if (declared !== undefined) declared.isMutSelfRecv = true;
+      }
       // Record which parameters stand for a bounded type parameter of the
       // instance being checked, keyed by binding id so a shadowing `let` in
       // the body does not inherit the bound rules.
@@ -10892,6 +11147,7 @@ export function checkModule(
     enumCtors: checker.enumCtors,
     patternInfo: checker.patternInfo,
     methodCalls: checker.methodCalls,
+    mutMethodCalls: checker.mutMethodCalls,
     builtinCalls: checker.builtinCalls,
     indexSites: checker.indexSites,
     labelTargets: checker.labelTargets,

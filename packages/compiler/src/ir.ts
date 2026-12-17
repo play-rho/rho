@@ -36,6 +36,16 @@ export interface IrLocal {
   heap: boolean;
   isParam: boolean;
   isTemp: boolean;
+  /**
+   * True on the receiver parameter of a `fn m(mut self)` method: the callee
+   * receives a BORROWED view of the caller's object — the RC pass initializes
+   * the slot to its borrowed state instead of "owned" (no frame-end drop,
+   * balanced alive at exit per the verifier's borrowed rule), and the
+   * tail-recursion pass bails on the function (its re-binding would overwrite
+   * the caller's slot). Exactly the design's open question answered: the
+   * borrowed parameter rides a flag on `IrLocal`.
+   */
+  borrowedRecv?: boolean;
 }
 
 /**
@@ -268,8 +278,13 @@ export type IrInstr =
       payload: number;
       payloadWasm: WasmVal;
     }
-  /** Copy a non-heap local (plain value copy). */
-  | { k: "loadLocal"; dst: number; src: number; wasm: WasmVal }
+  /**
+   * Copy a non-heap local (plain value copy). With `borrowed` set, the copy
+   * reads a HEAP local as a non-owning view — the receiver of a mut call —
+   * and rc-insert passes it through: no dup of the source, no ownership
+   * change, the destination never joins the frame's drop set.
+   */
+  | { k: "loadLocal"; dst: number; src: number; wasm: WasmVal; borrowed?: boolean }
   /**
    * Assemble a value struct (an inline group of scalar locals) from one
    * scalar temp per member: the struct literal's lowering — the allocation
@@ -372,10 +387,16 @@ export type IrInstr =
   | { k: "reinterpret"; dst: number; src: number; wasm: IrWasmType }
   /** Read the variant tag of a borrowed enum local. */
   | { k: "enumTag"; dst: number; local: number }
-  /** Load a struct field from a borrowed local. */
-  | { k: "loadField"; dst: number; local: number; offset: number; wasm: WasmVal; heap: boolean }
+  /**
+   * Load a struct field from a borrowed local. With `borrowed` set, the read
+   * yields a NON-OWNING copy of the field (a mut call's receiver step):
+   * rc-insert keeps `heap: false` in the output but skips the `dupReg` and
+   * never homes the destination — the reference the copy holds belongs to
+   * the caller's field slot, not to this frame.
+   */
+  | { k: "loadField"; dst: number; local: number; offset: number; wasm: WasmVal; heap: boolean; borrowed?: boolean }
   /** Load an enum payload slot from a borrowed local. */
-  | { k: "loadPayload"; dst: number; local: number; slot: number; offset: number; wasm: WasmVal; heap: boolean }
+  | { k: "loadPayload"; dst: number; local: number; slot: number; offset: number; wasm: WasmVal; heap: boolean; borrowed?: boolean }
   /** Store into a struct field of a borrowed local; src consumed. */
   | { k: "storeField"; local: number; offset: number; wasm: WasmVal; src: number }
   /** In-place reference bump of a register-local (inserted by rc-insert). */
@@ -386,10 +407,13 @@ export type IrInstr =
   | { k: "dropField"; local: number; offset: number; weak?: boolean }
   /**
    * Direct call. Every argument transfers to the callee — except when
-   * `borrowRecv` is set, which marks a borrowed-receiver runtime call (the
-   * `_b` collection variants picked by rc-insert): args[0] is only read, the
-   * callee neither takes nor drops the reference, and the caller keeps the
-   * receiver local's ownership unchanged. `borrowArgs` extends the same law
+   * `borrowRecv` is set, which marks a borrowed-receiver call: args[0] is
+   * only read, the callee neither takes nor drops the reference, and the
+   * caller keeps the receiver local's ownership unchanged. Set today by two
+   * producers: rc-insert's scan-proven rewrite to the `_b` collection
+   * variants, and the lowering of a mut call (`c.bump()` — the user method's
+   * `mut self` receiver, unconditional by the method's declaration).
+   * `borrowArgs` extends the same law
    * to every heap-typed argument at once (rc-insert's two-operand rewrite for
    * `rho_str_eq` -> `rho_str_eq_borrow`): the callee only reads those
    * arguments, so the caller's operand locals keep their own references and

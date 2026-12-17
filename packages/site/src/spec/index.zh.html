@@ -1482,7 +1482,9 @@ fn main() -> i32 {
             <li>
               块内每个族持有一个代码，连续分配：下一个新族取其块内下一个未分配的编号，
               编号从不复用也从不跳过，因此块保持无间隙。检查器块到 <code>E0215</code> 已
-              全部分配，下一个检查器族取已分配最高编号之后的下一个编号。
+              分配，并在 <code>E0217</code> 处分配（可变方法族），其中一个编号作为有记录
+              的保留留给尚未落地的车道（保留在其设计所在之处点名）；下一个检查器族取已
+              分配最高编号之后的下一个编号。
             </li>
             <li>
               <code>E0200</code> 是检查器的兜底声音：一般类型/绑定错误，以及任何 raise 站点
@@ -1657,6 +1659,12 @@ fn main() -> i32 {
                   <td>类型检查器</td>
                   <td>固定数组下标</td>
                   <td>固定数组被编译期整数字面量 <code>0..N</code> 之外的东西索引：越界字面量（该检查是编译期法则——存储背后没有运行时边界检查，因此没有可从中恢复的陷阱）或非字面量下标（固定数组没有运行时下标；消息点名 <code>for v in arr</code> 与 <code>arr.toArray()</code> 作为迭代与计算位置的载体）——读与元素写一视同仁</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>E0217</code></th>
+                  <td>类型检查器</td>
+                  <td>可变方法（<code>mut self</code>）</td>
+                  <td>mut self 设计保留的拒绝集：trait 需求或 trait impl 中的 <code>mut self</code>、运算符 trait 方法上的 <code>mut self</code>、枚举上的 <code>mut self</code>、值结构体上的 <code>mut self</code>（借用接收者约定骑在指针 ABI 上）；接收者不是可变位置的 mut 调用——调用结果、字面量、不可变根、或经过调用或索引步骤的路径；mut 方法的方法值；mut 方法体内对 <code>self</code> 的闭包捕获；mut 方法体内对 <code>self</code> 本身的赋值；对裸类型参数的 mut 调用；每条诊断点名其载体与出路</td>
                 </tr>
                 <tr>
                   <th scope="row"><code>E0900</code></th>

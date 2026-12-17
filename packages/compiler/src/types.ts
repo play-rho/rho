@@ -1133,6 +1133,17 @@ export interface FnSignature {
    */
   traitName?: string;
   /**
+   * True for a `fn m(mut self)` method: the receiver parameter is a BORROWED
+   * view of the caller's object, not an owned copy. The call site keeps the
+   * receiver's reference (no retain at the call), the callee never drops the
+   * receiver at frame end (the RC pass initializes params[0] to its borrowed
+   * slot state instead of `"owned"`), and the body's `self` is a mutable,
+   * never-moveable binding (every mention is a read; `return self` dups).
+   * Refused on the carriers the mut-self design reserves: trait requirements
+   * and impls, operator-trait impls, enums, and value structs (E0217).
+   */
+  mutSelf?: boolean;
+  /**
    * Present for an `extern` declaration: the wasm import the compiled module
    * binds (module and field name as declared), plus the extern's declaration
    * ordinal — the extern's index among the module's externs, which makes the

@@ -1661,9 +1661,11 @@ fn main() -> i32 {
             <li>
               Inside a block each family holds one code, allocated contiguously: the next new
               family takes the next unallocated number in its block, and numbers are never reused
-              or skipped, so a block stays gap-free. The checker block is fully allocated through
-              <code>E0215</code>, and the next checker family takes the next number after the
-              highest allocated one.
+              or skipped, so a block stays gap-free. The checker block is allocated through
+              <code>E0215</code> and at <code>E0217</code> (the mutating-methods family), with
+              one number held as a documented reservation for a lane yet to land (the
+              reservation is named where its design lives); the next checker family takes the
+              next number after the highest allocated one.
             </li>
             <li>
               <code>E0200</code> is the checker's fallback voice: the general type/binding errors,
@@ -1840,6 +1842,12 @@ fn main() -> i32 {
                   <td>type checker</td>
                   <td>fixed-array indexing</td>
                   <td>a fixed array indexed by anything but a compile-time integer literal in <code>0..N</code>: an out-of-range literal (the check is a compile-time law — there is no runtime bounds check behind the store and so no trap to recover from) or a non-literal index (a fixed array has no runtime indexing; the message names <code>for v in arr</code> and <code>arr.toArray()</code> as the carriers for iteration and computed positions) — on reads and element writes alike</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>E0217</code></th>
+                  <td>type checker</td>
+                  <td>mutating methods (<code>mut self</code>)</td>
+                  <td>the mut-self design's reserved refusals: <code>mut self</code> on a trait requirement or in a trait impl, on an operator-trait method, on an enum, or on a value struct (the borrowed-receiver convention rides the pointer ABI); a mut call whose receiver is not a mutable place — a call result, a literal, an immutable root, or a path through a call or index step; a method value of a mut method; a closure capture of <code>self</code> in a mut body; an assignment to <code>self</code> inside a mut body; a mut call on a bare type parameter; each diagnostic names its carrier and the workaround</td>
                 </tr>
                 <tr>
                   <th scope="row"><code>E0900</code></th>

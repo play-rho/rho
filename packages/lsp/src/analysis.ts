@@ -728,8 +728,14 @@ function typeParamsText(
 export function formatFnSignature(fn: FnDecl, sig?: FnSignature): string {
   const pubPrefix = fn.isPub ? "pub " : "";
   if (sig !== undefined) {
+    // The receiver carries its mut-ness in the resolved spelling too: a
+    // `mut self` method hovers as `fn C__bump(mut self: C) -> ()`.
     const params = sig.params
-      .map((p) => `${p.name}: ${formatRhoType(p.type)}`)
+      .map((p, i) =>
+        sig.mutSelf === true && i === 0 && p.name === "self"
+          ? `mut self: ${formatRhoType(p.type)}`
+          : `${p.name}: ${formatRhoType(p.type)}`,
+      )
       .join(", ");
     const ret = formatRhoType(sig.returnType);
     return `${pubPrefix}fn ${sig.name}(${params}) -> ${ret}`;
@@ -740,7 +746,13 @@ export function formatFnSignature(fn: FnDecl, sig?: FnSignature): string {
   // source the author never wrote). The resolved branch above stays the
   // display of the checker's answer, unit included.
   const params = fn.params
-    .map((p) => `${p.name}: ${formatTypeExpr(p.type)}`)
+    .map((p) =>
+      p.isSelf
+        ? p.mutSelf === true
+          ? "mut self"
+          : "self"
+        : `${p.name}: ${formatTypeExpr(p.type)}`,
+    )
     .join(", ");
   const name = `${fn.name}${typeParamsText(fn.typeParams, fn.typeParamBounds)}`;
   const ret =
@@ -751,13 +763,23 @@ export function formatFnSignature(fn: FnDecl, sig?: FnSignature): string {
 export function formatFnDetail(fn: FnDecl, sig?: FnSignature): string {
   if (sig !== undefined) {
     const params = sig.params
-      .map((p) => `${p.name}: ${formatRhoType(p.type)}`)
+      .map((p, i) =>
+        sig.mutSelf === true && i === 0 && p.name === "self"
+          ? `mut self: ${formatRhoType(p.type)}`
+          : `${p.name}: ${formatRhoType(p.type)}`,
+      )
       .join(", ");
     return `(${params}) -> ${formatRhoType(sig.returnType)}`;
   }
   // The written-declaration mirror: the return spelled only when written.
   const params = fn.params
-    .map((p) => `${p.name}: ${formatTypeExpr(p.type)}`)
+    .map((p) =>
+      p.isSelf
+        ? p.mutSelf === true
+          ? "mut self"
+          : "self"
+        : `${p.name}: ${formatTypeExpr(p.type)}`,
+    )
     .join(", ");
   const ret =
     fn.returnType !== undefined ? ` -> ${formatTypeExpr(fn.returnType)}` : "";

@@ -1043,8 +1043,11 @@ describe("LSP documentSymbol", () => {
       inherent.children?.map((child) => [child.name, child.kind]),
       [["bump", SymbolKind.Method]],
     );
-    // The parser types a bare `self` as `Self`.
-    assert.equal(inherent.children![0]!.detail, "(self: Self) -> i32");
+    // The written-declaration mirror spells the receiver as written — the
+    // bare `self` (a `mut self` method mirrors `mut self`); the parser's
+    // synthetic `Self` type is a parsing artifact, not something the author
+    // wrote.
+    assert.equal(inherent.children![0]!.detail, "(self) -> i32");
 
     const traitImpl = symbols[3]!;
     assert.deepEqual(traitImpl.selectionRange, {

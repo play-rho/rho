@@ -475,6 +475,12 @@ function tryTransformFn(fn: IrFunc): boolean {
   const selfCalls = countSelfCalls(fn.body, fn.name);
   if (selfCalls === 0) return false;
   if (paramCapturedByClosure(fn)) return false;
+  // A mut method's receiver is a BORROWED parameter: the caller keeps
+  // ownership of the slot, so the transform's `storeLocal` re-binding (which
+  // rc-insert pairs with a drop of the overwritten reference) must never
+  // touch it. Plain self-recursion stays correct; the borrowed receiver is
+  // simply re-read on every recursive call.
+  if (fn.params.some((p) => p.borrowedRecv === true)) return false;
   if (countInstrs(fn.body) > MAX_TRANSFORM_INSTRS) return false;
 
   // The function's result carrier: the local of the trailing `return`, or the

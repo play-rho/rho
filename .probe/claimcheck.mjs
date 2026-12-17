@@ -6414,5 +6414,114 @@ for (const [name, src, wantOut, wantRet] of P) {
   }
 }
 
+// MUTATING METHODS (mut self): the receiver rides the borrowed ABI — the
+// callee reads the caller's own pointer (no retain at the site, no drop in
+// the callee), writes fields through it, and the caller's binding stays
+// fully usable. The probe runs a counter through plain calls, a field-chain
+// receiver (`m.stats.add(...)`), a reborrow inside a mut body (`self.bump()`
+// via a helper), a `let` alias observing every write, and `weak_upgrade`
+// DURING the call (the object must still be alive — a callee-side drop would
+// have killed it). Then the white-box IR check: the mut call site performs
+// zero RC operations on the receiver (its producer is a `borrowed` load, no
+// dup), the callee's borrowed parameter is never dropped, and the run ends
+// leak-free.
+{
+  const name = "mutself/borrowed-receiver-leakfree";
+  const src = [
+    "struct Stats { n: i64, hits: i32 }",
+    "",
+    "struct Meter { stats: Stats }",
+    "",
+    "impl Stats {",
+    "  fn add(mut self, v: i64) {",
+    "    self.n = self.n + v;",
+    "    self.hits = self.hits + 1;",
+    "  }",
+    "}",
+    "",
+    "impl Meter {",
+    "  fn bump(mut self) { self.stats.add(10); }",
+    "  fn bumpTwice(mut self) {",
+    "    self.bump();",
+    "    self.bump();",
+    "  }",
+    "}",
+    "",
+    "fn main() -> i64 {",
+    "  let mut m = Meter { stats: Stats { n: 0, hits: 0 } };",
+    "  let w = weak_new(m);",
+    "  let alias = m;",
+    "  m.bump();",
+    "  m.stats.add(5);",
+    "  m.bumpTwice();",
+    "  let up = weak_upgrade(w);",
+    "  let alive = if up.isSome() { 100i64 } else { 0i64 };",
+    "  if alias.stats.n != 35 || alias.stats.hits != 4 { return -1; }",
+    "  return m.stats.n + alive;",
+    "}",
+  ];
+  const c = compile(src.join("\n"), { path: "probe-mutself-borrowed-recv.rho" });
+  const why = [];
+  if (!c.ok) {
+    why.push("compile: " + (c.diagnostics[0] ? c.diagnostics[0].message : "?"));
+  } else {
+    const instance = await instantiateRho(c.wasm.slice());
+    // n: 10 + 5 + 10 + 10 = 35; the weak upgrade during the same frame
+    // answers Some (+100); hits = 4. The alias sees every write — the
+    // mutation landed in the caller's object, never in a copy.
+    if (instance.exports.main() !== 135n) {
+      why.push("main()=" + instance.exports.main() + ", want 135");
+    }
+    const live = instance.exports.__rho_live_objects();
+    if (live !== 0) why.push("end live " + live + ", want 0");
+    // The white-box RC law, pinned cheaply on the lowered module: the mut
+    // call site's receiver producer is a `borrowed` load (no dup feeding
+    // the call, `borrowRecv` on the call), and the callee's borrowed param
+    // slot is never dropped.
+    if (c.ir !== undefined) {
+      const collect = (instrs, out) => {
+        for (const ins of instrs) {
+          out.push(ins);
+          for (const key of ["then", "else", "body", "condInstrs"]) {
+            if (ins[key]) collect(ins[key], out);
+          }
+        }
+        return out;
+      };
+      for (const f of c.ir.funcs) {
+        const all = collect(f.body, []);
+        if (f.name === "main") {
+          const call = all.find((i) => i.k === "call" && i.func === "Meter__bump" && i.borrowRecv === true);
+          if (call === undefined) {
+            why.push("the mut call site carries no borrowRecv");
+            continue;
+          }
+          const recvTmp = call.args[0];
+          const producer = all.find((i) => i.k === "loadLocal" && i.dst === recvTmp);
+          if (producer === undefined || producer.borrowed !== true) {
+            why.push("the mut call's receiver was not read as a borrowed load (no borrowed loadLocal producer)");
+          }
+          const dupFeed = all.find((i) => i.k === "dup" && i.dst === recvTmp);
+          if (dupFeed !== undefined) why.push("a dup feeds the mut call's receiver temp");
+        }
+        if (f.name === "Meter__bump" && f.params[0]?.borrowedRecv !== true) {
+          why.push("Meter__bump's receiver param is not marked borrowedRecv");
+        }
+        if (f.name === "Meter__bump" || f.name === "Meter__bumpTwice" || f.name === "Stats__add") {
+          const dropped = collect(f.body, []).some((i) => i.k === "drop" && i.local === 0);
+          if (dropped) why.push(f.name + " drops its borrowed receiver param");
+        }
+      }
+    }
+  }
+  if (why.length > 0) {
+    red++; reds.push(name);
+    console.log("RED " + name + " — " + why.join("; "));
+  } else {
+    green++;
+    console.log("OK  " + name + " -> mutation through the borrowed view: alias-visible, weak_upgrade answers during the call, site reads a borrowed load (no dup), callee never drops the receiver, leak-free (135)");
+  }
+}
+
 console.log("\nGREEN=" + green + " RED=" + red + (skip ? " SKIP=" + skip : ""));
 if (reds.length) console.log("RED LIST: " + reds.join(", "));

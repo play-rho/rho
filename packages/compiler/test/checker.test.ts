@@ -886,11 +886,17 @@ describe("mutability, shadowing and capture law", () => {
     mustPass('fn main() -> i32 {\n  let x = 1;\n  let x = "s";\n  return 0;\n}');
   });
 
-  it("parameters are immutable and there is no `mut` parameter syntax", () => {
+  it("parameters are immutable; `mut` is parameter syntax only as a `mut self` receiver", () => {
     mustFail("fn f(x: i32) -> i32 { x = 3; return x; } fn main() -> i32 { f(1) }", "cannot assign to immutable variable 'x'");
     const res = check("fn f(mut x: i32) -> i32 { return x; } fn main() -> i32 { f(1) }");
     assert.equal(res.ok, false);
-    assert.ok(res.diagnostics.some((d) => d.message.includes("expected parameter name, found 'mut'")));
+    // `mut` before a binding parses, but only the bare `self` may carry it
+    // (the mut-self design's one reading); a typed parameter gets the
+    // misplaced-modifier refusal naming the one legal spelling.
+    assert.ok(
+      res.diagnostics.some((d) => d.message.includes("'mut' on a parameter is only spelled 'mut self'")),
+      `expected the misplaced-mut refusal, got: ${JSON.stringify(res.diagnostics)}`,
+    );
   });
 
   it("the for-loop variable is a fresh immutable binding", () => {

@@ -44,6 +44,13 @@ describe("diagnostics numbering law", () => {
   });
 
   it("used numbers are contiguous inside each block: a block never grows a hole", () => {
+    // A design may RESERVE the next code for a lane it names before it
+    // lands: E0216 is held for the slice lane's refusal set (the
+    // fixed-array lane landed and took E0215; spec/overview.md's
+    // data-layout designs). A reservation is
+    // a documented skip, not a hole — the contiguity walk steps over exactly
+    // these numbers and nothing else.
+    const reserved = new Set(["E0216"]);
     const blocks = new Map<string, number[]>();
     for (const row of DIAGNOSTIC_CODES) {
       const list = blocks.get(blockOf(row.code)) ?? [];
@@ -58,38 +65,44 @@ describe("diagnostics numbering law", () => {
         `${block}: number ${codeOf(block[0]!, numbers[0]!)} range holds a duplicate`,
       );
       for (let i = 1; i < numbers.length; i++) {
+        let expected = numbers[i - 1]! + 1;
+        while (reserved.has(codeOf(block[0]!, expected))) expected++;
         assert.equal(
           numbers[i]!,
-          numbers[i - 1]! + 1,
-          `${block}: gap between ${codeOf(block[0]!, numbers[i - 1]!)} and ${codeOf(block[0]!, numbers[i]!)} — numbers are never skipped`,
+          expected,
+          `${block}: gap between ${codeOf(block[0]!, numbers[i - 1]!)} and ${codeOf(block[0]!, numbers[i]!)} — numbers are never skipped (a skip needs a design-documented reservation, see \`reserved\`)`,
         );
       }
     }
   });
 
-  it("the next new family takes the documented next code: W0203 for warnings, E0216 for the checker", () => {
+  it("the next new family takes the documented next code: W0203 for warnings, E0218 for the checker", () => {
     // The first free slot of a block IS its documented next code; the pin
     // holds that order against accidental renumbering. W0202 went to the
     // deprecation lint (the legacy bare constructor builtins), so the
     // warning block's next family takes W0203; E0213 went to the
     // build-feature-gates family (the simd-off surface rejection), E0214
     // to the value-type placements family (the value-struct lane's refusal
-    // set) and E0215 to the fixed-array indexing family (the compile-time
-    // index law), so the checker block's next family takes E0216.
+    // set), E0215 to the fixed-array indexing family (the compile-time
+    // index law), and E0217 to the mutating-methods family (the mut-self
+    // lane's refusal set) — with E0216 reserved for the slice lane — so
+    // the checker block's next family takes E0218.
     const firstFree = (letter: string, block: string): string => {
       const used = new Set(
         DIAGNOSTIC_CODES.filter((row) => row.code.startsWith(block)).map((row) =>
           numberOf(row.code),
         ),
       );
+      const reserved =
+        block === "E02" ? new Set([216]) : new Set<number>();
       let n = 100 * Number(block[2]);
-      while (used.has(n)) n++;
+      while (used.has(n) || reserved.has(n)) n++;
       return codeOf(letter, n);
     };
     const next = [firstFree("W", "W02"), firstFree("E", "E02")];
     assert.deepEqual(
       next,
-      ["W0203", "E0216"],
+      ["W0203", "E0218"],
       "the documented next-code order must match the first free slot of each block",
     );
   });

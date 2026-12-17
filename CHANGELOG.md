@@ -7,6 +7,48 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- **mutating methods: `fn bump(mut self)` lands** — a method whose receiver
+  binding is mutable, spelled with the grammar's existing `mut` before the
+  one binding it relaxes. The callee receives a BORROWED view of the
+  caller's object: no retain at the call site, no drop in the callee, the
+  caller keeps ownership and its binding stays fully usable after every
+  call, and the mutation is visible through every alias (the documented
+  user-struct aliasing law). The receiver must be a mutable place — a
+  `let mut` binding or a field chain over one (`list.head.bump()` writes
+  the caller's field slot at its layout offset); call results, literals,
+  immutable roots and paths through call or index steps are refused. The
+  body's `self` is mutable but never moveable: field reads and writes ride
+  the ordinary field path, a mut call on `self` or a field of `self`
+  re-borrows, and every whole-binding mention is a read (`return self`
+  dups — the object gains one more owner). The RC pass gains the
+  borrowed-parameters rule (`IrLocal.borrowedRecv`, slot state
+  `"borrowed"`): the frame-end drop skips the slot, the balance verifier
+  treats a borrowed slot alive at exit as balanced, and the
+  tail-recursion pass bails on borrowed receivers (its re-binding would
+  overwrite the caller's slot) — a mut call performs the two RC
+  operations the immutable form spends (no retain at the site, no drop in
+  the callee), pinned at the IR level. Refusals live in the reserved
+  family E0217, one diagnostic per site naming its carrier and the
+  workaround: `mut self` on a trait requirement or in a trait impl (and
+  the dyn path's by-value payload forwarding has no borrowed slot), on an
+  operator-trait method (the operator laws pin by-value `self`), on an
+  enum (no payload store exists in the IR), on a value struct (the
+  borrowed-receiver convention rides the pointer ABI; a fixed array of
+  value structs as a receiver is likewise outside — the same wording);
+  non-place receivers, non-field receiver paths, method values of a mut
+  method (a closure over a copy loses the mutation), closure captures of
+  `self` (struct captures move and the borrowed slot is never consumed),
+  whole-binding assignments to `self`, and mut calls on bare type
+  parameters (a bound cannot require receiver mutability). The formatter
+  prints `mut self` back; `rho doc` and the LSP spellings carry it (the
+  resolved hover prints `mut self: <Type>`). Pinned by
+  `packages/compiler/test/mut-methods.test.ts` (the positives run
+  leak-free — `weak_upgrade` during a mut call still answers the live
+  object), every E0217 carrier to its exact message, the IR-level
+  two-fewer-RC-ops pins, the `mutself/borrowed-receiver-leakfree`
+  claimcheck probe, and `examples/75-counter.rho`. Spec §2's mut-self
+  subsection flips to LANDED (EN + zh twin), the Diagnostics table gains
+  the E0217 row in both languages, and todo row 7 checks off.
 - **spec: the data-layout trio is designed** — the three buffers-and-layout
   types now carry their laws in the spec's §2: `value struct` (a leading
   modifier on today's struct; every field non-heap, checked at the

@@ -605,6 +605,25 @@ class Parser {
     this.expect("LParen", "'('");
     while (!this.at("RParen") && !this.atEof() && !this.at("LBrace")) {
       const before = this.pos;
+      // `mut self` — the receiver-binding modifier. `mut` is the grammar's
+      // existing keyword (`let mut`, §3), spelled before the binding it
+      // relaxes; only the bare `self` binding takes it. A `mut` before a
+      // typed parameter is refused with the one legal use named, so the
+      // misplaced modifier never silently parses as an ordinary parameter.
+      let mutSelf = false;
+      let mutSpan: Span | undefined;
+      if (this.at("Mut")) {
+        const mutTok = this.advance();
+        mutSpan = mutTok.span;
+        if (this.at("Ident") && this.peek().text === "self") {
+          mutSelf = true;
+        } else {
+          this.error(
+            `'mut' on a parameter is only spelled 'mut self', the receiver of a mutating method — write 'mut self', or drop the 'mut' from '${this.peek().text ?? "?"}'`,
+            mutTok.span,
+          );
+        }
+      }
       const pName = this.expect("Ident", "parameter name");
       if (!pName) {
         while (!this.at("Comma") && !this.at("RParen") && !this.at("LBrace") && !this.atEof()) {
@@ -619,16 +638,19 @@ class Parser {
           nameSpan: pName.span,
           type: { kind: "NamedType", name: "Self", typeArgs: [], span: pName.span },
           isSelf: true,
-          span: pName.span,
+          ...(mutSelf ? { mutSelf: true } : {}),
+          span: mutSelf && mutSpan !== undefined ? mergeSpans(mutSpan, pName.span) : pName.span,
         });
       } else {
+        // A `mut` that did not land on `self` leaves the parameter ordinary;
+        // the misplaced-modifier error above already fired.
         this.expect("Colon", "':' after parameter name");
         const pType = this.parseTypeExpr();
         params.push({
           name: pName.text,
           nameSpan: pName.span,
           type: pType,
-          span: mergeSpans(pName.span, pType.span),
+          span: mutSpan !== undefined ? mergeSpans(mutSpan, pType.span) : mergeSpans(pName.span, pType.span),
         });
       }
       if (!this.eat("Comma")) {

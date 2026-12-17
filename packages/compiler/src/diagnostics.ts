@@ -248,6 +248,15 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
       "fixed-array index 3 is out of range for '[i32; 3]': valid indexes are 0..2, and the check is a compile-time law (E0215) — there is no runtime trap to recover from",
   },
   {
+    code: "E0217",
+    phase: "type checker",
+    family: "mutating methods (`mut self`)",
+    summary:
+      "the mut-self design's reserved refusals, one per site naming its carrier and the workaround: `mut self` on a trait requirement or in a trait impl (requirements cannot spell receiver mutability and the dyn path's by-value payload forwarding has no borrowed slot), on an operator-trait impl method (the operator laws pin by-value `self`), on an enum (no payload-write surface exists in the IR), or on a value struct (the borrowed-receiver convention rides the pointer ABI and an inline group of scalars has no pointer); a mut call whose receiver is not a mutable place (a `let mut` binding or a field chain over one) — call results and literals, immutable roots, and paths through call or index steps; a method value of a mut method (a closure over a copy — the mutation would be lost); a closure capture of `self` in a mut body (struct captures move and the borrowed slot is never consumed); a whole-binding assignment to `self` inside a mut body (the borrowed view is never moveable); and a mut call on a bare type parameter (a bound cannot require receiver mutability)",
+    example:
+      "receiver of a mut call must be a mutable place: 'c' is immutable, and the method writes through the caller's object — change its declaration to 'let mut c'",
+  },
+  {
     code: "E0900",
     phase: "emit",
     family: "RC balance tripwire",
