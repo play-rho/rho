@@ -53,7 +53,7 @@
 // Deterministic behavior: every function is a pure function of its input;
 // no function traps; the same input always yields the same value, text or
 // error.
-// version: 1.0.0
+// version: 1.1.0
 
 // ---------------------------------------------------------------- types --
 

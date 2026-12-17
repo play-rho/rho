@@ -116,7 +116,7 @@
 // the same bytes always yield the same image, bytes or error; no input
 // traps, and every run is leak-free (the test drivers end at zero live
 // objects).
-// version: 1.0.0
+// version: 1.0.1
 
 import "bytesio.rho";
 import "hash.rho";

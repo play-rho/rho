@@ -56,7 +56,7 @@
 // has none). NaN results follow IEEE 754: ln(-x) is NaN, sqrt(-x) is NaN,
 // asin/acos of |x| > 1 are NaN, log(0) is -inf, 0^negative is +inf
 // (with the signed-zero laws of the IEEE pow special-cases table).
-// version: 1.1.0
+// version: 1.2.0
 
 // ------------------------------------------------------- bit plumbing --
 

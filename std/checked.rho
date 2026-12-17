@@ -32,7 +32,7 @@
 // Byte arithmetic stays as-is (silent wrap): these are the demanding-code
 // forms for the wide integers.
 //
-// version: 1.1.0
+// version: 1.2.0
 
 /// a + b as Option[i32]: None when the sum leaves the i32 range.
 pub fn add(a: i32, b: i32) -> Option[i32] {
