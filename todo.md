@@ -192,10 +192,10 @@ One defined table, documented, with a round-trip test per cell.
   boolean; the unit type to `undefined`. `char` maps either to its code point or to a
   one-character string, by configuration.
   *(done — every boundary scalar round-trips in Node and Chrome (`tools/reliability.test.mjs`, `tools/browser-contract.test.mjs`); `char` maps to its code point with `[web.chars]` selecting the one-character string form.)*
-- [ ] **64-bit integers.** `i64` maps to `bigint` by default (exact), with opt-in alternatives:
+- [x] **64-bit integers.** `i64` maps to `bigint` by default (exact), with opt-in alternatives:
   a number, checked or wrapping, and a pair of 32-bit halves. Bulk data maps through
   `BigInt64Array`. Measure conversion cost per engine before fixing the default.
-  *(partial — `i64` crosses as exact `bigint` in the glue; the opt-in number/halves alternatives and the per-engine conversion-cost measurement remain.)*
+  *(measured and fixed 2026-12-17 — the glue passes `bigint` straight through, so bigint-by-default adds zero conversion at the boundary, while a number default would pay one per call (`BigInt(x)` ~20 ns/call on JSC, `Number(y)` 4–9 ns on V8; contended-machine PROVISIONAL ratios in `lab/notes/i64ts-findings.md`) and imports a rounding bug class above 2^53: the opt-in alternatives are DECLINED by the measured decision, not pending — the recipe (`BigInt(x)` in; guarded `Number(y)` out) replaces them, documented on the interop page in EN and zh, and the strict-tsc law — bigint end-to-end, a `number` argument a tsc error, `Array[i64]` as `bigint[] | BigInt64Array` in and `BigInt64Array` out, the extern direction bigint both ways — is pinned in `packages/cli/test/lib-build.test.mjs`. Bulk data already maps through `BigInt64Array`.)*
 - [x] **Strings.** UTF-8 inside rho, UTF-16 outside, with one defined rule for unpaired
   surrogates and invalid bytes: replace or reject, never silently corrupt.
   *(done — UTF-8 in, UTF-16 out; invalid bytes decode to U+FFFD per the stated non-fatal law and malformed boundary input is rejected by the validator (`tools/boundary-fuzz.test.mjs` over the full seed range).)*
@@ -1073,7 +1073,7 @@ Each is the project owner's call. The preference shown is a proposal.
 | Question | Options | Proposed preference |
 | --- | --- | --- |
 | Boundary format | rho's own thin ABI with generated glue; or WIT and the component model with its JavaScript tooling | Own thin ABI first: full control over zero-copy views and handles, no added runtime. Design it so a WIT layer can be added later |
-| 64-bit integers in JavaScript | `bigint`; number; pair of halves | `bigint` by default, after measuring conversion cost per engine |
+| 64-bit integers in JavaScript | `bigint`; number; pair of halves | `bigint` by default, after measuring conversion cost per engine *(measured 2026-12-17: the straight-through bigint boundary adds no conversion, number-by-default pays one per call and loses exactness above 2^53 — `lab/notes/i64ts-findings.md`)* |
 | `Option` and `Result` at the boundary | `null` or `undefined`; throw or return | `undefined` and throw, both configurable per package |
 | Overflow | Silent wrap (today); checked by default; checked in debug builds only | Keep wrap as the default, add explicit forms, trap in debug builds |
 | Value types | Inline small structs; or keep every struct on the heap | Inline: it is what makes pixel and vector work competitive |

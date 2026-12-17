@@ -420,4 +420,182 @@ describe("rho build --lib", () => {
       assert.match(run.stdout, /setPin=5 pulse=42 readChannel=42 scale=30 smooth=2 live=0 0/);
     });
   });
+
+  it("i64 types as bigint end-to-end: strict tsc passes BigInt in and reads a bigint back, an Array[i64] crosses as BigInt64Array, and the extern direction hands the host bigints", async () => {
+    await inScratch(async (dir) => {
+      // One library carrying every i64 surface the boundary maps: a scalar
+      // parameter and result, the identity for the exact-extremes round
+      // trip, an Array[i64] parameter and result, and an extern whose i64s
+      // cross back through the host.
+      writeFileSync(
+        join(dir, "wide.rho"),
+        [
+          "pub fn pulse(width: i64) -> i64 {",
+          "  width * 2",
+          "}",
+          "",
+          "pub fn echo64(v: i64) -> i64 {",
+          "  v",
+          "}",
+          "",
+          "pub fn evens(xs: Array[i64]) -> Array[i64] {",
+          "  let out: Array[i64] = Array.new();",
+          "  let mut i = 0;",
+          "  while i < xs.len() {",
+          "    let v = xs.get(i);",
+          "    if v % 2 == 0 {",
+          "      out.push(v);",
+          "    }",
+          "    i += 1;",
+          "  }",
+          "  out",
+          "}",
+          "",
+          'extern "host" fn tick(t: i64) -> i64;',
+          "",
+          "pub fn tickTwice(t: i64) -> i64 {",
+          "  tick(tick(t))",
+          "}",
+          "",
+        ].join("\n"),
+      );
+      const build = rhoIn(dir, "build", "--lib", "wide.rho", "--out", "wide-dist");
+      assert.equal(build.status, 0, build.stderr);
+      // The declarations spell bigint for every i64 cell — scalar, array
+      // element, and the extern both directions — never number.
+      const dts = readFileSync(join(dir, "wide-dist", "wide.d.ts"), "utf8");
+      assert.match(dts, /pulse\(width: bigint\): bigint;/);
+      assert.match(dts, /echo64\(v: bigint\): bigint;/);
+      assert.match(dts, /evens\(xs: bigint\[\] \| BigInt64Array\): BigInt64Array;/, "the Array[i64] union on the parameter, the exact class on the result");
+      assert.match(dts, /"tick"\(t: bigint\): bigint;/, "the extern's i64s spell bigint on the import side too");
+
+      // The positive consumer: ONE strict TypeScript source passing BigInt
+      // in, reading bigints back, typing the extern host object from the
+      // generated interface.
+      writeFileSync(
+        join(dir, "app.mts"),
+        [
+          "// Consumes one rho library: every i64 surface types as bigint.",
+          'import loadWide, { type WideRhoModule, type WideRhoImports } from "./wide-dist/wide.js";',
+          "",
+          "const imports: WideRhoImports = {",
+          "  host: {",
+          "    // The extern's i64s are bigints: the host receives one and returns one.",
+          "    tick: (t) => t + 1n,",
+          "  },",
+          "};",
+          "// The default export reads the sibling wasm; options carry the host imports.",
+          "const m: WideRhoModule = await loadWide({ imports });",
+          "",
+          "// Scalars: a bigint goes in, a bigint comes back — at the extremes too.",
+          "const doubled: bigint = m.pulse(21n);",
+          "const lo: bigint = m.echo64(-(2n ** 63n));",
+          "const hi: bigint = m.echo64(2n ** 63n - 1n);",
+          "",
+          "// Array[i64]: the parameter takes the plain array or the exact class;",
+          "// the result is the BigInt64Array the d.ts spells.",
+          "const picked: BigInt64Array = m.evens(new BigInt64Array([1n, 2n, 3n, 4n]));",
+          "const pickedPlain: BigInt64Array = m.evens([10n, 15n, 20n]);",
+          "",
+          "// The extern direction at runtime: the host saw a BigInt, answered a BigInt.",
+          "const ticked: bigint = m.tickTwice(40n);",
+          "",
+          "if (doubled !== 42n || lo !== -(2n ** 63n) || hi !== 2n ** 63n - 1n) {",
+          "  throw new Error(`scalar round-trip wrong: ${doubled} ${lo} ${hi}`);",
+          "}",
+          "if (!(picked instanceof BigInt64Array) || picked[0] !== 2n || picked[1] !== 4n) {",
+          '  throw new Error("the Array[i64] result is not the BigInt64Array the d.ts spells");',
+          "}",
+          "if (pickedPlain[0] !== 10n || pickedPlain[1] !== 20n) {",
+          '  throw new Error("the plain bigint[] parameter path is wrong");',
+          "}",
+          "if (ticked !== 42n) {",
+          "  throw new Error(`extern round-trip wrong: ${ticked}`);",
+          "}",
+          "console.log(`wide ok: pulse=${doubled} lo=${lo} hi=${hi} evens=${picked[0]},${picked[1]} plain=${pickedPlain[0]} tick=${ticked} live=${m.liveObjects()}`);",
+          "",
+        ].join("\n"),
+      );
+      const typesRoots = join(ROOT, "node_modules", "@types");
+      writeFileSync(
+        join(dir, "tsconfig.json"),
+        JSON.stringify(
+          {
+            compilerOptions: {
+              target: "ES2022",
+              module: "NodeNext",
+              moduleResolution: "NodeNext",
+              noEmit: true,
+              strict: true,
+              types: ["node"],
+              typeRoots: [typesRoots],
+            },
+            include: ["app.mts"],
+          },
+          null,
+          2,
+        ),
+      );
+      const tscBin = join(ROOT, "node_modules", ".bin", "tsc");
+      if (!existsSync(tscBin)) {
+        // typescript is a workspace dev dependency; without it the artifact
+        // assertions above still pin the declaration law.
+        return;
+      }
+      const checked = spawnSync(tscBin, ["-p", "."], { encoding: "utf8", cwd: dir });
+      assert.equal(
+        checked.status,
+        0,
+        `tsc --strict rejected the bigint app:\n${checked.stdout}\n${checked.stderr}`,
+      );
+      // And the app runs: every cell round-trips, the heap stays clean.
+      const run = spawnSync(process.execPath, [join(dir, "app.mts")], { encoding: "utf8", cwd: dir });
+      assert.equal(run.status, 0, `the bigint app failed:\n${run.stderr}`);
+      assert.match(run.stdout, /wide ok: pulse=42 lo=-9223372036854775808 hi=9223372036854775807 evens=2,4 plain=10 tick=42 live=0/);
+
+      // The negative: a number where the boundary says bigint cannot compile —
+      // on an export call, and on the extern host object the same way.
+      writeFileSync(
+        join(dir, "bad.mts"),
+        [
+          '// Every line below must be a tsc error: i64 is bigint, never number.',
+          'import loadWide, { type WideRhoImports } from "./wide-dist/wide.js";',
+          "",
+          "const m = await loadWide();",
+          "m.pulse(21);",
+          "",
+          "const badImports: WideRhoImports = {",
+          "  host: { tick: () => 7 },",
+          "};",
+          "export { badImports };",
+          "",
+        ].join("\n"),
+      );
+      writeFileSync(
+        join(dir, "tsconfig.bad.json"),
+        JSON.stringify(
+          {
+            compilerOptions: {
+              target: "ES2022",
+              module: "NodeNext",
+              moduleResolution: "NodeNext",
+              noEmit: true,
+              strict: true,
+              types: ["node"],
+              typeRoots: [typesRoots],
+            },
+            include: ["bad.mts"],
+          },
+          null,
+          2,
+        ),
+      );
+      const rejected = spawnSync(tscBin, ["-p", "tsconfig.bad.json"], { encoding: "utf8", cwd: dir });
+      assert.notEqual(rejected.status, 0, "tsc must reject a number argument on an i64 parameter");
+      const tscOut = `${rejected.stdout}\n${rejected.stderr}`;
+      assert.match(tscOut, /TS2345.*number.*not assignable.*bigint/, "the export call: number is not a bigint");
+      assert.match(tscOut, /TS2322.*number.*not assignable.*bigint/, "the extern host object is checked the same way");
+      assert.match(tscOut, /bigint/, "the errors name the expected bigint type");
+    });
+  });
 });
