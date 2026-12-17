@@ -6061,18 +6061,24 @@ class Lowerer {
       return;
     }
     const fields: IrFieldInit[] = [];
-    // Provided fields by name, first occurrence winning (a duplicate is
-    // already a checker error): one scan here instead of a rescan of the
-    // written list per layout field, which made wide literals O(F^2).
-    const providedBy = new Map<string, (typeof expr.fields)[number]>();
+    // The listed inits evaluate in WRITTEN order — the spec's law, the same
+    // order call arguments and collection elements evaluate — so a literal
+    // with side-carrying inits observes its own spelling, not the struct's
+    // field layout. (First occurrence wins; a duplicate name is already a
+    // checker error.) Each init lands in a temp first, and the layout-ordered
+    // fields array is assembled afterwards: allocStruct addresses every slot
+    // by offset, so the array's order carries no evaluation meaning.
+    const tempsByName = new Map<string, IrLocal>();
+    const evaluated = new Set<string>();
     for (const field of expr.fields) {
-      if (!providedBy.has(field.name)) providedBy.set(field.name, field);
+      if (evaluated.has(field.name)) continue;
+      evaluated.add(field.name);
+      const temp = this.evalToTemp(field.value, `field.${field.name}`);
+      if (temp !== undefined) tempsByName.set(field.name, temp);
     }
     for (const defField of type.def.fields) {
       if (defField.size === 0) continue;
-      const provided = providedBy.get(defField.name);
-      if (provided === undefined) continue;
-      const temp = this.evalToTemp(provided.value, `field.${defField.name}`);
+      const temp = tempsByName.get(defField.name);
       if (temp === undefined) continue;
       fields.push({
         offset: defField.offset,
@@ -6088,7 +6094,7 @@ class Lowerer {
       const baseTemp = this.evalToTemp(expr.base, "updBase");
       for (const defField of type.def.fields) {
         if (defField.size === 0) continue;
-        if (providedBy.has(defField.name)) continue;
+        if (evaluated.has(defField.name)) continue;
         const wasm = wasmOf(defField.type);
         if (wasm === "none") continue;
         if (baseTemp === undefined) continue; // error recovery: slot stays zeroed

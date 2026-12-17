@@ -70,8 +70,10 @@ fn main() -> i32 {
   let updated = P { y: 40, ..base };
   let a = hit.unwrapOr(0);
   let b = hit.map(fn(v: i32) -> i32 { v + 1 }).unwrapOr(0);
+  let r = Result::Ok(20);
+  let re = r.mapErr(fn(e: i32) -> i32 { e + 1 });
   let _ = updated;
-  a + b
+  a + b + re.unwrapOr(0)
 }
 `;
 
@@ -157,5 +159,68 @@ describe("Option/Result methods and struct update in the editor", () => {
     assert.ok(rename !== null && rename.documentChanges !== undefined, "rename answered");
     const edits = rename.documentChanges!.find((group) => group.textDocument.uri === URI)?.edits ?? [];
     assert.equal(edits.length, highlights.length, "rename covers exactly the highlighted uses");
+  });
+
+  it("signature help names the function shapes inside map( and mapErr(", () => {
+    const h = createHarness();
+    h.notify("textDocument/didOpen", {
+      textDocument: { uri: URI, languageId: "rho", version: 1, text: SOURCE },
+    });
+    // The caret inside `hit.map(` — the Option receiver's map, whose
+    // parameter is the one-parameter function the checker will demand.
+    const at = SOURCE.indexOf("hit.map(") + "hit.map(".length;
+    const lines = SOURCE.slice(0, at).split("\n");
+    const help = h.request("textDocument/signatureHelp", {
+      textDocument: { uri: URI },
+      position: { line: lines.length - 1, character: lines[lines.length - 1]!.length },
+    }).result as {
+      signatures?: Array<{ label: string }>;
+      activeSignature?: number;
+    } | null;
+    assert.ok(help !== null && help.signatures !== undefined && help.signatures.length > 0, "map( answered");
+    assert.match(help.signatures![0]!.label, /fn map\(f: fn\(T\) -> R\) -> Option\[R\]/);
+
+    // The caret inside `r.mapErr(` — Result's word, naming fn(E) -> F.
+    const atErr = SOURCE.indexOf("r.mapErr(") + "r.mapErr(".length;
+    const linesErr = SOURCE.slice(0, atErr).split("\n");
+    const helpErr = h.request("textDocument/signatureHelp", {
+      textDocument: { uri: URI },
+      position: { line: linesErr.length - 1, character: linesErr[linesErr.length - 1]!.length },
+    }).result as {
+      signatures?: Array<{ label: string }>;
+      activeSignature?: number;
+    } | null;
+    assert.ok(helpErr !== null && helpErr.signatures !== undefined && helpErr.signatures.length > 0, "mapErr( answered");
+    assert.match(helpErr.signatures![0]!.label, /fn mapErr\(f: fn\(E\) -> F\) -> Result\[T, F\]/);
+  });
+
+  it("completes the Result method surface on a Result receiver", () => {
+    const h = createHarness();
+    h.notify("textDocument/didOpen", {
+      textDocument: { uri: URI, languageId: "rho", version: 1, text: SOURCE },
+    });
+    // The caret right after `r.` — the Result receiver's member position.
+    const at = SOURCE.indexOf("let re = r.") + "let re = r.".length;
+    const lines = SOURCE.slice(0, at).split("\n");
+    const completions = h.request("textDocument/completion", {
+      textDocument: { uri: URI },
+      position: { line: lines.length - 1, character: lines[lines.length - 1]!.length },
+    }).result as unknown as Array<{ label: string; detail?: string }>;
+    const labels = completions.map((c) => c.label);
+    for (const want of ["isOk", "isErr", "unwrapOr", "map", "mapErr", "andThen"]) {
+      assert.ok(labels.includes(want), `expected '${want}' in the Result completions, got: ${labels.join(", ")}`);
+    }
+    // mapErr is Result's word only: it must not appear on the Option
+    // receiver's completion list (the checker refuses it there too).
+    const optionAt = SOURCE.indexOf("let a = hit.") + "let a = hit.".length;
+    const optionLines = SOURCE.slice(0, optionAt).split("\n");
+    const optionCompletions = h.request("textDocument/completion", {
+      textDocument: { uri: URI },
+      position: { line: optionLines.length - 1, character: optionLines[optionLines.length - 1]!.length },
+    }).result as unknown as Array<{ label: string }>;
+    assert.ok(
+      !optionCompletions.map((c) => c.label).includes("mapErr"),
+      "mapErr must not complete on an Option receiver",
+    );
   });
 });

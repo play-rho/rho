@@ -1288,3 +1288,207 @@ pub fn six() -> i32 { 6 }`,
     assert.equal(value, 11);
   });
 });
+
+describe("multi-file: bare ctors — shadow, value, and nested-payload edges", () => {
+  it("user variants named Ok and Some in TWO foreign units leave every root bare ctor by expected type", async () => {
+    // The gate is `entries.some(e => variantVisibleInModule(e.def))` over
+    // the ONE flat bare-name table: a foreign user enum's Ok/Some entries
+    // sit in the index, but they are visible only in their OWN module. The
+    // unpinned shape was the second foreign unit: with `Ok` shadowing in
+    // a.rho and `Some` in b.rho, the root's four bare spellings must all
+    // resolve through the builtins' expected-type path — and inside each
+    // owning module the user variant keeps winning (the Answer test pinned
+    // that face for one module; these are the Result-twin and the
+    // two-at-once shape).
+    const { value, live } = await runProject(
+      `
+      import "a.rho";
+      import "b.rho";
+      fn main() -> i32 {
+        let r: Result[i32, string] = Ok(5);
+        let o: Option[char] = Some('z');
+        let x = match r { Ok(v) => v, Err(_) => -1 };
+        let y = match o { Some(c) => c as i32, None => -1 };
+        let q = match a::pick() { a::Verdict::Ok(n) => n, a::Verdict::Bad => 0 };
+        let w = match b::maybe() { b::Cell::Some(c) => c as i32, b::Cell::None => 0 };
+        x + y + q + w
+      }
+      `,
+      {
+        "a.rho": `
+        pub enum Verdict { Ok(i32), Bad }
+        pub fn pick() -> Verdict {
+          // Bare inside the owning module: the user enum's Ok wins over the
+          // built-in Result constructor by the module-scoped shadow law.
+          Ok(7)
+        }
+        `,
+        "b.rho": `
+        pub enum Cell { Some(char), None }
+        pub fn maybe() -> Cell {
+          Some('q')
+        }
+        `,
+      },
+    );
+    // 5 + 122 + 7 + 113.
+    assert.equal(value, 247);
+    assert.equal(live, 0);
+  });
+
+  it("`Some` as a pattern, as a call, and as a bare fn VALUE in one program", async () => {
+    // A payload-carrying variant has no value spelling: the bare NAME in
+    // value position is `undefined variable 'Some'`, while the CALL and the
+    // PATTERN in the same program keep resolving by expected type. (Before
+    // the ctor-resolution gate this tri failed at the call; the value face
+    // was never pinned.)
+    expectProjectError(
+      `
+      fn main() -> i32 {
+        let o: Option[i32] = Some(3);
+        let n = match o { Some(v) => v, None => 0 };
+        let f = Some;
+        f(1) + n
+      }
+      `,
+      {},
+      "undefined variable 'Some'",
+    );
+    // The same three positions minus the value: everything resolves.
+    const { value, live } = await runProject(
+      `
+      fn main() -> i32 {
+        let o: Option[i32] = Some(3);
+        let n = match o { Some(v) => v, None => 0 };
+        n * 10
+      }
+      `,
+      {},
+    );
+    assert.equal(value, 30);
+    assert.equal(live, 0);
+  });
+
+  it("a local fn named Some wins the calls; Option's patterns and qualified spelling keep working", async () => {
+    // The shadow order's other corner, same file: `functions.has(name)`
+    // short-circuits the builtin gate, so `Some(...)` CALLS go to the user
+    // fn (even under an Option expectation — the honest escape is the
+    // qualified `Option::Some`), while PATTERN matching never consults the
+    // fn table and keeps binding Option's variant.
+    const { value, live } = await runProject(
+      `
+      fn Some(x: i32) -> i32 { x * 2 }
+      fn main() -> i32 {
+        let a = Some(3);
+        let m: Map[string, i32] = Map.new();
+        m.set("k", 5);
+        let b = match m.get("k") { Some(v) => v, None => 0 };
+        let c: Option[i32] = Option::Some(4);
+        a + b + c.unwrapOr(0)
+      }
+      `,
+      {},
+    );
+    assert.equal(value, 15);
+    assert.equal(live, 0);
+    // The annotation form under the shadow: the fn wins the call, and the
+    // refusal speaks in the caller's types (the qualified spelling above is
+    // the escape hatch).
+    expectProjectError(
+      `
+      fn Some(x: i32) -> i32 { x * 2 }
+      fn main() -> i32 {
+        let e: Option[i32] = Some(3);
+        e.unwrapOr(0)
+      }
+      `,
+      {},
+      "expected 'Option[i32]', found 'i32'",
+    );
+  });
+
+  it("bare ctors inside array literals resolve across units", async () => {
+    // Array literal elements carry the expectation downward (`Array[Option[i32]]`
+    // types every slot), and the foreign unit's Option[string] struct field
+    // sits in the shared bare-name index the whole time — the root's literal
+    // elements must still resolve by the root's own expected payload.
+    const { value, live } = await runProject(
+      `
+      import "h.rho";
+      fn main() -> i32 {
+        let xs: Array[Option[i32]] = [Some(1), None, Some(3)];
+        let mut acc = 0;
+        for x in xs { acc += x.unwrapOr(0); }
+        let raw: Array[Option[i32]] = [None, Some(9)];
+        let s = h::Slot { tag: Some("hello") };
+        acc + raw.get(1).unwrapOr(0) + match s.tag { Some(t) => t.charsCount(), None => 0 }
+      }
+      `,
+      {
+        "h.rho": `
+        pub struct Slot { tag: Option[string] }
+        `,
+      },
+    );
+    assert.equal(value, 18);
+    assert.equal(live, 0);
+  });
+
+  it("Option inside Result inside Option: nested payloads resolve across units", async () => {
+    // The mine the flat bare-name table sat on: every nested instantiation
+    // here is created at fn-signature time (never in the index), the root
+    // flattens Option[Result[i32, string]] with bare Some/Ok/Err/None at
+    // every level, a foreign fn passes a Result[Option[i32], string] through,
+    // and the root builds a foreign struct literal whose field payload is
+    // the foreign unit's own Option[Point] instantiation.
+    const { value, live } = await runProject(
+      `
+      import "h.rho";
+      fn flatten(r: Option[Result[i32, string]]) -> i32 {
+        match r { Some(Ok(v)) => v, Some(Err(_)) => -1, None => -2 }
+      }
+      fn main() -> i32 {
+        let s = h::Slot { tag: Some(h::Point { x: 4, y: 5 }) };
+        let a = match s.tag { Some(p) => p.x + p.y, None => -1 };
+        let b = flatten(Some(Ok(7)));
+        let c = flatten(Some(Err("e")));
+        let d = flatten(None);
+        let deep = h::wrap(Ok(Some(3)));
+        let e = match deep { Ok(Some(v)) => v, _ => -3 };
+        a * 1000 + b * 100 + c + d + e * 10
+      }
+      `,
+      {
+        "h.rho": `
+        pub struct Point { x: i32, y: i32 }
+        pub struct Slot { tag: Option[Point] }
+        pub fn wrap(r: Result[Option[i32], string]) -> Result[Option[i32], string] { r }
+        `,
+      },
+    );
+    // 9*1000 + 7*100 + (-1) + (-2) + 3*10.
+    assert.equal(value, 9727);
+    assert.equal(live, 0);
+    // And not a single diagnostic: the old gate failed this family at
+    // compile time, so the absence of errors is the pin.
+    const checked = checkProject(
+      `
+      import "h.rho";
+      fn flatten(r: Option[Result[i32, string]]) -> i32 {
+        match r { Some(Ok(v)) => v, Some(Err(_)) => -1, None => -2 }
+      }
+      fn main() -> i32 {
+        let deep = h::wrap(Ok(Some(3)));
+        match deep { Ok(Some(v)) => v, _ => -3 }
+      }
+      `,
+      { resolve: files({
+        "h.rho": `
+        pub struct Point { x: i32, y: i32 }
+        pub fn wrap(r: Result[Option[i32], string]) -> Result[Option[i32], string] { r }
+        `,
+      }) },
+    );
+    assert.deepEqual(checked.check.diagnostics, []);
+  });
+});

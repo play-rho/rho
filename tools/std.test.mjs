@@ -1994,6 +1994,31 @@ describe("std/math", () => {
     }
     console.log("---- std/math grid vs host libm ----\n" + report);
   });
+
+  it("pins the named constants bit-for-bit, with the header's identity laws", async () => {
+    // std/math's header states the laws: pi is the correctly rounded double
+    // (bit-equal to acos(-1.0), which the module computes itself) and e is
+    // its own exact decimal literal. Until now the only pins lived in
+    // .probe/claimcheck.mjs — a drifted literal would pass every suite.
+    // The f32 narrowing of the pi double is the nearest f32 (0x40490FDB).
+    const src = `import "../math.rho";
+
+fn main() -> i32 {
+  println(math::pi().toBits());
+  println(math::acos(-1.0).toBits());
+  println(math::e().toBits());
+  println((math::pi() as f32).toBits());
+  0
+}
+`;
+    const out = await runDriver(src, join(testsDir, "math_constants.rho"));
+    assert.deepEqual(out.split("\n").filter((l) => l !== ""), [
+      "4614256656552045848", // pi: 0x400921FB54442D18
+      "4614256656552045848", // acos(-1.0): bit-identical, the header's identity
+      "4613303445314885481", // e: 0x4005BF0A8B145769
+      "1078530011", // pi narrowed to f32: 0x40490FDB
+    ]);
+  });
 });
 
 // ============================== second batch ==============================

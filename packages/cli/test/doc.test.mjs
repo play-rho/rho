@@ -530,11 +530,15 @@ describe("rho doc --builtins", () => {
         assert.ok(out.includes(method.documentation), `missing documentation of ${surface.type}.${method.name}`);
       }
     }
-    // Option and Result carry no methods: their whole story is the type
-    // entries (the builtin enums used through match), so no method group
-    // may claim them.
-    assert.ok(!out.includes("Option methods"), out);
-    assert.ok(!out.includes("Result methods"), out);
+    // Option and Result carry their own method tables beside the
+    // match/? vocabulary (isSome/isNone/isOk/isErr, unwrapOr, map/mapErr/
+    // andThen): the surfaces above are iterated generically, so pin the two
+    // enums' sections by name — removing either from the doc table must
+    // fail here, not silently shrink the loop.
+    assert.ok(out.includes("### `Option`"), out.slice(0, 400));
+    assert.ok(out.includes("### `Result`"), out.slice(0, 400));
+    assert.ok(out.includes("fn isSome() -> bool"), "the Option table's tag reads must render");
+    assert.ok(out.includes("fn mapErr(f: fn(E) -> F) -> Result[T, F]"), "the Result table's mapErr must render");
     // Determinism.
     const again = rho("doc", "--builtins");
     assert.equal(again.stdout, out, "two --builtins runs must be byte-identical");

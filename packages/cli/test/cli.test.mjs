@@ -477,6 +477,57 @@ describe("rho CLI", () => {
       assert.equal(rho("run", unit, "--wasmtime").status, 0);
     }));
 
+  it("run: a Result main's Ok relays the payload exactly like the value main", () =>
+    inScratch((dir) => {
+      const file = join(dir, "ok.rho");
+      writeFileSync(file, "fn main() -> Result[i64, string] {\n  if 2 > 1 { Ok(7) } else { Err(\"bad\") }\n}\n");
+      const result = rho("run", file);
+      // The spec's Ok arm: "exactly what a `v`-typed main would have done —
+      // a quiet run echoes `v` on stdout and an integer `v` is the exit
+      // status truncated to the low byte". The i64 value echoes; the status
+      // is its low byte.
+      assert.equal(result.status, 7, `stderr: ${result.stderr}`);
+      assert.equal(result.stdout, "7\n");
+      assert.equal(result.stderr, "");
+    }));
+
+  it("run: a Result main's Err prints the module's one line and exits 1", () =>
+    inScratch((dir) => {
+      const file = join(dir, "err.rho");
+      writeFileSync(
+        file,
+        'fn work(n: i64) -> Result[i64, string] {\n  if n > 0 { Ok(n) } else { Err("n must be positive") }\n}\nfn main() -> Result[i64, string] {\n  work(-5)?;\n  Ok(0)\n}\n',
+      );
+      const result = rho("run", file);
+      // The host adds nothing: the module printed the pointed line itself
+      // (stderr, stdout untouched), and the host exits 1.
+      assert.equal(result.status, 1, `stdout: ${result.stdout}`);
+      assert.equal(result.stderr, `error: n must be positive at ${file}:5:3\n`);
+      assert.equal(result.stdout, "");
+    }));
+
+  it("run --wasmtime: a Result Ok relays the status, a Result Err fails nonzero", { skip: hasWasmtime ? false : "wasmtime is not on PATH" }, () =>
+    inScratch((dir) => {
+      const ok = join(dir, "ok.rho");
+      writeFileSync(ok, "fn main() -> Result[i64, string] {\n  Ok(7)\n}\n");
+      const okResult = rho("run", ok, "--wasmtime");
+      // wasmtime runs the module as a WASI command through `_start`: the
+      // Ok value rides proc_exit, nothing prints.
+      assert.equal(okResult.status, 7, `stderr: ${okResult.stderr}`);
+      assert.equal(okResult.stdout, "");
+
+      const err = join(dir, "err.rho");
+      writeFileSync(err, "fn main() -> Result[unit, string] {\n  Err(\"no input\")\n}\n");
+      const errResult = rho("run", err, "--wasmtime");
+      // The spec's Err arm under wasmtime: "through wasmtime the trap
+      // reports nonzero as well". The module's own stderr line survives
+      // wasmtime's fd_write wiring (the file names the path rho compiled);
+      // the crash report is wasmtime's.
+      assert.notEqual(errResult.status, 0, "the Err must end the run with a failure status");
+      assert.match(errResult.stderr, /^error: no input at .*err\.rho:2:3$/m);
+      assert.match(errResult.stderr, /wasm trap/, "wasmtime's own crash report follows");
+    }));
+
   it("run --wasmtime: runs the same module through wasmtime and leaves no temporary file", { skip: hasWasmtime ? false : "wasmtime is not on PATH" }, () => {
     // The leftover check runs in a PRIVATE tmpdir handed to the child through
     // TMPDIR (os.tmpdir() honors it): the shared system tmpdir is raced by
