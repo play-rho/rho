@@ -54,7 +54,7 @@
  */
 
 import { IrFunc, IrInstr, IrModule } from "./ir.js";
-import { writerOf, walkInstrs, scalarKind } from "./irwalk.js";
+import { writerOf, walkInstrs, scalarKind, collectWrites } from "./irwalk.js";
 
 /** Element-get base names the body's calls may have. */
 const GET_BASES: ReadonlySet<string> = new Set([
@@ -79,6 +79,12 @@ const MAX_UNROLLS_PER_FUNC = 8;
 
 /** Smallest body (past the counter's step) worth doubling. */
 const MIN_BODY = 4;
+
+/** Largest trip count the full unroll accepts (module-bytes guard). */
+const MAX_FULL_TRIP = 64;
+
+/** Largest straight-line body the full unroll may emit, in IR instructions. */
+const MAX_FULL_INSTRS = 512;
 
 export function unrollCountingLoops(module: IrModule): void {
   for (const fn of module.funcs) {
@@ -149,33 +155,100 @@ function rewriteFunc(fn: IrFunc): void {
   const jobs: Job[] = [];
   let unrolled = 0;
 
-  walkInstrs(fn.body, (instr, list) => {
-    if (instr.k !== "while") return;
-    if (unrolled >= MAX_UNROLLS_PER_FUNC) return;
-    const loop = instr;
-
-    // -- condition shape: exactly `k < n` over three instructions, the bound --
-    //    a plain load of a local that is not the counter.
-    const cond = loop.condInstrs;
-    if (
-      cond.length !== 3 ||
-      cond[0]!.k !== "loadLocal" ||
-      cond[1]!.k !== "loadLocal" ||
-      cond[2]!.k !== "binop" ||
-      cond[2]!.op !== "lt" ||
-      cond[2]!.wasm !== "i32" ||
-      cond[2]!.lhs !== cond[0]!.dst ||
-      cond[2]!.rhs !== cond[1]!.dst
-    ) {
-      return;
+  /**
+   * Does `producer`'s write of its local execute before `loop` (which sits at
+   * `loopPos` in `list`)? The answer needs the loop's ancestor chain: a write
+   * in the loop's own list precedes it iff its index is smaller; a write in
+   * an ancestor list precedes it iff its index is smaller than the container
+   * position the chain descends through (flat siblings of a container run
+   * before it, under the same guard); a write anywhere else — a sibling
+   * branch, a deeper nest — may never execute before the loop, so the answer
+   * is no. `path` holds the ancestor chain the collection walk below built:
+   * one entry per container descended through, innermost last, each naming
+   * the parent list and the container's index in it.
+   */
+  const writePrecedesLoop = (
+    producer: { instr: IrInstr; list: IrInstr[] },
+    list: IrInstr[],
+    loopPos: number,
+    path: { list: IrInstr[]; containerIndex: number }[],
+  ): boolean => {
+    let levelList: IrInstr[] = list;
+    let levelPos = loopPos;
+    for (let t = path.length - 1; ; t--) {
+      if (producer.list === levelList) {
+        const w = levelList.indexOf(producer.instr);
+        return w >= 0 && w < levelPos;
+      }
+      if (t < 0) return false;
+      const entry = path[t]!;
+      levelList = entry.list;
+      levelPos = entry.containerIndex;
     }
-    const k = cond[0]!.src;
-    const n = cond[1]!.src;
-    if (n === k) return;
-    if (fn.locals[n] === undefined || fn.locals[n]!.heap || fn.locals[n]!.wasm !== "i32") return;
+  };
+
+  // The job-collection walk carries the container path (unlike walkInstrs,
+  // which hands the visitor only the immediate list): the full unroll's
+  // bound-position proof climbs it. Driven by an explicit stack like the
+  // other walks (bounds.ts's WalkFrame, hoist.ts's, rc.ts's): a lowered match
+  // nests one `if` per arm, and the recursive form threw RangeError past
+  // ~6500 arms. Every `path.push` pairs with one restore sentinel pushed
+  // after the container's child frames, so while a visit runs the path holds
+  // exactly its ancestor chain and is restored afterward.
+  const visitLoop = (loop: Extract<IrInstr, { k: "while" }>, list: IrInstr[], loopPos: number) => {
+    if (unrolled >= MAX_UNROLLS_PER_FUNC) return;
+
+    // -- condition shape: exactly `k < bound` over plain loads. The bound is
+    //    either a plain load of a local that is not the counter (the
+    //    three-instruction form, the 2x rewrite's operand) or an inline
+    //    constant (the two-instruction form a literal bound lowers to).
+    const cond = loop.condInstrs;
+    let k: number | undefined;
+    let boundLocal: number | undefined;
+    let boundConst: number | undefined;
+    if (
+      cond.length === 3 &&
+      cond[0]!.k === "loadLocal" &&
+      cond[1]!.k === "loadLocal" &&
+      cond[2]!.k === "binop" &&
+      cond[2]!.op === "lt" &&
+      cond[2]!.wasm === "i32" &&
+      cond[2]!.lhs === cond[0]!.dst &&
+      cond[2]!.rhs === cond[1]!.dst
+    ) {
+      k = cond[0]!.src;
+      boundLocal = cond[1]!.src;
+    } else if (
+      cond.length === 2 &&
+      cond[0]!.k === "const" &&
+      cond[0]!.wasm === "i32" &&
+      cond[1]!.k === "binop" &&
+      cond[1]!.op === "lt" &&
+      cond[1]!.wasm === "i32"
+    ) {
+      // The inline form's counter operand names the counter local directly
+      // (the literal bound's const feeds the compare without a local load).
+      const candidate = cond[1]!.lhs;
+      const v = Number(cond[0]!.value);
+      if (
+        fn.locals[candidate] !== undefined &&
+        !fn.locals[candidate]!.heap &&
+        fn.locals[candidate]!.wasm === "i32" &&
+        Number.isInteger(v)
+      ) {
+        k = candidate;
+        boundConst = v;
+      }
+    }
+    if (k === undefined) return;
+    if (boundLocal !== undefined) {
+      if (boundLocal === k) return;
+      if (fn.locals[boundLocal] === undefined || fn.locals[boundLocal]!.heap || fn.locals[boundLocal]!.wasm !== "i32") return;
+    }
     const body = loop.body;
 
-    // -- the body: flat, scalar or element-get, `n` written nowhere. ---------
+    // -- the body: flat, scalar or element-get, a local bound written
+    //    nowhere.--------------------------------------------------------------
     const bodyWrites = new Set<number>();
     for (const ins of body) {
       if (!scalarKind(ins) && ins.k !== "call") return;
@@ -187,14 +260,29 @@ function rewriteFunc(fn: IrFunc): void {
       const w = writerOf(ins);
       if (w !== undefined) bodyWrites.add(w);
     }
-    if (bodyWrites.has(n)) return;
+    if (boundLocal !== undefined && bodyWrites.has(boundLocal)) return;
 
     // -- the counter: init an exact numeric constant, step exactly +1 at -----
-    //    the body's end through write-once temps.
+    //    the body's end through write-once temps. The backward init scan
+    //    stops at the first writer of `k`, and writers HIDE: a nested `if`,
+    //    `while` or `blockScope` between the init and the loop carries its
+    //    own instruction lists, so a plain flat-list scan walks straight past
+    //    a conditional `k = ...` inside one and then reports the init's
+    //    constant as the loop-entry value — which a taken branch disproves
+    //    (the group would run iterations the original never did, reading
+    //    outside the interval the bounds proofs renamed). Every container
+    //    between the init and the loop is therefore unrolled by the recursive
+    //    write collection and rejects the shape when it can touch `k` at any
+    //    depth; the sound start is one written by the flat init alone.
     let start: number | undefined;
-    const loopPos = list.indexOf(loop);
     for (let p = loopPos - 1; p >= 0; p--) {
       const ins = list[p]!;
+      if (ins.k === "if" || ins.k === "while" || ins.k === "blockScope") {
+        const nested = new Set<number>();
+        collectWrites([ins], nested);
+        if (nested.has(k)) return;
+        continue;
+      }
       if (writerOf(ins) !== k) continue;
       if (ins.k === "const" && ins.wasm === "i32") {
         const v = Number(ins.value);
@@ -270,13 +358,97 @@ function rewriteFunc(fn: IrFunc): void {
     const body1 = body.filter((ins) => !chain.has(ins));
     if (body1.length < MIN_BODY) return;
 
+    // -- the full unroll: a compile-time-constant trip count replaces the ----
+    //    loop with straight-line copies. The evidence (lab/firprofile, the
+    //    Rust reference's hand-unrolled FIR) is that a 32-tap MAC loop as one
+    //    straight-line block runs at roughly half the 2x-group's wall: the
+    //    out-of-order window can then overlap independent loads and products
+    //    across OUTPUTS, which a small loop's branch and counter cannot carry.
+    //    The trip's proof: an inline-const bound is the value itself; a local
+    //    bound is a write-once constant whose single write sits flat in this
+    //    list before the loop (producerOf's counts===1 law already refuses a
+    //    second write at any depth, so no container can rewrite it). Every
+    //    counter value the copies observe is exactly start..bound-1 — the
+    //    original interval itself — so the bounds proofs renamed by the
+    //    range analysis hold verbatim, a strictly smaller step than the 2x
+    //    group's grouped-bound argument. The exit state is exact too: the
+    //    trip is positive, so the original leaves `k = bound` through its
+    //    step, and the rewrite stores that same value once.
+    let boundValue: number | undefined = boundConst;
+    if (boundValue === undefined && boundLocal !== undefined) {
+      const prod = counts[boundLocal] === 1 ? producerOf.get(boundLocal) : undefined;
+      if (prod && writePrecedesLoop(prod, list, loopPos, path)) {
+        boundValue = constOf(boundLocal);
+      }
+    }
+    if (
+      boundValue !== undefined &&
+      Math.abs(boundValue) < NUM_LIMIT &&
+      boundValue - start >= 2 &&
+      boundValue - start <= MAX_FULL_TRIP &&
+      body1.length * (boundValue - start) <= MAX_FULL_INSTRS
+    ) {
+      unrolled++;
+      const tripValue: number = boundValue;
+      jobs.push({
+        list,
+        at: loopPos,
+        rewrite: () => buildFull(fn, start, tripValue, k, body1, newLocal),
+      });
+      return;
+    }
+
+    // The 2x rewrite needs the bound as a runtime local operand for its
+    // grouped-bound prelude; an inline-const bound that the full unroll
+    // refused (budget, trip shape) stays an ordinary loop.
+    if (boundLocal === undefined) return;
+
     unrolled++;
     jobs.push({
       list,
       at: loopPos,
-      rewrite: () => buildUnrolled(fn, loop, start, n, k, body1, newLocal),
+      rewrite: () => buildUnrolled(fn, loop, start, boundLocal!, k, body1, newLocal),
     });
-  });
+  };
+
+  const path: { list: IrInstr[]; containerIndex: number }[] = [];
+  type WalkFrame = { instrs: IrInstr[]; i: number } | { restore: number };
+  const walkStack: WalkFrame[] = [{ instrs: fn.body, i: 0 }];
+  while (walkStack.length > 0) {
+    const fr = walkStack[walkStack.length - 1]!;
+    if ("restore" in fr) {
+      path.length = fr.restore;
+      walkStack.pop();
+      continue;
+    }
+    if (fr.i >= fr.instrs.length) {
+      walkStack.pop();
+      continue;
+    }
+    const pos = fr.i;
+    fr.i++;
+    const instr = fr.instrs[pos]!;
+    if (instr.k === "while") {
+      visitLoop(instr, fr.instrs, pos);
+      path.push({ list: fr.instrs, containerIndex: pos });
+      // The restore sentinel goes UNDER the child frames: the stack pops the
+      // last-pushed frame first, so a sentinel pushed last would fire before
+      // the children and truncate `path` to the pre-descent depth — every
+      // nested loop would then be visited with an EMPTY ancestor chain and
+      // the full unroll's bound-position proof would refuse it.
+      walkStack.push({ restore: path.length - 1 }, { instrs: instr.body, i: 0 });
+    } else if (instr.k === "if") {
+      path.push({ list: fr.instrs, containerIndex: pos });
+      walkStack.push(
+        { restore: path.length - 1 },
+        { instrs: instr.else, i: 0 },
+        { instrs: instr.then, i: 0 },
+      );
+    } else if (instr.k === "blockScope") {
+      path.push({ list: fr.instrs, containerIndex: pos });
+      walkStack.push({ restore: path.length - 1 }, { instrs: instr.body, i: 0 });
+    }
+  }
 
   // Apply back-to-front so the recorded positions stay valid.
   jobs.sort((x, y) => y.at - x.at);
@@ -331,6 +503,120 @@ function cloneInstr(instr: IrInstr): IrInstr {
  * Fresh slots keep each copy's temps write-once, and the downstream passes
  * fold both copies independently.
  */
+/**
+ * A fresh local mirroring an existing one's type descriptor (temps only —
+ * non-temp writes are the accumulators and pass through unchanged).
+ */
+function cloneLocalOf(fn: IrFunc, orig: number): number {
+  const desc = fn.locals[orig]!;
+  const index = fn.locals.length;
+  fn.locals.push({ ...desc, index, isParam: false });
+  return index;
+}
+
+/**
+ * Clone `source` into `out`: operands first (a produced temp maps to this
+ * copy's fresh local; the counter maps to kSub when given; accumulators,
+ * receivers and the bound pass through), then a fresh local for the
+ * instruction's own write position when it is a temp.
+ */
+function cloneInto(
+  fn: IrFunc,
+  source: IrInstr[],
+  kSub: number | undefined,
+  k: number,
+  out: IrInstr[],
+): void {
+  const map = new Map<number, number>();
+  const operand = (l: number): number => {
+    const hit = map.get(l);
+    if (hit !== undefined) return hit;
+    return kSub !== undefined && l === k ? kSub : l;
+  };
+  for (const ins of source) {
+    const clone = cloneInstr(ins);
+    switch (clone.k) {
+      case "loadLocal":
+      case "storeLocal":
+        clone.src = operand(clone.src);
+        break;
+      case "declareLocal":
+        if (clone.init !== undefined) clone.init = operand(clone.init);
+        break;
+      case "binop":
+        clone.lhs = operand(clone.lhs);
+        clone.rhs = operand(clone.rhs);
+        break;
+      case "unop":
+      case "convert":
+      case "reinterpret":
+      case "convertInt":
+        clone.src = operand(clone.src);
+        break;
+      case "call":
+        for (let i = 0; i < clone.args.length; i++) clone.args[i] = operand(clone.args[i]!);
+        break;
+      case "groupInit":
+        // The assembled scalars move into the copy: a counter operand inside
+        // a member slot must map like any other read.
+        for (let i = 0; i < clone.fields.length; i++) clone.fields[i]!.src = operand(clone.fields[i]!.src);
+        break;
+      case "groupGet":
+        // The group itself is never a temp nor the counter; mapped for
+        // completeness only.
+        clone.src = operand(clone.src);
+        break;
+      case "groupSet":
+        // The written scalar moves; the group operand is a user binding.
+        clone.src = operand(clone.src);
+        break;
+      default:
+        break;
+    }
+    const w = writerOf(clone);
+    if (w !== undefined && fn.locals[w]!.isTemp) {
+      const fresh = cloneLocalOf(fn, w);
+      map.set(w, fresh);
+      writeDstOf(clone, fresh);
+    }
+    out.push(clone);
+  }
+}
+
+/** The dst field name per instruction kind (declareLocal writes `local`). */
+function writeDstOf(instr: IrInstr, fresh: number): void {
+  if (instr.k === "declareLocal") instr.local = fresh;
+  else (instr as { dst?: number }).dst = fresh;
+}
+
+/**
+ * Build the straight-line full unroll for one constant-trip counting loop:
+ * one counter const + one body copy per trip value (fresh temps per copy —
+ * the same single-write law the 2x group's copies obey), then one store of
+ * the counter's exact exit value `bound`. There is no tail: the trip is the
+ * whole count, and the original's exit state (the first k that fails the
+ * condition) is exactly `bound` because the trip is positive.
+ */
+function buildFull(
+  fn: IrFunc,
+  start: number,
+  bound: number,
+  k: number,
+  body1: IrInstr[],
+  newLocal: (name: string) => number,
+): IrInstr[] {
+  const out: IrInstr[] = [];
+  for (let c = start; c < bound; c++) {
+    const kSub = newLocal("$unroll.k");
+    out.push({ k: "const", dst: kSub, wasm: "i32", value: c });
+    cloneInto(fn, body1, kSub, k, out);
+  }
+  const endTmp = newLocal("$unroll.end");
+  out.push({ k: "const", dst: endTmp, wasm: "i32", value: bound });
+  out.push({ k: "storeLocal", dst: k, src: endTmp, wasm: "i32" });
+  return out;
+}
+
 function buildUnrolled(
   fn: IrFunc,
   loop: Extract<IrInstr, { k: "while" }>,
@@ -366,67 +652,6 @@ function buildUnrolled(
     groupedBound = binop("add", binop("and", off, konst(-2)), konst(start));
   }
 
-  // A fresh local mirroring an existing one's type descriptor (temps only —
-  // non-temp writes are the accumulators and pass through unchanged).
-  const cloneLocal = (orig: number): number => {
-    const desc = fn.locals[orig]!;
-    const index = fn.locals.length;
-    fn.locals.push({ ...desc, index, isParam: false });
-    return index;
-  };
-
-  // The dst field name per instruction kind (declareLocal writes `local`).
-  const writeDst = (instr: IrInstr, fresh: number): void => {
-    if (instr.k === "declareLocal") instr.local = fresh;
-    else (instr as { dst?: number }).dst = fresh;
-  };
-
-  // Clone `source` into `out`: operands first (a produced temp maps to this
-  // copy's fresh local; the counter maps to kSub when given; accumulators,
-  // receivers and the bound pass through), then a fresh local for the
-  // instruction's own write position when it is a temp.
-  const cloneInto = (source: IrInstr[], kSub: number | undefined, out: IrInstr[]): void => {
-    const map = new Map<number, number>();
-    const operand = (l: number): number => {
-      const hit = map.get(l);
-      if (hit !== undefined) return hit;
-      return kSub !== undefined && l === k ? kSub : l;
-    };
-    for (const ins of source) {
-      const clone = cloneInstr(ins);
-      switch (clone.k) {
-        case "loadLocal":
-        case "storeLocal":
-          clone.src = operand(clone.src);
-          break;
-        case "declareLocal":
-          if (clone.init !== undefined) clone.init = operand(clone.init);
-          break;
-        case "binop":
-          clone.lhs = operand(clone.lhs);
-          clone.rhs = operand(clone.rhs);
-          break;
-        case "unop":
-        case "convert":
-        case "reinterpret":
-        case "convertInt":
-          clone.src = operand(clone.src);
-          break;
-        case "call":
-          for (let i = 0; i < clone.args.length; i++) clone.args[i] = operand(clone.args[i]!);
-          break;
-        default:
-          break;
-      }
-      const w = writerOf(clone);
-      if (w !== undefined && fn.locals[w]!.isTemp) {
-        const fresh = cloneLocal(w);
-        map.set(w, fresh);
-        writeDst(clone, fresh);
-      }
-      out.push(clone);
-    }
-  };
 
   // -- the group body: copy 1 (k), the `k + 1` producers, copy 2 (k + 1), ----
   //    then one `k += 2`.
@@ -447,11 +672,11 @@ function buildUnrolled(
     return dst;
   };
 
-  cloneInto(body1, undefined, groupBody);
+  cloneInto(fn, body1, undefined, k, groupBody);
   const tOne = gConst(1);
   const tK = gLoad(k);
   const kPlus1 = gBinop("add", tK, tOne);
-  cloneInto(body1, kPlus1, groupBody);
+  cloneInto(fn, body1, kPlus1, k, groupBody);
 
   const tTwo = gConst(2);
   const tK2 = gLoad(k);
