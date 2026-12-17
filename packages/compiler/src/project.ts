@@ -779,6 +779,12 @@ function rewriteTypeExpr(te: TypeExpr, ctx: RewriteContext): void {
     // type").
     for (const element of te.elems) rewriteTypeExpr(element, ctx);
   }
+  if (te.kind === "ArrayTypeExpr") {
+    // A fixed-array type's element rewrites the same way: a module-generic
+    // (`Pair[T]`) inside `[Pair[T]; 2]` must gain the module prefix, or the
+    // checker resolves it against nothing ("unknown generic type").
+    rewriteTypeExpr(te.elem, ctx);
+  }
 }
 
 function rewriteBlock(block: BlockExpr, ctx: RewriteContext, shadowed: Set<string>): void {

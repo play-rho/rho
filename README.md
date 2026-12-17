@@ -495,15 +495,29 @@ parameter names (`pub fn setPin(pin: i32, high: bool)` declares
 `setPin(pin: number, high: boolean)`; only a parameter the section does not name
 falls back to the positional `argN`): `i32`, `f32`, `f64`, `byte` and `char`
 are `number` (a `char` is its code point), `i64` is `bigint`, `bool` is `boolean`, a
-unit result is `void`, `string` is
-`string`, and `Bytes`/`Array[byte]` are `Uint8Array` — plus, when the module declares
+unit result is `void` — and every non-scalar value (`string`, `Bytes`,
+`Array[byte]`, the typed scalar arrays, and the composites below) is one
+`number`: the heap object's POINTER, the same law on both sides of the file.
+These declarations are for a direct `WebAssembly.Instance` host, and what the
+wasm export takes IS a pointer: a rich parameter is allocated by the host
+through the module's exported `rho_abi_alloc` and filled (a JS string passed
+bare would silently coerce to pointer 0 — exactly what the `number` row
+refuses to type-check), and a rich result comes back host-owned: copy what
+you need, release with `rho_abi_free`. The `--web` glue's declarations are
+the flavor that spells the JS rows (`string`, `Uint8Array`,
+`number[] | Int32Array`, the composite interfaces) — there a generated
+wrapper implements the protocol for the caller. Plus, when the module declares
 externs, an imports interface naming the host functions the import section
 carries, keyed by module (its name carries the module's own name as a prefix —
 `AppRhoImports` for module `app` — so two modules' files never collide): a rich
-value spells `number` there (the pointer law a
-direct host implements itself: parameters borrowed for the call only, results
+value spells `number` there (parameters borrowed for the call only, results
 allocated through the module's own `rho_abi_alloc`, 0 reporting allocation failure).
-The output compiles under `strict` and contains no `any`. Nothing else is declared
+Every generated type name carries the module's name as its prefix, and that
+name is a derivation law, not a guess: the manifest's `module-name` when set,
+else the output artifact's basename without its extension (`rho build
+demo.rho -o out.wasm --dts` names the types `OutRhoImports`) — the artifact's
+own header states both the law and the name it derived. The
+output compiles under `strict` and contains no `any`. Nothing else is declared
 yet, deliberately: `memory`, the leak counter, the boundary's alloc/free helpers,
 `main` and the `_start` wrapper are the module's own plumbing, not its library API,
 and signatures beyond these — collections of non-bytes, fn-typed parameters —
@@ -1100,6 +1114,52 @@ analysis behind hover, completion, document symbols, references, rename and diag
 lives in the package's
 `analysis` entry, which is free of Node APIs and takes the compiler as a parameter — the
 playground imports the same module, so the browser editor and the server cannot drift apart.
+
+### Build profiles
+
+A project can name a whole build configuration once and select it per command. `rho.toml`
+takes a `[build]` section — `oom`, `initial-pages`, `max-pages`, `fixed-memory`,
+`depth-limit`, `module-name`, `dts`, `simd`, `debug` — and any number of
+`[profiles.<name>]` tables with the same keys; a command picks one with `--profile <name>`:
+
+```toml
+[build]
+initial-pages = 1
+
+[profiles.release]
+oom = "hook"        # a failed memory grow calls the imported rho.oom instead of trapping
+initial-pages = 4
+fixed-memory = true # the memory maximum is pinned at the initial size
+dts = true          # write TypeScript declarations beside the module
+
+[profiles.compat]
+simd = false        # reject every SIMD builtin call with E0213 — for engines without wasm SIMD
+```
+
+The precedence law is one chain, each layer overriding the previous: compiler defaults <
+`[build]` < the selected profile (only the keys it spells; the rest keep `[build]`'s
+values) < the command's flags. Without `--profile`, `[build]` applies as is, so a manifest
+with no `[profiles]` table builds exactly as it always did. Not every combination is safe
+together, and each unsafe one is rejected where it can be seen:
+
+| feature | conflicts with | rejected |
+| --- | --- | --- |
+| `fixed-memory` | an explicit `max-pages` | at manifest parse (one table), or at profile activation (`[build]` and a profile disagree); a `--fixed-memory` flag stays an override |
+| `oom = "hook"` | `--wasmtime` | at run selection — the hook is a host import, and wasmtime links no host functions |
+| `simd = false` | a SIMD builtin call | at compile — `E0213` at each call site, in the program's files and the std units it imports |
+
+The last row has a deployment face: a module carrying v128 instructions does not even
+load in an engine older than Chrome/Edge 91, Opera 77, Firefox 89, Safari/iOS 16.4,
+Samsung Internet 16, Node 16.4 or Deno 1.9, so code destined for such engines builds with
+`simd = false` and fails at its call sites instead of at instantiation. In a vite app,
+`@play-rho/vite-plugin` maps the project's browserslist (a `.browserslistrc` file or the
+package.json `browserslist` field, found by walking up from the vite root) onto that gate
+automatically: any selected target that can predate wasm SIMD compiles with `simd = false`,
+an INFO log names the deciding query, a query the plugin cannot parse fails the build
+rather than guessing, and `rhoPlugin({ simd: ... })` always wins. The site
+[guide's Build profiles stop](https://play-rho.github.io/rho/guide/) shows the same
+system with its runnable cards; `rho build --help` spells the whole law on the command
+line.
 
 ## Written in rho
 

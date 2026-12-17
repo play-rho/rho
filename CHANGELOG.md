@@ -22,6 +22,50 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   today, and the todo's §5 rows carry the ship order (value types, then
   fixed arrays, then slices) and stay honestly unchecked. The zh twin
   mirrors the additions sentence for sentence.
+- **std/geom + std/svg round 2: arcs and stroking land** — the two
+  documented refusals of the fresh geometry units become implemented
+  surfaces, both units take their first minors (1.0.0 → 1.1.0), and
+  `examples/67-arc-dial.rho` draws a stroked dial with them. std/geom's
+  `strokeOutline`/`strokePath` turn one polyline into the filled outline a
+  stroke covers and paint it with the fill's own machinery: traversal-left
+  and traversal-right half-width offsets, `LineCap::Butt/Round/Square` on
+  an open path's two ends, `LineJoin::Miter/Round/Bevel` at every corner,
+  and SVG's own miter-limit law — the miter length over the width is
+  1/sin(theta/2), past the caller's limit the join bevels, a limit below 1
+  bevels every join, a negative one refuses, an exact reversal always
+  bevels. SVG's zero-length-subpath law lands with it (butt nothing, round
+  a disc, square a square; an EMPTY run has no point for a dot to sit on
+  and strokes nothing under every cap — the no-trap law, caught and pinned
+  by the round-2 driver), a closed ring strokes into two opposite
+  winding rings the fills' hole law cuts out, the round forms sample at
+  the sagitta step the flattener's own size hint uses, and the documented
+  self-intersection boundary is honest: same-handed crossings paint (the
+  nonzero rule is why stroking needs no boolean ops), a reversed-handed
+  self-crossing winds to zero and does not. std/svg's `A`/`a` joins the
+  subset — the W3C implementation notes' endpoint-to-center conversion in
+  SVG's own order: identical endpoints omit the segment, a zero radius
+  degrades to a lineto, a negative radius is taken as its absolute value,
+  and out-of-range radii scale up by sqrt(Lambda) per appendix F.6.6 (the
+  center's radicand then exactly zero, one unique solution); the flags pick
+  the arc out of the four candidates and are the grammar's single 0/1
+  characters, and the arc splits into at most ceil(|sweep|/90°) exact
+  cubic slices (k = 4/3 tan(span/4)) riding the same transform + flatten
+  machinery as a C command, so the declared endpoints stay bit-exact ring
+  joints and the tolerance law carries over untouched. `strokePath` +
+  `SvgStroke` stroke a whole `d` per subpath with Z state recorded
+  (`pathStrokes`/`Subpaths` answer the same walk open), the width a DEVICE
+  width like `tol`, and the stroke half keeps the no-half-paint law by
+  building every subpath's outline and checking it finite before the
+  first fill — a miter tip past f64's range (reachable at the miter-limit
+  boundary with a near-max width) refuses the whole path up front, and an
+  arc conversion that overflows f64 refuses `Malformed` at the arc
+  letter. Pinned by the std drivers' new stroke and
+  arc vectors (the algebra bit-exact against the JS twins, the trig within
+  std/math's 1-ulp, the F.6.6 correction's exact values — Lambda 4, scaled
+  radii 2, a unique center on the chord — pinned from the spec's own
+  steps), the svg/arc-stroke-pipeline-leakfree claimcheck probe, and
+  example 67's dial (ring, ticks, gauge sweep, needle) with its ASCII mask
+  diffed against its own canvas.
 - `if let PATTERN = EXPR { ... } else { ... }` and
   `while let PATTERN = EXPR { ... }` — the two-arm match spelled flat, the
   top-ranked syntax gap from the examples-quality audit. The pattern grammar,
@@ -172,6 +216,52 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   (a value-struct physics step whose answer the guide stop walks
   through); spec §2 carries the LANDED laws (zh twin mirrored) and the
   Diagnostics table gains E0214 in both twins.
+- **fixed-size arrays land** — `[T; N]` is an inline, unboxed sequence of
+  exactly `N` elements, built as the value-struct law over same-typed
+  members: the type system interns every `[T; N]` as an anonymous value
+  struct with positional fields `0..N-1`, so the ONE shared member order —
+  the group's wasm locals, the byte offsets inside a containing object, the
+  parameter ABI — and the value lane's `groupInit`/`groupGet`/`groupSet`
+  shapes carry all of it; no new IR shapes, no new runtime functions. The
+  type is legal in every type position (the `[` that leads an expression
+  stays the array literal; the grammar disambiguates by position, and a
+  nested `[[i32; 2]; 2]` parses through a bracket-depth scan for the `;`),
+  with `N` a plain positive integer literal (`[T; 0]` refused) and the
+  element law the value lane's twin — non-heap `T` only, checked at every
+  resolution site including each generic instantiation. The literal is
+  today's array literal spelling under a `[T; N]` expectation: the element
+  count must equal `N` exactly; without the expectation the spelling stays
+  the heap `Array[T]` literal. Indexing is `a[i]` with `i` a compile-time
+  integer literal in `0..N`, reads and writes alike — out of range or
+  computed is family E0215 (a type error naming the length and the valid
+  range, never a runtime trap: there is no bounds check behind the store),
+  and the pointed alternatives are `for v in arr` (the unrolled element
+  sequence — the iterable evaluates once, then `N` straight-line body
+  copies, each binding the element and the constant index, with `break`
+  and `continue` riding escape flags so labeled jumps out of the unrolled
+  loop abandon the remaining copies honestly) and `arr.toArray()`, the one
+  copying escape hatch to a heap `Array[T]` (one allocation, one `push` per
+  element in the heap literal's own rc-recognized shape; the source keeps
+  its elements). Whole-array assignment copies element-wise (independent
+  copies), parameters take the flattened element ABI, fields embed inline
+  inside heap objects (exactly one object allocates), and element/member
+  writes walk value-struct and fixed-array chains to the binding's own
+  members or the object's inline words (`a[i] = v`, `pts[0].x = v`,
+  `h.cells[1][0] = v`). Refused with the value lane's pointed E0214
+  diagnostics, each naming carrier and workaround: returns, closure
+  captures, `dyn` boxing, collection elements (the message names
+  `toArray()`), enum payloads, `weak[T]`, the export/extern boundary,
+  heap-typed elements, `[T; 0]`, and whole-group compound arithmetic (no
+  impl can be written on the `[T; N]` spelling). Zero heap allocations
+  pinned end to end (an IR scan finds no `allocStruct`/`allocEnum`/
+  `rho_alloc` in the probe workload); `rho doc`/`--builtins` document the
+  `[T; N]` surface; LSP hover prints the written spelling, the method
+  completion offers exactly `toArray`, and the builtins completion offers
+  the type. Pinned by 50 compiler tests, the claimcheck probe
+  `fixarr/inline-copy-and-index-law`, and examples/74-fixed-arrays; spec
+  §2 carries the LANDED laws (zh twin mirrored), the Diagnostics table
+  gains E0215 in both twins, and the zh site page's diagnostics table
+  catches up on the E0213/E0214 rows it was missing.
 - **The language server learns the struct-update surface and the impl
   interior** — struct-literal field completions offer exactly the
   struct's not-yet-provided fields (types in the detail line, doc
@@ -777,6 +867,78 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   end to end, hover-Format actually reformatting) plus the rewritten
   layout pins; the zh strings mirror every change (the exports Call
   label included).
+- **The optimizer learns the full constant-trip unroll — fir now beats
+  the Rust reference** — a counting loop whose trip count is a
+  compile-time constant (a write-once local bound proven to precede
+  the loop through the ancestor chain, or an inline literal) is
+  rewritten as straight-line body copies: one counter const + one body
+  copy per trip value, fresh temps per copy, one store of the exact
+  exit value. Guards keep it sane (trip 2..64, body ≤ 512 IR
+  instructions, ≤ 8 unrolls per function) and the existing 2x rewrite
+  stays for runtime bounds. On top: an element site whose index
+  resolves to a write-once constant folds its whole address into the
+  memarg offset (checked sites keep the index for the check/trap
+  record; negative and oversized folds refuse), and f32 bits riding
+  word slots emit direct `f32.load`/`f32.store` instead of
+  reinterpret + access pairs. The fir kernel measures 27.76 ms →
+  **12.6 ms** (rho/rust 1.23 → **0.59**) with checksums bit-identical;
+  two real bugs fell out of the work: the IR walk's path-restore
+  sentinel was pushed after the child frames, so it popped first and
+  truncated the ancestor path before any nested loop was visited — the
+  full unroll silently degraded to the 2x path for every nested loop
+  (the stack-order law is stated where it bites, and white-box IR-shape
+  pins fail if a nested constant-trip loop degrades again, since the
+  runtime output alone cannot distinguish the two paths); and the
+  value-struct lane's new `groupInit`/`groupGet`/`groupSet` shapes were
+  not remapped by the unroller's clone, so a counter riding a member
+  slot survived unsubstituted in copies 2..n. The bench baseline
+  honestly re-states the landing facts: fir bytes 4953 → 6787 (the
+  kept trade of the straight-line 32-tap MAC — performance first,
+  bytes are not chased) and the fir walls carry their load note (the
+  quiet-machine re-take stays owed).
+- **The std reference pages become real documentation** — every unit
+  page (`/std/<unit>`, one per unit, still 100% generated by the real
+  `rho doc` pipeline) now renders each pub fn's real signature with its
+  SOURCE parameter names and result type through the site's
+  lexer-driven highlighter, doc comments as real rendering (backtick
+  code spans become `<code>`, paragraph breaks preserved instead of
+  collapsed), and each unit's version parsed from the `// version:`
+  line the versions table pins — surfaced in the page head and every
+  index card. Deep linking lands: a per-item `#` anchor beside every
+  signature, a two-level sticky toc (sections, then one link per
+  fn/type/impl; a strip on phone), anchors that land right
+  (`/std/sort/#fn-sortBy` verified scrolling); impl anchor ids are
+  name-derived, not positional. The search index gains one entry per
+  documented item (503 fns, 58 types, 2 impls). The index page groups
+  the unit cards into 7 bilingual labeled sections with unmapped units
+  falling into a trailing More group, so a new unit slots in without
+  touching the tables. And the prose goes honest: the stale spelled
+  counts die from the ledes — the cards are the count, so a new unit
+  can no longer stale the prose (37 lives on the cards and in the
+  versions table); lede trims with zh twins in lockstep. Verified by
+  78 numeric DOM checks over the built site (503 fns across all unit
+  pages, every toc link resolving, zero GitHub/off-site links in
+  `<main>` anywhere on the std pages).
+- The documentation gets the profiles round and the list-item census —
+  every claim in the guide's build-profiles stop verified against the
+  code and through the real CLI (the precedence chain proven live
+  including a flag beating a spelled profile key, the cross-layer
+  fixed-memory × max-pages refusal, `--profile compat` failing E0213
+  at every SIMD call site including imported std units, the vite
+  plugin's browserslist preferences), and TWO real discrepancies fixed
+  in `rho build --help`: the build-options paragraph listed `[build]`'s
+  keys without `simd` and `debug` (both parse; a live `[build]
+  simd = false / debug = true` build succeeds), and the profiles
+  paragraph claimed profiles carry "the same keys as [build] plus simd
+  and debug" — they carry the same 9 keys, corrected. README gains the
+  Build profiles section (worked example, precedence chain, rejection
+  table, engine cutoffs, browserslist auto-config). The prose census
+  extends to solid list items (the previous round tracked paragraphs
+  only): 8 over-length blocks split at existing seams into 17 siblings,
+  every fact kept, zh twins moved sentence-for-sentence — including
+  the d.ts lane's 199-word `--dts` bullet (now 70 + 67 + 62); the spec
+  page ends with zero paragraphs and zero solid list items over 90
+  words.
 - The playground's media view. A run whose captured stdout begins with a
   PPM (P6) or PGM (P5) header renders as a picture on a canvas — the
   header parsed per the spec (whitespace and comments between tokens,
@@ -3178,6 +3340,27 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **`rho build --dts` declarations stopped lying about rich values.** The raw
+  flavor's export-side rows spelled the JS row (`greet(name: string):
+  string`, `Bytes`/`Array[byte]` as `Uint8Array`, a typed scalar array as
+  the plain-array-or-typed-array union), but what the wasm export takes is
+  ONE i32 — the heap object's pointer — so tsc happily type-checked calls
+  that silently corrupt: `greet("hi", 1)` passes the string as ToNumber's
+  NaN, i.e. pointer 0, and returns a raw pointer the `string` result row
+  claimed was text (proven live: the call answered `4224`). The pointer law
+  now holds on both sides of the file — every non-scalar value (string,
+  Bytes, Array[byte], the typed scalar arrays, and the composites) spells
+  `number` exactly where the export takes a pointer, same as the import
+  side and the composite rows already did; the JS rows stay where a wrapper
+  actually converts them, in the `--web` glue's declarations. Every raw
+  artifact's header states the law; a strict-tsc pin refuses a JS string
+  into a rich row and accepts the protocol-shaped pointer call; a live
+  protocol host (alloc through `rho_abi_alloc`, write, read the header,
+  free) type-checks and answers. README, spec/overview.md, the zh spec
+  twin, both site spec pages and `rho build --help` state the same law, and
+  the derivation law for the generated names' prefix (manifest
+  `module-name`, else the output stem — `-o out.wasm` names
+  `OutRhoImports`) is now written next to it everywhere it applies.
 - Struct-literal inits evaluate in written order — the documented law
   now holds. Coverage round 6 found the lowering walked the struct's
   field declaration order and pulled each init by name, so

@@ -696,9 +696,23 @@ function unitTaglineOf(unit, text) {
 }
 
 /**
+ * The unit's declared `// version: X.Y.Z` line — the row the repository's
+ * version audit (tools/versions.test.mjs against spec/versions.md) pins to
+ * the unit's history, so the pages can surface it as written in the source.
+ */
+function versionOf(unit, text) {
+  const line = text.split("\n").find((row) => /^\/\/ version: \d+\.\d+\.\d+$/.test(row));
+  if (line === undefined) {
+    throw new Error(`std/${unit}.rho carries no '// version: X.Y.Z' line for the pages to show`);
+  }
+  return line.slice("// version: ".length);
+}
+
+/**
  * Everything the std pages are built from, per unit: the source, `rho doc`'s
  * API document over it (the real compiler pipeline — parse diagnostics fail
- * the build), the parsed tagline and the counts the index cards show.
+ * the build), the parsed tagline and version, and the counts the index cards
+ * show.
  */
 function stdUnitDocs() {
   const started = performance.now();
@@ -718,6 +732,7 @@ function stdUnitDocs() {
       source,
       doc,
       tagline,
+      version: versionOf(unit, source),
       fnCount: doc.functions.length,
       typeCount: doc.structs.length + doc.enums.length + doc.traits.length,
       implCount: doc.impls.length,
@@ -730,12 +745,29 @@ function stdUnitDocs() {
   return docs;
 }
 
-/** The /std index's unit cards: name, tagline, counts, one link per unit. */
+/**
+ * The std index's unit groups: the card grid sections, in the order the page
+ * shows them. Each label is an STD_COPY key (bilingual); the units ride the
+ * manifest. A unit the lists do not name lands in the trailing fallback
+ * group, so a unit added elsewhere in the repo still renders — with a card,
+ * a version and a full reference page — before anyone touches this table.
+ */
+const STD_UNIT_GROUPS = [
+  ["std.group.numbers", ["bigint", "checked", "math", "nn", "parse", "random", "simd"]],
+  ["std.group.text", ["case", "csv", "fmt", "ini", "json", "text"]],
+  ["std.group.codecs", ["base64", "hash", "hex", "inflate"]],
+  ["std.group.data", ["bits", "bitset", "bytesio", "deque", "omap", "pqueue", "sort"]],
+  ["std.group.media", ["audio", "dsp", "geom", "image", "svg", "video", "wav"]],
+  ["std.group.time", ["clock", "time"]],
+  ["std.group.tools", ["bench", "props", "test"]],
+];
+
+/** The /std index's unit cards: name, tagline, version, counts, one link per unit. */
 function stdIndexHtml(unitDocs) {
   const fnsWord = STD_COPY.en["std.index.fns"];
   const typesWord = STD_COPY.en["std.index.types"];
-  const cards = STD_UNITS.map((unit) => {
-    const { tagline, fnCount, typeCount } = unitDocs.get(unit);
+  const cardOf = (unit) => {
+    const { tagline, version, fnCount, typeCount } = unitDocs.get(unit);
     return (
       `<a class="std-unit-card" href="${unit}/">\n` +
       `      <span class="std-unit-card-name">${unit}</span>\n` +
@@ -745,34 +777,79 @@ function stdIndexHtml(unitDocs) {
       (typeCount > 0
         ? ` · <b>${typeCount}</b> <span data-i18n="std.index.types">${esc(typesWord)}</span>`
         : "") +
-      `</span>\n` +
+      ` · <span class="std-unit-card-ver">v${version}</span></span>\n` +
       `    </a>`
     );
-  });
-  return `<div class="std-units-index">\n    ${cards.join("\n")}\n  </div>`;
-}
-
-/** A doc-comment run as one paragraph of HTML (doc runs are prose). */
-function apiDocHtml(docText) {
-  if (docText === undefined || docText === "") return "";
-  return `<p class="api-doc">${esc(docText.replaceAll("\n", " ").replace(/\s+/g, " ").trim())}</p>`;
+  };
+  // The named groups first (each label checked against the copy layer so a
+  // typo'd key fails the build), then any unit the lists did not name.
+  const grouped = new Set(STD_UNIT_GROUPS.flatMap(([, units]) => units));
+  for (const unit of grouped) {
+    if (!STD_UNITS.includes(unit)) {
+      throw new Error(`stdIndexHtml groups '${unit}', which is not a std unit`);
+    }
+  }
+  const unknown = STD_UNITS.filter((unit) => !grouped.has(unit));
+  const groups = [
+    ...STD_UNIT_GROUPS.map(([labelKey, units]) => ({ labelKey, units })),
+    ...(unknown.length > 0 ? [{ labelKey: "std.group.more", units: unknown }] : []),
+  ];
+  return groups
+    .map(
+      (group) =>
+        `<section class="std-unit-group">\n` +
+        `    <h3 class="std-group-label" data-i18n="${group.labelKey}">${esc(STD_COPY.en[group.labelKey])}</h3>\n` +
+        `    <div class="std-units-index">\n    ${group.units.map(cardOf).join("\n")}\n  </div>\n` +
+        `  </section>`,
+    )
+    .join("\n");
 }
 
 /**
- * One documented item: its signature in a monospace block, its doc comment,
- * and its members (a struct's fields, an enum's variants, a trait's or an
- * impl's methods) — each with its own signature line and doc comment.
+ * One doc-comment run's inline HTML: escaped prose with its backtick code
+ * spans as real `<code>` elements (the convention the std sources' `///`
+ * comments follow), paragraph breaks preserved.
+ */
+function apiInlineHtml(text) {
+  return esc(text)
+    .replace(/`([^`]+)`/g, "<code>$1</code>")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/** A doc-comment run as one paragraph of HTML per blank-line-separated block. */
+function apiDocHtml(docText) {
+  if (docText === undefined || docText === "") return "";
+  return docText
+    .split(/\n\s*\n/)
+    .map((paragraph) => `<p class="api-doc">${apiInlineHtml(paragraph)}</p>`)
+    .join("\n");
+}
+
+/**
+ * One documented item: its signature in a monospace block (through the same
+ * lexer-driven highlighter the code cards use, so keywords, names and types
+ * carry the site's syntax colors), its doc comment, and its members (a
+ * struct's fields, an enum's variants, a trait's or an impl's methods) —
+ * each with its own signature line and doc comment. The item's id is the
+ * deep link target; the `#` beside the signature is its affordance.
  */
 function apiItemHtml(id, signature, docText, members = []) {
-  const parts = [`<pre class="api-sign"><code>${esc(signature)}</code></pre>`];
+  const parts = [
+    `<div class="api-head">\n` +
+      `    <pre class="api-sign"><code>${highlightToHtml(compiler, signature)}</code></pre>\n` +
+      `    <a class="api-anchor" href="#${id}" aria-label="${esc(STD_UNIT_COPY.en["std-unit.anchor.aria"])}"` +
+      ` data-i18n-attr="aria-label:std-unit.anchor.aria">#</a>\n` +
+      `  </div>`,
+  ];
   const doc = apiDocHtml(docText);
   if (doc !== "") parts.push(doc);
   const memberLines = members.map((member) => {
     const memberDoc =
       member.doc !== undefined && member.doc !== ""
-        ? `<span class="api-mem-doc">${esc(member.doc.replaceAll("\n", " ").replace(/\s+/g, " ").trim())}</span>`
+        ? `<span class="api-mem-doc">${apiInlineHtml(member.doc)}</span>`
         : "";
-    return `<li><code>${esc(member.signature)}</code>${memberDoc}</li>`;
+    return `<li><code>${highlightToHtml(compiler, member.signature)}</code>${memberDoc}</li>`;
   });
   if (memberLines.length > 0) parts.push(`<ul class="api-members">\n${memberLines.join("\n")}\n</ul>`);
   return `<article class="api-item" id="${id}">\n${parts.join("\n")}\n</article>`;
@@ -789,14 +866,30 @@ function apiSectionHtml(id, labelKey, itemsHtml) {
 }
 
 /**
- * One unit's reference page body: a head (name, path, tagline, counts), a
- * sticky table of contents, the generated reference sections, and the
- * unit's complete highlighted source in a collapsible panel. Everything on
- * the page is generated from the unit source through rho doc and the same
+ * An impl block's deep-link id, derived from its heading (`impl Eq for
+ * Bitset` -> `Eq-for-Bitset`): stable across builds (no positional
+ * numbering), unique per page (a repeated heading gets `-2`).
+ */
+function implAnchorId(name, used) {
+  let base = name.replace(/^impl\s+/, "").replace(/[^A-Za-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+  if (base === "") base = "impl";
+  let id = base;
+  let n = 2;
+  while (used.has(id)) id = `${base}-${n++}`;
+  used.add(id);
+  return id;
+}
+
+/**
+ * One unit's reference page body: a head (name, path, tagline, version,
+ * counts), a sticky two-level table of contents (sections, then each
+ * item's deep link), the generated reference sections, and the unit's
+ * complete highlighted source in a collapsible panel. Everything on the
+ * page is generated from the unit source through rho doc and the same
  * highlighter the code cards use.
  */
 function stdUnitBodyHtml(unit, info) {
-  const { doc, fnCount, typeCount, implCount, lines } = info;
+  const { doc, fnCount, typeCount, implCount, lines, version } = info;
 
   const headMeta = [
     fnCount > 0
@@ -808,19 +901,22 @@ function stdUnitBodyHtml(unit, info) {
     implCount > 0
       ? `<b>${implCount}</b> <span data-i18n="std-unit.impls.count">${esc(STD_UNIT_COPY.en["std-unit.impls.count"])}</span>`
       : undefined,
+    `<b>v${version}</b> <span data-i18n="std-unit.version">${esc(STD_UNIT_COPY.en["std-unit.version"])}</span>`,
     `<b>${lines}</b> <span data-i18n="std-unit.lines">${esc(STD_UNIT_COPY.en["std-unit.lines"])}</span>`,
   ]
     .filter((part) => part !== undefined)
     .join(` · `);
 
   // The page's sections, in order: the surface that is not empty, then the
-  // source panel. Each entry carries its toc label and count.
+  // source panel. Each entry carries its toc label, count and the item
+  // links the toc lists under the section.
   const sections = [];
   if (fnCount > 0) {
     sections.push({
       id: "functions",
       labelKey: "std-unit.functions",
       count: fnCount,
+      items: doc.functions.map((fn) => ({ id: `fn-${fn.name}`, label: fn.name })),
       html: doc.functions.map((fn) => apiItemHtml(`fn-${fn.name}`, fn.signature, fn.doc)).join("\n"),
     });
   }
@@ -846,15 +942,22 @@ function stdUnitBodyHtml(unit, info) {
     ...doc.traits.map((item) => apiItemHtml(`type-${item.name}`, item.signature, item.doc, item.methods)),
   ];
   if (typeItems.length > 0) {
-    sections.push({ id: "types", labelKey: "std-unit.types", count: typeCount, html: typeItems.join("\n") });
+    const names = [...doc.structs, ...doc.enums, ...doc.traits].map((item) => ({
+      id: `type-${item.name}`,
+      label: item.name,
+    }));
+    sections.push({ id: "types", labelKey: "std-unit.types", count: typeCount, items: names, html: typeItems.join("\n") });
   }
   if (implCount > 0) {
+    const used = new Set();
+    const implIds = doc.impls.map((item) => implAnchorId(item.name, used));
     sections.push({
       id: "impls",
       labelKey: "std-unit.impls",
       count: implCount,
+      items: doc.impls.map((item, at) => ({ id: `impl-${implIds[at]}`, label: item.name.replace(/^impl\s+/, "") })),
       html: doc.impls
-        .map((item, at) => apiItemHtml(`impl-${at + 1}`, item.name, item.doc, item.methods))
+        .map((item, at) => apiItemHtml(`impl-${implIds[at]}`, item.name, item.doc, item.methods))
         .join("\n"),
     });
   }
@@ -864,6 +967,7 @@ function stdUnitBodyHtml(unit, info) {
       id: "surface",
       labelKey: "std-unit.functions",
       count: undefined,
+      items: [],
       html: `<p class="std-desc" data-i18n="std-unit.nofns">${esc(STD_UNIT_COPY.en["std-unit.nofns"])}</p>`,
     });
   }
@@ -871,6 +975,7 @@ function stdUnitBodyHtml(unit, info) {
     id: "source",
     labelKey: "std-unit.source",
     count: undefined,
+    items: [],
     html:
       `<p class="std-desc" data-i18n="std-unit.source.note">${esc(STD_UNIT_COPY.en["std-unit.source.note"])}</p>\n` +
       `      <details class="std-src">\n` +
@@ -885,9 +990,21 @@ function stdUnitBodyHtml(unit, info) {
   const toc = sections
     .map(
       (section) =>
-        `<a href="#${section.id}"><span data-i18n="${section.labelKey}">${esc(STD_UNIT_COPY.en[section.labelKey])}</span>` +
+        `<div class="toc-group">\n` +
+        `          <a href="#${section.id}"><span data-i18n="${section.labelKey}">${esc(STD_UNIT_COPY.en[section.labelKey])}</span>` +
         (section.count !== undefined ? ` <b>${section.count}</b>` : "") +
-        `</a>`,
+        `</a>` +
+        (section.items.length > 0
+          ? `\n          <div class="toc-items">\n            ` +
+            section.items
+              .map(
+                (item) =>
+                  `<a href="#${item.id}" title="${esc(item.label)}">${esc(item.label)}</a>`,
+              )
+              .join("\n            ") +
+            `\n          </div>`
+          : "") +
+        `\n        </div>`,
     )
     .join("\n          ");
 
@@ -952,13 +1069,13 @@ function writeStdUnitPages(unitDocs) {
   for (const unit of STD_UNITS) {
     const info = unitDocs.get(unit);
     const title = `std/${unit} — the rho standard library`;
-    const meta = `${info.tagline} This page is the unit's generated reference: every pub function with its signature and doc comment, its types and impl blocks, and the unit's full source.`;
+    const meta = `${info.tagline} This page is the unit's generated reference: every pub function with its signature and doc comment, its types and impl blocks, its declared version (v${info.version}), and the unit's full source.`;
     const zhTitle = `std/${unit} — rho 标准库`;
     const zhTagline = STD_COPY.zh[`std.unit.${unit}`];
     if (zhTagline === undefined || zhTagline.trim() === "") {
       throw new Error(`STD_COPY's zh dictionary lost the std.unit.${unit} tagline`);
     }
-    const zhMeta = `${zhTagline} 本页是该单元自动生成的参考页：每个 pub 函数连同签名与文档注释、类型与实现，以及单元的完整源码。`;
+    const zhMeta = `${zhTagline} 本页是该单元自动生成的参考页：每个 pub 函数连同签名与文档注释、类型与实现、声明的版本（v${info.version}），以及单元的完整源码。`;
     copyEn[`std-unit.title.${unit}`] = title;
     copyEn[`std-unit.meta.${unit}`] = meta;
     copyEn[`std-unit.tagline.${unit}`] = info.tagline;
@@ -1056,7 +1173,7 @@ function writeStdUnitPages(unitDocs) {
 function apiSectionsHtml(unitDocs) {
   const rowHtml = (signature, docText, members = []) => {
     const parts = [];
-    if (docText !== undefined && docText !== "") parts.push(esc(docText.replaceAll("\n", " ")));
+    if (docText !== undefined && docText !== "") parts.push(apiInlineHtml(docText));
     for (const member of members) parts.push(`<code>${esc(member)}</code>`);
     return `<tr><td><code>${esc(signature)}</code></td><td class="std-doc">${parts.join("<br>")}</td></tr>`;
   };

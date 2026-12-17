@@ -296,6 +296,18 @@ const REGEX_OUT = [
   "r34=err program too large (10000 instruction cap)@23",
   "ok100=true ok100five=true",
   "r35=err program too large (10000 instruction cap)@10001",
+  "anchor lone=[0..0:] end=[2..2:] empty=[0..0:] onText=[]",
+  "anchor stack=[0..0:] endstack=[2..2:]",
+  "anchor mid=[] midEnd=[]",
+  "anchor grp=[0..1:b] grpMis=[]",
+  "uni dot=[0..1:h|1..2:\u00e9|2..3:l|3..4:l|4..5:o|5..6: |6..7:w|7..8:\u00f6|8..9:r|9..10:l|10..11:d]",
+  "uni w=[0..1:h|2..5:llo] d=[2..3:1|4..5:2]",
+  "uni class=[3..4:\u03c0] lit=[1..3:\u65e5\u672c]",
+  "uni grp=\u00e9\u00e9\u00e9 whole=\u00e9\u00e9\u00e9x",
+  "uni split=3=[\u671d,\u663c,\u591c]",
+  "splitEE=2=[,]",
+  "repFirstNone=abc",
+  "repRun=true repLit=axby",
 ].join("\n") + "\n";
 
 // std/regex's leak law, stated in one raw probe: compile, isMatch, find
@@ -1956,6 +1968,103 @@ fn main() -> i32 {
   painted
 }
 `, "", 1360],
+  // std/svg round 2: the arc law and the stroke surface through one
+  // pipeline — a chord too wide for its radii (the W3C F.6.6 correction
+  // makes the half disc), filled and then stroked with round caps and a
+  // miter-joined corner, every painted pixel recounted from the canvas,
+  // and the refusal law (a flag past 0 or 1) leaving the canvas
+  // untouched — every allocation through parse -> walk -> stroke -> fill
+  // released by main's end (the zero-live-objects law below).
+  ["svg/arc-stroke-pipeline-leakfree", "STDDEP " + `import "std/geom";
+import "std/image";
+import "std/svg";
+
+fn main() -> i32 {
+  let w = 64;
+  let h = 64;
+  let canvas = image::newImage(w, h);
+  // The fill half: radii 12 cannot span the 48-wide chord, so F.6.6
+  // scales them to 24 and the arc is the exact half disc over it.
+  let pen = svg::SvgFill {
+    transform: geom::matIdentity(),
+    rule: geom::FillRule::Nonzero,
+    tol: 0.25,
+    r: 40,
+    g: 60,
+    b: 80,
+  };
+  let filled = match svg::fillPath(canvas, "M 8 40 A 12 12 0 0 1 56 40 L 56 56 L 8 56 Z", pen) {
+    Result::Ok(n) => n,
+    Result::Err(_) => -1,
+  };
+  if filled < 0 {
+    return 1;
+  }
+  let mut blue = 0;
+  let mut p = 0;
+  while p < w * h {
+    let at = p * 3;
+    if canvas.pixels[at] == 40 && canvas.pixels[at + 1] == 60 && canvas.pixels[at + 2] == 80 {
+      blue += 1;
+    }
+    p += 1;
+  }
+  if blue != filled || filled == 0 {
+    return 2;
+  }
+  // The stroke half: a mitred corner walked open with round caps, at
+  // device width 3. The stroke counts too.
+  let recipe = svg::SvgStroke {
+    transform: geom::matIdentity(),
+    tol: 0.25,
+    width: 3.0,
+    cap: geom::LineCap::Round,
+    join: geom::LineJoin::Miter,
+    miterLimit: 4.0,
+    r: 200,
+    g: 30,
+    b: 30,
+  };
+  let stroked = match svg::strokePath(canvas, "M 4 12 L 30 12 L 30 26", recipe) {
+    Result::Ok(n) => n,
+    Result::Err(_) => -1,
+  };
+  if stroked < 0 {
+    return 3;
+  }
+  let mut red = 0;
+  let mut q = 0;
+  while q < w * h {
+    let at = q * 3;
+    if canvas.pixels[at] == 200 && canvas.pixels[at + 1] == 30 && canvas.pixels[at + 2] == 30 {
+      red += 1;
+    }
+    q += 1;
+  }
+  if red != stroked || stroked == 0 {
+    return 4;
+  }
+  // A refusal paints nothing: the bad arc flag refuses the whole path
+  // and the canvas keeps every byte it had.
+  let refused = svg::strokePath(canvas, "M 8 8 A 4 4 0 2 9 20 20", recipe);
+  if refused.isOk() {
+    return 5;
+  }
+  let mut red2 = 0;
+  let mut r = 0;
+  while r < w * h {
+    let at = r * 3;
+    if canvas.pixels[at] == 200 && canvas.pixels[at + 1] == 30 && canvas.pixels[at + 2] == 30 {
+      red2 += 1;
+    }
+    r += 1;
+  }
+  if red2 != red {
+    return 6;
+  }
+  filled + stroked
+}
+`, "", 1782],
   // std/case: the simple-mapping tables against spec pairs the probe
   // states inline (the UnicodeData field-12/13 pairs for a spread of
   // Latin-1, Latin Extended, Greek and Cyrillic characters), the
@@ -3362,8 +3471,14 @@ fn main() -> i32 {
   // walkers, and precisely the +4 offsets of the second tap of each pair.
   // The IR-shape check reads the compile result's annotations; a red means
   // the grouping stopped firing or an offset went negative (the trap law).
+  // The loop bound is the RUNTIME parameter on purpose (perf13 lane): the
+  // full constant-trip unroll dissolves a `while k < 16` tap loop into
+  // straight-line copies whose constant-index sites the strength pass's
+  // static fold serves instead (no register exists — there is no loop), so
+  // the sharing law is pinned on the 2x-unrolled runtime-bound shape where
+  // the registers live.
   ["opt/walker-share-irshape",
-    'fn sum(n: i32) -> i64 {\n  let a: Array[f32] = array_new();\n  let mut i = 0;\n  while i < n {\n    a.push(i as f32 * 0.25 - 4.0);\n    i += 1;\n  }\n  let taps = 16;\n  let mut s: f32 = 0.0;\n  let mut k = 0;\n  while k < taps {\n    s = s + a.get(k) * a.get(n - 1 - k);\n    k += 1;\n  }\n  let bits = s.toBits();\n  let mut b: i64 = bits as i64;\n  if bits < 0 {\n    b += 4294967296;\n  }\n  b\n}\nfn main() -> i32 {\n  let x = sum(64);\n  if x == 0 {\n    return 1;\n  }\n  return 0;\n}\n',
+    'fn sum(n: i32) -> i64 {\n  let a: Array[f32] = array_new();\n  let mut i = 0;\n  while i < n {\n    a.push(i as f32 * 0.25 - 4.0);\n    i += 1;\n  }\n  let mut s: f32 = 0.0;\n  let mut k = 0;\n  while k < n {\n    s = s + a.get(k) * a.get(n - 1 - k);\n    k += 1;\n  }\n  let bits = s.toBits();\n  let mut b: i64 = bits as i64;\n  if bits < 0 {\n    b += 4294967296;\n  }\n  b\n}\nfn main() -> i32 {\n  let x = sum(64);\n  if x == 0 {\n    return 1;\n  }\n  return 0;\n}\n',
     "IRSHAPE",
     { run: (ir, expect) => {
         // The perf12 computed-fill pre-sizing pass rewrites the fill loop's
@@ -6227,6 +6342,159 @@ for (const [name, src, wantOut, wantRet] of P) {
   } else {
     green++;
     console.log("OK  " + name + " -> value-struct copies are field-wise, scopes destroy trivially, zero heap allocations, leak counter 0 (25)");
+  }
+}
+
+// FIXED ARRAYS: the third lane of the data-layout trio. A `[T; N]` is an
+// anonymous value struct — N same-typed members stored inline (no heap
+// object, no RC), copies are member-wise, and the E0215 index law proves
+// every index a compile-time literal. The probe compiles a literal, a
+// whole-array copy (independence checked), element writes, a parameter pass
+// (the flattened ABI), a nested array, a fixed array of value structs, and
+// an unrolled `for` (break and continue), checks the results, and pins the
+// leak counter and the IR allocation scan at 0.
+{
+  const name = "fixarr/inline-copy-and-index-law";
+  const src = [
+    "value struct P { x: i32, y: i32 }",
+    "",
+    "fn sum3(a: [i32; 3]) -> i32 {",
+    "  a[0] + a[1] + a[2]",
+    "}",
+    "",
+    "fn main() -> i32 {",
+    "  let mut a: [i32; 3] = [1, 2, 3];",
+    "  let b = a;",
+    "  a[1] = 20;",
+    "  if b[1] != 2 || a[1] != 20 { return -1; }",
+    "  let mut t = sum3(b);",
+    "  for v in a { t += v; }",
+    "  let mut grid: [[i32; 2]; 2] = [[1, 2], [3, 4]];",
+    "  grid[1][0] = 30;",
+    "  grid[0] = [8, 9];",
+    "  for pair in grid {",
+    "    if pair[0] + pair[1] == 5 { continue; }",
+    "    t = t * 10 + pair[0] + pair[1];",
+    "  }",
+    "  let mut pts: [P; 2] = [P { x: 1, y: 2 }, P { x: 3, y: 4 }];",
+    "  pts[0].x = 30;",
+    "  if pts[1].x != 3 { return -2; }",
+    "  for p in pts { t += p.x * 10 + p.y; }",
+    "  t",
+    "}",
+  ].join("\n");
+  const c = compile(src, { path: "probe-fixarr-inline-copy-index.rho" });
+  const why = [];
+  if (!c.ok) {
+    why.push("compile: " + (c.diagnostics[0] ? c.diagnostics[0].message : "?"));
+  } else {
+    const instance = await instantiateRho(c.wasm.slice());
+    // sum3(b)=6; the unrolled for over a=[1,20,3] adds 24 (t=30); the grid:
+    // pair [8,9] (sum 17) makes t=30*10+17=317, pair [30,4] (sum 34) makes
+    // t=317*10+34=3204; pts adds 30*10+2=302 and 3*10+4=34 (t=3540). Every
+    // copy stayed independent, every index was a compile-time constant, and
+    // nothing ever touched the heap.
+    if (instance.exports.main() !== 3540) {
+      why.push("main()=" + instance.exports.main() + ", want 3540");
+    }
+    const live = instance.exports.__rho_live_objects();
+    if (live !== 0) why.push("end live " + live + ", want 0 (a fixed array never allocates)");
+    // The wasm-text law, pinned cheaply: no allocation call anywhere.
+    if (c.ir !== undefined) {
+      let allocs = 0;
+      for (const f of c.ir.funcs) {
+        if (f.extern !== undefined) continue;
+        for (const ins of f.body) {
+          if (ins.k === "call" && ins.func === "rho_alloc") allocs++;
+          if (ins.k === "allocStruct" || ins.k === "allocEnum") allocs++;
+        }
+      }
+      if (allocs !== 0) why.push(allocs + " heap allocations survived, want 0");
+    }
+  }
+  if (why.length > 0) {
+    red++; reds.push(name);
+    console.log("RED " + name + " — " + why.join("; "));
+  } else {
+    green++;
+    console.log("OK  " + name + " -> fixed-array copies are element-wise, indexes are compile-time constants, zero heap allocations, leak counter 0 (3540)");
+  }
+}
+
+// DTS-POINTER-LAW: the raw --dts flavor's rich rows claim. A pub fn whose
+// signature carries string / Bytes / Array[byte] / Array[i32] / struct /
+// enum / Option / Result declares every one of them `number` — the heap
+// object's pointer, the same law the import side and the composites always
+// spelled — and never the JS row (`string`, `Uint8Array`, the array
+// unions): a direct WebAssembly.Instance host passes a pointer, and a JS
+// value into that slot silently coerces (a string becomes ToNumber's NaN,
+// i.e. pointer 0). The header states the law; the i64 row keeps bigint.
+{
+  const name = "dts/pointer-law";
+  const src2 = [
+    "struct Point {",
+    "  x: i32,",
+    "  y: i32,",
+    "}",
+    "",
+    "enum Shape {",
+    "  Unit,",
+    "}",
+    "",
+    "pub fn greet(name: string, times: i32) -> string {",
+    "  let mut out = \"\";",
+    "  for i in 0..times { out = out + name; }",
+    "  out",
+    "}",
+    "",
+    "pub fn bytesLen(b: Bytes) -> i32 { b.len() as i32 }",
+    "",
+    "pub fn double(a: Array[i32]) -> Array[i32] {",
+    "  let out: Array[i32] = Array.new();",
+    "  for v in a { out.push(v * 2); }",
+    "  out",
+    "}",
+    "",
+    "pub fn mkPoint(x: i32, y: i32) -> Point { Point { x: x, y: y } }",
+    "",
+    "pub fn area(s: Shape) -> i32 { 0 }",
+    "",
+    "pub fn maybe(flag: bool) -> Option[string] { if flag { Some(\"y\") } else { None } }",
+    "",
+    "pub fn wide(v: i64) -> i64 { v }",
+    "",
+    "fn main() -> i32 { 0 }",
+    "",
+  ].join("\n");
+  const c = compile(src2, { build: { library: true, moduleName: "rich" } });
+  const dts = c.ok ? generateDeclarations(c.wasm, { moduleName: "rich" }) : undefined;
+  const why = [];
+  if (!c.ok) why.push("the rich-surface library did not compile: " + c.diagnostics.map((d) => d.message).join("; "));
+  if (dts === undefined) why.push("no declarations generated");
+  const wantRows = [
+    "export declare function greet(name: number, times: number): number;",
+    "export declare function bytesLen(b: number): number;",
+    "export declare function double(a: number): number;",
+    "export declare function mkPoint(x: number, y: number): number;",
+    "export declare function area(s: number): number;",
+    "export declare function maybe(flag: boolean): number;",
+    "export declare function wide(v: bigint): bigint;",
+  ];
+  for (const row of wantRows) {
+    if (!dts?.text.includes(row)) why.push("missing pointer row: " + row);
+  }
+  for (const banned of ['string): string', "b: Uint8Array", "a: number[] | Int32Array", "RichPoint", "RichShape"]) {
+    if (dts?.text.includes(banned)) why.push("the JS row leaked into the raw flavor: " + banned);
+  }
+  if (!dts?.text.includes("Non-scalar values cross as one number")) {
+    why.push("the header does not state the pointer law");
+  }
+  if (why.length > 0) {
+    red++; reds.push(name);
+    console.log("RED " + name + " — " + why.join("; "));
+  } else {
+    green++;
+    console.log("OK  " + name + " -> rich rows spell the pointer: greet/bytesLen/double/mkPoint/area/maybe all `number`, i64 keeps bigint, no JS row leaks, header states the law");
   }
 }
 

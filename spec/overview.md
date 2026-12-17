@@ -301,9 +301,9 @@ checks.
 
 *Landed 2026-12-17 (the first ship of the data-layout trio; the compiler
 suite's value-struct pins and the claimcheck probe
-`valuestruct/copy-and-scope-law` hold the laws below). The remaining two
-designed sections — fixed-size arrays and slices — reuse this lane's
-group-local representation and parameter-ABI expansion.*
+`valuestruct/copy-and-scope-law` hold the laws below). The second ship —
+fixed-size arrays — reuses this lane's group-local representation and
+parameter-ABI expansion; the slice section below completes the trio.*
 
 A `value struct Name { ... }` is a user struct stored inline — no heap
 allocation, no RC header, no drop-stack entry — the recorded decision "Inline:
@@ -362,37 +362,84 @@ follow-up rather than a commitment: lifting the return refusal (a
 multi-result wasm ABI change), `V128` fields (awaiting field layout's
 16-byte admission), and inline enums (their own row in the same todo list).
 
-### Fixed-size arrays: `[T; N]` (designed, not yet shipped)
+### Fixed-size arrays: `[T; N]`
 
-*Designed 2026-12-17; nothing in this section compiles today.*
+*Landed 2026-12-18 (the second ship of the data-layout trio; the compiler
+suite's fixed-arrays pins and the claimcheck probe
+`fixarr/inline-copy-and-index-law` hold the laws below. The slice lane
+completes the trio.)*
 
-`[T; N]` is an inline, unboxed sequence of exactly `N` elements. Grammar:
-`[T; N]` is legal in every
-type position — the `[` that leads an expression stays the array literal, so
-the two never collide — with `N` a positive integer literal. Element law:
-`T` non-heap only in the first slice (`[string; 4]` waits for the disposal
-walk to learn per-element loops and is refused until then, naming the
-element). Layout: `N` consecutive
-locals as a binding; as a field, `N` inline words inside the containing object
-— the field layout machinery already computes per-field sizes and offsets.
-Value law: pure copy semantics, whole and bitwise — the move law does not
-apply, because it exists for shared aggregates and a fixed array shares
-nothing.
+`[T; N]` is an inline, unboxed sequence of exactly `N` elements — the value
+struct's law over `N` same-typed members, so no new representation was built:
+the type system interns every `[T; N]` as an anonymous value struct with
+positional fields `0..N-1` (two occurrences of the same spelling share one
+interned def, and `typesEqual` stays nominal), and the ONE shared member
+order — the group's wasm locals, the byte offsets when the array is a field
+of a containing object, and the parameter ABI — carries all of it. Grammar:
+`[T; N]` is legal in every type position (annotations, parameters, fields,
+generic arguments) — the `[` that leads an expression stays the array
+literal, so the two never collide — with `N` a plain positive integer
+literal; the parser enforces the literal shape, the checker refuses `N = 0`
+and refuses a heap-typed `T` (the eligibility law's twin: `i32`, `i64`,
+`f32`, `f64`, `bool`, `byte`, `char`, a value struct, or another fixed
+array, checked at every resolution site including each generic
+instantiation). Layout: `N` consecutive locals as a binding; nested arrays
+flatten depth-first (`[[i32; 2]; 3]` is six i32 members, element 0's two
+first); as a field, the members embed at the packed offsets the shared
+alignment rule computes. Value law: pure copy semantics, whole and
+element-wise — the move law does not apply, because it exists for shared
+aggregates and a fixed array shares nothing.
 
-The checker's central rule: indexing is `a[i]` with `i` a compile-time integer
-literal in `0..N`. An index outside that range is a TYPE error — reserved
-family E0215 — never a runtime trap; a non-literal index is a type error too,
-naming `for v in arr` (element iteration, lowered as an unrolled loop binding
-each element in turn) and `Array`/slices as the indexed carriers. A
-fixed-array literal is today's array literal spelling under a `[T; N]`
-expectation: the element count must equal `N`, and the element types unify the
-way array literals' do. `arr.toArray()` converts to a fresh `Array[T]` (one
-allocation, bounds-proven unchecked stores). Refused placements mirror the
-value-struct list (closure captures, collection elements, enum payloads, the
-boundaries); `[T; 0]` is refused in the first slice. No new IR shapes and no
-new runtime functions: locals, the existing field load/store pair, and the
-existing array-allocation path carry all of it. Out of scope for 0.1.x: the
-refused placements above stay refused for the whole 0.1.x line, as do
+The checker's central rule: indexing is `a[i]` with `i` a compile-time
+integer literal in `0..N`, on reads and writes alike. An index outside that
+range is a TYPE error — family E0215, the message naming the length and the
+valid range — never a runtime trap, because there is no bounds check behind
+the store and so nothing to recover from; a non-literal index is a type
+error in the same family, naming the honest alternatives (`for v in arr`
+for element iteration, `arr.toArray()` for a computed position on a heap
+array). A fixed-array literal is today's array literal spelling under a
+`[T; N]` expectation: the element count must equal `N` exactly (the count
+is part of the type), and the element types unify the way array literals'
+do; without the expectation the same spelling stays today's heap `Array[T]`
+literal. `arr.toArray()` is the one copying escape hatch to a heap
+`Array[T]` — one allocation, then one `push` per element in order (the
+heap array literal's own shape, so RC-insert's borrowed-call rewrite
+recognizes it unchanged); the source keeps its elements. Whole-array
+assignment is `N` element copies (independent copies, like value structs);
+compound assignment follows the element's own scalar rule, and a
+whole-group element (`[[i32; 2]; 2]`'s row) has no arithmetic of its own —
+refused with the pointed message, because no impl can be written on the
+`[T; N]` spelling.
+
+Iteration is `for v in arr` (and `for i, v in arr`): the loop lowers as an
+UNROLLED element sequence — the iterable evaluates once into a group temp,
+then `N` straight-line body copies follow, copy `i` binding the loop
+variable to element `i` and the index to the constant `i`. A `break` sets
+the loop's escape flag so every later copy's guard skips (the guard list
+carries the outer labels' flags too, so a labeled jump out of the unrolled
+loop abandons the remaining copies the same way); a `continue` only exits
+the current copy's region — the next copy IS the next element; a body with
+no jumps emits `N` unguarded copies. Destructuring the loop variable is
+refused (a fixed array yields elements, not tuple fields). Allowed
+placements mirror the value-struct list: locals (deferred init included),
+`let mut` element and member writes through the index (`a[i] = v`,
+`pts[0].x = v` — the place laws walk value-struct and fixed-array chains to
+the binding's own members or the containing object's inline words),
+inline fields of containing objects (a heap struct's fixed-array field
+embeds its members; exactly one object allocates), and parameters (the ABI
+is the flattened element members, depth-first in element order). Refused,
+each with a pointed E0214 diagnostic naming the carrier and the workaround:
+function returns, closure captures, `dyn Trait` boxing (the printed
+`[T; N]` spelling reaches no impl header, so a composite carrying one is
+the refusable route), `Array`/`Map`/`Set` elements and keys (the message
+names `toArray()`), enum payloads, `weak[T]`, and the `pub fn` export /
+`extern` boundary. Lowering adds no new IR shapes and no new runtime
+functions: the value-struct group shapes (`groupInit` for the literal,
+`groupGet`/`groupSet` for element and member traffic, the emitter's slot
+expansion) and the existing array-allocation path carry all of it. Zero
+heap allocations are pinned by an IR scan (the probe's workload compiles to
+no `allocStruct`/`allocEnum`/`rho_alloc` at all). Out of scope for 0.1.x:
+the refused placements above stay refused for the whole 0.1.x line, as do
 heap-typed elements (the disposal walk's per-element loop is the named
 prerequisite) and `[T; 0]`.
 
@@ -559,8 +606,9 @@ beyond extending that flag to user calls, no new runtime functions, no
 signature change: `self` stays params[0], one i32 handle.
 
 Refusals, reserved family E0217 (the next unallocated checker code after
-the data-layout trio's codes — E0214 is now allocated to the value lane's
-refusal set, E0215/E0216 stay reserved for the fixed-array and slice lanes):
+the data-layout trio's codes — E0214 is allocated to the value lane's
+refusal set and E0215 to the fixed-array indexing family, so E0216 stays
+reserved for the slice lane and E0217 is the next after it):
 a mut call whose receiver is not a mutable
 place (the message names the law and the `let mut` fix); a receiver path
 through a non-field step (the message names the aliasing workaround,
@@ -1367,7 +1415,7 @@ table and the two spec pages disagree. The allocation policy:
 - Inside a block each family holds one code, allocated contiguously: the next new
   family takes the next unallocated number in its block, and numbers are never
   reused or skipped, so a block stays gap-free: the checker block is fully
-  allocated through `E0214`, and the next checker family takes the next number
+  allocated through `E0215`, and the next checker family takes the next number
   after the highest allocated one.
 - `E0200` is the checker's fallback voice: the general type/binding errors, and
   anything a raise site does not place in a family. Every other checker family owns
@@ -1404,7 +1452,8 @@ table and the two spec pages disagree. The allocation policy:
 | `E0211` | project driver | unresolved imports | an import cannot be resolved to a file: the candidate law answered nothing |
 | `E0212` | project driver | ambiguous imports | an import resolves to more than one candidate file (several locations or spellings answered) |
 | `E0213` | type checker | build feature gates | a call into a surface this build disabled: `simd = false` (a profile, the `[build]` section or the host's options) rejects every SIMD builtin call at its site |
-| `E0214` | type checker | value-type placements | a `value struct` used where an inline group of wasm locals cannot travel — a function's return type, a closure capture, a `dyn Trait` box, an `Array`/`Map`/`Set` element or key, an enum payload (Option/Result included), `weak[T]`, the `pub fn` export or `extern` boundary — or a value-struct declaration breaking the eligibility law (a heap-typed field, self-containment, a generic instantiation at a heap argument); each diagnostic names its carrier and the workaround |
+| `E0214` | type checker | value-type placements | a `value struct` — or a fixed array, the same inline-group family — used where an inline group of wasm locals cannot travel — a function's return type, a closure capture, a `dyn Trait` box, an `Array`/`Map`/`Set` element or key, an enum payload (Option/Result included), `weak[T]`, the `pub fn` export or `extern` boundary — or a declaration breaking the eligibility law (a heap-typed field or element, self-containment, a generic instantiation at a heap argument, `[T; 0]`); each diagnostic names its carrier and the workaround |
+| `E0215` | type checker | fixed-array indexing | a fixed array indexed by anything but a compile-time integer literal in `0..N`: an out-of-range literal (the check is a compile-time law — there is no runtime bounds check behind the store and so no trap to recover from) or a non-literal index (a fixed array has no runtime indexing; the message names `for v in arr` and `arr.toArray()` as the carriers for iteration and computed positions) — on reads and element writes alike |
 | `E0900` | emit | RC balance tripwire | internal: the RC balance verifier disagreed with the inserted counts — a compiler bug, never caused by user input |
 | `W0200` | type checker | warnings (fallback) | warnings: field-less structs, discarded `if` values, unreachable match arms |
 | `W0201` | type checker | naming style | a declaration breaks the style guide's naming laws: an underscore inside a function, method, parameter or local name; a type, trait or enum member that is not PascalCase with acronyms capitalized once |
@@ -1666,14 +1715,26 @@ each engine pinned to the same stdout line and exit status):
    only — expose it through a root wrapper if a host must call it.
 2. **`rho build --dts`** (or `dts = true` in `[build]`) writes the TypeScript
    declarations beside the module: one `export declare function` per pub fn —
-   `number`/`bigint`/`boolean`/`string`/`Uint8Array`, a typed scalar array as
-   the plain-array-or-typed-array union on a parameter (`number[] |
-   Int32Array`, ...) and the exact typed-array class on a result — exactly as
-   the boundary
-   maps — and a module-named imports interface (`AppRhoImports` for module
-   `app`; every generated type name carries the module's name as a prefix, so
-   two modules' declaration files import into one TypeScript source without
-   colliding) typing the externs a host must supply.
+   `number`/`bigint`/`boolean`/`void`, exactly as the boundary maps, with the
+   section's own parameter names (`setPin(pin: i32, high: bool)` declares
+   `setPin(pin: number, high: boolean)`; only a parameter the section does
+   not name falls back to `argN`). Every non-scalar value — `string`,
+   `Bytes`, `Array[byte]`, a typed scalar array, a composite — is one
+   `number`: the heap object's pointer. The pointer law holds on both sides
+   of the file, because these declarations are what a direct
+   `WebAssembly.Instance` host codes against and what the wasm export takes
+   is a pointer (a JS string passed bare would silently coerce to pointer 0,
+   which is exactly what the `number` row refuses to type-check). The JS
+   rows — `string`, `Uint8Array`, the plain-array-or-typed-array union on a
+   parameter and the exact typed-array class on a result, the composite
+   interfaces — belong to the `--web` glue's declarations, where a generated
+   wrapper implements the protocol. Alongside them a module-named imports
+   interface (`AppRhoImports` for module `app`) types the externs a host
+   must supply. Every generated type name carries the module's name as a
+   prefix, so two modules' declaration files import into one TypeScript
+   source without colliding — and the module's name is a derivation law: the
+   manifest's `module-name` when set, else the output artifact's basename
+   without its extension (`-o out.wasm` names the types `OutRhoImports`).
    The declarations are a pure function of the module bytes (no `any`, compiles
    under `strict`); a module with neither exports nor externs writes none.
 3. **Ship with `rho package`.** The archive carries the compiled module, the

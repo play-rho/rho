@@ -6762,6 +6762,9 @@ interface InlineAccess {
    */
   hoistedLen?: number;
   hoistedPtr?: number;
+  /** Static constant-index fold (strength.ts): the index is not part of the
+   * address; the pointer word plus the memarg offset is the whole address. */
+  addrNoIdx?: true;
   /**
    * Strength-reduced address register (strength.ts): an i32 local holding the
    * site's element address for the whole loop iteration, stepped at the
@@ -7256,6 +7259,7 @@ function planFunc(fn: IrFunc): FnPlan {
         if (instr.hoistedLen !== undefined) inline.hoistedLen = instr.hoistedLen;
         if (instr.hoistedPtr !== undefined) inline.hoistedPtr = instr.hoistedPtr;
         if (instr.addrLocal !== undefined) inline.addrLocal = instr.addrLocal;
+        if (instr.addrNoIdx !== undefined) inline.addrNoIdx = instr.addrNoIdx;
         plan.elementInline.set(instr, inline);
       }
     }
@@ -9029,10 +9033,21 @@ class FuncEmitter {
         emitWindowBoundsCheck(w, idx, recv, instr.span?.start ?? 0, SIMD_WINDOW_OF[shape.lanes][shape.over], lenL);
       }
       // Address: data + idx * slotWidth — arrays scale by the 4-byte element,
-      // bytes by 1. A strength-reduced register replaces the arithmetic.
+      // bytes by 1. A strength-reduced register replaces the arithmetic; the
+      // static constant-index fold (addrNoIdx) does the same, with the memarg
+      // offset carrying the element.
       const simdAddr = (): void => {
         if (addrL !== undefined) {
           this.g(addrL);
+          return;
+        }
+        if (inline.addrNoIdx === true) {
+          if (ptrL !== undefined) {
+            this.g(ptrL);
+          } else {
+            this.g(recv);
+            w.byte(OP_I32_LOAD).u32(2).u32(20);
+          }
           return;
         }
         if (!skipIdx) this.g(idx);
@@ -9074,6 +9089,19 @@ class FuncEmitter {
       // The strength-reduced register: one read replaces the whole chain.
       if (addrL !== undefined) {
         this.g(addrL);
+        return;
+      }
+      // The static constant-index fold (strength.ts addrNoIdx): the pointer
+      // word plus the memarg offset is the whole address, so the index operand
+      // and the stride multiply drop out; the load's offset field carries the
+      // element (a checked site already read the index for its check above).
+      if (inline.addrNoIdx === true) {
+        if (ptrL !== undefined) {
+          this.g(ptrL);
+        } else {
+          this.g(recv);
+          w.byte(OP_I32_LOAD).u32(2).u32(20);
+        }
         return;
       }
       if (!skipIdx) this.g(idx);
@@ -9121,9 +9149,13 @@ class FuncEmitter {
         addr();
         // A shared address register (strength.ts addrOffset): the static
         // delta to this site's own element rides the load's memarg offset.
-        emitSlotLoad(w, slot!, instr.addrOffset ?? 0);
+        // An f32 element lives as its raw bits in the word slot: one f32.load
+        // reads the same four bytes the i32.load + reinterpret pair produces,
+        // with the same address, alignment and trap boundary.
         if (instr.resultConv === "bitsf32") {
-          w.byte(OP_F32_REINTERPRET_I32);
+          w.byte(OP_F32_LOAD).u32(2).u32((instr.addrOffset ?? 0) >>> 0);
+        } else {
+          emitSlotLoad(w, slot!, instr.addrOffset ?? 0);
         }
         if (inline.dup) {
           // Heap element: bump its refcount; the array keeps its own reference.
@@ -9147,10 +9179,12 @@ class FuncEmitter {
         addr();
         this.g(value);
         if (instr.argConv?.[2] === "f32bits") {
-          // An f32 value riding a word slot: the same 4 bits, as i32.
-          w.byte(OP_I32_REINTERPRET_F32);
+          // An f32 value riding a word slot: one f32.store writes the same
+          // four bytes the reinterpret + i32.store pair writes.
+          w.byte(OP_F32_STORE).u32(2).u32((instr.addrOffset ?? 0) >>> 0);
+        } else {
+          emitSlotStore(w, slot!, instr.addrOffset ?? 0);
         }
-        emitSlotStore(w, slot!, instr.addrOffset ?? 0);
         this.zeroIfHeap(instr.args[2]!);
         tail();
         return;
@@ -9190,9 +9224,14 @@ class FuncEmitter {
         w.byte(OP_I32_ADD);
         this.g(value);
         if (instr.argConv?.[1] === "f32bits") {
-          w.byte(OP_I32_REINTERPRET_F32);
+          // f32 element on the push fast path: one f32.store writes the same
+          // four bits the reinterpret + word store pair writes. (The slow
+          // path above keeps its reinterpret: the runtime callee reads the
+          // value as an i32 argument.)
+          w.byte(OP_F32_STORE).u32(2).u32(0);
+        } else {
+          emitSlotStore(w, slot!);
         }
-        emitSlotStore(w, slot!);
         // The length bump: recv pushed twice — once for the load, once parked
         // under it as the store's address operand (straight-line, no control
         // flow between, so the parking validates).

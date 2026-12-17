@@ -5439,6 +5439,18 @@ describe("std/regex", () => {
   "r34=err program too large (10000 instruction cap)@23",
   "ok100=true ok100five=true",
   "r35=err program too large (10000 instruction cap)@10001",
+  "anchor lone=[0..0:] end=[2..2:] empty=[0..0:] onText=[]",
+  "anchor stack=[0..0:] endstack=[2..2:]",
+  "anchor mid=[] midEnd=[]",
+  "anchor grp=[0..1:b] grpMis=[]",
+  "uni dot=[0..1:h|1..2:é|2..3:l|3..4:l|4..5:o|5..6: |6..7:w|7..8:ö|8..9:r|9..10:l|10..11:d]",
+  "uni w=[0..1:h|2..5:llo] d=[2..3:1|4..5:2]",
+  "uni class=[3..4:π] lit=[1..3:日本]",
+  "uni grp=ééé whole=éééx",
+  "uni split=3=[朝,昼,夜]",
+  "splitEE=2=[,]",
+  "repFirstNone=abc",
+  "repRun=true repLit=axby",
   "",
 ];
 
@@ -5484,6 +5496,48 @@ describe("std/regex", () => {
         `vector v${i + 1} (${pats[i]} on ${JSON.stringify(ins[i])})`);
     }
     assert.equal(pats.length, 50);
+  });
+
+  it("the anchor and unicode edge vectors agree with the host RegExp too", () => {
+    // The edge laws the 50-vector table leaves out, host-verified the
+    // same way: lone and adjacent anchors (^ only ever matches at 0, $
+    // only at the end, ^$ only the empty text, stacked anchors
+    // collapse, a mid-pattern or group-local anchor asserts at its
+    // position), and unicode haystacks (match spans are CHARACTER
+    // indices — é, π and the CJK run are one character each — while
+    // \\w and \\d stay ASCII-only, exactly JS's non-unicode shorthand
+    // law). The split/expand edge lines below have no host twin (JS's
+    // split/$-reference laws differ by design), so they ride the exact
+    // pins above.
+    const edgePats = ["^", "$", "^$", "^$", "^^", "$$", "a^b", "a$b", "(^b)", "(^b)",
+      ".", "\\w+", "\\d+", "[^a-z]+", "日本"];
+    const edgeIns = ["ab", "ab", "", "ab", "", "ab", "ab", "ab", "b", "ab",
+      "héllo wörld", "héllo", "日本1年2", "abcπdef", "x日本語y"];
+    const expected = [
+      "[0..0:]", "[2..2:]", "[0..0:]", "[]", "[0..0:]", "[2..2:]", "[]", "[]", "[0..1:b]", "[]",
+      "[0..1:h|1..2:é|2..3:l|3..4:l|4..5:o|5..6: |6..7:w|7..8:ö|8..9:r|9..10:l|10..11:d]",
+      "[0..1:h|2..5:llo]", "[2..3:1|4..5:2]", "[3..4:π]", "[1..3:日本]",
+    ];
+    assert.equal(edgePats.length, expected.length);
+    const jsMatches = (p, s) => {
+      const g = new RegExp(p, "g");
+      const found = [];
+      let m;
+      while ((m = g.exec(s)) !== null) {
+        found.push(m.index + ".." + (m.index + m[0].length) + ":" + m[0]);
+        g.lastIndex = m[0].length > 0 ? m.index + m[0].length : m.index + 1;
+        if (g.lastIndex > s.length) break;
+      }
+      return "[" + found.join("|") + "]";
+    };
+    for (let i = 0; i < edgePats.length; i++) {
+      assert.equal(expected[i], jsMatches(edgePats[i], edgeIns[i]),
+        `edge vector (${edgePats[i]} on ${JSON.stringify(edgeIns[i])})`);
+    }
+    // The group law over unicode: group 1 of (é+)x in aéééxb is the
+    // three-character run, sliced by character index.
+    const g = /(é+)x/.exec("aéééxb");
+    assert.deepEqual([g[0], g[1]], ["éééx", "ééé"]);
   });
 
   it("the linear-time record: the pathological shape self-measures in the microseconds", async () => {
@@ -5723,10 +5777,323 @@ function jsMaxChordError(kind, pts, tol) {
   return maxErr;
 }
 
+// ------------------------------------------------------------------
+// THE STROKE twin: geom::strokeOutline's construction ported operation
+// for operation off the module header's laws (offsets half a width to the
+// traversal-left/right, joins between, caps on the open ends, the miter
+// limit as 2/(1+dot) against the squared limit, the round forms sampled
+// at the sagitta step). JS doubles are f64, so the algebra-only vectors
+// land bit-identical; only the round forms' trig carries std/math's 1-ulp
+// allowance.
+function jsClampUnit(v) {
+  return v > 1 ? 1 : v < -1 ? -1 : v;
+}
+
+function jsArcStep(r, tol) {
+  const piHalf = Math.PI / 2; // rho spells the literal 1.5707963267948966
+  const ratio = tol / r;
+  if (ratio >= 1) return piHalf;
+  const d = 2 * Math.acos(1 - ratio);
+  return d > piHalf ? piHalf : d;
+}
+
+function jsRoundCount(sweep, dstep) {
+  const a = Math.abs(sweep);
+  const kf = dstep > 0 ? a / dstep : 16777216.0;
+  let k = kf > 16777216.0 ? 16777216 : Math.ceil(kf);
+  if (k < 1) k = 1;
+  return k - 1;
+}
+
+/** One join's pieces between two segments' offset end points; pushes onto
+ * `out`, answers the number of points added (the counting twin walks the
+ * same decisions). */
+function jsJoinCount(inx, iny, outx, outy, join, miterLimit, dstep) {
+  if (inx === outx && iny === outy) return 0;
+  let n = 0;
+  if (join === "bevel") {
+    n = 0;
+  } else if (join === "miter") {
+    const op = 1 + jsClampUnit(inx * outx + iny * outy);
+    n = op > 0 && 2 / op <= miterLimit * miterLimit ? 1 : 0;
+  } else {
+    const sweep = Math.atan2(inx * outy - iny * outx, jsClampUnit(inx * outx + iny * outy));
+    n = jsRoundCount(sweep, dstep);
+  }
+  return n + 1;
+}
+
+function jsJoinEmit(out, vx, vy, inx, iny, outx, outy, h, join, miterLimit, dstep) {
+  if (inx === outx && iny === outy) return 0;
+  const nix = -iny, niy = inx, nox = -outy, noy = outx;
+  let n = 0;
+  if (join === "miter") {
+    const op = 1 + jsClampUnit(inx * outx + iny * outy);
+    if (op > 0) {
+      const ratio2 = 2 / op;
+      if (ratio2 <= miterLimit * miterLimit) {
+        const bx = nix + nox, by = niy + noy;
+        const bl = Math.sqrt(bx * bx + by * by);
+        const td = h * Math.sqrt(ratio2);
+        out.push(vx + (bx / bl) * td);
+        out.push(vy + (by / bl) * td);
+        n += 1;
+      }
+    }
+  } else if (join === "round") {
+    const dot = jsClampUnit(inx * outx + iny * outy);
+    const sweep = Math.atan2(inx * outy - iny * outx, dot);
+    const k = jsRoundCount(sweep, dstep) + 1;
+    const a0 = Math.atan2(niy, nix);
+    for (let t = 1; t < k; t++) {
+      const a = a0 + (sweep * t) / k;
+      out.push(vx + h * Math.cos(a));
+      out.push(vy + h * Math.sin(a));
+    }
+    n += k - 1;
+  }
+  out.push(vx + h * nox);
+  out.push(vy + h * noy);
+  n += 1;
+  return n;
+}
+
+function jsCapCount(cap, dstep) {
+  if (cap === "butt") return 0;
+  if (cap === "square") return 2;
+  return jsRoundCount(Math.PI, dstep);
+}
+
+function jsCapEmit(out, ex, ey, dx, dy, h, cap, dstep) {
+  const nx = -dy, ny = dx;
+  let n = 0;
+  if (cap === "square") {
+    out.push(ex + h * (dx + nx));
+    out.push(ey + h * (dy + ny));
+    out.push(ex + h * (dx - nx));
+    out.push(ey + h * (dy - ny));
+    n = 2;
+  } else if (cap === "round") {
+    const k = jsRoundCount(Math.PI, dstep) + 1;
+    const a0 = Math.atan2(ny, nx);
+    for (let t = 1; t < k; t++) {
+      const a = a0 + (Math.PI * t) / k;
+      out.push(ex + h * Math.cos(a));
+      out.push(ey + h * Math.sin(a));
+    }
+    n = k - 1;
+  }
+  return n;
+}
+
+/** The outline rings a stroke of `width` covers: an open path answers one
+ * ring, a closed ring two (opposite windings — the fills' ring law does
+ * the band). The zero-length law answers the dot forms. */
+function jsStrokeOutline(xy, closed, width, cap, join, miterLimit, tol) {
+  const h = width / 2;
+  const dstep = jsArcStep(h, tol);
+  const nP = xy.length / 2;
+  const segs = [];
+  for (let i = 0; i + 1 < nP; i++) jsPushSeg(segs, xy, i, i + 1);
+  if (closed && nP > 1) jsPushSeg(segs, xy, nP - 1, 0);
+  const nS = segs.length / 6;
+  if (nS === 0) {
+    // THE STROKE's zero-length law: butt nothing, square an axis-aligned
+    // square of the width, round a disc of the radius — and an EMPTY run
+    // has no point for a dot to sit on, so it strokes nothing under every
+    // cap (the no-trap law, pinned by sEmpty/sEmptyS).
+    const out = [];
+    if (xy.length === 0) return [];
+    const x = xy[0], y = xy[1];
+    if (cap === "square") {
+      out.push(x - h, y - h, x + h, y - h, x + h, y + h, x - h, y + h);
+      return [out];
+    }
+    if (cap === "round") {
+      const k = jsRoundCount(2 * Math.PI, dstep) + 1;
+      for (let t = 0; t < k; t++) {
+        const a = ((2 * Math.PI) * t) / k;
+        out.push(x + h * Math.cos(a), y + h * Math.sin(a));
+      }
+      return [out];
+    }
+    return [];
+  }
+  const rings = [];
+  if (closed) {
+    let joins = 0;
+    for (let j = 0; j < nS; j++) {
+      const b = j + 1 === nS ? 0 : j + 1;
+      joins += jsJoinCount(segs[6 * j], segs[6 * j + 1], segs[6 * b], segs[6 * b + 1], join, miterLimit, dstep);
+    }
+    const v0x = segs[2], v0y = segs[3];
+    // RING A: the traversal-left offsets, closed through the wrap join.
+    const ringA = [v0x - h * segs[1], v0y + h * segs[0]];
+    for (let i2 = 0; i2 < nS; i2++) {
+      const inx = segs[6 * i2], iny = segs[6 * i2 + 1];
+      const ex = segs[6 * i2 + 4], ey = segs[6 * i2 + 5];
+      ringA.push(ex - h * iny, ey + h * inx);
+      if (i2 + 1 < nS) {
+        jsJoinEmit(ringA, ex, ey, inx, iny, segs[6 * (i2 + 1)], segs[6 * (i2 + 1) + 1], h, join, miterLimit, dstep);
+      }
+    }
+    jsJoinEmit(ringA, v0x, v0y, segs[6 * (nS - 1)], segs[6 * (nS - 1) + 1], segs[0], segs[1], h, join, miterLimit, dstep);
+    rings.push(ringA);
+    // RING B: the traversal-right loop, walked against the traversal (the
+    // directions enter negated, so the winding comes out opposite).
+    const lbx = segs[6 * (nS - 1)], lby = segs[6 * (nS - 1) + 1];
+    const ringB = [v0x + h * lby, v0y - h * lbx];
+    for (let j2 = nS - 1; j2 >= 0; j2--) {
+      const jx = segs[6 * j2], jy = segs[6 * j2 + 1];
+      const sx = segs[6 * j2 + 2], sy = segs[6 * j2 + 3];
+      ringB.push(sx + h * jy, sy - h * jx);
+      if (j2 > 0) {
+        jsJoinEmit(ringB, sx, sy, -jx, -jy, -segs[6 * (j2 - 1)], -segs[6 * (j2 - 1) + 1], h, join, miterLimit, dstep);
+      }
+    }
+    jsJoinEmit(ringB, v0x, v0y, -segs[0], -segs[1], -lbx, -lby, h, join, miterLimit, dstep);
+    rings.push(ringB);
+  } else {
+    let joins = 0;
+    for (let j = 0; j + 1 < nS; j++) {
+      joins += jsJoinCount(segs[6 * j], segs[6 * j + 1], segs[6 * (j + 1)], segs[6 * (j + 1) + 1], join, miterLimit, dstep);
+    }
+    const s0x = segs[2], s0y = segs[3];
+    // LEFT: the head point, then every segment's offset end with joins.
+    const ring = [s0x - h * segs[1], s0y + h * segs[0]];
+    for (let i2 = 0; i2 < nS; i2++) {
+      const inx = segs[6 * i2], iny = segs[6 * i2 + 1];
+      const ex = segs[6 * i2 + 4], ey = segs[6 * i2 + 5];
+      ring.push(ex - h * iny, ey + h * inx);
+      if (i2 + 1 < nS) {
+        jsJoinEmit(ring, ex, ey, inx, iny, segs[6 * (i2 + 1)], segs[6 * (i2 + 1) + 1], h, join, miterLimit, dstep);
+      }
+    }
+    jsCapEmit(ring, segs[6 * (nS - 1) + 4], segs[6 * (nS - 1) + 5], segs[6 * (nS - 1)], segs[6 * (nS - 1) + 1], h, cap, dstep);
+    // RIGHT: walked against the traversal, then the start cap.
+    const lbx = segs[6 * (nS - 1)], lby = segs[6 * (nS - 1) + 1];
+    ring.push(segs[6 * (nS - 1) + 4] + h * lby, segs[6 * (nS - 1) + 5] - h * lbx);
+    for (let i3 = nS - 1; i3 >= 1; i3--) {
+      const jx = segs[6 * i3], jy = segs[6 * i3 + 1];
+      const sx = segs[6 * i3 + 2], sy = segs[6 * i3 + 3];
+      ring.push(sx + h * jy, sy - h * jx);
+      jsJoinEmit(ring, sx, sy, -jx, -jy, -segs[6 * (i3 - 1)], -segs[6 * (i3 - 1) + 1], h, join, miterLimit, dstep);
+    }
+    ring.push(s0x + h * segs[1], s0y - h * segs[0]);
+    jsCapEmit(ring, s0x, s0y, -segs[0], -segs[1], h, cap, dstep);
+    rings.push(ring);
+  }
+  return rings;
+}
+
+function jsPushSeg(segs, xy, a, b) {
+  const dx = xy[b * 2] - xy[a * 2], dy = xy[b * 2 + 1] - xy[a * 2 + 1];
+  const l2 = dx * dx + dy * dy;
+  if (l2 > 0) {
+    const l = Math.sqrt(l2);
+    segs.push(dx / l, dy / l, xy[a * 2], xy[a * 2 + 1], xy[b * 2], xy[b * 2 + 1]);
+  }
+}
+
+/** The painted count of a stroked path: the outline's rings through the
+ * fill twin with the nonzero rule (the stroke law). */
+function jsStrokeFill(w, hPix, xy, closed, width, cap, join, miterLimit, tol, color) {
+  return jsFill(w, hPix, jsStrokeOutline(xy, closed, width, cap, join, miterLimit, tol), "nz", color);
+}
+
+/** Parse a driver `rings=N: x,y x,y …` line into flat numbers. */
+function jsRunPoints(line) {
+  const body = line.slice(line.indexOf(":") + 1).trim();
+  if (body.length === 0) return [];
+  return body.split(/\s+/).map((pair) => pair.split(",").map(Number)).flat();
+}
+
+/** SVG 1.1 appendix F.6's endpoint-to-center conversion, the driver's twin:
+ * answers the corrected radii, Lambda, the center's radicand, the center,
+ * and the two angles. rho's appendArc runs these exact steps in this exact
+ * order, so the doubles land bit-identical. */
+function jsArcCenter(x1, y1, rxIn, ryIn, rotDeg, largeArc, sweep, x2, y2) {
+  let rx = Math.abs(rxIn), ry = Math.abs(ryIn);
+  const phi = (rotDeg * Math.PI) / 180;
+  const cosP = Math.cos(phi), sinP = Math.sin(phi);
+  const dx2 = (x1 - x2) / 2, dy2 = (y1 - y2) / 2;
+  const x1p = cosP * dx2 + sinP * dy2;
+  const y1p = -sinP * dx2 + cosP * dy2;
+  const lam = (x1p * x1p) / (rx * rx) + (y1p * y1p) / (ry * ry);
+  if (lam > 1) {
+    const s = Math.sqrt(lam);
+    rx = s * rx;
+    ry = s * ry;
+  }
+  const num = rx * rx * ry * ry - rx * rx * y1p * y1p - ry * ry * x1p * x1p;
+  const den = rx * rx * y1p * y1p + ry * ry * x1p * x1p;
+  const rad = num / den;
+  const coeff = rad > 0 ? Math.sqrt(rad) : 0;
+  const sgn = largeArc !== sweep ? 1 : -1;
+  const cXp = sgn * ((rx * y1p) / ry * coeff);
+  const cYp = -sgn * ((ry * x1p) / rx * coeff);
+  const cX = cosP * cXp - sinP * cYp + (x1 + x2) / 2;
+  const cY = sinP * cXp + cosP * cYp + (y1 + y2) / 2;
+  const ux = (x1p - cXp) / rx, uy = (y1p - cYp) / ry;
+  const vx = (-x1p - cXp) / rx, vy = (-y1p - cYp) / ry;
+  const th1 = Math.atan2(uy, ux);
+  let dth = Math.atan2(ux * vy - uy * vx, ux * vx + uy * vy);
+  if (!sweep && dth > 0) dth = dth - 2 * Math.PI;
+  if (sweep && dth < 0) dth = dth + 2 * Math.PI;
+  return { rx, ry, lam, coeff, cX, cY, th1, dth };
+}
+
+/** The flattened point run one A/a segment walks into (identity transform):
+ * the conversion above split into at most ceil(|dth|/90deg) exact cubic
+ * slices (k = 4/3 tan(span/4)), each through the flatten twin, the declared
+ * endpoints pinned bit-exact as slice anchors. */
+function jsArcRun(x1, y1, rxIn, ryIn, rotDeg, largeArc, sweep, x2, y2, tol) {
+  // rx/ry from here on are the CORRECTED radii (F.6.6's step 3 — rho's
+  // appendArc mutates them at the top and uses the corrected values in
+  // every derivative and point).
+  const { rx, ry, cX, cY, th1, dth } = jsArcCenter(x1, y1, rxIn, ryIn, rotDeg, largeArc, sweep, x2, y2);
+  const halfPi = Math.PI / 2;
+  const aDth = Math.abs(dth);
+  let n = Math.trunc(aDth / halfPi);
+  if (aDth / halfPi > n) n += 1;
+  if (n < 1) n = 1;
+  const span = dth / n;
+  const k = (4 / 3) * Math.tan(span / 4);
+  const cosP = Math.cos((rotDeg * Math.PI) / 180);
+  const sinP = Math.sin((rotDeg * Math.PI) / 180);
+  const out = [];
+  for (let i = 1; i <= n; i++) {
+    const ta = th1 + span * (i - 1);
+    const tb = th1 + span * i;
+    const cta = Math.cos(ta), sta = Math.sin(ta);
+    const ctb = Math.cos(tb), stb = Math.sin(tb);
+    const dax = -rx * sta * cosP - ry * cta * sinP;
+    const day = -rx * sta * sinP + ry * cta * cosP;
+    const dbx = -rx * stb * cosP - ry * ctb * sinP;
+    const dby = -rx * stb * sinP + ry * ctb * cosP;
+    // The declared endpoints stay bit-exact slice anchors (t = 0 / t = 1
+    // pinned): the trig's re-derivation of them shifts onto the controls.
+    const ax = i === 1 ? x1 : cX + rx * cta * cosP - ry * sta * sinP;
+    const ay = i === 1 ? y1 : cY + rx * cta * sinP + ry * sta * cosP;
+    const bx = i === n ? x2 : cX + rx * ctb * cosP - ry * stb * sinP;
+    const by = i === n ? y2 : cY + rx * ctb * sinP + ry * stb * cosP;
+    const flat = jsFlattenCubic(
+      [ax, ay],
+      [ax + k * dax, ay + k * day],
+      [bx - k * dbx, by - k * dby],
+      [bx, by],
+      tol,
+    );
+    out.push(...(i === 1 ? flat : flat.slice(2)));
+  }
+  return out;
+}
+
 describe("std/geom", () => {
   it("pins the affines, the evaluators, the flattener, the point test, the clip table, and every fill law", async () => {
     const out = await driverLines("geom_api.rho");
-    assert.deepEqual(out.split("\n"), [
+    const lines2 = out.split("\n");
+    assert.deepEqual(lines2, [
       "id 3.5,-2",
       "tr 7,10",
       "sc 8,4",
@@ -5773,6 +6140,40 @@ describe("std/geom", () => {
       "odd odd-length point run",
       "nan non-finite coordinate",
       "det 16=16 bytes=true",
+      "w2Nz 6 sum=90",
+      "w2Eo 0 sum=0",
+      "cancelNz 0 sum=0",
+      "cancelEo 0 sum=0",
+      "clip-edge hit 0,0 10,10",
+      "clip-topedge hit 0,10 10,10",
+      "clip-topout miss",
+      "clip-cornerpt hit 10,10 10,10",
+      "clip-revdir hit 5,5 0,5",
+      "pip-corner true edge=true",
+      "pip-empty false",
+      "fill-empty 0",
+      "sB rings=1: 1,2 4,2 4,0 1,0",
+      "sS rings=1: 1,2 4,2 5,2 5,0 4,0 1,0 0,0 0,2",
+      "sR rings=1: 1,2 4,2 3.1339745962155616,1.5000000000000004 3.133974596215561,0.5000000000000002 4,0 1,0 1.8660254037844386,0.5 1.8660254037844388,1.4999999999999998",
+      "sM rings=1: 1,2 4,2 3,2 3,1 3,4 5,4 5,1 5,0 4,0 1,0",
+      "sV rings=1: 1,2 4,2 3,1 3,4 5,4 5,1 4,0 1,0",
+      "sJ rings=1: 1,2 4,2 3.2928932188134525,1.7071067811865475 3,1 3,4 5,4 5,1 4.707106781186548,0.29289321881345254 4,0 1,0",
+      "sKeep rings=1: 1,2 4,2 2.2679491924311224,2 3.133974596215561,0.5 1.6339745962155612,3.098076211353316 3.366025403784439,4.098076211353316 4.866025403784438,1.5 5.732050807568878,0 4,0 1,0",
+      "sFlip rings=1: 1,2 4,2 3.133974596215561,0.5 1.6339745962155612,3.098076211353316 3.366025403784439,4.098076211353316 4.866025403784438,1.5 4,0 1,0",
+      "sLow rings=1: 1,2 4,2 3,1 3,4 5,4 5,1 4,0 1,0",
+      "sRing rings=2: 1,1.5 3,1.5 2.5,1.5 2.5,1 2.5,3 2.5,2.5 3,2.5 1,2.5 1.5,2.5 1.5,3 1.5,1 1.5,1.5 1,1.5 0.5,1 0.5,3 0.5,3.5 1,3.5 3,3.5 3.5,3.5 3.5,3 3.5,1 3.5,0.5 3,0.5 1,0.5 0.5,0.5 0.5,1",
+      "sDotB rings=0:",
+      "sDotR rings=1: 3,2 2.3090169943749475,2.9510565162951536 1.1909830056250525,2.5877852522924734 1.1909830056250525,1.412214747707527 2.3090169943749475,1.0489434837048464",
+      "sDotS rings=1: 1,1 3,1 3,3 1,3",
+      "sZero rings=1: 1,2 4,2 4,0 1,0",
+      "sEmpty rings=0:",
+      "sEmptyS rings=0:",
+      "sPaint 32 band=9,9,9 hole=0,0,0",
+      "sz stroke needs a non-empty image",
+      "sw width must be positive and finite",
+      "sm miter limit must be non-negative and finite",
+      "sn non-finite coordinate",
+      "st tolerance must be positive and finite",
       "",
     ]);
     // The rotation line recomputed: std/math's sin/cos agree with the
@@ -5820,6 +6221,91 @@ describe("std/geom", () => {
     assert.equal(jsSum(jsFill(5, 5, [outer, inner], "nz", [9, 9, 9]).pixels), 675);
     assert.equal(jsFill(5, 5, [outer, innerRev], "nz", [9, 9, 9]).painted, 21, "hole nonzero reversed");
     assert.equal(jsFill(5, 5, [outer, inner], "eo", [9, 9, 9]).painted, 21, "hole evenodd");
+    // The winding edges: one ring traversed TWICE carries winding number
+    // two inside — Nonzero keeps the fill (6 pixels, 90 = 6 * 15),
+    // EvenOdd cancels it; a ring plus its own reversal cancels under
+    // BOTH rules. The empty ring paints nothing anywhere.
+    const twice = [0.5, 0.5, 3.5, 0.5, 3.5, 3.5, 0.5, 0.5, 3.5, 0.5, 3.5, 3.5];
+    const w2Nz = jsFill(4, 4, [twice], "nz", [5, 5, 5]);
+    assert.equal(w2Nz.painted, 6, "winding-two nonzero keeps the fill");
+    assert.equal(jsSum(w2Nz.pixels), 90, "winding-two sum");
+    assert.equal(jsFill(4, 4, [twice], "eo", [5, 5, 5]).painted, 0, "winding-two evenodd cancels");
+    const fwd = [0.5, 0.5, 3.5, 0.5, 3.5, 3.5];
+    const rev = [0.5, 0.5, 3.5, 3.5, 3.5, 0.5];
+    assert.equal(jsFill(4, 4, [fwd, rev], "nz", [5, 5, 5]).painted, 0, "reversed ring cancels nonzero");
+    assert.equal(jsFill(4, 4, [fwd, rev], "eo", [5, 5, 5]).painted, 0, "reversed ring cancels evenodd");
+    assert.equal(jsFill(4, 4, [], "nz", [5, 5, 5]).painted, 0, "no rings paints nothing");
+    // THE STROKE twins: every printed outline recomputed by the ported
+    // construction. The algebra-only vectors (offsets, miter tips, bevels,
+    // the caps' butt/square corners — no trig anywhere) must land
+    // bit-identical; the round forms carry std/math's 1-ulp trig (plus one
+    // propagation step), so they compare within 2 ulps per coordinate and
+    // bit-exactly on their algebra vertices (the offset points and the
+    // arc's two endpoints).
+    const strokeCases = [
+      ["sB", [1, 1, 4, 1], false, 2, "butt", "miter", 4, 0.25],
+      ["sS", [1, 1, 4, 1], false, 2, "square", "miter", 4, 0.25],
+      ["sR", [1, 1, 4, 1], false, 2, "round", "miter", 4, 0.25],
+      ["sM", [1, 1, 4, 1, 4, 4], false, 2, "butt", "miter", 4, 0.25],
+      ["sV", [1, 1, 4, 1, 4, 4], false, 2, "butt", "bevel", 4, 0.25],
+      ["sJ", [1, 1, 4, 1, 4, 4], false, 2, "butt", "round", 4, 0.25],
+      ["sKeep", [1, 1, 4, 1, 2.5, 1 + 3 * (Math.sqrt(3) / 2)], false, 2, "butt", "miter", 2, 0.25],
+      ["sFlip", [1, 1, 4, 1, 2.5, 1 + 3 * (Math.sqrt(3) / 2)], false, 2, "butt", "miter", 1.75, 0.25],
+      ["sLow", [1, 1, 4, 1, 4, 4], false, 2, "butt", "miter", 0.5, 0.25],
+      ["sRing", [1, 1, 3, 1, 3, 3, 1, 3], true, 1, "butt", "miter", 4, 0.25],
+      ["sDotB", [2, 2], false, 2, "butt", "miter", 4, 0.25],
+      ["sDotR", [2, 2], false, 2, "round", "miter", 4, 0.25],
+      ["sDotS", [2, 2], false, 2, "square", "miter", 4, 0.25],
+      ["sZero", [1, 1, 1, 1, 4, 1], false, 2, "butt", "miter", 4, 0.25],
+      ["sEmpty", [], false, 2, "round", "miter", 4, 0.25],
+      ["sEmptyS", [], false, 2, "square", "miter", 4, 0.25],
+    ];
+    for (const [tag, xy, closed, width, cap, join, miterLimit, tol] of strokeCases) {
+      const line = lines2.find((l) => l.startsWith(`${tag} rings=`));
+      const gotRings = Number(/rings=(\d+)/.exec(line)[1]);
+      const got = jsRunPoints(line);
+      const twin = jsStrokeOutline(xy, closed, width, cap, join, miterLimit, tol);
+      assert.equal(gotRings, twin.length, `${tag}: ring count`);
+      const flatTwin = twin.flat();
+      assert.equal(got.length, flatTwin.length, `${tag}: point count`);
+      const hasTrig = cap === "round" || join === "round";
+      for (let i = 0; i < flatTwin.length; i++) {
+        if (!hasTrig) {
+          assert.equal(got[i], flatTwin[i], `${tag}: vertex ${i} bit-exact (no trig)`);
+        } else {
+          const d = ulpDiff(got[i], flatTwin[i]);
+          assert.ok(d <= 2, `${tag}: vertex ${i} within 2 ulps (got ${d})`);
+        }
+      }
+    }
+    // The straight segment under every cap is the exact rectangle or its
+    // extension, stated by hand (the twin agrees above; this is the law in
+    // words): butt spans x 1..4 at y 0..2, square extends to x 0..5.
+    assert.deepEqual(jsRunPoints(lines2.find((l) => l.startsWith("sB"))), [1, 2, 4, 2, 4, 0, 1, 0]);
+    // The miter tips sit at h*sqrt(2) on the corner bisectors: (3,2) on the
+    // left of the (1,0)->(0,1) turn and (5,0) on its right — the 90-degree
+    // corner's ratio2 = 2/(1+0) = 2, td = h*sqrt(2), bit-exact above.
+    // The miter-limit boundary: at the 120-degree corner dot = -0.5, so
+    // ratio2 = 2/(1-0.5) = 4 exactly — limit 2 keeps it (4 <= 4), limit
+    // 1.75 bevels (4 > 3.0625); both twins agree bit-exactly, and the kept
+    // tip sits h*2 from the corner on the bisector (4 - sqrt(3), the twin
+    // already bit-exact; the hand pin allows 1 ulp because the segment
+    // normalization computes sqrt(3)/2 as 2.598.../3, a different rounding
+    // path than the direct sqrt(3)/2 this pin computes).
+    const keepTip = jsRunPoints(lines2.find((l) => l.startsWith("sKeep")))[4];
+    assert.ok(ulpDiff(keepTip, 4 - Math.sqrt(3)) <= 1, "the kept miter tip at 4 - sqrt(3)");
+    // A closed ring strokes into TWO opposite-winding rings (13 points
+    // each here): the band paints, the middle does not.
+    const sqOutline = jsStrokeOutline([1, 1, 5, 1, 5, 5, 1, 5], true, 2, "butt", "miter", 4, 0.25);
+    assert.equal(sqOutline.length, 2, "closed stroke is two rings");
+    const paintedStroke = jsStrokeFill(6, 6, [1, 1, 5, 1, 5, 5, 1, 5], true, 2, "butt", "miter", 4, 0.25, [9, 9, 9]);
+    assert.equal(paintedStroke.painted, 32, "stroke band coverage (sPaint)");
+    assert.equal(jsSum(paintedStroke.pixels), 32 * 27, "stroke band byte sum");
+    assert.deepEqual(
+      [paintedStroke.pixels[(1 * 6 + 1) * 3], paintedStroke.pixels[(3 * 6 + 3) * 3]],
+      [9, 0],
+      "band painted, hole untouched",
+    );
   });
 });
 
@@ -5845,8 +6331,6 @@ describe("std/svg", () => {
       "holeNzRev 21 sum=5880",
       "holeEo 21 sum=5880",
       "emptyD 0 sum=0",
-      "eArc err unsupported command A@6",
-      "eArcLow err unsupported command a@6",
       "eX err unsupported command X@0",
       "eSemi err unexpected character ;@0",
       "eShort err missing number@9",
@@ -5863,6 +6347,38 @@ describe("std/svg", () => {
       "untouched before=0 after=0",
       `rt 6 same=true png=81 sum32=4093700691 rastersum=1680`,
       idatLine, // pngidat=<base64> (asserted against the twin below)
+      "commaSep rings=1 first=1,1 last=4,4 pts=3",
+      "commaRun rings=1 first=1,2 last=3,4 pts=2",
+      "expPlus rings=1 first=1,1 last=2,2 pts=3",
+      "expNeg rings=1 first=0.1,1 last=2,2 pts=3",
+      "expCapE rings=1 first=10,1 last=2,2 pts=3",
+      "wspForms rings=1 first=1,1 last=2,2 pts=3",
+      "plusLead rings=1 first=1,1 last=2,2 pts=3",
+      "dotLead rings=1 first=-0.5,-0.5 last=2,2 pts=3",
+      "underflow rings=1 first=0,1 last=2,2 pts=3",
+      "arcQ rings=1: 1,0 0.9796835541922786,0.2015348793459504 0.9214150429449552,0.3892451288348659 0.8292157055217912,0.5591095092029853 0.7071067811865475,0.7071067811865475 0.5591095092029853,0.8292157055217912 0.3892451288348659,0.9214150429449552 0.2015348793459504,0.9796835541922786 0,1",
+      "arcF11 rings=1: 0,0 -0.5789316346492224,-0.7030764409047509 -0.9153618557217539,-1.5284909497476091 -0.9947404181554452,-2.4162935454214276 -0.8025170768881469,-3.3065342468190595 -0.35229809526833217,-4.098229382551324 0.29873558903352837,-4.707039325771335 1.0997722095965878,-5.097980162185392 1.9999999999999996,-5.23606797749979 2.9002277904034113,-5.097980162185393 3.7012644109664707,-4.707039325771337 4.352298095268331,-4.098229382551325 4.802517076888146,-3.3065342468190604 4.994740418155445,-2.4162935454214285 4.915361855721754,-1.5284909497476096 4.578931634649222,-0.7030764409047512 4,0",
+      "arcF10 rings=1: 0,0 -0.5789316346492224,0.7030764409047509 -0.9153618557217539,1.5284909497476091 -0.9947404181554452,2.4162935454214276 -0.8025170768881469,3.3065342468190595 -0.35229809526833217,4.098229382551324 0.29873558903352837,4.707039325771335 1.0997722095965878,5.097980162185392 1.9999999999999996,5.23606797749979 2.9002277904034113,5.097980162185393 3.7012644109664707,4.707039325771337 4.352298095268331,4.098229382551325 4.802517076888146,3.3065342468190604 4.994740418155445,2.4162935454214285 4.915361855721754,1.5284909497476096 4.578931634649222,0.7030764409047512 4,0",
+      "arcF01 rings=1: 0,0 0.4521272076756777,-0.334220259843842 0.9452882373436315,-0.5729490168751578 1.4658051483397698,-0.7161862710939472 2,-0.7639320225002102 2.5341948516602306,-0.7161862710939471 3.0547117626563685,-0.5729490168751576 3.5478727923243225,-0.3342202598438419 4,0",
+      "arcF00 rings=1: 0,0 0.4521272076756777,0.334220259843842 0.9452882373436315,0.5729490168751578 1.4658051483397698,0.7161862710939472 2,0.7639320225002102 2.5341948516602306,0.7161862710939471 3.0547117626563685,0.5729490168751576 3.5478727923243225,0.3342202598438419 4,0",
+      "arcCorr rings=1: 0,0 0.04063289161544267,-0.4030697586919008 0.15716991411008924,-0.7784902576697318 0.5857864376269047,-1.414213562373095 1.2215097423302677,-1.8428300858899105 1.5969302413080988,-1.9593671083845572 1.9999999999999996,-2 2.4030697586919008,-1.9593671083845572 2.778490257669732,-1.8428300858899105 3.414213562373095,-1.414213562373095 3.8428300858899105,-0.7784902576697318 3.959367108384557,-0.4030697586919008 4,0",
+      "arcEll rings=1: 0,0 0.7979378997855077,-0.3329823163221167 1.7633877785058965,-0.44397642176282226 2.8471437679733373,-0.3329823163221167 4,0",
+      "arcZr rings=1 first=1,1 last=3,3 pts=2",
+      "arcOmit rings=1 first=2,2 last=2,2 pts=1",
+      "arcNeg rings=1: 1,0 0.9796835541922786,0.2015348793459504 0.9214150429449552,0.3892451288348659 0.8292157055217912,0.5591095092029853 0.7071067811865475,0.7071067811865475 0.5591095092029853,0.8292157055217912 0.3892451288348659,0.9214150429449552 0.2015348793459504,0.9796835541922786 0,1",
+      "eFlag err arc flag must be 0 or 1@14",
+      "eFlag2 err arc flag must be 0 or 1@16",
+      "eFlagTight err missing number@21",
+      "eArcInf err arc out of representable range@6",
+      "arcFill 12 sum=3360",
+      "strokeQ 6 band=10,20,30 out=0",
+      "strokeArc 627",
+      "strokeRing 48",
+      "subs rings=2 first=1,0 last=6,6 pts=5",
+      "strokeSub 12",
+      "hp stroke outline not representable@0 painted=0",
+      "sw width must be positive and finite@0",
+      "sm miter limit must be non-negative and finite@0",
       "",
     ]);
     const col = [200, 20, 60];
@@ -5931,6 +6447,119 @@ describe("std/svg", () => {
       }
     }
     assert.ok(raw.equals(expected), "rho's IDAT inflates to the twin raster");
+    // THE ARC twins: every printed arc run recomputed through SVG 1.1
+    // appendix F.6's endpoint-to-center conversion and the exact
+    // cubic-slice split (a slice of the elliptical parameterization is
+    // exactly a cubic — k = 4/3 tan(span/4)) fed to the flatten twin.
+    // std/math's sin/cos/tan sit within 1 ulp of the host libm and the
+    // flattener's de Casteljau tree compounds a few rounding steps on the
+    // interior points, so interior vertices compare within 8 ulps while
+    // the declared endpoints — pinned as slice anchors at t = 0 and
+    // t = 1 — must be bit-exact.
+    const arcCases = [
+      ["arcQ", [1, 0], 1, 1, 0, false, true, [0, 1], 0.01],
+      ["arcF11", [0, 0], 3, 3, 0, true, true, [4, 0], 0.05],
+      ["arcF10", [0, 0], 3, 3, 0, true, false, [4, 0], 0.05],
+      ["arcF01", [0, 0], 3, 3, 0, false, true, [4, 0], 0.05],
+      ["arcF00", [0, 0], 3, 3, 0, false, false, [4, 0], 0.05],
+      ["arcCorr", [0, 0], 1, 1, 0, false, true, [4, 0], 0.05],
+      ["arcEll", [0, 0], 5, 3, 30, false, true, [4, 0], 0.05],
+      ["arcNeg", [1, 0], -1, 1, 0, false, true, [0, 1], 0.01],
+    ];
+    for (const [tag, from, rx, ry, rot, largeArc, sweep, to, tol] of arcCases) {
+      const line = lines.find((l) => l.startsWith(`${tag} rings=`));
+      const got = jsRunPoints(line);
+      const twin = jsArcRun(from[0], from[1], rx, ry, rot, largeArc, sweep, to[0], to[1], tol);
+      assert.equal(got.length, twin.length, `${tag}: flattened point count`);
+      assert.equal(got[0], from[0], `${tag}: start endpoint bit-exact`);
+      assert.equal(got[1], from[1], `${tag}: start endpoint bit-exact`);
+      assert.equal(got[got.length - 2], to[0], `${tag}: end endpoint bit-exact`);
+      assert.equal(got[got.length - 1], to[1], `${tag}: end endpoint bit-exact`);
+      for (let i = 2; i < twin.length - 2; i++) {
+        const d = ulpDiff(got[i], twin[i]);
+        assert.ok(d <= 8, `${tag}: vertex ${i >> 1}.${i & 1} within 8 ulps (got ${d}: ${got[i]} vs ${twin[i]})`);
+      }
+    }
+    // The flag matrix's shape law, stated on top of the twin runs:
+    // large-arc takes the long way (17 flattened points against the small
+    // arcs' 9 at tol 0.05) and sweep picks the side (the F1x pair mirrors
+    // across the chord: same x vertices, negated y).
+    const f11 = jsRunPoints(lines.find((l) => l.startsWith("arcF11")));
+    const f10 = jsRunPoints(lines.find((l) => l.startsWith("arcF10")));
+    assert.equal(f11.length, f10.length, "the two large arcs flatten alike");
+    for (let i = 0; i < f11.length; i += 2) {
+      assert.equal(f11[i], f10[i], "mirror x");
+      // The y mirror across the chord: negated, with the chord's own
+      // zeros (whose signs the two conversions may disagree on) counted
+      // as the same zero.
+      const y1v = f11[i + 1], y0v = -f10[i + 1];
+      assert.ok(y1v === y0v || (y1v === 0 && y0v === 0), "mirror y");
+    }
+    // THE RADII CORRECTION — SVG 1.1 appendix F.6.6's own steps computed
+    // on the driver's arcCorr numbers (the spec states formulas, not
+    // worked numbers, so the twin pins each step's exact f64 value): with
+    // x1' = cos0*(0-4)/2 + sin0*(0-0)/2 = -2 and y1' = 0, Lambda
+    // (F.6.6.1) = (-2/1)^2 + 0 = 4 > 1, so step 3 replaces rx and ry by
+    // sqrt(Lambda) * 1 = 2 exactly; after the correction the center's
+    // radicand is exactly zero — one unique ellipse — and its center is
+    // the chord's midpoint (2, 0). The flattened apex sits one corrected
+    // radius below the center at (2, -2).
+    const corr = jsArcCenter(0, 0, 1, 1, 0, false, true, 4, 0);
+    assert.equal(corr.lam, 4, "F.6.6.1 Lambda = 4");
+    assert.equal(corr.rx, 2, "F.6.6.3 rx scaled by sqrt(Lambda)");
+    assert.equal(corr.ry, 2, "F.6.6.3 ry scaled by sqrt(Lambda)");
+    assert.equal(corr.coeff, 0, "the corrected radicand is exactly zero (unique solution)");
+    assert.deepEqual([corr.cX, corr.cY], [2, 0], "the unique center is the chord's midpoint");
+    const corrPts = jsRunPoints(lines.find((l) => l.startsWith("arcCorr")));
+    // The apex is a slice JOINT (both slices' trig re-derive it), so its x
+    // is 2 to 1 ulp (1.9999999999999996) while y is exactly -2; the twin's
+    // own joint lands on the same vertex (checked bit-level above).
+    const apexAt = corrPts.findIndex((v, i) => i % 2 === 0 && corrPts[i + 1] === -2 && ulpDiff(v, 2) <= 2);
+    assert.ok(apexAt >= 0, "the corrected semicircle's apex (2,-2) is on the run");
+    // The half-disc the arc fills: M 0 0 A 1 1 0 0 1 4 0 L 4 3 L 0 3 Z
+    // over 8x6 — the corrected radii make it a true semicircular top on a
+    // 4x3 box, and the fill twin recounts the parser's ring exactly.
+    const halfDiscRing = [...jsArcRun(0, 0, 1, 1, 0, false, true, 4, 0, 0.25), 4, 3, 0, 3];
+    const hd = jsFill(8, 6, [halfDiscRing], "nz", [200, 20, 60]);
+    assert.equal(hd.painted, 12, "arcFill coverage (the arcFill line)");
+    assert.equal(jsSum(hd.pixels), 3360, "arcFill byte sum");
+    // THE STROKE through svg: the outline twin feeds on the flattened
+    // subpaths, the fill twin recounts with the nonzero rule.
+    const strokeQTwin = jsStrokeFill(8, 6, [2, 2, 5, 2], false, 2, "butt", "miter", 4, 0.25, [10, 20, 30]);
+    assert.equal(strokeQTwin.painted, 6, "the straight band's coverage");
+    assert.deepEqual(
+      [strokeQTwin.pixels[(2 * 8 + 3) * 3], strokeQTwin.pixels[(4 * 8 + 3) * 3]],
+      [10, 0],
+      "band pixel colored, outside untouched (strokeQ)",
+    );
+    const ringTwin = jsStrokeFill(10, 10, [2, 2, 8, 2, 8, 8, 2, 8], true, 2, "butt", "miter", 4, 0.25, [10, 20, 30]);
+    assert.equal(ringTwin.painted, 48, "closed square band: 64 centers minus the 16-center middle");
+    const arcStrokeTwin = jsStrokeFill(120, 120, jsArcRun(110, 10, 100, 100, 0, false, true, 10, 110, 0.25), false, 4, "butt", "miter", 4, 0.25, [10, 20, 30]);
+    assert.equal(arcStrokeTwin.painted, 627, "the stroked arc band's coverage");
+    // Two disjoint open subpaths sum (strokeSub): 6 + 6, the writes law.
+    assert.equal(
+      jsStrokeFill(8, 6, [2, 2, 5, 2], false, 2, "butt", "miter", 4, 0.25, [10, 20, 30]).painted +
+        jsStrokeFill(8, 6, [2, 4, 5, 4], false, 2, "butt", "miter", 4, 0.25, [10, 20, 30]).painted,
+      12,
+      "two disjoint bands sum",
+    );
+    // The no-half-paint law's mechanism (hp): the second subpath's miter
+    // sits exactly at the limit-4 boundary (dot = -0.875, ratio2 = 16) and
+    // its tip — h*4 with h = 5e307 — overflows f64; rho refuses the whole
+    // path before the first subpath paints (the driver's painted=0 line).
+    const hpOutline = jsStrokeOutline(
+      [0, 0, 100, 0, 99.125, 0.4841229182759271],
+      false,
+      1e308,
+      "butt",
+      "miter",
+      4,
+      0.25,
+    );
+    assert.equal(hpOutline.flat().some((v) => !Number.isFinite(v)), true, "the overflowing miter tip reaches the outline");
+    // The subpath recording: the arc ring + the open tail answer two
+    // subpaths, 3 (flattened at 0.25) + 2 points.
+    assert.equal(jsArcRun(1, 0, 1, 1, 0, false, true, 0, 1, 0.25).length / 2, 3, "the quarter arc at tol 0.25 flattens to 3 points");
   });
 });
 
@@ -6647,8 +7276,45 @@ describe("std/clock + std/bench", () => {
       "bench clamp one: 1 1",
       "bench nsop exact: 31250 37500",
       "sum: batches=5 iters=40 min=1.25ms median=1.5ms",
+      "sat nan=0 0 inf=9223372036854775 807000000 neginf=-9223372036854776 192000000",
+      "sat negfrac=0 0 negzero=0 0 huge=1000000000000000 0",
+      "rfc m1=1969-12-31T23:59:59.999Z m1000=1969-12-31T23:59:59Z m1001=1969-12-31T23:59:58.999Z",
+      "rfc p999=1970-01-01T00:00:00.999Z p1000=1970-01-01T00:00:01Z",
+      "rfc y2k=1999-12-31T23:59:59.999Z y2k1=2000-01-01T00:00:00Z",
+      "rfc leap=2024-02-29T23:59:59.999Z",
       "",
     ]);
+    // The saturation law recomputed from the f64-to-i64 cast: NaN casts
+    // to 0, the infinities to the i64 extremes, and ofMillis splits by
+    // FLOOR seconds — the i64 maximum is 9223372036854775 s + 807000000
+    // ns, while the minimum floors to -9223372036854776 s with a
+    // POSITIVE 192000000 ns remainder (the canonical sign law).
+    const maxMs = 9223372036854775807n;
+    assert.equal(maxMs / 1000n, 9223372036854775n, "i64 max floor seconds");
+    assert.equal(maxMs % 1000n, 807n, "i64 max remainder ms");
+    const minMs = -9223372036854775808n;
+    const floorDiv = (a, b) => {
+      let q = a / b;
+      if (a % b !== 0n && (a < 0n) !== (b < 0n)) q -= 1n;
+      return q;
+    };
+    assert.equal(floorDiv(minMs, 1000n), -9223372036854776n, "i64 min floor seconds");
+    assert.equal(minMs - floorDiv(minMs, 1000n) * 1000n, 192n, "i64 min positive remainder ms");
+    // The edge stamps recomputed against the host Date (the same civil
+    // conversion std/time does): the epoch seam lands on .999 backward
+    // and the whole second at -1000, y2k rolls the date at .999, and
+    // the leap day renders its own date.
+    const stampOf = (ms) => {
+      const secs = Math.floor(ms / 1000);
+      const frac = ms - secs * 1000;
+      const iso = new Date(secs * 1000).toISOString().slice(0, 19);
+      return frac !== 0 ? `${iso}.${String(frac).padStart(3, "0")}Z` : `${iso}Z`;
+    };
+    assert.equal(stampOf(-1), "1969-12-31T23:59:59.999Z", "-1ms stamp");
+    assert.equal(stampOf(-1000), "1969-12-31T23:59:59Z", "-1000ms stamp");
+    assert.equal(stampOf(999), "1970-01-01T00:00:00.999Z", "+999ms stamp");
+    assert.equal(stampOf(946684799999), "1999-12-31T23:59:59.999Z", "y2k seam");
+    assert.equal(stampOf(1709251199999), "2024-02-29T23:59:59.999Z", "leap day");
   });
 
   it("a clock-reading module declares exactly the rho_clock externs its shape reaches, and the default group binds them", async () => {

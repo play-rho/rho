@@ -452,11 +452,14 @@ new machinery — structs exist end to end; the group-local representation and
 the parameter-ABI expansion it builds are what the other two reuse), fixed-size
 arrays second (reuse the inline field layout, add the syntax and the
 compile-time index law), slices third (the new checker state and the access
-story). The sketches live in spec/overview.md §2 — value types now carry the
-LANDED wording; the other two are still designed-not-yet-shipped subsections.
+story). The sketches live in spec/overview.md §2 — value types and fixed-size
+arrays now carry the LANDED wording; the slice section is still the
+designed-not-yet-shipped subsection.
 The value-types row LANDED 2026-12-17 (probe `valuestruct/copy-and-scope-law`,
 example 65-value-structs, compiler pins `test/value-structs.test.ts`); the
-two rows below it remain design-ready, nothing in them compiles today. Out
+fixed-size-arrays row LANDED 2026-12-18 (probe `fixarr/inline-copy-and-index-law`,
+example 74-fixed-arrays, compiler pins `test/fixed-arrays.test.ts`); the slice
+row below them remains design-ready, nothing in it compiles today. Out
 of scope for 0.1.x, left to named follow-ups or their own rows:
 returns of value structs and slices, V128-typed fields, `[T; 0]` and
 heap-typed fixed-array elements, inline enums, packed layout, bounds elision
@@ -488,24 +491,45 @@ slices, and scope-end un-move.
   slice windows (the helpers' runtime offsets already exist), SIMD windows over slices, and
   scope-end un-move (v1 moves to end of function like today's moved law). Ship third; reuses the
   value lane's group-local representation.)*
-- [ ] **Fixed-size arrays.** Inline, unboxed, with a compile-time length: the basis for
+- [x] **Fixed-size arrays.** Inline, unboxed, with a compile-time length: the basis for
   vectors, matrices and ring buffers.
-  *(designed 2026-12-17, not landed — sketch: `[T; N]` in every type position (the `[` that leads an expression
-  stays the array literal; type position is unambiguous), N a positive integer literal, `[T; 0]`
-  refused in the first slice; element law: T non-heap only in the first slice (`[string; 4]` waits
-  for the disposal walk to learn per-element loops — refused, naming the element). Layout: N
-  consecutive locals as a binding, N inline words as a field — `layoutStructFields` already
-  computes per-field sizes and offsets. Value law: pure copy semantics, whole and bitwise — the
-  move law does not apply because it exists for shared aggregates and a fixed array shares
-  nothing. The checker's central rule: `a[i]` takes a compile-time integer literal in `0..N` —
-  out of range is a TYPE error (reserved family E0215), never a runtime trap; a non-literal index
-  is a type error naming `for v in arr` (unrolled element iteration) and `Array`/slices as the
-  indexed carriers. `[a, b, c]` under a `[T; N]` expectation builds one (count must equal N,
-  elements unify as array literals' do); `arr.toArray()` converts to a fresh `Array[T]` (one
-  allocation, bounds-proven unchecked stores). Refused placements mirror the value-struct list
-  (closure captures, collection elements, enum payloads, export/extern boundary). No new IR
-  shapes, no new runtime functions. Ship second; reuses the value lane's group-local
-  representation and inline field layout.)*
+  *(LANDED 2026-12-18 — `[T; N]` is the value-struct law over same-typed members: the type system
+  interns every `[T; N]` as an anonymous value struct with positional fields `0..N-1` (nominal
+  identity by the printed spelling), so the ONE shared member order — the group's wasm locals, a
+  containing object's byte offsets, the parameter ABI — and the value lane's
+  groupInit/groupGet/groupSet shapes carry all of it; no new IR shapes, no new runtime functions.
+  The type is legal in every type position (the `[` that leads an expression stays the array
+  literal; nested types parse through a bracket-depth scan for the `;`), `N` a plain positive
+  integer literal (`[T; 0]` refused), element law non-heap only, checked at every resolution site
+  including each generic instantiation. The literal is today's array-literal spelling under a
+  `[T; N]` expectation, the element count part of the type (without the expectation the spelling
+  stays the heap Array literal). The checker's central rule: `a[i]` takes a compile-time integer
+  literal in `0..N`, reads and writes alike — out of range or computed is family E0215 (a type
+  error naming the length and the valid range, never a runtime trap), the alternatives named being
+  `for v in arr` (the UNROLLED element sequence: the iterable evaluates once, then N straight-line
+  body copies with the element and the constant index bound per copy; `break`/`continue` ride
+  escape flags, labeled jumps out abandon the remaining copies honestly) and `arr.toArray()`, the
+  one copying escape hatch to a heap `Array[T]` (one allocation, one push per element in the heap
+  literal's rc-recognized shape; the source keeps its elements). Whole-array assignment copies
+  element-wise (independent copies), parameters take the flattened element ABI, fields embed
+  inline inside heap objects (exactly one object allocates), element/member writes walk
+  value-struct and fixed-array chains to the binding's own members or the object's inline words
+  (`a[i] = v`, `pts[0].x = v`, `h.cells[1][0] = v`). Refused with the value lane's pointed E0214
+  diagnostics, each naming carrier and workaround: returns, closure captures, `dyn` boxing,
+  collection elements (the message names `toArray()`), enum payloads, `weak[T]`, the export/extern
+  boundary, heap-typed elements, `[T; 0]`, and whole-group compound arithmetic (no impl can be
+  written on the `[T; N]` spelling). Zero heap allocations pinned by an IR scan; `rho doc
+  --builtins` documents the `[T; N]` surface; LSP hover prints the written spelling, the method
+  completion offers exactly `toArray`, the builtins completion offers the type. Pinned by
+  `packages/compiler/test/fixed-arrays.test.ts` (50 tests: the zero-allocation performance law,
+  copy independence, nesting, i64/f64 ABI, value-struct elements, deferred init, the unrolled for
+  with break/continue/labels, toArray, every E0215 and E0214 carrier, formatter idempotence), the
+  claimcheck probe `fixarr/inline-copy-and-index-law` (leak counter 0 through copies, argument
+  passes, nested writes and an IR scan proving zero allocations), and
+  examples/74-fixed-arrays.rho. Spec §2 carries the LANDED laws (zh twin mirrored), the
+  Diagnostics table gained E0215 in both twins, and the zh site page's diagnostics table caught
+  up on the E0213/E0214 rows it was missing. Out of scope, named follow-ups: returns,
+  heap-typed elements (the disposal walk's per-element loop), `[T; 0]`.)
 - [x] **Value types.** Small structs of scalars — a pixel, a point, a complex number —
   stored inline and copied, without heap allocation or reference counting.
   *(LANDED 2026-12-17 — `value struct Name { ... }`, the leading contextual modifier (`value` stays

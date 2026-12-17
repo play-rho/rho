@@ -86,6 +86,7 @@ import {
   TypeContext,
   isFloatLike,
   isFormattable,
+  isFixArray,
   isHeap,
   isIntLike,
   isNumeric,
@@ -150,6 +151,7 @@ export interface BuiltinCallInfo {
     | "array_set"
     | "array_set_unchecked"
     | "array_len"
+    | "fixarr_toArray"
     | "bytes_new"
     | "bytes_new_cap"
     | "bytes_push"
@@ -854,8 +856,20 @@ function overloadSigSpelling(name: string, sig: FnSignature): string {
 }
 
 /**
+ * The inline-group noun a diagnostic uses for `t`: "a fixed array" for
+ * `[T; N]`, "a value struct" otherwise. The E0214 family's carriers are
+ * shared by both kinds (a fixed array is an anonymous value struct, so
+ * every predicate already refuses it); only the wording names the kind the
+ * programmer wrote.
+ */
+function inlineGroupNoun(t: RhoType): string {
+  return isFixArray(t) ? "a fixed array" : "a value struct";
+}
+
+/**
  * The carriers of the E0214 refusal set — every placement a value struct
- * cannot travel to (see `refuseValueStructPlacement` for the messages).
+ * (or a fixed array, the same group family) cannot travel to (see
+ * `refuseValueStructPlacement` for the messages).
  */
 export type ValueStructCarrier =
   | "function return"
@@ -940,7 +954,7 @@ function exportSignatureDiagnostics(
       checker.error(
         exportRestriction(
           name,
-          `takes a '${typeName(param.type)}' parameter that contains '${typeName(inside)}' — a value struct is an inline group of wasm locals and cannot cross the host boundary, so no composite carrying one can either; export a plain struct instead`,
+          `takes a '${typeName(param.type)}' parameter that contains '${typeName(inside)}' — ${inlineGroupNoun(inside)} is an inline group of wasm locals and cannot cross the host boundary, so no composite carrying one can either; export a plain struct instead`,
         ),
         param.nameSpan,
         "E0214",
@@ -974,7 +988,7 @@ function exportSignatureDiagnostics(
       checker.error(
         exportRestriction(
           name,
-          `returns a '${typeName(returnType)}' that contains '${typeName(inside)}' — a value struct is an inline group of wasm locals and cannot cross the host boundary, so no composite carrying one can either; export a plain struct instead`,
+          `returns a '${typeName(returnType)}' that contains '${typeName(inside)}' — ${inlineGroupNoun(inside)} is an inline group of wasm locals and cannot cross the host boundary, so no composite carrying one can either; export a plain struct instead`,
         ),
         nameSpan,
         "E0214",
@@ -2546,6 +2560,38 @@ class Checker {
     if (typeExpr.kind === "ErrorType") {
       return { kind: "error" };
     }
+    if (typeExpr.kind === "ArrayTypeExpr") {
+      // The fixed-array type `[T; N]`: an inline, unboxed sequence of exactly
+      // N elements. The parser guarantees a plain positive integer literal
+      // for N; `[T; 0]` is refused here (an inline group of zero elements
+      // has no layout to name). The element law is the value-struct
+      // eligibility law extended: non-heap T only, checked at EVERY
+      // resolution site — declarations, annotations, parameters, and every
+      // generic instantiation re-resolves its field types through here.
+      if (typeExpr.length === 0) {
+        this.error(
+          `'[T; 0]' is refused: a fixed array holds at least one element — a zero-length inline group has no layout and no element to copy; use 'Array[T]' (which starts empty) or declare at least one element`,
+          typeExpr.span,
+          "E0214",
+        );
+        return { kind: "error" };
+      }
+      const elem = this.resolveTypeExpr(typeExpr.elem);
+      if (elem.kind === "error") return { kind: "error" };
+      if (isHeap(elem)) {
+        this.error(
+          `'[${typeName(elem)}; ${typeExpr.length}]' is refused: a fixed array's element type must be non-heap — i32, i64, f32, f64, bool, byte, char, a value struct, or another fixed array — because the whole array is stored inline without a heap object; use 'Array[${typeName(elem)}]' for heap-typed elements`,
+          typeExpr.span,
+          "E0214",
+        );
+        return { kind: "error" };
+      }
+      if (isV128(elem)) {
+        this.refuseHeapValue(elem, typeExpr.span, `'[${typeName(elem)}; ${typeExpr.length}]' elements`);
+        return { kind: "error" };
+      }
+      return this.ctx.fixArrayType(elem, typeExpr.length);
+    }
     if (typeExpr.name === "Self" && this.currentSelfType !== undefined) {
       return this.currentSelfType;
     }
@@ -2775,7 +2821,9 @@ class Checker {
   refuseValueStructPlacement(t: RhoType, span: Span, carrier: ValueStructCarrier): boolean {
     if (!isValueStruct(t)) return true;
     const name = typeName(t);
-    const inline = `a value struct is an inline group of wasm locals`;
+    const noun = inlineGroupNoun(t);
+    const inline = `${noun} is an inline group of wasm locals`;
+    const forArray = isFixArray(t);
     const messages: Record<ValueStructCarrier, string> = {
       "function return":
         `cannot return '${name}': ${inline} and a function result is a single value — returning it would box it straight back onto the heap; return a plain struct instead`,
@@ -2783,15 +2831,16 @@ class Checker {
         `cannot capture a '${name}' value in a closure: ${inline} that never lives on the heap, so the closure object has nowhere to store it — pass the value as a closure parameter instead`,
       "dyn box":
         `cannot box '${name}' into a trait object: ${inline} and a dyn box stores one reference — box a plain struct instead`,
-      "collection element":
-        `collections cannot hold '${name}': ${inline} and collection slots are reference-sized words — use a plain struct, or store the fields separately`,
+      "collection element": forArray
+        ? `collections cannot hold '${name}': ${inline} and collection slots are reference-sized words — store the array's 'toArray()' copy instead, or a plain struct`
+        : `collections cannot hold '${name}': ${inline} and collection slots are reference-sized words — use a plain struct, or store the fields separately`,
       "enum payload":
         `enum variants cannot carry '${name}': ${inline} and payload slots live inside a heap object's tagged layout — give the variant a plain-struct payload instead`,
       weak: `weak[${name}] is refused: a weak reference points at a heap object and ${inline} — there is nothing to point at; weak[T] takes heap-typed T`,
       "export boundary":
-        `exported functions cannot take or return '${name}': ${inline} and the host ABI carries single values and heap pointers — export a plain struct, or flatten the fields into scalar parameters`,
+        `exported functions cannot take or return '${name}': ${inline} and the host ABI carries single values and heap pointers — export a plain struct, or flatten the ${forArray ? "elements" : "fields"} into scalar parameters`,
       "extern boundary":
-        `externs cannot take or return '${name}': ${inline} and an imported host function receives single values — flatten the fields into scalar parameters instead`,
+        `externs cannot take or return '${name}': ${inline} and an imported host function receives single values — flatten the ${forArray ? "elements" : "fields"} into scalar parameters instead`,
     };
     this.error(messages[carrier], span, "E0214");
     return false;
@@ -3576,6 +3625,20 @@ class Checker {
       for (let i = 0; i < count; i++) {
         this.inferFromArg(te.elems[i]!, actual.def.fields[i]!.type, bindings, span, what);
       }
+      return;
+    }
+    // A fixed-array type: descend into the element so a generic annotation
+    // like `a: [T; 3]` still binds T from the argument's element type (the
+    // length is part of the annotation, so it must match too).
+    if (te.kind === "ArrayTypeExpr") {
+      if (!(actual.kind === "struct" && actual.def.fixArray?.n === te.length)) {
+        // Only resolve when it mentions no type parameter (unbound type
+        // parameters cannot resolve outside an instantiation).
+        if ([...bindings.keys()].some((name) => typeExprMentionsAny(te, [name]))) return;
+        this.unify(actual, this.resolveTypeExpr(te), span, what);
+        return;
+      }
+      this.inferFromArg(te.elem, actual.def.fixArray.elem, bindings, span, what);
       return;
     }
     // A type parameter: bind it, or check it stays consistent.
@@ -5918,6 +5981,18 @@ class Checker {
   }
 
   /**
+   * The compile-time value of an index expression when it IS a plain integer
+   * literal (suffix included — `a[1i32]` is still the literal 1); undefined
+   * for everything else. The E0215 law keys on this: a fixed array has no
+   * runtime indexing, so only a literal names an element.
+   */
+  private literalIndexValue(expr: Expr): number | undefined {
+    if (expr.kind !== "IntLitExpr") return undefined;
+    const v = expr.value;
+    return v >= Number.MIN_SAFE_INTEGER && v <= Number.MAX_SAFE_INTEGER ? Number(v) : undefined;
+  }
+
+  /**
    * An indexed read `a[i]`: exact sugar over the receiver's element read.
    * `Array[T]` reads `a.get(i)` (bounds-checked, element type T) and `Bytes`
    * reads `b.get(i)` (bounds-checked, byte as i32) — identical shape, identical
@@ -5931,6 +6006,33 @@ class Checker {
       this.checkExpr(expr.index, undefined);
       this.maybeTypeArgsHint(expr);
       return objectType;
+    }
+    // Fixed-array indexing carries the E0215 law: the index must be a
+    // compile-time integer literal in 0..N. An out-of-range literal is a
+    // TYPE error — there is no runtime bounds check to trap, so the bad
+    // spelling cannot compile at all — and a non-literal index is a type
+    // error too, naming the honest alternatives (`for v in arr` for element
+    // iteration, `toArray()`/plain Array for computed positions).
+    if (isFixArray(objectType)) {
+      const fa = objectType.def.fixArray!;
+      const literal = this.literalIndexValue(expr.index);
+      if (literal === undefined) {
+        this.error(
+          `a fixed-array index must be a compile-time integer literal in 0..${fa.n - 1}: '[${typeName(fa.elem)}; ${fa.n}]' has no runtime indexing and no bounds check to trap — iterate the elements with 'for v in arr', or copy to a heap array with 'arr.toArray()' when the index is computed`,
+          expr.index.span,
+          "E0215",
+        );
+        return fa.elem;
+      }
+      if (literal < 0 || literal >= fa.n) {
+        this.error(
+          `fixed-array index ${literal} is out of range for '[${typeName(fa.elem)}; ${fa.n}]': valid indexes are 0..${fa.n - 1}, and the check is a compile-time law (E0215) — there is no runtime trap to recover from`,
+          expr.index.span,
+          "E0215",
+        );
+        return fa.elem;
+      }
+      return fa.elem;
     }
     if (objectType.kind === "array") {
       const it = this.checkExpr(expr.index, this.ctx.i32);
@@ -6009,6 +6111,33 @@ class Checker {
       return recvType;
     }
     const methodName = callee.field;
+
+    // Fixed-array surface: exactly one method, `toArray()` — the explicit,
+    // copying escape hatch to a heap `Array[T]` (one allocation, N
+    // bounds-proven unchecked stores). Everything else is refused with the
+    // array's own voice, so a stray `push` names the law instead of the
+    // generic no-method error.
+    if (isFixArray(recvType)) {
+      const fa = recvType.def.fixArray!;
+      if (methodName === "toArray" && expr.args.length === 0) {
+        // The heap copy can only exist when its element type itself may ride
+        // an Array slot: a fixed array (or value struct) element cannot —
+        // the same E0214 collection-element law, naming the carrier.
+        if (isValueStruct(fa.elem)) {
+          this.refuseValueStructPlacement(fa.elem, callee.fieldSpan, "collection element");
+          return { kind: "error" };
+        }
+        this.builtinCalls.set(expr, { kind: "fixarr_toArray", isMethod: true, typeArgs: [fa.elem] });
+        return { kind: "array", elem: fa.elem };
+      }
+      this.error(
+        `type '${typeName(recvType)}' has no method '${methodName}' — a fixed array's only method is 'toArray()' (the copying escape hatch to a heap 'Array[${typeName(fa.elem)}]'); index elements with compile-time literal indexes and iterate with 'for v in arr'`,
+        callee.fieldSpan,
+        "E0206",
+      );
+      for (const a of expr.args) this.checkExpr(a, undefined);
+      return { kind: "error" };
+    }
 
     // Built-in collection / string methods
     if (recvType.kind === "array") {
@@ -7736,6 +7865,31 @@ class Checker {
    * `array_new()` (Array[i32]) so the two spellings stay interchangeable.
    */
   private checkArrayLitExpr(expr: ArrayLitExpr, expected: RhoType | undefined): RhoType {
+    // A fixed-array EXPECTATION turns the written literal into the fixed
+    // array's only construction form — the array literal's spelling is
+    // unchanged, but the element count must equal N exactly and every
+    // element checks against T the way array literals' elements do. Without
+    // the expectation the same spelling stays today's heap `Array[T]`
+    // literal (rho infers nothing into a fixed array).
+    if (expected !== undefined && isFixArray(expected)) {
+      const fa = expected.def.fixArray!;
+      const elemType = fa.elem;
+      if (expr.elems.length !== fa.n) {
+        this.error(
+          `a fixed-array literal for '[${typeName(elemType)}; ${fa.n}]' needs exactly ${fa.n} element(s), found ${expr.elems.length} — the element count is part of the type`,
+          expr.span,
+        );
+        for (const e of expr.elems) this.checkExpr(e, undefined);
+        return expected;
+      }
+      for (let i = 0; i < expr.elems.length; i++) {
+        const t = this.checkExpr(expr.elems[i]!, elemType);
+        if (t.kind !== "error") {
+          this.unify(t, elemType, expr.elems[i]!.span, "fixed-array literal element");
+        }
+      }
+      return expected;
+    }
     const expectedElem =
       expected !== undefined && expected.kind === "array" ? expected.elem : undefined;
     if (expr.elems.length === 0) {
@@ -9209,6 +9363,40 @@ class Checker {
     return `${base}; parameters and 'for' variables are immutable — introduce a 'let mut' binding`;
   }
 
+  /**
+   * The type of a place chain's expression, for the mutability law's walk:
+   * the typeOf table when the statement already checked the subexpression,
+   * else the static answer — a binding's declared type at the root, the
+   * field's declared type at a field step, the element type at a constant
+   * fixed-array index step. The mutability check runs BEFORE the statement
+   * checks any subexpression, so the table alone answers "undefined" for
+   * exactly the chains this walk exists to descend.
+   */
+  private chainTypeOf(expr: Expr): RhoType | undefined {
+    const recorded = this.typeOf.get(expr);
+    if (recorded !== undefined) return recorded;
+    if (expr.kind === "IdentExpr") {
+      return this.lookupLocal(expr.name)?.type;
+    }
+    if (expr.kind === "FieldExpr") {
+      const objType = this.chainTypeOf(expr.object);
+      if (objType?.kind === "struct") {
+        return objType.def.fields.find((f) => f.name === expr.field)?.type;
+      }
+      return undefined;
+    }
+    if (expr.kind === "IndexExpr") {
+      const objType = this.chainTypeOf(expr.object);
+      if (objType !== undefined && isFixArray(objType)) {
+        const lit = expr.index.kind === "IntLitExpr" ? Number(expr.index.value) : undefined;
+        if (lit !== undefined && lit >= 0 && lit < objType.def.fixArray!.n) {
+          return objType.def.fixArray!.elem;
+        }
+      }
+    }
+    return undefined;
+  }
+
   private placeMutabilityError(target: AssignTarget, isPlainAssign = true): string | undefined {
     if (target.kind === "VarTarget") {
       const local = this.lookupLocal(target.name);
@@ -9257,12 +9445,24 @@ class Checker {
 
     // Field assignment: walk down to the root variable whose mutability
     // decides whether the write is allowed at all; a root that is not a plain
-    // variable is a temporary and can never be assigned through.
+    // variable is a temporary and can never be assigned through. A
+    // fixed-array index step is NOT a temporary: `pts[0].x = v` writes the
+    // array binding's own inline members (the E0215 literal law proved the
+    // index a constant place), so an IndexExpr over a fixed array descends
+    // like a field — only an index into a HEAP collection (`a.get(i).f = v`,
+    // the value-struct-law twin) stays a rejected temporary.
     let object: Expr = target.object;
     while (true) {
       if (object.kind === "FieldExpr") {
         object = (object as FieldExpr).object;
         continue;
+      }
+      if (object.kind === "IndexExpr") {
+        const objType = this.chainTypeOf((object as IndexExpr).object);
+        if (objType !== undefined && isFixArray(objType)) {
+          object = (object as IndexExpr).object;
+          continue;
+        }
       }
       break;
     }
@@ -9385,6 +9585,57 @@ class Checker {
         const shift = stmt.op === "<<=" || stmt.op === ">>=";
         const valueType = this.checkExpr(stmt.value, shift ? undefined : this.ctx.i32);
         this.checkCompoundAssign(stmt, stmt.op, this.ctx.i32, valueType, stmt.value.span);
+        return this.ctx.unit;
+      }
+      // Fixed-array element write: the same E0215 literal law as the read —
+      // a compile-time integer literal in 0..N, out of range refused (there
+      // is no runtime bounds check behind the store). No `mut` needed: like
+      // every index write, the place is written in place, and for a fixed
+      // array that place is the binding's own members (or the containing
+      // object's inline words) — no reference moves.
+      if (isFixArray(objectType)) {
+        const fa = objectType.def.fixArray!;
+        const literal = this.literalIndexValue(stmt.target.index);
+        if (literal === undefined) {
+          this.error(
+            `a fixed-array index must be a compile-time integer literal in 0..${fa.n - 1}: '[${typeName(fa.elem)}; ${fa.n}]' has no runtime indexing — iterate the elements with 'for v in arr', or copy to a heap array with 'arr.toArray()' when the index is computed`,
+            stmt.target.index.span,
+            "E0215",
+          );
+          this.checkExpr(stmt.value, undefined);
+          return this.ctx.unit;
+        }
+        if (literal < 0 || literal >= fa.n) {
+          this.error(
+            `fixed-array index ${literal} is out of range for '[${typeName(fa.elem)}; ${fa.n}]': valid indexes are 0..${fa.n - 1}, and the check is a compile-time law (E0215) — there is no runtime trap to recover from`,
+            stmt.target.index.span,
+            "E0215",
+          );
+          this.checkExpr(stmt.value, undefined);
+          return this.ctx.unit;
+        }
+        const elemType = fa.elem;
+        if (stmt.op === "=") {
+          const vt = this.checkExpr(stmt.value, elemType);
+          this.unify(vt, elemType, stmt.value.span, "assigning to a fixed-array element");
+          return this.ctx.unit;
+        }
+        // Compound assignment: scalar elements only — a whole-group element
+        // (`[[i32; 2]; 2]`'s element) has no operator of its own to dispatch
+        // (no impl can be written on the '[T; N]' spelling), so the operator
+        // rule is the element type's plain one. A nested-array element is
+        // refused with the same wording the heap Array's element would take.
+        if (isFixArray(elemType)) {
+          this.error(
+            `cannot apply '${stmt.op}' to a fixed-array element of type '${typeName(elemType)}': a fixed array has no arithmetic of its own — write the element copies out, or store them in an 'Array' with 'toArray()' first`,
+            stmt.value.span,
+          );
+          this.checkExpr(stmt.value, undefined);
+          return this.ctx.unit;
+        }
+        const shift = stmt.op === "<<=" || stmt.op === ">>=";
+        const valueType = this.checkExpr(stmt.value, shift ? undefined : elemType);
+        this.checkCompoundAssign(stmt, stmt.op, elemType, valueType, stmt.value.span);
         return this.ctx.unit;
       }
       if (objectType.kind !== "array") {
@@ -9627,6 +9878,11 @@ class Checker {
       const iterType = this.checkExpr(stmt.iterable.expr, undefined);
       if (iterType.kind === "error") {
         varType = { kind: "error" };
+      } else if (isFixArray(iterType)) {
+        // `for v in arr` over a fixed array: the loop lowers as an unrolled
+        // element sequence (N straight-line bindings, one per element, in
+        // element order), so the loop variable's type is the element type.
+        varType = iterType.def.fixArray!.elem;
       } else if (iterType.kind === "array") {
         varType = iterType.elem;
       } else if (iterType.kind === "set") {
@@ -9701,6 +9957,15 @@ class Checker {
       return;
     }
     const pat = stmt.destructure;
+    if (isFixArray(varType)) {
+      this.error(
+        `cannot destructure the loop variable of type '${typeName(varType)}': a pattern binds a tuple's fields, and a fixed array is a sequence of same-typed elements — bind the element whole ('for v in arr') and read its members/indexes from 'v'`,
+        pat.span,
+        "E0204",
+      );
+      // Declare nothing for the pattern; error recovery continues.
+      return;
+    }
     const def = varType.kind === "struct" && varType.def.isTuple ? varType.def : undefined;
     if (def !== undefined && pat.elems.length !== def.fields.length) {
       this.error(

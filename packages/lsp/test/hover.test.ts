@@ -389,3 +389,35 @@ describe("LSP hover: the merged project tables", () => {
     }
   });
 });
+
+describe("LSP hover: the value modifier prints back on a value struct", () => {
+  const h = createHarness();
+  const SOURCE = [
+    "value struct P {",
+    "  x: i32,",
+    "}",
+    "",
+    "fn main() -> i32 {",
+    "  let mut p: P;",
+    "  p = P { x: 1 };",
+    "  p.x",
+    "}",
+  ].join("\n");
+  const uri = "file:///workspace/value-struct.rho";
+  h.open(uri, SOURCE);
+
+  const hoverAt = (needle: string, from?: string): string =>
+    hoverText(h.hover(uri, positionOf(SOURCE, needle, from)), needle);
+
+  it("the declaration name carries the value prefix", () => {
+    assert.equal(hoverAt("P {", "value "), "value struct P {\n  x: i32,\n}");
+  });
+
+  it("a struct literal of a value struct carries the value prefix", () => {
+    assert.equal(hoverAt("P { x: 1 }"), "value struct P {\n  x: i32,\n}");
+  });
+
+  it("a type annotation through a deferred binding carries the value prefix", () => {
+    assert.equal(hoverAt("P;", "let mut p: "), "value struct P {\n  x: i32,\n}");
+  });
+});
