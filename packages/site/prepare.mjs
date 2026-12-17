@@ -196,6 +196,84 @@ async function renderMathCards() {
 }
 
 /**
+ * The landing page's design showcase: the imgkit vector-design program
+ * (showcase/imgkit — a scene DSL parser, a shape/layer document model, a
+ * source-over compositor over std/geom's fill/stroke machinery and an
+ * SVG twin emitter, written in rho) renders the four designs the section
+ * embeds, HERE, at build time, through the real multi-file pipeline. The
+ * driver's stdout is the contract the test suite pins (`@@name WxH`
+ * marker line, then the design's PNG as one base64 line), so the page can
+ * never show a design that does not compile, run and render in the
+ * repository. The PNGs embed as data URIs — every URL on the site stays
+ * relative without exception.
+ */
+async function renderImgkitCards() {
+  const driver = join(REPO, "showcase", "imgkit", "tests", "site_art.rho");
+  const project = compiler.compileProject(readFileSync(driver, "utf8"), {
+    path: driver,
+    scopes: [
+      {
+        dir: dirname(driver),
+        dependencies: [{ name: "std", root: STD }],
+      },
+    ],
+    resolve: (p, importingFile) => {
+      const target = p.startsWith("/") ? p : join(dirname(importingFile), p);
+      try {
+        return readFileSync(target, "utf8");
+      } catch {
+        return null;
+      }
+    },
+  });
+  if (!project.result.ok) {
+    throw new Error(
+      `the imgkit site driver does not compile:\n${project.result.diagnostics
+        .map((d) => `${d.severity}: ${d.message}`)
+        .join("\n")}`,
+    );
+  }
+  if (!project.result.rcVerify?.ok) throw new Error("the imgkit site driver fails RC balance verification");
+  const out = { text: "" };
+  const instance = await compiler.instantiateRho(project.result.wasm.slice(), (chunk) => {
+    out.text += chunk;
+  });
+  const ret = instance.exports.main();
+  const live = instance.exports.__rho_live_objects();
+  if (ret !== 0) throw new Error(`the imgkit site driver exited ${ret}`);
+  if (live !== 0) throw new Error(`the imgkit site driver leaked ${live} objects`);
+  const lines = out.text.split("\n");
+  if (lines[lines.length - 1] === "") lines.pop();
+  const cards = [];
+  for (let i = 0; i + 1 < lines.length; i += 2) {
+    const marker = lines[i];
+    const b64 = lines[i + 1];
+    const m = /^@@([a-z]+) (\d+)x(\d+)$/.exec(marker);
+    if (m === null) throw new Error(`the imgkit driver's line ${i + 1} is not a @@name WxH marker: ${marker.slice(0, 40)}`);
+    const bytes = Buffer.from(b64, "base64");
+    // The PNG's own header must agree with the marker: the signature,
+    // the IHDR length, 'IHDR', and the declared width and height.
+    const sig = bytes.subarray(0, 16).toString("latin1");
+    if (!sig.startsWith("\x89PNG\r\n\x1a\n") || sig.slice(12, 16) !== "IHDR") {
+      throw new Error(`the imgkit driver's ${m[1]} line is not a PNG`);
+    }
+    const w = bytes.readUInt32BE(16);
+    const h = bytes.readUInt32BE(20);
+    if (String(w) !== m[2] || String(h) !== m[3]) {
+      throw new Error(`the imgkit driver's ${m[1]} PNG is ${w}x${h}, its marker says ${m[2]}x${m[3]}`);
+    }
+    cards.push(
+      `      <figure class="design-card">\n` +
+        `        <div class="design-card-img"><img src="data:image/png;base64,${b64}" alt="The ${m[1]} design rendered by showcase/imgkit" width="${w}" height="${h}" loading="lazy"></div>\n` +
+        `        <figcaption><code>${esc(m[1])}</code><span class="design-card-dim">${w} × ${h}</span></figcaption>\n` +
+        `      </figure>`,
+    );
+  }
+  if (cards.length !== 4) throw new Error(`the imgkit driver rendered ${cards.length} designs, want 4`);
+  return cards.join("\n");
+}
+
+/**
  * The playground href a card's program opens: the root file rides `code`,
  * every further pane of a multi-file card rides a `file` param as a
  * `<name>=<source>` pair — all of it percent-encoded, so the query stays
@@ -1591,7 +1669,19 @@ function benchEngineRows() {
     if (mathBody.includes("<!-- @math")) {
       throw new Error("the landing page's showcase block still carries an unexpanded @math marker");
     }
-    pages.set("index", { ...withMath, body: mathBody });
+    const withMathDone = { ...withMath, body: mathBody };
+    pages.set("index", withMathDone);
+    // The landing page's design showcase: the four designs imgkit
+    // rendered at build time replace the marker; an unexpanded or
+    // hand-added @design marker fails the build the same way.
+    if (!withMathDone.body.includes("<!-- @imgkit-cards -->")) {
+      throw new Error("the landing page's design block lost its <!-- @imgkit-cards --> marker");
+    }
+    const designBody = withMathDone.body.replace("<!-- @imgkit-cards -->", await renderImgkitCards());
+    if (designBody.includes("<!-- @imgkit")) {
+      throw new Error("the landing page's design block still carries an unexpanded @imgkit marker");
+    }
+    pages.set("index", { ...withMathDone, body: designBody });
   }
 
   // The /bench page: the whole body renders from the same data.

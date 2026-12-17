@@ -1,0 +1,379 @@
+// shapes — the imgkit document model and its geometry: the five shape
+// kinds the DSL draws, the style that dresses one, the layer/scene
+// containers, and the device-path machinery the painter and the SVG
+// emitter share.
+//
+// THE MODEL. A document (a `Scene`) is a background paint plus an ordered
+// array of `Layer`s; a layer is one opacity plus an ordered array of
+// `Shape`s. Paint order is array order — layer 0 paints first, each
+// layer's shapes in turn — so LATER LAYERS COVER EARLIER ONES wherever
+// the paint is opaque: the z-order law the whole model rests on, and the
+// invariant the pipeline driver pins pixel for pixel.
+//
+// THE KINDS. `Rect` (x, y, w, h), `Ellipse` (cx, cy, rx, ry), `Ngon`
+// (cx, cy, r, n — a regular polygon, first vertex straight up), `Star`
+// (cx, cy, rOuter, rInner, n — 2n points alternating the two radii), and
+// `Points` (a flat interleaved run, closed flag carried — a `poly` line
+// closes into a fillable ring, a `line` stays open and strokes only).
+//
+// THE OUTLINE. Every shape answers one `Path`: a start point plus an
+// array of `Seg` — each a straight `Ln` or a cubic `Cv` (six numbers:
+// two control points then the end). Rects, ngons, stars and point runs
+// are all-Ln; the ELLIPSE IS FOUR CUBICS through the kappa constant
+// 4/3(sqrt(2)-1), the classical quarter-arc approximation — so curves
+// reach both the rasterizer (which flattens them with std/geom's own
+// adaptive flattener) and the SVG emitter (which writes them as C
+// commands) as real curve data, not a pre-flattened polygon.
+//
+// THE TRANSFORM. One Mat2d per shape, built by `shapeTransform` as a
+// fixed pipeline about the shape's center point: scale, then rotate,
+// then translate by (dx, dy) —
+//   T(cx+dx, cy+dy) * R(rot) * S(sx, sy) * T(-cx, -cy)
+// — composed through std/geom's `matCompose` (outer * inner, the SVG
+// convention: the innermost applies first). A POINTS shape's center is
+// its raw points' bbox center, so a rotation turns a polygon about its
+// own box. The attrs may be written in any order on the line; the
+// pipeline order is the model's, not the text's.
+//
+// THE DEVICE PATH. `devicePath` transforms the outline's points into
+// canvas coordinates and flattens the cubics THERE, at the caller's
+// tolerance — the same order std/svg renders with (its width and
+// tolerance live in device pixels), which is what makes the cross-render
+// law exact: the painter's flat points and std/svg's parse-then-flatten
+// of the emitted `d` are the same numbers through the same flattener.
+// The painter paints through `fillRings` (the fill's own implicit
+// closing), the emitter through `dOf`, and both read the SAME device
+// path.
+//
+// Deterministic behavior: every function is a pure function of its
+// arguments (math::cos/sin within 1 ulp on the validated domain,
+// deterministic run for run); no input traps — malformed values are the
+// parser's refusals, and every curve call answers a Result the callers
+// propagate; every run is leak-free.
+// version: 1.0.0
+
+import "color.rho";
+import "std/geom";
+import "std/math";
+
+// ------------------------------------------------------------ the model --
+
+/// The five shapes a scene line can draw (THE KINDS in the header).
+pub enum ShapeKind {
+  Rect(f64, f64, f64, f64),
+  Ellipse(f64, f64, f64, f64),
+  Ngon(f64, f64, f64, i32),
+  Star(f64, f64, f64, f64, i32),
+  Points(Array[f64], bool),
+}
+
+/// How one shape paints: the fill paint (`filled` false means no fill —
+/// a stroke-only shape), the shape's opacity 0..1, the fill rule, the
+/// transform pipeline's four knobs, and the stroke (width 0 means none;
+/// strokes carry a solid color — a gradient stroke is out of imgkit's
+/// scope, stated here rather than half-supported).
+pub struct Style {
+  fill: color::Paint,
+  filled: bool,
+  op: f64,
+  rule: geom::FillRule,
+  rot: f64,
+  sx: f64,
+  sy: f64,
+  dx: f64,
+  dy: f64,
+  strokeW: f64,
+  stroke: color::Rgb,
+  cap: geom::LineCap,
+  join: geom::LineJoin,
+  miter: f64,
+}
+
+/// One drawable: a kind and the style it wears.
+pub struct Shape {
+  kind: ShapeKind,
+  style: Style,
+}
+
+/// One z-order band: an opacity for the whole group plus its shapes in
+/// paint order. LATER LAYERS COVER EARLIER ONES (THE MODEL).
+pub struct Layer {
+  op: f64,
+  shapes: Array[Shape],
+}
+
+/// The document: canvas size, the background paint, the layers bottom to
+/// top.
+pub struct Scene {
+  w: i32,
+  h: i32,
+  bg: color::Paint,
+  layers: Array[Layer],
+}
+
+/// The style a bare shape line gets before its attrs speak: no fill, no
+/// stroke, full opacity, the nonzero rule, an identity transform, butt
+/// caps, miter joins at SVG's own default limit 4. (No top-level consts
+/// in rho 0.1 — the survey row this file is honest about — so the
+/// default is one zero-arg function.)
+pub fn styleDefault() -> Style {
+  Style {
+    fill: color::Paint::Solid(color::Rgb { r: 0, g: 0, b: 0 }),
+    filled: false,
+    op: 1.0,
+    rule: geom::FillRule::Nonzero,
+    rot: 0.0,
+    sx: 1.0,
+    sy: 1.0,
+    dx: 0.0,
+    dy: 0.0,
+    strokeW: 0.0,
+    stroke: color::Rgb { r: 0, g: 0, b: 0 },
+    cap: geom::LineCap::Butt,
+    join: geom::LineJoin::Miter,
+    miter: 4.0,
+  }
+}
+
+/// A fresh scene: the canvas size and background, no layers yet.
+pub fn sceneNew(w: i32, h: i32, bg: color::Paint) -> Scene {
+  Scene { w: w, h: h, bg: bg, layers: Array.new() }
+}
+
+/// A fresh layer at full opacity.
+pub fn layerNew() -> Layer {
+  Layer { op: 1.0, shapes: Array.new() }
+}
+
+// ---------------------------------------------------------- the outline --
+
+/// One outline segment: a straight line to (x, y), or a cubic bezier
+/// (control 1, control 2, end).
+pub enum Seg {
+  Ln(f64, f64),
+  Cv(f64, f64, f64, f64, f64, f64),
+}
+
+/// One closed-or-open outline: the start point, the segments, and the
+/// closed flag (a closed path's implicit last-to-first join is the
+/// fills' own law, never a stored segment).
+pub struct Path {
+  x0: f64,
+  y0: f64,
+  segs: Array[Seg],
+  closed: bool,
+}
+
+fn pathOf(x0: f64, y0: f64, closed: bool) -> Path {
+  Path { x0: x0, y0: y0, segs: Array.new(), closed: closed }
+}
+
+// The kappa constant of the classical quarter-circle cubic approximation:
+// 4/3 (sqrt(2) - 1).
+fn kappa() -> f64 {
+  4.0 / 3.0 * (2.0f64.sqrt() - 1.0)
+}
+
+/// A shape's outline in USER coordinates (THE OUTLINE).
+pub fn userPath(kind: ShapeKind) -> Path {
+  match kind {
+    ShapeKind::Rect(x, y, w, h) => {
+      let mut p = pathOf(x, y, true);
+      p.segs.push(Seg::Ln(x + w, y));
+      p.segs.push(Seg::Ln(x + w, y + h));
+      p.segs.push(Seg::Ln(x, y + h));
+      p
+    },
+    ShapeKind::Ellipse(cx, cy, rx, ry) => {
+      // Four cubics through kappa, starting at (cx+rx, cy) and walking
+      // the circle counterclockwise in y-up terms — clockwise on the
+      // y-down canvas, the winding a scanline fill does not care about.
+      let k = kappa();
+      let mut p = pathOf(cx + rx, cy, true);
+      p.segs.push(Seg::Cv(cx + rx, cy + k * ry, cx + k * rx, cy + ry, cx, cy + ry));
+      p.segs.push(Seg::Cv(cx - k * rx, cy + ry, cx - rx, cy + k * ry, cx - rx, cy));
+      p.segs.push(Seg::Cv(cx - rx, cy - k * ry, cx - k * rx, cy - ry, cx, cy - ry));
+      p.segs.push(Seg::Cv(cx + k * rx, cy - ry, cx + rx, cy - k * ry, cx + rx, cy));
+      p
+    },
+    ShapeKind::Ngon(cx, cy, r, n) => {
+      ngonPath(cx, cy, r, r, n, false)
+    },
+    ShapeKind::Star(cx, cy, rOut, rIn, n) => {
+      ngonPath(cx, cy, rOut, rIn, n, true)
+    },
+    ShapeKind::Points(pts, closed) => {
+      let mut p = pathOf(pts[0], pts[1], closed);
+      let mut i = 1;
+      let n = pts.len() / 2;
+      while i < n {
+        p.segs.push(Seg::Ln(pts[i * 2], pts[i * 2 + 1]));
+        i += 1;
+      }
+      p
+    },
+  }
+}
+
+// The regular (n, r, r) and star (n, rOut, rIn) polygon builder: 2n or n
+// vertices walking from straight up (angle -pi/2 on the y-down canvas),
+// the star alternating outer/inner each half step.
+fn ngonPath(cx: f64, cy: f64, rA: f64, rB: f64, n: i32, star: bool) -> Path {
+  let halfPi = math::pi() / 2.0;
+  let start = 0.0 - halfPi;
+  let step = math::pi() * 2.0 / n as f64;
+  let mut p = pathOf(cx + rA * math::cos(start), cy + rA * math::sin(start), true);
+  let total = if star {
+    n * 2
+  } else {
+    n
+  };
+  let mut k = 1;
+  while k < total {
+    let a = start + k as f64 * step / if star {
+      2.0
+    } else {
+      1.0
+    };
+    let r = if star {
+      if k % 2 == 1 {
+        rB
+      } else {
+        rA
+      }
+    } else {
+      rA
+    };
+    p.segs.push(Seg::Ln(cx + r * math::cos(a), cy + r * math::sin(a)));
+    k += 1;
+  }
+  p
+}
+
+/// A shape's center the transform pipeline turns about (THE TRANSFORM):
+/// the natural center of rect/ellipse/ngon/star, the raw points' bbox
+/// center for a point run.
+pub fn shapeCenter(kind: ShapeKind) -> (f64, f64) {
+  match kind {
+    ShapeKind::Rect(x, y, w, h) => (x + w / 2.0, y + h / 2.0),
+    ShapeKind::Ellipse(cx, cy, _, _) => (cx, cy),
+    ShapeKind::Ngon(cx, cy, _, _) => (cx, cy),
+    ShapeKind::Star(cx, cy, _, _, _) => (cx, cy),
+    ShapeKind::Points(pts, _) => {
+      let b = geom::polyBbox(pts);
+      ((b.minX + b.maxX) / 2.0, (b.minY + b.maxY) / 2.0)
+    },
+  }
+}
+
+/// The one Mat2d a shape draws through (THE TRANSFORM in the header):
+/// `T(cx+dx, cy+dy) * R(rot) * S(sx, sy) * T(-cx, -cy)`, the innermost
+/// applying first, `rot` in DEGREES.
+pub fn shapeTransform(kind: ShapeKind, st: Style) -> geom::Mat2d {
+  let c = shapeCenter(kind);
+  // rot is the DSL's DEGREES; matRotateRad takes radians, so the
+  // pipeline converts at the one place degrees exist.
+  let rad = st.rot * math::pi() / 180.0;
+  let back = geom::matCompose(
+    geom::matRotateRad(rad),
+    geom::matCompose(geom::matScale(st.sx, st.sy), geom::matTranslate(0.0 - c.0, 0.0 - c.1)),
+  );
+  geom::matCompose(geom::matTranslate(c.0 + st.dx, c.1 + st.dy), back)
+}
+
+/// Every point of a path through `m`: the start point and each segment's
+/// points (a cubic's control points transform with its ends — the
+/// affine-closed property the whole transform story leans on).
+pub fn transformPath(m: geom::Mat2d, p: Path) -> Path {
+  let s = geom::matApply(m, p.x0, p.y0);
+  let mut out = pathOf(s.0, s.1, p.closed);
+  let mut i = 0;
+  let n = p.segs.len();
+  while i < n {
+    match p.segs[i] {
+      Seg::Ln(x, y) => {
+        let q = geom::matApply(m, x, y);
+        out.segs.push(Seg::Ln(q.0, q.1));
+      },
+      Seg::Cv(x1, y1, x2, y2, x, y) => {
+        let q1 = geom::matApply(m, x1, y1);
+        let q2 = geom::matApply(m, x2, y2);
+        let q = geom::matApply(m, x, y);
+        out.segs.push(Seg::Cv(q1.0, q1.1, q2.0, q2.1, q.0, q.1));
+      },
+    }
+    i += 1;
+  }
+  out
+}
+
+/// A path flattened for the rasterizer: the start point, then every
+/// segment's end — lines directly, cubics through std/geom's adaptive
+/// flattener at `tol` (its own chord law; the first point of each arc is
+/// the previous point and is not repeated). A `Cv` whose flatten refuses
+/// propagates the refusal — the caller's Result, no silent drop.
+pub fn flattenPath(p: Path, tol: f64) -> Result[Array[f64], geom::GeomErr] {
+  let mut out: Array[f64] = Array.new();
+  out.push(p.x0);
+  out.push(p.y0);
+  let mut cx = p.x0;
+  let mut cy = p.y0;
+  let mut i = 0;
+  let n = p.segs.len();
+  while i < n {
+    match p.segs[i] {
+      Seg::Ln(x, y) => {
+        out.push(x);
+        out.push(y);
+        cx = x;
+        cy = y;
+      },
+      Seg::Cv(x1, y1, x2, y2, x, y) => {
+        match geom::flattenCubic((cx, cy), (x1, y1), (x2, y2), (x, y), tol) {
+          Result::Err(e) => {
+            return Result::Err(e);
+          },
+          Result::Ok(arc) => {
+            // The arc includes both endpoints; the start is already in.
+            let mut k = 1;
+            let m = arc.len() / 2;
+            while k < m {
+              out.push(arc[k * 2]);
+              out.push(arc[k * 2 + 1]);
+              k += 1;
+            }
+          },
+        }
+        cx = x;
+        cy = y;
+      },
+    }
+    i += 1;
+  }
+  Result::Ok(out)
+}
+
+/// The device path a shape paints and emits: user outline, transformed,
+/// flattened at `tol` device pixels (THE DEVICE PATH). The painter's
+/// coverage mask and the SVG emitter's `d` both come from here, so the
+/// two artifacts cannot drift.
+pub fn devicePath(kind: ShapeKind, st: Style, tol: f64) -> Result[Array[f64], geom::GeomErr] {
+  let m = shapeTransform(kind, st);
+  flattenPath(transformPath(m, userPath(kind)), tol)
+}
+
+/// The device path in SEG form, for the SVG emitter: transformed but NOT
+/// flattened — the cubics stay cubics and the emitter writes C commands.
+pub fn deviceSegs(kind: ShapeKind, st: Style) -> Path {
+  let m = shapeTransform(kind, st);
+  transformPath(m, userPath(kind))
+}
+
+/// The closed flag of a shape's outline (a `poly` fills as a ring, a
+/// `line` stays open and strokes only).
+pub fn isClosed(kind: ShapeKind) -> bool {
+  match kind {
+    ShapeKind::Points(_, closed) => closed,
+    _ => true,
+  }
+}

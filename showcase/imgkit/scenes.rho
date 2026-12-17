@@ -1,0 +1,133 @@
+// scenes — the imgkit gallery: four deliberately designed pieces written
+// in the scene DSL, one string array per design (the parser's input, one
+// DSL line per element). This file is where the language meets design
+// craft: every coordinate here is a literal in the format scene.rho
+// parses, and the painter + emitter turn into bytes.
+//
+// THE SET (the palette is shared: ink night blues, coral, gold, teal,
+// cream, plums — one system across the four pieces):
+//   nightlaunch  480x680  a launch poster: gradient night sky, a star
+//                         field, a cratered moon, three mountain
+//                         silhouettes, a gold trajectory arcing to a
+//                         little rocket, a caption rule
+//   dunes        640x400  a sunset wallpaper: gradient sky, a haloed sun,
+//                         four faceted dune silhouettes (the low-poly
+//                         idiom — the DSL's poly is straight chords by
+//                         design), three stroke birds
+//   orbit        512x512  an orbital wallpaper: concentric rings, a
+//                         gradient sun, a ringed teal planet, orbit dots,
+//                         a comet sweep
+//   kitcard      480x320  a specimen card: one tile per shape kind, a
+//                         stroke wave, the palette chips
+//
+// The faceting and the straight chords are stated, not apologized for:
+// the DSL has no curve-through-points command, and the designs that want
+// curves either sample densely (the dunes) or use the shapes that do
+// carry curves (the ellipses' cubics).
+// version: 1.0.0
+
+import "scene.rho";
+import "shapes.rho";
+
+// Join one design's DSL lines into the text the parser takes (the one
+// helper every gallery entry shares).
+fn textOf(lines: Array[string]) -> string {
+  let mut out = "";
+  let mut i = 0;
+  let n = lines.len();
+  while i < n {
+    if i > 0 {
+      out += "\n";
+    }
+    out += lines[i];
+    i += 1;
+  }
+  out
+}
+
+/// The launch poster's scene text.
+pub fn nightlaunch() -> string {
+  textOf(nightlaunchLines())
+}
+
+/// The sunset wallpaper's scene text.
+pub fn dunes() -> string {
+  textOf(dunesLines())
+}
+
+/// The orbital wallpaper's scene text.
+pub fn orbit() -> string {
+  textOf(orbitLines())
+}
+
+/// The specimen card's scene text.
+pub fn kitcard() -> string {
+  textOf(kitcardLines())
+}
+
+// The gallery in order: the names the drivers and the site pin, and the
+// texts they render.
+pub fn galleryNames() -> Array[string] {
+  ["nightlaunch", "dunes", "orbit", "kitcard"]
+}
+
+/// The gallery's scene texts in the same order.
+pub fn galleryTexts() -> Array[string] {
+  [nightlaunch(), dunes(), orbit(), kitcard()]
+}
+
+// ------------------------------------------------------------ designs --
+
+fn nightlaunchLines() -> Array[string] {
+  ["canvas 480 680 #10152e", "# the night sky, lightening toward the horizon", "layer op 1", "rect 0 0 480 680 fill #0b1026->#262b4a@90", "# the star field: three sizes, one cream", "layer op 0.9", "ellipse 478 274 2.2 2.2 fill #f4e9cd", "ellipse 259 246 1.7 1.7 fill #f4e9cd", "ellipse 370 188 1.2 1.2 fill #f4e9cd", "ellipse 31 280 2.2 2.2 fill #f4e9cd", "ellipse 262 102 1.7 1.7 fill #f4e9cd", "ellipse 283 134 1.2 1.2 fill #f4e9cd", "ellipse 154 16 2.2 2.2 fill #f4e9cd", "ellipse 55 168 1.7 1.7 fill #f4e9cd", "ellipse 46 230 1.2 1.2 fill #f4e9cd", "ellipse 307 22 2.2 2.2 fill #f4e9cd", "ellipse 418 264 1.7 1.7 fill #f4e9cd", "ellipse 79 56 1.2 1.2 fill #f4e9cd", "ellipse 310 178 2.2 2.2 fill #f4e9cd", "ellipse 331 210 1.7 1.7 fill #f4e9cd", "ellipse 202 92 1.2 1.2 fill #f4e9cd", "ellipse 103 244 2.2 2.2 fill #f4e9cd", "ellipse 94 306 1.7 1.7 fill #f4e9cd", "ellipse 355 98 1.2 1.2 fill #f4e9cd", "ellipse 466 40 2.2 2.2 fill #f4e9cd", "ellipse 127 132 1.7 1.7 fill #f4e9cd", "ellipse 358 254 1.2 1.2 fill #f4e9cd", "ellipse 379 286 2.2 2.2 fill #f4e9cd", "ellipse 250 168 1.7 1.7 fill #f4e9cd", "ellipse 151 20 1.2 1.2 fill #f4e9cd", "ellipse 142 82 2.2 2.2 fill #f4e9cd", "ellipse 403 174 1.7 1.7 fill #f4e9cd", "# two four-point sparkles, the field's accents", "star 96 96 7 2 4 fill #f4e9cd op 0.95", "star 424 220 5 1.6 4 fill #f4e9cd op 0.85", "# the moon: cream disc, three craters, a hairline ring", "layer op 1", "ellipse 370 120 48 48 fill #f4e9cd", "ellipse 370 120 48 48 stroke 1 #d8c9a3", "ellipse 358 108 7 7 fill #e4d5ae", "ellipse 385 132 5 5 fill #e4d5ae", "ellipse 368 140 4 4 fill #e4d5ae", "# three mountain silhouettes, far to near", "layer op 1", "poly 0,515 34,528 69,544 103,554 137,551 171,536 206,513 240,492 274,480 309,478 343,479 377,477 411,469 446,458 480,451 480,680 0,680 fill #1c2440", "poly 0,592 34,580 69,564 103,549 137,537 171,530 206,530 240,533 274,536 309,538 343,536 377,533 411,530 446,531 480,537 480,680 0,680 fill #141a2e", "poly 0,598 34,605 69,608 103,608 137,613 171,624 206,637 240,644 274,641 309,630 343,620 377,615 411,614 446,611 480,603 480,680 0,680 fill #0d1220", "# the gold trajectory, dot by dot up the arc", "layer op 1", "ellipse 99 542 2.5 2.5 fill #f2b134 op 0.9", "ellipse 126 487 2.5 2.5 fill #f2b134 op 0.9", "ellipse 153 436 2.5 2.5 fill #f2b134 op 0.9", "ellipse 180 389 2.5 2.5 fill #f2b134 op 0.9", "ellipse 205 345 2.5 2.5 fill #f2b134 op 0.9", "ellipse 230 304 2.5 2.5 fill #f2b134 op 0.9", "ellipse 254 268 2.5 2.5 fill #f2b134 op 0.9", "ellipse 277 235 2.5 2.5 fill #f2b134 op 0.9", "# the little rocket at the arc's end", "layer op 1", "ngon 300 186 8 3 fill #e2543e", "rect 294 186 12 20 fill #f4e9cd", "ellipse 300 196 3 3 fill #2a9d8f", "ngon 300 208 7 3 rot 180 fill #f2b134", "# the caption rule and its two chips", "layer op 1", "rect 90 640 300 3 fill #e2543e", "ellipse 72 641.5 4 4 fill #f2b134", "ellipse 408 641.5 4 4 fill #2a9d8f"]
+}
+
+fn dunesLines() -> Array[string] {
+  ["canvas 640 400 #f2b134", "# the sunset, top to bottom", "layer op 1", "rect 0 0 640 400 fill #f2b134->#e2543e@90", "# the sun with its hairline halo", "layer op 1", "ellipse 450 150 86 86 stroke 2 #f4e9cd op 0.4", "ellipse 450 150 70 70 fill #f4e9cd", "# three birds, one stroke each", "layer op 1", "line 236,124 248,114 260,124 stroke 2.5 #4a2440 cap round join round", "line 292,102 302,94 312,102 stroke 2 #4a2440 cap round join round", "line 338,128 347,121 356,128 stroke 1.8 #4a2440 cap round join round", "# four faceted dunes, far (lit) to near (dark)", "layer op 1", "poly 0,310 38,317 75,322 113,325 151,326 188,325 226,321 264,316 301,310 339,302 376,294 414,287 452,281 489,277 527,274 565,274 602,276 640,280 640,400 0,400 fill #c96f6a", "poly 0,345 38,339 75,333 113,326 151,320 188,314 226,309 264,305 301,302 339,300 376,300 414,302 452,304 489,308 527,314 565,320 602,326 640,333 640,400 0,400 fill #a04e5e", "poly 0,334 38,333 75,335 113,339 151,345 188,352 226,360 264,367 301,373 339,376 376,377 414,375 452,371 489,365 527,357 565,350 602,343 640,337 640,400 0,400 fill #7a3a56", "poly 0,388 38,389 75,389 113,388 151,387 188,384 226,382 264,379 301,375 339,372 376,369 414,366 452,364 489,362 527,361 565,361 602,362 640,363 640,400 0,400 fill #361d3c"]
+}
+
+fn orbitLines() -> Array[string] {
+  ["canvas 512 512 #101418", "# the field", "layer op 1", "rect 0 0 512 512 fill #101418", "# the concentric rings, one teal accent", "layer op 1", "ellipse 256 256 70 70 stroke 1.5 #262c3c", "ellipse 256 256 110 110 stroke 1.5 #262c3c", "ellipse 256 256 150 150 stroke 2 #2a9d8f op 0.8", "ellipse 256 256 190 190 stroke 1.5 #262c3c", "ellipse 256 256 230 230 stroke 1.5 #262c3c", "# the gradient sun at the center", "layer op 1", "ellipse 256 256 64 64 fill #f2b134->#e2543e@30", "ellipse 256 256 64 64 stroke 1 #f4e9cd op 0.6", "# the ringed teal planet, riding its orbit", "layer op 1", "ellipse 115 205 22 22 fill #2a9d8f->#1c5f5a@60", "ellipse 115 205 38 12 rot -18 stroke 2.5 #9fb8ad op 0.85", "# the small coral planet on the outer sweep", "layer op 1", "ellipse 352 371 14 14 fill #e2543e->#8c2f39@45", "# the gold orbit dots", "layer op 1", "ellipse 185.6 123.6 3 3 fill #f2b134", "ellipse 292.3 110.5 3 3 fill #f2b134", "ellipse 380.4 172.1 3 3 fill #f2b134", "ellipse 404.5 276.9 3 3 fill #f2b134", "# the comet sweep and its head", "layer op 1", "line 90,390 140,365 190,343 240,326 290,315 340,313 390,320 stroke 2 #f2b134 cap round join round op 0.85", "ellipse 390 320 5 5 fill #f4e9cd"]
+}
+
+fn kitcardLines() -> Array[string] {
+  [
+    "canvas 480 320 #f5f1e8",
+    "# the card",
+    "layer op 1",
+    "rect 0 0 480 320 fill #f5f1e8",
+    "# the header rule",
+    "layer op 1",
+    "rect 48 56 384 4 fill #1c2440",
+    "# six specimen tiles, one per shape kind",
+    "layer op 1",
+    "rect 48 104 56 56 fill #ece4d4",
+    "rect 114 104 56 56 fill #ece4d4",
+    "rect 180 104 56 56 fill #ece4d4",
+    "rect 246 104 56 56 fill #ece4d4",
+    "rect 312 104 56 56 fill #ece4d4",
+    "rect 378 104 56 56 fill #ece4d4",
+    "rect 58 114 36 36 rot 8 fill #e2543e",
+    "ellipse 142 132 20 14 fill #2a9d8f->#1c2440@25",
+    "ngon 208 132 20 6 fill #f2b134",
+    "star 274 132 22 9 5 fill #6d3b5e",
+    "poly 340,114 358,146 322,146 fill #1c2440",
+    "line 388,146 406,120 424,146 stroke 3 #e2543e cap round join round",
+    "# the dark panel and its stroke wave",
+    "layer op 1",
+    "rect 48 196 120 72 fill #1c2440",
+    "line 60,240 80,220 100,240 120,220 140,240 stroke 2 #f2b134 cap round join round",
+    "# the palette chips",
+    "layer op 1",
+    "rect 200 208 36 24 fill #e2543e",
+    "rect 246 208 36 24 fill #f2b134",
+    "rect 292 208 36 24 fill #2a9d8f",
+    "rect 338 208 36 24 fill #6d3b5e",
+    "rect 384 208 36 24 fill #1c2440",
+    "rect 200 258 220 3 fill #d9cfba",
+    "# the footer dots",
+    "ellipse 48 296 5 5 fill #e2543e",
+    "ellipse 66 296 5 5 fill #f2b134",
+    "ellipse 84 296 5 5 fill #2a9d8f",
+  ]
+}

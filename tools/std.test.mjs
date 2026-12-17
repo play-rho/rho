@@ -5945,10 +5945,14 @@ function jsCapEmit(out, ex, ey, dx, dy, h, cap, dstep) {
     out.push(ey + h * (dy - ny));
     n = 2;
   } else if (cap === "round") {
+    // The half-disc bulges in the direction of travel: the arc runs from
+    // the traversal-left offset to the traversal-right one THROUGH the
+    // forward direction, so the angle decreases from a0 by pi (the twin
+    // of the geom fix that stopped the cap biting into the stroke).
     const k = jsRoundCount(Math.PI, dstep) + 1;
     const a0 = Math.atan2(ny, nx);
     for (let t = 1; t < k; t++) {
-      const a = a0 + (Math.PI * t) / k;
+      const a = a0 - (Math.PI * t) / k;
       out.push(ex + h * Math.cos(a));
       out.push(ey + h * Math.sin(a));
     }
@@ -6225,7 +6229,10 @@ describe("std/geom", () => {
       "fill-empty 0",
       "sB rings=1: 1,2 4,2 4,0 1,0",
       "sS rings=1: 1,2 4,2 5,2 5,0 4,0 1,0 0,0 0,2",
-      "sR rings=1: 1,2 4,2 3.1339745962155616,1.5000000000000004 3.133974596215561,0.5000000000000002 4,0 1,0 1.8660254037844386,0.5 1.8660254037844388,1.4999999999999998",
+      // The round cap bulges in the direction of travel (the sweep-direction
+      // fix): the end-cap arc sits at +x past the segment end, the start
+      // cap at -x before the start.
+      "sR rings=1: 1,2 4,2 4.866025403784438,1.5 4.866025403784438,0.5000000000000002 4,0 1,0 0.13397459621556151,0.49999999999999967 0.13397459621556118,1.4999999999999998",
       "sM rings=1: 1,2 4,2 3,2 3,1 3,4 5,4 5,1 5,0 4,0 1,0",
       "sV rings=1: 1,2 4,2 3,1 3,4 5,4 5,1 4,0 1,0",
       "sJ rings=1: 1,2 4,2 3.2928932188134525,1.7071067811865475 3,1 3,4 5,4 5,1 4.707106781186548,0.29289321881345254 4,0 1,0",

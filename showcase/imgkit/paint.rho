@@ -1,0 +1,473 @@
+// paint — the imgkit compositor: walks a scene's layers back to front
+// and paints each shape onto an std/image canvas with the winding rules,
+// blending every covered pixel through THE ALPHA model color.rho pins.
+//
+// THE PIPELINE, per shape, in the order the laws run:
+//   1. `devicePath` (shapes.rho) transforms the outline into canvas
+//      coordinates and flattens the cubics at the render tolerance — the
+//      same numbers the SVG emitter writes, so the two artifacts cannot
+//      drift.
+//   2. The coverage MASK: a fresh all-zero std/image Image sized to the
+//      shape's device box CLIPPED to the canvas (a fill's box is its flat
+//      outline's exact bbox; a stroke's is its `strokeOutline` poly's —
+//      the exact area the stroke covers, miter spikes included, no slack
+//      constant anywhere). std/geom paints the outline into the mask in
+//      white through the fill's own machinery — `fillRings` for a fill
+//      under the scene's chosen rule, `fillRings` at the nonzero rule for
+//      a stroke's outline (THE STROKE's own law) — so rasterization is
+//      std/geom's pixel-center scanline walk, byte for byte, not a
+//      reimplemention. The mask's white bytes ARE the coverage: 255 where
+//      the shape's pixel center is inside, 0 where not (hard edges — the
+//      rasterizer samples centers; there is no fractional coverage).
+//   3. THE BLEND: for every mask pixel with coverage, the source color
+//      (the solid, or the gradient evaluated at that PIXEL CENTER) goes
+//      over the canvas pixel through `blendChannel` at the effective
+//      alpha `combineAlpha(shape alpha, layer alpha)`. Later layers
+//      therefore cover earlier ones exactly where their paint is opaque,
+//      partially where it is not — the z-order law the model rests on.
+//
+// THE BACKGROUND. A solid background paints through the fill's own
+// full-canvas ring (every pixel center paints, the seam law); a
+// gradient background walks the canvas per pixel with the gradient
+// evaluated at each pixel center over the canvas's own box. This is the
+// one place imgkit writes pixels without std/geom in the loop, because
+// std/geom's fill is a solid-color machine — stated here rather than
+// smuggled.
+//
+// THE GRADIENT. A fill gradient spans the shape's own device box along
+// its angle (SVG's objectBoundingBox convention): the axis unit is
+// (cos deg, sin deg), t is the pixel center's projection normalized into
+// the box's projected span and clamped 0..1, a zero span pins t at 0.5
+// (the mid color). The parameters compute ONCE per shape; the per-pixel
+// work is two multiplies and a divide.
+//
+// Deterministic behavior: the compositor reads no clocks and walks no
+// maps — every loop is a fixed-order array walk, every color a pure
+// function of its pixel — so the same scene renders to the same bytes on
+// every run and host (the determinism law the golden hashes pin). Every
+// failure is a Result; nothing traps; every run is leak-free.
+// version: 1.0.0
+
+import "color.rho";
+import "scene.rho";
+import "shapes.rho";
+import "std/geom";
+import "std/image";
+import "std/math";
+
+// ------------------------------------------------------------- errors --
+
+/// One render failure: the parser's positioned refusal, or a geometry
+/// refusal from the raster machinery (imgkit's parser refuses non-finite
+/// numbers up front, so the geometry arm is a boundary the golden scenes
+/// never reach — it exists so a Result caller cannot be lied to).
+pub enum RenderErr {
+  Bad(scene::SceneErr),
+  Geom(geom::GeomErr),
+}
+
+/// The short reason of the failure, whatever its arm.
+pub fn errMsg(e: RenderErr) -> string {
+  match e {
+    RenderErr::Bad(se) => scene::errMsg(se),
+    RenderErr::Geom(ge) => "geometry: ${geom::errMsg(ge)}",
+  }
+}
+
+/// Where the failure sits: a scene refusal's CHARACTER offset in the
+/// scene text; a geometry refusal carries no source position and answers
+/// -1.
+pub fn errPos(e: RenderErr) -> i32 {
+  match e {
+    RenderErr::Bad(se) => scene::errPos(se),
+    RenderErr::Geom(_) => 0 - 1,
+  }
+}
+
+/// The refusal's 1-based line, -1 for the geometry arm.
+pub fn errLine(e: RenderErr) -> i32 {
+  match e {
+    RenderErr::Bad(se) => scene::errLine(se),
+    RenderErr::Geom(_) => 0 - 1,
+  }
+}
+
+// ----------------------------------------------------------- gradient --
+
+// The gradient frame computed once per painted shape: the unit axis and
+// the projected span of the shape's device box.
+struct GradFrame {
+  ux: f64,
+  uy: f64,
+  tmin: f64,
+  tspan: f64,
+}
+
+// Project a shape's device box onto the gradient axis (THE GRADIENT).
+fn gradFrame(deg: f64, b: geom::Bbox) -> GradFrame {
+  let rad = deg * math::pi() / 180.0;
+  let ux = math::cos(rad);
+  let uy = math::sin(rad);
+  let mut tmin = 0.0;
+  let mut tmax = 0.0;
+  let mut first = true;
+  // The four corners; the projections of a box's corners bound every
+  // interior point's projection.
+  let mut k = 0;
+  while k < 4 {
+    let px = if k == 0 || k == 3 {
+      b.minX
+    } else {
+      b.maxX
+    };
+    let py = if k < 2 {
+      b.minY
+    } else {
+      b.maxY
+    };
+    let t = px * ux + py * uy;
+    if first || t < tmin {
+      tmin = t;
+    }
+    if first || t > tmax {
+      tmax = t;
+    }
+    first = false;
+    k += 1;
+  }
+  GradFrame { ux: ux, uy: uy, tmin: tmin, tspan: tmax - tmin }
+}
+
+// The gradient's parameter at one pixel center (THE GRADIENT: clamped,
+// the zero span pinned at the mid).
+fn gradT(fr: GradFrame, px: f64, py: f64) -> f64 {
+  if !(fr.tspan > 0.0) {
+    return 0.5;
+  }
+  let t = (px * fr.ux + py * fr.uy - fr.tmin) / fr.tspan;
+  if t < 0.0 {
+    0.0
+  } else {
+    if t > 1.0 {
+      1.0
+    } else {
+      t
+    }
+  }
+}
+
+// The source color of `paint` at pixel center (px, py): the solid as is,
+// the gradient through the frame.
+fn paintAt(p: color::Paint, fr: GradFrame, px: f64, py: f64) -> color::Rgb {
+  match p {
+    color::Paint::Solid(c) => c,
+    color::Paint::Linear(deg, c0, c1) => {
+      color::gradAt(deg, c0, c1, gradT(fr, px, py))
+    },
+  }
+}
+
+// ------------------------------------------------------------ the mask --
+
+// One shape's integer pixel box: the device bbox clipped to the canvas.
+// `x1`/`y1` are exclusive; an empty box (x1 <= x0 || y1 <= y0) paints
+// nothing.
+struct PixelBox {
+  x0: i32,
+  y0: i32,
+  x1: i32,
+  y1: i32,
+}
+
+// The box of a device poly (a fill's flat outline or a stroke's outline
+// poly), clipped to the canvas: floor the mins, ceil the maxes, clamp.
+fn pixelBoxOf(b: geom::Bbox, w: i32, h: i32) -> PixelBox {
+  let mut x0 = b.minX.floor() as i32;
+  let mut y0 = b.minY.floor() as i32;
+  let mut x1 = b.maxX.ceil() as i32;
+  let mut y1 = b.maxY.ceil() as i32;
+  if x0 < 0 {
+    x0 = 0;
+  }
+  if y0 < 0 {
+    y0 = 0;
+  }
+  if x1 > w {
+    x1 = w;
+  }
+  if y1 > h {
+    y1 = h;
+  }
+  PixelBox { x0: x0, y0: y0, x1: x1, y1: y1 }
+}
+
+// The coverage mask for one device poly inside `box`: an all-zero image
+// the geometry paints white into, translated by the box's integer origin
+// (an integer translation is exact in f64, so the shifted crossings
+// sample the same pixel centers the canvas would have — the equivalence
+// the seam law's ceil arithmetic preserves).
+fn maskOf(
+  box: PixelBox,
+  poly: geom::Poly,
+  rule: geom::FillRule,
+) -> Result[image::Image, geom::GeomErr] {
+  let mw = box.x1 - box.x0;
+  let mh = box.y1 - box.y0;
+  let mask = image::newImage(mw, mh);
+  let dx = 0.0 - box.x0 as f64;
+  let dy = 0.0 - box.y0 as f64;
+  let mut moved: Array[f64] = Array.new(poly.xy.len());
+  let mut i = 0;
+  let n = poly.xy.len();
+  while i < n {
+    moved.push(poly.xy[i] + if i % 2 == 0 {
+      dx
+    } else {
+      dy
+    });
+    i += 1;
+  }
+  let moved2 = geom::Poly { xy: moved, ringEnds: poly.ringEnds };
+  match geom::fillRings(mask, moved2, rule, 255, 255, 255) {
+    Result::Err(e) => {
+      Result::Err(e)
+    },
+    Result::Ok(_) => {
+      Result::Ok(mask)
+    },
+  }
+}
+
+// ---------------------------------------------------------- the blend --
+
+// Blend one masked shape over the canvas: every mask pixel with coverage
+// takes the source color over the destination at `ea` (THE ALPHA). The
+// gradient frame carries the shape's own box; the pixel centers are in
+// CANVAS coordinates (the mask box's origin shifts them back).
+fn blend(
+  canvas: image::Image,
+  mask: image::Image,
+  box: PixelBox,
+  paint: color::Paint,
+  fr: GradFrame,
+  ea: i32,
+) {
+  let mw = box.x1 - box.x0;
+  let mh = box.y1 - box.y0;
+  let mut my = 0;
+  while my < mh {
+    let cy = box.y0 + my;
+    let py = cy as f64 + 0.5;
+    let mut mx = 0;
+    while mx < mw {
+      let cov = mask.pixels[(my * mw + mx) * 3];
+      if cov != 0 {
+        let cx = box.x0 + mx;
+        let px = cx as f64 + 0.5;
+        let src = paintAt(paint, fr, px, py);
+        let at = (cy * canvas.width + cx) * 3;
+        let dst = color::Rgb {
+          r: canvas.pixels[at],
+          g: canvas.pixels[at + 1],
+          b: canvas.pixels[at + 2],
+        };
+        let out = color::blendPixel(src, dst, ea);
+        canvas.pixels[at] = out.r;
+        canvas.pixels[at + 1] = out.g;
+        canvas.pixels[at + 2] = out.b;
+      }
+      mx += 1;
+    }
+    my += 1;
+  }
+}
+
+// The background: solid through the fill's own full-canvas ring,
+// gradient through the per-pixel walk (THE BACKGROUND in the header).
+fn paintBackground(canvas: image::Image, bg: color::Paint) -> Result[i32, geom::GeomErr] {
+  match bg {
+    color::Paint::Solid(c) => {
+      let w = canvas.width as f64;
+      let h = canvas.height as f64;
+      geom::fillPolygon(
+        canvas,
+        [0.0, 0.0, w, 0.0, w, h, 0.0, h],
+        geom::FillRule::Nonzero,
+        c.r,
+        c.g,
+        c.b,
+      )
+    },
+    color::Paint::Linear(deg, c0, c1) => {
+      let w = canvas.width;
+      let h = canvas.height;
+      let b = geom::Bbox { minX: 0.0, minY: 0.0, maxX: w as f64, maxY: h as f64 };
+      let fr = gradFrame(deg, b);
+      let mut y = 0;
+      while y < h {
+        let py = y as f64 + 0.5;
+        let mut x = 0;
+        while x < w {
+          let c = paintAt(bg, fr, x as f64 + 0.5, py);
+          let at = (y * w + x) * 3;
+          canvas.pixels[at] = c.r;
+          canvas.pixels[at + 1] = c.g;
+          canvas.pixels[at + 2] = c.b;
+          x += 1;
+        }
+        y += 1;
+      }
+      Result::Ok(w * h)
+    },
+  }
+}
+
+// --------------------------------------------------------- the render --
+
+/// Render one parsed scene at tolerance `tol` device pixels (0.25 is the
+/// screen-quality default every driver here runs). The layers walk back
+/// to front; every failure is the parser's or the raster machinery's,
+/// never a trap.
+pub fn render(scene: shapes::Scene, tol: f64) -> Result[image::Image, RenderErr] {
+  // The up-front argument guard: a scene's canvas must be non-empty (the
+  // fill's own refusal, moved before any pixel moves — THE REFUSAL LAW).
+  if scene.w < 1 || scene.h < 1 {
+    return Result::Err(RenderErr::Geom(geom::GeomErr::BadArgs("render needs a non-empty canvas")));
+  }
+  let canvas = image::newImage(scene.w, scene.h);
+  match paintBackground(canvas, scene.bg) {
+    Result::Err(e) => {
+      Result::Err(RenderErr::Geom(e))
+    },
+    Result::Ok(_) => {
+      match paintLayers(canvas, scene, tol) {
+        Result::Err(e) => {
+          Result::Err(RenderErr::Geom(e))
+        },
+        Result::Ok(_) => {
+          Result::Ok(canvas)
+        },
+      }
+    },
+  }
+}
+
+// The layers walk: every layer in order, every shape in order, the first
+// geometry refusal ending the render (nothing half-renders silently —
+// the caller gets the Err and answers for it).
+fn paintLayers(canvas: image::Image, scene: shapes::Scene, tol: f64) -> Result[i32, geom::GeomErr] {
+  let mut li = 0;
+  let nl = scene.layers.len();
+  while li < nl {
+    let layer = scene.layers[li];
+    let la = color::alphaOf(layer.op);
+    let mut si = 0;
+    let ns = layer.shapes.len();
+    while si < ns {
+      match paintShape(canvas, layer.shapes[si], la, tol) {
+        Result::Err(e) => {
+          return Result::Err(e);
+        },
+        Result::Ok(_) => {},
+      }
+      si += 1;
+    }
+    li += 1;
+  }
+  Result::Ok(nl)
+}
+
+// One shape onto the canvas: the device path, the mask boxes, the blend
+// — THE PIPELINE in the header. A shape too far off-canvas paints
+// nothing (its clipped box is empty) and stays honest about it.
+fn paintShape(
+  canvas: image::Image,
+  shape: shapes::Shape,
+  layerAlpha: i32,
+  tol: f64,
+) -> Result[i32, geom::GeomErr] {
+  let st = shape.style;
+  let ea = color::combineAlpha(color::alphaOf(st.op), layerAlpha);
+  let mut painted = 0;
+  // The FILL arm.
+  if st.filled {
+    match shapes::devicePath(shape.kind, st, tol) {
+      Result::Err(e) => {
+        return Result::Err(e);
+      },
+      Result::Ok(flat) => {
+        let bbox = geom::polyBbox(flat);
+        let box = pixelBoxOf(bbox, canvas.width, canvas.height);
+        if box.x0 < box.x1 && box.y0 < box.y1 {
+          let ends: Array[i32] = [flat.len() / 2];
+          let poly = geom::Poly { xy: flat, ringEnds: ends };
+          match maskOf(box, poly, st.rule) {
+            Result::Err(e) => {
+              return Result::Err(e);
+            },
+            Result::Ok(mask) => {
+              let fr = gradFrame(gradDeg(st.fill), bbox);
+              blend(canvas, mask, box, st.fill, fr, ea);
+              painted += 1;
+            },
+          }
+        }
+      },
+    }
+  }
+  // The STROKE arm: the outline poly is both the mask's geometry and the
+  // exact box (miter spikes included — no slack constant).
+  if st.strokeW > 0.0 {
+    match shapes::devicePath(shape.kind, st, tol) {
+      Result::Err(e) => {
+        return Result::Err(e);
+      },
+      Result::Ok(flat) => {
+        match geom::strokeOutline(
+          flat,
+          shapes::isClosed(shape.kind),
+          st.strokeW,
+          st.cap,
+          st.join,
+          st.miter,
+          tol,
+        ) {
+          Result::Err(e) => {
+            return Result::Err(e);
+          },
+          Result::Ok(outline) => {
+            let bbox = geom::polyBbox(outline.xy);
+            let box = pixelBoxOf(bbox, canvas.width, canvas.height);
+            if box.x0 < box.x1 && box.y0 < box.y1 {
+              match maskOf(box, outline, geom::FillRule::Nonzero) {
+                Result::Err(e) => {
+                  return Result::Err(e);
+                },
+                Result::Ok(mask) => {
+                  blend(
+                    canvas,
+                    mask,
+                    box,
+                    color::Paint::Solid(st.stroke),
+                    gradFrame(0.0, bbox),
+                    ea,
+                  );
+                  painted += 1;
+                },
+              }
+            }
+          },
+        }
+      },
+    }
+  }
+  Result::Ok(painted)
+}
+
+// A paint's gradient angle (0 for a solid — the frame is unused then).
+fn gradDeg(p: color::Paint) -> f64 {
+  match p {
+    color::Paint::Solid(_) => 0.0,
+    color::Paint::Linear(deg, _, _) => deg,
+  }
+}

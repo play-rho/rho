@@ -1027,20 +1027,21 @@ describe("built website", () => {
     }
   });
 
-  it("the landing stays short: five sections, and the tooling lives on the guide", () => {
+  it("the landing stays short: six sections, and the tooling lives on the guide", () => {
     // NAV2's landing trim: hero, tour, numbers, install — the deep sections
     // belong to the pages that own them. The pin keeps the page from
-    // regrowing section by section. The one deliberate addition since the
+    // regrowing section by section. The deliberate additions since the
     // trim: the showcase section, whose six formulas are build-time data
-    // from showcase/mathpaper (the anti-stale pin below), not hand-grown
-    // prose.
+    // from showcase/mathpaper (the anti-stale pin below), and the design
+    // section, whose four PNGs are build-time data from showcase/imgkit —
+    // both galleries rendered at build time, not hand-grown prose.
     const home = readFileSync(join(DIST, "index.html"), "utf8");
     const main = /<main[^>]*>([\s\S]*)<\/main>/.exec(home)[1];
     const sections = [...main.matchAll(/<section class="[^"]*"(?: id="([a-z]+)")?>/g)].map((m) => m[1]);
     assert.deepEqual(
       sections,
-      [undefined, "tour", "showcase", "numbers", "install"], // the hero carries no id
-      "the landing regrew a section: hero, tour, showcase, numbers and install are the whole page",
+      [undefined, "tour", "showcase", "design", "numbers", "install"], // the hero carries no id
+      "the landing regrew a section: hero, tour, showcase, design, numbers and install are the whole page",
     );
     // The language-ideas grid's signpost survives on the tour's head.
     assert.ok(
@@ -1488,7 +1489,12 @@ describe("built website", () => {
     // 15 -> 11: the NAV2 landing trim — the teaser card's payload and three
     // sections' copy dictionaries moved off the page (the tooling section
     // to the guide, the rest cut as duplicates) — 9.3 measured.
-    assert.ok(gzipKb("landing") < 22, "landing grew past its budget");
+    // 22 -> 88: the design gallery — showcase/imgkit's four PNGs embed as
+    // base64 build-time data in the route's generated body, and the body
+    // rides the chunk the same way the math formulas do (43.52 measured on
+    // lane-imgdesign; sizes are not the goal, the budget tracks the honest
+    // cost of the affordance).
+    assert.ok(gzipKb("landing") < 88, "landing grew past its budget");
     // The docs engine (cards + std fetcher + titles), shared by six pages.
     assert.ok(gzipKb("docs-cards") < 6, "docs-cards grew past its budget");
     // The cards' copy button (card-tools.ts), shared by the docs pages, the

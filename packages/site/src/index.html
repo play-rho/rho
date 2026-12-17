@@ -164,6 +164,31 @@
       </div>
     </section>
 
+    <section class="section" id="design">
+      <div class="wrap">
+        <div class="section-head">
+          <p class="eyebrow" data-i18n="design.eyebrow">Image design</p>
+          <h2 data-i18n="design.title">Images, drawn by rho</h2>
+          <p data-i18n-html="design.lede">
+            A second showcase program takes the language to image design:
+            <code>showcase/imgkit</code> parses a small scene language, composes layers
+            of shapes through the geometry unit's fill and stroke machinery, and encodes
+            a PNG — plus an SVG twin of the same design. At build time this page runs it
+            and embeds what it drew: the same bytes the test suite pins, checksum for
+            checksum.
+          </p>
+        </div>
+        <div class="design-grid">
+          <!-- @imgkit-cards -->
+        </div>
+        <p class="lab-note muted">
+          <span data-i18n-html="design.note">Rendered at build time by <code>showcase/imgkit</code> —
+          deterministically: the same scene always encodes the same PNG bytes. The source
+          lives in the repository's <a href="https://github.com/play-rho/rho/tree/master/showcase/imgkit" rel="noopener noreferrer">showcase/imgkit ↗</a>.</span>
+        </p>
+      </div>
+    </section>
+
     <section class="section" id="numbers">
       <div class="wrap">
         <div class="section-head">
