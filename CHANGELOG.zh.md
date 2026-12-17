@@ -140,6 +140,23 @@
   传入、经真实 glue 在 i64 两个极端读回 bigint，数组走 `BigInt64Array` 与
   普通 `bigint[]`，extern 方向双向证明，两个反例（`number` 实参、返回
   number 的 extern 宿主）都是 tsc 错误。
+- **examples：std 覆盖调查的诚实一轮**——对精确 import 行加上 std 自身
+  相对导入的传递闭包重新调查后，发现除了一个单元外其余都早有直接展示
+  （早先的零覆盖名单匹配到的是注释提及，不是 import）；真正的缺口是
+  std/bigint——没有任何示例导入过它——以及从未被示例练到的 API 纵深。
+  六个展示程序落地：`68-bigint`（越过 i64 之墙的 34 位精确算术——30 位
+  小端 limb、零即空数组、幅值在零处钳制、`toI64` 与 `fromDecimalString`
+  以 `None` 回答而非回绕、用 `compare` 而非 `<`）、`69-json`（写示例从未
+  触及的解析那一半：严格解析、按键排序的成员、Int 与 Float 的数值法则、
+  `Int(3)` 等于 `Float(3.0)` 的结构相等、深度、序列化-解析不动点、带字节
+  偏移的错误值）、`70-text-encodings`（一句话三种量法；流式喂入被从
+  序列中间切开的块；严格 RFC 3629 拒绝；代理对；Latin-1 往返及其拒绝）、
+  `71-random-shapes`（高斯、逆 CDF 指数、伯努利、Fisher-Yates，以及值
+  状态重放法则）、`72-sort-once`（排序一次查询多次：二分查找的命中与
+  脱靶、下界窗口与等值游程、相邻去重、调用者自带 less 的法则）、
+  `73-bytesio-format`（在只增写入器法则与显式调用者游标下双向写读的
+  一个真实小容器）。画廊全部收录，`data-needs` 导入闭包精确，构建时
+  双向校验。
 - **std/geom + std/svg：向量几何与诚实的 SVG 路径填充**——标准库获得纯 rho
   写就的二维向量地基与架在其上的渲染器。`std/geom` 带来仿射变换（SVG 的
   `matrix(a b c d e f)` 形状：恒等/平移/缩放/剪切/弧度旋转，`matCompose` 遵守

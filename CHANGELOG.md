@@ -195,6 +195,30 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   arrays ride `BigInt64Array` and plain `bigint[]`, the extern direction
   is proven both ways, and the negatives (a `number` argument, a
   number-returning extern host) are tsc errors.
+- **examples: the std-coverage survey's honest round** — a re-survey over
+  exact import lines plus the transitive closure of std's own imports
+  shows every unit but one was already directly showcased (an earlier
+  zero-coverage list had matched comment mentions, not imports); the
+  real gaps were std/bigint — never imported by any example — and the
+  API-depth facets no example exercised. Six showcases land:
+  `68-bigint` (34-digit exact arithmetic past the i64 wall — 30-bit
+  limbs, zero as the empty array, magnitudes that clamp at zero,
+  `toI64`/`fromDecimalString` answering `None` instead of wrapping,
+  `compare` not `<`), `69-json` (the parsing half the writer example
+  never touches: strict parse, key-sorted members, the Int-vs-Float
+  number law, structural equality where `Int(3)` equals `Float(3.0)`,
+  depth, the serialize-parse fixed point, errors as values with byte
+  offsets), `70-text-encodings` (one sentence measured three ways; the
+  streaming feed fed a chunk split mid-sequence; strict RFC 3629
+  rejection; the surrogate pair; Latin-1 round trip and its rejection),
+  `71-random-shapes` (gaussian, inverse-CDF exponential, Bernoulli,
+  Fisher-Yates, and the value-state replay law), `72-sort-once` (sort
+  once, query many: binary search hits and misses, lower-bound windows
+  and runs of equals, adjacent dedup, the caller-supplied-less law),
+  and `73-bytesio-format` (a real little container written and read
+  both ways under the append-only writer law with an explicit
+  caller-carried cursor). The gallery carries all six with exact
+  `data-needs` import closures, validated in both directions at build.
 - **std/geom + std/svg: vector geometry and an honest SVG path fill** —
   the standard library gains the 2D vector foundations and the renderer
   built on them, in pure rho. `std/geom` carries the affine transforms
