@@ -85,7 +85,9 @@ describe("formatter: printer corners", () => {
   it("canonicalizes labels, labeled jumps and the for-index forms", () => {
     assertWellFormatted(
       "fn main() -> i32 {\n  outer : while true {\n    inner:for i,v in array_new() {\n      if i==1 { continue  outer ; }\n      break   inner;\n    }\n    for  i , (k , v)  in  map_new() { let _ = k; }\n    break outer;\n  }\n  again : for c in \"ab\" { let _ = c; }\n  0\n}\n",
-      "fn main() -> i32 {\n  outer: while true {\n    inner: for i, v in array_new() {\n      if i == 1 {\n        continue outer;\n      }\n      break inner;\n    }\n    for i, (k, v) in map_new() {\n      let _ = k;\n    }\n    break outer;\n  }\n  again: for c in \"ab\" {\n    let _ = c;\n  }\n  0\n}\n",
+      // The single-line `if` was written on one line and fits, so the
+      // single-line preservation law keeps it on one line.
+      "fn main() -> i32 {\n  outer: while true {\n    inner: for i, v in array_new() {\n      if i == 1 { continue outer; }\n      break inner;\n    }\n    for i, (k, v) in map_new() {\n      let _ = k;\n    }\n    break outer;\n  }\n  again: for c in \"ab\" {\n    let _ = c;\n  }\n  0\n}\n",
     );
   });
 

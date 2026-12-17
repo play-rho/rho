@@ -112,7 +112,7 @@ fn main() -> i32 {
   // Latin-1 encode vectors: one byte per code point, U+00FF included.
   println(showL1(text::latin1Encode("héllo")));
   println(showL1(text::latin1Encode("ÿ")));
-  println(showL1(text::latin1Encode("À")));
+  println(showL1(text::latin1Encode("À\u{1}")));
   println(showL1(text::latin1Encode("")));
   // The rejection rule: code points above U+00FF, at the char index.
   println(showL1(text::latin1Encode("€")));

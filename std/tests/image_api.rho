@@ -703,7 +703,7 @@ fn main() -> i32 {
     "e-palsize ${showErr(errOf(image::decodePng(assemble([signature(), chunkD("IHDR", ihdrBody(2, 2, 8, 3, 0)), chunkD("PLTE", plainBytes(2)), chunkD("IDAT", inflate::zlibCompressStored(raw2x2(0, 20, 47))), chunkD("IEND", Bytes.new())]))))} ${showErr(errOf(image::decodePng(assemble([signature(), chunkD("IHDR", ihdrBody(2, 2, 8, 3, 0)), chunkD("PLTE", plainBytes(4)), chunkD("IDAT", inflate::zlibCompressStored(raw2x2(0, 20, 47))), chunkD("IEND", Bytes.new())]))))} ${showErr(errOf(image::decodePng(assemble([signature(), chunkD("IHDR", ihdrBody(2, 2, 8, 3, 0)), chunkD("PLTE", plainBytes(771)), chunkD("IDAT", inflate::zlibCompressStored(raw2x2(0, 20, 47))), chunkD("IEND", Bytes.new())]))))}",
   );
   let mut text: Bytes = Bytes.new(12);
-  pushAscii(text, "Comment hi");
+  pushAscii(text, "Comment\0hi");
   println(
     "e-nonconsec ${showErr(errOf(image::decodePng(assemble([signature(), chunkD("IHDR", ihdrBody(2, 2, 8, 0, 0)), chunkD("IDAT", inflate::zlibCompressStored(raw2x2(0, 20, 47))), chunkD("tEXt", text), chunkD("IDAT", inflate::zlibCompressStored(raw2x2(0, 20, 47))), chunkD("IEND", Bytes.new())]))))}",
   );

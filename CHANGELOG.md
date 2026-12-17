@@ -2306,6 +2306,27 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **A single-line `if` expression survives the formatter.** `let i0 = if
+  seg == 0 { 0 } else { seg - 1 };` used to reprint as five lines at every
+  width, so formatter-clean code grew helpers purely to keep small
+  conditional bindings readable — showcase/mathpaper's `boxAsc`/`boxDesc`
+  existed only because of this wall. The printer keeps the chain on one
+  line when the author wrote it on one line and it fits the 100-column
+  budget (the statement-level width law measures the whole flat line, and
+  a line whose overflow no break point can shorten keeps its one-line form
+  as before); when it misses the width the chain breaks at the established
+  branches law. The law runs one way only: a chain written across lines is
+  never merged into one, a comment inside the braces still forces the
+  multi-line form (placed on its own line, never lost), and fmt∘fmt is
+  idempotent in both directions. Whole chains decide together — a written
+  one-line `else if` ladder stays flat as a unit, and one multi-line link
+  keeps the whole ladder multi-line. The fuzz's char generator now writes
+  one-line ifs too (~194 per 1,000 programs, measured by `--emit-rate`),
+  and the AST-equality and idempotence oracles hold over the same 4,000
+  seeds. Pinned both directions in the formatter suite, and the corpus
+  adopted the flat form: the two glyph-metric helpers are gone, their call
+  sites carry the ifs inline as one-line bindings, and the showcase
+  pipeline's rendered formulas are unchanged.
 - **`Bytes` concatenation refuses with the path named** — the checker's
   diagnostic for `+` and `+=` on `Bytes` operands names the blessed
   spelling instead of the generic numeric-operand wording: "cannot
@@ -3375,6 +3396,30 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **The formatter no longer rewrites escape spellings into raw control bytes.**
+  A source that spelled the documented `'\0'` escape was formatter-clean until
+  the first `rho fmt` run, which re-emitted the CHARACTER itself — the file
+  still compiled (a raw C0 byte is a valid literal), but every tool downstream
+  now saw binary data: `grep` called the file binary, diffs showed `^@`, and
+  the raw bytes even landed in shipped sources (`std/regex.rho`'s escape table
+  spelled NUL, form feed, vertical tab and bell as raw bytes; the std test
+  vectors for case folding, PNG text chunks, Latin-1 encoding and whitespace
+  trimming carried them too). The printer now spells what the lexer accepts:
+  `\t`, `\r`, `\n` and `\0` keep their short forms, every other C0 control
+  takes the general `\u{...}` escape (lowercase hex, minimal digits) in both
+  character and string literals — the VALUES are identical, so every vector
+  stays byte-exact — and DEL and printable code points keep printing as
+  themselves. All five offender files are healed (`rho fmt` alone fixes four;
+  the fifth's bytes sat inside an interpolated string, which prints as written
+  by law, and took the escape spelling by hand), so no rho source in the repo
+  is binary to grep anymore, and the site's embedded std sources re-render
+  clean. Pinned per control class with a parse → print → parse round-trip on
+  the AST, and the fuzz's string/char generators now emit raw C0 bytes and
+  the `\0` spelling at a low rate: the formatter oracle (fmt∘fmt idempotent,
+  AST equality, never lose a comment) stays green over 4,000 seeds with them
+  in the stream. spec/overview.md's escape bullet — which still claimed `\u`
+  was a rejected escape — now documents the shapes the scanner actually takes
+  (`\uXXXX` and `\u{...}`) next to the printer law.
 - **`rho build --dts` declarations stopped lying about rich values.** The raw
   flavor's export-side rows spelled the JS row (`greet(name: string):
   string`, `Bytes`/`Array[byte]` as `Uint8Array`, a typed scalar array as

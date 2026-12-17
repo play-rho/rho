@@ -1089,11 +1089,14 @@ type, `byte` or `char` on either side, and function types — is rejected by the
   `${ P { x: 9 }.x }`). Integer, `byte` and `char` pieces are formatted directly into
   the result buffer — the bytes are exactly what the `print` formatters produce —
   while float and `bool` pieces go through their string formatters as before.
-- String literals understand `\n`, `\t`, `\r`, `\\`, `\"`, `\0` and `\xNN` with two hex
-  digits; character literals understand the same escapes (`\u` is not an escape — it is
-  rejected as an unknown escape sequence). `\xNN` is the Latin-1 scalar
-  with that code point, re-encoded as UTF-8: `"\xFF"` is a two-byte string that equals
-  `"ÿ"`, not a raw byte.
+- String literals understand `\n`, `\t`, `\r`, `\\`, `\"`, `\'`, `\0`, `\$` and `\xNN` with
+  two hex digits; character literals understand the same escapes. `\u` spells a Unicode
+  scalar value in two shapes — `\uXXXX` with four hex digits, or `\u{...}` with one to six
+  (a surrogate half is rejected). `\xNN` is the Latin-1 scalar with that code point,
+  re-encoded as UTF-8: `"\xFF"` is a two-byte string that equals `"ÿ"`, not a raw byte.
+  The formatter prints a literal holding a C0 control as an escape spelling — `\t`, `\r`,
+  `\n` and `\0` keep their short forms, every other C0 control takes `\u{...}` — so a
+  formatted file stays text, never a raw control byte.
 - A leading UTF-8 BOM is skipped, so a BOM'd file compiles (a BOM elsewhere is the
   usual unexpected-character error, and `rho fmt` rewrites a BOM'd file without one).
   Lexer and parser messages echo control characters as `\u{XXXX}` escapes rather than
