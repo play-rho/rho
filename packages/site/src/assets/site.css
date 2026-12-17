@@ -1504,6 +1504,100 @@ footer a:hover {
   flex: 1 0 auto;
 }
 
+/* ---------- 13a. The playground app frame ---------- */
+
+/* The playground is the one page that owns the viewport: the document is
+   exactly one viewport tall and the page itself never scrolls — the
+   columns fill the frame and scroll inside themselves, the way an IDE or
+   a REPL does. The rules above are the fallback a browser without `:has()`
+   keeps (the page-flow playground); everything in this block is scoped by
+   `body:has(.pg-main)`, which matches the playground route alone. */
+body:has(.pg-main) {
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+/* The topbar stays the fixed chrome it is; the page's main takes the rest
+   of the frame and hands the height down. Its `margin: 0 auto` would
+   opt it out of the flex item's cross-axis stretch (auto margins absorb
+   the stretch), so the width comes back explicitly. The overflow rides on
+   the main as a last net for the no-JS shell (whose noscript line has no
+   flex column to scroll); the hydrated app always fits and never shows
+   it. */
+body:has(.pg-main) main.wrap {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  width: 100%;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+body:has(.pg-main) .pg-main {
+  flex: 1 1 auto;
+  min-height: 0;
+  /* The frame is all around: tighter page padding than the scrolled page. */
+  padding-top: 14px;
+  padding-bottom: 14px;
+}
+
+/* The editor column: the fixed rows (picker, file list, input, actions,
+   status) keep their compact footprints, the editor takes every pixel
+   they leave, and the two output panels give way first — each capped to
+   the space that remains, its body scrolling the overflow in place. On a
+   window too short even for those minimums the column itself scrolls:
+   the one deliberate scrollbar, and it takes a very short window to see. */
+body:has(.pg-main) .pg-col {
+  min-height: 0;
+  overflow-y: auto;
+}
+
+body:has(.pg-main) .pg-col > .editor {
+  flex: 1 1 0;
+  min-height: 140px;
+}
+
+body:has(.pg-main) .pg-col > .panel:not(.pg-stdin) {
+  display: flex;
+  flex-direction: column;
+  flex: 0 1 auto;
+  min-height: 0;
+}
+
+body:has(.pg-main) .pg-col > .panel:not(.pg-stdin) .panel-body {
+  flex: 0 1 auto;
+  min-height: 60px;
+  max-height: none;
+}
+
+/* The side column: the reference panels keep their capped bodies (the
+   outline's and exports' own max-heights stand) and yield when the column
+   runs out of height, each body scrolling in place like the output
+   panels' do. Panel labels never bend. */
+body:has(.pg-main) .pg-side {
+  min-height: 0;
+  overflow-y: auto;
+}
+
+body:has(.pg-main) .panel > .label {
+  flex: none;
+}
+
+body:has(.pg-main) .pg-side .panel {
+  display: flex;
+  flex-direction: column;
+  flex: 0 1 auto;
+  min-height: 0;
+}
+
+body:has(.pg-main) .pg-side .panel > :last-child {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow: auto;
+}
+
 /* The program input (stdin): a panel below the editor it feeds — one of
    the page's panels, so the column reads as one rhythm of cards. Its
    header row holds the label and the load strip (the file half: Load
@@ -3833,6 +3927,46 @@ footer a:hover {
     border-radius: 0;
     background: transparent;
     box-shadow: none;
+  }
+
+  /* The playground app frame at stacked widths: the frame stays one
+     viewport tall, the two columns stack inside it, and the stack itself
+     is the one scroller — the editor keeps its phone-sized window and the
+     panels their capped bodies, each scrolling internally, so the page
+     never grows a second scrollbar. The desktop frame's shrink-to-fit
+     rules stand down: stacked sections take their natural heights and
+     the app container does the scrolling. */
+  body:has(.pg-main) .pg-main {
+    display: flex;
+    flex-direction: column;
+    overflow-y: auto;
+  }
+
+  body:has(.pg-main) .pg-col,
+  body:has(.pg-main) .pg-side {
+    flex: none;
+    overflow: visible;
+  }
+
+  body:has(.pg-main) .pg-col > .editor {
+    flex: none;
+    height: 440px;
+    min-height: 440px;
+  }
+
+  body:has(.pg-main) .pg-col > .panel:not(.pg-stdin),
+  body:has(.pg-main) .pg-side .panel {
+    flex: none;
+  }
+
+  body:has(.pg-main) .pg-col > .panel:not(.pg-stdin) .panel-body {
+    flex: none;
+    min-height: 0;
+    max-height: 360px;
+  }
+
+  body:has(.pg-main) .pg-side .panel > :last-child {
+    flex: none;
   }
 }
 
