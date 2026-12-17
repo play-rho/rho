@@ -116,6 +116,27 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   spec/style.md's Enforcement section states the law and the edges (the
   Chinese mirror follows), and the lint codes' allocation census continues
   at `W0206`.
+- **spec: mutating methods (`mut self`) are designed** — a method whose
+  receiver binding is mutable, spelled `fn bump(mut self)`: `mut` before
+  the binding it relaxes, the one reading of `mut` the grammar already
+  has. The receiver law: the callee receives a borrowed view — no retain
+  at the call, no drop in the callee, the caller keeping ownership and its
+  binding fully usable — the same borrowed-receiver law the runtime's `_b`
+  variants already implement; the receiver must be a `let mut` binding or
+  a field chain over one, the body's `self` is mutable but never moveable
+  (every mention is a read, so `return self` dups), and the RC checker
+  gains one rule: borrowed parameters skip the frame-end drop and balance
+  alive at exit. Lowering changes nothing structural — self stays
+  params[0], one i32 pointer, field writes are the existing load/store
+  pair, two fewer RC operations per call — and the refusal family reserves
+  E0217 (non-place receivers, non-field paths, trait and operator-impl and
+  enum and value-struct receivers, method values, closure captures,
+  bare-type-parameter calls), each diagnostic naming its carrier and
+  workaround. Every section carries the grammar, the lowering plan, and
+  the 0.1.x out-of-scope list under a "(designed, not yet shipped)" header
+  — nothing in it compiles today, and todo row 7 carries the sketch and
+  stays honestly unchecked. The zh twin mirrors the section sentence for
+  sentence.
 - **std/video writes y4m** — the raw-video container now writes as well as
   reads. `video::write(spec, frames)` emits exactly one canonical stream:
   the header line `YUV4MPEG2 W H F Ip C` in ffmpeg's own parameter order

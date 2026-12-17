@@ -2231,6 +2231,7 @@ describe("website in a real browser", () => {
       );
       const zhRegion = await page.evaluate("document.querySelector('.release').textContent");
       assert.match(zhRegion, /W0206：直接引用环/, "the cycle-lint entry renders in Chinese");
+      assert.match(zhRegion, /可变方法（`mut self`）完成设计/, "the mut-self design entry renders in Chinese");
       assert.match(zhRegion, /if let PATTERN = EXPR/, "the sugar rows render in Chinese");
       assert.match(zhRegion, /std\/video 写出 y4m/, "the y4m-writer entry renders in Chinese");
       assert.match(zhRegion, /std\/case/, "the std/case entry renders in Chinese");
@@ -2256,6 +2257,7 @@ describe("website in a real browser", () => {
       );
       const enRegion = await page.evaluate("document.querySelector('.release').textContent");
       assert.match(enRegion, /W0206, the direct/, "the cycle-lint entry is restored");
+      assert.match(enRegion, /mutating methods \(`mut self`\) are designed/, "the mut-self design entry is restored");
       assert.match(enRegion, /if let PATTERN = EXPR/, "the sugar rows are restored");
       assert.match(enRegion, /std\/video writes y4m/, "the y4m-writer entry is restored");
       assert.match(enRegion, /std\/case/, "the std/case entry is restored");
