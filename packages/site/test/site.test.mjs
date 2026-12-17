@@ -165,8 +165,11 @@ describe("built website", () => {
       // lane adds six cards, 68-bigint .. 73-bytesio-format. 70 -> 71: the
       // value-types lane's showcase (65-value-structs) joins the types
       // group (65-67 belong to lanes in flight; the honest union is
-      // whatever examples/ holds when the suite runs).
-      "examples/index.html": 71,
+      // whatever examples/ holds when the suite runs). 71 -> 72: the
+      // geom round-2 lane's showcase (67-arc-dial) joins the stdlib
+      // group beside 64-heart-svg (66 stays with the regex lane in
+      // flight).
+      "examples/index.html": 72,
       "interop/index.html": 3,
     };
 
@@ -1458,8 +1461,11 @@ describe("built website", () => {
     // each unit's ceiling is what one visit pays for it. 281.66 total
     // measured on the merged tree; nn is the heaviest at 22.74, then text
     // 18.74, inflate 18.65, json 18.52, math 17.75. 312.49 with geom
-    // (15.8) and svg (9.3) joining the reference. (Tripwire ceilings,
-    // not goals — see the byte-law note at the top of this block.)
+    // (15.8) and svg (9.3) joining the reference. 327.06 after round 2 —
+    // the arcs and the stroking surface join both units' sources and doc
+    // sections (geom 23.14 now the heaviest, then nn 22.79, svg 15.93).
+    // (Tripwire ceilings, not goals — see the byte-law note at the top of
+    // this block.)
     const unitChunks = new Map();
     let unitChunkTotal = 0;
     for (const name of readdirSync(assets)) {
@@ -1474,10 +1480,11 @@ describe("built website", () => {
       assert.ok(unitChunks.has(unit), `no route chunk for the std/${unit} unit`);
     }
     assert.ok(
-      unitChunkTotal < 320,
+      unitChunkTotal < 330,
       `the std unit chunks grew past their budget (${unitChunkTotal.toFixed(2)})`,
     );
     for (const [unit, ceiling] of [
+      ["geom", 25],
       ["nn", 25],
       ["text", 21],
       ["inflate", 21],

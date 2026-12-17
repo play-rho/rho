@@ -22,6 +22,50 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   today, and the todo's §5 rows carry the ship order (value types, then
   fixed arrays, then slices) and stay honestly unchecked. The zh twin
   mirrors the additions sentence for sentence.
+- **std/geom + std/svg round 2: arcs and stroking land** — the two
+  documented refusals of the fresh geometry units become implemented
+  surfaces, both units take their first minors (1.0.0 → 1.1.0), and
+  `examples/67-arc-dial.rho` draws a stroked dial with them. std/geom's
+  `strokeOutline`/`strokePath` turn one polyline into the filled outline a
+  stroke covers and paint it with the fill's own machinery: traversal-left
+  and traversal-right half-width offsets, `LineCap::Butt/Round/Square` on
+  an open path's two ends, `LineJoin::Miter/Round/Bevel` at every corner,
+  and SVG's own miter-limit law — the miter length over the width is
+  1/sin(theta/2), past the caller's limit the join bevels, a limit below 1
+  bevels every join, a negative one refuses, an exact reversal always
+  bevels. SVG's zero-length-subpath law lands with it (butt nothing, round
+  a disc, square a square; an EMPTY run has no point for a dot to sit on
+  and strokes nothing under every cap — the no-trap law, caught and pinned
+  by the round-2 driver), a closed ring strokes into two opposite
+  winding rings the fills' hole law cuts out, the round forms sample at
+  the sagitta step the flattener's own size hint uses, and the documented
+  self-intersection boundary is honest: same-handed crossings paint (the
+  nonzero rule is why stroking needs no boolean ops), a reversed-handed
+  self-crossing winds to zero and does not. std/svg's `A`/`a` joins the
+  subset — the W3C implementation notes' endpoint-to-center conversion in
+  SVG's own order: identical endpoints omit the segment, a zero radius
+  degrades to a lineto, a negative radius is taken as its absolute value,
+  and out-of-range radii scale up by sqrt(Lambda) per appendix F.6.6 (the
+  center's radicand then exactly zero, one unique solution); the flags pick
+  the arc out of the four candidates and are the grammar's single 0/1
+  characters, and the arc splits into at most ceil(|sweep|/90°) exact
+  cubic slices (k = 4/3 tan(span/4)) riding the same transform + flatten
+  machinery as a C command, so the declared endpoints stay bit-exact ring
+  joints and the tolerance law carries over untouched. `strokePath` +
+  `SvgStroke` stroke a whole `d` per subpath with Z state recorded
+  (`pathStrokes`/`Subpaths` answer the same walk open), the width a DEVICE
+  width like `tol`, and the stroke half keeps the no-half-paint law by
+  building every subpath's outline and checking it finite before the
+  first fill — a miter tip past f64's range (reachable at the miter-limit
+  boundary with a near-max width) refuses the whole path up front, and an
+  arc conversion that overflows f64 refuses `Malformed` at the arc
+  letter. Pinned by the std drivers' new stroke and
+  arc vectors (the algebra bit-exact against the JS twins, the trig within
+  std/math's 1-ulp, the F.6.6 correction's exact values — Lambda 4, scaled
+  radii 2, a unique center on the chord — pinned from the spec's own
+  steps), the svg/arc-stroke-pipeline-leakfree claimcheck probe, and
+  example 67's dial (ring, ticks, gauge sweep, needle) with its ASCII mask
+  diffed against its own canvas.
 - `if let PATTERN = EXPR { ... } else { ... }` and
   `while let PATTERN = EXPR { ... }` — the two-arm match spelled flat, the
   top-ranked syntax gap from the examples-quality audit. The pattern grammar,
