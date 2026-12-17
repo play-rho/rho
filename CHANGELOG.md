@@ -158,6 +158,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   reported as the doc says). The spec overview's rho_abi bullet spells
   the format version the section carries (`RHO_ABI_VERSION`; v2 added
   the parameter source names).
+- **examples: the `fmt::spec()` column dance is gone** — the five table
+  examples (34/37/38/43/45) built each column spec as a `let mut` plus
+  one field write per knob (31 statements across the five files); they
+  now spell one immutable struct update per column — `let col =
+  fmt::Spec { prec: 4, ..fmt::spec() };` — riding the struct-update
+  syntax. The defaults come from the `spec()` function, so no constant
+  is needed; every `mut` on a spec binding is gone; the printed bytes
+  stay pinned unchanged by the `// expect-print:` headers. `std/fmt`'s
+  module header and `spec()`'s doc comment teach the idiom, the spec's
+  struct-update bullet names it as the optional-knob pattern (the zh
+  twin mirrors sentence for sentence), and the claimcheck probe
+  `struct/update-call-base` pins the call-as-base law: a heap field
+  copies field-wise from the call result, the temp drops, leak-free.
+  Named/keyword arguments were considered and refused for this burden —
+  every cited site constructs through the zero-parameter `spec()`, so
+  named arguments, which bind declared parameters exactly once, could
+  not shorten any of them; default parameters stay in their own
+  registered row.
 - **std/video writes y4m** — the raw-video container now writes as well as
   reads. `video::write(spec, frames)` emits exactly one canonical stream:
   the header line `YUV4MPEG2 W H F Ip C` in ffmpeg's own parameter order
