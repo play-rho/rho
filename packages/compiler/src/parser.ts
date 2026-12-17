@@ -2249,24 +2249,18 @@ class Parser {
         span: mergeSpans(start, rbrace?.span ?? this.prev().span),
       };
     }
-    if (kind === "Comma" || kind === "RBrace") {
-      // Set literal: `{a, b, ...}`. `{a}` (single element, no comma) stays a
-      // block with a tail — the scan only promises a set when a comma came
-      // first, but `{a,}` and `{a}` share this parser once the first comma
-      // was seen; a bare `{a}` never reaches this method.
-      if (kind === "RBrace") {
-        // Unreachable from looksLikeCollectionLiteral (an empty scan says
-        // map); kept defensive so the element is not silently dropped.
-        this.pos = savePos;
-        this.diagnostics.length = saveDiags;
-        const rbrace2 = this.advance();
-        const empty: MapLitExpr = {
-          kind: "MapLitExpr",
-          entries: [],
-          span: mergeSpans(start, rbrace2.span),
-        };
-        return empty;
-      }
+    if (kind === "Comma") {
+      // Set literal: `{a, b, ...}`. The scan promises a set only when a
+      // depth-0 comma came first, so `kind` is `Comma` here; `{a}` (single
+      // element, no comma) never reaches this method — the scan refuses it
+      // and it parses as a block with a tail. (A former defensive arm
+      // rewound and returned the empty map when `kind` was `RBrace`; it was
+      // unreachable by the scan's promise — a depth-0 separator precedes
+      // every promised literal — and its firing would have silently dropped
+      // the element. Removed 2026-12-18 per cov4's dead-code list; the
+      // routing battery in collection-literals.test.ts is the guard, and a
+      // scan that ever lied now lands in the rewind-block path below, whose
+      // diagnostics are loud.)
       const elems: Expr[] = [first];
       while (this.eat("Comma")) {
         if (this.at("RBrace")) break; // tolerate a trailing comma

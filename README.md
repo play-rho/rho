@@ -1105,7 +1105,7 @@ playground imports the same module, so the browser editor and the server cannot 
 
 ### The standard library
 
-`std/` is 34 units of verified rho — ~20,600 lines, every public
+`std/` is 36 units of verified rho — ~22,800 lines, every public
 function tested through the real compiler by a driver in `std/tests/`
 whose exact stdout `tools/std.test.mjs` asserts, against values
 recomputed independently in JavaScript (BigInt for i64, bit views for
@@ -1117,8 +1117,10 @@ ends its header with a `// version:` line and a determinism statement.
 | --- | --- | --- |
 | `inflate` | ~1,810 | the complete DEFLATE codec: decompression (RFC 1951: stored, fixed and dynamic Huffman, LZ77) with zlib (RFC 1950, Adler-32) and gzip (RFC 1952, CRC-32 + ISIZE) wrappers and strict positioned errors, plus compression — a greedy LZ77 hash-chain matcher feeding stored, fixed- and dynamic-Huffman encodings, best-of size law, wired into the PNG encoder |
 | `image` | ~1,030 | PNG and PPM images in pure rho: `decodePng` (bit depth 8 — gray, gray+alpha, RGB, RGBA, palette — all five de-filter steps, CRC-32 verified, IDATs inflated through `std/inflate`) and `encodePng` (the unit's own LZ77/Huffman DEFLATE), `readPpm`/`writePpm`, and the pixel ops `toGray`/`resizeBilinear`/`crop`/`flipH`/`flipV`/`convolve3x3` |
+| `geom` | ~1,035 | 2D vector geometry over f64: affine `Mat2d` transforms (compose, exact inverse refusing the exactly-singular determinant), quadratic/cubic Bezier evaluators and adaptive flattening, bounding boxes, line clipping against a frame, and a scanline polygon fill (nonzero and even-odd winding) onto a std/image Image — every failure a `Result[_, GeomErr]`, nothing traps |
+| `svg` | ~876 | the fill half of SVG path data: the `d`-attribute subset (M L H V C S Q T Z and their relative twins) parsed with SVG's exact number syntax, walked into std/geom rings under the S/T reflection and implicit-close laws, and scanline-filled onto a std/image Image — any other command refused as a positioned `Unsupported`, never guessed |
 | `json` | ~2,040 | The JSON tree, exact number law, canonical serializer, structural equality, positioned errors |
-| `math` | ~1,460 | exp/ln/log/pow/sin/cos/tan/asin/acos/atan/atan2/sqrt, the hyperbolic family (expm1/sinh/cosh/tanh), and an exact-significand fmod in pure rho (fdlibm-family algorithms), validated against the host libm with stated ulp bounds |
+| `math` | ~1,480 | exp/ln/log/pow/sin/cos/tan/asin/acos/atan/atan2/sqrt, pi and e, the hyperbolic family (expm1/sinh/cosh/tanh), and an exact-significand fmod in pure rho (fdlibm-family algorithms), validated against the host libm with stated ulp bounds |
 | `simd` | ~200 | total one-line wrappers over the language's `V128` vector ops: the f32x4 arithmetic family, i32x4 add/sub/mul, the lane-blind and/or/xor, and the window load/store pairs (checked and `+Unchecked`) over `Array[f32]`, `Array[i32]` and `Bytes` |
 | `parse` | ~910 | `parseI32`/`parseI64` (radix-aware) and `parseF64` — bit-exact decimal-to-double |
 | `ini` | ~820 | INI parser and writers, last-value-wins, round-trip fixed point |
@@ -1127,7 +1129,7 @@ ends its header with a `// version:` line and a determinism statement.
 | `bigint` | ~450 | exact 30-bit-limb decimal arithmetic (what json and fmt share) |
 | `hash` | ~580 | FNV-1a 32/64, CRC-32, CRC-64 (ECMA-182), Adler-32, XXH64, SipHash-2-4 — canonical digests on published vectors |
 | `fmt` | ~600 | width/precision/alignment/sign/radix formatting; fixed-point f64 bit-identical to `toFixed` |
-| `bits` | ~340 | MSB/LSB bit-level readers and writers over `Bytes` |
+| `bits` | ~460 | MSB/LSB bit-level readers and writers over `Bytes`, plus the unsigned views (unsigned compare and decimal render for u32/u64) |
 | `bytesio` | ~440 | endian-aware readers and writers for every width |
 | `case` | ~960 | Unicode's simple one-to-one case mappings over the Latin-1, Latin Extended-A/B, Greek and Cyrillic blocks (394 upper and 405 lower pairs from UnicodeData), binary-searched over spec-pinned tables; the opt-in half of the byte-range case rule std/text states |
 | `bitset` | ~320 | word-packed sets with range and set operations |
