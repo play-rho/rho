@@ -777,6 +777,35 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   end to end, hover-Format actually reformatting) plus the rewritten
   layout pins; the zh strings mirror every change (the exports Call
   label included).
+- **The optimizer learns the full constant-trip unroll — fir now beats
+  the Rust reference** — a counting loop whose trip count is a
+  compile-time constant (a write-once local bound proven to precede
+  the loop through the ancestor chain, or an inline literal) is
+  rewritten as straight-line body copies: one counter const + one body
+  copy per trip value, fresh temps per copy, one store of the exact
+  exit value. Guards keep it sane (trip 2..64, body ≤ 512 IR
+  instructions, ≤ 8 unrolls per function) and the existing 2x rewrite
+  stays for runtime bounds. On top: an element site whose index
+  resolves to a write-once constant folds its whole address into the
+  memarg offset (checked sites keep the index for the check/trap
+  record; negative and oversized folds refuse), and f32 bits riding
+  word slots emit direct `f32.load`/`f32.store` instead of
+  reinterpret + access pairs. The fir kernel measures 27.76 ms →
+  **12.6 ms** (rho/rust 1.23 → **0.59**) with checksums bit-identical;
+  two real bugs fell out of the work: the IR walk's path-restore
+  sentinel was pushed after the child frames, so it popped first and
+  truncated the ancestor path before any nested loop was visited — the
+  full unroll silently degraded to the 2x path for every nested loop
+  (the stack-order law is stated where it bites, and white-box IR-shape
+  pins fail if a nested constant-trip loop degrades again, since the
+  runtime output alone cannot distinguish the two paths); and the
+  value-struct lane's new `groupInit`/`groupGet`/`groupSet` shapes were
+  not remapped by the unroller's clone, so a counter riding a member
+  slot survived unsubstituted in copies 2..n. The bench baseline
+  honestly re-states the landing facts: fir bytes 4953 → 6787 (the
+  kept trade of the straight-line 32-tap MAC — performance first,
+  bytes are not chased) and the fir walls carry their load note (the
+  quiet-machine re-take stays owed).
 - The playground's media view. A run whose captured stdout begins with a
   PPM (P6) or PGM (P5) header renders as a picture on a canvas — the
   header parsed per the spec (whitespace and comments between tokens,
