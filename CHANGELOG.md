@@ -694,6 +694,70 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   enforcement sentence and the diagnostic-code allocation: blocks per
   phase, append-only per family, no gaps, census-tested.
   LSP suite 354 -> 379.
+- **std/regex: linear-time regular expressions** — the standard library
+  gains a regular-expression engine written in pure rho: a pattern
+  compiles to a Thompson NFA and matching simulates the live-state set
+  per input byte (a Pike VM with generation-stamp scratch reuse), so
+  match time is O(pattern × input) always — the engine cannot
+  backtrack, and everything that needs backtracking is refused at
+  compile time with positioned `RegexErr` diagnostics naming the law:
+  backreferences `\1`..`\9`, lookaround `(?=`/`(?!`/`(?<=`/`(?<!`,
+  word-boundary `\b`/`\B`, hex `\x`/`\u` escapes, named groups, inline
+  flags. Character classes, anchors, greedy and lazy repetition, the
+  `\f \v \a \0` control escapes (they compiled but had never run —
+  order-sensitive boolean vectors close that), and the
+  split-keeps-trailing-empties law (documented, unlike JS
+  `String.split`) are pinned by a 50-vector driver asserted against a
+  host-RegExp oracle. The linear-time claim carries its measurement:
+  the killer `(a+)+$` over 30 `a`'s + `b` scans in ~23 µs (answers
+  false, correctly), `findAll` over 10,000 characters ~11.8 ms, with
+  generous suite bounds asserting the killer stays false and the
+  compile stays cheap (~20 µs). The unit joins the versions table as
+  row 37 at 1.0.0 (spec/versions.md's count moved with it), example 66
+  filters log lines with it, four claimcheck probes pin the pipeline
+  leak-free, and the site's 37 unit pages carry it.
+- **The CLI's developer-experience round** — `rho test` gains
+  `--filter <name>` (repeatable, OR semantics, an "N filtered out"
+  line in the tally, and exit 1 with a named error when nothing
+  matches — a typo can never produce an empty green run) and `-q`
+  (quiet: verdict lines only, nothing at all when everything passes).
+  `rho fmt` gains `--diff` (a unified diff of the would-be formatting,
+  the file untouched, exit 1) and accepts `--check --diff` together —
+  the diff on stderr, the verdict and summary on stdout, nothing
+  written — and the diff replays exactly, pinned by applying it.
+  `rho check` stops hiding errors after the first: every file's
+  diagnostics print (roots before imports), then a per-file tally
+  closes the run (`4 errors in 2 files:` with the counts);
+  `--diagnostics json` keeps stdout a pure JSON array with the tally
+  suppressed. And `rho new <dir>` scaffolds a runnable minimal project
+  — manifest, README, main, a smoke test, .gitignore — verified green
+  out of the box through run, test, check, fmt --check, build and
+  package. cli suite 356 → 385.
+- The dead-code and legacy audit of record — every deletion carries
+  its proof, and nothing reddened. The parser's set-path defensive
+  arm goes: the literal scan can promise a set only for a depth-0
+  comma, and if the scan ever lied the rewind path now fails loudly
+  instead of answering an empty map (the routing battery pins every
+  promised and refused shape; the fuzzer's collection literals ride
+  the same grammar). The wasm scanner's `v128.const`/`i8x16.shuffle`
+  skip arms go: the emitter's whole 0xFD vocabulary is enumerated and
+  swept over the maximal SIMD surface's emitted bodies — neither
+  opcode ever occurs, the independent decoder still knows both shapes
+  to name an offender, and the stale lane-form pin in the same
+  comment was corrected 27..34 → 21..34 against the opcode table.
+  Seven orphaned barrel re-exports leave the compiler's index (each
+  word-boundary-grep-proven consumer-free outside its defining
+  module, each still exported at home for its internal callers; nine
+  grep false-orphans were re-checked and kept). Kept deliberately,
+  with their proofs: the emitter's `binOpOpcode` default arms (the
+  compile-time trap is the loud failure mode; the fallback matrix pins
+  the checker refusing every default route and every accepted pair
+  compiling) and the CLI's no-rho_abi branches (unreachable on the
+  CLI's own output, pinned over the emptiest modules; they implement
+  the documented foreign-bytes contract). Zero TODO/FIXME/XXX/HACK
+  markers remain in any source — todo.md rows are the only allowed
+  home — and README's stale per-unit line counts were re-verified
+  against `wc -l` (math and bits had drifted).
 - The playground's media view. A run whose captured stdout begins with a
   PPM (P6) or PGM (P5) header renders as a picture on a canvas — the
   header parsed per the spec (whitespace and comments between tokens,
