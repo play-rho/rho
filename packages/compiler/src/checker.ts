@@ -156,6 +156,14 @@ export interface BuiltinCallInfo {
     | "array_set"
     | "array_set_unchecked"
     | "array_len"
+    | "array_insert"
+    | "array_remove_at"
+    | "array_contains"
+    | "array_indexOf"
+    | "array_first"
+    | "array_last"
+    | "array_clear"
+    | "array_truncate"
     | "fixarr_toArray"
     | "bytes_new"
     | "bytes_new_cap"
@@ -462,6 +470,15 @@ export interface CheckResult {
    * function. `!=` maps to the same `__eq` impl as `==`; the lowerer negates.
    */
   operatorCalls: Map<Expr, string>;
+  /**
+   * `==`/`!=` sites whose operands are the builtin structural collections
+   * (`Array[T]`, `[T; N]`, `Bytes`): node -> the collection type, whose
+   * element law the checker has verified (every element type itself
+   * supports `==`, the tuple comparison's law). The lowerer emits the
+   * element-wise expansion — per-element compares, a length equality
+   * gate, bytewise for Bytes — and negates for `!=`.
+   */
+  collectionEqs: Map<BinaryExpr, RhoType>;
   /**
    * Compound assignments (`x += y`, `x <<= y`) whose place type is a user
    * struct/enum with the matching operator-trait impl: statement -> the
@@ -1774,6 +1791,8 @@ class Checker {
   /** Method calls whose receiver is a `dyn Trait` value: vtable dispatch. */
   readonly dynMethodCalls = new Map<CallExpr, DynMethodInfo>();
   readonly operatorCalls = new Map<Expr, string>();
+  /** Builtin collection equality sites (see CheckResult.collectionEqs). */
+  readonly collectionEqs = new Map<BinaryExpr, RhoType>();
   /** Compound assignments lowered to an operator-trait call (see CheckResult). */
   readonly compoundAssignCalls = new Map<AssignStmt, string>();
   /**
@@ -5744,6 +5763,35 @@ class Checker {
         }
         return this.ctx.bool;
       }
+      // Builtin collection equality: `Array[T]`, `[T; N]` and `Bytes`
+      // compare structurally — element-wise for the arrays, bytewise for
+      // Bytes — under the same element law the tuple comparison spells.
+      // Same type both sides; an element type that itself does not support
+      // `==` refuses with the tuple wording's voice, user impls included
+      // (the lowerer reads `collectionEqs` to emit the expansion).
+      if (
+        leftType.kind === "array" ||
+        leftType.kind === "bytes" ||
+        (leftType.kind === "struct" && leftType.def.fixArray !== undefined)
+      ) {
+        if (!typesEqual(rightType, leftType)) {
+          this.error(
+            `cannot compare values of type '${typeName(leftType)}' and '${typeName(rightType)}' with '${op}'`,
+            resultSpan,
+          );
+          return { kind: "error" };
+        }
+        const unsupported = firstUnsupportedEqElem(leftType);
+        if (unsupported !== undefined) {
+          this.error(
+            `cannot compare '${typeName(leftType)}' with '${op}': element type '${typeName(unsupported)}' does not support equality`,
+            resultSpan,
+          );
+          return { kind: "error" };
+        }
+        this.collectionEqs.set(expr, leftType);
+        return this.ctx.bool;
+      }
       // User-type equality dispatches to `impl Eq for T` like any operator.
       if (leftType.kind === "struct" || leftType.kind === "enum") {
         return this.checkOperatorBinary(expr, leftType, op, expected);
@@ -6723,6 +6771,79 @@ class Checker {
       if (methodName === "len" && expr.args.length === 0) {
         this.builtinCalls.set(expr, { kind: "array_len", isMethod: true, typeArgs: [recvType.elem] });
         return this.ctx.i32;
+      }
+      // `insert(at, value)`: the value slides into the index, elements at or
+      // after `at` shift up, the array grows by one. `at == len` appends; an
+      // index outside 0..len traps at run time with the element access
+      // bounds-record family (the shared helpers read the trap site the
+      // lowerer stages).
+      if (methodName === "insert" && expr.args.length === 2) {
+        const it = this.checkExpr(expr.args[0]!, this.ctx.i32);
+        this.unify(it, this.ctx.i32, expr.args[0]!.span, "Array.insert index");
+        const vt = this.checkExpr(expr.args[1]!, recvType.elem);
+        this.unify(vt, recvType.elem, expr.args[1]!.span, "Array.insert value");
+        this.builtinCalls.set(expr, { kind: "array_insert", isMethod: true, typeArgs: [recvType.elem] });
+        return this.ctx.unit;
+      }
+      // `removeAt(at) -> T`: the element at `at` comes out and the tail
+      // slides down; the array shrinks by one. An empty array (or any index
+      // outside 0..len-1) traps with the same bounds-record family — pop's
+      // own empty law, generalized to the index spelled.
+      if (methodName === "removeAt" && expr.args.length === 1) {
+        const it = this.checkExpr(expr.args[0]!, this.ctx.i32);
+        this.unify(it, this.ctx.i32, expr.args[0]!.span, "Array.removeAt index");
+        this.builtinCalls.set(expr, { kind: "array_remove_at", isMethod: true, typeArgs: [recvType.elem] });
+        return recvType.elem;
+      }
+      // `contains(v)` / `indexOf(v)`: the search builtins. The element law
+      // is the builtin equality law (`==` on `Array[T]`'s own): every
+      // element type must itself support equality, recursively — the same
+      // refusal names the offending element type.
+      if ((methodName === "contains" || methodName === "indexOf") && expr.args.length === 1) {
+        const vt = this.checkExpr(expr.args[0]!, recvType.elem);
+        this.unify(vt, recvType.elem, expr.args[0]!.span, `Array.${methodName} value`);
+        const unsupported = firstUnsupportedEqElem(recvType);
+        if (unsupported !== undefined) {
+          this.error(
+            `cannot search '${typeName(recvType)}' with '${methodName}': element type '${typeName(unsupported)}' does not support equality`,
+            expr.span,
+          );
+          return { kind: "error" };
+        }
+        this.builtinCalls.set(expr, {
+          kind: methodName === "contains" ? "array_contains" : "array_indexOf",
+          isMethod: true,
+          typeArgs: [recvType.elem],
+        });
+        return methodName === "contains" ? this.ctx.bool : this.ctx.i32;
+      }
+      // `first()` / `last()`: the end elements as `Option[T]` — `None` for an
+      // empty array, `Some(element)` otherwise, the element read with the
+      // ordinary `a.get(i)` ownership.
+      if ((methodName === "first" || methodName === "last") && expr.args.length === 0) {
+        const optType = this.ctx.getOrCreateOption(recvType.elem);
+        this.builtinCalls.set(expr, {
+          kind: methodName === "first" ? "array_first" : "array_last",
+          isMethod: true,
+          typeArgs: [recvType.elem],
+          optionType: optType,
+        });
+        return optType;
+      }
+      // `clear()`: every element dropped, the length zero, the capacity
+      // (and the array value itself) kept.
+      if (methodName === "clear" && expr.args.length === 0) {
+        this.builtinCalls.set(expr, { kind: "array_clear", isMethod: true, typeArgs: [recvType.elem] });
+        return this.ctx.unit;
+      }
+      // `truncate(n)`: keep the first n elements, drop the rest — n clamped
+      // into 0..len (the std clamp law: fill/retain/slice), so it never
+      // traps and never grows.
+      if (methodName === "truncate" && expr.args.length === 1) {
+        const it = this.checkExpr(expr.args[0]!, this.ctx.i32);
+        this.unify(it, this.ctx.i32, expr.args[0]!.span, "Array.truncate length");
+        this.builtinCalls.set(expr, { kind: "array_truncate", isMethod: true, typeArgs: [recvType.elem] });
+        return this.ctx.unit;
       }
       // SIMD window load/store over Array[f32] and Array[i32]: the element
       // index selects a 4-element (16-byte) window. Bounds-checked like
@@ -10887,6 +11008,35 @@ function firstUnsupportedTupleElem(def: StructDef): RhoType | undefined {
   return undefined;
 }
 
+/**
+ * The first element type of `t` that does not support the builtin structural
+ * equality the `==`/`!=` operators answer for the collections, or undefined
+ * when every element does. The law is the tuple comparison's own, spelled
+ * once for every structural carrier: non-unit primitives (string included),
+ * `Bytes`, and recursively tuples, `Array[T]` and `[T; N]` whose elements all
+ * support it. Struct/enum elements are refused even when an `impl Eq` exists
+ * (element comparisons inside a synthesized comparison are not wired for
+ * user impls — the tuple law's own boundary, mirrored here).
+ */
+function firstUnsupportedEqElem(t: RhoType): RhoType | undefined {
+  switch (t.kind) {
+    case "prim":
+      return t.name === "unit" ? t : undefined;
+    case "bytes":
+      return undefined;
+    case "array":
+      return firstUnsupportedEqElem(t.elem);
+    case "struct": {
+      const fa = t.def.fixArray;
+      if (fa !== undefined) return firstUnsupportedEqElem(fa.elem);
+      if (!t.def.isTuple) return t;
+      return firstUnsupportedTupleElem(t.def);
+    }
+    default:
+      return t;
+  }
+}
+
 // ----------------------------------------------------------------------
 // Pattern coverage analysis (unreachable arms + exhaustiveness)
 // ----------------------------------------------------------------------
@@ -11753,6 +11903,7 @@ export function checkModule(
     operatorCalls: checker.operatorCalls,
     compoundAssignCalls: checker.compoundAssignCalls,
     overloadCalls: checker.overloadCalls,
+    collectionEqs: checker.collectionEqs,
     flow: checker.flow,
   };
 }

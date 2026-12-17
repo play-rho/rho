@@ -1134,8 +1134,13 @@ describe("built website", () => {
     }
     // One section per std unit plus the builtins section, and a toc chip each.
     const units = [
+<<<<<<< HEAD
       "audio", "base64", "bigint", "bench", "bits", "bitset", "bytesio", "checked", "clock", "case", "csv",
       "deque", "dsp", "fmt", "font", "geom", "hash", "hex", "image", "inflate", "ini", "json", "math", "nn", "omap",
+=======
+      "arrays", "audio", "base64", "bigint", "bench", "bits", "bitset", "bytesio", "checked", "clock", "case", "csv",
+      "deque", "dsp", "fmt", "geom", "hash", "hex", "image", "inflate", "ini", "iter", "json", "math", "nn", "omap",
+>>>>>>> lane-stditer
       "parse", "pqueue", "props", "random", "regex", "simd", "sort", "svg", "test", "text", "time", "video", "wav",
     ];
     assert.equal(
@@ -1684,6 +1689,7 @@ describe("built website", () => {
     // here: the regex unit joins it too (18.49 measured for its own chunk
     // post-merge, 331.48 measured for the 37-unit total on the regex lane;
     // 340 -> 350 with the arcs+stroking landing in geom/svg (345.68 measured
+<<<<<<< HEAD
     // for the merged 37-unit tree); 350 -> 380 with the doc-comments landing
     // — the module /// docs and the # Example sections of fmt/json/math ride
     // the embedded sources the unit pages render (370.21 measured on the
@@ -1693,6 +1699,16 @@ describe("built website", () => {
     // no-byte-chasing law; the number is recorded, not chased).
     assert.ok(
       unitChunkTotal < 400,
+=======
+    // for the merged 37-unit tree — byte ceilings are tripwires per the
+    // owner's no-byte-chasing law; the number is recorded, not chased).
+    // 370 -> 380: std/arrays and std/iter join the reference (the
+    // collection-ergonomics landing; ~377 measured for the 39-unit tree —
+    // byte ceilings are tripwires per the owner's no-byte-chasing law; the
+    // number is recorded, not chased).
+    assert.ok(
+      unitChunkTotal < 380,
+>>>>>>> lane-stditer
       `the std unit chunks grew past their budget (${unitChunkTotal.toFixed(2)})`,
     );
     for (const [unit, ceiling] of [
@@ -2374,7 +2390,11 @@ describe("website in a real browser", () => {
       const cards = await page.evaluate(
         "[...document.querySelectorAll('.std-units-index .std-unit-card')].map((a) => [a.getAttribute('href'), a.querySelector('.std-unit-card-name')?.textContent])",
       );
+<<<<<<< HEAD
       assert.equal(cards.length, 38, "one card per std unit");
+=======
+      assert.equal(cards.length, 39, "one card per std unit");
+>>>>>>> lane-stditer
       const jsonCard = cards.find(([, name]) => name === "json");
       assert.equal(jsonCard?.[0], "json/", "a unit card links the unit's own page relatively");
       await page.click(".lang-btn[data-lang-choice='zh']");
@@ -2388,7 +2408,11 @@ describe("website in a real browser", () => {
       const zhTaglines = await page.evaluate(
         "[...document.querySelectorAll('[data-std-unit]')].map((node) => node.textContent)",
       );
+<<<<<<< HEAD
       assert.equal(zhTaglines.length, 38, "every unit card shows a tagline");
+=======
+      assert.equal(zhTaglines.length, 39, "every unit card shows a tagline");
+>>>>>>> lane-stditer
       for (const tagline of zhTaglines) {
         assert.match(tagline, /\p{Script=Han}/u, `a unit tagline stayed English: ${tagline}`);
       }
@@ -2500,8 +2524,8 @@ describe("website in a real browser", () => {
         "the signatures must stay English",
       );
       // The back link reaches the index relatively, and the sibling row
-      // carries the manifest-order neighbors (json's prev is ini, next is
-      // math).
+      // carries the manifest-order neighbors (json's prev is iter since the
+      // iter unit joined between ini and json, next is math).
       assert.equal(
         await page.evaluate(
           "document.querySelector('.actions a[data-i18n=\"std-unit.back\"]').getAttribute('href')",
@@ -2513,7 +2537,7 @@ describe("website in a real browser", () => {
         await page.evaluate(
           "[...document.querySelectorAll('.actions a')].filter((a) => a.getAttribute('href') !== '../' && !a.getAttribute('href').startsWith('#')).map((a) => a.getAttribute('href'))",
         ),
-        ["../ini/", "../math/"],
+        ["../iter/", "../math/"],
         "the sibling links must be json's manifest-order neighbors",
       );
       await page.click(".lang-btn[data-lang-choice='en']");
@@ -2533,7 +2557,11 @@ describe("website in a real browser", () => {
       // tables.
       assert.equal(
         await page.evaluate("document.querySelectorAll('section.std-unit').length"),
+<<<<<<< HEAD
         39,
+=======
+        40,
+>>>>>>> lane-stditer
         "the api page carries one section per unit plus builtins",
       );
       await page.click(".lang-btn[data-lang-choice='zh']");
@@ -2580,7 +2608,11 @@ describe("website in a real browser", () => {
       const sourceLinks = await page.evaluate(
         "[...document.querySelectorAll('a.std-source')].map((a) => [a.getAttribute('href'), a.textContent])",
       );
+<<<<<<< HEAD
       assert.equal(sourceLinks.length, 38, "one unit-page link per unit section (builtins ships none)");
+=======
+      assert.equal(sourceLinks.length, 39, "one unit-page link per unit section (builtins ships none)");
+>>>>>>> lane-stditer
       assert.ok(
         sourceLinks.every(([href]) => /^\.\.\/std\/[a-z0-9]+\/$/.test(href)),
         "each unit section links its own generated page relatively",
