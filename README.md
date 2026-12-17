@@ -1115,6 +1115,52 @@ lives in the package's
 `analysis` entry, which is free of Node APIs and takes the compiler as a parameter — the
 playground imports the same module, so the browser editor and the server cannot drift apart.
 
+### Build profiles
+
+A project can name a whole build configuration once and select it per command. `rho.toml`
+takes a `[build]` section — `oom`, `initial-pages`, `max-pages`, `fixed-memory`,
+`depth-limit`, `module-name`, `dts`, `simd`, `debug` — and any number of
+`[profiles.<name>]` tables with the same keys; a command picks one with `--profile <name>`:
+
+```toml
+[build]
+initial-pages = 1
+
+[profiles.release]
+oom = "hook"        # a failed memory grow calls the imported rho.oom instead of trapping
+initial-pages = 4
+fixed-memory = true # the memory maximum is pinned at the initial size
+dts = true          # write TypeScript declarations beside the module
+
+[profiles.compat]
+simd = false        # reject every SIMD builtin call with E0213 — for engines without wasm SIMD
+```
+
+The precedence law is one chain, each layer overriding the previous: compiler defaults <
+`[build]` < the selected profile (only the keys it spells; the rest keep `[build]`'s
+values) < the command's flags. Without `--profile`, `[build]` applies as is, so a manifest
+with no `[profiles]` table builds exactly as it always did. Not every combination is safe
+together, and each unsafe one is rejected where it can be seen:
+
+| feature | conflicts with | rejected |
+| --- | --- | --- |
+| `fixed-memory` | an explicit `max-pages` | at manifest parse (one table), or at profile activation (`[build]` and a profile disagree); a `--fixed-memory` flag stays an override |
+| `oom = "hook"` | `--wasmtime` | at run selection — the hook is a host import, and wasmtime links no host functions |
+| `simd = false` | a SIMD builtin call | at compile — `E0213` at each call site, in the program's files and the std units it imports |
+
+The last row has a deployment face: a module carrying v128 instructions does not even
+load in an engine older than Chrome/Edge 91, Opera 77, Firefox 89, Safari/iOS 16.4,
+Samsung Internet 16, Node 16.4 or Deno 1.9, so code destined for such engines builds with
+`simd = false` and fails at its call sites instead of at instantiation. In a vite app,
+`@play-rho/vite-plugin` maps the project's browserslist (a `.browserslistrc` file or the
+package.json `browserslist` field, found by walking up from the vite root) onto that gate
+automatically: any selected target that can predate wasm SIMD compiles with `simd = false`,
+an INFO log names the deciding query, a query the plugin cannot parse fails the build
+rather than guessing, and `rhoPlugin({ simd: ... })` always wins. The site
+[guide's Build profiles stop](https://play-rho.github.io/rho/guide/) shows the same
+system with its runnable cards; `rho build --help` spells the whole law on the command
+line.
+
 ## Written in rho
 
 ### The standard library

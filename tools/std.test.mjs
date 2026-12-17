@@ -5439,6 +5439,18 @@ describe("std/regex", () => {
   "r34=err program too large (10000 instruction cap)@23",
   "ok100=true ok100five=true",
   "r35=err program too large (10000 instruction cap)@10001",
+  "anchor lone=[0..0:] end=[2..2:] empty=[0..0:] onText=[]",
+  "anchor stack=[0..0:] endstack=[2..2:]",
+  "anchor mid=[] midEnd=[]",
+  "anchor grp=[0..1:b] grpMis=[]",
+  "uni dot=[0..1:h|1..2:é|2..3:l|3..4:l|4..5:o|5..6: |6..7:w|7..8:ö|8..9:r|9..10:l|10..11:d]",
+  "uni w=[0..1:h|2..5:llo] d=[2..3:1|4..5:2]",
+  "uni class=[3..4:π] lit=[1..3:日本]",
+  "uni grp=ééé whole=éééx",
+  "uni split=3=[朝,昼,夜]",
+  "splitEE=2=[,]",
+  "repFirstNone=abc",
+  "repRun=true repLit=axby",
   "",
 ];
 
@@ -5484,6 +5496,48 @@ describe("std/regex", () => {
         `vector v${i + 1} (${pats[i]} on ${JSON.stringify(ins[i])})`);
     }
     assert.equal(pats.length, 50);
+  });
+
+  it("the anchor and unicode edge vectors agree with the host RegExp too", () => {
+    // The edge laws the 50-vector table leaves out, host-verified the
+    // same way: lone and adjacent anchors (^ only ever matches at 0, $
+    // only at the end, ^$ only the empty text, stacked anchors
+    // collapse, a mid-pattern or group-local anchor asserts at its
+    // position), and unicode haystacks (match spans are CHARACTER
+    // indices — é, π and the CJK run are one character each — while
+    // \\w and \\d stay ASCII-only, exactly JS's non-unicode shorthand
+    // law). The split/expand edge lines below have no host twin (JS's
+    // split/$-reference laws differ by design), so they ride the exact
+    // pins above.
+    const edgePats = ["^", "$", "^$", "^$", "^^", "$$", "a^b", "a$b", "(^b)", "(^b)",
+      ".", "\\w+", "\\d+", "[^a-z]+", "日本"];
+    const edgeIns = ["ab", "ab", "", "ab", "", "ab", "ab", "ab", "b", "ab",
+      "héllo wörld", "héllo", "日本1年2", "abcπdef", "x日本語y"];
+    const expected = [
+      "[0..0:]", "[2..2:]", "[0..0:]", "[]", "[0..0:]", "[2..2:]", "[]", "[]", "[0..1:b]", "[]",
+      "[0..1:h|1..2:é|2..3:l|3..4:l|4..5:o|5..6: |6..7:w|7..8:ö|8..9:r|9..10:l|10..11:d]",
+      "[0..1:h|2..5:llo]", "[2..3:1|4..5:2]", "[3..4:π]", "[1..3:日本]",
+    ];
+    assert.equal(edgePats.length, expected.length);
+    const jsMatches = (p, s) => {
+      const g = new RegExp(p, "g");
+      const found = [];
+      let m;
+      while ((m = g.exec(s)) !== null) {
+        found.push(m.index + ".." + (m.index + m[0].length) + ":" + m[0]);
+        g.lastIndex = m[0].length > 0 ? m.index + m[0].length : m.index + 1;
+        if (g.lastIndex > s.length) break;
+      }
+      return "[" + found.join("|") + "]";
+    };
+    for (let i = 0; i < edgePats.length; i++) {
+      assert.equal(expected[i], jsMatches(edgePats[i], edgeIns[i]),
+        `edge vector (${edgePats[i]} on ${JSON.stringify(edgeIns[i])})`);
+    }
+    // The group law over unicode: group 1 of (é+)x in aéééxb is the
+    // three-character run, sliced by character index.
+    const g = /(é+)x/.exec("aéééxb");
+    assert.deepEqual([g[0], g[1]], ["éééx", "ééé"]);
   });
 
   it("the linear-time record: the pathological shape self-measures in the microseconds", async () => {
@@ -6086,6 +6140,18 @@ describe("std/geom", () => {
       "odd odd-length point run",
       "nan non-finite coordinate",
       "det 16=16 bytes=true",
+      "w2Nz 6 sum=90",
+      "w2Eo 0 sum=0",
+      "cancelNz 0 sum=0",
+      "cancelEo 0 sum=0",
+      "clip-edge hit 0,0 10,10",
+      "clip-topedge hit 0,10 10,10",
+      "clip-topout miss",
+      "clip-cornerpt hit 10,10 10,10",
+      "clip-revdir hit 5,5 0,5",
+      "pip-corner true edge=true",
+      "pip-empty false",
+      "fill-empty 0",
       "sB rings=1: 1,2 4,2 4,0 1,0",
       "sS rings=1: 1,2 4,2 5,2 5,0 4,0 1,0 0,0 0,2",
       "sR rings=1: 1,2 4,2 3.1339745962155616,1.5000000000000004 3.133974596215561,0.5000000000000002 4,0 1,0 1.8660254037844386,0.5 1.8660254037844388,1.4999999999999998",
@@ -6155,6 +6221,20 @@ describe("std/geom", () => {
     assert.equal(jsSum(jsFill(5, 5, [outer, inner], "nz", [9, 9, 9]).pixels), 675);
     assert.equal(jsFill(5, 5, [outer, innerRev], "nz", [9, 9, 9]).painted, 21, "hole nonzero reversed");
     assert.equal(jsFill(5, 5, [outer, inner], "eo", [9, 9, 9]).painted, 21, "hole evenodd");
+    // The winding edges: one ring traversed TWICE carries winding number
+    // two inside — Nonzero keeps the fill (6 pixels, 90 = 6 * 15),
+    // EvenOdd cancels it; a ring plus its own reversal cancels under
+    // BOTH rules. The empty ring paints nothing anywhere.
+    const twice = [0.5, 0.5, 3.5, 0.5, 3.5, 3.5, 0.5, 0.5, 3.5, 0.5, 3.5, 3.5];
+    const w2Nz = jsFill(4, 4, [twice], "nz", [5, 5, 5]);
+    assert.equal(w2Nz.painted, 6, "winding-two nonzero keeps the fill");
+    assert.equal(jsSum(w2Nz.pixels), 90, "winding-two sum");
+    assert.equal(jsFill(4, 4, [twice], "eo", [5, 5, 5]).painted, 0, "winding-two evenodd cancels");
+    const fwd = [0.5, 0.5, 3.5, 0.5, 3.5, 3.5];
+    const rev = [0.5, 0.5, 3.5, 3.5, 3.5, 0.5];
+    assert.equal(jsFill(4, 4, [fwd, rev], "nz", [5, 5, 5]).painted, 0, "reversed ring cancels nonzero");
+    assert.equal(jsFill(4, 4, [fwd, rev], "eo", [5, 5, 5]).painted, 0, "reversed ring cancels evenodd");
+    assert.equal(jsFill(4, 4, [], "nz", [5, 5, 5]).painted, 0, "no rings paints nothing");
     // THE STROKE twins: every printed outline recomputed by the ported
     // construction. The algebra-only vectors (offsets, miter tips, bevels,
     // the caps' butt/square corners — no trig anywhere) must land
@@ -6267,6 +6347,15 @@ describe("std/svg", () => {
       "untouched before=0 after=0",
       `rt 6 same=true png=81 sum32=4093700691 rastersum=1680`,
       idatLine, // pngidat=<base64> (asserted against the twin below)
+      "commaSep rings=1 first=1,1 last=4,4 pts=3",
+      "commaRun rings=1 first=1,2 last=3,4 pts=2",
+      "expPlus rings=1 first=1,1 last=2,2 pts=3",
+      "expNeg rings=1 first=0.1,1 last=2,2 pts=3",
+      "expCapE rings=1 first=10,1 last=2,2 pts=3",
+      "wspForms rings=1 first=1,1 last=2,2 pts=3",
+      "plusLead rings=1 first=1,1 last=2,2 pts=3",
+      "dotLead rings=1 first=-0.5,-0.5 last=2,2 pts=3",
+      "underflow rings=1 first=0,1 last=2,2 pts=3",
       "arcQ rings=1: 1,0 0.9796835541922786,0.2015348793459504 0.9214150429449552,0.3892451288348659 0.8292157055217912,0.5591095092029853 0.7071067811865475,0.7071067811865475 0.5591095092029853,0.8292157055217912 0.3892451288348659,0.9214150429449552 0.2015348793459504,0.9796835541922786 0,1",
       "arcF11 rings=1: 0,0 -0.5789316346492224,-0.7030764409047509 -0.9153618557217539,-1.5284909497476091 -0.9947404181554452,-2.4162935454214276 -0.8025170768881469,-3.3065342468190595 -0.35229809526833217,-4.098229382551324 0.29873558903352837,-4.707039325771335 1.0997722095965878,-5.097980162185392 1.9999999999999996,-5.23606797749979 2.9002277904034113,-5.097980162185393 3.7012644109664707,-4.707039325771337 4.352298095268331,-4.098229382551325 4.802517076888146,-3.3065342468190604 4.994740418155445,-2.4162935454214285 4.915361855721754,-1.5284909497476096 4.578931634649222,-0.7030764409047512 4,0",
       "arcF10 rings=1: 0,0 -0.5789316346492224,0.7030764409047509 -0.9153618557217539,1.5284909497476091 -0.9947404181554452,2.4162935454214276 -0.8025170768881469,3.3065342468190595 -0.35229809526833217,4.098229382551324 0.29873558903352837,4.707039325771335 1.0997722095965878,5.097980162185392 1.9999999999999996,5.23606797749979 2.9002277904034113,5.097980162185393 3.7012644109664707,4.707039325771337 4.352298095268331,4.098229382551325 4.802517076888146,3.3065342468190604 4.994740418155445,2.4162935454214285 4.915361855721754,1.5284909497476096 4.578931634649222,0.7030764409047512 4,0",
@@ -7187,8 +7276,45 @@ describe("std/clock + std/bench", () => {
       "bench clamp one: 1 1",
       "bench nsop exact: 31250 37500",
       "sum: batches=5 iters=40 min=1.25ms median=1.5ms",
+      "sat nan=0 0 inf=9223372036854775 807000000 neginf=-9223372036854776 192000000",
+      "sat negfrac=0 0 negzero=0 0 huge=1000000000000000 0",
+      "rfc m1=1969-12-31T23:59:59.999Z m1000=1969-12-31T23:59:59Z m1001=1969-12-31T23:59:58.999Z",
+      "rfc p999=1970-01-01T00:00:00.999Z p1000=1970-01-01T00:00:01Z",
+      "rfc y2k=1999-12-31T23:59:59.999Z y2k1=2000-01-01T00:00:00Z",
+      "rfc leap=2024-02-29T23:59:59.999Z",
       "",
     ]);
+    // The saturation law recomputed from the f64-to-i64 cast: NaN casts
+    // to 0, the infinities to the i64 extremes, and ofMillis splits by
+    // FLOOR seconds — the i64 maximum is 9223372036854775 s + 807000000
+    // ns, while the minimum floors to -9223372036854776 s with a
+    // POSITIVE 192000000 ns remainder (the canonical sign law).
+    const maxMs = 9223372036854775807n;
+    assert.equal(maxMs / 1000n, 9223372036854775n, "i64 max floor seconds");
+    assert.equal(maxMs % 1000n, 807n, "i64 max remainder ms");
+    const minMs = -9223372036854775808n;
+    const floorDiv = (a, b) => {
+      let q = a / b;
+      if (a % b !== 0n && (a < 0n) !== (b < 0n)) q -= 1n;
+      return q;
+    };
+    assert.equal(floorDiv(minMs, 1000n), -9223372036854776n, "i64 min floor seconds");
+    assert.equal(minMs - floorDiv(minMs, 1000n) * 1000n, 192n, "i64 min positive remainder ms");
+    // The edge stamps recomputed against the host Date (the same civil
+    // conversion std/time does): the epoch seam lands on .999 backward
+    // and the whole second at -1000, y2k rolls the date at .999, and
+    // the leap day renders its own date.
+    const stampOf = (ms) => {
+      const secs = Math.floor(ms / 1000);
+      const frac = ms - secs * 1000;
+      const iso = new Date(secs * 1000).toISOString().slice(0, 19);
+      return frac !== 0 ? `${iso}.${String(frac).padStart(3, "0")}Z` : `${iso}Z`;
+    };
+    assert.equal(stampOf(-1), "1969-12-31T23:59:59.999Z", "-1ms stamp");
+    assert.equal(stampOf(-1000), "1969-12-31T23:59:59Z", "-1000ms stamp");
+    assert.equal(stampOf(999), "1970-01-01T00:00:00.999Z", "+999ms stamp");
+    assert.equal(stampOf(946684799999), "1999-12-31T23:59:59.999Z", "y2k seam");
+    assert.equal(stampOf(1709251199999), "2024-02-29T23:59:59.999Z", "leap day");
   });
 
   it("a clock-reading module declares exactly the rho_clock externs its shape reaches, and the default group binds them", async () => {

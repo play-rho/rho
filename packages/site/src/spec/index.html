@@ -739,10 +739,12 @@ fn main() -> i32 {
               <code>|</code> → <code>bitor</code>, <code>^</code> → <code>bxor</code>,
               <code>&lt;&lt;</code> → <code>shl</code>, <code>&gt;&gt;</code> → <code>shr</code>,
               and both <code>==</code> and <code>!=</code> → <code>eq</code> (returning
-              <code>bool</code>; <code>!=</code> is the negation of the same method). Each binary
-              method takes the left operand as <code>self</code> and the right operand as its
-              second parameter, and returns the type (<code>Self</code> in the trait's declaration,
-              <code>bool</code> for <code>Eq</code>).
+              <code>bool</code>; <code>!=</code> is the negation of the same method).
+            </li>
+            <li>
+              Each binary method takes the left operand as <code>self</code> and the right operand
+              as its second parameter, and returns the type (<code>Self</code> in the trait's
+              declaration, <code>bool</code> for <code>Eq</code>).
             </li>
             <li>
               <code>Cmp</code> provides all four ordering operators from one method,
@@ -774,9 +776,11 @@ fn main() -> i32 {
               (<code>impl Add for Box[T]</code>) materialized per instantiation, and operators
               inside a generic body are re-checked per instantiation, so a <code>T: Add</code>
               bound admits <code>a + b</code> on the parameter (and <code>T: Cmp</code> admits
-              <code>a &lt; b</code>). Primitive types keep their built-in operators: an
-              operator-trait impl targeting a primitive is rejected, so nothing can shadow the
-              built-ins.
+              <code>a &lt; b</code>).
+            </li>
+            <li>
+              Primitive types keep their built-in operators: an operator-trait impl targeting a
+              primitive is rejected, so nothing can shadow the built-ins.
             </li>
             <li>
               Compound assignment rides the same traits: when the place's type has the matching
@@ -967,6 +971,8 @@ fn main() -> i32 {
               <code>(args) -&gt; R</code> over a by-value copy of the receiver, taken at the moment
               the method value is created: a method value is a closure over a copy of the receiver
               (<code>self</code> is an immutable binding, so a method never mutates its receiver).
+            </li>
+            <li>
               Heap receivers (<code>string</code>, <code>struct</code>, <code>enum</code>, ...) move
               into the method value — using the original binding afterwards is the usual
               moved-value compile error; value receivers are copied and stay usable. Built-in
@@ -1088,8 +1094,10 @@ fn main() -> i32 {
             <li>
               A concrete value becomes a trait object with an explicit upcast,
               <code>expr as dyn Trait</code>, whenever <code>expr</code>'s type implements the
-              trait and is heap-allocated (a struct, an enum or a <code>string</code>). The same
-              upcast happens implicitly wherever a value flows into a <code>dyn Trait</code>
+              trait and is heap-allocated (a struct, an enum or a <code>string</code>).
+            </li>
+            <li>
+              The same upcast happens implicitly wherever a value flows into a <code>dyn Trait</code>
               position — an annotated binding, an assignment, an argument, a <code>return</code>, a
               struct field, an enum payload, a collection element — so a <code>Circle</code> can be
               pushed into an <code>Array[dyn Shape]</code> without a cast. Boxing follows the
@@ -1135,11 +1143,14 @@ fn main() -> i32 {
             <li>
               A trait whose method signatures stay concrete is dyn-safe by construction: trait
               declarations cannot introduce type parameters, so a flat vtable — one slot per trait
-              method, in declaration order — covers the whole trait. A signature may name
-              <code>Self</code> (<code>fn join(self, other: Self) -&gt; Self</code>), which only the
-              implementing type can resolve: such a trait — every predefined operator trait among
-              them — has no trait object form in 0.1 (<code>dyn Join</code> is rejected) and is
-              reached through a bound (<code>[T: Join]</code>) or an impl.
+              method, in declaration order — covers the whole trait.
+            </li>
+            <li>
+              A signature may name <code>Self</code>
+              (<code>fn join(self, other: Self) -&gt; Self</code>), which only the implementing type
+              can resolve: such a trait — every predefined operator trait among them — has no trait
+              object form in 0.1 (<code>dyn Join</code> is rejected) and is reached through a bound
+              (<code>[T: Join]</code>) or an impl.
             </li>
           </ul>
           <figure class="code-card" data-inline data-expect="7" data-name="dyn-dispatch.rho">
@@ -1217,10 +1228,13 @@ fn main() -> i32 {
               values (<code>Array</code>, <code>Map</code>, structs, enums) are rejected with a
               message. Braces inside the body are depth-counted, so block, <code>if</code>,
               <code>match</code> and struct-literal bodies interpolate whole
-              (<code>${ {5} }</code>, <code>${ P { x: 9 }.x }</code>). Integer, <code>byte</code>
-              and <code>char</code> pieces are formatted directly into the result buffer — the
-              bytes are exactly what the <code>print</code> formatters produce — while float and
-              <code>bool</code> pieces go through their string formatters as before.
+              (<code>${ {5} }</code>, <code>${ P { x: 9 }.x }</code>).
+            </li>
+            <li>
+              Integer, <code>byte</code> and <code>char</code> pieces are formatted directly into
+              the result buffer — the bytes are exactly what the <code>print</code> formatters
+              produce — while float and <code>bool</code> pieces go through their string formatters
+              as before.
             </li>
             <li>
               String literals understand <code>\n</code>, <code>\t</code>, <code>\r</code>,
@@ -2176,14 +2190,18 @@ fn main() -> i32 {
               <code>bigint</code>/<code>boolean</code>/<code>void</code>, exactly as the boundary
               maps, with the section's own parameter names — and every non-scalar value
               (<code>string</code>, <code>Bytes</code>, <code>Array[byte]</code>, a typed scalar
-              array, a composite) is one <code>number</code>: the heap object's pointer. The
-              pointer law holds on both sides of the file, because these declarations are what a
-              direct <code>WebAssembly.Instance</code> host codes against and what the wasm export
+              array, a composite) is one <code>number</code>: the heap object's pointer.
+            </li>
+            <li>
+              The pointer law holds on both sides of the file, because these declarations are what
+              a direct <code>WebAssembly.Instance</code> host codes against and what the wasm export
               takes is a pointer; the JS rows (<code>string</code>, <code>Uint8Array</code>, the
               composite interfaces) belong to the <code>--web</code> glue's declarations, where a
               generated wrapper implements the protocol. Alongside them a module-named
-              <code>RhoImports</code> interface types the externs a host must supply. Every
-              generated type name carries the module's name as a prefix, so two modules'
+              <code>RhoImports</code> interface types the externs a host must supply.
+            </li>
+            <li>
+              Every generated type name carries the module's name as a prefix, so two modules'
               declaration files import into one TypeScript source without colliding — and the
               module's name is a derivation law: the manifest's <code>module-name</code> when set,
               else the output artifact's basename without its extension. The declarations are a

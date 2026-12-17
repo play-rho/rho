@@ -132,6 +132,49 @@ describe("unroll: the full constant-trip rewrite fires", () => {
     assert.equal(printed[0], "1077411842");
   });
 
+  it("the trip guard's boundary: 64 dissolves, 65 keeps a loop", async () => {
+    // The guard's exact edge (MAX_FULL_TRIP = 64): a minimal-body counting
+    // loop at trip 64 fully unrolls (no while left), and ONE trip more
+    // refuses — the 2x fallback's group + tail take over, same answer.
+    const tiny = (taps: number): string => `fn main() -> i32 {
+  let taps = ${taps};
+  let mut s: i32 = 0;
+  let mut k = 0;
+  while k < taps {
+    s = s + 1;
+    k += 1;
+  }
+  println("\${s}");
+  0
+}`;
+    const { printed, live } = await runMain(tiny(64));
+    assert.equal(live, 0, "leaked objects");
+    assert.equal(printed[0], "64");
+    const at64 = compile(tiny(64), { path: "test-unroll-trip64.rho" });
+    assert.equal(at64.ok, true, JSON.stringify(at64.diagnostics));
+    assert.ok(at64.ir);
+    assert.equal(whileCount(at64.ir), 0, "trip 64 fully unrolls");
+    const over = await runMain(tiny(65));
+    assert.equal(over.printed[0], "65");
+    const at65 = compile(tiny(65), { path: "test-unroll-trip65.rho" });
+    assert.equal(at65.ok, true, JSON.stringify(at65.diagnostics));
+    assert.ok(at65.ir);
+    assert.equal(whileCount(at65.ir), 2, "trip 65 refuses: the 2x group + tail remain");
+  });
+
+  it("the body guard: the tap shape at the max trip refuses the full unroll", async () => {
+    // MAX_FULL_INSTRS = 512: the tap body at trip 64 would emit ~15 * 64
+    // straight-line instructions — past the cap even though the trip
+    // fits — so the full unroll refuses and the 2x rewrite carries it,
+    // bit-exact as always.
+    const { printed, live } = await runMain(tapProg(64, 128));
+    assert.equal(live, 0, "leaked objects");
+    const checked = compile(tapProg(64, 128), { path: "test-unroll-body.rho" });
+    assert.equal(checked.ok, true, JSON.stringify(checked.diagnostics));
+    assert.ok(checked.ir);
+    assert.equal(whileCount(checked.ir), 3, "fill loop (1) + the refused tap loop's 2x pair (2)");
+  });
+
   it("the bound may be declared before an enclosing loop (ancestor-list position)", async () => {
     // The trip's proof climbs the loop's ancestor chain: `let taps` sits in
     // the function's root list while the tap loop sits in an outer while's

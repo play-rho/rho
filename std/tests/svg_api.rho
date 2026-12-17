@@ -268,6 +268,29 @@ fn main() -> i32 {
     },
   }
 
+  // ------------------------------- the grammar's adversarial corners --
+  // Commas separate tokens anywhere (a comma RUN included), the
+  // exponent takes an explicit sign and either case of the e, the five
+  // non-space whitespace forms separate too, a number may start with a
+  // sign directly on the dot, and an exponent underflow lands on zero
+  // (finite, so legal).
+  println("commaSep ${shapeLine(svg::pathPoly("M 1,1 L 4,1 4,4 Z", geom::matIdentity(), 0.25))}");
+  println("commaRun ${shapeLine(svg::pathPoly("M1,,2,,3,,4Z", geom::matIdentity(), 0.25))}");
+  println("expPlus ${shapeLine(svg::pathPoly("M 1e+0 1 L 2 1 2 2 Z", geom::matIdentity(), 0.25))}");
+  println("expNeg ${shapeLine(svg::pathPoly("M 1e-1 1 L 2 1 2 2 Z", geom::matIdentity(), 0.25))}");
+  println("expCapE ${shapeLine(svg::pathPoly("M 1E1 1 L 2 1 2 2 Z", geom::matIdentity(), 0.25))}");
+  println(
+    "wspForms ${shapeLine(svg::pathPoly("M\t1\r1\nL\t2\u{c}1 2 2Z", geom::matIdentity(), 0.25))}",
+  );
+  println(
+    "plusLead ${shapeLine(svg::pathPoly("M +1 +1 L +2 +1 +2 +2 Z", geom::matIdentity(), 0.25))}",
+  );
+  println(
+    "dotLead ${shapeLine(svg::pathPoly("M -.5 -.5 L 2 -.5 2 2 Z", geom::matIdentity(), 0.25))}",
+  );
+  println(
+    "underflow ${shapeLine(svg::pathPoly("M 5e-400 1 L 2 1 2 2 Z", geom::matIdentity(), 0.25))}",
+  );
   // THE ARC: the quarter circle's full run, the flag matrix's four arcs
   // over one chord, the radii correction (radii 1 under a chord of 4
   // scale up by sqrt(4) = 2 and the semicircle's center lands on the

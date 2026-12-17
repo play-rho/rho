@@ -1,0 +1,529 @@
+// parse — the LaTeX-math-subset parser of the mathpaper typesetter,
+// written in rho.
+//
+// THE SUBSET. Fractions `\frac{num}{den}`, radical `\sqrt{...}`,
+// superscripts `x^2` / `x^{n+1}`, subscripts `x_i`, both at once
+// `x_i^2`, braces as grouping, greek `\alpha \beta ...` (13 lower + 8
+// upper shapes), operators `+ - = < >` and the commands `\cdot \times
+// \pm \leq \geq \neq \approx \to \infty`, function names `\sin \cos
+// \tan \log \lim \exp`, digits with an optional decimal point, single
+// latin letters ( identifiers, italic ), parentheses and brackets,
+// comma and period. Whitespace is insignificant (spaces, tabs, newlines)
+// but still counts toward character positions. NOTHING ELSE, and nothing
+// silently: an unknown command, a stray `~`, a double superscript are
+// positioned refusals, never guesses.
+//
+// THE GRAMMAR (recursive descent, one char of lookahead):
+//   row      := item*                    (stops at `}` or end)
+//   item     := atom suffix*
+//   suffix   := `^` script | `_` script  (one each; a repeat refuses)
+//   script   := group | atom
+//   atom     := group | number | letter | `(` | `[` | `)` | `]` | `,`
+//             | `.` | binop | `\` command
+//   group    := `{` row `}`
+//   command  := letters; dispatch: frac (two groups), sqrt (one group
+//               or atom), a greek name, an operator name, a function
+//               name — anything else is `unknown command`.
+//
+// THE REFUSAL LAW. Every failure is a positioned `ParseErr` naming the
+// CHARACTER index in the source where the problem sits (the same
+// refusal culture as the compiler's diagnostics: offset + what was
+// expected, `errMsg`/`errPos` read the payload back):
+//   - "expected '{' after \frac"  — at the char that is not the brace
+//   - "expected '}'"              — at end-of-input inside a group
+//   - "expected command name"     — at the char after a lone `\`
+//   - "unknown command '<name>'"  — at the name's first character
+//   - "second superscript on the same base" / subscript twin — at the
+//     offending `^` / `_`
+//   - "expected an argument"      — at end-of-input after `^` `_` `\sqrt`
+//   - "unexpected character '<c>'"— at the character itself
+//   - "unexpected '}'"            — at a brace no group opened
+//
+// THE TREE. `MNode` is the whole semantic payload: rows, atoms, scripts
+// and the three construction nodes (`Frac`, `Sqrt`, scripts) the layout
+// engine's laws act on. Counting helpers (`countNodes`, `depthOf`) exist
+// for the drivers; the layout engine imports the enum directly.
+//
+// Deterministic behavior: pure functions of the input; no input traps;
+// every run is leak-free.
+// version: 1.0.0
+
+// ------------------------------------------------------------- errors --
+
+/// One parse failure: `msg` is the human reason, `pos` the character
+/// index into the source where the failure was detected (THE REFUSAL
+/// LAW in the module header lists every message and its position).
+pub struct ParseErr {
+  msg: string,
+  pos: i32,
+}
+
+/// The short reason of the failure.
+pub fn errMsg(e: ParseErr) -> string {
+  e.msg
+}
+
+/// The character index in the source where the failure was detected.
+pub fn errPos(e: ParseErr) -> i32 {
+  e.pos
+}
+
+// ---------------------------------------------------------------- tree --
+
+/// One node of the parsed formula. Atoms carry their own identity; the
+/// three construction nodes (Frac, Sqrt, the script pair) are what the
+/// layout engine's laws stack, bridge and shrink.
+pub enum MNode {
+  Row(Array[MNode]),
+  Ident(char),
+  Num(string),
+  Sym(string),
+  Greek(string),
+  Func(string),
+  Frac(MNode, MNode),
+  Sqrt(MNode),
+  Sup(MNode, MNode),
+  Sub(MNode, MNode),
+  SubSup(MNode, MNode, MNode),
+}
+
+/// The number of nodes in the tree (rows included) — a driver-facing
+/// size tag, and a cheap structural fingerprint of a parse.
+pub fn countNodes(n: MNode) -> i32 {
+  match n {
+    MNode::Row(items) => {
+      let mut c = 1;
+      for it in items {
+        c += countNodes(it);
+      }
+      c
+    },
+    MNode::Frac(a, b) => 1 + countNodes(a) + countNodes(b),
+    MNode::Sup(a, b) => 1 + countNodes(a) + countNodes(b),
+    MNode::Sub(a, b) => 1 + countNodes(a) + countNodes(b),
+    MNode::SubSup(a, b, c) => 1 + countNodes(a) + countNodes(b) + countNodes(c),
+    MNode::Sqrt(a) => 1 + countNodes(a),
+    _ => 1,
+  }
+}
+
+/// The nesting depth of the tree (a bare atom is depth 1).
+pub fn depthOf(n: MNode) -> i32 {
+  match n {
+    MNode::Row(items) => {
+      let mut d = 1;
+      for it in items {
+        let dd = depthOf(it);
+        if dd >= d {
+          d = dd + 1;
+        }
+      }
+      d
+    },
+    MNode::Frac(a, b) => {
+      let da = depthOf(a);
+      let db = depthOf(b);
+      if da > db {
+        da
+      } else {
+        db
+      } + 1
+    },
+    MNode::Sup(a, b) => {
+      let da = depthOf(a);
+      let db = depthOf(b);
+      if da > db {
+        da
+      } else {
+        db
+      } + 1
+    },
+    MNode::Sub(a, b) => {
+      let da = depthOf(a);
+      let db = depthOf(b);
+      if da > db {
+        da
+      } else {
+        db
+      } + 1
+    },
+    MNode::SubSup(a, b, c) => {
+      let da = depthOf(a);
+      let db = depthOf(b);
+      let dc = depthOf(c);
+      let m = if da > db {
+        da
+      } else {
+        db
+      };
+      if dc > m {
+        dc
+      } else {
+        m
+      } + 1
+    },
+    MNode::Sqrt(a) => depthOf(a) + 1,
+    _ => 1,
+  }
+}
+
+// -------------------------------------------------------------- state --
+
+// The parser's cursor: the character snapshot and the reading position
+// (a CHARACTER index — the same unit every error position reports).
+// Advanced only through struct updates (`st = St { i: st.i + 1, ..st }`),
+// the std state-passing style.
+struct St {
+  cs: Array[char],
+  i: i32,
+}
+
+/// The char at the cursor, or '\0' at end of input.
+fn peekCh(st: St) -> char {
+  st.cs[st.i]
+}
+
+/// The char `k` positions ahead, or '\0' past the end.
+fn peekAtCh(st: St, k: i32) -> char {
+  st.cs[st.i + k]
+}
+
+/// True at end of input.
+fn atEnd(st: St) -> bool {
+  st.i >= st.cs.len()
+}
+
+// Skip whitespace, advancing the cursor (positions still count).
+fn skipSpace(st: St) -> St {
+  let mut s = st;
+  while !atEnd(s) {
+    let c = peekCh(s);
+    if c == ' ' || c == '\t' || c == '\n' || c == '\r' {
+      s = St { i: s.i + 1, ..s };
+    } else {
+      return s;
+    }
+  }
+  s
+}
+
+/// One parsed value plus the advanced cursor (the state-passing return
+/// every parser function hands back).
+struct Parsed {
+  st: St,
+  node: MNode,
+}
+
+/// A `Result::Err` at the current position.
+fn failHere(st: St, msg: string) -> Result[Parsed, ParseErr] {
+  Result::Err(ParseErr { msg: msg, pos: st.i })
+}
+
+// ------------------------------------------------------------- entry --
+
+/// Parse a whole formula (THE SUBSET in the module header). The root is
+/// always a `Row`, even for a single atom. A `}` that reaches the top
+/// (no group open) is a positioned refusal.
+pub fn parse(src: string) -> Result[MNode, ParseErr] {
+  let st0 = St { cs: src.chars(), i: 0 };
+  match rowBody(st0, 0) {
+    Result::Ok(p) => {
+      let st = skipSpace(p.st);
+      if !atEnd(st) {
+        // rowBody stops only at '}' or end; leftover '}' has no opener.
+        return Result::Err(ParseErr { msg: "unexpected '}'", pos: st.i });
+      }
+      Result::Ok(p.node)
+    },
+    Result::Err(e) => Result::Err(e),
+  }
+}
+
+// Parse items until '}' or end of input. `depth` guards recursion: the
+// nesting limit mirrors the checker's own monomorphism wall (a deeper
+// nesting is refused, not crashed).
+fn rowBody(st0: St, depth: i32) -> Result[Parsed, ParseErr] {
+  if depth > 64 {
+    return failHere(st0, "nesting too deep");
+  }
+  let items: Array[MNode] = Array.new(4);
+  let mut st = st0;
+  while true {
+    st = skipSpace(st);
+    if atEnd(st) {
+      break;
+    }
+    if peekCh(st) == '}' {
+      break;
+    }
+    let p = item(st, depth)?;
+    items.push(p.node);
+    st = p.st;
+  }
+  Result::Ok(Parsed { st: st, node: MNode::Row(items) })
+}
+
+/// One item: an atom plus its `^`/`_` suffixes (either order, one each —
+/// a second script on the same base is the classic double-script error).
+fn item(st0: St, depth: i32) -> Result[Parsed, ParseErr] {
+  let p = atom(st0, depth)?;
+  suffixes(p, depth)
+}
+
+// Apply ^/_ suffixes to a base atom until the next char is none (either
+// order, one each — the loop is tail recursion, the shape the compiler
+// eliminates).
+fn suffixes(p0: Parsed, depth: i32) -> Result[Parsed, ParseErr] {
+  suffixLoop(p0, depth, false, false)
+}
+
+fn suffixLoop(p0: Parsed, depth: i32, hasSup: bool, hasSub: bool) -> Result[Parsed, ParseErr] {
+  let st2 = skipSpace(p0.st);
+  if atEnd(st2) {
+    return Result::Ok(Parsed { st: st2, node: p0.node });
+  }
+  let c = peekCh(st2);
+  if c != '^' && c != '_' {
+    return Result::Ok(Parsed { st: st2, node: p0.node });
+  }
+  if c == '^' && hasSup || c == '_' && hasSub {
+    return failHere(st2, if c == '^' {
+      "second superscript on the same base"
+    } else {
+      "second subscript on the same base"
+    });
+  }
+  let st = St { i: st2.i + 1, ..st2 };
+  let p = scriptArg(st, depth)?;
+  let base = if c == '^' {
+    if hasSub {
+      match p0.node {
+        MNode::Sub(b, s) => MNode::SubSup(b, s, p.node),
+        _ => MNode::Sup(p0.node, p.node),
+      }
+    } else {
+      MNode::Sup(p0.node, p.node)
+    }
+  } else {
+    if hasSup {
+      match p0.node {
+        MNode::Sup(b, s) => MNode::SubSup(b, p.node, s),
+        _ => MNode::Sub(p0.node, p.node),
+      }
+    } else {
+      MNode::Sub(p0.node, p.node)
+    }
+  };
+  suffixLoop(Parsed { st: p.st, node: base }, depth, hasSup || c == '^', hasSub || c == '_')
+}
+
+// The argument of ^/_/ \sqrt: a braced group or one atom.
+fn scriptArg(st0: St, depth: i32) -> Result[Parsed, ParseErr] {
+  let st = skipSpace(st0);
+  if atEnd(st) {
+    return failHere(st, "expected an argument");
+  }
+  if !atEnd(st) && peekCh(st) == '{' {
+    group(st, depth)
+  } else {
+    atom(st, depth)
+  }
+}
+
+/// A braced group: `{` row `}`.
+fn group(st0: St, depth: i32) -> Result[Parsed, ParseErr] {
+  let st = skipSpace(st0);
+  if atEnd(st) || peekCh(st) != '{' {
+    return failHere(st, "expected '{'");
+  }
+  let after = St { i: st.i + 1, ..st };
+  let p = rowBody(after, depth + 1)?;
+  let st2 = skipSpace(p.st);
+  if atEnd(st2) || peekCh(st2) != '}' {
+    // rowBody stopped at end of input inside the group.
+    return failHere(st2, "expected '}'");
+  }
+  Result::Ok(Parsed { st: St { i: st2.i + 1, ..st2 }, node: p.node })
+}
+
+// One atom.
+fn atom(st0: St, depth: i32) -> Result[Parsed, ParseErr] {
+  let st = skipSpace(st0);
+  if atEnd(st) {
+    return failHere(st, "unexpected end of input");
+  }
+  let c = peekCh(st);
+  // Grouping.
+  if c == '{' {
+    return group(st, depth);
+  }
+  // Digits (an optional dot joins one decimal point).
+  if c >= '0' && c <= '9' {
+    let mut s = st;
+    let mut num = "";
+    while !atEnd(s) {
+      let d = peekCh(s);
+      if d < '0' || d > '9' {
+        break;
+      }
+      num += "${d}";
+      s = St { i: s.i + 1, ..s };
+    }
+    if !atEnd(s) && peekCh(s) == '.' && s.i + 1 < s.cs.len() {
+      let d = peekAtCh(s, 1);
+      if d >= '0' && d <= '9' {
+        num += ".";
+        s = St { i: s.i + 1, ..s };
+        while !atEnd(s) {
+          let d2 = peekCh(s);
+          if d2 < '0' || d2 > '9' {
+            break;
+          }
+          num += "${d2}";
+          s = St { i: s.i + 1, ..s };
+        }
+      }
+    }
+    return Result::Ok(Parsed { st: s, node: MNode::Num(num) });
+  }
+  // Latin identifiers (one letter each; juxtaposition does the rest).
+  if c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' {
+    return Result::Ok(Parsed { st: St { i: st.i + 1, ..st }, node: MNode::Ident(c) });
+  }
+  // Brackets and punctuation.
+  if c == '(' || c == ')' || c == '[' || c == ']' || c == ',' {
+    return Result::Ok(Parsed { st: St { i: st.i + 1, ..st }, node: MNode::Sym("${c}") });
+  }
+  // A period only stands alone when the next char is not a digit (the
+  // number reader owns decimal points).
+  if c == '.' {
+    return Result::Ok(Parsed { st: St { i: st.i + 1, ..st }, node: MNode::Sym(".") });
+  }
+  // Binary operators spelled literally.
+  if c == '+' || c == '-' || c == '=' || c == '<' || c == '>' {
+    let name = if c == '+' {
+      "+"
+    } else {
+      if c == '-' {
+        "-"
+      } else {
+        if c == '=' {
+          "="
+        } else {
+          if c == '<' {
+            "<"
+          } else {
+            ">"
+          }
+        }
+      }
+    };
+    return Result::Ok(Parsed { st: St { i: st.i + 1, ..st }, node: MNode::Sym(name) });
+  }
+  // `*` spells the cdot (the ASCII substitute the subset accepts).
+  if c == '*' {
+    return Result::Ok(Parsed { st: St { i: st.i + 1, ..st }, node: MNode::Sym("cdot") });
+  }
+  // Commands.
+  if c == '\\' {
+    return command(st, depth);
+  }
+  failHere(st, "unexpected character '${c}'")
+}
+
+// `\name` dispatch. The name is the following letter run; the dispatch
+// arms below are the whole vocabulary of THE SUBSET.
+fn command(st0: St, depth: i32) -> Result[Parsed, ParseErr] {
+  let st = St { i: st0.i + 1, ..st0 };
+  if atEnd(st) || !isLetter(peekCh(st)) {
+    return failHere(st, "expected command name");
+  }
+  let mut s = st;
+  let mut name = "";
+  while !atEnd(s) {
+    let c = peekCh(s);
+    if !isLetter(c) {
+      break;
+    }
+    name += "${c}";
+    s = St { i: s.i + 1, ..s };
+  }
+  // Construction: frac takes two braced groups, sqrt one group or atom.
+  if name == "frac" {
+    let p1 = group(s, depth).mapErr(fracFail)?;
+    let p2 = group(p1.st, depth).mapErr(fracFail)?;
+    return Result::Ok(Parsed { st: p2.st, node: MNode::Frac(p1.node, p2.node) });
+  }
+  if name == "sqrt" {
+    let p = scriptArg(s, depth).mapErr(sqrtFail)?;
+    return Result::Ok(Parsed { st: p.st, node: MNode::Sqrt(p.node) });
+  }
+  // Greek letters.
+  if isGreek(name) {
+    return Result::Ok(Parsed { st: s, node: MNode::Greek(name) });
+  }
+  // Operators.
+  if isOpName(name) {
+    return Result::Ok(Parsed { st: s, node: MNode::Sym(name) });
+  }
+  // Function names (multi-letter roman atoms).
+  if isFuncName(name) {
+    return Result::Ok(Parsed { st: s, node: MNode::Func(name) });
+  }
+  Result::Err(ParseErr { msg: "unknown command '" + name + "'", pos: st.i })
+}
+
+/// A letter (the command-name alphabet).
+fn isLetter(c: char) -> bool {
+  c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
+}
+
+// The two refusals that rename what went wrong under their command: a
+// group failure under \frac and a missing argument under \sqrt both say
+// so, at the position the inner failure detected.
+fn fracFail(e: ParseErr) -> ParseErr {
+  ParseErr { msg: "expected '{' after \\frac", pos: e.pos }
+}
+
+fn sqrtFail(e: ParseErr) -> ParseErr {
+  if e.msg == "expected an argument" {
+    ParseErr { msg: "expected an argument after \\sqrt", pos: e.pos }
+  } else {
+    e
+  }
+}
+
+/// The greek vocabulary (lower shapes, then the upper ones).
+fn isGreek(name: string) -> bool {
+  name == "alpha" || name == "beta" || name == "gamma" || name == "delta" || name == "epsilon" ||
+    name == "theta" ||
+    name == "lambda" ||
+    name == "mu" ||
+    name == "pi" ||
+    name == "rho" ||
+    name == "sigma" ||
+    name == "phi" ||
+    name == "omega" ||
+    name == "Gamma" ||
+    name == "Delta" ||
+    name == "Theta" ||
+    name == "Lambda" ||
+    name == "Sigma" ||
+    name == "Pi" ||
+    name == "Phi" ||
+    name == "Omega"
+}
+
+/// The operator commands (the Sym keys the font registers).
+fn isOpName(name: string) -> bool {
+  name == "cdot" || name == "times" || name == "pm" || name == "leq" || name == "geq" ||
+    name == "neq" ||
+    name == "approx" ||
+    name == "to" ||
+    name == "infty"
+}
+
+/// The function-name atoms.
+fn isFuncName(name: string) -> bool {
+  name == "sin" || name == "cos" || name == "tan" || name == "log" || name == "lim" || name == "exp"
+}
