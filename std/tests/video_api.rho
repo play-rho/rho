@@ -3,10 +3,9 @@
 // accepted parameter subset is decoded field by field, the plane copies
 // and the analysis numbers are pinned exactly, every documented error
 // path answers its positioned Y4mErr, and the writer's canonical bytes
-// round-trip through the reader. One line per case. The checksum is the
-// driver's own FNV-1a (no std/hash import: hash pulls std/text, and the
-// video+text import pair trips a pre-existing cross-unit enum-constructor
-// clash — see the suite note in tools/std.test.mjs).
+// round-trip through the reader. One line per case. The checksum is
+// std/hash's fnv1a32Bytes masked to 31 bits.
+import "../hash.rho";
 import "../video.rho";
 
 // ASCII bytes of a string literal.
@@ -193,21 +192,10 @@ fn headerOf(b: Bytes) -> string {
   }
 }
 
-// FNV-1a over `b` in i64 math masked to 32 bits — the pin's checksum.
-fn fnv(b: Bytes) -> i64 {
-  let mut h: i64 = 2166136261;
-  let mut i = 0;
-  while i < b.len() {
-    h = (h ^ b[i] as i64 & 255i64) * 16777619i64 & 4294967295i64;
-    i += 1;
-  }
-  h
-}
-
 fn showW(r: Result[Bytes, video::Y4mErr], label: string) -> string {
   match r {
     Result::Ok(b) => {
-      let out = "${label} hdr=${headerOf(b)} len=${b.len()} sum=${fnv(b) & 2147483647}";
+      let out = "${label} hdr=${headerOf(b)} len=${b.len()} sum=${hash::fnv1a32Bytes(b) & 2147483647}";
       out
     },
     Result::Err(e) => {
