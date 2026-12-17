@@ -1950,13 +1950,16 @@ describe("bounds: interval analysis (kernel payoff)", () => {
     const counts = renamedCounts(result.ir!);
     const total = [...counts.values()].reduce((a, b) => a + b, 0);
     console.log(`[interval payoff] fir.rho renamed sites: ${JSON.stringify([...counts])} (total ${total})`);
-    // The tap loop unrolls (unroll.ts): the two inner-loop gets rename once
-    // per group copy (2x) and once in the tail loop — six sites. Every clone
-    // observes k values inside the original proof's interval, so the rename
-    // holds. The perf12 computed-fill pre-sizing pass also rewrites BOTH
-    // fill loops into element stores (five per fill: the LCG group's four
-    // copies plus the tail's), which add ten renamed set sites on top.
-    assert.equal(counts.get("rho_array_get_unchecked_b"), 6, "fir renames the two inner-loop gets per group copy plus the tail's");
+    // The tap loop DISSOLVES (unroll.ts's full constant-trip rewrite): the
+    // elision renames the two inner-loop gets while the loop still exists,
+    // and the unroll's 32 straight-line body copies then clone the renamed
+    // sites — 32 trips x 2 sites = 64 renamed get sites, no tail. Every copy
+    // observes exactly the original interval start..bound-1 (the counter is
+    // a per-copy constant), so the rename holds verbatim. The perf12
+    // computed-fill pre-sizing pass also rewrites BOTH fill loops into
+    // element stores (five per fill: the LCG group's four copies plus the
+    // tail's), which add ten renamed set sites on top.
+    assert.equal(counts.get("rho_array_get_unchecked_b"), 64, "fir's dissolved tap loop: 32 straight-line trips x 2 renamed gets");
     assert.equal(counts.get("rho_array_set_unchecked_b"), 10, "both presized fills: five stores each (LCG group x4 + tail)");
   });
 

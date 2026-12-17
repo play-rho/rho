@@ -69,7 +69,7 @@ const STD = join(REPO, "std");
 const STD_UNITS = [
   "audio", "base64", "bigint", "bench", "bits", "bitset", "bytesio", "checked", "clock", "case", "csv",
   "deque", "dsp", "fmt", "geom", "hash", "hex", "image", "inflate", "ini", "json", "math", "nn", "omap",
-  "parse", "pqueue", "props", "random", "simd", "sort", "svg", "test", "text", "time", "video", "wav",
+  "parse", "pqueue", "props", "random", "regex", "simd", "sort", "svg", "test", "text", "time", "video", "wav",
 ];
 
 /**

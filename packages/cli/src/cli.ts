@@ -57,6 +57,7 @@ import {
   WasiRead,
 } from "@play-rho/compiler";
 import { wasiByteImports } from "./wasi.js";
+import { unifiedDiff } from "./diff.js";
 import { generateApiDoc, generateBuiltinsDoc, renderApiMarkdown, renderBuiltinsMarkdown, stemOf } from "./doc.js";
 import { generateGlue, GlueConfigError, type ModuleImport } from "./glue.js";
 import {
@@ -87,8 +88,8 @@ function printHelp(): void {
   console.log("  rho build --lib [--out dist/]               Build the library package (wasm + glue + d.ts + package.json)");
   console.log("  rho check [<file.rho>] [--diagnostics json]  Type-check without emitting Wasm");
   console.log("  rho run [<file.rho>] [--wasmtime] [--extern ns=shim.mjs]  Compile and run main()");
-  console.log("  rho test [paths...] [--list] [--wasmtime]  Run *.test.rho files");
-  console.log("  rho fmt [paths...] [--check]               Format *.rho files in place");
+  console.log("  rho test [paths...] [--list] [--filter S] [-q] [--wasmtime]  Run *.test.rho files");
+  console.log("  rho fmt [paths...] [--check] [--diff]      Format *.rho files in place");
   console.log("  rho doc [<file.rho>] [--builtins] [--out f]  Emit the API reference as markdown");
   console.log("  rho init [<dir>] [--force]                 Scaffold a hello-world project");
   console.log("  rho new [<dir>] [--force]                  Alias for rho init");
@@ -105,13 +106,13 @@ function printHelp(): void {
     "rho run's built-in 'rho_clock' namespace carries monotonicMs and wallEpochMs — exactly the pair std/clock wraps (monotonic from the process's performance clock, wall from the epoch clock) — so a clock-reading program runs with no flag; '--extern rho_clock=<module.mjs>' replaces it wholesale.",
   );
   console.log(
-    "--diagnostics json (rho build, rho check): on failure the diagnostics come out on stdout as a JSON array (file, line, col, severity, code, message) and the exit status is nonzero; on success the usual output is printed.",
+    "--diagnostics json (rho build, rho check): on failure the diagnostics come out on stdout as a JSON array (file, line, col, severity, code, message) and the exit status is nonzero; on success the usual output is printed. A failed rho check also closes with a per-file error tally on stderr; --diagnostics json leaves the tally out.",
   );
   console.log(
-    "rho test: with no paths, every *.test.rho under the current directory runs; --list only names them.",
+    "rho test: with no paths, every *.test.rho under the current directory runs; --list only names them. --filter S (repeatable) keeps the tests whose name (the // title:) or path contains S, case-insensitively; a filter matching nothing is an error naming it, never an empty pass, and the summary then adds the filtered-out count. -q/--quiet drops the passing lines; failing tests and the summary always print.",
   );
   console.log(
-    "rho fmt: with no paths, every *.rho under the current directory is formatted; --check verifies files are formatted and writes nothing; a directory argument is searched the way rho test searches one.",
+    "rho fmt: with no paths, every *.rho under the current directory is formatted; --check verifies files are formatted and writes nothing; --diff prints what would change as a unified diff, writes nothing, and fails exactly like --check; combined, --check --diff keeps the check summary on stdout and puts the diff on stderr; a directory argument is searched the way rho test searches one.",
   );
   console.log(
     "rho doc: emits the module's public API as markdown on stdout, or to --out <file>: pub fns with signatures, structs with fields, enums with variants, traits with methods, impl blocks, each described by the /// doc-comment lines directly above it (a blank line or any other comment ends a run; non-pub items are not listed). --builtins documents the builtin types, their methods and the builtin functions instead, rendered from the compiler's own tables — no file argument. An argument names one file to document (library files document fine while still root-incompatible: the source must parse, but it is not type-checked or linked); with no argument the enclosing project's entry module is documented.",
@@ -165,6 +166,39 @@ function printProjectDiagnostics(
 function printDiagnostics(source: string, diagnostics: Diagnostic[], filename: string): void {
   for (const d of diagnostics) {
     console.error(formatDiagnostic(source, d, filename));
+  }
+}
+
+/**
+ * The closing tally a failed `rho check` prints after its diagnostics: the
+ * error count and how many files they sit in, then one line per file — first
+ * appearance order, the order the diagnostics themselves came in — with that
+ * file's error count. A triage map for a big project's wall of errors;
+ * warnings count nowhere (only a failed check tallies, and a check fails on
+ * an error). Stderr, so stdout stays the diagnostics' own channel.
+ */
+function printCheckTally(diagnostics: Diagnostic[], modules: ProjectModuleInfo[], rootLabel: string): void {
+  const order: string[] = [];
+  const counts = new Map<string, number>();
+  let errors = 0;
+  for (const d of diagnostics) {
+    if (d.severity !== "error") continue;
+    errors += 1;
+    const { module, local } = locateDiagnostic(d, modules);
+    const label = module.base === 0 ? rootLabel : displayPath(module.path);
+    const seen = counts.get(label);
+    if (seen === undefined) {
+      order.push(label);
+      counts.set(label, 1);
+    } else {
+      counts.set(label, seen + 1);
+    }
+  }
+  if (errors === 0) return;
+  const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? "" : "s"}`;
+  console.error(`${plural(errors, "error")} in ${plural(order.length, "file")}:`);
+  for (const label of order) {
+    console.error(`  ${label}: ${counts.get(label)}`);
   }
 }
 
@@ -1800,6 +1834,10 @@ async function runCommand(): Promise<void> {
     if (!project.ok) {
       if (json === "json") {
         console.log(projectDiagnosticsJson(project.diagnostics, project.modules, checkPath));
+      } else {
+        // The machine mode keeps stdout pure; the pretty mode closes with the
+        // per-file tally so a big project's failure says where the work is.
+        printCheckTally(project.diagnostics, project.modules, checkPath);
       }
       process.exit(1);
     }
@@ -2183,16 +2221,24 @@ async function runCommand(): Promise<void> {
   }
 
   if (cmd === "test") {
-    const { inputs, flags, values } = parseArgs(
+    const { inputs, flags, values, multiValues } = parseArgs(
       "test",
       args.slice(1),
-      ["--wasmtime", "--list", "--profile", ...BUILD_FLAG_FLAGS, ...BUILD_VALUE_FLAGS],
-      "accepted flags: --wasmtime, --list, --profile <name>, --initial-pages <N>, --max-pages <N>, --fixed-memory, --oom-hook",
-      ["--profile", ...BUILD_VALUE_FLAGS],
+      ["--wasmtime", "--list", "--filter", "-q", "--quiet", "--profile", ...BUILD_FLAG_FLAGS, ...BUILD_VALUE_FLAGS],
+      "accepted flags: --wasmtime, --list, --filter <S>, -q/--quiet, --profile <name>, --initial-pages <N>, --max-pages <N>, --fixed-memory, --oom-hook",
+      ["--filter", "--profile", ...BUILD_VALUE_FLAGS],
       true,
+      false,
+      ["--filter"],
     );
     const listOnly = flags.has("--list");
+    const quiet = flags.has("-q") || flags.has("--quiet");
     const useWasmtime = flags.has("--wasmtime");
+    const filters = multiValues.get("--filter") ?? [];
+    if (filters.some((f) => f.length === 0)) {
+      console.error("error: --filter needs a non-empty substring");
+      process.exit(1);
+    }
     const overrides = buildFlagOverrides(flags, values);
 
     // With no paths, what to search: the enclosing project (the manifest is
@@ -2253,8 +2299,38 @@ async function runCommand(): Promise<void> {
       process.exit(1);
     }
 
+    // Name-based selection: `--filter S` keeps the tests whose path relative
+    // to the working directory, or whose running name (the `// title:`, which
+    // needs reading the file's header), contains S case-insensitively;
+    // repeated filters are OR-ed. Matching nothing is an error naming every
+    // filter and how much was searched — a typo'd filter must never dress an
+    // empty run up as a green one.
+    let selected = ordered;
+    if (filters.length > 0) {
+      const needles = filters.map((f) => f.toLowerCase());
+      selected = ordered.filter((file) => {
+        const rel = relative(process.cwd(), file);
+        let title = "";
+        try {
+          title = parseTestHeader(readFileSync(file, "utf8")).title ?? "";
+        } catch {
+          // Unreadable here; runOneTest reports the read failure properly.
+        }
+        return needles.some(
+          (needle) => rel.toLowerCase().includes(needle) || title.toLowerCase().includes(needle),
+        );
+      });
+      if (selected.length === 0) {
+        const listed = filters.map((f) => `--filter '${f}'`).join(", ");
+        const searched = `${ordered.length} test file${ordered.length === 1 ? "" : "s"} searched`;
+        console.error(`error: no test name or path matches ${listed} (${searched})`);
+        process.exit(1);
+      }
+    }
+    const filteredOut = ordered.length - selected.length;
+
     if (listOnly) {
-      for (const file of ordered) {
+      for (const file of selected) {
         console.log(relative(process.cwd(), file));
       }
       process.exit(0);
@@ -2262,11 +2338,12 @@ async function runCommand(): Promise<void> {
 
     let passed = 0;
     let failed = 0;
-    for (const file of ordered) {
+    for (const file of selected) {
       const outcome = await runOneTest(file, useWasmtime, buildOpts, manifestScopes);
       if (outcome.passed) {
         passed += 1;
-        console.log(`✔ ${outcome.name}`);
+        // Quiet keeps the verdict to the summary: a passing test says nothing.
+        if (!quiet) console.log(`✔ ${outcome.name}`);
       } else {
         failed += 1;
         console.log(`✘ ${outcome.name} — ${outcome.reason}`);
@@ -2277,7 +2354,9 @@ async function runCommand(): Promise<void> {
         }
       }
     }
-    console.log(`${passed} passed, ${failed} failed`);
+    let summary = `${passed} passed, ${failed} failed`;
+    if (filters.length > 0) summary += `, ${filteredOut} filtered out`;
+    console.log(summary);
     process.exit(failed > 0 ? 1 : 0);
   }
 
@@ -2285,12 +2364,18 @@ async function runCommand(): Promise<void> {
     const { inputs, flags } = parseArgs(
       "fmt",
       args.slice(1),
-      ["--check"],
-      "accepted flags: --check",
+      ["--check", "--diff"],
+      "accepted flags: --check, --diff",
       [],
       true,
     );
     const checkOnly = flags.has("--check");
+    const diffOnly = flags.has("--diff");
+    // `--diff` alone is the patchable preview: the diff is stdout's payload,
+    // stderr stays silent. `--check --diff` is the CI shape: the check keeps
+    // its own channels and the diff rides stderr as the diagnostic it is.
+    // Either way nothing is written and a would-change file exits nonzero.
+    const diffStream = checkOnly ? process.stderr : process.stdout;
 
     // The files to format: each path given is one file as it stands, or a
     // directory searched for *.rho with the same rules `rho test` searches
@@ -2348,12 +2433,16 @@ async function runCommand(): Promise<void> {
         console.error(
           `${input}: left unchanged, ${result.unplacedComments} comment(s) sit where the formatter would have to move them`,
         );
-        // Such a file is not a verified-formatted file, so --check fails on it.
-        process.exit(checkOnly ? 1 : 0);
+        // Such a file is not a verified-formatted file, so --check and --diff
+        // fail on it exactly alike.
+        process.exit(checkOnly || diffOnly ? 1 : 0);
       }
-      if (checkOnly) {
+      if (checkOnly || diffOnly) {
         if (result.changed) {
-          console.error(`${input}: not formatted`);
+          // The diff: stdout when --diff runs alone (a patchable preview),
+          // stderr beside --check so the check verdict keeps its channels.
+          diffStream.write(unifiedDiff(source, result.text, input));
+          if (checkOnly) console.error(`${input}: not formatted`);
           process.exit(1);
         }
         process.exit(0);
@@ -2392,7 +2481,7 @@ async function runCommand(): Promise<void> {
       }
       if (result.unplacedComments > 0) {
         warnings += 1;
-        if (checkOnly) {
+        if (checkOnly || diffOnly) {
           console.log(`unplaced comments: ${label}`);
         } else {
           // A comment is never dropped: the file stays exactly as it is.
@@ -2402,9 +2491,14 @@ async function runCommand(): Promise<void> {
         }
         continue;
       }
-      if (checkOnly) {
+      if (checkOnly || diffOnly) {
+        // The batch preview: one diff per file that would change, nothing
+        // written — the summary lines and the exit status are --check's, and
+        // the diff rides the stream --check leaves alone (stderr in the
+        // combined `--check --diff` mode, stdout when --diff runs alone).
         if (result.changed) {
-          console.log(`unformatted: ${label}`);
+          if (diffOnly) diffStream.write(unifiedDiff(source, result.text, label));
+          if (checkOnly) console.log(`unformatted: ${label}`);
           unformatted += 1;
         } else {
           checked += 1;
@@ -2428,7 +2522,7 @@ async function runCommand(): Promise<void> {
     }
 
     const parts: string[] = [];
-    if (checkOnly) {
+    if (checkOnly || diffOnly) {
       if (checked > 0) parts.push(`${checked} formatted`);
       if (unformatted > 0) parts.push(`${unformatted} unformatted`);
     } else {
@@ -2438,7 +2532,9 @@ async function runCommand(): Promise<void> {
     if (warnings > 0) parts.push(`${warnings} warning${warnings === 1 ? "" : "s"}`);
     if (failed > 0) parts.push(`${failed} failed`);
     console.log(parts.join(", "));
-    process.exit(failed > 0 || (checkOnly && (unformatted > 0 || warnings > 0)) ? 1 : 0);
+    process.exit(
+      failed > 0 || ((checkOnly || diffOnly) && (unformatted > 0 || warnings > 0)) ? 1 : 0,
+    );
   }
 
   if (cmd === "init" || cmd === "new") {

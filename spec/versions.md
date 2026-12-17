@@ -111,7 +111,7 @@ only):
 ## The standard library's units
 
 Every std unit carries a `// version: x.y.z` line in its leading comment
-(all 36 units; `tools/std.test.mjs` pins the line's presence, placement
+(all 37 units; `tools/std.test.mjs` pins the line's presence, placement
 and shape). Unit versions are the unit's own semver, independent of the
 package version:
 

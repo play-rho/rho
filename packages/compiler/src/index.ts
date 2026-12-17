@@ -277,9 +277,9 @@ export {
 export type { Token, TokenKind, LexResult, CommentToken, InterpPiece } from "./lexer.js";
 export { parse } from "./parser.js";
 export type { ParseResult };
-export { format, formatResult, FORMAT_WIDTH } from "./format.js";
+export { format, formatResult } from "./format.js";
 export type { FormatResult } from "./format.js";
-export { checkModule, AssignmentFlow, pubOverloadMessage } from "./checker.js";
+export { pubOverloadMessage } from "./checker.js";
 export type { CheckResult, EnumCtorInfo, PatternInfo } from "./checker.js";
 export { lowerModule } from "./lower.js";
 export { eliminateTailRecursion } from "./tailrec.js";
@@ -337,12 +337,9 @@ export type {
   FnCallInfo,
   MethodValueInfo,
 } from "./checker.js";
-export { elideBoundsChecks } from "./bounds.js";
-export { hoistInvariantAccess } from "./hoist.js";
 export {
   STRING_POOL_BASE,
   TRAP_RECORD_ADDR,
-  TRAP_RECORD_SIZE,
   TRAP_KIND_NONE,
   TRAP_KIND_INDEX_OOB,
   TRAP_KIND_OOM,
@@ -354,6 +351,6 @@ export {
   TRAP_SOURCE_NAME,
   TRAP_SOURCE_NAME_CAPACITY,
 } from "./ir.js";
-export { DEFAULT_DEPTH_LIMIT } from "./wasm/emit.js";
 export type { IrModule, IrFunc, IrInstr, IrLocal } from "./ir.js";
 // builtins-doc.ts is deliberately NOT re-exported into this barrel: the barrel rides every browser bundle of the compiler, and the builtin doc tables are pure data — consumers (lsp analysis, `rho doc`, the api page) import the zero-dependency subpath `@play-rho/compiler/builtins-doc` directly.
+// The barrel was swept for orphaned value re-exports on 2026-12-18 (the cov4 dead-code audit's last item): `checkModule`, `AssignmentFlow`, `elideBoundsChecks`, `hoistInvariantAccess`, `FORMAT_WIDTH`, `DEFAULT_DEPTH_LIMIT` and `TRAP_RECORD_SIZE` had no consumer outside their defining module (a word-boundary grep over packages, tools, .probe, demo and examples), so their barrel lines are gone — each symbol stays exported from its own module for internal cross-file use. The pass-level exports that remain (`lowerModule`, `eliminateTailRecursion`, `inlineFunctions`, `insertRc`, `verifyRcBalance`, `emitWasm`, `emitMinimalModule`, the encoder encodings) are alive: single-pass tests drive them through this public surface.

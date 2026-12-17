@@ -1,0 +1,416 @@
+/**
+ * Black-box tests of the CLI developer-experience verbs and flags:
+ * `rho test --filter` / `-q`, `rho fmt --diff`, the `rho check` error tally,
+ * and the scaffold's smoke test and README. Each run starts the built CLI as
+ * a new process, exactly the way a user does.
+ */
+
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const CLI = fileURLToPath(new URL("../dist/cli.js", import.meta.url));
+
+/** Run the CLI and return its exit status and output. */
+function rho(...args) {
+  const proc = spawnSync(process.execPath, [CLI, ...args], { encoding: "utf8" });
+  if (proc.error) throw proc.error;
+  return { status: proc.status, stdout: proc.stdout ?? "", stderr: proc.stderr ?? "" };
+}
+
+/** Run the CLI from inside `dir`, so search and discovery see that tree. */
+function rhoIn(dir, ...args) {
+  const proc = spawnSync(process.execPath, [CLI, ...args], { encoding: "utf8", cwd: dir });
+  if (proc.error) throw proc.error;
+  return { status: proc.status, stdout: proc.stdout ?? "", stderr: proc.stderr ?? "" };
+}
+
+/** Run `body` with a scratch directory, removed afterwards. */
+async function inScratch(body) {
+  const dir = mkdtempSync(join(tmpdir(), "rho-dx-"));
+  try {
+    return await body(dir);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+/** A directory of three test files: two titled, one plain — the filter corpus. */
+function writeFilterCorpus(dir) {
+  writeFileSync(
+    join(dir, "alpha.test.rho"),
+    "// title: Alpha sums\n// expect: 4\nfn main() -> i32 {\n  2 + 2\n}\n",
+  );
+  writeFileSync(
+    join(dir, "beta.test.rho"),
+    "// title: Beta fails\n// expect: 5\nfn main() -> i32 {\n  2 + 2\n}\n",
+  );
+  writeFileSync(join(dir, "plain.test.rho"), "// expect: 1\nfn main() -> i32 {\n  1\n}\n");
+}
+
+describe("rho test --filter", () => {
+  it("runs only the tests whose name or path contains the filter, counting the rest as filtered out", () =>
+    inScratch((dir) => {
+      writeFilterCorpus(dir);
+
+      // By title, case-sensitively spelled but matched case-insensitively.
+      const byTitle = rhoIn(dir, "test", "--filter", "alpha");
+      assert.equal(byTitle.status, 0, byTitle.stdout + byTitle.stderr);
+      assert.equal(byTitle.stdout, "✔ Alpha sums\n1 passed, 0 failed, 2 filtered out\n");
+
+      // By path when the file carries no title.
+      const byPath = rhoIn(dir, "test", "--filter", "plain.test");
+      assert.equal(byPath.status, 0, byPath.stdout + byPath.stderr);
+      assert.equal(byPath.stdout, "✔ plain.test.rho\n1 passed, 0 failed, 2 filtered out\n");
+    }));
+
+  it("matches the title case-insensitively", () =>
+    inScratch((dir) => {
+      writeFilterCorpus(dir);
+      const result = rhoIn(dir, "test", "--filter", "ALPHA SUMS");
+      assert.equal(result.status, 0, result.stdout + result.stderr);
+      assert.equal(result.stdout, "✔ Alpha sums\n1 passed, 0 failed, 2 filtered out\n");
+    }));
+
+  it("ORs repeated filters", () =>
+    inScratch((dir) => {
+      writeFilterCorpus(dir);
+      const result = rhoIn(dir, "test", "--filter", "alpha", "--filter", "plain");
+      assert.equal(result.status, 0, result.stdout + result.stderr);
+      assert.equal(
+        result.stdout,
+        "✔ Alpha sums\n✔ plain.test.rho\n2 passed, 0 failed, 1 filtered out\n",
+      );
+    }));
+
+  it("a filtered failing test still fails the run", () =>
+    inScratch((dir) => {
+      writeFilterCorpus(dir);
+      const result = rhoIn(dir, "test", "--filter", "beta");
+      assert.equal(result.status, 1);
+      assert.equal(result.stdout, "✘ Beta fails — main() returned 4, expected 5\n0 passed, 1 failed, 2 filtered out\n");
+    }));
+
+  it("a filter matching nothing is an error naming every filter and the search size", () =>
+    inScratch((dir) => {
+      writeFilterCorpus(dir);
+      const one = rhoIn(dir, "test", "--filter", "zzz");
+      assert.equal(one.status, 1);
+      assert.equal(one.stderr, "error: no test name or path matches --filter 'zzz' (3 test files searched)\n");
+      assert.equal(one.stdout, "");
+
+      const many = rhoIn(dir, "test", "--filter", "zzz", "--filter", "yyy");
+      assert.equal(many.status, 1);
+      assert.equal(
+        many.stderr,
+        "error: no test name or path matches --filter 'zzz', --filter 'yyy' (3 test files searched)\n",
+      );
+    }));
+
+  it("--list lists only the matching files, and no match fails there too", () =>
+    inScratch((dir) => {
+      writeFilterCorpus(dir);
+      const listed = rhoIn(dir, "test", "--list", "--filter", "alpha");
+      assert.equal(listed.status, 0);
+      assert.equal(listed.stdout, "alpha.test.rho\n");
+
+      const none = rhoIn(dir, "test", "--list", "--filter", "zzz");
+      assert.equal(none.status, 1);
+      assert.equal(none.stderr, "error: no test name or path matches --filter 'zzz' (3 test files searched)\n");
+    }));
+
+  it("filters apply to explicit paths too", () =>
+    inScratch((dir) => {
+      writeFilterCorpus(dir);
+      const result = rhoIn(dir, "test", ".", "--filter", "beta");
+      assert.equal(result.status, 1);
+      assert.equal(result.stdout, "✘ Beta fails — main() returned 4, expected 5\n0 passed, 1 failed, 2 filtered out\n");
+    }));
+});
+
+describe("rho test -q/--quiet", () => {
+  it("an all-passing quiet run prints only the summary", () =>
+    inScratch((dir) => {
+      writeFilterCorpus(dir);
+      rmSync(join(dir, "beta.test.rho"));
+      const result = rhoIn(dir, "test", "-q");
+      assert.equal(result.status, 0, result.stdout + result.stderr);
+      assert.equal(result.stdout, "2 passed, 0 failed\n");
+    }));
+
+  it("a quiet run keeps the failing lines and the summary, and exits 1", () =>
+    inScratch((dir) => {
+      writeFilterCorpus(dir);
+      const result = rhoIn(dir, "test", "-q");
+      assert.equal(result.status, 1);
+      assert.equal(
+        result.stdout,
+        "✘ Beta fails — main() returned 4, expected 5\n2 passed, 1 failed\n",
+      );
+    }));
+
+  it("--quiet is the same flag", () =>
+    inScratch((dir) => {
+      writeFilterCorpus(dir);
+      rmSync(join(dir, "beta.test.rho"));
+      const result = rhoIn(dir, "test", "--quiet");
+      assert.equal(result.status, 0, result.stdout + result.stderr);
+      assert.equal(result.stdout, "2 passed, 0 failed\n");
+    }));
+
+  it("-Q is refused, naming the accepted flags", () =>
+    inScratch((dir) => {
+      const result = rhoIn(dir, "test", "-Q");
+      assert.equal(result.status, 1);
+      assert.match(result.stderr, /error: unknown flag '-Q' for 'rho test'/);
+      assert.match(result.stderr, /accepted flags: --wasmtime, --list, --filter <S>, -q\/--quiet/);
+    }));
+
+  it("an empty filter value is a clean error", () =>
+    inScratch((dir) => {
+      writeFilterCorpus(dir);
+      const result = rhoIn(dir, "test", "--filter", "");
+      assert.equal(result.status, 1);
+      assert.equal(result.stderr, "error: --filter needs a non-empty substring\n");
+    }));
+});
+
+describe("rho fmt --diff", () => {
+  const DIRTY = "fn main() -> i32 {\n    let x=1;\n  x\n}\n";
+  const CLEAN = "fn main() -> i32 {\n  let x = 1;\n  x\n}\n";
+
+  it("prints the unified diff of what would change, writes nothing, exits 1", () =>
+    inScratch((dir) => {
+      const file = join(dir, "ugly.rho");
+      writeFileSync(file, DIRTY);
+      const result = rho("fmt", "--diff", file);
+      assert.equal(result.status, 1);
+      assert.equal(
+        result.stdout,
+        ["--- " + file, "+++ " + file, "@@ -1,4 +1,4 @@", " fn main() -> i32 {", "-    let x=1;", "+  let x = 1;", "   x", " }", ""].join("\n"),
+      );
+      assert.equal(readFileSync(file, "utf8"), DIRTY, "--diff must not write");
+    }));
+
+  it("prints nothing and exits 0 for a formatted file", () =>
+    inScratch((dir) => {
+      const file = join(dir, "clean.rho");
+      writeFileSync(file, CLEAN);
+      const result = rho("fmt", "--diff", file);
+      assert.equal(result.status, 0);
+      assert.equal(result.stdout, "");
+      assert.equal(result.stderr, "");
+    }));
+
+  it("--check --diff is check mode with the diff on stderr", () =>
+    inScratch((dir) => {
+      const file = join(dir, "ugly.rho");
+      writeFileSync(file, DIRTY);
+      const result = rho("fmt", "--check", "--diff", file);
+      assert.equal(result.status, 1);
+      assert.equal(
+        result.stderr,
+        [
+          "--- " + file,
+          "+++ " + file,
+          "@@ -1,4 +1,4 @@",
+          " fn main() -> i32 {",
+          "-    let x=1;",
+          "+  let x = 1;",
+          "   x",
+          " }",
+          `${file}: not formatted`,
+          "",
+        ].join("\n"),
+      );
+      assert.equal(result.stdout, "", "--check --diff keeps stdout to itself");
+      assert.equal(readFileSync(file, "utf8"), DIRTY, "--check --diff must not write");
+    }));
+
+  it("--check --diff on a formatted file is quiet and green", () =>
+    inScratch((dir) => {
+      const file = join(dir, "clean.rho");
+      writeFileSync(file, CLEAN);
+      const result = rho("fmt", "--check", "--diff", file);
+      assert.equal(result.status, 0);
+      assert.equal(result.stdout, "");
+      assert.equal(result.stderr, "");
+    }));
+
+  it("a batch run prints one diff per file and the --check summary, writing nothing", () =>
+    inScratch((dir) => {
+      writeFileSync(join(dir, "a.rho"), CLEAN);
+      writeFileSync(join(dir, "b.rho"), DIRTY);
+      const result = rhoIn(dir, "fmt", "--diff", ".");
+      assert.equal(result.status, 1);
+      assert.equal(
+        result.stdout,
+        [
+          "--- b.rho",
+          "+++ b.rho",
+          "@@ -1,4 +1,4 @@",
+          " fn main() -> i32 {",
+          "-    let x=1;",
+          "+  let x = 1;",
+          "   x",
+          " }",
+          "1 formatted, 1 unformatted",
+          "",
+        ].join("\n"),
+      );
+      assert.equal(readFileSync(join(dir, "b.rho"), "utf8"), DIRTY, "--diff must not write");
+    }));
+
+  it("a batch --check --diff puts the diffs on stderr and the check lines on stdout", () =>
+    inScratch((dir) => {
+      writeFileSync(join(dir, "a.rho"), CLEAN);
+      writeFileSync(join(dir, "b.rho"), DIRTY);
+      const result = rhoIn(dir, "fmt", "--check", "--diff", ".");
+      assert.equal(result.status, 1);
+      assert.equal(result.stdout, "unformatted: b.rho\n1 formatted, 1 unformatted\n");
+      assert.equal(
+        result.stderr,
+        [
+          "--- b.rho",
+          "+++ b.rho",
+          "@@ -1,4 +1,4 @@",
+          " fn main() -> i32 {",
+          "-    let x=1;",
+          "+  let x = 1;",
+          "   x",
+          " }",
+          "",
+        ].join("\n"),
+      );
+      assert.equal(readFileSync(join(dir, "b.rho"), "utf8"), DIRTY, "--check --diff must not write");
+    }));
+
+  it("an unplaced comment fails a single-file --diff the way it fails --check", () =>
+    inScratch((dir) => {
+      // An interior block comment the formatter would have to move: the file
+      // stays alone, no diff is offered, and the run fails like --check's.
+      const file = join(dir, "interior.rho");
+      const interior = "fn main() -> i32 {\n  let x = 1 + /* inside */ 2;\n  x\n}\n";
+      writeFileSync(file, interior);
+      const result = rho("fmt", "--diff", file);
+      assert.equal(result.status, 1);
+      assert.equal(result.stdout, "");
+      assert.match(result.stderr, /left unchanged, 1 comment\(s\) sit where the formatter would have to move them/);
+      assert.equal(readFileSync(file, "utf8"), interior);
+    }));
+});
+
+describe("rho check error tally", () => {
+  it("a failed check closes with a per-file tally", () =>
+    inScratch((dir) => {
+      const file = join(dir, "errs.rho");
+      writeFileSync(file, 'fn main() -> i32 {\n  let x: i32 = "s";\n  let y: bool = 3;\n  0\n}\n');
+      const result = rho("check", file);
+      assert.equal(result.status, 1);
+      assert.ok(result.stderr.includes("2 errors in 1 file:\n  " + file + ": 2\n"), result.stderr);
+    }));
+
+  it("the tally lists every erroring file in first-appearance order", () =>
+    inScratch((dir) => {
+      // The root carries one error, its import two: the diagnostics — and so
+      // the tally — run root first, import second.
+      writeFileSync(
+        join(dir, "main.rho"),
+        'import "helper.rho";\n\nfn main() -> i32 {\n  let bad: bool = 5;\n  helper::f(1)\n}\n',
+      );
+      writeFileSync(join(dir, "helper.rho"), 'pub fn f(x: i32) -> i32 {\n  let s: string = 3;\n  x + "no"\n}\n');
+      const result = rho("check", join(dir, "main.rho"));
+      assert.equal(result.status, 1);
+      assert.ok(
+        result.stderr.endsWith(
+          `3 errors in 2 files:\n  ${join(dir, "main.rho")}: 1\n  ${join(dir, "helper.rho")}: 2\n`,
+        ),
+        result.stderr,
+      );
+    }));
+
+  it("--diagnostics json leaves the tally out", () =>
+    inScratch((dir) => {
+      const file = join(dir, "errs.rho");
+      writeFileSync(file, 'fn main() -> i32 {\n  let x: i32 = "s";\n  0\n}\n');
+      const result = rho("check", "--diagnostics", "json", file);
+      assert.equal(result.status, 1);
+      assert.doesNotMatch(result.stderr, /errors? in \d+ files?/);
+      const parsed = JSON.parse(result.stdout);
+      assert.equal(parsed.length, 1);
+      assert.equal(parsed[0].code, "E0200");
+    }));
+
+  it("a passing check prints no tally", () =>
+    inScratch((dir) => {
+      const file = join(dir, "fine.rho");
+      writeFileSync(file, "fn main() -> i32 {\n  0\n}\n");
+      const result = rho("check", file);
+      assert.equal(result.status, 0);
+      assert.equal(result.stderr, "");
+      assert.equal(result.stdout, file + ": ok\n");
+    }));
+});
+
+describe("the scaffold's smoke test and README", () => {
+  it("a fresh scaffold's rho test passes out of the box and the README names the project", () =>
+    inScratch((dir) => {
+      const init = rhoIn(dir, "init", "boxed");
+      assert.equal(init.status, 0, init.stderr);
+      const project = join(dir, "boxed");
+
+      // The smoke test: green the moment the project exists.
+      const test = rhoIn(project, "test");
+      assert.equal(test.status, 0, test.stdout + test.stderr);
+      assert.equal(test.stdout, "✔ smoke — the scaffold compiles and runs\n1 passed, 0 failed\n");
+
+      // The smoke test is formatter-clean and byte-pinned.
+      assert.equal(rhoIn(project, "fmt", "--check", "src").status, 0);
+      assert.equal(
+        readFileSync(join(project, "src", "main.test.rho"), "utf8"),
+        "// title: smoke — the scaffold compiles and runs\n// expect: 0\n\nfn main() -> i32 {\n  0\n}\n",
+      );
+
+      // The README names the project and the commands.
+      const readme = readFileSync(join(project, "README.md"), "utf8");
+      assert.ok(readme.startsWith("# boxed\n"), readme);
+      for (const verb of ["rho run", "rho test", "rho check", "rho fmt", "rho build", "rho package"]) {
+        assert.ok(readme.includes(`\`${verb}\``), `README should name '${verb}'`);
+      }
+
+      // The smoke test rides in no archive: packaging ships reachable sources only.
+      const packed = rhoIn(project, "package");
+      assert.equal(packed.status, 0, packed.stderr);
+      assert.match(packed.stdout, /\(3 entries, \d+ bytes\)\n$/);
+    }));
+
+  it("--force adds the missing scaffold files and keeps the visitor's", () =>
+    inScratch((dir) => {
+      const project = join(dir, "keeper");
+      mkdirSync(project, { recursive: true });
+      writeFileSync(join(project, "README.md"), "mine.\n");
+      const forced = rhoIn(dir, "init", "keeper", "--force");
+      assert.equal(forced.status, 0, forced.stderr);
+      assert.match(forced.stdout, /kept .*README\.md/);
+      assert.match(forced.stdout, /created .*src[/\\]main\.test\.rho/);
+      assert.equal(readFileSync(join(project, "README.md"), "utf8"), "mine.\n");
+    }));
+});
+
+describe("help names the new verbs", () => {
+  it("the usage block and footnotes carry --filter, -q and --diff", () => {
+    const help = rho("--help");
+    assert.ok(help.stdout.includes("rho test [paths...] [--list] [--filter S] [-q] [--wasmtime]"), help.stdout);
+    assert.ok(help.stdout.includes("rho fmt [paths...] [--check] [--diff]"), help.stdout);
+    assert.match(help.stdout, /--filter S \(repeatable\) keeps the tests whose name/);
+    assert.match(help.stdout, /a filter matching nothing is an error naming it, never an empty pass/);
+    assert.match(help.stdout, /-q\/--quiet drops the passing lines/);
+    assert.match(help.stdout, /--diff prints what would change as a unified diff/);
+    assert.match(help.stdout, /combined, --check --diff keeps the check summary on stdout/);
+    assert.match(help.stdout, /A failed rho check also closes with a per-file error tally on stderr/);
+  });
+});

@@ -147,9 +147,15 @@ export function scanBodyCalls(body: Uint8Array): number[] {
         }
         case OP_PREFIX_0FD: {
           // The SIMD space: sub-opcode u32, then the instruction's own
-          // immediates. Loads/stores take a memarg; the lane instructions
-          // (27..34) take one lane-index u32; v128.const (12) carries 16
-          // bytes; everything else the emitter writes is immediate-free.
+          // immediates. Loads/stores (0/11) take a memarg; the lane
+          // instructions (21..34, the extract/replace family) take one
+          // lane-index u32; everything else the emitter writes is
+          // immediate-free. The emitter never writes v128.const (12) or
+          // i8x16.shuffle (13) — its whole 0xFD vocabulary is pinned by
+          // scan.test.ts's emitted-body sweep, and if it ever did, this
+          // walk would mis-decode and the structural checksum below would
+          // throw (removed 2026-12-18 as cov4's dead-code list asked, with
+          // that sweep as the guard).
           const [sub, next] = readU32(b, pc);
           pc = next;
           if (sub === 0 || sub === 11) {
@@ -159,10 +165,6 @@ export function scanBodyCalls(body: Uint8Array): number[] {
           } else if (sub >= 21 && sub <= 34) {
             const [, afterLane] = readU32(b, pc);
             pc = afterLane;
-          } else if (sub === 12) {
-            pc += 16;
-          } else if (sub === 13) {
-            pc += 16; // i8x16.shuffle's lane mask
           }
           break;
         }
