@@ -385,6 +385,11 @@ export type {
   ResolvedBuiltinConstructor,
   ResolvedBuiltinMethod,
 } from "@play-rho/compiler/builtins-doc";
+// The one doc-text renderer (the compiler's `doc-text` subpath, the same
+// module `rho doc` and the website render from): a doc-comment run's `# `
+// sections and fenced rho blocks become markdown for hovers and
+// completions.
+import { renderDocMarkdown } from "@play-rho/compiler/doc-text";
 import {
   RHO_BUILTIN_TYPES,
   RHO_BUILTIN_FUNCTIONS,
@@ -869,6 +874,19 @@ export function rhoMarkdown(code: string, extraDoc?: string): MarkupContent {
     kind: "markdown",
     value: extraDoc !== undefined ? `${block}\n\n${extraDoc}` : block,
   };
+}
+
+/**
+ * A doc-comment run as hover/completion markdown: the summary verbatim,
+ * each `# Named` section under a bold heading, fenced rho blocks kept as
+ * fenced blocks — the shared doc-text conventions, so an editor shows the
+ * same structure `rho doc` and the site pages render. Undefined passes
+ * through; a run with no renderable text does too.
+ */
+function docMarkdown(docText: string | undefined): string | undefined {
+  if (docText === undefined || docText.trim() === "") return undefined;
+  const rendered = renderDocMarkdown(docText, (title) => `**${title}**`);
+  return rendered === "" ? undefined : rendered;
 }
 
 // ---------------------------------------------------------------------------
@@ -2183,11 +2201,12 @@ function structFieldItems(
       decl === ownDecl && authoredField !== undefined
         ? docCommentAbove(doc, authoredField.nameSpan)
         : undefined;
+    const fieldDoc = docMarkdown(docComment);
     items.push({
       label: fieldName,
       kind: CompletionItemKind.Field,
       detail,
-      ...(docComment !== undefined ? { documentation: docComment } : {}),
+      ...(fieldDoc !== undefined ? { documentation: { kind: "markdown" as const, value: fieldDoc } } : {}),
     });
   }
   return items;
@@ -2435,7 +2454,10 @@ export function hoverAt(doc: AnalysisDoc, position: LspPosition): Hover | null {
   // Fallback to top-level declarations, enum variants, and primitive/builtin types.
   const fnDecl = findFnDecl(doc.module, word);
   if (fnDecl !== undefined) {
-    return { contents: rhoMarkdown(fnHoverLines(fnDecl.name, fnDecl, doc.analysis)), range };
+    return {
+      contents: rhoMarkdown(fnHoverLines(fnDecl.name, fnDecl, doc.analysis), docMarkdown(docCommentAbove(doc, fnDecl.nameSpan))),
+      range,
+    };
   }
 
   // An extern declaration hovers like the function it is: the signature plus
@@ -2806,7 +2828,7 @@ function methodHoverOf(
       const method = item.methods.find((candidate) => candidate.name === methodName);
       if (method === undefined) continue;
       return {
-        contents: rhoMarkdown(fnHoverLines(method.name, method, doc.analysis), docCommentAbove(doc, method.nameSpan)),
+        contents: rhoMarkdown(fnHoverLines(method.name, method, doc.analysis), docMarkdown(docCommentAbove(doc, method.nameSpan))),
         range,
       };
     }
@@ -4703,9 +4725,10 @@ function signaturesOfName(doc: AnalysisDoc, name: string): SignatureInformation[
   if (overloadSet !== undefined && overloadSet.length > 0) {
     const decl = findFnDecl(doc.module, name);
     const isPub = decl?.isPub ?? false;
+    const setDoc = decl !== undefined ? docMarkdown(docCommentAbove(doc, decl.nameSpan)) : undefined;
     return overloadSet.map((sig) => {
       const built = labelFromCheckerSig(name, { ...sig, name }, isPub);
-      return signatureOf(built.label, built.params);
+      return signatureOf(built.label, built.params, setDoc);
     });
   }
   const resolved = doc.analysis?.functions.get(name);
@@ -4715,7 +4738,7 @@ function signaturesOfName(doc: AnalysisDoc, name: string): SignatureInformation[
       resolved !== undefined
         ? labelFromCheckerSig(name, { ...resolved, name }, decl.isPub)
         : labelFromAstParams(`${decl.isPub ? "pub " : ""}fn ${name}(`, decl.params, decl.returnType);
-    return [signatureOf(built.label, built.params)];
+    return [signatureOf(built.label, built.params, docMarkdown(docCommentAbove(doc, decl.nameSpan)))];
   }
   const extern = findExternDecl(doc.module, name);
   if (extern !== undefined) {

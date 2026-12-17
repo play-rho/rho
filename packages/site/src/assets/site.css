@@ -3768,6 +3768,52 @@ body:has(.pg-main) .pg-side .panel > :last-child {
   margin-top: 8px;
 }
 
+/* A doc run's `# Named` section: a small-caps sub-heading under the item's
+   prose — clear hierarchy without competing with the page's real headings.
+   On the unit pages the tag is h2/h3; on the api reference page's table
+   cells it is a span, so the outline stays the table's. */
+.api-doc-sec {
+  display: block;
+  margin: 14px 0 0;
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--faint);
+}
+
+.api-doc-sec + .api-doc {
+  margin-top: 6px;
+}
+
+/* A doc run's fenced rho block: the code blocks' own panel (the .code
+   styling), set off from the prose and carrying the copy affordance. */
+figure.api-doc-code {
+  position: relative;
+  margin: 10px 0 0;
+  max-width: 52em;
+}
+
+figure.api-doc-code pre.code {
+  margin: 0;
+  padding: 10px 12px;
+  font-size: 0.85rem;
+  line-height: 1.5;
+  overflow-x: auto;
+}
+
+figure.api-doc-code .api-doc-copy {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  opacity: 0.55;
+}
+
+figure.api-doc-code:hover .api-doc-copy,
+figure.api-doc-code .api-doc-copy:focus-visible {
+  opacity: 1;
+}
+
 .api-doc code,
 .api-mem-doc code {
   white-space: normal;

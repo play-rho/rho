@@ -110,6 +110,42 @@ describe("built website", () => {
     }
   });
 
+  it("the migrated units' pages carry the module doc intro, the doc sections and the doc code blocks", () => {
+    // The docverb convention: a unit's top-of-file `///` run is the module's
+    // description, `# Named` lines inside any run are sections, and a fenced
+    // rho block is a code example. The three exemplar units (fmt, json,
+    // math) exercise the whole shape on their generated pages: the intro
+    // section ahead of Functions, sub-headings for the sections, and the
+    // highlighted code figures with their copy buttons.
+    for (const unit of ["fmt", "json", "math"]) {
+      const html = readFileSync(join(DIST, "std", unit, "index.html"), "utf8");
+      assert.ok(html.includes('id="module"'), `std/${unit}'s page has no module intro section`);
+      assert.ok(
+        html.includes('data-i18n="std-unit.module"'),
+        `std/${unit}'s intro section lacks its bilingual chrome label`,
+      );
+      assert.ok(html.includes('class="api-doc-sec"'), `std/${unit}'s page renders no doc section headings`);
+      assert.ok(html.includes("figure class=\"api-doc-code\""), `std/${unit}'s page renders no doc code blocks`);
+      assert.ok(html.includes("api-doc-copy"), `std/${unit}'s doc code blocks have no copy affordance`);
+    }
+    // The intro is the unit's module doc: math's first line is its tagline.
+    const math = readFileSync(join(DIST, "std", "math", "index.html"), "utf8");
+    assert.ok(
+      math.includes("floating-point functions, written in rho with NO wasm intrinsics"),
+      "std/math's intro does not carry the module doc's first line",
+    );
+    // A fmt example block shows the pinned output comment (the doc-examples
+    // law pins the run itself; the page shows the same text).
+    const fmt = readFileSync(join(DIST, "std", "fmt", "index.html"), "utf8");
+    assert.ok(fmt.includes("expect-print: -00007"), "std/fmt's example block lost its pinned output");
+    // The api reference page renders the doc sections inside its table
+    // cells — as styled spans, never heading tags (the outline stays the
+    // table's).
+    const api = readFileSync(join(DIST, "api/index.html"), "utf8");
+    assert.ok(api.includes('class="api-doc-sec"'), "the api page renders no doc sections");
+    assert.ok(!/<h[1-6] class="api-doc-sec"/.test(api), "the api page's table cells must not emit heading tags");
+  });
+
   it("every runnable code card links the playground, and every link round-trips its card's source", () => {
     // The SITECODE law: a rho code card's bar carries a build-time
     // "Run in playground" link whose `?code=` query decodes back to exactly
@@ -656,17 +692,34 @@ describe("built website", () => {
         `example '${example.file}' has no Chinese title to switch to`,
       );
     }
+    // The same parse prepare.mjs's unitTaglineOf runs: the tagline is the
+    // first tagline-shaped line in the file's top region — the classic
+    // `// <unit> — ...` header line, or the docverb module doc run's
+    // `/// <unit> — ...` first line (a `// version:` line carries no
+    // em-dash and never matches).
     const taglineOf = (unit) => {
       const lines = readFileSync(join(SITE, "..", "..", "std", `${unit}.rho`), "utf8").split("\n");
-      const header = /^\/\/ (.+?) — (.+)$/.exec(lines[0] ?? "");
+      let at = -1;
+      let opener = "//";
+      for (let i = 0; i < Math.min(lines.length, 8); i++) {
+        const candidate = /^\/\/\/? (.+?) — (.+)$/.exec(lines[i] ?? "");
+        if (candidate !== null) {
+          at = i;
+          opener = lines[i].startsWith("///") ? "///" : "//";
+          break;
+        }
+      }
+      if (at === -1) return undefined;
+      const header = /^\/\/\/? (.+?) — (.+)$/.exec(lines[at]);
       if (header === null || header[1] !== unit) return undefined;
+      const prefix = `${opener} `;
       let tagline = header[2];
       for (
-        let j = 1;
-        j < 3 && j < lines.length && lines[j].startsWith("// ") && !/[.!?]["']?$/.test(tagline);
+        let j = at + 1;
+        j < at + 3 && j < lines.length && lines[j].startsWith(prefix) && !/[.!?]["']?$/.test(tagline);
         j++
       ) {
-        tagline += ` ${lines[j].slice(3).trim()}`;
+        tagline += ` ${lines[j].slice(prefix.length).trim()}`;
       }
       if (!/[.!?]["']?$/.test(tagline)) {
         const cut = tagline.search(/[.!?]["']?\s/);
@@ -676,7 +729,7 @@ describe("built website", () => {
     };
     for (const unit of STD_UNITS) {
       const parsed = taglineOf(unit);
-      assert.ok(parsed !== undefined, `std/${unit}.rho lost its '// <unit> — …' tagline header`);
+      assert.ok(parsed !== undefined, `std/${unit}.rho lost its '// <unit> — …' (or '/// <unit> — …') tagline header`);
       assert.equal(
         STD_COPY.en[`std.unit.${unit}`],
         parsed,
@@ -2376,13 +2429,13 @@ describe("website in a real browser", () => {
         "the parse entry carries its doc comment",
       );
       // The sticky TOC anchors at the sections the page carries (json has
-      // functions and types, no impls; the source panel is always there),
-      // and its second level links every documented item on the page, in
-      // the order the sections render them.
+      // the module doc intro, then functions and types, no impls; the
+      // source panel is always there), and its second level links every
+      // documented item on the page, in the order the sections render them.
       const tocHrefs = await page.evaluate(
         "[...document.querySelectorAll('.std-unit-toc .toc-group > a')].map((a) => a.getAttribute('href'))",
       );
-      assert.deepEqual(tocHrefs, ["#functions", "#types", "#source"]);
+      assert.deepEqual(tocHrefs, ["#module", "#functions", "#types", "#source"]);
       const tocItemHrefs = await page.evaluate(
         "[...document.querySelectorAll('.std-unit-toc .toc-items a')].map((a) => a.getAttribute('href'))",
       );
@@ -2405,9 +2458,12 @@ describe("website in a real browser", () => {
       // real source — the exact text the reference was generated from.
       assert.equal(await page.evaluate("document.querySelector('.std-src').open"), false);
       await page.evaluate("document.querySelector('.std-src').setAttribute('open', '')");
+      // json's source opens with the docverb shape: the version line, then
+      // the module doc run (a classic unit still opens with its `//`
+      // header — the panel shows whichever the source carries).
       assert.match(
-        await page.evaluate("document.querySelector('.std-src-code code').textContent.slice(0, 60)"),
-        /^\/\/ json — a JSON parser/,
+        await page.evaluate("document.querySelector('.std-src-code code').textContent.slice(0, 120)"),
+        /^\/\/ version: 1\.0\.0\n\/\/\/ json — a JSON parser/,
         "the opened source panel shows the unit's own source",
       );
       // The switch translates the page's frame and labels; the generated

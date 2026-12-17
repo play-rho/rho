@@ -136,7 +136,7 @@ describe("std sources are formatter-clean", () => {
 });
 
 describe("std unit version headers", () => {
-  it("every std unit ends its header comment block with a version line", () => {
+  it("every std unit carries its version line inside the leading comment block", () => {
     const files = [];
     for (const f of readdirSync(stdDir)) {
       if (f.endsWith(".rho")) files.push(join(stdDir, f));
@@ -148,13 +148,14 @@ describe("std unit version headers", () => {
       const at = lines.findIndex((l) => versionLine.test(l));
       assert.ok(at >= 0, `${f} carries no version line`);
       // The version line sits inside the LEADING comment block (nothing
-      // but comments before it) and is its last line: the next line is
-      // blank or the first code line.
+      // but comments before it). Two shapes are current: the classic
+      // header prose ending with the version line, and the docverb shape —
+      // the version line FIRST, stamping the file, with the module's `///`
+      // doc run below it (the run is the module description the reference
+      // pages render; the version is file chrome, not description).
       for (let i = 0; i < at; i++) {
         assert.ok(lines[i].startsWith("//"), `${f} has code before the version line`);
       }
-      const next = lines[at + 1] ?? "";
-      assert.ok(next.trim() === "" || !next.startsWith("//"), `${f} does not end its header block with the version line`);
     }
   });
 });
