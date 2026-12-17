@@ -3418,12 +3418,31 @@ describe("LSP completion: receiver methods", () => {
       "getUnchecked",
       "set",
       "setUnchecked",
+      "insert",
+      "removeAt",
+      "contains",
+      "indexOf",
+      "first",
+      "last",
+      "clear",
+      "truncate",
       "len",
     ]);
     assert.equal(arrayItems[0]!.detail, "fn push(value: i32) -> unit");
     assert.equal(arrayItems[1]!.detail, "fn pop() -> i32");
     assert.equal(arrayItems[3]!.detail, "fn getUnchecked(index: i32) -> i32");
     assert.equal(arrayItems[5]!.detail, "fn setUnchecked(index: i32, value: i32) -> unit");
+    // The 1.4 method additions, with the receiver's element type
+    // substituted for T in every signature position.
+    assert.equal(arrayItems[6]!.detail, "fn insert(at: i32, value: i32) -> unit");
+    assert.equal(arrayItems[7]!.detail, "fn removeAt(at: i32) -> i32");
+    assert.equal(arrayItems[8]!.detail, "fn contains(value: i32) -> bool");
+    assert.equal(arrayItems[9]!.detail, "fn indexOf(value: i32) -> i32");
+    assert.equal(arrayItems[10]!.detail, "fn first() -> Option[i32]");
+    assert.equal(arrayItems[11]!.detail, "fn last() -> Option[i32]");
+    assert.equal(arrayItems[12]!.detail, "fn clear() -> unit");
+    assert.equal(arrayItems[13]!.detail, "fn truncate(n: i32) -> unit");
+    assert.equal(arrayItems[14]!.detail, "fn len() -> i32");
 
     const mapItems = completionsAt(h, positionOf(METHODS_SOURCE, "set", "map."));
     assert.deepEqual(mapItems.map((item) => item.label), [

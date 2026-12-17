@@ -1,6 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { compile, format, formatResult, parse, scanComments } from "../src/index.js";
+import { FORMAT_WIDTH } from "../src/format.js";
 
 // A compiled module with a `main` imports `proc_exit` for its generated
 // `_start` wrapper; these tests call `main` directly, so the shim never runs.
@@ -927,9 +928,12 @@ describe("format: declarations and expression shapes not exercised elsewhere", (
   });
 
   it("keeps else-if chains, field accesses, casts and the try operator one-line where due", () => {
+    // The if chain was written on one line and fits, so the single-line
+    // preservation law keeps it on one line (the fn body block keeps its
+    // own multi-line law).
     assertWellFormatted(
       "fn main() -> i32 { if true { 1 } else if false { 2 } else { 3 } }\n",
-      "fn main() -> i32 {\n  if true {\n    1\n  } else if false {\n    2\n  } else {\n    3\n  }\n}\n",
+      "fn main() -> i32 {\n  if true { 1 } else if false { 2 } else { 3 }\n}\n",
     );
     assertWellFormatted(
       "struct S { x: i32 }\nfn main() -> i64 { let s = S { x: 1 }; return s.x as i64; }\n",
@@ -1499,5 +1503,168 @@ fn main() -> i32 {
     assert.equal(fromOut.live, fromSrc.live);
     assert.equal(fromOut.value, 5470);
     assert.equal(fromOut.live, 0);
+  });
+});
+
+describe("formatter: control characters print as escapes", () => {
+  // The printer law: a character or string literal holding a C0 control
+  // prints the escape spelling the lexer accepts, never the raw byte. A
+  // raw byte would turn the formatted file into binary data for every tool
+  // downstream (`grep` calls it binary, diffs show `^@`).
+
+  it("keeps the documented `\\0`, `\\n`, `\\r`, `\\t` spellings spelled", () => {
+    assertWellFormatted(
+      "fn f() -> char {\n  '\\0'\n}\nfn g() -> char {\n  '\\n'\n}\n",
+      "fn f() -> char {\n  '\\0'\n}\n\nfn g() -> char {\n  '\\n'\n}\n",
+    );
+    assertWellFormatted(
+      "fn main() -> i32 {\n  let s = \"a\\0b\\t\\r\\n\";\n  s.len()\n}\n",
+      "fn main() -> i32 {\n  let s = \"a\\0b\\t\\r\\n\";\n  s.len()\n}\n",
+    );
+  });
+
+  it("spells every raw C0 byte in a character literal, class by class", () => {
+    // NUL, BEL, VT, FF, ESC and the rest of the C0 range: each raw byte
+    // rewrites to the general `\u{...}` escape (lowercase hex, minimal
+    // digits), so the output holds no raw control byte at all.
+    const classes: Array<[number, string]> = [
+      [0x00, "'\\0'"],
+      [0x07, "'\\u{7}'"],
+      [0x0b, "'\\u{b}'"],
+      [0x0c, "'\\u{c}'"],
+      [0x01, "'\\u{1}'"],
+      [0x08, "'\\u{8}'"],
+      [0x0e, "'\\u{e}'"],
+      [0x1f, "'\\u{1f}'"],
+    ];
+    for (const [cp, spelling] of classes) {
+      const src = `fn f() -> char {\n  '${String.fromCodePoint(cp)}'\n}\n`;
+      assertWellFormatted(src, `fn f() -> char {\n  ${spelling}\n}\n`);
+    }
+  });
+
+  it("spells raw C0 bytes in string literals too", () => {
+    const src = `fn main() -> i32 {\n  let s = "a${String.fromCodePoint(0x07)}b${String.fromCodePoint(0x0b)}${String.fromCodePoint(0x0c)}";\n  s.len()\n}\n`;
+    assertWellFormatted(
+      src,
+      "fn main() -> i32 {\n  let s = \"a\\u{7}b\\u{b}\\u{c}\";\n  s.len()\n}\n",
+    );
+  });
+
+  it("a formatted file is text to grep: no raw C0 byte survives the printer", () => {
+    let chars = "";
+    for (let cp = 0; cp < 0x20; cp++) {
+      if (cp !== 0x09 && cp !== 0x0a && cp !== 0x0d) chars += String.fromCodePoint(cp);
+    }
+    const src = `fn main() -> i32 {\n  let s = "${chars}";\n  let c = '${String.fromCodePoint(0x1b)}';\n  s.len() + c as i32\n}\n`;
+    const out = format(src);
+    assert.ok(
+      !/[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(out),
+      "the formatted text must hold no raw C0 byte",
+    );
+    assertWellFormatted(
+      src,
+      'fn main() -> i32 {\n  let s = "\\0\\u{1}\\u{2}\\u{3}\\u{4}\\u{5}\\u{6}\\u{7}\\u{8}\\u{b}\\u{c}\\u{e}\\u{f}\\u{10}\\u{11}\\u{12}\\u{13}\\u{14}\\u{15}\\u{16}\\u{17}\\u{18}\\u{19}\\u{1a}\\u{1b}\\u{1c}\\u{1d}\\u{1e}\\u{1f}";\n  let c = \'\\u{1b}\';\n  s.len() + c as i32\n}\n',
+    );
+  });
+
+  it("round-trips: parse, print, parse gives the same AST for control literals", () => {
+    const src = `fn main() -> i32 {
+  let cs: Array[char] = ['${String.fromCodePoint(0x00)}', '${String.fromCodePoint(0x07)}', '\\n', '${String.fromCodePoint(0x1f)}'];
+  match cs[0] {
+    '${String.fromCodePoint(0x00)}' => 1,
+    _ => 0,
+  }
+}
+`;
+    // assertWellFormatted checks AST equality (modulo spans), idempotence
+    // and comment keeping; the literal spellings change, the values do not.
+    assertWellFormatted(
+      src,
+      "fn main() -> i32 {\n  let cs: Array[char] = ['\\0', '\\u{7}', '\\n', '\\u{1f}'];\n  match cs[0] {\n    '\\0' => 1,\n    _ => 0,\n  }\n}\n",
+    );
+  });
+
+  it("keeps printable non-controls raw: DEL, the space, and astral scalars", () => {
+    // The law is about C0 bytes that make a file binary to grep; DEL (U+007F)
+    // and every printable code point print as themselves, as before.
+    assertWellFormatted(
+      "fn f() -> char {\n  '\u{7f}'\n}\n",
+      "fn f() -> char {\n  '\u{7f}'\n}\n",
+    );
+    assertWellFormatted(
+      "fn f() -> char {\n  '\u{1d54f}'\n}\n",
+      "fn f() -> char {\n  '\u{1d54f}'\n}\n",
+    );
+  });
+});
+
+describe("formatter: single-line if preservation", () => {
+  // The law, both directions: an if-expression chain written on one line
+  // stays on one line when it fits the width budget; a chain written across
+  // lines is never merged into one. fmt∘fmt is idempotent both ways.
+
+  it("keeps a written one-line if in a binding on one line", () => {
+    // The showcase survey's repro: a 44-char binding reflowed to five
+    // lines at every width, forcing helpers into formatter-clean code.
+    assertWellFormatted(
+      "fn f(seg: i32) -> i32 {\n  let i0 = if seg == 0 { 0 } else { seg - 1 };\n  i0\n}\n",
+      "fn f(seg: i32) -> i32 {\n  let i0 = if seg == 0 { 0 } else { seg - 1 };\n  i0\n}\n",
+    );
+  });
+
+  it("keeps written one-line else-if chains and guard shapes on one line", () => {
+    assertWellFormatted(
+      "fn f(c: bool, d: bool) -> i32 {\n  let x = if c { 1 } else if d { 2 } else { 3 };\n  let y = if let Some(v) = opt() { v } else { 0 };\n  x + y\n}\n",
+      "fn f(c: bool, d: bool) -> i32 {\n  let x = if c { 1 } else if d { 2 } else { 3 };\n  let y = if let Some(v) = opt() { v } else { 0 };\n  x + y\n}\n",
+    );
+  });
+
+  it("never merges a multi-line if into one line", () => {
+    assertWellFormatted(
+      "fn f(seg: i32) -> i32 {\n  let i0 = if seg == 0 {\n    0\n  } else {\n    seg - 1\n  };\n  i0\n}\n",
+      "fn f(seg: i32) -> i32 {\n  let i0 = if seg == 0 {\n    0\n  } else {\n    seg - 1\n  };\n  i0\n}\n",
+    );
+    // A chain written multi-line only in part stays multi-line as a whole.
+    assertWellFormatted(
+      "fn f(c: bool, d: bool) -> i32 {\n  let x = if c { 1 } else if d {\n    2\n  } else { 3 };\n  x\n}\n",
+      "fn f(c: bool, d: bool) -> i32 {\n  let x = if c {\n    1\n  } else if d {\n    2\n  } else {\n    3\n  };\n  x\n}\n",
+    );
+  });
+
+  it("breaks a written one-line if at the branches when it misses the width", () => {
+    const head = "fn f(seg: i32, someLongParameterName____________: i32) -> i32 {\n";
+    const oneLine =
+      "  let i0 = if seg == 0 { someLongParameterName____________ + anotherOperandName_____________ * 100000 } else { seg - 1 };\n";
+    // The whole logical line misses the print width, so the preservation
+    // law hands the chain to the branches law.
+    assert.ok(oneLine.trimEnd().length > FORMAT_WIDTH, "the test line must miss the width");
+    const src = `${head}${oneLine}  i0\n}\n`;
+    const expected = `${head}  let i0 = if seg == 0 {\n    someLongParameterName____________ + anotherOperandName_____________ * 100000\n  } else {\n    seg - 1\n  };\n  i0\n}\n`;
+    assertWellFormatted(src, expected);
+  });
+
+  it("keeps a comment inside a written one-line if by placing it in the broken form", () => {
+    // The single-line law never costs a comment: a comment inside the
+    // braces cannot ride a one-line block, so the branches law applies and
+    // the comment places on its own line.
+    const src = "fn f(c: bool) -> i32 {\n  let x = if c { 1 /* why */ } else { 2 };\n  x\n}\n";
+    const result = formatResult(src);
+    assert.deepEqual(result.diagnostics, []);
+    assert.equal(result.unplacedComments, 0);
+    assert.ok(result.text.includes("/* why */"), "the comment must survive");
+    assert.ok(!result.text.includes("{ 1 /* why */ }"), "the one-line form must not swallow it");
+    assert.equal(format(result.text), result.text, "fmt∘fmt idempotent");
+  });
+
+  it("keeps single-line ifs flat inside call arguments and struct literals", () => {
+    assertWellFormatted(
+      "fn f(c: bool) -> i32 {\n  let s = Point { x: if c { 1 } else { 2 }, y: 0 };\n  use(s)\n}\n",
+      "fn f(c: bool) -> i32 {\n  let s = Point { x: if c { 1 } else { 2 }, y: 0 };\n  use(s)\n}\n",
+    );
+    assertWellFormatted(
+      "fn f(c: bool) -> i32 {\n  let v = pick(if c { 1 } else { 2 }, 3);\n  v\n}\n",
+      "fn f(c: bool) -> i32 {\n  let v = pick(if c { 1 } else { 2 }, 3);\n  v\n}\n",
+    );
   });
 });

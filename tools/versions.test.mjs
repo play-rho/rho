@@ -161,14 +161,23 @@ describe("release metadata", () => {
  * later change they carried was docs-only, formatter layout, or a
  * behavior-identical rewrite (the bit-intrinsics spelling entry pins its
  * own law: "Digests, streams and generated files are pinned unchanged").
- * text 1.4.0 covers the Latin-1 case-range addition (bfb40969); the bare
+ * text 1.4.0 covered the Latin-1 case-range addition (bfb40969); the bare
  * Some/None spelling restore (de0cca71) is internal spelling, not surface.
+ * text 1.5.0 is the showcase-survey row-7 landing: the ASCII predicates
+ * (isAsciiDigit/isAsciiHex/isAsciiWhitespace) take `char` where they took
+ * i32 — a signature break, riding the minor pre-publication — with
+ * isAsciiAlpha added in the same window (std/hex::digitVal keeps its i32
+ * code spelling: a decimal-value lookup, not a predicate).
+ * fmt 1.2.0 is the survey row-8 landing: `fixed(v, decimals)`, the
+ * emitter's fixed-decimal form with the -0 snap, added over the exact
+ * fixed path (additive; f64's toFixed bit-for-bit law untouched).
  * video 1.1.0 is the changelog-recorded y4m writer bump ("The unit moves
  * to 1.1.0."); geom and svg landed at 1.0.0 (cf76b528) and took their
  * first minors when the round-2 lane joined the arcs to the svg subset and
  * the stroking surface to both units; regex landed today at 1.0.0.
  */
 const STD_UNIT_VERSIONS = {
+  arrays: ["1.0.0", "landed today (the array-surface lane): concat/slice/copyOf moved here from std/sort plus repeat/range/joinChars; the sort spellings delegate"],
   audio: ["1.0.1", "patch: resample i32-wrap guard (c16b80dc)"],
   base64: ["1.0.1", "patch: canonical trailing-bit rejection was dead code (785a09f3)"],
   bench: ["1.0.0", "docs-only since 628eba0e"],
@@ -182,7 +191,9 @@ const STD_UNIT_VERSIONS = {
   csv: ["1.0.0", "docs/layout/showcase only"],
   deque: ["1.0.0", "docs + output-identical dogfood only"],
   dsp: ["1.0.0", "comment-only + bit-exact SIMD audit"],
-  fmt: ["1.1.0", "docs-only since 8ac46119 (spec-idiom docs)"],
+  fmt: ["1.2.0", "minor: fixed() added, the emitter's fixed-decimal form with the -0 snap"],
+  font: ["1.0.0", "fresh unit (the stdfont lane); nothing after"],
+  iter: ["1.0.0", "landed today (the array-surface lane): the eager Array[T] combinators (map/filter/fold/sum/maxBy/minBy/count/any/all/position/take/drop/reverse/forEach)"],
   geom: ["1.1.0", "minor: strokeOutline/strokePath + LineCap/LineJoin landed after 1.0.0 (the geom round-2 lane)"],
   hash: ["1.1.0", "minor: crc64/siphash24 added after 1.0.0 (79daf8bf)"],
   hex: ["1.1.0", "docs + lint wiring only since bc6a6a14"],
@@ -199,10 +210,10 @@ const STD_UNIT_VERSIONS = {
   random: ["1.1.0", "set by the distributions lane (bfb40969); docs/exact spelling after"],
   regex: ["1.0.0", "landed today; nothing after"],
   simd: ["1.0.0", "fresh unit (2ebf38d9); nothing after"],
-  sort: ["1.2.0", "internal prealloc adoption only since 1b7c0746"],
+  sort: ["1.3.0", "minor: concat/slice/copyOf moved to std/arrays, the three sort:: spellings remain as delegating aliases (no signature changed)"],
   svg: ["1.1.0", "minor: A/a arcs joined the subset, strokePath/SvgStroke/pathStrokes/Subpaths landed after 1.0.0 (the geom round-2 lane)"],
   test: ["1.0.0", "docs + output-identical dogfood only"],
-  text: ["1.4.0", "Latin-1 case range was 1.4.0 (bfb40969); bare-ctor restore is internal"],
+  text: ["1.5.0", "break->minor: the ASCII predicates take char (was i32); isAsciiAlpha added"],
   time: ["1.1.0", "break->minor: wholeSeconds removed (1201868f)"],
   video: ["1.1.0", "changelog-recorded y4m bump; nothing after (20fdb486)"],
   wav: ["1.0.0", "output-identical dogfood + docs only"],

@@ -64,6 +64,7 @@ export const STD_COPY: Copy = {
     "std.unit.bytesio": "little- and big-endian binary readers and writers over `Bytes`, written in rho.",
     "std.unit.checked":
       "Option-returning integer arithmetic for i32 and i64, the \"explicit overflow forms\" of the language plan, next to the language's silent wrap.",
+    "std.unit.arrays": "array construction and combination helpers, written in rho.",
     "std.unit.audio": "mixing, gain, metering, resampling, structure, tone generation and effects over f32 clips, written in rho on top of std/wav and std/dsp.",
     "std.unit.clock":
       "the host clock, read through externs: monotonic instants for measuring spans, the wall epoch for stamping moments, and the RFC 3339 stamp of now, plugged in above std/time exactly as its header promised.",
@@ -71,6 +72,7 @@ export const STD_COPY: Copy = {
     "std.unit.deque": "double-ended queue as a ring buffer over an Array, written in rho.",
     "std.unit.dsp": "audio analysis and processing over Array[f64], written in rho on top of std/math's trigonometry.",
     "std.unit.fmt": "the formatting facility: width, precision, alignment, sign control, radix and zero padding, written in rho.",
+        "std.unit.font": "TrueType (sfnt) outline fonts: the table walk, the character map, the quadratic glyph outlines, the metrics and the pair kerning, written in rho on top of std/bytesio's big-endian reads.",
     "std.unit.geom": "2D vector geometry over f64: affine transforms, bezier curves and boxes, adaptive flattening, a scanline polygon fill and polyline stroking onto a std/image Image, written in rho.",
     "std.unit.svg": "SVG path data's fill and stroke halves: the `d` attribute subset walked into std/geom rings and outlines, rasterized onto a std/image Image, written in rho.",
     "std.unit.hash": "FNV-1a (32/64 bit), CRC-32, Adler-32 and XXH64, written in rho.",
@@ -79,6 +81,7 @@ export const STD_COPY: Copy = {
     "std.unit.inflate": "the complete DEFLATE codec, written in rho.",
     "std.unit.case": "the full simple case mappings of Unicode, written in rho.",
     "std.unit.ini": "an INI parser and writers (JSON document, normalized INI), written in rho. The engine demo/initool pinned, promoted unchanged.",
+    "std.unit.iter": "eager combinators over Array[T], written in rho.",
     "std.unit.json": "a JSON parser, serializer and structural equality, written in rho.",
     "std.unit.math": "floating-point functions, written in rho with NO wasm intrinsics: only f64 +, -, *, /, comparisons, and the integer/float casts.",
     "std.unit.nn": "neural-network operators over f32 matrices, written in rho on top of std/math's transcendentals.",
@@ -149,6 +152,7 @@ export const STD_COPY: Copy = {
     "std.unit.bytesio": "架在 `Bytes` 上的小端/大端二进制读取器与写入器，用 rho 写成。",
     "std.unit.checked":
       "为 i32 与 i64 提供 Option 返回的整数算术——语言计划中的“显式溢出形式”，与语言的静默回绕并肩。",
+    "std.unit.arrays": "数组构造与组合辅助函数，用 rho 写成。",
     "std.unit.audio": "架在 std/wav 与 std/dsp 之上的 f32 音频片段混音、增益、电平、重采样、结构、音色生成与效果器，用 rho 写成。",
     "std.unit.bench":
       "架在宿主时钟之上的迷你基准测试台：按批次运行闭包，用 std/clock 的单调时钟给每批计时，给出各批次统计（最小、下位中位数、总计）与 ns/op 形式。",
@@ -158,6 +162,7 @@ export const STD_COPY: Copy = {
     "std.unit.deque": "以 Array 上的环形缓冲实现的双端队列，用 rho 写成。",
     "std.unit.dsp": "架在 std/math 三角函数之上的音频分析与处理，用 rho 写成。",
     "std.unit.fmt": "格式化设施：宽度、精度、对齐、符号控制、进制与补零，用 rho 写成。",
+        "std.unit.font": "TrueType（sfnt）轮廓字体：表目录遍历、字符映射（cmap 两种格式）、二次曲线字形轮廓、度量与成对字距，用 rho 写成。",
     "std.unit.geom": "f64 之上的二维矢量几何：仿射变换、贝塞尔曲线与包围盒、自适应展平、扫描线多边形填充以及折线描边到 std/image 图像上，用 rho 写成。",
     "std.unit.svg": "SVG 路径数据的填充与描边两半：`d` 属性子集走进 std/geom 的环与轮廓，再光栅化到 std/image 图像上，用 rho 写成。",
     "std.unit.hash": "FNV-1a（32/64 位）、CRC-32、Adler-32 与 XXH64，用 rho 写成。",
@@ -166,6 +171,7 @@ export const STD_COPY: Copy = {
     "std.unit.inflate": "完整的 DEFLATE 编解码器，用 rho 写成。",
     "std.unit.case": "Unicode 的完整一对一大小写映射，用 rho 写成。",
     "std.unit.ini": "INI 解析器与多种写出器（JSON 文档、规范化 INI），用 rho 写成。引擎由 demo/initool 钉住后原样晋升。",
+    "std.unit.iter": "Array[T] 之上的急切组合子，用 rho 写成。",
     "std.unit.json": "JSON 解析器、序列化器与结构化相等判断，用 rho 写成。",
     "std.unit.math": "浮点函数，用 rho 写成、不含任何 wasm 内建指令：只有 f64 的加减乘除、比较，以及整数/浮点转换。",
     "std.unit.nn": "架在 std/math 超越函数之上的 f32 矩阵神经网络算子，用 rho 写成。",

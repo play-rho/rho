@@ -102,30 +102,12 @@ fn mk(advHint: f64, strokes: Array[Array[f64]]) -> Glyph {
       i += 2;
     }
   }
-  let adv = if advHint < 0.0 {
-    maxX + rsb()
-  } else {
-    advHint
-  };
-  Glyph { adv: adv, asc: boxAsc(maxY), desc: boxDesc(minY), strokes: strokes }
-}
-
-// The ascent/descent magnitudes from the ink extremes: a glyph that
-// never leaves one side of the baseline reports 0 there.
-fn boxAsc(maxY: f64) -> f64 {
-  if maxY < 0.0 {
-    0.0
-  } else {
-    maxY
-  }
-}
-
-fn boxDesc(minY: f64) -> f64 {
-  if minY > 0.0 {
-    0.0
-  } else {
-    0.0 - minY
-  }
+  let adv = if advHint < 0.0 { maxX + rsb() } else { advHint };
+  // The ascent/descent magnitudes from the ink extremes: a glyph that
+  // never leaves one side of the baseline reports 0 there.
+  let asc = if maxY < 0.0 { 0.0 } else { maxY };
+  let desc = if minY > 0.0 { 0.0 } else { 0.0 - minY };
+  Glyph { adv: adv, asc: asc, desc: desc, strokes: strokes }
 }
 
 /// Shear every stroke of a glyph by ITALIC_SHEAR (x gains k*y) and return
@@ -157,7 +139,9 @@ fn italicize(g: Glyph) -> Glyph {
     }
     out.push(sh);
   }
-  Glyph { adv: maxX + rsb(), asc: boxAsc(maxY), desc: boxDesc(minY), strokes: out }
+  let asc = if maxY < 0.0 { 0.0 } else { maxY };
+  let desc = if minY > 0.0 { 0.0 } else { 0.0 - minY };
+  Glyph { adv: maxX + rsb(), asc: asc, desc: desc, strokes: out }
 }
 
 /// The metrics of `key` as the layout engine sees it. Unknown keys (a

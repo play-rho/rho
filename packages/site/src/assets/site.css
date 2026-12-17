@@ -1178,6 +1178,144 @@ caption {
   font-weight: 600;
 }
 
+/* ---------- 9c. The live bench: rho vs JavaScript, in your browser ---------- */
+
+/* The visitor-run section at the top of the page: controls, the capability
+   line, and a table whose measurement cells fill in as the worker reports.
+   The engine hides the rows a visitor's mode excludes (the SIMD row without
+   SIMD support, or a scalar-only run); idle cells show an em dash, so the
+   section renders honestly without JavaScript too. */
+.live-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 20px;
+  margin: 2px 0 14px;
+}
+
+.live-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.live-variants {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 6px 14px 8px;
+  margin: 0;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.live-variants legend {
+  float: left;
+  padding: 0 6px;
+  font-size: 0.7rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--faint);
+  font-weight: 700;
+}
+
+.live-variants label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.88rem;
+  white-space: nowrap;
+}
+
+.live-variants input:disabled + span {
+  color: var(--muted);
+}
+
+/* The live table: the ratio column is the headline here (the lab table's
+   last-child rule would accent the status column instead), the spread sits
+   under its median in a smaller ink, and the status cell carries the run's
+   phase per row. */
+.live-table td[data-field="ratio"] {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.live-table .live-spread {
+  display: block;
+  color: var(--muted);
+  font-weight: 400;
+  font-size: 0.78rem;
+}
+
+.live-status {
+  font-size: 0.84rem;
+  white-space: normal;
+}
+
+.live-status.is-ok {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.live-status.is-error {
+  color: var(--err);
+  font-weight: 600;
+}
+
+.live-caps {
+  font-family: var(--mono);
+  font-size: 0.82rem;
+}
+
+.live-simd-note {
+  color: var(--err);
+}
+
+/* The method disclosure and the prose section: the methodology the run
+   implements, shipped with the page that runs it. */
+.live-method {
+  margin-top: 18px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--panel);
+  padding: 12px 18px;
+}
+
+.live-method summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.live-method ul {
+  margin: 10px 0 4px;
+  padding-left: 20px;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.live-method li {
+  margin: 6px 0;
+}
+
+.live-prose {
+  margin-top: 18px;
+  max-width: 62em;
+}
+
+.live-prose p {
+  color: var(--muted);
+  font-size: 0.92rem;
+  margin: 12px 0;
+}
+
+.live-prose code {
+  font-size: 0.88em;
+}
+
 /* ---------- 9d. The math showcase: formulas the typesetter drew ---------- */
 
 /* The landing page's showcase section embeds the SVG snippets
@@ -1225,6 +1363,56 @@ caption {
   font-size: 0.78rem;
   color: var(--muted);
   overflow-wrap: anywhere;
+}
+
+/* ---------- 9b2. The design showcase: images imgkit rendered ---------- */
+
+/* The landing page's second showcase section embeds the PNGs
+   showcase/imgkit rendered at build time. The four designs have mixed
+   aspect ratios (a portrait poster, a wide wallpaper, a square, a
+   landscape card), so the grid is a two-column masonry: each card keeps
+   its design's own proportions, the caption names the piece and its
+   canvas size. */
+.design-grid {
+  columns: 2;
+  column-gap: 18px;
+}
+
+.design-card {
+  break-inside: avoid;
+  margin: 0 0 18px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--panel-soft);
+  overflow: hidden;
+}
+
+.design-card-img img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.design-card figcaption {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px 12px;
+  border-top: 1px solid var(--border);
+}
+
+.design-card figcaption code {
+  font-family: var(--mono);
+  font-size: 0.78rem;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.design-card-dim {
+  font-size: 0.72rem;
+  color: var(--muted);
+  white-space: nowrap;
 }
 
 /* ---------- 9c. The benchmarks page: the lab's committed record ---------- */
@@ -1452,6 +1640,100 @@ footer a:hover {
 
 .pg-col > .editor {
   flex: 1 0 auto;
+}
+
+/* ---------- 13a. The playground app frame ---------- */
+
+/* The playground is the one page that owns the viewport: the document is
+   exactly one viewport tall and the page itself never scrolls — the
+   columns fill the frame and scroll inside themselves, the way an IDE or
+   a REPL does. The rules above are the fallback a browser without `:has()`
+   keeps (the page-flow playground); everything in this block is scoped by
+   `body:has(.pg-main)`, which matches the playground route alone. */
+body:has(.pg-main) {
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+/* The topbar stays the fixed chrome it is; the page's main takes the rest
+   of the frame and hands the height down. Its `margin: 0 auto` would
+   opt it out of the flex item's cross-axis stretch (auto margins absorb
+   the stretch), so the width comes back explicitly. The overflow rides on
+   the main as a last net for the no-JS shell (whose noscript line has no
+   flex column to scroll); the hydrated app always fits and never shows
+   it. */
+body:has(.pg-main) main.wrap {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  width: 100%;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+body:has(.pg-main) .pg-main {
+  flex: 1 1 auto;
+  min-height: 0;
+  /* The frame is all around: tighter page padding than the scrolled page. */
+  padding-top: 14px;
+  padding-bottom: 14px;
+}
+
+/* The editor column: the fixed rows (picker, file list, input, actions,
+   status) keep their compact footprints, the editor takes every pixel
+   they leave, and the two output panels give way first — each capped to
+   the space that remains, its body scrolling the overflow in place. On a
+   window too short even for those minimums the column itself scrolls:
+   the one deliberate scrollbar, and it takes a very short window to see. */
+body:has(.pg-main) .pg-col {
+  min-height: 0;
+  overflow-y: auto;
+}
+
+body:has(.pg-main) .pg-col > .editor {
+  flex: 1 1 0;
+  min-height: 140px;
+}
+
+body:has(.pg-main) .pg-col > .panel:not(.pg-stdin) {
+  display: flex;
+  flex-direction: column;
+  flex: 0 1 auto;
+  min-height: 0;
+}
+
+body:has(.pg-main) .pg-col > .panel:not(.pg-stdin) .panel-body {
+  flex: 0 1 auto;
+  min-height: 60px;
+  max-height: none;
+}
+
+/* The side column: the reference panels keep their capped bodies (the
+   outline's and exports' own max-heights stand) and yield when the column
+   runs out of height, each body scrolling in place like the output
+   panels' do. Panel labels never bend. */
+body:has(.pg-main) .pg-side {
+  min-height: 0;
+  overflow-y: auto;
+}
+
+body:has(.pg-main) .panel > .label {
+  flex: none;
+}
+
+body:has(.pg-main) .pg-side .panel {
+  display: flex;
+  flex-direction: column;
+  flex: 0 1 auto;
+  min-height: 0;
+}
+
+body:has(.pg-main) .pg-side .panel > :last-child {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow: auto;
 }
 
 /* The program input (stdin): a panel below the editor it feeds — one of
@@ -3486,6 +3768,52 @@ footer a:hover {
   margin-top: 8px;
 }
 
+/* A doc run's `# Named` section: a small-caps sub-heading under the item's
+   prose — clear hierarchy without competing with the page's real headings.
+   On the unit pages the tag is h2/h3; on the api reference page's table
+   cells it is a span, so the outline stays the table's. */
+.api-doc-sec {
+  display: block;
+  margin: 14px 0 0;
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--faint);
+}
+
+.api-doc-sec + .api-doc {
+  margin-top: 6px;
+}
+
+/* A doc run's fenced rho block: the code blocks' own panel (the .code
+   styling), set off from the prose and carrying the copy affordance. */
+figure.api-doc-code {
+  position: relative;
+  margin: 10px 0 0;
+  max-width: 52em;
+}
+
+figure.api-doc-code pre.code {
+  margin: 0;
+  padding: 10px 12px;
+  font-size: 0.85rem;
+  line-height: 1.5;
+  overflow-x: auto;
+}
+
+figure.api-doc-code .api-doc-copy {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  opacity: 0.55;
+}
+
+figure.api-doc-code:hover .api-doc-copy,
+figure.api-doc-code .api-doc-copy:focus-visible {
+  opacity: 1;
+}
+
 .api-doc code,
 .api-mem-doc code {
   white-space: normal;
@@ -3710,6 +4038,10 @@ footer a:hover {
     grid-template-columns: minmax(0, 1fr);
   }
 
+  .design-grid {
+    columns: 1;
+  }
+
   .tour-stop {
     gap: 18px;
     padding: 26px 0;
@@ -3779,6 +4111,46 @@ footer a:hover {
     border-radius: 0;
     background: transparent;
     box-shadow: none;
+  }
+
+  /* The playground app frame at stacked widths: the frame stays one
+     viewport tall, the two columns stack inside it, and the stack itself
+     is the one scroller — the editor keeps its phone-sized window and the
+     panels their capped bodies, each scrolling internally, so the page
+     never grows a second scrollbar. The desktop frame's shrink-to-fit
+     rules stand down: stacked sections take their natural heights and
+     the app container does the scrolling. */
+  body:has(.pg-main) .pg-main {
+    display: flex;
+    flex-direction: column;
+    overflow-y: auto;
+  }
+
+  body:has(.pg-main) .pg-col,
+  body:has(.pg-main) .pg-side {
+    flex: none;
+    overflow: visible;
+  }
+
+  body:has(.pg-main) .pg-col > .editor {
+    flex: none;
+    height: 440px;
+    min-height: 440px;
+  }
+
+  body:has(.pg-main) .pg-col > .panel:not(.pg-stdin),
+  body:has(.pg-main) .pg-side .panel {
+    flex: none;
+  }
+
+  body:has(.pg-main) .pg-col > .panel:not(.pg-stdin) .panel-body {
+    flex: none;
+    min-height: 0;
+    max-height: 360px;
+  }
+
+  body:has(.pg-main) .pg-side .panel > :last-child {
+    flex: none;
   }
 }
 

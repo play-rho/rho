@@ -367,10 +367,15 @@ describe("struct-literal field completions carry the field's doc comment", () =>
   const h = createHarness();
   h.open(URI, SOURCE);
 
-  it("the doc comment directly above a field rides the completion", () => {
+  it("the doc comment directly above a field rides the completion, as hover markdown", () => {
     const items = completionsAt(h, URI, SOURCE, "let s = Spec { ");
     const width = items.find((item) => item.label === "width")!;
-    assert.equal(width.documentation, "minimum WIDTH of the whole result, in characters");
+    // The run renders through the shared doc-text conventions (a plain
+    // prose run renders to itself as one markdown string).
+    assert.deepEqual(width.documentation, {
+      kind: "markdown",
+      value: "minimum WIDTH of the whole result, in characters",
+    });
   });
 
   it("a trailing note on a code line is no field's documentation", () => {

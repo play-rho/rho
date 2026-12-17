@@ -1,0 +1,340 @@
+// color — the imgkit color model: RGB8 colors, the hex spellings the scene
+// DSL accepts, the linear gradient, and THE ALPHA arithmetic the compositor
+// runs. Everything here is integer math in and integer math out, so every
+// law below is exact and testable bit for bit.
+//
+// THE CHANNELS. A color is three 0..255 i32 channels. The DSL spells them
+// `#rgb` and `#rrggbb`; the SVG emitter prints `#rrggbb` back (lower case,
+// zero padded). Nothing here invents a fourth channel: std/image stores
+// opaque RGB8 (its own header's law), so alpha lives OUTSIDE the pixel —
+// the compositor carries it per layer/shape and blends through THE ALPHA
+// law below.
+//
+// THE ALPHA. std/image has no alpha surface to lean on, so imgkit's
+// source-over blending is its own exact integer model, in three steps:
+//   1. `alphaOf(op)` — a decimal opacity 0.0..1.0 quantizes to 0..255 by
+//      round-half-up (`(op * 255 + 0.5)` truncated; the value is never
+//      negative, so truncation is floor). The parser refuses an opacity
+//      outside 0..1, so the clamp here is a boundary formality, not a
+//      silent fix.
+//   2. `combineAlpha(shape, layer)` — a shape's alpha under its layer's
+//      alpha composes as `(shape * layer + 127) / 255`, integer floor: the
+//      same round-half-up the blend uses, applied to the product. The
+//      composition is EXACT whenever either side is 255 (opaque shape or
+//      opaque layer pass through untouched: 255*a + 127 floors back to a),
+//      which is what lets the golden designs pin opaque layers byte for
+//      byte against std/geom's own painting.
+//   3. `blendChannel(src, dst, ea)` — one source-over step:
+//      `(src * ea + dst * (255 - ea) + 127) / 255`, integer floor. The +127
+//      before the divide is round-half-up on the exact rational; ea = 0 is
+//      the identity on dst and ea = 255 the identity on src EXACTLY (the
+//      correction term can never reach the divisor), so an opaque paint
+//      writes its color bit for bit — the property the SVG cross-render
+//      law is built on.
+//
+// THE GRADIENT. A linear gradient carries two endpoint colors and an
+// angle in degrees; 0 runs left to right, 90 runs top to bottom (the
+// y-down canvas). The compositor evaluates it per PIXEL CENTER against
+// the shape's own device box (SVG's objectBoundingBox convention): t is
+// the pixel center's projection on the unit axis, normalized into the
+// box's span and clamped to 0..1. A channel takes `from + t * (to - from)`
+// with the same round-half-up byte rule; the inputs stay inside 0..255, so
+// the +0.5 idiom never sees a negative. A zero span (a flat box along the
+// axis) pins t at 0.5 — the mid color — rather than dividing by zero.
+//
+// Deterministic behavior: every function is a pure function of its
+// arguments; no input traps; the same color arithmetic answers the same
+// bytes on every run and every host.
+// version: 1.0.0
+
+import "std/parse";
+
+/// One RGB8 color, channels 0..255.
+pub struct Rgb {
+  r: i32,
+  g: i32,
+  b: i32,
+}
+
+/// One hex spelling failure: a short reason and the CHARACTER offset
+/// inside the token where it sits (0-based, pointing at the offending
+/// character).
+pub struct HexErr {
+  msg: string,
+  at: i32,
+}
+
+/// The paint a fill carries: one solid color, or a linear gradient
+/// between two colors at `deg` degrees (0 left-to-right, 90 top-to-bottom
+/// on the y-down canvas). Strokes take solid colors only — the honest
+/// scope, stated in the painter's header.
+pub enum Paint {
+  Solid(Rgb),
+  Linear(f64, Rgb, Rgb),
+}
+
+// The mid color of `c0` and `c1`: each channel the round-half-up average.
+// This is the exact color a gradient degrades to in the SVG emitter (the
+// svg subset carries no gradients), and the color the zero-span gradient
+// law lands on.
+pub fn midColor(c0: Rgb, c1: Rgb) -> Rgb {
+  Rgb { r: (c0.r + c1.r + 1) / 2, g: (c0.g + c1.g + 1) / 2, b: (c0.b + c1.b + 1) / 2 }
+}
+
+// One hex digit's value, or -1: 0-9, a-f, A-F.
+fn hexVal(c: char) -> i32 {
+  let v = c as i32;
+  if v >= 0x30 && v <= 0x39 {
+    v - 0x30
+  } else {
+    if v >= 0x41 && v <= 0x46 {
+      v - 0x41 + 10
+    } else {
+      if v >= 0x61 && v <= 0x66 {
+        v - 0x61 + 10
+      } else {
+        -1
+      }
+    }
+  }
+}
+
+// One hex BYTE at `cs[i..i+2]`: two digits, the high one first. The caller
+// has bounds-checked.
+fn hexByte(cs: Array[char], i: i32) -> Result[i32, HexErr] {
+  let hi = hexVal(cs[i]);
+  if hi < 0 {
+    return Result::Err(HexErr { msg: "bad hex digit", at: i });
+  }
+  let lo = hexVal(cs[i + 1]);
+  if lo < 0 {
+    return Result::Err(HexErr { msg: "bad hex digit", at: i + 1 });
+  }
+  Result::Ok(hi * 16 + lo)
+}
+
+/// Parse one color token: `#rgb` or `#rrggbb`, lower or upper case, the
+/// `#` required. The error's `at` is the CHARACTER offset inside `s` where
+/// the failure sits — the bad digit, or the character that broke the
+/// length law (`#ab` has no third digit to close a 2-digit byte; `#abcd`
+/// has two digits too many past a 3-bit spelling).
+pub fn parseHex(s: string) -> Result[Rgb, HexErr] {
+  let cs = s.chars();
+  if cs.len() < 1 || cs[0] != '#' {
+    return Result::Err(HexErr { msg: "a color starts with '#'", at: 0 });
+  }
+  if cs.len() == 4 {
+    // #rgb: one digit per channel, doubled (SVG's own #abc law: 4a -> 44).
+    let mut ch: Array[i32] = Array.new();
+    let mut k = 0;
+    while k < 3 {
+      let d = hexVal(cs[k + 1]);
+      if d < 0 {
+        return Result::Err(HexErr { msg: "bad hex digit", at: k + 1 });
+      }
+      ch.push(d * 16 + d);
+      k += 1;
+    }
+    Result::Ok(Rgb { r: ch[0], g: ch[1], b: ch[2] })
+  } else {
+    if cs.len() == 7 {
+      match hexByte(cs, 1) {
+        Result::Err(e) => {
+          Result::Err(e)
+        },
+        Result::Ok(r) => {
+          match hexByte(cs, 3) {
+            Result::Err(e) => {
+              Result::Err(e)
+            },
+            Result::Ok(g) => {
+              match hexByte(cs, 5) {
+                Result::Err(e) => {
+                  Result::Err(e)
+                },
+                Result::Ok(b) => {
+                  Result::Ok(Rgb { r: r, g: g, b: b })
+                },
+              }
+            },
+          }
+        },
+      }
+    } else {
+      // The length itself is the failure: point one past the last
+      // character, where the missing digits were wanted.
+      Result::Err(HexErr { msg: "a color is #rgb or #rrggbb", at: cs.len() })
+    }
+  }
+}
+
+/// Parse one paint token: a plain hex color, or a linear gradient
+/// `#color->#color@deg` (the arrow no spaces, the angle a decimal f64,
+/// any sign). The error's `at` is the CHARACTER offset inside `s` where
+/// the failure sits — the color parser's offsets for the hex halves, the
+/// arrow or angle position for the frame failures.
+pub fn parsePaint(s: string) -> Result[Paint, HexErr] {
+  // The arrow's position, honoring the colors' own error offsets: scan
+  // for "->" from the left (a color token never carries '>').
+  let cs = s.chars();
+  let n = cs.len();
+  let mut arrow = -1;
+  let mut i = 0;
+  while i + 1 < n {
+    if cs[i] == '-' && cs[i + 1] == '>' {
+      arrow = i;
+      i = n;
+    } else {
+      i += 1;
+    }
+  }
+  if arrow < 0 {
+    match parseHex(s) {
+      Result::Err(e) => {
+        Result::Err(e)
+      },
+      Result::Ok(c) => {
+        Result::Ok(Paint::Solid(c))
+      },
+    }
+  } else {
+    // The angle: after an '@' anywhere past the second color's start; the
+    // tail between the arrow and the '@' is the second color.
+    let mut at = -1;
+    let mut j = arrow + 2;
+    while j < n {
+      if cs[j] == '@' {
+        at = j;
+        j = n;
+      } else {
+        j += 1;
+      }
+    }
+    if at < 0 {
+      return Result::Err(HexErr { msg: "a gradient ends '@deg'", at: n });
+    }
+    let fromTok = tokenOf(cs, 0, arrow);
+    let toTok = tokenOf(cs, arrow + 2, at);
+    match parseHex(fromTok) {
+      Result::Err(e) => {
+        Result::Err(HexErr { msg: e.msg, at: e.at + 1 })
+      },
+      Result::Ok(c0) => {
+        match parseHex(toTok) {
+          Result::Err(e) => {
+            Result::Err(HexErr { msg: e.msg, at: e.at + arrow + 2 })
+          },
+          Result::Ok(c1) => {
+            let degTok = tokenOf(cs, at + 1, n);
+            match parse::parseF64(degTok) {
+              Result::Err(_) => {
+                Result::Err(HexErr { msg: "bad gradient angle", at: at + 1 })
+              },
+              Result::Ok(deg) => {
+                Result::Ok(Paint::Linear(deg, c0, c1))
+              },
+            }
+          },
+        }
+      },
+    }
+  }
+}
+
+// The substring `cs[from..to)` as a string (the token builder the paint
+// parser's three halves share).
+fn tokenOf(cs: Array[char], from: i32, to: i32) -> string {
+  let mut out = "";
+  let mut i = from;
+  while i < to {
+    out += "${cs[i]}";
+    i += 1;
+  }
+  out
+}
+
+/// A decimal opacity 0.0..1.0 as the 0..255 alpha the blend model runs:
+/// round-half-up (`(op * 255 + 0.5)` truncated — op is never negative, so
+/// truncation is floor). THE ALPHA in the module header carries the law.
+pub fn alphaOf(op: f64) -> i32 {
+  let mut a = (op * 255.0 + 0.5) as i32;
+  if a < 0 {
+    a = 0;
+  }
+  if a > 255 {
+    a = 255;
+  }
+  a
+}
+
+/// A shape's alpha under its layer's alpha: `(shape * layer + 127) / 255`,
+/// integer floor. Exact whenever either side is 255 (THE ALPHA).
+pub fn combineAlpha(shape: i32, layer: i32) -> i32 {
+  (shape * layer + 127) / 255
+}
+
+/// One source-over channel step: `(src * ea + dst * (255 - ea) + 127) / 255`,
+/// integer floor. Exact identity on `dst` at ea 0 and on `src` at 255
+/// (THE ALPHA).
+pub fn blendChannel(src: i32, dst: i32, ea: i32) -> i32 {
+  (src * ea + dst * (255 - ea) + 127) / 255
+}
+
+/// Blend one source pixel under effective alpha `ea` into a destination
+/// pixel's three channels, answering the new color. The per-pixel shape
+/// the compositor's blend loop calls; the channel law is `blendChannel`'s.
+pub fn blendPixel(src: Rgb, dst: Rgb, ea: i32) -> Rgb {
+  Rgb {
+    r: blendChannel(src.r, dst.r, ea),
+    g: blendChannel(src.g, dst.g, ea),
+    b: blendChannel(src.b, dst.b, ea),
+  }
+}
+
+/// One gradient channel at parameter `t` (clamped to 0..1 by the caller's
+/// projection law): `from + t * (to - from)`, round-half-up through the
+/// +0.5-before-truncation idiom (THE GRADIENT). The inputs stay inside
+/// 0..255, so the value is never negative and truncation is floor.
+pub fn lerpChannel(from: i32, to: i32, t: f64) -> i32 {
+  (t * (to - from) as f64 + from as f64 + 0.5) as i32
+}
+
+/// The gradient's color at parameter `t` (the caller clamps): both colors
+/// lerped channel by channel.
+pub fn gradAt(deg: f64, c0: Rgb, c1: Rgb, t: f64) -> Rgb {
+  Rgb {
+    r: lerpChannel(c0.r, c1.r, t),
+    g: lerpChannel(c0.g, c1.g, t),
+    b: lerpChannel(c0.b, c1.b, t),
+  }
+}
+
+/// The paint's solid color, or the gradient's MID color for a `Linear`
+/// paint — the exact degradation the SVG emitter ships for a gradient
+/// (THE SVG in svgout's header) and the color a zero-span gradient
+/// answers.
+pub fn solidOf(p: Paint) -> Rgb {
+  match p {
+    Paint::Solid(c) => c,
+    Paint::Linear(_, c0, c1) => midColor(c0, c1),
+  }
+}
+
+/// `#rrggbb`, lower case, zero padded — the spelling the SVG emitter
+/// prints and the tests compare.
+pub fn toHex(c: Rgb) -> string {
+  let mut out = "#";
+  out += byteHex(c.r);
+  out += byteHex(c.g);
+  out += byteHex(c.b);
+  out
+}
+
+// One 0..255 channel as two lower-case hex digits.
+fn byteHex(v: i32) -> string {
+  let digits = "0123456789abcdef";
+  let ds = digits.chars();
+  let hi = ds[v / 16];
+  let lo = ds[v % 16];
+  "${hi}${lo}"
+}

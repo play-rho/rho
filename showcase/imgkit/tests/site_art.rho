@@ -1,0 +1,53 @@
+// The site driver: renders the whole gallery through the real pipeline
+// and prints, per design, a `@@name` marker line then the design's PNG
+// as ONE base64 line — the bytes packages/site/prepare.mjs embeds in the
+// landing page at build time. The markers are the contract: the site
+// build fails if a marker is missing, malformed or not followed by a
+// base64 line, and the test suite pins this whole stdout, so the page
+// can never show a design that does not compile, run and render here.
+// Ends at zero live objects (the probe and the suite both pin it).
+import "../paint.rho";
+import "../scene.rho";
+import "../scenes.rho";
+import "std/base64";
+import "std/geom";
+import "std/image";
+
+fn main() -> i32 {
+  let names = scenes::galleryNames();
+  let texts = scenes::galleryTexts();
+  let mut k = 0;
+  let n = names.len();
+  while k < n {
+    match artFor(texts[k]) {
+      Result::Err(msg) => {
+        println("REFUSED ${names[k]}: ${msg}");
+        return 1;
+      },
+      Result::Ok(png) => {
+        println("@@${names[k]} ${png.w}x${png.h}");
+        println(base64::encode(png.bytes));
+      },
+    }
+    k += 1;
+  }
+  0
+}
+
+// One design rendered to its PNG bytes (the artifact the site embeds);
+// the dimensions ride along for the marker line.
+struct Art {
+  w: i32,
+  h: i32,
+  bytes: Bytes,
+}
+
+fn artFor(text: string) -> Result[Art, string] {
+  let sc = scene::parseScene(text).mapErr(fn(e: scene::SceneErr) -> string {
+    "scene refused: ${scene::errMsg(e)} line ${scene::errLine(e)} @${scene::errPos(e)}"
+  })?;
+  let img = paint::render(sc, 0.25).mapErr(fn(e: paint::RenderErr) -> string {
+    "render refused: ${paint::errMsg(e)} @${paint::errPos(e)}"
+  })?;
+  Result::Ok(Art { w: sc.w, h: sc.h, bytes: image::encodePng(img) })
+}

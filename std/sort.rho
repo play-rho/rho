@@ -19,9 +19,18 @@
 // - `less` must be a strict weak ordering; passing something else makes the
 //   ordering guarantees meaningless but never traps.
 // - Empty inputs and out-of-range indices never trap: empty in, empty out;
-//   binary searches on empty input return 0; `fill`, `retain` and `slice`
-//   clamp, `copyOf` and `concat` copy what is there.
-// version: 1.2.0
+//   binary searches on empty input return 0; `fill`, `retain` and the
+//   array-windowing helpers clamp, the copying helpers copy what is there.
+//
+// RELATION TO std/arrays. The construction-and-combination half of the
+// array surface (concat, slice, copyOf, repeat, range, joinChars) lives in
+// std/arrays; the `sort::concat`/`sort::slice`/`sort::copyOf` spellings
+// remain as delegating aliases so no caller breaks. New code names
+// `arrays::` for those three and `iter::` for the eager combinators
+// (map/filter/fold and friends).
+// version: 1.3.0
+
+import "arrays.rho";
 
 // Sort `a` into a NEW array, ordered by `less`, with the classic stable
 // bottom-up merge sort. Stability law: on ties (`!less(right, left)`) the
@@ -256,19 +265,13 @@ pub fn retain[T](a: Array[T], keep: (T) -> bool) -> i32 {
 
 /// The elements of `a` followed by the elements of `b`, as a NEW array
 /// (neither argument is touched). concat(empty, empty) is empty. Exact.
+///
+/// This spelling now DELEGATES to std/arrays::concat, the unit the array
+/// construction and combination helpers live in; the alias keeps every
+/// `sort::concat` caller compiling unchanged. New code names
+/// `arrays::concat`.
 pub fn concat[T](a: Array[T], b: Array[T]) -> Array[T] {
-  let out: Array[T] = Array.new();
-  let mut i = 0;
-  while i < a.len() {
-    out.push(a[i]);
-    i += 1;
-  }
-  let mut j = 0;
-  while j < b.len() {
-    out.push(b[j]);
-    j += 1;
-  }
-  out
+  arrays::concat(a, b)
 }
 
 // Elements of `a` from index `start` (inclusive) to `end` (exclusive), as a
@@ -279,41 +282,22 @@ pub fn concat[T](a: Array[T], b: Array[T]) -> Array[T] {
 /// Elements of `a` from `start` (inclusive) to `end` (exclusive), as a NEW
 /// array — the same clamping law text::substring spells: bounds clamped
 /// into 0..len(a), an empty answer for an empty or inverted range.
+///
+/// This spelling now DELEGATES to std/arrays::slice, the unit the windowing
+/// helpers live in; the alias keeps every `sort::slice` caller compiling
+/// unchanged. New code names `arrays::slice`.
 pub fn slice[T](a: Array[T], start: i32, end: i32) -> Array[T] {
-  let n = a.len();
-  let lo = if start < 0 {
-    0
-  } else {
-    start
-  };
-  let hi = if end > n {
-    n
-  } else {
-    end
-  };
-  let out: Array[T] = Array.new();
-  let mut i = if lo > n {
-    n
-  } else {
-    lo
-  };
-  while i < hi {
-    out.push(a[i]);
-    i += 1;
-  }
-  out
+  arrays::slice(a, start, end)
 }
 
 /// Shallow copy of `a` into a NEW array with the same elements in the same
 /// order. For element types with reference semantics (string, Array, struct
 /// values) the new array holds its own references to the same values, like
 /// any rho value copy. Exact.
+///
+/// This spelling now DELEGATES to std/arrays::copyOf, the unit the copying
+/// helpers live in; the alias keeps every `sort::copyOf` caller compiling
+/// unchanged. New code names `arrays::copyOf`.
 pub fn copyOf[T](a: Array[T]) -> Array[T] {
-  let out: Array[T] = Array.new();
-  let mut i = 0;
-  while i < a.len() {
-    out.push(a[i]);
-    i += 1;
-  }
-  out
+  arrays::copyOf(a)
 }

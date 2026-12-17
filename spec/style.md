@@ -105,6 +105,11 @@ through `rho build --web`.
   run `rho fmt -w` before committing. A comment the formatter cannot
   place is a formatter bug: it leaves the file untouched rather than
   lose the comment.
+- An `if` expression keeps the shape its author wrote: a chain written
+  on one line stays on one line while it fits the width
+  (`let x = if c { a } else { b };`), and a chain written across lines
+  is never merged into one. Write the one-line form whenever the arms
+  are small — it is formatter-stable, not a hand-wrap.
 
 ## Enforcement
 

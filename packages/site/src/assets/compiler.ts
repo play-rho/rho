@@ -18,6 +18,9 @@
  *   formatResult                              the Reformat button and fixes
  *   offsetToLineCol / locateDiagnostic        diagnostic display
  *   readRhoAbi                                the exports panel, the interop page
+ *   simdSupported                             the bench page's SIMD capability
+ *                                             toggle (the same v128 probe the
+ *                                             host shim validates against)
  *   VERSION                                   the playground's share links
  *
  * Everything else the barrel exports (`instantiateRho`, the dts generator,
@@ -38,4 +41,5 @@ export {
   offsetToLineCol,
   locateDiagnostic,
   readRhoAbi,
+  simdSupported,
 } from "@play-rho/compiler";

@@ -139,7 +139,7 @@ fn main() -> i32 {
 
   // trim family: all six ASCII whitespace kinds, only-whitespace input,
   // and a Unicode space that must NOT be trimmed (U+00A0).
-  println("[${text::trim( " \t\r\n x y " )}]");
+  println("[${text::trim( " \t\r\n\u{b}\u{c} x y " )}]");
   println("[${text::trim("   ")}]");
   println("[${text::trimStart("  hi")}][${text::trimEnd("hi  ")}]");
   println("[${text::trim("x\ty")}][${text::trim("")}]");
@@ -242,14 +242,18 @@ fn main() -> i32 {
   println("[${text::reverse("😀🙂")}]");
   println("[${text::reverse("�x")}]");
 
-  // isAsciiDigit / isAsciiHex / isAsciiWhitespace: the i32 predicates the
-  // token grammars share (std/json, the rho lexer). Each line walks the
-  // accepted set and the characters either side of every range; the
-  // whitespace line is the FOUR layout characters — note \v (0x0B) and
-  // \f (0x0C) answer 0, the documented difference from the trim family.
-  println("dg=${flag01(text::isAsciiDigit(0x30))}${flag01(text::isAsciiDigit(0x39))}${flag01(text::isAsciiDigit(0x3A))}${flag01(text::isAsciiDigit(0x2F))}${flag01(text::isAsciiDigit(0x61))}${flag01(text::isAsciiDigit(-1))}");
-  println("hx=${flag01(text::isAsciiHex(0x30))}${flag01(text::isAsciiHex(0x39))}${flag01(text::isAsciiHex(0x41))}${flag01(text::isAsciiHex(0x46))}${flag01(text::isAsciiHex(0x61))}${flag01(text::isAsciiHex(0x66))}${flag01(text::isAsciiHex(0x40))}${flag01(text::isAsciiHex(0x47))}${flag01(text::isAsciiHex(0x60))}${flag01(text::isAsciiHex(0x67))}${flag01(text::isAsciiHex(-1))}");
-  println("ws=${flag01(text::isAsciiWhitespace(0x20))}${flag01(text::isAsciiWhitespace(0x09))}${flag01(text::isAsciiWhitespace(0x0A))}${flag01(text::isAsciiWhitespace(0x0D))}${flag01(text::isAsciiWhitespace(0x0B))}${flag01(text::isAsciiWhitespace(0x0C))}${flag01(text::isAsciiWhitespace(0x61))}${flag01(text::isAsciiWhitespace(0xE9))}${flag01(text::isAsciiWhitespace(-1))}");
+  // isAsciiDigit / isAsciiAlpha / isAsciiHex / isAsciiWhitespace: the
+  // char predicates the token grammars share (std/json, the rho lexer).
+  // Each line walks the accepted set and the characters either side of
+  // every range; the whitespace line is the FOUR layout characters — note
+  // \v (0x0B) and \f (0x0C) answer 0, the documented difference from the
+  // trim family. The last case of every line is the byte scanner's ride:
+  // EOF spelled -1 goes through `as byte as char` onto U+00FF and answers
+  // 0, as does the non-ASCII 'é'.
+  println("dg=${flag01(text::isAsciiDigit('0'))}${flag01(text::isAsciiDigit('9'))}${flag01(text::isAsciiDigit(':'))}${flag01(text::isAsciiDigit('/'))}${flag01(text::isAsciiDigit('a'))}${flag01(text::isAsciiDigit((0 - 1) as byte as char))}");
+  println("al=${flag01(text::isAsciiAlpha('a'))}${flag01(text::isAsciiAlpha('z'))}${flag01(text::isAsciiAlpha('A'))}${flag01(text::isAsciiAlpha('Z'))}${flag01(text::isAsciiAlpha('@'))}${flag01(text::isAsciiAlpha('['))}${flag01(text::isAsciiAlpha('`'))}${flag01(text::isAsciiAlpha('{'))}${flag01(text::isAsciiAlpha('0'))}${flag01(text::isAsciiAlpha('_'))}${flag01(text::isAsciiAlpha((0 - 1) as byte as char))}");
+  println("hx=${flag01(text::isAsciiHex('0'))}${flag01(text::isAsciiHex('9'))}${flag01(text::isAsciiHex('A'))}${flag01(text::isAsciiHex('F'))}${flag01(text::isAsciiHex('a'))}${flag01(text::isAsciiHex('f'))}${flag01(text::isAsciiHex('@'))}${flag01(text::isAsciiHex('G'))}${flag01(text::isAsciiHex('`'))}${flag01(text::isAsciiHex('g'))}${flag01(text::isAsciiHex((0 - 1) as byte as char))}");
+  println("ws=${flag01(text::isAsciiWhitespace(' '))}${flag01(text::isAsciiWhitespace('\t'))}${flag01(text::isAsciiWhitespace('\n'))}${flag01(text::isAsciiWhitespace('\r'))}${flag01(text::isAsciiWhitespace('\u{0B}'))}${flag01(text::isAsciiWhitespace('\u{0C}'))}${flag01(text::isAsciiWhitespace('a'))}${flag01(text::isAsciiWhitespace('é'))}${flag01(text::isAsciiWhitespace((0 - 1) as byte as char))}");
 
   // isValidUtf8: the RFC 3629 boundary table — every valid boundary
   // encoding, every overlong form, both surrogate spellings, above

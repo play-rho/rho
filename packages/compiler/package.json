@@ -34,6 +34,10 @@
       "types": "./dist/src/builtins-doc.d.ts",
       "import": "./dist/src/builtins-doc.js"
     },
+    "./doc-text": {
+      "types": "./dist/src/doc-text.d.ts",
+      "import": "./dist/src/doc-text.js"
+    },
     "./diagnostics": {
       "types": "./dist/src/diagnostics.d.ts",
       "import": "./dist/src/diagnostics.js"

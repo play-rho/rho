@@ -800,7 +800,7 @@ describe("operator/type mismatch matrix", () => {
     }
   });
 
-  it("rejects aggregate equality for structs, arrays, maps and enums", () => {
+  it("rejects aggregate equality for structs, maps and enums", () => {
     const src = (expr: string) => `
       struct S { x: i32 }
       fn main() -> i32 {
@@ -810,14 +810,16 @@ describe("operator/type mismatch matrix", () => {
     `;
     for (const expr of [
       "let s = S { x: 1 }; let t = S { x: 1 }; let _q = s == t",
-      "let a: Array[i32] = array_new(); let b: Array[i32] = array_new(); let _q = a == b",
       "let m: Map[i32, i32] = map_new(); let n: Map[i32, i32] = map_new(); let _q = m == n",
       "let o = Some(1); let _q = o == None",
     ]) {
       const res = check(src(expr));
       assert.equal(res.ok, false, expr);
       // Structs and enums get the operator-dispatch message (they CAN have
-      // == through `impl Eq`); arrays and maps keep the plain comparison one.
+      // == through `impl Eq`); maps keep the plain comparison one. Arrays
+      // USED to sit in this row too — `Array[T]` equality landed as a
+      // builtin structural law (the collection-equality suite pins it), so
+      // an i32 array pair now compares.
       assert.ok(
         res.diagnostics.some(
           (d) => d.message.includes("cannot compare") || d.message.includes("is not defined for"),

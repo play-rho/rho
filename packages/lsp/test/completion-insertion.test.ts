@@ -256,6 +256,8 @@ describe("block keyword templates insert whole forms with the cursor placed", ()
       ["if", "if $1 {\n  $0\n}"],
       ["else", "else {\n  $0\n}"],
       ["while", "while $1 {\n  $0\n}"],
+      ["loop", "loop {\n  $0\n}"],
+      ["const", "const $1: $2 = $3;$0"],
       ["for", "for $1 in $2 {\n  $0\n}"],
       ["import", 'import "$1";$0'],
     ] as const) {

@@ -462,6 +462,7 @@ function loadOne(
     imports: new Set(),
     types: new Set(),
     fns: new Set(),
+    consts: new Set(),
     traits: new Set(),
     allModuleNames: new Set(), // filled once the whole project is loaded
   };
@@ -472,6 +473,7 @@ function loadOne(
     if (item.kind === "StructDecl" || item.kind === "EnumDecl") scope.types.add(item.name);
     else if (item.kind === "FnDecl") scope.fns.add(item.name);
     else if (item.kind === "ExternDecl") scope.fns.add(item.name);
+    else if (item.kind === "ConstDecl") scope.consts.add(item.name);
     else if (item.kind === "TraitDecl") scope.traits.add(item.name);
   }
 
@@ -640,6 +642,8 @@ interface ModuleScope {
   types: Set<string>;
   /** Top-level function names declared in this file (generic included; externs too — they are module-scope functions). */
   fns: Set<string>;
+  /** Top-level constant names declared in this file (`const NAME: T = ...;`). */
+  consts: Set<string>;
   /** Top-level trait names declared in this file. */
   traits: Set<string>;
   /** Every module name loaded anywhere in the project. */
@@ -682,6 +686,15 @@ function rewriteModule(items: Item[], scope: ModuleScope, diagnostics: Diagnosti
       if (scope.prefix !== "") item.name = scope.prefix + item.name;
       for (const param of item.params) rewriteTypeExpr(param.type, ctx);
       if (item.returnType !== undefined) rewriteTypeExpr(item.returnType, ctx);
+      out.push(item);
+    } else if (item.kind === "ConstDecl") {
+      // A constant is a module-scope name like a function's: it gains the
+      // mangled name (`module::NAME`), its type rewrites like any type
+      // position, and its initializer rewrites like any expression body —
+      // including references to this module's own fns and constants.
+      if (scope.prefix !== "") item.name = scope.prefix + item.name;
+      rewriteTypeExpr(item.type, ctx);
+      rewriteExpr(item.init, ctx, new Set());
       out.push(item);
     } else if (item.kind === "StructDecl" || item.kind === "EnumDecl") {
       if (scope.prefix !== "") item.name = scope.prefix + item.name;
@@ -830,6 +843,12 @@ function rewriteStmt(stmt: Stmt, ctx: RewriteContext, shadowed: Set<string>): vo
       rewriteExpr(stmt.cond, ctx, shadowed);
       rewriteBlock(stmt.body, ctx, new Set(shadowed));
       return;
+    case "LoopStmt":
+      // No header expression: only the body's references rewrite, into a
+      // scope where the loop (if labeled) shadows nothing extra — labels are
+      // not value names.
+      rewriteBlock(stmt.body, ctx, new Set(shadowed));
+      return;
     case "ForStmt": {
       if (stmt.iterable.kind === "range") {
         rewriteExpr(stmt.iterable.start, ctx, shadowed);
@@ -877,9 +896,15 @@ function rewriteExpr(expr: Expr, ctx: RewriteContext, shadowed: Set<string>): vo
     case "IdentExpr":
       // A reference to this module's own top-level function (as a callee or a
       // first-class value) — rewritten to its mangled name unless a local
-      // binding shadows it.
-      if (ctx.scope.prefix !== "" && !shadowed.has(expr.name) && ctx.scope.fns.has(expr.name)) {
-        expr.name = ctx.scope.prefix + expr.name;
+      // binding shadows it. A top-level constant resolves the same way: the
+      // bare name gains the module prefix so the merged checker's constant
+      // table answers under the mangled key.
+      if (ctx.scope.prefix !== "" && !shadowed.has(expr.name)) {
+        if (ctx.scope.fns.has(expr.name)) {
+          expr.name = ctx.scope.prefix + expr.name;
+        } else if (ctx.scope.consts.has(expr.name)) {
+          expr.name = ctx.scope.prefix + expr.name;
+        }
       }
       return;
     case "PathExpr":

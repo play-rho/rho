@@ -173,15 +173,17 @@ fn diagLimit() -> i32 {
 
 // The one-byte look-ahead is std/bytesio::peek (byte at i, -1 out of
 // range, EOF spelled -1 exactly the way the frame machine below tests
-// it); the digit/hex/whitespace tests are std/text's i32 predicates —
-// the same four layout characters the compiler's lexer skips.
+// it); the digit/hex/whitespace tests are std/text's char predicates,
+// so every call converts its peeked byte with `as byte as char` (the
+// Latin-1 law; EOF lands on U+00FF, in no accepted set) — the same
+// four layout characters the compiler's lexer skips.
 
 fn isIdentStart(c: i32) -> bool {
   c >= 0x41 && c <= 0x5A || c >= 0x61 && c <= 0x7A || c == 0x5F
 }
 
 fn isIdentContinue(c: i32) -> bool {
-  isIdentStart(c) || text::isAsciiDigit(c)
+  isIdentStart(c) || text::isAsciiDigit(c as byte as char)
 }
 
 // A UTF-8 continuation byte.
@@ -447,13 +449,14 @@ fn scanNumber(src: Bytes, start: i32) -> Raw {
   let c0 = bytesio::peek(src, start);
   let c1 = bytesio::peek(src, start + 1);
   let c2 = bytesio::peek(src, start + 2);
-  if c0 == 0x30 && (c1 == 0x78 || c1 == 0x58) && (text::isAsciiHex(c2) || c2 == 0x5F) {
+  if c0 == 0x30 && (c1 == 0x78 || c1 == 0x58) &&
+    (text::isAsciiHex(c2 as byte as char) || c2 == 0x5F) {
     // Hexadecimal: 0x... with maximal munch at suffix boundaries.
     pos = start + 2;
     let mut hexDigits = 0;
     while true {
       let c = bytesio::peek(src, pos);
-      if c != 0x5F && !text::isAsciiHex(c) {
+      if c != 0x5F && !text::isAsciiHex(c as byte as char) {
         break;
       }
       if hexDigits > 0 && c != 0x5F && numericSuffixAt(src, pos) > 0 {
@@ -468,7 +471,8 @@ fn scanNumber(src: Bytes, start: i32) -> Raw {
       msg = "expected hexadecimal digits after '0x'";
     }
   } else {
-    if c0 == 0x30 && (c1 == 0x62 || c1 == 0x42) && (text::isAsciiDigit(c2) || c2 == 0x5F) {
+    if c0 == 0x30 && (c1 == 0x62 || c1 == 0x42) &&
+      (text::isAsciiDigit(c2 as byte as char) || c2 == 0x5F) {
       // Binary: 0b...; a decimal digit after the run is swallowed and
       // reported rather than leaving two juxtaposed literals.
       pos = start + 2;
@@ -486,8 +490,9 @@ fn scanNumber(src: Bytes, start: i32) -> Raw {
       if binDigits == 0 {
         msg = "expected binary digits after '0b'";
       } else {
-        if text::isAsciiDigit(bytesio::peek(src, pos)) {
-          while text::isAsciiDigit(bytesio::peek(src, pos)) || bytesio::peek(src, pos) == 0x5F {
+        if text::isAsciiDigit(bytesio::peek(src, pos) as byte as char) {
+          while text::isAsciiDigit(bytesio::peek(src, pos) as byte as char) ||
+            bytesio::peek(src, pos) == 0x5F {
             pos += 1;
           }
           msg = "invalid digit '" + visibleRange(src, pos - 1, pos) + "' in binary literal";
@@ -495,13 +500,16 @@ fn scanNumber(src: Bytes, start: i32) -> Raw {
       }
     } else {
       // Decimal integer or float.
-      while text::isAsciiDigit(bytesio::peek(src, pos)) || bytesio::peek(src, pos) == 0x5F {
+      while text::isAsciiDigit(bytesio::peek(src, pos) as byte as char) ||
+        bytesio::peek(src, pos) == 0x5F {
         pos += 1;
       }
-      if bytesio::peek(src, pos) == 0x2E && text::isAsciiDigit(bytesio::peek(src, pos + 1)) {
+      if bytesio::peek(src, pos) == 0x2E &&
+        text::isAsciiDigit(bytesio::peek(src, pos + 1) as byte as char) {
         isFloat = true;
         pos += 1;
-        while text::isAsciiDigit(bytesio::peek(src, pos)) || bytesio::peek(src, pos) == 0x5F {
+        while text::isAsciiDigit(bytesio::peek(src, pos) as byte as char) ||
+          bytesio::peek(src, pos) == 0x5F {
           pos += 1;
         }
       }
@@ -512,7 +520,8 @@ fn scanNumber(src: Bytes, start: i32) -> Raw {
           pos += 1;
         }
         let mut expDigits = 0;
-        while text::isAsciiDigit(bytesio::peek(src, pos)) || bytesio::peek(src, pos) == 0x5F {
+        while text::isAsciiDigit(bytesio::peek(src, pos) as byte as char) ||
+          bytesio::peek(src, pos) == 0x5F {
           if bytesio::peek(src, pos) != 0x5F {
             expDigits += 1;
           }
@@ -653,8 +662,8 @@ fn scanDelimited(src: Bytes, start: i32, kind: Kind) -> Raw {
                   pos += 1;
                 } else {
                   if e == 0x78 {
-                    if text::isAsciiHex(bytesio::peek(src, pos + 2)) &&
-                      text::isAsciiHex(bytesio::peek(src, pos + 3)) {
+                    if text::isAsciiHex(bytesio::peek(src, pos + 2) as byte as char) &&
+                      text::isAsciiHex(bytesio::peek(src, pos + 3) as byte as char) {
                       pos += 4;
                     } else {
                       msg = noteMsg("invalid hex escape sequence in string literal", msg);
@@ -748,8 +757,8 @@ fn scanDelimited(src: Bytes, start: i32, kind: Kind) -> Raw {
               if c == 0x5C {
                 let e = bytesio::peek(src, pos + 1);
                 if e == 0x78 {
-                  if text::isAsciiHex(bytesio::peek(src, pos + 2)) &&
-                    text::isAsciiHex(bytesio::peek(src, pos + 3)) {
+                  if text::isAsciiHex(bytesio::peek(src, pos + 2) as byte as char) &&
+                    text::isAsciiHex(bytesio::peek(src, pos + 3) as byte as char) {
                     pos += 4;
                   } else {
                     msg = noteMsg("invalid hex escape sequence in character literal", msg);
@@ -837,8 +846,8 @@ fn scanChar(src: Bytes, start: i32) -> Raw {
     pos += 1;
     let e = bytesio::peek(src, pos);
     if e == 0x78 {
-      if text::isAsciiHex(bytesio::peek(src, pos + 1)) &&
-        text::isAsciiHex(bytesio::peek(src, pos + 2)) {
+      if text::isAsciiHex(bytesio::peek(src, pos + 1) as byte as char) &&
+        text::isAsciiHex(bytesio::peek(src, pos + 2) as byte as char) {
         pos += 3;
       } else {
         msg = "invalid hex escape sequence in character literal";
@@ -912,7 +921,7 @@ fn scanWord(src: Bytes, start: i32) -> Raw {
 // blank lines and multi-line tokens.
 pub fn nextToken(src: Bytes, cur: Cursor) -> Step {
   let mut c = cur;
-  while text::isAsciiWhitespace(bytesio::peek(src, c.pos)) {
+  while text::isAsciiWhitespace(bytesio::peek(src, c.pos) as byte as char) {
     c = advance(src, c, c.pos + 1);
   }
   let start = c.pos;
@@ -935,7 +944,7 @@ pub fn nextToken(src: Bytes, cur: Cursor) -> Step {
   if isIdentStart(ch) {
     raw = scanWord(src, start);
   } else {
-    if text::isAsciiDigit(ch) {
+    if text::isAsciiDigit(ch as byte as char) {
       raw = scanNumber(src, start);
     } else {
       if ch == 0x22 {
