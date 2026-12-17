@@ -171,6 +171,12 @@ describe("release metadata", () => {
  * fmt 1.2.0 is the survey row-8 landing: `fixed(v, decimals)`, the
  * emitter's fixed-decimal form with the -0 snap, added over the exact
  * fixed path (additive; f64's toFixed bit-for-bit law untouched).
+ * image 1.1.0 is the alpha lane's landing: the RGBA surface, the Mask,
+ * decodeRgba/encodePngRgba and the three moved alpha laws, all additive —
+ * the RGB8 API untouched, its pins byte-identical. geom 1.2.0 is the same
+ * lane's fillRingsCov, the coverage twin sharing the fill's machinery
+ * (the hard fill's own pins byte-identical through the shared-helper
+ * refactor).
  * video 1.1.0 is the changelog-recorded y4m writer bump ("The unit moves
  * to 1.1.0."); geom and svg landed at 1.0.0 (cf76b528) and took their
  * first minors when the round-2 lane joined the arcs to the svg subset and
@@ -191,10 +197,10 @@ const STD_UNIT_VERSIONS = {
   deque: ["1.0.0", "docs + output-identical dogfood only"],
   dsp: ["1.0.0", "comment-only + bit-exact SIMD audit"],
   fmt: ["1.2.0", "minor: fixed() added, the emitter's fixed-decimal form with the -0 snap"],
-  geom: ["1.1.0", "minor: strokeOutline/strokePath + LineCap/LineJoin landed after 1.0.0 (the geom round-2 lane)"],
+  geom: ["1.2.0", "minor: fillRingsCov, the coverage twin of the fill, landed after 1.1.0 (the alpha lane; the hard fill's bytes pinned unchanged)"],
   hash: ["1.1.0", "minor: crc64/siphash24 added after 1.0.0 (79daf8bf)"],
   hex: ["1.1.0", "docs + lint wiring only since bc6a6a14"],
-  image: ["1.0.1", "patch: encodePng real DEFLATE + PPM guards (bfb40969, c16b80dc)"],
+  image: ["1.1.0", "minor: the RGBA surface + Mask + decodeRgba/encodePngRgba + the alpha laws landed after 1.0.1 (the alpha lane; the RGB8 API and its pins untouched)"],
   inflate: ["1.1.0", "set by the DEFLATE lane (bfb40969); docs/exact spelling after"],
   ini: ["1.1.0", "break->minor: three pub functions removed (1201868f)"],
   json: ["1.0.0", "idiom/perf rewrites, output-identical"],

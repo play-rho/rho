@@ -35,6 +35,32 @@ fn imgSum(img: image::Image) -> i64 {
   s
 }
 
+// A mask's whole coverage run, comma-separated (THE COVERAGE pins: the JS
+// twin recomputes every byte from the documented law).
+fn covStr(m: image::Mask) -> string {
+  let mut out = "";
+  let mut i = 0;
+  while i < m.cov.len() {
+    if i > 0 {
+      out += ",";
+    }
+    out += "${m.cov[i]}";
+    i += 1;
+  }
+  out
+}
+
+// A mask's coverage-byte sum.
+fn covSum(m: image::Mask) -> i64 {
+  let mut s: i64 = 0;
+  let mut i = 0;
+  while i < m.cov.len() {
+    s += m.cov[i] as i64;
+    i += 1;
+  }
+  s
+}
+
 // Two point runs joined into one flat list (the hole pins build their
 // Poly runs with it).
 fn joinPts(a: Array[f64], b: Array[f64]) -> Array[f64] {
@@ -581,6 +607,199 @@ fn main() -> i32 {
     },
     Result::Err(e) => {
       println("st ${geom::errMsg(e)}");
+    },
+  }
+
+  // -- THE COVERAGE: fillRingsCov, the fill's anti-aliased twin ----------
+  // The seam-law rectangle (0.5, 0.5)-(2.5, 2.5): the area square
+  // [0.5,2.5]x[0.5,2.5] cuts every pixel of the 3x3 block it touches —
+  // corners a quarter (64), edges half (128), the center full (255) —
+  // the exact quarter-grid bytes the supersample law answers, where the
+  // hard fill paints five pixel centers.
+  let m1 = image::maskClear(4, 4);
+  let rectC: Array[f64] = [0.5, 0.5, 2.5, 0.5, 2.5, 2.5, 0.5, 2.5];
+  match geom::fillRingsCov(m1, geom::Poly { xy: rectC, ringEnds: [4] }, geom::FillRule::Nonzero) {
+    Result::Ok(n) => {
+      println("cRect ${n} sum=${covSum(m1)} ${covStr(m1)}");
+    },
+    Result::Err(e) => {
+      println("cRect err ${geom::errMsg(e)}");
+    },
+  }
+  // The pixel-cutting rectangle (2.0, 0.5)-(4.0, 2.5): columns 2 and 3
+  // full horizontally, the top and bottom rows half covered vertically —
+  // the exact vertical quarters, no sliver anywhere.
+  let m2 = image::maskClear(4, 4);
+  let rectE: Array[f64] = [2.0, 0.5, 4.0, 0.5, 4.0, 2.5, 2.0, 2.5];
+  match geom::fillRingsCov(m2, geom::Poly { xy: rectE, ringEnds: [4] }, geom::FillRule::Nonzero) {
+    Result::Ok(n) => {
+      println("cEdge ${n} sum=${covSum(m2)} ${covStr(m2)}");
+    },
+    Result::Err(e) => {
+      println("cEdge err ${geom::errMsg(e)}");
+    },
+  }
+  // The slanted triangle (0,0)-(4,0)-(0,4): the hypotenuse quantizes to
+  // the quarters the four sub-scanlines see — the JS twin recomputes
+  // every byte from THE COVERAGE law.
+  let m3 = image::maskClear(4, 4);
+  let triC: Array[f64] = [0.0, 0.0, 4.0, 0.0, 0.0, 4.0];
+  match geom::fillRingsCov(m3, geom::Poly { xy: triC, ringEnds: [3] }, geom::FillRule::Nonzero) {
+    Result::Ok(n) => {
+      println("cTri ${n} sum=${covSum(m3)} ${covStr(m3)}");
+    },
+    Result::Err(e) => {
+      println("cTri err ${geom::errMsg(e)}");
+    },
+  }
+  // The hole law rides the same walk: an outer square with a reversed
+  // inner ring — the band coverage 255, the hole coverage 0.
+  let m4 = image::maskClear(4, 4);
+  let outerC: Array[f64] = [0.5, 0.5, 4.5, 0.5, 4.5, 4.5, 0.5, 4.5];
+  let innerRevC: Array[f64] = [1.5, 3.5, 3.5, 3.5, 3.5, 1.5, 1.5, 1.5];
+  let polyHoleC = geom::Poly { xy: joinPts(outerC, innerRevC), ringEnds: [4, 8] };
+  match geom::fillRingsCov(m4, polyHoleC, geom::FillRule::Nonzero) {
+    Result::Ok(n) => {
+      println("cHole ${n} sum=${covSum(m4)} ${covStr(m4)}");
+    },
+    Result::Err(e) => {
+      println("cHole err ${geom::errMsg(e)}");
+    },
+  }
+  // The twin law: an axis-aligned rect whose edges sit on whole pixels
+  // answers the SAME bytes through the hard fill (into an image, color 7)
+  // and the coverage fill (into a mask) — read back as 0/255.
+  let imgTwin = image::newImage(4, 3);
+  let rectT: Array[f64] = [1.0, 1.0, 3.0, 1.0, 3.0, 3.0, 1.0, 3.0];
+  let mTwin = image::maskClear(4, 3);
+  match geom::fillRings(
+    imgTwin,
+    geom::Poly { xy: rectT, ringEnds: [4] },
+    geom::FillRule::Nonzero,
+    7,
+    7,
+    7,
+  ) {
+    Result::Ok(_) => {
+      match geom::fillRingsCov(
+        mTwin,
+        geom::Poly { xy: rectT, ringEnds: [4] },
+        geom::FillRule::Nonzero,
+      ) {
+        Result::Ok(_) => {
+          let mut same = true;
+          let mut i = 0;
+          while i < 4 * 3 {
+            let hard = if imgTwin.pixels[i * 3] == 7 {
+              255
+            } else {
+              0
+            };
+            if hard != mTwin.cov[i] {
+              same = false;
+            }
+            i += 1;
+          }
+          println("cTwin same=${same}");
+        },
+        Result::Err(e) => {
+          println("cTwin cov err ${geom::errMsg(e)}");
+        },
+      }
+    },
+    Result::Err(e) => {
+      println("cTwin fill err ${geom::errMsg(e)}");
+    },
+  }
+  // The maskOver union: pixel-wise max, exact where either side is exact.
+  let mo1 = image::maskClear(2, 2);
+  image::maskSet(mo1, 0, 0, 128);
+  image::maskSet(mo1, 1, 1, 255);
+  let mo2 = image::maskClear(2, 2);
+  image::maskSet(mo2, 0, 0, 64);
+  image::maskSet(mo2, 1, 0, 200);
+  image::maskSet(mo2, 0, 1, 255);
+  match image::maskOver(mo1, mo2) {
+    Result::Ok(m) => {
+      println("cOver ${covStr(m)} get=${image::maskGet(m, 1, 1)},${image::maskGet(m, 5, 5)},${image::maskGet(m, -1, 0)}");
+    },
+    Result::Err(e) => {
+      println("cOver err ${image::errMsg(e)}");
+    },
+  }
+  match image::maskOver(mo1, image::maskClear(3, 2)) {
+    Result::Ok(_) => {
+      println("cOverMis accepted?!");
+    },
+    Result::Err(e) => {
+      println("cOverMis ${image::errMsg(e)}");
+    },
+  }
+  // The anti-aliased paint path end to end: the triangle's coverage mask
+  // onto an opaque green surface through maskOnto, blue at alpha 255 —
+  // the interior writes its color bit for bit, the hypotenuse blends
+  // through combineAlpha, the untouched pixel keeps the background.
+  let bg = image::rgbaNew(4, 4);
+  let mut i5 = 0;
+  while i5 < 16 {
+    bg.pixels[i5 * 4] = 0;
+    bg.pixels[i5 * 4 + 1] = 200;
+    bg.pixels[i5 * 4 + 2] = 0;
+    bg.pixels[i5 * 4 + 3] = 255;
+    i5 += 1;
+  }
+  let m5 = image::maskClear(4, 4);
+  match geom::fillRingsCov(m5, geom::Poly { xy: triC, ringEnds: [3] }, geom::FillRule::Nonzero) {
+    Result::Ok(_) => {
+      let painted = image::maskOnto(bg, m5, 0, 0, 0, 0, 255, 255);
+      let pxAt = fn(x: i32, y: i32) -> string {
+        let at = (y * 4 + x) * 4;
+        "${bg.pixels[at]},${bg.pixels[at + 1]},${bg.pixels[at + 2]},${bg.pixels[at + 3]}"
+      };
+      println(
+        "cPaint ${painted} in=${pxAt(0, 1)} edge=${pxAt(3, 0)} out=${pxAt(3, 3)} sum=${covSum(m5)}",
+      );
+    },
+    Result::Err(e) => {
+      println("cPaint fill err ${geom::errMsg(e)}");
+    },
+  }
+  // The coverage refusals: zero-sided mask, odd-length run, non-finite
+  // coordinate — every one before a byte moves.
+  match geom::fillRingsCov(
+    image::maskClear(0, 3),
+    geom::Poly { xy: rectC, ringEnds: [4] },
+    geom::FillRule::Nonzero,
+  ) {
+    Result::Ok(_) => {
+      println("cZ accepted?!");
+    },
+    Result::Err(e) => {
+      println("cZ ${geom::errMsg(e)}");
+    },
+  }
+  match geom::fillRingsCov(
+    image::maskClear(4, 4),
+    geom::Poly { xy: [1.0, 1.0, 2.0, 2.0, 3.0], ringEnds: [] },
+    geom::FillRule::Nonzero,
+  ) {
+    Result::Ok(_) => {
+      println("cOdd accepted?!");
+    },
+    Result::Err(e) => {
+      println("cOdd ${geom::errMsg(e)}");
+    },
+  }
+  match geom::fillRingsCov(
+    image::maskClear(4, 4),
+    geom::Poly { xy: [0.0, 0.0, nan, 1.0, 2.0, 2.0], ringEnds: [] },
+    geom::FillRule::Nonzero,
+  ) {
+    Result::Ok(_) => {
+      println("cNan accepted?!");
+    },
+    Result::Err(e) => {
+      println("cNan ${geom::errMsg(e)}");
     },
   }
   0

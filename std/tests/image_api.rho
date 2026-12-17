@@ -136,6 +136,70 @@ fn errOf(r: Result[image::Image, image::ImageErr]) -> image::ImageErr {
   }
 }
 
+// The RGBA twins of the show helpers (the surface answers Rgba, whose
+// fields are w/h and a 4-byte stride).
+fn sumOfRgba(img: image::Rgba) -> i64 {
+  let mut sum: i64 = 0;
+  let mut i = 0;
+  while i < img.pixels.len() {
+    sum += img.pixels[i] as i64;
+    i += 1;
+  }
+  sum
+}
+
+fn headOfRgba(img: image::Rgba, n: i32) -> string {
+  let mut out = "";
+  let mut i = 0;
+  while i < n && i < img.pixels.len() {
+    if i > 0 {
+      out += ",";
+    }
+    out += "${img.pixels[i]}";
+    i += 1;
+  }
+  out
+}
+
+fn showRgba(r: Result[image::Rgba, image::ImageErr]) -> string {
+  match r {
+    Result::Ok(img) => {
+      "ok ${img.w}x${img.h} sum=${sumOfRgba(img)}"
+    },
+    Result::Err(e) => {
+      showErr(e)
+    },
+  }
+}
+
+fn imgOfRgba(r: Result[image::Rgba, image::ImageErr]) -> image::Rgba {
+  match r {
+    Result::Ok(img) => img,
+    Result::Err(_) => image::rgbaNew(0, 0),
+  }
+}
+
+fn errOfRgba(r: Result[image::Rgba, image::ImageErr]) -> image::ImageErr {
+  match r {
+    Result::Ok(_) => image::ImageErr::BadArgs("unexpected ok", 0),
+    Result::Err(e) => e,
+  }
+}
+
+// A mask's coverage run, comma-separated (the maskOnto pins read it back).
+fn covLine(m: image::Mask) -> string {
+  let mut out = "";
+  let mut i = 0;
+  while i < m.cov.len() {
+    if i > 0 {
+      out += ",";
+    }
+    out += "${m.cov[i]}";
+    i += 1;
+  }
+  out
+}
+
 // -- fixture crafting -----------------------------------------------------
 
 fn pushBe32(out: Bytes, v: i32) {
@@ -713,5 +777,176 @@ fn main() -> i32 {
   println(
     "e-noiend ${showErr(errOf(image::decodePng(assemble([signature(), chunkD("IHDR", ihdrBody(2, 2, 8, 0, 0)), chunkD("IDAT", inflate::zlibCompressStored(raw2x2(0, 20, 47)))]))))}",
   );
+  // -- the alpha laws: the compositor's exact integer model ---------------
+  // The quantize (round-half-up), the compose (exact at 255 either side)
+  // and the channel blend (exact identity at ea 0 and 255) — the same
+  // vectors the imgkit compositor pins, now the unit's own law.
+  println("a-quant ${image::alphaOf(0.0)},${image::alphaOf(1.0)},${image::alphaOf(0.5)},${image::alphaOf(0.1)},${image::alphaOf(0.4)}");
+  println("a-combine ${image::combineAlpha(255, 97)},${image::combineAlpha(97, 255)},${image::combineAlpha(128, 128)},${image::combineAlpha(200, 100)}");
+  println("a-blend ${image::blendChannel(100, 50, 255)},${image::blendChannel(100, 50, 0)},${image::blendChannel(200, 10, 128)},${image::blendChannel(128, 0, 128)},${image::blendChannel(128, 255, 128)}");
+
+  // -- the RGBA surface ---------------------------------------------------
+  // rgbaFromImage lifts an image opaque: the color bytes carry, alpha 255.
+  let rq = image::rgbaFromImage(sq);
+  println("rgbafrom ${rq.w}x${rq.h} a=${rq.pixels[3]},${rq.pixels[7]},${rq.pixels[35]}");
+  // over: the half-alpha blend and the two identities (opaque replaces bit
+  // for bit, transparent leaves the pixel untouched).
+  let od = image::rgbaNew(2, 1);
+  od.pixels[0] = 255;
+  od.pixels[1] = 255;
+  od.pixels[2] = 255;
+  od.pixels[3] = 255;
+  od.pixels[4] = 10;
+  od.pixels[5] = 20;
+  od.pixels[6] = 30;
+  od.pixels[7] = 255;
+  let os = image::rgbaNew(2, 1);
+  os.pixels[0] = 200;
+  os.pixels[1] = 0;
+  os.pixels[2] = 0;
+  os.pixels[3] = 128;
+  os.pixels[4] = 99;
+  os.pixels[5] = 99;
+  os.pixels[6] = 99;
+  os.pixels[7] = 0;
+  match image::over(os, od) {
+    Result::Ok(o) => {
+      println("over ${headOfRgba(o, 8)}");
+    },
+    Result::Err(e) => {
+      println("over ${image::errMsg(e)}");
+    },
+  }
+  println("overmis ${showRgba(image::over(os, image::rgbaNew(3, 1)))}");
+  // plus: additive with saturation (no wrap), the coverage adds too.
+  let pd = image::rgbaNew(1, 2);
+  pd.pixels[0] = 255;
+  pd.pixels[1] = 255;
+  pd.pixels[2] = 255;
+  pd.pixels[3] = 255;
+  pd.pixels[4] = 100;
+  pd.pixels[5] = 100;
+  pd.pixels[6] = 100;
+  pd.pixels[7] = 50;
+  let ps = image::rgbaNew(1, 2);
+  ps.pixels[0] = 200;
+  ps.pixels[1] = 0;
+  ps.pixels[2] = 0;
+  ps.pixels[3] = 128;
+  ps.pixels[4] = 200;
+  ps.pixels[5] = 200;
+  ps.pixels[6] = 200;
+  ps.pixels[7] = 100;
+  match image::plus(ps, pd) {
+    Result::Ok(o) => {
+      println("plus ${headOfRgba(o, 8)}");
+    },
+    Result::Err(e) => {
+      println("plus ${image::errMsg(e)}");
+    },
+  }
+  println("plusmis ${showRgba(image::plus(ps, image::rgbaNew(9, 9)))}");
+  // erase: the alphas fall by the round-half-up scale, the color bytes
+  // keep, the amount clamps.
+  let ed = image::rgbaNew(1, 2);
+  ed.pixels[0] = 10;
+  ed.pixels[1] = 20;
+  ed.pixels[2] = 30;
+  ed.pixels[3] = 255;
+  ed.pixels[4] = 40;
+  ed.pixels[5] = 50;
+  ed.pixels[6] = 60;
+  ed.pixels[7] = 128;
+  let e1 = image::erase(ed, 128);
+  let e2 = image::erase(ed, 300);
+  println("erase ${headOfRgba(e1, 8)} full=${e2.pixels[3]},${e2.pixels[7]} nomut=${bytesEq(ed.pixels, image::erase(ed, 0).pixels)}");
+  // the flatten: resolve onto opaque black, alpha dropped — the one place
+  // alpha is lost (a fully transparent pixel resolves to black).
+  let fd = image::rgbaNew(1, 2);
+  fd.pixels[0] = 200;
+  fd.pixels[1] = 100;
+  fd.pixels[2] = 50;
+  fd.pixels[3] = 128;
+  fd.pixels[4] = 10;
+  fd.pixels[5] = 20;
+  fd.pixels[6] = 30;
+  fd.pixels[7] = 0;
+  println("flatten ${headOf(image::imageFromRgba(fd), 6)}");
+  // maskOnto: the soft coverage write — zero coverage skips, the half byte
+  // composes, full coverage writes bit for bit, the mask clips.
+  let md = image::rgbaNew(4, 1);
+  let mm = image::maskClear(3, 1);
+  image::maskSet(mm, 0, 0, 0);
+  image::maskSet(mm, 1, 0, 128);
+  image::maskSet(mm, 2, 0, 255);
+  let nMo = image::maskOnto(md, mm, 1, 0, 255, 0, 0, 255);
+  println("maskonto ${nMo} ${headOfRgba(md, 16)}");
+  let mc = image::rgbaNew(2, 1);
+  let nMcC = image::maskOnto(mc, mm, -1, 0, 0, 255, 0, 128);
+  println("maskclip ${nMcC} ${headOfRgba(mc, 8)}");
+  // maskSet clamps, maskGet answers 0 outside, maskFromAlpha reads a
+  // surface's alphas, maskOver maxes.
+  image::maskSet(mm, 0, 0, 999);
+  println("maskset ${covLine(mm)} get=${image::maskGet(mm, 2, 0)},${image::maskGet(mm, 9, 9)} from=${covLine(image::maskFromAlpha(md))}");
+  match image::maskOver(image::maskFromAlpha(md), mm) {
+    Result::Err(e) => {
+      println("maskovermis ${image::errMsg(e)}");
+    },
+    Result::Ok(_) => {
+      println("maskovermis accepted?!");
+    },
+  }
+
+  // -- decodeRgba: alpha kept (real zlib fixtures, independent tool) ------
+  let rgba6Fix = dec64("iVBORw0KGgoAAAANSUhEUgAAAAMAAAACCAYAAACddGYaAAAAHklEQVR4nGP4z8DwHwgbQBQTt4gcg4axzQG3gOgDAGi5B8Q/7ZI4AAAAAElFTkSuQmCC");
+  let palTrnsFix = dec64("iVBORw0KGgoAAAANSUhEUgAAAAQAAAACCAMAAABIdo1RAAAADFBMVEXICgoKyAoK+gooKMg8z6DpAAAAA3RSTlP/gAB/bWh4AAAAEklEQVR4nGNgYGRiZmBmYmQAAABGAA1ecouHAAAAAElFTkSuQmCC");
+  println("rgba6 ${showRgba(image::decodeRgba(rgba6Fix))} head=${headOfRgba(imgOfRgba(image::decodeRgba(rgba6Fix)), 24)}");
+  println("paltrns ${showRgba(image::decodeRgba(palTrnsFix))} head=${headOfRgba(imgOfRgba(image::decodeRgba(palTrnsFix)), 32)}");
+  println(
+    "ga6 ${showRgba(image::decodeRgba(dec64("iVBORw0KGgoAAAANSUhEUgAAAAMAAAACCAQAAAA3fa6RAAAAFklEQVR4AWMuWyVyvu8DS3pWcNbcwwAsvQZ3OBQvAgAAAABJRU5ErkJggg==")))}",
+  );
+  println("rgb6 ${showRgba(image::decodeRgba(rgbFix))} head=${headOfRgba(imgOfRgba(image::decodeRgba(rgbFix)), 8)}");
+  // The RGB twin keeps its law: the tRNS palette rides along unknown, no
+  // alpha byte ever surfaces; and the two drops are different laws —
+  // decodePng keeps the color bytes, the flatten resolves against black.
+  println("paltrns-rgb ${show(image::decodePng(palTrnsFix))}");
+  println("drops ${headOf(imgOf(image::decodePng(rgba6Fix)), 6)} ${headOf(image::imageFromRgba(imgOfRgba(image::decodeRgba(rgba6Fix))), 6)}");
+  // tRNS structure: a duplicate, a tRNS before its PLTE, a size the
+  // palette cannot answer (zero, or past the entries).
+  println(
+    "e-trnsdup ${showErr(errOfRgba(image::decodeRgba(assemble([signature(), chunkD("IHDR", ihdrBody(2, 2, 8, 3, 0)), chunkD("PLTE", grayBytes(2)), chunkD("tRNS", plainBytes(2)), chunkD("tRNS", plainBytes(1)), chunkD("IDAT", inflate::zlibCompressStored(raw2x2(0, 20, 47))), chunkD("IEND", Bytes.new())]))))}",
+  );
+  println(
+    "e-trnsorder ${showErr(errOfRgba(image::decodeRgba(assemble([signature(), chunkD("IHDR", ihdrBody(2, 2, 8, 3, 0)), chunkD("tRNS", plainBytes(2)), chunkD("PLTE", grayBytes(2)), chunkD("IDAT", inflate::zlibCompressStored(raw2x2(0, 20, 47))), chunkD("IEND", Bytes.new())]))))}",
+  );
+  println(
+    "e-trnszero ${showErr(errOfRgba(image::decodeRgba(assemble([signature(), chunkD("IHDR", ihdrBody(2, 2, 8, 3, 0)), chunkD("PLTE", grayBytes(2)), chunkD("tRNS", Bytes.new()), chunkD("IDAT", inflate::zlibCompressStored(raw2x2(0, 20, 47))), chunkD("IEND", Bytes.new())]))))}",
+  );
+  println(
+    "e-trnsover ${showErr(errOfRgba(image::decodeRgba(assemble([signature(), chunkD("IHDR", ihdrBody(2, 2, 8, 3, 0)), chunkD("PLTE", grayBytes(2)), chunkD("tRNS", plainBytes(3)), chunkD("IDAT", inflate::zlibCompressStored(raw2x2(0, 20, 47))), chunkD("IEND", Bytes.new())]))))}",
+  );
+
+  // -- the RGBA round trip: encode/decode is a fixed point ---------------
+  let rqa = image::rgbaNew(5, 3);
+  let mut seed2 = 90210;
+  let mut i2 = 0;
+  while i2 < 5 * 3 {
+    seed2 = seed2 * 1103515245 + 12345;
+    let v = seed2 >> 16 & 255;
+    rqa.pixels[i2 * 4] = v;
+    rqa.pixels[i2 * 4 + 1] = v * 2 % 256;
+    rqa.pixels[i2 * 4 + 2] = v * 3 % 256;
+    rqa.pixels[i2 * 4 + 3] = v * 7 % 256;
+    i2 += 1;
+  }
+  let er = image::encodePngRgba(rqa);
+  let dr = imgOfRgba(image::decodeRgba(er));
+  let er2 = image::encodePngRgba(imgOfRgba(image::decodeRgba(er)));
+  println("rgbat=${image::rgbaPixelsEqual(rqa, dr)} bytes=${bytesEq(er, er2)}");
+  // The RGBA encoder's exact output: same DEFLATE law, alpha stride. The
+  // JS side predicts the DEFLATE INPUT from the recurrence alone and
+  // inflates this IDAT with Node's zlib to the byte.
+  println("rgbapng len=${er.len()} crc=${hash::u32Hex(hash::crc32Bytes(er))}");
+  println("rgbaidat=${base64::encode(pngIdat(er))}");
   0
 }

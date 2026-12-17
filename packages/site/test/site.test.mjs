@@ -1603,6 +1603,10 @@ describe("built website", () => {
     // line). 340 -> 370: the merged tree of the enriched reference plus
     // round-2 geom/svg measures 363.58 (tripwire ceilings, not goals —
     // the byte-law note at the top of this block; recorded, not chased).
+    // 370 -> 380: the alpha lane's surfaces join the reference —
+    // std/image's RGBA + Mask compositing half (24.77 measured for its
+    // chunk) and geom's coverage twin (26.93; 377.84 measured for the
+    // 37-unit total).
     const unitChunks = new Map();
     let unitChunkTotal = 0;
     for (const name of readdirSync(assets)) {
@@ -1623,11 +1627,13 @@ describe("built website", () => {
     // for the merged 37-unit tree — byte ceilings are tripwires per the
     // owner's no-byte-chasing law; the number is recorded, not chased).
     assert.ok(
-      unitChunkTotal < 370,
+      unitChunkTotal < 380,
       `the std unit chunks grew past their budget (${unitChunkTotal.toFixed(2)})`,
     );
     for (const [unit, ceiling] of [
-      ["geom", 25],
+      // geom: 25 -> 28 — the coverage twin's docs and source join the
+      // reference (26.93 measured; recorded, not chased).
+      ["geom", 28],
       ["nn", 25],
       ["text", 21],
       ["inflate", 21],
@@ -2483,8 +2489,8 @@ describe("website in a real browser", () => {
       );
       assert.match(
         await page.evaluate("document.querySelector('.release li').textContent"),
-        /spec: the data-layout trio is designed/,
-        "the English body is restored (the lead entry as of the datalayout design landing)",
+        /std\/image 1\.1\.0: the compositing surface/,
+        "the English body is restored (the lead entry as of the alpha lane's landing)",
       );
       const enRegion = await page.evaluate("document.querySelector('.release').textContent");
       assert.match(enRegion, /std\/geom \+ std\/svg: vector geometry/, "the geom+svg entry is restored");
