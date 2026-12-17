@@ -29,7 +29,8 @@ export const INTEROP_COPY: Copy = {
     "boundary.th.note": "Notes",
     "boundary.unit.result": "(result)",
     "boundary.note.scalar": "Range-checked before the call; a wrong argument is a <code>TypeError</code>, never a trap.",
-    "boundary.note.i64": "Exact in both directions: no <code>Number</code> rounding.",
+    "boundary.note.i64":
+      "Exact in both directions: no <code>Number</code> rounding — the d.ts says <code>bigint</code>, and a <code>number</code> argument is refused (a tsc error first, a <code>TypeError</code> naming the parameter at runtime). Convert at the edge: <code>BigInt(x)</code> on the way in; <code>Number(y)</code> on the way out is exact only while |y| ≤ 2<sup>53</sup> − 1, so stay in bigint when the value can grow past that. The same law holds element-wise for <code>Array[i64]</code>.",
     "boundary.note.char": "Rides a wasm i32 as its Unicode scalar value. A per-export configuration maps it to a one-character string instead.",
     "boundary.note.string": "UTF-8 both ways, encoded and decoded by the glue; invalid bytes decode to U+FFFD rather than throwing.",
     "boundary.note.bytes": "Copied out by default; a per-export view mode hands back a real typed array over module memory instead. An <code>Array[byte]</code> view is a <code>Uint8Array</code> — the bytes are packed one per element slot.",
@@ -142,7 +143,8 @@ export const INTEROP_COPY: Copy = {
     "boundary.th.note": "说明",
     "boundary.unit.result": "（结果）",
     "boundary.note.scalar": "调用前先做范围检查；错误的参数得到 <code>TypeError</code>，而不是模块陷阱。",
-    "boundary.note.i64": "两个方向都精确：没有 <code>Number</code> 的舍入。",
+    "boundary.note.i64":
+      "两个方向都精确：没有 <code>Number</code> 的舍入——.d.ts 写的是 <code>bigint</code>，<code>number</code> 实参会被拒绝（先在 tsc 报错，运行时则是点名参数的 <code>TypeError</code>）。在边界处转换：<code>BigInt(x)</code> 进；<code>Number(y)</code> 出仅在 |y| ≤ 2<sup>53</sup> − 1 内精确，值可能超过这个范围就留在 bigint。<code>Array[i64]</code> 的元素也遵循同一条法律。",
     "boundary.note.char": "以 Unicode 标量值搭乘一个 wasm i32。按导出配置也可以映射为单字符字符串。",
     "boundary.note.string": "两个方向都是 UTF-8，由胶水负责编码和解码；非法字节解码为 U+FFFD，而不是抛异常。",
     "boundary.note.bytes": "默认复制出来；按导出配置的视图模式则直接返回模块内存上的真实类型化数组。<code>Array[byte]</code> 的视图是 <code>Uint8Array</code>——字节按每元素一槽连续紧排。",

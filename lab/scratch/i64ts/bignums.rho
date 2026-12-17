@@ -1,0 +1,32 @@
+// The i64-boundary measurement module: the same shape twice, once in i32
+// and once in i64, so the A/B measures only the integer width at the
+// boundary (the call path, the validation walk and the allocation are
+// mirrored). Built with `rho build --lib` by the bench harness.
+
+pub fn add32(a: i32, b: i32) -> i32 {
+  a + b
+}
+
+pub fn add64(a: i64, b: i64) -> i64 {
+  a + b
+}
+
+pub fn sum32(xs: Array[i32]) -> i32 {
+  let mut s: i32 = 0;
+  let mut i = 0;
+  while i < xs.len() {
+    s += xs.get(i);
+    i += 1;
+  }
+  s
+}
+
+pub fn sum64(xs: Array[i64]) -> i64 {
+  let mut s: i64 = 0;
+  let mut i = 0;
+  while i < xs.len() {
+    s += xs.get(i);
+    i += 1;
+  }
+  s
+}

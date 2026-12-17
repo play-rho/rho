@@ -1,0 +1,50 @@
+
+[part A] bare conversion ops — 40 batches x 200000 iters, median
+  number add (baseline)                                 1.0 ns/op   (min 1.0)
+  bigint add (baseline)                                 7.7 ns/op   (min 7.4)
+  Number(bigint)                                        3.8 ns/op   (min 3.7)
+  BigInt(number)                                        7.0 ns/op   (min 6.6)
+  guarded recipe n -> bigint                            6.5 ns/op   (min 6.2)
+  guarded recipe bigint -> number                       0.5 ns/op   (min 0.5)
+  ratio Number(bigint) / number add (baseline) = 3.75x
+  ratio BigInt(number) / number add (baseline) = 6.98x
+
+[part A] bulk element ops — 1000 elements per op, 40 batches x 2_000 iters, median
+  Int32Array.set(number[])                            276.5 ns/op   (min 256.1)
+  BigInt64Array.set(bigint[])                        8292.2 ns/op   (min 8067.6)
+  elem loop BigInt(number[]) -> i64 view            13547.9 ns/op   (min 13134.8)
+  read BigInt64Array -> Number sum                  13681.4 ns/op   (min 13510.6)
+  read Int32Array -> number sum                       264.1 ns/op   (min 259.5)
+  read BigInt64Array -> bigint sum                  18001.2 ns/op   (min 17779.6)
+    (Int32Array.set(number[]): per element 276.54 ns)
+    (BigInt64Array.set(bigint[]): per element 8292.19 ns)
+    (elem loop BigInt(number[]) -> i64 view: per element 13547.90 ns)
+    (read BigInt64Array -> Number sum: per element 13681.40 ns)
+    (read Int32Array -> number sum: per element 264.06 ns)
+    (read BigInt64Array -> bigint sum: per element 18001.19 ns)
+  ratio BigInt64Array.set(bigint[]) / Int32Array.set(number[]) = 29.99x
+  ratio read BigInt64Array -> Number sum / read Int32Array -> number sum = 51.81x
+
+[part B] boundary calls — 40 batches x 50000 iters, median
+  glue add32(number, number)                            2.0 ns/op   (min 2.0)
+  glue add64(bigint, bigint)                            5.7 ns/op   (min 5.3)
+  raw add32(number, number)                             1.8 ns/op   (min 1.7)
+  raw add64(bigint, bigint)                             5.8 ns/op   (min 5.5)
+  glue add64(Number->BigInt per call)                  25.9 ns/op   (min 24.7)
+  raw add64(Number->BigInt per call)                   25.6 ns/op   (min 25.0)
+  ratio glue add64(bigint, bigint) / glue add32(number, number) = 2.79x
+  ratio raw add64(bigint, bigint) / raw add32(number, number) = 3.31x
+  ratio glue add64(bigint, bigint) / raw add64(bigint, bigint) = 0.97x
+
+[part B] boundary arrays (1000 elements) — 40 batches x 1_000 iters, median
+  glue sum32(Int32Array)                              409.0 ns/op   (min 396.1)
+  glue sum64(BigInt64Array)                           884.1 ns/op   (min 842.1)
+  glue sum32(number[] plain)                          769.8 ns/op   (min 725.4)
+  glue sum64(bigint[] plain)                        13700.2 ns/op   (min 13214.6)
+  raw sum32(Int32Array)                               941.7 ns/op   (min 880.0)
+  ratio glue sum64(BigInt64Array) / glue sum32(Int32Array) = 2.16x
+  ratio glue sum64(bigint[] plain) / glue sum32(number[] plain) = 17.80x
+
+sanity: add64(2^62, 2^62) wraps to -2^63: true · sum64 == 500500n: true · sum32 == 500500: true
+live objects: 0
+engine: /Users/ning/.bun/bin/bun v24.3.0 (bun 1.3.13)

@@ -55,7 +55,7 @@
               <tr>
                 <th scope="row"><code>i64</code></th>
                 <td><code>bigint</code></td>
-                <td data-i18n-html="boundary.note.i64">Exact in both directions: no <code>Number</code> rounding.</td>
+                <td data-i18n-html="boundary.note.i64">Exact in both directions: no <code>Number</code> rounding — the d.ts says <code>bigint</code>, and a <code>number</code> argument is refused (a tsc error first, a <code>TypeError</code> naming the parameter at runtime). Convert at the edge: <code>BigInt(x)</code> on the way in; <code>Number(y)</code> on the way out is exact only while |y| ≤ 2<sup>53</sup> − 1, so stay in bigint when the value can grow past that. The same law holds element-wise for <code>Array[i64]</code>.</td>
               </tr>
               <tr>
                 <th scope="row"><code>bool</code></th>

@@ -1,0 +1,24 @@
+{
+  "name": "probe-lib",
+  "version": "0.0.0",
+  "description": "rho library probe-lib — fill in the real name, version and description before publishing.",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./probe-lib.d.ts",
+      "default": "./probe-lib.js"
+    }
+  },
+  "types": "./probe-lib.d.ts",
+  "files": [
+    "probe-lib.wasm",
+    "probe-lib.js",
+    "probe-lib.d.ts"
+  ],
+  "sideEffects": false,
+  "license": "MIT",
+  "rho": {
+    "abi": 2,
+    "module": "./probe-lib.wasm"
+  }
+}
