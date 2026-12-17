@@ -53,6 +53,13 @@ export const LANDING_COPY: Copy = {
     "tour.weak.body":
       "<code>observer</code> holds a weak reference. Reassigning <code>sensor</code> drops the last strong reference, so the first <code>Sensor</code> dies right there and the weak upgrade returns <code>None</code>.",
 
+    "math.eyebrow": "Showcase",
+    "math.title": "Math, typeset by rho",
+    "math.lede":
+      "The repository also carries a real program written in the language: a LaTeX-math-subset typesetter — parser, metrics-driven box model, a vector glyph set and an SVG emitter, a couple of thousand lines of rho. At build time this page runs it and embeds what it drew: every formula below is stroke paths the typesetter computed, not a font.",
+    "math.note":
+      "Rendered at build time by <code>showcase/mathpaper</code> — the same driver the test suite pins byte for byte. The source lives in the repository's <a href=\"https://github.com/play-rho/rho/tree/master/showcase/mathpaper\" rel=\"noopener noreferrer\">showcase/mathpaper ↗</a>.",
+
     "bench.eyebrow": "Benchmarks",
     "bench.title": "By the numbers",
     "bench.lede":
@@ -132,6 +139,13 @@ export const LANDING_COPY: Copy = {
     "tour.weak.title": "确定的生命周期",
     "tour.weak.body":
       "<code>observer</code> 持有的是弱引用。重新赋值 <code>sensor</code> 会丢掉最后一个强引用，第一个 <code>Sensor</code> 就地销毁，弱引用的 upgrade 便返回 <code>None</code>。",
+
+    "math.eyebrow": "实战项目",
+    "math.title": "用 rho 排版数学公式",
+    "math.lede":
+      "仓库里还有一个用这门语言写成的真实程序：一个 LaTeX 数学子集排版器——解析器、基于度量的盒模型、矢量字形集与 SVG 输出，约两三千行 rho。本页在构建时运行它，并把它画出来的结果嵌进页面：下面的每条公式都是排版器计算出的描边路径，不是字体。",
+    "math.note":
+      "由 <code>showcase/mathpaper</code> 在构建时渲染——与测试套件逐字节固定的是同一份驱动程序。源码见仓库的 <a href=\"https://github.com/play-rho/rho/tree/master/showcase/mathpaper\" rel=\"noopener noreferrer\">showcase/mathpaper ↗</a>。",
 
     "bench.eyebrow": "基准测试",
     "bench.title": "用数字说话",

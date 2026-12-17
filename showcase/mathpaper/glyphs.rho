@@ -1,0 +1,580 @@
+// glyphs — the vector glyph set of the mathpaper typesetter, written in rho.
+//
+// Every character the typesetter can place is a STROKE PATH designed in this
+// unit: an array of strokes, each stroke a flat `Array[f64]` of polyline
+// vertices `[x0, y0, x1, y1, ...]` (the same interleaved layout std/geom
+// uses). Curves are sampled at build time (ellipse arcs, quadratic
+// beziers, Catmull-Rom splines through waypoints), so the renderer and the
+// SVG emitter only ever walk straight segments — one polyline, one `<path>`.
+//
+// THE CANVAS. Glyphs are designed in em units on a y-UP canvas with the
+// baseline at y = 0: cap height 0.70, x-height 0.48, ascenders 0.72,
+// descenders to -0.20, letters ~0.38-0.60 wide. Nothing traps and nothing
+// is clamped: the builders are pure arithmetic over f64, deterministic
+// run for run.
+//
+// THE METRICS LAW. A glyph's box comes from its own points, never from a
+// hand-kept table: ascent = the highest y over all strokes, descent = the
+// deepest y (a negative minimum, reported as a magnitude), and the advance
+// is the widest x plus a fixed 0.07 em right side bearing (the left
+// bearing is whatever the design leaves before x = 0). A glyph therefore
+// cannot drift from its metrics — they are the same numbers.
+//
+// THE STYLES. One skeleton set serves the styles the layout engine asks
+// for: `r:` roman (digits, function names), `i:` italic (identifiers —
+// the roman skeleton sheared by ITALIC_SHEAR, the way math italics are
+// cut by obliquing the upright), `g:` greek (designed directly),
+// `o:` symbols (operators, parentheses, punctuation). Every glyph a parse
+// can name is registered under exactly the key `layoutOf`/`svgOf` look
+// up; `metricsOf` answers a conservative box for anything else so a
+// future command cannot crash the pipeline, only typeset a box.
+//
+// THE BUILDERS. `seg` (a line), `ell` (a full ellipse), `arc` (an ellipse
+// arc sampled CCW from a0 to a1 degrees, either sweep by passing a0 > a1
+// — no, linear interpolation handles both: pass the sweep you want),
+// `qd` (a sampled quadratic bezier), `spl` (a Catmull-Rom spline through
+// waypoints, endpoints clamped) and `cat` (chain strokes into one).
+// They exist so each glyph reads as its construction, not as a wall of
+// coordinates.
+//
+// Deterministic behavior: pure functions of their inputs; no input traps;
+// every run is leak-free.
+// version: 1.0.0
+
+import "std/math";
+
+// ---------------------------------------------------------------- metrics --
+
+/// One glyph's metrics: the advance width and the ascent/descent
+/// magnitudes around the baseline (descent >= 0 measures BELOW it), all
+/// in em units. The layout engine's box arithmetic uses exactly these.
+pub struct Met {
+  adv: f64,
+  asc: f64,
+  desc: f64,
+}
+
+/// One glyph: the advance (em units) and the stroke list, each stroke a
+/// flat `[x, y, x, y, ...]` polyline in the glyph's own frame (baseline
+/// 0, y up). `asc`/`desc` are magnitudes derived from the strokes.
+pub struct Glyph {
+  adv: f64,
+  asc: f64,
+  desc: f64,
+  strokes: Array[Array[f64]],
+}
+
+/// The italic shear (dx per unit of y) the `i:` style applies to the
+/// upright skeletons — tan(12 degrees), the classic math-italic slant.
+/// (rho 0.1 has no top-level constants; a zero-arg fn is the idiom.)
+fn italicShear() -> f64 {
+  0.2126
+}
+
+/// The right side bearing (em) the computed advance adds to the widest x.
+fn rsb() -> f64 {
+  0.07
+}
+
+/// Build a Glyph from an advance hint and its strokes, deriving the
+/// metrics from the points (THE METRICS LAW). A negative `advHint` means
+/// "compute the advance from the ink": widest x + RSB. Asc and desc are
+/// the extremes over every stroke, clamped so an all-baseline glyph still
+/// reports a zero-height, non-negative box.
+fn mk(advHint: f64, strokes: Array[Array[f64]]) -> Glyph {
+  let mut maxY = -1.0e9;
+  let mut minY = 1.0e9;
+  let mut maxX = -1.0e9;
+  for st in strokes {
+    let mut i = 0;
+    while i + 1 < st.len() {
+      let x = st[i];
+      let y = st[i + 1];
+      if y > maxY {
+        maxY = y;
+      }
+      if y < minY {
+        minY = y;
+      }
+      if x > maxX {
+        maxX = x;
+      }
+      i += 2;
+    }
+  }
+  let adv = if advHint < 0.0 {
+    maxX + rsb()
+  } else {
+    advHint
+  };
+  Glyph { adv: adv, asc: boxAsc(maxY), desc: boxDesc(minY), strokes: strokes }
+}
+
+// The ascent/descent magnitudes from the ink extremes: a glyph that
+// never leaves one side of the baseline reports 0 there.
+fn boxAsc(maxY: f64) -> f64 {
+  if maxY < 0.0 {
+    0.0
+  } else {
+    maxY
+  }
+}
+
+fn boxDesc(minY: f64) -> f64 {
+  if minY > 0.0 {
+    0.0
+  } else {
+    0.0 - minY
+  }
+}
+
+/// Shear every stroke of a glyph by ITALIC_SHEAR (x gains k*y) and return
+/// the italic twin — the math-italic style is the obliqued upright, so
+/// both styles stay one skeleton edit apart.
+fn italicize(g: Glyph) -> Glyph {
+  let out: Array[Array[f64]] = Array.new(g.strokes.len());
+  let mut maxX = -1.0e9;
+  let mut maxY = -1.0e9;
+  let mut minY = 1.0e9;
+  for st in g.strokes {
+    let sh: Array[f64] = Array.new(st.len());
+    let mut i = 0;
+    while i + 1 < st.len() {
+      let x = st[i] + italicShear() * st[i + 1];
+      let y = st[i + 1];
+      sh.push(x);
+      sh.push(y);
+      if x > maxX {
+        maxX = x;
+      }
+      if y > maxY {
+        maxY = y;
+      }
+      if y < minY {
+        minY = y;
+      }
+      i += 2;
+    }
+    out.push(sh);
+  }
+  Glyph { adv: maxX + rsb(), asc: boxAsc(maxY), desc: boxDesc(minY), strokes: out }
+}
+
+/// The metrics of `key` as the layout engine sees it. Unknown keys (a
+/// command a future parser adds before this set learns it) answer a
+/// conservative half-em box instead of failing: the pipeline typesets a
+/// box, never crashes.
+pub fn metricsOf(f: Font, key: string) -> Met {
+  match f.g.get(key) {
+    Option::Some(g) => Met { adv: g.adv, asc: g.asc, desc: g.desc },
+    Option::None => Met { adv: 0.4, asc: 0.5, desc: 0.05 },
+  }
+}
+
+// ------------------------------------------------------------- builders --
+
+/// A two-point stroke: the straight segment (x1, y1)-(x2, y2).
+fn seg(x1: f64, y1: f64, x2: f64, y2: f64) -> Array[f64] {
+  [x1, y1, x2, y2]
+}
+
+/// A full ellipse centered (cx, cy) with radii (rx, ry), sampled at `n`
+/// chords (n >= 2). The seam point repeats exactly (cos/sin of the same
+/// angle), so the stroke closes.
+fn ell(cx: f64, cy: f64, rx: f64, ry: f64, n: i32) -> Array[f64] {
+  arc(cx, cy, rx, ry, 0.0, 360.0, n)
+}
+
+/// An ellipse arc sampled from angle a0 to a1 (DEGREES, linear
+/// interpolation — pass a0 > a1 for the clockwise sweep), `n` chords,
+/// endpoints included.
+fn arc(cx: f64, cy: f64, rx: f64, ry: f64, a0: f64, a1: f64, n: i32) -> Array[f64] {
+  let out: Array[f64] = Array.new((n + 1) * 2);
+  let mut i = 0;
+  while i <= n {
+    let t = a0 + (a1 - a0) * i as f64 / n as f64;
+    let r = t * math::pi() / 180.0;
+    out.push(cx + rx * math::cos(r));
+    out.push(cy + ry * math::sin(r));
+    i += 1;
+  }
+  out
+}
+
+/// One quadratic bezier (p0, c, p1) sampled at `n` chords, endpoints
+/// included; t = 0 and t = 1 land on the endpoints exactly.
+fn qd(x0: f64, y0: f64, cx: f64, cy: f64, x1: f64, y1: f64, n: i32) -> Array[f64] {
+  let out: Array[f64] = Array.new((n + 1) * 2);
+  let mut i = 0;
+  while i <= n {
+    let t = i as f64 / n as f64;
+    let u = 1.0 - t;
+    out.push(u * u * x0 + 2.0 * u * t * cx + t * t * x1);
+    out.push(u * u * y0 + 2.0 * u * t * cy + t * t * y1);
+    i += 1;
+  }
+  out
+}
+
+/// A Catmull-Rom spline through the waypoints of flat `xy` (at least two
+/// points), sampled `n` chords per segment. The first and last control
+/// points are clamped (duplicated endpoint tangents), so the curve starts
+/// and ends ON the waypoints — the designer names only points the ink
+/// visits.
+fn spl(xy: Array[f64], n: i32) -> Array[f64] {
+  let m = xy.len() / 2;
+  let out: Array[f64] = Array.new((m - 1) * n * 2 + 2);
+  let mut seg = 0;
+  while seg < m - 1 {
+    let i0 = if seg == 0 {
+      0
+    } else {
+      seg - 1
+    };
+    let i1 = seg;
+    let i2 = seg + 1;
+    let i3 = if seg + 2 >= m {
+      m - 1
+    } else {
+      seg + 2
+    };
+    let p0x = xy[i0 * 2];
+    let p0y = xy[i0 * 2 + 1];
+    let p1x = xy[i1 * 2];
+    let p1y = xy[i1 * 2 + 1];
+    let p2x = xy[i2 * 2];
+    let p2y = xy[i2 * 2 + 1];
+    let p3x = xy[i3 * 2];
+    let p3y = xy[i3 * 2 + 1];
+    let mut k = 0;
+    let top = if seg == m - 2 {
+      n
+    } else {
+      n - 1
+    };
+    while k <= top {
+      let t = k as f64 / n as f64;
+      let t2 = t * t;
+      let t3 = t2 * t;
+      out.push(
+        0.5 *
+          (2.0 * p1x + (-p0x + p2x) * t + (2.0 * p0x - 5.0 * p1x + 4.0 * p2x - p3x) * t2 +
+            (-p0x + 3.0 * p1x - 3.0 * p2x + p3x) * t3),
+      );
+      out.push(
+        0.5 *
+          (2.0 * p1y + (-p0y + p2y) * t + (2.0 * p0y - 5.0 * p1y + 4.0 * p2y - p3y) * t2 +
+            (-p0y + 3.0 * p1y - 3.0 * p2y + p3y) * t3),
+      );
+      k += 1;
+    }
+    seg += 1;
+  }
+  out
+}
+
+/// Chain point lists into one stroke (the tail of `a` joins the head of
+/// `b` — no duplicate point is dropped; overlapping endpoints are
+/// harmless for a stroked polyline).
+fn cat(a: Array[f64], b: Array[f64]) -> Array[f64] {
+  let out: Array[f64] = Array.new(a.len() + b.len());
+  let mut i = 0;
+  while i < a.len() {
+    out.push(a[i]);
+    i += 1;
+  }
+  let mut j = 0;
+  while j < b.len() {
+    out.push(b[j]);
+    j += 1;
+  }
+  out
+}
+
+// ------------------------------------------------------------ the font --
+
+/// The whole registered set, keyed `"<style>:<name>"` — the exact keys
+/// `layoutOf` and `svgOf` ask for. Build once per pipeline run and thread
+/// it through layout and render.
+pub struct Font {
+  g: Map[string, Glyph],
+}
+
+/// Style tag: roman (digits, function names). Zero-arg fns stand in for
+/// the top-level constants rho 0.1 does not have.
+pub fn styleRoman() -> string {
+  "r"
+}
+
+/// Style tag: math italic (identifiers — the sheared upright).
+pub fn styleItalic() -> string {
+  "i"
+}
+
+/// Style tag: greek (designed directly, no shear).
+pub fn styleGreek() -> string {
+  "g"
+}
+
+/// Style tag: symbols (operators, parentheses, punctuation).
+pub fn styleSym() -> string {
+  "o"
+}
+
+/// The full font: latin skeletons registered twice (roman + sheared
+/// italic), greek and symbols once. Registration is exhaustive over the
+/// parser's alphabet: a command the parser accepts cannot miss here
+/// (tools/showcase.test.mjs walks every name the parser knows and asks
+/// the map for it).
+pub fn fontNew() -> Font {
+  let f = Font { g: Map.new(256) };
+  // Latin letters, both styles.
+  let names: Array[string] = [
+    "A",
+    "B",
+    "C",
+    "D",
+    "E",
+    "F",
+    "G",
+    "H",
+    "I",
+    "J",
+    "K",
+    "L",
+    "M",
+    "N",
+    "O",
+    "P",
+    "Q",
+    "R",
+    "S",
+    "T",
+    "U",
+    "V",
+    "W",
+    "X",
+    "Y",
+    "Z",
+    "a",
+    "b",
+    "c",
+    "d",
+    "e",
+    "f",
+    "g",
+    "h",
+    "i",
+    "j",
+    "k",
+    "l",
+    "m",
+    "n",
+    "o",
+    "p",
+    "q",
+    "r",
+    "s",
+    "t",
+    "u",
+    "v",
+    "w",
+    "x",
+    "y",
+    "z",
+  ];
+  for name in names {
+    let g = glyphCore(name);
+    f.g.set(styleRoman() + ":" + name, g);
+    f.g.set(styleItalic() + ":" + name, italicize(g));
+  }
+  // Digits are roman shapes in math; register under both so a style
+  // lookup never misses.
+  let mut d = 0;
+  while d < 10 {
+    let name = "${d}";
+    let g = glyphCore(name);
+    f.g.set(styleRoman() + ":" + name, g);
+    f.g.set(styleSym() + ":" + name, g);
+    d += 1;
+  }
+  // Greek, lower then upper.
+  let greek: Array[string] = [
+    "alpha",
+    "beta",
+    "gamma",
+    "delta",
+    "epsilon",
+    "theta",
+    "lambda",
+    "mu",
+    "pi",
+    "rho",
+    "sigma",
+    "phi",
+    "omega",
+    "Gamma",
+    "Delta",
+    "Theta",
+    "Lambda",
+    "Sigma",
+    "Pi",
+    "Phi",
+    "Omega",
+  ];
+  for name in greek {
+    f.g.set(styleGreek() + ":" + name, glyphCore(name));
+  }
+  // Symbols.
+  let syms: Array[string] = [
+    "+",
+    "-",
+    "=",
+    "<",
+    ">",
+    "(",
+    ")",
+    "[",
+    "]",
+    ",",
+    ".",
+    "cdot",
+    "times",
+    "pm",
+    "leq",
+    "geq",
+    "neq",
+    "approx",
+    "to",
+    "infty",
+  ];
+  for name in syms {
+    f.g.set(styleSym() + ":" + name, glyphCore(name));
+  }
+  f
+}
+
+/// One glyph by its plain name — the dispatch every style builds from.
+/// Each arm reads as the glyph's construction: segments, arcs, splines.
+fn glyphCore(name: string) -> Glyph {
+  match name {
+    // ---- digits (lining, 0 .. 0.70 tall, ~0.44 wide) ----
+    "0" => mk(-1.0, [ell(0.22, 0.35, 0.19, 0.35, 22)]),
+    "1" => mk(-1.0, [seg(0.06, 0.56, 0.22, 0.70), seg(0.22, 0.70, 0.22, 0.0), seg(0.05, 0.0, 0.39, 0.0)]),
+    "2" => mk(-1.0, [cat(arc(0.23, 0.52, 0.20, 0.18, 150.0, -30.0, 12), cat(seg(0.403, 0.458, 0.05, 0.0), seg(0.05, 0.0, 0.41, 0.0)))]),
+    "3" => mk(-1.0, [arc(0.22, 0.53, 0.17, 0.17, 25.0, 335.0, 14), arc(0.22, 0.19, 0.19, 0.19, 150.0, 420.0, 16)]),
+    "4" => mk(-1.0, [seg(0.36, 0.70, 0.03, 0.22), seg(0.03, 0.22, 0.45, 0.22), seg(0.36, 0.70, 0.36, 0.0)]),
+    "5" => mk(-1.0, [cat(seg(0.41, 0.70, 0.09, 0.70), cat(seg(0.09, 0.70, 0.09, 0.40), arc(0.26, 0.21, 0.17, 0.20, 95.0, -180.0, 14)))]),
+    "6" => mk(-1.0, [ell(0.24, 0.21, 0.19, 0.21, 18), arc(0.24, 0.47, 0.21, 0.23, -30.0, 200.0, 14)]),
+    "7" => mk(-1.0, [seg(0.04, 0.70, 0.44, 0.70), seg(0.44, 0.70, 0.15, 0.0)]),
+    "8" => mk(-1.0, [ell(0.22, 0.51, 0.16, 0.19, 14), ell(0.22, 0.19, 0.20, 0.19, 16)]),
+    "9" => mk(-1.0, [ell(0.24, 0.50, 0.19, 0.20, 16), arc(0.24, 0.29, 0.20, 0.20, 160.0, 320.0, 14)]),
+
+    // ---- lowercase (x-height 0.48) ----
+    "a" => mk(-1.0, [ell(0.19, 0.24, 0.17, 0.24, 16), seg(0.36, 0.0, 0.36, 0.48)]),
+    "b" => mk(-1.0, [seg(0.08, 0.0, 0.08, 0.72), arc(0.27, 0.24, 0.17, 0.24, 140.0, 400.0, 16)]),
+    "c" => mk(-1.0, [arc(0.25, 0.24, 0.20, 0.24, 45.0, 315.0, 16)]),
+    "d" => mk(-1.0, [ell(0.22, 0.24, 0.17, 0.24, 16), seg(0.39, 0.0, 0.39, 0.72)]),
+    "e" => mk(-1.0, [arc(0.25, 0.24, 0.20, 0.24, 5.0, 315.0, 16), seg(0.06, 0.24, 0.44, 0.24)]),
+    "f" => mk(-1.0, [seg(0.16, 0.0, 0.16, 0.56), arc(0.26, 0.58, 0.10, 0.14, 180.0, 10.0, 8), seg(0.03, 0.32, 0.31, 0.32)]),
+    "g" => mk(-1.0, [ell(0.22, 0.24, 0.17, 0.24, 16), seg(0.39, 0.48, 0.39, -0.14), spl([0.39, -0.14, 0.36, -0.27, 0.22, -0.26], 5)]),
+    "h" => mk(-1.0, [seg(0.08, 0.0, 0.08, 0.72), cat(qd(0.08, 0.26, 0.13, 0.48, 0.28, 0.48, 6), seg(0.28, 0.48, 0.28, 0.0))]),
+    "i" => mk(-1.0, [seg(0.12, 0.0, 0.12, 0.48), seg(0.10, 0.62, 0.14, 0.62)]),
+    "j" => mk(-1.0, [seg(0.16, 0.48, 0.16, -0.10), spl([0.16, -0.10, 0.13, -0.24, 0.02, -0.22], 5), seg(0.14, 0.62, 0.18, 0.62)]),
+    "k" => mk(-1.0, [seg(0.08, 0.0, 0.08, 0.72), seg(0.34, 0.48, 0.08, 0.18), seg(0.17, 0.27, 0.36, 0.0)]),
+    "l" => mk(-1.0, [seg(0.12, 0.0, 0.12, 0.72)]),
+    "m" => mk(-1.0, [seg(0.08, 0.0, 0.08, 0.48), cat(qd(0.08, 0.26, 0.13, 0.48, 0.26, 0.48, 6), cat(seg(0.26, 0.48, 0.26, 0.0), cat(qd(0.26, 0.26, 0.31, 0.48, 0.44, 0.48, 6), seg(0.44, 0.48, 0.44, 0.0))))]),
+    "n" => mk(-1.0, [seg(0.08, 0.0, 0.08, 0.48), cat(qd(0.08, 0.26, 0.13, 0.48, 0.28, 0.48, 6), seg(0.28, 0.48, 0.28, 0.0))]),
+    "o" => mk(-1.0, [ell(0.24, 0.24, 0.20, 0.24, 18)]),
+    "p" => mk(-1.0, [seg(0.08, 0.48, 0.08, -0.20), arc(0.26, 0.24, 0.17, 0.24, 140.0, 400.0, 16)]),
+    "q" => mk(-1.0, [ell(0.21, 0.24, 0.17, 0.24, 16), seg(0.38, 0.48, 0.38, -0.20)]),
+    "r" => mk(-1.0, [seg(0.10, 0.0, 0.10, 0.48), qd(0.10, 0.28, 0.15, 0.48, 0.31, 0.46, 6)]),
+    "s" => mk(-1.0, [spl([0.37, 0.42, 0.22, 0.50, 0.07, 0.38, 0.22, 0.24, 0.38, 0.10, 0.20, 0.0], 7)]),
+    "t" => mk(-1.0, [seg(0.14, 0.0, 0.14, 0.60), qd(0.14, 0.60, 0.19, 0.72, 0.30, 0.70, 5), seg(0.02, 0.48, 0.28, 0.48)]),
+    "u" => mk(-1.0, [spl([0.09, 0.48, 0.08, 0.10, 0.23, 0.0, 0.38, 0.10], 7), seg(0.38, 0.48, 0.38, 0.0)]),
+    "v" => mk(-1.0, [seg(0.06, 0.48, 0.22, 0.0), seg(0.22, 0.0, 0.38, 0.48)]),
+    "w" => mk(-1.0, [seg(0.04, 0.48, 0.17, 0.0), seg(0.17, 0.0, 0.29, 0.48), seg(0.29, 0.48, 0.42, 0.0)]),
+    "x" => mk(-1.0, [seg(0.05, 0.48, 0.37, 0.0), seg(0.37, 0.48, 0.05, 0.0)]),
+    "y" => mk(-1.0, [seg(0.06, 0.48, 0.22, 0.05), seg(0.38, 0.48, 0.10, -0.20)]),
+    "z" => mk(-1.0, [seg(0.05, 0.48, 0.37, 0.48), seg(0.37, 0.48, 0.05, 0.0), seg(0.05, 0.0, 0.37, 0.0)]),
+
+    // ---- uppercase (cap height 0.70) ----
+    "A" => mk(-1.0, [seg(0.03, 0.0, 0.29, 0.70), seg(0.29, 0.70, 0.55, 0.0), seg(0.12, 0.23, 0.46, 0.23)]),
+    "B" => mk(-1.0, [seg(0.08, 0.0, 0.08, 0.70), arc(0.26, 0.52, 0.18, 0.18, 90.0, -90.0, 10), arc(0.28, 0.17, 0.20, 0.17, 90.0, -90.0, 10)]),
+    "C" => mk(-1.0, [arc(0.32, 0.35, 0.27, 0.35, 55.0, 305.0, 18)]),
+    "D" => mk(-1.0, [seg(0.08, 0.0, 0.08, 0.70), arc(0.26, 0.35, 0.22, 0.35, 90.0, -90.0, 14)]),
+    "E" => mk(-1.0, [seg(0.09, 0.0, 0.09, 0.70), seg(0.09, 0.70, 0.50, 0.70), seg(0.09, 0.36, 0.42, 0.36), seg(0.09, 0.0, 0.50, 0.0)]),
+    "F" => mk(-1.0, [seg(0.09, 0.0, 0.09, 0.70), seg(0.09, 0.70, 0.50, 0.70), seg(0.09, 0.36, 0.42, 0.36)]),
+    "G" => mk(-1.0, [arc(0.34, 0.35, 0.26, 0.35, 60.0, 345.0, 18), seg(0.591, 0.259, 0.59, 0.07), seg(0.59, 0.07, 0.37, 0.07)]),
+    "H" => mk(-1.0, [seg(0.08, 0.0, 0.08, 0.70), seg(0.52, 0.0, 0.52, 0.70), seg(0.08, 0.35, 0.52, 0.35)]),
+    "I" => mk(-1.0, [seg(0.24, 0.0, 0.24, 0.70)]),
+    "J" => mk(-1.0, [spl([0.35, 0.70, 0.35, 0.12, 0.26, 0.0, 0.10, 0.05, 0.06, 0.22], 7)]),
+    "K" => mk(-1.0, [seg(0.08, 0.0, 0.08, 0.70), seg(0.50, 0.70, 0.08, 0.16), seg(0.20, 0.29, 0.52, 0.0)]),
+    "L" => mk(-1.0, [seg(0.10, 0.70, 0.10, 0.0), seg(0.10, 0.0, 0.48, 0.0)]),
+    "M" => mk(-1.0, [seg(0.06, 0.0, 0.06, 0.70), seg(0.06, 0.70, 0.30, 0.10), seg(0.30, 0.10, 0.54, 0.70), seg(0.54, 0.70, 0.54, 0.0)]),
+    "N" => mk(-1.0, [seg(0.08, 0.0, 0.08, 0.70), seg(0.08, 0.70, 0.50, 0.0), seg(0.50, 0.0, 0.50, 0.70)]),
+    "O" => mk(-1.0, [ell(0.31, 0.35, 0.26, 0.35, 20)]),
+    "P" => mk(-1.0, [seg(0.08, 0.0, 0.08, 0.70), arc(0.26, 0.50, 0.20, 0.20, 90.0, -90.0, 12)]),
+    "Q" => mk(-1.0, [ell(0.31, 0.35, 0.26, 0.35, 20), seg(0.40, 0.08, 0.58, -0.08)]),
+    "R" => mk(-1.0, [seg(0.08, 0.0, 0.08, 0.70), arc(0.25, 0.50, 0.19, 0.20, 90.0, -90.0, 12), seg(0.25, 0.30, 0.52, 0.0)]),
+    "S" => mk(-1.0, [spl([0.52, 0.60, 0.30, 0.70, 0.06, 0.56, 0.30, 0.36, 0.54, 0.18, 0.30, 0.0, 0.07, 0.10], 9)]),
+    "T" => mk(-1.0, [seg(0.04, 0.70, 0.56, 0.70), seg(0.30, 0.70, 0.30, 0.0)]),
+    "U" => mk(-1.0, [spl([0.08, 0.70, 0.08, 0.10, 0.30, 0.0, 0.52, 0.10, 0.52, 0.70], 9)]),
+    "V" => mk(-1.0, [seg(0.04, 0.70, 0.30, 0.0), seg(0.30, 0.0, 0.56, 0.70)]),
+    "W" => mk(-1.0, [seg(0.03, 0.70, 0.19, 0.0), seg(0.19, 0.0, 0.31, 0.52), seg(0.31, 0.52, 0.43, 0.0), seg(0.43, 0.0, 0.59, 0.70)]),
+    "X" => mk(-1.0, [seg(0.05, 0.0, 0.53, 0.70), seg(0.53, 0.0, 0.05, 0.70)]),
+    "Y" => mk(-1.0, [seg(0.06, 0.70, 0.30, 0.28), seg(0.54, 0.70, 0.30, 0.28), seg(0.30, 0.28, 0.30, 0.0)]),
+    "Z" => mk(-1.0, [seg(0.07, 0.70, 0.53, 0.70), seg(0.53, 0.70, 0.07, 0.0), seg(0.07, 0.0, 0.53, 0.0)]),
+
+    // ---- greek, lowercase ----
+    "alpha" => mk(-1.0, [arc(0.20, 0.24, 0.15, 0.22, 40.0, 320.0, 14), spl([0.38, 0.50, 0.345, 0.24, 0.38, 0.02], 6)]),
+    "beta" => mk(-1.0, [seg(0.10, 0.72, 0.10, -0.04), arc(0.24, 0.51, 0.15, 0.15, 90.0, -90.0, 10), arc(0.27, 0.16, 0.19, 0.20, 90.0, -90.0, 12)]),
+    "gamma" => mk(-1.0, [spl([0.13, 0.70, 0.13, 0.24, 0.23, 0.02, 0.35, 0.07], 7), spl([0.39, 0.70, 0.33, 0.28, 0.23, 0.04], 7)]),
+    "delta" => mk(-1.0, [ell(0.21, 0.44, 0.18, 0.26, 16), spl([0.38, 0.62, 0.385, 0.20, 0.22, 0.0, 0.10, 0.09], 7)]),
+    "epsilon" => mk(-1.0, [arc(0.24, 0.37, 0.20, 0.13, 30.0, 330.0, 12), arc(0.24, 0.11, 0.20, 0.11, 30.0, 330.0, 12), seg(0.05, 0.24, 0.43, 0.24)]),
+    "theta" => mk(-1.0, [ell(0.24, 0.35, 0.19, 0.33, 16), seg(0.06, 0.35, 0.42, 0.35)]),
+    "lambda" => mk(-1.0, [seg(0.06, 0.0, 0.33, 0.70), seg(0.42, 0.70, 0.15, 0.0)]),
+    "mu" => mk(-1.0, [seg(0.10, -0.18, 0.10, 0.48), spl([0.10, 0.20, 0.11, 0.03, 0.25, 0.0, 0.39, 0.09], 7), seg(0.39, 0.48, 0.39, -0.18)]),
+    "pi" => mk(-1.0, [spl([0.04, 0.44, 0.25, 0.50, 0.46, 0.44], 6), seg(0.10, 0.46, 0.10, 0.0), seg(0.40, 0.46, 0.40, 0.0)]),
+    "rho" => mk(-1.0, [seg(0.10, 0.70, 0.10, -0.20), arc(0.27, 0.48, 0.17, 0.22, 90.0, -90.0, 12)]),
+    "sigma" => mk(-1.0, [seg(0.05, 0.55, 0.40, 0.55), arc(0.24, 0.30, 0.19, 0.25, 150.0, 420.0, 16)]),
+    "phi" => mk(-1.0, [ell(0.25, 0.35, 0.21, 0.32, 18), seg(0.25, 0.70, 0.25, 0.0)]),
+    "omega" => mk(-1.0, [spl([0.10, 0.10, 0.04, 0.32, 0.15, 0.48, 0.25, 0.38, 0.35, 0.48, 0.46, 0.32, 0.40, 0.10, 0.25, 0.02], 9)]),
+
+    // ---- greek, uppercase ----
+    "Gamma" => mk(-1.0, [seg(0.10, 0.0, 0.10, 0.70), seg(0.10, 0.70, 0.44, 0.70), seg(0.10, 0.36, 0.36, 0.36)]),
+    "Delta" => mk(-1.0, [seg(0.29, 0.70, 0.02, 0.0), seg(0.29, 0.70, 0.56, 0.0), seg(0.02, 0.0, 0.56, 0.0)]),
+    "Theta" => mk(-1.0, [ell(0.30, 0.35, 0.24, 0.35, 20), seg(0.08, 0.35, 0.52, 0.35)]),
+    "Lambda" => mk(-1.0, [seg(0.05, 0.0, 0.30, 0.70), seg(0.30, 0.70, 0.55, 0.0)]),
+    "Sigma" => mk(-1.0, [seg(0.06, 0.70, 0.52, 0.70), seg(0.52, 0.70, 0.12, 0.36), seg(0.12, 0.36, 0.52, 0.02), seg(0.52, 0.02, 0.06, 0.02)]),
+    "Pi" => mk(-1.0, [seg(0.05, 0.70, 0.55, 0.70), seg(0.10, 0.70, 0.10, 0.0), seg(0.50, 0.70, 0.50, 0.0)]),
+    "Phi" => mk(-1.0, [ell(0.30, 0.35, 0.21, 0.32, 18), seg(0.30, 0.72, 0.30, -0.02)]),
+    "Omega" => mk(-1.0, [arc(0.29, 0.28, 0.24, 0.28, 150.0, 390.0, 20), seg(0.03, 0.42, 0.14, 0.42), seg(0.44, 0.42, 0.55, 0.42)]),
+
+    // ---- operators ----
+    "+" => mk(-1.0, [seg(0.25, 0.06, 0.25, 0.44), seg(0.06, 0.25, 0.44, 0.25)]),
+    "-" => mk(-1.0, [seg(0.06, 0.25, 0.44, 0.25)]),
+    "=" => mk(-1.0, [seg(0.06, 0.19, 0.44, 0.19), seg(0.06, 0.31, 0.44, 0.31)]),
+    "<" => mk(-1.0, [seg(0.38, 0.44, 0.08, 0.25), seg(0.08, 0.25, 0.38, 0.06)]),
+    ">" => mk(-1.0, [seg(0.12, 0.44, 0.42, 0.25), seg(0.42, 0.25, 0.12, 0.06)]),
+    "cdot" => mk(-1.0, [ell(0.25, 0.25, 0.035, 0.035, 8)]),
+    "times" => mk(-1.0, [seg(0.10, 0.10, 0.40, 0.40), seg(0.40, 0.10, 0.10, 0.40)]),
+    "pm" => mk(-1.0, [seg(0.25, 0.14, 0.25, 0.48), seg(0.08, 0.31, 0.42, 0.31), seg(0.08, 0.06, 0.42, 0.06)]),
+    "leq" => mk(-1.0, [seg(0.36, 0.42, 0.10, 0.28), seg(0.10, 0.28, 0.36, 0.14), seg(0.08, 0.06, 0.42, 0.06)]),
+    "geq" => mk(-1.0, [seg(0.14, 0.42, 0.40, 0.28), seg(0.40, 0.28, 0.14, 0.14), seg(0.08, 0.06, 0.42, 0.06)]),
+    "neq" => mk(-1.0, [seg(0.06, 0.19, 0.44, 0.19), seg(0.06, 0.31, 0.44, 0.31), seg(0.10, 0.06, 0.40, 0.44)]),
+    "approx" => mk(-1.0, [spl([0.06, 0.33, 0.15, 0.39, 0.24, 0.33, 0.33, 0.27, 0.42, 0.33], 8), spl([0.06, 0.17, 0.15, 0.23, 0.24, 0.17, 0.33, 0.11, 0.42, 0.17], 8)]),
+    "to" => mk(-1.0, [seg(0.04, 0.25, 0.44, 0.25), seg(0.32, 0.37, 0.44, 0.25), seg(0.32, 0.13, 0.44, 0.25)]),
+    "infty" => mk(-1.0, [ell(0.13, 0.25, 0.12, 0.09, 12), ell(0.39, 0.25, 0.12, 0.09, 12)]),
+
+    // ---- parentheses and punctuation ----
+    "(" => mk(-1.0, [arc(0.26, 0.35, 0.20, 0.37, 95.0, 265.0, 12)]),
+    ")" => mk(-1.0, [arc(0.12, 0.35, 0.20, 0.37, 275.0, 445.0, 12)]),
+    "[" => mk(-1.0, [seg(0.22, 0.72, 0.08, 0.72), seg(0.08, 0.72, 0.08, -0.02), seg(0.08, -0.02, 0.22, -0.02)]),
+    "]" => mk(-1.0, [seg(0.12, 0.72, 0.26, 0.72), seg(0.26, 0.72, 0.26, -0.02), seg(0.26, -0.02, 0.12, -0.02)]),
+    "," => mk(-1.0, [spl([0.13, 0.10, 0.09, 0.0, 0.05, -0.10, 0.09, -0.16], 5)]),
+    "." => mk(-1.0, [ell(0.09, 0.03, 0.035, 0.035, 8)]),
+
+    _ => mk(-1.0, [seg(0.0, 0.25, 0.4, 0.25)]),
+  }
+}

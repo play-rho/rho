@@ -126,6 +126,76 @@ const esc = (text) =>
   text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 
 /**
+ * The landing page's math showcase: the mathpaper typesetter
+ * (showcase/mathpaper — a LaTeX-math-subset parser, a metrics-driven box
+ * model, a vector glyph set and an SVG emitter, written in rho) renders
+ * the six formulas the section embeds, HERE, at build time, through the
+ * real multi-file pipeline. The driver's stdout is the contract the test
+ * suite pins byte for byte (`@@source` marker line, then the snippet
+ * line, six times), so the page can never show a formula that does not
+ * compile, run and render in the repository.
+ */
+async function renderMathCards() {
+  const driver = join(REPO, "showcase", "mathpaper", "tests", "site_formulas.rho");
+  const project = compiler.compileProject(readFileSync(driver, "utf8"), {
+    path: driver,
+    scopes: [
+      {
+        dir: dirname(driver),
+        dependencies: [
+          { name: "std", root: STD },
+          { name: "mp", root: join(REPO, "showcase", "mathpaper") },
+        ],
+      },
+    ],
+    resolve: (p, importingFile) => {
+      const target = p.startsWith("/") ? p : join(dirname(importingFile), p);
+      try {
+        return readFileSync(target, "utf8");
+      } catch {
+        return null;
+      }
+    },
+  });
+  if (!project.result.ok) {
+    throw new Error(
+      `the mathpaper site driver does not compile:\n${project.result.diagnostics
+        .map((d) => `${d.severity}: ${d.message}`)
+        .join("\n")}`,
+    );
+  }
+  if (!project.result.rcVerify?.ok) throw new Error("the mathpaper site driver fails RC balance verification");
+  const out = { text: "" };
+  const instance = await compiler.instantiateRho(project.result.wasm.slice(), (chunk) => {
+    out.text += chunk;
+  });
+  const ret = instance.exports.main();
+  const live = instance.exports.__rho_live_objects();
+  if (ret !== 0) throw new Error(`the mathpaper site driver exited ${ret}`);
+  if (live !== 0) throw new Error(`the mathpaper site driver leaked ${live} objects`);
+  const lines = out.text.split("\n");
+  if (lines[lines.length - 1] === "") lines.pop();
+  const cards = [];
+  for (let i = 0; i + 1 < lines.length; i += 2) {
+    const marker = lines[i];
+    const svg = lines[i + 1];
+    if (!marker.startsWith("@@")) throw new Error(`the mathpaper driver's line ${i + 1} is not a @@ marker: ${marker.slice(0, 40)}`);
+    if (!svg.startsWith('<svg xmlns="http://www.w3.org/2000/svg"') || !svg.endsWith("</svg>")) {
+      throw new Error(`the mathpaper driver's line ${i + 2} is not a standalone svg snippet`);
+    }
+    if (svg.includes("<text")) throw new Error("the mathpaper typesetter must never emit <text>");
+    cards.push(
+      `      <figure class="math-card">\n` +
+        `        <div class="math-card-svg">${svg}</div>\n` +
+        `        <figcaption><code>${esc(marker.slice(2))}</code></figcaption>\n` +
+        `      </figure>`,
+    );
+  }
+  if (cards.length !== 6) throw new Error(`the mathpaper driver rendered ${cards.length} formulas, want 6`);
+  return cards.join("\n");
+}
+
+/**
  * The playground href a card's program opens: the root file rides `code`,
  * every further pane of a multi-file card rides a `file` param as a
  * `<name>=<source>` pair — all of it percent-encoded, so the query stays
@@ -1507,6 +1577,22 @@ function benchEngineRows() {
     );
   }
   pages.set("index", { ...landing, body: landingBody });
+
+  // The landing page's math showcase: the six formulas the mathpaper
+  // typesetter rendered at build time replace the marker; an unexpanded
+  // or hand-added @math marker fails the build the same way the lab's
+  // markers do.
+  {
+    const withMath = pages.get("index");
+    if (!withMath.body.includes("<!-- @math-cards -->")) {
+      throw new Error("the landing page's showcase block lost its <!-- @math-cards --> marker");
+    }
+    const mathBody = withMath.body.replace("<!-- @math-cards -->", await renderMathCards());
+    if (mathBody.includes("<!-- @math")) {
+      throw new Error("the landing page's showcase block still carries an unexpanded @math marker");
+    }
+    pages.set("index", { ...withMath, body: mathBody });
+  }
 
   // The /bench page: the whole body renders from the same data.
   const data = pages.get("bench");

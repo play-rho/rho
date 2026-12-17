@@ -1178,6 +1178,55 @@ caption {
   font-weight: 600;
 }
 
+/* ---------- 9d. The math showcase: formulas the typesetter drew ---------- */
+
+/* The landing page's showcase section embeds the SVG snippets
+   showcase/mathpaper rendered at build time. The ink rides
+   currentColor, so the formulas theme with the page like text does;
+   each card carries the source formula as its caption. */
+.math-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 18px;
+}
+
+.math-card {
+  margin: 0;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--panel-soft);
+  overflow: hidden;
+}
+
+.math-card-svg {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 130px;
+  padding: 18px 20px 8px;
+}
+
+.math-card-svg svg {
+  display: block;
+  width: auto;
+  max-width: 100%;
+  height: auto;
+  max-height: 96px;
+}
+
+.math-card figcaption {
+  padding: 10px 14px 12px;
+  border-top: 1px solid var(--border);
+  text-align: center;
+}
+
+.math-card figcaption code {
+  font-family: var(--mono);
+  font-size: 0.78rem;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
 /* ---------- 9c. The benchmarks page: the lab's committed record ---------- */
 
 /* The /bench page reuses the lab-block and lab-table frames; the machine
@@ -3654,6 +3703,10 @@ footer a:hover {
 
   .features,
   .tooling {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .math-grid {
     grid-template-columns: minmax(0, 1fr);
   }
 

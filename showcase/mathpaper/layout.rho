@@ -1,0 +1,649 @@
+// layout — the metrics-driven box model of the mathpaper typesetter,
+// written in rho.
+//
+// THE SHAPE. `lay` walks an `MNode` tree bottom-up and answers a `Laid`:
+// a flat list of positioned items (glyph instances, absolute polylines,
+// rules), plus the box's ascent, descent (a positive magnitude BELOW the
+// baseline; the box's bottom edge is y = -desc) and width, all in em
+// units on a y-UP canvas. Baselines align by construction: every sub-box
+// keeps its own baseline at its local y = 0 and the joins are pure
+// horizontal translations, so `asc`/`desc` are maxima over the children.
+//
+// THE LAWS (each pinned numerically by the drivers and the JS suite):
+//   FRACTION (law F): the rule is a bar of thickness `ruleT` centered on
+//   the MATH AXIS (`axis`, 0.25 em above the baseline); the numerator's
+//   baseline sits `fracPad` (+ half the rule) above the rule, the
+//   denominator's the same distance below, each box clearing the rule by
+//   exactly `fracPad`. The total box height is therefore
+//   numH + denH + ruleT + 2*fracPad — the axis cancels in the height and
+//   shows only in the vertical placement.
+//   SUPERSCRIPT (law S+): scripts shrink by `scriptScale` (0.7) and the
+//   superscript's BASELINE sits on the base's ascent line; the whole
+//   box's ascent is baseAsc + scriptScale * scriptAsc.
+//   SUBSCRIPT (law S-): the subscript's TOP sits `subDrop` (0.1 em)
+//   below the baseline; the box's descent is subDrop + scaled script
+//   height.
+//   SQRT (law Q): the overbar rides `sqrtPad` above the content's
+//   ascent, spans the content's width plus a fixed tail, and the hook's
+//   vertex dips `0.05` below the content's descent.
+//   SPACING (law SP): the TeX class table — relations take `thick` on
+//   both sides, binary operators `med`, punctuation thin after, inner
+//   boxes (fractions, radicals, groups) thin against their neighbors —
+//   and a binary operator DEMOTES to ordinary when it has no operand
+//   class to bind (at a row's start, after an open/binary/relation, or
+//   before a relation/close/end): `a=-b` spaces like `a=(-b)`, not like
+//   `a - b` with a phantom operand.
+//
+// THE FONT. Glyph metrics come from the vector set itself
+// (`glyphs::metricsOf` — the METRICS LAW there), never from a table
+// here; a key the font does not know still lays out as a conservative
+// half-em box, so the pipeline typesets a box rather than refusing.
+//
+// Deterministic behavior: pure functions of the input; no input traps;
+// every run is leak-free.
+// version: 1.0.0
+
+import "glyphs.rho";
+import "parse.rho";
+
+// ------------------------------------------------------------- knobs --
+
+/// The math axis: bar height of fractions, 0.25 em above the baseline.
+pub fn axis() -> f64 {
+  0.25
+}
+
+/// The thickness of every rule (fraction bars, radical overbars).
+pub fn ruleT() -> f64 {
+  0.045
+}
+
+/// The clearance between a fraction's rule and its numerator/denominator.
+pub fn fracPad() -> f64 {
+  0.11
+}
+
+/// The side padding a fraction box adds around the wider stack.
+pub fn fracSide() -> f64 {
+  0.1
+}
+
+/// The scale scripts (super/sub) lay at.
+pub fn scriptScale() -> f64 {
+  0.7
+}
+
+/// The gap between a base and its scripts.
+pub fn scriptSpace() -> f64 {
+  0.06
+}
+
+/// How far a subscript's TOP sits below the baseline.
+pub fn subDrop() -> f64 {
+  0.1
+}
+
+/// The radical's clearance between overbar and content top.
+pub fn sqrtPad() -> f64 {
+  0.08
+}
+
+/// The three TeX inter-atom spaces (fractions of an em).
+pub fn thin() -> f64 {
+  1.0 / 6.0
+}
+
+pub fn med() -> f64 {
+  2.0 / 9.0
+}
+
+pub fn thick() -> f64 {
+  5.0 / 18.0
+}
+
+// ----------------------------------------------------------- laid box --
+
+/// One positioned glyph: the font key, the pen origin (the glyph's own
+/// baseline point, in the containing box's frame) and the scale.
+pub struct GlyphInst {
+  key: string,
+  x: f64,
+  y: f64,
+  s: f64,
+}
+
+/// One laid item: a glyph instance, an absolute polyline (the radical
+/// hook) or a rule (fraction bar / overbar; `y` is the rule's BOTTOM,
+/// the box runs `ruleT` upward).
+pub enum LItem {
+  G(GlyphInst),
+  P(Array[f64]),
+  R(f64, f64, f64),
+}
+
+/// A laid sub-box: the items in the box's own frame (baseline y = 0,
+/// left edge x = 0), plus the box extents. `desc` is a magnitude.
+pub struct Laid {
+  items: Array[LItem],
+  asc: f64,
+  desc: f64,
+  wid: f64,
+}
+
+fn fmax(a: f64, b: f64) -> f64 {
+  if a > b {
+    a
+  } else {
+    b
+  }
+}
+
+// ------------------------------------------------------------- classes --
+
+// Atom classes (the TeXbook's eight, plus FUNC for the multi-letter
+// function names, which space like ordinary atoms but take a thin space
+// before their argument). Zero-arg fns stand in for the constants rho
+// 0.1 does not have.
+fn clOrd() -> i32 {
+  0
+}
+
+fn clOp() -> i32 {
+  1
+}
+
+fn clBin() -> i32 {
+  2
+}
+
+fn clRel() -> i32 {
+  3
+}
+
+fn clOpen() -> i32 {
+  4
+}
+
+fn clClose() -> i32 {
+  5
+}
+
+fn clPunct() -> i32 {
+  6
+}
+
+fn clInner() -> i32 {
+  7
+}
+
+fn clFunc() -> i32 {
+  8
+}
+
+/// The class of a laid atom.
+fn nodeClass(n: parse::MNode) -> i32 {
+  match n {
+    parse::MNode::Sym(name) => symClass(name),
+    parse::MNode::Frac(_, _) => clInner(),
+    parse::MNode::Sqrt(_) => clInner(),
+    parse::MNode::Row(_) => clInner(),
+    parse::MNode::Func(_) => clFunc(),
+    _ => clOrd(),
+  }
+}
+
+/// The class of one symbol by its parse key.
+fn symClass(name: string) -> i32 {
+  if name == "+" || name == "-" || name == "cdot" || name == "times" || name == "pm" {
+    return clBin();
+  }
+  if name == "=" || name == "<" || name == ">" || name == "leq" || name == "geq" || name == "neq" ||
+    name == "approx" ||
+    name == "to" {
+    return clRel();
+  }
+  if name == "(" || name == "[" {
+    return clOpen();
+  }
+  if name == ")" || name == "]" {
+    return clClose();
+  }
+  if name == "," || name == "." {
+    return clPunct();
+  }
+  clOrd()
+}
+
+// The inter-atom space table (rows: left class, cols: right class),
+// answering 0 (none), 1 (thin), 2 (med) or 3 (thick). The FUNC column
+// is thin everywhere (the function name keeps a hair before its
+// argument); the FUNC row is the ORD row.
+fn spaceCode(l: i32, r: i32) -> i32 {
+  let code = if l == clFunc() {
+    ordRow(r)
+  } else {
+    if r == clFunc() {
+      1
+    } else {
+      match l {
+        0 => ordRow(r),
+        1 => opRow(r),
+        2 => binRow(r),
+        3 => relRow(r),
+        4 => ordRow(r),
+        5 => closeRow(r),
+        6 => punctRow(r),
+        _ => innerRow(r),
+      }
+    }
+  };
+  code
+}
+
+// ORD / REL / OPEN rows are TeX's shared row: 0 against ORD/OP-left...
+// spelled out: (ORD OP BIN REL OPEN CLOSE PUNCT INNER FUNC).
+fn ordRow(r: i32) -> i32 {
+  match r {
+    0 => 0,
+    1 => 1,
+    2 => 2,
+    3 => 3,
+    4 => 0,
+    5 => 0,
+    6 => 1,
+    7 => 2,
+    _ => 1,
+  }
+}
+
+// BIN row: medium against ORD (an operator binds its operands with the
+// medium space on BOTH sides — ord-bin and bin-ord), none against
+// REL/OPEN/CLOSE/PUNCT, medium against INNER. The BIN column never
+// arrives here with a live binary (a bin-bin pair demotes first).
+fn binRow(r: i32) -> i32 {
+  match r {
+    0 => 2,
+    1 => 2,
+    2 => 0,
+    3 => 0,
+    4 => 0,
+    5 => 0,
+    6 => 0,
+    7 => 2,
+    _ => 1,
+  }
+}
+
+// REL row: thick against everything it may stand between (relations
+// separate their neighbors with the wide space on both sides), nothing
+// against another relation or a close.
+fn relRow(r: i32) -> i32 {
+  match r {
+    0 => 3,
+    1 => 3,
+    2 => 3,
+    3 => 0,
+    4 => 3,
+    5 => 0,
+    6 => 3,
+    7 => 3,
+    _ => 3,
+  }
+}
+
+// OP row: thin against ORD and OP, the binary column demotes (0 there
+// is wrong only when a real BIN follows an OP — but a BIN after an OP is
+// demoted to ORD before the table, so the column reads ORD: thin).
+fn opRow(r: i32) -> i32 {
+  match r {
+    0 => 1,
+    1 => 1,
+    2 => 1,
+    3 => 3,
+    4 => 0,
+    5 => 0,
+    6 => 1,
+    7 => 2,
+    _ => 1,
+  }
+}
+
+// CLOSE row: same as ORD.
+fn closeRow(r: i32) -> i32 {
+  ordRow(r)
+}
+
+// PUNCT row: thin after (even against a relation), none against BIN
+// (demoted) and ORD.
+fn punctRow(r: i32) -> i32 {
+  match r {
+    0 => 1,
+    1 => 1,
+    2 => 1,
+    3 => 3,
+    4 => 1,
+    5 => 1,
+    6 => 1,
+    7 => 1,
+    _ => 1,
+  }
+}
+
+// INNER row: thin against ORD/OPEN/CLOSE/PUNCT/INNER, med against OP
+// and BIN, thick against REL.
+fn innerRow(r: i32) -> i32 {
+  match r {
+    0 => 1,
+    1 => 2,
+    2 => 2,
+    3 => 3,
+    4 => 1,
+    5 => 0,
+    6 => 1,
+    7 => 1,
+    _ => 1,
+  }
+}
+
+/// The em space a gap of `code` stands for.
+fn spaceOf(code: i32) -> f64 {
+  if code == 3 {
+    thick()
+  } else {
+    if code == 2 {
+      med()
+    } else {
+      if code == 1 {
+        thin()
+      } else {
+        0.0
+      }
+    }
+  }
+}
+
+/// The TeX demotion law: a binary operator with no operand to bind acts
+/// ordinary — at a row's start, after a binary/operator/relation/open or
+/// a punctuation mark, or before a relation/close/punctuation or the
+/// row's end.
+fn binDemotes(prevClass: i32, nextClass: i32, atStart: bool, atEnd: bool) -> bool {
+  if atStart {
+    return true;
+  }
+  if atEnd {
+    return true;
+  }
+  if prevClass == clBin() || prevClass == clOp() || prevClass == clRel() || prevClass == clOpen() ||
+    prevClass == clPunct() {
+    return true;
+  }
+  if nextClass == clRel() || nextClass == clClose() || nextClass == clPunct() {
+    return true;
+  }
+  false
+}
+
+// -------------------------------------------------------------- joins --
+
+// One laid child with its class, the row walker's unit.
+struct Part {
+  cls: i32,
+  box: Laid,
+}
+
+// Translate a laid box by (dx, dy). Polylines are absolute points, so
+// they shift coordinate-wise; everything else shifts as a point.
+fn shiftBox(l: Laid, dx: f64, dy: f64) -> Laid {
+  let out: Array[LItem] = Array.new(l.items.len());
+  for it in l.items {
+    match it {
+      LItem::G(g) => out.push(LItem::G(GlyphInst { key: g.key, x: g.x + dx, y: g.y + dy, s: g.s })),
+      LItem::P(pts) => {
+        let sh: Array[f64] = Array.new(pts.len());
+        let mut i = 0;
+        while i + 1 < pts.len() {
+          sh.push(pts[i] + dx);
+          sh.push(pts[i + 1] + dy);
+          i += 2;
+        }
+        out.push(LItem::P(sh));
+      },
+      LItem::R(x, y, w) => out.push(LItem::R(x + dx, y + dy, w)),
+    }
+  }
+  Laid { items: out, asc: l.asc, desc: l.desc, wid: l.wid }
+}
+
+// Join two laid boxes with a horizontal gap (baselines align).
+fn join2(a: Laid, gap: f64, b: Laid) -> Laid {
+  let right = shiftBox(b, a.wid + gap, 0.0);
+  let out: Array[LItem] = Array.new(a.items.len() + right.items.len());
+  for it in a.items {
+    out.push(it);
+  }
+  for it in right.items {
+    out.push(it);
+  }
+  Laid {
+    items: out,
+    asc: fmax(a.asc, right.asc),
+    desc: fmax(a.desc, right.desc),
+    wid: a.wid + gap + right.wid,
+  }
+}
+
+// -------------------------------------------------------------- entry --
+
+/// Lay a parsed formula out as glyph boxes, rules and paths, in em
+/// units (baseline y = 0, y up). `font` is the built vector set.
+pub fn lay(font: glyphs::Font, n: parse::MNode, scale: f64) -> Laid {
+  match n {
+    parse::MNode::Row(items) => layRow(font, items, scale),
+    parse::MNode::Ident(c) => oneGlyph(font, glyphs::styleItalic() + ":${c}", scale),
+    parse::MNode::Num(digits) => layDigits(font, digits, scale),
+    parse::MNode::Sym(name) => oneGlyph(font, glyphs::styleSym() + ":" + name, scale),
+    parse::MNode::Greek(name) => oneGlyph(font, glyphs::styleGreek() + ":" + name, scale),
+    parse::MNode::Func(name) => layFunc(font, name, scale),
+    parse::MNode::Frac(num, den) => layFrac(font, num, den, scale),
+    parse::MNode::Sqrt(body) => laySqrt(font, body, scale),
+    parse::MNode::Sup(base, script) => layScripts(font, base, script, script, scale, false, true),
+    parse::MNode::Sub(base, script) => layScripts(font, base, script, script, scale, true, false),
+    parse::MNode::SubSup(base, sub, sup) => layScripts(font, base, sub, sup, scale, true, true),
+  }
+}
+
+// One glyph as a whole box (its metrics ARE the box).
+fn oneGlyph(font: glyphs::Font, key: string, scale: f64) -> Laid {
+  let m = glyphs::metricsOf(font, key);
+  let items: Array[LItem] = [LItem::G(GlyphInst { key: key, x: 0.0, y: 0.0, s: scale })];
+  Laid { items: items, asc: m.asc * scale, desc: m.desc * scale, wid: m.adv * scale }
+}
+
+// A digit run: roman digits, no inter-glyph space.
+fn layDigits(font: glyphs::Font, digits: string, scale: f64) -> Laid {
+  let cs = digits.chars();
+  let mut acc = emptyLaid();
+  let mut x = 0.0;
+  for c in cs {
+    let key = glyphs::styleRoman() + ":${c}";
+    let m = glyphs::metricsOf(font, key);
+    acc = appendGlyph(acc, GlyphInst { key: key, x: x, y: 0.0, s: scale }, m, scale);
+    x += m.adv * scale;
+  }
+  Laid { items: acc.items, asc: acc.asc, desc: acc.desc, wid: x }
+}
+
+// A function name: upright roman letters, a hair of tracking, one box.
+fn layFunc(font: glyphs::Font, name: string, scale: f64) -> Laid {
+  let cs = name.chars();
+  let mut acc = emptyLaid();
+  let mut x = 0.0;
+  let track = 0.02;
+  for c in cs {
+    let key = glyphs::styleRoman() + ":${c}";
+    let m = glyphs::metricsOf(font, key);
+    acc = appendGlyph(acc, GlyphInst { key: key, x: x, y: 0.0, s: scale }, m, scale);
+    x += (m.adv + track) * scale;
+  }
+  Laid { items: acc.items, asc: acc.asc, desc: acc.desc, wid: if x > 0.0 {
+    x - track * scale
+  } else {
+    x
+  } }
+}
+
+fn emptyLaid() -> Laid {
+  let items: Array[LItem] = [];
+  Laid { items: items, asc: 0.0, desc: 0.0, wid: 0.0 }
+}
+
+// Append one glyph to a growing absolute-item list (the glyphs share the
+// baseline, so only the widths compose).
+fn appendGlyph(acc: Laid, g: GlyphInst, m: glyphs::Met, scale: f64) -> Laid {
+  let out: Array[LItem] = Array.new(acc.items.len() + 1);
+  for it in acc.items {
+    out.push(it);
+  }
+  out.push(LItem::G(g));
+  Laid {
+    items: out,
+    asc: fmax(acc.asc, m.asc * scale),
+    desc: fmax(acc.desc, m.desc * scale),
+    wid: acc.wid,
+  }
+}
+
+// A row: lay the children, apply the class table between neighbors.
+fn layRow(font: glyphs::Font, items: Array[parse::MNode], scale: f64) -> Laid {
+  let parts: Array[Part] = Array.new(items.len());
+  for it in items {
+    parts.push(Part { cls: nodeClass(it), box: lay(font, it, scale) });
+  }
+  let n = parts.len();
+  if n == 0 {
+    return emptyLaid();
+  }
+  let mut acc = parts[0].box;
+  let mut i = 1;
+  while i < n {
+    let lCls = if parts[i - 1].cls == clBin() {
+      if binDemotes(if i >= 2 {
+        parts[i - 2].cls
+      } else {
+        -1
+      }, parts[i].cls, i - 1 == 0, false) {
+        clOrd()
+      } else {
+        clBin()
+      }
+    } else {
+      parts[i - 1].cls
+    };
+    let rCls = if parts[i].cls == clBin() {
+      if binDemotes(parts[i - 1].cls, if i + 1 < n {
+        parts[i + 1].cls
+      } else {
+        -1
+      }, false, i + 1 >= n) {
+        clOrd()
+      } else {
+        clBin()
+      }
+    } else {
+      parts[i].cls
+    };
+    acc = join2(acc, spaceOf(spaceCode(lCls, rCls)), parts[i].box);
+    i += 1;
+  }
+  acc
+}
+
+// LAW F: the fraction stack. The rule centers on the axis; the stacks
+// clear it by fracPad; the axis cancels out of the total height.
+fn layFrac(font: glyphs::Font, num: parse::MNode, den: parse::MNode, scale: f64) -> Laid {
+  let nl = lay(font, num, scale);
+  let dl = lay(font, den, scale);
+  let inner = fmax(nl.wid, dl.wid);
+  let wid = inner + 2.0 * fracSide() * scale;
+  let numY = axis() * scale + ruleT() / 2.0 * scale + fracPad() * scale + nl.desc;
+  let denY = axis() * scale - ruleT() / 2.0 * scale - fracPad() * scale - dl.asc;
+  let num = shiftBox(nl, fracSide() * scale + (inner - nl.wid) / 2.0, numY);
+  let den = shiftBox(dl, fracSide() * scale + (inner - dl.wid) / 2.0, denY);
+  let items: Array[LItem] = Array.new(num.items.len() + den.items.len() + 1);
+  for it in num.items {
+    items.push(it);
+  }
+  for it in den.items {
+    items.push(it);
+  }
+  items.push(LItem::R(0.04 * scale, (axis() - ruleT() / 2.0) * scale, wid - 0.08 * scale));
+  Laid { items: items, asc: numY + nl.asc, desc: 0.0 - denY + dl.desc, wid: wid }
+}
+
+// LAW Q: the radical. The overbar rides sqrtPad above the content's
+// ascent; the hook dips below the content's descent; the bar spans the
+// content plus a fixed tail.
+fn laySqrt(font: glyphs::Font, body: parse::MNode, scale: f64) -> Laid {
+  let c = lay(font, body, scale);
+  let bh = (c.asc + sqrtPad()) * scale;
+  let hookX = 0.36 * scale;
+  let tail = 0.14 * scale;
+  let qY = 0.0 - c.desc - 0.05 * scale;
+  let hook: Array[f64] = [0.0, bh * 0.55, 0.05 * scale, bh * 0.55, 0.16 * scale, qY, hookX, bh];
+  let body2 = shiftBox(c, hookX, 0.0);
+  let items: Array[LItem] = Array.new(body2.items.len() + 2);
+  items.push(LItem::P(hook));
+  for it in body2.items {
+    items.push(it);
+  }
+  items.push(LItem::R(hookX, bh, c.wid + tail));
+  Laid { items: items, asc: bh + ruleT() * scale, desc: 0.0 - qY, wid: hookX + c.wid + tail }
+}
+
+// LAWS S+/S-: the scripts. The superscript's baseline rides the base's
+// ascent line; the subscript's top hangs subDrop below the baseline.
+fn layScripts(
+  font: glyphs::Font,
+  base: parse::MNode,
+  subArg: parse::MNode,
+  supArg: parse::MNode,
+  scale: f64,
+  wantSub: bool,
+  wantSup: bool,
+) -> Laid {
+  let bl = lay(font, base, scale);
+  let ss = scale * scriptScale();
+  let supX = bl.wid + scriptSpace() * scale;
+  let items: Array[LItem] = Array.new(bl.items.len() + 4);
+  for it in bl.items {
+    items.push(it);
+  }
+  let mut asc = bl.asc;
+  let mut desc = bl.desc;
+  let mut wid = bl.wid;
+  if wantSup {
+    let sl = lay(font, supArg, ss);
+    let supY = bl.asc;
+    for it in shiftBox(sl, supX, supY).items {
+      items.push(it);
+    }
+    asc = fmax(asc, supY + sl.asc);
+    desc = fmax(desc, sl.desc - supY);
+    wid = supX + sl.wid;
+  }
+  if wantSub {
+    let sl = lay(font, subArg, ss);
+    let subY = 0.0 - subDrop() * scale - sl.asc;
+    for it in shiftBox(sl, supX, subY).items {
+      items.push(it);
+    }
+    desc = fmax(desc, 0.0 - subY + sl.desc);
+    let subW = supX + sl.wid;
+    wid = if subW > wid {
+      subW
+    } else {
+      wid
+    };
+  }
+  Laid { items: items, asc: asc, desc: desc, wid: wid }
+}
