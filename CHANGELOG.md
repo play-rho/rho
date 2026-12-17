@@ -146,6 +146,47 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   today, and the todo's §5 rows carry the ship order (value types, then
   fixed arrays, then slices) and stay honestly unchecked. The zh twin
   mirrors the additions sentence for sentence.
+- **std/font: TrueType (sfnt) outline fonts parse** — the hard blocker for
+  the LaTeX-typesetting domain, written in rho on top of std/bytesio's
+  big-endian reads. The subset: the sfnt 0x00010000 directory (`head`'s
+  unitsPerEm and indexToLocFormat, `hhea`'s line and numberOfHMetrics,
+  `maxp`'s numGlyphs, `hmtx` advances), `cmap` formats 4 AND 12 (12 wins
+  when both ship), `loca` in both forms, `glyf` quadratic outlines
+  (on/off-curve points, implied on-curve midpoints, composite glyphs
+  under xy offsets and F2Dot14 transforms), and `kern` format 0 pair
+  kerning — GPOS and CFF are the named v2 boundary ('OTTO' refuses with
+  `CffOutlines`; Apple's 'true' and 'ttcf' collections refuse with their
+  own variants). THE HOSTILE-INPUT LAW: every read is bounds-checked
+  against the span it belongs to (each table against the file at
+  `faceNew`, every glyph field against its own loca span), so a
+  truncated or hand-corrupted table answers a pointed `FontErr` through
+  `errMsg` — never a trap; the composite walk refuses a component cycle
+  through a chain visited-set (diamonds stay legal) with a depth cap.
+  The API: `faceNew(data) -> Result[Face, FontErr]` (Face owns a copy,
+  borrows nothing), `glyphPath(face, codepoint) -> Result[Path, FontErr]`
+  plus `glyphPathById`, `metrics(face, size)` (the scaled
+  ascender/descender/line advance), `advance`/`kern` in font units (0.0
+  for the unmapped, the documented total-behavior law), and `pathPoly` /
+  `pathPolyT` — the Path flattens through `geom::flattenQuad` (lines are
+  the chord-midpoint degenerate quads, so every segment flattens
+  unchanged) into a `geom::Poly` under the caller's `Mat2d`, ready for
+  `geom::fillRings`: outline -> flattened polygon -> fill with zero glue
+  (the chain the showcases need, pinned by the claimcheck probe
+  font/parse-flatten-fill-leakfree). Ground truth: tools/mkfont.mjs
+  builds a minimal VALID fixture font (a triangle 'A' with an implied
+  midpoint, a composite 'B' under a two-by-two, a two-contour 'C' with
+  the counter), validated against CoreText itself, and the driver embeds
+  its bytes with the fixture pin keeping builder and driver in lockstep;
+  the hostile-input pins (tools/std-malformed.test.mjs) corrupt it
+  twelve ways — truncation, the four magic tags, a missing table, a
+  short hmtx, a cmap mapping past numGlyphs, backwards loca, a clipped
+  glyf, a kern subtable of format 1, the composite cycle — each refused
+  with its exact message; and the real-font legs parse this machine's
+  Arial Narrow (short loca, format 0 kern) and Geneva (format 12)
+  bit-identically to an independent JS oracle (tools/fontoracle.mjs),
+  skipping on machines without the files (they run here). std/font
+  joins the site's unit list (manifest, assets, bilingual taglines) and
+  the /std/font reference page generates from the unit's own docs.
 - **std/geom + std/svg round 2: arcs and stroking land** — the two
   documented refusals of the fresh geometry units become implemented
   surfaces, both units take their first minors (1.0.0 → 1.1.0), and

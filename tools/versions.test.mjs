@@ -191,6 +191,7 @@ const STD_UNIT_VERSIONS = {
   deque: ["1.0.0", "docs + output-identical dogfood only"],
   dsp: ["1.0.0", "comment-only + bit-exact SIMD audit"],
   fmt: ["1.2.0", "minor: fixed() added, the emitter's fixed-decimal form with the -0 snap"],
+  font: ["1.0.0", "fresh unit (the stdfont lane); nothing after"],
   geom: ["1.1.0", "minor: strokeOutline/strokePath + LineCap/LineJoin landed after 1.0.0 (the geom round-2 lane)"],
   hash: ["1.1.0", "minor: crc64/siphash24 added after 1.0.0 (79daf8bf)"],
   hex: ["1.1.0", "docs + lint wiring only since bc6a6a14"],

@@ -1135,7 +1135,7 @@ describe("built website", () => {
     // One section per std unit plus the builtins section, and a toc chip each.
     const units = [
       "audio", "base64", "bigint", "bench", "bits", "bitset", "bytesio", "checked", "clock", "case", "csv",
-      "deque", "dsp", "fmt", "geom", "hash", "hex", "image", "inflate", "ini", "json", "math", "nn", "omap",
+      "deque", "dsp", "fmt", "font", "geom", "hash", "hex", "image", "inflate", "ini", "json", "math", "nn", "omap",
       "parse", "pqueue", "props", "random", "regex", "simd", "sort", "svg", "test", "text", "time", "video", "wav",
     ];
     assert.equal(
@@ -1645,7 +1645,9 @@ describe("built website", () => {
     // cards' frame only — the unit bodies moved to their own pages below.
     // The std units' shared copy layer (STD_UNIT_PAGES_COPY, generated):
     // every /std/<unit> page registers it beside STD_UNIT_COPY. 4.9 measured.
-    assert.ok(gzipKb("std-unit-copy") < 6, "std-unit-copy grew past its budget");
+    // 6 -> 7: the std/font unit's keys join the generated copy (6.02
+    // measured on the stdfont lane).
+    assert.ok(gzipKb("std-unit-copy") < 7, "std-unit-copy grew past its budget");
     // The std units' generated reference pages: one route chunk per unit,
     // each carrying that unit's generated body — rho doc's API data (the
     // signatures and `///` doc comments) plus the unit's complete
@@ -1663,6 +1665,8 @@ describe("built website", () => {
     // line). 340 -> 370: the merged tree of the enriched reference plus
     // round-2 geom/svg measures 363.58 (tripwire ceilings, not goals —
     // the byte-law note at the top of this block; recorded, not chased).
+    // 370 -> 395: the std/font unit joins the reference (382.38 measured
+    // for the 39-unit total on the stdfont lane).
     const unitChunks = new Map();
     let unitChunkTotal = 0;
     for (const name of readdirSync(assets)) {
@@ -1683,10 +1687,12 @@ describe("built website", () => {
     // for the merged 37-unit tree); 350 -> 380 with the doc-comments landing
     // — the module /// docs and the # Example sections of fmt/json/math ride
     // the embedded sources the unit pages render (370.21 measured on the
-    // merged tree — byte ceilings are tripwires per the owner's
+    // merged tree); 380 -> 400 as the font unit joins the embedded corpus
+    // (395 measured on the font lane's tree pre-docverb; the combined tree
+    // re-measures at merge — byte ceilings are tripwires per the owner's
     // no-byte-chasing law; the number is recorded, not chased).
     assert.ok(
-      unitChunkTotal < 380,
+      unitChunkTotal < 400,
       `the std unit chunks grew past their budget (${unitChunkTotal.toFixed(2)})`,
     );
     for (const [unit, ceiling] of [
@@ -2368,7 +2374,7 @@ describe("website in a real browser", () => {
       const cards = await page.evaluate(
         "[...document.querySelectorAll('.std-units-index .std-unit-card')].map((a) => [a.getAttribute('href'), a.querySelector('.std-unit-card-name')?.textContent])",
       );
-      assert.equal(cards.length, 37, "one card per std unit");
+      assert.equal(cards.length, 38, "one card per std unit");
       const jsonCard = cards.find(([, name]) => name === "json");
       assert.equal(jsonCard?.[0], "json/", "a unit card links the unit's own page relatively");
       await page.click(".lang-btn[data-lang-choice='zh']");
@@ -2382,7 +2388,7 @@ describe("website in a real browser", () => {
       const zhTaglines = await page.evaluate(
         "[...document.querySelectorAll('[data-std-unit]')].map((node) => node.textContent)",
       );
-      assert.equal(zhTaglines.length, 37, "every unit card shows a tagline");
+      assert.equal(zhTaglines.length, 38, "every unit card shows a tagline");
       for (const tagline of zhTaglines) {
         assert.match(tagline, /\p{Script=Han}/u, `a unit tagline stayed English: ${tagline}`);
       }
@@ -2527,7 +2533,7 @@ describe("website in a real browser", () => {
       // tables.
       assert.equal(
         await page.evaluate("document.querySelectorAll('section.std-unit').length"),
-        38,
+        39,
         "the api page carries one section per unit plus builtins",
       );
       await page.click(".lang-btn[data-lang-choice='zh']");
@@ -2574,7 +2580,7 @@ describe("website in a real browser", () => {
       const sourceLinks = await page.evaluate(
         "[...document.querySelectorAll('a.std-source')].map((a) => [a.getAttribute('href'), a.textContent])",
       );
-      assert.equal(sourceLinks.length, 37, "one unit-page link per unit section (builtins ships none)");
+      assert.equal(sourceLinks.length, 38, "one unit-page link per unit section (builtins ships none)");
       assert.ok(
         sourceLinks.every(([href]) => /^\.\.\/std\/[a-z0-9]+\/$/.test(href)),
         "each unit section links its own generated page relatively",
