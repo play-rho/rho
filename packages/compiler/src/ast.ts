@@ -327,6 +327,14 @@ export interface WhileStmt {
    */
   label?: string;
   labelSpan?: Span;
+  /**
+   * The pattern of a `while let PATTERN = EXPR { ... }` loop. When present the
+   * loop re-evaluates `cond` every iteration: a match runs the body with the
+   * pattern's bindings in scope, a non-match ends the loop. The pattern must
+   * be refutable (an irrefutable one is rejected — the loop could never exit
+   * through the pattern, so `while true` is the honest spelling).
+   */
+  letPattern?: Pattern;
   cond: Expr;
   body: BlockExpr;
   span: Span;
@@ -587,6 +595,13 @@ export interface StructLitExpr {
   /** Explicit type arguments: `Pair[i32] { a: 1, b: 2 }`. Usually absent. */
   typeArgs?: TypeExpr[];
   fields: StructLitField[];
+  /**
+   * Struct update: `P { x: 7, ..base }` — the one optional base expression.
+   * Listed fields override in written order; every unlisted field copies
+   * field-wise from `base`, which is read, never consumed. Absent on a plain
+   * literal.
+   */
+  base?: Expr;
   span: Span;
 }
 
@@ -652,6 +667,16 @@ export interface BlockExpr {
 
 export interface IfExpr {
   kind: "IfExpr";
+  /**
+   * The pattern of an `if let PATTERN = EXPR { ... } else { ... }`. When
+   * present `cond` is the matched expression, not a bool condition: a match
+   * evaluates the then-branch with the pattern's bindings in scope, a
+   * non-match takes the else branch (an `else if let` chain nests as the
+   * usual IfExpr elseBranch). The pattern must be refutable — an irrefutable
+   * one is rejected, because the else could never run and a plain `let` is
+   * the honest spelling.
+   */
+  letPattern?: Pattern;
   cond: Expr;
   thenBranch: BlockExpr;
   elseBranch?: BlockExpr | IfExpr;

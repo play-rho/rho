@@ -379,6 +379,8 @@ import {
   I32_METHODS,
   I64_METHODS,
   MAP_METHODS,
+  OPTION_METHODS,
+  RESULT_METHODS,
   SET_METHODS,
   STRING_METHODS,
   builtinConstructorsOf,
@@ -1080,7 +1082,19 @@ function collectLocalsInExpr(
       if (spanContainsInclusive(expr.cond.span, offset)) {
         collectLocalsInExpr(expr.cond, offset, analysis, locals);
       } else if (spanContainsInclusive(expr.thenBranch.span, offset)) {
+        // An `if let` header's bindings live in the then-branch: collect the
+        // pattern the same way a match arm's is, before the branch's own.
+        if (expr.letPattern !== undefined) {
+          collectPatternBindings(expr.letPattern, analysis, locals);
+        }
         collectLocalsInBlock(expr.thenBranch, offset, analysis, locals);
+      } else if (
+        expr.letPattern !== undefined &&
+        spanContainsInclusive(expr.letPattern.span, offset)
+      ) {
+        // The caret sits on the pattern itself: its bindings are what the
+        // position declares.
+        collectPatternBindings(expr.letPattern, analysis, locals);
       } else if (
         expr.elseBranch !== undefined &&
         spanContainsInclusive(expr.elseBranch.span, offset)
@@ -1127,6 +1141,7 @@ function collectLocalsInExpr(
       for (const field of expr.fields) {
         collectLocalsInExpr(field.value, offset, analysis, locals);
       }
+      if (expr.base !== undefined) collectLocalsInExpr(expr.base, offset, analysis, locals);
       return;
     case "InterpStringExpr":
       // Bindings an interpolation's `${...}` part introduces (a match arm's
@@ -1283,7 +1298,19 @@ function collectLocalsInStmt(
       if (spanContainsInclusive(stmt.cond.span, offset)) {
         collectLocalsInExpr(stmt.cond, offset, analysis, locals);
       } else if (spanContainsInclusive(stmt.body.span, offset)) {
+        // A `while let` header's bindings re-bind every iteration and live
+        // in the body: collect the pattern the way a match arm's is.
+        if (stmt.letPattern !== undefined) {
+          collectPatternBindings(stmt.letPattern, analysis, locals);
+        }
         collectLocalsInBlock(stmt.body, offset, analysis, locals);
+      } else if (
+        stmt.letPattern !== undefined &&
+        spanContainsInclusive(stmt.letPattern.span, offset)
+      ) {
+        // The caret sits on the pattern itself: its bindings are what the
+        // position declares.
+        collectPatternBindings(stmt.letPattern, analysis, locals);
       }
       return;
     case "ForStmt": {
@@ -1415,7 +1442,7 @@ function deferredAssignmentSeen(fn: FnDecl, name: string, before: number): boole
       case "FieldExpr":
         return seen(expr.object);
       case "StructLitExpr":
-        return expr.fields.some((field) => seen(field.value));
+        return expr.fields.some((field) => seen(field.value)) || (expr.base !== undefined && seen(expr.base));
       case "TupleExpr":
         return expr.elems.some((elem) => seen(elem));
       case "InterpStringExpr":
@@ -1638,6 +1665,11 @@ function findContextInExpr(expr: Expr, offset: number): AstContext | undefined {
     case "BlockExpr":
       return findContextInBlock(expr, offset);
     case "IfExpr":
+      // An `if let` pattern is a context of its own (hover/rename on a
+      // binding inside it), checked before the matched expression.
+      if (expr.letPattern !== undefined && spanContainsInclusive(expr.letPattern.span, offset)) {
+        return findContextInPattern(expr.letPattern, offset);
+      }
       return (
         findContextInExpr(expr.cond, offset) ??
         findContextInBlock(expr.thenBranch, offset) ??
@@ -1688,6 +1720,11 @@ function findContextInStmt(stmt: Stmt, offset: number): AstContext | undefined {
       }
       return findContextInExpr(stmt.value, offset);
     case "WhileStmt":
+      // A `while let` pattern is a context of its own, before the matched
+      // expression.
+      if (stmt.letPattern !== undefined && spanContainsInclusive(stmt.letPattern.span, offset)) {
+        return findContextInPattern(stmt.letPattern, offset);
+      }
       return (
         findContextInExpr(stmt.cond, offset) ??
         findContextInBlock(stmt.body, offset)
@@ -3212,7 +3249,9 @@ type ReceiverInfo =
   | { kind: "bytes" }
   | { kind: "array"; typeArgs?: RhoType[] }
   | { kind: "set"; typeArgs?: RhoType[] }
-  | { kind: "map"; typeArgs?: RhoType[] };
+  | { kind: "map"; typeArgs?: RhoType[] }
+  | { kind: "option"; typeArgs?: RhoType[] }
+  | { kind: "result"; typeArgs?: RhoType[] };
 
 function receiverOfRhoType(type: RhoType): ReceiverInfo | undefined {
   switch (type.kind) {
@@ -3227,6 +3266,8 @@ function receiverOfRhoType(type: RhoType): ReceiverInfo | undefined {
       if (type.def.isTuple) return { kind: "tuple", type };
       return { kind: "struct", name: type.def.name };
     case "enum":
+      if (type.def.genericBase === "Option") return { kind: "option", typeArgs: type.def.typeArgs ?? [] };
+      if (type.def.genericBase === "Result") return { kind: "result", typeArgs: type.def.typeArgs ?? [] };
       return { kind: "enum", name: type.def.name };
     case "array":
       return { kind: "array", typeArgs: [type.elem] };
@@ -3277,6 +3318,8 @@ function receiverFromLocal(doc: AnalysisDoc, dotOffset: number): ReceiverInfo | 
   if (text.startsWith("Array[")) return { kind: "array" };
   if (text.startsWith("Map[")) return { kind: "map" };
   if (text.startsWith("Set[")) return { kind: "set" };
+  if (text.startsWith("Option[")) return { kind: "option" };
+  if (text.startsWith("Result[")) return { kind: "result" };
   if (text === "Bytes") return { kind: "bytes" };
   if (text === "string") return { kind: "string" };
   if (text === "f64") return { kind: "f64" };
@@ -3391,6 +3434,16 @@ function builtinMethodCompletions(receiver: ReceiverInfo): CompletionItem[] {
     case "set":
       methods = SET_METHODS;
       typeParamNames = ["T"];
+      typeArgs = receiver.typeArgs;
+      break;
+    case "option":
+      methods = OPTION_METHODS;
+      typeParamNames = ["T"];
+      typeArgs = receiver.typeArgs;
+      break;
+    case "result":
+      methods = RESULT_METHODS;
+      typeParamNames = ["T", "E"];
       typeArgs = receiver.typeArgs;
       break;
     case "f64":
@@ -4108,6 +4161,10 @@ export function builtinMethodsOfTypeName(name: string): readonly BuiltinMethodSp
       return MAP_METHODS;
     case "Set":
       return SET_METHODS;
+    case "Option":
+      return OPTION_METHODS;
+    case "Result":
+      return RESULT_METHODS;
     case "f64":
       return F64_METHODS;
     case "f32":
@@ -4993,6 +5050,7 @@ function collectIdentSpansInExpr(expr: Expr, text: string, out: Span[]): void {
     case "StructLitExpr":
       out.push(expr.nameSpan);
       for (const field of expr.fields) collectIdentSpansInExpr(field.value, text, out);
+      if (expr.base !== undefined) collectIdentSpansInExpr(expr.base, text, out);
       return;
     case "TupleExpr":
       for (const elem of expr.elems) collectIdentSpansInExpr(elem, text, out);
@@ -5011,6 +5069,7 @@ function collectIdentSpansInExpr(expr: Expr, text: string, out: Span[]): void {
       collectIdentSpansInBlock(expr, text, out);
       return;
     case "IfExpr":
+      if (expr.letPattern !== undefined) collectIdentSpansInPattern(expr.letPattern, out);
       collectIdentSpansInExpr(expr.cond, text, out);
       collectIdentSpansInBlock(expr.thenBranch, text, out);
       if (expr.elseBranch !== undefined) {
@@ -5073,6 +5132,7 @@ function collectIdentSpansInStmt(stmt: Stmt, text: string, out: Span[]): void {
       collectIdentSpansInExpr(stmt.value, text, out);
       return;
     case "WhileStmt":
+      if (stmt.letPattern !== undefined) collectIdentSpansInPattern(stmt.letPattern, out);
       collectIdentSpansInExpr(stmt.cond, text, out);
       collectIdentSpansInBlock(stmt.body, text, out);
       return;
@@ -5199,6 +5259,7 @@ function collectIdentSpansInExprShallow(
       return;
     case "StructLitExpr":
       for (const field of expr.fields) walkExpr(field.value);
+      if (expr.base !== undefined) walkExpr(expr.base);
       return;
     case "TupleExpr":
       for (const elem of expr.elems) walkExpr(elem);
@@ -5268,7 +5329,7 @@ export function interpIdentSpanAt(module: Module, text: string, offset: number):
           const inValue = identAt(field.value);
           if (inValue !== undefined) return inValue;
         }
-        return undefined;
+        return expr.base !== undefined ? identAt(expr.base) : undefined;
       case "UnaryExpr":
         return identAt(expr.operand);
       case "BinaryExpr":
@@ -5855,11 +5916,13 @@ function collectKindsInExpr(expr: Expr, kinds: OccurrenceKinds): void {
       return;
     case "StructLitExpr":
       for (const field of expr.fields) collectKindsInExpr(field.value, kinds);
+      if (expr.base !== undefined) collectKindsInExpr(expr.base, kinds);
       return;
     case "BlockExpr":
       collectKindsInBlock(expr, kinds);
       return;
     case "IfExpr":
+      if (expr.letPattern !== undefined) collectKindsInPattern(expr.letPattern, kinds);
       collectKindsInExpr(expr.cond, kinds);
       collectKindsInBlock(expr.thenBranch, kinds);
       if (expr.elseBranch !== undefined) {
@@ -5903,6 +5966,7 @@ function collectKindsInStmt(stmt: Stmt, kinds: OccurrenceKinds): void {
       collectKindsInExpr(stmt.value, kinds);
       return;
     case "WhileStmt":
+      if (stmt.letPattern !== undefined) collectKindsInPattern(stmt.letPattern, kinds);
       collectKindsInExpr(stmt.cond, kinds);
       collectKindsInBlock(stmt.body, kinds);
       return;
@@ -6823,6 +6887,7 @@ function lintBindingsInStmt(stmt: Stmt, out: LintBinding[]): void {
       lintBindingsInExpr(stmt.value, out);
       return;
     case "WhileStmt":
+      if (stmt.letPattern !== undefined) lintBindingsInPattern(stmt.letPattern, out);
       lintBindingsInExpr(stmt.cond, out);
       lintBindingsInBlock(stmt.body, out);
       return;
@@ -6890,6 +6955,7 @@ function lintBindingsInExpr(expr: Expr, out: LintBinding[]): void {
       lintBindingsInBlock(expr, out);
       return;
     case "IfExpr":
+      if (expr.letPattern !== undefined) lintBindingsInPattern(expr.letPattern, out);
       lintBindingsInExpr(expr.cond, out);
       lintBindingsInBlock(expr.thenBranch, out);
       if (expr.elseBranch !== undefined) {

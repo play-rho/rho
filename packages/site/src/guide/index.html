@@ -102,6 +102,14 @@ fn main() -> i32 {
             <code>for i, v in items</code> binds position and element, the counter a fresh
             immutable <code>i32</code> — collections only: a range is its own counter.
           </p>
+          <p data-i18n-html="guide.flow.body4">
+            <code>if let PATTERN = expr</code> and <code>while let PATTERN = expr</code> are the
+            two-arm <code>match</code> spelled flat: the pattern must be refutable (an
+            irrefutable one is rejected with the honest spelling named), the bindings live in
+            the branch that earned them, <code>else if let</code> chains read flat, and a
+            <code>while let</code>'s non-match is the loop's normal exit — no
+            <code>break</code> needed.
+          </p>
         </div>
         <div class="guide-cards">
           <figure class="code-card" data-example="06-loops.rho" data-badge>
@@ -155,7 +163,8 @@ fn main() -> i32 {
             ranges, literals and or-patterns, each arm possibly guarded by <code>if</code>. Matching
             is exhaustive — a missing case is a compile error — and every arm produces the same
             type. Bindings fall out of the patterns: a struct pattern names the fields it wants and
-            <code>..</code> absorbs the rest.
+            <code>..</code> absorbs the rest. The same shapes drive <code>if let</code> and
+            <code>while let</code> — see control flow above.
           </p>
         </div>
         <div class="guide-cards">
@@ -258,10 +267,13 @@ fn main() -> i32 {
           <h2 data-i18n="guide.traits.title">Structs, traits and dyn</h2>
           <p data-i18n-html="guide.traits.body">
             A <code>struct</code> is a product of named fields; an <code>enum</code> a sum of
-            variants that carry data. A <code>trait</code> lists the methods a type must provide and
-            an <code>impl</code> provides them. Where any implementing value will do, the parameter
-            is typed <code>dyn Trait</code> and the call dispatches through a vtable — a trait's
-            bare name is not a type.
+            variants that carry data. A literal can be built from a base:
+            <code>P { x: 7, ..base }</code> lists the fields that change, the rest copy
+            field-wise from <code>base</code> — which is read, never consumed. A
+            <code>trait</code> lists the methods a type must provide and an <code>impl</code>
+            provides them. Where any implementing value will do, the parameter is typed
+            <code>dyn Trait</code> and the call dispatches through a vtable — a trait's bare
+            name is not a type.
           </p>
           <p data-i18n-html="guide.traits.body2">
             Operators are traits too: <code>impl Add for Vec2</code> gives your type <code>+</code>,
@@ -437,8 +449,14 @@ fn main() -> i32 {
           <p data-i18n-html="guide.errors.body">
             Absence is <code>Option[T]</code>, failure is <code>Result[T, E]</code>, and
             <code>?</code> hands an error straight back to the caller, so the happy path stays
-            flat. A <code>match</code> at the top decides what a failure means. Nothing is nullable:
-            an optional value is an <code>Option</code>, and forgetting a case does not compile.
+            flat. A <code>match</code> at the top decides what a failure means — or, when the
+            top is <code>main</code> itself, main can be a <code>Result</code> main: an
+            <code>Ok</code> is main's value, an <code>Err</code> prints one pointed
+            <code>error: ... at file:line:col</code> line on stderr and fails the run. The
+            single-arm cases have a flat spelling too: <code>m.get(k).unwrapOr(0)</code>,
+            <code>r.isOk()</code>, <code>o.map(f)</code>, <code>r.andThen(f)</code> — the
+            receiver keeps its value, the payload moves. Nothing is nullable: an optional
+            value is an <code>Option</code>, and forgetting a case does not compile.
           </p>
         </div>
         <div class="guide-cards">
@@ -463,7 +481,9 @@ fn main() -> i32 {
             interpolates — <code>"${n} boxes"</code> — but indexes by nothing. Character-at-a-time
             work goes through <code>for c in s</code>, <code>s.chars()</code> or
             <code>s.charAt(i)</code>, which answers an <code>Option[char]</code> the same way a
-            <code>Map.get</code> does.
+            <code>Map.get</code> does. A char appends to a string directly
+            (<code>s += c</code>) and stringifies as itself (<code>c as string</code>) — the
+            same UTF-8 the interpolation spells.
           </p>
         </div>
         <div class="guide-cards">

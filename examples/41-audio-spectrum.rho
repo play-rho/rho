@@ -21,7 +21,7 @@ fn main() -> i32 {
   // 0.5 of full scale in std/wav's i32-normalized lane (samples are
   // left-aligned, so every bit width shares this generator).
   let halfScale = 1073741824;
-  let twoPi = 2.0 * math::acos(-1.0);
+  let twoPi = 2.0 * math::pi();
 
   let samples: Array[i32] = Array.new();
   let mut i = 0;

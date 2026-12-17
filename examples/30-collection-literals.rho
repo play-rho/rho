@@ -26,17 +26,13 @@ fn main() -> i32 {
   }
   total += scaled[0] + scaled[1];
   total += names.len() * 10;
-  match names.get(3) {
-    Some(w) => {
-      total += w.len();
-    },
-    None => {},
+  // A single-Option unwrap is `if let`: the pattern binds on a match, and
+  // the else — or no else at all — plays the catch-all arm.
+  if let Some(w) = names.get(3) {
+    total += w.len();
   }
-  match best.get("k") {
-    Some(v) => {
-      total += v;
-    },
-    None => {},
+  if let Some(v) = best.get("k") {
+    total += v;
   }
   total += seen.len();
   total += unit.len();

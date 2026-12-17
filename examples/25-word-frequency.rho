@@ -27,27 +27,28 @@ fn main() -> i32 {
   let text = "the quick brown fox jumps over the lazy dog the end the fox";
   let counts: Map[string, i32] = Map.new();
 
-  // Words are built one character at a time: a char joins a string as
-  // its one-character form ("${c}"), and `cur += ...` is the amortized
-  // in-place append, so the walk stays linear.
+  // Words are built one character at a time: `cur += c` appends the char
+  // itself — the amortized in-place append, so the walk stays linear.
   let mut cur = "";
   for c in text {
     if c == ' ' {
       if cur.len() > 0 {
-        match counts.get(cur) {
-          Some(k) => counts.set(cur, k + 1),
-          None => counts.set(cur, 1),
+        if let Some(k) = counts.get(cur) {
+          counts.set(cur, k + 1);
+        } else {
+          counts.set(cur, 1);
         }
         cur = "";
       }
     } else {
-      cur += "${c}";
+      cur += c;
     }
   }
   if cur.len() > 0 {
-    match counts.get(cur) {
-      Some(k) => counts.set(cur, k + 1),
-      None => counts.set(cur, 1),
+    if let Some(k) = counts.get(cur) {
+      counts.set(cur, k + 1);
+    } else {
+      counts.set(cur, 1);
     }
   }
 

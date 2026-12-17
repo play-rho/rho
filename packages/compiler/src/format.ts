@@ -468,11 +468,16 @@ function formatIf(ctx: FormatContext, expr: IfExpr, level: number, at?: number):
   // expression sits mid-line in a context with no break points, so it keeps
   // its flat form. An `else if` always has a position of its own: the
   // closing brace of the previous branch prints at `ind(level)`.
+  // An `if let` header prints its pattern between the keyword and the `=`,
+  // and the matched expression's width treatment accounts for the columns
+  // the pattern added.
+  const letPart =
+    expr.letPattern !== undefined ? `let ${formatPattern(ctx, expr.letPattern)} = ` : "";
   const cond =
     at !== undefined
-      ? fmtW(ctx, expr.cond, level, at + 3, 0, 2)
+      ? fmtW(ctx, expr.cond, level, at + 3 + letPart.length, 0, 2)
       : formatExpr(ctx, expr.cond, level);
-  let out = `if ${cond} ${formatBlock(ctx, expr.thenBranch, level)}`;
+  let out = `if ${letPart}${cond} ${formatBlock(ctx, expr.thenBranch, level)}`;
   if (expr.elseBranch !== undefined) {
     if (expr.elseBranch.kind === "IfExpr") {
       // An `else if` always has a position of its own: the previous
@@ -582,11 +587,10 @@ function formatExpr(ctx: FormatContext, expr: Expr, level: number, parentPrec = 
         expr.typeArgs !== undefined && expr.typeArgs.length > 0
           ? `[${expr.typeArgs.map(formatTypeExpr).join(", ")}]`
           : "";
-      if (expr.fields.length === 0) return `${expr.name}${tyArgs} {}`;
-      const fields = expr.fields
-        .map((f) => `${f.name}: ${formatExpr(ctx, f.value, level)}`)
-        .join(", ");
-      return `${expr.name}${tyArgs} { ${fields} }`;
+      if (expr.fields.length === 0 && expr.base === undefined) return `${expr.name}${tyArgs} {}`;
+      const parts = expr.fields.map((f) => `${f.name}: ${formatExpr(ctx, f.value, level)}`);
+      if (expr.base !== undefined) parts.push(`..${formatExpr(ctx, expr.base, level)}`);
+      return `${expr.name}${tyArgs} { ${parts.join(", ")} }`;
     }
     case "TupleExpr":
       return `(${expr.elems.map((e) => formatExpr(ctx, e, level)).join(", ")})`;
@@ -692,14 +696,14 @@ function fmtW(
         expr.typeArgs !== undefined && expr.typeArgs.length > 0
           ? `[${expr.typeArgs.map(formatTypeExpr).join(", ")}]`
           : "";
-      out = closed(
-        `${expr.name}${tyArgs} {`,
-        expr.fields.map(
-          (f) =>
-            `${pad(deep)}${f.name}: ${fmtW(ctx, f.value, level + 1, deep + f.name.length + 2, 0, 1)},`,
-        ),
-        "}",
+      const lines = expr.fields.map(
+        (f) =>
+          `${pad(deep)}${f.name}: ${fmtW(ctx, f.value, level + 1, deep + f.name.length + 2, 0, 1)},`,
       );
+      if (expr.base !== undefined) {
+        lines.push(`${pad(deep)}..${fmtW(ctx, expr.base, level + 1, deep + 2, 0, 1)},`);
+      }
+      out = closed(`${expr.name}${tyArgs} {`, lines, "}");
       break;
     }
     case "BinaryExpr": {
@@ -779,8 +783,12 @@ function formatStmt(ctx: FormatContext, stmt: Stmt, level: number): string {
     }
     case "WhileStmt": {
       const head = `${stmt.label !== undefined ? `${stmt.label}: ` : ""}while `;
-      // The body's ` {` closes the header line, whatever the condition does.
-      return `${head}${fmtW(ctx, stmt.cond, level, base + head.length, 0, 2)} ${formatBlock(ctx, stmt.body, level)}`;
+      // A `while let` header prints its pattern before the `=`; the matched
+      // expression's width treatment accounts for the columns it added. The
+      // body's ` {` closes the header line, whatever the condition does.
+      const letPart =
+        stmt.letPattern !== undefined ? `let ${formatPattern(ctx, stmt.letPattern)} = ` : "";
+      return `${head}${letPart}${fmtW(ctx, stmt.cond, level, base + head.length + letPart.length, 0, 2)} ${formatBlock(ctx, stmt.body, level)}`;
     }
     case "ForStmt": {
       const iterable = stmt.iterable;

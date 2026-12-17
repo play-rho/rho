@@ -75,11 +75,8 @@ fn main() -> i32 {
     (2, 6),
   ];
   for rp in results {
-    match omap::omapGet(totals, rp.0) {
-      Option::Some(cur) => {
-        totals = omap::omapInsert(totals, rp.0, cur + rp.1);
-      },
-      Option::None => {},
+    if let Option::Some(cur) = omap::omapGet(totals, rp.0) {
+      totals = omap::omapInsert(totals, rp.0, cur + rp.1);
     }
   }
 
@@ -99,11 +96,8 @@ fn main() -> i32 {
   // ordered-map lookup (log-time, the map stays in key order).
   let mut table: Array[Row] = Array.new();
   for r in roster {
-    match omap::omapGet(totals, r.id) {
-      Option::Some(pts) => {
-        table.push(Row { id: r.id, name: r.name, pts: pts });
-      },
-      Option::None => {},
+    if let Option::Some(pts) = omap::omapGet(totals, r.id) {
+      table.push(Row { id: r.id, name: r.name, pts: pts });
     }
   }
 

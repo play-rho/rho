@@ -809,6 +809,18 @@ function rewriteStmt(stmt: Stmt, ctx: RewriteContext, shadowed: Set<string>): vo
       return;
     }
     case "WhileStmt":
+      // A `while let` header rewrites like a match arm's: the pattern's
+      // names rewrite (qualified variants), and the bindings shadow this
+      // module's top-level fns inside the body. The matched expression runs
+      // before any binding exists, so it stays in the outer shadow set.
+      if (stmt.letPattern !== undefined) {
+        rewritePattern(stmt.letPattern, ctx);
+        const inner = new Set(shadowed);
+        patternBinds(stmt.letPattern, inner);
+        rewriteExpr(stmt.cond, ctx, shadowed);
+        rewriteBlock(stmt.body, ctx, inner);
+        return;
+      }
       rewriteExpr(stmt.cond, ctx, shadowed);
       rewriteBlock(stmt.body, ctx, new Set(shadowed));
       return;
@@ -906,8 +918,20 @@ function rewriteExpr(expr: Expr, ctx: RewriteContext, shadowed: Set<string>): vo
       rewriteBlock(expr, ctx, new Set(shadowed));
       return;
     case "IfExpr":
-      rewriteExpr(expr.cond, ctx, shadowed);
-      rewriteBlock(expr.thenBranch, ctx, new Set(shadowed));
+      // An `if let` header rewrites like a match arm: the pattern's names
+      // rewrite, its bindings shadow inside the then-branch only, and the
+      // matched expression runs before any binding exists. An `else if let`
+      // chain recurses through the same case.
+      if (expr.letPattern !== undefined) {
+        rewritePattern(expr.letPattern, ctx);
+        const inner = new Set(shadowed);
+        patternBinds(expr.letPattern, inner);
+        rewriteExpr(expr.cond, ctx, shadowed);
+        rewriteBlock(expr.thenBranch, ctx, inner);
+      } else {
+        rewriteExpr(expr.cond, ctx, shadowed);
+        rewriteBlock(expr.thenBranch, ctx, new Set(shadowed));
+      }
       if (expr.elseBranch !== undefined) {
         if (expr.elseBranch.kind === "IfExpr") rewriteExpr(expr.elseBranch, ctx, shadowed);
         else rewriteBlock(expr.elseBranch, ctx, new Set(shadowed));
@@ -971,6 +995,7 @@ function rewriteStructLit(expr: StructLitExpr, ctx: RewriteContext): void {
     for (const te of expr.typeArgs) rewriteTypeExpr(te, ctx);
   }
   for (const field of expr.fields) rewriteExpr(field.value, ctx, new Set());
+  if (expr.base !== undefined) rewriteExpr(expr.base, ctx, new Set());
 }
 
 /** Rewrite a pattern's enum references (module-qualified or own-module). */

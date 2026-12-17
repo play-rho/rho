@@ -652,6 +652,21 @@ export const TRAP_KIND_ASSERT = 5;
  */
 export const TRAP_KIND_EXTERN = 6;
 /**
+ * A `main` returning `Result[T, E]` produced an `Err`. The module has already
+ * printed the diagnostic line — `error: <payload> at <file>:<line>:<col>`, the
+ * payload rendered like `print` when E is printable and as the matched
+ * variant's name when E is an enum — to stderr (fd 2) through the ordinary
+ * print path, so the line reaches the user under every engine, wasmtime
+ * included. The record then ends the run the same way an assert failure does.
+ * `index` carries the payload string object's absolute address when E is
+ * `string` (len at +12, bytes at +20 — a host may quote the exact payload
+ * after the trap; the object is leaked like everything else a trap
+ * abandons), 0 otherwise; `offset` names the source site that produced the
+ * Err (an explicit `return`, a `?` site, or main's tail); `length`,
+ * `msgPtr` and `msgLen` stay 0.
+ */
+export const TRAP_KIND_RESULT_ERR = 7;
+/**
  * Base address of the source-name region (see the layout table above): a u32
  * byte count at TRAP_SOURCE_NAME, then that many UTF-8 bytes of the entry
  * source path. Capacity is TRAP_SOURCE_NAME_CAPACITY bytes; longer paths are

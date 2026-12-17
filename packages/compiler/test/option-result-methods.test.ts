@@ -1,0 +1,253 @@
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { check, compile, instantiateRho } from "../src/index.js";
+
+function errorsOf(source: string): string[] {
+  return check(source).diagnostics.filter((d) => d.severity === "error").map((d) => d.message);
+}
+
+/** Compile with a display path and run main through the text host. */
+async function run(source: string, path = "test-opt-res.rho"): Promise<{
+  stdout: string;
+  ret: unknown;
+  liveObjects: number;
+}> {
+  const compiled = compile(source, { path });
+  assert.equal(
+    compiled.ok,
+    true,
+    `compile failed:\n${compiled.diagnostics.map((d) => `${d.severity}: ${d.message}`).join("\n")}`,
+  );
+  assert.ok(compiled.wasm);
+  assert.equal(
+    compiled.rcVerify?.ok,
+    true,
+    `RC balance failed: ${JSON.stringify(compiled.rcVerify?.diagnostics)}`,
+  );
+  let stdout = "";
+  const instance = await instantiateRho(compiled.wasm.slice(), (text, fd) => {
+    if (fd === 1) stdout += text;
+  });
+  const ret = (instance.exports.main as () => unknown)();
+  const live = instance.exports["__rho_live_objects"] as () => number;
+  return { stdout, ret, liveObjects: live() };
+}
+
+describe("Option/Result methods: the checker's resolution law", () => {
+  it("resolves the is* family and answers bool", () => {
+    const src = `
+      fn main() -> i32 {
+        let o = Some(1);
+        let r = Result::Err("x");
+        if !o.isSome() { return 1; }
+        if o.isNone() { return 2; }
+        if !r.isErr() { return 3; }
+        if r.isOk() { return 4; }
+        0
+      }
+    `;
+    assert.equal(check(src).ok, true, JSON.stringify(check(src).diagnostics));
+  });
+
+  it("rejects wrong arities and unknown names with the collection method's diagnostic", () => {
+    assert.match(errorsOf("fn main() { let _ = Some(1).isSome(1); }")[0]!, /method 'isSome' expects 0 argument\(s\), found 1/);
+    assert.match(errorsOf("fn main() { let _ = Some(1).unwrapOr(); }")[0]!, /method 'unwrapOr' expects 1 argument\(s\), found 0/);
+    assert.match(errorsOf("fn main() { let _ = Some(1).nope(); }")[0]!, /has no method 'nope'/);
+    // mapErr is Result's word only.
+    assert.match(errorsOf("fn main() { let _ = Some(1).mapErr(fn(e: i32) -> i32 { e }); }")[0]!, /has no method 'mapErr'/);
+  });
+
+  it("pins unwrapOr's fallback to the payload type", () => {
+    assert.match(errorsOf("fn main() { let _ = Some(1).unwrapOr(\"x\"); }")[0]!, /unwrapOr fallback/);
+  });
+
+  it("demands a one-parameter function whose parameter is the payload", () => {
+    assert.match(
+      errorsOf("fn main() { let _ = Some(1).map(2); }")[0]!,
+      /method 'map' takes a function 'i32 -> R'/,
+    );
+    assert.match(
+      errorsOf("fn main() { let _ = Some(1).map(fn(a: i32, b: i32) -> i32 { a }); }")[0]!,
+      /takes a one-parameter function, found 2/,
+    );
+    assert.match(
+      errorsOf("fn main() { let _ = Some(1).map(fn(s: string) -> i32 { 0 }); }")[0]!,
+      /map's function parameter/,
+    );
+  });
+
+  it("pins andThen's function return to the same enum shape", () => {
+    assert.match(
+      errorsOf("fn main() { let _ = Some(1).andThen(fn(v: i32) -> i32 { v }); }")[0]!,
+      /takes a function returning Option\[U\], found a function returning 'i32'/,
+    );
+    assert.match(
+      errorsOf(
+        `enum Other { One }
+        fn main() { let _ = Some(1).andThen(fn(v: i32) -> Other { Other::One }); }`,
+      )[0]!,
+      /takes a function returning Option\[U\]/,
+    );
+  });
+
+  it("keeps the user's own enum methods reachable — the builtin surface resolves only on the builtin enums", () => {
+    const src = `
+      enum Opt { Yes(i32) }
+      impl Opt {
+        fn isSome(self) -> bool { true }
+      }
+      fn main() -> i32 {
+        let o = Opt::Yes(1);
+        if o.isSome() { 1 } else { 0 }
+      }
+    `;
+    assert.equal(check(src).ok, true, JSON.stringify(check(src).diagnostics));
+  });
+});
+
+describe("Option/Result methods: the runtime laws", () => {
+  it("unwrapOr answers the payload or the fallback, and the receiver keeps its value", async () => {
+    const src = `
+      fn main() -> i32 {
+        let m: Map[string, i32] = Map.new();
+        m.set("a", 1);
+        let hit = m.get("a");
+        let miss = m.get("z");
+        let a = hit.unwrapOr(0);
+        let b = miss.unwrapOr(42);
+        // The receiver keeps its value through unwrapOr: both is* reads and
+        // a second unwrapOr on the same bindings stay valid.
+        let a2 = hit.unwrapOr(7);
+        if !hit.isSome() || miss.isSome() { return -1; }
+        a + b + a2
+      }
+    `;
+    const { ret, liveObjects } = await run(src);
+    assert.equal(ret, 1 + 42 + 1);
+    assert.equal(liveObjects, 0);
+  });
+
+  it("unwrapOr moves a heap payload and a heap fallback with no leaks", async () => {
+    const src = `
+      fn main() -> i32 {
+        let m: Map[string, string] = Map.new();
+        m.set("k", "hello");
+        let s = m.get("k").unwrapOr("fallback");
+        let n = m.get("missing").unwrapOr("fallback2");
+        if s.charsCount() != 5 || n != "fallback2" { return -1; }
+        s.charsCount()
+      }
+    `;
+    const { ret, liveObjects } = await run(src);
+    assert.equal(ret, 5);
+    assert.equal(liveObjects, 0);
+  });
+
+  it("map over a scalar payload, including a heap result built into a fresh Some", async () => {
+    const src = `
+      fn main() -> i32 {
+        let m: Map[string, i32] = Map.new();
+        m.set("a", 2);
+        let doubled = m.get("a").map(fn(v: i32) -> i32 { v * 10 });
+        let text = m.get("a").map(fn(v: i32) -> string { "x" });
+        let miss = m.get("z").map(fn(v: i32) -> i32 { v * 10 });
+        let d = doubled.unwrapOr(0);
+        let t = text.unwrapOr("?");
+        let z = miss.unwrapOr(0);
+        if t != "x" || z != 0 || !miss.isNone() { return -1; }
+        d
+      }
+    `;
+    const { ret, liveObjects } = await run(src);
+    assert.equal(ret, 20);
+    assert.equal(liveObjects, 0);
+  });
+
+  it("andThen chains, the None path stays None, and a heap chain stays leak-free", async () => {
+    const src = `
+      fn parseDigit(c: char) -> Option[i32] {
+        if c >= '0' && c <= '9' { return Some(c as i32 - '0' as i32); }
+        None
+      }
+      fn main() -> i32 {
+        let digits = "a1b".chars();
+        let mut total = 0;
+        let mut i = 0;
+        while i < digits.len() {
+          let d = Some(digits.get(i)).andThen(fn(c: char) -> Option[i32] { parseDigit(c) });
+          total = total + d.unwrapOr(0);
+          i = i + 1;
+        }
+        total
+      }
+    `;
+    const { ret, liveObjects } = await run(src);
+    assert.equal(ret, 1);
+    assert.equal(liveObjects, 0);
+  });
+
+  it("Result map keeps the Err payload and mapErr re-renders it", async () => {
+    const src = `
+      fn main() -> i32 {
+        let ok = Result::Ok(2);
+        let bad = Result::Err(404);
+        let mapped = ok.map(fn(v: i32) -> i32 { v * 100 });
+        let stillErr = bad.map(fn(v: i32) -> i32 { v });
+        let rendered = bad.mapErr(fn(code: i32) -> string { "code" });
+        let m = mapped.unwrapOr(0);
+        if stillErr.isOk() { return 1; }
+        // Read the re-rendered error through the match (unwrapOr answers the
+        // OK side; the Err side is the match's word).
+        let mut msg = "";
+        match rendered {
+          Err(text) => { msg = text; }
+          Ok(_) => { return 2; }
+        }
+        if msg != "code" || m != 200 { return 3; }
+        println(msg);
+        0
+      }
+    `;
+    const { stdout, ret, liveObjects } = await run(src);
+    assert.equal(ret, 0);
+    assert.equal(stdout, "code\n");
+    assert.equal(liveObjects, 0);
+  });
+
+  it("Result andThen propagates the Err payload the receiver keeps", async () => {
+    const src = `
+      fn half(v: i32) -> Result[i32, string] {
+        if v % 2 == 0 { return Result::Ok(v / 2); }
+        Result::Err("odd")
+      }
+      fn main() -> i32 {
+        let a = Result::Ok(20).andThen(fn(v: i32) -> Result[i32, string] { half(v) });
+        let b = Result::Err(1).andThen(fn(v: i32) -> Result[i32, string] { half(v) });
+        if !b.isErr() { return -1; }
+        a.unwrapOr(0) + b.unwrapOr(0)
+      }
+    `;
+    const { ret, liveObjects } = await run(src);
+    assert.equal(ret, 10);
+    assert.equal(liveObjects, 0);
+  });
+
+  it("a method call on a fresh receiver (the moved-temp shape) stays leak-free in a loop", async () => {
+    const src = `
+      fn main() -> i32 {
+        let m: Map[string, i32] = Map.new();
+        let mut i = 0;
+        while i < 50 {
+          m.set("k", i);
+          let _ = m.get("k").unwrapOr(-1);
+          let _ = m.get("z").map(fn(v: i32) -> i32 { v + 1 }).unwrapOr(0);
+          i = i + 1;
+        }
+        m.len()
+      }
+    `;
+    const { ret, liveObjects } = await run(src);
+    assert.equal(ret, 1);
+    assert.equal(liveObjects, 0);
+  });
+});

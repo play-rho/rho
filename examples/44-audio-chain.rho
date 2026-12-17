@@ -10,7 +10,9 @@
 // taps, a normalize to full scale — and the metering law read off the
 // finished clip in dBFS. Every step answers a Result and every write
 // clamps into [-1, 1]; the length law of the echo (the input plus four
-// delay-length tails) is the number main returns.
+// delay-length tails) is the number main returns. main IS a Result main:
+// `?` hands each refusal to the failed run — one pointed line on stderr,
+// a nonzero exit — while the Ok value rides out as main's own value.
 import "std/audio";
 
 // The three ways an audio call can refuse, as text for the console.
@@ -22,11 +24,7 @@ fn say(e: audio::AudioErr) -> string {
   }
 }
 
-// The chain, with `?` carrying every refusal to the one error line:
-// each step runs, the Ok value feeds the next, and a fact lands on
-// stdout as it is earned. main cannot return a Result, so the `?`
-// chain lives here and main matches once.
-fn chain() -> Result[i32, audio::AudioErr] {
+fn main() -> Result[i32, audio::AudioErr] {
   // 0.25 s at 8000 Hz is exactly 2000 frames.
   let tone = audio::sine(440.0, 0.25, 8000)?;
   match audio::peak(tone) {
@@ -55,14 +53,4 @@ fn chain() -> Result[i32, audio::AudioErr] {
   let level = audio::dbfs(normalized)?;
   println("normalized: peak 1, rms ${rms}, level ${level} dBFS");
   Result::Ok(normalized.samples.len())
-}
-
-fn main() -> i32 {
-  match chain() {
-    Result::Ok(frames) => frames,
-    Result::Err(e) => {
-      println("audio failed: ${say(e)}");
-      -1
-    },
-  }
 }

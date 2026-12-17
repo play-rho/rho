@@ -124,6 +124,18 @@ const CAST_TARGETS: Partial<Record<PrimName, PrimName[]>> = {
   char: ["i32", "byte"],
 };
 
+/**
+ * The builtin method surface of the two builtin enums. `isPresent`/`isAbsent`
+ * cover Option isSome/isNone and Result isOk/isErr (variant 0 carries the
+ * payload on both); `mapErr` is the one method whose payload-carrying variant
+ * is tag 1 (Result's Err). Receivers keep their value — the read of the tag
+ * and the payload COPY leave the receiver's reference alone — except that the
+ * payload-producing methods (unwrapOr/map/mapErr/andThen) consume a receiver
+ * that was already a temporary (the RC pass drops the dead enum container
+ * after the payload copy, exactly like `?`'s Ok arm).
+ */
+export type OptionResultMethod = "isPresent" | "isAbsent" | "unwrapOr" | "map" | "mapErr" | "andThen";
+
 export interface BuiltinCallInfo {
   kind:
     | "weak_new"
@@ -178,13 +190,26 @@ export interface BuiltinCallInfo {
   | "read_line"
   | "assert"
   | "debug_assert"
-  | "unreachable";
+  | "unreachable"
+  | "enum_method";
   /** True when invoked as `receiver.method(args...)` rather than `fn(receiver, args...)`. */
   isMethod: boolean;
   /** Type arguments / metadata needed by lowering. */
   typeArgs?: RhoType[];
   /** For weak_upgrade / map_get: the Option[T] EnumType returned. */
   optionType?: EnumType;
+  /**
+   * For enum_method: which Option/Result builtin method the call names. The
+   * receiver's EnumType (the typeOf of the callee's object) supplies the
+   * variant layout the lowering reads; `enumFnType` supplies the function
+   * argument's signature for map/mapErr/andThen; `enumResultType` supplies
+   * the enum the call builds for those three.
+   */
+  enumMethod?: OptionResultMethod;
+  /** For enum_method's map / mapErr / andThen: the function argument's type. */
+  enumFnType?: FnType;
+  /** For enum_method's map / mapErr / andThen: the enum the call builds. */
+  enumResultType?: EnumType;
   /**
    * For print, println, eprint and eprintln: the type of the value written.
    * For float_math / float_to_bits: the receiver's f32/f64 type. For
@@ -3571,22 +3596,43 @@ class Checker {
 
       // The program's entry point must be callable with nothing: zero
       // parameters, returning an integer status (i32) or a wider i64 value, or
-      // unit. A module without a `main` at all stays allowed (rho check and
+      // unit — or a `Result[T, E]` over one of those statuses, which lowers to
+      // the same scalar entry point: `Ok(v)` behaves exactly like a `v`-typed
+      // main, and an `Err(e)` prints one diagnostic line to stderr (the
+      // payload if E is printable, the matched variant's name if E is an enum)
+      // with the source site of the return that produced it, then fails the
+      // run. A module without a `main` at all stays allowed (rho check and
       // rho build accept libraries); a present `main` with another shape is
       // one clear error. i64 is admitted because the showcased benchmark
       // programs return their i64 totals from main.
       if (decl.name === 'main') {
         const returnsStatus =
-          returnType.kind === 'error' ||
-          (returnType.kind === 'prim' &&
-            (returnType.name === 'i32' || returnType.name === 'i64' || returnType.name === 'unit'));
+          returnType.kind === 'error' || mainStatusShape(returnType) !== undefined;
         if (params.length !== 0 || !returnsStatus) {
           this.error(
-            `main must take no parameters and return i32, i64 or unit, found (${params
+            `main must take no parameters and return i32, i64, unit or a Result over one of those, found (${params
               .map((p) => typeName(p.type))
               .join(', ')}) -> ${typeName(returnType)}`,
             decl.nameSpan,
           );
+        }
+        if (returnType.kind !== 'error') {
+          const result = resultMainShape(returnType);
+          if (result !== undefined) {
+            const [okType, errType] = result;
+            if (okType.kind !== 'prim' || !(okType.name === 'i32' || okType.name === 'i64' || okType.name === 'unit')) {
+              this.error(
+                `main's Result ok type must be i32, i64 or unit, found '${typeName(okType)}'`,
+                decl.nameSpan,
+              );
+            }
+            if (!isFormattable(errType) && errType.kind !== 'enum') {
+              this.error(
+                `main's Result error type must be a string, a printable scalar or an enum, found '${typeName(errType)}'`,
+                decl.nameSpan,
+              );
+            }
+          }
         }
       }
 
@@ -4424,6 +4470,20 @@ class Checker {
       return { kind: "error" };
     }
 
+    // `c as string`: the one cast whose answer is a heap value. The char's
+    // UTF-8 encoding becomes a fresh one-character string — the same helper
+    // (`rho_fmt_char`) the formatter's scalar path calls — so no new runtime
+    // exists for it. It is the string-ification the interpolation `"\${c}"`
+    // spelled, without the wrapper.
+    if (
+      fromType.kind === "prim" &&
+      fromType.name === "char" &&
+      targetType.kind === "prim" &&
+      targetType.name === "string"
+    ) {
+      return targetType;
+    }
+
     // A castable scalar: i32, i64, f32, f64, byte, char. bool/string/unit and
     // every heap type are excluded, in either position of the cast.
     const castable = (t: RhoType): t is PrimType =>
@@ -4696,7 +4756,11 @@ class Checker {
       return;
     }
     if (op === "+=" && placeType.kind === "prim" && placeType.name === "string") {
-      if (!typesEqual(valueType, placeType)) {
+      // A char appends directly (the interpolation's scalar-append helper
+      // takes it); a string rides the plain concat; anything else points at
+      // the two spellings that work.
+      const charRhs = valueType.kind === "prim" && valueType.name === "char";
+      if (!typesEqual(valueType, placeType) && !charRhs) {
         this.error(
           `cannot concatenate 'string' and '${typeName(valueType)}' with '+='; embed the value in a string with "\${...}"`,
           span,
@@ -4916,7 +4980,9 @@ class Checker {
       const rightType = this.checkExpr(expr.right, this.ctx.string);
       if (rightType.kind !== "error" && !typesEqual(rightType, this.ctx.string)) {
         this.error(
-          `cannot concatenate 'string' and '${typeName(rightType)}' with '+'; embed the value in a string with "\${...}"`,
+          rightType.kind === "prim" && rightType.name === "char"
+            ? `cannot concatenate 'string' and 'char' with '+'; append with 's += c' or embed the value in a string with "\${...}"`
+            : `cannot concatenate 'string' and '${typeName(rightType)}' with '+'; embed the value in a string with "\${...}"`,
           expr.right.span,
         );
       }
@@ -5963,6 +6029,22 @@ class Checker {
       return this.checkDynMethodCall(expr, callee, recvType);
     }
 
+    // The builtin enums' own method surface: `o.isSome()`, `r.unwrapOr(fb)`,
+    // `o.map(f)`, ... — the same vocabulary the two-arm match spelled, at the
+    // call sites where a match was the only word. The receiver's def is the
+    // interned Option[T] / Result[T, E]; the methods are resolved HERE (the
+    // collection methods' path), so user impls cannot shadow them.
+    if (recvType.kind === "enum") {
+      const base = recvType.def.genericBase;
+      const tArgs = recvType.def.typeArgs;
+      if (base === "Option" && tArgs?.length === 1) {
+        return this.checkEnumMethodCall(expr, methodName, "Option", recvType, tArgs[0]!, undefined);
+      }
+      if (base === "Result" && tArgs?.length === 2) {
+        return this.checkEnumMethodCall(expr, methodName, "Result", recvType, tArgs[0]!, tArgs[1]!);
+      }
+    }
+
     // User-defined impl / trait method
     const tName = typeName(recvType);
     let sig = this.methods.get(tName)?.get(methodName);
@@ -6110,6 +6192,161 @@ class Checker {
       returnType,
     });
     return returnType;
+  }
+
+  /**
+   * One builtin method on an `Option[T]` / `Result[T, E]` receiver, resolved
+   * on the same path the collection methods ride. The laws:
+   * - `isSome`/`isNone`/`isOk`/`isErr` read the variant tag and answer bool;
+   *   the receiver keeps its value.
+   * - `unwrapOr(fallback)` answers the payload on the carrying variant and
+   *   the fallback on the other — the fallback is checked against the
+   *   payload's type, so a mismatch is a plain type error at the argument.
+   * - `map(f)` / `mapErr(f)` / `andThen(f)` take ONE function value (a
+   *   closure or a first-class fn) whose parameter is the payload (or, for
+   *   mapErr, the error) type; the answer is the same enum shape over the
+   *   function's return. andThen's return is itself the same builtin enum,
+   *   so the function's return pins the answer's type exactly.
+   * `unwrapOrDefault` is deliberately absent: rho has no `Default` law for
+   * heap payloads (no null a heap slot may legally hold), so an honest
+   * default does not exist for every T.
+   */
+  private checkEnumMethodCall(
+    expr: CallExpr,
+    methodName: string,
+    base: "Option" | "Result",
+    recvEnum: EnumType,
+    payloadType: RhoType,
+    errType: RhoType | undefined,
+  ): RhoType {
+    const argError = (): { kind: "error" } => {
+      for (const a of expr.args) this.checkExpr(a, undefined);
+      return { kind: "error" };
+    };
+    const fieldSpan = expr.callee.kind === "FieldExpr" ? (expr.callee as FieldExpr).fieldSpan : expr.span;
+    // Normalize the names that mean the same law on both enums.
+    const presentTest = methodName === "isSome" || methodName === "isOk";
+    const absentTest = methodName === "isNone" || methodName === "isErr";
+    if (presentTest || absentTest) {
+      if (expr.args.length !== 0) {
+        this.error(
+          `method '${methodName}' expects 0 argument(s), found ${expr.args.length}`,
+          expr.span,
+          "E0206",
+        );
+        return argError();
+      }
+      this.builtinCalls.set(expr, {
+        kind: "enum_method",
+        isMethod: true,
+        enumMethod: presentTest ? "isPresent" : "isAbsent",
+      });
+      return this.ctx.bool;
+    }
+    if (methodName === "unwrapOr") {
+      if (expr.args.length !== 1) {
+        this.error(
+          `method 'unwrapOr' expects 1 argument(s), found ${expr.args.length}`,
+          expr.span,
+          "E0206",
+        );
+        return argError();
+      }
+      const ft = this.checkExpr(expr.args[0]!, payloadType);
+      this.unify(ft, payloadType, expr.args[0]!.span, `unwrapOr fallback (${base} payload)`);
+      this.builtinCalls.set(expr, { kind: "enum_method", isMethod: true, enumMethod: "unwrapOr" });
+      return payloadType;
+    }
+    if (methodName === "map" || methodName === "mapErr") {
+      const isMapErr = methodName === "mapErr";
+      if (isMapErr && base === "Option") {
+        this.error(`type '${typeName(recvEnum)}' has no method 'mapErr'`, fieldSpan, "E0206");
+        return argError();
+      }
+      if (expr.args.length !== 1) {
+        this.error(
+          `method '${methodName}' expects 1 argument(s), found ${expr.args.length}`,
+          expr.span,
+          "E0206",
+        );
+        return argError();
+      }
+      const fromType = isMapErr ? errType! : payloadType;
+      const ft = this.checkExpr(expr.args[0]!, undefined);
+      if (ft.kind !== "fn") {
+        this.error(
+          `method '${methodName}' takes a function '${typeName(fromType)} -> R' (a closure or a first-class fn), found '${typeName(ft)}'`,
+          expr.args[0]!.span,
+          "E0206",
+        );
+        return { kind: "error" };
+      }
+      if (ft.params.length !== 1) {
+        this.error(
+          `method '${methodName}' takes a one-parameter function, found ${ft.params.length} parameter(s)`,
+          expr.args[0]!.span,
+          "E0206",
+        );
+        return { kind: "error" };
+      }
+      this.unify(ft.params[0]!, fromType, expr.args[0]!.span, `${methodName}'s function parameter`);
+      const resType = isMapErr
+        ? this.ctx.getOrCreateResult(payloadType, ft.ret)
+        : base === "Option"
+          ? this.ctx.getOrCreateOption(ft.ret)
+          : this.ctx.getOrCreateResult(ft.ret, errType!);
+      this.builtinCalls.set(expr, {
+        kind: "enum_method",
+        isMethod: true,
+        enumMethod: isMapErr ? "mapErr" : "map",
+        enumFnType: ft,
+        enumResultType: resType,
+      });
+      return resType;
+    }
+    if (methodName === "andThen") {
+      if (expr.args.length !== 1) {
+        this.error(
+          `method 'andThen' expects 1 argument(s), found ${expr.args.length}`,
+          expr.span,
+          "E0206",
+        );
+        return argError();
+      }
+      const ft = this.checkExpr(expr.args[0]!, undefined);
+      const wantRet = `${base}[U${base === "Result" ? ", E" : ""}]`;
+      if (ft.kind !== "fn" || ft.params.length !== 1) {
+        this.error(
+          `method 'andThen' takes a one-parameter function '${typeName(payloadType)} -> ${wantRet}', found '${typeName(ft)}'`,
+          expr.args[0]!.span,
+          "E0206",
+        );
+        return { kind: "error" };
+      }
+      this.unify(ft.params[0]!, payloadType, expr.args[0]!.span, "andThen's function parameter");
+      if (
+        ft.ret.kind !== "enum" ||
+        ft.ret.def.genericBase !== base ||
+        ft.ret.def.typeArgs?.length !== (base === "Option" ? 1 : 2)
+      ) {
+        this.error(
+          `method 'andThen' takes a function returning ${wantRet}, found a function returning '${typeName(ft.ret)}'`,
+          expr.args[0]!.span,
+          "E0206",
+        );
+        return { kind: "error" };
+      }
+      this.builtinCalls.set(expr, {
+        kind: "enum_method",
+        isMethod: true,
+        enumMethod: "andThen",
+        enumFnType: ft,
+        enumResultType: ft.ret,
+      });
+      return ft.ret;
+    }
+    this.error(`type '${typeName(recvEnum)}' has no method '${methodName}'`, fieldSpan, "E0206");
+    return argError();
   }
 
   /**
@@ -7158,6 +7395,25 @@ class Checker {
     let structType: StructType | undefined;
     /** Field values whose type the inference pass already recorded. */
     let preChecked: Set<Expr> | undefined;
+    // The struct update's base (`P { x: 7, ..base }`): checked like any
+    // expression, then pinned to the SAME struct (nominal def identity —
+    // rho has no subtype question for the update to answer). With a base
+    // present the unlisted fields come from it, so the missing-field law
+    // stands down; a listed field still overrides in written order.
+    const checkBase = (expectedBase: RhoType | undefined): void => {
+      if (expr.base === undefined) return;
+      const bt = this.checkExpr(expr.base, expectedBase);
+      if (
+        expectedBase !== undefined &&
+        bt.kind !== "error" &&
+        !(bt.kind === "struct" && expectedBase.kind === "struct" && bt.def === expectedBase.def)
+      ) {
+        this.error(
+          `struct update '..' needs a base of type '${typeName(expectedBase)}', found '${typeName(bt)}'`,
+          expr.base.span,
+        );
+      }
+    };
 
     if (expr.typeArgs !== undefined && expr.typeArgs.length > 0) {
       // Explicit type arguments: Pair[i32] { ... }.
@@ -7169,6 +7425,7 @@ class Checker {
           "E0207",
         );
         for (const field of expr.fields) this.checkExpr(field.value, undefined);
+        checkBase(undefined);
         return { kind: "error" };
       }
       if (expr.typeArgs.length !== genericDecl.typeParams!.length) {
@@ -7178,16 +7435,19 @@ class Checker {
           "E0207",
         );
         for (const field of expr.fields) this.checkExpr(field.value, undefined);
+        checkBase(undefined);
         return { kind: "error" };
       }
       const args = expr.typeArgs.map((te) => this.resolveTypeExpr(te));
       if (args.some((a) => a.kind === "error")) {
         for (const field of expr.fields) this.checkExpr(field.value, undefined);
+        checkBase(undefined);
         return { kind: "error" };
       }
       const instantiated = this.instantiateUserType(genericDecl, args, expr.nameSpan);
       if (instantiated.kind !== "struct") {
         for (const field of expr.fields) this.checkExpr(field.value, undefined);
+        checkBase(undefined);
         return { kind: "error" };
       }
       structType = instantiated;
@@ -7254,6 +7514,7 @@ class Checker {
             for (const field of expr.fields) {
               if (!preChecked.has(field.value)) this.checkExpr(field.value, undefined);
             }
+            checkBase(undefined);
             return { kind: "error" };
           }
           structType = instantiated;
@@ -7261,6 +7522,7 @@ class Checker {
       } else {
         this.error(`unknown struct '${expr.name}'`, expr.nameSpan);
         for (const field of expr.fields) this.checkExpr(field.value, undefined);
+        checkBase(undefined);
         return { kind: "error" };
       }
     }
@@ -7291,8 +7553,10 @@ class Checker {
       }
     }
 
+    checkBase(structType);
+
     for (const defField of structType.def.fields) {
-      if (!provided.has(defField.name)) {
+      if (!provided.has(defField.name) && expr.base === undefined) {
         this.error(
           `missing field '${defField.name}' in struct literal '${expr.name}'`,
           expr.nameSpan,
@@ -7460,6 +7724,9 @@ class Checker {
   }
 
   private checkIfExpr(expr: IfExpr, expected: RhoType | undefined): RhoType {
+    if (expr.letPattern !== undefined) {
+      return this.checkIfLetExpr(expr, expected);
+    }
     const condType = this.checkExpr(expr.cond, this.ctx.bool);
     this.unify(condType, this.ctx.bool, expr.cond.span, "if condition");
 
@@ -7537,6 +7804,99 @@ class Checker {
       if (large.has(id)) merged.add(id);
     }
     this.assignedFlow = merged;
+  }
+
+  /**
+   * `if let PATTERN = EXPR { ... } else { ... }` — the two-arm match spelled
+   * flat. The pattern must be REFUTABLE (an irrefutable one makes the else
+   * dead, and a plain `let` is the honest spelling), its bindings live in the
+   * then-branch only, and everything else follows the plain `if` laws: the
+   * construct is an expression over the branch values, `else if` chains
+   * recurse (each link may carry its own `if let`), and the definite-assignment
+   * join is the intersection of the two paths.
+   *
+   * The lowerer replays this as a two-arm match through the ordinary match
+   * machinery, so the resolved pattern goes into `patternInfo` exactly as a
+   * match arm's does.
+   */
+  private checkIfLetExpr(expr: IfExpr, expected: RhoType | undefined): RhoType {
+    const pattern = expr.letPattern!;
+    const scrutineeType = this.checkExpr(expr.cond, undefined);
+    let sawPatternError = false;
+    if (scrutineeType.kind === "error") {
+      // The scrutinee already failed; resolve the pattern loosely so the
+      // branches still check.
+      this.patternInfo.set(pattern, this.resolvePattern(pattern, scrutineeType, false));
+      sawPatternError = true;
+    } else if (!isMatchableScrutinee(scrutineeType)) {
+      this.error(
+        `'if let' scrutinee must be an enum, a struct or a matchable primitive type, found '${typeName(scrutineeType)}'`,
+        expr.cond.span,
+        "E0204",
+      );
+      this.patternInfo.set(pattern, this.resolvePattern(pattern, scrutineeType, false));
+      sawPatternError = true;
+    } else {
+      const before = this.diagnostics.length;
+      const resolved = this.resolvePattern(pattern, scrutineeType, false);
+      this.patternInfo.set(pattern, resolved);
+      if (this.diagnostics.length > before) {
+        sawPatternError = true;
+      } else if (patternIsIrrefutable(resolved, scrutineeType)) {
+        this.error(
+          `'if let' pattern is irrefutable: it matches every value of '${typeName(scrutineeType)}', so the 'else' branch can never run; bind with 'let' instead`,
+          pattern.span,
+          "E0204",
+        );
+      }
+    }
+
+    let branchExpected = expected;
+    if (expr.elseBranch === undefined) {
+      const flowBefore = new Set(this.assignedFlow);
+      this.pushScope();
+      this.declarePatternBindings(this.patternInfo.get(pattern)!, pattern.span);
+      const thenType = this.checkBlock(expr.thenBranch, this.ctx.unit, "then branch");
+      this.popScope();
+      if (thenType.kind !== "error" && !typesEqual(thenType, this.ctx.unit)) {
+        this.warning(
+          "value of 'if' expression without 'else' is discarded",
+          expr.thenBranch.span,
+        );
+      }
+      this.assignedFlow = flowBefore;
+      return this.ctx.unit;
+    }
+
+    const flowBefore = new Set(this.assignedFlow);
+    this.pushScope();
+    this.assignedFlow = new Set(flowBefore);
+    this.declarePatternBindings(this.patternInfo.get(pattern)!, pattern.span);
+    const thenType = this.checkBlock(expr.thenBranch, branchExpected, "then branch");
+    this.popScope();
+    const thenDiv = blockDiverges(expr.thenBranch);
+    const thenFlow = sawPatternError ? new Set(flowBefore) : this.assignedFlow;
+    this.assignedFlow = flowBefore;
+    let elseType: RhoType;
+    if (expr.elseBranch.kind === "IfExpr") {
+      elseType = this.checkIfExpr(expr.elseBranch, branchExpected);
+    } else {
+      elseType = this.checkBlock(expr.elseBranch, branchExpected, "else branch");
+    }
+    const elseDiv = exprDiverges(expr.elseBranch);
+    this.joinAssignedFlow(thenFlow, thenDiv, elseDiv);
+
+    if (thenType.kind === "error" || elseType.kind === "error") {
+      return thenType.kind === "error" ? thenType : elseType;
+    }
+    if (typesEqual(thenType, elseType)) {
+      return thenType;
+    }
+    this.error(
+      `incompatible 'if' branch types: '${typeName(thenType)}' and '${typeName(elseType)}'`,
+      expr.span,
+    );
+    return { kind: "error" };
   }
 
   private checkMatchExpr(expr: MatchExpr, expected: RhoType | undefined): RhoType {
@@ -8650,6 +9010,9 @@ class Checker {
   }
 
   private checkWhileStmt(stmt: WhileStmt): RhoType {
+    if (stmt.letPattern !== undefined) {
+      return this.checkWhileLetStmt(stmt);
+    }
     const condType = this.checkExpr(stmt.cond, this.ctx.bool);
     this.unify(condType, this.ctx.bool, stmt.cond.span, "while condition");
     // The scope pushed next and the body block are re-entered every iteration,
@@ -8658,6 +9021,72 @@ class Checker {
     this.loopScopes.push(this.scope.length);
     this.pushScope();
     this.pushLoopLabel(stmt);
+    // Definite assignment: the body runs zero or more times, so an
+    // initialization inside it is never definite at the loop's exit — the
+    // pre-loop flow state is what survives (conservative by design).
+    const flowBefore = new Set(this.assignedFlow);
+    if (this.fnCtx !== undefined) {
+      this.fnCtx.loopDepth++;
+      this.checkBlock(stmt.body, this.ctx.unit, "loop body");
+      this.fnCtx.loopDepth--;
+    } else {
+      this.checkBlock(stmt.body, this.ctx.unit, "loop body");
+    }
+    this.assignedFlow = flowBefore;
+    this.popLoopLabel(stmt);
+    this.loopScopes.pop();
+    this.popScope();
+    return this.ctx.unit;
+  }
+
+  /**
+   * `while let PATTERN = EXPR { ... }` — the loop that runs its body only
+   * while the pattern matches, re-evaluating the expression at the top of
+   * every iteration. The pattern must be REFUTABLE (an irrefutable one could
+   * never end the loop, and `while true` is the honest spelling), its
+   * bindings are fresh per iteration and live in the body only, and the
+   * label/break/continue and definite-assignment laws are the plain `while`
+   * ones. The lowerer replays the dispatch through the ordinary match
+   * machinery, so the resolved pattern goes into `patternInfo` like a match
+   * arm's.
+   */
+  private checkWhileLetStmt(stmt: WhileStmt): RhoType {
+    const pattern = stmt.letPattern!;
+    const scrutineeType = this.checkExpr(stmt.cond, undefined);
+    let sawPatternError = false;
+    if (scrutineeType.kind === "error") {
+      this.patternInfo.set(pattern, this.resolvePattern(pattern, scrutineeType, false));
+      sawPatternError = true;
+    } else if (!isMatchableScrutinee(scrutineeType)) {
+      this.error(
+        `'while let' scrutinee must be an enum, a struct or a matchable primitive type, found '${typeName(scrutineeType)}'`,
+        stmt.cond.span,
+        "E0204",
+      );
+      this.patternInfo.set(pattern, this.resolvePattern(pattern, scrutineeType, false));
+      sawPatternError = true;
+    } else {
+      const before = this.diagnostics.length;
+      const resolved = this.resolvePattern(pattern, scrutineeType, false);
+      this.patternInfo.set(pattern, resolved);
+      if (this.diagnostics.length > before) {
+        sawPatternError = true;
+      } else if (patternIsIrrefutable(resolved, scrutineeType)) {
+        this.error(
+          `'while let' pattern is irrefutable: it matches every value of '${typeName(scrutineeType)}', so the loop can only exit through 'break'; write 'while true' instead`,
+          pattern.span,
+          "E0204",
+        );
+      }
+    }
+    // The scope pushed next and the body block are re-entered every iteration
+    // (the pattern's bindings re-bind per iteration), so bindings declared at
+    // this depth or deeper are re-initialized before any closure site in the
+    // body runs (see `loopScopes`).
+    this.loopScopes.push(this.scope.length);
+    this.pushScope();
+    this.pushLoopLabel(stmt);
+    this.declarePatternBindings(this.patternInfo.get(pattern)!, pattern.span);
     // Definite assignment: the body runs zero or more times, so an
     // initialization inside it is never definite at the loop's exit — the
     // pre-loop flow state is what survives (conservative by design).
@@ -9284,6 +9713,52 @@ function coversWholeType(info: PatternInfo, type: RhoType): boolean {
   }
 }
 
+/** The scrutinee types the match machinery (and `if let` / `while let`) accepts. */
+function isMatchableScrutinee(type: RhoType): boolean {
+  return type.kind === "enum" || type.kind === "struct" || type.kind === "prim";
+}
+
+/**
+ * The entry-point shapes a `main` may return: a bare status (`i32`, `i64`,
+ * `unit`) or a `Result` over one. The Result case returns the
+ * `[okType, errType]` pair for the shape checks and the lowerer's epilogue.
+ * Everything else is undefined, which is the checker's "main must ..." error.
+ */
+function mainStatusShape(
+  type: RhoType,
+): "i32" | "i64" | "unit" | [RhoType, RhoType] | undefined {
+  if (type.kind === "prim" && (type.name === "i32" || type.name === "i64" || type.name === "unit")) {
+    return type.name;
+  }
+  return resultMainShape(type);
+}
+
+/** The `Result[T, E]` pair behind a main return type, or undefined. */
+export function resultMainShape(type: RhoType): [RhoType, RhoType] | undefined {
+  if (
+    type.kind === "enum" &&
+    type.def.genericBase === "Result" &&
+    type.def.typeArgs !== undefined &&
+    type.def.typeArgs.length === 2
+  ) {
+    return [type.def.typeArgs[0]!, type.def.typeArgs[1]!];
+  }
+  return undefined;
+}
+
+/**
+ * Whether ONE pattern matches every value of its type — the refutability
+ * question `if let` and `while let` ask. This is exactly the match
+ * exhaustiveness question with a single arm, so it goes through the same
+ * joint-coverage machinery (`columnsCover`): a wildcard, a binding, an
+ * or-pattern with a total alternative, a struct pattern whose every field
+ * covers, `true | false` over a bool, and an or-pattern whose alternatives
+ * jointly cover an enum's variants are all irrefutable.
+ */
+function patternIsIrrefutable(info: PatternInfo, type: RhoType): boolean {
+  return columnsCover([info], type, { left: 20000 });
+}
+
 // ---------------------------------------------------------------------------
 // Joint (column-wise) exhaustiveness.
 //
@@ -9560,7 +10035,10 @@ function exprContainsReturn(expr: Expr): boolean {
     case "FieldExpr":
       return exprContainsReturn(expr.object);
     case "StructLitExpr":
-      return expr.fields.some((field) => exprContainsReturn(field.value));
+      return (
+        expr.fields.some((field) => exprContainsReturn(field.value)) ||
+        (expr.base !== undefined && exprContainsReturn(expr.base))
+      );
     default:
       return false;
   }

@@ -194,6 +194,26 @@ fn floorF(x: f64) -> f64 {
   }
 }
 
+// ----------------------------------------------------------- constants --
+
+// rho has no `pub const` mechanism in 0.1.x, so the named constants are the
+// smallest honest spelling the language already supports: pure functions
+// returning one exact double each. `pi` is acos(-1.0) — the correctly
+// rounded double — and `e` is its own exact decimal literal; both are what
+// the host libm's constants print as.
+
+/// The circle constant, pi: the correctly rounded IEEE 754 double,
+/// 3.141592653589793 (what `acos(-1.0)` answers).
+pub fn pi() -> f64 {
+  3.141592653589793
+}
+
+/// Euler's number, e: the base of the natural logarithm, the correctly
+/// rounded IEEE 754 double, 2.718281828459045.
+pub fn e() -> f64 {
+  2.718281828459045
+}
+
 // ---------------------------------------------------------------- sqrt --
 
 // Dekker two-product: p + err == a*b exactly (err may be 0).

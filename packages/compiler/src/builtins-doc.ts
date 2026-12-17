@@ -623,6 +623,64 @@ export const F32_METHODS: readonly BuiltinMethodSpec[] = [
   },
 ];
 
+/**
+ * The `Option[T]` method surface — the vocabulary the two-arm `match` used to
+ * spell, at the call sites where a match was the only word. The receiver keeps
+ * its value through every method (a tag read or a payload copy), so `o` after
+ * `o.unwrapOr(0)` is exactly the `o` it was.
+ */
+export const OPTION_METHODS: readonly BuiltinMethodSpec[] = [
+  { name: "isSome", signature: "fn isSome() -> bool", documentation: "True exactly when the value is `Some(_)`." },
+  { name: "isNone", signature: "fn isNone() -> bool", documentation: "True exactly when the value is `None`." },
+  {
+    name: "unwrapOr",
+    signature: "fn unwrapOr(fallback: T) -> T",
+    documentation:
+      "The payload when the value is `Some(v)`, the fallback when it is `None`. The fallback is checked against T, so a mismatch is a type error at the argument.",
+  },
+  {
+    name: "map",
+    signature: "fn map(f: fn(T) -> R) -> Option[R]",
+    documentation:
+      "`Some(f(v))` when the value is `Some(v)`, `None` when it is `None`. The function is a closure or a first-class fn; the answer's payload type is the function's return.",
+  },
+  {
+    name: "andThen",
+    signature: "fn andThen(f: fn(T) -> Option[R]) -> Option[R]",
+    documentation:
+      "`f(v)` when the value is `Some(v)`, `None` when it is `None` — the chain friendly form of map whose function answers an Option itself.",
+  },
+];
+
+/** The `Result[T, E]` method surface: Option's vocabulary plus the error side. */
+export const RESULT_METHODS: readonly BuiltinMethodSpec[] = [
+  { name: "isOk", signature: "fn isOk() -> bool", documentation: "True exactly when the value is `Ok(_)`." },
+  { name: "isErr", signature: "fn isErr() -> bool", documentation: "True exactly when the value is `Err(_)`." },
+  {
+    name: "unwrapOr",
+    signature: "fn unwrapOr(fallback: T) -> T",
+    documentation: "The ok payload when the value is `Ok(v)`, the fallback when it is `Err(_)`.",
+  },
+  {
+    name: "map",
+    signature: "fn map(f: fn(T) -> R) -> Result[R, E]",
+    documentation:
+      "`Ok(f(v))` when the value is `Ok(v)`, `Err(e)` unchanged when it is `Err(e)` — the error payload carries over.",
+  },
+  {
+    name: "mapErr",
+    signature: "fn mapErr(f: fn(E) -> F) -> Result[T, F]",
+    documentation:
+      "`Err(f(e))` when the value is `Err(e)`, `Ok(v)` unchanged when it is `Ok(v)` — re-rendering an error without touching the ok value.",
+  },
+  {
+    name: "andThen",
+    signature: "fn andThen(f: fn(T) -> Result[R, E]) -> Result[R, E]",
+    documentation:
+      "`f(v)` when the value is `Ok(v)`, `Err(e)` propagated when it is `Err(e)` — the `?`-shaped chain as an expression.",
+  },
+];
+
 /** The checked arithmetic surface of an i64 receiver, one `Option[i64]` answer each. */
 export const I64_METHODS: readonly BuiltinMethodSpec[] = [
   {
@@ -748,12 +806,13 @@ function resolveMethodDocs(spec: BuiltinMethodSpec): ResolvedBuiltinMethod {
 /**
  * Every builtin type that carries methods, in a fixed display order — the
  * collection-like receivers first (string, Array, Bytes, Map, Set), then the
- * numeric ones (i32, i64, f32, f64). `Option` and `Result` carry no methods:
- * they are the builtin enums `Some(T)`/`None` and `Ok(T, E)`/`Err(E)`, used
- * through `match` and the try operator, so their entries in
- * `RHO_BUILTIN_TYPES` are their whole story. This aggregate is what
- * `rho doc --builtins` and the website's API reference render; the
- * per-receiver tables above remain the LSP's completion source.
+ * builtin enums (Option, Result), then the numeric ones (i32, i64, f32, f64).
+ * Option's and Result's methods are the flat vocabulary the two-arm `match`
+ * spelled (isSome/isNone/isOk/isErr, unwrapOr, map/mapErr/andThen); the
+ * `Some(T)`/`None` and `Ok(T)`/`Err(E)` constructor spellings keep working
+ * beside them. This aggregate is what `rho doc --builtins` and the website's
+ * API reference render; the per-receiver tables above remain the LSP's
+ * completion source.
  */
 export const RHO_BUILTIN_METHODS: readonly BuiltinTypeDoc[] = [
   { type: "string", typeParams: [], methods: STRING_METHODS.map(resolveMethodDocs) },
@@ -761,6 +820,8 @@ export const RHO_BUILTIN_METHODS: readonly BuiltinTypeDoc[] = [
   { type: "Bytes", typeParams: [], methods: BYTES_METHODS.map(resolveMethodDocs) },
   { type: "Map[K, V]", typeParams: ["K", "V"], methods: MAP_METHODS.map(resolveMethodDocs) },
   { type: "Set[T]", typeParams: ["T"], methods: SET_METHODS.map(resolveMethodDocs) },
+  { type: "Option[T]", typeParams: ["T"], methods: OPTION_METHODS.map(resolveMethodDocs) },
+  { type: "Result[T, E]", typeParams: ["T", "E"], methods: RESULT_METHODS.map(resolveMethodDocs) },
   { type: "i32", typeParams: [], methods: I32_METHODS.map(resolveMethodDocs) },
   { type: "i64", typeParams: [], methods: I64_METHODS.map(resolveMethodDocs) },
   { type: "f32", typeParams: [], methods: F32_METHODS.map(resolveMethodDocs) },

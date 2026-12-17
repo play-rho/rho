@@ -534,12 +534,12 @@ describe("built website", () => {
     const headingHash = createHash("sha256").update(enHeadings.join("\n")).digest("hex").slice(0, 16);
     assert.equal(
       headingHash,
-      // ce034b34ba6e370a: the 37 headings of spec/overview.md — the 36 the
-      // lane-speci18n translation pinned plus "The host clock", the section
-      // lane-clock added (its zh translation went in with the re-pin). When
+      // 6260194355936772: the 38 headings of spec/overview.md — the 37 the
+      // lane-clock re-pin carried plus "if let and while let", the section
+      // lane-sugar added (its zh translation went in with the re-pin). When
       // the English headings change, this fails with the full list below —
       // update spec/zh/overview.md to match, then re-pin the hash.
-      "ce034b34ba6e370a",
+      "6260194355936772",
       `spec/overview.md's headings changed — sync spec/zh/overview.md against:\n${enHeadings.join("\n")}`,
     );
 
@@ -2166,15 +2166,11 @@ describe("website in a real browser", () => {
       );
       // The zh bullets track the EN order positionally (mergeChangelogZh
       // maps sections by index), so the page's leading entries change every
-      // time a lane lands — pin the CURRENT lead, not a fixed entry, and
-      // check the entries that matter anywhere in the region's text.
-      // (Leading Added entry as of the lane-stdex merge: the nine
-      // std-coverage showcases; the zh mirror landed with the merge.)
-      assert.match(
-        await page.evaluate("document.querySelector('.release li').textContent"),
-        /九个展示程序让 examples\/ 达到标准库全覆盖/,
-        "the Unreleased lead entry renders in Chinese",
-      );
+      // time a lane lands — check the entries that matter anywhere in the
+      // region's text, never a fixed list position. (The Unreleased Added
+      // section currently leads with the syntax-sugar entries — if let /
+      // while let, `main -> Result`, math pi/e — whose zh mirror lands
+      // with the merge.)
       const zhRegion = await page.evaluate("document.querySelector('.release').textContent");
       assert.match(zhRegion, /std\/case/, "the std/case entry renders in Chinese");
       assert.match(zhRegion, /演练场的媒体视图/, "the media-view entry renders in Chinese");
@@ -2194,13 +2190,14 @@ describe("website in a real browser", () => {
       );
       assert.match(
         await page.evaluate("document.querySelector('.release li').textContent"),
-        /54-bits\.rho.*61-time\.rho/,
-        "the English body is restored",
+        /if let PATTERN = EXPR/,
+        "the English body is restored (the Unreleased lead is the current lane's entry)",
       );
       const enRegion = await page.evaluate("document.querySelector('.release').textContent");
       assert.match(enRegion, /std\/case/, "the std/case entry is restored");
       assert.match(enRegion, /The playground's media view/, "the media-view entry is restored");
       assert.match(enRegion, /vector capability/, "the SIMD entry is restored");
+      assert.match(enRegion, /54-bits\.rho/, "the nine-coverage entry is restored");
       assert.deepEqual(page.problems, []);
     } finally {
       await page.close();
