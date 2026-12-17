@@ -1,0 +1,11 @@
+[package]
+name = "errgo"
+version = "0.1.0"
+
+# The errgo showcase: two local modules, each with its own error enum, and
+# a pipeline that crosses between them with `?` plus `impl From[E] for F`
+# conversions. An import resolves against the importing file's directory,
+# so src/main.rho's "net.rho" names src/net.rho, and net.rho's "parse.rho"
+# names src/parse.rho.
+
+# There are no dependencies: every module lives under src/.

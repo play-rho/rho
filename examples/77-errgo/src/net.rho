@@ -1,0 +1,40 @@
+// net — the middle stage: the app-facing error enum and its From impl.
+//
+// `NetErr` folds the parse stage's failures into the app's vocabulary:
+// the From impl is the only bridge, and every `?` in the pipeline uses
+// it implicitly — no match ladder at any call site. A failure converts
+// once, at the boundary, and keeps its payload.
+
+import "parse.rho";
+
+/// The app's error surface: a transport failure keeps its host string,
+/// and a parse failure is wrapped with the stage where it surfaced.
+pub enum NetErr {
+  Offline(string),
+  BadAt(parse::ParseErr, i32),
+}
+
+/// The conversion `?` consults: an inner `ParseErr` becomes the wrapped
+/// app error, carrying the stage tag 1. One conversion per pair, written
+/// once, next to the enum it widens.
+impl From[parse::ParseErr] for NetErr {
+  fn from(e: parse::ParseErr) -> NetErr {
+    return NetErr::BadAt(e, 1);
+  }
+}
+
+/// The fetch: a host whose first character is 'd' fails at the transport
+/// layer (the stand-in for a real probe); otherwise the parse stage runs
+/// and `?` converts its error into this function's own — one operator,
+/// no ladder.
+pub fn fetch(s: string) -> Result[i32, NetErr] {
+  let mut head = ' ';
+  if let Some(c) = s.charAt(0) {
+    head = c;
+  }
+  if head == 'd' {
+    return Result::Err(NetErr::Offline(s));
+  }
+  let v = parse::parseHead(s)?;
+  return Result::Ok(v);
+}

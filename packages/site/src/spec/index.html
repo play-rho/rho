@@ -366,7 +366,14 @@ fn main() -> i32 {
               <code>?</code> to return the error to the caller. <code>?</code> unwraps any payload
               — primitives and aggregates (<code>string</code>, <code>Array</code>, structs,
               <code>Map</code>) alike — exactly once per path: the success binding owns the
-              payload, the error return drops the rest.
+              payload, the error return drops the rest. When the operand's error type differs
+              from the enclosing function's, <code>?</code> converts through the project's
+              <code>From</code> impls: <code>impl From[E] for F { fn from(e: E) -> F { ... } }</code>
+              — the source type on the trait name, one <code>from</code> method taking
+              <code>e: E</code> (no <code>self</code>) and returning <code>F</code>, one
+              conversion per pair — lifts the operand's error into the function's before the
+              early return. Without such an impl the diagnostic names both types and the header
+              that would bridge them.
             </li>
             <li>
               <code>Array[T]</code>: a growable sequence (<code>push</code>, <code>pop</code>,
@@ -941,9 +948,27 @@ fn main() -> i32 {
               expression, with the return type always written, <code>-&gt; unit</code> included.
             </li>
             <li>
+              The light form <code>fn(a, b) =&gt; expr</code> spells bare parameter names and a
+              single expression body, and takes every type from the expected fn type at the site:
+              an argument in a fn-typed parameter's position, an annotated <code>let</code>, a
+              return position. It lowers to exactly the closure the annotated spelling names.
+              Where no fn type is known the compiler refuses with a pointed wall — annotate the
+              parameter's fn type (no inference for untyped closures yet) — and never guesses.
+            </li>
+            <li>
               Function types <code>(A, B) -&gt; R</code> and <code>() -&gt; R</code> appear wherever
               a type appears: parameter and return annotations, struct fields, enum payloads,
               <code>Array</code>/<code>Map</code>/<code>Set</code> element types.
+            </li>
+            <li>
+              Variants are functions: a single-payload enum variant spelled where the fn type
+              <code>(P) -&gt; Enum</code> is expected IS the constructor — <code>E2::A</code>
+              fills a <code>(i32) -&gt; E2</code> parameter exactly as <code>E2::A(v)</code> would
+              build the value, compiling to the same zero-capture closure shape a bare fn name
+              produces (<code>Result::Err</code> included, under an expectation that pins the type
+              arguments). Zero-payload variants keep their ordinary value spelling; a
+              multi-payload variant in value position refuses with the pointed
+              call-it-like-a-function diagnostic.
             </li>
             <li>
               Captures are by value, taken when the closure is built: value types are copied,
@@ -1676,7 +1701,7 @@ fn main() -> i32 {
               Inside a block each family holds one code, allocated contiguously: the next new
               family takes the next unallocated number in its block, and numbers are never reused
               or skipped, so a block stays gap-free. The checker block is fully allocated through
-              <code>E0216</code>, and the next checker family takes the next number after the
+              <code>E0217</code>, and the next checker family takes the next number after the
               highest allocated one.
             </li>
             <li>
@@ -1860,6 +1885,12 @@ fn main() -> i32 {
                   <td>type checker</td>
                   <td>slice laws</td>
                   <td>a slice view used where its borrowing three-i32 representation cannot travel — a function's return type, a closure capture or method value, a <code>dyn Trait</code> box, an <code>Array</code>/<code>Map</code>/<code>Set</code> element or key, an enum payload (Option/Result included), a <code>weak[T]</code> inner, a struct or tuple field, <code>Slice[T]</code> as a slice element (no creator), the <code>pub fn</code> export or <code>extern</code> boundary, a literal — or a view whose owner cannot protect it: sliced from anything but an <code>Array[T]</code>/<code>Bytes</code> binding or another slice (the message names the owning-snapshot workaround), created inside a loop over a binding declared outside it (the next iteration would read a moved binding), or assigned into a binding whose scope is shallower than the owner's (the outlives law — the view would dangle after the owner's drop)</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>E0217</code></th>
+                  <td>type checker</td>
+                  <td>From conversion impls</td>
+                  <td>an <code>impl From[E] for F</code> — the <code>?</code> operator's cross-error-type conversion surface — breaking its header law: the trait name must carry exactly one source type argument (<code>From[E]</code>), the target after <code>for</code> must be a concrete user struct or enum, the block must carry exactly one method <code>fn from(e: E) -> F</code> with no <code>self</code>, the pair is defined once, the generic-parameter form of a target is refused (each instantiation names its own concrete pair), and a user <code>trait From</code> declaration is refused — the name is the compiler's</td>
                 </tr>
                 <tr>
                   <th scope="row"><code>E0900</code></th>

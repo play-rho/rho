@@ -1260,7 +1260,7 @@ describe("checker: expression diagnostics are pinned", () => {
     expectCheckerError("fn main() {\nlet x = 5?;\n}", "operator '?' requires a Result[T, E] value, found 'i32'");
     expectCheckerError(
       "fn f() -> Result[i32, string] { Result::Ok(1) } fn g() -> Result[i32, i32] { let v = f()?; Result::Ok(v) } fn main() {}",
-      "incompatible error type in '?': expected 'i32', found 'string'",
+      "incompatible error type in '?': expected 'i32', found 'string' — no From[string] for i32; write 'impl From[string] for i32' with a 'from' method, or convert before the '?'",
     );
   });
 

@@ -59,6 +59,7 @@ import {
   FnValueInfo,
   MethodValueInfo,
   PatternInfo,
+  VariantCtorValueInfo,
   FloatClassOp,
   resultMainShape,
 } from "./checker.js";
@@ -575,6 +576,11 @@ class Lowerer {
   /** Mangled method name -> funcref slot/name of its (shared) method-value body. */
   private readonly methodValueSlots = new Map<string, { slot: number; name: string }>();
   /**
+   * "(enum def, variant, payload type)" -> funcref slot/name of the shared
+   * variant-constructor thunk behind every `E::V` fn value of that shape.
+   */
+  private readonly variantCtorSlots = new Map<string, { slot: number; name: string }>();
+  /**
    * "(trait, concrete type)" -> vtable base slot and entry count. One vtable
    * per pair actually upcast in the program; every box of the pair stores the
    * same base and dispatches with base + method index.
@@ -861,6 +867,85 @@ class Lowerer {
     const entry = { slot, name: thunkName };
     this.methodValueSlots.set(info.fnName, entry);
     return entry;
+  }
+
+  /**
+   * Funcref slot of the shared hoisted body behind every fn value of one
+   * variant constructor: `ctor$...(env, p) { return Enum::V(p); }` — the
+   * body allocates the variant around the payload argument and returns it.
+   */
+  private variantCtorSlot(info: VariantCtorValueInfo): { slot: number; name: string } {
+    const key = `${info.def.typeId}#${info.variantIndex}#${typeName(info.payloadTypes[0]!)}`;
+    const existing = this.variantCtorSlots.get(key);
+    if (existing !== undefined) return existing;
+    const slot = this.table.length;
+    const thunkName = `ctor$${info.def.name}$$${info.def.variants[info.variantIndex]!.name}$${slot}`;
+    this.table.push(thunkName);
+    this.hoistedFuncs.push(this.buildVariantCtorThunk(thunkName, info));
+    const entry = { slot, name: thunkName };
+    this.variantCtorSlots.set(key, entry);
+    return entry;
+  }
+
+  /**
+   * `ctor$...(env, p) { allocEnum; return it; }`: the hoisted body behind a
+   * variant constructor used as a fn value. The payload parameter is owned by
+   * the thunk (a plain function parameter's ownership) and `allocEnum`
+   * consumes it; the built enum is returned. Like the other thunks, this can
+   * be built while another function is being lowered, so the per-function
+   * lowering state is saved and restored around the build.
+   */
+  private buildVariantCtorThunk(name: string, info: VariantCtorValueInfo): IrFunc {
+    const saved = {
+      locals: this.locals,
+      emitList: this.emitList,
+      scopes: this.scopes,
+      tempCount: this.tempCount,
+      loopStack: this.loopStack,
+      sig: this.currentSig,
+      env: this.currentEnvLocal,
+    };
+    const retType: RhoType = { kind: "enum", def: info.def };
+    this.locals = [];
+    this.emitList = [];
+    this.scopes = [new Map()];
+    this.tempCount = 0;
+    this.loopStack = [];
+    this.currentSig = {
+      name,
+      nameSpan: { start: 0, end: 0 },
+      params: [],
+      returnType: retType,
+      declSpan: { start: 0, end: 0 },
+    };
+    this.currentEnvLocal = undefined;
+
+    const envLocal = this.makeLocal(info.fnType, "$env", true, false);
+    const payload = this.makeLocal(info.payloadTypes[0]!, "$arg", true, false);
+    const params: IrLocal[] = [envLocal, payload];
+    const ret = this.newTemp(retType, "ctorVal");
+    this.emitAllocEnum(
+      { def: info.def, variantIndex: info.variantIndex, payloadTypes: info.payloadTypes },
+      ret,
+      [payload],
+    );
+    this.emit({ k: "return", src: ret.index });
+    const thunk: IrFunc = {
+      name,
+      params,
+      locals: this.locals,
+      retType,
+      wasmRet: wasmOf(retType),
+      body: this.emitList,
+    };
+    this.locals = saved.locals;
+    this.emitList = saved.emitList;
+    this.scopes = saved.scopes;
+    this.tempCount = saved.tempCount;
+    this.loopStack = saved.loopStack;
+    this.currentSig = saved.sig;
+    this.currentEnvLocal = saved.env;
+    return thunk;
   }
 
   /**
@@ -1263,6 +1348,22 @@ class Lowerer {
   private emitFnRefAlloc(info: FnValueInfo, dst: IrLocal | undefined): void {
     const target = dst ?? this.newTemp(info.fnType, "fnref");
     const { slot, name } = this.fnRefSlot(info);
+    const layout = this.check.ctx.closureLayout([]);
+    this.emit({
+      k: "allocClosure",
+      dst: target.index,
+      typeId: layout.typeId,
+      size: layout.size,
+      fnSlot: slot,
+      captures: [],
+    });
+    this.closureProvenance.set(target.index, name);
+  }
+
+  /** The fn-value allocation behind a variant constructor (`E::V` as a value). */
+  private emitVariantCtorAlloc(info: VariantCtorValueInfo, dst: IrLocal | undefined): void {
+    const target = dst ?? this.newTemp(info.fnType, "ctorval");
+    const { slot, name } = this.variantCtorSlot(info);
     const layout = this.check.ctx.closureLayout([]);
     this.emit({
       k: "allocClosure",
@@ -4081,6 +4182,13 @@ class Lowerer {
       }
 
       case "PathExpr": {
+        // A single-payload variant used as a fn value: allocate the
+        // zero-capture closure object over the shared constructor thunk.
+        const ctorVal = this.check.variantCtorValues.get(expr);
+        if (ctorVal !== undefined) {
+          this.emitVariantCtorAlloc(ctorVal, dst);
+          return;
+        }
         const info = this.check.enumCtors.get(expr);
         if (info === undefined || dst === undefined) return;
         this.emitAllocEnum(info, dst, []);
@@ -4703,19 +4811,36 @@ class Lowerer {
           heap: errSlot.heap,
         });
       }
+      // Cross-error-type `?`: the From impl's `from` method lifts the
+      // extracted error into the function's error type. The call consumes the
+      // extracted value (a plain function call's argument ownership), and the
+      // converted value carries the rest of the early-return path.
+      let errPayload: IrLocal = errValTemp;
+      let errPayloadType = info.errType;
+      if (info.fromFn !== undefined && info.convertedErrType !== undefined) {
+        const converted = this.newTemp(info.convertedErrType, "tryFrom");
+        this.emit({
+          k: "call",
+          dst: converted.index,
+          func: info.fromFn,
+          args: hasErrValue ? [errValTemp.index] : [],
+        });
+        errPayload = converted;
+        errPayloadType = info.convertedErrType;
+      }
       // `?` inside the program's Result-returning main short-circuits
       // straight to the failure epilogue: the diagnostic prints here, with
       // the `?` site as the position, and the run ends — no Result object is
       // built to return.
       if (this.resultMain !== undefined) {
-        this.emitResultMainErrPayload(errValTemp, info.errType, expr.span);
+        this.emitResultMainErrPayload(errPayload, errPayloadType, expr.span);
         return;
       }
       const retEnumTemp = this.newTemp(info.fnRetType, "tryRet");
       this.emitAllocEnum(
-        { def: info.fnRetType.def, variantIndex: 1, payloadTypes: [info.errType] },
+        { def: info.fnRetType.def, variantIndex: 1, payloadTypes: [errPayloadType] },
         retEnumTemp,
-        [hasErrValue ? errValTemp : undefined],
+        [errPayload],
       );
       this.emit({ k: "return", src: retEnumTemp.index });
     });

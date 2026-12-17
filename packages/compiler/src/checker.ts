@@ -108,7 +108,17 @@ export interface TryInfo {
   okType: RhoType;
   errType: RhoType;
   fnRetType: EnumType;
+  /**
+   * When the `?` operand's error type differs from the function's, the
+   * mangled name of the `From` impl's `from` method that converts it —
+   * the lowerer calls it on the extracted error value before the
+   * early-return. Undefined when the error types already match.
+   */
+  fromFn?: string;
+  /** The error type AFTER the From conversion (the function's error type). */
+  convertedErrType?: RhoType;
 }
+
 
 /**
  * The `expr as Target` conversion matrix between non-heap scalar types.
@@ -304,6 +314,24 @@ export interface MethodValueInfo {
   recvType: RhoType;
 }
 
+/**
+ * A single-payload enum variant referenced as a function value (`E2::A`
+ * spelled where the expected type is the fn type `(P) -> E2`): the variant
+ * constructor, wrapped as a zero-capture closure object. The hoisted body
+ * takes the payload and allocates the variant — the same shape as a method
+ * value over a nullary environment.
+ */
+export interface VariantCtorValueInfo {
+  /** The (possibly instantiated) enum's def. */
+  def: EnumDef;
+  /** Index of the variant inside `def.variants`. */
+  variantIndex: number;
+  /** The variant's payload types; exactly one entry at every use of this map. */
+  payloadTypes: RhoType[];
+  /** The fn type the site expected: one parameter, returning the enum. */
+  fnType: FnType;
+}
+
 /** A call whose callee is a value of function type (dispatched via call_indirect). */
 export interface FnCallInfo {
   paramTypes: RhoType[];
@@ -438,6 +466,11 @@ export interface CheckResult {
   fnCalls: Map<CallExpr, FnCallInfo>;
   /** Method accesses used as values (`h.op` without calling it). */
   methodValues: Map<FieldExpr, MethodValueInfo>;
+  /**
+   * Single-payload variants used as function values (`E2::A` where the
+   * expected type is a fn type returning `E2`), keyed by the PathExpr node.
+   */
+  variantCtorValues: Map<PathExpr, VariantCtorValueInfo>;
   /**
    * `let` bindings captured MUTABLY by a closure, mapped to the heap cell type
    * their value lives in. Both the enclosing function and every capturing
@@ -1741,6 +1774,13 @@ class Checker {
   readonly fnValues = new Map<IdentExpr, FnValueInfo>();
   readonly fnCalls = new Map<CallExpr, FnCallInfo>();
   readonly methodValues = new Map<FieldExpr, MethodValueInfo>();
+  readonly variantCtorValues = new Map<PathExpr, VariantCtorValueInfo>();
+  /**
+   * The project's `From` conversion impls, keyed `typeName(F)\u0000typeName(E)`
+   * and answered with the mangled `from` method the `?` operator calls when
+   * its operand's error type differs from the enclosing function's.
+   */
+  readonly fromImpls = new Map<string, string>();
   readonly boxedLocals = new Map<LetStmt, StructDef>();
   /**
    * Upcast sites: expressions whose value flows into a `dyn Trait` position
@@ -2264,6 +2304,16 @@ class Checker {
     for (const item of module.items) {
       if (item.kind !== "TraitDecl") continue;
       this.lintName(item.name, item.nameSpan, "type");
+      // `From` is the compiler's conversion trait: `?` consults `impl
+      // From[E] for F` headers, and the name must keep meaning exactly that.
+      if (item.name === "From") {
+        this.error(
+          `trait 'From' is the compiler's conversion trait — the '?' operator consults 'impl From[E] for F' headers; it cannot be re-declared`,
+          item.nameSpan,
+          "E0206",
+        );
+        continue;
+      }
       if (this.traits.has(item.name)) {
         this.error(`trait '${item.name}' is already defined`, item.nameSpan, "E0206");
         continue;
@@ -4370,6 +4420,18 @@ class Checker {
    */
   private collectGenericImplDecl(decl: ImplDecl): void {
     const baseName = decl.targetType.kind === "NamedType" ? decl.targetType.name : "<error>";
+    // A From impl always names one concrete conversion pair: the source type
+    // is spelled on the header (`From[ParseErr]`), so a generic target would
+    // have to bind two independent parameter families at one `?` site, which
+    // the per-instantiation lookup cannot name. Honest wall, not inference.
+    if (decl.traitName === "From") {
+      this.error(
+        `a From impl cannot target a generic type's parameter form — write 'impl From[E] for ConcreteType' with a concrete error type; a generic body that needs the conversion names its own concrete error types at each instantiation`,
+        decl.targetType.span,
+        "E0217",
+      );
+      return;
+    }
     // A generic impl over the slice view (`impl[T] Slice[T]`) is refused like
     // the concrete form (E0216): the view's surface is the compiler's own
     // spellings, with no user-method dispatch to extend.
@@ -4476,6 +4538,24 @@ class Checker {
   }
 
   private collectImplDecl(decl: ImplDecl): void {
+    // `impl From[E] for F`: the `?` operator's conversion surface. It shares
+    // the impl machinery (the `from` method lowers like any impl method) but
+    // carries its own header law — the source type rides the trait name — so
+    // it collects through its own path below.
+    if (decl.traitName === "From") {
+      this.collectFromImpl(decl);
+      return;
+    }
+    // Any other trait takes no type arguments on the impl header: a trait has
+    // no type parameters of its own, so `impl Wrap[X] for T` spells nothing.
+    if (decl.traitName !== undefined && (decl.traitTypeArgs?.length ?? 0) > 0) {
+      this.error(
+        `trait '${decl.traitName}' takes no type arguments on the impl header; only 'From[E]' names a source type there`,
+        decl.traitNameSpan ?? decl.span,
+        "E0206",
+      );
+      return;
+    }
     const targetType = this.resolveTypeExpr(decl.targetType);
     if (targetType.kind === "error") return;
     // An impl on a slice view is refused (E0216): the view's surface is the
@@ -4626,6 +4706,105 @@ class Checker {
     }
 
     this.currentSelfType = prevSelf;
+  }
+
+  /**
+   * `impl From[E] for F { fn from(e: E) -> F { ... } }`: the `?` operator's
+   * conversion surface. The header law is its own (the source type rides the
+   * trait name as `From[E]`; the target type stands after `for`), and the
+   * impl carries exactly one `from` method taking `e: E` (no `self`) and
+   * returning `F`. The method registers like a plain mangled function, so its
+   * body checks and lowers with the ordinary function machinery; the `?`
+   * sites look the conversion up per instantiation in `fromImpls`.
+   */
+  private collectFromImpl(decl: ImplDecl): void {
+    const traitSpan = decl.traitNameSpan ?? decl.span;
+    if ((decl.traitTypeArgs?.length ?? 0) !== 1) {
+      this.error(
+        `a From impl names the source error type on the trait's header: write 'impl From[E] for F' with one type argument, and one method 'fn from(e: E) -> F'`,
+        traitSpan,
+        "E0217",
+      );
+      return;
+    }
+    const targetType = this.resolveTypeExpr(decl.targetType);
+    if (targetType.kind === "error") return;
+    if (targetType.kind !== "struct" && targetType.kind !== "enum") {
+      this.error(
+        `a From impl converts into a user struct or enum — '${typeName(targetType)}' has no user conversions to join`,
+        decl.targetType.span,
+        "E0217",
+      );
+      return;
+    }
+    const srcType = this.resolveTypeExpr(decl.traitTypeArgs![0]!);
+    if (srcType.kind === "error") return;
+    const tName = typeName(targetType);
+    const sName = typeName(srcType);
+
+    const method = decl.methods.length === 1 ? decl.methods[0]! : undefined;
+    if (method === undefined || method.name !== "from") {
+      this.error(
+        `a From impl carries exactly one method 'fn from(e: ${sName}) -> ${tName}'`,
+        decl.methods.length > 0 ? decl.methods[0]!.nameSpan : decl.span,
+        "E0217",
+      );
+      return;
+    }
+    if (method.params.length !== 1 || method.params[0]!.isSelf) {
+      this.error(
+        `the 'from' method takes exactly one non-self parameter: write 'fn from(e: ${sName}) -> ${tName}' — it is a conversion function, not a method call`,
+        method.nameSpan,
+        "E0217",
+      );
+      return;
+    }
+    const paramType = this.resolveTypeExpr(method.params[0]!.type);
+    if (paramType.kind === "error") return;
+    const returnType = method.returnType
+      ? this.resolveTypeExpr(method.returnType)
+      : this.ctx.unit;
+    if (!typesEqual(paramType, srcType) || !typesEqual(returnType, targetType)) {
+      this.error(
+        `the 'from' method must convert '${sName}' into '${tName}': write 'fn from(e: ${sName}) -> ${tName}'`,
+        method.nameSpan,
+        "E0217",
+      );
+      return;
+    }
+    this.refuseValueStructReturnType(returnType, method.returnType?.span ?? method.nameSpan);
+    this.refuseSliceReturnType(returnType, method.returnType?.span ?? method.nameSpan);
+
+    const mangled = `${tName}__from__${sName}`;
+    if (this.functions.has(mangled) || this.fromImpls.has(`${tName}\u0000${sName}`)) {
+      this.error(
+        `duplicate From impl: 'From[${sName}] for ${tName}' is already defined — one conversion per pair`,
+        traitSpan,
+        "E0217",
+      );
+      return;
+    }
+
+    const sig: FnSignature = {
+      name: mangled,
+      nameSpan: method.nameSpan,
+      params: [{ name: method.params[0]!.name, type: srcType, nameSpan: method.params[0]!.nameSpan }],
+      returnType: targetType,
+      declSpan: method.span,
+    };
+    this.functions.set(mangled, sig);
+    this.fnDecls.set(mangled, method);
+    this.fnOrder.push(mangled);
+    this.fromImpls.set(`${tName}\u0000${sName}`, mangled);
+  }
+
+  /**
+   * The `?` conversion lookup: the mangled `from` method of the `From` impl
+   * lifting `errType` into `fnErrType`, or undefined when no impl in the
+   * project provides it.
+   */
+  private lookupFromImpl(errType: RhoType, fnErrType: RhoType): string | undefined {
+    return this.fromImpls.get(`${typeName(fnErrType)}\u0000${typeName(errType)}`);
   }
 
   // ------------------------------------------------------------------
@@ -4949,7 +5128,7 @@ class Checker {
         return this.checkMatchExpr(expr, expected);
 
       case "ClosureExpr":
-        return this.checkClosureExpr(expr);
+        return this.checkClosureExpr(expr, expected);
 
       case "ErrorExpr":
         return { kind: "error" };
@@ -5030,12 +5209,40 @@ class Checker {
         this.enumCtors.set(expr, { def: optType.def, variantIndex: 1, payloadTypes: [] });
         return optType;
       }
-      const info = this.resolveEnumCtor(enumName, variantName, expr.span, expected);
+      // Under a fn-type expectation the variant resolves against the fn's
+      // RETURN enum (the constructor's result type), not the fn type itself.
+      const ctorExpected = expected !== undefined && expected.kind === "fn" ? expected.ret : expected;
+      const info = this.resolveEnumCtor(enumName, variantName, expr.span, ctorExpected);
       if (info !== undefined) {
+        // Variants as functions: a single-payload variant spelled where the
+        // expected type is the fn type `(P) -> Enum` IS the constructor (the
+        // method-value shape — a zero-capture closure whose hoisted body
+        // allocates the variant). Zero-payload variants keep their ordinary
+        // value spelling below; any other payload count refuses.
+        if (
+          info.payloadTypes.length === 1 &&
+          expected !== undefined &&
+          expected.kind === "fn" &&
+          expected.ret.kind === "enum" &&
+          typesEqual(expected.ret, { kind: "enum", def: info.def }) &&
+          expected.params.length === 1 &&
+          typesEqual(info.payloadTypes[0]!, expected.params[0]!)
+        ) {
+          this.variantCtorValues.set(expr, {
+            def: info.def,
+            variantIndex: info.variantIndex,
+            payloadTypes: info.payloadTypes,
+            fnType: expected,
+          });
+          return expected;
+        }
         this.enumCtors.set(expr, info);
         if (info.payloadTypes.length > 0) {
+          const count = info.payloadTypes.length;
           this.error(
-            `variant '${info.def.name}::${info.def.variants[info.variantIndex]!.name}' has a payload; call it like a function`,
+            count === 1
+              ? `variant '${info.def.name}::${info.def.variants[info.variantIndex]!.name}' has a payload; call it like a function`
+              : `variant '${info.def.name}::${info.def.variants[info.variantIndex]!.name}' has ${count} payloads; call it like a function`,
             expr.span,
             "E0205",
           );
@@ -5081,11 +5288,26 @@ class Checker {
     }
     const fnErrType = fnRet.def.typeArgs[1]!;
     if (!typesEqual(errType, fnErrType)) {
-      this.error(
-        `incompatible error type in '?': expected '${typeName(fnErrType)}', found '${typeName(errType)}'`,
-        expr.span,
-      );
-      return { kind: "error" };
+      // Cross-error-type `?`: a From impl in scope lifts the operand's error
+      // into the function's. Without one the wall is pointed — the diagnostic
+      // names both sides and the impl header that would bridge them.
+      const fromFn = this.lookupFromImpl(errType, fnErrType);
+      if (fromFn === undefined) {
+        this.error(
+          `incompatible error type in '?': expected '${typeName(fnErrType)}', found '${typeName(errType)}' — no From[${typeName(errType)}] for ${typeName(fnErrType)}; write 'impl From[${typeName(errType)}] for ${typeName(fnErrType)}' with a 'from' method, or convert before the '?'`,
+          expr.span,
+        );
+        return { kind: "error" };
+      }
+      this.tryInfos.set(expr, {
+        resultType: innerType,
+        okType,
+        errType,
+        fnRetType: fnRet,
+        fromFn,
+        convertedErrType: fnErrType,
+      });
+      return okType;
     }
 
     this.tryInfos.set(expr, {
@@ -5287,6 +5509,23 @@ class Checker {
           "E0207",
         );
         return undefined;
+      }
+      // The built-in generic enums (`Option`, `Result`) carry no declaration:
+      // their bare name resolves against the expected instantiation the same
+      // way a user-generic enum does, so `Result::Err` can name the
+      // constructor where the expected type pins the type arguments.
+      if (
+        expected !== undefined &&
+        expected.kind === "enum" &&
+        expected.def.genericBase === enumName
+      ) {
+        const def = expected.def;
+        const index = def.variants.findIndex((v) => v.name === variantName);
+        if (index === -1) {
+          this.error(`enum '${def.name}' has no variant '${variantName}'`, span);
+          return undefined;
+        }
+        return { def, variantIndex: index, payloadTypes: def.variants[index]!.payloads };
       }
       this.error(this.notAnEnumName(enumName), span);
       return undefined;
@@ -8661,7 +8900,8 @@ class Checker {
    * resolve through the enclosing scopes, so shadowing by an inner `let`
    * wins over the capture, exactly as written.
    */
-  private checkClosureExpr(expr: ClosureExpr): RhoType {
+  private checkClosureExpr(expr: ClosureExpr, expected?: RhoType): RhoType {
+    if (expr.light !== undefined) return this.checkLightClosure(expr, expected);
     const seenParams = new Set<string>();
     const params: FnSignature["params"] = [];
     for (const param of expr.params) {
@@ -8688,6 +8928,61 @@ class Checker {
       params.map((p) => p.type),
       returnType,
     );
+    return this.checkClosureBody(expr, params, fnType);
+  }
+
+  /**
+   * The light closure `fn(a, b) => expr`: parameter types and the return type
+   * come from the expected fn type at the site — argument position, an
+   * annotated `let`, a return. Without a known fn type the wall is pointed:
+   * no inference guesses a signature. A written parameter annotation (parse
+   * diagnostics already fired for the spelling) overrides the expected type
+   * so the rest of the closure still checks.
+   */
+  private checkLightClosure(expr: ClosureExpr, expected: RhoType | undefined): RhoType {
+    if (expected === undefined || expected.kind !== "fn") {
+      this.error(
+        expected === undefined
+          ? `a '=>' closure takes its parameter types from the expected fn type — annotate the parameter's fn type (no inference for untyped closures yet)`
+          : `expected '${typeName(expected)}', found a '=>' closure — its parameter types come from the expected fn type; annotate the parameter's fn type (no inference for untyped closures yet)`,
+        expr.span,
+        "E0207",
+      );
+      return { kind: "error" };
+    }
+    if (expr.params.length !== expected.params.length) {
+      this.error(
+        `the '=>' closure takes ${expr.params.length} parameter(s), but the expected fn type '${typeName(expected)}' takes ${expected.params.length}`,
+        expr.span,
+        "E0208",
+      );
+      return { kind: "error" };
+    }
+    const seenParams = new Set<string>();
+    const params: FnSignature["params"] = [];
+    for (let i = 0; i < expr.params.length; i++) {
+      const param = expr.params[i]!;
+      if (seenParams.has(param.name)) {
+        this.error(`duplicate parameter name '${param.name}' in closure`, param.nameSpan, "E0208");
+        continue;
+      }
+      seenParams.add(param.name);
+      params.push({
+        name: param.name,
+        type: param.type.kind === "ErrorType" ? expected.params[i]! : this.resolveTypeExpr(param.type),
+        nameSpan: param.nameSpan,
+      });
+    }
+    const fnType = this.ctx.internFn(
+      params.map((p) => p.type),
+      expected.ret,
+    );
+    return this.checkClosureBody(expr, params, fnType);
+  }
+
+  /** Shared body check of both closure forms: captures, flow, fall-through. */
+  private checkClosureBody(expr: ClosureExpr, params: FnSignature["params"], fnType: FnType): RhoType {
+    const returnType = fnType.ret;
     const closureSig: FnSignature = {
       name: "<closure>",
       nameSpan: expr.span,
@@ -8720,7 +9015,8 @@ class Checker {
     // Same fall-through rule as top-level functions: a closure whose declared
     // return type is non-unit must produce its result via a tail expression
     // or a return statement. `return` inside a nested closure belongs to that
-    // closure, not to this one.
+    // closure, not to this one. A light closure's body is always a tail
+    // expression, so the rule only ever fires on the typed form.
     if (
       expr.body.tail === undefined &&
       bodyType.kind !== "error" &&
@@ -11464,6 +11760,7 @@ export function checkModule(
     fnValues: checker.fnValues,
     fnCalls: checker.fnCalls,
     methodValues: checker.methodValues,
+    variantCtorValues: checker.variantCtorValues,
     boxedLocals: checker.boxedLocals,
     dynUpcasts: checker.dynUpcasts,
     dynMethodCalls: checker.dynMethodCalls,
