@@ -598,17 +598,21 @@ describe("literals: malformed shapes are parse errors", () => {
   });
 });
 
-describe("literals: the set path's defensive RBrace arm stays unreachable (cov4's dead-code list)", () => {
-  // parseCollectionLiteral's set branch keeps a defensive arm for "first
-  // element parsed, next token is `}`" — unreachable as claimed, because
-  // looksLikeCollectionLiteral only promises a literal when a `,` or `:` sat
-  // at depth 0, and no expression consumes a depth-0 comma, so a bare `{a}`
-  // is refused by the scan and parsed as a block. The arm firing would be
-  // observable: it rewinds and returns the EMPTY map, silently turning a
-  // one-element set into an empty one. The battery drives every shape the
-  // scan promises (comma/colon at depth 0, including the corners where the
-  // depth accounting and the parser's consumption could diverge) plus the
-  // block-refusal shapes, and pins the parsed AST kinds. The proof: the only
+describe("literals: collection-literal routing (cov4's dead-code list — the defensive RBrace arm was removed 2026-12-18, this battery is the guard)", () => {
+  // parseCollectionLiteral's set branch USED to keep a defensive arm for
+  // "first element parsed, next token is `}`" — unreachable as claimed,
+  // because looksLikeCollectionLiteral only promises a literal when a `,` or
+  // `:` sat at depth 0, and no expression consumes a depth-0 comma, so a
+  // bare `{a}` is refused by the scan and parsed as a block. The arm firing
+  // would have been observable: it rewound and returned the EMPTY map,
+  // silently turning a one-element set into an empty one. Proven unreachable
+  // (cov5's routing battery), it was then removed outright (2026-12-18): a
+  // scan that ever lied now lands in the rewind-block path, whose
+  // diagnostics are loud. The battery drives every shape the scan promises
+  // (comma/colon at depth 0, including the corners where the depth
+  // accounting and the parser's consumption could diverge) plus the
+  // block-refusal shapes, and pins the parsed AST kinds — any divergence
+  // from the scan's promise goes red here. The proof: the only
   // empty-entries map is the literal `{}`.
   const probe = (shape: string): { kind: string; count: number | undefined; diags: number } => {
     const src = `struct Point { x: i32 }\nfn main() -> i32 { let probe = ${shape}; return 0; }`;
@@ -655,7 +659,7 @@ describe("literals: the set path's defensive RBrace arm stays unreachable (cov4'
     assert.equal(got.diags, 1, "{a b}");
   });
 
-  it("the empty map is spelled by `{}` alone — no other shape can reach the defensive arm (class c)", () => {
+  it("the empty map is spelled by `{}` alone — the removed defensive arm has no shape that could have fired it (class c)", () => {
     for (const shape of ["{}", "{a,}", "{a, b}", "{k: v}", "{a}", "{f(1, 2), x}", "{a[0], b}", "{ {1: 2}, 3 }", "{ {1}, 2 }", "{ a(1), }", "{ Point { x: 1 }, 2 }", "{a b}"]) {
       const got = probe(shape);
       if (got.kind === "MapLitExpr") {
