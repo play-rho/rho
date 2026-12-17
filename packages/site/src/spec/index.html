@@ -2161,10 +2161,22 @@ fn main() -> i32 {
               <strong><code>rho build --dts</code></strong> (or <code>dts = true</code> in
               <code>[build]</code>) writes the TypeScript declarations beside the module: one
               <code>export declare function</code> per pub fn — <code>number</code>/
-              <code>bigint</code>/<code>boolean</code>/<code>string</code>/<code>Uint8Array</code>,
-              exactly as the boundary maps — and a <code>RhoImports</code> interface typing the
-              externs a host must supply. The declarations are a pure function of the module bytes
-              (no <code>any</code>, compiles under <code>strict</code>).
+              <code>bigint</code>/<code>boolean</code>/<code>void</code>, exactly as the boundary
+              maps, with the section's own parameter names — and every non-scalar value
+              (<code>string</code>, <code>Bytes</code>, <code>Array[byte]</code>, a typed scalar
+              array, a composite) is one <code>number</code>: the heap object's pointer. The
+              pointer law holds on both sides of the file, because these declarations are what a
+              direct <code>WebAssembly.Instance</code> host codes against and what the wasm export
+              takes is a pointer; the JS rows (<code>string</code>, <code>Uint8Array</code>, the
+              composite interfaces) belong to the <code>--web</code> glue's declarations, where a
+              generated wrapper implements the protocol. Alongside them a module-named
+              <code>RhoImports</code> interface types the externs a host must supply. Every
+              generated type name carries the module's name as a prefix, so two modules'
+              declaration files import into one TypeScript source without colliding — and the
+              module's name is a derivation law: the manifest's <code>module-name</code> when set,
+              else the output artifact's basename without its extension. The declarations are a
+              pure function of the module bytes (no <code>any</code>, compiles under
+              <code>strict</code>).
             </li>
             <li>
               <strong>Ship with <code>rho package</code>.</strong> The archive carries the compiled

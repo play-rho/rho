@@ -1666,14 +1666,26 @@ each engine pinned to the same stdout line and exit status):
    only — expose it through a root wrapper if a host must call it.
 2. **`rho build --dts`** (or `dts = true` in `[build]`) writes the TypeScript
    declarations beside the module: one `export declare function` per pub fn —
-   `number`/`bigint`/`boolean`/`string`/`Uint8Array`, a typed scalar array as
-   the plain-array-or-typed-array union on a parameter (`number[] |
-   Int32Array`, ...) and the exact typed-array class on a result — exactly as
-   the boundary
-   maps — and a module-named imports interface (`AppRhoImports` for module
-   `app`; every generated type name carries the module's name as a prefix, so
-   two modules' declaration files import into one TypeScript source without
-   colliding) typing the externs a host must supply.
+   `number`/`bigint`/`boolean`/`void`, exactly as the boundary maps, with the
+   section's own parameter names (`setPin(pin: i32, high: bool)` declares
+   `setPin(pin: number, high: boolean)`; only a parameter the section does
+   not name falls back to `argN`). Every non-scalar value — `string`,
+   `Bytes`, `Array[byte]`, a typed scalar array, a composite — is one
+   `number`: the heap object's pointer. The pointer law holds on both sides
+   of the file, because these declarations are what a direct
+   `WebAssembly.Instance` host codes against and what the wasm export takes
+   is a pointer (a JS string passed bare would silently coerce to pointer 0,
+   which is exactly what the `number` row refuses to type-check). The JS
+   rows — `string`, `Uint8Array`, the plain-array-or-typed-array union on a
+   parameter and the exact typed-array class on a result, the composite
+   interfaces — belong to the `--web` glue's declarations, where a generated
+   wrapper implements the protocol. Alongside them a module-named imports
+   interface (`AppRhoImports` for module `app`) types the externs a host
+   must supply. Every generated type name carries the module's name as a
+   prefix, so two modules' declaration files import into one TypeScript
+   source without colliding — and the module's name is a derivation law: the
+   manifest's `module-name` when set, else the output artifact's basename
+   without its extension (`-o out.wasm` names the types `OutRhoImports`).
    The declarations are a pure function of the module bytes (no `any`, compiles
    under `strict`); a module with neither exports nor externs writes none.
 3. **Ship with `rho package`.** The archive carries the compiled module, the

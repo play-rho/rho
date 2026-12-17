@@ -495,15 +495,29 @@ parameter names (`pub fn setPin(pin: i32, high: bool)` declares
 `setPin(pin: number, high: boolean)`; only a parameter the section does not name
 falls back to the positional `argN`): `i32`, `f32`, `f64`, `byte` and `char`
 are `number` (a `char` is its code point), `i64` is `bigint`, `bool` is `boolean`, a
-unit result is `void`, `string` is
-`string`, and `Bytes`/`Array[byte]` are `Uint8Array` — plus, when the module declares
+unit result is `void` — and every non-scalar value (`string`, `Bytes`,
+`Array[byte]`, the typed scalar arrays, and the composites below) is one
+`number`: the heap object's POINTER, the same law on both sides of the file.
+These declarations are for a direct `WebAssembly.Instance` host, and what the
+wasm export takes IS a pointer: a rich parameter is allocated by the host
+through the module's exported `rho_abi_alloc` and filled (a JS string passed
+bare would silently coerce to pointer 0 — exactly what the `number` row
+refuses to type-check), and a rich result comes back host-owned: copy what
+you need, release with `rho_abi_free`. The `--web` glue's declarations are
+the flavor that spells the JS rows (`string`, `Uint8Array`,
+`number[] | Int32Array`, the composite interfaces) — there a generated
+wrapper implements the protocol for the caller. Plus, when the module declares
 externs, an imports interface naming the host functions the import section
 carries, keyed by module (its name carries the module's own name as a prefix —
 `AppRhoImports` for module `app` — so two modules' files never collide): a rich
-value spells `number` there (the pointer law a
-direct host implements itself: parameters borrowed for the call only, results
+value spells `number` there (parameters borrowed for the call only, results
 allocated through the module's own `rho_abi_alloc`, 0 reporting allocation failure).
-The output compiles under `strict` and contains no `any`. Nothing else is declared
+Every generated type name carries the module's name as its prefix, and that
+name is a derivation law, not a guess: the manifest's `module-name` when set,
+else the output artifact's basename without its extension (`rho build
+demo.rho -o out.wasm --dts` names the types `OutRhoImports`) — the artifact's
+own header states both the law and the name it derived. The
+output compiles under `strict` and contains no `any`. Nothing else is declared
 yet, deliberately: `memory`, the leak counter, the boundary's alloc/free helpers,
 `main` and the `_start` wrapper are the module's own plumbing, not its library API,
 and signatures beyond these — collections of non-bytes, fn-typed parameters —

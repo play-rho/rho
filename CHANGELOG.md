@@ -3095,6 +3095,27 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **`rho build --dts` declarations stopped lying about rich values.** The raw
+  flavor's export-side rows spelled the JS row (`greet(name: string):
+  string`, `Bytes`/`Array[byte]` as `Uint8Array`, a typed scalar array as
+  the plain-array-or-typed-array union), but what the wasm export takes is
+  ONE i32 — the heap object's pointer — so tsc happily type-checked calls
+  that silently corrupt: `greet("hi", 1)` passes the string as ToNumber's
+  NaN, i.e. pointer 0, and returns a raw pointer the `string` result row
+  claimed was text (proven live: the call answered `4224`). The pointer law
+  now holds on both sides of the file — every non-scalar value (string,
+  Bytes, Array[byte], the typed scalar arrays, and the composites) spells
+  `number` exactly where the export takes a pointer, same as the import
+  side and the composite rows already did; the JS rows stay where a wrapper
+  actually converts them, in the `--web` glue's declarations. Every raw
+  artifact's header states the law; a strict-tsc pin refuses a JS string
+  into a rich row and accepts the protocol-shaped pointer call; a live
+  protocol host (alloc through `rho_abi_alloc`, write, read the header,
+  free) type-checks and answers. README, spec/overview.md, the zh spec
+  twin, both site spec pages and `rho build --help` state the same law, and
+  the derivation law for the generated names' prefix (manifest
+  `module-name`, else the output stem — `-o out.wasm` names
+  `OutRhoImports`) is now written next to it everywhere it applies.
 - Struct-literal inits evaluate in written order — the documented law
   now holds. Coverage round 6 found the lowering walked the struct's
   field declaration order and pulled each init by name, so

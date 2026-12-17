@@ -5962,5 +5962,82 @@ for (const [name, src, wantOut, wantRet] of P) {
   }
 }
 
+// DTS-POINTER-LAW: the raw --dts flavor's rich rows claim. A pub fn whose
+// signature carries string / Bytes / Array[byte] / Array[i32] / struct /
+// enum / Option / Result declares every one of them `number` — the heap
+// object's pointer, the same law the import side and the composites always
+// spelled — and never the JS row (`string`, `Uint8Array`, the array
+// unions): a direct WebAssembly.Instance host passes a pointer, and a JS
+// value into that slot silently coerces (a string becomes ToNumber's NaN,
+// i.e. pointer 0). The header states the law; the i64 row keeps bigint.
+{
+  const name = "dts/pointer-law";
+  const src2 = [
+    "struct Point {",
+    "  x: i32,",
+    "  y: i32,",
+    "}",
+    "",
+    "enum Shape {",
+    "  Unit,",
+    "}",
+    "",
+    "pub fn greet(name: string, times: i32) -> string {",
+    "  let mut out = \"\";",
+    "  for i in 0..times { out = out + name; }",
+    "  out",
+    "}",
+    "",
+    "pub fn bytesLen(b: Bytes) -> i32 { b.len() as i32 }",
+    "",
+    "pub fn double(a: Array[i32]) -> Array[i32] {",
+    "  let out: Array[i32] = Array.new();",
+    "  for v in a { out.push(v * 2); }",
+    "  out",
+    "}",
+    "",
+    "pub fn mkPoint(x: i32, y: i32) -> Point { Point { x: x, y: y } }",
+    "",
+    "pub fn area(s: Shape) -> i32 { 0 }",
+    "",
+    "pub fn maybe(flag: bool) -> Option[string] { if flag { Some(\"y\") } else { None } }",
+    "",
+    "pub fn wide(v: i64) -> i64 { v }",
+    "",
+    "fn main() -> i32 { 0 }",
+    "",
+  ].join("\n");
+  const c = compile(src2, { build: { library: true, moduleName: "rich" } });
+  const dts = c.ok ? generateDeclarations(c.wasm, { moduleName: "rich" }) : undefined;
+  const why = [];
+  if (!c.ok) why.push("the rich-surface library did not compile: " + c.diagnostics.map((d) => d.message).join("; "));
+  if (dts === undefined) why.push("no declarations generated");
+  const wantRows = [
+    "export declare function greet(name: number, times: number): number;",
+    "export declare function bytesLen(b: number): number;",
+    "export declare function double(a: number): number;",
+    "export declare function mkPoint(x: number, y: number): number;",
+    "export declare function area(s: number): number;",
+    "export declare function maybe(flag: boolean): number;",
+    "export declare function wide(v: bigint): bigint;",
+  ];
+  for (const row of wantRows) {
+    if (!dts?.text.includes(row)) why.push("missing pointer row: " + row);
+  }
+  for (const banned of ['string): string', "b: Uint8Array", "a: number[] | Int32Array", "RichPoint", "RichShape"]) {
+    if (dts?.text.includes(banned)) why.push("the JS row leaked into the raw flavor: " + banned);
+  }
+  if (!dts?.text.includes("Non-scalar values cross as one number")) {
+    why.push("the header does not state the pointer law");
+  }
+  if (why.length > 0) {
+    red++; reds.push(name);
+    console.log("RED " + name + " — " + why.join("; "));
+  } else {
+    green++;
+    console.log("OK  " + name + " -> rich rows spell the pointer: greet/bytesLen/double/mkPoint/area/maybe all `number`, i64 keeps bigint, no JS row leaks, header states the law");
+  }
+}
+
 console.log("\nGREEN=" + green + " RED=" + red + (skip ? " SKIP=" + skip : ""));
 if (reds.length) console.log("RED LIST: " + reds.join(", "));

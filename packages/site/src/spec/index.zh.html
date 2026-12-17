@@ -1934,10 +1934,19 @@ fn main() -> i32 {
               <strong><code>rho build --dts</code></strong>（或 <code>[build]</code> 里的
               <code>dts = true</code>）在模块旁写出 TypeScript 声明：每个 pub fn 一条
               <code>export declare function</code>——<code>number</code>/
-              <code>bigint</code>/<code>boolean</code>/<code>string</code>/
-              <code>Uint8Array</code>，恰如边界所映射——外加类型化宿主须提供的 extern 的
-              <code>RhoImports</code> 接口。声明是模块字节的纯函数（没有 <code>any</code>，
-              在 <code>strict</code> 下可编译）。
+              <code>bigint</code>/<code>boolean</code>/<code>void</code>，恰如边界所映射，
+              并拼出 section 自己的参数名——而每个非标量值（<code>string</code>、
+              <code>Bytes</code>、<code>Array[byte]</code>、类型化标量数组、复合值）都是
+              一个 <code>number</code>：堆对象的指针。指针律在文件两侧同律，因为这些声明
+              是直连 <code>WebAssembly.Instance</code> 的宿主照着写的契约，而 wasm 导出
+              收下的正是指针；JS 行（<code>string</code>、<code>Uint8Array</code>、
+              复合值的 interface）属于 <code>--web</code> 胶水的声明，那里有生成的
+              包装器实现协议。旁边是类型化宿主须提供的 extern 的模块名
+              <code>RhoImports</code> 接口。每个生成的类型名都以模块名为前缀，两个模块
+              的声明文件并进同一个 TypeScript 源码互不冲突——而模块名是一条推导律：
+              设了清单的 <code>module-name</code> 就用它，否则取输出产物去掉扩展名的
+              文件名。声明是模块字节的纯函数（没有 <code>any</code>，在
+              <code>strict</code> 下可编译）。
             </li>
             <li>
               <strong>用 <code>rho package</code> 发布。</strong> 归档携带编译好的模块、
