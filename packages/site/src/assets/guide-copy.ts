@@ -298,7 +298,7 @@ export const GUIDE_COPY: Copy = {
       "在浏览器里编辑、运行并分享程序。高亮来自编译器自己的词法分析器，分享链接把整个程序装进 URL。",
     "tooling.std.title": "标准库",
     "tooling.std.body":
-      "34 个生产级的 rho 单元——<code>json</code>、<code>csv</code>、<code>math</code>、<code>sort</code>、<code>text</code> 等等——每个函数都经真实编译器测试。单元只有在被 import 时才会进入模块。<a href=\"../std/\">参考页</a>直接由源码生成。",
+      "36 个生产级的 rho 单元——<code>json</code>、<code>csv</code>、<code>math</code>、<code>sort</code>、<code>text</code> 等等——每个函数都经真实编译器测试。单元只有在被 import 时才会进入模块。<a href=\"../std/\">参考页</a>直接由源码生成。",
     "tooling.vscode": "仓库中还附带提供语法高亮与语言服务器客户端的 VS Code 扩展。",
   },
 };

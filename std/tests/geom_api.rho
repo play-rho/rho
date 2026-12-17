@@ -1,0 +1,353 @@
+// std/geom test driver: the affine laws (constructors, the compose order,
+// the exact inverse, the singular refusal), the curve evaluators pinned
+// bit-exactly at t = 0/0.5/1, the flattener's counts and point runs, the
+// point-in-polygon sampling law, the Liang-Barsky clip table, and the
+// scanline fill's coverage counts — every number recomputed on the JS side
+// (tools/std.test.mjs), one line per case. Zero live objects on exit.
+import "../geom.rho";
+import "../image.rho";
+
+// The (x, y) of a matApply, as text.
+fn at(m: geom::Mat2d, x: f64, y: f64) -> string {
+  let p = geom::matApply(m, x, y);
+  "${p.0},${p.1}"
+}
+
+// A point list's checksum: every coordinate summed (the fill pins).
+fn xySum(xy: Array[f64]) -> f64 {
+  let mut s = 0.0;
+  let mut i = 0;
+  while i < xy.len() {
+    s += xy[i];
+    i += 1;
+  }
+  s
+}
+
+// An image's whole-pixel sum: the fill pins the exact coverage bytes.
+fn imgSum(img: image::Image) -> i64 {
+  let mut s: i64 = 0;
+  let mut i = 0;
+  while i < img.pixels.len() {
+    s += img.pixels[i] as i64;
+    i += 1;
+  }
+  s
+}
+
+// Two point runs joined into one flat list (the hole pins build their
+// Poly runs with it).
+fn joinPts(a: Array[f64], b: Array[f64]) -> Array[f64] {
+  let out: Array[f64] = Array.new(a.len() + b.len());
+  let mut i = 0;
+  while i < a.len() {
+    out.push(a[i]);
+    i += 1;
+  }
+  let mut j = 0;
+  while j < b.len() {
+    out.push(b[j]);
+    j += 1;
+  }
+  out
+}
+
+// The flatten answer's shape line: point count, first and last points.
+fn flLine(r: Result[Array[f64], geom::GeomErr]) -> string {
+  match r {
+    Result::Ok(pts) => {
+      let out = "${pts.len() / 2} first=${pts[0]},${pts[1]} last=${pts[pts.len() - 2]},${pts[pts.len() - 1]} sum=${xySum(pts)}";
+      out
+    },
+    Result::Err(e) => {
+      let out = "err ${geom::errMsg(e)}";
+      out
+    },
+  }
+}
+
+// A clip answer as text: hit plus the (possibly cut) segment.
+fn hitLine(r: Result[geom::LineHit, geom::GeomErr]) -> string {
+  match r {
+    Result::Ok(h) => {
+      if h.hit {
+        "hit ${h.x0},${h.y0} ${h.x1},${h.y1}"
+      } else {
+        "miss"
+      }
+    },
+    Result::Err(e) => {
+      "err ${geom::errMsg(e)}"
+    },
+  }
+}
+
+fn main() -> i32 {
+  // THE AFFINES: each constructor applied to one probe point, the compose
+  // order law both ways around, the exact inverse round trip, the two
+  // refusals.
+  println("id ${at(geom::matIdentity(), 3.5, -2.0)}");
+  println("tr ${at(geom::matTranslate(2.0, 3.0), 5.0, 7.0)}");
+  println("sc ${at(geom::matScale(2.0, 0.5), 4.0, 8.0)}");
+  println("sh ${at(geom::matShear(2.0, 0.0), 3.0, 4.0)}");
+  let rot = geom::matRotateRad(1.5707963267948966);
+  println("rot ${at(rot, 1.0, 0.0)}");
+  // matCompose(outer, inner) applies inner first: translate-then-rotate
+  // lands (1,0) on (10,1), rotate-then-translate lands it on (0,11).
+  let tr1 = geom::matCompose(geom::matTranslate(10.0, 0.0), rot);
+  let tr2 = geom::matCompose(rot, geom::matTranslate(10.0, 0.0));
+  println("ct1 ${at(tr1, 1.0, 0.0)}");
+  println("ct2 ${at(tr2, 1.0, 0.0)}");
+  match geom::matInvert(geom::matScale(2.0, 4.0)) {
+    Result::Ok(inv) => {
+      println("inv ${at(inv, 8.0, 6.0)}");
+    },
+    Result::Err(e) => {
+      println("inv err ${geom::errMsg(e)}");
+    },
+  }
+  match geom::matInvert(geom::matIdentity()) {
+    Result::Ok(inv) => {
+      println("invI ${at(inv, 9.0, -4.0)}");
+    },
+    Result::Err(e) => {
+      println("invI err ${geom::errMsg(e)}");
+    },
+  }
+  let singular = geom::Mat2d { a: 1.0, b: 2.0, c: 2.0, d: 4.0, e: 0.0, f: 0.0 };
+  match geom::matInvert(singular) {
+    Result::Ok(_) => {
+      println("sing accepted?!");
+    },
+    Result::Err(e) => {
+      println("sing ${geom::errMsg(e)}");
+    },
+  }
+  let nan = 0.0 / 0.0;
+  match geom::matInvert(geom::Mat2d { a: nan, b: 0.0, c: 0.0, d: 1.0, e: 0.0, f: 0.0 }) {
+    Result::Ok(_) => {
+      println("infm accepted?!");
+    },
+    Result::Err(e) => {
+      println("infm ${geom::errMsg(e)}");
+    },
+  }
+
+  // THE CURVES: the Bernstein evaluators bit-exact at the ends and exact
+  // at t = 0.5, the hull boxes, the box algebra.
+  let q0 = geom::quadAt((0.0, 0.0), (2.0, 4.0), (4.0, 0.0), 0.0);
+  let q1 = geom::quadAt((0.0, 0.0), (2.0, 4.0), (4.0, 0.0), 0.5);
+  let q2 = geom::quadAt((0.0, 0.0), (2.0, 4.0), (4.0, 0.0), 1.0);
+  println("q ${q0.0},${q0.1} ${q1.0},${q1.1} ${q2.0},${q2.1}");
+  let c0 = geom::cubicAt((0.0, 0.0), (0.0, 10.0), (10.0, 10.0), (10.0, 0.0), 0.0);
+  let c1 = geom::cubicAt((0.0, 0.0), (0.0, 10.0), (10.0, 10.0), (10.0, 0.0), 0.5);
+  let c2 = geom::cubicAt((0.0, 0.0), (0.0, 10.0), (10.0, 10.0), (10.0, 0.0), 1.0);
+  println("c ${c0.0},${c0.1} ${c1.0},${c1.1} ${c2.0},${c2.1}");
+  let bb = geom::quadBbox((0.0, 0.0), (2.0, 4.0), (4.0, 0.0));
+  println("qbox ${bb.minX},${bb.minY},${bb.maxX},${bb.maxY}");
+  let pb = geom::polyBbox([0.0, 0.0, 4.0, 1.0, 2.0, 5.0]);
+  println("pbox ${pb.minX},${pb.minY},${pb.maxX},${pb.maxY}");
+  let u = geom::bboxUnion(
+    geom::Bbox { minX: 0.0, minY: 0.0, maxX: 4.0, maxY: 5.0 },
+    geom::Bbox { minX: 1.0, minY: 2.0, maxX: 3.0, maxY: 9.0 },
+  );
+  println("u box=${u.minX},${u.minY},${u.maxX},${u.maxY} in=${geom::bboxContains(u, 4.0, 5.0)} out=${geom::bboxContains(u, 5.0, 5.0)}");
+  let empty = geom::polyBbox([]);
+  println(
+    "empty isEmpty=${geom::bboxIsEmpty(empty)} contains=${geom::bboxContains(empty, 0.0, 0.0)}",
+  );
+
+  // THE FLATTENING: counts and runs recomputed by the JS twin, the
+  // degenerate curve, the two refusals. The quad's full run prints (the
+  // JS side verifies every point against the exact curve), the cubic's
+  // count and ends print here.
+  match geom::flattenQuad((0.0, 0.0), (2.0, 4.0), (4.0, 0.0), 0.5) {
+    Result::Ok(pts) => {
+      let mut line = "fq";
+      let mut i = 0;
+      while i < pts.len() {
+        line = "${line} ${pts[i]},${pts[i + 1]}";
+        i += 2;
+      }
+      println(line);
+    },
+    Result::Err(e) => {
+      println("fq err ${geom::errMsg(e)}");
+    },
+  }
+  println(
+    "fc ${flLine(geom::flattenCubic((0.0, 0.0), (0.0, 10.0), (10.0, 10.0), (10.0, 0.0), 0.25))}",
+  );
+  println("fdeg ${flLine(geom::flattenQuad((1.0, 1.0), (1.0, 1.0), (1.0, 1.0), 0.5))}");
+  println("ftol ${flLine(geom::flattenQuad((0.0, 0.0), (2.0, 4.0), (4.0, 0.0), 0.0))}");
+  println(
+    "fnan ${flLine(geom::flattenCubic((0.0, 0.0), (nan, 10.0), (10.0, 10.0), (10.0, 0.0), 0.25))}",
+  );
+
+  // THE POINT TEST: unambiguous insides and outsides, the two-point ring
+  // the law answers false on.
+  let square: Array[f64] = [0.0, 0.0, 4.0, 0.0, 4.0, 4.0, 0.0, 4.0];
+  println("pip ${geom::pointInPolygon(2.0, 2.0, square)} ${geom::pointInPolygon(5.0, 2.0, square)} ${geom::pointInPolygon(-1.0, 2.0, square)} ${geom::pointInPolygon(2.0, 9.0, square)}");
+  println("pip2 ${geom::pointInPolygon(2.0, 2.0, [0.0, 0.0, 4.0, 4.0])}");
+
+  // THE CLIPPER: the Liang-Barsky table against the frame (0,0)-(10,10).
+  let frame = geom::Bbox { minX: 0.0, minY: 0.0, maxX: 10.0, maxY: 10.0 };
+  println("clip-in ${hitLine(geom::clipLine(1.0, 1.0, 5.0, 5.0, frame))}");
+  println("clip-out ${hitLine(geom::clipLine(12.0, 1.0, 15.0, 2.0, frame))}");
+  println("clip-cross ${hitLine(geom::clipLine(-5.0, 5.0, 15.0, 5.0, frame))}");
+  println("clip-diag ${hitLine(geom::clipLine(-2.0, -2.0, 12.0, 12.0, frame))}");
+  println("clip-par ${hitLine(geom::clipLine(1.0, -3.0, 5.0, -3.0, frame))}");
+  println("clip-parin ${hitLine(geom::clipLine(1.0, 3.0, 5.0, 3.0, frame))}");
+  println("clip-pt ${hitLine(geom::clipLine(3.0, 3.0, 3.0, 3.0, frame))}");
+  println("clip-ptout ${hitLine(geom::clipLine(12.0, 3.0, 12.0, 3.0, frame))}");
+  let emptyFrame = geom::Bbox { minX: 5.0, minY: 5.0, maxX: 1.0, maxY: 9.0 };
+  println("clip-empty ${hitLine(geom::clipLine(1.0, 1.0, 5.0, 5.0, emptyFrame))}");
+  println("clip-nan ${hitLine(geom::clipLine(nan, 1.0, 5.0, 5.0, frame))}");
+
+  // THE FILL: the coverage counts and exact bytes the JS twin recomputes
+  // from THE FILL law — the right triangle (6 pixels, three of them
+  // exactly on the diagonal, painted by the half-open seam law), the
+  // center-rectangle seam (the 2x2 block at (0,0)), the bowtie under both
+  // rules, the two-ring hole law (same winding keeps the fill, reversed
+  // cuts the hole, even-odd cuts it too), the color clamp, the three
+  // refusals, and the determinism pin.
+  let img = image::newImage(6, 6);
+  let tri: Array[f64] = [1.0, 1.0, 4.0, 1.0, 4.0, 4.0];
+  match geom::fillPolygon(img, tri, geom::FillRule::Nonzero, 255, 0, 0) {
+    Result::Ok(n) => {
+      println("tri ${n} sum=${imgSum(img)}");
+    },
+    Result::Err(e) => {
+      println("tri err ${geom::errMsg(e)}");
+    },
+  }
+  let img2 = image::newImage(4, 4);
+  let rect: Array[f64] = [0.5, 0.5, 2.5, 0.5, 2.5, 2.5, 0.5, 2.5];
+  match geom::fillPolygon(img2, rect, geom::FillRule::Nonzero, 10, 20, 30) {
+    Result::Ok(n) => {
+      let at0 = 0;
+      let at2 = 2 * 4 * 3;
+      println("rect ${n} px00=${img2.pixels[at0]},${img2.pixels[at0 + 1]},${img2.pixels[at0 + 2]} px20=${img2.pixels[at2]},${img2.pixels[at2 + 1]},${img2.pixels[at2 + 2]}");
+    },
+    Result::Err(e) => {
+      println("rect err ${geom::errMsg(e)}");
+    },
+  }
+  let bowtie: Array[f64] = [0.0, 0.0, 4.0, 4.0, 4.0, 0.0, 0.0, 4.0];
+  let imgB = image::newImage(5, 5);
+  match geom::fillPolygon(imgB, bowtie, geom::FillRule::Nonzero, 7, 7, 7) {
+    Result::Ok(n) => {
+      println("bowNz ${n} sum=${imgSum(imgB)}");
+    },
+    Result::Err(e) => {
+      println("bowNz err ${geom::errMsg(e)}");
+    },
+  }
+  let imgB2 = image::newImage(5, 5);
+  match geom::fillPolygon(imgB2, bowtie, geom::FillRule::EvenOdd, 7, 7, 7) {
+    Result::Ok(n) => {
+      println("bowEo ${n} sum=${imgSum(imgB2)}");
+    },
+    Result::Err(e) => {
+      println("bowEo err ${geom::errMsg(e)}");
+    },
+  }
+  // The hole law: outer ring (0,0)-(5,5), inner ring (2,2)-(4,4). Same
+  // winding: no hole (25). Reversed inner: the hole cuts (21). Even-odd:
+  // the hole cuts (21).
+  let outer: Array[f64] = [0.0, 0.0, 5.0, 0.0, 5.0, 5.0, 0.0, 5.0];
+  let inner: Array[f64] = [2.0, 2.0, 4.0, 2.0, 4.0, 4.0, 2.0, 4.0];
+  let innerRev: Array[f64] = [2.0, 2.0, 2.0, 4.0, 4.0, 4.0, 4.0, 2.0];
+  let imgH = image::newImage(5, 5);
+  let polySame = geom::Poly { xy: joinPts(outer, inner), ringEnds: [4, 8] };
+  match geom::fillRings(imgH, polySame, geom::FillRule::Nonzero, 9, 9, 9) {
+    Result::Ok(n) => {
+      println("holeNz ${n} sum=${imgSum(imgH)}");
+    },
+    Result::Err(e) => {
+      println("holeNz err ${geom::errMsg(e)}");
+    },
+  }
+  let imgH2 = image::newImage(5, 5);
+  let polyRev = geom::Poly { xy: joinPts(outer, innerRev), ringEnds: [4, 8] };
+  match geom::fillRings(imgH2, polyRev, geom::FillRule::Nonzero, 9, 9, 9) {
+    Result::Ok(n) => {
+      println("holeNzRev ${n} sum=${imgSum(imgH2)}");
+    },
+    Result::Err(e) => {
+      println("holeNzRev err ${geom::errMsg(e)}");
+    },
+  }
+  let imgH3 = image::newImage(5, 5);
+  let polyEo = geom::Poly { xy: joinPts(outer, inner), ringEnds: [4, 8] };
+  match geom::fillRings(imgH3, polyEo, geom::FillRule::EvenOdd, 9, 9, 9) {
+    Result::Ok(n) => {
+      println("holeEo ${n} sum=${imgSum(imgH3)}");
+    },
+    Result::Err(e) => {
+      println("holeEo err ${geom::errMsg(e)}");
+    },
+  }
+  // The color clamp: a negative and an over-range channel land on 0 and
+  // 255 (no wrap surprise).
+  let imgC = image::newImage(2, 2);
+  let dot: Array[f64] = [0.5, 0.5, 1.5, 0.5, 1.5, 1.5, 0.5, 1.5];
+  match geom::fillPolygon(imgC, dot, geom::FillRule::Nonzero, -5, 300, 128) {
+    Result::Ok(n) => {
+      println("clamp ${n} px=${imgC.pixels[0]},${imgC.pixels[1]},${imgC.pixels[2]}");
+    },
+    Result::Err(e) => {
+      println("clamp err ${geom::errMsg(e)}");
+    },
+  }
+  // The refusals: zero-sided image, odd-length run, non-finite
+  // coordinate — and the determinism pin (the same fill twice lands the
+  // same bytes).
+  let z0 = image::newImage(0, 0);
+  match geom::fillPolygon(z0, tri, geom::FillRule::Nonzero, 1, 1, 1) {
+    Result::Ok(_) => {
+      println("z accepted?!");
+    },
+    Result::Err(e) => {
+      println("z ${geom::errMsg(e)}");
+    },
+  }
+  let odd: Array[f64] = [1.0, 1.0, 2.0, 2.0, 3.0];
+  let imgO = image::newImage(4, 4);
+  match geom::fillPolygon(imgO, odd, geom::FillRule::Nonzero, 1, 1, 1) {
+    Result::Ok(_) => {
+      println("odd accepted?!");
+    },
+    Result::Err(e) => {
+      println("odd ${geom::errMsg(e)}");
+    },
+  }
+  let imgN = image::newImage(4, 4);
+  match geom::fillPolygon(imgN, [1.0, 1.0, nan, 2.0, 3.0, 3.0], geom::FillRule::Nonzero, 1, 1, 1) {
+    Result::Ok(_) => {
+      println("nan accepted?!");
+    },
+    Result::Err(e) => {
+      println("nan ${geom::errMsg(e)}");
+    },
+  }
+  let imgD1 = image::newImage(8, 8);
+  let imgD2 = image::newImage(8, 8);
+  let ring: Array[f64] = [1.0, 1.0, 6.0, 2.0, 5.0, 6.0, 2.0, 5.0];
+  match geom::fillPolygon(imgD1, ring, geom::FillRule::EvenOdd, 40, 50, 60) {
+    Result::Ok(n1) => {
+      match geom::fillPolygon(imgD2, ring, geom::FillRule::EvenOdd, 40, 50, 60) {
+        Result::Ok(n2) => {
+          println("det ${n1}=${n2} bytes=${image::pixelsEqual(imgD1, imgD2)}");
+        },
+        Result::Err(e) => {
+          println("det err ${geom::errMsg(e)}");
+        },
+      }
+    },
+    Result::Err(e) => {
+      println("det err ${geom::errMsg(e)}");
+    },
+  }
+  0
+}

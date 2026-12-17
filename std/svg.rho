@@ -1,0 +1,876 @@
+// svg — the fill half of SVG path data: the `d` attribute subset walked
+// into std/geom rings and rasterized onto a std/image Image, written in
+// rho.
+//
+// THE SUBSET. The command letters M L H V C S Q T Z and their lowercase
+// relative twins — moveto, lineto, the horizontal and vertical shorthands,
+// the two bezier families with their smooth continuations, and closepath.
+// NOTHING ELSE, and nothing silently: any other letter (an arc A/a, a
+// text-bearing path, a stroking-only command) parses as a pointed
+// `SvgErr::Unsupported` naming the letter and its character position, and
+// the renderer refuses — never a guessed shape, never a silently wrong
+// output. No <text>, no gradients, no stroking, no transform attribute
+// (the caller carries the transform in std/geom's `Mat2d`), no fill-rule
+// attribute (the caller picks `geom::FillRule`), no arc flags.
+//
+// THE GRAMMAR. Numbers follow the SVG number syntax exactly: an optional
+// sign, digits with an optional fraction, an optional exponent — and the
+// implicit separators (a new sign or a fresh dot ends the previous
+// number), so "M1-2", "0.5.5" and "1e2" all read as their SVG values.
+// Whitespace and commas separate tokens anywhere. The mantissa parses as
+// an exact digit accumulation and the fraction as a scaled division, so
+// ordinary coordinates land on the nearest f64; a digit run whose
+// significant bits pass f64's 53 (or an exponent past the overflow line)
+// rounds like any float parse would — deterministic, documented, and far
+// from anything a real path carries. A number that overflows to an
+// infinity (or any NaN spelling) is refused as `Malformed` at the number's
+// first character.
+//
+// THE WALK. The SVG laws this renderer implements: a moveto starts a ring
+// (the previous ring, if any, closes); extra coordinate pairs after a
+// moveto are implicit relative-flavored linetos; H/V move one axis only;
+// C/S/Q/T repeat per full parameter set; S and T reflect the previous
+// cubic/quad control through the current point (a control the previous
+// command did not leave reflects to the current point itself, and M, L,
+// H, V and Z clear the reflection); Z closes the ring, parks the current
+// point on the subpath's start, and the next drawing command opens a new
+// ring there; a drawing command before any moveto starts the subpath at
+// (0, 0) — the browser behavior. Rings close implicitly at the end of `d`
+// and at every ring boundary, so an open subpath fills exactly as SVG
+// fills it: as if a Z closed it. Geometry lives in USER space while the
+// path walks (the reflection math must), and every point crosses the
+// caller's `Mat2d` on its way into the ring — so the flattening tolerance
+// is in DEVICE pixels, where it means something.
+//
+// THE RENDER. `fillPath` = parse + transform + flatten (`geom::flattenQuad`
+// / `flattenCubic` at the caller's tolerance) + `geom::fillRings` (the
+// caller's fill rule and color). The path walk completes ENTIRELY before
+// one pixel moves: a refusal never leaves a half-painted image behind (the
+// std/video writer's law, mirrored).
+//
+// THE REFUSAL LAW. Every failure is a positioned `SvgErr` — `pos` is the
+// CHARACTER index in `d` where the failure sits (0 for the argument-level
+// refusals: a non-positive tolerance, a zero-sided image). Variants:
+// `Unsupported` names a command letter outside THE SUBSET;
+// `Malformed` names broken path data — a bad number, a truncated
+// parameter set, a stray character, a non-finite value; `BadArgs` names
+// argument-level refusals that have no path position. `errMsg`/`errPos`
+// read the payload without matching.
+//
+// Deterministic behavior: every function is a pure function of its input
+// (fillPath's purity excludes the documented mutation of the image's pixel
+// buffer); no input traps, and every run is leak-free.
+// version: 1.0.0
+
+import "geom.rho";
+import "image.rho";
+
+// ------------------------------------------------------------- errors --
+
+/// One SVG path failure (THE REFUSAL LAW in the module header carries the
+/// variant meanings; `pos` is the character index in `d`, 0 for the
+/// argument-level refusals).
+pub enum SvgErr {
+  Unsupported(string, i32),
+  Malformed(string, i32),
+  BadArgs(string, i32),
+}
+
+/// The short reason of the failure, whatever its class.
+pub fn errMsg(e: SvgErr) -> string {
+  match e {
+    SvgErr::Unsupported(m, _) => m,
+    SvgErr::Malformed(m, _) => m,
+    SvgErr::BadArgs(m, _) => m,
+  }
+}
+
+/// The character index in `d` where the failure was detected (0 for the
+/// argument-level refusals).
+pub fn errPos(e: SvgErr) -> i32 {
+  match e {
+    SvgErr::Unsupported(_, p) => p,
+    SvgErr::Malformed(_, p) => p,
+    SvgErr::BadArgs(_, p) => p,
+  }
+}
+
+/// The paint recipe `fillPath` renders with: the device transform (an
+/// identity `geom::Mat2d` draws the path's own coordinates), the fill rule,
+/// the flattening tolerance in DEVICE pixels (`geom`'s flattening law —
+/// 0.25 is a good screen-quality default), and the fill color, clamped
+/// into 0..255 per channel like every geom fill.
+pub struct SvgFill {
+  transform: geom::Mat2d,
+  rule: geom::FillRule,
+  tol: f64,
+  r: i32,
+  g: i32,
+  b: i32,
+}
+
+// ------------------------------------------------------------ scanner --
+
+// SVG whitespace: space, tab, CR, LF, FF.
+fn isWsp(c: i32) -> bool {
+  c == 32 || c == 9 || c == 10 || c == 12 || c == 13
+}
+
+// The offset past any run of whitespace and commas (the SVG separators).
+fn skipSep(cs: Array[char], pos: i32) -> i32 {
+  let mut p = pos;
+  while p < cs.len() {
+    let c = cs[p] as i32;
+    if isWsp(c) || c == 44 {
+      p += 1;
+    } else {
+      return p;
+    }
+  }
+  p
+}
+
+// The digit value of `c`, or -1 for anything else.
+fn digitVal(c: i32) -> i32 {
+  if c >= 48 && c <= 57 {
+    c - 48
+  } else {
+    -1
+  }
+}
+
+// True when a number can start at (or after) `pos`'s separators — the
+// implicit-repeat test every parameter loop uses.
+fn atNumber(cs: Array[char], pos: i32) -> bool {
+  let p = skipSep(cs, pos);
+  if p >= cs.len() {
+    return false;
+  }
+  let c = cs[p] as i32;
+  digitVal(c) >= 0 || c == 43 || c == 45 || c == 46
+}
+
+// True when `v` is finite (the same law geom's loops use; NaN and both
+// infinities answer false).
+fn finOk(v: f64) -> bool {
+  v == v && v != 1.0 / 0.0 && v != -1.0 / 0.0
+}
+
+// One SVG number at (or after) `pos`'s separators, per THE GRAMMAR: sign,
+// digits, optional fraction (a dot only counts when digits follow it, so
+// "5." refuses at the dot), optional exponent with a required digit run.
+// The value must come out finite or the number refuses at its first
+// character.
+fn readNumber(cs: Array[char], pos: i32) -> Result[(f64, i32), SvgErr] {
+  let n = cs.len();
+  let start = skipSep(cs, pos);
+  if start >= n {
+    return Result::Err(SvgErr::Malformed("missing number", start));
+  }
+  let mut p = start;
+  let mut neg = false;
+  let c0 = cs[p] as i32;
+  if c0 == 43 || c0 == 45 {
+    neg = c0 == 45;
+    p += 1;
+  }
+  // The integer digits, accumulated exactly while they fit.
+  let mut intPart = 0.0;
+  let mut nInt = 0;
+  while p < n {
+    let d = digitVal(cs[p] as i32);
+    if d < 0 {
+      break;
+    }
+    intPart = intPart * 10.0 + d as f64;
+    nInt += 1;
+    p += 1;
+  }
+  // The fraction: a dot with at least one digit after it ("5." refuses at
+  // the dot; "5.5.5" reads 5.5 then .5 — the implicit-separator law).
+  let mut fracPart = 0.0;
+  let mut fracScale = 1.0;
+  let mut nFrac = 0;
+  if p + 1 < n && cs[p] as i32 == 46 && digitVal(cs[p + 1] as i32) >= 0 {
+    p += 1;
+    while p < n {
+      let d = digitVal(cs[p] as i32);
+      if d < 0 {
+        break;
+      }
+      fracPart = fracPart * 10.0 + d as f64;
+      fracScale = fracScale * 10.0;
+      nFrac += 1;
+      p += 1;
+    }
+  }
+  if nInt == 0 && nFrac == 0 {
+    return Result::Err(SvgErr::Malformed("bad number", start));
+  }
+  let mut v = intPart + fracPart / fracScale;
+  // The exponent: e/E, optional sign, REQUIRED digits — "1e" refuses at
+  // the e. The power of ten builds by squaring; |exp| is clamped high (a
+  // bigger one overflows the multiply all the same) and the finite check
+  // below refuses the overflow.
+  if p < n && (cs[p] as i32 == 101 || cs[p] as i32 == 69) {
+    let mut q = p + 1;
+    let mut expNeg = false;
+    if q < n && (cs[q] as i32 == 43 || cs[q] as i32 == 45) {
+      expNeg = cs[q] as i32 == 45;
+      q += 1;
+    }
+    let mut exp = 0;
+    let mut nExp = 0;
+    while q < n {
+      let d = digitVal(cs[q] as i32);
+      if d < 0 {
+        break;
+      }
+      exp = exp * 10 + d;
+      if exp > 100000 {
+        exp = 100000;
+      }
+      nExp += 1;
+      q += 1;
+    }
+    if nExp == 0 {
+      return Result::Err(SvgErr::Malformed("bad number exponent", p));
+    }
+    let mut e = exp;
+    let mut pw = 1.0;
+    let mut base = 10.0;
+    while e > 0 {
+      if e & 1 == 1 {
+        pw *= base;
+      }
+      base *= base;
+      e >>= 1;
+    }
+    if expNeg {
+      v = v / pw;
+    } else {
+      v = v * pw;
+    }
+    p = q;
+  }
+  if neg {
+    v = -v;
+  }
+  if !finOk(v) {
+    return Result::Err(SvgErr::Malformed("non-finite number", start));
+  }
+  Result::Ok((v, p))
+}
+
+// One x-y pair at (or after) `pos`: both numbers, separated by whitespace
+// or a comma (or nothing at all — "M1-2" reads). Answers the pair and the
+// offset past its second number.
+fn readPair(cs: Array[char], pos: i32) -> Result[(f64, f64, i32), SvgErr] {
+  let x = readNumber(cs, pos)?;
+  let y = readNumber(cs, x.1)?;
+  Result::Ok((x.0, y.0, y.1))
+}
+
+// Push (x, y) transformed into device space onto the ring run.
+fn pushPt(xy: Array[f64], m: geom::Mat2d, x: f64, y: f64) {
+  let p = geom::matApply(m, x, y);
+  xy.push(p.0);
+  xy.push(p.1);
+}
+
+// Append one cubic segment's device-space polyline (THE RENDER pipeline:
+// transform, then flatten at the caller's tolerance). The segment's first
+// point is the ring's own last point, so it is not appended twice. The
+// caller updates its current point itself. `BadArgs` maps geom's
+// refusal — unreachable through a path this parser produced (every number
+// was checked finite, the tolerance checked at entry), kept total.
+fn appendCubic(
+  xy: Array[f64],
+  m: geom::Mat2d,
+  cx: f64,
+  cy: f64,
+  x1: f64,
+  y1: f64,
+  x2: f64,
+  y2: f64,
+  x: f64,
+  y: f64,
+  tol: f64,
+) -> Result[i32, SvgErr] {
+  let p0 = geom::matApply(m, cx, cy);
+  let q1 = geom::matApply(m, x1, y1);
+  let q2 = geom::matApply(m, x2, y2);
+  let p3 = geom::matApply(m, x, y);
+  match geom::flattenCubic(p0, q1, q2, p3, tol) {
+    Result::Ok(pts) => {
+      let mut k = 2;
+      while k < pts.len() {
+        xy.push(pts[k]);
+        k += 1;
+      }
+      Result::Ok(pts.len() / 2 - 1)
+    },
+    Result::Err(g) => {
+      Result::Err(SvgErr::BadArgs(geom::errMsg(g), 0))
+    },
+  }
+}
+
+// One quadratic segment, the same law as appendCubic.
+fn appendQuad(
+  xy: Array[f64],
+  m: geom::Mat2d,
+  cx: f64,
+  cy: f64,
+  x1: f64,
+  y1: f64,
+  x: f64,
+  y: f64,
+  tol: f64,
+) -> Result[i32, SvgErr] {
+  let p0 = geom::matApply(m, cx, cy);
+  let q1 = geom::matApply(m, x1, y1);
+  let p2 = geom::matApply(m, x, y);
+  match geom::flattenQuad(p0, q1, p2, tol) {
+    Result::Ok(pts) => {
+      let mut k = 2;
+      while k < pts.len() {
+        xy.push(pts[k]);
+        k += 1;
+      }
+      Result::Ok(pts.len() / 2 - 1)
+    },
+    Result::Err(g) => {
+      Result::Err(SvgErr::BadArgs(geom::errMsg(g), 0))
+    },
+  }
+}
+
+// The ring open at (cx, cy): a drawing command with no ring running starts
+// one at the current point (THE WALK law — after a Z that is the closed
+// subpath's start, at the path's head it is (0, 0)).
+fn openRing(xy: Array[f64], m: geom::Mat2d, cx: f64, cy: f64, ringOpen: bool) -> bool {
+  if !ringOpen {
+    pushPt(xy, m, cx, cy);
+  }
+  true
+}
+
+/// Walk a `d` attribute into a `geom::Poly` — one ring per subpath, every
+/// point already transformed into device space — without painting. THE
+/// SUBSET, THE GRAMMAR and THE WALK in the module header carry the laws.
+/// `Unsupported`/`Malformed` name the exact character; `BadArgs` refuses a
+/// non-positive or non-finite `tol` (the argument level, pos 0).
+pub fn pathPoly(d: string, transform: geom::Mat2d, tol: f64) -> Result[geom::Poly, SvgErr] {
+  if !(tol > 0.0) || !finOk(tol) {
+    return Result::Err(SvgErr::BadArgs("tolerance must be positive and finite", 0));
+  }
+  let cs = d.chars();
+  let n = cs.len();
+  // The walk state: the current point and the subpath start (user space —
+  // the reflection math must stay there, THE WALK law), the ring run
+  // being built, and the last bezier control with its family (0 none,
+  // 1 cubic, 2 quad) for the S/T reflection.
+  let xy: Array[f64] = Array.new();
+  let ends: Array[i32] = Array.new();
+  let mut cx = 0.0;
+  let mut cy = 0.0;
+  let mut sx = 0.0;
+  let mut sy = 0.0;
+  let mut ringOpen = false;
+  let mut ctrlX = 0.0;
+  let mut ctrlY = 0.0;
+  let mut ctrlKind = 0;
+  let m = transform;
+  let mut pos = skipSep(cs, 0);
+  while pos < n {
+    let c = cs[pos] as i32;
+    let letter = pos;
+    pos += 1;
+    if c == 77 || c == 109 {
+      // M m: moveto, then implicit linetos per extra pair (relative to
+      // the walking current point, exactly like l).
+      let rel = c == 109;
+      let mp = readPair(cs, pos)?;
+      cx = if rel {
+        cx + mp.0
+      } else {
+        mp.0
+      };
+      cy = if rel {
+        cy + mp.1
+      } else {
+        mp.1
+      };
+      if ringOpen {
+        ends.push(xy.len() / 2);
+        ringOpen = false;
+      }
+      sx = cx;
+      sy = cy;
+      pushPt(xy, m, cx, cy);
+      ringOpen = true;
+      ctrlKind = 0;
+      pos = mp.2;
+      while atNumber(cs, pos) {
+        let lp = readPair(cs, pos)?;
+        cx = if rel {
+          cx + lp.0
+        } else {
+          lp.0
+        };
+        cy = if rel {
+          cy + lp.1
+        } else {
+          lp.1
+        };
+        ringOpen = openRing(xy, m, cx, cy, ringOpen);
+        pushPt(xy, m, cx, cy);
+        ctrlKind = 0;
+        pos = lp.2;
+      }
+    } else {
+      if c == 76 || c == 108 {
+        // L l: one pair required, more repeat.
+        let rel = c == 108;
+        let lp = readPair(cs, pos)?;
+        cx = if rel {
+          cx + lp.0
+        } else {
+          lp.0
+        };
+        cy = if rel {
+          cy + lp.1
+        } else {
+          lp.1
+        };
+        ringOpen = openRing(xy, m, cx, cy, ringOpen);
+        pushPt(xy, m, cx, cy);
+        ctrlKind = 0;
+        pos = lp.2;
+        while atNumber(cs, pos) {
+          let lp2 = readPair(cs, pos)?;
+          cx = if rel {
+            cx + lp2.0
+          } else {
+            lp2.0
+          };
+          cy = if rel {
+            cy + lp2.1
+          } else {
+            lp2.1
+          };
+          pushPt(xy, m, cx, cy);
+          ctrlKind = 0;
+          pos = lp2.2;
+        }
+      } else {
+        if c == 72 || c == 104 || c == 86 || c == 118 {
+          // H h / V v: one number per step along one axis.
+          let rel = c == 104 || c == 118;
+          let horiz = c == 72 || c == 104;
+          let hp = readNumber(cs, pos)?;
+          let v = if rel {
+            if horiz {
+              cx
+            } else {
+              cy
+            } + hp.0
+          } else {
+            hp.0
+          };
+          if horiz {
+            cx = v;
+          } else {
+            cy = v;
+          }
+          ringOpen = openRing(xy, m, cx, cy, ringOpen);
+          pushPt(xy, m, cx, cy);
+          ctrlKind = 0;
+          pos = hp.1;
+          while atNumber(cs, pos) {
+            let hp2 = readNumber(cs, pos)?;
+            let v2 = if rel {
+              if horiz {
+                cx
+              } else {
+                cy
+              } + hp2.0
+            } else {
+              hp2.0
+            };
+            if horiz {
+              cx = v2;
+            } else {
+              cy = v2;
+            }
+            pushPt(xy, m, cx, cy);
+            ctrlKind = 0;
+            pos = hp2.1;
+          }
+        } else {
+          if c == 67 || c == 99 {
+            // C c: three pairs per segment, repeating.
+            let rel = c == 99;
+            let p1 = readPair(cs, pos)?;
+            let p2 = readPair(cs, p1.2)?;
+            let p3 = readPair(cs, p2.2)?;
+            let x1 = if rel {
+              cx + p1.0
+            } else {
+              p1.0
+            };
+            let y1 = if rel {
+              cy + p1.1
+            } else {
+              p1.1
+            };
+            let x2 = if rel {
+              cx + p2.0
+            } else {
+              p2.0
+            };
+            let y2 = if rel {
+              cy + p2.1
+            } else {
+              p2.1
+            };
+            let x = if rel {
+              cx + p3.0
+            } else {
+              p3.0
+            };
+            let y = if rel {
+              cy + p3.1
+            } else {
+              p3.1
+            };
+            ringOpen = openRing(xy, m, cx, cy, ringOpen);
+            appendCubic(xy, m, cx, cy, x1, y1, x2, y2, x, y, tol)?;
+            cx = x;
+            cy = y;
+            ctrlX = x2;
+            ctrlY = y2;
+            ctrlKind = 1;
+            pos = p3.2;
+            while atNumber(cs, pos) {
+              let q1 = readPair(cs, pos)?;
+              let q2 = readPair(cs, q1.2)?;
+              let q3 = readPair(cs, q2.2)?;
+              let rx1 = if rel {
+                cx + q1.0
+              } else {
+                q1.0
+              };
+              let ry1 = if rel {
+                cy + q1.1
+              } else {
+                q1.1
+              };
+              let rx2 = if rel {
+                cx + q2.0
+              } else {
+                q2.0
+              };
+              let ry2 = if rel {
+                cy + q2.1
+              } else {
+                q2.1
+              };
+              let rx = if rel {
+                cx + q3.0
+              } else {
+                q3.0
+              };
+              let ry = if rel {
+                cy + q3.1
+              } else {
+                q3.1
+              };
+              appendCubic(xy, m, cx, cy, rx1, ry1, rx2, ry2, rx, ry, tol)?;
+              cx = rx;
+              cy = ry;
+              ctrlX = rx2;
+              ctrlY = ry2;
+              ctrlKind = 1;
+              pos = q3.2;
+            }
+          } else {
+            if c == 83 || c == 115 {
+              // S s: the first control reflects the previous cubic
+              // control through the current point (the current point
+              // itself when the last command left none).
+              let rel = c == 115;
+              let p2 = readPair(cs, pos)?;
+              let p3 = readPair(cs, p2.2)?;
+              let x1 = 2.0 * cx - ctrlX;
+              let y1 = 2.0 * cy - ctrlY;
+              let refl = ctrlKind == 1;
+              let sx1 = if refl {
+                x1
+              } else {
+                cx
+              };
+              let sy1 = if refl {
+                y1
+              } else {
+                cy
+              };
+              let x2 = if rel {
+                cx + p2.0
+              } else {
+                p2.0
+              };
+              let y2 = if rel {
+                cy + p2.1
+              } else {
+                p2.1
+              };
+              let x = if rel {
+                cx + p3.0
+              } else {
+                p3.0
+              };
+              let y = if rel {
+                cy + p3.1
+              } else {
+                p3.1
+              };
+              ringOpen = openRing(xy, m, cx, cy, ringOpen);
+              appendCubic(xy, m, cx, cy, sx1, sy1, x2, y2, x, y, tol)?;
+              cx = x;
+              cy = y;
+              ctrlX = x2;
+              ctrlY = y2;
+              ctrlKind = 1;
+              pos = p3.2;
+              while atNumber(cs, pos) {
+                let q2 = readPair(cs, pos)?;
+                let q3 = readPair(cs, q2.2)?;
+                let rx1 = 2.0 * cx - ctrlX;
+                let ry1 = 2.0 * cy - ctrlY;
+                let rx2 = if rel {
+                  cx + q2.0
+                } else {
+                  q2.0
+                };
+                let ry2 = if rel {
+                  cy + q2.1
+                } else {
+                  q2.1
+                };
+                let rx = if rel {
+                  cx + q3.0
+                } else {
+                  q3.0
+                };
+                let ry = if rel {
+                  cy + q3.1
+                } else {
+                  q3.1
+                };
+                appendCubic(xy, m, cx, cy, rx1, ry1, rx2, ry2, rx, ry, tol)?;
+                cx = rx;
+                cy = ry;
+                ctrlX = rx2;
+                ctrlY = ry2;
+                ctrlKind = 1;
+                pos = q3.2;
+              }
+            } else {
+              if c == 81 || c == 113 {
+                // Q q: control + endpoint per segment, repeating.
+                let rel = c == 113;
+                let p1 = readPair(cs, pos)?;
+                let p2 = readPair(cs, p1.2)?;
+                let x1 = if rel {
+                  cx + p1.0
+                } else {
+                  p1.0
+                };
+                let y1 = if rel {
+                  cy + p1.1
+                } else {
+                  p1.1
+                };
+                let x = if rel {
+                  cx + p2.0
+                } else {
+                  p2.0
+                };
+                let y = if rel {
+                  cy + p2.1
+                } else {
+                  p2.1
+                };
+                ringOpen = openRing(xy, m, cx, cy, ringOpen);
+                appendQuad(xy, m, cx, cy, x1, y1, x, y, tol)?;
+                cx = x;
+                cy = y;
+                ctrlX = x1;
+                ctrlY = y1;
+                ctrlKind = 2;
+                pos = p2.2;
+                while atNumber(cs, pos) {
+                  let q1 = readPair(cs, pos)?;
+                  let q2 = readPair(cs, q1.2)?;
+                  let rx1 = if rel {
+                    cx + q1.0
+                  } else {
+                    q1.0
+                  };
+                  let ry1 = if rel {
+                    cy + q1.1
+                  } else {
+                    q1.1
+                  };
+                  let rx = if rel {
+                    cx + q2.0
+                  } else {
+                    q2.0
+                  };
+                  let ry = if rel {
+                    cy + q2.1
+                  } else {
+                    q2.1
+                  };
+                  appendQuad(xy, m, cx, cy, rx1, ry1, rx, ry, tol)?;
+                  cx = rx;
+                  cy = ry;
+                  ctrlX = rx1;
+                  ctrlY = ry1;
+                  ctrlKind = 2;
+                  pos = q2.2;
+                }
+              } else {
+                if c == 84 || c == 116 {
+                  // T t: the control reflects the previous quad control
+                  // through the current point (the current point itself
+                  // when the last command left none).
+                  let rel = c == 116;
+                  let p1 = readPair(cs, pos)?;
+                  let refl = ctrlKind == 2;
+                  let x1 = if refl {
+                    2.0 * cx - ctrlX
+                  } else {
+                    cx
+                  };
+                  let y1 = if refl {
+                    2.0 * cy - ctrlY
+                  } else {
+                    cy
+                  };
+                  let x = if rel {
+                    cx + p1.0
+                  } else {
+                    p1.0
+                  };
+                  let y = if rel {
+                    cy + p1.1
+                  } else {
+                    p1.1
+                  };
+                  ringOpen = openRing(xy, m, cx, cy, ringOpen);
+                  appendQuad(xy, m, cx, cy, x1, y1, x, y, tol)?;
+                  cx = x;
+                  cy = y;
+                  ctrlX = x1;
+                  ctrlY = y1;
+                  ctrlKind = 2;
+                  pos = p1.2;
+                  while atNumber(cs, pos) {
+                    let q1 = readPair(cs, pos)?;
+                    let rx1 = if ctrlKind == 2 {
+                      2.0 * cx - ctrlX
+                    } else {
+                      cx
+                    };
+                    let ry1 = if ctrlKind == 2 {
+                      2.0 * cy - ctrlY
+                    } else {
+                      cy
+                    };
+                    let rx = if rel {
+                      cx + q1.0
+                    } else {
+                      q1.0
+                    };
+                    let ry = if rel {
+                      cy + q1.1
+                    } else {
+                      q1.1
+                    };
+                    appendQuad(xy, m, cx, cy, rx1, ry1, rx, ry, tol)?;
+                    cx = rx;
+                    cy = ry;
+                    ctrlX = rx1;
+                    ctrlY = ry1;
+                    ctrlKind = 2;
+                    pos = q1.2;
+                  }
+                } else {
+                  if c == 90 || c == 122 {
+                    // Z z: close the ring, park on the subpath start.
+                    if ringOpen {
+                      ends.push(xy.len() / 2);
+                      ringOpen = false;
+                    }
+                    cx = sx;
+                    cy = sy;
+                    ctrlKind = 0;
+                  } else {
+                    if c >= 65 && c <= 90 || c >= 97 && c <= 122 {
+                      // A letter outside THE SUBSET: the pointed refusal
+                      // THE SUBSET promises (an arc, a text command —
+                      // named, never guessed).
+                      let ch = cs[letter];
+                      return Result::Err(SvgErr::Unsupported("unsupported command ${ch}", letter));
+                    } else {
+                      let ch = cs[letter];
+                      return Result::Err(SvgErr::Malformed("unexpected character ${ch}", letter));
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+    pos = skipSep(cs, pos);
+  }
+  if ringOpen {
+    ends.push(xy.len() / 2);
+  }
+  Result::Ok(geom::Poly { xy: xy, ringEnds: ends })
+}
+
+// The reflection the S and T continuations apply, per THE WALK: a control
+// the previous command of the right family left reflects through the
+// current point (2*current - ctrl); any other command means "the current
+// point itself".
+/// Parse (THE RENDER pipeline's first half) and paint: the path walk
+/// completes entirely, then `geom::fillRings` paints the rings with the
+/// fill's rule and color. The image's pixel buffer mutates in place; a
+/// refused path never leaves it half-painted. Answers the number of
+/// pixels written.
+pub fn fillPath(img: image::Image, d: string, fill: SvgFill) -> Result[i32, SvgErr] {
+  if img.width < 1 || img.height < 1 {
+    return Result::Err(SvgErr::BadArgs("fill needs a non-empty image", 0));
+  }
+  match pathPoly(d, fill.transform, fill.tol) {
+    Result::Err(e) => {
+      Result::Err(e)
+    },
+    Result::Ok(poly) => {
+      match geom::fillRings(img, poly, fill.rule, fill.r, fill.g, fill.b) {
+        Result::Ok(painted) => {
+          Result::Ok(painted)
+        },
+        Result::Err(g) => {
+          Result::Err(SvgErr::BadArgs(geom::errMsg(g), 0))
+        },
+      }
+    },
+  }
+}

@@ -1,0 +1,1035 @@
+// geom — 2D vector geometry over f64: affine transforms, bezier curves and
+// boxes, adaptive flattening, and a scanline polygon fill onto a std/image
+// Image, written in rho.
+//
+// THE NUMBERS. Every coordinate, weight and tolerance is one f64 (the same
+// choice std/image's bilinear mapping makes), compiled straight to wasm f64
+// arithmetic — IEEE 754 double, deterministic run for run. Two function
+// families treat values differently, on purpose: the EVALUATORS (`quadAt`,
+// `cubicAt`, `matApply`) are pure arithmetic — they never branch on a
+// value, and a NaN or infinity input propagates exactly like the arithmetic
+// it came from; every function that LOOPS over coordinates (the
+// flatteners, the fill, the clipper, the inversion) refuses a non-finite
+// input up front with `BadArgs`, because a NaN comparison is false and a
+// flatness loop fed one would never terminate. Nothing traps: every
+// failure is `Result[_, GeomErr]`, and `errMsg` reads the reason back.
+//
+// THE POINTS. A single point is a plain `(f64, f64)` tuple, x first (the
+// shape `matApply` and the curve evaluators take and return). A POINT LIST
+// is one flat `Array[f64]` with x and y interleaved — `[x0, y0, x1, y1,
+// ...]`, the layout SVG path data and canvas APIs use — so a flattened
+// curve is one array of 2n numbers with no per-point object. A list with
+// an ODD length carries a dangling x and is refused where it matters (the
+// fills answer `BadArgs` before one pixel moves; `polyBbox` bounds the
+// complete pairs and ignores the dangling number, documented rather than
+// hidden).
+//
+// THE AFFINES. `Mat2d` is the SVG `matrix(a b c d e f)` shape: it maps a
+// point (x, y) to (a*x + c*y + e, b*x + d*y + f). The constructors build
+// the primitives (`matIdentity`, `matTranslate`, `matScale`, `matShear`,
+// `matRotateRad` — radians, counterclockwise in a y-up space and therefore
+// clockwise on a y-down canvas, exactly where SVG's rotate puts it),
+// `matCompose` builds pipelines (`matCompose(outer, inner)` is the one
+// transform equal to applying `inner` first and `outer` second), and
+// `matInvert` answers the exact algebraic inverse, refusing `Singular`
+// when the determinant is exactly zero — no epsilon thresholds; a
+// near-singular matrix inverts into large values and stays the caller's
+// business.
+//
+// THE CURVES. `quadAt` and `cubicAt` evaluate the Bernstein form directly,
+// so t = 0 and t = 1 return the endpoint bit-exactly (the (1-t) weights
+// vanish exactly). The boxes are the CONTROL HULLS' boxes (`quadBbox`,
+// `cubicBbox`): they always contain the whole arc and are tight only when
+// the hull is — exact extremes mean solving the derivative and are
+// deliberately not claimed here; `polyBbox` over a flattened polyline is
+// exact for that polyline. `bboxUnion`, `bboxContains` (edges inclusive)
+// and `bboxIsEmpty` (an inverted box — minX > maxX — marks the empty one;
+// no infinities anywhere) compose them.
+//
+// THE FLATTENING. `flattenQuad` and `flattenCubic` walk a curve into an
+// interleaved point list whose chords each keep their whole arc within
+// `tol` (the interior control points sit within tol of the chord, and the
+// arc lies in the control hull, whose distance to a line is at most its
+// vertices') — measured perpendicular to each chord, in the curve's own
+// coordinates. The walk is iterative (an explicit f64 stack of pending
+// segments, no recursion, no heap objects per segment): a segment whose
+// flatness measure passes emits its end point, one that does not splits at
+// t = 0.5 by de Casteljau and pushes its halves right-first so the output
+// runs in curve order. Both answers include both endpoints (four numbers
+// minimum). Termination: every halving shrinks the halves' hull spread, so
+// the flatness measure falls geometrically and reaches a positive tol in
+// finitely many steps; a non-positive or non-finite tol is refused up
+// front. The output array is pre-sized from the control polygon's length
+// (an estimate — the known-size hint, not a promise).
+//
+// THE FILL. `fillPolygon` and `fillRings` paint coverage onto an `Image`
+// in place — the image's pixel buffer mutates, everything else is pure —
+// and answer the number of pixels they wrote. `fillPolygon` paints ONE
+// closed ring (a flat point list; the last point implicitly joins the
+// first). `fillRings` paints a `Poly`: one `xy` run per ring, `ringEnds`
+// carrying each ring's cumulative END point index (ring k owns points
+// `ringEnds[k-1] .. ringEnds[k]`), so a path with holes composes — each
+// ring contributes edges independently and no bridging edge exists. A ring
+// end beyond the point count clamps to it; a ring with fewer than three
+// points paints nothing. The rasterizer is a scanline walk at PIXEL
+// CENTERS: pixel (x, y) samples (x + 0.5, y + 0.5); per scanline every
+// edge with min(y0, y1) <= sy < max(y0, y1) — half-open, so a vertex
+// shared by two edges counts exactly once and every scanline of a closed
+// ring crosses an even number of edges — contributes an exact crossing x
+// and a winding direction. Nonzero walks the sorted crossings with a
+// winding counter (SVG's default rule), even-odd paints them in pairs.
+// THE SEAM, by law: spans are half-open [xa, xb) in center coordinates,
+// so a pixel whose center lies exactly on a span's left or top boundary
+// paints and one exactly on the right or bottom boundary does not — the
+// axis-aligned rectangle (0.5, 0.5)-(2.5, 2.5) paints the 2x2 block at
+// (0, 0). Degenerate input paints nothing rather than surprising: an
+// empty `Poly`, zero-area spans, a whole-horizontal ring edge (dropped at
+// edge-table build). The refusals that remain: an image with a zero or
+// negative side (never paint into a wrapped buffer), an odd-length point
+// run, and any non-finite coordinate — every refusal happens before the
+// first pixel moves, so a rejected fill never half-paints. Colors clamp
+// into 0..255 (no wrap surprise). The crossing sort is insertion sort —
+// stable, so ties keep edge order and every run is bit-identical.
+//
+// THE CLIPPER. `clipLine` is Liang-Barsky against a `Bbox`: it answers a
+// `LineHit`, `hit = true` carrying the clipped segment in its original
+// direction (the same endpoints when nothing was cut) and `hit = false`
+// meaning the line and frame do not meet — fully outside, or an empty
+// frame. A point line answers `hit` exactly when the point sits inside
+// the closed frame.
+//
+// THE REFUSAL LAW. Malformed geometry never traps and never answers
+// silently-wrong numbers: the flatteners refuse non-finite control points
+// and a non-positive tolerance; `matInvert` refuses non-finite fields and
+// an exactly singular determinant; the fills and the clipper refuse
+// non-finite coordinates (the fills also a zero-sided image and an
+// odd-length run). Path STROKING and exact bezier extremes are not
+// shipped — nothing here claims them (std/svg builds its renderer on
+// exactly this surface).
+//
+// Deterministic behavior: every function is a pure function of its input
+// (the fills' purity excludes the documented mutation of the image's own
+// pixel buffer); no input traps, and every run is leak-free.
+// version: 1.0.0
+
+import "image.rho";
+import "math.rho";
+
+// ------------------------------------------------------------- errors --
+
+/// One geometry failure. `BadArgs` marks an argument the unit cannot
+/// answer with — a non-positive tolerance, a non-finite coordinate, a
+/// zero-sided image, an odd-length point run; `Singular` marks
+/// `matInvert`'s exactly-zero determinant. Every variant carries the short
+/// reason; read it back with `errMsg`.
+pub enum GeomErr {
+  BadArgs(string),
+  Singular(string),
+}
+
+/// The short reason of the failure, whatever its class.
+pub fn errMsg(e: GeomErr) -> string {
+  match e {
+    GeomErr::BadArgs(m) => m,
+    GeomErr::Singular(m) => m,
+  }
+}
+
+// True when `v` is finite — NaN and both infinities answer false. The
+// up-front refusal the coordinate loops share (THE NUMBERS law: a NaN
+// comparison is false, so a loop fed one never terminates).
+fn isFin(v: f64) -> bool {
+  v == v && v != 1.0 / 0.0 && v != -1.0 / 0.0
+}
+
+// True when every f64 in `xs` is finite (`isFin` over the run).
+fn allFinite(xs: Array[f64]) -> bool {
+  let mut i = 0;
+  while i < xs.len() {
+    if !isFin(xs[i]) {
+      return false;
+    }
+    i += 1;
+  }
+  true
+}
+
+/// An axis-aligned box: minX <= maxX and minY <= maxY when non-empty; the
+/// EMPTY box inverts one pair (THE CURVES law, no infinities anywhere).
+/// Built by `polyBbox` and the curve hull boxes, composed by `bboxUnion`.
+pub struct Bbox {
+  minX: f64,
+  minY: f64,
+  maxX: f64,
+  maxY: f64,
+}
+
+// ------------------------------------------------------------ affines --
+
+/// The affine transform `matrix(a b c d e f)`: it maps (x, y) to
+/// (a*x + c*y + e, b*x + d*y + f). Build one with the `mat*` constructors
+/// below or a struct literal; apply with `matApply`.
+pub struct Mat2d {
+  a: f64,
+  b: f64,
+  c: f64,
+  d: f64,
+  e: f64,
+  f: f64,
+}
+
+/// The transform that maps every point to itself.
+pub fn matIdentity() -> Mat2d {
+  Mat2d { a: 1.0, b: 0.0, c: 0.0, d: 1.0, e: 0.0, f: 0.0 }
+}
+
+/// A translation by (tx, ty).
+pub fn matTranslate(tx: f64, ty: f64) -> Mat2d {
+  Mat2d { a: 1.0, b: 0.0, c: 0.0, d: 1.0, e: tx, f: ty }
+}
+
+/// A scaling by sx along x and sy along y, about the origin.
+pub fn matScale(sx: f64, sy: f64) -> Mat2d {
+  Mat2d { a: sx, b: 0.0, c: 0.0, d: sy, e: 0.0, f: 0.0 }
+}
+
+/// A shear: x moves by shx * y, y moves by shy * x (the general slide;
+/// SVG's skewX(deg) is `matShear(tan(deg * pi / 180), 0)`).
+pub fn matShear(shx: f64, shy: f64) -> Mat2d {
+  Mat2d { a: 1.0, b: shy, c: shx, d: 1.0, e: 0.0, f: 0.0 }
+}
+
+/// A rotation by `rad` radians about the origin: counterclockwise in a
+/// y-up space, clockwise on a y-down canvas — the same point SVG's
+/// rotate() carries a point to. Trigonometry rides std/math's sin/cos
+/// (within 1 ulp of the host libm on the validated domain).
+pub fn matRotateRad(rad: f64) -> Mat2d {
+  let s = math::sin(rad);
+  let c = math::cos(rad);
+  Mat2d { a: c, b: s, c: -s, d: c, e: 0.0, f: 0.0 }
+}
+
+/// The one transform equal to applying `inner` first and `outer` second
+/// (the matrix product outer * inner in the SVG convention). Pure
+/// arithmetic.
+pub fn matCompose(outer: Mat2d, inner: Mat2d) -> Mat2d {
+  Mat2d {
+    a: outer.a * inner.a + outer.c * inner.b,
+    b: outer.b * inner.a + outer.d * inner.b,
+    c: outer.a * inner.c + outer.c * inner.d,
+    d: outer.b * inner.c + outer.d * inner.d,
+    e: outer.a * inner.e + outer.c * inner.f + outer.e,
+    f: outer.b * inner.e + outer.d * inner.f + outer.f,
+  }
+}
+
+/// The image of (x, y) under `m` as an (x, y) tuple. Pure arithmetic: a
+/// non-finite input propagates like the arithmetic it came from (THE
+/// NUMBERS law).
+pub fn matApply(m: Mat2d, x: f64, y: f64) -> (f64, f64) {
+  (m.a * x + m.c * y + m.e, m.b * x + m.d * y + m.f)
+}
+
+/// The exact algebraic inverse: `matApply` of the inverse maps every point
+/// `matApply(m, ...)` carried there back to where it came from, up to the
+/// rounding of the arithmetic. `Singular` when the determinant is exactly
+/// zero (no epsilon — THE AFFINES law); `BadArgs` on a non-finite field.
+pub fn matInvert(m: Mat2d) -> Result[Mat2d, GeomErr] {
+  let fields: Array[f64] = [m.a, m.b, m.c, m.d, m.e, m.f];
+  if !allFinite(fields) {
+    return Result::Err(GeomErr::BadArgs("non-finite matrix field"));
+  }
+  let det = m.a * m.d - m.b * m.c;
+  if det == 0.0 {
+    return Result::Err(GeomErr::Singular("singular matrix"));
+  }
+  Result::Ok(
+    Mat2d {
+      a: m.d / det,
+      b: -m.b / det,
+      c: -m.c / det,
+      d: m.a / det,
+      e: (m.c * m.f - m.d * m.e) / det,
+      f: (m.b * m.e - m.a * m.f) / det,
+    },
+  )
+}
+
+// ------------------------------------------------------------- curves --
+
+/// The quadratic bezier at parameter t: the Bernstein weights (1-t)^2,
+/// 2(1-t)t, t^2 over p0, p1, p2. Pure arithmetic; t outside 0..1
+/// extrapolates. t = 0 and t = 1 return p0 and p2 bit-exactly.
+pub fn quadAt(p0: (f64, f64), p1: (f64, f64), p2: (f64, f64), t: f64) -> (f64, f64) {
+  let u = 1.0 - t;
+  let w0 = u * u;
+  let w1 = 2.0 * u * t;
+  let w2 = t * t;
+  (w0 * p0.0 + w1 * p1.0 + w2 * p2.0, w0 * p0.1 + w1 * p1.1 + w2 * p2.1)
+}
+
+/// The cubic bezier at parameter t: the Bernstein weights (1-t)^3,
+/// 3(1-t)^2 t, 3(1-t) t^2, t^3 over p0..p3. Pure arithmetic; t outside
+/// 0..1 extrapolates. t = 0 and t = 1 return p0 and p3 bit-exactly.
+pub fn cubicAt(
+  p0: (f64, f64),
+  p1: (f64, f64),
+  p2: (f64, f64),
+  p3: (f64, f64),
+  t: f64,
+) -> (f64, f64) {
+  let u = 1.0 - t;
+  let w0 = u * u * u;
+  let w1 = 3.0 * u * u * t;
+  let w2 = 3.0 * u * t * t;
+  let w3 = t * t * t;
+  (w0 * p0.0 + w1 * p1.0 + w2 * p2.0 + w3 * p3.0, w0 * p0.1 + w1 * p1.1 + w2 * p2.1 + w3 * p3.1)
+}
+
+// The distance from point (px, py) to the LINE through (x0, y0) and
+// (x1, y1): |cross(p1 - p0, p - p0)| / |p1 - p0|, falling back to the
+// plain point distance when the line's ends coincide (THE FLATTENING's
+// degenerate-chord law).
+fn chordDist(px: f64, py: f64, x0: f64, y0: f64, x1: f64, y1: f64) -> f64 {
+  let vx = x1 - x0;
+  let vy = y1 - y0;
+  let len2 = vx * vx + vy * vy;
+  if len2 == 0.0 {
+    let dx = px - x0;
+    let dy = py - y0;
+    return (dx * dx + dy * dy).sqrt();
+  }
+  let cross = vx * (py - y0) - vy * (px - x0);
+  let a = if cross < 0.0 {
+    -cross
+  } else {
+    cross
+  };
+  a / len2.sqrt()
+}
+
+// The flatness measure of a cubic segment: the larger of its two interior
+// control points' distances to the chord line (the hull-convexity bound is
+// what makes tol mean something — THE FLATTENING law).
+fn flatC(x0: f64, y0: f64, x1: f64, y1: f64, x2: f64, y2: f64, x3: f64, y3: f64) -> f64 {
+  let d1 = chordDist(x1, y1, x0, y0, x3, y3);
+  let d2 = chordDist(x2, y2, x0, y0, x3, y3);
+  if d1 > d2 {
+    d1
+  } else {
+    d2
+  }
+}
+
+/// The box of an interleaved point list (exact for a flattened polyline;
+/// for curve control points it is the hull box). An odd length carries a
+/// dangling x: the complete pairs still bound a box and the dangling
+/// number is ignored, documented rather than hidden (THE POINTS law). An
+/// empty list answers the empty box (minX > maxX — THE CURVES law).
+pub fn polyBbox(pts: Array[f64]) -> Bbox {
+  let mut out = Bbox { minX: 0.0, minY: 0.0, maxX: -1.0, maxY: -1.0 };
+  let n = pts.len() / 2 * 2;
+  let mut i = 0;
+  while i < n {
+    let x = pts[i];
+    let y = pts[i + 1];
+    if i == 0 || x < out.minX {
+      out.minX = x;
+    }
+    if i == 0 || y < out.minY {
+      out.minY = y;
+    }
+    if i == 0 || x > out.maxX {
+      out.maxX = x;
+    }
+    if i == 0 || y > out.maxY {
+      out.maxY = y;
+    }
+    i += 2;
+  }
+  out
+}
+
+/// The bounding box of a quad's CONTROL HULL: it contains the whole arc
+/// and is tight only when the hull is (THE CURVES law — exact extremes are
+/// not claimed).
+pub fn quadBbox(p0: (f64, f64), p1: (f64, f64), p2: (f64, f64)) -> Bbox {
+  let pts: Array[f64] = [p0.0, p0.1, p1.0, p1.1, p2.0, p2.1];
+  polyBbox(pts)
+}
+
+/// The bounding box of a cubic's CONTROL HULL: contains the whole arc,
+/// tight only when the hull is (THE CURVES law).
+pub fn cubicBbox(p0: (f64, f64), p1: (f64, f64), p2: (f64, f64), p3: (f64, f64)) -> Bbox {
+  let pts: Array[f64] = [p0.0, p0.1, p1.0, p1.1, p2.0, p2.1, p3.0, p3.1];
+  polyBbox(pts)
+}
+
+/// The box containing both arguments (a box unioned with the empty one is
+/// the other one unchanged).
+pub fn bboxUnion(a: Bbox, b: Bbox) -> Bbox {
+  if bboxIsEmpty(a) {
+    return b;
+  }
+  if bboxIsEmpty(b) {
+    return a;
+  }
+  Bbox { minX: if a.minX < b.minX {
+    a.minX
+  } else {
+    b.minX
+  }, minY: if a.minY < b.minY {
+    a.minY
+  } else {
+    b.minY
+  }, maxX: if a.maxX > b.maxX {
+    a.maxX
+  } else {
+    b.maxX
+  }, maxY: if a.maxY > b.maxY {
+    a.maxY
+  } else {
+    b.maxY
+  } }
+}
+
+/// True when (x, y) sits inside or on `b`'s edges. An empty box contains
+/// nothing.
+pub fn bboxContains(b: Bbox, x: f64, y: f64) -> bool {
+  if bboxIsEmpty(b) {
+    return false;
+  }
+  x >= b.minX && x <= b.maxX && y >= b.minY && y <= b.maxY
+}
+
+/// True when `b` is the empty box (minX > maxX or minY > maxY — an
+/// inverted box, never an infinity).
+pub fn bboxIsEmpty(b: Bbox) -> bool {
+  b.minX > b.maxX || b.minY > b.maxY
+}
+
+// The flattened point output's pre-size estimate: the control polygon's
+// length L bounds the arc, and n chords of length ~sqrt(8*tol*L) walk it
+// within tol — n = sqrt(L / (8 tol)) + 4 covers every ordinary curve to
+// within a growth step or two (a hint, never a promise).
+fn flattenHint(
+  x0: f64,
+  y0: f64,
+  x1: f64,
+  y1: f64,
+  x2: f64,
+  y2: f64,
+  x3: f64,
+  y3: f64,
+  cubic: bool,
+  tol: f64,
+) -> i32 {
+  let mut lx = x1 - x0;
+  let mut ly = y1 - y0;
+  let mut l = (lx * lx + ly * ly).sqrt();
+  lx = x2 - x1;
+  ly = y2 - y1;
+  l += (lx * lx + ly * ly).sqrt();
+  if cubic {
+    lx = x3 - x2;
+    ly = y3 - y2;
+    l += (lx * lx + ly * ly).sqrt();
+  }
+  let n = (l / (8.0 * tol)).sqrt() + 4.0;
+  if n < 4.0 {
+    4
+  } else {
+    if n > 2147483647.0 {
+      2147483647
+    } else {
+      n as i32
+    }
+  }
+}
+
+// The shared refusal both flatteners open with: every control coordinate
+// finite, the tolerance positive and finite (THE REFUSAL LAW). Success
+// hands the validated tolerance back.
+fn flattenGuard(nums: Array[f64], tol: f64) -> Result[f64, GeomErr] {
+  if !allFinite(nums) {
+    return Result::Err(GeomErr::BadArgs("non-finite control point"));
+  }
+  if !(tol > 0.0) || !isFin(tol) {
+    return Result::Err(GeomErr::BadArgs("tolerance must be positive and finite"));
+  }
+  Result::Ok(tol)
+}
+
+/// The quadratic bezier as an interleaved point list whose every chord
+/// keeps its whole arc within `tol` (THE FLATTENING law), first point p0
+/// and last p2. `BadArgs` on a non-finite control point or a non-positive
+/// or non-finite tolerance.
+pub fn flattenQuad(
+  p0: (f64, f64),
+  p1: (f64, f64),
+  p2: (f64, f64),
+  tol: f64,
+) -> Result[Array[f64], GeomErr] {
+  let nums: Array[f64] = [p0.0, p0.1, p1.0, p1.1, p2.0, p2.1];
+  match flattenGuard(nums, tol) {
+    Result::Err(e) => {
+      return Result::Err(e);
+    },
+    Result::Ok(_) => {},
+  }
+  let out: Array[f64] = Array.new(
+    2 * flattenHint(p0.0, p0.1, p1.0, p1.1, p2.0, p2.1, 0.0, 0.0, false, tol),
+  );
+  out.push(p0.0);
+  out.push(p0.1);
+  // The pending-segment stack: six f64s per entry (the segment's three
+  // control points), right half pushed first so the left half walks first
+  // and the points come out in curve order. No recursion, no heap objects
+  // per segment.
+  let stack: Array[f64] = Array.new(48);
+  stack.push(p0.0);
+  stack.push(p0.1);
+  stack.push(p1.0);
+  stack.push(p1.1);
+  stack.push(p2.0);
+  stack.push(p2.1);
+  while stack.len() >= 6 {
+    // Pops run in reverse push order; the guard above holds six entries.
+    let y2 = stack.pop();
+    let x2 = stack.pop();
+    let y1 = stack.pop();
+    let x1 = stack.pop();
+    let y0 = stack.pop();
+    let x0 = stack.pop();
+    if chordDist(x1, y1, x0, y0, x2, y2) <= tol {
+      out.push(x2);
+      out.push(y2);
+    } else {
+      let x01 = (x0 + x1) / 2.0;
+      let y01 = (y0 + y1) / 2.0;
+      let x12 = (x1 + x2) / 2.0;
+      let y12 = (y1 + y2) / 2.0;
+      let xm = (x01 + x12) / 2.0;
+      let ym = (y01 + y12) / 2.0;
+      // Right half first (it waits on the stack), left second (it walks).
+      stack.push(xm);
+      stack.push(ym);
+      stack.push(x12);
+      stack.push(y12);
+      stack.push(x2);
+      stack.push(y2);
+      stack.push(x0);
+      stack.push(y0);
+      stack.push(x01);
+      stack.push(y01);
+      stack.push(xm);
+      stack.push(ym);
+    }
+  }
+  Result::Ok(out)
+}
+
+/// The cubic bezier as an interleaved point list whose every chord keeps
+/// its whole arc within `tol` (THE FLATTENING law), first point p0 and
+/// last p3. `BadArgs` on a non-finite control point or a non-positive or
+/// non-finite tolerance.
+pub fn flattenCubic(
+  p0: (f64, f64),
+  p1: (f64, f64),
+  p2: (f64, f64),
+  p3: (f64, f64),
+  tol: f64,
+) -> Result[Array[f64], GeomErr] {
+  let nums: Array[f64] = [p0.0, p0.1, p1.0, p1.1, p2.0, p2.1, p3.0, p3.1];
+  match flattenGuard(nums, tol) {
+    Result::Err(e) => {
+      return Result::Err(e);
+    },
+    Result::Ok(_) => {},
+  }
+  let out: Array[f64] = Array.new(
+    2 * flattenHint(p0.0, p0.1, p1.0, p1.1, p2.0, p2.1, p3.0, p3.1, true, tol),
+  );
+  out.push(p0.0);
+  out.push(p0.1);
+  // Eight f64s per pending segment (the four control points), the same
+  // right-first stack law as flattenQuad.
+  let stack: Array[f64] = Array.new(64);
+  stack.push(p0.0);
+  stack.push(p0.1);
+  stack.push(p1.0);
+  stack.push(p1.1);
+  stack.push(p2.0);
+  stack.push(p2.1);
+  stack.push(p3.0);
+  stack.push(p3.1);
+  while stack.len() >= 8 {
+    // Pops run in reverse push order; the guard above holds eight entries.
+    let y3 = stack.pop();
+    let x3 = stack.pop();
+    let y2 = stack.pop();
+    let x2 = stack.pop();
+    let y1 = stack.pop();
+    let x1 = stack.pop();
+    let y0 = stack.pop();
+    let x0 = stack.pop();
+    if flatC(x0, y0, x1, y1, x2, y2, x3, y3) <= tol {
+      out.push(x3);
+      out.push(y3);
+    } else {
+      let x01 = (x0 + x1) / 2.0;
+      let y01 = (y0 + y1) / 2.0;
+      let x12 = (x1 + x2) / 2.0;
+      let y12 = (y1 + y2) / 2.0;
+      let x23 = (x2 + x3) / 2.0;
+      let y23 = (y2 + y3) / 2.0;
+      let x012 = (x01 + x12) / 2.0;
+      let y012 = (y01 + y12) / 2.0;
+      let x123 = (x12 + x23) / 2.0;
+      let y123 = (y12 + y23) / 2.0;
+      let xm = (x012 + x123) / 2.0;
+      let ym = (y012 + y123) / 2.0;
+      stack.push(xm);
+      stack.push(ym);
+      stack.push(x123);
+      stack.push(y123);
+      stack.push(x23);
+      stack.push(y23);
+      stack.push(x3);
+      stack.push(y3);
+      stack.push(x0);
+      stack.push(y0);
+      stack.push(x01);
+      stack.push(y01);
+      stack.push(x012);
+      stack.push(y012);
+      stack.push(xm);
+      stack.push(ym);
+    }
+  }
+  Result::Ok(out)
+}
+
+// --------------------------------------------------------------- fill --
+
+/// The two winding rules a fill can walk its crossings by. `Nonzero` is
+/// SVG's default (inside = the winding counter is not zero), `EvenOdd`
+/// paints the crossings in pairs (inside = an odd crossing count to the
+/// left).
+pub enum FillRule {
+  Nonzero,
+  EvenOdd,
+}
+
+/// Equality of the two rules: two `Nonzero`s or two `EvenOdd`s are equal,
+/// the mixed pairs are not (the law `fillRings` dispatches on).
+impl Eq for FillRule {
+  fn eq(self, other: FillRule) -> bool {
+    match self {
+      FillRule::Nonzero => {
+        match other {
+          FillRule::Nonzero => true,
+          FillRule::EvenOdd => false,
+        }
+      },
+      FillRule::EvenOdd => {
+        match other {
+          FillRule::Nonzero => false,
+          FillRule::EvenOdd => true,
+        }
+      },
+    }
+  }
+}
+
+/// A multi-ring polygon: `xy` holds every ring's points interleaved in one
+/// run, and `ringEnds[k]` is ring k's cumulative END point index — ring k
+/// owns points `ringEnds[k-1] .. ringEnds[k]`, each ring implicitly closed
+/// last-point-to-first. An end beyond the point count clamps to it; points
+/// no end claims close one trailing implicit ring (THE FILL law). Built by
+/// hand or by std/svg's path walk.
+pub struct Poly {
+  xy: Array[f64],
+  ringEnds: Array[i32],
+}
+
+/// Paint one closed ring — the flat interleaved list `xy`, the last point
+/// implicitly joined back to the first — onto `img` in place, and answer
+/// the number of pixels written. THE FILL law in the module header carries
+/// the rasterization rules — pixel centers, the half-open span seam, the
+/// degenerate-paints-nothing cases — and the refusals: a zero-sided image,
+/// an odd-length list or a non-finite coordinate is `BadArgs` (refused
+/// before the first pixel moves), and the color channels clamp into
+/// 0..255.
+pub fn fillPolygon(
+  img: image::Image,
+  xy: Array[f64],
+  rule: FillRule,
+  r: i32,
+  g: i32,
+  b: i32,
+) -> Result[i32, GeomErr] {
+  let ends: Array[i32] = [xy.len() / 2];
+  fillRings(img, Poly { xy: xy, ringEnds: ends }, rule, r, g, b)
+}
+
+/// Paint a `Poly` — one ring per subpath, the shape a path with holes
+/// composes into — onto `img` in place and answer the number of pixels
+/// written. Each ring closes implicitly (last point back to first); rings
+/// never bridge. See `fillPolygon` and THE FILL law for the rasterization
+/// rules and refusals.
+pub fn fillRings(
+  img: image::Image,
+  poly: Poly,
+  rule: FillRule,
+  r: i32,
+  g: i32,
+  b: i32,
+) -> Result[i32, GeomErr] {
+  if img.width < 1 || img.height < 1 {
+    return Result::Err(GeomErr::BadArgs("fill needs a non-empty image"));
+  }
+  if poly.xy.len() % 2 != 0 {
+    return Result::Err(GeomErr::BadArgs("odd-length point run"));
+  }
+  let rr = clampChannel(r);
+  let gg = clampChannel(g);
+  let bb = clampChannel(b);
+  // Refuse every coordinate before one pixel moves (THE REFUSAL LAW: no
+  // half-painted output on a refusal).
+  let mut i = 0;
+  while i < poly.xy.len() {
+    if !isFin(poly.xy[i]) {
+      return Result::Err(GeomErr::BadArgs("non-finite coordinate"));
+    }
+    i += 1;
+  }
+  // The edge table: x0, y0, x1, y1 per non-horizontal edge, in ring
+  // order. Pre-sized to the worst case (THE FILL's known-size law).
+  let nPts = poly.xy.len() / 2;
+  let edges: Array[f64] = Array.new(4 * nPts);
+  let mut ringStart = 0;
+  let mut k = 0;
+  while k < poly.ringEnds.len() {
+    let ringEndRaw = poly.ringEnds[k];
+    let ringEnd = if ringEndRaw < 0 {
+      ringStart
+    } else {
+      if ringEndRaw > nPts {
+        nPts
+      } else {
+        ringEndRaw
+      }
+    };
+    if ringEnd - ringStart >= 3 {
+      let mut i2 = ringStart;
+      while i2 < ringEnd {
+        // The implicit closure joins ring k's last point back to ring k's
+        // FIRST point — never across the ring boundary (THE FILL law: no
+        // bridging edge exists between rings).
+        let a = i2;
+        let bpt = if i2 + 1 == ringEnd {
+          ringStart
+        } else {
+          i2 + 1
+        };
+        let y0 = poly.xy[a * 2 + 1];
+        let y1 = poly.xy[bpt * 2 + 1];
+        if y0 != y1 {
+          edges.push(poly.xy[a * 2]);
+          edges.push(y0);
+          edges.push(poly.xy[bpt * 2]);
+          edges.push(y1);
+        }
+        i2 += 1;
+      }
+    }
+    if ringEnd > ringStart {
+      ringStart = ringEnd;
+    }
+    k += 1;
+  }
+  // Trailing points no ringEnd claims: close one more implicit ring with
+  // whatever is left (a hand-built Poly with an empty ringEnds rides this
+  // and paints its whole point run as one ring).
+  if nPts - ringStart >= 3 {
+    let mut i2 = ringStart;
+    while i2 < nPts {
+      let a = i2;
+      let bpt = if i2 + 1 == nPts {
+        ringStart
+      } else {
+        i2 + 1
+      };
+      let y0 = poly.xy[a * 2 + 1];
+      let y1 = poly.xy[bpt * 2 + 1];
+      if y0 != y1 {
+        edges.push(poly.xy[a * 2]);
+        edges.push(y0);
+        edges.push(poly.xy[bpt * 2]);
+        edges.push(y1);
+      }
+      i2 += 1;
+    }
+  }
+  // The per-scanline crossing buffers, reused across scanlines (no
+  // per-scanline allocation).
+  let xs: Array[f64] = Array.new(16);
+  let dirs: Array[i32] = Array.new(16);
+  let mut painted = 0;
+  let mut y = 0;
+  while y < img.height {
+    let sy = y as f64 + 0.5;
+    let mut nc = 0;
+    let mut e = 0;
+    while e < edges.len() {
+      let x0 = edges[e];
+      let y0 = edges[e + 1];
+      let x1 = edges[e + 2];
+      let y1 = edges[e + 3];
+      // The half-open vertex law: min <= sy < max counts each shared
+      // vertex exactly once, so every closed ring crosses an even number
+      // of times per scanline.
+      let inside = if y0 < y1 {
+        sy >= y0 && sy < y1
+      } else {
+        sy >= y1 && sy < y0
+      };
+      if inside {
+        let t = (sy - y0) / (y1 - y0);
+        let x = x0 + t * (x1 - x0);
+        let dir = if y1 > y0 {
+          1
+        } else {
+          -1
+        };
+        if nc < xs.len() {
+          xs[nc] = x;
+          dirs[nc] = dir;
+        } else {
+          xs.push(x);
+          dirs.push(dir);
+        }
+        nc += 1;
+      }
+      e += 4;
+    }
+    // Insertion sort by crossing x, stable — ties keep edge order and
+    // every run sorts identically.
+    let mut i3 = 1;
+    while i3 < nc {
+      let xv = xs[i3];
+      let dv = dirs[i3];
+      let mut j = i3;
+      while j > 0 && xs[j - 1] > xv {
+        xs[j] = xs[j - 1];
+        dirs[j] = dirs[j - 1];
+        j -= 1;
+      }
+      xs[j] = xv;
+      dirs[j] = dv;
+      i3 += 1;
+    }
+    // Walk the crossings by the rule and paint each inside span half-open
+    // [xa, xb): a center exactly on xa paints, one exactly on xb does not
+    // (THE FILL's seam law).
+    if nc >= 2 {
+      if rule == FillRule::Nonzero {
+        let mut w = 0;
+        let mut spanStart = 0.0;
+        i3 = 0;
+        while i3 < nc {
+          let after = w + dirs[i3];
+          if w == 0 && after != 0 {
+            spanStart = xs[i3];
+          } else {
+            if w != 0 && after == 0 {
+              painted += paintSpan(img, spanStart, xs[i3], y, rr, gg, bb);
+            }
+          }
+          w = after;
+          i3 += 1;
+        }
+      } else {
+        i3 = 0;
+        while i3 + 1 < nc {
+          painted += paintSpan(img, xs[i3], xs[i3 + 1], y, rr, gg, bb);
+          i3 += 2;
+        }
+      }
+    }
+    y += 1;
+  }
+  Result::Ok(painted)
+}
+
+// One color channel clamped into 0..255 (no wrap surprise — THE FILL law).
+fn clampChannel(v: i32) -> i32 {
+  if v < 0 {
+    0
+  } else {
+    if v > 255 {
+      255
+    } else {
+      v
+    }
+  }
+}
+
+// Paint the pixels whose centers sit in [xa, xb) on scanline `y`, and
+// answer how many wrote. The span is clamped to the image; empty spans
+// paint nothing.
+fn paintSpan(img: image::Image, xa: f64, xb: f64, y: i32, r: i32, g: i32, b: i32) -> i32 {
+  let startF = (xa - 0.5).ceil();
+  let endF = (xb - 0.5).ceil() - 1.0;
+  let mut start = startF as i32;
+  let mut end = endF as i32;
+  if start < 0 {
+    start = 0;
+  }
+  if end > img.width - 1 {
+    end = img.width - 1;
+  }
+  if start > end {
+    return 0;
+  }
+  let row = y * img.width * 3;
+  let mut x = start;
+  while x <= end {
+    let at = row + x * 3;
+    img.pixels[at] = r;
+    img.pixels[at + 1] = g;
+    img.pixels[at + 2] = b;
+    x += 1;
+  }
+  end - start + 1
+}
+
+// ------------------------------------------------ point and clip tests --
+
+/// The even-odd point test against one closed ring (the flat interleaved
+/// list; the last point implicitly joins the first): the ray to the right
+/// of (px, py) counts boundary crossings with the same half-open vertex
+/// law the fill uses, so the two agree on every ring. A point exactly ON
+/// an edge answers either way — the test is a sampling test,
+/// deterministically for a given input; a caller needing edge-exact
+/// answers clips lines instead. Fewer than three points answers false.
+pub fn pointInPolygon(px: f64, py: f64, ring: Array[f64]) -> bool {
+  let n = ring.len() / 2;
+  if n < 3 {
+    return false;
+  }
+  let mut inside = false;
+  let mut i = 0;
+  let mut j = n - 1;
+  while i < n {
+    let yi = ring[i * 2 + 1];
+    let yj = ring[j * 2 + 1];
+    // The half-open law: an edge crosses the ray when exactly one of its
+    // ends sits at or above the ray's height.
+    if yi > py != yj > py {
+      let xi = ring[i * 2];
+      let xj = ring[j * 2];
+      let t = (py - yi) / (yj - yi);
+      let xCross = xi + t * (xj - xi);
+      if px < xCross {
+        inside = !inside;
+      }
+    }
+    j = i;
+    i += 1;
+  }
+  inside
+}
+
+/// A line clip answer: `hit = true` carries the clipped segment from
+/// (x0, y0) to (x1, y1) in its original direction — unchanged endpoints
+/// when the clip cut nothing; `hit = false` means the line and the frame
+/// do not meet (fully outside, or an empty frame). The untouched fields
+/// are 0.0 when hit is false.
+pub struct LineHit {
+  hit: bool,
+  x0: f64,
+  y0: f64,
+  x1: f64,
+  y1: f64,
+}
+
+// The no-meeting answer, fresh per call.
+fn noHit() -> LineHit {
+  LineHit { hit: false, x0: 0.0, y0: 0.0, x1: 0.0, y1: 0.0 }
+}
+
+/// Liang-Barsky clipping of the segment (x0, y0)-(x1, y1) against `frame`:
+/// the four parametric slabs prune the window; a surviving window [t0, t1]
+/// maps back to the segment's own parameter space, so the answer keeps the
+/// input direction. `BadArgs` on any non-finite input coordinate or frame
+/// field.
+pub fn clipLine(x0: f64, y0: f64, x1: f64, y1: f64, frame: Bbox) -> Result[LineHit, GeomErr] {
+  let nums: Array[f64] = [x0, y0, x1, y1, frame.minX, frame.minY, frame.maxX, frame.maxY];
+  if !allFinite(nums) {
+    return Result::Err(GeomErr::BadArgs("non-finite clip input"));
+  }
+  if bboxIsEmpty(frame) {
+    return Result::Ok(noHit());
+  }
+  let dx = x1 - x0;
+  let dy = y1 - y0;
+  // The four slabs — left, right, bottom, top — one (p, q) pair each: p
+  // the parameter direction, q the signed distance inside the slab. Each
+  // answers (keep, newT0, newT1); a false keep is the no-meeting answer.
+  let s1 = slab(-dx, x0 - frame.minX, 0.0, 1.0);
+  if !s1.0 {
+    return Result::Ok(noHit());
+  }
+  let s2 = slab(dx, frame.maxX - x0, s1.1, s1.2);
+  if !s2.0 {
+    return Result::Ok(noHit());
+  }
+  let s3 = slab(-dy, y0 - frame.minY, s2.1, s2.2);
+  if !s3.0 {
+    return Result::Ok(noHit());
+  }
+  let s4 = slab(dy, frame.maxY - y0, s3.1, s3.2);
+  if !s4.0 {
+    return Result::Ok(noHit());
+  }
+  Result::Ok(
+    LineHit {
+      hit: true,
+      x0: x0 + s4.1 * dx,
+      y0: y0 + s4.1 * dy,
+      x1: x0 + s4.2 * dx,
+      y1: y0 + s4.2 * dy,
+    },
+  )
+}
+
+// One Liang-Barsky slab: narrow the window [t0, t1] by the parametric
+// intersection with the slab, answering (keep, t0, t1) — keep false when
+// the window empties (the segment misses the frame). p == 0 means the
+// segment runs parallel to this slab pair — it survives exactly when it
+// already sits inside (q >= 0).
+fn slab(p: f64, q: f64, t0: f64, t1: f64) -> (bool, f64, f64) {
+  if p == 0.0 {
+    return (q >= 0.0, t0, t1);
+  }
+  let t = q / p;
+  if p < 0.0 {
+    if t > t1 {
+      return (false, t0, t1);
+    }
+    if t > t0 {
+      return (true, t, t1);
+    }
+  } else {
+    if t < t0 {
+      return (false, t0, t1);
+    }
+    if t < t1 {
+      return (true, t0, t);
+    }
+  }
+  let keep = (true, t0, t1);
+  keep
+}

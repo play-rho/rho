@@ -5321,6 +5321,417 @@ fn main() -> i32 {
 // round trip within half a 16-bit step, the dsp spectrum's peak bin, and
 // every documented error path.
 
+// ------------------------------------------------- std/geom + std/svg --
+//
+// std/geom and std/svg: the affine constructors, the compose order and the
+// exact inverse are pinned by the driver's own probe points (recomputed
+// here from the matrix algebra, the rotation to a 1e-9 tolerance because
+// std/math's sin/cos carry 1 ulp); the Bernstein evaluators at t = 0, 0.5
+// and 1 are exact algebra; the flatteners' point runs are reproduced by an
+// operation-for-operation JS twin (identical IEEE doubles — same splits,
+// same flatness measures, same right-first stack order — so the twin's
+// output is bit-identical, and every chord is then verified against the
+// EXACT curve independently); the clip table and the point test are hand
+// algebra; and every fill coverage count and pixel-byte sum is recomputed
+// by a JS twin of THE FILL law (pixel centers, the half-open vertex rule,
+// the half-open span seam). The svg block walks the same twins over the
+// parser's output (the S/T reflection control points derived by hand from
+// THE WALK law), inflates the driver's pngidat through Node's zlib, and
+// demands the decoded raster equal the twin's — the whole SVG pipeline
+// cross-checked without sharing a line of rho code.
+
+/**
+ * The JS twin of std/geom's flattening (THE FLATTENING law, operation for
+ * operation so the IEEE doubles land bit-identical): the explicit
+ * right-first segment stack, the chord-distance flatness measure, the
+ * t = 0.5 de Casteljau split. Answers an interleaved [x0, y0, ...] array
+ * including both endpoints.
+ */
+function jsFlattenQuad(p0, p1, p2, tol) {
+  const out = [p0[0], p0[1]];
+  const stack = [[p0, p1, p2]];
+  while (stack.length > 0) {
+    const [a, b, c] = stack.pop();
+    const vx = c[0] - a[0], vy = c[1] - a[1];
+    const len2 = vx * vx + vy * vy;
+    let d;
+    if (len2 === 0) {
+      const dx = b[0] - a[0], dy = b[1] - a[1];
+      d = Math.sqrt(dx * dx + dy * dy);
+    } else {
+      const cross = vx * (b[1] - a[1]) - vy * (b[0] - a[0]);
+      d = Math.abs(cross) / Math.sqrt(len2);
+    }
+    if (d <= tol) {
+      out.push(c[0], c[1]);
+    } else {
+      const ab = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+      const bc = [(b[0] + c[0]) / 2, (b[1] + c[1]) / 2];
+      const m = [(ab[0] + bc[0]) / 2, (ab[1] + bc[1]) / 2];
+      stack.push([m, bc, c], [a, ab, m]);
+    }
+  }
+  return out;
+}
+
+/** The cubic twin, the same law with the two-interior-point measure. */
+function jsFlattenCubic(p0, p1, p2, p3, tol) {
+  const out = [p0[0], p0[1]];
+  const stack = [[p0, p1, p2, p3]];
+  const chordDist = (px, py, a, c) => {
+    const vx = c[0] - a[0], vy = c[1] - a[1];
+    const len2 = vx * vx + vy * vy;
+    if (len2 === 0) {
+      const dx = px - a[0], dy = py - a[1];
+      return Math.sqrt(dx * dx + dy * dy);
+    }
+    const cross = vx * (py - a[1]) - vy * (px - a[0]);
+    return Math.abs(cross) / Math.sqrt(len2);
+  };
+  while (stack.length > 0) {
+    const [a, b, c, d3] = stack.pop();
+    const dd = Math.max(chordDist(b[0], b[1], a, d3), chordDist(c[0], c[1], a, d3));
+    if (dd <= tol) {
+      out.push(d3[0], d3[1]);
+    } else {
+      const ab = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+      const bc = [(b[0] + c[0]) / 2, (b[1] + c[1]) / 2];
+      const cd = [(c[0] + d3[0]) / 2, (c[1] + d3[1]) / 2];
+      const abc = [(ab[0] + bc[0]) / 2, (ab[1] + bc[1]) / 2];
+      const bcd = [(bc[0] + cd[0]) / 2, (bc[1] + cd[1]) / 2];
+      const m = [(abc[0] + bcd[0]) / 2, (abc[1] + bcd[1]) / 2];
+      stack.push([m, bcd, cd, d3], [a, ab, abc, m]);
+    }
+  }
+  return out;
+}
+
+/**
+ * The JS twin of THE FILL law: pixel centers at (x + 0.5, y + 0.5), the
+ * half-open vertex rule min(y) <= sy < max(y), crossings sorted (stable,
+ * ties keep edge order), nonzero by winding counter / even-odd by pairs,
+ * spans half-open [xa, xb) at center granularity, colors already clamped.
+ * Answers { painted, pixels } — pixels the full RGB8 raster.
+ */
+function jsFill(w, h, rings, rule, color) {
+  const pixels = new Uint8Array(w * h * 3);
+  const edges = [];
+  for (const ring of rings) {
+    const n = ring.length / 2;
+    if (n < 3) continue;
+    for (let i = 0; i < n; i++) {
+      const a = i, b = (i + 1) % n;
+      const y0 = ring[a * 2 + 1], y1 = ring[b * 2 + 1];
+      if (y0 !== y1) edges.push([ring[a * 2], y0, ring[b * 2], y1]);
+    }
+  }
+  let painted = 0;
+  for (let y = 0; y < h; y++) {
+    const sy = y + 0.5;
+    const xs = [], dirs = [];
+    for (const [x0, y0, x1, y1] of edges) {
+      const inside = y0 < y1 ? sy >= y0 && sy < y1 : sy >= y1 && sy < y0;
+      if (inside) {
+        const t = (sy - y0) / (y1 - y0);
+        xs.push(x0 + t * (x1 - x0));
+        dirs.push(y1 > y0 ? 1 : -1);
+      }
+    }
+    const order = xs.map((v, i) => i).sort((i, j) => xs[i] - xs[j]);
+    const sx = order.map((i) => xs[i]);
+    const sd = order.map((i) => dirs[i]);
+    const paint = (xa, xb) => {
+      let start = Math.ceil(xa - 0.5);
+      let end = Math.ceil(xb - 0.5) - 1;
+      if (start < 0) start = 0;
+      if (end > w - 1) end = w - 1;
+      for (let x = start; x <= end; x++) {
+        const at = (y * w + x) * 3;
+        pixels[at] = color[0];
+        pixels[at + 1] = color[1];
+        pixels[at + 2] = color[2];
+        painted++;
+      }
+    };
+    if (sx.length >= 2) {
+      if (rule === "nz") {
+        let w2 = 0, span = 0;
+        for (let i = 0; i < sx.length; i++) {
+          const after = w2 + sd[i];
+          if (w2 === 0 && after !== 0) span = sx[i];
+          else if (w2 !== 0 && after === 0) paint(span, sx[i]);
+          w2 = after;
+        }
+      } else {
+        for (let i = 0; i + 1 < sx.length; i += 2) paint(sx[i], sx[i + 1]);
+      }
+    }
+  }
+  return { painted, pixels };
+}
+
+/** The painted byte sum of a twin raster (the driver's imgSum pin). */
+function jsSum(pixels) {
+  let s = 0;
+  for (const v of pixels) s += v;
+  return s;
+}
+
+/** Max distance from the exact curve to each flattened chord (the
+ * tolerance law's independent verification: every chord's whole arc must
+ * sit within tol). Samples the arc finely by its Bernstein form. */
+function jsMaxChordError(kind, pts, tol) {
+  const bez = (ctrl, t) => {
+    const u = 1 - t;
+    if (ctrl.length === 3) {
+      const w0 = u * u, w1 = 2 * u * t, w2 = t * t;
+      return [w0 * ctrl[0][0] + w1 * ctrl[1][0] + w2 * ctrl[2][0], w0 * ctrl[0][1] + w1 * ctrl[1][1] + w2 * ctrl[2][1]];
+    }
+    const w0 = u * u * u, w1 = 3 * u * u * t, w2 = 3 * u * t * t, w3 = t * t * t;
+    return [
+      w0 * ctrl[0][0] + w1 * ctrl[1][0] + w2 * ctrl[2][0] + w3 * ctrl[3][0],
+      w0 * ctrl[0][1] + w1 * ctrl[1][1] + w2 * ctrl[2][1] + w3 * ctrl[3][1],
+    ];
+  };
+  const distToSegment = (px, py, a, b) => {
+    const vx = b[0] - a[0], vy = b[1] - a[1];
+    const len2 = vx * vx + vy * vy;
+    if (len2 === 0) return Math.hypot(px - a[0], py - a[1]);
+    const t = Math.max(0, Math.min(1, ((px - a[0]) * vx + (py - a[1]) * vy) / len2));
+    return Math.hypot(px - (a[0] + t * vx), py - (a[1] + t * vy));
+  };
+  const n = pts.length / 2;
+  let maxErr = 0;
+  // Walk consecutive chord pairs alongside the curve parameter: the
+  // polyline's i-th chord corresponds to an arc slice; sampling the WHOLE
+  // curve against each chord over-covers, so per-chord slices ride the
+  // chord's own endpoints projected onto t. Simplest honest bound: sample
+  // the whole curve finely and take, per sample, the distance to its
+  // NEAREST chord — a point on the curve must sit on the polyline within
+  // tol everywhere.
+  for (let s = 0; s <= 4000; s++) {
+    const p = bez(kind, s / 4000);
+    let best = Infinity;
+    for (let i = 0; i + 1 < n; i++) {
+      const d = distToSegment(p[0], p[1], [pts[i * 2], pts[i * 2 + 1]], [pts[(i + 1) * 2], pts[(i + 1) * 2 + 1]]);
+      if (d < best) best = d;
+    }
+    if (best > maxErr) maxErr = best;
+  }
+  return maxErr;
+}
+
+describe("std/geom", () => {
+  it("pins the affines, the evaluators, the flattener, the point test, the clip table, and every fill law", async () => {
+    const out = await driverLines("geom_api.rho");
+    assert.deepEqual(out.split("\n"), [
+      "id 3.5,-2",
+      "tr 7,10",
+      "sc 8,4",
+      "sh 11,4",
+      "rot 0.00000000000000006123233995736766,1",
+      "ct1 10,1",
+      "ct2 0.0000000000000006735557395310443,11",
+      "inv 4,1.5",
+      "invI 9,-4",
+      "sing singular matrix",
+      "infm non-finite matrix field",
+      "q 0,0 2,2 4,0",
+      "c 0,0 5,7.5 10,0",
+      "qbox 0,0,4,4",
+      "pbox 0,0,4,5",
+      "u box=0,0,4,9 in=true out=false",
+      "empty isEmpty=true contains=false",
+      "fq 0,0 1,1.5 2,2 3,1.5 4,0",
+      "fc 9 first=0,0 last=10,0 sum=84.375",
+      "fdeg 2 first=1,1 last=1,1 sum=4",
+      "ftol err tolerance must be positive and finite",
+      "fnan err non-finite control point",
+      "pip true false false false",
+      "pip2 false",
+      "clip-in hit 1,1 5,5",
+      "clip-out miss",
+      "clip-cross hit 0,5 10,5",
+      "clip-diag hit 0,0 10,10",
+      "clip-par miss",
+      "clip-parin hit 1,3 5,3",
+      "clip-pt hit 3,3 3,3",
+      "clip-ptout miss",
+      "clip-empty miss",
+      "clip-nan err non-finite clip input",
+      "tri 6 sum=1530",
+      "rect 4 px00=10,20,30 px20=0,0,0",
+      "bowNz 8 sum=168",
+      "bowEo 8 sum=168",
+      "holeNz 25 sum=675",
+      "holeNzRev 21 sum=567",
+      "holeEo 21 sum=567",
+      "clamp 1 px=0,255,128",
+      "z fill needs a non-empty image",
+      "odd odd-length point run",
+      "nan non-finite coordinate",
+      "det 16=16 bytes=true",
+      "",
+    ]);
+    // The rotation line recomputed: std/math's sin/cos agree with the
+    // host libm to 1 ulp on this domain, and the compose order law lands
+    // (1,0) on (10,1) and (0,11) — pinned numerically.
+    const rotLine = out.split("\n").find((l) => l.startsWith("rot "));
+    const [rx, ry] = rotLine.slice(4).split(",").map(toNum);
+    assert.ok(Math.abs(rx - Math.cos(Math.PI / 2)) < 1e-9, "rot x");
+    assert.ok(Math.abs(ry - Math.sin(Math.PI / 2)) < 1e-9, "rot y");
+    // The flatten twins: bit-identical point runs, then the tolerance law
+    // verified against the EXACT curve (every curve point within tol of
+    // the polyline).
+    const fq = jsFlattenQuad([0, 0], [2, 4], [4, 0], 0.5);
+    assert.deepEqual(fq, [0, 0, 1, 1.5, 2, 2, 3, 1.5, 4, 0], "quad flatten twin");
+    assert.equal(jsMaxChordError([[0, 0], [2, 4], [4, 0]], fq, 0.5) <= 0.5, true, "quad chord tolerance");
+    const fc = jsFlattenCubic([0, 0], [0, 10], [10, 10], [10, 0], 0.25);
+    assert.equal(fc.length / 2, 9, "cubic flatten count");
+    assert.equal(fc[0], 0, "cubic start x exact");
+    assert.equal(fc[1], 0, "cubic start y exact");
+    assert.equal(fc[fc.length - 2], 10, "cubic end x exact");
+    assert.equal(fc[fc.length - 1], 0, "cubic end y exact");
+    const fcSum = fc.reduce((a, v) => a + v, 0);
+    assert.ok(Math.abs(fcSum - 84.375) < 1e-9, "cubic flatten sum");
+    assert.equal(jsMaxChordError([[0, 0], [0, 10], [10, 10], [10, 0]], fc, 0.25) <= 0.25, true, "cubic chord tolerance");
+    // The fill twins: every coverage count and byte sum above recomputed
+    // from THE FILL law, independent of rho's code.
+    const col = [255, 0, 0];
+    const tri = jsFill(6, 6, [[1, 1, 4, 1, 4, 4]], "nz", col);
+    assert.equal(tri.painted, 6, "triangle coverage");
+    assert.equal(jsSum(tri.pixels), 1530, "triangle sum");
+    const rect = jsFill(4, 4, [[0.5, 0.5, 2.5, 0.5, 2.5, 2.5, 0.5, 2.5]], "nz", [10, 20, 30]);
+    assert.equal(rect.painted, 4, "seam rectangle coverage");
+    assert.deepEqual(
+      [rect.pixels[0], rect.pixels[1], rect.pixels[2], rect.pixels[24], rect.pixels[25], rect.pixels[26]],
+      [10, 20, 30, 0, 0, 0],
+      "seam rectangle pixels",
+    );
+    const bow = [0, 0, 4, 4, 4, 0, 0, 4];
+    assert.equal(jsFill(5, 5, [bow], "nz", [7, 7, 7]).painted, 8, "bowtie nonzero");
+    assert.equal(jsFill(5, 5, [bow], "eo", [7, 7, 7]).painted, 8, "bowtie evenodd");
+    const outer = [0, 0, 5, 0, 5, 5, 0, 5];
+    const inner = [2, 2, 4, 2, 4, 4, 2, 4];
+    const innerRev = [2, 2, 2, 4, 4, 4, 4, 2];
+    assert.equal(jsFill(5, 5, [outer, inner], "nz", [9, 9, 9]).painted, 25, "hole nonzero same winding");
+    assert.equal(jsSum(jsFill(5, 5, [outer, inner], "nz", [9, 9, 9]).pixels), 675);
+    assert.equal(jsFill(5, 5, [outer, innerRev], "nz", [9, 9, 9]).painted, 21, "hole nonzero reversed");
+    assert.equal(jsFill(5, 5, [outer, inner], "eo", [9, 9, 9]).painted, 21, "hole evenodd");
+  });
+});
+
+describe("std/svg", () => {
+  it("pins the subset walk, the grammar, the reflections, the refusals, and the round trip through Node's zlib", async () => {
+    const out = await driverLines("svg_api.rho");
+    const lines = out.split("\n");
+    const idatLine = lines.find((l) => l.startsWith("pngidat="));
+    assert.ok(idatLine, "driver printed the pngidat line");
+    assert.deepEqual(lines, [
+      "triM 6 sum=1680",
+      "triRel 6 sum=1680",
+      "triImp 6 sum=1680",
+      "squareHV 9 sum=2520",
+      "grammar rings=1 first=1,-2 last=4,4 pts=3",
+      "grammarFill 3 sum=840",
+      "sWalk rings=1 first=0,5 last=20,5 pts=17",
+      "sFill 102 sum=28560",
+      "tWalk rings=1 first=0,4 last=20,4 pts=17",
+      "tFill 65 sum=18200",
+      "scaled 21 sum=5880",
+      "holeNz 25 sum=7000",
+      "holeNzRev 21 sum=5880",
+      "holeEo 21 sum=5880",
+      "emptyD 0 sum=0",
+      "eArc err unsupported command A@6",
+      "eArcLow err unsupported command a@6",
+      "eX err unsupported command X@0",
+      "eSemi err unexpected character ;@0",
+      "eShort err missing number@9",
+      "eAfterZ err unexpected character 5@8",
+      "eExp err bad number exponent@3",
+      "eDot err bad number@2",
+      "eDotEnd err bad number@3",
+      "ePlus err bad number@8",
+      "eHuge err non-finite number@8",
+      "eTail err missing number@13",
+      "eCshort err missing number@11",
+      "eTol err tolerance must be positive and finite@0",
+      "eImg fill needs a non-empty image@0",
+      "untouched before=0 after=0",
+      `rt 6 same=true png=81 sum32=4093700691 rastersum=1680`,
+      idatLine, // pngidat=<base64> (asserted against the twin below)
+      "",
+    ]);
+    const col = [200, 20, 60];
+    // The triangle three ways: one twin covers all three spellings.
+    const triTwin = jsFill(6, 6, [[1, 1, 4, 1, 4, 4]], "nz", col);
+    assert.equal(triTwin.painted, 6);
+    assert.equal(jsSum(triTwin.pixels), 1680);
+    // The implicit-separator path: M(1,-2), L(3.5,0.5), L(4,4) — the
+    // grammar reads exactly these three points.
+    const gramTwin = jsFill(8, 8, [[1, -2, 3.5, 0.5, 4, 4]], "nz", col);
+    assert.equal(gramTwin.painted, 3);
+    assert.equal(jsSum(gramTwin.pixels), 840);
+    // The S walk: the smooth segment's first control is the previous
+    // cubic's second control reflected through the joint (2*(10,0) -
+    // (10,10)), then transformed by translate(0,5); the twin flattens both
+    // segments at the same tolerance and demands rho's 17 points.
+    const s1 = jsFlattenCubic([0, 0], [0, 10], [10, 10], [10, 0], 0.25).map((v, i) => (i % 2 === 1 ? v + 5 : v));
+    const s2 = jsFlattenCubic([10, 0], [10, -10], [20, -10], [20, 0], 0.25).map((v, i) => (i % 2 === 1 ? v + 5 : v));
+    const sRing = [...s1, ...s2.slice(2)];
+    assert.equal(sRing.length / 2, 17, "S walk point count");
+    assert.equal(sRing[0], 0, "S walk start x");
+    assert.equal(sRing[1], 5, "S walk start y");
+    const sLast = sRing.slice(-2);
+    assert.deepEqual(sLast, [20, 5], "S walk end");
+    const sTwin = jsFill(24, 12, [sRing], "nz", col);
+    assert.equal(sTwin.painted, 102, "S fill coverage");
+    assert.equal(jsSum(sTwin.pixels), 28560);
+    // The T walk: the reflected quad control is 2*(10,4) - (5,-6).
+    const t1 = jsFlattenQuad([0, 4], [5, -6], [10, 4], 0.25);
+    const t2 = jsFlattenQuad([10, 4], [15, 14], [20, 4], 0.25);
+    const tRing = [...t1, ...t2.slice(2)];
+    assert.equal(tRing.length / 2, 17, "T walk point count");
+    const tTwin = jsFill(24, 12, [tRing], "nz", col);
+    assert.equal(tTwin.painted, 65, "T fill coverage");
+    assert.equal(jsSum(tTwin.pixels), 18200);
+    // The scale(2,2) transform: the triangle's points double, the flatten
+    // is a device-space pass (a straight-edged triangle flattens to
+    // itself).
+    const xTwin = jsFill(10, 10, [[2, 2, 8, 2, 8, 8]], "nz", col);
+    assert.equal(xTwin.painted, 21, "scaled coverage");
+    assert.equal(jsSum(xTwin.pixels), 5880);
+    // The hole law through the parser: same winding keeps the fill,
+    // reversed cuts it, even-odd cuts it.
+    const outer = [0, 0, 5, 0, 5, 5, 0, 5];
+    const inner = [2, 2, 4, 2, 4, 4, 2, 4];
+    const innerRev = [2, 2, 2, 4, 4, 4, 4, 2];
+    assert.equal(jsFill(5, 5, [outer, inner], "nz", col).painted, 25);
+    assert.equal(jsSum(jsFill(5, 5, [outer, inner], "nz", col).pixels), 7000);
+    assert.equal(jsFill(5, 5, [outer, innerRev], "nz", col).painted, 21);
+    assert.equal(jsFill(5, 5, [outer, inner], "eo", col).painted, 21);
+    // THE ROUND TRIP: Node's zlib inflates rho's IDAT to exactly the twin
+    // raster of the triangle fill (the filtered raster, one None filter
+    // byte per row), the length and FNV pin the PNG's own bytes.
+    const idat = Buffer.from(idatLine.slice(8), "base64");
+    const raw = zlib.inflateSync(idat);
+    const expected = Buffer.alloc(6 * (6 * 3 + 1));
+    // The twin raster, row by row from jsFill.
+    let at2 = 0;
+    for (let y = 0; y < 6; y++) {
+      expected[at2++] = 0;
+      for (let x = 0; x < 6; x++) {
+        const p = (y * 6 + x) * 3;
+        expected[at2++] = triTwin.pixels[p];
+        expected[at2++] = triTwin.pixels[p + 1];
+        expected[at2++] = triTwin.pixels[p + 2];
+      }
+    }
+    assert.ok(raw.equals(expected), "rho's IDAT inflates to the twin raster");
+  });
+});
+
 describe("std/audio", () => {
   it("pins the mix clip law, the fade endpoints, the resample law, the phase law, the echo taps, and every error path", async () => {
     const out = await driverLines("audio_api.rho");

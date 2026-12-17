@@ -31,8 +31,8 @@ const STD_BASE = new URL("./std/", import.meta.url);
  */
 export const STD_UNITS: ReadonlyArray<string> = [
   "audio", "base64", "bigint", "bench", "bits", "bitset", "bytesio", "checked", "clock", "case", "csv",
-  "deque", "dsp", "fmt", "hash", "hex", "image", "inflate", "ini", "json", "math", "nn", "omap",
-  "parse", "pqueue", "props", "random", "simd", "sort", "test", "text", "time", "video", "wav",
+  "deque", "dsp", "fmt", "geom", "hash", "hex", "image", "inflate", "ini", "json", "math", "nn", "omap",
+  "parse", "pqueue", "props", "random", "simd", "sort", "svg", "test", "text", "time", "video", "wav",
 ];
 
 /** Levenshtein distance, small strings only: the suggestion search's metric. */

@@ -1746,6 +1746,73 @@ fn main() -> i32 {
   0
 }
 `, "", 0],
+  // std/svg's pipeline claim: a six-cubic heart path walked by the d
+  // parser through std/geom's flatteners and scanline fill onto a std/image
+  // canvas, the PNG round trip bit-exact, and the painted count equal to
+  // the red-pixel recount — every allocation through the whole
+  // parser -> flatten -> fill -> encode -> decode churn released by main's
+  // end (the zero-live-objects law below).
+  ["svg/heart-pipeline-leakfree", "STDDEP " + `import "std/geom";
+import "std/image";
+import "std/svg";
+
+fn main() -> i32 {
+  let w = 56;
+  let h = 50;
+  let canvas = image::newImage(w, h);
+  match geom::fillPolygon(
+    canvas,
+    [0.0, 0.0, w as f64, 0.0, w as f64, h as f64, 0.0, h as f64],
+    geom::FillRule::Nonzero,
+    18,
+    24,
+    48,
+  ) {
+    Result::Ok(n) => {
+      if n != w * h { return 1; }
+    }
+    Result::Err(_) => {
+      return 2;
+    }
+  }
+  let pen = svg::SvgFill {
+    transform: geom::matCompose(geom::matTranslate(3.0, 4.0), geom::matScale(2.0, 2.0)),
+    rule: geom::FillRule::Nonzero,
+    tol: 0.25,
+    r: 215,
+    g: 25,
+    b: 55,
+  };
+  let heart = "M 12 21 C 6 15.5 0 11.5 0 6.5 C 0 2.5 3 0 6 0 C 8.2 0 10.5 1.2 12 3.6 C 13.5 1.2 15.8 0 18 0 C 21 0 24 2.5 24 6.5 C 24 11.5 18 15.5 12 21 Z";
+  let painted = match svg::fillPath(canvas, heart, pen) {
+    Result::Ok(n) => n,
+    Result::Err(_) => 0,
+  };
+  if painted == 0 {
+    return 3;
+  }
+  let png = image::encodePng(canvas);
+  match image::decodePng(png) {
+    Result::Ok(back) => {
+      if !image::pixelsEqual(back, canvas) { return 4; }
+    }
+    Result::Err(_) => {
+      return 5;
+    }
+  }
+  let mut red = 0;
+  let mut p = 0;
+  while p < w * h {
+    let at = p * 3;
+    if canvas.pixels[at] == 215 && canvas.pixels[at + 1] == 25 && canvas.pixels[at + 2] == 55 {
+      red += 1;
+    }
+    p += 1;
+  }
+  if red != painted { return 6; }
+  painted
+}
+`, "", 1360],
   // std/case: the simple-mapping tables against spec pairs the probe
   // states inline (the UnicodeData field-12/13 pairs for a spread of
   // Latin-1, Latin Extended, Greek and Cyrillic characters), the

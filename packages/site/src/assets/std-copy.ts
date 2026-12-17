@@ -14,7 +14,7 @@ export const STD_COPY: Copy = {
   en: {
     "std.title": "rho — the standard library",
     "std.meta":
-      "The rho standard library: 34 units of production rho under std/, from json and csv to math, sort, text and hash — included only when a program uses them.",
+      "The rho standard library: 36 units of production rho under std/, from json and csv to math, sort, text and hash — included only when a program uses them.",
     "std.eyebrow": "The standard library",
     "std.head": "The standard library, <em>in rho itself</em>",
     "std.lede":
@@ -62,6 +62,8 @@ export const STD_COPY: Copy = {
     "std.unit.deque": "double-ended queue as a ring buffer over an Array, written in rho.",
     "std.unit.dsp": "audio analysis and processing over Array[f64], written in rho on top of std/math's trigonometry.",
     "std.unit.fmt": "the formatting facility: width, precision, alignment, sign control, radix and zero padding, written in rho.",
+    "std.unit.geom": "2D vector geometry over f64: affine transforms, bezier curves and boxes, adaptive flattening, and a scanline polygon fill onto a std/image Image, written in rho.",
+    "std.unit.svg": "the fill half of SVG path data: the `d` attribute subset walked into std/geom rings and rasterized onto a std/image Image, written in rho.",
     "std.unit.hash": "FNV-1a (32/64 bit), CRC-32, Adler-32 and XXH64, written in rho.",
     "std.unit.hex": "hexadecimal encoding and decoding for `Bytes`, written in rho.",
     "std.unit.image": "PNG (decode + encode) and PPM (P6) reading, plus the basic pixel operations, written in rho.",
@@ -88,11 +90,11 @@ export const STD_COPY: Copy = {
   zh: {
     "std.title": "rho — 标准库",
     "std.meta":
-      "rho 标准库：std/ 之下 34 个用 rho 写成的生产级单元，从 json、csv 到 math、sort、text、hash——只被用到时才会进入模块。",
+      "rho 标准库：std/ 之下 36 个用 rho 写成的生产级单元，从 json、csv 到 math、sort、text、hash——只被用到时才会进入模块。",
     "std.eyebrow": "标准库",
     "std.head": "标准库，<em>用 rho 自己写成</em>",
     "std.lede":
-      "<code>std/</code> 之下有 34 个生产级的 rho 单元——解析、编解码、数值、文本、容器、测试——每一个都用 rho 写成，并经过和你的程序完全相同的编译流水线。每个单元都有自己的生成参考页；那里的内容不靠手工维护。",
+      "<code>std/</code> 之下有 36 个生产级的 rho 单元——解析、编解码、数值、文本、容器、测试——每一个都用 rho 写成，并经过和你的程序完全相同的编译流水线。每个单元都有自己的生成参考页；那里的内容不靠手工维护。",
     "std.try.cta": "先运行几个单元 ↓",
     "std.reference.cta": "单元一览 ↓",
 
@@ -136,6 +138,8 @@ export const STD_COPY: Copy = {
     "std.unit.deque": "以 Array 上的环形缓冲实现的双端队列，用 rho 写成。",
     "std.unit.dsp": "架在 std/math 三角函数之上的音频分析与处理，用 rho 写成。",
     "std.unit.fmt": "格式化设施：宽度、精度、对齐、符号控制、进制与补零，用 rho 写成。",
+    "std.unit.geom": "f64 之上的二维矢量几何：仿射变换、贝塞尔曲线与包围盒、自适应展平，以及扫描线多边形填充到 std/image 图像上，用 rho 写成。",
+    "std.unit.svg": "SVG 路径数据的填充半边：`d` 属性子集走进 std/geom 的环，再扫描线光栅化到 std/image 图像上，用 rho 写成。",
     "std.unit.hash": "FNV-1a（32/64 位）、CRC-32、Adler-32 与 XXH64，用 rho 写成。",
     "std.unit.hex": "面向 `Bytes` 的十六进制编码与解码，用 rho 写成。",
     "std.unit.image": "PNG（解码+编码）与 PPM（P6）读取，加上基础像素运算，用 rho 写成。",

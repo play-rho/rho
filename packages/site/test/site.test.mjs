@@ -158,8 +158,9 @@ describe("built website", () => {
       // eight unexampled std units) and 62-extern-clock (the first
       // example carrying its own extern declarations); all nine are
       // plain rho programs, so all nine link. 62 -> 63: the video writer's
-      // example (63-video-write) joins the gallery.
-      "examples/index.html": 63,
+      // example (63-video-write) joins the gallery. 63 -> 64: the SVG
+      // heart (64-heart-svg) joins it.
+      "examples/index.html": 64,
       "interop/index.html": 3,
     };
 
@@ -1052,8 +1053,8 @@ describe("built website", () => {
     // One section per std unit plus the builtins section, and a toc chip each.
     const units = [
       "audio", "base64", "bigint", "bench", "bits", "bitset", "bytesio", "checked", "clock", "case", "csv",
-      "deque", "dsp", "fmt", "hash", "hex", "image", "inflate", "ini", "json", "math", "nn", "omap",
-      "parse", "pqueue", "props", "random", "simd", "sort", "test", "text", "time", "video", "wav",
+      "deque", "dsp", "fmt", "geom", "hash", "hex", "image", "inflate", "ini", "json", "math", "nn", "omap",
+      "parse", "pqueue", "props", "random", "simd", "sort", "svg", "test", "text", "time", "video", "wav",
     ];
     assert.equal(
       [...html.matchAll(/<section class="std-unit" id="u-([a-z0-9]+)">/g)].map((m) => m[1]).sort().join(","),
@@ -1451,7 +1452,8 @@ describe("built website", () => {
     // visit); the sum is what the whole reference costs to publish, and
     // each unit's ceiling is what one visit pays for it. 281.66 total
     // measured on the merged tree; nn is the heaviest at 22.74, then text
-    // 18.74, inflate 18.65, json 18.52, math 17.75. (Tripwire ceilings,
+    // 18.74, inflate 18.65, json 18.52, math 17.75. 312.49 with geom
+    // (15.8) and svg (9.3) joining the reference. (Tripwire ceilings,
     // not goals — see the byte-law note at the top of this block.)
     const unitChunks = new Map();
     let unitChunkTotal = 0;
@@ -1467,7 +1469,7 @@ describe("built website", () => {
       assert.ok(unitChunks.has(unit), `no route chunk for the std/${unit} unit`);
     }
     assert.ok(
-      unitChunkTotal < 300,
+      unitChunkTotal < 320,
       `the std unit chunks grew past their budget (${unitChunkTotal.toFixed(2)})`,
     );
     for (const [unit, ceiling] of [
@@ -1883,7 +1885,7 @@ describe("website in a real browser", () => {
       const cards = await page.evaluate(
         "[...document.querySelectorAll('.std-units-index .std-unit-card')].map((a) => [a.getAttribute('href'), a.querySelector('.std-unit-card-name')?.textContent])",
       );
-      assert.equal(cards.length, 34, "one card per std unit");
+      assert.equal(cards.length, 36, "one card per std unit");
       const jsonCard = cards.find(([, name]) => name === "json");
       assert.equal(jsonCard?.[0], "json/", "a unit card links the unit's own page relatively");
       await page.click(".lang-btn[data-lang-choice='zh']");
@@ -1897,14 +1899,14 @@ describe("website in a real browser", () => {
       const zhTaglines = await page.evaluate(
         "[...document.querySelectorAll('[data-std-unit]')].map((node) => node.textContent)",
       );
-      assert.equal(zhTaglines.length, 34, "every unit card shows a tagline");
+      assert.equal(zhTaglines.length, 36, "every unit card shows a tagline");
       for (const tagline of zhTaglines) {
         assert.match(tagline, /\p{Script=Han}/u, `a unit tagline stayed English: ${tagline}`);
       }
       // The page's own prose swaps too.
       assert.match(
         await page.evaluate("document.querySelector('.page-head .lede').textContent"),
-        /34 个/,
+        /36 个/,
         "the std page lede does not read Chinese",
       );
       await page.click(".lang-btn[data-lang-choice='en']");
@@ -2025,7 +2027,7 @@ describe("website in a real browser", () => {
       // tables.
       assert.equal(
         await page.evaluate("document.querySelectorAll('section.std-unit').length"),
-        35,
+        37,
         "the api page carries one section per unit plus builtins",
       );
       await page.click(".lang-btn[data-lang-choice='zh']");
@@ -2072,7 +2074,7 @@ describe("website in a real browser", () => {
       const sourceLinks = await page.evaluate(
         "[...document.querySelectorAll('a.std-source')].map((a) => [a.getAttribute('href'), a.textContent])",
       );
-      assert.equal(sourceLinks.length, 34, "one unit-page link per unit section (builtins ships none)");
+      assert.equal(sourceLinks.length, 36, "one unit-page link per unit section (builtins ships none)");
       assert.ok(
         sourceLinks.every(([href]) => /^\.\.\/std\/[a-z0-9]+\/$/.test(href)),
         "each unit section links its own generated page relatively",
@@ -2284,6 +2286,7 @@ describe("website in a real browser", () => {
       assert.match(zhRegion, /发布门系统落地/, "the release-gates entry renders in Chinese");
       assert.match(zhRegion, /列设置之舞消失/, "the fmt-spec idiom entry renders in Chinese");
       assert.match(zhRegion, /边界上的 i64 是 bigint/, "the i64-boundary entry renders in Chinese");
+      assert.match(zhRegion, /向量几何与诚实的 SVG 路径填充/, "the geom+svg entry renders in Chinese");
       assert.match(zhRegion, /if let PATTERN = EXPR/, "the sugar rows render in Chinese");
       assert.match(zhRegion, /std\/video 写出 y4m/, "the y4m-writer entry renders in Chinese");
       assert.match(zhRegion, /std\/case/, "the std/case entry renders in Chinese");
@@ -2308,6 +2311,7 @@ describe("website in a real browser", () => {
         "the English body is restored (the lead entry as of the datalayout design landing)",
       );
       const enRegion = await page.evaluate("document.querySelector('.release').textContent");
+      assert.match(enRegion, /std\/geom \+ std\/svg: vector geometry/, "the geom+svg entry is restored");
       assert.match(enRegion, /W0206, the direct/, "the cycle-lint entry is restored");
       // Same rendered-text spelling as the zh pin above: the ticks render
       // into <code> and do not reach textContent.

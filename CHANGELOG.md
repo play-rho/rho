@@ -195,6 +195,55 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   arrays ride `BigInt64Array` and plain `bigint[]`, the extern direction
   is proven both ways, and the negatives (a `number` argument, a
   number-returning extern host) are tsc errors.
+- **std/geom + std/svg: vector geometry and an honest SVG path fill** —
+  the standard library gains the 2D vector foundations and the renderer
+  built on them, in pure rho. `std/geom` carries the affine transforms
+  (the SVG `matrix(a b c d e f)` shape: identity/translate/scale/shear/
+  rotate in radians, `matCompose` with the applies-inner-first law, exact
+  algebraic `matInvert` refusing exactly-singular determinants — no
+  epsilon thresholds), the bezier evaluators (`quadAt`, `cubicAt` in
+  Bernstein form, so t = 0 and t = 1 return the endpoints bit-exactly),
+  control-hull bounding boxes (tight polylines get exact boxes; curve
+  extremes mean solving the derivative and are not claimed), adaptive
+  flattening (`flattenQuad`/`flattenCubic` walk each curve into chords
+  provably within the tolerance — an explicit f64 segment stack, no
+  recursion, no per-segment objects, pre-sized from the control polygon's
+  length), Liang-Barsky line clipping against a box, the even-odd point
+  test, and the scanline polygon fill: pixel centers at (x + 0.5, y +
+  0.5), the half-open vertex rule that makes every closed ring's
+  crossings watertight, nonzero and even-odd winding rules over one ring
+  or a multi-ring `Poly` (holes compose; rings never bridge), in-place
+  painting onto a std/image `Image` with the painted-pixel count as the
+  answer. The seam is a documented law, not a surprise: spans are
+  half-open [xa, xb) in center coordinates, so the rectangle
+  (0.5, 0.5)-(2.5, 2.5) paints exactly the 2x2 block at (0, 0). Numbers
+  are f64 throughout (std/image's coordinate style); every function that
+  loops over coordinates refuses non-finite input up front (a NaN
+  comparison is false and a flatness loop fed one would never terminate),
+  the evaluators stay pure arithmetic, and nothing traps. `std/svg` is
+  the renderer on top, honestly scoped: the `d`-attribute subset M L H V
+  C S Q T Z with the relative twins, the SVG number grammar including the
+  implicit separators ("M1-2", "0.5.5", exponents), M's implicit
+  linetos, and the S/T reflection law — geometry lives in user space
+  while the path walks (the reflections must) and crosses the caller's
+  `Mat2d` on its way into the ring, so the flattening tolerance is a
+  device-space tolerance. NO <text>, no gradients, no arcs, no stroking,
+  no transform attribute — anything outside the subset parses as a
+  pointed `SvgErr` (`Unsupported` names the letter, `Malformed` names
+  the character, `errPos` the index in `d`), never a guessed shape, and
+  the path walk completes entirely before one pixel moves, so a refused
+  path never half-paints. Pinned by two new drivers (std/tests/
+  geom_api.rho, svg_api.rho) asserted line-by-line in tools/std.test.mjs
+  against independent JS twins — operation-for-operation flatteners
+  (bit-identical IEEE doubles) whose output is then verified against the
+  EXACT curve, a fill twin recomputing every coverage count and pixel
+  sum, and Node's zlib inflating the driver's IDAT to the twin raster —
+  the hole-law pins (same winding keeps the fill, reversed cuts it,
+  even-odd cuts it) caught a real ring-closure bug before it shipped,
+  examples/64-heart-svg.rho renders a six-cubic heart and prints its own
+  ASCII mask with the coverage counts, and a fifth claimcheck probe pins
+  the whole parser -> flatten -> fill -> encode -> decode pipeline
+  leak-free. New units at 1.0.0.
 - **std/video writes y4m** — the raw-video container now writes as well as
   reads. `video::write(spec, frames)` emits exactly one canonical stream:
   the header line `YUV4MPEG2 W H F Ip C` in ffmpeg's own parameter order
