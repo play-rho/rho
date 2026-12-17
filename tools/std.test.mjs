@@ -13,7 +13,7 @@
 //    leave zero live heap objects.
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import zlib from "node:zlib";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -23,6 +23,16 @@ import {
   instantiateRho,
   rhoClockGroupFor,
 } from "../packages/compiler/dist/src/index.js";
+import { buildFont, fontSpec, toBase64 } from "./mkfont.mjs";
+import {
+  advance as oracleAdvance,
+  codepointForGlyph,
+  firstKernPair,
+  glyphIndex,
+  glyphPathById as oraclePath,
+  kernValue,
+  parseFace,
+} from "./fontoracle.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const stdDir = join(root, "std");
@@ -7357,4 +7367,196 @@ describe("std/clock + std/bench", () => {
     assert.ok(seconds > 1577836800n, `wall seconds below the 2020 floor: ${seconds}`);
     assert.equal(instance.exports.__rho_live_objects(), 0);
   });
+});
+
+// ------------------------------------------------------------ std/font --
+
+// rho's float text (shortest digits, never an exponent — the compiler's
+// fmt_float law). The JS shortest form agrees digit for digit except in
+// exponent territory, which the expansion below unwinds; font-unit
+// values (integers and dyadic fractions) never need it, but composites
+// under tiny F2Dot14 scales could.
+function rhoFloat(v) {
+  if (Object.is(v, -0)) return "-0";
+  let s = String(v);
+  if (!s.includes("e")) return s;
+  const m = s.match(/^(-?)(\d+\.?\d*)e([+-])(\d+)$/);
+  const digits = m[2].replace(".", "");
+  const dotAt = m[2].indexOf(".");
+  const frac = dotAt < 0 ? 0 : m[2].length - dotAt - 1;
+  const exp = Number(m[4]) * (m[3] === "+" ? 1 : -1) - frac;
+  const body = exp >= 0 ? digits + "0".repeat(exp) : "0." + "0".repeat(-exp - 1) + digits;
+  return m[1] + body;
+}
+
+// The font fixture's segment records as one text run (the driver's
+// segLine spelling).
+function segsText(segs) {
+  return segs.map((q) => q.join(",")).join(" ");
+}
+
+// The real fonts the local machine pins std/font against. The files are
+// Apple system fonts and are NOT committed; a machine without one skips
+// its leg and CI stays green — on a stock macOS host every leg runs and
+// pins against the independent oracle below.
+const REAL_FONTS = [
+  {
+    path: "/System/Library/Fonts/Supplemental/Arial Narrow.ttf",
+    note: "short loca, format 4 cmap, format 0 kern",
+    cps: [65, 97, 103, 233, 8721],
+    kern: true,
+  },
+  {
+    path: "/System/Library/Fonts/Geneva.ttf",
+    note: "long loca, format 12 cmap, no kern",
+    cps: [65, 97, 103, 233, 8721],
+    kern: false,
+  },
+];
+
+// The rho driver a real-font leg runs: the font embedded as base64, the
+// face header, the 16px metrics, an optional kern line (the first kern
+// pair's codepoints plus a surely-unmapped pair), and one line per
+// probed codepoint (advance, segment count, ring count, the coordinate
+// checksum summed in the driver's order).
+function realFontDriver(b64, cps, withKern) {
+  const probes = cps.map((cp) => `  probe(face, ${cp});`).join("\n");
+  const kernFn = withKern
+    ? '\n\nfn kernLine(face: font::Face) -> string {\n  "kern ${font::kern(face, 32, 36)} miss=${font::kern(face, 129300, 129301)}"\n}'
+    : "";
+  const kernCall = withKern ? '\n  println(kernLine(face));' : "";
+  return (
+    'import "../font.rho";\nimport "../base64.rho";\n\nfn main() -> i32 {\n' +
+    '  match base64::decode("' + b64 + '") {\n' +
+    "    Result::Err(e) => {\n" +
+    '      println("b64 err ${e.msg}");\n      return 1;\n    },\n' +
+    "    Result::Ok(data) => {\n" +
+    "      match font::faceNew(data) {\n" +
+    "        Result::Err(e) => {\n" +
+    '          println("face err ${font::errMsg(e)}");\n          return 1;\n    },\n' +
+    "        Result::Ok(face) => {\n" +
+    '          println("face glyphs=${face.numGlyphs} upem=${face.unitsPerEm} asc=${face.ascender} desc=${face.descender} gap=${face.lineGap}");\n' +
+    "          let m = font::metrics(face, 16.0);\n" +
+    '          println("m16 asc=${m.asc} desc=${m.desc} adv=${m.adv}");' +
+    kernCall + "\n" + probes + "\n" +
+    "        },\n      }\n    },\n  }\n  0\n}\n\n" +
+    "fn probe(face: font::Face, cp: i32) {\n" +
+    "  match font::glyphPath(face, cp) {\n" +
+    "    Result::Err(e) => {\n" +
+    '      println("cp=${cp} err ${font::errMsg(e)}");\n' +
+    "    },\n" +
+    "    Result::Ok(p) => {\n" +
+    "      let mut sum = 0.0;\n" +
+    "      let mut i = 0;\n" +
+    "      while i < p.segs.len() {\n" +
+    "        sum += p.segs[i];\n" +
+    "        i += 1;\n" +
+    "      }\n" +
+    '      println("cp=${cp} adv=${font::advance(face, cp)} segs=${font::pathSegCount(p)} rings=${p.ringEnds.len()} sum=${sum}");\n' +
+    "    },\n  }\n}" +
+    kernFn + "\n"
+  );
+}
+
+// The oracle's expected stdout for the same driver (the JS twin).
+function realFontExpected(face, cps, withKern) {
+  const lines = [];
+  lines.push(
+    `face glyphs=${face.numGlyphs} upem=${face.unitsPerEm} asc=${face.ascender} desc=${face.descender} gap=${face.lineGap}`,
+  );
+  const s16 = 16 / face.unitsPerEm;
+  lines.push(
+    `m16 asc=${rhoFloat(face.ascender * s16)} desc=${rhoFloat(face.descender * s16)} adv=${rhoFloat((face.ascender - face.descender + face.lineGap) * s16)}`,
+  );
+  if (withKern) {
+    const pair = firstKernPair(face);
+    const lc = pair ? codepointForGlyph(face, pair[0]) : undefined;
+    const rc = pair ? codepointForGlyph(face, pair[1]) : undefined;
+    const value =
+      pair && lc !== undefined && rc !== undefined ? kernValue(face, pair[0], pair[1]) : 0;
+    lines.push(`kern ${value} miss=0`);
+  }
+  for (const cp of cps) {
+    const gid = glyphIndex(face, cp);
+    if (gid < 0) {
+      lines.push(`cp=${cp} err U+${cp} maps to no glyph in the cmap`);
+      continue;
+    }
+    const p = oraclePath(face, gid);
+    let sum = 0;
+    for (const v of p.segs) sum += v;
+    lines.push(
+      `cp=${cp} adv=${oracleAdvance(face, cp)} segs=${p.segs.length / 6} rings=${p.ringEnds.length} sum=${rhoFloat(sum)}`,
+    );
+  }
+  lines.push("");
+  return lines;
+}
+
+describe("std/font", () => {
+  it("pins the fixture's faces, metrics, advances, kern, outlines, the fill chain and the pointed errors", async () => {
+    const out = await driverLines("font_api.rho");
+    const spec = fontSpec();
+    const scale12 = 12 / spec.unitsPerEm;
+    const scale40 = 40 / spec.unitsPerEm;
+    const [pair1, pair2] = spec.kernPairs;
+    assert.deepEqual(out.split("\n"), [
+      `face glyphs=${spec.numGlyphs} upem=${spec.unitsPerEm} asc=${spec.ascender} desc=${spec.descender} gap=${spec.lineGap} longLoca=false`,
+      `m12 asc=${rhoFloat(spec.ascender * scale12)} desc=${rhoFloat(spec.descender * scale12)} adv=${rhoFloat((spec.ascender - spec.descender + spec.lineGap) * scale12)}`,
+      `m40 asc=${rhoFloat(spec.ascender * scale40)} desc=${rhoFloat(spec.descender * scale40)} adv=${rhoFloat((spec.ascender - spec.descender + spec.lineGap) * scale40)}`,
+      `adv A=${spec.advances[1]} B=${spec.advances[2]} C=${spec.advances[3]} z=0 cp0=0`,
+      `kern AB=${pair1[2]} BA=0 CC=${pair2[2]} ZZ=0`,
+      `A segs=${spec.glyphASegments.length} rings=1: ${segsText(spec.glyphASegments)}`,
+      `B segs=${spec.glyphB.segments.length} rings=1: ${segsText(spec.glyphB.segments)}`,
+      `C segs=${spec.glyphCSegments.length} rings=2: ${segsText(spec.glyphCSegments)}`,
+      // The chain's painted count is the fill's own scanline answer; the
+      // recount is the driver's pixel walk, and the probes pin the hole
+      // cut (nonzero rule over opposite windings) and the underside
+      // painted.
+      "fill painted=638 recount=638 body=255,10,10 hole=0,0,0 under=255,10,10",
+      "z err U+90 maps to no glyph in the cmap",
+      "notdef segs=0",
+      "gid99 err glyph 99 lies outside numGlyphs 4",
+      "long longLoca=true",
+      `longA segs=${spec.glyphASegments.length} rings=1: ${segsText(spec.glyphASegments)}`,
+      `longB segs=${spec.glyphB.segments.length} rings=1: ${segsText(spec.glyphB.segments)}`,
+      "f12 adv A=600 z=0 kernAB=-100",
+      `f12A segs=${spec.glyphASegments.length} rings=1: ${segsText(spec.glyphASegments)}`,
+      "f12z err U+90 maps to no glyph in the cmap",
+      "",
+    ]);
+  });
+
+  it("the fixture pin: the driver's embedded base64 is the builder's exact output", () => {
+    const src = readFileSync(join(testsDir, "font_api.rho"), "utf8");
+    const literal = (marker) => {
+      const at = src.indexOf(marker);
+      const start = src.indexOf('"', at) + 1;
+      return src.slice(start, src.indexOf('"', start));
+    };
+    assert.equal(literal("fn fontB64()"), toBase64(buildFont()));
+    assert.equal(literal("fn fontLongB64()"), toBase64(buildFont({ longLoca: true })));
+    assert.equal(literal("fn fontFmt12B64()"), toBase64(buildFont({ cmap: "fmt12" })));
+  });
+
+  for (const font of REAL_FONTS) {
+    it(`real font (${font.note}): parses identically to the JS oracle`, async function () {
+      if (!existsSync(font.path)) {
+        // The system fonts are not committed; a machine without them
+        // skips. On a stock macOS host every leg runs and pins.
+        this.skip();
+      }
+      const bytes = readFileSync(font.path);
+      const face = parseFace(bytes);
+      const pair = firstKernPair(face);
+      const kernOk =
+        font.kern &&
+        pair !== null &&
+        codepointForGlyph(face, pair[0]) !== undefined &&
+        codepointForGlyph(face, pair[1]) !== undefined;
+      const driver = realFontDriver(bytes.toString("base64"), font.cps, kernOk);
+      const out = await runDriver(driver, join(testsDir, "font_real_gen.rho"));
+      assert.deepEqual(out.split("\n"), realFontExpected(face, font.cps, kernOk));
+    });
+  }
 });

@@ -3,6 +3,7 @@
 // Usage: node claimcheck.mjs [filter]
 import { compile, compileProject, generateDeclarations, instantiateRho, readRhoAbi, TRAP_RECORD_ADDR } from "../packages/compiler/dist/src/index.js";
 import { existsSync, readFileSync } from "node:fs";
+import { buildFont, toBase64 } from "../tools/mkfont.mjs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 const claimDir = fileURLToPath(new URL(".", import.meta.url));
@@ -2069,6 +2070,100 @@ fn main() -> i32 {
   // states inline (the UnicodeData field-12/13 pairs for a spread of
   // Latin-1, Latin Extended, Greek and Cyrillic characters), the
   // documented pass-throughs, and the leak law over a mapped string.
+  // std/font — the showcase chain the capability survey asked for: the
+  // builder-built fixture (tools/mkfont.mjs, ground truth) parses, the
+  // 'C' glyph's outline (two rings, the hole) walks through
+  // pathPolyT's flatten-under-transform, fillRings paints it onto a
+  // std/image canvas (the nonzero rule cuts the counter), every painted
+  // pixel recounts, the probes pin the hole and the body, and the
+  // metrics/advance/kern surface answers its pinned numbers — every
+  // allocation through the whole parse -> flatten -> fill churn
+  // released by main's end (the zero-live-objects law below).
+  ["font/parse-flatten-fill-leakfree", "STDDEP " + `import "std/font";
+import "std/geom";
+import "std/image";
+import "std/base64";
+
+fn main() -> i32 {
+  match base64::decode("${toBase64(buildFont())}") {
+    Result::Err(_) => {
+      return 1;
+    },
+    Result::Ok(data) => {
+      match font::faceNew(data) {
+        Result::Err(_) => {
+          return 2;
+        },
+        Result::Ok(face) => {
+          if face.numGlyphs != 4 || face.unitsPerEm != 1000 {
+            return 3;
+          }
+          let m = font::metrics(face, 12.0);
+          if m.asc != 9.6 || m.desc != -2.4 {
+            return 4;
+          }
+          if font::advance(face, 66) != 800.0 || font::advance(face, 90) != 0.0 {
+            return 5;
+          }
+          if font::kern(face, 65, 66) != -100.0 || font::kern(face, 66, 65) != 0.0 {
+            return 6;
+          }
+          match font::glyphPath(face, 67) {
+            Result::Err(_) => {
+              return 7;
+            },
+            Result::Ok(p) => {
+              let toCanvas = geom::matCompose(geom::matTranslate(0.0, 50.0), geom::matScale(0.1, -0.1));
+              match font::pathPolyT(p, toCanvas, 0.25) {
+                Result::Err(_) => {
+                  return 8;
+                },
+                Result::Ok(poly) => {
+                  let canvas = image::newImage(60, 56);
+                  match geom::fillRings(canvas, poly, geom::FillRule::Nonzero, 255, 10, 10) {
+                    Result::Err(_) => {
+                      return 9;
+                    },
+                    Result::Ok(painted) => {
+                      if painted != 638 {
+                        return 10;
+                      }
+                      let mut count = 0;
+                      let mut i = 0;
+                      while i < canvas.pixels.len() {
+                        if canvas.pixels[i] == 255 && canvas.pixels[i + 1] == 10 && canvas.pixels[i + 2] == 10 {
+                          count += 1;
+                        }
+                        i += 3;
+                      }
+                      if count != painted {
+                        return 11;
+                      }
+                      if probe(canvas, 12, 48) != 1 || probe(canvas, 30, 38) != 0 || probe(canvas, 30, 49) != 1 {
+                        return 12;
+                      }
+                      return 0;
+                    },
+                  }
+                },
+              }
+            },
+          }
+        },
+      }
+    },
+  }
+}
+
+// One pixel painted? 1 or 0 — the hole-and-body probes.
+fn probe(img: image::Image, x: i32, y: i32) -> i32 {
+  let at = (y * img.width + x) * 3;
+  if img.pixels[at] == 255 && img.pixels[at + 1] == 10 && img.pixels[at + 2] == 10 {
+    return 1;
+  }
+  0
+}
+`, "", 0],
   ["case/simple-pairs-leakfree", "STDDEP " + `import "std/case";
 import "std/text";
 
