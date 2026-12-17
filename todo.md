@@ -447,14 +447,81 @@ Exit criteria:
 
 ### Buffers and data layout
 
+Ship order for the designed trio below (2026-12-17): value types first (least
+new machinery — structs exist end to end; the group-local representation and
+the parameter-ABI expansion it builds are what the other two reuse), fixed-size
+arrays second (reuse the inline field layout, add the syntax and the
+compile-time index law), slices third (the new checker state and the access
+story). The full sketches live in spec/overview.md §2 as
+designed-not-yet-shipped subsections; the row notes carry the laws. All
+three rows are design-ready and none is landed — nothing below compiles
+today. Out of scope for 0.1.x, left to named follow-ups or their own rows:
+returns of value structs and slices, V128-typed fields, `[T; 0]` and
+heap-typed fixed-array elements, inline enums, packed layout, bounds elision
+over slice receivers, bulk fill/copy over slice windows, SIMD windows over
+slices, and scope-end un-move.
+
 - [ ] **Slices.** Borrowed views over arrays and byte buffers: sub-ranges at no cost, cheap
   passing, and bounds checks hoisted per slice. Safety through the existing move rules, not
   through a borrow checker (decision in section 14).
+  *(designed 2026-12-17, not landed — sketch: `xs[start..end]` over `Array[T]`/`Bytes` yields `Slice[T]`, a pure
+  three-i32 value (owner, start, len) that never lives on the heap — the V128 placement refusal
+  extends to it, plus one new refusal: a slice is never a function's return type (a callee's owner
+  dies at return); parameters are allowed, the caller's owner outlives the call by construction.
+  Validity is the move law, not a borrow checker: slicing a binding moves it (the checker's moved
+  machinery reused; every later use of `xs` is a compile error) while the binding keeps its owned
+  reference until scope end — rc-insert sees an ordinary owned slot dropped once at scope end, so
+  `verifyRcBalance` and the leak check change nothing and the object cannot die under the view.
+  The outlives law is one scope comparison at creation (source scope contains the slice's), which
+  makes per-iteration slices of an outer binding legal — the kernel idiom is one root slice before
+  the loop and slice-of-slice per row. Bounds law adopts the SIMD window precedent: same kind-1
+  trap record (`emitWindowBoundsCheck`), `0 <= start <= end <= len`, trap NOT clamp (`std/sort`'s
+  clamping `slice` keeps its law — it copies). Element access `s[i]` = the slice's own check (the
+  assert lowering's `if` + `__rho_trap` shape) + the existing `*_unchecked` runtime helpers over
+  `(owner, start + i)` — no new IR shapes, no new runtime functions; writes need no `mut`; slices
+  view live memory (growth transparent, pre-existing aliases' writes visible, the mutable-collection
+  aliasing law). `for v in s` rides the ordinary index-loop lowering; `getUnchecked`/`setUnchecked`
+  carry their present meaning. Named follow-ups, honest: first slice keeps per-access checks
+  everywhere but the explicit hatch — bounds elision over slice receivers, bulk fill/copy over
+  slice windows (the helpers' runtime offsets already exist), SIMD windows over slices, and
+  scope-end un-move (v1 moves to end of function like today's moved law). Ship third; reuses the
+  value lane's group-local representation.)*
 - [ ] **Fixed-size arrays.** Inline, unboxed, with a compile-time length: the basis for
   vectors, matrices and ring buffers.
+  *(designed 2026-12-17, not landed — sketch: `[T; N]` in every type position (the `[` that leads an expression
+  stays the array literal; type position is unambiguous), N a positive integer literal, `[T; 0]`
+  refused in the first slice; element law: T non-heap only in the first slice (`[string; 4]` waits
+  for the disposal walk to learn per-element loops — refused, naming the element). Layout: N
+  consecutive locals as a binding, N inline words as a field — `layoutStructFields` already
+  computes per-field sizes and offsets. Value law: pure copy semantics, whole and bitwise — the
+  move law does not apply because it exists for shared aggregates and a fixed array shares
+  nothing. The checker's central rule: `a[i]` takes a compile-time integer literal in `0..N` —
+  out of range is a TYPE error (reserved family E0215), never a runtime trap; a non-literal index
+  is a type error naming `for v in arr` (unrolled element iteration) and `Array`/slices as the
+  indexed carriers. `[a, b, c]` under a `[T; N]` expectation builds one (count must equal N,
+  elements unify as array literals' do); `arr.toArray()` converts to a fresh `Array[T]` (one
+  allocation, bounds-proven unchecked stores). Refused placements mirror the value-struct list
+  (closure captures, collection elements, enum payloads, export/extern boundary). No new IR
+  shapes, no new runtime functions. Ship second; reuses the value lane's group-local
+  representation and inline field layout.)*
 - [ ] **Value types.** Small structs of scalars — a pixel, a point, a complex number —
   stored inline and copied, without heap allocation or reference counting.
   *(partial — `V128` is a pure inline 16-byte value (never on the heap), the first unboxed non-scalar; small structs still live on the heap.)*
+  *(designed 2026-12-17, not landed — sketch: `value struct Name { ... }`, a leading modifier on the struct
+  declaration; eligibility = every field's type non-heap (scalars, other value structs, later
+  `[T; N]` over those), checked at the declaration AND at every generic instantiation
+  (`value struct Wrap[T]` at a heap T is refused at that instantiation, naming the field); V128
+  keeps its present field refusal until field layout admits 16-byte fields. Lowering changes one
+  thing: the literal skips its `allocStruct` — fields land in consecutive wasm locals, every copy
+  (assignment, argument, method receiver) is their plain copy — so the RC pass has nothing to
+  balance, the disposal walk never sees one, the leak check counts nothing new, and deterministic
+  destruction is trivially scope-end (nothing to destroy). First slice allows locals, `let mut`
+  field writes, inline fields of containing objects, parameters (each field becomes one wasm
+  parameter — instantiations are monomorphic) and method receivers; refuses returns (single-result
+  wasm ABI — returning would re-box), closure captures, `dyn`, collection elements, enum payloads,
+  `weak` and the boundaries, each naming the carrier (reserved family E0214). Ship first — the
+  only new machinery is the modifier, the eligibility check, the literal/method lowering, and the
+  group-local representation + parameter-ABI expansion the other two rows reuse.)*
 - [ ] **Inline enums.** `Option` and `Result` over scalars, and small enums, without heap
   allocation.
 - [ ] **Packed layout.** Control over field layout so a struct matches a file, wire or GPU
@@ -1037,7 +1104,9 @@ every entry is already registered above; this list only orders it.
    re-take lands the honest record (§11).
 2. Compute operators — §5: bit utilities (rotate, popcount, leading/trailing zeros,
    byte swap, bit fields), unsigned and narrow integers, and the data-layout trio
-   (slices, fixed-size arrays, value types) — the codec and protocol basis.
+   (slices, fixed-size arrays, value types) — the codec and protocol basis
+   (designed 2026-12-17: the trio's sketches are registered in §5 and
+   spec/overview.md §2; ship order value types → fixed-size arrays → slices).
 3. Editor — §11's inlay hints and semantic highlighting, and §10's linter warnings
    (discarded results, real-time allocation, reference cycles, float equality).
 4. Release gates — §10's npm publication (the pack gate is green; publishing awaits

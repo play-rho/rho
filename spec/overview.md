@@ -274,6 +274,145 @@ serial chain broken into groups advanced by the ring constants — every result
 bit-identical to the reference, and a shape the analysis cannot prove keeps its
 checks.
 
+### Value types: `value struct` (designed, not yet shipped)
+
+*Designed 2026-12-17; nothing in this section compiles today. The work is
+registered in the todo table's "Buffers and data layout" rows; this section is
+the design the implementation lanes are held to.*
+
+A `value struct Name { ... }` is a user struct stored inline — no heap
+allocation, no RC header, no drop-stack entry — the recorded decision "Inline:
+it is what makes pixel and vector work competitive" carried into a type rule.
+The grammar is one leading modifier on today's struct declaration — `value`
+before `struct`, fields and methods spelled exactly as today — so there is no
+new declaration form to learn. The eligibility law: every field's type must
+itself be non-heap — `i32`, `i64`, `f32`, `f64`, `bool`, `byte`, `char`,
+another value struct, and (once fixed arrays land) `[T; N]` over those —
+checked at the declaration and again at
+every generic instantiation (a `value struct Wrap[T]` instantiated at a heap
+`T` is refused at that instantiation, naming the field). `V128` keeps its
+present refusal inside struct fields until field layout admits 16-byte fields;
+that extension is registered, not assumed.
+
+Lowering changes exactly one thing: the struct literal does not emit its
+allocation — the fields land in consecutive wasm locals (one per scalar field),
+and every copy (assignment, argument, method receiver) is those scalars' plain
+copies, the law the IR's non-heap load/copy pair already states. The RC pass
+has nothing to balance (non-heap slots follow the scalar path today), the
+disposal walk never sees one, and the leak check counts nothing new: a value
+struct cannot leak because it is never born on the heap. Deterministic
+destruction is trivially scope-end — there is nothing to destroy.
+
+Allowed placements in the first slice: locals, `let mut` field writes (the
+same surface heap structs have), inline fields of containing objects, rho
+function parameters (each field becomes one wasm parameter — instantiations
+are monomorphic, so the expansion stays local to the signature), and method
+receivers (`self` copies field-wise). Refused, each with a pointed diagnostic
+naming the carrier and the workaround: function returns (the wasm ABI is
+single-result today; returning would box the value straight back onto the
+heap), closure captures, `dyn Trait` boxing, `Array`/`Map`/`Set` elements,
+enum payloads, `weak`, and the export/extern boundary. Reserved diagnostic
+family: E0214 (the next unallocated checker code under the allocation policy).
+Out of scope for 0.1.x, each named follow-up rather than a commitment:
+lifting the return refusal (a multi-result wasm ABI change), `V128` fields
+(awaiting field layout's 16-byte admission), and inline enums (their own
+row in the same todo list).
+
+### Fixed-size arrays: `[T; N]` (designed, not yet shipped)
+
+*Designed 2026-12-17; nothing in this section compiles today.*
+
+`[T; N]` is an inline, unboxed sequence of exactly `N` elements — the basis
+for vectors, matrices and ring buffers. Grammar: `[T; N]` is legal in every
+type position — the `[` that leads an expression stays the array literal, so
+the two never collide — with `N` a positive integer literal. Element law:
+`T` non-heap only in the first slice (`[string; 4]` waits for the disposal
+walk to learn per-element loops and is refused until then, naming the
+element). Layout: `N` consecutive
+locals as a binding; as a field, `N` inline words inside the containing object
+— the field layout machinery already computes per-field sizes and offsets.
+Value law: pure copy semantics, whole and bitwise — the move law does not
+apply, because it exists for shared aggregates and a fixed array shares
+nothing.
+
+The checker's central rule: indexing is `a[i]` with `i` a compile-time integer
+literal in `0..N`. An index outside that range is a TYPE error — reserved
+family E0215 — never a runtime trap; a non-literal index is a type error too,
+naming `for v in arr` (element iteration, lowered as an unrolled loop binding
+each element in turn) and `Array`/slices as the indexed carriers. A
+fixed-array literal is today's array literal spelling under a `[T; N]`
+expectation: the element count must equal `N`, and the element types unify the
+way array literals' do. `arr.toArray()` converts to a fresh `Array[T]` (one
+allocation, bounds-proven unchecked stores). Refused placements mirror the
+value-struct list (closure captures, collection elements, enum payloads, the
+boundaries); `[T; 0]` is refused in the first slice. No new IR shapes and no
+new runtime functions: locals, the existing field load/store pair, and the
+existing array-allocation path carry all of it. Out of scope for 0.1.x: the
+refused placements above stay refused for the whole 0.1.x line, and so do
+heap-typed elements (the disposal walk's per-element loop is the named
+prerequisite) and `[T; 0]` — a length the layout can represent but the first
+slice has no use for.
+
+### Slices (designed, not yet shipped)
+
+*Designed 2026-12-17; nothing in this section compiles today.*
+
+A slice is a borrowing view over an `Array[T]` or `Bytes` region:
+`xs[start..end]` yields a `Slice[T]` (a slice of `Bytes` is `Slice[byte]`) at
+no per-element cost and no allocation. The representation is three `i32`
+locals — (owner, start, len) — a pure value that never lives on the heap, so
+the V128 placement refusal extends to it almost verbatim, with one addition:
+a slice may not be a function's return type (a callee's owner dies at return;
+reserved family E0216 names the law). Parameters are allowed — the caller's
+owner outlives the call by construction. The surface is the minimum the
+representation supports: creation, `len()` (the slice's own length — the
+element check below spells it `s.len`), element access, re-slicing, and
+`for v in s`.
+
+Safety is move-based, per the recorded decision "Move-based, using the
+existing move rules" — not a borrow checker. Slicing a binding moves it:
+`let s = xs[a..b];` silences `xs` for every later use (reads included —
+`xs.push`, reassignment and re-slicing through `xs` are compile errors, the
+moved-binding machinery reused), while the binding keeps holding its owned
+reference: rc-insert still sees an ordinary owned slot and drops it exactly
+once at scope end, so the reference count cannot reach zero while `s` lives
+and the balance checker needs zero changes. The outlives law is one scope
+comparison at creation — the source's scope must contain the slice's — which
+makes per-iteration slices of an outer binding legal. The kernel idiom is one
+root slice before the loop and slice-of-slice per row: `s[a..b]` re-slices a
+slice, and every word involved is a scalar.
+
+The bounds law adopts the SIMD window's: creation traps with the kind-1
+record (index = start, length = the source's length, the site's offset — the
+same record the element check and the window check fill) unless
+`0 <= start <= end <= len`. It does NOT clamp: a view with silently moved
+bounds would view a different region than spelled (the clamping `slice` in
+`std/sort` keeps its law — it copies). Element access `s[i]` / `s[i] = v`
+performs the slice's own check (`0 <= i < s.len`, same kind-1 record) and then
+reads or writes through the existing `*_unchecked` runtime helpers over
+`(owner, start + i)` — no new runtime functions and no new IR shapes: the
+check is the `if`-plus-trap shape the assert builtins already lower to.
+Writes need no `mut` (an index write mutates the viewed object, as today's
+`a[i] = v` does), and a slice views LIVE memory: growth is transparent
+(accesses re-read the data pointer each time), and mutation through another
+alias made before the slice is visible — the documented mutable-collection
+aliasing law. The `getUnchecked`/`setUnchecked` spellings exist on slices
+with their present meaning: they skip the slice's own check and nothing else.
+
+What does not change, and what waits: the pass inventory is untouched in the
+first slice — bounds elision keys on named helper calls, so slice accesses
+keep their checks (elision learning slice receivers is named follow-up), the
+pre-sizing pass never meets a slice (it fills fresh arrays by push), and the
+bulk fill/copy recognitions refuse slice-store loops silently (their
+flat-body law rejects the check region; fill/copy over a slice window using
+the helpers' runtime offsets is named follow-up). `for v in s` rides the
+ordinary index-loop lowering. The honest cost statement: the first slice ships
+with per-access checks everywhere except the explicit `*Unchecked` hatch;
+closing that gap for proven loops is follow-up work with its own tests. All
+of that — elision over slice receivers, bulk operations over slice windows,
+SIMD windows over slices, scope-end un-move — is out of scope for 0.1.x:
+named follow-ups, not commitments.
+
 ## 3. Statements, expressions and patterns
 
 - Declarations: `let`, `let mut`, and assignment with `=`, `+=`, `-=`, `*=`, `/=`, `%=`,
