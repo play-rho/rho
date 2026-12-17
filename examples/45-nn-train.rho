@@ -102,8 +102,7 @@ fn main() -> i32 {
   });
   let h = nn::sigmoid(nn::dense(x, w1, b1.data).unwrapOr(mat(1, 1, [0.0])));
   let probs = nn::softmax(nn::dense(h, w2, b2.data).unwrapOr(mat(1, 1, [0.0])));
-  let mut col = fmt::spec();
-  col.prec = 4;
+  let col = fmt::Spec { prec: 4, ..fmt::spec() };
   println(
     "loss ${fmt::f64(losses.0 as f64, col)} -> ${fmt::f64(losses.1 as f64, col)} over 800 epochs",
   );

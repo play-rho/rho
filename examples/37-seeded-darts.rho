@@ -40,13 +40,10 @@ fn main() -> i32 {
   let mut state = random::xoshiro256new(seed);
 
   // Columns: the sample count right-aligned, the hits, the estimate.
-  let mut nCol = fmt::spec();
-  nCol.width = 8;
-  nCol.left = true;
-  let mut hitCol = fmt::spec();
-  hitCol.width = 8;
-  let mut piCol = fmt::spec();
-  piCol.prec = 4;
+  // Each is one immutable binding over `fmt::spec()`'s defaults.
+  let nCol = fmt::Spec { width: 8, left: true, ..fmt::spec() };
+  let hitCol = fmt::Spec { width: 8, ..fmt::spec() };
+  let piCol = fmt::Spec { prec: 4, ..fmt::spec() };
 
   println("seed   : ${seed}");
   println("darts     in-crop  pi");

@@ -120,7 +120,11 @@ order keeps the scalar loop, and everything else is deterministic run for run.
   (nominal identity, not a conversion), the listed inits evaluate first in written
   order and override, and every unlisted field copies field-wise from the base,
   which is read, never consumed (a heap field copies the way `base.field` reads
-  do). `P { ..base }` with no listed fields is the plain field-wise copy.
+  do). `P { ..base }` with no listed fields is the plain field-wise copy. The
+  base may be any expression, a call included — an API whose knobs carry
+  defaults hands them over as a function result for the literal to override,
+  so one immutable literal (`Spec { prec: 3, ..spec() }`) names exactly the
+  knobs it departs from.
 - `enum Name { Variant(T, U), Empty }`: a variant carries zero, one or several payloads.
   Enums can be generic (`enum Tree[T]`) and recursive.
 - Tuples `(T1, T2, ...)`: anonymous fixed-size products with at least two elements.
