@@ -2503,6 +2503,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **The playground fills the viewport** — the page's layout becomes a
+  full-height app frame (one CSS block scoped by `body:has(.pg-main)`):
+  the document never scrolls on the playground route, the editor takes
+  the remaining height with a 140px floor and the panels scroll
+  internally, the phone breakpoint keeps one viewport tall with a single
+  internal scroller, browsers without `:has()` keep the page-flow
+  fallback, and every other page is untouched. Geometry-verified zero
+  overflow at desktop light/dark and phone; a live compile+run inside
+  the frame confirms the worker, the time limit and the engine behavior
+  are unchanged.
 - **`Bytes` concatenation refuses with the path named** — the checker's
   diagnostic for `+` and `+=` on `Bytes` operands names the blessed
   spelling instead of the generic numeric-operand wording: "cannot

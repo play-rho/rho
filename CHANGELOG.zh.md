@@ -1817,9 +1817,54 @@
   （f64 的 "-0.00" 挨着 fixed snap 后的 "0.00"）、切点平局先舍远离
   再 snap、无符号零、进位、无截断的 1e21 形式、钳到 27 位的上限、
   裸的特殊值——全程无泄漏。
+- **`showcase/imgkit`——分层矢量设计程序，第二个展示项目，也是落地页的
+  设计画廊** —— 约 3,300 行 rho，分布在七个模块（`color`、`shapes`、
+  `scene`、`paint`、`svgout`、`scenes`、`main`）加三个驱动程序：声明式
+  场景 DSL（`canvas W H`、`layer`、五种封闭形状与开放的 `line`，属性
+  `fill op rule rot scale trans stroke cap join limit`；每一处拒绝都是
+  带位置的 `SceneErr`——短原因、1 起始行号、字符偏移——与 std/parse 和
+  std/svg 同一文化，钉死 16 处），架在 std/geom 的 Mat2d 之上的形状/
+  图层文档模型（度数只在度数存在的那一处转弧度；样式默认值与属性循环
+  经带基的结构更新阅读），合成器（`paint.rho`）把每个形状经 std/geom
+  自己的填充机制光栅化成覆盖蒙版（`fillRings` 按场景的绕行法则；描边
+  的轮廓按非零——描边自己的法则），并经 imgkit 的精确整数 alpha 模型
+  做 source-over 混合（四舍五入量化、`(a*b + 127) / 255` alpha 合成、
+  每通道 `(s*ea + d*(255-ea) + 127) / 255`——不透明笔刷逐位写入自己的
+  颜色，这正是跨渲染法则所依赖的性质），按 SVG 的 objectBoundingBox
+  约定逐像素中心求值的线性渐变，以及一个 SVG 孪生发射器——它的 `d`
+  串经 std/svg 自己的解析器解析回画手光栅化的精确设备点——在不透明
+  设计上与 std/svg 自己的渲染器逐字节一致。这套件得名的法则：同一场景
+  → 同样的 PNG 字节——整条管线不读时钟、不走哈希表——由 demo 入口的
+  渲染两次编码两次重放与管线驱动的 DET 行实时钉住。测试方式与 std
+  单元一致（`tools/imgkit.test.mjs` 把每个驱动编译成真实的多文件
+  工程）：管线驱动的 26 行法则（alpha 向量、变换次序、z 序覆盖与混合、
+  渐变的精确逐像素字节、穿过蒙版机制的绕行法则、椭圆与描边几何、
+  下面的 sweep 修复所恢复的圆头法则、跨渲染与确定性布尔量）外加
+  16 处带位置的拒绝；每个设计的黄金校验和行（PNG 字节 + crc32 +
+  xxh64 + SVG 孪生的尺寸/校验和）；站点驱动程序 `@@name WxH` 标记的
+  base64 PNG 与黄金互查；demo 入口端到端；编译两次同一 wasm 的钉；
+  每个 `.rho` 文件格式器干净；每次运行无泄漏
+  （`__rho_live_objects() == 0`）。落地页新增设计段：构建期把站点
+  驱动程序经真实多文件管线编译并运行，把四张设计以 data URI 嵌入，
+  走 `@math` 所用的同一标记法则（未展开或手工添加的
+  `<!-- @imgkit-cards -->` 标记会让构建失败），每张 PNG 的文件头
+  在出厂前与自己的标记核对。路上发现并修复：std/geom 的圆头线帽
+  把弧扫进了反方向、啃进了笔画（见修复）。
+- 三条 claimcheck 探针经真实管线钉住这个展示项目：`imgkit/pipeline-law`
+  （管线驱动程序的标准输出，含拒绝）、`imgkit/golden-png-bytes`
+  （四张设计的校验和行）与 `imgkit/site-art-no-leak`（@@ 标记的
+  base64 PNG，各自无泄漏）——claimcheck 运行器的 `SHOWCASE` 装载器
+  从 mathpaper 模块推广到任意展示模块（`SHOWCASE <module> <driver>`），
+  展示项目的探针从此与 mathpaper 的注册方式相同。
 
 ### 变更
 
+- **playground 占满整个视口**——页面布局变成全高应用框架（一个由
+  `body:has(.pg-main)` 限定作用域的 CSS 块）：playground 路由上文档
+  永不滚动，编辑器以 140px 为下限拿走剩余高度、各面板内部滚动，手机
+  断点保持单视口高、只有一个内部滚动器，不支持 `:has()` 的浏览器保留
+  页面流回退，其他页面一概不动。几何验证桌面明暗与手机零溢出；框架
+  内一次真实编译+运行确认 worker、时限与引擎行为不变。
 - **`Bytes` 拼接以点名路径的方式拒绝**——检查器对 `Bytes` 操作数上 `+` 与
   `+=` 的诊断报出受祝福的拼写，而非泛泛的数字操作数措辞："cannot concatenate
   two 'Bytes' values with '+'; append into one buffer with std/bytesio's
@@ -2831,6 +2876,19 @@
   （`tools/twin-drift.test.mjs`）让两个签名打印器对 std 的每个顶层 fn
   保持逐字节相等，并让编译器的 `offsetToLineCol` 在 CRLF、星平面、
   文档末尾与空语料上与服务器本地 `lineColAt` 恒等。
+- **std/geom 的圆头线帽啃进了笔画。** `capEmit` 的 Round 分支把半圆盘
+  弧从行走左法线经 BACKWARD 方向扫起（`a0 + pi*t/k`），所以圆头帽不是
+  在末端外添一个半圆盘，而是在带子上啃掉一个半圆盘的口——SVG 自己的
+  定义是帽为沿行进方向外凸的半圆盘。一条 3px 圆头线刷出了 50 个像素
+  中心，而它的 butt 孪生刷出 54 个；圆头帽必须严格覆盖多于 butt。
+  从没有任何测试在 OPEN 路径上行使过 Round 帽（example 67 的圆头是
+  封闭环，帽不适用），这就是这个 bug 能在描边落地时存活的原因；
+  imgkit 展示项目的带子与帽的钉抓住了它——带子丢了列而且帽什么都没
+  添，一次暴露。修复把弧改为 `a0 - pi*t/k`，沿段的行进方向扫起，法则
+  写在注释里（std/geom.rho 的 `capEmit`），JS 孪生同步更新
+  （`tools/std.test.mjs` 的 `jsCapEmit`），std 轮廓钉重落（末端帽的
+  弧如今在段末端 +x 处，起点帽在起点 -x 处），claimcheck 的
+  svg/arc-stroke 钉从 1782 移到 1790——正是帽赢得的那八个像素中心。
 
 ## [0.1.0] - 2026-12-11
 
