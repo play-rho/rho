@@ -66,6 +66,26 @@ fn flLine(r: Result[Array[f64], geom::GeomErr]) -> string {
   }
 }
 
+// A stroke outline's whole point run (the JS twin compares vertex for
+// vertex where the algebra is exact, and by the invariants where std/math's
+// trig sits inside — 1 ulp against the host libm).
+fn runLine(r: Result[geom::Poly, geom::GeomErr]) -> string {
+  match r {
+    Result::Ok(poly) => {
+      let mut line = "rings=${poly.ringEnds.len()}:";
+      let mut i = 0;
+      while i < poly.xy.len() {
+        line = "${line} ${poly.xy[i]},${poly.xy[i + 1]}";
+        i += 2;
+      }
+      line
+    },
+    Result::Err(e) => {
+      "err ${geom::errMsg(e)}"
+    },
+  }
+}
+
 // A clip answer as text: hit plus the (possibly cut) segment.
 fn hitLine(r: Result[geom::LineHit, geom::GeomErr]) -> string {
   match r {
@@ -429,6 +449,136 @@ fn main() -> i32 {
     },
     Result::Err(e) => {
       println("fill-empty err ${geom::errMsg(e)}");
+  // THE STROKE: the offset laws pinned point by point. The straight
+  // segment (1,1)-(4,1) at width 2 is the exact rectangle under every
+  // cap: butt cuts at the ends, square extends by half a width, round
+  // arcs within the tolerance (its chords are verified against the exact
+  // circle on the JS side). The L (1,1)-(4,1)-(4,4) pins the three joins:
+  // the miter tip at distance h*sqrt(2) on the bisector, the bevel
+  // chord, the round arc's sampled interior. The 120-degree corner pins
+  // the miter-limit law on both sides of the flip (dot = -0.5, ratio
+  // exactly 2: the limit keeps it, one under bevels), a limit below 1
+  // bevels every join, the closed unit square strokes into two opposite
+  // rings, and the zero-length laws land the dot forms. The paint line
+  // runs the outline through the real fill.
+  println("sB ${runLine(geom::strokeOutline([1.0, 1.0, 4.0, 1.0], false, 2.0, geom::LineCap::Butt, geom::LineJoin::Miter, 4.0, 0.25))}");
+  println("sS ${runLine(geom::strokeOutline([1.0, 1.0, 4.0, 1.0], false, 2.0, geom::LineCap::Square, geom::LineJoin::Miter, 4.0, 0.25))}");
+  println("sR ${runLine(geom::strokeOutline([1.0, 1.0, 4.0, 1.0], false, 2.0, geom::LineCap::Round, geom::LineJoin::Miter, 4.0, 0.25))}");
+  println("sM ${runLine(geom::strokeOutline([1.0, 1.0, 4.0, 1.0, 4.0, 4.0], false, 2.0, geom::LineCap::Butt, geom::LineJoin::Miter, 4.0, 0.25))}");
+  println("sV ${runLine(geom::strokeOutline([1.0, 1.0, 4.0, 1.0, 4.0, 4.0], false, 2.0, geom::LineCap::Butt, geom::LineJoin::Bevel, 4.0, 0.25))}");
+  println("sJ ${runLine(geom::strokeOutline([1.0, 1.0, 4.0, 1.0, 4.0, 4.0], false, 2.0, geom::LineCap::Butt, geom::LineJoin::Round, 4.0, 0.25))}");
+  let sq3 = 3.0.sqrt() / 2.0;
+  let flip = [1.0, 1.0, 4.0, 1.0, 2.5, 1.0 + 3.0 * sq3];
+  println("sKeep ${runLine(geom::strokeOutline(flip, false, 2.0, geom::LineCap::Butt, geom::LineJoin::Miter, 2.0, 0.25))}");
+  println("sFlip ${runLine(geom::strokeOutline(flip, false, 2.0, geom::LineCap::Butt, geom::LineJoin::Miter, 1.75, 0.25))}");
+  println("sLow ${runLine(geom::strokeOutline([1.0, 1.0, 4.0, 1.0, 4.0, 4.0], false, 2.0, geom::LineCap::Butt, geom::LineJoin::Miter, 0.5, 0.25))}");
+  println("sRing ${runLine(geom::strokeOutline([1.0, 1.0, 3.0, 1.0, 3.0, 3.0, 1.0, 3.0], true, 1.0, geom::LineCap::Butt, geom::LineJoin::Miter, 4.0, 0.25))}");
+  println("sDotB ${runLine(geom::strokeOutline([2.0, 2.0], false, 2.0, geom::LineCap::Butt, geom::LineJoin::Miter, 4.0, 0.25))}");
+  println("sDotR ${runLine(geom::strokeOutline([2.0, 2.0], false, 2.0, geom::LineCap::Round, geom::LineJoin::Miter, 4.0, 0.25))}");
+  println("sDotS ${runLine(geom::strokeOutline([2.0, 2.0], false, 2.0, geom::LineCap::Square, geom::LineJoin::Miter, 4.0, 0.25))}");
+  println("sZero ${runLine(geom::strokeOutline([1.0, 1.0, 1.0, 1.0, 4.0, 1.0], false, 2.0, geom::LineCap::Butt, geom::LineJoin::Miter, 4.0, 0.25))}");
+  // The empty run strokes nothing under every cap — the no-trap law (a
+  // dot form with no point to sit on would trap on the index).
+  println("sEmpty ${runLine(geom::strokeOutline([], false, 2.0, geom::LineCap::Round, geom::LineJoin::Miter, 4.0, 0.25))}");
+  println("sEmptyS ${runLine(geom::strokeOutline([], false, 2.0, geom::LineCap::Square, geom::LineJoin::Miter, 4.0, 0.25))}");
+  // A closed ring's band paints and its middle does not (the fills' ring
+  // law doing the stroke's work): the painted count is the JS twin's law,
+  // a band pixel reads the stroke color, a hole pixel reads untouched.
+  let imgSR = image::newImage(6, 6);
+  match geom::strokePath(imgSR, [1.0, 1.0, 5.0, 1.0, 5.0, 5.0, 1.0, 5.0], true, 2.0, geom::LineCap::Butt, geom::LineJoin::Miter, 4.0, 0.25, 9, 9, 9) {
+    Result::Ok(n) => {
+      let band = (1 * 6 + 1) * 3;
+      let hole = (3 * 6 + 3) * 3;
+      println("sPaint ${n} band=${imgSR.pixels[band]},${imgSR.pixels[band + 1]},${imgSR.pixels[band + 2]} hole=${imgSR.pixels[hole]},${imgSR.pixels[hole + 1]},${imgSR.pixels[hole + 2]}");
+    },
+    Result::Err(e) => {
+      println("sPaint err ${geom::errMsg(e)}");
+    },
+  }
+  // The refusals: zero-sided image, non-positive width, negative miter
+  // limit, non-finite point, non-positive tolerance.
+  match geom::strokePath(
+    image::newImage(0, 3),
+    [1.0, 1.0, 4.0, 1.0],
+    false,
+    2.0,
+    geom::LineCap::Butt,
+    geom::LineJoin::Miter,
+    4.0,
+    0.25,
+    1,
+    1,
+    1,
+  ) {
+    Result::Ok(_) => {
+      println("sz accepted?!");
+    },
+    Result::Err(e) => {
+      println("sz ${geom::errMsg(e)}");
+    },
+  }
+  match geom::strokeOutline(
+    [1.0, 1.0, 4.0, 1.0],
+    false,
+    0.0,
+    geom::LineCap::Butt,
+    geom::LineJoin::Miter,
+    4.0,
+    0.25,
+  ) {
+    Result::Ok(_) => {
+      println("sw accepted?!");
+    },
+    Result::Err(e) => {
+      println("sw ${geom::errMsg(e)}");
+    },
+  }
+  match geom::strokeOutline(
+    [1.0, 1.0, 4.0, 1.0],
+    false,
+    2.0,
+    geom::LineCap::Butt,
+    geom::LineJoin::Miter,
+    -1.0,
+    0.25,
+  ) {
+    Result::Ok(_) => {
+      println("sm accepted?!");
+    },
+    Result::Err(e) => {
+      println("sm ${geom::errMsg(e)}");
+    },
+  }
+  match geom::strokeOutline(
+    [1.0, 1.0, nan, 1.0],
+    false,
+    2.0,
+    geom::LineCap::Butt,
+    geom::LineJoin::Miter,
+    4.0,
+    0.25,
+  ) {
+    Result::Ok(_) => {
+      println("sn accepted?!");
+    },
+    Result::Err(e) => {
+      println("sn ${geom::errMsg(e)}");
+    },
+  }
+  match geom::strokeOutline(
+    [1.0, 1.0, 4.0, 1.0],
+    false,
+    2.0,
+    geom::LineCap::Butt,
+    geom::LineJoin::Miter,
+    4.0,
+    0.0,
+  ) {
+    Result::Ok(_) => {
+      println("st accepted?!");
+    },
+    Result::Err(e) => {
+      println("st ${geom::errMsg(e)}");
     },
   }
   0

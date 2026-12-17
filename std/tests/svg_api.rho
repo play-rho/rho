@@ -1,15 +1,21 @@
 // std/svg test driver: the d-attribute subset pinned end to end — the
 // command forms (M's implicit linetos, the H/V shorthands, relative
 // twins), the SVG number grammar's implicit separators, the S and T
-// reflection walks, the transform pipeline, the hole law through one path,
-// the positioned refusals (arcs, stray characters, truncated parameter
-// sets, broken exponents, non-finite numbers, argument-level refusals),
-// the nothing-painted-on-refusal law, and the full round trip: path ->
-// filled Image -> encodePng -> decodePng -> same pixels. Every coverage
-// count and byte sum is recomputed on the JS side (tools/std.test.mjs)
-// from an independent twin of the documented pipeline; the IDAT line
-// hands Node's zlib the compressed bytes to inflate against that twin.
-// Zero live objects on exit.
+// reflection walks, the arc law end to end (the flag matrix's four arcs,
+// the radii correction, rotation on an ellipse, the lineto, omission and
+// absolute-value laws, the 0-or-1 flag refusals, the overflow refusal),
+// the transform pipeline, the hole law through one path, the positioned
+// refusals (stray characters, truncated parameter sets, broken exponents,
+// non-finite numbers, argument-level refusals), the
+// nothing-painted-on-refusal law, the stroke surface (device-width bands,
+// the cap forms, a stroked arc, closed versus open subpaths), and the
+// full round trip: path -> filled Image -> encodePng -> decodePng -> same
+// pixels. Every coverage count and byte sum is recomputed on the JS side
+// (tools/std.test.mjs) from an independent twin of the documented
+// pipeline; the arc runs compare within std/math's 1-ulp trig and
+// bit-exactly where no trig sits; the IDAT line hands Node's zlib the
+// compressed bytes to inflate against that twin. Zero live objects on
+// exit.
 import "../base64.rho";
 import "../bytesio.rho";
 import "../geom.rho";
@@ -110,6 +116,26 @@ fn shapeLine(r: Result[geom::Poly, svg::SvgErr]) -> string {
   }
 }
 
+// A parsed path's whole point run (the JS twin compares vertex for
+// vertex — bit-exactly where no trig sits, within std/math's 1-ulp
+// where it does).
+fn runLine(r: Result[geom::Poly, svg::SvgErr]) -> string {
+  match r {
+    Result::Ok(poly) => {
+      let mut line = "rings=${poly.ringEnds.len()}:";
+      let mut i = 0;
+      while i < poly.xy.len() {
+        line = "${line} ${poly.xy[i]},${poly.xy[i + 1]}";
+        i += 2;
+      }
+      line
+    },
+    Result::Err(e) => {
+      "err ${svg::errMsg(e)}@${svg::errPos(e)}"
+    },
+  }
+}
+
 fn main() -> i32 {
   // The command forms, one triangle three ways — the counts and sums are
   // the JS twin's law (the triangle covers 6 pixel centers, three of them
@@ -194,10 +220,6 @@ fn main() -> i32 {
   let imgE = image::newImage(4, 4);
   fillCase(imgE, "", penI(), "emptyD");
   // The refusal law: one clean positioned error each (THE REFUSAL LAW).
-  println("eArc ${shapeLine(svg::pathPoly("M 1 1 A 2 2 0 0 1 3 3", geom::matIdentity(), 0.25))}");
-  println(
-    "eArcLow ${shapeLine(svg::pathPoly("m 1 1 a 1 1 0 0 1 2 2", geom::matIdentity(), 0.25))}",
-  );
   println("eX ${shapeLine(svg::pathPoly("X 5", geom::matIdentity(), 0.25))}");
   println("eSemi ${shapeLine(svg::pathPoly(";", geom::matIdentity(), 0.25))}");
   println("eShort ${shapeLine(svg::pathPoly("M 1 1 L 2", geom::matIdentity(), 0.25))}");
@@ -212,10 +234,10 @@ fn main() -> i32 {
   println("eTol ${shapeLine(svg::pathPoly("M 1 1 L 2 2", geom::matIdentity(), 0.0))}");
   println("eImg ${errLine(svg::fillPath(image::newImage(0, 3), "M 1 1 L 2 2 Z", penI()))}");
   // Nothing painted on refusal: the same image twice, checksummed around
-  // a refused fill.
+  // a refused fill (an arc flag past 0 or 1 — THE ARC's pointed refusal).
   let imgU = image::newImage(4, 4);
   let before = imgSum(imgU);
-  match svg::fillPath(imgU, "M 1 1 A 1 1 0 0 1 2 2", penI()) {
+  match svg::fillPath(imgU, "M 1 1 A 1 1 0 2 1 2 2", penI()) {
     Result::Ok(_) => {
       println("untouched accepted?!");
     },
@@ -269,5 +291,202 @@ fn main() -> i32 {
   println(
     "underflow ${shapeLine(svg::pathPoly("M 5e-400 1 L 2 1 2 2 Z", geom::matIdentity(), 0.25))}",
   );
+  // THE ARC: the quarter circle's full run, the flag matrix's four arcs
+  // over one chord, the radii correction (radii 1 under a chord of 4
+  // scale up by sqrt(4) = 2 and the semicircle's center lands on the
+  // chord), rotation on a TRUE ellipse (rx=5, ry=3, rot=30 — the
+  // rotation rides the conversion's cosine and sine), the zero-radius
+  // lineto law, the identical-endpoint omission, the negative-radius
+  // absolute value, the flag refusals at their own character and the
+  // overflow refusal at the arc letter. The runs are the JS twin's law
+  // (bit-exact algebra, 1e-9 on the trig).
+  println("arcQ ${runLine(svg::pathPoly("M 1 0 A 1 1 0 0 1 0 1", geom::matIdentity(), 0.01))}");
+  println("arcF11 ${runLine(svg::pathPoly("M 0 0 A 3 3 0 1 1 4 0", geom::matIdentity(), 0.05))}");
+  println("arcF10 ${runLine(svg::pathPoly("M 0 0 A 3 3 0 1 0 4 0", geom::matIdentity(), 0.05))}");
+  println("arcF01 ${runLine(svg::pathPoly("M 0 0 A 3 3 0 0 1 4 0", geom::matIdentity(), 0.05))}");
+  println("arcF00 ${runLine(svg::pathPoly("M 0 0 A 3 3 0 0 0 4 0", geom::matIdentity(), 0.05))}");
+  println("arcCorr ${runLine(svg::pathPoly("M 0 0 A 1 1 0 0 1 4 0", geom::matIdentity(), 0.05))}");
+  println("arcEll ${runLine(svg::pathPoly("M 0 0 A 5 3 30 0 1 4 0", geom::matIdentity(), 0.05))}");
+  println("arcZr ${shapeLine(svg::pathPoly("M 1 1 A 0 5 0 0 1 3 3", geom::matIdentity(), 0.25))}");
+  println(
+    "arcOmit ${shapeLine(svg::pathPoly("M 2 2 A 2 2 0 0 1 2 2", geom::matIdentity(), 0.25))}",
+  );
+  println("arcNeg ${runLine(svg::pathPoly("M 1 0 A -1 1 0 0 1 0 1", geom::matIdentity(), 0.01))}");
+  println("eFlag ${shapeLine(svg::pathPoly("M 1 1 A 2 2 0 2 1 3 3", geom::matIdentity(), 0.25))}");
+  println("eFlag2 ${shapeLine(svg::pathPoly("M 1 1 A 2 2 0 1 7 3 3", geom::matIdentity(), 0.25))}");
+  println(
+    "eFlagTight ${shapeLine(svg::pathPoly("M 1 1 A 2 2 0 112 3 3", geom::matIdentity(), 0.25))}",
+  );
+  println(
+    "eArcInf ${shapeLine(svg::pathPoly("M 0 0 A 1e-300 1e-300 0 0 1 1e308 1e308", geom::matIdentity(), 0.25))}",
+  );
+  // An arc path fills exactly as its flattened ring says: the half-disc
+  // (the corrected radii) over the analytic twin's own raster.
+  let imgAF = image::newImage(8, 6);
+  fillCase(imgAF, "M 0 0 A 1 1 0 0 1 4 0 L 4 3 L 0 3 Z", penI(), "arcFill");
+  // THE STROKE through svg: a straight band, an arc band, the closed
+  // form (joins all around, no caps), the open subpath flags the walk
+  // records, and the stroke recipe's refusals.
+  let imgS1 = image::newImage(8, 6);
+  match svg::strokePath(imgS1, "M 2 2 L 5 2", svg::SvgStroke { transform: geom::matIdentity(), tol: 0.25, width: 2.0, cap: geom::LineCap::Butt, join: geom::LineJoin::Miter, miterLimit: 4.0, r: 10, g: 20, b: 30 }) {
+    Result::Ok(n) => {
+      println("strokeQ ${n} band=${imgS1.pixels[(2 * 8 + 3) * 3]},${imgS1.pixels[(2 * 8 + 3) * 3 + 1]},${imgS1.pixels[(2 * 8 + 3) * 3 + 2]} out=${imgS1.pixels[(4 * 8 + 3) * 3]}");
+    },
+    Result::Err(e) => {
+      println("strokeQ err ${svg::errMsg(e)}@${svg::errPos(e)}");
+    },
+  }
+  match svg::strokePath(
+    image::newImage(120, 120),
+    "M 110 10 A 100 100 0 0 1 10 110",
+    svg::SvgStroke {
+      transform: geom::matIdentity(),
+      tol: 0.25,
+      width: 4.0,
+      cap: geom::LineCap::Butt,
+      join: geom::LineJoin::Miter,
+      miterLimit: 4.0,
+      r: 10,
+      g: 20,
+      b: 30,
+    },
+  ) {
+    Result::Ok(n) => {
+      println("strokeArc ${n}");
+    },
+    Result::Err(e) => {
+      println("strokeArc err ${svg::errMsg(e)}@${svg::errPos(e)}");
+    },
+  }
+  match svg::strokePath(
+    image::newImage(10, 10),
+    "M 2 2 H 8 V 8 H 2 Z",
+    svg::SvgStroke {
+      transform: geom::matIdentity(),
+      tol: 0.25,
+      width: 2.0,
+      cap: geom::LineCap::Butt,
+      join: geom::LineJoin::Miter,
+      miterLimit: 4.0,
+      r: 10,
+      g: 20,
+      b: 30,
+    },
+  ) {
+    Result::Ok(n) => {
+      println("strokeRing ${n}");
+    },
+    Result::Err(e) => {
+      println("strokeRing err ${svg::errMsg(e)}@${svg::errPos(e)}");
+    },
+  }
+  println(
+    "subs ${shapeLine(svg::pathPoly("M 1 0 A 1 1 0 0 1 0 1 Z M 5 5 L 6 6", geom::matIdentity(), 0.25))}",
+  );
+  // Two open subpaths in one stroke: the writes law counts a pixel twice
+  // only when two outlines both cover it — two disjoint bands sum.
+  let imgSub = image::newImage(8, 6);
+  match svg::strokePath(
+    imgSub,
+    "M 2 2 L 5 2 M 2 4 L 5 4",
+    svg::SvgStroke {
+      transform: geom::matIdentity(),
+      tol: 0.25,
+      width: 2.0,
+      cap: geom::LineCap::Butt,
+      join: geom::LineJoin::Miter,
+      miterLimit: 4.0,
+      r: 10,
+      g: 20,
+      b: 30,
+    },
+  ) {
+    Result::Ok(n) => {
+      println("strokeSub ${n}");
+    },
+    Result::Err(e) => {
+      println("strokeSub err ${svg::errMsg(e)}@${svg::errPos(e)}");
+    },
+  }
+  // THE RENDER's no-half-paint law over the stroke surface: the second
+  // subpath's miter tip overflows f64 (ratio2 exactly at the limit 4's
+  // boundary with a near-max width, so the miter keeps and the tip lands
+  // past the representable range) and the whole path refuses before any
+  // pixel moves — the canvas comes back untouched.
+  let imgHP = image::newImage(8, 4);
+  match svg::strokePath(
+    imgHP,
+    "M 2 2 L 5 2 M 0 0 L 100 0 L 99.125 0.4841229182759271",
+    svg::SvgStroke {
+      transform: geom::matIdentity(),
+      tol: 0.25,
+      width: 1.0e308,
+      cap: geom::LineCap::Butt,
+      join: geom::LineJoin::Miter,
+      miterLimit: 4.0,
+      r: 9,
+      g: 9,
+      b: 9,
+    },
+  ) {
+    Result::Ok(_) => {
+      println("hp accepted?!");
+    },
+    Result::Err(e) => {
+      let mut n = 0;
+      let mut i = 0;
+      while i < imgHP.pixels.len() {
+        if imgHP.pixels[i] == 9 {
+          n += 1;
+        }
+        i += 1;
+      }
+      println("hp ${svg::errMsg(e)}@${svg::errPos(e)} painted=${n}");
+    },
+  }
+  match svg::strokePath(
+    image::newImage(4, 4),
+    "M 1 1 L 2 2",
+    svg::SvgStroke {
+      transform: geom::matIdentity(),
+      tol: 0.25,
+      width: 0.0,
+      cap: geom::LineCap::Butt,
+      join: geom::LineJoin::Miter,
+      miterLimit: 4.0,
+      r: 10,
+      g: 20,
+      b: 30,
+    },
+  ) {
+    Result::Ok(_) => {
+      println("sw accepted?!");
+    },
+    Result::Err(e) => {
+      println("sw ${svg::errMsg(e)}@${svg::errPos(e)}");
+    },
+  }
+  match svg::strokePath(
+    image::newImage(4, 4),
+    "M 1 1 L 2 2",
+    svg::SvgStroke {
+      transform: geom::matIdentity(),
+      tol: 0.25,
+      width: 2.0,
+      cap: geom::LineCap::Butt,
+      join: geom::LineJoin::Miter,
+      miterLimit: -1.0,
+      r: 10,
+      g: 20,
+      b: 30,
+    },
+  ) {
+    Result::Ok(_) => {
+      println("sm accepted?!");
+    },
+    Result::Err(e) => {
+      println("sm ${svg::errMsg(e)}@${svg::errPos(e)}");
+    },
+  }
   0
 }

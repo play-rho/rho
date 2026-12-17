@@ -3161,13 +3161,29 @@ footer a:hover {
 
 /* ---------- 17d. The std index cards and the per-unit generated pages ------- */
 
-/* The /std index: one card per unit — name, path, tagline (data-std-unit),
-   counts — each card the link to the unit's own generated page. */
+/* The /std index: the units grouped into themed sections, one card per unit
+   — name, path, tagline (data-std-unit), version, counts — each card the
+   link to the unit's own generated page. */
+.std-unit-group + .std-unit-group {
+  margin-top: 30px;
+}
+
+.std-group-label {
+  margin: 0;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--border);
+  font-size: 0.85rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--faint);
+}
+
 .std-units-index {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 14px;
-  margin-top: 24px;
+  margin-top: 14px;
 }
 
 .std-unit-card {
@@ -3214,6 +3230,11 @@ footer a:hover {
   font-family: var(--mono);
   font-weight: 600;
   color: var(--muted);
+}
+
+.std-unit-card-ver {
+  font-family: var(--mono);
+  color: var(--accent);
 }
 
 /* The /std/<unit> pages: head with the unit's counts, then the sticky
@@ -3270,6 +3291,10 @@ footer a:hover {
   font-size: 0.88rem;
 }
 
+.std-unit-toc .toc-group + .toc-group {
+  margin-top: 10px;
+}
+
 .std-unit-toc a {
   display: flex;
   justify-content: space-between;
@@ -3290,6 +3315,31 @@ footer a:hover {
   font-weight: 600;
   font-size: 0.8rem;
   color: var(--faint);
+}
+
+/* The toc's second level: one link per documented item, so a unit with
+   dozens of functions is still one click deep. Identifiers — not prose —
+   so they stay untranslated. */
+.toc-items {
+  display: grid;
+  gap: 1px;
+  margin: 2px 0 4px;
+  padding-left: 10px;
+  border-left: 1px solid var(--border);
+}
+
+.toc-items a {
+  overflow: hidden;
+  padding: 3px 10px;
+  font-family: var(--mono);
+  font-size: 0.76rem;
+  color: var(--faint);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.toc-items a:hover {
+  color: var(--accent);
 }
 
 .std-unit-body {
@@ -3319,8 +3369,10 @@ footer a:hover {
   font-size: 0.95rem;
 }
 
-/* One documented item: the signature block, the doc comment, the members. */
+/* One documented item: the signature row (the signature block plus its
+   deep-link anchor), the doc comment, the members. */
 .api-item {
+  scroll-margin-top: 84px;
   padding: 14px 0;
 }
 
@@ -3332,7 +3384,14 @@ footer a:hover {
   padding-top: 2px;
 }
 
+.api-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
 .api-sign {
+  flex: 1 1 auto;
   margin: 0;
   padding: 10px 14px;
   border: 1px solid var(--border);
@@ -3345,7 +3404,24 @@ footer a:hover {
 
 .api-sign code {
   font-size: 0.9rem;
+  line-height: 1.6;
   white-space: pre;
+}
+
+/* The deep-link affordance: a quiet `#` that darkens on hover, aligned to
+   the signature's first line. */
+.api-anchor {
+  flex: none;
+  margin-top: 10px;
+  padding: 0 4px;
+  font-family: var(--mono);
+  font-size: 0.95rem;
+  color: var(--faint);
+}
+
+.api-anchor:hover {
+  color: var(--accent);
+  text-decoration: none;
 }
 
 .api-doc {
@@ -3354,6 +3430,11 @@ footer a:hover {
   color: var(--muted);
   font-size: 0.93rem;
   line-height: 1.55;
+}
+
+/* A multi-paragraph doc run keeps its paragraph breaks. */
+.api-doc + .api-doc {
+  margin-top: 8px;
 }
 
 .api-doc code,
@@ -3725,7 +3806,8 @@ footer a:hover {
 }
 
 /* The std index and unit pages at narrow widths: the cards stack, the
-   outline joins the flow above the body (the spec page's move). */
+   outline joins the flow above the body as one horizontal strip of section
+   links (the per-item level is a desktop affordance). */
 @media (max-width: 980px) {
   .std-units-index {
     grid-template-columns: minmax(0, 1fr);
@@ -3742,5 +3824,9 @@ footer a:hover {
     grid-auto-flow: column;
     grid-auto-columns: max-content;
     overflow-x: auto;
+  }
+
+  .toc-items {
+    display: none;
   }
 }

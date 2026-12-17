@@ -227,6 +227,30 @@ for (const page of [...pages, join(DIST, "404.html")]) {
           .slice(0, 240),
       });
     }
+    // One entry per documented item on a std unit's reference page (the
+    // anchored articles prepare.mjs generates per pub fn, type and impl
+    // block): a search for `parseF64` lands on parseF64 itself, its doc
+    // run (or its signature, when the item has no doc) as the snippet.
+    if (route.startsWith("std/") && route !== "std") {
+      for (const match of html.matchAll(
+        /<article class="api-item" id="((?:fn|type|impl)-[^"]+)">([\s\S]*?)<\/article>/g,
+      )) {
+        const [, id, body] = match;
+        const sign = /<pre class="api-sign"><code>([\s\S]*?)<\/code><\/pre>/.exec(body)?.[1] ?? id;
+        const doc = [...body.matchAll(/<p class="api-doc">([\s\S]*?)<\/p>/g)]
+          .map((m) => m[1])
+          .join(" ");
+        const title = id.startsWith("impl-")
+          ? stripTags(sign) // an impl block's heading: `impl Eq for Bitset`
+          : id.slice(id.indexOf("-") + 1);
+        entries.push({
+          t: title,
+          u: `${url}#${id}`,
+          p: label,
+          x: (stripTags(doc) !== "" ? stripTags(doc) : stripTags(sign)).slice(0, 240),
+        });
+      }
+    }
   }
   writeFileSync(join(DIST, "search-index.json"), `${JSON.stringify(entries)}\n`);
 }

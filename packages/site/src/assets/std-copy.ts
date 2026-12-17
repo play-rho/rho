@@ -14,34 +14,43 @@ export const STD_COPY: Copy = {
   en: {
     "std.title": "rho — the standard library",
     "std.meta":
-      "The rho standard library: 37 units of production rho under std/, from json and csv to math, sort, text and hash — included only when a program uses them.",
+      "The rho standard library: production units under std/, from json and csv to math, sort, text and hash — included only when a program uses them.",
     "std.eyebrow": "The standard library",
     "std.head": "The standard library, <em>in rho itself</em>",
     "std.lede":
-      "Thirty-seven units of production rho under <code>std/</code> — parsing, codecs, numbers, text, containers, testing — every one written in rho and compiled through the same pipeline your programs take. Every unit carries its own generated reference page; nothing there is maintained by hand.",
+      "The production units under <code>std/</code> — parsing, codecs, numbers, text, containers, testing — written in rho, compiled through the same pipeline your programs take, each with its own generated reference page.",
     "std.try.cta": "Run a few units ↓",
     "std.reference.cta": "The units ↓",
 
     "std.try.eyebrow": "Try them",
     "std.try.title": "Four units, running here",
     "std.try.lede":
-      "The cards compile against the real unit sources — the same files the units' reference pages are generated from — exactly the way <code>rho</code> resolves an <code>import \"json.rho\";</code> on disk.",
+      "The cards compile against the real unit sources — the files behind the reference pages — the way <code>rho</code> resolves <code>import \"json.rho\";</code> on disk.",
     "std.try.json":
-      "A JSON parser, serializer and structural equality, with positioned errors and the number law JavaScript's own <code>JSON.parse</code> follows. Documents are <code>Bytes</code>, members stay key-sorted, and <code>serialize</code> is canonical: <code>serialize(parse(text))</code> reparses to an equal value.",
+      "A JSON parser, serializer and structural equality with positioned errors and <code>JSON.parse</code>'s number law. Documents are <code>Bytes</code>, members stay key-sorted, <code>serialize(parse(text))</code> reparses to an equal value.",
     "std.try.sort":
-      "A stable merge sort over a caller-supplied <code>less</code> function, plus the ordered-array helpers: binary search bounds, dedup, slices, retain, concat.",
+      "A stable merge sort over a caller-supplied <code>less</code>, plus the ordered-array helpers: binary search bounds, dedup, slices, retain, concat.",
     "std.try.text":
       "String helpers over the language's opaque UTF-8 values: trim, split, join, replace, case mapping, padding, comparisons, and a validating UTF-8 decoder with an incremental feed.",
     "std.try.math":
-      "Floating-point functions written in rho with no wasm intrinsics — faithful ports of the classic fdlibm algorithms, validated against the host libm by seeded grid tests.",
+      "Floating-point functions written in rho with no wasm intrinsics — faithful fdlibm ports, validated against the host libm by seeded grid tests.",
 
     "std.reference.eyebrow": "The units",
     "std.reference.title": "One page per unit",
     "std.reference.lede":
-      "Every unit has its own page, generated from its source at build time by <code>rho doc</code>: the pub functions with their exact signatures and doc comments, the types, the impl blocks and the unit's full source. A unit joins the compiled module only when a program imports it — unused units contribute nothing, which is why the kernel examples stay a few kilobytes.",
+      "One generated page per unit, built by <code>rho doc</code> from its source: signatures with named parameters, doc comments, types, impl blocks, the version, the full source. A unit joins a compiled module only when a program imports it — unused units contribute nothing.",
 
     "std.index.fns": "pub fns",
     "std.index.types": "types",
+
+    "std.group.numbers": "Numbers & math",
+    "std.group.text": "Text & formats",
+    "std.group.codecs": "Codecs & hashing",
+    "std.group.data": "Data structures",
+    "std.group.media": "Graphics & media",
+    "std.group.time": "Time",
+    "std.group.tools": "Tools & testing",
+    "std.group.more": "More",
 
     "std.nofns": "This unit exports no functions to a host; its functions serve other units.",
 
@@ -62,8 +71,8 @@ export const STD_COPY: Copy = {
     "std.unit.deque": "double-ended queue as a ring buffer over an Array, written in rho.",
     "std.unit.dsp": "audio analysis and processing over Array[f64], written in rho on top of std/math's trigonometry.",
     "std.unit.fmt": "the formatting facility: width, precision, alignment, sign control, radix and zero padding, written in rho.",
-    "std.unit.geom": "2D vector geometry over f64: affine transforms, bezier curves and boxes, adaptive flattening, and a scanline polygon fill onto a std/image Image, written in rho.",
-    "std.unit.svg": "the fill half of SVG path data: the `d` attribute subset walked into std/geom rings and rasterized onto a std/image Image, written in rho.",
+    "std.unit.geom": "2D vector geometry over f64: affine transforms, bezier curves and boxes, adaptive flattening, a scanline polygon fill and polyline stroking onto a std/image Image, written in rho.",
+    "std.unit.svg": "SVG path data's fill and stroke halves: the `d` attribute subset walked into std/geom rings and outlines, rasterized onto a std/image Image, written in rho.",
     "std.unit.hash": "FNV-1a (32/64 bit), CRC-32, Adler-32 and XXH64, written in rho.",
     "std.unit.hex": "hexadecimal encoding and decoding for `Bytes`, written in rho.",
     "std.unit.image": "PNG (decode + encode) and PPM (P6) reading, plus the basic pixel operations, written in rho.",
@@ -92,22 +101,22 @@ export const STD_COPY: Copy = {
   zh: {
     "std.title": "rho — 标准库",
     "std.meta":
-      "rho 标准库：std/ 之下 37 个用 rho 写成的生产级单元，从 json、csv 到 math、sort、text、hash——只被用到时才会进入模块。",
+      "rho 标准库：std/ 之下用 rho 写成的生产级单元，从 json、csv 到 math、sort、text、hash——只被用到时才会进入模块。",
     "std.eyebrow": "标准库",
     "std.head": "标准库，<em>用 rho 自己写成</em>",
     "std.lede":
-      "<code>std/</code> 之下有 37 个生产级的 rho 单元——解析、编解码、数值、文本、容器、测试——每一个都用 rho 写成，并经过和你的程序完全相同的编译流水线。每个单元都有自己的生成参考页；那里的内容不靠手工维护。",
+      "<code>std/</code> 之下的生产级 rho 单元——解析、编解码、数值、文本、容器、测试——用 rho 写成，经与你的程序相同的流水线编译，每个单元都有自动生成的参考页。",
     "std.try.cta": "先运行几个单元 ↓",
     "std.reference.cta": "单元一览 ↓",
 
     "std.try.eyebrow": "试一试",
     "std.try.title": "四个单元，就在这里运行",
     "std.try.lede":
-      "这些卡片对着真实的单元源码编译——与各单元参考页所用的文件完全相同，解析 <code>import \"json.rho\";</code> 的方式也和磁盘上的 <code>rho</code> 一模一样。",
+      "这些卡片对着真实的单元源码编译——即参考页背后的文件，解析 <code>import \"json.rho\";</code> 的方式也和磁盘上的 <code>rho</code> 一致。",
     "std.try.json":
-      "JSON 解析器、序列化器与结构化相等判断，错误带位置，数字法则与 JavaScript 自己的 <code>JSON.parse</code> 一致。文档是 <code>Bytes</code>，成员按键排序，<code>serialize</code> 是规范化的：<code>serialize(parse(text))</code> 会重新解析出相等的值。",
+      "JSON 解析器、序列化器与结构化相等判断，错误带位置，数字法则与 <code>JSON.parse</code> 一致。文档是 <code>Bytes</code>，成员按键排序，<code>serialize(parse(text))</code> 会重新解析出相等的值。",
     "std.try.sort":
-      "稳定的归并排序，比较函数由调用方提供；另有有序数组的一系列帮手：二分查找边界、去重、切片、retain、concat。",
+      "稳定的归并排序，比较函数 <code>less</code> 由调用方提供；另有有序数组帮手：二分查找边界、去重、切片、retain、concat。",
     "std.try.text":
       "架在语言不透明 UTF-8 值之上的字符串帮手：trim、split、join、replace、大小写、补位、比较，还有一个带增量输入的校验型 UTF-8 解码器。",
     "std.try.math":
@@ -116,10 +125,19 @@ export const STD_COPY: Copy = {
     "std.reference.eyebrow": "单元",
     "std.reference.title": "每个单元一页",
     "std.reference.lede":
-      "每个单元都有自己的页面，构建时由 <code>rho doc</code> 从它的源码生成：带精确签名与文档注释的 pub 函数、类型、impl 块，以及单元的完整源码。只有被程序 import 的单元才会进入编译产物——没被用到的单元分文不占，内核示例因此只有几 KB。",
+      "每个单元一页，由 <code>rho doc</code> 从源码生成：带参数名的签名、文档注释、类型、impl 块、版本、完整源码。单元只有被程序 import 才会进入编译产物——没被用到的分文不占。",
 
     "std.index.fns": "个 pub 函数",
     "std.index.types": "个类型",
+
+    "std.group.numbers": "数值与数学",
+    "std.group.text": "文本与格式",
+    "std.group.codecs": "编解码与哈希",
+    "std.group.data": "数据结构",
+    "std.group.media": "图形与媒体",
+    "std.group.time": "时间",
+    "std.group.tools": "工具与测试",
+    "std.group.more": "更多",
 
     "std.nofns": "这个单元没有可被宿主调用的导出；它的函数服务于其它单元。",
 
@@ -140,8 +158,8 @@ export const STD_COPY: Copy = {
     "std.unit.deque": "以 Array 上的环形缓冲实现的双端队列，用 rho 写成。",
     "std.unit.dsp": "架在 std/math 三角函数之上的音频分析与处理，用 rho 写成。",
     "std.unit.fmt": "格式化设施：宽度、精度、对齐、符号控制、进制与补零，用 rho 写成。",
-    "std.unit.geom": "f64 之上的二维矢量几何：仿射变换、贝塞尔曲线与包围盒、自适应展平，以及扫描线多边形填充到 std/image 图像上，用 rho 写成。",
-    "std.unit.svg": "SVG 路径数据的填充半边：`d` 属性子集走进 std/geom 的环，再扫描线光栅化到 std/image 图像上，用 rho 写成。",
+    "std.unit.geom": "f64 之上的二维矢量几何：仿射变换、贝塞尔曲线与包围盒、自适应展平、扫描线多边形填充以及折线描边到 std/image 图像上，用 rho 写成。",
+    "std.unit.svg": "SVG 路径数据的填充与描边两半：`d` 属性子集走进 std/geom 的环与轮廓，再光栅化到 std/image 图像上，用 rho 写成。",
     "std.unit.hash": "FNV-1a（32/64 位）、CRC-32、Adler-32 与 XXH64，用 rho 写成。",
     "std.unit.hex": "面向 `Bytes` 的十六进制编码与解码，用 rho 写成。",
     "std.unit.image": "PNG（解码+编码）与 PPM（P6）读取，加上基础像素运算，用 rho 写成。",
