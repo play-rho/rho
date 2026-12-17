@@ -2967,6 +2967,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- Struct-literal inits evaluate in written order — the documented law
+  now holds. Coverage round 6 found the lowering walked the struct's
+  field declaration order and pulled each init by name, so
+  `P { y: f(), x: g(), ..base }` ran `g()` first — observable through
+  any side-carrying init — while the spec (both languages) and the
+  lowering's own comment promise written order, the same order call
+  arguments and collection elements evaluate. The fix evaluates the
+  written list into temps first and assembles the layout-ordered
+  allocation from them (offset addressing carries no evaluation
+  meaning); the base still evaluates after all listed inits. Pinned
+  four ways (update order, plain-literal order over the same lowering,
+  the call base evaluated once after the inits, a boxed-cell counter
+  channel), and the audit added 25 tests across the sugar surfaces and
+  the cross-unit bare-ctor gate — including Option-inside-Result-
+  inside-Option across units, the family the old gate refused at
+  compile time.
+
 - Bare enum-variant constructors stopped hijacking each other across
   units. rho's bare `Some(x)`/`None`/`Ok(e)`/`Err(e)` are not nominal
   names — they resolve against the expected type's Option/Result

@@ -2276,6 +2276,10 @@ describe("website in a real browser", () => {
       );
       const zhRegion = await page.evaluate("document.querySelector('.release').textContent");
       assert.match(zhRegion, /W0206：直接引用环/, "the cycle-lint entry renders in Chinese");
+      // The mut-self pin reads the RENDERED region text: markdown backticks
+      // become <code>, so textContent carries `mut self` without the ticks
+      // (this pin's literal-backtick form was red on master before the
+      // docs-verb lane touched anything — re-measured against the build).
       assert.match(zhRegion, /可变方法（mut self）完成设计/, "the mut-self design entry renders in Chinese");
       assert.match(zhRegion, /发布门系统落地/, "the release-gates entry renders in Chinese");
       assert.match(zhRegion, /列设置之舞消失/, "the fmt-spec idiom entry renders in Chinese");
@@ -2305,6 +2309,8 @@ describe("website in a real browser", () => {
       );
       const enRegion = await page.evaluate("document.querySelector('.release').textContent");
       assert.match(enRegion, /W0206, the direct/, "the cycle-lint entry is restored");
+      // Same rendered-text spelling as the zh pin above: the ticks render
+      // into <code> and do not reach textContent.
       assert.match(enRegion, /mutating methods \(mut self\) are designed/, "the mut-self design entry is restored");
       assert.match(enRegion, /The release-gates system lands/, "the release-gates entry is restored");
       assert.match(enRegion, /column dance is gone/, "the fmt-spec idiom entry is restored");
