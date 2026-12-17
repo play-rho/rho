@@ -659,9 +659,11 @@ fn main() -> i32 {
               <code>|</code> → <code>bitor</code>, <code>^</code> → <code>bxor</code>,
               <code>&lt;&lt;</code> → <code>shl</code>, <code>&gt;&gt;</code> → <code>shr</code>,
               以及 <code>==</code> 和 <code>!=</code> 都 → <code>eq</code>（返回
-              <code>bool</code>；<code>!=</code> 是同一方法的取反）。每个二元方法以左操作数为
-              <code>self</code>、右操作数为第二个参数，并返回该类型（trait 声明中的
-              <code>Self</code>；<code>Eq</code> 则是 <code>bool</code>）。
+              <code>bool</code>；<code>!=</code> 是同一方法的取反）。
+            </li>
+            <li>
+              每个二元方法以左操作数为 <code>self</code>、右操作数为第二个参数，并返回该类型
+              （trait 声明中的 <code>Self</code>；<code>Eq</code> 则是 <code>bool</code>）。
             </li>
             <li>
               <code>Cmp</code> 用一个方法提供全部四个顺序运算符：
@@ -689,8 +691,11 @@ fn main() -> i32 {
               impl 的改名方法的直接调用。它适用于用户结构体与枚举，包括按实例化物化的泛型
               trait impl（<code>impl Add for Box[T]</code>），泛型体内的运算符按实例化重新
               检查，因此 <code>T: Add</code> 界限允许对参数使用 <code>a + b</code>
-              （<code>T: Cmp</code> 允许 <code>a &lt; b</code>）。基本类型保留它们的内建
-              运算符：面向基本类型的运算符 trait impl 被拒绝，因此任何东西都无法遮蔽内建。
+              （<code>T: Cmp</code> 允许 <code>a &lt; b</code>）。
+            </li>
+            <li>
+              基本类型保留它们的内建运算符：面向基本类型的运算符 trait impl 被拒绝，因此
+              任何东西都无法遮蔽内建。
             </li>
             <li>
               复合赋值搭乘同一批 trait：当左值类型拥有匹配的 impl 时，<code>x += y</code>、
@@ -861,10 +866,13 @@ fn main() -> i32 {
             <li>
               方法值（不调用它，如 <code>h.op</code>）是基于接收者按值副本的函数值
               <code>(args) -&gt; R</code>，副本在方法值创建那一刻取得：方法值是对接收者副本的
-              闭包（<code>self</code> 是不可变绑定，所以方法从不变异它的接收者）。堆接收者
-              （<code>string</code>、<code>struct</code>、<code>enum</code> 等）移动进方法值——
-              之后使用原绑定就是通常的 moved-value 编译错误；值接收者被复制并保持可用。
-              内建集合方法（<code>push</code>、<code>get</code> 等）不是一等公民，必须被调用。
+              闭包（<code>self</code> 是不可变绑定，所以方法从不变异它的接收者）。
+            </li>
+            <li>
+              堆接收者（<code>string</code>、<code>struct</code>、<code>enum</code> 等）移动进
+              方法值——之后使用原绑定就是通常的 moved-value 编译错误；值接收者被复制并保持
+              可用。内建集合方法（<code>push</code>、<code>get</code> 等）不是一等公民，必须
+              被调用。
             </li>
             <li>
               闭包可以自由逃逸；引用计数让捕获——以及可变单元——与任何闭包一样长寿，最后
@@ -968,11 +976,13 @@ fn main() -> i32 {
             <li>
               具体值通过显式上转型 <code>expr as dyn Trait</code> 变成 trait 对象，条件是
               <code>expr</code> 的类型实现该 trait 且是堆分配的（结构体、枚举或
-              <code>string</code>）。同样的上转型在任何值流入 <code>dyn Trait</code> 位置之处
-              隐式发生——带注解的绑定、赋值、实参、<code>return</code>、结构体字段、枚举
-              载荷、集合元素——因此 <code>Circle</code> 可以不做转换就 push 进
-              <code>Array[dyn Shape]</code>。装箱遵循普通的堆法则：赋值取得新引用，两个绑定
-              都保持可用。
+              <code>string</code>）。
+            </li>
+            <li>
+              同样的上转型在任何值流入 <code>dyn Trait</code> 位置之处隐式发生——带注解的
+              绑定、赋值、实参、<code>return</code>、结构体字段、枚举载荷、集合元素——因此
+              <code>Circle</code> 可以不做转换就 push 进 <code>Array[dyn Shape]</code>。装箱
+              遵循普通的堆法则：赋值取得新引用，两个绑定都保持可用。
             </li>
             <li>
               一个数组容纳混合的 impl，<code>for s in shapes { s.area(); }</code> 逐元素分发。
@@ -1011,11 +1021,14 @@ fn main() -> i32 {
             </li>
             <li>
               方法签名保持具体的 trait 天生 dyn 安全：trait 声明不能引入类型参数，因此一个
-              平坦的 vtable——每个 trait 方法一个槽，按声明顺序——覆盖整个 trait。签名可以
-              命名 <code>Self</code>（<code>fn join(self, other: Self) -&gt; Self</code>），
-              只有实现类型能解析它：这样的 trait——每个预定义运算符 trait 都在其中——在 0.1
-              没有 trait 对象形式（<code>dyn Join</code> 被拒绝），只能经由界限
-              （<code>[T: Join]</code>）或 impl 到达。
+              平坦的 vtable——每个 trait 方法一个槽，按声明顺序——覆盖整个 trait。
+            </li>
+            <li>
+              签名可以命名 <code>Self</code>
+              （<code>fn join(self, other: Self) -&gt; Self</code>），只有实现类型能解析它：
+              这样的 trait——每个预定义运算符 trait 都在其中——在 0.1 没有 trait 对象形式
+              （<code>dyn Join</code> 被拒绝），只能经由界限（<code>[T: Join]</code>）或 impl
+              到达。
             </li>
           </ul>
           <figure class="code-card" data-inline data-expect="7" data-name="dyn-dispatch.rho">
@@ -1089,8 +1102,10 @@ fn main() -> i32 {
               <code>bool</code>、<code>char</code>、<code>string</code>——嵌入字符串；堆值
               （<code>Array</code>、<code>Map</code>、结构体、枚举）会带消息被拒绝。体内的
               花括号按深度计数，因此块、<code>if</code>、<code>match</code> 与结构体字面量体
-              整体插值（<code>${ {5} }</code>、<code>${ P { x: 9 }.x }</code>）。整数、
-              <code>byte</code> 与 <code>char</code> 片段直接格式化进结果缓冲——字节正是
+              整体插值（<code>${ {5} }</code>、<code>${ P { x: 9 }.x }</code>）。
+            </li>
+            <li>
+              整数、<code>byte</code> 与 <code>char</code> 片段直接格式化进结果缓冲——字节正是
               <code>print</code> 格式化器产出的那些——浮点与 <code>bool</code> 片段照旧经过
               它们的字符串格式化器。
             </li>
@@ -1955,16 +1970,20 @@ fn main() -> i32 {
               <code>bigint</code>/<code>boolean</code>/<code>void</code>，恰如边界所映射，
               并拼出 section 自己的参数名——而每个非标量值（<code>string</code>、
               <code>Bytes</code>、<code>Array[byte]</code>、类型化标量数组、复合值）都是
-              一个 <code>number</code>：堆对象的指针。指针律在文件两侧同律，因为这些声明
-              是直连 <code>WebAssembly.Instance</code> 的宿主照着写的契约，而 wasm 导出
-              收下的正是指针；JS 行（<code>string</code>、<code>Uint8Array</code>、
-              复合值的 interface）属于 <code>--web</code> 胶水的声明，那里有生成的
-              包装器实现协议。旁边是类型化宿主须提供的 extern 的模块名
-              <code>RhoImports</code> 接口。每个生成的类型名都以模块名为前缀，两个模块
-              的声明文件并进同一个 TypeScript 源码互不冲突——而模块名是一条推导律：
-              设了清单的 <code>module-name</code> 就用它，否则取输出产物去掉扩展名的
-              文件名。声明是模块字节的纯函数（没有 <code>any</code>，在
-              <code>strict</code> 下可编译）。
+              一个 <code>number</code>：堆对象的指针。
+            </li>
+            <li>
+              指针律在文件两侧同律，因为这些声明是直连 <code>WebAssembly.Instance</code>
+              的宿主照着写的契约，而 wasm 导出收下的正是指针；JS 行（<code>string</code>、
+              <code>Uint8Array</code>、复合值的 interface）属于 <code>--web</code> 胶水的
+              声明，那里有生成的包装器实现协议。旁边是类型化宿主须提供的 extern 的模块名
+              <code>RhoImports</code> 接口。
+            </li>
+            <li>
+              每个生成的类型名都以模块名为前缀，两个模块的声明文件并进同一个 TypeScript
+              源码互不冲突——而模块名是一条推导律：设了清单的 <code>module-name</code>
+              就用它，否则取输出产物去掉扩展名的文件名。声明是模块字节的纯函数
+              （没有 <code>any</code>，在 <code>strict</code> 下可编译）。
             </li>
             <li>
               <strong>用 <code>rho package</code> 发布。</strong> 归档携带编译好的模块、

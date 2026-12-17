@@ -487,8 +487,10 @@ fn main() -> i32 {
             flat. A <code>match</code> at the top decides what a failure means — or main
             itself is a <code>Result</code> main: <code>Ok</code> is the value,
             <code>Err</code> prints one <code>error: ... at file:line:col</code> line on
-            stderr and fails the run. The
-            single-arm cases have a flat spelling too: <code>m.get(k).unwrapOr(0)</code>,
+            stderr and fails the run.
+          </p>
+          <p data-i18n-html="guide.errors.body2">
+            The single-arm cases have a flat spelling too: <code>m.get(k).unwrapOr(0)</code>,
             <code>r.isOk()</code>, <code>o.map(f)</code>, <code>r.andThen(f)</code> — the
             receiver keeps its value, the payload moves. Nothing is nullable: an optional
             value is an <code>Option</code>, and forgetting a case does not compile.
@@ -836,6 +838,10 @@ simd = false</code></pre>
             field) and maps it onto that gate: a target that can predate wasm SIMD compiles with
             <code>simd = false</code>, with an INFO log naming the deciding query — and explicit
             plugin configuration always wins.
+          </p>
+          <p class="muted" data-i18n-html="guide.profiles.readme">
+            The full key reference lives in the repository README's
+            <a href="https://github.com/play-rho/rho#build-profiles">Build profiles</a> section.
           </p>
         </div>
       </section>
