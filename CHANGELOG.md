@@ -974,6 +974,29 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   formatter-clean-by-default held all 2,477 lines. Three claimcheck
   probes (pipeline law, golden bytes, site formulas) all leak-free;
   tools 501/0, showcase 6/0, site 117/117.
+- **The owed walls re-take, taken honestly — and fir's win confirmed** —
+  every kernel re-measured by the real harness (best of 5, checksums
+  bit-identical across all 24 fields, per-kernel load notes recorded;
+  the < 1.5 quiet window never came, the run states its load 10.4–10.8
+  per entry). The verdict that matters: fir's 12.6 ms REPRODUCED EXACTLY
+  in a third independent load band — best-of-5 catches quiet
+  micro-windows, so the short kernel reproduces while the
+  seconds-long kernels inflate 5–15% on BOTH sides with ratios stable —
+  **fir runs at 0.57x of Rust** since the constant-trip unroll, fnv at
+  0.66x after the presize landing; all four kernels meet the 1.5x law
+  and the release gate's perf-record leg verified PASS by running.
+  The fresh run also corrected three stale records: fir's entry had
+  been partially hand-merged by the perf lane (first-call 49.66 →
+  13.39, pages 685 → 257, the foreign legs now the landed reality);
+  fnv's entry predated the presize landing entirely (bytes 4,508 →
+  4,788, pages 45 → 17, 1.43 ms even under load 10); and the
+  committed `lab/rust/prebuilt/lab-kernels.wasm` was stale against the
+  committed lib.rs — the perf lane's supposedly worktree-only
+  profiling exports had ridden its commit (the mtime guard cannot
+  catch this after checkout; refreshed, byte-identical to a fresh
+  build). spec/release-gates.md's readiness prose now tracks the
+  record instead of calling fir "over the law". Owed onward, stated:
+  the truly-quiet re-run for mandel/luma's absolute walls.
 - The playground's media view. A run whose captured stdout begins with a
   PPM (P6) or PGM (P5) header renders as a picture on a canvas — the
   header parsed per the spec (whitespace and comments between tokens,
