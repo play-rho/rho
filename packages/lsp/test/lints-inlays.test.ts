@@ -7,6 +7,7 @@ import { pathToFileURL } from "node:url";
 import { DIAGNOSTIC_CODES } from "@play-rho/compiler/diagnostics";
 import {
   CAMELCASE_LINT_CODE,
+  CYCLE_LINT_CODE,
   DISCARDED_RESULT_LINT_CODE,
   FLOAT_EQUALITY_LINT_CODE,
   LspServer,
@@ -16,15 +17,15 @@ import {
 } from "../src/handlers.js";
 
 /**
- * The language server's own style lints — W0204 (discarded results) and
- * W0205 (float equality), beside W0203 (camelCase) — and the inferred-type
- * inlay hints. Every warning is driven through the real server's publish
- * path (didOpen -> publishDiagnostics), every hint through the
- * `textDocument/inlayHint` request, all off the real checker's tables. The
- * blocks pin the law each lint states (spec/style.md's enforcement section):
- * the fires, the deliberate shapes that must stay quiet, and the code
- * allocation's contiguity (the server's lint voice starts where the
- * compiler's warning block ends).
+ * The language server's own style lints — W0204 (discarded results), W0205
+ * (float equality) and W0206 (direct reference cycles), beside W0203
+ * (camelCase) — and the inferred-type inlay hints. Every warning is driven
+ * through the real server's publish path (didOpen -> publishDiagnostics),
+ * every hint through the `textDocument/inlayHint` request, all off the real
+ * checker's tables. The blocks pin the law each lint states
+ * (spec/style.md's enforcement section): the fires, the deliberate shapes
+ * that must stay quiet, and the code allocation's contiguity (the server's
+ * lint voice starts where the compiler's warning block ends).
  */
 
 interface Harness {
@@ -345,6 +346,203 @@ describe("the float-equality lint (W0205)", () => {
 });
 
 // ---------------------------------------------------------------------------
+// W0206 — the direct reference cycle
+// ---------------------------------------------------------------------------
+
+describe("the reference-cycle lint (W0206)", () => {
+  const URI = "file:///workspace/cycles.rho";
+
+  it("warns on an assignment that stores an object into its own field", () => {
+    const h = createHarness();
+    const source = [
+      "struct Node {",
+      "  next: Option[Node],",
+      "  id: i32,",
+      "}",
+      "",
+      "fn main() -> i32 {",
+      "  let mut a = Node { next: Option::None, id: 1 };",
+      "  a.next = Option::Some(a);",
+      "  0",
+      "}",
+    ].join("\n");
+    h.open(URI, source);
+    const hits = codeDiagnostics(h, URI, CYCLE_LINT_CODE);
+    assert.equal(hits.length, 1, JSON.stringify(hits));
+    assert.equal(hits[0]!.startLine, 7, "the warning points at the assignment");
+    assert.equal(hits[0]!.startChar, 2, "the span starts at the statement");
+    assert.match(hits[0]!.message, /stores 'a' inside itself/);
+    assert.match(hits[0]!.message, /reference counting cannot free it/);
+    assert.match(hits[0]!.message, /weak_new\(a\)/, "the message names the weak remedy");
+  });
+
+  it("warns on a push that stores an object into its own array field", () => {
+    const h = createHarness();
+    const source = [
+      "struct Node {",
+      "  kids: Array[Node],",
+      "}",
+      "",
+      "fn main() -> i32 {",
+      "  let mut a = Node { kids: Array.new() };",
+      "  a.kids.push(a);",
+      "  0",
+      "}",
+    ].join("\n");
+    h.open(URI, source);
+    const hits = codeDiagnostics(h, URI, CYCLE_LINT_CODE);
+    assert.equal(hits.length, 1, JSON.stringify(hits));
+    assert.equal(hits[0]!.startLine, 6, "the warning points at the push call");
+    assert.match(hits[0]!.message, /this push stores 'a' inside itself/);
+  });
+
+  it("warns when the object rides inside a constructor or literal that stores it unchanged", () => {
+    const h = createHarness();
+    const source = [
+      "struct Node {",
+      "  alt: Option[Option[Node]],",
+      "  mate: Pair,",
+      "}",
+      "struct Pair {",
+      "  first: Option[Node],",
+      "  second: i32,",
+      "}",
+      "",
+      "fn main() -> i32 {",
+      "  let mut a = Node { alt: Option::None, mate: Pair { first: Option::None, second: 1 } };",
+      "  a.alt = Option::Some(Option::Some(a));",
+      "  a.mate = Pair { first: Option::Some(a), second: 2 };",
+      "  0",
+      "}",
+    ].join("\n");
+    h.open(URI, source);
+    const hits = codeDiagnostics(h, URI, CYCLE_LINT_CODE);
+    assert.equal(hits.length, 2, JSON.stringify(hits));
+    assert.equal(hits[0]!.startLine, 11, "the nested-Some assignment");
+    assert.equal(hits[1]!.startLine, 12, "the struct-literal assignment");
+  });
+
+  it("stays quiet when the stored object is another value of the same type (a chain step)", () => {
+    const h = createHarness();
+    const source = [
+      "struct Node {",
+      "  next: Option[Node],",
+      "}",
+      "",
+      "fn main() -> i32 {",
+      "  let mut a = Node { next: Option::None };",
+      "  let b = Node { next: Option::Some(a) };",
+      "  a.next = Option::Some(b);",
+      "  0",
+      "}",
+    ].join("\n");
+    h.open(URI, source);
+    assert.deepEqual(
+      codeDiagnostics(h, URI, CYCLE_LINT_CODE),
+      [],
+      "a chain step stores another object; it frees normally",
+    );
+  });
+
+  it("stays quiet on the two-step mutual cycle — the leak check remains its detector", () => {
+    const h = createHarness();
+    const source = [
+      "struct Node {",
+      "  next: Option[Node],",
+      "}",
+      "",
+      "fn main() -> i32 {",
+      "  let mut a = Node { next: Option::None };",
+      "  let mut b = Node { next: Option::Some(a) };",
+      "  a.next = Option::Some(b);",
+      "  b.next = Option::Some(a);",
+      "  0",
+      "}",
+    ].join("\n");
+    h.open(URI, source);
+    assert.deepEqual(
+      codeDiagnostics(h, URI, CYCLE_LINT_CODE),
+      [],
+      "each assignment alone is a legal chain step; connecting them needs cross-statement flow",
+    );
+  });
+
+  it("stays quiet when the value only reads the receiver (a field write-back)", () => {
+    const h = createHarness();
+    const source = [
+      "struct Reader {",
+      "  acc: i64,",
+      "  cnt: i32,",
+      "}",
+      "",
+      "fn main() -> i32 {",
+      "  let mut r = Reader { acc: 0, cnt: 3 };",
+      "  r.acc = r.acc | 1;",
+      "  r.cnt = r.cnt - 1;",
+      "  0",
+      "}",
+    ].join("\n");
+    h.open(URI, source);
+    assert.deepEqual(
+      codeDiagnostics(h, URI, CYCLE_LINT_CODE),
+      [],
+      "the inflate/bit-reader write-back reads its own fields; it stores scalars",
+    );
+  });
+
+  it("stays quiet on the weak spelling and on a push of another object", () => {
+    const h = createHarness();
+    const source = [
+      "struct Node {",
+      "  obs: Option[weak[Node]],",
+      "  crew: Array[Node],",
+      "}",
+      "",
+      "fn main() -> i32 {",
+      "  let mut a = Node { obs: Option::None, crew: Array.new() };",
+      "  let b = Node { obs: Option::None, crew: Array.new() };",
+      "  a.obs = Option::Some(weak_new(a));",
+      "  a.crew.push(b);",
+      "  0",
+      "}",
+    ].join("\n");
+    h.open(URI, source);
+    assert.deepEqual(
+      codeDiagnostics(h, URI, CYCLE_LINT_CODE),
+      [],
+      "a weak slot observes without keeping alive, and the push stores b, not a",
+    );
+  });
+
+  it("stays quiet on the re-binding idiom the value types use (d = d.push(x))", () => {
+    const h = createHarness();
+    const source = [
+      "struct Box {",
+      "  items: Array[i32],",
+      "}",
+      "",
+      "fn put(b: Box, v: i32) -> Box {",
+      "  b.items.push(v);",
+      "  b",
+      "}",
+      "",
+      "fn main() -> i32 {",
+      "  let mut d = Box { items: Array.new() };",
+      "  d = put(d, 1);",
+      "  d = put(d, 2);",
+      "  0",
+      "}",
+    ].join("\n");
+    h.open(URI, source);
+    assert.deepEqual(
+      codeDiagnostics(h, URI, CYCLE_LINT_CODE),
+      [],
+      "the deque/pqueue shape re-binds the variable; no field or slot of d stores d",
+    );
+  });
+});
+
+// ---------------------------------------------------------------------------
 // The lint voice's allocation law
 // ---------------------------------------------------------------------------
 
@@ -358,10 +556,13 @@ describe("the lint codes' allocation law", () => {
       ),
     );
     assert.equal(topCompilerWarning, 202, "the compiler's warning block ends at W0202");
-    const expected = ["W0203", "W0204", "W0205"].map((code) => Number(code.slice(1)));
-    const actual = [CAMELCASE_LINT_CODE, DISCARDED_RESULT_LINT_CODE, FLOAT_EQUALITY_LINT_CODE].map(
-      (code) => Number(code.slice(1)),
-    );
+    const expected = ["W0203", "W0204", "W0205", "W0206"].map((code) => Number(code.slice(1)));
+    const actual = [
+      CAMELCASE_LINT_CODE,
+      DISCARDED_RESULT_LINT_CODE,
+      FLOAT_EQUALITY_LINT_CODE,
+      CYCLE_LINT_CODE,
+    ].map((code) => Number(code.slice(1)));
     assert.deepEqual(actual, expected, "the server's lint codes continue the block contiguously");
     for (let i = 1; i < actual.length; i++) {
       assert.equal(actual[i]!, actual[i - 1]! + 1, `no gap between the lint codes ${i - 1} and ${i}`);

@@ -7,6 +7,35 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- **The language server's lint voice gains W0206, the direct reference
+  cycle** — an assignment or `push` that stores a struct value into a slot
+  of itself (`a.next = Option::Some(a);`, `a.kids.push(a);`,
+  `a.kids[0] = a;`) is a reference cycle the reference counter cannot free,
+  and the shape is now checked at the write: the lint answers on the
+  checker's own `typeOf` table, firing only when the place's root is a
+  struct-typed local and the stored value provably carries that same object
+  (the bare name, or wrapped in a constructor or literal that stores its
+  parts unchanged — `Option::Some(a)`, `Pair { first: a }`, `[a]`); a
+  `push` is judged only when it is the builtin array/bytes push, since a
+  user-defined method could ignore its argument. The shape is pinned
+  leaking through the real pipeline (two live objects survive a run of the
+  self-store program where the cycle-free idioms end at zero), and the
+  message names the documented remedy — keep one side `weak`
+  (`weak_new`/`weak_upgrade`) or remove the self-reference. Every
+  legitimate shape stays quiet, each for a stated reason pinned by tests:
+  a chain step (`a.next = Option::Some(b)`) stores another object; a field
+  write-back (`r.acc = r.acc | bit`) only reads the receiver; the `weak`
+  spelling observes without keeping alive; a self-referential type
+  definition (a `Tree` enum, std/json's `Json::Arr(Array[Json])` payload)
+  cannot tie a knot without one of the mutating stores, so it is not
+  linted — the corpus's three recursive types are exactly such value trees;
+  and the two-step mutual cycle (`a.next = Some(b); b.next = Some(a);`)
+  needs cross-statement flow the lint does not attempt — the exit-time leak
+  check remains its detector. The lint fires on none of the corpus's 172
+  files (examples, std, demo), matching their all-clean leak checks.
+  spec/style.md's Enforcement section states the law and the edges (the
+  Chinese mirror follows), and the lint codes' allocation census continues
+  at `W0206`.
 - **std/video writes y4m** — the raw-video container now writes as well as
   reads. `video::write(spec, frames)` emits exactly one canonical stream:
   the header line `YUV4MPEG2 W H F Ip C` in ffmpeg's own parameter order

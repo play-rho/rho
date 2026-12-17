@@ -2216,11 +2216,11 @@ describe("website in a real browser", () => {
       // maps sections by index), so the page's leading entries change every
       // time a lane lands — pin the CURRENT lead, not a fixed entry, and
       // check the entries that matter anywhere in the region's text.
-      // (Leading Added entry as of the lane-byteconc merge: std/video
-      // writes y4m; the zh mirror landed with the merge.)
+      // (Leading Added entry as of the lane-lint2 landing: W0206, the direct
+      // reference cycle; the zh mirror landed with it.)
       assert.match(
         await page.evaluate("document.querySelector('.release li').textContent"),
-        /std\/video 写出 y4m——/,
+        /W0206：直接引用环/,
         "the Unreleased lead entry renders in Chinese",
       );
       const zhRegion = await page.evaluate("document.querySelector('.release').textContent");
@@ -2242,8 +2242,8 @@ describe("website in a real browser", () => {
       );
       assert.match(
         await page.evaluate("document.querySelector('.release li').textContent"),
-        /std\/video writes y4m/,
-        "the English body is restored (the lead entry as of the byteconc lane's video-writer landing)",
+        /W0206, the direct/,
+        "the English body is restored (the lead entry as of the lint2 lane's cycle-warning landing)",
       );
       const enRegion = await page.evaluate("document.querySelector('.release').textContent");
       assert.match(enRegion, /std\/case/, "the std/case entry is restored");
