@@ -1,0 +1,360 @@
+// std/regex test driver: the 48-vector (pattern, input, matches) table
+// covering the whole documented subset, greedy vs lazy pins, anchor and
+// alternation priority, group extraction (nested, optional, unset),
+// split/replace laws with the $-reference rules, isMatch, and every
+// documented compile refusal asserting its positioned RegexErr. JS
+// asserts the exact lines and recomputes the vector table against the
+// host RegExp with the same leftmost-first advance law.
+import "../regex.rho";
+import "../text.rho";
+
+// Compile or report: the fallback Regex matches nothing, so a refused
+// pattern in the positive tables turns into a visible empty row.
+fn rx(p: string) -> regex::Regex {
+  match regex::compile(p) {
+    Result::Ok(re) => re,
+    Result::Err(e) => {
+      println("UNEXPECTED COMPILE ERR ${e.msg}@${e.pos}");
+      regex::Regex { prog: [], classes: [], nGroups: 0, anchored: false }
+    },
+  }
+}
+
+// Every match of `re` in `s` as [start..end:text|start..end:text].
+fn showMatches(re: regex::Regex, s: string) -> string {
+  let ms = regex::findAll(re, s);
+  let mut out = "[";
+  let mut i = 0;
+  while i < ms.len() {
+    if i > 0 {
+      out += "|";
+    }
+    let m = ms[i];
+    out += "${m.start}..${m.end}:${regex::group(m, 0).unwrapOr("?")}";
+    i += 1;
+  }
+  out += "]";
+  out
+}
+
+// One compile refusal, spelled err msg@pos (or the literal when the
+// pattern unexpectedly compiles).
+fn refusal(p: string) -> string {
+  match regex::compile(p) {
+    Result::Ok(_) => "COMPILED?!",
+    Result::Err(e) => {
+      let out = "err ${e.msg}@${e.pos}";
+      out
+    },
+  }
+}
+
+fn joinParts(parts: Array[string]) -> string {
+  let mut out = "${parts.len()}=[";
+  let mut i = 0;
+  while i < parts.len() {
+    if i > 0 {
+      out += ",";
+    }
+    out += parts[i];
+    i += 1;
+  }
+  out += "]";
+  out
+}
+
+fn main() -> i32 {
+  // -------------------------------------------------- the vector table --
+  let pats: Array[string] = [
+    "abc",
+    "abc",
+    "a",
+    "",
+    ".",
+    ".",
+    "a.c",
+    "a.c",
+    "[abc]",
+    "[a-z]+",
+    "[^a-z]+",
+    "[a-cx-z]+",
+    "[0-9]{2,3}",
+    "\\d+",
+    "\\w+@\\w+",
+    "\\s+",
+    "\\.",
+    "a\\-b",
+    "x[\\d]y",
+    "^ab",
+    "ab$",
+    "^ab$",
+    "^b",
+    "a*",
+    "a+",
+    "a?",
+    "colou?r",
+    "ab|cd",
+    "a|ab",
+    "ab|a",
+    "(a|b)+",
+    "(a|b)*c",
+    "(ab)+",
+    "(?:ab)+",
+    "(a)(b)?",
+    "((a)b)",
+    "<.*>",
+    "<.*?>",
+    "a{2}",
+    "a{2,}",
+    "a{2,3}",
+    "a{2,3}?",
+    "a|",
+    "(|a)x",
+    "[a-]",
+    "[-a]+",
+    "x[^^]",
+    "b?ab",
+    "\\w{5}",
+    "(x|y){2}",
+  ];
+  let ins: Array[string] = [
+    "xabcy",
+    "abxab",
+    "aaa",
+    "ab",
+    "a\nb",
+    "abc",
+    "abc a\nc axc",
+    "a\nc",
+    "xcab",
+    "Hi 42 ok",
+    "ab12cd",
+    "abcxyz b",
+    "1 22 333 4444",
+    "abc123def45",
+    "kim@rho sam@",
+    "a b c",
+    "a.b",
+    "a-b",
+    "xdy x0y",
+    "abab",
+    "abab",
+    "ab",
+    "ab",
+    "aba",
+    "baa",
+    "aab",
+    "color colour",
+    "xcdab",
+    "ab",
+    "ab",
+    "abba x",
+    "abc",
+    "ababx",
+    "ababx",
+    "a b",
+    "ab",
+    "<a><b>",
+    "<a><b>",
+    "aaa",
+    "aaa",
+    "aaaaa",
+    "aaaaa",
+    "xa",
+    "ax ax",
+    "a-b",
+    "-a-",
+    "x^xa",
+    "abab",
+    "hi there",
+    "xyxz yy",
+  ];
+  let mut v = 0;
+  while v < pats.len() {
+    let line = "v${v + 1}=${showMatches(rx(pats[v]), ins[v])}";
+    println(line);
+    v += 1;
+  }
+  // ------------------------------------------------- greedy vs lazy --
+  println("greedy=${showMatches(rx("a*b"), "aab")}");
+  println("lazy=${showMatches(rx("a+?"), "aaa")}");
+  println("pluslazy=${showMatches(rx("<.+?>"), "<x><yy> <z>")}");
+  println("brace greedy=${showMatches(rx("a{1,3}"), "aaaa")}");
+  println("brace lazy=${showMatches(rx("a{1,3}?"), "aaaa")}");
+  println(
+    "optlazy=${showMatches(rx("colou?r"), "colour")} optgreedy=${showMatches(rx("colou?rs"), "colors")}",
+  );
+  // ---------------------------------------------- groups and captures --
+  let g = rx("(\\w+)=(\\w+)");
+  match regex::find(g, "a=1 b=2") {
+    Option::Some(m) => {
+      let out = "g0=${regex::group(m, 0).unwrapOr("?")} g1=${regex::group(m, 1).unwrapOr("?")} g2=${regex::group(m, 2).unwrapOr("?")} count=${regex::groupCount(m)}";
+      println(out);
+    },
+    Option::None => {
+      println("g none");
+    },
+  }
+  match regex::find(g, "x") {
+    Option::Some(_) => {
+      println("g2 matched?!");
+    },
+    Option::None => {
+      println("g2 none");
+    },
+  }
+  match regex::find(g, "a=1") {
+    Option::Some(m) => {
+      println("grange1=${regex::group(m, 3).isNone()} neg=${regex::group(m, -1).isNone()}");
+    },
+    Option::None => {
+      println("grange none");
+    },
+  }
+  match regex::find(rx("((a)b)"), "ab") {
+    Option::Some(m) => {
+      let out = "nested1=${regex::group(m, 1).unwrapOr("?")} nested2=${regex::group(m, 2).unwrapOr("?")} count=${regex::groupCount(m)}";
+      println(out);
+    },
+    Option::None => {
+      println("nested none");
+    },
+  }
+  match regex::find(rx("(a)(b)?"), "a") {
+    Option::Some(m) => {
+      let out = "unset=${regex::group(m, 2).isNone()} set=${regex::group(m, 1).unwrapOr("?")}";
+      println(out);
+    },
+    Option::None => {
+      println("unset none");
+    },
+  }
+  // repeat captures: the last iteration's text wins
+  match regex::find(rx("(a|b)+"), "abab") {
+    Option::Some(m) => {
+      let out = "repcap=${regex::group(m, 1).unwrapOr("?")}";
+      println(out);
+    },
+    Option::None => {
+      println("repcap none");
+    },
+  }
+  // ------------------------------------------------------ split laws --
+  let comma = rx(",");
+  println("split1=${joinParts(regex::split(comma, "a,b"))}");
+  println("split2=${joinParts(regex::split(comma, ",a,"))}");
+  println("split3=${joinParts(regex::split(comma, "abc"))}");
+  println("split4=${joinParts(regex::split(comma, ""))}");
+  println("split5=${joinParts(regex::split(rx("x*"), "ab"))}");
+  println("split6=${joinParts(regex::split(rx("\\d"), "a1b22c"))}");
+  println("split7=${joinParts(regex::split(rx("b"), "abcba"))}");
+  // --------------------------------------------------- replace laws --
+  let kv = rx("(\\w+)=(\\w+)");
+  println("repAll=${regex::replaceAll(kv, "a=1 b=2", "$2=$1").unwrapOr("?")}");
+  println("repFirst=${regex::replaceFirst(kv, "a=1 b=2", "<$0>").unwrapOr("?")}");
+  println("repNone=${regex::replaceAll(kv, "no pairs", "x").unwrapOr("?")}");
+  println("repDollar=${regex::replaceAll(kv, "a=1", "$$0").unwrapOr("?")}");
+  println("repUnset=${regex::replaceAll(rx("(a)|(b)"), "b", "<$1>").unwrapOr("?")}");
+  println("repRef=${regex::replaceAll(kv, "a=1", "$5").isErr()}");
+  println("repDangling=${regex::replaceAll(kv, "a=1", "x$").isErr()}");
+  println("repNonDigit=${regex::replaceAll(kv, "a=1", "$x").isErr()}");
+  // ------------------------------------------------- isMatch + empty --
+  println(
+    "is1=${regex::isMatch(rx("b"), "abc")} is2=${regex::isMatch(rx("z"), "abc")} is3=${regex::isMatch(rx(""), "abc")}",
+  );
+  println(
+    "anch1=${regex::isMatch(rx("^abc"), "abc")} anch2=${regex::isMatch(rx("^bc"), "abc")} anch3=${regex::isMatch(rx("abc$"), "abc")}",
+  );
+  // the control escapes, order-sensitive: \f \v \a in the pattern must
+  // meet form feed, vertical tab, bell in that order; \0 is the NUL.
+  let ctl = rx("\\f\\v\\a");
+  println(
+    "ctl=${regex::isMatch(ctl, "x\u{c}\u{b}\u{7}y")} ctlswap=${regex::isMatch(ctl, "x\u{b}\u{c}\u{7}y")} nul=${regex::isMatch(rx("a\\0b"), "a\u{0}b")} nulmiss=${regex::isMatch(rx("a\\0b"), "a1b")}",
+  );
+  println("emptyfind=${showMatches(rx(""), "")}");
+  println("nomatch=${showMatches(rx("q"), "abc")}");
+  println("endanchor=${showMatches(rx("c$"), "abcac")}");
+  // ------------------------------------------------------ the refusals --
+  println("r1=${refusal("(ab")}");
+  println("r2=${refusal("ab)")}");
+  println("r3=${refusal("[abc")}");
+  println("r4=${refusal("[]")}");
+  println("r5=${refusal("[^]")}");
+  println("r6=${refusal("[z-a]")}");
+  println("r7=${refusal("[\\d-z]")}");
+  println("r8=${refusal("*a")}");
+  println("r9=${refusal("a**")}");
+  println("r10=${refusal("a*?*")}");
+  println("r11=${refusal("^*")}");
+  println("r12=${refusal("$*")}");
+  println("r13=${refusal("a{2,1}")}");
+  println("r14=${refusal("a{2,")}");
+  println("r15=${refusal("a{}")}");
+  println("r16=${refusal("a{,3}")}");
+  println("r17=${refusal("a{1001}")}");
+  println("r18=${refusal("a{99999999999}")}");
+  println("r19=${refusal("\\1")}");
+  println("r20=${refusal("(?=a)")}");
+  println("r21=${refusal("(?!a)b")}");
+  println("r22=${refusal("(?<=a)b")}");
+  println("r23=${refusal("(?<!a)b")}");
+  println("r24=${refusal("(?<name>a)")}");
+  println("r25=${refusal("(?i)a")}");
+  println("r26=${refusal("\\q")}");
+  println("r27=${refusal("\\b")}");
+  println("r28=${refusal("\\B")}");
+  println("r29=${refusal("\\x41")}");
+  println("r30=${refusal("\\u1234")}");
+  println("r31=${refusal("\\")}");
+  println("r32=${refusal("((((")}");
+  // nesting depth: 101 open parens refused, 100 compile
+  let mut deep = "";
+  let mut d = 0;
+  while d < 101 {
+    deep += "(";
+    d += 1;
+  }
+  deep += "a";
+  let mut d2 = 0;
+  while d2 < 101 {
+    deep += ")";
+    d2 += 1;
+  }
+  println("r33=${refusal(deep)}");
+  // the compilation-limit wall: (a{1000}){100} wants 100k instructions
+  let mut big = "(a{1000})";
+  let mut k = 0;
+  while k < 2 {
+    big += "{1000}";
+    if k == 0 {
+      big = "(${big})";
+    }
+    k += 1;
+  }
+  println("r34=${refusal(big)}");
+  // 100 deep still compiles (and answers)
+  let mut ok100 = "";
+  let mut e = 0;
+  while e < 100 {
+    ok100 += "(";
+    e += 1;
+  }
+  ok100 += "a";
+  let mut e2 = 0;
+  while e2 < 100 {
+    ok100 += ")";
+    e2 += 1;
+  }
+  println(
+    "ok100=${regex::isMatch(rx(ok100), "a")} ok100five=${regex::isMatch(rx(ok100), "aaaaa")}",
+  );
+  // a wide literal pattern over the cap
+  let mut wide = "";
+  let mut w = 0;
+  while w < 10001 {
+    wide += "a";
+    w += 1;
+  }
+  println("r35=${refusal(wide)}");
+  0
+}

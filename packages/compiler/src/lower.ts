@@ -109,6 +109,7 @@ import {
   WasmVal,
   flattenWasmParams,
   isHeap,
+  isFixArray,
   isValueStruct,
   typeName,
   valueStructFieldSpan,
@@ -333,7 +334,7 @@ function cellDefOf(type: RhoType): StructDef | undefined {
  * back with `continue`.
  */
 interface LoopCtx {
-  kind: "while" | "forRange" | "forArray";
+  kind: "while" | "forRange" | "forArray" | "forFixArray";
   /** forRange: the counter local; forArray: the index local. */
   cursor?: IrLocal | undefined;
   /** forRange inclusive: the end bound, for the "last iteration" guard. */
@@ -341,6 +342,16 @@ interface LoopCtx {
   inclusive?: boolean | undefined;
   /** The loop's AST statement, when it is a `while`/`for` body being lowered. */
   node?: WhileStmt | ForStmt | undefined;
+  /**
+   * forFixArray only. `brkFlag` is this loop's own escape flag (set by every
+   * `break` inside, guarding the copies after the breaking one);
+   * `escapeFlags` is the full guard list — the own flag plus every labeled
+   * flag jumps inside the body may have set (this loop's and outer loops'),
+   * all of which must skip the remaining copies. Copies whose guard list is
+   * empty emit unguarded.
+   */
+  brkFlag?: IrLocal | undefined;
+  escapeFlags?: IrLocal[] | undefined;
 }
 
 /**
@@ -1751,15 +1762,49 @@ class Lowerer {
    * the way up.
    */
   private lowerBreak(stmt: BreakStmt): void {
+    const ctx = this.loopStack[this.loopStack.length - 1];
+    // The unrolled fixed-array loop has no wasm loop to branch to: every
+    // break is flag-based (the loop's own flag for plain breaks and breaks
+    // naming this loop; the target's flag for jumps crossing to an outer
+    // loop) plus a leaveBlock out of this copy's region. See
+    // lowerFixArrayFor for the copy-guard scheme.
+    if (ctx?.kind === "forFixArray") {
+      this.lowerFixArrayJump(stmt, ctx, true);
+      return;
+    }
     if (stmt.label !== undefined) {
       const target = this.check.labelTargets.get(stmt);
-      const ctx = this.loopStack[this.loopStack.length - 1];
       if (target !== undefined && ctx?.node !== undefined && ctx.node !== target) {
         const flags = this.labelFlags.get(stmt.label);
         if (flags?.brk !== undefined) this.emitFlagSet(flags.brk);
       }
     }
     this.emit({ k: "brk" });
+  }
+
+  /**
+   * A `break`/`continue` inside an unrolled fixed-array `for`. A break —
+   * plain, or labeled with THIS loop's name — sets the loop's escape flag
+   * (every later copy's guard then skips) and leaves the current copy's
+   * region. A continue naming this loop only leaves the region: the next
+   * copy IS the next element, and no flag is involved. A labeled jump
+   * naming an OUTER loop sets that loop's flag (its body-end machinery
+   * consumes it) and leaves this copy the same way.
+   */
+  private lowerFixArrayJump(stmt: BreakStmt | ContinueStmt, ctx: LoopCtx, isBreak: boolean): void {
+    if (stmt.label !== undefined) {
+      const target = this.check.labelTargets.get(stmt);
+      if (target !== undefined && ctx.node !== target) {
+        const flags = this.labelFlags.get(stmt.label);
+        const flag = isBreak ? flags?.brk : flags?.cont;
+        if (flag !== undefined) this.emitFlagSet(flag);
+      } else if (isBreak && ctx.brkFlag !== undefined) {
+        this.emitFlagSet(ctx.brkFlag);
+      }
+    } else if (isBreak && ctx.brkFlag !== undefined) {
+      this.emitFlagSet(ctx.brkFlag);
+    }
+    this.emit({ k: "leaveBlock" });
   }
 
   /**
@@ -1772,6 +1817,10 @@ class Lowerer {
    */
   private lowerContinue(stmt: ContinueStmt): void {
     const ctx = this.loopStack[this.loopStack.length - 1];
+    if (ctx?.kind === "forFixArray") {
+      this.lowerFixArrayJump(stmt, ctx, false);
+      return;
+    }
     let plain = true;
     if (stmt.label !== undefined) {
       const target = this.check.labelTargets.get(stmt);
@@ -1964,9 +2013,13 @@ class Lowerer {
       }
       return { kind: "local", local: entry };
     }
-    // Index targets resolve in lowerIndexAssign (lowerAssign routes them there
-    // before this point); reaching this line with one is unreachable.
-    if (target.kind === "IndexTarget") return undefined;
+    // A fixed-array index target resolves here (lowerAssign routes only the
+    // non-fixed-array index shapes to lowerIndexAssign): `a[i] = v` writes
+    // the binding's own member slots, `heap.field[i] = v` writes the
+    // containing object's inline words at the member's absolute offset.
+    if (target.kind === "IndexTarget") {
+      return this.resolveFixArrayIndexTarget(target);
+    }
     const objType = this.typeOf(target.object);
     if (objType.kind !== "struct") return undefined;
     const field = objType.def.fields.find((f) => f.name === target.field);
@@ -1982,10 +2035,18 @@ class Lowerer {
     if (isValueStruct(objType)) {
       const span = valueStructFieldSpan(objType.def, target.field);
       if (span === undefined) return undefined;
-      if (target.object.kind === "IdentExpr") {
-        const entry = this.lookupEntry(target.object.name);
-        if (entry === undefined || "cell" in entry || "capture" in entry) return undefined;
-        return { kind: "groupMember", local: entry, start: span.start, count: span.count };
+      // A chain over group BINDINGS (a plain binding, a fixed-array element
+      // `pts[0].x`, a value-struct field chain `g.inner.x`): the members are
+      // the head binding's own wasm locals — write them through groupSet at
+      // the accumulated member start.
+      const binding = this.resolveGroupBindingPlace(target.object);
+      if (binding !== undefined) {
+        return {
+          kind: "groupMember",
+          local: binding.local,
+          start: binding.start + span.start,
+          count: span.count,
+        };
       }
       // A group reached through memory: only a field chain over heap
       // objects (the checker refuses every other write place), so evaluate
@@ -2009,6 +2070,103 @@ class Lowerer {
   }
 
   /**
+   * A fixed-array index target `a[i]` / `g.cells[i]` / `heap.grid.cells[i]` /
+   * `pairs[1][0]`: the checker's E0215 law already proved every index a
+   * literal in range, so the place resolves like the value-struct member
+   * law's — a chain over group BINDINGS writes the binding's own member
+   * slots (`groupMember`, the groupSet path, the member start accumulated
+   * through every field and index step), and a chain whose head is a HEAP
+   * object writes the object's inline words at the member's absolute offset
+   * (`field`, the storeField path, the base pointer evaluated once).
+   * Undefined only on checker-rejected or unrepresentable sites, which the
+   * caller lowers for effect.
+   */
+  private resolveFixArrayIndexTarget(
+    target: IndexTarget,
+  ):
+    | { kind: "field"; objTemp: IrLocal; field: FieldLayout }
+    | { kind: "groupMember"; local: IrLocal; start: number; count: number }
+    | undefined {
+    const objType = this.typeOf(target.object);
+    if (!isFixArray(objType)) return undefined;
+    const literal = target.index.kind === "IntLitExpr" ? Number(target.index.value) : undefined;
+    if (literal === undefined || literal < 0 || literal >= objType.def.fixArray!.n) return undefined;
+    const span = valueStructFieldSpan(objType.def, String(literal));
+    if (span === undefined || span.count === 0) return undefined;
+    if (target.object.kind === "IdentExpr") {
+      const entry = this.lookupEntry(target.object.name);
+      if (entry === undefined || "cell" in entry || "capture" in entry) return undefined;
+      return { kind: "groupMember", local: entry, start: span.start, count: span.count };
+    }
+    // A chain over group bindings (a value struct local's field, a nested
+    // array's element): the members live in the head binding's own locals,
+    // flattened member order — accumulate each step's member start.
+    const binding = this.resolveGroupBindingPlace(target.object);
+    if (binding !== undefined) {
+      return {
+        kind: "groupMember",
+        local: binding.local,
+        start: binding.start + span.start,
+        count: span.count,
+      };
+    }
+    // A chain over heap objects: evaluate the base once, write at the
+    // absolute offset.
+    const place = this.resolveGroupMemoryPlace(target.object);
+    if (place === undefined) return undefined;
+    const m = valueStructMembers(objType.def)[span.start]!;
+    const slot = objType.def.fields[literal]!;
+    const pseudo: FieldLayout = {
+      name: `[${literal}]`,
+      type: slot.type,
+      offset: place.byteOffset + m.offset,
+      align: m.align,
+      size: m.size,
+      heap: false,
+      weak: false,
+    };
+    return { kind: "field", objTemp: place.base, field: pseudo };
+  }
+
+  /**
+   * The member place of a group-typed chain whose head is a group BINDING:
+   * `g.cells`, `g.inner.cells`, `pairs[1]` — each names a run of the head
+   * binding's own wasm locals, at the flattened member start every field
+   * and constant index step accumulates. A heap step (a heap struct's field
+   * read) breaks the walk — that chain belongs to `resolveGroupMemoryPlace`.
+   */
+  private resolveGroupBindingPlace(expr: Expr): { local: IrLocal; start: number } | undefined {
+    if (expr.kind === "IdentExpr") {
+      const entry = this.lookupEntry(expr.name);
+      if (entry === undefined || "cell" in entry || "capture" in entry) return undefined;
+      return { local: entry, start: 0 };
+    }
+    if (expr.kind === "IndexExpr") {
+      // A constant index into a fixed array: the element IS a run of the
+      // same binding's members, `span(index)` further in.
+      const objType = this.typeOf(expr.object);
+      if (!isFixArray(objType)) return undefined;
+      const literal = expr.index.kind === "IntLitExpr" ? Number(expr.index.value) : undefined;
+      if (literal === undefined || literal < 0 || literal >= objType.def.fixArray!.n) {
+        return undefined;
+      }
+      const inner = this.resolveGroupBindingPlace(expr.object);
+      if (inner === undefined) return undefined;
+      const span = valueStructFieldSpan(objType.def, String(literal));
+      if (span === undefined) return undefined;
+      return { local: inner.local, start: inner.start + span.start };
+    }
+    if (expr.kind !== "FieldExpr") return undefined;
+    const objType = this.typeOf(expr.object);
+    if (!isValueStruct(objType)) return undefined;
+    const inner = this.resolveGroupBindingPlace(expr.object);
+    if (inner === undefined) return undefined;
+    const span = valueStructFieldSpan(objType.def, expr.field);
+    if (span === undefined) return undefined;
+    return { local: inner.local, start: inner.start + span.start };
+  }
+
+  /**
    * The memory place of a group-typed field chain: evaluate the chain's
    * HEAP BASE pointer once (the outermost object) and return it with the
    * byte offset the whole chain accumulates. `line.a.b.x` over group fields
@@ -2019,6 +2177,22 @@ class Lowerer {
    * every step through a nested group adds its member-relative offset.
    */
   private resolveGroupMemoryPlace(expr: Expr): { base: IrLocal; byteOffset: number } | undefined {
+    if (expr.kind === "IndexExpr") {
+      // A constant index into a fixed-array field of a heap object: the
+      // element's members sit `span(index)` members into the same bytes the
+      // walk is already addressing.
+      const objType = this.typeOf(expr.object);
+      if (!isFixArray(objType)) return undefined;
+      const literal = expr.index.kind === "IntLitExpr" ? Number(expr.index.value) : undefined;
+      if (literal === undefined || literal < 0 || literal >= objType.def.fixArray!.n) {
+        return undefined;
+      }
+      const inner = this.resolveGroupMemoryPlace(expr.object);
+      if (inner === undefined) return undefined;
+      const span = valueStructFieldSpan(objType.def, String(literal));
+      if (span === undefined) return undefined;
+      return { base: inner.base, byteOffset: inner.byteOffset + valueStructMembers(objType.def)[span.start]!.offset };
+    }
     if (expr.kind !== "FieldExpr") return undefined;
     const objType = this.typeOf(expr.object);
     if (objType.kind !== "struct") return undefined;
@@ -2049,8 +2223,15 @@ class Lowerer {
 
   private lowerAssign(stmt: AssignStmt): void {
     if (stmt.target.kind === "IndexTarget") {
-      this.lowerIndexAssign(stmt, stmt.target);
-      return;
+      // A fixed-array element write is a member write in place: resolveTarget
+      // resolves it to the group place (the binding's own members, or the
+      // containing object's inline words), and the shared group/field write
+      // path below handles plain, compound and whole-group forms. Every
+      // other index write (heap Array, Bytes) takes the runtime-call route.
+      if (!isFixArray(this.typeOf(stmt.target.object))) {
+        this.lowerIndexAssign(stmt, stmt.target);
+        return;
+      }
     }
     const resolved = this.resolveTarget(stmt.target);
     if (resolved === undefined) {
@@ -2761,6 +2942,19 @@ class Lowerer {
     const varType = this.check.forVarTypes.get(stmt) ?? { kind: "error" as const };
     const iterable = stmt.iterable;
 
+    // `for v in fixedArray`: the unrolled element sequence — the iterable
+    // evaluates once into a group temp, then N straight-line copies of the
+    // body follow, each binding the loop variable to one element (member
+    // order, groupGet per copy). There is no loop to step and no bounds to
+    // check: N is part of the type.
+    if (iterable.kind === "expr") {
+      const srcType = this.typeOf(iterable.expr);
+      if (isFixArray(srcType)) {
+        this.lowerFixArrayFor(stmt, srcType);
+        return;
+      }
+    }
+
     if (iterable.kind === "range") {
       // ---- for v in a..b / a..=b ----
       const startTemp = this.evalToTemp(iterable.start, "forStart");
@@ -3060,6 +3254,254 @@ class Lowerer {
   }
 
   /**
+   * `for v in arr` over a fixed array, lowered as the unrolled element
+   * sequence. The iterable evaluates ONCE at loop entry into a group temp;
+   * then N copies of the body follow, copy i binding the loop variable to
+   * element i (one `groupGet`, member order) and the `for i, v` index
+   * binding to the constant i. Escape jumps control the copies with flags —
+   * there is no wasm loop to branch to:
+   * - plain `break` (and `break label` naming THIS loop) sets this loop's
+   *   escape flag, so every LATER copy's guard skips; the `leaveBlock` exits
+   *   the breaking copy's region.
+   * - `continue` (plain, or `continue label` naming this loop) only exits
+   *   the current copy's region — the next copy's guard still passes, which
+   *   IS the next element.
+   * - a labeled jump naming an OUTER loop sets that loop's flag (its
+   *   body-end machinery consumes it) and exits this copy the same way.
+   * Each copy guards on every flag an inside jump may have set (the loop's
+   * own flag first, then the outer labels'), so a jump abandons the
+   * remaining copies and the statements after its site alike. A body with
+   * no jumps at all emits N unguarded copies. At the sequence end this
+   * loop's flag is cleared — the unrolled loop consumes its own jump.
+   */
+  private lowerFixArrayFor(stmt: ForStmt, srcType: StructType): void {
+    const fa = srcType.def.fixArray!;
+    const varType = this.check.forVarTypes.get(stmt) ?? fa.elem;
+    const iterable = stmt.iterable;
+    const seqTemp = iterable.kind === "expr" ? this.evalToTemp(iterable.expr, "forSeq") : undefined;
+    const { sites } = this.scanLabeledJumps(stmt.body.stmts, stmt.body.tail, stmt);
+
+    // This loop's own escape flag: allocated when any BREAK (plain, or a
+    // labeled one naming this loop) exists in the body. A continue-only body
+    // never sets one, so no flag is paid for.
+    // Flags for jumps NAMING this loop (from the body directly or through
+    // nested loops): the shared registration allocates them only when the
+    // body actually uses each kind. A direct `continue` naming this loop
+    // needs no flag (see lowerFixArrayJump), so `cont` only materializes for
+    // a jump crossing a nested loop's boundary.
+    this.registerLabelFlags(stmt, sites);
+    const myLabel = stmt.label !== undefined ? this.labelFlags.get(stmt.label) : undefined;
+    // This loop's own escape flag: myLabel.brk when a labeled break named
+    // this loop; otherwise allocated only when a PLAIN break sits in this
+    // body (outside nested loops — their breaks belong to them or carry the
+    // labels registered above).
+    const plainBreak =
+      myLabel?.brk === undefined && this.blockContainsPlainBreak(stmt.body)
+        ? this.newTemp(BOOL_TYPE, `brkFlag.${stmt.label ?? "fixarr"}`)
+        : undefined;
+    const brkFlag = myLabel?.brk ?? plainBreak;
+
+    // The outer labels' flags any inside labeled jump may set: registered by
+    // the enclosing loops before their bodies (this one) lowered.
+    const outerFlags: IrLocal[] = [];
+    for (const site of sites) {
+      if (site.target === stmt || site.target.label === undefined) continue;
+      const flags = this.labelFlags.get(site.target.label);
+      const flag = site.isContinue ? flags?.cont : flags?.brk;
+      if (flag !== undefined && !outerFlags.includes(flag)) outerFlags.push(flag);
+    }
+    const guardFlags: IrLocal[] = [
+      ...(brkFlag !== undefined ? [brkFlag] : []),
+      ...(myLabel?.cont !== undefined ? [myLabel.cont] : []),
+      ...outerFlags,
+    ];
+
+    const ctx: LoopCtx = { kind: "forFixArray", node: stmt, brkFlag, escapeFlags: guardFlags };
+    for (let i = 0; i < fa.n; i++) {
+      const copy = (): void => {
+        const copyInstrs: IrInstr[] = [];
+        this.intoList(copyInstrs, () => {
+          // Bind the loop variable from element i, like `let v = arr[i];`.
+          const loopVar = this.makeLocal(varType, stmt.name, false, false);
+          let indexLocal: IrLocal | undefined;
+          if (seqTemp !== undefined && !isUnitType(varType)) {
+            const span = valueStructFieldSpan(srcType.def, String(i));
+            if (span !== undefined && span.count > 0) {
+              // One groupGet PER MEMBER (the whole-group read law): a
+              // multi-member element (a nested array, a value struct) is
+              // copied member-wise into the element temp's own group, each
+              // instruction naming its own dstMember slot.
+              const all = valueStructMembers(srcType.def);
+              const elem = this.newTemp(varType, "forElem");
+              for (let k = 0; k < span.count; k++) {
+                const m = all[span.start + k]!;
+                this.emit({
+                  k: "groupGet",
+                  dst: elem.index,
+                  src: seqTemp.index,
+                  member: span.start + k,
+                  wasm: m.wasm,
+                  ...(span.count > 1 ? { dstMember: k } : {}),
+                });
+              }
+              this.emit({ k: "declareLocal", local: loopVar.index, init: elem.index });
+            } else {
+              this.emit({ k: "declareLocal", local: loopVar.index });
+            }
+          } else {
+            this.emit({ k: "declareLocal", local: loopVar.index });
+          }
+          if (stmt.indexName !== undefined) {
+            indexLocal = this.makeLocal(I32_TYPE, stmt.indexName, false, false);
+            const idxVal = this.newTemp(I32_TYPE, "forIndexVal");
+            this.emit({ k: "const", dst: idxVal.index, wasm: "i32", value: i });
+            this.emit({ k: "declareLocal", local: indexLocal.index, init: idxVal.index });
+          }
+
+          this.pushScope();
+          if (stmt.destructure === undefined) {
+            this.declareInScope(stmt.name, loopVar);
+          } // a destructured fixed-array loop variable is a checker error
+          if (stmt.indexName !== undefined && indexLocal !== undefined) {
+            // THIS copy's index local — a name-based rescan would find the
+            // previous copy's local first (find returns the earliest match),
+            // and every index read would then see copy 0's constant.
+            this.declareInScope(stmt.indexName, indexLocal);
+          }
+          this.loopStack.push(ctx);
+          this.lowerStmtBlock(stmt.body);
+          this.loopStack.pop();
+          this.popScope();
+        });
+        this.emit({ k: "blockScope", body: copyInstrs });
+      };
+      if (guardFlags.length > 0) {
+        this.emitEscapeGuard(guardFlags, copy);
+      } else {
+        copy();
+      }
+    }
+
+    // The unrolled loop consumes its own escape flags: cleared, so the flags
+    // never leak past the loop they belong to. (Outer loops' flags stay set
+    // — their own body-end machinery consumes them.)
+    for (const flag of [brkFlag, myLabel?.cont]) {
+      if (flag !== undefined) {
+        this.emitIfFlagSet(flag, () => this.emitFlagClear(flag));
+      }
+    }
+  }
+
+  /**
+   * Whether the block contains a PLAIN `break` outside any nested loop —
+   * the break this unrolled loop must serve with its own escape flag. A
+   * break inside a nested loop belongs to that loop (or carries a label the
+   * registration above already covered), so nested loop subtrees are
+   * skipped; closure bodies are separate functions (a break in one never
+   * targets this loop). The scan walks statement lists and every
+   * block-bearing expression (if/match bodies, nested `{ }` statements), so
+   * an allocation is never missed.
+   */
+  private blockContainsPlainBreak(block: BlockExpr): boolean {
+    const found = { hit: false };
+    const visitStmt = (s: Stmt): void => {
+      if (found.hit) return;
+      if (s.kind === "BreakStmt") {
+        found.hit = true;
+        return;
+      }
+      if (s.kind === "WhileStmt" || s.kind === "ForStmt") return;
+      if (s.kind === "LetStmt") {
+        this.scanExprForPlainBreak(s.init, visitStmt, found);
+      } else if (s.kind === "AssignStmt") {
+        this.scanExprForPlainBreak(s.value, visitStmt, found);
+      } else if (s.kind === "ExprStmt") {
+        this.scanExprForPlainBreak(s.expr, visitStmt, found);
+      } else if (s.kind === "ReturnStmt" && s.value !== undefined) {
+        this.scanExprForPlainBreak(s.value, visitStmt, found);
+      }
+    };
+    this.scanBlockInto(block, visitStmt, () => {});
+    return found.hit;
+  }
+
+  /** The expression half of `blockContainsPlainBreak`: recurse into every
+   *  child expression; a BlockExpr's statements re-enter the statement walk;
+   *  a closure body is another function and never contributes. */
+  private scanExprForPlainBreak(
+    expr: Expr,
+    visitStmt: (s: Stmt) => void,
+    found: { hit: boolean },
+  ): void {
+    if (found.hit) return;
+    switch (expr.kind) {
+      case "BlockExpr":
+        this.scanBlockInto(expr, visitStmt, (e) => this.scanExprForPlainBreak(e, visitStmt, found));
+        return;
+      case "UnaryExpr":
+        this.scanExprForPlainBreak(expr.operand, visitStmt, found);
+        return;
+      case "BinaryExpr":
+        this.scanExprForPlainBreak(expr.left, visitStmt, found);
+        this.scanExprForPlainBreak(expr.right, visitStmt, found);
+        return;
+      case "CallExpr":
+        this.scanExprForPlainBreak(expr.callee, visitStmt, found);
+        for (const a of expr.args) this.scanExprForPlainBreak(a, visitStmt, found);
+        return;
+      case "FieldExpr":
+        this.scanExprForPlainBreak(expr.object, visitStmt, found);
+        return;
+      case "IndexExpr":
+        this.scanExprForPlainBreak(expr.object, visitStmt, found);
+        this.scanExprForPlainBreak(expr.index, visitStmt, found);
+        return;
+      case "TryExpr":
+        this.scanExprForPlainBreak(expr.expr, visitStmt, found);
+        return;
+      case "CastExpr":
+        this.scanExprForPlainBreak(expr.expr, visitStmt, found);
+        return;
+      case "StructLitExpr":
+        for (const f of expr.fields) this.scanExprForPlainBreak(f.value, visitStmt, found);
+        if (expr.base !== undefined) this.scanExprForPlainBreak(expr.base, visitStmt, found);
+        return;
+      case "TupleExpr":
+      case "ArrayLitExpr":
+      case "SetLitExpr":
+        for (const e of expr.elems) this.scanExprForPlainBreak(e, visitStmt, found);
+        return;
+      case "MapLitExpr":
+        for (const entry of expr.entries) {
+          this.scanExprForPlainBreak(entry.key, visitStmt, found);
+          this.scanExprForPlainBreak(entry.value, visitStmt, found);
+        }
+        return;
+      case "InterpStringExpr":
+        for (const part of expr.parts) {
+          if (part.kind === "expr") this.scanExprForPlainBreak(part.expr, visitStmt, found);
+        }
+        return;
+      case "IfExpr":
+        this.scanExprForPlainBreak(expr.cond, visitStmt, found);
+        this.scanBlockInto(expr.thenBranch, visitStmt, (e) => this.scanExprForPlainBreak(e, visitStmt, found));
+        if (expr.elseBranch !== undefined) {
+          this.scanExprForPlainBreak(expr.elseBranch, visitStmt, found);
+        }
+        return;
+      case "MatchExpr":
+        this.scanExprForPlainBreak(expr.scrutinee, visitStmt, found);
+        for (const arm of expr.arms) {
+          if (arm.guard !== undefined) this.scanExprForPlainBreak(arm.guard, visitStmt, found);
+          this.scanExprForPlainBreak(arm.body, visitStmt, found);
+        }
+        return;
+      default:
+        return; // literals, identifiers, closures (a separate function)
+    }
+  }
+
+  /**
    * Bind the names of a `for (a, b)` destructuring pattern from `pair`, a
    * local holding the loop's tuple value. Wildcards read nothing. Same field
    * law as `lowerDestructuringLet`: heap fields load with `heap: true`, so the
@@ -3083,6 +3525,7 @@ class Lowerer {
    */
   private emitForStep(ctx: LoopCtx): void {
     if (ctx.kind === "while") return;
+    if (ctx.kind === "forFixArray") return; // unrolled: nothing to step
     if (ctx.kind === "forRange") {
       if (ctx.inclusive && ctx.end !== undefined) {
         const lhs = this.newTemp(ctx.cursor!.type, "forEqL");
@@ -4824,6 +5267,67 @@ class Lowerer {
         );
         return;
       }
+      case "fixarr_toArray": {
+        // `arr.toArray()`: the explicit, copying escape hatch to a heap
+        // `Array[T]` — exactly ONE allocation (`rho_array_new`), then N
+        // `push`es in element order. The shape is the heap ARRAY LITERAL's
+        // own (allocate empty, then one append per element): rc-insert's
+        // borrowed-call rewrite recognizes that shape (`loadLocal` feeding a
+        // collection builtin), len grows 0..N inside the preallocated
+        // starter, and the appends cannot grow the array a second time —
+        // the element is a scalar (value-struct elements are refused at the
+        // checker), so N elements always fit the growth law the literal
+        // rides. Every element reads member-wise out of the receiver's
+        // group; the result array is owned by the destination like any heap
+        // value.
+        const recvType = expr.callee.kind === "FieldExpr" ? this.typeOf((expr.callee as FieldExpr).object) : ({ kind: "error" } as RhoType);
+        const elem = info.typeArgs?.[0] ?? ({ kind: "error" } as RhoType);
+        const argLocals = evalArgs();
+        const recv = argLocals[0];
+        if (dst === undefined || dst.wasm === "none" || recv === undefined) {
+          if (recv === undefined && !isFixArray(recvType)) return;
+          // receiverless or discarded: nothing left to emit
+          return;
+        }
+        const recvFix = isFixArray(recvType) ? recvType : undefined;
+        if (recvFix === undefined) return;
+        const fa = recvFix.def.fixArray;
+        const recvDef = recvFix.def;
+        // The destination array: fresh and empty, elements appended below.
+        // The element is non-heap (the eligibility law), so the tag is the
+        // plain scalar array tag (the byte-packed one for `byte`).
+        const tag = this.emitConstI32(isByteType(elem) ? ARRAY_BYTE_TYPE_TAG : ARRAY_TYPE_TAG, "toArrayTag");
+        this.emitLiteralCall(dst, `rho_array_new${slotSuffix(elem)}`, [tag.index]);
+        const all = valueStructMembers(recvDef);
+        for (let i = 0; i < fa.n; i++) {
+          const span = valueStructFieldSpan(recvDef, String(i));
+          if (span === undefined || span.count === 0) continue; // zero-width element
+          const piece = this.newTemp(elem, `toArray.${i}`);
+          for (let k = 0; k < span.count; k++) {
+            const m = all[span.start + k]!;
+            this.emit({
+              k: "groupGet",
+              dst: piece.index,
+              src: recv.index,
+              member: span.start + k,
+              wasm: m.wasm,
+              ...(span.count > 1 ? { dstMember: k } : {}),
+            });
+          }
+          // The receiver read rides the same loadLocal shape an `a.push(v)`
+          // call produces (see lowerArrayLit) so rc-insert folds the appends
+          // the same way it folds a literal's.
+          const recvArg = this.newTemp(recvType, "toArrayRecv");
+          this.emit({ k: "loadLocal", dst: recvArg.index, src: dst.index, wasm: wasmOf(recvType) as WasmVal });
+          this.emitLiteralCall(
+            undefined,
+            `rho_array_push${slotSuffix(elem)}`,
+            [recvArg.index, piece.index],
+            [undefined, this.f32ArgConv(elem)],
+          );
+        }
+        return;
+      }
       case "array_len": {
         const args = evalArgs();
         emitCall("rho_array_len", args.map((a) => a.index));
@@ -5739,6 +6243,41 @@ class Lowerer {
    * exactly as the equivalent `.get` call reports its own span.
    */
   private lowerIndexExpr(expr: IndexExpr, dst: IrLocal | undefined): void {
+    // Fixed-array read: the checker's E0215 law guarantees a literal index
+    // in 0..N, so the read is plain `groupGet`s — member-wise, no memory, no
+    // runtime call, no bounds check (there is nothing to check: the index
+    // was proven at compile time). A multi-member element (a nested array, a
+    // value struct) reads one `groupGet` PER member into the destination's
+    // own group, each instruction naming its dstMember slot; a scalar
+    // element is the single-member case of the same loop.
+    const objType = this.typeOf(expr.object);
+    if (isFixArray(objType)) {
+      const fa = objType.def.fixArray!;
+      const obj = this.evalToTemp(expr.object, "idxRecv");
+      const literal = expr.index.kind === "IntLitExpr" ? Number(expr.index.value) : undefined;
+      if (obj === undefined || literal === undefined || literal < 0 || literal >= fa.n) {
+        // Checker-rejected site (or a discarded receiver): nothing to emit.
+        if (obj === undefined && dst === undefined) return;
+        if (expr.index.kind !== "IntLitExpr") this.evalExpr(expr.index, undefined);
+        return;
+      }
+      if (dst === undefined || dst.wasm === "none") return; // unit element / discarded
+      const span = valueStructFieldSpan(objType.def, String(literal));
+      if (span === undefined || span.count === 0) return;
+      const all = valueStructMembers(objType.def);
+      for (let k = 0; k < span.count; k++) {
+        const m = all[span.start + k]!;
+        this.emit({
+          k: "groupGet",
+          dst: dst.index,
+          src: obj.index,
+          member: span.start + k,
+          wasm: m.wasm,
+          ...(span.count > 1 ? { dstMember: k } : {}),
+        });
+      }
+      return;
+    }
     const info = this.check.indexSites.get(expr);
     const obj = this.evalToTemp(expr.object, "idxRecv");
     const idx = this.evalToTemp(expr.index, "idxArg");
@@ -6537,6 +7076,47 @@ class Lowerer {
    */
   private lowerArrayLit(expr: ArrayLitExpr, dst: IrLocal | undefined): void {
     const type = this.typeOf(expr);
+    // A fixed-array literal (an array literal spelling under a `[T; N]`
+    // expectation): NO allocation — the elements land in the destination
+    // group's consecutive wasm locals, assembled by one `groupInit`. The
+    // struct literal's written-order law extends here: every element
+    // evaluates in WRITTEN order into its temp first, and the member list
+    // assembles afterwards — `groupInit` addresses members by index, so the
+    // assembly order carries no evaluation meaning (the law is pinned in the
+    // value-struct lowering and holds identically here).
+    if (isFixArray(type)) {
+      if (dst === undefined) {
+        for (const e of expr.elems) this.evalExpr(e, undefined);
+        return;
+      }
+      const def = type.def;
+      const members: { src: number; wasm: WasmVal }[] = [];
+      for (let i = 0; i < expr.elems.length; i++) {
+        const span = valueStructFieldSpan(def, String(i));
+        if (span === undefined || span.count === 0) {
+          // A zero-width element (`[unit; N]`) contributes no member; its
+          // expression still evaluates (for effect).
+          this.evalExpr(expr.elems[i]!, undefined);
+          continue;
+        }
+        const slot = def.fields[i];
+        const elemType = slot !== undefined ? slot.type : ({ kind: "error" } as RhoType);
+        const temp = this.evalToTemp(expr.elems[i]!, `arr.${i}`);
+        if (temp === undefined) {
+          // Error recovery (a rejected init): zero the element's members so
+          // the emitted module stays valid.
+          const all = valueStructMembers(def);
+          for (let k = span.start; k < span.start + span.count; k++) {
+            const m = all[k]!;
+            members.push({ src: this.emitZeroOf(m.wasm, `arr.zero.${i}`).index, wasm: m.wasm });
+          }
+          continue;
+        }
+        this.pushGroupMembers(temp, elemType, members, `arr.${i}`);
+      }
+      this.emit({ k: "groupInit", dst: dst.index, fields: members });
+      return;
+    }
     const elem = type.kind === "array" ? type.elem : undefined;
     if (dst === undefined) {
       for (const e of expr.elems) this.evalExpr(e, undefined);

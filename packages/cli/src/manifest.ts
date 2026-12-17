@@ -718,9 +718,12 @@ export function packageArchivePath(manifest: Manifest): string {
 }
 
 /**
- * The three scaffold files `rho init` writes, as a map from
- * manifest-relative path to content. Exported so the tests can assert on the
- * exact bytes and the CLI can keep "write" and "kept" apart.
+ * The scaffold files `rho init` writes, as a map from manifest-relative path
+ * to content: a rho.toml whose every section sits commented with an example,
+ * a README stub naming the commands, a hello-world entry, a passing smoke
+ * test (`rho test` is green out of the box), and a .gitignore for target/.
+ * Exported so the tests can assert on the exact bytes and the CLI can keep
+ * "write" and "kept" apart.
  */
 export function scaffoldFiles(projectName: string): Record<string, string> {
   return {
@@ -798,6 +801,20 @@ export function scaffoldFiles(projectName: string): Record<string, string> {
       '# geom = "vendor/geom"',
       "",
     ].join("\n"),
+    "README.md": [
+      `# ${projectName}`,
+      "",
+      "A rho project: `rho.toml` configures it, `src/main.rho` is the entry, and",
+      "`src/main.test.rho` is a smoke test. Run the commands from this directory:",
+      "",
+      "- `rho run` — build and run the entry",
+      "- `rho test` — run every `*.test.rho` under the project",
+      "- `rho check` — type-check without emitting Wasm",
+      "- `rho fmt` — format the sources in place",
+      `- \`rho build\` — write \`target/${projectName}/${projectName}.wasm\``,
+      "- `rho package` — zip the project for distribution",
+      "",
+    ].join("\n"),
     [join("src", "main.rho")]: [
       "// The toolchain's std is a builtin dependency: `import \"std/fmt\";` pulls",
       '// a unit in (the ".rho" spelling works too), and its items are used',
@@ -806,10 +823,19 @@ export function scaffoldFiles(projectName: string): Record<string, string> {
       'import "std/fmt";',
       "",
       "fn main() -> i32 {",
-      '  // The default Spec pads numbers; prec 0 lets a string through whole.',
+      "  // The default Spec pads numbers; prec 0 lets a string through whole.",
       "  let mut spec = fmt::spec();",
       "  spec.prec = 0;",
       '  println(fmt::str("hello, world", spec));',
+      "  0",
+      "}",
+      "",
+    ].join("\n"),
+    [join("src", "main.test.rho")]: [
+      "// title: smoke — the scaffold compiles and runs",
+      "// expect: 0",
+      "",
+      "fn main() -> i32 {",
       "  0",
       "}",
       "",

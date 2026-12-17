@@ -158,7 +158,7 @@ export interface ExternDecl {
 
 // Type expressions
 
-export type TypeExpr = NamedType | UnitType | FnTypeExpr | DynTypeExpr | TupleTypeExpr | ErrorType;
+export type TypeExpr = NamedType | UnitType | FnTypeExpr | DynTypeExpr | TupleTypeExpr | ArrayTypeExpr | ErrorType;
 
 export interface NamedType {
   kind: "NamedType";
@@ -212,6 +212,24 @@ export interface TupleTypeExpr {
 
 export interface ErrorType {
   kind: "ErrorType";
+  span: Span;
+}
+
+/**
+ * A fixed-array type written `[T; N]` — an inline, unboxed sequence of
+ * exactly `N` elements. Legal in every type position; the `[` that leads an
+ * EXPRESSION is the array literal, so the two never collide (the grammar
+ * disambiguates by position, not by shape). The length must be a plain
+ * positive integer literal — the parser enforces the literal shape, the
+ * checker refuses `N = 0` and refuses a heap-typed `T`.
+ */
+export interface ArrayTypeExpr {
+  kind: "ArrayTypeExpr";
+  elem: TypeExpr;
+  /** The length as written (its decimal digits), for diagnostics and printing. */
+  lengthText: string;
+  /** The length's value; always >= 1 on a well-formed type (0 is a checker error). */
+  length: number;
   span: Span;
 }
 

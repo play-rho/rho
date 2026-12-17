@@ -54,16 +54,18 @@ describe("diagnostics code census", () => {
     );
   });
 
-  it("the policy's blocks are gap-free: E0001-E0009, E0100, E0200-E0213, E0900, W0200-W0202", () => {
+  it("the policy's blocks are gap-free: E0001-E0009, E0100, E0200-E0215, E0900, W0200-W0202", () => {
     const codes = new Set(tableCodes());
     // The lexer block is contiguous E0001..E0009 (E0008 is the phase-wide
     // truncation note; it lives inside the block but names no family).
     for (let n = 1; n <= 9; n++) assert.ok(codes.has(`E000${n}`), `E000${n} must be allocated`);
     assert.ok(codes.has("E0100"), "E0100 must be allocated");
-    // The checker block is contiguous E0200..E0213: one code per family, no
+    // The checker block is contiguous E0200..E0215: one code per family, no
     // holes — E0213 is the build-feature-gates family (the simd-off surface
-    // rejection); the next new family takes E0214.
-    for (let n = 200; n <= 213; n++) assert.ok(codes.has(`E0${n}`), `E0${n} must be allocated`);
+    // rejection), E0214 the value-type placements family and E0215 the
+    // fixed-array indexing family (the compile-time index law); the next new
+    // family takes E0216.
+    for (let n = 200; n <= 215; n++) assert.ok(codes.has(`E0${n}`), `E0${n} must be allocated`);
     assert.ok(codes.has("E0900"), "E0900 must be allocated");
     // The warning block is contiguous W0200..W0202: W0200 is the fallback
     // voice, W0201 the naming-style lint, W0202 the deprecation lint for the

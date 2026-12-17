@@ -7,12 +7,14 @@
  * visitor types. Programs themselves run in a worker (see `runner.ts`), so
  * one that never returns cannot freeze the page.
  *
- * The page's controls (the example select, the format/rename/download/run
- * buttons, the program input, the status line) render as static markup in
- * the page's own fragment; this engine owns them from the mount on — React
+ * The page's controls (the example picker, the file list, the run/download
+ * bar, the program input, the status line) render as static markup in the
+ * page's own fragment; this engine owns them from the mount on — React
  * never touches the fragment after the first render, so the imperative
- * updates stand. The worker and its time limit are unchanged from the
- * hand-rolled build.
+ * updates stand. The editor's own actions (Format, Rename and a Run
+ * shortcut) live in the editor itself: the hover toolbar and the
+ * right-click context menu this engine builds over the editor. The worker
+ * and its time limit are unchanged from the hand-rolled build.
  */
 
 import {
@@ -164,8 +166,6 @@ export function mountPlayground(examples: PlaygroundExample[]): void {
   const select = byId<HTMLSelectElement>("example");
   const fileName = byId("file-name");
   const runButton = byId<HTMLButtonElement>("run");
-  const formatButton = byId<HTMLButtonElement>("format");
-  const renameButton = byId<HTMLButtonElement>("rename");
   const downloadButton = byId<HTMLButtonElement>("download");
   const output = byId("output");
   const diagnosticsList = byId<HTMLElement>("diagnostics");
@@ -293,6 +293,146 @@ export function mountPlayground(examples: PlaygroundExample[]): void {
   });
 
   const editor: Editor = attachCodeMirrorEditor(editorBox, { ariaLabel: t("pg.file.source") });
+
+  // ---- The editor's own tools: hover toolbar and right-click menu ----
+
+  /**
+   * Format and Rename are editor actions, so they live in the editor, not
+   * in the page's action bar: a small toolbar fades in over the editor's
+   * top-right corner while the pointer (or the focus) rests there, and a
+   * right-click opens a context menu at the pointer. Run rides the hover
+   * toolbar as a shortcut; the page's ONE Run button stays in the action
+   * bar. Keyboard visitors keep the chords — F2 renames, Alt+Shift+F
+   * formats, Ctrl/Cmd+Enter runs — which the menus' items name at the
+   * point of use, so the page needs no separate help block.
+   */
+
+  /** True once the language service is up: Format and Rename need it. */
+  let formatReady = false;
+
+  const svgIcon = {
+    run: '<svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M4.2 2.6v10.8a.6.6 0 0 0 .9.5l8.3-5.4a.6.6 0 0 0 0-1L5.1 2.1a.6.6 0 0 0-.9.5z" fill="currentColor"/></svg>',
+    format:
+      '<svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M9.3 1.8 5 6.1l4.9 4.9 4.3-4.3a1.2 1.2 0 0 0 0-1.7l-3.2-3.2a1.2 1.2 0 0 0-1.7 0z" fill="currentColor"/><path d="M4.2 7 1.4 9.8a1.2 1.2 0 0 0 0 1.7l3.1 3.1a1.2 1.2 0 0 0 1.7 0L9 11.9z" fill="currentColor" opacity="0.55"/><path d="m12.6 9.4.6 1.5 1.5.6-1.5.6-.6 1.5-.6-1.5-1.5-.6 1.5-.6z" fill="currentColor"/></svg>',
+  };
+
+  const hoverRun = document.createElement("button");
+  hoverRun.type = "button";
+  hoverRun.className = "pg-hover-btn pg-hover-run";
+  hoverRun.innerHTML = svgIcon.run;
+  const hoverFormat = document.createElement("button");
+  hoverFormat.type = "button";
+  hoverFormat.className = "pg-hover-btn pg-hover-format";
+  hoverFormat.innerHTML = svgIcon.format;
+  hoverFormat.disabled = true;
+
+  const hoverBox = document.createElement("div");
+  hoverBox.className = "pg-editor-hover";
+  hoverBox.append(hoverFormat, hoverRun);
+  editorBox.append(hoverBox);
+
+  /** The hover toolbar's accessible names, in the page's language. */
+  function renderHoverLabels(): void {
+    const runTitle = t("pg.hover.run.title");
+    const formatTitle = t("pg.format.title");
+    hoverRun.setAttribute("aria-label", runTitle);
+    hoverRun.setAttribute("title", runTitle);
+    hoverFormat.setAttribute("aria-label", formatTitle);
+    hoverFormat.setAttribute("title", formatTitle);
+  }
+  renderHoverLabels();
+
+  hoverRun.addEventListener("click", () => void run());
+  hoverFormat.addEventListener("click", formatProgram);
+
+  /**
+   * The right-click context menu: the editor's own actions, each with its
+   * chord. Built fresh on every open, so the labels always answer in the
+   * page's current language and the items carry the live disabled state.
+   */
+  const menuBox = document.createElement("div");
+  menuBox.className = "pg-menu";
+  menuBox.setAttribute("role", "menu");
+  menuBox.hidden = true;
+  editorBox.append(menuBox);
+
+  const closeEditorMenu = (): void => {
+    if (menuBox.hidden) return;
+    menuBox.hidden = true;
+    menuBox.replaceChildren();
+  };
+
+  /** The open menu's anchor, so a language switch re-renders it in place. */
+  let menuAnchor = { x: 0, y: 0 };
+
+  const openEditorMenu = (x: number, y: number): void => {
+    menuAnchor = { x, y };
+    menuBox.replaceChildren();
+    for (const item of [
+      {
+        key: "pg.format",
+        chord: "Alt+Shift+F",
+        titleKey: "pg.format.title",
+        action: formatProgram,
+        enabled: formatReady,
+      },
+      {
+        key: "pg.rename",
+        chord: "F2",
+        titleKey: "pg.rename.title",
+        action: () => langUi?.startRename(),
+        enabled: formatReady,
+      },
+    ]) {
+      const itemButton = document.createElement("button");
+      itemButton.type = "button";
+      itemButton.className = "pg-menu-item";
+      itemButton.setAttribute("role", "menuitem");
+      itemButton.setAttribute("title", t(item.titleKey));
+      itemButton.disabled = !item.enabled;
+      itemButton.append(
+        el("span", "pg-menu-label", t(item.key)),
+        el("kbd", "pg-menu-kbd", item.chord),
+      );
+      itemButton.addEventListener("click", () => {
+        closeEditorMenu();
+        item.action();
+      });
+      menuBox.append(itemButton);
+    }
+    menuBox.hidden = false;
+    // Position at the pointer, clamped into the viewport (the menu is
+    // measured after the content is in, so the clamp sees the real size).
+    const width = menuBox.offsetWidth;
+    const height = menuBox.offsetHeight;
+    menuBox.style.left = `${Math.max(4, Math.min(x, window.innerWidth - width - 4))}px`;
+    menuBox.style.top = `${Math.max(4, Math.min(y, window.innerHeight - height - 4))}px`;
+  };
+
+  // Right-click on the editor opens the menu; the caret moves to the
+  // pointer first, so Rename names the symbol the visitor clicked on.
+  editorBox.addEventListener("contextmenu", (event) => {
+    event.preventDefault();
+    const pointer = { x: event.clientX, y: event.clientY };
+    const pos = editor.view.posAtCoords(pointer);
+    if (pos !== null) editor.setSelection(pos, pos, { focus: false });
+    openEditorMenu(pointer.x, pointer.y);
+  });
+  // One honest way out per surface: any click outside, Escape, a scroll or
+  // a resize closes the menu (capture listeners, so nothing eats them).
+  document.addEventListener("mousedown", (event) => {
+    if (!menuBox.contains(event.target as Node)) closeEditorMenu();
+  }, true);
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") closeEditorMenu();
+  }, true);
+  window.addEventListener("scroll", closeEditorMenu, true);
+  window.addEventListener("resize", closeEditorMenu);
+
+  onLangChange(() => {
+    renderHoverLabels();
+    if (!menuBox.hidden) openEditorMenu(menuAnchor.x, menuAnchor.y);
+  });
 
   onLangChange((lang) => {
     const label = t("pg.stdin", lang);
@@ -760,6 +900,7 @@ export function mountPlayground(examples: PlaygroundExample[]): void {
   function setBusy(busy: boolean): void {
     busyNow = busy;
     runButton.disabled = busy;
+    hoverRun.disabled = busy;
     runButton.textContent = busy ? t("pg.running") : t("pg.run");
   }
 
@@ -788,7 +929,10 @@ export function mountPlayground(examples: PlaygroundExample[]): void {
   /** The exports panel's chrome, in the language the page currently shows. */
   function exportsStrings() {
     return {
-      run: t("pg.run"),
+      // The per-row button CALLS one export with arguments; it is not the
+      // program's Run, so it does not wear Run's name — the page keeps
+      // exactly one Run button, in the action bar.
+      run: t("pg.exports.call"),
       running: t("pg.running"),
       arg: t("pg.exports.arg"),
       empty: t("pg.exports.empty"),
@@ -797,7 +941,7 @@ export function mountPlayground(examples: PlaygroundExample[]): void {
 
   /**
    * The exports panel: one row per `pub fn` the compiled module exports, with
-   * its `rho_abi` signature, an input per scalar parameter and a Run button.
+   * its `rho_abi` signature, an input per scalar parameter and a Call button.
    * Calls go through the run worker — an export is visitor code, so the same
    * time limit that guards `main` guards it — and each call instantiates a
    * fresh module, so repeating a call with the same arguments gives the same
@@ -1089,8 +1233,6 @@ export function mountPlayground(examples: PlaygroundExample[]): void {
 
   select.addEventListener("change", () => void showExample(select.value));
   runButton.addEventListener("click", () => void run());
-  formatButton.addEventListener("click", formatProgram);
-  renameButton.addEventListener("click", () => langUi?.startRename());
 
   editor.onDocChange(() => {
     files.set(activeFile, editor.getText());
@@ -1098,10 +1240,11 @@ export function mountPlayground(examples: PlaygroundExample[]): void {
     checkSoon();
   });
 
-  // Alt+Shift+F formats. (Ctrl/Cmd+Enter is bound inside the editor's keymap,
-  // with higher precedence than CodeMirror's own Mod-Enter, so a run never
-  // leaves a stray blank line behind; this listener catches the chord when the
-  // focus sits outside the editor, e.g. in the completion input's neighbors.)
+  // Alt+Shift+F formats (F2 renames via lang-ui's own listener; Ctrl/Cmd+Enter
+  // runs, bound inside the editor's keymap with higher precedence than
+  // CodeMirror's own Mod-Enter, so a run never leaves a stray blank line
+  // behind; this listener catches the chord when the focus sits outside the
+  // editor, e.g. in the completion input's neighbors).
   editorBox.addEventListener("keydown", (event) => {
     if (event.defaultPrevented) return;
     if (event.altKey && event.shiftKey && event.code === "KeyF") {
@@ -1205,8 +1348,10 @@ export function mountPlayground(examples: PlaygroundExample[]): void {
         lintGutter(),
       ]);
       editor.setHighlighter((source) => tokenSpansOf(loaded, source));
-      formatButton.disabled = false;
-      renameButton.disabled = false;
+      // The editor's Format and Rename come alive with the language service
+      // (the hover toolbar's buttons and the context menu's items read this).
+      formatReady = true;
+      hoverFormat.disabled = false;
       readyStatus = tf("pg.status.ready", {
         version: loaded.VERSION,
         ms: ms(performance.now() - loadStart),

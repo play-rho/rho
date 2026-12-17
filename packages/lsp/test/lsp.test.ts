@@ -587,6 +587,96 @@ describe("LSP diagnostics (didOpen / didChange / didClose)", () => {
   });
 });
 
+describe("LSP fixed arrays", () => {
+  const FIXARR_SOURCE = [
+    "fn sum(a: [i32; 3]) -> i32 {",
+    "  a[0] + a[1] + a[2]",
+    "}",
+    "",
+    "fn main() -> i32 {",
+    "  let a: [i32; 3] = [1, 2, 3];",
+    "  let g: [[i32; 2]; 2] = [[1, 2], [3, 4]];",
+    "  let mut t = sum(a);",
+    "  for v in a {",
+    "    t += v;",
+    "  }",
+    "  let s = g;",
+    "  let h = a.",
+  ].join("\n");
+
+  it("hover shows the written '[T; N]' spelling on uses", () => {
+    const h = createHarness();
+    h.notify("textDocument/didOpen", {
+      textDocument: { uri: SAMPLE_URI, languageId: "rho", version: 1, text: FIXARR_SOURCE },
+    });
+    // Hover on the use of `a` as the call argument at line 7
+    // (`  let mut t = sum(a);`), char 15.
+    const localHover = h.request("textDocument/hover", {
+      textDocument: { uri: SAMPLE_URI },
+      position: { line: 7, character: 15 },
+    }).result as Hover | null;
+    assert.ok(localHover !== null);
+    assert.match(localHover.contents.value, /\[i32; 3\]/);
+    // Hover on the loop variable `v` at line 9 (`    t += v;`), char 9: the
+    // element type prints.
+    const vHover = h.request("textDocument/hover", {
+      textDocument: { uri: SAMPLE_URI },
+      position: { line: 9, character: 9 },
+    }).result as Hover | null;
+    assert.ok(vHover !== null);
+    assert.match(vHover.contents.value, /i32/);
+    // Hover on the use of `g` at line 11 (`  let s = g;`), char 10: the
+    // nested array prints `[[i32; 2]; 2]`.
+    const nestedHover = h.request("textDocument/hover", {
+      textDocument: { uri: SAMPLE_URI },
+      position: { line: 11, character: 10 },
+    }).result as Hover | null;
+    assert.ok(nestedHover !== null);
+    assert.match(nestedHover.contents.value, /\[\[i32; 2\]; 2\]/);
+    // Hover on the parameter `a` at line 0, char 7: the signature prints the
+    // type as written.
+    const paramHover = h.request("textDocument/hover", {
+      textDocument: { uri: SAMPLE_URI },
+      position: { line: 0, character: 7 },
+    }).result as Hover | null;
+    assert.ok(paramHover !== null);
+    assert.match(paramHover.contents.value, /\[i32; 3\]/);
+  });
+
+  it("the method completion on a fixed array offers exactly toArray", () => {
+    // The mid-edit document ends on `let h = a.` — the token-slot scan
+    // answers while the program does not parse.
+    const h = createHarness();
+    h.notify("textDocument/didOpen", {
+      textDocument: { uri: SAMPLE_URI, languageId: "rho", version: 1, text: FIXARR_SOURCE },
+    });
+    const items = h.request("textDocument/completion", {
+      textDocument: { uri: SAMPLE_URI },
+      position: { line: 12, character: 12 },
+    }).result as CompletionItem[];
+    const labels = items.map((item) => item.label);
+    assert.ok(labels.includes("toArray"), JSON.stringify(labels));
+    assert.ok(!labels.includes("push"), `push must not be offered: ${JSON.stringify(labels)}`);
+    const toArray = items.find((item) => item.label === "toArray")!;
+    assert.match(toArray.detail ?? "", /fn toArray\(\) -> Array\[i32\]/);
+  });
+
+  it("the type completion offers the '[T; N]' spelling with its documentation", () => {
+    const h = createHarness();
+    h.notify("textDocument/didOpen", {
+      textDocument: { uri: SAMPLE_URI, languageId: "rho", version: 1, text: FIXARR_SOURCE },
+    });
+    const items = h.request("textDocument/completion", {
+      textDocument: { uri: SAMPLE_URI },
+      position: { line: 11, character: 2 },
+    }).result as CompletionItem[];
+    const item = items.find((entry) => entry.label === "[T; N]");
+    assert.ok(item !== undefined, "the fixed-array type completion is missing");
+    const doc = typeof item.documentation === "string" ? item.documentation : item.documentation?.value ?? "";
+    assert.match(doc, /Fixed-size inline array/);
+  });
+});
+
 describe("LSP hover", () => {
   it("returns signature/type info for functions, structs, enums, fields, locals, and primitives", () => {
     const h = createHarness();
@@ -769,6 +859,7 @@ describe("LSP completion", () => {
       "Option",
       "Result",
       "Array",
+      "[T; N]",
       "Map",
       "Set",
       "Bytes",

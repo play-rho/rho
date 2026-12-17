@@ -1331,14 +1331,24 @@ footer a:hover {
 
 /* ---------- 13. Playground page: bar and layout ---------- */
 
-/* The playground's action bar: the example picker and the program's
-   buttons, sitting between the program input and the outputs they act on.
-   Run is the row's one primary action; the tool buttons stay quiet secondaries. */
-.pg-actions {
+/* The example picker: the page's first control, above the file list. The
+   visible label names the select; the select takes the rest of the row. */
+.pg-picker {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 10px 12px;
+  gap: 12px;
+  min-width: 0;
+}
+
+.pg-picker .label {
+  flex: none;
+  white-space: nowrap;
+}
+
+.pg-picker .select {
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: 480px;
 }
 
 .select {
@@ -1353,14 +1363,16 @@ footer a:hover {
   cursor: pointer;
 }
 
-.pg-actions .select {
-  flex: 0 1 auto;
-  min-width: 0;
-}
-
-.pg-actions-spacer {
-  flex: 1 1 0;
-  min-width: 8px;
+/* The playground's action bar: the page's own buttons, sitting between the
+   program input and the outputs they act on. Run is the row's one primary
+   action (and the page's one Run button — the editor's actions live in the
+   editor's hover toolbar and its right-click menu); Download is the quiet
+   secondary. */
+.pg-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 12px;
 }
 
 .pg-status {
@@ -1379,8 +1391,9 @@ footer a:hover {
   padding-bottom: 36px;
 }
 
-/* The main column reads like the program's own pipeline: code, then the
-   input that feeds it, then the actions and the outputs they produce. */
+/* The main column reads like a session goes: the example picker, then the
+   project's file list, then the code, then the input that feeds it, then
+   the actions and the outputs they produce. */
 .pg-col {
   display: flex;
   flex-direction: column;
@@ -1579,6 +1592,7 @@ footer a:hover {
   font-size: 0.8rem;
 }
 
+.pg-picker .label,
 .pg-col > .label,
 .panel > .label,
 .pg-stdin-head .label {
@@ -2018,6 +2032,117 @@ footer a:hover {
   display: none;
 }
 
+/* The editor's hover toolbar: Format and Run as small icon buttons,
+   floating at the editor's top-right corner while the pointer rests on the
+   editor (or the editor holds the focus). Invisible means untouchable:
+   `visibility` takes the buttons out of the tab order too — keyboard
+   visitors use the chords the tooltips name (Alt+Shift+F, Ctrl+Enter). */
+.pg-editor-hover {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 5;
+  display: flex;
+  gap: 2px;
+  padding: 4px;
+  border: 1px solid var(--border-strong);
+  border-radius: 9px;
+  background: var(--panel);
+  box-shadow: var(--shadow-md);
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.12s ease, visibility 0.12s ease;
+}
+
+.editor:hover .pg-editor-hover,
+.editor:focus-within .pg-editor-hover {
+  opacity: 1;
+  visibility: visible;
+}
+
+.pg-hover-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.pg-hover-btn:hover:not(:disabled),
+.pg-hover-btn:focus-visible {
+  color: var(--text);
+  background: var(--panel-soft);
+}
+
+.pg-hover-btn:disabled {
+  color: var(--faint);
+  cursor: default;
+}
+
+.pg-hover-btn svg {
+  width: 14px;
+  height: 14px;
+  display: block;
+}
+
+/* The editor's right-click context menu: the editor's own actions, each
+   with its keyboard chord. Fixed to the viewport at the pointer, so it
+   escapes the editor's overflow clipping. */
+.pg-menu {
+  position: fixed;
+  z-index: 40;
+  min-width: 210px;
+  padding: 5px;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  background: var(--panel);
+  box-shadow: var(--shadow-md);
+}
+
+.pg-menu[hidden] {
+  display: none;
+}
+
+.pg-menu-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  width: 100%;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 0.88rem;
+  line-height: 1.4;
+  text-align: left;
+  cursor: pointer;
+}
+
+.pg-menu-item:hover:not(:disabled),
+.pg-menu-item:focus-visible {
+  background: var(--panel-soft);
+}
+
+.pg-menu-item:disabled {
+  color: var(--faint);
+  cursor: default;
+}
+
+.pg-menu-kbd {
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  color: var(--faint);
+}
+
 /* ---------- 16. Playground panels: outline, diagnostics, share ---------- */
 
 .pg-side {
@@ -2407,13 +2532,13 @@ footer a:hover {
   font-size: 0.8rem;
 }
 
-.pg-hint {
+/* The no-JS fallback line: the one sentence the page can honestly say
+   without its compiler. The playground carries no other closing copy. */
+.pg-noscript {
   margin: 0;
   padding: 14px 18px;
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  /* Opaque panel, not the translucent mix: this is long body copy, and the
-     muted ink needs a solid surface to hold the 4.5:1 floor in both themes. */
   background: var(--panel);
   color: var(--muted);
   font-size: 0.9rem;
@@ -3647,17 +3772,6 @@ footer a:hover {
 
   .pg-main {
     padding-top: 14px;
-  }
-
-  /* The action bar's example picker takes the row's width (the buttons
-     wrap below it); the input panel's header row folds the same way. */
-  .pg-actions .select {
-    flex: 1 1 100%;
-    max-width: none;
-  }
-
-  .pg-actions-spacer {
-    display: none;
   }
 
   .page-head {
