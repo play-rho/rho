@@ -195,20 +195,23 @@ describe("scan: real emitted bodies", () => {
 
   /**
    * Cov4's dead-code list named the scanner's `sub === 12` (v128.const) and
-   * `sub === 13` (i8x16.shuffle) immediate-skip arms as "listed not removed".
-   * The proof that they are unreachable as claimed: the emitter's 0xFD
+   * `sub === 13` (i8x16.shuffle) immediate-skip arms. Cov5 proved them
+   * unreachable ("listed not removed"); the arms were then removed outright
+   * (2026-12-18) with this sweep as the guard. The proof: the emitter's 0xFD
    * vocabulary is enumerable (the load/store memarg forms, the splats, the
    * i32x4/f32x4 extract/replace lanes, the bit ops and the arithmetic), and
    * v128.const and i8x16.shuffle are not in it — no emitter path writes
-   * those sub-opcodes. The sweep below drives the WHOLE SIMD surface through
-   * the real compiler, independently decodes every emitted body, and asserts
+   * those sub-opcodes. The sweep drives the WHOLE SIMD surface through the
+   * real compiler, independently decodes every emitted body, and asserts
    * (a) the scanner's structural checksum holds on every body, and (b) the
    * set of 0xFD sub-opcodes that actually occur is exactly within the
    * emitter's enumerated set — 12 and 13 never occur. A body that did carry
-   * one of them would mean the arms are live (and the listing wrong), not a
-   * miscompile: the scanner handles both correctly.
+   * one of them would fail the vocabulary assertion here and, unchecked,
+   * trip the scanner's structural checksum at compile time (the deleted
+   * arms' decode knowledge is gone on purpose; the sweep's independent
+   * decoder below still knows both shapes so it can name the offender).
    */
-  it("no emitted body ever carries the v128.const or shuffle sub-opcodes the scanner skips", () => {
+  it("no emitted body ever carries the v128.const or shuffle sub-opcodes (the scanner no longer decodes them)", () => {
     // The maximal SIMD surface: both splats, the full arithmetic set of both
     // lane families (each method's encoding is a distinct sub-opcode), the
     // extract/replace lanes, and the checked window loads/stores over all

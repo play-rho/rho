@@ -103,7 +103,9 @@ describe("rho projects", () => {
         result.stdout,
         [
           `created ${join("hello", "rho.toml")}`,
+          `created ${join("hello", "README.md")}`,
           `created ${join("hello", "src", "main.rho")}`,
+          `created ${join("hello", "src", "main.test.rho")}`,
           `created ${join("hello", ".gitignore")}`,
           `scaffolded 'hello' — run 'rho run' inside ${join("hello")} to build and run it`,
           "",
@@ -346,11 +348,12 @@ describe("rho projects", () => {
       assert.equal(fromRoot.status, 0, fromRoot.stdout + fromRoot.stderr);
       assert.match(fromRoot.stdout, /✔ Sums\n/);
       assert.match(fromRoot.stdout, /✔ src\/helper\.test\.rho\n/);
-      assert.match(fromRoot.stdout, /2 passed, 0 failed\n$/);
+      // The scaffold's own smoke test (src/main.test.rho) runs with them.
+      assert.match(fromRoot.stdout, /3 passed, 0 failed\n$/);
 
       const fromSub = rhoIn(join(project, "tests"), "test");
       assert.equal(fromSub.status, 0, fromSub.stdout + fromSub.stderr);
-      assert.match(fromSub.stdout, /2 passed, 0 failed\n$/);
+      assert.match(fromSub.stdout, /3 passed, 0 failed\n$/);
 
       // An explicit path keeps the old single-root behavior.
       const explicit = rhoIn(project, "test", "tests");
@@ -358,14 +361,16 @@ describe("rho projects", () => {
 
       // --list names files relative to the working directory.
       const listed = rhoIn(join(project, "tests"), "test", "--list");
-      assert.equal(listed.stdout, `../src/helper.test.rho\nsums.test.rho\n`);
+      assert.equal(listed.stdout, `../src/helper.test.rho\n../src/main.test.rho\nsums.test.rho\n`);
     }));
 
   it("test in a project without test files names the project as the search root", () =>
     inScratch((dir) => {
-      assert.equal(rhoIn(dir, "init", "empty-tests").status, 0);
-      const project = join(dir, "empty-tests");
+      // Hand-made, not `rho init`: the scaffold ships a passing smoke test,
+      // so a fresh project never lands in this no-tests case.
+      const project = join(dir, "bare");
       mkdirSync(join(project, "nested"), { recursive: true });
+      writeFileSync(join(project, "rho.toml"), '[package]\nname = "bare"\nversion = "0.1.0"\n');
       const result = rhoIn(join(project, "nested"), "test");
       assert.equal(result.status, 1);
       assert.match(result.stderr, /no '\*\.test\.rho' test files found under the project at/);
@@ -576,6 +581,10 @@ describe("rho projects", () => {
       writeFileSync(join(project, "real.test.rho"), "// expect: 1\nfn main() -> i32 {\n  1\n}\n");
       const result = rhoIn(project, "test");
       assert.equal(result.status, 0, result.stdout + result.stderr);
-      assert.equal(result.stdout, "✔ real.test.rho\n1 passed, 0 failed\n");
+      // The smoke test carries a title, so its result line names the title.
+      assert.equal(
+        result.stdout,
+        "✔ real.test.rho\n✔ smoke — the scaffold compiles and runs\n2 passed, 0 failed\n",
+      );
     }));
 });

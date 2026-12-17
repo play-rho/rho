@@ -447,6 +447,18 @@ export type IrInstr =
        */
       addrOffset?: number;
       /**
+       * The site's index operand is a compile-time constant and its whole
+       * address (data pointer plus index times the slot stride) is folded
+       * into `addrOffset` (strength.ts's static fold): the emitter builds the
+       * address from the pointer word alone and the memarg offset carries the
+       * element — the index local is not part of the address. A CHECKED site
+       * still reads the index operand for its bounds check and trap record.
+       * The effective address is unchanged: the fold refuses offsets outside
+       * the pass's small non-negative window, so the memarg addition matches
+       * the arithmetic it replaces.
+       */
+      addrNoIdx?: true;
+      /**
        * The site's bounds check was proven unnecessary and the call was
        * renamed to its `*_unchecked` twin by the elision pass (bounds.ts).
        * Unlike a user-written `setUnchecked` — the same runtime name with an

@@ -78,6 +78,146 @@ pub extern "C" fn fir_checksum(n_samples: i32) -> i64 {
     sum
 }
 
+// --- Lane-profiling variants (temporary, worktree only; never committed) ---
+// Same fill, same checksum shapes as the rho profiling variants in
+// /tmp/firprof, so the fill / MAC / checksum split can be compared A/B.
+
+#[no_mangle]
+pub extern "C" fn fir_fillonly_checksum(n_samples: i32) -> i64 {
+    const TAPS: usize = 32;
+    let total = (n_samples as usize) + TAPS - 1;
+    let mut samples = Vec::<f32>::with_capacity(total);
+    let mut state: i32 = 123456789;
+    for _ in 0..total {
+        state = state.wrapping_mul(1664525).wrapping_add(1013904223);
+        let u = (state >> 8) & 0x00ff_ffff;
+        samples.push(u as f32 * (1.0 / 8388608.0) - 1.0);
+    }
+    let mut coeffs = Vec::<f32>::with_capacity(TAPS);
+    let mut cstate: i32 = 987654321;
+    for _ in 0..TAPS {
+        cstate = cstate.wrapping_mul(1664525).wrapping_add(1013904223);
+        let n = (cstate >> 12) & 0x000f_ffff;
+        coeffs.push((n - 524288) as f32 * (1.0 / 524288.0));
+    }
+    let mut sum: i64 = f32::to_bits(samples[0]) as i64
+        + f32::to_bits(samples[total - 1]) as i64;
+    for k in 0..TAPS {
+        sum += f32::to_bits(coeffs[k]) as i64;
+    }
+    sum
+}
+
+#[no_mangle]
+pub extern "C" fn fir_checksumonly_checksum(n_samples: i32) -> i64 {
+    const TAPS: usize = 32;
+    let total = (n_samples as usize) + TAPS - 1;
+    let mut samples = Vec::<f32>::with_capacity(total);
+    let mut state: i32 = 123456789;
+    for _ in 0..total {
+        state = state.wrapping_mul(1664525).wrapping_add(1013904223);
+        let u = (state >> 8) & 0x00ff_ffff;
+        samples.push(u as f32 * (1.0 / 8388608.0) - 1.0);
+    }
+    let mut sum: i64 = 0;
+    for j in 0..total {
+        sum += f32::to_bits(samples[j]) as i64;
+    }
+    sum
+}
+
+#[no_mangle]
+pub extern "C" fn fir_taps8_checksum(n_samples: i32) -> i64 {
+    const TAPS: usize = 8;
+    let total = (n_samples as usize) + TAPS - 1;
+    let mut samples = Vec::<f32>::with_capacity(total);
+    let mut state: i32 = 123456789;
+    for _ in 0..total {
+        state = state.wrapping_mul(1664525).wrapping_add(1013904223);
+        let u = (state >> 8) & 0x00ff_ffff;
+        samples.push(u as f32 * (1.0 / 8388608.0) - 1.0);
+    }
+    let mut coeffs = Vec::<f32>::with_capacity(TAPS);
+    let mut cstate: i32 = 987654321;
+    for _ in 0..TAPS {
+        cstate = cstate.wrapping_mul(1664525).wrapping_add(1013904223);
+        let n = (cstate >> 12) & 0x000f_ffff;
+        coeffs.push((n - 524288) as f32 * (1.0 / 524288.0));
+    }
+    let mut sum: i64 = 0;
+    for idx in TAPS - 1..total {
+        let mut acc: f32 = 0.0;
+        for k in 0..TAPS {
+            acc = acc + coeffs[k] * samples[idx - k];
+        }
+        sum += f32::to_bits(acc) as i64;
+    }
+    sum
+}
+
+#[no_mangle]
+pub extern "C" fn fir_unroll32_checksum(n_samples: i32) -> i64 {
+    const TAPS: usize = 32;
+    let total = (n_samples as usize) + TAPS - 1;
+    let mut samples = Vec::<f32>::with_capacity(total);
+    let mut state: i32 = 123456789;
+    for _ in 0..total {
+        state = state.wrapping_mul(1664525).wrapping_add(1013904223);
+        let u = (state >> 8) & 0x00ff_ffff;
+        samples.push(u as f32 * (1.0 / 8388608.0) - 1.0);
+    }
+    let mut coeffs = Vec::<f32>::with_capacity(TAPS);
+    let mut cstate: i32 = 987654321;
+    for _ in 0..TAPS {
+        cstate = cstate.wrapping_mul(1664525).wrapping_add(1013904223);
+        let n = (cstate >> 12) & 0x000f_ffff;
+        coeffs.push((n - 524288) as f32 * (1.0 / 524288.0));
+    }
+    macro_rules! tap {
+        ($acc:ident, $idx:ident, $k:expr) => {
+            $acc = $acc + coeffs[$k] * samples[$idx - $k];
+        };
+    }
+    let mut sum: i64 = 0;
+    for idx in TAPS - 1..total {
+        let mut acc: f32 = 0.0;
+        tap!(acc, idx, 0);
+        tap!(acc, idx, 1);
+        tap!(acc, idx, 2);
+        tap!(acc, idx, 3);
+        tap!(acc, idx, 4);
+        tap!(acc, idx, 5);
+        tap!(acc, idx, 6);
+        tap!(acc, idx, 7);
+        tap!(acc, idx, 8);
+        tap!(acc, idx, 9);
+        tap!(acc, idx, 10);
+        tap!(acc, idx, 11);
+        tap!(acc, idx, 12);
+        tap!(acc, idx, 13);
+        tap!(acc, idx, 14);
+        tap!(acc, idx, 15);
+        tap!(acc, idx, 16);
+        tap!(acc, idx, 17);
+        tap!(acc, idx, 18);
+        tap!(acc, idx, 19);
+        tap!(acc, idx, 20);
+        tap!(acc, idx, 21);
+        tap!(acc, idx, 22);
+        tap!(acc, idx, 23);
+        tap!(acc, idx, 24);
+        tap!(acc, idx, 25);
+        tap!(acc, idx, 26);
+        tap!(acc, idx, 27);
+        tap!(acc, idx, 28);
+        tap!(acc, idx, 29);
+        tap!(acc, idx, 30);
+        tap!(acc, idx, 31);
+        sum += f32::to_bits(acc) as i64;
+    }
+    sum
+}
+
 /// Luma reduce over an RGBA8 buffer, integer BT.601 weights scaled by 1000
 /// with truncating division. One buffer, filled once and rewritten per
 /// frame in place. Checksum: the sum of the luma bytes (exact).

@@ -5306,6 +5306,208 @@ fn main() -> i32 {
   });
 });
 
+// ----------------------------------------------------------------- regex --
+//
+// std/regex: the Thompson-NFA engine's API law — the 50-vector
+// (pattern, input, matches) table over the whole documented subset
+// (literals, dot, classes, escapes, anchors, quantifiers greedy and
+// lazy, alternation, groups), the greedy/lazy upgrade pins, the capture
+// laws (nested, optional, unset, last-iteration-wins), the split and
+// replace laws with the $$/$n expansion rules, isMatch, and every
+// documented compile refusal asserting its positioned RegexErr. The JS
+// side recomputes the whole vector table against the host RegExp with
+// the same leftmost-first non-overlapping advance law.
+
+describe("std/regex", () => {
+  const REGEX_OUT = [
+  "v1=[1..4:abc]",
+  "v2=[]",
+  "v3=[0..1:a|1..2:a|2..3:a]",
+  "v4=[0..0:|1..1:|2..2:]",
+  "v5=[0..1:a|2..3:b]",
+  "v6=[0..1:a|1..2:b|2..3:c]",
+  "v7=[0..3:abc|8..11:axc]",
+  "v8=[]",
+  "v9=[1..2:c|2..3:a|3..4:b]",
+  "v10=[1..2:i|6..8:ok]",
+  "v11=[2..4:12]",
+  "v12=[0..6:abcxyz|7..8:b]",
+  "v13=[2..4:22|5..8:333|9..12:444]",
+  "v14=[3..6:123|9..11:45]",
+  "v15=[0..7:kim@rho]",
+  "v16=[1..2: |3..4: ]",
+  "v17=[1..2:.]",
+  "v18=[0..3:a-b]",
+  "v19=[4..7:x0y]",
+  "v20=[0..2:ab]",
+  "v21=[2..4:ab]",
+  "v22=[0..2:ab]",
+  "v23=[]",
+  "v24=[0..1:a|1..1:|2..3:a|3..3:]",
+  "v25=[1..3:aa]",
+  "v26=[0..1:a|1..2:a|2..2:|3..3:]",
+  "v27=[0..5:color|6..12:colour]",
+  "v28=[1..3:cd|3..5:ab]",
+  "v29=[0..1:a]",
+  "v30=[0..2:ab]",
+  "v31=[0..4:abba]",
+  "v32=[0..3:abc]",
+  "v33=[0..4:abab]",
+  "v34=[0..4:abab]",
+  "v35=[0..1:a]",
+  "v36=[0..2:ab]",
+  "v37=[0..6:<a><b>]",
+  "v38=[0..3:<a>|3..6:<b>]",
+  "v39=[0..2:aa]",
+  "v40=[0..3:aaa]",
+  "v41=[0..3:aaa|3..5:aa]",
+  "v42=[0..2:aa|2..4:aa]",
+  "v43=[0..0:|1..2:a|2..2:]",
+  "v44=[0..2:ax|3..5:ax]",
+  "v45=[0..1:a|1..2:-]",
+  "v46=[0..3:-a-]",
+  "v47=[2..4:xa]",
+  "v48=[0..2:ab|2..4:ab]",
+  "v49=[3..8:there]",
+  "v50=[0..2:xy|5..7:yy]",
+  "greedy=[0..3:aab]",
+  "lazy=[0..1:a|1..2:a|2..3:a]",
+  "pluslazy=[0..3:<x>|3..7:<yy>|8..11:<z>]",
+  "brace greedy=[0..3:aaa|3..4:a]",
+  "brace lazy=[0..1:a|1..2:a|2..3:a|3..4:a]",
+  "optlazy=[0..6:colour] optgreedy=[0..6:colors]",
+  "g0=a=1 g1=a g2=1 count=2",
+  "g2 none",
+  "grange1=true neg=true",
+  "nested1=ab nested2=a count=2",
+  "unset=true set=a",
+  "repcap=b",
+  "split1=2=[a,b]",
+  "split2=3=[,a,]",
+  "split3=1=[abc]",
+  "split4=1=[]",
+  "split5=4=[,a,b,]",
+  "split6=4=[a,b,,c]",
+  "split7=3=[a,c,a]",
+  "repAll=1=a 2=b",
+  "repFirst=<a=1> b=2",
+  "repNone=no pairs",
+  "repDollar=$0",
+  "repUnset=<>",
+  "repRef=true",
+  "repDangling=true",
+  "repNonDigit=true",
+  "is1=true is2=false is3=true",
+  "anch1=true anch2=false anch3=true",
+  "ctl=true ctlswap=false nul=true nulmiss=false",
+  "emptyfind=[0..0:]",
+  "nomatch=[]",
+  "endanchor=[4..5:c]",
+  "r1=err unclosed group@0",
+  "r2=err unmatched closing parenthesis@2",
+  "r3=err unclosed character class@0",
+  "r4=err empty character class@0",
+  "r5=err empty character class@0",
+  "r6=err bad character range@2",
+  "r7=err bad character range@3",
+  "r8=err quantifier with nothing to repeat@0",
+  "r9=err double quantifier@2",
+  "r10=err double quantifier@3",
+  "r11=err quantifier cannot apply to an anchor@1",
+  "r12=err quantifier cannot apply to an anchor@1",
+  "r13=err bad repetition range@1",
+  "r14=err bad repetition range@1",
+  "r15=err bad repetition range@1",
+  "r16=err bad repetition range@1",
+  "r17=err repetition count too large@1",
+  "r18=err repetition count too large@1",
+  "r19=err backreferences are not supported: the engine is a linear-time NFA (no backtracking)@0",
+  "r20=err lookaround is not supported: the engine is a linear-time NFA (no lookaround)@0",
+  "r21=err lookaround is not supported: the engine is a linear-time NFA (no lookaround)@0",
+  "r22=err lookaround is not supported: the engine is a linear-time NFA (no lookaround)@0",
+  "r23=err lookaround is not supported: the engine is a linear-time NFA (no lookaround)@0",
+  "r24=err named groups are out of scope 0.1.x@0",
+  "r25=err inline flags are out of scope 0.1.x@0",
+  "r26=err unknown escape 'q'@0",
+  "r27=err word boundary is not supported: ^ and $ are the only anchors@0",
+  "r28=err word boundary is not supported: ^ and $ are the only anchors@0",
+  "r29=err hex escapes are out of scope 0.1.x@0",
+  "r30=err hex escapes are out of scope 0.1.x@0",
+  "r31=err trailing backslash@0",
+  "r32=err unclosed group@0",
+  "r33=err pattern nesting too deep (max 100)@100",
+  "r34=err program too large (10000 instruction cap)@23",
+  "ok100=true ok100five=true",
+  "r35=err program too large (10000 instruction cap)@10001",
+  "",
+];
+
+  it("pins the vector table, greedy/lazy, captures, split/replace, and every refusal", async () => {
+    const out = await driverLines("regex_api.rho");
+    assert.deepEqual(out.split("\n"), REGEX_OUT);
+  });
+
+  it("the vector table agrees with the host RegExp (leftmost-first oracle)", () => {
+    // The same table the driver walks, recomputed here with JS
+    // RegExp semantics: non-overlapping left-to-right matches, an empty
+    // match advancing one character. The subset this engine documents
+    // (no backreferences, no lookaround, ASCII shorthands, a dot that
+    // never crosses \n) is exactly where JS and the NFA must agree.
+    const pats = [
+      "abc", "abc", "a", "", ".", ".", "a.c", "a.c", "[abc]", "[a-z]+", "[^a-z]+", "[a-cx-z]+",
+      "[0-9]{2,3}", "\\d+", "\\w+@\\w+", "\\s+", "\\.", "a\\-b", "x[\\d]y", "^ab", "ab$", "^ab$",
+      "^b", "a*", "a+", "a?", "colou?r", "ab|cd", "a|ab", "ab|a", "(a|b)+", "(a|b)*c", "(ab)+",
+      "(?:ab)+", "(a)(b)?", "((a)b)", "<.*>", "<.*?>", "a{2}", "a{2,}", "a{2,3}", "a{2,3}?",
+      "a|", "(|a)x", "[a-]", "[-a]+", "x[^^]", "b?ab", "\\w{5}", "(x|y){2}",
+    ];
+    const ins = [
+      "xabcy", "abxab", "aaa", "ab", "a\nb", "abc", "abc a\nc axc", "a\nc", "xcab", "Hi 42 ok",
+      "ab12cd", "abcxyz b", "1 22 333 4444", "abc123def45", "kim@rho sam@", "a b c", "a.b",
+      "a-b", "xdy x0y", "abab", "abab", "ab", "ab", "aba", "baa", "aab", "color colour", "xcdab",
+      "ab", "ab", "abba x", "abc", "ababx", "ababx", "a b", "ab", "<a><b>", "<a><b>", "aaa",
+      "aaa", "aaaaa", "aaaaa", "xa", "ax ax", "a-b", "-a-", "x^xa", "abab", "hi there",
+      "xyxz yy",
+    ];
+    const jsMatches = (p, s) => {
+      const g = new RegExp(p, "g");
+      const found = [];
+      let m;
+      while ((m = g.exec(s)) !== null) {
+        found.push(m.index + ".." + (m.index + m[0].length) + ":" + m[0]);
+        g.lastIndex = m[0].length > 0 ? m.index + m[0].length : m.index + 1;
+        if (g.lastIndex > s.length) break;
+      }
+      return "[" + found.join("|") + "]";
+    };
+    for (let i = 0; i < pats.length; i++) {
+      assert.equal(REGEX_OUT[i], `v${i + 1}=${jsMatches(pats[i], ins[i])}`,
+        `vector v${i + 1} (${pats[i]} on ${JSON.stringify(ins[i])})`);
+    }
+    assert.equal(pats.length, 50);
+  });
+
+  it("the linear-time record: the pathological shape self-measures in the microseconds", async () => {
+    // std/tests/regex_perf.rho self-times with std/bench and prints its
+    // figures; this pin bounds them generously (a contended machine, cold
+    // caches). The law is the ORDER, not the number: a backtracking engine
+    // walks ~2^30 paths per (a+)+$ scan over thirty a's and one b — seconds
+    // to hours — while the NFA does 31 positions x ~15 instructions of work.
+    const out = await driverLines("regex_perf.rho", true);
+    const lines = out.split("\n");
+    assert.equal(lines[0], "killer=false", "the killer input (thirty a's then b) has no match");
+    assert.equal(lines[1], "run=true", "a plain a-run matches (a+)+$");
+    const compileNs = toNum(lines[2].slice("compile ns/op=".length));
+    const evilNs = toNum(lines[3].slice("evil ns/op=".length));
+    assert.equal(lines[4], "findall count=2500", "every key=value pair found in the 10000-char haystack");
+    const findallNs = toNum(lines[5].slice("findall ns/op=".length));
+    // Measured on the lane machine (Node/V8): ~20 us per compile, ~23 us
+    // per killer scan, ~12 ms per 10000-char findAll.
+    assert.ok(compileNs < 5_000_000, `pattern compile per op ${compileNs} ns (bound 5 ms)`);
+    assert.ok(evilNs < 2_000_000, `(a+)+$ over the killer ${evilNs} ns per scan (bound 2 ms)`);
+    assert.ok(findallNs < 100_000_000, `findAll over 10000 chars ${findallNs} ns (bound 100 ms)`);
+  });
+});
+
 // ----------------------------------------------------------------- audio --
 //
 // std/audio: the mix clip law against hand-picked sums (0.25 + 0.75 sums

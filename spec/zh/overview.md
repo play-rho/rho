@@ -1511,12 +1511,24 @@ stdout 行与退出状态）：
    `pub fn` 只是源码级 API——宿主必须调用时，经根文件的包装器暴露。
 2. **`rho build --dts`**（或 `[build]` 中的 `dts = true`）在模块旁写
    TypeScript 声明：每个 pub fn 一条 `export declare function`——
-   `number`/`bigint`/`boolean`/`string`/`Uint8Array`，类型化标量数组
-   在参数上是普通数组或类型化数组的联合（`number[] |
-   Int32Array` 等），在结果上是确切的类型化数组类——正是边界映射的
-   样子——以及一个为宿主必须提供的 extern 定型的 `RhoImports`
-   接口。声明是模块字节的纯函数（无 `any`，在 `strict` 下编译）；
-   既无导出也无 extern 的模块什么都不写。
+   `number`/`bigint`/`boolean`/`void`，正是边界映射的样子，并拼出
+   section 自己的参数名（`setPin(pin: i32, high: bool)` 声明为
+   `setPin(pin: number, high: boolean)`；只有 section 未记名的参数
+   才退到 `argN`）。每个非标量值——`string`、`Bytes`、
+   `Array[byte]`、类型化标量数组、复合值——都是一个 `number`：堆
+   对象的指针。指针律在文件两侧同律，因为这些声明是直连
+   `WebAssembly.Instance` 的宿主照着写的契约，而 wasm 导出收下的正
+   是指针（裸传 JS 字符串会静默强转为指针 0——这正是 `number` 行
+   拒绝类型检查的情形）。JS 行——`string`、`Uint8Array`、参数上的
+   普通数组或类型化数组联合、结果上确切的类型化数组类、复合值的
+   interface——属于 `--web` 胶水的声明，那里有生成的包装器实现
+   协议。旁边是为宿主必须提供的 extern 定型的模块名 imports 接口
+   （模块 `app` 即 `AppRhoImports`）。每个生成的类型名都以模块名为
+   前缀，两个模块的声明文件并进同一个 TypeScript 源码互不冲突——
+   而模块名是一条推导律：设了清单的 `module-name` 就用它，否则取
+   输出产物去掉扩展名的文件名（`-o out.wasm` 的类型名是
+   `OutRhoImports`）。声明是模块字节的纯函数（无 `any`，在
+   `strict` 下编译）；既无导出也无 extern 的模块什么都不写。
 3. **以 `rho package` 发布。** 归档携带编译好的模块、清单、声明
    （当 `dts = true`）以及恰好产出该模块的那些源码——用到的依赖源码
    按项目相对路径，每个被触及依赖的清单放在旁边——因此归档解开即是
