@@ -296,6 +296,18 @@ const REGEX_OUT = [
   "r34=err program too large (10000 instruction cap)@23",
   "ok100=true ok100five=true",
   "r35=err program too large (10000 instruction cap)@10001",
+  "anchor lone=[0..0:] end=[2..2:] empty=[0..0:] onText=[]",
+  "anchor stack=[0..0:] endstack=[2..2:]",
+  "anchor mid=[] midEnd=[]",
+  "anchor grp=[0..1:b] grpMis=[]",
+  "uni dot=[0..1:h|1..2:\u00e9|2..3:l|3..4:l|4..5:o|5..6: |6..7:w|7..8:\u00f6|8..9:r|9..10:l|10..11:d]",
+  "uni w=[0..1:h|2..5:llo] d=[2..3:1|4..5:2]",
+  "uni class=[3..4:\u03c0] lit=[1..3:\u65e5\u672c]",
+  "uni grp=\u00e9\u00e9\u00e9 whole=\u00e9\u00e9\u00e9x",
+  "uni split=3=[\u671d,\u663c,\u591c]",
+  "splitEE=2=[,]",
+  "repFirstNone=abc",
+  "repRun=true repLit=axby",
 ].join("\n") + "\n";
 
 // std/regex's leak law, stated in one raw probe: compile, isMatch, find

@@ -356,5 +356,51 @@ fn main() -> i32 {
     w += 1;
   }
   println("r35=${refusal(wide)}");
+
+  // -------------------------------------------- anchors at the edges --
+  // The anchors alone and adjacent: ^ matches the empty string at
+  // position 0, $ the empty string at the end, ^$ only the empty text,
+  // stacked anchors collapse, and an anchor INSIDE the pattern (or a
+  // group) asserts at its position — never a mid-text match.
+  println(
+    "anchor lone=${showMatches(rx("^"), "ab")} end=${showMatches(rx("$"), "ab")} empty=${showMatches(rx("^$"), "")} onText=${showMatches(rx("^$"), "ab")}",
+  );
+  println("anchor stack=${showMatches(rx("^^"), "")} endstack=${showMatches(rx("$$"), "ab")}");
+  println("anchor mid=${showMatches(rx("a^b"), "ab")} midEnd=${showMatches(rx("a$b"), "ab")}");
+  println("anchor grp=${showMatches(rx("(^b)"), "b")} grpMis=${showMatches(rx("(^b)"), "ab")}");
+  // ------------------------------------------------ unicode haystacks --
+  // Match spans are CHARACTER indices: the dot walks héllo wörld one
+  // character at a time (the accented letters are single chars, not
+  // byte pairs), the ASCII shorthands refuse every non-ASCII letter,
+  // classes match them by the range law, group extraction slices by
+  // character index, and a non-ASCII separator splits.
+  println("uni dot=${showMatches(rx("."), "héllo wörld")}");
+  println("uni w=${showMatches(rx("\\w+"), "héllo")} d=${showMatches(rx("\\d+"), "日本1年2")}");
+  println(
+    "uni class=${showMatches(rx("[^a-z]+"), "abcπdef")} lit=${showMatches(rx("日本"), "x日本語y")}",
+  );
+  match regex::find(rx("(é+)x"), "aéééxb") {
+    Option::Some(m) => {
+      println(
+        "uni grp=${regex::group(m, 1).unwrapOr("?")} whole=${regex::group(m, 0).unwrapOr("?")}",
+      );
+    },
+    Option::None => {
+      println("uni grp none");
+    },
+  }
+  println("uni split=${joinParts(regex::split(rx("、"), "朝、昼、夜"))}");
+  // --------------------------------------- split and expand edge laws --
+  // An empty-matching pattern on the empty haystack: the one empty
+  // match splits the empty text into its two empty pieces.
+  println("splitEE=${joinParts(regex::split(rx("x*"), ""))}");
+  // replaceFirst with no match returns the text unchanged (the twin of
+  // repNone's replaceAll law).
+  println("repFirstNone=${regex::replaceFirst(rx("q"), "abc", "z").unwrapOr("?")}");
+  // The $ reference reads a MAXIMAL digit run: $12 against two groups
+  // is the unknown group 12 (refused), not group 1 and a literal 2.
+  println(
+    "repRun=${regex::replaceAll(rx("(a)(b)"), "ab", "$12").isErr()} repLit=${regex::replaceAll(rx("(a)(b)"), "ab", "$1x$2y").unwrapOr("?")}",
+  );
   0
 }

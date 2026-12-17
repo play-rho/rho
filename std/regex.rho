@@ -1569,11 +1569,11 @@ pub fn split(re: Regex, s: string) -> Array[string] {
   let mut i = 0;
   while i < matches.len() {
     let m = matches[i];
-    out.push(text::substring(s, last, m.start));
+    out.push(sliceOf(cs, last, m.start));
     last = m.end;
     i += 1;
   }
-  out.push(text::substring(s, last, cs.len()));
+  out.push(sliceOf(cs, last, cs.len()));
   out
 }
 
@@ -1587,8 +1587,10 @@ pub fn replaceFirst(re: Regex, s: string, replacement: string) -> Result[string,
     return Result::Ok(s);
   }
   let m = toMatch(sc, s);
-  let exp = expand(re, m, replacement)?;
-  Result::Ok(text::substring(s, 0, m.start) + exp + text::substring(s, m.end, n))
+  let exp = expand(re, m, replacement, cs)?;
+  // The splices build from the ONE snapshot the scan already decoded —
+  // per splice the cost is the piece, not the whole text.
+  Result::Ok(sliceOf(cs, 0, m.start) + exp + sliceOf(cs, m.end, n))
 }
 
 /// Every match of `re` in `s` replaced by the expanded replacement,
@@ -1606,18 +1608,35 @@ pub fn replaceAll(re: Regex, s: string, replacement: string) -> Result[string, R
   let mut i = 0;
   while i < matches.len() {
     let m = matches[i];
-    out += text::substring(s, last, m.start);
-    let exp = expand(re, m, replacement)?;
+    out += sliceOf(cs, last, m.start);
+    let exp = expand(re, m, replacement, cs)?;
     out += exp;
     last = m.end;
     i += 1;
   }
-  out += text::substring(s, last, n);
+  out += sliceOf(cs, last, n);
   Result::Ok(out)
 }
 
-// Expand one replacement against one match (the $n law above).
-fn expand(re: Regex, m: Match, replacement: string) -> Result[string, RegexErr] {
+/// The characters cs[lo..hi) as text — the snapshot law behind split's
+/// pieces and the replace splices: ONE chars() pass over the haystack,
+/// then every piece builds from the array instead of re-decoding the
+/// whole source per piece (which made N pieces cost N x O(len(s))).
+/// The callers keep 0 <= lo <= hi <= cs.len() by construction.
+fn sliceOf(cs: Array[char], lo: i32, hi: i32) -> string {
+  let mut out = "";
+  let mut i = lo;
+  while i < hi {
+    out += "${cs[i]}";
+    i += 1;
+  }
+  out
+}
+
+// Expand one replacement against one match (the $n law above). `text`
+// is the haystack's own character snapshot: an unset group expands as
+// the empty string, a set one slices straight out of the snapshot.
+fn expand(re: Regex, m: Match, replacement: string, text: Array[char]) -> Result[string, RegexErr] {
   let cs = replacement.chars();
   let nG = groupCount(m);
   let mut out = "";
@@ -1650,11 +1669,13 @@ fn expand(re: Regex, m: Match, replacement: string) -> Result[string, RegexErr] 
             let msg = "unknown group reference $${v}";
             return Result::Err(failErr(msg, i));
           }
-          match group(m, v) {
-            Option::Some(t) => {
-              out += t;
-            },
-            Option::None => {},
+          // The group's span read straight from the match's caps: an
+          // unset group (negative start, or end behind start) expands
+          // as nothing — group()'s own None law, minus the re-decode.
+          let gs = m.caps[v * 2];
+          let ge = m.caps[v * 2 + 1];
+          if gs >= 0 && ge >= gs {
+            out += sliceOf(text, gs, ge);
           }
           i = j;
         } else {

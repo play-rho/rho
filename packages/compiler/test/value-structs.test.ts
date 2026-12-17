@@ -45,27 +45,27 @@ async function run(source: string, path = "test-value-structs.rho"): Promise<{
   return { stdout, ret, liveObjects: live() };
 }
 
-describe("value structs: the performance law", () => {
-  /** Every heap allocation shape the value lane must never emit. */
-  function heapAllocations(ir: IrModule): number {
-    let n = 0;
-    const walk = (instrs: { k: string }[]): void => {
-      for (const ins of instrs) {
-        if (ins.k === "allocStruct" || ins.k === "allocEnum" || ins.k === "allocClosure") n++;
-        if (ins.k === "call" && (ins as { func?: string }).func === "rho_alloc") n++;
-        for (const key of ["then", "else", "body", "condInstrs"] as const) {
-          const sub = (ins as unknown as Record<string, { k: string }[] | undefined>)[key];
-          if (sub !== undefined) walk(sub);
-        }
+/** Every heap allocation shape the value lane must never emit. */
+function heapAllocations(ir: IrModule): number {
+  let n = 0;
+  const walk = (instrs: { k: string }[]): void => {
+    for (const ins of instrs) {
+      if (ins.k === "allocStruct" || ins.k === "allocEnum" || ins.k === "allocClosure") n++;
+      if (ins.k === "call" && (ins as { func?: string }).func === "rho_alloc") n++;
+      for (const key of ["then", "else", "body", "condInstrs"] as const) {
+        const sub = (ins as unknown as Record<string, { k: string }[] | undefined>)[key];
+        if (sub !== undefined) walk(sub);
       }
-    };
-    for (const f of ir.funcs) {
-      if (f.extern !== undefined) continue;
-      walk(f.body);
     }
-    return n;
+  };
+  for (const f of ir.funcs) {
+    if (f.extern !== undefined) continue;
+    walk(f.body);
   }
+  return n;
+}
 
+describe("value structs: the performance law", () => {
   it("a value-struct program compiles to zero heap allocations", async () => {
     const src = `
       value struct Point { x: i32, y: i32 }
@@ -176,6 +176,40 @@ describe("value structs: the copy law", () => {
     `;
     const { ret } = await run(src);
     assert.equal(ret, 21);
+  });
+
+  it("copying OUT of a container is independent: heap field, tuple element, self-assign, swap", async () => {
+    // Every read of a value-struct field copies the group: mutating the
+    // copy must never reach back into the heap Holder, the heap tuple,
+    // or the source binding — and a self-assign through the heap field
+    // (h.p = h.p) copies onto itself without aliasing trouble.
+    const src = `
+      value struct P { x: i32, y: i32 }
+      struct Holder { tag: i32, p: P }
+      fn main() -> i32 {
+        let mut h = Holder { tag: 1, p: P { x: 5, y: 6 } };
+        let mut copy = h.p;
+        copy.x = 100;
+        copy.y = 200;
+        let out1 = h.p.x == 5 && h.p.y == 6 && copy.x == 100 && copy.y == 200;
+        let t = (P { x: 7, y: 8 }, P { x: 9, y: 10 });
+        let mut tc = t.0;
+        tc.x = 700;
+        let out2 = t.0.x == 7 && t.0.y == 8 && tc.x == 700;
+        h.p = h.p;
+        let out3 = h.p.x == 5 && h.p.y == 6;
+        let mut a = P { x: 1, y: 2 };
+        let mut b = P { x: 3, y: 4 };
+        let tmp = a;
+        a = b;
+        b = tmp;
+        let out4 = a.x == 3 && a.y == 4 && b.x == 1 && b.y == 2;
+        let r = if out1 && out2 && out3 && out4 { 1 } else { 0 };
+        r
+      }
+    `;
+    const { ret } = await run(src);
+    assert.equal(ret, 1);
   });
 });
 
@@ -292,6 +326,74 @@ describe("value structs: fields, nesting, layout", () => {
     `;
     const { ret } = await run(src);
     assert.equal(ret, 89);
+  });
+
+  it("deferred initialization joins branches: both arms assign, the join reads", async () => {
+    // The deferral's group binds at the declaration; each branch's
+    // assignment fills its own copy and the join reads whichever ran.
+    const src = `
+      value struct P { x: i32, y: i32 }
+      fn pick(n: i32) -> i32 {
+        let mut p: P;
+        if n > 0 {
+          p = P { x: 11, y: 12 };
+        } else {
+          p = P { x: 13, y: 14 };
+        }
+        p.x * 100 + p.y
+      }
+      fn main() -> i32 {
+        pick(1) * 10000 + pick(-1)
+      }
+    `;
+    const { ret } = await run(src);
+    assert.equal(ret, 11121314);
+  });
+
+  it("containers of value structs allocate exactly the containers, never the copies", async () => {
+    // The performance law at the container seam: the heap Holder and the
+    // heap tuple each allocate once; every value-struct copy, swap,
+    // self-assign, branch fill and read allocates nothing.
+    const src = `
+      value struct P { x: i32, y: i32 }
+      struct Holder { tag: i32, p: P }
+      fn main() -> i32 {
+        let mut h = Holder { tag: 1, p: P { x: 5, y: 6 } };
+        let mut copy = h.p;
+        copy.x = 100;
+        copy.y = 200;
+        let out1 = h.p.x == 5 && h.p.y == 6 && copy.x == 100 && copy.y == 200;
+        let t = (P { x: 7, y: 8 }, P { x: 9, y: 10 });
+        let mut tc = t.0;
+        tc.x = 700;
+        let out2 = t.0.x == 7 && t.0.y == 8 && tc.x == 700;
+        h.p = h.p;
+        let mut a = P { x: 1, y: 2 };
+        let mut b = P { x: 3, y: 4 };
+        let tmp = a;
+        a = b;
+        b = tmp;
+        let mut d: P;
+        if out1 && out2 {
+          d = P { x: 11, y: 12 };
+        } else {
+          d = P { x: 13, y: 14 };
+        }
+        let r = if out1 && out2 && h.p.x == 5 && tc.x == 700 && a.x == 3 && d.x == 11 { 1 } else { 0 };
+        r + h.tag - 1
+      }
+    `;
+    const compiled = compile(src, { path: "test-value-struct-containers.rho" });
+    assert.equal(
+      compiled.ok,
+      true,
+      `compile failed:\n${compiled.diagnostics.map((d) => `${d.severity}: ${d.message}`).join("\n")}`,
+    );
+    assert.ok(compiled.ir !== undefined);
+    assert.equal(heapAllocations(compiled.ir), 2, "only the Holder and the tuple may allocate");
+    const { ret, liveObjects } = await run(src);
+    assert.equal(ret, 1);
+    assert.equal(liveObjects, 0);
   });
 
   it("a field-less value struct behaves like a zero-width value (with the no-fields warning)", async () => {
