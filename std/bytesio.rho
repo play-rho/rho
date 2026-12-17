@@ -300,12 +300,12 @@ pub fn writeI8(buf: Bytes, v: i32) {
 /// Append two bytes, low byte first.
 pub fn writeU16LE(buf: Bytes, v: i32) {
   buf.push(v & 0xFF);
-  buf.push(v >> 8 & 0xFF);
+  buf.push(v.shr_u(8));
 }
 
 /// Append two bytes, high byte first.
 pub fn writeU16BE(buf: Bytes, v: i32) {
-  buf.push(v >> 8 & 0xFF);
+  buf.push(v.shr_u(8));
   buf.push(v & 0xFF);
 }
 
@@ -323,16 +323,16 @@ pub fn writeI16BE(buf: Bytes, v: i32) {
 /// Append four bytes, least significant first.
 pub fn writeU32LE(buf: Bytes, v: i32) {
   buf.push(v & 0xFF);
-  buf.push(v >> 8 & 0xFF);
-  buf.push(v >> 16 & 0xFF);
-  buf.push(v >> 24 & 0xFF);
+  buf.push(v.shr_u(8));
+  buf.push(v.shr_u(16));
+  buf.push(v.shr_u(24));
 }
 
 /// Append four bytes, most significant first.
 pub fn writeU32BE(buf: Bytes, v: i32) {
-  buf.push(v >> 24 & 0xFF);
-  buf.push(v >> 16 & 0xFF);
-  buf.push(v >> 8 & 0xFF);
+  buf.push(v.shr_u(24));
+  buf.push(v.shr_u(16));
+  buf.push(v.shr_u(8));
   buf.push(v & 0xFF);
 }
 
@@ -350,24 +350,24 @@ pub fn writeI32BE(buf: Bytes, v: i32) {
 /// Append eight bytes, least significant first.
 pub fn writeU64LE(buf: Bytes, v: i64) {
   buf.push((v & 0xFFi64) as i32);
-  buf.push((v >> 8 & 0xFFi64) as i32);
-  buf.push((v >> 16 & 0xFFi64) as i32);
-  buf.push((v >> 24 & 0xFFi64) as i32);
-  buf.push((v >> 32 & 0xFFi64) as i32);
-  buf.push((v >> 40 & 0xFFi64) as i32);
-  buf.push((v >> 48 & 0xFFi64) as i32);
-  buf.push((v >> 56 & 0xFFi64) as i32);
+  buf.push(v.shr_u(8) as i32);
+  buf.push(v.shr_u(16) as i32);
+  buf.push(v.shr_u(24) as i32);
+  buf.push(v.shr_u(32) as i32);
+  buf.push(v.shr_u(40) as i32);
+  buf.push(v.shr_u(48) as i32);
+  buf.push(v.shr_u(56) as i32);
 }
 
 /// Append eight bytes, most significant first.
 pub fn writeU64BE(buf: Bytes, v: i64) {
-  buf.push((v >> 56 & 0xFFi64) as i32);
-  buf.push((v >> 48 & 0xFFi64) as i32);
-  buf.push((v >> 40 & 0xFFi64) as i32);
-  buf.push((v >> 32 & 0xFFi64) as i32);
-  buf.push((v >> 24 & 0xFFi64) as i32);
-  buf.push((v >> 16 & 0xFFi64) as i32);
-  buf.push((v >> 8 & 0xFFi64) as i32);
+  buf.push(v.shr_u(56) as i32);
+  buf.push(v.shr_u(48) as i32);
+  buf.push(v.shr_u(40) as i32);
+  buf.push(v.shr_u(32) as i32);
+  buf.push(v.shr_u(24) as i32);
+  buf.push(v.shr_u(16) as i32);
+  buf.push(v.shr_u(8) as i32);
   buf.push((v & 0xFFi64) as i32);
 }
 

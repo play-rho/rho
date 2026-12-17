@@ -572,7 +572,7 @@ describe("web glue: zero-copy view mode", () => {
         assert.ok(err instanceof TypeError);
         assert.equal(
           err.message,
-          "release: parameter 'view' must be a live view this module handed out (a Uint8Array over module memory)",
+          "release: parameter 'view' must be a live view this module handed out (a typed array over module memory)",
         );
         return true;
       }, "not a typed array at all");
@@ -645,7 +645,7 @@ describe("web glue: zero-copy view mode", () => {
         ],
         [
           ["[web.views]", "[web.views.glyph]", "arg0 = true", ""].join("\n"),
-          "error: web.views.glyph.arg0: parameter 0 is not a Bytes/Array[byte] value — only buffers cross as views",
+          "error: web.views.glyph.arg0: parameter 0 is not a value that crosses as a view (Bytes/Array[byte] and the typed scalar arrays except bool)",
         ],
         [
           ["[web.views]", "[web.views.invert]", "arg5 = true", ""].join("\n"),
@@ -661,7 +661,7 @@ describe("web glue: zero-copy view mode", () => {
         ],
         [
           ["[web.views]", "glyph = true", ""].join("\n"),
-          "error: web.views.glyph: the export has no Bytes/Array[byte] parameter or result to view",
+          "error: web.views.glyph: the export has no value that can cross as a view (Bytes/Array[byte] and the typed scalar arrays except bool)",
         ],
         [
           ["[web.chars]", 'invert = "string"', ""].join("\n"),

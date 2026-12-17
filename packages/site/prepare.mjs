@@ -54,6 +54,7 @@ import { generateModuleDeclarations } from "@play-rho/vite-plugin";
 import { highlightToHtml } from "@play-rho/playground";
 import { listExamples } from "../../tools/examples.mjs";
 import { KERNELS as LAB_KERNELS } from "../../lab/common.mjs";
+import { API_COPY } from "./src/assets/api-copy.ts";
 import { BENCH_COPY } from "./src/assets/bench-copy.ts";
 import { STD_COPY } from "./src/assets/std-copy.ts";
 import { STD_UNIT_COPY } from "./src/assets/std-unit-copy.ts";
@@ -820,6 +821,24 @@ function stdUnitBodyHtml(unit, info) {
     )
     .join("\n          ");
 
+  // The unit's siblings in the manifest order: every unit page links its
+  // neighbors, so a reader walks the library without doubling through the
+  // index.
+  const at = STD_UNITS.indexOf(unit);
+  const prev = at > 0 ? STD_UNITS[at - 1] : undefined;
+  const next = at < STD_UNITS.length - 1 ? STD_UNITS[at + 1] : undefined;
+  const siblings =
+    (prev !== undefined
+      ? `<a class="btn" href="../${prev}/" aria-label="${esc(STD_UNIT_COPY.en["std-unit.prev.aria"])}" data-i18n-attr="aria-label:std-unit.prev.aria">← ${prev}</a>\n` +
+        `          `
+      : "") +
+    `<a class="btn" href="../" data-i18n="std-unit.back">${esc(STD_UNIT_COPY.en["std-unit.back"])}</a>\n` +
+    `          ` +
+    (next !== undefined
+      ? `<a class="btn" href="../${next}/" aria-label="${esc(STD_UNIT_COPY.en["std-unit.next.aria"])}" data-i18n-attr="aria-label:std-unit.next.aria">${next} →</a>\n` +
+        `          `
+      : "");
+
   return (
     `<section class="page-head">\n` +
     `      <div class="wrap">\n` +
@@ -828,8 +847,8 @@ function stdUnitBodyHtml(unit, info) {
     `        <p class="lede" data-i18n="std-unit.tagline.${unit}">${esc(info.tagline)}</p>\n` +
     `        <p class="std-unit-meta">${headMeta}</p>\n` +
     `        <div class="actions">\n` +
-    `          <a class="btn" href="../" data-i18n="std-unit.back">${esc(STD_UNIT_COPY.en["std-unit.back"])}</a>\n` +
-    `          <a class="btn btn-primary" href="#${sections[0].id}" data-i18n="std-unit.reference">${esc(STD_UNIT_COPY.en["std-unit.reference"])}</a>\n` +
+    `          ${siblings}` +
+    `<a class="btn btn-primary" href="#${sections[0].id}" data-i18n="std-unit.reference">${esc(STD_UNIT_COPY.en["std-unit.reference"])}</a>\n` +
     `        </div>\n` +
     `      </div>\n` +
     `    </section>\n` +
@@ -978,8 +997,15 @@ function apiSectionsHtml(unitDocs) {
     if (item.kind === "trait" || item.kind === "impl") return item.methods.map((m) => m.signature);
     return [];
   };
+  // Every reference table names its two columns in a real header row: a
+  // reference is not a borderless data dump. The header keys ride the
+  // page's copy layer, so the language switch translates them with the
+  // rest of the page chrome.
   const tableHtml = (rows) =>
-    `  <div class="table-scroll"><table class="std-table">\n    ${rows.join("\n    ")}\n  </table></div>\n`;
+    `  <div class="table-scroll"><table class="std-table">\n` +
+    `    <thead><tr><th data-i18n="api.th.signature">${esc(API_COPY.en["api.th.signature"])}</th>` +
+    `<th data-i18n="api.th.description">${esc(API_COPY.en["api.th.description"])}</th></tr></thead>\n` +
+    `    ${rows.join("\n    ")}\n  </table></div>\n`;
 
   const builtins = generateBuiltinsDoc();
   const builtinsRows = [
@@ -992,12 +1018,12 @@ function apiSectionsHtml(unitDocs) {
     .filter((type) => type.methods.length > 0)
     .map(
       (type) =>
-        `  <h4 class="api-methods">${esc(type.name)} <span data-i18n="api.methods">methods</span></h4>\n` +
+        `  <h3 class="api-methods">${esc(type.name)} <span data-i18n="api.methods">methods</span></h3>\n` +
         tableHtml(type.methods.map((method) => rowHtml(method.signature, method.doc))).trimEnd(),
     );
   const builtinsHtml =
     `<section class="std-unit" id="u-builtins">\n` +
-    `  <h3><span class="std-name">builtins</span><span class="std-path" data-i18n="api.builtins.path">the compiler's builtin tables</span></h3>\n` +
+    `  <h2><span class="std-name">builtins</span><span class="std-path" data-i18n="api.builtins.path">the compiler's builtin tables</span></h2>\n` +
     `  <p class="std-desc" data-i18n="api.builtins.lede">The functions the checker resolves without a declaration, the builtin types, and each type's methods — the same tables the LSP's completions serve to editors, so this page and your editor agree by construction.</p>\n` +
     tableHtml(builtinsRows) +
     methodGroups.join("\n") +
@@ -1016,8 +1042,8 @@ function apiSectionsHtml(unitDocs) {
     ].flatMap((item) => rowHtml(item.signature ?? item.name, item.doc, membersOf(item)));
     unitSections.push(
       `<section class="std-unit" id="u-${unit}">\n` +
-        `  <h3><span class="std-name">${unit}</span><span class="std-path">std/${unit}.rho</span>` +
-        `<a class="std-source" href="../std/${unit}/" data-i18n="std.source.link">unit page ↗</a></h3>\n` +
+        `  <h2><span class="std-name">${unit}</span><span class="std-path">std/${unit}.rho</span>` +
+        `<a class="std-source" href="../std/${unit}/" data-i18n="std.source.link">unit page ↗</a></h2>\n` +
         (rows.length > 0
           ? tableHtml(rows)
           : `  <p class="std-desc" data-i18n="api.nofns">This unit exports nothing pub to an importer; its functions serve other units.</p>\n`) +

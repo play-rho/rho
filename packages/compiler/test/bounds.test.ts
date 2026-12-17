@@ -48,6 +48,17 @@ function callsOf(fn: { body: unknown[] }): string[] {
 }
 
 /** Every runtime call name in the whole module (user functions + hoisted bodies). */
+/**
+ * The unchecked READ spellings only: the elision tests' subject is the
+ * consuming loop's `get`. The perf12 computed-fill pre-sizing pass also
+ * emits `*_set_unchecked` stores for build loops it rewrites — compiler-
+ * proven stores that are not this suite's subject — so refusal assertions
+ * must not count them.
+ */
+function hasUncheckedRead(ir: NonNullable<ReturnType<typeof compile>["ir"]>): boolean {
+  return allCalls(ir).some((n) => n.includes("get_unchecked"));
+}
+
 function allCalls(ir: NonNullable<ReturnType<typeof compile>["ir"]>): string[] {
   return ir.funcs.flatMap((fn) => callsOf(fn));
 }
@@ -444,7 +455,7 @@ describe("bounds: range-analysis elision", () => {
       }`,
     );
     assert.equal(result.ok, true);
-    assert.ok(!allCalls(result.ir!).some((n) => n.includes("_unchecked")));
+    assert.ok(!hasUncheckedRead(result.ir!));
   });
 
   it("reassigning the receiver inside the body keeps the checks", () => {
@@ -468,7 +479,7 @@ describe("bounds: range-analysis elision", () => {
       }`,
     );
     assert.equal(result.ok, true);
-    assert.ok(!allCalls(result.ir!).some((n) => n.includes("_unchecked")));
+    assert.ok(!hasUncheckedRead(result.ir!));
   });
 
   it("handing the receiver to a call inside the body keeps the checks", () => {
@@ -489,7 +500,7 @@ describe("bounds: range-analysis elision", () => {
       }`,
     );
     assert.equal(result.ok, true);
-    assert.ok(!allCalls(result.ir!).some((n) => n.includes("_unchecked")));
+    assert.ok(!hasUncheckedRead(result.ir!));
   });
 
   it("a closure capturing the receiver in the body keeps the checks", () => {
@@ -506,7 +517,7 @@ describe("bounds: range-analysis elision", () => {
       }`,
     );
     assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
-    assert.ok(!allCalls(result.ir!).some((n) => n.includes("_unchecked")));
+    assert.ok(!hasUncheckedRead(result.ir!));
   });
 
   it("an index that is not the bare counter keeps its check", () => {
@@ -523,7 +534,7 @@ describe("bounds: range-analysis elision", () => {
       }`,
     );
     assert.equal(result.ok, true);
-    assert.ok(!allCalls(result.ir!).some((n) => n.includes("_unchecked")));
+    assert.ok(!hasUncheckedRead(result.ir!));
   });
 
   it("a bound that is not a length call keeps its checks", () => {
@@ -543,7 +554,7 @@ describe("bounds: range-analysis elision", () => {
       }`,
     );
     assert.equal(result.ok, true);
-    assert.ok(!allCalls(result.ir!).some((n) => n.includes("_unchecked")));
+    assert.ok(!hasUncheckedRead(result.ir!));
   });
 
   it("an inclusive range keeps its checks (the last index equals the length)", () => {
@@ -582,7 +593,7 @@ describe("bounds: range-analysis elision", () => {
       }`,
     );
     assert.equal(result.ok, true);
-    assert.ok(!allCalls(result.ir!).some((n) => n.includes("_unchecked")));
+    assert.ok(!hasUncheckedRead(result.ir!));
   });
 
   it("a boxed (mutably captured) receiver keeps its checks", () => {
@@ -604,7 +615,7 @@ describe("bounds: range-analysis elision", () => {
       }`,
     );
     assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
-    assert.ok(!allCalls(result.ir!).some((n) => n.includes("_unchecked")));
+    assert.ok(!hasUncheckedRead(result.ir!));
   });
 });
 
@@ -806,7 +817,7 @@ describe("bounds: interval analysis (uncertainty keeps the check)", () => {
       fn main() -> i32 { f(0, 0) }`,
     );
     assert.equal(result.ok, true);
-    assert.ok(!allCalls(result.ir!).some((n) => n.includes("_unchecked")), "nothing elided");
+    assert.ok(!hasUncheckedRead(result.ir!), "nothing elided");
   });
 
   it("an index multiplied by 2 keeps its check (diff does not fold to slack)", () => {
@@ -832,7 +843,7 @@ describe("bounds: interval analysis (uncertainty keeps the check)", () => {
       }`,
     );
     assert.equal(result.ok, true);
-    assert.ok(!allCalls(result.ir!).some((n) => n.includes("_unchecked")), "the *2 index keeps its check");
+    assert.ok(!hasUncheckedRead(result.ir!), "the *2 index keeps its check");
   });
 
   it("a zero step is not an induction and keeps the checks", () => {
@@ -858,7 +869,7 @@ describe("bounds: interval analysis (uncertainty keeps the check)", () => {
       }`,
     );
     assert.equal(result.ok, true);
-    assert.ok(!allCalls(result.ir!).some((n) => n.includes("_unchecked")), "nothing elided");
+    assert.ok(!hasUncheckedRead(result.ir!), "nothing elided");
   });
 
   it("a second write to the induction in the body keeps the checks", () => {
@@ -884,7 +895,7 @@ describe("bounds: interval analysis (uncertainty keeps the check)", () => {
       }`,
     );
     assert.equal(result.ok, true);
-    assert.ok(!allCalls(result.ir!).some((n) => n.includes("_unchecked")), "nothing elided");
+    assert.ok(!hasUncheckedRead(result.ir!), "nothing elided");
   });
 
   it("a downward loop (`<=` with step -1) keeps the checks", () => {
@@ -910,7 +921,7 @@ describe("bounds: interval analysis (uncertainty keeps the check)", () => {
       }`,
     );
     assert.equal(result.ok, true);
-    assert.ok(!allCalls(result.ir!).some((n) => n.includes("_unchecked")), "nothing elided");
+    assert.ok(!hasUncheckedRead(result.ir!), "nothing elided");
   });
 
   it("a symbolic bound with a step of 2 keeps the checks (wrap headroom)", () => {
@@ -936,7 +947,7 @@ describe("bounds: interval analysis (uncertainty keeps the check)", () => {
       fn main() -> i32 { f(0) }`,
     );
     assert.equal(result.ok, true);
-    assert.ok(!allCalls(result.ir!).some((n) => n.includes("_unchecked")), "nothing elided");
+    assert.ok(!hasUncheckedRead(result.ir!), "nothing elided");
   });
 
   it("a start within 2^30 of the i32 boundary keeps the checks (overflow headroom)", () => {
@@ -963,7 +974,7 @@ describe("bounds: interval analysis (uncertainty keeps the check)", () => {
       }`,
     );
     assert.equal(result.ok, true);
-    assert.ok(!allCalls(result.ir!).some((n) => n.includes("_unchecked")), "nothing elided");
+    assert.ok(!hasUncheckedRead(result.ir!), "nothing elided");
   });
 
   it("a push into the receiver inside the consuming loop keeps the checks", () => {
@@ -987,7 +998,7 @@ describe("bounds: interval analysis (uncertainty keeps the check)", () => {
       }`,
     );
     assert.equal(result.ok, true);
-    assert.ok(!allCalls(result.ir!).some((n) => n.includes("_unchecked")), "nothing elided");
+    assert.ok(!hasUncheckedRead(result.ir!), "nothing elided");
   });
 
   it("an alias parked in a multi-write local voids the build law at the copy", () => {
@@ -1021,7 +1032,7 @@ describe("bounds: interval analysis (uncertainty keeps the check)", () => {
       }`,
     );
     assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
-    assert.ok(!allCalls(result.ir!).some((n) => n.includes("_unchecked")), "nothing elided");
+    assert.ok(!hasUncheckedRead(result.ir!), "nothing elided");
   });
 
   it("a second build loop on the same array voids the first build's law", () => {
@@ -1052,7 +1063,7 @@ describe("bounds: interval analysis (uncertainty keeps the check)", () => {
       }`,
     );
     assert.equal(result.ok, true);
-    assert.ok(!allCalls(result.ir!).some((n) => n.includes("_unchecked")), "nothing elided");
+    assert.ok(!hasUncheckedRead(result.ir!), "nothing elided");
   });
 
   it("a foreign call between the build and the read keeps the checks", () => {
@@ -1085,7 +1096,7 @@ describe("bounds: interval analysis (uncertainty keeps the check)", () => {
     );
     assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
     const main = result.ir!.funcs.find((fn) => fn.name === "main")!;
-    assert.ok(!callsOf(main).some((n) => n.includes("_unchecked")), "nothing elided in main");
+    assert.ok(!callsOf(main).some((n) => n.includes("get_unchecked")), "no elided read in main");
   });
 });
 
@@ -1942,9 +1953,11 @@ describe("bounds: interval analysis (kernel payoff)", () => {
     // The tap loop unrolls (unroll.ts): the two inner-loop gets rename once
     // per group copy (2x) and once in the tail loop — six sites. Every clone
     // observes k values inside the original proof's interval, so the rename
-    // holds.
-    assert.equal(total, 6, "fir renames the two inner-loop gets per group copy plus the tail's");
-    assert.equal(counts.get("rho_array_get_unchecked_b"), 6, "all are f32 gets riding borrowed receivers");
+    // holds. The perf12 computed-fill pre-sizing pass also rewrites BOTH
+    // fill loops into element stores (five per fill: the LCG group's four
+    // copies plus the tail's), which add ten renamed set sites on top.
+    assert.equal(counts.get("rho_array_get_unchecked_b"), 6, "fir renames the two inner-loop gets per group copy plus the tail's");
+    assert.equal(counts.get("rho_array_set_unchecked_b"), 10, "both presized fills: five stores each (LCG group x4 + tail)");
   });
 
   it("luma.rho: the set and all three offset gets elide", () => {
@@ -2230,7 +2243,7 @@ fn main() -> i32 {
   s
 }`);
     assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
-    assert.ok(!allCalls(result.ir!).some((n) => n.includes("_unchecked")));
+    assert.ok(!hasUncheckedRead(result.ir!));
   });
 
   it("allocating a struct inside the body keeps the checks", () => {
@@ -2249,7 +2262,7 @@ fn main() -> i32 {
   s
 }`);
     assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
-    assert.ok(!allCalls(result.ir!).some((n) => n.includes("_unchecked")));
+    assert.ok(!hasUncheckedRead(result.ir!));
   });
 
   it("string concatenation inside the body keeps the checks", () => {
@@ -2269,7 +2282,7 @@ fn main() -> i32 {
   s.len() + xs.get(0)
 }`);
     assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
-    assert.ok(!allCalls(result.ir!).some((n) => n.includes("_unchecked")));
+    assert.ok(!hasUncheckedRead(result.ir!));
   });
 
   it("allocating an enum payload (Option) inside the body keeps the checks", () => {
@@ -2287,7 +2300,7 @@ fn main() -> i32 {
   s
 }`);
     assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
-    assert.ok(!allCalls(result.ir!).some((n) => n.includes("_unchecked")));
+    assert.ok(!hasUncheckedRead(result.ir!));
   });
 
   it("rebinding a root slot kills its own law, not the source's", () => {
@@ -2374,7 +2387,7 @@ fn main() -> i32 {
   s
 }`);
     assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
-    assert.ok(!allCalls(result.ir!).some((n) => n.includes("_unchecked")));
+    assert.ok(!hasUncheckedRead(result.ir!));
   });
 
   it("a safe call on an untracked receiver refuses the whole loop", () => {
@@ -2419,7 +2432,7 @@ fn main() -> i32 {
   s
 }`);
     assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
-    assert.ok(!allCalls(result.ir!).some((n) => n.includes("_unchecked")));
+    assert.ok(!hasUncheckedRead(result.ir!));
     const instance = await instantiateRho(result.wasm!.slice(), () => {});
     const value = (instance.exports["main"] as () => number)();
     const live = (instance.exports["__rho_live_objects"] as () => number)();

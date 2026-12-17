@@ -5436,6 +5436,109 @@ class Lowerer {
         this.emit({ k: "if", cond: carrying.index, then: carryingList, else: absentList });
         return;
       }
+      // The integer bit intrinsics and unsigned views (INT_BIT_METHODS in
+      // checker.ts pins the law each name carries). Every member is ONE IR
+      // instruction over the receiver's own width — which emits exactly one
+      // wasm instruction — except `byteswap`, which NO wasm instruction
+      // computes: its expansion is the standard rotate-and-mask pair (six
+      // instructions, five constants, no branches, no traps), built from the
+      // same IR ops the ordinary operators use, so the RC and balance passes
+      // see nothing new. udiv/urem carry the call's span: a zero divisor
+      // reports file:line:col exactly like the signed `/` and `%` (and their
+      // MIN / -1 corner does not exist unsigned, so no overflow guard).
+      case "int_bits": {
+        const bitOp = info.intOp!;
+        const args = evalArgs();
+        if (dst === undefined || dst.wasm === "none") return;
+        const wasm = wasmOf(info.argType ?? I32_TYPE) as WasmVal;
+        if (
+          bitOp === "rotl" ||
+          bitOp === "rotr" ||
+          bitOp === "udiv" ||
+          bitOp === "urem" ||
+          bitOp === "shr_u"
+        ) {
+          // Only the faulting members carry the span: the emitter writes it
+          // into the trap record for div-family operations, and the IR span
+          // contract names exactly those sites.
+          const withSpan = bitOp === "udiv" || bitOp === "urem" ? { span: expr.span } : {};
+          this.emit({
+            k: "binop",
+            dst: dst.index,
+            op: bitOp,
+            wasm,
+            lhs: args[0]!.index,
+            rhs: args[1]!.index,
+            ...withSpan,
+          });
+          return;
+        }
+        if (bitOp === "byteswap") {
+          // byteswap32(x) = rotl((x & 0xFF00FF00) >>u 8 | (x & 0x00FF00FF) << 8, 16):
+          // the odd-position bytes move down one byte, the even ones up one,
+          // and the rotate then trades the two halfwords — every byte ends up
+          // in its mirrored position. The `>>u 8` is LOGICAL (shr_u): the
+          // byte's value rides, the sign bit does not propagate.
+          // 0x12345678 -> 0x78563412. Pure bit shuffling: no traps, and the
+          // RC pass sees only scalar temps.
+          const bswap32 = (srcLocal: number): IrLocal => {
+            const hiMask = this.emitConstI32(0xff00ff00 | 0, "bswapHiC");
+            const loMask = this.emitConstI32(0x00ff00ff, "bswapLoC");
+            const eight = this.emitConstI32(8, "bswap8");
+            const half = this.emitConstI32(16, "bswapRot");
+            const odd = this.newTemp(I32_TYPE, "bswapOdd");
+            this.emit({ k: "binop", dst: odd.index, op: "and", wasm: "i32", lhs: srcLocal, rhs: hiMask.index });
+            const oddShr = this.newTemp(I32_TYPE, "bswapOddShr");
+            this.emit({ k: "binop", dst: oddShr.index, op: "shr_u", wasm: "i32", lhs: odd.index, rhs: eight.index });
+            const even = this.newTemp(I32_TYPE, "bswapEven");
+            this.emit({ k: "binop", dst: even.index, op: "and", wasm: "i32", lhs: srcLocal, rhs: loMask.index });
+            const evenShl = this.newTemp(I32_TYPE, "bswapEvenShl");
+            this.emit({ k: "binop", dst: evenShl.index, op: "shl", wasm: "i32", lhs: even.index, rhs: eight.index });
+            const merged = this.newTemp(I32_TYPE, "bswapMerge");
+            this.emit({ k: "binop", dst: merged.index, op: "or", wasm: "i32", lhs: oddShr.index, rhs: evenShl.index });
+            const out = this.newTemp(I32_TYPE, "bswapRot");
+            this.emit({ k: "binop", dst: out.index, op: "rotl", wasm: "i32", lhs: merged.index, rhs: half.index });
+            return out;
+          };
+          const x = args[0]!.index;
+          if (wasm !== "i64") {
+            const out = bswap32(x);
+            this.emit({ k: "storeLocal", dst: dst.index, src: out.index, wasm: "i32" });
+            return;
+          }
+          // byteswap64: swap the two 32-bit words (each through the i32
+          // expansion above) and recombine — the NEW low half is the old
+          // HIGH half byteswapped. Every byte lands in its mirrored
+          // position: byte 0 rides lo32's byte 0 into bswap32's byte 3 and
+          // the shift puts it at byte 7. No single wasm instruction computes
+          // a 64-bit byteswap either; this is the honest expansion.
+          const hiWord64 = this.newTemp(I64_TYPE, "bswapHi64");
+          this.emit({ k: "binop", dst: hiWord64.index, op: "shr_u", wasm: "i64", lhs: x, rhs: this.emitConstI64(32n, "bswap32").index });
+          const hiWord = this.newTemp(I32_TYPE, "bswapHiW");
+          this.emit({ k: "convertInt", dst: hiWord.index, src: hiWord64.index, to: "i32" });
+          const loWord = this.newTemp(I32_TYPE, "bswapLoW");
+          this.emit({ k: "convertInt", dst: loWord.index, src: x, to: "i32" });
+          const newLo = bswap32(hiWord.index);
+          const newHi = bswap32(loWord.index);
+          const newLo64 = this.newTemp(I64_TYPE, "bswapNewLo");
+          this.emit({ k: "convertInt", dst: newLo64.index, src: newLo.index, to: "i64" });
+          const newHi64 = this.newTemp(I64_TYPE, "bswapNewHi");
+          this.emit({ k: "convertInt", dst: newHi64.index, src: newHi.index, to: "i64" });
+          const shifted = this.newTemp(I64_TYPE, "bswapShift");
+          this.emit({ k: "binop", dst: shifted.index, op: "shl", wasm: "i64", lhs: newHi64.index, rhs: this.emitConstI64(32n, "bswapHiSh").index });
+          this.emit({ k: "binop", dst: dst.index, op: "or", wasm: "i64", lhs: newLo64.index, rhs: shifted.index });
+          return;
+        }
+        // clz / ctz / popcount: one integer unop (the wasm count-low trio).
+        this.emit({
+          k: "unop",
+          dst: dst.index,
+          op: bitOp === "popcount" ? "popcnt" : (bitOp as "clz" | "ctz"),
+          wasm,
+          src: args[0]!.index,
+        });
+        return;
+      }
     }
   }
 

@@ -312,6 +312,9 @@ const OP_F64_LE = 0x65;
 const OP_F64_GE = 0x66;
 
 const OP_I32_CLZ = 0x67;
+/** `i32.ctz` (0x68) and `i32.popcnt` (0x69) — the bit-count twins of clz. */
+const OP_I32_CTZ = 0x68;
+const OP_I32_POPCNT = 0x69;
 const OP_I32_ADD = 0x6a;
 const OP_I32_SUB = 0x6b;
 const OP_I32_MUL = 0x6c;
@@ -320,7 +323,13 @@ const OP_I32_REM_S = 0x6f;
 const OP_I32_AND = 0x71;
 const OP_I32_SHL = 0x74;
 const OP_I32_SHR_S = 0x75;
+/** `i32.rotr` — 0x77 is `rotl`; the opposite-direction twin. */
+const OP_I32_ROTR = 0x78;
 
+/** The i64 bit-count trio: clz 0x79, ctz 0x7a, popcnt 0x7b. */
+const OP_I64_CLZ = 0x79;
+const OP_I64_CTZ = 0x7a;
+const OP_I64_POPCNT = 0x7b;
 const OP_I64_ADD = 0x7c;
 const OP_I64_SUB = 0x7d;
 const OP_I64_MUL = 0x7e;
@@ -374,6 +383,9 @@ const OP_I64_OR = 0x84;
 const OP_I64_XOR = 0x85;
 const OP_I64_SHL = 0x86;
 const OP_I64_SHR_U = 0x88;
+/** `i64.rotl` (0x89) and `i64.rotr` (0x8a) — the i64 rotate pair. */
+const OP_I64_ROTL = 0x89;
+const OP_I64_ROTR = 0x8a;
 const OP_I32_WRAP_I64 = 0xa7;
 const OP_I64_EXTEND_I32_S = 0xac;
 const OP_I64_EXTEND_I32_U = 0xad;
@@ -902,6 +914,10 @@ function binOpOpcode(op: IrBinOp, wasm: WasmVal): number {
       case "shl": return OP_I32_SHL;
       case "shr_s": return OP_I32_SHR_S;
       case "shr_u": return OP_I32_SHR_U;
+      case "rotl": return OP_I32_ROTL;
+      case "rotr": return OP_I32_ROTR;
+      case "udiv": return OP_I32_DIV_U;
+      case "urem": return OP_I32_REM_U;
       case "eq": return OP_I32_EQ;
       case "ne": return OP_I32_NE;
       case "lt": return OP_I32_LT_S;
@@ -924,6 +940,10 @@ function binOpOpcode(op: IrBinOp, wasm: WasmVal): number {
       case "shl": return OP_I64_SHL;
       case "shr_s": return OP_I64_SHR_S;
       case "shr_u": return OP_I64_SHR_U;
+      case "rotl": return OP_I64_ROTL;
+      case "rotr": return OP_I64_ROTR;
+      case "udiv": return OP_I64_DIV_U;
+      case "urem": return OP_I64_REM_U;
       case "eq": return OP_I64_EQ;
       case "ne": return OP_I64_NE;
       case "lt": return OP_I64_LT_S;
@@ -5393,7 +5413,10 @@ function emitWindowBoundsCheck(
 function isPlainIntegerDivision(instr: IrInstr): boolean {
   return (
     instr.k === "binop" &&
-    (instr.op === "div" || instr.op === "rem") &&
+    // udiv/urem (the unsigned-view methods) fault on a zero divisor exactly
+    // like the signed pair, so they take the same guard; their MIN/-1 corner
+    // does not exist unsigned (see the overflowPossible computation below).
+    (instr.op === "div" || instr.op === "rem" || instr.op === "udiv" || instr.op === "urem") &&
     (instr.wasm === "i32" || instr.wasm === "i64")
   );
 }
@@ -8209,6 +8232,20 @@ class FuncEmitter {
           const op: Record<string, number> = { sqrt: SUB_F32X4_SQRT, abs: SUB_F32X4_ABS };
           if (!skipSrc) w.byte(OP_LOCAL_GET).u32(src);
           w.byte(OP_PREFIX_0FD).u32(op[instr.op] ?? 0);
+          this.endDst(instr, dst);
+        } else if (instr.wasm === "i32" || instr.wasm === "i64") {
+          // The integer bit-count intrinsics (clz/ctz/popcnt): exactly one
+          // wasm instruction over the receiver's own width — i32.clz 0x67 /
+          // i32.ctz 0x68 / i32.popcnt 0x69 and their i64 twins 0x79/0x7a/0x7b.
+          // An all-zero operand answers the width (32 / 64); the result is the
+          // receiver's own type, never a trap. (`not` and `neg` above are the
+          // other two integer unops; sqrt/abs/... below are float-only.)
+          const op: Record<string, number> =
+            instr.wasm === "i32"
+              ? { clz: OP_I32_CLZ, ctz: OP_I32_CTZ, popcnt: OP_I32_POPCNT }
+              : { clz: OP_I64_CLZ, ctz: OP_I64_CTZ, popcnt: OP_I64_POPCNT };
+          if (!skipSrc) w.byte(OP_LOCAL_GET).u32(src);
+          w.byte(op[instr.op] ?? OP_UNREACHABLE);
           this.endDst(instr, dst);
         } else {
           // Float intrinsic (sqrt/abs/floor/ceil/trunc/nearest): exactly one

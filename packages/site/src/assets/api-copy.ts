@@ -28,6 +28,8 @@ export const API_COPY: Copy = {
     "api.builtins.path": "the compiler's builtin tables",
     "api.builtins.lede":
       "The functions the checker resolves without a declaration, the builtin types, and each type's methods — the same tables the LSP's completions serve to editors, so this page and your editor agree by construction.",
+    "api.th.signature": "signature",
+    "api.th.description": "description",
     "api.methods": "methods",
     "api.nofns": "This unit exports nothing pub to an importer; its functions serve other units.",
   },
@@ -46,6 +48,8 @@ export const API_COPY: Copy = {
     "api.builtins.path": "编译器的内建表格",
     "api.builtins.lede":
       "检查器无需声明就能解析的函数、内建类型，以及每个类型的方法——与 LSP 补全提供给编辑器的是同一批表格，因此本页与你的编辑器天然一致。",
+    "api.th.signature": "签名",
+    "api.th.description": "说明",
     "api.methods": "的方法",
     "api.nofns": "这个单元没有向导入方导出任何 pub 项；它的函数服务于其它单元。",
   },

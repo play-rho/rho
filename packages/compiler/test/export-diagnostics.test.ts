@@ -73,6 +73,34 @@ describe("export restrictions (E0201)", () => {
     assert.equal(result.ok, true, `rich exports must compile: ${JSON.stringify(result.diagnostics)}`);
   });
 
+  it("accepts the typed scalar-array parameters and results (collections by copy)", () => {
+    // Array of i32, i64, f32, f64, bool or char crosses by copy over the
+    // same rho_abi_alloc/rho_abi_free contract, each element kind its own
+    // boundary kind code; exercised end to end by the CLI's web-arrays
+    // suite and the claimcheck boundary probes.
+    const result = compile(
+      [
+        "pub fn sum(xs: Array[i32]) -> i32 {",
+        "  let mut t = 0;",
+        "  let mut i = 0;",
+        "  while i < xs.len() {",
+        "    t += xs.get(i);",
+        "    i += 1;",
+        "  }",
+        "  t",
+        "}",
+        "pub fn total(xs: Array[i64]) -> i64 { xs.len() as i64 }",
+        "pub fn halve(xs: Array[f32]) -> Array[f32] { xs }",
+        "pub fn square(xs: Array[f64]) -> Array[f64] { xs }",
+        "pub fn flags(xs: Array[bool]) -> i32 { xs.len() }",
+        "pub fn codeSum(cs: Array[char]) -> i32 { cs.len() }",
+        "fn main() -> i32 { 0 }",
+        "",
+      ].join("\n"),
+    );
+    assert.equal(result.ok, true, `array exports must compile: ${JSON.stringify(result.diagnostics)}`);
+  });
+
   it("accepts every composite boundary parameter and result (rho_abi v1)", () => {
     // The composite kinds cross as the heap objects they already are, shaped
     // by the section's records (rho_abi v1); exercised end to end by the
@@ -110,37 +138,38 @@ describe("export restrictions (E0201)", () => {
   });
 
   it("rejects a parameter outside the boundary value set, spanning the parameter name", () => {
-    // `string`, `char`, and the composite kinds are IN the set now; the
-    // wider array, the map, a struct with an unsupported field, and the
-    // shapes whose JS arms would collide (a nested Result, Option[Option])
-    // are not.
+    // `string`, `char`, the composite kinds and the typed scalar arrays
+    // (Array of i32, i64, f32, f64, bool, char) are IN the set now; the
+    // heap-element array, the map, a struct with an unsupported field, and
+    // the shapes whose JS arms would collide (a nested Result,
+    // Option[Option]) are not.
     expectExportError(
-      "pub fn g(xs: Array[i32]) -> i32 { 0 }",
-      "exported function 'g' takes a 'Array[i32]' parameter — exported parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes, Array[byte], structs, enums, Option and Result so far",
+      "pub fn g(xs: Array[string]) -> i32 { 0 }",
+      "exported function 'g' takes a 'Array[string]' parameter — exported parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes, Array[byte], the typed scalar arrays (Array of i32, i64, f32, f64, bool or char), structs, enums, Option and Result so far",
       9,
       11,
     );
     expectExportError(
-      "struct S { items: Array[i32] }\npub fn h(s: S) -> i32 { s.items.len() }",
-      "exported function 'h' takes a 'S' parameter — exported parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes, Array[byte], structs, enums, Option and Result so far",
-      40,
-      41,
+      "struct S { items: Array[string] }\npub fn h(s: S) -> i32 { s.items.len() }",
+      "exported function 'h' takes a 'S' parameter — exported parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes, Array[byte], the typed scalar arrays (Array of i32, i64, f32, f64, bool or char), structs, enums, Option and Result so far",
+      43,
+      44,
     );
     expectExportError(
       "pub fn m(m0: Map[string, i32]) -> i32 { 0 }",
-      "exported function 'm' takes a 'Map[string, i32]' parameter — exported parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes, Array[byte], structs, enums, Option and Result so far",
+      "exported function 'm' takes a 'Map[string, i32]' parameter — exported parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes, Array[byte], the typed scalar arrays (Array of i32, i64, f32, f64, bool or char), structs, enums, Option and Result so far",
       9,
       11,
     );
     expectExportError(
       "pub fn o(o0: Option[Option[i32]]) -> i32 { 0 }",
-      "exported function 'o' takes a 'Option[Option[i32]]' parameter — exported parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes, Array[byte], structs, enums, Option and Result so far",
+      "exported function 'o' takes a 'Option[Option[i32]]' parameter — exported parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes, Array[byte], the typed scalar arrays (Array of i32, i64, f32, f64, bool or char), structs, enums, Option and Result so far",
       9,
       11,
     );
     expectExportError(
       "pub fn r(r0: Option[Result[i32, string]]) -> i32 { 0 }",
-      "exported function 'r' takes a 'Option[Result[i32, string]]' parameter — exported parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes, Array[byte], structs, enums, Option and Result so far",
+      "exported function 'r' takes a 'Option[Result[i32, string]]' parameter — exported parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes, Array[byte], the typed scalar arrays (Array of i32, i64, f32, f64, bool or char), structs, enums, Option and Result so far",
       9,
       11,
     );
@@ -148,16 +177,16 @@ describe("export restrictions (E0201)", () => {
 
   it("rejects a result outside the boundary value set, spanning the function name", () => {
     expectExportError(
-      "pub fn g() -> Array[i32] { array_new() }",
-      "exported function 'g' returns 'Array[i32]' — exported results support i32, i64, f32, f64, byte, bool, char, unit, string, Bytes, Array[byte], structs, enums, Option and Result so far",
+      "pub fn g() -> Array[string] { array_new() }",
+      "exported function 'g' returns 'Array[string]' — exported results support i32, i64, f32, f64, byte, bool, char, unit, string, Bytes, Array[byte], the typed scalar arrays (Array of i32, i64, f32, f64, bool or char), structs, enums, Option and Result so far",
       7,
       8,
     );
     expectExportError(
-      "struct S { items: Array[i32] }\npub fn h() -> S { S { items: array_new() } }",
-      "exported function 'h' returns 'S' — exported results support i32, i64, f32, f64, byte, bool, char, unit, string, Bytes, Array[byte], structs, enums, Option and Result so far",
-      38,
-      39,
+      "struct S { items: Array[string] }\npub fn h() -> S { S { items: array_new() } }",
+      "exported function 'h' returns 'S' — exported results support i32, i64, f32, f64, byte, bool, char, unit, string, Bytes, Array[byte], the typed scalar arrays (Array of i32, i64, f32, f64, bool or char), structs, enums, Option and Result so far",
+      41,
+      42,
     );
   });
 
@@ -173,7 +202,7 @@ describe("export restrictions (E0201)", () => {
     assert.ok(hit !== undefined, "a Map extern parameter must still be E0202");
     assert.equal(
       hit.message,
-      "extern 'send' takes a 'Map[string, i32]' parameter ('m') — extern parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes and Array[byte] so far",
+      "extern 'send' takes a 'Map[string, i32]' parameter ('m') — extern parameters support i32, i64, f32, f64, byte, bool, char, string, Bytes and Array[byte] so far (the typed scalar arrays are export-side only)",
     );
   });
 

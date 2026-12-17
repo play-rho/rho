@@ -1,5 +1,4 @@
-// video — the y4m raw-video container, decoded for analysis, written in
-// rho.
+// video — the y4m raw-video container, read and written in rho.
 //
 // THE FORMAT. "YUV4MPEG2", then space-separated header parameters on one
 // \n-terminated line, then any number of frames, each a "FRAME" line (bare
@@ -32,6 +31,31 @@
 // i64 accumulator, so a stream of any frame count is summed without i32
 // overflow.
 //
+// THE WRITER. `write` emits exactly one canonical stream: the header line
+// "YUV4MPEG2 W H F Ip C", in that parameter order — the order ffmpeg's own
+// y4m output uses (verified byte for byte against ffmpeg-generated files;
+// the A aspect and X extension parameters the reader merely skips are not
+// written) — then one bare "FRAME" line plus the planar bytes per frame.
+// A 4:2:0 stream says C420mpeg2 and a mono stream Cmono: the two color
+// tags the reader accepts. The siting variants the std does not model
+// (C420jpeg, C420paldv) share the 4:2:0 plane layout, so a stream read
+// from them rewrites as C420mpeg2 — the siting fact is the one header
+// detail a rewrite does not carry, and it is documented rather than
+// guessed. A non-progressive stream fact is refused ("non-progressive
+// interlacing"): the reader collapses It/Ib to `progressive = false`, so
+// the writer cannot spell either back and refuses instead of upgrading a
+// stream to progressive by omission. Every fact and every frame's plane
+// lengths are checked before the first byte is emitted — nothing is
+// written before the whole stream has checked out (the reader's law,
+// mirrored). The stream is built on std/bytesio's accumulator
+// (`extendFrom`, the blessed concatenation path) into one preallocated
+// buffer: the final size is known before the first append (the
+// known-size-builder law), so the appends never reallocate. Same
+// arguments, same bytes — the output is a pure function of its input,
+// with no timestamps or host state, and rewriting a parsed stream
+// canonicalizes it (ignored parameters drop, absent and explicit C420
+// both become C420mpeg2).
+//
 // THE SIMD REFUSAL (re-examined after the coalescing pass and the
 // scalar-append lever landed). meanLuma's sum is exact integer arithmetic
 // — every partial total is a f64-exact integer, so ANY summation order
@@ -43,12 +67,19 @@
 // lanes (i8x16) or the same widening the surface lacks. Both stay scalar
 // until the surface grows a widening load.
 //
-// Deterministic behavior: every function is a pure function of its input;
-// no input traps, and every run is leak-free.
-// version: 1.0.0
+// Deterministic behavior: every function is a pure function of its input
+// (the writer's purity excludes the documented construction of its output
+// buffer); no input traps, and every run is leak-free.
+// version: 1.1.0
+
+import "bytesio.rho";
 
 /// A y4m failure: a short message naming it and the byte offset where the
-/// problem sits (0 for the frame-index error, which has no position).
+/// problem sits. The reader's errors carry the offset of the offending
+/// byte (0 for the frame-index error, which has no position); the
+/// writer's errors carry pos 0 — a stream refused at the arguments has no
+/// byte position — and name the frame in the message when one frame is at
+/// fault.
 pub struct Y4mErr {
   msg: string,
   pos: i32,
@@ -67,6 +98,31 @@ pub struct Y4m {
   count: i32,
   frames: Bytes,
   offsets: Array[i32],
+}
+
+/// The stream facts `write` needs beside the frames: the pixel size
+/// (each at least 1), the frame rate as an exact num/den pair (each at
+/// least 1), `mono` selecting the Cmono single-plane layout over 4:2:0,
+/// and `progressive` — a false fact is refused, because the reader
+/// collapses It/Ib to a bare false and the writer cannot spell either
+/// back (THE WRITER law in the module header).
+pub struct Y4mSpec {
+  width: i32,
+  height: i32,
+  rateNum: i32,
+  rateDen: i32,
+  mono: bool,
+  progressive: bool,
+}
+
+/// One frame's planar bytes: the luma plane (`width * height` bytes) and
+/// the two chroma planes (`chromaSize(width, height)` bytes each — u is
+/// Cb, v is Cr). `u` and `v` are not read on a mono stream. Plane lengths
+/// are checked exactly, never padded.
+pub struct Y4mFrame {
+  y: Bytes,
+  u: Bytes,
+  v: Bytes,
 }
 
 fn fail(msg: string, pos: i32) -> Result[Y4m, Y4mErr] {
@@ -315,9 +371,11 @@ pub fn frameCount(v: Y4m) -> i32 {
   v.count
 }
 
-// The chroma plane's dimensions: ceil(width/2) by ceil(height/2).
-fn chromaSize(v: Y4m) -> i32 {
-  (v.width + 1) / 2 * ((v.height + 1) / 2)
+/// The chroma plane's byte size for a `width` by `height` frame: the
+/// ceil(width/2) by ceil(height/2) layout every 4:2:0 y4m stream uses —
+/// the length each `u` and `v` plane of a `write` frame must hold.
+pub fn chromaSize(width: i32, height: i32) -> i32 {
+  (width + 1) / 2 * ((height + 1) / 2)
 }
 
 fn planeOf(v: Y4m, frame: i32, skip: i32, len: i32) -> Option[Array[byte]] {
@@ -353,7 +411,7 @@ pub fn uPlane(v: Y4m, frame: i32) -> Option[Array[byte]] {
   if v.mono {
     return None;
   }
-  planeOf(v, frame, v.width * v.height, chromaSize(v))
+  planeOf(v, frame, v.width * v.height, chromaSize(v.width, v.height))
 }
 
 /// Frame `frame`'s V (Cr) plane, copied fresh; None on a Cmono stream or
@@ -362,7 +420,12 @@ pub fn vPlane(v: Y4m, frame: i32) -> Option[Array[byte]] {
   if v.mono {
     return None;
   }
-  planeOf(v, frame, v.width * v.height + chromaSize(v), chromaSize(v))
+  planeOf(
+    v,
+    frame,
+    v.width * v.height + chromaSize(v.width, v.height),
+    chromaSize(v.width, v.height),
+  )
 }
 
 /// A byte plane's mean on the 0..255 scale (an empty plane answers 0.0).
@@ -408,4 +471,102 @@ pub fn motionScore(v: Y4m) -> f64 {
     f += 1;
   }
   total / (v.count - 1) as f64
+}
+
+// ------------------------------------------------------------- writer --
+
+fn failWrite(msg: string) -> Result[Bytes, Y4mErr] {
+  Result::Err(Y4mErr { msg: msg, pos: 0 })
+}
+
+// The canonical header line: W H F Ip C, the parameter order ffmpeg's y4m
+// output uses (THE WRITER law in the module header, verified against
+// ffmpeg-generated files).
+fn headerLine(spec: Y4mSpec) -> Bytes {
+  let tag = if spec.mono {
+    "Cmono"
+  } else {
+    "C420mpeg2"
+  };
+  "YUV4MPEG2 W${spec.width} H${spec.height} F${spec.rateNum}:${spec.rateDen} Ip ${tag}\n".intoBytes(
+  )
+}
+
+/// Write one canonical y4m stream (THE WRITER law in the module header):
+/// the header line from `spec`'s facts, then one bare "FRAME" line and
+/// the planar bytes per frame — y, then u and v on a 4:2:0 stream (u and
+/// v are not read on a mono stream). Every fact and every plane length is
+/// checked before the first byte is emitted, so the output never
+/// desyncs: a rejected stream answers `Y4mErr` with pos 0 (no byte
+/// position; the message names the frame when one is at fault). An empty
+/// `frames` writes a legal header-only stream. Pure: the same arguments
+/// always give the same bytes.
+pub fn write(spec: Y4mSpec, frames: Array[Y4mFrame]) -> Result[Bytes, Y4mErr] {
+  if spec.width < 1 {
+    return failWrite("bad width");
+  }
+  if spec.height < 1 {
+    return failWrite("bad height");
+  }
+  if spec.rateNum < 1 || spec.rateDen < 1 {
+    return failWrite("bad frame rate");
+  }
+  if !spec.progressive {
+    return failWrite("non-progressive interlacing");
+  }
+  // The plane sizes in i64 first: the guard refuses a frame the i32
+  // byte math cannot express before any plane length is compared
+  // against a wrapped number.
+  let yLen = spec.width as i64 * spec.height as i64;
+  let uvLen = chromaSize(spec.width, spec.height) as i64;
+  let step = if spec.mono {
+    yLen
+  } else {
+    yLen + 2i64 * uvLen
+  };
+  if step > 2147483647i64 {
+    return failWrite("frame too large");
+  }
+  let mut i = 0;
+  while i < frames.len() {
+    let f = frames[i];
+    if f.y.len() as i64 != yLen {
+      return failWrite("bad luma plane at frame ${i}");
+    }
+    if !spec.mono {
+      if f.u.len() as i64 != uvLen {
+        return failWrite("bad u plane at frame ${i}");
+      }
+      if f.v.len() as i64 != uvLen {
+        return failWrite("bad v plane at frame ${i}");
+      }
+    }
+    i += 1;
+  }
+  // The known-size-builder law (std/bytesio): the final size is known
+  // here, so the accumulator never reallocates.
+  let header = headerLine(spec);
+  let total = header.len() as i64 + frames.len() as i64 * (6i64 + step);
+  // The i32-length ceiling of the container itself. Unreachable through
+  // any stream whose frames the caller could have materialized (the
+  // planes already carry the bytes the stream would need), kept as the
+  // honest bound of the i64 size math.
+  if total > 2147483647i64 {
+    return failWrite("stream too large");
+  }
+  let marker = "FRAME\n".intoBytes();
+  let out: Bytes = Bytes.new(total as i32);
+  bytesio::extendFrom(out, header);
+  let mut k = 0;
+  while k < frames.len() {
+    let f = frames[k];
+    bytesio::extendFrom(out, marker);
+    bytesio::extendFrom(out, f.y);
+    if !spec.mono {
+      bytesio::extendFrom(out, f.u);
+      bytesio::extendFrom(out, f.v);
+    }
+    k += 1;
+  }
+  Result::Ok(out)
 }

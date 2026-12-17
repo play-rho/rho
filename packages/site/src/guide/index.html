@@ -629,12 +629,14 @@ fn main() -> i32 {
             flatten in at compile time: a program using std still builds to one standard wasm module
             whose import section names only the WASI calls it needs, and the same bytes run under
             <code>rho run --wasmtime</code> and a plain <code>wasmtime run</code> — nothing
-            std-specific remains for the engine to provide. The one deliberate exception is
-            <code>std/clock</code>: it reads the host through two externs in the
-            <code>rho_clock</code> namespace, which <code>rho run</code> and the site's run
-            paths provide out of the box (and <code>--extern rho_clock=…</code> replaces) —
-            a host without them names the missing import, the same loud refusal every extern
-            gives.
+            std-specific remains for the engine to provide.
+          </p>
+          <p data-i18n-html="guide.modules.body3">
+            The one deliberate exception is <code>std/clock</code>: it reads the host through two
+            externs in the <code>rho_clock</code> namespace, which <code>rho run</code> and the
+            site's run paths provide out of the box (and <code>--extern rho_clock=…</code>
+            replaces) — a host without them names the missing import, the same loud refusal every
+            extern gives.
           </p>
         </div>
         <div class="guide-cards">

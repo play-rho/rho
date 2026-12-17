@@ -157,8 +157,9 @@ describe("built website", () => {
       // 53 -> 62: the std-coverage wave added 54-bits .. 61-time (the
       // eight unexampled std units) and 62-extern-clock (the first
       // example carrying its own extern declarations); all nine are
-      // plain rho programs, so all nine link.
-      "examples/index.html": 62,
+      // plain rho programs, so all nine link. 62 -> 63: the video writer's
+      // example (63-video-write) joins the gallery.
+      "examples/index.html": 63,
       "interop/index.html": 3,
     };
 
@@ -1074,6 +1075,22 @@ describe("built website", () => {
     assert.ok(html.includes('id="u-builtins"'), "the api page has no builtins section");
     assert.ok(html.includes("fn print(value) -&gt; unit"), "the builtins section misses print");
     assert.ok(html.includes("fn sqrt() -&gt; f64"), "the builtins section misses f64 sqrt");
+    // The reference tables name their columns: every std-table carries a
+    // real header row, and the units' headings step h1 -> h2 (no skipped
+    // level; a type's method groups sit at h3 under their unit).
+    const tables = [...html.matchAll(/<table class="std-table">([\s\S]*?)<\/table>/g)].map((m) => m[1]);
+    assert.ok(tables.length >= 40, `implausibly few reference tables (${tables.length})`);
+    for (const table of tables) {
+      assert.match(table, /<thead><tr><th data-i18n="api\.th\.signature">/, "a reference table has no header row");
+    }
+    const levels = [...html.matchAll(/<h([1-6])[ >]/g)].map((m) => Number(m[1]));
+    assert.equal(levels[0], 1, "the api page starts at h1");
+    for (let at = 1; at < levels.length; at += 1) {
+      assert.ok(
+        levels[at] <= levels[at - 1] + 1,
+        `the api page skips a heading level at offset ${at} (${levels[at - 1]} -> ${levels[at]})`,
+      );
+    }
     // Pinned doc comments render as the item's description.
     assert.ok(
       html.includes("two digits per byte, most significant nibble first"),
@@ -1116,6 +1133,16 @@ describe("built website", () => {
       assert.ok(
         html.includes(`<summary>std/${unit}.rho · `),
         `std/${unit}'s source panel does not name the unit's file`,
+      );
+      // Every unit page links its manifest-order neighbors: the middle
+      // units both, the first only its next, the last only its prev.
+      const at = STD_UNITS.indexOf(unit);
+      const prev = at > 0 ? STD_UNITS[at - 1] : undefined;
+      const next = at < STD_UNITS.length - 1 ? STD_UNITS[at + 1] : undefined;
+      assert.ok(
+        (prev === undefined || html.includes(`href="../${prev}/"`)) &&
+          (next === undefined || html.includes(`href="../${next}/"`)),
+        `std/${unit}'s page misses its sibling links (${prev ?? "none"}, ${next ?? "none"})`,
       );
       // The generated body (inside <main>) stays on the site; the only
       // external links a page may carry are the chrome's project links.
@@ -1914,11 +1941,22 @@ describe("website in a real browser", () => {
         /pub fn /,
         "the signatures must stay English",
       );
-      // The back link reaches the index relatively.
+      // The back link reaches the index relatively, and the sibling row
+      // carries the manifest-order neighbors (json's prev is ini, next is
+      // math).
       assert.equal(
-        await page.evaluate("document.querySelector('.actions a').getAttribute('href')"),
+        await page.evaluate(
+          "document.querySelector('.actions a[data-i18n=\"std-unit.back\"]').getAttribute('href')",
+        ),
         "../",
         "the back link must reach /std/ relatively",
+      );
+      assert.deepEqual(
+        await page.evaluate(
+          "[...document.querySelectorAll('.actions a')].filter((a) => a.getAttribute('href') !== '../' && !a.getAttribute('href').startsWith('#')).map((a) => a.getAttribute('href'))",
+        ),
+        ["../ini/", "../math/"],
+        "the sibling links must be json's manifest-order neighbors",
       );
       await page.click(".lang-btn[data-lang-choice='en']");
       await page.waitFor("document.documentElement.lang === 'en'");
@@ -1970,7 +2008,7 @@ describe("website in a real browser", () => {
       );
       // The per-type method headings read "string 的方法" and friends.
       const methodHeads = await page.evaluate(
-        "[...document.querySelectorAll('h4.api-methods')].map((h) => h.textContent)",
+        "[...document.querySelectorAll('h3.api-methods')].map((h) => h.textContent)",
       );
       assert.ok(methodHeads.length >= 5, `the builtins sections list their type methods (${methodHeads.length})`);
       for (const head of methodHeads) {
@@ -2042,6 +2080,16 @@ describe("website in a real browser", () => {
           `the outline links '#${id}', which the page does not have`,
         );
       }
+      // Every code card carries the copy affordance — the deliberately
+      // static ones (the manifest, the pipeline diagram, the formatter's
+      // before/after) included; they just have no Run button.
+      assert.equal(
+        await page.evaluate(
+          "[...document.querySelectorAll('figure.code-card')].filter((c) => !c.querySelector('.btn-copy')).length",
+        ),
+        0,
+        "every code card carries a copy button",
+      );
       // The language switch translates the chrome and swaps the body
       // region to its Chinese variant — same anchors, translated headings,
       // its own runnable cards. Switching back restores the English body.
@@ -2166,11 +2214,15 @@ describe("website in a real browser", () => {
       );
       // The zh bullets track the EN order positionally (mergeChangelogZh
       // maps sections by index), so the page's leading entries change every
-      // time a lane lands — check the entries that matter anywhere in the
-      // region's text, never a fixed list position. (The Unreleased Added
-      // section currently leads with the syntax-sugar entries — if let /
-      // while let, `main -> Result`, math pi/e — whose zh mirror lands
-      // with the merge.)
+      // time a lane lands — pin the CURRENT lead, not a fixed entry, and
+      // check the entries that matter anywhere in the region's text.
+      // (Leading Added entry as of the lane-sugar merge: the syntax-sugar
+      // rows — if let / while let lead; the zh mirror landed with the merge.)
+      assert.match(
+        await page.evaluate("document.querySelector('.release li').textContent"),
+        /if let PATTERN = EXPR/,
+        "the Unreleased lead entry renders in Chinese",
+      );
       const zhRegion = await page.evaluate("document.querySelector('.release').textContent");
       assert.match(zhRegion, /std\/case/, "the std/case entry renders in Chinese");
       assert.match(zhRegion, /演练场的媒体视图/, "the media-view entry renders in Chinese");
@@ -2191,8 +2243,7 @@ describe("website in a real browser", () => {
       assert.match(
         await page.evaluate("document.querySelector('.release li').textContent"),
         /if let PATTERN = EXPR/,
-        "the English body is restored (the Unreleased lead is the current lane's entry)",
-      );
+        "the English body is restored (the Unreleased lead is the current lane's entry)",      );
       const enRegion = await page.evaluate("document.querySelector('.release').textContent");
       assert.match(enRegion, /std\/case/, "the std/case entry is restored");
       assert.match(enRegion, /The playground's media view/, "the media-view entry is restored");

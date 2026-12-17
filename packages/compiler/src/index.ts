@@ -11,6 +11,7 @@ import { inlineFunctions } from "./inline.js";
 import { elideBoundsChecks } from "./bounds.js";
 import { rewriteBulkFills } from "./bulkfill.js";
 import { rewriteBulkCopies } from "./bulkcopy.js";
+import { presizeComputedFills } from "./presize.js";
 import { unrollLcgRecurrences } from "./lcgunroll.js";
 import { unrollCountingLoops } from "./unroll.js";
 import { hoistInvariantAccess } from "./hoist.js";
@@ -157,6 +158,13 @@ function compileChecked(
   // names ARE its bounds proof) and emits an ordinary borrowed runtime call
   // for rc-insert, so it sits in the same window as the bulk-fill rewrite.
   rewriteBulkCopies(ir);
+  // Computed-fill pre-sizing trades a counting push loop's doubling sequence
+  // for one exact-capacity constructor plus bounds-proven element stores
+  // (see presize.ts). It runs AFTER the bulk-fill rewrite (a uniform-constant
+  // fill keeps its one-instruction memory.fill; the computed shapes this pass
+  // takes are exactly the ones bulkfill refuses) and BEFORE rc-insert, whose
+  // borrowed-call fold treats the rewritten stores like any elided set.
+  presizeComputedFills(ir);
   unrollLcgRecurrences(ir);
   // The counting-loop 2x unroll sits before rc-insert (like the LCG rewrite):
   // the two body copies are ordinary code to rc-insert, and the hoist,
@@ -284,8 +292,8 @@ export { emitWasm } from "./wasm/emit.js";
 export type { EmitOptions } from "./wasm/emit.js";
 export { instantiateRho, wasiImports, RhoExit, RhoOOM, RhoAbiMismatch, RhoSimdUnsupported, simdSupported, readRhoAbiVersion, RHO_ABI_VERSION, RHO_CLOCK_NAMESPACE, rhoClockImports, rhoClockGroupFor } from "./host.js";
 export type { WasiWrite, WasiRead, HostImports } from "./host.js";
-export { readRhoAbi, RHO_SCALAR_TS_TYPES, RHO_RICH_TS_TYPES, rhoValueTsType, boundaryAbiValue, ABI_VALUE_KIND_CODES, isObjectValue } from "./abi.js";
-export type { RhoAbi, RhoAbiExport, RhoAbiImport, RhoAbiValueType, RhoAbiValueKind, RhoAbiStructField, RhoAbiEnumVariant, RhoAbiObjectKind } from "./abi.js";
+export { readRhoAbi, RHO_SCALAR_TS_TYPES, RHO_RICH_TS_TYPES, RHO_ARRAY_TS_TYPES, rhoValueTsType, boundaryAbiValue, ABI_VALUE_KIND_CODES, isObjectValue, isArrayValue } from "./abi.js";
+export type { RhoAbi, RhoAbiExport, RhoAbiImport, RhoAbiValueType, RhoAbiValueKind, RhoAbiStructField, RhoAbiEnumVariant, RhoAbiObjectKind, RhoAbiArrayKind } from "./abi.js";
 export { generateDeclarations, walkDeclarableMethods, tsParamName, TS_IDENTIFIER, TS_RESERVED, rhoTsNames, rhoTsPrefix } from "./dts.js";
 export type { DeclarationResult, DeclarationOptions, DeclarationWalkOptions, DeclaredMethodShape, RhoTsNames } from "./dts.js";
 export {

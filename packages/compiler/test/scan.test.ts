@@ -82,6 +82,34 @@ describe("scan: well-formed bodies", () => {
     );
   });
 
+  it("skips the 0xFD SIMD immediates: the memarg forms and the lane-index forms (hole: the 0xFD arm had no pin at all — only real SIMD modules exercised it, and only through the helper-inclusion walk; class a)", () => {
+    // v128.load (sub 0, memarg align=1 offset=8); v128.store (sub 11, align=0 offset=0); call 2; end
+    assert.deepEqual(
+      scan(0x00, 0xfd, 0x00, 0x01, 0x08, 0xfd, 0x0b, 0x00, 0x00, 0x10, 0x02, 0x0b),
+      [2],
+    );
+    // i32x4.extract_lane 3 (sub 27), i32x4.replace_lane 1 (sub 28),
+    // f32x4.extract_lane 0 (sub 31), f32x4.replace_lane 2 (sub 32);
+    // i32x4.splat (17) and f32x4.splat (19) take no immediate; call 5; end
+    assert.deepEqual(
+      scan(
+        0x00,
+        0xfd, 0x1b, 0x03,
+        0xfd, 0x1c, 0x01,
+        0xfd, 0x1f, 0x00,
+        0xfd, 0x20, 0x02,
+        0xfd, 0x11,
+        0xfd, 0x13,
+        0x10, 0x05,
+        0x0b,
+      ),
+      [5],
+    );
+    // A v128 binop with a multi-byte sub-opcode (f32x4.add = 228 -> LEB
+    // 0xe4 0x01) takes none; call 1; end
+    assert.deepEqual(scan(0x00, 0xfd, 0xe4, 0x01, 0x10, 0x01, 0x0b), [1]);
+  });
+
   it("treats unknown bare opcodes as immediate-free (the default arm)", () => {
     // drop 0x1a and nop 0x01 take no immediate; end
     assert.deepEqual(scan(0x00, 0x01, 0x1a, 0x0b), []);
@@ -163,5 +191,181 @@ describe("scan: real emitted bodies", () => {
     }
     assert.ok(scanned > 1, "the module has several bodies");
     assert.ok(totalCalls > 1, "bodies call the array runtime");
+  });
+
+  /**
+   * Cov4's dead-code list named the scanner's `sub === 12` (v128.const) and
+   * `sub === 13` (i8x16.shuffle) immediate-skip arms as "listed not removed".
+   * The proof that they are unreachable as claimed: the emitter's 0xFD
+   * vocabulary is enumerable (the load/store memarg forms, the splats, the
+   * i32x4/f32x4 extract/replace lanes, the bit ops and the arithmetic), and
+   * v128.const and i8x16.shuffle are not in it — no emitter path writes
+   * those sub-opcodes. The sweep below drives the WHOLE SIMD surface through
+   * the real compiler, independently decodes every emitted body, and asserts
+   * (a) the scanner's structural checksum holds on every body, and (b) the
+   * set of 0xFD sub-opcodes that actually occur is exactly within the
+   * emitter's enumerated set — 12 and 13 never occur. A body that did carry
+   * one of them would mean the arms are live (and the listing wrong), not a
+   * miscompile: the scanner handles both correctly.
+   */
+  it("no emitted body ever carries the v128.const or shuffle sub-opcodes the scanner skips", () => {
+    // The maximal SIMD surface: both splats, the full arithmetic set of both
+    // lane families (each method's encoding is a distinct sub-opcode), the
+    // extract/replace lanes, and the checked window loads/stores over all
+    // three collection families (the v128.load/store memarg forms).
+    const result = compile(`fn sinkF32(v: V128) -> f32 {
+      let a = (1.0f32).f32x4Splat();
+      let b = (2.0f32).f32x4Splat();
+      let _s = a.f32x4Add(b);
+      let _d = a.f32x4Sub(b);
+      let _m = a.f32x4Mul(b);
+      let _q = b.f32x4Div(a);
+      let _n = a.f32x4Min(b);
+      let _x = a.f32x4Max(b);
+      let _abs = a.f32x4Abs();
+      let _neg = a.f32x4Neg();
+      let _sq = b.f32x4Sqrt();
+      let _r = a.f32x4ReplaceLane(1, 3.5);
+      return _r.f32x4ExtractLane(2);
+    }
+    fn sinkI32(v: V128) -> i32 {
+      let a = 1.i32x4Splat();
+      let b = 2.i32x4Splat();
+      let _s = a.i32x4Add(b);
+      let _d = a.i32x4Sub(b);
+      let _m = a.i32x4Mul(b);
+      let _nd = a.i32x4And(b);
+      let _or = a.i32x4Or(b);
+      let _xr = a.i32x4Xor(b);
+      let _r = a.i32x4ReplaceLane(1, 7);
+      return _r.i32x4ExtractLane(3);
+    }
+    fn main() -> i32 {
+      let xs: Array[f32] = Array.new(8);
+      let ys: Array[i32] = Array.new(8);
+      let mut bs: Bytes = Bytes.new();
+      let mut i = 0;
+      while i < 8 { xs.push(1.0); ys.push(i); bs.push(0); i += 1; }
+      let vf = xs.loadF32x4(0);
+      xs.storeF32x4(4, vf);
+      let vi = ys.loadI32x4(0);
+      ys.storeI32x4(4, vi);
+      let bf = bs.loadF32x4(0);
+      bs.storeF32x4(0, bf);
+      let bi = bs.loadI32x4(0);
+      bs.storeI32x4(0, bi);
+      return sinkF32(vf) as i32 + sinkI32(vi);
+    }
+    `);
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    const wasm = result.wasm!;
+    // The emitter's enumerated 0xFD vocabulary (emit.ts's own constants):
+    // the memarg forms 0/11, the splats 17/19, the lane forms 27/28/31/32,
+    // the bit ops 78/80/81, and the arithmetic 174..233 the tables name.
+    const EMITTED_SUBS = new Set([
+      0, 11, 17, 19, 27, 28, 31, 32, 78, 80, 81,
+      174, 177, 181, 224, 225, 227, 228, 229, 230, 231, 232, 233,
+    ]);
+    const readU32 = (b: Uint8Array, p: number): [number, number] => {
+      let r = 0, s = 0;
+      for (;;) {
+        const x = b[p++]!;
+        r |= (x & 0x7f) << s;
+        if ((x & 0x80) === 0) break;
+        s += 7;
+      }
+      return [r >>> 0, p];
+    };
+    /** Independent decode of one body, collecting every 0xFD sub-opcode. */
+    const subsOf = (b: Uint8Array): number[] => {
+      const subs: number[] = [];
+      let pc = 0;
+      const [localGroups, afterLocals] = readU32(b, 0);
+      pc = afterLocals;
+      for (let g = 0; g < localGroups; g++) {
+        const [, afterCount] = readU32(b, pc);
+        pc = afterCount + 1;
+      }
+      while (pc < b.length) {
+        const op = b[pc++]!;
+        if (op === 0x02 || op === 0x03 || op === 0x04) {
+          const [, next] = readS32Decode(b, pc);
+          pc = next;
+        } else if (op === 0x10) {
+          const [, next] = readU32(b, pc);
+          pc = next;
+        } else if (op === 0x11) {
+          const [, afterType] = readU32(b, pc);
+          pc = afterType + 1;
+        } else if (op >= 0x28 && op <= 0x3e) {
+          const [, a1] = readU32(b, pc);
+          const [, a2] = readU32(b, a1);
+          pc = a2;
+        } else if (op === 0xfd) {
+          const [sub, next] = readU32(b, pc);
+          pc = next;
+          subs.push(sub);
+          if (sub === 0 || sub === 11) {
+            const [, a1] = readU32(b, pc);
+            const [, a2] = readU32(b, a1);
+            pc = a2;
+          } else if (sub >= 21 && sub <= 34) {
+            const [, a1] = readU32(b, pc);
+            pc = a1;
+          } else if (sub === 12 || sub === 13) {
+            pc += 16;
+          }
+        } else {
+          // Everything else the emitter writes is immediate-free at the
+          // shapes this module produces (consts carry no 0xFD prefix byte).
+        }
+      }
+      if (pc !== b.length) throw new Error("independent decode did not end with the body");
+      return subs;
+    };
+    const readS32Decode = (b: Uint8Array, p: number): [number, number] => {
+      let r = 0, s = 0;
+      for (;;) {
+        const x = b[p++]!;
+        r |= (x & 0x7f) << s;
+        s += 7;
+        if ((x & 0x80) === 0) break;
+      }
+      return [r, p];
+    };
+    let p = 8;
+    let scanned = 0;
+    const seen = new Set<number>();
+    while (p < wasm.length) {
+      const id = wasm[p++]!;
+      const [size, after] = readU32(wasm, p);
+      p = after;
+      if (id === 10) {
+        const [count, afterCount] = readU32(wasm, p);
+        let q = afterCount;
+        for (let i = 0; i < count; i++) {
+          const [bodySize, afterSize] = readU32(wasm, q);
+          q = afterSize;
+          const body = wasm.subarray(q, q + bodySize);
+          // (a) the scanner's structural checksum holds on the body.
+          scanBodyCalls(body.slice());
+          // (b) every 0xFD sub-opcode the body carries is one the emitter
+          // writes — 12 (v128.const) and 13 (i8x16.shuffle) never occur.
+          for (const sub of subsOf(body)) seen.add(sub);
+          scanned += 1;
+          q += bodySize;
+        }
+      }
+      p += size;
+    }
+    assert.ok(scanned > 1, "the SIMD module has several bodies");
+    assert.ok(seen.size > 0, "the surface produced SIMD instructions");
+    for (const sub of seen) {
+      assert.ok(
+        EMITTED_SUBS.has(sub),
+        `emitted 0xFD sub-opcode ${sub} is outside the emitter's vocabulary (12/13 would be a live arm, not a dead one)`,
+      );
+    }
+    assert.ok(!seen.has(12) && !seen.has(13), "v128.const and i8x16.shuffle never reach the scanner");
   });
 });

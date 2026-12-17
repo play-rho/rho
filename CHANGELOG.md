@@ -72,6 +72,101 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `optres/methods-e2e`, `struct/update-syntax` and
   `char/as-string-and-append` — every one leak-free or line-exact as its
   claim states.
+- **std/video writes y4m** — the raw-video container now writes as well as
+  reads. `video::write(spec, frames)` emits exactly one canonical stream:
+  the header line `YUV4MPEG2 W H F Ip C` in ffmpeg's own parameter order
+  (verified byte for byte against ffmpeg-generated y4m files; the A aspect
+  and X extension parameters the reader merely skips are not written), then
+  one bare `FRAME` line and the planar bytes per frame — y, then u and v on
+  a 4:2:0 stream, the luma plane alone on Cmono. The color tags are the two
+  the reader accepts (C420mpeg2, Cmono); the siting variants the std does
+  not model (C420jpeg, C420paldv) share the 4:2:0 plane layout, so a stream
+  read from them rewrites as C420mpeg2 — the siting fact is the one header
+  detail a rewrite does not carry, documented rather than guessed — and a
+  non-progressive stream fact is refused outright, because the reader
+  collapses It/Ib to a bare false and the writer cannot spell either back.
+  Every fact and every frame's plane lengths are checked before the first
+  byte is emitted (the reader's nothing-decodes-before-the-walk-checks-out
+  law, mirrored — the writer can never produce a desynced stream), and the
+  bytes build on std/bytesio's `extendFrom` into one preallocated buffer:
+  the final size is known before the first append (the known-size-builder
+  law), so the appends never reallocate. Same arguments, same bytes. The
+  API: `Y4mSpec` carries the header facts (width, height, rateNum, rateDen,
+  mono, progressive), `Y4mFrame` one frame's planar `Bytes`, `chromaSize`
+  answers the ceil-half chroma plane size the u/v planes must hold, and an
+  empty frame list writes a legal header-only stream. Pinned by the
+  extended unit driver (the round-trip law: the reader parses the writer's
+  output and every fact and plane byte comes back; a canonical stream
+  rewrites byte-identical; legacy C420 canonicalizes to C420mpeg2; one
+  clean positioned error per rejected fact), an independent JS rebuild of
+  the expected bytes in tools/std.test.mjs, a fourth claimcheck probe (the
+  leak law under repeated frame writes), and examples/63-video-write.rho —
+  a walking-block animation generated, written, read back and checksummed.
+  The unit moves to 1.1.0.
+- **Typed scalar arrays join the zero-copy view mode** — the `[web.views]`
+  configuration (the byte kinds' own opt-in surface, one grammar: `true` per
+  export, or a table keyed `arg0`/`result`) now covers `Array[i32]`,
+  `Array[i64]`, `Array[f32]`, `Array[f64]` and `Array[char]`. Copy stays the
+  default; a view-mode result is the exact typed class over the result
+  object's payload region — `Int32Array`, `BigInt64Array`, `Float32Array`,
+  `Float64Array`, `Uint32Array` for the code points (the allocator's data
+  buffers are 8-byte aligned, so every slot width views legal) — riding the
+  byte views' laws unchanged: one `VIEWS` registry keyed by the view object,
+  one `rho_abi_free` per released view, views valid until a call that may
+  grow memory (a growth detaches them; fresh views are created over the
+  memory current at the call's end), `release(view)` accepting every view
+  family and refusing doubles, copies and non-views, and the `.d.ts` keeping
+  the copy mode's exact class on the result while the `release` signature
+  spells the union of the classes the module's views actually use.
+  `Array[bool]` is excluded, honestly: JS has no boolean typed array, and a
+  plain `boolean[]` cannot alias module memory — the one thing a view is —
+  so a bool value keeps its copy row and the configuration refuses it by
+  name. Pinned in the extended web-arrays suite (view round-trips per kind,
+  an in-place kernel whose result view is the parameter's own region, the
+  module reading the view's writes, detach across a memory growth,
+  release/double-release/copy refusals, the release unions including a
+  byte+typed mixed module, a `[web.views]` leg through the `rho build --lib`
+  package path) and in three claimcheck probes (mutation through a view,
+  a view held across growth, copy-vs-view A/B on one function) with the
+  leak counter.
+- **Collections by copy** — the typed scalar arrays cross the JavaScript
+  boundary as parameters and results. `Array[i32]`, `Array[i64]`,
+  `Array[f32]`, `Array[f64]`, `Array[bool]` and `Array[char]` ride the same
+  `rho_abi_alloc`/`rho_abi_free` pointer/length contract as the byte kinds,
+  each element kind its own boundary kind code (rho_abi 8..13) that tells
+  the allocator the slot width (4-byte word slots for i32/f32/bool/char,
+  8-byte slots for i64/f64, all under the shared scalar-array tag) and the
+  glue the JS element law. A parameter takes the plain JS array or the exact
+  typed-array class (`number[] | Int32Array`, `bigint[] | BigInt64Array`,
+  `boolean[]` for bool — JS has no boolean typed array); every element of a
+  plain array is validated before anything allocates, and a wrong element is
+  a `TypeError` naming the parameter and the element index. A result comes
+  back as a fresh typed array the host owns (`Int32Array`, `Float32Array`,
+  `Float64Array`, `BigInt64Array`, `Uint32Array` for code points,
+  `boolean[]` for bool), copied out of module memory before the result
+  object is released — never a view. The arrays cross nested inside the
+  composite kinds too (a struct field of `Array[i32]` builds, validates
+  element-wise with pointed paths like `grid.data[2]`, and reads back). The
+  generated `.d.ts` spells the union on parameters and the exact class on
+  results; the checker's export wording names the new set, and the extern
+  side keeps the flat scalar/buffer set for now (the typed arrays are
+  export-side only — an extern's array parameter would hand the host a
+  borrowed strided view and its array result would ask the host to fill
+  one, both valid future mappings). Pinned end to end: a dedicated
+  web-arrays suite (round-trips per kind, empty arrays, 2M-element arrays
+  crossing a memory growth, pointed refusals, nested cells, the extern
+  rejections), the two-library strict-TypeScript proof extended with
+  `Int32Array`/`Float32Array` signatures, and seven claimcheck boundary
+  probes driving the raw protocol by hand with the leak counter.
+- **A JS comparator drives a rho sort, end to end** — the callback
+  direction that crosses today: rho's exported insertion sort calls a
+  host-supplied JavaScript comparator N times mid-call through a scalar
+  `extern`, and the generated glue passes the JS function through
+  unwrapped. Pinned in the web-arrays suite with both a comparator and a
+  descender driving the same module. The opposite direction — a rho closure
+  crossing OUT as something JS can call — stays a design row in todo.md
+  (fn values have no boundary kind yet; the honest shape is a handle-table
+  flavor, sketched there).
 - Nine showcased programs take `examples/` to full standard-library
   coverage — one example per previously unexampled unit, each with
   verified `// expect:`/`// expect-print:` headers, a gallery card with
@@ -186,6 +281,33 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   operator-pointed spans, decodes the semantic token grid against the
   server's own legend, and reads the hints; spec/style.md's Enforcement
   section states the two laws and the lint codes' contiguous allocation.
+- **Integer bit intrinsics and unsigned views** — the compute basis codecs
+  and protocols were missing, spelled as methods on `i32`/`i64` receivers
+  exactly like the f32/f64 math intrinsics. `rotl(y)`/`rotr(y)` rotate the
+  bit pattern (one `i32.rotl`/`i64.rotl`/`i32.rotr`/`i64.rotr` instruction);
+  `clz()`/`ctz()`/`popcount()` count leading zeros, trailing zeros and set
+  bits (one `clz`/`ctz`/`popcnt` instruction each, answering in the
+  receiver's own width — an all-zero receiver answers the width itself);
+  `byteswap()` reverses the receiver's bytes (no wasm instruction computes
+  one, so the lowering expands a fixed rotate-and-mask pair — six
+  instructions, no branches, no traps); `udiv(y)`/`urem(y)` divide and take
+  remainders with BOTH operands read as unsigned bit patterns (trapping only
+  on a zero divisor, with the same file:line:col trap record the signed `/`
+  and `%` fill — the signed `MIN / -1` corner does not exist unsigned);
+  `shr_u(y)` shifts zeros in, the unsigned view `>>` gives only on `byte`.
+  Rotate and shift counts are masked by the width (the wasm law):
+  `rotl(x, 32)` is `x`, `shr_u(x, 33)` is `shr_u(x, 1)`, and a negative
+  count acts as its two's-complement residue — documented on every method
+  in `rho doc --builtins`, pinned byte-exact by a new suite (the emitted
+  opcode bytes, the count-masking edges, the trap record through a real
+  engine) and by 21 new claimcheck probes (one per intrinsic per width,
+  plus the masking, zero and involution laws). `std/bits` grows the
+  unsigned-order layer on top: `cmpU32`/`cmpU64` (-1/0/1 over bit patterns,
+  the XOR-bias emulation until unsigned comparison operators land) and
+  `u32Decimal`/`u64Decimal` (the full unsigned decimal text, split through
+  `udiv`/`urem`) — the spellings std/hash's preamble describes building by
+  hand. The silent-wrap arithmetic law is untouched; `rho doc --builtins`
+  lists all nine methods for both widths from the compiler's own tables.
 - **`std/case`** — a new unit with Unicode's simple one-to-one case
   mappings over the letter blocks a byte-cast cannot reach: Latin-1
   Supplement, Latin Extended-A and -B, Greek and Coptic, and Cyrillic
@@ -284,7 +406,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   size law and round trips in one pass) and `49-case-map.rho` (one
   mixed-script sentence through both case layers), both wired into the
   site gallery with their full import closures.
-
 
 - The language server completes the extern feature's namespace and an
   untyped receiver's best guess. Inside an extern declaration's module
@@ -955,7 +1076,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   dependency paths resolved), and the server reports folding ranges for
   function, struct and impl bodies. The client declares snippet support
   truthfully instead of relying on the server's guess.
-
 
 - `std/image` — PNG and PPM images in pure rho. `decodePng` reads bit depth 8
   in gray, gray+alpha, RGB, RGBA and palette, de-filters all five PNG filter
@@ -1655,6 +1775,72 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **`Bytes` concatenation refuses with the path named** — the checker's
+  diagnostic for `+` and `+=` on `Bytes` operands names the blessed
+  spelling instead of the generic numeric-operand wording: "cannot
+  concatenate two 'Bytes' values with '+'; append into one buffer with
+  std/bytesio's extendFrom instead" (a non-Bytes right operand gets the
+  mismatch twin). The refusal itself is deliberate and unchanged — the
+  row-10 decision: `std/bytesio::extendFrom` into a buffer the caller owns
+  is the concatenation path, and a `Bytes += Bytes` kernel would be new
+  runtime for what `Bytes.push` already amortizes in place, so the `+`
+  table stays numeric and the diagnostic carries the instruction.
+
+- The README's std size claims are re-measured rather than inherited:
+  the per-unit `Lines` column and the total (~20,600 across the 34
+  units, up from a drifted ~20,470 — 24 of the 34 cells had drifted,
+  `nn` worst at roughly double its printed size) now carry the counts
+  `wc -l std/*.rho` gives at this tree, each cell to the nearest ten,
+  and the repository-layout table lists `probes/` — the earlier one-off
+  measurement harnesses and the perf-attribution sources the compiler
+  comments cite — which was tracked but invisible in the layout.
+- Computed-fill pre-sizing: a fresh array plus a counting push loop storing
+  one computed scalar per iteration — the lab fir/fnv fill shape, and every
+  hand-rolled "build a buffer element by element with a known size" loop —
+  now compiles to one exact-capacity allocation plus bounds-proven element
+  stores instead of a doubling push sequence, with the length written once
+  after the loop. The rewrite reuses the preallocating constructors the
+  `Type.new(n)` sugar shipped (no new runtime code) and emits the same
+  bounds-proven store shape the range-analysis elision produces, so the
+  loop hoist and strength reduction treat the rewritten loops like
+  hand-preallocated code; the LCG recurrence unroll, whose law demands the
+  store shape, now composes on the rewritten fills for the first time. The
+  uniform-constant fills keep their one-instruction `memory.fill` (the
+  bulk-fill rewrite is untouched and runs first); heap-valued pushes, moving
+  bounds, guarded bodies and every shape the recognition cannot prove keep
+  their pushes. Measured (same-process interleaved A/B against the
+  pre-lane compiler, checksums bit-identical every call, 2026-12-17 on a
+  contended box — walls provisional, pages exact): peak linear memory fir
+  685 -> 257 pages (-62.5%), fnv 45 -> 17 (-62.2%), luma and mandel
+  unchanged; wall fnv -27%..-55% across five runs (median of medians about
+  -41%), fir negative in every round (-2%..-12%, its fill is ~10% of its
+  runtime), luma and mandel ride the noise band. Module bytes grow where
+  the store loop is inlined and the newly-composing LCG unroll duplicates
+  the fill body (fir 4875 -> 6036 B, fnv 4490 -> 4788 B). Pinned by a new
+  `opt/presize-fires` claimcheck probe and 17 compiler tests (value-
+  identity twin against the push semantics through the LCG unroll's group
+  stores, zero/negative bounds, append-after-fill, and the refusal edges:
+  uniform constants, heap values, second calls, span-written or moving
+  bounds, guarded bodies, non-canonical steps, second fill loops,
+  non-fresh receivers).
+- The std sources spell their bit work through the compiler's integer
+  bit intrinsics wherever the old form was an exact hand emulation of
+  one: `std/bitset::count` drops its SWAR expansion for one `popcount`
+  per word; `std/hash`'s CRC-32 table/register steps, CRC-64's register
+  byte, XXH64's avalanche shifts and SipHash's round rotations become
+  `shr_u`/`rotl` calls, and the shift-shift-or helper (`xxhRotl`) goes
+  away — every shift amount is a literal in 1..63, so the one-instruction
+  forms are exact; `std/random`'s splitmix64 xor-shifts, the f64
+  extraction and the mulhi 32-bit halves become `shr_u`, the xoshiro
+  output rotations become `rotl` (both shift-shift-or helpers gone, one
+  spelling left); and the byte writers across `bytesio`, `wav`,
+  `image`, `inflate` and `base64` push `shr_u(k)` extractions where they
+  used to push `x >> k & 0xFF` (each store keeps the low 8 bits, so the
+  bytes are identical). Digests, streams and generated files are pinned
+  unchanged by the existing suites — the fixed xoshiro sequence, the
+  XXH64/CRC-64 check values, the round-tripped codecs — with one
+  `popcount` or `shr_u` now one wasm instruction where a multi-instruction
+  idiom ran before.
 - Every runnable rho code card on the site opens in the playground, and
   the documentation pages read like documentation. Each card's bar carries
   a build-time "Run in playground" affordance — guide, examples gallery,
@@ -1914,6 +2100,47 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   The four changelog bullets below that had accumulated without their Chinese mirrors
   (the media view, coverage round 4, the stdin move, the loop hoist) are translated in
   this pass, so the EN/zh parity gate is green again.
+- Coverage audit round 5 works the same discipline over the newest
+  surfaces. The typed-array boundary's edges close: payloads landing
+  exactly on the 64 KiB page bound (and one element past it) cross
+  element-exact, the typed arrays cross a struct-in-struct composite at
+  depth two with the refusal naming the full field path
+  (`o.inner.words[0]`) and the `.d.ts` nesting the interfaces, every
+  family's zero-length view is the exact class registered and releasable,
+  release ordering interleaves across kinds (reverse order,
+  create-after-release, a recreated view is a fresh registry entry), the
+  `ArrayBuffer.isView`-widened `release()` reads its nearest non-view
+  neighbors by the registry and not the class (a DataView and a sibling
+  instance's view ride the registry-miss refusal, `null` the not-a-view
+  one), the strict `[web.views]` table spellings name their own types
+  (`found string`, a numeric spec, the empty table's `names no value`),
+  one export carrying both a view-configured and a copy parameter of the
+  same kind keeps the copy union on both with no release machinery, and
+  the extern side's export-side law is pinned on the result too. The
+  pre-sizing pass fills its recognition edges: every slot width fires
+  (f64 through the 8f constructor, `Array[byte]` through the 1 twins,
+  bool and char through the word tags — bit-exact run beside), the LCG
+  composition is now PROVEN firing rather than inferred (five element
+  stores replace the one push, 4 group clones + a verbatim tail), and the
+  unrolled fill is exact at the group edges (a multiple of four, fewer
+  than one group). The std edges: bitset `count` reads all-ones words at
+  their 64 edge, the hash hex helpers spell the sign-bit i64 and an
+  all-ones-seeded XXH64 joins the vectors, and splitmix64's counter wrap
+  plus the top-of-i64 `nextIntIn` ranges join the fixed-seed laws. Cov4's
+  dead-code list is proven unreachable as claimed, not removed: the
+  scanner's `v128.const`/`i8x16.shuffle` arms — an independent decode
+  sweep over the full SIMD surface shows no emitted body ever carries
+  sub-opcodes 12 or 13 (and the 0xFD arm's live shapes get their first
+  hand-assembled pins); the binop table's `OP_UNREACHABLE` defaults — the
+  full (operator, width) matrix of all 21 integer and 13 float operators
+  executes without a trap while the float math methods on int receivers
+  and the int bit methods on float receivers are refused by name; the
+  collection literal parser's defensive set arm — the empty map is
+  spelled by `{}` alone across every shape the scan promises; the CLI's
+  no-abi branches — every compiled module carries a readable `rho_abi`
+  section even with nothing on the boundary, and `generateGlue`'s
+  `undefined` contract for foreign or stripped modules is pinned. No
+  reachable path turned up anywhere in the list.
 - Coverage audit round 4 pins the newest surfaces' negative and edge
   laws. The V128 windows get their second half: checked STORES record the
   same OOB shape as loads, a negative index cannot slip past the unsigned
@@ -2390,7 +2617,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   exists inside the archive, each bin keeps its node shebang, and the
   website and the VS Code extension stay pinned private.
 
-
 - Strings and byte buffers cross the export boundary, and the ABI section
   says so in one format version. `pub fn` exports now accept `string`,
   `Bytes` and `Array[byte]` parameters and results next to the scalars (the
@@ -2618,6 +2844,57 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- The formatter's width law could take effectively forever on deeply
+  nested code. `fmtW` — the value-position printer — rendered a whole
+  statement subtree in its flat attempt just to measure the first line,
+  and when the line broke, rewound and re-rendered everything; a
+  block-like statement nested k levels past the width cost
+  2^(k − the depth where the break starts) renders of the innermost
+  text, so `rho fmt` (and every formatted-form pin) sat for many CPU
+  minutes on a deep `if` chain — the stress seed the compiler fuzz
+  tripped on at seed 2, a 100-level `if` nest, where it hung for good
+  and no seed past it ever ran. The render is now memoized: a call is
+  keyed by node identity, its four layout arguments and the comment
+  cursor at entry, and the exit cursor rides beside the text, so the
+  retry reuses the flat attempt's exact answer and cursor instead of
+  recomputing them. Pure caching — the output is unchanged (an identity
+  and idempotence check over all 251 tracked `.rho` files is
+  byte-identical before and after the memo) — and the seed's 100-level
+  source formats in about 2 ms where the pre-fix formatter was still
+  running at 14 CPU-minutes.
+- The compiler fuzz never learned the corpus's clock externs. mut mode
+  mutates every example and demo source, and
+  `examples/62-extern-clock.rho` joins that corpus with its
+  `extern "rho_clock"` declarations intact — the harness instantiated
+  mutated modules host-free, so every such seed died on the engine's
+  missing-import error (the two failures the first post-fix fuzz run
+  surfaced, seeds 95 and 784, both mutations of that example). The
+  runner — the worker and the direct path alike — now binds a
+  deterministic clock for modules that declare the pair: constants, not
+  the wall clock, so the harness's nondeterminism oracle keeps its
+  meaning and a mutated clock-reading program is judged by the same law
+  as any other program. The full seeded fuzz now answers 4000 seeds in
+  ~20 s: 4333 programs executed, 4069 formatter structural checks,
+  1747 semantic oracles, zero failures.
+- The csvjson suite's UTF-8 decoder test came out of the decoder-gap days
+  as a `describe.skip` and stayed skipped after the gap closed — a test
+  that tested nothing, describing a rejection (`(lead < 0xED)` binding
+  the whole U+F000..U+FFFF range) the decoder has not done since the
+  three-byte branch started testing the ED lead by equality (pinned in
+  the compiler's e2e and strings suites). It runs again, unskipped, and
+  pins the clean path end to end through `demo/csvjson`: a BOM-led
+  document decodes the mark as the one scalar U+FEFF, std/csv's
+  leading-mark law (`bytesio::bomSkip`) drops it, and the header parses
+  clean. The neighboring mangled-BOM case's comment no longer says the
+  replacement run is "what readLine produces" — that was the old
+  decoder's voice; today it is the other leading-mark spelling
+  `bomSkip` names. The same sweep retired the voice everywhere else it
+  survived: the BOM comments of `std/tests/csv_api.rho` and
+  `std/tests/bytesio_api.rho` ("what readLine produces / leaves") and
+  `demo/rholex/rholex.rho`'s lexer note ("a known decoder gap,
+  reported upstream") now describe today's decoder — the raw mark
+  arrives as the one scalar U+FEFF, and the replacement run is
+  `bomSkip`'s other spelling of a leading mark.
 - The temp-local coalescing pass's read enumeration missed the three SIMD
   IR kinds the `V128` landing added — the one pass whose private switches
   the sweep did not cover. The pass's own mirror law ("the operand kinds

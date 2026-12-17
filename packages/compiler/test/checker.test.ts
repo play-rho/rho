@@ -742,6 +742,29 @@ describe("operator/type mismatch matrix", () => {
     }
   });
 
+  it("refuses Bytes concatenation with a pointed extendFrom diagnostic (the deliberate refusal)", () => {
+    // The binary form and the compound form ask the same question and get
+    // the same answer; a non-Bytes right operand names the mismatch too.
+    for (const [expr, msg] of [
+      ["let a = Bytes.new();\nlet b = Bytes.new();\na + b", "cannot concatenate two 'Bytes' values with '+'; append into one buffer with std/bytesio's extendFrom instead"],
+      ["let mut a = Bytes.new();\nlet b = Bytes.new();\na += b", "cannot concatenate two 'Bytes' values with '+'; append into one buffer with std/bytesio's extendFrom instead"],
+      ["let a = Bytes.new();\na + 1", "cannot use '+' on 'Bytes' and 'i32'; extend a buffer with std/bytesio's extendFrom, append one byte with push"],
+    ] as const) {
+      const res = probe(expr);
+      assert.equal(res.ok, false, expr);
+      assert.ok(
+        res.diagnostics.some((d) => d.message.includes(msg)),
+        `${expr}: ${JSON.stringify(res.diagnostics)}`,
+      );
+      // The generic numeric-operand wording never speaks for Bytes: the
+      // pointed diagnostic is the one that mentions the blessed path.
+      assert.ok(
+        res.diagnostics.some((d) => d.message.includes("extendFrom")),
+        `${expr}: ${JSON.stringify(res.diagnostics)}`,
+      );
+    }
+  });
+
   it("restricts `<` to same-type numerics and chars (strings order by == only)", () => {
     for (const [expr, msg] of [
       ['let a: i32 = 1; a < 1.0', "cannot compare values of type 'i32' and 'f64'"],

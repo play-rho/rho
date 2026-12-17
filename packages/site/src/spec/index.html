@@ -107,20 +107,32 @@
               <strong>Deterministic memory management.</strong> Reference counting (Perceus/ARC
               style), inserted and verified in a dedicated IR pass. Heap objects carry an 8-byte
               header (<code>strong_rc: u32</code>, <code>weak_rc: u32</code>), so
-              <code>weak[T]</code> needs no layout of its own. Freed memory is recycled, not
-              abandoned: a block whose strong and weak counts both reach zero goes back to a
-              size-class free list — power-of-two classes from 16&nbsp;B to 2&nbsp;GiB, one LIFO
-              list per class, exact-class pops with no splitting — and the next allocation of the
-              same class takes it back with its payload zeroed. The bump pointer therefore stops
-              growing once the churn reaches steady state: a program's peak memory tracks its live
-              set rather than its cumulative allocations, and reuses the same blocks in the same
-              order on every run. (Large requests beyond the class table, and buffers whose size
-              the runtime cannot recover — like a scalar-array element buffer below the minimum
-              class — are the documented exceptions: they are abandoned, never misclassified.)
-              Freeing a value walks its dying children iteratively: the runtime queues them on a
-              drop stack grown from the heap, so dropping depth is bounded by linear memory, not by
-              the embedder's call stack — a <code>Cons</code> chain millions of levels deep drops
-              without a trap.
+              <code>weak[T]</code> needs no layout of its own.
+              <ul>
+                <li>
+                  Freed memory is recycled, not abandoned: a block whose strong and weak counts
+                  both reach zero goes back to a size-class free list — power-of-two classes from
+                  16&nbsp;B to 2&nbsp;GiB, one LIFO list per class, exact-class pops with no
+                  splitting — and the next allocation of the same class takes it back with its
+                  payload zeroed.
+                </li>
+                <li>
+                  The bump pointer therefore stops growing once the churn reaches steady state: a
+                  program's peak memory tracks its live set rather than its cumulative
+                  allocations, and reuses the same blocks in the same order on every run.
+                </li>
+                <li>
+                  Large requests beyond the class table, and buffers whose size the runtime cannot
+                  recover — like a scalar-array element buffer below the minimum class — are the
+                  documented exceptions: they are abandoned, never misclassified.
+                </li>
+                <li>
+                  Freeing a value walks its dying children iteratively: the runtime queues them on
+                  a drop stack grown from the heap, so dropping depth is bounded by linear memory,
+                  not by the embedder's call stack — a <code>Cons</code> chain millions of levels
+                  deep drops without a trap.
+                </li>
+              </ul>
             </li>
             <li>
               <strong>Orthogonal, low-noise syntax.</strong> Expression-oriented (<code>if</code>,
@@ -147,15 +159,22 @@
               Integers: <code>i32</code>, <code>i64</code>. Integer literals take <code>_</code>
               separators and a type suffix (<code>42i64</code>, <code>200byte</code>), and are
               range-checked against it — <code>256byte</code> and
-              <code>9_223_372_036_854_775_808i64</code> are errors. The <code>i32</code> check
-              admits a wrap window: a literal may spell anything in
-              <code>-2^31 .. 2^32-1</code>, and the values above <code>2^31-1</code> wrap
-              two's-complement (<code>2147483648</code> is <code>-2147483648</code>,
-              <code>4294967295</code> is <code>-1</code>). <code>i64</code> has no such window — its
-              range is the signed one, so its minimum is written
-              <code>-9223372036854775807i64 - 1</code>. A suffix also attaches to a hex literal: a
-              whole-word suffix (<code>0xFFbyte</code>, <code>0xFFf64</code>) ends the hex digit
-              run, while a run that merely begins like one (<code>0xffbeef</code>) stays hex.
+              <code>9_223_372_036_854_775_808i64</code> are errors.
+              <ul>
+                <li>
+                  The <code>i32</code> check admits a wrap window: a literal may spell anything in
+                  <code>-2^31 .. 2^32-1</code>, and the values above <code>2^31-1</code> wrap
+                  two's-complement (<code>2147483648</code> is <code>-2147483648</code>,
+                  <code>4294967295</code> is <code>-1</code>). <code>i64</code> has no such
+                  window — its range is the signed one, so its minimum is written
+                  <code>-9223372036854775807i64 - 1</code>.
+                </li>
+                <li>
+                  A suffix also attaches to a hex literal: a whole-word suffix
+                  (<code>0xFFbyte</code>, <code>0xFFf64</code>) ends the hex digit run, while a
+                  run that merely begins like one (<code>0xffbeef</code>) stays hex.
+                </li>
+              </ul>
             </li>
             <li>
               <code>byte</code>: unsigned 8-bit. Every arithmetic result on byte operands is masked
@@ -183,43 +202,55 @@
             a wasm <code>v128</code> local — four <code>f32</code> lanes or four <code>i32</code>
             lanes, named per operation (<code>a.f32x4Add(b)</code> versus
             <code>a.i32x4Add(b)</code>) because a <code>V128</code> itself carries no lane type,
-            exactly like the wasm instructions underneath. The operations live on the values as
-            methods (documented with the builtin tables, and wrapped as importable functions by
-            <code>std/simd</code>): the <code>*Splat</code> constructors broadcast one scalar into
-            all four lanes — there are no vector literals and no patterns; the per-lane arithmetic
-            (<code>f32x4</code> add/sub/mul/div/min/max/abs/neg/sqrt, <code>i32x4</code>
-            add/sub/mul, and the lane-blind 128-bit <code>v128.and</code>/<code>or</code>/
-            <code>xor</code>) follows the scalar IEEE and wrapping laws lane for lane;
+            exactly like the wasm instructions underneath.
+          </p>
+          <p>
+            The operations live on the values as methods (documented with the builtin tables, and
+            wrapped as importable functions by <code>std/simd</code>): the
+            <code>*Splat</code> constructors broadcast one scalar into all four lanes — there are
+            no vector literals and no patterns. The per-lane arithmetic (<code>f32x4</code>
+            add/sub/mul/div/min/max/abs/neg/sqrt, <code>i32x4</code> add/sub/mul, and the
+            lane-blind 128-bit <code>v128.and</code>/<code>or</code>/<code>xor</code>) follows
+            the scalar IEEE and wrapping laws lane for lane.
+          </p>
+          <p>
             <code>f32x4ExtractLane(v, 1)</code>-shaped reads and their <code>ReplaceLane</code>
             twins move single lanes across the scalar/vector line, the lane index a compile-time
             literal in <code>0..3</code> — the wasm instruction carries it as an immediate, so a
-            runtime lane is a compile error, not a loop. Window loads and stores move whole
-            vectors between memory and locals: <code>Array[f32].loadF32x4(i)</code> /
-            <code>Array[i32].loadI32x4(i)</code> index elements (one 4-element window per
-            access), the <code>Bytes</code> twins index bytes (one 16-byte window), checked
-            windows trap exactly like element access when the whole window does not fit, and the
-            range analysis elides the check where a loop proves the whole window in range — the
-            <code>*Unchecked</code> spellings are the explicit escape hatch, the element-access
-            hatch's own law.
+            runtime lane is a compile error, not a loop.
+          </p>
+          <p>
+            Window loads and stores move whole vectors between memory and locals:
+            <code>Array[f32].loadF32x4(i)</code> / <code>Array[i32].loadI32x4(i)</code> index
+            elements (one 4-element window per access), the <code>Bytes</code> twins index bytes
+            (one 16-byte window), checked windows trap exactly like element access when the whole
+            window does not fit, and the range analysis elides the check where a loop proves the
+            whole window in range — the <code>*Unchecked</code> spellings are the explicit escape
+            hatch, the element-access hatch's own law.
           </p>
           <p>
             A <code>V128</code> is a pure value type, like <code>f64</code>: it never lives on the
             heap and is invisible to the reference counter. The checker refuses every placement
             that would put one in memory or behind a pointer — <code>Array[V128]</code>,
             <code>Map</code>/<code>Set</code> members, struct fields, enum payloads (so no
-            <code>match</code> pattern can ever bind one), tuple elements, closure captures — and
-            the host boundary refuses it in both directions: no <code>extern</code> parameter or
+            <code>match</code> pattern can ever bind one), tuple elements, closure captures.
+          </p>
+          <p>
+            The host boundary refuses it in both directions: no <code>extern</code> parameter or
             result, no <code>pub fn</code> export signature, no print, no string interpolation
             (<code>f32x4ExtractLane</code> is how a lane reaches text). What remains — locals,
             rho function parameters and returns, and the operand stack between them — is exactly
             the wasm machine model, which is why every operation lowers to ONE wasm SIMD
-            instruction with no runtime call anywhere, and why a host that cannot run the
-            fixed-width SIMD proposal fails before instantiate: <code>simdSupported()</code>
-            validates a tiny probe module, and <code>instantiateRho</code> refuses a module the
-            engine cannot validate with a named <code>RhoSimdUnsupported</code> error. Per-lane
-            IEEE operations are exact; the one law that does not carry over is reassociation — a
-            sum reassociated across lanes rounds differently from the scalar left-to-right order,
-            so code that needs the exact scalar order keeps the scalar loop.
+            instruction with no runtime call anywhere.
+          </p>
+          <p>
+            A host that cannot run the fixed-width SIMD proposal fails before instantiate:
+            <code>simdSupported()</code> validates a tiny probe module, and
+            <code>instantiateRho</code> refuses a module the engine cannot validate with a named
+            <code>RhoSimdUnsupported</code> error. Per-lane IEEE operations are exact; the one law
+            that does not carry over is reassociation — a sum reassociated across lanes rounds
+            differently from the scalar left-to-right order, so code that needs the exact scalar
+            order keeps the scalar loop.
           </p>
           <figure class="code-card" data-inline data-expect="6" data-name="simd-f32x4.rho">
             <figcaption class="code-card-bar">
@@ -253,15 +284,25 @@ fn main() -> i32 {
               Tuples <code>(T1, T2, ...)</code>: anonymous fixed-size products with at least two
               elements. The type is written <code>(i32, string)</code> in every type position —
               parameters, returns, <code>let</code> annotations, struct fields, enum payloads,
-              generic arguments (<code>Array[(i32, i32)]</code>). Elements are positional
-              (<code>t.0</code>, <code>t.1</code>, nested chains like <code>t.1.0</code> included);
-              the index must be an integer literal, and an out-of-bounds or non-numeric index is a
-              compile error. Tuples are immutable — no field assignment, even on a
-              <code>let mut</code> tuple; a new tuple replaces the old one whole. There are no
-              single-element tuples: <code>(x)</code> is just <code>x</code>, and <code>(x,)</code>
-              is a syntax error. Underneath, a tuple is an anonymous struct: same heap layout, same
-              reference counting, same drop dispatch, so a tuple holding strings or arrays
-              participates in RC exactly like a struct with those fields.
+              generic arguments (<code>Array[(i32, i32)]</code>).
+              <ul>
+                <li>
+                  Elements are positional (<code>t.0</code>, <code>t.1</code>, nested chains like
+                  <code>t.1.0</code> included); the index must be an integer literal, and an
+                  out-of-bounds or non-numeric index is a compile error.
+                </li>
+                <li>
+                  Tuples are immutable — no field assignment, even on a <code>let mut</code>
+                  tuple; a new tuple replaces the old one whole. There are no single-element
+                  tuples: <code>(x)</code> is just <code>x</code>, and <code>(x,)</code> is a
+                  syntax error.
+                </li>
+                <li>
+                  Underneath, a tuple is an anonymous struct: same heap layout, same reference
+                  counting, same drop dispatch, so a tuple holding strings or arrays participates
+                  in RC exactly like a struct with those fields.
+                </li>
+              </ul>
             </li>
             <li>
               Traits: <code>trait Name { fn method(self) -&gt; T; }</code> and
@@ -270,24 +311,38 @@ fn main() -> i32 {
               (<code>impl Draw for Wrap[T]</code>). Every call site devirtualizes: each
               instantiation calls its concrete impl directly. For erased dispatch a concrete value
               can be boxed behind a <code>dyn Trait</code> trait object — see "Dynamic dispatch"
-              below. The predefined operator traits (below) are part of this machinery:
-              <code>impl Add for Vec2 { ... }</code> needs no trait declaration of the language
-              user. A trait's name is not a type: it is written after <code>impl</code>, in a bound
-              or after <code>dyn</code>. Where a type is expected (<code>fn area(s: Shape)</code>),
-              the checker reports it and names both spellings, <code>dyn Shape</code> and
-              <code>[T: Shape]</code>.
+              below.
+              <ul>
+                <li>
+                  The predefined operator traits (below) are part of this machinery:
+                  <code>impl Add for Vec2 { ... }</code> needs no trait declaration of the language
+                  user.
+                </li>
+                <li>
+                  A trait's name is not a type: it is written after <code>impl</code>, in a bound
+                  or after <code>dyn</code>. Where a type is expected
+                  (<code>fn area(s: Shape)</code>), the checker reports it and names both
+                  spellings, <code>dyn Shape</code> and <code>[T: Shape]</code>.
+                </li>
+              </ul>
             </li>
             <li>
               Trait bounds: a generic function declares what it needs from its type parameters with
               <code>fn draw[T: Shape](x: T)</code> (several traits with
               <code>T: Draw + Hashable</code>), and a generic struct or enum bounds its own
-              parameters the same way (<code>struct Box[T: Draw]</code>). At each instantiation the
-              concrete type argument must have an <code>impl</code> of every bounded trait —
-              checked again at every call site, so recursion and generic-calling-generic re-check
-              the bound per instantiation. Inside the body, a method call on a parameter declared
-              with a bare type parameter must be provided by one of that parameter's bounds, and it
-              dispatches statically to the impl of the concrete type the parameter was instantiated
-              with.
+              parameters the same way (<code>struct Box[T: Draw]</code>).
+              <ul>
+                <li>
+                  At each instantiation the concrete type argument must have an
+                  <code>impl</code> of every bounded trait — checked again at every call site, so
+                  recursion and generic-calling-generic re-check the bound per instantiation.
+                </li>
+                <li>
+                  Inside the body, a method call on a parameter declared with a bare type
+                  parameter must be provided by one of that parameter's bounds, and it dispatches
+                  statically to the impl of the concrete type the parameter was instantiated with.
+                </li>
+              </ul>
             </li>
             <li>
               Inherent impls: <code>impl Name { ... }</code>, including generic
@@ -323,15 +378,22 @@ fn main() -> i32 {
               <code>Map[K, V]</code>: a hash table (FNV-1a over open addressing). <code>get</code>
               returns <code>Option[V]</code>; <code>set</code>, <code>has</code>,
               <code>remove</code> and <code>len</code> are the other operations, and
-              <code>remove</code> returns whether the key was present. <code>keys()</code> returns
-              an <code>Array[K]</code> and <code>values()</code> an <code>Array[V]</code>, each a
-              snapshot of the live entries; <code>for (k, v) in map</code> iterates one snapshot of
-              fresh <code>(K, V)</code> pair values (section 3). Keys are restricted to
-              <code>string</code>, <code>i32</code>, <code>i64</code>, <code>byte</code>,
-              <code>char</code>, <code>bool</code> and <code>Bytes</code>. A <code>Bytes</code> key
-              hashes and compares by content, like a string key; <code>Bytes</code> are mutable, so
-              pushing to a key already in a table leaves the entry reachable only under its old
-              content.
+              <code>remove</code> returns whether the key was present.
+              <ul>
+                <li>
+                  <code>keys()</code> returns an <code>Array[K]</code> and <code>values()</code> an
+                  <code>Array[V]</code>, each a snapshot of the live entries;
+                  <code>for (k, v) in map</code> iterates one snapshot of fresh
+                  <code>(K, V)</code> pair values (section 3).
+                </li>
+                <li>
+                  Keys are restricted to <code>string</code>, <code>i32</code>,
+                  <code>i64</code>, <code>byte</code>, <code>char</code>, <code>bool</code> and
+                  <code>Bytes</code>. A <code>Bytes</code> key hashes and compares by content,
+                  like a string key; <code>Bytes</code> are mutable, so pushing to a key already
+                  in a table leaves the entry reachable only under its old content.
+                </li>
+              </ul>
             </li>
             <li>
               <code>Set[T]</code>: the same hash table under the same key restriction, with
@@ -356,16 +418,21 @@ fn main() -> i32 {
             <code>{a, b, ...}</code> builds a <code>Set[T]</code>. The element type comes from the
             context when one is written — a <code>let</code> annotation, a parameter, a return
             position — and otherwise from the first element (keys and values by the same rule,
-            hashable keys only); every remaining element must have that same type. Entries insert
-            in written order through the same operations <code>m.set(k, v)</code> and
-            <code>s.add(v)</code> perform, so a repeated key leaves the last write and duplicates
-            dedup the way repeated adds would. The empty <code>[]</code> and <code>{}</code> ride
-            the bare builtins' <code>i32</code> defaults without an expectation; the empty set has
-            no literal — write <code>Set.new()</code>, and a one-element set keeps a trailing
-            comma, <code>{ x, }</code>, so its braces cannot read as a block. A leading
-            <code>[</code> can start no other expression, so a literal is never ambiguous; a
-            <code>{</code> that leads a STATEMENT keeps its block meaning, and literals ride
-            through a <code>let</code>, an argument or a return.
+            hashable keys only); every remaining element must have that same type.
+          </p>
+          <p>
+            Entries insert in written order through the same operations <code>m.set(k, v)</code>
+            and <code>s.add(v)</code> perform, so a repeated key leaves the last write and
+            duplicates dedup the way repeated adds would. The empty <code>[]</code> and
+            <code>{}</code> ride the bare builtins' <code>i32</code> defaults without an
+            expectation; the empty set has no literal — write <code>Set.new()</code>, and a
+            one-element set keeps a trailing comma, <code>{ x, }</code>, so its braces cannot read
+            as a block.
+          </p>
+          <p>
+            A leading <code>[</code> can start no other expression, so a literal is never
+            ambiguous; a <code>{</code> that leads a STATEMENT keeps its block meaning, and
+            literals ride through a <code>let</code>, an argument or a return.
           </p>
           <p>
             Lowering is exactly the builtin sequence — <code>[a, b]</code> is
@@ -373,15 +440,19 @@ fn main() -> i32 {
             <code>{k: v}</code> is <code>map_new()</code> plus one <code>set</code> per entry,
             <code>{a, b}</code> is <code>set_new()</code> plus one <code>add</code> per element —
             so the literal and the explicit calls are interchangeable (the compiled insert logic
-            is byte-identical; see the <code>lit/*</code> probes). The constructor sugar
-            <code>Array.new()</code>, <code>Map.new()</code>, <code>Set.new()</code> and
-            <code>Bytes.new()</code> resolves to the same zero-arg builtins the bare spellings
-            name; types come from the context's expectation, and there is no turbofish form —
-            annotate the binding, or let a parameter or return position carry the types. The
-            sugar applies only when the receiver names no local variable. <code>Bytes.new(n)</code>
-            preallocates: the next <code>n</code> appends never reallocate, and counts below the
-            plain form's 8-byte starter clamp to it, so growth and free-list behavior stay
-            exactly the plain form's.
+            is byte-identical; see the <code>lit/*</code> probes).
+          </p>
+          <p>
+            The constructor sugar <code>Array.new()</code>, <code>Map.new()</code>,
+            <code>Set.new()</code> and <code>Bytes.new()</code> resolves to the same zero-arg
+            builtins the bare spellings name; types come from the context's expectation, and there
+            is no turbofish form — annotate the binding, or let a parameter or return position
+            carry the types. The sugar applies only when the receiver names no local variable.
+          </p>
+          <p>
+            <code>Bytes.new(n)</code> preallocates: the next <code>n</code> appends never
+            reallocate, and counts below the plain form's 8-byte starter clamp to it, so growth
+            and free-list behavior stay exactly the plain form's.
           </p>
           <figure class="code-card" data-inline data-expect="52" data-name="collection-literals.rho">
             <figcaption class="code-card-bar">
@@ -412,19 +483,27 @@ fn main() -> i32 {
             computes and writes back). Each spelling lowers to the exact builtin the equivalent
             <code>.get(i)</code> / <code>.set(i, v)</code> call carries, bounds-checked the same
             way, with the whole <code>a[i]</code> expression — not the call — as the reported trap
-            site. The explicit opt-out from that check is the <code>getUnchecked(i)</code> /
+            site.
+          </p>
+          <p>
+            The explicit opt-out from that check is the <code>getUnchecked(i)</code> /
             <code>setUnchecked(i, v)</code> pair on <code>Array[T]</code> and <code>Bytes</code>:
             the same shapes with no check emitted, so an out-of-range access there is undefined
-            within the sandbox — it may read garbage, corrupt the heap, or trap. Reads work on
-            <code>Array[T]</code> (yielding the element) and on <code>Bytes</code> (yielding an
-            <code>i32</code> in 0..255); writes on both — a <code>Bytes</code> write stores the
-            value's low eight bits, so a compound form wraps at the byte edge exactly as
-            <code>push</code> does. Like <code>set</code>, an index write needs no
+            within the sandbox — it may read garbage, corrupt the heap, or trap.
+          </p>
+          <p>
+            Reads work on <code>Array[T]</code> (yielding the element) and on <code>Bytes</code>
+            (yielding an <code>i32</code> in 0..255); writes on both — a <code>Bytes</code> write
+            stores the value's low eight bits, so a compound form wraps at the byte edge exactly
+            as <code>push</code> does. Like <code>set</code>, an index write needs no
             <code>mut</code> on the binding holding the collection: the array or buffer object
-            itself is what mutates. Maps, sets and strings take no index: the diagnostics name
-            their accessors instead (<code>m.get(k)</code> / <code>m.set(k, v)</code>,
-            <code>s.has(v)</code>, and for strings <code>for..in</code> or
-            <code>s.charAt(i)</code>), and indexing any other type is rejected outright.
+            itself is what mutates.
+          </p>
+          <p>
+            Maps, sets and strings take no index: the diagnostics name their accessors instead
+            (<code>m.get(k)</code> / <code>m.set(k, v)</code>, <code>s.has(v)</code>, and for
+            strings <code>for..in</code> or <code>s.charAt(i)</code>), and indexing any other type
+            is rejected outright.
           </p>
           <p>
             Iterating a hash table visits its entries in slot order, i.e. hash-table order: that
@@ -493,10 +572,12 @@ fn main() -> i32 {
                   value), and the loop iterates that array. Adding, removing or overwriting entries
                   inside the body therefore cannot change what the running loop visits; the visit
                   order is the hash table's slot order and therefore unspecified — the same order
-                  <code>keys()</code> and <code>values()</code> have. Without destructuring,
-                  <code>for kv in map</code> binds the whole pair, and <code>kv.0</code> /
-                  <code>kv.1</code> read the key and value. The pattern may nest and use
-                  <code>_</code>: <code>for (k, (a, _)) in m</code>.
+                  <code>keys()</code> and <code>values()</code> have.
+                </li>
+                <li>
+                  Without destructuring, <code>for kv in map</code> binds the whole pair, and
+                  <code>kv.0</code> / <code>kv.1</code> read the key and value. The pattern may
+                  nest and use <code>_</code>: <code>for (k, (a, _)) in m</code>.
                 </li>
                 <li>
                   <code>for i, v in items</code> binds the element's position alongside the
@@ -504,11 +585,14 @@ fn main() -> i32 {
                   iterations from 0 — the snapshot positions for a <code>Map</code> or a
                   <code>Set</code>, character positions for a <code>string</code>, byte positions
                   for <code>Bytes</code> (a <code>continue</code> moves to the next position with
-                  the index). The index form works over collection iterables only; on a range it is
-                  an error, because the range's counter already is the loop variable. The index and
-                  the element may be <code>_</code>, and the index composes with pair
-                  destructuring: <code>for i, (k, v) in m</code>, or <code>for _, (k, v) in m</code>
-                  when only the pair is wanted.
+                  the index).
+                </li>
+                <li>
+                  The index form works over collection iterables only; on a range it is an error,
+                  because the range's counter already is the loop variable. The index and the
+                  element may be <code>_</code>, and the index composes with pair destructuring:
+                  <code>for i, (k, v) in m</code>, or <code>for _, (k, v) in m</code> when only
+                  the pair is wanted.
                 </li>
                 <li>The loop variable is a fresh immutable binding per iteration.</li>
               </ul>
@@ -519,14 +603,19 @@ fn main() -> i32 {
               names the loop, and <code>break outer;</code> / <code>continue outer;</code> then
               target it instead of the innermost one — <code>continue</code> restarts the labeled
               loop, <code>break</code> leaves it, both from any depth of loops nested inside.
-              Labels have no sigil (rho has no lifetime quotes), an identifier before
+            </li>
+            <li>
+              Labels have no sigil (rho has no lifetime quotes); an identifier before
               <code>:</code> that is not followed by <code>while</code> or <code>for</code> is a
-              syntax error naming the rule, a label must resolve to a loop currently enclosing the
+              syntax error naming the rule. A label must resolve to a loop currently enclosing the
               <code>break</code>/<code>continue</code> (the diagnostic shows the
               <code>label: while ...</code> spelling), and a label must be unique among the loops
               enclosing it — two sibling loops may share a name, a same-named loop nested inside
-              another is rejected. Labels never reach across a closure boundary: a closure body
-              starts with an empty label stack. There is no <code>break value</code> form.
+              another is rejected.
+            </li>
+            <li>
+              Labels never reach across a closure boundary: a closure body starts with an empty
+              label stack. There is no <code>break value</code> form.
             </li>
             <li>
               Destructuring: <code>let (a, b) = t;</code> binds the elements of a tuple value
@@ -662,6 +751,8 @@ fn main() -> i32 {
               and a positive value when it orders after. A <code>-1/0/1</code> discipline is
               recommended but not enforced — the operators compare only the sign, so
               <code>self.tenths - other.tenths</code> is a valid <code>cmp</code>.
+            </li>
+            <li>
               <code>a &lt; b</code> is <code>a.cmp(b) &lt; 0</code>, <code>a &gt; b</code> is
               <code>a.cmp(b) &gt; 0</code>, <code>a &lt;= b</code> is
               <code>a.cmp(b) &lt;= 0</code>, and <code>a &gt;= b</code> is
@@ -693,16 +784,25 @@ fn main() -> i32 {
               <code>x /= y</code>, <code>x %= y</code>, <code>x &amp;= y</code>,
               <code>x |= y</code>, <code>x ^= y</code>, <code>x &lt;&lt;= y</code> and
               <code>x &gt;&gt;= y</code> lower to the binary operator's impl call with the result
-              assigned back — the same law as <code>x = x + y</code> (the old value drops, the new
-              binds) and the same mutability law as plain assignment (<code>x</code> must be
+              assigned back.
+            </li>
+            <li>
+              The laws are the plain forms': like <code>x = x + y</code> (the old value drops, the
+              new binds) and like plain assignment's mutability law (<code>x</code> must be
               <code>let mut</code>, a struct field's root must be, and the impl method takes
-              <code>self</code> by value). This holds for a plain local, a struct field
-              (<code>h.acc += v</code>) and a captured <code>let mut</code> (the write goes through
-              the shared cell). Primitives and strings keep their builtin fast paths: numeric
-              compound assignment stays a machine op, and string <code>+=</code> keeps its
-              in-place fold — a trait impl can never shadow them. A user type without the impl gets
-              a pointed diagnostic (<code>type 'V' has no impl of 'Add'; 'x += y' needs one</code>),
-              as does an ordering operator on a type without <code>impl Cmp</code>.
+              <code>self</code> by value).
+            </li>
+            <li>
+              This holds for a plain local, a struct field (<code>h.acc += v</code>) and a
+              captured <code>let mut</code> (the write goes through the shared cell). Primitives
+              and strings keep their builtin fast paths: numeric compound assignment stays a
+              machine op, and string <code>+=</code> keeps its in-place fold — a trait impl can
+              never shadow them.
+            </li>
+            <li>
+              A user type without the impl gets a pointed diagnostic
+              (<code>type 'V' has no impl of 'Add'; 'x += y' needs one</code>), as does an
+              ordering operator on a type without <code>impl Cmp</code>.
             </li>
           </ul>
 
@@ -764,39 +864,62 @@ fn main() -> i32 {
             <li>
               Patterns: wildcard <code>_</code>, bindings, literals (integer, float, char, string,
               bool), enum variants (payloads may nest any pattern), struct patterns
-              <code>Point { x, y: py }</code> (fields bind by name, in any order; a pattern may
-              carry one <code>..</code> rest, in any position, which absorbs the unlisted fields
-              without binding them — <code>Point { x, .. }</code> and the bare
-              <code>Point { .. }</code> are both allowed, while <code>.. name</code> is rejected
-              because a rest cannot bind; a pattern without <code>..</code> must list every field
-              exactly once), tuple patterns <code>(a, b)</code> (at least two elements, matched
-              element-wise; any pattern nests, so <code>(0, (x, _))</code> is fine and a
-              one-element parenthesized pattern is just that pattern), range patterns
-              <code>a..b</code> and <code>a..=b</code> (only over <code>i32</code>,
-              <code>i64</code>, <code>byte</code> and <code>char</code>), and or-patterns
-              <code>p1 | p2</code> (alternatives tried left to right; every alternative must bind
-              the same name set with the same types, and the body runs once against the
-              alternative that matched). An arm may carry a guard,
-              <code>pat if cond =&gt; body</code>: <code>cond</code> is a bool expression over the
-              arm's bindings, evaluated only after the pattern matches; when it is false the arm
-              falls through to the next one.
+              <code>Point { x, y: py }</code>, tuple patterns <code>(a, b)</code>, range patterns
+              <code>a..b</code> and <code>a..=b</code>, and or-patterns <code>p1 | p2</code>:
+              <ul>
+                <li>
+                  A struct pattern's fields bind by name, in any order. A pattern may carry one
+                  <code>..</code> rest, in any position, which absorbs the unlisted fields without
+                  binding them — <code>Point { x, .. }</code> and the bare
+                  <code>Point { .. }</code> are both allowed, while <code>.. name</code> is
+                  rejected because a rest cannot bind; a pattern without <code>..</code> must list
+                  every field exactly once.
+                </li>
+                <li>
+                  A tuple pattern matches element-wise and has at least two elements; any pattern
+                  nests, so <code>(0, (x, _))</code> is fine and a one-element parenthesized
+                  pattern is just that pattern.
+                </li>
+                <li>Range patterns run only over <code>i32</code>, <code>i64</code>,
+                <code>byte</code> and <code>char</code>.</li>
+                <li>
+                  Or-patterns try their alternatives left to right; every alternative must bind
+                  the same name set with the same types, and the body runs once against the
+                  alternative that matched.
+                </li>
+              </ul>
+              An arm may carry a guard, <code>pat if cond =&gt; body</code>: <code>cond</code> is
+              a bool expression over the arm's bindings, evaluated only after the pattern matches;
+              when it is false the arm falls through to the next one.
             </li>
             <li>
               Exhaustiveness: the arms must cover every value, or the checker reports an error.
-              Wildcards and bindings cover everything; a struct pattern covers its type when every
-              field it names covers — a <code>..</code> rest imposes no constraint on the unlisted
-              fields, so it never prevents coverage; an or-pattern covers when its alternatives
-              cover jointly (over an enum, the union of the variants its alternatives fully cover);
-              variant arms are counted conservatively per top-level variant — nested literals and
-              ranges only partially cover a variant, so after
-              <code>Node::Pair(Some(a), Some(b))</code> a plain <code>Node::Pair(_, _)</code> (or a
-              catch-all) is still required. Guards, range patterns and float literals never count
-              toward exhaustiveness: a guarded arm may fall through, a range covers a slice of
-              values, and a float match always needs a catch-all (NaN matches no literal pattern).
-              When guards are the only thing keeping a match incomplete, the diagnostic says
-              "guarded arms do not count toward exhaustiveness". An arm no value can reach warns
-              "unreachable match arm"; guarded arms are never reported unreachable and never make
-              later arms unreachable.
+              <ul>
+                <li>
+                  Wildcards and bindings cover everything. A struct pattern covers its type when
+                  every field it names covers — a <code>..</code> rest imposes no constraint on
+                  the unlisted fields, so it never prevents coverage. An or-pattern covers when
+                  its alternatives cover jointly (over an enum, the union of the variants its
+                  alternatives fully cover).
+                </li>
+                <li>
+                  Variant arms are counted conservatively per top-level variant — nested literals
+                  and ranges only partially cover a variant, so after
+                  <code>Node::Pair(Some(a), Some(b))</code> a plain <code>Node::Pair(_, _)</code>
+                  (or a catch-all) is still required.
+                </li>
+                <li>
+                  Guards, range patterns and float literals never count toward exhaustiveness: a
+                  guarded arm may fall through, a range covers a slice of values, and a float
+                  match always needs a catch-all (NaN matches no literal pattern).
+                </li>
+                <li>
+                  When guards are the only thing keeping a match incomplete, the diagnostic says
+                  "guarded arms do not count toward exhaustiveness". An arm no value can reach
+                  warns "unreachable match arm"; guarded arms are never reported unreachable and
+                  never make later arms unreachable.
+                </li>
+              </ul>
             </li>
             <li>
               On <code>i32</code>, <code>i64</code>, <code>byte</code>, <code>char</code>,
@@ -897,10 +1020,13 @@ fn main() -> i32 {
             parameter types — rho has no implicit conversions, so a cast is how an argument picks
             a different member. Nothing dispatches at run time: each member lowers to its own
             internal function and every call site emits a direct call of the member it resolved
-            to. The first declared member keeps the plain name (<code>f</code>); every later
-            member takes a <code>$</code>-mangled internal name derived mechanically from its
-            parameter types (<code>f$i64</code>, <code>f$(i64, string)</code>) — <code>$</code>
-            cannot occur in a rho identifier, so a mangled name never collides, and the wasm
+            to.
+          </p>
+          <p>
+            The first declared member keeps the plain name (<code>f</code>); every later member
+            takes a <code>$</code>-mangled internal name derived mechanically from its parameter
+            types (<code>f$i64</code>, <code>f$(i64, string)</code>) — <code>$</code> cannot occur
+            in a rho identifier, so a mangled name never collides, and the wasm
             <code>name</code> section carries these human-readable names.
           </p>
           <p>
@@ -910,15 +1036,20 @@ fn main() -> i32 {
             tuple literal, a bare <code>None</code>) re-infers under a candidate's parameter, and
             exactly one accepted candidate wins — none, or more than one, is an error (so
             <code>f(1)</code> over <code>f(i32)</code> and <code>f(i64)</code> is ambiguous; write
-            <code>1i32</code>). The boundaries, each with its own diagnostic: a set never mixes
-            with a generic fn or an <code>extern</code>; impl methods are not overloadable; two
-            declarations with the same arity and parameter types are a redefinition, not an
-            overload (the return type cannot distinguish members); and a <code>pub fn</code>
-            never joins a set — an export is one un-mangled name in the module ABI, so pub names
-            stay unique and overloading is for private helpers. An internal set is invisible to
-            the ABI: <code>rho build --dts</code>, <code>rho doc</code> and the
-            <code>rho_abi</code> section of an overload-using program are byte-identical to the
-            same program with the members named apart.
+            <code>1i32</code>).
+          </p>
+          <p>
+            The boundaries, each with its own diagnostic: a set never mixes with a generic fn or
+            an <code>extern</code>; impl methods are not overloadable; two declarations with the
+            same arity and parameter types are a redefinition, not an overload (the return type
+            cannot distinguish members); and a <code>pub fn</code> never joins a set — an export
+            is one un-mangled name in the module ABI, so pub names stay unique and overloading is
+            for private helpers.
+          </p>
+          <p>
+            An internal set is invisible to the ABI: <code>rho build --dts</code>,
+            <code>rho doc</code> and the <code>rho_abi</code> section of an overload-using program
+            are byte-identical to the same program with the members named apart.
           </p>
           <figure class="code-card" data-inline data-expect="65" data-name="fn-overloads.rho">
             <figcaption class="code-card-bar">
@@ -1278,13 +1409,18 @@ geom = "vendor/geom"</code></pre>
             the state changes it enables: an array's length and buffer pointer move only after the
             growth allocation succeeded, a map's rehashed slot table is installed only after its
             allocation succeeded, a concatenated string is built before its operands are released.
-            When <code>rho.oom</code> fires, no half-mutated collection exists. The host throw ends
-            the wasm call at that point, and the emitted code traps immediately after the call — so
-            even a host shim that returns instead of throwing cannot resume the module. An aborted
-            instance keeps no recoverable state: a caught <code>RhoOOM</code> means the program is
-            gone, not paused, and re-calling its exports just fails again; the only response is to
-            instantiate the module fresh (with a larger memory limit if one is warranted). Out of
-            memory is not catchable from rho code, and no in-run recovery is offered.
+            When <code>rho.oom</code> fires, no half-mutated collection exists.
+          </p>
+          <p>
+            The host throw ends the wasm call at that point, and the emitted code traps immediately
+            after the call — so even a host shim that returns instead of throwing cannot resume the
+            module. An aborted instance keeps no recoverable state: a caught <code>RhoOOM</code>
+            means the program is gone, not paused, and re-calling its exports just fails again; the
+            only response is to instantiate the module fresh (with a larger memory limit if one is
+            warranted).
+          </p>
+          <p>
+            Out of memory is not catchable from rho code, and no in-run recovery is offered.
           </p>
 
           <h3 id="tests">Tests</h3>
@@ -1310,13 +1446,15 @@ geom = "vendor/geom"</code></pre>
             A declaration's description is a contiguous run of <code>///</code> comment lines
             whose last line sits directly above the declaration (a blank line, a plain
             <code>//</code> comment, or any code ends the run; a run not ending on the line
-            immediately above attaches to nothing). <code>rho doc [&lt;file&gt;] [--builtins]
-            [--out &lt;file&gt;]</code> renders a file's or a project's public API — the
-            <code>pub</code> surface with those descriptions, structs, enums, traits and impls
-            included, private items excluded — as deterministic markdown; <code>--builtins</code>
-            documents the builtin types' methods from the same table the language server completes
-            from. The website's standard-library reference is generated from exactly this
-            command's machinery over <code>std/</code>.
+            immediately above attaches to nothing).
+          </p>
+          <p>
+            <code>rho doc [&lt;file&gt;] [--builtins] [--out &lt;file&gt;]</code> renders a file's
+            or a project's public API — the <code>pub</code> surface with those descriptions,
+            structs, enums, traits and impls included, private items excluded — as deterministic
+            markdown; <code>--builtins</code> documents the builtin types' methods from the same
+            table the language server completes from. The website's standard-library reference is
+            generated from exactly this command's machinery over <code>std/</code>.
           </p>
           <figure class="code-card">
             <figcaption class="code-card-bar">
@@ -1362,14 +1500,20 @@ answers -1. The decoder's per-character test.</code></pre>
             lowered IR directly references (allocations, drops, the collection and text helpers a
             call site needs), pulls in helper dependencies transitively, and re-scans every
             included body at emit time so a drift can only fail the compile, never emit a dangling
-            call. The same reachability walk covers user functions: a function nothing reachable
-            calls — and closures whose creating code is unreachable — never reach the function or
-            code sections, and the indirect-call table keeps only the slots reachable code can
-            still name. A hello-world is ~2.2&nbsp;KB and a numeric kernel can be a few hundred
-            bytes no matter how many unused helpers the source defines; every module exports
+            call.
+          </p>
+          <p>
+            The same reachability walk covers user functions: a function nothing reachable calls —
+            and closures whose creating code is unreachable — never reach the function or code
+            sections, and the indirect-call table keeps only the slots reachable code can still
+            name.
+          </p>
+          <p>
+            A hello-world is ~2.2&nbsp;KB and a numeric kernel can be a few hundred bytes no matter
+            how many unused helpers the source defines; every module exports
             <code>__rho_live_objects</code>, and a default build imports nothing at all in the
-            <code>rho</code> namespace (the opt-in <code>rho.oom</code> hook is the sole
-            exception, section 8 below).
+            <code>rho</code> namespace (the opt-in <code>rho.oom</code> hook is the sole exception,
+            section 8 below).
           </p>
 
           <h3 id="formatter">The formatter (<code>rho fmt</code>)</h3>
@@ -1379,13 +1523,15 @@ answers -1. The decoder's per-character test.</code></pre>
             container, and the declaration spellings the checker already accepts. It is
             idempotent — formatting formatted output is the identity — and it never changes a
             program's meaning, which the compiler's own suite pins by re-parsing the formatted
-            text into the same AST and by compiling and running it. Lines break at the print
-            width of 100 columns, at three kinds of break point, each one indent unit deeper with
-            the trailing commas above: the argument lists of calls and of <code>fn</code>
-            declarations, collection and struct literals (one element or field per line), and the
-            top-level operators of a binary chain, which stay at the end of their line. A line
-            whose overflow no break point can shorten — a long string literal or a long import
-            path — keeps its one-line form.
+            text into the same AST and by compiling and running it.
+          </p>
+          <p>
+            Lines break at the print width of 100 columns, at three kinds of break point, each one
+            indent unit deeper with the trailing commas above: the argument lists of calls and of
+            <code>fn</code> declarations, collection and struct literals (one element or field per
+            line), and the top-level operators of a binary chain, which stay at the end of their
+            line. A line whose overflow no break point can shorten — a long string literal or a
+            long import path — keeps its one-line form.
           </p>
           <p>
             A comment the formatter cannot place without moving it — inside an expression, a
@@ -1429,19 +1575,24 @@ fn main() -> i32 {
 
           <h3 id="trait-objects">Trait object representation</h3>
           <p>
-            A <code>dyn Trait</code> value reuses the closure object shape. The box is a heap object
-            with the 8-byte RC header, a type tag that routes <code>rho_drop</code> at the single
-            payload slot, a funcref-table slot at +12 — the first slot of the (concrete type,
-            trait) vtable — and the boxed value as a strong reference from +16. The vtable occupies
-            consecutive funcref-table slots, one per trait method in declaration order; slot base +
-            i names a hoisted thunk <code>dyn$Trait$Type$method</code> that loads the box's payload
-            and tail-forwards to the concrete impl method <code>Type__method</code>, so a dispatch
-            is one slot load, an add, and a signature-checked <code>call_indirect</code>. Boxes of
-            the same (concrete type, trait) pair share one vtable; the emitter's dead-code walk
-            keeps exactly the slots reachable code can still name, like the closure bodies it
-            already compacts. Because the box's type tag is the payload layout's id, dropping a box
-            runs the ordinary capture-disposal law: the payload reference is released through its
-            own type's tag, recursively, by the iterative drop walk.
+            A <code>dyn Trait</code> value reuses the closure object shape. The box is a heap
+            object with the 8-byte RC header, a type tag that routes <code>rho_drop</code> at the
+            single payload slot, a funcref-table slot at +12 — the first slot of the (concrete
+            type, trait) vtable — and the boxed value as a strong reference from +16.
+          </p>
+          <p>
+            The vtable occupies consecutive funcref-table slots, one per trait method in
+            declaration order; slot base + i names a hoisted thunk
+            <code>dyn$Trait$Type$method</code> that loads the box's payload and tail-forwards to
+            the concrete impl method <code>Type__method</code>, so a dispatch is one slot load, an
+            add, and a signature-checked <code>call_indirect</code>. Boxes of the same (concrete
+            type, trait) pair share one vtable; the emitter's dead-code walk keeps exactly the
+            slots reachable code can still name, like the closure bodies it already compacts.
+          </p>
+          <p>
+            Because the box's type tag is the payload layout's id, dropping a box runs the
+            ordinary capture-disposal law: the payload reference is released through its own
+            type's tag, recursively, by the iterative drop walk.
           </p>
 
           <h3 id="tail-recursion">Self-tail-recursion elimination</h3>
@@ -1458,28 +1609,35 @@ fn main() -> i32 {
             A call to the function itself qualifies as a tail call exactly when its result flows to
             the function's return value unchanged: <code>return f(...)</code>, the function's
             trailing expression, or the same position inside an <code>if</code>/<code>else</code>
-            arm or a match's unguarded catch-all arm (<code>_ =&gt; f(...)</code>). A block-shaped
-            match arm in tail position (<code>0 =&gt; { f(n - 1) }, ...</code>) also qualifies: the
-            lowering suffix each non-final arm emits is recognized as a transparent skip under a
-            provable flag-write discipline, and anything that does not match that exact shape keeps
-            plain recursion. In every other match arm — literal, variant, struct or guarded — only
-            the <code>return f(...)</code> form qualifies; an arm expression there stays a plain
-            call. In a unit-returning function a trailing self call in statement position qualifies
-            as well. Calls that do not qualify: a self call under <code>+</code>/<code>*</code>/any
-            further computation, a self call inside a <code>while</code> body (that position loops,
-            it does not return), mutual recursion (a call to a different function, even a mutually
-            recursive one), and calls through function values.
+            arm or a match's unguarded catch-all arm (<code>_ =&gt; f(...)</code>).
+          </p>
+          <p>
+            A block-shaped match arm in tail position (<code>0 =&gt; { f(n - 1) }, ...</code>)
+            also qualifies: the lowering suffix each non-final arm emits is recognized as a
+            transparent skip under a provable flag-write discipline, and anything that does not
+            match that exact shape keeps plain recursion. In every other match arm — literal,
+            variant, struct or guarded — only the <code>return f(...)</code> form qualifies; an
+            arm expression there stays a plain call. In a unit-returning function a trailing self
+            call in statement position qualifies as well.
+          </p>
+          <p>
+            Calls that do not qualify: a self call under <code>+</code>/<code>*</code>/any
+            further computation, a self call inside a <code>while</code> body (that position
+            loops, it does not return), mutual recursion (a call to a different function, even a
+            mutually recursive one), and calls through function values.
           </p>
           <p>
             The pass bails per function — leaving plain, correct recursion in place — when a
             parameter's value is captured by any closure created inside the function, when a self
             call's argument shape cannot be re-bound safely, or when the transformed body would
-            exceed 25,000 instructions: a machine-generated multi-thousand-arm match would collapse
-            into one loop body past what engines instantiate as a single code object, and such
-            functions keep the plain recursion that already worked. The rewrite keeps the RC
-            discipline: re-binding a heap-typed parameter drops the reference it replaced, loop
-            iterations release their own temporaries at the back-edge, and
-            <code>verifyRcBalance</code> checks the transformed bodies like any lowered loop.
+            exceed 25,000 instructions: a machine-generated multi-thousand-arm match would
+            collapse into one loop body past what engines instantiate as a single code object, and
+            such functions keep the plain recursion that already worked.
+          </p>
+          <p>
+            The rewrite keeps the RC discipline: re-binding a heap-typed parameter drops the
+            reference it replaced, loop iterations release their own temporaries at the back-edge,
+            and <code>verifyRcBalance</code> checks the transformed bodies like any lowered loop.
           </p>
 
           <h3 id="diagnostics">Diagnostics</h3>
@@ -1821,31 +1979,40 @@ fn main() -> i32 {
             dependencies — the compiler flattens every reachable file into one module. The
             toolchain's std rides the same law: <code>import "std/json";</code> routes into the
             std directory the host ships, and its units flatten in like any other import —
-            nothing std-specific survives into the module. The root file is the module's public
-            surface: a root <code>main</code> becomes two exports, <code>main</code> itself and
-            <code>_start</code>, a WASI-command wrapper that relays a status-returning
-            <code>main</code>'s result through <code>proc_exit</code> (truncated to the low byte;
-            a <code>main -&gt; unit</code> returns without calling it, which an engine reads as
-            success); every root-file <code>pub fn</code> becomes an export under its own name,
-            its signature restricted to the boundary value set (scalars, plus <code>string</code>,
+            nothing std-specific survives into the module.
+          </p>
+          <p>
+            The root file is the module's public surface: a root <code>main</code> becomes two
+            exports, <code>main</code> itself and <code>_start</code>, a WASI-command wrapper that
+            relays a status-returning <code>main</code>'s result through <code>proc_exit</code>
+            (truncated to the low byte; a <code>main -&gt; unit</code> returns without calling it,
+            which an engine reads as success).
+          </p>
+          <p>
+            Every root-file <code>pub fn</code> becomes an export under its own name, its
+            signature restricted to the boundary value set (scalars, plus <code>string</code>,
             <code>Bytes</code> and <code>Array[byte]</code> crossing as pointer and length, and —
             rho_abi v1 — the composite kinds <code>struct</code>, <code>enum</code>,
             <code>Option[T]</code> and <code>Result[T, E]</code>, which cross as the heap objects
             they already are); every module exports <code>memory</code> and the leak counter
-            <code>__rho_live_objects</code>, so a host's exit-time leak check is one call. A
-            <code>pub fn</code> in an imported file or a dependency stays internal — <code>pub</code>
-            marks exports from the root file only. Custom sections: a standard <code>name</code>
-            section and rho's <code>rho_abi</code> section (format version 1), carrying the
-            compiler version, every export's boundary signature with the composite kinds' shape
-            records, and the import surface — the section the generated declarations and glue are
-            derived from, and what lets a host reject a mismatched module
-            (<code>RhoAbiMismatch</code>) instead of misreading its memory. A library build — no
-            <code>main</code> anywhere — exports its <code>pub fns</code> and nothing else: no
-            <code>_start</code>, and no <code>proc_exit</code> (a library is not a program). What
-            it imports follows the same reachability walk as a program's, with the pub surface as
-            the roots: a pure library instantiates from the empty import object, and a pub fn that
-            prints, reads or calls a host extern brings exactly the import it needs (pinned in the
-            probe); the table below states the walk.
+            <code>__rho_live_objects</code>, so a host's exit-time leak check is one call.
+          </p>
+          <p>
+            A <code>pub fn</code> in an imported file or a dependency stays internal —
+            <code>pub</code> marks exports from the root file only. Custom sections: a standard
+            <code>name</code> section and rho's <code>rho_abi</code> section (format version 1),
+            carrying the compiler version, every export's boundary signature with the composite
+            kinds' shape records, and the import surface — the section the generated declarations
+            and glue are derived from, and what lets a host reject a mismatched module
+            (<code>RhoAbiMismatch</code>) instead of misreading its memory.
+          </p>
+          <p>
+            A library build — no <code>main</code> anywhere — exports its <code>pub fns</code> and
+            nothing else: no <code>_start</code>, and no <code>proc_exit</code> (a library is not
+            a program). What it imports follows the same reachability walk as a program's, with
+            the pub surface as the roots: a pure library instantiates from the empty import
+            object, and a pub fn that prints, reads or calls a host extern brings exactly the
+            import it needs (pinned in the probe); the table below states the walk.
           </p>
 
           <h3 id="modules-imports">What a module imports</h3>
@@ -1877,14 +2044,18 @@ fn main() -> i32 {
             pair; a library build keeps a reachable clock extern while <code>proc_exit</code>
             stays gated off. The default out-of-memory report needs no import: the module fills
             its trap record and traps, the way any other runtime failure reports.
+          </p>
+          <p>
             <code>oom = "hook"</code> is the opt-in that trades that trap for a catchable host
             throw — and because it is not a WASI call, a hook-built module runs only in-process:
             <code>rho run --wasmtime</code> refuses it before any engine is spawned, and plain
             <code>wasmtime run</code> cannot load it (its loader reports
             <code>unknown import: rho::oom has not been defined</code>, pinned in the probe). A
             default-built module imports nothing in the <code>rho</code> namespace, so no host
-            ever needs a <code>rho</code> import object unless it asked for the hook. An
-            <code>extern</code> declaration rides the import section under the (module, field)
+            ever needs a <code>rho</code> import object unless it asked for the hook.
+          </p>
+          <p>
+            An <code>extern</code> declaration rides the import section under the (module, field)
             pair the source wrote, and the host supplies the function — such a module is not a
             plain WASI command, and any host that merges <code>{env: {scale: ...}}</code> into
             its import object gets the callback round trip.
@@ -1895,16 +2066,23 @@ fn main() -> i32 {
             rho's one blessed extern namespace is the clock: <code>std/clock</code> carries the two
             externs under <code>rho_clock</code> — <code>monotonicMs</code> and
             <code>wallEpochMs</code>, both <code>-&gt; f64</code> milliseconds — wrapped as typed
-            values, and <code>std/bench</code> times batches of a closure over that reading. Which
-            hosts provide the pair: <code>rho run</code> by default, no flag (its built-in group
-            binds the two functions to <code>performance.now()</code> and <code>Date.now()</code>;
-            <code>--extern rho_clock=&lt;module.mjs&gt;</code> replaces it wholesale); a browser
-            host through the compiler's run paths (the site's run worker and export calls bind the
-            same pair for exactly the modules that declare it); anything else — plain
-            <code>wasmtime run</code>, plain node:wasi, <code>rho test</code>'s engine, a glue
-            host that did not opt in — fails a clock-reading module at instantiation with the
-            missing-import error naming <code>rho_clock.*</code>. Nothing reads a silently zero
-            clock. The purity holds as for any extern: only a source whose reachable externs name
+            values, and <code>std/bench</code> times batches of a closure over that reading.
+          </p>
+          <p>
+            Which hosts provide the pair: <code>rho run</code> by default, no flag (its built-in
+            group binds the two functions to <code>performance.now()</code> and
+            <code>Date.now()</code>; <code>--extern rho_clock=&lt;module.mjs&gt;</code> replaces
+            it wholesale); a browser host through the compiler's run paths (the site's run worker
+            and export calls bind the same pair for exactly the modules that declare it).
+          </p>
+          <p>
+            Anything else — plain <code>wasmtime run</code>, plain node:wasi,
+            <code>rho test</code>'s engine, a glue host that did not opt in — fails a
+            clock-reading module at instantiation with the missing-import error naming
+            <code>rho_clock.*</code>. Nothing reads a silently zero clock.
+          </p>
+          <p>
+            The purity holds as for any extern: only a source whose reachable externs name
             <code>rho_clock</code> carries the import, so a program that never reads the clock
             instantiates with no clock group on any host. The probe's parity leg rides one
             multi-unit program (std/clock + std/bench + a std-only unit + a user unit) through the
@@ -1922,33 +2100,41 @@ fn main() -> i32 {
             iovec bytes and hands text to a callback, <code>fd_read</code> serves bytes from a
             read source, <code>proc_exit</code> throws <code>RhoExit</code> carrying the status,
             and externs come through an <code>imports</code> option keyed as the section names
-            them. The whole preview1 namespace is never constructed. The site's pages run this
-            shim inside a worker with a time limit, so visitor code cannot freeze the page.
-            <code>rho build --web</code> generates a typed ES-module glue (<code>load()</code> plus
-            one validated method per export) built on the same shim, with the WASI shims embedded
-            exactly when the module's import section names them — glue, shim, or raw
-            <code>WebAssembly.instantiate</code> are all the same contract. A vite app takes the
-            packaged form of the same story: <code>@play-rho/vite-plugin</code> compiles each
-            <code>.rho</code> import with the builtin std dependency registered.
+            them. The whole preview1 namespace is never constructed.
+          </p>
+          <p>
+            The site's pages run this shim inside a worker with a time limit, so visitor code
+            cannot freeze the page. <code>rho build --web</code> generates a typed ES-module glue
+            (<code>load()</code> plus one validated method per export) built on the same shim,
+            with the WASI shims embedded exactly when the module's import section names them —
+            glue, shim, or raw <code>WebAssembly.instantiate</code> are all the same contract. A
+            vite app takes the packaged form of the same story:
+            <code>@play-rho/vite-plugin</code> compiles each <code>.rho</code> import with the
+            builtin std dependency registered.
           </p>
 
           <h3 id="modules-native">The native recipe</h3>
           <p>
             The same artifact runs natively three ways, all proven end to end by
             <code>.probe/wasi-interop.mjs</code> through the real CLI — a std-importing program
-            included, each engine pinned to the same stdout line and exit status. <strong>Plain
-            wasmtime</strong>: <code>wasmtime run module.wasm</code>, no linker flags — a
-            default-built module imports only standard WASI, so this is the contract, not a
-            special case; the process exit status is <code>main()</code>'s return. <strong>Plain
-            node:wasi</strong>: <code>new WASI({ version: "preview1" })</code>, instantiate with
-            <code>getImportObject()</code>, call <code>_start</code> — no rho code anywhere in the
-            consumer. <strong>A minimal-shim host</strong>: the browser shim's pattern, cut down
-            to the calls the import section names — instantiate and call individual
-            <code>pub fn</code> exports directly; scalars cross as wasm values (<code>i64</code>
-            as BigInt), rich parameters allocate through <code>rho_abi_alloc</code>, and a clean
-            call leaves <code>__rho_live_objects() === 0</code> (a trapped call strands its
-            objects, so a host wanting a clean slate instantiates fresh — the same abort law the
-            safety section above states).
+            included, each engine pinned to the same stdout line and exit status.
+          </p>
+          <p>
+            <strong>Plain wasmtime</strong>: <code>wasmtime run module.wasm</code>, no linker
+            flags — a default-built module imports only standard WASI, so this is the contract,
+            not a special case; the process exit status is <code>main()</code>'s return.
+            <strong>Plain node:wasi</strong>: <code>new WASI({ version: "preview1" })</code>,
+            instantiate with <code>getImportObject()</code>, call <code>_start</code> — no rho
+            code anywhere in the consumer.
+          </p>
+          <p>
+            <strong>A minimal-shim host</strong>: the browser shim's pattern, cut down to the
+            calls the import section names — instantiate and call individual <code>pub fn</code>
+            exports directly; scalars cross as wasm values (<code>i64</code> as BigInt), rich
+            parameters allocate through <code>rho_abi_alloc</code>, and a clean call leaves
+            <code>__rho_live_objects() === 0</code> (a trapped call strands its objects, so a host
+            wanting a clean slate instantiates fresh — the same abort law the safety section above
+            states).
           </p>
 
           <h3 id="modules-library">Library-author guidance</h3>

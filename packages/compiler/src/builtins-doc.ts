@@ -713,6 +713,60 @@ export const I64_METHODS: readonly BuiltinMethodSpec[] = [
     documentation:
       "`Some(a % y)`; None ONLY for a zero divisor. `MIN % -1` is defined here as 0, exactly what wasm's rem_s and Rust's checked_rem answer.",
   },
+  {
+    name: "rotl",
+    signature: "fn rotl(y: i64) -> i64",
+    documentation:
+      "Rotate the bit pattern left by `y` (one `i64.rotl` instruction). The count is masked by the width (low 6 bits), so counts of 64 and up wrap — `rotl(x, 64)` is `x` — and a negative count rotates by its two's-complement residue. Never traps.",
+  },
+  {
+    name: "rotr",
+    signature: "fn rotr(y: i64) -> i64",
+    documentation:
+      "Rotate the bit pattern right by `y` (one `i64.rotr` instruction). The count is masked by the width (low 6 bits), so counts of 64 and up wrap — `rotr(x, 64)` is `x`. Never traps.",
+  },
+  {
+    name: "clz",
+    signature: "fn clz() -> i64",
+    documentation:
+      "Count leading zero bits (one `i64.clz` instruction); an all-zero receiver answers 64, `1i64.clz()` is 63. The answer is i64, the receiver's own width.",
+  },
+  {
+    name: "ctz",
+    signature: "fn ctz() -> i64",
+    documentation:
+      "Count trailing zero bits (one `i64.ctz` instruction); an all-zero receiver answers 64. The answer is i64, the receiver's own width.",
+  },
+  {
+    name: "popcount",
+    signature: "fn popcount() -> i64",
+    documentation:
+      "Count the set bits (one `i64.popcnt` instruction); an all-ones receiver answers 64. The answer is i64, the receiver's own width.",
+  },
+  {
+    name: "byteswap",
+    signature: "fn byteswap() -> i64",
+    documentation:
+      "Reverse the receiver's eight bytes (bit-exact permutation, never traps): `0x0001020304050607i64.byteswap()` is `0x0706050403020100`. No single wasm instruction exists, so the lowering expands a fixed rotate-and-mask pair.",
+  },
+  {
+    name: "udiv",
+    signature: "fn udiv(y: i64) -> i64",
+    documentation:
+      "Divide reading BOTH operands as unsigned bit patterns (a negative i64 behaves as 2^64 + x). Traps ONLY on a zero divisor — with the same file:line:col trap record `/` fills; the signed `MIN / -1` corner does not exist unsigned.",
+  },
+  {
+    name: "urem",
+    signature: "fn urem(y: i64) -> i64",
+    documentation:
+      "Remainder reading BOTH operands as unsigned bit patterns. Traps ONLY on a zero divisor, exactly like udiv.",
+  },
+  {
+    name: "shr_u",
+    signature: "fn shr_u(y: i64) -> i64",
+    documentation:
+      "Shift the bit pattern right, zeros in (one `i64.shr_u` instruction) — the unsigned view `>>` gives only on `byte`. Counts wrap by the width like the rotates (wasm masks the count): `shr_u(x, 64)` is `x` and `shr_u(x, 65)` is `shr_u(x, 1)`; a negative receiver shifts as its unsigned bit pattern.",
+  },
 ];
 
 /**
@@ -760,6 +814,60 @@ export const I32_METHODS: readonly BuiltinMethodSpec[] = [
     signature: "fn checked_rem(y: i32) -> Option[i32]",
     documentation:
       "`Some(a % y)`; None ONLY for a zero divisor. `MIN % -1` is defined here as 0, exactly what wasm's rem_s and Rust's checked_rem answer.",
+  },
+  {
+    name: "rotl",
+    signature: "fn rotl(y: i32) -> i32",
+    documentation:
+      "Rotate the bit pattern left by `y` (one `i32.rotl` instruction). The count is masked by the width (low 5 bits), so counts of 32 and up wrap — `rotl(x, 32)` is `x` — and a negative count rotates by its two's-complement residue. Never traps.",
+  },
+  {
+    name: "rotr",
+    signature: "fn rotr(y: i32) -> i32",
+    documentation:
+      "Rotate the bit pattern right by `y` (one `i32.rotr` instruction). The count is masked by the width (low 5 bits), so counts of 32 and up wrap — `rotr(x, 32)` is `x`. Never traps.",
+  },
+  {
+    name: "clz",
+    signature: "fn clz() -> i32",
+    documentation:
+      "Count leading zero bits (one `i32.clz` instruction); an all-zero receiver answers 32, `1i32.clz()` is 31. The answer is i32, the receiver's own width.",
+  },
+  {
+    name: "ctz",
+    signature: "fn ctz() -> i32",
+    documentation:
+      "Count trailing zero bits (one `i32.ctz` instruction); an all-zero receiver answers 32. The answer is i32, the receiver's own width.",
+  },
+  {
+    name: "popcount",
+    signature: "fn popcount() -> i32",
+    documentation:
+      "Count the set bits (one `i32.popcnt` instruction); an all-ones receiver answers 32. The answer is i32, the receiver's own width.",
+  },
+  {
+    name: "byteswap",
+    signature: "fn byteswap() -> i32",
+    documentation:
+      "Reverse the receiver's four bytes (bit-exact permutation, never traps): `0x12345678i32.byteswap()` is `0x78563412`. No single wasm instruction exists, so the lowering expands a fixed rotate-and-mask pair.",
+  },
+  {
+    name: "udiv",
+    signature: "fn udiv(y: i32) -> i32",
+    documentation:
+      "Divide reading BOTH operands as unsigned bit patterns (a negative i32 behaves as 2^32 + x). Traps ONLY on a zero divisor — with the same file:line:col trap record `/` fills; the signed `MIN / -1` corner does not exist unsigned.",
+  },
+  {
+    name: "urem",
+    signature: "fn urem(y: i32) -> i32",
+    documentation:
+      "Remainder reading BOTH operands as unsigned bit patterns. Traps ONLY on a zero divisor, exactly like udiv.",
+  },
+  {
+    name: "shr_u",
+    signature: "fn shr_u(y: i32) -> i32",
+    documentation:
+      "Shift the bit pattern right, zeros in (one `i32.shr_u` instruction) — the unsigned view `>>` gives only on `byte`. Counts wrap by the width like the rotates (wasm masks the count): `shr_u(x, 32)` is `x` and `shr_u(x, 33)` is `shr_u(x, 1)`; a negative receiver shifts as its unsigned bit pattern.",
   },
 ];
 
