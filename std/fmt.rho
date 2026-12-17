@@ -4,7 +4,7 @@
 // THE SPEC. Formatting is driven by a plain struct — no parsed
 // mini-language — so the API stays explicit and every field is checkable:
 //
-//   let s = fmt::spec();            // the defaults, then mutate fields
+//   let s = fmt::Spec { prec: 3, ..fmt::spec() };  // defaults, overridden
 //   println(fmt::f64(x, s));        // usable directly from println
 //
 //   Spec {
@@ -121,7 +121,9 @@ pub struct Spec {
 }
 
 /// The default spec: width 0 (no padding), precision 6, right alignment,
-/// space padding, no '+', radix 10, lower-case hex.
+/// space padding, no '+', radix 10, lower-case hex. Callers override knobs
+/// through a struct update over it — `Spec { prec: 3, ..fmt::spec() }` —
+/// so a column is one immutable binding, never a mutated one.
 pub fn spec() -> Spec {
   Spec { width: 0, prec: 6, left: false, zero: false, plus: false, radix: 10, upper: false }
 }

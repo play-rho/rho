@@ -5728,6 +5728,53 @@ for (const [name, src, wantOut, wantRet] of P) {
   }
 }
 
+// STRUCT UPDATE OVER A CALL BASE: `P { listed, ..f(...) }` — the base is a
+// function RESULT, so the update hoists it to a temp, reads the unlisted
+// fields from it field-wise (the heap field copies like `base.field` reads),
+// and drops the temp. This is the options idiom the std teaches for optional
+// knobs (`Spec { prec: 3, ..fmt::spec() }`): the defaults come from a call,
+// no constant needed.
+{
+  const name = "struct/update-call-base";
+  const src = [
+    "struct P { x: i32, tag: string }",
+    "",
+    "fn base(x: i32, tag: string) -> P {",
+    "  P { x: x, tag: tag }",
+    "}",
+    "",
+    "fn main() -> i32 {",
+    "  let a = P { x: 7, ..base(1, \"orig\") };",
+    "  let b = P { tag: \"two\", ..base(1, \"gone\") };",
+    "  if a.tag != \"orig\" || a.x != 7 { return -1; }",
+    "  if b.x != 1 || b.tag != \"two\" { return -2; }",
+    "  a.x + a.tag.len() + b.x + b.tag.len()",
+    "}",
+  ].join("\n");
+  const c = compile(src, { path: "probe-struct-update-call-base.rho" });
+  const why = [];
+  if (!c.ok) {
+    why.push("compile: " + (c.diagnostics[0] ? c.diagnostics[0].message : "?"));
+  } else {
+    const instance = await instantiateRho(c.wasm.slice());
+    // 7+4 + 1+3 = 15: the listed init overrides, the unlisted field copies
+    // from the call result in both directions (a drops base's x, b drops
+    // base's tag).
+    if (instance.exports.main() !== 15) {
+      why.push("main()=" + instance.exports.main() + ", want 15");
+    }
+    const live = instance.exports.__rho_live_objects();
+    if (live !== 0) why.push("end live " + live + ", want 0");
+  }
+  if (why.length > 0) {
+    red++; reds.push(name);
+    console.log("RED " + name + " — " + why.join("; "));
+  } else {
+    green++;
+    console.log("OK  " + name + " -> struct update over a call base reads the result field-wise, drops the temp, leak-free (15)");
+  }
+}
+
 // CHAR STRING-IFICATION AND APPEND: `c as string` builds the UTF-8 string
 // through the formatter's own helper; `s += c` appends the bare scalar; and
 // `s + c` still refuses with the spellings that work named.

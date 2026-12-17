@@ -108,14 +108,10 @@ fn main() -> i32 {
     a.pts > b.pts
   });
 
-  let mut posCol = fmt::spec();
-  posCol.width = 3;
-  posCol.left = true;
-  let mut ptsCol = fmt::spec();
-  ptsCol.width = 3;
-  let mut nameCol = fmt::spec();
-  nameCol.width = 9;
-  nameCol.left = true;
+  // Each column is one immutable binding over `fmt::spec()`'s defaults.
+  let posCol = fmt::Spec { width: 3, left: true, ..fmt::spec() };
+  let ptsCol = fmt::Spec { width: 3, ..fmt::spec() };
+  let nameCol = fmt::Spec { width: 9, left: true, ..fmt::spec() };
 
   println("pos name       pts");
   let top = 4;
