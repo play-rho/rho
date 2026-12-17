@@ -939,6 +939,41 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the d.ts lane's 199-word `--dts` bullet (now 70 + 67 + 62); the spec
   page ends with zero paragraphs and zero solid list items over 90
   words.
+- **Written in rho: a LaTeX-math typesetter — the large-project proof,
+  with the honest usability survey** — `showcase/mathpaper/` is 2,477
+  lines of pure rho that parses a LaTeX-math subset, lays it out on a
+  metrics-driven box model, and renders stroke-path SVG. The glyph set
+  (52 latin roman + sheared-italic twins, 10 digits, 21 greek, 19
+  operators/brackets) is built from segments, arcs, beziers and
+  Catmull-Rom splines with metrics derived from the ink itself, never
+  a table; the parser refuses every malformed source at a positioned
+  offset; layout pins its laws numerically (fraction height = numH +
+  denH + ruleT + 2·pad exactly, sup baseline = base ascent, the TeX
+  class-spacing table with binary demotion so `a=-b` reads `=` applied
+  to `(-b)`), and the emitter's fixed 2-decimal formatter makes the
+  golden `E = mc^2` SVG byte-stable across compiles — no `<text>`
+  ever. The landing page gains a showcase section rendering SIX
+  formulas at build time through the real pipeline (the build FAILS on
+  drift; a site pin re-runs the typesetter at test time and demands
+  the cards match a fresh render byte-for-byte), theming both ways on
+  `currentColor`, EN + zh. THE SURVEY is the deliverable the bar was
+  really asking for — 8 ranked rows in todo.md with file:line
+  evidence: the formatter prints `'\0'` as a RAW NUL byte
+  (fmt-of-fmt-stable, so the fuzz cannot see it; the lane's own source
+  grew NULs during a fmt pass), `return` cannot be a match arm's body,
+  there is no divergence-typed loop (`loop` parses as an identifier;
+  `while true` owes an unreachable tail return — the lane restructured
+  to tail recursion), no top-level constants (16 zero-arg fns stand in
+  for 16 constants, the same wall `math::pi()` hit), single-line `if`
+  expressions never survive the formatter at any width, `pub` on
+  types means three things by position, std/text's char predicates
+  take `i32` not `char`, and std/fmt nearly provides the
+  fixed-decimal `-0`-snapping emitters need. The positive notes are
+  recorded too: `?` + `mapErr` kept the parser flat, struct update
+  and `let mut` field writes both carried their weight, and
+  formatter-clean-by-default held all 2,477 lines. Three claimcheck
+  probes (pipeline law, golden bytes, site formulas) all leak-free;
+  tools 501/0, showcase 6/0, site 117/117.
 - The playground's media view. A run whose captured stdout begins with a
   PPM (P6) or PGM (P5) header renders as a picture on a canvas — the
   header parsed per the spec (whitespace and comments between tokens,
