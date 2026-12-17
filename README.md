@@ -1105,7 +1105,7 @@ playground imports the same module, so the browser editor and the server cannot 
 
 ### The standard library
 
-`std/` is 34 units of verified rho — ~20,600 lines, every public
+`std/` is 37 units of verified rho — ~24,500 lines, every public
 function tested through the real compiler by a driver in `std/tests/`
 whose exact stdout `tools/std.test.mjs` asserts, against values
 recomputed independently in JavaScript (BigInt for i64, bit views for

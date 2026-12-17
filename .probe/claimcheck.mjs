@@ -170,6 +170,140 @@ const VIDEO_OUT = [
   "werr frame too large@0",
 ].join("\n") + "\n";
 
+// std/regex's driver law table: the 50-vector (pattern, input, matches)
+// table over the documented subset, the greedy/lazy upgrade pins, the
+// capture laws, the split/replace laws with the $-reference rules, and
+// every documented compile refusal with its positioned RegexErr. The
+// tools/std.test.mjs twin additionally recomputes the vector table
+// against the host RegExp with the same leftmost-first advance law.
+const REGEX_OUT = [
+  "v1=[1..4:abc]",
+  "v2=[]",
+  "v3=[0..1:a|1..2:a|2..3:a]",
+  "v4=[0..0:|1..1:|2..2:]",
+  "v5=[0..1:a|2..3:b]",
+  "v6=[0..1:a|1..2:b|2..3:c]",
+  "v7=[0..3:abc|8..11:axc]",
+  "v8=[]",
+  "v9=[1..2:c|2..3:a|3..4:b]",
+  "v10=[1..2:i|6..8:ok]",
+  "v11=[2..4:12]",
+  "v12=[0..6:abcxyz|7..8:b]",
+  "v13=[2..4:22|5..8:333|9..12:444]",
+  "v14=[3..6:123|9..11:45]",
+  "v15=[0..7:kim@rho]",
+  "v16=[1..2: |3..4: ]",
+  "v17=[1..2:.]",
+  "v18=[0..3:a-b]",
+  "v19=[4..7:x0y]",
+  "v20=[0..2:ab]",
+  "v21=[2..4:ab]",
+  "v22=[0..2:ab]",
+  "v23=[]",
+  "v24=[0..1:a|1..1:|2..3:a|3..3:]",
+  "v25=[1..3:aa]",
+  "v26=[0..1:a|1..2:a|2..2:|3..3:]",
+  "v27=[0..5:color|6..12:colour]",
+  "v28=[1..3:cd|3..5:ab]",
+  "v29=[0..1:a]",
+  "v30=[0..2:ab]",
+  "v31=[0..4:abba]",
+  "v32=[0..3:abc]",
+  "v33=[0..4:abab]",
+  "v34=[0..4:abab]",
+  "v35=[0..1:a]",
+  "v36=[0..2:ab]",
+  "v37=[0..6:<a><b>]",
+  "v38=[0..3:<a>|3..6:<b>]",
+  "v39=[0..2:aa]",
+  "v40=[0..3:aaa]",
+  "v41=[0..3:aaa|3..5:aa]",
+  "v42=[0..2:aa|2..4:aa]",
+  "v43=[0..0:|1..2:a|2..2:]",
+  "v44=[0..2:ax|3..5:ax]",
+  "v45=[0..1:a|1..2:-]",
+  "v46=[0..3:-a-]",
+  "v47=[2..4:xa]",
+  "v48=[0..2:ab|2..4:ab]",
+  "v49=[3..8:there]",
+  "v50=[0..2:xy|5..7:yy]",
+  "greedy=[0..3:aab]",
+  "lazy=[0..1:a|1..2:a|2..3:a]",
+  "pluslazy=[0..3:<x>|3..7:<yy>|8..11:<z>]",
+  "brace greedy=[0..3:aaa|3..4:a]",
+  "brace lazy=[0..1:a|1..2:a|2..3:a|3..4:a]",
+  "optlazy=[0..6:colour] optgreedy=[0..6:colors]",
+  "g0=a=1 g1=a g2=1 count=2",
+  "g2 none",
+  "grange1=true neg=true",
+  "nested1=ab nested2=a count=2",
+  "unset=true set=a",
+  "repcap=b",
+  "split1=2=[a,b]",
+  "split2=3=[,a,]",
+  "split3=1=[abc]",
+  "split4=1=[]",
+  "split5=4=[,a,b,]",
+  "split6=4=[a,b,,c]",
+  "split7=3=[a,c,a]",
+  "repAll=1=a 2=b",
+  "repFirst=<a=1> b=2",
+  "repNone=no pairs",
+  "repDollar=$0",
+  "repUnset=<>",
+  "repRef=true",
+  "repDangling=true",
+  "repNonDigit=true",
+  "is1=true is2=false is3=true",
+  "anch1=true anch2=false anch3=true",
+  "ctl=true ctlswap=false nul=true nulmiss=false",
+  "emptyfind=[0..0:]",
+  "nomatch=[]",
+  "endanchor=[4..5:c]",
+  "r1=err unclosed group@0",
+  "r2=err unmatched closing parenthesis@2",
+  "r3=err unclosed character class@0",
+  "r4=err empty character class@0",
+  "r5=err empty character class@0",
+  "r6=err bad character range@2",
+  "r7=err bad character range@3",
+  "r8=err quantifier with nothing to repeat@0",
+  "r9=err double quantifier@2",
+  "r10=err double quantifier@3",
+  "r11=err quantifier cannot apply to an anchor@1",
+  "r12=err quantifier cannot apply to an anchor@1",
+  "r13=err bad repetition range@1",
+  "r14=err bad repetition range@1",
+  "r15=err bad repetition range@1",
+  "r16=err bad repetition range@1",
+  "r17=err repetition count too large@1",
+  "r18=err repetition count too large@1",
+  "r19=err backreferences are not supported: the engine is a linear-time NFA (no backtracking)@0",
+  "r20=err lookaround is not supported: the engine is a linear-time NFA (no lookaround)@0",
+  "r21=err lookaround is not supported: the engine is a linear-time NFA (no lookaround)@0",
+  "r22=err lookaround is not supported: the engine is a linear-time NFA (no lookaround)@0",
+  "r23=err lookaround is not supported: the engine is a linear-time NFA (no lookaround)@0",
+  "r24=err named groups are out of scope 0.1.x@0",
+  "r25=err inline flags are out of scope 0.1.x@0",
+  "r26=err unknown escape 'q'@0",
+  "r27=err word boundary is not supported: ^ and $ are the only anchors@0",
+  "r28=err word boundary is not supported: ^ and $ are the only anchors@0",
+  "r29=err hex escapes are out of scope 0.1.x@0",
+  "r30=err hex escapes are out of scope 0.1.x@0",
+  "r31=err trailing backslash@0",
+  "r32=err unclosed group@0",
+  "r33=err pattern nesting too deep (max 100)@100",
+  "r34=err program too large (10000 instruction cap)@23",
+  "ok100=true ok100five=true",
+  "r35=err program too large (10000 instruction cap)@10001",
+].join("\n") + "\n";
+
+// std/regex's leak law, stated in one raw probe: compile, isMatch, find
+// with group extraction, findAll over a generated haystack, split and
+// replaceAll with a $2=$1 expansion, plus the pathological (a+)+$
+// answering in the same linear pass (the no-backtracking law) — every
+// intermediate dropped, zero live objects at exit.
+
 // std/audio's driver law table: the mix clip law, the stereo round trip,
 // the exact fade endpoints (linear factors and the 60 dB exponential
 // floor), the rms reference, the resample identity and hand-computed 2:1
@@ -1950,6 +2084,68 @@ fn main() -> i32 {
   // every plane length checked, the reader parsing the writer's output
   // back (facts and plane bytes), the rewrite byte-identical — the leak
   // law under repeated frame writes, still at zero live objects.
+  // std/regex (the unit compiled as a real multi-file project): the
+  // driver pins the whole documented subset — the vector table JS
+  // RegExp re-derives in tools/std.test.mjs, the greedy/lazy upgrade
+  // law, captures, split/replace with the $ rules, and every refusal —
+  // each probe re-running the driver and ending at zero live objects.
+  ["regex/pikevm-match-law", "PROJECT regex", REGEX_OUT, 0],
+  ["regex/capture-split-replace-law", "PROJECT regex", REGEX_OUT, 0],
+  ["regex/refusals-caps-no-leak", "PROJECT regex", REGEX_OUT, 0],
+  ["regex/compile-match-findall-split-replace-leakfree", "STDDEP " + `import "std/regex";
+import "std/text";
+
+fn main() -> i32 {
+  let mut hay = "";
+  let mut i = 0;
+  while i < 100 {
+    hay += "2026-12-17T10:15:04Z INFO user=kim status=200 x\\n";
+    i += 1;
+  }
+  let mut re = regex::Regex { prog: [], classes: [], nGroups: 0, anchored: false };
+  match regex::compile("(\\\\w+)=(\\\\w+)") {
+    Result::Ok(r) => { re = r; }
+    Result::Err(_) => { return 1; }
+  }
+  if !regex::isMatch(re, hay) { return 2; }
+  match regex::find(re, hay) {
+    Option::Some(m) => {
+      match regex::group(m, 1) {
+        Option::Some(g) => {
+          if g != "user" { return 3; }
+        }
+        Option::None => { return 4; }
+      }
+    }
+    Option::None => { return 5; }
+  }
+  let ms = regex::findAll(re, hay);
+  if ms.len() != 200 { return 6; }
+  let mut sep = regex::Regex { prog: [], classes: [], nGroups: 0, anchored: false };
+  match regex::compile("=") {
+    Result::Ok(r) => { sep = r; }
+    Result::Err(_) => { return 7; }
+  }
+  let parts = regex::split(sep, hay);
+  if parts.len() != 201 { return 8; }
+  let mut rep = "";
+  match regex::replaceAll(re, hay, "$2=$1") {
+    Result::Ok(r) => { rep = r; }
+    Result::Err(_) => { return 9; }
+  }
+  if text::indexOf(rep, "kim=user").unwrapOr(-1) != 26 { return 10; }
+  // The catastrophic-backtracking shape a backtracking engine dreads,
+  // answered in the same linear pass (and correctly false).
+  let mut evil = regex::Regex { prog: [], classes: [], nGroups: 0, anchored: false };
+  match regex::compile("(a+)+$") {
+    Result::Ok(r) => { evil = r; }
+    Result::Err(_) => { return 11; }
+  }
+  if regex::isMatch(evil, hay) { return 12; }
+  0
+}
+`, "", 0],
+
   ["video/y4m-frame-count", "PROJECT video", VIDEO_OUT, 0],
   ["video/motion-score", "PROJECT video", VIDEO_OUT, 0],
   ["video/errors-no-leak", "PROJECT video", VIDEO_OUT, 0],

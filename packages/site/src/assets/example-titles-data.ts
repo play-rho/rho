@@ -83,6 +83,7 @@ export const EXAMPLE_TITLES: Readonly<Record<string, Readonly<Record<Lang, strin
   "62-extern-clock.rho": { en: "Externs — the imports a host must supply", zh: "extern：宿主必须提供的导入" },
   "63-video-write.rho": { en: "Video write — a generated animation into a y4m stream", zh: "视频写入：把生成的动画装进 y4m 流" },
   "64-heart-svg.rho": { en: "A heart from path data — std/svg renders a bezier heart onto a canvas", zh: "路径数据画出的心形：std/svg 把一颗贝塞尔心形渲染到画布上" },
+  "66-regex-log.rho": { en: "Log lines — parsing text with std/regex", zh: "日志解析：用 std/regex 解析文本" },
   "68-bigint.rho": { en: "Numbers past 64 bits — exact counting in std/bigint", zh: "越过 64 位的数字：std/bigint 的精确计数" },
   "69-json.rho": { en: "The other half of JSON — parse a document, walk it, compare it", zh: "JSON 的另一半：解析文档、遍历与比较" },
   "70-text-encodings.rho": { en: "One string, three encodings — UTF-8 streamed, UTF-16 pairs, Latin-1", zh: "一个字符串，三种编码：UTF-8 流、UTF-16 代理对、Latin-1" },
