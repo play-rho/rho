@@ -1,0 +1,80 @@
+// title: Numbers past 64 bits — exact counting in std/bigint
+// expect: 1
+// expect-print: 34! = 295232799039604140847618609643520000000
+// expect-print: 20! fits an i64: true, 21! fits: false
+// expect-print: 2^100 - 34! clamps to 0
+// expect-print: 34! is 5 limbs of 30 bits
+// expect-print: "0067" parses to 67, "6-7" is rejected: true
+
+// A bignum is a non-negative integer of unbounded size, held as an
+// Array[i64] of 30-bit LIMBS, least significant first — and zero is the
+// EMPTY array. Every function below is exact integer arithmetic, nothing
+// ever traps, and magnitudes cannot go negative: an out-of-range question
+// ("does it fit an i64?", "which value is bigger?") is answered with an
+// Option or a three-way compare, never a wraparound. This is the engine
+// std/fmt's exact float printing runs on.
+import "std/bigint";
+
+// n! as a bignum magnitude: one exact multiplication per step. The
+// accumulator crosses 2^63 between 20! and 21! — precisely where an i64
+// loop would silently wrap and this one keeps counting.
+fn factorial(n: i32) -> Array[i64] {
+  let mut acc = bigint::fromI64(1);
+  let mut k = 2;
+  while k <= n {
+    acc = bigint::mul(acc, bigint::fromI64(k as i64));
+    k += 1;
+  }
+  acc
+}
+
+// toI64 answers the fits question: Some(the exact value) inside the
+// non-negative i64 range, None outside it.
+fn fitsI64(a: Array[i64]) -> bool {
+  if let Option::Some(_) = bigint::toI64(a) {
+    true
+  } else {
+    false
+  }
+}
+
+fn main() -> i32 {
+  let f34 = factorial(34);
+  println("34! = ${bigint::toDecimalString(f34)}");
+
+  // The boundary the unit exists to cross, seen from both sides: 20!
+  // converts back to an i64 exactly; 21! does not fit and the answer is
+  // None — a question, not a wraparound.
+  let f20 = factorial(20);
+  let f21 = factorial(21);
+  println("20! fits an i64: ${fitsI64(f20)}, 21! fits: ${fitsI64(f21)}");
+
+  // Magnitudes cannot go negative, so subtraction CLAMPS at zero: 2^100
+  // minus the far bigger 34! is the zero magnitude, and zero is the
+  // empty array — this value's 5 limbs stand against zero's 0.
+  let below = bigint::sub(bigint::pow2(100), f34);
+  println("2^100 - 34! clamps to ${bigint::toDecimalString(below)}");
+  println("34! is ${f34.len()} limbs of 30 bits");
+
+  // Order is `compare`, never an operator: two limb arrays have no `<`,
+  // and the three-way -1/0/1 is what ordering code composes. 34!
+  // (about 2.95e38) stands above 2^100 (about 1.27e30), so main
+  // returns 1 — the whole reason a program reaches for this unit.
+  let verdict = bigint::compare(f34, bigint::pow2(100));
+
+  // Decimal text is the exchange format: ASCII digits only, leading
+  // zeros fine ("0067" is 67), and any other character — sign, space,
+  // separator — rejects with None instead of parsing garbage.
+  let good = bigint::fromDecimalString("0067");
+  let mut sixtySeven = "";
+  if let Option::Some(v) = good {
+    sixtySeven = bigint::toDecimalString(v);
+  }
+  let rejected = match bigint::fromDecimalString("6-7") {
+    Option::None => true,
+    Option::Some(_) => false,
+  };
+  println("\"0067\" parses to ${sixtySeven}, \"6-7\" is rejected: ${rejected}");
+
+  verdict
+}

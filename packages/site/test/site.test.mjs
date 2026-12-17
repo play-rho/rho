@@ -158,8 +158,12 @@ describe("built website", () => {
       // eight unexampled std units) and 62-extern-clock (the first
       // example carrying its own extern declarations); all nine are
       // plain rho programs, so all nine link. 62 -> 63: the video writer's
-      // example (63-video-write) joins the gallery.
-      "examples/index.html": 63,
+      // example (63-video-write) joins the gallery. 63 -> 69: the round-2
+      // std-showcase lane adds six cards, 68-bigint .. 73-bytesio-format
+      // (this tree carries no 64-67 yet; the lanes that own those numbers
+      // move the pin again by their own count at merge — the honest union
+      // is whatever examples/ holds when the suite runs).
+      "examples/index.html": 69,
       "interop/index.html": 3,
     };
 

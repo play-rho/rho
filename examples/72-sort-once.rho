@@ -1,0 +1,70 @@
+// title: Sort once, search many times — the sorted array as an index
+// expect: 5
+// expect-print: sorted: 10 20 20 30 45 45 45 60
+// expect-print: search 30 -> index 3, search 35 -> miss
+// expect-print: window [20, 45): indices [1, 4), 3 pings
+// expect-print: the 45 run: [4, 7), 3 hits
+// expect-print: unique timestamps: 5
+
+// 38-leaderboard sorts records for a ranking. This is the other half of
+// the unit: one O(n log n) sort buys an INDEX — every later question is
+// an O(log n) binary search instead of an O(n) scan. The laws that make
+// it composable: sortBy returns a NEW array (the input log stays
+// untouched), the caller's `less` predicate defines the one ordering
+// every helper below must agree on, and lowerBound/upperBound split a
+// sorted array into [start, end) halves an exact window or run of
+// equals can be read off of.
+import "std/sort";
+
+fn main() -> i32 {
+  let pings: Array[i32] = [45, 20, 45, 10, 45, 60, 20, 30];
+  let byTime = fn(a: i32, b: i32) -> bool {
+    a < b
+  };
+
+  // The one sort: a new array in `byTime` order; the arrival log keeps
+  // its messy order for anyone still holding it.
+  let sorted = sort::sortBy(pings, byTime);
+  let mut line = "";
+  for t in sorted {
+    line += " ${t}";
+  }
+  println("sorted:${line}");
+
+  // Exact membership: binarySearch is lowerBound plus the ordering's own
+  // equality test (neither side less). 30 is at index 3; 35 answers None
+  // — a question, not a crash, and O(log n) either way.
+  let hit = match sort::binarySearch(sorted, 30, byTime) {
+    Option::Some(i) => "index ${i}",
+    Option::None => "miss",
+  };
+  let miss = match sort::binarySearch(sorted, 35, byTime) {
+    Option::Some(i) => "index ${i}",
+    Option::None => "miss",
+  };
+  println("search 30 -> ${hit}, search 35 -> ${miss}");
+
+  // A half-open window [20, 45): lowerBound answers BOTH ends (where 20
+  // would insert, where 45 would insert), and the difference is the
+  // count — three pings without touching a comparison per element.
+  let from = sort::lowerBound(sorted, 20, byTime);
+  let upto = sort::lowerBound(sorted, 45, byTime);
+  println("window [20, 45): indices [${from}, ${upto}), ${upto - from} pings");
+
+  // The run of equals: [lowerBound(45), upperBound(45)) is exactly the
+  // slice of 45s — upperBound is the one bound lowerBound cannot give,
+  // the position AFTER the last equal element.
+  let lo = sort::lowerBound(sorted, 45, byTime);
+  let hi = sort::upperBound(sorted, 45, byTime);
+  println("the 45 run: [${lo}, ${hi}), ${hi - lo} hits");
+
+  // Collapsing duplicates after the sort is dedupAdjacent's job: equals
+  // are now consecutive, so one pass keeps the first of each run — and
+  // the count of distinct timestamps falls out as the length.
+  let unique = sort::dedupAdjacent(sorted, fn(a: i32, b: i32) -> bool {
+    a == b
+  });
+  println("unique timestamps: ${unique.len()}");
+
+  unique.len()
+}

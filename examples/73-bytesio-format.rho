@@ -1,0 +1,167 @@
+// title: A tiny binary format — bytesio's append-only writer, checked cursor
+// expect: 25
+// expect-print: 0x0102 stored LE then BE: 02 01 01 02
+// expect-print: loadLE at 0 = 258, loadBE at 2 = 258
+// expect-print: encoded 25 bytes: magic RSQ1, version 1, 2 records
+// expect-print: records: ping:ok, pong:ok
+// expect-print: cursor at 25: exhausted true
+// expect-print: seek back to 5: count is 2 again, cursor at 7
+// expect-print: seek to the end is legal: cursor at 25
+// expect-print: read past the end: exhausted at 25
+// expect-print: bom: mark ends at 3, peek at 0 sees 239
+
+// The unit every wire format in std stands on. Three laws shape the
+// whole thing: WRITERS ARE APPEND-ONLY (`Bytes` has push but no
+// overwrite, so back-patching is impossible — a count or length must be
+// known BEFORE it is written, which is why the record body is built
+// first here); the cursor is an explicit `pos` the CALLER carries,
+// because no struct method can mutate a receiver; and no read ever
+// traps — touching a byte outside the buffer is a Result::Err carrying
+// the position the read was ASKED at. Endianness is explicit at every
+// call: LE and BE spellings exist side by side and both decode to the
+// same two's-complement i64.
+import "std/bytesio";
+
+// Two hex digits (byte printing for the endianness demo).
+fn hex2(v: i32) -> string {
+  let hi = v >> 4 & 0xF;
+  let lo = v & 0xF;
+  let h = if hi < 10 {
+    0x30 + hi
+  } else {
+    0x41 + hi - 10
+  };
+  let l = if lo < 10 {
+    0x30 + lo
+  } else {
+    0x41 + lo - 10
+  };
+  "${h as byte as char}${l as byte as char}"
+}
+
+fn bytesEq(a: Bytes, b: Bytes) -> bool {
+  if a.len() != b.len() {
+    return false;
+  }
+  let mut i = 0;
+  while i < a.len() {
+    if a[i] != b[i] {
+      return false;
+    }
+    i += 1;
+  }
+  true
+}
+
+// The decode's one error rendering: BioErr already carries the message
+// and the cursor position the failed call was asked at.
+fn bioMap(e: bytesio::BioErr) -> string {
+  "${e.msg} at ${e.pos}"
+}
+
+fn main() -> Result[i32, string] {
+  // Endianness is a choice per field, not a property of the machine:
+  // the same 0x0102 pushed little-endian and big-endian lands as
+  // 02 01 then 01 02, and each spelling reads back as 258 at its own
+  // offset.
+  let scratch = Bytes.new();
+  bytesio::writeU16LE(scratch, 0x0102);
+  bytesio::writeU16BE(scratch, 0x0102);
+  println("0x0102 stored LE then BE: ${hex2(scratch[0])} ${hex2(scratch[1])} ${hex2(scratch[2])} ${hex2(scratch[3])}");
+  let le = bytesio::loadLE(scratch, 0, 2);
+  let be = bytesio::loadBE(scratch, 2, 2);
+  println("loadLE at 0 = ${le}, loadBE at 2 = ${be}");
+
+  // The container: magic RSQ1, one version byte, a u16BE record count,
+  // then two records, each a u16BE length plus its payload. The writer
+  // appends only, so the count is encoded first and the length-prefixed
+  // bodies are built BEFORE the header that names them — no patching,
+  // by the unit's own law.
+  let body = Bytes.new();
+  let ping = "ping:ok".intoBytes();
+  let pong = "pong:ok".intoBytes();
+  bytesio::writeU16BE(body, ping.len());
+  bytesio::extendFrom(body, ping);
+  bytesio::writeU16BE(body, pong.len());
+  bytesio::extendFrom(body, pong);
+
+  let out = Bytes.new();
+  bytesio::extendFrom(out, "RSQ1".intoBytes());
+  bytesio::writeU8(out, 1);
+  bytesio::writeU16BE(out, 2);
+  bytesio::extendFrom(out, body);
+  println("encoded ${out.len()} bytes: magic RSQ1, version 1, 2 records");
+
+  // The decode is a cursor chain: every read hands back (value, next
+  // pos), `?` carries any failure out, and the magic is checked before
+  // anything is trusted.
+  let buf = out;
+  let mp = bytesio::readBytes(buf, 0, 4).mapErr(bioMap)?;
+  let magic = mp.0;
+  let mut pos = mp.1;
+  if !bytesEq(magic, "RSQ1".intoBytes()) {
+    return Result::Err("not an RSQ1 container");
+  }
+  let vp = bytesio::readU8(buf, pos).mapErr(bioMap)?;
+  pos = vp.1;
+  let cp = bytesio::readU16BE(buf, pos).mapErr(bioMap)?;
+  let count = cp.0;
+  pos = cp.1;
+
+  let mut records = "";
+  let mut r = 0;
+  while r < count {
+    let lp = bytesio::readU16BE(buf, pos).mapErr(bioMap)?;
+    let bp = bytesio::readBytes(buf, lp.1, lp.0).mapErr(bioMap)?;
+    let payload = string::from_bytes(bp.0);
+    if let Option::Some(s) = payload {
+      if r > 0 {
+        records += ", ";
+      }
+      records += s;
+    }
+    pos = bp.1;
+    r += 1;
+  }
+  println("records: ${records}");
+
+  // The cursor walked every byte: nothing left to read.
+  let atEnd = bytesio::exhausted(buf, pos);
+  println("cursor at ${pos}: exhausted ${atEnd}");
+
+  // The reader-side cursor is the one that can move freely: seek is
+  // validated (0..len, the end included), so re-reading the count
+  // field's offset is two calls.
+  let back = bytesio::seek(buf, pos, 5).mapErr(bioMap)?;
+  let again = bytesio::readU16BE(buf, back).mapErr(bioMap)?;
+  pos = again.1;
+  println("seek back to 5: count is ${again.0} again, cursor at ${pos}");
+
+  // Seeking exactly TO the end is legal — that is the exhausted cursor,
+  // the position every later read fails at.
+  let ended = bytesio::seek(buf, pos, buf.len()).mapErr(bioMap)?;
+  pos = ended;
+  println("seek to the end is legal: cursor at ${pos}");
+
+  // One past the end is not a trap — the read fails where it was ASKED,
+  // with the cursor position, not the first missing byte.
+  let mut failLine = "none";
+  if let Result::Err(e) = bytesio::readU16BE(buf, pos) {
+    failLine = "${e.msg} at ${e.pos}";
+  }
+  println("read past the end: ${failLine}");
+
+  // The two source queries beside the cursor: where a leading BOM ends
+  // (bomSkip, 3 for EF BB BF) and what byte sits at an offset (peek,
+  // 239 = 0xEF; -1 out of range).
+  let bomd = Bytes.new();
+  bomd.push(0xEF);
+  bomd.push(0xBB);
+  bomd.push(0xBF);
+  bomd.push(0x61);
+  let mark = bytesio::bomSkip(bomd);
+  let at0 = bytesio::peek(bomd, 0);
+  println("bom: mark ends at ${mark}, peek at 0 sees ${at0}");
+
+  Result::Ok(out.len())
+}

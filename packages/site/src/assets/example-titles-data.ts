@@ -81,4 +81,10 @@ export const EXAMPLE_TITLES: Readonly<Record<string, Readonly<Record<Lang, strin
   "61-time.rho": { en: "std/time — civil dates and durations with no host clock", zh: "std/time：不碰宿主时钟的日期与时长" },
   "62-extern-clock.rho": { en: "Externs — the imports a host must supply", zh: "extern：宿主必须提供的导入" },
   "63-video-write.rho": { en: "Video write — a generated animation into a y4m stream", zh: "视频写入：把生成的动画装进 y4m 流" },
+  "68-bigint.rho": { en: "Numbers past 64 bits — exact counting in std/bigint", zh: "越过 64 位的数字：std/bigint 的精确计数" },
+  "69-json.rho": { en: "The other half of JSON — parse a document, walk it, compare it", zh: "JSON 的另一半：解析文档、遍历与比较" },
+  "70-text-encodings.rho": { en: "One string, three encodings — UTF-8 streamed, UTF-16 pairs, Latin-1", zh: "一个字符串，三种编码：UTF-8 流、UTF-16 代理对、Latin-1" },
+  "71-random-shapes.rho": { en: "Beyond uniform — one seed, the shapes a simulation asks for", zh: "不止均匀分布：一颗种子，模拟要问的各种形状" },
+  "72-sort-once.rho": { en: "Sort once, search many times — the sorted array as an index", zh: "排序一次，查找多次：把有序数组当索引用" },
+  "73-bytesio-format.rho": { en: "A tiny binary format — bytesio's append-only writer, checked cursor", zh: "一个微型二进制格式：bytesio 的只增写入器与受检游标" },
 };
