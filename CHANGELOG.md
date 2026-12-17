@@ -919,6 +919,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   78 numeric DOM checks over the built site (503 fns across all unit
   pages, every toc link resolving, zero GitHub/off-site links in
   `<main>` anywhere on the std pages).
+- The documentation gets the profiles round and the list-item census —
+  every claim in the guide's build-profiles stop verified against the
+  code and through the real CLI (the precedence chain proven live
+  including a flag beating a spelled profile key, the cross-layer
+  fixed-memory × max-pages refusal, `--profile compat` failing E0213
+  at every SIMD call site including imported std units, the vite
+  plugin's browserslist preferences), and TWO real discrepancies fixed
+  in `rho build --help`: the build-options paragraph listed `[build]`'s
+  keys without `simd` and `debug` (both parse; a live `[build]
+  simd = false / debug = true` build succeeds), and the profiles
+  paragraph claimed profiles carry "the same keys as [build] plus simd
+  and debug" — they carry the same 9 keys, corrected. README gains the
+  Build profiles section (worked example, precedence chain, rejection
+  table, engine cutoffs, browserslist auto-config). The prose census
+  extends to solid list items (the previous round tracked paragraphs
+  only): 8 over-length blocks split at existing seams into 17 siblings,
+  every fact kept, zh twins moved sentence-for-sentence — including
+  the d.ts lane's 199-word `--dts` bullet (now 70 + 67 + 62); the spec
+  page ends with zero paragraphs and zero solid list items over 90
+  words.
 - The playground's media view. A run whose captured stdout begins with a
   PPM (P6) or PGM (P5) header renders as a picture on a canvas — the
   header parsed per the spec (whitespace and comments between tokens,

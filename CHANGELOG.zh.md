@@ -609,6 +609,18 @@
   里）；导语删减，中文镜像同步。以 78 项数值 DOM 检查对构建产物验证
   （全部单元页共 503 个函数、每条目录链接可解析、std 页 `<main>` 中零
   GitHub/站外链接）。
+- 文档拿到 profiles 一轮与列表项普查——指南里构建 profile 一节的每条主张都对照
+  代码并经真实 CLI 验证（优先级链现场证明，含旗标压过 profile 里写明的键；
+  跨层 fixed-memory × max-pages 拒绝；`--profile compat` 对每个 SIMD 调用点报
+  E0213、含导入的 std 单元；vite 插件对 browserslist 的优先顺序），并修复
+  `rho build --help` 里两处真实不符：build-options 段列出 `[build]` 的键时漏了
+  `simd` 与 `debug`（两者都解析；现场 `[build] simd = false / debug = true`
+  构建成功）；profiles 段声称 profile 携带"与 [build] 相同的键外加 simd 与
+  debug"——实际就是同样的 9 个键，已更正。README 新增 Build profiles 一节
+  （可运行的示例、优先级链、拒绝表、引擎门槛、browserslist 自动配置）。文案
+  普查扩展到实心列表项（上一轮只盯段落）：8 个超长块沿既有接缝拆成 17 个
+  兄弟项，事实一条不丢，中文镜像逐句同步——含 dts 车道那条 199 词的 `--dts`
+  项（现 70 + 67 + 62）；spec 页结束时超过 90 词的段落与实心列表项双双清零。
 - 演练场的媒体视图。一次运行捕获到的 stdout 若以 PPM（P6）或 PGM（P5）头开始，
   就在 canvas 上渲染成一幅图——头按规范解析（记号间允许空白与注释、任意
   maxval、8 位与 16 位样本），光栅在客户端重建为 RGBA——以 RIFF/WAVE 头开始的
