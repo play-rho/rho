@@ -25,8 +25,10 @@ import type * as Compiler from "@play-rho/compiler";
 
 // The AST and checker types this module works on, all type-only: nothing in
 // this file references the compiler at run time (see the file header).
+type AssignStmt = Compiler.AssignStmt;
 type BinaryExpr = Compiler.BinaryExpr;
 type BlockExpr = Compiler.BlockExpr;
+type CallExpr = Compiler.CallExpr;
 type CheckResult = Compiler.CheckResult;
 type CommentToken = Compiler.CommentToken;
 type Diagnostic = Compiler.Diagnostic;
@@ -39,6 +41,7 @@ type ExprStmt = Compiler.ExprStmt;
 type ExternDecl = Compiler.ExternDecl;
 type FnDecl = Compiler.FnDecl;
 type FnSignature = Compiler.FnSignature;
+type IdentExpr = Compiler.IdentExpr;
 type ImplDecl = Compiler.ImplDecl;
 type LetStmt = Compiler.LetStmt;
 type Module = Compiler.Module;
@@ -134,9 +137,9 @@ export function createAnalysisDoc(compiler: AnalysisCompiler, text: string): Ana
  * appended in source order after the checker's own diagnostics. Both analysis
  * paths — the checker's and the parse fallback's — carry an AST, so both
  * lint; a lint warning never displaces or reorders the checker's
- * diagnostics. The type-reading lints (W0204, W0205) answer only when the
- * checker's tables exist: without them the analysis stays silent rather than
- * guess.
+ * diagnostics. The type-reading lints (W0204, W0205, W0206) answer only when
+ * the checker's tables exist: without them the analysis stays silent rather
+ * than guess.
  */
 function withLints(doc: AnalysisDoc): AnalysisDoc {
   const warnings = lintWarnings(doc);
@@ -7038,7 +7041,8 @@ export function camelCaseLint(doc: AnalysisDoc): Diagnostic[] {
 }
 
 // ---------------------------------------------------------------------------
-// Style lints: discarded results (W0204) and float equality (W0205)
+// Style lints: discarded results (W0204), float equality (W0205) and the
+// direct reference cycle (W0206)
 // ---------------------------------------------------------------------------
 
 /**
@@ -7068,6 +7072,32 @@ export const DISCARDED_RESULT_LINT_CODE = "W0204";
 export const FLOAT_EQUALITY_LINT_CODE = "W0205";
 
 /**
+ * The reference-cycle lint (W0206): an assignment or push that stores an
+ * object into a slot of itself — `a.next = Option::Some(a);`,
+ * `a.kids.push(a);` — the one self-reference the language can check at the
+ * write. Reference counting cannot free a cycle (no cycle collector; the
+ * shape is pinned leaking through the real pipeline: the objects stay
+ * counted live forever), so the write is a defect every time. rho's
+ * legitimate shapes stay quiet, each for a stated reason: a chain step
+ * (`a.next = Option::Some(b)`) stores another object and frees normally; a
+ * field write-back (`r.acc = r.acc | bit`) only reads the receiver; the
+ * weak spelling (`a.next = Option::Some(weak_new(a))`) observes without
+ * keeping alive; and a self-referential TYPE definition (a `Tree` enum with
+ * `Fork(Tree[T], Tree[T])`, a `Json::Arr(Array[Json])` payload) cannot tie
+ * a knot without one of these mutating stores, so the type shape itself is
+ * nobody's defect — the corpus's recursive types are exactly such value
+ * trees. A call to a plain function or method stays silent too: it could
+ * transform its argument, and a lint that guesses would cry wolf. The
+ * two-step mutual cycle (`a.next = Some(b); b.next = Some(a);`) needs
+ * cross-statement flow the lint does not attempt — README's exit-time leak
+ * check remains its detector. The warning names `weak_new`/`weak_upgrade`
+ * because breaking the cycle with a weak reference is the documented
+ * remedy, and offers no quick fix — which side turns weak is the
+ * program's own decision.
+ */
+export const CYCLE_LINT_CODE = "W0206";
+
+/**
  * The lint codes the language server allocates, in order. The compiler's
  * warning block ends at W0202; the server's lint voice starts at W0203 and
  * continues append-only — no gap, no re-use (spec/style.md's allocation law;
@@ -7077,6 +7107,7 @@ export const LSP_LINT_CODES: readonly string[] = [
   CAMELCASE_LINT_CODE,
   DISCARDED_RESULT_LINT_CODE,
   FLOAT_EQUALITY_LINT_CODE,
+  CYCLE_LINT_CODE,
 ];
 
 /** True for a code the language server's lint voice allocated (not the checker's). */
@@ -7097,7 +7128,7 @@ function isFloatType(t: RhoType): boolean {
 /**
  * Every lint warning over the document, source order, ready to append after
  * the checker's diagnostics. The camelCase lint answers on the AST alone;
- * the two type-reading lints run only when the checker's tables are present
+ * the type-reading lints run only when the checker's tables are present
  * (the parse fallback leaves the doc without `analysis`, and those lints
  * stay silent rather than guess).
  */
@@ -7152,6 +7183,7 @@ function lintStmt(stmt: Stmt, doc: AnalysisDoc, out: Diagnostic[]): void {
         lintExpr(stmt.target.index, doc, out);
       }
       lintExpr(stmt.value, doc, out);
+      lintCycleAssignment(stmt, doc, out);
       return;
     case "WhileStmt":
       lintExpr(stmt.cond, doc, out);
@@ -7191,6 +7223,7 @@ function lintExpr(expr: Expr, doc: AnalysisDoc, out: Diagnostic[]): void {
     case "CallExpr":
       lintExpr(expr.callee, doc, out);
       for (const arg of expr.args) lintExpr(arg, doc, out);
+      lintCyclePush(expr, doc, out);
       return;
     case "FieldExpr":
       lintExpr(expr.object, doc, out);
@@ -7326,6 +7359,166 @@ function isLiteralAnchored(expr: Expr): boolean {
 /** True when both sides are the same plain name: `x != x`, the NaN probe. */
 function isSameName(left: Expr, right: Expr): boolean {
   return left.kind === "IdentExpr" && right.kind === "IdentExpr" && left.name === right.name;
+}
+
+/**
+ * The root identifier of a place expression: `a`, `a.next` and `a.kids[i]`
+ * all root to `a`. Null when the chain starts anywhere but a plain name
+ * (`f(x).kids`) — the lint answers only on traceable local receivers, since
+ * a name written at one site is one binding and therefore one object.
+ */
+function rootIdent(expr: Expr): IdentExpr | null {
+  switch (expr.kind) {
+    case "IdentExpr":
+      return expr;
+    case "FieldExpr":
+    case "IndexExpr":
+      return rootIdent(expr.object);
+    default:
+      return null;
+  }
+}
+
+/**
+ * True when `t`'s shape can hold a reference to a value of struct `def`:
+ * the struct itself, or an aggregate wrapping it (an enum payload, an array
+ * element, a map key or value, a set element, a fn capture). A `weak` slot
+ * breaks the chain — it observes without keeping alive — so `weak[...]`
+ * contains nothing, and the plain primitives, `Bytes` and `dyn` never do.
+ *
+ * The walk's `seen` set holds the type objects already being walked above:
+ * the checker interns every type, so a recursive shape revisits the very
+ * same object (`Json::Arr(Array[Json])`, `Tree[i32]`'s `Fork(Tree[i32], …)`)
+ * and bottoms out there, while a genuinely deeper nesting
+ * (`Option[Option[Node]]`) is a different object each level and walks on.
+ */
+function typeContainsStructDef(t: RhoType | undefined, def: StructDef, seen: Set<RhoType>): boolean {
+  if (t === undefined || seen.has(t)) return false;
+  switch (t.kind) {
+    case "struct":
+      if (t.def === def) return true;
+      seen.add(t);
+      return t.def.fields.some((f) => typeContainsStructDef(f.type, def, seen));
+    case "enum":
+      seen.add(t);
+      return t.def.variants.some((v) => v.slots.some((s) => typeContainsStructDef(s.type, def, seen)));
+    case "array":
+      seen.add(t);
+      return typeContainsStructDef(t.elem, def, seen);
+    case "map":
+      seen.add(t);
+      return typeContainsStructDef(t.key, def, seen) || typeContainsStructDef(t.val, def, seen);
+    case "set":
+      seen.add(t);
+      return typeContainsStructDef(t.elem, def, seen);
+    case "fn":
+      seen.add(t);
+      return t.params.some((p) => typeContainsStructDef(p, def, seen)) || typeContainsStructDef(t.ret, def, seen);
+    case "weak":
+    case "dyn":
+    case "prim":
+    case "bytes":
+    case "error":
+      return false;
+  }
+}
+
+/**
+ * True when `value` hands the object `name` over unchanged: the name
+ * itself, or wrapped in a constructor or literal that stores its parts as
+ * they are (`Option::Some(a)`, `Pair { first: a }`, `[a]`, `(a, b)`). A
+ * call to a plain function or method transforms its argument, so nothing
+ * else counts — the lint stays silent rather than guess (a missed cycle is
+ * the leak check's business; a wrong one is the lint's own failure).
+ */
+function carriesValue(value: Expr, name: string, typeOf: Map<Expr, RhoType>): boolean {
+  switch (value.kind) {
+    case "IdentExpr":
+      return value.name === name;
+    case "CallExpr": {
+      // An enum constructor stores its payloads unchanged (`Option::Some(a)`).
+      const t = typeOf.get(value);
+      return t !== undefined && t.kind === "enum" && value.args.some((a) => carriesValue(a, name, typeOf));
+    }
+    case "StructLitExpr":
+      return value.fields.some((f) => carriesValue(f.value, name, typeOf));
+    case "TupleExpr":
+    case "ArrayLitExpr":
+    case "SetLitExpr":
+      return value.elems.some((elem) => carriesValue(elem, name, typeOf));
+    case "MapLitExpr":
+      return value.entries.some((en) => carriesValue(en.key, name, typeOf) || carriesValue(en.value, name, typeOf));
+    default:
+      return false;
+  }
+}
+
+/** The cycle warning's message: the shape, the law, the remedy. */
+function cycleMessage(what: string, name: string): string {
+  return (
+    `this ${what} stores '${name}' inside itself — a reference cycle: ` +
+    "reference counting cannot free it, so the objects stay live forever " +
+    `(break the cycle: store 'weak_new(${name})' instead and read it back ` +
+    "with 'weak_upgrade', or remove the self-reference)"
+  );
+}
+
+/**
+ * The reference-cycle warning for one assignment, when the place's root is
+ * a struct-typed local and the stored value is that same object (possibly
+ * wrapped in a constructor or literal that stores it unchanged) — see
+ * `CYCLE_LINT_CODE` for the law and its quiet shapes.
+ */
+function lintCycleAssignment(stmt: AssignStmt, doc: AnalysisDoc, out: Diagnostic[]): void {
+  if (stmt.op !== "=") return; // a compound assignment stores the operator impl's result, not the written value
+  if (stmt.target.kind !== "FieldTarget" && stmt.target.kind !== "IndexTarget") return;
+  const analysis = doc.analysis;
+  if (analysis === undefined) return;
+  const root = rootIdent(stmt.target.object);
+  if (root === null) return;
+  const rootType = analysis.typeOf.get(root);
+  if (rootType === undefined || rootType.kind !== "struct") return;
+  if (!typeContainsStructDef(analysis.typeOf.get(stmt.value), rootType.def, new Set<RhoType>())) return;
+  if (!carriesValue(stmt.value, root.name, analysis.typeOf)) return;
+  out.push({
+    severity: "warning",
+    message: cycleMessage("assignment", root.name),
+    start: stmt.span.start,
+    end: stmt.span.end,
+    code: CYCLE_LINT_CODE,
+  });
+}
+
+/**
+ * The reference-cycle warning for one `push`, when the call is the builtin
+ * array/bytes push (the method that stores its argument in the receiver's
+ * buffer), the receiver roots to a struct-typed local, and an argument is
+ * that same object — `a.kids.push(a)`. A user-defined `push` method could
+ * ignore its argument, so only the builtin's store semantics count.
+ */
+function lintCyclePush(expr: CallExpr, doc: AnalysisDoc, out: Diagnostic[]): void {
+  const callee = expr.callee;
+  if (callee.kind !== "FieldExpr" || callee.field !== "push") return;
+  const analysis = doc.analysis;
+  if (analysis === undefined) return;
+  const builtin = analysis.builtinCalls.get(expr);
+  if (builtin === undefined || (builtin.kind !== "array_push" && builtin.kind !== "bytes_push")) return;
+  const root = rootIdent(callee.object);
+  if (root === null) return;
+  const rootType = analysis.typeOf.get(root);
+  if (rootType === undefined || rootType.kind !== "struct") return;
+  for (const arg of expr.args) {
+    if (!typeContainsStructDef(analysis.typeOf.get(arg), rootType.def, new Set<RhoType>())) continue;
+    if (!carriesValue(arg, root.name, analysis.typeOf)) continue;
+    out.push({
+      severity: "warning",
+      message: cycleMessage("push", root.name),
+      start: expr.span.start,
+      end: expr.span.end,
+      code: CYCLE_LINT_CODE,
+    });
+    return; // one warning per call, however many arguments carry the object
+  }
 }
 
 /**

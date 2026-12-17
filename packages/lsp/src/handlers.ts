@@ -114,6 +114,7 @@ import {
 // from the server module, as it did before the analysis split.
 export {
   CAMELCASE_LINT_CODE,
+  CYCLE_LINT_CODE,
   DISCARDED_RESULT_LINT_CODE,
   FLOAT_EQUALITY_LINT_CODE,
   applyContentChanges,
@@ -1023,7 +1024,8 @@ export class LspServer {
     };
     if (project !== undefined) state.project = project;
     // The language server's own lints (W0203 camelCase, W0204 discarded
-    // results, W0205 float equality — see `LSP_LINT_CODES`) are the server's
+    // results, W0205 float equality, W0206 direct reference cycles — see
+    // `LSP_LINT_CODES`) are the server's
     // warning voice, computed over the open document's source inside
     // `createAnalysisDoc` — the checker's diagnostics above carry none of
     // them. Every publish therefore joins the lints' warnings (they are

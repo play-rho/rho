@@ -936,8 +936,14 @@ Exit criteria:
   patterns that form reference cycles, float equality, and unchecked conversions.
   *(partial — the naming lints W0201/W0203 with quick fixes are in, and the language
   server's W0204 discarded-result and W0205 float-equality warnings are in (per
-  spec/style.md's laws: calls and literal anchors stay quiet); real-time-allocation,
-  cycle and unchecked-conversion warnings remain.)*
+  spec/style.md's laws: calls and literal anchors stay quiet); W0206 answers the
+  cycle row's checkable direct form — an object stored into a slot of itself, the
+  two-step mutual cycle left to the leak check — and the allocation-in-loop hint was
+  surveyed and refused: across examples/std/demo's 557 in-loop `push` sites every
+  survivor is either a bounded digit-loop idiom or a genuine unknown-size
+  accumulator whose push is the intended spelling, while the compiler's presize
+  pass already pre-sizes the known-count fills; unchecked-conversion warnings
+  remain.)*
 - [ ] **Command-line tools.** Byte-level standard input and output, streaming input instead
   of reading it all first, arguments and environment, and machine-readable diagnostics.
   *(partial — byte-exact stdout, lazy stdin, `--extern`, `--diagnostics json`; program arguments and environment remain.)*

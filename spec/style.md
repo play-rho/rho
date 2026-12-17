@@ -154,6 +154,25 @@ through `rho build --web`.
   right epsilon is the program's own decision. Like the other lints it
   never fails a compile — the comparison runs, reported rather than
   rejected.
+- An object stored into a slot of itself is checked by the language
+  server's lint, warning `W0206`: an assignment or `push` that puts a
+  struct value into a field, element or buffer of that same object
+  (`a.next = Option::Some(a);`, `a.kids.push(a);`) — a reference cycle the
+  reference counter cannot free, since the object is reachable from itself
+  and its strong count never reaches zero. The warning names the remedy
+  for back-references: keep one side `weak` (`weak_new` to store,
+  `weak_upgrade` to read), or remove the self-reference.
+- The lint's edges: a chain step stays quiet (`a.next = Option::Some(b)`
+  stores another object), as do a field write-back that only reads the
+  receiver (`r.acc = r.acc | bit`), the `weak` spelling, a self-referential
+  type definition (a `Tree` enum with `Fork(Tree[T], Tree[T])`, a
+  `Json::Arr(Array[Json])` payload — a value tree cannot tie a knot
+  without one of the mutating stores), and the two-step mutual cycle
+  (`a.next = Some(b); b.next = Some(a);`), which needs cross-statement
+  flow the lint does not attempt — the exit-time leak check
+  (`__rho_live_objects`) remains the detector for cycles the lint cannot
+  see. Like the other lints it never fails a compile — the objects stay
+  live, reported rather than rejected.
 - Diagnostic codes are allocated in blocks, append-only per family, no
   gaps: the lexer owns `E0001`–`E0009` (top `E0009`; `E0008` inside the
   block is the phase-wide report-limit note, not a family), the parser
@@ -164,7 +183,8 @@ through `rho build --web`.
   tripwire — runtime failures are wasm traps and carry no codes); the
   checker's warnings own `W0200`–`W0202` (top `W0202`), and the language
   server's lint voice continues the warnings at `W0203` (camelCase
-  spelling), `W0204` (discarded results) and `W0205` (float equality).
+  spelling), `W0204` (discarded results), `W0205` (float equality) and
+  `W0206` (direct reference cycles).
 - A new family takes the next unallocated number in its phase's block —
   never a skipped number, never a re-use; a block that fills to the next
   hundreds boundary opens the next one (`E0900` did for emit) and this
