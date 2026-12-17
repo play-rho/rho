@@ -1079,14 +1079,16 @@ root file is the module's public surface:
 - Every module exports `memory` and the leak counter `__rho_live_objects`
   (`() -> i32`): a host's exit-time leak check is one call.
 - Custom sections: a standard `name` section (module and function names, for
-  engines' crash reports) and rho's `rho_abi` section — format version 1,
-  the first published ABI —
+  engines' crash reports) and rho's `rho_abi` section — format version 2
+  today (`RHO_ABI_VERSION`; v2 added the parameter source names) —
   carrying the compiler version, every export's boundary signature (the
   composite kinds carry their shape records: name, size, type tag, fields
-  and variants with absolute offsets), and the import surface (one entry per
+  and variants with absolute offsets; each value carries its source name),
+  and the import surface (one entry per
   reachable `extern`). The section is what the generated declarations and
   glue are derived from, and what lets a host reject
   a mismatched module (`RhoAbiMismatch`) instead of misreading its memory.
+  The versioning law for this section lives in `spec/versions.md`.
 
 A library build — no `main` anywhere — exports its `pub fns` and those helpers
 and nothing else: no `_start`, and no `proc_exit` (a library is not a program;

@@ -78,6 +78,42 @@
         <p class="lab-note muted bench-method"><!-- @bench-method --></p>
       </section>
 
+      <section class="lab-block" id="engines">
+        <h2 data-i18n="lab.engines.title">Engines and the wasm feature surface</h2>
+        <p data-i18n-html="lab.engines.lede">
+          What rho's compiled output requires of an engine, and what this record exercised. The
+          full per-engine support matrix (roadmap §7) stays honest: a leg it has not measured is
+          reported unmeasured, never assumed.
+        </p>
+        <p data-i18n="lab.engines.exercised">
+          The engines this record exercised (versions as recorded in the results file):
+        </p>
+        <!-- @bench-engines -->
+        <div class="table-scroll">
+          <table class="lab-table">
+            <thead>
+              <tr>
+                <th scope="col" data-i18n="lab.engines.th.feature">WebAssembly feature</th>
+                <th scope="col" data-i18n="lab.engines.th.surface">rho's output</th>
+              </tr>
+            </thead>
+            <tbody>
+              <!-- @bench-engine-rows -->
+            </tbody>
+          </table>
+        </div>
+        <p class="lab-note muted" data-i18n-html="lab.engines.legend">
+          <strong>required</strong> — the module does not instantiate without it;
+          <strong>optional</strong> — a build-time gate (a <code>simd: false</code> profile
+          refuses the SIMD surface at check time, so the module runs on engines below the floor);
+          <strong>not used</strong> — the compiler never emits it today. The SIMD floor is the
+          compiler's own documented one (fixed-width SIMD reached Chrome/Edge 91, Firefox 89,
+          Safari and iOS 16.4, and the V8 9.1 runtimes Node 16.4 and Deno 1.9 —
+          <code>packages/compiler/src/wasm/emit.ts</code>). The Firefox, Safari and JSC legs are
+          unmeasured (roadmap §7).
+        </p>
+      </section>
+
       <section class="lab-block" id="startup">
         <h2 data-i18n="lab.startup.title">Start-up and memory</h2>
         <p data-i18n-html="lab.startup.lede">

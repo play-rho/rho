@@ -85,6 +85,20 @@ interface FormatContext {
   comments: CommentToken[];
   /** Index of the first comment that has not been printed yet. */
   next: number;
+  /**
+   * `fmtW`'s memo. The printer's flat-then-retry shape renders a whole
+   * statement subtree once to measure its first line and again when the
+   * width law breaks the line, so a block-like statement nested k levels
+   * past the width costs 2^(k - the depth where the break starts) renders
+   * of the innermost text. The memo keys a call by every one of its inputs
+   * — node identity, the four layout arguments, and the comment cursor at
+   * entry (the cursor fully determines comment placement) — and stores the
+   * exit cursor beside the text, so a replayed subproblem returns the same
+   * string and leaves the cursor exactly where the original call left it.
+   */
+  fmtIds: WeakMap<object, number>;
+  fmtIdSeq: number;
+  fmtMemo: Map<string, { text: string; next: number }>;
 }
 
 /** Something the printer puts on its own line inside a container. */
@@ -159,7 +173,7 @@ function makeContext(source: string): FormatContext {
   const { tokens } = tokenize(source, (comment) => {
     comments.push(comment);
   });
-  return { source, tokens, comments, next: 0 };
+  return { source, tokens, comments, next: 0, fmtIds: new WeakMap(), fmtIdSeq: 0, fmtMemo: new Map() };
 }
 
 /**
@@ -648,12 +662,28 @@ function fmtW(
   parentPrec = 0,
   after = 0,
 ): string {
+  // The memo (see FormatContext.fmtMemo): same node, same four layout
+  // arguments, same comment cursor at entry — then the render is the same
+  // deterministic function of those inputs, so replay it whole, exit
+  // cursor included.
+  let id = ctx.fmtIds.get(expr);
+  if (id === undefined) {
+    id = ctx.fmtIdSeq++;
+    ctx.fmtIds.set(expr, id);
+  }
+  const memoKey = `${id}|${level}|${col}|${parentPrec}|${after}|${ctx.next}`;
+  const hit = ctx.fmtMemo.get(memoKey);
+  if (hit !== undefined) {
+    ctx.next = hit.next;
+    return hit.text;
+  }
   const mark = ctx.next;
   const flat = formatExpr(ctx, expr, level, parentPrec);
   // The header line of the form plus whatever follows it on the line (`;`,
   // `,`, the ` {` of a block-bodied header) must stay inside the width.
   const nl = flat.indexOf("\n");
   if (col + (nl === -1 ? flat.length : nl) + after <= FORMAT_WIDTH || hasHugeLiteral(flat, level)) {
+    ctx.fmtMemo.set(memoKey, { text: flat, next: ctx.next });
     return flat;
   }
   ctx.next = mark;
@@ -730,6 +760,7 @@ function fmtW(
     default:
       out = flat;
   }
+  ctx.fmtMemo.set(memoKey, { text: out, next: ctx.next });
   return out;
 }
 

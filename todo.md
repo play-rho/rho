@@ -648,7 +648,7 @@ Exit criteria:
 - [ ] **Engine matrix.** Record, per engine and minimum version, support for bulk memory,
   reference types, SIMD, relaxed SIMD, threads, tail calls, Promise Integration, memory64 and
   `Atomics.waitAsync`. Build targets derive from it and it is published.
-  *(partial — hosts feature-detect v128 (`RhoSimdUnsupported`) and the lab records engine versions per run; the published matrix remains.)*
+  *(partial — hosts feature-detect v128 (`RhoSimdUnsupported`) and the lab records engine versions per run; the /bench page now publishes the honest core: the engines the committed record exercised (Node/V8, wasmtime, versions as recorded) and the wasm feature surface rho's output requires — bulk memory and non-trapping float-to-int conversions required, v128 SIMD optional behind the `simd: false` gate, the rest not used — with the compiler's documented SIMD floor and the Firefox/Safari/JSC legs stated as unmeasured; the measured per-engine support grid remains.)*
 
 Exit criteria:
 
@@ -944,16 +944,16 @@ Exit criteria:
   *(done — README and `demo/README.md` say "verified command-line tools"; the last "production" spellings were healed in the 2026-12-17 docs audit.)*
 - [ ] **Status section.** Keep the tested "works" and "does not exist yet" lists, and add the
   engine matrix, the performance tables and the size tables produced by CI.
-  *(partial — the tested works/does-not-exist lists, the safety contract and the bench tables generated from the committed lab record (`/bench`, the landing) are in; the published engine matrix remains.)*
+  *(partial — the tested works/does-not-exist lists, the safety contract, the bench tables generated from the committed lab record (`/bench`, the landing) and the /bench engine record (exercised engines plus the wasm feature surface, unmeasured legs stated as such) are in; the performance and size tables are the lab record's, and the measured per-engine support grid remains.)*
 - [ ] **Semantic versioning.** For the language, the library and the ABI between module and
   glue: what counts as breaking, how deprecation works, and how long old versions are fixed.
-  *(partial — per-unit `// version:` lines, the ABI bump-only-after-publication law and the diagnostics code-allocation policy are written; the language/library semver policy remains.)*
+  *(partial — per-unit `// version:` lines, the diagnostics code-allocation policy and the written policy are in: `spec/versions.md` carries the package semver rules, the ABI format-version law and the deprecation rules, with the support window still an owner decision; §10's API-stability diffing tooling remains.)*
 - [ ] **Language editions.** A mechanism for introducing corrections to the language without
   breaking existing code.
 - [ ] **Roadmap reconciliation.** State how this list relates to the existing roadmap (0.1
   language gaps, 0.2 compiling rho with rho).
 - [ ] **Definition of production-ready.** Written, measurable gates, proposed here:
-  *(partial — measurable status exists for the perf gate (lab record: mandel 1.08x, fir 2.33x, luma 1.14x, fnv 1.03x of Rust on V8, 2026-12-15) and the interop-outside-repo count is zero; the gates are not yet listed as met or not met in one place.)*
+  *(partial — the real list exists and runs: `spec/release-gates.md` names every gate's verifying command, `node tools/release-gate.mjs` executes them in order with PASS/FAIL per gate (red gates fail the run; red readiness records — fir over the 1.5x perf law on the committed record, the zero out-of-repo interop count, the unstarted boundary security review — are reported as the owner's calls), and `tools/release-gates.test.mjs` keeps the doc and the runner in lockstep. The gates that remain unmet are named there with their current numbers.)*
   - [ ] The interop path of section 2 is used by at least three projects outside this
     repository.
   - [ ] The kernel suite is within 1.5× of Rust on V8 and within a stated bound on the other
@@ -965,7 +965,7 @@ Exit criteria:
   - [ ] The versioning policy is published and enforced by the stability tooling.
 - [ ] **Release process.** Changelog discipline (exists), a checklist per release, and a
   policy for security reports.
-  *(partial — changelog discipline and `tools/publish.test.mjs` (five public packages packed and audited) are in; a per-release checklist and a security-report policy remain.)*
+  *(partial — changelog discipline, `tools/publish.test.mjs` (five public packages packed and audited) and the pre-release checklist are in: `.github/workflows/release.yml`'s header is the per-release checklist and now publishes all five public packages (the vite-plugin rode the pack gate but not the workflow — fixed), and `node tools/release-gate.mjs` is the runnable form of "make sure master is green"; a security-report policy remains.)*
 
 Exit criteria:
 

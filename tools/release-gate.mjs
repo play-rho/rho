@@ -1,0 +1,336 @@
+#!/usr/bin/env node
+/**
+ * The release-gate runner: every gate from spec/release-gates.md, in order,
+ * one PASS/FAIL line each.
+ *
+ * The gate list is the repository's definition of "production-ready before
+ * the publish button": the mechanics a release must clear, each naming its
+ * verifying command. The doc (spec/release-gates.md) and this script's GATES
+ * table are kept in lockstep by tools/release-gates.test.mjs — a gate added
+ * to one and not the other fails the suite.
+ *
+ * Two classes, and the difference matters:
+ * - GATE   — release mechanics. A red one means the tree is not shippable
+ *            and fails the run (nonzero exit).
+ * - RECORD — a readiness measure read from committed data (the perf law
+ *            against lab/results/baseline.json). A red record is the
+ *            owner's roadmap call (e.g. fir's re-take, todo wave-3 #1), so
+ *            it is reported loudly but does not fail the run.
+ *
+ * The script never publishes. The actual publish steps are the owner's
+ * (spec/release-gates.md, "The owner's steps"); no gate here touches the
+ * registry.
+ *
+ * Usage:
+ *   node tools/release-gate.mjs                 # every gate, in order
+ *   node tools/release-gate.mjs --fast          # everything but the slow gates
+ *   node tools/release-gate.mjs --only a,b      # the named gates only
+ *   node tools/release-gate.mjs --list          # the gate table, then exit
+ *
+ * Per-gate output is captured to a log file under the OS temp dir; the
+ * summary names the file, and a failed gate has its last lines printed.
+ */
+
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const ROOT = fileURLToPath(new URL("..", import.meta.url));
+
+/** The perf law of todo §12: the kernel suite within 1.5x of Rust on V8. */
+const PERF_LAW_RATIO = 1.5;
+
+/**
+ * The gates, in the order the runner executes them. `slow` gates are skipped
+ * by --fast; `record` gates are readiness measures that never fail the run.
+ * The command strings are verbatim what a developer types — the doc quotes
+ * them and the parity test pins the match, so neither side can drift.
+ */
+const GATES = [
+  {
+    id: "build",
+    title: "every package compiles; the site builds from repo data",
+    cmd: "pnpm build",
+    slow: false,
+    record: false,
+  },
+  {
+    id: "typecheck",
+    title: "every package's tsconfig accepts its sources (tsc --noEmit)",
+    cmd: "pnpm typecheck",
+    slow: false,
+    record: false,
+  },
+  {
+    id: "probes",
+    title: "one probe per language claim, all green through the real pipeline",
+    cmd: "node .probe/claimcheck.mjs",
+    slow: false,
+    record: false,
+    // claimcheck prints its tally and exits 0 even when a probe is red, so
+    // the gate reads the tally: RED must be 0 and GREEN must not be.
+    verify: (out) => {
+      const green = /GREEN=(\d+)/.exec(out);
+      const red = /RED=(\d+)/.exec(out);
+      if (!green || !red) return "the GREEN=/RED= tally is missing from the output";
+      if (Number(red[1]) !== 0) return `${red[1]} probe(s) red — see the RED LIST in the log`;
+      if (Number(green[1]) === 0) return "no probes ran (GREEN=0)";
+      return undefined;
+    },
+  },
+  {
+    id: "metadata",
+    title: "release metadata law: versions, licenses, files whitelists, workspace:^",
+    cmd: "node --test tools/versions.test.mjs",
+    slow: false,
+    record: false,
+  },
+  {
+    id: "bench-programs",
+    title: "every benchmark program in examples/bench compiles, runs, and leaves zero live objects",
+    cmd: "node bench/run.mjs",
+    slow: false,
+    record: false,
+  },
+  {
+    id: "suite",
+    title: "the whole test corpus: compiler, CLI, LSP, playground, vite plugin, std, examples, README blocks, demo tools, reliability contracts (browser legs included when a Chrome is present)",
+    cmd: "pnpm test",
+    slow: true,
+    record: false,
+  },
+  {
+    id: "pack",
+    title: "the five public packages pack and audit clean; a tarball install serves the shipped std",
+    cmd: "node --test tools/publish.test.mjs",
+    slow: true,
+    record: false,
+  },
+  {
+    id: "consumer",
+    title: "packed rho libraries through tsc --strict and a bare-prefix install",
+    cmd: "node --test tools/libpack.test.mjs",
+    slow: true,
+    record: false,
+  },
+  {
+    id: "site",
+    title: "the website builds from live data; stale or malformed bench data fails the build",
+    cmd: "pnpm --filter @play-rho/site build",
+    slow: true,
+    record: false,
+  },
+  {
+    id: "fuzz",
+    title: "seeded compiler fuzz plus the formatter invariants (fmt idempotence, never lose a comment)",
+    cmd: "node .probe/fuzz.mjs --quiet",
+    slow: true,
+    record: false,
+  },
+  {
+    id: "perf-record",
+    title: "the committed lab record against the 1.5x-of-Rust law (todo §12)",
+    cmd: "(computed from lab/results/baseline.json)",
+    slow: false,
+    record: true,
+  },
+];
+
+/** ---------- perf-record: the one computed record ---------- */
+
+/**
+ * Read the committed lab record and judge every kernel against the perf
+ * law. Returns { lines, reds }: one line per kernel and the red ids. A
+ * missing or malformed record is itself a red — the law needs its record.
+ */
+function perfRecord() {
+  const lines = [];
+  const reds = [];
+  let raw;
+  try {
+    raw = readFileSync(join(ROOT, "lab", "results", "baseline.json"), "utf8");
+  } catch {
+    return {
+      lines: ["record: lab/results/baseline.json is missing — run `pnpm bench` on a quiet machine"],
+      reds: ["perf-record"],
+    };
+  }
+  let baseline;
+  try {
+    baseline = JSON.parse(raw);
+  } catch (e) {
+    return {
+      lines: [`record: lab/results/baseline.json does not parse (${e.message})`],
+      reds: ["perf-record"],
+    };
+  }
+  const kernels = baseline?.kernels ?? {};
+  const names = Object.keys(kernels);
+  if (names.length === 0) {
+    return {
+      lines: ["record: lab/results/baseline.json carries no kernels"],
+      reds: ["perf-record"],
+    };
+  }
+  lines.push(`record: lab/results/baseline.json, measured ${baseline.date} — the law is <= ${PERF_LAW_RATIO}x of Rust on V8`);
+  for (const name of names) {
+    const k = kernels[name];
+    const ratio =
+      typeof k.ratio_rust === "number"
+        ? k.ratio_rust
+        : typeof k.rho_ms === "number" && typeof k.rust_ms === "number" && k.rust_ms > 0
+          ? k.rho_ms / k.rust_ms
+          : undefined;
+    if (ratio === undefined) {
+      lines.push(`  ${name}: no rho/rust timing pair recorded`);
+      reds.push(`perf-record:${name}`);
+      continue;
+    }
+    if (ratio <= PERF_LAW_RATIO) {
+      lines.push(`  ${name}: ${ratio.toFixed(2)}x of Rust — PASS`);
+    } else {
+      lines.push(
+        `  ${name}: ${ratio.toFixed(2)}x of Rust — RED (> ${PERF_LAW_RATIO.toFixed(2)}x; ` +
+          "a language-performance call, todo wave-3 #1 — not a release-mechanics failure)",
+      );
+      reds.push(`perf-record:${name}`);
+    }
+  }
+  return { lines, reds };
+}
+
+/** ---------- the runner ---------- */
+
+function parseArgs(argv) {
+  const opts = { fast: false, only: undefined, list: false };
+  for (let i = 0; i < argv.length; i++) {
+    if (argv[i] === "--fast") opts.fast = true;
+    else if (argv[i] === "--list") opts.list = true;
+    else if (argv[i] === "--only") {
+      opts.only = (argv[i + 1] ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+      i++;
+    } else {
+      console.error(`release-gate: unknown argument '${argv[i]}'`);
+      process.exit(2);
+    }
+  }
+  return opts;
+}
+
+function main() {
+  const opts = parseArgs(process.argv.slice(2));
+
+  if (opts.only) {
+    const known = new Set(GATES.map((g) => g.id));
+    const unknown = opts.only.filter((id) => !known.has(id));
+    if (unknown.length > 0) {
+      console.error(`release-gate: unknown gate(s): ${unknown.join(", ")}`);
+      console.error(`known gates: ${[...known].join(", ")}`);
+      process.exit(2);
+    }
+  }
+
+  if (opts.list) {
+    console.log("id\tclass\tcommand\ttitle");
+    for (const g of GATES) {
+      const cls = g.record ? "record" : g.slow ? "gate (slow)" : "gate";
+      console.log(`${g.id}\t${cls}\t${g.cmd}\t${g.title}`);
+    }
+    return;
+  }
+
+  let gates = GATES;
+  if (opts.fast) gates = gates.filter((g) => !g.slow || g.record);
+  if (opts.only) gates = gates.filter((g) => opts.only.includes(g.id));
+
+  const work = mkdtempSync(join(tmpdir(), "rho-release-gate-"));
+  const results = [];
+  const t0 = Date.now();
+
+  console.log(`release-gate: ${gates.length} gate(s) over ${GATES.length} defined; logs in ${work}\n`);
+
+  for (const gate of gates) {
+    const started = Date.now();
+    process.stdout.write(`  ${gate.id.padEnd(12)} ... `);
+    let outcome;
+    let logPath = "";
+    if (gate.id === "perf-record") {
+      const { lines, reds } = perfRecord();
+      outcome = {
+        status: reds.length === 0 ? "PASS" : "RED",
+        detail: lines.join("\n"),
+        note: reds.length === 0 ? undefined : `${reds.length} red record(s) — the owner's call`,
+      };
+    } else {
+      const logFile = join(work, `${gate.id}.log`);
+      const run = spawnSync(gate.cmd, {
+        cwd: ROOT,
+        shell: true,
+        encoding: "utf8",
+        maxBuffer: 256 * 1024 * 1024,
+        env: { ...process.env, RHO_RELEASE_GATE: "1" },
+      });
+      const out = `${run.stdout ?? ""}${run.stderr ?? ""}`;
+      writeFileSync(logFile, out);
+      logPath = logFile;
+      if (run.status !== 0) {
+        outcome = { status: "FAIL", detail: tail(out), note: `exit ${run.status}` };
+      } else if (gate.verify) {
+        const problem = gate.verify(out);
+        outcome = problem
+          ? { status: "FAIL", detail: tail(out), note: problem }
+          : { status: "PASS", detail: undefined };
+      } else {
+        outcome = { status: "PASS", detail: undefined };
+      }
+    }
+    const secs = ((Date.now() - started) / 1000).toFixed(1);
+    results.push({ gate, outcome, secs, logPath });
+    console.log(`${outcome.status} (${secs}s)`);
+    if (outcome.status === "RED") {
+      for (const line of outcome.detail.split("\n")) console.log(`    ${line}`);
+    } else if (outcome.status === "FAIL") {
+      console.log(`    ${outcome.note ?? ""}`);
+      if (outcome.detail) {
+        for (const line of outcome.detail.split("\n")) console.log(`    ${line}`);
+      }
+    }
+  }
+
+  // The summary: gates first (exit-blocking), then records (reported).
+  const failed = results.filter((r) => r.outcome.status === "FAIL");
+  const redRecords = results.filter((r) => r.outcome.status === "RED");
+  const passed = results.filter((r) => r.outcome.status === "PASS");
+
+  console.log("\nrelease-gate summary");
+  for (const r of results) {
+    const mark = r.outcome.status === "PASS" ? "PASS" : r.outcome.status === "RED" ? "RED " : "FAIL";
+    console.log(`  [${mark}] ${r.gate.id.padEnd(12)} ${r.gate.record ? "record" : "gate  "} ${r.secs.padStart(6)}s  ${r.gate.title}`);
+  }
+  console.log(`\n  ${passed.length} pass, ${failed.length} failed gate(s), ${redRecords.length} red record(s); ${((Date.now() - t0) / 1000).toFixed(0)}s total`);
+  if (failed.length > 0) {
+    console.log("\n  failed gates (a red gate means the tree is not shippable):");
+    for (const r of failed) console.log(`    - ${r.gate.id}: ${r.outcome.note ?? "see log"}${r.logPath ? ` — log ${r.logPath}` : ""}`);
+  }
+  if (redRecords.length > 0) {
+    console.log("\n  red records (measures, not mechanics — the owner's call, reported not blocking):");
+    for (const r of redRecords) console.log(`    - ${r.gate.id}: see the record lines above`);
+  }
+  // The logs stay: a failed gate's full output is the release engineer's
+  // next read, and the OS clears the temp dir on its own schedule.
+  console.log(`\n  per-gate logs kept in ${work}`);
+  console.log("\n  the publish steps themselves are the owner's; this script never runs them (spec/release-gates.md).");
+
+  process.exit(failed.length === 0 ? 0 : 1);
+}
+
+/** The last lines of a gate log, for the failure report. */
+function tail(out, lines = 30) {
+  const all = out.split("\n").filter((l) => l.length > 0);
+  const slice = all.slice(-lines);
+  return slice.length < all.length ? `[... ${all.length - slice.length} earlier lines in the log]\n${slice.join("\n")}` : slice.join("\n");
+}
+
+main();
