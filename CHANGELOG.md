@@ -7,6 +7,52 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- **bench page: rho vs JavaScript, live, in your browser** — the benchmarks
+  page grows the measurement the lab table cannot make: the visitor's own
+  machine. The lab's four kernels (mandel, fir, luma, fnv) compile in the
+  browser from the very sources `pnpm bench` measures (prepare.mjs embeds
+  `lab/kernels/*.rho` byte for byte at both the DEFAULT and SMALL sizes,
+  rewritten by the lab's own `applySmallSizes`) and run in a worker — never
+  the page thread — against hand-written JavaScript twins written to the
+  same algorithmic shape (same loop bodies, same 32-bit LCG, same typed-array
+  layout, same op order), so the rho ÷ JS ratio measures the two language
+  implementations, not algorithmic cleverness. The methodology is designed
+  and documented on the page itself, bilingually: a correctness gate before
+  any timing (every implementation must reproduce the lab's recorded
+  checksums exactly — small size at the gate, again on every timed run, so
+  a red row never carries a number), one untimed warm-up (JIT settle; the
+  rho side's first call absorbs its memory growth), then up to nine timed
+  runs per implementation reporting MEDIAN and p25–p75 quartiles — never
+  the mean, because a GC pause is a real event, not an outlier to average
+  away — each run regenerating its inputs and consuming its checksum so no
+  dead-code elimination can erase the work; per-implementation time budgets
+  and a hard overall deadline with a Cancel button that terminates the
+  worker, so a slow phone stays responsive. The SIMD condition is
+  selectable and honest: a real capability probe (the compiler's v128
+  validation, now exported through the site's compiler.js bundle) drives a
+  three-state variant radio — scalar only, SIMD only, or both side by side
+  — and a browser without wasm SIMD gets a disabled radio set, a plain
+  "not supported" note, and the scalar run alone; `fir` carries the SIMD
+  variant (`lab/kernels/fir-simd.rho`, a live-bench companion outside the
+  lab registry: four outputs per step at the scalar order per lane, so its
+  checksum is bit-identical to the scalar's — the page measures it honestly,
+  and today it does not beat rho's scalar loop), while mandel, luma and fnv
+  say, per kernel, why no variant exists under the std/simd surface (f64
+  iteration; per-lane shifts and byte shuffles the surface does not carry;
+  a serial dependency chain). Bulk memory, part of rho's required output
+  surface, is probed and reported as detected but deliberately has no
+  toggle. The live table quotes exactly one lab number — the lab's own
+  rho ÷ JS ratio in its own reference column — and blends nothing: the
+  absolute times are labelled as the visitor's machine's, next to (never
+  inside) the lab tables. `?selftest=1` drives the whole protocol at the
+  SMALL sizes in a headless browser and the site tests assert every row
+  gates and times; the Node suite additionally pins the generated live
+  block (sources, sizes, checksum pins, ratios), the twins' small goldens,
+  the embedded rho sources through the real compiler, and the worker
+  protocol itself (gate-first ordering, medians, ratios, and the
+  refuse-to-time-on-a-corrupt-pin law) through the same `runLiveBench` path
+  the browser runs. site 124/1 — the one red is this entry's zh-parity
+  pin, awaiting the lead's mirror per the lanes-don't-touch-zh law.
 - **spec: the data-layout trio is designed** — the three buffers-and-layout
   types now carry their laws in the spec's §2: `value struct` (a leading
   modifier on today's struct; every field non-heap, checked at the

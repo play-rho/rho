@@ -6,11 +6,19 @@
  * Every table cell comes from that data, and every table carries the
  * measurement's date; the numbers have no language, the headers and the
  * notes translate through the page's copy layer.
+ *
+ * The page also carries the live section — "rho vs JavaScript, in your
+ * browser" — whose engine (mountBenchLive) compiles the lab's kernels in
+ * the visitor's browser and times them in a worker against the JavaScript
+ * twins. bench.json's `live` block carries that section's data: the rho
+ * sources, the parameter sets and the checksum pins the gate holds every
+ * run to.
  */
 
 import benchData from "../data/generated/bench.json";
 import { PageFrame, usePageEngine } from "../page-frame";
 import { BENCH_COPY } from "../../src/assets/bench-copy";
+import { mountBenchLive } from "../../src/assets/live-bench";
 import { registerCopy, registerPageTitle } from "../../src/assets/i18n";
 
 // Registered at module scope so the prerendered chrome (topbar, footer,
@@ -33,6 +41,7 @@ export default function Bench() {
   usePageEngine(() => {
     registerCopy(BENCH_COPY);
     registerPageTitle("lab.title");
+    mountBenchLive(benchData.live);
   });
   return <PageFrame page="bench" body={benchData} />;
 }

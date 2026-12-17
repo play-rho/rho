@@ -53,7 +53,7 @@ import { generateApiDoc, generateBuiltinsDoc } from "@play-rho/cli/doc";
 import { generateModuleDeclarations } from "@play-rho/vite-plugin";
 import { highlightToHtml } from "@play-rho/playground";
 import { listExamples } from "../../tools/examples.mjs";
-import { KERNELS as LAB_KERNELS } from "../../lab/common.mjs";
+import { KERNELS as LAB_KERNELS, applySmallSizes, readRhoKernel } from "../../lab/common.mjs";
 import { API_COPY } from "./src/assets/api-copy.ts";
 import { BENCH_COPY } from "./src/assets/bench-copy.ts";
 import { STD_COPY } from "./src/assets/std-copy.ts";
@@ -1403,8 +1403,63 @@ function loadBenchResults() {
         throw stale(`missing a usable '${field}' for '${kernel.name}'`);
       }
     }
+    // The live bench's correctness gate pins these (the checksum every
+    // implementation must reproduce at each size), so a record without them
+    // is as unusable as one without times.
+    for (const field of [["checksums", "default"], ["checksums", "small"]]) {
+      const value = entry[field[0]]?.[field[1]];
+      if (typeof value !== "string" || !/^-?\d+$/.test(value)) {
+        throw stale(`missing a usable '${field[0]}.${field[1]}' checksum for '${kernel.name}'`);
+      }
+    }
   }
   return baseline;
+}
+
+/**
+ * The live bench's data (the /bench page's "rho vs JavaScript, in your
+ * browser" section): the lab's four kernels, each carrying the rho sources
+ * the visitor's browser compiles — the lab's own kernel files, verbatim at
+ * the default sizes and rewritten to the SMALL set by the lab's own
+ * applySmallSizes, so what runs in a visitor's worker is byte-for-byte what
+ * `pnpm bench` measures — plus the parameter sets, the lab's recorded
+ * checksums (the live correctness gate's pins), and the lab's rho ÷ JS
+ * ratio (the live table's reference column). `fir` additionally carries the
+ * SIMD variant (lab/kernels/fir-simd.rho, a live-bench companion outside
+ * the lab registry); the kernels without a variant carry `simd: false` and
+ * the page states why, per kernel, in its own copy layer.
+ */
+function benchLivePayload(baseline) {
+  const simdKernels = new Set(["fir"]);
+  return {
+    kernels: LAB_KERNELS.map((kernel) => {
+      const scalarSource = readRhoKernel(kernel.name);
+      const recorded = baseline.kernels[kernel.name];
+      const entry = {
+        name: kernel.name,
+        params: kernel.params,
+        default: kernel.defaults,
+        small: kernel.small,
+        sizeKeys: kernel.sizeKeys,
+        checksumDefault: recorded.checksums.default,
+        checksumSmall: recorded.checksums.small,
+        ratioJsLab: recorded.ratio_js,
+        simd: simdKernels.has(kernel.name),
+        sources: {
+          default: scalarSource,
+          small: applySmallSizes(scalarSource, kernel),
+        },
+      };
+      if (entry.simd) {
+        const simdSource = readRhoKernel(`${kernel.name}-simd`);
+        entry.simdSources = {
+          default: simdSource,
+          small: applySmallSizes(simdSource, kernel),
+        };
+      }
+      return entry;
+    }),
+  };
 }
 
 /**
@@ -1463,6 +1518,36 @@ function benchStartupRow(kernel, entry) {
     `<td class="num">${String(entry.memory_growth_pages)}</td>` +
     `</tr>`
   );
+}
+
+/**
+ * The live bench table's idle rows, prerendered so the section renders (and
+ * the tests can pin it) without JavaScript: one row per kernel in the
+ * registry order, plus the SIMD row for the kernels that carry a variant
+ * (fir). The measurement cells stay empty until a visitor's run fills them;
+ * the lab-reference cell carries the lab's own rho ÷ JS ratio — a number
+ * from the committed results, quoted, never blended with the live times.
+ * The row labels and statuses carry copy keys, so the language switch
+ * translates them like every other chrome around the numbers.
+ */
+function benchLiveRows(baseline) {
+  const simdKernels = new Set(["fir"]);
+  const ratio = (value) => `${Number(value).toFixed(2)}×`;
+  const row = (kernel, variant) =>
+    `<tr data-live-kernel="${kernel.name}" data-live-variant="${variant}"` +
+    (variant === "simd" ? ` class="live-simd-row"` : "") +
+    `>` +
+    `<th scope="row">${kernel.name}</th>` +
+    `<td data-i18n="live.variant.${variant}">${esc(BENCH_COPY.en[`live.variant.${variant}`])}</td>` +
+    `<td class="num" data-field="rho">—</td>` +
+    `<td class="num" data-field="js">—</td>` +
+    `<td class="num" data-field="ratio">—</td>` +
+    `<td class="num" data-field="lab">${ratio(baseline.kernels[kernel.name].ratio_js)}</td>` +
+    `<td class="live-status" data-field="status" data-i18n="live.status.idle">${esc(BENCH_COPY.en["live.status.idle"])}</td>` +
+    `</tr>`;
+  return LAB_KERNELS.flatMap((kernel) =>
+    simdKernels.has(kernel.name) ? [row(kernel, "scalar"), row(kernel, "simd")] : [row(kernel, "scalar")],
+  ).join("\n");
 }
 
 /** The /bench page's machine record: one dt/dd pair per recorded field. */
@@ -1604,6 +1689,7 @@ function benchEngineRows() {
     "<!-- @bench-engines -->",
     "<!-- @bench-engine-rows -->",
     "<!-- @bench-startup-rows -->",
+    "<!-- @bench-live-rows -->",
   ]) {
     if (!data.body.includes(marker)) {
       throw new Error(`the bench page lost its ${marker} marker`);
@@ -1622,7 +1708,8 @@ function benchEngineRows() {
     .replace(
       "<!-- @bench-startup-rows -->",
       LAB_KERNELS.map((kernel) => benchStartupRow(kernel, baseline.kernels[kernel.name])).join("\n"),
-    );
+    )
+    .replace("<!-- @bench-live-rows -->", benchLiveRows(baseline));
   if (body.includes("<!-- @bench-")) {
     throw new Error("the bench page still carries an unexpanded @bench marker");
   }
@@ -1653,6 +1740,11 @@ function benchEngineRows() {
         exercised: exercisedEngines(baseline),
         statuses: [...new Set(ENGINE_FEATURE_ROWS.map(([, status]) => status))],
       },
+      // The live bench's data: the rho sources, sizes, checksum pins and lab
+      // ratios the /bench page's "in your browser" section runs on (see
+      // benchLivePayload). The page's engine compiles these sources in the
+      // visitor's browser and gates every timing on the recorded checksums.
+      live: benchLivePayload(baseline),
     })}\n`,
   );
 }
