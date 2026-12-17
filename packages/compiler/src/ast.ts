@@ -475,6 +475,7 @@ export type Expr =
   | CallExpr
   | FieldExpr
   | IndexExpr
+  | SliceExpr
   | TryExpr
   | CastExpr
   | StructLitExpr
@@ -589,6 +590,26 @@ export interface IndexExpr {
   kind: "IndexExpr";
   object: Expr;
   index: Expr;
+  span: Span;
+}
+
+/**
+ * A slice view: `xs[start..end]`. Sugar over the receiver's borrowing window
+ * — for an `Array[T]` binding it is a `Slice[T]` (a `Bytes` binding yields
+ * `Slice[byte]`), at no allocation: the view is three scalar words (owner,
+ * start, len) copied out of the source. Both bounds are required and
+ * evaluated once; the range is checked at runtime (`0 <= start <= end <=`
+ * the source's length) and out-of-range TRAPS with the element access's
+ * kind-1 record — never clamps. The checker refuses every source but a
+ * named binding of `Array[T]`, `Bytes` or `Slice[T]` (the view needs an
+ * owner whose scope contains the slice's — slicing a binding of
+ * `Array`/`Bytes` moves it, the move law).
+ */
+export interface SliceExpr {
+  kind: "SliceExpr";
+  object: Expr;
+  start: Expr;
+  end: Expr;
   span: Span;
 }
 

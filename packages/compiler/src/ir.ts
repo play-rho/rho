@@ -269,7 +269,22 @@ export type IrInstr =
       payloadWasm: WasmVal;
     }
   /** Copy a non-heap local (plain value copy). */
-  | { k: "loadLocal"; dst: number; src: number; wasm: WasmVal }
+  | {
+      k: "loadLocal";
+      dst: number;
+      src: number;
+      wasm: WasmVal;
+      /**
+       * A BORROWED read: the word is copied out without RC effect — no dup
+       * of the source slot, no transfer, the source keeps its reference and
+       * the destination is an untracked scalar. Exactly one site produces
+       * this shape: a slice creation's owner word (`xs[a..b]` over an
+       * `Array`/`Bytes` binding — the view borrows the binding's reference,
+       * which rc-insert still drops exactly once at the binding's scope
+       * end). Everywhere else a heap slot's reads stay `dup` discipline.
+       */
+      borrow?: true;
+    }
   /**
    * Assemble a value struct (an inline group of scalar locals) from one
    * scalar temp per member: the struct literal's lowering — the allocation

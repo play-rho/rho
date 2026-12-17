@@ -1662,7 +1662,7 @@ fn main() -> i32 {
               Inside a block each family holds one code, allocated contiguously: the next new
               family takes the next unallocated number in its block, and numbers are never reused
               or skipped, so a block stays gap-free. The checker block is fully allocated through
-              <code>E0215</code>, and the next checker family takes the next number after the
+              <code>E0216</code>, and the next checker family takes the next number after the
               highest allocated one.
             </li>
             <li>
@@ -1840,6 +1840,12 @@ fn main() -> i32 {
                   <td>type checker</td>
                   <td>fixed-array indexing</td>
                   <td>a fixed array indexed by anything but a compile-time integer literal in <code>0..N</code>: an out-of-range literal (the check is a compile-time law — there is no runtime bounds check behind the store and so no trap to recover from) or a non-literal index (a fixed array has no runtime indexing; the message names <code>for v in arr</code> and <code>arr.toArray()</code> as the carriers for iteration and computed positions) — on reads and element writes alike</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>E0216</code></th>
+                  <td>type checker</td>
+                  <td>slice laws</td>
+                  <td>a slice view used where its borrowing three-i32 representation cannot travel — a function's return type, a closure capture or method value, a <code>dyn Trait</code> box, an <code>Array</code>/<code>Map</code>/<code>Set</code> element or key, an enum payload (Option/Result included), a <code>weak[T]</code> inner, a struct or tuple field, <code>Slice[T]</code> as a slice element (no creator), the <code>pub fn</code> export or <code>extern</code> boundary, a literal — or a view whose owner cannot protect it: sliced from anything but an <code>Array[T]</code>/<code>Bytes</code> binding or another slice (the message names the owning-snapshot workaround), created inside a loop over a binding declared outside it (the next iteration would read a moved binding), or assigned into a binding whose scope is shallower than the owner's (the outlives law — the view would dangle after the owner's drop)</td>
                 </tr>
                 <tr>
                   <th scope="row"><code>E0900</code></th>

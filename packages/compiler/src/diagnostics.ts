@@ -248,6 +248,15 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
       "fixed-array index 3 is out of range for '[i32; 3]': valid indexes are 0..2, and the check is a compile-time law (E0215) — there is no runtime trap to recover from",
   },
   {
+    code: "E0216",
+    phase: "type checker",
+    family: "slice laws",
+    summary:
+      "a slice view `Slice[T]` used where its borrowing three-i32 representation cannot travel, or a view whose owner cannot protect it: as a function's return type (a callee's owner dies at return — the view would dangle), as a closure capture or method value (the env object may outlive the owner's scope), as a `dyn Trait` box, an `Array`/`Map`/`Set` element or key, an enum payload (Option/Result included), a `weak[T]` inner, a struct field, the `pub fn` export or `extern` boundary, or `Slice[T]` itself as a slice element (no creator); also a view taken of anything but an `Array[T]`/`Bytes` binding or another slice (a call result or field path has no binding whose scope the view can live inside), a view created inside a loop over a binding declared outside it (the next iteration reads a moved binding), an assignment of a view into a binding whose scope is shallower than the owner's (the outlives law), and literal construction (`Slice[i32] { ... }` — a slice is built by slicing)",
+    example:
+      "cannot return 'Slice[i32]': a slice is a borrowing three-i32 view that never lives on the heap and a function result outlives the callee's frame — the owner the view borrows dies at return, so a returned view would dangle; return the array and slice at the call site",
+  },
+  {
     code: "E0900",
     phase: "emit",
     family: "RC balance tripwire",

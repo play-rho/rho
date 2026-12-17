@@ -1684,6 +1684,27 @@ class Parser {
       // all chain.
       if (this.at("LBracket")) {
         this.advance();
+        // Slicing: `xs[start..end]` — a DotDot inside the brackets makes the
+        // postfix a range view. The designed surface spells BOTH bounds; the
+        // open forms (`xs[..end]`, `xs[start..]`, `xs[..]`) are not part of
+        // it, so each is a pointed syntax error naming the one legal shape.
+        if (this.at("DotDot") || this.at("DotDotEq")) {
+          const opTok = this.advance();
+          this.error(
+            opTok.kind === "DotDotEq"
+              ? "a slice takes exactly two bounds — write 'xs[start..end]' (exclusive end); open bounds are not part of the slice surface"
+              : "a slice takes exactly two bounds — write 'xs[start..end]'; open bounds ('xs[..end]', 'xs[start..]', 'xs[..]') are not part of the slice surface",
+            opTok.span,
+          );
+          let depth = 1;
+          while (depth > 0 && !this.atEof()) {
+            const kind = this.advance().kind;
+            if (kind === "LBracket") depth++;
+            if (kind === "RBracket") depth--;
+          }
+          expr = { kind: "ErrorExpr", span: this.prev().span };
+          continue;
+        }
         const index = this.parseExpr(true);
         // A comma inside the brackets is one thing only: a leftover explicit
         // type-argument list (`map_new[i32, i32](k, v)`). Indexing takes a
@@ -1700,6 +1721,50 @@ class Parser {
             if (kind === "RBracket") depth--;
           }
           expr = { kind: "ErrorExpr", span: this.prev().span };
+          continue;
+        }
+        // `xs[a..b]`: the DotDot after the first bound turns the postfix into
+        // a slice. `..=` has no meaning here (the bounds law is a runtime
+        // trap, not a pattern range), so it is refused with the same pointed
+        // message as the open forms. A missing end bound after the `..`
+        // reports through the same message instead of a bare "expected
+        // expression", so every malformed range names the designed surface.
+        if (this.at("DotDot") || this.at("DotDotEq")) {
+          const opTok = this.advance();
+          // `..=` has no slice reading (the bounds law is a runtime trap on
+          // an exclusive end, not a pattern range), so it refuses here too.
+          if (opTok.kind === "DotDotEq" || this.at("RBracket") || this.at("DotDot") || this.at("DotDotEq")) {
+            this.error(
+              opTok.kind === "DotDotEq"
+                ? "a slice takes exactly two bounds — write 'xs[start..end]' (the end is always exclusive); '..=' belongs to range patterns, not slices"
+                : "a slice takes exactly two bounds — write 'xs[start..end]'; open bounds ('xs[..end]', 'xs[start..]', 'xs[..]') are not part of the slice surface",
+              opTok.span,
+            );
+            let depth = 1;
+            while (depth > 0 && !this.atEof()) {
+              const kind = this.advance().kind;
+              if (kind === "LBracket") depth++;
+              if (kind === "RBracket") depth--;
+            }
+            expr = { kind: "ErrorExpr", span: this.prev().span };
+            continue;
+          }
+          const end = this.parseExpr(true);
+          const rBracket = this.expect("RBracket", "']' after the slice's end bound");
+          expr = {
+            kind: "SliceExpr",
+            object: expr,
+            start: index,
+            end,
+            span: mergeSpans(expr.span, rBracket?.span ?? this.prev().span),
+          };
+          steps++;
+          this.depth++;
+          if (this.depth > Parser.MAX_NESTING_DEPTH) {
+            this.reportDepthOverflow(expr.span);
+            this.synchronizeDepthOverflow();
+            break;
+          }
           continue;
         }
         const rBracket = this.expect("RBracket", "']' after the index");

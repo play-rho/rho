@@ -67,15 +67,17 @@ describe("diagnostics numbering law", () => {
     }
   });
 
-  it("the next new family takes the documented next code: W0203 for warnings, E0216 for the checker", () => {
+  it("the next new family takes the documented next code: W0203 for warnings, E0217 for the checker", () => {
     // The first free slot of a block IS its documented next code; the pin
     // holds that order against accidental renumbering. W0202 went to the
     // deprecation lint (the legacy bare constructor builtins), so the
     // warning block's next family takes W0203; E0213 went to the
     // build-feature-gates family (the simd-off surface rejection), E0214
     // to the value-type placements family (the value-struct lane's refusal
-    // set) and E0215 to the fixed-array indexing family (the compile-time
-    // index law), so the checker block's next family takes E0216.
+    // set), E0215 to the fixed-array indexing family (the compile-time
+    // index law) and E0216 to the slice laws family (the view's placement
+    // and outlives refusals), so the checker block's next family takes
+    // E0217.
     const firstFree = (letter: string, block: string): string => {
       const used = new Set(
         DIAGNOSTIC_CODES.filter((row) => row.code.startsWith(block)).map((row) =>
@@ -89,7 +91,7 @@ describe("diagnostics numbering law", () => {
     const next = [firstFree("W", "W02"), firstFree("E", "E02")];
     assert.deepEqual(
       next,
-      ["W0203", "E0216"],
+      ["W0203", "E0217"],
       "the documented next-code order must match the first free slot of each block",
     );
   });

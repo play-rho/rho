@@ -262,6 +262,69 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   §2 carries the LANDED laws (zh twin mirrored), the Diagnostics table
   gains E0215 in both twins, and the zh site page's diagnostics table
   catches up on the E0213/E0214 rows it was missing.
+- **slices land** — `xs[start..end]` is a borrowing view over an
+  `Array[T]` or `Bytes` region, built exactly like the trio's other two
+  shapes: the type system interns every `Slice[T]` (`Bytes` slices at
+  `Slice[byte]`) as an anonymous value struct with the three view words
+  (owner, start, len), so the shared group machinery carries the whole
+  representation — one wasm local per word, the parameter ABI flattened
+  to three `i32`s, plain member copies for assignment and argument
+  passing, the emitter's slot expansion; a view is never a heap object,
+  so the RC pass and the leak counter see nothing new. The surface is
+  the minimum the representation supports: creation, `len()` (the view's
+  own word, a group read — no call), element access `s[i]` / `s[i] = v`,
+  re-slicing `s[a..b]`, `for v in s` and `for i, v in s` on the ordinary
+  index loop, and `getUnchecked`/`setUnchecked` (they skip the view's own
+  check and nothing else). The source law: only a named binding of
+  `Array[T]`/`Bytes`/`Slice[T]` can be sliced — a call result or field
+  path has no owner whose scope protects the view, and captured or boxed
+  bindings refuse with the owning-snapshot workaround (`let snap = xs;`).
+  Slicing a binding moves it: the name is silenced for every later use
+  (the moved machinery reused, the message naming the slice law and the
+  re-slice spelling as the way back) while the binding keeps its owned
+  reference until scope end — rc-insert still sees an ordinary owned
+  slot dropped exactly once, so the balance checker and the leak check
+  change nothing; the owner word rides a new `loadLocal borrow` (no dup,
+  no transfer — the one IR addition), and element calls carry
+  `borrowRecv` over the existing `*_unchecked` helpers (a heap element's
+  read dups into the fresh owning reference, exactly like `a[i]`). The
+  outlives law records each view's ROOT owner scope and fires where a
+  view is assigned into a shallower scope (`let t: Slice[i32];` outside a
+  block, `t = xs[a..b];` inside it would dangle after the owner's drop —
+  E0216), while lets, call arguments and parameters never refuse (the
+  caller's owner outlives the call by construction); the loop rule
+  refuses a fresh view of an outer binding (the kernel idiom — one root
+  slice before the loop, slice-of-slice per row — is the named
+  workaround). Bounds trap, never clamp: creation requires
+  `0 <= start <= end <= len` (all four compares signed, the empty range
+  legal), the kind-1 record carrying (index = start, length = the
+  source's length, the site's offset); element access runs the view's
+  own check (`0 <= i < s.len`, the same record) then reads or writes
+  through `(owner, start + i)` — byte views ride the bytes helpers,
+  whose header shape both carriers share. Views read live memory (growth
+  transparent to the owner; the window itself is fixed at creation), and
+  writes need no `mut`. Refusals are family E0216, the trio's third
+  code: returns (closures, methods, trait requirements included),
+  closure captures and method values, `dyn` boxes, collection elements,
+  enum payloads, `weak[T]` inners, struct and tuple fields, slices of
+  slices (no creator), the export/extern boundary, and literal
+  construction — the value-struct refusal sites dispatch a slice to its
+  own family, so every shared carrier refuses once in the view's voice;
+  the grammar spells both bounds only (`xs[..end]`, `xs[start..]`,
+  `xs[..]`, `..=` are pointed E0100s naming the one legal shape).
+  `Slice[T]` is spellable in annotations and generic bodies (structural
+  inference binds T per instantiation). Pinned by 32 compiler tests (runs,
+  every refusal, the trap records with their exact index/length, the
+  formatter's round-trip and its never-lose-a-comment law), the
+  claimcheck probe `slices/view-no-alloc-outlives` (zero allocation
+  shapes, zero live objects, the three dangling shapes refused through
+  the real pipeline), and example 75-slices; LSP hover prints `Slice[T]`,
+  method completion offers exactly the view's three methods with the
+  element substituted, and the type completion offers `Slice` with its
+  bracket snippet; spec §2 flips the subsection to LANDED (zh twin
+  mirrored 1:1, heading hash re-pinned at 42=42), the Diagnostics table
+  gains E0216 in both twins, the site spec pages name the new code, and
+  the gallery grows the showcase card.
 - **The language server learns the struct-update surface and the impl
   interior** — struct-literal field completions offer exactly the
   struct's not-yet-provided fields (types in the detail line, doc

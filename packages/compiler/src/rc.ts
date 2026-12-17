@@ -1156,6 +1156,16 @@ class RcInserter {
         }
 
         case "loadLocal": {
+          // A borrowed read (the slice view's owner word): the word is
+          // copied out without RC effect — no dup, no transfer. The source
+          // slot keeps its reference (dropped exactly once at its scope
+          // end, so the object cannot die under the view), and the
+          // destination is an untracked non-heap scalar temp.
+          if (instr.borrow === true) {
+            this.initSlot(instr.dst, out, state, "owned");
+            out.push(instr);
+            break;
+          }
           if (this.isHeapSlot(instr.src)) {
             // Borrowed-receiver selection: a read of a heap local feeding a
             // collection builtin becomes ONE borrowed call when the state
@@ -1766,7 +1776,10 @@ class RcVerifier {
         }
 
         case "loadLocal": {
-          if (this.isHeapSlot(instr.src)) {
+          // A borrowed load is the slice view's owner word: the read
+          // deliberately carries no dup (see the inserter's borrow case),
+          // and the source slot's state is untouched.
+          if (this.isHeapSlot(instr.src) && instr.borrow !== true) {
             this.error(`heap loadLocal survived rc-insert (should be dup)`);
           }
           break;
@@ -1868,8 +1881,11 @@ class RcVerifier {
             }
           } else {
             // A borrowed receiver must currently hold a reference (the callee
-            // reads it), but the read does not consume the slot.
-            if (instr.borrowRecv === true && instr.args.length > 0) {
+            // reads it), but the read does not consume the slot. Heap
+            // receivers only: a slice element call's receiver is the view's
+            // owner WORD — a non-heap scalar temp holding a borrowed
+            // reference (no RC slot of its own, so nothing to require).
+            if (instr.borrowRecv === true && instr.args.length > 0 && this.isHeapSlot(instr.args[0]!)) {
               this.requireOwned(instr.args[0]!, "borrowed");
             }
             for (let a = instr.borrowRecv === true ? 1 : 0; a < instr.args.length; a++) {

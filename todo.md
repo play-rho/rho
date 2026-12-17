@@ -452,45 +452,56 @@ new machinery — structs exist end to end; the group-local representation and
 the parameter-ABI expansion it builds are what the other two reuse), fixed-size
 arrays second (reuse the inline field layout, add the syntax and the
 compile-time index law), slices third (the new checker state and the access
-story). The sketches live in spec/overview.md §2 — value types and fixed-size
-arrays now carry the LANDED wording; the slice section is still the
-designed-not-yet-shipped subsection.
+story). All three sketches now live in spec/overview.md §2 as LANDED sections.
 The value-types row LANDED 2026-12-17 (probe `valuestruct/copy-and-scope-law`,
 example 65-value-structs, compiler pins `test/value-structs.test.ts`); the
 fixed-size-arrays row LANDED 2026-12-18 (probe `fixarr/inline-copy-and-index-law`,
-example 74-fixed-arrays, compiler pins `test/fixed-arrays.test.ts`); the slice
-row below them remains design-ready, nothing in it compiles today. Out
+example 74-fixed-arrays, compiler pins `test/fixed-arrays.test.ts`); the
+slices row LANDED 2026-12-18 (probe `slices/view-no-alloc-outlives`, example
+75-slices, compiler pins `test/slices.test.ts`). Out
 of scope for 0.1.x, left to named follow-ups or their own rows:
 returns of value structs and slices, V128-typed fields, `[T; 0]` and
 heap-typed fixed-array elements, inline enums, packed layout, bounds elision
 over slice receivers, bulk fill/copy over slice windows, SIMD windows over
 slices, and scope-end un-move.
 
-- [ ] **Slices.** Borrowed views over arrays and byte buffers: sub-ranges at no cost, cheap
+- [x] **Slices.** Borrowed views over arrays and byte buffers: sub-ranges at no cost, cheap
   passing, and bounds checks hoisted per slice. Safety through the existing move rules, not
   through a borrow checker (decision in section 14).
-  *(designed 2026-12-17, not landed — sketch: `xs[start..end]` over `Array[T]`/`Bytes` yields `Slice[T]`, a pure
-  three-i32 value (owner, start, len) that never lives on the heap — the V128 placement refusal
-  extends to it, plus one new refusal: a slice is never a function's return type (a callee's owner
-  dies at return); parameters are allowed, the caller's owner outlives the call by construction.
-  Validity is the move law, not a borrow checker: slicing a binding moves it (the checker's moved
-  machinery reused; every later use of `xs` is a compile error) while the binding keeps its owned
-  reference until scope end — rc-insert sees an ordinary owned slot dropped once at scope end, so
-  `verifyRcBalance` and the leak check change nothing and the object cannot die under the view.
-  The outlives law is one scope comparison at creation (source scope contains the slice's), which
-  makes per-iteration slices of an outer binding legal — the kernel idiom is one root slice before
-  the loop and slice-of-slice per row. Bounds law adopts the SIMD window precedent: same kind-1
-  trap record (`emitWindowBoundsCheck`), `0 <= start <= end <= len`, trap NOT clamp (`std/sort`'s
-  clamping `slice` keeps its law — it copies). Element access `s[i]` = the slice's own check (the
-  assert lowering's `if` + `__rho_trap` shape) + the existing `*_unchecked` runtime helpers over
-  `(owner, start + i)` — no new IR shapes, no new runtime functions; writes need no `mut`; slices
-  view live memory (growth transparent, pre-existing aliases' writes visible, the mutable-collection
-  aliasing law). `for v in s` rides the ordinary index-loop lowering; `getUnchecked`/`setUnchecked`
-  carry their present meaning. Named follow-ups, honest: first slice keeps per-access checks
-  everywhere but the explicit hatch — bounds elision over slice receivers, bulk fill/copy over
-  slice windows (the helpers' runtime offsets already exist), SIMD windows over slices, and
-  scope-end un-move (v1 moves to end of function like today's moved law). Ship third; reuses the
-  value lane's group-local representation.)*
+  *(LANDED 2026-12-18 — `xs[start..end]` over `Array[T]`/`Bytes` yields `Slice[T]`, built exactly like
+  the trio's other two shapes: the type system interns every `Slice[T]` as an anonymous value struct
+  with the three view words (owner, start, len), so the group machinery carries the representation —
+  one local per word, the parameter ABI flattened to three i32s, plain member copies. Placement
+  refusals are family E0216 (the trio's third code): returns, closure captures/method values, dyn
+  boxes, collection elements, enum payloads, weak inners, struct/tuple fields, slice-of-slice (no
+  creator), the export/extern boundary, and literal construction; parameters are the one allowed
+  crossing, the caller's owner outlives the call by construction; the value-struct refusal sites
+  dispatch a slice to its own family so every shared carrier refuses once, in the view's voice.
+  The source law: only a named binding of `Array[T]`/`Bytes`/`Slice[T]` can be sliced (call results,
+  field paths, captured and boxed bindings refuse with the owning-snapshot workaround). Slicing a
+  binding moves it (the moved machinery reused with a slice-aware message; the binding keeps its
+  owned reference until scope end — rc-insert sees an ordinary owned slot dropped once, so
+  `verifyRcBalance` and the leak check change nothing), re-slicing a slice moves nothing; the move
+  law's loop half refuses a fresh view of an outer binding inside a loop (the kernel idiom — one
+  root slice, slice-of-slice per row — is the workaround, and the outlives law makes it legal).
+  The outlives law records the ROOT owner's scope per view and fires where a view is assigned into
+  a shallower scope (`let t: Slice[i32];` outside, `t = xs[a..b];` inside would dangle — E0216);
+  lets, arguments and parameters never refuse. Bounds law traps with the kind-1 record (index =
+  start, length = the source's length, the site's offset) unless `0 <= start <= end <= len`, all
+  signed, no clamp; an empty range is legal and yields the empty slice. Element access `s[i]` /
+  `s[i] = v` runs the view's own check (the assert lowering's `if` + `__rho_trap` shape) then the
+  existing `*_unchecked` helpers over `(owner, start + i)` with a borrowed receiver (`borrowRecv`,
+  the owner word is a non-heap scalar temp); byte views ride the bytes helpers, whose header shape
+  both carriers share. Writes need no `mut`; views read live memory (growth transparent to the
+  owner, the window fixed at creation). `for v in s` / `for i, v in s` ride the ordinary index-loop
+  lowering; `getUnchecked`/`setUnchecked` skip the view's own check and nothing else; `Slice[T]` is
+  spellable in annotations and generic bodies (structural inference binds T). One IR addition: the
+  owner word's `loadLocal borrow` — no new shapes, no new runtime functions. Pinned by
+  `packages/compiler/test/slices.test.ts` (32 pins: runs, refusals, trap records, formatter,
+  formatter-comment law), probe `slices/view-no-alloc-outlives`, example 75-slices. Named
+  follow-ups, honest: first slice keeps per-access checks everywhere but the explicit hatch —
+  bounds elision over slice receivers, bulk fill/copy over slice windows, SIMD windows over slices,
+  and scope-end un-move.)*
 - [x] **Fixed-size arrays.** Inline, unboxed, with a compile-time length: the basis for
   vectors, matrices and ring buffers.
   *(LANDED 2026-12-18 — `[T; N]` is the value-struct law over same-typed members: the type system

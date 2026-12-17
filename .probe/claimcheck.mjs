@@ -6337,6 +6337,109 @@ for (const [name, src, wantOut, wantRet] of P) {
   }
 }
 
+// SLICES: the view's no-allocation and outlives law. A slice is three
+// scalar words (owner, start, len) copied out of the source binding — no
+// heap object, no RC traffic, nothing for the leak counter to see — and it
+// never outlives the owner whose scope protects it: the move law silences
+// the source binding, the loop rule refuses a fresh view of an outer
+// binding, and the outlives comparison refuses a view bound into a
+// shallower scope. The probe compiles the full surface (creation over an
+// array and over Bytes, re-slices, element reads/writes through the view,
+// a slice parameter, for-in, the empty range), checks the results, scans
+// the IR for allocation shapes the views must not contribute, and pins the
+// leak counter at 0.
+{
+  const name = "slices/view-no-alloc-outlives";
+  const src = [
+    "fn sum(v: Slice[i32]) -> i32 {",
+    "  let mut total = 0;",
+    "  for x in v { total += x; }",
+    "  return total;",
+    "}",
+    "",
+    "fn window(v: Slice[i32]) -> i32 {",
+    "  let w = v[1..3];",
+    "  w[0] * 10 + w[1]",
+    "}",
+    "",
+    "fn main() -> i32 {",
+    "  let xs: Array[i32] = Array.new();",
+    "  xs.push(1); xs.push(2); xs.push(3); xs.push(4);",
+    "  let ys = xs;",
+    "  let s = xs[0..xs.len()];",
+    "  s[0] = 10;",
+    "  let mut acc = sum(s) * 100 + window(s) * 10 + s.len();",
+    "  let none = s[2..2];",
+    "  acc += none.len();",
+    "  acc += ys.get(0) + ys.get(1);",
+    "  let buf = Bytes.new();",
+    "  buf.push(200); buf.push(30);",
+    "  let b = buf[0..2];",
+    "  acc += (b[0] as i32) + (b[1] as i32) + b.len();",
+    "  acc",
+    "}",
+  ].join("\n");
+  const c = compile(src, { path: "probe-slices.rho" });
+  const why = [];
+  if (!c.ok) {
+    why.push("compile: " + (c.diagnostics[0] ? c.diagnostics[0].code + " " + c.diagnostics[0].message : "?"));
+  } else {
+    const instance = await instantiateRho(c.wasm.slice());
+    // sum(s) = 10+2+3+4 = 19 -> 1900; window: s[1..3] = [2,3] -> 23 -> 230;
+    // s.len() = 4 -> acc = 2134; + 0 (empty view) + ys.get(0)+ys.get(1) =
+    // 10+2 -> 2146; bytes 200+30+2 -> 2378.
+    if (instance.exports.main() !== 2378) {
+      why.push("main()=" + instance.exports.main() + ", want 2378");
+    }
+    const live = instance.exports.__rho_live_objects();
+    if (live !== 0) why.push("end live " + live + ", want 0 (a view never allocates; the owner arrays are dropped at scope end)");
+    // The IR law, pinned like the value-struct probe's: no allocation shape
+    // anywhere (the arrays grow inside the runtime helpers; the views
+    // contribute no allocStruct/allocEnum/rho_alloc of their own).
+    if (c.ir !== undefined) {
+      let allocs = 0;
+      for (const f of c.ir.funcs) {
+        if (f.extern !== undefined) continue;
+        for (const ins of f.body) {
+          if (ins.k === "call" && ins.func === "rho_alloc") allocs++;
+          if (ins.k === "allocStruct" || ins.k === "allocEnum") allocs++;
+        }
+      }
+      if (allocs !== 0) why.push(allocs + " heap allocations survived, want 0");
+    }
+    // The outlives law through the real checker: the dangling shapes refuse
+    // with E0216.
+    const refused = compile(
+      "fn main() -> i32 {\n  let t: Slice[i32];\n  if true {\n    let xs: Array[i32] = Array.new();\n    t = xs[0..1];\n  }\n  return 0;\n}",
+      { path: "probe-slices-outlives.rho" },
+    );
+    if (refused.ok || !refused.diagnostics.some((d) => d.code === "E0216")) {
+      why.push("outlives refusal missing: ok=" + refused.ok);
+    }
+    const loopRule = compile(
+      "fn main() -> i32 {\n  let xs: Array[i32] = Array.new();\n  let mut n = 0;\n  while n < 2 {\n    let s = xs[0..1];\n    n += s.len();\n  }\n  return n;\n}",
+      { path: "probe-slices-loop.rho" },
+    );
+    if (loopRule.ok || !loopRule.diagnostics.some((d) => d.code === "E0216")) {
+      why.push("loop-rule refusal missing: ok=" + loopRule.ok);
+    }
+    const moved = compile(
+      "fn main() -> i32 {\n  let xs: Array[i32] = Array.new();\n  xs.push(1);\n  let s = xs[0..1];\n  xs.push(2);\n  return s.len();\n}",
+      { path: "probe-slices-move.rho" },
+    );
+    if (moved.ok) {
+      why.push("the move law did not silence the sliced binding");
+    }
+  }
+  if (why.length > 0) {
+    red++; reds.push(name);
+    console.log("RED " + name + " — " + why.join("; "));
+  } else {
+    green++;
+    console.log("OK  " + name + " -> views are three words at zero allocation, the move/loop/outlives laws refuse the dangling shapes, leak counter 0 (2378)");
+  }
+}
+
 // DTS-POINTER-LAW: the raw --dts flavor's rich rows claim. A pub fn whose
 // signature carries string / Bytes / Array[byte] / Array[i32] / struct /
 // enum / Option / Result declares every one of them `number` — the heap

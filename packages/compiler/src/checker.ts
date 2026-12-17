@@ -38,6 +38,7 @@ import {
   ImplDecl,
   IdentPat,
   IndexExpr,
+  SliceExpr,
   IndexTarget,
   IntLitExpr,
   InterpStringExpr,
@@ -90,6 +91,7 @@ import {
   isHeap,
   isIntLike,
   isNumeric,
+  isSlice,
   isValueStruct,
   isV128,
   layoutEnumVariants,
@@ -147,6 +149,7 @@ export interface BuiltinCallInfo {
     | "array_push"
     | "array_pop"
     | "array_get"
+    | "slice_get"
     | "array_get_unchecked"
     | "array_set"
     | "array_set_unchecked"
@@ -160,6 +163,9 @@ export interface BuiltinCallInfo {
     | "bytes_set"
     | "bytes_set_unchecked"
     | "bytes_len"
+    | "slice_len"
+    | "slice_get_unchecked"
+    | "slice_set_unchecked"
     | "map_new"
     | "map_new_cap"
     | "map_set"
@@ -549,11 +555,31 @@ interface LocalVar {
   /** Unique id, used to key captures and once-only diagnostics per binding. */
   id: number;
   /**
-   * True after a closure captured this struct/enum variable by move: the
-   * object's ownership transferred into the closure environment, so any later
-   * use of the variable in the enclosing body is an error.
+   * True after a closure captured this struct/enum variable by move — or a
+   * slice view was taken of this `Array`/`Bytes` binding (the slice's move
+   * law, `movedKind` names which). The object's ownership stays where it was
+   * (a slice silences the binding without consuming it), but any later use
+   * of the variable in the enclosing body is an error whose message names
+   * the move.
    */
   moved: boolean;
+  /**
+   * What moved this binding: a closure capture ("closure", the recorded
+   * 0.1 law — the ownership transferred into the env object) or a slice
+   * creation ("slice" — the binding keeps its owned reference until scope
+   * end; only further USES are refused). The messages differ because the
+   * laws differ; the flag itself is shared machinery.
+   */
+  movedKind?: "closure" | "slice";
+  /**
+   * For a slice-typed binding: the scope index of the ORIGINAL owner — the
+   * `Array`/`Bytes` binding the view was taken of (or 0 for a slice
+   * parameter, whose caller guarantees life through the call). The outlives
+   * law's one comparison reads this: a re-slice or slice copy bound at
+   * scope depth `d` needs `d >= sliceOwnerScope`, or the view would
+   * outlive the owner's scope and dangle after the owner's drop.
+   */
+  sliceOwnerScope?: number;
   /**
    * True once a closure captured this `let mut` variable MUTABLY: the variable
    * is boxed into a heap cell shared by the enclosing function and every
@@ -867,6 +893,21 @@ function inlineGroupNoun(t: RhoType): string {
 }
 
 /**
+ * The moved-binding message a later use or assignment of a moved local
+ * carries, branched on what moved it: a closure capture consumed the value
+ * into an env object (the recorded 0.1 law, E0208's wording), while a slice
+ * view only silenced the NAME — the binding keeps its owned reference until
+ * scope end, and the re-slice spelling is the way back (the E0200 fallback
+ * voice, since no capture happened).
+ */
+function bindingMovedMessage(local: { movedKind?: "closure" | "slice" }, lead: string): string {
+  if (local.movedKind === "slice") {
+    return `${lead}: it was moved into a slice view — one binding yields one root view; re-slice the view ('s[a..b]') instead`;
+  }
+  return `${lead}: it was moved into a closure`;
+}
+
+/**
  * The carriers of the E0214 refusal set — every placement a value struct
  * (or a fixed array, the same group family) cannot travel to (see
  * `refuseValueStructPlacement` for the messages).
@@ -880,6 +921,27 @@ export type ValueStructCarrier =
   | "weak"
   | "export boundary"
   | "extern boundary";
+
+/**
+ * The carriers of the E0216 refusal set — every law a slice view cannot
+ * satisfy (see `refuseSlicePlacement` for the messages). The value-struct
+ * list plus three slice-only rows: struct fields (a value struct embeds
+ * inline, a slice must not outlive one scope), slice elements (a slice of
+ * slices has no creator) and construction (no literal, no `Slice.new()`).
+ * Function parameters are absent — they are the one allowed crossing.
+ */
+export type SliceCarrier =
+  | "function return"
+  | "closure capture"
+  | "dyn box"
+  | "collection element"
+  | "enum payload"
+  | "weak"
+  | "struct field"
+  | "slice element"
+  | "export boundary"
+  | "extern boundary"
+  | "construction";
 
 /**
  * The checks every root-module `pub fn` must pass before it becomes a wasm
@@ -1405,6 +1467,9 @@ function laneIndexOf(arg: Expr | undefined): number | undefined {
   return Number(v);
 }
 /** Builtin method names, for the "method values are not supported" diagnostic. */
+/** The method spellings a slice view carries (see checkFieldExpr's refusal). */
+const SLICE_METHOD_NAMES: ReadonlySet<string> = new Set(["len", "getUnchecked", "setUnchecked"]);
+
 const BUILTIN_METHOD_NAMES = new Set([
   "push",
   "pop",
@@ -1652,6 +1717,16 @@ class Checker {
    * same info a `a.get(i)` call would carry). Keyed by the IndexExpr node.
    */
   readonly indexSites = new Map<IndexExpr, BuiltinCallInfo>();
+  /**
+   * Slice creation sites `xs[start..end]`, mapped to the scope index of the
+   * ORIGINAL owner binding (the `Array`/`Bytes` binding the view borrows, or
+   * — for a re-slice/copy chain — the root the source slice itself borrows).
+   * The outlives law's second half reads this where a slice value is bound:
+   * an assignment to an outer deferred binding compares the target's scope
+   * against the value's owner scope, and refuses E0216 when the view would
+   * outlive the owner's scope.
+   */
+  readonly sliceOwnerScopes = new Map<SliceExpr, number>();
   /**
    * `break label` / `continue label` resolved to the labeled loop statement
    * they target, so the lowerer can place its flags and consumption checks
@@ -1966,6 +2041,12 @@ class Checker {
       boxed: false,
       deferred,
       letStmt,
+      // A slice binding starts with the whole function as its owner scope:
+      // parameters read "the caller's owner outlives the call by
+      // construction" (scope 0 is the outermost answer the law can compare
+      // against), and every view-creating `let` overwrites this with the
+      // initializer's inherited owner scope right after the declaration.
+      ...(isSlice(type) ? { sliceOwnerScope: 0 } : {}),
     });
     // A deferred declaration starts unassigned — the one state its
     // declaration position can ever answer with.
@@ -2031,11 +2112,19 @@ class Checker {
     const active = this.captureRecorders.filter((r) => r.baseDepth > binding.scopeIndex);
     if (active.length === 0) {
       if (binding.moved) {
-        this.error(
-          `cannot use '${name}': it was moved into a closure and is no longer usable here`,
-          span,
-          "E0208",
-        );
+        if (binding.movedKind === "slice") {
+          this.error(
+            `cannot use '${name}': it was moved into a slice view and is no longer usable here — one binding yields one root view; re-slice the view ('s[a..b]') instead`,
+            span,
+            "E0200",
+          );
+        } else {
+          this.error(
+            `cannot use '${name}': it was moved into a closure and is no longer usable here`,
+            span,
+            "E0208",
+          );
+        }
       }
       return;
     }
@@ -2057,6 +2146,9 @@ class Checker {
       return;
     }
     if (!this.refuseValueStructPlacement(binding.type, span, "closure capture")) {
+      // The dispatch answered for slices too (E0216, refused — never moved:
+      // a slice is a pure three-word value, and the env object may outlive
+      // the owner's frame entirely).
       return;
     }
     this.boxBinding(binding);
@@ -2072,11 +2164,19 @@ class Checker {
     }
 
     if (binding.moved) {
-      this.error(
-        `cannot use '${name}': it was moved into a closure and is no longer usable here`,
-        span,
-        "E0208",
-      );
+      if (binding.movedKind === "slice") {
+        this.error(
+          `cannot use '${name}': it was moved into a slice view and is no longer usable here — one binding yields one root view; re-slice the view ('s[a..b]') instead`,
+          span,
+          "E0200",
+        );
+      } else {
+        this.error(
+          `cannot use '${name}': it was moved into a closure and is no longer usable here`,
+          span,
+          "E0208",
+        );
+      }
       return;
     }
 
@@ -2361,7 +2461,7 @@ class Checker {
       return;
     }
     const builtinArity: Record<string, number> = {
-      Option: 1, Result: 2, weak: 1, Array: 1, Map: 2, Set: 1,
+      Option: 1, Result: 2, weak: 1, Array: 1, Slice: 1, Map: 2, Set: 1,
     };
     if (te.typeArgs.length > 0) {
       const arity = builtinArity[te.name];
@@ -2535,9 +2635,13 @@ class Checker {
         return { kind: "error" };
       }
       // A tuple is a heap struct in every pass that follows, so its element
-      // law is the struct-field law: V128 (never on the heap) is refused.
+      // law is the struct-field law: V128 (never on the heap) is refused,
+      // and a slice view cannot ride a field that outlives one scope (E0216).
       for (let i = 0; i < elems.length; i++) {
         if (!this.refuseHeapValue(elems[i]!, typeExpr.span, `tuple element ${i} (${typeName(elems[i]!)})`)) {
+          return { kind: "error" };
+        }
+        if (!this.refuseSlicePlacement(elems[i]!, typeExpr.span, "struct field")) {
           return { kind: "error" };
         }
       }
@@ -2549,9 +2653,12 @@ class Checker {
       if (params.some((p) => p.kind === "error") || ret.kind === "error") {
         return { kind: "error" };
       }
-      // A fn value returning a value struct would box it (E0214): closure
-      // bodies are hoisted wasm functions with the single-result ABI.
+      // A fn value returning a value struct would box it (E0214), and one
+      // returning a slice would dangle (E0216): closure bodies are hoisted
+      // wasm functions with the single-result ABI, and a returned view
+      // outlives the owner the callee frame protected.
       this.refuseValueStructReturnType(ret, typeExpr.ret.span);
+      this.refuseSliceReturnType(ret, typeExpr.ret.span);
       return this.ctx.internFn(params, ret);
     }
     if (typeExpr.kind === "DynTypeExpr") {
@@ -2689,6 +2796,25 @@ class Checker {
         if (!this.checkHashable(elem, "Set elements", typeExpr.span)) return { kind: "error" };
         return { kind: "set", elem };
       }
+      if (typeExpr.name === "Slice") {
+        if (typeExpr.typeArgs.length !== 1) {
+          this.error(`type 'Slice' expects 1 type argument(s), found ${typeExpr.typeArgs.length}`, typeExpr.span, "E0207");
+          return { kind: "error" };
+        }
+        const elem = this.resolveTypeExpr(typeExpr.typeArgs[0]!);
+        if (elem.kind === "error") return elem;
+        // The view's element law mirrors Array[T]'s exactly — the slice
+        // exists only over an `Array[elem]` (or `Bytes` at `Slice[byte]`), so
+        // every element an Array[T] cannot hold is refused here too, with
+        // the array's own wording. One extra row: a slice of slices has no
+        // creator (an Array[Slice[T]] is refused above), so E0216 names it.
+        if (!this.refuseHeapValue(elem, typeExpr.span, `Slice[${typeName(elem)}] elements`)) return { kind: "error" };
+        // The slice-element row fires first: Slice[Slice[...]] names its own
+        // law (no creator) before the shared collection-element dispatch.
+        if (!this.refuseSlicePlacement(elem, typeExpr.span, "slice element")) return { kind: "error" };
+        if (!this.refuseValueStructPlacement(elem, typeExpr.span, "collection element")) return { kind: "error" };
+        return this.ctx.sliceType(elem);
+      }
       // A use site of a user-generic type: instantiate it (cached).
       const genericDecl = this.genericStructs.get(typeExpr.name) ?? this.genericEnums.get(typeExpr.name);
       if (genericDecl !== undefined) {
@@ -2819,6 +2945,12 @@ class Checker {
    * functions that receive the checker.
    */
   refuseValueStructPlacement(t: RhoType, span: Span, carrier: ValueStructCarrier): boolean {
+    // A slice is a value struct only in REPRESENTATION (the anonymous
+    // three-word group); in LAW it is the view family, so its refusal speaks
+    // E0216's own wording through the same call sites — the carriers' laws
+    // are the same (nothing that boxes or embeds a group can hold a view
+    // either), only the code, the message and the allowed placements differ.
+    if (isSlice(t)) return this.refuseSlicePlacement(t, span, carrier);
     if (!isValueStruct(t)) return true;
     const name = typeName(t);
     const noun = inlineGroupNoun(t);
@@ -2849,6 +2981,63 @@ class Checker {
   /** A value struct can never be a function's return type (E0214) — every signature construction calls this. */
   private refuseValueStructReturnType(t: RhoType, span: Span): void {
     if (isValueStruct(t)) this.refuseValueStructPlacement(t, span, "function return");
+  }
+
+  /**
+   * The E0216 refusal set: the laws a slice view cannot satisfy. A slice is
+   * a borrowing three-i32 view — (owner, start, len) — that never lives on
+   * the heap and holds no reference of its own, so every carrier that would
+   * box it, embed it in an RC-managed slot, hand it across a single-value
+   * ABI, or let it outlive the owner whose scope protects it is refused
+   * here, each diagnostic naming the law and the workaround. The allowed
+   * placements — locals (including deferred and `let mut` bindings), rho
+   * function parameters (the caller's owner outlives the call by
+   * construction), re-slices, element access and `for v in s` — never call
+   * this.
+   */
+  refuseSlicePlacement(t: RhoType, span: Span, carrier: SliceCarrier): boolean {
+    if (!isSlice(t)) return true;
+    const name = typeName(t);
+    const view = `a slice is a borrowing three-i32 view that never lives on the heap`;
+    const messages: Record<SliceCarrier, string> = {
+      "function return":
+        `cannot return '${name}': ${view} and a function result outlives the callee's frame — the owner the view borrows dies at return, so a returned view would dangle; return the array and slice at the call site`,
+      "closure capture":
+        `cannot capture a '${name}' value in a closure: ${view} and the closure object may outlive the owner's scope, so the captured view would dangle; slice inside the closure, or pass the view as a closure parameter`,
+      "dyn box":
+        `cannot box '${name}' into a trait object: ${view} and a dyn box stores one reference that outlives any single scope — box a plain struct instead`,
+      "collection element":
+        `collections cannot hold '${name}': ${view} and collection slots are reference-sized words that outlive one scope — store the owner array and slice it where it is used`,
+      "enum payload":
+        `enum variants cannot carry '${name}': ${view} and payload slots live inside a heap object's tagged layout that outlives one scope — give the variant a plain-struct payload instead`,
+      weak: `weak[${name}] is refused: a weak reference points at a heap object and ${view} — there is nothing to point at; weak[T] takes heap-typed T`,
+      "struct field":
+        `struct fields cannot hold '${name}': ${view} and a field lives as long as its containing object, which no one scope protects — store the owner array in the field and slice it where it is used`,
+      "slice element":
+        `Slice[${name}] is refused: a slice's elements are the owner array's elements, and an Array of slices cannot exist (E0216, the collection-element law) — so this slice type has no creator; slice to the element's own depth instead`,
+      "export boundary":
+        `exported functions cannot take or return '${name}': ${view} and the host ABI carries single values and heap pointers — export the array, or flatten the bounds into scalar parameters`,
+      "extern boundary":
+        `externs cannot take or return '${name}': ${view} and an imported host function receives single values — pass the bounds as scalar parameters instead`,
+      construction: `a slice has no literal or constructor: ${view} built by slicing — write 'xs[start..end]' over an Array[T]/Bytes binding`,
+    };
+    this.error(messages[carrier], span, "E0216");
+    return false;
+  }
+
+  /** A slice can never be a function's return type (E0216) — every signature construction calls this. */
+  private refuseSliceReturnType(t: RhoType, span: Span): void {
+    if (isSlice(t)) this.refuseSlicePlacement(t, span, "function return");
+  }
+
+  /** The owner scope a slice VALUE carries: its expr's recorded owner, or the binding's. */
+  private sliceValueOwnerScope(expr: Expr): number | undefined {
+    if (expr.kind === "SliceExpr") return this.sliceOwnerScopes.get(expr);
+    if (expr.kind === "IdentExpr") {
+      const local = this.lookupLocal(expr.name);
+      if (local !== undefined && isSlice(local.type)) return local.sliceOwnerScope;
+    }
+    return undefined;
   }
 
   /**
@@ -2884,6 +3073,12 @@ class Checker {
         field.type.span,
         "E0214",
       );
+      return false;
+    }
+    // A slice field is refused even though the group could carry the three
+    // words (E0216): the view holds no reference of its own, and a field
+    // lives as long as its containing object — no one scope protects it.
+    if (!this.refuseSlicePlacement(ft, field.type.span, "struct field")) {
       return false;
     }
     if (isV128(ft)) {
@@ -2924,12 +3119,15 @@ class Checker {
           const ft = this.resolveTypeExpr(field.type);
           // A value struct runs the eligibility law on every field: non-heap
           // only, no self-containment, V128 keeps its refusal. A plain
-          // struct keeps today's V128-only field check.
+          // struct keeps today's V128-only field check. Both refuse a slice
+          // field (E0216): a field lives as long as its containing object,
+          // and a borrowing view cannot ride a life no one scope protects.
           if (isValue) {
             this.checkValueStructFieldType(field, ft, item.name);
           } else {
             this.refuseHeapValue(ft, field.type.span, `field '${field.name}' of struct '${item.name}'`);
           }
+          this.refuseSlicePlacement(ft, field.type.span, "struct field");
           fieldTypes.push({
             name: field.name,
             type: ft,
@@ -3251,6 +3449,7 @@ class Checker {
         ? this.resolveTypeExpr(method.returnType)
         : this.ctx.unit;
       this.refuseValueStructReturnType(returnType, method.returnType?.span ?? method.nameSpan);
+      this.refuseSliceReturnType(returnType, method.returnType?.span ?? method.nameSpan);
       sig = {
         name: mangled,
         nameSpan: method.nameSpan,
@@ -3354,6 +3553,7 @@ class Checker {
         ? this.resolveTypeExpr(method.returnType)
         : this.ctx.unit;
       this.refuseValueStructReturnType(returnType, method.returnType?.span ?? method.nameSpan);
+      this.refuseSliceReturnType(returnType, method.returnType?.span ?? method.nameSpan);
       sig = {
         name: mangled,
         nameSpan: method.nameSpan,
@@ -3368,6 +3568,7 @@ class Checker {
       const req = traitDecl.methods.find((m) => m.name === methodName)!;
       reqRet = req.returnType ? this.resolveTypeExpr(req.returnType) : this.ctx.unit;
       this.refuseValueStructReturnType(reqRet, req.returnType?.span ?? method.nameSpan);
+      this.refuseSliceReturnType(reqRet, req.returnType?.span ?? method.nameSpan);
       clone = deepCloneAst(method);
     } finally {
       this.currentSelfType = prevSelf;
@@ -3438,6 +3639,7 @@ class Checker {
       ? this.resolveTypeExpr(decl.returnType)
       : this.ctx.unit;
     this.refuseValueStructReturnType(returnType, decl.returnType?.span ?? decl.nameSpan);
+    this.refuseSliceReturnType(returnType, decl.returnType?.span ?? decl.nameSpan);
     this.typeBindings = prevBindings;
 
     const sig: FnSignature = {
@@ -3671,6 +3873,14 @@ class Checker {
     if (te.name === "Array" && te.typeArgs.length === 1) {
       if (actual.kind !== "array") return mismatch();
       this.inferFromArg(te.typeArgs[0]!, actual.elem, bindings, span, what);
+      return;
+    }
+    if (te.name === "Slice" && te.typeArgs.length === 1) {
+      // The view's element rides the anonymous group's marker; descent binds
+      // T from the argument slice's element (`first(v: Slice[T])` over a
+      // Slice[i32] binds T = i32).
+      if (!(actual.kind === "struct" && actual.def.slice !== undefined)) return mismatch();
+      this.inferFromArg(te.typeArgs[0]!, actual.def.slice.elem, bindings, span, what);
       return;
     }
     if (te.name === "Set" && te.typeArgs.length === 1) {
@@ -3951,6 +4161,7 @@ class Checker {
           ? this.resolveTypeExpr(decl.returnType)
           : this.ctx.unit;
         this.refuseValueStructReturnType(returnType, decl.returnType?.span ?? decl.nameSpan);
+    this.refuseSliceReturnType(returnType, decl.returnType?.span ?? decl.nameSpan);
         // Same shape here must not lean on typesEqual's poison law: an
         // unknown-type parameter already reports its own error, and two such
         // members are the same broken shape only when both positions err.
@@ -4016,6 +4227,7 @@ class Checker {
       const isExport = decl.isPub && !decl.name.includes("::");
       if (!isExport) {
         this.refuseValueStructReturnType(returnType, decl.returnType?.span ?? decl.nameSpan);
+    this.refuseSliceReturnType(returnType, decl.returnType?.span ?? decl.nameSpan);
       }
 
       // The program's entry point must be callable with nothing: zero
@@ -4158,6 +4370,17 @@ class Checker {
    */
   private collectGenericImplDecl(decl: ImplDecl): void {
     const baseName = decl.targetType.kind === "NamedType" ? decl.targetType.name : "<error>";
+    // A generic impl over the slice view (`impl[T] Slice[T]`) is refused like
+    // the concrete form (E0216): the view's surface is the compiler's own
+    // spellings, with no user-method dispatch to extend.
+    if (baseName === "Slice") {
+      this.error(
+        `cannot impl for a slice type: a slice exposes no user-method surface — the view's spellings (s.len(), s[i], s[a..b]) are the compiler's own`,
+        decl.targetType.span,
+        "E0216",
+      );
+      return;
+    }
     const genericDecl = this.genericStructs.get(baseName) ?? this.genericEnums.get(baseName)!;
     const params = genericDecl.typeParams!;
 
@@ -4255,6 +4478,18 @@ class Checker {
   private collectImplDecl(decl: ImplDecl): void {
     const targetType = this.resolveTypeExpr(decl.targetType);
     if (targetType.kind === "error") return;
+    // An impl on a slice view is refused (E0216): the view's surface is the
+    // builtin spellings (len/getUnchecked/setUnchecked, s[i], s[a..b], for)
+    // — there is no user-method dispatch to extend, and the receiver's
+    // borrowed-by-construction ABI has no user entry point.
+    if (isSlice(targetType)) {
+      this.error(
+        `cannot impl for '${typeName(targetType)}': a slice exposes no user-method surface — the view's spellings (s.len(), s[i], s[a..b]) are the compiler's own`,
+        decl.targetType.span,
+        "E0216",
+      );
+      return;
+    }
     const tName = typeName(targetType);
 
     let traitDecl: TraitDecl | undefined;
@@ -4333,6 +4568,7 @@ class Checker {
         ? this.resolveTypeExpr(method.returnType)
         : this.ctx.unit;
       this.refuseValueStructReturnType(returnType, method.returnType?.span ?? method.nameSpan);
+      this.refuseSliceReturnType(returnType, method.returnType?.span ?? method.nameSpan);
 
       const sig: FnSignature = {
         name: mangled,
@@ -4377,6 +4613,7 @@ class Checker {
           }
           const reqRet = req.returnType ? this.resolveTypeExpr(req.returnType) : this.ctx.unit;
           this.refuseValueStructReturnType(reqRet, req.returnType?.span ?? implSig.nameSpan);
+          this.refuseSliceReturnType(reqRet, req.returnType?.span ?? implSig.nameSpan);
           if (!typesEqual(implSig.returnType, reqRet)) {
             this.error(
               `method '${req.name}' returns '${typeName(implSig.returnType)}', but trait '${traitDecl.name}' expects '${typeName(reqRet)}'`,
@@ -4677,6 +4914,9 @@ class Checker {
 
       case "IndexExpr":
         return this.checkIndexExpr(expr);
+
+      case "SliceExpr":
+        return this.checkSliceExpr(expr);
 
       case "TryExpr":
         return this.checkTryExpr(expr);
@@ -6046,6 +6286,17 @@ class Checker {
       this.indexSites.set(expr, { kind: "bytes_get", isMethod: true });
       return this.ctx.i32;
     }
+    if (isSlice(objectType)) {
+      // The view's own element check (0 <= i < s.len, the kind-1 record) is
+      // the lowering's business; here the element type and the index law.
+      // A `Slice[byte]` (over Bytes) yields its byte, like `for` over the
+      // buffer does; a slice over Array[T] yields T (heap elements read as
+      // fresh owning references through the owner, exactly like `a[i]`).
+      const it = this.checkExpr(expr.index, this.ctx.i32);
+      this.unify(it, this.ctx.i32, expr.index.span, "Slice index");
+      this.indexSites.set(expr, { kind: "slice_get", isMethod: true, typeArgs: [objectType.def.slice.elem] });
+      return objectType.def.slice.elem;
+    }
     const hint =
       objectType.kind === "map"
         ? "use m.get(k), which answers Option[V]"
@@ -6076,6 +6327,149 @@ class Checker {
       index.span,
       "E0207",
     );
+  }
+
+  /**
+   * `xs[start..end]`: a borrowing view over an `Array[T]`/`Bytes` region (or
+   * a re-slice of one). The laws, each enforced here:
+   *
+   * - **Source law.** The sliced expression must name a BINDING of
+   *   `Array[T]`, `Bytes` or `Slice[T]`. A view holds no reference of its
+   *   own — it borrows the owner's slot — so the owner must be a named
+   *   binding whose scope the view lives inside; a call result, field path
+   *   or literal has no such owner (E0216). The workaround is the ordinary
+   *   read: `let xs = self.data;` takes a second owning reference, and the
+   *   view then moves THAT binding.
+   * - **Move law.** Slicing an `Array`/`Bytes` binding moves it: every later
+   *   use (reads included — push, reassignment, another slice) is a compile
+   *   error, while the binding keeps its owned reference until scope end, so
+   *   rc-insert still sees an ordinary owned slot and drops it exactly once
+   *   (the object cannot die under the view, and the balance checker and the
+   *   leak check change nothing). Re-slicing a `Slice` binding moves nothing
+   *   — the view is three scalar words, freely copied.
+   * - **The loop rule** (the move law's iteration half): a fresh view of a
+   *   binding declared outside the loop body is refused — the second
+   *   iteration would read a moved binding. The kernel idiom is the
+   *   workaround: one root slice before the loop, slice-of-slice per row.
+   * - **The outlives law.** One scope comparison at creation: the source's
+   *   scope must contain the slice's. The source binding is visible here, so
+   *   a `let` at the current scope always passes; the refusal fires where a
+   *   view is bound into a LONGER life — an assignment to an outer deferred
+   *   binding (`let t: Slice[i32];` then `t = xs[a..b];` in a deeper block)
+   *   would dangle after `xs`'s drop (E0216). Re-slices inherit the ROOT
+   *   owner's scope through `sliceOwnerScope`, so the law holds through the
+   *   whole view chain.
+   */
+  private checkSliceExpr(expr: SliceExpr): RhoType {
+    // The bounds check FIRST, in written order: they may read the source
+    // binding (`xs[xs.len() - 2..xs.len()]`), and the move below silences it
+    // only for uses after the view is built.
+    const startType = this.checkExpr(expr.start, this.ctx.i32);
+    if (startType.kind !== "error") {
+      this.unify(startType, this.ctx.i32, expr.start.span, "Slice start bound");
+    }
+    const endType = this.checkExpr(expr.end, this.ctx.i32);
+    if (endType.kind !== "error") {
+      this.unify(endType, this.ctx.i32, expr.end.span, "Slice end bound");
+    }
+
+    // The source: an ordinary read (deferred-assignment and moved-use errors
+    // report through the normal paths), then the slice-specific laws.
+    const objectType = this.checkExpr(expr.object, undefined);
+    if (objectType.kind === "error") return objectType;
+
+    const binding = expr.object.kind === "IdentExpr" ? this.lookupLocal(expr.object.name) : undefined;
+
+    if (isSlice(objectType)) {
+      // Re-slice (or a later slice of a slice-typed parameter): the view is
+      // a pure value — no move, and the owner scope is inherited from the
+      // source chain, so the law compares against the ROOT owner.
+      const ownerScope = binding?.sliceOwnerScope;
+      this.sliceOwnerScopes.set(expr, ownerScope ?? this.scope.length - 1);
+      return objectType;
+    }
+
+    if (objectType.kind !== "array" && objectType.kind !== "bytes") {
+      const hint =
+        objectType.kind === "prim" && objectType.name === "string"
+          ? "strings have no slice view — walk chars with for..in or copy through bytes with strIntoBytes(s)"
+          : "only an Array[T] or Bytes binding (or an existing slice) can be sliced";
+      this.error(
+        `cannot slice a value of type '${typeName(objectType)}'; ${hint}`,
+        expr.object.span,
+        "E0216",
+      );
+      return { kind: "error" };
+    }
+
+    // From here the source is an Array/Bytes binding read. The checks below
+    // refuse (or, last, move) — every refusal leaves the binding untouched.
+    if (binding === undefined) {
+      // A call result, a field path, an index result, a literal: nothing
+      // owns the region for longer than this statement, so the view would
+      // dangle at the statement's end.
+      const what =
+        expr.object.kind === "CallExpr"
+          ? "a call result dies at the end of the statement"
+          : expr.object.kind === "FieldExpr"
+            ? "a field view has no binding of its own — take an owning snapshot first: 'let xs = " + this.fieldPathSpelling(expr.object) + ";'"
+            : "only a named binding has a scope the view can live inside";
+      this.error(
+        `cannot slice ${expr.object.kind === "IdentExpr" ? "'the value'" : "this expression"}: ${what}; bind the region to a name and slice the binding — the view borrows the binding's scope`,
+        expr.object.span,
+        "E0216",
+      );
+      return { kind: "error" };
+    }
+    const name = expr.object.kind === "IdentExpr" ? expr.object.name : "?";
+    // A moved binding never reaches here as an error of its own: the object
+    // read above ran noteLocalUse, whose movedKind-aware message already
+    // reported (and error recovery poisons nothing further).
+    if (binding.moved) {
+      return { kind: "error" };
+    }
+    if (binding.boxed) {
+      this.error(
+        `cannot slice '${name}' while a closure shares it: a mutably captured binding lives in a heap cell no one scope owns — take an owning snapshot first: 'let snap = ${name};' and slice 'snap[a..b]'`,
+        expr.object.span,
+        "E0216",
+      );
+      return { kind: "error" };
+    }
+    const captured = this.captureRecorders.some((r) => r.baseDepth > binding.scopeIndex);
+    if (captured) {
+      this.error(
+        `cannot slice '${name}' here: the slice would borrow a binding a closure captures — the view needs an owner this scope protects; take an owning snapshot first: 'let snap = ${name};' and slice 'snap[a..b]'`,
+        expr.object.span,
+        "E0216",
+      );
+      return { kind: "error" };
+    }
+    if (this.loopScopes.length > 0 && binding.scopeIndex < Math.max(...this.loopScopes)) {
+      this.error(
+        `cannot slice '${name}' inside a loop; '${name}' is declared outside the loop body and would be read again after being moved — make one root slice before the loop and re-slice it per iteration ('s[a..b]')`,
+        expr.object.span,
+        "E0216",
+      );
+      return { kind: "error" };
+    }
+
+    // The move: the binding keeps its owned reference (rc-insert still sees
+    // an ordinary owned slot dropped once at scope end), but every later use
+    // of the NAME is refused.
+    binding.moved = true;
+    binding.movedKind = "slice";
+    this.sliceOwnerScopes.set(expr, binding.scopeIndex);
+    return objectType.kind === "array" ? this.ctx.sliceType(objectType.elem) : this.ctx.sliceType(this.ctx.byte);
+  }
+
+  /** The `a.b.c` spelling of a field path, for diagnostics. */
+  private fieldPathSpelling(expr: Expr): string {
+    if (expr.kind === "FieldExpr") {
+      return `${this.fieldPathSpelling(expr.object)}.${expr.field}`;
+    }
+    if (expr.kind === "IdentExpr") return expr.name;
+    return "…";
   }
 
   private checkMethodCallExpr(
@@ -6288,6 +6682,46 @@ class Checker {
         }
         this.builtinCalls.set(expr, { kind: "simd_load", isMethod: true, simdLanes: shape.lanes, simdOver: shape.unchecked ? "bytes_unchecked" : "bytes" });
         return this.ctx.v128;
+      }
+    }
+    if (isSlice(recvType)) {
+      // The view's minimum surface: `len()` (the slice's own length), the
+      // unchecked element hatch (`getUnchecked`/`setUnchecked`, skipping the
+      // slice's own check and nothing else), and nothing else — element
+      // access is the `s[i]` sugar and extension is a re-slice (`s[a..b]`).
+      // A `Slice[byte]` read yields its byte; over Array[T] it yields T with
+      // the ordinary element ownership (`a.get(i)`'s law).
+      const elem = recvType.def.slice.elem;
+      if (methodName === "len" && expr.args.length === 0) {
+        this.builtinCalls.set(expr, { kind: "slice_len", isMethod: true });
+        return this.ctx.i32;
+      }
+      if (methodName === "getUnchecked" && expr.args.length === 1) {
+        // The explicit escape hatch from the slice's own bounds checking:
+        // same shape as `s[i]` without the view's check — the OWNER array's
+        // header stays the truth about the region's life (documented
+        // contract; the checker pins only the shape).
+        const it = this.checkExpr(expr.args[0]!, this.ctx.i32);
+        this.unify(it, this.ctx.i32, expr.args[0]!.span, "Slice.getUnchecked index");
+        this.builtinCalls.set(expr, { kind: "slice_get_unchecked", isMethod: true, typeArgs: [elem] });
+        return elem;
+      }
+      if (methodName === "setUnchecked" && expr.args.length === 2) {
+        const it = this.checkExpr(expr.args[0]!, this.ctx.i32);
+        this.unify(it, this.ctx.i32, expr.args[0]!.span, "Slice.setUnchecked index");
+        if (elem.kind === "prim" && elem.name === "byte") {
+          // The write law is Bytes.set's own: an i32 stores its low eight
+          // bits, a `byte` rides as the already-masked word.
+          const vt = this.checkExpr(expr.args[1]!, this.ctx.i32);
+          if (!typesEqual(vt, this.ctx.i32) && !typesEqual(vt, this.ctx.byte)) {
+            this.unify(vt, this.ctx.i32, expr.args[1]!.span, "Slice.setUnchecked value");
+          }
+        } else {
+          const vt = this.checkExpr(expr.args[1]!, elem);
+          this.unify(vt, elem, expr.args[1]!.span, "Slice.setUnchecked value");
+        }
+        this.builtinCalls.set(expr, { kind: "slice_set_unchecked", isMethod: true, typeArgs: [elem] });
+        return this.ctx.unit;
       }
     }
     if (recvType.kind === "map") {
@@ -7670,6 +8104,27 @@ class Checker {
   private checkFieldExpr(expr: FieldExpr): RhoType {
     const objectType = this.checkExpr(expr.object, undefined);
     if (objectType.kind === "error") return objectType;
+    // A slice exposes no fields: its three words are the view's own
+    // representation, not surface. The method spellings the view does carry
+    // (`len`, `getUnchecked`, `setUnchecked`) report through the builtin
+    // method-value error, exactly like `arr.push` alone does; everything
+    // else names the actual surface.
+    if (isSlice(objectType)) {
+      if (SLICE_METHOD_NAMES.has(expr.field)) {
+        this.error(
+          `method values are not supported for built-in methods: '${expr.field}' must be called, not referenced; wrap it in a closure if you need a function value`,
+          expr.fieldSpan,
+          "E0206",
+        );
+      } else {
+        this.error(
+          `a slice exposes no fields: the view's surface is 's.len()', the element spellings 's[i]' / 's[i] = v', a re-slice 's[a..b]', and 'for v in s'`,
+          expr.fieldSpan,
+          "E0200",
+        );
+      }
+      return { kind: "error" };
+    }
     // Tuple element access: `t.0`, `t.1`. The parser only produces digit
     // field names here when the source wrote an integer literal, so a
     // non-numeric name on a tuple is always a user error.
@@ -7847,6 +8302,13 @@ class Checker {
           ? expectedTuple.def.fields[i]!.type
           : undefined;
       const elemType = this.checkExpr(expr.elems[i]!, expectedElem);
+      // A slice element is a struct field of the tuple's anonymous def
+      // (E0216): the tuple is a heap object no one scope protects, and the
+      // view holds no reference of its own.
+      if (elemType.kind !== "error" && !this.refuseSlicePlacement(elemType, expr.elems[i]!.span, "struct field")) {
+        elemTypes.push({ kind: "error" });
+        continue;
+      }
       elemTypes.push(elemType);
     }
     if (elemTypes.some((t) => t.kind === "error")) {
@@ -8014,6 +8476,19 @@ class Checker {
       }
     };
 
+    if (expr.typeArgs !== undefined && expr.typeArgs.length > 0 && expr.name === "Slice") {
+      // `Slice[T] { ... }` with explicit arguments names the view's
+      // anonymous group: refused — a slice has no literal, its creator is
+      // the slice operator.
+      this.error(
+        "a slice has no literal or constructor: a slice is a borrowing three-i32 view built by slicing — write 'xs[start..end]' over an Array[T]/Bytes binding",
+        expr.nameSpan,
+        "E0216",
+      );
+      for (const field of expr.fields) this.checkExpr(field.value, undefined);
+      checkBase(undefined);
+      return { kind: "error" };
+    }
     if (expr.typeArgs !== undefined && expr.typeArgs.length > 0) {
       // Explicit type arguments: Pair[i32] { ... }.
       const genericDecl = this.genericStructs.get(expr.name);
@@ -8053,6 +8528,14 @@ class Checker {
     } else {
       const registered = this.ctx.lookup(expr.name);
       if (registered !== undefined && registered.kind === "struct") {
+        // `Slice[i32] { ... }` names the view's anonymous group: refused —
+        // a slice has no literal, its creator is the slice operator.
+        if (registered.def.slice !== undefined) {
+          this.refuseSlicePlacement(registered, expr.nameSpan, "construction");
+          for (const field of expr.fields) this.checkExpr(field.value, undefined);
+          checkBase(undefined);
+          return { kind: "error" };
+        }
         structType = registered;
       } else if (this.genericStructs.has(expr.name)) {
         // A generic struct literal without explicit arguments takes its type
@@ -8199,6 +8682,7 @@ class Checker {
     // value-struct type stay allowed — the body's signature flattens them,
     // like any rho function's.
     this.refuseValueStructReturnType(returnType, expr.returnType.span);
+    this.refuseSliceReturnType(returnType, expr.returnType.span);
 
     const fnType = this.ctx.internFn(
       params.map((p) => p.type),
@@ -9272,7 +9756,25 @@ class Checker {
     }
     this.localTypes.set(stmt, bindingType);
     this.declareLocal(stmt.name, bindingType, stmt.isMut, stmt.nameSpan, stmt);
+    // A slice binding inherits the view's owner scope, so every later
+    // re-slice or copy through it compares against the ROOT owner's scope
+    // (the outlives law holds through the whole view chain, not just one
+    // hop). A fresh `let` never refuses here: the declaring scope contains
+    // the statement, and the source's owner scope contains the declaring
+    // scope by name visibility.
+    if (isSlice(bindingType)) {
+      const declared = this.lookupLocalInCurrentScope(stmt.name);
+      const ownerScope = this.sliceValueOwnerScope(stmt.init);
+      if (declared !== undefined && ownerScope !== undefined) {
+        declared.sliceOwnerScope = ownerScope;
+      }
+    }
     return this.ctx.unit;
+  }
+
+  /** The current scope's own binding for `name`, ignoring outer scopes. */
+  private lookupLocalInCurrentScope(name: string): LocalVar | undefined {
+    return this.scope[this.scope.length - 1]!.get(name);
   }
 
   /**
@@ -9414,7 +9916,7 @@ class Checker {
         return undefined;
       }
       if (local.moved) {
-        return `cannot assign to '${target.name}': it was moved into a closure`;
+        return bindingMovedMessage(local, `cannot assign to '${target.name}'`);
       }
       if (this.capturedByActiveChain(local)) {
         // A write from inside a closure body is allowed only for `let mut`
@@ -9476,7 +9978,7 @@ class Checker {
         return `cannot use '${(object as IdentExpr).name}': it is not assigned yet — a 'let ${(object as IdentExpr).name}: ...' binding starts unassigned and reads only after its first assignment`;
       }
       if (local.moved) {
-        return `cannot assign to a field of '${(object as IdentExpr).name}': it was moved into a closure`;
+        return bindingMovedMessage(local, `cannot assign to a field of '${(object as IdentExpr).name}'`);
       }
       if (this.capturedByActiveChain(local)) {
         if (local.mutable) {
@@ -9538,6 +10040,29 @@ class Checker {
       if (stmt.op === "=") {
         const valueType = this.checkExpr(stmt.value, local.type);
         this.unify(valueType, local.type, stmt.value.span, `assigning to '${stmt.target.name}'`);
+        // The outlives law, at the one binding shape that can break it: a
+        // slice value bound into a binding whose scope is SHALLOWER than the
+        // value's owner scope. The view would outlive the owner's scope and
+        // dangle after the owner's slot drops — `let t: Slice[i32];` then
+        // `t = xs[a..b];` inside a deeper block is the refused shape (E0216).
+        // A `let` never reaches this (its binding lives in the statement's
+        // own scope); call arguments never reach it (the callee's frame dies
+        // inside the statement).
+        if (isSlice(local.type)) {
+          const ownerScope = this.sliceValueOwnerScope(stmt.value);
+          if (ownerScope !== undefined && local.scopeIndex < ownerScope) {
+            this.error(
+              `this slice would outlive the region it views: '${stmt.target.name}' is declared outside the owner's scope, and the view holds no reference of its own — the owner drops at its scope end while '${stmt.target.name}' lives on. Declare the binding where the owner is in scope, or take the view inside that scope`,
+              stmt.value.span,
+              "E0216",
+            );
+          }
+          // The binding now views the new value's owner chain; later
+          // re-slices and copies compare against this scope.
+          if (ownerScope !== undefined) {
+            local.sliceOwnerScope = ownerScope;
+          }
+        }
         // The initializing assignment of a deferred binding: from here on the
         // binding reads on this path. (placeMutabilityError allowed exactly
         // this first write on a non-`mut` binding.) The target records
@@ -9636,6 +10161,37 @@ class Checker {
         const shift = stmt.op === "<<=" || stmt.op === ">>=";
         const valueType = this.checkExpr(stmt.value, shift ? undefined : elemType);
         this.checkCompoundAssign(stmt, stmt.op, elemType, valueType, stmt.value.span);
+        return this.ctx.unit;
+      }
+      if (isSlice(objectType)) {
+        // `s[i] = v`: the view's own check (`0 <= i < s.len`, the kind-1
+        // record) then the write through (owner, start + i). Writes need no
+        // `mut` — the slice is the mutable window the same way `a[i] = v`
+        // writes through the array object. A `Slice[byte]` write takes i32
+        // (low eight bits stored) or `byte`, Bytes.set's own law; a slice
+        // over Array[T] takes the element type with the ordinary move law
+        // (the array owns the stored reference afterwards).
+        const elem = objectType.def.slice.elem;
+        const it = this.checkExpr(stmt.target.index, this.ctx.i32);
+        this.unify(it, this.ctx.i32, stmt.target.index.span, "Slice index");
+        if (stmt.op === "=") {
+          if (elem.kind === "prim" && elem.name === "byte") {
+            const vt = this.checkExpr(stmt.value, this.ctx.i32);
+            if (!typesEqual(vt, this.ctx.i32) && !typesEqual(vt, this.ctx.byte)) {
+              this.unify(vt, this.ctx.i32, stmt.value.span, "assigning to a Bytes-view element");
+            }
+          } else {
+            const vt = this.checkExpr(stmt.value, elem);
+            this.unify(vt, elem, stmt.value.span, "assigning to a slice element");
+          }
+          return this.ctx.unit;
+        }
+        // Compound: the element reads as its own type (a `Slice[byte]`
+        // element reads as `byte`, the same element law Array[byte]'s
+        // compound form follows; the write-back keeps the low eight bits).
+        const shift = stmt.op === "<<=" || stmt.op === ">>=";
+        const valueType = this.checkExpr(stmt.value, shift ? undefined : elem);
+        this.checkCompoundAssign(stmt, stmt.op, elem, valueType, stmt.value.span);
         return this.ctx.unit;
       }
       if (objectType.kind !== "array") {
@@ -9895,6 +10451,12 @@ class Checker {
         // at loop entry (hash-table slot order, same unspecified order
         // keys()/values() have), so mutating the map in the body is safe.
         varType = this.ctx.tupleType([iterType.key, iterType.val]);
+      } else if (isSlice(iterType)) {
+        // `for v in s` rides the ordinary index-loop lowering: the cursor
+        // walks 0..s.len (the view's own window), each element reads through
+        // (owner, start + cursor) with the view's own bounds check. The
+        // element type is the view's — `Slice[byte]` yields bytes.
+        varType = iterType.def.slice.elem;
       } else if (iterType.kind === "bytes") {
         varType = this.ctx.byte;
       } else if (iterType.kind === "prim" && iterType.name === "string") {
