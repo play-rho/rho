@@ -535,15 +535,17 @@ describe("built website", () => {
     const headingHash = createHash("sha256").update(enHeadings.join("\n")).digest("hex").slice(0, 16);
     assert.equal(
       headingHash,
-      // ac0b233734577214: the 41 headings of spec/overview.md — the 37 the
+      // 3e53cd2d66ab1fb0: the 42 headings of spec/overview.md — the 37 the
       // lane-clock re-pin carried, the "if let and while let" section
-      // lane-sugar added, and the three designed-not-yet-shipped data-layout
+      // lane-sugar added, the three designed-not-yet-shipped data-layout
       // subsections lane-datalayout added at the end of section 2 (value
-      // types, fixed-size arrays, slices; their zh translations went in with
-      // each lane's re-pin). When the English headings change, this fails
+      // types, fixed-size arrays, slices), and the designed-not-yet-shipped
+      // "Mutating methods: mut self" subsection lane-mutself added (each
+      // lane's zh translation went in with its re-pin; parity re-measured
+      // 42=42 over the union). When the English headings change, this fails
       // with the full list below — update spec/zh/overview.md to match,
       // then re-pin the hash.
-      "ac0b233734577214",
+      "3e53cd2d66ab1fb0",
       `spec/overview.md's headings changed — sync spec/zh/overview.md against:\n${enHeadings.join("\n")}`,
     );
 
