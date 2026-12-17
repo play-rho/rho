@@ -3353,8 +3353,14 @@ fn main() -> i32 {
   // walkers, and precisely the +4 offsets of the second tap of each pair.
   // The IR-shape check reads the compile result's annotations; a red means
   // the grouping stopped firing or an offset went negative (the trap law).
+  // The loop bound is the RUNTIME parameter on purpose (perf13 lane): the
+  // full constant-trip unroll dissolves a `while k < 16` tap loop into
+  // straight-line copies whose constant-index sites the strength pass's
+  // static fold serves instead (no register exists — there is no loop), so
+  // the sharing law is pinned on the 2x-unrolled runtime-bound shape where
+  // the registers live.
   ["opt/walker-share-irshape",
-    'fn sum(n: i32) -> i64 {\n  let a: Array[f32] = array_new();\n  let mut i = 0;\n  while i < n {\n    a.push(i as f32 * 0.25 - 4.0);\n    i += 1;\n  }\n  let taps = 16;\n  let mut s: f32 = 0.0;\n  let mut k = 0;\n  while k < taps {\n    s = s + a.get(k) * a.get(n - 1 - k);\n    k += 1;\n  }\n  let bits = s.toBits();\n  let mut b: i64 = bits as i64;\n  if bits < 0 {\n    b += 4294967296;\n  }\n  b\n}\nfn main() -> i32 {\n  let x = sum(64);\n  if x == 0 {\n    return 1;\n  }\n  return 0;\n}\n',
+    'fn sum(n: i32) -> i64 {\n  let a: Array[f32] = array_new();\n  let mut i = 0;\n  while i < n {\n    a.push(i as f32 * 0.25 - 4.0);\n    i += 1;\n  }\n  let mut s: f32 = 0.0;\n  let mut k = 0;\n  while k < n {\n    s = s + a.get(k) * a.get(n - 1 - k);\n    k += 1;\n  }\n  let bits = s.toBits();\n  let mut b: i64 = bits as i64;\n  if bits < 0 {\n    b += 4294967296;\n  }\n  b\n}\nfn main() -> i32 {\n  let x = sum(64);\n  if x == 0 {\n    return 1;\n  }\n  return 0;\n}\n',
     "IRSHAPE",
     { run: (ir, expect) => {
         // The perf12 computed-fill pre-sizing pass rewrites the fill loop's
