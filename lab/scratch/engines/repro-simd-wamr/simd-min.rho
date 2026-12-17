@@ -1,0 +1,19 @@
+// title: minimal std/simd program — the WAMR repro
+//
+// Runs everywhere rho documents a wasm-SIMD engine for; on WAMR builds
+// without SIMD the compiled module fails to LOAD (v128 type byte refused).
+import "std/simd";
+
+fn main() -> i32 {
+  let a = simd::f32x4Splat(1.0);
+  let b = simd::f32x4Splat(2.0);
+  let c = simd::f32x4Add(a, b);
+  let x = c.f32x4ExtractLane(0);
+  let y = c.f32x4ExtractLane(1);
+  let z = c.f32x4ExtractLane(2);
+  let w = c.f32x4ExtractLane(3);
+  if x == 3.0 && y == 3.0 && z == 3.0 && w == 3.0 {
+    return 0;
+  }
+  return 1;
+}

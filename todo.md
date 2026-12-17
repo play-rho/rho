@@ -168,7 +168,7 @@ A compiled module becomes a library, not only a program.
 - [ ] **Quick start on baseline tiers.** Keep functions small enough that engines compile
   them fast. Record compile, instantiate and first-call time per engine in the lab of
   section 11.
-  *(partial — compile/instantiate/first-call recorded per kernel in `lab/results/baseline.json` (V8; wasmtime as process spawns); JSC and SpiderMonkey are not in the lab yet.)*
+  *(partial — compile/instantiate/first-call recorded per kernel in `lab/results/baseline.json` (V8; wasmtime as process spawns); a first JSC lane pass — bun 1.3.13 and the system WebKit jsc, all four kernels checksum-exact, provisional walls on a contended machine — is recorded in `lab/notes/engines-2026-12-17.md` with no startup split yet; SpiderMonkey is not installed on the dev machine.)*
 
 Exit criteria:
 
@@ -286,7 +286,7 @@ One defined table, documented, with a round-trip test per cell.
   *(done — `rho_abi` v1 under the bump-only-after-publication law; `RhoAbiMismatch` names both versions; generated names are module-prefixed so two glues cannot collide.)*
 - [ ] **Interop tests in real engines.** The mapping table's round-trip tests run in Node,
   Chrome, Firefox and Safari, not only in Node.
-  *(partial — 60 boundary calls, trap-record equality and two-instance isolation pinned in headless Chrome (`tools/browser-contract.test.mjs`); Firefox and Safari are out of the harness's scope, and the file says so.)*
+  *(partial — 60 boundary calls, trap-record equality and two-instance isolation pinned in headless Chrome (`tools/browser-contract.test.mjs`); the harness is DevTools-protocol-only, so Firefox has no driver and is not installed on the dev machine; Safari's opt-in safaridriver leg (`RHO_SAFARI=1`) exists and fails on this machine only for the unflipped "Allow remote automation" system setting — blocker captured verbatim in `lab/notes/engines-2026-12-17.md`.)*
 
 Exit criteria:
 
@@ -651,7 +651,7 @@ Exit criteria:
 - [ ] **Engine matrix.** Record, per engine and minimum version, support for bulk memory,
   reference types, SIMD, relaxed SIMD, threads, tail calls, Promise Integration, memory64 and
   `Atomics.waitAsync`. Build targets derive from it and it is published.
-  *(partial — hosts feature-detect v128 (`RhoSimdUnsupported`) and the lab records engine versions per run; the published matrix remains.)*
+  *(partial — hosts feature-detect v128 (`RhoSimdUnsupported`); the machine scan has begun: simd/bulk-memory/reference-types/threads/multi-memory/tail-calls probed per engine with validate-probes and native loads, checksum-exact module runs on V8 (node, Chrome, Edge), JSC (bun, system jsc), wasmtime, WAMR and the WABT interpreter — multi-memory splits the JS families (V8 yes, JSC no) and this WAMR build takes none of simd/threads/multi-memory/tail-calls — all recorded with verbatim evidence in `lab/notes/engines-2026-12-17.md`; relaxed SIMD, Promise Integration, memory64 and `Atomics.waitAsync` are unprobed, the matrix is not derived into build targets and not published.)*
 
 Exit criteria:
 
@@ -667,7 +667,7 @@ Exit criteria:
 - [ ] **Error locations everywhere.** A failure inside an exported call reaches JavaScript
   as an error with a rho file, line and column, in every supported engine, with rho and
   JavaScript frames interleaved in the stack.
-  *(partial — Node and Chrome fill and locate every record class (`tools/reliability.test.mjs`, `tools/browser-contract.test.mjs`, the CLI suite); the Firefox/Safari legs remain with section 2.)*
+  *(partial — Node and Chrome fill and locate every record class (`tools/reliability.test.mjs`, `tools/browser-contract.test.mjs`, the CLI suite); the Firefox leg remains with section 2 (no driver, engine not installed) and Safari's is blocked on this machine's unflipped "Allow remote automation" setting (`lab/notes/engines-2026-12-17.md`).)*
 - [ ] **Reference cycles.** Reference counting cannot free a cycle. Provide: a leak detector
   that lists live objects by type and allocation site in debug builds; tests that end every
   interactive scenario with zero live objects; and guidance on ownership. Evaluate an
@@ -897,10 +897,10 @@ Exit criteria:
   *(partial — mandel/fir/luma/fnv in three implementations with agreeing checksums (`lab/kernels/`); the FFT, resize and JSON kernels remain.)*
 - [ ] **Performance lab.** The suite runs on V8, JavaScriptCore and SpiderMonkey, and on
   wasmtime; results are recorded per commit and regressions are flagged.
-  *(partial — `pnpm bench` records V8 + wasmtime per dated run with method and machine (`lab/results/baseline.json`); the JSC/SpiderMonkey legs and per-commit regression flags remain.)*
+  *(partial — `pnpm bench` records V8 + wasmtime per dated run with method and machine (`lab/results/baseline.json`); a first JSC lane pass (bun 1.3.13 and the system WebKit jsc — all four kernels checksum-exact, walls provisional on a contended box) plus WAMR and WABT interpreter legs and the v128 feature probe per engine are recorded in `lab/notes/engines-2026-12-17.md`; SpiderMonkey is not installed, and the per-commit regression flags remain.)*
 - [ ] **Start-up tracking.** Download, compile, instantiate and first-call time per engine
   and per kernel.
-  *(partial — compile/instantiate/first-call recorded per kernel on V8; wasmtime is process-level; JSC/SM absent.)*
+  *(partial — compile/instantiate/first-call recorded per kernel on V8; wasmtime is process-level; JSC has kernel walls only, no startup split yet (`lab/notes/engines-2026-12-17.md`); SM absent — not installed.)*
 - [x] **Memory tracking.** Peak memory and number of growths per kernel.
   *(done — `memory_growth_pages` per kernel recorded in `lab/results/baseline.json`; memory-pages probes pin the allocator laws.)*
 - [x] **Name section.** Function names visible to profilers (section 1).
@@ -916,7 +916,7 @@ Exit criteria:
 - [ ] **Tests in real engines.** The same glue used in production runs the test suite of a
   package in Chrome, Firefox and Safari, with golden files for images, audio and frames and
   tolerance-based assertions.
-  *(partial — the Chrome contract suite runs the production glue in headless Chrome (`tools/browser-contract.test.mjs`); Firefox and Safari are out of scope, stated in the file.)*
+  *(partial — the Chrome contract suite runs the production glue in headless Chrome (`tools/browser-contract.test.mjs`); Safari has the opt-in `RHO_SAFARI=1` safaridriver leg, blocked here by the machine's unflipped "Allow remote automation" setting; Firefox is not installed and has no driver — stated in the file.)*
 - [ ] **Editor features.** Inlay hints, semantic highlighting, quick fixes for common
   diagnostics, and generated bindings shown before they are written.
   *(partial — signature help, auto-import completions, quick fixes, occurrence marks,
@@ -947,7 +947,7 @@ Exit criteria:
   *(done — README and `demo/README.md` say "verified command-line tools"; the last "production" spellings were healed in the 2026-12-17 docs audit.)*
 - [ ] **Status section.** Keep the tested "works" and "does not exist yet" lists, and add the
   engine matrix, the performance tables and the size tables produced by CI.
-  *(partial — the tested works/does-not-exist lists, the safety contract and the bench tables generated from the committed lab record (`/bench`, the landing) are in; the published engine matrix remains.)*
+  *(partial — the tested works/does-not-exist lists, the safety contract and the bench tables generated from the committed lab record (`/bench`, the landing) are in; the published engine matrix remains, with first machine-scan data recorded for it (JSC twice, WAMR, WABT, the Safari blocker, Firefox's absence) in `lab/notes/engines-2026-12-17.md`.)*
 - [ ] **Semantic versioning.** For the language, the library and the ABI between module and
   glue: what counts as breaking, how deprecation works, and how long old versions are fixed.
   *(partial — per-unit `// version:` lines, the ABI bump-only-after-publication law and the diagnostics code-allocation policy are written; the language/library semver policy remains.)*
