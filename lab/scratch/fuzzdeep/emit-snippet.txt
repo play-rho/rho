@@ -1,0 +1,58 @@
+// ---------- emission-rate measurement ----------
+// --emit-rate N: generate N gen programs + N multi projects through the real
+// generators, count how many carry each tracked surface, and print the rates
+// per 1000 — the before/after yardstick for generator-coverage changes. No
+// compilation runs here; this measures what the generators EMIT, read back
+// from the generated text itself so the yardstick is the same for any
+// generator version.
+const SURFACE_CHECKS = [
+  ["if let", (s) => /\bif let\b/.test(s)],
+  ["else if let", (s) => /\belse if let\b/.test(s)],
+  ["while let", (s) => /\bwhile let\b/.test(s)],
+  ["labeled while let", (s) => /: while let\b/.test(s)],
+  ["? on Result", (s) => /\?/.test(s.replace(/"(?:[^"\\]|\\.)*"/g, '""').replace(/'(?:[^'\\]|\\.)*'/g, "''").replace(/\/\/[^\n]*/g, "").replace(/\/\*[\s\S]*?\*\//g, ""))],
+  ["main -> Result", (s) => /fn main\(\) -> Result\[/.test(s)],
+  ["Option/Result methods", (s) => /\.(isSome|isNone|isOk|isErr|unwrapOr|mapErr|andThen)\(|\.map\(/.test(s)],
+  ["struct update ..base", (s) => /(?:\{|,)\s*\.\.\s*[A-Za-z_]/.test(s)],
+  ["base-only ..base", (s) => /\{\s*\.\.\s*[A-Za-z_]/.test(s)],
+  ["char as string", (s) => /\bas string\b/.test(s)],
+  ["string += char", (s) => /\+=\s*c\d+\s*;/.test(s)],
+  ["math::pi/e", (s) => /math::(?:pi|e)\(\)/.test(s)],
+];
+function runEmitRate(n) {
+  const genHits = new Map(SURFACE_CHECKS.map(([name]) => [name, 0]));
+  for (let k = 0; k < n; k++) {
+    const g = genProgram(new R(startSeed + k));
+    for (const [name, check] of SURFACE_CHECKS) {
+      if (check(g.src)) genHits.set(name, genHits.get(name) + 1);
+    }
+  }
+  const multiChecks = [
+    ["cross-unit Option/Result in fields+payloads", (files) => {
+      const foreign = files.filter(([name]) => name !== "main.rho").map(([, src]) => src);
+      return foreign.length >= 2 && foreign.every((src) => /Option\[|Result\[/.test(src));
+    }],
+    ["bare+qualified builtin ctors mixed", (files) => {
+      const joined = files.map(([, src]) => src).join("\n");
+      return /(?<!::)\b(?:Some|None|Ok|Err)\b/.test(joined) && /(?:Option|Result)::(?:Some|None|Ok|Err)/.test(joined);
+    }],
+  ];
+  const multiHits = new Map(multiChecks.map(([name]) => [name, 0]));
+  for (let k = 0; k < n; k++) {
+    const gen = genMulti(new R(1000000 + startSeed + k));
+    const files = Array.isArray(gen) ? gen : gen.files;
+    for (const [name, check] of multiChecks) {
+      if (check(files)) multiHits.set(name, multiHits.get(name) + 1);
+    }
+  }
+  console.log(`emission rates per 1000 programs over ${n} gen seeds (start ${startSeed}):`);
+  for (const [name, hits] of genHits) {
+    console.log(`  gen   ${((hits * 1000) / n).toFixed(1).padStart(6)}  ${name}  (${hits}/${n})`);
+  }
+  console.log(`multi projects over ${n} seeds:`);
+  for (const [name, hits] of multiHits) {
+    console.log(`  multi ${((hits * 1000) / n).toFixed(1).padStart(6)}  ${name}  (${hits}/${n})`);
+  }
+  process.exit(0);
+}
+if (emitRateN > 0) runEmitRate(emitRateN);

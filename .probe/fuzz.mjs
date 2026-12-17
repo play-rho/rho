@@ -33,12 +33,30 @@
 //           emitted with a JS mirror of the loop semantics, alongside the
 //           shapes that must be REFUSED (a push in a condition-length body,
 //           a rebound walked array, a skipped step) so the elision
-//           differential keeps both sides honest
+//           differential keeps both sides honest — plus the deepened
+//           new-surface shapes: `if let`/`else if let` chains (refutable
+//           struct, tuple, nested and charAt patterns), `while let`
+//           (Option drains, labeled charAt walks, a labeled for carrying a
+//           while let that breaks the outer label), `main -> Result[T, E]`
+//           as one `?` chain (helpers, a loop of `?`, an `if let Ok` tail),
+//           the Option/Result builtin method chains (isSome/isOk/unwrapOr/
+//           map over a closure or a first-class fn/mapErr/andThen), struct
+//           update (`P { x: 7, ..base }` subsets, base-only copies, a base
+//           as call, the copy law under a later base write, the generic
+//           spellings), `c as string` + `s += c` UTF-8 byte laws, and
+//           math::pi()/e() through a std import (comparisons, truncation
+//           folds, exact sqrt/pow)
 //   expr    pure i32 expression programs with an exact JS oracle (finds
 //           miscompiles, not just crashes)
 //   mut     token-level mutations of examples/ + demo/ sources
-//   stress  deep nesting / wide declarations / long chains, size-bounded
-//   multi   generated multi-file import graphs through compileProject
+//   stress  deep nesting / wide declarations / long chains, size-bounded —
+//           the if-let shapes included (a deep if-let nest, a wide
+//           else-if-let chain, a labeled while-let nest)
+//   multi   generated multi-file import graphs through compileProject —
+//           one project in three carries Option/Result in struct fields and
+//           enum payloads of BOTH units with bare and qualified builtin
+//           ctor spellings mixed (the bare-ctor gate shape, shadow user
+//           variants included)
 //   extern  programs with `extern "env"` declarations plus a matching host
 //           import table, so the module actually instantiates and runs (the
 //           only mode that generates host imports; every other program
@@ -74,6 +92,8 @@
 //     data strictness is documented — the reverse would be a decoder bug)
 //
 // Usage: node .probe/fuzz.mjs [--seeds N] [--start S] [--mode MODE] [--quiet]
+//        [--emit-rate N] — generate N gen programs + N multi projects and
+//        print each tracked surface's emission rate per 1000 (no compilation)
 // Any violation is written to .probe/fuzz-fail/ with the seed and mode, and
 // the process exits 1.
 import { readdirSync, readFileSync, mkdirSync, writeFileSync } from "node:fs";
@@ -1240,10 +1260,565 @@ function genOverloadProgram(r) {
   return { src: sprinkleComment(r, s + main), expect: x0 };
 }
 
+// ---------- deepened new-surface generators ----------
+// One focused generator per surface the 2025-2026 language growth added that
+// the earlier generators never spelled. Every shape below was verified
+// against the real checker before being emitted (a rejected seed is wasted
+// budget), and each program carries a JS mirror pinning main() exactly.
+// Verified laws the generators respect:
+//   - `if let` needs a REFUTABLE pattern (a `..` rest or an all-fields struct
+//     pattern is refused — bind with `let` instead), so struct patterns here
+//     always carry one literal field; the else may be a block, a plain `else
+//     if`, or another `else if let`; the no-else form is unit and is only
+//     emitted where the next token cannot continue the expression.
+//   - `while let` re-evaluates the expression every pass; the terminating
+//     shapes here reassign the Option local inside the body or walk charAt
+//     with an index the body advances. Labels apply exactly as on `while`.
+//   - `?` propagates Result ONLY (Option `?` is refused), and a Result main's
+//     Ok value is what the entry point returns — every generated main keeps
+//     its inputs inside step's Ok corridor by construction.
+//   - `unwrapOr`/`isSome`/`isNone`/`isOk`/`isErr` keep the receiver; `map`/
+//     `mapErr`/`andThen` take a closure or a first-class fn and rebuild the
+//     enum; `andThen` must return the SAME builtin enum.
+//   - struct update `P { x: 7, ..base }` takes any subset of fields in any
+//     order and copies the rest field-wise from a base read, never consumed
+//     (a later write to the base leaves the update untouched — pinned in the
+//     mirror); `P { ..base }` needs an annotation or explicit args when the
+//     struct is generic.
+//   - `'c' as string` builds the scalar's UTF-8 bytes; `s += c` appends a
+//     bare char in place (`s + c` is refused, never emitted).
+//   - a user variant named Some/None/Ok/Err shadows the built-ins for bare
+//     ctor spelling ONLY inside its own unit (there Option::Some carries the
+//     builtin; expected type cannot bring the bare name back); foreign units
+//     keep bare = builtin and must qualify the foreign enum's own variants.
+
+/** `if let` / `else if let` chains: expression chains, statement sites, refutable struct and tuple patterns, nested Some. */
+function genIfLetProgram(r) {
+  let s = "";
+  let main = `fn main() -> i32 {\n  let mut x0 = 0;\n`;
+  let x0 = 0;
+  // Site A (always): the flat chain over an Option and a Result scrutinee.
+  const someVal = r.int(1, 9);
+  const optSome = r.chance(0.6);
+  const okVal = r.int(10, 40);
+  const resOk = r.chance(0.5);
+  const midBool = r.chance(0.35);
+  const m1 = r.int(2, 5);
+  const midC = r.int(20, 29);
+  main += `  let oA: Option[i32] = ${optSome ? `Some(${someVal})` : "None"};\n`;
+  main += `  let rA: Result[i32, string] = ${resOk ? `Result::Ok(${okVal})` : 'Result::Err("gone")'};\n`;
+  main += `  let vA = if let Some(x) = oA {\n    x * ${m1} + 1\n  } else if let Ok(y) = rA {\n    y\n`;
+  if (midBool) {
+    main += `  } else if ${r.int(30, 40)} > ${r.int(1, 29)} {\n    ${midC}\n`;
+    main += `  } else {\n    7\n  };\n`;
+    x0 += optSome ? someVal * m1 + 1 : resOk ? okVal : midC;
+  } else {
+    main += `  } else {\n    7\n  };\n`;
+    x0 += optSome ? someVal * m1 + 1 : resOk ? okVal : 7;
+  }
+  main += `  x0 += vA;\n`;
+  // Sites B..F: two to four of the smaller shapes, unique names per site.
+  const sites = r.shuffle(["stmt", "struct", "tuple", "nested", "charAt"]).slice(0, r.int(2, 4));
+  const structSite = sites.includes("struct");
+  if (structSite) s += `struct SP {\n  x: i32,\n  y: i32,\n}\n`;
+  for (const site of sites) {
+    if (site === "stmt") {
+      // The no-else form is unit; the next line starts with `x0`, which
+      // cannot continue the expression, so no semicolon is needed.
+      const k = r.int(3, 12);
+      main += `  let oB: Option[i32] = Some(${k});\n`;
+      main += `  if let Some(x) = oB {\n    x0 += x * 3;\n  }\n`;
+      x0 += k * 3;
+    } else if (site === "struct") {
+      const ax = r.int(1, 5);
+      const by = r.int(6, 20);
+      main += `  let pC = SP { x: ${ax}, y: ${by} };\n`;
+      main += `  if let SP { x: ${ax}, y } = pC {\n    x0 += y * 10;\n  } else {\n    x0 += 1;\n  }\n`;
+      x0 += by * 10;
+    } else if (site === "tuple") {
+      const lit = r.int(0, 6);
+      main += `  let tD = (${lit}, Some("ab"));\n`;
+      main += `  if let (${lit}, Some(sD)) = tD {\n    x0 += sD.len() * 5;\n  } else {\n    x0 += 2;\n  }\n`;
+      x0 += 10;
+    } else if (site === "nested") {
+      const k = r.int(2, 8);
+      const innerSome = r.chance(0.7);
+      main += `  let ooE: Option[Option[i32]] = ${innerSome ? `Some(Some(${k}))` : "Some(None)"};\n`;
+      main += `  if let Some(innerE) = ooE {\n    if let Some(xE) = innerE {\n      x0 += xE * 4;\n    } else {\n      x0 += 1;\n    }\n  } else {\n    x0 += 2;\n  }\n`;
+      x0 += innerSome ? k * 4 : 1;
+    } else {
+      const word = r.pick(["Zq", "ab9", "Q7", "moon"]);
+      const idx = r.int(0, word.length - 1);
+      const code = word.charCodeAt(idx);
+      main += `  if let Some(cF) = "${word}".charAt(${idx}) {\n    x0 += cF as i32 / 8;\n  } else {\n    x0 += 3;\n  }\n`;
+      x0 += Math.floor(code / 8);
+    }
+  }
+  main += `  return x0;\n}\n`;
+  return { src: sprinkleComment(r, s + main), expect: x0 };
+}
+
+/** `while let`: Option-local drains, labeled charAt walks, and a labeled for carrying a while let that breaks the outer label. */
+function genWhileLetProgram(r) {
+  let main = `fn main() -> i32 {\n  let mut x0 = 0;\n`;
+  let x0 = 0;
+  const sites = r.shuffle(["drain", "walk", "nest"]).slice(0, r.int(1, 3));
+  for (let t = 0; t < sites.length; t++) {
+    const site = sites[t];
+    if (site === "drain") {
+      const k = r.int(1, 6);
+      main += `  let mut o${t}: Option[i32] = Some(${k});\n  let mut s${t} = 0;\n`;
+      main += `  while let Some(v${t}) = o${t} {\n    s${t} += v${t};\n    o${t} = if v${t} > 1 { Some(v${t} - 1) } else { None };\n  }\n`;
+      main += `  x0 += s${t};\n`;
+      x0 += (k * (k + 1)) / 2;
+    } else if (site === "walk") {
+      const word = r.pick(["abXcd", "rho", "aXb", "Xq", "moor"]);
+      const skipA = word.includes("a");
+      const breakX = word.includes("X");
+      let walkSum = 0;
+      let stop = word.length;
+      for (let i = 0; i < word.length; i++) {
+        const ch = word[i];
+        if (breakX && ch === "X") {
+          stop = i + 1;
+          break;
+        }
+        if (skipA && ch === "a") continue;
+        walkSum += Math.floor(word.charCodeAt(i) / 16);
+      }
+      main += `  let mut i${t} = 0;\n  let mut s${t} = 0;\n`;
+      main += `  walk${t}: while let Some(c${t}) = "${word}".charAt(i${t}) {\n    i${t} += 1;\n`;
+      if (breakX) main += `    if c${t} == 'X' {\n      break walk${t};\n    }\n`;
+      if (skipA) main += `    if c${t} == 'a' {\n      continue walk${t};\n    }\n`;
+      main += `    s${t} += c${t} as i32 / 16;\n  }\n`;
+      main += `  x0 += s${t} * 10 + i${t};\n`;
+      x0 += walkSum * 10 + stop;
+    } else {
+      // A labeled for whose body drains an Option local; a data-dependent
+      // break on the outer label leaves both loops early.
+      const n0 = r.int(2, 3);
+      const guard = r.chance(0.5);
+      let hits = 0;
+      outer: for (let i = 0; i < n0; i++) {
+        let o = 2;
+        for (;;) {
+          if (guard && o === 1 && i === 1) break outer;
+          hits += o;
+          o -= 1;
+          if (o < 0) break;
+        }
+        hits += 100;
+      }
+      main += `  let mut hits${t} = 0;\n`;
+      main += `  outer${t}: for i${t} in 0..${n0} {\n`;
+      main += `    let mut o${t}: Option[i32] = Some(2);\n`;
+      main += `    while let Some(w${t}) = o${t} {\n`;
+      if (guard) main += `      if w${t} == 1 && i${t} == 1 {\n        break outer${t};\n      }\n`;
+      main += `      hits${t} += w${t};\n`;
+      main += `      o${t} = if w${t} > 0 { Some(w${t} - 1) } else { None };\n`;
+      main += `    }\n`;
+      main += `    hits${t} += 100;\n`;
+      main += `  }\n`;
+      main += `  x0 += hits${t};\n`;
+      x0 += hits;
+    }
+  }
+  main += `  return x0;\n}\n`;
+  return { src: sprinkleComment(r, main), expect: x0 };
+}
+
+/** `main -> Result[T, E]` as one `?` chain: helper steps, a loop of `?`, and an optional `if let Ok` tail — Ok by construction. */
+function genResultMainProgram(r) {
+  const stringErr = r.chance(0.6);
+  const errType = stringErr ? "string" : "Fail";
+  const k = r.int(2, 5);
+  // step's Ok corridor must cover every input main feeds it — the `?` chain
+  // AND the `if let Ok` tail's step(t), where t itself can reach
+  // 612 + 3*2566 + k*t — so the lim sits an order of magnitude above the
+  // worst case; the Err arms exist and are checked, never run.
+  const lim = r.int(12000, 40000);
+  const floor = -(r.int(0, 8));
+  let s = "";
+  if (stringErr) {
+    s += `fn step(n: i32) -> Result[i32, string] {\n  if n > ${lim} {\n    return Result::Err("too big");\n  }\n  if n < ${floor} {\n    return Result::Err("too small");\n  }\n  Result::Ok(n * ${k} + 1)\n}\n`;
+  } else {
+    s += `enum Fail {\n  Bad,\n  Worse(i32),\n}\n`;
+    s += `fn step(n: i32) -> Result[i32, Fail] {\n  if n > ${lim} {\n    return Result::Err(Fail::Bad);\n  }\n  if n < ${floor} {\n    return Result::Err(Fail::Worse(n));\n  }\n  Result::Ok(n * ${k} + 1)\n}\n`;
+  }
+  const n0 = r.int(1, 20);
+  const a = n0 * k + 1;
+  const b = (a + 1) * k + 1;
+  const loopN = r.int(0, 3);
+  const withIfLet = r.chance(0.5);
+  let t = a + b;
+  for (let i = 0; i < loopN; i++) t += (b + i) * k + 1;
+  s += `fn main() -> Result[i32, ${errType}] {\n`;
+  s += `  let a = step(${n0})?;\n`;
+  s += `  let b = step(a + 1)?;\n`;
+  s += `  let mut t = a + b;\n`;
+  if (loopN > 0) s += `  for i in 0..${loopN} {\n    t += step(b + i)?;\n  }\n`;
+  let ifLetAdd = 0;
+  if (withIfLet) {
+    ifLetAdd = (t * k + 1) % 1000;
+    s += `  if let Ok(v) = step(t) {\n    t += v % 1000;\n  }\n`;
+  }
+  s += `  Result::Ok(t)\n}\n`;
+  return { src: sprinkleComment(r, s), expect: t + ifLetAdd };
+}
+
+/** Option/Result builtin method chains: isSome/isOk tests, unwrapOr, map over a closure or a first-class fn, mapErr, andThen — from locals, constructors and Map.get receivers. */
+function genOptMethodsProgram(r) {
+  let main = `fn main() -> i32 {\n  let mut x0 = 0;\n`;
+  let x0 = 0;
+  const k = r.int(1, 9);
+  const present = r.chance(0.6);
+  main += `  let oInt: Option[i32] = ${present ? `Some(${k})` : "None"};\n`;
+  const sitePool = r.shuffle(["unwrap", "mapCtor", "andThenOpt", "resultOk", "mapErr", "andThenRes", "mapGet", "strOpt", "flags"]).slice(0, r.int(3, 5));
+  for (const site of sitePool) {
+    if (site === "unwrap") {
+      const fb = r.int(20, 30);
+      main += `  x0 += oInt.unwrapOr(${fb});\n`;
+      x0 += present ? k : fb;
+    } else if (site === "mapCtor") {
+      const v = k + 2;
+      main += `  x0 += Some(${v}).map(fn(x: i32) -> i32 { x * 2 + 1 }).unwrapOr(0);\n`;
+      x0 += v * 2 + 1;
+    } else if (site === "andThenOpt") {
+      const t3 = r.int(2, 12);
+      main += `  x0 += Some(${k}).andThen(fn(x: i32) -> Option[i32] { if x > ${t3} { Some(x * 10) } else { None } }).unwrapOr(0);\n`;
+      x0 += k > t3 ? k * 10 : 0;
+    } else if (site === "resultOk") {
+      const ok = r.chance(0.5);
+      const k2 = r.int(1, 9);
+      main += `  let rInt: Result[i32, string] = ${ok ? `Result::Ok(${k2})` : 'Result::Err("msg")'};\n`;
+      main += `  if rInt.isOk() {\n    x0 += rInt.unwrapOr(0) * 10;\n  } else {\n    x0 += 7;\n  }\n`;
+      x0 += ok ? k2 * 10 : 7;
+    } else if (site === "mapErr") {
+      // The receiver is a typed local: a bare `Result::Ok(k)` spells no E,
+      // and the chained mapErr fns cannot infer it. The remapped payload is
+      // observed through a match, not unwrapOr — on an Err, unwrapOr answers
+      // the FALLBACK and the remap would stay unobservable.
+      const ok = r.chance(0.4);
+      const word = r.pick(["abc", "oops", "z"]);
+      const k4 = r.int(2, 8);
+      main += `  let rErr: Result[i32, string] = ${ok ? `Result::Ok(${k4})` : `Result::Err("${word}")`};\n`;
+      main += `  x0 += match rErr.mapErr(fn(e: string) -> i32 { e.len() }).mapErr(fn(n: i32) -> i32 { n * 3 }) {\n    Result::Ok(v) => v,\n    Result::Err(code) => code,\n  };\n`;
+      x0 += ok ? k4 : word.length * 3;
+    } else if (site === "andThenRes") {
+      const t6 = r.int(3, 12);
+      main += `  x0 += Result::Ok(${k}).andThen(fn(x: i32) -> Result[i32, string] { if x > ${t6} { Result::Ok(x + 1) } else { Result::Err("small") } }).unwrapOr(0);\n`;
+      x0 += k > t6 ? k + 1 : 0;
+    } else if (site === "mapGet") {
+      const has = r.chance(0.6);
+      const f7 = r.int(11, 19);
+      main += `  let mOpt: Map[string, i32] = Map.new();\n`;
+      if (has) main += `  mOpt.set("k", ${k});\n`;
+      main += `  x0 += mOpt.get("k").map(fn(v: i32) -> i32 { v + 3 }).unwrapOr(${f7});\n`;
+      x0 += has ? k + 3 : f7;
+    } else if (site === "strOpt") {
+      const has = r.chance(0.5);
+      main += `  let sOpt: Option[string] = ${has ? 'Some("ab")' : "None"};\n`;
+      main += `  x0 += sOpt.unwrapOr("wxyz").len();\n`;
+      x0 += has ? 2 : 4;
+    } else {
+      const kind = r.pick(["isNone", "isErr"]);
+      if (kind === "isNone") {
+        main += `  if oInt.isNone() {\n    x0 += 31;\n  }\n`;
+        x0 += !present ? 31 : 0;
+      } else {
+        main += `  if Result::Err("no").isErr() {\n    x0 += 41;\n  }\n`;
+        x0 += 41;
+      }
+    }
+  }
+  // A first-class fn through map: the bare function name as the argument.
+  if (r.chance(0.4)) {
+    const d1 = r.int(3, 7);
+    main = `fn dbl(x: i32) -> i32 {\n  x * 2\n}\n` + main;
+    main += `  x0 += Some(${d1}).map(dbl).unwrapOr(0);\n`;
+    x0 += d1 * 2;
+  }
+  main += `  return x0;\n}\n`;
+  return { src: sprinkleComment(r, main), expect: x0 };
+}
+
+/** Struct update `..base`: subset overrides in any order, base-only copies, a base-as-call, the copy law under a later base write, and the generic spellings. */
+function genStructUpdateProgram(r) {
+  let s = "";
+  let main = `fn main() -> i32 {\n  let mut x0 = 0;\n`;
+  let x0 = 0;
+  const withStr = r.chance(0.7);
+  const bx = r.int(1, 9);
+  const by = r.int(10, 19);
+  const bs = r.pick(["ab", "wheel"]);
+  if (withStr) s += `struct P {\n  x: i32,\n  y: i32,\n  s: string,\n}\n`;
+  else s += `struct P {\n  x: i32,\n  y: i32,\n}\n`;
+  main += `  let base = P { x: ${bx}, y: ${by}${withStr ? `, s: "${bs}"` : ""} };\n`;
+  // 1-2 override fields in random order; the rest copy field-wise.
+  const fieldNames = withStr ? ["x", "y", "s"] : ["x", "y"];
+  const listed = r.shuffle([...fieldNames]).slice(0, r.int(1, 2));
+  const ovX = r.int(20, 29);
+  const ovY = r.int(30, 39);
+  const ovS = r.pick(["z", "long"]);
+  const valOf = (n) => (n === "x" ? String(ovX) : n === "y" ? String(ovY) : `"${ovS}"`);
+  main += `  let u1 = P { ${listed.map((n) => `${n}: ${valOf(n)}`).join(", ")}, ..base };\n`;
+  const u1x = listed.includes("x") ? ovX : bx;
+  const u1y = listed.includes("y") ? ovY : by;
+  const u1sLen = (listed.includes("s") ? ovS : bs).length;
+  main += `  x0 += u1.x * 1000 + u1.y * 10${withStr ? ` + u1.s.len()` : ""};\n`;
+  x0 += u1x * 1000 + u1y * 10 + (withStr ? u1sLen : 0);
+  // Base-only: the plain field-wise copy.
+  main += `  let u2 = P { ..u1 };\n  x0 += u2.x * 7 + u2.y;\n`;
+  x0 += u1x * 7 + u1y;
+  // The copy law: a later write to the base leaves earlier updates untouched.
+  if (r.chance(0.5)) {
+    main += `  let mut mb = P { x: 1, y: 2${withStr ? `, s: "hey"` : ""} };\n`;
+    main += `  let u3 = P { x: 4, ..mb };\n`;
+    main += `  mb.y += 10;\n`;
+    if (withStr) main += `  mb.s += "!";\n`;
+    main += `  x0 += u3.x * 5 + u3.y${withStr ? ` + u3.s.len()` : ""};\n`;
+    x0 += 4 * 5 + 2 + (withStr ? 3 : 0);
+  }
+  // The base may be a call result.
+  if (r.chance(0.4)) {
+    const mkx = r.int(3, 6);
+    s += `fn mkP() -> P {\n  P { x: ${mkx}, y: 6${withStr ? `, s: "mk"` : ""} }\n}\n`;
+    main += `  let u4 = P { x: 8, ..mkP() };\n  x0 += u4.x + u4.y;\n`;
+    x0 += 8 + 6;
+  }
+  // The generic spellings: explicit args when listed, annotation when base-only.
+  if (r.chance(0.4)) {
+    s += `struct G[T] {\n  a: T,\n  b: T,\n}\n`;
+    const gw = r.pick(["p", "abc"]);
+    main += `  let g = G { a: 1, b: 2 };\n  let gu = G[i32] { a: 9, ..g };\n`;
+    main += `  let gs: G[string] = G { a: "${gw}", b: "qq" };\n  let gsu: G[string] = G { ..gs };\n`;
+    main += `  x0 += gu.a * 10 + gu.b + gsu.b.len();\n`;
+    x0 += 92 + 2;
+  }
+  main += `  return x0;\n}\n`;
+  return { src: sprinkleComment(r, s + main), expect: x0 };
+}
+
+/** `char as string` and `s += c`: UTF-8 byte laws for ASCII, 2-byte and astral scalars, with a loop of appends. */
+function genCharStringProgram(r) {
+  let main = `fn main() -> i32 {\n  let mut x0 = 0;\n`;
+  let x0 = 0;
+  const c1 = r.pick(["x", "q", "A"]);
+  const wide = r.chance(0.6);
+  main += `  let c1 = '${c1}';\n`;
+  main += `  let t = c1 as string;\n  x0 += t.len();\n`;
+  x0 += 1;
+  if (wide) {
+    main += `  let c2 = 'é';\n`;
+    main += `  let u = c2 as string;\n  x0 += u.len() * 10;\n`;
+    x0 += 20;
+  }
+  main += `  let mut s = "a";\n  s += c1;\n`;
+  let sLen = 1 + 1;
+  const iters = r.int(1, 3);
+  main += `  for i in 0..${iters} {\n    s += c1;\n  }\n`;
+  sLen += iters;
+  if (wide) {
+    main += `  s += c2;\n`;
+    sLen += 2;
+  }
+  main += `  x0 += s.len() * 100;\n`;
+  x0 += sLen * 100;
+  if (r.chance(0.5)) {
+    main += `  if c1 as string == "${c1}" {\n    x0 += 7;\n  }\n`;
+    x0 += 7;
+  }
+  if (r.chance(0.4)) {
+    main += `  let c3 = '\u{1D54F}';\n  let w = c3 as string;\n  x0 += w.len() * 2;\n`;
+    x0 += 8;
+  }
+  main += `  return x0;\n}\n`;
+  return { src: sprinkleComment(r, main), expect: x0 };
+}
+
+/** math::pi()/e() through a std import: comparisons, truncation folds, exact sqrt/pow, and pi inside a loop. Compiled through compileProject with the std resolver. */
+function genMathProgram(r) {
+  let main = `import "../math.rho";\n\nfn main() -> i32 {\n  let mut acc = 0;\n`;
+  let x0 = 0;
+  main += `  let p = math::pi();\n  let e = math::e();\n`;
+  main += `  if p > 3.14 && p < 3.15 {\n    acc += 1;\n  }\n  if e > 2.71 && e < 2.72 {\n    acc += 2;\n  }\n`;
+  x0 += 3;
+  main += `  acc += (p * 10.0) as i32;\n  acc += (e * 10.0) as i32;\n`;
+  x0 += 31 + 27;
+  const sq = r.pick([0, 1, 4, 9, 16, 25]);
+  main += `  acc += math::sqrt(${sq}.0) as i32;\n`;
+  x0 += Math.floor(Math.sqrt(sq));
+  if (r.chance(0.6)) {
+    const pk = r.int(2, 10);
+    main += `  acc += math::pow(2.0, ${pk}.0) as i32;\n`;
+    x0 += 2 ** pk;
+  }
+  if (r.chance(0.5)) {
+    main += `  for i in 0..3 {\n    acc += (p * 2.0 + (i as f64) * 1.0) as i32;\n  }\n`;
+    x0 += 6 + 7 + 8;
+  }
+  main += `  return acc;\n}\n`;
+  return { src: sprinkleComment(r, main), expect: x0, std: ["math"] };
+}
+
+/**
+ * The cross-unit bare-ctor gate shape as a three-file project: BOTH units
+ * mention Option/Result in struct fields AND enum payloads, main mixes bare
+ * and qualified builtin ctor spellings against both units' expected types,
+ * foreign enum variants are only ever constructed qualified, and — when the
+ * shadow switch is on — store.rho declares a user enum whose Some/None
+ * shadow the built-ins THERE: bare `Some(flag)` builds the user variant
+ * while `Option::Some` carries the builtin in that same unit, and main's
+ * bare spellings stay builtin (a foreign shadow neither hijacks nor hides).
+ */
+function genCrossUnitProject(r) {
+  const shadow = r.chance(0.35);
+  const lbl = r.pick(["l", "tag"]);
+  const boxN = r.int(1, 9);
+  const cellV = r.int(1, 9);
+  const halfOk = r.chance(0.5);
+  const halfK = r.int(5, 9);
+  const halfWord = r.pick(["h", "half"]);
+  const slotFlag = r.chance(0.34) ? "Ok(true)" : r.chance(0.5) ? "Ok(false)" : `Err(${r.int(1, 5)})`;
+  const slotN = r.chance(0.5) ? `Some(${r.int(1, 9)})` : "None";
+  const nestedV = r.int(1, 9);
+  const twoOk = r.chance(0.5);
+  const ownV = r.int(2, 9);
+  const shadowFlag = r.chance(0.5);
+  let x0 = 0;
+
+  let box = [
+    "pub struct Box {",
+    "  label: Option[string],",
+    "  n: Option[i32],",
+    "}",
+    "",
+    "pub enum Cell {",
+    "  Full(Option[i32]),",
+    "  Half(Result[i32, string]),",
+    "  Empty,",
+    "}",
+    "",
+    "pub fn lift(label: Option[string], n: Option[i32]) -> i32 {",
+    '  label.unwrapOr("none").len() * 100 + n.unwrapOr(7)',
+    "}",
+    "",
+  ].join("\n");
+  let store = [
+    "pub struct Slot {",
+    "  flag: Result[bool, i32],",
+    "  n: Option[i32],",
+    "}",
+    "",
+    "pub enum Item {",
+    "  One(Option[bool]),",
+    "  Nested(Option[Option[i64]]),",
+    "  Two(Result[string, i32]),",
+    "}",
+    "",
+    "pub fn weigh(flag: Result[bool, i32], n: Option[i32]) -> i32 {",
+    "  let mut acc = n.unwrapOr(7);",
+    "  match flag {",
+    "    Result::Ok(b) => {",
+    "      if b {",
+    "        acc += 10;",
+    "      } else {",
+    "        acc += 20;",
+    "      }",
+    "    }",
+    "    Result::Err(code) => { acc += code; }",
+    "  }",
+    "  acc",
+    "}",
+    "",
+  ].join("\n");
+  if (shadow) {
+    // The owning unit's bare Some/None build the USER variant; the builtin
+    // option there must spell Option::Some (expected type cannot bring the
+    // bare name back once a visible user variant carries it).
+    store += [
+      "pub enum Maybe {",
+      "  Some(bool),",
+      "  None,",
+      "}",
+      "",
+      "pub fn shadowPick(flag: bool) -> i32 {",
+      "  let m: Maybe = Some(flag);",
+      "  let quiet: Option[bool] = Option::Some(false);",
+      "  let mut acc = 0;",
+      "  if quiet.unwrapOr(true) {",
+      "    acc += 1;",
+      "  }",
+      "  match m {",
+      "    Maybe::Some(b) => {",
+      "      let bonus = if b { 40 } else { 41 };",
+      "      acc += bonus;",
+      "    }",
+      "    Maybe::None => { acc += 42; }",
+      "  }",
+      "  acc",
+      "}",
+      "",
+    ].join("\n");
+  }
+  let main = ['import "box.rho";', 'import "store.rho";', "", "enum Own {", "  V(Option[i32]),", "  W,", "}", "", "fn main() -> i32 {", "  let mut x0 = 0;"].join("\n") + "\n";
+  // Foreign struct literal: bare builtin ctors against the unit's field types.
+  main += `  let b = box::Box { label: Some("${lbl}"), n: Some(${boxN}) };\n`;
+  main += `  x0 += b.label.unwrapOr("").len() * 50 + b.n.unwrapOr(0);\n`;
+  x0 += lbl.length * 50 + boxN;
+  // Foreign fn call with bare builtin args.
+  main += `  x0 += box::lift(Some("${lbl}"), None) / 100;\n`;
+  x0 += Math.floor((lbl.length * 100 + 7) / 100);
+  // Foreign enum variants: qualified paths, bare builtin payloads inside.
+  const cellVal = halfOk ? `Half(Ok(${halfK}))` : `Half(Err("${halfWord}"))`;
+  main += `  let c = box::Cell::Full(Some(${cellV}));\n`;
+  main += `  let h = box::Cell::${cellVal};\n`;
+  main += `  x0 += match c {\n    box::Cell::Full(o) => o.unwrapOr(0) * 10,\n    box::Cell::Half(_) => 1,\n    box::Cell::Empty => 100,\n  };\n`;
+  x0 += cellV * 10;
+  main += `  x0 += match h {\n    box::Cell::Full(o) => o.unwrapOr(0),\n    box::Cell::Half(rr) => rr.map(fn(v: i32) -> i32 { v + 1 }).unwrapOr(${halfWord.length}),\n    box::Cell::Empty => 1000,\n  };\n`;
+  x0 += halfOk ? halfK + 1 : halfWord.length;
+  main += `  x0 += match box::Cell::Empty {\n    box::Cell::Full(_) => 1,\n    box::Cell::Half(_) => 2,\n    box::Cell::Empty => 3,\n  };\n`;
+  x0 += 3;
+  // store: flat builtin ctors as args, struct literal, nested Option payload.
+  const slotF = slotFlag.startsWith("Ok(true)") ? 10 : slotFlag.startsWith("Ok(false)") ? 20 : Number(slotFlag.slice(4, -1));
+  const slotNv = slotN === "None" ? 7 : Number(slotN.slice(5, -1));
+  main += `  x0 += store::weigh(${slotFlag}, ${slotN});\n`;
+  x0 += slotNv + slotF;
+  main += `  let sl = store::Slot { flag: ${slotFlag}, n: ${slotN} };\n  let _ = sl;\n`;
+  main += `  let it = store::Item::Nested(Some(Some(${nestedV}i64)));\n`;
+  main += `  if let store::Item::Nested(oo) = it {\n    if let Some(inner) = oo {\n      if let Some(v) = inner {\n        x0 += v as i32;\n      } else {\n        x0 += 1;\n      }\n    } else {\n      x0 += 2;\n    }\n  } else {\n    x0 += 4;\n  }\n`;
+  x0 += nestedV;
+  const twoWord = "t2";
+  main += `  let it2 = store::Item::Two(${twoOk ? `Ok("${twoWord}")` : "Err(3)"});\n`;
+  main += `  x0 += match it2 {\n    store::Item::One(bv) => if bv.unwrapOr(true) { 1 } else { 2 },\n    store::Item::Nested(_) => 3,\n    store::Item::Two(rr) => rr.unwrapOr("zzz").len(),\n  };\n`;
+  x0 += twoOk ? twoWord.length : 3;
+  // Own-unit enum: bare call-shaped ctor with a nested bare builtin, plus
+  // the qualified spelling for the zero-payload variant.
+  main += `  let own = V(Some(${ownV}));\n`;
+  main += `  x0 += match own {\n    Own::V(o) => o.unwrapOr(0),\n    Own::W => 500,\n  };\n`;
+  x0 += ownV;
+  main += `  x0 += match Own::W {\n    Own::V(_) => 1,\n    Own::W => 4,\n  };\n`;
+  x0 += 4;
+  if (shadow) {
+    main += `  x0 += store::shadowPick(${shadowFlag});\n`;
+    // quiet is Option::Some(false), so the unwrapOr(true) guard adds nothing;
+    // the bonus is the only contribution.
+    x0 += shadowFlag ? 40 : 41;
+  }
+  main += `  return x0;\n}\n`;
+  return {
+    files: [
+      ["box.rho", sprinkleComment(r, box)],
+      ["store.rho", sprinkleComment(r, store)],
+      ["main.rho", sprinkleComment(r, main)],
+    ],
+    expect: x0,
+  };
+}
+
 // Weighted dispatch: the classic soup plus one focused shape per new
 // surface. Weights are of the gen-mode slice only. The classic soup cedes
 // 5 points to the bounds shapes instead of growing the count, keeping the
-// ---------- V128 SIMD programs ----------
 // The newest primitive surface, as a focused generator: splat / per-lane
 // arithmetic / extract / replace over f32x4 and i32x4 lanes, plus checked
 // and Unchecked window loads/stores over Array[f32], Array[i32] and Bytes.
@@ -1404,33 +1979,45 @@ function genSimdProgram(r) {
   return { src: sprinkleComment(r, main), expect: acc | 0 };
 }
 
-// Weighted dispatch: the classic soup plus one focused shape per new
-// surface. Weights are of the gen-mode slice only. The classic soup cedes
-// 5 points to the bounds shapes instead of growing the count, keeping the
-// default run's wall time flat; the deferred-init / label / overload
-// generators cede a further 3 from the mid-weight focused shapes.
+// Weighted dispatch: the classic soup plus one focused shape per surface.
+// Weights are of the gen-mode slice only, out of 100. The 2025-2026 surface
+// generators (if let / while let / Result main / Option-Result methods /
+// struct update / char-string / math, 24 points) are funded by the classic
+// soup (13 -> 9) and the shapes whose law another generator already hammers
+// (match/generic/weak/bytes/capture/string 6 -> 4, cast/char 5 -> 4, pub/
+// tuple/deferred 4 -> 3, labeled 5 -> 4, overload 3 -> 2), so the default
+// run's wall time stays flat.
 function genProgram(r) {
-  const roll = r.f();
-  if (roll < 0.13) return { src: genClassicProgram(r) };
-  if (roll < 0.17) return genCollectionLiteralProgram(r);
-  if (roll < 0.22) return genBoundsProgram(r);
-  if (roll < 0.26) return genBoundsRefusalProgram(r);
-  if (roll < 0.32) return { src: genMatchProgram(r) };
-  if (roll < 0.38) return { src: genGenericProgram(r) };
-  if (roll < 0.44) return { src: genWeakProgram(r) };
-  if (roll < 0.50) return { src: genBytesProgram(r) };
-  if (roll < 0.56) return { src: genCaptureProgram(r) };
-  if (roll < 0.62) return { src: genStringProgram(r) };
-  if (roll < 0.67) return { src: genCastProgram(r) };
-  if (roll < 0.72) return { src: genQuestionProgram(r) };
-  if (roll < 0.77) return { src: genCharProgram(r) };
-  if (roll < 0.81) return { src: genPubExportProgram(r) };
-  if (roll < 0.85) return { src: genTupleProgram(r) };
-  if (roll < 0.89) return genDeferredInitProgram(r);
-  if (roll < 0.94) return genLabeledLoopProgram(r);
-  // The V128 generator takes 3 of the overload shape's 6 points; the
+  const roll = r.f() * 100;
+  if (roll < 9) return { src: genClassicProgram(r) };
+  if (roll < 12) return genCollectionLiteralProgram(r);
+  if (roll < 17) return genBoundsProgram(r);
+  if (roll < 21) return genBoundsRefusalProgram(r);
+  if (roll < 25) return { src: genMatchProgram(r) };
+  if (roll < 29) return { src: genGenericProgram(r) };
+  if (roll < 33) return { src: genWeakProgram(r) };
+  if (roll < 37) return { src: genBytesProgram(r) };
+  if (roll < 41) return { src: genCaptureProgram(r) };
+  if (roll < 45) return { src: genStringProgram(r) };
+  if (roll < 49) return { src: genCastProgram(r) };
+  if (roll < 54) return { src: genQuestionProgram(r) };
+  if (roll < 58) return { src: genCharProgram(r) };
+  if (roll < 61) return { src: genPubExportProgram(r) };
+  if (roll < 64) return { src: genTupleProgram(r) };
+  if (roll < 67) return genDeferredInitProgram(r);
+  if (roll < 71) return genLabeledLoopProgram(r);
+  // The deepened new-surface generators: one focused shape each, every
+  // program mirror-checked.
+  if (roll < 75) return genIfLetProgram(r);
+  if (roll < 79) return genWhileLetProgram(r);
+  if (roll < 83) return genResultMainProgram(r);
+  if (roll < 87) return genOptMethodsProgram(r);
+  if (roll < 90) return genStructUpdateProgram(r);
+  if (roll < 93) return genCharStringProgram(r);
+  if (roll < 95) return genMathProgram(r);
+  // The V128 generator takes 3 of the overload shape's points; the
   // default run's wall time stays flat.
-  if (roll < 0.97) return genSimdProgram(r);
+  if (roll < 98) return genSimdProgram(r);
   return genOverloadProgram(r);
 }
 
@@ -1763,7 +2350,7 @@ function mutate(r, src) {
 
 // ---------- stress ----------
 function genStress(r) {
-  const kind = r.int(0, 5);
+  const kind = r.int(0, 8);
   const n = r.int(20, 300);
   switch (kind) {
     case 0: { // deep paren chain
@@ -1795,10 +2382,53 @@ function genStress(r) {
       for (let i = 0; i < n; i++) parts.push(String(i % 5));
       return `fn main() -> i32 {\n  return ${parts.join(" + ")};\n}\n`;
     }
-    default: { // long interpolation
+    case 5: { // long interpolation
       const pieces = [];
       for (let i = 0; i < Math.min(n, 60); i++) pieces.push(`\${${i % 9}}`);
       return `fn main() -> i32 {\n  let s = "${pieces.join("")}";\n  return s.len() as i32 - ${pieces.length};\n}\n`;
+    }
+    case 6: { // deep if-let nesting: the width-memo shape over the new
+      // control flow — each level re-tests the Option and reassigns it.
+      // Capped at 150 levels: an if-let level costs ~4 nesting levels
+      // (the branch arms included), so deeper draws only bounce off the
+      // checker's documented 600-level guard instead of exercising the
+      // printer.
+      let s = "fn main() -> i32 {\n";
+      s += `  let mut o: Option[i32] = Some(${r.int(3, 9)});\n`;
+      for (let i = 0; i < Math.min(n, 150); i++) {
+        s += "  ".repeat(i + 1) + `if let Some(x${i}) = o {\n`;
+        s += "  ".repeat(i + 2) + `o = if x${i} > 1 { Some(x${i} - 1) } else { None };\n`;
+      }
+      s += "  ".repeat(Math.min(n, 150) + 1) + "return 0;\n";
+      for (let i = Math.min(n, 150) - 1; i >= 0; i--) {
+        s += "  ".repeat(i + 1) + "} else {\n" + "  ".repeat(i + 2) + `return ${(i % 7) + 1};\n` + "  ".repeat(i + 1) + "}\n";
+      }
+      return s + "}\n";
+    }
+    case 7: { // wide else-if-let chain: the flat chain spelling, n arms deep
+      let s = "fn main() -> i32 {\n";
+      s += '  let r: Result[i32, string] = Result::Err("miss");\n  let mut acc = 0;\n';
+      s += "  if let Ok(v0) = r {\n    acc += v0;\n";
+      for (let i = 1; i < Math.min(n, 60); i++) s += `  } else if let Ok(v${i}) = r {\n    acc += v${i};\n`;
+      s += "  } else {\n    acc += 7;\n  }\n  return acc;\n}\n";
+      return s;
+    }
+    default: { // labeled while-let nest: two labeled loops, break/continue
+      // on the outer label from inside the inner while let.
+      const start = r.int(1, 5);
+      const thresh = r.int(50, 400);
+      let s = "fn main() -> i32 {\n  let mut steps = 0;\n";
+      s += `  let mut o0: Option[i32] = Some(${start});\n`;
+      s += "  outer: while let Some(a) = o0 {\n";
+      s += "    let mut o1: Option[i32] = Some(2);\n";
+      s += "    inner: while let Some(b) = o1 {\n";
+      s += "      steps += a * 10 + b;\n";
+      s += "      o1 = if b > 0 { Some(b - 1) } else { None };\n";
+      s += "      if steps > " + thresh + " {\n        break outer;\n      }\n";
+      s += "    }\n";
+      s += "    o0 = if a > 0 { Some(a - 1) } else { None };\n";
+      s += "  }\n  return steps;\n}\n";
+      return s;
     }
   }
 }
@@ -1807,8 +2437,13 @@ function genStress(r) {
 function genMulti(r) {
   // One project in three exercises the module-qualified surfaces: struct
   // literals through a path (plain and generic-with-explicit-args) and
-  // qualified overload call sites, all against a sibling module.
-  if (r.chance(0.34)) return genQualifiedProject(r);
+  // qualified overload call sites, all against a sibling module. Another
+  // third exercises the cross-unit bare-ctor gate: Option/Result in struct
+  // fields and enum payloads in BOTH units, bare and qualified builtin ctor
+  // spellings mixed against both units' expected types.
+  const roll = r.f();
+  if (roll < 0.34) return genQualifiedProject(r);
+  if (roll < 0.62) return genCrossUnitProject(r);
   const nFiles = r.int(2, 4);
   const files = [];
   const names = r.shuffle(["alpha", "beta", "gamma", "delta"]).slice(0, nFiles);
@@ -2245,7 +2880,7 @@ function checkFormatter(src, label, seed, mode) {
  * same main() value, with the same zero-leak law. Reuses the original's
  * first run (`origRun`) instead of running it again; every skip is counted.
  */
-async function checkFormatterSemantics(res, src, label, seed, mode, origRun, hostImports) {
+async function checkFormatterSemantics(res, src, label, seed, mode, origRun, hostImports, compileOpts) {
   if (res === null) return; // unparseable: never eligible, structural oracle skipped it too
   if (origRun === null || origRun === undefined) {
     fmtSemSkipped++;
@@ -2259,7 +2894,7 @@ async function checkFormatterSemantics(res, src, label, seed, mode, origRun, hos
     fmtSkip.unchanged++;
     return;
   }
-  const fc = compile(res.text);
+  const fc = compile(res.text, compileOpts);
   spanLaw(fc.diagnostics, res.text, label, seed, mode);
   if (!fc.ok) {
     fail(label, seed, mode, res.text, `formatted program no longer compiles: ${fc.diagnostics[0]?.message}`);
@@ -2290,10 +2925,30 @@ async function checkFormatterSemantics(res, src, label, seed, mode, origRun, hos
   fmtSemCompared++;
 }
 
+/**
+ * The std-unit resolver for gen programs that import std sources
+ * ("../math.rho"): serves the repo's std file bodies by bare unit name,
+ * the same shape the inflate drivers resolve through.
+ */
+const STD_GEN_UNITS = ["math"];
+let stdGenCache;
+function stdResolver() {
+  if (stdGenCache === undefined) {
+    stdGenCache = new Map(
+      STD_GEN_UNITS.map((u) => [`${u}.rho`, readFileSync(join(repo, "std", `${u}.rho`), "utf8")]),
+    );
+  }
+  return (p) => stdGenCache.get(p.replace(/^.*\//, "")) ?? null;
+}
+
 async function fuzzOne(r, seed, mode, src, label, hostImports, meta) {
+  // gen programs carrying meta.std import std units ("../math.rho" and
+  // friends): they compile through compileProject with a resolver that
+  // serves the repo's std sources, exactly like the inflate drivers do.
   let c;
+  const compileOpts = meta?.std !== undefined ? { resolve: stdResolver() } : undefined;
   try {
-    c = compile(src);
+    c = compile(src, compileOpts);
   } catch (e) {
     return fail(label, seed, mode, src, `compiler threw: ${e.stack || e}`);
   }
@@ -2345,7 +3000,7 @@ async function fuzzOne(r, seed, mode, src, label, hostImports, meta) {
       return;
     }
     try {
-      await checkFormatterSemantics(res, src, label, seed, mode, orig, hostImports);
+      await checkFormatterSemantics(res, src, label, seed, mode, orig, hostImports, compileOpts);
     } catch (e) {
       fail(label, seed, mode, src, `formatter semantic oracle threw: ${e.stack || e}`);
     }
@@ -2386,12 +3041,72 @@ const totalSeeds = parseInt(arg("--seeds", "4000"), 10);
 const startSeed = parseInt(arg("--start", "1"), 10);
 const only = arg("--mode", "all");
 const quiet = process.argv.includes("--quiet");
+const emitRateN = parseInt(arg("--emit-rate", "0"), 10);
 const seconds = parseInt(arg("--seconds", "420"), 10);
 const sources = collectSources();
 if (sources.length === 0) {
   console.error("no .rho sources found for mutation; run from the repo or build first");
 }
 const t0 = Date.now();
+
+// ---------- emission-rate measurement ----------
+// --emit-rate N: generate N gen programs + N multi projects through the real
+// generators, count how many carry each tracked surface, and print the rates
+// per 1000 — the before/after yardstick for generator-coverage changes. No
+// compilation runs here; this measures what the generators EMIT, read back
+// from the generated text itself so the yardstick is the same for any
+// generator version.
+const SURFACE_CHECKS = [
+  ["if let", (s) => /\bif let\b/.test(s)],
+  ["else if let", (s) => /\belse if let\b/.test(s)],
+  ["while let", (s) => /\bwhile let\b/.test(s)],
+  ["labeled while let", (s) => /: while let\b/.test(s)],
+  ["? on Result", (s) => /\?/.test(s.replace(/"(?:[^"\\]|\\.)*"/g, '""').replace(/'(?:[^'\\]|\\.)*'/g, "''").replace(/\/\/[^\n]*/g, "").replace(/\/\*[\s\S]*?\*\//g, ""))],
+  ["main -> Result", (s) => /fn main\(\) -> Result\[/.test(s)],
+  ["Option/Result methods", (s) => /\.(isSome|isNone|isOk|isErr|unwrapOr|mapErr|andThen)\(|\.map\(/.test(s)],
+  ["struct update ..base", (s) => /(?:\{|,)\s*\.\.\s*[A-Za-z_]/.test(s)],
+  ["base-only ..base", (s) => /\{\s*\.\.\s*[A-Za-z_]/.test(s)],
+  ["char as string", (s) => /\bas string\b/.test(s)],
+  ["string += char", (s) => /\+=\s*c\d+\s*;/.test(s)],
+  ["math::pi/e", (s) => /math::(?:pi|e)\(\)/.test(s)],
+];
+function runEmitRate(n) {
+  const genHits = new Map(SURFACE_CHECKS.map(([name]) => [name, 0]));
+  for (let k = 0; k < n; k++) {
+    const g = genProgram(new R(startSeed + k));
+    for (const [name, check] of SURFACE_CHECKS) {
+      if (check(g.src)) genHits.set(name, genHits.get(name) + 1);
+    }
+  }
+  const multiChecks = [
+    ["cross-unit Option/Result in fields+payloads", (files) => {
+      const foreign = files.filter(([name]) => name !== "main.rho").map(([, src]) => src);
+      return foreign.length >= 2 && foreign.every((src) => /Option\[|Result\[/.test(src));
+    }],
+    ["bare+qualified builtin ctors mixed", (files) => {
+      const joined = files.map(([, src]) => src).join("\n");
+      return /(?<!::)\b(?:Some|None|Ok|Err)\b/.test(joined) && /(?:Option|Result)::(?:Some|None|Ok|Err)/.test(joined);
+    }],
+  ];
+  const multiHits = new Map(multiChecks.map(([name]) => [name, 0]));
+  for (let k = 0; k < n; k++) {
+    const gen = genMulti(new R(1000000 + startSeed + k));
+    const files = Array.isArray(gen) ? gen : gen.files;
+    for (const [name, check] of multiChecks) {
+      if (check(files)) multiHits.set(name, multiHits.get(name) + 1);
+    }
+  }
+  console.log(`emission rates per 1000 programs over ${n} gen seeds (start ${startSeed}):`);
+  for (const [name, hits] of genHits) {
+    console.log(`  gen   ${((hits * 1000) / n).toFixed(1).padStart(6)}  ${name}  (${hits}/${n})`);
+  }
+  console.log(`multi projects over ${n} seeds:`);
+  for (const [name, hits] of multiHits) {
+    console.log(`  multi ${((hits * 1000) / n).toFixed(1).padStart(6)}  ${name}  (${hits}/${n})`);
+  }
+  process.exit(0);
+}
+if (emitRateN > 0) runEmitRate(emitRateN);
 
 outer:
 for (let k = 0; k < totalSeeds; k++) {
