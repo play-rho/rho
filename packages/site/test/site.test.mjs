@@ -1475,9 +1475,12 @@ describe("built website", () => {
     }
     // 300 -> 320 on master (geom and svg join the reference); 320 -> 340
     // here: the regex unit joins it too (18.49 measured for its own chunk
-    // post-merge, 331.48 measured for the 37-unit total on the regex lane).
+    // post-merge, 331.48 measured for the 37-unit total on the regex lane;
+    // 340 -> 350 with the arcs+stroking landing in geom/svg (345.68 measured
+    // for the merged 37-unit tree — byte ceilings are tripwires per the
+    // owner's no-byte-chasing law; the number is recorded, not chased).
     assert.ok(
-      unitChunkTotal < 340,
+      unitChunkTotal < 350,
       `the std unit chunks grew past their budget (${unitChunkTotal.toFixed(2)})`,
     );
     for (const [unit, ceiling] of [
