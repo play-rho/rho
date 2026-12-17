@@ -137,6 +137,41 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   — nothing in it compiles today, and todo row 7 carries the sketch and
   stays honestly unchecked. The zh twin mirrors the section sentence for
   sentence.
+- **value structs land** — `value struct Name { ... }` is the struct
+  declaration with one leading (contextual) modifier, stored inline:
+  no heap object, no RC, one wasm local per scalar field, and every
+  copy — assignment, argument pass, method receiver — is those fields'
+  plain copies, so copies are independent and scope-end destruction is
+  trivial (nothing to drop). Fields must be non-heap (scalars and other
+  value structs), checked at the declaration and again at every generic
+  instantiation, with the finite-layout law refusing self-containment;
+  nested value structs flatten member-wise, and the member order
+  (field-declaration order, depth-first) is one shared order — the
+  group's wasm locals, a group's byte offsets inside a containing heap
+  object, and the parameter ABI (`fn dist(p: Point, home: Origin)`
+  lowers each field to one wasm parameter, flattened in that order).
+  Allowed placements: locals, deferred init, `let mut` member writes
+  (plain, compound, whole-field, and overload-compound
+  read-call-writeback), inline fields of containing objects and tuple
+  elements, parameters, method receivers. Refused with pointed E0214
+  diagnostics naming carrier and workaround: function returns (the
+  single-result wasm ABI would re-box), closure captures and method
+  values, `dyn` boxing, `Array`/`Map`/`Set` elements and keys, enum
+  payloads (`Option`/`Result` included), `weak[T]`, the export/extern
+  boundary — including composites carrying one — and heap-typed,
+  self-referential, or heap-instantiated fields. Zero heap allocations
+  pinned end to end (the RC pass balances nothing, the leak counter
+  stays 0), the new IR shapes are the non-heap
+  `groupInit`/`groupGet`/`groupSet`, and a latent lowering bug the work
+  uncovered (`concatN` pushing raw IR indices past the wasm slot map)
+  is fixed. `value` stays an ordinary identifier everywhere else; the
+  formatter prints the modifier back; LSP hover shows `value struct`;
+  the fixed-array and slice lanes reuse the group-local representation
+  and the flattened ABI. Pinned by 34 compiler tests, the claimcheck
+  probe `valuestruct/copy-and-scope-law`, and examples/65-value-structs
+  (a value-struct physics step whose answer the guide stop walks
+  through); spec §2 carries the LANDED laws (zh twin mirrored) and the
+  Diagnostics table gains E0214 in both twins.
 - **The language server learns the struct-update surface and the impl
   interior** — struct-literal field completions offer exactly the
   struct's not-yet-provided fields (types in the detail line, doc
