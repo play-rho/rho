@@ -4724,6 +4724,24 @@ class Checker {
         );
         return { kind: "error" };
       }
+    } else if (op === "+" && leftType.kind === "bytes") {
+      // Bytes concatenation is refused by design, not unimplemented: a
+      // `+` result would be a fresh buffer per call, while the blessed
+      // spelling appends into a buffer the caller owns. The diagnostic
+      // names it (pinned in the checker suite) and the compound form
+      // shares it — `b += s` asks the same question.
+      if (rightType.kind === "bytes") {
+        this.error(
+          "cannot concatenate two 'Bytes' values with '+'; append into one buffer with std/bytesio's extendFrom instead",
+          span,
+        );
+      } else {
+        this.error(
+          `cannot use '+' on 'Bytes' and '${typeName(rightType)}'; extend a buffer with std/bytesio's extendFrom, append one byte with push`,
+          span,
+        );
+      }
+      return leftType;
     } else if (!isNumeric(leftType) || !isNumeric(rightType)) {
       this.error(
         `operator '${op}' requires numeric operands, found '${typeName(leftType)}' and '${typeName(rightType)}'`,

@@ -8,6 +8,26 @@
 
 ### 新增
 
+- **std/video 写出 y4m**——原始视频容器现在既读也写。`video::write(spec, frames)`
+  恰好发出一条规范流：头行 `YUV4MPEG2 W H F Ip C` 按 ffmpeg 自己的参数次序（对
+  ffmpeg 生成的 y4m 文件逐字节验证；读者只是跳过的 A 画幅比与 X 扩展参数不写出），
+  随后每帧一条裸 `FRAME` 行加平面字节——4:2:0 流为 y、u、v，Cmono 只有 luma
+  平面。色彩标签是读者接受的两种（C420mpeg2、Cmono）；std 不建模的 siting 变体
+  （C420jpeg、C420paldv）共享 4:2:0 平面布局，因此从它们读出的流改写为
+  C420mpeg2——siting 事实是改写不携带的那个头部细节，写成文档而非猜测——非
+  渐进式流事实径直拒绝，因为读者把 It/Ib 折叠成裸 false，而写者无法把任一拼写
+  回去。每个事实与每帧的平面长度都在第一个字节发出之前检查（读者"走查通过前
+  不解码任何东西"法则的镜像——写者永远不会产生失步的流），字节在 std/bytesio
+  的 `extendFrom` 上构建进一个预分配缓冲：第一次追加之前最终尺寸已知
+  （known-size-builder 法则），追加从不重新分配。同样的参数，同样的字节。API：
+  `Y4mSpec` 携带头部事实（width、height、rateNum、rateDen、mono、progressive），
+  `Y4mFrame` 携一帧的平面 `Bytes`，`chromaSize` 回答 u/v 平面必须容纳的
+  ceil-half 色度平面尺寸，空帧列表写出合法的仅头流。钉死在扩展的单元驱动（往返
+  法则：读者解析写者的输出，每个事实与平面字节都回来；规范流逐字节重写；legacy
+  C420 规范化为 C420mpeg2；每个被拒绝的事实一条干净的定位错误）、
+  tools/std.test.mjs 里独立重建期望字节的 JS 实现、第四个 claimcheck 探针（重复
+  帧写入下的泄漏法则），以及 examples/63-video-write.rho——一个生成、写出、读回
+  并校验和的行走方块动画。单元升至 1.1.0。
 - **typed 标量数组加入零拷贝视图模式**——`[web.views]` 配置（字节类别自己的
   opt-in 面，一套语法：每个导出 `true`，或按 `arg0`/`result` 键的表）现在
   覆盖 `Array[i32]`、`Array[i64]`、`Array[f32]`、`Array[f64]` 与
@@ -1303,6 +1323,13 @@
 
 ### 变更
 
+- **`Bytes` 拼接以点名路径的方式拒绝**——检查器对 `Bytes` 操作数上 `+` 与
+  `+=` 的诊断报出受祝福的拼写，而非泛泛的数字操作数措辞："cannot concatenate
+  two 'Bytes' values with '+'; append into one buffer with std/bytesio's
+  extendFrom instead"（非 Bytes 的右操作数拿不匹配孪生）。拒绝本身是刻意的、
+  未变——row-10 的决策：调用者自有缓冲上的 `std/bytesio::extendFrom` 就是拼接
+  路径，而 `Bytes += Bytes` 内核将是新运行时去换 `Bytes.push` 已经就地摊销的
+  东西，所以 `+` 表保持数字，诊断携带指引。
 - README 的 std 体量声明改为重新实测而非沿用旧数：逐单元的 `Lines` 列与总数
   （34 个单元约 20,600 行，取代漂移后的约 20,470——34 个单元中的 24 个已漂移，
   `nn` 最严重，约为印刷值的两倍）现在携带 `wc -l std/*.rho` 在本树上给出的计数、

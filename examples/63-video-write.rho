@@ -1,0 +1,140 @@
+// title: Video write — a generated animation into a y4m stream
+// expect: 6
+// expect-print: wrote 6 frames into 3961 bytes
+// expect-print: header YUV4MPEG2 W24 H18 F12:1 Ip C420mpeg2
+// expect-print: read back 24x18 at 12:1 fps, 6 frames, 4:2:0
+// expect-print: frame 3 mean luma 55
+// expect-print: motion score 10
+// expect-print: checksum 966379983
+
+// A bright 6x6 block walks two columns per frame across a dark 24x18
+// field, six frames of it, and std/video's writer assembles the whole
+// y4m stream: the header line (the container law — W H F Ip C, the
+// parameter order ffmpeg writes, C420mpeg2 for the 4:2:0 plane layout),
+// then one bare FRAME line and the planar bytes per frame. The reader
+// takes the stream back apart: the facts, the luma mean (the block is
+// the same size every frame, so every frame's mean is exactly 55), and
+// the motion score (24 border pixels move by 180 per pair over 432, so
+// exactly 10). The checksum pins the bytes themselves: FNV-1a over the
+// whole stream the writer produced.
+import "std/video";
+
+fn main() -> i32 {
+  let w = 24;
+  let h = 18;
+  let frames = 6;
+  let base = 40;
+  let bright = 220;
+
+  // The frames: a walking block, deterministic integer math only.
+  let mut clip: Array[video::Y4mFrame] = Array.new();
+  let mut k = 0;
+  while k < frames {
+    let bx = k * 2;
+    let y = Bytes.new(w * h);
+    let mut r = 0;
+    while r < h {
+      let mut c = 0;
+      while c < w {
+        if r >= 6 && r < 12 && c >= bx && c < bx + 6 {
+          y.push(bright);
+        } else {
+          y.push(base);
+        }
+        c += 1;
+      }
+      r += 1;
+    }
+    // Neutral 4:2:0 chroma: gray sits at 128.
+    clip.push(
+      video::Y4mFrame {
+        y: y,
+        u: fill(video::chromaSize(w, h), 128),
+        v: fill(video::chromaSize(w, h), 128),
+      },
+    );
+    k += 1;
+  }
+
+  match video::write(
+    video::Y4mSpec { width: w, height: h, rateNum: 12, rateDen: 1, mono: false, progressive: true },
+    clip,
+  ) {
+    Result::Ok(stream) => {
+      println("wrote ${frames} frames into ${stream.len()} bytes");
+      println("header ${headerOf(stream)}");
+      match video::read(stream) {
+        Result::Ok(clipIn) => {
+          println(
+            "read back ${clipIn.width}x${clipIn.height} at ${clipIn.rateNum}:${clipIn.rateDen} fps, ${video::frameCount(clipIn)} frames, ${if clipIn.mono {
+              "mono"
+            } else {
+              "4:2:0"
+            }}",
+          );
+          match video::yPlane(clipIn, 3) {
+            Result::Ok(plane) => {
+              println("frame 3 mean luma ${video::meanLuma(plane)}");
+            },
+            Result::Err(e) => {
+              println("plane read failed: ${e.msg}");
+              return -1;
+            },
+          }
+          println("motion score ${video::motionScore(clipIn)}");
+          println("checksum ${checksum(stream)}");
+          video::frameCount(clipIn)
+        },
+        Result::Err(e) => {
+          println("read failed: ${e.msg} at ${e.pos}");
+          -1
+        },
+      }
+    },
+    Result::Err(e) => {
+      println("write failed: ${e.msg} at ${e.pos}");
+      -1
+    },
+  }
+}
+
+// n Bytes all set to `value`.
+fn fill(n: i32, value: i32) -> Bytes {
+  let out = Bytes.new(n);
+  let mut i = 0;
+  while i < n {
+    out.push(value);
+    i += 1;
+  }
+  out
+}
+
+// The stream's first line (the header law, on display as text).
+fn headerOf(stream: Bytes) -> string {
+  let mut nl = 0;
+  while nl < stream.len() && stream[nl] != 10 {
+    nl += 1;
+  }
+  let head = Bytes.new(nl);
+  let mut i = 0;
+  while i < nl {
+    head.push(stream[i]);
+    i += 1;
+  }
+  match string::from_bytes(head) {
+    Some(s) => s,
+    None => "?",
+  }
+}
+
+// FNV-1a over the stream, i64 math masked to 32 bits and printed with
+// the high bit dropped: the pin that says the bytes are what they say.
+fn checksum(stream: Bytes) -> i64 {
+  let mut h: i64 = 2166136261;
+  let mut i = 0;
+  while i < stream.len() {
+    h = (h ^ stream[i] as i64 & 255i64) * 16777619i64 & 4294967295i64;
+    i += 1;
+  }
+  h & 2147483647
+}

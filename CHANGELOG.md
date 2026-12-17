@@ -7,6 +7,37 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- **std/video writes y4m** — the raw-video container now writes as well as
+  reads. `video::write(spec, frames)` emits exactly one canonical stream:
+  the header line `YUV4MPEG2 W H F Ip C` in ffmpeg's own parameter order
+  (verified byte for byte against ffmpeg-generated y4m files; the A aspect
+  and X extension parameters the reader merely skips are not written), then
+  one bare `FRAME` line and the planar bytes per frame — y, then u and v on
+  a 4:2:0 stream, the luma plane alone on Cmono. The color tags are the two
+  the reader accepts (C420mpeg2, Cmono); the siting variants the std does
+  not model (C420jpeg, C420paldv) share the 4:2:0 plane layout, so a stream
+  read from them rewrites as C420mpeg2 — the siting fact is the one header
+  detail a rewrite does not carry, documented rather than guessed — and a
+  non-progressive stream fact is refused outright, because the reader
+  collapses It/Ib to a bare false and the writer cannot spell either back.
+  Every fact and every frame's plane lengths are checked before the first
+  byte is emitted (the reader's nothing-decodes-before-the-walk-checks-out
+  law, mirrored — the writer can never produce a desynced stream), and the
+  bytes build on std/bytesio's `extendFrom` into one preallocated buffer:
+  the final size is known before the first append (the known-size-builder
+  law), so the appends never reallocate. Same arguments, same bytes. The
+  API: `Y4mSpec` carries the header facts (width, height, rateNum, rateDen,
+  mono, progressive), `Y4mFrame` one frame's planar `Bytes`, `chromaSize`
+  answers the ceil-half chroma plane size the u/v planes must hold, and an
+  empty frame list writes a legal header-only stream. Pinned by the
+  extended unit driver (the round-trip law: the reader parses the writer's
+  output and every fact and plane byte comes back; a canonical stream
+  rewrites byte-identical; legacy C420 canonicalizes to C420mpeg2; one
+  clean positioned error per rejected fact), an independent JS rebuild of
+  the expected bytes in tools/std.test.mjs, a fourth claimcheck probe (the
+  leak law under repeated frame writes), and examples/63-video-write.rho —
+  a walking-block animation generated, written, read back and checksummed.
+  The unit moves to 1.1.0.
 - **Collections by copy** — the typed scalar arrays cross the JavaScript
   boundary as parameters and results. `Array[i32]`, `Array[i64]`,
   `Array[f32]`, `Array[f64]`, `Array[bool]` and `Array[char]` ride the same
@@ -1680,6 +1711,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   and the site tests pin both pages' tables to bench.json cell for cell.
 
 ### Changed
+
+- **`Bytes` concatenation refuses with the path named** — the checker's
+  diagnostic for `+` and `+=` on `Bytes` operands names the blessed
+  spelling instead of the generic numeric-operand wording: "cannot
+  concatenate two 'Bytes' values with '+'; append into one buffer with
+  std/bytesio's extendFrom instead" (a non-Bytes right operand gets the
+  mismatch twin). The refusal itself is deliberate and unchanged — the
+  row-10 decision: `std/bytesio::extendFrom` into a buffer the caller owns
+  is the concatenation path, and a `Bytes += Bytes` kernel would be new
+  runtime for what `Bytes.push` already amortizes in place, so the `+`
+  table stays numeric and the diagnostic carries the instruction.
 
 <<<<<<< HEAD
 - The README's std size claims are re-measured rather than inherited:

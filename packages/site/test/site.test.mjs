@@ -157,8 +157,9 @@ describe("built website", () => {
       // 53 -> 62: the std-coverage wave added 54-bits .. 61-time (the
       // eight unexampled std units) and 62-extern-clock (the first
       // example carrying its own extern declarations); all nine are
-      // plain rho programs, so all nine link.
-      "examples/index.html": 62,
+      // plain rho programs, so all nine link. 62 -> 63: the video writer's
+      // example (63-video-write) joins the gallery.
+      "examples/index.html": 63,
       "interop/index.html": 3,
     };
 
@@ -2194,8 +2195,8 @@ describe("website in a real browser", () => {
       );
       assert.match(
         await page.evaluate("document.querySelector('.release li').textContent"),
-        /typed scalar arrays cross the JavaScript boundary/,
-        "the English body is restored (the lead entry as of the boundary2 lane's collections-by-copy landing)",
+        /std\/video writes y4m/,
+        "the English body is restored (the lead entry as of the byteconc lane's video-writer landing)",
       );
       const enRegion = await page.evaluate("document.querySelector('.release').textContent");
       assert.match(enRegion, /std\/case/, "the std/case entry is restored");

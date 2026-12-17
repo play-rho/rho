@@ -1,8 +1,12 @@
 // std/video test driver: every y4m byte is synthesized here (header lines
 // and planar frames built by the helpers below — no binary fixture), the
 // accepted parameter subset is decoded field by field, the plane copies
-// and the analysis numbers are pinned exactly, and every documented error
-// path answers its positioned Y4mErr. One line per case.
+// and the analysis numbers are pinned exactly, every documented error
+// path answers its positioned Y4mErr, and the writer's canonical bytes
+// round-trip through the reader. One line per case. The checksum is the
+// driver's own FNV-1a (no std/hash import: hash pulls std/text, and the
+// video+text import pair trips a pre-existing cross-unit enum-constructor
+// clash — see the suite note in tools/std.test.mjs).
 import "../video.rho";
 
 // ASCII bytes of a string literal.
@@ -152,6 +156,217 @@ fn showV(v: video::Y4m, k: i32) -> string {
       out
     },
   }
+}
+
+// n Bytes all set to `value` — the writer's plane shape.
+fn fillB(n: i32, value: i32) -> Bytes {
+  let out = Bytes.new(n);
+  let mut i = 0;
+  while i < n {
+    out.push(value);
+    i += 1;
+  }
+  out
+}
+
+// The first `n` bytes of `b`.
+fn prefix(b: Bytes, n: i32) -> Bytes {
+  let out = Bytes.new(n);
+  let mut i = 0;
+  while i < n {
+    out.push(b[i]);
+    i += 1;
+  }
+  out
+}
+
+// The stream's first line (up to the terminating \n) as text: the header
+// law is pinned as readable bytes, not only as a checksum.
+fn headerOf(b: Bytes) -> string {
+  let mut nl = 0;
+  while nl < b.len() && b[nl] != 10 {
+    nl += 1;
+  }
+  match string::from_bytes(prefix(b, nl)) {
+    Some(s) => s,
+    None => "?",
+  }
+}
+
+// FNV-1a over `b` in i64 math masked to 32 bits — the pin's checksum.
+fn fnv(b: Bytes) -> i64 {
+  let mut h: i64 = 2166136261;
+  let mut i = 0;
+  while i < b.len() {
+    h = (h ^ b[i] as i64 & 255i64) * 16777619i64 & 4294967295i64;
+    i += 1;
+  }
+  h
+}
+
+fn showW(r: Result[Bytes, video::Y4mErr], label: string) -> string {
+  match r {
+    Result::Ok(b) => {
+      let out = "${label} hdr=${headerOf(b)} len=${b.len()} sum=${fnv(b) & 2147483647}";
+      out
+    },
+    Result::Err(e) => {
+      let out = "werr ${e.msg}@${e.pos}";
+      out
+    },
+  }
+}
+
+// The reader-answers-the-writer pin: every header fact comes back.
+fn rtFacts(b: Bytes) -> string {
+  match video::read(b) {
+    Result::Ok(v) => {
+      let out = "rt ${v.width}x${v.height} ${v.rateNum}:${v.rateDen} frames=${video::frameCount(v)} mono=${v.mono} prog=${v.progressive}";
+      out
+    },
+    Result::Err(e) => {
+      let out = "rt err ${e.msg}@${e.pos}";
+      out
+    },
+  }
+}
+
+// The plane-bytes pin: frame 0's first luma and chroma bytes, plus frame
+// 1's first luma byte when a second frame exists.
+fn rtPlanes(b: Bytes) -> string {
+  match video::read(b) {
+    Result::Ok(v) => {
+      match video::yPlane(v, 0) {
+        Result::Ok(p0) => {
+          let u = match video::uPlane(v, 0) {
+            Some(q) => q[0] as i32,
+            None => -1,
+          };
+          let w = match video::vPlane(v, 0) {
+            Some(q) => q[0] as i32,
+            None => -1,
+          };
+          let y0 = p0[0] as i32;
+          if video::frameCount(v) > 1 {
+            match video::yPlane(v, 1) {
+              Result::Ok(p1) => {
+                let out = "rt y0=${y0} y1=${p1[0] as i32} u=${u} v=${w}";
+                out
+              },
+              Result::Err(e) => {
+                let out = "rt err ${e.msg}";
+                out
+              },
+            }
+          } else {
+            let out = "rt y0=${y0} u=${u} v=${w}";
+            out
+          }
+        },
+        Result::Err(e) => {
+          let out = "rt err ${e.msg}";
+          out
+        },
+      }
+    },
+    Result::Err(e) => {
+      let out = "rt err ${e.msg}@${e.pos}";
+      out
+    },
+  }
+}
+
+// The rewrite pin: read the stream, rebuild the frames from the copied
+// planes, write again — the bytes must come back identical.
+fn rewriteSame(b: Bytes) -> string {
+  match video::read(b) {
+    Result::Ok(v) => {
+      let spec = video::Y4mSpec {
+        width: v.width,
+        height: v.height,
+        rateNum: v.rateNum,
+        rateDen: v.rateDen,
+        mono: v.mono,
+        progressive: v.progressive,
+      };
+      let mut frames: Array[video::Y4mFrame] = Array.new();
+      let mut k = 0;
+      while k < video::frameCount(v) {
+        match video::yPlane(v, k) {
+          Result::Ok(y) => {
+            let u = match video::uPlane(v, k) {
+              Some(q) => bytesOf(q),
+              None => Bytes.new(0),
+            };
+            let w = match video::vPlane(v, k) {
+              Some(q) => bytesOf(q),
+              None => Bytes.new(0),
+            };
+            frames.push(video::Y4mFrame { y: bytesOf(y), u: u, v: w });
+          },
+          Result::Err(e) => {
+            let out = "rewrite err ${e.msg}";
+            return out;
+          },
+        }
+        k += 1;
+      }
+      match video::write(spec, frames) {
+        Result::Ok(again) => {
+          let mut same = again.len() == b.len();
+          let mut i = 0;
+          while same && i < b.len() {
+            if again[i] != b[i] {
+              same = false;
+            }
+            i += 1;
+          }
+          let out = "rewrite same=${same}";
+          out
+        },
+        Result::Err(e) => {
+          let out = "rewrite err ${e.msg}@${e.pos}";
+          out
+        },
+      }
+    },
+    Result::Err(e) => {
+      let out = "rewrite err ${e.msg}@${e.pos}";
+      out
+    },
+  }
+}
+
+// A read result's frames rebuilt for the writer: the copied planes
+// (empty list when the read failed — the caller pins the error instead).
+fn framesOf(r: Result[video::Y4m, video::Y4mErr]) -> Array[video::Y4mFrame] {
+  let out: Array[video::Y4mFrame] = Array.new();
+  match r {
+    Result::Ok(v) => {
+      let mut k = 0;
+      while k < video::frameCount(v) {
+        match video::yPlane(v, k) {
+          Result::Ok(y) => {
+            let u = match video::uPlane(v, k) {
+              Some(q) => bytesOf(q),
+              None => Bytes.new(0),
+            };
+            let w = match video::vPlane(v, k) {
+              Some(q) => bytesOf(q),
+              None => Bytes.new(0),
+            };
+            out.push(video::Y4mFrame { y: bytesOf(y), u: u, v: w });
+          },
+          Result::Err(_) => {
+            return out;
+          },
+        }
+        k += 1;
+      }
+    },
+    Result::Err(_) => {},
+  }
+  out
 }
 
 fn main() -> i32 {
@@ -320,5 +535,187 @@ fn main() -> i32 {
   println(showErr(video::read(ascii("YUV4MPEG2 W99999999999 H1 F1:1\n"))));
   println(showErr(video::read(ascii("YUV4MPEG2 W46341 H46341 F1:1\n"))));
   println(showErr(video::read(ascii("YUV4MPEG2 W4 H4 F1:1\nFRAME"))));
+  // THE WRITER: the canonical bytes and the round-trip law. The header
+  // byte law — W H F Ip C in that order, C420mpeg2 or Cmono, one bare
+  // FRAME line per frame — is ffmpeg's own (verified against
+  // ffmpeg-generated y4m files; see the suite note in
+  // tools/std.test.mjs), and the JS side recomputes every byte below.
+  let spec = video::Y4mSpec {
+    width: 4,
+    height: 3,
+    rateNum: 25,
+    rateDen: 1,
+    mono: false,
+    progressive: true,
+  };
+  let mut wFrames: Array[video::Y4mFrame] = Array.new();
+  let mut w = 0;
+  while w < 2 {
+    wFrames.push(video::Y4mFrame { y: fillB(12, 100 + w * 5), u: fillB(4, 50), v: fillB(4, 200) });
+    w += 1;
+  }
+  let wOut = video::write(spec, wFrames);
+  println(showW(wOut, "w420"));
+  match wOut {
+    Result::Ok(stream) => {
+      println(rtFacts(stream));
+      println(rtPlanes(stream));
+      println(rewriteSame(stream));
+    },
+    Result::Err(e) => {
+      println("werr ${e.msg}@${e.pos}");
+    },
+  }
+  // Mono: Cmono in the header, u and v not read (non-empty garbage here
+  // on purpose — the documented law), the luma plane alone round-trips.
+  let specMono = video::Y4mSpec {
+    width: 6,
+    height: 4,
+    rateNum: 8,
+    rateDen: 1,
+    mono: true,
+    progressive: true,
+  };
+  let mut monoFrames: Array[video::Y4mFrame] = Array.new();
+  monoFrames.push(video::Y4mFrame { y: fillB(24, 90), u: fillB(3, 1), v: fillB(3, 2) });
+  let monoOut = video::write(specMono, monoFrames);
+  println(showW(monoOut, "wmono"));
+  match monoOut {
+    Result::Ok(stream) => {
+      println(rtFacts(stream));
+      println(rtPlanes(stream));
+    },
+    Result::Err(e) => {
+      println("werr ${e.msg}@${e.pos}");
+    },
+  }
+  // An empty frame list: a legal header-only stream, and the reader
+  // answers zero frames.
+  let noFrames: Array[video::Y4mFrame] = Array.new();
+  let emptyOut = video::write(spec, noFrames);
+  println(showW(emptyOut, "wempty"));
+  match emptyOut {
+    Result::Ok(stream) => {
+      println(rtFacts(stream));
+    },
+    Result::Err(e) => {
+      println("werr ${e.msg}@${e.pos}");
+    },
+  }
+  // The canonicalization law: a stream the reader accepts with the
+  // legacy C420 tag and no I parameter rewrites as C420mpeg2 Ip.
+  let mut legacy = header(4, 4, 10, 1, " C420");
+  legacy = concat(
+    legacy,
+    frame(planeFill(16, 7), planeFill(4, 128), planeFill(4, 129), true, " Xskip"),
+  );
+  let legacyOut = video::write(
+    video::Y4mSpec { width: 4, height: 4, rateNum: 10, rateDen: 1, mono: false, progressive: true },
+    framesOf(video::read(legacy)),
+  );
+  println(showW(legacyOut, "canon"));
+  // The writer's own error law, one clean error each: the stream facts
+  // (bad width, height, rate; the non-progressive fact the writer cannot
+  // spell), a wrong plane length per plane with the frame named in the
+  // message, and the frame size the i32 byte math cannot express.
+  println(
+    showW(
+      video::write(
+        video::Y4mSpec {
+          width: 0,
+          height: 3,
+          rateNum: 25,
+          rateDen: 1,
+          mono: false,
+          progressive: true,
+        },
+        wFrames,
+      ),
+      "wz",
+    ),
+  );
+  println(
+    showW(
+      video::write(
+        video::Y4mSpec {
+          width: 4,
+          height: 0,
+          rateNum: 25,
+          rateDen: 1,
+          mono: false,
+          progressive: true,
+        },
+        wFrames,
+      ),
+      "wz",
+    ),
+  );
+  println(
+    showW(
+      video::write(
+        video::Y4mSpec {
+          width: 4,
+          height: 3,
+          rateNum: 0,
+          rateDen: 1,
+          mono: false,
+          progressive: true,
+        },
+        wFrames,
+      ),
+      "wz",
+    ),
+  );
+  println(
+    showW(
+      video::write(
+        video::Y4mSpec {
+          width: 4,
+          height: 3,
+          rateNum: 25,
+          rateDen: 0,
+          mono: false,
+          progressive: true,
+        },
+        wFrames,
+      ),
+      "wz",
+    ),
+  );
+  println(
+    showW(
+      video::write(
+        video::Y4mSpec {
+          width: 4,
+          height: 3,
+          rateNum: 25,
+          rateDen: 1,
+          mono: false,
+          progressive: false,
+        },
+        wFrames,
+      ),
+      "wz",
+    ),
+  );
+  let mut badY: Array[video::Y4mFrame] = Array.new();
+  badY.push(video::Y4mFrame { y: fillB(12, 1), u: fillB(4, 2), v: fillB(4, 3) });
+  badY.push(video::Y4mFrame { y: fillB(11, 1), u: fillB(4, 2), v: fillB(4, 3) });
+  println(showW(video::write(spec, badY), "wz"));
+  let mut badU: Array[video::Y4mFrame] = Array.new();
+  badU.push(video::Y4mFrame { y: fillB(12, 1), u: fillB(3, 2), v: fillB(4, 3) });
+  println(showW(video::write(spec, badU), "wz"));
+  let mut badV: Array[video::Y4mFrame] = Array.new();
+  badV.push(video::Y4mFrame { y: fillB(12, 1), u: fillB(4, 2), v: fillB(5, 3) });
+  println(showW(video::write(spec, badV), "wz"));
+  let bigSpec = video::Y4mSpec {
+    width: 46341,
+    height: 46341,
+    rateNum: 1,
+    rateDen: 1,
+    mono: true,
+    progressive: true,
+  };
+  println(showW(video::write(bigSpec, noFrames), "wz"));
   0
 }

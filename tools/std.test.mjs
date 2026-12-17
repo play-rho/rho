@@ -5028,7 +5028,16 @@ describe("std/dsp", () => {
 // rate, Ip/It, X extensions, the default 4:2:0 layout, odd dimensions),
 // the plane copies and the analysis numbers are pinned exactly (the
 // moving bar's 43.375 means and 54.75 score recomputed here in JS), and
-// every malformed stream answers its positioned Y4mErr.
+// every malformed stream answers its positioned Y4mErr. The writer's
+// canonical bytes are pinned against an independent JS rebuild with the
+// header law documented from ffmpeg-generated reference files (see the
+// assertions). One harness note: the driver's checksum is its own
+// FNV-1a rather than std/hash's crc32 — hash pulls std/text, and the
+// video+text import pair trips a pre-existing cross-unit enum-constructor
+// clash (two units, one using bare Some/None over Option[Array[byte]],
+// the other constructing Option[SomeStruct]; the first unit's Some then
+// resolves against the second's monomorphized constructor — reproduced
+// minimal on master's compiler, unrelated to this unit's surface).
 
 describe("std/video", () => {
   it("synthesizes streams in the driver, pins the planes and the analysis numbers, and rejects every malformed stream", async () => {
@@ -5081,6 +5090,25 @@ describe("std/video", () => {
       "err bad width@11",
       "err frame too large@10",
       "err unterminated frame header@21",
+      "w420 hdr=YUV4MPEG2 W4 H3 F25:1 Ip C420mpeg2 len=87 sum=2042532607",
+      "rt 4x3 25:1 frames=2 mono=false prog=true",
+      "rt y0=100 y1=105 u=50 v=200",
+      "rewrite same=true",
+      "wmono hdr=YUV4MPEG2 W6 H4 F8:1 Ip Cmono len=60 sum=392977550",
+      "rt 6x4 8:1 frames=1 mono=true prog=true",
+      "rt y0=90 u=-1 v=-1",
+      "wempty hdr=YUV4MPEG2 W4 H3 F25:1 Ip C420mpeg2 len=35 sum=1758215847",
+      "rt 4x3 25:1 frames=0 mono=false prog=true",
+      "canon hdr=YUV4MPEG2 W4 H4 F10:1 Ip C420mpeg2 len=65 sum=1503659755",
+      "werr bad width@0",
+      "werr bad height@0",
+      "werr bad frame rate@0",
+      "werr bad frame rate@0",
+      "werr non-progressive interlacing@0",
+      "werr bad luma plane at frame 1@0",
+      "werr bad u plane at frame 0@0",
+      "werr bad v plane at frame 0@0",
+      "werr frame too large@0",
       "",
     ]);
     // The frame-too-large guard fires on the luma plane alone:
@@ -5098,6 +5126,65 @@ describe("std/video", () => {
     // ceil(5/2) = 12.
     assert.equal(Math.ceil(10 / 2) * Math.ceil(8 / 2), 20);
     assert.equal(Math.ceil(7 / 2) * Math.ceil(5 / 2), 12);
+    // THE WRITER, recomputed byte for byte in JS. The header law is
+    // ffmpeg's own: `ffmpeg -f lavfi -i color=gray:s=16x12:r=25 -pix_fmt
+    // gray -c:v rawvideo` writes the header line
+    //   YUV4MPEG2 W16 H12 F25:1 Ip A1:1 Cmono XCOLORRANGE=FULL
+    // and the yuv420p twin writes
+    //   YUV4MPEG2 W16 H12 F25:1 Ip A1:1 C420jpeg XYSCSS=420JPEG
+    // (ffmpeg 9.1, odd-dimension file included: W7 H5 F30000:1001 Ip A1:1
+    // C420jpeg). The writer emits the same W H F Ip spine and the two
+    // tags its reader accepts, dropping the A and X parameters the std
+    // does not carry, plus one bare "FRAME" line per frame — the frame
+    // walk (marker at header end, 6+step strides) parses ffmpeg's files
+    // to the last byte, and the regexes below pin the same spine here.
+    const header420 = "YUV4MPEG2 W4 H3 F25:1 Ip C420mpeg2\n";
+    const headerMono = "YUV4MPEG2 W6 H4 F8:1 Ip Cmono\n";
+    assert.match(header420.slice(0, -1), /^YUV4MPEG2 W\d+ H\d+ F\d+:\d+ Ip C420mpeg2$/);
+    assert.match(headerMono.slice(0, -1), /^YUV4MPEG2 W\d+ H\d+ F\d+:\d+ Ip Cmono$/);
+    // FNV-1a 32, the driver's own checksum: the 32-bit multiply split so
+    // the JS side stays exact past 2^53, masked to 31 bits exactly as the
+    // driver pins it.
+    const mul32 = (a, b) => (((a & 0xffff) * b + (((a >>> 16) * b) & 0xffff) * 65536) >>> 0);
+    const fnv1a = (buf) => {
+      let h = 2166136261;
+      for (const byte of buf) h = mul32(h ^ byte, 16777619);
+      return h & 0x7fffffff;
+    };
+    const fill = (n, v) => Buffer.alloc(n, v);
+    const frame420 = (y) => Buffer.concat([Buffer.from("FRAME\n"), y, fill(4, 50), fill(4, 200)]);
+    const stream420 = Buffer.concat([
+      Buffer.from(header420),
+      frame420(fill(12, 100)),
+      frame420(fill(12, 105)),
+    ]);
+    const streamMono = Buffer.concat([
+      Buffer.from(headerMono),
+      Buffer.from("FRAME\n"),
+      fill(24, 90),
+    ]);
+    const streamEmpty = Buffer.from(header420);
+    const streamCanon = Buffer.concat([
+      Buffer.from("YUV4MPEG2 W4 H4 F10:1 Ip C420mpeg2\n"),
+      Buffer.from("FRAME\n"),
+      fill(16, 7),
+      fill(4, 128),
+      fill(4, 129),
+    ]);
+    // Length, checksum and the header text the driver prints, all from
+    // the independently built bytes.
+    assert.equal(stream420.length, 87);
+    assert.equal(String(fnv1a(stream420)), "2042532607");
+    assert.equal(String(fnv1a(streamMono)), "392977550");
+    assert.equal(streamMono.length, 60);
+    assert.equal(String(fnv1a(streamEmpty)), "1758215847");
+    assert.equal(streamEmpty.length, 35);
+    assert.equal(String(fnv1a(streamCanon)), "1503659755");
+    assert.equal(streamCanon.length, 65);
+    // The known-size-builder law holds: the writer's final length is
+    // header + frames * (FRAME line + planes) exactly.
+    const step = 12 + 2 * 4;
+    assert.equal(35 + 2 * (6 + step), 87);
   });
 });
 
