@@ -1,0 +1,166 @@
+# The versioning policy
+
+How the project versions itself: the packages, the language, the standard
+library and the module ABI. This document extends the laws that already
+existed in code — the compiler's `VERSION` as the single source of truth
+(`packages/compiler/src/index.ts`, pinned across packages by
+`tools/versions.test.mjs`), the `rho_abi` format version
+(`RHO_ABI_VERSION`, enforced by the reader and the mismatch tests), the
+per-unit `// version:` lines of std (pinned by `tools/std.test.mjs`) and
+the diagnostics code allocation (spec/overview.md §5, "Diagnostics") —
+into one written policy. todo.md §12's semver row points here.
+
+## The pre-publication clause
+
+Nothing is on the npm registry yet. Every number below is therefore
+**pre-publication**: `0.1.0` across the seven packages, ABI format version
+2. The first published release fixes both anchors, and from that moment
+the laws in this document bind in full. Before publication the ABI version
+still moves when the layout changes (v1 gained the composite boundary
+kinds, v2 added the parameter source names) — there is no published module
+for a renumber to strand, no migration shims exist or are needed, and the
+development numbering lives only in this repository's history. What
+publication changes is the cost: after it, a bump is a promise kept or
+broken against real consumers, so the bump rules below stop being
+bookkeeping and become law.
+
+## One version for the toolchain
+
+All packages carry the same version — the compiler's `VERSION` — and a
+release is a tag over all of them at once (`.github/workflows/release.yml`
+verifies every package.json against the tag and stops on any mismatch;
+`tools/versions.test.mjs` pins the alignment at test time). The version's
+**class** (major/minor/patch) is decided by the most demanding change
+anywhere in the workspace: if the compiler's week breaks the language, the
+whole toolchain bumps its major (or minor, while the major is 0), even if
+the vite plugin itself changed nothing. One number, one changelog entry
+per release, no per-package version grids to reason about.
+
+## Semantic versioning per package
+
+While the major version is `0`, the minor is the breaking slot: `0.x.0`
+may break, `0.x.y` (patch) may not. This is semver's own 0.x rule, and the
+project leans on it deliberately — 0.1.x and 0.2.x are announced as
+development lines (todo.md §6's roadmap). The rules below describe the
+post-1.0 meaning; under 0.x, read "major" as "minor".
+
+- **`@play-rho/compiler`.**
+  - *Patch*: bug fixes, performance, diagnostic wording — previously
+    accepted programs still compile to equivalent modules; exports,
+    types and option names are only added.
+  - *Minor*: language additions (new syntax, new builtins, new std
+    methods), new compiler API, new `E`/`W` diagnostic families taking the
+    next code in their block, and relaxations (programs the old compiler
+    rejected now compile). Nothing a correct consumer does may break.
+  - *Major*: anything that can refuse or change behavior for a
+    previously working program — a language removal or correction beyond a
+    bug fix (unsoundness fixes that change observable output are the
+    documented exception, called out in the changelog), an exported API
+    removal or rename, a change to the emitted module's contract (the
+    memory model, the runtime export surface, the ABI), or a diagnostics
+    code's meaning changing.
+- **`@play-rho/cli`.** The `rho` binary's commands and flags, and the
+  subpath exports (`./glue`, `./manifest`, `./doc`, `./std`), follow the
+  same triple: patch = fixes and output polish, minor = new
+  flags/commands/exports and new generated-file niceties, major = a
+  removed or renamed command, flag or export shape, or a change to what
+  `rho build --lib`/`--web` emit *as a contract* (a generated file's
+  public surface). The std units shipped inside the tarball version
+  themselves (below); a std unit's breaking bump forces the CLI's bump
+  class up with it.
+- **`@play-rho/lsp`.** The server's protocol behavior and the `./analysis`
+  API: patch = fixes, minor = new capabilities/analyses and additive API,
+  major = a removed analysis, a changed diagnostic or method shape, or a
+  stricter manifest scanner that now rejects a project the CLI accepts
+  (that parity is the law `tools/deps-drift.test.mjs` guards).
+- **`@play-rho/playground`** and **`@play-rho/vite-plugin`**. Framework
+  surface: patch = fixes, minor = additive exports/options (a new
+  highlight hook, a new plugin option), major = a removed or renamed
+  export, an option whose meaning changed, or generated declarations whose
+  shape changed (the declarations follow the compiler's ABI, so an ABI
+  bump that changes them forces this package's class up too).
+
+## The ABI format version
+
+The `rho_abi` custom section is the module-and-glue contract, and its
+format version is a **separate counter from the package version** — a
+package minor may ship an additive ABI change (a new VALUE kind appended),
+while an incompatible layout change must bump `RHO_ABI_VERSION`. The law,
+now that v2 exists (v2 added the parameter source names; v1 carried kinds
+only):
+
+- The version bumps when the section's layout or the meaning of anything
+  in it changes incompatibly: a VALUE encoding, an export-kind semantic, a
+  field's offset rule, the section header. Additive extensions that an old
+  reader can skip safely (new kinds at the end of an enumeration, new
+  optional entries) may ride a package minor instead.
+- The reader refuses loudly rather than guesses: a module whose section
+  names a version this reader does not implement, or a malformed one, is
+  rejected (`RhoAbiMismatch` from the glue, a refusal from the compiler's
+  reader) — never reinterpreted. Pinned by
+  `tools/reliability.test.mjs`'s ABI-mismatch tests and the compiler's
+  `abi.test.ts`.
+- The generated declarations and glue carry the version they were
+  generated from, and `rho build --lib` writes it into the artifact set's
+  `package.json` (`rho.abi`), so a mismatched module/glue pair is caught
+  at instantiation, not in production.
+- Before publication this counter moves freely with the layout; after
+  publication it moves only when a *published* ABI changes incompatibly —
+  the same sentence the changelog has carried since the reset to the
+  published numbering.
+
+## The standard library's units
+
+Every std unit carries a `// version: x.y.z` line in its leading comment
+(all 34 units; `tools/std.test.mjs` pins the line's presence, placement
+and shape). Unit versions are the unit's own semver, independent of the
+package version:
+
+- *Patch*: a fix invisible to a correct caller (a wrong result corrected,
+  a leak closed, a diagnostic improved).
+- *Minor*: additive exports or newly accepted inputs; every existing
+  documented behavior keeps its shape and output.
+- *Major* (post-publication): a signature, naming or behavioral break;
+  while the unit's major is 0, the minor breaks.
+
+The units' versions ride the CLI's tarball, so a unit bump ships with the
+next CLI release; the changelog records it (the release notes name the
+units whose versions moved).
+
+## Deprecation
+
+Deprecation is announced, mechanical and patient:
+
+1. A deprecated item is marked in its doc comment and, where the compiler
+   can see the use, warned about by a `W` lint — `W0202` (the deprecation
+   lint for the legacy bare constructor builtins) is the worked example.
+2. The changelog entry of the minor that deprecates states the replacement
+   and the earliest version that may remove it.
+3. Removal happens no earlier than the next major (while 0.x: no earlier
+   than the next minor), never silently inside a patch.
+4. The spec pages stop teaching the deprecated spelling the same release
+   that deprecates it, and the examples never use it.
+
+Diagnostics codes, once allocated, are never reused or re-numbered
+(spec/overview.md §5's allocation policy) — a code's meaning is itself a
+stable surface, versioned by the same rules.
+
+## How long old versions are fixed
+
+An owner decision (todo.md §14), with the proposal the project operates
+under until decided: the latest minor of the current major line receives
+fixes; the previous minor receives security fixes only; anything older is
+expected to upgrade. After 1.0 this page, not a changelog aside, is where
+a change to the window is announced.
+
+## Enforcement today, tooling tomorrow
+
+Pinned mechanically now: the version alignment and metadata law
+(`tools/versions.test.mjs`), the pack audit's published-semver and
+no-`workspace:` law (`tools/publish.test.mjs`), the release workflow's
+tag-against-every-manifest check, the ABI reader's version refusal, the
+std version-line pin, and the diagnostics census. Still open (todo §10's
+"API stability tooling"): a check that diffs each package's public API
+between releases and classifies every change against this policy — until
+it lands, the changelog plus this document are the classification of
+record, and a reviewer cites them by name.

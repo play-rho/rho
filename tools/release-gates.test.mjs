@@ -1,0 +1,192 @@
+/**
+ * The release-gate lockstep: spec/release-gates.md (the tested doc) and
+ * tools/release-gate.mjs (the runner) must name the same gates, and every
+ * command either names must exist in the repository.
+ *
+ * The doc is the repository's runnable definition of "production-ready
+ * before the publish button" (todo.md §12); the runner is how a developer
+ * executes it. Neither side may drift:
+ *
+ * - the doc's gate table and the runner's GATES table carry the same ids,
+ *   in the same order, with the same commands (the one computed record
+ *   names its data file instead of a spawn, and the doc quotes the
+ *   command a developer would run to see it);
+ * - every command's file targets exist (repository-root relative);
+ * - the perf law's number is the same on both sides (1.5x of Rust on V8);
+ * - the runner never grows a publish step — publishing is the owner's
+ *   (the doc's "The owner's steps"), and this test keeps it that way;
+ * - a fast live subset of the runner actually runs green here, so the
+ *   script cannot rot behind the slow gates.
+ */
+
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { existsSync, readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const ROOT = fileURLToPath(new URL("..", import.meta.url));
+const RUNNER = join(ROOT, "tools", "release-gate.mjs");
+const DOC = join(ROOT, "spec", "release-gates.md");
+
+/** The runner's gate table, as `--list` prints it: id, class, command, title. */
+function listGates() {
+  const run = spawnSync(process.execPath, [RUNNER, "--list"], { encoding: "utf8" });
+  assert.equal(run.status, 0, `--list must exit 0:\n${run.stderr}`);
+  const rows = [];
+  for (const line of run.stdout.split("\n").slice(1)) {
+    if (line.trim() === "") continue;
+    const [id, cls, cmd, title] = line.split("\t");
+    assert.ok(id && cls && cmd && title, `--list row is malformed: '${line}'`);
+    rows.push({ id, cls, cmd, title });
+  }
+  return rows;
+}
+
+/** The doc's gate table rows: `| id | class | command | what it proves |`. */
+function docGates() {
+  const text = readFileSync(DOC, "utf8");
+  const rows = [];
+  for (const [, id, cls, cmd] of text.matchAll(/^\| `([a-z-]+)` \| (gate|record) \| `([^`]+)` \|/gm)) {
+    rows.push({ id, cls, cmd });
+  }
+  return rows;
+}
+
+describe("release gate: the doc and the runner stay in lockstep", () => {
+  const gates = listGates();
+  const doc = docGates();
+
+  it("spec/release-gates.md exists and carries a gate table", () => {
+    assert.ok(existsSync(DOC), "spec/release-gates.md must exist");
+    assert.ok(doc.length >= 9, `the doc's gate table is suspiciously short: ${doc.length} rows`);
+  });
+
+  it("tools/release-gate.mjs exists and lists at least the doc's gates", () => {
+    assert.ok(existsSync(RUNNER), "tools/release-gate.mjs must exist");
+    assert.ok(gates.length >= 9, `the runner lists ${gates.length} gates`);
+  });
+
+  it("the doc and the runner name the same gates in the same order", () => {
+    assert.deepEqual(
+      doc.map((g) => g.id),
+      gates.map((g) => g.id),
+      "the doc's gate ids drifted from the runner's GATES table",
+    );
+    // Classes must agree too: a record mislabeled as a gate would flip the
+    // run's exit code, a gate mislabeled as a record would hide a failure.
+    const classOf = (cls) => (cls.startsWith("record") ? "record" : "gate");
+    for (let i = 0; i < doc.length; i++) {
+      assert.equal(
+        classOf(doc[i].cls),
+        classOf(gates[i].cls),
+        `gate '${doc[i].id}': the doc says '${doc[i].cls}', the runner says '${gates[i].cls}'`,
+      );
+    }
+  });
+
+  it("every spawnable command is quoted verbatim in the doc", () => {
+    const docCmds = new Map(doc.map((g) => [g.id, g.cmd]));
+    for (const gate of gates) {
+      // The one computed record carries its data file, not a spawn line;
+      // the doc quotes the command a developer runs to see the report.
+      if (gate.cmd.startsWith("(")) continue;
+      assert.equal(
+        docCmds.get(gate.id),
+        gate.cmd,
+        `gate '${gate.id}': the doc and the runner quote different commands`,
+      );
+    }
+  });
+
+  it("every command's targets exist in the repository", () => {
+    for (const gate of gates) {
+      if (gate.cmd.startsWith("(")) continue; // the computed record
+      const nodeFile = /^(?:node)(?: --test)? ([^\s]+)\b/.exec(gate.cmd);
+      if (nodeFile) {
+        assert.ok(
+          existsSync(join(ROOT, nodeFile[1])),
+          `gate '${gate.id}': '${nodeFile[1]}' does not exist`,
+        );
+        continue;
+      }
+      const pnpmFilter = /^pnpm --filter ([^\s]+) ([a-z:]+)/.exec(gate.cmd);
+      if (pnpmFilter) {
+        const dir = existsSync(join(ROOT, "packages", pnpmFilter[1].split("/")[1], "package.json"));
+        assert.ok(dir, `gate '${gate.id}': no package named ${pnpmFilter[1]}`);
+        continue;
+      }
+      const pnpmScript = /^pnpm ([a-z:-]+)$/.exec(gate.cmd);
+      if (pnpmScript) {
+        const scripts = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")).scripts ?? {};
+        assert.ok(
+          pnpmScript[1] in scripts,
+          `gate '${gate.id}': the root package.json has no '${pnpmScript[1]}' script`,
+        );
+        continue;
+      }
+      assert.fail(`gate '${gate.id}': unrecognizable command shape: '${gate.cmd}'`);
+    }
+  });
+
+  it("the perf law is 1.5x of Rust on V8 on both sides", () => {
+    const source = readFileSync(RUNNER, "utf8");
+    const law = /const PERF_LAW_RATIO = ([0-9.]+);/.exec(source);
+    assert.ok(law, "the runner must define PERF_LAW_RATIO");
+    assert.equal(Number(law[1]), 1.5, "PERF_LAW_RATIO drifted from the doc's 1.5x law");
+    assert.match(
+      readFileSync(DOC, "utf8"),
+      /within 1\.5x of Rust on V8/,
+      "the doc's perf law wording moved",
+    );
+  });
+
+  it("the runner never grows a publish step", () => {
+    for (const gate of gates) {
+      assert.doesNotMatch(
+        gate.cmd,
+        /\b(pnpm|npm)\s+(?:--\S+\s+)*publish\b/,
+        `gate '${gate.id}': publishing is the owner's step, never a gate`,
+      );
+    }
+  });
+
+  it("the owner's steps are listed in the doc and marked as never run", () => {
+    const text = readFileSync(DOC, "utf8");
+    assert.match(text, /## The owner's steps/, "the doc must carry the owner's steps section");
+    assert.match(text, /The runner stops at the border/, "the doc must say the runner never publishes");
+  });
+});
+
+describe("release gate: the fast subset runs green", () => {
+  it("node tools/release-gate.mjs --only metadata,bench-programs,perf-record exits 0", () => {
+    const run = spawnSync(
+      process.execPath,
+      [RUNNER, "--only", "metadata,bench-programs,perf-record"],
+      { cwd: ROOT, encoding: "utf8", timeout: 120_000 },
+    );
+    assert.equal(
+      run.status, 0,
+      `the fast gate subset failed:\n${run.stdout}\n${run.stderr}`,
+    );
+    assert.match(run.stdout, /\[PASS\] metadata/, "the metadata gate ran and passed");
+    assert.match(run.stdout, /\[PASS\] bench-programs/, "the bench-programs gate ran and passed");
+    // The perf record may be red (it is today: fir); a red record is the
+    // owner's call and must not fail the run — pin that contract here so a
+    // future "records fail the run" change is a conscious one.
+    assert.match(run.stdout, /0 failed gate/, "the summary reports zero failed gates");
+  });
+
+  it("--fast selects only the fast gates", () => {
+    const run = spawnSync(process.execPath, [RUNNER, "--list"], { encoding: "utf8" });
+    assert.equal(run.status, 0);
+    // The slow set is exactly what --fast skips; pin the membership so a
+    // gate flipped to slow (or back) is a conscious release-list change.
+    const slow = run.stdout
+      .split("\n")
+      .filter((l) => l.includes("\tgate (slow)\t"))
+      .map((l) => l.split("\t")[0]);
+    assert.deepEqual(slow, ["suite", "pack", "consumer", "site", "fuzz"]);
+  });
+});

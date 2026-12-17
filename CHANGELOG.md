@@ -137,6 +137,27 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   — nothing in it compiles today, and todo row 7 carries the sketch and
   stays honestly unchecked. The zh twin mirrors the section sentence for
   sentence.
+- **The release-gates system lands** — `spec/release-gates.md` states the
+  11-row gate table (10 gates and the perf record, in three classes:
+  gate, record, owner-steps — a perf red is the owner's call, not a
+  mechanics failure), `spec/versions.md` states the package semver law
+  under 0.x, the ABI format-version law, std unit versions and the
+  deprecation ladder, and `tools/release-gate.mjs` runs the whole thing:
+  build, every suite, the claim probes, pack, the consumer proof, the
+  fuzz leg and the perf record computed from the committed lab baseline,
+  with `--fast/--only/--list` and a hard never-publishes law. Its
+  lockstep test pins that the runner and the spec doc stay the same
+  table. The GitHub workflow gains the fifth public package
+  (`@play-rho/vite-plugin`) in the tag-vs-manifest check, the publish
+  filter and the release notes (vscode and site stay private), and the
+  /bench page now publishes the honest engine record: the machines the
+  committed record exercised, the wasm feature surface rho's output
+  requires, and the Firefox/Safari/JSC legs stated as unmeasured. The
+  full gate runs exit 0 — 10 gates PASS, 4503 tests, 0 failures, and one
+  red perf record (fir 2.33x of Rust, the owner's wave-3 perf item,
+  reported as the doc says). The spec overview's rho_abi bullet spells
+  the format version the section carries (`RHO_ABI_VERSION`; v2 added
+  the parameter source names).
 - **std/video writes y4m** — the raw-video container now writes as well as
   reads. `video::write(spec, frames)` emits exactly one canonical stream:
   the header line `YUV4MPEG2 W H F Ip C` in ffmpeg's own parameter order

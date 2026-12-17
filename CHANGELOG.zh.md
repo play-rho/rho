@@ -101,6 +101,20 @@
   写法。每一节都在「已设计，尚未实现」标题下写出语法、下沉计划与 0.1.x
   范围外清单——本节今天没有任何内容可编译，todo 第 7 行带草图并诚实保持
   未勾选。中文镜像逐句对应。
+- **发布门系统落地**——`spec/release-gates.md` 给出 11 行的门表（10 道门加
+  一条性能记录，分三类：门、记录、所有者步骤——性能红灯是所有者的决策，
+  不是机制失败）；`spec/versions.md` 给出 0.x 下的包 semver 法则、ABI 格式
+  版本法则、std 单元版本与弃用阶梯；`tools/release-gate.mjs` 运行整扇门：
+  构建、全部测试套件、claim 探针、pack、消费者证明、fuzz 腿与按已提交实验
+  基线计算的性能记录，支持 `--fast/--only/--list`，并带有「从不发布」的硬
+  法则。它的 lockstep 测试把运行器与规范文档钉成同一张表。GitHub workflow
+  迎来第五个公开包（`@play-rho/vite-plugin`）进入 tag 与清单核对、发布过滤
+  与发布说明（vscode 与 site 保持私有），/bench 页面现在公布诚实的引擎记录：
+  已提交记录实际运行过的机器、rho 产物需要的 wasm 特性面，以及如实标注为
+  未测量的 Firefox/Safari/JSC 腿。整扇门以 exit 0 跑完——10 道门全 PASS、
+  4503 个测试、0 失败，以及一条红色性能记录（fir 达 Rust 的 2.33 倍，属于
+  所有者的 wave-3 性能事项，按文档所述如实上报）。规范概览的 rho_abi 条目
+  写明该节携带的格式版本（`RHO_ABI_VERSION`；v2 加入了参数源名字）。
 - **std/video 写出 y4m**——原始视频容器现在既读也写。`video::write(spec, frames)`
   恰好发出一条规范流：头行 `YUV4MPEG2 W H F Ip C` 按 ffmpeg 自己的参数次序（对
   ffmpeg 生成的 y4m 文件逐字节验证；读者只是跳过的 A 画幅比与 X 扩展参数不写出），

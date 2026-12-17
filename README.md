@@ -1226,6 +1226,14 @@ pnpm test         # unit tests, end-to-end WebAssembly runs, CLI, LSP, website
 pnpm typecheck
 ```
 
+The release gates — the runnable checklist a release must clear before the
+publish button, each gate naming its verifying command — live in
+`spec/release-gates.md`, and one runner executes them in order:
+
+```bash
+node tools/release-gate.mjs   # every gate; --fast skips the slow ones, --list prints them
+```
+
 The reliability contracts in `tools/reliability.test.mjs` end with a host-driven
 soak — a loop of exported calls with allocation and release churn that must end
 at zero live objects and no net memory growth. The CI leg runs 30,000 calls

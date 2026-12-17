@@ -12,7 +12,8 @@
 #     every one of these against the tag and fails on any mismatch:
 #       - packages/compiler/package.json, packages/cli/package.json,
 #         packages/lsp/package.json, packages/playground/package.json,
-#         packages/vscode/package.json, packages/site/package.json
+#         packages/vite-plugin/package.json, packages/vscode/package.json,
+#         packages/site/package.json
 #       - packages/compiler/src/index.ts (`export const VERSION = "..."`,
 #         the single source of truth; tools/versions.test.mjs enforces the
 #         package.json alignment at test time)
@@ -23,11 +24,12 @@
 #         git push origin master v0.1.0
 #
 #  5. Watch the "Release" workflow run for the tag. It builds and tests,
-#     verifies the versions against the tag, publishes the four npm packages
+#     verifies the versions against the tag, publishes the five npm packages
 #     (@play-rho/compiler, @play-rho/cli, @play-rho/lsp,
-#     @play-rho/playground), packages the VS Code extension as a .vsix,
-#     packs the npm tarballs, and creates the GitHub Release with the .vsix
-#     and the four tarballs attached.
+#     @play-rho/playground, @play-rho/vite-plugin — the same five
+#     tools/publish.test.mjs packs and audits), packages the VS Code
+#     extension as a .vsix, packs the npm tarballs, and creates the GitHub
+#     Release with the .vsix and the five tarballs attached.
 #
 # Secrets required (Settings > Secrets and variables > Actions > Secrets):
 #   NPM_TOKEN  npm automation token with publish rights to the @play-rho
@@ -96,7 +98,7 @@ jobs:
             import { readFileSync } from "node:fs";
             const tag = process.env.TAG.replace(/^v/, "");
             const problems = [];
-            for (const pkg of ["compiler", "cli", "lsp", "playground", "vscode", "site"]) {
+            for (const pkg of ["compiler", "cli", "lsp", "playground", "vite-plugin", "vscode", "site"]) {
               const manifest = JSON.parse(readFileSync(`packages/${pkg}/package.json`, "utf8"));
               if (manifest.version !== tag) problems.push(`packages/${pkg}: ${manifest.version} != ${tag}`);
             }
@@ -115,12 +117,13 @@ jobs:
       # pnpm rewrites `workspace:^` dependency ranges to published `^x.y.z`
       # ranges on publish; prepublishOnly builds and tests each package once
       # more before its tarball leaves the machine.
-      - name: Publish the four packages to npm
+      - name: Publish the five public packages to npm
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: >
           pnpm --filter @play-rho/compiler --filter @play-rho/cli
           --filter @play-rho/lsp --filter @play-rho/playground
+          --filter @play-rho/vite-plugin
           publish --access public --no-git-checks
 
       # CI has network, so vsce can be fetched here; --no-dependencies keeps
@@ -137,6 +140,7 @@ jobs:
           mkdir -p release-artifacts
           pnpm --filter @play-rho/compiler --filter @play-rho/cli \
             --filter @play-rho/lsp --filter @play-rho/playground \
+            --filter @play-rho/vite-plugin \
             pack --pack-destination release-artifacts
 
       - name: Create the GitHub Release
@@ -146,4 +150,4 @@ jobs:
         run: |
           gh release create "$TAG" release-artifacts/* \
             --title "rho $TAG" \
-            --notes "Published to npm: @play-rho/compiler, @play-rho/cli, @play-rho/lsp and @play-rho/playground. The editor extension is the .vsix; see the README for installing it."
+            --notes "Published to npm: @play-rho/compiler, @play-rho/cli, @play-rho/lsp, @play-rho/playground and @play-rho/vite-plugin. The editor extension is the .vsix; see the README for installing it."

@@ -1299,6 +1299,70 @@ function benchMachineHtml(baseline) {
   );
 }
 
+/**
+ * The /bench page's engine record: the wasm engines this committed
+ * measurement actually exercised, one dt/dd pair each, versions verbatim
+ * from the results file. The feature-surface table next to it is repository
+ * fact, not per-run data, so it does not come from the baseline.
+ */
+function benchEnginesHtml(baseline) {
+  const rows = exercisedEngines(baseline);
+  return (
+    `<dl class="bench-machine">` +
+    rows
+      .map(({ engine, version }) => `<div><dt>${esc(engine)}</dt><dd>${esc(version)}</dd></div>`)
+      .join("") +
+    `</dl>`
+  );
+}
+
+/** The engines the committed record exercised, versions verbatim from it. */
+function exercisedEngines(baseline) {
+  const rows = [
+    ["Node", baseline.machine.node],
+    ["V8", baseline.machine.v8],
+    ["wasmtime", baseline.machine.wasmtime],
+  ]
+    .filter(([, value]) => typeof value === "string" && value !== "")
+    .map(([engine, version]) => ({ engine, version }));
+  if (rows.length === 0) {
+    throw new Error("lab/results/baseline.json's machine record carries no engine versions");
+  }
+  return rows;
+}
+
+/**
+ * The wasm feature surface of rho's compiled output, as the compiler's own
+ * sources document it (wasm/emit.ts): the 0xFC-prefixed saturating
+ * truncations of the non-trapping float-to-int proposal, the bulk-memory
+ * `memory.copy`/`memory.fill` paths of the RC runtime, the optional
+ * (default-on) v128 SIMD surface behind the `simd` gate, and the proposals
+ * the output never carries today. The status cells carry the copy layer's
+ * keys, so the language switch translates them; the feature names are the
+ * proposals' proper names and stay as written. todo §7's per-engine support
+ * matrix is the published honest version of this: legs not yet measured
+ * (Firefox, Safari, JSC) are reported unmeasured, never assumed.
+ */
+const ENGINE_FEATURE_ROWS = [
+  ["Core WebAssembly (MVP)", "required"],
+  ["Non-trapping float-to-int conversions", "required"],
+  ["Bulk memory (<code>memory.copy</code> / <code>memory.fill</code>)", "required"],
+  ["Fixed-width SIMD (v128)", "optional"],
+  [
+    "Reference types · tail calls · threads · memory64 · relaxed SIMD · <code>Atomics.waitAsync</code> · JS Promise Integration",
+    "unused",
+  ],
+];
+
+function benchEngineRows() {
+  return ENGINE_FEATURE_ROWS.map(
+    ([feature, status]) =>
+      `<tr data-bench-engine="${status}"><td>${feature}</td><td data-i18n="lab.engines.out.${status}">${
+        BENCH_COPY.en[`lab.engines.out.${status}`]
+      }</td></tr>`,
+  ).join("\n");
+}
+
 {
   const baseline = loadBenchResults();
 
@@ -1334,6 +1398,8 @@ function benchMachineHtml(baseline) {
     "<!-- @bench-date -->",
     "<!-- @bench-machine -->",
     "<!-- @bench-method -->",
+    "<!-- @bench-engines -->",
+    "<!-- @bench-engine-rows -->",
     "<!-- @bench-startup-rows -->",
   ]) {
     if (!data.body.includes(marker)) {
@@ -1348,6 +1414,8 @@ function benchMachineHtml(baseline) {
     .replace("<!-- @bench-date -->", baseline.date)
     .replace("<!-- @bench-machine -->", benchMachineHtml(baseline))
     .replace("<!-- @bench-method -->", esc(baseline.method))
+    .replace("<!-- @bench-engines -->", benchEnginesHtml(baseline))
+    .replace("<!-- @bench-engine-rows -->", benchEngineRows())
     .replace(
       "<!-- @bench-startup-rows -->",
       LAB_KERNELS.map((kernel) => benchStartupRow(kernel, baseline.kernels[kernel.name])).join("\n"),
@@ -1375,6 +1443,13 @@ function benchMachineHtml(baseline) {
       machine: baseline.machine,
       method: baseline.method,
       kernels: baseline.kernels,
+      // The engine record the page renders: the engines this measurement
+      // exercised plus the feature-surface statuses (the feature names and
+      // the floor sentence live in the body; the record's facts live here).
+      engines: {
+        exercised: exercisedEngines(baseline),
+        statuses: [...new Set(ENGINE_FEATURE_ROWS.map(([, status]) => status))],
+      },
     })}\n`,
   );
 }

@@ -1,0 +1,126 @@
+# Production-ready release gates
+
+This document is the repository's concrete, runnable answer to "what must
+pass before we call a release production-ready?" (todo.md §12's
+"Definition of production-ready"). It replaces the proposed sketch with the
+real list: every gate names the exact command that verifies it, and one
+runner executes them all in order:
+
+```bash
+node tools/release-gate.mjs          # every gate, in sequence
+node tools/release-gate.mjs --fast   # everything but the slow gates
+node tools/release-gate.mjs --list   # the table below, then exit
+```
+
+The list is a *tested* doc, not prose: `tools/release-gates.test.mjs` keeps
+this file and the runner's gate table in lockstep — a gate added to one and
+not the other fails the suite — and pins that every command named here
+actually exists in the repository.
+
+## How a gate is judged
+
+Every entry is one of three classes, and the class decides what a red means:
+
+- **Gate** — release mechanics. A red gate means the tree is not shippable:
+  the runner exits nonzero and the next human step is a fix, not a judgment
+  call.
+- **Record** — a readiness *measure* read from committed data. A red record
+  is reported loudly but does not fail the run, because the remedy is the
+  owner's roadmap call (performance work, adoption, review), not a release
+  mechanics fix. §12's exit criterion — "the gates above are either met or
+  listed as not met, with their current numbers" — is satisfied by these
+  records and the runner's report.
+- **Owner steps** — things only the owner can do (publishing, marketplace,
+  external relationships). The runner never executes them; they are listed
+  at the bottom so the whole release path lives in one document.
+
+## The gate list
+
+| id | class | command | what it proves |
+| --- | --- | --- | --- |
+| `build` | gate | `pnpm build` | Every package compiles, and the website builds from live repository data. |
+| `typecheck` | gate | `pnpm typecheck` | Every package's `tsconfig` accepts its own sources (`tsc --noEmit`), the website's included. |
+| `probes` | gate | `node .probe/claimcheck.mjs` | One probe per language claim, compiled and run through the real pipeline with the leak check; the tally must read `RED=0` with `GREEN` > 0 (the runner reads the tally, since the probe script itself always exits 0). |
+| `metadata` | gate | `node --test tools/versions.test.mjs` | The release-metadata law: every package declares the compiler's `VERSION`, MIT `LICENSE` copies match the root, `files` whitelists are exact, internal ranges use the `workspace:^` protocol, non-publishable packages stay private. |
+| `bench-programs` | gate | `node bench/run.mjs` | Every program in `examples/bench/` compiles, runs, computes its pinned result, and leaves zero live objects. |
+| `suite` | gate | `pnpm test` | The whole test corpus: the compiler, CLI, LSP, playground and vite-plugin suites, std drivers (happy and malformed paths), every `examples/*.rho`, every README `rho` block, the demo tools, the reliability contracts (soaks, reproducible builds, trap records, the ABI-mismatch refusal) and the pack, consumer and metadata gates alongside — the browser legs included when a Chrome is present. |
+| `pack` | gate | `node --test tools/publish.test.mjs` | Each of the five public packages (`@play-rho/compiler`, `cli`, `lsp`, `playground`, `vite-plugin`) packs with `pnpm pack` into a tarball holding only shipping files, with published semver (no `workspace:` survives), resolvable `exports`/`bin` entries, README and LICENSE aboard — and a tarball install into a bare prefix serves the shipped `std`. |
+| `consumer` | gate | `node --test tools/libpack.test.mjs` | The packaged-library proof: two `rho build --lib` artifact sets, packed and installed together, accepted by `tsc --strict`, refused on a mis-typed call, run by Node with values crossing both boundaries — plus the bare-prefix instantiation law. |
+| `site` | gate | `pnpm --filter @play-rho/site build` | The website builds from live data only: bench tables from `lab/results/baseline.json` (a stale or malformed record fails the build), the spec/style/changelog renderers, the compiled cards. Nothing ships that was not generated or tested here. |
+| `fuzz` | gate | `node .probe/fuzz.mjs --quiet` | The seeded compiler fuzz (grammar generation, mutation, stress, multi-file projects) and the formatter invariants: `fmt∘fmt` idempotence and the never-lose-a-comment law. |
+| `perf-record` | record | `node tools/release-gate.mjs --only perf-record` | The committed lab record (`lab/results/baseline.json`) judged against §12's perf law: every kernel within 1.5x of Rust on V8. The runner prints each kernel's current ratio; a red kernel is perf work owed (todo wave-3 #1), not a release-mechanics failure. |
+
+CI (`.github/workflows/ci.yml`) carries the fast legs on every push to
+`master` and every pull request —
+build, typecheck, the suite, the claim probes and `bench/run.mjs`. The slow
+gates (`suite` with long soaks, `pack`, `consumer`, `site`, `fuzz`) are the
+pre-release local pass the runner exists for; `RHO_SOAK_LONG=1 node --test
+tools/reliability.test.mjs` is the minutes-scale soak behind `suite` for a
+machine that wants it.
+
+## The readiness record
+
+The §12 measures that are records, not gates, with their state at the time
+this list was written. Numbers are never frozen here — the runner's
+`perf-record` report, `lab/results/baseline.json` and the website's `/bench`
+page are the sources of truth.
+
+- **Kernel performance (≤ 1.5x of Rust on V8).** Met by `mandel`, `luma`
+  and `fnv` on the committed record; `fir` is over the law (the quiet
+  re-take after the coalescing work is owed — todo wave-3 item #1). A red
+  line in the runner's perf report is this record.
+- **The engine matrix.** Published on the website's `/bench` page: the
+  engines the committed record actually exercised (Node/V8 and wasmtime,
+  versions as recorded), and the WebAssembly feature surface rho's output
+  requires, with the SIMD floor the compiler itself documents and builds
+  around (`simd: false` for engines below it). The Firefox, Safari and JSC
+  legs are not measured yet (todo §7 and wave-3 #5); until they are, the
+  matrix honestly reports them unmeasured rather than borrowing numbers.
+  A "stated bound on the other engines" (§12) is still an owner decision,
+  registered in todo §14.
+- **Interop adoption outside the repository (≥ 3 projects).** Not met: the
+  count today is zero. Nothing can be done about it inside the repo except
+  publish, which is an owner step.
+- **Security review of the boundary (todo §8).** Not started as a formal
+  review. The mechanical contracts it would check are green (the boundary
+  fuzz in `tools/boundary-fuzz.test.mjs`, the argument-validation laws in
+  `packages/cli/test/web.test.mjs`, the soak and leak oracles), but §12
+  asks for the review to be *done and its findings closed*, and that has
+  not happened.
+- **The versioning policy.** Published as `spec/versions.md`: the package
+  semver policy, the ABI format-version law and the deprecation rules. It
+  is enforced mechanically where it can be (`tools/versions.test.mjs`, the
+  pack gate, the ABI-mismatch tests); §10's API-stability tooling (a diff
+  of a package's public API between releases, classified against semver)
+  remains open work.
+
+## The owner's steps
+
+The runner stops at the border. What follows is the owner's alone, and the
+mechanized form already lives in `.github/workflows/release.yml` (whose
+header is the per-release checklist):
+
+1. The gate run above, green (`node tools/release-gate.mjs`).
+2. The changelog move and the version bump across the seven packages and
+   the compiler's `VERSION` (the release workflow verifies them against the
+   tag and stops on any mismatch).
+3. Tag and push; the Release workflow publishes the five npm packages with
+   `pnpm publish` (which substitutes the `workspace:^` ranges — plain
+   `npm pack` does not, so release tarballs are always pnpm-built; that is
+   the law `tools/publish.test.mjs` pins), packages the VS Code extension
+   as a `.vsix`, and attaches the artifacts to the GitHub Release.
+4. The VS Code Marketplace publish of the `.vsix` (todo §10).
+5. The decisions only the owner can make (todo §14): the supported-engine
+   minimums once the matrix legs are measured, the support window for old
+   versions (`spec/versions.md` proposes), and the word to actually
+   publish.
+
+## Maintenance rules
+
+- A gate added or removed changes **both** this document and `GATES` in
+  `tools/release-gate.mjs` in the same commit; the parity test fails
+  otherwise.
+- A gate's command must exist as written: relative paths are
+  repository-root relative, and the parity test checks the files named.
+- Keep test counts and ratio numbers out of this file; point at the record
+  that owns them. Numbers go stale, records do not.

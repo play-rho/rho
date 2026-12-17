@@ -1254,6 +1254,51 @@ describe("built website", () => {
     assert.equal(pageDate, bench.date, "the bench page's measured-at date drifted");
   });
 
+  it("the bench page's engine record renders the exercised engines and the feature surface", () => {
+    // todo §7's published engine matrix, in its honest form: the engines the
+    // committed measurement actually ran on (versions verbatim from the
+    // machine record), and the wasm feature surface rho's output requires —
+    // with the unmeasured legs reported as unmeasured, never assumed.
+    const bench = JSON.parse(
+      readFileSync(join(SITE, "app", "data", "generated", "bench.json"), "utf8"),
+    );
+    const page = readFileSync(join(DIST, "bench/index.html"), "utf8");
+    // Scope to the engines section: the machine record above it lists some of
+    // the same engines (Node, V8) and would double-count them.
+    const enginesSection = /<section class="lab-block" id="engines">([\s\S]*?)<\/section>/.exec(page)?.[1] ?? "";
+    const exercised = [...enginesSection.matchAll(/<dt>(Node|V8|wasmtime)<\/dt>\s*<dd>([^<]+)<\/dd>/g)].map(
+      ([, engine, version]) => ({ engine, version }),
+    );
+    assert.deepEqual(
+      exercised,
+      bench.engines.exercised,
+      "the engine dl drifted from bench.json's exercised record",
+    );
+    assert.deepEqual(
+      bench.engines.exercised.map((e) => e.engine),
+      ["Node", "V8", "wasmtime"],
+      "the exercised-engines record lists exactly the wasm engines the measurement ran on",
+    );
+    // The feature surface: the required rows, the one optional (gated) row,
+    // and the not-used row — statuses keyed for the language switch, names
+    // verbatim.
+    const rows = [...page.matchAll(/<tr data-bench-engine="([a-z]+)">([\s\S]*?)<\/tr>/g)];
+    assert.deepEqual(
+      rows.map(([, status]) => status),
+      ["required", "required", "required", "optional", "unused"],
+      "the feature-surface rows drifted",
+    );
+    for (const [, status, row] of rows) {
+      assert.match(
+        row,
+        new RegExp(`data-i18n="lab\\.engines\\.out\\.${status}"`),
+        `the '${status}' cell carries its copy key`,
+      );
+    }
+    // The honesty line: the unmeasured legs are said so, on the page.
+    assert.match(page, /Firefox, Safari and JSC legs are\s+unmeasured/, "the unmeasured-legs note must ship");
+  });
+
   it("ships the compiler once, as its own lazily loaded script", async () => {
     const compiler = await import(pathToFileURL(join(DIST, "assets", "compiler.js")).href);
     assert.equal(typeof compiler.compile, "function");
@@ -2232,6 +2277,7 @@ describe("website in a real browser", () => {
       const zhRegion = await page.evaluate("document.querySelector('.release').textContent");
       assert.match(zhRegion, /W0206：直接引用环/, "the cycle-lint entry renders in Chinese");
       assert.match(zhRegion, /可变方法（`mut self`）完成设计/, "the mut-self design entry renders in Chinese");
+      assert.match(zhRegion, /发布门系统落地/, "the release-gates entry renders in Chinese");
       assert.match(zhRegion, /if let PATTERN = EXPR/, "the sugar rows render in Chinese");
       assert.match(zhRegion, /std\/video 写出 y4m/, "the y4m-writer entry renders in Chinese");
       assert.match(zhRegion, /std\/case/, "the std/case entry renders in Chinese");
@@ -2258,6 +2304,7 @@ describe("website in a real browser", () => {
       const enRegion = await page.evaluate("document.querySelector('.release').textContent");
       assert.match(enRegion, /W0206, the direct/, "the cycle-lint entry is restored");
       assert.match(enRegion, /mutating methods \(`mut self`\) are designed/, "the mut-self design entry is restored");
+      assert.match(enRegion, /The release-gates system lands/, "the release-gates entry is restored");
       assert.match(enRegion, /if let PATTERN = EXPR/, "the sugar rows are restored");
       assert.match(enRegion, /std\/video writes y4m/, "the y4m-writer entry is restored");
       assert.match(enRegion, /std\/case/, "the std/case entry is restored");
