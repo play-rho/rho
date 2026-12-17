@@ -159,8 +159,11 @@ describe("built website", () => {
       // example carrying its own extern declarations); all nine are
       // plain rho programs, so all nine link. 62 -> 63: the video writer's
       // example (63-video-write) joins the gallery. 63 -> 64: the SVG
-      // heart (64-heart-svg) joins it.
-      "examples/index.html": 64,
+      // heart (64-heart-svg) joins it. 64 -> 70: the round-2 std-showcase
+      // lane adds six cards, 68-bigint .. 73-bytesio-format (64-67 are the
+      // heart, and the lanes in flight that own 65-67 move this pin again
+      // by the honest union: whatever examples/ holds when the suite runs).
+      "examples/index.html": 70,
       "interop/index.html": 3,
     };
 
