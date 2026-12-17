@@ -2276,7 +2276,7 @@ describe("website in a real browser", () => {
       );
       const zhRegion = await page.evaluate("document.querySelector('.release').textContent");
       assert.match(zhRegion, /W0206：直接引用环/, "the cycle-lint entry renders in Chinese");
-      assert.match(zhRegion, /可变方法（`mut self`）完成设计/, "the mut-self design entry renders in Chinese");
+      assert.match(zhRegion, /可变方法（mut self）完成设计/, "the mut-self design entry renders in Chinese");
       assert.match(zhRegion, /发布门系统落地/, "the release-gates entry renders in Chinese");
       assert.match(zhRegion, /列设置之舞消失/, "the fmt-spec idiom entry renders in Chinese");
       assert.match(zhRegion, /if let PATTERN = EXPR/, "the sugar rows render in Chinese");
@@ -2304,7 +2304,7 @@ describe("website in a real browser", () => {
       );
       const enRegion = await page.evaluate("document.querySelector('.release').textContent");
       assert.match(enRegion, /W0206, the direct/, "the cycle-lint entry is restored");
-      assert.match(enRegion, /mutating methods \(`mut self`\) are designed/, "the mut-self design entry is restored");
+      assert.match(enRegion, /mutating methods \(mut self\) are designed/, "the mut-self design entry is restored");
       assert.match(enRegion, /The release-gates system lands/, "the release-gates entry is restored");
       assert.match(enRegion, /column dance is gone/, "the fmt-spec idiom entry is restored");
       assert.match(enRegion, /if let PATTERN = EXPR/, "the sugar rows are restored");
