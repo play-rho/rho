@@ -31,11 +31,10 @@ fn main() -> i32 {
   let keys = stock.keys();
   let mut count = 0;
   for k in keys {
-    match stock.get(k) {
-      Some(v) => {
-        count += v;
-      },
-      None => {},
+    // The single-arm unwrap of a lookup is `if let`: no empty `None => {}`
+    // arm to carry.
+    if let Some(v) = stock.get(k) {
+      count += v;
     }
   }
 

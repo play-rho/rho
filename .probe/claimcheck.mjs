@@ -5266,5 +5266,443 @@ for (const [name, src, wantOut, wantRet] of P) {
   }
 }
 
+// IFLET: the sugar compiles and runs end to end through the match machinery.
+// if let / else if let chains over Option[string] (heap payloads), a while
+// let walk over charAt with a labeled break from inside the body, and the
+// whole thing leak-free: the bindings the test tree declared drop with the
+// scopes the sugar wraps around them.
+{
+  const name = "iflet/e2e-scopes-and-loops";
+  const src = [
+    "fn pick(m: Map[string, i32], k: string) -> i32 {",
+    "  if let Some(v) = m.get(k) {",
+    "    v * 2",
+    "  } else if let Some(w) = m.get(\"base\") {",
+    "    w * 3",
+    "  } else {",
+    "    -1",
+    "  }",
+    "}",
+    "",
+    "fn main() -> i32 {",
+    "  let stock: Map[string, i32] = { \"pin\": 10, \"base\": 7 };",
+    "  let mut acc = pick(stock, \"pin\") + pick(stock, \"nope\") + pick(stock, \"none\");",
+    "  // A while let walk: charAt answers Option[char], the None past the",
+    "  // end ends the loop; a labeled break from inside the body still",
+    "  // targets this loop.",
+    "  outer: while let Some(c) = \"abcd\".charAt(0) {",
+    "    acc += c as i32;",
+    "    break outer;",
+    "  }",
+    "  let mut it = 0;",
+    "  while let Some(c) = \"hi\".charAt(it) {",
+    "    acc += c as i32;",
+    "    it += 1;",
+    "  }",
+    "  acc",
+    "}",
+  ].join("\n");
+  const c = compile(src);
+  const why = [];
+  if (!c.ok) {
+    why.push("compile: " + (c.diagnostics[0] ? c.diagnostics[0].message : "?"));
+  } else {
+    const instance = await instantiateRho(c.wasm.slice());
+    // 'pin'->20, 'nope'->base*3=21, 'none'->base*3=21 (the chain's middle
+    // arm answers every miss); 'a' (labeled break, one pass); 'h'+'i'.
+    // 20 + 21 + 21 + 97 + 104 + 105 = 368.
+    if (instance.exports.main() !== 368) {
+      why.push("main()=" + instance.exports.main() + ", want 368");
+    }
+    const live = instance.exports.__rho_live_objects();
+    if (live !== 0) why.push("end live " + live + ", want 0");
+  }
+  if (why.length > 0) {
+    red++; reds.push(name);
+    console.log("RED " + name + " — " + why.join("; "));
+  } else {
+    green++;
+    console.log("OK  " + name + " -> if let chains + while let walks run through the match machinery, leak-free (368)");
+  }
+}
+
+// RESULT-MAIN OK: the Ok payload relays as the scalar main result the same
+// way a plain main's would — the value a quiet host prints, the status
+// _start hands proc_exit — and the Result object itself drops with the
+// frame (leak-free). i64 payloads keep their width.
+{
+  const name = "main/result-ok-relay";
+  const src = [
+    "fn work(n: i64) -> Result[i64, string] {",
+    "  if n > 0 { Result::Ok(n * 2) } else { Result::Err(\"n must be positive\") }",
+    "}",
+    "",
+    "fn main() -> Result[i64, string] {",
+    "  work(2600)",
+    "}",
+  ].join("\n");
+  const c = compile(src, { path: "probe-result-ok.rho" });
+  const why = [];
+  if (!c.ok) {
+    why.push("compile: " + (c.diagnostics[0] ? c.diagnostics[0].message : "?"));
+  } else {
+    let out = "";
+    const instance = await instantiateRho(c.wasm.slice(), (t) => { out += t; });
+    if (instance.exports.main() !== 5200n) {
+      why.push("main()=" + instance.exports.main() + ", want 5200n");
+    }
+    // The quiet-print of the value is the HOST's law (rho run echoes a
+    // quiet main's return); the module itself writes nothing.
+    if (out !== "") why.push("stdout " + JSON.stringify(out) + ", want \"\"");
+    const live = instance.exports.__rho_live_objects();
+    if (live !== 0) why.push("end live " + live + ", want 0");
+  }
+  if (why.length > 0) {
+    red++; reds.push(name);
+    console.log("RED " + name + " — " + why.join("; "));
+  } else {
+    green++;
+    console.log("OK  " + name + " -> Ok relays the i64 (5200 as main's value), module stdout quiet, leak-free");
+  }
+}
+
+// RESULT-MAIN UNIT-OK: a `Result[unit, E]` main returns nothing on the Ok
+// path (no stray scalar), the run succeeds quietly.
+{
+  const name = "main/result-unit-ok";
+  const src = [
+    "fn may(n: i32) -> Result[unit, string] {",
+    "  if n >= 0 { Result::Ok(()) } else { Result::Err(\"negative\") }",
+    "}",
+    "",
+    "fn main() -> Result[unit, string] {",
+    "  may(1)?;",
+    "  Result::Ok(())",
+    "}",
+  ].join("\n");
+  const c = compile(src, { path: "probe-result-unit.rho" });
+  const why = [];
+  if (!c.ok) {
+    why.push("compile: " + (c.diagnostics[0] ? c.diagnostics[0].message : "?"));
+  } else {
+    let out = "";
+    const instance = await instantiateRho(c.wasm.slice(), (t) => { out += t; });
+    if (instance.exports.main() !== undefined) {
+      why.push("unit main()=" + String(instance.exports.main()) + ", want undefined");
+    }
+    if (out !== "") why.push("stdout " + JSON.stringify(out) + ", want \"\"");
+    const live = instance.exports.__rho_live_objects();
+    if (live !== 0) why.push("end live " + live + ", want 0");
+  }
+  if (why.length > 0) {
+    red++; reds.push(name);
+    console.log("RED " + name + " — " + why.join("; "));
+  } else {
+    green++;
+    console.log("OK  " + name + " -> unit Ok returns nothing, quiet, leak-free");
+  }
+}
+
+// RESULT-MAIN ERR: the law of the failed run. The module prints ONE line to
+// stderr — `error: <payload> at <file>:<line>:<col>` — with the site of the
+// return that produced the Err, then the trap record carries kind 7 with
+// the payload string's address and the site offset. A `?` site propagating
+// a helper's Err points at the `?`.
+{
+  const name = "main/result-err-line";
+  const src = [
+    "fn work(n: i64) -> Result[i64, string] {",
+    "  if n > 0 { Result::Ok(n * 2) } else { Result::Err(\"n must be positive\") }",
+    "}",
+    "",
+    "fn main() -> Result[i64, string] {",
+    "  work(-5)?;",
+    "  Result::Ok(0)",
+    "}",
+  ].join("\n");
+  const c = compile(src, { path: "probe-result-err.rho" });
+  const why = [];
+  if (!c.ok) {
+    why.push("compile: " + (c.diagnostics[0] ? c.diagnostics[0].message : "?"));
+  } else {
+    let stderrText = "";
+    let stdoutText = "";
+    let instance;
+    try {
+      instance = await instantiateRho(c.wasm.slice(), (t, fd) => {
+        if (fd === 2) stderrText += t;
+        else stdoutText += t;
+      });
+      instance.exports.main();
+      why.push("main() did not trap");
+    } catch {
+      // The trap is the expected end of the run.
+    }
+    if (instance !== undefined) {
+      // The line the module printed: payload, the file the compile named,
+      // and the `?` site at main's first statement (line 6, column 3).
+      const wantLine = "error: n must be positive at probe-result-err.rho:6:3\n";
+      if (stderrText !== wantLine) {
+        why.push("stderr " + JSON.stringify(stderrText) + ", want " + JSON.stringify(wantLine));
+      }
+      if (stdoutText !== "") why.push("stdout " + JSON.stringify(stdoutText) + ", want \"\"");
+      const dv = new DataView(instance.exports.memory.buffer);
+      const kind = dv.getUint32(TRAP_RECORD_ADDR, true);
+      if (kind !== 7) {
+        why.push("record kind " + kind + ", want 7");
+      } else {
+        const ptr = dv.getInt32(TRAP_RECORD_ADDR + 4, true);
+        const offset = dv.getInt32(TRAP_RECORD_ADDR + 12, true);
+        if (ptr === 0) {
+          why.push("record carries no payload string address");
+        } else {
+          // A rho string keeps its bytes INLINE: len at +12, data at +20.
+          const len = dv.getUint32(ptr + 12, true);
+          const bytes = new Uint8Array(instance.exports.memory.buffer, ptr + 20, len);
+          const got = new TextDecoder().decode(bytes);
+          if (got !== "n must be positive") why.push("payload bytes " + JSON.stringify(got));
+        }
+        if (offset <= 0) why.push("record offset " + offset + ", want the ? site");
+      }
+    }
+  }
+  if (why.length > 0) {
+    red++; reds.push(name);
+    console.log("RED " + name + " — " + why.join("; "));
+  } else {
+    green++;
+    console.log("OK  " + name + " -> Err prints `error: n must be positive at probe-result-err.rho:6:3` on stderr, kind-7 record carries payload + ? site");
+  }
+}
+
+// RESULT-MAIN ERR ENUM: a non-string error type renders as the matched
+// variant's name, and an explicit `return Result::Err(..)` site points at
+// the return.
+{
+  const name = "main/result-err-enum-variant-name";
+  const src = [
+    "enum Load { Fine, Over(i32) }",
+    "",
+    "fn main() -> Result[unit, Load] {",
+    "  return Result::Err(Load::Over(3));",
+    "}",
+  ].join("\n");
+  const c = compile(src, { path: "probe-result-enum.rho" });
+  const why = [];
+  if (!c.ok) {
+    why.push("compile: " + (c.diagnostics[0] ? c.diagnostics[0].message : "?"));
+  } else {
+    let stderrText = "";
+    try {
+      const instance = await instantiateRho(c.wasm.slice(), (t, fd) => {
+        if (fd === 2) stderrText += t;
+      });
+      instance.exports.main();
+      why.push("main() did not trap");
+    } catch {
+      // The trap is the expected end of the run.
+    }
+    const wantLine = "error: Over at probe-result-enum.rho:4:3\n";
+    if (stderrText !== wantLine) {
+      why.push("stderr " + JSON.stringify(stderrText) + ", want " + JSON.stringify(wantLine));
+    }
+  }
+  if (why.length > 0) {
+    red++; reds.push(name);
+    console.log("RED " + name + " — " + why.join("; "));
+  } else {
+    green++;
+    console.log("OK  " + name + " -> enum Err renders the matched variant's name (`error: Over at ...`), the return site named");
+  }
+}
+
+
+// MATH CONSTANTS: std/math's named constants — pure fns, since the language
+// has no `pub const` in 0.1.x — answer the exact doubles: pi equals
+// acos(-1.0) bit for bit, e is its own literal, and both print in the
+// shortest-digits form the host spells.
+{
+  const name = "math/pi-e-constants";
+  const src = [
+    'import "../std/math.rho";',
+    "",
+    "fn main() -> i32 {",
+    "  let samePi = if math::pi() == math::acos(-1.0) { 1 } else { 0 };",
+    "  let eOk = if math::e() == 2.718281828459045 { 1 } else { 0 };",
+    "  print(\"pi=\${math::pi()} e=\${math::e()}\");",
+    "  samePi + eOk * 10",
+    "}",
+  ].join("\n");
+  const pc = compileProject(src, {
+    path: join(claimDir, "probe-math.rho"),
+    resolve: (imp) => {
+      const target = imp.startsWith("/") ? imp : join(dirname(join(claimDir, "probe-math.rho")), imp);
+      try { return readFileSync(target, "utf8"); } catch { return null; }
+    },
+  });
+  const why = [];
+  if (!pc.result.ok) {
+    why.push("compile: " + (pc.result.diagnostics[0] ? pc.result.diagnostics[0].message : "?"));
+  } else {
+    let out = "";
+    const inst = await instantiateRho(pc.result.wasm.slice(), (t) => { out += t; });
+    if (inst.exports.main() !== 11) why.push("main()=" + inst.exports.main() + ", want 11");
+    if (out !== "pi=3.141592653589793 e=2.718281828459045") {
+      why.push("stdout " + JSON.stringify(out));
+    }
+    if (inst.exports.__rho_live_objects() !== 0) why.push("leaked");
+  }
+  if (why.length > 0) {
+    red++; reds.push(name);
+    console.log("RED " + name + " \u2014 " + why.join("; "));
+  } else {
+    green++;
+    console.log("OK  " + name + " -> math::pi() == acos(-1.0), math::e() == its literal, both print (11)");
+  }
+}
+
+
+// OPTION/RESULT METHODS: the builtin method surface — isSome/isNone/isOk/
+// isErr answer the tag, unwrapOr answers payload-or-fallback with the
+// receiver kept whole, map/mapErr rebuild the enum around the function's
+// answer, andThen chains it — every path leak-free, heap payloads included.
+{
+  const name = "optres/methods-e2e";
+  const src = [
+    "fn half(v: i32) -> Result[i32, string] {",
+    "  if v % 2 == 0 { Result::Ok(v / 2) } else { Result::Err(\"odd\") }",
+    "}",
+    "",
+    "fn main() -> i32 {",
+    "  let m: Map[string, string] = Map.new();",
+    "  m.set(\"k\", \"hello\");",
+    "  // unwrapOr: the receiver keeps its value — two reads and an is* on",
+    "  // the same bindings stay valid.",
+    "  let hit = m.get(\"k\");",
+    "  let miss = m.get(\"z\");",
+    "  let a = hit.unwrapOr(\"fallback\");",
+    "  let b = miss.unwrapOr(\"fallback\");",
+    "  if !hit.isSome() || !miss.isNone() { return -1; }",
+    "  // map over a heap payload building another heap payload; andThen",
+    "  // through a function the chain calls only on the carrying arm.",
+    "  let lens = m.get(\"k\").map(fn(s: string) -> i32 { s.charsCount() });",
+    "  let chained = m.get(\"k\").andThen(fn(s: string) -> Option[i32] { Some(s.charsCount()) });",
+    "  let missChain = miss.andThen(fn(s: string) -> Option[i32] { Some(s.charsCount()) });",
+    "  // Result: map keeps the Err, mapErr re-renders it, andThen propagates",
+    "  // the payload it copied.",
+    "  let r = Result::Ok(20).andThen(fn(v: i32) -> Result[i32, string] { half(v) });",
+    "  let e = half(3).mapErr(fn(msg: string) -> string { \"was: ${msg}\" });",
+    "  let okHalf = r.unwrapOr(0);",
+    "  if !e.isErr() { return -2; }",
+    "  if a != \"hello\" || b != \"fallback\" { return -3; }",
+    "  let l = lens.unwrapOr(0);",
+    "  let c = chained.unwrapOr(0);",
+    "  if missChain.isSome() { return -4; }",
+    "  a.charsCount() * 100000 + b.charsCount() * 10000 + l * 1000 + c * 100 + okHalf * 10 + if e.isErr() { 1 } else { 0 }",
+    "}",
+  ].join("\n");
+  const c = compile(src, { path: "probe-optres-methods.rho" });
+  const why = [];
+  if (!c.ok) {
+    why.push("compile: " + (c.diagnostics[0] ? c.diagnostics[0].message : "?"));
+  } else {
+    const instance = await instantiateRho(c.wasm.slice());
+    // 5*100000 + 8*10000 + 5*1000 + 5*100 + 10*10 + 1 = 585601.
+    if (instance.exports.main() !== 585601) {
+      why.push("main()=" + instance.exports.main() + ", want 585601");
+    }
+    const live = instance.exports.__rho_live_objects();
+    if (live !== 0) why.push("end live " + live + ", want 0");
+  }
+  if (why.length > 0) {
+    red++; reds.push(name);
+    console.log("RED " + name + " — " + why.join("; "));
+  } else {
+    green++;
+    console.log("OK  " + name + " -> Option/Result methods answer payload-or-fallback, rebuild, and chain, receiver kept, leak-free (585601)");
+  }
+}
+
+// STRUCT UPDATE: `P { listed, ..base }` — listed inits override in written
+// order, the rest copies field-wise (heap fields dup, never move), and the
+// base binding stays exactly it was.
+{
+  const name = "struct/update-syntax";
+  const src = [
+    "struct P { x: i32, y: i32, tag: string }",
+    "",
+    "fn main() -> i32 {",
+    "  let a = P { x: 1, y: 2, tag: \"orig\" };",
+    "  let b = P { y: 40, ..a };",
+    "  let c = P { ..b };",
+    "  // The base is read, not consumed: every earlier binding stays whole.",
+    "  if a.tag != \"orig\" || b.tag != \"orig\" || c.tag != \"orig\" { return -1; }",
+    "  if a.y != 2 || b.y != 40 || c.y != 40 || c.x != 1 { return -2; }",
+    "  a.x + a.y + b.x + b.y + c.x + c.y",
+    "}",
+  ].join("\n");
+  const c = compile(src, { path: "probe-struct-update.rho" });
+  const why = [];
+  if (!c.ok) {
+    why.push("compile: " + (c.diagnostics[0] ? c.diagnostics[0].message : "?"));
+  } else {
+    const instance = await instantiateRho(c.wasm.slice());
+    // 1+2 + 1+40 + 1+40 = 85.
+    if (instance.exports.main() !== 85) {
+      why.push("main()=" + instance.exports.main() + ", want 85");
+    }
+    const live = instance.exports.__rho_live_objects();
+    if (live !== 0) why.push("end live " + live + ", want 0");
+  }
+  if (why.length > 0) {
+    red++; reds.push(name);
+    console.log("RED " + name + " — " + why.join("; "));
+  } else {
+    green++;
+    console.log("OK  " + name + " -> struct update copies field-wise, base not consumed, leak-free (85)");
+  }
+}
+
+// CHAR STRING-IFICATION AND APPEND: `c as string` builds the UTF-8 string
+// through the formatter's own helper; `s += c` appends the bare scalar; and
+// `s + c` still refuses with the spellings that work named.
+{
+  const name = "char/as-string-and-append";
+  const src = [
+    "fn main() -> i32 {",
+    "  let mut s = \"ab\";",
+    "  s += 'c';",
+    "  let d = 'd';",
+    "  s += d;",
+    "  let t = '\u{1f600}' as string;",
+    "  if t.len() != 4 { return -1; }",
+    "  if s != \"abcd\" { return -2; }",
+    "  println(s + t);",
+    "  s.charsCount() * 10 + t.charsCount()",
+    "}",
+  ].join("\n");
+  const c = compile(src, { path: "probe-char-string.rho" });
+  const why = [];
+  if (!c.ok) {
+    why.push("compile: " + (c.diagnostics[0] ? c.diagnostics[0].message : "?"));
+  } else {
+    let out = "";
+    const instance = await instantiateRho(c.wasm.slice(), (t, fd) => { if (fd === 1) out += t; });
+    if (instance.exports.main() !== 41) {
+      why.push("main()=" + instance.exports.main() + ", want 41");
+    }
+    if (out !== "abcd\u{1f600}\n") why.push("stdout " + JSON.stringify(out));
+    const live = instance.exports.__rho_live_objects();
+    if (live !== 0) why.push("end live " + live + ", want 0");
+  }
+  if (why.length > 0) {
+    red++; reds.push(name);
+    console.log("RED " + name + " — " + why.join("; "));
+  } else {
+    green++;
+    console.log("OK  " + name + " -> `c as string` renders the scalar, `s += c` appends it, leak-free (41)");
+  }
+}
+
 console.log("\nGREEN=" + green + " RED=" + red + (skip ? " SKIP=" + skip : ""));
 if (reds.length) console.log("RED LIST: " + reds.join(", "));

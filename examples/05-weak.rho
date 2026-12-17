@@ -5,11 +5,14 @@ struct Sensor {
   reading: i32,
 }
 
-// A weak reference observes without keeping alive.
+// A weak reference observes without keeping alive. The upgrade answers an
+// Option, so the unwrap is `if let`: the alive path binds and produces the
+// reading, the else produces the dead-observer value.
 fn read(observer: weak[Sensor]) -> i32 {
-  match weak_upgrade(observer) {
-    Some(sensor) => sensor.reading,
-    None => -1,
+  if let Some(sensor) = weak_upgrade(observer) {
+    sensor.reading
+  } else {
+    -1
   }
 }
 

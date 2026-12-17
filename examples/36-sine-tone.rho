@@ -37,7 +37,7 @@ fn main() -> i32 {
   // value's top bits, so one generator feeds any bit width. A 16-bit
   // half scale of 12000 sits at 12000 * 2^16 in the i32 lane.
   let norm = halfScale as f64 * 65536.0;
-  let twoPi = 2.0 * math::acos(-1.0);
+  let twoPi = 2.0 * math::pi();
 
   let samples: Array[i32] = Array.new();
   let mut i = 0;

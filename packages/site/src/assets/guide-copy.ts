@@ -30,10 +30,12 @@ export const GUIDE_COPY: Copy = {
       "Recursion is ordinary; a function that ends in a call to itself compiles to a loop — the deep-recursion example sums one million numbers with no stack growth.",
     "guide.flow.body3":
       "<code>outer: while ...</code> labels a loop, <code>break outer; / continue outer;</code> reach it from any depth — labels must be unique among enclosing loops, never crossing closures. <code>for i, v in items</code> binds position and element, the counter a fresh immutable <code>i32</code> — collections only: a range is its own counter.",
+    "guide.flow.body4":
+      "<code>if let PATTERN = expr</code> and <code>while let PATTERN = expr</code> are the two-arm <code>match</code> spelled flat: the pattern must be refutable (an irrefutable one is rejected with the honest spelling named), the bindings live in the branch that earned them, <code>else if let</code> chains read flat, and a <code>while let</code>'s non-match is the loop's normal exit — no <code>break</code> needed.",
 
     "guide.patterns.title": "Pattern matching",
     "guide.patterns.body":
-      "<code>match</code> takes a value apart: enum variants, struct shapes, tuple positions, ranges, literals and or-patterns, each arm possibly guarded by <code>if</code>. Matching is exhaustive — a missing case is a compile error — and every arm produces the same type. Bindings fall out of the patterns: a struct pattern names the fields it wants and <code>..</code> absorbs the rest.",
+      "<code>match</code> takes a value apart: enum variants, struct shapes, tuple positions, ranges, literals and or-patterns, each arm possibly guarded by <code>if</code>. Matching is exhaustive — a missing case is a compile error — and every arm produces the same type. Bindings fall out of the patterns: a struct pattern names the fields it wants and <code>..</code> absorbs the rest. The same shapes drive <code>if let</code> and <code>while let</code> — see control flow above.",
 
     "guide.enums.title": "Enums",
     "guide.enums.body":
@@ -43,7 +45,7 @@ export const GUIDE_COPY: Copy = {
 
     "guide.traits.title": "Structs, traits and dyn",
     "guide.traits.body":
-      "A <code>struct</code> is a product of named fields; an <code>enum</code> a sum of variants that carry data. A <code>trait</code> lists the methods a type must provide and an <code>impl</code> provides them. Where any implementing value will do, the parameter is typed <code>dyn Trait</code> and the call dispatches through a vtable — a trait's bare name is not a type.",
+      "A <code>struct</code> is a product of named fields; an <code>enum</code> a sum of variants that carry data. A literal can be built from a base: <code>P { x: 7, ..base }</code> lists the fields that change, the rest copy field-wise from <code>base</code> — which is read, never consumed. A <code>trait</code> lists the methods a type must provide and an <code>impl</code> provides them. Where any implementing value will do, the parameter is typed <code>dyn Trait</code> and the call dispatches through a vtable — a trait's bare name is not a type.",
     "guide.traits.body2":
       "Operators are traits too: <code>impl Add for Vec2</code> gives your type <code>+</code>, <code>impl Eq</code> gives it <code>==</code>. Primitives keep their built-in operators, so only your own types can be overloaded.",
 
@@ -67,11 +69,11 @@ export const GUIDE_COPY: Copy = {
 
     "guide.errors.title": "Errors are values",
     "guide.errors.body":
-      "Absence is <code>Option[T]</code>, failure is <code>Result[T, E]</code>, and <code>?</code> hands an error straight back to the caller, so the happy path stays flat. A <code>match</code> at the top decides what a failure means. Nothing is nullable: an optional value is an <code>Option</code>, and forgetting a case does not compile.",
+      "Absence is <code>Option[T]</code>, failure is <code>Result[T, E]</code>, and <code>?</code> hands an error straight back to the caller, so the happy path stays flat. A <code>match</code> at the top decides what a failure means — or, when the top is <code>main</code> itself, main can be a <code>Result</code> main: an <code>Ok</code> is main's value, an <code>Err</code> prints one pointed <code>error: ... at file:line:col</code> line on stderr and fails the run. The single-arm cases have a flat spelling too: <code>m.get(k).unwrapOr(0)</code>, <code>r.isOk()</code>, <code>o.map(f)</code>, <code>r.andThen(f)</code> — the receiver keeps its value, the payload moves. Nothing is nullable: an optional value is an <code>Option</code>, and forgetting a case does not compile.",
 
     "guide.strings.title": "Strings and printing",
     "guide.strings.body":
-      "<code>string</code> is an opaque UTF-8 value: it compares, concatenates and interpolates — <code>\"${n} boxes\"</code> — but indexes by nothing. Character-at-a-time work goes through <code>for c in s</code>, <code>s.chars()</code> or <code>s.charAt(i)</code>, which answers an <code>Option[char]</code> the same way a <code>Map.get</code> does.",
+      "<code>string</code> is an opaque UTF-8 value: it compares, concatenates and interpolates — <code>\"${n} boxes\"</code> — but indexes by nothing. Character-at-a-time work goes through <code>for c in s</code>, <code>s.chars()</code> or <code>s.charAt(i)</code>, which answers an <code>Option[char]</code> the same way a <code>Map.get</code> does. A char appends to a string directly (<code>s += c</code>) and stringifies as itself (<code>c as string</code>) — the same UTF-8 the interpolation spells.",
 
     "guide.bytes.title": "Casts and bytes",
     "guide.bytes.body":
@@ -178,10 +180,12 @@ export const GUIDE_COPY: Copy = {
       "递归很平常；以调用自己结尾的函数会编译成循环——尾递归那个示例求一百万个数的和，栈纹丝不动。",
     "guide.flow.body3":
       "循环能带标签：<code>outer: while ...</code> 给循环命名，<code>break outer; / continue outer;</code> 从任意深度直指它——标签在外层循环中必须唯一，也绝不跨进闭包。<code>for i, v in items</code> 把位置和元素一并绑定，计数器是每轮全新的不可变 <code>i32</code>——只走集合：区间的计数器本来就是循环变量。",
+    "guide.flow.body4":
+      "<code>if let 模式 = 表达式</code> 与 <code>while let 模式 = 表达式</code> 是平铺成两行的双臂 <code>match</code>：模式必须可反驳（不可反驳会被拒绝，并指出诚实的拼法），绑定只活在赢得它的那个分支里，<code>else if let</code> 链条读起来是平的，而 <code>while let</code> 的不匹配就是循环的正常出口——无需 <code>break</code>。",
 
     "guide.patterns.title": "模式匹配",
     "guide.patterns.body":
-      "<code>match</code> 把值一层层拆开：enum 变体、struct 形状、元组位置、范围、字面量、或模式，每个分支还能带 <code>if</code> 守卫。匹配是穷尽的——漏掉一种情况就是编译错误——而且每个分支都产出同一类型。绑定从模式里自然流出：struct 模式写明它要的字段，<code>..</code> 收走剩下的。",
+      "<code>match</code> 把值一层层拆开：enum 变体、struct 形状、元组位置、范围、字面量、或模式，每个分支还能带 <code>if</code> 守卫。匹配是穷尽的——漏掉一种情况就是编译错误——而且每个分支都产出同一类型。绑定从模式里自然流出：struct 模式写明它要的字段，<code>..</code> 收走剩下的。同样的形状也驱动 <code>if let</code> 与 <code>while let</code>——见上方的控制流。",
 
     "guide.enums.title": "枚举（enum）",
     "guide.enums.body":
@@ -191,7 +195,7 @@ export const GUIDE_COPY: Copy = {
 
     "guide.traits.title": "结构体、trait 与 dyn",
     "guide.traits.body":
-      "<code>struct</code> 是具名字段的乘积，<code>enum</code> 是携带数据的变体之和。<code>trait</code> 列出一个类型必须提供的方法，<code>impl</code> 负责提供。只要“任何实现了它的值”都行，参数就写成 <code>dyn Trait</code>，调用经 vtable 派发——trait 的名字本身不能当类型用。",
+      "<code>struct</code> 是具名字段的乘积，<code>enum</code> 是携带数据的变体之和。字面量可以从基底构建：<code>P { x: 7, ..base }</code> 列出要改的字段，其余字段逐字段从 <code>base</code> 复制——只读，绝不消费。<code>trait</code> 列出一个类型必须提供的方法，<code>impl</code> 负责提供。只要“任何实现了它的值”都行，参数就写成 <code>dyn Trait</code>，调用经 vtable 派发——trait 的名字本身不能当类型用。",
     "guide.traits.body2":
       "运算符也是 trait：<code>impl Add for Vec2</code> 给你的类型加上 <code>+</code>，<code>impl Eq</code> 给它 <code>==</code>。基本类型保留内建运算符，所以只有你自己的类型可以重载。",
 
@@ -215,11 +219,11 @@ export const GUIDE_COPY: Copy = {
 
     "guide.errors.title": "错误也是值",
     "guide.errors.body":
-      "缺失用 <code>Option[T]</code> 表达，失败用 <code>Result[T, E]</code> 表达，<code>?</code> 把错误原样交还调用方，主流程因此保持平坦。失败意味着什么，由顶层的 <code>match</code> 决定。没有可空这一说：可选的值就是 <code>Option</code>，漏掉一种情况程序就编译不过。",
+      "缺失用 <code>Option[T]</code> 表达，失败用 <code>Result[T, E]</code> 表达，<code>?</code> 把错误原样交还调用方，主流程因此保持平坦。失败意味着什么，由顶层的 <code>match</code> 决定——而当顶层就是 <code>main</code> 时，main 可以是 <code>Result</code> main：<code>Ok</code> 就是 main 的值，<code>Err</code> 向 stderr 打印一行指明位置的 <code>error: ... at file:line:col</code> 并使运行失败。单臂的情形也有平铺拼法：<code>m.get(k).unwrapOr(0)</code>、<code>r.isOk()</code>、<code>o.map(f)</code>、<code>r.andThen(f)</code>——接收者保持其值，载荷移动。没有可空这一说：可选的值就是 <code>Option</code>，漏掉一种情况程序就编译不过。",
 
     "guide.strings.title": "字符串与打印",
     "guide.strings.body":
-      "<code>string</code> 是不透明的 UTF-8 值：能比较、拼接、插值——<code>\"${n} boxes\"</code>——但不能按下标访问。逐字符的处理走 <code>for c in s</code>、<code>s.chars()</code> 或 <code>s.charAt(i)</code>，后者像 <code>Map.get</code> 一样回答 <code>Option[char]</code>。",
+      "<code>string</code> 是不透明的 UTF-8 值：能比较、拼接、插值——<code>\"${n} boxes\"</code>——但不能按下标访问。逐字符的处理走 <code>for c in s</code>、<code>s.chars()</code> 或 <code>s.charAt(i)</code>，后者像 <code>Map.get</code> 一样回答 <code>Option[char]</code>。char 能直接追加到字符串（<code>s += c</code>），也能把自己字符串化（<code>c as string</code>）——与插值拼出的 UTF-8 相同。",
 
     "guide.bytes.title": "类型转换与字节",
     "guide.bytes.body":

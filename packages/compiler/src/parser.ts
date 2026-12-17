@@ -1352,6 +1352,13 @@ class Parser {
 
   private parseWhileStmt(label?: { name: string; nameSpan: Span }): WhileStmt {
     const start = this.advance().span;
+    // `while let PATTERN = EXPR { ... }`: the loop that runs the body only
+    // while the pattern matches, re-evaluating the expression each iteration.
+    let letPattern: Pattern | undefined;
+    if (this.eat("Let")) {
+      letPattern = this.parsePattern();
+      this.expect("Eq", "'=' after the pattern in 'while let'");
+    }
     const cond = this.parseExpr(false);
     const body = this.parseBlockExpr();
     const stmt: WhileStmt = {
@@ -1360,6 +1367,9 @@ class Parser {
       body,
       span: mergeSpans(start, body.span),
     };
+    if (letPattern !== undefined) {
+      stmt.letPattern = letPattern;
+    }
     if (label !== undefined) {
       stmt.label = label.name;
       stmt.labelSpan = label.nameSpan;
@@ -1803,6 +1813,8 @@ class Parser {
     if (!this.at("LBrace")) return false;
     const t1 = this.peek(1).kind;
     if (t1 === "RBrace") return true;
+    // The struct update's base-only head: `P { ..base }`.
+    if (t1 === "DotDot") return true;
     const t2 = this.peek(2).kind;
     return t1 === "Ident" && t2 === "Colon";
   }
@@ -2051,7 +2063,17 @@ class Parser {
   private parseStructLitExpr(nameTok: Token, qualifiedName?: string, qualifiedSpan?: Span): StructLitExpr {
     this.expect("LBrace", "'{'");
     const fields: StructLitField[] = [];
+    let base: Expr | undefined;
     while (!this.at("RBrace") && !this.atEof()) {
+      // The struct update's base: `P { x: 7, ..base }` — one optional
+      // expression, last in the list, overriding nothing and read (not
+      // consumed) for every field the listed inits leave out.
+      if (this.at("DotDot")) {
+        this.advance();
+        base = this.parseExpr(true);
+        if (this.eat("Comma")) continue;
+        break;
+      }
       const fName = this.expect("Ident", "field name");
       if (!fName) {
         while (!this.at("Comma") && !this.at("RBrace") && !this.atEof()) {
@@ -2082,6 +2104,7 @@ class Parser {
       name,
       nameSpan,
       fields,
+      ...(base !== undefined ? { base } : {}),
       span: mergeSpans(nameTok.span, rbrace?.span ?? this.prev().span),
     };
   }
@@ -2299,6 +2322,14 @@ class Parser {
     }
     try {
       const start = this.advance().span;
+      // `if let PATTERN = EXPR { ... }`: the sugar over the two-arm match.
+      // An `else if` chain carries the sugar through, because the recursion
+      // below re-enters this same function.
+      let letPattern: Pattern | undefined;
+      if (this.eat("Let")) {
+        letPattern = this.parsePattern();
+        this.expect("Eq", "'=' after the pattern in 'if let'");
+      }
       const cond = this.parseExpr(false);
       const thenBranch = this.parseBlockExpr();
       let elseBranch: BlockExpr | IfExpr | undefined;
@@ -2313,10 +2344,14 @@ class Parser {
 
       const endSpan = elseBranch ? elseBranch.span : thenBranch.span;
       const span = mergeSpans(start, endSpan);
+      const expr: IfExpr = { kind: "IfExpr", cond, thenBranch, span };
       if (elseBranch !== undefined) {
-        return { kind: "IfExpr", cond, thenBranch, elseBranch, span };
+        expr.elseBranch = elseBranch;
       }
-      return { kind: "IfExpr", cond, thenBranch, span };
+      if (letPattern !== undefined) {
+        expr.letPattern = letPattern;
+      }
+      return expr;
     } finally {
       this.leaveNesting();
     }

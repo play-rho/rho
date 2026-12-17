@@ -59,8 +59,10 @@ import {
   MethodValueInfo,
   PatternInfo,
   FloatClassOp,
+  resultMainShape,
 } from "./checker.js";
 import type { Span } from "./span.js";
+import { offsetToLineCol } from "./span.js";
 import { boundaryAbiValue } from "./abi.js";
 
 /** The exact smallest-normal constants for the is_normal builtin: comparison
@@ -80,6 +82,7 @@ import {
   IrModule,
   STRING_POOL_BASE,
   TRAP_KIND_ASSERT,
+  TRAP_KIND_RESULT_ERR,
   IrUnOp,
 } from "./ir.js";
 import {
@@ -89,6 +92,7 @@ import {
   ARRAY_BYTE_TYPE_TAG,
   ClosureDef,
   DynType,
+  EnumType,
   FieldLayout,
   FnSignature,
   FnType,
@@ -100,6 +104,7 @@ import {
   SET_HEAP_TYPE_TAG,
   SET_TYPE_TAG,
   StructDef,
+  VariantLayout,
   WasmVal,
   isHeap,
   typeName,
@@ -471,6 +476,15 @@ class Lowerer {
    * release build.
    */
   private readonly debugEnabled: boolean;
+  /**
+   * The root module's source text and display path, when the caller handed
+   * them over: the Result-main Err diagnostic bakes `file:line:col` of the
+   * producing site into its static suffix, spelled the way the compile
+   * diagnostics spell it. main lives in the root file only, so the root's
+   * own text answers every site the epilogue can see.
+   */
+  private readonly sourceText: string | undefined;
+  private readonly displayPath: string | undefined;
   readonly poolBytes: number[] = [];
   readonly poolEntries = new Map<string, { offset: number; len: number }>();
 
@@ -483,6 +497,18 @@ class Lowerer {
   private loopStack: LoopCtx[] = [];
   /** Signature of the function currently being lowered. */
   currentSig: FnSignature | undefined;
+  /**
+   * Set while the program's `main` — returning `Result[T, E]` over a scalar
+   * status — is being lowered: the `[okType, errType]` pair and the function's
+   * IR name. Every path out of such a main funnels through the Result-main
+   * epilogue (see `emitResultMainReturn`): an `Ok(v)` returns the scalar v the
+   * same way a `v`-typed main would, and an `Err(e)` prints one diagnostic
+   * line to stderr (the payload when E is printable, the matched variant's
+   * name when E is an enum) with the source site that produced the Err, then
+   * fills the trap record with kind `TRAP_KIND_RESULT_ERR` and fails the run.
+   * Cleared with the rest of the per-function state.
+   */
+  private resultMain: { okType: RhoType; errType: RhoType; fnType: RhoType } | undefined;
   /**
    * The `$env` parameter while a hoisted closure body is being lowered; reads
    * of capture names load their slots from this object.
@@ -541,9 +567,15 @@ class Lowerer {
    */
   private dynUpcastDepth = 0;
 
-  constructor(check: CheckResult, debugEnabled = false) {
+  constructor(
+    check: CheckResult,
+    debugEnabled = false,
+    source?: { text?: string; path?: string },
+  ) {
     this.check = check;
     this.debugEnabled = debugEnabled;
+    this.sourceText = source?.text;
+    this.displayPath = source?.path;
   }
 
   // ------------------------------------------------------------------
@@ -695,6 +727,15 @@ class Lowerer {
     this.labelFlags.clear();
     this.closureProvenance.clear();
 
+    // A `main` returning `Result[T, E]` lowers to the SCALAR entry point the
+    // runtime expects: the wasm signature is `T`'s, and every return path goes
+    // through the Result-main epilogue (see `emitResultMainReturn`).
+    const mainResult = sig.name === "main" ? resultMainShape(sig.returnType) : undefined;
+    this.resultMain =
+      mainResult !== undefined
+        ? { okType: mainResult[0], errType: mainResult[1], fnType: sig.returnType }
+        : undefined;
+
     const params: IrLocal[] = [];
     for (const param of sig.params) {
       const local = this.makeLocal(param.type, param.name, true, false);
@@ -706,7 +747,8 @@ class Lowerer {
 
     // Guarantee Wasm stack validity at function end for non-unit return types
     // when all paths return via nested `if`/`match` branches.
-    const wasmRet = wasmOf(sig.returnType);
+    const irRet = this.resultMain !== undefined ? this.resultMain.okType : sig.returnType;
+    const wasmRet = wasmOf(irRet);
     const last = this.emitList[this.emitList.length - 1];
     if (wasmRet !== "none" && last?.k !== "return" && last?.k !== "unreachable") {
       this.emit({ k: "unreachable" });
@@ -716,11 +758,12 @@ class Lowerer {
       name: sig.name,
       params,
       locals: this.locals,
-      retType: sig.returnType,
+      retType: irRet,
       wasmRet,
       body: this.emitList,
       declSpan: decl.nameSpan,
     };
+    this.resultMain = undefined;
     // `pub fn` on a root-module top-level function: the emitter exports it
     // and roots the dead-code walk at it. The checker validated the shape.
     if (sig.isExport === true) fn.exported = true;
@@ -1091,6 +1134,9 @@ class Lowerer {
       returnType: pending.fnType.ret,
       declSpan: pending.expr.span,
     };
+    // A hoisted closure body is never the program's main: the Result-main
+    // epilogue must not leak into it from whatever function was lowered last.
+    this.resultMain = undefined;
     this.devirtFacts.clear();
     this.labelFlags.clear();
     this.closureProvenance.clear();
@@ -1287,6 +1333,10 @@ class Lowerer {
     this.pushScope();
     const ret = this.currentSig!.returnType;
     const lowerTail = (t: Expr): void => {
+      if (this.resultMain !== undefined) {
+        this.emitResultMainReturn(t, t.span);
+        return;
+      }
       if (isUnitType(ret)) {
         this.evalExpr(t, undefined);
       } else {
@@ -1438,6 +1488,7 @@ class Lowerer {
           break;
         case "StructLitExpr":
           for (const field of expr.fields) visitExpr(field.value);
+          if (expr.base !== undefined) visitExpr(expr.base);
           break;
         case "TupleExpr":
           for (const elem of expr.elems) visitExpr(elem);
@@ -2272,6 +2323,10 @@ class Lowerer {
   }
 
   private lowerWhile(stmt: WhileStmt): void {
+    if (stmt.letPattern !== undefined) {
+      this.lowerWhileLet(stmt);
+      return;
+    }
     // The loop body runs many times, and its condition is re-evaluated after
     // every iteration: any assignment inside the body is loop-carried, so
     // devirtualization facts die before the condition is lowered (a use in the
@@ -2297,6 +2352,87 @@ class Lowerer {
       this.lowerStmtBlock(stmt.body);
       this.loopStack.pop();
       this.emitLoopJumpExits(stmt, ctx, jumpSites);
+    });
+
+    this.unregisterLabelFlags(stmt);
+    this.emit({ k: "while", condInstrs, cond: condTemp.index, body: bodyInstrs });
+  }
+
+  /**
+   * `while let PATTERN = EXPR { ... }`: the ordinary `while` shape whose
+   * condition is constant true and whose body re-runs the match dispatch
+   * every iteration — evaluate EXPR fresh, run the body with the pattern's
+   * bindings on a match, and leave the loop through a `brk` on a non-match.
+   * The dispatch reuses the match machinery's test tree (the same
+   * `patternInfo` entries the checker resolved), so the sugar adds no new
+   * wasm shape; labels and `break`/`continue` resolve exactly as in a plain
+   * `while`, because this IS one at the IR level.
+   */
+  private lowerWhileLet(stmt: WhileStmt): void {
+    const pattern = stmt.letPattern!;
+    // The body runs many times and the matched expression is re-evaluated at
+    // the top of every iteration: any assignment inside the body is
+    // loop-carried (the same law lowerWhile applies).
+    this.killFactsAssignedIn(stmt.body);
+    const condTemp = this.newTemp(BOOL_TYPE, "cond");
+
+    const condInstrs: IrInstr[] = [];
+    this.intoList(condInstrs, () => {
+      this.emit({ k: "const", dst: condTemp.index, wasm: "i32", value: 1 });
+    });
+
+    const ctx: LoopCtx = { kind: "while", node: stmt };
+    // One scan drives the whole labeled-jump machinery: the flags this loop's
+    // own label needs, the escapes its body leaves set, and its body-end
+    // propagation checks.
+    const jumpSites = this.scanLabeledJumps(stmt.body.stmts, stmt.body.tail, stmt).sites;
+    this.registerLabelFlags(stmt, jumpSites);
+
+    // The per-iteration dispatch: the scrutinee re-evaluates into the same
+    // match local every pass (the RC pass drops the previous pass's value
+    // where the re-initialization lands), the test tree runs the body on a
+    // full match, and a rejection clears the arm flag.
+    const scrutType = this.typeOf(stmt.cond);
+    const bodyInstrs: IrInstr[] = [];
+    this.intoList(bodyInstrs, () => {
+      const scrutTemp = this.evalToTemp(stmt.cond, "whileLetScrut");
+      if (scrutTemp === undefined) {
+        // Ill-typed expression (compile already failed): an empty body keeps
+        // the wasm valid — the loop would spin forever, but it is dead code.
+        return;
+      }
+      const matchLocal = this.newTemp(scrutType, "matchTmp");
+      this.emit({ k: "declareLocal", local: matchLocal.index, init: scrutTemp.index });
+
+      const ok = this.newTemp(BOOL_TYPE, "armOk");
+      const okTrue = this.newTemp(BOOL_TYPE, "armOkYes");
+      const okFalse = this.newTemp(BOOL_TYPE, "armOkNo");
+      this.emit({ k: "const", dst: okTrue.index, wasm: "i32", value: 1 });
+      this.emit({ k: "declareLocal", local: ok.index, init: okTrue.index });
+      this.emit({ k: "const", dst: okFalse.index, wasm: "i32", value: 0 });
+      const clearOk = (): void => {
+        this.emit({ k: "storeLocal", dst: ok.index, src: okFalse.index, wasm: "i32" });
+      };
+
+      const info = this.check.patternInfo.get(pattern);
+      const runBody = (): void => {
+        this.loopStack.push(ctx);
+        this.lowerStmtBlock(stmt.body);
+        this.loopStack.pop();
+        this.emitLoopJumpExits(stmt, ctx, jumpSites);
+      };
+      this.pushScope();
+      if (info === undefined || info.kind === "wildcard") {
+        // A pattern the checker failed to resolve: run the body every pass.
+        runBody();
+      } else {
+        this.emitPatternTests(info, { local: matchLocal, type: scrutType }, runBody, clearOk);
+      }
+      this.popScope();
+
+      // A completed body falls through to the loop's end (the next
+      // iteration's dispatch); a rejected pattern exits the loop.
+      this.emit({ k: "if", cond: ok.index, then: [], else: [{ k: "brk" }] });
     });
 
     this.unregisterLabelFlags(stmt);
@@ -2410,6 +2546,7 @@ class Lowerer {
           break;
         case "StructLitExpr":
           for (const field of expr.fields) visitExpr(field.value);
+          if (expr.base !== undefined) visitExpr(expr.base);
           break;
         case "TupleExpr":
           for (const elem of expr.elems) visitExpr(elem);
@@ -2826,6 +2963,10 @@ class Lowerer {
       this.emit({ k: "return" });
       return;
     }
+    if (this.resultMain !== undefined) {
+      this.emitResultMainReturn(stmt.value, stmt.span);
+      return;
+    }
     if (isUnitType(ret)) {
       this.evalExpr(stmt.value, undefined);
       this.emit({ k: "return" });
@@ -2837,6 +2978,257 @@ class Lowerer {
     } else {
       this.emit({ k: "return" });
     }
+  }
+
+  /**
+   * The Result-main epilogue: evaluate the `Result[T, E]` value a `main` is
+   * about to return and split it the way the runtime contract needs.
+   *
+   * - `Ok(v)`: extract the payload and return it as the scalar main result —
+   *   byte-for-byte the exit a `v`-typed main would have produced (the value
+   *   printed by a quiet host, the status relayed by `_start`). The Result
+   *   object itself stays a frame local, released by the ordinary frame-end
+   *   disposal walk.
+   * - `Err(e)`: the run is a failed run. One diagnostic line goes to stderr —
+   *   `error: <payload> at <file>:<line>:<col>` — where the payload renders
+   *   like `print` when E is printable and as the matched variant's name when
+   *   E is an enum, and the position is the source site that produced the Err
+   *   (an explicit `return`, a `?` site, or main's tail). The trap record then
+   *   carries kind `TRAP_KIND_RESULT_ERR` (with the payload's string address
+   *   when E is `string`, so a host can quote it) and the function traps —
+   *   the same shape an `assert` failure takes, which is what makes the
+   *   diagnostic and the nonzero exit work under every engine, wasmtime
+   *   included.
+   */
+  private emitResultMainReturn(value: Expr, site: Span): void {
+    const main = this.resultMain!;
+    const resTemp = this.evalToTemp(value, "mainRes");
+    if (resTemp === undefined) {
+      // Ill-typed operand (compile already failed): keep the wasm valid.
+      this.emit({ k: "return" });
+      return;
+    }
+    const resultEnum = main.fnType as EnumType;
+    const okVariant = resultEnum.def.variants[0]!;
+    const errVariant = resultEnum.def.variants[1]!;
+    const tagTemp = this.newTemp(I32_TYPE, "mainTag");
+    const zeroTemp = this.newTemp(I32_TYPE, "okTag");
+    const isOkTemp = this.newTemp(BOOL_TYPE, "mainIsOk");
+    this.emit({ k: "enumTag", dst: tagTemp.index, local: resTemp.index });
+    this.emit({ k: "const", dst: zeroTemp.index, wasm: "i32", value: 0 });
+    this.emit({
+      k: "binop",
+      dst: isOkTemp.index,
+      op: "eq",
+      wasm: "i32",
+      lhs: tagTemp.index,
+      rhs: zeroTemp.index,
+    });
+
+    const thenList: IrInstr[] = [];
+    this.intoList(thenList, () => {
+      // A unit main returns nothing on the Ok path; the branch must still
+      // terminate explicitly, or the code after the `if` would run on Ok.
+      if (wasmOf(main.okType) === "none") {
+        this.emit({ k: "return" });
+        return;
+      }
+      const okTemp = this.newTemp(main.okType, "mainOk");
+      this.emit({
+        k: "loadPayload",
+        dst: okTemp.index,
+        local: resTemp.index,
+        slot: 0,
+        offset: okVariant.slots[0]!.offset,
+        wasm: wasmOf(main.okType) as WasmVal,
+        heap: okVariant.slots[0]!.heap,
+      });
+      this.emit({ k: "return", src: okTemp.index });
+    });
+
+    const elseList: IrInstr[] = [];
+    this.intoList(elseList, () => {
+      this.emitResultMainErr(resTemp, errVariant, main.errType, site);
+    });
+
+    this.emit({ k: "if", cond: isOkTemp.index, then: thenList, else: elseList });
+  }
+
+  /**
+   * The Err side of the Result-main epilogue: extract the payload from the
+   * `Result` value in `res`, print the diagnostic line, stamp the record and
+   * trap. See `emitResultMainErrDiagnose` for the line's exact shape.
+   */
+  private emitResultMainErr(
+    res: IrLocal,
+    errVariant: VariantLayout,
+    errType: RhoType,
+    site: Span,
+  ): void {
+    // The payload, when the error type carries one the module can hold.
+    let payload: IrLocal | undefined;
+    if (wasmOf(errType) !== "none") {
+      payload = this.newTemp(errType, "mainErr");
+      this.emit({
+        k: "loadPayload",
+        dst: payload.index,
+        local: res.index,
+        slot: 0,
+        offset: errVariant.slots[0]!.offset,
+        wasm: wasmOf(errType) as WasmVal,
+        heap: errVariant.slots[0]!.heap,
+      });
+    }
+    this.emitResultMainErrDiagnose(payload, errType, site);
+  }
+
+  /**
+   * The Err diagnostic of a Result main whose payload is already extracted
+   * (the `?` short-circuit path).
+   */
+  private emitResultMainErrPayload(payload: IrLocal, errType: RhoType, site: Span): void {
+    this.emitResultMainErrDiagnose(payload, errType, site);
+  }
+
+  /**
+   * The failure line itself: `error: <payload> at <file>:<line>:<col>` on
+   * stderr, then the kind-7 trap record and the trap that ends the run. The
+   * payload renders like `print` when E is printable and as the matched
+   * variant's name when E is an enum (§6's debug-formatting gap is why not
+   * deeper); the record carries the payload string's address when E is
+   * `string`, so a host can quote the exact payload.
+   */
+  private emitResultMainErrDiagnose(payload: IrLocal | undefined, errType: RhoType, site: Span): void {
+    // `error: ` — a static immortal word.
+    this.emitPrintStatic("error: ", 0);
+
+    let recordText: IrLocal | undefined;
+    if (errType.kind === "enum") {
+      recordText = this.emitEnumVariantName(payload, errType);
+    } else if (payload !== undefined) {
+      recordText = this.localAsText(payload, errType, "mainErrText");
+    }
+    if (recordText !== undefined) {
+      // The print consumes its string (rho_print drops it); the trap record
+      // below carries the ORIGINAL's address, so the printed text rides a dup
+      // and the original is consumed exactly once, by the record's call.
+      const printCopy = this.newTemp(STRING_TYPE, "errPrintCopy");
+      this.emit({ k: "dup", dst: printCopy.index, src: recordText.index });
+      this.emitPrintText(printCopy);
+    }
+
+    // ` at <file>:<line>:<col>\n` — the producing site, baked in at compile
+    // time from the module's source and display path.
+    this.emitPrintStatic(this.siteSuffix(site), 1);
+
+    // The record: kind 7, the payload string's address when there is one,
+    // and the source offset the host resolves to the same file:line:col.
+    const recordPayload =
+      recordText !== undefined && isStringType(errType)
+        ? recordText
+        : this.emitConstI32(0, "err.noPayload");
+    this.emit({
+      k: "call",
+      func: "__rho_trap",
+      args: [
+        this.emitConstI32(TRAP_KIND_RESULT_ERR, "err.kind").index,
+        recordPayload.index,
+        this.emitConstI32(0, "err.zeroLength").index,
+        this.emitConstI32(site.start, "err.offset").index,
+        this.emitConstI32(0, "err.zeroMsgPtr").index,
+        this.emitConstI32(0, "err.zeroMsgLen").index,
+      ],
+    });
+  }
+
+  /** `rho_print(fd 2, text, newline 0)` for an already-rendered text local. */
+  private emitPrintText(text: IrLocal): void {
+    const fd = this.emitConstI32(2, "fd");
+    const nonewline = this.emitConstI32(0, "nonewline");
+    this.emit({ k: "call", func: "rho_print", args: [fd.index, text.index, nonewline.index] });
+  }
+
+  /** Emit `rho_print(fd 2, text, newline)` for a compile-time string. */
+  private emitPrintStatic(text: string, newline: number): void {
+    const entry = this.addString(text);
+    const str = this.newTemp(STRING_TYPE, "errStatic");
+    this.emit({ k: "loadStaticString", dst: str.index, dataOffset: entry.offset, len: entry.len });
+    const fd = this.emitConstI32(2, "fd");
+    const nl = this.emitConstI32(newline, "newline");
+    this.emit({ k: "call", func: "rho_print", args: [fd.index, str.index, nl.index] });
+  }
+
+  /**
+   * The ` at <file>:<line>:<col>` suffix for a source span: the same
+   * file:line:col spelling the compile diagnostics and the trap reports use,
+   * computed from the module's own source and display path. The newline
+   * itself is not part of the text — the print's newline flag adds it.
+   * Without either (a host that compiled without them) the suffix stays
+   * position-less — the payload line still says what failed.
+   */
+  private siteSuffix(site: Span): string {
+    if (this.sourceText === undefined || this.displayPath === undefined) {
+      return "";
+    }
+    const lineCol = offsetToLineCol(this.sourceText, site.start);
+    const file = this.displayPath.length > 0 ? this.displayPath : "<main>";
+    return ` at ${file}:${lineCol.line}:${lineCol.col}`;
+  }
+
+  /**
+   * Render an enum value as its matched variant's name: a dispatch over the
+   * enum def's tags, each arm loading one static immortal word. The value
+   * local must already hold the enum object.
+   */
+  private emitEnumVariantName(value: IrLocal | undefined, type: RhoType): IrLocal | undefined {
+    const text = this.newTemp(STRING_TYPE, "errVariant");
+    this.emit({ k: "declareLocal", local: text.index });
+    const word = (name: string): IrInstr[] => {
+      const entry = this.addString(name);
+      return [{ k: "loadStaticString", dst: text.index, dataOffset: entry.offset, len: entry.len }];
+    };
+    if (value === undefined || type.kind !== "enum") {
+      // Unreachable when the checker admitted the type; keep wasm valid.
+      this.emitInstrs(word("<error>"));
+      return text;
+    }
+    const tagTemp = this.newTemp(I32_TYPE, "errTag");
+    this.emit({ k: "enumTag", dst: tagTemp.index, local: value.index });
+    // One `if` chain, built bottom-up like the match dispatch: variant counts
+    // are small and the path runs once, on the way out.
+    let chain: IrInstr[] = word(type.def.variants[type.def.variants.length - 1]!.name);
+    for (let i = type.def.variants.length - 2; i >= 0; i--) {
+      const tag = this.emitConstI32(i, "variantTag");
+      const eq = this.newTemp(BOOL_TYPE, "tagEq");
+      this.emit({ k: "binop", dst: eq.index, op: "eq", wasm: "i32", lhs: tagTemp.index, rhs: tag.index });
+      chain = [{ k: "if", cond: eq.index, then: word(type.def.variants[i]!.name), else: chain }];
+    }
+    this.emitInstrs(chain);
+    return text;
+  }
+
+  /**
+   * Render a LOCAL of a printable type as text — the local-based twin of
+   * `evalAsText`: strings pass through, bools pick a static word, every other
+   * printable scalar goes through its formatter call.
+   */
+  private localAsText(local: IrLocal, type: RhoType, label: string): IrLocal | undefined {
+    if (isStringType(type)) return local;
+    if (type.kind === "prim" && type.name === "bool") {
+      const text = this.newTemp(STRING_TYPE, label);
+      this.emit({ k: "declareLocal", local: text.index });
+      const word = (value: string): IrInstr[] => {
+        const entry = this.addString(value);
+        return [{ k: "loadStaticString", dst: text.index, dataOffset: entry.offset, len: entry.len }];
+      };
+      this.emit({ k: "if", cond: local.index, then: word("true"), else: word("false") });
+      return text;
+    }
+    const formatter = textFormatter(type);
+    if (formatter === undefined) return undefined;
+    const text = this.newTemp(STRING_TYPE, label);
+    this.emit({ k: "call", dst: text.index, func: formatter, args: [local.index] });
+    return text;
   }
 
   // ------------------------------------------------------------------
@@ -3558,6 +3950,14 @@ class Lowerer {
           heap: errSlot.heap,
         });
       }
+      // `?` inside the program's Result-returning main short-circuits
+      // straight to the failure epilogue: the diagnostic prints here, with
+      // the `?` site as the position, and the run ends — no Result object is
+      // built to return.
+      if (this.resultMain !== undefined) {
+        this.emitResultMainErrPayload(errValTemp, info.errType, expr.span);
+        return;
+      }
       const retEnumTemp = this.newTemp(info.fnRetType, "tryRet");
       this.emitAllocEnum(
         { def: info.fnRetType.def, variantIndex: 1, payloadTypes: [info.errType] },
@@ -3581,6 +3981,14 @@ class Lowerer {
     const toType = this.typeOf(expr);
     const srcTemp = this.evalToTemp(expr.expr, "cast");
     if (srcTemp === undefined) return;
+    // `c as string`: the one cast whose answer is a heap value — the char's
+    // UTF-8 encoding becomes a fresh one-character string, the same helper
+    // the formatter's scalar path calls. The value owns its reference; the
+    // RC discipline is the plain call's (allocation consumes nothing).
+    if (fromType.kind === "prim" && fromType.name === "char" && toType.kind === "prim" && toType.name === "string") {
+      this.emit({ k: "call", dst: dst.index, func: "rho_fmt_char", args: [srcTemp.index] });
+      return;
+    }
     this.emit({
       k: "convert",
       dst: dst.index,
@@ -3868,6 +4276,13 @@ class Lowerer {
    * RC shape is unchanged.
    */
   private scalarAppendTarget(value: Expr): { func: string; expr: Expr } | undefined {
+    // A bare char expression (`s += c`) is the same scalar append with no
+    // interpolation wrapper at all: the helper formats the code point
+    // straight into the accumulator's buffer.
+    const vt = this.typeOf(value);
+    if (vt.kind === "prim" && vt.name === "char") {
+      return { func: "rho_str_concat_char", expr: value };
+    }
     if (value.kind !== "InterpStringExpr") return undefined;
     let scalar: { func: string; expr: Expr } | undefined;
     for (const part of (value as InterpStringExpr).parts) {
@@ -4878,6 +5293,149 @@ class Lowerer {
         });
         return;
       }
+
+      // The Option/Result builtin methods. The receiver rides evalArgs' first
+      // slot exactly like a collection receiver; the laws the lowering keeps:
+      // - the tag read (`enumTag`) borrows, so isSome/isNone/isOk/isErr leave
+      //   the receiver's reference untouched — the RC pass drops the receiver
+      //   temp at scope end and a named binding keeps its value;
+      // - the payload read (`loadPayload`) copies the payload (a heap payload
+      //   dups its reference), and a receiver that was already a temporary —
+      //   `m.get(k).unwrapOr(0)`, the common shape — is a dead temp container
+      //   the RC pass drops right after, which is the same move `?`'s Ok arm
+      //   performs; a named binding keeps its payload intact;
+      // - the result enum (map/mapErr's Some/Ok rebuild, andThen's absent
+      //   arm, unwrapOr has none) is built with `emitAllocEnum`, the exact
+      //   shape `?` emits, so allocation consumes its payload and the RC
+      //   discipline needs no new IR.
+      case "enum_method": {
+        const args = evalArgs();
+        if (dst === undefined || dst.wasm === "none") return;
+        const recvType = this.typeOf((expr.callee as FieldExpr).object) as EnumType;
+        const method = info.enumMethod!;
+        const fnType = info.enumFnType;
+        const resultEnum = info.enumResultType;
+
+        // The variant tag compare: variant 0 carries the payload on Option
+        // (Some) and Result (Ok); mapErr is the one method whose payload
+        // variant is tag 1 (Result's Err).
+        const payloadTag = method === "mapErr" ? 1 : 0;
+        const tag = this.newTemp(I32_TYPE, "enumTag");
+        this.emit({ k: "enumTag", dst: tag.index, local: args[0]!.index });
+        const want = this.emitConstI32(payloadTag, "wantTag");
+        const carrying = this.newTemp(I32_TYPE, "isCarrying");
+        this.emit({ k: "binop", dst: carrying.index, op: "eq", wasm: "i32", lhs: tag.index, rhs: want.index });
+
+        // isPresent/isAbsent answer the compare (negated) directly.
+        if (method === "isPresent" || method === "isAbsent") {
+          if (method === "isPresent") {
+            this.emit({ k: "loadLocal", dst: dst.index, src: carrying.index, wasm: "i32" });
+          } else {
+            const zero = this.emitConstI32(0, "absentZero");
+            this.emit({ k: "binop", dst: dst.index, op: "eq", wasm: "i32", lhs: carrying.index, rhs: zero.index });
+          }
+          return;
+        }
+
+        // The payload slot the carrying variant holds.
+        const carryingVariant = recvType.def.variants[payloadTag]!;
+        const carryingSlot = carryingVariant.slots[0]!;
+        const hasPayload = fnType !== undefined && wasmOf(fnType.params[0]!) !== "none";
+
+        // Declare the destination before the branch (the `?` law): a heap
+        // result written only on one arm homes to the arm's frame otherwise,
+        // and the RC inserter would drop it at branch end.
+        this.emit({ k: "declareLocal", local: dst.index });
+
+        const carryingList: IrInstr[] = [];
+        this.intoList(carryingList, () => {
+          if (method === "unwrapOr") {
+            // The payload itself is the answer: the copy leaves the receiver
+            // container to the RC pass (dead temp = dropped, binding = kept).
+            this.emit({
+              k: "loadPayload",
+              dst: dst.index,
+              local: args[0]!.index,
+              slot: 0,
+              offset: carryingSlot.offset,
+              wasm: wasmOf(carryingSlot.type) as WasmVal,
+              heap: carryingSlot.heap,
+            });
+            return;
+          }
+          // map / mapErr / andThen: extract the payload (when the width is
+          // real), call the function value through the env's table slot, and
+          // build the answer.
+          let payloadArg: IrLocal | undefined;
+          if (hasPayload) {
+            payloadArg = this.newTemp(fnType!.params[0]!, "enumPay");
+            this.emit({
+              k: "loadPayload",
+              dst: payloadArg.index,
+              local: args[0]!.index,
+              slot: 0,
+              offset: carryingSlot.offset,
+              wasm: wasmOf(carryingSlot.type) as WasmVal,
+              heap: carryingSlot.heap,
+            });
+          }
+          const envArg = this.readLocal(args[1]!, "fnenv");
+          if (envArg === undefined) return; // ill-typed callee (compile already failed)
+          const callArgs = payloadArg !== undefined ? [payloadArg.index] : [];
+          if (method === "andThen") {
+            // The function's return IS the answer enum.
+            this.emitCallIndirect(envArg, callArgs, fnType!.params, fnType!.ret, dst);
+            return;
+          }
+          const retUnit = wasmOf(fnType!.ret) === "none";
+          const retTemp = retUnit ? undefined : this.newTemp(fnType!.ret, "mapRes");
+          this.emitCallIndirect(envArg, callArgs, fnType!.params, fnType!.ret, retTemp);
+          this.emitAllocEnum(
+            { def: resultEnum!.def, variantIndex: payloadTag, payloadTypes: [fnType!.ret] },
+            dst,
+            retTemp !== undefined ? [retTemp] : [],
+          );
+        });
+
+        const absentList: IrInstr[] = [];
+        this.intoList(absentList, () => {
+          if (method === "unwrapOr") {
+            // The fallback keeps its own reference (evalArgs moved it into a
+            // temp); the copy into dst leaves that temp to the RC pass.
+            this.emit({ k: "loadLocal", dst: dst.index, src: args[1]!.index, wasm: args[1]!.wasm as WasmVal });
+            return;
+          }
+          // The absent variant of the answer enum. Option's None is
+          // payload-less; Result's other arm carries a payload — map keeps
+          // the receiver's Err, andThen propagates it, mapErr's Ok arm keeps
+          // the receiver's Ok value — so the slot copies off the receiver
+          // exactly like the carrying arm's does.
+          const absentVariant = recvType.def.variants[1 - payloadTag]!;
+          const absentSlot = absentVariant.slots[0]!;
+          if (absentSlot === undefined || wasmOf(absentSlot.type) === "none") {
+            this.emitAllocEnum({ def: resultEnum!.def, variantIndex: 1 - payloadTag, payloadTypes: [] }, dst, []);
+            return;
+          }
+          const absentPayload = this.newTemp(absentSlot.type, "absentPay");
+          this.emit({
+            k: "loadPayload",
+            dst: absentPayload.index,
+            local: args[0]!.index,
+            slot: 0,
+            offset: absentSlot.offset,
+            wasm: wasmOf(absentSlot.type) as WasmVal,
+            heap: absentSlot.heap,
+          });
+          this.emitAllocEnum(
+            { def: resultEnum!.def, variantIndex: 1 - payloadTag, payloadTypes: [absentSlot.type] },
+            dst,
+            [absentPayload],
+          );
+        });
+
+        this.emit({ k: "if", cond: carrying.index, then: carryingList, else: absentList });
+        return;
+      }
       // The integer bit intrinsics and unsigned views (INT_BIT_METHODS in
       // checker.ts pins the law each name carries). Every member is ONE IR
       // instruction over the receiver's own width — which emits exactly one
@@ -5499,6 +6057,7 @@ class Lowerer {
     const type = this.typeOf(expr);
     if (type.kind !== "struct" || dst === undefined) {
       for (const field of expr.fields) this.evalExpr(field.value, undefined);
+      if (expr.base !== undefined) this.evalExpr(expr.base, undefined);
       return;
     }
     const fields: IrFieldInit[] = [];
@@ -5520,6 +6079,34 @@ class Lowerer {
         src: temp.index,
         wasm: wasmOf(defField.type) as WasmVal,
       });
+    }
+    // The struct update's base: evaluated AFTER the listed inits (source
+    // order is evaluation order), read field-wise for everything the listed
+    // inits leave out. The loadField reads copy — a heap field dups its
+    // reference — so the base is not consumed and stays exactly it was.
+    if (expr.base !== undefined) {
+      const baseTemp = this.evalToTemp(expr.base, "updBase");
+      for (const defField of type.def.fields) {
+        if (defField.size === 0) continue;
+        if (providedBy.has(defField.name)) continue;
+        const wasm = wasmOf(defField.type);
+        if (wasm === "none") continue;
+        if (baseTemp === undefined) continue; // error recovery: slot stays zeroed
+        const copy = this.newTemp(defField.type, `updBase.${defField.name}`);
+        this.emit({
+          k: "loadField",
+          dst: copy.index,
+          local: baseTemp.index,
+          offset: defField.offset,
+          wasm: wasm as WasmVal,
+          heap: isHeap(defField.type),
+        });
+        fields.push({
+          offset: defField.offset,
+          src: copy.index,
+          wasm: wasm as WasmVal,
+        });
+      }
     }
     this.emit({
       k: "allocStruct",
@@ -5770,6 +6357,26 @@ class Lowerer {
   }
 
   private lowerIf(expr: IfExpr, dst: IrLocal | undefined, dstPreDeclared: boolean): void {
+    // `if let PATTERN = EXPR { ... } else { ... }` is the two-arm match
+    // spelled flat: the same dispatch, the else branch playing the wildcard
+    // arm (and an `else if let` chain riding it as the arm's IfExpr body).
+    // The let pattern's bindings are declared by the test tree exactly like a
+    // match arm's, so no new shape exists at the IR level.
+    if (expr.letPattern !== undefined) {
+      const elseBody: BlockExpr | IfExpr =
+        expr.elseBranch ??
+        { kind: "BlockExpr", stmts: [], span: expr.thenBranch.span };
+      const arms: MatchArm[] = [
+        { pattern: expr.letPattern, body: expr.thenBranch, span: expr.letPattern.span },
+        {
+          pattern: { kind: "WildcardPat", span: elseBody.span },
+          body: elseBody,
+          span: elseBody.span,
+        },
+      ];
+      this.lowerMatchDispatch(expr.cond, arms, dst);
+      return;
+    }
     const condTemp = this.evalToTemp(expr.cond, "ifcond");
     if (condTemp === undefined) {
       // Ill-typed condition (compile already failed); lower branches best-effort.
@@ -5821,8 +6428,24 @@ class Lowerer {
   }
 
   private lowerMatch(expr: MatchExpr, dst: IrLocal | undefined, completedReturns = false): void {
-    const scrutType = this.typeOf(expr.scrutinee);
-    const scrutTemp = this.evalToTemp(expr.scrutinee, "matchScrut");
+    this.lowerMatchDispatch(expr.scrutinee, expr.arms, dst, completedReturns);
+  }
+
+  /**
+   * The match dispatch the whole family shares: `match` itself, and the
+   * `if let` / `while let` sugar whose bodies arrive as synthesized two-arm
+   * lists over the same AST patterns (so the checker's `patternInfo` entries
+   * line up). No new wasm shape is introduced by the sugar — this is the
+   * match path, unchanged.
+   */
+  private lowerMatchDispatch(
+    scrutinee: Expr,
+    arms: MatchArm[],
+    dst: IrLocal | undefined,
+    completedReturns = false,
+  ): void {
+    const scrutType = this.typeOf(scrutinee);
+    const scrutTemp = this.evalToTemp(scrutinee, "matchScrut");
     if (scrutTemp === undefined) return;
 
     // The match owns the scrutinee until an arm body consumes the bound values
@@ -5838,9 +6461,9 @@ class Lowerer {
     // wildcard or untracked pattern with no live guard). Arms after it are
     // unreachable — the previous recursive build stopped lowering there, so
     // the iterative build skips them the same way.
-    let terminator = expr.arms.length;
-    for (let i = 0; i < expr.arms.length; i++) {
-      const arm = expr.arms[i]!;
+    let terminator = arms.length;
+    for (let i = 0; i < arms.length; i++) {
+      const arm = arms[i]!;
       const info = this.check.patternInfo.get(arm.pattern);
       const alwaysMatches = info === undefined || info.kind === "wildcard";
       const guardLive = arm.guard !== undefined && !isUnitType(this.typeOf(arm.guard));
@@ -5864,8 +6487,8 @@ class Lowerer {
     // doubled a guarded arm's remaining tail (2^k instructions for k guarded
     // arms).
     let failPath: IrInstr[];
-    if (terminator < expr.arms.length) {
-      const arm = expr.arms[terminator]!;
+    if (terminator < arms.length) {
+      const arm = arms[terminator]!;
       failPath = [];
       this.intoList(failPath, () => {
         // A wildcard arm keeps the guard's evaluation when the guard is
@@ -5879,7 +6502,7 @@ class Lowerer {
     }
 
     for (let i = terminator - 1; i >= 0; i--) {
-      const arm = expr.arms[i]!;
+      const arm = arms[i]!;
       const info = this.check.patternInfo.get(arm.pattern);
       const armList: IrInstr[] = [];
 
@@ -6445,8 +7068,17 @@ function externStub(sig: FnSignature): IrFunc {
 /**
  * Lower a checked module into IR.
  */
-export function lowerModule(check: CheckResult, opts?: { debug?: boolean }): IrModule {
-  const lowerer = new Lowerer(check, opts?.debug === true);
+export function lowerModule(
+  check: CheckResult,
+  opts?: { debug?: boolean; source?: string; path?: string },
+): IrModule {
+  const lowerer = new Lowerer(
+    check,
+    opts?.debug === true,
+    opts?.source !== undefined || opts?.path !== undefined
+      ? { ...(opts?.source !== undefined ? { text: opts.source } : {}), ...(opts?.path !== undefined ? { path: opts.path } : {}) }
+      : undefined,
+  );
   const module = check.module;
   const funcs: IrFunc[] = [];
 

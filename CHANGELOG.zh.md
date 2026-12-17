@@ -17,6 +17,57 @@
   （E0214/E0215/E0216）与 0.1.x 范围外清单，节标题是「已设计，尚未实现」——这些小节
   今天没有任何内容可编译，todo §5 行带上落地次序（值结构体 → 定长数组 → 切片）并
   诚实保持未勾选。中文镜像逐句对应英文新增。
+- `if let PATTERN = EXPR { ... } else { ... }` 与
+  `while let PATTERN = EXPR { ... }`——两臂 match 的扁平拼写，示例质量审计
+  排名第一的语法缺口。模式语法、绑定规则与下降都是 match 自己的（无新 wasm
+  形状）：模式必须可反驳——不可反驳的会被拒绝并点名诚实的拼写（`改用
+  'let' 绑定`，由 match 穷尽性规则运行的同一单臂覆盖机制裁决）——绑定活在
+  赢得它们的分支里，`else if let` 链读起来是扁平的，标签与 `break`/
+  `continue` 把 `while let` 完全当作普通 `while` 对待，格式化器把两种形式
+  原样印回（fmt-of-fmt 幂等、注释保留）。付过两臂舞的示例已采用（`05`、
+  `08`、`17`、`25`、`30`、`38`、`39`），示例 `08` 增加一段 `while let`
+  走查作为循环展示。
+- `main` 可以返回 `Result[T, E]`——易失败程序缺的入口形状。ok 类型保持在
+  main 已接纳的状态类型内（`i32`、`i64`、unit），错误类型必须可渲染（可
+  打印标量或枚举）。`Ok(v)` 就是 main 返回的值，逐字节等于 `v` 类型的 main
+  会有的那次运行；`Err` 让运行失败并打印一行带指向的 stderr——
+  `error: <payload> at <file>:<line>:<col>`，payload 按 `print` 的方式渲染
+  （枚举渲染所匹配变体的名字），位置点名 main 中退出的那个位置（`return`、
+  `?` 位点或尾表达式）——然后经检查过的运行时失败路径结束，所以每个引擎
+  下退出码都非零，wasmtime 也不例外。陷阱记录携带 kind 7 与位点偏移、
+  payload 字符串地址，`rho test` 的失败报告会引用它。示例 `03`、`39`、
+  `43`、`44` 直接采用；`43` 与 `44` 的 main 侧 match 金字塔和辅助间接层
+  没有了。
+- `std/math` 增加命名常量 `pi()` 与 `e()`——返回精确 double 的纯函数，在
+  语言尚无 `pub const` 机制时的最小诚实拼写（`pi` 就是逐位等于
+  `acos(-1.0)`）。拼写 `math::acos(-1.0)` 的示例（`34`、`36`、`41`）改为
+  调用 `math::pi()`。
+- `Option[T]` 与 `Result[T, E]` 在 `match`/`?` 词汇之外带上内建方法面：
+  `isSome`/`isNone` 与 `isOk`/`isErr` 回答变体标签；`unwrapOr(fallback)`
+  回答 payload-或-后备值且接收者保持完整（`m.get(k)` 绑定一次可以问两次）；
+  `map(f)`/`mapErr(f)` 围绕单参数函数的答案重建枚举；`andThen(f)` 链接一个
+  返回同款内建枚举的函数，原样传播缺席臂的 payload。方法在集合方法路径上
+  解析（无用户 impl 机制），经 `?` 已经发射的普通调用/分配形状下降——堆
+  payload 走引用计数器，无新 IR。`unwrapOrDefault` 刻意缺席：rho 没有堆
+  payload 可以退回的 `Default` 法则。示例已采用：`45` 的五个按形状 unwrap
+  辅助现在是 `unwrapOr` 拼写，`39` 的两个重包 match 是 `mapErr`。
+  `rho doc --builtins` 记载该面；LSP 补全与签名帮助列出它。
+- 结构体更新语法：`P { x: 7, ..base }`——base 必须是同一结构体类型（名义
+  同一性），列出的初始化按书写次序先求值并覆盖，每个未列出的字段从 base
+  逐字段拷贝，base 被读取、从不被消费（堆字段像 `base.field` 读取那样
+  拷贝）。`P { ..base }` 就是普通的逐字段拷贝。格式化器把 `..base` 印回
+  （fmt-of-fmt 幂等、注释保留），LSP 走查器（局部、重命名、高亮、类别）
+  跟随 base 表达式。
+- `char` 可以字符串化与追加：`'x' as string` 是持有该标量 UTF-8 的新的一字
+  符串——由 `print`/`"${c}"` 插值调用的同一个助手构建，无新运行时——
+  `s += c` 经插值的标量追加助手追加裸 `char`（就地、摊销、无中间单值
+  字符串）。`+` 仍只属于 string：`s + c` 被拒绝并点名两种可用的拼写。示例
+  `25` 的词遍历现在写 `cur += c`。
+- 九个 claimcheck 探针经真实管线钉住新法则：`iflet/e2e-scopes-and-loops`、
+  `main/result-ok-relay`、`main/result-unit-ok`、`main/result-err-line`、
+  `main/result-err-enum-variant-name`、`math/pi-e-constants`、
+  `optres/methods-e2e`、`struct/update-syntax` 与
+  `char/as-string-and-append`——每一条都按其声明做到无泄漏或逐行精确。
 - **std/video 写出 y4m**——原始视频容器现在既读也写。`video::write(spec, frames)`
   恰好发出一条规范流：头行 `YUV4MPEG2 W H F Ip C` 按 ffmpeg 自己的参数次序（对
   ffmpeg 生成的 y4m 文件逐字节验证；读者只是跳过的 A 画幅比与 X 扩展参数不写出），

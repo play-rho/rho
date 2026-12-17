@@ -8,7 +8,8 @@
 // Fahrenheit readings convert to Celsius, and a JSON array of objects
 // goes out. The CSV unit reads the bytes, the JSON unit writes them, and
 // the parse unit bridges the number fields. Every failure on the way is
-// a ? away from the one error line main prints.
+// a ? away from main, which is a Result main: an Ok relays the byte count
+// as its value, an Err prints one pointed line on stderr and fails the run.
 import "std/csv";
 import "std/json";
 import "std/parse";
@@ -19,11 +20,13 @@ fn round1(x: f64) -> f64 {
   scaled as f64 / 10.0
 }
 
-// Bytes to text, as a Result so ? can carry the failure onward.
+// Bytes to text, as a Result so ? can carry the failure onward. The
+// single-arm unwrap of the decoder's Option is `if let`.
 fn bytesText(b: Bytes) -> Result[string, string] {
-  match string::from_bytes(b) {
-    Option::Some(t) => Result::Ok(t),
-    Option::None => Result::Err("the bytes are not utf-8"),
+  if let Some(t) = string::from_bytes(b) {
+    Result::Ok(t)
+  } else {
+    Result::Err("the bytes are not utf-8")
   }
 }
 
@@ -40,23 +43,20 @@ fn rowJson(
   let stationB = csv::fieldBytes(src, plan, r, 1);
   let tempB = csv::fieldBytes(src, plan, r, 2);
 
-  // Only the number needs a string, for the parser.
+  // Only the number needs a string, for the parser. mapErr re-renders the
+  // parse unit's error with the field in hand; the ok side rides through.
   let temp = bytesText(tempB)?;
-  let parsed: Result[f64, string] = match parse::parseF64(temp) {
-    Result::Ok(v) => Result::Ok(v),
-    Result::Err(e) => Result::Err("'${temp}' at ${e.pos}: ${e.msg}"),
-  };
+  let parsed: Result[f64, string] = parse::parseF64(temp).mapErr(fn(e: parse::ParseErr) -> string {
+    "'${temp}' at ${e.pos}: ${e.msg}"
+  });
   let celsius = round1((parsed? - 32.0) * 5.0 / 9.0);
   let members: Array[json::Member] = [
     json::Member { key: "time".intoBytes(), val: json::Json::Str(timeB) },
     json::Member { key: "station".intoBytes(), val: json::Json::Str(stationB) },
     json::Member { key: "temp_c".intoBytes(), val: json::Json::Float(celsius) },
   ];
-  match string::from_bytes(stationB) {
-    Option::Some(name) => {
-      stations.add(name);
-    },
-    Option::None => {},
+  if let Some(name) = string::from_bytes(stationB) {
+    stations.add(name);
   }
   Result::Ok(json::Json::Obj(members))
 }
@@ -65,10 +65,9 @@ fn rowJson(
 // The Ok value carries the document, the record count (header excluded)
 // and the number of distinct stations.
 fn toDoc(src: Bytes) -> Result[(string, i32, i32), string] {
-  let plan: Result[csv::CsvPlan, string] = match csv::parse(src) {
-    Result::Ok(p) => Result::Ok(p),
-    Result::Err(e) => Result::Err("line ${e.line}, col ${e.col}: ${e.msg}"),
-  };
+  let plan: Result[csv::CsvPlan, string] = csv::parse(src).mapErr(fn(e: csv::CsvErr) -> string {
+    "line ${e.line}, col ${e.col}: ${e.msg}"
+  });
   let p = plan?;
 
   let records = csv::recordCount(p);
@@ -86,21 +85,14 @@ fn toDoc(src: Bytes) -> Result[(string, i32, i32), string] {
   Result::Ok((text, records - 1, stations.len()))
 }
 
-fn main() -> i32 {
+fn main() -> Result[i32, string] {
   // The wire: three readings, the middle station's name quoted because
   // it carries a comma. What a plain split-on-comma would mangle, the
   // CSV unit's plan reads exactly.
   let table = "time,station,temp_f\n0900,alpha,68.5\n0905,\"beta, east\",77.2\n0910,alpha,64.1";
   let src = table.intoBytes();
-  match toDoc(src) {
-    Result::Ok(out) => {
-      println("rows  : ${out.1} records, ${out.2} stations");
-      println("json  : ${out.0}");
-      out.0.len()
-    },
-    Result::Err(msg) => {
-      println("rejected : ${msg}");
-      -1
-    },
-  }
+  let (text, rows, stationCount) = toDoc(src)?;
+  println("rows  : ${rows} records, ${stationCount} stations");
+  println("json  : ${text}");
+  Result::Ok(text.len())
 }

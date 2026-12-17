@@ -535,14 +535,15 @@ describe("built website", () => {
     const headingHash = createHash("sha256").update(enHeadings.join("\n")).digest("hex").slice(0, 16);
     assert.equal(
       headingHash,
-      // a46b417dbdcd29ad: the 40 headings of spec/overview.md — the 37 the
-      // lane-clock re-pin carried plus the three designed-not-yet-shipped
-      // data-layout subsections lane-datalayout added at the end of section 2
-      // (value types, fixed-size arrays, slices; their zh translations went
-      // in with the re-pin). When the English headings change, this fails
+      // ac0b233734577214: the 41 headings of spec/overview.md — the 37 the
+      // lane-clock re-pin carried, the "if let and while let" section
+      // lane-sugar added, and the three designed-not-yet-shipped data-layout
+      // subsections lane-datalayout added at the end of section 2 (value
+      // types, fixed-size arrays, slices; their zh translations went in with
+      // each lane's re-pin). When the English headings change, this fails
       // with the full list below — update spec/zh/overview.md to match,
       // then re-pin the hash.
-      "a46b417dbdcd29ad",
+      "ac0b233734577214",
       `spec/overview.md's headings changed — sync spec/zh/overview.md against:\n${enHeadings.join("\n")}`,
     );
 
@@ -2219,13 +2220,15 @@ describe("website in a real browser", () => {
       // time a lane lands — pin the CURRENT lead, not a fixed entry, and
       // check the entries that matter anywhere in the region's text.
       // (Leading Added entry as of the datalayout design landing: spec's
-      // data-layout trio designed; the zh mirror landed with the merge.)
+      // data-layout trio designed; the sugar rows landed right behind it,
+      // so the region checks carry both.)
       assert.match(
         await page.evaluate("document.querySelector('.release li').textContent"),
         /spec：数据布局三件套完成设计——/,
         "the Unreleased lead entry renders in Chinese",
       );
       const zhRegion = await page.evaluate("document.querySelector('.release').textContent");
+      assert.match(zhRegion, /if let PATTERN = EXPR/, "the sugar rows render in Chinese");
       assert.match(zhRegion, /std\/video 写出 y4m/, "the y4m-writer entry renders in Chinese");
       assert.match(zhRegion, /std\/case/, "the std/case entry renders in Chinese");
       assert.match(zhRegion, /演练场的媒体视图/, "the media-view entry renders in Chinese");
@@ -2249,10 +2252,12 @@ describe("website in a real browser", () => {
         "the English body is restored (the lead entry as of the datalayout design landing)",
       );
       const enRegion = await page.evaluate("document.querySelector('.release').textContent");
+      assert.match(enRegion, /if let PATTERN = EXPR/, "the sugar rows are restored");
       assert.match(enRegion, /std\/video writes y4m/, "the y4m-writer entry is restored");
       assert.match(enRegion, /std\/case/, "the std/case entry is restored");
       assert.match(enRegion, /The playground's media view/, "the media-view entry is restored");
       assert.match(enRegion, /vector capability/, "the SIMD entry is restored");
+      assert.match(enRegion, /54-bits\.rho/, "the nine-coverage entry is restored");
       assert.deepEqual(page.problems, []);
     } finally {
       await page.close();

@@ -14,9 +14,9 @@ fn quarter(a: i32, b: i32) -> Result[i32, string] {
   divide(half, b)
 }
 
-fn main() -> i32 {
-  match quarter(80, 2) {
-    Result::Ok(value) => value,
-    Result::Err(_) => -1,
-  }
+// main itself may return a Result: the Ok value is main's value (printed
+// when nothing else was written, the exit status), and an Err ends the
+// run — one pointed `error: ...` line on stderr, a nonzero exit.
+fn main() -> Result[i32, string] {
+  quarter(80, 2)
 }

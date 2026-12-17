@@ -22,6 +22,71 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   today, and the todo's §5 rows carry the ship order (value types, then
   fixed arrays, then slices) and stay honestly unchecked. The zh twin
   mirrors the additions sentence for sentence.
+- `if let PATTERN = EXPR { ... } else { ... }` and
+  `while let PATTERN = EXPR { ... }` — the two-arm match spelled flat, the
+  top-ranked syntax gap from the examples-quality audit. The pattern grammar,
+  binding rules and lowering are the match's own (no new wasm shape): the
+  pattern must be refutable — an irrefutable one is rejected with the honest
+  spelling named (`bind with 'let' instead`, decided by the same single-arm
+  coverage machinery the match exhaustiveness rule runs) — bindings live in the
+  branch that earned them, `else if let` chains read flat, labels and
+  `break`/`continue` treat a `while let` exactly like a plain `while`, and the
+  formatter prints both forms back (fmt-of-fmt idempotent, comments preserved).
+  The examples that paid the two-arm dance adopt it (`05`, `08`, `17`, `25`,
+  `30`, `38`, `39`), and example `08` gains a `while let` walk as the loop
+  showcase.
+- `main` may return `Result[T, E]` — the entry-point shape a fallible program
+  was missing. The ok type stays inside the statuses main already admits
+  (`i32`, `i64`, `unit`) and the error type must be renderable (a printable
+  scalar or an enum). `Ok(v)` is the value main returns, byte-for-byte the run
+  a `v`-typed main would have had; an `Err` fails the run with one pointed
+  stderr line — `error: <payload> at <file>:<line>:<col>`, the payload rendered
+  like `print` (an enum renders the matched variant's name) and the position
+  naming the site in main that exits (`return`, `?` site, or tail) — then ends
+  through the checked-runtime-failure path, so the exit is nonzero under every
+  engine, wasmtime included. The trap record carries kind 7 with the site
+  offset and the payload string's address, which `rho test` quotes in failure
+  reports. Examples `03`, `39`, `43` and `44` adopt it directly; `43`'s and
+  `44`'s main-side match pyramids and helper indirection are gone.
+- `std/math` grows the named constants `pi()` and `e()` — pure functions
+  returning the exact doubles, the smallest honest spelling while the language
+  has no `pub const` mechanism (`pi` is `acos(-1.0)` bit for bit). The examples
+  that spelled `math::acos(-1.0)` (`34`, `36`, `41`) now call `math::pi()`.
+- `Option[T]` and `Result[T, E]` carry a builtin method surface beside the
+  `match`/`?` vocabulary: `isSome`/`isNone` and `isOk`/`isErr` answer the
+  variant tag; `unwrapOr(fallback)` answers payload-or-fallback with the
+  receiver kept whole (`m.get(k)` bound once can be asked twice);
+  `map(f)`/`mapErr(f)` rebuild the enum around a one-parameter function's
+  answer; `andThen(f)` chains a function returning the same builtin enum,
+  propagating the absent arm's payload unchanged. The methods resolve on the
+  collection-method path (no user-impl machinery) and lower through the
+  ordinary call/alloc shape `?` already emits — heap payloads ride the
+  reference counter, no new IR. `unwrapOrDefault` is deliberately absent:
+  rho has no `Default` law a heap payload could fall back to. Examples adopt
+  it: `45`'s five per-shape unwrap helpers are `unwrapOr` spellings now, and
+  `39`'s two re-wrap matches are `mapErr`. `rho doc --builtins` documents
+  the surface; LSP completions and signature help list it.
+- Struct update syntax: `P { x: 7, ..base }` — the base must be the SAME
+  struct type (nominal identity), the listed inits evaluate first in written
+  order and override, and every unlisted field copies field-wise from the
+  base, which is read, never consumed (heap fields copy like `base.field`
+  reads). `P { ..base }` is the plain field-wise copy. The formatter prints
+  `..base` back (fmt-of-fmt idempotent, comments preserved), and the LSP
+  walkers (locals, rename, highlight, kinds) follow the base expression.
+- A `char` stringifies and appends: `'x' as string` is a fresh one-character
+  string holding the scalar's UTF-8 — built by the very helper `print`/`"${c}"`
+  interpolation calls, no new runtime — and `s += c` appends a bare `char`
+  through the interpolation's scalar-append helper (in place, amortized, no
+  intermediate one-value string). `+` stays string-only: `s + c` is rejected
+  with the two spellings that work named. Example `25`'s word walk spells
+  `cur += c` now.
+- Nine claim-check probes pin the new laws through the real pipeline:
+  `iflet/e2e-scopes-and-loops`, `main/result-ok-relay`,
+  `main/result-unit-ok`, `main/result-err-line`,
+  `main/result-err-enum-variant-name`, `math/pi-e-constants`,
+  `optres/methods-e2e`, `struct/update-syntax` and
+  `char/as-string-and-append` — every one leak-free or line-exact as its
+  claim states.
 - **std/video writes y4m** — the raw-video container now writes as well as
   reads. `video::write(spec, frames)` emits exactly one canonical stream:
   the header line `YUV4MPEG2 W H F Ip C` in ffmpeg's own parameter order

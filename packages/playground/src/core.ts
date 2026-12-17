@@ -10,6 +10,7 @@ import {
   TRAP_KIND_DIV_FAULT,
   TRAP_KIND_DEPTH,
   TRAP_KIND_ASSERT,
+  TRAP_KIND_RESULT_ERR,
 } from "@play-rho/compiler";
 import type { Diagnostic } from "@play-rho/compiler";
 
@@ -151,6 +152,12 @@ function describeTrap(
       what = `assertion failed: ${message}`;
       break;
     }
+    case TRAP_KIND_RESULT_ERR:
+      // A Result main's Err: the module printed the pointed diagnostic line
+      // itself (stderr rides the same write path), so the record only names
+      // the family here — with the exit site resolved below like a trap's.
+      what = "main returned Err";
+      break;
     default:
       return fallback;
   }

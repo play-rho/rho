@@ -107,7 +107,7 @@ export function compile(source: string, opts?: ProjectOptions): CompileResult {
       diagnostics: checked.diagnostics,
     };
   }
-  return compileChecked(checked, opts);
+  return compileChecked(checked, { ...opts, source });
 }
 
 /**
@@ -124,12 +124,23 @@ export function compile(source: string, opts?: ProjectOptions): CompileResult {
  */
 function compileChecked(
   checked: CheckResult,
-  opts: { tailCallOpt?: boolean; path?: string; modulePath?: string; build?: EmitOptions } | undefined,
+  opts: {
+    tailCallOpt?: boolean;
+    path?: string;
+    modulePath?: string;
+    build?: EmitOptions;
+    /** The root source, for the Result-main Err site suffix (see lowerModule). */
+    source?: string;
+  } | undefined,
   forcedRcVerify?: RcVerifyResult, // test-only
 ): CompileResult {
   // The build's debug flag decides whether debug_assert checks lower at all
   // (off: the call compiles to nothing, its condition never evaluated).
-  const ir = lowerModule(checked, opts?.build?.debug === true ? { debug: true } : undefined);
+  const ir = lowerModule(checked, {
+    debug: opts?.build?.debug === true,
+    ...(opts?.source !== undefined ? { source: opts.source } : {}),
+    ...(opts?.path !== undefined ? { path: opts.path } : {}),
+  });
   if (opts?.tailCallOpt !== false) {
     eliminateTailRecursion(ir);
   }
@@ -239,7 +250,7 @@ export function compileProject(
   const project = buildProject(source, opts);
   const checked = project.check;
   const result: CompileResult = checked.ok
-    ? compileChecked(checked, opts)
+    ? compileChecked(checked, { ...opts, source })
     : { ok: false, diagnostics: checked.diagnostics };
   return { result, composite: project.composite, modules: project.modules };
 }
@@ -339,6 +350,7 @@ export {
   TRAP_KIND_DEPTH,
   TRAP_KIND_ASSERT,
   TRAP_KIND_EXTERN,
+  TRAP_KIND_RESULT_ERR,
   TRAP_SOURCE_NAME,
   TRAP_SOURCE_NAME_CAPACITY,
 } from "./ir.js";

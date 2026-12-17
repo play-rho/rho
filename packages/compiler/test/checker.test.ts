@@ -550,7 +550,7 @@ describe("program entry point (main)", () => {
     );
     assert.match(
       res.diagnostics[0]!.message,
-      /main must take no parameters and return i32, i64 or unit, found \(i32, string\) -> i32/,
+      /main must take no parameters and return i32, i64, unit or a Result over one of those, found \(i32, string\) -> i32/,
     );
   });
 
@@ -564,7 +564,7 @@ describe("program entry point (main)", () => {
       assert.equal(res.ok, false, sig);
       assert.match(
         res.diagnostics[0]!.message,
-        new RegExp(`main must take no parameters and return i32, i64 or unit, found ${found.replace(/[()]/g, "\\$&")}`),
+        new RegExp(`main must take no parameters and return i32, i64, unit or a Result over one of those, found ${found.replace(/[()]/g, "\\$&")}`),
       );
     }
   });

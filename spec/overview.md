@@ -115,7 +115,12 @@ order keeps the scalar loop, and everything else is deterministic run for run.
 ### Composite types
 
 - `struct Name { field: T }`, with mutable and nested fields, including generic
-  `struct Name[T]`.
+  `struct Name[T]`. A struct literal may end with the struct update `..base`:
+  `P { x: 7, ..base }` — the base expression must have the SAME struct type
+  (nominal identity, not a conversion), the listed inits evaluate first in written
+  order and override, and every unlisted field copies field-wise from the base,
+  which is read, never consumed (a heap field copies the way `base.field` reads
+  do). `P { ..base }` with no listed fields is the plain field-wise copy.
 - `enum Name { Variant(T, U), Empty }`: a variant carries zero, one or several payloads.
   Enums can be generic (`enum Tree[T]`) and recursive.
 - Tuples `(T1, T2, ...)`: anonymous fixed-size products with at least two elements.
@@ -154,11 +159,27 @@ order keeps the scalar loop, and everything else is deterministic run for run.
 
 ### Built-in generic and collection types
 
-- `Option[T]` (`Some(T)` or `None`)
-- `Result[T, E]` (`Ok(T)` or `Err(E)`), with `?` to return the error to the caller.
-  `?` unwraps any payload — primitives and aggregates (`string`, `Array`, structs,
-  `Map`) alike — exactly once per path: the success binding owns the payload, the
-  error return drops the rest.
+- `Option[T]` (`Some(T)` or `None`) and `Result[T, E]` (`Ok(T)` or `Err(E)`), with
+  `?` to return the error to the caller. `?` unwraps any payload — primitives and
+  aggregates (`string`, `Array`, structs, `Map`) alike — exactly once per path: the
+  success binding owns the payload, the error return drops the rest. Both carry a
+  builtin method surface beside the `match`/`?` vocabulary, resolved like the
+  collection methods:
+  - `isSome`/`isNone` (Option) and `isOk`/`isErr` (Result) answer `bool` from the
+    variant tag; the receiver keeps its value.
+  - `unwrapOr(fallback)` answers the payload on the carrying variant and the
+    fallback on the other. The fallback is checked against the payload's type, and
+    the receiver keeps its value — `m.get(k)` bound once can be asked twice.
+  - `map(f)` applies a one-parameter function to the payload and rebuilds the enum
+    around the answer (`Option[R]`, `Result[R, E]`); `mapErr(f)` (Result only)
+    re-renders the error payload and keeps the ok value; `andThen(f)` chains a
+    function whose return is itself the same builtin enum, propagating the absent
+    arm's payload unchanged (`Err(e)` stays `Err(e)`). The function is a closure or
+    a first-class fn; `unwrapOrDefault` has no place here — rho has no `Default`
+    law a heap payload could default to. Every method lowers through the ordinary
+    call/alloc machinery (`?`'s own shape), so heap payloads ride the reference
+    counter and the receiver that was already a temporary dies the way it would
+    after `?`.
 - `Array[T]`: a growable sequence (`push`, `pop`, `get`, `set`, `len`;
   `getUnchecked`/`setUnchecked` are the same two accesses with the bounds check
   removed — out of range they are undefined within the sandbox)
@@ -437,9 +458,10 @@ named follow-ups, not commitments.
   and the new binding's initializer is still evaluated in the old scope: `let x = 1;
   let x = x + 1;` binds `2`, and a closure written in the initializer captures the
   shadowed binding.
-- Control flow: `if`, `else if`, `else`; `while`, `break`, `continue`; `return`;
-  and `for` — with optional loop labels naming a `while` or a `for` so `break` and
-  `continue` can target an outer loop (below):
+- Control flow: `if`, `else if`, `else`; `if let` and `while let` over patterns
+  (below); `while`, `break`, `continue`; `return`; and `for` — with optional loop
+  labels naming a `while`, a `while let` or a `for` so `break` and `continue` can
+  target an outer loop (below):
   - `for x in a..b` iterates the exclusive range, `for x in a..=b` the inclusive one.
     Range bounds here are integer-typed (`i32`, `i64`, `byte`) — the `char`
     ranges of §match exist only in patterns. Both bounds are evaluated exactly once
@@ -588,14 +610,21 @@ impl Add for Vec2 {
 
 Allowed pairs, with what they do:
 
-| From \ To | `i32` | `i64` | `f32` | `f64` | `byte` | `char` |
-| --- | --- | --- | --- | --- | --- | --- |
-| `i32` | identity | sign-extend | convert | convert | low 8 bits | rejected |
-| `i64` | low 32 bits | identity | convert | convert | low 8 bits | rejected |
-| `f32` | truncate, saturate | truncate, saturate | identity | promote | truncate, clamp 0..255 | rejected |
-| `f64` | truncate, saturate | truncate, saturate | demote | identity | truncate, clamp 0..255 | rejected |
-| `byte` | zero-extend | zero-extend | rejected | rejected | identity | Latin-1 code point |
-| `char` | scalar value | rejected | rejected | rejected | low 8 bits | identity |
+| From \ To | `i32` | `i64` | `f32` | `f64` | `byte` | `char` | `string` |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `i32` | identity | sign-extend | convert | convert | low 8 bits | rejected | rejected |
+| `i64` | low 32 bits | identity | convert | convert | low 8 bits | rejected | rejected |
+| `f32` | truncate, saturate | truncate, saturate | identity | promote | truncate, clamp 0..255 | rejected | rejected |
+| `f64` | truncate, saturate | truncate, saturate | demote | identity | truncate, clamp 0..255 | rejected | rejected |
+| `byte` | zero-extend | zero-extend | rejected | rejected | identity | Latin-1 code point | rejected |
+| `char` | scalar value | rejected | rejected | rejected | low 8 bits | identity | UTF-8 of the scalar |
+
+The one heap-answer cast is `char -> string`: `'x' as string` is a fresh
+one-character string holding the scalar's UTF-8 encoding — the same bytes the
+`print`/interpolation char formatter produces (`"xé😀"` from three casts), built
+by the very helper that formatter calls. It is the string-ification the
+interpolation `"${c}"` spelled, without the wrapper; every other string cast
+stays rejected.
 
 "Truncate, saturate" means the float is cut toward zero and clamped at the target's
 bounds instead of wrapping: `3.9 as i32` is `3`, `1.5e20 as i32` is `2147483647`, and
@@ -637,6 +666,38 @@ type, `byte` or `char` on either side, and function types — is rejected by the
 - On `i32`, `i64`, `byte`, `char`, `string`, `bool` and the float types: arms compare
   literals (float literals only against float scrutinees), and a catch-all `_` is
   required except for `bool`, where matching both `true` and `false` is enough.
+
+### `if let` and `while let`
+
+- `if let PATTERN = EXPR { ... } else { ... }` is the two-arm `match` spelled flat:
+  a match runs the then-branch with the pattern's bindings in scope, a non-match
+  takes the else. The pattern grammar, the binding rules and the lowering are the
+  match's own — every pattern shape (variants, tuples, structs, literals, ranges,
+  or-patterns) works, and the construct is an expression over the branch values
+  with the same branch-type law a plain `if` has. The `else` may be a block, an
+  `else if`, or another `else if let`, so the familiar flat chain spells over
+  heterogeneous tests.
+- The pattern must be **refutable**: a pattern the coverage analysis proves
+  matches every value of the scrutinee's type — a wildcard or binding, a struct
+  pattern with all fields total, `true | false`, an or-pattern whose alternatives
+  jointly cover an enum — is rejected with the honest spelling named (`bind with
+  'let' instead`; the same single-arm coverage machinery the match
+  exhaustiveness rule runs decides). Without an `else` the construct is unit,
+  under the same branch-value laws a plain `if` without `else` has.
+- The pattern's bindings live in the then-branch only; the else never sees them.
+  The matched expression runs before any binding exists, so a binding it names
+  cannot shadow into the pattern.
+- `while let PATTERN = EXPR { ... }` re-evaluates the expression at the top of
+  every pass: a match runs the body with fresh bindings, a non-match ends the
+  loop — the non-match is the loop's normal exit, no `break` required. The same
+  refutability law holds (an irrefutable pattern could never end the loop, and
+  `while true` is the honest spelling), labels apply exactly as on a plain
+  `while` (`outer: while let ...`, `break outer;` / `continue outer;` from any
+  depth), and the definite-assignment rules are the loop's own (assignments
+  inside the body are never definite at the exit).
+- Both forms lower through the ordinary match machinery — no new runtime shape —
+  and the formatter prints them back (`rho fmt`), so `rho fmt` output re-parses
+  to the same tree.
 
 ### Closures and function values
 
@@ -795,7 +856,12 @@ type, `byte` or `char` on either side, and function types — is rejected by the
 ### Strings
 
 - Immutable UTF-8. `+` concatenates strings; `==`/`!=` compare them; `.len()` (and
-  `str_len`) counts bytes, not scalar values.
+  `str_len`) counts bytes, not scalar values. `+=` appends a string to a
+  `let mut`/field string in place (the amortized buffer append), and a bare
+  `char` appends directly — `s += c` writes the scalar's UTF-8 bytes through the
+  same helper the interpolation's char piece uses; `+` stays string-only, and
+  `s + c` is rejected with the two spellings that work named (`s += c`, or
+  interpolate `"${c}"`).
 - `chars()` returns the string's characters as a snapshot `Array[char]`; `charAt(i)`
   takes a character index — the positions `chars()` yields, not a byte offset — and
   returns `Option[char]`, `None` when out of range; `charsCount()` counts characters
@@ -838,9 +904,30 @@ type, `byte` or `char` on either side, and function types — is rejected by the
 ## 4. Programs
 
 A program is a root file that exports a `main` function; its return value — an `i32`, an
-`i64` or `unit` — is the result of the program; `main` takes no parameters. A file
-without a `main` at all is accepted as a library by `rho check` and `rho build`, and a
-module that defines `main` is a diagnostic: the root owns the entry point.
+`i64` or `unit`, or a `Result[T, E]` over one of those — is the result of the program;
+`main` takes no parameters. A file without a `main` at all is accepted as a library by
+`rho check` and `rho build`, and a module that defines `main` is a diagnostic: the root
+owns the entry point.
+
+A `Result` main makes a fallible program's whole body one `?` chain. The two arms
+answer the runtime contract:
+
+- `Ok(v)` is the value main returns: exactly what a `v`-typed main would have done —
+  a quiet run echoes `v` on stdout and an integer `v` is the exit status truncated to
+  the low byte, `unit` exits 0.
+- `Err(e)` fails the run. The module itself prints one line to standard error —
+  `error: <e> at <file>:<line>:<col>` — where `<e>` renders the way `print` renders a
+  value when `E` is a printable scalar (numbers, `bool`, `char`, `string`) and as the
+  matched variant's name when `E` is an enum (deeper debug formatting is section 6's
+  registered gap), and the position is the site in main that exits: the `return` that
+  produced the Err, the `?` that propagated it, or main's tail. The run then ends the
+  way a checked runtime failure does, so the exit status is nonzero under every engine
+  (`rho run` exits 1; through wasmtime the trap reports nonzero as well). The trap
+  record carries kind 7 with the site offset and — for a `string` payload — the
+  payload's address, which is what `rho test` quotes in its failure report.
+- The ok type `T` stays inside the statuses main already admits (`i32`, `i64`,
+  `unit`), and `E` must be a type the diagnostic can render: a printable scalar or an
+  enum. Anything else is a compile error naming the law.
 
 A program reads one line of standard input at a time with `readLine()` (WASI `fd_read`;
 the newline is stripped, and the empty string comes back at end of input). One consequence

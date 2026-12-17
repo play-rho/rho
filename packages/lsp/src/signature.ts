@@ -81,7 +81,8 @@ function signaturesOfMethod(
   if (receiver === undefined) return [];
   const type = doc.analysis?.typeOf.get(receiver);
   if (type === undefined) return [];
-  if (type.kind === "prim" || type.kind === "array" || type.kind === "map" || type.kind === "set" || type.kind === "bytes") {
+  const enumBase = type.kind === "enum" ? type.def.genericBase : undefined;
+  if (type.kind === "prim" || type.kind === "array" || type.kind === "map" || type.kind === "set" || type.kind === "bytes" || enumBase === "Option" || enumBase === "Result") {
     const name =
       type.kind === "prim"
         ? type.name
@@ -91,7 +92,11 @@ function signaturesOfMethod(
             ? "Map"
             : type.kind === "set"
               ? "Set"
-              : "Bytes";
+              : enumBase === "Option"
+                ? "Option"
+                : enumBase === "Result"
+                  ? "Result"
+                  : "Bytes";
     const methods = builtinMethodsOfTypeName(name);
     const spec = methods?.find((candidate) => candidate.name === methodName);
     if (spec === undefined) return [];

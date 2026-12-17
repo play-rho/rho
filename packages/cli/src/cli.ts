@@ -45,6 +45,7 @@ import {
   TRAP_KIND_INDEX_OOB,
   TRAP_KIND_NONE,
   TRAP_KIND_OOM,
+  TRAP_KIND_RESULT_ERR,
   TRAP_RECORD_ADDR,
   VERSION,
   Diagnostic,
@@ -973,6 +974,13 @@ type MainRun =
       reason: string;
       /** The record the module left, when the trap was a checked failure. */
       trap?: TrapRecord;
+    }
+  | {
+      ok: false;
+      kind: "result-err";
+      reason: string;
+      /** The kind-7 record, for the caller's site resolution. */
+      trap: TrapRecord;
     };
 
 /**
@@ -1039,6 +1047,10 @@ function trapWhat(trap: TrapRecord): string {
       return `call depth overflow (limit ${trap.index}, depth ${trap.length})`;
     case TRAP_KIND_ASSERT:
       return `assertion failed: ${trap.msg ?? "<unreadable message>"}`;
+    case TRAP_KIND_RESULT_ERR:
+      // A Result main's Err: the module printed the diagnostic line itself,
+      // so a host that reaches the generic path still names the family.
+      return "main returned Err";
     default:
       return `runtime failure (kind ${trap.kind})`;
   }
@@ -1051,8 +1063,12 @@ function trapWhat(trap: TrapRecord): string {
  * with no resolvable offset — an out-of-memory record always reads that way,
  * since an allocation has no source site — reports no position at all.
  */
-function trapMessage(trap: TrapRecord, project: ProjectCompileResult | undefined, label: string): string {
-  const what = trapWhat(trap);
+function trapMessage(
+  trap: TrapRecord,
+  project: ProjectCompileResult | undefined,
+  label: string,
+  what: string = trapWhat(trap),
+): string {
   if (
     project === undefined ||
     trap.offset <= 0 ||
@@ -1100,12 +1116,48 @@ function callModuleMain(instance: WebAssembly.Instance, printed: () => boolean):
       // nonzero kind always describes the trap that just ended this call.
       const trap = readTrapRecord(instance);
       if (trap !== undefined && trap.kind !== TRAP_KIND_NONE) {
+        // A Result main's Err: the module printed the diagnostic line itself
+        // before trapping, so the host stays quiet (`rho run` relays stderr
+        // live); the reason only names what failed, for test reports.
+        if (trap.kind === TRAP_KIND_RESULT_ERR) {
+          return { ok: false, kind: "result-err", reason: resultErrWhat(instance, trap), trap };
+        }
         return { ok: false, kind: "trap", reason: trapWhat(trap), trap };
       }
     }
     throw err;
   }
   return { ok: true, ret, printed: printed() };
+}
+
+/**
+ * The failure a kind-7 record describes, for the hosts that quote it (the
+ * test reports): the Err payload when the record carries the string's
+ * address. The source site is resolved by the caller against the project's
+ * composite source, the same way trapMessage resolves one.
+ */
+function resultErrWhat(instance: WebAssembly.Instance, trap: TrapRecord): string {
+  let payload: string | undefined;
+  const memory = instance.exports["memory"];
+  if (
+    trap.index > 0 &&
+    memory instanceof WebAssembly.Memory &&
+    trap.index + 24 <= memory.buffer.byteLength
+  ) {
+    const view = new DataView(memory.buffer);
+    // A rho string keeps its bytes INLINE: len at +12, data at +20.
+    const len = view.getUint32(trap.index + 12, true);
+    if (trap.index + 20 + len <= memory.buffer.byteLength) {
+      try {
+        payload = new TextDecoder("utf-8", { fatal: false }).decode(
+          new Uint8Array(memory.buffer, trap.index + 20, len),
+        );
+      } catch {
+        payload = undefined;
+      }
+    }
+  }
+  return payload !== undefined ? `main returned Err('${payload}')` : "main returned Err";
 }
 
 /**
@@ -1665,6 +1717,13 @@ async function runOneTest(
     if (run.kind === "trap" && run.trap !== undefined) {
       return { name, passed: false, reason: trapMessage(run.trap, project, path) };
     }
+    if (run.kind === "result-err") {
+      return {
+        name,
+        passed: false,
+        reason: trapMessage(run.trap, project, path, run.reason),
+      };
+    }
     return { name, passed: false, reason: run.reason };
   }
   if (header.expect !== undefined && String(run.ret) !== header.expect) {
@@ -2083,7 +2142,12 @@ async function runCommand(): Promise<void> {
       externSpecs.length > 0,
     );
     if (!run.ok) {
-      if (run.kind === "trap" && run.trap !== undefined) {
+      if (run.kind === "result-err") {
+        // A Result main's Err: the module printed the pointed diagnostic line
+        // to stderr itself (it reaches this terminal through the raw write
+        // path above), so the host adds nothing and exits nonzero.
+        process.exit(1);
+      } else if (run.kind === "trap" && run.trap !== undefined) {
         // A checked runtime failure — an out-of-bounds access, or an out of
         // memory the trap record reports (hook-less trap mode) — names its
         // kind and, when the record carries an offset, the source position.
