@@ -1178,6 +1178,144 @@ caption {
   font-weight: 600;
 }
 
+/* ---------- 9c. The live bench: rho vs JavaScript, in your browser ---------- */
+
+/* The visitor-run section at the top of the page: controls, the capability
+   line, and a table whose measurement cells fill in as the worker reports.
+   The engine hides the rows a visitor's mode excludes (the SIMD row without
+   SIMD support, or a scalar-only run); idle cells show an em dash, so the
+   section renders honestly without JavaScript too. */
+.live-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 20px;
+  margin: 2px 0 14px;
+}
+
+.live-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.live-variants {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 6px 14px 8px;
+  margin: 0;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.live-variants legend {
+  float: left;
+  padding: 0 6px;
+  font-size: 0.7rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--faint);
+  font-weight: 700;
+}
+
+.live-variants label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.88rem;
+  white-space: nowrap;
+}
+
+.live-variants input:disabled + span {
+  color: var(--muted);
+}
+
+/* The live table: the ratio column is the headline here (the lab table's
+   last-child rule would accent the status column instead), the spread sits
+   under its median in a smaller ink, and the status cell carries the run's
+   phase per row. */
+.live-table td[data-field="ratio"] {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.live-table .live-spread {
+  display: block;
+  color: var(--muted);
+  font-weight: 400;
+  font-size: 0.78rem;
+}
+
+.live-status {
+  font-size: 0.84rem;
+  white-space: normal;
+}
+
+.live-status.is-ok {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.live-status.is-error {
+  color: var(--err);
+  font-weight: 600;
+}
+
+.live-caps {
+  font-family: var(--mono);
+  font-size: 0.82rem;
+}
+
+.live-simd-note {
+  color: var(--err);
+}
+
+/* The method disclosure and the prose section: the methodology the run
+   implements, shipped with the page that runs it. */
+.live-method {
+  margin-top: 18px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--panel);
+  padding: 12px 18px;
+}
+
+.live-method summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.live-method ul {
+  margin: 10px 0 4px;
+  padding-left: 20px;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.live-method li {
+  margin: 6px 0;
+}
+
+.live-prose {
+  margin-top: 18px;
+  max-width: 62em;
+}
+
+.live-prose p {
+  color: var(--muted);
+  font-size: 0.92rem;
+  margin: 12px 0;
+}
+
+.live-prose code {
+  font-size: 0.88em;
+}
+
 /* ---------- 9d. The math showcase: formulas the typesetter drew ---------- */
 
 /* The landing page's showcase section embeds the SVG snippets

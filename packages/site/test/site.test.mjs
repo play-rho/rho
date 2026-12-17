@@ -7,6 +7,9 @@ import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import * as compiler from "@play-rho/compiler";
 import { listExamples } from "../../../tools/examples.mjs";
+// The lab's kernel registry: the live bench's sizes come from it, so the
+// tests hold the generated data to the same source prepare.mjs reads.
+import { KERNELS as LAB_KERNELS, applySmallSizes } from "../../../lab/common.mjs";
 import { findBrowser, launchBrowser } from "./browser.mjs";
 import { startStaticServer } from "../serve.mjs";
 // The copy layers, imported straight from their TypeScript sources (Node
@@ -1667,7 +1670,14 @@ describe("built website", () => {
     // dictionary plus the bench.json payload (the generated body HTML, the
     // kernel numbers, the machine record and the recorded method text —
     // 5.13 measured; sizes are not the goal, the budget tracks the payload).
-    assert.ok(gzipKb("bench") < 12, "bench grew past its budget");
+    // 12 -> 48: the live bench joins the page — the section's markup and
+    // methodology prose, its bilingual copy, the engine, and bench.json's
+    // `live` block (the lab's rho kernel sources embedded byte for byte,
+    // both sizes, plus the SIMD variant — the data the in-browser compile
+    // and the checksum gate run on). 23.17 measured on lane-benchlive; the
+    // heaviest script on the page (the compiler) still loads separately,
+    // and the worker chunk that runs the timings is its own lazy file.
+    assert.ok(gzipKb("bench") < 48, "bench grew past its budget");
     // The changelog is the one chunk that grows by definition: every wave
     // adds bilingual bullets to the Unreleased notes (the W0201-quickfix,
     // playground-std and media-units waves crossed 66). The compiler.js
@@ -1812,6 +1822,12 @@ describe("built website", () => {
     assert.ok(gzipKb("run-worker") < 5, "run-worker grew past its budget");
     // The interop worker: one boundary call per message. Measured 2.1 KB.
     assert.ok(gzipKb("interop-worker") < 5, "interop-worker grew past its budget");
+    // The live-bench worker (the /bench page's in-browser comparison): the
+    // timed protocol plus the JavaScript twins it runs; the wasm arrives
+    // compiled (the page compiles through the shared compiler.js) and the
+    // worker's compiler import tree-shakes down to the host shim it
+    // instantiates with. Measured 3.3 KB on lane-benchlive.
+    assert.ok(gzipKb("live-worker") < 7, "live-worker grew past its budget");
     // The compiler: one lazily loaded esbuild bundle, untouched by the
     // port. Its budget history lives in the compiler package's own lanes;
     // here it only asserts the site still ships it whole and separate.
@@ -1871,8 +1887,253 @@ describe("built website", () => {
     // (14.38 measured — no ceiling move). The clickable-cards pass (copy
     // buttons, card-bar nowrap, primary-ink body) lands on top: 15.01
     // measured on the merged tree.
+    // 15 -> 36: the live bench's styles join it — the variant fieldset, the
+    // status/spread cells, the capability line and the method disclosure —
+    // wrapping at phone width (the phone pin below holds). 17.86 measured
+    // on lane-benchlive; the ceiling keeps the twice-measured margin.
     const css = gzipSync(readFileSync(join(DIST, "assets", "site.css"))).length / 1024;
-    assert.ok(css < 30, `site.css grew past its budget (${css.toFixed(2)})`);
+  assert.ok(css < 36, `site.css grew past its budget (${css.toFixed(2)})`);
+  });
+});
+
+describe("the live bench: rho vs JavaScript, in your browser", () => {
+  const REPO = join(SITE, "..", "..");
+  const LAB = join(REPO, "lab");
+
+  /** The live block prepare.mjs generated into bench.json. */
+  const bench = JSON.parse(readFileSync(join(SITE, "app", "data", "generated", "bench.json"), "utf8"));
+  const live = bench.live;
+  const baseline = JSON.parse(readFileSync(join(LAB, "results", "baseline.json"), "utf8"));
+
+  /** The signed-i64 reading of a rho run's `checksum <integer>` stdout. */
+  const rhoChecksum = async (source) => {
+    const compiled = compiler.compile(source);
+    assert.equal(compiled.ok, true, `the live bench's rho source must compile: ${source.slice(0, 60)}…`);
+    let printed = "";
+    const instance = await compiler.instantiateRho(compiled.wasm.slice(), (text) => {
+      printed += text;
+    });
+    instance.exports.main();
+    const match = /^checksum (-?\d+)\n?$/.exec(printed);
+    assert.ok(match !== null, `the kernel printed no checksum line: ${JSON.stringify(printed.slice(0, 80))}`);
+    assert.equal(instance.exports.__rho_live_objects(), 0, "the kernel run must be leak-free");
+    return match[1];
+  };
+
+  it("bench.json's live block carries the lab's kernels, sources and pins, verbatim", () => {
+    assert.ok(Array.isArray(live?.kernels) && live.kernels.length >= 4, "the live block lists the kernels");
+    assert.deepEqual(
+      live.kernels.map((kernel) => kernel.name),
+      LAB_KERNELS.map((kernel) => kernel.name),
+      "the live block lists exactly the lab registry's kernels, in order",
+    );
+    const registry = new Map(LAB_KERNELS.map((kernel) => [kernel.name, kernel]));
+    for (const kernel of live.kernels) {
+      const recorded = baseline.kernels[kernel.name];
+      const entry = registry.get(kernel.name);
+      assert.equal(
+        kernel.sources.default,
+        readFileSync(join(LAB, "kernels", `${kernel.name}.rho`), "utf8"),
+        `${kernel.name}: the embedded default source is not the lab's kernel file, byte for byte`,
+      );
+      assert.equal(
+        kernel.sources.small,
+        applySmallSizes(kernel.sources.default, entry),
+        `${kernel.name}: the small source must be the lab's own size rewrite of the default one`,
+      );
+      assert.equal(kernel.checksumDefault, recorded.checksums.default, `${kernel.name}: default checksum pin drifted`);
+      assert.equal(kernel.checksumSmall, recorded.checksums.small, `${kernel.name}: small checksum pin drifted`);
+      assert.equal(kernel.ratioJsLab, recorded.ratio_js, `${kernel.name}: the lab ratio reference drifted`);
+      assert.deepEqual(kernel.default, entry.defaults, `${kernel.name}: the timed sizes must be the lab registry's DEFAULT set`);
+      assert.deepEqual(kernel.small, entry.small, `${kernel.name}: the gate sizes must be the lab registry's SMALL set`);
+      assert.deepEqual(kernel.sizeKeys, entry.sizeKeys, `${kernel.name}: the argument order must be the registry's`);
+    }
+    // The SIMD variant: fir carries it, the others say no — the page's copy
+    // layer carries the per-kernel honesty sentence, naming each kernel and
+    // the reason its variant does not exist.
+    const byName = new Map(live.kernels.map((kernel) => [kernel.name, kernel]));
+    assert.equal(byName.get("fir").simd, true, "fir must carry the SIMD variant");
+    for (const lang of ["en", "zh"]) {
+      const nosimd = BENCH_COPY[lang]["live.nosimd"];
+      assert.ok(typeof nosimd === "string" && nosimd !== "", `the ${lang} copy explains the missing SIMD variants`);
+      for (const name of ["mandel", "luma", "fnv"]) {
+        assert.equal(byName.get(name).simd, false, `${name} carries no SIMD variant and must say so`);
+        assert.ok(nosimd.includes(`<code>${name}</code>`), `the ${lang} no-SIMD note names ${name}`);
+      }
+    }
+    assert.equal(
+      byName.get("fir").simdSources.default,
+      readFileSync(join(LAB, "kernels", "fir-simd.rho"), "utf8"),
+      "fir's embedded SIMD source is not the lab's fir-simd.rho, byte for byte",
+    );
+    assert.equal(
+      byName.get("fir").simdSources.small,
+      applySmallSizes(byName.get("fir").simdSources.default, registry.get("fir")),
+      "fir's SIMD small source must be the lab's own size rewrite",
+    );
+  });
+
+  it("the JavaScript twins reproduce the lab's small checksums, scalar and SIMD", async () => {
+    const { TWINS, checksumString } = await import(pathToFileURL(join(SITE, "src", "assets", "bench-kernels.ts")).href);
+    for (const kernel of live.kernels) {
+      const twins = TWINS[kernel.name];
+      assert.ok(twins !== undefined, `no JavaScript twin for '${kernel.name}'`);
+      const args = kernel.sizeKeys.map((key) => kernel.small[key]);
+      const got = checksumString(twins.scalar(args));
+      assert.equal(got, kernel.checksumSmall, `${kernel.name}: the scalar twin's small checksum drifted from the lab's`);
+      if (kernel.simd) {
+        assert.ok(twins.simd !== undefined, "fir must carry a SIMD twin");
+        const gotSimd = checksumString(twins.simd(args));
+        assert.equal(gotSimd, kernel.checksumSmall, "fir's SIMD twin must match the scalar checksum bit for bit");
+      }
+    }
+  });
+
+  it("the embedded rho sources reproduce the lab's checksums through the real compiler", async () => {
+    for (const kernel of live.kernels) {
+      assert.equal(await rhoChecksum(kernel.sources.small), kernel.checksumSmall, `${kernel.name}: scalar small`);
+      if (kernel.simd) {
+        assert.equal(
+          await rhoChecksum(kernel.simdSources.small),
+          kernel.checksumSmall,
+          `${kernel.name}: the SIMD variant's checksum must equal the scalar's, bit for bit`,
+        );
+      }
+    }
+  });
+
+  it("the worker protocol gates before timing and reports medians, through the browser's own code path", async () => {
+    const { runLiveBench } = await import(pathToFileURL(join(SITE, "src", "assets", "live-worker.ts")).href);
+    const { TWINS } = await import(pathToFileURL(join(SITE, "src", "assets", "bench-kernels.ts")).href);
+    assert.ok(TWINS !== undefined, "the twins table must load under Node's type stripping");
+
+    const compile = (source) => {
+      const compiled = compiler.compile(source);
+      assert.equal(compiled.ok, true, `the live bench source must compile: ${compiled.diagnostics.map((d) => d.message).join("; ")}`);
+      return compiled.wasm;
+    };
+    const kernels = live.kernels.map((kernel) => ({
+      name: kernel.name,
+      sizeKeys: kernel.sizeKeys,
+      small: kernel.small,
+      timed: kernel.small, // the small set for a seconds-long test run
+      checksumSmall: kernel.checksumSmall,
+      checksumTimed: kernel.checksumSmall,
+      wasm: compile(kernel.sources.small),
+      wasmSmall: compile(kernel.sources.small),
+      ...(kernel.simd ? { simd: { wasm: compile(kernel.simdSources.small), wasmSmall: compile(kernel.simdSources.small) } } : {}),
+    }));
+
+    const messages = [];
+    await runLiveBench(
+      { id: 0, kernels, variants: "both", warmups: 1, timedRuns: 4, minRuns: 2, budgetMs: 1200 },
+      (message) => messages.push(message),
+    );
+
+    const results = messages.filter((message) => message.type === "result");
+    const expectedKeys = live.kernels.flatMap((kernel) => [
+      `${kernel.name}/scalar`,
+      ...(kernel.simd ? [`${kernel.name}/simd`] : []),
+    ]);
+    assert.deepEqual(
+      results.map((message) => `${message.result.name}/${message.result.variant}`),
+      expectedKeys,
+      "one result row per requested kernel/variant, in request order",
+    );
+    for (const message of results) {
+      const { name, variant, rho, js, ratio } = message.result;
+      assert.equal(rho.ok, true, `${name}/${variant}: rho must pass the gate and time (rho: ${rho.error ?? "ok"})`);
+      assert.equal(js.ok, true, `${name}/${variant}: the twin must pass the gate and time (js: ${js.error ?? "ok"})`);
+      assert.ok(rho.timing.runs >= 2 && rho.timing.runs <= 4, `${name}/${variant}: the run count respects the knobs`);
+      assert.ok(rho.timing.p25Ms <= rho.timing.medianMs && rho.timing.medianMs <= rho.timing.p75Ms, `${name}/${variant}: the quartiles bracket the median`);
+      assert.ok(ratio > 0 && Number.isFinite(ratio), `${name}/${variant}: the ratio is a positive finite number`);
+      assert.ok(Math.abs(ratio - rho.timing.medianMs / js.timing.medianMs) < 1e-9, `${name}/${variant}: the ratio is rho ÷ JS by median`);
+    }
+    // Progress walks each pair gate → timed rho → timed js before its result.
+    for (const message of results) {
+      const { name, variant } = message.result;
+      const at = (phase) =>
+        messages.findIndex(
+          (entry) => entry.type === "progress" && entry.name === name && entry.variant === variant && entry.phase === phase,
+        );
+      const gateAt = at("gate");
+      const rhoAt = at("timed-rho");
+      const jsAt = at("timed-js");
+      const resultAt = messages.indexOf(message);
+      assert.ok(gateAt !== -1 && rhoAt > gateAt && jsAt > rhoAt && resultAt > jsAt, `${name}/${variant}: progress precedes its result in phase order`);
+    }
+    assert.equal(messages[messages.length - 1].type, "done", "the run ends with done");
+  });
+
+  it("the worker protocol refuses to time a kernel whose gate checksum diverges", async () => {
+    const { runLiveBench } = await import(pathToFileURL(join(SITE, "src", "assets", "live-worker.ts")).href);
+    const compiled = compiler.compile(live.kernels[0].sources.small);
+    assert.equal(compiled.ok, true, "the mandel source compiles");
+    const messages = [];
+    await runLiveBench(
+      {
+        id: 0,
+        kernels: [
+          {
+            name: live.kernels[0].name,
+            sizeKeys: live.kernels[0].sizeKeys,
+            small: live.kernels[0].small,
+            timed: live.kernels[0].small,
+            checksumSmall: "1", // a corrupt pin: nothing may be timed past it
+            checksumTimed: "1",
+            wasm: compiled.wasm,
+            wasmSmall: compiled.wasm,
+          },
+        ],
+        variants: "scalar",
+        warmups: 0,
+        timedRuns: 4,
+        minRuns: 2,
+        budgetMs: 1000,
+      },
+      (message) => messages.push(message),
+    );
+    const result = messages.find((message) => message.type === "result").result;
+    assert.equal(result.rho.ok, false, "rho must fail the gate on a corrupt pin");
+    assert.equal(result.js.ok, false, "the twin must fail the gate on a corrupt pin");
+    assert.equal(result.rho.stage, "gate", "the failure stage is the gate");
+    assert.match(result.rho.error, /printed (\d+), the lab recorded 1/, "the error names both checksums");
+    assert.equal(result.ratio, undefined, "a gated-out row carries no ratio");
+    assert.ok(!messages.some((message) => message.type === "progress" && message.phase !== "gate"), "no timing progress past a failed gate");
+  });
+
+  it("the live bench section prerenders honestly: rows, lab references and the method", () => {
+    const page = readFileSync(join(DIST, "bench", "index.html"), "utf8");
+    // The live section contains no nested <section>, so the first close ends it.
+    const liveSection = /<section class="lab-block live-block" id="live">[\s\S]*?<\/section>/.exec(page);
+    assert.ok(liveSection !== null, "the live section ships in the page body");
+    const rows = [...page.matchAll(/<tr data-live-kernel="([a-z0-9]+)" data-live-variant="(scalar|simd)"[^>]*>([\s\S]*?)<\/tr>/g)];
+    assert.equal(rows.length, 5, "four scalar rows plus fir's SIMD row");
+    assert.deepEqual(
+      rows.map((row) => `${row[1]}/${row[2]}`),
+      ["mandel/scalar", "fir/scalar", "fir/simd", "luma/scalar", "fnv/scalar"],
+      "the idle rows are prerendered in registry order, SIMD under fir",
+    );
+    for (const [, name, variant, body] of rows) {
+      const kernel = live.kernels.find((entry) => entry.name === name);
+      const labCell = /<td class="num" data-field="lab">([0-9.]+)×<\/td>/.exec(body);
+      assert.ok(labCell !== null, `${name}/${variant}: the lab reference cell prerenders`);
+      assert.equal(
+        Number(labCell[1]),
+        kernel.ratioJsLab,
+        `${name}/${variant}: the lab reference equals the recorded ratio`,
+      );
+      assert.ok(/data-field="rho">—<\/td>/.test(body), `${name}/${variant}: the live cells idle at an em dash`);
+    }
+    for (const key of ["live.method.title", "live.prose.title", "live.nosimd", "live.legend", "live.simd.unsupported"]) {
+      assert.ok(
+        page.includes(`data-i18n${key === "live.nosimd" || key === "live.legend" ? "-html" : ""}="${key}"`),
+        `the page carries the ${key} copy`,
+      );
+    }
+    // The variant radios: three states, the SIMD-including one default.
+    assert.ok(/name="bench-live-variant" value="both" checked/.test(page), "the default mode runs both variants");
+    assert.ok(/id="bench-live-cancel"[^>]*hidden/.test(page), "the Cancel button ships hidden until a run starts");
   });
 });
 
@@ -2487,8 +2748,8 @@ describe("website in a real browser", () => {
       );
       assert.match(
         await page.evaluate("document.querySelector('.release li').textContent"),
-        /the language-ergonomics surfaces land/,
-        "the English body is restored (the lead entry as of the ergonomics-surfaces landing)",
+        /bench page: rho vs JavaScript, live, in your browser/,
+        "the English body is restored (the lead entry as of the benchlive landing)",
       );
       const enRegion = await page.evaluate("document.querySelector('.release').textContent");
       assert.match(enRegion, /spec: the data-layout trio is designed/, "the datalayout-design entry is restored");
@@ -3071,6 +3332,52 @@ describe("website in a real browser", () => {
         assert.match(row.run, /^\d+\.\d\d ms$/);
       }
       assert.match(report.note, /Measured just now/);
+      assert.deepEqual(page.problems, []);
+    } finally {
+      await page.close();
+    }
+  });
+
+  it("bench page: the live bench runs in the browser at the small sizes and reports every row", { skip }, async () => {
+    // The `?selftest` run drives the exact protocol a visitor's Run click
+    // drives — gate, then timed phases, in the worker — at the lab's SMALL
+    // sizes so a headless browser finishes in seconds.
+    const page = await browser.open({ url: `${server.origin}/bench/?selftest=1` });
+    try {
+      await page.waitFor("document.documentElement.dataset.i18nReady === 'true'");
+      const report = await page.selftest(90000);
+      assert.equal(report.outcome, "done", `the selftest run finished: ${report.outcome}`);
+      assert.equal(report.caps.simd, true, "headless Chrome runs wasm SIMD, so the capability line says so");
+      assert.equal(report.caps.bulk, true, "bulk memory is part of rho's required surface and is detected");
+      const expected = ["mandel/scalar", "fir/scalar", "fir/simd", "luma/scalar", "fnv/scalar"];
+      assert.deepEqual(
+        report.rows.map((row) => `${row.name}/${row.variant}`),
+        expected,
+        "the report covers every kernel, plus fir's SIMD pair",
+      );
+      for (const row of report.rows) {
+        assert.equal(row.ok, true, `${row.name}/${row.variant} passed the gate and timed: ${row.error ?? ""}`);
+        assert.equal(row.runs, 3, `${row.name}/${row.variant}: the selftest knobs ran three times`);
+        assert.ok(row.rhoMedianMs > 0 && row.jsMedianMs > 0, `${row.name}/${row.variant}: both medians are real times`);
+        assert.ok(
+          Number.isFinite(row.ratio) && row.ratio > 0 && row.ratio < 100,
+          `${row.name}/${row.variant}: the ratio is a sane positive number (${row.ratio})`,
+        );
+      }
+      // The fir SIMD row's checksum was gated against the same lab pin as the
+      // scalar's, so a passing row is bit-identical work, timed twice.
+      assert.equal(report.rows[2].name, "fir");
+      assert.equal(report.rows[2].variant, "simd");
+      // The visible table carries the numbers: the measurement cells are no
+      // longer em dashes, and the statuses read done.
+      const cells = await page.evaluate(
+        "[...document.querySelectorAll('tr[data-live-kernel]')].map((row) => [row.dataset.liveKernel, row.dataset.liveVariant, row.style.display, row.querySelector('td[data-field=\"ratio\"]').textContent, row.querySelector('td[data-field=\"status\"]').textContent])",
+      );
+      for (const [name, variant, display, ratio, status] of cells) {
+        assert.notEqual(display, "none", `${name}/${variant}: the row is visible`);
+        assert.match(ratio, /^[0-9.]+×$/, `${name}/${variant}: the ratio cell shows a number`);
+        assert.equal(status, "Measured", `${name}/${variant}: the status cell reads done`);
+      }
       assert.deepEqual(page.problems, []);
     } finally {
       await page.close();
