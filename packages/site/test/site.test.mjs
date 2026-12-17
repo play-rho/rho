@@ -1507,8 +1507,9 @@ describe("built website", () => {
     // 330.49 with the enriched reference (syntax-colored signatures through
     // the code-card highlighter, the toc's per-item deep links, doc runs
     // split into paragraphs with their code spans, the declared version
-    // line). (Tripwire ceilings, not goals — see the byte-law note at the
-    // top of this block.)
+    // line). 340 -> 370: the merged tree of the enriched reference plus
+    // round-2 geom/svg measures 363.58 (tripwire ceilings, not goals —
+    // the byte-law note at the top of this block; recorded, not chased).
     const unitChunks = new Map();
     let unitChunkTotal = 0;
     for (const name of readdirSync(assets)) {
@@ -1529,7 +1530,7 @@ describe("built website", () => {
     // for the merged 37-unit tree — byte ceilings are tripwires per the
     // owner's no-byte-chasing law; the number is recorded, not chased).
     assert.ok(
-      unitChunkTotal < 360,
+      unitChunkTotal < 370,
       `the std unit chunks grew past their budget (${unitChunkTotal.toFixed(2)})`,
     );
     for (const [unit, ceiling] of [
