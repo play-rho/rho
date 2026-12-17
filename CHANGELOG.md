@@ -137,6 +137,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   — nothing in it compiles today, and todo row 7 carries the sketch and
   stays honestly unchecked. The zh twin mirrors the section sentence for
   sentence.
+- **The language server learns the struct-update surface and the impl
+  interior** — struct-literal field completions offer exactly the
+  struct's not-yet-provided fields (types in the detail line, doc
+  comments as documentation), the `..` slot correctly offers nothing
+  field-like because the base expression goes there, and a
+  parse-claim guard keeps the literal's brace from misfiring on
+  `impl Point {`, `struct Reading {`, pattern braces, and match arms.
+  The real find: nothing inside impl method bodies answered — the
+  enclosing-fn walk never descended into impl methods, so `self.`,
+  receivers, locals and hover were all dead exactly where real code
+  lives; they are live now, with the checker's signatures found by
+  span and hover surviving `as` and `?` wrappers. Enum-variant and
+  constructor hover reads the checker's own tables and honors the
+  shadow gate (a user enum's `Some` hovers as the user's; the builtin
+  stays one qualification away), method-call hover carries the
+  signature plus doc, and signature help's active parameter follows
+  the caret. Refused honestly: pattern-position field completion (a
+  different grammar), imported-field docs (the project tables carry
+  no comment stream yet), and completions inside generic impl bodies
+  (the checker checks the cloned body).
 - **The release-gates system lands** — `spec/release-gates.md` states the
   11-row gate table (10 gates and the perf record, in three classes:
   gate, record, owner-steps — a perf red is the owner's call, not a
