@@ -31,7 +31,9 @@ type BlockExpr = Compiler.BlockExpr;
 type CallExpr = Compiler.CallExpr;
 type CheckResult = Compiler.CheckResult;
 type CommentToken = Compiler.CommentToken;
+type ConstDecl = Compiler.ConstDecl;
 type Diagnostic = Compiler.Diagnostic;
+type LoopStmt = Compiler.LoopStmt;
 type DestructurePattern = Compiler.DestructurePattern;
 type EnumDecl = Compiler.EnumDecl;
 type EnumDef = Compiler.EnumDef;
@@ -82,6 +84,11 @@ export interface ProjectTables {
    * (`mod::f`) appear here just as they appear in `functions`.
    */
   overloads: Map<string, readonly Compiler.FnSignature[]>;
+  /**
+   * The merged program's top-level constants by merged name (`mod::NAME`):
+   * qualified hover and module-member completion answer from it.
+   */
+  consts: Map<string, Compiler.ConstDef>;
   ctx: Compiler.CheckResult["ctx"];
 }
 
@@ -213,6 +220,7 @@ export const CompletionItemKind = {
   Keyword: 14,
   Snippet: 15,
   EnumMember: 20,
+  Constant: 21,
   Struct: 22,
   TypeParameter: 25,
 } as const;
@@ -258,7 +266,7 @@ export interface AutoImportCandidate {
   name: string;
   importPath: string;
   module: string;
-  kind: "fn" | "struct" | "enum" | "trait";
+  kind: "fn" | "const" | "struct" | "enum" | "trait";
   /** The item's signature, as the completion's detail (`fn make(x: i32) -> i32`). */
   detail?: string;
 }
@@ -311,6 +319,8 @@ export const RHO_KEYWORDS: readonly string[] = [
   "if",
   "else",
   "while",
+  "loop",
+  "const",
   "return",
   "break",
   "continue",
@@ -343,6 +353,8 @@ const KEYWORD_SNIPPETS: Readonly<Record<string, string>> = {
   impl: "impl $1 for $2 {\n  $0\n}",
   for: "for $1 in $2 {\n  $0\n}",
   while: "while $1 {\n  $0\n}",
+  loop: "loop {\n  $0\n}",
+  const: "const $1: $2 = $3;$0",
   if: "if $1 {\n  $0\n}",
   else: "else {\n  $0\n}",
   match: "match $1 {\n  $0\n}",
@@ -373,6 +385,11 @@ export type {
   ResolvedBuiltinConstructor,
   ResolvedBuiltinMethod,
 } from "@play-rho/compiler/builtins-doc";
+// The one doc-text renderer (the compiler's `doc-text` subpath, the same
+// module `rho doc` and the website render from): a doc-comment run's `# `
+// sections and fenced rho blocks become markdown for hovers and
+// completions.
+import { renderDocMarkdown } from "@play-rho/compiler/doc-text";
 import {
   RHO_BUILTIN_TYPES,
   RHO_BUILTIN_FUNCTIONS,
@@ -881,6 +898,19 @@ export function rhoMarkdown(code: string, extraDoc?: string): MarkupContent {
   };
 }
 
+/**
+ * A doc-comment run as hover/completion markdown: the summary verbatim,
+ * each `# Named` section under a bold heading, fenced rho blocks kept as
+ * fenced blocks — the shared doc-text conventions, so an editor shows the
+ * same structure `rho doc` and the site pages render. Undefined passes
+ * through; a run with no renderable text does too.
+ */
+function docMarkdown(docText: string | undefined): string | undefined {
+  if (docText === undefined || docText.trim() === "") return undefined;
+  const rendered = renderDocMarkdown(docText, (title) => `**${title}**`);
+  return rendered === "" ? undefined : rendered;
+}
+
 // ---------------------------------------------------------------------------
 // AST / Token Lookup & Lexical Scope Analysis
 // ---------------------------------------------------------------------------
@@ -947,6 +977,28 @@ export function findExternDecl(module: Module, name: string): ExternDecl | undef
     }
   }
   return undefined;
+}
+
+/** The module's top-level constant declaration with the given (possibly qualified) name. */
+export function findConstDecl(module: Module, name: string): ConstDecl | undefined {
+  for (const item of module.items) {
+    if (item.kind === "ConstDecl" && item.name === name) {
+      return item;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * The one-line signature of a constant: `pub const NAME: T = value` — the
+ * initializer spelled as written, sliced from `source` at the initializer's
+ * span. A merged project's module ASTs carry composite spans, so callers
+ * pass the module's own `base` to subtract (0 for a single-file document).
+ */
+export function constDeclSignature(c: ConstDecl, source: string, base = 0): string {
+  const pub = c.isPub ? "pub " : "";
+  const init = source.slice(c.init.span.start - base, c.init.span.end - base);
+  return `${pub}const ${c.name}: ${formatTypeExpr(c.type)} = ${init}`;
 }
 
 export function findStructDecl(module: Module, name: string): StructDecl | undefined {
@@ -1366,6 +1418,9 @@ function collectLocalsInStmt(
   locals: Map<string, LocalBinding>,
 ): void {
   switch (stmt.kind) {
+    case "LoopStmt":
+      collectLocalsInBlock(stmt.body, offset, analysis, locals);
+      return;
     case "WhileStmt":
       if (spanContainsInclusive(stmt.cond.span, offset)) {
         collectLocalsInExpr(stmt.cond, offset, analysis, locals);
@@ -1541,6 +1596,8 @@ function deferredAssignmentSeen(fn: FnDecl, name: string, before: number): boole
           stmt.target.kind === "VarTarget" &&
           stmt.target.name === name
         );
+      case "LoopStmt":
+        return seenInBlock(stmt.body);
       case "WhileStmt":
         return seen(stmt.cond) || seenInBlock(stmt.body);
       case "ForStmt": {
@@ -1803,6 +1860,8 @@ function findContextInStmt(stmt: Stmt, offset: number): AstContext | undefined {
         if (inObj !== undefined) return inObj;
       }
       return findContextInExpr(stmt.value, offset);
+    case "LoopStmt":
+      return findContextInBlock(stmt.body, offset);
     case "WhileStmt":
       // A `while let` pattern is a context of its own, before the matched
       // expression.
@@ -2164,11 +2223,12 @@ function structFieldItems(
       decl === ownDecl && authoredField !== undefined
         ? docCommentAbove(doc, authoredField.nameSpan)
         : undefined;
+    const fieldDoc = docMarkdown(docComment);
     items.push({
       label: fieldName,
       kind: CompletionItemKind.Field,
       detail,
-      ...(docComment !== undefined ? { documentation: docComment } : {}),
+      ...(fieldDoc !== undefined ? { documentation: { kind: "markdown" as const, value: fieldDoc } } : {}),
     });
   }
   return items;
@@ -2416,7 +2476,10 @@ export function hoverAt(doc: AnalysisDoc, position: LspPosition): Hover | null {
   // Fallback to top-level declarations, enum variants, and primitive/builtin types.
   const fnDecl = findFnDecl(doc.module, word);
   if (fnDecl !== undefined) {
-    return { contents: rhoMarkdown(fnHoverLines(fnDecl.name, fnDecl, doc.analysis)), range };
+    return {
+      contents: rhoMarkdown(fnHoverLines(fnDecl.name, fnDecl, doc.analysis), docMarkdown(docCommentAbove(doc, fnDecl.nameSpan))),
+      range,
+    };
   }
 
   // An extern declaration hovers like the function it is: the signature plus
@@ -2429,6 +2492,20 @@ export function hoverAt(doc: AnalysisDoc, position: LspPosition): Hover | null {
       contents: rhoMarkdown(
         formatExternSignature(externDecl, sig),
         `extern (host-provided): the compiled module imports \`${externDecl.module}.${externDecl.name}\` and the host supplies the function at instantiation — \`rho run app.rho --extern ${externDecl.module}=shim.mjs\`.`,
+      ),
+      range,
+    };
+  }
+
+  // A top-level constant: the signature with the initializer as written,
+  // plus the inlining note — a constant is a named literal, not a runtime
+  // binding, so nothing about it exists at run time.
+  const constDecl = findConstDecl(doc.module, word);
+  if (constDecl !== undefined) {
+    return {
+      contents: rhoMarkdown(
+        constDeclSignature(constDecl, doc.text),
+        "top-level constant — inlined at every use site, exactly like the literal it names",
       ),
       range,
     };
@@ -2773,7 +2850,7 @@ function methodHoverOf(
       const method = item.methods.find((candidate) => candidate.name === methodName);
       if (method === undefined) continue;
       return {
-        contents: rhoMarkdown(fnHoverLines(method.name, method, doc.analysis), docCommentAbove(doc, method.nameSpan)),
+        contents: rhoMarkdown(fnHoverLines(method.name, method, doc.analysis), docMarkdown(docCommentAbove(doc, method.nameSpan))),
         range,
       };
     }
@@ -2854,6 +2931,30 @@ function hoverForQualifiedItem(
   const qualified = `${moduleName}::${itemName}`;
 
   if (variantName === undefined) {
+    // A module constant: the checker's table answers by the merged name.
+    const cnst = project.consts?.get(qualified);
+    if (cnst !== undefined) {
+      // The declaration lives in the MODULE's source, not the importing
+      // file's: the module AST's spans are composite offsets, so the
+      // initializer slices from the module's own text minus its base.
+      const moduleInfo = importedModule(doc, moduleName);
+      const decl = moduleInfo !== undefined ? findConstDecl(moduleInfo.ast, qualified) : undefined;
+      const head =
+        decl !== undefined && moduleInfo !== undefined
+          ? constDeclSignature(
+              decl,
+              moduleInfo.source,
+              moduleInfo.base,
+            )
+          : `(constant) ${qualified}: ${formatRhoType(cnst.type)}`;
+      return {
+        contents: rhoMarkdown(
+          head,
+          "top-level constant — inlined at every use site, exactly like the literal it names",
+        ),
+        range,
+      };
+    }
     const sig = project.functions.get(qualified);
     if (sig !== undefined) {
       // An overload set lists every member, one line each, the qualified
@@ -3242,6 +3343,18 @@ function generalCompletions(
         );
         break;
       }
+      case "ConstDecl": {
+        if (item.name === "<error>") break;
+        add(
+          {
+            label: item.name,
+            kind: CompletionItemKind.Constant,
+            detail: constDeclSignature(item, doc.text),
+          },
+          RANK_DECL,
+        );
+        break;
+      }
       case "StructDecl": {
         if (item.name === "<error>") break;
         const item_: CompletionItem = {
@@ -3301,11 +3414,13 @@ function generalCompletions(
       const kind =
         candidate.kind === "fn"
           ? CompletionItemKind.Function
-          : candidate.kind === "struct"
-            ? CompletionItemKind.Struct
-            : candidate.kind === "enum"
-              ? CompletionItemKind.Enum
-              : CompletionItemKind.Interface;
+          : candidate.kind === "const"
+            ? CompletionItemKind.Constant
+            : candidate.kind === "struct"
+              ? CompletionItemKind.Struct
+              : candidate.kind === "enum"
+                ? CompletionItemKind.Enum
+                : CompletionItemKind.Interface;
       add(
         {
           label: candidate.name,
@@ -3652,6 +3767,10 @@ function colonContext(doc: AnalysisDoc, at: number): NameContext {
   if (named?.kind === "Ident") {
     if (tokens[at - 3]?.kind === "Let") return "type";
     if (tokens[at - 3]?.kind === "Mut" && tokens[at - 4]?.kind === "Let") return "type";
+    // A constant's annotation (`const NAME: T`, optionally behind `pub`):
+    // the type is the contract every use site sees, read like a let's.
+    if (tokens[at - 3]?.kind === "Const") return "type";
+    if (tokens[at - 3]?.kind === "Pub" && tokens[at - 4]?.kind === "Const") return "type";
   }
   if (named?.kind === "RParen") {
     const opener = openerBefore(tokens, at - 2);
@@ -4445,6 +4564,7 @@ export function projectModuleCompletions(
       item.kind !== "FnDecl" &&
       item.kind !== "StructDecl" &&
       item.kind !== "EnumDecl" &&
+      item.kind !== "ConstDecl" &&
       item.kind !== "TraitDecl"
     ) {
       continue;
@@ -4488,6 +4608,15 @@ export function projectModuleCompletions(
         label,
         kind: CompletionItemKind.Enum,
         detail: formatEnumDecl(item),
+      };
+    } else if (item.kind === "ConstDecl") {
+      // The declaration lives in the MODULE's file: its spans are composite
+      // coordinates, so the initializer slices from the module's own source
+      // minus its base (the same mapping the qualified hover applies).
+      completion = {
+        label,
+        kind: CompletionItemKind.Constant,
+        detail: constDeclSignature(item, module.source, module.base),
       };
     } else {
       completion = {
@@ -4618,9 +4747,10 @@ function signaturesOfName(doc: AnalysisDoc, name: string): SignatureInformation[
   if (overloadSet !== undefined && overloadSet.length > 0) {
     const decl = findFnDecl(doc.module, name);
     const isPub = decl?.isPub ?? false;
+    const setDoc = decl !== undefined ? docMarkdown(docCommentAbove(doc, decl.nameSpan)) : undefined;
     return overloadSet.map((sig) => {
       const built = labelFromCheckerSig(name, { ...sig, name }, isPub);
-      return signatureOf(built.label, built.params);
+      return signatureOf(built.label, built.params, setDoc);
     });
   }
   const resolved = doc.analysis?.functions.get(name);
@@ -4630,7 +4760,7 @@ function signaturesOfName(doc: AnalysisDoc, name: string): SignatureInformation[
       resolved !== undefined
         ? labelFromCheckerSig(name, { ...resolved, name }, decl.isPub)
         : labelFromAstParams(`${decl.isPub ? "pub " : ""}fn ${name}(`, decl.params, decl.returnType);
-    return [signatureOf(built.label, built.params)];
+    return [signatureOf(built.label, built.params, docMarkdown(docCommentAbove(doc, decl.nameSpan)))];
   }
   const extern = findExternDecl(doc.module, name);
   if (extern !== undefined) {
@@ -5024,6 +5154,22 @@ export function documentSymbolsOf(doc: AnalysisDoc): DocumentSymbol[] {
         });
         break;
       }
+      case "ConstDecl": {
+        if (item.name === "<error>") break;
+        const range = spanToRange(doc.text, item.span);
+        const selectionRange = ensureSelectionInsideRange(
+          spanToRange(doc.text, item.nameSpan),
+          range,
+        );
+        symbols.push({
+          name: item.name,
+          detail: constDeclSignature(item, doc.text),
+          kind: SymbolKind.Constant,
+          range,
+          selectionRange,
+        });
+        break;
+      }
       case "StructDecl": {
         if (item.name === "<error>") break;
         const range = spanToRange(doc.text, item.span);
@@ -5203,6 +5349,7 @@ export function documentSymbolsOf(doc: AnalysisDoc): DocumentSymbol[] {
 export type RenameTargetKind =
   | "local" // parameters, lets, pattern bindings, loop variables, closure parameters
   | "fn"
+  | "const"
   | "struct"
   | "enum"
   | "variant"
@@ -5290,6 +5437,10 @@ function importedItemTarget(
       if (item.kind === "FnDecl" || item.kind === "ExternDecl") {
         if (item.name === qualified) {
           return { kind: "fn", name: itemName, nameSpan: toLocal(item.nameSpan), qualifiedName: qualified, moduleIndex };
+        }
+      } else if (item.kind === "ConstDecl") {
+        if (item.name === qualified) {
+          return { kind: "const", name: itemName, nameSpan: toLocal(item.nameSpan), qualifiedName: qualified, moduleIndex };
         }
       } else if (item.kind === "StructDecl" || item.kind === "EnumDecl" || item.kind === "TraitDecl") {
         if (item.name === qualified) {
@@ -5503,6 +5654,14 @@ function resolveIdent(doc: AnalysisDoc, offset: number, word: string): RenameTar
   if (externDecl !== undefined) {
     return { kind: "fn", name: externDecl.name, nameSpan: externDecl.nameSpan };
   }
+  // A top-level constant is a value name like a fn: every use site resolves
+  // to its declaration (the checker inlines the initializer's literal, but
+  // the NAME stays navigable). A constant can never share a name with a fn,
+  // so the lookup order against the branches above is unobservable.
+  const constDecl = findConstDecl(doc.module, word);
+  if (constDecl !== undefined) {
+    return { kind: "const", name: constDecl.name, nameSpan: constDecl.nameSpan };
+  }
   const structDecl = findStructDecl(doc.module, word);
   if (structDecl !== undefined) {
     return { kind: "struct", name: structDecl.name, nameSpan: structDecl.nameSpan };
@@ -5686,6 +5845,9 @@ function collectIdentSpansInStmt(stmt: Stmt, text: string, out: Span[]): void {
       }
       collectIdentSpansInExpr(stmt.value, text, out);
       return;
+    case "LoopStmt":
+      collectIdentSpansInBlock(stmt.body, text, out);
+      return;
     case "WhileStmt":
       if (stmt.letPattern !== undefined) collectIdentSpansInPattern(stmt.letPattern, out);
       collectIdentSpansInExpr(stmt.cond, text, out);
@@ -5742,6 +5904,9 @@ function collectInterpIdentSpans(module: Module, text: string): Span[] {
       case "AssignStmt":
         if (stmt.target.kind === "FieldTarget") walkExpr(stmt.target.object);
         walkExpr(stmt.value);
+        return;
+      case "LoopStmt":
+        walkBlock(stmt.body);
         return;
       case "WhileStmt":
         walkExpr(stmt.cond);
@@ -5964,6 +6129,8 @@ export function interpIdentSpanAt(module: Module, text: string, offset: number):
           if (inObj !== undefined) return inObj;
         }
         return identAt(stmt.value);
+      case "LoopStmt":
+        return identInBlock(stmt.body);
       case "WhileStmt":
         return identAt(stmt.cond) ?? identInBlock(stmt.body);
       case "ForStmt": {
@@ -6130,6 +6297,7 @@ export function projectDeclNameSpan(
     if (
       (item.kind === "FnDecl" ||
         item.kind === "ExternDecl" ||
+        item.kind === "ConstDecl" ||
         item.kind === "StructDecl" ||
         item.kind === "EnumDecl" ||
         item.kind === "TraitDecl") &&
@@ -6144,6 +6312,7 @@ export function projectDeclNameSpan(
 /** Whether a merged AST declaration node kind can declare a target of `kind`. */
 function declKindMatches(nodeKind: string, kind: RenameTargetKind): boolean {
   if (kind === "fn") return nodeKind === "FnDecl" || nodeKind === "ExternDecl";
+  if (kind === "const") return nodeKind === "ConstDecl";
   if (kind === "struct") return nodeKind === "StructDecl";
   if (kind === "enum") return nodeKind === "EnumDecl";
   if (kind === "trait") return nodeKind === "TraitDecl";
@@ -6238,6 +6407,7 @@ export function collectProjectReferences(
       switch (node.kind) {
         case "FnDecl":
         case "ExternDecl":
+        case "ConstDecl":
         case "StructDecl":
         case "EnumDecl":
         case "TraitDecl": {
@@ -6273,7 +6443,14 @@ export function collectProjectReferences(
         }
         case "IdentExpr": {
           const expr = node as unknown as { name: string; span: Span };
-          if (target.kind === "fn" && variantName === undefined && expr.name === qualified) {
+          // The rewrite collapses both a fn value use and a constant use into
+          // the mangled IdentExpr (`vec::make`, `lib::SCALE` — a qualified
+          // spelling and the declaring file's bare spelling alike).
+          if (
+            (target.kind === "fn" || target.kind === "const") &&
+            variantName === undefined &&
+            expr.name === qualified
+          ) {
             push(identIn(expr.span, target.name), false);
           }
           break;
@@ -6520,6 +6697,9 @@ function collectKindsInStmt(stmt: Stmt, kinds: OccurrenceKinds): void {
       else collectKindsInExpr(stmt.target.object, kinds);
       collectKindsInExpr(stmt.value, kinds);
       return;
+    case "LoopStmt":
+      collectKindsInBlock(stmt.body, kinds);
+      return;
     case "WhileStmt":
       if (stmt.letPattern !== undefined) collectKindsInPattern(stmt.letPattern, kinds);
       collectKindsInExpr(stmt.cond, kinds);
@@ -6658,8 +6838,8 @@ export const SEMANTIC_TOKEN_MODIFIERS: readonly string[] = ["declaration", "modi
 /** The lexer keyword kinds, colored as keywords. */
 const KEYWORD_TOKEN_KINDS: ReadonlySet<string> = new Set([
   "Fn", "Let", "Mut", "Struct", "Enum", "Match", "If", "Else", "While",
-  "Return", "Break", "Continue", "True", "False", "Pub", "Import", "Trait",
-  "Impl", "For", "As", "Dyn", "Extern",
+  "Loop", "Return", "Break", "Continue", "True", "False", "Pub", "Import",
+  "Const", "Trait", "Impl", "For", "As", "Dyn", "Extern",
 ]);
 
 /** The operator kinds the legend colors; pure punctuation stays untouched. */
@@ -6725,6 +6905,10 @@ function classifyIdentToken(doc: AnalysisDoc, idx: number): SemanticClassificati
       case "Trait":
         return { type: "interface", mods: declMods };
       case "Let":
+        return { type: "variable", mods: declMods };
+      case "Const":
+        // A top-level constant's own name (`const LIMIT: i32 = 4;`) — a value
+        // declaration like a `let`, at module scope.
         return { type: "variable", mods: declMods };
       case "For":
         // A loop variable (`for i in ...`); `impl Trait for Type` is not one.
@@ -6925,6 +7109,9 @@ function classifyQualifiedSegment(
     if (project.functions.get(qualified) !== undefined) {
       return { type: "function", mods: new Set<string>() };
     }
+    if (project.consts?.get(qualified) !== undefined) {
+      return { type: "variable", mods: new Set<string>() };
+    }
     const type = project.ctx.lookup(qualified);
     if (type?.kind === "struct") return { type: "struct", mods: new Set<string>() };
     if (type?.kind === "enum") return { type: "enum", mods: new Set<string>() };
@@ -6967,7 +7154,13 @@ function resolveUseClassification(
               ? "enum"
               : target.kind === "variant"
                 ? "enumMember"
-                : "interface";
+                : target.kind === "const"
+                  // A constant use is a value read like a local's; the LSP
+                  // token model has no separate constant type, so it rides
+                  // `variable` (never the `modification` modifier — a
+                  // constant cannot be reassigned).
+                  ? "variable"
+                  : "interface";
       return { type, mods: new Set<string>() };
     }
     // undefined: a plain name use — scope and declarations decide below.
@@ -6987,6 +7180,7 @@ function resolveUseClassification(
   if (findFnDecl(doc.module, word) !== undefined || findExternDecl(doc.module, word) !== undefined) {
     return { type: "function", mods: new Set<string>() };
   }
+  if (findConstDecl(doc.module, word) !== undefined) return { type: "variable", mods: new Set<string>() };
   if (findStructDecl(doc.module, word) !== undefined) return { type: "struct", mods: new Set<string>() };
   if (findEnumDecl(doc.module, word) !== undefined) return { type: "enum", mods: new Set<string>() };
   for (const item of doc.module.items) {
@@ -7203,6 +7397,9 @@ export function workspaceSymbolsOf(doc: AnalysisDoc, query: string): WorkspaceSy
         break;
       case "ExternDecl":
         add(0, item.name, SymbolKind.Function, item.nameSpan);
+        break;
+      case "ConstDecl":
+        add(0, item.name, SymbolKind.Constant, item.nameSpan);
         break;
       case "StructDecl":
         add(0, item.name, SymbolKind.Struct, item.nameSpan);
@@ -7440,6 +7637,9 @@ function lintBindingsInStmt(stmt: Stmt, out: LintBinding[]): void {
       if (stmt.target.kind === "FieldTarget") lintBindingsInExpr(stmt.target.object, out);
       else if (stmt.target.kind === "IndexTarget") lintBindingsInExpr(stmt.target.index, out);
       lintBindingsInExpr(stmt.value, out);
+      return;
+    case "LoopStmt":
+      lintBindingsInBlock(stmt.body, out);
       return;
     case "WhileStmt":
       if (stmt.letPattern !== undefined) lintBindingsInPattern(stmt.letPattern, out);
@@ -7736,6 +7936,9 @@ function lintStmt(stmt: Stmt, doc: AnalysisDoc, out: Diagnostic[]): void {
       }
       lintExpr(stmt.value, doc, out);
       lintCycleAssignment(stmt, doc, out);
+      return;
+    case "LoopStmt":
+      lintBlock(stmt.body, doc, out);
       return;
     case "WhileStmt":
       lintExpr(stmt.cond, doc, out);

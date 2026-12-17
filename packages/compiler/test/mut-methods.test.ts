@@ -7,7 +7,7 @@ import type { IrModule } from "../src/ir.js";
  * The mut-self lane's pins: a mut method (`fn bump(mut self)`) hands the
  * callee a BORROWED view of the caller's object — no retain at the site, no
  * drop in the callee, the caller's binding fully usable after the call — and
- * refuses every carrier the design reserves under E0217, one diagnostic per
+ * refuses every carrier the design reserves under E0218, one diagnostic per
  * site. The IR-level pins hold the lowering to its two-fewer-RC-ops law.
  */
 
@@ -17,12 +17,12 @@ function errorsOf(source: string): { code: string; message: string }[] {
     .map((d) => ({ code: d.code ?? "", message: d.message }));
 }
 
-/** Assert the ONLY error is an E0217 whose message is exactly `text`. */
-function expectE0217(source: string, text: string): void {
+/** Assert the ONLY error is an E0218 whose message is exactly `text`. */
+function expectE0218(source: string, text: string): void {
   const errs = errorsOf(source);
   assert.ok(
-    errs.length === 1 && errs[0]!.code === "E0217" && errs[0]!.message === text,
-    `expected exactly one E0217 '${text}', got: ${JSON.stringify(errs)}`,
+    errs.length === 1 && errs[0]!.code === "E0218" && errs[0]!.message === text,
+    `expected exactly one E0218 '${text}', got: ${JSON.stringify(errs)}`,
   );
 }
 
@@ -341,7 +341,7 @@ describe("mut methods: the IR-level pins (two fewer RC ops)", () => {
   });
 });
 
-describe("mut methods: the formatter and the E0217 refusal family", () => {
+describe("mut methods: the formatter and the E0218 refusal family", () => {
   it("the formatter prints `mut self` back and stays idempotent", () => {
     const src = `struct C { n: i32 }\nimpl C {\n  fn bump(mut self) {\n    self.n = self.n + 1;\n  }\n}\n`;
     const once = format(src);
@@ -356,16 +356,16 @@ describe("mut methods: the formatter and the E0217 refusal family", () => {
     assert.equal(format(once), once);
   });
 
-  it("an immutable root is refused with the `let mut` fix (E0217)", () => {
-    expectE0217(
+  it("an immutable root is refused with the `let mut` fix (E0218)", () => {
+    expectE0218(
       `${COUNTER}
        fn main() -> i32 { let c = Counter { n: 0, step: 1 }; c.bump(); return 0; }`,
       "receiver of a mut call must be a mutable place: 'c' is immutable, and the method writes through the caller's object — change its declaration to 'let mut c'",
     );
   });
 
-  it("a call-result receiver is refused with the bind-first fix (E0217)", () => {
-    expectE0217(
+  it("a call-result receiver is refused with the bind-first fix (E0218)", () => {
+    expectE0218(
       `struct C { n: i32 }
        impl C { fn bump(mut self) { self.n = self.n + 1; } }
        fn mk() -> C { return C { n: 0 }; }
@@ -374,8 +374,8 @@ describe("mut methods: the formatter and the E0217 refusal family", () => {
     );
   });
 
-  it("a method-call step in the receiver path is refused with the aliasing workaround (E0217)", () => {
-    expectE0217(
+  it("a method-call step in the receiver path is refused with the aliasing workaround (E0218)", () => {
+    expectE0218(
       `struct C { n: i32 }
        impl C { fn bump(mut self) { self.n = self.n + 1; } }
        fn main() -> i32 {
@@ -388,8 +388,8 @@ describe("mut methods: the formatter and the E0217 refusal family", () => {
     );
   });
 
-  it("an index step in the receiver path is refused (E0217)", () => {
-    expectE0217(
+  it("an index step in the receiver path is refused (E0218)", () => {
+    expectE0218(
       `struct C { n: i32 }
        impl C { fn bump(mut self) { self.n = self.n + 1; } }
        fn main() -> i32 {
@@ -402,15 +402,15 @@ describe("mut methods: the formatter and the E0217 refusal family", () => {
     );
   });
 
-  it("`mut self` in a trait requirement is refused (E0217)", () => {
-    expectE0217(
+  it("`mut self` in a trait requirement is refused (E0218)", () => {
+    expectE0218(
       "trait G { fn grow(mut self); }",
       "trait method 'grow' cannot declare 'mut self': trait requirements cannot spell receiver mutability — declare 'fn grow(self)' in the trait; a mutating method belongs to an inherent impl",
     );
   });
 
-  it("`mut self` in a trait impl is refused (E0217)", () => {
-    expectE0217(
+  it("`mut self` in a trait impl is refused (E0218)", () => {
+    expectE0218(
       `trait G { fn grow(self); }
        struct C { n: i32 }
        impl G for C { fn grow(mut self) { self.n = 0; } }
@@ -419,8 +419,8 @@ describe("mut methods: the formatter and the E0217 refusal family", () => {
     );
   });
 
-  it("`mut self` on an operator-trait method is refused (E0217)", () => {
-    expectE0217(
+  it("`mut self` on an operator-trait method is refused (E0218)", () => {
+    expectE0218(
       `struct V { x: i32 }
        impl Add for V { fn add(mut self, other: V) -> V { return V { x: self.x + other.x }; } }
        fn main() -> i32 { return 0; }`,
@@ -428,8 +428,8 @@ describe("mut methods: the formatter and the E0217 refusal family", () => {
     );
   });
 
-  it("a mut method on an enum is refused (E0217)", () => {
-    expectE0217(
+  it("a mut method on an enum is refused (E0218)", () => {
+    expectE0218(
       `enum E { A(i32) }
        impl E { fn bump(mut self) { } }
        fn main() -> i32 { return 0; }`,
@@ -437,8 +437,8 @@ describe("mut methods: the formatter and the E0217 refusal family", () => {
     );
   });
 
-  it("a mut method on a value struct is refused: the receiver rides the pointer ABI (E0217)", () => {
-    expectE0217(
+  it("a mut method on a value struct is refused: the receiver rides the pointer ABI (E0218)", () => {
+    expectE0218(
       `value struct P { x: i32 }
        impl P { fn bump(mut self) { } }
        fn main() -> i32 { return 0; }`,
@@ -446,8 +446,8 @@ describe("mut methods: the formatter and the E0217 refusal family", () => {
     );
   });
 
-  it("a generic value struct's mut method is refused where the instance materializes (E0217)", () => {
-    expectE0217(
+  it("a generic value struct's mut method is refused where the instance materializes (E0218)", () => {
+    expectE0218(
       `value struct Box[T] { v: T }
        impl Box[T] { fn bump(mut self) { } }
        fn main() -> i32 { let mut b = Box { v: 5 }; b.bump(); return b.v; }`,
@@ -455,8 +455,8 @@ describe("mut methods: the formatter and the E0217 refusal family", () => {
     );
   });
 
-  it("a method value of a mut method is refused: a closure over a copy loses the mutation (E0217)", () => {
-    expectE0217(
+  it("a method value of a mut method is refused: a closure over a copy loses the mutation (E0218)", () => {
+    expectE0218(
       `struct C { n: i32 }
        impl C { fn bump(mut self) { self.n = self.n + 1; } }
        fn main() -> i32 { let mut c = C { n: 0 }; let f = c.bump; return 0; }`,
@@ -464,8 +464,8 @@ describe("mut methods: the formatter and the E0217 refusal family", () => {
     );
   });
 
-  it("capturing `self` in a closure inside a mut body is refused: struct captures move (E0217)", () => {
-    expectE0217(
+  it("capturing `self` in a closure inside a mut body is refused: struct captures move (E0218)", () => {
+    expectE0218(
       `struct C { n: i32 }
        impl C { fn bump(mut self) -> i32 { let f = fn() -> i32 { return self.n; }; return f(); } }
        fn main() -> i32 { let mut c = C { n: 0 }; c.bump(); return c.n; }`,
@@ -473,8 +473,8 @@ describe("mut methods: the formatter and the E0217 refusal family", () => {
     );
   });
 
-  it("an assignment to the `self` binding itself is refused: the borrowed view is never moveable (E0217)", () => {
-    expectE0217(
+  it("an assignment to the `self` binding itself is refused: the borrowed view is never moveable (E0218)", () => {
+    expectE0218(
       `struct C { n: i32 }
        impl C { fn bump(mut self) { self = C { n: 0 }; } }
        fn main() -> i32 { return 0; }`,
@@ -482,8 +482,8 @@ describe("mut methods: the formatter and the E0217 refusal family", () => {
     );
   });
 
-  it("a mut call on a bare type parameter is refused: a bound cannot require receiver mutability (E0217)", () => {
-    expectE0217(
+  it("a mut call on a bare type parameter is refused: a bound cannot require receiver mutability (E0218)", () => {
+    expectE0218(
       `struct C { n: i32 }
        impl C { fn bump(mut self) { self.n = self.n + 1; } }
        trait G { fn g(self); }
@@ -494,8 +494,8 @@ describe("mut methods: the formatter and the E0217 refusal family", () => {
     );
   });
 
-  it("a generic enum impl template refuses `mut self` at the declaration (E0217)", () => {
-    expectE0217(
+  it("a generic enum impl template refuses `mut self` at the declaration (E0218)", () => {
+    expectE0218(
       `enum Tree[T] { Leaf(T) }
        impl Tree[T] { fn bump(mut self) { } }
        fn main() -> i32 { return 0; }`,
@@ -504,14 +504,14 @@ describe("mut methods: the formatter and the E0217 refusal family", () => {
   });
 
   it("`mut` before a typed parameter is refused at the parser with the one legal spelling named", () => {
-    expectE0217noCascade(
+    expectE0218noCascade(
       "fn f(mut x: i32) -> i32 { return x; } fn main() -> i32 { return f(1); }",
       "'mut' on a parameter is only spelled 'mut self', the receiver of a mutating method — write 'mut self', or drop the 'mut' from 'x'",
     );
   });
 
-  /** Same shape as expectE0217 but for the parser's misplaced-mut error (E0100). */
-  function expectE0217noCascade(source: string, text: string): void {
+  /** Same shape as expectE0218 but for the parser's misplaced-mut error (E0100). */
+  function expectE0218noCascade(source: string, text: string): void {
     const errs = errorsOf(source);
     assert.ok(
       errs.length === 1 && errs[0]!.message === text,

@@ -136,7 +136,7 @@ describe("std sources are formatter-clean", () => {
 });
 
 describe("std unit version headers", () => {
-  it("every std unit ends its header comment block with a version line", () => {
+  it("every std unit carries its version line inside the leading comment block", () => {
     const files = [];
     for (const f of readdirSync(stdDir)) {
       if (f.endsWith(".rho")) files.push(join(stdDir, f));
@@ -148,13 +148,14 @@ describe("std unit version headers", () => {
       const at = lines.findIndex((l) => versionLine.test(l));
       assert.ok(at >= 0, `${f} carries no version line`);
       // The version line sits inside the LEADING comment block (nothing
-      // but comments before it) and is its last line: the next line is
-      // blank or the first code line.
+      // but comments before it). Two shapes are current: the classic
+      // header prose ending with the version line, and the docverb shape —
+      // the version line FIRST, stamping the file, with the module's `///`
+      // doc run below it (the run is the module description the reference
+      // pages render; the version is file chrome, not description).
       for (let i = 0; i < at; i++) {
         assert.ok(lines[i].startsWith("//"), `${f} has code before the version line`);
       }
-      const next = lines[at + 1] ?? "";
-      assert.ok(next.trim() === "" || !next.startsWith("//"), `${f} does not end its header block with the version line`);
     }
   });
 });
@@ -331,12 +332,16 @@ describe("std/text", () => {
       "[c😀ba]",
       "[🙂😀]",
       "[x\uFFFD]",
-      // isAsciiDigit / isAsciiHex / isAsciiWhitespace: accepted sets and
-      // the boundary characters either side ("dg" = digit, "hx" = hex,
-      // "ws" = whitespace, one 1/0 digit per case). \v (0x0B) and \f
-      // (0x0C) answer 0: the predicates carry the FOUR layout characters
-      // the token grammars skip, not the trim family's six.
+      // isAsciiDigit / isAsciiAlpha / isAsciiHex / isAsciiWhitespace:
+      // accepted sets and the boundary characters either side ("dg" =
+      // digit, "al" = alpha, "hx" = hex, "ws" = whitespace, one 1/0
+      // digit per case; the char predicates — a byte scanner's EOF rides
+      // in through as-byte-as-char and answers 0). \v (0x0B) and \f
+      // (0x0C) answer 0: the whitespace predicate carries the FOUR
+      // layout characters the token grammars skip, not the trim family's
+      // six.
       "dg=110000",
+      "al=11110000000",
       "hx=11111100000",
       "ws=111100000",
       // utf8Push: per code point — the width returned, the bytes appended
@@ -2612,6 +2617,62 @@ function jsFmtInt(v, radix, width, zero, plus, upper, left) {
   return " ".repeat(need) + body;
 }
 
+/**
+ * The shared toFixed grid: the decades spread, the small-magnitude
+ * cluster, the exact dyadic ties, the known hard boundaries — filtered
+ * below 1e21 where toFixed's exponential spelling starts. The f64 fixed
+ * test and the `fixed` snap test both drive it (fixed is the SAME digits
+ * with the -0 snap, so one grid backs both laws).
+ */
+function buildToFixedGrid(rnd) {
+  const cases = [];
+  // Spread over decades below 1e21 (toFixed's exponential cutoff).
+  for (let i = 0; i < 110; i++) {
+    const mag = 10 ** (Math.floor(rnd() * 42) - 20); // 1e-20 .. 1e21
+    const x = (0.1 + rnd() * 0.9) * mag * (rnd() < 0.5 ? -1 : 1);
+    cases.push([x, Math.floor(rnd() * 28)]);
+  }
+  // Small-magnitude cluster (the interesting rounding lives here).
+  for (let i = 0; i < 60; i++) {
+    const x = (rnd() * 2 - 1) / (1 + Math.floor(rnd() * 1000));
+    cases.push([x, Math.floor(rnd() * 10)]);
+  }
+  // Exact dyadic ties: x = j / 2^K with x * 10^p landing exactly on a
+  // half — the case where the away-from-zero law is visible at all.
+  let ties = 0;
+  for (let attempt = 0; attempt < 4000 && ties < 40; attempt++) {
+    const K = 1 + Math.floor(rnd() * 30);
+    const j = 1 + Math.floor(rnd() * 4096);
+    const p = Math.floor(rnd() * 8);
+    const num = BigInt(j) * 10n ** BigInt(p) * 2n;
+    const den = 1n << BigInt(K);
+    if (num % den === 0n && ((num / den) & 1n) === 1n) {
+      const x = j / 2 ** K;
+      if (Math.abs(x * 10 ** p) < 1e21 && Number.isFinite(x)) {
+        cases.push([x, p]);
+        if (rnd() < 0.5) cases.push([-x, p]);
+        ties++;
+      }
+    }
+  }
+  assert.ok(ties >= 25, `expected plenty of exact ties, got ${ties}`);
+  // Known hard boundaries.
+  for (const [x, p] of [[2.675, 2], [1.005, 2], [0.5, 0], [2.5, 0], [-2.5, 0], [8.5, 0], [-8.5, 0], [0.3, 2], [1e20, 2], [999999999999999999999, 1]]) {
+    cases.push([x, p]);
+  }
+  // toFixed switches to exponential spelling at |x| >= 1e21 (the one
+  // documented divergence); keep them out of the grid.
+  const grid = cases.filter(([x]) => Math.abs(x) < 1e21);
+  assert.ok(grid.length >= 180, `grid too small: ${grid.length}`);
+  return grid;
+}
+
+/** fixed's host twin: toFixed's spelling with the -0 snap applied. */
+function snapToFixed(x, p) {
+  const t = x.toFixed(p);
+  return t[0] === "-" && !/[1-9]/.test(t.slice(1)) ? t.slice(1) : t;
+}
+
 describe("std/fmt", () => {
   it("pins the integer laws, the toFixed tie/sign laws, and the specials", async () => {
     const out = await driverLines("fmt_api.rho");
@@ -2716,6 +2777,26 @@ describe("std/fmt", () => {
       "[     inf]",
       "[     nan]",
       "6.020000e+23",
+      // fixed: the emitter's fixed-decimal form — toFixed's exact digits
+      // with the -0 snap (a rounded-zero magnitude loses its minus; the
+      // tie at the cut rounds away first, so -0.5 at 0 decimals is "-1"),
+      // -0.0 unsigned, nan/inf bare, and no exponential cutoff at 1e21.
+      "0.00",
+      "-1.50",
+      "2.67",
+      "0.13",
+      "-0.13",
+      "-1",
+      "0",
+      "0.00",
+      "0.00",
+      "1234.57",
+      "1000000000000000000000.00",
+      "3",
+      "0.500000000000000000000000000",
+      "nan",
+      "inf",
+      "-inf",
       "",
     ]);
   });
@@ -2770,48 +2851,8 @@ describe("std/fmt", () => {
   });
 
   it("matches Node toFixed bit-for-bit on a seeded grid including exact dyadic ties", async () => {
-    const rnd = makeRandom(20261218);
-    const cases = [];
     const lit = (x) => x.toPrecision(17).replace("e+", "e");
-    // Spread over decades below 1e21 (toFixed's exponential cutoff).
-    for (let i = 0; i < 110; i++) {
-      const mag = 10 ** (Math.floor(rnd() * 42) - 20); // 1e-20 .. 1e21
-      const x = (0.1 + rnd() * 0.9) * mag * (rnd() < 0.5 ? -1 : 1);
-      cases.push([x, Math.floor(rnd() * 28)]);
-    }
-    // Small-magnitude cluster (the interesting rounding lives here).
-    for (let i = 0; i < 60; i++) {
-      const x = (rnd() * 2 - 1) / (1 + Math.floor(rnd() * 1000));
-      cases.push([x, Math.floor(rnd() * 10)]);
-    }
-    // Exact dyadic ties: x = j / 2^K with x * 10^p landing exactly on a
-    // half — the case where the away-from-zero law is visible at all.
-    let ties = 0;
-    for (let attempt = 0; attempt < 4000 && ties < 40; attempt++) {
-      const K = 1 + Math.floor(rnd() * 30);
-      const j = 1 + Math.floor(rnd() * 4096);
-      const p = Math.floor(rnd() * 8);
-      const num = BigInt(j) * 10n ** BigInt(p) * 2n;
-      const den = 1n << BigInt(K);
-      if (num % den === 0n && ((num / den) & 1n) === 1n) {
-        const x = j / 2 ** K;
-        if (Math.abs(x * 10 ** p) < 1e21 && Number.isFinite(x)) {
-          cases.push([x, p]);
-          if (rnd() < 0.5) cases.push([-x, p]);
-          ties++;
-        }
-      }
-    }
-    assert.ok(ties >= 25, `expected plenty of exact ties, got ${ties}`);
-    // Known hard boundaries.
-    for (const [x, p] of [[2.675, 2], [1.005, 2], [0.5, 0], [2.5, 0], [-2.5, 0], [8.5, 0], [-8.5, 0], [0.3, 2], [1e20, 2], [999999999999999999999, 1]]) {
-      cases.push([x, p]);
-    }
-    // toFixed switches to exponential spelling at |x| >= 1e21 (the one
-    // documented divergence); keep them out of the grid.
-    const grid = cases.filter(([x]) => Math.abs(x) < 1e21);
-    assert.ok(grid.length >= 180, `grid too small: ${grid.length}`);
-
+    const grid = buildToFixedGrid(makeRandom(20261218));
     let src = 'import "../fmt.rho";\n\nfn main() -> i32 {\n';
     const expected = [];
     for (const [x, p] of grid) {
@@ -2830,6 +2871,37 @@ describe("std/fmt", () => {
       }
     }
     assert.equal(bad, 0, `${bad} of ${grid.length} fixed-format cases disagree with toFixed`);
+  });
+
+  it("fixed matches snapped toFixed on the same seeded grid (the -0 snap law)", async () => {
+    const lit = (x) => x.toPrecision(17).replace("e+", "e");
+    const grid = buildToFixedGrid(makeRandom(20261218));
+    let src = 'import "../fmt.rho";\n\nfn main() -> i32 {\n';
+    const expected = [];
+    for (const [x, p] of grid) {
+      src += `  println(fmt::fixed(${lit(x)}, ${p}));\n`;
+      expected.push(snapToFixed(x, p));
+    }
+    src += "  0\n}\n";
+    const out = await runDriver(src, join(testsDir, "fmt_fixed_grid_gen.rho"));
+    const lines = out.split("\n").filter((s) => s !== "");
+    assert.equal(lines.length, expected.length, "one line per case");
+    let snapped = 0;
+    for (let i = 0; i < expected.length; i++) {
+      if (lines[i] !== expected[i]) {
+        console.log(`  fixed grid: case ${i} (${grid[i][0]}, prec ${grid[i][1]}) rho=${lines[i]} js=${expected[i]}`);
+      }
+      // The grid must actually exercise the snap: count the cases whose
+      // toFixed spelling carried a minus over a rounded zero.
+      const raw = grid[i][0].toFixed(grid[i][1]);
+      if (raw[0] === "-" && !/[1-9]/.test(raw.slice(1))) snapped++;
+    }
+    assert.ok(snapped >= 5, `expected the grid to exercise the snap, got ${snapped} snapped cases`);
+    let bad = 0;
+    for (let i = 0; i < expected.length; i++) {
+      if (lines[i] !== expected[i]) bad++;
+    }
+    assert.equal(bad, 0, `${bad} of ${grid.length} fixed cases disagree with snapped toFixed`);
   });
 
   it("matches Node toExponential bit-for-bit on a seeded grid across the whole double range", async () => {
@@ -5874,10 +5946,14 @@ function jsCapEmit(out, ex, ey, dx, dy, h, cap, dstep) {
     out.push(ey + h * (dy - ny));
     n = 2;
   } else if (cap === "round") {
+    // The half-disc bulges in the direction of travel: the arc runs from
+    // the traversal-left offset to the traversal-right one THROUGH the
+    // forward direction, so the angle decreases from a0 by pi (the twin
+    // of the geom fix that stopped the cap biting into the stroke).
     const k = jsRoundCount(Math.PI, dstep) + 1;
     const a0 = Math.atan2(ny, nx);
     for (let t = 1; t < k; t++) {
-      const a = a0 + (Math.PI * t) / k;
+      const a = a0 - (Math.PI * t) / k;
       out.push(ex + h * Math.cos(a));
       out.push(ey + h * Math.sin(a));
     }
@@ -6154,7 +6230,10 @@ describe("std/geom", () => {
       "fill-empty 0",
       "sB rings=1: 1,2 4,2 4,0 1,0",
       "sS rings=1: 1,2 4,2 5,2 5,0 4,0 1,0 0,0 0,2",
-      "sR rings=1: 1,2 4,2 3.1339745962155616,1.5000000000000004 3.133974596215561,0.5000000000000002 4,0 1,0 1.8660254037844386,0.5 1.8660254037844388,1.4999999999999998",
+      // The round cap bulges in the direction of travel (the sweep-direction
+      // fix): the end-cap arc sits at +x past the segment end, the start
+      // cap at -x before the start.
+      "sR rings=1: 1,2 4,2 4.866025403784438,1.5 4.866025403784438,0.5000000000000002 4,0 1,0 0.13397459621556151,0.49999999999999967 0.13397459621556118,1.4999999999999998",
       "sM rings=1: 1,2 4,2 3,2 3,1 3,4 5,4 5,1 5,0 4,0 1,0",
       "sV rings=1: 1,2 4,2 3,1 3,4 5,4 5,1 4,0 1,0",
       "sJ rings=1: 1,2 4,2 3.2928932188134525,1.7071067811865475 3,1 3,4 5,4 5,1 4.707106781186548,0.29289321881345254 4,0 1,0",

@@ -11,7 +11,38 @@ export interface Module {
   span: Span;
 }
 
-export type Item = FnDecl | StructDecl | EnumDecl | ImportDecl | TraitDecl | ImplDecl | ExternDecl;
+export type Item =
+  | FnDecl
+  | StructDecl
+  | EnumDecl
+  | ImportDecl
+  | TraitDecl
+  | ImplDecl
+  | ExternDecl
+  | ConstDecl;
+
+/**
+ * A top-level constant: `const NAME: T = EXPR;` (optionally `pub`). The type
+ * annotation is required — there is no inference for a name that stands for
+ * its value at every use site — and the initializer must be a scalar literal
+ * (a number, bool, char or string literal, or a leading `-` on a number):
+ * the exact shape the fixed-array index law already calls a compile-time
+ * value. The constant is INLINED at every use site, exactly like the literal
+ * it replaces — no wasm export, no data section beyond the static string
+ * pool a string literal already rides, nothing for `rho build --dts` to
+ * declare. `pub` is accepted everywhere and inert everywhere: a constant has
+ * no export slot, so it marks the module's public surface the same inert way
+ * `pub` on types does.
+ */
+export interface ConstDecl {
+  kind: "ConstDecl";
+  isPub: boolean;
+  name: string;
+  nameSpan: Span;
+  type: TypeExpr;
+  init: Expr;
+  span: Span;
+}
 
 export interface Param {
   name: string;
@@ -248,6 +279,7 @@ export type Stmt =
   | LetStmt
   | AssignStmt
   | WhileStmt
+  | LoopStmt
   | ForStmt
   | ReturnStmt
   | BreakStmt
@@ -348,6 +380,29 @@ export interface AssignStmt {
   target: AssignTarget;
   op: AssignOp;
   value: Expr;
+  span: Span;
+}
+
+/**
+ * A divergence loop: `loop { BODY }` — no condition, no exit except `break`
+ * (optionally labeled) or `return`. A loop whose body carries no `break` is
+ * PROVEN diverging: the checker treats it like `return` for everything
+ * downstream (unreachable code after it, and the function-body rule that
+ * would otherwise demand a tail return), with no `never` type materialized —
+ * the block behind it types as the expected type exactly like the other
+ * diverging forms. Lowered as the ordinary `while` shape with a constant
+ * true condition, so no new IR, runtime or RC shape exists for it.
+ */
+export interface LoopStmt {
+  kind: "LoopStmt";
+  /**
+   * A loop label written before the keyword: `outer: loop { ... }`, exactly
+   * as on `while` and `for` — `break outer;` / `continue outer;` inside the
+   * body target this loop.
+   */
+  label?: string;
+  labelSpan?: Span;
+  body: BlockExpr;
   span: Span;
 }
 
@@ -740,6 +795,16 @@ export interface IfExpr {
 
 export interface MatchArm {
   pattern: Pattern;
+  /**
+   * The arm body was written in the shorthand `return` form — `_ => return 9,`
+   * — and the parser desugared it into the exact block arm the explicit
+   * spelling `_ => { return 9; }` produces (one ReturnStmt, no tail). The
+   * checker and the lowerer see the ordinary block arm, so divergence typing
+   * and dead-completed-path handling need no new rule; the flag exists so the
+   * formatter prints the written shape back instead of inventing braces (the
+   * same spelling-carrying law as VariantPat's hasParens).
+   */
+  shorthandReturn?: boolean;
   /**
    * Optional guard: `pat if cond => body`. `cond` is a bool expression over
    * the arm's bindings, evaluated only after the pattern matches; when it is

@@ -40,6 +40,7 @@ import {
   TupleExpr,
   UnaryExpr,
   IntLitExpr,
+  LoopStmt,
   WhileStmt,
   BreakStmt,
   ContinueStmt,
@@ -344,8 +345,8 @@ interface LoopCtx {
   /** forRange inclusive: the end bound, for the "last iteration" guard. */
   end?: IrLocal | undefined;
   inclusive?: boolean | undefined;
-  /** The loop's AST statement, when it is a `while`/`for` body being lowered. */
-  node?: WhileStmt | ForStmt | undefined;
+  /** The loop's AST statement (`while`/`loop`/`for`). */
+  node?: WhileStmt | LoopStmt | ForStmt | undefined;
   /**
    * forFixArray only. `brkFlag` is this loop's own escape flag (set by every
    * `break` inside, guarding the copies after the breaking one);
@@ -367,7 +368,7 @@ interface LoopCtx {
 interface LabeledJumpSite {
   stmt: BreakStmt | ContinueStmt;
   isContinue: boolean;
-  target: WhileStmt | ForStmt;
+  target: WhileStmt | LoopStmt | ForStmt;
   plain: boolean;
 }
 
@@ -1434,7 +1435,7 @@ class Lowerer {
    * inner loop's own body end and do not concern this region; plain jumps
    * (target is the site's innermost loop) branch exactly and set no flag.
    */
-  private escapeFlagsOf(stmt: Stmt, ownerLoop: WhileStmt | ForStmt | undefined): IrLocal[] {
+  private escapeFlagsOf(stmt: Stmt, ownerLoop: WhileStmt | LoopStmt | ForStmt | undefined): IrLocal[] {
     const scan = this.scanLabeledJumps([stmt], undefined, ownerLoop);
     const flags = new Set<IrLocal>();
     for (const site of scan.sites) {
@@ -1461,11 +1462,11 @@ class Lowerer {
   private scanLabeledJumps(
     stmts: Stmt[],
     tail: Expr | undefined,
-    ownerLoop: WhileStmt | ForStmt | undefined,
-  ): { sites: LabeledJumpSite[]; loopsSeen: Set<WhileStmt | ForStmt> } {
+    ownerLoop: WhileStmt | LoopStmt | ForStmt | undefined,
+  ): { sites: LabeledJumpSite[]; loopsSeen: Set<WhileStmt | LoopStmt | ForStmt> } {
     const sites: LabeledJumpSite[] = [];
-    const loopsSeen = new Set<WhileStmt | ForStmt>();
-    const chain: (WhileStmt | ForStmt)[] = [];
+    const loopsSeen = new Set<WhileStmt | LoopStmt | ForStmt>();
+    const chain: (WhileStmt | LoopStmt | ForStmt)[] = [];
 
     const visitExpr = (expr: Expr): void => {
       switch (expr.kind) {
@@ -1551,6 +1552,7 @@ class Lowerer {
     const visitStmt = (stmt: Stmt): void => {
       switch (stmt.kind) {
         case "WhileStmt":
+        case "LoopStmt":
         case "ForStmt": {
           loopsSeen.add(stmt);
           chain.push(stmt);
@@ -1608,7 +1610,7 @@ class Lowerer {
    * the body's lowering and removed afterwards. Called with the loop-level
    * scan of its body, so only kinds actually used get a local.
    */
-  private registerLabelFlags(stmt: WhileStmt | ForStmt, sites: LabeledJumpSite[]): void {
+  private registerLabelFlags(stmt: WhileStmt | LoopStmt | ForStmt, sites: LabeledJumpSite[]): void {
     if (stmt.label === undefined) return;
     let entry = this.labelFlags.get(stmt.label);
     for (const site of sites) {
@@ -1625,7 +1627,7 @@ class Lowerer {
     }
   }
 
-  private unregisterLabelFlags(stmt: WhileStmt | ForStmt): void {
+  private unregisterLabelFlags(stmt: WhileStmt | LoopStmt | ForStmt): void {
     if (stmt.label !== undefined) this.labelFlags.delete(stmt.label);
   }
 
@@ -1697,7 +1699,7 @@ class Lowerer {
    * counter or index first, exactly like a plain `continue`).
    */
   private emitLoopJumpExits(
-    stmt: WhileStmt | ForStmt,
+    stmt: WhileStmt | LoopStmt | ForStmt,
     ctx: LoopCtx,
     sites: LabeledJumpSite[],
   ): void {
@@ -1749,6 +1751,9 @@ class Lowerer {
         break;
       case "WhileStmt":
         this.lowerWhile(stmt);
+        break;
+      case "LoopStmt":
+        this.lowerLoop(stmt);
         break;
       case "ForStmt":
         this.lowerFor(stmt);
@@ -2721,6 +2726,41 @@ class Lowerer {
   }
 
   /**
+   * `loop { BODY }` — the divergence loop. The shape is exactly the plain
+   * `while` one with a constant-true condition (the `while let` desugar's
+   * condition emission), so no new IR, runtime or RC shape exists: labels,
+   * `break`/`continue`, the escape-flag machinery and the RC loop frames all
+   * resolve through the ordinary paths. A checker-proven diverging loop (no
+   * `break` anywhere in the body) lowers identically — the unreachable code
+   * after it is the block walker's business, not this one's.
+   */
+  private lowerLoop(stmt: LoopStmt): void {
+    const condTemp = this.newTemp(BOOL_TYPE, "cond");
+    const condInstrs: IrInstr[] = [];
+    this.intoList(condInstrs, () => {
+      this.emit({ k: "const", dst: condTemp.index, wasm: "i32", value: 1 });
+    });
+
+    const ctx: LoopCtx = { kind: "while", node: stmt };
+    // One scan drives the whole labeled-jump machinery: the flags this loop's
+    // own label needs, the escapes its body leaves set, and its body-end
+    // propagation checks.
+    const jumpSites = this.scanLabeledJumps(stmt.body.stmts, stmt.body.tail, stmt).sites;
+    this.registerLabelFlags(stmt, jumpSites);
+
+    const bodyInstrs: IrInstr[] = [];
+    this.intoList(bodyInstrs, () => {
+      this.loopStack.push(ctx);
+      this.lowerStmtBlock(stmt.body);
+      this.loopStack.pop();
+      this.emitLoopJumpExits(stmt, ctx, jumpSites);
+    });
+
+    this.unregisterLabelFlags(stmt);
+    this.emit({ k: "while", condInstrs, cond: condTemp.index, body: bodyInstrs });
+  }
+
+  /**
    * `while let PATTERN = EXPR { ... }`: the ordinary `while` shape whose
    * condition is constant true and whose body re-runs the match dispatch
    * every iteration — evaluate EXPR fresh, run the body with the pattern's
@@ -2838,6 +2878,9 @@ class Lowerer {
           break;
         case "WhileStmt":
           visitExpr(stmt.cond);
+          visitBlock(stmt.body);
+          break;
+        case "LoopStmt":
           visitBlock(stmt.body);
           break;
         case "ForStmt":
@@ -3534,7 +3577,7 @@ class Lowerer {
         found.hit = true;
         return;
       }
-      if (s.kind === "WhileStmt" || s.kind === "ForStmt") return;
+      if (s.kind === "WhileStmt" || s.kind === "LoopStmt" || s.kind === "ForStmt") return;
       if (s.kind === "LetStmt") {
         this.scanExprForPlainBreak(s.init, visitStmt, found);
       } else if (s.kind === "AssignStmt") {
@@ -4049,6 +4092,15 @@ class Lowerer {
         return;
 
       case "IdentExpr": {
+        // A top-level constant use: the constant was inlined at its use site
+        // by design, so lower the initializer literal right here — the value
+        // sequence the literal would have produced, RC included (a string
+        // constant allocates exactly where the written string would have).
+        const cnst = this.check.constUses.get(expr);
+        if (cnst !== undefined) {
+          this.evalExpr(cnst.init, dst);
+          return;
+        }
         const ctor = this.check.enumCtors.get(expr);
         if (ctor !== undefined) {
           if (dst !== undefined) this.emitAllocEnum(ctor, dst, []);

@@ -280,7 +280,7 @@ export type { ParseResult };
 export { format, formatResult } from "./format.js";
 export type { FormatResult } from "./format.js";
 export { pubOverloadMessage } from "./checker.js";
-export type { CheckResult, EnumCtorInfo, PatternInfo } from "./checker.js";
+export type { CheckResult, ConstDef, EnumCtorInfo, PatternInfo } from "./checker.js";
 export { lowerModule } from "./lower.js";
 export { eliminateTailRecursion } from "./tailrec.js";
 export type { TailRecResult } from "./tailrec.js";

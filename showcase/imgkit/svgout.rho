@@ -1,0 +1,274 @@
+// svgout — the SVG twin of a rendered scene: the same document, emitted
+// as an SVG text through imgkit's own subset — M/L/C/Z paths only, flat
+// fills, plain strokes, opacity attributes; no gradients, no text, no
+// transforms — exactly what std/svg's parser accepts, honored by
+// construction.
+//
+// THE SUBSET. std/svg is a parser with a refusal culture: it accepts M,
+// L, C, Q, S, T, Z (and more) in a `d` and REFUSES what it cannot
+// answer. imgkit stays inside the shared heart of that subset: M to
+// open, L for straight segments, C for the ellipse's four cubics (THE
+// OUTLINE in shapes.rho — curves arrive as curve data and are emitted as
+// curve data), Z to close. The numbers print as rho's shortest
+// round-trip decimal — the printing that parses back bit-exactly through
+// std/parse's correctly-rounded reader — so the emitted `d` and the
+// painter's device geometry carry the SAME f64 numbers, which is what
+// makes the cross-render law exact.
+//
+// THE DEGRADATION, stated not smuggled. A gradient fill cannot cross
+// into the subset, so it lands as its exact mid color (`midColor`) with
+// an XML comment naming what was dropped; opacity rides SVG's own
+// `opacity` attribute (shape on the path, layer on its group). For an
+// OPAQUE design the document is exact — re-rendering its paths through
+// std/svg's own renderer reproduces imgkit's pixels byte for byte, the
+// cross-render law the pipeline driver pins. A design with opacity or
+// gradients has a faithful-but-flattened SVG twin; the raster is the
+// authority and the comment says so.
+//
+// THE ORDER. Background first (the full canvas rectangle), then the
+// layers in paint order, each layer's shapes in order — the SVG
+// document's paint order is imgkit's z-order law verbatim.
+//
+// Deterministic behavior: pure string building in a fixed order; the
+// same scene always emits the same document; nothing traps; every run is
+// leak-free.
+// version: 1.0.0
+
+import "color.rho";
+import "shapes.rho";
+import "std/geom";
+import "std/svg";
+
+/// One shape's emitted path with the paint facts a re-renderer needs
+/// (the cross-render surface: `fillPath`/`strokePath` recipes build
+/// straight from these fields). `d` is the subset path; `flat` is the
+/// device geometry the painter rasterized, for the point-for-point
+/// round-trip law.
+pub struct CrossPath {
+  d: string,
+  flat: Array[f64],
+  closed: bool,
+  filled: bool,
+  fill: color::Rgb,
+  rule: geom::FillRule,
+  strokeW: f64,
+  stroke: color::Rgb,
+  cap: geom::LineCap,
+  join: geom::LineJoin,
+  miter: f64,
+}
+
+/// The scene's emitted paths in paint order: the background rectangle
+/// first, then every layer's shapes. `tol` is the flattening tolerance
+/// the raster ran at (the re-renderer must flatten at the same one).
+/// A geometry refusal propagates — no silent half document.
+pub fn crossPaths(scene: shapes::Scene, tol: f64) -> Result[Array[CrossPath], geom::GeomErr] {
+  let mut out: Array[CrossPath] = Array.new();
+  // The background: the full canvas rectangle, whatever paint it wears.
+  let w = scene.w as f64;
+  let h = scene.h as f64;
+  let bgKind = shapes::ShapeKind::Rect(0.0, 0.0, w, h);
+  let bgSt = shapes::Style { filled: true, fill: scene.bg, ..shapes::styleDefault() };
+  match shapePath(bgKind, bgSt, tol) {
+    Result::Err(e) => {
+      return Result::Err(e);
+    },
+    Result::Ok(cp) => {
+      out.push(cp);
+    },
+  }
+  let mut li = 0;
+  let nl = scene.layers.len();
+  while li < nl {
+    let layer = scene.layers[li];
+    let mut si = 0;
+    let ns = layer.shapes.len();
+    while si < ns {
+      match shapePath(layer.shapes[si].kind, layer.shapes[si].style, tol) {
+        Result::Err(e) => {
+          return Result::Err(e);
+        },
+        Result::Ok(cp) => {
+          out.push(cp);
+        },
+      }
+      si += 1;
+    }
+    li += 1;
+  }
+  Result::Ok(out)
+}
+
+// One shape's CrossPath: the `d` from the transformed segments, the
+// flattened device run for the round-trip law, and the paint facts.
+fn shapePath(
+  kind: shapes::ShapeKind,
+  st: shapes::Style,
+  tol: f64,
+) -> Result[CrossPath, geom::GeomErr] {
+  match shapes::devicePath(kind, st, tol) {
+    Result::Err(e) => {
+      Result::Err(e)
+    },
+    Result::Ok(flat) => {
+      let dev = shapes::deviceSegs(kind, st);
+      Result::Ok(
+        CrossPath {
+          d: dOf(dev),
+          flat: flat,
+          closed: shapes::isClosed(kind),
+          filled: st.filled,
+          fill: color::solidOf(st.fill),
+          rule: st.rule,
+          strokeW: st.strokeW,
+          stroke: st.stroke,
+          cap: st.cap,
+          join: st.join,
+          miter: st.miter,
+        },
+      )
+    },
+  }
+}
+
+/// The subset path of one outline: `M`, then L/C per segment, then Z for
+/// a closed path. The numbers are rho's shortest round-trip decimals
+/// (THE SUBSET in the header).
+pub fn dOf(p: shapes::Path) -> string {
+  let mut out = "M ${p.x0} ${p.y0}";
+  let mut i = 0;
+  let n = p.segs.len();
+  while i < n {
+    match p.segs[i] {
+      shapes::Seg::Ln(x, y) => {
+        out += " L ${x} ${y}";
+      },
+      shapes::Seg::Cv(x1, y1, x2, y2, x, y) => {
+        out += " C ${x1} ${y1} ${x2} ${y2} ${x} ${y}";
+      },
+    }
+    i += 1;
+  }
+  if p.closed {
+    out += " Z";
+  }
+  out
+}
+
+/// The whole SVG document of a scene: header, the honesty comment, the
+/// background, then each layer as a group (its opacity when it has one)
+/// of its shapes' paths. THE ORDER and THE DEGRADATION in the header.
+pub fn svgDoc(scene: shapes::Scene, tol: f64) -> string {
+  let mut out = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 ${scene.w} ${scene.h}\"";
+  out += " width=\"${scene.w}\" height=\"${scene.h}\">\n";
+  out += "<!-- rendered by showcase/imgkit: the imgkit svg subset only (M/L/C/Z, flat";
+  out += " fills, plain strokes, opacity); no gradients and no text. A gradient fill";
+  out += " lands as its exact mid color, the honest degradation; the raster is the authority. -->\n";
+  // The background rectangle, solid or degraded, painted first.
+  let mut fillNote = "";
+  let bg = color::solidOf(scene.bg);
+  let mut bgAttrs = "fill=\"${color::toHex(bg)}\"";
+  match scene.bg {
+    color::Paint::Linear(deg, c0, c1) => {
+      bgAttrs = "fill=\"${color::toHex(color::midColor(c0, c1))}\"";
+      fillNote = gradientNote(deg, c0, c1);
+    },
+    color::Paint::Solid(_) => {},
+  }
+  out += "${fillNote}<path d=\"${rectD(scene.w, scene.h)}\" ${bgAttrs}/>\n";
+  let mut li = 0;
+  let nl = scene.layers.len();
+  while li < nl {
+    let layer = scene.layers[li];
+    let openG = if layer.op < 1.0 {
+      "<g opacity=\"${layer.op}\">\n"
+    } else {
+      "<g>\n"
+    };
+    out += openG;
+    let mut si = 0;
+    let ns = layer.shapes.len();
+    while si < ns {
+      out += pathXml(layer.shapes[si], tol);
+      si += 1;
+    }
+    out += "</g>\n";
+    li += 1;
+  }
+  out += "</svg>\n";
+  out
+}
+
+// One shape's `<path>` line: the subset d, the fill (degraded honestly
+// when it is a gradient), the rule only when evenodd, the opacity only
+// when it is not 1, and the stroke's attributes only when there is a
+// stroke (SVG's own defaults omitted: butt caps, miter joins, limit 4).
+fn pathXml(shape: shapes::Shape, tol: f64) -> string {
+  let st = shape.style;
+  let dev = shapes::deviceSegs(shape.kind, st);
+  let mut out = "";
+  match st.fill {
+    color::Paint::Linear(deg, c0, c1) => {
+      if st.filled {
+        out += gradientNote(deg, c0, c1);
+      }
+    },
+    color::Paint::Solid(_) => {},
+  }
+  out += "<path d=\"${dOf(dev)}\"";
+  if st.filled {
+    let c = color::solidOf(st.fill);
+    out += " fill=\"${color::toHex(c)}\"";
+    match st.rule {
+      geom::FillRule::EvenOdd => {
+        out += " fill-rule=\"evenodd\"";
+      },
+      geom::FillRule::Nonzero => {},
+    }
+  } else {
+    out += " fill=\"none\"";
+  }
+  if st.op < 1.0 {
+    out += " opacity=\"${st.op}\"";
+  }
+  if st.strokeW > 0.0 {
+    out += " stroke=\"${color::toHex(st.stroke)}\" stroke-width=\"${st.strokeW}\"";
+    match st.cap {
+      geom::LineCap::Round => {
+        out += " stroke-linecap=\"round\"";
+      },
+      geom::LineCap::Square => {
+        out += " stroke-linecap=\"square\"";
+      },
+      geom::LineCap::Butt => {},
+    }
+    match st.join {
+      geom::LineJoin::Round => {
+        out += " stroke-linejoin=\"round\"";
+      },
+      geom::LineJoin::Bevel => {
+        out += " stroke-linejoin=\"bevel\"";
+      },
+      geom::LineJoin::Miter => {
+        if st.miter != 4.0 {
+          out += " stroke-miterlimit=\"${st.miter}\"";
+        }
+      },
+    }
+  }
+  out += "/>\n";
+  out
+}
+
+// The one-line XML comment a degraded gradient carries (THE
+// DEGRADATION): what was wanted, what landed, why.
+fn gradientNote(deg: f64, c0: color::Rgb, c1: color::Rgb) -> string {
+  "<!-- gradient #${color::toHex(c0)} -> #${color::toHex(c1)} @${deg} lands flat: ${color::toHex(color::midColor(c0, c1))} (the svg subset carries no gradients) -->\n"
+}
+
+// The full-canvas rectangle's subset path (the background's d).
+fn rectD(w: i32, h: i32) -> string {
+  let wf = w as f64;
+  let hf = h as f64;
+  "M 0 0 L ${wf} 0 L ${wf} ${hf} L 0 ${hf} Z"
+}

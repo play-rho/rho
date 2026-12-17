@@ -16,11 +16,12 @@
         <p class="eyebrow" data-i18n="lab.eyebrow">Benchmarks</p>
         <h1 data-i18n-html="lab.head">The performance lab, <em>measured</em></h1>
         <p class="lede" data-i18n-html="lab.lede">
-          Every number on this page is the performance lab's committed measurement, rendered at
+          The tables on this page carry the performance lab's committed measurement, rendered at
           build time from the repository's <code>lab/results/baseline.json</code> — never
           hand-edited markup. Four real kernels, each written three times (rho, Rust→wasm,
           JavaScript) over the same algorithm, the same deterministic inputs and the same exact
-          checksum.
+          checksum. The section after this one measures again — live, in your browser, against
+          JavaScript twins of the same kernels.
         </p>
         <p class="page-note" data-i18n-html="lab.note">
           Absolute wall times are only valid on a quiet machine (load average below 1.5).
@@ -32,6 +33,145 @@
     </section>
 
     <div class="wrap">
+      <section class="lab-block live-block" id="live">
+        <h2 data-i18n="live.title">rho vs JavaScript, in your browser</h2>
+        <p data-i18n-html="live.lede">
+          The tables below carry the lab's committed measurement, made once on the lab's machine. This
+          section is the other reading: the lab's own rho kernels — the very sources <code>pnpm bench</code>
+          measures, embedded at build time — compile right here in your browser and run in a worker against
+          hand-written JavaScript twins of the same algorithm, gated by the lab's recorded checksums before
+          any timing shows. The numbers that appear are <strong>your machine's</strong>, and they say so.
+        </p>
+        <div class="live-controls">
+          <div class="live-actions">
+            <button class="btn btn-primary" id="bench-live-run" type="button" data-i18n="live.run">Run live benchmark</button>
+            <button class="btn" id="bench-live-cancel" type="button" hidden data-i18n="live.cancel">Cancel</button>
+          </div>
+          <fieldset class="live-variants">
+            <legend data-i18n="live.variants.label">Variants</legend>
+            <label><input type="radio" name="bench-live-variant" value="scalar"><span data-i18n="live.variant.scalar">scalar only</span></label>
+            <label><input type="radio" name="bench-live-variant" value="simd"><span data-i18n="live.variant.simd">SIMD only</span></label>
+            <label><input type="radio" name="bench-live-variant" value="both" checked><span data-i18n="live.variant.both">both, side by side</span></label>
+          </fieldset>
+        </div>
+        <p class="lab-note muted live-simd-note" id="bench-live-simd-note" hidden data-i18n="live.simd.unsupported">
+          This browser cannot run WebAssembly SIMD, so the SIMD variant is unavailable here and the scalar
+          comparison only will run. (Fixed-width SIMD reached Chrome/Edge 91, Firefox 89, and Safari and iOS 16.4.)
+        </p>
+        <p class="lab-note muted live-caps" id="bench-live-caps" aria-live="polite"></p>
+        <p class="lab-note muted live-status-line" id="bench-live-status" data-i18n="live.status.idle">Idle — nothing measured yet.</p>
+        <div class="table-scroll">
+          <table class="lab-table live-table">
+            <thead>
+              <tr>
+                <th scope="col" data-i18n="lab.th.kernel">Kernel</th>
+                <th scope="col" data-i18n="live.th.variant">Variant</th>
+                <th scope="col" class="num" data-i18n="live.th.rho">rho (median)</th>
+                <th scope="col" class="num" data-i18n="live.th.js">JavaScript (median)</th>
+                <th scope="col" class="num" data-i18n="live.th.ratio">rho ÷ JS</th>
+                <th scope="col" class="num" data-i18n="live.th.lab">lab rho ÷ JS</th>
+                <th scope="col" data-i18n="live.th.status">Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              <!-- @bench-live-rows -->
+            </tbody>
+          </table>
+        </div>
+        <p class="lab-note muted" data-i18n-html="live.legend">
+          Each time cell is the median with the p25–p75 spread beneath it (hover for the spread).
+          <strong>1.0× = parity</strong>; below 1.0 means rho finished first. The last column quotes the
+          <em>lab machine's</em> ratio from the committed results — a reference, never a blend: the live
+          columns are your machine's and compare with nothing else on this page.
+        </p>
+        <p class="lab-note muted" data-i18n-html="live.nosimd">
+          Honesty about the SIMD column: only <code>fir</code> carries a SIMD variant. <code>mandel</code>
+          iterates in f64, and the std/simd surface carries four-lane f32 and i32 arithmetic only;
+          <code>luma</code>'s byte-oriented fill and packed-RGBA reduce need per-lane shifts and byte shuffles
+          the surface does not carry; <code>fnv</code> is one serial dependency chain — each step multiplies
+          the previous digest — with nothing to put in lanes. <code>fir</code>'s variant computes four outputs
+          per step at the scalar order per lane, so its checksum is bit-identical to the scalar's.
+        </p>
+        <details class="live-method">
+          <summary data-i18n="live.method.title">The method, briefly</summary>
+          <ul>
+            <li data-i18n="live.method.1">
+              Two implementations, one algorithm: the lab's own rho sources and hand-written JavaScript twins
+              with the same loop bodies, the same memory layout and the same operation order.
+            </li>
+            <li data-i18n="live.method.2">
+              A correctness gate before any timing: both implementations must reproduce the lab's recorded
+              checksums exactly — at the small size for the gate, and again on every timed run.
+            </li>
+            <li data-i18n="live.method.3">
+              One untimed warm-up, then up to nine timed runs per implementation; the median and the p25–p75
+              quartiles are reported, never the mean.
+            </li>
+            <li data-i18n="live.method.4">
+              Everything runs in a worker with per-implementation time budgets and a hard deadline — a slow
+              phone stays responsive, and Cancel always works.
+            </li>
+          </ul>
+        </details>
+        <div class="live-prose">
+          <h3 data-i18n="live.prose.title">The methodology, in full</h3>
+          <p data-i18n="live.prose.same-algorithm">
+            The comparison runs the performance lab's four kernels — mandel, fir, luma, fnv — each written
+            twice. The rho side compiles in your browser from exactly the sources the lab measures
+            (<code>lab/kernels/*.rho</code>, embedded byte for byte at build time); the JavaScript side is a
+            hand-written twin with the same loop bodies, the same deterministic input generation (a shared
+            32-bit LCG), the same memory layout through typed arrays, and the same operation order, so the
+            ratio measures the two language implementations rather than algorithmic cleverness. The twins are
+            ordinary, straightforward JavaScript: no library tricks, no unrolled shortcuts the rho side
+            doesn't take.
+          </p>
+          <p data-i18n="live.prose.gate">
+            Nothing is timed before the correctness gate passes. Each implementation first runs the lab's
+            SMALL parameter set and must reproduce the lab's recorded checksum for that size exactly — the
+            checksums are integers or bit-exact f32 pattern sums, so any divergence is a real semantic
+            difference, not rounding noise. The gate runs again at the timed size: every timed run regenerates
+            its inputs and re-derives the checksum, and each run's result is verified against the lab's
+            recorded default-size value. A kernel that fails anywhere shows a red row and no numbers, ever.
+          </p>
+          <p data-i18n="live.prose.timing">
+            Each implementation gets one untimed warm-up call — the JavaScript JIT settles, and the rho
+            side's first call absorbs the linear-memory growth its allocator pays once — followed by up to
+            nine timed calls, at least three. The table reports the median and the p25–p75 quartiles of the
+            sorted run times. The mean is deliberately not shown: a garbage-collection pause is a real event
+            on a real machine, and a median with quartiles describes that reality instead of averaging it
+            away.
+          </p>
+          <p data-i18n="live.prose.state">
+            There is no cross-run state and no dead-code room: every run allocates its own inputs and
+            produces its own checksum, and the checksum is consumed — checked — after every run, so the JIT
+            cannot classify the work as erasable. Each timed number is one full, honest pass of input
+            generation, kernel, and checksum, exactly the timed unit the lab defines.
+          </p>
+          <p data-i18n="live.prose.worker">
+            All of it executes in a worker, never the page thread — the same law the playground's runs
+            follow. Each implementation has a time budget (about two seconds of timed runs; a slower machine
+            simply produces fewer runs, and the run count ships with the numbers), and the whole run has a
+            hard deadline with a Cancel button that terminates the worker. A wedged kernel can cost its run,
+            not the page.
+          </p>
+          <p data-i18n="live.prose.machine">
+            The capability line reports what this page actually detected: the browser, the CPU thread count,
+            and the WebAssembly feature set — fixed-width SIMD through the compiler's own v128 validation
+            probe, and bulk memory, which rho's compiled output requires, reported as detected. These live
+            columns are your machine's; the lab table further below is the lab machine's, and the two are
+            never blended. Absolute wall times do not travel between machines — the rho ÷ JS ratios are the
+            reading that does, which is the one column where the live table quotes the lab.
+          </p>
+          <p data-i18n="live.prose.simd">
+            The SIMD condition is selectable, honestly. Where a kernel carries a SIMD variant (fir), the
+            radio above runs scalar only, SIMD only, or both side by side. Detection is real, not assumed: a
+            browser without WebAssembly SIMD gets a disabled variant set, a plain "not supported" note, and
+            the scalar comparison alone. The variant rows carry the same checksum gate as the scalar ones,
+            and a kernel without a SIMD variant says so instead of pretending.
+          </p>
+        </div>
+      </section>
+
       <section class="lab-block" id="kernels">
         <h2 data-i18n="lab.kernels.title">The kernel suite</h2>
         <p data-i18n-html="lab.kernels.lede">

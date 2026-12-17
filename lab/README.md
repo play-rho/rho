@@ -12,6 +12,7 @@ the committed numbers in `results/baseline.json`.
 | --- | --- |
 | `kernels/<name>.rho` | Self-contained rho programs that print one line `checksum <integer>` |
 | `kernels/<name>.mjs` | Plain JavaScript functions returning the checksum |
+| `kernels/fir-simd.rho` | The fir kernel's four-lane SIMD companion — outside the registry (the lab does not time it); the website's live bench embeds and gates it |
 | `rust/` | One cargo workspace (std only, zero crates, builds `--offline`) exporting a `*_checksum` function per kernel |
 | `common.mjs` | The kernel registry: DEFAULT and SMALL parameter sets, the rho size rewriting, shared helpers |
 | `run.mjs` | The measurement runner; writes `results/baseline.json` and prints the table |

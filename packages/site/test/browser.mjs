@@ -389,9 +389,9 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     ["api-light", "/api/", 1280, 900, "light", undefined],
     ["api-dark", "/api/", 1280, 900, "dark", undefined],
     ["api-phone", "/api/", 390, 844, "light", phoneTop],
-    ["bench-light", "/bench/", 1280, 900, "light", top],
-    ["bench-dark", "/bench/", 1280, 900, "dark", top],
-    ["bench-phone", "/bench/", 390, 844, "light", phoneTop],
+    ["bench-light", "/bench/?selftest=1", 1280, 900, "light", top],
+    ["bench-dark", "/bench/?selftest=1", 1280, 900, "dark", top],
+    ["bench-phone", "/bench/?selftest=1", 390, 844, "light", phoneTop],
     ["changelog-light", "/changelog/", 1280, 900, "light", top],
     ["changelog-dark", "/changelog/", 1280, 900, "dark", top],
     ["changelog-phone", "/changelog/", 390, 844, "light", phoneTop],
@@ -433,6 +433,11 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
         } else if (path === "/changelog/" || path === "/api/" || (path.startsWith("/std/") && path !== "/std/")) {
           // Static documents: no cards to run, no panels to set up. (A
           // generated unit page's source panel opens for its own shot below.)
+        } else if (path.startsWith("/bench/")) {
+          // The live bench's selftest: the run happens in the worker and the
+          // report lands on <html> when the last row is measured — the
+          // pictures then show the section with its numbers, not idle dashes.
+          await page.waitFor("document.documentElement.dataset.selftest !== undefined", 90000);
         } else if (path === "/interop/") {
           // Compile the demo and make one call, so the exports panel shows its working.
           await page.click("#demo-run");

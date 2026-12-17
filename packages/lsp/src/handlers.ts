@@ -43,6 +43,7 @@ import {
   documentHighlightsAt,
   documentSymbolsOf,
   findAstContext,
+  findConstDecl,
   findEnclosingFn,
   findEnumDecl,
   findFnDecl,
@@ -50,6 +51,7 @@ import {
   findTokenAtOffset,
   findTraitDecl,
   foldingRangesOf,
+  constDeclSignature,
   formatEnumDecl,
   formatFnSignature,
   formatStructDecl,
@@ -1001,6 +1003,7 @@ export class LspServer {
           modules: projectCheck.modules,
           functions: projectCheck.check.functions,
           overloads: projectCheck.check.overloads,
+          consts: projectCheck.check.consts,
           ctx: projectCheck.check.ctx,
         };
       } catch {
@@ -1318,6 +1321,13 @@ export class LspServer {
       return { uri: doc.uri, range: spanToRange(doc.text, traitDecl.nameSpan) };
     }
 
+    // A top-level constant: the declaration and every bare use site go to it
+    // (qualified uses resolve through locationForImportedItem below).
+    const constDecl = findConstDecl(doc.module, word);
+    if (constDecl !== undefined) {
+      return { uri: doc.uri, range: spanToRange(doc.text, constDecl.nameSpan) };
+    }
+
     return null;
   }
 
@@ -1540,6 +1550,7 @@ export class LspServer {
     for (const item of module.ast.items) {
       if (
         (item.kind === "FnDecl" ||
+          item.kind === "ConstDecl" ||
           item.kind === "StructDecl" ||
           item.kind === "EnumDecl" ||
           item.kind === "TraitDecl") &&
@@ -1641,11 +1652,13 @@ export class LspServer {
       kind:
         entry.kind === "fn"
           ? CompletionItemKind.Function
-          : entry.kind === "struct"
-            ? CompletionItemKind.Struct
-            : entry.kind === "enum"
-              ? CompletionItemKind.Enum
-              : CompletionItemKind.Interface,
+          : entry.kind === "const"
+            ? CompletionItemKind.Constant
+            : entry.kind === "struct"
+              ? CompletionItemKind.Struct
+              : entry.kind === "enum"
+                ? CompletionItemKind.Enum
+                : CompletionItemKind.Interface,
       ...(entry.detail !== undefined ? { detail: entry.detail } : {}),
     }));
   }
@@ -2001,6 +2014,7 @@ export class LspServer {
           modules: checked.modules,
           functions: checked.check.functions,
           overloads: checked.check.overloads,
+          consts: checked.check.consts,
           ctx: checked.check.ctx,
         },
       };
@@ -2708,7 +2722,7 @@ function listRhoFiles(dir: string): string[] {
 /** One parsed pub export of a project file, as completions name it. */
 interface ExportEntry {
   name: string;
-  kind: "fn" | "struct" | "enum" | "trait";
+  kind: "fn" | "const" | "struct" | "enum" | "trait";
   detail?: string;
 }
 
@@ -2732,7 +2746,7 @@ interface ParsedFile {
 }
 
 const symbolKindOfDecl = (kind: string): number =>
-  kind === "fn" ? SymbolKind.Function : kind === "struct" ? SymbolKind.Struct : kind === "enum" ? SymbolKind.Enum : SymbolKind.Interface;
+  kind === "fn" ? SymbolKind.Function : kind === "const" ? SymbolKind.Constant : kind === "struct" ? SymbolKind.Struct : kind === "enum" ? SymbolKind.Enum : SymbolKind.Interface;
 
 function parseFileSurface(source: string): ParsedFile {
   const parsed: ParsedFile = { source, exports: [], symbols: [] };
@@ -2745,6 +2759,7 @@ function parseFileSurface(source: string): ParsedFile {
   for (const item of module.items) {
     if (
       item.kind !== "FnDecl" &&
+      item.kind !== "ConstDecl" &&
       item.kind !== "StructDecl" &&
       item.kind !== "EnumDecl" &&
       item.kind !== "TraitDecl"
@@ -2754,21 +2769,25 @@ function parseFileSurface(source: string): ParsedFile {
     const kind: ExportEntry["kind"] =
       item.kind === "FnDecl"
         ? "fn"
-        : item.kind === "StructDecl"
-          ? "struct"
-          : item.kind === "EnumDecl"
-            ? "enum"
-            : "trait";
+        : item.kind === "ConstDecl"
+          ? "const"
+          : item.kind === "StructDecl"
+            ? "struct"
+            : item.kind === "EnumDecl"
+              ? "enum"
+              : "trait";
     parsed.symbols.push({ name: item.name, kind: symbolKindOfDecl(kind), span: item.nameSpan });
     if (!item.isPub || item.name === "<error>") continue;
     const sig =
       item.kind === "FnDecl"
         ? formatFnSignature(item)
-        : item.kind === "StructDecl"
-          ? formatStructDecl(item)
-          : item.kind === "EnumDecl"
-            ? formatEnumDecl(item)
-            : formatTraitDecl(item);
+        : item.kind === "ConstDecl"
+          ? constDeclSignature(item, source)
+          : item.kind === "StructDecl"
+            ? formatStructDecl(item)
+            : item.kind === "EnumDecl"
+              ? formatEnumDecl(item)
+              : formatTraitDecl(item);
     parsed.exports.push({
       name: item.name,
       kind,
@@ -2872,13 +2891,14 @@ function projectIndexFiles(filePath: string): string[] {
   return files;
 }
 
-/** Whether `source` pub-declares `name` (a fn, struct, enum or trait). */
+/** Whether `source` pub-declares `name` (a fn, const, struct, enum or trait). */
 function fileExportsName(source: string, name: string): boolean {
   try {
     const module = parse(source).module;
     for (const item of module.items) {
       if (
         (item.kind === "FnDecl" ||
+          item.kind === "ConstDecl" ||
           item.kind === "StructDecl" ||
           item.kind === "EnumDecl" ||
           item.kind === "TraitDecl") &&

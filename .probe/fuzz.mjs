@@ -494,9 +494,21 @@ function genCaptureProgram(r) {
 function genStringProgram(r) {
   let main = `fn main() -> i32 {\n  let mut x0 = 0;\n`;
   // A char local declared up front: the interpolation shapes may embed it.
-  main += `  let ch = '${r.pick(["q", "A", "z", "\\n", "\\'", "\\t"])}';\n`;
+  // C0 controls ride the pool at a low rate — raw bytes and the `\0`
+  // spelling alike — so the formatter's control-char law (the printer
+  // spells them, the AST never changes) is fuzzed on every run.
+  const ch = r.chance(0.1)
+    ? String.fromCharCode(r.pick([0, 1, 7, 11, 12, 27]))
+    : r.pick(["q", "A", "z", "\\n", "\\'", "\\t", "\\0"]);
+  main += `  let ch = '${ch}';\n`;
   main += `  x0 += ch as i32 % 7;\n`;
-  main += `  let mut s = ${JSON.stringify(r.pick(["a", "", "seed"]))};\n`;
+  let seedLit = JSON.stringify(r.pick(["a", "", "seed"]));
+  if (r.chance(0.1)) {
+    // A raw C0 byte in the written source: the printer must spell it and
+    // the formatted text must re-parse to the same value.
+    seedLit = `"s${String.fromCharCode(r.pick([0, 7, 11, 12, 27]))}d"`;
+  }
+  main += `  let mut s = ${seedLit};\n`;
   const iters = r.int(3, 12);
   const piece = r.pick(["x", "y", "bc", "${i}"]);
   main += `  let mut i = 0;\n  while i < ${iters} {\n`;
@@ -536,14 +548,30 @@ function genStringProgram(r) {
 /** Char literals and escapes: comparisons, arithmetic, escapes, astral planes. */
 function genCharProgram(r) {
   let main = `fn main() -> i32 {\n  let mut x0 = 0;\n`;
-  const esc = r.pick(["q", "A", "z", "0", " ", "\\n", "\\'", "\\t", "\\\\", "\u{1D54F}", "\u{7f}"]);
+  // C0 controls ride the escape pool at a low rate — raw bytes and the
+  // `\0` spelling alike — fuzzing the printer's control-char law: the
+  // spelling may change under `rho fmt`, the AST and the values may not.
+  const esc = r.chance(0.12)
+    ? String.fromCharCode(r.pick([0, 1, 7, 11, 12, 27]))
+    : r.pick(["q", "A", "z", "0", " ", "\\n", "\\'", "\\t", "\\\\", "\\0", "\u{1D54F}", "\u{7f}"]);
   main += `  let c = '${esc}';\n`;
   // A second char local, for the interpolation shape below.
   main += `  let ch = '${r.pick(["m", "K", "w"])}';\n`;
   main += `  x0 += c as i32 % 64;\n`;
   if (r.chance(0.6)) main += `  if c == '${esc}' {\n    x0 += 1;\n  }\n`;
   if (r.chance(0.6)) main += `  if c ${r.pick(["<", "!="])} '${r.pick(["q", "A", "z", "\\n"])}' {\n    x0 += 2;\n  }\n`;
-  if (r.chance(0.5)) main += `  for c in "${r.pick(["ab", "x", "a\u{1D54F}b"])}" {\n    x0 += c as i32 / 32;\n  }\n`;
+  // A one-line-written if (the single-line preservation law): flat in,
+  // flat out when it fits the width; the AST-equality and fmt∘fmt
+  // oracles pin both directions.
+  if (r.chance(0.3)) {
+    main += `  if ch == 'm' { x0 += 3; } else { x0 += 4; }\n`;
+  }
+  if (r.chance(0.5)) {
+    const walk = r.chance(0.1)
+      ? `a${String.fromCharCode(r.pick([7, 11, 12]))}b`
+      : r.pick(["ab", "x", "a\u{1D54F}b"]);
+    main += `  for c in "${walk}" {\n    x0 += c as i32 / 32;\n  }\n`;
+  }
   if (r.chance(0.4)) main += `  let t = "ch=\${ch}";\n  x0 += t.len();\n`;
   main += `  return x0 % 4096;\n}\n`;
   return sprinkleComment(r, main);
@@ -3069,6 +3097,8 @@ const SURFACE_CHECKS = [
   ["char as string", (s) => /\bas string\b/.test(s)],
   ["string += char", (s) => /\+=\s*c\d+\s*;/.test(s)],
   ["math::pi/e", (s) => /math::(?:pi|e)\(\)/.test(s)],
+  ["raw C0 in a literal", (s) => /[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(s)],
+  ["one-line-written if", (s) => /\{\s*[^{}\n]*\s*\}\s*else\s*\{/.test(s)],
 ];
 function runEmitRate(n) {
   const genHits = new Map(SURFACE_CHECKS.map(([name]) => [name, 0]));

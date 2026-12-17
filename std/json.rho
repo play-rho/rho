@@ -1,55 +1,55 @@
-// json — a JSON parser, serializer and structural equality, written in rho.
-//
-// VALUES. A document parses into `Json`: Null, Bool, Int, Float, Str,
-// Arr or Obj. Object keys are raw UTF-8 held as `Bytes`; members are kept
-// sorted by key bytes, so serialization is canonical, and a duplicate key
-// keeps the first position with the last value.
-//
-// NUMBER LAW. Numbers without '.' or 'e' that fit i64 parse exactly as
-// `Json::Int`; every other number parses as `Json::Float`, the nearest f64,
-// computed by an exact decimal-to-binary conversion (a small bignum on
-// 30-bit limbs), so 0.1, 1e300 and 1e-323 all parse bit-exactly — the same
-// correctly-rounded result JavaScript's JSON.parse produces. Integers
-// beyond i64 become floats, and exponents beyond f64's range round the way
-// IEEE rounding would: 1e400 parses to infinity, 1e-400 to zero.
-//
-// SERIALIZATION LAW. The output is compact canonical JSON. Floats are
-// printed as the shortest decimal (no exponent notation) that parses back
-// to the identical double; the form is a fixed point:
-// serialize(parse(text)) reparses to an equal value, and
-// serialize(parse(serialize(v))) == serialize(v). Non-finite floats
-// serialize as 1e999 / -1e999 so they too round-trip.
-//
-// EQUALITY. `equal` is structural. `Json::Int(n)` and `Json::Float(x)`
-// compare numerically (x == n as f64), which is what the round-trip law
-// needs when an integral float serializes without a decimal point.
-//
-// GRAMMAR. Whitespace is allowed between every pair of tokens, exactly
-// where RFC 8259 allows it: `{ "a" : [ 1 , 2 ] , "b" : { "c" : null } }`
-// parses like its compact spelling. String escapes decode \uXXXX surrogate
-// pairs to one astral scalar (UTF-8, four bytes); lone surrogates are
-// rejected; raw bytes >= 0x20 pass through unvalidated (the document is
-// expected to be valid UTF-8 already).
-//
-// ERRORS. Malformed input never traps: `parse` returns
-// `Result[Json, JsonErr]` with a message and the byte offset of the
-// offending byte.
-//
-// DEPTH. Parsing, serialization, equality and depth walk explicit stacks,
-// so document depth is bounded by memory, not by the wasm call stack
-// (a recursive shape overflowed near 400 levels; these parse 600-deep
-// documents).
-//
-// LANGUAGE-DRIVEN CHOICES. rho strings are opaque (no char access, no
-// constructor from bytes), so documents and string values are `Bytes`, not
-// `string`; Bytes cannot be Map keys and strings cannot be ordered, so
-// objects are a key-sorted `Array[Member]` rather than a `Map[string, Json]`.
-//
-// Deterministic behavior: every function is a pure function of its input;
-// the same bytes always yield the same value, error, or output; no input
-// traps, and every run is leak-free (the test drivers end at zero live
-// objects).
 // version: 1.0.0
+/// json — a JSON parser, serializer and structural equality, written in rho.
+///
+/// VALUES. A document parses into `Json`: Null, Bool, Int, Float, Str,
+/// Arr or Obj. Object keys are raw UTF-8 held as `Bytes`; members are kept
+/// sorted by key bytes, so serialization is canonical, and a duplicate key
+/// keeps the first position with the last value.
+///
+/// NUMBER LAW. Numbers without '.' or 'e' that fit i64 parse exactly as
+/// `Json::Int`; every other number parses as `Json::Float`, the nearest f64,
+/// computed by an exact decimal-to-binary conversion (a small bignum on
+/// 30-bit limbs), so 0.1, 1e300 and 1e-323 all parse bit-exactly — the same
+/// correctly-rounded result JavaScript's JSON.parse produces. Integers
+/// beyond i64 become floats, and exponents beyond f64's range round the way
+/// IEEE rounding would: 1e400 parses to infinity, 1e-400 to zero.
+///
+/// SERIALIZATION LAW. The output is compact canonical JSON. Floats are
+/// printed as the shortest decimal (no exponent notation) that parses back
+/// to the identical double; the form is a fixed point:
+/// serialize(parse(text)) reparses to an equal value, and
+/// serialize(parse(serialize(v))) == serialize(v). Non-finite floats
+/// serialize as 1e999 / -1e999 so they too round-trip.
+///
+/// EQUALITY. `equal` is structural. `Json::Int(n)` and `Json::Float(x)`
+/// compare numerically (x == n as f64), which is what the round-trip law
+/// needs when an integral float serializes without a decimal point.
+///
+/// GRAMMAR. Whitespace is allowed between every pair of tokens, exactly
+/// where RFC 8259 allows it: `{ "a" : [ 1 , 2 ] , "b" : { "c" : null } }`
+/// parses like its compact spelling. String escapes decode \uXXXX surrogate
+/// pairs to one astral scalar (UTF-8, four bytes); lone surrogates are
+/// rejected; raw bytes >= 0x20 pass through unvalidated (the document is
+/// expected to be valid UTF-8 already).
+///
+/// ERRORS. Malformed input never traps: `parse` returns
+/// `Result[Json, JsonErr]` with a message and the byte offset of the
+/// offending byte.
+///
+/// DEPTH. Parsing, serialization, equality and depth walk explicit stacks,
+/// so document depth is bounded by memory, not by the wasm call stack
+/// (a recursive shape overflowed near 400 levels; these parse 600-deep
+/// documents).
+///
+/// LANGUAGE-DRIVEN CHOICES. rho strings are opaque (no char access, no
+/// constructor from bytes), so documents and string values are `Bytes`, not
+/// `string`; Bytes cannot be Map keys and strings cannot be ordered, so
+/// objects are a key-sorted `Array[Member]` rather than a `Map[string, Json]`.
+///
+/// Deterministic behavior: every function is a pure function of its input;
+/// the same bytes always yield the same value, error, or output; no input
+/// traps, and every run is leak-free (the test drivers end at zero live
+/// objects).
 
 import "bytesio.rho";
 import "text.rho";
@@ -106,7 +106,11 @@ pub fn errPos(e: JErr) -> i32 {
 // ------------------------------------------------------------ primitives --
 
 // The one-byte look-ahead is std/bytesio::peek (byte at i, -1 out of
-// range); the digit tests are std/text's i32 predicates. hexVal stays
+// range); the digit/whitespace tests are std/text's char predicates, and
+// this scanner walks BYTES, so every predicate call converts its peeked
+// byte with `as byte as char` — the Latin-1 law puts each byte on its own
+// code point and EOF (-1) lands on U+00FF, which no accepted set contains.
+// hexVal stays
 // local ON PURPOSE: its contract differs from std/hex::digitVal — every
 // caller has already passed an isAsciiHex check, so hexVal has no
 // not-a-digit answer (a non-digit would fall into the last arm and
@@ -127,7 +131,7 @@ fn hexVal(c: i32) -> i32 {
 fn skipWs(b: Bytes, pos: i32) -> i32 {
   let mut p = pos;
   let mut c = bytesio::peek(b, p);
-  while text::isAsciiWhitespace(c) {
+  while text::isAsciiWhitespace(c as byte as char) {
     p += 1;
     c = bytesio::peek(b, p);
   }
@@ -207,6 +211,32 @@ pub fn bytesEqual(a: Bytes, b: Bytes) -> bool {
 // ---------------------------------------------------------------- parser --
 
 /// Parse a complete JSON document: one value plus optional whitespace.
+///
+/// # Example
+///
+/// ```rho
+/// // expect-print: {"a":1,"b":2,"n":2}
+/// import "std/json";
+/// import "std/text";
+///
+/// fn text(b: Bytes) -> string {
+///   if let Option::Some(s) = string::from_bytes(b) {
+///     s
+///   } else {
+///     "?"
+///   }
+/// }
+///
+/// fn main() -> Result[i32, string] {
+///   // The members went in b, a, n; they come out sorted by key bytes,
+///   // so serialization is canonical — and n's 2.0 prints as 2, an
+///   // integral float needs no decimal point to round-trip.
+///   let doc: json::Json = json::parse("{\"b\":2,\"a\":1,\"n\":2.0}".intoBytes())
+///     .mapErr(fn(e: json::JErr) -> string { e.msg })?;
+///   println(text(json::serialize(doc)));
+///   Result::Ok(0)
+/// }
+/// ```
 pub fn parse(text: Bytes) -> Result[Json, JErr] {
   let start = skipWs(text, 0);
   let p = parseValue(text, start)?;
@@ -325,7 +355,7 @@ fn parseValue(b: Bytes, pos: i32) -> Result[Parsed, JErr] {
           v = p.val;
           i = p.pos;
           wantValue = false;
-        } else if c == 0x2D || text::isAsciiDigit(c) {
+        } else if c == 0x2D || text::isAsciiDigit(c as byte as char) {
           let p = parseNumber(b, i)?;
           v = p.val;
           i = p.pos;
@@ -541,7 +571,7 @@ fn hex4(b: Bytes, i: i32) -> i32 {
   let mut k = 0;
   while k < 4 {
     let c = bytesio::peek(b, i + k);
-    if !text::isAsciiHex(c) {
+    if !text::isAsciiHex(c as byte as char) {
       return -1;
     }
     v = v * 16 + hexVal(c);
@@ -599,17 +629,17 @@ fn parseNumber(b: Bytes, pos: i32) -> Result[Parsed, JErr] {
     i += 1;
   }
   let c0 = bytesio::peek(b, i);
-  if !text::isAsciiDigit(c0) {
+  if !text::isAsciiDigit(c0 as byte as char) {
     return Result::Err(JErr { msg: "expected a digit in number", pos: i });
   }
   if c0 == 0x30 {
     let n1 = bytesio::peek(b, i + 1);
-    if text::isAsciiDigit(n1) {
+    if text::isAsciiDigit(n1 as byte as char) {
       return Result::Err(JErr { msg: "leading zero in number", pos: i + 1 });
     }
     i += 1;
   } else {
-    while text::isAsciiDigit(bytesio::peek(b, i)) {
+    while text::isAsciiDigit(bytesio::peek(b, i) as byte as char) {
       i += 1;
     }
   }
@@ -617,10 +647,10 @@ fn parseNumber(b: Bytes, pos: i32) -> Result[Parsed, JErr] {
   if bytesio::peek(b, i) == 0x2E {
     isFloat = true;
     i += 1;
-    if !text::isAsciiDigit(bytesio::peek(b, i)) {
+    if !text::isAsciiDigit(bytesio::peek(b, i) as byte as char) {
       return Result::Err(JErr { msg: "expected a digit after '.'", pos: i });
     }
-    while text::isAsciiDigit(bytesio::peek(b, i)) {
+    while text::isAsciiDigit(bytesio::peek(b, i) as byte as char) {
       i += 1;
     }
   }
@@ -639,11 +669,11 @@ fn parseNumber(b: Bytes, pos: i32) -> Result[Parsed, JErr] {
         i += 1;
       }
     }
-    if !text::isAsciiDigit(bytesio::peek(b, i)) {
+    if !text::isAsciiDigit(bytesio::peek(b, i) as byte as char) {
       return Result::Err(JErr { msg: "expected a digit in exponent", pos: i });
     }
     let mut e: i64 = 0;
-    while text::isAsciiDigit(bytesio::peek(b, i)) {
+    while text::isAsciiDigit(bytesio::peek(b, i) as byte as char) {
       e = e * 10 + (bytesio::peek(b, i) - 0x30) as i64;
       if e > 1000000 {
         e = 1000000; // saturate: beyond every exponent this format keeps
@@ -1764,6 +1794,22 @@ struct EqTask {
 /// Structural equality, driven by an explicit worklist so document depth
 /// cannot overflow the call stack. Int and Float compare numerically,
 /// which the round-trip law needs.
+///
+/// # Example
+///
+/// ```rho
+/// // expect-print: true
+/// import "std/json";
+///
+/// fn main() -> i32 {
+///   // Equality is structural, and the Int/Float case compares
+///   // numerically: the two spellings of three are one value — what the
+///   // round-trip law needs when an integral float serializes without a
+///   // decimal point.
+///   println(json::equal(json::Json::Int(3), json::Json::Float(3.0)));
+///   0
+/// }
+/// ```
 pub fn equal(a: Json, b: Json) -> bool {
   let mut work: Array[EqTask] = Array.new();
   work.push(EqTask { x: a, y: b });
@@ -2012,6 +2058,30 @@ pub fn asBool(v: Json) -> Option[bool] {
 }
 
 /// The payload of `Json::Int`, None for every other variant.
+///
+/// # Example
+///
+/// ```rho
+/// // expect-print: exact: true, nearest: false
+/// import "std/json";
+///
+/// fn main() -> Result[i32, string] {
+///   let doc: json::Json = json::parse("[22, 21.5]".intoBytes())
+///     .mapErr(fn(e: json::JErr) -> string { e.msg })?;
+///   let mut exact = false;
+///   let mut nearest = false;
+///   if let Option::Some(v) = json::at(doc, 0) {
+///     exact = json::asInt(v).isSome();
+///   }
+///   if let Option::Some(v) = json::at(doc, 1) {
+///     nearest = json::asInt(v).isSome();
+///   }
+///   // 22 carries no '.' or 'e' and fits an i64: an exact Int, asInt
+///   // answers Some. 21.5 is the nearest f64; asInt answers None.
+///   println("exact: ${exact}, nearest: ${nearest}");
+///   Result::Ok(0)
+/// }
+/// ```
 pub fn asInt(v: Json) -> Option[i64] {
   match v {
     Json::Int(n) => Option::Some(n),

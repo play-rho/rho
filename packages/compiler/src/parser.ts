@@ -25,6 +25,7 @@ import {
   ImportDecl,
   IntLitExpr,
   InterpPart,
+  LoopStmt,
   ArrayLitExpr,
   MapLitEntry,
   MapLitExpr,
@@ -34,6 +35,7 @@ import {
   LetStmt,
   MatchArm,
   MatchExpr,
+  ConstDecl,
   Module,
   OrPat,
   Param,
@@ -120,6 +122,7 @@ const ITEM_START_TOKENS: ReadonlySet<TokenKind> = new Set([
   "Enum",
   "Pub",
   "Import",
+  "Const",
   "Trait",
   "Impl",
   "Extern",
@@ -128,6 +131,7 @@ const ITEM_START_TOKENS: ReadonlySet<TokenKind> = new Set([
 const STMT_START_TOKENS: ReadonlySet<TokenKind> = new Set([
   "Let",
   "While",
+  "Loop",
   "For",
   "Return",
   "Break",
@@ -456,6 +460,9 @@ class Parser {
     if (kind === "Import" && !isPub) {
       return this.parseImportDecl();
     }
+    if (kind === "Const") {
+      return this.parseConstDecl(isPub, startTok.span);
+    }
     if (kind === "Extern") {
       // An extern is an import, never an export: `pub` has no meaning on it
       // (an import's externs are used qualified, like its functions). The
@@ -471,11 +478,42 @@ class Parser {
 
     const got = this.peek();
     this.error(
-      `expected top-level item ('fn', 'struct', 'enum', 'trait', 'impl', 'import', or 'extern'), found ${this.tokenDesc(got)}`,
+      `expected top-level item ('fn', 'struct', 'enum', 'trait', 'impl', 'import', 'const', or 'extern'), found ${this.tokenDesc(got)}`,
       got.span,
     );
     this.synchronizeItem();
     return undefined;
+  }
+
+  /**
+   * `const NAME: T = EXPR;` — a top-level constant. The annotation is part of
+   * the grammar (a constant has no inference: the type is the contract every
+   * use site sees), the initializer is one expression the checker confines to
+   * a scalar literal, and the semicolon is required. Inside a block `const`
+   * never appears: `Const` rides the item-start tokens, so a stray one reads
+   * as a missing `}` exactly like a stray `fn` — the block recovery takes it
+   * without swallowing the rest of the file.
+   */
+  private parseConstDecl(isPub: boolean, startSpan: Span): ConstDecl {
+    this.advance(); // 'const'
+    const nameTok = this.expect("Ident", "constant name after 'const'");
+    const name = nameTok?.text ?? "<error>";
+    const nameSpan = nameTok?.span ?? this.prev().span;
+    this.expect("Colon", "':' and a type after the constant's name — a constant must declare its type: 'const NAME: T = value;'");
+    const type = this.parseTypeExpr();
+    this.expect("Eq", "'=' and a literal initializer");
+    const init = this.parseExpr(true);
+    const semi = this.expect("Semi", "';' after the constant's initializer");
+    const end = semi ? semi.span : init.span;
+    return {
+      kind: "ConstDecl",
+      isPub,
+      name,
+      nameSpan,
+      type,
+      init,
+      span: mergeSpans(startSpan, end),
+    };
   }
 
   /**
@@ -1121,24 +1159,29 @@ class Parser {
         stmts.push(this.parseLetStmt());
         continue;
       }
-      // A loop label in front of the keyword: `outer: while ...` or
-      // `outer: for ...`. The label is a plain identifier plus `:` — rho has
-      // no lifetime quotes, so no sigil is needed and `break outer;` names it.
+      // A loop label in front of the keyword: `outer: while ...`,
+      // `outer: loop ...` or `outer: for ...`. The label is a plain identifier
+      // plus `:` — rho has no lifetime quotes, so no sigil is needed and
+      // `break outer;` names it.
       if (this.at("Ident") && this.peek(1).kind === "Colon") {
         const afterColon = this.peek(2).kind;
-        if (afterColon === "While" || afterColon === "For") {
+        if (afterColon === "While" || afterColon === "Loop" || afterColon === "For") {
           const labelTok = this.advance();
           this.advance(); // ':'
           const label = { name: labelTok.text, nameSpan: labelTok.span };
           stmts.push(
-            afterColon === "While" ? this.parseWhileStmt(label) : this.parseForStmt(label),
+            afterColon === "While"
+              ? this.parseWhileStmt(label)
+              : afterColon === "Loop"
+                ? this.parseLoopStmt(label)
+                : this.parseForStmt(label),
           );
           continue;
         }
         // `x:` followed by anything else is not a label; report the label rule
         // rather than a bare unexpected-token error.
         this.error(
-          "a label must be followed by 'while' or 'for'; labels name loops for 'break' and 'continue'",
+          "a label must be followed by 'while', 'loop' or 'for'; labels name loops for 'break' and 'continue'",
           this.peek(1).span,
         );
         // Recover by dropping the `ident :` pair and continuing.
@@ -1148,6 +1191,30 @@ class Parser {
       }
       if (this.at("While")) {
         stmts.push(this.parseWhileStmt());
+        continue;
+      }
+      // `loop` followed by `:` is a label written on the wrong side, or a
+      // label NAMED loop — labels are identifiers and `loop` is a keyword.
+      // One honest message; a following `while`/`for` takes over unlabeled.
+      if (this.at("Loop") && this.peek(1).kind === "Colon") {
+        this.error(
+          "a label goes before the loop keyword ('name: loop { ... }'), and a label cannot be named 'loop' — labels are identifiers and 'loop' is a keyword",
+          this.peek(1).span,
+        );
+        this.advance(); // 'loop'
+        this.advance(); // ':'
+        if (this.at("While")) {
+          stmts.push(this.parseWhileStmt());
+          continue;
+        }
+        if (this.at("For")) {
+          stmts.push(this.parseForStmt());
+          continue;
+        }
+        continue;
+      }
+      if (this.at("Loop")) {
+        stmts.push(this.parseLoopStmt());
         continue;
       }
       if (this.at("For")) {
@@ -1468,6 +1535,26 @@ class Parser {
   }
 
   /**
+   * `loop { BODY }` — the divergence loop: no condition, exits only through
+   * `break` or `return`. The label form `outer: loop { ... }` targets it from
+   * nested loops exactly like a labeled `while`.
+   */
+  private parseLoopStmt(label?: { name: string; nameSpan: Span }): LoopStmt {
+    const start = this.advance().span; // 'loop'
+    const body = this.parseBlockExpr();
+    const stmt: LoopStmt = {
+      kind: "LoopStmt",
+      body,
+      span: mergeSpans(start, body.span),
+    };
+    if (label !== undefined) {
+      stmt.label = label.name;
+      stmt.labelSpan = label.nameSpan;
+    }
+    return stmt;
+  }
+
+  /**
    * `for NAME in ITERABLE { BODY }` — or with the element's index bound
    * alongside it, `for I, NAME in ITERABLE { BODY }` (collection iterables
    * only; the checker rejects the index form on ranges). ITERABLE is either a
@@ -1586,7 +1673,10 @@ class Parser {
       label = labelTok.text;
       labelSpan = labelTok.span;
     }
-    const semi = this.expect("Semi", "';' after break");
+    const semi = this.expect(
+      "Semi",
+      "';' after 'break' — a 'break' exits without a value; 'return EXPR' hands one out",
+    );
     const stmt: BreakStmt = { kind: "BreakStmt", span: mergeSpans(start, semi?.span ?? start) };
     if (label !== undefined && labelSpan !== undefined) {
       stmt.label = label;
@@ -2182,6 +2272,18 @@ class Parser {
       case "Match":
         return this.parseMatchExpr();
 
+      case "Loop":
+        // `loop` is a statement, not an expression: it produces no value
+        // (this slice has no `break value` form), so it cannot sit in an
+        // expression position. The message names the loop-exit spellings.
+        this.error(
+          "'loop' is a statement, not an expression — a loop produces no value; run it in statement position and leave it with 'break' or 'return'",
+          tok.span,
+        );
+        this.advance();
+        if (this.at("LBrace")) this.parseBlockExpr();
+        return { kind: "ErrorExpr", span: tok.span };
+
       case "Fn":
         // In expression position `fn` only starts a closure: `fn(x: i32) -> i32 { ... }`.
         if (this.atClosureStart()) {
@@ -2363,7 +2465,7 @@ class Parser {
       if (kind === "Colon") {
         const prev = this.tokens[i - 1]!.kind;
         const next = this.tokens[i + 1]?.kind;
-        if (prev === "Ident" && (next === "While" || next === "For")) return false;
+        if (prev === "Ident" && (next === "While" || next === "Loop" || next === "For")) return false;
         return true;
       }
       if (
@@ -2372,6 +2474,7 @@ class Parser {
         kind === "Break" ||
         kind === "Continue" ||
         kind === "While" ||
+        kind === "Loop" ||
         kind === "For" ||
         kind === "If" ||
         kind === "Match" ||
@@ -2567,12 +2670,46 @@ class Parser {
         // A body starting with '{' is a block arm; parsing it through the
         // binary-expression loop would glue a following `- literal` arm pattern
         // onto it as a binary minus.
-        const body = this.at("LBrace") ? this.parseBlockExpr() : this.parseExpr(true);
+        let body: Expr;
+        let shorthandReturn = false;
+        if (this.at("LBrace")) {
+          body = this.parseBlockExpr();
+        } else if (this.at("Return")) {
+          // `pat => return [EXPR],` — the early-exit shorthand. `return` is a
+          // statement shape, not an expression, so the arm grammar accepts it
+          // directly and desugars into the exact block arm the explicit
+          // spelling produces: one ReturnStmt, no tail, nothing else. The
+          // checker and lowerer then see the ordinary diverging block arm and
+          // need no new rule; the shorthand flag only carries the spelling
+          // for the formatter (the same law as VariantPat's hasParens).
+          const retStart = this.advance().span;
+          let value: Expr | undefined;
+          if (!this.at("Comma") && !this.at("RBrace")) {
+            value = this.parseExpr(true);
+          }
+          const retEnd = this.prev().span;
+          const ret: ReturnStmt = {
+            kind: "ReturnStmt",
+            ...(value !== undefined ? { value } : {}),
+            span: mergeSpans(retStart, retEnd),
+          };
+          body = {
+            kind: "BlockExpr",
+            stmts: [ret],
+            span: mergeSpans(retStart, retEnd),
+          };
+          shorthandReturn = true;
+        } else {
+          body = this.parseExpr(true);
+        }
         const arm: MatchArm = {
           pattern,
           body,
           span: mergeSpans(pattern.span, body.span),
         };
+        if (shorthandReturn) {
+          arm.shorthandReturn = true;
+        }
         if (guard !== undefined) {
           arm.guard = guard;
         }

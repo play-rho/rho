@@ -126,7 +126,7 @@ describe("LSP label diagnostics: spans across didOpen", () => {
 
   it("a label not followed by a loop underlines the colon where the loop should be", () => {
     const source = "fn main() -> i32 {\n  x: i32;\n  0\n}";
-    const diag = publishOne(h, source, "must be followed by 'while' or 'for'");
+    const diag = publishOne(h, source, "must be followed by 'while', 'loop' or 'for'");
     // The parser's span sits on the ':' — the position where `while` or
     // `for` was expected after the label.
     assert.equal(rangeText(source, diag), ":");

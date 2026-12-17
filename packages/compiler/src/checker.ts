@@ -18,6 +18,8 @@ import {
   CastExpr,
   CharLitExpr,
   ClosureExpr,
+  ConstDecl,
+  LoopStmt,
   ContinueStmt,
   DynTypeExpr,
   DestructureElem,
@@ -403,6 +405,10 @@ export interface CheckResult {
   fnOrder: string[];
   /** Map from mangled function name to its FnDecl AST node. */
   fnDecls: Map<string, FnDecl>;
+  /** Top-level constants by merged name (`module::NAME` for imported files). */
+  consts: Map<string, ConstDef>;
+  /** IdentExpr sites resolved to a constant: the lowerer inlines the literal. */
+  constUses: Map<IdentExpr, ConstDef>;
   /** Resolved type of every checked expression node. */
   typeOf: Map<Expr, RhoType>;
   /** Declared type of every let binding. */
@@ -422,7 +428,7 @@ export interface CheckResult {
   /** Indexed reads `a[i]` resolved to their element-read shape, keyed by node. */
   indexSites: Map<IndexExpr, BuiltinCallInfo>;
   /** Labeled `break`/`continue` resolved to their target loop statement. */
-  labelTargets: Map<BreakStmt | ContinueStmt, WhileStmt | ForStmt>;
+  labelTargets: Map<BreakStmt | ContinueStmt, WhileStmt | LoopStmt | ForStmt>;
   /** The declared index binding of a `for i, v in items` header, when written. */
   forIndexNames: Map<ForStmt, string>;
   /** Resolved `?` try expression info. */
@@ -617,7 +623,7 @@ interface FnContext {
    * resolves to the nearest entry with that name; closures start a fresh
    * (empty) stack, so a label never reaches across a closure boundary.
    */
-  labels: { name: string; node: WhileStmt | ForStmt }[];
+  labels: { name: string; node: WhileStmt | LoopStmt | ForStmt }[];
 }
 
 /**
@@ -1700,6 +1706,21 @@ const INT_BIT_METHODS: ReadonlyMap<string, { op: IntBitOp; args: number }> = new
 
 
 /**
+ * One top-level constant: the merged (mangled) name, its resolved type and
+ * the initializer expression the checker confined to a scalar literal. The
+ * initializer is the SOURCE node (its spans address the declaring file), and
+ * every use site inlines a copy of it — the constant never reaches the wasm
+ * ABI, the data section or the declarations generator.
+ */
+export interface ConstDef {
+  name: string;
+  nameSpan: Span;
+  type: RhoType;
+  init: Expr;
+  isPub: boolean;
+}
+
+/**
  * The module qualifier of a merged-project name: `vector::Item` belongs to
  * module `vector`; every plain name (and every built-in Option/Result def)
  * belongs to the root file. Single-file programs have only the root.
@@ -1750,7 +1771,7 @@ class Checker {
    * they target, so the lowerer can place its flags and consumption checks
    * without re-resolving names.
    */
-  readonly labelTargets = new Map<BreakStmt | ContinueStmt, WhileStmt | ForStmt>();
+  readonly labelTargets = new Map<BreakStmt | ContinueStmt, WhileStmt | LoopStmt | ForStmt>();
   /** Declared i32 index binding of a `for i, v in items` header. */
   readonly forIndexNames = new Map<ForStmt, string>();
   readonly tryInfos = new Map<TryExpr, TryInfo>();
@@ -1780,6 +1801,20 @@ class Checker {
    * written callee name).
    */
   readonly overloadCalls = new Map<CallExpr, string>();
+  /**
+   * Top-level constants (`const NAME: T = LITERAL;`), keyed by the merged
+   * name — the root file's plain name, an imported module's `module::NAME`.
+   * A constant never reaches the wasm ABI: every use site inlines the
+   * initializer expression, so the table only serves name resolution, the
+   * type each site answers, and the LSP's hover/completions.
+   */
+  readonly consts = new Map<string, ConstDef>();
+  /**
+   * Use sites the checker resolved to a constant (keyed by the IdentExpr
+   * node): the lowerer rewrites each site into a copy of the initializer's
+   * literal, exactly as if the literal had been written there.
+   */
+  readonly constUses = new Map<IdentExpr, ConstDef>();
 
   /** Registered trait declarations. */
   private traits = new Map<string, TraitDecl>();
@@ -2155,7 +2190,7 @@ class Checker {
       this.error(
         `cannot capture 'self' in a closure inside a mut method: 'self' is the borrowed receiver and a struct capture moves its value into the closure — copy the fields the closure needs first (e.g. 'let snapshot = self.n;') and capture that`,
         span,
-        "E0217",
+        "E0218",
       );
       return;
     }
@@ -2318,7 +2353,7 @@ class Checker {
           this.error(
             `trait method '${method.name}' cannot declare 'mut self': trait requirements cannot spell receiver mutability — declare 'fn ${method.name}(self)' in the trait; a mutating method belongs to an inherent impl`,
             method.nameSpan,
-            "E0217",
+            "E0218",
           );
         }
       }
@@ -3510,13 +3545,13 @@ class Checker {
           this.error(
             `method '${method.name}' cannot declare 'mut self' on enum '${typeName(instance)}': an enum has no payload-write surface (no payload store exists in the IR) — match on '${typeName(instance)}' and rebuild the variant instead`,
             method.nameSpan,
-            "E0217",
+            "E0218",
           );
         } else if (isValueStruct(instance)) {
           this.error(
             `method '${method.name}' cannot declare 'mut self' on value struct '${typeName(instance)}': the borrowed-receiver convention rides the pointer ABI and a value struct is an inline group of scalars with no pointer — use an immutable method that returns a new value, or make '${typeName(instance)}' a plain (heap) struct`,
             method.nameSpan,
-            "E0217",
+            "E0218",
           );
         } else {
           sig.mutSelf = true;
@@ -4401,6 +4436,100 @@ class Checker {
   }
 
   /**
+   * Top-level constants: the merged names register, the annotations resolve,
+   * and each initializer is checked ONCE against its annotation under the
+   * scalar-literal law (E0217). Runs after the type and fn collections and
+   * before any body check, so every function body sees every constant. A
+   * constant collides with nothing else in the value namespace: functions,
+   * overload sets and other constants refuse a shared name (one name, one
+   * value answer at every site), while type names are a different namespace
+   * the value lookup never consults.
+   */
+  collectConsts(module: Module): void {
+    for (const item of module.items) {
+      if (item.kind !== "ConstDecl") continue;
+      const decl = item;
+      const prevModule = this.currentModule;
+      this.currentModule = moduleOfName(decl.name);
+      // The initializer's check needs a scope to resolve against; constants
+      // never reference bindings (the literal law below refuses anything but
+      // literals), so one empty scope suffices.
+      this.pushScope();
+      const type = this.resolveTypeExpr(decl.type);
+      const initType = this.checkExpr(decl.init, type);
+      // Literals ADAPT to their expected type, so a mismatched pair never
+      // errors inside checkExpr — the annotation is the contract, and this
+      // unify is the check that the initializer honors it.
+      if (initType.kind !== "error" && type.kind !== "error") {
+        this.unify(initType, type, decl.init.span, `constant '${decl.name}'`);
+      }
+      this.popScope();
+      this.currentModule = prevModule;
+
+      if (decl.name.startsWith("rho_")) {
+        this.error(`constant name '${decl.name}' is reserved`, decl.nameSpan, "E0217");
+        continue;
+      }
+      if (this.functions.has(decl.name) || this.genericFns.has(decl.name) || this.overloadSets.has(decl.name)) {
+        this.error(
+          `constant '${decl.name}' collides with a function of the same name — a name cannot be both a constant and a function, since every use site must resolve to one value`,
+          decl.nameSpan,
+          "E0217",
+        );
+        continue;
+      }
+      if (this.consts.has(decl.name)) {
+        this.error(`constant '${decl.name}' is already defined`, decl.nameSpan, "E0217");
+        continue;
+      }
+      if (this.constInitShape(decl.init)) {
+        // The literal's type answers through the ordinary check; error-typed
+        // declarations still register (their sites poison themselves), so
+        // one broken initializer reports once and nothing cascades.
+        this.consts.set(decl.name, {
+          name: decl.name,
+          nameSpan: decl.nameSpan,
+          type,
+          init: decl.init,
+          isPub: decl.isPub,
+        });
+      } else {
+        this.error(
+          `constant initializer must be a literal — a number, bool, char or string literal, or a number with a leading '-' (E0217); a constant is inlined at every use site, so a computed value needs a zero-arg function or a local binding`,
+          decl.init.span,
+          "E0217",
+        );
+      }
+    }
+  }
+
+  /**
+   * The E0216 initializer law's shape test: a scalar literal — int, float,
+   * bool, char or string — or a leading `-` over an int or float literal.
+   * This is the same compile-time-value notion the fixed-array index law
+   * evaluates (E0215's literal-only rule): the lowering copies the expression
+   * to the use site, so only forms that lower to a constant, effect-free
+   * value sequence qualify.
+   */
+  private constInitShape(init: Expr): boolean {
+    switch (init.kind) {
+      case "IntLitExpr":
+      case "FloatLitExpr":
+      case "BoolLitExpr":
+      case "CharLitExpr":
+      case "StringLitExpr":
+        return true;
+      case "UnaryExpr":
+        return (
+          init.op === "-" &&
+          (init.operand.kind === "IntLitExpr" || init.operand.kind === "FloatLitExpr")
+        );
+      default:
+        return false;
+    }
+  }
+
+  /**
    * Whether an impl block targets a user-generic type in the parameterized
    * form. Inherent impls of a generic type always are (`impl Pair[T]`, and an
    * `impl Pair[i32]` is the mis-parameterized case this reports); a trait impl
@@ -4474,14 +4603,14 @@ class Checker {
             this.error(
               `method '${method.name}' cannot declare 'mut self': an operator impl keeps the operator laws' by-value 'self' — implement '${method.name}' with the plain 'self' the operator dispatcher forwards`,
               method.nameSpan,
-              "E0217",
+              "E0218",
             );
             continue;
           }
           this.error(
             `method '${method.name}' cannot declare 'mut self' in a trait impl: trait requirements cannot spell receiver mutability — declare 'fn ${method.name}(self)' in the impl, or move the mutating method into an inherent 'impl ${baseName}[T]'`,
             method.nameSpan,
-            "E0217",
+            "E0218",
           );
           continue;
         }
@@ -4489,7 +4618,7 @@ class Checker {
           this.error(
             `method '${method.name}' cannot declare 'mut self' on enum '${baseName}': an enum has no payload-write surface (no payload store exists in the IR) — match on '${baseName}' and rebuild the variant instead`,
             method.nameSpan,
-            "E0217",
+            "E0218",
           );
           continue;
         }
@@ -4646,7 +4775,7 @@ class Checker {
           this.error(
             `method '${method.name}' cannot declare 'mut self' in an impl of operator trait '${traitDecl.name}': the operator laws pin by-value 'self' (the dispatcher owns the operands it forwards) — implement '${method.name}' with the plain 'self'`,
             method.nameSpan,
-            "E0217",
+            "E0218",
           );
           continue;
         }
@@ -4654,7 +4783,7 @@ class Checker {
           this.error(
             `method '${method.name}' cannot declare 'mut self' in a trait impl: trait requirements cannot spell receiver mutability (and the dyn path's by-value payload forwarding has no borrowed slot) — declare 'fn ${method.name}(self)' in the impl, or move the mutating method into an inherent 'impl ${tName}'`,
             method.nameSpan,
-            "E0217",
+            "E0218",
           );
           continue;
         }
@@ -4662,7 +4791,7 @@ class Checker {
           this.error(
             `method '${method.name}' cannot declare 'mut self' on enum '${tName}': an enum has no payload-write surface (no payload store exists in the IR) — match on '${tName}' and rebuild the variant instead`,
             method.nameSpan,
-            "E0217",
+            "E0218",
           );
           continue;
         }
@@ -4670,7 +4799,7 @@ class Checker {
           this.error(
             `method '${method.name}' cannot declare 'mut self' on value struct '${tName}': the borrowed-receiver convention rides the pointer ABI and a value struct is an inline group of scalars with no pointer — use an immutable method that returns a new value, or make '${tName}' a plain (heap) struct`,
             method.nameSpan,
-            "E0217",
+            "E0218",
           );
           continue;
         }
@@ -5110,6 +5239,15 @@ class Checker {
           : this.ctx.getOrCreateOption(this.ctx.i32);
       this.enumCtors.set(expr, { def: optType.def, variantIndex: 1, payloadTypes: [] });
       return optType;
+    }
+    // A top-level constant: every use site inlines its literal initializer,
+    // so the site records the constant and answers the declared type. The
+    // lowerer reads `constUses` and lowers the initializer expression at this
+    // exact node — the value the literal would have produced.
+    const cnst = this.consts.get(expr.name);
+    if (cnst !== undefined) {
+      this.constUses.set(expr, cnst);
+      return cnst.type;
     }
     const fnSig = this.functions.get(expr.name);
     if (fnSig !== undefined) {
@@ -5965,6 +6103,12 @@ class Checker {
           }
           this.error(
             `value of type '${typeName(local.type)}' is not callable`,
+            expr.callee.span,
+            "E0205",
+          );
+        } else if (this.consts.get(name) !== undefined) {
+          this.error(
+            `'${name}' is a constant, not a function — a constant is an inlined value and cannot be called`,
             expr.callee.span,
             "E0205",
           );
@@ -7227,7 +7371,7 @@ class Checker {
           this.error(
             `mut method '${methodName}' cannot be called on a bare type parameter: a bound cannot require receiver mutability (the static-dispatch law needs the bound to provide the method, and trait requirements cannot spell 'mut self') — bind the value to a 'let mut' and call through it`,
             callee.fieldSpan,
-            "E0217",
+            "E0218",
           );
           for (const a of expr.args) this.checkExpr(a, undefined);
           return { kind: "error" };
@@ -7285,7 +7429,7 @@ class Checker {
     if (sig.mutSelf === true) {
       const placeError = this.mutReceiverPlaceError(callee.object, methodName);
       if (placeError !== undefined) {
-        this.error(placeError, callee.fieldSpan, "E0217");
+        this.error(placeError, callee.fieldSpan, "E0218");
         return sig.returnType;
       }
       this.mutMethodCalls.add(expr);
@@ -8419,7 +8563,7 @@ class Checker {
       this.error(
         `method values of a mut method are not supported: '${expr.field}' mutates 'mut self', and a method value is a closure over a COPY of the receiver — the mutation would be lost — call '${expr.field}' directly on a 'let mut' binding instead`,
         expr.fieldSpan,
-        "E0217",
+        "E0218",
       );
       return { kind: "error" };
     }
@@ -8942,15 +9086,18 @@ class Checker {
     this.fnCtx = prevFnCtx;
 
     // Same fall-through rule as top-level functions: a closure whose declared
-    // return type is non-unit must produce its result via a tail expression
-    // or a return statement. `return` inside a nested closure belongs to that
-    // closure, not to this one.
+    // return type is non-unit must produce its result via a tail expression,
+    // a return statement, or proven divergence (a `loop` without `break`).
+    // `return` inside a nested closure belongs to that closure, not to this
+    // one — and so does a `break`: containsBreak skips closure bodies, so an
+    // outer loop's divergence decision never reads an inner closure's exits.
     if (
       expr.body.tail === undefined &&
       bodyType.kind !== "error" &&
       returnType.kind !== "error" &&
       !typesEqual(this.ctx.unit, returnType) &&
-      !containsReturn(expr.body)
+      !containsReturn(expr.body) &&
+      !blockDiverges(expr.body)
     ) {
       this.error(
         `closure must return a value of type '${typeName(returnType)}'`,
@@ -8983,6 +9130,11 @@ class Checker {
       stmt.kind === "ContinueStmt"
     ) {
       return true;
+    }
+    // `loop` without a `break` is PROVEN divergence: control can never fall
+    // out of the loop, so everything after it in the block is unreachable.
+    if (stmt.kind === "LoopStmt") {
+      return !containsBreak(stmt.body);
     }
     return stmt.kind === "ExprStmt" && exprDiverges(stmt.expr);
   }
@@ -9082,6 +9234,17 @@ class Checker {
 
     if (thenType.kind === "error" || elseType.kind === "error") {
       return thenType.kind === "error" ? thenType : elseType;
+    }
+    // A branch that provably diverges has no observable value: the join's
+    // type is the other branch's. This is what lets an early-exit branch
+    // (`return 9;`) sit beside a value-carrying branch without forcing the
+    // expression's type to unit — the same never-observed law the match
+    // arm join applies.
+    if (thenDiv) {
+      return elseType;
+    }
+    if (elseDiv) {
+      return thenType;
     }
     if (typesEqual(thenType, elseType)) {
       return thenType;
@@ -9201,6 +9364,14 @@ class Checker {
     if (thenType.kind === "error" || elseType.kind === "error") {
       return thenType.kind === "error" ? thenType : elseType;
     }
+    // The same never-observed law the plain if/else join applies: a branch
+    // that provably diverges contributes no value type.
+    if (thenDiv) {
+      return elseType;
+    }
+    if (elseDiv) {
+      return thenType;
+    }
     if (typesEqual(thenType, elseType)) {
       return thenType;
     }
@@ -9268,12 +9439,15 @@ class Checker {
           sawError = true;
         }
       }
+      const armDiverges = arm.guard === undefined && exprDiverges(arm.body);
       const armType = this.checkExpr(arm.body, expected);
       this.popScope();
 
-      if (arm.guard === undefined && exprDiverges(arm.body)) {
-        // Control never reaches the match's exit from this arm: it
-        // contributes nothing to the join.
+      if (armDiverges) {
+        // Control never reaches the match's exit from this arm: its value is
+        // never observed, so it contributes nothing to the flow join OR the
+        // type join — an early-exit arm (`return`, `break`, `continue`)
+        // rides beside value-carrying arms without forcing them unit.
       } else if (armJoinFlow === undefined) {
         armJoinFlow = new Set(this.assignedFlow);
       } else {
@@ -9287,6 +9461,7 @@ class Checker {
         sawError = true;
         continue;
       }
+      if (armDiverges) continue;
       if (resultType === undefined) {
         resultType = armType;
       } else if (!typesEqual(resultType, armType)) {
@@ -9409,7 +9584,10 @@ class Checker {
     }
 
     if (sawError) return { kind: "error" };
-    return resultType ?? this.ctx.unit;
+    // No value-carrying arm: every arm provably diverges, so the match's
+    // value is never observed and it answers the expected type (unit when
+    // there is none) — the same never-observed law the arms themselves use.
+    return resultType ?? expected ?? this.ctx.unit;
   }
 
   /**
@@ -9942,6 +10120,8 @@ class Checker {
         return this.checkAssignStmt(stmt);
       case "WhileStmt":
         return this.checkWhileStmt(stmt);
+      case "LoopStmt":
+        return this.checkLoopStmt(stmt);
       case "ForStmt":
         return this.checkForStmt(stmt);
       case "ReturnStmt":
@@ -10267,7 +10447,7 @@ class Checker {
         this.error(
           `cannot assign to 'self' inside a mut method: 'self' is the borrowed view of the caller's object and is never moveable — assign to a field instead ('self.n = ...')`,
           stmt.target.span,
-          "E0217",
+          "E0218",
         );
         this.checkExpr(stmt.value, undefined);
         return this.ctx.unit;
@@ -10512,6 +10692,43 @@ class Checker {
     return this.ctx.unit;
   }
 
+  /**
+   * `loop { BODY }` — the divergence loop. The body checks like a loop body
+   * (unit, re-entered every iteration), labels resolve like `while`'s and
+   * `for`'s, and the STATEMENT's own law is the divergence one: a body with
+   * no `break` anywhere (closures excluded — a closure's break targets its
+   * own loops, never this one) makes control provably never fall out of the
+   * loop, so the statement diverges like a `return`. `stmtDiverges` reads
+   * that predicate; no `never` type is materialized — the block behind the
+   * loop types as the expected type through the ordinary `blockDiverges`
+   * path, exactly as it does behind a return.
+   */
+  private checkLoopStmt(stmt: LoopStmt): RhoType {
+    // The scope pushed next and the body block are re-entered every iteration,
+    // so bindings declared at this depth or deeper are re-initialized before
+    // any closure site in the body runs (see `loopScopes`).
+    this.loopScopes.push(this.scope.length);
+    this.pushScope();
+    this.pushLoopLabel(stmt);
+    // Definite assignment: the body runs one or more times, but the loop has
+    // no exit but break/return — when it CAN exit, it exits on an arbitrary
+    // iteration, so the pre-loop flow state is what survives at the exits
+    // (conservative by design, the same law the other loops check).
+    const flowBefore = new Set(this.assignedFlow);
+    if (this.fnCtx !== undefined) {
+      this.fnCtx.loopDepth++;
+      this.checkBlock(stmt.body, this.ctx.unit, "loop body");
+      this.fnCtx.loopDepth--;
+    } else {
+      this.checkBlock(stmt.body, this.ctx.unit, "loop body");
+    }
+    this.assignedFlow = flowBefore;
+    this.popLoopLabel(stmt);
+    this.loopScopes.pop();
+    this.popScope();
+    return this.ctx.unit;
+  }
+
   private checkWhileStmt(stmt: WhileStmt): RhoType {
     if (stmt.letPattern !== undefined) {
       return this.checkWhileLetStmt(stmt);
@@ -10615,7 +10832,7 @@ class Checker {
    * enclosing: reusing an enclosing loop's name would make `break name`
    * ambiguous to readers, so it is rejected instead of silently shadowed.
    */
-  private pushLoopLabel(stmt: WhileStmt | ForStmt): void {
+  private pushLoopLabel(stmt: WhileStmt | LoopStmt | ForStmt): void {
     if (this.fnCtx === undefined || stmt.label === undefined) return;
     if (this.fnCtx.labels.some((l) => l.name === stmt.label)) {
       this.error(
@@ -10626,7 +10843,7 @@ class Checker {
     this.fnCtx.labels.push({ name: stmt.label, node: stmt });
   }
 
-  private popLoopLabel(stmt: WhileStmt | ForStmt): void {
+  private popLoopLabel(stmt: WhileStmt | LoopStmt | ForStmt): void {
     if (this.fnCtx === undefined || stmt.label === undefined) return;
     this.fnCtx.labels.pop();
   }
@@ -10634,7 +10851,7 @@ class Checker {
   /** Nearest enclosing loop with the given label, or undefined. */
   private resolveLoopLabel(
     name: string,
-  ): { name: string; node: WhileStmt | ForStmt } | undefined {
+  ): { name: string; node: WhileStmt | LoopStmt | ForStmt } | undefined {
     if (this.fnCtx === undefined) return undefined;
     for (let i = this.fnCtx.labels.length - 1; i >= 0; i--) {
       if (this.fnCtx.labels[i]!.name === name) return this.fnCtx.labels[i];
@@ -10808,7 +11025,7 @@ class Checker {
       const target = this.resolveLoopLabel(stmt.label);
       if (target === undefined) {
         this.error(
-          `'break' label '${stmt.label}' names no enclosing loop; write the label before a 'while' or 'for' as 'label: while ...' to target it`,
+          `'break' label '${stmt.label}' names no enclosing loop; write the label before a 'while', 'loop' or 'for' as 'label: while ...' to target it`,
           stmt.labelSpan ?? stmt.span,
         );
       } else {
@@ -10827,7 +11044,7 @@ class Checker {
       const target = this.resolveLoopLabel(stmt.label);
       if (target === undefined) {
         this.error(
-          `'continue' label '${stmt.label}' names no enclosing loop; write the label before a 'while' or 'for' as 'label: while ...' to target it`,
+          `'continue' label '${stmt.label}' names no enclosing loop; write the label before a 'while', 'loop' or 'for' as 'label: while ...' to target it`,
           stmt.labelSpan ?? stmt.span,
         );
       } else {
@@ -10877,13 +11094,17 @@ class Checker {
     }
     const bodyType = this.checkBlock(decl.body, sig.returnType, "function body");
 
-    // A non-unit function must produce its result either via a tail expression
-    // or via at least one return statement.
+    // A non-unit function must produce its result either via a tail expression,
+    // via at least one return statement, or via PROVEN divergence: a body that
+    // can never fall off its end (a `loop` without a `break`, or a body ending
+    // in a diverging expression) needs no tail return — the fall-through value
+    // is unreachable, which is what this rule guards against.
     if (
       decl.body.tail === undefined &&
       bodyType.kind !== "error" &&
       !typesEqual(this.ctx.unit, sig.returnType) &&
-      !containsReturn(decl.body)
+      !containsReturn(decl.body) &&
+      !blockDiverges(decl.body)
     ) {
       this.error(
         `function '${sig.name}' must return a value of type '${typeName(sig.returnType)}'`,
@@ -11485,11 +11706,64 @@ export function blockDiverges(block: BlockExpr): boolean {
     ) {
       return true;
     }
+    // A `loop` whose body carries no `break` is proven divergence, exactly
+    // like the transfer statements above (closures excluded — see
+    // containsBreak).
+    if (stmt.kind === "LoopStmt" && !containsBreak(stmt.body)) {
+      return true;
+    }
     if (stmt.kind === "ExprStmt" && exprDiverges(stmt.expr)) {
       return true;
     }
   }
   return block.tail !== undefined && exprDiverges(block.tail);
+}
+
+/**
+ * Whether any `break` appears in `block` — the predicate that decides a
+ * `loop`'s divergence. Closures are EXCLUDED: a break inside a closure
+ * targets the closure's own loops (the label law — a closure body starts
+ * with an empty label stack), never the loop whose divergence is being
+ * decided. Everything else descends: nested loops, if branches, match arms
+ * and guard expressions all may name this loop through a label.
+ */
+function containsBreak(block: BlockExpr): boolean {
+  for (const stmt of block.stmts) {
+    if (stmt.kind === "BreakStmt") return true;
+    if (stmt.kind === "WhileStmt" && containsBreak(stmt.body)) return true;
+    if (stmt.kind === "LoopStmt" && containsBreak(stmt.body)) return true;
+    if (stmt.kind === "ForStmt" && containsBreak(stmt.body)) return true;
+    if (stmt.kind === "ExprStmt" && exprContainsBreak(stmt.expr)) return true;
+  }
+  return false;
+}
+
+function exprContainsBreak(expr: Expr): boolean {
+  switch (expr.kind) {
+    case "BlockExpr":
+      return containsBreak(expr);
+    case "ClosureExpr":
+      // The closure's breaks belong to the closure's own loop scope.
+      return false;
+    case "IfExpr":
+      return (
+        exprContainsBreak(expr.cond) ||
+        containsBreak(expr.thenBranch) ||
+        (expr.elseBranch !== undefined &&
+          (expr.elseBranch.kind === "IfExpr"
+            ? exprContainsBreak(expr.elseBranch)
+            : containsBreak(expr.elseBranch)))
+      );
+    case "MatchExpr":
+      if (exprContainsBreak(expr.scrutinee)) return true;
+      return expr.arms.some(
+        (arm) =>
+          (arm.guard !== undefined && exprContainsBreak(arm.guard)) ||
+          exprContainsBreak(arm.body),
+      );
+    default:
+      return false;
+  }
 }
 
 function exprDiverges(expr: Expr): boolean {
@@ -11660,6 +11934,10 @@ export function checkModule(
   // exports.
   for (const item of module.items) {
     if (item.kind === "FnDecl" || item.kind === "ImportDecl") continue;
+    // A constant's `pub` is inert everywhere: a constant is inlined at its
+    // use sites and never crosses the ABI, so there is no export for `pub`
+    // to mark — the same inert notation `pub` on types carries.
+    if (item.kind === "ConstDecl") continue;
     if (!("isPub" in item) || !item.isPub) continue;
     if (item.name.includes("::")) continue;
     checker.error(
@@ -11672,6 +11950,9 @@ export function checkModule(
   checker.collectTypeNames(module);
   checker.collectTypeBodies(module);
   checker.collectFnSignatures(module);
+  // Constants register before any body checks, so every function body (and
+  // every initializer's own literals) resolves against the full table.
+  checker.collectConsts(module);
 
   // Top-level bodies. The list is snapshotted: checking a body may register
   // monomorphized instances, whose bodies are checked afterwards from the
@@ -11703,6 +11984,8 @@ export function checkModule(
     overloads,
     fnOrder: checker.fnOrder,
     fnDecls: checker.fnDecls,
+    consts: checker.consts,
+    constUses: checker.constUses,
     typeOf: checker.typeOf,
     localTypes: checker.localTypes,
     forVarTypes: checker.forVarTypes,

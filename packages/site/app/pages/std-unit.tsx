@@ -10,6 +10,7 @@
 
 import { PageFrame, usePageEngine, type PageBody } from "../page-frame";
 import { registerPageTitle } from "../../src/assets/i18n";
+import { wireApiDocCode } from "../../src/assets/api-doc-code";
 
 export function StdUnitPage({ unit, body }: { unit: string; body: PageBody }) {
   usePageEngine(() => {
@@ -17,6 +18,9 @@ export function StdUnitPage({ unit, body }: { unit: string; body: PageBody }) {
     // the registered key; the key itself is the per-unit one the generated
     // copy layer (STD_UNIT_PAGES_COPY) carries.
     registerPageTitle(`std-unit.title.${unit}`);
+    // The generated body's doc-example code blocks (a doc run's fenced rho
+    // block) each carry a copy button; wiring at mount keeps it live.
+    wireApiDocCode();
   });
   return <PageFrame page="std-unit" body={body} />;
 }

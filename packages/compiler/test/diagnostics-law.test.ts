@@ -84,10 +84,12 @@ describe("diagnostics numbering law", () => {
     // build-feature-gates family (the simd-off surface rejection), E0214
     // to the value-type placements family (the value-struct lane's refusal
     // set), E0215 to the fixed-array indexing family (the compile-time
-    // index law), E0216 to the slice laws family (the view's placement and
-    // outlives refusals) and E0217 to the mutating-methods family (the
-    // mut-self lane's refusal set) — so the checker block's next family
-    // takes E0218.
+    // index law), E0216 to the slice laws family (the view's placement
+    // and outlives refusals), E0217 to the top-level-constant family
+    // (the scalar-literal initializer law) and E0218 to the
+    // mutating-methods family (the mut-self lane's refusal set) — so the
+    // checker block's next family takes E0219.
+
     const firstFree = (letter: string, block: string): string => {
       const used = new Set(
         DIAGNOSTIC_CODES.filter((row) => row.code.startsWith(block)).map((row) =>

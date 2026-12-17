@@ -7,6 +7,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+
 - **mutating methods: `fn bump(mut self)` lands** — a method whose receiver
   binding is mutable, spelled with the grammar's existing `mut` before the
   one binding it relaxes. The callee receives a BORROWED view of the
@@ -28,7 +29,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   overwrite the caller's slot) — a mut call performs the two RC
   operations the immutable form spends (no retain at the site, no drop in
   the callee), pinned at the IR level. Refusals live in the reserved
-  family E0217, one diagnostic per site naming its carrier and the
+  family E0218, one diagnostic per site naming its carrier and the
   workaround: `mut self` on a trait requirement or in a trait impl (and
   the dyn path's by-value payload forwarding has no borrowed slot), on an
   operator-trait method (the operator laws pin by-value `self`), on an
@@ -44,11 +45,137 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   resolved hover prints `mut self: <Type>`). Pinned by
   `packages/compiler/test/mut-methods.test.ts` (the positives run
   leak-free — `weak_upgrade` during a mut call still answers the live
-  object), every E0217 carrier to its exact message, the IR-level
+  object), every E0218 carrier to its exact message, the IR-level
   two-fewer-RC-ops pins, the `mutself/borrowed-receiver-leakfree`
   claimcheck probe, and `examples/77-counter.rho`. Spec §2's mut-self
   subsection flips to LANDED (EN + zh twin), the Diagnostics table gains
-  the E0217 row in both languages, and todo row 7 checks off.
+  the E0218 row in both languages, and todo row 7 checks off.
+- **doc comments grow up: module docs, named sections, and tested
+  examples** — a `///` run opening a file (blank lines and comments above
+  it only, separated from the first item — a run glued onto the first
+  item stays that item's doc, byte-for-byte classic) is the MODULE's doc;
+  `ApiModuleDoc` carries it beside the pub surface. Doc text gains two
+  conventions, parsed by one shared zero-import module
+  (`@play-rho/compiler/doc-text`) so every consumer agrees: `# Named`
+  section headers inside a doc run, and fenced code blocks (```rho or
+  bare ```) that are EXAMPLES with teeth — `tools/doc-examples` compiles
+  every fenced rho block in every doc run across `std/` and `examples/`
+  (a block documents a unit, so its driver imports that unit; a block
+  without `fn main` gets one synthesized; `// expect-print:` lines make
+  it run and pin stdout leak-free), and a deliberately broken fixture
+  fails the suite naming the lie. Consumers: `rho doc` renders the module
+  doc under the title and per-item sections; the LSP now attaches doc
+  runs to fn hovers (they showed no docs at all before), impl-method
+  hovers, struct-field completions and signature help; the site's std
+  unit pages gain the Module intro section (bilingual chrome key),
+  sections as real sub-headings, and fences as highlighted figures with
+  the shared copy button; the api reference renders sections in table
+  cells without breaking the page's heading outline. fmt, json and math
+  migrate fully — header prose line-for-line into module runs (zero
+  facts lost) and nine `# Example` blocks with pinned output (the snap
+  pair, the canonical json object, sqrt/exp/pow's exact digits).
+  compiler 3141/0 (+26 doc-text pins), cli 387/0, lsp 478/0, site 118/0,
+  fuzz OK at 4,000 seeds with fences round-tripping, formatter-clean
+  verified on all three migrated units.
+
+- **the language-ergonomics surfaces land: `loop`, arm-body `return`, and
+  top-level constants** — the three structural rows of the showcase survey
+  (2026-12-18) become real language surfaces, each designed at the smallest
+  honest spelling. `loop { BODY }` is a keyword (it parsed as an identifier,
+  and the misparse stranded one lane's errors 100+ lines from the cause): a
+  body with no `break` is PROVEN diverging — the checker treats it like a
+  `return` for everything downstream (unreachable code after it, and the
+  function/closure fall-through rule needs no tail return), with no `never`
+  type materialized; labels (`outer: loop`) and `break`/`continue` resolve
+  through the same machinery `while` and `for` use; the lowering is the
+  ordinary `while` shape with a constant-true condition (no new IR, runtime
+  or RC shape); expression position is refused with the statement-only law
+  named. `return` may be a match arm's body without braces
+  (`0 => return -1,`): the parser desugars into the exact block arm the
+  explicit spelling produces, and the never-observed-value law means a
+  provably diverging arm (return/break/continue, in either spelling, or
+  inside an always-diverging if/match) contributes no TYPE to the join —
+  the wall that even the explicit block arms hit in value position;
+  exhaustiveness, coverage and unreachable-arm rules unchanged, and the
+  formatter prints the written shorthand back. Top-level constants:
+  `const NAME: T = EXPR;` (annotation required; `pub` accepted everywhere
+  and inert everywhere — a constant has no runtime existence to export, so
+  `rho build --dts` declares nothing for it); the initializer must be a
+  scalar literal — number, bool, char, string, or a leading `-` on a number
+  — the same compile-time-value notion the fixed-array index law evaluates
+  (E0217 otherwise), and it must honor the annotation; every use site
+  inlines the literal (a string constant is a fresh string at every read,
+  like the written literal); module constants mangle to `module::NAME` and
+  ride the ordinary import law (`lib::SCALE`, nothing re-exported); a
+  constant collides with a same-named function, cannot be called (the
+  diagnostic says it is a constant, not a function), and is never captured
+  by a closure. E0217 is the new family (E0216 stays the slice laws family,
+  and the mut-self design's text reservation re-pins to E0218); the LSP gains the
+  keywords + whole-form snippets, constant hover (declaration, use site and
+  qualified, initializer as written), constant completions (in-file and
+  `module::`, the initializer sliced from the module's own source) and
+  Constant outline symbols — and a constant navigates like any module-level
+  declaration: go-to-definition from the declaration and from every use
+  (bare and `module::` qualified, landing in the declaring file), rename
+  (cross-module through the project tables), find-references, document
+  highlights and workspace symbols; the vscode grammar highlights the two
+  new keywords and the LSP's semantic tokens classify them as keywords,
+  constants as `variable` uses, and a constant's annotation as a type
+  position (completion and coloring, the voice a `let` annotation rides);
+  auto-import suggestions and the missing-import fix name files whose
+  `pub const` declares the missing name; spec/overview.md §3 gains `### \`loop\`` and the
+  match section's diverging-arm-body row, §4 gains
+  `### Top-level constants` (zh twin 1:1, heading hash re-measured
+  4b19db6f25f9df8f at 44=44), and `examples/76-loop-consts.rho` runs all
+  three surfaces end to end. The `loop`/`const` keyword reservations are
+  safe: the corpus used both spellings only inside comments.
+
+- **bench page: rho vs JavaScript, live, in your browser** — the benchmarks
+  page grows the measurement the lab table cannot make: the visitor's own
+  machine. The lab's four kernels (mandel, fir, luma, fnv) compile in the
+  browser from the very sources `pnpm bench` measures (prepare.mjs embeds
+  `lab/kernels/*.rho` byte for byte at both the DEFAULT and SMALL sizes,
+  rewritten by the lab's own `applySmallSizes`) and run in a worker — never
+  the page thread — against hand-written JavaScript twins written to the
+  same algorithmic shape (same loop bodies, same 32-bit LCG, same typed-array
+  layout, same op order), so the rho ÷ JS ratio measures the two language
+  implementations, not algorithmic cleverness. The methodology is designed
+  and documented on the page itself, bilingually: a correctness gate before
+  any timing (every implementation must reproduce the lab's recorded
+  checksums exactly — small size at the gate, again on every timed run, so
+  a red row never carries a number), one untimed warm-up (JIT settle; the
+  rho side's first call absorbs its memory growth), then up to nine timed
+  runs per implementation reporting MEDIAN and p25–p75 quartiles — never
+  the mean, because a GC pause is a real event, not an outlier to average
+  away — each run regenerating its inputs and consuming its checksum so no
+  dead-code elimination can erase the work; per-implementation time budgets
+  and a hard overall deadline with a Cancel button that terminates the
+  worker, so a slow phone stays responsive. The SIMD condition is
+  selectable and honest: a real capability probe (the compiler's v128
+  validation, now exported through the site's compiler.js bundle) drives a
+  three-state variant radio — scalar only, SIMD only, or both side by side
+  — and a browser without wasm SIMD gets a disabled radio set, a plain
+  "not supported" note, and the scalar run alone; `fir` carries the SIMD
+  variant (`lab/kernels/fir-simd.rho`, a live-bench companion outside the
+  lab registry: four outputs per step at the scalar order per lane, so its
+  checksum is bit-identical to the scalar's — the page measures it honestly,
+  and today it does not beat rho's scalar loop), while mandel, luma and fnv
+  say, per kernel, why no variant exists under the std/simd surface (f64
+  iteration; per-lane shifts and byte shuffles the surface does not carry;
+  a serial dependency chain). Bulk memory, part of rho's required output
+  surface, is probed and reported as detected but deliberately has no
+  toggle. The live table quotes exactly one lab number — the lab's own
+  rho ÷ JS ratio in its own reference column — and blends nothing: the
+  absolute times are labelled as the visitor's machine's, next to (never
+  inside) the lab tables. `?selftest=1` drives the whole protocol at the
+  SMALL sizes in a headless browser and the site tests assert every row
+  gates and times; the Node suite additionally pins the generated live
+  block (sources, sizes, checksum pins, ratios), the twins' small goldens,
+  the embedded rho sources through the real compiler, and the worker
+  protocol itself (gate-first ordering, medians, ratios, and the
+  refuse-to-time-on-a-corrupt-pin law) through the same `runLiveBench` path
+  the browser runs. site 124/1 — the one red is this entry's zh-parity
+  pin, awaiting the lead's mirror per the lanes-don't-touch-zh law.
 - **spec: the data-layout trio is designed** — the three buffers-and-layout
   types now carry their laws in the spec's §2: `value struct` (a leading
   modifier on today's struct; every field non-heap, checked at the
@@ -2431,9 +2558,151 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   carries its measured-at date; table cells have no language, the headers
   and notes are bilingual. The nav gains the benchmarks entry on every page,
   and the site tests pin both pages' tables to bench.json cell for cell.
+- **`showcase/imgkit` — a layered vector-design program, the second
+  showcase, and the landing page's design gallery** — ~3,300 lines of rho
+  across seven modules (`color`, `shapes`, `scene`, `paint`, `svgout`,
+  `scenes`, `main`) plus three drivers: a declarative scene DSL (`canvas
+  W H`, `layer`, five closed shapes and the open `line`, attrs `fill op
+  rule rot scale trans stroke cap join limit`; every refusal a positioned
+  `SceneErr` — short reason, 1-based line, character offset — in the same
+  culture as std/parse and std/svg, 16 of them pinned), a shape/layer
+  document model over std/geom's Mat2d (degrees convert to radians at the
+  one place degrees exist; the style defaults and the attribute loop read
+  through struct update with a base), the compositor (`paint.rho`) that
+  rasterizes each shape through std/geom's own fill machinery into a
+  coverage mask (`fillRings` under the scene's winding rule; a stroke's
+  outline at nonzero — the stroke's own law) and blends source-over
+  through imgkit's exact integer alpha model (round-half-up quantize,
+  `(a*b + 127) / 255` alpha compose, `(s*ea + d*(255-ea) + 127) / 255`
+  per channel — opaque paint writes its color bit for bit, the property
+  the cross-render law rests on), linear gradients evaluated per pixel
+  center in SVG's objectBoundingBox convention, and an SVG twin emitter
+  whose `d` strings parse back through std/svg's own parser to the exact
+  device points the painter rasterized — byte-identical cross-render
+  against std/svg's own renderer on the opaque designs. THE LAW the kit
+  is named for: same scene → same PNG bytes — the whole pipeline reads
+  no clocks and walks no maps — pinned live by the render-twice-
+  encode-twice replay in the demo entry and the pipeline driver's DET
+  line. Tested like the std units (`tools/imgkit.test.mjs` compiles
+  every driver as a real multi-file project): the pipeline driver's 26
+  law lines (the alpha vectors, the transform order, z-order cover and
+  blend, the gradient's exact per-pixel bytes, the winding rules through
+  the mask machinery, the ellipse and stroke geometry, the round-cap law
+  the sweep fix below restored, the cross-render and determinism
+  booleans) plus the 16 positioned refusals; the golden checksum line
+  per design (PNG bytes + crc32 + xxh64 + the SVG twin's size/checksum);
+  the site driver's `@@name WxH`-marked base64 PNGs cross-checked
+  against the goldens; the demo entry end to end; the
+  compile-twice-same-wasm pin; formatter-clean over every `.rho` file;
+  every run leak-free (`__rho_live_objects() == 0`). The landing page
+  gains the design section: the build compiles and runs the site driver
+  through the real multi-file pipeline and embeds the four designs as
+  data URIs under the same marker law `@math` runs on (an unexpanded or
+  hand-added `<!-- @imgkit-cards -->` marker fails the build), each
+  PNG's own header checked against its marker before it ships. Found
+  and fixed on the way: the std/geom round line cap swept its arc
+  through the reversed direction and bit into the stroke (see Fixed).
+- Three claim-check probes pin the showcase through the real pipeline:
+  `imgkit/pipeline-law` (the pipeline driver's stdout, refusals
+  included), `imgkit/golden-png-bytes` (the four designs' checksum
+  lines) and `imgkit/site-art-no-leak` (the @@-marked base64 PNGs, each
+  leak-free) — the claimcheck runner's `SHOWCASE` loader generalizes
+  from the mathpaper module to any showcase module (`SHOWCASE <module>
+  <driver>`), so a showcase's probes register the same way mathpaper's
+  do.
+
+- **the showcase survey's std-ergonomics rows land as std work** — survey
+  rows 7 and 8, both hit by the mathpaper typesetter, become real std
+  surface, and the emitter that motivated them retires its hand-rolled
+  spelling.
+- **std/text's character predicates take `char`** (text 1.4.0 -> 1.5.0,
+  breaking — the signature change rides the minor under the 0.x law,
+  nothing is published yet): `isAsciiDigit`, `isAsciiHex` and
+  `isAsciiWhitespace` now accept the character itself, where they took
+  `i32` code points and pushed every char-based caller into `as i32`
+  casts or hand-rolled range checks; `isAsciiAlpha` joins them (the
+  command-name alphabet test the same callers hand-rolled). The signature
+  law is spelled in the module header: a predicate is character-shaped
+  and takes the `char`; the one i32 spelling std keeps is
+  `std/hex::digitVal`, deliberately — it is a decimal-value table lookup
+  (a character code in, a number out), not a predicate. Byte-level
+  scanners (std/json's walks, demo/rholex) convert their peeked byte at
+  the interpretation point with `c as byte as char`: the Latin-1 law puts
+  every byte 0..=255 on its own code point, and EOF spelled -1 rides the
+  low 8 bits onto U+00FF, a non-member of every accepted set, so every
+  documented answer survives the conversion. Adopted across the corpus:
+  std/json (10 call sites), demo/rholex (20), showcase/mathpaper's parser
+  (the digit runs and the `isLetter` helper are `isAsciiDigit`/
+  `isAsciiAlpha` now — five hand-rolled range checks retired). The
+  std suite's boundary pins (`dg=`/`hx=`/`ws=` lines) keep their digits
+  and gain the `al=` alpha line plus the EOF-ride case on every line.
+  The claimcheck probe `std-law/char-predicates-byte-ride` pins the
+  conversion law end to end through the real pipeline: one Bytes walked
+  through the accepted sets and the boundary characters either side (a
+  genuine 0xFF byte among them — indistinguishable from the EOF ride
+  after conversion, and in no accepted set either way), one position
+  past the end for the EOF itself, then the cast-free char path, all
+  leak-free.
+- **std/fmt::fixed(v, decimals)** (fmt 1.1.0 -> 1.2.0, additive): the
+  emitter's fixed-decimal form the survey registered as missing. Exactly
+  `decimals` digits after the point over the exact fixed path's
+  one-rounding digits (ties away from zero, bit-for-bit toFixed, the
+  shared 0..=27 domain), with the one law the fixed path deliberately
+  lacks — THE SNAP: a value whose ROUNDED magnitude is zero loses its
+  minus, so -0.001 at 2 decimals is "0.00", never "-0.00", while a tie at
+  the cut still rounds away first (-0.5 at 0 decimals is "-1") and IEEE
+  -0.0 stays unsigned. No Spec rides along (an emitter's bytes want no
+  width, no plus, no padding); nan/inf/-inf print bare, and the honest
+  fixed form keeps no exponential cutoff at 1e21. `fmt::f64` itself is
+  untouched — its "-0.00" spelling IS toFixed's, pinned bit-for-bit.
+  showcase/mathpaper's renderer adopts it: the hand-rolled
+  integer-hundredths `fmtP` is deleted and every coordinate prints
+  through `fmt::fixed(v, 2)`, with the golden SVG pinned byte-for-byte
+  and the two pipeline SVG CRC-32s unchanged — the proof the exact
+  one-rounding digits are equivalent to the old scaled-integer rounding
+  on the emitter's whole domain. Host twins: fmt_api pins the snap
+  spellings, and the seeded toFixed grid drives `fixed` against a
+  snapped-toFixed JS twin (the same grid builder, the snap exercised and
+  asserted). The claimcheck probe `std-law/fmt-fixed-snap-law` pins the
+  whole law through the real pipeline — the divergence pair side by side
+  (f64's "-0.00" next to fixed's snapped "0.00"), the tie at the cut
+  rounding away before the snap, the unsigned zeros, the carry, the
+  cutoff-free 1e21 form, the clamped 27-decimal top, and the bare
+  specials — leak-free.
 
 ### Changed
 
+- **The playground fills the viewport** — the page's layout becomes a
+  full-height app frame (one CSS block scoped by `body:has(.pg-main)`):
+  the document never scrolls on the playground route, the editor takes
+  the remaining height with a 140px floor and the panels scroll
+  internally, the phone breakpoint keeps one viewport tall with a single
+  internal scroller, browsers without `:has()` keep the page-flow
+  fallback, and every other page is untouched. Geometry-verified zero
+  overflow at desktop light/dark and phone; a live compile+run inside
+  the frame confirms the worker, the time limit and the engine behavior
+  are unchanged.
+- **A single-line `if` expression survives the formatter.** `let i0 = if
+  seg == 0 { 0 } else { seg - 1 };` used to reprint as five lines at every
+  width, so formatter-clean code grew helpers purely to keep small
+  conditional bindings readable — showcase/mathpaper's `boxAsc`/`boxDesc`
+  existed only because of this wall. The printer keeps the chain on one
+  line when the author wrote it on one line and it fits the 100-column
+  budget (the statement-level width law measures the whole flat line, and
+  a line whose overflow no break point can shorten keeps its one-line form
+  as before); when it misses the width the chain breaks at the established
+  branches law. The law runs one way only: a chain written across lines is
+  never merged into one, a comment inside the braces still forces the
+  multi-line form (placed on its own line, never lost), and fmt∘fmt is
+  idempotent in both directions. Whole chains decide together — a written
+  one-line `else if` ladder stays flat as a unit, and one multi-line link
+  keeps the whole ladder multi-line. The fuzz's char generator now writes
+  one-line ifs too (~194 per 1,000 programs, measured by `--emit-rate`),
+  and the AST-equality and idempotence oracles hold over the same 4,000
+  seeds. Pinned both directions in the formatter suite, and the corpus
+  adopted the flat form: the two glyph-metric helpers are gone, their call
+  sites carry the ifs inline as one-line bindings, and the showcase
+  pipeline's rendered formulas are unchanged.
 - **`Bytes` concatenation refuses with the path named** — the checker's
   diagnostic for `+` and `+=` on `Bytes` operands names the blessed
   spelling instead of the generic numeric-operand wording: "cannot
@@ -3503,6 +3772,30 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **The formatter no longer rewrites escape spellings into raw control bytes.**
+  A source that spelled the documented `'\0'` escape was formatter-clean until
+  the first `rho fmt` run, which re-emitted the CHARACTER itself — the file
+  still compiled (a raw C0 byte is a valid literal), but every tool downstream
+  now saw binary data: `grep` called the file binary, diffs showed `^@`, and
+  the raw bytes even landed in shipped sources (`std/regex.rho`'s escape table
+  spelled NUL, form feed, vertical tab and bell as raw bytes; the std test
+  vectors for case folding, PNG text chunks, Latin-1 encoding and whitespace
+  trimming carried them too). The printer now spells what the lexer accepts:
+  `\t`, `\r`, `\n` and `\0` keep their short forms, every other C0 control
+  takes the general `\u{...}` escape (lowercase hex, minimal digits) in both
+  character and string literals — the VALUES are identical, so every vector
+  stays byte-exact — and DEL and printable code points keep printing as
+  themselves. All five offender files are healed (`rho fmt` alone fixes four;
+  the fifth's bytes sat inside an interpolated string, which prints as written
+  by law, and took the escape spelling by hand), so no rho source in the repo
+  is binary to grep anymore, and the site's embedded std sources re-render
+  clean. Pinned per control class with a parse → print → parse round-trip on
+  the AST, and the fuzz's string/char generators now emit raw C0 bytes and
+  the `\0` spelling at a low rate: the formatter oracle (fmt∘fmt idempotent,
+  AST equality, never lose a comment) stays green over 4,000 seeds with them
+  in the stream. spec/overview.md's escape bullet — which still claimed `\u`
+  was a rejected escape — now documents the shapes the scanner actually takes
+  (`\uXXXX` and `\u{...}`) next to the printer law.
 - **`rho build --dts` declarations stopped lying about rich values.** The raw
   flavor's export-side rows spelled the JS row (`greet(name: string):
   string`, `Bytes`/`Array[byte]` as `Uint8Array`, a typed scalar array as
@@ -3767,6 +4060,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   equality over every top-level fn in std and the compiler's
   `offsetToLineCol` to identity with the server's local `lineColAt` over
   CRLF, astral, end-of-document and empty corpora.
+- **std/geom's round line cap bit INTO the stroke.** `capEmit`'s Round arm
+  walked its half-disc arc from the traversal-left normal through the
+  BACKWARD direction (`a0 + pi*t/k`), so a round cap carved a half-disc
+  bite out of the band instead of adding one past the end — SVG's own
+  definition makes the cap the outward half-disc bulging in the direction
+  of travel. A 3px round-capped line painted 50 pixel centers where its
+  butt twin painted 54; a round cap must cover strictly more than butt.
+  No test had ever exercised Round caps on an OPEN path (example 67's
+  round cap is a closed ring, where caps do not apply), which is why the
+  bug survived the stroking landing; the imgkit showcase's band and cap
+  pins caught it — the band lost columns AND the cap gained nothing at
+  once. The fix sweeps `a0 - pi*t/k`, through the segment's forward
+  direction, with the law in the comment (std/geom.rho's `capEmit`), the
+  JS twin updated to match (`tools/std.test.mjs`'s `jsCapEmit`), the std
+  outline pin re-landed (the end-cap arc now sits at +x past the segment
+  end, the start cap at -x before the start), and the claimcheck
+  svg/arc-stroke pin moved 1782 → 1790 — the eight pixel centers the
+  caps gained.
 
 ## [0.1.0] - 2026-12-11
 

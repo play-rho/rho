@@ -1323,12 +1323,20 @@ fn capEmit(
       n = 2;
     },
     LineCap::Round => {
+      // The half-disc bulges in the direction of travel: the arc runs
+      // from the traversal-left offset point to the traversal-right one
+      // THROUGH the segment's forward direction, i.e. the angle DECREASES
+      // from a0 by pi (a0 is the left normal's angle; a0 - pi/2 is the
+      // forward direction). Sweeping the other way once drew the arc
+      // through the REVERSED direction and bit the cap into the stroke —
+      // found by the imgkit showcase's band probe (a round-capped line
+      // painted fewer pixels than its own butt twin).
       let k = roundCount(math::pi(), dstep) + 1;
       let a0 = math::atan2(ny, nx);
       let pi = math::pi();
       let mut t = 1;
       while t < k {
-        let a = a0 + pi * t as f64 / k as f64;
+        let a = a0 - pi * t as f64 / k as f64;
         out.push(ex + h * math::cos(a));
         out.push(ey + h * math::sin(a));
         t += 1;
