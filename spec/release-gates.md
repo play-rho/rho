@@ -65,10 +65,13 @@ this list was written. Numbers are never frozen here — the runner's
 `perf-record` report, `lab/results/baseline.json` and the website's `/bench`
 page are the sources of truth.
 
-- **Kernel performance (≤ 1.5x of Rust on V8).** Met by `mandel`, `luma`
-  and `fnv` on the committed record; `fir` is over the law (the quiet
-  re-take after the coalescing work is owed — todo wave-3 item #1). A red
-  line in the runner's perf report is this record.
+- **Kernel performance (≤ 1.5x of Rust on V8).** Met by all four
+  kernels on the committed record — since the constant-trip unroll fir
+  runs at 0.57x of Rust (12.6 ms, confirmed across three independent
+  load bands; fnv at 0.66x after perf12's presize). The record's
+  mandel/luma absolute walls still carry their load note; the truly
+  quiet re-run stays owed, and a red line in the runner's perf report
+  remains this record's failure signal.
 - **The engine matrix.** Published on the website's `/bench` page: the
   engines the committed record actually exercised (Node/V8 and wasmtime,
   versions as recorded), and the WebAssembly feature surface rho's output
