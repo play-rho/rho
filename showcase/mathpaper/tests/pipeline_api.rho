@@ -1,0 +1,459 @@
+// mathpaper pipeline driver: every claim the showcase makes, printed as
+// one line per case through the REAL pipeline (parse -> layout -> SVG
+// emit over the vector glyph set):
+//   g01..g22  golden formulas parse and lay out (nodes + box extents)
+//   e01..e10  malformed sources refuse, at the documented positions
+//   F*        LAW F (fraction height = numH + denH + ruleT + 2*pad)
+//   S+/S-     the script scale/shift laws
+//   Q         LAW Q (the radical rides the content's box)
+//   B*        LAW B (the laid box contains every item's own box)
+//   SP*       LAW SP (the TeX spacing classes, widths compared exactly)
+//   SVG*      the golden SVG snippets, pinned by length + CRC-32 (the
+//             byte-for-byte pins live in tools/showcase.test.mjs, which
+//             drives tests/golden_svg.rho)
+// tools/showcase.test.mjs asserts this whole stdout and the zero-live
+// heap law; the claimcheck probe re-runs the same driver leak-free.
+import "../glyphs.rho";
+import "../layout.rho";
+import "../parse.rho";
+import "../render.rho";
+import "std/hash";
+import "std/text";
+
+// The golden formulas, in driver order.
+fn golden(i: i32) -> string {
+  let cases: Array[string] = [
+    "x",
+    "x^2",
+    "x_i",
+    "x_{i+1}^{2k}",
+    "a+b",
+    "a - b",
+    "\\frac{a}{b}",
+    "\\frac{a+b}{c - d}",
+    "\\sqrt{x}",
+    "\\sqrt{x^2 + y^2}",
+    "\\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a}",
+    "\\alpha \\beta \\gamma",
+    "\\Sigma \\Pi \\Omega",
+    "E = mc^2",
+    "e^{i\\pi} + 1 = 0",
+    "\\sin^2 \\theta + \\cos^2 \\theta = 1",
+    "\\lim_{x \\to 0} \\frac{\\sin x}{x} = 1",
+    "T = 2\\pi\\sqrt{\\frac{L}{g}}",
+    "f(x) = a_1 x + b_2 x^2",
+    "\\log_2 n \\geq \\log n",
+    "a \\cdot b \\times c",
+    "3.14 + 2.5 \\approx 5.64",
+  ];
+  cases[i]
+}
+
+// The malformed sources, in driver order (the expected message and
+// position are pinned by the JS side, so the driver only reports what
+// the parser said).
+fn malformed(i: i32) -> string {
+  let cases: Array[string] = [
+    "\\frac{a}",
+    "x^2^3",
+    "{a",
+    "\\foo",
+    "a ~ b",
+    "\\sqrt",
+    "x^",
+    "}",
+    "a\\",
+    "x_1_2",
+  ];
+  cases[i]
+}
+
+fn main() -> i32 {
+  let f = glyphs::fontNew();
+  // --- golden formulas: parse + layout extents -------------------------
+  let mut i = 0;
+  while i < 22 {
+    let src = golden(i);
+    match parse::parse(src) {
+      Result::Ok(n) => {
+        let l = layout::lay(f, n, 1.0);
+        println(
+          "g${i2(i)} ok nodes=${parse::countNodes(n)} asc=${l.asc} desc=${l.desc} wid=${l.wid}",
+        );
+      },
+      Result::Err(e) => {
+        println("g${i2(i)} REFUSED ${parse::errMsg(e)} @${parse::errPos(e)}");
+        return 1;
+      },
+    }
+    i += 1;
+  }
+  // --- malformed sources: positioned refusals --------------------------
+  i = 0;
+  while i < 10 {
+    let src = malformed(i);
+    match parse::parse(src) {
+      Result::Ok(_) => {
+        println("e${i2(i)} ACCEPTED (the refusal law broke)");
+        return 1;
+      },
+      Result::Err(e) => {
+        println("e${i2(i)} ${parse::errMsg(e)} @${parse::errPos(e)}");
+      },
+    }
+    i += 1;
+  }
+  // --- LAW F: the fraction stack ---------------------------------------
+  // The box height must equal numH + denH + ruleT + 2*fracPad, whatever
+  // the stacks are (here: atoms, a sum, and a fraction in a fraction).
+  match parse::parse("\\frac{a}{b}") {
+    Result::Ok(n) => {
+      println("F1 ${fracLaw(f, onlyChild(n))}");
+    },
+    Result::Err(_) => {
+      return 1;
+    },
+  }
+  match parse::parse("\\frac{a + b}{x^2}") {
+    Result::Ok(n) => {
+      println("F2 ${fracLaw(f, onlyChild(n))}");
+    },
+    Result::Err(_) => {
+      return 1;
+    },
+  }
+  match parse::parse("\\frac{\\frac{a}{b}}{c}") {
+    Result::Ok(n) => {
+      println("F3 ${fracLaw(f, onlyChild(n))}");
+    },
+    Result::Err(_) => {
+      return 1;
+    },
+  }
+  // --- LAW S+ / S-: the scripts ---------------------------------------
+  match parse::parse("x^2") {
+    Result::Ok(n) => {
+      let l = layout::lay(f, n, 1.0);
+      let node = onlyChild(n);
+      let base = layout::lay(f, unwrapBase(node), 1.0);
+      let script = layout::lay(f, unwrapSup(node), layout::scriptScale());
+      let want = base.asc + script.asc;
+      println("S+ ${approxEq(l.asc, want)}");
+    },
+    Result::Err(_) => {
+      return 1;
+    },
+  }
+  match parse::parse("x_i") {
+    Result::Ok(n) => {
+      let l = layout::lay(f, n, 1.0);
+      let node = onlyChild(n);
+      let base = layout::lay(f, unwrapBase(node), 1.0);
+      let script = layout::lay(f, unwrapSub(node), layout::scriptScale());
+      let want = layout::subDrop() + script.asc + script.desc;
+      println("S- ${approxEq(l.desc, want)}");
+    },
+    Result::Err(_) => {
+      return 1;
+    },
+  }
+  // The script scale tag rides every script glyph instance.
+  match parse::parse("x^{2k}") {
+    Result::Ok(n) => {
+      let l = layout::lay(f, n, 1.0);
+      println("SS ${hasScriptScale(l)}");
+    },
+    Result::Err(_) => {
+      return 1;
+    },
+  }
+  // --- LAW Q: the radical ---------------------------------------------
+  match parse::parse("\\sqrt{x^2 + y^2}") {
+    Result::Ok(n) => {
+      let l = layout::lay(f, n, 1.0);
+      let body = unwrapSqrt(onlyChild(n));
+      let c = layout::lay(f, body, 1.0);
+      let wantAsc = c.asc + layout::sqrtPad() + layout::ruleT();
+      let wantDesc = c.desc + 0.05;
+      println("Q ${approxEq(l.asc, wantAsc)} ${approxEq(l.desc, wantDesc)}");
+    },
+    Result::Err(_) => {
+      return 1;
+    },
+  }
+  // --- LAW B: the box contains every item ------------------------------
+  // Four shapes that stack every law at once.
+  let bcases: Array[string] = [
+    "\\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a}",
+    "\\lim_{x \\to 0} \\frac{\\sin x}{x} = 1",
+    "T = 2\\pi\\sqrt{\\frac{L}{g}}",
+    "x_{i+1}^{2k} \\leq \\sqrt{\\frac{a}{b}}",
+  ];
+  i = 0;
+  while i < 4 {
+    match parse::parse(bcases[i]) {
+      Result::Ok(n) => {
+        let l = layout::lay(f, n, 1.0);
+        println("B${i2(i + 1)} ${boxContains(f, l)}");
+      },
+      Result::Err(_) => {
+        return 1;
+      },
+    }
+    i += 1;
+  }
+  // --- LAW SP: the spacing table --------------------------------------
+  // Widths compose exactly: relations take thick on both sides, binary
+  // operators med, juxtaposed identifiers nothing.
+  let wA = glyphW(f, "i:a");
+  let wB = glyphW(f, "i:b");
+  let wEq = glyphW(f, "o:=");
+  let wPlus = glyphW(f, "o:+");
+  match parse::parse("a=b") {
+    Result::Ok(n) => {
+      let l = layout::lay(f, n, 1.0);
+      let want = wA + layout::thick() + wEq + layout::thick() + wB;
+      println("SP1 ${approxEq(l.wid, want)}");
+    },
+    Result::Err(_) => {
+      return 1;
+    },
+  }
+  match parse::parse("a+b") {
+    Result::Ok(n) => {
+      let l = layout::lay(f, n, 1.0);
+      let want = wA + layout::med() + wPlus + layout::med() + wB;
+      println("SP2 ${approxEq(l.wid, want)}");
+    },
+    Result::Err(_) => {
+      return 1;
+    },
+  }
+  match parse::parse("ab") {
+    Result::Ok(n) => {
+      let l = layout::lay(f, n, 1.0);
+      println("SP3 ${approxEq(l.wid, wA + wB)}");
+    },
+    Result::Err(_) => {
+      return 1;
+    },
+  }
+  // The demotion law: a binary with nothing to bind acts ordinary.
+  match parse::parse("a=-b") {
+    Result::Ok(n) => {
+      let l = layout::lay(f, n, 1.0);
+      let wMinus = glyphW(f, "o:-");
+      let want = wA + layout::thick() + wEq + layout::thick() + wMinus + wB;
+      println("SP4 ${approxEq(l.wid, want)}");
+    },
+    Result::Err(_) => {
+      return 1;
+    },
+  }
+  // --- golden SVG: length + CRC-32 (bytes pinned in the JS suite) -----
+  match parse::parse("E = mc^2") {
+    Result::Ok(n) => {
+      let svg = render::svgOf(f, layout::lay(f, n, 1.0));
+      println("SVG1 len=${svg.len()} crc32=${crcOf(svg)}");
+    },
+    Result::Err(_) => {
+      return 1;
+    },
+  }
+  match parse::parse("x = \\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a}") {
+    Result::Ok(n) => {
+      let svg = render::svgOf(f, layout::lay(f, n, 1.0));
+      println("SVG2 len=${svg.len()} crc32=${crcOf(svg)}");
+    },
+    Result::Err(_) => {
+      return 1;
+    },
+  }
+  0
+}
+
+// ---- helpers ---------------------------------------------------------
+
+// Zero-padded two-digit form of a driver case index.
+fn i2(v: i32) -> string {
+  if v < 10 {
+    "0${v}"
+  } else {
+    "${v}"
+  }
+}
+
+// Exact-equality predicate the box laws are allowed (they are sums of
+// the same f64 terms in the same order); a tiny epsilon guards the
+// re-association the compiler may legally apply.
+fn approxEq(a: f64, b: f64) -> bool {
+  let d = a - b;
+  if d < 0.0 {
+    -d < 1.0e-9
+  } else {
+    d < 1.0e-9
+  }
+}
+
+// LAW F: lay the node, lay its two stacks separately, compare heights.
+fn fracLaw(f: glyphs::Font, n: parse::MNode) -> string {
+  let l = layout::lay(f, n, 1.0);
+  let num = layout::lay(f, unwrapNum(n), 1.0);
+  let den = layout::lay(f, unwrapDen(n), 1.0);
+  let numH = num.asc + num.desc;
+  let denH = den.asc + den.desc;
+  let want = numH + denH + layout::ruleT() + 2.0 * layout::fracPad();
+  if approxEq(l.asc + l.desc, want) {
+    "true"
+  } else {
+    "false ${l.asc + l.desc} != ${want}"
+  }
+}
+
+// The advance of one glyph key, at scale 1.
+fn glyphW(f: glyphs::Font, key: string) -> f64 {
+  glyphs::metricsOf(f, key).adv
+}
+
+// LAW B: every item's own box lies inside the laid box.
+fn boxContains(f: glyphs::Font, l: layout::Laid) -> string {
+  let mut ok = true;
+  let mut i = 0;
+  while i < l.items.len() {
+    match l.items[i] {
+      layout::LItem::G(g) => {
+        let m = glyphs::metricsOf(f, g.key);
+        if g.x < -1.0e-9 || g.x + m.adv * g.s > l.wid + 1.0e-9 {
+          ok = false;
+        }
+        if g.y + m.asc * g.s > l.asc + 1.0e-9 || g.y - m.desc * g.s < -l.desc - 1.0e-9 {
+          ok = false;
+        }
+      },
+      layout::LItem::P(pts) => {
+        let mut j = 0;
+        while j + 1 < pts.len() {
+          if pts[j] < -1.0e-9 || pts[j] > l.wid + 1.0e-9 {
+            ok = false;
+          }
+          if pts[j + 1] > l.asc + 1.0e-9 || pts[j + 1] < -l.desc - 1.0e-9 {
+            ok = false;
+          }
+          j += 2;
+        }
+      },
+      layout::LItem::R(x, y, w) => {
+        if x < -1.0e-9 || x + w > l.wid + 1.0e-9 {
+          ok = false;
+        }
+        if y < -l.desc - 1.0e-9 || y + layout::ruleT() > l.asc + 1.0e-9 {
+          ok = false;
+        }
+      },
+    }
+    i += 1;
+  }
+  if ok {
+    "true"
+  } else {
+    "false"
+  }
+}
+
+// Whether some glyph instance rides at the script scale (0.7).
+fn hasScriptScale(l: layout::Laid) -> string {
+  let mut found = false;
+  let mut i = 0;
+  while i < l.items.len() {
+    match l.items[i] {
+      layout::LItem::G(g) => {
+        if g.s == 0.7 {
+          found = true;
+        }
+      },
+      _ => {},
+    }
+    i += 1;
+  }
+  if found {
+    "true"
+  } else {
+    "false"
+  }
+}
+
+// The CRC-32 of a string's UTF-8 bytes.
+fn crcOf(s: string) -> string {
+  let b: Bytes = Bytes.new(s.len());
+  let cs = s.chars();
+  let mut i = 0;
+  while i < cs.len() {
+    text::utf8Push(b, cs[i] as i32);
+    i += 1;
+  }
+  hash::u32Hex(hash::crc32Bytes(b))
+}
+
+// A golden law case parses as a Row of one construction node (the
+// parser's root is always a row); the checks need the node itself.
+fn onlyChild(n: parse::MNode) -> parse::MNode {
+  match n {
+    parse::MNode::Row(items) => {
+      if items.len() == 1 {
+        items[0]
+      } else {
+        n
+      }
+    },
+    _ => n,
+  }
+}
+
+// Structural accessors for the law checks (the drivers only pass golden
+// shapes, so the unwraps always match; a mismatch would be a driver
+// bug the `none` arm turns loud, not silent).
+fn unwrapBase(n: parse::MNode) -> parse::MNode {
+  match n {
+    parse::MNode::Sup(b, _) => b,
+    parse::MNode::Sub(b, _) => b,
+    parse::MNode::SubSup(b, _, _) => b,
+    _ => n,
+  }
+}
+
+fn unwrapSup(n: parse::MNode) -> parse::MNode {
+  match n {
+    parse::MNode::Sup(_, s) => s,
+    parse::MNode::SubSup(_, _, s) => s,
+    _ => n,
+  }
+}
+
+fn unwrapSub(n: parse::MNode) -> parse::MNode {
+  match n {
+    parse::MNode::Sub(_, s) => s,
+    parse::MNode::SubSup(_, s, _) => s,
+    _ => n,
+  }
+}
+
+fn unwrapNum(n: parse::MNode) -> parse::MNode {
+  match n {
+    parse::MNode::Frac(a, _) => a,
+    _ => n,
+  }
+}
+
+fn unwrapDen(n: parse::MNode) -> parse::MNode {
+  match n {
+    parse::MNode::Frac(_, b) => b,
+    _ => n,
+  }
+}
+
+fn unwrapSqrt(n: parse::MNode) -> parse::MNode {
+  match n {
+    parse::MNode::Sqrt(a) => a,
+    _ => n,
+  }
+}

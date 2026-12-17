@@ -5,6 +5,7 @@ import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { gzipSync } from "node:zlib";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import * as compiler from "@play-rho/compiler";
 import { listExamples } from "../../../tools/examples.mjs";
 import { findBrowser, launchBrowser } from "./browser.mjs";
 import { startStaticServer } from "../serve.mjs";
@@ -1008,17 +1009,20 @@ describe("built website", () => {
     }
   });
 
-  it("the landing stays short: four sections, and the tooling lives on the guide", () => {
+  it("the landing stays short: five sections, and the tooling lives on the guide", () => {
     // NAV2's landing trim: hero, tour, numbers, install — the deep sections
     // belong to the pages that own them. The pin keeps the page from
-    // regrowing section by section.
+    // regrowing section by section. The one deliberate addition since the
+    // trim: the showcase section, whose six formulas are build-time data
+    // from showcase/mathpaper (the anti-stale pin below), not hand-grown
+    // prose.
     const home = readFileSync(join(DIST, "index.html"), "utf8");
     const main = /<main[^>]*>([\s\S]*)<\/main>/.exec(home)[1];
     const sections = [...main.matchAll(/<section class="[^"]*"(?: id="([a-z]+)")?>/g)].map((m) => m[1]);
     assert.deepEqual(
       sections,
-      [undefined, "tour", "numbers", "install"], // the hero carries no id
-      "the landing regrew a section: hero, tour, numbers and install are the whole page",
+      [undefined, "tour", "showcase", "numbers", "install"], // the hero carries no id
+      "the landing regrew a section: hero, tour, showcase, numbers and install are the whole page",
     );
     // The language-ideas grid's signpost survives on the tour's head.
     assert.ok(
@@ -1231,6 +1235,87 @@ describe("built website", () => {
         `${name}: the bench page's kernel cells drifted from bench.json`,
       );
     }
+  it("the landing math showcase embeds exactly what the typesetter renders", async () => {
+    // The anti-stale pin for the showcase section: re-run the mathpaper
+    // site driver here, through the same real pipeline prepare.mjs used,
+    // and demand the built cards match byte for byte — the page cannot
+    // ship a formula the repository's typesetter does not draw.
+    const driver = join(SITE, "..", "..", "showcase", "mathpaper", "tests", "site_formulas.rho");
+    const project = compiler.compileProject(readFileSync(driver, "utf8"), {
+      path: driver,
+      scopes: [
+        {
+          dir: join(SITE, "..", "..", "showcase", "mathpaper", "tests"),
+          dependencies: [
+            { name: "std", root: join(SITE, "..", "..", "std") },
+            { name: "mp", root: join(SITE, "..", "..", "showcase", "mathpaper") },
+          ],
+        },
+      ],
+      resolve: (p, importingFile) => {
+        const target = p.startsWith("/") ? p : join(importingFile, "..", p);
+        try {
+          return readFileSync(target, "utf8");
+        } catch {
+          return null;
+        }
+      },
+    });
+    assert.equal(project.result.ok, true, "the mathpaper site driver compiles");
+    const out = { text: "" };
+    const instance = await compiler.instantiateRho(project.result.wasm.slice(), (chunk) => {
+      out.text += chunk;
+    });
+    assert.equal(instance.exports.main(), 0, "the mathpaper site driver passes");
+    assert.equal(instance.exports.__rho_live_objects(), 0, "the mathpaper site driver is leak-free");
+    const lines = out.text.split("\n");
+    if (lines[lines.length - 1] === "") lines.pop();
+    const sources = [];
+    const svgs = [];
+    for (let i = 0; i + 1 < lines.length; i += 2) {
+      assert.ok(lines[i].startsWith("@@"), `line ${i + 1} is a @@ marker`);
+      assert.ok(lines[i + 1].startsWith('<svg xmlns="http://www.w3.org/2000/svg"'), `line ${i + 2} is a standalone svg`);
+      sources.push(lines[i].slice(2));
+      svgs.push(lines[i + 1]);
+    }
+    assert.equal(sources.length, 6, "the driver renders six formulas");
+
+    const home = readFileSync(join(DIST, "index.html"), "utf8");
+    const cards = [
+      ...home.matchAll(
+        /<figure class="math-card">\s*<div class="math-card-svg">([\s\S]*?)<\/div>\s*<figcaption><code>([\s\S]*?)<\/code><\/figcaption>\s*<\/figure>/g,
+      ),
+    ];
+    assert.equal(cards.length, 6, "the landing carries the six showcase cards");
+    assert.deepEqual(
+      cards.map((card) => card[1]),
+      svgs,
+      "every embedded snippet is byte-identical to a fresh render",
+    );
+    assert.deepEqual(
+      cards.map((card) => card[2].replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&amp;", "&")),
+      sources,
+      "every caption names its formula",
+    );
+    // The generated data ships as markup, not as a leftover marker, and
+    // the snippets are honest paths (the typesetter never emits <text>).
+    assert.ok(!home.includes("<!-- @math"), "no unexpanded @math marker may survive the build");
+    for (const svg of svgs) {
+      assert.ok(!svg.includes("<text"), "the typesetter must never emit <text>");
+      assert.ok(svg.includes("<path"), "the formulas are stroke paths");
+    }
+    // The section's copy is bilingual: every key the markup references
+    // exists in both layers.
+    for (const key of ["math.eyebrow", "math.title", "math.lede", "math.note"]) {
+      for (const lang of ["en", "zh"]) {
+        assert.ok(
+          typeof LANDING_COPY[lang][key] === "string" && LANDING_COPY[lang][key].length > 0,
+          `the landing copy carries ${key} in ${lang}`,
+        );
+      }
+    }
+  });
+
     for (const [, name, row] of [...page.matchAll(/<tr data-bench-startup="([a-z0-9]+)">([\s\S]*?)<\/tr>/g)]) {
       const cells = [...row.matchAll(/<td class="num">([^<]*)<\/td>/g)].map((m) => m[1]);
       const kernel = kernels[name];

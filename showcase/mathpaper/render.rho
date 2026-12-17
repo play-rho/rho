@@ -1,0 +1,158 @@
+// render — the SVG emitter of the mathpaper typesetter, written in rho.
+//
+// THE OUTPUT. One `<svg>` snippet per formula: stroke-based paths only —
+// every glyph's strokes become `<path d="M..L..">` elements inside one
+// `<g>` per glyph instance, rules (fraction bars, radical overbars)
+// become filled rectangles of the exact law thickness, and the radical
+// hook walks out as one polyline path. There is NO `<text>`: the letters
+// are the vector set's own ink, so the snippet renders identically
+// everywhere and never depends on a font being installed.
+//
+// THE COORDINATES. Layout answers em units on a y-up canvas; the emitter
+// scales them by UNITS (100 user units per em), flips y (SVG is y-down,
+// the box's ascent line becomes the top edge) and pads by a fixed
+// margin. Every coordinate prints through `fmtP`: a fixed
+// two-decimal formatter over a rounded integer hundredths value, so the
+// bytes are a pure function of the laid box — the same formula renders
+// byte-identical SVG run after run (pinned byte-for-byte by the golden
+// driver; a diff of the golden file is a meaningful review artifact).
+//
+// THE STYLE. The root carries `fill="none" stroke="currentColor"` with
+// round caps and joins, so the ink follows the text color of whatever
+// page embeds it; a rule overrides to `fill="currentColor"
+// stroke="none"` because its law thickness (0.045 em) is finer than the
+// stroke width (0.055 em) and must stay exact.
+//
+// Deterministic behavior: pure functions of the input; no input traps;
+// every run is leak-free.
+// version: 1.0.0
+
+import "glyphs.rho";
+import "layout.rho";
+
+// SVG user units per em.
+fn units() -> f64 {
+  100.0
+}
+
+// The padding around the ink box, in em.
+fn margin() -> f64 {
+  0.12
+}
+
+// The glyph stroke width, in user units (0.055 em).
+fn strokeW() -> string {
+  "5.5"
+}
+
+/// Render a laid formula as one standalone SVG snippet (see the module
+/// header). Unknown glyph keys contribute nothing rather than failing —
+/// the box arithmetic already gave them room.
+pub fn svgOf(font: glyphs::Font, l: layout::Laid) -> string {
+  let u = units();
+  let m = margin() * u;
+  let w = l.wid * u + 2.0 * m;
+  let h = (l.asc + l.desc) * u + 2.0 * m;
+  let top = l.asc * u + m;
+  let mut out = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 ${fmtP(w)} ${fmtP(h)}\" width=\"${fmtP(w)}\" height=\"${fmtP(h)}\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"" + strokeW() + "\" stroke-linecap=\"round\" stroke-linejoin=\"round\">";
+  for it in l.items {
+    match it {
+      layout::LItem::G(g) => {
+        out += "<g>";
+        match font.g.get(g.key) {
+          Option::Some(glyph) => {
+            for st in glyph.strokes {
+              out += pathOf(st, g, top, u);
+            }
+          },
+          Option::None => {},
+        }
+        out += "</g>";
+      },
+      layout::LItem::P(pts) => {
+        // An absolute polyline (the radical hook): the same mapping as a
+        // glyph stroke at scale 1.
+        let t: Array[f64] = Array.new(pts.len());
+        let mut i = 0;
+        while i + 1 < pts.len() {
+          t.push(pts[i] * u + m);
+          t.push(top - pts[i + 1] * u);
+          i += 2;
+        }
+        out += "<path d=\"" + polyD(t) + "\"/>";
+      },
+      layout::LItem::R(x, y, w) => {
+        // A rule: filled rectangle, exact law thickness, its own paint
+        // (the global stroke style would fatten it).
+        let x0 = x * u + m;
+        let y0 = top - (y + layout::ruleT()) * u;
+        let x1 = (x + w) * u + m;
+        let y1 = top - y * u;
+        out += "<path d=\"M${fmtP(x0)} ${fmtP(y0)}L${fmtP(x1)} ${fmtP(y0)}L${fmtP(x1)} ${fmtP(y1)}L${fmtP(x0)} ${fmtP(y1)}Z\" fill=\"currentColor\" stroke=\"none\"/>";
+      },
+    }
+  }
+  out += "</svg>";
+  out
+}
+
+// One stroke of one glyph instance as a `<path d>` polyline, scaled by
+// the instance and mapped into SVG space.
+fn pathOf(st: Array[f64], g: layout::GlyphInst, top: f64, u: f64) -> string {
+  let out: Array[f64] = Array.new(st.len());
+  let mut i = 0;
+  while i + 1 < st.len() {
+    out.push((g.x + st[i] * g.s) * u + margin() * u);
+    out.push(top - (g.y + st[i + 1] * g.s) * u);
+    i += 2;
+  }
+  "<path d=\"" + polyD(out) + "\"/>"
+}
+
+// The `d` attribute of a flat point list already in SVG space: an M
+// followed by one L per later vertex.
+fn polyD(pts: Array[f64]) -> string {
+  let mut d = "";
+  let mut i = 0;
+  while i + 1 < pts.len() {
+    let cmd = if i == 0 {
+      "M"
+    } else {
+      "L"
+    };
+    d += "${cmd}${fmtP(pts[i])} ${fmtP(pts[i + 1])}";
+    i += 2;
+  }
+  d
+}
+
+// Round to hundredths as an integer (ties away from zero, matching the
+// half-up rounding the eye expects), then print with exactly two
+// decimals — the only float formatting the emitter does, and the reason
+// its bytes are stable.
+fn fmtP(v: f64) -> string {
+  let h = if v < 0.0 {
+    (v * 100.0 - 0.5) as i64
+  } else {
+    (v * 100.0 + 0.5) as i64
+  };
+  let neg = h < 0;
+  let a = if neg {
+    0i64 - h
+  } else {
+    h
+  };
+  let ip = a / 100;
+  let fp = a % 100;
+  let sign = if neg && a != 0 {
+    "-"
+  } else {
+    ""
+  };
+  let frac = if fp < 10 {
+    "0${fp}"
+  } else {
+    "${fp}"
+  };
+  "${sign}${ip}.${frac}"
+}

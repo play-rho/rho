@@ -1,0 +1,22 @@
+// The byte-stable golden SVG driver: prints exactly ONE formula's SVG
+// snippet — nothing else — so tools/showcase.test.mjs can pin the bytes
+// character for character and a diff of the pin is a meaningful review
+// artifact. The formula is E = mc^2, the pinned shape of the pipeline:
+// identifiers (italic), a relation (thick spaces), superscript (the
+// script scale/shift law), digits (roman).
+import "../glyphs.rho";
+import "../layout.rho";
+import "../parse.rho";
+import "../render.rho";
+
+fn main() -> i32 {
+  let f = glyphs::fontNew();
+  match parse::parse("E = mc^2") {
+    Result::Ok(n) => {
+      print(render::svgOf(f, layout::lay(f, n, 1.0)));
+      println("");
+      0
+    },
+    Result::Err(_) => 1,
+  }
+}
