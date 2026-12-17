@@ -81,4 +81,5 @@ export const EXAMPLE_TITLES: Readonly<Record<string, Readonly<Record<Lang, strin
   "61-time.rho": { en: "std/time — civil dates and durations with no host clock", zh: "std/time：不碰宿主时钟的日期与时长" },
   "62-extern-clock.rho": { en: "Externs — the imports a host must supply", zh: "extern：宿主必须提供的导入" },
   "63-video-write.rho": { en: "Video write — a generated animation into a y4m stream", zh: "视频写入：把生成的动画装进 y4m 流" },
+  "64-heart-svg.rho": { en: "A heart from path data — std/svg renders a bezier heart onto a canvas", zh: "路径数据画出的心形：std/svg 把一颗贝塞尔心形渲染到画布上" },
 };
