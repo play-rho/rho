@@ -127,3 +127,30 @@ describe("`s += c`: the bare char append", () => {
     );
   });
 });
+
+describe("`s += c`: the boxed-cell append site", () => {
+  it("a `let mut` captured by a closure appends through its heap cell, leak-free", async () => {
+    // The append sites were pinned on a local and a struct field; the third
+    // spelling — a `let mut` string boxed into a cell because a closure
+    // captures it — routes the read-modify-write through the cell, and the
+    // ASCII fact, the byte length and the leak law must all hold over it.
+    const src = `
+      fn main() -> i32 {
+        let mut s = "ab";
+        let app = fn() -> i32 {
+          s += 'c';
+          s += '\u{e9}';
+          0
+        };
+        app();
+        app();
+        app();
+        if s.charsCount() != 8 || s.len() != 11 { return -1; }
+        s.charsCount() + s.len()
+      }
+    `;
+    const { ret, liveObjects } = await run(src);
+    assert.equal(ret, 19);
+    assert.equal(liveObjects, 0);
+  });
+});

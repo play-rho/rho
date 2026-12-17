@@ -251,3 +251,75 @@ describe("Option/Result methods: the runtime laws", () => {
     assert.equal(liveObjects, 0);
   });
 });
+
+describe("Option/Result methods: nested payloads and first-class fns", () => {
+  it("methods over Option[Option[T]]: the payload fallback, the nested map, the flattening chain", async () => {
+    // The builtin surface resolves on whatever T already is — an Option
+    // included. unwrapOr's fallback IS the nested Option (None typed by the
+    // payload), map's closure rebuilds the inner enum, and andThen's law
+    // shows its flatten: a function returning Option[U] answers Option[U],
+    // one level fewer than the receiver.
+    const src = `
+      fn main() -> i32 {
+        let o: Option[Option[i32]] = Some(Some(3));
+        let none: Option[Option[i32]] = None;
+        let inner = o.unwrapOr(None);
+        let miss = none.unwrapOr(None);
+        let doubled = o.map(fn(oo: Option[i32]) -> Option[i32] { oo.map(fn(v: i32) -> i32 { v * 2 }) });
+        let chainSome = o.andThen(fn(oo: Option[i32]) -> Option[i32] { oo });
+        let chainMiss = none.andThen(fn(oo: Option[i32]) -> Option[i32] { oo });
+        if !miss.isNone() || !chainMiss.isNone() { return -1; }
+        inner.unwrapOr(0) + doubled.unwrapOr(None).unwrapOr(0) + chainSome.unwrapOr(0)
+      }
+    `;
+    const { ret, liveObjects } = await run(src);
+    assert.equal(ret, 12);
+    assert.equal(liveObjects, 0);
+  });
+
+  it("mapErr over Result[T, Option[E]]: the error payload is itself an Option", async () => {
+    // The errType side of the same law: mapErr's function parameter is
+    // checked against Option[E] when the error payload is an Option.
+    const src = `
+      fn main() -> i32 {
+        let bad: Result[i32, Option[string]] = Err(Some("deep"));
+        let quiet: Result[i32, Option[string]] = Err(None);
+        let re = bad.mapErr(fn(o: Option[string]) -> Option[string] { o.map(fn(s: string) -> string { "was: \${s}" }) });
+        let kept = quiet.mapErr(fn(o: Option[string]) -> Option[string] { o });
+        if !re.isErr() || !kept.isErr() { return -1; }
+        let mut msg = "";
+        match re {
+          Err(Some(text)) => { msg = text; }
+          _ => { return -2; }
+        }
+        if msg.charsCount() != 9 { return -3; }
+        0
+      }
+    `;
+    const { ret, liveObjects } = await run(src);
+    assert.equal(ret, 0);
+    assert.equal(liveObjects, 0);
+  });
+
+  it("the function argument may be a first-class fn, not only a closure", async () => {
+    // The spec's sentence: "The function is a closure or a first-class fn".
+    // Every pinned call site passed a closure; the named-fn spelling rides
+    // the ordinary fn-value wrapping.
+    const src = `
+      fn dub(v: i32) -> i32 { v * 2 }
+      fn half(v: i32) -> Result[i32, string] {
+        if v % 2 == 0 { Result::Ok(v / 2) } else { Result::Err("odd") }
+      }
+      fn main() -> i32 {
+        let m: Map[string, i32] = Map.new();
+        m.set("k", 21);
+        let mapped = m.get("k").map(dub);
+        let chained = Result::Ok(24).andThen(half);
+        mapped.unwrapOr(0) + chained.unwrapOr(0)
+      }
+    `;
+    const { ret, liveObjects } = await run(src);
+    assert.equal(ret, 54);
+    assert.equal(liveObjects, 0);
+  });
+});

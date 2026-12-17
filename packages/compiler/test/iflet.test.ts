@@ -398,3 +398,162 @@ describe("if let / while let: the formatter", () => {
     assert.ok(!one.text.includes("{ n += v; }"), "the cramped form opens the block");
   });
 });
+
+describe("if let / while let: pattern-shape and scoping edges", () => {
+  it("a range pattern drives both forms (inclusive bounds at runtime)", async () => {
+    // The spec's grammar sentence: "every pattern shape (variants, tuples,
+    // structs, literals, ranges, or-patterns) works". Ranges were the one
+    // shape the sugar tests never spelled; this pins the inclusive edges
+    // (1, 3 and 5 match, 0 and 6 do not) through the real machinery.
+    const { value, liveObjects } = await runMain(`
+      fn main() -> i32 {
+        let ns: Array[i32] = [0, 1, 3, 5, 6];
+        let mut hits = 0;
+        for n in ns {
+          if let 1..=5 = n {
+            hits += 1;
+          }
+        }
+        let band = if let 6..=9 = 7 { 1 } else { 0 };
+        hits * 10 + band
+      }
+    `);
+    assert.equal(value, 31);
+    assert.equal(liveObjects, 0);
+  });
+
+  it("a refutable struct pattern (a nested Option field) works", async () => {
+    // The refutability law rejects a TOTAL struct pattern (pinned above);
+    // its positive face — a struct pattern whose one refutable field lets
+    // the non-Some values escape — had no pin. This sits on the same
+    // single-arm coverage machinery the match runs.
+    const { value, liveObjects } = await runMain(`
+      struct Slot { tag: Option[i32], w: i32 }
+      fn main() -> i32 {
+        let a = Slot { tag: Some(5), w: 2 };
+        let b = Slot { tag: None, w: 3 };
+        let mut n = 0;
+        if let Slot { tag: Some(v), w } = a {
+          n += v * w;
+        }
+        if let Slot { tag: Some(v), w } = b {
+          n += v * w;
+        } else {
+          n += 100;
+        }
+        n
+      }
+    `);
+    assert.equal(value, 110);
+    assert.equal(liveObjects, 0);
+  });
+
+  it("while let walks a Result until the Err ends the loop", async () => {
+    // The loop-exit law names a "non-match" as the exit; Result receivers
+    // were the one builtin family the while-let tests never drove (every
+    // pinned walk used Option/charAt).
+    const { value, liveObjects } = await runMain(`
+      fn step(n: i32) -> Result[i32, string] {
+        if n > 0 { Ok(n) } else { Err("done") }
+      }
+      fn main() -> i32 {
+        let mut i = 4;
+        let mut acc = 0;
+        while let Ok(v) = step(i) {
+          acc += v;
+          i -= 1;
+        }
+        acc
+      }
+    `);
+    assert.equal(value, 10);
+    assert.equal(liveObjects, 0);
+  });
+
+  it("assignments inside a while-let body are never definite at the exit", () => {
+    // The spec's definite-assignment sentence for while let: "assignments
+    // inside the body are never definite at the exit" — the loop's normal
+    // exit is the non-match, which skipped the body. Reading the binding
+    // after the loop is the deferred-init error; inside the body it reads.
+    const errs = errorsOf(`fn main() -> i32 {
+      let m: Map[string, i32] = Map.new();
+      let x: i32;
+      while let Some(v) = m.get("k") {
+        x = v;
+        if x > 0 {
+          break;
+        }
+      }
+      return x;
+    }`);
+    assert.equal(errs.length, 1, errs.join("; "));
+    assert.match(errs[0]!, /not assigned yet/);
+    // Inside the body, after an in-body assignment, the binding reads fine.
+    assert.equal(
+      check(`fn main() -> i32 {
+      let m: Map[string, i32] = Map.new();
+      let x: i32;
+      while let Some(v) = m.get("k") {
+        x = v;
+        return x;
+      }
+      return 0;
+    }`).ok,
+      true,
+    );
+  });
+
+  it("the scrutinee runs before the bindings exist: an outer name feeds it, the pattern rebinds", async () => {
+    // The spec's scoping sentence: "The matched expression runs before any
+    // binding exists, so a binding it names cannot shadow into the
+    // pattern." The scrutinee's `x` is the OUTER string; the pattern's `x`
+    // is the fresh i32 — one program, two meanings, no shadowing either way.
+    const { value, liveObjects } = await runMain(`
+      fn main() -> i32 {
+        let m: Map[string, i32] = Map.new();
+        m.set("5", 7);
+        let x = "5";
+        if let Some(x) = m.get(x) {
+          return x;
+        }
+        return 0;
+      }
+    `);
+    assert.equal(value, 7);
+    assert.equal(liveObjects, 0);
+  });
+
+  it("the else branch never sees the pattern's bindings", () => {
+    const errs = errorsOf(`fn main() -> i32 {
+      let m: Map[string, i32] = Map.new();
+      if let Some(v) = m.get("k") {
+        return v;
+      } else {
+        return v;
+      }
+    }`);
+    assert.ok(errs.some((m) => m.includes("undefined variable 'v'")), errs.join("; "));
+  });
+
+  it("an else-if-let chain works as an expression over the branch values", async () => {
+    // The two-arm expression form was pinned; the three-arm chain in VALUE
+    // position exercises the branch-type law across every arm of it.
+    const { value, liveObjects } = await runMain(`
+      fn pick(m: Map[string, i32], k: string) -> i32 {
+        if let Some(v) = m.get(k) {
+          v
+        } else if let Some(w) = m.get("nut") {
+          w * 10
+        } else {
+          -1
+        }
+      }
+      fn main() -> i32 {
+        ${STOCK}
+        pick(stock, "pin") * 100 + pick(stock, "nope") + pick(stock, "zzz")
+      }
+    `);
+    assert.equal(value, 1060);
+    assert.equal(liveObjects, 0);
+  });
+});

@@ -242,3 +242,43 @@ describe("Result main: the Err law", () => {
     assert.equal(stderr, "error: zero input at test-result-main.rho:11:9\n");
   });
 });
+
+describe("Result main: error-type edges", () => {
+  it("refuses a struct and a tuple error type, naming the law", () => {
+    // Array and Bytes were pinned; the other two non-renderable composite
+    // kinds complete the refusal set with the same pointed message.
+    const errs = errorsOf(`struct Fail { code: i32 }
+      fn main() -> Result[unit, Fail] { Result::Err(Fail { code: 1 }) }`);
+    assert.equal(errs.length, 1, errs.join("; "));
+    assert.match(errs[0]!, /Result error type must be a string, a printable scalar or an enum, found 'Fail'/);
+    const tuple = errorsOf("fn main() -> Result[unit, (i32, i32)] { Result::Err((1, 2)) }");
+    assert.match(tuple[0]!, /Result error type must be a string, a printable scalar or an enum, found '\(i32, i32\)'/);
+  });
+
+  it("every printable scalar renders like print: bool, char and f64 included", async () => {
+    // The spec's rendering law: "<e> renders the way `print` renders a
+    // value when E is a printable scalar". Only the i64 spelling ran at
+    // runtime; the remaining scalars ride the same formatter.
+    const b = await run(`fn main() -> Result[unit, bool] { Result::Err(true) }`);
+    assert.equal(b.stderr, "error: true at test-result-main.rho:1:35\n");
+    const c = await run(`fn main() -> Result[unit, char] { Result::Err('x') }`);
+    assert.equal(c.stderr, "error: x at test-result-main.rho:1:35\n");
+    const f = await run(`fn main() -> Result[unit, f64] { Result::Err(-0.5) }`);
+    assert.equal(f.stderr, "error: -0.5 at test-result-main.rho:1:34\n");
+  });
+
+  it("a builtin generic enum counts as an enum: Option[E] renders the variant's name", async () => {
+    // The boundary of the "an enum" arm: Option[..] IS an enum (a builtin
+    // instantiation), so the gate admits it and the rendering law gives the
+    // matched variant's name — `Some`, not the payload. The spec's
+    // "deeper debug formatting is a registered gap" sentence covers this
+    // honestly: the payload is not rendered.
+    const { stderr, trapped } = await run(
+      `fn main() -> Result[unit, Option[string]] {
+        Result::Err(Some("deep"))
+      }`,
+    );
+    assert.equal(trapped, true);
+    assert.equal(stderr, "error: Some at test-result-main.rho:2:9\n");
+  });
+});
