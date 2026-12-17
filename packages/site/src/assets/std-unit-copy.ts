@@ -22,6 +22,8 @@ export const STD_UNIT_COPY: Copy = {
     "std-unit.eyebrow": "The standard library",
     "std-unit.back": "← All units",
     "std-unit.reference": "The reference ↓",
+    "std-unit.prev.aria": "Previous unit",
+    "std-unit.next.aria": "Next unit",
 
     "std-unit.functions": "Functions",
     "std-unit.types": "Types",
@@ -45,6 +47,8 @@ export const STD_UNIT_COPY: Copy = {
     "std-unit.eyebrow": "标准库",
     "std-unit.back": "← 全部单元",
     "std-unit.reference": "参考 ↓",
+    "std-unit.prev.aria": "上一个单元",
+    "std-unit.next.aria": "下一个单元",
 
     "std-unit.functions": "函数",
     "std-unit.types": "类型",

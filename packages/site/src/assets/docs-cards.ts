@@ -269,8 +269,15 @@ export function mountDocsPage(
   registerPageTitle(titleKey);
 
   const wireCards = (): void => {
-    for (const card of document.querySelectorAll<HTMLElement>("[data-example], [data-inline], [data-project]")) {
-      card.querySelector(".btn-run")?.addEventListener("click", () => void runCard(card));
+    // Every card gets the copy affordance, the runnable ones included; the
+    // deliberately static cards (a manifest snippet, a pipeline diagram, a
+    // tool's before/after output) have no Run button in their bar and stay
+    // copy-only — the same rule the interop page's generated-output cards
+    // follow.
+    for (const card of document.querySelectorAll<HTMLElement>("figure.code-card")) {
+      if (card.matches("[data-example], [data-inline], [data-project]")) {
+        card.querySelector(".btn-run")?.addEventListener("click", () => void runCard(card));
+      }
       // The card bar's copy button (the playground link beside it is
       // static, computed at build time); idempotent, so the re-wire after a
       // language-region swap is safe.
