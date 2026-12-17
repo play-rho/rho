@@ -60,6 +60,7 @@ type TraitDecl = Compiler.TraitDecl;
 type TraitMethodSig = Compiler.TraitMethodSig;
 type TypeExpr = Compiler.TypeExpr;
 type TypeParamBound = Compiler.TypeParamBound;
+type VariantLayout = Compiler.VariantLayout;
 type VariantPat = Compiler.VariantPat;
 
 /** The compiler's half-open source offset pair, re-exported for the service APIs. */
@@ -963,6 +964,44 @@ export function findEnclosingFn(module: Module, offset: number): FnDecl | undefi
     if (item.kind === "FnDecl" && spanContainsInclusive(item.span, offset)) {
       return item;
     }
+    // An impl method's body is a function body like a free function's: every
+    // query that reads the enclosing function's scope (locals, receiver
+    // types, deferred assignments) answers inside impls exactly as it does
+    // outside them.
+    if (item.kind === "ImplDecl") {
+      for (const method of item.methods) {
+        if (spanContainsInclusive(method.span, offset)) {
+          return method;
+        }
+      }
+    }
+  }
+  return undefined;
+}
+
+/**
+ * The checker's signature for a declaration, by name first and then by
+ * span. The span pass answers for impl methods, whose `functions` entries
+ * are keyed by the mangled name (`Rect__area`) while the AST spells the
+ * plain one — the entry carries the method's own `nameSpan`, which is
+ * unique per declaration. The checker's resolved parameter types then feed
+ * hover, completions and the locals' types inside impl bodies, exactly as
+ * the plain-name lookup does for free functions.
+ */
+export function signatureForFnDecl(
+  analysis: CheckResult | undefined,
+  decl: FnDecl,
+): FnSignature | undefined {
+  const byName = analysis?.functions.get(decl.name);
+  if (byName !== undefined) return byName;
+  if (analysis === undefined) return undefined;
+  for (const sig of analysis.functions.values()) {
+    if (
+      sig.nameSpan.start === decl.nameSpan.start &&
+      sig.nameSpan.end === decl.nameSpan.end
+    ) {
+      return sig;
+    }
   }
   return undefined;
 }
@@ -1520,7 +1559,7 @@ export function collectVisibleLocals(
   analysis: CheckResult | undefined,
 ): Map<string, LocalBinding> {
   const locals = new Map<string, LocalBinding>();
-  const sig = analysis?.functions.get(fn.name);
+  const sig = signatureForFnDecl(analysis, fn);
 
   for (let i = 0; i < fn.params.length; i++) {
     const param = fn.params[i]!;
@@ -1648,6 +1687,18 @@ function findContextInExpr(expr: Expr, offset: number): AstContext | undefined {
       }
       return undefined;
     }
+    case "CastExpr":
+      // `x as T`: the converted expression's positions keep their contexts
+      // (a method call under a cast hovers like a bare one); the cast's own
+      // type is a type position.
+      return (
+        findContextInExpr(expr.expr, offset) ??
+        findContextInTypeExpr(expr.targetType, offset)
+      );
+    case "TryExpr":
+      // `x?`: the `?` is punctuation; the tried expression's positions are
+      // the ones that mean anything.
+      return findContextInExpr(expr.expr, offset);
     case "UnaryExpr":
       return findContextInExpr(expr.operand, offset);
     case "BinaryExpr":
@@ -1836,12 +1887,33 @@ export function findAstContext(module: Module, offset: number): AstContext | und
         return undefined;
       case "ImplDecl":
         // The impl header: the trait it implements and the type it is for.
-        // Method bodies stay uncontexted here (the item-level walk never
-        // descended into impls before), so nothing else changes for them.
+        // The methods are function bodies like a free function's: the method
+        // name hovers like a fn declaration, and the body's positions get the
+        // same contexts (field access, struct literal, path) every other
+        // function body gets.
         if (item.traitNameSpan !== undefined && spanContainsInclusive(item.traitNameSpan, offset)) {
           return { kind: "type", name: item.traitName ?? "<error>", span: item.traitNameSpan };
         }
-        return findContextInTypeExpr(item.targetType, offset);
+        const inTargetType = findContextInTypeExpr(item.targetType, offset);
+        if (inTargetType !== undefined) return inTargetType;
+        for (const method of item.methods) {
+          if (!spanContainsInclusive(method.span, offset)) continue;
+          if (spanContainsInclusive(method.nameSpan, offset)) {
+            return { kind: "fnDecl", decl: method };
+          }
+          const inBounds = findContextInBounds(method.typeParamBounds, offset);
+          if (inBounds !== undefined) return inBounds;
+          for (const param of method.params) {
+            const inParamType = findContextInTypeExpr(param.type, offset);
+            if (inParamType !== undefined) return inParamType;
+          }
+          if (method.returnType !== undefined) {
+            const inRet = findContextInTypeExpr(method.returnType, offset);
+            if (inRet !== undefined) return inRet;
+          }
+          return findContextInBlock(method.body, offset);
+        }
+        return undefined;
       default:
         break;
     }
@@ -1853,7 +1925,7 @@ export function resolveStructDefByName(
   doc: AnalysisDoc,
   name: string,
 ): StructDef | undefined {
-  const looked = doc.analysis?.ctx.lookup(name);
+  const looked = lookupType(doc, name);
   if (looked !== undefined && looked.kind === "struct") {
     return looked.def;
   }
@@ -1864,12 +1936,338 @@ export function resolveEnumDefByName(
   doc: AnalysisDoc,
   name: string,
 ): EnumDef | undefined {
-  const looked = doc.analysis?.ctx.lookup(name);
+  const looked = lookupType(doc, name);
   if (looked !== undefined && looked.kind === "enum") {
     return looked.def;
   }
   return undefined;
 }
+
+/**
+ * The checker's type table under a (possibly qualified, possibly
+ * instantiated) type name: the document's own check first, then the merged
+ * project tables an imported module's items live in (`fmt::Spec`).
+ */
+function lookupType(
+  doc: AnalysisDoc,
+  name: string,
+): { kind: "struct"; def: StructDef } | { kind: "enum"; def: EnumDef } | undefined {
+  const own = doc.analysis?.ctx.lookup(name);
+  if (own !== undefined && own.kind === "struct") return { kind: "struct", def: own.def };
+  if (own !== undefined && own.kind === "enum") return { kind: "enum", def: own.def };
+  const project = doc.project?.ctx.lookup(name);
+  if (project !== undefined && project.kind === "struct") return { kind: "struct", def: project.def };
+  if (project !== undefined && project.kind === "enum") return { kind: "enum", def: project.def };
+  return undefined;
+}
+
+/**
+ * The innermost AST node of one of `kinds` whose span contains `offset`
+ * (boundaries inclusive), or undefined. A reflective walk, because the
+ * position queries this serves — a struct literal's braces mid-edit, an
+ * enum constructor call's callee — ask for node shapes the context walk
+ * does not name.
+ */
+function innermostAstNode(
+  module: Module,
+  offset: number,
+  kinds: ReadonlySet<string>,
+): Record<string, unknown> | undefined {
+  let best: { span: Span; node: Record<string, unknown> } | undefined;
+  const visit = (value: unknown): void => {
+    if (Array.isArray(value)) {
+      for (const item of value) visit(item);
+      return;
+    }
+    if (value === null || typeof value !== "object") return;
+    const node = value as Record<string, unknown>;
+    if (typeof node.kind !== "string") {
+      for (const child of Object.values(node)) visit(child);
+      return;
+    }
+    const span = node.span as Span | undefined;
+    if (
+      span !== undefined &&
+      spanContainsInclusive(span, offset) &&
+      kinds.has(node.kind) &&
+      (best === undefined || span.end - span.start <= best.span.end - best.span.start)
+    ) {
+      best = { span, node };
+    }
+    for (const child of Object.values(node)) visit(child);
+  };
+  visit(module.items);
+  return best?.node;
+}
+
+/**
+ * The contiguous `//` comment block on the lines directly above a
+ * declaration (the way `///` headers are written over std's items), as one
+ * string. Undefined when no readable comment sits directly above: every
+ * comment of the block stands on its own line (a trailing note on a code
+ * line documents nothing that follows it), only whitespace may separate
+ * the block's lines, and between the block and the declaration's own line
+ * there may be nothing but whitespace and the declaration's keywords.
+ * Block comments stay out — they annotate nothing by position the way a
+ * line above a name does.
+ */
+function docCommentAbove(doc: AnalysisDoc, nameSpan: Span): string | undefined {
+  const declLineStart = doc.text.lastIndexOf("\n", Math.max(0, nameSpan.start - 1)) + 1;
+  const parts: string[] = [];
+  let boundary = declLineStart;
+  for (let i = doc.comments.length - 1; i >= 0; i--) {
+    const comment = doc.comments[i]!;
+    // Scanned nearest-first: a comment at or below the boundary is not a
+    // candidate — look higher.
+    if (comment.end > boundary) continue;
+    // Code between this comment and the boundary ends the block.
+    if (doc.text.slice(comment.end, boundary).trim() !== "") break;
+    const ownLineStart = doc.text.lastIndexOf("\n", Math.max(0, comment.start - 1)) + 1;
+    if (doc.text.slice(ownLineStart, comment.start).trim() !== "") break;
+    const text = comment.text.replace(/\s+$/, "");
+    if (!text.startsWith("//")) break;
+    parts.unshift(text.replace(/^\/\/+/, "").trimStart());
+    boundary = comment.start;
+  }
+  return parts.length > 0 ? parts.join("\n") : undefined;
+}
+
+/** The enum's display name in a variant hover or signature: the builtin Option/Result spellings stay unparameterized (`Option::Some`), a user enum's resolved name stands (a module-qualified one included). */
+function variantEnumLabel(def: EnumDef): string {
+  return def.genericBase ?? def.name;
+}
+
+/**
+ * Whether `node` — the innermost call or path at the hover position — spells
+ * an enum constructor's name at `word`: a call whose callee is the plain
+ * identifier or a path ending in it (`Option::Some`), or a bare path value
+ * (`Option::None`). A method call's callee (a `recv.name` field access) is
+ * not a constructor.
+ */
+function isEnumCtorName(node: Record<string, unknown>, word: string): boolean {
+  if (node.kind === "CallExpr") {
+    const callee = node.callee as Record<string, unknown> | undefined;
+    if (callee === undefined) return false;
+    if (callee.kind === "IdentExpr") return callee.name === word;
+    if (callee.kind === "PathExpr") return pathEndsWith(callee, word);
+    return false;
+  }
+  if (node.kind === "PathExpr") return pathEndsWith(node, word);
+  return false;
+}
+
+/** Whether a PathExpr's last segment is `word` (`Option::Some` ends in `Some`). */
+function pathEndsWith(node: Record<string, unknown>, word: string): boolean {
+  const segments = node.segments as string[] | undefined;
+  if (segments === undefined || segments.length === 0) return false;
+  return segments[segments.length - 1] === word;
+}
+
+/**
+ * The signature line of one resolved enum variant, from the checker's
+ * layout: payloads printed when the variant carries them
+ * (`Option::Some(i32)`), the bare `Enum::Variant` spelling otherwise.
+ */
+function variantLayoutSignature(enumLabel: string, layout: VariantLayout): string {
+  return layout.payloads.length > 0
+    ? `${enumLabel}::${layout.name}(${layout.payloads.map(formatRhoType).join(", ")})`
+    : `${enumLabel}::${layout.name}`;
+}
+
+/**
+ * The signature line of one checker-resolved enum variant (`enumCtors`'s
+ * answer, a pattern resolution's answer).
+ */
+function resolvedVariantSignature(info: {
+  def: EnumDef;
+  variantIndex: number;
+}): string {
+  const layout = info.def.variants[info.variantIndex];
+  if (layout === undefined) return variantEnumLabel(info.def);
+  return variantLayoutSignature(variantEnumLabel(info.def), layout);
+}
+
+/** The fields of one struct, ready for a completion list: the checker's resolved field types when the instance is known, the authored declaration's otherwise, with the field's doc comment when the declaration is this file's. */
+function structFieldItems(
+  doc: AnalysisDoc,
+  name: string,
+  skip: ReadonlySet<string>,
+): CompletionItem[] {
+  const ownDecl = findStructDecl(doc.module, baseTypeName(name));
+  let def: StructDef | undefined;
+  let decl: StructDecl | undefined;
+  if (name.includes("::")) {
+    // An imported struct (`fmt::Spec`): the merged tables resolve the
+    // qualified name; the declaration lives in the module's own AST.
+    const looked = lookupType(doc, name);
+    if (looked !== undefined && looked.kind === "struct") def = looked.def;
+    const qualifier = name.split("::")[0]!;
+    const module = importedModule(doc, qualifier);
+    decl = module?.ast.items.find(
+      (item): item is StructDecl => item.kind === "StructDecl" && item.name === name,
+    );
+  } else {
+    const looked = lookupType(doc, name);
+    if (looked !== undefined && looked.kind === "struct") def = looked.def;
+    decl = ownDecl;
+  }
+  if (def === undefined && decl === undefined) return [];
+  // The declaration drives the order and carries the doc comments; the
+  // checker's layout, when it resolved the instance, drives the types.
+  const authoredFields = decl?.fields ?? [];
+  const defFields = def?.fields ?? [];
+  const names = authoredFields.length > 0
+    ? authoredFields.map((f) => f.name)
+    : defFields.map((f) => f.name);
+  const items: CompletionItem[] = [];
+  for (const fieldName of names) {
+    if (skip.has(fieldName)) continue;
+    const defField = defFields.find((f) => f.name === fieldName);
+    const authoredField = authoredFields.find((f) => f.name === fieldName);
+    const detail =
+      defField !== undefined
+        ? formatRhoType(defField.type)
+        : authoredField !== undefined
+          ? formatTypeExpr(authoredField.type)
+          : "";
+    const docComment =
+      decl === ownDecl && authoredField !== undefined
+        ? docCommentAbove(doc, authoredField.nameSpan)
+        : undefined;
+    items.push({
+      label: fieldName,
+      kind: CompletionItemKind.Field,
+      detail,
+      ...(docComment !== undefined ? { documentation: docComment } : {}),
+    });
+  }
+  return items;
+}
+
+/**
+ * The struct-literal field completions at a field-name slot: `P { ` and
+ * `P { a: 1, ` offer exactly the struct's not-yet-provided fields, each
+ * with its type and doc comment. The slot is read off the tokens, so it
+ * answers while the literal is unfinished (`P { w` mid-word included);
+ * what the parse already produced, when it did, supplies the qualified
+ * name and the explicit type arguments. Every other position answers
+ * undefined: the value slot after `field:` takes an expression, the `..`
+ * slot takes the base expression, another kind of brace (an array, map or
+ * set literal, a block) takes no fields, and a struct PATTERN's braces
+ * (`match` arm, destructuring) are not a literal.
+ */
+function structLiteralFieldCompletionsAt(
+  doc: AnalysisDoc,
+  prefixStart: number,
+  cursorOffset: number,
+): CompletionItem[] | undefined {
+  const tokens = doc.tokens;
+  const open = openBrackets(tokens, tokenCountBefore(tokens, prefixStart));
+  const inner = open[open.length - 1];
+  if (inner === undefined || tokens[inner]!.kind !== "LBrace") return undefined;
+  if (!isStructLiteralBrace(doc, tokens, inner)) return undefined;
+
+  // The parse's verdict when it produced structure here: a declaration's
+  // or a control construct's braces are not a literal even when the tokens
+  // look like one (`struct Point {`, `impl Draw for Point {`,
+  // `enum Color {`). An impl's claim defers when the position sits inside
+  // one of its methods — those are function bodies, where a literal head
+  // is the ordinary shape. The claim wins only as the tighter span — a
+  // literal nested inside it keeps its surface.
+  const claim = innermostAstNode(doc.module, cursorOffset, BRACE_BODY_OWNERS) as
+    | { kind: string; span: Span }
+    | undefined;
+  const insideImplMethod =
+    claim !== undefined &&
+    claim.kind === "ImplDecl" &&
+    findEnclosingFn(doc.module, cursorOffset) !== undefined;
+  if (claim !== undefined && !insideImplMethod) {
+    const lit = innermostAstNode(doc.module, cursorOffset, new Set(["StructLitExpr"]));
+    if (lit === undefined) return undefined;
+    const claimSpan = claim.span as Span;
+    const litSpan = lit.span as Span;
+    if (claimSpan.end - claimSpan.start <= litSpan.end - litSpan.start) return undefined;
+  }
+
+  // A struct pattern's braces close before `=>` (match arm) or `=` (let
+  // destructuring); a literal never does. Mid-edit, with the close not yet
+  // written, the parse's own StructPat decides.
+  const close = closeAfter(tokens, inner);
+  if (close !== -1) {
+    const after = tokens[close + 1];
+    if (after !== undefined && (after.kind === "FatArrow" || after.kind === "Eq")) {
+      return undefined;
+    }
+  } else {
+    const pat = innermostAstNode(doc.module, cursorOffset, new Set(["StructPat"]));
+    if (pat !== undefined) return undefined;
+  }
+
+  // The slot walk: top-level tokens only (nested brackets skipped). A `..`
+  // anywhere at the literal's own depth means the base expression's slot;
+  // otherwise only the opening `{` or a `,` directly before the caret is a
+  // field name. Every `name :` pair already written at this depth is a
+  // provided field.
+  const count = tokenCountBefore(tokens, prefixStart);
+  const provided = new Set<string>();
+  let fieldSlot = true;
+  for (let i = inner + 1; i < count; i++) {
+    const kind = tokens[i]!.kind;
+    if (kind === "LBrace" || kind === "LParen" || kind === "LBracket") continue;
+    if (kind === "RBrace" || kind === "RParen" || kind === "RBracket") continue;
+    if (kind === "DotDot") return undefined;
+    if (kind === "Ident" && tokens[i + 1]?.kind === "Colon") provided.add(tokens[i]!.text);
+    fieldSlot = kind === "Comma";
+  }
+  if (!fieldSlot) return undefined;
+
+  // The parse's literal node, when it exists, is the truth about the head:
+  // its name carries the qualifier and its type arguments the explicit list.
+  const lit = innermostAstNode(doc.module, cursorOffset, new Set(["StructLitExpr"])) as
+    | { name: string; typeArgs?: TypeExpr[] }
+    | undefined;
+  let name: string;
+  if (lit !== undefined) {
+    name = lit.typeArgs !== undefined && lit.typeArgs.length > 0
+      ? `${lit.name}[${lit.typeArgs.map(formatTypeExpr).join(", ")}]`
+      : lit.name;
+  } else {
+    // Mid-edit: the identifier before the brace (type arguments skipped).
+    // A qualified head resolves below through the project tables.
+    const nameToken = identBeforeBracketGroup(tokens, inner);
+    if (nameToken === undefined) return undefined;
+    const qualifier = qualifierBeforeStructBrace(tokens, inner);
+    name = qualifier !== undefined ? `${qualifier}::${nameToken.text}` : nameToken.text;
+  }
+  return structFieldItems(doc, name, provided);
+}
+
+/** The `mod::` qualifier before a struct literal's `{` (tokens already checked to be an `Ident ::` pair), or undefined for a bare head. */
+function qualifierBeforeStructBrace(tokens: Token[], braceIdx: number): string | undefined {
+  if (braceIdx >= 3 && tokens[braceIdx - 1]!.kind === "Ident" && tokens[braceIdx - 2]!.kind === "ColonColon" && tokens[braceIdx - 3]!.kind === "Ident") {
+    return tokens[braceIdx - 3]!.text;
+  }
+  return undefined;
+}
+
+/**
+ * The parse nodes whose braces a struct-literal head must never claim: the
+ * declarations (whose field lists look exactly like literal heads in the
+ * tokens) and the control constructs whose block can follow an identifier.
+ * A `match` is left out — its arms carry no braces of their own, and a
+ * literal scrutinee (`match Point { }`) really is a literal, the way the
+ * parser reads it.
+ */
+const BRACE_BODY_OWNERS = new Set([
+  "StructDecl",
+  "EnumDecl",
+  "TraitDecl",
+  "ImplDecl",
+  "IfExpr",
+  "WhileStmt",
+  "ForStmt",
+  "StructPat",
+]);
 
 // ---------------------------------------------------------------------------
 // Hover
@@ -1891,7 +2289,10 @@ export function fnHoverLines(
   if (set !== undefined && set.length > 0) {
     return set.map((sig) => formatFnSignature(decl, { ...sig, name })).join("\n");
   }
-  return formatFnSignature(decl, analysis?.functions.get(name));
+  // The span pass finds impl methods, whose table key is the mangled name:
+  // the hover always spells the plain name the source wrote.
+  const sig = signatureForFnDecl(analysis, decl);
+  return formatFnSignature(decl, sig !== undefined ? { ...sig, name } : undefined);
 }
 
 /**
@@ -1916,6 +2317,32 @@ export function hoverAt(doc: AnalysisDoc, position: LspPosition): Hover | null {
   if (ctx !== undefined) {
     const contextHover = hoverFromContext(doc, ctx, word, range);
     if (contextHover !== null) return contextHover;
+  }
+
+  // An enum constructor's name (`Some(5)`, `Option::Some`, `Option::None`,
+  // a bare user variant): the checker resolved the site, so its tables name
+  // the variant, its payload types and the owning enum — hover spells
+  // exactly that, for the builtin constructors as for a file's own. The
+  // resolution keys the call (`Some(5)`) or the bare path value
+  // (`Option::None`); a qualified call's own callee path has no entry of
+  // its own, so the call is asked first. A name the checker did not resolve
+  // as a constructor (a shadowing fn, a local) never reaches here and
+  // hovers as what it is.
+  if (doc.analysis !== undefined) {
+    const call = innermostAstNode(doc.module, offset, new Set(["CallExpr"]));
+    const path = innermostAstNode(doc.module, offset, new Set(["PathExpr"]));
+    const site =
+      call !== undefined && isEnumCtorName(call, word) && doc.analysis.enumCtors.has(call as unknown as Expr)
+        ? call
+        : path !== undefined && isEnumCtorName(path, word)
+          ? path
+          : undefined;
+    if (site !== undefined) {
+      const info = doc.analysis.enumCtors.get(site as unknown as Expr);
+      if (info !== undefined) {
+        return { contents: rhoMarkdown(resolvedVariantSignature(info)), range };
+      }
+    }
   }
 
   // Check lexical scope inside enclosing function for params, locals, and patterns.
@@ -2126,6 +2553,8 @@ function hoverFromContext(
       }
       const floatHover = hoverForFloatMethod(objType, ctx.field, range);
       if (floatHover !== null) return floatHover;
+      const methodHover = methodHoverOf(doc, objType, ctx.field, range);
+      if (methodHover !== null) return methodHover;
       return null;
     }
     case "structLitName": {
@@ -2271,9 +2700,75 @@ function hoverFromContext(
           }
         }
       }
+      // No file table named it — the builtin Option/Result variants the
+      // checker resolved (`Some(x) => ...`): its pattern resolution is the
+      // same truth the ctor-call hover reads.
+      const patInfo = doc.analysis?.patternInfo.get(ctx.pat);
+      if (patInfo !== undefined && patInfo.kind === "variant") {
+        return {
+          contents: rhoMarkdown(resolvedVariantSignature(patInfo)),
+          range,
+        };
+      }
       return null;
     }
   }
+}
+
+/**
+ * The hover of a method name at a member access (`r.area`, `hit.unwrapOr`):
+ * an impl block's method shows the checker's signature — the same lines the
+ * method's own declaration hovers with — plus its doc comment; a builtin
+ * method shows the table's signature and documentation. Null when the
+ * receiver type names no such method.
+ */
+function methodHoverOf(
+  doc: AnalysisDoc,
+  objType: RhoType | undefined,
+  methodName: string,
+  range: LspRange,
+): Hover | null {
+  if (objType === undefined) return null;
+  const receiver = receiverOfRhoType(objType);
+  if (receiver === undefined) return null;
+  if (receiver.kind === "struct" || receiver.kind === "enum") {
+    // An impl block's method: the checker's signature — the same lines the
+    // method's own declaration hovers with — plus its doc comment.
+    const targetName = baseTypeName(receiver.name);
+    for (const item of doc.module.items) {
+      if (item.kind !== "ImplDecl") continue;
+      if (item.targetType.kind !== "NamedType" || baseTypeName(item.targetType.name) !== targetName) {
+        continue;
+      }
+      const method = item.methods.find((candidate) => candidate.name === methodName);
+      if (method === undefined) continue;
+      return {
+        contents: rhoMarkdown(fnHoverLines(method.name, method, doc.analysis), docCommentAbove(doc, method.nameSpan)),
+        range,
+      };
+    }
+    return null;
+  }
+  if (receiver.kind === "tuple" || receiver.kind === "tupleShape") return null;
+  // A builtin receiver: the method tables are the surface (`unwrapOr` on an
+  // Option, `push` on an Array, `abs` on an f64).
+  const tableName =
+    receiver.kind === "array"
+      ? "Array"
+      : receiver.kind === "map"
+        ? "Map"
+        : receiver.kind === "set"
+          ? "Set"
+          : receiver.kind === "option"
+            ? "Option"
+            : receiver.kind === "result"
+              ? "Result"
+              : receiver.kind === "bytes"
+                ? "Bytes"
+                : receiver.kind;
+  const spec = builtinMethodsOfTypeName(tableName)?.find((candidate) => candidate.name === methodName);
+  if (spec === undefined) return null;
+  return { contents: rhoMarkdown(spec.signature, spec.documentation), range };
 }
 
 function hoverForBuiltinType(name: string, range: LspRange): Hover | null {
@@ -2500,6 +2995,15 @@ export function completionsAt(
     if (variantItems !== undefined) {
       return filterByPrefix(variantItems, prefix);
     }
+  }
+
+  // A struct literal's field-name slot (`P { `, `P { a: 1, `, mid-word
+  // `P { w`): exactly the struct's not-yet-provided fields. Every other
+  // position — a value slot, the `..base` slot, a pattern's braces, another
+  // kind of literal — keeps the general answer.
+  const structFields = structLiteralFieldCompletionsAt(doc, prefixStart, offset);
+  if (structFields !== undefined) {
+    return filterByPrefix(structFields, prefix);
   }
 
   return generalCompletions(doc, prefixStart, offset, autoImports);
