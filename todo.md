@@ -452,10 +452,12 @@ new machinery — structs exist end to end; the group-local representation and
 the parameter-ABI expansion it builds are what the other two reuse), fixed-size
 arrays second (reuse the inline field layout, add the syntax and the
 compile-time index law), slices third (the new checker state and the access
-story). The full sketches live in spec/overview.md §2 as
-designed-not-yet-shipped subsections; the row notes carry the laws. All
-three rows are design-ready and none is landed — nothing below compiles
-today. Out of scope for 0.1.x, left to named follow-ups or their own rows:
+story). The sketches live in spec/overview.md §2 — value types now carry the
+LANDED wording; the other two are still designed-not-yet-shipped subsections.
+The value-types row LANDED 2026-12-17 (probe `valuestruct/copy-and-scope-law`,
+example 65-value-structs, compiler pins `test/value-structs.test.ts`); the
+two rows below it remain design-ready, nothing in them compiles today. Out
+of scope for 0.1.x, left to named follow-ups or their own rows:
 returns of value structs and slices, V128-typed fields, `[T; 0]` and
 heap-typed fixed-array elements, inline enums, packed layout, bounds elision
 over slice receivers, bulk fill/copy over slice windows, SIMD windows over
@@ -504,24 +506,36 @@ slices, and scope-end un-move.
   (closure captures, collection elements, enum payloads, export/extern boundary). No new IR
   shapes, no new runtime functions. Ship second; reuses the value lane's group-local
   representation and inline field layout.)*
-- [ ] **Value types.** Small structs of scalars — a pixel, a point, a complex number —
+- [x] **Value types.** Small structs of scalars — a pixel, a point, a complex number —
   stored inline and copied, without heap allocation or reference counting.
-  *(partial — `V128` is a pure inline 16-byte value (never on the heap), the first unboxed non-scalar; small structs still live on the heap.)*
-  *(designed 2026-12-17, not landed — sketch: `value struct Name { ... }`, a leading modifier on the struct
-  declaration; eligibility = every field's type non-heap (scalars, other value structs, later
-  `[T; N]` over those), checked at the declaration AND at every generic instantiation
-  (`value struct Wrap[T]` at a heap T is refused at that instantiation, naming the field); V128
-  keeps its present field refusal until field layout admits 16-byte fields. Lowering changes one
-  thing: the literal skips its `allocStruct` — fields land in consecutive wasm locals, every copy
-  (assignment, argument, method receiver) is their plain copy — so the RC pass has nothing to
-  balance, the disposal walk never sees one, the leak check counts nothing new, and deterministic
-  destruction is trivially scope-end (nothing to destroy). First slice allows locals, `let mut`
-  field writes, inline fields of containing objects, parameters (each field becomes one wasm
-  parameter — instantiations are monomorphic) and method receivers; refuses returns (single-result
-  wasm ABI — returning would re-box), closure captures, `dyn`, collection elements, enum payloads,
-  `weak` and the boundaries, each naming the carrier (reserved family E0214). Ship first — the
-  only new machinery is the modifier, the eligibility check, the literal/method lowering, and the
-  group-local representation + parameter-ABI expansion the other two rows reuse.)*
+  *(LANDED 2026-12-17 — `value struct Name { ... }`, the leading contextual modifier (`value` stays
+  an ordinary identifier everywhere else) on the struct declaration; eligibility = every field's
+  type non-heap (scalars, other value structs), checked at the declaration AND at every generic
+  instantiation (`value struct Wrap[T]` at a heap T is refused at that instantiation, naming the
+  field), plus the finite-layout law (self-containment direct or mutual is refused before layout)
+  and the zero-width empty group; V128 keeps its present field refusal (E0207) until field layout
+  admits 16-byte fields. Lowering is the one thing the design named: the literal skips its
+  `allocStruct` — fields land in consecutive wasm locals (groupInit/groupGet/groupSet IR shapes,
+  all non-heap traffic), every copy (assignment, argument, method receiver, let init) is their
+  plain copy — so the RC pass has nothing to balance, the disposal walk never sees one, the leak
+  check counts nothing new, and deterministic destruction is trivially scope-end. The member
+  order (field-declaration order, depth-first) is one shared order: the group's wasm locals, the
+  byte offsets of a group embedded in a heap object, and the parameter ABI
+  (`flattenWasmParams` — each field one wasm parameter, instantiations monomorphic). Allowed:
+  locals, deferred init, `let mut` member writes (plain, compound, whole-field), inline fields of
+  containing objects (writes go through the object pointer at the member's absolute offset),
+  tuple elements, parameters, method receivers; refused with pointed E0214 diagnostics naming
+  the carrier and the workaround: returns (fn/method/closure/fn-type — single-result wasm ABI),
+  closure captures and method values, `dyn` boxing, `Array`/`Map`/`Set` elements and keys,
+  enum payloads (Option/Result included), `weak`, the export/extern boundary — and heap-typed,
+  self-referential, or heap-instantiated fields (eligibility). Pinned by
+  `packages/compiler/test/value-structs.test.ts` (34 tests: the zero-allocation performance law,
+  copy independence, nesting, i64 alignment, tuple elements, generic instantiation, formatter
+  idempotence, every E0214 carrier), the claimcheck probe `valuestruct/copy-and-scope-law`
+  (leak counter 0 through copies, argument passes, scope ends, and an IR scan proving zero
+  allocations), and examples/65-value-structs.rho. Out of scope, named follow-ups: returns
+  (multi-result wasm ABI), V128 fields (16-byte field layout), inline enums (their own row
+  below).)*
 - [ ] **Inline enums.** `Option` and `Result` over scalars, and small enums, without heap
   allocation.
 - [ ] **Packed layout.** Control over field layout so a struct matches a file, wire or GPU

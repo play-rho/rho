@@ -432,8 +432,17 @@ class Parser {
     if (kind === "Fn") {
       return this.parseFnDecl(isPub, startTok.span);
     }
+    // `value struct Name { ... }`: the data-layout trio's leading modifier,
+    // spelled as a CONTEXTUAL keyword — `value` stays an ordinary identifier
+    // everywhere else (parameters, pattern bindings, field accesses), and a
+    // top-level item can never begin with an identifier, so `value struct`
+    // at item position is unambiguous. `pub` may precede it like any item.
+    if (kind === "Ident" && this.peek().text === "value" && this.peek(1).kind === "Struct") {
+      this.advance(); // consume the contextual `value`
+      return this.parseStructDecl(isPub, startTok.span, true);
+    }
     if (kind === "Struct") {
-      return this.parseStructDecl(isPub, startTok.span);
+      return this.parseStructDecl(isPub, startTok.span, false);
     }
     if (kind === "Enum") {
       return this.parseEnumDecl(isPub, startTok.span);
@@ -749,7 +758,7 @@ class Parser {
     return fn;
   }
 
-  private parseStructDecl(isPub: boolean, startSpan: Span): StructDecl {
+  private parseStructDecl(isPub: boolean, startSpan: Span, isValue: boolean): StructDecl {
     this.expect("Struct", "'struct'");
     const nameTok = this.expect("Ident", "struct name");
     const name = nameTok?.text ?? "<error>";
@@ -791,6 +800,7 @@ class Parser {
     const decl: StructDecl = {
       kind: "StructDecl",
       isPub,
+      ...(isValue ? { isValue: true } : {}),
       name,
       nameSpan,
       fields,

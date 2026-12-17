@@ -30,6 +30,9 @@ export function writerOf(instr: IrInstr): number | undefined {
     case "allocEnum":
     case "allocClosure":
     case "allocDyn":
+    case "groupInit":
+    case "groupGet":
+    case "groupSet":
       return instr.dst;
     case "declareLocal":
       return instr.local;
@@ -76,6 +79,9 @@ export function scalarKind(instr: IrInstr): boolean {
     instr.k === "loadLocal" ||
     instr.k === "storeLocal" ||
     instr.k === "declareLocal" ||
+    instr.k === "groupInit" ||
+    instr.k === "groupGet" ||
+    instr.k === "groupSet" ||
     instr.k === "binop" ||
     instr.k === "unop" ||
     instr.k === "convert" ||
@@ -144,6 +150,15 @@ export function readCount(instrs: IrInstr[], target: number): number {
         note(instr.callee);
         note(instr.slot);
         for (const a of instr.args) note(a);
+        break;
+      case "groupInit":
+        for (const f of instr.fields) note(f.src);
+        break;
+      case "groupGet":
+        note(instr.src);
+        break;
+      case "groupSet":
+        note(instr.src);
         break;
       default:
         break;

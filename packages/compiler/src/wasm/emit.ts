@@ -214,8 +214,11 @@ import {
   STRING_TYPE_TAG,
   TYPE_TAG_OFFSET,
   WasmVal,
+  flattenWasmParams,
+  isValueStruct,
   isWeak,
   typeName,
+  valueStructMembers,
 } from "../types.js";
 import {
   ByteWriter,
@@ -6959,6 +6962,12 @@ function instrReadsLocal(instr: IrInstr, local: number): boolean {
       return instr.captures.some((c) => c.src === local);
     case "allocDyn":
       return instr.payload === local;
+    case "groupInit":
+      return instr.fields.some((f) => f.src === local);
+    case "groupGet":
+      return instr.src === local;
+    case "groupSet":
+      return instr.src === local;
     case "storeField":
       return instr.src === local;
     default:
@@ -6994,13 +7003,19 @@ function planFunc(fn: IrFunc): FnPlan {
     zeroExt: new Set(),
   };
   const reads = new Map<number, number>();
-  // IR local -> wasm slot (the same assignment FuncEmitter makes); a pair is
-  // only sound when the consumer's emission really runs, which needs every
-  // local it touches to have a wasm slot.
+  // IR local -> wasm slot (the same assignment FuncEmitter makes, value-
+  // struct groups included: one slot per member, members consecutive); a
+  // pair is only sound when the consumer's emission really runs, which
+  // needs every local it touches to have a wasm slot.
   const wasmOf = new Map<number, number>();
   let nextWasm = 0;
   for (const l of fn.locals) {
     if (l.wasm === "none") continue;
+    if (isValueStruct(l.type)) {
+      wasmOf.set(l.index, nextWasm);
+      nextWasm += valueStructMembers(l.type.def).length;
+      continue;
+    }
     wasmOf.set(l.index, nextWasm++);
   }
   const writes = new Map<number, number>();
@@ -7016,6 +7031,13 @@ function planFunc(fn: IrFunc): FnPlan {
     writes.set(i, (writes.get(i) ?? 0) + 1);
     if (value === undefined) constValues.delete(i);
     else constValues.set(i, value);
+  };
+  // A value-struct local (an inline group): its multi-slot representation
+  // keeps every cleanup fold away from it — the fold machinery pairs ONE
+  // set with ONE get, and a group copy is N pairs.
+  const isGroup = (i: number): boolean => {
+    const l = fn.locals[i];
+    return l !== undefined && isValueStruct(l.type);
   };
   const note = (instr: IrInstr): void => {
     switch (instr.k) {
@@ -7046,6 +7068,18 @@ function planFunc(fn: IrFunc): FnPlan {
       case "simdReplaceLane":
         noteRead(instr.src);
         noteRead(instr.value);
+        noteWrite(instr.dst, undefined);
+        break;
+      case "groupInit":
+        for (const f of instr.fields) noteRead(f.src);
+        noteWrite(instr.dst, undefined);
+        break;
+      case "groupGet":
+        noteRead(instr.src);
+        noteWrite(instr.dst, undefined);
+        break;
+      case "groupSet":
+        noteRead(instr.src);
         noteWrite(instr.dst, undefined);
         break;
       case "enumTag":
@@ -7353,6 +7387,7 @@ function planFunc(fn: IrFunc): FnPlan {
       if (dst === undefined) continue;
       const local = fn.locals[dst]!;
       if (local.heap || !local.isTemp || local.wasm === "none") continue;
+      if (isGroup(dst)) continue; // a group value never rides the operand stack as one unit
       if ((reads.get(dst) ?? 0) !== 1 || (writes.get(dst) ?? 0) !== 1) continue;
       if (isSaturatedByteCast(producer)) continue;
       // The producer's case must run, or nothing lands on the stack for the
@@ -7394,6 +7429,7 @@ function planFunc(fn: IrFunc): FnPlan {
         if (plan.deferSet.has(mid) || plan.skipInstr.has(mid)) return false;
         const llocal = fn.locals[ldst];
         if (llocal === undefined || llocal.heap || !llocal.isTemp || llocal.wasm === "none") return false;
+        if (isGroup(ldst)) return false;
         if ((reads.get(ldst) ?? 0) !== 1 || (writes.get(ldst) ?? 0) !== 1) return false;
         if (isSaturatedByteCast(mid)) return false;
         if (mid.k === "binop" || mid.k === "unop" || mid.k === "convert" || mid.k === "reinterpret" || mid.k === "convertInt" || mid.k === "enumTag" || mid.k === "loadField" || mid.k === "loadPayload") {
@@ -7459,22 +7495,27 @@ function planFunc(fn: IrFunc): FnPlan {
       // The consumer's case must run and touch only locals with wasm slots,
       // or the skipped push would leave the value unconsumed.
       const consumerEmits = (foldArg: number): boolean => {
+        // A group-typed operand never folds: the consumer's emission for
+        // groups is its own N-pair expansion, which consults no skipGet
+        // bookkeeping.
+        const grp = (i: number): boolean => isGroup(i);
         switch (consumer.k) {
           case "binop":
-            return wasmOf.has(consumer.dst) && wasmOf.has(consumer.lhs) && wasmOf.has(consumer.rhs);
+            return !grp(consumer.dst) && !grp(consumer.lhs) && !grp(consumer.rhs) && wasmOf.has(consumer.dst) && wasmOf.has(consumer.lhs) && wasmOf.has(consumer.rhs);
           case "unop":
           case "storeLocal":
           case "loadLocal":
           case "convert":
           case "reinterpret":
           case "convertInt":
-            return wasmOf.has(consumer.dst) && wasmOf.has(consumer.src);
+            return !grp(consumer.dst) && !grp(consumer.src) && wasmOf.has(consumer.dst) && wasmOf.has(consumer.src);
           case "declareLocal":
-            return wasmOf.has(consumer.local) && wasmOf.has(consumer.init ?? -1);
+            return !grp(consumer.local) && !grp(consumer.init ?? -1) && wasmOf.has(consumer.local) && wasmOf.has(consumer.init ?? -1);
           case "return":
-            return wasmOf.has(consumer.src ?? -1);
+            return !grp(consumer.src ?? -1) && wasmOf.has(consumer.src ?? -1);
           case "call": {
             if (wasmOf.get(foldArg) === undefined) return false;
+            if (grp(foldArg)) return false;
             const inline = plan.elementInline.get(consumer);
             if (inline !== undefined && inline.shape.kind === "set" && inline.flag === 1) {
               // The expansion computes the address twice; the second read
@@ -7769,19 +7810,39 @@ class FuncEmitter {
     this.resetTrapRecord = resetTrapRecord;
     this.resetFrameDepth = depthEmit.on && (fn.name === "main" || fn.exported === true);
 
-    // Assign Wasm local indices: params first (skipping unit params), then non-param locals.
+    // Assign Wasm local indices: params first (skipping unit params), then
+    // non-param locals. A VALUE STRUCT local (an inline group) takes ONE
+    // wasm slot per scalar member, consecutive in `valueStructMembers`
+    // order — the order every group instruction, call operand and
+    // parameter-ABI entry uses; `wasmLocalOf` records the member 0 slot and
+    // the group instructions address member k at base + k. An empty value
+    // struct (wasm "none") takes zero slots, like unit.
     let nextIdx = 0;
     for (const p of fn.params) {
-      if (p.wasm !== "none") {
-        this.wasmLocalOf.set(p.index, nextIdx++);
+      if (p.wasm === "none") continue;
+      if (isValueStruct(p.type)) {
+        // Params ride the signature (flattened by the function-section
+        // builder) — they occupy their slots but are NOT re-declared in the
+        // locals section.
+        this.wasmLocalOf.set(p.index, nextIdx);
+        nextIdx += valueStructMembers(p.type.def).length;
+        continue;
       }
+      this.wasmLocalOf.set(p.index, nextIdx++);
     }
     for (const l of fn.locals) {
       if (l.isParam) continue;
-      if (l.wasm !== "none") {
-        this.wasmLocalOf.set(l.index, nextIdx++);
-        this.localTypes.push(valTypeByte(l.wasm));
+      if (l.wasm === "none") continue;
+      if (isValueStruct(l.type)) {
+        this.wasmLocalOf.set(l.index, nextIdx);
+        for (const m of valueStructMembers(l.type.def)) {
+          this.localTypes.push(valTypeByte(m.wasm));
+          nextIdx++;
+        }
+        continue;
       }
+      this.wasmLocalOf.set(l.index, nextIdx++);
+      this.localTypes.push(valTypeByte(l.wasm));
     }
   }
 
@@ -7791,6 +7852,22 @@ class FuncEmitter {
 
   private isHeap(irLocalIndex: number): boolean {
     return this.fn.locals[irLocalIndex]?.heap === true;
+  }
+
+  /**
+   * The scalar members of a value-struct IR local (its group): wasm width
+   * plus the group-relative byte offset each member occupies when the group
+   * is embedded in a heap object. Undefined for anything that is not a
+   * group. This is the ONLY source of member widths in this emitter — the
+   * placeholder `wasmOf(group) === "i32"` is never trusted. NOTE the two
+   * indexings: as LOCAL SLOTS a group's member k lives at `base + k` (the
+   * constructor assigns consecutive slots); as MEMORY a member k lives at
+   * `offset + m.offset` (alignment may skip bytes, e.g. an i64 member).
+   */
+  private groupMembers(irLocalIndex: number): { wasm: WasmVal; offset: number }[] | undefined {
+    const l = this.fn.locals[irLocalIndex];
+    if (l === undefined || !isValueStruct(l.type)) return undefined;
+    return valueStructMembers(l.type.def);
   }
 
   /**
@@ -8038,7 +8115,12 @@ class FuncEmitter {
         const dst = this.wIdx(instr.dst);
         if (dst === undefined) return;
         for (const piece of instr.pieces) {
-          w.byte(OP_LOCAL_GET).u32(piece);
+          // Through the slot map like every other operand read: IR local
+          // indices and wasm slots diverge once a value struct's group
+          // takes more than one slot.
+          const slot = this.wIdx(piece);
+          if (slot === undefined) continue;
+          w.byte(OP_LOCAL_GET).u32(slot);
         }
         w.byte(OP_CALL).u32(this.concatNArity(instr));
         this.endDst(instr, dst);
@@ -8054,6 +8136,20 @@ class FuncEmitter {
         w.byte(OP_LOCAL_SET).u32(dst);
 
         for (const field of instr.fields) {
+          // A value-struct FIELD of a heap struct stores member-wise at the
+          // field's own offsets (the layout laid the members inline there).
+          const srcMembers = this.groupMembers(field.src);
+          if (srcMembers !== undefined) {
+            for (let k = 0; k < srcMembers.length; k++) {
+              const src = this.wIdx(field.src);
+              if (src === undefined) continue;
+              const st = storeOp(srcMembers[k]!.wasm);
+              w.byte(OP_LOCAL_GET).u32(dst);
+              w.byte(OP_LOCAL_GET).u32(src + k);
+              w.byte(st.op).u32(st.align).u32(field.offset + srcMembers[k]!.offset);
+            }
+            continue;
+          }
           const src = this.wIdx(field.src);
           if (src === undefined) continue;
           const st = storeOp(field.wasm);
@@ -8094,6 +8190,16 @@ class FuncEmitter {
         const dst = this.wIdx(instr.dst);
         const src = this.wIdx(instr.src);
         if (dst === undefined || src === undefined) return;
+        // A value-struct copy is the group's plain member copies: one
+        // local.get/local.set pair per scalar member, in member order.
+        const members = this.groupMembers(instr.dst);
+        if (members !== undefined) {
+          for (let k = 0; k < members.length; k++) {
+            w.byte(OP_LOCAL_GET).u32(src + k);
+            w.byte(OP_LOCAL_SET).u32(dst + k);
+          }
+          return;
+        }
         if (this.folds(instr).first !== src) w.byte(OP_LOCAL_GET).u32(src);
         this.endDst(instr, dst);
         return;
@@ -8123,6 +8229,16 @@ class FuncEmitter {
         const dst = this.wIdx(instr.dst);
         const src = this.wIdx(instr.src);
         if (dst === undefined || src === undefined) return;
+        // A value-struct assignment is the group's plain member copies (the
+        // group value never moves as a unit — there is no unit to move).
+        const members = this.groupMembers(instr.dst);
+        if (members !== undefined) {
+          for (let k = 0; k < members.length; k++) {
+            w.byte(OP_LOCAL_GET).u32(src + k);
+            w.byte(OP_LOCAL_SET).u32(dst + k);
+          }
+          return;
+        }
         if (this.folds(instr).first !== src) w.byte(OP_LOCAL_GET).u32(src);
         w.byte(OP_LOCAL_SET).u32(dst);
         if (instr.dst !== instr.src) {
@@ -8131,10 +8247,67 @@ class FuncEmitter {
         return;
       }
 
+      // ------------------------------------------------------------------
+      // Value structs: the group shapes. All three touch non-heap locals
+      // only, and lower to plain local.get/local.set pairs — the zero-heap,
+      // zero-RC performance law of the value lane.
+      // ------------------------------------------------------------------
+
+      case "groupInit": {
+        const dst = this.wIdx(instr.dst);
+        if (dst === undefined) return;
+        for (let k = 0; k < instr.fields.length; k++) {
+          const field = instr.fields[k]!;
+          const src = this.wIdx(field.src);
+          if (src === undefined) continue;
+          w.byte(OP_LOCAL_GET).u32(src);
+          w.byte(OP_LOCAL_SET).u32(dst + k);
+          this.zeroIfHeap(field.src);
+        }
+        return;
+      }
+
+      case "groupGet": {
+        const dst = this.wIdx(instr.dst);
+        const src = this.wIdx(instr.src);
+        if (dst === undefined || src === undefined) return;
+        // When the destination is itself a group (a whole nested group
+        // field read), `dstMember` names its own slot; otherwise the scalar
+        // destination takes the value whole.
+        const dstMember = instr.dstMember ?? undefined;
+        const dstSlot = dstMember !== undefined ? dst + dstMember : dst;
+        w.byte(OP_LOCAL_GET).u32(src + instr.member);
+        w.byte(OP_LOCAL_SET).u32(dstSlot);
+        return;
+      }
+
+      case "groupSet": {
+        const dst = this.wIdx(instr.dst);
+        const src = this.wIdx(instr.src);
+        if (dst === undefined || src === undefined) return;
+        w.byte(OP_LOCAL_GET).u32(src);
+        w.byte(OP_LOCAL_SET).u32(dst + instr.member);
+        this.zeroIfHeap(instr.src);
+        return;
+      }
+
       case "declareLocal": {
         const local = this.wIdx(instr.local);
         if (local === undefined) return;
         if (instr.init !== undefined) {
+          // A value-struct binding takes its initializer member-wise (the
+          // init temp is a group of the same shape).
+          const members = this.groupMembers(instr.local);
+          if (members !== undefined) {
+            const init = this.wIdx(instr.init);
+            if (init !== undefined) {
+              for (let k = 0; k < members.length; k++) {
+                w.byte(OP_LOCAL_GET).u32(init + k);
+                w.byte(OP_LOCAL_SET).u32(local + k);
+              }
+            }
+            return;
+          }
           const init = this.wIdx(instr.init);
           if (init !== undefined) {
             if (this.folds(instr).first !== init) w.byte(OP_LOCAL_GET).u32(init);
@@ -8463,6 +8636,19 @@ class FuncEmitter {
         const dst = this.wIdx(instr.dst);
         const loc = this.wIdx(instr.local);
         if (dst === undefined || loc === undefined) return;
+        // A value-struct FIELD of a heap object loads member-wise: member k
+        // reads memory at (offset + m.offset) into the destination group's
+        // own slot k. No RC traffic — the members are scalars.
+        const dstMembers = this.groupMembers(instr.dst);
+        if (dstMembers !== undefined) {
+          for (let k = 0; k < dstMembers.length; k++) {
+            const ld = loadOp(dstMembers[k]!.wasm);
+            w.byte(OP_LOCAL_GET).u32(loc);
+            w.byte(ld.op).u32(ld.align).u32(instr.offset + dstMembers[k]!.offset);
+            w.byte(OP_LOCAL_SET).u32(dst + k);
+          }
+          return;
+        }
         const ld = loadOp(instr.wasm);
         w.byte(OP_LOCAL_GET).u32(loc);
         w.byte(ld.op).u32(ld.align).u32(instr.offset);
@@ -8474,6 +8660,19 @@ class FuncEmitter {
         const loc = this.wIdx(instr.local);
         const src = this.wIdx(instr.src);
         if (loc === undefined || src === undefined) return;
+        // A value-struct FIELD stores member-wise: the source group's slot k
+        // writes memory at (offset + m.offset) — the same offsets the
+        // layout laid the members inline at.
+        const srcMembers = this.groupMembers(instr.src);
+        if (srcMembers !== undefined) {
+          for (let k = 0; k < srcMembers.length; k++) {
+            const st = storeOp(srcMembers[k]!.wasm);
+            w.byte(OP_LOCAL_GET).u32(loc);
+            w.byte(OP_LOCAL_GET).u32(src + k);
+            w.byte(st.op).u32(st.align).u32(instr.offset + srcMembers[k]!.offset);
+          }
+          return;
+        }
         const st = storeOp(instr.wasm);
         w.byte(OP_LOCAL_GET).u32(loc);
         w.byte(OP_LOCAL_GET).u32(src);
@@ -8527,6 +8726,15 @@ class FuncEmitter {
         for (let i = 0; i < instr.args.length; i++) {
           const idx = this.wIdx(instr.args[i]!);
           if (idx === undefined || idx === foldArg) continue;
+          // A value-struct argument expands to one operand per member, in
+          // the member order the callee's flattened signature reads.
+          const groupMembers = this.groupMembers(instr.args[i]!);
+          if (groupMembers !== undefined) {
+            for (let k = 0; k < groupMembers.length; k++) {
+              w.byte(OP_LOCAL_GET).u32(idx + k);
+            }
+            continue;
+          }
           w.byte(OP_LOCAL_GET).u32(idx);
           // Split or widen an i64 key local to match the callee parameter.
           switch (instr.argConv?.[i]) {
@@ -8674,6 +8882,15 @@ class FuncEmitter {
         for (const arg of instr.args) {
           const idx = this.wIdx(arg);
           if (idx === undefined) continue;
+          // Value-struct arguments expand member-wise, matching the
+          // flattened `paramWasm` the lowerer recorded for the signature.
+          const members = this.groupMembers(arg);
+          if (members !== undefined) {
+            for (let k = 0; k < members.length; k++) {
+              w.byte(OP_LOCAL_GET).u32(idx + k);
+            }
+            continue;
+          }
           w.byte(OP_LOCAL_GET).u32(idx);
         }
         for (const arg of instr.args) {
@@ -10442,9 +10659,11 @@ export function emitWasm(module: IrModule, sourcePath?: string, opts?: EmitOptio
   const userFnBase = runtimeCount;
   keptFuncs.forEach((fn, idx) => {
     funcIndices.set(fn.name, fidx(userFnBase + idx));
-    const params = fn.params
-      .filter((p) => p.wasm !== "none")
-      .map((p) => valTypeByte(p.wasm as WasmVal));
+    // The parameter ABI: value-struct parameters FLATTEN into their member
+    // list (flattenWasmParams — field-declaration order, depth-first), the
+    // same order FuncEmitter assigns the group's consecutive wasm locals and
+    // call sites push the group's operands. Scalars map as before.
+    const params = flattenWasmParams(fn.params.map((p) => p.type)).map((w) => valTypeByte(w));
     const results = fn.wasmRet === "none" ? [] : [valTypeByte(fn.wasmRet)];
     funcTypeIndices.push(types.intern(params, results));
   });

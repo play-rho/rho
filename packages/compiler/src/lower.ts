@@ -104,10 +104,15 @@ import {
   SET_HEAP_TYPE_TAG,
   SET_TYPE_TAG,
   StructDef,
+  StructType,
   VariantLayout,
   WasmVal,
+  flattenWasmParams,
   isHeap,
+  isValueStruct,
   typeName,
+  valueStructFieldSpan,
+  valueStructMembers,
   wasmOf,
 } from "./types.js";
 
@@ -1295,9 +1300,12 @@ class Lowerer {
       });
       slot = biased;
     }
-    const paramWasm = paramTypes
-      .map((t) => wasmOf(t))
-      .filter((w): w is WasmVal => w !== "none");
+    // The parameter ABI: value-struct parameters FLATTEN into their member
+    // list (flattenWasmParams, field-declaration order) — the same order
+    // the callee's own wasm signature uses, so the call_indirect type
+    // matches. Group ARGS were already evaluated one temp per rho value;
+    // the emitter expands each into its members' operands in this order.
+    const paramWasm = flattenWasmParams(paramTypes);
     const retWasm = wasmOf(retType);
     const instr: IrInstr = {
       k: "callIndirect",
@@ -1944,6 +1952,7 @@ class Lowerer {
     | { kind: "cell"; slot: CellSlot }
     | { kind: "capturedCell"; slot: CaptureSlot }
     | { kind: "field"; objTemp: IrLocal; field: FieldLayout }
+    | { kind: "groupMember"; local: IrLocal; start: number; count: number }
     | undefined {
     if (target.kind === "VarTarget") {
       const entry = this.lookupEntry(target.name);
@@ -1962,9 +1971,80 @@ class Lowerer {
     if (objType.kind !== "struct") return undefined;
     const field = objType.def.fields.find((f) => f.name === target.field);
     if (field === undefined) return undefined;
+    // Writing through a VALUE STRUCT object: its members are wasm locals
+    // (a group binding) or inline words of the containing heap object (a
+    // group field read) — never a pointer, so the ordinary "copy the object
+    // into a temp and store into it" path would write into a dying copy.
+    // Two places result: a group binding member (`p.x = v` — groupSet into
+    // the binding's own locals) and a group field of a heap object
+    // (`line.a.x = v` — a storeField at the member's absolute offset, the
+    // object pointer evaluated once).
+    if (isValueStruct(objType)) {
+      const span = valueStructFieldSpan(objType.def, target.field);
+      if (span === undefined) return undefined;
+      if (target.object.kind === "IdentExpr") {
+        const entry = this.lookupEntry(target.object.name);
+        if (entry === undefined || "cell" in entry || "capture" in entry) return undefined;
+        return { kind: "groupMember", local: entry, start: span.start, count: span.count };
+      }
+      // A group reached through memory: only a field chain over heap
+      // objects (the checker refuses every other write place), so evaluate
+      // the chain's HEAP BASE once and accumulate the member byte offset.
+      // The ordinary field path then handles the write itself — scalar
+      // member, whole group member, compound arithmetic or overload — at
+      // the absolute offset, because it dispatches on the FIELD's own type
+      // (the emitter expands a group-typed storeField member-wise).
+      const place = this.resolveGroupMemoryPlace(target.object);
+      if (place === undefined) return undefined;
+      const subOffset = this.groupMemberByteOffset(objType.def, target.field);
+      return {
+        kind: "field",
+        objTemp: place.base,
+        field: { ...field, offset: place.byteOffset + subOffset },
+      };
+    }
     const objTemp = this.newTemp(objType, "place");
     this.evalExpr(target.object, objTemp);
     return { kind: "field", objTemp, field };
+  }
+
+  /**
+   * The memory place of a group-typed field chain: evaluate the chain's
+   * HEAP BASE pointer once (the outermost object) and return it with the
+   * byte offset the whole chain accumulates. `line.a.b.x` over group fields
+   * a and b yields (linePtr, a.offset + memberOffset(b in a) +
+   * memberOffset(x in b) - memberOffset(x's own start))... in practice the
+   * caller adds the final field's member offset itself; this walk returns
+   * the base of the FIELD the target names (`line.a`'s first member), so
+   * every step through a nested group adds its member-relative offset.
+   */
+  private resolveGroupMemoryPlace(expr: Expr): { base: IrLocal; byteOffset: number } | undefined {
+    if (expr.kind !== "FieldExpr") return undefined;
+    const objType = this.typeOf(expr.object);
+    if (objType.kind !== "struct") return undefined;
+    const field = objType.def.fields.find((f) => f.name === expr.field);
+    if (field === undefined) return undefined;
+    if (isValueStruct(objType)) {
+      // Another group step: recurse; this field's first member sits at the
+      // accumulated offset plus the field's own member offset (0 for the
+      // first field, aligned offsets deeper in).
+      const inner = this.resolveGroupMemoryPlace(expr.object);
+      if (inner === undefined) return undefined;
+      return { base: inner.base, byteOffset: inner.byteOffset + this.groupMemberByteOffset(objType.def, field.name) };
+    }
+    // The heap base: evaluate once (a borrowed pointer read — a heap struct
+    // field read dups its reference, so the temp owns its reference and the
+    // RC pass releases it at frame end).
+    const baseTemp = this.newTemp(objType, "place");
+    this.evalExpr(expr.object, baseTemp);
+    return { base: baseTemp, byteOffset: field.offset };
+  }
+
+  /** Byte offset of a field's FIRST member within its value struct's group. */
+  private groupMemberByteOffset(def: StructDef, fieldName: string): number {
+    const span = valueStructFieldSpan(def, fieldName);
+    if (span === undefined || span.count === 0) return 0;
+    return valueStructMembers(def)[span.start]!.offset;
   }
 
   private lowerAssign(stmt: AssignStmt): void {
@@ -2076,6 +2156,91 @@ class Lowerer {
           ...((stmt.op === "/=" || stmt.op === "%=") ? { span: stmt.span } : {}),
         });
         this.emit({ k: "storeLocal", dst: local.index, src: result.index, wasm: local.wasm });
+      }
+      return;
+    }
+
+    // Assignment into a value-struct BINDING's member(s): `p.x = v` writes
+    // the binding's own wasm local (groupSet); `p.a = q` copies q's members
+    // into the binding's member slots — no memory, no RC traffic, and the
+    // other members keep their values.
+    if (resolved.kind === "groupMember") {
+      const { local, start, count } = resolved;
+      this.devirtFacts.delete(local.index);
+      if (count === 0) {
+        this.evalExpr(stmt.value, undefined);
+        return;
+      }
+      const def = local.type.kind === "struct" ? local.type.def : undefined;
+      if (def === undefined) return;
+      const members = valueStructMembers(def);
+      const overloaded = stmt.op !== "=" ? this.check.compoundAssignCalls.get(stmt) : undefined;
+      if (overloaded !== undefined && count > 1) {
+        // Overloaded compound on a whole group field: read the members into
+        // a group temp, call, write back member-wise.
+        const curType = local.type;
+        const cur = this.newTemp(curType, "curMember");
+        const fieldMembers = valueStructMembers(curType.kind === "struct" ? curType.def : def);
+        for (let i = 0; i < count; i++) {
+          const m = members[start + i]!;
+          this.emit({ k: "groupGet", dst: cur.index, src: local.index, member: start + i, wasm: m.wasm, ...(count > 1 ? { dstMember: i } : {}) });
+        }
+        const rhs = this.evalToTemp(stmt.value, "rhs");
+        if (rhs !== undefined) {
+          const result = this.newTemp(curType, "assignOp");
+          this.emit({ k: "call", dst: result.index, func: overloaded, args: [cur.index, rhs.index] });
+          for (let i = 0; i < count; i++) {
+            const m = fieldMembers[i]!;
+            const piece = this.newTemp(m.type, "assignOp.member");
+            this.emit({ k: "groupGet", dst: piece.index, src: result.index, member: i, wasm: m.wasm });
+            this.emit({ k: "groupSet", dst: local.index, member: start + i, src: piece.index, wasm: m.wasm });
+          }
+        }
+        return;
+      }
+      if (stmt.op !== "=" && count === 1) {
+        const m = members[start]!;
+        const irOp = irOpForCompoundAssign(stmt.op, m.type);
+        if (irOp !== undefined) {
+          const cur = this.newTemp(m.type, "curMember");
+          this.emit({ k: "groupGet", dst: cur.index, src: local.index, member: start, wasm: m.wasm });
+          const rhs = this.evalToTemp(stmt.value, "rhs");
+          if (rhs !== undefined) {
+            let rhsOperand = rhs;
+            if (stmt.op === "<<=" || stmt.op === ">>=") rhsOperand = this.convertShiftCount(rhs, m.type);
+            const result = this.newTemp(m.type, "assignOp");
+            this.emit({
+              k: "binop",
+              dst: result.index,
+              op: irOp,
+              wasm: m.wasm,
+              lhs: cur.index,
+              rhs: rhsOperand.index,
+              ...(m.type.kind === "prim" && m.type.name === "byte" ? { mask: true } : {}),
+              ...((stmt.op === "/=" || stmt.op === "%=") ? { span: stmt.span } : {}),
+            });
+            this.emit({ k: "groupSet", dst: local.index, member: start, src: result.index, wasm: m.wasm });
+          }
+        }
+        return;
+      }
+      // Plain `=`: a scalar member takes its temp straight in; a whole
+      // group field copies member by member.
+      if (count === 1) {
+        const m = members[start]!;
+        const temp = this.evalToTemp(stmt.value, `assign.${local.name ?? local.index}`);
+        if (temp !== undefined) {
+          this.emit({ k: "groupSet", dst: local.index, member: start, src: temp.index, wasm: m.wasm });
+        }
+        return;
+      }
+      const srcTemp = this.evalToTemp(stmt.value, `assign.${local.name ?? local.index}`);
+      if (srcTemp === undefined) return;
+      for (let i = 0; i < count; i++) {
+        const m = members[start + i]!;
+        const piece = this.newTemp(m.type, "copy.member");
+        this.emit({ k: "groupGet", dst: piece.index, src: srcTemp.index, member: i, wasm: m.wasm });
+        this.emit({ k: "groupSet", dst: local.index, member: start + i, src: piece.index, wasm: m.wasm });
       }
       return;
     }
@@ -3419,6 +3584,30 @@ class Lowerer {
         if (objType.kind !== "struct") return;
         const field = objType.def.fields.find((f) => f.name === expr.field);
         if (field === undefined || field.size === 0) return;
+        // Reading through a value-struct OBJECT (`p.x`, `p.a` where p is a
+        // group binding): the members are the object's own wasm locals —
+        // groupGet copies them, no memory access, no RC traffic. A nested
+        // group field (`p.a`) fills the destination group member slot by
+        // slot, with the destination's own index in `dstMember`.
+        if (isValueStruct(objType)) {
+          const objTemp = this.evalToTemp(expr.object, "fieldBase");
+          if (objTemp === undefined) return;
+          const span = valueStructFieldSpan(objType.def, field.name);
+          if (span === undefined) return;
+          const fieldMembers = isValueStruct(field.type) ? valueStructMembers(field.type.def) : undefined;
+          for (let i = 0; i < span.count; i++) {
+            const member = fieldMembers !== undefined ? fieldMembers[i]! : undefined;
+            this.emit({
+              k: "groupGet",
+              dst: dst.index,
+              src: objTemp.index,
+              member: span.start + i,
+              wasm: (member !== undefined ? member.wasm : wasmOf(field.type)) as WasmVal,
+              ...(fieldMembers !== undefined && span.count > 1 ? { dstMember: i } : {}),
+            });
+          }
+          return;
+        }
         const objTemp = this.evalToTemp(expr.object, "fieldBase");
         if (objTemp === undefined) return;
         this.emit({
@@ -6060,6 +6249,14 @@ class Lowerer {
       if (expr.base !== undefined) this.evalExpr(expr.base, undefined);
       return;
     }
+    // A value struct literal is the whole point of the value lane: NO
+    // allocation — the fields land in the destination group's consecutive
+    // wasm locals (one per scalar member), assembled by `groupInit`.
+    if (isValueStruct(type)) {
+      this.lowerValueStructLit(expr, type, dst);
+      return;
+    }
+    const structType = type as StructType;
     const fields: IrFieldInit[] = [];
     // The listed inits evaluate in WRITTEN order — the spec's law, the same
     // order call arguments and collection elements evaluate — so a literal
@@ -6076,7 +6273,7 @@ class Lowerer {
       const temp = this.evalToTemp(field.value, `field.${field.name}`);
       if (temp !== undefined) tempsByName.set(field.name, temp);
     }
-    for (const defField of type.def.fields) {
+    for (const defField of structType.def.fields) {
       if (defField.size === 0) continue;
       const temp = tempsByName.get(defField.name);
       if (temp === undefined) continue;
@@ -6092,7 +6289,7 @@ class Lowerer {
     // reference — so the base is not consumed and stays exactly it was.
     if (expr.base !== undefined) {
       const baseTemp = this.evalToTemp(expr.base, "updBase");
-      for (const defField of type.def.fields) {
+      for (const defField of structType.def.fields) {
         if (defField.size === 0) continue;
         if (evaluated.has(defField.name)) continue;
         const wasm = wasmOf(defField.type);
@@ -6117,10 +6314,126 @@ class Lowerer {
     this.emit({
       k: "allocStruct",
       dst: dst.index,
-      typeId: type.def.typeId,
-      size: type.def.size,
+      typeId: structType.def.typeId,
+      size: structType.def.size,
       fields,
     });
+  }
+
+  /**
+   * A `value struct` literal: assemble the destination GROUP from one scalar
+   * temp per member — `groupInit` — with no allocation anywhere. Provided
+   * fields evaluate as written; everything the struct update's `..base`
+   * leaves out reads member-wise from the base group (a group temp, only
+   * read). Fields run in declaration order and each contributes its flat
+   * member span (`valueStructFieldSpan`), so the assembled order is exactly
+   * `valueStructMembers` order — the order copies, call operands and the
+   * parameter ABI all use.
+   */
+  private lowerValueStructLit(expr: StructLitExpr, type: StructType, dst: IrLocal): void {
+    const providedBy = new Map<string, (typeof expr.fields)[number]>();
+    for (const field of expr.fields) {
+      if (!providedBy.has(field.name)) providedBy.set(field.name, field);
+    }
+    const baseTemp = expr.base !== undefined ? this.evalToTemp(expr.base, "updBase") : undefined;
+    const members: { src: number; wasm: WasmVal }[] = [];
+    for (const defField of type.def.fields) {
+      const span = valueStructFieldSpan(type.def, defField.name);
+      if (span === undefined || span.count === 0) continue;
+      const provided = providedBy.get(defField.name);
+      if (provided !== undefined) {
+        // A provided field of group type: read its members out of the field
+        // temp, which is a group of the FIELD's own type — its members index
+        // 0..count. (The flat `start` offset lives in the ENCLOSING group's
+        // index space; it must never be applied to the field temp's reads.)
+        // A scalar field is one entry straight from its temp.
+        const temp = this.evalToTemp(provided.value, `field.${defField.name}`);
+        if (temp === undefined) {
+          for (let i = 0; i < span.count; i++) {
+            const member = valueStructMembers(type.def)[span.start + i]!;
+            const zero = this.emitZeroOf(member.wasm, `zero.${defField.name}`);
+            members.push({ src: zero.index, wasm: member.wasm });
+          }
+          continue;
+        }
+        this.pushGroupMembers(temp, defField.type, members, `field.${defField.name}`);
+        continue;
+      }
+      // Missing field: read from the struct update's base (a group of the
+      // SAME value-struct type). Error recovery (no base temp) zeroes the
+      // members so the emitted module stays valid.
+      if (baseTemp === undefined) {
+        for (let i = 0; i < span.count; i++) {
+          const member = valueStructMembers(type.def)[span.start + i]!;
+          const zero = this.emitZeroOf(member.wasm, `zero.${defField.name}`);
+          members.push({ src: zero.index, wasm: member.wasm });
+        }
+        continue;
+      }
+      const fieldMembers = isValueStruct(defField.type)
+        ? valueStructMembers(defField.type.def)
+        : undefined;
+      for (let i = 0; i < span.count; i++) {
+        const copy = this.newTemp(
+          fieldMembers !== undefined ? fieldMembers[i]!.type : defField.type,
+          `updBase.${defField.name}`,
+        );
+        this.emit({
+          k: "groupGet",
+          dst: copy.index,
+          src: baseTemp.index,
+          member: span.start + i,
+          wasm: (fieldMembers !== undefined ? fieldMembers[i]!.wasm : wasmOf(defField.type)) as WasmVal,
+        });
+        members.push({
+          src: copy.index,
+          wasm: (fieldMembers !== undefined ? fieldMembers[i]!.wasm : wasmOf(defField.type)) as WasmVal,
+        });
+      }
+    }
+    this.emit({ k: "groupInit", dst: dst.index, fields: members });
+  }
+
+  /**
+   * Append one flat member entry per member of `type`'s group, reading each
+   * out of `temp` (a group of that same type) at its OWN member index `i` —
+   * the temp is the field's value, so its member list starts at 0. Used by
+   * the value-struct literal for provided nested-group fields.
+   */
+  private pushGroupMembers(
+    temp: IrLocal,
+    type: RhoType,
+    members: { src: number; wasm: WasmVal }[],
+    label: string,
+  ): void {
+    if (!isValueStruct(type)) {
+      // A scalar field's temp IS the member.
+      members.push({ src: temp.index, wasm: wasmOf(type) as WasmVal });
+      return;
+    }
+    const fieldMembers = valueStructMembers(type.def);
+    for (let i = 0; i < fieldMembers.length; i++) {
+      const member = fieldMembers[i]!;
+      const copy = this.newTemp(member.type, `${label}.${i}`);
+      this.emit({
+        k: "groupGet",
+        dst: copy.index,
+        src: temp.index,
+        member: i,
+        wasm: member.wasm,
+      });
+      members.push({ src: copy.index, wasm: member.wasm });
+    }
+  }
+
+  /** A zero constant of the given wasm width, as a fresh temp. */
+  private emitZeroOf(wasm: WasmVal, label: string): IrLocal {
+    const temp = this.newTemp(
+      wasm === "i64" ? { kind: "prim", name: "i64", wasm: "i64", heap: false } : { kind: "prim", name: "i32", wasm: "i32", heap: false },
+      label,
+    );
+    this.emit({ k: "const", dst: temp.index, wasm, value: 0 });
+    return temp;
   }
 
   /**

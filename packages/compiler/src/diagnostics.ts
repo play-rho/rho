@@ -230,6 +230,15 @@ export const DIAGNOSTIC_CODES: readonly DiagnosticCodeInfo[] = [
       "SIMD method 'f32x4Add' is disabled by this build (the 'simd' feature is off) — a build with simd = false rejects every SIMD builtin call; drop the call, or build with simd enabled",
   },
   {
+    code: "E0214",
+    phase: "type checker",
+    family: "value-type placements",
+    summary:
+      "a `value struct` is used where an inline group of wasm locals cannot travel: as a function's return type (the wasm ABI is single-result — returning would box the value back onto the heap), as a closure capture (the env object is a heap box), as a `dyn Trait` payload (the box stores one reference), as an `Array`/`Map`/`Set` element or key (slots are reference-sized), as an enum variant payload (slots live inside a heap object's tagged layout), inside `weak[T]` (a weak reference needs a heap object), or across the `pub fn` export / `extern` boundary (the host ABI carries single scalars and heap pointers). Each diagnostic names its carrier and the workaround; the family also refuses heap-typed or self-referential fields in a value struct's own declaration (the eligibility law), and a generic value struct instantiated at a heap type argument",
+    example:
+      "cannot return 'Point': a value struct is an inline group of wasm locals and a function result is a single value — returning it would box it straight back onto the heap; return a plain struct instead",
+  },
+  {
     code: "E0900",
     phase: "emit",
     family: "RC balance tripwire",

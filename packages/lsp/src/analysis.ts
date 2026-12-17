@@ -784,19 +784,22 @@ export function formatExternSignature(ex: ExternDecl, sig?: FnSignature): string
 
 export function formatStructDecl(decl: StructDecl, def?: StructDef): string {
   const pubPrefix = decl.isPub ? "pub " : "";
+  // The value modifier prints back exactly where the grammar allows it: a
+  // `value struct` hover shows the declaration the user wrote.
+  const valuePrefix = decl.isValue === true ? "value " : "";
   if (def !== undefined && def.fields.length > 0) {
     const body = def.fields
       .map((f) => `  ${f.name}: ${formatRhoType(f.type)},`)
       .join("\n");
-    return `${pubPrefix}struct ${decl.name} {\n${body}\n}`;
+    return `${pubPrefix}${valuePrefix}struct ${decl.name} {\n${body}\n}`;
   }
   if (decl.fields.length === 0) {
-    return `${pubPrefix}struct ${decl.name} {}`;
+    return `${pubPrefix}${valuePrefix}struct ${decl.name} {}`;
   }
   const body = decl.fields
     .map((f) => `  ${f.name}: ${formatTypeExpr(f.type)},`)
     .join("\n");
-  return `${pubPrefix}struct ${decl.name} {\n${body}\n}`;
+  return `${pubPrefix}${valuePrefix}struct ${decl.name} {\n${body}\n}`;
 }
 
 export function formatEnumDecl(decl: EnumDecl, def?: EnumDef): string {

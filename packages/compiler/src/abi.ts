@@ -416,6 +416,9 @@ export function boundaryAbiValue(type: RhoType, nested = false): RhoAbiValueType
     return undefined;
   }
   if (type.kind === "bytes") return { kind: "bytes" };
+  // A value struct never crosses the boundary (E0214): it is an inline
+  // group of wasm locals, not a heap object with a section kind.
+  if (type.kind === "struct" && type.def.value === true) return undefined;
   if (type.kind === "array" && type.elem.kind === "prim") {
     if (type.elem.name === "byte") return { kind: "array-byte" };
     // The typed scalar arrays: the element prim name IS the kind (the
@@ -426,7 +429,11 @@ export function boundaryAbiValue(type: RhoType, nested = false): RhoAbiValueType
   }
   if (nested) {
     // Inside a composite: no Result (the throw mapping cannot nest), no
-    // weak reference (the host would read a borrow it does not own).
+    // weak reference (the host would read a borrow it does not own), and
+    // no value struct (an inline group of locals is not a heap object — it
+    // has no section kind, size/tag pair or object identity to record; the
+    // checker's boundary refusal reports the carrier transitively).
+    if (type.kind === "struct" && type.def.value === true) return undefined;
     if (type.kind === "weak") return undefined;
     if (type.kind === "enum" && type.def.genericBase === "Result") return undefined;
     if (type.kind === "enum" && type.def.genericBase === "Option") {

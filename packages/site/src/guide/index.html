@@ -305,6 +305,41 @@ fn main() -> i32 {
         </div>
       </section>
 
+      <section class="guide-stop" id="value-structs">
+        <div>
+          <h2 data-i18n="guide.valuestructs.title">Value structs</h2>
+          <p data-i18n-html="guide.valuestructs.body">
+            A <code>value struct</code> is a struct stored inline — no heap object, no reference
+            counting, nothing for the leak counter to see. A value rides one wasm local per scalar
+            field, and every copy — assignment, argument pass, method receiver — is those fields'
+            plain copies, so writing a copy never touches the original. Fields must be non-heap
+            themselves — numbers, <code>bool</code>, <code>byte</code>, <code>char</code>, or other
+            value structs — and a generic one refuses a heap argument at the instantiation, naming
+            the field.
+          </p>
+          <p data-i18n-html="guide.valuestructs.body2">
+            The placements an inline group cannot travel are compile errors naming the workaround:
+            a function return (the wasm ABI is single-result), a closure capture, a
+            <code>dyn</code> box, a collection element, an enum payload, <code>weak</code>, and
+            the export/extern boundary. Heap structs may hold value structs inline; a method
+            cannot return one, so results come back as scalars or through <code>let mut</code>
+            bindings.
+          </p>
+        </div>
+        <div class="guide-cards">
+          <figure class="code-card" data-example="65-value-structs.rho" data-badge>
+            <figcaption class="code-card-bar">
+              <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="name">65-value-structs.rho</span>
+              <span class="card-expect" data-badge></span>
+              <button class="btn btn-small btn-run" type="button" data-i18n="pg.run">Run</button>
+            </figcaption>
+            <pre class="code"><code><!-- @code --></code></pre>
+            <div class="run-output" data-state="idle" data-i18n="card.idle">Compiles and runs in your browser.</div>
+          </figure>
+        </div>
+      </section>
+
       <section class="guide-stop" id="tuples">
         <div>
           <h2 data-i18n="guide.tuples.title">Tuples</h2>

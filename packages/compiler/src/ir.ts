@@ -270,6 +270,34 @@ export type IrInstr =
     }
   /** Copy a non-heap local (plain value copy). */
   | { k: "loadLocal"; dst: number; src: number; wasm: WasmVal }
+  /**
+   * Assemble a value struct (an inline group of scalar locals) from one
+   * scalar temp per member: the struct literal's lowering — the allocation
+   * it skips is the whole point. `fields` is one entry per group member in
+   * `valueStructMembers` order (field-declaration order, depth-first);
+   * every entry's `src` is a non-heap scalar local consumed by the copy.
+   * The emitter lowers this to one `local.set` per member — no heap object,
+   * no RC traffic, nothing for the disposal walk to see.
+   */
+  | { k: "groupInit"; dst: number; fields: { src: number; wasm: WasmVal }[] }
+  /**
+   * Read one member of a value-struct local into a scalar temp: `p.x` where
+   * `p` is a binding of value-struct type. `member` is the flat member index
+   * in `valueStructMembers` order; `wasm` is the MEMBER's width. When `dst`
+   * is itself a group (reading a whole nested value-struct field, `p.a`),
+   * `dstMember` names the destination's own member slot — the two indexes
+   * differ whenever the source field does not start at member 0. The group
+   * is only read — no ownership moves, no RC traffic.
+   */
+  | { k: "groupGet"; dst: number; src: number; member: number; wasm: WasmVal; dstMember?: number }
+  /**
+   * Write one member of a value-struct local from a scalar temp: `p.x = v`
+   * (and one member of a compound `p.x op= v` write-back). `member` is the
+   * flat member index in `valueStructMembers` order; `wasm` is the MEMBER's
+   * width; `src` (a non-heap scalar) is consumed by the copy. Mutating one
+   * member never touches the others and never touches memory.
+   */
+  | { k: "groupSet"; dst: number; member: number; src: number; wasm: WasmVal }
   /** Bump-copy a heap local into a new owned slot (inserted by rc-insert). */
   | { k: "dup"; dst: number; src: number }
   /** Transfer a value into a user local (assignment); src consumed. */
@@ -727,6 +755,12 @@ export function instrConsumes(instr: IrInstr, operand: number): boolean {
       return instr.args.includes(operand);
     case "storeLocal":
       return operand === instr.src;
+    case "groupInit":
+      return instr.fields.some((f) => f.src === operand);
+    case "groupGet":
+      return false; // a member read: the group keeps its value
+    case "groupSet":
+      return operand === instr.src; // the written scalar moves; the group is mutated in place
     case "declareLocal":
       return instr.init !== undefined && operand === instr.init;
     case "allocStruct":
