@@ -49,6 +49,12 @@ export const GUIDE_COPY: Copy = {
     "guide.traits.body2":
       "Operators are traits too: <code>impl Add for Vec2</code> gives your type <code>+</code>, <code>impl Eq</code> gives it <code>==</code>. Primitives keep their built-in operators, so only your own types can be overloaded.",
 
+    "guide.valuestructs.title": "Value structs",
+    "guide.valuestructs.body":
+      "A <code>value struct</code> is a struct stored inline — no heap object, no reference counting, nothing for the leak counter to see. A value rides one wasm local per scalar field, and every copy — assignment, argument pass, method receiver — is those fields' plain copies, so writing a copy never touches the original. Fields must be non-heap themselves — numbers, <code>bool</code>, <code>byte</code>, <code>char</code>, or other value structs — and a generic one refuses a heap argument at the instantiation, naming the field.",
+    "guide.valuestructs.body2":
+      "The placements an inline group cannot travel are compile errors naming the workaround: a function return (the wasm ABI is single-result), a closure capture, a <code>dyn</code> box, a collection element, an enum payload, <code>weak</code>, and the export/extern boundary. Heap structs may hold value structs inline; a method cannot return one, so results come back as scalars or through <code>let mut</code> bindings.",
+
     "guide.tuples.title": "Tuples",
     "guide.tuples.body":
       "A tuple <code>(T1, T2, ...)</code> is an anonymous fixed-size product of at least two elements: the type is written <code>(i32, string)</code> in any type position, elements are positional (<code>t.0</code>, <code>t.1</code>, nested chains like <code>t.1.0</code>), and the same shapes <code>match</code> uses take them apart — <code>let (n, label) = point;</code>. They are immutable: a new tuple replaces the old one whole. Underneath a tuple is an anonymous struct — same layout, same reference counting.",
@@ -198,6 +204,12 @@ export const GUIDE_COPY: Copy = {
       "<code>struct</code> 是具名字段的乘积，<code>enum</code> 是携带数据的变体之和。字面量可以从基底构建：<code>P { x: 7, ..base }</code> 列出要改的字段，其余字段逐字段从 <code>base</code> 复制——只读，绝不消费。<code>trait</code> 列出一个类型必须提供的方法，<code>impl</code> 负责提供。只要“任何实现了它的值”都行，参数就写成 <code>dyn Trait</code>，调用经 vtable 派发——trait 的名字本身不能当类型用。",
     "guide.traits.body2":
       "运算符也是 trait：<code>impl Add for Vec2</code> 给你的类型加上 <code>+</code>，<code>impl Eq</code> 给它 <code>==</code>。基本类型保留内建运算符，所以只有你自己的类型可以重载。",
+
+    "guide.valuestructs.title": "值结构体",
+    "guide.valuestructs.body":
+      "<code>value struct</code> 是内联存储的结构体——没有堆对象、没有引用计数、泄漏计数器看不见任何东西。一个值每个标量字段占一个 wasm 局部变量，每一次复制——赋值、实参传递、方法接收者——都是那些字段的普通复制，因此改写副本绝不碰原件。字段自身必须非堆——数字、<code>bool</code>、<code>byte</code>、<code>char</code>，或其他值结构体——泛型值结构体在实例化到堆实参时拒绝并点名该字段。",
+    "guide.valuestructs.body2":
+      "内联组去不了的位置都是编译错误，且各自指明出路：函数返回（wasm ABI 是单结果）、闭包捕获、<code>dyn</code> 装箱、集合元素、枚举载荷、<code>weak</code>，以及导出/extern 边界。堆结构体可以内联地持有值结构体；方法不能返回值结构体，因此结果以标量或经 <code>let mut</code> 绑定带回。",
 
     "guide.tuples.title": "元组",
     "guide.tuples.body":

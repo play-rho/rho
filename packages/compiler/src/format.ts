@@ -875,6 +875,9 @@ function fnText(ctx: FormatContext, fn: FnDecl, level: number): string {
 
 function formatStructDecl(ctx: FormatContext, s: StructDecl): string {
   const pub = s.isPub ? "pub " : "";
+  // The value modifier prints back exactly where the grammar allows it:
+  // between the (optional) `pub` and the `struct` keyword.
+  const value = s.isValue === true ? "value " : "";
   const tp = formatTypeParams(s.typeParams, s.typeParamBounds);
   const fields: Printable[] = s.fields.map((f) => ({
     span: f.span,
@@ -882,7 +885,7 @@ function formatStructDecl(ctx: FormatContext, s: StructDecl): string {
   }));
   return printBraced(
     ctx,
-    `${pub}struct ${s.name}${tp} `,
+    `${pub}${value}struct ${s.name}${tp} `,
     fields,
     s.nameSpan.end,
     s.span.end,

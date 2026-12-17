@@ -115,7 +115,9 @@ order keeps the scalar loop, and everything else is deterministic run for run.
 ### Composite types
 
 - `struct Name { field: T }`, with mutable and nested fields, including generic
-  `struct Name[T]`. A struct literal may end with the struct update `..base`:
+  `struct Name[T]`. A `value struct` (below) is the same declaration with one
+  leading modifier: the struct stores inline instead of on the heap. A struct
+  literal may end with the struct update `..base`:
   `P { x: 7, ..base }` — the base expression must have the SAME struct type
   (nominal identity, not a conversion), the listed inits evaluate first in written
   order and override, and every unlisted field copies field-wise from the base,
@@ -299,49 +301,70 @@ serial chain broken into groups advanced by the ring constants — every result
 bit-identical to the reference, and a shape the analysis cannot prove keeps its
 checks.
 
-### Value types: `value struct` (designed, not yet shipped)
+### Value types: `value struct`
 
-*Designed 2026-12-17; nothing in this section compiles today. The work is
-registered in the todo table's "Buffers and data layout" rows; this section is
-the design the implementation lanes are held to.*
+*Landed 2026-12-17 (the first ship of the data-layout trio; the compiler
+suite's value-struct pins and the claimcheck probe
+`valuestruct/copy-and-scope-law` hold the laws below). The remaining two
+designed sections — fixed-size arrays and slices — reuse this lane's
+group-local representation and parameter-ABI expansion.*
 
 A `value struct Name { ... }` is a user struct stored inline — no heap
 allocation, no RC header, no drop-stack entry — the recorded decision "Inline:
 it is what makes pixel and vector work competitive" carried into a type rule.
 The grammar is one leading modifier on today's struct declaration — `value`
-before `struct`, fields and methods spelled exactly as today — so there is no
-new declaration form to learn. The eligibility law: every field's type must
-itself be non-heap — `i32`, `i64`, `f32`, `f64`, `bool`, `byte`, `char`,
-another value struct, and (once fixed arrays land) `[T; N]` over those —
-checked at the declaration and again at
-every generic instantiation (a `value struct Wrap[T]` instantiated at a heap
-`T` is refused at that instantiation, naming the field). `V128` keeps its
-present refusal inside struct fields until field layout admits 16-byte fields;
-that extension is registered, not assumed.
+before `struct` (a contextual keyword: `value` stays an ordinary identifier
+in every other position), fields and methods spelled exactly as today — so
+there is no new declaration form to learn. The eligibility law: every field's
+type must itself be non-heap — `i32`, `i64`, `f32`, `f64`, `bool`, `byte`,
+`char`, another value struct — checked at the declaration and again at every
+generic instantiation (a `value struct Wrap[T]` instantiated at a heap `T` is
+refused at that instantiation, naming the field). A value struct cannot
+contain itself, directly or through other value structs — an inline group
+needs a finite layout — and a field-less value struct is allowed (it is the
+zero-width group, with the plain struct's no-fields warning). `V128` keeps
+its present refusal inside struct fields until field layout admits 16-byte
+fields; that extension is registered, not assumed.
 
-Lowering changes exactly one thing: the struct literal does not emit its
-allocation — the fields land in consecutive wasm locals (one per scalar field),
-and every copy (assignment, argument, method receiver) is those scalars' plain
-copies, the law the IR's non-heap load/copy pair already states. The RC pass
-has nothing to balance (non-heap slots follow the scalar path today), the
-disposal walk never sees one, and the leak check counts nothing new: a value
-struct cannot leak because it is never born on the heap. Deterministic
-destruction is trivially scope-end — there is nothing to destroy.
+Lowering is exactly the one thing the design named: the struct literal emits
+no allocation — the fields land in consecutive wasm locals (one per scalar
+member), and every copy (assignment, argument, method receiver) is those
+scalars' plain copies. The member order — field-declaration order,
+depth-first, nested value structs flattened where the field sits — is one
+order the whole pipeline shares: the group's wasm locals, the byte offsets
+when a group is embedded inside a heap object, and the parameter ABI. The RC
+pass has nothing to balance (the group is non-heap, so every slot follows the
+scalar path), the disposal walk never sees one, and the leak check counts
+nothing new: a value struct cannot leak because it is never born on the heap.
+Deterministic destruction is trivially scope-end — there is nothing to
+destroy.
 
-Allowed placements in the first slice: locals, `let mut` field writes (the
-same surface heap structs have), inline fields of containing objects, rho
-function parameters (each field becomes one wasm parameter — instantiations
-are monomorphic, so the expansion stays local to the signature), and method
-receivers (`self` copies field-wise). Refused, each with a pointed diagnostic
-naming the carrier and the workaround: function returns (the wasm ABI is
-single-result today; returning would box the value straight back onto the
-heap), closure captures, `dyn Trait` boxing, `Array`/`Map`/`Set` elements,
-enum payloads, `weak`, and the export/extern boundary. Reserved diagnostic
-family: E0214 (the next unallocated checker code under the allocation policy).
-Out of scope for 0.1.x, each named follow-up rather than a commitment:
-lifting the return refusal (a multi-result wasm ABI change), `V128` fields
-(awaiting field layout's 16-byte admission), and inline enums (their own
-row in the same todo list).
+Allowed placements: locals (including deferred initialization and `let mut`
+re-assignment), `let mut` member writes (`p.x = v`, and the compound `p.x += 1`,
+plus whole-field writes `p.a = q` — the same surface heap structs have),
+inline fields of containing objects (a heap struct's value-struct field
+embeds the members at the field's offset; `o.a.x = v` stores through the
+object pointer at the member's absolute offset), tuple elements (a tuple is
+a heap struct, so a value-struct element is inline words inside it), rho
+function parameters (the ABI is the flattened members — each field becomes
+one wasm parameter in the member order above; instantiations are
+monomorphic, so the expansion stays local to the signature), and method
+receivers (`self` copies field-wise). Refused, each with a pointed E0214
+diagnostic naming the carrier and the workaround: function returns —
+including method and closure returns (the wasm ABI is single-result;
+returning would box the value straight back onto the heap), closure captures
+(the env object is a heap box) and the method-value twin of the same law,
+`dyn Trait` boxing (a dyn box stores one reference), `Array`/`Map`/`Set`
+elements and keys (slots are reference-sized words), enum payloads (payload
+slots live inside a heap object's tagged layout — `Option[P]` and
+`Result[_, P]` included), `weak[T]` (a weak reference needs a heap object to
+point at), and the `pub fn` export / `extern` boundary (the host ABI carries
+single values and heap pointers). E0214 is the family's allocated code; the
+operator-impl `Add` route stays closed for the same reason (a trait method
+returning `Self` is a refused return). Out of scope for 0.1.x, each named
+follow-up rather than a commitment: lifting the return refusal (a
+multi-result wasm ABI change), `V128` fields (awaiting field layout's
+16-byte admission), and inline enums (their own row in the same todo list).
 
 ### Fixed-size arrays: `[T; N]` (designed, not yet shipped)
 
@@ -542,8 +565,9 @@ beyond extending that flag to user calls, no new runtime functions, no
 signature change: `self` stays params[0], one i32 handle.
 
 Refusals, reserved family E0217 (the next unallocated checker code after
-the data-layout trio's E0214/E0215/E0216; the diagnostics table's highest
-allocated code stays E0213): a mut call whose receiver is not a mutable
+the data-layout trio's codes — E0214 is now allocated to the value lane's
+refusal set, E0215/E0216 stay reserved for the fixed-array and slice lanes):
+a mut call whose receiver is not a mutable
 place (the message names the law and the `let mut` fix); a receiver path
 through a non-field step (the message names the aliasing workaround,
 `let mut it = arr.get(0); it.bump();` — the write lands in the object the
@@ -1352,7 +1376,7 @@ table and the two spec pages disagree. The allocation policy:
 - Inside a block each family holds one code, allocated contiguously: the next new
   family takes the next unallocated number in its block, and numbers are never
   reused or skipped, so a block stays gap-free: the checker block is fully
-  allocated through `E0213`, and the next checker family takes the next number
+  allocated through `E0214`, and the next checker family takes the next number
   after the highest allocated one.
 - `E0200` is the checker's fallback voice: the general type/binding errors, and
   anything a raise site does not place in a family. Every other checker family owns
@@ -1389,6 +1413,7 @@ table and the two spec pages disagree. The allocation policy:
 | `E0211` | project driver | unresolved imports | an import cannot be resolved to a file: the candidate law answered nothing |
 | `E0212` | project driver | ambiguous imports | an import resolves to more than one candidate file (several locations or spellings answered) |
 | `E0213` | type checker | build feature gates | a call into a surface this build disabled: `simd = false` (a profile, the `[build]` section or the host's options) rejects every SIMD builtin call at its site |
+| `E0214` | type checker | value-type placements | a `value struct` used where an inline group of wasm locals cannot travel — a function's return type, a closure capture, a `dyn Trait` box, an `Array`/`Map`/`Set` element or key, an enum payload (Option/Result included), `weak[T]`, the `pub fn` export or `extern` boundary — or a value-struct declaration breaking the eligibility law (a heap-typed field, self-containment, a generic instantiation at a heap argument); each diagnostic names its carrier and the workaround |
 | `E0900` | emit | RC balance tripwire | internal: the RC balance verifier disagreed with the inserted counts — a compiler bug, never caused by user input |
 | `W0200` | type checker | warnings (fallback) | warnings: field-less structs, discarded `if` values, unreachable match arms |
 | `W0201` | type checker | naming style | a declaration breaks the style guide's naming laws: an underscore inside a function, method, parameter or local name; a type, trait or enum member that is not PascalCase with acronyms capitalized once |

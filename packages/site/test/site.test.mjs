@@ -151,15 +151,18 @@ describe("built website", () => {
     // every non-rho figure (TypeScript, glue, terminal demos) carry none.
     const counts = {
       "index.html": 5,
-      "guide/index.html": 30,
+      // 30 -> 31: the value-types lane's guide stop (its 65-value-structs
+      // card links the playground like every example card).
+      "guide/index.html": 31,
       "spec/index.html": 5,
       "std/index.html": 4,
       // 53 -> 62: the std-coverage wave added 54-bits .. 61-time (the
       // eight unexampled std units) and 62-extern-clock (the first
       // example carrying its own extern declarations); all nine are
       // plain rho programs, so all nine link. 62 -> 63: the video writer's
-      // example (63-video-write) joins the gallery.
-      "examples/index.html": 63,
+      // example (63-video-write) joins the gallery. 63 -> 64: the
+      // value-types lane's example (65-value-structs) joins the types group.
+      "examples/index.html": 64,
       "interop/index.html": 3,
     };
 
@@ -535,17 +538,16 @@ describe("built website", () => {
     const headingHash = createHash("sha256").update(enHeadings.join("\n")).digest("hex").slice(0, 16);
     assert.equal(
       headingHash,
-      // 3e53cd2d66ab1fb0: the 42 headings of spec/overview.md — the 37 the
-      // lane-clock re-pin carried, the "if let and while let" section
-      // lane-sugar added, the three designed-not-yet-shipped data-layout
-      // subsections lane-datalayout added at the end of section 2 (value
-      // types, fixed-size arrays, slices), and the designed-not-yet-shipped
-      // "Mutating methods: mut self" subsection lane-mutself added (each
-      // lane's zh translation went in with its re-pin; parity re-measured
-      // 42=42 over the union). When the English headings change, this fails
-      // with the full list below — update spec/zh/overview.md to match,
-      // then re-pin the hash.
-      "3e53cd2d66ab1fb0",
+      // 93296eeea0a55297: the 43 headings of spec/overview.md — the 42 the
+      // previous pin carried, with the value-types lane's re-titling: the
+      // data-layout trio's first ship flipped its subsection from
+      // "Value types: `value struct` (designed, not yet shipped)" to
+      // "Value types: `value struct`" (the other three designed-not-shipped
+      // headings keep their parenthetical). The zh twin mirrors the heading
+      // 1:1; parity re-measured 43=43 over the union. When the English
+      // headings change, this fails with the full list below — update
+      // spec/zh/overview.md to match, then re-pin the hash.
+      "a74055963c10f4f1",
       `spec/overview.md's headings changed — sync spec/zh/overview.md against:\n${enHeadings.join("\n")}`,
     );
 
@@ -1746,7 +1748,10 @@ describe("website in a real browser", () => {
       // geometry.rho compile as one project, like the CLI compiles a
       // directory), and tests (a *.test.rho card running std/test.rho's
       // Suite through data-needs).
-      assert.equal(report.cards.length, 30, "every guide card runs");
+      // 30 -> 31: the value-types lane's stop joins (65-value-structs.rho —
+      // the value-struct showcase compiles and runs in the browser like the
+      // rest).
+      assert.equal(report.cards.length, 31, "every guide card runs");
       for (const card of report.cards) {
         assert.equal(card.state, "done", `${card.name}: ${card.output}`);
         const want = badgeExpect(card.expect);

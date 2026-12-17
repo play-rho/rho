@@ -136,6 +136,13 @@ function renameReads(instr: IrInstr, from: number, to: number): boolean {
     case "storeField":
       instr.src = r(instr.src);
       break;
+    case "groupGet":
+    case "groupSet":
+      instr.src = r(instr.src);
+      break;
+    case "groupInit":
+      for (const f of instr.fields) f.src = r(f.src);
+      break;
     default:
       break;
   }
@@ -235,6 +242,13 @@ function coalesceFunc(fn: IrFunc): void {
         break;
       case "allocDyn":
         bump(instr.payload);
+        break;
+      case "groupGet":
+      case "groupSet":
+        bump(instr.src);
+        break;
+      case "groupInit":
+        for (const f of instr.fields) bump(f.src);
         break;
       default:
         break;

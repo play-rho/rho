@@ -55,6 +55,20 @@ export interface StructDef {
    */
   isTuple?: boolean;
   /**
+   * True for a `value struct` — the inline, unboxed user struct. The def
+   * carries the FIELD LAYOUT of the group (names, per-member byte offsets,
+   * types), but no value of this type is ever a heap object: `isHeap` is
+   * false, so the RC pass, the disposal walk and the leak counter see
+   * nothing. A value rides one wasm local per scalar member, laid out by
+   * `valueStructMembers` in field-declaration order — the order the
+   * parameter ABI flattens too (`flattenWasmParams`), and the order every
+   * copy goes in. A value struct may still be a FIELD of a heap object: the
+   * containing object embeds the members inline at the field's offset, laid
+   * out by the same alignment rules (`sizeOfType`/`alignOfType` answer the
+   * group's packed size and alignment there).
+   */
+  value?: boolean;
+  /**
    * Lazy name -> field-index memo over `fields`, built on first lookup by
    * `structFieldIndex`. Struct literals used to rescan the field list per
    * written field, O(F^2) per literal; the memo keeps the common small struct
@@ -234,6 +248,16 @@ export function wasmOf(type: RhoType): WasmVal | "none" {
     case "prim":
       return type.wasm;
     case "struct":
+      // A value struct has no single wasm representation: its value is one
+      // local per scalar member (see isValueStruct). The empty group answers
+      // "none" — it occupies zero locals, like unit — and a non-empty one
+      // answers the "i32" placeholder so every value-flow path treats it as
+      // a real value. Nothing may emit code from this answer for a group:
+      // the emitter derives each member's width from the member list.
+      if (type.def.value === true) {
+        return type.def.fields.length === 0 ? "none" : "i32";
+      }
+      return "i32"; // heap pointers
     case "enum":
     case "weak":
     case "array":
@@ -261,6 +285,21 @@ export function isV128(type: RhoType): boolean {
 }
 
 /**
+ * Whether this is a `value struct` type — the inline, unboxed user struct.
+ * A value of such a type is a GROUP of scalar wasm locals (one per member,
+ * in field-declaration order, per `valueStructMembers`), never a heap
+ * pointer, never reference-counted. `wasmOf` answers "i32" for one purely
+ * so every generic value-flow path (temps, bindings, call arguments)
+ * treats it as a real value; every place that touches the actual wasm
+ * representation — the emitter's local allocation, signatures and call
+ * operands, the parameter ABI — must go through this predicate and the
+ * member list instead of trusting the placeholder.
+ */
+export function isValueStruct(type: RhoType): type is StructType {
+  return type.kind === "struct" && type.def.value === true;
+}
+
+/**
  * The lane family of a SIMD operation: four f32 lanes or four i32 lanes. A
  * `V128` carries no lane-type information of its own (exactly like wasm), so
  * every operation names its family explicitly — `a.f32x4Add(b)` versus
@@ -274,6 +313,7 @@ export function isHeap(type: RhoType): boolean {
     case "prim":
       return type.heap;
     case "struct":
+      return type.def.value !== true; // a value struct is inline, never a heap object
     case "enum":
     case "weak":
     case "array":
@@ -407,6 +447,12 @@ export function alignTo(offset: number, align: number): number {
 
 /** Field alignment for a rho type when stored inside a heap object. */
 export function alignOfType(type: RhoType): number {
+  // A value-struct field embeds the group's members inline: its alignment is
+  // the strictest member alignment (V128 can never appear — the checker
+  // refuses it inside struct fields).
+  if (isValueStruct(type)) {
+    return Math.max(4, ...valueStructMembers(type.def).map((m) => m.align));
+  }
   const wasm = wasmOf(type);
   if (wasm === "i64" || wasm === "f64") return 8;
   if (wasm === "v128") return 16; // never reached: V128 is refused inside heap objects
@@ -415,6 +461,14 @@ export function alignOfType(type: RhoType): number {
 
 /** Size in bytes of a rho type when stored inside a heap object. */
 export function sizeOfType(type: RhoType): number {
+  // A value-struct field occupies exactly its members' packed span; the
+  // containing layout re-aligns the cursor before the next field, so no
+  // tail padding is charged to the field itself.
+  if (isValueStruct(type)) {
+    const members = valueStructMembers(type.def);
+    const last = members[members.length - 1];
+    return last === undefined ? 0 : last.offset + last.size;
+  }
   const wasm = wasmOf(type);
   switch (wasm) {
     case "i64":
@@ -427,6 +481,125 @@ export function sizeOfType(type: RhoType): number {
     default:
       return 4;
   }
+}
+
+/**
+ * One scalar slot of a value struct's inline representation: the member's
+ * rho type, its wasm width, and its byte offset from the start of the group
+ * (0 for the first field — these offsets are relative to the group, unlike
+ * FieldLayout's offsets inside a heap object, which start after the header).
+ */
+export interface ValueStructMember {
+  type: RhoType;
+  wasm: WasmVal;
+  offset: number;
+  align: number;
+  size: number;
+  /** Flat member index within the group's scalar slot sequence. */
+  index: number;
+}
+
+/**
+ * The scalar member list of a value struct, in field-declaration order,
+ * laid out with the same alignment rules a heap object uses for fields
+ * (i64/f64 members 8-aligned, everything else 4-byte). Nested value-struct
+ * fields FLATTEN into this list: `value struct Line { a: Point, b: Point }`
+ * over `Point { x: i32, y: i32 }` yields four i32 members — a.x, a.y, b.x,
+ * b.y. This list defines three things, all in the same order:
+ * 1. the consecutive wasm locals one value occupies (the group);
+ * 2. the byte offsets of the members when the group is embedded in a heap
+ *    object (relative to the field's own start);
+ * 3. the parameter ABI (see `flattenWasmParams`).
+ */
+/**
+ * Per-def memo of the flattened member list. A def's field layout is fixed
+ * once it is laid out (collection or one instantiation per mangled key), so
+ * the memo never goes stale. The map entry is installed BEFORE computing —
+ * as an in-progress marker — so a cyclic membership walk re-enters to `[]`
+ * and terminates: the checker refuses self-containment (E0214), but error
+ * recovery still lays out the refused declaration, and a mutually recursive
+ * pair is complete by the time a third definition's layout walks it.
+ */
+const valueMembersCache = new Map<StructDef, ValueStructMember[]>();
+
+export function valueStructMembers(def: StructDef): ValueStructMember[] {
+  const cached = valueMembersCache.get(def);
+  if (cached !== undefined) return cached;
+  valueMembersCache.set(def, []); // in-progress: cycle re-entry reads []
+  const out: ValueStructMember[] = [];
+  let cursor = 0;
+  const walk = (fields: FieldLayout[]): void => {
+    for (const field of fields) {
+      if (isValueStruct(field.type)) {
+        walk(field.type.def.fields);
+        continue;
+      }
+      const wasm = wasmOf(field.type);
+      if (wasm === "none") continue; // an empty nested group contributes nothing
+      const align = alignOfType(field.type);
+      const size = sizeOfType(field.type);
+      const offset = alignTo(cursor, align);
+      out.push({ type: field.type, wasm, offset, align, size, index: out.length });
+      cursor = offset + size;
+    }
+  };
+  walk(def.fields);
+  valueMembersCache.set(def, out);
+  return out;
+}
+
+/**
+ * The flat member range `[start, start + count)` that one FIELD of a value
+ * struct occupies inside the group's scalar member list — the indexes the
+ * groupGet/groupSet instructions use. A scalar field is one member; a
+ * nested value-struct field flattens to its own member count; an empty
+ * group contributes zero members.
+ */
+export function valueStructFieldSpan(def: StructDef, fieldName: string): { start: number; count: number } | undefined {
+  let cursor = 0;
+  for (const field of def.fields) {
+    let count: number;
+    if (isValueStruct(field.type)) {
+      count = wasmOf(field.type) === "none" ? 0 : valueStructMembers(field.type.def).length;
+    } else {
+      count = wasmOf(field.type) === "none" ? 0 : 1;
+    }
+    if (field.name === fieldName) return { start: cursor, count };
+    cursor += count;
+  }
+  return undefined;
+}
+
+/**
+ * The wasm parameter types a rho function signature lowers to: one entry
+ * per scalar, with value-struct parameters FLATTENED into their member
+ * list (`valueStructMembers`) in field-declaration order, depth-first —
+ * nested groups contribute their own members where the field sits. This is
+ * the parameter ABI, and the order is STABLE: it is the order the emitter
+ * assigns consecutive wasm locals to a group value's members, the order a
+ * call site pushes the group's operands, and the order a callee reads them.
+ * Example: `fn dist(p: Point, home: Origin)` over `Point { x: i32, y: i32 }`
+ * and `Origin { at: Point, tag: i64 }` lowers to the wasm parameter list
+ * `(p.x: i32, p.y: i32, home.at.x: i32, home.at.y: i32, home.tag: i64)` —
+ * five flat scalars, read left to right in that exact order. Function
+ * returns never flatten (a value struct cannot be a return type — the
+ * refusal is the checker's E0214), so every wasm signature stays
+ * single-result.
+ */
+export function flattenWasmParams(types: RhoType[]): WasmVal[] {
+  const out: WasmVal[] = [];
+  const walk = (type: RhoType): void => {
+    if (isValueStruct(type)) {
+      if (wasmOf(type) === "none") return; // an empty group passes nothing
+      for (const m of valueStructMembers(type.def)) walk(m.type);
+      return;
+    }
+    const wasm = wasmOf(type);
+    if (wasm === "none") return;
+    out.push(wasm);
+  };
+  for (const t of types) walk(t);
+  return out;
 }
 
 /**

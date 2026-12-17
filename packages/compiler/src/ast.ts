@@ -54,6 +54,13 @@ export interface StructField {
 export interface StructDecl {
   kind: "StructDecl";
   isPub: boolean;
+  /**
+   * True for a `value struct`: stored inline (one wasm local per scalar
+   * field, no heap object, no RC), copied field-wise. The eligibility law —
+   * every field non-heap — is checked by the type checker, at the
+   * declaration and again at every generic instantiation.
+   */
+  isValue?: boolean;
   name: string;
   nameSpan: Span;
   typeParams?: string[];

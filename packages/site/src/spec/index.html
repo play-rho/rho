@@ -1659,7 +1659,7 @@ fn main() -> i32 {
               Inside a block each family holds one code, allocated contiguously: the next new
               family takes the next unallocated number in its block, and numbers are never reused
               or skipped, so a block stays gap-free. The checker block is fully allocated through
-              <code>E0213</code>, and the next checker family takes the next number after the
+              <code>E0214</code>, and the next checker family takes the next number after the
               highest allocated one.
             </li>
             <li>
@@ -1825,6 +1825,12 @@ fn main() -> i32 {
                   <td>type checker</td>
                   <td>build feature gates</td>
                   <td>a call into a surface this build disabled: <code>simd = false</code> (a profile, the <code>[build]</code> section or the host's options) rejects every SIMD builtin call at its site</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>E0214</code></th>
+                  <td>type checker</td>
+                  <td>value-type placements</td>
+                  <td>a <code>value struct</code> used where an inline group of wasm locals cannot travel — a function's return type, a closure capture, a <code>dyn Trait</code> box, an <code>Array</code>/<code>Map</code>/<code>Set</code> element or key, an enum payload (Option/Result included), <code>weak[T]</code>, the <code>pub fn</code> export or <code>extern</code> boundary — or a value-struct declaration breaking the eligibility law (a heap-typed field, self-containment, a generic instantiation at a heap argument); each diagnostic names its carrier and the workaround</td>
                 </tr>
                 <tr>
                   <th scope="row"><code>E0900</code></th>

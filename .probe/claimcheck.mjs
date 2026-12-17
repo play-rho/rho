@@ -5816,5 +5816,84 @@ for (const [name, src, wantOut, wantRet] of P) {
   }
 }
 
+
+// VALUE STRUCTS: the value lane's leak/scope law. A value struct is never
+// born on the heap — the literal assembles fields into consecutive wasm
+// locals, every copy is those locals' plain copies, and scope end destroys
+// trivially (nothing to drop). The probe compiles copies, re-binds, member
+// writes, an argument pass (each field one wasm parameter), a nested value
+// struct, and a scope exit, checks the results, and pins the leak counter
+// at 0 through every stage.
+{
+  const name = "valuestruct/copy-and-scope-law";
+  const src = [
+    "value struct Point { x: i32, y: i32 }",
+    "",
+    "value struct Seg { a: Point, b: Point, w: i64 }",
+    "",
+    "fn dot(p: Point, q: Point) -> i32 {",
+    "  p.x * q.x + p.y * q.y",
+    "}",
+    "",
+    "fn mutate(p: Point) -> i32 {",
+    "  let mut local = p;",
+    "  local.x = 1000;",
+    "  local.x + local.y",
+    "}",
+    "",
+    "fn main() -> i32 {",
+    "  let a = Point { x: 3, y: 4 };",
+    "  {",
+    "    let mut b = a;",
+    "    b.x = 30;",
+    "    if a.x != 3 || b.x != 30 { return -1; }",
+    "    let c = b;",
+    "    b.y = 40;",
+    "    if c.y != 4 || b.y != 40 { return -2; }",
+    "    let mid = mutate(b);",
+    "    if mid != 1040 { return -3; }",
+    "    if b.x != 30 { return -4; }",
+    "  }",
+    "  let seg = Seg { a: a, b: Point { x: 7, y: 8 }, w: 12 };",
+    "  if dot(seg.a, seg.b) != 53 { return -5; }",
+    "  if seg.w != 12 { return -6; }",
+    "  dot(a, a)",
+    "}",
+  ].join("\n");
+  const c = compile(src, { path: "probe-valuestruct-copy-scope.rho" });
+  const why = [];
+  if (!c.ok) {
+    why.push("compile: " + (c.diagnostics[0] ? c.diagnostics[0].message : "?"));
+  } else {
+    const instance = await instantiateRho(c.wasm.slice());
+    // dot(a, a) = 3*3 + 4*4 = 25: every copy stayed independent and every
+    // scope exit dropped nothing (there is nothing to drop).
+    if (instance.exports.main() !== 25) {
+      why.push("main()=" + instance.exports.main() + ", want 25");
+    }
+    const live = instance.exports.__rho_live_objects();
+    if (live !== 0) why.push("end live " + live + ", want 0 (a value struct never allocates)");
+    // The wasm-text law, pinned cheaply: no allocation call anywhere.
+    if (c.ir !== undefined) {
+      let allocs = 0;
+      for (const f of c.ir.funcs) {
+        if (f.extern !== undefined) continue;
+        for (const ins of f.body) {
+          if (ins.k === "call" && ins.func === "rho_alloc") allocs++;
+          if (ins.k === "allocStruct" || ins.k === "allocEnum") allocs++;
+        }
+      }
+      if (allocs !== 0) why.push(allocs + " heap allocations survived, want 0");
+    }
+  }
+  if (why.length > 0) {
+    red++; reds.push(name);
+    console.log("RED " + name + " — " + why.join("; "));
+  } else {
+    green++;
+    console.log("OK  " + name + " -> value-struct copies are field-wise, scopes destroy trivially, zero heap allocations, leak counter 0 (25)");
+  }
+}
+
 console.log("\nGREEN=" + green + " RED=" + red + (skip ? " SKIP=" + skip : ""));
 if (reds.length) console.log("RED LIST: " + reds.join(", "));

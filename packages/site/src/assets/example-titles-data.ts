@@ -40,6 +40,7 @@ export const EXAMPLE_TITLES: Readonly<Record<string, Readonly<Record<Lang, strin
   "20-strings.rho": { en: "Strings, character by character", zh: "逐个字符处理字符串" },
   "21-dynamic-dispatch.rho": { en: "Dynamic dispatch with dyn Trait", zh: "dyn Trait 动态派发" },
   "22-tuples-and-operators.rho": { en: "Tuples and operators", zh: "元组与运算符" },
+  "65-value-structs.rho": { en: "Value structs: small values stored inline", zh: "值结构体：内联存储的小值" },
   "23-patterns-strings.rho": { en: "Matching strings and character ranges", zh: "匹配字符串与字符范围" },
   "24-stderr.rho": { en: "Writing to standard error", zh: "写入标准错误" },
   "25-word-frequency.rho": { en: "Word frequency — traits, maps and tuples together", zh: "词频统计：trait、Map 与元组" },

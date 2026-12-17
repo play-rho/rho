@@ -447,6 +447,12 @@ function instrLocalMentions(instr: IrInstr): number[] {
       return [instr.dst, ...instr.captures.map((c) => c.src)];
     case "allocDyn":
       return [instr.dst, instr.payload];
+    case "groupInit":
+      return [instr.dst, ...instr.fields.map((f) => f.src)];
+    case "groupGet":
+      return [instr.dst, instr.src];
+    case "groupSet":
+      return [instr.dst, instr.src];
     case "if":
       return [instr.cond];
     case "while":
@@ -1207,6 +1213,25 @@ class RcInserter {
           break;
         }
 
+        case "groupInit":
+        case "groupGet":
+        case "groupSet": {
+          // The value-struct group shapes: every operand is a non-heap
+          // scalar or a group (isHeap is false — the eligibility law
+          // guarantees it), so the consume/init bookkeeping follows the
+          // scalar slots' law and stays a no-op. Nothing is allocated,
+          // nothing to dup, nothing to drop: the zero-heap performance law
+          // means the RC pass has nothing to balance for a value struct.
+          if (instr.k === "groupInit") {
+            for (const field of instr.fields) this.consumeSlot(field.src, state);
+          } else {
+            this.consumeSlot(instr.src, state);
+          }
+          this.initSlot(instr.dst, out, state, "owned");
+          out.push(instr);
+          break;
+        }
+
         case "storeLocal": {
           // Drop the old value of the destination before overwriting.
           this.consumeSlot(instr.src, state);
@@ -1927,6 +1952,21 @@ class RcVerifier {
 
         case "unreachable":
           fr.terminated = true;
+          break;
+
+        case "groupInit":
+        case "groupGet":
+        case "groupSet":
+          // The value-struct group shapes: every operand is a non-heap
+          // scalar or a group (the eligibility law), so the bookkeeping is
+          // the scalar no-op — nothing owned, nothing to balance. A group
+          // destination slot is written like any scalar slot.
+          if (instr.k === "groupInit") {
+            for (const field of instr.fields) this.consumeSlot(field.src);
+          } else {
+            this.consumeSlot(instr.src);
+          }
+          this.writeSlot(instr.dst);
           break;
       }
     }

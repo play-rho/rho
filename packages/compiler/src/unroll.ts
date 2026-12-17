@@ -308,6 +308,8 @@ function cloneInstr(instr: IrInstr): IrInstr {
     out.payloads = out.payloads.map((p2) => ({ ...p2 }));
   } else if (out.k === "allocClosure") {
     out.captures = out.captures.map((c) => ({ ...c }));
+  } else if (out.k === "groupInit") {
+    out.fields = out.fields.map((f) => ({ ...f }));
   }
   return out;
 }

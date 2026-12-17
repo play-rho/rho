@@ -354,6 +354,10 @@ class BodyMapper {
     dupReg: ["reg"],
     drop: ["local"],
     dropField: ["local"],
+    // The value-struct group shapes. `member` / `dstMember` are SLOT
+    // indexes, not IR locals — the spread keeps them untouched.
+    groupGet: ["dst", "src"],
+    groupSet: ["dst", "src"],
   };
 
   mapList(list: IrInstr[]): IrInstr[] {
@@ -412,6 +416,13 @@ class BodyMapper {
           });
           break;
         case "allocStruct":
+          out.push({
+            ...instr,
+            dst: this.map.get(instr.dst)!,
+            fields: instr.fields.map((f) => ({ ...f, src: this.map.get(f.src)! })),
+          });
+          break;
+        case "groupInit":
           out.push({
             ...instr,
             dst: this.map.get(instr.dst)!,

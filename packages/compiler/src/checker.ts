@@ -89,6 +89,7 @@ import {
   isHeap,
   isIntLike,
   isNumeric,
+  isValueStruct,
   isV128,
   layoutEnumVariants,
   layoutStructFields,
@@ -853,6 +854,20 @@ function overloadSigSpelling(name: string, sig: FnSignature): string {
 }
 
 /**
+ * The carriers of the E0214 refusal set — every placement a value struct
+ * cannot travel to (see `refuseValueStructPlacement` for the messages).
+ */
+export type ValueStructCarrier =
+  | "function return"
+  | "closure capture"
+  | "dyn box"
+  | "collection element"
+  | "enum payload"
+  | "weak"
+  | "export boundary"
+  | "extern boundary";
+
+/**
  * The checks every root-module `pub fn` must pass before it becomes a wasm
  * export: the signature stays inside the boundary value set (scalars plus,
  * this milestone, `string`, `Bytes` and `Array[byte]` — pointer/length pairs
@@ -864,6 +879,37 @@ function overloadSigSpelling(name: string, sig: FnSignature): string {
  * exports. Only the type errors and the name collision are reported here;
  * the caller has already rejected the generic form.
  */
+/**
+ * The first value struct a boundary type reaches, through heap composites
+ * (struct fields, enum payloads, Option/Result inners, weak inners) — the
+ * carrier an E0214 boundary diagnostic names when the offending value
+ * struct is not the parameter itself but a field inside it. Collections
+ * are not walked: their element types are refused at the type position,
+ * and the boundary set has no collection-composite kind to begin with.
+ */
+function valueStructInsideBoundary(type: RhoType, depth: number): RhoType | undefined {
+  if (depth > 8) return undefined;
+  if (type.kind === "struct") {
+    if (type.def.value === true) return type;
+    for (const field of type.def.fields) {
+      const hit = valueStructInsideBoundary(field.type, depth + 1);
+      if (hit !== undefined) return hit;
+    }
+    return undefined;
+  }
+  if (type.kind === "enum") {
+    for (const variant of type.def.variants) {
+      for (const slot of variant.slots) {
+        const hit = valueStructInsideBoundary(slot.type, depth + 1);
+        if (hit !== undefined) return hit;
+      }
+    }
+    return undefined;
+  }
+  if (type.kind === "weak") return valueStructInsideBoundary(type.inner, depth + 1);
+  return undefined;
+}
+
 function exportSignatureDiagnostics(
   checker: Checker,
   name: string,
@@ -880,6 +926,27 @@ function exportSignatureDiagnostics(
   }
   for (const param of params) {
     if (param.type.kind === "error") continue;
+    // A value struct never crosses the host boundary (E0214): it is an
+    // inline group of wasm locals, and the ABI carries single values and
+    // heap pointers — directly, or nested inside a composite parameter
+    // (the section cannot record an inline group, so the whole composite
+    // refuses with it). Checked first so the diagnostic names the
+    // value-type law; the refused site skips the boundary set's message.
+    if (!checker.refuseValueStructPlacement(param.type, param.nameSpan, "export boundary")) {
+      continue;
+    }
+    const inside = valueStructInsideBoundary(param.type, 0);
+    if (inside !== undefined) {
+      checker.error(
+        exportRestriction(
+          name,
+          `takes a '${typeName(param.type)}' parameter that contains '${typeName(inside)}' — a value struct is an inline group of wasm locals and cannot cross the host boundary, so no composite carrying one can either; export a plain struct instead`,
+        ),
+        param.nameSpan,
+        "E0214",
+      );
+      continue;
+    }
     const ok = boundaryAbiValue(param.type) !== undefined;
     if (!ok) {
       checker.error(
@@ -897,6 +964,23 @@ function exportSignatureDiagnostics(
   if (returnType.kind !== "error") {
     // A result may be any boundary value, or unit (nothing comes back — the
     // section simply omits it, which `boundaryAbiValue` does not cover).
+    // A value struct refuses first with its own E0214 wording, directly or
+    // nested inside a composite result.
+    if (!checker.refuseValueStructPlacement(returnType, nameSpan, "export boundary")) {
+      return;
+    }
+    const inside = valueStructInsideBoundary(returnType, 0);
+    if (inside !== undefined) {
+      checker.error(
+        exportRestriction(
+          name,
+          `returns a '${typeName(returnType)}' that contains '${typeName(inside)}' — a value struct is an inline group of wasm locals and cannot cross the host boundary, so no composite carrying one can either; export a plain struct instead`,
+        ),
+        nameSpan,
+        "E0214",
+      );
+      return;
+    }
     const ok =
       returnType.kind === "prim" && returnType.name === "unit"
         ? true
@@ -950,6 +1034,11 @@ function externSignatureDiagnostics(
 ): void {
   for (const param of params) {
     if (param.type.kind === "error") continue;
+    // A value struct never crosses the host boundary (E0214) — checked
+    // first so the diagnostic names the value-type law.
+    if (!checker.refuseValueStructPlacement(param.type, param.nameSpan, "extern boundary")) {
+      continue;
+    }
     const value = boundaryAbiValue(param.type);
     const ok = value !== undefined && !isObjectValue(value) && !isArrayValue(value);
     if (!ok) {
@@ -968,6 +1057,10 @@ function externSignatureDiagnostics(
   if (returnType.kind !== "error") {
     // A result may be any boundary value, or unit (nothing comes back — the
     // section simply omits it, which `boundaryAbiValue` does not cover).
+    // A value struct refuses first with its own E0214 wording.
+    if (!checker.refuseValueStructPlacement(returnType, returnSpan, "extern boundary")) {
+      return;
+    }
     const value =
       returnType.kind === "prim" && returnType.name === "unit" ? undefined : boundaryAbiValue(returnType);
     const ok =
@@ -1938,13 +2031,18 @@ class Checker {
     // idempotent per binding, so later references (reads, writes, or captures
     // by further closures) all see the same boxed law.
     // A V128 never boxes and never rides the env object (heap placement), so
-    // a capture of one is refused loudly instead.
+    // a capture of one is refused loudly instead. A value struct is refused
+    // for the same reason under its own family (E0214): the env object is a
+    // heap box, and an inline group of locals has nowhere inside it.
     if (isV128(binding.type)) {
       this.error(
         `cannot capture '${name}' in a closure: its type V128 is a pure value that never lives on the heap — pass it as a closure parameter instead`,
         span,
         "E0207",
       );
+      return;
+    }
+    if (!this.refuseValueStructPlacement(binding.type, span, "closure capture")) {
       return;
     }
     this.boxBinding(binding);
@@ -2085,7 +2183,8 @@ class Checker {
           this.error(`type '${item.name}' is already defined`, item.nameSpan);
           continue;
         }
-        this.ctx.defineStruct(item.name, item.nameSpan, []);
+        const registered = this.ctx.defineStruct(item.name, item.nameSpan, []);
+        if (item.isValue === true) registered.def.value = true;
       } else if (item.kind === "EnumDecl") {
         this.lintName(item.name, item.nameSpan, "type");
         if (this.isGenericDecl(item.typeParams)) {
@@ -2436,6 +2535,9 @@ class Checker {
       if (params.some((p) => p.kind === "error") || ret.kind === "error") {
         return { kind: "error" };
       }
+      // A fn value returning a value struct would box it (E0214): closure
+      // bodies are hoisted wasm functions with the single-result ABI.
+      this.refuseValueStructReturnType(ret, typeExpr.ret.span);
       return this.ctx.internFn(params, ret);
     }
     if (typeExpr.kind === "DynTypeExpr") {
@@ -2460,6 +2562,11 @@ class Checker {
         }
         const inner = this.resolveTypeExpr(typeExpr.typeArgs[0]!);
         if (inner.kind === "error") return inner;
+        // Option is an enum: a value struct cannot ride its payload slot
+        // (E0214, the enum-payload carrier).
+        if (!this.refuseValueStructPlacement(inner, typeExpr.span, "enum payload")) {
+          return { kind: "error" };
+        }
         return this.ctx.getOrCreateOption(inner);
       }
       if (typeExpr.name === "Result") {
@@ -2470,6 +2577,14 @@ class Checker {
         const okT = this.resolveTypeExpr(typeExpr.typeArgs[0]!);
         const errT = this.resolveTypeExpr(typeExpr.typeArgs[1]!);
         if (okT.kind === "error" || errT.kind === "error") return { kind: "error" };
+        // Option/Result are enums: a value struct cannot ride their payload
+        // slots (E0214, the enum-payload carrier).
+        if (
+          !this.refuseValueStructPlacement(okT, typeExpr.typeArgs[0]!.span, "enum payload") ||
+          !this.refuseValueStructPlacement(errT, typeExpr.typeArgs[1]!.span, "enum payload")
+        ) {
+          return { kind: "error" };
+        }
         return this.ctx.getOrCreateResult(okT, errT);
       }
       if (typeExpr.name === "weak") {
@@ -2479,6 +2594,11 @@ class Checker {
         }
         const inner = this.resolveTypeExpr(typeExpr.typeArgs[0]!);
         if (inner.kind === "error") return inner;
+        // A value struct is refused with its own wording (E0214) — a weak
+        // reference points at a heap object and an inline group is not one.
+        if (!this.refuseValueStructPlacement(inner, typeExpr.span, "weak")) {
+          return { kind: "error" };
+        }
         if (!isHeap(inner)) {
           this.error(`weak[T] requires a heap-allocated type, found '${typeName(inner)}'`, typeExpr.span, "E0207");
           return { kind: "error" };
@@ -2493,6 +2613,7 @@ class Checker {
         const elem = this.resolveTypeExpr(typeExpr.typeArgs[0]!);
         if (elem.kind === "error") return elem;
         if (!this.refuseHeapValue(elem, typeExpr.span, `Array[${typeName(elem)}] elements`)) return { kind: "error" };
+        if (!this.refuseValueStructPlacement(elem, typeExpr.span, "collection element")) return { kind: "error" };
         return { kind: "array", elem };
       }
       if (typeExpr.name === "Map") {
@@ -2505,6 +2626,8 @@ class Checker {
         if (key.kind === "error" || val.kind === "error") return { kind: "error" };
         if (!this.refuseHeapValue(key, typeExpr.span, `Map[${typeName(key)}, ${typeName(val)}] keys`)) return { kind: "error" };
         if (!this.refuseHeapValue(val, typeExpr.span, `Map[${typeName(key)}, ${typeName(val)}] values`)) return { kind: "error" };
+        if (!this.refuseValueStructPlacement(key, typeExpr.span, "collection element")) return { kind: "error" };
+        if (!this.refuseValueStructPlacement(val, typeExpr.span, "collection element")) return { kind: "error" };
         if (!this.checkHashable(key, "Map keys", typeExpr.span)) return { kind: "error" };
         return { kind: "map", key, val };
       }
@@ -2516,6 +2639,7 @@ class Checker {
         const elem = this.resolveTypeExpr(typeExpr.typeArgs[0]!);
         if (elem.kind === "error") return elem;
         if (!this.refuseHeapValue(elem, typeExpr.span, `Set[${typeName(elem)}] elements`)) return { kind: "error" };
+        if (!this.refuseValueStructPlacement(elem, typeExpr.span, "collection element")) return { kind: "error" };
         if (!this.checkHashable(elem, "Set elements", typeExpr.span)) return { kind: "error" };
         return { kind: "set", elem };
       }
@@ -2637,6 +2761,98 @@ class Checker {
     return true;
   }
 
+  /**
+   * The E0214 refusal set: the placements a `value struct` cannot travel to.
+   * A value struct is an inline group of wasm locals — one per scalar member
+   * — so every carrier that would box it, embed it in an RC-managed slot, or
+   * hand it across a single-value ABI is refused here, each diagnostic
+   * naming its carrier and the workaround. The first slice's allowed
+   * placements (locals, `let mut` field writes, inline fields of containing
+   * objects, rho function parameters, method receivers) never call this.
+   * Public because the export/extern boundary diagnostics are module-level
+   * functions that receive the checker.
+   */
+  refuseValueStructPlacement(t: RhoType, span: Span, carrier: ValueStructCarrier): boolean {
+    if (!isValueStruct(t)) return true;
+    const name = typeName(t);
+    const inline = `a value struct is an inline group of wasm locals`;
+    const messages: Record<ValueStructCarrier, string> = {
+      "function return":
+        `cannot return '${name}': ${inline} and a function result is a single value — returning it would box it straight back onto the heap; return a plain struct instead`,
+      "closure capture":
+        `cannot capture a '${name}' value in a closure: ${inline} that never lives on the heap, so the closure object has nowhere to store it — pass the value as a closure parameter instead`,
+      "dyn box":
+        `cannot box '${name}' into a trait object: ${inline} and a dyn box stores one reference — box a plain struct instead`,
+      "collection element":
+        `collections cannot hold '${name}': ${inline} and collection slots are reference-sized words — use a plain struct, or store the fields separately`,
+      "enum payload":
+        `enum variants cannot carry '${name}': ${inline} and payload slots live inside a heap object's tagged layout — give the variant a plain-struct payload instead`,
+      weak: `weak[${name}] is refused: a weak reference points at a heap object and ${inline} — there is nothing to point at; weak[T] takes heap-typed T`,
+      "export boundary":
+        `exported functions cannot take or return '${name}': ${inline} and the host ABI carries single values and heap pointers — export a plain struct, or flatten the fields into scalar parameters`,
+      "extern boundary":
+        `externs cannot take or return '${name}': ${inline} and an imported host function receives single values — flatten the fields into scalar parameters instead`,
+    };
+    this.error(messages[carrier], span, "E0214");
+    return false;
+  }
+
+  /** A value struct can never be a function's return type (E0214) — every signature construction calls this. */
+  private refuseValueStructReturnType(t: RhoType, span: Span): void {
+    if (isValueStruct(t)) this.refuseValueStructPlacement(t, span, "function return");
+  }
+
+  /**
+   * The eligibility law for one field of a `value struct`: the field's type
+   * must itself be non-heap — a scalar, or another value struct. Refused,
+   * each naming the field (E0214):
+   * - a self-referential field (directly, or through other value structs) —
+   *   an inline group needs a finite layout, checked BEFORE layout runs;
+   * - a heap-typed field (string, arrays, plain structs, ...) — the whole
+   *   struct is stored inline, so there is no place for an RC-managed value;
+   * - a V128 field, through the V128 refusal's own code (the design keeps
+   *   V128 out of struct fields until field layout admits 16-byte fields).
+   * The law runs at the declaration and again at every generic
+   * instantiation (a `value struct Wrap[T]` at a heap `T` is refused at that
+   * instantiation, naming the field).
+   */
+  private checkValueStructFieldType(field: { name: string; type: TypeExpr }, ft: RhoType, ownerName: string): boolean {
+    if (ft.kind === "error") return false;
+    // Self-containment first: an inline group contains its members by value,
+    // so a cycle has no finite layout. The guard walks value-struct fields
+    // only — heap types break the chain by being pointers.
+    if (this.valueStructReaches(ft, ownerName, new Set())) {
+      this.error(
+        `field '${field.name}' of value struct '${ownerName}' cannot hold '${typeName(ft)}': a value struct cannot contain itself (directly or through another value struct) — an inline group needs a finite layout; hold the cycle through a plain struct or a collection instead`,
+        field.type.span,
+        "E0214",
+      );
+      return false;
+    }
+    if (isHeap(ft)) {
+      this.error(
+        `field '${field.name}' of value struct '${ownerName}' cannot hold '${typeName(ft)}': every field of a value struct must be non-heap — i32, i64, f32, f64, bool, byte, char, or another value struct — because the whole struct is stored inline without a heap object; use a plain struct for heap-typed fields`,
+        field.type.span,
+        "E0214",
+      );
+      return false;
+    }
+    if (isV128(ft)) {
+      this.refuseHeapValue(ft, field.type.span, `field '${field.name}' of value struct '${ownerName}'`);
+      return false;
+    }
+    return true;
+  }
+
+  /** Whether `type` is, or contains (through value-struct fields only), a value struct named `name`. */
+  private valueStructReaches(type: RhoType, name: string, seen: Set<string>): boolean {
+    if (type.kind !== "struct" || type.def.value !== true) return false;
+    if (typeName(type) === name) return true;
+    if (seen.has(typeName(type))) return false;
+    seen.add(typeName(type));
+    return type.def.fields.some((f) => this.valueStructReaches(f.type, name, seen));
+  }
+
   collectTypeBodies(module: Module): void {
     for (const item of module.items) {
       if (item.kind === "StructDecl") {
@@ -2644,6 +2860,7 @@ class Checker {
         const registered = this.ctx.lookup(item.name);
         if (registered === undefined || registered.kind !== "struct") continue;
         const structType = registered as StructType;
+        const isValue = item.isValue === true;
 
         const seen = new Set<string>();
         const fieldTypes: { name: string; type: RhoType; nameSpan: Span }[] = [];
@@ -2656,7 +2873,14 @@ class Checker {
           }
           seen.add(field.name);
           const ft = this.resolveTypeExpr(field.type);
-          this.refuseHeapValue(ft, field.type.span, `field '${field.name}' of struct '${item.name}'`);
+          // A value struct runs the eligibility law on every field: non-heap
+          // only, no self-containment, V128 keeps its refusal. A plain
+          // struct keeps today's V128-only field check.
+          if (isValue) {
+            this.checkValueStructFieldType(field, ft, item.name);
+          } else {
+            this.refuseHeapValue(ft, field.type.span, `field '${field.name}' of struct '${item.name}'`);
+          }
           fieldTypes.push({
             name: field.name,
             type: ft,
@@ -2695,6 +2919,7 @@ class Checker {
             const pts = variant.payload.map((t) => this.resolveTypeExpr(t));
             pts.forEach((pt, i) => {
               this.refuseHeapValue(pt, variant.payload![i]!.span, `payload ${i} of variant '${variant.name}' in enum '${item.name}'`);
+              this.refuseValueStructPlacement(pt, variant.payload![i]!.span, "enum payload");
             });
             variantTypes.push({
               name: variant.name,
@@ -2833,6 +3058,7 @@ class Checker {
       const structType = this.ctx.defineStruct(key, decl.nameSpan, []);
       structType.def.genericBase = decl.name;
       structType.def.typeArgs = args;
+      if (decl.isValue === true) structType.def.value = true;
       this.fillStructInstantiation(decl, structType, bindings);
       this.instanceDepth--;
       return structType;
@@ -2852,6 +3078,7 @@ class Checker {
     try {
       const fieldTypes: { name: string; type: RhoType; nameSpan: Span }[] = [];
       const seen = new Set<string>();
+      const isValue = decl.isValue === true;
       for (const field of decl.fields) {
         if (seen.has(field.name)) {
           this.error(`duplicate field '${field.name}' in struct '${decl.name}'`, field.nameSpan);
@@ -2859,7 +3086,14 @@ class Checker {
         }
         seen.add(field.name);
         const ft = this.resolveTypeExpr(field.type);
-        this.refuseHeapValue(ft, field.type.span, `field '${field.name}' of '${target.def.name}'`);
+        // The eligibility law runs again at every instantiation: a generic
+        // value struct instantiated at a heap type argument is refused HERE,
+        // naming the field, not at the declaration.
+        if (isValue) {
+          this.checkValueStructFieldType(field, ft, target.def.name);
+        } else {
+          this.refuseHeapValue(ft, field.type.span, `field '${field.name}' of '${target.def.name}'`);
+        }
         fieldTypes.push({
           name: field.name,
           type: ft,
@@ -2893,6 +3127,7 @@ class Checker {
             const pts = variant.payload.map((te) => this.resolveTypeExpr(te));
             pts.forEach((pt, i) => {
               this.refuseHeapValue(pt, variant.payload![i]!.span, `payload ${i} of variant '${variant.name}' in '${target.def.name}'`);
+              this.refuseValueStructPlacement(pt, variant.payload![i]!.span, "enum payload");
             });
             variantTypes.push({
               name: variant.name,
@@ -2966,6 +3201,7 @@ class Checker {
       const returnType = method.returnType
         ? this.resolveTypeExpr(method.returnType)
         : this.ctx.unit;
+      this.refuseValueStructReturnType(returnType, method.returnType?.span ?? method.nameSpan);
       sig = {
         name: mangled,
         nameSpan: method.nameSpan,
@@ -3068,6 +3304,7 @@ class Checker {
       const returnType = method.returnType
         ? this.resolveTypeExpr(method.returnType)
         : this.ctx.unit;
+      this.refuseValueStructReturnType(returnType, method.returnType?.span ?? method.nameSpan);
       sig = {
         name: mangled,
         nameSpan: method.nameSpan,
@@ -3081,6 +3318,7 @@ class Checker {
       // must agree with the impl's concrete signature.
       const req = traitDecl.methods.find((m) => m.name === methodName)!;
       reqRet = req.returnType ? this.resolveTypeExpr(req.returnType) : this.ctx.unit;
+      this.refuseValueStructReturnType(reqRet, req.returnType?.span ?? method.nameSpan);
       clone = deepCloneAst(method);
     } finally {
       this.currentSelfType = prevSelf;
@@ -3150,6 +3388,7 @@ class Checker {
     const returnType = decl.returnType
       ? this.resolveTypeExpr(decl.returnType)
       : this.ctx.unit;
+    this.refuseValueStructReturnType(returnType, decl.returnType?.span ?? decl.nameSpan);
     this.typeBindings = prevBindings;
 
     const sig: FnSignature = {
@@ -3648,6 +3887,7 @@ class Checker {
         const returnType = decl.returnType
           ? this.resolveTypeExpr(decl.returnType)
           : this.ctx.unit;
+        this.refuseValueStructReturnType(returnType, decl.returnType?.span ?? decl.nameSpan);
         // Same shape here must not lean on typesEqual's poison law: an
         // unknown-type parameter already reports its own error, and two such
         // members are the same broken shape only when both positions err.
@@ -3707,6 +3947,13 @@ class Checker {
       const returnType = decl.returnType
         ? this.resolveTypeExpr(decl.returnType)
         : this.ctx.unit;
+      // The export boundary (checked just before the signature registers)
+      // reports its own E0214 for a `pub fn`; skipping the plain-signature
+      // check here keeps one diagnostic per site.
+      const isExport = decl.isPub && !decl.name.includes("::");
+      if (!isExport) {
+        this.refuseValueStructReturnType(returnType, decl.returnType?.span ?? decl.nameSpan);
+      }
 
       // The program's entry point must be callable with nothing: zero
       // parameters, returning an integer status (i32) or a wider i64 value, or
@@ -4022,6 +4269,7 @@ class Checker {
       const returnType = method.returnType
         ? this.resolveTypeExpr(method.returnType)
         : this.ctx.unit;
+      this.refuseValueStructReturnType(returnType, method.returnType?.span ?? method.nameSpan);
 
       const sig: FnSignature = {
         name: mangled,
@@ -4065,6 +4313,7 @@ class Checker {
             );
           }
           const reqRet = req.returnType ? this.resolveTypeExpr(req.returnType) : this.ctx.unit;
+          this.refuseValueStructReturnType(reqRet, req.returnType?.span ?? implSig.nameSpan);
           if (!typesEqual(implSig.returnType, reqRet)) {
             this.error(
               `method '${req.name}' returns '${typeName(implSig.returnType)}', but trait '${traitDecl.name}' expects '${typeName(reqRet)}'`,
@@ -4202,6 +4451,12 @@ class Checker {
     if (type.kind === "error") return type;
     if (type.kind === "dyn") return type; // identity only; sub-trait upcasts are unsupported
     if (typesEqual(type, expected)) return type;
+    // A value struct never boxes (E0214): the dyn box stores one reference,
+    // and an inline group of locals has no reference to store.
+    if (isValueStruct(type)) {
+      this.refuseValueStructPlacement(type, expr.span, "dyn box");
+      return { kind: "error" };
+    }
     if (!this.dynUpcastable(type)) {
       // Leave non-heap sources (and fn/weak) to the caller's unify, whose
       // message fits ("expected 'dyn Shape', found 'i32'").
@@ -4670,6 +4925,10 @@ class Checker {
         `cannot cast '${typeName(fromType)}' to '${typeName(targetType)}': upcasting between trait objects (dyn Sub to dyn Super) is not supported`,
         expr.span,
       );
+      return { kind: "error" };
+    }
+    if (isValueStruct(fromType)) {
+      this.refuseValueStructPlacement(fromType, expr.span, "dyn box");
       return { kind: "error" };
     }
     if (!this.dynUpcastable(fromType)) {
@@ -7379,6 +7638,11 @@ class Checker {
     const name = object.name;
     const binding = this.lookupLocal(name);
     if (binding === undefined) return; // a function/type name or an error already reported
+    // A method value is a closure whose env stores the receiver (E0214):
+    // an inline group of locals has no slot inside the heap environment.
+    if (!this.refuseValueStructPlacement(recvType, object.span, "closure capture")) {
+      return;
+    }
 
     // checkExpr(expr.object) already ran noteLocalUse: captures are recorded,
     // aggregates captured by an enclosing closure are already marked moved,
@@ -7485,6 +7749,7 @@ class Checker {
       return { kind: "error" };
     }
     this.refuseHeapValue(firstType, expr.elems[0]!.span, `array literal of '${typeName(firstType)}' elements`);
+    this.refuseValueStructPlacement(firstType, expr.elems[0]!.span, "collection element");
     for (let i = 1; i < expr.elems.length; i++) {
       const t = this.checkExpr(expr.elems[i]!, firstType);
       if (t.kind !== "error") {
@@ -7520,6 +7785,7 @@ class Checker {
         // The first key decides. Hashable keys only: a heap object other than
         // a string or Bytes cannot ride the hash table, and unify reports it.
         this.refuseHeapValue(kt, entry.key.span, `map literal '${typeName(kt)}' key`);
+        this.refuseValueStructPlacement(kt, entry.key.span, "collection element");
         keyType = kt;
       } else {
         this.unify(kt, keyType, entry.key.span, "map literal key");
@@ -7528,6 +7794,7 @@ class Checker {
       if (vt.kind === "error") continue;
       if (valType === undefined) {
         this.refuseHeapValue(vt, entry.value.span, `map literal '${typeName(vt)}' value`);
+        this.refuseValueStructPlacement(vt, entry.value.span, "collection element");
         valType = vt;
       } else {
         this.unify(vt, valType, entry.value.span, "map literal value");
@@ -7559,6 +7826,7 @@ class Checker {
       return { kind: "error" };
     }
     this.refuseHeapValue(firstType, expr.elems[0]!.span, `set literal of '${typeName(firstType)}' elements`);
+    this.refuseValueStructPlacement(firstType, expr.elems[0]!.span, "collection element");
     for (let i = 1; i < expr.elems.length; i++) {
       const t = this.checkExpr(expr.elems[i]!, firstType);
       if (t.kind !== "error") {
@@ -7772,6 +8040,11 @@ class Checker {
       });
     }
     const returnType = this.resolveTypeExpr(expr.returnType);
+    // A closure body is a hoisted wasm function: single-result ABI, so a
+    // value struct return type is refused (E0214). Closure PARAMETERS of
+    // value-struct type stay allowed — the body's signature flattens them,
+    // like any rho function's.
+    this.refuseValueStructReturnType(returnType, expr.returnType.span);
 
     const fnType = this.ctx.internFn(
       params.map((p) => p.type),
