@@ -413,6 +413,150 @@ of that — elision over slice receivers, bulk operations over slice windows,
 SIMD windows over slices, scope-end un-move — is out of scope for 0.1.x:
 named follow-ups, not commitments.
 
+### Mutating methods: `mut self` (designed, not yet shipped)
+
+*Designed 2026-12-17; nothing in this section compiles today. The work is
+registered as row 7 of the todo table's production-readiness gaps; this
+section is the design the implementation lane is held to.*
+
+A mut method is a method whose receiver binding is mutable, spelled
+`fn bump(mut self)` — `mut` before the binding it relaxes, the one reading
+of `mut` the grammar already has (`let mut`, §3). A method's receiver IS a
+binding: every parameter, `self` included, is declared immutable by
+`checkFnBody` (`checker.ts`), which is exactly why `self.n = self.n + 1;`
+fails today with `cannot assign to field of immutable variable 'self'` —
+and `mut self` declares that one binding mutable. The spelling is argued
+over its alternatives. `self: mut` or a `mut Counter` type would invent
+type-level mutability, which rho does not have: mutability is a binding
+property (`checkAssignStmt` reads the binding's `mutable` flag, never a
+type). `self: T` already means an ordinary parameter — only a bare `self`
+gets the parser's `isSelf` flag (`parseParamList`, `parser.ts`), so
+`fn grow(self: Counter)` is refused today with `must take 'self' as its
+first parameter`. `mut fn bump(self)` would mark the function rather than
+the receiver — a concept rho has no other use for — and would give trait
+requirements two spellings where they need one. The call site adds no new
+spelling: `c.bump()` either way, mutability being a property of the
+method's declaration, not of the call. The formatter and the doc/LSP
+signature printers carry the modifier in their declaration spellings
+(`format.ts`, `doc.ts`'s `fnSignature`, the LSP's `formatFnSignature`).
+
+The receiver law. Today every method receiver is an owned copy: the call
+evaluates the receiver into a fresh argument temp (`lowerCall`'s method
+branch, `lower.ts`), the RC pass turns that read into a retain, and the
+callee owns the argument and drops it at frame end (`processFn` and
+`collectFrameEndDrops`, `rc.ts`). A mut method keeps the ABI and changes
+the contract: the callee receives a BORROWED view — no retain at the site,
+no drop in the callee, the caller's binding keeping its ownership before
+and after the call. This is the same borrowed-receiver law the runtime's
+`_b` variants already implement for builtins (`BORROW_RECEIVER` and the
+`borrowRecv` IR flag) — picked there by rc-insert's scan-proved elision
+(`findBorrowTarget`), here unconditional, decided by the method's
+declaration the way `extern` calls already decide `borrowArgs` at lowering
+time. The borrow is recorded nowhere: the header's strong and weak counts
+are untouched for the duration, the callee's view being protected by the
+caller's live reference, which cannot end while the callee runs — the same
+by-construction outlives argument the slices design makes for parameters.
+The place law: the receiver of a mut call must be a mutable place — a
+`let mut` binding or a field chain over one (`c.bump()`, `p.inner.grow()`
+with the root `let mut`); a field step borrows in place, the field slot
+living at its layout-computed offset in the caller's allocation. Every
+other shape is refused (below): call results and literals (`make().grow()`
+— the temp's only reference dies at statement end, so the mutation would
+be silently lost), immutable roots, and paths through index or
+method-call steps (`arr.get(0).grow()` — an element read hands back a
+fresh owned reference; borrowing it is the named follow-up). Aliasing and
+the move law: a mut call moves nothing — the receiver binding stays fully
+usable, as today's immutable calls leave it — and mutations through the
+receiver are visible through every alias, the documented aliasing law
+(user structs already alias this way: a plain `let` takes a second owning
+reference, and a write through the `let mut` alias is visible through the
+immutable one).
+
+The body law. Inside a mut method, `self` is a mutable, non-moveable
+binding: field reads and writes work, a mut call on `self` or on a field
+of `self` reborrows, and every other mention of `self` is a READ — the
+borrowed slot is never consumed, so passing `self` to an immutable method
+or returning `self` dups, handing the other party its own owning reference
+(`return self` returns a fresh owner; the receiver object simply gains one
+more alias). The two consuming spellings are refused: capturing `self` in
+a closure (struct captures move — §3), and taking a method value of a mut
+method (`let f = c.bump;` — a method value is a closure over a COPY of the
+receiver, so the mutation would be lost; the `mval$` thunk loads that copy
+from env+16).
+
+RC discipline. What the balance checker must see: the receiver enters the
+callee as a borrowed slot and leaves as it entered — zero drops in the
+callee, zero retains at the site; the object's one drop stays exactly
+where it is today, at the caller's scope end. The change is one rule in
+`rc.ts`: `processFn` initializes borrowed parameters to their own slot
+state instead of `"owned"`, `collectFrameEndDrops` skips them, and the
+verifier treats a borrowed slot alive at exit as balanced (its two
+diagnoses today — never dropped or consumed, unresolved ownership — key
+on owned slots). A consuming use of a borrowed slot would trip the `E0900`
+internal tripwire; the body law's refusals are what keep it unreachable,
+and the tripwire stays the compiler-bug backstop it is today. Nothing else
+moves: reads ride the existing load/dup pair, field writes ride
+`storeField`/`dropField`, and the leak check (`__rho_live_objects`) counts
+nothing new — a mut call performs two fewer RC operations than the
+immutable form (no retain, no drop), the same accounting the `_b` variants
+already bank.
+
+Lowering. `let mut c = Counter { n: 0 }; c.bump();` compiles to the
+literal's `allocStruct` (unchanged), `c` in one i32 local holding the
+struct pointer, and `call $Counter__bump(c)` — the pointer as the first
+wasm argument, no `rho_dup`, and nothing returned: no handle needs passing
+back because the callee cannot consume or drop the receiver, so the
+caller's allocation is the live one before, during and after the call.
+Inside, `self.n = self.n + 1` is the ordinary field path — `i32.load` at
+the field's `layoutStructFields` offset, `i32.add`, `i32.store` — the same
+pair any `let mut` field write lowers to; the frame emits no `rho_drop`
+for the parameter. The checker records the mut-ness on the resolved call
+(the `methodCalls` map), and the lowerer marks the call `borrowRecv: true`
+with the receiver argument read as a borrowed load. No new IR shapes
+beyond extending that flag to user calls, no new runtime functions, no
+signature change: `self` stays params[0], one i32 handle.
+
+Refusals, reserved family E0217 (the next unallocated checker code after
+the data-layout trio's E0214/E0215/E0216; the diagnostics table's highest
+allocated code stays E0213): a mut call whose receiver is not a mutable
+place (the message names the law and the `let mut` fix); a receiver path
+through a non-field step (the message names the aliasing workaround,
+`let mut it = arr.get(0); it.bump();` — the write lands in the object the
+array still references); `mut self` in a trait impl (trait requirements
+cannot spell receiver mutability in the first slice, and the dyn path's
+by-value payload forwarding has no borrowed slot); `mut self` on an
+operator-trait method (the operator laws pin by-value `self`); a mut
+method on an enum (enums have no payload-write surface — there is no
+payload store in the IR — so the receiver law has nothing to offer until
+payload mutation is its own design); a mut method on a value struct (the
+borrowed-pointer convention has no representation for an inline group of
+scalars; field-wise in/out expansion is the named follow-up); a method
+value of a mut method; a closure capture of `self` in a mut body; and a
+mut call on a bare type parameter (a bound cannot require it — the
+static-dispatch law needs the bound to provide the method). Each
+diagnostic names its carrier and the workaround, in the §5 message style.
+
+Out of scope for 0.1.x, named follow-ups rather than commitments: trait
+requirements and `dyn Trait` dispatch with mut receivers; mut methods
+reachable through trait bounds (generic static dispatch); mut methods on
+value structs; borrowed element reads (index-step receiver paths); a
+general borrow surface over user types (mut self is the ONE borrowed slot
+this design adds — no `&`-style immutable borrows are designed); and the
+method-value form of mut methods. When this lands, §3's method-value
+sentence "`self` is an immutable binding, so a method never mutates its
+receiver" gains its exception.
+
+Open for the implementation lanes: the IR spelling of the borrowed
+parameter (a flag on `IrLocal` or a borrowed-parameter list on `IrFunc`)
+and the slot-state name the verifier sees; whether rc-insert's
+borrow-elision scan should also learn the immutable calls a mut body makes
+on its own receiver (today `self.report()` retains and drops — the same
+shape `findBorrowTarget` already rewrites for builtins); the doc and LSP
+signature spellings for `mut self` (`rho doc` lists the bare `self`, the
+LSP's resolved branch prints `self: <Type>` — each needs its mut twin);
+and the formatter's wrap behavior for a wrapped parameter list whose first
+parameter carries the modifier.
+
 ## 3. Statements, expressions and patterns
 
 - Declarations: `let`, `let mut`, and assignment with `=`, `+=`, `-=`, `*=`, `/=`, `%=`,
