@@ -758,6 +758,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   markers remain in any source — todo.md rows are the only allowed
   home — and README's stale per-unit line counts were re-verified
   against `wc -l` (math and bits had drifted).
+- **The playground sheds its clutter** — the page's bottom help block
+  is deleted outright (nothing replaces it — the redundant helper text
+  the page kept explaining itself in is gone), and the editor gains
+  the affordances that used to be toolbar buttons: a right-click
+  context menu (Format, Rename — built at the caret, so
+  right-clicking a symbol targets it) and a hover toolbar over the
+  editor's top-right (Format, Run; hidden when idle, so it takes no
+  Tab stop). Rename is the F2 shortcut and the context menu only —
+  its button is gone; exactly one Run button remains (the exports
+  panel's per-row buttons are relabeled Call — they call one export
+  with arguments, not the program); the example selector moves above
+  the file list as a labeled picker row (measured picker y=83 < file
+  list y=158 desktop, 69 < 144 phone); the action bar shrinks to
+  Run + Download .wasm; the chords live in the menu kbd hints and
+  tooltips. Verified by 22 live-DOM checks against the built site
+  (hint count 0, Run-labeled buttons == 1, F2 renaming observed
+  end to end, hover-Format actually reformatting) plus the rewritten
+  layout pins; the zh strings mirror every change (the exports Call
+  label included).
 - The playground's media view. A run whose captured stdout begins with a
   PPM (P6) or PGM (P5) header renders as a picture on a canvas — the
   header parsed per the spec (whitespace and comments between tokens,
