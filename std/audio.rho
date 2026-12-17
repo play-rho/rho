@@ -41,7 +41,7 @@
 // functions of the absolute sample index, so a segment cut from one
 // continues the phase of the next); no input traps, and every run is
 // leak-free.
-// version: 1.0.0
+// version: 1.0.1
 
 import "dsp.rho";
 import "math.rho";

@@ -116,11 +116,18 @@ and shape). Unit versions are the unit's own semver, independent of the
 package version:
 
 - *Patch*: a fix invisible to a correct caller (a wrong result corrected,
-  a leak closed, a diagnostic improved).
+  a leak closed, a diagnostic improved) — a positioned refusal that
+  replaces a silently wrong answer for input no documented law accepted is
+  a correction, not a break.
 - *Minor*: additive exports or newly accepted inputs; every existing
   documented behavior keeps its shape and output.
 - *Major* (post-publication): a signature, naming or behavioral break;
-  while the unit's major is 0, the minor breaks.
+  while the unit's major is 0, the minor breaks. Until publication every
+  unit is in that 0.x reading regardless of its leading digit — the 1.x
+  numbers in the tree are pre-publication development numbers, so a break
+  bumps the minor (bytesio's `BIOErr` → `BioErr` rename rode
+  1.2.0 → 1.3.0), and the first release is what fixes the numbers into
+  binding majors.
 
 The units' versions ride the CLI's tarball, so a unit bump ships with the
 next CLI release; the changelog records it (the release notes name the
