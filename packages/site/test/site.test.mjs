@@ -1680,10 +1680,13 @@ describe("built website", () => {
     // here: the regex unit joins it too (18.49 measured for its own chunk
     // post-merge, 331.48 measured for the 37-unit total on the regex lane;
     // 340 -> 350 with the arcs+stroking landing in geom/svg (345.68 measured
-    // for the merged 37-unit tree — byte ceilings are tripwires per the
-    // owner's no-byte-chasing law; the number is recorded, not chased).
+    // for the merged 37-unit tree); 350 -> 380 with the doc-comments landing
+    // — the module /// docs and the # Example sections of fmt/json/math ride
+    // the embedded sources the unit pages render (370.21 measured on the
+    // merged tree — byte ceilings are tripwires per the owner's
+    // no-byte-chasing law; the number is recorded, not chased).
     assert.ok(
-      unitChunkTotal < 370,
+      unitChunkTotal < 380,
       `the std unit chunks grew past their budget (${unitChunkTotal.toFixed(2)})`,
     );
     for (const [unit, ceiling] of [
@@ -2765,12 +2768,12 @@ describe("website in a real browser", () => {
       // maps sections by index), so the page's leading entries change every
       // time a lane lands — pin the CURRENT lead, not a fixed entry, and
       // check the entries that matter anywhere in the region's text.
-      // (Leading Added entry as of the datalayout design landing: spec's
-      // data-layout trio designed; the sugar rows and the W0206 lint entry
-      // landed right behind it, so the region checks carry all three.)
+      // (Leading Added entry as of the doc-comments landing: module docs,
+      // sections and tested examples; the ergonomics-surfaces and live-bench
+      // entries landed right behind it, so the region checks carry them.)
       assert.match(
         await page.evaluate("document.querySelector('.release li').textContent"),
-        /spec：数据布局三件套完成设计——/,
+        /文档注释长成了大人：模块文档、命名小节、被测试的示例/,
         "the Unreleased lead entry renders in Chinese",
       );
       const zhRegion = await page.evaluate("document.querySelector('.release').textContent");
@@ -2804,8 +2807,8 @@ describe("website in a real browser", () => {
       );
       assert.match(
         await page.evaluate("document.querySelector('.release li').textContent"),
-        /bench page: rho vs JavaScript, live, in your browser/,
-        "the English body is restored (the lead entry as of the benchlive landing)",
+        /doc comments grow up: module docs, named sections, and tested/,
+        "the English body is restored (the lead entry as of the docverb landing)",
       );
       const enRegion = await page.evaluate("document.querySelector('.release').textContent");
       assert.match(enRegion, /spec: the data-layout trio is designed/, "the datalayout-design entry is restored");
