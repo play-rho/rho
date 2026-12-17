@@ -2218,14 +2218,15 @@ describe("website in a real browser", () => {
       // maps sections by index), so the page's leading entries change every
       // time a lane lands — pin the CURRENT lead, not a fixed entry, and
       // check the entries that matter anywhere in the region's text.
-      // (Leading Added entry as of the lane-byteconc merge: std/video
-      // writes y4m; the zh mirror landed with the merge.)
+      // (Leading Added entry as of the datalayout design landing: spec's
+      // data-layout trio designed; the zh mirror landed with the merge.)
       assert.match(
         await page.evaluate("document.querySelector('.release li').textContent"),
-        /std\/video 写出 y4m——/,
+        /spec：数据布局三件套完成设计——/,
         "the Unreleased lead entry renders in Chinese",
       );
       const zhRegion = await page.evaluate("document.querySelector('.release').textContent");
+      assert.match(zhRegion, /std\/video 写出 y4m/, "the y4m-writer entry renders in Chinese");
       assert.match(zhRegion, /std\/case/, "the std/case entry renders in Chinese");
       assert.match(zhRegion, /演练场的媒体视图/, "the media-view entry renders in Chinese");
       assert.match(zhRegion, /语言的第一个向量能力/, "the SIMD entry renders in Chinese");
@@ -2244,10 +2245,11 @@ describe("website in a real browser", () => {
       );
       assert.match(
         await page.evaluate("document.querySelector('.release li').textContent"),
-        /std\/video writes y4m/,
-        "the English body is restored (the lead entry as of the byteconc lane's video-writer landing)",
+        /spec: the data-layout trio is designed/,
+        "the English body is restored (the lead entry as of the datalayout design landing)",
       );
       const enRegion = await page.evaluate("document.querySelector('.release').textContent");
+      assert.match(enRegion, /std\/video writes y4m/, "the y4m-writer entry is restored");
       assert.match(enRegion, /std\/case/, "the std/case entry is restored");
       assert.match(enRegion, /The playground's media view/, "the media-view entry is restored");
       assert.match(enRegion, /vector capability/, "the SIMD entry is restored");

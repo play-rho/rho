@@ -7,6 +7,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- **spec: the data-layout trio is designed** — the three buffers-and-layout
+  types now carry their laws in the spec's §2: `value struct` (a leading
+  modifier on today's struct; every field non-heap, checked at the
+  declaration and again at each monomorphic instantiation; field-wise plain
+  copies; nothing for the RC checker to balance), `[T; N]` fixed-size arrays
+  (pure bitwise copy where the move law does not apply; the index is a
+  compile-time literal with out-of-range a type error, never a trap), and
+  slices (`xs[start..end]` borrowing views with the one-scope outlives law;
+  bounds trap, never clamp; a three-i32 lowering with no new runtime
+  functions). Every section spells the grammar, the lowering plan, the
+  refusal codes (E0214/E0215/E0216), and the 0.1.x out-of-scope list, under
+  a "(designed, not yet shipped)" header — nothing in the sections compiles
+  today, and the todo's §5 rows carry the ship order (value types, then
+  fixed arrays, then slices) and stay honestly unchecked. The zh twin
+  mirrors the additions sentence for sentence.
 - **std/video writes y4m** — the raw-video container now writes as well as
   reads. `video::write(spec, frames)` emits exactly one canonical stream:
   the header line `YUV4MPEG2 W H F Ip C` in ffmpeg's own parameter order
