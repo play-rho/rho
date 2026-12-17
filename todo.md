@@ -1236,6 +1236,10 @@ Already-registered rows carry their section reference instead of a duplicate.
 | 6 | **`pub` on a type means three things by position**: in the ROOT file it is a hard error (`error[E0201]: 'pub' on a struct is not supported yet — 'pub' currently marks exported top-level functions only`, packages/compiler/src/checker.ts:10584); in an imported module it is inert decoration (a non-`pub` struct crosses modules identically — verified by compiling a `struct Hidden` module and consuming it from a root), and std's `pub enum SvgErr`/`pub struct HexErr` read as exports while the module ABI carries functions only. The friction is documentation-shaped: a newcomer copying std's `pub struct` spelling into `main.rho` is refused with a message about the ABI that does not explain the module law | packages/compiler/src/checker.ts:10576-10590; std/svg.rho:47 (`pub enum` in a module); the lane's non-`pub`-type-crosses-modules probe | burden | S (one diagnostic sentence naming the module law, or accept-and-ignore on root too) |
 | 7 | **std/text's character predicates take `i32`, not `char`**: `isAsciiDigit(c: i32)` (std/text.rho:130) means every char-based caller writes `c >= '0' && c <= '9'` by hand or casts — the lane's parser spells the range checks inline five times (showcase/mathpaper/parse.rho:361, and `isLetter` at 477). Either `char` overloads or `isDigit(c: char)`-shaped helpers retire the hand-rolled ranges | std/text.rho:130-142 vs the inline checks in showcase/mathpaper/parse.rho:354-452 | burden | S |
 | 8 | **SVG/geometry emission needs a fixed-decimal float formatter std/fmt nearly provides**: the emitter's byte-stability law wants round-half-away-to-hundredths with a `-0` snap (`fmtP`, showcase/mathpaper/render.rho:133-157); `fmt::f64` gives toFixed-shaped output but no snap and pulls bigint in, so a small hand-rolled formatter is the honest choice — the row registers the gap, not a complaint: a std fmt `fixed(v, decimals)` entry point (snap included) would retire hand-rolled formatting in every emitter-shaped program | showcase/mathpaper/render.rho:133-157; std/fmt.rho:205-266 (the fixed path's law) | std coverage | S |
+| 9 | **A `return` inside one match arm poisons the WHOLE match's type** (row 2's law, the `let`-position consequence): an arm whose body ends in `return ...` types as `unit`, so the checker demands every other arm answer `unit` too — `let sc = match r { Result::Err(e) => { println(...); return 1; }, Result::Ok(v) => v }` refuses with `error[E0204]: match arm types disagree: expected 'unit', found 'shapes::Scene'`, and the Rust Result-disambiguator idiom (`let x = match ... { Err => return .., Ok(v) => v }`) is unwritable anywhere in the language. Every `let` from a fallible call must go through `?` + `mapErr` or through a helper fn whose match arms all agree — imgkit hit the wall five times and restructured three drivers around it | repro above (the checker text quoted is what `rho check` prints); the restructures at showcase/imgkit/tests/site_art.rho:45-51 (`artFor`), showcase/imgkit/tests/golden_png.rho:29-38 (`lineFor`), showcase/imgkit/main.rho:58-66 (`mapErr` chains) | burden | S (either a never-type for `return` arms, or one diagnostic sentence pointing at `?` + `mapErr`) |
+| 10 | **`Array.new(n)` sizes the BUFFER, not the length, and the OOB trap does not teach the law**: `let ch: Array[i32] = Array.new(3); ch[k] = v;` compiles clean and traps at runtime with `error: index 0 out of bounds (length 0)` — the message never mentions that `Array.new(n)` is a capacity hint (the spec's own law: "a fresh array with length 0 whose data area is sized"), so a Rust newcomer reading `Array.new` as `Vec::with_capacity` + set writes it, the compiler is silent, and the trap names only the index. The trap record should carry the hint ("this array was created empty — push, or build from a literal"), or the checker could flag an `Array.new(n)` binding whose only subsequent uses are index writes | the trap repro above (one-line program); the fixed push loop at showcase/imgkit/color.rho:130-141; the law documented in spec §collections (`Array.new(n)` preallocates, length 0) but absent from the diagnostic | toolchain | S |
+| 11 | **Degrees have no constructor in std/geom**: `matRotateRad` is the only rotation, so every degree-based caller spells the conversion, and the wrong-unit bug is silent — imgkit's DSL stores `rot` in degrees and the first shapeTransform passed it straight through; the renders looked plausible (90 radians ≡ a rotation, just not the intended one) until the pixel probes pinned a rotated rect's bounds and the invariant test failed (`T.rot-90 FAIL` — the diamond the wrong rotation drew). One `matRotateDeg(deg)` sibling (`matRotateRad(deg * pi() / 180.0)` — the exact line imgkit now carries at showcase/imgkit/shapes.rho:274-279) retires the conversion from every caller and gives the wrong-unit bug a name to diff against | the caught bug: `T.rot-90` failing in showcase/imgkit/tests/pipeline_api.rho before the fix, the conversion now at showcase/imgkit/shapes.rho:274-279; std/svg converts at its own call sites the same way (std/svg.rho's skew/rotate handling) | std coverage | S |
+| 12 | **FOUND + FIXED, a std/geom bug: the round line cap swept its arc through the REVERSED direction and bit INTO the stroke.** `capEmit`'s `Round` arm walked `a0 + pi*t/k` — from the traversal-left normal through the BACKWARD direction to the traversal-right one — so a round cap carved a half-disc-shaped bite out of the band instead of adding one past the end: a 3px round-capped line painted 50 pixel centers where its BUTT twin painted 54 (a round cap must cover strictly more than butt; SVG's own definition makes the cap the outward half-disc). Found by the imgkit band/cap pins (`S.band`/`S.cap` failing together — the band lost columns AND the cap gained nothing); reproduced against a bare `geom::strokePath` call (no imgkit in the loop), fixed by sweeping `a0 - pi*t/k` (std/geom.rho:1303-1348, the comment carries the law), the JS twin updated to match (tools/std.test.mjs `jsCapEmit`), the std twin pin re-landed (`sR` outline now bulges forward: end-cap arc at +x past the end), and the claimcheck arc-stroke pin moved 1782 -> 1790 (the eight pixel centers the caps gained). No example had ever exercised Round caps on an OPEN path (example 67's round cap is a closed ring — caps don't apply), which is why the bug survived its landing | the repro numbers: 50 vs 54 pixels (`rho run` of one `geom::strokePath` call, before/after); the fix at std/geom.rho:1303-1348; the twin at tools/std.test.mjs:5867-5890; the probe delta in .probe/claimcheck.mjs (svg/arc-stroke-pipeline-leakfree, 1782 -> 1790, now green) | std coverage | S (done — the fix lands with this lane) |
 
 Already-registered above, re-confirmed by this pass: §6's debug formatting for
 user types (the lane's layout dump printed fields one by one —
@@ -1255,3 +1259,39 @@ siblings + the `std/` dependency route) needed nothing beyond the CLI's own
 resolution. The language shipped the whole program — parser, layout engine,
 vector font, emitter — without a single runtime trap, and every driver ends
 with zero live heap objects.
+
+Rows 9-12 continue the survey from the sibling lane: `showcase/imgkit/` — a
+layered vector-design program written entirely in rho (~3,300 lines across
+`color.rho`, `shapes.rho`, `scene.rho`, `paint.rho`, `svgout.rho`,
+`scenes.rho`, `main.rho` + three drivers), which parses a declarative scene
+DSL, composes layers through std/geom's fill/stroke machinery onto
+std/image canvases under an exact integer alpha model, emits the same
+design as an SVG through the subset std/svg accepts, and renders the
+landing page's design gallery at build time. Row 12 is this lane's own
+landing: a std/geom round-cap bug found by the showcase's pixel probes and
+fixed with the std suite's twin updated and the claimcheck pin moved.
+Already-registered rows re-confirmed by this pass: row 4's no-`pub const`
+(every style default is a zero-arg fn — `styleDefault()` at
+showcase/imgkit/shapes.rho:113-133, every design a zero-arg fn in
+showcase/imgkit/scenes.rho); row 7's char predicates (`isNumToken` spells
+the digit ranges by hand, showcase/imgkit/scene.rho:196-217); row 2's
+`return`-in-arm grammar (row 9 is its `let`-position twin). The ternary
+operator was reached for once (`ts[k < n ? k : n - 1]`) and refused with a
+parse error naming the token — the if-expression is the blessed spelling,
+and after rewriting the one site, nothing else wanted it; registered here
+as considered-and-fine rather than a gap.
+
+Positive notes from the imgkit pass, on the record: the whole pipeline is
+std/geom and std/image underneath — masks painted by `fillRings`, strokes
+by `strokeOutline`, bytes by `encodePng` — and nothing in the units got in
+the way; `${f64}` prints shortest round-trip decimals, which made the SVG
+emitter's exactness law free (the emitted numbers parse back bit-exactly
+through std/parse, and the cross-render check against std/svg's own
+renderer is byte-identical on opaque designs); `?` plus `mapErr` carried
+the three-error-type boundary (SceneErr/GeomErr/RenderErr) without a single
+match pyramid in the drivers; struct update with a base (`Style { op: v,
+..st }`) made the attribute loop read like the grammar; `rho fmt` took nine
+files from hand-written to canonical with zero comment losses and the
+formatter-clean pin passes after. The determinism law (same scene -> same
+PNG bytes) fell out of the std units' own purity — the replay pin passed
+on the first run and every run since.

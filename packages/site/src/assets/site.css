@@ -1227,6 +1227,56 @@ caption {
   overflow-wrap: anywhere;
 }
 
+/* ---------- 9b2. The design showcase: images imgkit rendered ---------- */
+
+/* The landing page's second showcase section embeds the PNGs
+   showcase/imgkit rendered at build time. The four designs have mixed
+   aspect ratios (a portrait poster, a wide wallpaper, a square, a
+   landscape card), so the grid is a two-column masonry: each card keeps
+   its design's own proportions, the caption names the piece and its
+   canvas size. */
+.design-grid {
+  columns: 2;
+  column-gap: 18px;
+}
+
+.design-card {
+  break-inside: avoid;
+  margin: 0 0 18px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--panel-soft);
+  overflow: hidden;
+}
+
+.design-card-img img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.design-card figcaption {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px 12px;
+  border-top: 1px solid var(--border);
+}
+
+.design-card figcaption code {
+  font-family: var(--mono);
+  font-size: 0.78rem;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.design-card-dim {
+  font-size: 0.72rem;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
 /* ---------- 9c. The benchmarks page: the lab's committed record ---------- */
 
 /* The /bench page reuses the lab-block and lab-table frames; the machine
@@ -3708,6 +3758,10 @@ footer a:hover {
 
   .math-grid {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .design-grid {
+    columns: 1;
   }
 
   .tour-stop {

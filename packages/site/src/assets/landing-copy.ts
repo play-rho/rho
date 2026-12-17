@@ -60,6 +60,13 @@ export const LANDING_COPY: Copy = {
     "math.note":
       "Rendered at build time by <code>showcase/mathpaper</code> — the same driver the test suite pins byte for byte. The source lives in the repository's <a href=\"https://github.com/play-rho/rho/tree/master/showcase/mathpaper\" rel=\"noopener noreferrer\">showcase/mathpaper ↗</a>.",
 
+    "design.eyebrow": "Image design",
+    "design.title": "Images, drawn by rho",
+    "design.lede":
+      "A second showcase program takes the language to image design: <code>showcase/imgkit</code> parses a small scene language, composes layers of shapes through the geometry unit's fill and stroke machinery, and encodes a PNG — plus an SVG twin of the same design. At build time this page runs it and embeds what it drew: the same bytes the test suite pins, checksum for checksum.",
+    "design.note":
+      "Rendered at build time by <code>showcase/imgkit</code> — deterministically: the same scene always encodes the same PNG bytes. The source lives in the repository's <a href=\"https://github.com/play-rho/rho/tree/master/showcase/imgkit\" rel=\"noopener noreferrer\">showcase/imgkit ↗</a>.",
+
     "bench.eyebrow": "Benchmarks",
     "bench.title": "By the numbers",
     "bench.lede":
@@ -146,6 +153,13 @@ export const LANDING_COPY: Copy = {
       "仓库里还有一个用这门语言写成的真实程序：一个 LaTeX 数学子集排版器——解析器、基于度量的盒模型、矢量字形集与 SVG 输出，约两三千行 rho。本页在构建时运行它，并把它画出来的结果嵌进页面：下面的每条公式都是排版器计算出的描边路径，不是字体。",
     "math.note":
       "由 <code>showcase/mathpaper</code> 在构建时渲染——与测试套件逐字节固定的是同一份驱动程序。源码见仓库的 <a href=\"https://github.com/play-rho/rho/tree/master/showcase/mathpaper\" rel=\"noopener noreferrer\">showcase/mathpaper ↗</a>。",
+
+    "design.eyebrow": "图像设计",
+    "design.title": "用 rho 画图像",
+    "design.lede":
+      "第二个实战项目把语言带进图像设计：<code>showcase/imgkit</code> 解析一门小型场景语言，经由几何单元的填充与描边机制逐层合成形状，编码出 PNG——同时生成同一设计的 SVG 孪生。本页在构建时运行它，并把画出来的结果嵌进页面：与测试套件按校验和逐一固定的是同一批字节。",
+    "design.note":
+      "由 <code>showcase/imgkit</code> 在构建时渲染——而且是确定性的：同一场景永远编码出同一批 PNG 字节。源码见仓库的 <a href=\"https://github.com/play-rho/rho/tree/master/showcase/imgkit\" rel=\"noopener noreferrer\">showcase/imgkit ↗</a>。",
 
     "bench.eyebrow": "基准测试",
     "bench.title": "用数字说话",

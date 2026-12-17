@@ -2326,6 +2326,58 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   carries its measured-at date; table cells have no language, the headers
   and notes are bilingual. The nav gains the benchmarks entry on every page,
   and the site tests pin both pages' tables to bench.json cell for cell.
+- **`showcase/imgkit` — a layered vector-design program, the second
+  showcase, and the landing page's design gallery** — ~3,300 lines of rho
+  across seven modules (`color`, `shapes`, `scene`, `paint`, `svgout`,
+  `scenes`, `main`) plus three drivers: a declarative scene DSL (`canvas
+  W H`, `layer`, five closed shapes and the open `line`, attrs `fill op
+  rule rot scale trans stroke cap join limit`; every refusal a positioned
+  `SceneErr` — short reason, 1-based line, character offset — in the same
+  culture as std/parse and std/svg, 16 of them pinned), a shape/layer
+  document model over std/geom's Mat2d (degrees convert to radians at the
+  one place degrees exist; the style defaults and the attribute loop read
+  through struct update with a base), the compositor (`paint.rho`) that
+  rasterizes each shape through std/geom's own fill machinery into a
+  coverage mask (`fillRings` under the scene's winding rule; a stroke's
+  outline at nonzero — the stroke's own law) and blends source-over
+  through imgkit's exact integer alpha model (round-half-up quantize,
+  `(a*b + 127) / 255` alpha compose, `(s*ea + d*(255-ea) + 127) / 255`
+  per channel — opaque paint writes its color bit for bit, the property
+  the cross-render law rests on), linear gradients evaluated per pixel
+  center in SVG's objectBoundingBox convention, and an SVG twin emitter
+  whose `d` strings parse back through std/svg's own parser to the exact
+  device points the painter rasterized — byte-identical cross-render
+  against std/svg's own renderer on the opaque designs. THE LAW the kit
+  is named for: same scene → same PNG bytes — the whole pipeline reads
+  no clocks and walks no maps — pinned live by the render-twice-
+  encode-twice replay in the demo entry and the pipeline driver's DET
+  line. Tested like the std units (`tools/imgkit.test.mjs` compiles
+  every driver as a real multi-file project): the pipeline driver's 26
+  law lines (the alpha vectors, the transform order, z-order cover and
+  blend, the gradient's exact per-pixel bytes, the winding rules through
+  the mask machinery, the ellipse and stroke geometry, the round-cap law
+  the sweep fix below restored, the cross-render and determinism
+  booleans) plus the 16 positioned refusals; the golden checksum line
+  per design (PNG bytes + crc32 + xxh64 + the SVG twin's size/checksum);
+  the site driver's `@@name WxH`-marked base64 PNGs cross-checked
+  against the goldens; the demo entry end to end; the
+  compile-twice-same-wasm pin; formatter-clean over every `.rho` file;
+  every run leak-free (`__rho_live_objects() == 0`). The landing page
+  gains the design section: the build compiles and runs the site driver
+  through the real multi-file pipeline and embeds the four designs as
+  data URIs under the same marker law `@math` runs on (an unexpanded or
+  hand-added `<!-- @imgkit-cards -->` marker fails the build), each
+  PNG's own header checked against its marker before it ships. Found
+  and fixed on the way: the std/geom round line cap swept its arc
+  through the reversed direction and bit into the stroke (see Fixed).
+- Three claim-check probes pin the showcase through the real pipeline:
+  `imgkit/pipeline-law` (the pipeline driver's stdout, refusals
+  included), `imgkit/golden-png-bytes` (the four designs' checksum
+  lines) and `imgkit/site-art-no-leak` (the @@-marked base64 PNGs, each
+  leak-free) — the claimcheck runner's `SHOWCASE` loader generalizes
+  from the mathpaper module to any showcase module (`SHOWCASE <module>
+  <driver>`), so a showcase's probes register the same way mathpaper's
+  do.
 
 ### Changed
 
@@ -3662,6 +3714,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   equality over every top-level fn in std and the compiler's
   `offsetToLineCol` to identity with the server's local `lineColAt` over
   CRLF, astral, end-of-document and empty corpora.
+- **std/geom's round line cap bit INTO the stroke.** `capEmit`'s Round arm
+  walked its half-disc arc from the traversal-left normal through the
+  BACKWARD direction (`a0 + pi*t/k`), so a round cap carved a half-disc
+  bite out of the band instead of adding one past the end — SVG's own
+  definition makes the cap the outward half-disc bulging in the direction
+  of travel. A 3px round-capped line painted 50 pixel centers where its
+  butt twin painted 54; a round cap must cover strictly more than butt.
+  No test had ever exercised Round caps on an OPEN path (example 67's
+  round cap is a closed ring, where caps do not apply), which is why the
+  bug survived the stroking landing; the imgkit showcase's band and cap
+  pins caught it — the band lost columns AND the cap gained nothing at
+  once. The fix sweeps `a0 - pi*t/k`, through the segment's forward
+  direction, with the law in the comment (std/geom.rho's `capEmit`), the
+  JS twin updated to match (`tools/std.test.mjs`'s `jsCapEmit`), the std
+  outline pin re-landed (the end-cap arc now sits at +x past the segment
+  end, the start cap at -x before the start), and the claimcheck
+  svg/arc-stroke pin moved 1782 → 1790 — the eight pixel centers the
+  caps gained.
 
 ## [0.1.0] - 2026-12-11
 
