@@ -32,6 +32,7 @@ import {
   BlockExpr,
   DestructureElem,
   DestructurePattern,
+  ConstDecl,
   EnumDecl,
   ExternDecl,
   Expr,
@@ -41,6 +42,7 @@ import {
   ImplDecl,
   ImportDecl,
   Item,
+  LoopStmt,
   MatchExpr,
   Module,
   Param,
@@ -690,6 +692,16 @@ function formatMatch(ctx: FormatContext, expr: MatchExpr, level: number, at?: nu
     print: (innerLevel: number) => {
       const guard =
         arm.guard !== undefined ? ` if ${formatExpr(ctx, arm.guard, innerLevel)}` : "";
+      // The `return` shorthand prints in the shape it was written: the
+      // parser desugared `_ => return EXPR,` into the block arm the explicit
+      // spelling produces, and the flag carries that spelling back out (the
+      // same law as VariantPat's hasParens). The shorthand's single
+      // return statement prints without its trailing `;`, comma included.
+      if (arm.shorthandReturn === true && arm.body.kind === "BlockExpr") {
+        const ret = arm.body.stmts[0]! as Extract<Stmt, { kind: "ReturnStmt" }>;
+        const value = ret.value !== undefined ? ` ${fmtW(ctx, ret.value, innerLevel, 2 * innerLevel + 7, 0, 0)}` : "";
+        return `${formatPattern(ctx, arm.pattern)}${guard} => return${value},`;
+      }
       return `${formatPattern(ctx, arm.pattern)}${guard} => ${formatExpr(ctx, arm.body, innerLevel)},`;
     },
   }));
@@ -1009,6 +1021,10 @@ function formatStmt(ctx: FormatContext, stmt: Stmt, level: number): string {
         stmt.letPattern !== undefined ? `let ${formatPattern(ctx, stmt.letPattern)} = ` : "";
       return `${head}${letPart}${fmtW(ctx, stmt.cond, level, base + head.length + letPart.length, 0, 2)} ${formatBlock(ctx, stmt.body, level)}`;
     }
+    case "LoopStmt": {
+      const head = `${stmt.label !== undefined ? `${stmt.label}: ` : ""}loop `;
+      return `${head}${formatBlock(ctx, stmt.body, level)}`;
+    }
     case "ForStmt": {
       const iterable = stmt.iterable;
       const varText =
@@ -1222,7 +1238,16 @@ function formatItem(ctx: FormatContext, item: Exclude<Item, ImportDecl>): string
       return formatImplDecl(ctx, item);
     case "ExternDecl":
       return formatExternDecl(item);
+    case "ConstDecl":
+      return formatConstDecl(ctx, item);
   }
+}
+
+/** A top-level constant: `pub const NAME: T = value;` — one line. */
+function formatConstDecl(ctx: FormatContext, c: ConstDecl): string {
+  const pub = c.isPub ? "pub " : "";
+  const head = `${pub}const ${c.name}: ${formatTypeExpr(c.type)} = `;
+  return `${head}${fmtW(ctx, c.init, 0, head.length, 0, 1)};`;
 }
 
 function formatModule(ctx: FormatContext, mod: Module): string {

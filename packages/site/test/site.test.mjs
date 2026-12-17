@@ -172,8 +172,10 @@ describe("built website", () => {
       // joins the same group. 73 -> 74: the geom round-2 lane's showcase
       // (67-arc-dial) joins the stdlib group beside 64-heart-svg.
       // 74 -> 75: the slice lane's showcase (75-slices) joins the types
-      // group beside 74-fixed-arrays.
-      "examples/index.html": 75,
+      // group beside 74-fixed-arrays. 75 -> 76: the language-ergonomics
+      // lane's showcase (76-loop-consts) joins the basics group beside
+      // 28-loop-labels.
+      "examples/index.html": 76,
       "interop/index.html": 3,
     };
 
@@ -542,16 +544,18 @@ describe("built website", () => {
     const headingHash = createHash("sha256").update(enHeadings.join("\n")).digest("hex").slice(0, 16);
     assert.equal(
       headingHash,
-      // 108ac36910974835: the 42 headings of spec/overview.md — the count the
-      // previous pin carried, with the slice lane's re-titling: the
-      // data-layout trio's third ship flipped its subsection from
-      // "Slices (designed, not yet shipped)" to "Slices" (the one remaining
-      // designed-not-shipped heading, mut self, keeps its parenthetical).
-      // The zh twin mirrors the heading 1:1; parity re-measured 42=42 over
-      // the union. When the English headings change, this fails with the
-      // full list below — update spec/zh/overview.md to match, then re-pin
-      // the hash.
-      "108ac36910974835",
+      // 4b19db6f25f9df8f: the 44 headings of spec/overview.md. The pin's
+      // history: 9c2ae71b828d117b (42 headings) was the pre-slice pin; the
+      // slice lane's landing re-titled "Slices (designed, not yet shipped)"
+      // to "Slices" (108ac36910974835, 42 headings); the language-ergonomics
+      // lane then shipped `loop` and top-level constants, adding two §3/§4
+      // subsections ("### `loop`", "### Top-level constants"), widening the
+      // loop-labels and control-flow rows to name `loop`, adding the match
+      // section's diverging-arm-body row and the diagnostics table's E0217
+      // row. The zh twin mirrors every heading 1:1; parity re-measured 44=44
+      // over the union. When the English headings change, this fails with the
+      // full list below — update spec/zh/overview.md to match, then re-pin.
+      "4b19db6f25f9df8f",
       `spec/overview.md's headings changed — sync spec/zh/overview.md against:\n${enHeadings.join("\n")}`,
     );
 
@@ -2483,10 +2487,11 @@ describe("website in a real browser", () => {
       );
       assert.match(
         await page.evaluate("document.querySelector('.release li').textContent"),
-        /spec: the data-layout trio is designed/,
-        "the English body is restored (the lead entry as of the datalayout design landing)",
+        /the language-ergonomics surfaces land/,
+        "the English body is restored (the lead entry as of the ergonomics-surfaces landing)",
       );
       const enRegion = await page.evaluate("document.querySelector('.release').textContent");
+      assert.match(enRegion, /spec: the data-layout trio is designed/, "the datalayout-design entry is restored");
       assert.match(enRegion, /std\/geom \+ std\/svg: vector geometry/, "the geom+svg entry is restored");
       assert.match(enRegion, /W0206, the direct/, "the cycle-lint entry is restored");
       // Same rendered-text spelling as the zh pin above: the ticks render

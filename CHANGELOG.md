@@ -7,6 +7,57 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- **the language-ergonomics surfaces land: `loop`, arm-body `return`, and
+  top-level constants** — the three structural rows of the showcase survey
+  (2026-12-18) become real language surfaces, each designed at the smallest
+  honest spelling. `loop { BODY }` is a keyword (it parsed as an identifier,
+  and the misparse stranded one lane's errors 100+ lines from the cause): a
+  body with no `break` is PROVEN diverging — the checker treats it like a
+  `return` for everything downstream (unreachable code after it, and the
+  function/closure fall-through rule needs no tail return), with no `never`
+  type materialized; labels (`outer: loop`) and `break`/`continue` resolve
+  through the same machinery `while` and `for` use; the lowering is the
+  ordinary `while` shape with a constant-true condition (no new IR, runtime
+  or RC shape); expression position is refused with the statement-only law
+  named. `return` may be a match arm's body without braces
+  (`0 => return -1,`): the parser desugars into the exact block arm the
+  explicit spelling produces, and the never-observed-value law means a
+  provably diverging arm (return/break/continue, in either spelling, or
+  inside an always-diverging if/match) contributes no TYPE to the join —
+  the wall that even the explicit block arms hit in value position;
+  exhaustiveness, coverage and unreachable-arm rules unchanged, and the
+  formatter prints the written shorthand back. Top-level constants:
+  `const NAME: T = EXPR;` (annotation required; `pub` accepted everywhere
+  and inert everywhere — a constant has no runtime existence to export, so
+  `rho build --dts` declares nothing for it); the initializer must be a
+  scalar literal — number, bool, char, string, or a leading `-` on a number
+  — the same compile-time-value notion the fixed-array index law evaluates
+  (E0217 otherwise), and it must honor the annotation; every use site
+  inlines the literal (a string constant is a fresh string at every read,
+  like the written literal); module constants mangle to `module::NAME` and
+  ride the ordinary import law (`lib::SCALE`, nothing re-exported); a
+  constant collides with a same-named function, cannot be called (the
+  diagnostic says it is a constant, not a function), and is never captured
+  by a closure. E0217 is the new family (E0216 stays the slice laws family,
+  and the mut-self design's text reservation re-pins to E0218); the LSP gains the
+  keywords + whole-form snippets, constant hover (declaration, use site and
+  qualified, initializer as written), constant completions (in-file and
+  `module::`, the initializer sliced from the module's own source) and
+  Constant outline symbols — and a constant navigates like any module-level
+  declaration: go-to-definition from the declaration and from every use
+  (bare and `module::` qualified, landing in the declaring file), rename
+  (cross-module through the project tables), find-references, document
+  highlights and workspace symbols; the vscode grammar highlights the two
+  new keywords and the LSP's semantic tokens classify them as keywords,
+  constants as `variable` uses, and a constant's annotation as a type
+  position (completion and coloring, the voice a `let` annotation rides);
+  auto-import suggestions and the missing-import fix name files whose
+  `pub const` declares the missing name; spec/overview.md §3 gains `### \`loop\`` and the
+  match section's diverging-arm-body row, §4 gains
+  `### Top-level constants` (zh twin 1:1, heading hash re-measured
+  4b19db6f25f9df8f at 44=44), and `examples/76-loop-consts.rho` runs all
+  three surfaces end to end. The `loop`/`const` keyword reservations are
+  safe: the corpus used both spellings only inside comments.
 - **spec: the data-layout trio is designed** — the three buffers-and-layout
   types now carry their laws in the spec's §2: `value struct` (a leading
   modifier on today's struct; every field non-heap, checked at the

@@ -1676,8 +1676,9 @@ fn main() -> i32 {
               Inside a block each family holds one code, allocated contiguously: the next new
               family takes the next unallocated number in its block, and numbers are never reused
               or skipped, so a block stays gap-free. The checker block is fully allocated through
-              <code>E0216</code>, and the next checker family takes the next number after the
-              highest allocated one.
+              <code>E0217</code>, and the next checker family takes the next number after the
+              highest allocated one (the designed-not-shipped sections reserve their refusal
+              codes in their own text — design text, not allocations).
             </li>
             <li>
               <code>E0200</code> is the checker's fallback voice: the general type/binding errors,
@@ -1860,6 +1861,12 @@ fn main() -> i32 {
                   <td>type checker</td>
                   <td>slice laws</td>
                   <td>a slice view used where its borrowing three-i32 representation cannot travel — a function's return type, a closure capture or method value, a <code>dyn Trait</code> box, an <code>Array</code>/<code>Map</code>/<code>Set</code> element or key, an enum payload (Option/Result included), a <code>weak[T]</code> inner, a struct or tuple field, <code>Slice[T]</code> as a slice element (no creator), the <code>pub fn</code> export or <code>extern</code> boundary, a literal — or a view whose owner cannot protect it: sliced from anything but an <code>Array[T]</code>/<code>Bytes</code> binding or another slice (the message names the owning-snapshot workaround), created inside a loop over a binding declared outside it (the next iteration would read a moved binding), or assigned into a binding whose scope is shallower than the owner's (the outlives law — the view would dangle after the owner's drop)</td>
+                </tr>
+                <tr>
+                  <th scope="row"><code>E0217</code></th>
+                  <td>type checker</td>
+                  <td>top-level constants</td>
+                  <td>a <code>const</code> declaration breaking the constant law: a non-literal initializer (a constant is inlined at every use site, so only a scalar literal — a number, bool, char or string, or a leading <code>-</code> on a number — is a compile-time value the inlining can copy), an initializer that does not honor the declared annotation, a name shared with a function of the same name, a duplicate constant, or a reserved <code>rho_</code> name</td>
                 </tr>
                 <tr>
                   <th scope="row"><code>E0900</code></th>

@@ -673,10 +673,11 @@ with the receiver argument read as a borrowed load. No new IR shapes
 beyond extending that flag to user calls, no new runtime functions, no
 signature change: `self` stays params[0], one i32 handle.
 
-Refusals, reserved family E0217 (the next unallocated checker code after
+Refusals, reserved family E0218 (the next unallocated checker code after
 the data-layout trio's codes — E0214 is allocated to the value lane's
-refusal set, E0215 to the fixed-array indexing family and E0216 to the
-slice laws family, so E0217 is the next after them):
+refusal set, E0215 to the fixed-array indexing family, E0216 to the
+slice laws family and E0217 to the top-level-constant family, so E0218 is
+the next after them; the reservation re-pins as families allocate):
 a mut call whose receiver is not a mutable
 place (the message names the law and the `let mut` fix); a receiver path
 through a non-field step (the message names the aliasing workaround,
@@ -740,9 +741,9 @@ parameter carries the modifier.
   let x = x + 1;` binds `2`, and a closure written in the initializer captures the
   shadowed binding.
 - Control flow: `if`, `else if`, `else`; `if let` and `while let` over patterns
-  (below); `while`, `break`, `continue`; `return`; and `for` — with optional loop
-  labels naming a `while`, a `while let` or a `for` so `break` and `continue` can
-  target an outer loop (below):
+  (below); `while`, `loop` (below), `break`, `continue`; `return`; and `for` — with
+  optional loop labels naming a `while`, a `while let`, a `loop` or a `for` so
+  `break` and `continue` can target an outer loop (below):
   - `for x in a..b` iterates the exclusive range, `for x in a..=b` the inclusive one.
     Range bounds here are integer-typed (`i32`, `i64`, `byte`) — the `char`
     ranges of §match exist only in patterns. Both bounds are evaluated exactly once
@@ -776,12 +777,12 @@ parameter carries the modifier.
     the element may be `_`, and the index composes with pair destructuring:
     `for i, (k, v) in m`, or `for _, (k, v) in m` when only the pair is wanted.
   - The loop variable is a fresh immutable binding per iteration.
-- Loop labels: a plain identifier and a colon before `while` or `for`
-  (`outer: while ...`, `outer: for x in ...`) names the loop, and `break outer;` /
-  `continue outer;` then target it instead of the innermost one — `continue` restarts
-  the labeled loop, `break` leaves it, both from any depth of loops nested inside.
-  Labels have no sigil (no lifetime quotes); an identifier before `:` not
-  followed by `while` or `for` is a syntax error naming the rule; a label must
+- Loop labels: a plain identifier and a colon before `while`, `loop` or `for`
+  (`outer: while ...`, `outer: loop { ... }`, `outer: for x in ...`) names the loop,
+  and `break outer;` / `continue outer;` then target it instead of the innermost one —
+  `continue` restarts the labeled loop, `break` leaves it, both from any depth of loops
+  nested inside. Labels have no sigil (no lifetime quotes); an identifier before `:`
+  not followed by `while`, `loop` or `for` is a syntax error naming the rule; a label must
   resolve to a loop currently enclosing the `break`/`continue` (the diagnostic shows
   the `label: while ...` spelling); and a label must be unique among the loops
   enclosing it — two sibling loops may share a name, a same-named loop nested inside
@@ -794,6 +795,31 @@ parameter carries the modifier.
   annotation types the whole tuple (`let (a, b): (i64, f64) = (1, 2);`) and its element
   types guide literal inference.
 - Expressions: calls, field access, method calls, `if` and block expressions, and `match`.
+
+### `loop`
+
+`loop { BODY }` is the loop with no condition: it runs `BODY` from one pass to the
+next, and the only ways out are `break`, `return`, a trap — or nothing, which is the
+point. It takes a label exactly like `while` and `for` (`outer: loop { ... }`), and
+`break`/`continue` resolve through the same label machinery.
+
+The law that makes it more than `while true` is **divergence typing**: a `loop` whose
+body contains no `break` can never fall out, so the checker PROVES the loop diverges
+and treats it like a `return` for everything downstream — the statements after it in
+the same block are unreachable, and a function or closure whose body ends in such a
+loop owes no tail return, exactly as if it ended in a `return`. No `never` type is
+materialized: the value after a proven-diverging loop is never observed, and the
+enclosing block types as its expected type through the same rule the other diverging
+forms use. The proof is conservative: a `break` anywhere in the body — nested in an
+inner loop, an `if`, a `match` arm or a guard — keeps an exit possible and no
+divergence is proven; closures are excluded from the scan, because a closure's `break`
+targets the closure's own loops, never an enclosing one.
+
+`loop` is a statement, not an expression: it produces no value (there is no `break
+value` form — hand a result out with `return EXPR`, or accumulate it in a mutable
+binding the loop updates). The lowering is the ordinary `while` shape with a
+constant-true condition — no new IR, runtime function or RC shape — and the formatter
+prints `loop` and its label back.
 
 ### Operators and precedence
 
@@ -930,6 +956,14 @@ type, `byte` or `char` on either side, and function types — is rejected by the
   matched). An arm may carry a guard, `pat if cond => body`: `cond` is a bool
   expression over the arm's bindings, evaluated only after the pattern matches; when
   it is false the arm falls through to the next one.
+- Diverging arm bodies: an arm whose body is a bare `return` needs no braces —
+  `0 => return -1,` is the arm the explicit `_ => { return -1; }` block arm spells.
+  An arm that provably diverges (`return`, `break` or `continue` — in the shorthand
+  or the block spelling, or inside an `if`/`match` whose every branch does)
+  contributes no value type to the match: the arm's value is never observed, so an
+  early-exit arm rides beside value-carrying arms without forcing them (the same
+  never-observed law an always-returning `if` branch follows in an `if`/`else`).
+  Exhaustiveness, coverage and the unreachable-arm rules are unchanged.
 - Exhaustiveness: the arms must cover every value, or the checker reports an error.
   Wildcards and bindings cover everything; a struct pattern covers its type when every
   field it names covers — a `..` rest imposes no constraint on the unlisted fields, so
@@ -1363,6 +1397,33 @@ the builtin types' methods from the same table the language server completes fro
 The website's standard-library reference is generated from exactly this command's
 machinery over `std/`.
 
+### Top-level constants
+
+`const NAME: T = EXPR;` names one compile-time value at module scope. The annotation
+is part of the grammar — a constant has no inference, and the type is the contract
+every use site sees — and the initializer must be a scalar literal: an integer, float,
+bool, char or string literal, or a number with a leading `-` (anything computed is
+E0217; the same compile-time-value notion the fixed-array index law evaluates). The
+initializer must also honor the annotation: `const X: i32 = 1.5;` is a type error.
+
+A constant is **inlined at every use site**, exactly like the literal it names: the
+compiled module carries no export, no data-section entry (a string constant rides the
+same static string pool a written string literal uses), and nothing for
+`rho build --dts` to declare. Each use produces what the written literal would have —
+a string constant is a fresh string at every read, the same as writing the literal
+there.
+
+`pub const` marks the module's public surface the inert way `pub` on types does: a
+constant is never an export, because it has no runtime existence to export. Imports
+see a module's constants under the ordinary law — `lib::SCALE` resolves when `lib` is
+imported, an unqualified cross-module reference stays undefined (nothing is
+re-exported), and the module's own code uses the bare name. Names follow the value
+namespace: a constant collides with a function of the same name (every use must
+resolve to one value), and a constant cannot be called — `SCALE()` reports
+"'SCALE' is a constant, not a function". A constant is never captured by a closure
+(its value inlines into the body), and a local `let` shadows a same-named constant
+exactly as it shadows a function.
+
 ## 5. Compiler Pipeline
 
 ```text
@@ -1486,8 +1547,9 @@ table and the two spec pages disagree. The allocation policy:
 - Inside a block each family holds one code, allocated contiguously: the next new
   family takes the next unallocated number in its block, and numbers are never
   reused or skipped, so a block stays gap-free: the checker block is fully
-  allocated through `E0216`, and the next checker family takes the next number
-  after the highest allocated one.
+  allocated through `E0217`, and the next checker family takes the next number
+  after the highest allocated one (the designed-not-shipped sections reserve
+  their refusal codes in their own text — design text, not allocations).
 - `E0200` is the checker's fallback voice: the general type/binding errors, and
   anything a raise site does not place in a family. Every other checker family owns
   its code outright, and every raise site carries exactly one family code (or the
@@ -1526,6 +1588,7 @@ table and the two spec pages disagree. The allocation policy:
 | `E0214` | type checker | value-type placements | a `value struct` — or a fixed array, the same inline-group family — used where an inline group of wasm locals cannot travel — a function's return type, a closure capture, a `dyn Trait` box, an `Array`/`Map`/`Set` element or key, an enum payload (Option/Result included), `weak[T]`, the `pub fn` export or `extern` boundary — or a declaration breaking the eligibility law (a heap-typed field or element, self-containment, a generic instantiation at a heap argument, `[T; 0]`); each diagnostic names its carrier and the workaround |
 | `E0215` | type checker | fixed-array indexing | a fixed array indexed by anything but a compile-time integer literal in `0..N`: an out-of-range literal (the check is a compile-time law — there is no runtime bounds check behind the store and so no trap to recover from) or a non-literal index (a fixed array has no runtime indexing; the message names `for v in arr` and `arr.toArray()` as the carriers for iteration and computed positions) — on reads and element writes alike |
 | `E0216` | type checker | slice laws | a slice view used where its borrowing three-i32 representation cannot travel — a function's return type, a closure capture or method value, a `dyn Trait` box, an `Array`/`Map`/`Set` element or key, an enum payload (Option/Result included), a `weak[T]` inner, a struct or tuple field, `Slice[T]` as a slice element (no creator), the `pub fn` export or `extern` boundary, a literal — or a view whose owner cannot protect it: sliced from anything but an `Array[T]`/`Bytes` binding or another slice (the message names the owning-snapshot workaround), created inside a loop over a binding declared outside it (the next iteration would read a moved binding), or assigned into a binding whose scope is shallower than the owner's (the outlives law — the view would dangle after the owner's drop) |
+| `E0217` | type checker | top-level constants | a `const` declaration breaks the constant law: a non-literal initializer (a constant is inlined at every use site, so only a scalar literal — a number, bool, char or string, or a leading `-` on a number — is a compile-time value the inlining can copy), an initializer that does not honor the declared annotation, a name shared with a function of the same name, a duplicate constant, or a reserved `rho_` name |
 | `E0900` | emit | RC balance tripwire | internal: the RC balance verifier disagreed with the inserted counts — a compiler bug, never caused by user input |
 | `W0200` | type checker | warnings (fallback) | warnings: field-less structs, discarded `if` values, unreachable match arms |
 | `W0201` | type checker | naming style | a declaration breaks the style guide's naming laws: an underscore inside a function, method, parameter or local name; a type, trait or enum member that is not PascalCase with acronyms capitalized once |
