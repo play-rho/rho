@@ -125,6 +125,37 @@ describe("std malformed inputs (json/csv/ini/wav failure modes)", () => {
     assert.equal(lines.j23, "ERR expected ',' or '}' in object@7");
   });
 
+  it("json takes huge inputs through their documented laws: 3000 digits, 3000-char string", () => {
+    // The 3000-digit integer overflows i64, falls to the exact-float
+    // path, and 10^3000 is beyond f64's range — the same 1e999 spelling
+    // the 1e400 exponent (j9) carries. The 3000-character string is the
+    // csv/ini 3000-byte pins' json twin: full round-trip, no truncation.
+    assert.equal(lines.j24, "ok 1e999");
+    assert.match(lines.j25, /^ok "z{3000}"$/);
+  });
+
+  it("json refuses a raw NUL inside a string and inside a key, each at its own offset", () => {
+    // 0x00 is the control band's lowest byte: the j19 \x01 law's twin.
+    // The string refusal names the NUL's own offset; in the key it names
+    // the NUL inside `{"a\x00b"` (offset 3, past the opening quote).
+    assert.equal(lines.j26, "ERR unescaped control character in string@2");
+    assert.equal(lines.j27, "ERR unescaped control character in string@3");
+  });
+
+  it("json round-trips the ESCAPED null and passes DEL through raw", () => {
+    // `\u0000` is legal JSON; the serializer's other-control-bytes law
+    // spells it back as \u0000, so the value round-trips. 0x7F sits
+    // ABOVE the < 0x20 refusal band, so DEL is ordinary data.
+    assert.equal(lines.j28, 'ok "\\u0000"');
+    assert.equal(lines.j29, "ok \"a\\x7fb\"");
+  });
+
+  it("json keeps the -0 negative-zero fixed point", () => {
+    // "-0" parses to Float(-0.0) and serializes as "-0" again — the
+    // parseNumber comment's own fixed-point law.
+    assert.equal(lines.j30, "ok -0");
+  });
+
   // --- csv: BOM skipped, raw CRLF keeps \r as data, strictness ----------
   it("csv skips a UTF-8 BOM", () => {
     assert.equal(lines.c1, "ok r=2 [a,b] [1,2]");
@@ -168,6 +199,23 @@ describe("std malformed inputs (json/csv/ini/wav failure modes)", () => {
     // bomSkip runs once at offset 0; the same three bytes after the first
     // newline are three ordinary (unprintable) bytes of the field.
     assert.equal(lines.c11, "ok r=2 [a,b] [\\xef\\xbb\\xbf1,2]");
+  });
+
+  it("csv keeps a quoted multi-line record one record, and a later refusal counts physical lines", () => {
+    // `a,b\n"line1\nline2\nline3",z\n1\n`: the quoted field spans two
+    // embedded newlines, so the short row `1` sits on PHYSICAL line 5
+    // while the record count names it row 3 — both numbers must be
+    // right, or a multi-line record hides (or mispoints) a later row's
+    // refusal.
+    assert.equal(lines.c12, "ERR 5:1: row 3 has 1 fields, header has 2");
+  });
+
+  it("csv keeps a NUL byte and a lone CR inside a quoted field as data", () => {
+    // 0x00 is an ordinary byte to the field scanner (the c2 \r-as-data
+    // law's lowest-byte twin); a CR inside QUOTES is field data too —
+    // quoting is what makes a raw CR stay.
+    assert.equal(lines.c13, "ok r=1 [a\\x00b,2]");
+    assert.equal(lines.c14, "ok r=2 [a,x\\x0dy] [1,2]");
   });
 
   // --- ini: CRLF accepted, duplicate keys last-wins, quote discipline ---
@@ -215,6 +263,15 @@ describe("std malformed inputs (json/csv/ini/wav failure modes)", () => {
     // the opening quote's column, for "..." and for '...'.
     assert.equal(lines.i13, "ERR 1:3: unterminated quoted value");
     assert.equal(lines.i14, "ERR 1:3: unterminated quoted value");
+  });
+
+  it("ini parses a final line with no trailing newline and keeps a NUL value as data", () => {
+    // The last line closes at the module's end; the \n in the written
+    // JSON is writeJson's own record separator. A NUL byte in a value is
+    // data, and the writer's control-byte law escapes it \u0000 in the
+    // JSON (json::serialize's law, reached through ini's writer).
+    assert.equal(lines.i15, 'ok {"s":{"k":"v"}}\\n');
+    assert.equal(lines.i16, 'ok {"s":{"k":"a\\u0000b"}}\\n');
   });
 
   // --- wav: every documented refusal on a canonical file ---------------
