@@ -8,6 +8,15 @@
 
 ### 新增
 
+- **网站的文档搬进同一个屋檐** —— 重写规划的第二波落地：/docs/ 成为
+  guide、spec、style、interop、examples 的枢纽（每个都带侧边栏目录、
+  上一页/下一页、面包屑），旧路由以静态 meta-refresh 重定向页应答并带
+  canonical 链接，/spec/ 保留为 /docs/spec/ 的别名，导航承载五个目的
+  地，构建期键检查会在任何英文字符串缺中文孪生时让构建失败（覆盖全部
+  十五个文案层）。跳到正文链接是每一页的第一个 Tab 停靠点，所有运行
+  输出 aria-live=polite，playground 长出状态栏（位置、tab 宽度、编译器
+  版本、上次运行耗时）。changelog 的头条钉子现在从源 markdown 推导，
+  不再会漂移。
 - **cov7 覆盖审计的修复落地** —— 插值格式规约的 width/precision 旋钮
   改为解析期拒绝（width 数字串超过 1024 或 precision 超过 27，就地在
   数字处给出点名上界的 E0100；审计抓到的两个错误输出现在都会拒绝，

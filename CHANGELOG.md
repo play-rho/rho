@@ -7,6 +7,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- **the site's documentation moves under one roof** — the rewrite plan's
+  second wave lands: /docs/ is the hub for guide, spec, style, interop and
+  examples (each with a sidebar TOC, prev/next pager and breadcrumbs), the
+  old routes answer static meta-refresh redirect pages with canonical
+  links, /spec/ stays as the alias of /docs/spec/, the nav carries the
+  five destinations, and a build-time key-lint fails the build when any
+  English string lacks its Chinese twin across all fifteen copy layers.
+  Skip-to-content is every page's first Tab stop, every run output is
+  aria-live=polite, and the playground gains a status line (position, tab
+  size, compiler version, last-run time). The changelog lead pins now
+  derive from the source markdown, so they cannot drift again.
 - **the cov7 coverage-audit fixes** — the interpolation format-spec knobs
   are bounded and honest: a width digit run past 1024 or a precision run
   past 27 (std/fmt's fixed-form domain) is refused at parse with a pointed
