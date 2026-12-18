@@ -1,0 +1,557 @@
+// std/pdf test driver: the builder's page law, the vector operator set's
+// exact emission, the number spelling's edges (the -0 snap, the rounding),
+// the base-14 text block and its escape law, the embedded glyph path over
+// the mkfont fixture (advance + kern positioning, tol both huge and
+// working), the writer's byte-exact layout with the xref self-check walked
+// inside rho, and every hostile argument's pointed refusal. One line per
+// case; tools/std.test.mjs recomputes every expectation through
+// tools/pdf-oracle.mjs's twin.
+import "../base64.rho";
+import "../color.rho";
+import "../font.rho";
+import "../hash.rho";
+import "../pdf.rho";
+import "../text.rho";
+
+fn fontB64() -> string {
+  "AAEAAAAIAIAAAwAAY21hcABWAM4AAACMAAAAPGdseWao/O0MAAAAyAAAAGBoZWFkY5xToQAAASgAAAA2aGhlYQOGAlwAAAFgAAAAJGhtdHgKKAAAAAABhAAAABBrZXJu//n/vgAAAZQAAAAebG9jYQBAAB4AAAG0AAAACm1heHAAWgAjAAABwAAAACAAAAABAAMAAQAAAAwABAAwAAAACAAIAAIAAABBAEIAQ///AAAAQQBCAEP////A/8D/wAABAAAAAAAAAAAAAQBkAAAB9AK8AAUAADMSEyImB2TIyGRkZAK8/URkZP//AcIAAAQaArwAgwABASwAAGAAAAAAAEAAAAAAAgBkAAAB9AH0AAIABQAAMxITJyYHZMjIljIyAfT+DGRQUAAAAQAAAAEAADH2t4ZfD0z1AAsD6AAAAAAAAAAAAAAAAAAAAAAAZAAABBoCvAAAAAgAAgAAAAAAAAABAAADIP84AGQDIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAJYAAACWAAAAyAAAAJYAAAAAAABAAAAGgABAAIADAABAAAAAQAC/5wAAwAD/+cAAAAAAAAAEAAeADAAAAABAAAABAAQAAIAEAACAAIAEAAAAAAAAABAAAAAAQAB"
+}
+
+// Bytes as ASCII text (byte k = char k — every document byte is ASCII,
+// which is THE WRITER's own law made visible).
+fn bytesText(b: Bytes) -> string {
+  let mut out = "";
+  let mut i = 0;
+  while i < b.len() {
+    out += "${b[i] as byte as char}";
+    i += 1;
+  }
+  out
+}
+
+// One refusal as its pointed line.
+fn errOf(e: pdf::PdfErr) -> string {
+  "err ${pdf::errMsg(e)} pos=${pdf::errPos(e)}"
+}
+
+// addPage's Result as one line.
+fn showAdd(r: Result[i32, pdf::PdfErr]) -> string {
+  match r {
+    Result::Err(e) => {
+      errOf(e)
+    },
+    Result::Ok(p) => {
+      "ok page=${p}"
+    },
+  }
+}
+
+// The i32-surface refusals (addPage, every drawing call).
+fn errOfR(r: Result[i32, pdf::PdfErr]) -> string {
+  match r {
+    Result::Err(e) => {
+      errOf(e)
+    },
+    Result::Ok(_) => {
+      "UNEXPECTED-OK"
+    },
+  }
+}
+
+// The string-surface twin (pageContent, drawText's escape walk).
+fn errOfS(r: Result[string, pdf::PdfErr]) -> string {
+  match r {
+    Result::Err(e) => {
+      errOf(e)
+    },
+    Result::Ok(_) => {
+      "UNEXPECTED-OK"
+    },
+  }
+}
+
+// Print a page's content stream, one non-empty line per operator.
+fn printContent(doc: pdf::Pdf, page: i32) -> i32 {
+  match pdf::pageContent(doc, page) {
+    Result::Err(e) => {
+      println("content ${errOf(e)}");
+      return 1;
+    },
+    Result::Ok(content) => {
+      let lines = text::split(content, "\n");
+      let mut i = 0;
+      while i < lines.len() {
+        if lines[i].len() > 0 {
+          println(lines[i]);
+        }
+        i += 1;
+      }
+      0
+    },
+  }
+}
+
+// The 10 digits at `from` as one i32 (the xref's offset fields).
+fn digitsAt(cs: Array[char], from: i32, n: i32) -> i32 {
+  let mut v = 0;
+  let mut k = 0;
+  while k < n {
+    v = v * 10 + (cs[from + k] as i32 - 48);
+    k += 1;
+  }
+  v
+}
+
+// Digits from `from` up to (not including) stop: startxref's variable-width
+// offset.
+fn digitsUntil(cs: Array[char], from: i32, stop: i32) -> i32 {
+  let mut v = 0;
+  let mut k = from;
+  while k < stop {
+    v = v * 10 + (cs[k] as i32 - 48);
+    k += 1;
+  }
+  v
+}
+
+fn main() -> i32 {
+  // ----------------------------------------------------- the builder --
+  let doc = pdf::pdfNew();
+  println("new count=${pdf::pageCount(doc)}");
+  match pdf::addPage(doc, 612.0, 792.0) {
+    Result::Err(e) => {
+      println("add ${errOf(e)}");
+      return 1;
+    },
+    Result::Ok(p) => {
+      println("add ok page=${p} count=${pdf::pageCount(doc)}");
+    },
+  }
+  // Hostile sizes append nothing, and each refusal names its argument.
+  println("w0 ${showAdd(pdf::addPage(doc, 0.0, 100.0))}");
+  println("hneg ${showAdd(pdf::addPage(doc, 100.0, -2.5))}");
+  println("wnan ${showAdd(pdf::addPage(doc, 0.0 / 0.0, 100.0))}");
+  println("hinf ${showAdd(pdf::addPage(doc, 100.0, 1.0 / 0.0))}");
+  println("count2=${pdf::pageCount(doc)}");
+  // The page-index guard: the bad index rides back in `pos`.
+  println("idx ${errOfR(pdf::moveTo(doc, 7, 1.0, 1.0))}");
+  println("idxcontent ${errOfS(pdf::pageContent(doc, -1))}");
+
+  // -------------------------------------------------- the page stream --
+  match pdf::setLineWidth(doc, 0, 2.5) {
+    Result::Err(e) => {
+      println("width ${errOf(e)}");
+      return 2;
+    },
+    Result::Ok(_) => {},
+  }
+  match pdf::setStrokeRgb(doc, 0, color::red()) {
+    Result::Err(_) => {
+      return 3;
+    },
+    Result::Ok(_) => {},
+  }
+  match pdf::moveTo(doc, 0, 10.5, 20.25) {
+    Result::Err(_) => {
+      return 4;
+    },
+    Result::Ok(_) => {},
+  }
+  match pdf::lineTo(doc, 0, 30.0, 40.0) {
+    Result::Err(_) => {
+      return 5;
+    },
+    Result::Ok(_) => {},
+  }
+  match pdf::curveTo(doc, 0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0) {
+    Result::Err(_) => {
+      return 6;
+    },
+    Result::Ok(_) => {},
+  }
+  match pdf::closePath(doc, 0) {
+    Result::Err(_) => {
+      return 7;
+    },
+    Result::Ok(_) => {},
+  }
+  match pdf::setFillRgb(doc, 0, color::navy()) {
+    Result::Err(_) => {
+      return 8;
+    },
+    Result::Ok(_) => {},
+  }
+  // The number edges in one rectangle: -0.0004 snaps to "0.000" (the
+  // rounded magnitude is zero, the minus goes), 1234.56789 rounds to
+  // "1234.568", 0.125 is exact.
+  match pdf::rect(doc, 0, -0.0004, 1234.56789, 5.0, 0.125) {
+    Result::Err(_) => {
+      return 9;
+    },
+    Result::Ok(_) => {},
+  }
+  match pdf::fill(doc, 0) {
+    Result::Err(_) => {
+      return 10;
+    },
+    Result::Ok(_) => {},
+  }
+  match pdf::stroke(doc, 0) {
+    Result::Err(_) => {
+      return 11;
+    },
+    Result::Ok(_) => {},
+  }
+  if printContent(doc, 0) != 0 {
+    return 12;
+  }
+  // The non-finite coordinate guards, one per ordinal (curveTo walks 0..5).
+  println("nanx ${errOfR(pdf::moveTo(doc, 0, 0.0 / 0.0, 1.0))}");
+  println("nany ${errOfR(pdf::lineTo(doc, 0, 1.0, 0.0 / 0.0))}");
+  println("nanc ${errOfR(pdf::curveTo(doc, 0, 1.0, 2.0, 3.0, 4.0, 5.0, 0.0 / 0.0))}");
+  println("nanw ${errOfR(pdf::rect(doc, 0, 1.0, 2.0, 3.0, 1.0 / 0.0))}");
+  println("negw ${errOfR(pdf::setLineWidth(doc, 0, -1.0))}");
+
+  // -------------------------------------------------------- two texts --
+  match pdf::drawText(doc, 0, 72.0, 720.0, 18.0, "Hello, PDF!") {
+    Result::Err(e) => {
+      println("text ${errOf(e)}");
+      return 13;
+    },
+    Result::Ok(_) => {},
+  }
+  // The escape law: parens and the backslash lean on their backslashes,
+  // é rides as octal 351, the tab as octal 011 — the document stays ASCII.
+  match pdf::drawText(doc, 0, 1.5, 2.5, 12.0, "a(b)\\cé\t") {
+    Result::Err(e) => {
+      println("esc ${errOf(e)}");
+      return 14;
+    },
+    Result::Ok(_) => {},
+  }
+  let mut tail = 0;
+  match pdf::pageContent(doc, 0) {
+    Result::Err(_) => {
+      return 15;
+    },
+    Result::Ok(content) => {
+      // The last 11 operator lines of the page: the two text blocks.
+      let lines = text::split(content, "\n");
+      let mut i = lines.len() - 11;
+      while i < lines.len() {
+        if lines[i].len() > 0 {
+          println(lines[i]);
+        }
+        i += 1;
+      }
+      tail = 1;
+    },
+  }
+  if tail != 1 {
+    return 16;
+  }
+  // Astral codepoints refuse the base-14 path at their character index.
+  println("astral ${errOfR(pdf::drawText(doc, 0, 1.0, 2.0, 3.0, "é😀"))}");
+  // The size and coordinate guards.
+  println("size0 ${errOfR(pdf::drawText(doc, 0, 1.0, 2.0, 0.0, "x"))}");
+  println("sizenan ${errOfR(pdf::drawText(doc, 0, 0.0 / 0.0, 2.0, 3.0, "x"))}");
+
+  // ------------------------------------------- embedded-glyph honest text --
+  match base64::decode(fontB64()) {
+    Result::Err(_) => {
+      return 17;
+    },
+    Result::Ok(data) => {
+      match font::faceNew(data) {
+        Result::Err(e) => {
+          println("face ${font::errMsg(e)}");
+          return 18;
+        },
+        Result::Ok(face) => {
+          match pdf::addPage(doc, 200.0, 100.0) {
+            Result::Err(e) => {
+              println("gp ${errOf(e)}");
+              return 19;
+            },
+            Result::Ok(p) => {
+              println("gpage ok page=${p}");
+            },
+          }
+          // The huge-coordinate edge: the page stream spells coordinates
+          // with no exponent notation at any magnitude (one megapoint is
+          // small; a quadrillion points prints in full, and 0.0005 rounds
+          // ties-away to 0.001) — the twin recomputes both spellings.
+          match pdf::moveTo(doc, 1, 1000000000000000.0, 0.0005) {
+            Result::Err(e) => {
+              println("huge ${errOf(e)}");
+              return 31;
+            },
+            Result::Ok(_) => {},
+          }
+          // tol 1e9: every chord is already inside the tolerance, so each
+          // segment emits its endpoint only — the short, fully pinned walk.
+          match pdf::drawTextGlyphs(doc, 1, face, 10.0, 50.0, 12.0, 1000000000.0, "AB") {
+            Result::Err(e) => {
+              println("gABbig ${errOf(e)}");
+              return 20;
+            },
+            Result::Ok(_) => {},
+          }
+          if printContent(doc, 1) != 0 {
+            return 21;
+          }
+          // tol 0.25: the working tolerance — pinned by line count and
+          // checksum, recomputed through the oracle's flattening twin.
+          match pdf::drawTextGlyphs(doc, 1, face, 10.0, 50.0, 12.0, 0.25, "AB") {
+            Result::Err(e) => {
+              println("gAB ${errOf(e)}");
+              return 22;
+            },
+            Result::Ok(_) => {},
+          }
+          match pdf::pageContent(doc, 1) {
+            Result::Err(_) => {
+              return 23;
+            },
+            Result::Ok(content) => {
+              let mut lines = 0;
+              let mut i = 0;
+              while i < content.len() {
+                if text::substring(content, i, i + 1) == "\n" {
+                  lines += 1;
+                }
+                i += 1;
+              }
+              println("ab lines=${lines} crc=${hash::crc32Bytes(content.intoBytes())}");
+            },
+          }
+          // An unmapped codepoint refuses at the codepoint; the fixture's
+          // cmap maps A, B and C only.
+          println("gAZ ${errOfR(pdf::drawTextGlyphs(doc, 1, face, 10.0, 50.0, 12.0, 0.25, "AZ"))}");
+          println(
+            "gsp ${errOfR(pdf::drawTextGlyphs(doc, 1, face, 10.0, 50.0, 12.0, 0.25, "A A"))}",
+          );
+          println("gtol ${errOfR(pdf::drawTextGlyphs(doc, 1, face, 10.0, 50.0, 12.0, 0.0, "A"))}");
+          println(
+            "gx ${errOfR(pdf::drawTextGlyphs(doc, 1, face, 0.0 / 0.0, 50.0, 12.0, 0.25, "A"))}",
+          );
+          println(
+            "gsize ${errOfR(pdf::drawTextGlyphs(doc, 1, face, 10.0, 50.0, -1.0, 0.25, "A"))}",
+          );
+
+          // ---------------------------------------------------- the writer --
+          // The empty document's bytes, printed whole (the twin recomputes
+          // every line).
+          let emptyDoc = pdf::pdfNew();
+          let emptyBytes = pdf::writePdf(emptyDoc);
+          println(bytesText(emptyBytes));
+          // Determinism: the same document, the same bytes, bit for bit.
+          let again = pdf::writePdf(emptyDoc);
+          let mut det = emptyBytes.len() == again.len();
+          let mut i = 0;
+          while det && i < emptyBytes.len() {
+            if emptyBytes[i] != again[i] {
+              det = false;
+            }
+            i += 1;
+          }
+          println("det=${det}");
+          // The three-page document: the page tree grows, the layout law
+          // holds — pinned by length and checksum.
+          let three = pdf::pdfNew();
+          match pdf::addPage(three, 100.0, 200.0) {
+            Result::Err(_) => {
+              return 24;
+            },
+            Result::Ok(_) => {},
+          }
+          match pdf::addPage(three, 300.0, 400.0) {
+            Result::Err(_) => {
+              return 25;
+            },
+            Result::Ok(_) => {},
+          }
+          match pdf::addPage(three, 500.0, 600.0) {
+            Result::Err(_) => {
+              return 26;
+            },
+            Result::Ok(_) => {},
+          }
+          let threeBytes = pdf::writePdf(three);
+          println("three bytes=${threeBytes.len()} crc=${hash::crc32Bytes(threeBytes)}");
+          // THE READER-SIDE LAW, walked inside rho: the driver parses its
+          // own output — startxref points at "xref", every entry's offset
+          // lands exactly on its "N 0 obj" header, and the stream's
+          // /Length counts exactly the content between the keywords.
+          let text2 = bytesText(threeBytes);
+          let cs = text2.chars();
+          match text::indexOf(text2, "startxref\n") {
+            None => {
+              return 27;
+            },
+            Some(sx) => {
+              // The variable-width offset runs to its newline.
+              let mut nl = sx + 10;
+              while cs[nl] as i32 != 10 {
+                nl += 1;
+              }
+              let xrefAt = digitsUntil(cs, sx + 10, nl);
+              if text::substring(text2, xrefAt, xrefAt + 5) != "xref\n" {
+                println("law xref-at=${xrefAt} bad");
+                return 29;
+              }
+              // The subsection line: "0 N".
+              let mut at2 = xrefAt + 5;
+              let mut nl2 = at2;
+              while cs[nl2] as i32 != 10 {
+                nl2 += 1;
+              }
+              let n = digitsUntil(cs, at2 + 2, nl2);
+              let mut law = n == 10;
+              // The free entry, then each in-use entry's 20 bytes.
+              let entryBase = nl2 + 1 + 20;
+              let mut o = 1;
+              while law && o < n {
+                let off = digitsAt(cs, entryBase + 20 * (o - 1), 10);
+                let head = "${o} 0 obj\n";
+                if text::substring(text2, off, off + head.charsCount()) != head {
+                  law = false;
+                }
+                o += 1;
+              }
+              // The stream's /Length: the digits between "Length " and " >>"
+              // must count exactly the content, and the content must be
+              // present (the empty pages' streams are empty).
+              let sm = text::indexOf(text2, "5 0 obj\n<< /Length ");
+              match sm {
+                None => {
+                  return 30;
+                },
+                Some(at5) => {
+                  let dStart = at5 + "5 0 obj\n<< /Length ".charsCount();
+                  let mut dEnd = dStart;
+                  while cs[dEnd] as i32 != 32 {
+                    dEnd += 1;
+                  }
+                  let len = digitsUntil(cs, dStart, dEnd);
+                  let bodyAt = dEnd + " >>\nstream\n".charsCount();
+                  law = law && len == 0;
+                  law = law && text::substring(text2, bodyAt, bodyAt + 11) == "\nendstream\n";
+                },
+              }
+              println("law=${law} objects=${n - 1}");
+            },
+          }
+          // THE ORACLE DOCUMENT: a two-page document whose FULL bytes the
+          // driver prints — page 0 draws a stroked frame, a filled curve
+          // and two quick-text lines, page 1 draws the fixture's glyphs as
+          // honest outlines plus one quick-text line. tools/std.test.mjs
+          // byte-compares the print against the JS twin, parses the bytes
+          // back through the oracle's parser, and hands them to qpdf and
+          // pdftotext when the machine carries them (the quick text must
+          // extract; the glyph outlines must not).
+          let demo = pdf::pdfNew();
+          match pdf::addPage(demo, 612.0, 792.0) {
+            Result::Err(_) => {
+              return 32;
+            },
+            Result::Ok(_) => {},
+          }
+          match pdf::setStrokeRgb(demo, 0, color::red()) {
+            Result::Err(_) => {
+              return 33;
+            },
+            Result::Ok(_) => {},
+          }
+          match pdf::setLineWidth(demo, 0, 1.5) {
+            Result::Err(_) => {
+              return 34;
+            },
+            Result::Ok(_) => {},
+          }
+          match pdf::rect(demo, 0, 72.0, 700.0, 200.0, 40.0) {
+            Result::Err(_) => {
+              return 35;
+            },
+            Result::Ok(_) => {},
+          }
+          match pdf::moveTo(demo, 0, 90.0, 300.0) {
+            Result::Err(_) => {
+              return 36;
+            },
+            Result::Ok(_) => {},
+          }
+          match pdf::curveTo(demo, 0, 120.0, 340.0, 150.0, 260.0, 180.0, 300.0) {
+            Result::Err(_) => {
+              return 37;
+            },
+            Result::Ok(_) => {},
+          }
+          match pdf::closePath(demo, 0) {
+            Result::Err(_) => {
+              return 38;
+            },
+            Result::Ok(_) => {},
+          }
+          match pdf::setFillRgb(demo, 0, color::navy()) {
+            Result::Err(_) => {
+              return 39;
+            },
+            Result::Ok(_) => {},
+          }
+          match pdf::fill(demo, 0) {
+            Result::Err(_) => {
+              return 40;
+            },
+            Result::Ok(_) => {},
+          }
+          match pdf::stroke(demo, 0) {
+            Result::Err(_) => {
+              return 41;
+            },
+            Result::Ok(_) => {},
+          }
+          match pdf::drawText(demo, 0, 72.0, 760.0, 18.0, "Rho writes PDFs") {
+            Result::Err(_) => {
+              return 42;
+            },
+            Result::Ok(_) => {},
+          }
+          match pdf::drawText(demo, 0, 72.0, 680.0, 12.0, "paths above, text below") {
+            Result::Err(_) => {
+              return 43;
+            },
+            Result::Ok(_) => {},
+          }
+          match pdf::addPage(demo, 200.0, 100.0) {
+            Result::Err(_) => {
+              return 44;
+            },
+            Result::Ok(_) => {},
+          }
+          match pdf::setFillRgb(demo, 1, color::red()) {
+            Result::Err(_) => {
+              return 45;
+            },
+            Result::Ok(_) => {},
+          }
+          match pdf::drawTextGlyphs(demo, 1, face, 10.0, 50.0, 12.0, 1000000000.0, "AC") {
+            Result::Err(e) => {
+              println("demoAC ${errOf(e)}");
+              return 46;
+            },
+            Result::Ok(_) => {},
+          }
+          match pdf::drawText(demo, 1, 10.0, 20.0, 8.0, "tiny") {
+            Result::Err(_) => {
+              return 47;
+            },
+            Result::Ok(_) => {},
+          }
+          println(bytesText(pdf::writePdf(demo)));
+          0
+        },
+      }
+    },
+  }
+}

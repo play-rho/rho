@@ -1,0 +1,696 @@
+// version: 1.0.0
+/// pdf — PDF 1.4 document writing: pages, vector-path content streams,
+/// base-14 quick text, embedded-glyph honest text and the xref'd object
+/// table, written in rho on top of std/font, std/geom and std/fmt.
+///
+/// THE DOCUMENT. A document is `Pdf` — a BUILDER the drawing functions
+/// mutate in place: `pdfNew()` answers an empty one, `addPage(doc, w, h)`
+/// appends a page (and answers its index), and every drawing function
+/// appends text to one page's content stream. The in-place shape is the
+/// one that keeps reference counting simple: the pages are three parallel
+/// arrays (the width, the height, the content-stream text of each page —
+/// no struct in a container), and `addPage`/`draw*` push into them the
+/// way std/ini's parse plan and std/regex's parser push into their own
+/// state arrays. There is nothing to rebind: `addPage(doc, ...)` returns
+/// the NEW PAGE'S INDEX, not a new document, and a caller holds one `doc`
+/// from `pdfNew()` to `writePdf(doc)`. Page geometry is PDF user space —
+/// points, the origin at the page's BOTTOM-LEFT, y running UP — and a
+/// page's box must have a finite, positive width and height (`BadPage`
+/// names which argument refused, 0 for the width, 1 for the height).
+///
+/// THE PAGE STREAM. The drawing functions append PDF content-stream
+/// operators to the page's stream, one operator per line, every number
+/// spelled by `fmt::fixed(v, 3)` — three decimals, exactly 0.001 pt of
+/// resolution, the -0 snap dropping a minus whose rounded magnitude is
+/// zero (std/fmt's own emitter law). The vector set is the honest core of
+/// the operator table: `m` (moveTo), `l` (lineTo), `c` (curveTo, the
+/// cubic bezier), `h` (closePath), `re` (rect), `S` (stroke), `f` (fill,
+/// the nonzero winding number rule — TrueType's own rule), `w`
+/// (setLineWidth, which refuses a negative or non-finite width), and the
+/// color state `RG`/`rg` (setStrokeRgb/setFillRgb), which take a
+/// std/color `Color` — this repo's one color vocabulary — and spell its
+/// channels over 255 at three decimals (a Color written directly with
+/// out-of-range channels clamps, the documented total behavior; construct
+/// through `color::rgb` to refuse instead). Non-finite coordinates refuse
+/// with `BadArgs` naming the argument's ordinal (0-based, per function —
+/// `moveTo`'s x is 0 and y is 1; `rect` runs x y w h = 0 1 2 3), so a NaN
+/// that swam in from upstream arithmetic can never print.
+///
+/// TWO TEXTS. Text comes in two honest flavors, and the unit ships BOTH:
+///
+///   - `drawText(doc, page, x, y, size, text)` — BASE-14 QUICK TEXT. One
+///     `BT /F1 size Tf x y Td (text) Tj ET` block in the page's stream,
+///     where /F1 is the document's single font resource, standard
+///     Helvetica, declared /WinAnsiEncoding. NO font argument, NO bytes
+///     embedded: the viewer renders the words out of its own Helvetica,
+///     so the glyphs you see are the viewer's, not yours, and no metric
+///     of theirs is computed here (the unit does not typeset base-14
+///     text — a viewer may substitute its widths). The string spells
+///     Latin-1 through std/text's `latin1Encode`, with every byte outside
+///     the printable ASCII range — and every `\\`, `(`, `)` — escaped as
+///     a backslash sequence (three-digit octal for the bytes above 0x7F),
+///     so the whole document stays ASCII; a WinAnsi viewer renders
+///     0xA0..0xFF as Latin-1 and reads 0x80..0x9F as the Windows-1252
+///     punctuation that code position carries (the documented
+///     divergence). A codepoint above U+00FF refuses with `BadText` at
+///     its character index — the quick path does not guess; the embedded
+///     path below is the honest renderer for such text.
+///
+///   - `drawTextGlyphs(doc, page, face, x, y, size, tol, text)` —
+///     EMBEDDED-GLYPH HONEST TEXT, the std/font chain: every codepoint's
+///     outline comes from `font::glyphPath`, flattens through
+///     `font::pathPolyT` (tol is in FONT UNITS — the tolerance the
+///     flattened chords inside the glyph's own outline are held to;
+///     flatten first, transform second is pathPolyT's law; 0.25 is a good
+///     value), and lands in the page's stream as PDF path operators —
+///     `m`, `l` per flattened point, `h` per contour, one `f` per glyph —
+///     painted with the fill color currently set (`rg` before the call).
+///     The pen advances by `font::advance` plus the pair kern
+///     `font::kern` to the next codepoint, scaled by size / unitsPerEm —
+///     exactly the metrics law std/font documents. Font paths are y-up
+///     baseline-origin and PDF user space is y-up, so the transform is a
+///     translate to (pen, baseline) and a scale — no flip. A codepoint
+///     the cmap does not map refuses with `BadFont` naming the codepoint
+///     (positioned at it); an empty glyph (a space) contributes its
+///     advance only. This flavor makes the file carry the glyph curves:
+///     what every viewer shows is what std/font parsed.
+///
+///   - THE EMBED QUEUE, on the record: a full TrueType embed (the font
+///     bytes as a /FontFile2 stream, text as glyph ids) is mechanically
+///     CLOSE — `font::Face` carries the raw bytes in its `data` field —
+///     but not spellable from std/font's v1 pub surface: an embed a
+///     viewer could map needs each codepoint's GLYPH ID (Identity-H's
+///     CIDToGIDMap, or a simple font's /Differences names), and std/font
+///     exposes no pub codepoint-to-gid lookup and reads no 'post' names.
+///     Until std/font ships that lookup, `drawTextGlyphs`' path spelling
+///     is this unit's honest embed: the curves ride in the file.
+///
+/// THE WRITER. `writePdf(doc)` answers the bytes, and the layout is
+/// FIXED — no compression, no object streams, one deterministic spelling:
+/// the `%PDF-1.4` header; object 1 the catalog, object 2 the page tree,
+/// object 3 the /F1 Helvetica font resource; then each page as a pair
+/// (the page object, then its content stream with an exact /Length); the
+/// xref table with each object's byte offset as a zero-padded 10-digit
+/// field; the trailer; `startxref`; `%%EOF`. Every byte of the document
+/// is ASCII (the escape law above is why), so a string's length is its
+/// byte count and the offsets are exact by construction. Same document
+/// in, same bytes out, bit for bit — std/image's encode determinism law;
+/// the suite pins whole documents as text and the JS oracle re-parses
+/// them (xref offsets resolve, stream lengths match, the page tree
+/// closes). The writer is TOTAL: it never refuses, and whatever the
+/// builder holds writes deterministically.
+///
+/// THE ERROR LAW. Every failure is `Result[_, PdfErr]`; the variant is
+/// the class and the payload pair is the pointed reason: `BadPage(msg,
+/// pos)` — pos 0 or 1 for a refusing page width or height, the page
+/// index itself for an index that is out of range; `BadArgs(msg, pos)` —
+/// pos the argument's 0-based ordinal (fixed per function, stated on
+/// each fn); `BadText(msg, pos)` — pos the character index in `text`;
+/// `BadFont(msg, pos)` — pos the offending codepoint. No function traps:
+/// hostile arguments (NaN and infinity anywhere, zero or negative sizes,
+/// out-of-range indexes, astral codepoints in the quick path) come back
+/// as refusals. The unit is WRITE-ONLY — it parses nothing — so there is
+/// no reader-side hostile-input law to state; the only bytes this unit
+/// ever reads are the font bytes std/font already vouches for.
+///
+/// Deterministic behavior: every function is a pure function of its
+/// input (the drawing functions' purity excludes the documented in-place
+/// append to the document's own arrays), the same document always yields
+/// the same bytes or the same error, no input traps, and every run is
+/// leak-free.
+///
+/// # Example
+///
+/// ```rho
+/// // expect-print: 1 page
+/// // expect-print: 0.000 0.000 0.502 rg
+/// // expect-print: 0.000 0.000 612.000 792.000 re
+/// // expect-print: f
+/// // expect-print: BT
+/// // expect-print: /F1 18.000 Tf
+/// // expect-print: 72.000 720.000 Td
+/// // expect-print: (Hello, PDF!) Tj
+/// // expect-print: ET
+/// import "std/color";
+/// import "std/text";
+///
+/// fn main() -> i32 {
+///   let doc = pdf::pdfNew();
+///   match pdf::addPage(doc, 612.0, 792.0) {
+///     Result::Err(_) => {
+///       return 1;
+///     },
+///     Result::Ok(_) => {},
+///   }
+///   // A navy frame: the fill color is state the next `f` paints with.
+///   match pdf::setFillRgb(doc, 0, color::navy()) {
+///     Result::Err(_) => {
+///       return 2;
+///     },
+///     Result::Ok(_) => {},
+///   }
+///   match pdf::rect(doc, 0, 0.0, 0.0, 612.0, 792.0) {
+///     Result::Err(_) => {
+///       return 3;
+///     },
+///     Result::Ok(_) => {},
+///   }
+///   match pdf::fill(doc, 0) {
+///     Result::Err(_) => {
+///       return 4;
+///     },
+///     Result::Ok(_) => {},
+///   }
+///   // Quick text: the viewer's Helvetica, no bytes embedded.
+///   match pdf::drawText(doc, 0, 72.0, 720.0, 18.0, "Hello, PDF!") {
+///     Result::Err(_) => {
+///       return 5;
+///     },
+///     Result::Ok(_) => {},
+///   }
+///   println("${pdf::pageCount(doc)} page");
+///   match pdf::pageContent(doc, 0) {
+///     Result::Err(_) => {
+///       return 6;
+///     },
+///     Result::Ok(content) => {
+///       let lines = text::split(content, "\n");
+///       let mut i = 0;
+///       while i < lines.len() {
+///         if lines[i].len() > 0 {
+///           println(lines[i]);
+///         }
+///         i += 1;
+///       }
+///     },
+///   }
+///   0
+/// }
+/// ```
+
+import "color.rho";
+import "fmt.rho";
+import "font.rho";
+import "geom.rho";
+import "text.rho";
+
+// ------------------------------------------------------------- errors --
+
+/// One refused call. The variant is the class (THE ERROR LAW in the
+/// module header), `msg` the exact voice, `pos` the pointed position —
+/// a 0/1 page-argument ordinal or the page index for `BadPage`, a
+/// 0-based argument ordinal for `BadArgs`, a character index for
+/// `BadText`, a codepoint for `BadFont`. Read back with `errMsg` and
+/// `errPos`.
+pub enum PdfErr {
+  /// The page is wrong: `addPage`'s width (pos 0) or height (pos 1) is
+  /// not finite or not positive, or a drawing call named a page index
+  /// outside 0..pageCount (pos the bad index).
+  BadPage(string, i32),
+  /// A number argument is not finite — or, for `setLineWidth`, negative:
+  /// pos is the argument's 0-based ordinal, fixed per function and
+  /// stated on each fn.
+  BadArgs(string, i32),
+  /// `drawText`'s text holds a codepoint above U+00FF, which the base-14
+  /// path's Latin-1 spelling cannot carry: pos is the character index in
+  /// `text` (the embedded path, `drawTextGlyphs`, renders such text).
+  BadText(string, i32),
+  /// `drawTextGlyphs`'s font refused a codepoint — no cmap mapping, or a
+  /// flattening failure: pos is the offending codepoint.
+  BadFont(string, i32),
+}
+
+/// The short reason of the failure, whatever its class.
+pub fn errMsg(e: PdfErr) -> string {
+  match e {
+    PdfErr::BadPage(m, _) => m,
+    PdfErr::BadArgs(m, _) => m,
+    PdfErr::BadText(m, _) => m,
+    PdfErr::BadFont(m, _) => m,
+  }
+}
+
+/// The pointed position of the failure (THE ERROR LAW: what `pos` means
+/// is the variant's own law, stated on the variant).
+pub fn errPos(e: PdfErr) -> i32 {
+  match e {
+    PdfErr::BadPage(_, pos) => pos,
+    PdfErr::BadArgs(_, pos) => pos,
+    PdfErr::BadText(_, pos) => pos,
+    PdfErr::BadFont(_, pos) => pos,
+  }
+}
+
+// ------------------------------------------------------------ numbers --
+
+// True when `v` is a finite double (the std/geom spelling).
+fn isFin(v: f64) -> bool {
+  v == v && v != 1.0 / 0.0 && v != -1.0 / 0.0
+}
+
+// One coordinate as document text: three decimals, the -0 snap dropping
+// a minus whose rounded magnitude rounds to zero (std/fmt's fixed law).
+// THE PAGE STREAM's resolution law: 0.001 pt everywhere.
+fn num(v: f64) -> string {
+  fmt::fixed(v, 3)
+}
+
+// One 0..255 color channel as its 0..1 document text, clamped first (a
+// Color written directly with out-of-range channels stays total).
+fn chan(v: i32) -> string {
+  let mut c = v;
+  if c < 0 {
+    c = 0;
+  }
+  if c > 255 {
+    c = 255;
+  }
+  fmt::fixed(c as f64 / 255.0, 3)
+}
+
+// ------------------------------------------------------------ document --
+
+/// A PDF document under construction: three parallel arrays — page k's
+/// width, height and content-stream text live in `pageW[k]`, `pageH[k]`
+/// and `ops[k]`. THE DOCUMENT's builder law: the drawing functions
+/// mutate these arrays in place, so treat every field as read-only and
+/// let the unit's functions do the writing.
+pub struct Pdf {
+  pageW: Array[f64],
+  pageH: Array[f64],
+  ops: Array[string],
+}
+
+/// The empty document: no pages, no resources. One `pdfNew()` feeds the
+/// whole builder chain; `writePdf` at the end answers the bytes.
+pub fn pdfNew() -> Pdf {
+  Pdf { pageW: Array.new(), pageH: Array.new(), ops: Array.new() }
+}
+
+/// The page count so far.
+pub fn pageCount(doc: Pdf) -> i32 {
+  doc.ops.len()
+}
+
+/// Append a page of `w` x `h` points and answer its index (the index the
+/// drawing functions take). THE DOCUMENT's geometry law: both sizes must
+/// be finite and positive, or the refusal names the argument — width at
+/// pos 0, height at pos 1 — and nothing appends. The page starts with an
+/// EMPTY content stream.
+pub fn addPage(doc: Pdf, w: f64, h: f64) -> Result[i32, PdfErr] {
+  if !isFin(w) || w <= 0.0 {
+    return Result::Err(PdfErr::BadPage("page width must be finite and positive", 0));
+  }
+  if !isFin(h) || h <= 0.0 {
+    return Result::Err(PdfErr::BadPage("page height must be finite and positive", 1));
+  }
+  doc.pageW.push(w);
+  doc.pageH.push(h);
+  doc.ops.push("");
+  Result::Ok(doc.ops.len() - 1)
+}
+
+/// The page's content-stream text as it stands — every operator the
+/// drawing calls appended so far, one per line. The pinned surface the
+/// tests read; a caller can print it too. Out-of-range index refuses
+/// with `BadPage` at the index.
+pub fn pageContent(doc: Pdf, page: i32) -> Result[string, PdfErr] {
+  if page < 0 || page >= doc.ops.len() {
+    return Result::Err(PdfErr::BadPage("page ${page} does not exist (0..${doc.ops.len()})", page));
+  }
+  Result::Ok(doc.ops[page])
+}
+
+// The page-index guard every drawing call opens with (THE ERROR LAW's
+// BadPage/index law).
+fn pageOk(doc: Pdf, page: i32) -> Result[i32, PdfErr] {
+  if page < 0 || page >= doc.ops.len() {
+    return Result::Err(PdfErr::BadPage("page ${page} does not exist (0..${doc.ops.len()})", page));
+  }
+  Result::Ok(page)
+}
+
+// Append one operator line to the page's stream — the amortized in-place
+// append (the std/text::latin1Decode law: `+=` is the cheap spelling,
+// rebuilding through interpolation is the quadratic one).
+fn emit(doc: Pdf, page: i32, op: string) {
+  doc.ops[page] += op;
+}
+
+// ---------------------------------------------------------- page stream --
+
+/// Begin a new subpath at (x, y) — the `m` operator. Non-finite x (arg 0)
+/// or y (arg 1) refuses.
+pub fn moveTo(doc: Pdf, page: i32, x: f64, y: f64) -> Result[i32, PdfErr] {
+  let p = pageOk(doc, page)?;
+  if !isFin(x) {
+    return Result::Err(PdfErr::BadArgs("x must be finite", 0));
+  }
+  if !isFin(y) {
+    return Result::Err(PdfErr::BadArgs("y must be finite", 1));
+  }
+  emit(doc, p, "${num(x)} ${num(y)} m\n");
+  Result::Ok(p)
+}
+
+/// Add a line to (x, y) — the `l` operator. Non-finite x (arg 0) or y
+/// (arg 1) refuses.
+pub fn lineTo(doc: Pdf, page: i32, x: f64, y: f64) -> Result[i32, PdfErr] {
+  let p = pageOk(doc, page)?;
+  if !isFin(x) {
+    return Result::Err(PdfErr::BadArgs("x must be finite", 0));
+  }
+  if !isFin(y) {
+    return Result::Err(PdfErr::BadArgs("y must be finite", 1));
+  }
+  emit(doc, p, "${num(x)} ${num(y)} l\n");
+  Result::Ok(p)
+}
+
+/// Add a cubic bezier with controls (c1x, c1y), (c2x, c2y) ending at
+/// (x, y) — the `c` operator, args 0..5 in the order spelled. Any
+/// non-finite coordinate refuses at its own ordinal.
+pub fn curveTo(
+  doc: Pdf,
+  page: i32,
+  c1x: f64,
+  c1y: f64,
+  c2x: f64,
+  c2y: f64,
+  x: f64,
+  y: f64,
+) -> Result[i32, PdfErr] {
+  let p = pageOk(doc, page)?;
+  let xs: Array[f64] = [c1x, c1y, c2x, c2y, x, y];
+  let mut i = 0;
+  while i < 6 {
+    if !isFin(xs[i]) {
+      return Result::Err(PdfErr::BadArgs("coordinate ${i} must be finite", i));
+    }
+    i += 1;
+  }
+  emit(doc, p, "${num(c1x)} ${num(c1y)} ${num(c2x)} ${num(c2y)} ${num(x)} ${num(y)} c\n");
+  Result::Ok(p)
+}
+
+/// Close the current subpath — the `h` operator (the last point joins
+/// the subpath's first).
+pub fn closePath(doc: Pdf, page: i32) -> Result[i32, PdfErr] {
+  let p = pageOk(doc, page)?;
+  emit(doc, p, "h\n");
+  Result::Ok(p)
+}
+
+/// Append a rectangle subpath — the `re` operator, corner (x, y) and
+/// extents w x h (args 0..3; a negative extent is legal PDF — the
+/// rectangle flips — so only non-finite refuses).
+pub fn rect(doc: Pdf, page: i32, x: f64, y: f64, w: f64, h: f64) -> Result[i32, PdfErr] {
+  let p = pageOk(doc, page)?;
+  let xs: Array[f64] = [x, y, w, h];
+  let mut i = 0;
+  while i < 4 {
+    if !isFin(xs[i]) {
+      return Result::Err(PdfErr::BadArgs("coordinate ${i} must be finite", i));
+    }
+    i += 1;
+  }
+  emit(doc, p, "${num(x)} ${num(y)} ${num(w)} ${num(h)} re\n");
+  Result::Ok(p)
+}
+
+/// Paint the current path's outline — the `S` operator.
+pub fn stroke(doc: Pdf, page: i32) -> Result[i32, PdfErr] {
+  let p = pageOk(doc, page)?;
+  emit(doc, p, "S\n");
+  Result::Ok(p)
+}
+
+/// Paint the current path's interior by the nonzero winding number rule —
+/// the `f` operator (TrueType's own rule, which is why `drawTextGlyphs`
+/// paints with it).
+pub fn fill(doc: Pdf, page: i32) -> Result[i32, PdfErr] {
+  let p = pageOk(doc, page)?;
+  emit(doc, p, "f\n");
+  Result::Ok(p)
+}
+
+/// Set the stroke color — `RG`, three 0..1 channels spelled at three
+/// decimals over 255. The color state rides until the next set.
+pub fn setStrokeRgb(doc: Pdf, page: i32, c: color::Color) -> Result[i32, PdfErr] {
+  let p = pageOk(doc, page)?;
+  emit(doc, p, "${chan(c.r)} ${chan(c.g)} ${chan(c.b)} RG\n");
+  Result::Ok(p)
+}
+
+/// Set the fill color — `rg`, the fill twin of `setStrokeRgb` (the color
+/// `drawTextGlyphs` paints its glyphs with).
+pub fn setFillRgb(doc: Pdf, page: i32, c: color::Color) -> Result[i32, PdfErr] {
+  let p = pageOk(doc, page)?;
+  emit(doc, p, "${chan(c.r)} ${chan(c.g)} ${chan(c.b)} rg\n");
+  Result::Ok(p)
+}
+
+/// Set the line width — the `w` operator. Negative (arg 0) or non-finite
+/// refuses (the PDF graphics-state law).
+pub fn setLineWidth(doc: Pdf, page: i32, w: f64) -> Result[i32, PdfErr] {
+  let p = pageOk(doc, page)?;
+  if !isFin(w) || w < 0.0 {
+    return Result::Err(PdfErr::BadArgs("line width must be finite and non-negative", 0));
+  }
+  emit(doc, p, "${num(w)} w\n");
+  Result::Ok(p)
+}
+
+// ------------------------------------------------------------- two texts --
+
+// One text byte as its literal-string spelling: printable ASCII stands
+// as-is except the three syntactic characters, everything else escapes
+// as three-digit octal — the escape law that keeps the whole document
+// ASCII (THE WRITER's offsets-are-exact law leans on it).
+fn escByte(out: string, b: i32) -> string {
+  if b == 0x5C {
+    return "${out}\\\\";
+  }
+  if b == 0x28 || b == 0x29 {
+    let c = b as byte as char;
+    return "${out}\\${c}";
+  }
+  if b >= 0x20 && b <= 0x7E {
+    let c = b as byte as char;
+    return "${out}${c}";
+  }
+  let digits = "01234567";
+  let dc = digits.chars();
+  let c1 = dc[b >> 6 & 7];
+  let c2 = dc[b >> 3 & 7];
+  let c3 = dc[b & 7];
+  "${out}\\${c1}${c2}${c3}"
+}
+
+// The base-14 literal string: Latin-1 encode, then escape byte by byte.
+// A codepoint above U+00FF refuses at its character index (THE ERROR
+// LAW's BadText law).
+fn escText(s: string) -> Result[string, PdfErr] {
+  match text::latin1Encode(s) {
+    Result::Err(e) => {
+      Result::Err(PdfErr::BadText("codepoint above U+00FF at ${e.pos} — the base-14 path spells Latin-1; drawTextGlyphs renders honestly", e.pos))
+    },
+    Result::Ok(bytes) => {
+      let mut out = "";
+      let mut i = 0;
+      while i < bytes.len() {
+        out = escByte(out, bytes[i]);
+        i += 1;
+      }
+      Result::Ok(out)
+    },
+  }
+}
+
+/// BASE-14 QUICK TEXT: one `BT /F1 size Tf x y Td (text) Tj ET` block in
+/// the page's stream, /F1 the document's standard Helvetica declared
+/// /WinAnsiEncoding — no font argument, no bytes embedded (TWO TEXTS in
+/// the module header carries the honesty trade). The text spells
+/// Latin-1; anything above U+00FF refuses with `BadText` at its
+/// character index. Non-finite x (arg 0), y (arg 1) or size (arg 2), or
+/// a non-positive size, refuses with `BadArgs`.
+pub fn drawText(
+  doc: Pdf,
+  page: i32,
+  x: f64,
+  y: f64,
+  size: f64,
+  text: string,
+) -> Result[i32, PdfErr] {
+  let p = pageOk(doc, page)?;
+  if !isFin(x) {
+    return Result::Err(PdfErr::BadArgs("x must be finite", 0));
+  }
+  if !isFin(y) {
+    return Result::Err(PdfErr::BadArgs("y must be finite", 1));
+  }
+  if !isFin(size) || size <= 0.0 {
+    return Result::Err(PdfErr::BadArgs("size must be finite and positive", 2));
+  }
+  let esc = escText(text)?;
+  emit(doc, p, "BT\n/F1 ${num(size)} Tf\n${num(x)} ${num(y)} Td\n(${esc}) Tj\nET\n");
+  Result::Ok(p)
+}
+
+/// EMBEDDED-GLYPH HONEST TEXT (TWO TEXTS): every codepoint's outline
+/// from `font::glyphPath` flattens through `font::pathPolyT` at `tol`
+/// FONT UNITS (flatten, then transform — the chain the std/font suite
+/// proves) and lands in the page's stream as path operators — `m`, `l`,
+/// `h` per contour, one `f` per glyph, painted with the CURRENT FILL
+/// color (set it with `setFillRgb` first). The pen advances by
+/// `font::advance` plus the pair kern `font::kern`, scaled by
+/// size / unitsPerEm; the baseline sits at y (both spaces are y-up, so
+/// no flip). An unmapped codepoint refuses `BadFont` at the codepoint;
+/// an empty glyph contributes only its advance. Non-finite x (arg 0),
+/// y (arg 1), size (arg 2) or tol (arg 3), a non-positive size or a
+/// non-positive tol refuses `BadArgs` at the ordinal.
+pub fn drawTextGlyphs(
+  doc: Pdf,
+  page: i32,
+  face: font::Face,
+  x: f64,
+  y: f64,
+  size: f64,
+  tol: f64,
+  text: string,
+) -> Result[i32, PdfErr] {
+  let p = pageOk(doc, page)?;
+  if !isFin(x) {
+    return Result::Err(PdfErr::BadArgs("x must be finite", 0));
+  }
+  if !isFin(y) {
+    return Result::Err(PdfErr::BadArgs("y must be finite", 1));
+  }
+  if !isFin(size) || size <= 0.0 {
+    return Result::Err(PdfErr::BadArgs("size must be finite and positive", 2));
+  }
+  if !isFin(tol) || tol <= 0.0 {
+    return Result::Err(PdfErr::BadArgs("tol must be finite and positive", 3));
+  }
+  let scale = size / face.unitsPerEm as f64;
+  let cs = text.chars();
+  let mut pen = x;
+  let mut i = 0;
+  while i < cs.len() {
+    let cp = cs[i] as i32;
+    // The glyph's own map: the baseline translate rides the PEN (it
+    // advances by advance + pair kern below), so it is rebuilt per glyph —
+    // a matrix built before the loop would draw every glyph at x.
+    let toPage = geom::matCompose(geom::matTranslate(pen, y), geom::matScale(scale, scale));
+    match font::glyphPath(face, cp) {
+      Result::Err(e) => {
+        return Result::Err(PdfErr::BadFont("U+${cp}: ${font::errMsg(e)}", cp));
+      },
+      Result::Ok(path) => {
+        if path.ringEnds.len() > 0 {
+          match font::pathPolyT(path, toPage, tol) {
+            Result::Err(ge) => {
+              return Result::Err(
+                PdfErr::BadFont("U+${cp}: the outline does not flatten: ${geom::errMsg(ge)}", cp),
+              );
+            },
+            Result::Ok(poly) => {
+              let mut ring = 0;
+              let rings = poly.ringEnds.len();
+              while ring < rings {
+                let start = if ring == 0 {
+                  0
+                } else {
+                  poly.ringEnds[ring - 1]
+                };
+                let end = poly.ringEnds[ring];
+                let mut k = start;
+                while k < end {
+                  let px = poly.xy[k * 2];
+                  let py = poly.xy[k * 2 + 1];
+                  if k == start {
+                    emit(doc, p, "${num(px)} ${num(py)} m\n");
+                  } else {
+                    emit(doc, p, "${num(px)} ${num(py)} l\n");
+                  }
+                  k += 1;
+                }
+                emit(doc, p, "h\n");
+                ring += 1;
+              }
+              emit(doc, p, "f\n");
+            },
+          }
+        }
+        let mut step = font::advance(face, cp);
+        if i + 1 < cs.len() {
+          step += font::kern(face, cp, cs[i + 1] as i32);
+        }
+        pen += step * scale;
+      },
+    }
+    i += 1;
+  }
+  Result::Ok(p)
+}
+
+// --------------------------------------------------------------- writer --
+
+/// The bytes: `%PDF-1.4`, the object table (1 the catalog, 2 the page
+/// tree, 3 the /F1 Helvetica font resource, then each page as a page
+/// object plus its content stream), the xref with every object's exact
+/// byte offset, the trailer, `startxref`, `%%EOF` (THE WRITER in the
+/// module header carries the layout law). Total and deterministic — the
+/// same document writes the same bytes — and never refuses.
+pub fn writePdf(doc: Pdf) -> Bytes {
+  let n = doc.ops.len();
+  let total = 3 + 2 * n;
+  // Object k's byte offset, 1-based; every byte of `doc` below is ASCII,
+  // so the string length IS the byte offset (THE WRITER).
+  let offs: Array[i32] = Array.new(total + 1);
+  let mut z = 0;
+  while z <= total {
+    offs.push(0);
+    z += 1;
+  }
+  let mut out = "%PDF-1.4\n";
+  offs[1] = out.len();
+  out += "1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n";
+  // The page tree: every kid is its page object, 4 + 2k.
+  let mut kids = "";
+  let mut k = 0;
+  while k < n {
+    if k > 0 {
+      kids += " ";
+    }
+    kids += "${4 + 2 * k} 0 R";
+    k += 1;
+  }
+  offs[2] = out.len();
+  out += "2 0 obj\n<< /Type /Pages /Kids [${kids}] /Count ${n} >>\nendobj\n";
+  offs[3] = out.len();
+  out += "3 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>\nendobj\n";
+  k = 0;
+  while k < n {
+    let po = 4 + 2 * k;
+    let co = 5 + 2 * k;
+    offs[po] = out.len();
+    out += "${po} 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${num(doc.pageW[k])} ${num(doc.pageH[k])}] /Resources << /Font << /F1 3 0 R >> >> /Contents ${co} 0 R >>\nendobj\n";
+    offs[co] = out.len();
+    out += "${co} 0 obj\n<< /Length ${doc.ops[k].len()} >>\nstream\n";
+    out += doc.ops[k];
+    out += "\nendstream\nendobj\n";
+    k += 1;
+  }
+  let xrefAt = out.len();
+  out += "xref\n0 ${total + 1}\n";
+  out += "0000000000 65535 f \n";
+  let mut o = 1;
+  while o <= total {
+    out += text::padStart("${offs[o]}", 10, '0');
+    out += " 00000 n \n";
+    o += 1;
+  }
+  out += "trailer\n<< /Size ${total + 1} /Root 1 0 R >>\nstartxref\n${xrefAt}\n%%EOF\n";
+  out.intoBytes()
+}
