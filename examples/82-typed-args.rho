@@ -1,0 +1,88 @@
+// title: Explicit type arguments
+// expect: 44
+// expect-print: [n=1, w=2]
+// expect-print: cache depth=2
+
+// A named callee can carry its type arguments before the call's `(`:
+// `f[T](x)`, a module path `mod::f[T](x)`, a variant constructor
+// `Result::Err[T, E](e)`, or the constructor sugar `Map.new[K, V]()`.
+// Every written argument is fixed; the tail still infers; the caller's
+// expected type never binds anything. A type parameter that no argument
+// type mentions — the zero-sample constructor shape — is exactly what the
+// list unlocks: no sample value is needed, the list says the type.
+
+struct Stack[T] {
+  items: Array[T],
+}
+
+// No parameter mentions T: inference has nothing to grab. The explicit
+// list is the only way to call this.
+fn newStack[T]() -> Stack[T] {
+  Stack { items: Array.new() }
+}
+
+fn push[T](s: Stack[T], v: T) -> Stack[T] {
+  s.items.push(v);
+  s
+}
+
+// Mixed pinning: `T` is pinned by the list, `U` still infers from the
+// argument (the list may be a prefix of the parameters).
+fn packed[T, U](t: T, u: U) -> i64 {
+  u as i64
+}
+
+enum Shape {
+  Point(i32),
+  Named(string),
+}
+
+fn label(s: Shape) -> string {
+  match s {
+    Shape::Point(n) => "p${n}",
+    Shape::Named(name) => name,
+  }
+}
+
+fn main() -> i32 {
+  // The zero-sample constructor, at three different arguments.
+  let nums = newStack[i32]();
+  let words = newStack[string]();
+  let f64s = newStack[f64]();
+
+  let words = push[string](words, "n=1");
+  let words = push[string](words, "w=2");
+  let nums = push[i32](nums, 40);
+  let nums = push[i32](nums, 2);
+
+  // A prefix of the list pins T = string; U comes from the argument.
+  let u = packed[string](words.items.get(0), 12i64);
+
+  // The constructor sugar names the key/value types outright — no
+  // annotation, no expected type, no i32 defaults.
+  let cache = Map.new[string, i32]();
+  cache.set("depth", nums.items.len());
+  cache.set("labelled", 1);
+
+  // A variant constructor resolves from its list alone: no annotation
+  // carries the instantiation here. Ok carries T = string, Err carries
+  // E = Shape.
+  let shape = Result::Ok[string, Shape]("cache");
+  let note = match shape {
+    Result::Ok(tag) => tag,
+    Result::Err(s) => label(s),
+  };
+  let mut depth = 0;
+  match cache.get("depth") {
+    Option::Some(n) => {
+      depth = n;
+    },
+    Option::None => {
+      depth = -1;
+    },
+  }
+
+  println("[${words.items.get(0)}, ${words.items.get(1)}]");
+  println("${note} depth=${depth}");
+  nums.items.len() * 16 + u as i32
+}

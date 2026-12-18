@@ -7,6 +7,48 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- **explicit type arguments at call sites: `id[i32](5)`, `Map.new[K, V]()`,
+  `Result::Err[T, E](e)`** — the gapsurvey's missing ergonomic valve lands: a
+  named callee (a bare `f`, a module path `mod::f`, an enum's variant
+  constructor, or the builtin constructor sugar) may carry a `[T, U]` list
+  before the call's `(`. The list maps positionally onto the callee's type
+  parameters and may be a PREFIX of them — every written argument is fixed
+  (an argument that infers something else is refused, naming the pin), the
+  tail keeps inferring from the call arguments, and the caller's expectation
+  still never binds anything. This unlocks zero-sample constructors: a type
+  parameter that no parameter type mentions is now legal (the old
+  declaration-time refusal is gone — no argument could infer it anyway), and
+  the call site names it through the list (`fn newStack[T]() -> Stack[T]`
+  called as `newStack[i64]()`, `Map.new[string, i32]()`, `Array.new[T](n)`;
+  `Bytes` takes none). Variant constructors resolve nominally from the list
+  (`Result::Err[i32, string](e)` with no annotation in sight, zero-payload
+  `Tree::Leaf[i32]()`, `Option::None[i32]()`), composing with the
+  variant-as-constructor machinery — the expectation-driven forms are
+  untouched, and a value-position variant still resolves under the expected
+  fn type. The parse never rewrites an indexing shape: the list is consumed
+  only when it spells types AND `(` follows immediately, so `a[i]`,
+  `xs[a..b]` and `fns[0](x)` (index-then-call of an array of fn values) keep
+  their meaning; a list that spells no types still lands on the index
+  postfix's targeted message. The refusals form the new E0220 family (the
+  checker block's next code, EN + zh tables and site pages updated): a list
+  longer than the callee's type parameters names expected/got counts; every
+  callee the list cannot mean — a non-generic function, an overload set, a
+  bare builtin constructor or builtin function, a method (the receiver's
+  type fixes its parameters), a concrete enum's variant, a type name used as
+  a callee, a plain variable whose brackets meant an index (the refusal
+  returns the parenthesized `(fns[i])(x)` spelling) — names what it is and
+  the spelling that works; unknown type names and non-type names (a trait,
+  say) ride the ordinary type resolver's voices. The LSP's bracket-group
+  quick fix survives with its premise updated (the callee takes none), and
+  the old "rho has none" hint voices are retired for honest ones. Pinned by
+  `packages/compiler/test/generics.test.ts`'s explicit-type-arguments suite
+  (module-path typed calls through the real multi-file pipeline, zero-sample
+  and sugar runs leak-free, variant ctors nominally, one exact pin per
+  refusal, formatter round-trip idempotent with the never-lose-a-comment
+  law), the `generic/typed-call-args` and `generic/typed-args-zero-sample`
+  claimcheck probes, and `examples/82-typed-args.rho`. Spec §3's generics
+  section and the constructor-sugar bullet state the law (EN + zh twins).
+
 - **Mutual tail-recursion elimination: the tail-recursion pass now covers
   strongly-connected components, not just self-recursion** — a component of
   the module's direct-call graph whose every intra-component call is a tail

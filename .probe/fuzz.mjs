@@ -370,6 +370,26 @@ function genGenericProgram(r) {
     s += `fn pick2[S, D](one: S, two: D) -> i32 {\n  1\n}\n`;
     main += `  x0 += pick2(${r.int(1, 9)}, "${r.pick(["a", "bb"])}") + pick2("${r.pick(["a", "bb"])}", ${r.int(1, 9)});\n`;
   }
+  // (c2) explicit type arguments: a typed call pins the parameter, a
+  // zero-sample constructor names what no argument could carry, a prefix of
+  // the list pins the head and infers the tail, and the sugar list names the
+  // instantiation. Every spelling is valid; the oracle folds their values
+  // into x0 like every other site.
+  if (r.chance(0.6)) {
+    main += `  x0 += id[i32](${r.int(1, 9)});\n`;
+    main += `  x0 += id[string]("${r.pick(["ab", "k"])}").len();\n`;
+  }
+  if (r.chance(0.4)) {
+    s += `fn zero[T]() -> i32 {\n  1\n}\n`;
+    main += `  x0 += zero[i64]();\n`;
+  }
+  if (r.chance(0.35)) {
+    s += `fn pick2[S, D](one: S, two: D) -> i32 {\n  1\n}\n`;
+    main += `  x0 += pick2(${r.int(1, 9)}, "${r.pick(["a", "bb"])}") + pick2[i32](${r.int(1, 9)}, "${r.pick(["a", "bb"])}");\n`;
+  }
+  if (r.chance(0.4)) {
+    main += `  let gm = Map.new[string, i32]();\n  gm.set("k${r.int(0, 9)}", ${r.int(1, 9)});\n  x0 += gm.len();\n`;
+  }
   // (d) generic struct with an inherent impl method.
   if (r.chance(0.35)) {
     s += `struct Pair[T] {\n  a: T,\n  b: T,\n}\nimpl Pair[T] {\n  fn second(self) -> T {\n    self.b\n  }\n}\n`;
@@ -2535,6 +2555,10 @@ function genQualifiedProject(r) {
     "  p.a.len() * 10 + p.b.len()",
     "}",
     "",
+    "pub fn take[T](v: T) -> i32 {",
+    "  1",
+    "}",
+    "",
   ].join("\n");
   const main = [
     'import "vec.rho";',
@@ -2544,14 +2568,14 @@ function genQualifiedProject(r) {
     `  let pr = vec::Pair[i32] { a: ${a}, b: ${b} };`,
     `  let ps: vec::Pair[string] = vec::Pair[string] { a: "${s1}", b: "${s2}" };`,
     "  let _ = pr.a + pr.b;",
-    `  return vec::g(p) * 100000 + vec::g(${a}, ${b}) * 100 + vec::len2(ps);`,
+    `  return vec::g(p) * 100000 + vec::g(${a}, ${b}) * 100 + vec::len2(ps) + vec::take[i32](${a});`,
     "}",
     "",
   ].join("\n");
   // The JS mirror of main: the qualified literal's fields feed the struct
-  // overload, the scalars feed the arity overload, and the string pair
-  // feeds the generic-instance method calls.
-  const expect = ((x * 10 + y) * 100000 + (a * 100 + b) * 100 + (s1.length * 10 + s2.length)) | 0;
+  // overload, the scalars feed the arity overload, the string pair feeds the
+  // generic-instance method calls, and the typed module-path call adds its 1.
+  const expect = ((x * 10 + y) * 100000 + (a * 100 + b) * 100 + (s1.length * 10 + s2.length) + 1) | 0;
   return {
     files: [
       ["vec.rho", sprinkleComment(r, mod)],

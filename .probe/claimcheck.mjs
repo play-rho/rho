@@ -996,6 +996,12 @@ fn main() -> i32 {
   ["generic/fn-infer", 'fn id[T](x: T) -> T {\n  return x;\n}\nfn main() -> i32 {\n  return id(5);\n}\n', "", 5],
   ["generic/enum-tree", 'enum Tree[T] {\n  Leaf(T),\n  Node(Tree[T], T)\n}\nfn depth[T](t: Tree[T]) -> i32 {\n  match t {\n    Tree::Leaf(_) => {\n      return 1;\n    }\n    Tree::Node(left, _) => {\n      return 1 + depth(left);\n    }\n  }\n}\nfn main() -> i32 {\n  let t: Tree[i32] = Tree::Node(Tree::Leaf(1), 2);\n  return depth(t);\n}\n', "", 2],
   ["generic/recursive-heap-no-leak", 'enum Tree[T] {\n  Leaf(T),\n  Node(Tree[T], T)\n}\nfn main() -> i32 {\n  let t: Tree[string] = Tree::Node(Tree::Leaf("a"), "b");\n  match t {\n    Tree::Node(l, s) => {\n      return l_depth(l) + s.len();\n    }\n    Tree::Leaf(_) => {\n      return 0;\n    }\n  }\n}\nfn l_depth[T](t: Tree[T]) -> i32 {\n  return 1;\n}\n', "", 2],
+  // Explicit type arguments at call sites: the typed generic call pins its
+  // parameter, the zero-sample constructor (no argument carries T) runs only
+  // through the list, and the typed constructor sugar and variant constructor
+  // resolve nominally. Every probe's run ends leak-free by the runner's law.
+  ["generic/typed-call-args", 'fn id[T](x: T) -> T {\n  return x;\n}\nfn main() -> i32 {\n  return id[i32](5);\n}\n', "", 5],
+  ["generic/typed-args-zero-sample", 'struct Stack[T] {\n  items: Array[T],\n}\nfn newStack[T]() -> Stack[T] {\n  return Stack { items: Array.new() };\n}\nfn main() -> i32 {\n  let s = newStack[i64]();\n  s.items.push(3i64);\n  let m = Map.new[string, i32]();\n  m.set("a", s.items.len());\n  let e = Result::Err[i32, string]("bad");\n  let mut total = 0;\n  match e {\n    Result::Ok(v) => {\n      total += v;\n    }\n    Result::Err(msg) => {\n      total += msg.len();\n    }\n  }\n  match m.get("a") {\n    Option::Some(v) => {\n      total += v;\n    }\n    Option::None => {\n      total += 1;\n    }\n  }\n  return total + s.items.get(0) as i32;\n}\n', "", 7],
 
   // ---- input ----
   ["io/read-line", 'fn main() -> i32 {\n  let line = readLine();\n  return line.len();\n}\n', "", 0],
@@ -7280,6 +7286,16 @@ for (const [name, src, wantOut, wantRet] of P) {
   } else {
     const hit = bad.diagnostics.find((d) => d.message.includes("no From[ParseErr] for NetErr"));
     if (!hit) why.push("the refusal did not name the missing pair: " + JSON.stringify(bad.diagnostics.map((d) => d.message)));
+  }
+  if (why.length > 0) {
+    red++; reds.push(name);
+    console.log("RED " + name + " — " + why.join("; "));
+  } else {
+    green++;
+    console.log("OK  " + name + " -> the ? crossing error enums converts through impl From[E] for F, the early return carries the converted value, the variant constructor and light closure compose, leak counter 0 (346); the no-impl shape refuses naming both types");
+  }
+}
+
 // MUTATING METHODS (mut self): the receiver rides the borrowed ABI — the
 // callee reads the caller's own pointer (no retain at the site, no drop in
 // the callee), writes fields through it, and the caller's binding stays
@@ -7385,7 +7401,6 @@ for (const [name, src, wantOut, wantRet] of P) {
     console.log("RED " + name + " — " + why.join("; "));
   } else {
     green++;
-    console.log("OK  " + name + " -> the ? crossing error enums converts through impl From[E] for F, the early return carries the converted value, the variant constructor and light closure compose, leak counter 0 (346); the no-impl shape refuses naming both types");
     console.log("OK  " + name + " -> mutation through the borrowed view: alias-visible, weak_upgrade answers during the call, site reads a borrowed load (no dup), callee never drops the receiver, leak-free (135)");
   }
 }

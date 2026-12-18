@@ -912,6 +912,11 @@ function rewriteExpr(expr: Expr, ctx: RewriteContext, shadowed: Set<string>): vo
       return;
     case "CallExpr":
       rewriteExpr(expr.callee, ctx, shadowed);
+      // Explicit type arguments are type positions too: a qualified type
+      // inside the list (`deque::new[Job](j)`) rewrites like any annotation.
+      if (expr.typeArgs !== undefined) {
+        for (const te of expr.typeArgs) rewriteTypeExpr(te, ctx);
+      }
       for (const arg of expr.args) rewriteExpr(arg, ctx, shadowed);
       return;
     case "IndexExpr":

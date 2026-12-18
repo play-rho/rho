@@ -262,9 +262,10 @@ order keeps the scalar loop, and everything else is deterministic run for run.
   builtins the bare spellings (`array_new()`, `map_new()`, `set_new()`, `bytes_new()`)
   name; both spellings remain valid and interchangeable. The element/key/value types
   come from the context's expected type (`let m: Map[string, i32] = Map.new();`), with
-  the same `i32` defaults the bare builtins fall back to. rho has no explicit
-  call-site type arguments, so there is no turbofish form — annotate the binding, or
-  let a parameter or return position carry the types. The sugar applies only when the
+  the same `i32` defaults the bare builtins fall back to — or the site pins them with
+  an explicit type-argument list (`Map.new[string, i32]()`, `Array.new[T](n)`;
+  `Bytes` takes no type arguments), which is the zero-sample spelling when no
+  expected type exists. The sugar applies only when the
   receiver names no local variable: a binding shadowing a type name keeps its meaning.
 - `Bytes.new(n)` preallocates: a fresh buffer with length 0 whose data area is sized
   for `n` bytes, so the next `n` appends never reallocate (the growth still doubles
@@ -1121,12 +1122,24 @@ type, `byte` or `char` on either side, and function types — is rejected by the
 
 - `struct Pair[T]`, `enum Tree[T]` (recursion included) and `fn id[T](x: T) -> T` are
   written by the programmer; `impl Pair[T] { ... }` defines generic inherent methods.
-- Type arguments are always inferred — from call arguments or annotations. There are no
-  type arguments at call sites; struct literals may spell them out (`Pair[i32] { ... }`),
-  and a generic enum's variant constructors cannot infer from the payload, so an
-  annotation is needed (`let t: Tree[i32] = Tree::Leaf(3);`).
-- A type parameter that no parameter type mentions cannot be inferred and is rejected,
-  as is any use that leaves one uninferred.
+- Type arguments are inferred — from call arguments or annotations — and may be
+  pinned explicitly at a call site: a named callee (`f`, `mod::f`, an enum's variant
+  constructor, or the builtin constructor sugar) may carry a `[T, U]` list before the
+  call's `(` — `id[i32](5)`, `deque::new[i32](0)`, `Map.new[string, i32]()`,
+  `Result::Err[i32, string](e)`, `Tree::Leaf[i32]()`. The list maps positionally onto
+  the callee's type parameters and may be a prefix of them: every written argument is
+  fixed (an argument that infers something else is refused, naming the pin), the tail
+  keeps inferring from the call arguments, and the caller's expectation still never
+  binds anything. This is what unlocks zero-sample constructors — a `fn new[T]() ->
+  Deque[T]` needs the list to say `T`, because no argument carries it
+  (`deque::new[i32]()`, `Map.new[K, V]()`). A list that does not spell types (or is
+  not followed by `(`) stays an index/slice postfix; the checker refuses the list on
+  every callee it cannot mean (E0220: a non-generic function, an overload set, a
+  method, a concrete enum's variant, a plain value — with the spelling that works).
+  Struct literals spell them out (`Pair[i32] { ... }`) as before.
+- A type parameter that no parameter type mentions is legal since the list exists
+  (no argument could infer it, so every call site must pass it explicitly); any use
+  that leaves one uninferred is refused at the call site, naming the valve.
 - Each instantiation is a separate monomorphic copy, type-checked when first needed —
   a method body that only works for numbers is not checked until it is called with
   numbers. A generic function that is never called is not checked at all.
@@ -1637,9 +1650,9 @@ table and the two spec pages disagree. The allocation policy:
 - Inside a block each family holds one code, allocated contiguously: the next new
   family takes the next unallocated number in its block, and numbers are never
   reused or skipped, so a block stays gap-free: the checker block is fully
-  allocated through `E0219` (E0217 the top-level-constant family, E0218 the
-  mutating-methods family, E0219 the From conversion impls family — the
-  mut-self design's reservation converted to its allocation), and the next
+  allocated through `E0220` (E0217 the top-level-constant family, E0218 the
+  mutating-methods family, E0219 the From conversion impls family, E0220 the
+  explicit-type-arguments family), and the next
   checker family takes the next number after the highest allocated one (the
   designed-not-shipped sections reserve their refusal codes in their own
   text — design text, not allocations).
@@ -1684,6 +1697,7 @@ table and the two spec pages disagree. The allocation policy:
 | `E0217` | type checker | top-level constants | a `const` declaration breaks the constant law: a non-literal initializer (a constant is inlined at every use site, so only a scalar literal — a number, bool, char or string, or a leading `-` on a number — is a compile-time value the inlining can copy), an initializer that does not honor the declared annotation, a name shared with a function of the same name, a duplicate constant, or a reserved `rho_` name |
 | `E0218` | type checker | mutating methods (`mut self`) | the mut-self refusal family: `mut self` on a trait requirement or in a trait impl, on an operator-trait method, on an enum, or on a value struct (the borrowed-receiver convention rides the pointer ABI); a mut call whose receiver is not a mutable place — a call result, a literal, an immutable root, or a path through a call or index step; a method value of a mut method; a closure capture of `self` in a mut body; an assignment to `self` inside a mut body; a mut call on a bare type parameter; each diagnostic names its carrier and the workaround |
 | `E0219` | type checker | From conversion impls | an `impl From[E] for F` — the `?` operator's cross-error-type conversion surface — breaking its header law: the trait name must carry exactly one source type argument (`From[E]`), the target after `for` must be a concrete user struct or enum, the block must carry exactly one method `fn from(e: E) -> F` with no `self`, the pair is defined once, the generic-parameter form of a target is refused (each instantiation names its own concrete pair), and a user `trait From` declaration is refused — the name is the compiler's |
+| `E0220` | type checker | explicit type arguments | a call site's explicit type-argument list (`f[T](x)`, `mod::f[T](x)`, `Map.new[K, V]()`, `Result::Err[T, E](e)`) misfits its callee: the list is longer than the callee's type parameters, or the callee takes none — a non-generic function, an overload set, a bare builtin constructor or builtin function, a method (the receiver's type fixes its parameters), a concrete enum's variant, a type name used as a callee, or a plain variable whose brackets meant an index (the refusal returns the parenthesized index-then-call spelling) |
 | `E0900` | emit | RC balance tripwire | internal: the RC balance verifier disagreed with the inserted counts — a compiler bug, never caused by user input |
 | `W0200` | type checker | warnings (fallback) | warnings: field-less structs, discarded `if` values, unreachable match arms |
 | `W0201` | type checker | naming style | a declaration breaks the style guide's naming laws: an underscore inside a function, method, parameter or local name; a type, trait or enum member that is not PascalCase with acronyms capitalized once |

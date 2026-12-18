@@ -8540,9 +8540,11 @@ const NAMING_LINT_MESSAGE =
   /^'([^']+)' (?:carries an underscore|is not PascalCase|is not camelCase) — .*spec\/style\.md's naming laws \(write '([^']+)'\)$/;
 
 /**
- * The mechanical fixes for a batch of diagnostics: the turbofish shape
- * (`f[T](x)` — rho infers type arguments, so the bracket group can go),
- * unknown names with exactly one close candidate (a rename to it), naming
+ * The mechanical fixes for a batch of diagnostics: an explicit-type-arguments
+ * list the callee cannot take (`f[T](x)` on a non-generic or overloaded
+ * callee — rho takes the list on a generic call, so removing the group makes
+ * the call the callee can answer), unknown names with exactly one close
+ * candidate (a rename to it), naming
  * warnings (a rename to the suggested spelling), and the handler adds
  * missing-import suggestions on top (they need the file system).
  * Every fix carries a real edit over an exact span; diagnostics that match no
@@ -8565,10 +8567,11 @@ export function quickFixesFor(doc: AnalysisDoc, diagnostics: LspDiagnostic[]): Q
 }
 
 /**
- * The fix for the checker's `if 'i32' is meant as an explicit type argument`
- * hint: delete the whole `[...]` group that follows the callee. The edit only
- * happens when the tokens really spell `name[...](` — a stale diagnostic or
- * an ordinary index (`arr[i]`) refuses.
+ * The fix for the E0220 refusals whose repair is the same edit — the callee
+ * takes no list (`f[T](x)` on a non-generic function or an overload set): delete
+ * the whole `[...]` group that follows the callee. The edit only happens when
+ * the tokens really spell `name[...](` — a stale diagnostic or an ordinary
+ * index (`arr[i]`) refuses.
  */
 function turbofishFix(doc: AnalysisDoc, diagnostic: LspDiagnostic): QuickFix | null {
   if (!diagnostic.message.includes(TURBOFISH_MESSAGE_MARKER)) return null;
@@ -8588,7 +8591,7 @@ function turbofishFix(doc: AnalysisDoc, diagnostic: LspDiagnostic): QuickFix | n
   if (callee === undefined || callee.kind !== "Ident") return null;
   const span: Span = { start: lbracket.span.start, end: rbracket.span.end };
   return {
-    title: "Remove explicit type arguments — rho infers them from the call arguments",
+    title: "Remove explicit type arguments — this callee takes none",
     kind: "quickfix",
     diagnostic,
     edit: { range: spanToRange(doc.text, span), newText: "" },

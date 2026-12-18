@@ -374,7 +374,10 @@ fn main() -> i32 {
             Functions and types take type parameters — <code>struct Pair[T]</code>,
             <code>fn swap[T](pair: Pair[T]) -> Pair[T]</code> — and bounds like
             <code>T: Shape</code> put contracts on them: a call whose type lacks the bound's impl
-            does not compile. A generic function is checked once and compiled per use; a
+            does not compile. Type arguments infer from the arguments, or a call site pins them
+            explicitly — <code>id[i32](5)</code>, <code>Map.new[K, V]()</code> — which is what
+            makes zero-sample constructors (<code>fn newStack[T]() -> Stack[T]</code>) callable.
+            A generic function is checked once and compiled per use; a
             self-recursive one still compiles, monomorphized.
           </p>
         </div>

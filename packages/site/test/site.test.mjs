@@ -214,8 +214,11 @@ describe("built website", () => {
       // group beside 74-fixed-arrays. 75 -> 76: the language-ergonomics
       // lane's showcase (76-loop-consts) joins the basics group beside
       // 28-loop-labels. 76 -> 77: the mut-self lane's showcase joins as
-      // 77-counter (the number ledger stays gap-free).
-      "examples/index.html": 77,
+      // 77-counter (the number ledger stays gap-free). 77 -> 78: the
+      // typed-call lane's showcase joins as 82-typed-args (79 is taken on
+      // master by struct-punning; the number ledger skips to the next free
+      // one), in the same group beside 77-counter.
+      "examples/index.html": 78,
       "interop/index.html": 3,
     };
 
@@ -1869,7 +1872,9 @@ describe("built website", () => {
     // control feeds), as do 52-function-overloads and 53-simd with the
     // rewrite pass's prose settles (26.3 measured on lane-examples with
     // all of it).
-    assert.ok(gzipKb("playground-examples") < 54, "playground-examples grew past its budget");
+    // -> 57: 82-typed-args rides it too (55.2 measured with it — the
+    // explicit-type-arguments example the typed-call lane adds).
+    assert.ok(gzipKb("playground-examples") < 57, "playground-examples grew past its budget");
     // The playground's embedded std sources: every std unit's source as one
     // generated module (app/data/generated/std-sources.ts), imported
     // dynamically by the engine and so riding its own chunk — fetched once,
@@ -4533,14 +4538,16 @@ describe("website in a real browser", () => {
     const page = await browser.open({ url: `${server.origin}/playground/` });
     try {
       await page.waitFor("document.querySelector('#output .value') !== null");
-      // The turbofish: the one mechanical fix the checker's hint carries.
+      // The typed call a non-generic fn cannot take: the one mechanical fix
+      // the E0220 refusal carries (the bracket group deletes and the call
+      // compiles).
       const program = [
-        "fn id[T](x: T) -> T {",
-        "  x",
+        "fn fib(n: i32) -> i32 {",
+        "  n",
         "}",
         "",
         "fn main() -> i32 {",
-        "  id[i32](5)",
+        "  fib[i32](5)",
         "}",
         "",
       ].join("\n");
@@ -4557,7 +4564,7 @@ describe("website in a real browser", () => {
       await page.evaluate(
         "(() => { const fix = [...document.querySelectorAll('#diagnostics .rho-fix-apply')].find((button) => button.textContent.includes('Remove explicit type arguments')); if (fix === undefined) throw new Error('no turbofish fix offered'); fix.click(); return true; })()",
       );
-      assert.match(await page.evaluate("window.rhoPlayground.editor.getText()"), /id\(5\)/);
+      assert.match(await page.evaluate("window.rhoPlayground.editor.getText()"), /fib\(5\)/);
       await page.click("#run");
       await page.waitFor("document.querySelector('#output .value').textContent.trim() === 'main() → 5'");
       assert.deepEqual(page.problems, []);
