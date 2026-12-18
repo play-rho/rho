@@ -61,9 +61,7 @@ fn main() -> i32 {
   // Collapsing duplicates after the sort is dedupAdjacent's job: equals
   // are now consecutive, so one pass keeps the first of each run — and
   // the count of distinct timestamps falls out as the length.
-  let unique = sort::dedupAdjacent(sorted, fn(a: i32, b: i32) -> bool {
-    a == b
-  });
+  let unique = sort::dedupAdjacent(sorted, fn(a, b) => a == b);
   println("unique timestamps: ${unique.len()}");
 
   unique.len()

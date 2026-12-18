@@ -104,9 +104,7 @@ fn main() -> i32 {
   // One sort, biggest total first. The comparator ties on equal totals
   // (it answers false both ways), and stability keeps them in roster
   // order — Mara registered before Ansel, so she stays ahead of him.
-  let ranked = sort::sortBy(table, fn(a: Row, b: Row) -> bool {
-    a.pts > b.pts
-  });
+  let ranked = sort::sortBy(table, fn(a, b) => a.pts > b.pts);
 
   // Each column is one immutable binding over `fmt::spec()`'s defaults.
   let posCol = fmt::Spec { width: 3, left: true, ..fmt::spec() };

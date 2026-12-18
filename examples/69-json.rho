@@ -51,9 +51,9 @@ fn isInt(v: json::Json) -> bool {
 
 fn main() -> Result[i32, string] {
   let body = "{\"v\":2.0,\"retry\":3,\"zone\":\"attic\",\"readings\":[21.5,22,20]}".intoBytes();
-  let parsed: Result[json::Json, string] = json::parse(body).mapErr(fn(e: json::JErr) -> string {
-    "${e.msg} at ${e.pos}"
-  });
+  let parsed: Result[json::Json, string] = json::parse(body).mapErr(
+    fn(e) => "${e.msg} at ${e.pos}",
+  );
   let doc = parsed?;
 
   // Object members are held sorted by KEY BYTES, whatever order the
